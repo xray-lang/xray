@@ -266,6 +266,7 @@ static const char *c_builtin_type(XrLirType type) {
     if (type == XR_LIR_I64_CELL) return "int64_t *";
     if (type == XR_LIR_I64_REF) return "XrlI64Ref";
     if (type == XR_LIR_FUNCTION_SCOPE) return "uint32_t";
+    if (type == XR_LIR_RUNE) return "int64_t";
     if (type == XR_LIR_ARRAY || xr_lir_map_element(type) || type == XR_LIR_SET_I64) return "XrtManagedHeader *";
     if (type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF ||
         type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF ||
@@ -622,6 +623,7 @@ static void c_prepare_divisors(LirC *c) {
 }
 static bool c_arithmetic_point(const LirC *c, const XrLirInstructionView *v) {
     return v->op == XR_LIR_ARITHMETIC_PANIC || v->op == XR_LIR_FTOI ||
+        v->op == XR_LIR_RUNE_CHECK || v->op == XR_LIR_RUNE_WHITESPACE ||
         ((v->op == XR_LIR_DIV || v->op == XR_LIR_REM) &&
         c->fixed_divisors && !c->fixed_divisors[v->operands[1]]);
 }
@@ -631,7 +633,7 @@ static bool c_export_instruction(XrLirOp op) {
     switch (op) {
         case XR_LIR_CONST: case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL:
         case XR_LIR_NEG: case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR:
-        case XR_LIR_SHL: case XR_LIR_SHR: case XR_LIR_ICMP: case XR_LIR_INTCAST:
+        case XR_LIR_SHL: case XR_LIR_SHR: case XR_LIR_ICMP: case XR_LIR_INTCAST: case XR_LIR_RUNE_ORDINAL:
         case XR_LIR_FADD: case XR_LIR_FSUB: case XR_LIR_FMUL: case XR_LIR_FNEG:
         case XR_LIR_FCMP: case XR_LIR_ITOF:
         case XR_LIR_CALL: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET:
@@ -805,7 +807,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_CONST: case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL:
         case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR:
         case XR_LIR_SHL: case XR_LIR_SHR:
-        case XR_LIR_NEG: case XR_LIR_ICMP: case XR_LIR_INTCAST:
+        case XR_LIR_NEG: case XR_LIR_ICMP: case XR_LIR_INTCAST: case XR_LIR_RUNE_ORDINAL:
         case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET:
         case XR_LIR_RETURN_ERROR:
             break;
@@ -820,6 +822,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             break;
         case XR_LIR_ARITHMETIC_PANIC:
+        case XR_LIR_RUNE_CHECK: case XR_LIR_RUNE_WHITESPACE:
             c->runtime = true;
             if (c->location_count == UINT32_MAX)
                 c_error(c, XR_LIR_C_OVERFLOW, "source location count exceeds 32 bits");
@@ -939,7 +942,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             break;
         case XR_LIR_GENERATOR_NEW: case XR_LIR_GENERATOR_YIELD:
-        case XR_LIR_ITERATOR_HAS_NEXT: case XR_LIR_ITERATOR_NEXT: case XR_LIR_ITERATOR_CLOSE:
+        case XR_LIR_ITERATOR_HAS_NEXT: case XR_LIR_ITERATOR_NEXT: case XR_LIR_ITERATOR_NTH: case XR_LIR_ITERATOR_CLOSE:
             /* A generator body is a step function its Iterator drives; each
              * yield is a continuation boundary of that body. */
             c->runtime = c->iterators = true;
@@ -1152,7 +1155,7 @@ static void c_locations(LirC *c) {
             for (uint32_t i = 0; i < view.instruction_count && c->status == XR_LIR_C_OK; ++i) {
                 XrLirInstructionView v;
                 xr_lir_instruction_view(c->request->module, block, i, &v);
-                if ((!xr_lir_atomic_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_channel_stream(v.op) && !xr_lir_checked_managed(v.op) && !c_task_points(v.op) && !c_generator_point(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
+                if ((!xr_lir_atomic_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_channel_stream(v.op) && !xr_lir_checked_managed(v.op) && !c_task_points(v.op) && !xr_lir_generator_op(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
                      !c_nullable_managed_point(c, &v) &&
                      !c_arithmetic_point(c, &v) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_NULLABLE_UNWRAP &&
@@ -2015,7 +2018,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op >= XR_LIR_CHANNEL_NEW && v->op <= XR_LIR_CHANNEL_CLOSE) { c_channel_instruction(c, v); return; }
     if (xr_lir_channel_stream(v->op)) { c_channel_stream(c, v); return; }
     if (c_task_points(v->op)) { c_task_instruction(c, v); return; }
-    if (c_generator_point(v->op)) { c_generator_instruction(c, v); return; }
+    if (xr_lir_generator_op(v->op)) { c_generator_instruction(c, v); return; }
     if (v->op == XR_LIR_INVOKE && c_task_call_site(c, v)) { c_task_invoke(c, v); return; }
     if (c_task_call_site(c, v)) {
         bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;
@@ -2258,6 +2261,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_CONST:
             if (v->type == XR_LIR_PTR)
                 c_format(c, "    v%" PRIu32 " = 0;\n", v->result);
+            else if (v->type == XR_LIR_RUNE)
+                c_format(c, "    v%" PRIu32 " = INT64_C(%" PRIu64 ");\n", v->result, v->bits);
             else if (v->type == XR_LIR_F64 || v->type == XR_LIR_F32) {
                 /* Floats reconstruct from their exact bits. Never route them
                  * through the integer mask: f32 is not an integer width. */
@@ -2271,6 +2276,19 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR:
         case XR_LIR_NEG: case XR_LIR_INTCAST:
             c_integer(c, v);
+            break;
+        case XR_LIR_RUNE_CHECK: case XR_LIR_RUNE_WHITESPACE: {
+            uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
+            c_format(c, "    v%" PRIu32 " = xrt_native_rune_%s(", v->result,
+                v->op == XR_LIR_RUNE_CHECK ? "check" : "is_whitespace");
+            c_value(c, v->operands[0]);
+            c_format(c, ", UINT32_C(%" PRIu32 "));\n", site);
+            break;
+        }
+        case XR_LIR_RUNE_ORDINAL:
+            c_format(c, "    v%" PRIu32 " = (%s)", v->result, c_type(c, v->type));
+            c_value(c, v->operands[0]);
+            c_text(c, ";\n");
             break;
         case XR_LIR_SHL: case XR_LIR_SHR:
             c_shift(c, v);

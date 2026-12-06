@@ -20,6 +20,7 @@
 #include "../xir/xxir_prelude_identity.h"
 #include "../base/xchecks.h"
 #include "shared/xr_atomic_order.h"
+#include "shared/xr_text_kernel.h"
 #include "../base/xmalloc.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -81,7 +82,7 @@ XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *m, const XrLirFunctio
 static const char *const lir_type_names[] = {"invalid", "unit", "i1",  "i8",  "i16", "i32", "i64",
                                              "u8", "u16", "u32", "u64", "f32", "f64", "ptr", "i64_cell",
                                              "string", "string_cell", "state", "state_ref", "array", "array_cell", "array_ref", "view_frame", "view_cell", "slice_i64", "string_ref", "function_scope",
-                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit", "task_group", "sender_string", "receiver_string", "atomic_i64", "atomic_bool", "task_string", "atomic_f64", "panic_info", "erased_error", "task_array_i64", "iterator_i64"};
+                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit", "task_group", "sender_string", "receiver_string", "atomic_i64", "atomic_bool", "task_string", "atomic_f64", "panic_info", "erased_error", "task_array_i64", "iterator_i64", "rune", "iterator_rune"};
 static const char *const lir_op_names[] = {
     "invalid",
 #define XR_LIR_OP(name, text, arity) text,
@@ -173,6 +174,8 @@ static bool lir_constant_valid(XrLirType type, uint64_t bits) {
         return bits <= 1;
     if (type == XR_LIR_PTR)
         return bits == 0;
+    if (type == XR_LIR_RUNE)
+        return xr_text_rune_is_scalar(bits);
     if (lir_integer(type)) {
         unsigned ordinal =
             type <= XR_LIR_I64 ? (unsigned) (type - XR_LIR_I8) : (unsigned) (type - XR_LIR_U8);
@@ -739,7 +742,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return lir_float(v->type) && a == v->type;
         case XR_LIR_ICMP:
             return v->type == XR_LIR_I1 && a == b &&
-                   (lir_integer(a) || ((a == XR_LIR_I1 || a == XR_LIR_PTR) &&
+                   (lir_integer(a) || ((a == XR_LIR_I1 || a == XR_LIR_PTR || a == XR_LIR_RUNE) &&
                                        (v->predicate == XR_LIR_EQ || v->predicate == XR_LIR_NE)));
         case XR_LIR_FCMP:
             return v->type == XR_LIR_I1 && lir_float(a) && a == b;
@@ -751,6 +754,12 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                    (v->predicate == XR_LIR_EQ || v->predicate == XR_LIR_NE);
         case XR_LIR_INTCAST:
             return lir_integer(a) && lir_integer(v->type);
+        case XR_LIR_RUNE_CHECK:
+            return a == XR_LIR_I64 && v->type == XR_LIR_RUNE;
+        case XR_LIR_RUNE_ORDINAL:
+            return a == XR_LIR_RUNE && (v->type == XR_LIR_I64 || v->type == XR_LIR_U32);
+        case XR_LIR_RUNE_WHITESPACE:
+            return a == XR_LIR_RUNE && v->type == XR_LIR_I1;
         case XR_LIR_ITOF:
             return lir_integer(a) && lir_float(v->type);
         case XR_LIR_FTOI:
@@ -931,22 +940,30 @@ static bool lir_generator_instruction(const XrLirModule *m, const XrLirFunctionD
     XrLirType a = v->operand_count ? f->values[v->operands[0] - 1].type : XR_LIR_TYPE_INVALID;
     switch (v->op) {
     case XR_LIR_GENERATOR_NEW: {
-        if (v->type != XR_LIR_ITERATOR_I64 || !v->callee || v->callee > m->function_count ||
+        XrLirType element = xr_lir_iterator_element(v->type);
+        if (!element || !v->callee || v->callee > m->function_count ||
             v->callee == m->startup_entry || v->operand_count > XR_LIR_GENERATOR_ARGUMENTS) return false;
         const XrLirFunctionData *body = &m->functions[v->callee - 1];
-        if (body->kind == XR_LIR_FUNCTION_EXTERNAL || body->generator != XR_LIR_I64 || body->result != XR_LIR_UNIT ||
+        if (body->kind == XR_LIR_FUNCTION_EXTERNAL || body->generator != element || body->result != XR_LIR_UNIT ||
             body->error || body->cleanup_owner || body->initializer_module || body->test_error_boundary ||
             body->consumed_parameter_count || body->parameter_count != v->operand_count) return false;
+        bool strings = false, booleans = false;
         for (uint32_t p = 0; p < v->operand_count; ++p) {
             XrLirType actual = f->values[v->operands[p] - 1].type;
-            if (actual != body->parameter_types[p] || (actual != XR_LIR_I64 && actual != XR_LIR_I1)) return false;
+            if (actual != body->parameter_types[p] ||
+                (actual != XR_LIR_I64 && actual != XR_LIR_I1 && actual != XR_LIR_STRING)) return false;
+            strings |= actual == XR_LIR_STRING;
+            booleans |= actual == XR_LIR_I1;
         }
-        return true;
+        return !strings || !booleans;
     }
     case XR_LIR_GENERATOR_YIELD: return f->generator && a == f->generator && v->type == XR_LIR_I1;
-    case XR_LIR_ITERATOR_HAS_NEXT: return a == XR_LIR_ITERATOR_I64 && v->type == XR_LIR_I1;
-    case XR_LIR_ITERATOR_NEXT: return a == XR_LIR_ITERATOR_I64 && v->type == XR_LIR_I64;
-    case XR_LIR_ITERATOR_CLOSE: return a == XR_LIR_ITERATOR_I64 && v->type == XR_LIR_UNIT;
+    case XR_LIR_ITERATOR_HAS_NEXT: return xr_lir_iterator_handle(a) && v->type == XR_LIR_I1;
+    case XR_LIR_ITERATOR_NEXT: return xr_lir_iterator_handle(a) && v->type == xr_lir_iterator_element(a);
+    case XR_LIR_ITERATOR_NTH:
+        return xr_lir_iterator_handle(a) && f->values[v->operands[1] - 1].type == XR_LIR_I64 &&
+            v->type == xr_lir_iterator_element(a);
+    case XR_LIR_ITERATOR_CLOSE: return xr_lir_iterator_handle(a) && v->type == XR_LIR_UNIT;
     default: return false;
     }
 }
@@ -1028,7 +1045,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (v->type != XR_LIR_UNIT || v->edge_count || v->result || !target) goto invalid;
         return XR_LIR_OK;
     }
-    if (v->op >= XR_LIR_GENERATOR_NEW && v->op <= XR_LIR_ITERATOR_CLOSE) {
+    if (xr_lir_generator_op(v->op)) {
         if (v->edge_count || !lir_generator_instruction(m, f, v)) goto invalid;
         return XR_LIR_OK;
     }
@@ -2139,14 +2156,15 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
         for (uint32_t p = 0; p < f->parameter_count; ++p) {
             XrLirType type = f->parameter_types[p];
             if (type==XR_LIR_STATE && p+1==f->parameter_count) continue;
-            if (type == XR_LIR_ITERATOR_I64 && lir_iterator_closer(m, function)) continue;
+            if (xr_lir_iterator_handle(type) && lir_iterator_closer(m, function)) continue;
             /* A borrowed handle its owner's scope keeps alive, for a join. */
             if (xr_lir_task_handle(type)) continue;
             if (type != XR_LIR_I64 && type != XR_LIR_I1 && type != XR_LIR_I64_REF) return false;
         }
     } else if (f->cleanup_registration) return false;
     /* A generator body runs only as the producer behind its Iterator. */
-    if (f->generator && (f->generator != XR_LIR_I64 || f->kind != XR_LIR_FUNCTION_DEFINITION ||
+    if (f->generator && ((f->generator != XR_LIR_I64 && f->generator != XR_LIR_RUNE) ||
+        f->kind != XR_LIR_FUNCTION_DEFINITION ||
         f->result != XR_LIR_UNIT || f->error || f->cleanup_owner || f->initializer_module || startup ||
         m->state_entry == function || f->closure.callable || f->test_error_boundary || f->strict_utf8 ||
         f->consumed_parameter_count)) return false;

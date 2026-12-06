@@ -41,10 +41,13 @@ typedef enum XrtValueKind {
     XRT_VALUE_ATOMIC_I64, XRT_VALUE_ATOMIC_BOOL, XRT_VALUE_ATOMIC_F64,
     XRT_VALUE_ARRAY_TASK_STRING,
     XRT_VALUE_PANIC_INFO, XRT_VALUE_ERASED_ERROR,
-    XRT_VALUE_ITERATOR_I64
+    XRT_VALUE_ITERATOR_I64, XRT_VALUE_ITERATOR_RUNE
 } XrtValueKind;
 static inline int xrt_value_task_key_leaf(XrtValueKind kind) {
     return kind>=XRT_VALUE_BOOL && kind<=XRT_VALUE_STRING;
+}
+static inline int xrt_value_kind_is_iterator(XrtValueKind kind) {
+    return kind == XRT_VALUE_ITERATOR_I64 || kind == XRT_VALUE_ITERATOR_RUNE;
 }
 static inline int xrt_value_kind_is_atomic(XrtValueKind kind) {
     return kind == XRT_VALUE_ATOMIC_I64 || kind == XRT_VALUE_ATOMIC_BOOL || kind == XRT_VALUE_ATOMIC_F64;

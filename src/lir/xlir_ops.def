@@ -308,3 +308,9 @@ XR_LIR_OP(THREAD_JOIN, "thread_join", 1)
 XR_LIR_OP(THREAD_DONE, "thread_done", 1)
 /* A single back-reference edit of a mutable Array<u8> Class field. */
 XR_LIR_OP(CLASS_ARRAY_REPEAT_BYTES, "class_array_repeat_bytes", 3)
+
+XR_LIR_OP(ITERATOR_NTH, "iterator_nth", 2)
+
+XR_LIR_OP(RUNE_CHECK, "rune_check", 1)
+XR_LIR_OP(RUNE_ORDINAL, "rune_ordinal", 1)
+XR_LIR_OP(RUNE_WHITESPACE, "rune_whitespace", 1)

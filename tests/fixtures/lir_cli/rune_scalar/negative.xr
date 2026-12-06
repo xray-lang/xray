@@ -1,0 +1,5 @@
+fn show(code: i64) {
+    print(rune(code))
+}
+
+show(-1)

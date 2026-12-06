@@ -220,6 +220,7 @@ static bool lower_map_borrow(LowerFunction *, uint32_t, XrLirValue *);
 static bool lower_view_store(LowerFunction *, uint32_t, XrLirValue);
 static bool lower_value(LowerFunction *, uint32_t, XrLirValue *);
 static XrLirType lower_iterator_type(const Lower *, XrXirType);
+static XrLirType lower_generator_element(const Lower *, uint32_t);
 static bool lower_generator_body(const Lower *, uint32_t);
 static bool lower_iterator_pull(XrXirOp);
 static bool lower_iterator_cleanup_helper(const Lower *, uint32_t);
@@ -354,6 +355,10 @@ static XrLirType lower_type(const Lower *c, XrXirType type) {
         return XR_LIR_I64;
     if (type == XR_XIR_U8)
         return XR_LIR_U8;
+    if (type == XR_XIR_U32)
+        return XR_LIR_U32;
+    if (type == XR_XIR_RUNE)
+        return XR_LIR_RUNE;
     if (type == XR_XIR_U64)
         return XR_LIR_U64;
     /* Narrow scalars and their bit operations preserve the exact width.
@@ -795,7 +800,7 @@ static XrLirOp lower_terminator_op(XrXirOp op) {
         case XR_XIR_RETURN: return XR_LIR_RET;
         case XR_XIR_JUMP: case XR_XIR_CLEANUP_REGISTER: case XR_XIR_CLEANUP_LEAVE:
         case XR_XIR_CLEANUP_ERROR:
-        case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_CLOSE:
+        case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH: case XR_XIR_ITERATOR_CLOSE:
             return XR_LIR_BR;
         case XR_XIR_BRANCH: case XR_XIR_TASK_TIMEOUT: return XR_LIR_CONDBR;
         case XR_XIR_INVOKE: case XR_XIR_INVOKE_INDIRECT: return XR_LIR_INVOKE;
@@ -879,6 +884,8 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_SLOT_LOAD:
         case XR_XIR_CELL_STRING_APPEND:
         case XR_XIR_CONST_STRING:
+        case XR_XIR_INTEGER_TO_RUNE: case XR_XIR_RUNE_TO_INTEGER: case XR_XIR_RUNE_IS_WHITESPACE:
+        case XR_XIR_CONST_RUNE:
         case XR_XIR_CONST_BOOL:
         case XR_XIR_CONST_INT:
         case XR_XIR_CONST_FLOAT:
@@ -1225,10 +1232,10 @@ static bool lower_state_layout(Lower *c) {
  * SSA owner only if the Closed program cannot observe the storage's identity
  * or a later write. Check every physical slot reference, including references
  * from unselected functions. */
-static bool lower_script_local_iterator(const Lower *c, uint32_t slot) {
+static XrLirType lower_script_iterator_type(const Lower *c, uint32_t slot) {
     const XrXirSlot *declared = &c->source->declarations->slots[slot];
     XrXirType payload = declared->mutable ? xr_xir_cell_element(c->source->types, declared->type) : declared->type;
-    return xr_lir_iterator_handle(lower_type(c, payload));
+    return lower_iterator_type(c, payload);
 }
 static bool lower_script_local_uses(Lower *c) {
     if (!c->script_locals) return true;
@@ -1242,7 +1249,7 @@ static bool lower_script_local_uses(Lower *c) {
                 if (c->script_locals[op->immediate] && (f != init || op->op != XR_XIR_SLOT_LOAD)) {
                     c->function = f;
                     c->instruction = i;
-                    return lower_unsupported(c, lower_script_local_iterator(c, (uint32_t)op->immediate) ?
+                    return lower_unsupported(c, lower_script_iterator_type(c, (uint32_t)op->immediate) ?
                         "observable module Iterator storage" : "observable module task storage");
                 }
             }
@@ -1260,7 +1267,7 @@ static bool lower_script_local_uses(Lower *c) {
                 if (op->op == XR_XIR_CELL_READ && cell->op == XR_XIR_SLOT_LOAD) continue;
                 c->function = f;
                 c->instruction = i;
-                return lower_unsupported(c, lower_script_local_iterator(c, slot) ?
+                return lower_unsupported(c, lower_script_iterator_type(c, slot) ?
                     "escaping or writable module Iterator cell" : "escaping or writable module task cell");
             }
         }
@@ -1619,13 +1626,13 @@ static bool lower_writable_class_field(Lower *c, XrXirType type, uint64_t index,
             (field->type == XR_LIR_ARRAY && xr_lir_class_array_element_supported(field->array_element)));
 }
 
-/* Narrow scalars (i8/i16/i32/u16/u32/f32) are transport-only. Their physical
+/* Narrow scalars (i8/i16/i32/u16/f32) are transport-only. Their physical
  * widths now model exactly, but arithmetic and width-changing conversions are
  * still a later frontier: admitting them here would silently change wrap and
  * truncation semantics. */
 static bool lower_narrow_scalar(XrXirType type) {
     return type == XR_XIR_I8 || type == XR_XIR_I16 || type == XR_XIR_I32 ||
-        type == XR_XIR_U16 || type == XR_XIR_U32 || type == XR_XIR_F32;
+        type == XR_XIR_U16 || type == XR_XIR_F32;
 }
 static bool lower_width_arithmetic(XrXirOp op) {
     switch (op) {
@@ -1872,7 +1879,7 @@ static const XrXirInstruction *lower_invoke_origin(Lower *c, const XrXirFunction
     /* An Iterator<T, Never> pull leaves only on its normal edge. */
     if (lower_iterator_pull(call->op))
         return !error && call->targets[0] == block && marker == &f->instructions[f->blocks[block].first] &&
-            lower_iterator_type(c, xr_xir_operand_type(f, call->args[0])) == XR_LIR_ITERATOR_I64 ? call : NULL;
+            lower_iterator_type(c, xr_xir_operand_type(f, call->args[0])) ? call : NULL;
     return lower_xir_invoke(call->op) && call->targets[error ? 1 : 0] == block &&
         marker == &f->instructions[f->blocks[block].first] && lower_invoke_contract(c,f,call) ? call : NULL;
 }
@@ -2064,8 +2071,7 @@ static bool lower_direct_call_valid(Lower *c, uint32_t callee, bool invoke) {
 }
 
 static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
-    if (op->op == XR_XIR_GENERATOR_NEW || op->op == XR_XIR_GENERATOR_YIELD || lower_iterator_pull(op->op) ||
-        op->op == XR_XIR_ITERATOR_NTH) return lower_generator_admit(c, f, op);
+    if (op->op == XR_XIR_GENERATOR_NEW || op->op == XR_XIR_GENERATOR_YIELD || lower_iterator_pull(op->op)) return lower_generator_admit(c, f, op);
     if (op->op == XR_XIR_CLASS_METHOD_REF) {
         /* Checked authorized the static slot. A selected override need not be
          * imported by the module that defines the base class. */
@@ -2789,7 +2795,7 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
                               .parameters = parameters,
                               .parameter_count = count,
                               .result = lower_generator_body(c, index) ? XR_LIR_UNIT : lower_type(c, f->result),
-                              .generator = lower_generator_body(c, index) ? XR_LIR_I64 : XR_LIR_TYPE_INVALID,
+                              .generator = lower_generator_element(c, index),
                               .callable_parameters=contracts,
                               .callable_parameter_count=contract_count,
                               .consumed_parameters = consumed_formals, .consumed_parameter_count = consumed_count};
@@ -2995,7 +3001,9 @@ static bool lower_script_local_cells(LowerFunction *f) {
     const XrXirDeclarations *d = c->source->declarations;
     if (!c->script_locals || d->modules[d->root_module].initializer != c->function) return true;
     for (uint32_t s = 0; s < d->slot_count; ++s) {
-        if (!c->script_locals[s] || !lower_script_local_iterator(c, s)) continue;
+        if (!c->script_locals[s]) continue;
+        XrLirType type = lower_script_iterator_type(c, s);
+        if (!type) continue;
         if (!f->slot_cells) {
             f->slot_cells = lower_alloc(c, d->slot_count, sizeof(*f->slot_cells));
             if (!f->slot_cells) return false;
@@ -3004,7 +3012,7 @@ static bool lower_script_local_cells(LowerFunction *f) {
         if (f->cell_count >= f->value_count) return lower_unsupported(c, "script-local Iterator cell inventory");
         f->slot_cells[s] = f->cell_count;
         f->cell_elements[f->cell_count] = XR_LIR_TYPE_INVALID;
-        f->cell_types[f->cell_count++] = XR_LIR_ITERATOR_I64;
+        f->cell_types[f->cell_count++] = type;
     }
     return true;
 }
@@ -3356,10 +3364,17 @@ static XrLirPredicate lower_predicate(const XrXirInstruction *op) {
 }
 static XrLirOp lower_operation(const LowerFunction *f, const XrXirInstruction *op) {
     switch (op->op) {
+        case XR_XIR_CONST_RUNE:
         case XR_XIR_CONST_BOOL:
         case XR_XIR_CONST_INT:
         case XR_XIR_CONST_FLOAT:
             return XR_LIR_CONST;
+        case XR_XIR_INTEGER_TO_RUNE:
+            return XR_LIR_RUNE_CHECK;
+        case XR_XIR_RUNE_TO_INTEGER:
+            return XR_LIR_RUNE_ORDINAL;
+        case XR_XIR_RUNE_IS_WHITESPACE:
+            return XR_LIR_RUNE_WHITESPACE;
         case XR_XIR_ADD_INT:
             return XR_LIR_ADD;
         case XR_XIR_SUB_INT:
@@ -4048,7 +4063,9 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         }
     } else {
         instruction.operand_count =
-            op->op == XR_XIR_NEG_FLOAT || op->op == XR_XIR_CONVERT_NUMBER ? 1u : 2u;
+            op->op == XR_XIR_NEG_FLOAT || op->op == XR_XIR_CONVERT_NUMBER ||
+            op->op == XR_XIR_INTEGER_TO_RUNE || op->op == XR_XIR_RUNE_TO_INTEGER ||
+            op->op == XR_XIR_RUNE_IS_WHITESPACE ? 1u : 2u;
         for (uint32_t a = 0; a < instruction.operand_count; ++a)
             if (!lower_value(f, op->args[a], &operands[a]))
                 return false;

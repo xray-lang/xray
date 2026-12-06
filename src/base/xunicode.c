@@ -271,19 +271,6 @@ static const XrUnicodeRange ranges_S[] = {
 };
 #define RANGES_S_COUNT (sizeof(ranges_S) / sizeof(ranges_S[0]))
 
-// Separator (whitespace)
-static const XrUnicodeRange ranges_Z[] = {
-    {0x0020, 0x0020},  // Space
-    {0x00A0, 0x00A0},  // No-Break Space
-    {0x1680, 0x1680},  // Ogham Space Mark
-    {0x2000, 0x200A},  // Various spaces
-    {0x2028, 0x2029},  // Line/Paragraph Separator
-    {0x202F, 0x202F},  // Narrow No-Break Space
-    {0x205F, 0x205F},  // Medium Mathematical Space
-    {0x3000, 0x3000},  // Ideographic Space
-};
-#define RANGES_Z_COUNT (sizeof(ranges_Z) / sizeof(ranges_Z[0]))
-
 // Other (control chars)
 static const XrUnicodeRange ranges_C[] = {
     {0x0000, 0x001F},  // C0 controls
@@ -489,8 +476,7 @@ bool xr_unicode_property_ranges(XrUnicodeProperty prop, const XrUnicodeRange **o
             *out_count = RANGES_S_COUNT;
             return true;
         case XR_UP_Z:
-            *out_ranges = ranges_Z;
-            *out_count = RANGES_Z_COUNT;
+            *out_ranges = xr_unicode_separator_ranges(out_count);
             return true;
         case XR_UP_C:
             *out_ranges = ranges_C;

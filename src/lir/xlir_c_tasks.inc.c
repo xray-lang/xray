@@ -64,9 +64,6 @@ static bool c_task_points(XrLirOp op) {
         op == XR_LIR_SCOPE_SUBMIT_FAILED || op == XR_LIR_SCOPE_DRAIN_SUBMIT;
 }
 
-static bool c_generator_point(XrLirOp op) {
-    return op >= XR_LIR_GENERATOR_NEW && op <= XR_LIR_ITERATOR_CLOSE;
-}
 
 static bool c_task_tail_call(const XrLirBlockData *block, uint32_t i) {
     if (i + 2 != block->instruction_count) return false;
@@ -624,7 +621,8 @@ static void c_task_frame(LirC *c) {
         }
         bool local_home = !c->task_live[id].spilled && c->homes &&
             (c->homes->values[id].value_home || c->homes->values[id].owner_count);
-        if (type != XR_LIR_FUNCTION_SCOPE && !c_task_callable_parameter(c,id) && !local_home && !optional_i64 && !channel_result && !channel_record && !local_only && !local_error && !state && !managed_leaf && type != XR_LIR_TASK_GROUP && !xr_lir_task_handle(type) && !(type >= XR_LIR_I1 && type <= XR_LIR_F64)) {
+        bool scalar = (type >= XR_LIR_I1 && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
+        if (type != XR_LIR_FUNCTION_SCOPE && !c_task_callable_parameter(c,id) && !local_home && !optional_i64 && !channel_result && !channel_record && !local_only && !local_error && !state && !managed_leaf && type != XR_LIR_TASK_GROUP && !xr_lir_task_handle(type) && !scalar) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation with managed or borrowed local storage");
             return;
         }
@@ -981,11 +979,15 @@ static void c_task_restore(LirC *c, uint32_t site) {
 static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
     switch (v->op) {
-    case XR_LIR_GENERATOR_NEW:
+    case XR_LIR_GENERATOR_NEW: {
+        const XrLirFunctionData *body = &c->request->module->functions[v->callee - 1];
+        bool typed = xr_lir_task_mixed_parameters(c->request->module, v->operand_count, body->parameter_types);
         c_values_ensure(c, site);
-        c_format(c, "    xrt_native_generator_i64_new(xrl_frame, %zu, xrl_start%" PRIu32 ", ",
-            c->homes->values[v->result].first_owner, v->callee);
-        if (v->operand_count) {
+        c_format(c, "    xrt_native_generator_%s_new(xrl_frame, %zu, %s%" PRIu32 ", ",
+            typed ? "arguments" : "i64", c->homes->values[v->result].first_owner,
+            typed ? "xrl_mixed_start" : "xrl_start", v->callee);
+        if (typed) c_task_mixed_arguments(c, v, body->parameter_types);
+        else if (v->operand_count) {
             c_text(c, "(const int64_t[]){");
             for (uint32_t a = 0; a < v->operand_count; ++a) {
                 c_text(c, a ? ", (int64_t)" : "(int64_t)");
@@ -995,6 +997,7 @@ static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
         } else c_text(c, "NULL");
         c_format(c, ", UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "));\n", v->operand_count, site);
         return;
+    }
     case XR_LIR_GENERATOR_YIELD:
         ++c->task_pc;
         c_format(c, "    if (!frame) frame = xrt_native_generator_frame_allocate(sizeof(*frame), %" PRIu32 ");\n", site);
@@ -1006,10 +1009,14 @@ static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
         c_task_restore(c, site);
         c_format(c, "    v%" PRIu32 " = false;\n", v->result);
         return;
-    case XR_LIR_ITERATOR_HAS_NEXT: case XR_LIR_ITERATOR_NEXT:
+    case XR_LIR_ITERATOR_HAS_NEXT: case XR_LIR_ITERATOR_NEXT: case XR_LIR_ITERATOR_NTH:
         c_format(c, "    v%" PRIu32 " = xrt_native_iterator_i64_%s(", v->result,
-            v->op == XR_LIR_ITERATOR_NEXT ? "next" : "has_next");
+            v->op == XR_LIR_ITERATOR_NEXT ? "next" : v->op == XR_LIR_ITERATOR_NTH ? "nth" : "has_next");
         c_value(c, v->operands[0]);
+        if (v->op == XR_LIR_ITERATOR_NTH) {
+            c_text(c, ", ");
+            c_value(c, v->operands[1]);
+        }
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", site);
         return;
     default:

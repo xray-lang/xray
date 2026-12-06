@@ -77,6 +77,8 @@ enum XrLirBuiltinType {
     XR_LIR_PANIC_INFO, XR_LIR_ERASED_ERROR, XR_LIR_TASK_ARRAY_I64,
     /* Owned handle to a lazy Iterator<i64, Never> whose producer is a generator. */
     XR_LIR_ITERATOR_I64,
+    XR_LIR_RUNE,
+    XR_LIR_ITERATOR_RUNE,
     XR_LIR_TYPE_COUNT
 };
 
@@ -90,8 +92,15 @@ static inline XrLirType xr_lir_atomic_payload(XrLirType type) {
 
 /* A generator binds at most this many scalar arguments in its Iterator. */
 #define XR_LIR_GENERATOR_ARGUMENTS 8u
+static inline XrLirType xr_lir_iterator_element(XrLirType type) {
+    switch (type) {
+    case XR_LIR_ITERATOR_I64: return XR_LIR_I64;
+    case XR_LIR_ITERATOR_RUNE: return XR_LIR_RUNE;
+    default: return XR_LIR_TYPE_INVALID;
+    }
+}
 static inline bool xr_lir_iterator_handle(XrLirType type) {
-    return type == XR_LIR_ITERATOR_I64;
+    return xr_lir_iterator_element(type) != XR_LIR_TYPE_INVALID;
 }
 
 static inline bool xr_lir_failure_snapshot(XrLirType type) {
@@ -193,6 +202,9 @@ static inline bool xr_lir_channel_stream(XrLirOp op) {
 }
 static inline bool xr_lir_atomic_op(XrLirOp op) {
     return op >= XR_LIR_ATOMIC_NEW && op <= XR_LIR_ATOMIC_COMPARE_EXCHANGE;
+}
+static inline bool xr_lir_generator_op(XrLirOp op) {
+    return (op >= XR_LIR_GENERATOR_NEW && op <= XR_LIR_ITERATOR_CLOSE) || op == XR_LIR_ITERATOR_NTH;
 }
 typedef enum XrLirPredicate {
     XR_LIR_PREDICATE_NONE,

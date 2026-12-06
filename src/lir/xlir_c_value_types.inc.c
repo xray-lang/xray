@@ -73,7 +73,7 @@ static const char *c_value_scalar_type(XrtValueKind kind) {
     switch (kind) {
     case XRT_VALUE_UNIT: return "void";
     case XRT_VALUE_BOOL: return "_Bool";
-    case XRT_VALUE_RUNE: return "uint32_t";
+    case XRT_VALUE_RUNE: return "int64_t";
     case XRT_VALUE_I8: return "int8_t";
     case XRT_VALUE_I16: return "int16_t";
     case XRT_VALUE_I32: return "int32_t";
@@ -86,7 +86,8 @@ static const char *c_value_scalar_type(XrtValueKind kind) {
     case XRT_VALUE_F64: return "double";
     case XRT_VALUE_FUNCTION: return "XrtFunction";
     case XRT_VALUE_SLICE_I64: case XRT_VALUE_SLICE_U8: return "XrtReadonlyWindow";
-    case XRT_VALUE_PANIC_INFO: case XRT_VALUE_ERASED_ERROR: case XRT_VALUE_ITERATOR_I64:
+    case XRT_VALUE_PANIC_INFO: case XRT_VALUE_ERASED_ERROR:
+    case XRT_VALUE_ITERATOR_I64: case XRT_VALUE_ITERATOR_RUNE:
     case XRT_VALUE_SENDER_STRING: case XRT_VALUE_RECEIVER_STRING:
     case XRT_VALUE_ATOMIC_F64: case XRT_VALUE_ATOMIC_BOOL: case XRT_VALUE_ATOMIC_I64: case XRT_VALUE_SENDER_I64: case XRT_VALUE_RECEIVER_I64:
     case XRT_VALUE_CELL: case XRT_VALUE_STRING: case XRT_VALUE_ARRAY_I64: case XRT_VALUE_ARRAY_STRING:

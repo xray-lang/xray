@@ -14,6 +14,7 @@
 #define XXIR_VALUE_H
 #include "../base/xdefs.h"
 #include "../shared/xr_value_status.h"
+#include "../shared/xr_text_kernel.h"
 
 #define XR_XIR_VALUE_ABI_VERSION 31u
 #define XR_XIR_CONSTRUCTED_TYPE_BASE 256u
@@ -31,8 +32,7 @@ typedef enum XrXirType { XR_XIR_UNIT, XR_XIR_BOOL, XR_XIR_I64, XR_XIR_STRING,
 /* Never denotes an empty error type expression and has no runtime values. */
 /* A Rune is one Unicode scalar, independently of every integer type. */
 static inline bool xr_xir_rune_payload_valid(int64_t payload) {
-    return payload >= 0 && payload <= INT64_C(0x10ffff) &&
-        !(payload >= INT64_C(0xd800) && payload <= INT64_C(0xdfff));
+    return xr_text_rune_is_scalar((uint64_t)payload);
 }
 static inline uint32_t xr_xir_integer_bits(XrXirType type) {
     switch (type) {

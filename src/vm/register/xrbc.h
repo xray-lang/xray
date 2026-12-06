@@ -476,8 +476,8 @@ typedef struct {
     /* Unit workers complete without defining a result register in their waiter. */
     bool unit_result;
     /* A generator body runs only as an Iterator's producer, on a stack of
-     * its own, and parks that stack at each yield. Nothing calls it. */
-    bool generator;
+     * its own, and parks that stack at each yield. Unit denotes no generator. */
+    XrtValueKind generator_element;
     const char *task_name;
     uint32_t task_name_length;
     /* The Xray name a stack overflow report gives this function's frames. */

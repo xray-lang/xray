@@ -65,7 +65,7 @@ static bool lir_home_append(LirHomeBuilder *b, LirHomeVector *vector, const void
 }
 static bool lir_home_key(const XrLirModule *module, XrLirFunction function,
     uint32_t value, XrLirType type, XrLirValueLayoutKey *key) {
-    bool plain = type >= XR_LIR_UNIT && type <= XR_LIR_F64;
+    bool plain = (type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
     if (type >= XR_LIR_TYPE_COUNT) {
         XrLirTypeView shape;
         if (xr_lir_type_view(module, type, &shape) != XR_LIR_OK) return false;
