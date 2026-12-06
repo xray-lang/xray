@@ -1643,24 +1643,11 @@ static bool source_json_projection_argument(SourceContext *ctx, AstNode *site, S
         source_conversion_emit(ctx, &conversion, input);
 }
 
-static bool source_json_projection_call(SourceContext *ctx, AstNode *node,
-    XrXirJsonArm arm, SourceValue *value) {
-    const CallExprNode *call = &node->as.call_expr;
-    if (call->arg_count != 1 || !call->arguments || !call->arguments[0] || call->default_arg_count ||
-        call->type_arg_count || (call->arg_accesses && call->arg_accesses[0] != XR_CALL_ARG_PLAIN) ||
-        (call->arg_labels && call->arg_labels[0].name &&
-            !source_text_same(ctx, node, call->arg_labels[0].name, "value")) ||
-        call->arguments[0]->type == AST_SPREAD_EXPR)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON container projection requires one READ value");
-
-    XrXirType member, optional;
-    bool received = arm == XR_XIR_JSON_ARRAY_ARM ?
-        source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_JSON_VALUE}, &member) :
-        source_json_object_type(ctx, &member);
-    SourceValue input, condition, payload, present, absent;
-    if (!received || !source_nullable_type(ctx, member, &optional) ||
-        !source_plan_expression(ctx, call->arguments[0], (SourceExpectedType){.present=true,.type=XR_XIR_JSON_VALUE}, &input) ||
-        !source_json_projection_argument(ctx, call->arguments[0], &input) ||
+static bool source_json_project_optional(SourceContext *ctx, SourceValue input,
+    XrXirJsonArm arm, XrXirType member, SourceValue *value) {
+    XrXirType optional;
+    SourceValue condition, payload, present, absent;
+    if (!source_nullable_type(ctx, member, &optional) ||
         !source_json_test_arm(ctx, input, arm, &condition)) return false;
 
     SourceFunction *body = &ctx->bodies[ctx->function];
@@ -1685,6 +1672,106 @@ static bool source_json_projection_call(SourceContext *ctx, AstNode *node,
     body->recipes[no_jump].instruction.targets[0] = join;
     SourceValue inputs[] = {{.type=XR_XIR_UNIT,.id=yes}, present, {.type=XR_XIR_UNIT,.id=no}, absent};
     return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_PHI,.type=optional}, inputs, 4, value);
+}
+
+static bool source_json_projection_call(SourceContext *ctx, AstNode *node,
+    XrXirJsonArm arm, SourceValue *value) {
+    const CallExprNode *call = &node->as.call_expr;
+    if (call->arg_count != 1 || !call->arguments || !call->arguments[0] || call->default_arg_count ||
+        call->type_arg_count || (call->arg_accesses && call->arg_accesses[0] != XR_CALL_ARG_PLAIN) ||
+        (call->arg_labels && call->arg_labels[0].name &&
+            !source_text_same(ctx, node, call->arg_labels[0].name, "value")) ||
+        call->arguments[0]->type == AST_SPREAD_EXPR)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON container projection requires one READ value");
+
+    XrXirType member;
+    bool received = arm == XR_XIR_JSON_ARRAY_ARM ?
+        source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_JSON_VALUE}, &member) :
+        source_json_object_type(ctx, &member);
+    SourceValue input;
+    return received &&
+        source_plan_expression(ctx, call->arguments[0], (SourceExpectedType){.present=true,.type=XR_XIR_JSON_VALUE}, &input) &&
+        source_json_projection_argument(ctx, call->arguments[0], &input) &&
+        source_json_project_optional(ctx, input, arm, member, value);
+}
+
+static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
+    SourceExpectedType result_context, bool from_object, SourceValue *value) {
+    const CallExprNode *call = &node->as.call_expr;
+    if (call->arg_count < 1 || call->arg_count > 2 || !call->arguments ||
+        call->type_arg_count > 1 || (call->type_arg_count && (!call->type_args || !call->type_args[0])))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON decoding requires a value and at most one policy and type argument");
+
+    XrXirType target;
+    if (call->type_arg_count) {
+        if (!source_type(ctx, call->type_args[0], &target)) return false;
+    } else {
+        if (!result_context.present || !xr_xir_type_is_nullable(&ctx->types, result_context.type))
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON decoding requires a type argument or a nullable result context");
+        target = xr_xir_nullable_element(&ctx->types, result_context.type);
+    }
+    XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
+    if (target != XR_XIR_JSON_VALUE && arm == XR_XIR_JSON_ARM_COUNT)
+        return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON decoding target has no admitted decoder");
+
+    XrXirType input_type = XR_XIR_JSON_VALUE;
+    if (from_object && !source_json_object_type(ctx, &input_type)) return false;
+    SourceValue input = {0};
+    bool bound[2] = {0};
+    bool named = false;
+    for (int i = 0; i < call->arg_count; ++i) {
+        AstNode *argument = call->arguments[i];
+        if (!argument || argument->type == AST_SPREAD_EXPR ||
+            (call->arg_accesses && call->arg_accesses[i] != XR_CALL_ARG_PLAIN))
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON decoding takes READ arguments");
+        const char *label = call->arg_labels ? call->arg_labels[i].name : NULL;
+        unsigned parameter;
+        if (label) {
+            named = true;
+            if (source_text_same(ctx, node, label, "value")) parameter = 0;
+            else if (source_text_same(ctx, node, label, "unknown")) parameter = 1;
+            else return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON decoding has no parameter with this label");
+        } else {
+            if (named) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "positional argument follows a named argument");
+            parameter = (unsigned)i;
+        }
+        if (bound[parameter])
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON decoding has multiple arguments for one parameter");
+        bound[parameter] = true;
+
+        SourceValue actual;
+        XrXirType expected = input_type;
+        if (parameter == 1) {
+            SourceName *policy = source_json_nominal(ctx, "JSON", "UnknownFields");
+            if (!policy)
+                return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON decoding requires its UnknownFields declaration");
+            expected = policy->type;
+        }
+        SourceExpectedType context = {.present=true,.type=expected};
+        XrHirConversion conversion;
+        if (!source_plan_expression(ctx, argument, context, &actual) ||
+            !source_conversion_plan(ctx, argument, actual.type, context, &conversion) ||
+            !source_conversion_emit(ctx, &conversion, &actual)) return false;
+        if (parameter == 0) input = actual;
+    }
+    if (!bound[0]) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON decoding requires its value argument");
+
+    /* Exact decoder targets have no schema fields for the policy to filter. */
+    if (!from_object && target != XR_XIR_JSON_VALUE)
+        return source_json_project_optional(ctx, input, arm, target, value);
+    XrXirType optional;
+    if (!source_nullable_type(ctx, target, &optional)) return false;
+    if (from_object && target != input_type) {
+        if (target != XR_XIR_JSON_VALUE)
+            return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_NONE,.type=optional}, value);
+        XrHirConversion conversion;
+        SourceExpectedType json = {.present=true,.type=XR_XIR_JSON_VALUE};
+        const char *reason = NULL;
+        XrXirStatus status = source_conversion_check_bound(ctx, node, input.type, json, false, true, &conversion, &reason);
+        if (status != XR_XIR_OK) return source_fail(ctx, node, status, reason);
+        if (!source_conversion_emit(ctx, &conversion, &input)) return false;
+    }
+    return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=optional,.args={input.id}}, value);
 }
 
 static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType result_context, SourceValue *value) {
@@ -1768,6 +1855,10 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
         if (source_json_member(ctx, callee, "value"))
             return source_json_value_call(ctx, node, value);
+        if (source_json_member(ctx, callee, "decode"))
+            return source_json_decode_call(ctx, node, result_context, false, value);
+        if (source_json_member(ctx, callee, "decodeObject"))
+            return source_json_decode_call(ctx, node, result_context, true, value);
         if (source_json_member(ctx, callee, "asArray"))
             return source_json_projection_call(ctx, node, XR_XIR_JSON_ARRAY_ARM, value);
         if (source_json_member(ctx, callee, "asObject"))

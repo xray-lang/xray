@@ -344,7 +344,7 @@ def main() -> None:
                      "scalar_array", "scalar_callable", "class_field", "class_field_inherited",
                      "owned_string_aggregate", "recursive_container", "class_field_recursive",
                      "map_reads", "map_state_and_call", "map_state_edits", "map_snapshots", "map_records",
-                     "invoke_owned_record", "invoke_dynamic_result"):
+                     "invoke_owned_record", "invoke_dynamic_result", "decode_exact"):
             source = json_fixtures / (name + ".xr")
             json_cases.append((source, source.with_suffix(".out")))
         state = fixtures / "json_state" / "module_state.xr"

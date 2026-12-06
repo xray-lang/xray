@@ -817,15 +817,20 @@ fn _serverHeadersFrom(value: JSON.Value) -> Headers? {
     return headers
 }
 
-fn _serverArrayResponse(value: JSON.Value, keepAlive: bool) -> string {
-    var arr = value as Array<JSON.Value>
+fn _serverArrayResponse(arr: Array<JSON.Value>, keepAlive: bool) -> string {
     var status = 200
     var contentType = "text/plain; charset=utf-8"
     var body = ""
     var headers = Headers()
 
-    if (len(arr) >= 1 && typeName(arr[0]) == "i64") { status = (arr[0] as i64) }
-    if (len(arr) >= 2 && typeName(arr[1]) == "string") { contentType = string(arr[1]) }
+    if (len(arr) >= 1) {
+        const parsedStatus = JSON.decode<i64>(arr[0])
+        if (parsedStatus != null) { status = parsedStatus! }
+    }
+    if (len(arr) >= 2) {
+        const parsedType = JSON.decode<string>(arr[1])
+        if (parsedType != null) { contentType = parsedType! }
+    }
     if (len(arr) >= 3 && !JSON.isNull(arr[2])) { body = string(arr[2]) }
     if (len(arr) >= 4) {
         var parsedHeaders = _serverHeadersFrom(arr[3])
@@ -843,7 +848,8 @@ fn _serverArrayResponse(value: JSON.Value, keepAlive: bool) -> string {
 fn _serverResponseFor(value: JSON.Value, keepAlive: bool) -> string {
     var kind = JSON.kindOf(value)
     if (kind == "null") { return _serverStatusResponse(204, "", keepAlive) }
-    if (kind == "Array") { return _serverArrayResponse(value, keepAlive) }
+    const array = JSON.asArray(value)
+    if (array != null) { return _serverArrayResponse(array!, keepAlive) }
     if (kind == "string") {
         return responseText(200, string(value), "text/plain; charset=utf-8", null, keepAlive)!
     }
