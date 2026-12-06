@@ -167,7 +167,8 @@ XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLir
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
     bool enum_tag = data && data->shape.kind == XR_LIR_TYPE_SUM && data->record.flags == LIR_SUM_PAYLOADLESS_ENUM;
     return !array_element && (type == XR_LIR_I64 || type == XR_LIR_U8 || type == XR_LIR_I1 || type == XR_LIR_F64 ||
-        type == XR_LIR_STRING || optional_i64 || enum_tag || xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(m, type) || xr_lir_timeout_union(m,type,NULL) ||
+        type == XR_LIR_STRING || optional_i64 || enum_tag || xr_lir_json_scalar_type(m, type) ||
+        xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(m, type) || xr_lir_timeout_union(m,type,NULL) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)));
 }
 

@@ -209,6 +209,10 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 if (array_element) dependency = array_element;
             }
             ++frame->next;
+            if ((class_field || tuple) && dependency == XR_XIR_JSON_VALUE) {
+                good = lower_receive_type(c, dependency);
+                continue;
+            }
             const XrXirTypeNode *child = xr_xir_type_node(c->source->types, dependency);
             if (!child || xr_lir_channel_endpoint(lower_type(c, dependency))) continue;
             /* Class fields have a narrower storage contract than local and module values. */
