@@ -1451,28 +1451,35 @@ def run_json_generic_encode_controls(args, work):
     provider = "public_generic_encode_provider.xr"
     shutil.copyfile(fixtures / provider, work / provider)
     unsupported = {
-        "map": b"print(box(values))\n",
-        "tuple-field": b"print(box(('x', values)))\n",
-        "union-arm": (b"fn attempt(value: string | Map<string, bool>) { print(box(value)) }\n"
+        "tuple-field": (b"fn verify() {\n"
+                        b'    const values: Map<string, bool> = {"key": true}\n'
+                        b"    print(box(('x', values)))\n}\nverify()\n"),
+        "union-arm": (b'const values: Map<string, bool> = {"key": true}\n'
+                      b"fn attempt(value: string | Map<string, bool>) { print(box(value)) }\n"
                       b"attempt(values)\n"),
         "nested-union-array": (b"fn attempt(value: string | Array<Array<i64>>) { print(box(value)) }\n"
                                b"const row: Array<i64> = [7]\n"
                                b"const items: Array<Array<i64>> = [row]; attempt(items)\n"),
     }
     for shape, use in unsupported.items():
-        source = (b'import {box} from "./public_generic_encode_provider"\n'
-                  b'const values: Map<string, bool> = {"key": true}\n' + use)
+        source = b'import {box} from "./public_generic_encode_provider"\n' + use
         name = f"unsupported-{shape}"
         warm_source = work / f"{name}.xr"
         warm_source.write_bytes(source)
         warm = invoke(work, f"{name}-warm", [args.binary, "run", warm_source])
-        require(warm[:2] == (1, b"") and b"source specialization failed (11)" in warm[2], warm)
+        if shape == "tuple-field":
+            warm_error = b"Tuple field has no canonical inline value carrier is not supported by LIR lowering yet"
+            cold_error = b"lower: " + warm_error + b"\n"
+        else:
+            warm_error = b"source specialization failed (11)"
+            cold_error = b"specialize: 11\n"
+        require(warm[:2] == (1, b"") and warm_error in warm[2], warm)
         cold_source = consumer_directory / warm_source.name
         cold_source.write_bytes(source)
         generated = work / f"{name}.c"
         cold = invoke(work, f"{name}-cold", [args.driver, "cold-generic-encode", root, packet, digest,
                       cold_source.parent, cold_source, generated, "both"], env=env)
-        require(cold[:2] == (2, b"") and b"specialize: 11\n" in cold[2] and not generated.exists(), cold)
+        require(cold[:2] == (2, b"") and cold_error in cold[2] and not generated.exists(), cold)
 
     sources = {
         "unbounded": (b"fn invalid<T>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"

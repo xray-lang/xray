@@ -102,13 +102,15 @@ static bool lower_json_map_body(Lower *c, XrLirFunction function, XrLirType map_
 }
 
 static bool lower_define_json_scalar_map(Lower *c, XrLirType map_type, XrXirJsonArm arm) {
-    bool strings = map_type == XR_LIR_MAP_STRING_STRING;
-    const char *name = strings ? "xrt_json_encode_map_string" : "xrt_json_encode_map_i64";
+    bool strings = arm == XR_XIR_JSON_STRING_ARM, boolean = arm == XR_XIR_JSON_BOOL_ARM;
+    const char *name = strings ? "xrt_json_encode_map_string" :
+        boolean ? "xrt_json_encode_map_bool" : "xrt_json_encode_map_i64";
+    XrXirType element = strings ? XR_XIR_STRING : boolean ? XR_XIR_BOOL : XR_XIR_I64;
     const XrLirFunctionSpec spec = {.name=name, .name_length=strlen(name), .parameters=&map_type,
         .parameter_count=1, .result=c->json_scalar};
     XrLirFunction function = {0};
     if (!lower_build(c, xr_lir_declare_function(c->module, &spec, &function)) ||
-        !lower_json_map_body(c, function, map_type, strings ? XR_XIR_STRING : XR_XIR_I64)) return false;
+        !lower_json_map_body(c, function, map_type, element)) return false;
     c->json_scalar_map[arm] = function;
     return true;
 }

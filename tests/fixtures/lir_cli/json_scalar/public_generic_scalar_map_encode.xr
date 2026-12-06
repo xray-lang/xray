@@ -39,6 +39,13 @@ fn run() {
     print(try! write(absent))
     const empty: Map<string, i64> = {}
     print(try! write(empty))
+
+    const flags: Map<string, bool> = {"z": false, "雪": true}
+    print(try! JSON.stringify(flags))
+    print(try! forward(flags))
+    const encoded = JSON.asObject(box(flags))!
+    print(encoded.keys()[0])
+    print(JSON.decode<bool>(encoded["z"])!)
 }
 
 run()

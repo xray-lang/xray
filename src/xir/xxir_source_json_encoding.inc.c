@@ -93,7 +93,7 @@ static bool source_json_encode_map(SourceContext *ctx, AstNode *site, SourceValu
                 .args={found.id}}, &value)) return false;
     } else if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_MAP_INDEX,.type=element,
             .args={input.id,key.id}}, &value)) return false;
-    if (element == XR_XIR_STRING || element == XR_XIR_I64) {
+    if (xr_xir_json_implicit_scalar(element)) {
         if (!source_json_carrier(ctx, site, &value)) return false;
     } else if (!source_json_encode_payload(ctx, site, budget - 1, &value)) return false;
     SourceValue entry[] = {place, key, value};
