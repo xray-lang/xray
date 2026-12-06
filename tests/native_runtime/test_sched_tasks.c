@@ -10,6 +10,7 @@
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_task_record.h"
 #include "xray_native_channel.h"
+#include "xray_native_values.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +40,67 @@ static bool sched_settles(const XrtScheduler *s) {
     return true;
 }
 static unsigned runs, drops;
+
+typedef struct BatchProbe {
+    atomic_uint arrived, nested;
+    uint64_t threads[2], begin[2], end[2];
+    bool fail;
+} BatchProbe;
+
+static void batch_nested(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
+    BatchProbe *probe = context;
+    CHECK(lane < 2 && begin < end && end <= 4);
+    atomic_fetch_add_explicit(&probe->nested, (unsigned)(end - begin), memory_order_relaxed);
+}
+
+static void batch_lanes(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
+    BatchProbe *probe = context;
+    CHECK(lane < 2);
+    probe->threads[lane] = xr_thread_current_id();
+    probe->begin[lane] = begin;
+    probe->end[lane] = end;
+    atomic_fetch_add_explicit(&probe->arrived, 1, memory_order_release);
+    const uint64_t start = xr_time_monotonic_ns();
+    while (atomic_load_explicit(&probe->arrived, memory_order_acquire) != 2) {
+        CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
+        xr_thread_yield();
+    }
+    if (lane == 1 && probe->fail) {
+        XrtManagedFrame *frame = NULL;
+        CHECK(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame) == XRT_MANAGED_OK);
+        xrt_native_string_create(frame, 0, "failed lane", 11, 1);
+        xrt_arithmetic_panic(420, 1);
+    }
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_sched_batch(xrt_execution_tasks(), 4, 1, 2, batch_nested, probe, &failure) == XRT_MANAGED_OK);
+    CHECK(!failure.kind);
+}
+
+static void parallel_batch(void *context) {
+    (void)context;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 2;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    uint64_t caller = xr_thread_current_id();
+    for (unsigned fail = 0; fail < 2; ++fail) {
+        BatchProbe probe = {.fail=fail != 0};
+        XrtExecutionFailure failure = {0};
+        CHECK(xrt_sched_batch(s, 17, 4, 2, batch_lanes, &probe, &failure) == XRT_MANAGED_OK);
+        CHECK(probe.threads[0] == caller && probe.threads[1] != caller);
+        CHECK(probe.begin[0] == 0 && probe.end[0] == 9 && probe.begin[1] == 9 && probe.end[1] == 17);
+        CHECK(atomic_load(&probe.nested) == (fail ? 4u : 8u));
+        if (fail) {
+            CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420);
+            xrt_execution_failure_drop(&failure);
+        } else CHECK(!failure.kind);
+        CHECK(xrt_sched_batch(s, 0, 1, 2, batch_nested, &probe, &failure) == XRT_MANAGED_OK);
+        CHECK(xrt_sched_batch(s, 4, 1, -1, batch_nested, &probe, &failure) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_sched_batch(s, 4, 1, 1, batch_nested, &probe, &failure) == XRT_MANAGED_OK);
+        CHECK(!failure.kind && atomic_load(&probe.nested) == (fail ? 8u : 12u));
+        CHECK(!xrt_sched_live(s) && !xrt_sched_suspensions(s) && !xrt_sched_frames_held(s));
+    }
+}
+
 static XrtTaskResult scalar(const int64_t *args,uint32_t count) {
     CHECK(count==1);
     ++runs;
@@ -1330,6 +1392,7 @@ int main(int argc,char **argv) {
     CHECK(xrt_locations_create(&loc,1,&locations)==XRT_LOCATION_OK);
     XrtExecutionFailure failure={0};
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,parallel_batch,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,root_mask_landing,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_resume,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,idle_monitor_parks,NULL)==XRT_EXECUTION_COMPLETED);
