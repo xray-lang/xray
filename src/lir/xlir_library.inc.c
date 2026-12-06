@@ -94,7 +94,7 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
     XrLirType json_map_cell_parameters[3] = {XR_LIR_MAP_JSON_CELL, XR_LIR_STRING, 0};
     if (flags & LIR_LIBRARY_MAP) {
         uint32_t first = library_id_base + 2 + string_count;
-        for (uint32_t n = 0; n < LIR_MAP_CATALOG_COUNT; ++n) {
+        for (uint32_t n = 0; n < LIR_MAP_BOOL_CATALOG_OFFSET; ++n) {
             const LirMapSignature *shape = &lir_map_signatures[n];
             XrLirType result = shape->result;
             if (shape->operation == XR_LIR_MAP_OP_GET) {
@@ -134,7 +134,7 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
             /* Only the uniquely marked JSON scalar shape can form this Map. */
             break;
         }
-        uint32_t id = first + LIR_MAP_CATALOG_COUNT + LIR_MAP_JSON_CATALOG_COUNT;
+        uint32_t id = first + LIR_MAP_BOOL_CATALOG_OFFSET + LIR_MAP_JSON_CATALOG_COUNT;
         for (uint32_t t = 0; t < m->type_count; ++t) {
             XrLirType type = XR_LIR_TYPE_COUNT + t;
             XrLirType binding = xr_lir_record_map_binding_payload(m, type);
@@ -154,6 +154,16 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
             entries[count++] = (XrLirIntrinsic){id++, record_parameters, 2, record, true, XR_LIR_MAP_OP_INDEX};
             entries[count++] = (XrLirIntrinsic){id++, record_parameters, 1, XR_LIR_ARRAY, true, XR_LIR_MAP_OP_KEYS};
             record_parameters += 2;
+        }
+        for (uint32_t n = LIR_MAP_BOOL_CATALOG_OFFSET; n < LIR_MAP_CATALOG_COUNT; ++n) {
+            const LirMapSignature *shape = &lir_map_signatures[n];
+            XrLirType result = shape->result;
+            if (shape->operation == XR_LIR_MAP_OP_GET) {
+                status = xr_lir_nullable_type(m, shape->result, &result);
+                if (status != XR_LIR_OK) { xr_free(entries); return status; }
+            }
+            entries[count++] = (XrLirIntrinsic){id++, shape->parameters, shape->count,
+                result, true, (uint32_t)shape->operation};
         }
     }
     XrLirRegistry registry = {entries, count};

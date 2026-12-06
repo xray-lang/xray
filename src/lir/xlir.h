@@ -80,6 +80,7 @@ enum XrLirBuiltinType {
     XR_LIR_JSON_CONTAINER, /* Physical JSON arm, never an SSA value type. */
     XR_LIR_MAP_JSON_CELL, /* An activation-local binding for the canonical JSON Object. */
     XR_LIR_RUNE,
+    XR_LIR_MAP_STRING_BOOL,
     XR_LIR_TYPE_COUNT
 };
 

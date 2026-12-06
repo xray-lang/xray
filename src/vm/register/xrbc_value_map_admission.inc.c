@@ -6,8 +6,8 @@
  *
  * xrbc_value_map_admission.inc.c - Closed Map operations over authentic homes
  */
-static bool rbc_value_nullable_i64(const XrRbcModule *module,const XrRbcValueCode *code,
-    const XrRbcFunction *function,uint32_t value) {
+static bool rbc_value_nullable_map_scalar(const XrRbcModule *module,const XrRbcValueCode *code,
+    const XrRbcFunction *function,uint32_t value, bool boolean) {
     const XrLirValueHome *home=rbc_value_home(code,value);
     const XrtValueImage *image=xr_rbc_module_value_image(module);
     if (!home || !image || !image->types || !home->type || home->type>image->type_count || home->owner_count ||
@@ -15,12 +15,13 @@ static bool rbc_value_nullable_i64(const XrRbcModule *module,const XrRbcValueCod
         code->locations[value].kind!=XR_RBC_VALUE_AGGREGATE) return false;
     const XrtValueImageType *type=&image->types[home->type-1];
     if (type->kind!=XRT_VALUE_NULLABLE || !type->nullable_element || type->nullable_element>image->type_count ||
-        image->types[type->nullable_element-1].kind!=XRT_VALUE_I64 || type->size!=home->size ||
-        type->nullable_tag>=home->size || type->nullable_payload>home->size || home->size-type->nullable_payload<8) return false;
+        image->types[type->nullable_element-1].kind!=(boolean ? XRT_VALUE_BOOL : XRT_VALUE_I64) || type->size!=home->size ||
+        type->nullable_tag>=home->size || type->nullable_payload>home->size ||
+        home->size-type->nullable_payload<(boolean ? 1u : 8u)) return false;
     XrRbcAggregateValue aggregate=function->aggregate_values[code->locations[value].index];
     if (aggregate.type>=module->aggregate_type_count || !module->aggregate_types) return false;
     XrPodType packed=module->aggregate_types[aggregate.type];
-    return packed.kind==XR_POD_NULLABLE && packed.element==XR_POD_I64 &&
+    return packed.kind==XR_POD_NULLABLE && packed.element==(boolean ? XR_POD_BOOL : XR_POD_I64) &&
         packed.physical.size==home->size && packed.physical.alignment==type->alignment;
 }
 static bool rbc_value_map_literal_valid(const XrRbcModule *module, const XrRbcValueCode *code,
@@ -120,17 +121,18 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
     if (a.index==XR_LIR_MAP_OP_LEN) return a.count==1 && rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
     XrtValueKind kind = rbc_value_kind(module,code,args[0]);
     bool strings = kind == XRT_VALUE_MAP_STRING_STRING;
+    bool boolean = kind == XRT_VALUE_MAP_STRING_BOOL;
     bool json = kind == XRT_VALUE_MAP_STRING_JSON_SCALAR;
     bool records = kind == XRT_VALUE_MAP_STRING_RECORD;
     if (records && a.index != XR_LIR_MAP_OP_INDEX && a.index != XR_LIR_MAP_OP_KEYS) return false;
-    if (json && !read && !xr_lir_map_is_snapshot(a.index)) return false;
+    if ((json || boolean) && !read && !xr_lir_map_is_snapshot(a.index)) return false;
     if (strings && a.index != XR_LIR_MAP_OP_GET && a.index != XR_LIR_MAP_OP_KEYS) return false;
     if (a.index==XR_LIR_MAP_OP_DISPLAY) return a.count==1 && rbc_value_string(module,code,a.result,true);
     if (xr_lir_map_is_snapshot(a.index)) {
         XrtValueKind result = rbc_value_kind(module,code,a.result);
         if (a.count != 1 || !rbc_value_container(module,code,a.result,true)) return false;
         if (a.index == XR_LIR_MAP_OP_KEYS) return result == XRT_VALUE_ARRAY_STRING;
-        if (!json) return result == XRT_VALUE_ARRAY_I64;
+        if (!json) return result == (boolean ? XRT_VALUE_ARRAY_BOOL : XRT_VALUE_ARRAY_I64);
         const XrtValueImage *image = xr_rbc_module_value_image(module);
         return result == XRT_VALUE_ARRAY_INLINE &&
             image->types[rbc_value_home(code,a.result)->type - 1].element ==
@@ -153,6 +155,6 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
     }
     if (a.index==XR_LIR_MAP_OP_GET) return strings ?
         rbc_value_host_nullable_backing(module,code,a.result,XRT_VALUE_STRING) :
-        rbc_value_nullable_i64(module,code,function,a.result);
+        rbc_value_nullable_map_scalar(module,code,function,a.result,boolean);
     return rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
 }

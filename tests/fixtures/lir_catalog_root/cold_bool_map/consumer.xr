@@ -1,0 +1,24 @@
+import {flags, hasFlag} from "std/time/plain_map"
+
+fn run() {
+    const ordered = flags("末")
+    const empty: Map<string, bool> = {}
+    print(len(empty))
+    print(len(ordered))
+    const keys = ordered.keys()
+    const values = ordered.values()
+    print(keys[0])
+    print(keys[1])
+    print(keys[2])
+    print(keys[3])
+    print(values[0])
+    print(values[1])
+    print(values[2])
+    print(values[3])
+    print(ordered["a"])
+    print(ordered.get("a")!)
+    print(ordered.get("missing") == null)
+    print(hasFlag(ordered, "a"))
+    print(hasFlag(ordered, "missing"))
+}
+run()

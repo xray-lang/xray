@@ -115,6 +115,10 @@ XRAY_API void xrt_native_map_create(XrtManagedFrame *, size_t slot,
  * the constructor transaction before creating the full owned E0434 message. */
 XRAY_API void xrt_native_map_literal_create(XrtManagedFrame *, size_t slot,
     const XrtMapLiteral *, const XrtMapLiteralInput *, uint32_t source_id);
+XRAY_API void xrt_native_map_bool_literal_create(XrtManagedFrame *, size_t slot,
+    const XrtMapLiteral *, const XrtMapLiteralInput *, uint32_t source_id);
+XRAY_API bool xrt_native_map_bool_get(const XrtManagedHeader *, const XrtStringBacking *,
+    bool *value, uint32_t source_id);
 XRAY_API void xrt_native_map_string_from_arrays(XrtManagedFrame *, size_t slot,
     const XrtManagedHeader *keys, const XrtManagedHeader *values, uint32_t source_id);
 XRAY_API void xrt_native_map_string_literal_create(XrtManagedFrame *, size_t slot,

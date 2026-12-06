@@ -11,7 +11,7 @@
  *   Constructors, observations and mutations share the receiving registry.
  *   Nullable lookup results retain their declared map element type.
  */
-enum { LIR_MAP_JSON_CATALOG_OFFSET = 16, LIR_MAP_JSON_CATALOG_COUNT = 13 };
+enum { LIR_MAP_JSON_CATALOG_OFFSET = 16, LIR_MAP_JSON_CATALOG_COUNT = 13, LIR_MAP_BOOL_CATALOG_OFFSET = 17 };
 typedef struct LirMapSignature {
     XrLirMapOperation operation;
     XrLirType result;
@@ -36,7 +36,13 @@ static const LirMapSignature lir_map_signatures[] = {
     {XR_LIR_MAP_OP_GET, XR_LIR_STRING, {XR_LIR_MAP_STRING_STRING, XR_LIR_STRING}, 2},
     {XR_LIR_MAP_OP_LEN, XR_LIR_I64, {XR_LIR_MAP_STRING_STRING}, 1},
     {XR_LIR_MAP_OP_KEYS, XR_LIR_ARRAY, {XR_LIR_MAP_STRING_STRING}, 1},
-    {XR_LIR_MAP_OP_NEW, XR_LIR_MAP_STRING_STRING, {XR_LIR_ARRAY, XR_LIR_ARRAY}, 2}
+    {XR_LIR_MAP_OP_NEW, XR_LIR_MAP_STRING_STRING, {XR_LIR_ARRAY, XR_LIR_ARRAY}, 2},
+    {XR_LIR_MAP_OP_LEN, XR_LIR_I64, {XR_LIR_MAP_STRING_BOOL}, 1},
+    {XR_LIR_MAP_OP_GET, XR_LIR_I1, {XR_LIR_MAP_STRING_BOOL, XR_LIR_STRING}, 2},
+    {XR_LIR_MAP_OP_INDEX, XR_LIR_I1, {XR_LIR_MAP_STRING_BOOL, XR_LIR_STRING}, 2},
+    {XR_LIR_MAP_OP_CONTAINS, XR_LIR_I1, {XR_LIR_MAP_STRING_BOOL, XR_LIR_STRING}, 2},
+    {XR_LIR_MAP_OP_KEYS, XR_LIR_ARRAY, {XR_LIR_MAP_STRING_BOOL}, 1},
+    {XR_LIR_MAP_OP_VALUES, XR_LIR_ARRAY, {XR_LIR_MAP_STRING_BOOL}, 1}
 };
 enum { LIR_MAP_CATALOG_COUNT = sizeof(lir_map_signatures) / sizeof(*lir_map_signatures) };
 static bool lir_json_map_intrinsic(const XrLirModule *m, const XrLirIntrinsic *entry) {

@@ -158,6 +158,8 @@ static XrtManagedStatus rbc_value_map_literal(const XrRbcModule *module, XrRbcSt
     const XrLirValueHome *home = rbc_value_home(activation->code,access.result);
     if (!home) return XRT_MANAGED_ARGUMENT;
     if (strings) xrt_native_map_string_literal_create(activation->frame,home->temporary_first_owner,literal,string_inputs,source);
+    else if (kind == XRT_VALUE_MAP_STRING_BOOL)
+        xrt_native_map_bool_literal_create(activation->frame,home->temporary_first_owner,literal,inputs,source);
     else xrt_native_map_literal_create(activation->frame,home->temporary_first_owner,literal,inputs,source);
     return rbc_value_publish_leaf(activation,access.result);
 }
@@ -458,8 +460,15 @@ static XrtManagedStatus rbc_map_read(const XrRbcModule *module, XrRbcStack *stac
     /* Admission proved a live scalar Map; probe it with the same inline
      * lookup generated C uses. */
     int64_t value = 0;
-    bool found = xrt_map_lookup_i64(&map->managed, key, &value);
+    bool found = false;
+    bool boolean = rbc_value_kind(module, activation->code, args[0]) == XRT_VALUE_MAP_STRING_BOOL;
     XrtManagedStatus status = XRT_MANAGED_OK;
+    if (boolean) {
+        bool bit = false;
+        status = xrt_map_bool_get(map, key, &bit, &found);
+        if (status != XRT_MANAGED_OK) return status;
+        value = bit;
+    } else found = xrt_map_lookup_i64(&map->managed, key, &value);
     *missing = access->index == XR_LIR_MAP_OP_INDEX && !found;
     if (*missing) return XRT_MANAGED_OK;
     if (access->index == XR_LIR_MAP_OP_GET) {
@@ -470,7 +479,8 @@ static XrtManagedStatus rbc_map_read(const XrRbcModule *module, XrRbcStack *stac
         const XrtValueImageType *type = &activation->image->types[home->type - 1];
         memset(payload.address, 0, payload.size);
         payload.address[type->nullable_tag] = (uint8_t)found;
-        memcpy(payload.address + type->nullable_payload, &value, sizeof(value));
+        if (boolean) payload.address[type->nullable_payload] = (uint8_t)value;
+        else memcpy(payload.address + type->nullable_payload, &value, sizeof(value));
     } else {
         XrRbcRegister *result = rbc_value_register(stack, activation, access->result);
         if (!result) return XRT_MANAGED_ARGUMENT;

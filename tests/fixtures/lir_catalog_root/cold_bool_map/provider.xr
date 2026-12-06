@@ -1,0 +1,8 @@
+export fn flags(label: string) -> Map<string, bool> {
+    const base: Map<string, bool> = {"先": false, "a": true}
+    return {"雪": true, ...base, "a": false, label: true}
+}
+
+export fn hasFlag(input: Map<string, bool>, key: string) -> bool {
+    return input.containsKey(key)
+}

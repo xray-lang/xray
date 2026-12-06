@@ -239,6 +239,22 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         c_text(c,";\n");
         return;
     }
+    if (xr_lir_map_reads_key(role) && c_value_type(c, v->operands[0]) == XR_LIR_MAP_STRING_BOOL) {
+        if (role == XR_LIR_MAP_OP_GET)
+            c_format(c, "    v%" PRIu32 " = (%s){0};\n    v%" PRIu32 ".tag = ", v->result, c_type(c, v->type), v->result);
+        else if (role == XR_LIR_MAP_OP_CONTAINS)
+            c_format(c, "    { bool ignored;\n    v%" PRIu32 " = ", v->result);
+        else c_text(c, "    if (!");
+        c_text(c, "xrt_native_map_bool_get(");
+        c_value(c, v->operands[0]); c_text(c, ", (const XrtStringBacking *)"); c_value(c, v->operands[1]);
+        if (role == XR_LIR_MAP_OP_GET)
+            c_format(c, ", &v%" PRIu32 ".payload, UINT32_C(%" PRIu32 "));\n", v->result, source);
+        else if (role == XR_LIR_MAP_OP_CONTAINS)
+            c_format(c, ", &ignored, UINT32_C(%" PRIu32 "));\n    }\n", source);
+        else c_format(c, ", &v%" PRIu32 ", UINT32_C(%" PRIu32 "))) xrt_typed_panic(431, UINT32_C(%" PRIu32 "));\n",
+            v->result, source, source);
+        return;
+    }
     uint32_t memo = c_kept_map_read(c, v);
     if (memo) {
         /* Only the first read of an entry into the loop needs the key's
@@ -447,13 +463,14 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
         XrtValuePlanSpec shape = {0};
         uint32_t type_id = 0;
         bool strings = v->type == XR_LIR_MAP_STRING_STRING;
+        bool boolean = v->type == XR_LIR_MAP_STRING_BOOL;
         bool json = xr_lir_json_map_element(c->request->module, v->type) != XR_LIR_TYPE_INVALID;
         bool records = xr_lir_record_map_element(c->request->module, v->type) != XR_LIR_TYPE_INVALID;
         bool typed = xr_lir_value_layouts_lookup(c->value_layouts,
             (XrLirValueLayoutKey){v->type,0,0},&plan,&type_id) == XR_LIR_VALUE_LAYOUT_OK &&
             xrt_value_plan_view(plan,&shape) == XRT_MANAGED_OK &&
             shape.kind == (records ? XRT_VALUE_MAP_STRING_RECORD : json ? XRT_VALUE_MAP_STRING_JSON_SCALAR :
-                strings ? XRT_VALUE_MAP_STRING_STRING : XRT_VALUE_MAP_STRING_I64);
+                strings ? XRT_VALUE_MAP_STRING_STRING : boolean ? XRT_VALUE_MAP_STRING_BOOL : XRT_VALUE_MAP_STRING_I64);
         const XrtManagedFrameSpec *frame = &c->homes->frame;
         if (!typed || !home->type || type_id != home->type ||
             home->parameter || home->owner_count != 1 || home->size != sizeof(XrtManagedHeader *) ||
@@ -466,7 +483,7 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
         c_values_ensure(c, source);
         if (json && literal.count) c_json_map_literal_inputs(c,v,literal);
         c_format(c, "    xrt_native_map_%sliteral_create(xrl_frame, %zu, ",
-            records ? "record_" : json ? "json_" : strings ? "string_" : "", home->temporary_first_owner);
+            records ? "record_" : json ? "json_" : strings ? "string_" : boolean ? "bool_" : "", home->temporary_first_owner);
         if (json || records) c_format(c, "&xrl_value_image, UINT32_C(%" PRIu32 "), ", type_id);
         c_format(c, "&xrl_map_literal_%" PRIu64 ", ", v->bits);
         if (!literal.count) c_text(c, "NULL");

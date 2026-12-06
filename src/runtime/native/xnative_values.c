@@ -1503,6 +1503,13 @@ XRAY_API bool xrt_native_map_get(const XrtManagedHeader *map, const XrtStringBac
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
     return found;
 }
+XRAY_API bool xrt_native_map_bool_get(const XrtManagedHeader *map, const XrtStringBacking *key,
+    bool *value, uint32_t source_id) {
+    bool found = false;
+    XrtManagedStatus status = xrt_map_bool_get((const XrtMapBacking *)map, key, value, &found);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    return found;
+}
 typedef enum CollectionProjection {
     COLLECTION_MAP_KEYS=XRT_MAP_KEYS,
     COLLECTION_MAP_VALUES=XRT_MAP_VALUES,

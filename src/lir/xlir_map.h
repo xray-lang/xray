@@ -33,6 +33,7 @@ typedef enum XrLirMapOperation {
 static inline XrLirType xr_lir_map_element(XrLirType type) {
     if (type == XR_LIR_MAP_STRING_I64) return XR_LIR_I64;
     if (type == XR_LIR_MAP_STRING_STRING) return XR_LIR_STRING;
+    if (type == XR_LIR_MAP_STRING_BOOL) return XR_LIR_I1;
     return XR_LIR_TYPE_INVALID;
 }
 XR_FUNC XrLirStatus xr_lir_json_map_type(XrLirModule *, XrLirType element, XrLirType *);

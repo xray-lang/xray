@@ -187,15 +187,20 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT: case XR_XIR_JSON_DECODE_SCALAR:
     case XR_XIR_JSON_DECODE_OBJECT: case XR_XIR_JSON_DECODE_VALUE: case XR_XIR_JSON_PARSE_WITH_REST:
         return true;
-    case XR_XIR_HASH_LEN:
-        /* Typed JSON readers count the borrowed Object for UnknownFields.Reject. */
+    case XR_XIR_HASH_LEN: {
+        XrXirType receiver = xr_xir_operand_type(function, op->args[0]);
         return module->linkage_kind == XR_XIR_LIBRARY && op->type == XR_XIR_I64 &&
-            xr_xir_json_object_type(module->types, xr_xir_operand_type(function, op->args[0]));
-    case XR_XIR_MAP_INDEX: case XR_XIR_HASH_KEYS: {
+            (xr_xir_json_object_type(module->types, receiver) ||
+             xr_xir_json_string_map_type(module->types, receiver, XR_XIR_BOOL));
+    }
+    case XR_XIR_MAP_INDEX: case XR_XIR_HASH_KEYS: case XR_XIR_HASH_VALUES: {
         if (module->linkage_kind != XR_XIR_LIBRARY) return false;
         XrXirType receiver = xr_xir_operand_type(function, op->args[0]);
-        if (!xr_xir_json_object_type(module->types, receiver)) return false;
-        return op->op == XR_XIR_MAP_INDEX ? op->type == XR_XIR_JSON_VALUE :
+        bool boolean = xr_xir_json_string_map_type(module->types, receiver, XR_XIR_BOOL);
+        if (op->op == XR_XIR_HASH_VALUES)
+            return boolean && xr_xir_array_element(module->types, op->type) == XR_XIR_BOOL;
+        if (!boolean && !xr_xir_json_object_type(module->types, receiver)) return false;
+        return op->op == XR_XIR_MAP_INDEX ? op->type == (boolean ? XR_XIR_BOOL : XR_XIR_JSON_VALUE) :
             xr_xir_array_element(module->types, op->type) == XR_XIR_STRING;
     }
     case XR_XIR_MAP_NEW: case XR_XIR_MAP_SET: case XR_XIR_MAP_GET:
@@ -209,6 +214,9 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
             id = op->op == XR_XIR_MAP_SET ? function->operands[op->args[0]] : op->args[0];
             receiver = xr_xir_operand_type(function, id);
         }
+        if (xr_xir_json_string_map_type(module->types, receiver, XR_XIR_BOOL))
+            return (op->op == XR_XIR_MAP_GET && xr_xir_nullable_element(module->types, op->type) == XR_XIR_BOOL) ||
+                (op->op == XR_XIR_HASH_CONTAINS && op->type == XR_XIR_BOOL);
         const XrXirTypeNode *map = xr_xir_type_node(module->types, receiver);
         return map && map->kind == XR_XIR_TYPE_MAP && map->element == XR_XIR_STRING &&
             (map->result == XR_XIR_I64 || library_catalog_record_map(module->types, function, op, map, id) ||

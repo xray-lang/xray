@@ -318,6 +318,9 @@ static bool lower_map_type(const Lower *c, XrXirType type) {
         xr_xir_map_key(c->source->types, type) == XR_XIR_STRING &&
         xr_xir_map_element(c->source->types, type) == XR_XIR_I64;
 }
+static bool lower_bool_map_type(const Lower *c, XrXirType type) {
+    return xr_xir_json_string_map_type(c->source->types, type, XR_XIR_BOOL);
+}
 static bool lower_string_map_type(const Lower *c, XrXirType type) {
     return xr_xir_type_is_map(c->source->types, type) &&
         xr_xir_map_key(c->source->types, type) == XR_XIR_STRING &&
@@ -360,6 +363,7 @@ static XrLirType lower_type(const Lower *c, XrXirType type) {
     if(xr_xir_type_is_cell(c->source->types,type) && lower_set_type(c,xr_xir_cell_element(c->source->types,type)))return XR_LIR_SET_I64_CELL;
     if (lower_map_type(c, type)) return XR_LIR_MAP_STRING_I64;
     if (lower_string_map_type(c, type)) return XR_LIR_MAP_STRING_STRING;
+    if (lower_bool_map_type(c, type)) return XR_LIR_MAP_STRING_BOOL;
     if (lower_json_map_type(c, type)) return c->json_map;
     if (xr_xir_type_is_cell(c->source->types, type) &&
         lower_map_type(c, xr_xir_cell_element(c->source->types, type))) return XR_LIR_MAP_STRING_I64_CELL;
@@ -2377,7 +2381,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         !lower_receive_type(c, op->type)) return false;
     if (lower_array_element(c, op->type) || lower_type(c, op->type) == XR_LIR_ARRAY_CELL)
         c->arrays = true;
-    c->maps |= lower_map_type(c, payload) || lower_string_map_type(c, payload);
+    c->maps |= lower_map_type(c, payload) || lower_string_map_type(c, payload) || lower_bool_map_type(c, payload);
     if (op->op == XR_XIR_OBJECT_PLACE)
         return xr_xir_type_is_class(c->source->types,op->type) || lower_unsupported(c,"OBJECT_PLACE");
     if (op->op == XR_XIR_FIELD_PLACE || op->op == XR_XIR_CLASS_SET) {

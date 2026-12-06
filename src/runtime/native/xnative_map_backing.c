@@ -70,11 +70,12 @@ static XrtManagedStatus map_snapshot_fill(XrtArrayBacking *array, const XrtMapBa
 XR_FUNCDEF XrtManagedStatus xrt_map_backing_snapshot_held(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types, const XrtMapBacking *map, bool keys) {
     const XrtManagedHeader *owner = (const XrtManagedHeader *)map;
-    bool boolean = xrt_backing_collection_matches(owner, XRT_VALUE_MAP_STRING_BOOL);
+    bool integer = xrt_backing_collection_matches(owner, XRT_VALUE_MAP_STRING_I64);
+    bool boolean = !integer && xrt_backing_collection_matches(owner, XRT_VALUE_MAP_STRING_BOOL);
     XrtBackingArrayKind kind = keys ? XRT_BACKING_ARRAY_STRING :
         boolean ? XRT_BACKING_ARRAY_BOOL : XRT_BACKING_ARRAY_I64;
     if (!types || !types->arrays[kind] ||
-        !(boolean || xrt_backing_collection_matches(owner, XRT_VALUE_MAP_STRING_I64) ||
+        !(integer || boolean ||
           (keys && (xrt_map_string_value_matches(owner) || xrt_map_json_value_plan(owner) ||
               xrt_map_record_value_plan(owner)))) ||
         !map_shape(map))
