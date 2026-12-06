@@ -40,7 +40,7 @@ static bool lir_inline_array_element_supported(const XrLirModule *m, XrLirType t
     const XrLirTypeData *data = &m->types[type - XR_LIR_TYPE_COUNT];
     XrLirTypeKind kind = data->shape.kind;
     return (kind == XR_LIR_TYPE_RECORD && !data->class_payload_only) || kind == XR_LIR_TYPE_TUPLE ||
-        (kind == XR_LIR_TYPE_CLASS && !xr_lir_class_storage(m, type));
+        (kind == XR_LIR_TYPE_CLASS && !xr_lir_class_storage(m, type)) || xr_lir_json_scalar_type(m, type);
 }
 XR_FUNC bool xr_lir_internal_array_element(const XrLirModule *m, XrLirType type) {
     return xr_lir_internal_array_family(type) != UINT32_MAX ||
@@ -533,6 +533,8 @@ XR_FUNC XrLirType xr_lir_internal_array_result(const XrLirModule *m,
         const XrLirSumVariant *variants = NULL; uint32_t variant_count = 0;
         if (!xr_lir_sum_variants(m, input->type, &fields, &field_count, &variants, &variant_count) ||
             v->bits >= field_count) return XR_LIR_TYPE_INVALID;
+        if (fields[v->bits].type == XR_LIR_JSON_CONTAINER && xr_lir_json_scalar_type(m, input->type))
+            return input->type;
         return fields[v->bits].array_element;
     }
     if ((v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) && v->callee && v->callee <= m->function_count)
@@ -554,8 +556,9 @@ XR_FUNC XrLirType xr_lir_internal_array_result(const XrLirModule *m,
         uint32_t index = lir_array_intrinsic_index(m, v->intrinsic);
         if (index == UINT32_MAX) return XR_LIR_TYPE_INVALID;
         const XrLirIntrinsic *entry = &m->intrinsics[index];
-        XrLirType snapshot = xr_lir_map_snapshot_element(entry->operation);
-        if (snapshot && xr_lir_map_intrinsic_valid(m, entry)) return snapshot;
+        if (xr_lir_map_is_snapshot(entry->operation) && xr_lir_map_intrinsic_valid(m, entry))
+            return entry->operation == XR_LIR_MAP_OP_KEYS ? XR_LIR_STRING :
+                xr_lir_map_value_type(m,entry->parameters[0]);
         return m->array_intrinsics ? m->array_intrinsics[index].result_element : XR_LIR_TYPE_INVALID;
     }
     /* A joined Thread's Array has the element its handle family names. */

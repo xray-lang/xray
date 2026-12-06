@@ -94,19 +94,40 @@ typedef struct XrtValuePlanSpec {
     const XrtValuePlan *class_parent;
     uint32_t class_storage;
     XrtManagedLease code;
-    /* Only the compiler-authorized owner-free JSON scalar sum sets this bit. */
+    /* Only the compiler-authorized JSON scalar sum sets this bit. */
     bool json_scalar;
     bool task_local_key; /* Sealed canonical key with a verified immutable leaf. */
 } XrtValuePlanSpec;
+
+/* A sealed JSON scalar plan supplies ownership for its active arm. */
+static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *shape) {
+    return xrt_value_inline_array_element_supported(shape->kind, shape->class_storage) ||
+        (shape->kind == XRT_VALUE_SUM && shape->json_scalar);
+}
 
 static inline XrtValueKind xrt_value_json_scalar_arm_kind(XrXirJsonArm arm) {
     switch (arm) {
     case XR_XIR_JSON_BOOL_ARM: return XRT_VALUE_BOOL;
     case XR_XIR_JSON_I64_ARM: return XRT_VALUE_I64;
     case XR_XIR_JSON_F64_ARM: return XRT_VALUE_F64;
+    case XR_XIR_JSON_STRING_ARM: return XRT_VALUE_STRING;
+    case XR_XIR_JSON_ARRAY_ARM: case XR_XIR_JSON_OBJECT_ARM: return XRT_VALUE_JSON_CONTAINER;
     default: return XRT_VALUE_UNIT;
     }
 }
+
+static inline bool xrt_value_json_owns(uint32_t tag) {
+    return tag >= XR_XIR_JSON_STRING_ARM && tag < XR_XIR_JSON_ARM_COUNT;
+}
+/* The authenticated JSON payload lane is one aligned word after its tag. */
+static inline bool xrt_value_json_owned_lane(const XrtManagedHeader *owner, size_t offset) {
+    const unsigned char *bytes = (const unsigned char *)owner;
+    return xrt_value_json_owns(bytes[offset - _Alignof(uint64_t)]);
+}
+
+/* With a plan, check the exact receiving container identity. Cold callers
+ * can check the producer before taking the pin that survives plan binding. */
+XR_FUNC bool xrt_value_json_input_valid(const XrtValuePlan *, const void *);
 
 /* Earlier plans are independent immutable runtime owners, never compiler pool
  * rows. The constructor copies all vectors and name bytes, retains every plan
@@ -135,8 +156,9 @@ XR_FUNC XrtManagedStatus xrt_inline_payload_backing_bind(XrtBillingOwner *,
     const XrtValuePlanSpec *, size_t *shifted_offsets, XrtManagedLease, XrtManagedOps **empty);
 XR_FUNC XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *,
     const XrtValuePlan *class_plan, XrtManagedOps **empty);
-/* The row is complete and borrows its input owners. The destination is a real
- * empty Frame slot and remains empty on failure. */
+/* The complete row borrows its input owners and its storage stays live and
+ * unchanged through synchronous allocator callbacks. Failure preserves the
+ * destination Frame slot. */
 XR_FUNC XrtManagedStatus xrt_class_create(XrtManagedFrame *, size_t slot,
     XrtManagedOps *, const void *row);
 XR_FUNC bool xrt_class_task_key_backing(const XrtManagedHeader *);
@@ -185,6 +207,11 @@ typedef bool (*XrtValueOwnerVisit)(void *context, XrtManagedHeader **owner);
  * without visiting anything. All-zero bytes own nothing at any depth. */
 XR_FUNC XrtManagedStatus xrt_value_owners_visit(const XrtValuePlan *, void *payload,
     XrtValueOwnerVisit, void *context);
+XR_FUNC XrtManagedStatus xrt_value_owners_traverse(const XrtValuePlan *, void *payload,
+    XrtManagedOwnerVisitor, void *context);
+/* Excludes the invariant slots already described by owned_offsets. */
+XR_FUNC XrtManagedStatus xrt_value_additional_owners_traverse(const XrtValuePlan *, void *payload,
+    XrtManagedOwnerVisitor, void *context);
 XR_FUNC XrtManagedStatus xrt_value_prepare_publication(const XrtValuePlan *, const void *,
     XrtManagedPublication *);
 XR_FUNC XrtManagedStatus xrt_value_publish(const XrtValuePlan *, const void *, XrtBillingOwner *);
@@ -192,6 +219,12 @@ XR_FUNC XrtManagedStatus xrt_value_publish(const XrtValuePlan *, const void *, X
 XR_FUNC XrtManagedStatus xrt_value_prepare_immortal(const XrtValuePlan *, const void *, XrtManagedImmortal *);
 /* A value about to outlive its execution: see xrt_managed_thaw. */
 XR_FUNC XrtManagedStatus xrt_value_thaw(const XrtValuePlan *, void *);
+
+/* Accumulate pins from complete, stable input rows. On failure the count
+ * also includes any retained prefix of the failing row. Release in row order
+ * until the count reaches zero, or transfer the pins with a byte copy. */
+XR_FUNC XrtManagedStatus xrt_value_pin_owners(const XrtValuePlan *, const void *, size_t *pinned);
+XR_FUNC void xrt_value_unpin_prefix(const XrtValuePlan *, const void *, size_t *pinned);
 
 /* Payload memory has the plan's size/alignment and a real active lifetime.
  * Zero is only for storage without live owners; it initializes every owned

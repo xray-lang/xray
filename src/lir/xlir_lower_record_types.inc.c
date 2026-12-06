@@ -28,6 +28,7 @@ static bool lower_record_description(Lower *c, XrXirType type, XrXirTypeDescript
 static XrXirType lower_inline_array_source_element(Lower *c, XrXirType type) {
     const XrXirTypeNode *array = xr_xir_type_node(c->source->types, type);
     if (!array || array->kind != XR_XIR_TYPE_ARRAY) return 0;
+    if (array->element == XR_XIR_JSON_VALUE) return array->element;
     const XrXirTypeNode *row = xr_xir_type_node(c->source->types, array->element);
     XrXirTypeDescription description = {0};
     if (row && (row->kind == XR_XIR_TYPE_TUPLE ||
@@ -101,7 +102,7 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
         XrLirType field = good ? lower_type(c, member.type) : XR_LIR_TYPE_INVALID;
         XrLirType element = good && field == XR_LIR_ARRAY ? lower_array_element(c, member.type) : XR_LIR_TYPE_INVALID;
         if (good && !(field == XR_LIR_STRING || field == XR_LIR_I64 || field == XR_LIR_I1 || field == XR_LIR_F64 ||
-            xr_lir_channel_endpoint(field) ||
+            xr_lir_channel_endpoint(field) || (!class_type && xr_lir_map_value_type(c->module, field)) ||
             (class_type && ((field == XR_LIR_ARRAY && xr_lir_class_array_element_supported(element)) ||
                 xr_lir_class_payload(c->module, field, NULL) ||
                 xr_lir_internal_class_only_field(c->module, field))) ||
@@ -206,10 +207,15 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             else if (tuple) dependency = node->parameters[frame->next].type;
             else {
                 XrXirType array_element = lower_inline_array_source_element(c, dependency);
+                if (array_element == XR_XIR_JSON_VALUE) good = lower_receive_type(c, array_element);
                 if (array_element) dependency = array_element;
             }
             ++frame->next;
-            if ((class_field || tuple) && dependency == XR_XIR_JSON_VALUE) {
+            if (record && !class_type && lower_json_map_type(c, dependency)) {
+                good = lower_receive_type(c, dependency);
+                continue;
+            }
+            if ((class_field || tuple || node->kind == XR_XIR_TYPE_NULLABLE) && dependency == XR_XIR_JSON_VALUE) {
                 good = lower_receive_type(c, dependency);
                 continue;
             }
@@ -259,8 +265,6 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             if (inline_element || array_element == XR_LIR_U8 || array_element == XR_LIR_I64 ||
                 array_element == XR_LIR_STRING || array_element == XR_LIR_F64)
                 good = lower_build(c, xr_lir_nullable_array_type(c->module, array_element, output));
-            else if (node->element == XR_XIR_JSON_VALUE)
-                good = lower_unsupported(c, "Nullable JSON.Value payload");
             else if (!element || element == XR_LIR_ARRAY) good = lower_unsupported(c, "Nullable payload has no inline POD layout");
             else good = lower_build(c, xr_lir_nullable_type(c->module, element, output));
         }

@@ -1,0 +1,42 @@
+class Base {
+    value: JSON.Value
+
+    init(value: JSON.Value) {
+        this.value = value
+    }
+}
+
+class Box extends Base {
+    label: string
+
+    init(value: JSON.Value, label: string) {
+        super(value)
+        this.label = label
+    }
+}
+
+fn replace(box: Base, next: JSON.Value) {
+    box.value = next
+}
+
+fn snapshot() -> (JSON.Value, JSON.Value) {
+    const rows: Array<JSON.Value> = [JSON.value("雪"), JSON.value(7)]
+    const label = "boxed" + "-value"
+    const box = Box(JSON.value<JSON.Object>({"rows": JSON.value(rows)}), label)
+    const original = box.value
+    const selected = JSON.asObject(original)!["rows"]
+
+    replace(box, selected)
+    replace(box, box.value)
+    const copied = box.value
+
+    replace(box, JSON.value(box.label))
+    print(box.value)
+    replace(box, JSON.value(false))
+    print(box.value)
+    return (original, copied)
+}
+
+const saved = snapshot()
+print(JSON.asArray(JSON.asObject(saved.0)!["rows"])![0])
+print(JSON.asArray(saved.1)![1])

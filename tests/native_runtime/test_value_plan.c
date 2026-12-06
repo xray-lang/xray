@@ -946,18 +946,18 @@ static void json_scalar_image(void) {
     CHECK(view.json_scalar && xrt_value_spec_owner_free(&view));
     alignas(8) unsigned char value[16] = {XR_XIR_JSON_BOOL_ARM};
     value[8] = 1;
-    OK(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value));
+    OK(xrt_string_backing_json_display_held(f.frame, 0, &f.types, &image, 4, value));
     const XrtBillingStats before = xrt_billing_owner_stats(f.billing);
 
     value[8] = 2;
-    STATUS(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value),
+    STATUS(xrt_string_backing_json_display_held(f.frame, 0, &f.types, &image, 4, value),
         XRT_MANAGED_ARGUMENT);
     value[0] = XR_XIR_JSON_STRING_ARM;
-    STATUS(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value),
+    STATUS(xrt_string_backing_json_display_held(f.frame, 0, &f.types, &image, 4, value),
         XRT_MANAGED_ARGUMENT);
     value[0] = XR_XIR_JSON_NULL_ARM;
     xrt_billing_owner_fail_after(f.billing, 0);
-    STATUS(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value),
+    STATUS(xrt_string_backing_json_display_held(f.frame, 0, &f.types, &image, 4, value),
         XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(f.billing, SIZE_MAX);
     same_bill(&f, before);
@@ -975,7 +975,7 @@ static void json_scalar_image(void) {
     OK(xrt_value_image_get(set, 4, &plan));
     OK(xrt_value_plan_view(plan, &view));
     CHECK(!view.json_scalar);
-    STATUS(xrt_string_backing_json_scalar_display_create(f.frame, 0, &f.types, &image, 4, value),
+    STATUS(xrt_string_backing_json_display_held(f.frame, 0, &f.types, &image, 4, value),
         XRT_MANAGED_ARGUMENT);
     xrt_value_image_drop(&set);
 

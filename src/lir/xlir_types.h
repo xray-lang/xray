@@ -28,7 +28,8 @@ typedef enum XrLirTypeKind {
     /* Tagged sum: one stored tag plus one active variant payload. Variant
      * fields are flattened in declaration order and each variant owns one
      * contiguous range; every variant payload starts at the same offset. */
-    XR_LIR_TYPE_SUM
+    XR_LIR_TYPE_SUM,
+    XR_LIR_TYPE_JSON_SCALAR_MAP
 } XrLirTypeKind;
 
 typedef struct XrLirTypeView {

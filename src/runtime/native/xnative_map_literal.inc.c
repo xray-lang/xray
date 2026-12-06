@@ -5,30 +5,54 @@
 static bool map_literal_key(const XrtStringBacking *key) {
     return xrt_backing_string_matches((const XrtManagedHeader *)key);
 }
-static bool map_literal_spread(const XrtMapBacking *map, bool strings) {
-    const size_t child = 0;
-    const XrtRuntimeTypeSpec spec = {.fixed_size=sizeof(XrtMapBacking), .alignment=_Alignof(XrtMapBacking),
-        .capacity_offset=offsetof(XrtMapBacking, capacity), .stride=sizeof(XrtMapBackingRow),
-        .tail_child_offsets=&child, .tail_child_count=1};
-    if (!map || (strings ? !xrt_map_string_value_matches(&map->managed) :
-                           !xrt_managed_layout_matches(&map->managed, &spec))) return false;
-    if (!map_shape(map) || map->capacity > (SIZE_MAX - sizeof(*map)) / sizeof(XrtMapBackingRow))
+typedef struct MapLiteralInputs {
+    const XrtMapLiteralInput *scalar;
+    const XrtMapStringLiteralInput *strings;
+    const XrtMapJsonLiteralInput *json;
+    const XrtMapJsonValueInput *json_values;
+    XrtManagedOps *json_box_ops;
+    const XrtValuePlan *json_plan;
+    bool uses_strings, json_raw;
+} MapLiteralInputs;
+
+static bool map_literal_owns_value(MapLiteralInputs inputs) {
+    return inputs.uses_strings || inputs.json_plan;
+}
+static bool map_literal_value_matches(MapLiteralInputs inputs, const XrtManagedHeader *owner) {
+    if (inputs.json_plan) return map_json_box_matches(owner, inputs.json_plan);
+    return xrt_backing_string_matches(owner);
+}
+static bool map_literal_spread(const XrtMapBacking *map, MapLiteralInputs inputs) {
+    const XrtManagedHeader *owner = (const XrtManagedHeader *)map;
+    if (inputs.json_raw && !inputs.json_plan) {
+        inputs.json_plan = xrt_map_json_value_plan(owner);
+        if (!inputs.json_plan) return false;
+    }
+    bool matches = inputs.json_plan ? xrt_map_json_value_matches(owner, inputs.json_plan) :
+        inputs.uses_strings ? xrt_map_string_value_matches(owner) :
+        xrt_backing_collection_matches(owner, XRT_VALUE_MAP_STRING_I64);
+    if (!matches || !map_shape(map) || map->capacity > (SIZE_MAX - sizeof(*map)) / sizeof(XrtMapBackingRow))
         return false;
     for (size_t ordinal = 0; ordinal < map->length; ++ordinal) {
         size_t entry = map_order_entry(map, ordinal);
         if (entry == SIZE_MAX || !map_literal_key(map->rows[entry].key) ||
-            (strings && !map_literal_key(map->rows[entry].string_value))) return false;
+            (map_literal_owns_value(inputs) && !map_literal_value_matches(inputs, map->rows[entry].value_owner)))
+            return false;
     }
     return true;
 }
-typedef struct MapLiteralInputs {
-    const XrtMapLiteralInput *scalar;
-    const XrtMapStringLiteralInput *strings;
-    bool uses_strings;
-} MapLiteralInputs;
 
 static XrtMapLiteralSource map_literal_source(MapLiteralInputs inputs, size_t n) {
-    return inputs.uses_strings ? inputs.strings[n].source : inputs.scalar[n].source;
+    if (inputs.json_raw) return inputs.json_values[n].source;
+    if (inputs.json_plan) return inputs.json[n].source;
+    if (inputs.uses_strings) return inputs.strings[n].source;
+    return inputs.scalar[n].source;
+}
+static XrtManagedHeader *map_literal_value_owner(MapLiteralInputs inputs, size_t n) {
+    if (inputs.json_raw) return map_json_input_owner(inputs.json_values[n].value);
+    if (inputs.json_plan) return inputs.json[n].value;
+    if (inputs.uses_strings) return (XrtManagedHeader *)inputs.strings[n].value;
+    return NULL;
 }
 static XrtManagedHeader *map_literal_owner(const XrtMapLiteralOrigin *origin, XrtMapLiteralSource source) {
     return (XrtManagedHeader *)(origin->kind ? &source.spread->managed : &source.key->managed);
@@ -36,8 +60,8 @@ static XrtManagedHeader *map_literal_owner(const XrtMapLiteralOrigin *origin, Xr
 static void map_literal_drop_prefix(const XrtMapLiteral *literal, MapLiteralInputs inputs, size_t count) {
     while (count) {
         --count;
-        if (inputs.uses_strings && !literal->items[count].kind)
-            xrt_managed_drop(&inputs.strings[count].value->managed);
+        if (!literal->items[count].kind)
+            xrt_managed_drop(map_literal_value_owner(inputs, count));
         xrt_managed_drop(map_literal_owner(&literal->items[count], map_literal_source(inputs, count)));
     }
 }
@@ -55,6 +79,13 @@ static XrtManagedStatus map_literal_inputs_pin(const XrtMapLiteral *literal,
     MapLiteralInputs inputs, size_t *capacity) {
     const void *base = inputs.uses_strings ? (const void *)inputs.strings : (const void *)inputs.scalar;
     size_t stride = inputs.uses_strings ? sizeof(*inputs.strings) : sizeof(*inputs.scalar);
+    if (inputs.json_raw) {
+        base = inputs.json_values;
+        stride = sizeof(*inputs.json_values);
+    } else if (inputs.json_plan) {
+        base = inputs.json;
+        stride = sizeof(*inputs.json);
+    }
     if (!literal || !capacity || (literal->path_length != 0) != (literal->path != NULL) ||
         literal->path_length == SIZE_MAX || (literal->count && (!literal->items || !base))) return XRT_MANAGED_ARGUMENT;
     if (!map_literal_span(literal->items, literal->count, sizeof(*literal->items)) ||
@@ -71,10 +102,19 @@ static XrtManagedStatus map_literal_inputs_pin(const XrtMapLiteral *literal,
         size_t count = 1;
         XrtMapLiteralSource source = map_literal_source(inputs, n);
         if (origin->kind) {
-            if (!map_literal_spread(source.spread, inputs.uses_strings)) return XRT_MANAGED_ARGUMENT;
+            if (!map_literal_spread(source.spread, inputs)) return XRT_MANAGED_ARGUMENT;
             count = source.spread->length;
-        } else if (!map_literal_key(source.key) ||
-            (inputs.uses_strings && !map_literal_key(inputs.strings[n].value))) return XRT_MANAGED_ARGUMENT;
+        } else {
+            if (!map_literal_key(source.key)) return XRT_MANAGED_ARGUMENT;
+            if (inputs.json_raw && !xrt_value_json_input_valid(inputs.json_plan, inputs.json_values[n].value))
+                return XRT_MANAGED_ARGUMENT;
+            if (inputs.json_box_ops) {
+                MapJsonBoxInput snapshot;
+                if (!map_json_box_input(inputs.json_box_ops, inputs.json_values[n].value, &snapshot))
+                    return XRT_MANAGED_ARGUMENT;
+            } else if (map_literal_owns_value(inputs) &&
+                !map_literal_value_matches(inputs, map_literal_value_owner(inputs, n))) return XRT_MANAGED_ARGUMENT;
+        }
         if (count > SIZE_MAX - entries) return XRT_MANAGED_OVERFLOW;
         entries += count;
     }
@@ -86,8 +126,8 @@ static XrtManagedStatus map_literal_inputs_pin(const XrtMapLiteral *literal,
             map_literal_drop_prefix(literal, inputs, n);
             return XRT_MANAGED_REFCOUNT;
         }
-        if (inputs.uses_strings && !literal->items[n].kind &&
-            !xrt_managed_retain(&inputs.strings[n].value->managed)) {
+        XrtManagedHeader *value = literal->items[n].kind ? NULL : map_literal_value_owner(inputs, n);
+        if (value && !xrt_managed_retain(value)) {
             xrt_managed_drop(owner);
             map_literal_drop_prefix(literal, inputs, n);
             return XRT_MANAGED_REFCOUNT;
@@ -117,7 +157,7 @@ typedef struct MapLiteralConstruction {
 } MapLiteralConstruction;
 
 static XrtManagedStatus map_literal_entry(XrtMapBacking *map, const XrtStringBacking *key,
-    int64_t value, XrtStringBacking *string_value, bool explicit_entry,
+    int64_t value, XrtManagedHeader *owned_value, bool explicit_entry,
     size_t ordinal, MapLiteralConstruction *construction) {
     MapProbe probe;
     XrtManagedStatus status = map_probe(map, key, &probe);
@@ -132,7 +172,13 @@ static XrtManagedStatus map_literal_entry(XrtMapBacking *map, const XrtStringBac
         construction->duplicate = (XrtMapLiteralDuplicate){*first - 1, ordinal};
         return XRT_MANAGED_DUPLICATE_KEY;
     }
-    if (construction->inputs.uses_strings) status = map_string_publish(map, key, string_value, probe);
+    if (explicit_entry && construction->inputs.json_box_ops) {
+        XrtManagedHeader *box = NULL;
+        status = map_json_box_owned(construction->inputs.json_box_ops,
+            construction->inputs.json_values[ordinal].value, &box);
+        if (status == XRT_MANAGED_OK) status = map_owned_publish(map, key, box, probe);
+        xrt_managed_drop(box);
+    } else if (owned_value) status = map_owned_publish(map, key, owned_value, probe);
     else if (probe.entry_id) map->rows[entry].value = value;
     else status = map_append(map, key, value, probe.hash);
     if (status == XRT_MANAGED_OK && explicit_entry) *first = ordinal + 1;
@@ -146,8 +192,8 @@ static XrtManagedStatus map_literal_initialize(XrtManagedHeader *value, void *co
         XrtMapLiteralSource original = map_literal_source(inputs, n);
         if (!construction->literal->items[n].kind) {
             XrtManagedStatus status = map_literal_entry(map, original.key,
-                inputs.uses_strings ? 0 : inputs.scalar[n].value,
-                inputs.uses_strings ? inputs.strings[n].value : NULL, true, n, construction);
+                map_literal_owns_value(inputs) ? 0 : inputs.scalar[n].value,
+                map_literal_value_owner(inputs, n), true, n, construction);
             if (status != XRT_MANAGED_OK) return status;
         } else {
             const XrtMapBacking *source = original.spread;
@@ -156,7 +202,8 @@ static XrtManagedStatus map_literal_initialize(XrtManagedHeader *value, void *co
                 if (entry == SIZE_MAX) return XRT_MANAGED_ARGUMENT;
                 const XrtMapBackingRow *row = &source->rows[entry];
                 XrtManagedStatus status = map_literal_entry(map, row->key,
-                    inputs.uses_strings ? 0 : row->value, inputs.uses_strings ? row->string_value : NULL,
+                    map_literal_owns_value(inputs) ? 0 : row->value,
+                    map_literal_owns_value(inputs) ? row->value_owner : NULL,
                     false, n, construction);
                 if (status != XRT_MANAGED_OK) return status;
             }
@@ -192,7 +239,7 @@ static XrtManagedStatus map_literal_create(XrtManagedFrame *frame, size_t slot,
 XR_FUNCDEF XrtManagedStatus xrt_map_backing_literal_create(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types, const XrtMapLiteral *literal, const XrtMapLiteralInput *inputs,
     XrtMapLiteralDuplicate *duplicate) {
-    if (!types || xrt_map_string_ops_match(types->map)) return XRT_MANAGED_ARGUMENT;
+    if (!types || !xrt_map_scalar_ops_match(types->map)) return XRT_MANAGED_ARGUMENT;
     return map_literal_create(frame, slot, types->map, literal,
         (MapLiteralInputs){.scalar=inputs}, duplicate);
 }
@@ -202,4 +249,39 @@ XR_FUNCDEF XrtManagedStatus xrt_map_string_literal_create(XrtManagedFrame *frame
     if (!xrt_map_string_ops_match(ops)) return XRT_MANAGED_ARGUMENT;
     return map_literal_create(frame, slot, ops, literal,
         (MapLiteralInputs){.strings=inputs,.uses_strings=true}, duplicate);
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_map_json_literal_create(XrtManagedFrame *frame, size_t slot,
+    XrtManagedOps *ops, const XrtMapLiteral *literal, const XrtMapJsonLiteralInput *inputs,
+    XrtMapLiteralDuplicate *duplicate) {
+    const XrtValuePlan *plan = xrt_map_json_ops_plan(ops);
+    if (!plan) return XRT_MANAGED_ARGUMENT;
+    return map_literal_create(frame, slot, ops, literal,
+        (MapLiteralInputs){.json=inputs,.json_plan=plan}, duplicate);
+}
+
+static bool map_json_binding_valid(const XrtBoundJsonMap *binding) {
+    return binding && binding->element && xrt_map_json_ops_plan(binding->ops) == binding->element &&
+        map_json_box_ops_match(binding->boxes,binding->element);
+}
+static MapLiteralInputs map_json_value_inputs(const XrtMapJsonValueInput *inputs,
+    const XrtBoundJsonMap *binding) {
+    return (MapLiteralInputs){.json_values=inputs,.json_raw=true,
+        .json_box_ops=binding ? binding->boxes : NULL,.json_plan=binding ? binding->element : NULL};
+}
+XR_FUNCDEF XrtManagedStatus xrt_map_json_literal_values_retain(const XrtMapLiteral *literal,
+    const XrtMapJsonValueInput *inputs, const XrtBoundJsonMap *binding) {
+    if (binding && !map_json_binding_valid(binding)) return XRT_MANAGED_ARGUMENT;
+    size_t capacity = 0;
+    return map_literal_inputs_pin(literal, map_json_value_inputs(inputs, binding), &capacity);
+}
+XR_FUNCDEF void xrt_map_json_literal_values_drop(const XrtMapLiteral *literal,
+    const XrtMapJsonValueInput *inputs, const XrtBoundJsonMap *binding) {
+    map_literal_drop_prefix(literal, map_json_value_inputs(inputs, binding), literal->count);
+}
+XR_FUNCDEF XrtManagedStatus xrt_map_json_literal_values_create(XrtManagedFrame *frame, size_t slot,
+    const XrtBoundJsonMap *binding, const XrtMapLiteral *literal, const XrtMapJsonValueInput *inputs,
+    XrtMapLiteralDuplicate *duplicate) {
+    if (!map_json_binding_valid(binding)) return XRT_MANAGED_ARGUMENT;
+    return map_literal_create(frame, slot, binding->ops, literal, map_json_value_inputs(inputs, binding), duplicate);
 }

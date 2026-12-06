@@ -456,7 +456,7 @@ static bool c_scalar(LirC *c, XrLirType type) {
     c->string_values |= type == XR_LIR_STRING || type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF;
     c->state |= type == XR_LIR_STATE || type == XR_LIR_STATE_REF;
     c->arrays |= type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF;
-    c->maps |= xr_lir_map_element(type) || type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_STRING_I64_REF;
+    c->maps |= xr_lir_map_value_type(c->request->module,type) || type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_STRING_I64_REF;
     c->sets |= type == XR_LIR_SET_I64 || type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF;
     c->views |= c_slice_type(c, type);
     c->i64_refs |= type == XR_LIR_I64_REF;
@@ -498,12 +498,21 @@ static bool c_string_binding_point(LirC *c, const XrLirInstructionView *v) {
         xr_lir_string_binding(c->request->module,
             (XrLirValue){c->request->module, c->function.id, v->operands[0]});
 }
+static bool c_status_result_point(LirC *c, XrLirType type) {
+    /* Admission runs before the value plan supplies the constructed layout.
+     * The admitted status types below reserve source IDs in either pass. */
+    XrLirTypeView shape;
+    return (type >= XR_LIR_TYPE_COUNT &&
+            xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
+            (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP ||
+                xr_lir_json_scalar_type(c->request->module, type))) || c_values_owned_type(c, type);
+}
 static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
     if (c_string_binding_point(c, v) || c_display_point(c, v) || xr_lir_string_role(c->request->module, v) ||
         xr_lir_range_point(c->request->module, v)) return true;
-    if (v->op == XR_LIR_INVOKE) return c_values_owned_type(c, v->type);
+    if (v->op == XR_LIR_INVOKE) return c_status_result_point(c, v->type);
     if ((v->op == XR_LIR_RET || v->op == XR_LIR_RETURN_ERROR) && c->view.error &&
-        c_values_owned_type(c, c->view.result))
+        c_status_result_point(c, c->view.result))
         return true;
     if (v->op == XR_LIR_BR && v->edges[0].argument_count &&
         c_value_type(c, v->edges[0].arguments[0]) == XR_LIR_STRING)

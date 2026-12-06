@@ -50,7 +50,7 @@ static XrLirValueLayoutStatus state_key(const XrLirModule *module, const XrLirSt
         if (xr_lir_type_view(module,type,&shape) != XR_LIR_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
         supported = shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_NULLABLE ||
             shape.kind == XR_LIR_TYPE_FIXED_ARRAY || shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_CALLABLE ||
-            shape.kind == XR_LIR_TYPE_CLASS;
+            shape.kind == XR_LIR_TYPE_CLASS || shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP;
         if (shape.kind == XR_LIR_TYPE_SUM) {
             uint32_t size, alignment;
             supported = xr_lir_internal_state_payload(module, type, &size, &alignment);

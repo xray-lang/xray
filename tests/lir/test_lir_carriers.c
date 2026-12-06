@@ -465,7 +465,7 @@ static void boxed_entry_frontier(void) {
     xr_compile_resources_release(resources);
 }
 static void record_field_frontier(void) {
-    const XrLirType rejected[] = {XR_LIR_ARRAY, XR_LIR_MAP_STRING_I64, XR_LIR_PTR,
+    const XrLirType rejected[] = {XR_LIR_ARRAY, XR_LIR_MAP_STRING_I64_REF, XR_LIR_PTR,
         XR_LIR_STATE, XR_LIR_STRING_CELL, XR_LIR_UNIT, XR_LIR_I8};
     for (size_t n = 0; n < sizeof(rejected) / sizeof(*rejected) + 3; ++n) {
         XrLirModule *m = NULL; OK(xr_lir_module_create(NULL, &m));

@@ -14,6 +14,7 @@
 #include "xnative_values.h"
 #include "xnative_task.h"
 #include "xnative_array_backing.h"
+#include "xnative_map_backing.h"
 #include "xnative_channel.h"
 #include "xnative_capture_backing.h"
 #include "xray_native_function.h"
@@ -99,6 +100,10 @@ XR_FUNCDEF XrtManagedStatus xrt_module_state_plan(const XrtModuleState *state, u
     const XrtValuePlan **empty) {
     if (!state) return XRT_MANAGED_ARGUMENT;
     return xrt_module_layout_plan(state->layout, type, empty);
+}
+XR_FUNCDEF XrtManagedStatus xrt_module_state_json_map(const XrtModuleState *state,
+    uint32_t type, XrtBoundJsonMap *empty) {
+    return xrt_module_layout_json_map(state ? state->layout : NULL, type, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_module_state_inline_array(const XrtModuleState *state,
     uint32_t type, XrtBoundInlineArray *empty) {
@@ -203,6 +208,8 @@ static XrtManagedStatus module_validate(XrtModuleState *state, const ModuleType 
                 for (size_t i = 0; i < spec->owned_count; ++i)
                     *(XrtManagedHeader **)(top->value + spec->owned_offsets[i]) = NULL;
             }
+        } else if (spec->json_scalar) {
+            if (!xrt_value_json_input_valid(top->plan, top->value)) return XRT_MANAGED_ARGUMENT;
         } else if (spec->kind == XRT_VALUE_SUM) {
             uint32_t tag = xrt_value_sum_tag(spec,top->value);
             if (tag >= spec->sum.variant_count) return XRT_MANAGED_ARGUMENT;
@@ -229,6 +236,12 @@ static XrtManagedStatus module_validate(XrtModuleState *state, const ModuleType 
             spec->kind == XRT_VALUE_SET_I64) {
             XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
             if (!xrt_backing_collection_matches(owner, spec->kind)) return XRT_MANAGED_ARGUMENT;
+        } else if (spec->kind == XRT_VALUE_MAP_STRING_STRING) {
+            XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
+            if (!xrt_map_string_value_matches(owner)) return XRT_MANAGED_ARGUMENT;
+        } else if (spec->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR) {
+            XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
+            if (!xrt_map_json_value_matches(owner, spec->element)) return XRT_MANAGED_ARGUMENT;
         } else if (spec->kind == XRT_VALUE_ARRAY_INLINE) {
             XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
             if (!xrt_array_backing_inline_matches(owner, spec->element)) return XRT_MANAGED_ARGUMENT;

@@ -406,7 +406,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:811:32: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/http/http.xr:821:0: error: numeric cast requires a concrete nonnullable numeric target"
       }
     },
     {
@@ -954,7 +954,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:811:32: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/http/http.xr:821:0: error: numeric cast requires a concrete nonnullable numeric target"
       }
     },
     {

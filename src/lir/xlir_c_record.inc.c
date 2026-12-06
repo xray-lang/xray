@@ -273,6 +273,15 @@ static void c_checked_directory(LirC *c, const XrLirInstructionView *v, uint32_t
     }
 }
 
+static void c_record_value_copy_end(LirC *c, const XrLirValueHome *home, uint32_t source) {
+    c_format(c, ", (unsigned char *)xrl_payload + %zu", home->temporary_offset);
+    c_value_copy_close(c, source);
+    c_value_drop_home(c, home->type, "xrl_payload", home->offset);
+    c_format(c, "    memcpy((unsigned char *)xrl_payload + %zu, (unsigned char *)xrl_payload + %zu, %zu);\n"
+        "    memset((unsigned char *)xrl_payload + %zu, 0, %zu);\n",
+        home->offset, home->temporary_offset, home->size, home->temporary_offset, home->size);
+}
+
 static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL) {
         c_checked_directory(c, v, source);
@@ -324,22 +333,19 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return;
     }
     uint32_t destination = v->op == XR_LIR_VALUE_DROP ? v->operands[0] : v->result;
-    if (c->homes && c->homes->values[destination].value_home) {
-        /* Owners its sum tag selects: the generated helpers follow its plan. */
-        const XrLirValueHome *home = &c->homes->values[destination];
+    const XrLirValueHome *result_home = c->homes ? &c->homes->values[destination] : NULL;
+    bool dynamic = result_home && result_home->value_home;
+    if (dynamic && (v->op == XR_LIR_VALUE_DROP || v->op == XR_LIR_VALUE_RETAIN)) {
+        const XrLirValueHome *home = result_home;
         if (v->op == XR_LIR_VALUE_DROP) {
             c_value_drop_home(c, home->type, "xrl_payload", home->offset);
             return;
-        }
-        if (v->op != XR_LIR_VALUE_RETAIN) {
-            c_error(c, XR_LIR_C_INVALID_LIR, "a value home is only copied or released here"); return;
         }
         c_values_ensure(c, source);
         c_value_copy_open(c, home->type);
         c_text(c, "&");
         c_value(c, v->operands[0]);
-        c_format(c, ", (unsigned char *)xrl_payload + %zu", home->offset);
-        c_value_copy_close(c, source);
+        c_record_value_copy_end(c, home, source);
         return;
     }
     bool owned = c->homes && c->homes->values[destination].owner_count;
@@ -365,6 +371,11 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c_format(c, "    xrt_native_class_create(xrl_frame, %zu, &xrl_value_image, UINT32_C(%" PRIu32
                 "), &input, UINT32_C(%" PRIu32 "));\n", home->temporary_first_owner, home->type, source);
             c_values_publish_leaf(c, destination, source);
+        } else if (dynamic) {
+            c_values_ensure(c, source);
+            c_value_copy_open(c, result_home->type);
+            c_text(c, "&input");
+            c_record_value_copy_end(c, result_home, source);
         } else if (owned) {
             c_values_replace_begin(c, destination, source); c_text(c, "&input"); c_values_replace_end(c, source);
         } else c_format(c, "    v%" PRIu32 " = input;\n", destination);
@@ -385,19 +396,28 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
                 return;
             }
         }
-        if (owned) c_values_ensure(c, source);
+        if (owned || dynamic) c_values_ensure(c, source);
         c_text(c, "    { const void *field = xrt_native_class_field("); c_value(c, v->operands[0]);
         c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64 "), UINT32_C(%" PRIu32 "));\n",
             object->type, v->bits, source);
-        if (owned) {
+        if (dynamic) {
+            c_value_copy_open(c, result_home->type);
+            c_text(c, "field");
+            c_record_value_copy_end(c, result_home, source);
+        } else if (owned) {
             c_values_replace_begin(c, destination, source); c_text(c, "field"); c_values_replace_end(c, source);
         } else c_format(c, "    memcpy(&v%" PRIu32 ", field, sizeof(v%" PRIu32 "));\n", destination, destination);
         c_text(c, "    }\n");
         return;
     }
-    if (owned) { c_values_replace_begin(c, destination, source); c_text(c, "&"); }
+    if (dynamic) {
+        c_values_ensure(c, source);
+        c_value_copy_open(c, result_home->type);
+        c_text(c, "&");
+    } else if (owned) { c_values_replace_begin(c, destination, source); c_text(c, "&"); }
     else c_format(c, "    v%" PRIu32 " = ", destination);
     c_value(c, v->operands[0]);
     if (v->op == XR_LIR_RECORD_FIELD) c_format(c, ".f%" PRIu64, v->bits);
-    if (owned) c_values_replace_end(c, source); else c_text(c, ";\n");
+    if (dynamic) c_record_value_copy_end(c, result_home, source);
+    else if (owned) c_values_replace_end(c, source); else c_text(c, ";\n");
 }

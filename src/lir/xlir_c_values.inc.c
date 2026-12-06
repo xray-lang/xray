@@ -191,11 +191,14 @@ static void c_values_prepare(LirC *c) {
     if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, 1, sizeof(*c->value_types), &memory))) return;
     c->value_types = memory; c_value_types_prepare(c, c->value_layouts, c->value_types);
 
-    bool dynamic_values = false;
-    for (size_t i = 0; c->value_types->rows && i < c->value_types->count && c_request_poll(c); ++i)
-        dynamic_values |= c->value_types->rows[i].spec.dynamic_owners;
+    bool dynamic_values = false, json_maps = false;
+    for (size_t i = 0; c->value_types->rows && i < c->value_types->count && c_request_poll(c); ++i) {
+        XrtValuePlanSpec spec = c->value_types->rows[i].spec;
+        dynamic_values |= spec.dynamic_owners;
+        json_maps |= spec.kind == XRT_VALUE_MAP_STRING_JSON_SCALAR;
+    }
     if ((c->state || environment_values || module->inline_array_count || c->tuple_displays || c->json_displays || class_values ||
-        c->error_metadata || dynamic_values) && c_request_poll(c)) {
+        c->error_metadata || dynamic_values || json_maps) && c_request_poll(c)) {
         c_value_layout_status(c, xr_lir_value_image_create(c->value_layouts, c->value_billing, &c->value_image));
         if (c->state && c_request_poll(c)) c_value_layout_status(c, xr_lir_state_projection_create(module, c->value_layouts,
             xr_lir_value_image_view(c->value_image), c->value_billing, &c->state_projection));

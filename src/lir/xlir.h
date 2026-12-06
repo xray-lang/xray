@@ -79,6 +79,7 @@ enum XrLirBuiltinType {
     XR_LIR_ITERATOR_I64,
     XR_LIR_RUNE,
     XR_LIR_ITERATOR_RUNE,
+    XR_LIR_JSON_CONTAINER, /* Physical JSON arm, never an SSA value type. */
     XR_LIR_TYPE_COUNT
 };
 

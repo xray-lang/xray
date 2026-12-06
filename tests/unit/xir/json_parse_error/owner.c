@@ -64,6 +64,13 @@ static const char with_rest_use[] =
 
 static void check_with_rest_identity(const XrXirSourceRequest *request) {
     check_borrowed(request, with_rest_use, NULL, XR_XIR_OK);
+    check_borrowed(request,
+        "const remaining: JSON.Object = {\"extra\": 7}\n"
+        "const constructed = JSON.WithRest<i64>{value: 4, rest: remaining}\n"
+        "const known: i64 = constructed.value\n", NULL, XR_XIR_OK);
+    check_borrowed_reason(request,
+        "class JSON {}\nconst wrong = JSON.WithRest<i64>{value: 4, rest: {}}\n",
+        NULL, XR_XIR_BAD_TYPE, "struct literal requires an admitted nominal declaration");
     check_borrowed_reason(request, "fn wrong(parts: JSON.WithRest<i64, string>) {}\n", NULL,
         XR_XIR_BAD_TYPE, "nominal type requires its exact explicit arguments");
     check_borrowed_reason(request, "fn wrong(parts: JSON.WithRest) {}\n", NULL,
