@@ -68,6 +68,9 @@ struct XrtPlace;
 XR_FUNC XrtManagedStatus xrt_parallel_map_into_i64(const struct XrtPlace *, XrtManagedFrame *,
     size_t temporary, const XrtBackingTypes *, const XrtParallelI64MapRequest *,
     struct XrtExecutionFailure *empty_failure);
+XR_FUNC XrtManagedStatus xrt_parallel_plan_map_into_i64(const struct XrtPlace *, XrtManagedFrame *,
+    size_t temporary, const XrtBackingTypes *, const struct XrtPlanI64Dispatch *, int64_t start,
+    XrtParallelI64PlanMapLane, void *context, struct XrtExecutionFailure *empty_failure);
 /* Builds the descriptor families every runner reads before a second runner starts. */
 XR_FUNC XrtManagedStatus xrt_native_values_share(XrtValueRoot *);
 /* Lend the metadata handle slot of this thread's runner, which is the

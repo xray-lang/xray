@@ -70,6 +70,10 @@ XRAY_API int64_t xrt_native_parallel_plan_reduce_i64(const XrtNativeClassField *
     uint32_t lanes_field, uint32_t empty_field, int64_t start, int64_t count, int64_t workers, int64_t initial,
     int64_t (*body)(uintptr_t, int64_t lane_state, int64_t index), uintptr_t body_environment,
     int64_t (*combine)(uintptr_t, int64_t, int64_t), uintptr_t combine_environment, uint32_t source_id);
+XRAY_API void xrt_native_parallel_plan_map_into_i64(const struct XrtPlace *, XrtManagedFrame *,
+    size_t temporary, const XrtNativeClassField *lifecycle, uint32_t lanes_field, uint32_t empty_field,
+    int64_t start, int64_t count, int64_t workers,
+    int64_t (*body)(uintptr_t, int64_t lane_state, int64_t index), uintptr_t environment, uint32_t source_id);
 XRAY_API void xrt_native_class_scalar_field_write(const XrtNativeClassField *,
     const void *bytes, size_t size, uint32_t source_id);
 /* Copies an independently owned field snapshot into a slot in the active
