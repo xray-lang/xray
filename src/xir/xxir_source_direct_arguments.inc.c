@@ -120,7 +120,8 @@ static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
     const bool lexical_record = request->json_parse_classes && count == 1 &&
         (xr_xir_type_is_class(&ctx->types, types[0]) || xr_xir_type_is_struct(&ctx->types, types[0]) ||
          source_json_optional_record_payload(ctx, types[0]) != XR_XIR_UNIT ||
-         source_json_record_array_element(ctx, types[0]) != XR_XIR_UNIT);
+         source_json_record_array_element(ctx, types[0]) != XR_XIR_UNIT ||
+         xr_xir_nested_i64_array_element(&ctx->types, types[0]) != XR_XIR_UNIT);
     if (lexical_record) {
         /* Only the governed source expansion can discharge this bound by
          * constructing from an authentic schema. No generic call is emitted. */

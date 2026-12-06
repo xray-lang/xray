@@ -163,6 +163,52 @@ static const SourceName *source_json_record_array_scanner(SourceContext *ctx, As
     return NULL;
 }
 
+static bool source_json_parse_nested_rows(SourceContext *ctx, AstNode *node, SourceValue text, XrXirType type,
+    uint32_t scanner, XrHirBodySignature bound, unsigned depth, SourceValue *value) {
+    if (!depth) return source_fail(ctx, node, XR_XIR_BUDGET, "JSON array parsing schema depth exhausted");
+    XrXirType element = xr_xir_array_element(&ctx->types, type);
+    if (element == XR_XIR_I64) {
+        uint32_t reader;
+        XrXirStatus status = xir_json_codec_select_reader(&ctx->types, &ctx->json_parse, type, &reader);
+        if (status != XR_XIR_OK)
+            return source_fail(ctx, node, status, "JSON nested array lost its Integer Array reader");
+        return source_json_record_call(ctx, node, reader, &text, 1, value, NULL);
+    }
+
+    SourceValue tokens, store, place, zero, length, token, row;
+    SourceCounter counter;
+    XrHirBodySignature expansion = {0};
+    if (!source_json_record_call(ctx, node, scanner, &text, 1, &tokens, &expansion)) return false;
+    if (bound.owner) {
+        XrXirStatus status = xr_hir_body_json_record_arguments(ctx->typed_body, bound, expansion, type, ctx->request);
+        if (status != XR_XIR_OK)
+            return source_fail(ctx, node, status, "JSON nested array scanner lost its bound text");
+    }
+    return source_json_record_array_storage(ctx, node, type, &store, &place) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &zero) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_LEN,.type=XR_XIR_I64,
+            .args={tokens.id}}, &length) &&
+        source_counter_open(ctx, zero, length, false, &counter) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=XR_XIR_STRING,
+            .args={tokens.id,counter.index.id}}, &token) &&
+        source_json_parse_nested_rows(ctx, node, token, element, scanner, (XrHirBodySignature){0}, depth - 1, &row) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_PUSH,.type=XR_XIR_UNIT,
+            .args={place.id,row.id}}, NULL) &&
+        source_counter_close(ctx, &counter) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=type,.args={store.id}}, value);
+}
+
+static bool source_json_parse_nested_array(SourceContext *ctx, AstNode *node, const SourceDirectArguments *call,
+    SourceValue *value) {
+    if (call->count != 2 || !call->values)
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON nested array reader lost its arguments");
+    XrXirType strings;
+    if (!source_array_element_type(ctx, XR_XIR_STRING, &strings) || !source_native_array_declaration(ctx)) return false;
+    const SourceName *scanner = source_json_record_array_scanner(ctx, node, strings);
+    return scanner && source_json_parse_nested_rows(ctx, node, call->values[0], call->result,
+        scanner->index, call->signature, 128, value);
+}
+
 static bool source_json_parse_record_array(SourceContext *ctx, AstNode *node, const SourceDirectArguments *call,
     XrXirType element, SourceValue *value) {
     enum { max_depth = 128 };

@@ -24,6 +24,7 @@
     "test_lir_catalog_json_read",
     "test_lir_catalog_json_parse",
     "test_lir_catalog_json_parse_with_rest",
+    "test_lir_catalog_json_nested_array_parse",
     "test_lir_catalog_json_throwing_callbacks",
     "test_lir_catalog_json_generic_decode",
     "test_lir_catalog_json_generic_collections",

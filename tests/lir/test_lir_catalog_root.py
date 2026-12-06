@@ -1030,6 +1030,12 @@ def run_json_parse_controls(args, work):
     run_cold_json_record_parse(args, work)
 
 
+def run_json_nested_array_parse(args, work):
+    fixture = "public_nested_i64_array_parse"
+    run_public_json_document(args, work / "warm-nested-array", fixture)
+    run_cold_json_parse_cases(args, work, ((fixture, "cold-nested-array"),))
+
+
 def run_cold_generic_json(args, work, fixture, forwarder, *, path=False):
     root = work / "stdlib"
     owners = ("json", "prelude")
@@ -1598,6 +1604,7 @@ def main():
         "json_read": run_json_read_controls,
         "json_parse": run_json_parse_controls,
         "json_parse_with_rest": run_cold_json_parse_with_rest,
+        "json_nested_array_parse": run_json_nested_array_parse,
         "json_throwing_callbacks": run_json_throwing_callback_controls,
         "json_generic_decode": run_json_generic_decode_controls,
         "json_generic_collections": run_json_generic_collection_controls,

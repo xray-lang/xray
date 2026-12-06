@@ -1528,6 +1528,7 @@ static bool source_json_parse_optional_record(SourceContext *, AstNode *, const 
     const SourceJsonClassSchema *, XrXirType, SourceValue *);
 static bool source_json_parse_record_array(SourceContext *, AstNode *, const SourceDirectArguments *,
     XrXirType, SourceValue *);
+static bool source_json_parse_nested_array(SourceContext *, AstNode *, const SourceDirectArguments *, SourceValue *);
 static bool source_json_parse_closed_record(SourceContext *, AstNode *, const SourceDirectArguments *, SourceValue *);
 static bool source_module_dependency(SourceContext *, uint32_t, uint32_t);
 static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *binding,
@@ -1578,13 +1579,17 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
     uint32_t reference_before=ctx->query.reference_count;
     XrXirType optional_record = lexical_parse ? source_json_optional_record_payload(ctx, prepared.result) : XR_XIR_UNIT;
     XrXirType record_element = lexical_parse ? source_json_record_array_element(ctx, prepared.result) : XR_XIR_UNIT;
-    if (lexical_parse && (xr_xir_type_is_struct(&ctx->types, prepared.result) || classes || optional_record || record_element)) {
+    bool nested_array = lexical_parse && xr_xir_nested_i64_array_element(&ctx->types, prepared.result);
+    if (lexical_parse && (xr_xir_type_is_struct(&ctx->types, prepared.result) || classes || optional_record ||
+            record_element || nested_array)) {
         if (!source_query_reference(ctx,reference,binding,target,XR_XIR_SOURCE_CALL) ||
             !source_direct_call_signature(ctx,node,target->index,&prepared,reference_before)) return false;
         if (optional_record)
             return source_json_parse_optional_record(ctx, node, &prepared, classes, optional_record, value);
         if (record_element)
             return source_json_parse_record_array(ctx, node, &prepared, record_element, value);
+        if (nested_array)
+            return source_json_parse_nested_array(ctx, node, &prepared, value);
         if (!classes && !ctx->comptime_capacity && !ctx->literal_definition &&
             !ctx->identities[ctx->function].nominal_owner && !xr_xir_type_span(&ctx->types, prepared.result))
             return source_json_parse_closed_record(ctx, node, &prepared, value);

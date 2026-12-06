@@ -501,7 +501,7 @@ XR_FUNC XrXirStatus xr_hir_body_json_record_arguments(XrHirBody *body, XrHirBody
     if (public->finished || !worker->finished || (public->binding_open && !public->binding_sealed) ||
         public->declaration.family != XR_HIR_CALL_FUNCTION || worker->declaration.family != XR_HIR_CALL_FUNCTION ||
         public->declaration.count != 2 || public->argument_count != 2 ||
-        (worker->declaration.count != 2 && worker->declaration.count != 4) ||
+        (worker->declaration.count != 1 && worker->declaration.count != 2 && worker->declaration.count != 4) ||
         worker->argument_count != worker->declaration.count ||
         public->declaration.origin.function != worker->declaration.origin.function ||
         public->declaration.origin.module != worker->declaration.origin.module ||
@@ -516,7 +516,17 @@ XR_FUNC XrXirStatus xr_hir_body_json_record_arguments(XrHirBody *body, XrHirBody
         memcmp(origin->name, parse_name, sizeof(parse_name) - 1) || origin->error_type != target->error_type)
         return XR_XIR_BAD_STRUCTURE;
     const bool scanner = worker->declaration.count == 4;
-    if (scanner) {
+    const bool nested_array = worker->declaration.count == 1;
+    if (nested_array) {
+        static const char array_scanner[] = "jsonParseRecordArrayTokens";
+        const XrXirFunctionIdentity *identity = &identities[expansion];
+        if (!xr_xir_nested_i64_array_element(body->types, expected_result) ||
+            identity->module != identities[original].module || !identity->exported || identity->nominal_owner ||
+            identity->native_callable || identity->capture_owner || identity->cleanup_owner || identity->promises ||
+            target->name_length != sizeof(array_scanner) - 1 ||
+            memcmp(target->name, array_scanner, sizeof(array_scanner) - 1) ||
+            xr_xir_array_element(body->types, target->result) != XR_XIR_STRING) return XR_XIR_BAD_STRUCTURE;
+    } else if (scanner) {
         if (identities[original].module != identities[expansion].module ||
             target->name_length != sizeof(scanner_name) - 1 ||
             memcmp(target->name, scanner_name, sizeof(scanner_name) - 1)) return XR_XIR_BAD_STRUCTURE;
@@ -548,6 +558,12 @@ XR_FUNC XrXirStatus xr_hir_body_json_record_arguments(XrHirBody *body, XrHirBody
             source = bound->next_argument;
         }
         emitted = actual->next_argument;
+    }
+    /* UnknownFields was evaluated and bound by the public call. No object
+     * fields are read when parsing nested arrays of integers. */
+    if (nested_array) {
+        if (source >= body->count) return XR_XIR_BAD_STRUCTURE;
+        source = body->uses[source].next_argument;
     }
     if (source != UINT32_MAX || emitted != UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
     XrXirStatus status = body_poll(control);
