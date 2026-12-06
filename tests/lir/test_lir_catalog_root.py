@@ -724,7 +724,8 @@ def run_cold_json_parse_with_rest(args, work):
                            ("public_value_array_record", "public-json-value-array-record-cold")):
         fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar" / f"{name}.xr"
         consumer = namespace / fixture.name
-        shutil.copyfile(fixture, consumer)
+        source = fixture.with_name("cold_value_array_record.xr") if name == "public_value_array_record" else fixture
+        shutil.copyfile(source, consumer)
         consumers.add(consumer)
         run_cold_pair(args, work / evidence, "cold-rest-parse", root,
                       packet, digest, consumer, fixture.with_suffix(".out").read_bytes(), env=env)
