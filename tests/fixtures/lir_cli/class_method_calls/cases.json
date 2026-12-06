@@ -14,6 +14,11 @@
     "stdout": "constructed\ntemporary-method\n",
     "stderr": ""
   },
+  "local_move": {
+    "exit": 0,
+    "stdout": "17\n37\n",
+    "stderr": ""
+  },
   "state": {
     "exit": 0,
     "stdout": "42\n43\n",
