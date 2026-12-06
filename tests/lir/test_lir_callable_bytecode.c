@@ -18,6 +18,7 @@
 #include "xray_native_function.h"
 #include "runtime/native/xnative_capture_backing.h"
 #include "runtime/native/xnative_value_image.h"
+#include "shared/xerror_codes.h"
 #include "base/xmalloc.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -715,14 +716,14 @@ static void slice_state_reads(void) {
                 (unsigned)received,(unsigned long long)bits);
             CHECK(valid);
         } else {
-            XrXirValueStatus failure=XR_XIR_VALUE_OK; uint32_t source=UINT32_MAX;
-            const XrtLocationOwner *locations=NULL;
-            bool received=xr_rbc_outcome_value_failure(outcome,&failure,&source,&locations);
-            bool valid=xr_rbc_outcome_status(outcome)==XR_RBC_VALUE_FAILURE && received &&
-                failure==XR_XIR_VALUE_BAD_ARGUMENT && !source && locations==expected_locations;
-            if (!valid) fprintf(stderr,"Slice State family=%u mutable=%u phase=%u: status=%u failureReceived=%u failure=%u source=%u locationsMatch=%u\n",
+            /* Slicing a State member before its initializer ran is the same
+             * typed panic as reading it. */
+            XrtArithmeticPanic panic={0}; const XrtLocationOwner *locations=NULL;
+            bool received=xr_rbc_outcome_arithmetic_panic(outcome,&panic,&locations);
+            bool valid=received && panic.code==XR_ERR_MOD_UNINITIALIZED && locations==expected_locations;
+            if (!valid) fprintf(stderr,"Slice State family=%u mutable=%u phase=%u: status=%u panicReceived=%u code=%u\n",
                 (unsigned)elements[family],mutable,phase,(unsigned)xr_rbc_outcome_status(outcome),
-                (unsigned)received,(unsigned)failure,source,(unsigned)(locations==expected_locations));
+                (unsigned)received,(unsigned)panic.code);
             CHECK(valid);
         }
         xr_rbc_outcome_free(&outcome);

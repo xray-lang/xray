@@ -24,7 +24,7 @@ static XrtManagedStatus rbc_value_set_step(const XrRbcModule *module,XrRbcStack 
     }
     if (mutate) {
         XrtExternalOwner external; XrtPlace binding;
-        XrtManagedStatus status=rbc_value_binding_place(module,stack,rbc_value_origin(activation,args[0]),&external,&binding);
+        XrtManagedStatus status=rbc_value_binding_place(module,stack,rbc_value_origin(activation,args[0]),&external,&binding,source);
         if (status!=XRT_MANAGED_OK) return status;
         XrtSetUpdate update={.operation=access.index==XR_LIR_SET_ADD ? XRT_SET_UPDATE_ADD :
             access.index==XR_LIR_SET_REMOVE ? XRT_SET_UPDATE_REMOVE : XRT_SET_UPDATE_CLEAR};

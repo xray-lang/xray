@@ -258,6 +258,7 @@ static void c_collection_binding_stage_copy(LirC *c,uint32_t receiver,uint32_t i
     }
     c_values_ensure(c,source);
     if (c_value_type(c,receiver)==XR_LIR_STATE_REF) {
+        c_state_check_value(c,receiver,source);
         c_text(c,"    { XrtManagedStatus status = xrt_module_external_owner("); c_value(c,receiver);
         c_format(c,", 0, &xrl_array_binding%" PRIu32 ");\n",receiver); c_array_require(c,source); c_text(c,"    }\n");
     }
@@ -349,6 +350,7 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
     if (v->op == XR_LIR_MAP_BORROW) {
         const XrLirHomeBinding *binding = &c->homes->bindings[v->result];
         if (binding->kind == XR_LIR_HOME_BINDING_STATE_BORROW) {
+            c_state_check_value(c, binding->source, source);
             c_text(c, "    { XrtManagedStatus status = xrt_module_external_owner("); c_value(c, binding->source);
             c_format(c, ", 0, &xrl_array_binding%" PRIu32 ");\n", v->result); c_array_require(c, source); c_text(c, "    }\n");
             c_format(c, "    v%" PRIu32 " = (XrtPlace){.external=&xrl_array_binding%" PRIu32 ", .nulls=XRT_PLACE_NONNULL};\n", v->result, v->result);

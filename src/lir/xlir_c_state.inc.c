@@ -63,6 +63,13 @@ static void c_state_check_access(LirC *c, uint32_t reference, uint32_t source) {
     c_format(c, "    if (!xrt_module_reference_ready(xrl_access%" PRIu32 ".reference))\n", reference);
     c_format(c, "        xrt_module_uninitialized(UINT32_C(%" PRIu32 "));\n", source);
 }
+/* Collection, String and slice operations borrow a State member in place. An
+ * initializer can reach a later member through a call, so these report the
+ * same panic as a read. */
+static void c_state_check_value(LirC *c, uint32_t reference, uint32_t source) {
+    c_text(c, "    if (!xrt_module_reference_ready("); c_value(c, reference); c_text(c, "))\n");
+    c_format(c, "        xrt_module_uninitialized(UINT32_C(%" PRIu32 "));\n", source);
+}
 
 /* Lazy cache admission preserves the first evaluated reference and read,
  * including diagnostics, across zero-trip loops and conditional paths. */

@@ -16,10 +16,12 @@
 #include "xnative_array_backing.h"
 #include "xnative_channel.h"
 #include "xnative_capture_backing.h"
+#include "xnative_status.h"
 #include "xray_native_function.h"
 #include "xray_native_task_array.h"
 #include "xray_native_values.h"
 #include "base/xchecks.h"
+#include "base/xmalloc.h"
 #include "shared/xerror_codes.h"
 #include "base/xsigned_rc.h"
 #include "base/xmax_align.h"
@@ -95,7 +97,7 @@ static const ModuleType *module_slot_type(const XrtModuleState *state, uint32_t 
 }
 XR_FUNCDEF XrtManagedStatus xrt_module_state_plan(const XrtModuleState *state, uint32_t type,
     const XrtValuePlan **empty) {
-    if (!state) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(state, "a State plan query names its State");
     return xrt_module_layout_plan(state->layout, type, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_module_state_inline_array(const XrtModuleState *state,
@@ -135,20 +137,23 @@ XRAY_API bool xrt_module_reference_ready(const XrtModuleRef *reference) {
 static bool module_frozen_slot(const XrtModuleRef *reference) {
     return reference->required_flags == SLOT_PUBLISHED && !module_slot_mutable(reference->state, reference->slot);
 }
+/* Both backends check readiness before lending a binding, and compiled code
+ * never moves from a State member or replaces an immutable one. */
 static XrtManagedStatus module_binding_guard(void *context, XrtPlaceAction action) {
     const XrtModuleRef *reference = context;
-    if (!xrt_module_reference_ready(reference) || action == XRT_PLACE_MOVE_FROM) return XRT_MANAGED_ARGUMENT;
-    if (action == XRT_PLACE_REPLACE &&
-        !(reference->state->layout->view.slots[reference->slot].flags & XRT_MODULE_SLOT_MUTABLE))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_module_reference_ready(reference) && action != XRT_PLACE_MOVE_FROM &&
+        (action != XRT_PLACE_REPLACE ||
+         (reference->state->layout->view.slots[reference->slot].flags & XRT_MODULE_SLOT_MUTABLE)),
+        "a lent State binding is ready and compiled actions respect its mutability");
+    (void)reference; (void)action;
     return XRT_MANAGED_OK;
 }
 XRAY_API XrtModuleStatus xrt_module_external_owner(const XrtModuleRef *reference, size_t leaf,
     XrtExternalOwner *out) {
-    if (!out || !module_reference_valid(reference)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(out && module_reference_valid(reference), "a State binding has a reference and output");
     XrtModuleState *state = reference->state;
     const XrtValuePlanSpec *spec = &module_slot_type(state, reference->slot)->spec;
-    if (leaf >= spec->owned_count) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(leaf < spec->owned_count, "a State binding names an owned leaf");
     *out = (XrtExternalOwner){(XrtManagedHeader **)((uint8_t *)module_payload(state, reference->slot) +
         spec->owned_offsets[leaf]), module_frozen_slot(reference) ? NULL : &state->busy,
         module_binding_guard, (void *)reference, NULL};
@@ -158,23 +163,63 @@ XRAY_API XrtModuleStatus xrt_module_external_owner(const XrtModuleRef *reference
 /* The caller has admitted the complete typed binding, including its immutable
  * backend entry and code lifetime. Storage validation cannot authenticate an
  * opaque foreign entry or infer signature identity from a plan address. */
-static XrtManagedStatus module_function_storage(const void *value) {
+XR_UNUSED static bool module_function_valid(const void *value) {
     XrtFunction function;
     memcpy(&function, value, sizeof(function));
-    if (!function.entry || !function.owner) return XRT_MANAGED_ARGUMENT;
+    if (!function.entry || !function.owner) return false;
     XrtEnvironmentBorrow environment = {0};
-    XrtManagedStatus status = xrt_environment_borrow_owned(function.owner, &environment);
-    if (status != XRT_MANAGED_OK) return status;
+    if (xrt_environment_borrow_owned(function.owner, &environment) != XRT_MANAGED_OK) return false;
     XrtValuePlanSpec shape, signature;
-    if (function.environment != (uintptr_t)environment.payload ||
-        xrt_value_plan_view(environment.plan, &shape) != XRT_MANAGED_OK ||
-        xrt_value_plan_view(shape.entry.signature, &signature) != XRT_MANAGED_OK ||
-        signature.kind != XRT_VALUE_FUNCTION) return XRT_MANAGED_ARGUMENT;
-    return XRT_MANAGED_OK;
+    return function.environment == (uintptr_t)environment.payload &&
+        xrt_value_plan_view(environment.plan, &shape) == XRT_MANAGED_OK &&
+        xrt_value_plan_view(shape.entry.signature, &signature) == XRT_MANAGED_OK &&
+        signature.kind == XRT_VALUE_FUNCTION;
+}
+XR_UNUSED static bool module_owners_empty(const XrtValuePlanSpec *spec, const uint8_t *value) {
+    for (size_t i = 0; i < spec->owned_count; ++i) {
+        XrtManagedHeader *owner;
+        memcpy(&owner, value + spec->owned_offsets[i], sizeof(owner));
+        if (owner) return false;
+    }
+    return true;
+}
+XR_UNUSED static XrtManagedHeader *module_owner_at(const uint8_t *value) {
+    XrtManagedHeader *owner;
+    memcpy(&owner, value, sizeof(owner));
+    return owner;
+}
+XR_UNUSED static bool module_failure_valid(const uint8_t *value, XrtValueKind kind) {
+    const XrtTaskResult *result = xrt_task_failure_snapshot_borrow(module_owner_at(value));
+    return result && result->kind == (kind == XRT_VALUE_PANIC_INFO ? XRT_TASK_PANIC : XRT_TASK_ERROR);
+}
+XR_UNUSED static bool module_rune_valid(const uint8_t *value) {
+    int64_t rune; memcpy(&rune, value, sizeof(rune));
+    return rune >= 0 && rune <= 0x10ffff && (rune < 0xd800 || rune > 0xdfff);
+}
+/* Owner-only bookkeeping precedes any State write. Values come from compiled
+ * code, so their representation is proved; the walk still clears the bytes of
+ * an absent Nullable so equal values store equal bytes. */
+XR_UNUSED static bool module_leaf_valid(const XrtValuePlanSpec *spec, const XrtValuePlan *plan, const uint8_t *value) {
+    if (spec->kind == XRT_VALUE_PANIC_INFO || spec->kind == XRT_VALUE_ERASED_ERROR)
+        return module_failure_valid(value, spec->kind);
+    if (spec->kind == XRT_VALUE_BOOL) return *value <= 1;
+    if (spec->kind == XRT_VALUE_RUNE) return module_rune_valid(value);
+    if (spec->kind == XRT_VALUE_STRING) return xrt_backing_string_matches(module_owner_at(value));
+    if (xrt_value_kind_is_scalar_array(spec->kind) || spec->kind == XRT_VALUE_MAP_STRING_I64 ||
+        spec->kind == XRT_VALUE_SET_I64) return xrt_backing_collection_matches(module_owner_at(value), spec->kind);
+    if (spec->kind == XRT_VALUE_ARRAY_INLINE)
+        return xrt_array_backing_inline_matches(module_owner_at(value), spec->element);
+    if (xrt_value_kind_is_task_array(spec->kind)) return xrt_task_array_matches(module_owner_at(value), spec->kind);
+    if (xrt_value_kind_is_atomic(spec->kind)) return xrt_native_atomic_matches(module_owner_at(value), spec->kind);
+    if (xrt_value_kind_is_channel_endpoint(spec->kind))
+        return xrt_channel_endpoint_matches(module_owner_at(value), spec->kind);
+    if (spec->kind == XRT_VALUE_CLASS) return xrt_class_backing_assignable(module_owner_at(value), plan);
+    if (spec->kind == XRT_VALUE_FUNCTION) return module_function_valid(value);
+    return true;
 }
 /* Traverse retained plans with a bounded, preallocated stack. No recursive
  * callbacks, compiler pool queries or independent physical layout are needed. */
-static XrtManagedStatus module_validate(XrtModuleState *state, const ModuleType *type, void *value) {
+static void module_validate(XrtModuleState *state, const ModuleType *type, void *value) {
     size_t depth = 1;
     state->validation[0] = (ModuleValidation){type->spec, value, 0, type->plan};
     while (depth) {
@@ -189,66 +234,24 @@ static XrtManagedStatus module_validate(XrtModuleState *state, const ModuleType 
             }
         } else if (spec->kind == XRT_VALUE_NULLABLE && !top->next++) {
             uint8_t tag = top->value[spec->nullable.tag_offset];
-            if (tag > 1) return XRT_MANAGED_ARGUMENT;
+            XRT_PROVEN(tag <= 1, "an admitted Nullable tag is zero or one");
             if (tag) { child = spec->nullable.element; payload = top->value + spec->nullable.payload_offset; }
             else {
-                for (size_t i = 0; i < spec->owned_count; ++i) {
-                    XrtManagedHeader *owner;
-                    memcpy(&owner, top->value + spec->owned_offsets[i], sizeof(owner));
-                    if (owner) return XRT_MANAGED_ARGUMENT;
-                }
+                XRT_PROVEN(module_owners_empty(spec, top->value), "an absent Nullable owns nothing");
                 memset(top->value, 0, spec->size);
                 for (size_t i = 0; i < spec->owned_count; ++i)
                     *(XrtManagedHeader **)(top->value + spec->owned_offsets[i]) = NULL;
             }
         } else if (spec->kind == XRT_VALUE_SUM) {
             uint32_t tag = xrt_value_sum_tag(spec,top->value);
-            if (tag >= spec->sum.variant_count) return XRT_MANAGED_ARGUMENT;
+            XRT_PROVEN(tag < spec->sum.variant_count, "an admitted sum tag names a variant");
             const XrtValueSumVariantSpec *variant = &spec->sum.variants[tag];
             if (top->next < variant->field_count) {
                 const XrtValueSlotSpec *field = &spec->fields[variant->field_begin + top->next++];
                 child = field->type;
                 payload = top->value + field->offset;
             }
-        } else if (spec->kind == XRT_VALUE_PANIC_INFO || spec->kind == XRT_VALUE_ERASED_ERROR) {
-            XrtManagedHeader *owner;
-            memcpy(&owner,top->value,sizeof(owner));
-            const XrtTaskResult *result = xrt_task_failure_snapshot_borrow(owner);
-            if (!result || result->kind != (spec->kind == XRT_VALUE_PANIC_INFO ? XRT_TASK_PANIC : XRT_TASK_ERROR))
-                return XRT_MANAGED_ARGUMENT;
-        } else if (spec->kind == XRT_VALUE_BOOL && *top->value > 1) return XRT_MANAGED_ARGUMENT;
-        else if (spec->kind == XRT_VALUE_RUNE) {
-            int64_t rune; memcpy(&rune, top->value, sizeof(rune));
-            if (rune < 0 || rune > 0x10ffff || (rune >= 0xd800 && rune <= 0xdfff)) return XRT_MANAGED_ARGUMENT;
-        } else if (spec->kind == XRT_VALUE_STRING) {
-            XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
-            if (!xrt_backing_string_matches(owner)) return XRT_MANAGED_ARGUMENT;
-        } else if (xrt_value_kind_is_scalar_array(spec->kind) || spec->kind == XRT_VALUE_MAP_STRING_I64 ||
-            spec->kind == XRT_VALUE_SET_I64) {
-            XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
-            if (!xrt_backing_collection_matches(owner, spec->kind)) return XRT_MANAGED_ARGUMENT;
-        } else if (spec->kind == XRT_VALUE_ARRAY_INLINE) {
-            XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
-            if (!xrt_array_backing_inline_matches(owner, spec->element)) return XRT_MANAGED_ARGUMENT;
-        } else if (xrt_value_kind_is_task_array(spec->kind)) {
-            XrtManagedHeader *owner;
-            memcpy(&owner, top->value, sizeof(owner));
-            if (!xrt_task_array_matches(owner, spec->kind)) return XRT_MANAGED_ARGUMENT;
-        } else if (xrt_value_kind_is_atomic(spec->kind)) {
-            XrtManagedHeader *owner;
-            memcpy(&owner, top->value, sizeof(owner));
-            if (!xrt_native_atomic_matches(owner,spec->kind)) return XRT_MANAGED_ARGUMENT;
-        } else if (xrt_value_kind_is_channel_endpoint(spec->kind)) {
-            XrtManagedHeader *owner;
-            memcpy(&owner, top->value, sizeof(owner));
-            if (!xrt_channel_endpoint_matches(owner, spec->kind)) return XRT_MANAGED_ARGUMENT;
-        } else if (spec->kind == XRT_VALUE_CLASS) {
-            XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
-            if (!xrt_class_backing_assignable(owner, top->plan)) return XRT_MANAGED_ARGUMENT;
-        } else if (spec->kind == XRT_VALUE_FUNCTION) {
-            XrtManagedStatus status = module_function_storage(top->value);
-            if (status != XRT_MANAGED_OK) return status;
-        }
+        } else XRT_PROVEN(module_leaf_valid(spec, top->plan, top->value), "compiled code stores admitted values");
         if (child) {
             XR_CHECK(depth < state->layout->depth, "the earlier-row type DAG bounds validation depth");
             ModuleValidation *next = &state->validation[depth++];
@@ -257,18 +260,19 @@ static XrtManagedStatus module_validate(XrtModuleState *state, const ModuleType 
                 "the retained module layout owns every child plan");
         } else --depth;
     }
-    return XRT_MANAGED_OK;
 }
-static bool module_overlaps(const void *a, size_t as, const void *b, size_t bs) {
+XR_UNUSED static bool module_overlaps(const void *a, size_t as, const void *b, size_t bs) {
     uintptr_t x = (uintptr_t)a, y = (uintptr_t)b;
     return (x <= y ? y - x < as : x - y < bs) && as && bs;
 }
 static XrtManagedStatus module_prepare_copy(XrtModuleState *state, const ModuleType *type, const void *value) {
     const XrtValuePlanSpec *spec = &type->spec;
-    if ((!value && spec->size) || (value && (uintptr_t)value % spec->alignment) ||
-        module_overlaps(value, spec->size, state->scratch, state->layout->scratch_size)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN((value || !spec->size) && (!value || (uintptr_t)value % spec->alignment == 0) &&
+        !module_overlaps(value, spec->size, state->scratch, state->layout->scratch_size),
+        "a State write copies an aligned value from outside the scratch row");
     if (spec->size) memcpy(state->scratch, value, spec->size);
-    XrtManagedStatus status = module_validate(state, type, state->scratch);
+    module_validate(state, type, state->scratch);
+    XrtManagedStatus status = XRT_MANAGED_OK;
     if (spec->dynamic_owners) {
         if (status == XRT_MANAGED_OK) status = xrt_value_copy_empty(type->plan,state->scratch,state->dynamic);
         /* scratch already holds the validated bytes. Transfer the retained
@@ -311,11 +315,14 @@ static void module_publish_bytes(void *context) {
 }
 static XrtManagedStatus module_scratch_guard(void *context, XrtPlaceAction action) {
     (void)context;
-    return action == XRT_PLACE_MOVE_FROM ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(action == XRT_PLACE_MOVE_FROM, "the scratch row is only moved from");
+    (void)action;
+    return XRT_MANAGED_OK;
 }
 XRAY_API XrtModuleStatus xrt_module_replace(XrtModuleRef *reference, const void *value) {
-    if (!xrt_module_reference_ready(reference) || reference->state->busy ||
-        !(reference->state->layout->view.slots[reference->slot].flags & XRT_MODULE_SLOT_MUTABLE)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_module_reference_ready(reference) && !reference->state->busy &&
+        (reference->state->layout->view.slots[reference->slot].flags & XRT_MODULE_SLOT_MUTABLE),
+        "compiled code replaces a ready mutable member outside any State operation");
     XrtModuleState *state = reference->state;
     const ModuleType *type = module_slot_type(state, reference->slot);
     state->busy = true;
@@ -380,7 +387,7 @@ static bool module_state_storage(XrtModuleState *state, const XrtModuleLayout *l
 }
 XRAY_API XrtModuleStatus xrt_module_state_new(XrtModuleLayout *layout, XrtBillingOwner *billing,
     XrtModuleState **out) {
-    if (!layout || !billing || !out || *out) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(layout && billing && out && !*out, "a State has a layout, billing owner and empty output");
     size_t bytes;
     if (!module_state_storage(NULL, layout, &bytes)) return XRT_MANAGED_OVERFLOW;
     if (!xrt_module_layout_retain(layout)) return XRT_MANAGED_REFCOUNT;
@@ -419,7 +426,7 @@ XR_FUNCDEF bool xrt_module_state_read_only(const XrtModuleState *state) { return
 XR_FUNCDEF XrtLiteralRegistry *xrt_module_literal_registry(const XrtModuleState *state) {
     return state ? &state->owner->literals : NULL;
 }
-static bool module_worker_slot(const XrtModuleState *state, uint32_t slot) {
+XR_UNUSED static bool module_worker_slot(const XrtModuleState *state, uint32_t slot) {
     return slot < state->layout->view.slot_count && !module_slot_mutable(state, slot);
 }
 
@@ -464,19 +471,24 @@ XRAY_API void xrt_module_state_drop(XrtModuleState **owner) {
     xrt_managed_metadata_free_aligned(billing, state, bytes, alignment);
     xrt_billing_owner_drop(billing);
 }
-XRAY_API XrtModuleStatus xrt_module_begin(XrtModuleState *state, uint32_t module) {
-    if (!state || state->owner != state || state->busy || module >= state->layout->view.module_count ||
-        state->modules[module] != MODULE_EMPTY) return XRT_MANAGED_ARGUMENT;
+XR_UNUSED static bool module_dependencies_ready(const XrtModuleState *state, uint32_t module) {
     XrtModuleSpec spec = state->layout->view.modules[module];
     for (uint32_t d = 0; d < spec.dependency_count; ++d)
-        if (state->modules[state->layout->view.dependencies[spec.first_dependency + d]] != MODULE_READY)
-            return XRT_MANAGED_ARGUMENT;
+        if (state->modules[state->layout->view.dependencies[spec.first_dependency + d]] != MODULE_READY) return false;
+    return true;
+}
+/* Initializers run in the compiler's acyclic module order, once each. */
+XRAY_API XrtModuleStatus xrt_module_begin(XrtModuleState *state, uint32_t module) {
+    XRT_PROVEN(state && state->owner == state && !state->busy && module < state->layout->view.module_count &&
+        state->modules[module] == MODULE_EMPTY && module_dependencies_ready(state, module),
+        "a module begins once, after its dependencies");
     state->modules[module] = MODULE_INITIALIZING;
     return XRT_MANAGED_OK;
 }
 XRAY_API XrtModuleStatus xrt_module_ready(XrtModuleState *state, uint32_t module) {
-    if (!state || state->owner != state || state->busy || module >= state->layout->view.module_count ||
-        state->modules[module] != MODULE_INITIALIZING || state->remaining[module]) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(state && state->owner == state && !state->busy && module < state->layout->view.module_count &&
+        state->modules[module] == MODULE_INITIALIZING && !state->remaining[module],
+        "a module is ready after its initializer published every member");
     state->modules[module] = MODULE_READY;
     return XRT_MANAGED_OK;
 }
@@ -493,10 +505,11 @@ static XrtManagedStatus module_initial_copy(XrtModuleState *state, uint32_t slot
 }
 XRAY_API XrtModuleStatus xrt_module_construct(XrtModuleState *state, uint32_t slot,
     const void *value, XrtModuleRef **out) {
-    if (!state || state->owner != state || state->busy || !out || *out || slot >= state->layout->view.slot_count) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(state && state->owner == state && !state->busy && out && !*out &&
+        slot < state->layout->view.slot_count, "construction names an owned State slot and empty output");
     const XrtModuleSlotSpec *spec = &state->layout->view.slots[slot];
-    if (!(spec->flags & XRT_MODULE_SLOT_MUTABLE) || state->flags[slot] ||
-        state->modules[spec->module] != MODULE_INITIALIZING) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN((spec->flags & XRT_MODULE_SLOT_MUTABLE) && !state->flags[slot] &&
+        state->modules[spec->module] == MODULE_INITIALIZING, "its initializer constructs a mutable member once");
     XrtManagedStatus status = module_initial_copy(state, slot, value);
     if (status != XRT_MANAGED_OK) return status;
     state->flags[slot] = SLOT_CONSTRUCTED;
@@ -521,13 +534,13 @@ static void module_commit_slots(XrtModuleState *state, uint32_t first, uint32_t 
 }
 
 XRAY_API XrtModuleStatus xrt_module_publish(XrtModuleRef *reference) {
-    if (!xrt_module_reference_ready(reference) || reference->state->busy || reference->required_flags != SLOT_CONSTRUCTED)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_module_reference_ready(reference) && !reference->state->busy &&
+        reference->required_flags == SLOT_CONSTRUCTED, "publication names a constructed member");
     XrtModuleState *state = reference->state;
     uint32_t slot = reference->slot;
     const XrtModuleSlotSpec *spec = &state->layout->view.slots[slot];
-    if (state->flags[slot] != SLOT_CONSTRUCTED || state->modules[spec->module] != MODULE_INITIALIZING)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(state->flags[slot] == SLOT_CONSTRUCTED && state->modules[spec->module] == MODULE_INITIALIZING,
+        "its initializer publishes a member once");
     module_commit_slots(state, slot, 1, spec->module);
     return XRT_MANAGED_OK;
 }
@@ -563,10 +576,11 @@ static XrtManagedStatus module_immortalize(XrtModuleState *state, const XrtValue
     return status;
 }
 XRAY_API XrtModuleStatus xrt_module_initialize(XrtModuleState *state, uint32_t slot, const void *value) {
-    if (!state || state->owner != state || state->busy || slot >= state->layout->view.slot_count) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(state && state->owner == state && !state->busy && slot < state->layout->view.slot_count,
+        "initialization names an owned State slot");
     const XrtModuleSlotSpec *spec = &state->layout->view.slots[slot];
-    if ((spec->flags & XRT_MODULE_SLOT_MUTABLE) || state->flags[slot] ||
-        state->modules[spec->module] != MODULE_INITIALIZING) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(!(spec->flags & XRT_MODULE_SLOT_MUTABLE) && !state->flags[slot] &&
+        state->modules[spec->module] == MODULE_INITIALIZING, "its initializer sets an immutable member once");
     XrtManagedStatus status = module_initial_copy(state, slot, value);
     if (status != XRT_MANAGED_OK) return status;
     /* Any worker may read an immutable member. Its value objects become
@@ -585,28 +599,32 @@ XRAY_API XrtModuleStatus xrt_module_initialize(XrtModuleState *state, uint32_t s
 }
 static XrtModuleStatus module_initialize_scalar_group(XrtModuleState *state, uint32_t first,
     uint32_t count, const void *values, size_t value_size, bool i64_only) {
-    if (!state || state->owner != state || state->busy || !count || !values || first >= state->layout->view.slot_count ||
-        count > state->layout->view.slot_count - first) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(state && state->owner == state && !state->busy && count && values &&
+        first < state->layout->view.slot_count && count <= state->layout->view.slot_count - first,
+        "a scalar group names owned State slots and values");
     size_t bytes = 0, alignment = 1;
     uint32_t module = state->layout->view.slots[first].module;
-    if (state->modules[module] != MODULE_INITIALIZING) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(state->modules[module] == MODULE_INITIALIZING, "its initializer sets a scalar group");
     bool initialize = false;
     for (uint32_t n = 0; n < count; ++n) {
         uint32_t slot = first + n;
         const XrtModuleSlotSpec *spec = &state->layout->view.slots[slot];
         uint8_t required = spec->flags & XRT_MODULE_SLOT_MUTABLE ? SLOT_CONSTRUCTED : 0;
         XrtValueKind kind = module_slot_type(state, slot)->spec.kind;
-        if (spec->module != module || state->flags[slot] != required ||
-            (kind != XRT_VALUE_I64 && (i64_only || (kind != XRT_VALUE_BOOL && kind != XRT_VALUE_F64)))) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(spec->module == module && state->flags[slot] == required &&
+            (kind == XRT_VALUE_I64 || (!i64_only && (kind == XRT_VALUE_BOOL || kind == XRT_VALUE_F64))),
+            "a compiled scalar group covers scalar members of one module");
+        (void)required; (void)kind;
         if (!module_align(&bytes, spec->alignment)) return XRT_MANAGED_OVERFLOW;
-        if (bytes > value_size || spec->size > value_size - bytes ||
-            (kind == XRT_VALUE_BOOL && ((const unsigned char *)values)[bytes] > 1)) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(bytes <= value_size && spec->size <= value_size - bytes &&
+            (kind != XRT_VALUE_BOOL || ((const unsigned char *)values)[bytes] <= 1),
+            "a compiled scalar group packs admitted values");
         bytes += spec->size;
         if (alignment < spec->alignment) alignment = spec->alignment;
         initialize |= !(spec->flags & XRT_MODULE_SLOT_MUTABLE);
     }
     if (!module_align(&bytes, alignment)) return XRT_MANAGED_OVERFLOW;
-    if (value_size != bytes) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(value_size == bytes, "a compiled scalar group has its exact packed size");
     /* Sources may alias any mutable binding: snapshot the entire group before
      * publishing an immutable member. Reservation failure changes no slot. */
     state->busy = true;
@@ -639,21 +657,23 @@ XRAY_API XrtModuleStatus xrt_module_initialize_scalar_group(XrtModuleState *stat
 XRAY_API XrtModuleStatus xrt_module_initialize_channel_pair(XrtModuleState *state, uint32_t first,
     const void *values, size_t value_size) {
     XrtManagedHeader *owners[2];
-    if (!state || state->owner != state || state->busy || !values || value_size != sizeof(owners) ||
-        first >= state->layout->view.slot_count || state->layout->view.slot_count - first < 2)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(state && state->owner == state && !state->busy && values && value_size == sizeof(owners) &&
+        first < state->layout->view.slot_count && state->layout->view.slot_count - first >= 2,
+        "a channel pair names two owned State slots");
     uint32_t module = state->layout->view.slots[first].module;
-    if (state->modules[module] != MODULE_INITIALIZING) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(state->modules[module] == MODULE_INITIALIZING, "its initializer sets a channel pair");
     memcpy(owners, values, sizeof(owners));
     bool text = module_slot_type(state, first)->spec.kind == XRT_VALUE_SENDER_STRING;
     const XrtValueKind kinds[] = {text ? XRT_VALUE_SENDER_STRING : XRT_VALUE_SENDER_I64,
         text ? XRT_VALUE_RECEIVER_STRING : XRT_VALUE_RECEIVER_I64};
     for (uint32_t n = 0; n < 2; ++n) {
         const XrtModuleSlotSpec *slot = &state->layout->view.slots[first + n];
-        if (slot->module != module || slot->flags || state->flags[first + n] ||
-            module_slot_type(state, first + n)->spec.kind != kinds[n] ||
-            !xrt_channel_endpoint_matches(owners[n], kinds[n])) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(slot->module == module && !slot->flags && !state->flags[first + n] &&
+            module_slot_type(state, first + n)->spec.kind == kinds[n] &&
+            xrt_channel_endpoint_matches(owners[n], kinds[n]), "a channel pair holds its two endpoints");
+        (void)slot;
     }
+    (void)kinds;
     if (!xrt_managed_retain(owners[0])) return XRT_MANAGED_REFCOUNT;
     if (!xrt_managed_retain(owners[1])) {
         xrt_managed_drop(owners[0]);
@@ -676,41 +696,40 @@ XRAY_API XrtModuleStatus xrt_module_initialize_channel_pair(XrtModuleState *stat
 }
 XRAY_API XrtModuleStatus xrt_module_initialize_channel_i64_pair(XrtModuleState *state, uint32_t first,
     const void *values, size_t value_size) {
-    if (!state || first >= state->layout->view.slot_count || module_slot_type(state, first)->spec.kind != XRT_VALUE_SENDER_I64)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(state && first < state->layout->view.slot_count &&
+        module_slot_type(state, first)->spec.kind == XRT_VALUE_SENDER_I64, "an I64 channel pair starts with its Sender");
     return xrt_module_initialize_channel_pair(state, first, values, value_size);
 }
 XRAY_API XrtModuleStatus xrt_module_reference(XrtModuleState *state, uint32_t slot, XrtModuleRef **out) {
     if (xrt_module_state_read_only(state)) {
-        if (!module_worker_slot(state, slot)) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(module_worker_slot(state, slot), "a worker only reaches immutable members");
         state = state->owner;
     }
-    if (!state || state->owner != state || !out || *out || slot >= state->layout->view.slot_count ||
-        (module_slot_mutable(state, slot) && state->busy)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(state && state->owner == state && out && !*out && slot < state->layout->view.slot_count &&
+        (!module_slot_mutable(state, slot) || !state->busy), "a reference names a State slot outside any operation");
     XrtModuleRef *reference = &state->published[slot];
-    if (!xrt_module_reference_ready(reference)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_module_reference_ready(reference), "a published reference is ready");
     *out = reference;
     return XRT_MANAGED_OK;
 }
+/* Both backends check readiness before any borrow, so an initializer that
+ * reaches a later member reports the uninitialized-read panic instead. */
 XRAY_API XrtModuleStatus xrt_module_borrow(const XrtModuleRef *reference, const void **out) {
-    if (!out || !xrt_module_reference_ready(reference) ||
-        (module_slot_mutable(reference->state, reference->slot) && reference->state->busy)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(out && xrt_module_reference_ready(reference) &&
+        (!module_slot_mutable(reference->state, reference->slot) || !reference->state->busy),
+        "a borrowed member is ready and outside any State operation");
     *out = module_payload(reference->state, reference->slot);
     return XRT_MANAGED_OK;
 }
 XRAY_API XrtModuleStatus xrt_module_copy(const XrtModuleRef *reference, void *empty) {
-    if (!xrt_module_reference_ready(reference)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_module_reference_ready(reference), "a copied member is ready");
     bool frozen = module_frozen_slot(reference);
-    if (!frozen && reference->state->busy) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(frozen || !reference->state->busy, "a mutable member is copied outside any State operation");
     XrtModuleState *state = reference->state;
     const ModuleType *type = module_slot_type(state, reference->slot);
-    if ((!empty && type->spec.size) || (uintptr_t)empty % type->spec.alignment ||
-        module_overlaps(empty, type->spec.size, state, state->bytes)) return XRT_MANAGED_ARGUMENT;
-    for (size_t i = 0; i < type->spec.owned_count; ++i) {
-        XrtManagedHeader *owner;
-        memcpy(&owner, (uint8_t *)empty + type->spec.owned_offsets[i], sizeof(owner));
-        if (owner) return XRT_MANAGED_ARGUMENT;
-    }
+    XRT_PROVEN((empty || !type->spec.size) && (uintptr_t)empty % type->spec.alignment == 0 &&
+        !module_overlaps(empty, type->spec.size, state, state->bytes) && module_owners_empty(&type->spec, empty),
+        "a State copy fills an aligned empty value outside the State");
     /* A published immutable member was validated when it was stored and
      * never changes; copy it in place rather than through shared scratch. */
     if (frozen) return xrt_value_copy_empty(type->plan, module_payload(state, reference->slot), empty);
@@ -729,7 +748,7 @@ XRAY_API XrtModuleStatus xrt_module_copy(const XrtModuleRef *reference, void *em
     return status;
 }
 XRAY_API XrtModuleStatus xrt_module_reference_access(const XrtModuleRef *reference, XrtModuleAccess *out) {
-    if (!out || !module_reference_valid(reference)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(out && module_reference_valid(reference), "an access view has a reference and output");
     XrtModuleState *state = reference->state;
     const XrtModuleSlotSpec *slot = &state->layout->view.slots[reference->slot];
     const ModuleType *type = module_slot_type(state, reference->slot);
@@ -739,11 +758,13 @@ XRAY_API XrtModuleStatus xrt_module_reference_access(const XrtModuleRef *referen
     return XRT_MANAGED_OK;
 }
 XRAY_API XrtModuleStatus xrt_module_access(const XrtModuleState *state, uint32_t slot, XrtModuleAccess *out) {
+    /* Functions that reach State are never go targets, so a worker view only
+     * names immutable members. */
     if (xrt_module_state_read_only(state)) {
-        if (!module_worker_slot(state, slot)) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(module_worker_slot(state, slot), "a worker only reaches immutable members");
         state = state->owner;
     }
-    if (!state || !state->layout || slot >= state->layout->view.slot_count) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(state && state->layout && slot < state->layout->view.slot_count, "an access names a State slot");
     return xrt_module_reference_access(&state->published[slot], out);
 }
 XRAY_API void xrt_module_require(XrtModuleStatus status, uint32_t source_id) {

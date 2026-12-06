@@ -26,7 +26,7 @@ static bool module_layout_storage(XrtModuleLayout *layout, const XrtModuleLayout
 #undef MODULE_LAYOUT_PART
     return true;
 }
-static bool module_layout_shape(const XrtModuleLayoutSpec *spec) {
+XR_UNUSED static bool module_layout_shape(const XrtModuleLayoutSpec *spec) {
     if (!spec || !spec->values || !spec->module_count || !spec->modules ||
         (spec->slot_count != 0) != (spec->slots != NULL) ||
         (spec->dependency_count != 0) != (spec->dependencies != NULL) ||
@@ -45,17 +45,16 @@ static bool module_layout_shape(const XrtModuleLayoutSpec *spec) {
     }
     return first == spec->dependency_count;
 }
-static XrtManagedStatus module_layout_dependencies(XrtModuleLayout *layout) {
-    size_t bytes = 0;
+/* The compiler orders modules without cycles, so only paranoid builds walk
+ * the graph. A walk that cannot get its scratch memory proves nothing. */
+XR_UNUSED static bool module_layout_acyclic(const XrtModuleLayout *layout) {
     uint32_t count = layout->view.module_count;
-    if (!module_extent(&bytes, count, sizeof(uint32_t) * 2 + 1)) return XRT_MANAGED_OVERFLOW;
-    void *memory = NULL;
-    XrtManagedStatus status = xrt_managed_metadata_allocate(layout->billing, bytes, &memory);
-    if (status != XRT_MANAGED_OK) return status;
-    memset(memory, 0, bytes);
-    uint32_t *next = memory, *stack = next + count;
+    uint8_t *memory = count ? xr_calloc(count, sizeof(uint32_t) * 2 + 1) : NULL;
+    if (!memory) return true;
+    uint32_t *next = (uint32_t *)(void *)memory, *stack = next + count;
     uint8_t *color = (uint8_t *)(stack + count);
-    for (uint32_t root = 0; root < count && status == XRT_MANAGED_OK; ++root) {
+    bool acyclic = true;
+    for (uint32_t root = 0; root < count && acyclic; ++root) {
         if (color[root]) continue;
         size_t depth = 1; stack[0] = root; color[root] = 1;
         while (depth) {
@@ -63,13 +62,13 @@ static XrtManagedStatus module_layout_dependencies(XrtModuleLayout *layout) {
             XrtModuleSpec row = layout->view.modules[current];
             if (next[current] == row.dependency_count) { color[current] = 2; --depth; continue; }
             uint32_t child = layout->view.dependencies[row.first_dependency + next[current]++];
-            if (color[child] == 1) { status = XRT_MANAGED_ARGUMENT; break; }
+            if (color[child] == 1) { acyclic = false; break; }
             if (color[child] == 2) continue;
             color[child] = 1; stack[depth++] = child;
         }
     }
-    xrt_managed_metadata_free(layout->billing, memory, bytes);
-    return status;
+    xr_free(memory);
+    return acyclic;
 }
 static void module_type_child(ModuleType *type, const ModuleType *child) {
     type->supported &= child->supported;
@@ -101,13 +100,16 @@ static XrtManagedStatus module_layout_slots(XrtModuleLayout *layout) {
     size_t end = 0;
     for (uint32_t s = 0; s < layout->view.slot_count; ++s) {
         const XrtModuleSlotSpec *slot = &layout->view.slots[s];
-        if (!slot->type || slot->type > layout->view.type_count || slot->module >= layout->view.module_count ||
-            (slot->flags & ~XRT_MODULE_SLOT_MUTABLE)) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(slot->type && slot->type <= layout->view.type_count && slot->module < layout->view.module_count &&
+            !(slot->flags & ~XRT_MODULE_SLOT_MUTABLE), "a compiled slot names its type and module");
         const ModuleType *type = &layout->types[slot->type - 1];
-        if (!type->supported || slot->size != type->spec.size || slot->alignment != type->spec.alignment ||
-            slot->alignment > layout->view.payload_alignment || !module_align(&end, slot->alignment) ||
-            slot->offset != end || slot->offset > layout->view.payload_size ||
-            slot->size > layout->view.payload_size - slot->offset) return XRT_MANAGED_ARGUMENT;
+        /* Lowering rejects member types the runtime cannot store. */
+        bool aligned = module_align(&end, slot->alignment);
+        XRT_PROVEN(type->supported && slot->size == type->spec.size && slot->alignment == type->spec.alignment &&
+            slot->alignment <= layout->view.payload_alignment && aligned && slot->offset == end &&
+            slot->offset <= layout->view.payload_size && slot->size <= layout->view.payload_size - slot->offset,
+            "a compiled slot packs a supported type in order");
+        (void)aligned;
         end += slot->size;
         ++layout->slot_counts[slot->module];
         if (type->spec.dynamic_owners && type->spec.size > layout->dynamic_size) layout->dynamic_size = type->spec.size;
@@ -115,8 +117,10 @@ static XrtManagedStatus module_layout_slots(XrtModuleLayout *layout) {
         if (type->spec.owned_count > layout->max_leaves) layout->max_leaves = type->spec.owned_count;
         if (type->depth > layout->depth) layout->depth = type->depth;
     }
-    return module_align(&end, layout->view.payload_alignment) && end == layout->view.payload_size ?
-        XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+    bool aligned = module_align(&end, layout->view.payload_alignment);
+    XRT_PROVEN(aligned && end == layout->view.payload_size, "compiled slots fill the payload exactly");
+    (void)aligned;
+    return XRT_MANAGED_OK;
 }
 XRAY_API bool xrt_module_layout_retain(XrtModuleLayout *layout) {
     return layout && xr_signed_rc_retain(&layout->references);
@@ -135,10 +139,11 @@ XRAY_API void xrt_module_layout_drop(XrtModuleLayout **owner) {
 }
 XRAY_API XrtModuleStatus xrt_module_layout_new(XrtBillingOwner *billing, const XrtModuleLayoutSpec *spec,
     XrtManagedLease code, XrtModuleLayout **out) {
-    if (!billing || !out || *out || !((code.retain && code.drop) ||
-        (!code.context && !code.retain && !code.drop))) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(billing && out && !*out && ((code.retain && code.drop) ||
+        (!code.context && !code.retain && !code.drop)), "a layout has a billing owner, empty output and code lease");
+    XRT_PROVEN(module_layout_shape(spec), "a compiled layout spec is well formed");
     if (code.retain && !code.retain(code.context)) return XRT_MANAGED_REFCOUNT;
-    XrtManagedStatus status = module_layout_shape(spec) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status = XRT_MANAGED_OK;
     XrtModuleLayout *layout = NULL;
     size_t bytes = 0;
     if (status == XRT_MANAGED_OK && !module_layout_storage(NULL, spec, &bytes)) status = XRT_MANAGED_OVERFLOW;
@@ -167,7 +172,8 @@ XRAY_API XrtModuleStatus xrt_module_layout_new(XrtBillingOwner *billing, const X
                 status = xrt_value_image_bind(billing, spec->values, code, &layout->plans);
                 if (status == XRT_MANAGED_OK) status = module_layout_types(layout, spec->values);
                 if (status == XRT_MANAGED_OK) status = module_layout_slots(layout);
-                if (status == XRT_MANAGED_OK) status = module_layout_dependencies(layout);
+                if (status == XRT_MANAGED_OK)
+                    XRT_PROVEN(module_layout_acyclic(layout), "module dependencies are acyclic");
             }
         }
     }
@@ -177,13 +183,14 @@ XRAY_API XrtModuleStatus xrt_module_layout_new(XrtBillingOwner *billing, const X
     return status;
 }
 XRAY_API XrtModuleStatus xrt_module_layout_view(const XrtModuleLayout *layout, XrtModuleLayoutView *out) {
-    if (!layout || !out) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(layout && out, "a layout view has a layout and output");
     *out = layout->view;
     return XRT_MANAGED_OK;
 }
 XR_FUNCDEF XrtManagedStatus xrt_module_layout_plan(const XrtModuleLayout *layout, uint32_t type,
     const XrtValuePlan **empty) {
-    if (!layout || !empty || *empty || !type || type > layout->view.type_count) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(layout && empty && !*empty && type && type <= layout->view.type_count,
+        "a layout plan query names a compiled type");
     *empty = layout->types[type - 1].plan;
     return XRT_MANAGED_OK;
 }

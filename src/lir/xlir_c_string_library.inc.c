@@ -147,6 +147,7 @@ static void c_string_binding_cache(LirC *c, uint32_t value, uint32_t source) {
         c_value_type(c,binding->source) != XR_LIR_STATE_REF) {
         c_error(c,XR_LIR_C_INVALID_LIR,"String State binding lost its actual reference"); return;
     }
+    c_state_check_value(c,binding->source,source);
     c_text(c,"    { XrtManagedStatus status = xrt_module_external_owner("); c_value(c,binding->source);
     c_format(c,", 0, &xrl_array_binding%" PRIu32 ");\n",value); c_array_require(c,source); c_text(c,"    }\n");
 }

@@ -419,6 +419,7 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     if (v->op==XR_LIR_ARRAY_BORROW) {
         const XrLirHomeBinding *binding=&c->homes->bindings[v->result];
         if (binding->kind==XR_LIR_HOME_BINDING_STATE_BORROW) {
+            c_state_check_value(c,binding->source,source);
             c_text(c,"    { XrtManagedStatus status=xrt_module_external_owner("); c_value(c,binding->source);
             c_format(c,", 0, &xrl_array_binding%" PRIu32 ");\n",v->result); c_array_require(c,source); c_text(c,"    }\n");
             c_format(c,"    v%" PRIu32 " = (XrtPlace){.external=&xrl_array_binding%" PRIu32 ", .nulls=XRT_PLACE_NONNULL};\n",v->result,v->result);

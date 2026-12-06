@@ -183,6 +183,7 @@ static void c_view_bind(LirC *c, const XrLirInstructionView *v,
     if (shape->operation == XR_LIR_SLICE_OP_NEW) {
         c_text(c, "    const XrtManagedHeader *owner = NULL;\n");
         if (state) {
+            c_state_check_value(c, v->operands[0], source);
             c_text(c, "    const void *borrowed = NULL;\n    xrt_module_require(xrt_module_borrow(");
             c_value(c, v->operands[0]);
             c_format(c, ", &borrowed), UINT32_C(%" PRIu32 "));\n", source);

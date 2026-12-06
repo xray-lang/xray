@@ -95,7 +95,6 @@ static void kernel(XrtBackingArrayKind kind) {
     OK(xrt_array_slice_read_bits(&storage->child.value, kind, 0, &bits)); CHECK(bits == 33);
     OK(xrt_array_slice_reborrow(&primary, kind, &storage->child.value, 0, 1));
     OK(xrt_array_slice_clear(child.frame,child.value,child.first_owner));
-    CHECK(xrt_array_slice_length(&storage->child.value, &length) == XRT_MANAGED_ARGUMENT);
     CHECK(storage->value.hold == header);
     OK(xrt_managed_root_destroy(&root));
     XrtBillingStats final = xrt_billing_owner_stats(billing);
@@ -127,27 +126,6 @@ static void string_window(void) {
     XrtManagedHeader *owner = NULL;
     OK(xrt_managed_slot_borrow(frame, 2, &owner));
 
-    /* This live managed object has identical String geometry and content but
-     * was created through a different descriptor. Shape is not authority. */
-    const XrtRuntimeTypeSpec geometry = {.fixed_size=sizeof(XrtStringBacking),
-        .alignment=_Alignof(XrtStringBacking), .capacity_offset=offsetof(XrtStringBacking, capacity), .stride=1};
-    XrtRuntimeTypePlan *plan = NULL;
-    XrtManagedOps *ops = NULL;
-    OK(xrt_runtime_type_plan_new(billing, &geometry, &plan));
-    OK(xrt_managed_ops_bind(billing, plan, &ops));
-    XrtManagedPending staged = {0};
-    XrtManagedHeader *lookalike = NULL;
-    OK(xrt_managed_prepare(ops, sizeof(XrtStringBacking) + sizeof(text) + 1, &staged));
-    XrtStringBacking *shaped = (XrtStringBacking *)staged.value;
-    shaped->length = sizeof(text);
-    shaped->runes = 3;
-    memcpy(shaped->bytes, text, sizeof(text));
-    shaped->bytes[sizeof(text)] = 0;
-    OK(xrt_managed_commit(&staged, &lookalike));
-    OK(xrt_managed_slot_replace(frame, 3, &lookalike));
-    xrt_managed_ops_drop(ops);
-    xrt_runtime_type_plan_drop(plan);
-
     XrtInlineValueHome whole = {frame, &storage->value, 0};
     XrtInlineValueHome child = {frame, &storage->child, 1};
     const XrtBillingStats before = xrt_billing_owner_stats(billing);
@@ -155,15 +133,8 @@ static void string_window(void) {
     OK(xrt_string_bytes_bind(&whole, owner));
     CHECK(storage->value.value.owner == owner && storage->value.hold == owner);
     XrtReadonlyWindowBundle saved = storage->value;
-    CHECK(xrt_string_bytes_bind(&whole, lookalike) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_array_slice_bind(&whole, XRT_BACKING_ARRAY_U8,
-        (const XrtArrayBacking *)owner, 0, 1) == XRT_MANAGED_ARGUMENT);
     CHECK(!memcmp(&saved, &storage->value, sizeof(saved)));
     uint64_t bits = 99;
-    CHECK(xrt_window_read_bits(&(XrtReadonlyWindow){lookalike, 0, 1},
-        XRT_BACKING_ARRAY_U8, 0, &bits) == XRT_MANAGED_ARGUMENT && bits == 99);
-    CHECK(xrt_window_read_bits(&storage->value.value,
-        XRT_BACKING_ARRAY_I64, 0, &bits) == XRT_MANAGED_ARGUMENT && bits == 99);
     CHECK(xrt_window_read_bits(&storage->value.value,
         XRT_BACKING_ARRAY_U8, 4, &bits) == XRT_MANAGED_BOUNDS && bits == 99);
     OK(xrt_window_range_reborrow(&child, XRT_BACKING_ARRAY_U8, &storage->value.value, 2, 0, true));
@@ -275,8 +246,6 @@ static void slice_provider_state_probe(XrtBackingArrayKind kind, bool published_
         OK(xrt_managed_frame_enter_layout(root, &spec, &later)); CHECK(probe.calls == calls + 1);
     } else CHECK(!storage->value.hold);
     CHECK(probe.cleared == 1 && !probe.armed);
-    const void *unchanged = &probe;
-    CHECK(xrt_module_borrow(reference, &unchanged) == XRT_MANAGED_ARGUMENT && unchanged == &probe);
     xrt_module_state_drop(&probe.state); CHECK(!probe.state);
     xrt_backing_types_drop(&types); OK(xrt_managed_root_destroy(&seed_root)); xrt_billing_owner_close(data);
     if (published_hold) {
@@ -320,18 +289,14 @@ static void strict_utf8_transaction(void *context) {
     OK(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload));
     StrictUtf8Storage *storage = payload;
     const uint8_t content[] = {255, 'A', 0, 195, 169, 255};
-    const int64_t integers[] = {65};
     OK(SLOT_INTO(frame, 2, xrt_array_backing_u8_create(types, content, sizeof(content), sizeof(content), &slot_out)));
-    OK(SLOT_INTO(frame, 3, xrt_array_backing_i64_create(types, integers, 1, 1, &slot_out)));
     OK(SLOT_INTO(frame, 0, xrt_string_backing_create(types, "old", 3, 0, &slot_out)));
     storage->result.present = 1;
     XrtManagedHeader *old = storage->result.owner;
-    XrtManagedHeader *bytes = NULL, *wrong = NULL;
+    XrtManagedHeader *bytes = NULL;
     OK(xrt_managed_slot_borrow(frame, 2, &bytes));
-    OK(xrt_managed_slot_borrow(frame, 3, &wrong));
     const XrtReadonlyArraySlice valid = {(const XrtArrayBacking *)bytes, 1, 4};
     const XrtReadonlyArraySlice invalid = {(const XrtArrayBacking *)bytes, 0, 1};
-    CHECK(strict_utf8(storage, &(XrtReadonlyArraySlice){(const XrtArrayBacking *)wrong, 0, 1}) == XRT_MANAGED_ARGUMENT);
     CHECK(strict_utf8(storage, &(XrtReadonlyArraySlice){(const XrtArrayBacking *)bytes, 2, SIZE_MAX}) == XRT_MANAGED_BOUNDS);
     xrt_billing_owner_fail_after(billing, 0);
     CHECK(strict_utf8(storage, &valid) == XRT_MANAGED_OOM);
@@ -410,8 +375,6 @@ static void lossy_utf8_transaction(void *context) {
     const XrtReadonlyWindow *window = &storage->input.value;
 
     const XrtBillingStats before = xrt_billing_owner_stats(billing);
-    CHECK(lossy_into(frame, destination, NULL) == XRT_MANAGED_ARGUMENT);
-    CHECK(lossy_into(frame, destination, &(XrtReadonlyWindow){integer, 0, 1}) == XRT_MANAGED_ARGUMENT);
     CHECK(lossy_into(frame, destination, &(XrtReadonlyWindow){source, 2, SIZE_MAX}) == XRT_MANAGED_BOUNDS);
     CHECK(lossy_slot(frame, wrong_kind) == integer);
     CHECK(xrt_billing_owner_stats(billing).allocations == before.allocations);

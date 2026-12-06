@@ -16,8 +16,10 @@
 
 static XrtManagedStatus slice_span(const XrtReadonlyWindow *slice, XrtBackingArrayKind kind,
     const unsigned char **output) {
-    if (!slice || !slice->owner || (kind != XRT_BACKING_ARRAY_I64 && kind != XRT_BACKING_ARRAY_U8))
-        return XRT_MANAGED_ARGUMENT;
+    /* Windows only view borrowed owners: State borrows are checked for
+     * readiness first, and lowering names an I64 or U8 element kind. */
+    XRT_PROVEN(slice && slice->owner && (kind == XRT_BACKING_ARRAY_I64 || kind == XRT_BACKING_ARRAY_U8),
+        "a window views a live owner of an I64 or U8 kind");
     size_t stride = xrt_backing_array_stride(kind), length;
     const unsigned char *data;
     if (kind == XRT_BACKING_ARRAY_U8 && xrt_backing_string_matches(slice->owner)) {
@@ -25,14 +27,14 @@ static XrtManagedStatus slice_span(const XrtReadonlyWindow *slice, XrtBackingArr
         data = (const unsigned char *)string->bytes;
         length = string->length;
     } else {
-        if (!xrt_backing_array_matches(slice->owner, kind)) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(xrt_backing_array_matches(slice->owner, kind), "a window views an Array of its element kind");
         const XrtArrayBacking *array = (const XrtArrayBacking *)slice->owner;
-        if (array->length > array->capacity ||
-            array->capacity > (SIZE_MAX - sizeof(*array)) / stride) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(array->length <= array->capacity && array->capacity <= (SIZE_MAX - sizeof(*array)) / stride,
+            "a published Array keeps its extent");
         data = array->elements;
         length = array->length;
     }
-    if (length > INT64_MAX) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(length <= INT64_MAX, "an allocated extent fits int64_t");
     if (slice->start > length || slice->count > length - slice->start)
         return XRT_MANAGED_BOUNDS;
     if (output) *output = data + slice->start * stride;
@@ -78,15 +80,15 @@ static XrtManagedStatus slice_range_reborrow(const XrtReadonlyWindow *parent, Xr
 }
 
 XRAY_API XrtManagedStatus xrt_string_bytes_bind(const XrtInlineValueHome *home, const XrtManagedHeader *owner) {
-    if (!xrt_backing_string_matches(owner)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_backing_string_matches(owner), "String bytes view a String");
     const XrtStringBacking *string = (const XrtStringBacking *)owner;
-    if (string->length > INT64_MAX) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(string->length <= INT64_MAX, "an allocated extent fits int64_t");
     return window_publish(home, (XrtReadonlyWindow){owner, 0, string->length});
 }
 XRAY_API XrtManagedStatus xrt_window_range_bind(const XrtInlineValueHome *home,
     XrtBackingArrayKind kind, const XrtManagedHeader *array, int64_t start, int64_t limit) {
     if (start < 0 || limit < start) return XRT_MANAGED_BOUNDS;
-    if (!xrt_backing_array_matches(array, kind)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_backing_array_matches(array, kind), "a window views an Array of its element kind");
     const XrtReadonlyWindow window = {array, (size_t)start, (size_t)(limit - start)};
     return xrt_window_rebind(home, kind, &window);
 }
@@ -102,13 +104,13 @@ XRAY_API XrtManagedStatus xrt_window_range_reborrow(const XrtInlineValueHome *ho
     return status == XRT_MANAGED_OK ? window_publish(home, window) : status;
 }
 XRAY_API XrtManagedStatus xrt_window_length(const XrtReadonlyWindow *slice, int64_t *output) {
-    if (!slice || !slice->owner || !output || slice->count > INT64_MAX) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(slice && slice->owner && output && slice->count <= INT64_MAX, "a window length has a live window");
     *output = (int64_t)slice->count;
     return XRT_MANAGED_OK;
 }
 XRAY_API XrtManagedStatus xrt_window_read_bits(const XrtReadonlyWindow *slice,
     XrtBackingArrayKind kind, int64_t index, uint64_t *output) {
-    if (!output) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(output, "a window read has a destination");
     const unsigned char *data = NULL;
     XrtManagedStatus status = slice_span(slice, kind, &data);
     if (status != XRT_MANAGED_OK) return status;
@@ -143,7 +145,7 @@ XRAY_API XrtManagedHeader *xrt_native_window_copy(XrtBackingArrayKind kind, cons
 }
 XRAY_API XrtManagedStatus xrt_window_strict_utf8(const XrtReadonlyWindow *bytes, uint32_t source,
     XrtManagedHeader **empty) {
-    if (!empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty, "decoding fills an empty output");
     const unsigned char *data = NULL;
     XrtManagedStatus status = slice_span(bytes, XRT_BACKING_ARRAY_U8, &data);
     if (status != XRT_MANAGED_OK) return status;
@@ -157,7 +159,7 @@ XRAY_API XrtManagedStatus xrt_window_strict_utf8(const XrtReadonlyWindow *bytes,
 
 XRAY_API XrtManagedStatus xrt_window_lossy_utf8(const XrtReadonlyWindow *bytes, uint32_t source,
     XrtManagedHeader **empty) {
-    if (!empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty, "decoding fills an empty output");
     const unsigned char *data = NULL;
     XrtManagedStatus status = slice_span(bytes, XRT_BACKING_ARRAY_U8, &data);
     if (status != XRT_MANAGED_OK) return status;
@@ -170,7 +172,7 @@ XRAY_API XrtManagedStatus xrt_window_lossy_utf8(const XrtReadonlyWindow *bytes, 
 XRAY_API XrtManagedStatus xrt_array_slice_bind(const XrtInlineValueHome *home,
     XrtBackingArrayKind kind, const XrtArrayBacking *array, size_t start, size_t count) {
     const XrtReadonlyWindow window = {(const XrtManagedHeader *)array, start, count};
-    if (!xrt_backing_array_matches(window.owner, kind)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_backing_array_matches(window.owner, kind), "an Array slice views an Array of its element kind");
     XrtManagedStatus status = slice_span(&window, kind, NULL);
     return status == XRT_MANAGED_OK ? array_publish(home, window) : status;
 }
@@ -182,7 +184,7 @@ XRAY_API XrtManagedStatus xrt_array_slice_range_bind(const XrtInlineValueHome *h
 XRAY_API XrtManagedStatus xrt_array_slice_reborrow(const XrtInlineValueHome *home,
     XrtBackingArrayKind kind, const XrtReadonlyArraySlice *parent, size_t start, size_t count) {
     const XrtReadonlyWindow source = array_window(parent);
-    if (!xrt_backing_array_matches(source.owner, kind)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_backing_array_matches(source.owner, kind), "an Array slice views an Array of its element kind");
     XrtManagedStatus status = slice_span(&source, kind, NULL);
     XrtReadonlyWindow window = {0};
     if (status == XRT_MANAGED_OK) status = slice_subwindow(&source, start, count, &window);
@@ -191,7 +193,7 @@ XRAY_API XrtManagedStatus xrt_array_slice_reborrow(const XrtInlineValueHome *hom
 XRAY_API XrtManagedStatus xrt_array_slice_range_reborrow(const XrtInlineValueHome *home,
     XrtBackingArrayKind kind, const XrtReadonlyArraySlice *parent, int64_t start, int64_t limit, bool open) {
     const XrtReadonlyWindow source = array_window(parent);
-    if (!xrt_backing_array_matches(source.owner, kind)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_backing_array_matches(source.owner, kind), "an Array slice views an Array of its element kind");
     XrtReadonlyWindow window = {0};
     XrtManagedStatus status = slice_range_reborrow(&source, kind, start, limit, open, &window);
     return status == XRT_MANAGED_OK ? array_publish(home, window) : status;
@@ -207,18 +209,18 @@ XRAY_API XrtManagedStatus xrt_array_slice_length(const XrtReadonlyArraySlice *sl
 XRAY_API XrtManagedStatus xrt_array_slice_read_bits(const XrtReadonlyArraySlice *slice,
     XrtBackingArrayKind kind, int64_t index, uint64_t *output) {
     const XrtReadonlyWindow window = array_window(slice);
-    if (!xrt_backing_array_matches(window.owner, kind)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_backing_array_matches(window.owner, kind), "an Array slice views an Array of its element kind");
     return xrt_window_read_bits(&window, kind, index, output);
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_slice_copy_create(
     const XrtBackingTypes *types, XrtBackingArrayKind kind, const XrtReadonlyArraySlice *slice, XrtManagedHeader **empty) {
     const XrtReadonlyWindow window = array_window(slice);
-    if (!xrt_backing_array_matches(window.owner, kind)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_backing_array_matches(window.owner, kind), "an Array slice views an Array of its element kind");
     return xrt_window_copy_create(types, kind, &window, empty);
 }
 XRAY_API XrtManagedStatus xrt_array_slice_strict_utf8(const XrtReadonlyArraySlice *bytes, uint32_t source,
     XrtManagedHeader **empty) {
     const XrtReadonlyWindow window = array_window(bytes);
-    if (!xrt_backing_array_matches(window.owner, XRT_BACKING_ARRAY_U8)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_backing_array_matches(window.owner, XRT_BACKING_ARRAY_U8), "a byte slice views a U8 Array");
     return xrt_window_strict_utf8(&window, source, empty);
 }

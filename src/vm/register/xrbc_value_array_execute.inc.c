@@ -23,7 +23,7 @@ static inline bool rbc_value_binding_forward(RbcValueActivation *activation, XrR
             create ? binding->offset : home->offset});
 }
 static XrtManagedStatus rbc_value_binding_place(const XrRbcModule *module,XrRbcStack *stack,RbcValueOrigin origin,
-    XrtExternalOwner *external,XrtPlace *place) {
+    XrtExternalOwner *external,XrtPlace *place,uint32_t source) {
     if (!origin.activation) return XRT_MANAGED_ARGUMENT;
     const XrLirHomeBinding *binding=rbc_value_binding(origin.activation->code,origin.value);
     if (!binding) return XRT_MANAGED_ARGUMENT;
@@ -47,6 +47,9 @@ static XrtManagedStatus rbc_value_binding_place(const XrRbcModule *module,XrRbcS
     const XrtValueImage *image=origin.activation->image;
     if (!reference || !reference->state_ref || !image || !binding->type || binding->type>image->type_count ||
         reference->state_ref->kind!=image->types[binding->type-1].kind) return XRT_MANAGED_ARGUMENT;
+    /* An initializer can reach a later State member through a call; updating
+     * it in place reports the same panic as reading it. */
+    xr_rbc_state_ready(reference->state_ref,source);
     XrtManagedStatus status=xrt_module_external_owner(reference->state_ref->reference,0,external);
     if (status==XRT_MANAGED_OK) *place=(XrtPlace){.external=external,.nulls=XRT_PLACE_NONNULL};
     return status;
@@ -127,7 +130,7 @@ static XrtManagedStatus rbc_value_binding_step(const XrRbcModule *module,XrRbcSt
     if (rbc_value_i64_ref(module,activation->code,binding))
         return rbc_value_i64_ref_step(module,stack,activation,origin,access,source);
     XrtExternalOwner external; XrtPlace place,other;
-    XrtManagedStatus status=rbc_value_binding_place(module,stack,origin,&external,&place);
+    XrtManagedStatus status=rbc_value_binding_place(module,stack,origin,&external,&place,source);
     if (status!=XRT_MANAGED_OK) return status;
     if (access.operation==XR_RBC_VALUE_BINDING_DROP) return xrt_managed_slot_drop(place.frame,place.slot);
     bool read=access.operation==XR_RBC_VALUE_BINDING_READ;
@@ -160,7 +163,7 @@ static XrtManagedStatus rbc_value_binding_step(const XrRbcModule *module,XrRbcSt
 static XrtManagedStatus rbc_value_string_binding_append(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     XrtExternalOwner external; XrtPlace place;
-    XrtManagedStatus status=rbc_value_binding_place(module,stack,rbc_value_origin(activation,access.source),&external,&place);
+    XrtManagedStatus status=rbc_value_binding_place(module,stack,rbc_value_origin(activation,access.source),&external,&place,source);
     const XrtStringBacking *suffix=NULL;
     if (status==XRT_MANAGED_OK) status=rbc_value_string_borrow(activation,access.other,&suffix);
     if (status!=XRT_MANAGED_OK) return status;
@@ -242,7 +245,7 @@ static XrtManagedStatus rbc_value_array_binding_update(const XrRbcModule *module
     activation->backings_ready=true;
     const uint32_t *args=rbc_value_arguments(activation->code,access);
     XrtExternalOwner external; XrtPlace binding;
-    status=rbc_value_binding_place(module,stack,rbc_value_origin(activation,args[0]),&external,&binding);
+    status=rbc_value_binding_place(module,stack,rbc_value_origin(activation,args[0]),&external,&binding,source);
     XrtArrayUpdate update={.operation=random_bytes ? XRT_ARRAY_UPDATE_RANDOM_BYTES :
         access.index==XR_LIR_ARRAY_OP_SET ? XRT_ARRAY_UPDATE_SET : XRT_ARRAY_UPDATE_PUSH,
         .item={.kind=kind}};
@@ -365,7 +368,7 @@ static XrtManagedStatus rbc_task_array_step(const XrRbcModule *module, XrRbcStac
     XrtPlace place;
     if (access.index==XR_LIR_ARRAY_OP_PUSH) {
         XrtExternalOwner external;
-        XrtManagedStatus status=rbc_value_binding_place(module,stack,origin,&external,&place);
+        XrtManagedStatus status=rbc_value_binding_place(module,stack,origin,&external,&place,source);
         if (status!=XRT_MANAGED_OK) return status;
         XrRbcRegister *item=rbc_value_register(stack,activation,args[1]);
         if (!item) return XRT_MANAGED_ARGUMENT;

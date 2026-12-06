@@ -52,12 +52,13 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
             XrtValueKind expected=kind==XRT_BACKING_ARRAY_I64 ? XRT_VALUE_ARRAY_I64 : XRT_VALUE_ARRAY_U8;
             if (!reference || !reference->state_ref || reference->state_ref->kind!=expected ||
                 reference->state_ref->size!=sizeof(backing)) return XRT_MANAGED_ARGUMENT;
+            xr_rbc_state_ready(reference->state_ref,source);
             const void *borrowed=NULL;
             status=xrt_module_borrow(reference->state_ref->reference,&borrowed);
             if (status==XRT_MANAGED_OK) memcpy(&backing,borrowed,sizeof(backing));
         } else {
             XrtExternalOwner external; XrtPlace binding;
-            status=rbc_value_binding_place(module,stack,origin,&external,&binding);
+            status=rbc_value_binding_place(module,stack,origin,&external,&binding,source);
             if (status==XRT_MANAGED_OK) status=xrt_place_borrow(binding,&backing);
         }
         if (status!=XRT_MANAGED_OK) return status;

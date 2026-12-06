@@ -124,7 +124,7 @@ static void physical_projection(void) {
     CHECK(view.field_count == 2 && view.fields[1].offset == offsetof(Record,text) &&
         view.fields[1].name_length == 4 && !memcmp(view.fields[1].name,"text",4));
     XrtModuleState *state = NULL; MANAGED(xrt_module_state_new(layout,billing,&state));
-    CHECK(xrt_module_begin(state,1) == XRT_MANAGED_ARGUMENT); MANAGED(xrt_module_begin(state,0));
+    MANAGED(xrt_module_begin(state,0));
     xrt_module_state_drop(&state); xrt_module_layout_drop(&layout);
     CHECK(xrt_billing_owner_stats(billing).blocks == 1); xrt_billing_owner_drop(billing);
     puts("one State projection matches native C layout and every image/home type id after source retirement");
