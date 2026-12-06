@@ -2561,6 +2561,8 @@ static bool lower_crypto_timing_equal(const Lower *c, uint32_t function) {
 }
 
 static bool lower_timeout_error_types(Lower *, const XrXirFunction *);
+static const char lower_plan_range_name[] = "_runPlanForEach";
+static const char lower_plan_reduce_name[] = "_runPlanReduce";
 
 static bool lower_admit_function(Lower *c, uint32_t function) {
     c->function = function;
@@ -2568,6 +2570,19 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     c->instruction = UINT32_MAX;
     const XrXirFunction *f = &c->source->functions[function];
     XR_DCHECK(c->active[function], "only executable functions enter admission");
+    bool plan_range = xir_parallel_declaration(c->source, function, lower_plan_range_name,
+        sizeof(lower_plan_range_name) - 1, false);
+    bool plan_reduce = xir_parallel_declaration(c->source, function, lower_plan_reduce_name,
+        sizeof(lower_plan_reduce_name) - 1, false);
+    if (plan_range || plan_reduce) {
+        const XrXirTypeNode *plan = f->parameter_count ?
+            xr_xir_type_node(c->source->types, f->parameters[0]) : NULL;
+        if (!plan || plan->kind != XR_XIR_TYPE_NOMINAL || plan->nominal.argument_count != 1 ||
+            plan->nominal.arguments[0] != XR_XIR_I64)
+            return lower_unsupported(c, plan_range ? "parallel.Plan.forEach state type" : "parallel.Plan.reduce state type");
+        if (plan_reduce && lower_type(c, f->result) != XR_LIR_I64)
+            return lower_unsupported(c, "parallel.Plan.reduce accumulator type");
+    }
     if (xr_lir_task_handle(lower_type(c, f->result)))
         return lower_unsupported(c, "task owner returned from a function");
     /* A parameter borrows a handle. Only the go that produced a handle names
@@ -5776,10 +5791,10 @@ static bool lower_math_lerp_callable(Lower *c, XrLirFunction function) {
 }
 
 static bool lower_parallel_range_body(Lower *c, XrLirFunction function, XrLirOp operation) {
-    XrLirValue arguments[6], result;
+    XrLirValue arguments[7], result;
     bool unit = operation == XR_LIR_PARALLEL_RANGE || operation == XR_LIR_PARALLEL_MAP_INTO;
     XrLirType type = unit ? XR_LIR_UNIT : operation == XR_LIR_PARALLEL_MAP ? XR_LIR_ARRAY : XR_LIR_I64;
-    uint32_t count = operation == XR_LIR_PARALLEL_REDUCE ? 6 :
+    uint32_t count = operation == XR_LIR_PARALLEL_PLAN_REDUCE ? 7 : operation == XR_LIR_PARALLEL_REDUCE ? 6 :
         (operation == XR_LIR_PARALLEL_PLAN_RANGE || operation == XR_LIR_PARALLEL_MAP_INTO) ? 5 :
         operation == XR_LIR_PARALLEL_PLAN_LIMIT ? 1 : 4;
     XrLirBlock block;
@@ -5810,7 +5825,6 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
     static const char parallel_map_into[] = "_runMapIntoBatch";
     static const char parallel_reduce[] = "_runReduceBatch";
     static const char plan_limit[] = "_planLaneCount";
-    static const char plan_range[] = "_runPlanForEach";
     if (xir_parallel_declaration(c->source, index, parallel_range, sizeof(parallel_range) - 1, false))
         return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_RANGE);
     if (xir_parallel_declaration(c->source, index, parallel_map, sizeof(parallel_map) - 1, false)) {
@@ -5832,8 +5846,10 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
     }
     if (xir_parallel_declaration(c->source, index, plan_limit, sizeof(plan_limit) - 1, false))
         return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_PLAN_LIMIT);
-    if (xir_parallel_declaration(c->source, index, plan_range, sizeof(plan_range) - 1, false))
+    if (xir_parallel_declaration(c->source, index, lower_plan_range_name, sizeof(lower_plan_range_name) - 1, false))
         return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_PLAN_RANGE);
+    if (xir_parallel_declaration(c->source, index, lower_plan_reduce_name, sizeof(lower_plan_reduce_name) - 1, false))
+        return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_PLAN_REDUCE);
     if (!c->source->functions[index].block_count) return lower_host_function(c, index);
     LowerFunction f = {.owner = c, .source = &c->source->functions[index],
         .function = consuming ? c->consuming[index] : c->functions[index], .consuming = consuming};

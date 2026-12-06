@@ -1095,11 +1095,14 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             goto invalid;
         return XR_LIR_OK;
     }
-    if (v->op == XR_LIR_PARALLEL_PLAN_RANGE) {
+    if (v->op == XR_LIR_PARALLEL_PLAN_RANGE || v->op == XR_LIR_PARALLEL_PLAN_REDUCE) {
+        bool reduce = v->op == XR_LIR_PARALLEL_PLAN_REDUCE;
+        uint32_t callback = reduce ? 5u : 4u;
         if (v->type != XR_LIR_I64 || v->edge_count ||
             !lir_parallel_plan_i64(m, f->values[v->operands[0] - 1].type) ||
-            !lir_parallel_callback(m, f->values[v->operands[4] - 1].type, 2, XR_LIR_UNIT)) goto invalid;
-        for (uint32_t p = 1; p < 4; ++p)
+            !lir_parallel_callback(m, f->values[v->operands[callback] - 1].type, 2, reduce ? XR_LIR_I64 : XR_LIR_UNIT) ||
+            (reduce && !lir_parallel_callback(m, f->values[v->operands[6] - 1].type, 2, XR_LIR_I64))) goto invalid;
+        for (uint32_t p = 1; p < callback; ++p)
             if (f->values[v->operands[p] - 1].type != XR_LIR_I64) goto invalid;
         return XR_LIR_OK;
     }

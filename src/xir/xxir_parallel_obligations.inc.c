@@ -24,7 +24,8 @@ static bool xir_parallel_range_call(const XrXirModule *module, const XrXirInstru
     return xir_parallel_declaration(module, target, for_each, sizeof(for_each) - 1, true) ||
         xir_parallel_declaration(module, target, map, sizeof(map) - 1, true) ||
         xir_parallel_map_into(module, target) || xir_parallel_reduce(module, target) ||
-        xir_parallel_plan_method(module, target);
+        xir_parallel_plan_method(module, target, for_each, sizeof(for_each) - 1) ||
+        xir_parallel_plan_method(module, target, "reduce", sizeof("reduce") - 1);
 }
 
 static const XrXirInstruction *xir_parallel_reference(const XrXirFunction *f, uint32_t value) {
@@ -137,17 +138,19 @@ static XrXirStatus xir_parallel_callback(const XrXirCompileContext *remaining,
     const XrXirInstruction *call, XrXirDiagnosticReason *reason) {
     const XrXirFunction *caller = &module->functions[function];
     uint32_t target = (uint32_t)call->immediate;
-    bool reduce = xir_parallel_reduce(module, target);
+    bool plan_reduce = xir_parallel_plan_method(module, target, "reduce", sizeof("reduce") - 1);
+    bool reduce = plan_reduce || xir_parallel_reduce(module, target);
+    bool plan = plan_reduce || xir_parallel_plan_method(module, target, "forEach", sizeof("forEach") - 1);
     bool into = xir_parallel_map_into(module, target);
-    bool plan = xir_parallel_plan_method(module, target);
+    uint32_t callback = plan_reduce ? 3u : reduce || plan || into ? 2u : 1u;
     uint32_t expected_count = reduce ? 5 : into ? 4 : 3;
     uint32_t first, count;
     if (!xr_xir_direct_argument_range(call, &first, &count) || count != expected_count ||
         first > caller->operand_count || count > caller->operand_count - first)
         return XR_XIR_BAD_STRUCTURE;
     XrXirStatus status = xir_parallel_value(remaining, module, effects, function,
-        caller->operands[first + (reduce || into || plan ? 2u : 1u)], false, reason);
+        caller->operands[first + callback], false, reason);
     if (status != XR_XIR_OK || !reduce) return status;
     *reason = XR_XIR_DIAGNOSTIC_PARALLEL_CALLBACK;
-    return xir_parallel_value(remaining, module, effects, function, caller->operands[first + 3], true, reason);
+    return xir_parallel_value(remaining, module, effects, function, caller->operands[first + callback + 1], true, reason);
 }

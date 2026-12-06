@@ -30,9 +30,10 @@ static inline bool xir_parallel_declaration(const XrXirModule *module, uint32_t 
         !module->declarations->functions[function].nominal_owner;
 }
 
-static inline bool xir_parallel_plan_method(const XrXirModule *module, uint32_t function) {
-    static const char name[] = "forEach", plan_name[] = "Plan";
-    if (!xir_parallel_owned_name(module, function, name, sizeof(name) - 1, true)) return false;
+static inline bool xir_parallel_plan_method(const XrXirModule *module, uint32_t function,
+    const char *name, size_t length) {
+    static const char plan_name[] = "Plan";
+    if (!xir_parallel_owned_name(module, function, name, length, true)) return false;
     uint32_t nominal = module->declarations->functions[function].nominal_owner;
     const XrXirNominalTable *types = module->types ? module->types->nominals : NULL;
     if (!nominal || !types || !types->declarations || nominal > types->count) return false;

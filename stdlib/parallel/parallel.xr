@@ -85,13 +85,17 @@ export final class Plan<S> {
         this._empty = []
     }
 
-    private _begin() throws(ParallelError) {
+    private _checkReady() throws(ParallelError) {
         if (this._lifecycle >= PLAN_CLOSING) {
             throw ParallelError.ClosedPlan
         }
         if (this._lifecycle == PLAN_ACTIVE) {
             throw ParallelError.ConcurrentDispatch
         }
+    }
+
+    private _begin() throws(ParallelError) {
+        try this._checkReady()
         this._lifecycle = PLAN_ACTIVE
     }
 
@@ -140,16 +144,10 @@ export final class Plan<S> {
             output.push(body(this._stateFor(offset), range[offset]))
         }
     }
-    reduce<A>(range: Range, initial: A, body: fn(S, i64) -> A, combine: fn(A, A) -> A) throws(ParallelError) -> A {
-        try this._begin()
-        defer {
-            this._end()
-        }
-        var acc = initial
-        for (offset in 0..len(range)) {
-            acc = combine(acc, body(this._stateFor(offset), range[offset]))
-        }
-        return acc
+    reduce<A: Sendable>(range: Range, initial: A, body: nosuspend fn(S, i64) -> A, combine: nosuspend fn(A, A) -> A) throws(ParallelError) -> A {
+        try this._checkReady()
+        try _checkOptions(this.options)
+        return _runPlanReduce<S, A>(this, range.start, range.count(), this.options.workers, initial, body, combine)
     }
 
     close() {
@@ -165,4 +163,9 @@ export final class Plan<S> {
 fn _runPlanForEach<S>(plan: Plan<S>, start: i64, count: i64, workers: i64, body: nosuspend fn(S, i64)) -> i64 {
     assert(false, "parallel plan batch requires its compiler binding")
     return 0
+}
+
+fn _runPlanReduce<S, A: Sendable>(plan: Plan<S>, start: i64, count: i64, workers: i64, initial: A, body: nosuspend fn(S, i64) -> A, combine: nosuspend fn(A, A) -> A) -> A {
+    assert(false, "parallel plan reduce requires its compiler binding")
+    return initial
 }

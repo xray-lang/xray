@@ -1,0 +1,9 @@
+import parallel
+
+const touched = Atomic<i64>(0)
+const plan = try! parallel.Plan<i64>(parallel.Options(2), lane => lane)
+const result = try! plan.reduce(0..4, 7, (state, i) => state + i, (a, b) => {
+    touched.add(1, Ordering.Relaxed)
+    return a + b
+})
+print(result)
