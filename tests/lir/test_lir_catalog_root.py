@@ -795,7 +795,6 @@ def run_root_controls(args, work):
 def run_json_read_controls(args, work):
     run_cold_json_dynamic_document(args, work)
     run_cold_json_require_path(args, work)
-    run_cold_json_derived_class(args, work)
 
 
 def run_cold_json_derived_class(args, work):
@@ -807,15 +806,23 @@ def run_cold_json_derived_class(args, work):
     provider = root / "time/plain_scalar_format.xr"
     provider.parent.mkdir()
     shutil.copyfile(fixtures / "provider.xr", provider)
-    consumer = fixtures / "consumer/main.xr"
-    expected = '猫\n25\ntrue\n湖\n30\n雪\n19\n{"extra": 4}\n3\n'.encode("utf-8")
-    run_warm_ctfe_pair(args, case / "warm", root, provider, consumer, expected)
+    consumers = fixtures / "consumer"
+    cases = (
+        ("main", "猫\n25\ntrue\n1\n"),
+        ("lexical", "湖\n30\n1\n"),
+        ("with_rest", '雪\n19\n{"extra": 4}\n1\n'),
+    )
+    for name, expected in cases:
+        run_warm_ctfe_pair(args, case / f"warm-{name}", root, provider,
+                           consumers / f"{name}.xr", expected.encode("utf-8"))
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
     packet, digest = produce_cold_packet(args, case, root, provider, env=env)
     provider.rename(case / "removed-provider.xr")
     require(not provider.exists(), provider)
-    run_cold_pair(args, case / "cold", "cold-format", root, packet, digest, consumer, expected, env=env)
-    private = consumer.with_name("private.xr")
+    for name, expected in cases:
+        run_cold_pair(args, case / f"cold-{name}", "cold-format", root, packet, digest,
+                      consumers / f"{name}.xr", expected.encode("utf-8"), env=env)
+    private = consumers / "private.xr"
     generated = case / "private.c"
     denied = invoke(case, "private-cold", [args.driver, "cold-format", root, packet, digest,
                     private.parent, private, generated, "both"], env=env)
@@ -911,6 +918,7 @@ def main():
         "json_write": run_json_write_controls,
         "json_encode": run_json_encode_controls,
         "json_merge": run_json_merge_controls,
+        "json_class": run_cold_json_derived_class,
         "json_public": run_json_warm_controls,
         "json_public_records": run_json_warm_record_controls,
         "json_public_encode": run_json_warm_encode_controls,
