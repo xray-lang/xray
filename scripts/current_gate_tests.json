@@ -42,6 +42,7 @@
     "test_lir_catalog_json_lexical_reader_authority",
     "test_lir_catalog_json_named_struct_array",
     "test_lir_catalog_json_generic_rest",
+    "test_lir_catalog_json_generic_nullable_lexical",
     "test_lir_catalog_json_public",
     "test_lir_catalog_json_public_parse",
     "test_lir_catalog_json_public_records",

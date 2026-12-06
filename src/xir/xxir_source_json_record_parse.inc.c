@@ -374,8 +374,8 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
     return source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){type,0,fields,info.count}, value);
 }
 
-static bool source_json_parse_record(SourceContext *ctx, AstNode *node,
-    const SourceDirectArguments *call, const SourceJsonClassSchema *classes, SourceValue *value) {
+static bool source_json_read_record(SourceContext *ctx, AstNode *node, const SourceDirectArguments *call,
+    const SourceJsonClassSchema *classes, bool stage_structs, SourceValue *value) {
     if (call->count != 2) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record reader lost its arguments");
     XrXirType strings, flags;
     if (!source_array_element_type(ctx, XR_XIR_STRING, &strings) ||
@@ -383,12 +383,17 @@ static bool source_json_parse_record(SourceContext *ctx, AstNode *node,
     const SourceName *reader = source_json_record_reader(ctx, node, strings, flags, call->values[1].type);
     if (!reader) return false;
     SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.scanner=reader->index,
-        .unknown=call->values[1],.classes=classes};
+        .unknown=call->values[1],.classes=classes,.defer_structs=stage_structs};
     SourceJsonPendingRecord *pending = NULL;
     const SourceJsonRecordInput input = {.type=call->result,.token=call->values[0],.depth=128,
-        .bound=call->signature,.deferred=classes ? &pending : NULL};
+        .bound=call->signature,.deferred=(classes || stage_structs) ? &pending : NULL};
     return source_json_parse_record_value(ctx, node, &decoder, &input, value) &&
         (!pending || source_json_finish_record(ctx, node, pending, value));
+}
+
+static bool source_json_parse_record(SourceContext *ctx, AstNode *node,
+    const SourceDirectArguments *call, const SourceJsonClassSchema *classes, SourceValue *value) {
+    return source_json_read_record(ctx, node, call, classes, false, value);
 }
 
 static bool source_json_parse_optional_record(SourceContext *ctx, AstNode *node,
@@ -419,7 +424,7 @@ static bool source_json_parse_optional_record(SourceContext *ctx, AstNode *node,
     SourceDirectArguments inner = *call;
     inner.result = payload;
     if (!source_guard_open(ctx, is_null, true, &guard) ||
-        !source_json_parse_record(ctx, node, &inner, classes, &decoded) ||
+        !source_json_read_record(ctx, node, &inner, classes, xr_xir_type_is_struct(&ctx->types, payload), &decoded) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=call->result,
             .args={decoded.id}}, &present)) return false;
     uint32_t supplied = body->current_block.identity;
