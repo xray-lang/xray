@@ -63,7 +63,8 @@ static bool source_json_decode_nullable_record(SourceContext *ctx, AstNode *node
 
 static bool source_json_decode_can_stage(SourceContext *ctx, const SourceJsonDecodeRecord *decode,
     XrXirType type) {
-    return xr_xir_type_is_struct(&ctx->types, type) || source_json_find_class(decode->classes, type);
+    return xr_xir_type_is_struct(&ctx->types, type) || source_json_find_class(decode->classes, type) ||
+        (decode->nested_maps && xir_json_record_map_element(&ctx->types, type));
 }
 
 static bool source_json_decode_optional_member(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
@@ -465,7 +466,7 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     bool direct_record = input.type == decode.object && xr_xir_type_is_struct(&ctx->types, type);
     XrXirType payload = xr_xir_nullable_element(&ctx->types, type);
     const XrXirType root = payload ? payload : type;
-    if (!source_json_has_record_map_field(ctx, node, root, false, &decode.nested_maps)) return false;
+    if (!source_json_has_record_map_field(ctx, node, root, true, &decode.nested_maps)) return false;
     if (xr_xir_type_is_struct(&ctx->types, xr_xir_array_element(&ctx->types, root)))
         decode.record_array = root;
     if (xir_json_record_map_element(&ctx->types, root)) decode.record_map = root;

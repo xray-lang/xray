@@ -266,6 +266,7 @@ tests/fixtures/lir_catalog_root/derived_class_forwarder/record-map-generic-consu
 tests/fixtures/lir_catalog_root/derived_class_forwarder/record-map-generic-nullable-consumer.out text eol=lf
 tests/fixtures/lir_catalog_root/derived_class_forwarder/record-map-nested-lexical-consumer.out text eol=lf
 tests/fixtures/lir_catalog_root/derived_class_forwarder/record-map-optional-field-consumer.out text eol=lf
+tests/fixtures/lir_cli/json_scalar/public_materialized_optional_record_map_field.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_generic_json_array_union_encode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_materialized_nullable_class.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_generic_merge.out text eol=lf
