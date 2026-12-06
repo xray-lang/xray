@@ -915,6 +915,10 @@ def run_json_class_forwarder(args, work):
                                  fixtures / "consumer.xr", expected, unowned=fixtures / "unowned.xr")
     run_json_class_forwarder_case(args, work / "required-children", fixtures / "nested-provider.xr",
                                  fixtures / "nested-consumer.xr", (fixtures / "nested-consumer.out").read_bytes())
+    nullable_output = (b"true\ntrue\nr!\ntplrz\ntrue\ntrue\n5\ntplrztplabRz\n"
+                       b"ParseError.TypeMismatch\ntplrztplabRztpl\nParseError.UnknownField\ntplrztplabRztpltl\n")
+    run_json_class_forwarder_case(args, work / "nullable-children", fixtures / "nullable-provider.xr",
+                                 fixtures / "nullable-consumer.xr", nullable_output)
 
 
 def run_cold_json_derived_class(args, work):

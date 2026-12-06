@@ -528,6 +528,24 @@ static void checked_class_constructor(void) {
     zero();
 }
 
+static void json_reader_allocation_failures(const XrXirCompileContext *context, const XrXirModule *module,
+    const XrXirConstruction *construction, size_t minimum) {
+    source_fixture_compile_attempts = 0;
+    CHECK(xir_json_record_readers_verify(context, module, construction, NULL) == XR_XIR_OK);
+    size_t attempts = source_fixture_compile_attempts;
+    size_t live = source_fixture_compile_live, bytes = source_fixture_compile_bytes;
+    CHECK(attempts >= minimum);
+    for (size_t p = 0; p < attempts; ++p) {
+        source_fixture_compile_attempts = 0;
+        source_fixture_compile_fail_at = p;
+        source_fixture_compile_injected = false;
+        CHECK(xir_json_record_readers_verify(context, module, construction, NULL) == XR_XIR_OUT_OF_MEMORY);
+        CHECK(source_fixture_compile_injected && source_fixture_compile_live == live &&
+            source_fixture_compile_bytes == bytes);
+    }
+    source_fixture_compile_fail_at = SIZE_MAX;
+}
+
 static void nested_constructor_inputs(const XrXirArtifact *artifact) {
     const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
     const XrXirCompileContext *context = xr_xir_compile_artifact_context(artifact);
@@ -568,20 +586,7 @@ static void nested_constructor_inputs(const XrXirArtifact *artifact) {
     operands[operand + 1] = children[0];
     CHECK(xir_json_record_readers_verify(context, &copied, construction, NULL) == XR_XIR_BAD_TYPE);
     operands[operand] = children[1];
-    source_fixture_compile_attempts = 0;
-    CHECK(xir_json_record_readers_verify(context, &copied, construction, NULL) == XR_XIR_OK);
-    size_t attempts = source_fixture_compile_attempts;
-    size_t live = source_fixture_compile_live, bytes = source_fixture_compile_bytes;
-    CHECK(attempts >= 3);
-    for (size_t p = 0; p < attempts; ++p) {
-        source_fixture_compile_attempts = 0;
-        source_fixture_compile_fail_at = p;
-        source_fixture_compile_injected = false;
-        CHECK(xir_json_record_readers_verify(context, &copied, construction, NULL) == XR_XIR_OUT_OF_MEMORY);
-        CHECK(source_fixture_compile_injected && source_fixture_compile_live == live &&
-            source_fixture_compile_bytes == bytes);
-    }
-    source_fixture_compile_fail_at = SIZE_MAX;
+    json_reader_allocation_failures(context, &copied, construction, 3);
     xr_compile_resources_free(operands);
     xr_compile_resources_free(functions);
 }
@@ -607,6 +612,92 @@ static void checked_nested_constructor(void) {
     XrXirArtifact *received = NULL;
     CHECK(xr_xir_compile_checked_read(&context, packet.bytes, packet.length, &received, NULL) == XR_XIR_OK);
     nested_constructor_inputs(received);
+    xr_xir_compile_artifact_free(received);
+    xr_xir_compile_checked_packet_free(&packet);
+    xr_compile_resources_release(context.resources);
+    zero();
+}
+
+static void nullable_constructor_edges(const XrXirArtifact *artifact) {
+    const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
+    const XrXirCompileContext *context = xr_xir_compile_artifact_context(artifact);
+    const XrXirConstruction *construction = xr_xir_compile_artifact_construction(artifact);
+    uint32_t count;
+    const XrXirJsonRecordReader *rows = xir_json_record_readers(construction, &count);
+    CHECK(count == 1 && rows[0].result == module->functions[constructor_for(module, "Batch")].result);
+    const XrXirFunction *reader = &module->functions[rows[0].function];
+    uint32_t merge = UINT32_MAX, earlier_jump = UINT32_MAX;
+    for (uint32_t b = 0; b < reader->block_count; ++b) {
+        const XrXirInstruction *first = &reader->instructions[reader->blocks[b].first];
+        if (first->op == XR_XIR_PHI &&
+            xr_xir_type_is_class(module->types, xr_xir_nullable_element(module->types, first->type))) merge = b;
+    }
+    CHECK(merge != UINT32_MAX && merge >= 2);
+    uint32_t absent = merge - 2, present = merge - 1;
+    uint32_t guard = reader->blocks[absent].first + reader->blocks[absent].count - 1;
+    CHECK(reader->instructions[guard].op == XR_XIR_BRANCH);
+    for (uint32_t i = 0; i < reader->blocks[absent].first; ++i)
+        if (reader->instructions[i].op == XR_XIR_JUMP && reader->instructions[i].targets[0] == absent)
+            earlier_jump = i;
+    CHECK(earlier_jump != UINT32_MAX && reader->blocks[0].count);
+    const XrXirInstruction *scan = &reader->instructions[reader->blocks[0].count - 1];
+    CHECK(scan->op == XR_XIR_INVOKE && scan->targets[1] < reader->block_count);
+    uint32_t error = reader->blocks[scan->targets[1]].first + 1;
+    CHECK(reader->instructions[error].op == XR_XIR_THROW);
+    uint32_t phi = reader->blocks[merge].first, edge = reader->instructions[phi].args[0];
+
+    XrXirStatus status = XR_XIR_OK;
+    XrXirFunction *functions = xir_compile_copy(context, module->functions,
+        module->function_count * sizeof(*functions), &status);
+    XrXirInstruction *ops = xir_compile_copy(context, reader->instructions,
+        reader->instruction_count * sizeof(*ops), &status);
+    uint32_t *operands = xir_compile_copy(context, reader->operands,
+        reader->operand_count * sizeof(*operands), &status);
+    CHECK(status == XR_XIR_OK && functions && ops && operands);
+    functions[rows[0].function].instructions = ops;
+    functions[rows[0].function].operands = operands;
+    XrXirModule copied = *module;
+    copied.functions = functions;
+    CHECK(xir_json_record_readers_verify(context, &copied, construction, NULL) == XR_XIR_OK);
+    ops[guard].targets[0] = present;
+    ops[guard].targets[1] = merge;
+    CHECK(xir_json_record_readers_verify(context, &copied, construction, NULL) == XR_XIR_BAD_TYPE);
+    ops[guard] = reader->instructions[guard];
+    operands[edge + 1] = operands[edge + 3];
+    CHECK(xir_json_record_readers_verify(context, &copied, construction, NULL) == XR_XIR_BAD_TYPE);
+    operands[edge + 1] = reader->operands[edge + 1];
+    ops[earlier_jump].targets[0] = present;
+    CHECK(xir_json_record_readers_verify(context, &copied, construction, NULL) == XR_XIR_BAD_TYPE);
+    ops[earlier_jump] = reader->instructions[earlier_jump];
+    ops[error] = (XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT,.targets={absent,0}};
+    CHECK(xir_json_record_readers_verify(context, &copied, construction, NULL) == XR_XIR_BAD_TYPE);
+    ops[error] = reader->instructions[error];
+    json_reader_allocation_failures(context, &copied, construction, 5);
+    xr_compile_resources_free(operands);
+    xr_compile_resources_free(ops);
+    xr_compile_resources_free(functions);
+}
+
+static void checked_nullable_constructor(void) {
+    const char text[] =
+        "@derive(JSON) class Item { id:i64; init(id:i64) {this.id=id} }\n"
+        "@derive(JSON) class Batch { item:Item?; init(item:Item?) {this.item=item} }\n"
+        "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T{ return try JSON.parse<T>(text) }\n"
+        "const batch=try! read<Batch>(\"{\\\"item\\\":{\\\"id\\\":1}}\")\n"
+        "print(batch.item != null)\n";
+    XrXirSourceResult source = {0};
+    CHECK(check_text(text, sizeof(text) - 1, NULL, &source) == XR_XIR_OK);
+    nullable_constructor_edges(source.checked);
+    XrXirCheckedPacket packet = {0};
+    CHECK(xr_xir_compile_checked_write(source.checked, &packet, NULL) == XR_XIR_OK);
+    xr_xir_compile_source_result_free(&source);
+
+    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, true};
+    XrXirCompileContext context = {.limits=xr_xir_compile_default_limits()};
+    CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
+    XrXirArtifact *received = NULL;
+    CHECK(xr_xir_compile_checked_read(&context, packet.bytes, packet.length, &received, NULL) == XR_XIR_OK);
+    nullable_constructor_edges(received);
     xr_xir_compile_artifact_free(received);
     xr_xir_compile_checked_packet_free(&packet);
     xr_compile_resources_release(context.resources);
@@ -648,6 +739,7 @@ int main(void) {
     concrete_record_reader();
     checked_class_constructor();
     checked_nested_constructor();
+    checked_nullable_constructor();
     nongoverned_class_forwarder();
     nongoverned_record_selector();
     puts("JSON owner phase: active value tags and retirement");fflush(stdout);owned_tags();
