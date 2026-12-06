@@ -1890,17 +1890,23 @@ static bool lower_invoke_local_owner(const Lower *c, const XrXirFunction *f,
     return false;
 }
 
-static bool lower_invoke_payloadless_enum(const Lower *c, XrXirType type) {
+static bool lower_invoke_value_enum(const Lower *c, XrXirType type, bool allow_payload) {
     if (!xr_xir_type_is_enum(c->source->types, type)) return false;
+    XrLirType carrier = lower_type(c, type);
     const XrLirRecordField *fields = NULL;
     const XrLirSumVariant *variants = NULL;
     uint32_t field_count = 0, variant_count = 0;
-    return xr_lir_sum_variants(c->module, lower_type(c, type),
-        &fields, &field_count, &variants, &variant_count) && !field_count && variant_count;
+    if (!xr_lir_sum_variants(c->module, carrier, &fields, &field_count, &variants, &variant_count) ||
+        !variant_count) return false;
+    if (!field_count) return true;
+    /* Direct checked calls use the ordinary fixed inline argument copy. */
+    XrLirTypeLayout layout;
+    return allow_payload && xr_lir_type_layout(c->module, carrier, &layout) == XR_LIR_OK &&
+        layout.size && !layout.managed;
 }
 
 static bool lower_invoke_ordinary_result(const Lower *c, XrXirType type, XrLirType result) {
-    if (lower_invoke_payloadless_enum(c, type)) return true;
+    if (lower_invoke_value_enum(c, type, false)) return true;
     XrLirTypeView shape;
     return xr_lir_type_view(c->module, result, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE && xr_lir_class_payload(c->module, shape.element, NULL) &&
@@ -1957,7 +1963,7 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
                 f->consume_parameters,f->consume_parameter_count,argument) != XR_PARAM_READ) return false;
             continue;
         }
-        if (lower_invoke_payloadless_enum(c, type)) {
+        if (lower_invoke_value_enum(c, type, !indirect && !lower_empty_error(error))) {
             if (xr_xir_operand_type(f, argument) != type ||
                 (!indirect && xr_xir_declared_parameter_mode(c->source->types, type, callee->consume_parameters,
                     callee->consume_parameter_count, a) != XR_PARAM_READ)) return false;

@@ -33,6 +33,17 @@
     "stdout": "1\n2\n3\n3\nbody\n3\n0\nbody\n1\n8\ntrue\ntrue\n3\n2\nbody\n",
     "stderr": ""
   },
+  "enum_argument": {
+    "exit": 0,
+    "stdout": "first\ndelimiter\nselection\nlast\n,\n43\nfirst\ndelimiter\nselection\nlast\nauto\ncaught\nauto\n11\n",
+    "stderr": ""
+  },
+  "enum_owned_argument": {
+    "lowering_error": ":12:1: INVOKE is not supported by LIR lowering yet"
+  },
+  "enum_indirect_argument": {
+    "lowering_error": ":19:1: throwing callable parameter or success carrier is not supported by LIR lowering yet"
+  },
   "cleanup": {
     "exit": 0,
     "stdout": "cleanup\n7\ncleanup\ntrue\n",

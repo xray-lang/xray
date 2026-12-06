@@ -1,0 +1,12 @@
+import { CsvHeader } from csv
+
+enum Fault { Rejected }
+
+fn use(header: CsvHeader) throws(Fault) -> i64 {
+    return match (header) {
+        CsvHeader.Explicit { names } => len(names),
+        _ => 0
+    }
+}
+
+print(try! use(CsvHeader.Explicit { names: ["name"] }))

@@ -1,0 +1,51 @@
+import { CsvDelimiter } from csv
+
+enum Selection {
+    Amount { value: i64, reject: bool },
+    Default
+}
+
+enum Fault { Rejected }
+
+fn first() -> i64 {
+    print("first")
+    return 40
+}
+
+fn delimiter(exact: bool) -> CsvDelimiter {
+    print("delimiter")
+    if (exact) { return CsvDelimiter.Exact { delimiter: ',' } }
+    return CsvDelimiter.Auto
+}
+
+fn selection(reject: bool) -> Selection {
+    print("selection")
+    return Selection.Amount { value: 1, reject: reject }
+}
+
+fn last() -> i64 {
+    print("last")
+    return 2
+}
+
+fn use(before: i64, delimiter: CsvDelimiter, selection: Selection, after: i64) throws(Fault) -> i64 {
+    print(match (delimiter) {
+        CsvDelimiter.Exact { delimiter: point } => string(point),
+        CsvDelimiter.Auto => "auto"
+    })
+    return match (selection) {
+        Selection.Amount { value, reject } => {
+            if (reject) { throw Fault.Rejected }
+            before + value + after
+        },
+        Selection.Default => before + after
+    }
+}
+
+print(try! use(first(), delimiter(true), selection(false), last()))
+try {
+    print(use(first(), delimiter(false), selection(true), last()))
+} catch (Fault.Rejected) {
+    print("caught")
+}
+print(try! use(5, CsvDelimiter.Auto, Selection.Default, 6))
