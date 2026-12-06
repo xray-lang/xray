@@ -2624,14 +2624,15 @@ static uint32_t lower_host_path_count(uint32_t callable, XrNativeHostShape shape
     }
 }
 
-static bool lower_os_platform(const Lower *c, uint32_t function) {
+static uint32_t lower_os_query(const Lower *c, uint32_t function) {
     const XrXirModule *source = c->source;
     const XrXirFunction *body = &source->functions[function];
     uint32_t id = source->declarations->functions[function].native_callable;
-    return !body->block_count && id == XR_NATIVE_CALLABLE_OS_PLATFORM &&
-        xir_os_native_signature(id, source->types, body->parameters, body->parameter_count,
-            body->result, body->error_type) &&
-        xir_os_native_scope(source->declarations, function, source->function_count);
+    if (body->block_count || (id != XR_NATIVE_CALLABLE_OS_PLATFORM &&
+        id != XR_NATIVE_CALLABLE_OS_ARCH && id != XR_NATIVE_CALLABLE_OS_CPU_COUNT)) return 0;
+    return xir_os_native_signature(id, source->types, body->parameters, body->parameter_count,
+               body->result, body->error_type) &&
+        xir_os_native_scope(source->declarations, function, source->function_count) ? id : 0;
 }
 
 static XrNativeHostShape lower_host_abi(const Lower *c, uint32_t function, uint32_t fields[2]) {
@@ -2640,7 +2641,7 @@ static XrNativeHostShape lower_host_abi(const Lower *c, uint32_t function, uint3
     uint32_t id = source->declarations->functions[function].native_callable;
     XrNativeHostShape shape = xr_native_host_shape(id);
     if (body->block_count || shape == XR_NATIVE_HOST_NONE) return XR_NATIVE_HOST_NONE;
-    if (shape == XR_NATIVE_HOST_ENV_GET) {
+    if (shape == XR_NATIVE_HOST_ENV_GET || shape == XR_NATIVE_HOST_OWNED_STRING_QUERY) {
         bool qualified = xir_os_native_signature(id, source->types, body->parameters, body->parameter_count,
             body->result, body->error_type) && xir_os_native_scope(source->declarations, function, source->function_count);
         return qualified ? shape : XR_NATIVE_HOST_NONE;
@@ -2788,7 +2789,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         uint32_t fields[2];
         return lower_package_c_i64(c, function) || lower_crypto_random_bytes(c, function) ||
             lower_math_native_id(c, function) ||
-            lower_os_platform(c, function) ||
+            lower_os_query(c, function) ||
             lower_host_abi(c, function, fields) != XR_NATIVE_HOST_NONE ||
             lower_unsupported(c, "function without a scalar body");
     }
@@ -3050,6 +3051,13 @@ static bool lower_declare(Lower *c, uint32_t index) {
             .package_main_only = (promises & XR_XIR_FUNCTION_PACKAGE_C_MAIN) != 0,
             .package_pinned = (promises & XR_XIR_FUNCTION_PACKAGE_C_PINNED) != 0,
             .package_blocks = (promises & XR_XIR_FUNCTION_PACKAGE_C_BLOCKS) != 0};
+        return lower_build(c, xr_lir_declare_function(c->module, &spec, &c->functions[index]));
+    }
+    if (lower_os_query(c, index) == XR_NATIVE_CALLABLE_OS_CPU_COUNT) {
+        const XrLirExternKind kind = XR_LIR_EXTERN_OS_CPU_COUNT;
+        const char *name = xr_lir_i64_host_external_name(kind);
+        const XrLirFunctionSpec spec = {.name=name, .name_length=strlen(name), .result=XR_LIR_I64,
+            .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=kind};
         return lower_build(c, xr_lir_declare_function(c->module, &spec, &c->functions[index]));
     }
     return lower_declare_function(c, index, NULL, 0, &c->functions[index]);
@@ -5809,21 +5817,33 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
     return good;
 }
 
-static bool lower_os_platform_body(Lower *c, XrLirFunction function) {
-    const XrXirTarget *target = xr_xir_compile_artifact_target(c->request->closed);
-    if (!xr_xir_target_valid(target))
-        return lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked target for os.platform"), false;
-    const char *platform;
-    switch (target->os) {
-    case XR_TARGET_QUERY_VALUE_OS_WINDOWS: platform = "windows"; break;
-    case XR_TARGET_QUERY_VALUE_OS_LINUX: platform = "linux"; break;
-    case XR_TARGET_QUERY_VALUE_OS_MACOS: platform = "darwin"; break;
-    default: return lower_error(c, XR_LIR_VERIFY_ERROR, "unsupported Checked target for os.platform"), false;
+static const char *lower_os_target_name(const XrXirTarget *target, uint32_t callable) {
+    if (callable == XR_NATIVE_CALLABLE_OS_PLATFORM) {
+        switch (target->os) {
+        case XR_TARGET_QUERY_VALUE_OS_WINDOWS: return "windows";
+        case XR_TARGET_QUERY_VALUE_OS_LINUX: return "linux";
+        case XR_TARGET_QUERY_VALUE_OS_MACOS: return "darwin";
+        }
+    } else {
+        switch (target->architecture) {
+        case XR_TARGET_QUERY_VALUE_ARCH_X86_64: return "x64";
+        case XR_TARGET_QUERY_VALUE_ARCH_AARCH64: return "arm64";
+        case XR_TARGET_QUERY_VALUE_ARCH_POWERPC64: return "ppc64";
+        case XR_TARGET_QUERY_VALUE_ARCH_LOONGARCH64: return "loongarch64";
+        }
     }
+    return NULL;
+}
+
+static bool lower_os_target_body(Lower *c, XrLirFunction function, uint32_t callable) {
+    const XrXirTarget *target = xr_xir_compile_artifact_target(c->request->closed);
+    const char *name = xr_xir_target_valid(target) ? lower_os_target_name(target, callable) : NULL;
+    if (!name)
+        return lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked target for OS query"), false;
     XrLirBlock block = {0};
     XrLirLiteral literal = {0};
     XrLirValue result = {0};
-    if (!lower_build(c, xr_lir_add_literal(c->module, platform, strlen(platform), &literal)) ||
+    if (!lower_build(c, xr_lir_add_literal(c->module, name, strlen(name), &literal)) ||
         !lower_build(c, xr_lir_define_function(c->module, function)) ||
         !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
         !lower_build(c, xr_lir_set_entry(c->module, function, block))) return false;
@@ -5913,7 +5933,9 @@ static bool lower_host_function(Lower *c, uint32_t index) {
     if (lower_crypto_timing_equal(c,index)) return lower_crypto_timing_equal_body(c,c->functions[index]);
     if (lower_crypto_random_bytes(c, index)) return lower_crypto_random_bytes_body(c, c->functions[index]);
     if (xir_strict_utf8_callable(c->source, index)) return lower_strict_utf8_body(c, index);
-    if (lower_os_platform(c, index)) return lower_os_platform_body(c, c->functions[index]);
+    uint32_t os_query = lower_os_query(c, index);
+    if (os_query == XR_NATIVE_CALLABLE_OS_CPU_COUNT) return true;
+    if (os_query) return lower_os_target_body(c, c->functions[index], os_query);
     uint32_t math = lower_math_native_id(c, index);
     XrLirExternKind math_external = lower_math_external_kind(math);
     if (math_external) return lower_math_external_body(c, c->functions[index], math_external);
@@ -5929,6 +5951,7 @@ static bool lower_host_function(Lower *c, uint32_t index) {
     case XR_NATIVE_HOST_FILE_OPEN_READ: case XR_NATIVE_HOST_FILE_STAT: operation = XR_LIR_HOST_PATH_CLASS; break;
     case XR_NATIVE_HOST_FILE_READ: operation = XR_LIR_HOST_FILE_READ; break;
     case XR_NATIVE_HOST_ENV_GET: operation = XR_LIR_HOST_ENV_GET; break;
+    case XR_NATIVE_HOST_OWNED_STRING_QUERY: operation = XR_LIR_HOST_STRING_QUERY; break;
     case XR_NATIVE_HOST_TEXT_RESULT: operation = XR_LIR_HOST_TEXT_RESULT; break;
     case XR_NATIVE_HOST_DIRECTORY: operation = XR_LIR_HOST_DIRECTORY; break;
     case XR_NATIVE_HOST_FILE_CLOSE: operation = XR_LIR_HOST_FILE_CLOSE; break;
