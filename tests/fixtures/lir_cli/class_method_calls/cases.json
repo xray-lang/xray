@@ -77,6 +77,11 @@
     "stdout": "23\n12\n",
     "stderr": ""
   },
+  "log_json_typed_fields": {
+    "exit": 0,
+    "stdout": "encode rejected\n{\"level\":\"INFO\",\"msg\":\"\\\"quoted\\\" 红\",\"count\":4}\nchild rejected\nfields rejected\n{\"level\":\"INFO\",\"msg\":\"ready\",\"module\":\"网络\",\"elapsed\":2}\n",
+    "stderr": ""
+  },
   "cleanup": {
     "lowering_error": ":8:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
   },
