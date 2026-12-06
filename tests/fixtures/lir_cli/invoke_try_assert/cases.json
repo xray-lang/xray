@@ -14,6 +14,7 @@
   "parallel_foreach_limits": {"exit": 0, "stdout": "0\nbad workers\n0\n7\n0\n", "stderr": ""},
   "parallel_foreach_nested": {"exit": 0, "stdout": "2\n1571840\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}},
   "parallel_reduce_effectful": {"source_error": ":8:1: error: parallel.reduce combine requires a side-effect-free scalar function"},
+  "parallel_plan_capture": {"source_error": ":6:5: error: parallel callback captures must be immutable and Sendable"},
   "direct_throw_scalar_payload": {"exit": 0, "stdout": "37\n", "stderr": ""},
   "record_result": {"exit": 0, "stdout": "9\n9\ntrue\ntrue\n10\n10\n", "stderr": ""},
   "closed_send": {"exit": 1, "stdout": "send-cleanup\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
