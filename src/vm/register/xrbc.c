@@ -1662,26 +1662,41 @@ typedef struct RbcParallelPlanWork {
     XrRbcExecution *execution;
     int64_t state;
     uint64_t begin, end;
+    unsigned char *output;
 } RbcParallelPlanWork;
 
 static void rbc_parallel_plan_dispatch(void *context) {
     RbcParallelPlanWork *work = context;
     for (uint64_t offset = work->begin; offset < work->end; ++offset) {
         int64_t arguments[] = {work->state, work->range->start + (int64_t)offset};
-        (void)rbc_parallel_invoke(work->execution, work->range, arguments, 2);
+        int64_t value = rbc_parallel_invoke(work->execution, work->range, arguments, 2);
+        if (work->output) memcpy(work->output + (size_t)offset * sizeof(value), &value, sizeof(value));
     }
+}
+
+static void rbc_parallel_plan_run_lane(void *context, int64_t state,
+    uint64_t begin, uint64_t end, unsigned char *output) {
+    const RbcParallelRange *range = context;
+    XrRbcExecution *execution = rbc_parallel_prepare(range, 2, NULL);
+    RbcParallelPlanWork work = {range, execution, state, begin, end, output};
+    XrtExecutionFailure failure = {0};
+    bool complete = xrt_execution_task_step(&execution->values, rbc_parallel_plan_dispatch, &work, &failure);
+    rbc_task_drop(execution);
+    if (!complete) xrt_execution_rethrow_take(&failure);
 }
 
 static void rbc_parallel_plan_lane(void *context, uint32_t lane, int64_t state,
     uint64_t begin, uint64_t end) {
     (void)lane;
+    rbc_parallel_plan_run_lane(context, state, begin, end, NULL);
+}
+
+static void rbc_parallel_plan_map_lane(void *context, uint32_t lane, int64_t state,
+    int64_t start, uint64_t begin, uint64_t end, unsigned char *output) {
+    (void)lane;
     const RbcParallelRange *range = context;
-    XrRbcExecution *execution = rbc_parallel_prepare(range, 2, NULL);
-    RbcParallelPlanWork work = {range, execution, state, begin, end};
-    XrtExecutionFailure failure = {0};
-    bool complete = xrt_execution_task_step(&execution->values, rbc_parallel_plan_dispatch, &work, &failure);
-    rbc_task_drop(execution);
-    if (!complete) xrt_execution_rethrow_take(&failure);
+    XR_CHECK(start == range->start, "the Plan output lane receives the admitted range");
+    rbc_parallel_plan_run_lane(context, state, begin, end, output);
 }
 
 static XrtManagedStatus rbc_parallel_plan_receive(const XrRbcModule *module, XrRbcStack *stack,
@@ -1727,6 +1742,42 @@ static XrtManagedStatus rbc_parallel_plan_range(const XrRbcModule *module, XrRbc
     if (status == XRT_MANAGED_OK)
         memcpy(&rbc_value_register(stack, activation, result)->bits, &outcome, sizeof(outcome));
     return status;
+}
+
+static XrtManagedStatus rbc_parallel_plan_map(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, const uint32_t *args, uint32_t result, uint32_t workspace, uint32_t source) {
+    int64_t start;
+    XrtPlanI64Dispatch dispatch;
+    XrtManagedStatus status = rbc_parallel_plan_receive(module, stack, activation, args, &start, &dispatch);
+    if (status != XRT_MANAGED_OK) return status;
+    const XrtBackingTypes *types = NULL;
+    status = xrt_native_values_backings(xrt_value_root_current(source), &types);
+    if (status != XRT_MANAGED_OK) return status;
+
+    XrtExternalOwner external = {0};
+    XrtPlace output;
+    if (!result) {
+        status = rbc_value_binding_place(module, stack, rbc_value_origin(activation, args[5]), &external, &output);
+        if (status != XRT_MANAGED_OK) return status;
+    }
+    RbcParallelRange range = {0};
+    if (dispatch.count) {
+        status = rbc_parallel_receive(module, stack, activation, args[4], 2, true, start, source, &range);
+        if (status != XRT_MANAGED_OK) return status;
+    }
+    XrtExecutionFailure failure = {0};
+    if (result) {
+        const XrLirValueHome *home = rbc_value_home(activation->code, result);
+        status = xrt_parallel_plan_map_i64(activation->frame, home->temporary_first_owner, types, &dispatch,
+            start, rbc_parallel_plan_map_lane, &range, &failure);
+    } else {
+        const XrLirHomeWorkspace *staging = &activation->code->homes->workspaces[workspace];
+        status = xrt_parallel_plan_map_into_i64(&output, activation->frame, staging->first_owner, types, &dispatch,
+            start, rbc_parallel_plan_map_lane, &range, &failure);
+    }
+    if (range.captures) xrt_native_task_frame_free(range.captures);
+    if (failure.kind) xrt_execution_rethrow_take(&failure);
+    return status == XRT_MANAGED_OK && result ? rbc_value_publish_leaf(activation, result) : status;
 }
 
 typedef struct RbcParallelReduce {

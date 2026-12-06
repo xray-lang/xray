@@ -119,6 +119,18 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n",
     "set_env": {"XRAY_WORKERS": "2"}
   },
+  "parallel_plan_maps": {
+    "exit": 0,
+    "stdout": "2\n1024\n9488\n9999\n11000\n11511\n0\n2\n2048\n1024\n9488\n9999\n11000\n11511\ntrue\n2\n82\n0\ntrue\n2048\nclosed\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_plan_map_into_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
   "parallel_map_into": {
     "exit": 0,
     "stdout": "5\n4\n0\n4\n100\ntrue\n4\n0\n",
