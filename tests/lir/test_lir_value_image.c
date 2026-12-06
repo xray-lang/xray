@@ -579,7 +579,7 @@ static void nullable_arrays_keep_their_exact_backing(void) {
     typedef struct OptionalI64 { uint8_t tag; int64_t payload; } OptionalI64;
     typedef struct Row { OptionalArray bytes, items, texts; } Row;
     XrLirModule *module = NULL, *imported = NULL;
-    XrLirType bytes, items, texts, scalar, again, row_type, holder_type;
+    XrLirType bytes, items, texts, flags, scalar, again, row_type, holder_type;
     LIR(xr_lir_module_create(NULL, &module));
     CHECK(xr_lir_nullable_type(module, XR_LIR_ARRAY, &bytes) == XR_LIR_INVALID_ARGUMENT);
     xr_lir_module_destroy(module); module = NULL;
@@ -591,12 +591,14 @@ static void nullable_arrays_keep_their_exact_backing(void) {
     LIR(xr_lir_nullable_array_type(module, XR_LIR_U8, &bytes));
     LIR(xr_lir_nullable_array_type(module, XR_LIR_I64, &items));
     LIR(xr_lir_nullable_array_type(module, XR_LIR_STRING, &texts));
+    LIR(xr_lir_nullable_array_type(module, XR_LIR_I1, &flags));
     /* Grow the index before finding the existing shapes again. */
     for (uint32_t count = 1; count <= 64; ++count)
         LIR(xr_lir_fixed_array_type(module, XR_LIR_U8, count, &again));
     LIR(xr_lir_nullable_array_type(module, XR_LIR_U8, &again)); CHECK(again == bytes);
     LIR(xr_lir_nullable_array_type(module, XR_LIR_I64, &again)); CHECK(again == items && items != bytes);
     LIR(xr_lir_nullable_array_type(module, XR_LIR_STRING, &again)); CHECK(again == texts && texts != bytes && texts != items);
+    LIR(xr_lir_nullable_array_type(module, XR_LIR_I1, &again)); CHECK(again == flags && flags != bytes && flags != items && flags != texts);
     XrLirTypeView shape;
     LIR(xr_lir_type_view(module, bytes, &shape)); CHECK(shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_ARRAY);
     LIR(xr_lir_type_view(module, items, &shape)); CHECK(shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_ARRAY);
@@ -619,16 +621,18 @@ static void nullable_arrays_keep_their_exact_backing(void) {
     CHECK(xr_lir_nullable_array_element(imported, again) == XR_LIR_U8);
     LIR(xr_lir_import_type(imported, module, texts, &again));
     CHECK(xr_lir_nullable_array_element(imported, again) == XR_LIR_STRING);
+    LIR(xr_lir_import_type(imported, module, flags, &again));
+    CHECK(xr_lir_nullable_array_element(imported, again) == XR_LIR_I1);
     xr_lir_module_destroy(imported);
 
     Owner owner; owner_new(&owner, SIZE_MAX);
     XrLirValueLayouts *layouts = NULL; XrLirValueImage *image = NULL;
-    const XrLirValueLayoutKey roots[] = {{holder_type,0,0},{scalar,0,0}};
-    LAYOUT(xr_lir_value_layouts_create(module, roots, 2, owner.billing, &layouts));
+    const XrLirValueLayoutKey roots[] = {{holder_type,0,0},{scalar,0,0},{flags,0,0}};
+    LAYOUT(xr_lir_value_layouts_create(module, roots, sizeof(roots)/sizeof(*roots), owner.billing, &layouts));
     LAYOUT(xr_lir_value_image_create(layouts, owner.billing, &image));
     const XrtValueImage *view = xr_lir_value_image_view(image);
-    const XrLirType types[] = {bytes,items,texts,scalar,holder_type};
-    const XrtValueKind families[] = {XRT_VALUE_ARRAY_U8,XRT_VALUE_ARRAY_I64,XRT_VALUE_ARRAY_STRING};
+    const XrLirType types[] = {bytes,items,texts,flags,scalar,holder_type};
+    const XrtValueKind families[] = {XRT_VALUE_ARRAY_U8,XRT_VALUE_ARRAY_I64,XRT_VALUE_ARRAY_STRING,XRT_VALUE_ARRAY_BOOL};
     uint32_t ids[sizeof(types)/sizeof(*types)];
     for (size_t i = 0; i < sizeof(ids)/sizeof(*ids); ++i) {
         const XrtValuePlan *plan = NULL;
@@ -643,7 +647,7 @@ static void nullable_arrays_keep_their_exact_backing(void) {
         CHECK(type->nullable_element && type->nullable_element < ids[i] &&
             view->types[type->nullable_element - 1].kind == families[i]);
     }
-    const XrtValueImageType *old = &view->types[ids[3] - 1];
+    const XrtValueImageType *old = &view->types[ids[4] - 1];
     CHECK(old->kind == XRT_VALUE_NULLABLE && old->nullable_payload == offsetof(OptionalI64,payload) &&
         old->size == sizeof(OptionalI64) && !old->owned_count && old->nullable_element &&
         view->types[old->nullable_element - 1].kind == XRT_VALUE_I64);
@@ -651,14 +655,15 @@ static void nullable_arrays_keep_their_exact_backing(void) {
     XrtValueImagePlans *bound = NULL;
     MANAGED(xrt_value_image_bind(owner.billing, view, (XrtManagedLease){0}, &bound));
     xr_lir_value_image_destroy(image); xr_lir_value_layouts_destroy(layouts); xr_lir_module_destroy(module);
-    XrtBoundClass holder = {0}; MANAGED(xrt_value_image_class(bound, ids[4], &holder));
+    XrtBoundClass holder = {0}; MANAGED(xrt_value_image_class(bound, ids[5], &holder));
     XrtBackingTypes backings = {0}; XrtManagedRoot *root = NULL; XrtManagedFrame *frame = NULL;
     MANAGED(xrt_backing_types_init(owner.billing, &backings));
-    MANAGED(xrt_managed_root_new(owner.billing, &root)); MANAGED(xrt_managed_frame_enter(root, 4, &frame));
+    MANAGED(xrt_managed_root_new(owner.billing, &root)); MANAGED(xrt_managed_frame_enter(root, 5, &frame));
     MANAGED(xrt_array_backing_u8_create(frame, 0, &backings, (const uint8_t[]){7}, 1, 1));
     MANAGED(xrt_array_backing_i64_create(frame, 1, &backings, (const int64_t[]){-4}, 1, 1));
     MANAGED(xrt_array_backing_string_create(frame, 2, &backings, NULL, 0, 0));
-    XrtManagedHeader *owners[3] = {NULL,NULL,NULL};
+    MANAGED(xrt_array_backing_bool_create(frame, 3, &backings, (const uint8_t[]){1}, 1, 1));
+    XrtManagedHeader *owners[4] = {0};
     for (size_t i = 0; i < sizeof(owners)/sizeof(*owners); ++i)
         MANAGED(xrt_managed_slot_borrow(frame, i, &owners[i]));
     for (size_t i = 0; i < sizeof(families)/sizeof(*families); ++i) {
@@ -669,7 +674,7 @@ static void nullable_arrays_keep_their_exact_backing(void) {
         CHECK(xr_signed_rc_read(&owners[i]->references) == 2);
         MANAGED(xrt_value_move_empty(plan, &copy, &none)); CHECK(!copy.tag && !copy.payload && none.payload == owners[i]);
         xrt_value_drop(plan, &none); CHECK(xr_signed_rc_read(&owners[i]->references) == 1);
-        OptionalArray forged[] = {{1,owners[(i+1) % 3]},{1,NULL},{0,owners[i]},{2,owners[i]}};
+        OptionalArray forged[] = {{1,owners[(i+1) % (sizeof(owners)/sizeof(*owners))]},{1,NULL},{0,owners[i]},{2,owners[i]}};
         for (size_t n = 0; n < sizeof(forged)/sizeof(*forged); ++n) {
             CHECK(xrt_value_copy_empty(plan, &forged[n], &copy) == XRT_MANAGED_ARGUMENT);
             CHECK(xrt_value_move_empty(plan, &forged[n], &copy) == XRT_MANAGED_ARGUMENT);
@@ -677,15 +682,15 @@ static void nullable_arrays_keep_their_exact_backing(void) {
         }
     }
     Row row = {{1,owners[0]},{1,owners[1]},{1,owners[2]}};
-    MANAGED(xrt_class_create(frame, 3, holder.ops, &row));
-    XrtManagedHeader *saved = NULL; MANAGED(xrt_managed_slot_borrow(frame, 3, &saved));
-    row.bytes.payload = owners[1]; CHECK(xrt_class_create(frame, 3, holder.ops, &row) == XRT_MANAGED_ARGUMENT);
+    MANAGED(xrt_class_create(frame, 4, holder.ops, &row));
+    XrtManagedHeader *saved = NULL; MANAGED(xrt_managed_slot_borrow(frame, 4, &saved));
+    row.bytes.payload = owners[1]; CHECK(xrt_class_create(frame, 4, holder.ops, &row) == XRT_MANAGED_ARGUMENT);
     row.bytes = (OptionalArray){0}; row.items.payload = owners[0];
-    CHECK(xrt_class_create(frame, 3, holder.ops, &row) == XRT_MANAGED_ARGUMENT);
-    XrtManagedHeader *current = NULL; MANAGED(xrt_managed_slot_borrow(frame, 3, &current)); CHECK(current == saved);
+    CHECK(xrt_class_create(frame, 4, holder.ops, &row) == XRT_MANAGED_ARGUMENT);
+    XrtManagedHeader *current = NULL; MANAGED(xrt_managed_slot_borrow(frame, 4, &current)); CHECK(current == saved);
     row.items.payload = owners[1]; row.texts.payload = owners[0];
-    CHECK(xrt_class_create(frame, 3, holder.ops, &row) == XRT_MANAGED_ARGUMENT);
-    row.texts.payload = owners[2]; MANAGED(xrt_class_create(frame, 3, holder.ops, &row));
+    CHECK(xrt_class_create(frame, 4, holder.ops, &row) == XRT_MANAGED_ARGUMENT);
+    row.texts.payload = owners[2]; MANAGED(xrt_class_create(frame, 4, holder.ops, &row));
     CHECK(xr_signed_rc_read(&owners[0]->references) == 1 && xr_signed_rc_read(&owners[1]->references) == 2 &&
         xr_signed_rc_read(&owners[2]->references) == 2);
     MANAGED(xrt_managed_root_destroy(&root)); xrt_backing_types_drop(&backings);

@@ -168,7 +168,7 @@ static bool source_json_decode_optional_value(SourceContext *ctx, AstNode *node,
 }
 
 static bool source_json_typed_array_element(XrXirType element) {
-    return element == XR_XIR_I64 || element == XR_XIR_F64 || element == XR_XIR_STRING;
+    return element == XR_XIR_BOOL || element == XR_XIR_I64 || element == XR_XIR_F64 || element == XR_XIR_STRING;
 }
 
 static bool source_json_schema_decoding(const XrXirTypes *types, XrXirType type) {

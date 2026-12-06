@@ -219,6 +219,7 @@ tests/fixtures/lir_cli/json_scalar/public_json_field_defaults.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_typed_array_encode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_typed_array_decode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_float_array_decode.out text eol=lf
+tests/fixtures/lir_cli/json_scalar/public_bool_array_decode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_tuple_encode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_rune_encode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_union_encode.out text eol=lf

@@ -611,6 +611,7 @@ def run_cold_json_require_path(args, work):
                            ("public_record_path_require", "public-json-require-record-cold"),
                            ("public_typed_array_decode", "public-json-typed-array-decode-cold"),
                            ("public_float_array_decode", "public-json-float-array-decode-cold"),
+                           ("public_bool_array_decode", "public-json-bool-array-decode-cold"),
                            ("public_nullable_path_targets", "public-json-nullable-targets-cold"),
                            ("public_nullable_record_decode", "public-json-nullable-record-cold"),
                            ("public_inline_json_record", "public-json-inline-field-cold"),
@@ -854,6 +855,7 @@ def run_json_warm_controls(args, work):
     run_public_json_document(args, work / "public-json", "public_dynamic_parse")
     run_public_json_document(args, work / "public-json-typed-array-decode", "public_typed_array_decode")
     run_public_json_document(args, work / "public-json-float-array-decode", "public_float_array_decode")
+    run_public_json_document(args, work / "public-json-bool-array-decode", "public_bool_array_decode")
     run_public_json_document(args, work / "public-json-path", "public_contains_path")
     run_public_json_document(args, work / "public-json-get-path", "public_get_path")
     run_public_json_document(args, work / "public-json-require-path", "public_require_path")
