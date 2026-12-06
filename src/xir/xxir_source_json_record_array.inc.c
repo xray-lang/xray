@@ -367,3 +367,21 @@ static bool source_json_parse_pending_map(SourceContext *ctx, AstNode *node, XrX
     return source_json_prepare_record_collection(ctx, node, &call, element, true, depth, &stage, &scanned, &row) &&
         source_json_stage_pending_map(ctx, node, &stage, type, scanned, row, pending);
 }
+
+static bool source_json_parse_pending_indexed_map(SourceContext *ctx, AstNode *node, const SourceJsonRecordDecoder *decoder,
+    const SourceJsonFieldDecoder *field, SourceValue token, unsigned depth, SourceJsonPendingRecord **pending) {
+    if (!pending || decoder->record_map_entries_reader == UINT32_MAX)
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON indexed Map field lost its staging plan");
+    SourceValue args[] = {decoder->bytes, decoder->index, token};
+    SourceJsonArrayStage stage = {0};
+    SourceValue entries, entry, offset, row;
+    SourceJsonPendingRecord *prepared = NULL;
+    if (!source_json_record_call(ctx, node, decoder->record_map_entries_reader, args, 3, &entries, NULL) ||
+        !source_json_array_stage_open(ctx, node, &stage, field->map_element, entries, depth) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,
+            .type=xr_xir_array_element(&ctx->types, entries.type),.args={entries.id,stage.prepare.index.id}}, &entry) ||
+        !source_tuple_projection(ctx, node, entry, 1, &offset)) return false;
+    const SourceJsonRecordInput input = {.type=field->map_element,.token=offset,.depth=depth,.deferred=&prepared};
+    return source_json_parse_record_value(ctx, node, decoder, &input, &row) &&
+        source_json_stage_pending_map(ctx, node, &stage, field->type, entries, prepared, pending);
+}

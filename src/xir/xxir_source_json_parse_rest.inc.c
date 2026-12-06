@@ -102,7 +102,7 @@ static bool source_json_parse_rest_value(SourceContext *ctx, AstNode *node, XrXi
             &string_map)) return false;
     XrXirType policy = arguments[1].type;
     SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.indexed=true,
-        .array_entries_reader=UINT32_MAX,
+        .array_entries_reader=UINT32_MAX,.record_map_entries_reader=UINT32_MAX,
         .int_array_reader=UINT32_MAX,.string_array_reader=UINT32_MAX,.bool_array_reader=UINT32_MAX,
         .float_array_reader=UINT32_MAX,.value_array_reader=UINT32_MAX,
         .int_map_reader=UINT32_MAX,.string_map_reader=UINT32_MAX,.classes=classes,.defer_structs=true};
@@ -136,6 +136,17 @@ static bool source_json_parse_rest_value(SourceContext *ctx, AstNode *node, XrXi
         if (source_json_declaration(ctx, ctx->json_rest_module, optional_readers[i].name) &&
             !source_json_rest_reader(ctx, node, &optional_readers[i])) return false;
     decoder.nested_arrays = decoder.array_entries_reader != UINT32_MAX && decoder.int_array_reader != UINT32_MAX;
+    bool record_maps = false;
+    if (source_json_declaration(ctx, ctx->json_rest_module, "jsonParseRestRecordMapEntries") &&
+        !source_json_has_record_map_field(ctx, node, record, &record_maps)) return false;
+    if (record_maps) {
+        XrXirType pair, entries;
+        const XrXirCallableParameter fields[] = {{.type=XR_XIR_STRING}, {.type=XR_XIR_I64}};
+        if (!source_hir_tuple_type(ctx, fields, 2, &pair) ||
+            !source_array_element_type(ctx, pair, &entries) ||
+            !source_json_rest_reader(ctx, node, &(SourceJsonRestReader){"jsonParseRestRecordMapEntries",
+                {bytes,flags,XR_XIR_I64},3,entries,&decoder.record_map_entries_reader})) return false;
+    }
 
     SourceValue fields[2], root;
     if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_STRING_COPY_BYTES,
@@ -146,7 +157,7 @@ static bool source_json_parse_rest_value(SourceContext *ctx, AstNode *node, XrXi
     decoder.unknown = arguments[1];
     SourceJsonPendingRecord *pending = NULL;
     const SourceJsonRecordInput input = {.type=record,.token=root,.depth=128,.rest=&fields[1],
-        .deferred=&pending};
+        .deferred=&pending,.record_map_fields=record_maps};
     return source_json_parse_record_value(ctx, node, &decoder, &input, &fields[0]) &&
         (!pending || source_json_finish_record(ctx, node, pending, &fields[0])) &&
         source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){result,0,fields,2}, value);

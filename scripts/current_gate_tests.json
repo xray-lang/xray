@@ -34,6 +34,7 @@
     "test_lir_catalog_json_nested_array_parse",
     "test_lir_catalog_json_lexical_nested_array_field",
     "test_lir_catalog_json_indexed_nested_array_field",
+    "test_lir_catalog_json_indexed_record_map_field",
     "test_lir_catalog_json_throwing_callbacks",
     "test_lir_catalog_json_generic_decode",
     "test_lir_catalog_json_generic_collections",

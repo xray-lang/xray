@@ -56,7 +56,7 @@ typedef struct SourceJsonRecordDecoder {
     uint32_t string_reader, int_reader, float_reader, bool_reader, object_reader, value_reader, null_reader;
     uint32_t array_entries_reader, int_array_reader, string_array_reader, bool_array_reader;
     uint32_t float_array_reader, value_array_reader;
-    uint32_t int_map_reader, string_map_reader;
+    uint32_t int_map_reader, string_map_reader, record_map_entries_reader;
     SourceValue unknown, bytes, index;
     const SourceJsonClassSchema *classes;
     bool indexed, defer_structs, nested_arrays;
@@ -141,12 +141,15 @@ static bool source_json_parse_record_value(SourceContext *, AstNode *, const Sou
     const SourceJsonRecordInput *, SourceValue *);
 static bool source_json_parse_pending_map(SourceContext *, AstNode *, XrXirType, XrXirType,
     SourceValue, SourceValue, unsigned, SourceJsonPendingRecord **);
+static bool source_json_parse_pending_indexed_map(SourceContext *, AstNode *, const SourceJsonRecordDecoder *,
+    const SourceJsonFieldDecoder *, SourceValue, unsigned, SourceJsonPendingRecord **);
 
 static bool source_json_parse_field_value(SourceContext *ctx, AstNode *node, const SourceJsonRecordDecoder *decoder,
     const SourceJsonFieldDecoder *field, SourceValue token, unsigned depth, SourceValue *value,
     SourceJsonPendingRecord **deferred) {
     if (field->map_element)
-        return source_json_parse_pending_map(ctx, node, field->payload, field->map_element,
+        return decoder->indexed ? source_json_parse_pending_indexed_map(ctx, node, decoder, field, token, depth, deferred) :
+            source_json_parse_pending_map(ctx, node, field->payload, field->map_element,
             token, decoder->unknown, depth, deferred);
     if (field->nested_array) {
         const SourceJsonNestedArrayReader reader = {.scanner=field->reader,.integers=decoder->int_array_reader,

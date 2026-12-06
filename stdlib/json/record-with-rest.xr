@@ -115,6 +115,25 @@ export fn jsonParseRestArrayEntries(bytes: Array<u8>, index: Array<i64>, at: i64
     return try! arrayEntries(bytes, index, at)
 }
 
+fn recordMapEntries(bytes: Array<u8>, index: Array<i64>, at: i64)
+    throws(JSON.ParseError) -> Array<(string, i64)> {
+    if (bytes[index[at]] != 123) { throw JSON.ParseError.TypeMismatch }
+    var entries: Array<(string, i64)> = []
+    const end = index[at + 2]
+    var entry = at + 3
+    while (entry < end) {
+        const key = jsonUnquote(tokenText(bytes, index, entry))!
+        const value = entry + 3
+        entries.push((key, value))
+        entry = index[value + 2]
+    }
+    return entries
+}
+
+export fn jsonParseRestRecordMapEntries(bytes: Array<u8>, index: Array<i64>, at: i64) -> Array<(string, i64)> {
+    return try! recordMapEntries(bytes, index, at)
+}
+
 fn integerArrayField(bytes: Array<u8>, index: Array<i64>, at: i64)
     throws(JSON.ParseError) -> Array<i64> {
     if (bytes[index[at]] != 91) { throw JSON.ParseError.TypeMismatch }

@@ -1196,6 +1196,16 @@ def run_json_indexed_nested_array_field(args, work):
                               f"[Uncaught Panic] E0446: try! failed: ParseError.{error}".encode())
 
 
+def run_json_indexed_record_map_field(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    consumer = fixtures / "public_indexed_record_map_field.xr"
+    run_json_class_forwarder_case(args, work / "record-map-field",
+                                 fixtures / "indexed_record_map_field_reader.xr", consumer,
+                                 consumer.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+    run_json_public_panic(args, work / "late-field", "indexed_record_map_field_late_reject",
+                          b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
+
+
 def run_cold_generic_json(args, work, fixture, forwarder, *, path=False):
     root = work / "stdlib"
     owners = ("json", "prelude")
@@ -1806,6 +1816,7 @@ def main():
         "json_nested_array_parse": run_json_nested_array_parse,
         "json_lexical_nested_array_field": run_json_lexical_nested_array_field,
         "json_indexed_nested_array_field": run_json_indexed_nested_array_field,
+        "json_indexed_record_map_field": run_json_indexed_record_map_field,
         "json_throwing_callbacks": run_json_throwing_callback_controls,
         "json_generic_decode": run_json_generic_decode_controls,
         "json_generic_collections": run_json_generic_collection_controls,

@@ -1,0 +1,13 @@
+fn defaultLabel() -> string {
+    print("default evaluated")
+    return "雾"
+}
+
+struct Row { value: i64; label: string = defaultLabel() }
+struct Batch { rows: Map<string, Row>; limit: i64 }
+
+fn verify() {
+    const parts = JSON.parseWithRest<Batch>("{\"rows\":{\"岛\":{\"value\":1}},\"limit\":false}")
+    print(parts.value.limit)
+}
+verify()

@@ -1286,8 +1286,18 @@ static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, c
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         XrXirStatus status = xir_receive_step(control, &progress);
         if (status != XR_XIR_OK) return status;
-        if (json_class_reader_constructor(module, &body->instructions[i]) &&
-            (!derived || &body->instructions[i] != value)) return XR_XIR_BAD_TYPE;
+        const XrXirInstruction *op = &body->instructions[i];
+        if (json_class_reader_constructor(module, op) && (!derived || op != value)) return XR_XIR_BAD_TYPE;
+        if (op->op == XR_XIR_CALL && op->immediate >= 0 && (uint64_t)op->immediate < module->function_count &&
+            json_codec_function(module, (uint32_t)op->immediate, owner, "jsonParseRestRecordMapEntries")) {
+            if (!json_rest_reader_call(module, body, op, owner, "jsonParseRestRecordMapEntries", 3))
+                return XR_XIR_BAD_TYPE;
+            const uint32_t *input = body->operands + op->args[0];
+            const XrXirInstruction *selected = json_class_reader_value(body, input[2], i);
+            if (input[0] != arguments[0] || input[1] != arguments[1] || !selected ||
+                selected->op != XR_XIR_ARRAY_GET || selected->type != XR_XIR_I64 || selected->args[0] != arguments[2])
+                return XR_XIR_BAD_TYPE;
+        }
     }
     if (!derived) return value->op == XR_XIR_STRUCT_NEW ? XR_XIR_OK : XR_XIR_BAD_TYPE;
     if (value->op != XR_XIR_CALL || !json_class_reader_constructor(module, value) || value_id + 1 != result + body->parameter_count)
