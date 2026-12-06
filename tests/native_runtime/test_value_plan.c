@@ -12,6 +12,7 @@
  */
 #include "runtime/native/xnative_value_plan.h"
 #include "runtime/native/xnative_value_image.h"
+#include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "xray_native_function.h"
 #include "base/xmalloc.h"
@@ -1038,6 +1039,44 @@ static void path_segment_array_image(void) {
     fixture_done(&fixture);
 }
 
+static void nested_array_record_field(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX, true);
+    const size_t owner_at = 0;
+    XrtValuePlan *element = reference(&fixture, XRT_VALUE_ARRAY_I64);
+    XrtValuePlan *array = new_plan(&fixture, (XrtValuePlanSpec){
+        .kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(void *),.alignment=alignof(void *),
+        .owned_offsets=&owner_at,.owned_count=1,.element=element});
+    const XrtValueSlotSpec field = {.type=array,.name="matrix",.name_length=6};
+    XrtValuePlan *record = new_plan(&fixture, (XrtValuePlanSpec){
+        .kind=XRT_VALUE_RECORD,.size=sizeof(void *),.alignment=alignof(void *),
+        .owned_offsets=&owner_at,.owned_count=1,.fields=&field,.field_count=1});
+    const XrtValuePlanSpec class_spec = {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),
+        .alignment=alignof(void *),.owned_offsets=&owner_at,.owned_count=1,.element=record};
+    XrtValuePlan *class_plan = NULL;
+    STATUS(xrt_value_plan_new(fixture.billing, &class_spec, &class_plan), XRT_MANAGED_ARGUMENT);
+    CHECK(!class_plan);
+
+    int64_t value = 7;
+    XrtManagedHeader *inner = NULL, *outer = NULL, *copied = NULL;
+    XrtManagedOps *ops = NULL;
+    OK(xrt_array_backing_i64_create(fixture.frame, 0, &fixture.types, &value, 1, 1));
+    OK(xrt_managed_slot_borrow(fixture.frame, 0, &inner));
+    STATUS(xrt_value_copy_empty(record, &inner, &copied), XRT_MANAGED_ARGUMENT);
+    CHECK(!copied);
+    OK(xrt_array_backing_inline_bind(fixture.billing, element, &ops));
+    OK(xrt_array_backing_inline_create(fixture.frame, 1, ops, &inner, 1, 1));
+    OK(xrt_managed_slot_borrow(fixture.frame, 1, &outer));
+    OK(xrt_value_copy_empty(record, &outer, &copied));
+    CHECK(copied == outer);
+    xrt_value_drop(record, &copied);
+    xrt_managed_ops_drop(ops);
+    xrt_value_plan_drop(record);
+    xrt_value_plan_drop(array);
+    xrt_value_plan_drop(element);
+    fixture_done(&fixture);
+}
+
 int main(void) {
     raw_image_retirement(); raw_image_failures();
     empty_record_storage(); explicit_record_alignment();
@@ -1045,7 +1084,7 @@ int main(void) {
     inline_owners(); retain_failure_and_alias(); nullable_values(); typed_metadata_and_code(); function_shape_admission();
     failures_and_admission(); deep_metadata();
     dynamic_sum_admission(); dynamic_sum_values(); optional_dynamic_sum(); nested_dynamic_sums(); dynamic_sum_image();
-    json_scalar_image(); path_segment_array_image();
+    json_scalar_image(); path_segment_array_image(); nested_array_record_field();
     puts("immutable ValuePlan and inline ownership kernel passed");
     return 0;
 }

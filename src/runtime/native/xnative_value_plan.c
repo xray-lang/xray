@@ -137,10 +137,15 @@ static bool managed_nullable(const XrtValuePlan *plan, bool named) {
         nullable_array_kind(kind) || (named && (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
             kind == XRT_VALUE_MAP_STRING_STRING || plan->view.json_scalar));
 }
+static bool record_nested_array(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element &&
+        xrt_value_plan_nested_array_element(&spec->element->view);
+}
+
 static bool record_checked_array(const XrtValuePlanSpec *spec) {
     if (spec->kind == XRT_VALUE_ARRAY_BOOL || spec->kind == XRT_VALUE_ARRAY_F64) return true;
-    return spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element && spec->element->view.json_scalar &&
-        spec->element->view.sum.variant_count == XR_XIR_JSON_ARM_COUNT;
+    return record_nested_array(spec) || (spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element &&
+        spec->element->view.json_scalar && spec->element->view.sum.variant_count == XR_XIR_JSON_ARM_COUNT);
 }
 
 static bool record_map_kind(XrtValueKind kind) {
@@ -381,10 +386,13 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
     if (spec->class_storage)
         return spec->class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE && !spec->class_parent &&
             !spec->element->view.field_count;
+    const XrtValuePlanSpec *payload = &spec->element->view;
+    for (size_t i = 0; i < payload->field_count; ++i)
+        if (record_nested_array(&payload->fields[i].type->view)) return false;
     if (!spec->class_parent) return true;
     const XrtValuePlanSpec *parent = &spec->class_parent->view;
     if (parent->kind != XRT_VALUE_CLASS || parent->class_storage || parent->element == spec->element) return false;
-    const XrtValuePlanSpec *base = &parent->element->view, *payload = &spec->element->view;
+    const XrtValuePlanSpec *base = &parent->element->view;
     if (base->field_count > payload->field_count) return false;
     for (size_t i = 0; i < base->field_count; ++i) {
         XrtValueSlotSpec inherited = base->fields[i], concrete = payload->fields[i];

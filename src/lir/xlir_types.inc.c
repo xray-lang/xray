@@ -298,6 +298,9 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
             m->types[shape.element - XR_LIR_TYPE_COUNT].shape.kind != XR_LIR_TYPE_RECORD) return false;
         const XrLirTypeData *row = &m->types[shape.element - XR_LIR_TYPE_COUNT];
         if (row->record.native_id == XR_NATIVE_DECLARATION_FILE_STORAGE && row->shape.count) return false;
+        for (uint32_t f = 0; f < row->shape.count; ++f)
+            if (row->fields[f].type == XR_LIR_ARRAY &&
+                xr_lir_array_inner_element(m, row->fields[f].array_element)) return false;
         *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
         return true;
     }
@@ -377,8 +380,9 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
             (field.flags & ~(XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED|XR_LIR_RECORD_MUTABLE)) ||
             ((field.flags & (XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED)) == (XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED)) ||
             field.type >= XR_LIR_TYPE_COUNT + earlier ||
-            (field.type == XR_LIR_ARRAY ? !(xr_lir_class_array_element_supported(field.array_element) ||
-                (!allow_class_fields && xr_lir_record_array_element_supported(m, field.array_element))) :
+            (field.type == XR_LIR_ARRAY ? field.array_element >= XR_LIR_TYPE_COUNT + earlier ||
+                !(xr_lir_class_array_element_supported(field.array_element) ||
+                    (!allow_class_fields && xr_lir_record_array_element_supported(m, field.array_element))) :
                 field.array_element || !(field.type == XR_LIR_STRING || field.type == XR_LIR_I64 ||
                     field.type == XR_LIR_I1 || field.type == XR_LIR_F64 || field.type == XR_LIR_RUNE ||
                     xr_lir_channel_endpoint(field.type) ||
