@@ -324,7 +324,8 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
     set(catalog_native_build_options)
     if((MSVC AND catalog_group STREQUAL "json_read_require") OR
             (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
-             ((CMAKE_C_COMPILER_ID STREQUAL "GNU" AND catalog_group STREQUAL "json_materialized_record_array") OR
+             ((CMAKE_C_COMPILER_ID STREQUAL "GNU" AND
+               catalog_group MATCHES "^json_(read_require|materialized_record_(array|map)|public_records)$") OR
               (CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$" AND
                catalog_group MATCHES "^json_(read_require|read_required_classes|materialized_record_(array|map)|public_(records|classes|class_defaults))$"))))
         # Time optimized C compilation separately from the Xray product commands.
