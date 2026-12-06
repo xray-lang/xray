@@ -18,13 +18,18 @@ typedef struct XrtNativeJsonHostLanding {
     void *destination, *temporary;
 } XrtNativeJsonHostLanding;
 typedef void (*XrtNativeJsonHostProduce)(const XrtNativeJsonHostLanding *);
+typedef int64_t (*XrtNativeJsonHostRead)(const void *value);
 
 /* Generated entry points bind their own static and immutable image. The
  * translation unit remains loaded through the result's last owner. */
 XR_FUNC XrtExecutionStatus xrt_native_json_host_take(const XrtSourceMap *, const XrtValueImage *,
     uint32_t type, XrtNativeJsonHostProduce, XrtValueRoot *, XrtExecutionFailure *,
     XrtNativeJsonHostValue **empty);
-XR_FUNC bool xrt_native_json_host_matches(const XrtNativeJsonHostValue *, const XrtValueImage *, uint32_t);
+/* The host keeps the input alive through the synchronous receiving root.
+ * The result is published only after that root completes and retires. */
+XR_FUNC XrtExecutionStatus xrt_native_json_host_receive(const XrtSourceMap *, const XrtValueImage *,
+    uint32_t type, XrtNativeJsonHostRead, XrtValueRoot *, XrtExecutionFailure *,
+    const XrtNativeJsonHostValue *, int64_t *output);
 XR_FUNC void xrt_native_json_host_drop(XrtNativeJsonHostValue **owned);
 
 #endif // XNATIVE_JSON_HOST_H

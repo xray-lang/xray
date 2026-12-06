@@ -352,7 +352,16 @@ static void emit_native_json_results(const char *stdlib, const char *success, co
         "fn produceFailure() -> JSON.Value {\n"
         "    return try! JSON.parseValue(\"{\")\n"
         "}\n"
-        "produceValue()\n"
+        "fn consumeValue(initial: JSON.Value) -> i64 {\n"
+        "    var changed = initial\n"
+        "    try! JSON.set(changed, [\"items\", 0, \"n\"], 19)\n"
+        "    const label = try! JSON.require<string>(initial, [\"items\", 0, \"label\"])\n"
+        "    if (label != \"persistent literal\") { return -1 }\n"
+        "    const before = try! JSON.require<i64>(initial, [\"items\", 0, \"n\"])\n"
+        "    const after = try! JSON.require<i64>(changed, [\"items\", 0, \"n\"])\n"
+        "    return before * 100 + after\n"
+        "}\n"
+        "consumeValue(produceValue())\n"
         "produceFailure()\n", stdlib);
     XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
     XrLirLowered lowered = {0};
@@ -367,12 +376,15 @@ static void emit_native_json_results(const char *stdlib, const char *success, co
     CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
     const char *const paths[] = {success, panic};
     const char *const entries[] = {"produceValue", "produceFailure"};
+    XrLirFunction reader = source_named_function(lowered.module, "consumeValue");
     XrLirCOutput outputs[2] = {0};
     for (size_t i = 0; i < 2; ++i) {
         XrLirFunction entry = source_named_function(lowered.module, entries[i]);
         XrLirCRequest emit = {lowered.module, entry, resources, paths[i], NULL};
         XrLirCDiagnostic diagnostic = {0};
-        XrLirCStatus emitted = xr_lir_emit_c_json_host_result(&emit, &outputs[i], &diagnostic);
+        CHECK(xr_lir_emit_c_json_host(&emit, entry, &outputs[i], &diagnostic) ==
+            XR_LIR_C_UNSUPPORTED && !outputs[i].bytes);
+        XrLirCStatus emitted = xr_lir_emit_c_json_host(&emit, reader, &outputs[i], &diagnostic);
         if (emitted != XR_LIR_C_OK) fprintf(stderr, "native JSON root: %s\n", diagnostic.message);
         CHECK(emitted == XR_LIR_C_OK && outputs[i].entry_layout.managed);
     }

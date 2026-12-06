@@ -227,7 +227,7 @@ static XrtManagedStatus image_bind(XrtBillingOwner *billing, const XrtValueImage
     XrtManagedStatus status = image_shape(image, &has_backings) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
     if (status == XRT_MANAGED_OK && json_type) {
         XrtValuePlanSpec capture = {0};
-        if (!code.context || !code.retain || json_type > image->type_count ||
+        if (json_type > image->type_count ||
             image->types[json_type - 1].variant_count != XR_XIR_JSON_ARM_COUNT ||
             !xrt_value_image_json_scalar_shape(image, json_type - 1) ||
             xrt_value_plan_view(json_plan, &capture) != XRT_MANAGED_OK ||
@@ -301,7 +301,7 @@ XR_FUNCDEF XrtManagedStatus xrt_value_image_bind(XrtBillingOwner *billing, const
     XrtManagedLease code, XrtValueImagePlans **output) {
     return image_bind(billing, image, code, 0, NULL, output);
 }
-XR_FUNCDEF XrtManagedStatus xrt_value_image_bind_json_capture(XrtBillingOwner *billing,
+XR_FUNCDEF XrtManagedStatus xrt_value_image_bind_owned_json(XrtBillingOwner *billing,
     const XrtValueImage *image, XrtManagedLease code, uint32_t type, const XrtValuePlan *capture,
     XrtValueImagePlans **output) {
     if (!type || !capture) return XRT_MANAGED_ARGUMENT;

@@ -1238,7 +1238,7 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
         XrtBillingOwner *billing = NULL;
         XrtManagedStatus status = xrt_native_values_prepare(&execution->values, &billing);
         if (status == XRT_MANAGED_OK)
-            status = xrt_value_image_bind_json_capture(billing, image,
+            status = xrt_value_image_bind_owned_json(billing, image,
                 (XrtManagedLease){execution->code_lease.owner, execution->code_lease.retain,
                     execution->code_lease.release}, request->json_capture_type,
                 request->json_capture_plan, &execution->stack.plans);

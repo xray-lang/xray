@@ -17,9 +17,11 @@
 } while (0)
 
 extern XrtExecutionStatus xray_lir_take_json(XrtValueRoot *, XrtExecutionFailure *, XrtNativeJsonHostValue **);
-extern bool xray_lir_matches_json(const XrtNativeJsonHostValue *);
+extern XrtExecutionStatus xray_lir_receive_json(XrtValueRoot *, XrtExecutionFailure *,
+    const XrtNativeJsonHostValue *, int64_t *);
 extern XrtExecutionStatus xray_lir_take_other_json(XrtValueRoot *, XrtExecutionFailure *, XrtNativeJsonHostValue **);
-extern bool xray_lir_matches_other_json(const XrtNativeJsonHostValue *);
+extern XrtExecutionStatus xray_lir_receive_other_json(XrtValueRoot *, XrtExecutionFailure *,
+    const XrtNativeJsonHostValue *, int64_t *);
 
 typedef struct Message {
     char bytes[96];
@@ -45,11 +47,27 @@ int main(void) {
     xrt_billing_owner_drop(empty);
     CHECK(xray_lir_take_json(&producer, &failure, &value) == XRT_EXECUTION_COMPLETED);
     CHECK(value && !failure.kind && xrt_value_root_empty(&producer));
-    CHECK(xrt_billing_owner_stats(billing).blocks > baseline.blocks);
-    CHECK(xray_lir_matches_json(value) && !xray_lir_matches_other_json(value));
+    XrtBillingStats held = xrt_billing_owner_stats(billing);
+    CHECK(held.blocks > baseline.blocks);
     CHECK(xray_lir_take_json(&producer, &failure, &value) == XRT_EXECUTION_INVALID && !failure.kind);
+    XrtValueRoot consumer = {0};
+    int64_t number = -1;
+    CHECK(xray_lir_receive_other_json(&consumer, &failure, value, &number) == XRT_EXECUTION_INVALID);
+    CHECK(number == -1 && !failure.kind && xrt_value_root_empty(&consumer));
+    XrtValueRoot limited = {.byte_limit=1};
+    CHECK(xray_lir_receive_json(&limited, &failure, value, &number) == XRT_EXECUTION_FAILURE);
+    CHECK(number == -1 && xrt_value_root_empty(&limited) && failure.kind == XRT_FAILURE_VALUE &&
+        failure.detail.value.status == XR_XIR_VALUE_MEMORY_LIMIT);
+    xrt_execution_failure_drop(&failure);
+    for (size_t i = 0; i < 2; ++i) {
+        number = -1;
+        CHECK(xray_lir_receive_json(&consumer, &failure, value, &number) == XRT_EXECUTION_COMPLETED);
+        CHECK(number == 719 && !failure.kind && xrt_value_root_empty(&consumer));
+        XrtBillingStats returned = xrt_billing_owner_stats(billing);
+        CHECK(returned.bytes == held.bytes && returned.blocks == held.blocks);
+    }
     xrt_native_json_host_drop(&value);
-    CHECK(!value && !xray_lir_matches_json(value));
+    CHECK(!value && xray_lir_receive_json(&consumer, &failure, value, &number) == XRT_EXECUTION_INVALID);
     XrtBillingStats retired = xrt_billing_owner_stats(billing);
     CHECK(retired.bytes == baseline.bytes && retired.blocks == baseline.blocks);
     xrt_billing_owner_drop(billing);

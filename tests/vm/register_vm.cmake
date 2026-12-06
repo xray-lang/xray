@@ -130,7 +130,7 @@ add_custom_command(OUTPUT "${lir_native_json_value}" "${lir_native_json_panic}"
     DEPENDS test_lir_bytecode_source ${XRAY_STDLIB_METADATA_SOURCES}
     VERBATIM)
 set_source_files_properties("${lir_native_json_panic}" PROPERTIES COMPILE_DEFINITIONS
-    "xrt_standalone_source_map=xrt_alternate_source_map;xray_lir_take_json=xray_lir_take_other_json;xray_lir_matches_json=xray_lir_matches_other_json")
+    "xrt_standalone_source_map=xrt_alternate_source_map;xray_lir_take_json=xray_lir_take_other_json;xray_lir_receive_json=xray_lir_receive_other_json")
 add_executable(test_lir_native_json_result
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_lir_native_json_host.c
     "${lir_native_json_value}" "${lir_native_json_panic}")

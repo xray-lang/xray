@@ -62,6 +62,7 @@ typedef struct LirC {
     const XrLirCRequest *request;
     const XrLirFunction *test_actions;
     uint32_t test_action_count;
+    const XrLirFunction *json_host_reader;
     const char *export_symbol;
     XrLirCDiagnostic *diagnostic;
     XrLirCStatus status;
@@ -1045,6 +1046,7 @@ static void c_admit(LirC *c) {
         return;
     c->seen = seen;
     c_visit(c, c->request->entry.id);
+    if (c->json_host_reader) c_visit(c, c->json_host_reader->id);
     for (uint32_t i = 0; i < c->test_action_count; ++i)
         c_visit(c, c->test_actions[i].id);
     for (uint32_t cursor = 0; cursor < c->closure_count && c->status == XR_LIR_C_OK; ++cursor) {
@@ -2884,11 +2886,11 @@ typedef enum LirCRootKind { LIR_C_ENTRY, LIR_C_STANDALONE, LIR_C_HOSTED, LIR_C_J
 
 static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *output,
     XrLirCDiagnostic *diagnostic, LirCRootKind root_kind, const XrLirFunction *actions, uint32_t action_count,
-    const char *export_symbol) {
+    const char *export_symbol, const XrLirFunction *json_host_reader) {
     if (diagnostic)
         *diagnostic = (XrLirCDiagnostic) {0};
     LirC c = {.request = request, .diagnostic = diagnostic, .test_actions = actions,
-        .test_action_count = action_count, .export_symbol = export_symbol,
+        .test_action_count = action_count, .export_symbol = export_symbol, .json_host_reader = json_host_reader,
         .runtime = root_kind == LIR_C_HOSTED || root_kind == LIR_C_JSON_HOST_RESULT,
         .json_host_result = root_kind == LIR_C_JSON_HOST_RESULT};
     if (export_symbol && !c_export_symbol_valid(export_symbol)) {
@@ -2952,6 +2954,18 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
             !xr_lir_sum_variants(request->module, entry.result, &fields, &field_count, &variants, &variant_count) ||
             variant_count != XR_XIR_JSON_ARM_COUNT) {
             c_error(&c, XR_LIR_C_UNSUPPORTED, "private host result requires an exact no-argument JSON root");
+            return c.status;
+        }
+        XrLirFunctionView reader;
+        XrLirClosureTarget closure;
+        if (xr_lir_function_view(request->module, *json_host_reader, &reader) != XR_LIR_OK ||
+            reader.kind != XR_LIR_FUNCTION_DEFINITION || reader.initializer_module || reader.cleanup_owner ||
+            reader.error || reader.parameter_count != 1 || reader.parameter_types[0] != entry.result ||
+            reader.result != XR_LIR_I64 || xr_lir_function_consumes(&reader, 0) ||
+            xr_lir_closure_target_view(request->module, *json_host_reader, &closure) != XR_LIR_OK ||
+            closure.callable || closure.capture_count || closure.state_capture ||
+            request->module->functions[json_host_reader->id - 1].test_error_boundary) {
+            c_error(&c, XR_LIR_C_UNSUPPORTED, "private host reader requires one read-only JSON formal and an i64 result");
             return c.status;
         }
     }
@@ -3099,22 +3113,22 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
 
 XR_FUNC XrLirCStatus xr_lir_emit_c(const XrLirCRequest *request, XrLirCOutput *output,
     XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, NULL, 0, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, NULL, 0, NULL, NULL);
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_standalone(const XrLirCRequest *request, XrLirCOutput *output,
     XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, LIR_C_STANDALONE, NULL, 0, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_STANDALONE, NULL, 0, NULL, NULL);
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_hosted(const XrLirCRequest *request, XrLirCOutput *output,
     XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, LIR_C_HOSTED, NULL, 0, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_HOSTED, NULL, 0, NULL, NULL);
 }
 
-XR_FUNC XrLirCStatus xr_lir_emit_c_json_host_result(const XrLirCRequest *request,
+XR_FUNC XrLirCStatus xr_lir_emit_c_json_host(const XrLirCRequest *request, XrLirFunction reader,
     XrLirCOutput *output, XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, LIR_C_JSON_HOST_RESULT, NULL, 0, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_JSON_HOST_RESULT, NULL, 0, NULL, &reader);
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_test_session(const XrLirCRequest *request,
@@ -3125,10 +3139,10 @@ XR_FUNC XrLirCStatus xr_lir_emit_c_test_session(const XrLirCRequest *request,
         c_error(&c, XR_LIR_C_BAD_ARGUMENT, "test session requires an action");
         return c.status;
     }
-    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, actions, count, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, actions, count, NULL, NULL);
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_scalar_export(const XrLirCRequest *request,
     const char *symbol, XrLirCOutput *output, XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, NULL, 0, symbol ? symbol : "");
+    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, NULL, 0, symbol ? symbol : "", NULL);
 }

@@ -649,6 +649,22 @@ static void c_values_json_host_result(LirC *c) {
         c_error(c, XR_LIR_C_INVALID_LIR, "native JSON root lost its exact result plan");
         return;
     }
+    const XrLirFunction receiver = *c->json_host_reader;
+    XrLirFunctionView reader;
+    const XrLirValueHomes *receiver_homes = c->value_homes[receiver.id - 1];
+    if (!receiver_homes || xr_lir_function_view(c->request->module, receiver, &reader) != XR_LIR_OK ||
+        !reader.parameters[0] || reader.parameters[0] > receiver_homes->value_count) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "native JSON reader lost its receiving formal");
+        return;
+    }
+    const XrLirValueHome *formal = &receiver_homes->values[reader.parameters[0]];
+    if (formal->type != homes->result_type || formal->parameter != 1 || formal->value_home ||
+        formal->temporary_value_home || formal->borrow_source ||
+        formal->offset != SIZE_MAX || formal->first_owner != SIZE_MAX || formal->owner_count ||
+        c_indirect_parameter(c, reader.parameter_types[0])) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "native JSON reader lost its exact borrow placement");
+        return;
+    }
     c_text(c, "static void xrl_invoke(const XrtNativeJsonHostLanding *landing) {\n    ");
     c_function_name(c, entry);
     c_format(c, "((XrlLanding_%" PRIu32 "){landing->frame, SIZE_MAX, SIZE_MAX, "
@@ -657,9 +673,14 @@ static void c_values_json_host_result(LirC *c) {
         "XrtNativeJsonHostValue **empty) {\n"
         "    return xrt_native_json_host_take(&xrt_standalone_source_map, &xrl_value_image, ");
     c_format(c, "UINT32_C(%" PRIu32 "), xrl_invoke, root, failure, empty);\n}\n", homes->result_type);
-    c_format(c, "bool xray_lir_matches_json(const XrtNativeJsonHostValue *value) {\n"
-        "    return xrt_native_json_host_matches(value, &xrl_value_image, UINT32_C(%" PRIu32 "));\n}\n",
-        homes->result_type);
+    c_format(c, "static int64_t xrl_read_json(const void *bytes) {\n    %s value;\n"
+        "    memcpy(&value, bytes, sizeof(value));\n    return ", c_type(c, reader.parameter_types[0]));
+    c_function_name(c, receiver.id);
+    c_text(c, "(value);\n}\n");
+    c_text(c, "XrtExecutionStatus xray_lir_receive_json(XrtValueRoot *root, XrtExecutionFailure *failure, "
+        "const XrtNativeJsonHostValue *value, int64_t *output) {\n"
+        "    return xrt_native_json_host_receive(&xrt_standalone_source_map, &xrl_value_image, ");
+    c_format(c, "UINT32_C(%" PRIu32 "), xrl_read_json, root, failure, value, output);\n}\n", homes->result_type);
 }
 /* A borrowed literal reads the execution's String through a local that
  * the first executed definition in this call fills, so it needs no Frame;
