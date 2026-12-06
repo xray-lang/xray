@@ -2070,8 +2070,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         if (indirect || compact_child) {
             if (c->task_live) ++c->task_pc;
             /* A stored callable reports a pending step beside its value. */
-            const char *slow = indirect ? "got.slow" : "cold.slow";
-            c_text(c, indirect ? "    { XrlColdStep cold;\n      XrlStepValue got = " :
+            const char *slow = indirect ? "XRL_STEP_SLOW(got, cold)" : "cold.slow";
+            c_text(c, indirect ? "    { XrlColdStep cold; XRL_STEP_ARM(cold);\n      XrlStepValue got = " :
                 "    { XrlColdStep cold; cold.slow = false;\n      int64_t value = ");
             if (indirect) c_callable_invocation(c, v, site, true);
             else {
@@ -2082,7 +2082,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                     c_value(c, v->operands[p]);
                 }
             }
-            c_text(c, indirect ? ");\n      int64_t value = got.value;\n" : ");\n");
+            c_text(c, indirect ? ");\n      int64_t value = XRL_STEP_VALUE(got);\n" : ");\n");
             if (!c->task_live) {
                 if (forward) c_format(c, "      if (%s) return cold.step;\n"
                     "      return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE, .value=value}};\n", slow);
@@ -2603,9 +2603,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
             "const XrtValueImage *, uint32_t, const void *, uint32_t);\n\n");
     c_constructed_types(c);
     c_values_landing_types(c);
-    if (c->step_callables || c->compact_steps)
-        c_text(c, "typedef struct { XrtTaskStep step; bool slow; } XrlColdStep;\n"
-            "typedef struct { int64_t value; uintptr_t slow; } XrlStepValue;\n");
+    if (c->step_callables || c->compact_steps) c_step_value_types(c);
     c_task_split_mark(c);
     if (c->step_callables || c->task_splits) c_step_body_macro(c);
     c_callable_types(c);

@@ -376,6 +376,8 @@ IdContinue ::= IdStart | '0'..'9'
 | `copy` | 位置的显式复制表达式（§2.14） |
 | `nosuspend` | 函数类型的无挂起承诺前缀 |
 | `override` | 类实例方法的显式覆写标记 |
+| `pinned` | extern 函数与函数类型的钉住线程前缀，以及 `go(pinned)` 选项（§10.2） |
+| `provide` | 语句开头绑定 `TaskLocal` 值的 `provide k = v { ... }`（§10.13） |
 <!-- /xr-source -->
 
 不在 lexer 关键字表中，由 parser 按位置识别。**可以**作为普通标识符使用：
@@ -1457,6 +1459,8 @@ var f: Mapper2<i64, string> = (n) => string(n)
 **函数类型语法**：函数类型以 `fn` 引导，写作 `fn(T1, T2) -> R`；参数可带 `ref` / `move` mode（如 `fn(ref i64) -> i64`）。返回 `unit` 时省略箭头段，写作 `fn(T)` / `fn()`——类型位置**不允许**显式写 `-> ()`。这与函数声明位有意不对称：声明位 `fn f() -> ()` 与 `fn f()` 都合法（§5.2），而类型出现在参数、泛型实参、容器元素等密集内联位置，只保留一种拼写。类型位置的裸 `(` 只表示元组或分组括号，与表达式侧和 §2.7 一致——出现逗号才是元组，`(T)` 是分组；因此可空函数类型直接写作 `(fn() -> i64)?`。`CFn<...>` 内同样使用 `fn` 拼写（`CFn<fn(A, B) -> R>`，见 §3.12）。
 
 函数类型允许可选的上下文前缀 `nosuspend fn(T1, T2) throws(E) -> R`。可逃逸参数和存储位置上的无前缀书写类型默认可能挂起。不逃逸函数参数在调用点代入实参的挂起性。`nosuspend` 在函数类型以及 §5.2.11 所列声明中紧接 `fn` 之前识别，其它位置仍可作普通名字；它不越过未分组的语句换行。该保证属于同一个 callable 类型身份，与 `throws(E)` 独立，并由别名替换、可空及嵌套类型、格式化和接收后的复验保留。直接处于该期望类型的函数字面量按此保证检查，未知或可能挂起的调用拒绝；已经构造的普通函数值不能根据其函数体被隐式强化。限定类型可放宽到普通 callable，反向需要已有真实承诺。
+
+函数类型还可带上下文前缀 `pinned`，如 `pinned fn() -> T`：调用它需要钉住的线程，只能在钉住线程的任务、根任务或 `go(main)` 任务中调用（§10.2）。`pinned` 与 `nosuspend` 各至多写一次，顺序不限。`pinned` 函数值只能转换为同样要求钉住线程的函数类型；`CFn` 回调不能要求钉住的线程。
 
 **函数参数的调用期限**
 
@@ -3448,6 +3452,8 @@ try main()
 `extern "C"` 函数与 `CFn` 回调必须不抛业务错误。导出给 C 的 Xray 函数也必须不抛错；需要跨边界报告失败时，先在 Xray 包装函数中捕获错误并转换为 C 状态码。
 
 在提供阻塞补位的 hosted 执行中，标注 `blocks` 的外部调用在进入时立即请求补位，受运行时的线程上限和背压约束。省略该修饰时，运行时将调用视为可能阻塞，达到 C6 的阻塞阈值时请求补位。调用返回后在原线程继续执行。调用本身的挂起和取消语义见 §16.4。
+
+外部函数可在 `fn` 前写 `pinned`（如 `pinned safe fn glClear(mask: u32)`），表示它把状态存在调用者所在的线程上：只能从钉住线程的任务、根任务或 `go(main)` 任务调用，在其它任务中调用是编译错误，诊断给出调用链（§10.2）。
 
 `extern "C"` 块只声明共享 C ABI 的外部**函数符号**。外部函数没有 Xray 函数体，调用点必须显式写在 `unsafe { }` 内：
 
@@ -5845,7 +5851,7 @@ xray 的并发是**协程 (goroutine 风格) + Channel + 强静态约束**。设
 | 并行 | 协程可能在多个 OS 线程上并行运行（M:N），也可能在两个挂起点之间换到另一个线程；程序不得依赖单线程执行顺序 |
 | 栈模型 | 无栈：只有可能挂起的函数保存跨挂起点存活的状态，其余函数按普通调用执行；不能跨 C 回调挂起，`CFn` 回调必须是 `nosuspend`（§2.8） |
 
-未加 `nosuspend` 前缀的函数类型默认可能挂起（§2.8）。不含挂起点的长循环不会把 CPU 让给同一线程上的其他协程，也不响应取消；需要时调用 `Task.yieldNow()` 或检查 `Task.isCancelled()`（§10.4、§10.10）。worker 线程数、帧布局和创建开销属于实现，本规范不作承诺。
+未加 `nosuspend` 前缀的函数类型默认可能挂起（§2.8）。不含挂起点的长循环不会把 CPU 让给同一线程上的其他协程，也不响应取消；需要时调用 `Task.yieldNow()` 或检查 `Task.isCancelled()`（§10.4、§10.10）。多个 worker 时，一个长计算占住 worker 而其它任务在等待，运行时可以另开线程运行它们（§16.4），程序不得依赖这一点。worker 线程数、帧布局和创建开销属于实现，本规范不作承诺。
 
 经接口值或可覆写方法的调用使用执行模型的候选集推导挂起。没有 `nosuspend fn` 源码承诺而候选不闭合时，按可能挂起处理。接口要求或 class 方法声明承诺时，见证和覆写都在自己的定义处证明不挂起，经承诺的调用不挂起。若实现可能来自声明所在包之外，`nosuspend` 上下文只能经带此承诺的要求或方法派发。[执行模型 §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2)
 
@@ -5912,6 +5918,35 @@ var task = go fn(x: i64) -> i64 {
 - 协程内**未捕获**异常存在 `Task` 中，由 `await` 时重抛。
 - 参数、拥有式捕获和结果均按真实类型检查 Sendable；普通泛型在定义处按约束检查，Checked 特化后复验。可复制值按声明保留逻辑副本，复制在 class 与同步身份边界停止；Array 的资格由全部元素决定，const、COW、引用计数或单 worker 不额外授予 Sendable。借用 ref、Slice/MutSlice、Cell 与非 Sendable 值不能跨此边界。不可复制且 Sendable 的资源仅可按消费参数转移，不进入普通可复制捕获或 Task 结果。
 - 普通外层 `var` 禁止被 `go` 闭包捕获，读和写都一样；这条规则不依赖协程数量或调度时序。多个协程的共享可变状态必须通过 `Channel`、`Atomic` 或 `sync` 的受审计句柄传递，直接捕获修改时报编译错误。
+
+**没有观察者的失败**：作为语句的 `go f()` 丢弃句柄。`E` 不是 `Never` 时这是编译错误 `E0705`，因为业务错误没有观察者；应绑定句柄后等待、在 `scope` 中启动，或写 `_ = go f()` 显式放弃。观察指 `await`、`awaitResult()`，或 `poll()` 返回了终态；取消不是失败，不报告。
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-015 -->
+```xray @error=E0705
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn main() {
+    go fail()    // error: E0705
+}
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-016 -->
+```xray @check
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn main() throws(Failure) {
+    const task = go fail()
+    try await task
+    try scope { go fail() }
+    _ = go fail()
+}
+```
+<!-- /xr-source -->
+
+- 句柄已释放、从未被观察的任务以业务错误结束时，运行时在标准错误上报告 `[Unobserved Error]` 与任务的启动位置，程序照常继续。
+- 句柄已释放、也不是 `scope` 成员的任务以 panic 结束时，运行时报告 `[Unobserved Panic]` 与 panic 位置，并像根任务里未捕获的 panic 一样以失败状态结束程序（§8.2.4）。
 
 ### 10.3 `await` — 等待结果
 
@@ -6312,6 +6347,43 @@ for (i in 0..1000) {
 runtime capability 只从 executable entry、manifest C export 等最终 artifact roots 传播。不可达的 `go` / `await` / Channel helper 不会迫使产物链接 scheduler、timer、netpoll 或 hosted runtime。
 
 Hosted target 按 verified entry plan 选择 NONE / SINGLE / MULTI scheduler。Freestanding target 若可达代码只需要 core，则保持零 coroutine runtime；若需要 task、frame、submit、park/wake、timer、interrupt completion 或 executor pump，target manifest 必须提供版本化 provider ABI 及所需 hooks，缺失能力在生成或链接前硬失败。provider 是 target/build 契约，不引入 `async main`、`static main` 或 freestanding 专用源语言关键字。
+### 10.13 `TaskLocal` — 任务局部值
+
+请求 ID、追踪 span、日志字段这类值要穿过整条调用链和派生的子任务，又不宜加在每个函数的参数上。`TaskLocal<T>` 跟着任务走：
+
+<!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-08 -->
+```ebnf
+ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
+             // provide is recognized only at the start of a statement, before a name and '='.
+ProvideBinding ::= Identifier '=' Expression
+```
+<!-- /xr-source -->
+
+- **声明**：`TaskLocal<T>(默认值)` 以 `const` 命名，`T` 须是 Sendable。
+- **绑定**：`provide k = v, k2 = v2 { … }` 是唯一写法。`provide` 是上下文关键字，只在语句开头、后跟名字与 `=` 时识别；左边必须是 `TaskLocal<T>` 的 `const` 绑定，右边类型为 `T`。块内的调用与块内启动的任务读到这些值；离开块（包括展开）时恢复外层的值，嵌套的 `provide` 只影响内层块。
+- **读取**：`k.get()`，没有绑定时得到默认值。绑定不可修改，没有 `set`；按请求累计的可变状态，绑定一个可变的 Sendable 对象。
+- **继承**：`go`（含各选项）与 `scope` 成员在启动时复制当前绑定；之后父任务重新绑定不影响已经启动的子任务。
+- `sys.ThreadLocal` 跟着线程走，用于 `sys.Thread` 与运行时组件；跟着任务走的上下文用 `TaskLocal`。
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
+```xray @run
+const trace = TaskLocal<i64>(7)
+fn report(out: Sender<i64>) { out.send(trace.get()) }
+fn main() {
+    const (tx, rx) = Channel<i64>(1)
+    provide trace = 10 {
+        go report(tx)
+    }
+    print(trace.get())
+    print(match (rx.recv()) { Recv.Value { value: n } => n, _ => -1 })
+}
+main()
+```
+```output
+7
+10
+```
+<!-- /xr-source -->
 
 ---
 
@@ -7351,9 +7423,10 @@ L0 在特化后判定类型是否可能成环，L1 允许通过 `weak` 显式断
 - **并行**：协程可能在多个 OS 线程上并行运行，并可能在两个挂起点之间换到另一个线程；§16.9 的边 12 保证迁移前后的顺序。
 - **协作式**：只在挂起点切换，不强制抢占；不含挂起点的循环会一直占用当前线程，也不响应取消（§10.1、§10.4）。
 - **让出**：运行时可以在任何挂起点让出，包括本可立即完成的 Channel、I/O 与计时器操作；一个任务连续执行大量这类操作时，会暂时让给其它任务。
-- **阻塞调用**：在 hosted 目标上，调用会阻塞 OS 线程的外部 C 函数或阻塞式系统调用时，同一线程上排队的其它协程转到别的线程继续运行。阻塞调用本身不是挂起点，期间不响应取消。freestanding 目标不提供这项保证。
+- **阻塞调用**：在 hosted 目标上，调用会阻塞 OS 线程的外部 C 函数或阻塞式系统调用时，同一线程上排队的其它协程转到别的线程继续运行。阻塞调用本身不是挂起点，期间不响应取消。为阻塞调用另开的线程有上限：达到上限时其它任务排队等待，持续得不到线程时程序以 `E0704` 结束，并列出正在阻塞的调用。调用返回后，任务在原线程上继续运行。freestanding 目标不提供这项保证。
+- **长计算**：多个 worker 时，一个不让出的计算长时间占住 worker 而其它任务在等待，运行时可以另开线程运行这些任务。这只缓解等待：长计算本身仍不让出、不响应取消，程序不得依赖这项行为。
 - **公平性**：调度顺序不暴露用户级优先级；程序不得依赖任务的启动顺序或完成顺序。
-- **栈**：只有可能挂起的函数保存跨挂起点的状态；不挂起的调用使用普通调用栈，深递归受普通栈容量限制。
+- **栈**：只有可能挂起的函数保存跨挂起点的状态；不挂起的调用使用普通调用栈，深递归受其容量限制。hosted 目标上每个任务的普通调用至少有 8 MiB 栈；Linux 的主线程跟随系统栈限制，低于 8 MiB 时启动打印警告。栈溢出打印 `stack overflow` 诊断与调用栈，然后以失败状态结束程序；它不展开，不能被 `catch panic` 捕获。freestanding 目标的栈由目标清单给出。
 
 ### 16.5 进程级全局访问
 
@@ -8859,6 +8932,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0702` | `XR_ERR_CORO_CHANNEL_CLOSED` | channel 已关闭 |
 | `E0703` | `XR_ERR_CORO_LIMIT_EXCEEDED` | coroutine 限额超出 |
 | `E0704` | `XR_ERR_CORO_BLOCKING_EXHAUSTED` | 阻塞调用线程上限耗尽 |
+| `E0705` | `XR_ERR_CORO_DISCARDED_ERROR` | `go` 语句丢弃了 `E` 不是 `Never` 的任务，业务错误没有观察者 |
 
 ### 18.5 语法引导与内部错误
 
@@ -8935,7 +9009,8 @@ PrimaryType ::= FFIPointerType | CFunctionType | NamedType | FunctionType | Tupl
 FFIPointerType ::= ('Ptr' | 'MutPtr') '<' Type '>'
 CFunctionType ::= 'CFn' '<' FunctionType '>'
 NamedType   ::= QualifiedIdent TypeArgs?
-FunctionType ::= 'nosuspend'? 'fn' '(' FunctionTypeParams? ')' ThrowsClause? ReturnType?
+FunctionType ::= ('nosuspend' | 'pinned')* 'fn' '(' FunctionTypeParams? ')' ThrowsClause? ReturnType?
+             // Each prefix is written at most once, in either order.
 FunctionTypeParams ::= ParamType (',' ParamType)* ','?
                      | (ParamType ',')* '...' Type ','?
 TupleType   ::= '(' Type (',' Type)+ ')'
@@ -9087,6 +9162,7 @@ Statement ::= ExprStmt
            |  ScopeStmt
            |  TryScopeStmt
            |  SelectStmt
+           |  ProvideStmt
            |  ReturnStmt
            |  BreakStmt
            |  ContinueStmt
@@ -9137,6 +9213,9 @@ ClosedArm  ::= 'closed' Expression '=>' Block
 TimeoutArm ::= 'after' Expression '=>' Block
 DefaultArm ::= '_' '=>' Block
 YieldStmt ::= 'yield' Expression
+ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
+             // provide is recognized only at the start of a statement, before a name and '='.
+ProvideBinding ::= Identifier '=' Expression
 ```
 <!-- /xr-source -->
 
@@ -9154,7 +9233,7 @@ DeclarationPattern ::= Identifier
 FnDecl ::= AttrList? Visibility? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
            // The nosuspend modifier is allowed on module-level declarations.
 ExternBlock ::= 'extern' '"C"' '{' ExternFnDecl+ '}'
-ExternFnDecl ::= Visibility? 'fn' Identifier '(' ParamList? ')' ReturnType? ';'?
+ExternFnDecl ::= Visibility? 'pinned'? 'fn' Identifier '(' ParamList? ')' ReturnType? ';'?
 ParamList ::= Param (',' Param)* ','?
 Param     ::= Identifier ':' ParamType ('=' Expression)?
            |  '...' Identifier ':' Type

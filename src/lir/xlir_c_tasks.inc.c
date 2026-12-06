@@ -318,6 +318,29 @@ static void c_task_split_mark(LirC *c) {
     c->function = current;
 }
 
+/* A stored callable returns its value beside a pending flag. The x64
+ * Windows convention returns a two-word struct through memory, so there the
+ * flag goes in the caller's cold record and the value comes back alone in a
+ * register. */
+static void c_step_value_types(LirC *c) {
+    c_text(c, "typedef struct { XrtTaskStep step; bool slow; } XrlColdStep;\n"
+        "#if defined(_WIN64) && (defined(_M_X64) || defined(__x86_64__))\n"
+        "typedef int64_t XrlStepValue;\n"
+        "#define XRL_STEP_READY(value) ((XrlStepValue)(value))\n"
+        "#define XRL_STEP_PENDING(cold) ((cold)->slow = true, (XrlStepValue)0)\n"
+        "#define XRL_STEP_ARM(cold) ((cold).slow = false)\n"
+        "#define XRL_STEP_VALUE(got) (got)\n"
+        "#define XRL_STEP_SLOW(got, cold) ((cold).slow)\n"
+        "#else\n"
+        "typedef struct { int64_t value; uintptr_t slow; } XrlStepValue;\n"
+        "#define XRL_STEP_READY(value) ((XrlStepValue){(value), 0})\n"
+        "#define XRL_STEP_PENDING(cold) ((XrlStepValue){0, 1})\n"
+        "#define XRL_STEP_ARM(cold) ((void)0)\n"
+        "#define XRL_STEP_VALUE(got) ((got).value)\n"
+        "#define XRL_STEP_SLOW(got, cold) ((got).slow)\n"
+        "#endif\n");
+}
+
 /* Inline step bodies are forced where the host compiler allows it. */
 static void c_step_body_macro(LirC *c) {
     c_text(c, "#if defined(_MSC_VER)\n#define XRL_STEP_BODY static __forceinline\n"

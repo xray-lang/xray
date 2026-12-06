@@ -254,6 +254,10 @@
 #define XR_ERR_CORO_CHANNEL_CLOSED 702
 #define XR_ERR_CORO_LIMIT_EXCEEDED 703
 #define XR_ERR_CORO_BLOCKING_EXHAUSTED 704
+/* A `go` statement dropped the handle of a task whose error type is not
+ * Never, so the error could reach no observer. Binding and awaiting it,
+ * starting it in a scope, or writing `_ = go` answers for the error. */
+#define XR_ERR_CORO_DISCARDED_ERROR 705
 
 /* ---- Removed-syntax errors (E08xx) ---- */
 #define XR_ERR_SYN_RETURN_MULTI_REMOVED 801

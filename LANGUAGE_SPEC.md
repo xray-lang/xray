@@ -375,6 +375,8 @@ Writing `unknown` in a type annotation is rejected by the parser; it is not a le
 | `copy` | Explicit copy expression on a place (§2.14) |
 | `nosuspend` | Non-suspending function type prefix |
 | `override` | Explicit override marker on an instance method |
+| `pinned` | pinned-thread prefix on extern functions and function types, and the `go(pinned)` option (§10.2) |
+| `provide` | `provide k = v { ... }` at the start of a statement binds `TaskLocal` values (§10.13) |
 <!-- /xr-source -->
 
 These are not in the lexer keyword table; the parser recognizes them by position. They **may** be used as ordinary identifiers:
@@ -1485,6 +1487,8 @@ a nullable function type is written directly as `(fn() -> i64)?`. `CFn<...>`
 uses the same `fn` spelling (`CFn<fn(A, B) -> R>`, see §3.12).
 
 A function type may carry the contextual prefix `nosuspend fn(T1, T2) throws(E) -> R`. Written types on escaping parameters and storage positions may suspend without the prefix. Non-escaping function parameters substitute the actual argument suspension at each call. `nosuspend` is recognized immediately before `fn` in a function type and in the declarations listed in §5.2.11, without crossing an ungrouped statement line boundary. It remains an ordinary name elsewhere. The guarantee belongs to the same callable type identity, independently of `throws(E)`, and survives alias substitution, nullable and nested types, formatting and receiving revalidation. A function literal directly checked against this expected type must prove the guarantee; unknown or potentially suspending calls reject. An already constructed ordinary function value cannot be implicitly strengthened from its body. A restricted callable may weaken to an ordinary one; the reverse requires an actual existing promise.
+
+A function type may also carry the contextual prefix `pinned`, as in `pinned fn() -> T`: calling it requires a pinned thread, so it may be called only from a task pinned to a thread, the root task, or a `go(main)` task (§10.2). `pinned` and `nosuspend` may each be written at most once, in either order. A `pinned` function value converts only to a function type that also requires a pinned thread; a `CFn` callback cannot require a pinned thread.
 
 **Function parameter invocation lifetime**
 
@@ -3478,6 +3482,8 @@ try main()
 `extern "C"` functions and `CFn` callbacks must not throw business errors. A Xray function exported to C must also be non-throwing. To report failure across the boundary, catch it in a Xray wrapper and convert it to a C status code.
 
 In hosted executions that provide blocking compensation, a foreign call marked `blocks` requests compensation on entry, subject to the runtime's thread limits and backpressure. With the modifier omitted, the runtime treats the call as potentially blocking and requests compensation at the C6 blocking threshold. Execution continues on the original thread when the call returns. See §16.4 for suspension and cancellation during the call.
+
+A foreign function may write `pinned` before `fn` (for example `pinned safe fn glClear(mask: u32)`) to say that it keeps state on the calling thread: it may be called only from a task pinned to a thread, the root task, or a `go(main)` task, and calling it from another task is a compile error whose diagnostic gives the call chain (§10.2).
 
 An `extern "C"` block declares external **function symbols** that share the C ABI. External functions have no Xray body, and calls must appear explicitly inside `unsafe { }`:
 
@@ -5894,7 +5900,7 @@ xray's concurrency model is **goroutine-style coroutines + channels + strong sta
 | Parallelism | Coroutines may run in parallel on several OS threads (M:N) and may move to another thread between two suspension points; programs must not rely on single-threaded ordering |
 | Stack model | Stackless: only functions that may suspend keep state that lives across a suspension point; every other function runs as an ordinary call. Suspension cannot cross a C callback, so `CFn` callbacks must be `nosuspend` (§2.8) |
 
-A function type without the `nosuspend` prefix may suspend (§2.8). A long loop without a suspension point neither yields the CPU to other coroutines on the same thread nor observes cancellation; call `Task.yieldNow()` or check `Task.isCancelled()` where needed (§10.4, §10.10). Worker thread counts, frame layout and creation cost are implementation properties that this specification does not promise.
+A function type without the `nosuspend` prefix may suspend (§2.8). A long loop without a suspension point neither yields the CPU to other coroutines on the same thread nor observes cancellation; call `Task.yieldNow()` or check `Task.isCancelled()` where needed (§10.4, §10.10). With several workers, when a long computation holds a worker while other tasks wait, the runtime may run them on an extra thread (§16.4); programs must not rely on this. Worker thread counts, frame layout and creation cost are implementation properties that this specification does not promise.
 
 Calls through interface values and overridable methods infer suspension from the execution model's candidate set. An open set without a source `nosuspend fn` promise may suspend. A promised interface requirement or class method requires each witness or override to prove non-suspension at its own definition. Calls through that promise do not suspend. When implementations may come from outside the declaring package, a `nosuspend` context can dispatch only through a requirement or method with that promise. [Execution model §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2)
 
@@ -5961,6 +5967,35 @@ var task = go fn(x: i64) -> i64 {
 - Uncaught exceptions are stored in the `Task` and rethrown when `await` is called.
 - Arguments, owned captures and results must satisfy Sendable by their actual types. Ordinary generics are checked by constraints at the definition and reverified after Checked specialization. Copyable values retain declared logical copies, stopping at class and synchronization identities. Array qualification depends on every element; const, COW, reference counts and a single worker grant no additional Sendable authority. Ref, Slice/MutSlice, Cell and non-Sendable values cannot cross this boundary. Noncopyable Sendable resources transfer only through consuming parameters and do not enter ordinary copyable captures or Task results.
 - An ordinary outer `var` may never be captured by a `go` closure, for either reads or writes. This rule does not depend on coroutine count or scheduling. Mutable state shared across coroutines must flow through audited `Channel`, `Atomic`, or `sync` handles; direct captured mutation is a compile error.
+
+**Failures with no observer**: `go f()` written as a statement drops its handle. When `E` is not `Never` this is compile error `E0705`, because the business error would have no observer; bind the handle and await it, start the task in a `scope`, or write `_ = go f()` to abandon it explicitly. Observing means `await`, `awaitResult()`, or a `poll()` that returned a terminal state; cancellation is not a failure and is not reported.
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-015 -->
+```xray @error=E0705
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn main() {
+    go fail()    // error: E0705
+}
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-016 -->
+```xray @check
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn main() throws(Failure) {
+    const task = go fail()
+    try await task
+    try scope { go fail() }
+    _ = go fail()
+}
+```
+<!-- /xr-source -->
+
+- When a task whose handle was released without being observed ends with a business error, the runtime reports `[Unobserved Error]` and the task's start location on standard error, and the program continues.
+- When a task whose handle was released and that is not a `scope` member ends with a panic, the runtime reports `[Unobserved Panic]` and the panic location, and ends the program with a failure status as an uncaught panic in the root task does (§8.2.4).
 
 ### 10.3 `await` — wait for a result
 
@@ -6361,6 +6396,43 @@ A program has one logical root task: the top-level code of its entry module. A f
 Runtime capabilities propagate only from final artifact roots such as the executable entry and manifest-selected C exports. An unreachable helper containing `go`, `await`, or Channel operations does not force the artifact to link a scheduler, timer, netpoll, or hosted runtime.
 
 A hosted target selects a NONE / SINGLE / MULTI scheduler from the verified entry plan. A freestanding target remains coroutine-runtime-free when reachable code needs only core. If reachable code needs task/frame allocation, submit, park/wake, timer, interrupt completion, or an executor pump, the target manifest must provide a versioned provider ABI and the required hooks; missing capabilities fail before generation or linking. The provider is a target/build contract and introduces no `async main`, `static main`, or freestanding-only source-language keyword.
+### 10.13 `TaskLocal` — task-local values
+
+Values such as a request ID, a tracing span or log fields must reach through a whole call chain and the tasks it starts, without becoming a parameter of every function. A `TaskLocal<T>` travels with the task:
+
+<!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-08 -->
+```ebnf
+ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
+             // provide is recognized only at the start of a statement, before a name and '='.
+ProvideBinding ::= Identifier '=' Expression
+```
+<!-- /xr-source -->
+
+- **Declaration**: `TaskLocal<T>(default)` is named by a `const`; `T` must be Sendable.
+- **Binding**: `provide k = v, k2 = v2 { … }` is the only form. `provide` is a contextual keyword recognized only at the start of a statement, before a name and `=`; the left side must be a `const` binding of a `TaskLocal<T>`, and the right side has type `T`. Calls inside the block and tasks started inside it read these values; leaving the block, including by unwinding, restores the outer values, and a nested `provide` affects only its inner block.
+- **Reading**: `k.get()` gives the default when no binding is in effect. Bindings cannot be modified and there is no `set`; for mutable per-request state, bind a mutable Sendable object.
+- **Inheritance**: `go` (with any options) and `scope` members copy the current bindings when they start; a later rebinding in the parent does not affect children already started.
+- `sys.ThreadLocal` travels with the thread and serves `sys.Thread` and runtime components; context that travels with the task uses `TaskLocal`.
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
+```xray @run
+const trace = TaskLocal<i64>(7)
+fn report(out: Sender<i64>) { out.send(trace.get()) }
+fn main() {
+    const (tx, rx) = Channel<i64>(1)
+    provide trace = 10 {
+        go report(tx)
+    }
+    print(trace.get())
+    print(match (rx.recv()) { Recv.Value { value: n } => n, _ => -1 })
+}
+main()
+```
+```output
+7
+10
+```
+<!-- /xr-source -->
 
 ---
 
@@ -7408,9 +7480,10 @@ Identity objects, intern caches and weak handles obey the same publication invar
 - **Parallelism**: coroutines may run in parallel on several OS threads and may move to another thread between two suspension points; edge 12 of §16.9 orders everything across such a move.
 - **Cooperative**: switches happen only at suspension points and nothing is preempted; a loop without a suspension point keeps its thread and does not observe cancellation (§10.1, §10.4).
 - **Yielding**: the runtime may yield at any suspension point, including Channel, I/O and timer operations that could complete immediately; a task that performs many such operations in a row is temporarily set aside for other tasks.
-- **Blocking calls**: on hosted targets, while an external C function or blocking system call blocks an OS thread, the other coroutines queued on that thread continue on another thread. The blocking call itself is not a suspension point and does not observe cancellation meanwhile. Freestanding targets do not provide this guarantee.
+- **Blocking calls**: on hosted targets, while an external C function or blocking system call blocks an OS thread, the other coroutines queued on that thread continue on another thread. The blocking call itself is not a suspension point and does not observe cancellation meanwhile. Threads opened for blocking calls have a limit: at the limit other tasks queue, and when they keep finding no thread the program ends with `E0704` and lists the blocking calls in flight. When the call returns, the task continues on the original thread. Freestanding targets do not provide this guarantee.
+- **Long computations**: with several workers, when a computation that does not yield holds a worker for a long time while other tasks wait, the runtime may run those tasks on an extra thread. This only relieves the wait: the computation itself still does not yield or observe cancellation, and programs must not rely on this behavior.
 - **Fairness**: scheduling order exposes no user-level priorities; programs must not rely on the order in which tasks start or finish.
-- **Stack**: only functions that may suspend keep state across a suspension point; non-suspending calls use the ordinary call stack, so deep recursion is bounded by ordinary stack capacity.
+- **Stack**: only functions that may suspend keep state across a suspension point; non-suspending calls use the ordinary call stack, so deep recursion is bounded by its capacity. On hosted targets every task's ordinary calls have at least 8 MiB of stack; the Linux main thread follows the system stack limit and warns at startup when that is below 8 MiB. A stack overflow prints a `stack overflow` diagnostic and the call stack, then ends the program with a failure status; it does not unwind and cannot be caught by `catch panic`. On freestanding targets the target manifest gives the stack.
 
 ### 16.5 Process-Level Global Access
 
@@ -9086,6 +9159,7 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0702` | `XR_ERR_CORO_CHANNEL_CLOSED` | channel closed |
 | `E0703` | `XR_ERR_CORO_LIMIT_EXCEEDED` | coroutine limit exceeded |
 | `E0704` | `XR_ERR_CORO_BLOCKING_EXHAUSTED` | blocking call thread limit exhausted |
+| `E0705` | `XR_ERR_CORO_DISCARDED_ERROR` | a `go` statement discarded a task whose `E` is not `Never`, so its business error has no observer |
 
 ### 18.5 Syntax Guidance and Internal Errors
 
@@ -9162,7 +9236,8 @@ PrimaryType ::= FFIPointerType | CFunctionType | NamedType | FunctionType | Tupl
 FFIPointerType ::= ('Ptr' | 'MutPtr') '<' Type '>'
 CFunctionType ::= 'CFn' '<' FunctionType '>'
 NamedType   ::= QualifiedIdent TypeArgs?
-FunctionType ::= 'nosuspend'? 'fn' '(' FunctionTypeParams? ')' ThrowsClause? ReturnType?
+FunctionType ::= ('nosuspend' | 'pinned')* 'fn' '(' FunctionTypeParams? ')' ThrowsClause? ReturnType?
+             // Each prefix is written at most once, in either order.
 FunctionTypeParams ::= ParamType (',' ParamType)* ','?
                      | (ParamType ',')* '...' Type ','?
 TupleType   ::= '(' Type (',' Type)+ ')'
@@ -9314,6 +9389,7 @@ Statement ::= ExprStmt
            |  ScopeStmt
            |  TryScopeStmt
            |  SelectStmt
+           |  ProvideStmt
            |  ReturnStmt
            |  BreakStmt
            |  ContinueStmt
@@ -9364,6 +9440,9 @@ ClosedArm  ::= 'closed' Expression '=>' Block
 TimeoutArm ::= 'after' Expression '=>' Block
 DefaultArm ::= '_' '=>' Block
 YieldStmt ::= 'yield' Expression
+ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
+             // provide is recognized only at the start of a statement, before a name and '='.
+ProvideBinding ::= Identifier '=' Expression
 ```
 <!-- /xr-source -->
 
@@ -9381,7 +9460,7 @@ DeclarationPattern ::= Identifier
 FnDecl ::= AttrList? Visibility? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
            // The nosuspend modifier is allowed on module-level declarations.
 ExternBlock ::= 'extern' '"C"' '{' ExternFnDecl+ '}'
-ExternFnDecl ::= Visibility? 'fn' Identifier '(' ParamList? ')' ReturnType? ';'?
+ExternFnDecl ::= Visibility? 'pinned'? 'fn' Identifier '(' ParamList? ')' ReturnType? ';'?
 ParamList ::= Param (',' Param)* ','?
 Param     ::= Identifier ':' ParamType ('=' Expression)?
            |  '...' Identifier ':' Type

@@ -135,7 +135,9 @@
     "ClosedArm",
     "TimeoutArm",
     "DefaultArm",
-    "YieldStmt"
+    "YieldStmt",
+    "ProvideStmt",
+    "ProvideBinding"
   ],
   "020-appendix-a-ebnf-grammar-06": [
     "Visibility",
@@ -444,5 +446,9 @@
   ],
   "013-12-testing-grammar-01": [
     "TestDecl"
+  ],
+  "011-10-concurrency-and-coroutines-grammar-08": [
+    "ProvideStmt",
+    "ProvideBinding"
   ]
 }

@@ -109,8 +109,8 @@ static bool source_statement_body(SourceContext *ctx, AstNode *node, bool top) {
             const XrXirTypeNode *task = xr_xir_type_node(&ctx->types,value.type);
             if (!discarded && !(ctx->task_scope && ctx->task_scope->function == ctx->function) &&
                 task && task->kind == XR_XIR_TYPE_TASK && task->result != XR_XIR_NEVER)
-                return source_fail(ctx,node,XR_XIR_BAD_TYPE,
-                    "go task may return an error. Bind and await it, use scope, or explicitly discard with '_ = go'");
+                return source_fail(ctx,node,XR_XIR_BAD_TYPE, "E0705: go task may return an error. "
+                    "Bind and await it, use scope, or explicitly discard with '_ = go'");
             return true;
         }
         if(expr->type==AST_TRY_EXPR&&expr->as.try_expr.operand&&expr->as.try_expr.operand->type==AST_SCOPE_BLOCK)
