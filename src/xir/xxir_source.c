@@ -1780,6 +1780,7 @@ static bool source_json_projection_call(SourceContext *ctx, AstNode *node,
         source_json_project_optional(ctx, input, arm, member, value);
 }
 
+#include "xxir_source_json_record_decode.inc.c"
 static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
     SourceExpectedType result_context, bool from_object, SourceValue *value) {
     const CallExprNode *call = &node->as.call_expr;
@@ -1796,12 +1797,13 @@ static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
         target = xr_xir_nullable_element(&ctx->types, result_context.type);
     }
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
-    if (target != XR_XIR_JSON_VALUE && arm == XR_XIR_JSON_ARM_COUNT)
+    bool record = xr_xir_type_is_struct(&ctx->types, target);
+    if (!record && target != XR_XIR_JSON_VALUE && arm == XR_XIR_JSON_ARM_COUNT)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON decoding target has no admitted decoder");
 
     XrXirType input_type = XR_XIR_JSON_VALUE;
     if (from_object && !source_json_object_type(ctx, &input_type)) return false;
-    SourceValue input = {0};
+    SourceValue input = {0}, policy_value = {0};
     bool bound[2] = {0};
     bool named = false;
     for (int i = 0; i < call->arg_count; ++i) {
@@ -1838,8 +1840,12 @@ static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
             !source_conversion_plan(ctx, argument, actual.type, context, &conversion) ||
             !source_conversion_emit(ctx, &conversion, &actual)) return false;
         if (parameter == 0) input = actual;
+        else policy_value = actual;
     }
     if (!bound[0]) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON decoding requires its value argument");
+
+    if (record)
+        return source_json_decode_record(ctx, node, target, input, bound[1] ? &policy_value : NULL, value);
 
     /* Exact decoder targets have no schema fields for the policy to filter. */
     if (!from_object && target != XR_XIR_JSON_VALUE)

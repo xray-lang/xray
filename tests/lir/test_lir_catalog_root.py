@@ -308,7 +308,7 @@ def run_public_json_document(args, work, fixture_name):
     require(native == vm, (vm, native, work))
 
 
-def run_json_edit_controls(args, work):
+def run_json_public_controls(args, work):
     work.mkdir()
     cases = {
         "readonly": (b'const root: JSON.Object = {"a": 1}\ntry! JSON.set(root, ["a"], 2)\n',
@@ -318,6 +318,16 @@ def run_json_edit_controls(args, work):
                            b"value mutation requires a mutable named root"),
         "temporary": (b'try! JSON.remove(JSON.value<JSON.Object>({"a": 1}), ["a"])\n',
                       b"JSON path editing requires a mutable root binding"),
+        "decode-explicit-init": (b'struct R { x: i64; init(x: i64) { this.x = x + 10 } }\n'
+                                 b'const value = JSON.decodeObject<R>({"x": 3})\n',
+                                 b"JSON record does not satisfy JSON.Decodable"),
+        "decode-private-field": (b'struct R { private x: i64 }\n'
+                                  b'const value = JSON.decodeObject<R>({"x": 3})\n',
+                                  b"JSON record does not satisfy JSON.Decodable"),
+        "decode-inline-json-array": (b'struct R { items: Array<JSON.Value> }\n'
+                                      b'const input: JSON.Object = {"items": JSON.value<Array<JSON.Value>>([1])}\n'
+                                      b'const value = JSON.decodeObject<R>(input)\n',
+                                      b"JSON record field has no admitted value decoder"),
         "unhandled": (b'var root: JSON.Object = {"a": 1}\nJSON.remove(root, ["a"])\n',
                       b"E0330: throwing call requires try or a try body"),
     }
@@ -485,6 +495,7 @@ def run_cold_json_dynamic_document(args, work):
         ("public_dynamic_parse", case / "materialize"),
         ("public_contains_path", work / "public-json-path-cold"),
         ("public_get_path", work / "public-json-get-path-cold"),
+        ("public_record_decode", work / "public-json-record-decode-cold"),
     ):
         fixture = fixtures / f"{fixture_stem}.xr"
         consumer = namespace / fixture.name
@@ -653,9 +664,10 @@ def main():
     run_public_json_document(args, work / "public-json-tuple-encode", "public_tuple_encode")
     run_public_json_document(args, work / "public-json-path", "public_contains_path")
     run_public_json_document(args, work / "public-json-get-path", "public_get_path")
+    run_public_json_document(args, work / "public-json-record-decode", "public_record_decode")
     run_public_json_document(args, work / "public-json-require-path", "public_require_path")
     run_public_json_document(args, work / "public-json-path-edit", "public_path_edit")
-    run_json_edit_controls(args, work / "public-json-path-edit-controls")
+    run_json_public_controls(args, work / "public-json-controls")
     run_public_json_document(args, work / "public-json-string-array", "public_string_array")
     print(f"Catalog root execution controls passed in {work}")
 
