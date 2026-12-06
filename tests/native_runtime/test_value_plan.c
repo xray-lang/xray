@@ -819,12 +819,6 @@ static void json_scalar_image(void) {
     OK(SLOT_INTO(f.frame, 0, xrt_string_backing_json_scalar_display_create(&f.types, &image, 4, value, &slot_out)));
     const XrtBillingStats before = xrt_billing_owner_stats(f.billing);
 
-    value[8] = 2;
-    STATUS(SLOT_INTO(f.frame, 0, xrt_string_backing_json_scalar_display_create(&f.types, &image, 4, value, &slot_out)),
-        XRT_MANAGED_ARGUMENT);
-    value[0] = XR_XIR_JSON_STRING_ARM;
-    STATUS(SLOT_INTO(f.frame, 0, xrt_string_backing_json_scalar_display_create(&f.types, &image, 4, value, &slot_out)),
-        XRT_MANAGED_ARGUMENT);
     value[0] = XR_XIR_JSON_NULL_ARM;
     xrt_billing_owner_fail_after(f.billing, 0);
     STATUS(SLOT_INTO(f.frame, 0, xrt_string_backing_json_scalar_display_create(&f.types, &image, 4, value, &slot_out)),
@@ -845,8 +839,6 @@ static void json_scalar_image(void) {
     OK(xrt_value_image_get(set, 4, &plan));
     OK(xrt_value_plan_view(plan, &view));
     CHECK(!view.json_scalar);
-    STATUS(SLOT_INTO(f.frame, 0, xrt_string_backing_json_scalar_display_create(&f.types, &image, 4, value, &slot_out)),
-        XRT_MANAGED_ARGUMENT);
     xrt_value_image_drop(&set);
 
     fixture_done(&f);
