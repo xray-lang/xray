@@ -207,7 +207,9 @@ XR_FUNC XrXirStatus xir_compile_generic_call_with_reader(const XrXirCompileConte
             xir_json_class_forwarder_access(module, caller, target)) {
             bool lexical_json = (default_site || (call->op == XR_XIR_INVOKE && call->type == argument)) &&
                 xir_json_class_forwarder_result_parameter(module, target) == a;
-            bool rest = call->op == XR_XIR_CALL && xir_json_with_rest_payload(module->types, call->type) == argument &&
+            /* The default helper returns the omitted formal using the owner binder. */
+            bool rest = (default_site || (call->op == XR_XIR_CALL &&
+                xir_json_with_rest_payload(module->types, call->type) == argument)) &&
                 xir_json_rest_forwarder_parameter(module, target) == a;
             bool materialized = call->op == XR_XIR_CALL &&
                 xr_xir_nullable_element(module->types, call->type) == argument &&

@@ -231,7 +231,8 @@ static XrXirStatus provenance_json_class_reader(ProvenanceMatch *c, const XrXirO
         const XrXirDefaultBinding *binding = &defaults->records[b];
         /* The checked helper keeps the declaration's binder order. */
         if (binding->function != origin->function ||
-            xir_json_class_forwarder_result_parameter(c->source, binding->owner) != parameter) continue;
+            (xir_json_class_forwarder_result_parameter(c->source, binding->owner) != parameter &&
+             xir_json_rest_forwarder_parameter(c->source, binding->owner) != parameter)) continue;
         status = xir_json_class_reader_prove(c->remaining, c->source, construction, type, binding->owner, c->control);
         if (status == XR_XIR_UNSUPPORTED) continue;
         if (status != XR_XIR_OK) return status;
