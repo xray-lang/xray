@@ -6,13 +6,19 @@
  * Parallel lanes execute the same closed callback on independent workers.
  */
 #include "xxir_parallel_auth.h"
+static bool xir_parallel_map_into(const XrXirModule *module, uint32_t target) {
+    static const char name[] = "mapInto";
+    return xir_parallel_declaration(module, target, name, sizeof(name) - 1, true);
+}
+
 static bool xir_parallel_range_call(const XrXirModule *module, const XrXirInstruction *call) {
     static const char for_each[] = "forEach", map[] = "map";
     if ((call->op != XR_XIR_CALL && call->op != XR_XIR_INVOKE && call->op != XR_XIR_FUNCTION_REF) ||
         call->immediate < 0 || (uint64_t)call->immediate >= module->function_count) return false;
     uint32_t target = (uint32_t)call->immediate;
     return xir_parallel_declaration(module, target, for_each, sizeof(for_each) - 1, true) ||
-        xir_parallel_declaration(module, target, map, sizeof(map) - 1, true);
+        xir_parallel_declaration(module, target, map, sizeof(map) - 1, true) ||
+        xir_parallel_map_into(module, target);
 }
 
 static const XrXirInstruction *xir_parallel_reference(const XrXirFunction *f, uint32_t value) {
@@ -30,11 +36,12 @@ static XrXirStatus xir_parallel_callback(const XrXirCompileContext *remaining,
     const XrXirModule *module, const XrXirEffects *effects, uint32_t function,
     const XrXirInstruction *call, XrXirDiagnosticReason *reason) {
     const XrXirFunction *caller = &module->functions[function];
+    uint32_t body_index = xir_parallel_map_into(module, (uint32_t)call->immediate) ? 2 : 1;
     uint32_t first, count;
-    if (!xr_xir_direct_argument_range(call, &first, &count) || count != 3 ||
+    if (!xr_xir_direct_argument_range(call, &first, &count) || count != body_index + 2 ||
         first > caller->operand_count || count > caller->operand_count - first)
         return XR_XIR_BAD_STRUCTURE;
-    uint32_t operand = caller->operands[first + 1];
+    uint32_t operand = caller->operands[first + body_index];
     const XrXirInstruction *reference = xir_parallel_reference(caller, operand);
     if (!reference || reference->immediate < 0 || (uint64_t)reference->immediate >= module->function_count)
         return XR_XIR_BAD_TYPE;

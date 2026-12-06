@@ -70,6 +70,11 @@
     "stderr": "",
     "set_env": {"XRAY_WORKERS": "2"}
   },
+  "parallel_map_into": {
+    "exit": 0,
+    "stdout": "5\n4\n0\n4\n100\ntrue\n4\n0\n",
+    "stderr": ""
+  },
   "parallel_map_small": {
     "exit": 0,
     "stdout": "7\n11\n2\n11\n0\n",
