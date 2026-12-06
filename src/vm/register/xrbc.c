@@ -103,6 +103,7 @@ typedef struct {
     XrtScheduler *scheduler;
     XrtTaskHandle task_wait, timeout_wait;
     XrtTaskLocalOwners task_owners;
+    XrtTaskHandle inline_task_owners[XRT_TASK_LOCAL_OWNER_INLINE];
     uint32_t task_wait_source;
     bool await_result;
     bool worker_failed;
@@ -571,7 +572,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
             (function->register_kinds[a] != XR_RBC_BITS && function->register_kinds[a] != XR_RBC_CALL_WINDOW)) return false;
         break;
     case XR_RBC_TASK_TRACK:
-        return remaining > 1 && !function->cleanup_only && a < registers && b < XRT_TASK_LOCAL_OWNER_SLOTS && !c &&
+        return remaining > 1 && !function->cleanup_only && a < registers && !c &&
             (rbc_register_kind(function,a) == XR_RBC_TASK_UNIT || rbc_register_kind(function,a) == XR_RBC_TASK_I64) &&
             rbc_immediate_spawn(module, function, pc, a, false);
     case XR_RBC_THREAD_JOIN:
@@ -834,18 +835,35 @@ static bool rbc_task_cancel_masked(const XrRbcModule *module, const XrRbcStack *
         if (module->functions[stack->frames[depth - 1].function].cleanup_only) return true;
     return false;
 }
+static XrtManagedStatus rbc_reserve_task_owners(XrRbcStack *stack, const XrRbcFunction *function, size_t pc) {
+    if (pc >= function->code_count || xr_rbc_word_op(function->code[pc]) != XR_RBC_TASK_TRACK)
+        return XRT_MANAGED_OK;
+    uint32_t count = stack->entries[stack->frames[stack->depth - 1].function].task_owner_slots;
+    if (count <= stack->task_owners.count) return XRT_MANAGED_OK;
+    for (uint32_t slot = 0; slot < stack->task_owners.count; ++slot)
+        if (stack->task_owners.slots[slot]) return XRT_MANAGED_ARGUMENT;
+    XrtTaskHandle *slots = stack->inline_task_owners;
+    if (count > sizeof(stack->inline_task_owners) / sizeof(*slots)) {
+        slots = xr_calloc(count, sizeof(*slots));
+        if (!slots) return XRT_MANAGED_OOM;
+    }
+    if (stack->task_owners.slots != stack->inline_task_owners) xr_free(stack->task_owners.slots);
+    stack->task_owners = (XrtTaskLocalOwners){slots, count};
+    return XRT_MANAGED_OK;
+}
+
 static uint32_t rbc_tracked_task_slot(const XrRbcStack *stack, XrtTaskHandle task) {
     if (task)
-        for (uint32_t slot = 0; slot < XRT_TASK_LOCAL_OWNER_SLOTS; ++slot)
+        for (uint32_t slot = 0; slot < stack->task_owners.count; ++slot)
             if (stack->task_owners.slots[slot] == task) return slot;
-    return XRT_TASK_LOCAL_OWNER_SLOTS;
+    return XRT_TASK_LOCAL_OWNER_MAX;
 }
 
 static void rbc_drop_waits(XrRbcStack *stack) {
     xrt_native_channel_i64_wait_drop(&stack->channel_wait);
     xrt_native_channel_i64_select_drop(&stack->selection);
     xrt_native_sleep_drop(&stack->sleep);
-    xrt_sched_local_owners_drop(stack->scheduler, &stack->task_owners);
+    xrt_sched_local_owners_drop(stack->scheduler, stack->task_owners);
     if (stack->timeout_wait) {
         (void)xrt_sched_unwind_release(stack->scheduler,stack->timeout_wait);
         stack->timeout_wait = 0;
@@ -1352,7 +1370,7 @@ typedef struct RbcRootResume {
 static void rbc_root_dispatch(void *context) {
     RbcRootResume *resume = context;
     XrRbcExecution *execution = resume->execution;
-    bool owned_wait = rbc_tracked_task_slot(&execution->stack,execution->stack.task_wait) < XRT_TASK_LOCAL_OWNER_SLOTS;
+    bool owned_wait = rbc_tracked_task_slot(&execution->stack,execution->stack.task_wait) < XRT_TASK_LOCAL_OWNER_MAX;
     if (execution->stack.guarded_wait) execution->stack.guarded_dependency = resume->dependency;
     else if ((execution->stack.task_wait == XRT_TASK_YIELD || owned_wait) &&
         resume->dependency.kind == XRT_TASK_CANCELLED)
@@ -1744,6 +1762,7 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
 
 static void xr_rbc_stack_free(XrRbcStack *stack) {
     rbc_drop_waits(stack);
+    if (stack->task_owners.slots != stack->inline_task_owners) xr_free(stack->task_owners.slots);
     while (stack->group) rbc_scope_pop(stack);
     xr_rbc_values_free(stack);
     xrt_value_image_drop(&stack->plans);

@@ -2756,12 +2756,13 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         return XR_RBC_OK;
     }
     if (access.operation==XR_RBC_VALUE_TASK_OWNER_SPAWN) {
+        const XrRbcFunction *function = &module->functions[stack->frames[stack->depth - 1].function];
         RbcTaskGroup *group = NULL;
-        if (!rbc_spawn_group(stack,&module->functions[stack->frames[stack->depth-1].function],pc,&group))
-            return XR_RBC_INVALID;
+        if (!rbc_spawn_group(stack,function,pc,&group)) return XR_RBC_INVALID;
         XrtTaskHandle task=0;
-        XrtManagedStatus status = rbc_submit_owned_task(stack, activation, access, source,
-            group ? group->handle : NULL, &task);
+        XrtManagedStatus status = rbc_reserve_task_owners(stack,function,pc);
+        if (status == XRT_MANAGED_OK)
+            status = rbc_submit_owned_task(stack, activation, access, source, group ? group->handle : NULL, &task);
         rbc_scope_submit_status(group,status,source);
         rbc_value_register(stack,activation,access.result)->bits=xr_rbc_task_bits(task);
         stack->frames[stack->depth-1].pc=pc + (group != NULL);

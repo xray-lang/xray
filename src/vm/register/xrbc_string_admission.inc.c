@@ -391,7 +391,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             if (result && !rbc_bits_destination(s,v.a)) return false;
             if (owned) {
                 if (s->state[v.b] != RBC_TASK_TRACKED || !s->origin[v.b] ||
-                    s->origin[v.b] > XRT_TASK_LOCAL_OWNER_SLOTS || rbc_group_live(s)) return false;
+                    s->origin[v.b] > XRT_TASK_LOCAL_OWNER_MAX || rbc_group_live(s)) return false;
                 s->state[v.b] = RBC_EMPTY;
                 s->origin[v.b] = 0;
                 --s->tracked_tasks;

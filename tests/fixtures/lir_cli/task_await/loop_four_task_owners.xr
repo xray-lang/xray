@@ -1,0 +1,24 @@
+fn increment(n: i64) -> i64 {
+    return n + 1
+}
+
+fn sum() -> i64 {
+    var total = 0
+    for (i in 0..32) {
+        const second = i + 1
+        const third = i + 2
+        const fourth = i + 3
+        var a = go increment(i)
+        var b = go increment(second)
+        var c = go increment(third)
+        var d = go increment(fourth)
+        const rc = await c
+        const ra = await a
+        const rd = await d
+        const rb = await b
+        total += ra + 2 * rb + 3 * rc + 4 * rd
+    }
+    return total
+}
+
+print(sum())

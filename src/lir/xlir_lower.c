@@ -199,7 +199,7 @@ typedef struct LowerFunction {
     XrLirFunction function;
     bool local_tasks;
     uint32_t *array_task_release, *array_task_resume;
-    uint8_t *task_lifetimes;
+    uint16_t *task_lifetimes;
     LowerTaskPredecessor *task_predecessors;
     bool consuming; /* the body is the twin that adopts its consumed formals */
     XrLirBlock *blocks, *exits;
@@ -5565,7 +5565,7 @@ static bool lower_task_lifetimes(LowerFunction *f) {
     uint32_t *uses = lower_alloc(f->owner, body->instruction_count, sizeof(*uses));
     f->array_task_release = lower_alloc(f->owner, body->instruction_count, sizeof(*uses));
     f->array_task_resume = lower_alloc(f->owner, body->block_count, sizeof(*uses));
-    f->task_lifetimes = lower_alloc(f->owner, body->instruction_count, 1);
+    f->task_lifetimes = lower_alloc(f->owner, body->instruction_count, sizeof(*f->task_lifetimes));
     if (!uses || !f->array_task_release || !f->array_task_resume || !f->task_lifetimes) {
         xr_free(uses);
         return false;
@@ -5641,7 +5641,8 @@ static bool lower_task_lifetimes(LowerFunction *f) {
     }
     /* An implicit failure can abandon this activation. Only introduce the
      * consuming path when all its ordinary local Task owners are protected. */
-    uint32_t occupied_until[XR_LIR_TASK_OWNER_SLOTS] = {0};
+    uint32_t occupied_until[XR_LIR_TASK_OWNER_MAX] = {0};
+    uint32_t limit = consumed < XR_LIR_TASK_OWNER_MAX ? consumed : XR_LIR_TASK_OWNER_MAX;
     bool tracked = consumed && consumed == task_owners;
     /* The ordinal ranges can include dead error blocks from a Never await.
      * Reuse the occurrence map now that the lexical proofs are complete. */
@@ -5653,15 +5654,15 @@ static bool lower_task_lifetimes(LowerFunction *f) {
     for (uint32_t i = 0; tracked && i < body->instruction_count; ++i) {
         if (!uses[i]) continue;
         if (!lower_tracked_task_operation(body->instructions[i].op))
-            for (uint32_t slot = 0; slot < XR_LIR_TASK_OWNER_SLOTS; ++slot)
+            for (uint32_t slot = 0; slot < limit; ++slot)
                 if (occupied_until[slot] > i) { tracked = false; break; }
         if (!tracked) break;
         if (!awaits[i]) continue;
         uint32_t slot = 0;
-        while (slot < XR_LIR_TASK_OWNER_SLOTS && occupied_until[slot] > i) ++slot;
-        if (slot == XR_LIR_TASK_OWNER_SLOTS) { tracked = false; break; }
+        while (slot < limit && occupied_until[slot] > i) ++slot;
+        if (slot == limit) { tracked = false; break; }
         occupied_until[slot] = awaits[i];
-        f->task_lifetimes[i] = (uint8_t)(LOWER_TASK_FIRST_SLOT + slot);
+        f->task_lifetimes[i] = (uint16_t)(LOWER_TASK_FIRST_SLOT + slot);
         f->task_lifetimes[awaits[i] - 1] = LOWER_TASK_CONSUMING_AWAIT;
     }
     if (!tracked)

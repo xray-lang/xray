@@ -42,7 +42,7 @@
 #include <string.h>
 #include <stdatomic.h>
 
-_Static_assert((int)XR_LIR_TASK_OWNER_SLOTS == (int)XRT_TASK_LOCAL_OWNER_SLOTS,
+_Static_assert((int)XR_LIR_TASK_OWNER_MAX == (int)XRT_TASK_LOCAL_OWNER_MAX,
     "LIR and register continuations agree on local Task owner slots");
 
 /* A generator call carries its arguments in the runtime's fixed producer record. */

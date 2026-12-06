@@ -365,7 +365,7 @@ XR_FUNC size_t xrt_sched_live(XrtScheduler *);
  * executed by the requester. A terminal result is immutable. */
 XR_FUNC XrtManagedStatus xrt_sched_cancel(XrtScheduler *, XrtTaskHandle, uint32_t source_id);
 XR_FUNC XrtManagedStatus xrt_sched_poll(XrtScheduler *, XrtTaskHandle, bool *ready, XrtTaskResult *output);
-XR_FUNC void xrt_sched_local_owners_drop(XrtScheduler *, XrtTaskLocalOwners *);
+XR_FUNC void xrt_sched_local_owners_drop(XrtScheduler *, XrtTaskLocalOwners);
 /* TaskResult.Error and .Panic outlive the observed task. Their managed leaves
  * preserve the complete native failure and any message or error it owns. */
 XR_FUNC XrtManagedStatus xrt_task_failure_snapshot(XrtScheduler *, XrtTaskResult, XrtManagedHeader **empty);

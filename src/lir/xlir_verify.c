@@ -1199,7 +1199,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     }
     if (v->op == XR_LIR_TASK_TRACK) {
         XrLirType task = f->values[v->operands[0] - 1].type;
-        if (v->type != XR_LIR_UNIT || v->bits >= XR_LIR_TASK_OWNER_SLOTS ||
+        if (v->type != XR_LIR_UNIT || v->bits >= XR_LIR_TASK_OWNER_MAX ||
             (task != XR_LIR_TASK_I64 && task != XR_LIR_TASK_UNIT) ||
             xr_lir_internal_task_borrowed(&f->values[v->operands[0] - 1]) ||
             xr_lir_internal_task_error(m, f, v->operands[0])) goto invalid;
@@ -1986,7 +1986,8 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
         bool aggregate_failure = origin && origin->op == XR_LIR_CHECKED_TASK_AGGREGATE && origin->edges[1].target == b + 1;
         XR_DCHECK(incoming[0], "each reachable block has a preceding path in reverse postorder");
         memcpy(live, incoming + 1, bytes);
-        uint32_t occupied = 0, plain = 0;
+        uint8_t occupied[(XR_LIR_TASK_OWNER_MAX + 7) / 8] = {0};
+        uint32_t local = 0, plain = 0;
         bool incoming_owners = false;
         for (size_t k = 0; tracks && k < bytes; ++k) incoming_owners |= live[k] != 0;
         for (uint32_t id = 0; incoming_owners && id < f->value_count; ++id) {
@@ -1995,8 +1996,11 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
             uint32_t bit = bits[id];
             if (!(live[bit / 8] & (1u << (bit % 8)))) continue;
             uint32_t slot = xr_lir_internal_task_owner_slot(f,id + 1);
-            if (slot) occupied |= UINT32_C(1) << (slot - 1);
-            else ++plain;
+            if (slot) {
+                --slot;
+                occupied[slot / 8] |= (uint8_t)(1u << (slot % 8));
+                ++local;
+            } else ++plain;
         }
         for (uint32_t i = 0; i < block->instruction_count; ++i) {
             const XrLirInstructionView *v = &block->instructions[i].view;
@@ -2008,7 +2012,7 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                     spawn->result != v->operands[0] || (spawn->bits & XR_LIR_GO_THREAD))
                     error = "task tracking requires an immediately preceding ordinary spawn";
             }
-            if (occupied && (group || block->cleanup || !lir_tracked_task_operation(v)))
+            if (local && (group || block->cleanup || !lir_tracked_task_operation(v)))
                 error = "tracked task owner crosses an unsupported operation";
             bool yield = v->op == XR_LIR_TASK_YIELD ||
                 (yielding && (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) && yielding[v->callee - 1]);
@@ -2037,13 +2041,15 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                 live[bit / 8] |= mask;
                 if (tracks) {
                     uint32_t slot = xr_lir_internal_task_owner_slot(f,v->result);
-                    uint32_t owner = slot ? UINT32_C(1) << (slot - 1) : 0;
                     if (slot) {
-                        if (plain || (occupied & owner) || group || block->cleanup)
+                        --slot;
+                        uint8_t owner = (uint8_t)(1u << (slot % 8));
+                        if (plain || (occupied[slot / 8] & owner) || group || block->cleanup)
                             error = "task tracking requires a vacant slot and no untracked local Task owners";
-                        occupied |= owner;
+                        occupied[slot / 8] |= owner;
+                        ++local;
                     } else {
-                        if (occupied) error = "untracked spawn crosses a tracked local Task owner";
+                        if (local) error = "untracked spawn crosses a tracked local Task owner";
                         ++plain;
                     }
                 }
@@ -2129,8 +2135,11 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                     error = "task read requires its live local owner";
                 if (release && !error) {
                     live[bit / 8] &= (uint8_t)~mask;
-                    if (slot) occupied &= ~(UINT32_C(1) << (slot - 1));
-                    else if (tracks) --plain;
+                    if (slot) {
+                        --slot;
+                        occupied[slot / 8] &= (uint8_t)~(1u << (slot % 8));
+                        --local;
+                    } else if (tracks) --plain;
                 }
             }
             for (uint32_t e = 0; !error && e < v->edge_count; ++e) {

@@ -17,6 +17,7 @@ typedef struct {
     uint8_t registers[XR_RBC_REGISTER_COUNT_MAX];
     uint8_t count;
     bool isolated_scalar;
+    uint16_t task_owner_slots;
 } XrRbcEntry;
 
 typedef struct {
@@ -165,10 +166,15 @@ static bool xr_rbc_entries(const XrRbcModule *module, XrRbcEntry *entries) {
         for (uint32_t r=0;scalar && function->register_kinds && r<function->register_count;++r)
             if (function->register_kinds[r]!=XR_RBC_BITS) scalar=false;
         XrRbcEntryState state = {.parameters = function->parameter_count};
+        uint32_t task_owner_slots = 0;
         memset(targets, 0, function->code_count);
         targets[0] = 1;
         for (size_t pc = 0; pc < function->code_count; ++pc) {
             uint32_t word = function->code[pc], op = xr_rbc_word_op(word);
+            if (op == XR_RBC_TASK_TRACK) {
+                uint32_t count = ((word >> 16) & 255u) + 1;
+                if (count > task_owner_slots) task_owner_slots = count;
+            }
             if (scalar && !rbc_private_scalar_op((XrRbcOp)op)) scalar=false;
             if (op == XR_RBC_JMP) {
                 uint32_t bits = word >> 8;
@@ -186,6 +192,7 @@ static bool xr_rbc_entries(const XrRbcModule *module, XrRbcEntry *entries) {
             xr_rbc_entry_instruction(module, function, function->code[pc], &state);
         }
         entries[f].isolated_scalar=scalar;
+        entries[f].task_owner_slots = (uint16_t)task_owner_slots;
         entries[f].count = 0;
         for (uint32_t r = function->parameter_count; r < function->register_count; ++r)
             if (state.clear[r]) entries[f].registers[entries[f].count++] = (uint8_t)r;
