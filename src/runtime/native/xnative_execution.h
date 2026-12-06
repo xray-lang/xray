@@ -211,6 +211,9 @@ XR_FUNC XrtExecutionStatus xrt_run_embedded_owned_controlled(const XrtLocationOw
     XrtSynchronousRoot, void *context, XrtValueRoot *, const XrtHostExecutionControl *);
 /* A leaf borrows only the current execution's control, when one was supplied. */
 XR_FUNC const XrtHostExecutionControl *xrt_execution_host_control(void);
+/* The scheduler owns host resources shared by its tasks. A private
+ * activation may rebind values without changing that execution owner. */
+XR_FUNC XrtValueRoot *xrt_execution_resource_root(uint32_t source_id);
 /* The closer is borrowed through the one drain at execution exit. */
 XR_FUNC XrtExecutionStatus xrt_run_embedded_owned_with_metadata_close(const XrtLocationOwner *, XrtExecutionFailure *,
     XrtSynchronousRoot, void *context, XrtValueRoot *, XrtMetadataCloser);

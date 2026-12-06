@@ -360,6 +360,14 @@ XR_FUNC const XrtHostExecutionControl *xrt_execution_host_control(void) {
     return current_execution ? current_execution->host_control : NULL;
 }
 
+XR_FUNC XrtValueRoot *xrt_execution_resource_root(uint32_t source_id) {
+    XrtValueRoot *local = xrt_value_root_current(source_id);
+    const XrtExecutionBinding *binding = current_execution;
+    if (!binding || !binding->tasks) return local;
+    XR_CHECK(binding->tasks->values, "an active scheduler has an execution resource owner");
+    return binding->tasks->values;
+}
+
 /* A scalar keeps its bits. A String copies its bytes into the snapshot, so
  * the report outlives the frames that owned the error. */
 typedef struct XrtErrorField {

@@ -327,7 +327,8 @@ XR_FUNC XrtHostDirectories *xrt_native_values_directories(XrtValueRoot *owner, X
     return &owner->managed->directories;
 }
 XR_FUNC XrtHostPipes *xrt_native_values_pipes(XrtValueRoot *owner, XrtBillingOwner **billing) {
-    if (!native_values_accepts_work(owner) || owner->implicit || !owner->managed) return NULL;
+    if (!xrt_value_root_storage_empty(owner) || owner->implicit || !owner->managed || owner->managed->retired)
+        return NULL;
     if (billing) *billing = owner->managed->billing;
     return &owner->managed->pipes;
 }
