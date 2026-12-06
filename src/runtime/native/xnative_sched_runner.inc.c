@@ -1477,8 +1477,9 @@ static bool sched_entry_run(XrtScheduler *s, XrtRunner *self) {
  * between steps.
  * Without a target it drains: it returns once nothing is queued, running or
  * timed. A wait that nothing can complete any more returns the same way, and
- * the caller reports it. */
-static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) {
+ * the caller reports it. A root yield attempts one runnable guest turn and
+ * never enters the scheduler's wait for work. */
+static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, bool yielding) {
     XrtSchedCore *m = s->core;
     XrtRunner *self = &m->entry;
     /* Only the entry thread ever records the entry as its runner. */
@@ -1495,7 +1496,7 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) 
     bool lend = false, stuck = false;
     for (;;) {
         atomic_store_explicit(&m->entry_kick, false, m->hold.solo ? memory_order_relaxed : memory_order_seq_cst);
-        if (s->fault != XRT_MANAGED_OK || m->failed || drive_done(s, until, root)) break;
+        if (s->fault != XRT_MANAGED_OK || m->failed || (!yielding && drive_done(s, until, root))) break;
         /* A recalled root continuation holds the root's execution until it
          * hands it back: the entry takes it at once if it is parked, and
          * otherwise drives on while a runner brings it to its next wait. */
@@ -1516,6 +1517,7 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) 
                 xrt_core_unlock(m);
                 sched_run(s, self, t);
                 xrt_core_lock(m);
+                if (yielding) break;
                 continue;
             }
         }
@@ -1540,19 +1542,27 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) 
             atomic_store_explicit(&self->task_id, 0u, memory_order_relaxed);
             sched_step_end(s, self);
             xrt_core_lock(m);
+            if (yielding) break;
             lend = true;
             continue;
         }
         lend = false;
         if (!runner) {
-            if (self->proc && !sched_lend_proc(s, self) && !held && sched_entry_run(s, self)) continue;
+            if (self->proc && !sched_lend_proc(s, self) && !held && sched_entry_run(s, self)) {
+                if (yielding) break;
+                continue;
+            }
         } else if (!held) {
             if (!self->proc && sched_claimable(s) && sched_work_visible(s) &&
                 atomic_load_explicit(&m->free_count, memory_order_relaxed) >
                     atomic_load_explicit(&m->wanted, memory_order_relaxed))
                 runner_proc_set(self, sched_acquire_proc(m));
-            if (self->proc && sched_entry_run(s, self)) continue;
+            if (self->proc && sched_entry_run(s, self)) {
+                if (yielding) break;
+                continue;
+            }
         }
+        if (yielding) break;
         if (sched_claimable(s) && xrt_sched_timer_run(s)) continue;
         if (sched_entry_sleep(s, self)) {
             /* Still: a wait of the entry's own that is not done never will be. */

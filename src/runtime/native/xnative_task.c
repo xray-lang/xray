@@ -76,7 +76,7 @@ static XrtManagedStatus prepare(XrtScheduler *s) {
 /* A handle is the record's address, and its holder keeps the record alive,
  * so naming the task needs no table. */
 static XrtTask *task_of(const XrtScheduler *s, XrtTaskHandle handle) {
-    if (!s || !handle || handle == XRT_TASK_PARKED || s->disposing) return NULL;
+    if (!s || !handle || handle == XRT_TASK_PARKED || handle == XRT_TASK_YIELD || s->disposing) return NULL;
     XR_DCHECK(handle->scheduler == s, "a task handle names a record of its own scheduler");
     return handle;
 }
@@ -1139,6 +1139,9 @@ static void root_hand_back(XrtScheduler *s,XrtTask *t) {
     if (dependency) xrt_sched_unpin(s,dependency);
     finish_step(s,t);
 }
+static bool yield_step_valid(const XrtTaskStep *step) {
+    return step->resume && (!!step->frame == !!step->drop_frame) && !step->completion_only;
+}
 /* Under the lock, for the entry thread while the root continuation is
  * recalled. A continuation parked at a wait is taken back as a cancellation
  * takes a parked task: its registration is revoked first. When the event
@@ -1194,13 +1197,17 @@ static void step_end(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
         xrt_sched_unlock(s);
         next=&returned;
     }
-    bool parks=next->wait_for==XRT_TASK_PARKED, ready=false;
+    bool parks=next->wait_for==XRT_TASK_PARKED, yielding=next->wait_for==XRT_TASK_YIELD, ready=false;
     XrtManagedStatus fault=XRT_MANAGED_OK;
     t->dependency=NULL;
     t->cancel_resume=false;
     t->step=*next;
     if (!parks) xrt_park_settle(t);
-    if (parks) {}
+    if (yielding) {
+        if (!yield_step_valid(next)) fault=XRT_MANAGED_ARGUMENT;
+        t->cancel_resume=!next->cancel_masked;
+    }
+    else if (parks) {}
     else if (next->wait_for) fault=dependency_park(s,t,&ready);
     else if (next->resume || next->frame || next->drop_frame || (unsigned)next->result.kind>XRT_TASK_ARRAY_I64 ||
         (xrt_task_managed_kind(next->result.kind) && (!next->result.managed || next->result.failure)))
@@ -1212,6 +1219,10 @@ static void step_end(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
     if (previous_drop) previous_drop(previous_frame);
     if (previous_dependency) xrt_sched_unpin(s,previous_dependency);
     if (fault!=XRT_MANAGED_OK) {}
+    else if (yielding) {
+        sched_count_suspension(s);
+        sched_submit(s,t);
+    }
     else if (ready) sched_ready(s,t);
     else if (next->wait_for) {
         fault=park_commit(s,t);
@@ -1359,7 +1370,7 @@ static XR_NOINLINE bool bound_here(const XrtScheduler *s) {
     return xrt_execution_tasks()==s;
 }
 static XrtManagedStatus drive_tasks(XrtScheduler *s,XrtTask *until,bool root) {
-    return sched_drive(s,until,root);
+    return sched_drive(s,until,root,false);
 }
 XR_FUNC bool xrt_sched_has_runnable(const XrtScheduler *s) {
     xrt_sched_lock(s);
@@ -2097,7 +2108,11 @@ static void root_adopt(RootLoop *r) {
      * the root's bindings. */
     s->root_bindings=NULL;
     XrtManagedStatus status=XRT_MANAGED_OK;
-    if (r->step.wait_for==XRT_TASK_PARKED) {
+    if (r->step.wait_for==XRT_TASK_YIELD) {
+        t->cancel_resume=!t->step.cancel_masked;
+        sched_count_suspension(s);
+        xrt_sched_put(s,t,false);
+    } else if (r->step.wait_for==XRT_TASK_PARKED) {
         if (s->root_woken) {
             s->root_woken=false;
             xrt_sched_wake(s,t);
@@ -2208,28 +2223,34 @@ static void root_body(void *context) {
             continue;
         }
         XrtTaskStep step=r->step;
-        bool parked=step.wait_for==XRT_TASK_PARKED;
+        bool parked=step.wait_for==XRT_TASK_PARKED, yielding=step.wait_for==XRT_TASK_YIELD;
         if (!r->waiting) {
-            if (!step.resume || (!!step.frame!=!!step.drop_frame)) { root_fail(r,XRT_MANAGED_ARGUMENT); return; }
-            if (!parked) {
+            if (yielding ? !yield_step_valid(&step) : (!step.resume || (!!step.frame!=!!step.drop_frame))) {
+                root_fail(r,XRT_MANAGED_ARGUMENT);
+                return;
+            }
+            if (!parked && !yielding) {
                 XrtManagedStatus status=xrt_sched_retain(s,step.wait_for);
                 if (status!=XRT_MANAGED_OK) { root_fail(r,status); return; }
                 r->retained=true;
             }
         }
         xrt_sched_lock(s);
-        XrtTask *dependency=parked ? NULL : task_of(s,step.wait_for);
-        if (!r->waiting && (parked ? !s->root_woken : dependency->state!=TASK_DONE)) sched_count_suspension(s);
+        XrtTask *dependency=parked || yielding ? NULL : task_of(s,step.wait_for);
+        if (!r->waiting && (yielding || (parked ? !s->root_woken : dependency->state!=TASK_DONE))) sched_count_suspension(s);
         xrt_sched_unlock(s);
+        bool drive_yield=yielding && !r->waiting;
         r->waiting=true;
         r->dispatch.driving=true;
         s->root_wait_source=step.wait_source;
-        XrtManagedStatus status=drive_tasks(s,dependency,!dependency);
+        XrtManagedStatus status=XRT_MANAGED_OK;
+        if (drive_yield) status=sched_drive(s,NULL,false,true);
+        else if (!yielding) status=drive_tasks(s,dependency,!dependency);
         s->root_wait_source=0;
         r->dispatch.driving=false;
         raise_unobserved(s);
         xrt_sched_lock(s);
-        if (status==XRT_MANAGED_OK && !drive_done(s,dependency,!dependency)) status=XRT_MANAGED_ARGUMENT;
+        if (status==XRT_MANAGED_OK && !yielding && !drive_done(s,dependency,!dependency)) status=XRT_MANAGED_ARGUMENT;
         XrtTaskResult ready={0};
         if (status==XRT_MANAGED_OK && dependency) {
             dependency->observed=true;
@@ -2269,6 +2290,8 @@ XRAY_API void xrt_native_task_root_unpin(void) {
 XR_FUNC XrtTaskResult xrt_sched_drive_root(XrtTaskStep step,uint32_t source,bool native_frames) {
     XrtScheduler *s=xrt_execution_tasks();
     if (!s || xrt_task_dispatch_driving(s) || s->disposing)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+    if (step.wait_for==XRT_TASK_YIELD && !yield_step_valid(&step))
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
     RootLoop r={.scheduler=s,.dispatch={.scheduler=s},.previous_dispatch=xrt_task_dispatch,.step=step,
         .native_frames=native_frames};

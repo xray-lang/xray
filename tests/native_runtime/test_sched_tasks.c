@@ -461,6 +461,7 @@ static void discard_queue(void *context) {
 #include "sched_atomic_worker_cases.h"
 #include "sched_task_call_cases.h"
 #include "sched_task_scope_cases.h"
+#include "sched_yield_cases.h"
 
 static void deny_alloc(void *context) {
     (void)context;
@@ -1435,6 +1436,13 @@ int main(int argc,char **argv) {
     inspect_failure_after_shutdown(observations);
     CHECK(xrt_run_embedded(locations,&failure,scope_kernel,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,direct_calls,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,yield_idle_root,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,yield_queued_root,NULL)==XRT_EXECUTION_COMPLETED);
+    XrtValueRoot yielding_root = {0};
+    CHECK(xrt_run_embedded_owned(locations,&failure,yield_queued_root,&failure,&yielding_root)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_value_root_empty(&yielding_root));
+    CHECK(xrt_run_embedded(locations,&failure,yield_queued_worker,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,yield_queued_worker,&failure)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,park_cancel_after_completion,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,dependency_cancel_races,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,fanout,NULL)==XRT_EXECUTION_COMPLETED);
