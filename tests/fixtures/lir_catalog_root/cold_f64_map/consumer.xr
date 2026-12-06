@@ -1,4 +1,4 @@
-import {orderedRate, emptyRate, lookup, projected, checkedRate, numericKey, collectRates, selectedRate, rateSet, packedRates, RateTable, rateTable, RateSelection, projectedRates, Fault} from "std/time/plain_map"
+import {orderedRate, emptyRate, lookup, projected, checkedRate, numericKey, collectRates, selectedRate, rateSet, packedRates, RateTable, rateTable, RateSelection, projectedRates, samplePacket, relaySamples, Fault} from "std/time/plain_map"
 
 fn run() {
     const infinity = f64.tryParse("1e400")!
@@ -102,5 +102,17 @@ fn run() {
     print(kept!["reading"])
     print(measured["reading"])
     print(len(projectedRates(empty)!))
+    var samples = [-0.0, 1.25]
+    const packet = samplePacket(samples, 88)
+    const (retainedSamples, revision) = relaySamples(packet)
+    samples[0] = 0.0
+    samples[1] = 7.5
+    print(revision)
+    print(1.0 / retainedSamples[0] == -infinity)
+    print(retainedSamples[1])
+    print(samples[1])
+    const (emptySamples, lastRevision) = relaySamples(samplePacket(Array<f64>(), 89))
+    print(len(emptySamples))
+    print(lastRevision)
 }
 run()

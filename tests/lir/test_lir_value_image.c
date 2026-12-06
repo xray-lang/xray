@@ -881,25 +881,31 @@ static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind e
 
 static void record_arrays_keep_their_exact_backing(void) {
     typedef struct Row { XrtManagedHeader *flags, *samples; } Row;
+    typedef struct SampleTuple { XrtManagedHeader *samples; int64_t generation; } SampleTuple;
     const XrLirRecordField fields[] = {
         {"flags", 5, XR_LIR_ARRAY, 0, XR_LIR_I1},
         {"samples", 7, XR_LIR_ARRAY, 0, XR_LIR_F64},
     };
     const XrLirRecordIdentity identity = {.module="tests.lir.value_image",
         .module_length=sizeof("tests.lir.value_image")-1,.name="Reading",.name_length=7};
+    const XrLirRecordField tuple_fields[] = {
+        {.type=XR_LIR_ARRAY,.array_element=XR_LIR_F64}, {.type=XR_LIR_I64},
+    };
     XrLirModule *module = NULL;
-    XrLirType record;
+    XrLirType record, tuple;
     LIR(xr_lir_module_create(NULL, &module));
     LIR(xr_lir_record_type(module, &identity, fields, 2, &record));
+    LIR(xr_lir_tuple_type(module, tuple_fields, 2, &tuple));
     LIR(xr_lir_module_finish(module, NULL));
     Owner owner;
     owner_new(&owner, SIZE_MAX);
     XrLirValueLayouts *layouts = NULL;
-    XrLirValueLayoutKey key = {record, 0, 0};
-    LAYOUT(xr_lir_value_layouts_create(module, &key, 1, owner.billing, &layouts));
-    const XrtValuePlan *plan = NULL;
+    const XrLirValueLayoutKey keys[] = {{record, 0, 0}, {tuple, 0, 0}};
+    LAYOUT(xr_lir_value_layouts_create(module, keys, 2, owner.billing, &layouts));
+    const XrtValuePlan *plan = NULL, *tuple_plan = NULL;
     uint32_t id;
-    LAYOUT(xr_lir_value_layouts_lookup(layouts, key, &plan, &id));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, keys[0], &plan, &id));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, keys[1], &tuple_plan, &id));
     XrtValuePlanSpec spec;
     MANAGED(xrt_value_plan_view(plan, &spec));
     CHECK(spec.size == sizeof(Row) && spec.owned_count == 2 &&
@@ -916,6 +922,19 @@ static void record_arrays_keep_their_exact_backing(void) {
     Row valid = {0}, target = {0};
     MANAGED(xrt_managed_slot_take(frame, 0, &valid.flags));
     MANAGED(xrt_managed_slot_take(frame, 1, &valid.samples));
+    XrtValuePlanSpec tuple_shape, sample_shape;
+    MANAGED(xrt_value_plan_view(tuple_plan, &tuple_shape));
+    CHECK(tuple_shape.kind == XRT_VALUE_TUPLE && tuple_shape.size == sizeof(SampleTuple) &&
+        tuple_shape.field_count == 2 && tuple_shape.owned_count == 1 &&
+        tuple_shape.owned_offsets[0] == offsetof(SampleTuple, samples));
+    MANAGED(xrt_value_plan_view(tuple_shape.fields[0].type, &sample_shape));
+    CHECK(sample_shape.kind == XRT_VALUE_ARRAY_F64);
+    SampleTuple wrong_tuple = {valid.flags, 32}, unpacked = {NULL, 7};
+    CHECK(xrt_value_copy_empty(tuple_plan, &wrong_tuple, &unpacked) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_value_move_empty(tuple_plan, &wrong_tuple, &unpacked) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_value_publish(tuple_plan, &wrong_tuple, owner.billing) == XRT_MANAGED_ARGUMENT);
+    CHECK(wrong_tuple.samples == valid.flags && wrong_tuple.generation == 32 &&
+        !unpacked.samples && unpacked.generation == 7 && xr_signed_rc_read(&valid.flags->references) == 1);
     Row wrong = {valid.samples, valid.flags};
     CHECK(xrt_value_copy_empty(plan, &wrong, &target) == XRT_MANAGED_ARGUMENT);
     CHECK(xrt_value_move_empty(plan, &wrong, &target) == XRT_MANAGED_ARGUMENT);
@@ -965,6 +984,18 @@ static void record_arrays_keep_their_exact_backing(void) {
     const void *last = NULL;
     MANAGED(xrt_array_backing_inline_at((XrtArrayBacking *)published, plan, 2, &last));
     CHECK(((const Row *)last)->flags == valid.flags && ((const Row *)last)->samples == valid.samples);
+
+    const int32_t tuple_references = xr_signed_rc_read(&valid.samples->references);
+    CHECK(tuple_references > 0);
+    const SampleTuple valid_tuple = {valid.samples, 42};
+    MANAGED(xrt_value_copy_empty(tuple_plan, &valid_tuple, &unpacked));
+    SampleTuple moved_tuple = {0};
+    MANAGED(xrt_value_move_empty(tuple_plan, &unpacked, &moved_tuple));
+    MANAGED(xrt_value_publish(tuple_plan, &moved_tuple, owner.billing));
+    CHECK(!unpacked.samples && moved_tuple.samples == valid.samples && moved_tuple.generation == 42 &&
+        xr_signed_rc_read(&valid.samples->references) == -tuple_references - 1);
+    xrt_value_drop(tuple_plan, &moved_tuple);
+    CHECK(xr_signed_rc_read(&valid.samples->references) == -tuple_references);
 
     xrt_value_drop(plan, &valid);
     MANAGED(xrt_managed_root_destroy(&root));

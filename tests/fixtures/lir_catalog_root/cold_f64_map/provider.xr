@@ -78,3 +78,11 @@ export class RateSelection {
 export fn projectedRates(rates: Map<string, f64>?) -> Map<string, f64>? {
     return RateSelection(rates).rates
 }
+
+export fn samplePacket(values: Array<f64>, generation: i64) -> (Array<f64>, i64) {
+    return (values, generation)
+}
+
+export fn relaySamples(packet: (Array<f64>, i64)) -> (Array<f64>, i64) {
+    return packet
+}
