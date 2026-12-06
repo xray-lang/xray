@@ -574,6 +574,38 @@ static void nested_class_owners_are_checked_before_publication(void) {
     MANAGED(xrt_managed_root_destroy(&root)); xrt_backing_types_drop(&backings);
     xrt_value_image_drop(&bound); owner_drop(&owner); CHECK(owner.audit.final==1);
 }
+static void nullable_i64_map_keeps_its_backing_plan(void) {
+    typedef struct OptionalMap { uint8_t tag; XrtManagedHeader *payload; } OptionalMap;
+    XrLirModule *module = NULL;
+    XrLirType type;
+    LIR(xr_lir_module_create(NULL, &module));
+    CHECK(xr_lir_nullable_type(module, XR_LIR_MAP_STRING_STRING, &type) == XR_LIR_INVALID_ARGUMENT);
+    xr_lir_module_destroy(module);
+
+    module = NULL;
+    LIR(xr_lir_module_create(NULL, &module));
+    LIR(xr_lir_nullable_type(module, XR_LIR_MAP_STRING_I64, &type));
+    LIR(xr_lir_module_finish(module, NULL));
+    Owner owner;
+    owner_new(&owner, SIZE_MAX);
+    XrLirValueLayouts *layouts = NULL;
+    XrLirValueLayoutKey root = {type, 0, 0};
+    LAYOUT(xr_lir_value_layouts_create(module, &root, 1, owner.billing, &layouts));
+    const XrtValuePlan *plan = NULL;
+    uint32_t id = 0;
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, root, &plan, &id));
+    XrtValuePlanSpec optional, backing;
+    MANAGED(xrt_value_plan_view(plan, &optional));
+    MANAGED(xrt_value_plan_view(optional.nullable.element, &backing));
+    CHECK(optional.kind == XRT_VALUE_NULLABLE && optional.size == sizeof(OptionalMap) &&
+        optional.nullable.payload_offset == offsetof(OptionalMap, payload) && optional.owned_count == 1 &&
+        backing.kind == XRT_VALUE_MAP_STRING_I64 && backing.owned_count == 1);
+    xr_lir_value_layouts_destroy(layouts);
+    xr_lir_module_destroy(module);
+    owner_drop(&owner);
+    CHECK(owner.audit.final == 1);
+}
+
 static void nullable_arrays_keep_their_exact_backing(void) {
     typedef struct OptionalArray { uint8_t tag; XrtManagedHeader *payload; } OptionalArray;
     typedef struct OptionalI64 { uint8_t tag; int64_t payload; } OptionalI64;
@@ -1183,6 +1215,7 @@ int main(void) {
     nested_classes_keep_exact_owner_plans();
     nested_class_owners_are_checked_before_publication();
     nullable_arrays_keep_their_exact_backing();
+    nullable_i64_map_keeps_its_backing_plan();
     class_array_elements_keep_their_exact_backing();
     imported_nullable_array_elements_are_remapped();
     class_optional_i64_fields_keep_their_inline_layout();
