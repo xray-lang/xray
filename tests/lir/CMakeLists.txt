@@ -287,7 +287,8 @@ add_test(NAME test_lir_test_suite_catalog COMMAND ${XRAY_PYTHON} -X utf8
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/test-suite" ${lir_c_native_options})
 set_tests_properties(test_lir_test_suite_catalog PROPERTIES LABELS "unit;lir;vm;native;test-role" TIMEOUT 120)
-foreach(catalog_group IN ITEMS root json_read json_parse json_parse_with_rest json_throwing_callbacks
+foreach(catalog_group IN ITEMS root json_read json_read_require json_read_required_classes
+        json_parse json_parse_with_rest json_throwing_callbacks
         json_nested_array_parse json_lexical_nested_array_field
         json_generic_decode json_generic_collections json_generic_nullable_materialized
         json_generic_optional_record_materialized json_generic_imported_record_materialized
@@ -314,7 +315,7 @@ foreach(catalog_group IN ITEMS root json_read json_parse json_parse_with_rest js
         set(catalog_timeout 240)
     endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
-            (catalog_group STREQUAL "json_read" OR catalog_group STREQUAL "json_public_records" OR
+            (catalog_group MATCHES "^json_read($|_)" OR catalog_group STREQUAL "json_public_records" OR
              catalog_group STREQUAL "json_public_classes"))
         # Each group compiles several large C translation units. On two-slot
         # Linux runners, leave both slots available and budget the full group.

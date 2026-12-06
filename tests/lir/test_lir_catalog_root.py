@@ -612,7 +612,7 @@ def run_cold_json_dynamic_document(args, work):
     require(not provider.exists() and not (root / "prelude").exists(), root)
 
 
-def run_cold_json_require_path(args, work):
+def run_cold_json_require_path(args, work, fixtures_to_run):
     case = work / "cold-json-require"
     root = case / "stdlib"
     owners = ("json", "prelude")
@@ -628,22 +628,7 @@ def run_cold_json_require_path(args, work):
     namespace.mkdir()
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     consumers = set()
-    for name, evidence in (("public_require_path", "public-json-require-path-cold"),
-                           ("public_record_path_require", "public-json-require-record-cold"),
-                           ("public_nested_class_decode", "public-json-nested-class-decode-cold"),
-                           ("public_nullable_class_decode", "public-json-nullable-class-decode-cold"),
-                           ("public_nullable_class_default_decode", "public-json-nullable-class-default-decode-cold"),
-                           ("public_typed_array_decode", "public-json-typed-array-decode-cold"),
-                           ("public_float_array_decode", "public-json-float-array-decode-cold"),
-                           ("public_bool_array_decode", "public-json-bool-array-decode-cold"),
-                           ("public_i64_map_decode", "public-json-i64-map-decode-cold"),
-                           ("public_string_map_decode", "public-json-string-map-decode-cold"),
-                           ("public_nullable_path_targets", "public-json-nullable-targets-cold"),
-                           ("public_nullable_record_decode", "public-json-nullable-record-cold"),
-                           ("public_inline_json_record", "public-json-inline-field-cold"),
-                           ("public_value_array_record_decode", "public-json-value-array-record-decode-cold"),
-                           ("public_record_defaults_decode", "public-json-record-defaults-cold"),
-                           ("invoke_live_json_object", "public-json-live-object-cold")):
+    for name, evidence in fixtures_to_run:
         fixture = fixtures / f"{name}.xr"
         consumer = namespace / fixture.name
         shutil.copyfile(fixture, consumer)
@@ -859,7 +844,32 @@ def run_root_controls(args, work):
 
 def run_json_read_controls(args, work):
     run_cold_json_dynamic_document(args, work)
-    run_cold_json_require_path(args, work)
+
+
+def run_json_read_require(args, work):
+    run_cold_json_require_path(args, work, (
+        ("public_require_path", "public-json-require-path-cold"),
+        ("public_record_path_require", "public-json-require-record-cold"),
+        ("public_typed_array_decode", "public-json-typed-array-decode-cold"),
+        ("public_float_array_decode", "public-json-float-array-decode-cold"),
+        ("public_bool_array_decode", "public-json-bool-array-decode-cold"),
+        ("public_i64_map_decode", "public-json-i64-map-decode-cold"),
+        ("public_string_map_decode", "public-json-string-map-decode-cold"),
+        ("public_nullable_path_targets", "public-json-nullable-targets-cold"),
+        ("public_nullable_record_decode", "public-json-nullable-record-cold"),
+        ("public_inline_json_record", "public-json-inline-field-cold"),
+        ("public_value_array_record_decode", "public-json-value-array-record-decode-cold"),
+        ("public_record_defaults_decode", "public-json-record-defaults-cold"),
+        ("invoke_live_json_object", "public-json-live-object-cold"),
+    ))
+
+
+def run_json_read_required_classes(args, work):
+    run_cold_json_require_path(args, work, (
+        ("public_nested_class_decode", "public-json-nested-class-decode-cold"),
+        ("public_nullable_class_decode", "public-json-nullable-class-decode-cold"),
+        ("public_nullable_class_default_decode", "public-json-nullable-class-default-decode-cold"),
+    ))
 
 
 def run_json_class_forwarder_case(args, work, provider_source, consumer_source, expected, *,
@@ -1317,7 +1327,6 @@ def stage_json_encoding_providers(args, work, fixtures, providers, mode):
 
 
 def run_json_generic_record_encoding(args, work):
-    work.mkdir()
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     name = "public_generic_record_encode"
     nullable = "public_generic_nullable_encode"
@@ -1611,6 +1620,8 @@ def main():
     groups = {
         "root": run_root_controls,
         "json_read": run_json_read_controls,
+        "json_read_require": run_json_read_require,
+        "json_read_required_classes": run_json_read_required_classes,
         "json_parse": run_json_parse_controls,
         "json_parse_with_rest": run_cold_json_parse_with_rest,
         "json_nested_array_parse": run_json_nested_array_parse,

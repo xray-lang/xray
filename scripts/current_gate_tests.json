@@ -22,6 +22,8 @@
     "test_lir_test_suite_catalog",
     "test_lir_catalog_root",
     "test_lir_catalog_json_read",
+    "test_lir_catalog_json_read_require",
+    "test_lir_catalog_json_read_required_classes",
     "test_lir_catalog_json_parse",
     "test_lir_catalog_json_parse_with_rest",
     "test_lir_catalog_json_nested_array_parse",
