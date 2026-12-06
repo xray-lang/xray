@@ -105,9 +105,8 @@ static void real_compiler_and_root(void) {
         else if (callee->values[v].type != 0) local = v;
     }
     CHECK(formal && local && callee->values[formal].offset == SIZE_MAX && callee->values[formal].first_owner == SIZE_MAX);
-    CHECK(callee->values[formal].temporary_offset == SIZE_MAX && callee->values[formal].temporary_first_owner == SIZE_MAX);
     CHECK(callee->values[formal].type == homes->values[actual].type && callee->result_type == callee->values[local].type);
-    CHECK(callee->owned_frame_needed && callee->frame.slot_count == 2 && callee->frame.payload_size == 2 * sizeof(Record));
+    CHECK(callee->owned_frame_needed && callee->frame.slot_count == 1 && callee->frame.payload_size == sizeof(Record));
     uint32_t record = homes->calls[0].result;
     const XrLirValueHome *home = &homes->values[record];
     CHECK(home->size == sizeof(Record) && home->owner_count == 1);
@@ -311,7 +310,6 @@ static void pod_needs_no_owner_frame(void) {
     const XrLirValueHomes *homes = xr_rbc_module_value_homes(xr_rbc_program_view(program), 0);
     CHECK(homes && !homes->owned_frame_needed && !homes->frame.slot_count && !homes->event_count);
     CHECK(homes->values[record.id].size == sizeof(int64_t) && homes->values[record.id].byte_count == 1);
-    CHECK(homes->values[record.id].temporary_offset == SIZE_MAX && homes->values[record.id].temporary_first_owner == SIZE_MAX);
     CHECK(run(program) == 17); xr_rbc_program_destroy(program); CHECK(!home_live);
 }
 typedef struct MultiReturn { OptionalString first; int64_t score; OptionalString second; } MultiReturn;

@@ -1025,16 +1025,14 @@ static bool rbc_value_edge_move_header(XrRbcStack *stack, RbcValueActivation *ac
         activation->frame_locations.payload == activation->payload &&
         activation->frame_locations.slot_count == homes->frame.slot_count &&
         activation->frame_locations.slots[from->first_owner].owner_offset == from->offset &&
-        activation->frame_locations.slots[to->first_owner].owner_offset == to->offset &&
-        activation->frame_locations.slots[to->temporary_first_owner].owner_offset == to->temporary_offset,
+        activation->frame_locations.slots[to->first_owner].owner_offset == to->offset,
         "the admitted move uses the actual Frame fields of its common plan");
     XrtManagedHeader **source = (XrtManagedHeader **)(activation->payload + from->offset);
     XrtManagedHeader **destination = (XrtManagedHeader **)(activation->payload + to->offset);
-    XrtManagedHeader **temporary = (XrtManagedHeader **)(activation->payload + to->temporary_offset);
-    /* One executor owns this Frame. There is no external observation, failure
-     * or callback between checking the actual busy state and publishing both
-     * destinations. The general transaction retires any occupied result. */
-    if (!*source || *destination || *temporary) return false;
+    /* One executor owns this Frame. Nothing observes it, fails or calls back
+     * between this check and the move. The general transaction handles an
+     * occupied destination. */
+    if (!*source || *destination) return false;
     size_t moves = 0;
     if (access.count > 2 && !rbc_value_snapshot_edge_scalars(stack, activation, access, transfer.target, &moves))
         return false;

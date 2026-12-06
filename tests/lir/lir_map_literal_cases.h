@@ -134,10 +134,7 @@ static void map_literal_operand_boundaries(void) {
         const XrLirValueHome *home=&code->homes->values[map.id],*key_home=&code->homes->values[key.id];
         CHECK(home->type&&home->type<=image->type_count&&image->types[home->type-1].kind==XRT_VALUE_MAP_STRING_I64&&
             home->owner_count==1&&home->first_owner<code->homes->frame.slot_count&&
-            home->temporary_first_owner<code->homes->frame.slot_count&&
-            home->first_owner!=home->temporary_first_owner&&home->offset!=home->temporary_offset&&
             code->homes->frame.owned_offsets[home->first_owner]==home->offset&&
-            code->homes->frame.owned_offsets[home->temporary_first_owner]==home->temporary_offset&&
             code->locations[map.id].kind==XR_RBC_VALUE_NOWHERE);
         CHECK(key_home->type&&key_home->type<=image->type_count&&
             image->types[key_home->type-1].kind==XRT_VALUE_STRING&&!code->homes->values[value.id].type);

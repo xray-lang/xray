@@ -83,8 +83,7 @@ static void set_bytecode_run(SetLirFixture c,uint64_t expected) {
             if (access.window==UINT32_MAX) continue;
             CHECK(access.window<code->homes->workspace_count);
             const XrLirHomeWorkspace *workspace=&code->homes->workspaces[access.window];
-            CHECK(workspace->kind==XR_LIR_HOME_WORKSPACE_VALUE && workspace->value &&
-                workspace->temporary_offset==SIZE_MAX && workspace->temporary_first_owner==SIZE_MAX);
+            CHECK(workspace->kind==XR_LIR_HOME_WORKSPACE_VALUE && workspace->value);
             stage=true;
         }
     }

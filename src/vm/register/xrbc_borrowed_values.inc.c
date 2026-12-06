@@ -28,11 +28,10 @@ static bool rbc_borrowed_home_ranges(const XrRbcModule *module,const XrRbcValueC
             homes->bytes[home->first_bytes].offset || homes->bytes[home->first_bytes].size!=sizeof(XrtFunction)) return false;
         if (home->parameter) {
             if (home->parameter>code->parameter_count || code->parameters[home->parameter-1]!=v ||
-                home->offset!=SIZE_MAX || home->temporary_offset!=SIZE_MAX || home->borrow_source) return false;
+                home->offset!=SIZE_MAX || home->borrow_source) return false;
         } else if (home->offset==SIZE_MAX) return false;
-        size_t offsets[]={home->offset,home->temporary_offset};
-        for (size_t n=0;n<2;++n) {
-            size_t offset=offsets[n]; if (offset==SIZE_MAX) continue;
+        size_t offset=home->offset;
+        if (offset!=SIZE_MAX) {
             if (offset%_Alignof(XrtFunction) || offset>homes->frame.payload_size ||
                 sizeof(XrtFunction)>homes->frame.payload_size-offset) return false;
             ranges[count++]=(RbcBorrowedRange){offset,offset+sizeof(XrtFunction)};

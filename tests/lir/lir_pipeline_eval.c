@@ -59,7 +59,7 @@ typedef struct Eval {
     uint32_t comparisons;
     uint32_t rbc_registers, rbc_spills, rbc_reference_spills;
     uint64_t rbc_frame_owner_slots, rbc_frame_payload_bytes;
-    uint64_t rbc_string_owned_homes, rbc_string_owner_slots, rbc_string_temporary_slots;
+    uint64_t rbc_string_owned_homes, rbc_string_owner_slots;
     uint64_t source_retire, lir_retire, execution_retire, program_retire, observations, comparisons_ticks;
     XrtSourceLocation failure_location;
     XrtOutputFailure failure;
@@ -96,15 +96,8 @@ static void managed_home_shape(Eval *e, const XrRbcModule *module, uint32_t func
             home->size <= homes->frame.payload_size - home->offset &&
             home->first_owner < homes->frame.slot_count &&
             homes->frame.owned_offsets[home->first_owner] == home->offset);
-        CHECK(home->temporary_first_owner < homes->frame.slot_count &&
-            home->temporary_first_owner != home->first_owner && home->temporary_offset <= homes->frame.payload_size &&
-            home->size <= homes->frame.payload_size - home->temporary_offset &&
-            (home->offset <= home->temporary_offset ? home->temporary_offset - home->offset :
-                home->offset - home->temporary_offset) >= home->size &&
-            homes->frame.owned_offsets[home->temporary_first_owner] == home->temporary_offset);
         managed_home_add(&e->rbc_string_owned_homes, 1);
         managed_home_add(&e->rbc_string_owner_slots, home->owner_count);
-        managed_home_add(&e->rbc_string_temporary_slots, home->owner_count);
     }
 }
 
@@ -461,10 +454,9 @@ static void receipt(const char *path, const Eval *e, const Sample *samples, uint
     }
     fprintf(f,"],\"rbc_registers_max\":%u,\"rbc_spills\":%u,\"rbc_reference_spills\":%u,"
         "\"rbc_frame_owner_slots\":%" PRIu64 ",\"rbc_frame_payload_bytes\":%" PRIu64 ","
-        "\"rbc_string_owned_homes\":%" PRIu64 ",\"rbc_string_owner_slots\":%" PRIu64 ","
-        "\"rbc_string_temporary_slots\":%" PRIu64 ",\"samples\":[",
+        "\"rbc_string_owned_homes\":%" PRIu64 ",\"rbc_string_owner_slots\":%" PRIu64 ",\"samples\":[",
         e->rbc_registers,e->rbc_spills,e->rbc_reference_spills,e->rbc_frame_owner_slots,e->rbc_frame_payload_bytes,
-        e->rbc_string_owned_homes,e->rbc_string_owner_slots,e->rbc_string_temporary_slots);
+        e->rbc_string_owned_homes,e->rbc_string_owner_slots);
     for (uint64_t i = 0; i < (uint64_t)warmups + runs; ++i) {
         fprintf(f, "%s{\"warmup\":%s,\"prepare_ticks\":%" PRIu64 ",\"run_ticks\":%" PRIu64
             ",\"completed_entry\":%s,\"bits\":", i ? "," : "", i < warmups ? "true" : "false",

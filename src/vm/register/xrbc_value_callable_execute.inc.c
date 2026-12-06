@@ -135,8 +135,7 @@ static XrtManagedStatus rbc_value_function_captures(const XrRbcModule *module,Xr
             const XrLirValueHome *home=rbc_value_home(child->code,value);
             if (!environment || capture.type!=XR_RBC_MAP_STRING_I64 || kind!=XRT_VALUE_MAP_STRING_I64 ||
                 !rbc_value_map(module,child->code,value,false) || home->parameter!=p+1 ||
-                home->offset!=SIZE_MAX || home->first_owner!=SIZE_MAX ||
-                home->temporary_offset!=SIZE_MAX || home->temporary_first_owner!=SIZE_MAX) return XRT_MANAGED_ARGUMENT;
+                home->offset!=SIZE_MAX || home->first_owner!=SIZE_MAX) return XRT_MANAGED_ARGUMENT;
             const XrtManagedHeader *map=NULL; memcpy(&map,bytes,sizeof(map));
             if (!map) return XRT_MANAGED_ARGUMENT;
             /* The invocation's real Fn keeper retains this immutable Env across

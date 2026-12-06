@@ -260,14 +260,13 @@ def main():
         assert facts['rbc_registers_max'] <= 255 and facts['rbc_reference_spills'] == 0 and facts['rbc_spills'] > 0
         assert facts['rbc_string_owned_homes'] > 255
         assert facts['rbc_string_owner_slots'] == facts['rbc_string_owned_homes']
-        assert facts['rbc_string_temporary_slots'] == facts['rbc_string_owned_homes']
-        assert facts['rbc_frame_owner_slots'] >= facts['rbc_string_owner_slots'] + facts['rbc_string_temporary_slots']
+        assert facts['rbc_frame_owner_slots'] >= facts['rbc_string_owner_slots']
         assert facts['rbc_frame_payload_bytes'] > 0
         native(name, [output, main_c], expected_stdout=b'1080\n1080\n')
         spill_modes.append(dict(mode=mode, registers=facts['rbc_registers_max'],
                                spills=facts['rbc_spills'], referenceSpills=facts['rbc_reference_spills'],
                                stringOwnedHomes=facts['rbc_string_owned_homes'], stringOwnerSlots=facts['rbc_string_owner_slots'],
-                               stringTemporarySlots=facts['rbc_string_temporary_slots'], framePayloadBytes=facts['rbc_frame_payload_bytes']))
+                               framePayloadBytes=facts['rbc_frame_payload_bytes']))
     assert spill_source.read_bytes() == spill_before
     fast = [x for x in flags if x not in _f64_options(args.compiler, args.kind)] + (['/fp:fast'] if args.kind == 'msvc' else ['-ffast-math'])
     rejected = work / 'fast.obj'

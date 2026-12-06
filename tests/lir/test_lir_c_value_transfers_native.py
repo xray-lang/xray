@@ -211,8 +211,7 @@ def main():
         for group in ('copies', 'loop', 'exit'):
             for i, home in enumerate(facts[group]):
                 prefix = ('COPY' if group == 'copies' else group.upper()) + str(i)
-                for key, suffix in [('offset', 'OFFSET'), ('first', 'FIRST'),
-                                    ('temporary', 'TEMP'), ('temporary_first', 'TEMP_FIRST')]:
+                for key, suffix in [('offset', 'OFFSET'), ('first', 'FIRST')]:
                     definitions += f'#define {prefix}_{suffix} ((size_t)UINT64_C({home[key]}))\n'
         source.write_text('#include ' + json.dumps(generated.as_posix()) + '\n' + definitions +
                           '#include ' + json.dumps(fixture.with_suffix('.h').as_posix()) + '\n' +

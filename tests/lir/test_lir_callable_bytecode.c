@@ -558,8 +558,7 @@ static void owned_map_captures(void) {
             CHECK(function->captures[0].type==XR_RBC_MAP_STRING_I64 && code && code->homes && code->parameters);
             uint32_t parameter=code->parameters[0]; const XrLirValueHome *home=&code->homes->values[parameter];
             CHECK(home->parameter==1 && home->owner_count==1 && home->size==sizeof(XrtManagedHeader *) &&
-                home->offset==SIZE_MAX && home->first_owner==SIZE_MAX && home->temporary_offset==SIZE_MAX &&
-                home->temporary_first_owner==SIZE_MAX && code->locations[parameter].kind==XR_RBC_VALUE_NOWHERE);
+                home->offset==SIZE_MAX && home->first_owner==SIZE_MAX && code->locations[parameter].kind==XR_RBC_VALUE_NOWHERE);
             CHECK(code->homes->owned_frame_needed==(mode!=4 && mode!=9));
             found=true;
         }
@@ -616,8 +615,7 @@ static void slice_call_boundaries(void) {
                 if (edge->source_storage!=XR_LIR_SLICE_STORAGE_BORROWED_FORMAL) continue;
                 CHECK(edge->borrowed_owner_workspace<homes->workspace_count);
                 const XrLirHomeWorkspace *stage=&homes->workspaces[edge->borrowed_owner_workspace];
-                CHECK(stage->kind==XR_LIR_HOME_WORKSPACE_VIEW_BORROW_STAGE && stage->temporary_offset==SIZE_MAX &&
-                    stage->temporary_first_owner==SIZE_MAX); formal_edge=true;
+                CHECK(stage->kind==XR_LIR_HOME_WORKSPACE_VIEW_BORROW_STAGE); formal_edge=true;
             }
         }
         CHECK(reader && formal_edge && returning);

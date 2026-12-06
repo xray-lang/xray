@@ -116,8 +116,7 @@ static void set_borrowed_edges(void) {
         HOME(xr_lir_value_homes_create(&request,&homes)); size_t sites=attempts;
         const XrLirValueHome *formal=&homes->values[1];
         CHECK(formal->parameter==1 && formal->owner_count==1 && formal->size==sizeof(XrtManagedHeader *) &&
-            formal->offset==SIZE_MAX && formal->first_owner==SIZE_MAX && formal->temporary_offset==SIZE_MAX &&
-            formal->temporary_first_owner==SIZE_MAX);
+            formal->offset==SIZE_MAX && formal->first_owner==SIZE_MAX);
         CHECK(homes->edge_count==1 && homes->transfer_count==mode+1 && homes->owned_frame_needed);
         for (size_t t=0;t<homes->transfer_count;++t) {
             const XrLirHomeTransfer *transfer=&homes->transfers[t];
@@ -129,8 +128,7 @@ static void set_borrowed_edges(void) {
             CHECK(stage->kind==XR_LIR_HOME_WORKSPACE_HEADER_BORROW_STAGE && stage->value==1 &&
                 stage->type==formal->type && stage->block==homes->edges[0].block && stage->instruction &&
                 stage->first_owner<homes->frame.slot_count && homes->frame.owned_offsets[stage->first_owner]==stage->offset &&
-                stage->temporary_offset==SIZE_MAX && stage->temporary_first_owner==SIZE_MAX &&
-                stage->first_owner!=target->first_owner && stage->first_owner!=target->temporary_first_owner);
+                stage->first_owner!=target->first_owner);
             for (size_t p=0;p<t;++p) {
                 const XrLirHomeWorkspace *previous=&homes->workspaces[homes->transfers[p].borrowed_owner_workspace];
                 CHECK(previous->first_owner!=stage->first_owner && previous->offset!=stage->offset);
@@ -194,7 +192,7 @@ static void set_homes(void) {
             if (functions[f].id==c.read.id) {
                 CHECK(!homes->owned_frame_needed && !homes->frame.slot_count && !homes->workspace_count);
                 const XrLirValueHome *formal=&homes->values[1];
-                CHECK(formal->parameter==1 && formal->type==set_id && formal->offset==SIZE_MAX && formal->temporary_offset==SIZE_MAX);
+                CHECK(formal->parameter==1 && formal->type==set_id && formal->offset==SIZE_MAX);
             } else if (functions[f].id==c.write.id) {
                 CHECK(homes->bindings && homes->bindings[1].kind==XR_LIR_HOME_BINDING_PARAMETER &&
                     homes->bindings[1].parameter==1 && homes->bindings[1].type==set_id &&

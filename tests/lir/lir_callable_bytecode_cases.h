@@ -115,7 +115,7 @@ static void callable_raw_receiving(const XrRbcProgram *program) {
         if (scenario==6) raw.values[constructor->result].transport=XR_LIR_CALLABLE_TRANSPORT_OWNED;
         if (scenario==7) raw.values[constructor->result].offset=raw.homes.frame.payload_size;
         if (scenario==8) raw.bytes[raw.values[constructor->result].first_bytes].size=sizeof(uint64_t);
-        if (scenario==9) raw.values[constructor->result].temporary_first_owner=0;
+        if (scenario==9) raw.values[constructor->result].first_owner=0;
         if (scenario==10) raw.values[constructor->result].borrow_source=constructor->result;
         if (scenario==11) raw.events[constructor->other-1].callable_materialize=true;
         if (scenario==12) raw.events[constructor->other-1].transfer_mode=XR_LIR_OWNERSHIP_TRANSFER_BORROW;

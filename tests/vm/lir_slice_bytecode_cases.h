@@ -139,7 +139,7 @@ static void slice_bytecode_retirement(void) {
             const XrLirValueHome *home=&code->homes->values[v];
             if (!home->view_workspace) continue;
             CHECK(home->size==sizeof(XrtReadonlyArraySlice) && !home->owner_count && home->first_owner==SIZE_MAX &&
-                home->temporary_first_owner==SIZE_MAX && code->locations[v].kind==XR_RBC_VALUE_NOWHERE);
+                code->locations[v].kind==XR_RBC_VALUE_NOWHERE);
             ++borrowed;
         }
         CHECK(roles==((1u<<(XR_LIR_SLICE_OP_END+1))-2u) && borrowed==(edges ? 5u : 3u));

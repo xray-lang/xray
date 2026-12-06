@@ -304,7 +304,7 @@ static inline bool rbc_value_landing_owner(const XrtValueImage *image, const XrR
     return home->landing && home->parameter == homes->landing_parameter && home->type &&
         home->type <= image->type_count && home->owner_count == 1 && home->size == sizeof(XrtManagedHeader *) &&
         !home->byte_count && home->offset == SIZE_MAX && home->first_owner == SIZE_MAX &&
-        home->temporary_first_owner == SIZE_MAX && code->locations[value].kind == XR_RBC_VALUE_NOWHERE &&
+        code->locations[value].kind == XR_RBC_VALUE_NOWHERE &&
         (!homes->bindings || !homes->bindings[value].type) && (xrt_value_kind_is_array(image->types[home->type - 1].kind) ||
             image->types[home->type - 1].kind == XRT_VALUE_STRING ||
             image->types[home->type - 1].kind == XRT_VALUE_MAP_STRING_I64);
@@ -363,15 +363,6 @@ static inline bool rbc_value_local_string(const XrtValueImage *image, const XrRb
 static inline bool rbc_value_read_string(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
     return rbc_value_header_operand(image, code, value) && rbc_value_home_kind(image, code, value) == XRT_VALUE_STRING;
 }
-/* A local String owner that can also stage a new owner in its temporary. */
-static inline bool rbc_value_staged_string(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
-    if (!rbc_value_local_string(image, code, value)) return false;
-    const XrLirValueHome *home = &code->homes->values[value];
-    const XrtManagedFrameSpec *frame = &code->homes->frame;
-    return home->temporary_offset != SIZE_MAX && home->temporary_first_owner < frame->slot_count &&
-        home->temporary_first_owner != home->first_owner &&
-        frame->owned_offsets[home->temporary_first_owner] == home->temporary_offset;
-}
 /* A hold or unhold whose operand and result share one local owner slot only
  * starts or ends the view register; the owner stays where it is. */
 static inline bool rbc_value_held_word(const XrtValueImage *image, const XrRbcValueCode *code,
@@ -425,7 +416,7 @@ static inline bool rbc_value_array_word(const XrtValueImage *image, const XrRbcV
     if (access.count != 2 || !rbc_value_backed_array(image, code, args[0]) || !rbc_value_register_operand(code, args[1]))
         return false;
     return rbc_value_home_kind(image, code, args[0]) == XRT_VALUE_ARRAY_STRING ?
-        rbc_value_staged_string(image, code, access.result) : rbc_value_register_operand(code, access.result);
+        rbc_value_local_string(image, code, access.result) : rbc_value_register_operand(code, access.result);
 }
 /* A read of a local Cell that is not forwarded copies its Header owner into a
  * plain local owner of the same type. */

@@ -517,15 +517,13 @@ def main():
                 assert actual['rbc_reference_spills']==0
                 assert actual['rbc_string_owned_homes']>255
                 assert actual['rbc_string_owner_slots']==actual['rbc_string_owned_homes']
-                assert actual['rbc_string_temporary_slots']==actual['rbc_string_owned_homes']
-                assert actual['rbc_frame_owner_slots']>=actual['rbc_string_owner_slots']+actual['rbc_string_temporary_slots']
+                assert actual['rbc_frame_owner_slots']>=actual['rbc_string_owner_slots']
                 assert actual['rbc_frame_payload_bytes']>0
                 records.append({'case':name,'mode':mode,'result':'STRING_HOME_PRESSURE',
                     'registers':actual['rbc_registers_max'],'scalarSpills':actual['rbc_spills'],
                     'retiredReferenceSpills':actual['rbc_reference_spills'],
                     'stringOwnedHomes':actual['rbc_string_owned_homes'],
                     'stringOwnerSlots':actual['rbc_string_owner_slots'],
-                    'stringTemporarySlots':actual['rbc_string_temporary_slots'],
                     'frameOwnerSlots':actual['rbc_frame_owner_slots'],'framePayloadBytes':actual['rbc_frame_payload_bytes']})
             text = generated.read_text(encoding='utf-8')
             assert '({' not in text and 'XrtString *' not in text and 'xrt_string_drop(' not in text

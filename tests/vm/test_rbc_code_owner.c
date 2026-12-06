@@ -321,8 +321,7 @@ static void raw_callable_exact_boundaries(void) {
     for (uint32_t r=0;r<scalar->register_count;++r) {
         kinds[r]=rbc_register_kind(scalar,r);
         CHECK(kinds[r]==XR_RBC_BITS);
-        values[r+1]=(XrLirValueHome){.offset=SIZE_MAX,.first_owner=SIZE_MAX,
-            .temporary_offset=SIZE_MAX,.temporary_first_owner=SIZE_MAX};
+        values[r+1]=(XrLirValueHome){.offset=SIZE_MAX,.first_owner=SIZE_MAX};
         locations[r+1]=(XrRbcValueLocation){XR_RBC_VALUE_REGISTER,r};
     }
     for (uint32_t r=0;r<scalar->parameter_count;++r) {
@@ -330,7 +329,7 @@ static void raw_callable_exact_boundaries(void) {
     }
     uint32_t formal=parameters[0],type=raw.values[leaf_value].type;
     values[formal]=(XrLirValueHome){.type=type,.parameter=1,.offset=SIZE_MAX,.size=sizeof(XrtFunction),
-        .first_owner=SIZE_MAX,.temporary_offset=SIZE_MAX,.temporary_first_owner=SIZE_MAX,
+        .first_owner=SIZE_MAX,
         .first_bytes=0,.byte_count=1,.transport=XR_LIR_CALLABLE_TRANSPORT_BORROW};
     locations[formal]=(XrRbcValueLocation){XR_RBC_VALUE_NOWHERE,0};
     XrLirHomeBytes bytes={0,sizeof(XrtFunction)};

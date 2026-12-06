@@ -346,8 +346,7 @@ static void borrowed_map_stages(void) {
         uint32_t incoming=writes ? 3u : 1u;
         const XrLirValueHome *formal=&homes->values[incoming];
         CHECK(formal->parameter==incoming && formal->size==sizeof(XrtManagedHeader *) &&
-            formal->offset==SIZE_MAX && formal->first_owner==SIZE_MAX &&
-            formal->temporary_offset==SIZE_MAX && formal->temporary_first_owner==SIZE_MAX);
+            formal->offset==SIZE_MAX && formal->first_owner==SIZE_MAX);
         if (!writes) CHECK(!homes->workspace_count && !homes->owned_frame_needed && !homes->frame.slot_count && !homes->frame.payload_size);
         else {
             CHECK(homes->workspace_count==4 && homes->owned_frame_needed);
@@ -355,7 +354,6 @@ static void borrowed_map_stages(void) {
             for (size_t w=0;w<homes->workspace_count;++w) {
                 const XrLirHomeWorkspace *stage=&homes->workspaces[w]; size_t matching=0;
                 CHECK(stage->kind==XR_LIR_HOME_WORKSPACE_VALUE && stage->type==formal->type &&
-                    stage->temporary_offset==SIZE_MAX && stage->temporary_first_owner==SIZE_MAX &&
                     stage->first_owner<homes->frame.slot_count && homes->frame.owned_offsets[stage->first_owner]==stage->offset);
                 for (size_t e=0;e<homes->event_count;++e) {
                     const XrLirHomeEvent *event=&homes->events[e];
@@ -374,8 +372,7 @@ static void borrowed_map_stages(void) {
                     CHECK(binding->first_owner==SIZE_MAX || binding->first_owner!=stage->first_owner);
                 }
                 CHECK(matching==1);
-                for (size_t v=1;v<=homes->value_count;++v) CHECK(homes->values[v].first_owner!=stage->first_owner &&
-                    homes->values[v].temporary_first_owner!=stage->first_owner);
+                for (size_t v=1;v<=homes->value_count;++v) CHECK(homes->values[v].first_owner!=stage->first_owner);
             }
             for (size_t e=0;e<homes->event_count;++e) {
                 const XrLirHomeEvent *event=&homes->events[e];
@@ -413,8 +410,7 @@ static void check_projection(const XrLirValueHomes *homes,XrtBillingOwner *billi
         /* A borrowed literal reads the execution's String: like a borrowed
          * formal it has one logical owner but no slot, staging or keeper. */
         CHECK(v && home->type && !home->parameter && home->size==sizeof(XrtManagedHeader *) && home->owner_count==1);
-        CHECK(home->offset==SIZE_MAX && home->first_owner==SIZE_MAX &&
-            home->temporary_offset==SIZE_MAX && home->temporary_first_owner==SIZE_MAX);
+        CHECK(home->offset==SIZE_MAX && home->first_owner==SIZE_MAX);
         ++literal_borrows;
     }
     for (uint32_t v=0;homes->bindings && v<=homes->value_count;++v) {
@@ -448,7 +444,7 @@ static void check_projection(const XrLirValueHomes *homes,XrtBillingOwner *billi
         if (event->kind==XR_LIR_OWNERSHIP_STRING_OPERATION || borrowed_copy) {
             if (borrowed_copy) {
                 const XrLirValueHome *source=&homes->values[event->target];
-                CHECK(source->offset==SIZE_MAX && source->first_owner==SIZE_MAX && source->temporary_first_owner==SIZE_MAX);
+                CHECK(source->offset==SIZE_MAX && source->first_owner==SIZE_MAX);
                 CHECK(event->transfer_mode==XR_LIR_OWNERSHIP_TRANSFER_NONE); ++string_stages;
             } else {
                 CHECK(event->operation==XR_LIR_STRING_OP_APPEND_CELL || event->operation==XR_LIR_STRING_OP_APPEND_STATE ||
@@ -464,9 +460,7 @@ static void check_projection(const XrLirValueHomes *homes,XrtBillingOwner *billi
                 if (workspace->block!=event->block || workspace->instruction!=event->instruction) continue;
                 CHECK(workspace->kind==XR_LIR_HOME_WORKSPACE_VALUE && workspace->type==binding->type &&
                     workspace->value==event->source && workspace->first_owner!=binding->first_owner &&
-                    workspace->temporary_offset==SIZE_MAX && workspace->temporary_first_owner==SIZE_MAX &&
-                    workspace->first_owner!=homes->values[event->target].first_owner &&
-                    workspace->first_owner!=homes->values[event->target].temporary_first_owner);
+                    workspace->first_owner!=homes->values[event->target].first_owner);
                 ++matched;
             }
             /* An append builds its replacement in its own pending backing:
@@ -634,11 +628,11 @@ static void callable_projection(bool owned,bool scopes) {
             if (home->type!=signature_id) continue;
             CHECK(home->size==sizeof(XrtFunction));
             if (home->transport==XR_LIR_CALLABLE_TRANSPORT_OWNED) {
-                ++owners; CHECK(home->owner_count==1 && home->first_owner!=SIZE_MAX && home->temporary_first_owner!=SIZE_MAX);
+                ++owners; CHECK(home->owner_count==1 && home->first_owner!=SIZE_MAX);
                 CHECK(homes[f]->frame.owned_offsets[home->first_owner]==home->offset+offsetof(XrtFunction,owner));
                 if (home->environment_type) CHECK(home->environment_type==environment_id);
             } else {
-                ++borrows; CHECK(!home->owner_count && home->first_owner==SIZE_MAX && home->temporary_first_owner==SIZE_MAX);
+                ++borrows; CHECK(!home->owner_count && home->first_owner==SIZE_MAX);
                 CHECK(home->byte_count==1 && homes[f]->bytes[home->first_bytes].offset==0 &&
                     homes[f]->bytes[home->first_bytes].size==sizeof(XrtFunction));
                 if (home->parameter) CHECK(home->offset==SIZE_MAX);
@@ -831,7 +825,7 @@ static void callable_targets_and_join(unsigned shape) {
     size_t allocation_count=attempts;
     if (mixed) CHECK(status==XR_LIR_VALUE_LAYOUT_UNSUPPORTED && !homes);
     else if (!branching) {
-        HOME(status); CHECK(homes->frame.slot_count==2 && homes->values[values[0].id].environment_type==first_id &&
+        HOME(status); CHECK(homes->frame.slot_count==1 && homes->values[values[0].id].environment_type==first_id &&
             homes->values[values[0].id].owner_count==1 && !homes->values[values[1].id].owner_count);
         bool materialize=false;
         for (size_t e=0;e<homes->event_count;++e) materialize|=homes->events[e].kind==XR_LIR_OWNERSHIP_CALLABLE_MATERIALIZE;

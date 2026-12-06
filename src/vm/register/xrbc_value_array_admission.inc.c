@@ -67,14 +67,12 @@ static const XrLirHomeWorkspace *rbc_value_binding_workspace(const XrRbcValueCod
     const XrLirHomeBinding *binding=rbc_value_binding(code,receiver);
     if (!binding || workspace->kind!=XR_LIR_HOME_WORKSPACE_VALUE || workspace->value!=receiver ||
         workspace->type!=binding->type || workspace->block!=event->block || workspace->instruction!=event->instruction ||
-        workspace->temporary_offset!=SIZE_MAX || workspace->temporary_first_owner!=SIZE_MAX ||
         workspace->first_owner>=homes->frame.slot_count || workspace->offset%_Alignof(XrtManagedHeader *) ||
         workspace->offset>homes->frame.payload_size || sizeof(XrtManagedHeader *)>homes->frame.payload_size-workspace->offset ||
         homes->frame.owned_offsets[workspace->first_owner]!=workspace->offset ||
         workspace->first_owner==binding->first_owner) return NULL;
     const XrLirValueHome *source=rbc_value_home(code,input);
-    if (source && (workspace->first_owner==source->first_owner || workspace->first_owner==source->temporary_first_owner))
-        return NULL;
+    if (source && workspace->first_owner==source->first_owner) return NULL;
     return workspace;
 }
 static bool rbc_value_binding_event(const XrRbcModule *module,const XrRbcValueCode *code,
@@ -273,8 +271,7 @@ static bool rbc_value_array_local_valid(const XrRbcModule *module,const XrRbcVal
     const XrtManagedFrameSpec *frame=&homes->frame;
     if (!frame->owned_offsets || frame->payload_alignment<_Alignof(XrtManagedHeader *) ||
         (frame->payload_alignment & (frame->payload_alignment-1)) ||
-        workspace->kind!=XR_LIR_HOME_WORKSPACE_VALUE || workspace->value || workspace->temporary_offset ||
-        workspace->temporary_first_owner || workspace->type!=binding->type ||
+        workspace->kind!=XR_LIR_HOME_WORKSPACE_VALUE || workspace->value || workspace->type!=binding->type ||
         workspace->block!=event->block || workspace->instruction!=event->instruction) return false;
     size_t slots[]={binding->first_owner,workspace->first_owner},offsets[]={binding->offset,workspace->offset};
     for (size_t n=0;n<2;++n)
@@ -300,8 +297,7 @@ static bool rbc_value_inline_class_push_valid(const XrRbcModule *module, const X
     const XrLirValueHomes *homes = code->homes;
     const XrLirValueHome *item = rbc_value_home(code, args[1]);
     const XrLirHomeWorkspace *workspace = &homes->workspaces[access.window];
-    if (workspace->first_owner == item->first_owner || workspace->first_owner == item->temporary_first_owner)
-        return false;
+    if (workspace->first_owner == item->first_owner) return false;
 
     const XrLirHomeEvent *operation = &homes->events[access.other - 1];
     /* Common operand facts precede the Array operation at this instruction. */

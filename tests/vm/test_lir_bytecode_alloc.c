@@ -643,7 +643,7 @@ static void compiled_string_edge_owners(bool stationary) {
     const XrRbcModule *module=xr_rbc_program_view(program);
     const XrLirValueHomes *homes=xr_rbc_module_value_homes(module,0);
     const XrRbcValueCode *code=xr_rbc_module_value_code(module,0);
-    CHECK(homes && code && code->homes==homes && homes->frame.slot_count>=4);
+    CHECK(homes && code && code->homes==homes && homes->frame.slot_count>=2);
     if (stationary) {
         CHECK(!homes->edge_count);
         for (unsigned n=0;n<2;++n)

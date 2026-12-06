@@ -20,7 +20,7 @@ static void slice_boundary_projection(SliceBoundaryFixture *c) {
         const XrLirValueHome *borrow = &homes->values[formal];
         CHECK(borrow->view_storage == XR_LIR_SLICE_STORAGE_BORROWED_FORMAL &&
             borrow->view_parameter == formal - 1 && !borrow->view_workspace && !borrow->owner_count &&
-            borrow->offset == SIZE_MAX && borrow->temporary_offset == SIZE_MAX && borrow->first_owner == SIZE_MAX);
+            borrow->offset == SIZE_MAX && borrow->first_owner == SIZE_MAX);
         bool cleanup = false, returned = false;
         for (size_t e = 0; e < homes->event_count; ++e) {
             const XrLirHomeEvent *event = &homes->events[e];
@@ -44,7 +44,7 @@ static void slice_boundary_projection(SliceBoundaryFixture *c) {
             if (f == 2) CHECK(returned && homes->view_result_parameter == 1);
         }
         if (f == 1) {
-            CHECK(homes->transfer_count == 2 && homes->frame.slot_count == 8);
+            CHECK(homes->transfer_count == 2 && homes->frame.slot_count == 5);
             for (size_t t = 0; t < homes->transfer_count; ++t) {
                 const XrLirHomeTransfer *transfer = &homes->transfers[t];
                 CHECK(transfer->source == formal && !transfer->source_workspace && transfer->target_workspace &&
@@ -55,8 +55,7 @@ static void slice_boundary_projection(SliceBoundaryFixture *c) {
                 const XrLirHomeWorkspace *stage = &homes->workspaces[transfer->borrowed_owner_workspace];
                 const XrLirHomeWorkspace *target = &homes->workspaces[transfer->target_workspace - 1];
                 CHECK(stage->kind == XR_LIR_HOME_WORKSPACE_VIEW_BORROW_STAGE && stage->value == formal &&
-                    stage->first_owner != target->first_owner && stage->first_owner != target->temporary_first_owner &&
-                    stage->temporary_offset == SIZE_MAX && stage->temporary_first_owner == SIZE_MAX &&
+                    stage->first_owner != target->first_owner &&
                     homes->frame.owned_offsets[stage->first_owner] == stage->offset);
             }
             CHECK(homes->transfers[0].borrowed_owner_workspace != homes->transfers[1].borrowed_owner_workspace);

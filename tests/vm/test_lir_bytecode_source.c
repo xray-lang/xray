@@ -679,8 +679,7 @@ static void literal_table_reads(void) {
         for (uint32_t v = 1; v <= code->homes->value_count; ++v) {
             const XrLirValueHome *home = &code->homes->values[v];
             if (!home->literal_borrow) continue;
-            CHECK(code->literals && code->literals[v] && home->first_owner == SIZE_MAX &&
-                home->temporary_first_owner == SIZE_MAX);
+            CHECK(code->literals && code->literals[v] && home->first_owner == SIZE_MAX);
             ++borrowed;
         }
         bool literal = false;

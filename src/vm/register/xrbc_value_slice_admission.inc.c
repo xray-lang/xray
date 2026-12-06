@@ -14,16 +14,12 @@ static const XrLirHomeWorkspace *rbc_value_slice_workspace(const XrRbcValueCode 
     const XrLirHomeWorkspace *workspace=&homes->workspaces[ordinal-1];
     if (workspace->kind!=XR_LIR_HOME_WORKSPACE_VIEW_HOLD || !homes->owned_frame_needed ||
         !homes->frame.owned_offsets || homes->frame.payload_alignment<_Alignof(XrtReadonlyWindowBundle) ||
-        workspace->first_owner>=homes->frame.slot_count || workspace->temporary_first_owner>=homes->frame.slot_count ||
-        workspace->first_owner==workspace->temporary_first_owner) return NULL;
-    size_t offsets[]={workspace->offset,workspace->temporary_offset};
-    size_t slots[]={workspace->first_owner,workspace->temporary_first_owner};
-    for (size_t n=0;n<2;++n)
-        if (offsets[n]%_Alignof(XrtReadonlyWindowBundle) || offsets[n]>homes->frame.payload_size ||
-            sizeof(XrtReadonlyWindowBundle)>homes->frame.payload_size-offsets[n] ||
-            homes->frame.owned_offsets[slots[n]]!=offsets[n]+offsetof(XrtReadonlyWindowBundle,hold)) return NULL;
-    size_t distance=offsets[0]>offsets[1] ? offsets[0]-offsets[1] : offsets[1]-offsets[0];
-    return distance<sizeof(XrtReadonlyWindowBundle) ? NULL : workspace;
+        workspace->first_owner>=homes->frame.slot_count ||
+        workspace->offset%_Alignof(XrtReadonlyWindowBundle) || workspace->offset>homes->frame.payload_size ||
+        sizeof(XrtReadonlyWindowBundle)>homes->frame.payload_size-workspace->offset ||
+        homes->frame.owned_offsets[workspace->first_owner]!=workspace->offset+offsetof(XrtReadonlyWindowBundle,hold))
+        return NULL;
+    return workspace;
 }
 static bool rbc_value_slice(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value) {
     /* A foreign raw description cannot acquire a loan by reporting the same
@@ -32,7 +28,7 @@ static bool rbc_value_slice(const XrRbcModule *module,const XrRbcValueCode *code
     const XrLirValueHome *home=rbc_value_home(code,value);
     const XrtValueImage *image=xr_rbc_module_value_image(module);
     if (!home || !image || !image->types || !home->type || home->type>image->type_count ||
-        home->owner_count || home->first_owner!=SIZE_MAX || home->temporary_first_owner!=SIZE_MAX ||
+        home->owner_count || home->first_owner!=SIZE_MAX ||
         home->size!=sizeof(XrtReadonlyWindow) || code->locations[value].kind!=XR_RBC_VALUE_NOWHERE) return false;
     const XrtValueImageType *type=&image->types[home->type-1];
     if ((type->kind!=XRT_VALUE_SLICE_I64 && type->kind!=XRT_VALUE_SLICE_U8) || !xrt_value_image_type_owner_free(type) ||
@@ -43,11 +39,11 @@ static bool rbc_value_slice(const XrRbcModule *module,const XrRbcValueCode *code
         return home->view_storage==XR_LIR_SLICE_STORAGE_BORROWED_FORMAL &&
             home->parameter<=code->parameter_count && code->parameters && code->parameters[home->parameter-1]==value &&
             home->view_parameter==home->parameter-1 && !home->view_workspace &&
-            home->offset==SIZE_MAX && home->temporary_offset==SIZE_MAX;
+            home->offset==SIZE_MAX;
     if (home->view_storage!=XR_LIR_SLICE_STORAGE_LOCAL_KEEPER || home->view_parameter!=UINT32_MAX) return false;
     const XrLirHomeWorkspace *workspace=rbc_value_slice_workspace(code,home->view_workspace);
     return workspace && workspace->value==value && workspace->type==home->type &&
-        workspace->offset==home->offset && workspace->temporary_offset==home->temporary_offset;
+        workspace->offset==home->offset;
 }
 static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess access) {
@@ -136,9 +132,8 @@ static const XrLirHomeWorkspace *rbc_value_slice_stage(const XrRbcValueCode *cod
     const XrLirHomeWorkspace *workspace=&homes->workspaces[transfer.borrowed_owner_workspace];
     if (!destination || workspace->kind!=XR_LIR_HOME_WORKSPACE_VIEW_BORROW_STAGE ||
         workspace->type!=source->type || workspace->value!=transfer.source || !workspace->block || !workspace->instruction ||
-        workspace->temporary_offset!=SIZE_MAX || workspace->temporary_first_owner!=SIZE_MAX ||
         !homes->frame.owned_offsets || workspace->first_owner>=homes->frame.slot_count ||
-        workspace->first_owner==destination->first_owner || workspace->first_owner==destination->temporary_first_owner ||
+        workspace->first_owner==destination->first_owner ||
         workspace->offset%_Alignof(XrtManagedHeader *) || workspace->offset>homes->frame.payload_size ||
         sizeof(XrtManagedHeader *)>homes->frame.payload_size-workspace->offset ||
         homes->frame.owned_offsets[workspace->first_owner]!=workspace->offset) return NULL;

@@ -275,9 +275,6 @@ static void array_forwarding_probe_root(void *context) {
     CHECK(xrt_managed_slot_location(activation->frame,source_slot,&from)==XRT_MANAGED_OK &&
         xrt_managed_slot_location(activation->frame,target_slot,&to)==XRT_MANAGED_OK);
     XrtManagedHeader *incoming=*from.owner; CHECK(incoming && !*to.owner);
-    XrtPlace source={.frame=activation->frame,.slot=source_slot,.nulls=XRT_PLACE_NONNULL};
-    if (probe->mode==1) CHECK(xrt_place_copy_replace((XrtPlace){.frame=activation->frame,
-        .slot=home->temporary_first_owner,.nulls=XRT_PLACE_NONNULL},source,NULL)==XRT_MANAGED_OK);
     if (probe->mode==2) atomic_store(&incoming->references,-1);
     if (probe->mode==3) atomic_store(&incoming->references,INT32_MAX);
     if (probe->mode==4) CHECK(SLOT_INTO(activation->frame, target_slot, xrt_array_backing_i64_create(types,NULL,0,0, &slot_out))==XRT_MANAGED_OK);
@@ -298,8 +295,6 @@ static void array_forwarding_probe_root(void *context) {
         } else CHECK(rbc_value_binding_step(module,stack,activation,access,0)==(probe->mode==3 ? XRT_MANAGED_REFCOUNT : XRT_MANAGED_ARGUMENT) &&
             *from.owner==old_source && *to.owner==old_target && (!old_source || atomic_load(&old_source->references)==references));
     }
-    if (probe->mode==1) { XrtManagedSlotLocation saved={0};
-        CHECK(xrt_managed_slot_location(activation->frame,home->temporary_first_owner,&saved)==XRT_MANAGED_OK && *saved.owner==incoming); }
     if (probe->mode==3) atomic_store(&incoming->references,1);
     probe->checked=true;
 }

@@ -41,7 +41,7 @@ static bool rbc_value_string_shape(const XrRbcModule *module, const XrRbcValueCo
         image->types[home->type - 1].kind == XRT_VALUE_STRING && home->owner_count == 1 &&
         home->size == sizeof(XrtManagedHeader *) && code->locations[value].kind == XR_RBC_VALUE_NOWHERE &&
         (!destination || (!home->parameter && home->offset != SIZE_MAX &&
-            home->temporary_offset != SIZE_MAX && home->temporary_first_owner < code->homes->frame.slot_count));
+            home->first_owner < code->homes->frame.slot_count));
 }
 static bool rbc_value_string(const XrRbcModule *module, const XrRbcValueCode *code,
     uint32_t value, bool destination) {
@@ -58,15 +58,9 @@ static bool rbc_value_string_destination(const XrRbcModule *module,const XrRbcVa
         type->alignment!=_Alignof(XrtManagedHeader *) || type->owned_count!=1 ||
         type->first_owned>=image->owned_count || !image->owned_offsets || image->owned_offsets[type->first_owned] ||
         !code->homes->owned_frame_needed || !frame->owned_offsets || frame->payload_alignment<_Alignof(XrtManagedHeader *)) return false;
-    size_t offsets[]={home->offset,home->temporary_offset};
-    size_t slots[]={home->first_owner,home->temporary_first_owner};
-    for (size_t n=0;n<2u;++n) {
-        if (slots[n]>=frame->slot_count || offsets[n]%_Alignof(XrtManagedHeader *) ||
-            offsets[n]>frame->payload_size || sizeof(XrtManagedHeader *)>frame->payload_size-offsets[n] ||
-            frame->owned_offsets[slots[n]]!=offsets[n]) return false;
-        for (size_t p=0;p<n;++p) if (slots[n]==slots[p] || offsets[n]==offsets[p]) return false;
-    }
-    return true;
+    return home->first_owner<frame->slot_count && !(home->offset%_Alignof(XrtManagedHeader *)) &&
+        home->offset<=frame->payload_size && sizeof(XrtManagedHeader *)<=frame->payload_size-home->offset &&
+        frame->owned_offsets[home->first_owner]==home->offset;
 }
 static bool rbc_value_string_borrow_operand(const XrRbcModule *module, const XrRbcValueCode *code,
     uint32_t value) {
@@ -100,8 +94,8 @@ static bool rbc_value_array(const XrRbcModule *module,const XrRbcValueCode *code
     const XrLirValueHome *home=rbc_value_home(code,value); XrtValueKind kind=rbc_value_kind(module,code,value);
     return home && xrt_value_kind_is_array(kind) && home->owner_count==1 &&
         home->size==sizeof(XrtManagedHeader *) && code->locations[value].kind==XR_RBC_VALUE_NOWHERE &&
-        (!destination || (!home->parameter && home->offset!=SIZE_MAX && home->temporary_offset!=SIZE_MAX &&
-            home->temporary_first_owner<code->homes->frame.slot_count));
+        (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
+            home->first_owner<code->homes->frame.slot_count));
 }
 static bool rbc_value_module_array(const XrRbcModule *module, const XrRbcValueCode *code,
     const XrRbcFunction *function, uint32_t value) {
@@ -125,16 +119,16 @@ static bool rbc_value_map(const XrRbcModule *module,const XrRbcValueCode *code,u
     XrtValueKind kind = rbc_value_kind(module,code,value);
     return home && (kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING) && home->owner_count==1 &&
         home->size==sizeof(XrtManagedHeader *) && code->locations[value].kind==XR_RBC_VALUE_NOWHERE &&
-        (!destination || (!home->parameter && home->offset!=SIZE_MAX && home->temporary_offset!=SIZE_MAX &&
-            home->temporary_first_owner<code->homes->frame.slot_count));
+        (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
+            home->first_owner<code->homes->frame.slot_count));
 }
 static bool rbc_value_set(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,bool destination) {
     const XrLirValueHome *home=rbc_value_home(code,value);
     return xr_rbc_module_code_owner(module) && home && rbc_value_kind(module,code,value)==XRT_VALUE_SET_I64 &&
         home->owner_count==1 && home->size==sizeof(XrtManagedHeader *) &&
         code->locations[value].kind==XR_RBC_VALUE_NOWHERE &&
-        (!destination || (!home->parameter && home->offset!=SIZE_MAX && home->temporary_offset!=SIZE_MAX &&
-            home->temporary_first_owner<code->homes->frame.slot_count));
+        (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
+            home->first_owner<code->homes->frame.slot_count));
 }
 static bool rbc_value_container(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,bool destination) {
     return rbc_value_array(module,code,value,destination) || rbc_value_map(module,code,value,destination) || rbc_value_set(module,code,value,destination);
@@ -151,9 +145,9 @@ static bool rbc_value_function(const XrRbcModule *module,const XrRbcValueCode *c
     bool owned=home->transport==XR_LIR_CALLABLE_TRANSPORT_OWNED;
     if ((!owned && home->transport!=XR_LIR_CALLABLE_TRANSPORT_FRAME &&
             home->transport!=XR_LIR_CALLABLE_TRANSPORT_BORROW) || home->owner_count!=(owned ? 1u : 0u) ||
-        (!owned && (home->first_owner!=SIZE_MAX || home->temporary_first_owner!=SIZE_MAX))) return false;
+        (!owned && home->first_owner!=SIZE_MAX)) return false;
     return !destination || (!home->parameter && home->offset!=SIZE_MAX &&
-        (!owned || (home->temporary_offset!=SIZE_MAX && home->temporary_first_owner<code->homes->frame.slot_count)));
+        (!owned || home->first_owner<code->homes->frame.slot_count));
 }
 static bool rbc_value_cell(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,bool destination) {
     if (!xr_rbc_module_code_owner(module)) return false;
@@ -172,20 +166,15 @@ static bool rbc_value_cell(const XrRbcModule *module,const XrRbcValueCode *code,
     if (payload!=XRT_VALUE_I64 && payload!=XRT_VALUE_MAP_STRING_I64) return false;
     if (home->parameter)
         return !destination && home->cell_transport==XR_LIR_CELL_TRANSPORT_BORROW && !home->owner_count &&
-            home->offset==SIZE_MAX && home->temporary_offset==SIZE_MAX && home->first_owner==SIZE_MAX &&
-            home->temporary_first_owner==SIZE_MAX && home->parameter<=code->parameter_count &&
+            home->offset==SIZE_MAX && home->first_owner==SIZE_MAX && home->parameter<=code->parameter_count &&
             code->parameters && code->parameters[home->parameter-1]==value && home->byte_count==1 &&
             code->homes->bytes && home->first_bytes<code->homes->byte_count &&
             !code->homes->bytes[home->first_bytes].offset && code->homes->bytes[home->first_bytes].size==home->size;
     const XrtManagedFrameSpec *frame=&code->homes->frame;
     if (home->cell_transport!=XR_LIR_CELL_TRANSPORT_OWNED || home->owner_count!=1 || home->byte_count ||
-        !code->homes->owned_frame_needed || !frame->owned_offsets || frame->payload_alignment<type->alignment ||
-        home->first_owner==home->temporary_first_owner || home->offset==home->temporary_offset) return false;
-    size_t slots[]={home->first_owner,home->temporary_first_owner},offsets[]={home->offset,home->temporary_offset};
-    for (size_t n=0;n<2;++n)
-        if (slots[n]>=frame->slot_count || offsets[n]%type->alignment || offsets[n]>frame->payload_size ||
-            home->size>frame->payload_size-offsets[n] || frame->owned_offsets[slots[n]]!=offsets[n]) return false;
-    return true;
+        !code->homes->owned_frame_needed || !frame->owned_offsets || frame->payload_alignment<type->alignment) return false;
+    return home->first_owner<frame->slot_count && !(home->offset%type->alignment) && home->offset<=frame->payload_size &&
+        home->size<=frame->payload_size-home->offset && frame->owned_offsets[home->first_owner]==home->offset;
 }
 /* A value whose owners its sum tag selects. An owned one has its own frame
  * value-home row, which leave and drain retire through the row's plan, and a
@@ -209,7 +198,7 @@ static bool rbc_value_dynamic(const XrRbcValueCode *code,const XrLirValueHome *h
     return code->homes->value_home_types[home->value_home-1]==home->type &&
         code->homes->value_home_types[home->temporary_value_home-1]==home->type &&
         row->offset==home->offset && row->size==home->size &&
-        temporary->offset==home->temporary_offset && temporary->size==home->size;
+        temporary->size==home->size;
 }
 static bool rbc_value_dynamic_home(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,bool destination) {
     const XrLirValueHome *home=rbc_value_home(code,value);
@@ -236,7 +225,7 @@ static bool rbc_value_inline(const XrRbcModule *module,const XrRbcValueCode *cod
     return (xrt_value_kind_has_fields(type->kind) || type->kind==XRT_VALUE_NULLABLE ||
         xrt_value_kind_is_atomic(type->kind) || type->kind==XRT_VALUE_PANIC_INFO || type->kind==XRT_VALUE_ERASED_ERROR || type->kind==XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(type->kind) || type->kind==XRT_VALUE_SUM) && home->size==type->size &&
         !type->dynamic_owners && home->owner_count==type->owned_count && (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
-            (!home->owner_count || (home->temporary_offset!=SIZE_MAX && home->temporary_first_owner<code->homes->frame.slot_count))));
+            (!home->owner_count || home->first_owner<code->homes->frame.slot_count)));
 }
 static bool rbc_task_argument(const XrRbcModule *module, const XrRbcValueCode *code, uint32_t value) {
     XrtValueKind kind=rbc_value_kind(module,code,value);
@@ -318,16 +307,10 @@ static const XrtValueImageType *rbc_value_host_nullable_element(const XrRbcModul
         type->nullable_tag != offsetof(XrtHostNullableOwner, present) || type->nullable_payload != owner ||
         type->owned_count != 1 || !image->owned_offsets || type->first_owned >= image->owned_count ||
         image->owned_offsets[type->first_owned] != owner || !frame->owned_offsets ||
-        frame->payload_alignment < type->alignment || home->first_owner == home->temporary_first_owner ||
-        home->first_owner >= frame->slot_count || home->temporary_first_owner >= frame->slot_count) return NULL;
-    size_t offsets[] = {home->offset, home->temporary_offset};
-    size_t slots[] = {home->first_owner, home->temporary_first_owner};
-    for (size_t i = 0; i < 2; ++i) {
-        size_t base = offsets[i];
-        if (base % type->alignment || base > frame->payload_size || type->size > frame->payload_size - base ||
-            frame->owned_offsets[slots[i]] != base + owner) return NULL;
-    }
-    if (offsets[0] < offsets[1] + type->size && offsets[1] < offsets[0] + type->size) return NULL;
+        frame->payload_alignment < type->alignment || home->first_owner >= frame->slot_count) return NULL;
+    size_t base = home->offset;
+    if (base % type->alignment || base > frame->payload_size || type->size > frame->payload_size - base ||
+        frame->owned_offsets[home->first_owner] != base + owner) return NULL;
     return &image->types[type->nullable_element - 1];
 }
 static bool rbc_value_file_storage(const XrRbcModule *module, const XrRbcValueCode *code, uint32_t value, bool optional) {
@@ -490,9 +473,8 @@ static const XrLirHomeWorkspace *rbc_value_cell_stage(const XrRbcValueCode *code
     const XrLirValueHome *source=rbc_value_home(code,transfer.source),*target=rbc_value_home(code,transfer.target);
     if (!source || !target || !source->parameter || workspace->kind!=XR_LIR_HOME_WORKSPACE_CELL_BORROW_STAGE ||
         workspace->type!=source->type || workspace->value!=transfer.source || !workspace->block || !workspace->instruction ||
-        workspace->temporary_offset!=SIZE_MAX || workspace->temporary_first_owner!=SIZE_MAX ||
         !homes->frame.owned_offsets || workspace->first_owner>=homes->frame.slot_count ||
-        workspace->first_owner==target->first_owner || workspace->first_owner==target->temporary_first_owner ||
+        workspace->first_owner==target->first_owner ||
         workspace->offset%_Alignof(XrtManagedHeader *) || workspace->offset>homes->frame.payload_size ||
         sizeof(XrtManagedHeader *)>homes->frame.payload_size-workspace->offset ||
         homes->frame.owned_offsets[workspace->first_owner]!=workspace->offset) return NULL;
@@ -505,18 +487,16 @@ static const XrLirHomeWorkspace *rbc_value_header_stage(const XrRbcValueCode *co
     const XrLirValueHome *source=rbc_value_home(code,transfer.source),*target=rbc_value_home(code,transfer.target);
     if (!source || !target || !source->parameter || source->cell_transport || source->transport || source->view_storage ||
         source->owner_count!=1 || source->offset!=SIZE_MAX || source->first_owner!=SIZE_MAX ||
-        source->temporary_offset!=SIZE_MAX || source->temporary_first_owner!=SIZE_MAX ||
         target->parameter || target->cell_transport || target->transport || target->view_storage || target->owner_count!=1 ||
-        source->type!=target->type || target->offset==SIZE_MAX || target->temporary_offset==SIZE_MAX ||
+        source->type!=target->type || target->offset==SIZE_MAX ||
         transfer.transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_COPY ||
         transfer.hold_transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE ||
         transfer.source_storage!=XR_LIR_SLICE_STORAGE_NONE || transfer.source_workspace || transfer.target_workspace ||
         workspace->kind!=XR_LIR_HOME_WORKSPACE_HEADER_BORROW_STAGE || workspace->type!=source->type ||
         workspace->value!=transfer.source || !workspace->block || !workspace->instruction ||
-        workspace->temporary_offset!=SIZE_MAX || workspace->temporary_first_owner!=SIZE_MAX ||
         !homes->frame.owned_offsets || workspace->first_owner>=homes->frame.slot_count ||
-        target->first_owner>=homes->frame.slot_count || target->temporary_first_owner>=homes->frame.slot_count ||
-        workspace->first_owner==target->first_owner || workspace->first_owner==target->temporary_first_owner ||
+        target->first_owner>=homes->frame.slot_count ||
+        workspace->first_owner==target->first_owner ||
         workspace->offset%_Alignof(XrtManagedHeader *) || workspace->offset>homes->frame.payload_size ||
         sizeof(XrtManagedHeader *)>homes->frame.payload_size-workspace->offset ||
         homes->frame.owned_offsets[workspace->first_owner]!=workspace->offset) return NULL;
@@ -541,8 +521,7 @@ static bool rbc_value_edge_valid(const XrRbcModule *module,const XrRbcValueCode 
         if (to && to->type) {
             if (!from || from->type != to->type || !edge || typed >= edge->count) return false;
             XrLirHomeTransfer transfer = code->homes->transfers[edge->first + typed++];
-            if (transfer.source != source || transfer.target != target || to->parameter ||
-                to->temporary_offset == SIZE_MAX) return false;
+            if (transfer.source != source || transfer.target != target || to->parameter) return false;
             /* An owned value moves into its target's row; a borrowed formal is
              * copied, every owner retained. */
             if (rbc_value_dynamic_home(module,code,target,true)) {
@@ -682,15 +661,11 @@ static bool rbc_value_string_append_valid(const XrRbcModule *module,const XrRbcV
         !rbc_value_string_borrow_operand(module,code,access.other) ||
         !rbc_value_string(module,code,access.result,true)) return false;
     const XrLirValueHome *source=rbc_value_home(code,access.source),*result=rbc_value_home(code,access.result);
-    size_t slots[]={source->first_owner,result->first_owner,result->temporary_first_owner};
-    if (source->parameter || source->offset==SIZE_MAX || !code->homes->frame.owned_offsets) return false;
-    for (size_t n=0;n<3;++n) {
-        if (slots[n]>=code->homes->frame.slot_count) return false;
-        for (size_t p=0;p<n;++p) if (slots[n]==slots[p]) return false;
-    }
-    if (code->homes->frame.owned_offsets[slots[0]]!=source->offset ||
-        code->homes->frame.owned_offsets[slots[1]]!=result->offset ||
-        code->homes->frame.owned_offsets[slots[2]]!=result->temporary_offset) return false;
+    const XrtManagedFrameSpec *frame=&code->homes->frame;
+    if (source->parameter || source->offset==SIZE_MAX || !frame->owned_offsets ||
+        source->first_owner>=frame->slot_count || result->first_owner>=frame->slot_count ||
+        source->first_owner==result->first_owner || frame->owned_offsets[source->first_owner]!=source->offset ||
+        frame->owned_offsets[result->first_owner]!=result->offset) return false;
     bool borrowed=false,owned=false;
     for (size_t n=0;n<code->homes->event_count;++n) {
         const XrLirHomeEvent *event=&code->homes->events[n];
@@ -822,7 +797,7 @@ static bool rbc_checked_array_home(const XrRbcModule *module, const XrRbcValueCo
     const XrLirValueHome *home = rbc_value_home(code,access.result);
     const XrtManagedFrameSpec *frame = &code->homes->frame;
     return access.index == home->type && home->first_owner < frame->slot_count && frame->owned_offsets &&
-        home->first_owner != home->temporary_first_owner && frame->owned_offsets[home->first_owner] == home->offset;
+        frame->owned_offsets[home->first_owner] == home->offset;
 }
 
 /* Block order need not match the semantic entry. The entry prefix may
