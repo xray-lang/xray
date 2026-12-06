@@ -49,15 +49,18 @@ static bool source_json_edit_capture_member(SourceContext *ctx, AstNode *site, S
     AstNode *receiver = field->object;
     if (!receiver || (source_ref_root_syntax(ctx, receiver) != receiver && receiver->type != AST_CALL_EXPR) ||
         source_constructor_receiver(ctx, receiver))
-        return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON path editing requires a direct writable class field");
+        return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON path editing requires a direct writable nominal field");
     XrXirType receiver_type;
     if (!source_path_type(ctx, receiver, &receiver_type)) return false;
-    if (receiver_type != XR_XIR_UNIT && !xr_xir_type_is_class(&ctx->types, receiver_type))
-        return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON path editing requires a direct writable class field");
-    /* Ordinary member assignment evaluates the class identity at the
-     * operand's position. The field read waits for the later operands. */
+    bool record = xr_xir_type_is_struct(&ctx->types, receiver_type);
+    if (receiver_type != XR_XIR_UNIT && !record && !xr_xir_type_is_class(&ctx->types, receiver_type))
+        return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON path editing requires a direct writable nominal field");
+    /* Capture the class identity or record binding at the operand's
+     * position. The field read waits for the later operands. */
     if (!source_member_place(ctx, site, receiver, field->name, 3, member)) return false;
-    if (member->type != XR_XIR_JSON_VALUE)
+    if (record && !xr_xir_json_object_type(&ctx->types, member->type))
+        return source_fail(ctx, site, XR_XIR_BAD_TYPE, "JSON path editing requires a JSON.Object struct field");
+    if (!record && member->type != XR_XIR_JSON_VALUE)
         return source_fail(ctx, site, XR_XIR_BAD_TYPE, "JSON path editing requires a JSON.Value class field");
     return source_query_expression(ctx, site, member->type);
 }
@@ -125,12 +128,14 @@ static bool source_json_edit_store_index(SourceContext *ctx, const SourceJsonEdi
 }
 
 static bool source_json_edit_publish(SourceContext *ctx, const SourceJsonEditRoot *root, SourceValue updated) {
-    if (root->syntax->type == AST_MEMBER_ACCESS)
-        return source_member_store(ctx, &root->member, updated, "JSON path edit changed the class field type");
-    if (!root->binding) return source_json_edit_store_index(ctx, root, updated);
-    if (root->binding->type != XR_XIR_JSON_VALUE &&
-        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ENUM_GET,.type=root->binding->type,
+    bool field = root->syntax->type == AST_MEMBER_ACCESS;
+    if (!field && !root->binding) return source_json_edit_store_index(ctx, root, updated);
+    XrXirType type = field ? root->member.type : root->binding->type;
+    if (type != XR_XIR_JSON_VALUE &&
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ENUM_GET,.type=type,
             .args={updated.id},.immediate=XR_XIR_JSON_OBJECT_ARM}, &updated)) return false;
+    if (field)
+        return source_member_store(ctx, &root->member, updated, "JSON path edit changed the field type");
     return source_binding_assign(ctx, root->syntax, root->binding, updated);
 }
 

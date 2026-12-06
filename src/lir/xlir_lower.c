@@ -1621,6 +1621,10 @@ static const XrXirInstruction *lower_class_place_root(const XrXirFunction *f, ui
     return root && root->op == XR_XIR_OBJECT_PLACE ? root : NULL;
 }
 
+static bool lower_json_record_place(const Lower *, const XrXirFunction *, const XrXirInstruction *);
+static const XrXirInstruction *lower_json_record_field(const Lower *, const XrXirFunction *,
+    const XrXirInstruction *);
+
 static bool lower_writable_class_field(Lower *c, XrXirType type, uint64_t index, bool whole) {
     XrLirType payload;
     const XrLirRecordField *fields;
@@ -2232,6 +2236,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (op->op == XR_XIR_OBJECT_PLACE)
         return xr_xir_type_is_class(c->source->types,op->type) || lower_unsupported(c,"OBJECT_PLACE");
     if (op->op == XR_XIR_FIELD_PLACE || op->op == XR_XIR_CLASS_SET) {
+        if (op->op == XR_XIR_FIELD_PLACE && lower_json_record_field(c, f, op)) return true;
         const XrXirInstruction *root = op->op == XR_XIR_FIELD_PLACE ?
             lower_class_place_root(f,f->parameter_count+(uint32_t)(op-f->instructions)) : NULL;
         XrXirType type = root ? root->type : op->op == XR_XIR_CLASS_SET ?
@@ -2240,6 +2245,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             lower_unsupported(c,xr_xir_op_name(op->op));
     }
     if (op->op == XR_XIR_CELL_PLACE || op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE) {
+        if (op->op == XR_XIR_CELL_PLACE ? lower_json_record_place(c, f, op) :
+            lower_json_record_field(c, f, lower_place_definition(f, op->args[0])) != NULL) return true;
         XrXirType type = op->op == XR_XIR_PLACE_WRITE ? xr_xir_operand_type(f, op->args[0]) : op->type;
         if (!lower_array_element(c, type) && !xr_lir_map_value_type(c->module, lower_type(c, type)) && !lower_set_type(c,type)) return lower_unsupported(c, "non-container place");
         return true;
@@ -3086,6 +3093,15 @@ static bool lower_liveness(LowerFunction *f) {
             for (uint32_t i = block->first; i < block->first + block->count; ++i) {
                 const XrXirInstruction *op = &source->instructions[i];
                 lower_array_flow_liveness(f, b, i);
+                if (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE) {
+                    const XrXirInstruction *place = lower_place_definition(source, op->args[0]);
+                    const XrXirInstruction *root = lower_json_record_field(c, source, place);
+                    if (root && f->cell_for[root->args[0]] != UINT32_MAX) {
+                        size_t at = (size_t)b * f->cell_count + f->cell_for[root->args[0]];
+                        if (!f->define[at]) f->use[at] = 1;
+                        if (op->op == XR_XIR_PLACE_WRITE) f->define[at] = 1;
+                    }
+                }
                 bool script_define = false;
                 uint32_t script_cell = lower_script_local_cell(f, op, &script_define);
                 if (script_cell != UINT32_MAX) {
@@ -4505,6 +4521,7 @@ static bool lower_array_task_release(LowerFunction *f, uint32_t b, uint32_t defi
 }
 
 #include "xlir_lower_array.inc.c"
+#include "xlir_lower_record_edit.inc.c"
 #include "xlir_lower_map.inc.c"
 #include "xlir_lower_set.inc.c"
 
@@ -4659,6 +4676,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
         if (!handled && !lower_view_instruction(f, b, i, &handled)) return false;
         if (!handled && !lower_module_operation(f, b, i, &handled)) return false;
         if (!handled && !lower_set_instruction(f,b,i,&handled))return false;
+        if (!handled && !lower_record_edit_instruction(f,b,i,&handled)) return false;
         if (!handled && !lower_class_field_instruction(f,b,i,&handled)) return false;
         if (!handled && !lower_map_instruction(f, b, i, &handled)) return false;
         if (!handled && !lower_array_instruction(f, b, i, &handled)) return false;
