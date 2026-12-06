@@ -112,7 +112,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
     if (!xr_lir_map_value_type(c->module, family) ||
         (json && (operation == XR_LIR_MAP_OP_DISPLAY || (construct && count))) ||
         (family == XR_LIR_MAP_STRING_STRING && operation != XR_LIR_MAP_OP_GET &&
-         operation != XR_LIR_MAP_OP_LEN && operation != XR_LIR_MAP_OP_KEYS))
+         operation != XR_LIR_MAP_OP_LEN && operation != XR_LIR_MAP_OP_KEYS && !(construct && count == 2)))
         return lower_unsupported(c, "Map operation requires an admitted physical family");
     XrLirValue *args = lower_alloc(c, count, sizeof(*args));
     if (count && !args) return false;

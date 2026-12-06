@@ -72,6 +72,13 @@ static XrXirStatus hash_uses(const Graph *graph, const XrXirFunction *function,
         return operand==count?XR_XIR_OK:XR_XIR_BAD_STRUCTURE;
     }
     if (op->op == XR_XIR_MAP_NEW && ((count & 1u) || node->result == XR_XIR_UNIT)) return XR_XIR_BAD_TYPE;
+    if (op->op == XR_XIR_MAP_NEW && count == 2 && node->element == XR_XIR_STRING && node->result == XR_XIR_STRING) {
+        XrXirType array = xr_xir_operand_type(function, function->operands[op->args[0]]);
+        if (xr_xir_array_element(types, array) == XR_XIR_STRING) {
+            status = role_operand(function, graph, context, instruction, 0, array);
+            return status == XR_XIR_OK ? role_operand(function, graph, context, instruction, 1, array) : status;
+        }
+    }
 
     for (uint32_t a = 0; a < count; ++a) {
         XrXirType expected;

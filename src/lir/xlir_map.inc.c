@@ -35,7 +35,8 @@ static const LirMapSignature lir_map_signatures[] = {
     {XR_LIR_MAP_OP_CLEAR, XR_LIR_UNIT, {XR_LIR_MAP_STRING_I64_REF}, 1},
     {XR_LIR_MAP_OP_GET, XR_LIR_STRING, {XR_LIR_MAP_STRING_STRING, XR_LIR_STRING}, 2},
     {XR_LIR_MAP_OP_LEN, XR_LIR_I64, {XR_LIR_MAP_STRING_STRING}, 1},
-    {XR_LIR_MAP_OP_KEYS, XR_LIR_ARRAY, {XR_LIR_MAP_STRING_STRING}, 1}
+    {XR_LIR_MAP_OP_KEYS, XR_LIR_ARRAY, {XR_LIR_MAP_STRING_STRING}, 1},
+    {XR_LIR_MAP_OP_NEW, XR_LIR_MAP_STRING_STRING, {XR_LIR_ARRAY, XR_LIR_ARRAY}, 2}
 };
 enum { LIR_MAP_CATALOG_COUNT = sizeof(lir_map_signatures) / sizeof(*lir_map_signatures) };
 static bool lir_json_map_intrinsic(const XrLirModule *m, const XrLirIntrinsic *entry) {

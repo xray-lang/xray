@@ -100,6 +100,36 @@ XRAY_API void xrt_native_map_literal_create(XrtManagedFrame *frame, size_t slot,
     if (message) xrt_message_panic_take(&message, 434, source_id);
 }
 
+XRAY_API void xrt_native_map_string_from_arrays(XrtManagedFrame *frame, size_t slot,
+    const XrtManagedHeader *keys, const XrtManagedHeader *values, uint32_t source_id) {
+    XrtValueRoot *owner = xrt_value_root_current(source_id);
+    XrtManagedRoot *root = xrt_native_values_existing_root(owner);
+    XrtManagedSlotLocation guard = {0};
+    XrtManagedStatus status = root && xrt_managed_frame_root(frame) == root && keys && values ?
+        xrt_managed_slot_location(frame, slot, &guard) : XRT_MANAGED_ARGUMENT;
+    if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(guard);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+
+    /* The pair is read only after the input owners are pinned across allocation. */
+    XrtManagedHeader *key_pin = (XrtManagedHeader *)keys, *value_pin = (XrtManagedHeader *)values;
+    bool keys_held = xrt_managed_retain(key_pin);
+    bool values_held = keys_held && xrt_managed_retain(value_pin);
+    XrtBillingOwner *billing = NULL;
+    XrtManagedOps *ops = NULL;
+    status = values_held ? xrt_native_values_prepare(owner, &billing) : XRT_MANAGED_REFCOUNT;
+    if (status == XRT_MANAGED_OK) status = xrt_map_string_value_ops(billing, &ops);
+    xrt_managed_domain_leave(guard);
+    if (status == XRT_MANAGED_OK) status = xrt_map_string_from_arrays_held(frame, slot, ops, keys, values);
+
+    XR_CHECK(xrt_managed_domain_enter(guard) == XRT_MANAGED_OK,
+        "String Map construction retires both input pins inside its live caller domain");
+    if (values_held) xrt_managed_drop(value_pin);
+    if (keys_held) xrt_managed_drop(key_pin);
+    xrt_managed_ops_drop(ops);
+    xrt_managed_domain_leave(guard);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+}
+
 XRAY_API void xrt_native_map_string_literal_create(XrtManagedFrame *frame, size_t slot,
     const XrtMapLiteral *literal, const XrtMapStringLiteralInput *inputs, uint32_t source_id) {
     XrtValueRoot *owner = xrt_value_root_current(source_id);

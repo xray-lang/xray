@@ -110,6 +110,17 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         c_values_publish_leaf(c,v->result,source);
         return;
     }
+    if (role == XR_LIR_MAP_OP_NEW && v->type == XR_LIR_MAP_STRING_STRING) {
+        c_values_ensure(c, source);
+        c_format(c, "    xrt_native_map_string_from_arrays(xrl_frame, %zu, ",
+            c->homes->values[v->result].temporary_first_owner);
+        c_value(c, v->operands[0]);
+        c_text(c, ", ");
+        c_value(c, v->operands[1]);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_values_publish_leaf(c, v->result, source);
+        return;
+    }
     if (role == XR_LIR_MAP_OP_NEW) {
         c_values_ensure(c, source);
         c_format(c, "    xrt_native_map_create(xrl_frame, %zu, &(XrtMapInput){", c->homes->values[v->result].temporary_first_owner);

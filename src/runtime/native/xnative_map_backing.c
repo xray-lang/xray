@@ -418,15 +418,19 @@ typedef struct MapStringConstruction {
     size_t pinned;
 } MapStringConstruction;
 
+static XrtManagedStatus map_string_insert(XrtMapBacking *map, const XrtStringBacking *key,
+    const XrtStringBacking *value) {
+    MapProbe probe;
+    XrtManagedStatus status = map_probe(map, key, &probe);
+    return status == XRT_MANAGED_OK ?
+        map_owned_publish(map, key, (XrtManagedHeader *)&value->managed, probe) : status;
+}
+
 static XrtManagedStatus map_string_initialize(XrtManagedHeader *pending, void *context) {
     const MapStringConstruction *construction = context;
     XrtMapBacking *map = (XrtMapBacking *)pending;
     for (size_t index = 0; index < construction->pinned; ++index) {
-        MapProbe probe;
-        XrtStringBacking *key = construction->keys[index];
-        XrtManagedStatus status = map_probe(map, key, &probe);
-        if (status == XRT_MANAGED_OK)
-            status = map_owned_publish(map, key, &construction->values[index]->managed, probe);
+        XrtManagedStatus status = map_string_insert(map, construction->keys[index], construction->values[index]);
         if (status != XRT_MANAGED_OK) return status;
     }
     return XRT_MANAGED_OK;
@@ -467,6 +471,42 @@ XR_FUNCDEF XrtManagedStatus xrt_map_string_create(XrtManagedFrame *frame, size_t
     map_string_finish(&inputs);
     return status;
 }
+typedef struct MapStringArrays {
+    const XrtArrayBacking *keys, *values;
+} MapStringArrays;
+
+static XrtManagedStatus map_string_arrays_initialize(XrtManagedHeader *pending, void *context) {
+    const MapStringArrays *arrays = context;
+    for (size_t index = 0; index < arrays->keys->length; ++index) {
+        const XrtStringBacking *key = NULL, *value = NULL;
+        XrtManagedStatus status = xrt_array_backing_string_at(arrays->keys, index, &key);
+        if (status == XRT_MANAGED_OK) status = xrt_array_backing_string_at(arrays->values, index, &value);
+        if (status == XRT_MANAGED_OK) status = map_string_insert((XrtMapBacking *)pending, key, value);
+        if (status != XRT_MANAGED_OK) return status;
+    }
+    return XRT_MANAGED_OK;
+}
+
+static void map_string_arrays_finish(void *context) {
+    /* The caller's pins also cover Map ops preparation. */
+    (void)context;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_map_string_from_arrays_held(XrtManagedFrame *frame, size_t slot,
+    XrtManagedOps *ops, const XrtManagedHeader *keys, const XrtManagedHeader *values) {
+    if (!xrt_map_string_ops_match(ops) || !xrt_backing_array_matches(keys, XRT_BACKING_ARRAY_STRING) ||
+        !xrt_backing_array_matches(values, XRT_BACKING_ARRAY_STRING)) return XRT_MANAGED_ARGUMENT;
+    MapStringArrays arrays = {(const XrtArrayBacking *)keys, (const XrtArrayBacking *)values};
+    size_t count = arrays.keys->length, capacity = 0;
+    if (count != arrays.values->length || count > arrays.keys->capacity || count > arrays.values->capacity)
+        return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status = map_capacity(0, count, &capacity);
+    if (status != XRT_MANAGED_OK) return status;
+    const XrtManagedSlotConstruction construction = {map_string_arrays_initialize, map_string_arrays_finish, &arrays};
+    return xrt_managed_slot_construct(frame, slot, ops,
+        sizeof(XrtMapBacking) + capacity * sizeof(XrtMapBackingRow), &construction);
+}
+
 XR_FUNCDEF XrtManagedStatus xrt_map_string_get(XrtManagedFrame *frame, size_t slot,
     const XrtMapBacking *map, const XrtStringBacking *key, bool *found) {
     if (!map || !xrt_map_string_value_matches(&map->managed) || !map_shape(map) ||

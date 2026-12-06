@@ -574,18 +574,13 @@ static void nested_class_owners_are_checked_before_publication(void) {
     MANAGED(xrt_managed_root_destroy(&root)); xrt_backing_types_drop(&backings);
     xrt_value_image_drop(&bound); owner_drop(&owner); CHECK(owner.audit.final==1);
 }
-static void nullable_i64_map_keeps_its_backing_plan(void) {
+static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind expected) {
     typedef struct OptionalMap { uint8_t tag; XrtManagedHeader *payload; } OptionalMap;
     typedef struct NestedOptionalMap { uint8_t tag; OptionalMap payload; } NestedOptionalMap;
     XrLirModule *module = NULL;
     XrLirType type, nested_type;
     LIR(xr_lir_module_create(NULL, &module));
-    CHECK(xr_lir_nullable_type(module, XR_LIR_MAP_STRING_STRING, &type) == XR_LIR_INVALID_ARGUMENT);
-    xr_lir_module_destroy(module);
-
-    module = NULL;
-    LIR(xr_lir_module_create(NULL, &module));
-    LIR(xr_lir_nullable_type(module, XR_LIR_MAP_STRING_I64, &type));
+    LIR(xr_lir_nullable_type(module, family, &type));
     LIR(xr_lir_nullable_type(module, type, &nested_type));
     LIR(xr_lir_module_finish(module, NULL));
     Owner owner;
@@ -602,7 +597,7 @@ static void nullable_i64_map_keeps_its_backing_plan(void) {
     MANAGED(xrt_value_plan_view(optional.nullable.element, &backing));
     CHECK(optional.kind == XRT_VALUE_NULLABLE && optional.size == sizeof(OptionalMap) &&
         optional.nullable.payload_offset == offsetof(OptionalMap, payload) && optional.owned_count == 1 &&
-        backing.kind == XRT_VALUE_MAP_STRING_I64 && backing.owned_count == 1);
+        backing.kind == expected && backing.owned_count == 1);
     XrtManagedRoot *storage = NULL;
     XrtManagedFrame *frame = NULL;
     XrtBackingTypes types = {0};
@@ -614,8 +609,9 @@ static void nullable_i64_map_keeps_its_backing_plan(void) {
     MANAGED(xrt_map_backing_create(frame, 0, &types, NULL, NULL, 0));
     MANAGED(xrt_map_string_create(frame, 1, string_map, NULL, NULL, 0));
     XrtManagedHeader *actual = NULL, *wrong = NULL;
-    MANAGED(xrt_managed_slot_take(frame, 0, &actual));
-    MANAGED(xrt_managed_slot_borrow(frame, 1, &wrong));
+    const size_t actual_slot = family == XR_LIR_MAP_STRING_I64 ? 0 : 1;
+    MANAGED(xrt_managed_slot_take(frame, actual_slot, &actual));
+    MANAGED(xrt_managed_slot_borrow(frame, 1 - actual_slot, &wrong));
 
     OptionalMap none = {0}, received = {0};
     MANAGED(xrt_value_copy_empty(plan, &none, &received));
@@ -1671,7 +1667,8 @@ int main(void) {
     nested_classes_keep_exact_owner_plans();
     nested_class_owners_are_checked_before_publication();
     nullable_arrays_keep_their_exact_backing();
-    nullable_i64_map_keeps_its_backing_plan();
+    nullable_map_keeps_its_backing_plan(XR_LIR_MAP_STRING_I64, XRT_VALUE_MAP_STRING_I64);
+    nullable_map_keeps_its_backing_plan(XR_LIR_MAP_STRING_STRING, XRT_VALUE_MAP_STRING_STRING);
     nullable_json_object_keeps_its_value_plan();
     record_arrays_keep_their_exact_backing();
     nullable_json_value_checks_its_selected_arm();

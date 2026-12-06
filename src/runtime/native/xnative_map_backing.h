@@ -85,6 +85,9 @@ XR_FUNC XrtManagedStatus xrt_map_string_literal_inputs_retain(const XrtMapLitera
 XR_FUNC void xrt_map_string_literal_inputs_drop(const XrtMapLiteral *, const XrtMapStringLiteralInput *);
 XR_FUNC XrtManagedStatus xrt_map_string_literal_create(XrtManagedFrame *, size_t, XrtManagedOps *,
     const XrtMapLiteral *, const XrtMapStringLiteralInput *, XrtMapLiteralDuplicate *);
+/* Both Array headers remain retained until this construction returns. */
+XR_FUNC XrtManagedStatus xrt_map_string_from_arrays_held(XrtManagedFrame *, size_t, XrtManagedOps *,
+    const XrtManagedHeader *keys, const XrtManagedHeader *values);
 XR_FUNC XrtManagedStatus xrt_map_string_get(XrtManagedFrame *, size_t,
     const XrtMapBacking *, const XrtStringBacking *, bool *);
 /* JSON scalar Map rows hold an immutable box bound to the same exact value

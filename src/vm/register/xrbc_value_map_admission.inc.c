@@ -72,6 +72,10 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
         if (a.window!=UINT32_MAX || (a.count&1u) || !rbc_value_map(module,code,a.result,true)) return false;
         XrtValueKind kind = rbc_value_kind(module,code,a.result);
         if (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR) return a.count == 0;
+        if (kind == XRT_VALUE_MAP_STRING_STRING) return a.count == 2 &&
+            rbc_value_array(module,code,args[0],false) && rbc_value_array(module,code,args[1],false) &&
+            rbc_value_kind(module,code,args[0]) == XRT_VALUE_ARRAY_STRING &&
+            rbc_value_kind(module,code,args[1]) == XRT_VALUE_ARRAY_STRING;
         if (kind != XRT_VALUE_MAP_STRING_I64) return false;
         for (uint32_t p=0;p<a.count;p+=2)
             if (!rbc_value_string(module,code,args[p],false) || !rbc_value_scalar(code,function,args[p+1],XR_RBC_BITS)) return false;

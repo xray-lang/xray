@@ -1316,7 +1316,13 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                 if (entry->operation == XR_LIR_MAP_OP_NEW) {
                     if (entry->result != v->type || v->operand_count % 2 ||
                         (xr_lir_json_map_element(m,v->type) && v->operand_count)) goto invalid;
-                    for (uint32_t p = 0; p < v->operand_count; ++p) {
+                    if (v->type == XR_LIR_MAP_STRING_STRING) {
+                        if (v->operand_count != 2) goto invalid;
+                        for (uint32_t p = 0; p < v->operand_count; ++p) {
+                            const XrLirValueData *array = &f->values[v->operands[p] - 1];
+                            if (array->type != XR_LIR_ARRAY || array->array_element != XR_LIR_STRING) goto invalid;
+                        }
+                    } else for (uint32_t p = 0; p < v->operand_count; ++p) {
                         XrLirType expected = p % 2 ? XR_LIR_I64 : XR_LIR_STRING;
                         if (f->values[v->operands[p] - 1].type != expected) goto invalid;
                     }
@@ -1717,7 +1723,7 @@ static bool lir_invoke_owned_landing(const XrLirModule *m, const XrLirFunctionDa
         if (v->op != XR_LIR_STRING_DROP && v->op != XR_LIR_ARRAY_DROP &&
             v->op != XR_LIR_MAP_DROP && v->op != XR_LIR_VALUE_DROP) return false;
         XrLirType type = f->values[v->operands[0]-1].type;
-        if ((v->op == XR_LIR_MAP_DROP && type != XR_LIR_MAP_STRING_I64) ||
+        if ((v->op == XR_LIR_MAP_DROP && !xr_lir_map_element(type)) ||
             !xr_lir_invoke_edge_owner_type(m, type)) return false;
         bool received = false;
         for (uint32_t p = 1; p < block->parameter_count; ++p) received |= v->operands[0] == block->parameters[p];

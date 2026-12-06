@@ -1325,6 +1325,49 @@ static void string_map_lifetimes(void) {
     xrt_managed_ops_drop(ops);
     fixture_done(&fixture);
 }
+static void string_map_arrays_transaction(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX);
+    XrtManagedOps *ops = NULL;
+    OK(xrt_map_string_value_ops(fixture.billing, &ops));
+    XrtStringBacking *a = map_key(&fixture, 0, "a", 1), *b = map_key(&fixture, 1, "b", 1);
+    XrtStringBacking *x = map_key(&fixture, 2, "x", 1), *y = map_key(&fixture, 3, "y", 1);
+    XrtStringBacking *keys[] = {b, a};
+    XrtStringBacking *values[] = {x, y};
+    const int64_t other[] = {1, 2};
+    OK(xrt_array_backing_string_create(fixture.frame, 4, &fixture.types, keys, 2, 4));
+    OK(xrt_array_backing_string_create(fixture.frame, 5, &fixture.types, values, 2, 2));
+    OK(xrt_array_backing_string_create(fixture.frame, 6, &fixture.types, values, 1, 2));
+    OK(xrt_array_backing_i64_create(fixture.frame, 7, &fixture.types, other, 2, 2));
+    OK(xrt_map_string_create(fixture.frame, 8, ops, NULL, NULL, 0));
+    XrtManagedHeader *old = borrow(&fixture, 8);
+    XrtManagedHeader *key_array = borrow(&fixture, 4), *value_array = borrow(&fixture, 5);
+    XrtBillingStats before = xrt_billing_owner_stats(fixture.billing);
+    BAD(xrt_map_string_from_arrays_held(fixture.frame, 8, ops, key_array, borrow(&fixture, 6)));
+    BAD(xrt_map_string_from_arrays_held(fixture.frame, 8, ops, key_array, borrow(&fixture, 7)));
+    xrt_billing_owner_fail_after(fixture.billing, 0);
+    CHECK(xrt_map_string_from_arrays_held(fixture.frame, 8, ops, key_array, value_array) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
+    int32_t y_refs = xr_signed_rc_read(&y->managed.references);
+    atomic_store(&y->managed.references, INT32_MAX);
+    CHECK(xrt_map_string_from_arrays_held(fixture.frame, 8, ops, key_array, value_array) == XRT_MANAGED_REFCOUNT);
+    atomic_store(&y->managed.references, y_refs);
+    CHECK(borrow(&fixture, 8) == old && xr_signed_rc_read(&b->managed.references) == 2 &&
+        xr_signed_rc_read(&x->managed.references) == 3);
+    same_bill(fixture.billing, before);
+
+    OK(xrt_map_string_from_arrays_held(fixture.frame, 8, ops, key_array, value_array));
+    const XrtMapBacking *map = (const XrtMapBacking *)borrow(&fixture, 8);
+    CHECK(xrt_map_string_value_matches(&map->managed) && map->length == 2);
+    for (size_t i = 0; i < 8; ++i) OK(xrt_managed_slot_drop(fixture.frame, i));
+    bool found = false;
+    OK(xrt_map_string_get(fixture.frame, 9, map, a, &found));
+    CHECK(found && borrow(&fixture, 9) == &y->managed);
+    CHECK(map->rows[0].key == b && map->rows[0].string_value == x &&
+        xr_signed_rc_read(&b->managed.references) == 1 && xr_signed_rc_read(&x->managed.references) == 1);
+    xrt_managed_ops_drop(ops);
+    fixture_done(&fixture);
+}
 typedef struct StringMapWatch {
     Fixture *source, *destination;
     uintptr_t replaced_address;
@@ -1386,6 +1429,7 @@ int main(void) {
     json_map_binding_writes();
     json_map_cold_write();
     string_map_lifetimes();
+    string_map_arrays_transaction();
     string_map_callback_lifetimes();
     setup_failures();
     string_values();
