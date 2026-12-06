@@ -169,6 +169,16 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
         return type == XR_LIR_I64_CELL || type == XR_LIR_I64_REF ||
             (op->op == XR_LIR_CELL_READ && type == XR_LIR_ARRAY_CELL);
     }
+    case XR_LIR_NULLABLE_IS_SOME:
+        return xr_lir_internal_optional_i64_field(m, f->values[op->operands[0] - 1].type);
+    case XR_LIR_RECORD_NEW: {
+        XrLirTypeView shape;
+        const XrLirRecordField *fields;
+        uint32_t count;
+        return xr_lir_type_view(m, op->type, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_TUPLE &&
+            xr_lir_aggregate_fields(m, op->type, &fields, &count) == XR_LIR_OK && count == 2 &&
+            xr_lir_internal_optional_i64_field(m, fields[0].type) && fields[1].type == XR_LIR_I1;
+    }
     case XR_LIR_SUM_NEW: {
         const XrLirRecordField *fields;
         const XrLirSumVariant *variants;
@@ -999,7 +1009,8 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             continue;
         }
         if (xr_lir_checked_managed(term->op)) {
-            if (term->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH && !lir_class_bool_cleanup_chain(m, owner, from))
+            if ((term->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || term->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64) &&
+                !lir_class_bool_cleanup_chain(m, owner, from))
                 return false;
             if (!from || remaining != from ||
                 !lir_cleanup_one_predecessor(g, term->edges[0].target - 1) ||
@@ -1021,7 +1032,8 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
         if (term->op == XR_LIR_MANAGED_FAILURE) {
             if (!lir_cleanup_one_predecessor(g, b)) return false;
             const XrLirInstructionView *origin = lir_terminator(f, g->predecessors[g->offsets[b]]);
-            if (origin->edge_count != 2 || origin->edges[1].target != b + 1) return false;
+            if (origin->edge_count != 2 || origin->edges[1].target != b + 1 ||
+                term->bits != (origin->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64)) return false;
             if (xr_lir_checked_managed(origin->op)) {
                 if (!from || remaining || term->operand_count != 1 || term->operands[0] != block->parameters[0] ||
                     !lir_cleanup_same_source(&origin->source, &term->source)) return false;

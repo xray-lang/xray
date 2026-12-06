@@ -1830,18 +1830,41 @@ static void c_checked_channel(LirC *c, const XrLirInstructionView *v) {
     c_text(c, "      }\n    }\n");
 }
 
-static void c_checked_class_array_push(LirC *c, const XrLirInstructionView *v) {
+static void c_checked_class_array_edit(LirC *c, const XrLirInstructionView *v) {
+    bool shift = v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64;
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
     const XrLirModule *module = c->request->module;
-    XrLirBlockView failure;
+    XrLirBlockView normal, failure;
+    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[0].target}, &normal);
     xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[1].target}, &failure);
+    if (shift) c_text(c, "    { XrtArrayI64Shift xrl_shift = {0};\n");
     c_checked_managed_frame(c);
-    c_class_array_field(c, v, source);
-    c_text(c, "      if (xrl_checked_status == XRT_MANAGED_OK) {\n");
-    c_edge(c, &v->edges[0], 1, source, 0);
-    c_format(c, "      } else { v%u = (uint64_t)xrl_checked_status;\n", failure.parameters[0]);
+    if (shift) {
+        const XrLirHomeWorkspace *workspace = c_array_workspace(c);
+        if (!workspace) return;
+        XR_CHECK(workspace->kind == XR_LIR_HOME_WORKSPACE_CLASS_ARRAY_EDIT && workspace->value == v->operands[0],
+            "verified Class Array shift has its own concrete replacement slot");
+        const XrLirValueHome *object = &c->homes->values[v->operands[0]];
+        c_text(c, "        xrl_checked_status = xrt_native_class_array_field_shift_i64_checked(&(XrtNativeClassField){");
+        c_value(c, v->operands[0]);
+        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64
+            ")}, xrl_frame, %zu, &xrl_shift, UINT32_C(%" PRIu32 "));\n",
+            object->type, v->bits, workspace->first_owner, source);
+        c_text(c, "      if (xrl_checked_status == XRT_MANAGED_OK && !xrl_shift.cancelled) {\n        ");
+        c_value(c, normal.parameters[0]);
+        c_text(c, ".tag = xrl_shift.present;\n        ");
+        c_value(c, normal.parameters[0]);
+        c_text(c, ".payload = xrl_shift.value;\n");
+    } else {
+        c_class_array_field(c, v, source);
+        c_text(c, "      if (xrl_checked_status == XRT_MANAGED_OK) {\n");
+    }
+    c_edge(c, &v->edges[0], 1, source, shift);
+    c_format(c, "      } else { v%u = %s(uint64_t)xrl_checked_status;\n", failure.parameters[0],
+        shift ? "xrl_shift.cancelled ? XRT_ARRAY_I64_SHIFT_CANCELLED : " : "");
     c_edge(c, &v->edges[1], 2, source, 1);
     c_text(c, "      }\n    }\n");
+    if (shift) c_text(c, "    }\n");
 }
 
 static void c_checked_task_aggregate(LirC *c, const XrLirInstructionView *v) {
@@ -2108,7 +2131,9 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_atomic_op(v->op)) { c_atomic_instruction(c, v); return; }
     if (xr_lir_checked_channel(v->op)) { c_checked_channel(c, v); return; }
     if (v->op == XR_LIR_CHECKED_TASK_AGGREGATE) { c_checked_task_aggregate(c, v); return; }
-    if (v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH) { c_checked_class_array_push(c, v); return; }
+    if (v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64) {
+        c_checked_class_array_edit(c, v); return;
+    }
     if (v->op >= XR_LIR_CHANNEL_NEW && v->op <= XR_LIR_CHANNEL_CLOSE) { c_channel_instruction(c, v); return; }
     if (xr_lir_channel_stream(v->op)) { c_channel_stream(c, v); return; }
     if (c_task_points(v->op)) { c_task_instruction(c, v); return; }

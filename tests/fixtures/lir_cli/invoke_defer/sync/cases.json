@@ -68,6 +68,11 @@
     "stdout": "false\nfalse\n1\n8\n2\n",
     "stderr": ""
   },
+  "class_array_shift": {
+    "exit": 0,
+    "stdout": "8\ntrue\nfalse\n13\ntrue\n21\ntrue\nnull\nfalse\nfalse\n0\n3\n8\n13\n21\n",
+    "stderr": ""
+  },
   "class_nested_atomic_cleanup": {
     "exit": 0,
     "stdout": "false\n0\n1\n",

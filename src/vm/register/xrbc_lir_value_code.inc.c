@@ -90,7 +90,8 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
                 (instruction.op >= XR_LIR_HOST_DIRECTORY_FRAME && instruction.op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
                 instruction.op == XR_LIR_CHECKED_EMPTY_ARRAY || instruction.op == XR_LIR_CHECKED_ARRAY_PUSH ||
                 instruction.op == XR_LIR_CHECKED_TASK_AGGREGATE || instruction.op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH ||
-                instruction.op == XR_LIR_TASK_LOCAL_POP || instruction.op == XR_LIR_MANAGED_FAILURE ||
+                instruction.op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 || instruction.op == XR_LIR_TASK_LOCAL_POP ||
+                instruction.op == XR_LIR_MANAGED_FAILURE ||
                 rbc_lir_scalar_ref_call(c,&instruction)) return true;
             if ((instruction.op == XR_LIR_STATE_CONSTRUCT || instruction.op == XR_LIR_STATE_INITIALIZE) &&
                 rbc_lir_value_string_slot(c,instruction.bits)) return true;
@@ -832,13 +833,14 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             XR_RBC_VALUE_CHECKED_CHANNEL_NEW;
         access.index = (uint32_t)i->bits;
         return rbc_lir_checked_primitive(c,i,access);
-    case XR_LIR_CHECKED_CLASS_ARRAY_PUSH: {
+    case XR_LIR_CHECKED_CLASS_ARRAY_PUSH: case XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64: {
         *handled = true;
-        uint32_t operands[] = {i->operands[1], 0};
-        access.operation = XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH;
+        bool shift = i->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64;
+        uint32_t operands[] = {shift ? 0 : i->operands[1], 0};
+        access.operation = shift ? XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64 : XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH;
         access.index = (uint32_t)i->bits;
-        return rbc_lir_class_array_workspace(c, &operands[1]) &&
-            rbc_lir_value_arguments(c, operands, 2, &access.first) && rbc_lir_checked_primitive(c, i, access);
+        return rbc_lir_class_array_workspace(c, &operands[!shift]) &&
+            rbc_lir_value_arguments(c, operands, shift ? 1 : 2, &access.first) && rbc_lir_checked_primitive(c, i, access);
     }
     case XR_LIR_CHECKED_TASK_AGGREGATE:
         *handled = true;
@@ -855,6 +857,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         return rbc_lir_checked_primitive(c,i,access);
     case XR_LIR_MANAGED_FAILURE:
         access.operation = XR_RBC_VALUE_MANAGED_FAILURE;
+        access.index = (uint32_t)i->bits;
         break;
     case XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED:
         access.operation = XR_RBC_VALUE_HOST_DIRECTORY_CLOSE_CHECKED;

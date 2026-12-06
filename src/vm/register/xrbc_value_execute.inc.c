@@ -1977,7 +1977,9 @@ static XrtManagedStatus rbc_value_checked_task_aggregate(const XrRbcModule *modu
 static XrRbcStatus rbc_value_report_managed_failure(XrRbcStack *stack, const XrRbcFrame *frame,
     const XrRbcValueCode *code, XrRbcValueAccess access, uint32_t source) {
     const XrRbcRegister *fault = rbc_value_scalar_place(stack,frame,code,access.source);
-    if (!fault || !fault->bits || fault->bits > XRT_MANAGED_DUPLICATE_KEY) return XR_RBC_INVALID;
+    if (!fault || !fault->bits) return XR_RBC_INVALID;
+    if (access.index && fault->bits == XRT_ARRAY_I64_SHIFT_CANCELLED) xrt_native_task_raise_cancel(source);
+    if (fault->bits > XRT_MANAGED_DUPLICATE_KEY) return XR_RBC_INVALID;
     if (access.other) {
         const XrRbcRegister *close = rbc_value_scalar_place(stack,frame,code,access.other);
         if (!close) return XR_RBC_INVALID;
@@ -3040,7 +3042,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_CHECKED_CHANNEL_FIELD: {
         XrRbcValueAccess field = {.operation=XR_RBC_VALUE_RECORD_FIELD,.index=access.index,
             .source=access.source,.result=access.result};
-        XrtManagedStatus checked = rbc_value_inline_step(module,stack,activation,field,source);
+        XrtManagedStatus checked = rbc_value_inline_step(module,stack,activation,field,source,NULL);
         stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = (uint64_t)checked;
         break;
     }
@@ -3057,11 +3059,13 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             status = xrt_class_atomic_bool_release_clear(owner, binding.plan, access.other, access.index, source);
         break;
     }
-    case XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH: {
-        XrRbcValueAccess push;
-        if (!rbc_value_checked_class_push(activation->code, access, &push)) return XR_RBC_INVALID;
-        XrtManagedStatus checked = rbc_value_inline_step(module, stack, activation, push, source);
-        stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = (uint64_t)checked;
+    case XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH: case XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64: {
+        XrRbcValueAccess edit;
+        if (!rbc_value_checked_class_edit(activation->code, access, &edit)) return XR_RBC_INVALID;
+        bool cancelled = false;
+        XrtManagedStatus checked = rbc_value_inline_step(module, stack, activation, edit, source, &cancelled);
+        stack->slots[stack->frames[activation->depth - 1].base + access.window].bits =
+            cancelled ? XRT_ARRAY_I64_SHIFT_CANCELLED : (uint64_t)checked;
         break;
     }
     case XR_RBC_VALUE_CHECKED_EMPTY_ARRAY:
@@ -3310,7 +3314,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_CLASS_ARRAY_PUSH:
     case XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES:
     case XR_RBC_VALUE_CLASS_ARRAY_SET:
-        status=rbc_value_inline_step(module,stack,activation,access,source);
+        status=rbc_value_inline_step(module,stack,activation,access,source,NULL);
         break;
     case XR_RBC_VALUE_DISPLAY:
         status=rbc_value_display(module,stack,activation,access,source);

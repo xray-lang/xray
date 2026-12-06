@@ -102,7 +102,7 @@ static inline XrXirOperandRole xr_xir_operand_role(XrXirOp op, uint32_t ordinal)
         op == XR_XIR_HASH_DELETE || op == XR_XIR_HASH_CLEAR)) return XR_XIR_OPERAND_WRITE;
     if (!ordinal && (op == XR_XIR_ARRAY_GET || op == XR_XIR_ARRAY_LEN || op == XR_XIR_ARRAY_CAPACITY || op == XR_XIR_PLACE_READ ||
         op == XR_XIR_FIELD_PLACE || op == XR_XIR_INDEX_PLACE)) return XR_XIR_OPERAND_READ;
-    if (!ordinal && (op == XR_XIR_ARRAY_SET || op == XR_XIR_ARRAY_PUSH || op == XR_XIR_STRUCT_SET ||
+    if (!ordinal && (op == XR_XIR_ARRAY_SET || op == XR_XIR_ARRAY_PUSH || op == XR_XIR_CLASS_ARRAY_SHIFT || op == XR_XIR_STRUCT_SET ||
         op == XR_XIR_PLACE_WRITE || op == XR_XIR_CELL_PROJECT)) return XR_XIR_OPERAND_WRITE;
     return XR_XIR_OPERAND_VALUE;
 }
@@ -209,7 +209,8 @@ static inline bool xr_xir_op_uses_type_arguments(XrXirOp op) {
     return xr_xir_op_references_function(op) || op == XR_XIR_CALL_REQUIREMENT || op == XR_XIR_CALL_DEFAULT || op == XR_XIR_INVOKE_DEFAULT;
 }
 static inline bool xr_xir_op_uses_value_path(const XrXirFunction *function, const XrXirInstruction *op) {
-    if (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE || op->op == XR_XIR_CELL_PROJECT) return true;
+    if (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE ||
+        op->op == XR_XIR_CLASS_ARRAY_SHIFT || op->op == XR_XIR_CELL_PROJECT) return true;
     if (op->op >= XR_XIR_MAP_GET && op->op <= XR_XIR_MAP_VALUE_AT) {
         uint32_t id = xr_xir_op_uses_operand_table(op->op) ? function->operands[op->args[0]] : op->args[0];
         XrXirPlaceKind kind = xr_xir_place_kind(function, id);

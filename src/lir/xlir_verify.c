@@ -428,11 +428,13 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 xr_lir_class_bool_clear_shape(m, a, v->bits);
         case XR_LIR_CLASS_SCALAR_WRITE: case XR_LIR_CLASS_STRING_WRITE:
         case XR_LIR_CLASS_ARRAY_WRITE: case XR_LIR_CLASS_ARRAY_PUSH:
-        case XR_LIR_CLASS_ARRAY_REPEAT_BYTES: case XR_LIR_CLASS_ARRAY_SET: case XR_LIR_CHECKED_CLASS_ARRAY_PUSH: {
+        case XR_LIR_CLASS_ARRAY_REPEAT_BYTES: case XR_LIR_CLASS_ARRAY_SET:
+        case XR_LIR_CHECKED_CLASS_ARRAY_PUSH: case XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64: {
+            bool shift = v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64;
             const XrLirRecordField *fields;
             uint32_t count;
             if (!xr_lir_class_payload(m,a,&a) || xr_lir_aggregate_fields(m,a,&fields,&count) != XR_LIR_OK ||
-                v->bits >= count || v->type != XR_LIR_UNIT) return false;
+                v->bits >= count || (!shift && v->type != XR_LIR_UNIT)) return false;
             const XrLirRecordField *field = &fields[v->bits];
             if (!(field->flags & XR_LIR_RECORD_MUTABLE)) return false;
             if (v->op == XR_LIR_CLASS_SCALAR_WRITE)
@@ -446,6 +448,13 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             if (v->op == XR_LIR_CLASS_ARRAY_SET)
                 return xr_lir_class_array_set_element_supported(element) && b == XR_LIR_I64 &&
                     f->values[v->operands[2] - 1].type == element;
+            if (shift) {
+                XrLirTypeView result;
+                return element == XR_LIR_I64 && f->parameter_count && v->operands[0] == f->parameters[0] &&
+                    !lir_consumed_formal(f, v->operands[0]) &&
+                    xr_lir_type_view(m, v->type, &result) == XR_LIR_OK &&
+                    result.kind == XR_LIR_TYPE_NULLABLE && result.element == XR_LIR_I64;
+            }
             const XrLirValueData *input = &f->values[v->operands[1] - 1];
             if (v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH)
                 return f->parameter_count && v->operands[0] == f->parameters[0] &&
@@ -733,8 +742,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return v->type == XR_LIR_U64 && a == XR_LIR_ARRAY_CELL && b == XR_LIR_STRING &&
                 f->values[v->operands[0] - 1].array_element == XR_LIR_STRING;
         case XR_LIR_MANAGED_FAILURE:
-            return v->type == XR_LIR_UNIT && a == XR_LIR_U64 &&
-                (v->operand_count == 1 || (v->operand_count == 2 && b == XR_LIR_U64));
+            return v->type == XR_LIR_UNIT && a == XR_LIR_U64 && v->bits <= 1 &&
+                (v->operand_count == 1 || (!v->bits && v->operand_count == 2 && b == XR_LIR_U64));
         case XR_LIR_HOST_DIRECTORY_FRAME: return v->type == XR_LIR_UNIT;
         case XR_LIR_HOST_DIRECTORY_NEXT_CHECKED:
             return a == XR_LIR_I64 && lir_directory_string_result(m, v->type) &&
@@ -1119,7 +1128,9 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_CLASS_SCALAR_WRITE && v->op != XR_LIR_CLASS_STRING_WRITE &&
         v->op != XR_LIR_CLASS_ARRAY_WRITE && v->op != XR_LIR_CLASS_ARRAY_PUSH && v->op != XR_LIR_CLASS_ARRAY_REPEAT_BYTES &&
         v->op != XR_LIR_CLASS_ARRAY_SET &&
-        v->op != XR_LIR_CHECKED_CLASS_ARRAY_PUSH && v->op != XR_LIR_CLEANUP_CLASS_BOOL_CLEAR &&
+        v->op != XR_LIR_CHECKED_CLASS_ARRAY_PUSH && v->op != XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 &&
+        v->op != XR_LIR_MANAGED_FAILURE &&
+        v->op != XR_LIR_CLEANUP_CLASS_BOOL_CLEAR &&
         v->op != XR_LIR_STATE_GROUP_INITIALIZE && v->op != XR_LIR_SLICE_CLEANUP &&
         v->op != XR_LIR_SLICE_FORMAL_CLEANUP && v->op != XR_LIR_MAP_LITERAL_NEW &&
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&

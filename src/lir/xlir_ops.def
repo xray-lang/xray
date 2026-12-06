@@ -334,3 +334,4 @@ XR_LIR_OP(CHECKED_CLASS_ARRAY_PUSH, "checked_class_array_push", 2)
  * immutable Atomic<Boolean> field with Release. High bits name an optional
  * enclosing immutable Class field, one-based. */
 XR_LIR_OP(CLEANUP_CLASS_BOOL_CLEAR, "cleanup_class_bool_clear", 1)
+XR_LIR_OP(CHECKED_CLASS_ARRAY_SHIFT_I64, "checked_class_array_shift_i64", 1)

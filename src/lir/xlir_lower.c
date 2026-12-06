@@ -969,6 +969,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_ARRAY_LEN: case XR_XIR_ARRAY_CAPACITY: case XR_XIR_ARRAY_RESERVE:
         case XR_XIR_ARRAY_GET:
         case XR_XIR_ARRAY_SET:
+        case XR_XIR_CLASS_ARRAY_SHIFT:
         case XR_XIR_ARRAY_PUSH:
         case XR_XIR_CELL_PLACE:
         case XR_XIR_SLOT_PLACE:
@@ -2222,11 +2223,45 @@ static bool lower_cleanup_class_array_place(const Lower *c, const XrXirFunction 
     return root && root->op == XR_XIR_OBJECT_PLACE && !root->args[0] &&
         xr_xir_array_element(c->source->types, field->type) == XR_XIR_I64;
 }
-static bool lower_cleanup_class_array_push(const Lower *c, const XrXirFunction *f,
+static bool lower_cleanup_class_array_edit(const Lower *c, const XrXirFunction *f,
     uint32_t frontier, const XrXirInstruction *op) {
-    return op->op == XR_XIR_ARRAY_PUSH && lower_lexical_defer_frontier(f, frontier) &&
+    return (op->op == XR_XIR_ARRAY_PUSH || op->op == XR_XIR_CLASS_ARRAY_SHIFT) &&
+        lower_lexical_defer_frontier(f, frontier) &&
         lower_cleanup_class_array_place(c, f, lower_place_definition(f, op->args[0])) &&
         lower_class_bool_cleanup_chain(c, f, frontier);
+}
+
+/* These results use an existing owner-free SSA carrier throughout the defer. */
+static bool lower_cleanup_optional_i64(const Lower *c, XrXirType type) {
+    return xr_xir_nullable_element(c->source->types, type) == XR_XIR_I64;
+}
+
+static bool lower_cleanup_class_shift_result(const Lower *c, const XrXirFunction *f,
+    uint32_t frontier, const XrXirInstruction *op) {
+    const XrXirTypes *types = c->source->types;
+    XrXirType type = op->type;
+    switch (op->op) {
+    case XR_XIR_CELL_NEW: case XR_XIR_CELL_READ: case XR_XIR_CELL_WRITE: {
+        XrXirType cell = op->op == XR_XIR_CELL_NEW ? type : xr_xir_operand_type(f, op->args[0]);
+        if (!lower_cleanup_optional_i64(c, xr_xir_cell_element(types, cell))) return false;
+        break;
+    }
+    case XR_XIR_NULLABLE_IS_SOME:
+        if (!lower_cleanup_optional_i64(c, xr_xir_operand_type(f, op->args[0]))) return false;
+        break;
+    case XR_XIR_TUPLE_NEW: case XR_XIR_RETURN: {
+        if (op->op == XR_XIR_RETURN) type = f->result;
+        if (op->op == XR_XIR_RETURN && lower_cleanup_optional_i64(c, type)) break;
+        const XrXirTypeNode *tuple = xr_xir_type_node(types, type);
+        if (!tuple || tuple->kind != XR_XIR_TYPE_TUPLE || tuple->parameter_count != 2 ||
+            !lower_cleanup_optional_i64(c, tuple->parameters[0].type) ||
+            tuple->parameters[1].type != XR_XIR_BOOL) return false;
+        break;
+    }
+    default:
+        return false;
+    }
+    return lower_cleanup_class_receiver(c, f) && lower_class_bool_cleanup_chain(c, f, frontier);
 }
 
 static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t block,
@@ -2268,7 +2303,8 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
         /* The object and field place instructions describe the receiver and
          * field ordinal. Only the subsequent mutation opens the guard. */
         if (op->op == XR_XIR_OBJECT_PLACE && !op->args[0] && lower_cleanup_class_receiver(c, f)) return true;
-        if (lower_cleanup_class_array_place(c, f, op) || lower_cleanup_class_array_push(c, f, frontier, op))
+        if (lower_cleanup_class_array_place(c, f, op) || lower_cleanup_class_array_edit(c, f, frontier, op) ||
+            lower_cleanup_class_shift_result(c, f, frontier, op))
             return true;
         if (op->op == XR_XIR_CHANNEL_NEW || lower_cleanup_channel_field(c, f, op)) return true;
         if (op->op == XR_XIR_CHANNEL_CLOSE &&

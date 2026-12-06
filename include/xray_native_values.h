@@ -17,6 +17,7 @@
 #include "xray_native_function.h"
 #include "xray_native_value_image.h"
 #include "xray_native_map.h"
+#include "xray_native_array.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -79,6 +80,8 @@ XRAY_API void xrt_native_class_array_field_push(const XrtNativeClassField *,
     XrtManagedFrame *, size_t workspace, int64_t item, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_repeat_bytes(const XrtNativeClassField *,
     XrtManagedFrame *, size_t workspace, int64_t distance, int64_t count, uint32_t source);
+XRAY_API XrtManagedStatus xrt_native_class_array_field_shift_i64_checked(const XrtNativeClassField *,
+    XrtManagedFrame *, size_t workspace, XrtArrayI64Shift *, uint32_t source);
 XRAY_API XrtManagedStatus xrt_native_class_array_field_push_checked(const XrtNativeClassField *,
     XrtManagedFrame *, size_t workspace, int64_t item);
 XRAY_API void xrt_native_class_array_field_push_string(const XrtNativeClassField *,

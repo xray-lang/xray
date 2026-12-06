@@ -60,6 +60,17 @@ XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push(const XrtClassFieldAccess
         kind, frame, workspace, types, &update);
 }
 
+XR_FUNCDEF XrtManagedStatus xrt_class_array_field_shift_i64(const XrtClassFieldAccess *access,
+    XrtManagedFrame *frame, size_t workspace, const XrtBackingTypes *types, XrtArrayI64Shift *result,
+    uint32_t source) {
+    XrtClassArrayBinding binding;
+    XrtManagedStatus status = xrt_class_array_binding(access, &binding);
+    if (status != XRT_MANAGED_OK) return status;
+    if (binding.kind != XRT_BACKING_ARRAY_I64 || binding.element) return XRT_MANAGED_ARGUMENT;
+    const XrtPlace place = {.external=&binding.field, .nulls=XRT_PLACE_NONNULL};
+    return xrt_array_shift_i64_place(place, frame, workspace, types, result, source);
+}
+
 XR_FUNCDEF XrtManagedStatus xrt_class_array_field_repeat_bytes(const XrtClassFieldAccess *access,
     XrtManagedFrame *frame, size_t workspace, const XrtBackingTypes *types, int64_t distance, int64_t count) {
     XrtClassArrayBinding binding;

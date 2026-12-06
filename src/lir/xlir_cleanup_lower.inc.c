@@ -1173,6 +1173,7 @@ static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t res
     if (check.op == XR_LIR_CHECKED_TASK_AGGREGATE &&
         !lower_guard_release_tasks(f, block, failure, source, 0)) return false;
     XrLirInstruction rethrow = {.op=XR_LIR_MANAGED_FAILURE,.type=XR_LIR_UNIT,
+        .bits=check.op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64,
         .operands=&fault,.operand_count=1,.source=source};
     if (!lower_build(c, xr_lir_set_terminator(c->module, failure, &rethrow))) return false;
     lower_guard_forward(owners, f->values, f->source->parameter_count + f->source->instruction_count);

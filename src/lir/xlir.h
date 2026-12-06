@@ -386,7 +386,7 @@ static inline bool xr_lir_checked_channel(XrLirOp op) {
 }
 static inline bool xr_lir_checked_managed(XrLirOp op) {
     return xr_lir_checked_channel(op) || op == XR_LIR_CHECKED_TASK_AGGREGATE ||
-        op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH;
+        op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64;
 }
 static inline bool xr_lir_channel_wait_guard(XrLirOp op) {
     return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_RECV_DISCARD_GUARD;

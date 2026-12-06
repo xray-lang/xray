@@ -1152,18 +1152,31 @@ XRAY_API void xrt_native_class_array_field_replace(const XrtNativeClassField *fi
     XrtManagedStatus status=xrt_class_array_field_replace(&access,incoming);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
-static XrtManagedStatus native_class_array_push(XrtValueRoot *owner, const XrtNativeClassField *field,
-    XrtManagedFrame *frame, size_t workspace, int64_t item) {
+static XrtManagedStatus native_class_array_edit(XrtValueRoot *owner, const XrtNativeClassField *field,
+    XrtClassFieldAccess *access, const XrtBackingTypes **types) {
     if (!owner || !field) return XRT_MANAGED_ARGUMENT;
     struct XrtNativeValues *values = NULL;
     XrtBoundClass binding = {0};
     XrtManagedStatus status = native_values_prepare_root(owner, &values);
     if (status == XRT_MANAGED_OK) status = native_class_lookup(values, field->image, field->type, &binding);
+    if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(owner, types);
+    if (status == XRT_MANAGED_OK) *access = (XrtClassFieldAccess){field->instance, binding.plan, field->field};
+    return status;
+}
+static XrtManagedStatus native_class_array_push(XrtValueRoot *owner, const XrtNativeClassField *field,
+    XrtManagedFrame *frame, size_t workspace, int64_t item) {
+    XrtClassFieldAccess access = {0};
     const XrtBackingTypes *types = NULL;
-    if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(owner, &types);
-    if (status != XRT_MANAGED_OK) return status;
-    const XrtClassFieldAccess access = {field->instance, binding.plan, field->field};
-    return xrt_class_array_field_push(&access, frame, workspace, types, item);
+    XrtManagedStatus status = native_class_array_edit(owner, field, &access, &types);
+    return status == XRT_MANAGED_OK ? xrt_class_array_field_push(&access, frame, workspace, types, item) : status;
+}
+XRAY_API XrtManagedStatus xrt_native_class_array_field_shift_i64_checked(const XrtNativeClassField *field,
+    XrtManagedFrame *frame, size_t workspace, XrtArrayI64Shift *output, uint32_t source) {
+    XrtClassFieldAccess access = {0};
+    const XrtBackingTypes *types = NULL;
+    XrtManagedStatus status = native_class_array_edit(native_frame_execution(frame), field, &access, &types);
+    return status == XRT_MANAGED_OK ? xrt_class_array_field_shift_i64(&access, frame, workspace, types, output, source)
+        : status;
 }
 XRAY_API XrtManagedStatus xrt_native_class_array_field_push_checked(const XrtNativeClassField *field,
     XrtManagedFrame *frame, size_t workspace, int64_t item) {
