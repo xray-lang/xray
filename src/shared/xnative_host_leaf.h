@@ -17,12 +17,13 @@ typedef enum XrNativeHostShape {
     XR_NATIVE_HOST_FILE_WRITE_BYTES, XR_NATIVE_HOST_FILE_WRITE_STRING,
     XR_NATIVE_HOST_FILE_OPEN_READ, XR_NATIVE_HOST_FILE_READ,
     XR_NATIVE_HOST_ENV_GET, XR_NATIVE_HOST_PATH_PAIR_BOOL, XR_NATIVE_HOST_FILE_STAT,
-    XR_NATIVE_HOST_TEXT_RESULT, XR_NATIVE_HOST_DIRECTORY
+    XR_NATIVE_HOST_TEXT_RESULT, XR_NATIVE_HOST_DIRECTORY, XR_NATIVE_HOST_OWNED_STRING_QUERY
 } XrNativeHostShape;
 
 static inline XrNativeHostShape xr_native_host_shape(uint32_t callable) {
     switch (callable) {
 #define XR_NATIVE_BLOCKING_ENV_GET(id) case id: return XR_NATIVE_HOST_ENV_GET;
+#define XR_NATIVE_OWNED_STRING_QUERY(id) case id: return XR_NATIVE_HOST_OWNED_STRING_QUERY;
 #define XR_NATIVE_BLOCKING_PATH_BOOL(id, implementation) case id: return XR_NATIVE_HOST_PATH_BOOL;
 #define XR_NATIVE_BLOCKING_OWNED_PATH_BOOL(id, implementation) case id: return XR_NATIVE_HOST_PATH_BOOL;
 #define XR_NATIVE_BLOCKING_PATH_PAIR_BOOL(id, implementation) case id: return XR_NATIVE_HOST_PATH_PAIR_BOOL;
@@ -47,6 +48,7 @@ static inline XrNativeHostShape xr_native_host_shape(uint32_t callable) {
 #undef XR_NATIVE_BLOCKING_OWNED_PATH_BOOL
 #undef XR_NATIVE_BLOCKING_PATH_BOOL
 #undef XR_NATIVE_BLOCKING_ENV_GET
+#undef XR_NATIVE_OWNED_STRING_QUERY
     default: return XR_NATIVE_HOST_NONE;
     }
 }

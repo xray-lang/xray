@@ -1,10 +1,11 @@
-"""Check the governed platform and CPU queries through both products."""
+"""Check the governed public OS queries through both products."""
 from __future__ import annotations
 
 import argparse
 import os
 import platform
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -21,13 +22,28 @@ def main() -> None:
     from xray_process import run_child
 
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
+    if os.name != "nt":
+        environment["XRAY_TEST_OS_HOSTNAME"] = socket.gethostname()
+    else:
+        # ComputerNameDnsHostname is the short DNS name on Windows.
+        from ctypes import WinDLL, byref, create_unicode_buffer
+        from ctypes.wintypes import BOOL, DWORD, LPDWORD, LPWSTR
+
+        get_hostname = WinDLL("kernel32", use_last_error=True).GetComputerNameExW
+        get_hostname.argtypes = [DWORD, LPWSTR, LPDWORD]
+        get_hostname.restype = BOOL
+        size = DWORD(256)
+        hostname = create_unicode_buffer(size.value)
+        assert get_hostname(1, hostname, byref(size))
+        environment["XRAY_TEST_OS_HOSTNAME"] = hostname.value
     fixtures = root / "tests/fixtures/lir_cli/target_platform"
     args.output.mkdir(parents=True, exist_ok=True)
 
     def run(command, cwd, stem):
         out, err = cwd / (stem + ".stdout"), cwd / (stem + ".stderr")
+        child_environment = dict(environment, XRAY_TEST_OS_CWD=str(cwd))
         with out.open("xb") as stdout, err.open("xb") as stderr:
-            status = run_child(list(map(str, command)), cwd=cwd, env=environment,
+            status = run_child(list(map(str, command)), cwd=cwd, env=child_environment,
                                stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, timeout=30)
         return status, out.read_bytes(), err.read_bytes()
 
@@ -48,22 +64,27 @@ def main() -> None:
         vm_dir, native_dir = work / "vm", work / "native"
         vm_dir.mkdir()
         native_dir.mkdir()
+        vm_cwd = (vm_dir / "雪")
+        native_cwd = (native_dir / "雪")
+        for cwd in (vm_cwd, native_cwd):
+            cwd.mkdir()
         source = fixtures / "platform.xr"
         output = native_dir / ("program.exe" if os.name == "nt" else "program")
-        vm = run([binary, "run", source], vm_dir, "run")
+        vm = run([binary, "run", source], vm_cwd.resolve(), "run")
         built = run([binary, "build", source, "-o", output], native_dir, "build")
         assert built == (0, f"Built: {output}\n".encode(), b""), built
-        native = run([output], native_dir, "run")
+        native = run([output], native_cwd.resolve(), "run")
         assert vm == native and vm[0] == 0 and vm[2] == b"", (vm, native)
         assert vm[1].startswith(expected_prefix), (vm, expected_prefix)
-        count, control, end = vm[1][len(expected_prefix):].split(b"\n")
+        count, control, hostname_ok, cwd_ok, end = vm[1][len(expected_prefix):].split(b"\n")
         assert count.isdigit() and int(count) > 0 and control == b"-7" and not end, vm
+        assert hostname_ok == cwd_ok == b"true", vm
         if os.name != "nt":
             online = os.sysconf("SC_NPROCESSORS_ONLN")
             if online > 0:
                 assert int(count) == online, (count, online)
 
-        for private in ("__platform", "__arch", "__cpuCount"):
+        for private in ("__platform", "__arch", "__cpuCount", "__hostname", "__getcwd"):
             source = fixtures / "private_platform.xr" if private == "__platform" else work / f"{private}.xr"
             if private != "__platform":
                 source.write_text(f"import {{ {private} }} from os\n\nprint({private}())\n", encoding="utf-8")
@@ -74,7 +95,7 @@ def main() -> None:
             assert vm == native == (1, b"", diagnostic), (vm, native, diagnostic)
             assert not rejected.exists(), rejected
 
-    print(f"OS platform, architecture and CPU count agree on {sys.platform}")
+    print(f"OS platform, architecture, CPU count, hostname and cwd agree on {sys.platform}")
     print("Private host declarations are rejected on both backends")
 
 

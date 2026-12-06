@@ -1360,6 +1360,10 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return !a.other && xr_native_host_shape(a.index) == XR_NATIVE_HOST_ENV_GET &&
             rbc_value_string(module, code, a.source, false) &&
             rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_STRING);
+    case XR_RBC_VALUE_HOST_STRING_QUERY:
+        return !a.source && !a.other && !a.first && !a.count && !a.window &&
+            xr_native_host_shape(a.index) == XR_NATIVE_HOST_OWNED_STRING_QUERY &&
+            rbc_value_string(module, code, a.result, true);
     case XR_RBC_VALUE_HOST_TEXT_RESULT:
         return !a.other && xr_native_host_shape(a.index) == XR_NATIVE_HOST_TEXT_RESULT &&
             rbc_value_string(module, code, a.source, false) &&

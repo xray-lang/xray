@@ -133,7 +133,8 @@ typedef enum XrRbcValueOperation {
     /* source is the Class, other the distance, and first/count names the count operand. */
     XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES,
     /* NTH reads other's signed remaining skip count. */
-    XR_RBC_VALUE_ITERATOR_NTH, XR_RBC_VALUE_RUNE_CHECK, XR_RBC_VALUE_RUNE_WHITESPACE
+    XR_RBC_VALUE_ITERATOR_NTH, XR_RBC_VALUE_RUNE_CHECK, XR_RBC_VALUE_RUNE_WHITESPACE,
+    XR_RBC_VALUE_HOST_STRING_QUERY
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

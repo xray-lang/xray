@@ -2924,6 +2924,12 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_HOST_ENV_GET:
         status = rbc_value_host_environment_get(activation, access, source);
         break;
+    case XR_RBC_VALUE_HOST_STRING_QUERY: {
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+        xrt_native_host_string_create(access.index, activation->frame, home->temporary_first_owner, source);
+        status = rbc_value_publish_leaf(activation, access.result);
+        break;
+    }
     case XR_RBC_VALUE_HOST_TEXT_RESULT:
         status = rbc_value_host_text_result(activation, access, source);
         break;
