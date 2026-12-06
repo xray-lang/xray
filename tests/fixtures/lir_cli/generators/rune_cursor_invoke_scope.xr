@@ -1,0 +1,16 @@
+enum Failure { Rejected }
+
+fn checkpoint(reject: bool) throws(Failure) {
+    if (reject) { throw Failure.Rejected }
+}
+
+fn scoped(run: bool, reject: bool) {
+    const cursor = "XY".runes()
+    if (run) {
+        defer { print("cleanup") }
+        try { checkpoint(reject) } catch (Failure.Rejected) { print("caught") }
+    }
+    print(string(cursor.next()))
+}
+scoped(true, true)
+scoped(true, false)

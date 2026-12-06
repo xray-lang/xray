@@ -3537,14 +3537,14 @@ static bool lower_invoke_owner_edges(const LowerFunction *f, const XrXirInstruct
     bool scoped = normal->frontier || failure->frontier;
     if (scoped && (normal->frontier != failure->frontier || exit->op != XR_XIR_JUMP)) return false;
     bool crossing = false;
+    XrLirOp invoke = call->op == XR_XIR_INVOKE_INDIRECT ? XR_LIR_INVOKE_INDIRECT : XR_LIR_INVOKE;
     for (uint32_t cell = 0; cell < f->cell_count; ++cell) {
         XrLirType type = f->cell_types[cell];
-        if (!xr_lir_invoke_edge_owner_type(f->owner->module, type) ||
+        if (!xr_lir_invoke_forward_owner_type(f->owner->module, invoke, type) ||
             !(f->live[(size_t)call->targets[0] * f->cell_count + cell] ||
               f->live[(size_t)call->targets[1] * f->cell_count + cell])) continue;
-        /* The landing retires an owner that is dead on the failure path. In an
-         * active scope only String and Array retirement runs no guest code. */
-        if (scoped && type != XR_LIR_STRING && type != XR_LIR_ARRAY) return false;
+        /* These owners can retire before a handler without running guest code. */
+        if (scoped && type != XR_LIR_STRING && type != XR_LIR_ARRAY && type != XR_LIR_ITERATOR_RUNE) return false;
         crossing = true;
     }
     return crossing;
@@ -3565,9 +3565,10 @@ static bool lower_block_state_parameter(const LowerFunction *f, uint32_t block, 
     const XrXirFunction *source = f->source;
     uint32_t predecessor = lower_invoke_failure_predecessor(c, source, block);
     if (!predecessor) return true;
-    if (!xr_lir_invoke_edge_owner_type(c->module, f->cell_types[cell])) return false;
     const XrXirInstruction *call = lower_term(f->owner, source, predecessor - 1);
-    return call && lower_invoke_owner_edges(f, call);
+    if (!call) return false;
+    XrLirOp invoke = call->op == XR_XIR_INVOKE_INDIRECT ? XR_LIR_INVOKE_INDIRECT : XR_LIR_INVOKE;
+    return xr_lir_invoke_forward_owner_type(c->module, invoke, f->cell_types[cell]) && lower_invoke_owner_edges(f, call);
 }
 
 static bool lower_blocks(LowerFunction *f) {

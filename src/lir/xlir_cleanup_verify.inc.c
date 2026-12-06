@@ -312,7 +312,7 @@ static bool lir_cleanup_invoke_shape(const XrLirModule *m, const XrLirFunctionDa
      * own exits still run its cleanups, so the landing runs none. */
     if (lir_cleanup_frontier(f, call->edges[1].target) == frontier &&
         (lir_cleanup_catch_shape(f, failure, exit, frontier) ||
-         (lir_invoke_owned_landing(m, f, failure, exit) &&
+         (lir_invoke_owned_landing(m, f, call, failure, exit) &&
           lir_cleanup_frontier(f, exit->edges[0].target) == frontier))) return true;
     bool typed_exit = exit->op == XR_LIR_PANIC_ERROR ||
         (exit->op == XR_LIR_RETURN_ERROR && f->error && f->error == m->functions[call->callee - 1].error) ||

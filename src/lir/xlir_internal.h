@@ -629,6 +629,11 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
         xr_lir_json_scalar_type(m, element) ||
         xr_lir_invoke_nominal_payload_type(m, element);
 }
+/* A String Rune cursor retains immutable text and closes without running a
+ * guest producer. Only a direct call's local continuation can move it. */
+static inline bool xr_lir_invoke_forward_owner_type(const XrLirModule *m, XrLirOp invoke, XrLirType type) {
+    return (invoke == XR_LIR_INVOKE && type == XR_LIR_ITERATOR_RUNE) || xr_lir_invoke_edge_owner_type(m, type);
+}
 /* Cold backend collection immediately follows successful verification of this
  * exact unchanged finished module. Public plan_create still revalidates all IR.
  * This internal entry copies events only; it grants no admission or trust flag.

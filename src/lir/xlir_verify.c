@@ -873,7 +873,7 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
             for (uint32_t a = 0; a < edge->argument_count; ++a) {
                 uint32_t actual = edge->arguments[a], formal = target->parameters[a + offset];
                 if (!actual || actual > f->value_count || !formal || formal > f->value_count ||
-                    !xr_lir_invoke_edge_owner_type(m, f->values[actual - 1].type) ||
+                    !xr_lir_invoke_forward_owner_type(m, v->op, f->values[actual - 1].type) ||
                     f->values[actual - 1].type != f->values[formal - 1].type) return false;
             }
             continue;
@@ -1020,7 +1020,7 @@ static bool lir_invoke_forwarded(const XrLirModule *m, const XrLirFunctionData *
         uint32_t forwarded = v->edges[0].arguments[p];
         if (!forwarded || forwarded > f->value_count) return false;
         const XrLirValueData *owner = &f->values[forwarded - 1];
-        if (!xr_lir_invoke_edge_owner_type(m, owner->type) || (owner->parameter && !owner->block))
+        if (!xr_lir_invoke_forward_owner_type(m, v->op, owner->type) || (owner->parameter && !owner->block))
             return false;
     }
     return true;
@@ -1770,7 +1770,7 @@ static bool lir_catch_receives_error(const XrLirBlockData *failed,
 /* The selected edge publishes the original error and moves its owners.
  * An unscoped landing can also retire a dominating local JSON container Cell. */
 static bool lir_invoke_owned_landing(const XrLirModule *m, const XrLirFunctionData *f,
-    const XrLirBlockData *block, const XrLirInstructionView *branch) {
+    const XrLirInstructionView *invoke, const XrLirBlockData *block, const XrLirInstructionView *branch) {
     if (block->parameter_count < 2 || branch->op != XR_LIR_BR ||
         !branch->edges[0].argument_count || branch->edges[0].arguments[0] != block->parameters[0]) return false;
     const bool unscoped = !block->cleanup || !block->cleanup->frontier;
@@ -1788,7 +1788,7 @@ static bool lir_invoke_owned_landing(const XrLirModule *m, const XrLirFunctionDa
             v->op != XR_LIR_MAP_DROP && v->op != XR_LIR_VALUE_DROP) return false;
         XrLirType type = f->values[v->operands[0]-1].type;
         if ((v->op == XR_LIR_MAP_DROP && !xr_lir_map_element(type)) ||
-            !xr_lir_invoke_edge_owner_type(m, type)) return false;
+            !xr_lir_invoke_forward_owner_type(m, invoke->op, type)) return false;
         bool received = false;
         for (uint32_t p = 1; p < block->parameter_count; ++p) received |= v->operands[0] == block->parameters[p];
         if (!received) return false;
@@ -1829,7 +1829,7 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
             if (term->edges[1].argument_count) {
                 /* Inside an active cleanup scope the landing stays in that
                  * scope and reaches a handler there by an ordinary branch. */
-                if (startup || f->test_error_boundary || !lir_invoke_owned_landing(m,f,failed,exit))
+                if (startup || f->test_error_boundary || !lir_invoke_owned_landing(m,f,term,failed,exit))
                     return false;
                 if (frontier) {
                     const XrLirCleanupBlock *handler = f->blocks[exit->edges[0].target - 1].cleanup;
@@ -1878,10 +1878,12 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
         uint32_t predecessor = g->predecessors[g->offsets[b]], landing = b;
         const XrLirInstructionView *source = lir_terminator(f,predecessor);
         if (source->op == XR_LIR_BR) {
-            if (!lir_invoke_owned_landing(m,f,&f->blocks[predecessor],source) ||
-                g->offsets[predecessor + 1] - g->offsets[predecessor] != 1) return false;
+            if (g->offsets[predecessor + 1] - g->offsets[predecessor] != 1) return false;
+            const XrLirInstructionView *invoke = lir_terminator(f, g->predecessors[g->offsets[predecessor]]);
+            if (!xr_lir_typed_invoke(invoke->op) ||
+                !lir_invoke_owned_landing(m, f, invoke, &f->blocks[predecessor], source)) return false;
             landing = predecessor;
-            source = lir_terminator(f,g->predecessors[g->offsets[predecessor]]);
+            source = invoke;
         }
         if (!xr_lir_typed_invoke(source->op) || source->edges[1].target != landing + 1 ||
             (landing != b && !source->edges[1].argument_count)) return false;
