@@ -1068,6 +1068,13 @@ def run_json_nullable_nominal_invoke_controls(args, work):
         require(result == (0, b"", b"") and not provider.exists(), (result, case))
 
 
+def run_json_materialized_record_array_controls(args, work):
+    fixture = "public_materialized_record_array"
+    run_public_json_document(args, work / "public-json-materialized-record-array", fixture)
+    run_cold_generic_json(args, work / "cold-json-materialized-record-array", fixture,
+                          "materialized_record_array_reader", path=True)
+
+
 def run_json_generic_nullable_materialized_controls(args, work):
     fixture = "public_generic_nullable_materialized"
     run_public_json_document(args, work / "public-json-generic-nullable-materialized", fixture)
@@ -1546,6 +1553,7 @@ def main():
         "json_generic_collections": run_json_generic_collection_controls,
         "json_generic_nullable_materialized": run_json_generic_nullable_materialized_controls,
         "json_nullable_nominal_invoke": run_json_nullable_nominal_invoke_controls,
+        "json_materialized_record_array": run_json_materialized_record_array_controls,
         "json_generic_object_targets": run_json_generic_object_target_controls,
         "json_write": run_json_write_controls,
         "json_encode": run_json_encode_controls,

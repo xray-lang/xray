@@ -3,6 +3,7 @@
 typedef struct SourceJsonStageLayout {
     XrXirCallableParameter *fields;
     uint32_t count, capacity;
+    const SourceJsonClassSchema *classes;
 } SourceJsonStageLayout;
 
 static bool source_json_stage_type(SourceContext *ctx, SourceJsonStageLayout *layout, XrXirType type) {
@@ -39,7 +40,7 @@ static bool source_json_stage_layout(SourceContext *ctx, AstNode *node, XrXirTyp
         XrXirType payload = xr_xir_type_is_nullable(&ctx->types, field_type) ?
             xr_xir_nullable_element(&ctx->types, field_type) : field_type;
         bool defaulted = defaults.fields[field] != 0;
-        if (xr_xir_type_is_struct(&ctx->types, payload)) {
+        if (xr_xir_type_is_struct(&ctx->types, payload) || source_json_find_class(layout->classes, payload)) {
             if (!source_json_stage_layout(ctx, node, field_type, depth - 1, lifted, defaulted, layout))
                 return false;
         } else {
@@ -92,6 +93,60 @@ static bool source_json_record_array_storage(SourceContext *ctx, AstNode *node, 
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_PLACE,.type=array,.args={store->id}}, place);
 }
 
+typedef struct SourceJsonArrayStage {
+    SourceJsonStageLayout layout;
+    SourceCounter prepare;
+    XrXirType tuple, staged_array;
+    SourceValue zero, length, store, place;
+    bool empty;
+} SourceJsonArrayStage;
+
+static bool source_json_array_stage_open(SourceContext *ctx, AstNode *node, SourceJsonArrayStage *stage,
+    XrXirType element, SourceValue input, unsigned depth) {
+    if (!source_json_stage_layout(ctx, node, element, depth, false, false, &stage->layout)) return false;
+    stage->empty = !stage->layout.count;
+    return (!stage->empty || source_json_stage_type(ctx, &stage->layout, XR_XIR_I64)) &&
+        source_hir_tuple_type(ctx, stage->layout.fields, stage->layout.count, &stage->tuple) &&
+        source_array_element_type(ctx, stage->tuple, &stage->staged_array) &&
+        source_json_record_array_storage(ctx, node, stage->staged_array, &stage->store, &stage->place) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &stage->zero) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_LEN,.type=XR_XIR_I64,
+            .args={input.id}}, &stage->length) &&
+        source_counter_open(ctx, stage->zero, stage->length, false, &stage->prepare);
+}
+
+static bool source_json_array_stage_publish(SourceContext *ctx, AstNode *node, SourceJsonArrayStage *stage,
+    XrXirType array, SourceJsonPendingRecord *pending, SourceValue *value) {
+    if (!pending) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record array lost its validated row");
+    SourceJsonStageTransfer transfer = {.layout=&stage->layout,
+        .fields=source_alloc(ctx, stage->layout.count, sizeof(SourceValue))};
+    if (!transfer.fields || !source_json_stage_transfer(ctx, node, &transfer, pending)) return false;
+    if (stage->empty) transfer.fields[transfer.next++] = stage->zero;
+    if (transfer.next != stage->layout.count)
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record array stage lost a field");
+    SourceValue row;
+    if (!source_tuple_construct(ctx, node, stage->tuple, transfer.fields, stage->layout.count, NULL, &row) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_PUSH,.type=XR_XIR_UNIT,
+            .args={stage->place.id,row.id}}, NULL) ||
+        !source_counter_close(ctx, &stage->prepare)) return false;
+
+    SourceValue staged, output, destination, record;
+    SourceCounter publish;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=stage->staged_array,
+            .args={stage->store.id}}, &staged) ||
+        !source_json_record_array_storage(ctx, node, array, &output, &destination) ||
+        !source_counter_open(ctx, stage->zero, stage->length, false, &publish) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=stage->tuple,
+            .args={staged.id,publish.index.id}}, &row)) return false;
+    transfer.tuple = row;
+    transfer.next = 0;
+    return source_json_stage_transfer(ctx, node, &transfer, pending) &&
+        source_json_finish_record(ctx, node, pending, &record) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_PUSH,.type=XR_XIR_UNIT,
+            .args={destination.id,record.id}}, NULL) && source_counter_close(ctx, &publish) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=array,.args={output.id}}, value);
+}
+
 static const SourceName *source_json_record_array_scanner(SourceContext *ctx, AstNode *node, XrXirType strings) {
     const SourceName *scanner = source_json_declaration(ctx, ctx->json_parse_module, "jsonParseRecordArrayTokens");
     if (scanner && scanner->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, scanner)) {
@@ -113,58 +168,26 @@ static bool source_json_parse_record_array(SourceContext *ctx, AstNode *node, co
     enum { max_depth = 128 };
     if (call->count != 2 || !call->values)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record array reader lost its arguments");
-    XrXirType strings, flags, tuple, staged_array;
-    SourceJsonStageLayout layout = {0};
+    XrXirType strings, flags;
     if (!source_array_element_type(ctx, XR_XIR_STRING, &strings) ||
-        !source_array_element_type(ctx, XR_XIR_I64, &flags) || !source_native_array_declaration(ctx) ||
-        !source_json_stage_layout(ctx, node, element, max_depth, false, false, &layout)) return false;
-    bool empty = !layout.count;
-    if ((empty && !source_json_stage_type(ctx, &layout, XR_XIR_I64)) ||
-        !source_hir_tuple_type(ctx, layout.fields, layout.count, &tuple) ||
-        !source_array_element_type(ctx, tuple, &staged_array)) return false;
+        !source_array_element_type(ctx, XR_XIR_I64, &flags) || !source_native_array_declaration(ctx)) return false;
 
     const SourceName *scanner = source_json_record_array_scanner(ctx, node, strings);
     const SourceName *reader = source_json_record_reader(ctx, node, strings, flags, call->values[1].type);
     if (!scanner || !reader) return false;
-    SourceValue tokens, zero, length, store, place;
+    SourceValue tokens, token, row;
     XrHirBodySignature array_signature = {0};
-    SourceCounter prepare;
+    SourceJsonArrayStage stage = {0};
     if (!source_json_record_call(ctx, node, scanner->index, call->values, 1, &tokens, &array_signature) ||
-        !source_json_record_array_storage(ctx, node, staged_array, &store, &place) ||
-        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &zero) ||
-        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_LEN,.type=XR_XIR_I64,.args={tokens.id}}, &length) ||
-        !source_counter_open(ctx, zero, length, false, &prepare)) return false;
+        !source_json_array_stage_open(ctx, node, &stage, element, tokens, max_depth) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=XR_XIR_STRING,
+            .args={tokens.id,stage.prepare.index.id}}, &token)) return false;
 
-    SourceValue token, row;
-    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=XR_XIR_STRING,
-            .args={tokens.id,prepare.index.id}}, &token)) return false;
     SourceJsonPendingRecord *pending = NULL;
     const SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.scanner=reader->index,
         .unknown=call->values[1],.defer_structs=true};
     const SourceJsonRecordInput input = {.type=element,.token=token,.depth=max_depth,.bound=call->signature,
         .deferred=&pending,.array_scanner=array_signature};
-    SourceJsonStageTransfer transfer = {.layout=&layout,.fields=source_alloc(ctx, layout.count, sizeof(SourceValue))};
-    if (!transfer.fields || !source_json_parse_record_value(ctx, node, &decoder, &input, &row) ||
-        !source_json_stage_transfer(ctx, node, &transfer, pending)) return false;
-    if (empty) transfer.fields[transfer.next++] = zero;
-    if (transfer.next != layout.count)
-        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record array stage lost a field");
-    if (!source_tuple_construct(ctx, node, tuple, transfer.fields, layout.count, NULL, &row) ||
-        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_PUSH,.type=XR_XIR_UNIT,.args={place.id,row.id}}, NULL) ||
-        !source_counter_close(ctx, &prepare)) return false;
-
-    SourceValue staged, output, destination, record;
-    SourceCounter publish;
-    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=staged_array,.args={store.id}}, &staged) ||
-        !source_json_record_array_storage(ctx, node, call->result, &output, &destination) ||
-        !source_counter_open(ctx, zero, length, false, &publish) ||
-        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=tuple,
-            .args={staged.id,publish.index.id}}, &row)) return false;
-    transfer.tuple = row;
-    transfer.next = 0;
-    return source_json_stage_transfer(ctx, node, &transfer, pending) &&
-        source_json_finish_record(ctx, node, pending, &record) &&
-        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_PUSH,.type=XR_XIR_UNIT,
-            .args={destination.id,record.id}}, NULL) && source_counter_close(ctx, &publish) &&
-        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=call->result,.args={output.id}}, value);
+    return source_json_parse_record_value(ctx, node, &decoder, &input, &row) &&
+        source_json_array_stage_publish(ctx, node, &stage, call->result, pending, value);
 }

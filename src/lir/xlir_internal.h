@@ -399,8 +399,10 @@ XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *, XrLirType, uint3
 XR_FUNC bool xr_lir_internal_terminal(XrLirOp op);
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *, XrLirType);
 static inline bool xr_lir_invoke_array_owner_element(const XrLirModule *m, XrLirType element) {
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, element);
     return element == XR_LIR_I1 || element == XR_LIR_I64 || element == XR_LIR_F64 ||
-        element == XR_LIR_STRING || xr_lir_json_scalar_type(m, element);
+        element == XR_LIR_STRING || xr_lir_json_scalar_type(m, element) ||
+        (row && row->shape.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_array_aggregate_element(m, element));
 }
 static inline bool xr_lir_invoke_nominal_payload_type(const XrLirModule *m, XrLirType type) {
     XrLirTypeView shape = {0};

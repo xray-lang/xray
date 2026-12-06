@@ -6,7 +6,7 @@ typedef struct SourceJsonDecodeEdge {
 } SourceJsonDecodeEdge;
 
 typedef struct SourceJsonDecodeRecord {
-    XrXirType object;
+    XrXirType object, record_array;
     SourceValue reject;
     bool explicit_policy;
     SourceJsonDecodeEdge *failures;
@@ -76,7 +76,8 @@ static bool source_json_decode_optional_member(SourceContext *ctx, AstNode *node
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_SUB_INT,.type=XR_XIR_I64,
             .args={expected->id,one.id}}, &fewer)) return false;
 
-    if (deferred && source_json_decode_can_stage(ctx, decode, xr_xir_nullable_element(&ctx->types, type))) {
+    XrXirType payload = xr_xir_nullable_element(&ctx->types, type);
+    if (deferred && source_json_decode_can_stage(ctx, decode, payload ? payload : type)) {
         SourceValue null, member, input;
         if (!source_json_null(ctx, node, &null)) return false;
         uint32_t absent = body->current_block.identity;
@@ -86,13 +87,24 @@ static bool source_json_decode_optional_member(SourceContext *ctx, AstNode *node
         uint32_t found = body->current_block.identity;
         if (!source_guard_close(ctx, &guard) ||
             !source_json_decode_phi(ctx, absent, null, found, member, &input) ||
-            !source_json_decode_phi(ctx, absent, fewer, found, *expected, expected) ||
-            !source_json_decode_nullable_record(ctx, node, decode, type, input, depth, deferred)) return false;
+            !source_json_decode_phi(ctx, absent, fewer, found, *expected, expected)) return false;
+        if (payload && !source_json_decode_nullable_record(ctx, node, decode, type, input, depth, deferred))
+            return false;
         if (!defaulted) return true;
-        SourceValue no;
-        return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_BOOL,.type=XR_XIR_BOOL}, &no) &&
-            source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_EQUAL,.type=XR_XIR_BOOL,
-                .args={present.id,no.id}}, &(*deferred)->missing);
+        SourceValue no, missing;
+        if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_BOOL,.type=XR_XIR_BOOL}, &no) ||
+            !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_EQUAL,.type=XR_XIR_BOOL,
+                .args={present.id,no.id}}, &missing)) return false;
+        if (payload) {
+            (*deferred)->missing = missing;
+            return true;
+        }
+        XrXirType guarded;
+        if (!source_nullable_type(ctx, type, &guarded) || !source_guard_open(ctx, missing, true, &guard) ||
+            !source_json_decode_value(ctx, node, decode, type, input, depth, &member, deferred) ||
+            !source_json_stage_optional(ctx, node, guard, guarded, missing, *deferred)) return false;
+        (*deferred)->required_default = true;
+        return true;
     }
 
     SourceValue none, value;
@@ -226,24 +238,32 @@ static XrXirType source_json_typed_map_element(const XrXirTypes *types, XrXirTyp
 }
 
 static bool source_json_schema_decoding(const XrXirTypes *types, XrXirType type) {
+    XrXirType element = xr_xir_array_element(types, type);
     return xr_xir_type_is_struct(types, type) || xr_xir_type_is_class(types, type) || xr_xir_type_is_nullable(types, type) ||
         source_json_typed_map_element(types, type) != XR_XIR_UNIT ||
-        source_json_typed_array_element(xr_xir_array_element(types, type));
+        source_json_typed_array_element(element) || xr_xir_type_is_struct(types, element);
+}
+
+static bool source_json_decode_array_input(SourceContext *ctx, SourceJsonDecodeRecord *decode,
+    SourceValue input, SourceValue *values) {
+    XrXirType array;
+    SourceValue matches;
+    return source_array_element_type(ctx, XR_XIR_JSON_VALUE, &array) && source_native_array_declaration(ctx) &&
+        source_json_test_arm(ctx, input, XR_XIR_JSON_ARRAY_ARM, &matches) &&
+        source_json_decode_test(ctx, matches, decode) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ENUM_GET,.type=array,
+            .args={input.id},.immediate=XR_XIR_JSON_ARRAY_ARM}, values);
 }
 
 /* Publish the array only after every input element has matched. The shared
  * decode failure edge retires the private cell and any constructed elements. */
 static bool source_json_decode_array(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, XrXirType element, SourceValue input, SourceValue *output) {
-    XrXirType array, cell;
+    XrXirType cell;
     SourceValue matches, values, seed, store, place, zero, length;
     XrHirCollectionInput literal = {.kind=XR_HIR_COLLECTION_ARRAY,.expected=type,.has_expected=true};
     SourceCounter counter;
-    if (!source_array_element_type(ctx, XR_XIR_JSON_VALUE, &array) || !source_cell_type(ctx, type, &cell) ||
-        !source_native_array_declaration(ctx) || !source_json_test_arm(ctx, input, XR_XIR_JSON_ARRAY_ARM, &matches) ||
-        !source_json_decode_test(ctx, matches, decode) ||
-        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ENUM_GET,.type=array,
-            .args={input.id},.immediate=XR_XIR_JSON_ARRAY_ARM}, &values) ||
+    if (!source_json_decode_array_input(ctx, decode, input, &values) || !source_cell_type(ctx, type, &cell) ||
         !source_collection_construct(ctx, node, &literal, type, NULL, 0, 0, &seed) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_NEW,.type=cell,.args={seed.id}}, &store) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_PLACE,.type=type,.args={store.id}}, &place) ||
@@ -261,6 +281,19 @@ static bool source_json_decode_array(SourceContext *ctx, AstNode *node, SourceJs
             .args={place.id,value.id}}, NULL) &&
         source_counter_close(ctx, &counter) &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=type,.args={store.id}}, output);
+}
+
+static bool source_json_decode_record_array(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+    XrXirType type, XrXirType element, SourceValue input, unsigned depth, SourceValue *output) {
+    SourceValue values, item, row;
+    SourceJsonArrayStage stage = {.layout={.classes=decode->classes}};
+    SourceJsonPendingRecord *pending = NULL;
+    return source_json_decode_array_input(ctx, decode, input, &values) &&
+        source_json_array_stage_open(ctx, node, &stage, element, values, depth) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=XR_XIR_JSON_VALUE,
+            .args={values.id,stage.prepare.index.id}}, &item) &&
+        source_json_decode_value(ctx, node, decode, element, item, depth, &row, &pending) &&
+        source_json_array_stage_publish(ctx, node, &stage, type, pending, output);
 }
 
 static bool source_json_decode_map_keys(SourceContext *ctx, SourceJsonDecodeRecord *decode,
@@ -364,6 +397,12 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
     element = xr_xir_array_element(&ctx->types, type);
     if (source_json_typed_array_element(element))
         return source_json_decode_array(ctx, node, decode, type, element, input, output);
+    if (decode->record_array && type == decode->record_array) {
+        /* This transaction owns the root array. Nested arrays cannot publish
+         * their record defaults ahead of its remaining elements. */
+        decode->record_array = XR_XIR_UNIT;
+        return source_json_decode_record_array(ctx, node, decode, type, element, input, depth - 1, output);
+    }
     if (xr_xir_type_is_array(&ctx->types, type) && !xr_xir_json_array_type(&ctx->types, type))
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON record field has no admitted value decoder");
     element = source_json_typed_map_element(&ctx->types, type);
@@ -396,8 +435,11 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     XrXirType optional;
     if (!source_json_object_type(ctx, &decode.object) || !source_nullable_type(ctx, type, &optional)) return false;
     bool direct_record = input.type == decode.object && xr_xir_type_is_struct(&ctx->types, type);
-    XrXirType map = xr_xir_nullable_element(&ctx->types, type);
-    bool direct_map = input.type == decode.object && source_json_typed_map_element(&ctx->types, map ? map : type);
+    XrXirType payload = xr_xir_nullable_element(&ctx->types, type);
+    const XrXirType root = payload ? payload : type;
+    if (xr_xir_type_is_struct(&ctx->types, xr_xir_array_element(&ctx->types, root)))
+        decode.record_array = root;
+    bool direct_map = input.type == decode.object && source_json_typed_map_element(&ctx->types, root);
     if (!direct_record && !direct_map && !source_json_carrier(ctx, node, &input)) return false;
     if (policy) {
         /* The governed UnknownFields enum assigns Reject ordinal zero. */

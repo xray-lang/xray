@@ -289,7 +289,7 @@ add_test(NAME test_lir_test_suite_catalog COMMAND ${XRAY_PYTHON} -X utf8
 set_tests_properties(test_lir_test_suite_catalog PROPERTIES LABELS "unit;lir;vm;native;test-role" TIMEOUT 120)
 foreach(catalog_group IN ITEMS root json_read json_parse json_parse_with_rest json_throwing_callbacks
         json_generic_decode json_generic_collections json_generic_nullable_materialized
-        json_generic_object_targets json_nullable_nominal_invoke
+        json_generic_object_targets json_nullable_nominal_invoke json_materialized_record_array
         json_generic_encode json_generic_class_encode
         json_write json_encode json_merge json_generic_merge
         json_class json_class_forwarder json_lexical_reader_authority json_named_struct_array
