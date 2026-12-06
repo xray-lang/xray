@@ -66,6 +66,10 @@ jobs:
         run: >-
           python bench/native/coro/scheduler_baseline/product_sleep.py
           --output measurements/product-sleep.json
+      - name: Measure allocation-heavy p99 in the real products
+        run: >-
+          python bench/native/coro/scheduler_baseline/product_alloc.py
+          --output measurements/product-alloc.json
       - name: Measure independent CPU tasks in the real VM and native runtime
         run: >-
           python bench/native/coro/scheduler_baseline/product_compute.py
