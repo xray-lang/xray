@@ -16,8 +16,8 @@ fn decodeFails(data: string, options: Base64DecodeOptions = Base64DecodeOptions(
 
 var raw = "hello".copyBytes()
 var encoded = base64.encode(raw[:])
-var decoded = base64.decode(encoded)
-emit("rfc4648-roundtrip", encoded == "aGVsbG8=" && string.fromUtf8(decoded[:])! == "hello")
+var decoded = try! base64.decode(encoded)
+emit("rfc4648-roundtrip", encoded == "aGVsbG8=" && try! string.fromUtf8(decoded[:]) == "hello")
 emit("typed-error-invalid-input", decodeFails("!!!!"))
 emit("canonical-trailing-bits", decodeFails("AB=="))
 
@@ -29,5 +29,5 @@ dec.alphabet = Base64Alphabet.UrlSafe
 dec.padding = Base64PaddingPolicy.Forbidden
 var urlRaw = "subjects?_d".copyBytes()
 var urlEncoded = base64.encode(urlRaw[:], enc)
-var urlDecoded = base64.decode(urlEncoded, dec)
-emit("explicit-alphabet-padding-policy", urlEncoded == "c3ViamVjdHM_X2Q" && string.fromUtf8(urlDecoded[:])! == "subjects?_d")
+var urlDecoded = try! base64.decode(urlEncoded, dec)
+emit("explicit-alphabet-padding-policy", urlEncoded == "c3ViamVjdHM_X2Q" && try! string.fromUtf8(urlDecoded[:]) == "subjects?_d")

@@ -16,6 +16,8 @@
 #include "xlir_callable_types.inc.c"
 #include "xlir_record_identity.inc.c"
 
+enum { LIR_SUM_PAYLOADLESS_ENUM = 1u << 1, LIR_SUM_ERROR_UNION = 1u << 2, LIR_SUM_JSON_SCALAR = 1u << 3 };
+
 static bool lir_fixed_shape(XrLirTypeView shape) {
     return shape.kind == XR_LIR_TYPE_FIXED_ARRAY && xr_lir_fixed_element_size(shape.element) &&
         shape.count && shape.count <= 65535;
@@ -162,8 +164,10 @@ XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLir
     XrLirTypeView shape;
     bool optional_i64 = xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
-    return !array_element && (type == XR_LIR_I64 || type == XR_LIR_I1 || type == XR_LIR_F64 ||
-        type == XR_LIR_STRING || optional_i64 || xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(m, type) || xr_lir_timeout_union(m,type,NULL) ||
+    const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
+    bool enum_tag = data && data->shape.kind == XR_LIR_TYPE_SUM && data->record.flags == LIR_SUM_PAYLOADLESS_ENUM;
+    return !array_element && (type == XR_LIR_I64 || type == XR_LIR_U8 || type == XR_LIR_I1 || type == XR_LIR_F64 ||
+        type == XR_LIR_STRING || optional_i64 || enum_tag || xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(m, type) || xr_lir_timeout_union(m,type,NULL) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)));
 }
 
@@ -343,8 +347,6 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
     }
     return true;
 }
-
-enum { LIR_SUM_PAYLOADLESS_ENUM = 1u << 1, LIR_SUM_ERROR_UNION = 1u << 2, LIR_SUM_JSON_SCALAR = 1u << 3 };
 
 static const XrLirRecordIdentity lir_json_scalar_identity = {
     .module = "builtin:json", .module_length = sizeof("builtin:json") - 1,
