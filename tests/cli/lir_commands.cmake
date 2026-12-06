@@ -213,6 +213,14 @@ add_test(NAME test_lir_cli_compress_writers
 set_tests_properties(test_lir_cli_compress_writers PROPERTIES
     TIMEOUT 120 PROCESSORS 1 LABELS "cli;lir;native;stdlib;regression")
 
+add_test(NAME test_lir_cli_compress_readers
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/compress_readers
+        --output ${PROJECT_BINARY_DIR}/lir-cli-compress-readers)
+set_tests_properties(test_lir_cli_compress_readers PROPERTIES
+    TIMEOUT 120 PROCESSORS 1 LABELS "cli;lir;native;stdlib;regression")
+
 add_test(NAME test_lir_cli_json_parse_bool
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
