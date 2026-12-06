@@ -291,7 +291,7 @@ static bool source_json_decode_record_array(SourceContext *ctx, AstNode *node, S
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=XR_XIR_JSON_VALUE,
             .args={values.id,stage.prepare.index.id}}, &item) &&
         source_json_decode_value(ctx, node, decode, element, item, depth, &row, &pending) &&
-        source_json_array_stage_publish(ctx, node, &stage, type, pending, output);
+        source_json_record_stage_publish(ctx, node, &stage, type, (SourceValue){0}, pending, output);
 }
 
 static bool source_json_decode_map_keys(SourceContext *ctx, SourceJsonDecodeRecord *decode,

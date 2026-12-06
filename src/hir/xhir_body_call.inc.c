@@ -571,7 +571,7 @@ XR_FUNC XrXirStatus xr_hir_body_json_record_arguments(XrHirBody *body, XrHirBody
     return status;
 }
 
-XR_FUNC XrXirStatus xr_hir_body_json_record_array_arguments(XrHirBody *body, XrHirBodySignature parse,
+XR_FUNC XrXirStatus xr_hir_body_json_record_collection_arguments(XrHirBody *body, XrHirBodySignature parse,
     XrHirBodySignature array_scanner, XrHirBodySignature record_scanner, XrCompileRequestControl *control) {
     if (!body || body->ended || parse.owner != body || array_scanner.owner != body || record_scanner.owner != body ||
         parse.index >= body->signatures.count || array_scanner.index >= body->signatures.count ||
@@ -591,8 +591,17 @@ XR_FUNC XrXirStatus xr_hir_body_json_record_array_arguments(XrHirBody *body, XrH
 
     const XrXirFunction *functions = *body->declarations.functions;
     const XrXirFunctionIdentity *identities = *body->declarations.identities;
-    const char *names[] = {"jsonParseScalarDocument", "jsonParseRecordArrayTokens", "jsonParseRecordTokens"};
     uint32_t targets[] = {public->declaration.function, outer->declaration.function, inner->declaration.function};
+    XrXirType token = xr_xir_array_element(body->types, functions[targets[1]].result);
+    const XrXirTypeNode *pair = xr_xir_tuple_signature(body->types, token);
+    const char *scanner;
+    if (token == XR_XIR_STRING) {
+        scanner = "jsonParseRecordArrayTokens";
+    } else if (pair && pair->parameter_count == 2 && pair->parameters &&
+        pair->parameters[0].type == XR_XIR_STRING && pair->parameters[1].type == XR_XIR_STRING) {
+        scanner = "jsonParseRecordMapTokens";
+    } else return XR_XIR_BAD_STRUCTURE;
+    const char *names[] = {"jsonParseScalarDocument", scanner, "jsonParseRecordTokens"};
     for (size_t i = 0; i < sizeof(targets) / sizeof(*targets); ++i) {
         const XrXirFunction *target = &functions[targets[i]];
         const XrXirFunctionIdentity *identity = &identities[targets[i]];

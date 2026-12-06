@@ -69,7 +69,7 @@ typedef struct SourceJsonRecordInput {
     XrHirBodySignature bound;
     SourceValue *rest;
     SourceJsonPendingRecord **deferred;
-    XrHirBodySignature array_scanner;
+    XrHirBodySignature collection_scanner;
 } SourceJsonRecordInput;
 
 static bool source_json_stage_child(const SourceContext *ctx, const SourceJsonRecordDecoder *decoder, XrXirType type) {
@@ -296,8 +296,8 @@ static bool source_json_scan_fields(SourceContext *ctx, AstNode *node, const Sou
     XrHirBodySignature signature = {0};
     if (!source_json_record_call(ctx, node, decoder->scanner, args, 4, tokens, &signature)) return false;
     if (!input->bound.owner) return true;
-    XrXirStatus status = input->array_scanner.owner ? xr_hir_body_json_record_array_arguments(ctx->typed_body,
-        input->bound, input->array_scanner, signature, ctx->request) :
+    XrXirStatus status = input->collection_scanner.owner ? xr_hir_body_json_record_collection_arguments(ctx->typed_body,
+        input->bound, input->collection_scanner, signature, ctx->request) :
         xr_hir_body_json_record_arguments(ctx->typed_body, input->bound, signature, input->type, ctx->request);
     return status == XR_XIR_OK || source_fail(ctx, node, status, "JSON record scanner lost its bound arguments");
 }

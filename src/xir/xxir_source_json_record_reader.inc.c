@@ -57,7 +57,7 @@ static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, ui
         mode == XR_XIR_JSON_PARSE_WITH_REST ? source_json_parse_rest_value(ctx, site,
             xir_json_with_rest_payload(&ctx->types, declaration->result), declaration->result, formals, classes, &result) :
         nullable ? source_json_parse_optional_record(ctx, site, &input, classes, nullable, &result) :
-        element ? source_json_parse_record_array(ctx, site, &input, element, &result) :
+        element ? source_json_parse_record_collection(ctx, site, &input, element, false, &result) :
         integer_tree ? (integer_tree == declaration->result ? source_json_parse_nested_array(ctx, site, &input, &result) :
             source_json_parse_optional_integer_tree(ctx, site, &input, integer_tree, &result)) :
             source_json_parse_record(ctx, site, &input, classes, &result);

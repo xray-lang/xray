@@ -565,3 +565,21 @@ export fn jsonParseRecordArrayTokens(text: string) throws(JSON.ParseError) -> Ar
     }
     return tokens
 }
+
+export fn jsonParseRecordMapTokens(text: string) throws(JSON.ParseError) -> Array<(string, string)> {
+    const bytes = text.copyBytes()
+    const index = try jsonStrictTokenIndex(bytes)
+    if (bytes[index[0]] != 123) { throw JSON.ParseError.TypeMismatch }
+
+    var entries: Array<(string, string)> = []
+    const end = index[2]
+    var entry = 3
+    while (entry < end) {
+        const key = jsonUnquote(jsonScalarToken(bytes, index[entry], index[entry + 1]))!
+        const member = entry + 3
+        const token = jsonScalarToken(bytes, index[member], index[member + 1])
+        entries.push((key, token))
+        entry = index[member + 2]
+    }
+    return entries
+}
