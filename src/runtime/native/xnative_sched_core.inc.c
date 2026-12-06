@@ -286,6 +286,10 @@ struct XrtSchedCore {
     XrtRunner entry;
     uint64_t entry_thread;
     const XrtTask *entry_until;
+    /* A producer outside the scheduler can wake a parked task or root.
+     * Keep its registration through producer retirement, even after wake. */
+    XrtExternalWait *external_waits;
+    size_t external_pending;
     XrtRunner *workers;
     struct XrtMainHost *host;
     XrtExecutionFailure failure;

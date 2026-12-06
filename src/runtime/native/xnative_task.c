@@ -1307,6 +1307,7 @@ static bool task_caught(XrtScheduler *s,XrtExecutionFailure *failure) {
     return true;
 }
 #include "xnative_sched_core.inc.c"
+#include "xnative_sched_external.inc.c"
 #include "xnative_sched_queue.inc.c"
 #include "xnative_sched_runner.inc.c"
 #include "xnative_sched_records.inc.c"

@@ -1361,7 +1361,8 @@ static bool bound_here(const XrtScheduler *s);
 
 /* Under the lock: no processor is held by a running thread other than the
  * caller, no thread waits for one or sits in a foreign call without one, and
- * no task is queued. Timers aside, nothing can happen any more. */
+ * no task is queued or waiting for an external producer. Timers aside,
+ * nothing can happen any more. */
 static bool sched_quiet(XrtScheduler *s, const XrtRunner *self) {
     XrtSchedCore *m = s->core;
     xr_mutex_lock(&m->idle_lock);
@@ -1371,7 +1372,7 @@ static bool sched_quiet(XrtScheduler *s, const XrtRunner *self) {
     unsigned held = atomic_load_explicit(&m->proc_live, memory_order_seq_cst) -
         atomic_load_explicit(&m->free_count, memory_order_seq_cst) - idle;
     return held == mine && !atomic_load_explicit(&m->wanted, memory_order_seq_cst) && !m->calls_out &&
-        !s->main_first && !m->pinned_ready && sched_queues_empty(s);
+        !s->main_first && !m->pinned_ready && !m->external_pending && sched_queues_empty(s);
 }
 
 /* Under the lock, on the entry thread: sleeps until a kick, a wake as a
@@ -1622,15 +1623,14 @@ XR_FUNC uint64_t xrt_sched_monitor_rounds(const XrtScheduler *s) {
     return s && s->core ? atomic_load_explicit(&s->core->monitor_rounds, memory_order_relaxed) : 0;
 }
 
-/* A task that waits only for its timer keeps a finished root's execution
- * alive: every started task runs to its terminal state. */
+/* Timers and external producers keep a finished root's execution alive
+ * while its started tasks can still run to completion. */
 static bool sched_has_runnable(XrtScheduler *s) {
     return !sched_quiet(s, sched_runner(s)) || xrt_sched_timer_pending(s);
 }
 
-/* Retire every worker before the scheduler records they reference. A worker
- * finishes the step it is running; sleeping and spare workers wake to leave.
- * The entry thread is then the only one left, and the lock only counts. */
+/* Retire the runners and external producers before the records they reference.
+ * A runner finishes its step, and sleeping and spare runners wake to leave. */
 static void sched_retire(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
@@ -1661,6 +1661,7 @@ static void sched_retire(XrtScheduler *s) {
         xr_cond_destroy(&worker->wake);
         xrt_managed_metadata_free(s->billing, worker, sizeof(*worker));
     }
+    external_retire(m);
     XR_CHECK(!m->host, "the foreign host loop uninstalls before execution retirement");
     xrt_execution_failure_drop(&m->failure);
     if (!m->hold.solo) {
