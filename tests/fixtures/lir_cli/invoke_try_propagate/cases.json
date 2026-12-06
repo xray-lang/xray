@@ -49,6 +49,17 @@
   "enum_indirect_argument": {
     "lowering_error": ":19:1: throwing callable parameter or success carrier is not supported by LIR lowering yet"
   },
+  "enum_default_result": {
+    "exit": 0,
+    "stdout": "explicit-first\nexplicit-reject\ndefault-delimiter\ndefault-tail\n;\n42\nexplicit-first\nexplicit-delimiter\nexplicit-tail\nauto\n43\nexplicit-first\nexplicit-reject\ndefault-delimiter\ndefault-tail\n;\ncaught\n42\n",
+    "stderr": ""
+  },
+  "enum_default_owned_result": {
+    "lowering_error": ":11:1: INVOKE is not supported by LIR lowering yet"
+  },
+  "enum_throwing_result": {
+    "lowering_error": ":10:11: INVOKE is not supported by LIR lowering yet"
+  },
   "cleanup": {
     "exit": 0,
     "stdout": "cleanup\n7\ncleanup\ntrue\n",

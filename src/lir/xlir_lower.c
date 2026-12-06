@@ -1901,14 +1901,14 @@ static bool lower_invoke_value_enum(const Lower *c, XrXirType type, bool allow_p
     if (!xr_lir_sum_variants(c->module, carrier, &fields, &field_count, &variants, &variant_count) ||
         !variant_count) return false;
     if (!field_count) return true;
-    /* Direct checked calls use the ordinary fixed inline argument copy. */
+    /* Direct calls use the ordinary fixed inline value copy. */
     XrLirTypeLayout layout;
     return allow_payload && xr_lir_type_layout(c->module, carrier, &layout) == XR_LIR_OK &&
         layout.size && !layout.managed;
 }
 
 static bool lower_invoke_ordinary_result(const Lower *c, XrXirType type, XrLirType result) {
-    if (lower_invoke_value_enum(c, type, false)) return true;
+    if (lower_invoke_value_enum(c, type, true)) return true;
     XrLirTypeView shape;
     return xr_lir_type_view(c->module, result, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE && xr_lir_class_payload(c->module, shape.element, NULL) &&

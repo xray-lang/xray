@@ -1,0 +1,52 @@
+import { CsvDelimiter } from csv
+
+enum Fault { Rejected { value: i64 } }
+
+fn first() -> i64 {
+    print("explicit-first")
+    return 40
+}
+
+fn preset() -> CsvDelimiter {
+    print("default-delimiter")
+    return CsvDelimiter.Exact { delimiter: ';' }
+}
+
+fn override() -> CsvDelimiter {
+    print("explicit-delimiter")
+    return CsvDelimiter.Auto
+}
+
+fn tailDefault() -> i64 {
+    print("default-tail")
+    return 2
+}
+
+fn tailExplicit() -> i64 {
+    print("explicit-tail")
+    return 3
+}
+
+fn requested(value: bool) -> bool {
+    print("explicit-reject")
+    return value
+}
+
+fn use(first: i64, delimiter: CsvDelimiter = preset(), tail: i64 = tailDefault(),
+    reject: bool = false) throws(Fault) -> i64 {
+    print(match (delimiter) {
+        CsvDelimiter.Exact { delimiter: point } => string(point),
+        CsvDelimiter.Auto => "auto"
+    })
+    if (reject) { throw Fault.Rejected { value: first + tail } }
+    return first + tail
+}
+
+print(try! use(first(), reject: requested(false)))
+print(try! use(first(), delimiter: override(), tail: tailExplicit()))
+try {
+    print(use(first(), reject: requested(true)))
+} catch (Fault.Rejected { value }) {
+    print("caught")
+    print(value)
+}
