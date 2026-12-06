@@ -17,6 +17,7 @@
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_host_environment.h"
 #include "runtime/native/xnative_host_file.h"
+#include "runtime/native/xnative_managed.h"
 #include "runtime/native/xnative_host_io.h"
 #include "runtime/native/xnative_host_stat.h"
 #include "runtime/native/xnative_managed_root.h"
@@ -831,13 +832,16 @@ static void managed_host_file_read(void) {
     const XrtHostFileTarget read_target = {frame, RESULT, 0}, directory_target = {frame, DIRECTORY, 0};
     XrtHostFileOpen opened = xrt_host_file_open_read(reader_target, binding, &policy, name);
     CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OK && opened.opened);
+    CHECK(xrt_billing_finalizer_count(billing) == 1);
     opened = xrt_host_file_open_write(writer_target, binding, &policy, name, true);
     CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OK && opened.opened);
+    CHECK(xrt_billing_finalizer_count(billing) == 2);
     XrtManagedHeader *reader = host_file_borrow(frame, READER), *writer = host_file_borrow(frame, WRITER);
     XrtBillingStats before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 1);
     opened = xrt_host_file_open_read(reader_target, binding, &policy, name);
     CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OUT_OF_MEMORY && !opened.opened);
+    CHECK(xrt_billing_finalizer_count(billing) == 2);
     XrtBillingStats after = xrt_billing_owner_stats(billing);
     CHECK(after.bytes == before.bytes && after.blocks == before.blocks && after.allocations == before.allocations + 1);
     CHECK(host_file_borrow(frame, READER) == reader);
@@ -873,6 +877,9 @@ static void managed_host_file_read(void) {
 
     bool closed = false;
     CHECK(xrt_host_file_close(binding, reader, &closed) == XRT_MANAGED_OK && closed);
+    CHECK(xrt_billing_finalizer_count(billing) == 1);
+    CHECK(xrt_host_file_close(binding, reader, &closed) == XRT_MANAGED_OK && closed);
+    CHECK(xrt_billing_finalizer_count(billing) == 1);
     prior = host_file_borrow(frame, RESULT);
     check_file_read_result(xrt_host_file_read(read_target, binding, reader, &backings, 0), false);
     check_file_read_result(xrt_host_file_read(read_target, binding, reader, &backings, 1), false);
@@ -894,6 +901,7 @@ static void managed_host_file_read(void) {
 #endif
 
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
+    CHECK(!xrt_billing_finalizer_count(billing));
     CHECK(xrt_managed_root_destroy(&root) == XRT_MANAGED_OK);
     xrt_backing_types_drop(&backings);
     xrt_value_image_drop(&plans);

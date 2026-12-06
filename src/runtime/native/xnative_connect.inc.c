@@ -48,7 +48,10 @@ typedef struct XrtConnectSocket {
 static void connect_socket_drop(XrtManagedHeader *header, void *context) {
     (void)context;
     XrtConnectSocket *owner = (XrtConnectSocket *)header;
-    if (owner->owned) xr_os_connect_close(&owner->descriptor);
+    if (owner->owned) {
+        xr_os_connect_close(&owner->descriptor);
+        xrt_billing_finalizer_unregister(header->ops->billing);
+    }
 }
 
 XR_FUNC XrtManagedStatus xrt_host_connect_bind(XrtBillingOwner *billing, XrtManagedLease identity,
@@ -446,6 +449,7 @@ XR_FUNC XrtManagedStatus xrt_native_connect_finish(XrtConnectWait *wait, XrOsCon
             payload->descriptor = request->descriptor;
             payload->owned = true;
             request->descriptor = XR_INVALID_SOCKET;
+            xrt_billing_finalizer_register(payload->header.ops->billing);
         }
     }
     xrt_sched_unlock(request->scheduler);

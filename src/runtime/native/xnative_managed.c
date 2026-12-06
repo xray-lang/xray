@@ -49,6 +49,7 @@ struct XrtBillingOwner {
     bool track_live_values;
     size_t limit;
     XrtManagedAllocator allocator;
+    _Atomic(size_t) finalizers;
     XrtManagedOps *weak_ops;
     OwnerKind kinds[XRT_OWNER_KIND_COUNT];
 };
@@ -117,6 +118,7 @@ XRAY_API XrtManagedStatus xrt_billing_owner_new(const XrtManagedAllocator *input
     atomic_init(&owner->live_value_objects, 0);
     atomic_init(&owner->closed, false);
     owner->limit = limit; owner->allocator = allocator; owner->weak_ops = NULL;
+    atomic_init(&owner->finalizers, 0);
     *output = owner;
     return XRT_MANAGED_OK;
 }
@@ -128,6 +130,7 @@ XRAY_API void xrt_billing_owner_drop(XrtBillingOwner *owner) {
     XR_CHECK(!owner->weak_ops && atomic_load(&owner->bytes) == sizeof(*owner) &&
         atomic_load(&owner->blocks) == 1 && !atomic_load(&owner->live_value_bytes) &&
         !atomic_load(&owner->live_value_objects), "the last billing lease follows every physical free");
+    XR_CHECK(!xrt_billing_finalizer_count(owner), "the last billing lease follows every host finalizer");
     XrtManagedAllocator allocator = owner->allocator;
     allocator.deallocate(allocator.context, owner, sizeof(*owner));
     lease_drop(allocator.lease);
@@ -142,6 +145,20 @@ XRAY_API void xrt_billing_owner_fail_after(XrtBillingOwner *owner, size_t count)
     atomic_store_explicit(&owner->fail_after, count, memory_order_relaxed);
     billing_unlock(owner);
 }
+XR_FUNCDEF void xrt_billing_finalizer_register(XrtBillingOwner *owner) {
+    size_t previous = atomic_fetch_add_explicit(&owner->finalizers, 1, memory_order_relaxed);
+    XR_CHECK(previous < SIZE_MAX, "live allocated host owners fit the finalizer counter");
+}
+
+XR_FUNCDEF void xrt_billing_finalizer_unregister(XrtBillingOwner *owner) {
+    size_t previous = atomic_fetch_sub_explicit(&owner->finalizers, 1, memory_order_relaxed);
+    XR_CHECK(previous > 0, "a finalization obligation is consumed once");
+}
+
+XR_FUNCDEF size_t xrt_billing_finalizer_count(const XrtBillingOwner *owner) {
+    return atomic_load_explicit(&owner->finalizers, memory_order_relaxed);
+}
+
 /* The caller's own ledger settles first, so counts are exact for work
  * done on this thread; other runners' ledgers settle when they retire. */
 XRAY_API XrtBillingStats xrt_billing_owner_stats(XrtBillingOwner *owner) {

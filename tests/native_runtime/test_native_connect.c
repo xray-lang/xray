@@ -9,6 +9,7 @@
 #include "os/os_time.h"
 #include "runtime/native/xnative_connect.h"
 #include "runtime/native/xnative_execution.h"
+#include "runtime/native/xnative_managed.h"
 #include "runtime/native/xnative_task_record.h"
 #include "runtime/native/xnative_values.h"
 #include "shared/xnative_declaration.h"
@@ -124,6 +125,7 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
     XrtManagedHeader *owner = NULL;
     if (probe->mode == CANCEL) {
         CHECK(ready.kind == XRT_TASK_CANCELLED && probe->wait.request);
+        CHECK(!xrt_billing_finalizer_count(xrt_execution_tasks()->billing));
         return (XrtTaskStep){.result=ready};
     }
     CHECK(ready.kind == XRT_TASK_VALUE);
@@ -144,6 +146,7 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
             CHECK(getpeername(fd, (struct sockaddr *)&address, &size) == 0 &&
                 address.sin_family == AF_INET && ntohs(address.sin_port) == probe->port);
         } else {
+            CHECK(xrt_billing_finalizer_count(billing) == 1);
             xr_socket_t peer = accept(probe->listener, NULL, NULL);
             CHECK(peer != XR_INVALID_SOCKET && send(fd, "c", 1, 0) == 1);
             char byte = 0;
@@ -154,9 +157,12 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
         XrtManagedHeader *alias = owner;
         CHECK(xrt_managed_slot_adopt(probe->frame, 2, &alias) == XRT_MANAGED_OK && !alias);
         CHECK(xrt_managed_slot_drop(probe->frame, 1) == XRT_MANAGED_OK && socket_is_open(fd));
+        if (!probe->batch_gate) CHECK(xrt_billing_finalizer_count(billing) == 1);
         CHECK(xrt_managed_slot_drop(probe->frame, 2) == XRT_MANAGED_OK);
         CHECK(!socket_is_open(fd));
+        if (!probe->batch_gate) CHECK(!xrt_billing_finalizer_count(billing));
     } else {
+        CHECK(!xrt_billing_finalizer_count(billing));
         xr_socket_t fd = XR_INVALID_SOCKET;
         CHECK(!xrt_connect_socket_borrow(owner, probe->binding.plan, &fd) &&
             status == (probe->mode == REFUSE ? XR_OS_CONNECT_REFUSED : XR_OS_CONNECT_TIMEOUT));

@@ -82,6 +82,12 @@ XR_FUNC XrtBillingLedger **xrt_billing_ledger_source(XrtBillingLedger **);
  * credit, adds the counts and gives back the descriptor references. The
  * ledger stays bound. */
 XR_FUNC void xrt_billing_ledger_settle(XrtBillingLedger *);
+/* A provider registers when the execution takes a host resource with a
+ * finalization obligation, and unregisters when its final close consumes it.
+ * Ownership transfers within the execution leave the count untouched. */
+XR_FUNC void xrt_billing_finalizer_register(XrtBillingOwner *);
+XR_FUNC void xrt_billing_finalizer_unregister(XrtBillingOwner *);
+XR_FUNC size_t xrt_billing_finalizer_count(const XrtBillingOwner *);
 XR_FUNC bool xrt_managed_layout_matches(const XrtManagedHeader *, const XrtRuntimeTypeSpec *);
 /* The same check for an expected layout with static storage duration. */
 XR_FUNC bool xrt_managed_layout_matches_static(const XrtManagedHeader *, const XrtRuntimeTypeSpec *);
