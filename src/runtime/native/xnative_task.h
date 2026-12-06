@@ -325,6 +325,20 @@ typedef struct XrtBatchI64Reduce {
  * lane order, starting with initial, and publishes result after both succeed. */
 XR_FUNC XrtManagedStatus xrt_sched_reduce_i64(XrtScheduler *, const XrtBatchI64Reduce *,
     int64_t *result, struct XrtExecutionFailure *failure);
+typedef void (*XrtPlanI64Lane)(void *context, uint32_t lane, int64_t state, uint64_t begin, uint64_t end);
+typedef struct XrtPlanI64Dispatch {
+    XrtManagedHeader *instance;
+    const XrtValuePlan *plan;
+    uint32_t lifecycle_field, lanes_field, empty_field;
+    int64_t count, workers;
+    XrtPlanI64Lane callback;
+    void *context;
+} XrtPlanI64Dispatch;
+XR_FUNC XrtManagedStatus xrt_sched_plan_limit(XrtScheduler *, int64_t requested, int64_t *result);
+/* Successful calls report completed/closed/active through result. A lane
+ * failure is transferred independently after the Plan lifecycle is restored. */
+XR_FUNC XrtManagedStatus xrt_sched_plan_i64(XrtScheduler *, const XrtPlanI64Dispatch *,
+    int64_t *result, struct XrtExecutionFailure *failure);
 XR_FUNC XrtManagedStatus xrt_sched_spawn(XrtScheduler *, XrtTaskEntry, void *context,
     uint32_t worker_id, const int64_t *arguments, uint32_t count, XrtTaskHandle *empty);
 /* A non-NULL scope admits the task as its member before any runner can see

@@ -56,6 +56,11 @@ typedef struct XrtNativeClassField {
     const XrtValueImage *image;
     uint32_t type, field;
 } XrtNativeClassField;
+/* Returns 0 on completion, 1 for a closed plan, and 2 for an active plan.
+ * Callback failures propagate only after the active dispatch is retired. */
+XRAY_API int64_t xrt_native_parallel_plan_i64(const XrtNativeClassField *lifecycle,
+    uint32_t lanes_field, uint32_t empty_field, int64_t start, int64_t count, int64_t workers,
+    void (*body)(uintptr_t, int64_t lane_state, int64_t index), uintptr_t environment, uint32_t source_id);
 XRAY_API void xrt_native_class_scalar_field_write(const XrtNativeClassField *,
     const void *bytes, size_t size, uint32_t source_id);
 /* Copies an independently owned field snapshot into a slot in the active

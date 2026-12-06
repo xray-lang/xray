@@ -12,6 +12,7 @@
 #include "base/xmalloc.h"
 #include "base/xplatform.h"
 #include "xnative_execution.h"
+#include "xnative_value_plan.h"
 #include "xnative_blocking.h"
 #include "xnative_stack.h"
 #include "xray_native_values.h"

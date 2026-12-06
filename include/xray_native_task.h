@@ -313,6 +313,8 @@ struct XrtPlace;
 XRAY_API void xrt_native_parallel_map_into_i64(const struct XrtPlace *output,
     struct XrtManagedFrame *, size_t temporary, int64_t start, int64_t count, int64_t workers,
     int64_t (*body)(uintptr_t, int64_t), uintptr_t environment, uint32_t source_id);
+/* Caps a Plan constructor's lane request to the execution's active quota. */
+XRAY_API int64_t xrt_native_parallel_workers(int64_t requested, uint32_t source_id);
 /* Called by a program root whose entry reaches no go(main) and no function
  * that must run on the main thread: once the root first waits, another
  * worker may continue it. Without the call the root stays on the entry

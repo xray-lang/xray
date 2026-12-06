@@ -1070,6 +1070,37 @@ static XrtClassFieldAccess native_class_field(const XrtNativeClassField *field, 
     XrtBoundClass binding=native_class(field->image,field->type,source);
     return (XrtClassFieldAccess){field->instance,binding.plan,field->field};
 }
+typedef struct XrtNativePlanI64 {
+    int64_t start;
+    void (*body)(uintptr_t, int64_t, int64_t);
+    uintptr_t environment;
+} XrtNativePlanI64;
+
+static void native_plan_i64_lane(void *context, uint32_t lane, int64_t state, uint64_t begin, uint64_t end) {
+    (void)lane;
+    const XrtNativePlanI64 *plan = context;
+    for (uint64_t i = begin; i < end; ++i)
+        plan->body(plan->environment, state, plan->start + (int64_t)i);
+}
+
+XRAY_API int64_t xrt_native_parallel_plan_i64(const XrtNativeClassField *lifecycle,
+    uint32_t lanes_field, uint32_t empty_field, int64_t start, int64_t count, int64_t workers,
+    void (*body)(uintptr_t, int64_t, int64_t), uintptr_t environment, uint32_t source) {
+    if (!body || count < 0 || (count && start > INT64_MAX - (count - 1)))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    const XrtClassFieldAccess field = native_class_field(lifecycle, source);
+    XrtNativePlanI64 native = {start, body, environment};
+    const XrtPlanI64Dispatch request = {.instance=field.instance, .plan=field.plan,
+        .lifecycle_field=lifecycle->field, .lanes_field=lanes_field, .empty_field=empty_field,
+        .count=count, .workers=workers, .callback=native_plan_i64_lane, .context=&native};
+    XrtExecutionFailure failure = {0};
+    int64_t result = 0;
+    XrtManagedStatus status = xrt_sched_plan_i64(xrt_execution_tasks(), &request, &result, &failure);
+    if (failure.kind) xrt_execution_rethrow_take(&failure);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return result;
+}
+
 XRAY_API void xrt_native_class_scalar_field_write(const XrtNativeClassField *field,
     const void *bytes, size_t size, uint32_t source) {
     XrtClassFieldAccess access=native_class_field(field,source);

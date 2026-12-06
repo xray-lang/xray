@@ -247,3 +247,5 @@ XRAY_API void xrt_native_parallel_range(int64_t start, int64_t count, int64_t wo
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     if (failure.kind) xrt_execution_rethrow_take(&failure);
 }
+
+#include "xnative_sched_plan.inc.c"
