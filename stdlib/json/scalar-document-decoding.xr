@@ -130,11 +130,16 @@ fn jsonScalarToken(bytes: Array<u8>, start: i64, end: i64) -> string {
 export fn jsonParseIntegerMapDocument(text: string) throws(JSON.ParseError) -> Map<string, i64> {
     const bytes = text.copyBytes()
     const index = try jsonStrictTokenIndex(bytes)
-    if (bytes[index[0]] != 123) { throw JSON.ParseError.TypeMismatch }
+    return try jsonIntegerMapFromIndex(bytes, index, 0)
+}
+
+export fn jsonIntegerMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
+    throws(JSON.ParseError) -> Map<string, i64> {
+    if (bytes[index[root]] != 123) { throw JSON.ParseError.TypeMismatch }
 
     var result: Map<string, i64> = {}
-    const end = index[2]
-    var entry = 3
+    const end = index[root + 2]
+    var entry = root + 3
     while (entry < end) {
         const key = jsonUnquote(jsonScalarToken(bytes, index[entry], index[entry + 1]))!
         const value = entry + 3

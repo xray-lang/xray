@@ -1,5 +1,5 @@
 import {jsonIndexedValue, jsonStrictTokenIndex} from "./dynamic-document"
-import {jsonParseFloatDocument, jsonParseIntegerDocument} from "./scalar-document-decoding"
+import {jsonIntegerMapFromIndex, jsonParseFloatDocument, jsonParseIntegerDocument} from "./scalar-document-decoding"
 import {jsonUnquote} from "./string-decoding"
 
 // Every offset comes from the strict document index. Omitted known fields
@@ -114,6 +114,10 @@ fn integerArrayField(bytes: Array<u8>, index: Array<i64>, at: i64)
 
 export fn jsonParseRestIntArray(bytes: Array<u8>, index: Array<i64>, at: i64) -> Array<i64> {
     return try! integerArrayField(bytes, index, at)
+}
+
+export fn jsonParseRestIntegerMap(bytes: Array<u8>, index: Array<i64>, at: i64) -> Map<string, i64> {
+    return try! jsonIntegerMapFromIndex(bytes, index, at)
 }
 
 export fn jsonParseRestFloat(bytes: Array<u8>, index: Array<i64>, at: i64) -> f64 {

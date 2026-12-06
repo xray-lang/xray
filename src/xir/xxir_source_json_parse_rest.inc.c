@@ -92,12 +92,14 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
     SourceName *policy = source_json_nominal(ctx, "JSON", "UnknownFields");
     if (!wrapper || !policy)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.parseWithRest needs its WithRest and UnknownFields declarations");
-    XrXirType record, result, strings, flags, bytes, object;
+    XrXirType record, result, strings, flags, bytes, object, int_map;
     if (!source_json_rest_type(ctx, node, context, wrapper->index, &record, &result) ||
         !source_array_element_type(ctx, XR_XIR_STRING, &strings) ||
         !source_array_element_type(ctx, XR_XIR_I64, &flags) ||
         !source_array_element_type(ctx, XR_XIR_U8, &bytes) || !source_native_array_declaration(ctx) ||
-        !source_json_object_type(ctx, &object)) return false;
+        !source_json_object_type(ctx, &object) ||
+        !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_MAP,.element=XR_XIR_STRING,.result=XR_XIR_I64},
+            &int_map)) return false;
     XrXirDeclarations declarations;
     XrXirModule module = source_module_view(ctx, &declarations);
     XrXirProofContext proof = {&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
@@ -107,7 +109,7 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
     if (!source_json_concrete_schema(ctx, node, record, &proof, &classes)) return false;
 
     SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.indexed=true,
-        .int_array_reader=UINT32_MAX,.string_array_reader=UINT32_MAX,.classes=classes};
+        .int_array_reader=UINT32_MAX,.string_array_reader=UINT32_MAX,.int_map_reader=UINT32_MAX,.classes=classes};
     uint32_t index_reader;
     const SourceJsonRestReader readers[] = {
         {"jsonParseRestIndex",{bytes},1,flags,&index_reader},
@@ -124,13 +126,14 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
     };
     for (size_t i = 0; i < sizeof(readers) / sizeof(*readers); ++i)
         if (!source_json_rest_reader(ctx, node, &readers[i])) return false;
-    const SourceJsonRestReader array_readers[] = {
+    const SourceJsonRestReader optional_readers[] = {
         {"jsonParseRestIntArray",{bytes,flags,XR_XIR_I64},3,flags,&decoder.int_array_reader},
         {"jsonParseRestStringArray",{bytes,flags,XR_XIR_I64},3,strings,&decoder.string_array_reader},
+        {"jsonParseRestIntegerMap",{bytes,flags,XR_XIR_I64},3,int_map,&decoder.int_map_reader},
     };
-    for (size_t i = 0; i < sizeof(array_readers) / sizeof(*array_readers); ++i)
-        if (source_json_declaration(ctx, ctx->json_rest_module, array_readers[i].name) &&
-            !source_json_rest_reader(ctx, node, &array_readers[i])) return false;
+    for (size_t i = 0; i < sizeof(optional_readers) / sizeof(*optional_readers); ++i)
+        if (source_json_declaration(ctx, ctx->json_rest_module, optional_readers[i].name) &&
+            !source_json_rest_reader(ctx, node, &optional_readers[i])) return false;
 
     SourceValue arguments[2] = {{0}}, fields[2], root;
     if (!source_json_rest_arguments(ctx, node, policy->type, arguments) ||

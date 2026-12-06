@@ -705,7 +705,8 @@ def run_cold_json_parse_with_rest(args, work):
                            ("public_derived_class_parse_rest", "public-json-derived-class-rest-cold"),
                            ("public_nested_class_parse_rest", "public-json-nested-class-rest-cold"),
                            ("public_integer_array_record", "public-json-integer-array-record-cold"),
-                           ("public_string_array_record", "public-json-string-array-record-cold")):
+                           ("public_string_array_record", "public-json-string-array-record-cold"),
+                           ("public_integer_map_record", "public-json-integer-map-record-cold")):
         fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar" / f"{name}.xr"
         consumer = namespace / fixture.name
         shutil.copyfile(fixture, consumer)
