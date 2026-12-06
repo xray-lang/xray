@@ -409,35 +409,45 @@ fn _lines(data: string) -> Array<string> {
 }
 
 fn _countIndent(line: string) -> i64 {
+    const bytes = line.bytes()
     var n = 0
-    while (n < len(line) && line.slice(n, (n) + 1) == " ") { n = n + 1 }
+    while (n < len(bytes) && bytes[n] == 32) { n = n + 1 }
     return n
 }
 
+// The boundary is an ASCII token. String slicing takes rune positions.
+fn _runeOffset(text: string, byteOffset: i64) -> i64 {
+    const bytes = text.bytes()
+    if (len(text) == len(bytes)) { return byteOffset }
+    var runes = 0
+    for (var i = 0; i < byteOffset; i++) {
+        if (((bytes[i] as i64) & 0xC0) != 0x80) { runes = runes + 1 }
+    }
+    return runes
+}
+
 fn _stripInlineComment(line: string) -> string {
-    var quote = ""
+    const bytes = line.bytes()
+    var quote: u8 = 0
     var escape = false
-    for (var i = 0; i < len(line); i++) {
-        var c = line.slice(i, (i) + 1)
+    for (var i = 0; i < len(bytes); i++) {
+        const byte = bytes[i]
         if (escape) {
             escape = false
             continue
         }
-        if (quote == "\"") {
-            if (c == "\\") { escape = true }
-            else if (c == "\"") { quote = "" }
+        if (quote != 0) {
+            if (quote == 34 && byte == 92) { escape = true }
+            else if (byte == quote) { quote = 0 }
             continue
         }
-        if (quote == "'") {
-            if (c == "'") { quote = "" }
-            continue
-        }
-        if (c == "\"" || c == "'") {
-            quote = c
-            continue
-        }
-        if (c == "#" && (i == 0 || _isWs(line.slice(i - 1, (i - 1) + 1)))) {
-            return textutil.trimEnd(line.slice(0, i))
+        if (byte == 34 || byte == 39) { quote = byte }
+        if (byte == 35) {
+            if (i == 0) { return "" }
+            const previous = bytes[i - 1]
+            if (previous == 32 || previous == 9 || previous == 13 || previous == 10) {
+                return textutil.trimEnd(line.slice(0, _runeOffset(line, i)))
+            }
         }
     }
     return textutil.trimEnd(line)

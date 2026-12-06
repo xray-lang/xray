@@ -398,6 +398,15 @@ fn test_inline_comments() throws(YamlError) {
     assertEqual(getInt(obj, "age"), 30)
 }
 
+@test
+fn test_comments_following_multibyte_scalars() throws(YamlError) {
+    const data = "语言: \"中文#😀\" # comment\nsymbol: \"escaped\\\" # inside\" # outside\nplain: Ω#value"
+    const doc = try yaml.parseStrict(data)
+    assertEqual(getStr(doc, "语言"), "中文#😀")
+    assertEqual(getStr(doc, "symbol"), "escaped\" # inside")
+    assertEqual(getStr(doc, "plain"), "Ω#value")
+}
+
 // ===== Negative numbers =====
 
 @test
