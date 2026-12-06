@@ -242,6 +242,13 @@ static void hold_block(Hold *c, uint32_t block) {
                 c->explicit[parameter] = 1;
                 hold_union(c, argument, parameter);
                 if (!xr_lir_typed_invoke(v.op) || !c->parent[argument]) continue;
+                /* A checked continuation transfers the owner within its
+                 * fixed receiver sequence. It has no parallel register copy
+                 * for the distinct held Array view. */
+                if (!c->text[argument]) {
+                    c->plain[hold_find(c, argument)] = 1;
+                    continue;
+                }
                 /* A checked call needs a plain operand. Its continuation
                  * receives that same owner before a hold can be restored. */
                 for (uint32_t operand = 0; operand < v.operand_count; ++operand) {
