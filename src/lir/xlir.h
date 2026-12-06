@@ -201,6 +201,12 @@ typedef enum XrLirOp {
     XR_LIR_OP_COUNT
 } XrLirOp;
 
+enum { XR_LIR_TEST_DEADLINE_GUARD = 1 };
+static inline bool xr_lir_test_deadline_guard(XrLirOp op, uint64_t bits) {
+    return bits == XR_LIR_TEST_DEADLINE_GUARD &&
+        (op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || op == XR_LIR_TASK_RAISE_CANCEL);
+}
+
 /* A merge forwards at most this many receivers. */
 #define XR_LIR_STREAM_SOURCES 64u
 static inline bool xr_lir_channel_stream(XrLirOp op) {

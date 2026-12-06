@@ -682,13 +682,19 @@ static const char *c_step_owner_kind(const LirC *c, XrLirType type, XrLirType el
     return c_task_owner_kind(type);
 }
 #include "../xir/xxir_prelude_identity.h"
-static bool c_test_deadline_guard(const LirC *c, XrLirOp operation) {
-    return c->test_deadline && c->function.id == c->test_deadline->function &&
-        (operation == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || operation == XR_LIR_TASK_RAISE_CANCEL);
+static bool c_test_deadline_guard(const LirC *c, const XrLirInstructionView *v) {
+    if (!c->test_deadline || c->function.id != c->test_deadline->function ||
+        (v->op != XR_LIR_TASK_BEGIN_CANCEL_UNWIND && v->op != XR_LIR_TASK_RAISE_CANCEL)) return false;
+    const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
+    return !body->test_deadline_guarded || xr_lir_test_deadline_guard(v->op, v->bits);
 }
 
 #include "xlir_c_tasks.inc.c"
 static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
+    if (xr_lir_test_deadline_guard(v->op, v->bits) && !c_test_deadline_guard(c, v)) {
+        c_error(c, XR_LIR_C_UNSUPPORTED, "automatic deadline guard requires its selected test action");
+        return;
+    }
     if (!c_request_poll(c))
         return;
     if (v->callee && v->callee <= c->request->module->function_count) {
@@ -1012,7 +1018,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c->seen[c->function.id - 1] |= LIR_C_CHANNEL_WAIT | LIR_C_TASK_BODY;
             }
             c->runtime = true;
-            c->tasks |= !c_test_deadline_guard(c, v->op);
+            c->tasks |= !c_test_deadline_guard(c, v);
             if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
                 c_visit(c, v->callee);
                 c->seen[v->callee - 1] |= (v->bits & XR_LIR_GO_MAY_SUSPEND) ? LIR_C_STEP_WORKER : LIR_C_TASK_WORKER;
@@ -3081,6 +3087,7 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
         xr_lir_function_view(request->module, request->entry, &entry) != XR_LIR_OK ||
         entry.kind != XR_LIR_FUNCTION_DEFINITION || entry.error || entry.cleanup_owner ||
         request->module->functions[request->entry.id - 1].test_error_boundary ||
+        request->module->functions[request->entry.id - 1].test_deadline_guarded ||
         c_input_slice_result(request->module, entry.result) ||
         (!export_symbol && entry.parameter_count &&
             (entry.parameter_count != 1 || entry.parameter_types[0] != XR_LIR_STATE))) {

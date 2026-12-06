@@ -133,6 +133,7 @@ typedef struct Lower {
     XrLirFunction json_scalar_map[XR_XIR_JSON_ARM_COUNT];
     LowerJsonEncoder *json_branch_encoders;
     uint32_t math_lerp_source;
+    uint32_t deadline_function; /* One-based Closed function, zero in ordinary lowering. */
     uint8_t *active;
     uint32_t *queue, queued;
     uint32_t function, block, instruction;
@@ -217,6 +218,7 @@ typedef struct LowerFunction {
      * Iterator across blocks, UINT32_MAX for any other slot. */
     uint32_t *slot_cells;
     uint8_t *reachable, *use, *define, *live;
+    uint8_t *deadline_latches;
     uint8_t *local_uses, *string_updates, *scope_reference_uses;
     uint32_t value_count, cell_count, ordered, frame_cell_count, retired_value_count;
     LowerArrayCells array_cells;
@@ -3478,6 +3480,7 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->stack);
     xr_free(f->next);
     xr_free(f->reachable);
+    xr_free(f->deadline_latches);
     xr_free(f->use);
     xr_free(f->define);
     xr_free(f->live);
@@ -3493,6 +3496,11 @@ static bool lower_order(LowerFunction *f) {
     f->phis = lower_alloc(c, count, sizeof(*f->phis));
     if (!f->order || !f->stack || !f->next || !f->reachable || !f->blocks || !f->phis)
         return false;
+    if (c->deadline_function == c->function + 1) {
+        f->deadline_latches = lower_alloc(c, count, 1);
+        if (!f->deadline_latches) return false;
+    }
+    bool deadline_cycle = false;
     uint32_t depth = 1;
     f->stack[0] = 0;
     f->reachable[0] = 1;
@@ -3504,6 +3512,14 @@ static bool lower_order(LowerFunction *f) {
         if (f->next[b] < lower_edge_count(c,f->source,term)) {
             uint32_t target = term->targets[f->next[b]++];
             XR_DCHECK(target < count, "admission checked every reachable successor");
+            /* A DFS edge to an active ancestor closes a cycle. Only an
+             * actual unconditional latch with the same cleanup can split. */
+            if (f->deadline_latches && f->reachable[target] == 1) {
+                if (term->op != XR_XIR_JUMP || f->source->blocks[b].frontier != f->source->blocks[target].frontier)
+                    return lower_unsupported(c, "test deadline across a conditional or cleanup-changing cycle edge");
+                f->deadline_latches[b] = 1;
+                deadline_cycle = true;
+            }
             if (!f->reachable[target]) {
                 f->reachable[target] = 1;
                 f->stack[depth++] = target;
@@ -3514,6 +3530,7 @@ static bool lower_order(LowerFunction *f) {
             --depth;
         }
     }
+    if (f->deadline_latches && !deadline_cycle) return lower_unsupported(c, "test deadline without a loop backedge");
     for (uint32_t i = 0; i < f->ordered / 2; ++i) {
         uint32_t saved = f->order[i];
         f->order[i] = f->order[f->ordered - i - 1];
@@ -6294,6 +6311,12 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
     const XrXirInstruction *term = lower_term(c, f->source, b);
     if (!term)
         return false;
+    if (f->deadline_latches && f->deadline_latches[b]) {
+        XrLirInstruction poll = {.op=XR_LIR_TASK_BEGIN_CANCEL_UNWIND,.type=XR_LIR_I1,
+            .bits=XR_LIR_TEST_DEADLINE_GUARD,.source=lower_source(c)};
+        LowerGuardOwners owners = {0}; /* Verification permits only scalar values before the guard. */
+        if (!lower_guard_split(f, b, &poll, XR_LIR_TASK_RAISE_CANCEL, &owners, false)) return false;
+    }
     if (lower_cleanup_discard_await(c, f->source, block->frontier, term, f->scope_reference_uses))
         return lower_guarded_discard_await(f,b,term);
     if (term->op == XR_XIR_SCOPE_JOIN && lower_scope_timer(f,block->frontier)) return lower_guarded_scope_join(f,b,term);
@@ -6698,6 +6721,8 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming, XrLirF
     LowerFunction f = {.owner = c, .source = &c->source->functions[index],
         .function = status.id ? status : consuming ? c->consuming[index] : c->functions[index],
         .consuming = consuming, .managed_append = status.id != 0};
+    if (c->deadline_function == index + 1)
+        c->module->functions[f.function.id - 1].test_deadline_guarded = true;
     f.directory_first_tail = lower_directory_tail_frame(c, f.source);
     f.directory_loop = lower_directory_loop(c, f.source);
     const XrXirInstruction *directory_source = f.directory_first_tail ? f.directory_first_tail : f.directory_loop.call;
@@ -7163,7 +7188,7 @@ typedef enum LowerRootKind {
     LOWER_ROOT_STDLIB_EXPORT
 } LowerRootKind;
 
-static bool lower_test_role(Lower *c, uint32_t function, XrXirTestRole role, bool session) {
+static bool lower_test_role(Lower *c, uint32_t function, XrXirTestRole role, bool session, bool automatic_deadline) {
     const XrXirDeclarations *d = c->source->declarations;
     if (function >= c->source->function_count || !d->functions ||
         role < XR_XIR_TEST_ROLE_TEST || role > XR_XIR_TEST_ROLE_AFTER_EACH ||
@@ -7175,8 +7200,17 @@ static bool lower_test_role(Lower *c, uint32_t function, XrXirTestRole role, boo
     if (role == XR_XIR_TEST_ROLE_SKIP) return true;
     c->function = function;
     const XrXirFunction *test = &c->source->functions[function];
-    if (d->functions[function].test_timeout_milliseconds)
+    if (d->functions[function].test_timeout_milliseconds && !automatic_deadline)
         return lower_unsupported(c, "test-role startup with a deadline");
+    if (automatic_deadline) {
+        XrXirEffect suspend;
+        if (!session || role != XR_XIR_TEST_ROLE_TEST || c->deadline_function ||
+            !d->functions[function].test_timeout_milliseconds ||
+            xr_xir_compile_specialization_suspend(c->request->closed, function, &suspend) != XR_XIR_OK ||
+            suspend != XR_XIR_EFFECT_NONE || !lower_empty_error(test->error_type))
+            return lower_unsupported(c, "test deadline outside a synchronous non-throwing action");
+        c->deadline_function = function + 1;
+    }
     if (test->parameter_count || test->result != XR_XIR_UNIT || !test->block_count ||
         (!lower_empty_error(test->error_type) && (!session || !lower_is_plain_error_enum(c, test->error_type))))
         return lower_unsupported(c, "test-role startup signature or typed errors");
@@ -7219,13 +7253,13 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         return lower_error(&c, XR_LIR_VERIFY_ERROR, "invalid Checked program entry");
     uint32_t program_entry = d->entry_function;
     if (root_kind == LOWER_ROOT_TEST) {
-        if (!lower_test_role(&c, selected, XR_XIR_TEST_ROLE_TEST, false)) return c.status;
+        if (!lower_test_role(&c, selected, XR_XIR_TEST_ROLE_TEST, false, false)) return c.status;
         program_entry = selected;
     } else if (root_kind == LOWER_ROOT_TEST_PLAN) {
         if (role_count > source->function_count || (role_count && !roles))
             return lower_error(&c, XR_LIR_INVALID_ARGUMENT, "invalid test role inventory");
         for (uint32_t i = 0; i < role_count; ++i)
-            if (!lower_test_role(&c, roles[i].function, roles[i].role, true)) return c.status;
+            if (!lower_test_role(&c, roles[i].function, roles[i].role, true, roles[i].automatic_deadline)) return c.status;
         c.function = d->modules[0].initializer;
         program_entry = UINT32_MAX;
     }

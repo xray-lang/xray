@@ -134,7 +134,8 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
         xr_lir_function_view(c->input, (XrLirFunction){c->input, f + 1}, &info->view);
         const XrLirFunctionData *source = &c->input->functions[f];
         info->cleanup_related = source->has_cleanups || source->cleanup_owner;
-        info->fixed_shape = startup.id == f + 1 || source->test_error_boundary || source->strict_utf8;
+        info->fixed_shape = startup.id == f + 1 || source->test_error_boundary || source->test_deadline_guarded ||
+            source->strict_utf8;
         for (uint32_t v = 1; v <= info->view.value_count; ++v) {
             XrLirType type = XR_LIR_TYPE_INVALID;
             xr_lir_value_type(c->input, (XrLirValue){c->input, f + 1, v}, &type);
@@ -293,6 +294,7 @@ static XrLirStatus inline_declarations(Inliner *c) {
             XrLirFunctionData *output = &c->output->functions[c->functions[f + 1].id - 1];
             output->strict_utf8 = c->input->functions[f].strict_utf8;
             output->test_error_boundary = c->input->functions[f].test_error_boundary;
+            output->test_deadline_guarded = c->input->functions[f].test_deadline_guarded;
         }
         if (status == XR_LIR_OK) status = lir_copy_array_signature(c->input,
             (XrLirFunction){c->input, f + 1}, c->functions[f + 1]);

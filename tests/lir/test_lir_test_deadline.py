@@ -3,10 +3,53 @@
 import argparse
 import os
 from pathlib import Path
+import re
 import tempfile
 
 from test_lir_test_role_startup import invoke
 from xraytest.native_suite import compile_command
+
+
+def run_pair(args, work, source, mode, expected_location):
+    work.mkdir()
+    generated = work / "deadline.c"
+    vm = invoke(work, "vm", [args.driver, source, args.source_root / "stdlib", generated, mode])
+    if expected_location is None:
+        assert vm == (0, b"", b""), (vm, work)
+        text = generated.read_bytes()
+        probe = re.search(rb"xrt_test_action_deadline_begin_unwind\((\d+)\)", text)
+        assert probe, work
+        rows = text.split(b"static const XrtSourceLocation xrl_locations[] = {", 1)[1].split(b"};", 1)[0]
+        locations = [line for line in rows.splitlines() if line.lstrip().startswith(b"{")]
+        ordinal = int(probe[1])
+        assert 0 < ordinal <= len(locations), (ordinal, work)
+        site = locations[ordinal - 1]
+        assert b"testing.xr" in site and b"UINT32_C(66), UINT32_C(5), UINT32_C(66), UINT32_C(41)" in site, site
+    else:
+        assert vm[:2] == (0, b"91\n41\n") and generated.is_file(), (vm, work)
+        assert vm[2].startswith(b"timeout ") and os.fsencode(source.name) + expected_location in vm[2], (vm, work)
+        assert len(vm[2].splitlines()) == 1, (vm, work)
+
+    native = work / ("deadline.exe" if args.kind == "msvc" else "deadline-native")
+    command = compile_command(args, generated, native)
+    define = ("/D" if args.kind == "msvc" else "-D") + "XR_TEST_DEADLINE_NATIVE"
+    position = command.index(generated)
+    command[position:position] = [define, args.source_root / "tests/lir/test_lir_test_deadline.c"]
+    if args.kind == "msvc":
+        command = ["/Fo" + str(work) + os.sep if isinstance(arg, str) and arg.startswith("/Fo") else arg for arg in command]
+    compiled = invoke(work, "compile", command)
+    assert compiled[0] == 0, (compiled, work)
+    result = invoke(work, "native", [native, mode])
+    assert result == vm, (result, vm, work)
+
+
+def reject(args, work, mode, source_bytes):
+    work.mkdir()
+    source = work / "test.xr"
+    source.write_bytes(source_bytes)
+    generated = work / "unexpected.c"
+    vm = invoke(work, "refusal", [args.driver, source, args.source_root / "stdlib", generated, mode])
+    assert vm == (0, b"", b"") and not generated.exists(), (vm, work)
 
 
 def main():
@@ -20,23 +63,25 @@ def main():
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="timed-", dir=args.work.resolve()))
-    source = args.source_root / "tests/lir/programs/test-role-deadline-controlled.xr"
-    generated = work / "deadline.c"
-    vm = invoke(work, "vm", [args.driver, source, args.source_root / "stdlib", generated])
-    assert vm[:2] == (0, b"91\n41\n") and generated.is_file(), (vm, work)
-    assert vm[2].startswith(b"timeout ") and os.fsencode(source.name) + b":11:9-" in vm[2], (vm, work)
-    assert len(vm[2].splitlines()) == 1, (vm, work)
-
-    native = work / ("deadline.exe" if args.kind == "msvc" else "deadline-native")
-    command = compile_command(args, generated, native)
-    define = ("/D" if args.kind == "msvc" else "-D") + "XR_TEST_DEADLINE_NATIVE"
-    command[command.index(generated):command.index(generated)] = [define, args.source_root / "tests/lir/test_lir_test_deadline.c"]
-    if args.kind == "msvc":
-        command = ["/Fo" + str(work) + os.sep if isinstance(arg, str) and arg.startswith("/Fo") else arg for arg in command]
-    compiled = invoke(work, "compile", command)
-    assert compiled[0] == 0, (compiled, work)
-    result = invoke(work, "native", [native])
-    assert result == vm, (result, vm, work)
+    programs = args.source_root / "tests/lir/programs"
+    run_pair(args, work / "explicit", programs / "test-role-deadline-controlled.xr", "explicit", b":11:9-11:9")
+    run_pair(args, work / "automatic", programs / "test-role-deadline-automatic.xr", "automatic", b":5:5-7:6")
+    run_pair(args, work / "frozen", args.source_root / "demos/07-advanced/testing.xr", "frozen", None)
+    reject(args, work / "cross-frame", "cross-frame", b'''fn step(n: i64) -> i64 { return n + 1 }
+@test(timeout: 50)
+fn expires() {
+    var ticks = 0
+    while (true) { ticks = step(ticks) }
+}
+@test
+fn subsequent() {}
+''')
+    reject(args, work / "suspending", "suspending", b'''import time
+@test(timeout: 50)
+fn expires() {
+    while (true) { time.sleep(1) }
+}
+''')
 
 
 if __name__ == "__main__":

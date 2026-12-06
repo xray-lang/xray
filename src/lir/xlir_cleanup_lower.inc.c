@@ -1226,6 +1226,7 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
     uint32_t frontier = f->source->blocks[b].frontier, role = lower_cleanup_role(f, frontier);
     XrLirBlock entry = f->blocks[b], cleanup = {0}, normal = {0};
     XrLirValue pending = {0};
+    bool deadline = xr_lir_test_deadline_guard(probe->op, probe->bits);
     bool scope_submit = probe->op == XR_LIR_SCOPE_SUBMIT_FAILED;
     bool scope_join = probe->op == XR_LIR_SCOPE_JOIN_CHECK || probe->op == XR_LIR_SCOPE_OPEN_FAILED || scope_submit;
     bool scope_sleep = failure_op == XR_LIR_SLEEP_RAISE && frontier < f->source->instruction_count &&
@@ -1239,8 +1240,9 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
     if (!lower_build(c, xr_lir_emit_value(c->module, entry, probe, &pending)) ||
         !lower_build(c, xr_lir_add_block(c->module, f->function, owners->types, owners->count, &normal)) ||
         !lower_build(c, xr_lir_add_block(c->module, f->function, owners->types, owners->count, &cleanup)) ||
-        !lower_build(c, xr_lir_internal_cleanup_block(c->module, entry, role, 0, NULL, 0)) ||
-        !lower_build(c, xr_lir_internal_cleanup_block(c->module, cleanup, role, 0, NULL, 0))) return false;
+        ((!deadline || role) &&
+            (!lower_build(c, xr_lir_internal_cleanup_block(c->module, entry, role, 0, NULL, 0)) ||
+             !lower_build(c, xr_lir_internal_cleanup_block(c->module, cleanup, role, 0, NULL, 0))))) return false;
     XrLirInstruction branch = {.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operand_count=1,.operands=&pending,
         .edge_count=2,.edges={{.target=cleanup,.argument_count=owners->count,.arguments=owners->values},
             {.target=normal,.argument_count=owners->count,.arguments=owners->values}},.source=probe->source};
@@ -1272,6 +1274,7 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
     if (!lower_guard_release_tasks(f,b,cleanup,probe->source,awaiting ? probe->operands[0].id : 0)) return false;
     XrLirInstruction raise = {.op=failure_op,.type=XR_LIR_UNIT,.source=probe->source,
         .operands=awaiting ? probe->operands : NULL,.operand_count=awaiting};
+    if (deadline) raise.bits = XR_LIR_TEST_DEADLINE_GUARD;
     for (uint32_t p = 0; awaiting && p < f->source->parameter_count; ++p)
         if (f->values[p].id == probe->operands[0].id) raise.bits = XR_LIR_AWAIT_BORROWED;
     if (scope_sleep || scope_join) {

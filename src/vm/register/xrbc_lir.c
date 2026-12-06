@@ -1617,7 +1617,13 @@ static bool rbc_lir_held_emit(RbcLirCompiler *c, const XrLirInstructionView *i, 
     }
 }
 
+static bool rbc_lir_deadline_guard(const RbcLirCompiler *c, const XrLirInstructionView *i) {
+    return c->deadline_root && (!c->input->functions[c->function.id - 1].test_deadline_guarded ||
+        xr_lir_test_deadline_guard(i->op, i->bits));
+}
+
 static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i) {
+    if (xr_lir_test_deadline_guard(i->op, i->bits) && !c->deadline_root) return false;
     uint32_t result = i->result ? c->slots[i->result] : 0;
     switch (i->op) {
     case XR_LIR_SCOPE_BEGIN:
@@ -1684,12 +1690,12 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     case XR_LIR_SLEEP_RAISE:
         return rbc_lir_emit(c, XR_RBC_SLEEP_RAISE, 0, 0, 0, 0);
     case XR_LIR_TASK_BEGIN_CANCEL_UNWIND:
-        return rbc_lir_emit(c, c->deadline_root ? XR_RBC_TEST_BEGIN_DEADLINE_UNWIND : XR_RBC_TASK_BEGIN_CANCEL_UNWIND,
+        return rbc_lir_emit(c, rbc_lir_deadline_guard(c, i) ? XR_RBC_TEST_BEGIN_DEADLINE_UNWIND : XR_RBC_TASK_BEGIN_CANCEL_UNWIND,
             result, 0, 0, 0);
     case XR_LIR_CHANNEL_SEND_RAISE:
         return rbc_lir_emit(c, XR_RBC_CHANNEL_SEND_RAISE, 0, 0, 0, 0);
     case XR_LIR_TASK_RAISE_CANCEL:
-        return rbc_lir_emit(c, c->deadline_root ? XR_RBC_TEST_RAISE_DEADLINE : XR_RBC_TASK_RAISE_CANCEL, 0, 0, 0, 0);
+        return rbc_lir_emit(c, rbc_lir_deadline_guard(c, i) ? XR_RBC_TEST_RAISE_DEADLINE : XR_RBC_TASK_RAISE_CANCEL, 0, 0, 0, 0);
     case XR_LIR_TASK_CHECK_CANCELLED:
         return rbc_lir_emit(c, XR_RBC_TASK_CHECK_CANCELLED, 0, 0, 0, 0);
     case XR_LIR_TASK_IS_MAIN:
@@ -2883,7 +2889,7 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
     XrLirFunctionView root;
     if (!output || *output || entry.module != input ||
         xr_lir_function_view(input, entry, &root) != XR_LIR_OK || root.cleanup_owner ||
-        input->functions[entry.id - 1].test_error_boundary)
+        input->functions[entry.id - 1].test_error_boundary || input->functions[entry.id - 1].test_deadline_guarded)
         return rbc_lir_error(d, XR_RBC_COMPILE_INVALID, "invalid module, root or output",
             (XrLirSource) {0});
     bool verify = selection.deadline_function != 0;

@@ -56,6 +56,8 @@ XR_FUNC const char *xr_lir_test_plan_select_deadline(const XrLirTestPlan *plan, 
         xr_lir_test_plan_role_at(plan, ordinal, &role) != XR_LIR_OK || role.role != XR_XIR_TEST_ROLE_TEST ||
         !role.synchronous || !role.function.id)
         return "deadline requires an exact synchronous test role";
+    if (plan->roles[ordinal].automatic_deadline && milliseconds != role.timeout_milliseconds)
+        return "deadline budget differs from the Checked test declaration";
     uint32_t action = 0;
     for (uint32_t i = 0; i < count; ++i) {
         if (actions[i].module != role.function.module || actions[i].id != role.function.id) continue;
@@ -88,7 +90,8 @@ XR_FUNC bool xr_lir_test_deadline_root_guarded(const XrLirModule *input, uint32_
                     const XrLirFunctionData *callee = &input->functions[v->callee - 1];
                     if (callee->kind != XR_LIR_FUNCTION_EXTERNAL && callee->cleanup_owner != deadline) return false;
                 }
-                guarded |= body && v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND;
+                guarded |= body && v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND &&
+                    (!function->test_deadline_guarded || xr_lir_test_deadline_guard(v->op, v->bits));
             }
         }
     }

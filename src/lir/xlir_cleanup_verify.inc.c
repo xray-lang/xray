@@ -868,9 +868,68 @@ static XrLirOp lir_cleanup_guard_raise(XrLirOp probe, bool scoped) {
     }
 }
 
+static bool lir_test_deadline_split(const XrLirFunctionData *f, uint32_t b) {
+    const XrLirBlockData *block = &f->blocks[b];
+    if (block->instruction_count < 2 || lir_terminator(f, b)->op != XR_LIR_CONDBR) return false;
+    const XrLirInstructionView *poll = &block->instructions[block->instruction_count - 2].view;
+    return poll->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND && xr_lir_test_deadline_guard(poll->op, poll->bits);
+}
+
+static bool lir_test_deadline_cycles(const XrLirFunctionData *f, const LirGraph *g) {
+    bool guarded = false;
+    for (uint32_t b = 0; b < f->block_count; ++b) {
+        const XrLirInstructionView *term = lir_terminator(f, b);
+        for (uint32_t e = 0; e < term->edge_count; ++e) {
+            if (g->rank[term->edges[e].target - 1] > g->rank[b]) continue;
+            /* The normal edge may return directly or via its unique empty jump. */
+            if (e != 1 || !lir_test_deadline_split(f, b)) {
+                if (term->op != XR_LIR_BR || f->blocks[b].instruction_count != 1 ||
+                    !lir_cleanup_one_predecessor(g, b)) return false;
+                uint32_t pred = g->predecessors[g->offsets[b]];
+                if (!lir_test_deadline_split(f, pred) || lir_terminator(f, pred)->edges[1].target != b + 1)
+                    return false;
+            }
+            guarded = true;
+        }
+    }
+    return guarded;
+}
+
+/* A managed value may be constructed after the last possible check, but no
+ * path may bring one to these scalar-only landings. Walk back from the exact
+ * guards using the graph's construction scratch. */
+static bool lir_test_deadline_scalar_prefix(const XrLirFunctionData *f, const LirGraph *g) {
+    memset(g->cursor, 0, (size_t)g->count * sizeof(*g->cursor));
+    uint32_t count = 0;
+    for (uint32_t b = 0; b < g->count; ++b) {
+        if (!lir_test_deadline_split(f, b)) continue;
+        g->cursor[b] = 1;
+        g->stack[count++] = b;
+    }
+    while (count) {
+        uint32_t b = g->stack[--count];
+        for (uint32_t p = g->offsets[b]; p < g->offsets[b + 1]; ++p) {
+            uint32_t pred = g->predecessors[p];
+            if (g->cursor[pred]) continue;
+            g->cursor[pred] = 1;
+            g->stack[count++] = pred;
+        }
+    }
+    for (uint32_t v = 0; v < f->value_count; ++v) {
+        const XrLirValueData *value = &f->values[v];
+        if (!value->block || !g->cursor[value->block - 1] || lir_cleanup_scalar(value->type)) continue;
+        if (value->type != XR_LIR_I64_CELL) return false;
+        const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, v + 1);
+        if (!definition || definition->op != XR_LIR_CELL_NEW) return false;
+    }
+    return true;
+}
+
 static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunctionData *f,
     uint32_t owner, const LirGraph *g, const uint8_t *names) {
-    if (!f->has_cleanups && !f->cleanup_owner) return true;
+    if (!f->has_cleanups && !f->cleanup_owner && !f->test_deadline_guarded) return true;
+    if (f->test_deadline_guarded &&
+        (!lir_test_deadline_cycles(f, g) || !lir_test_deadline_scalar_prefix(f, g))) return false;
     if (lir_cleanup_frontier(f, f->entry)) return false;
     const XrLirInstructionView *entry = &f->blocks[f->entry - 1].instructions[0].view;
     bool directory = entry->op == XR_LIR_HOST_DIRECTORY_FRAME, frame_source = false;
@@ -949,6 +1008,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             if (lir_cleanup_guard_raise(probe->op, scoped) != term->op || branch->op != XR_LIR_CONDBR ||
                 branch->edges[0].target != b + 1 || !lir_cleanup_same_source(&probe->source,&term->source))
                 return false;
+            if (term->op == XR_LIR_TASK_RAISE_CANCEL && probe->bits != term->bits) return false;
             if (probe->op == XR_LIR_SLEEP_GUARD || probe->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND) {
                 const XrLirEdgeView *fault = &branch->edges[0];
                 bool class_owner = false;

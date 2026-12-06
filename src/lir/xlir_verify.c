@@ -1259,7 +1259,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_SLICE_FORMAL_CLEANUP && v->op != XR_LIR_MAP_LITERAL_NEW &&
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
         v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->op != XR_LIR_TASK_AWAIT_RAISE &&
-        v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_TRACK && v->bits)
+        v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_TRACK && v->bits &&
+        !xr_lir_test_deadline_guard(v->op, v->bits))
         goto invalid;
     if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO &&
          v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_GENERATOR_NEW && v->op != XR_LIR_CHECKED_DIRECT_CALL && v->callee) ||
@@ -1345,7 +1346,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             const XrLirFunctionData *target = &m->functions[v->callee - 1];
             /* A function value has one calling convention: every formal borrows.
              * A generator body is reached only through its Iterator. */
-            if (target->cleanup_owner || target->test_error_boundary || target->consumed_parameter_count ||
+            if (target->cleanup_owner || target->test_error_boundary || target->test_deadline_guarded ||
+                target->consumed_parameter_count ||
                 target->generator) goto invalid;
         }
         if (!xr_lir_internal_callable_instruction(m, f, v) ||
@@ -1418,12 +1420,16 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || v->op == XR_LIR_TASK_IS_MAIN) {
-        if (v->type != XR_LIR_I1 || v->bits || v->edge_count) goto invalid;
+        if (v->type != XR_LIR_I1 || v->edge_count ||
+            (v->bits && !(f->test_deadline_guarded && v->source.path_length &&
+                xr_lir_test_deadline_guard(v->op, v->bits)))) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_TASK_YIELD && (f->cleanup_owner || f->generator)) goto invalid;
     if (v->op == XR_LIR_TASK_YIELD || v->op == XR_LIR_TASK_CHECK_CANCELLED || v->op == XR_LIR_SLEEP_RAISE || v->op == XR_LIR_CHANNEL_SEND_RAISE || v->op == XR_LIR_TASK_RAISE_CANCEL) {
-        if (v->type != XR_LIR_UNIT || v->result || v->bits || v->edge_count) goto invalid;
+        if (v->type != XR_LIR_UNIT || v->result || v->edge_count ||
+            (v->bits && !(f->test_deadline_guarded && v->source.path_length &&
+                xr_lir_test_deadline_guard(v->op, v->bits)))) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_TASK_WAIT_RESULT) {
@@ -1488,7 +1494,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
          * crosses the task. */
         if (worker->error && !xr_lir_fieldless_error(m,worker->error,NULL)) goto invalid;
         if (worker->kind == XR_LIR_FUNCTION_EXTERNAL || worker->initializer_module || worker->cleanup_owner ||
-            worker->test_error_boundary || worker->result != xr_lir_task_payload(v->type) ||
+            worker->test_error_boundary || worker->test_deadline_guarded || worker->result != xr_lir_task_payload(v->type) ||
             (v->type == XR_LIR_TASK_ARRAY_I64 && worker->array_result != XR_LIR_I64) ||
             arguments != v->operand_count - prefix || v->callee == m->startup_entry) goto invalid;
         for (uint32_t a = 0; a < arguments; ++a) {
@@ -1509,7 +1515,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             goto invalid;
         const XrLirFunctionData *callee = &m->functions[v->callee - 1];
         if ((callee->error != 0) != (v->op == XR_LIR_INVOKE) || v->callee==m->startup_entry ||
-            callee->test_error_boundary || callee->generator || (callee->cleanup_owner && callee->cleanup_owner != function) ||
+            callee->test_error_boundary || callee->test_deadline_guarded || callee->generator ||
+            (callee->cleanup_owner && callee->cleanup_owner != function) ||
             (v->op==XR_LIR_INVOKE && (!!callee->initializer_module!=(function==m->startup_entry)))) goto invalid;
         for (uint32_t p = 0; p < callee->callable_parameter_count; ++p) {
             XrLirFunctionCallableParameter parameter = callee->callable_parameters[p];
@@ -1701,6 +1708,7 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
                  v->op == XR_LIR_SCOPE_SUBMIT_FAILED || v->op == XR_LIR_SCOPE_DRAIN_SUBMIT ||
                  v->op == XR_LIR_SCOPE_OPEN_STATUS ||
                  v->op == XR_LIR_SLEEP_GUARD || v->op == XR_LIR_SLEEP_RAISE || xr_lir_channel_wait_guard(v->op) || v->op == XR_LIR_CHANNEL_SEND_RAISE) &&
+                !xr_lir_test_deadline_guard(v->op, v->bits) &&
                 (!f->has_cleanups || !block->cleanup || !block->cleanup->frontier))
                 return xr_lir_internal_error(d, (v->op == XR_LIR_SLEEP_GUARD || v->op == XR_LIR_SLEEP_RAISE)
                     ? "sleep landing requires an active cleanup frontier" : (xr_lir_channel_wait_guard(v->op) || v->op == XR_LIR_CHANNEL_SEND_RAISE)
@@ -2503,6 +2511,9 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
         f->parameter_count > 1 || (f->parameter_count && f->parameter_types[0] != XR_LIR_STATE) ||
         f->cleanup_owner || f->has_cleanups || f->closure.callable))
         return false;
+    if (f->test_deadline_guarded && (startup || m->state_entry == function || f->initializer_module ||
+        f->kind != XR_LIR_FUNCTION_DEFINITION || f->error || f->result != XR_LIR_UNIT || f->parameter_count ||
+        f->cleanup_owner || f->generator || f->closure.callable || f->test_error_boundary)) return false;
     if (f->cleanup_owner) {
         if (f->cleanup_owner >= function || f->kind != XR_LIR_FUNCTION_DEFINITION ||
             f->result != XR_LIR_UNIT || f->error || f->initializer_module || f->closure.callable ||

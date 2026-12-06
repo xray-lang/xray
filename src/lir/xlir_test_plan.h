@@ -46,6 +46,9 @@ XR_FUNC XrLirSourceStatus xr_lir_compile_test_plan(const XrLirSourceRequest *,
  * function. If no test is selected, there is no initializer to execute. */
 XR_FUNC XrLirSourceStatus xr_lir_compile_test_plan_selected(const XrLirSourceRequest *,
     const char *filter, XrLirTestPlan **, XrLirSourceFailure *);
+/* Private synchronous qualification of one exact annotated test role. */
+XR_FUNC XrLirSourceStatus xr_lir_compile_test_deadline_plan(const XrLirSourceRequest *, uint32_t role,
+    const char *filter, XrLirTestPlan **, XrLirSourceFailure *);
 /* Compile the complete suite and retain the same-operation raw digest and
  * Closed identities. The catalog follows the role inventory, including skips.
  * Catalog IDs carry no execution authority. */
