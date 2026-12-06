@@ -1293,7 +1293,7 @@ static void f64_map_preserves_every_bit(void) {
     const uint64_t patterns[] = {UINT64_C(0x8000000000000000), UINT64_C(0x7ff0000000000000),
         UINT64_C(0xfff0000000000000), UINT64_C(0x7ff81ab23456c789)};
     const char *names[] = {"zero", "pos", "neg", "nan"};
-    XrtMapLiteralInput entries[4] = {{0}};
+    XrtMapLiteralInput entries[4] = {0};
     XrtStringBacking *keys[4] = {0};
     for (size_t i = 0; i < 4; ++i) {
         keys[i] = map_key(&fixture, i, names[i], strlen(names[i]));
