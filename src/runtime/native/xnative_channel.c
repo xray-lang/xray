@@ -174,7 +174,7 @@ XR_FUNC bool xrt_channel_endpoint_matches(const XrtManagedHeader *owner, XrtValu
 }
 
 XR_FUNC XrtManagedStatus xrt_channel_types_init(XrtBillingOwner *owner, XrtChannelTypes *empty) {
-    if (!owner || !empty || empty->billing || empty->ops) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owner && empty && !empty->billing && !empty->ops, "channel types initialize an empty record");
     if (!xrt_billing_owner_retain(owner)) return XRT_MANAGED_REFCOUNT;
     XrtRuntimeTypePlan *plan = NULL;
     XrtManagedOps *ops = NULL;
@@ -206,8 +206,8 @@ static XrtManagedStatus channel_end_new(const XrtChannelTypes *types, XrtManaged
 
 XR_FUNC XrtManagedStatus xrt_channel_new(const XrtChannelTypes *types, XrtValuePlan *element,
     int64_t capacity, uint32_t origin, XrtChannelPair *empty) {
-    if (!types || !types->ops || !types->billing || !element || !empty || empty->sender || empty->receiver)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(types && types->ops && types->billing && element && empty && !empty->sender && !empty->receiver,
+        "a channel is made from initialized types into an empty pair");
     if (capacity < 0 || (uint64_t)capacity > UINT32_MAX) return XRT_MANAGED_BOUNDS;
     XrtValuePlanSpec shape;
     XrtManagedStatus status = xrt_value_plan_view(element, &shape);
@@ -252,14 +252,14 @@ XR_FUNC XrtManagedStatus xrt_channel_new(const XrtChannelTypes *types, XrtValueP
 
 XR_FUNC XrtManagedStatus xrt_channel_close(XrtManagedHeader *endpoint) {
     ChannelEndpoint *end = channel_endpoint(endpoint);
-    if (!end) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(end, "close names a channel endpoint");
     channel_end_close(end);
     return XRT_MANAGED_OK;
 }
 
 XR_FUNC XrtManagedStatus xrt_channel_capacity(XrtManagedHeader *endpoint, int64_t *capacity) {
     ChannelEndpoint *end = channel_endpoint(endpoint);
-    if (!end || !capacity) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(end && capacity, "capacity names a channel endpoint");
     channel_lock(end->queue);
     *capacity = end->queue->ring.capacity;
     channel_unlock(end->queue);
@@ -268,7 +268,7 @@ XR_FUNC XrtManagedStatus xrt_channel_capacity(XrtManagedHeader *endpoint, int64_
 
 XR_FUNC XrtManagedStatus xrt_channel_is_closed(XrtManagedHeader *endpoint, bool *closed) {
     ChannelEndpoint *end = channel_endpoint(endpoint);
-    if (!end || !closed) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(end && closed, "isClosed names a channel endpoint");
     channel_lock(end->queue);
     *closed = end->queue->sender_closed || end->queue->receiver_closed;
     channel_unlock(end->queue);
@@ -296,7 +296,8 @@ static XrtManagedStatus queue_move(const ChannelQueue *q, void *source, void *em
     if (q->element_kind == XRT_VALUE_STRING) {
         XrtManagedHeader *home;
         memcpy(&home, empty, sizeof(home));
-        if (home) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(!home, "a received String moves into an empty home");
+        (void)home;
     }
     memcpy(empty, source, sizeof(int64_t));
     memset(source, 0, sizeof(int64_t));
@@ -308,7 +309,8 @@ static XrtManagedStatus copy_send(const ChannelQueue *q, const void *value, void
         XrtManagedHeader *string, *previous;
         memcpy(&string, value, sizeof(string));
         memcpy(&previous, empty, sizeof(previous));
-        if (previous) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(!previous, "a sent String is copied into an empty slot");
+        (void)previous;
         if (!xr_signed_rc_retain_published_leaf(&string->references)) return XRT_MANAGED_REFCOUNT;
         memcpy(empty, &string, sizeof(string));
         return XRT_MANAGED_OK;
@@ -521,8 +523,8 @@ static XrtManagedStatus try_send_graph(ChannelQueue *q, const void *value, XrtCh
 XR_FUNC XrtManagedStatus xrt_channel_try_send(XrtManagedHeader *sender, const XrtValuePlan *element,
     const void *value, XrtChannelResult *result) {
     ChannelEndpoint *end = channel_endpoint(sender);
-    if (!end || !end->sender || end->queue->element != element || (!value && end->queue->stride) || !result)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(end && end->sender && end->queue->element == element && (value || !end->queue->stride) && result,
+        "a send names a sender, its element plan and its value");
     ChannelQueue *q = end->queue;
     return q->element_kind == XRT_VALUE_I64 || !q->stride ?
         try_send_admitted(q, value, result, NULL, false) : try_send_graph(q, value, result);
@@ -531,16 +533,16 @@ XR_FUNC XrtManagedStatus xrt_channel_try_send(XrtManagedHeader *sender, const Xr
 XR_FUNC XrtManagedStatus xrt_channel_try_send_string(XrtManagedHeader *sender, XrtManagedHeader *string,
     XrtChannelResult *result) {
     ChannelEndpoint *end = channel_endpoint(sender);
-    if (!end || !end->sender || end->queue->element_kind != XRT_VALUE_STRING || !string || !result)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(end && end->sender && end->queue->element_kind == XRT_VALUE_STRING && string && result,
+        "a String send names a String sender and its value");
     return try_send_admitted(end->queue, &string, result, NULL, true);
 }
 
 XR_FUNC XrtManagedStatus xrt_channel_try_recv(XrtManagedHeader *receiver, const XrtValuePlan *element,
     void *empty, XrtChannelResult *result) {
     ChannelEndpoint *end = channel_endpoint(receiver);
-    if (!end || end->sender || end->queue->element != element || (!empty && end->queue->stride) || !result)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(end && !end->sender && end->queue->element == element && (empty || !end->queue->stride) && result,
+        "a receive names a receiver, its element plan and an empty home");
     XrtChannelWait *notify = NULL;
     channel_lock(end->queue);
     XrtManagedStatus status = channel_recv_locked(end->queue, empty, result, &notify, NULL);

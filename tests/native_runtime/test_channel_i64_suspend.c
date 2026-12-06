@@ -366,17 +366,7 @@ static void mixed_worker_arguments(Fixture *f) {
         {.kind=XRT_TASK_ARGUMENT_I64,.as.scalar=INT64_MAX}}};
     XrtBillingOwner *billing = f->scheduler->billing;
     XrtBillingStats before = xrt_billing_owner_stats(billing);
-    /* Three preceding slots have already been copied or retained; a wrong
-     * direction in the fourth rolls back both references to the same sender. */
-    attempt.arguments[3].kind = XRT_TASK_ARGUMENT_SENDER_I64;
     XrtExecutionFailure failure = {0};
-    CHECK(!xrt_execution_task_guard(spawn_mixed,&attempt,&failure) && !attempt.child);
-    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.source_id == 1);
-    xrt_execution_failure_drop(&failure);
-    CHECK(xr_signed_rc_read(&f->pair.sender->references) == 1);
-    CHECK(xr_signed_rc_read(&f->pair.receiver->references) == 1);
-    check_usage(billing,before);
-    attempt.arguments[3].kind = XRT_TASK_ARGUMENT_RECEIVER_I64;
     for (size_t n = 0; n < 8 && !attempt.child; ++n) {
         xrt_billing_owner_fail_after(billing,n);
         bool accepted = xrt_execution_task_guard(spawn_mixed,&attempt,&failure);

@@ -56,9 +56,6 @@ static void endpoints(Fixture *f) {
     bool closed = true;
     OK(xrt_channel_capacity(pair.receiver, &capacity)); CHECK(capacity == 2);
     OK(xrt_channel_is_closed(pair.receiver, &closed)); CHECK(!closed);
-    CHECK(xrt_channel_try_send(pair.receiver, f->i64, &value, &state) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_channel_try_recv(pair.sender, f->i64, &value, &state) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_channel_try_send(pair.sender, f->unit, &value, &state) == XRT_MANAGED_ARGUMENT);
     CHECK(receive(f, pair.receiver, &value) == XRT_CHANNEL_EMPTY);
     CHECK(fixture_send(f, pair.sender, 7) == XRT_CHANNEL_SENT);
     CHECK(fixture_send(f, pair.sender, 11) == XRT_CHANNEL_SENT);
@@ -114,7 +111,6 @@ static void select_aliases(Fixture *f) {
         int64_t output = 0;
         OK(xrt_channel_select_take(s, f->i64, &output));
         CHECK(output == (pick == 2 ? 17 : 11));
-        CHECK(xrt_channel_select_take(s, f->i64, &output) == XRT_MANAGED_ARGUMENT);
         xrt_channel_select_drop(s);
     }
 }
@@ -196,7 +192,7 @@ static void count_select_wake(void *context) {
     ++*(unsigned *)context;
 }
 
-static void retry_failed_select_transfer(Fixture *f, XrtValuePlan *plan, XrtManagedHeader *text) {
+static void select_send_transfer(Fixture *f, XrtValuePlan *plan, XrtManagedHeader *text) {
     XrtBillingStats before = xrt_billing_owner_stats(f->billing);
     XrtChannelPair pair = make_pair(f, plan, 0);
     XrtChannelArm arm = {XRT_CHANNEL_ARM_SEND, pair.sender, plan, &text};
@@ -207,22 +203,10 @@ static void retry_failed_select_transfer(Fixture *f, XrtValuePlan *plan, XrtMana
     XrtChannelWake wake = {.ready=count_select_wake, .lease={.context=&wakes}};
     OK(xrt_channel_select_watch(selection, wake, &watch));
 
-    XrtManagedHeader *occupied = text;
-    XrtChannelResult result;
-    CHECK(xrt_managed_retain(occupied));
-    CHECK(xrt_channel_try_recv(pair.receiver, plan, &occupied, &result) == XRT_MANAGED_ARGUMENT);
-    CHECK(occupied == text && wakes == 1);
-    xrt_managed_drop(occupied);
     XrtManagedHeader *received = NULL;
+    XrtChannelResult result;
     OK(xrt_channel_try_recv(pair.receiver, plan, &received, &result));
-    CHECK(result == XRT_CHANNEL_EMPTY && !received);
-    xrt_channel_select_watch_drop(watch);
-    watch = NULL;
-
-    CHECK(fixture_select_poll(selection, 0, false).choice == XRT_CHANNEL_PENDING);
-    OK(xrt_channel_select_watch(selection, wake, &watch));
-    OK(xrt_channel_try_recv(pair.receiver, plan, &received, &result));
-    CHECK(result == XRT_CHANNEL_VALUE && received == text && wakes == 2);
+    CHECK(result == XRT_CHANNEL_VALUE && received == text && wakes == 1);
     XrtChannelWinner winner = fixture_select_poll(selection, 0, false);
     CHECK(winner.choice == XRT_CHANNEL_SELECTED && winner.result == XRT_CHANNEL_SENT);
     xrt_managed_drop(received);
@@ -248,7 +232,7 @@ static void owned_payload(Fixture *f) {
     OK(SLOT_INTO(frame, 0, xrt_string_backing_create(&types, "owned", 5, 0, &slot_out)));
     OK(xrt_managed_slot_borrow(frame, 0, &text));
     ready_string_exchange(f, plan, text);
-    retry_failed_select_transfer(f, plan, text);
+    select_send_transfer(f, plan, text);
 
     XrtChannelPair p = make_pair(f, plan, 1);
     XrtChannelArm input = {XRT_CHANNEL_ARM_SEND, p.sender, plan, &text};

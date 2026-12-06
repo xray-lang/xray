@@ -125,11 +125,11 @@ static XrtChannelI64SelectResult channel_i64_select_begin(XrtExec *exec, const X
         case XRT_SELECT_I64_RECEIVE: case XRT_SELECT_STRING_RECEIVE: kind = XRT_CHANNEL_ARM_RECEIVE; break;
         case XRT_SELECT_I64_SEND: case XRT_SELECT_STRING_SEND: kind = XRT_CHANNEL_ARM_SEND; break;
         case XRT_SELECT_I64_CLOSED: case XRT_SELECT_STRING_CLOSED: kind = XRT_CHANNEL_ARM_CLOSED; break;
-        default: status = XRT_MANAGED_ARGUMENT; continue;
+        default: XRT_PROVEN(false, "select arms come from a closed kind set"); XR_UNREACHABLE();
         }
         bool send = kind == XRT_CHANNEL_ARM_SEND;
         bool text = arms[i].kind >= XRT_SELECT_STRING_RECEIVE;
-        if (send && text && !xrt_backing_string_matches(arms[i].text)) { status = XRT_MANAGED_ARGUMENT; break; }
+        XRT_PROVEN(!send || !text || xrt_backing_string_matches(arms[i].text), "a String send arm carries a String");
         const XrtValuePlan *plan = text ? xrt_channel_endpoint_string_plan(arms[i].endpoint,
             send ? XRT_VALUE_SENDER_STRING : XRT_VALUE_RECEIVER_STRING) :
             xrt_channel_endpoint_i64_plan(arms[i].endpoint, send ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64);

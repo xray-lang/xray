@@ -80,37 +80,22 @@ static XrtTaskStep unexpected_atomic_step(void *context) {
     return (XrtTaskStep){0};
 }
 
-static void atomic_argument_submit(void *context) {
-    (void)xrt_native_task_spawn_atomic_arguments(unexpected_atomic_step,context,2,1,NULL,0);
-}
-
-static void ordinary_atomic_argument_failure(void *unused) {
+static void ordinary_atomic_cancelled_unclaimed(void *unused) {
     (void)unused;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root,2,&frame) == XRT_MANAGED_OK);
+    CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
     XrtManagedHeader *phase = xrt_native_atomic_i64_new(0,1), *adopted = phase;
     CHECK(phase && xrt_managed_slot_adopt(frame,0,&adopted) == XRT_MANAGED_OK);
-    slot_keep(frame, 1, xrt_native_string_create("not atomic",10,1));
-    XrtManagedHeader *wrong = NULL;
-    CHECK(xrt_managed_slot_borrow(frame,1,&wrong) == XRT_MANAGED_OK && wrong);
     CHECK(xrt_native_values_prepare(s->values,&s->billing) == XRT_MANAGED_OK);
-    XrtBillingStats before = xrt_billing_owner_stats(s->billing);
     int32_t refs = xr_signed_rc_read(&phase->references);
-    XrtTaskArgument bad[] = {{.kind=XRT_TASK_ARGUMENT_ATOMIC_I64,.as.managed=phase},
-        {.kind=XRT_TASK_ARGUMENT_ATOMIC_I64,.as.managed=wrong}};
-    XrtExecutionFailure failure = {0};
-    CHECK(!xrt_execution_task_guard(atomic_argument_submit,bad,&failure) && failure.kind==XRT_FAILURE_VALUE &&
-        failure.detail.value.status==XR_XIR_VALUE_BAD_ARGUMENT);
-    xrt_execution_failure_drop(&failure);
-    XrtBillingStats after = xrt_billing_owner_stats(s->billing);
-    CHECK(before.bytes == after.bytes && before.blocks == after.blocks && xr_signed_rc_read(&phase->references) == refs);
+    XrtTaskArgument args[] = {{.kind=XRT_TASK_ARGUMENT_ATOMIC_I64,.as.managed=phase}};
     /* No runner claims the task before its cancellation. */
     xrt_sched_lock(s);
-    XrtTaskHandle cancelled = xrt_native_task_spawn_atomic_arguments(unexpected_atomic_step,bad,1,1,NULL,0);
+    XrtTaskHandle cancelled = xrt_native_task_spawn_atomic_arguments(unexpected_atomic_step,args,1,1,NULL,0);
     CHECK(xrt_sched_cancel(s,cancelled,1) == XRT_MANAGED_OK);
     xrt_sched_unlock(s);
     XrtTaskResult result = {0};

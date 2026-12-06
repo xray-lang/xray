@@ -82,10 +82,10 @@ XR_FUNC void xrt_channel_select_drop(XrtChannelSelection *selection) {
 
 static XrtManagedStatus selection_arm_prepare(XrtChannelSelection *s, const XrtChannelArm *input, uint32_t i) {
     ChannelEndpoint *end = channel_endpoint(input->endpoint);
-    if (!end || input->kind < XRT_CHANNEL_ARM_RECEIVE || input->kind > XRT_CHANNEL_ARM_CLOSED ||
-        end->sender != (input->kind == XRT_CHANNEL_ARM_SEND) || input->element != end->queue->element ||
-        (!end->sender && input->message) || (end->sender && end->queue->stride && !input->message))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(end && input->kind >= XRT_CHANNEL_ARM_RECEIVE && input->kind <= XRT_CHANNEL_ARM_CLOSED &&
+        end->sender == (input->kind == XRT_CHANNEL_ARM_SEND) && input->element == end->queue->element &&
+        (end->sender || !input->message) && (!end->sender || !end->queue->stride || input->message),
+        "a select arm matches its endpoint's direction, element plan and message");
     if (!xrt_managed_retain(&end->header)) return XRT_MANAGED_REFCOUNT;
     OwnedArm *arm = selection_arms(s) + i;
     arm->endpoint = end;
@@ -107,8 +107,9 @@ static XrtManagedStatus selection_arm_prepare(XrtChannelSelection *s, const XrtC
 
 XR_FUNC XrtManagedStatus xrt_channel_select_new(XrtBillingOwner *billing, const XrtChannelArm *inputs,
     uint32_t count, XrtChannelFallback fallback, XrtChannelSelection **empty) {
-    if (!billing || !inputs || !empty || *empty || !count || count >= 65536 ||
-        fallback < XRT_CHANNEL_WAIT || fallback > XRT_CHANNEL_AFTER) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(billing && inputs && empty && !*empty && count && count < 65536 &&
+        fallback >= XRT_CHANNEL_WAIT && fallback <= XRT_CHANNEL_AFTER,
+        "a select has its arms, within the compiled arm limit, and a declared fallback");
     size_t bytes = sizeof(XrtChannelSelection) + (sizeof(OwnedArm) + sizeof(ChannelEndpoint *)) * count;
     if (!xrt_billing_owner_retain(billing)) return XRT_MANAGED_REFCOUNT;
     void *block = NULL;
@@ -178,12 +179,13 @@ static SelectionPhase selection_consume_foreign_locked(XrtChannelSelection *s, X
 
 XR_FUNC XrtManagedStatus xrt_channel_select_poll(XrtChannelSelection *s, uint64_t entropy,
     bool due, XrtChannelWinner *winner) {
-    if (!s || !winner || (due && s->fallback != XRT_CHANNEL_AFTER)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(s && winner && (!due || s->fallback == XRT_CHANNEL_AFTER), "only a timed select comes due");
     selection_lock(s);
     SelectionPhase phase = selection_consume_foreign_locked(s, winner);
     if (phase != SELECT_OPEN) {
         selection_unlock(s);
-        return phase == SELECT_FOREIGN ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(phase == SELECT_FOREIGN, "a finished select is not polled again");
+        return XRT_MANAGED_OK;
     }
     s->entropy = entropy;
     s->polled = true;
@@ -244,11 +246,11 @@ XR_FUNC XrtManagedStatus xrt_channel_select_poll(XrtChannelSelection *s, uint64_
 
 XR_FUNC XrtManagedStatus xrt_channel_select_deadline(XrtChannelSelection *s, uint64_t entropy,
     XrtChannelDeadlineState state, XrtChannelWinner *winner) {
-    if (!s || !winner || s->fallback != XRT_CHANNEL_AFTER) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(s && winner && s->fallback == XRT_CHANNEL_AFTER, "only a timed select has a deadline");
     if (state == XRT_CHANNEL_DEADLINE_WAITING || state == XRT_CHANNEL_DEADLINE_DUE)
         return xrt_channel_select_poll(s, entropy, state == XRT_CHANNEL_DEADLINE_DUE, winner);
-    if (state != XRT_CHANNEL_DEADLINE_CANCELLED && state != XRT_CHANNEL_DEADLINE_BAD_CLOCK)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(state == XRT_CHANNEL_DEADLINE_CANCELLED || state == XRT_CHANNEL_DEADLINE_BAD_CLOCK,
+        "a deadline reports a declared state");
     selection_lock(s);
     SelectionPhase phase = selection_consume_foreign_locked(s, winner);
     if (phase == SELECT_OPEN) {
@@ -258,14 +260,17 @@ XR_FUNC XrtManagedStatus xrt_channel_select_deadline(XrtChannelSelection *s, uin
         atomic_store_explicit(&s->phase, SELECT_DONE, memory_order_release);
     }
     selection_unlock(s);
-    return phase == SELECT_DONE ? XRT_MANAGED_ARGUMENT : XRT_MANAGED_OK;
+    XRT_PROVEN(phase != SELECT_DONE, "a finished select is not stopped again");
+    return XRT_MANAGED_OK;
 }
 
 XR_FUNC XrtManagedStatus xrt_channel_select_take(XrtChannelSelection *s, const XrtValuePlan *plan, void *empty) {
-    if (!s || selection_phase(s) != SELECT_DONE || s->received == UINT32_MAX) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(s && selection_phase(s) == SELECT_DONE && s->received != UINT32_MAX,
+        "a finished select's received value is taken");
     OwnedArm *arm = selection_arms(s) + s->received;
     ChannelQueue *q = arm->endpoint->queue;
-    if (q->element != plan || !arm->initialized || (q->stride && !empty)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(q->element == plan && arm->initialized && (!q->stride || empty),
+        "the received value is taken once with its element plan");
     XrtManagedStatus status = q->stride ? xrt_value_move_empty(plan, arm->value, empty) : XRT_MANAGED_OK;
     if (status == XRT_MANAGED_OK) { arm->initialized = false; s->received = UINT32_MAX; }
     return status;
@@ -273,13 +278,14 @@ XR_FUNC XrtManagedStatus xrt_channel_select_take(XrtChannelSelection *s, const X
 
 XR_FUNC XrtManagedStatus xrt_channel_select_outcome(XrtChannelSelection *s,
     XrtChannelWinner winner, XrtChannelArmKind *kind, XrtChannelI64SelectResult *received) {
-    if (!s || selection_phase(s) != SELECT_DONE || !kind || !received ||
-        winner.choice != XRT_CHANNEL_SELECTED || winner.arm >= s->count)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(s && selection_phase(s) == SELECT_DONE && kind && received &&
+        winner.choice == XRT_CHANNEL_SELECTED && winner.arm < s->count,
+        "an outcome reads the selected arm of a finished select");
     OwnedArm *arm = selection_arms(s) + winner.arm;
     *kind = arm->kind;
     if (arm->kind != XRT_CHANNEL_ARM_RECEIVE) return XRT_MANAGED_OK;
-    if (s->received != winner.arm || winner.result != XRT_CHANNEL_VALUE) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(s->received == winner.arm && winner.result == XRT_CHANNEL_VALUE,
+        "a selected receive arm delivered its value");
     if (arm->endpoint->queue->element_kind == XRT_VALUE_I64)
         return xrt_channel_select_take(s, arm->endpoint->queue->element, &received->value);
     const XrtValuePlan *plan = xrt_channel_endpoint_string_plan(&arm->endpoint->header, XRT_VALUE_RECEIVER_STRING);
@@ -423,7 +429,8 @@ static void deadline_stop(XrtChannelDeadline *d) {
     while (!atomic_load_explicit(&d->done, memory_order_acquire)) XR_CPU_PAUSE();
 }
 XR_FUNC XrtManagedStatus xrt_channel_deadline_new(XrtScheduler *s, int64_t ms, XrtChannelDeadline **empty) {
-    if (!s || s->disposing || !s->values || !empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(s && !s->disposing && s->values && empty && !*empty,
+        "a select deadline is made on a live scheduler into an empty output");
     if (ms < 0 || ms > XRT_TIMER_MAX_DELAY_MS) return XRT_MANAGED_BOUNDS;
     XrtManagedStatus status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values, &s->billing);
     void *block = NULL;
@@ -450,7 +457,7 @@ XR_FUNC void xrt_channel_deadline_drop(XrtChannelDeadline *d) {
 }
 XR_FUNC XrtManagedStatus xrt_channel_select_poll_until(XrtChannelSelection *selection,
     XrtChannelDeadline *d, uint64_t entropy, XrtChannelWinner *winner) {
-    if (!d || d->subscriber) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(d && !d->subscriber, "a deadline has one subscriber");
     if (!d->stopped) xrt_sched_timer_refresh(d->scheduler, &d->timer);
     XrtManagedStatus status = xrt_channel_select_deadline(selection, entropy,
         (XrtChannelDeadlineState)atomic_load_explicit(&d->state, memory_order_acquire), winner);
@@ -587,8 +594,9 @@ XR_FUNC bool xrt_channel_select_committed(XrtChannelSelection *s) {
 
 XR_FUNC XrtManagedStatus xrt_channel_select_watch(XrtChannelSelection *s, XrtChannelWake wake,
     XrtChannelSelectWatch **empty) {
-    if (!s || selection_phase(s) == SELECT_DONE || !s->polled || !empty || *empty || !wake.ready ||
-        ((wake.lease.retain != NULL) != (wake.lease.drop != NULL))) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(s && selection_phase(s) != SELECT_DONE && s->polled && empty && !*empty && wake.ready &&
+        (wake.lease.retain != NULL) == (wake.lease.drop != NULL),
+        "a polled open select is watched once with a complete wakeup");
     XrtChannelSelectWatch *watch = NULL;
     XrtManagedStatus status = watch_make(s, NULL, wake, &watch);
     if (status != XRT_MANAGED_OK) return status;
@@ -627,9 +635,10 @@ XR_FUNC XrtDeadlockWait xrt_channel_park_wait(XrtParkRevoke revoke, const void *
 
 XR_FUNC XrtManagedStatus xrt_channel_select_park(XrtScheduler *sched, XrtChannelSelection *s,
     XrtChannelDeadline *deadline, XrtChannelSelectWatch **empty) {
-    if (!sched || sched->disposing || !s || selection_phase(s) == SELECT_DONE || !s->polled || !empty || *empty ||
-        (deadline != NULL) != (s->fallback == XRT_CHANNEL_AFTER) ||
-        (deadline && (deadline->scheduler != sched || deadline->subscriber))) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(sched && !sched->disposing && s && selection_phase(s) != SELECT_DONE && s->polled && empty && !*empty &&
+        (deadline != NULL) == (s->fallback == XRT_CHANNEL_AFTER) &&
+        (!deadline || (deadline->scheduler == sched && !deadline->subscriber)),
+        "a polled open select parks once on a live scheduler with its own deadline");
     /* A deadline that passed since the poll decides now, before any offer
      * could commit an arm after it. */
     bool expired = false;

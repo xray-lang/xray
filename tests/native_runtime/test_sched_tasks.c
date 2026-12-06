@@ -1197,7 +1197,7 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,ordinary_atomic_roundtrip,NULL)==XRT_EXECUTION_COMPLETED);
     bool fail_atomic_roundtrip = true;
     CHECK(xrt_run_embedded(locations,&failure,ordinary_atomic_roundtrip,&fail_atomic_roundtrip)==XRT_EXECUTION_COMPLETED);
-    CHECK(xrt_run_embedded(locations,&failure,ordinary_atomic_argument_failure,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,ordinary_atomic_cancelled_unclaimed,NULL)==XRT_EXECUTION_COMPLETED);
     OrdinaryAllocationProbe await_ordinary = {.await=true};
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_allocation_failure,&await_ordinary)==
         XRT_EXECUTION_COMPLETED && await_ordinary.ran);

@@ -80,12 +80,10 @@ static void mixed_select(Fixture *f, uint32_t pick) {
     CHECK(winner.choice == XRT_CHANNEL_SELECTED && winner.arm == pick && winner.result == XRT_CHANNEL_VALUE);
     integer = 0; text = NULL;
     if (pick) {
-        CHECK(xrt_channel_select_take(selection, f->integer, &integer) == XRT_MANAGED_ARGUMENT);
         OK(xrt_channel_select_take(selection, f->string, &text));
         OK(xrt_channel_try_recv(integers.receiver, f->integer, &integer, &result));
         xrt_managed_drop(integers.receiver);
     } else {
-        CHECK(xrt_channel_select_take(selection, f->string, &text) == XRT_MANAGED_ARGUMENT);
         OK(xrt_channel_select_take(selection, f->integer, &integer));
         OK(xrt_channel_try_recv(strings.receiver, f->string, &text, &result));
         xrt_managed_drop(strings.receiver);

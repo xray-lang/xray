@@ -112,9 +112,10 @@ static void wait_notify(XrtChannelWait *w) {
 
 static XrtManagedStatus wait_new(ChannelEndpoint *end, const XrtValuePlan *plan, const void *message,
     XrtChannelWake wake, XrtChannelWait **empty) {
-    if (!end || !empty || *empty || plan != end->queue->element ||
-        (!message && end->sender && end->queue->stride) ||
-        ((wake.lease.retain != NULL) != (wake.lease.drop != NULL))) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(end && empty && !*empty && plan == end->queue->element &&
+        (message || !end->sender || !end->queue->stride) &&
+        (wake.lease.retain != NULL) == (wake.lease.drop != NULL),
+        "a channel wait names its endpoint's element plan, its message and a complete lease");
     ChannelQueue *q = end->queue;
     size_t offset = 0, bytes = sizeof(XrtChannelWait), alignment = alignof(XrtChannelWait);
     if (q->stride) {
@@ -212,7 +213,8 @@ static XR_AINLINE XrtChannelWait *channel_i64_park_link(XrtScheduler *s, Channel
         return NULL;
     }
     XrtTaskPark park = {0};
-    XrtManagedStatus status = s->disposing ? XRT_MANAGED_ARGUMENT : xrt_sched_park_arm(s, held_revoke, &h->wait, &park);
+    XRT_PROVEN(!s->disposing, "a held channel wait parks on a live scheduler");
+    XrtManagedStatus status = xrt_sched_park_arm(s, held_revoke, &h->wait, &park);
     if (XR_UNLIKELY(status != XRT_MANAGED_OK)) {
         /* The caller's reference remains, so this cannot release the last. */
         (void)xr_signed_rc_release(&end->header.references);
@@ -274,21 +276,24 @@ static XR_AINLINE void channel_i64_wake(XrtChannelWait *peer) {
 XR_FUNC XrtManagedStatus xrt_channel_wait_send(XrtManagedHeader *sender, const XrtValuePlan *plan,
     const void *message, XrtChannelWake wake, XrtChannelWait **empty) {
     ChannelEndpoint *end = channel_endpoint(sender);
-    return end && end->sender ? wait_new(end, plan, message, wake, empty) : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(end && end->sender, "a send wait names a sender");
+    return wait_new(end, plan, message, wake, empty);
 }
 XR_FUNC XrtManagedStatus xrt_channel_wait_recv(XrtManagedHeader *receiver, const XrtValuePlan *plan,
     XrtChannelWake wake, XrtChannelWait **empty) {
     ChannelEndpoint *end = channel_endpoint(receiver);
-    return end && !end->sender ? wait_new(end, plan, NULL, wake, empty) : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(end && !end->sender, "a receive wait names a receiver");
+    return wait_new(end, plan, NULL, wake, empty);
 }
 XR_FUNC XrtManagedStatus xrt_channel_wait_take(XrtChannelWait *w, const XrtValuePlan *plan,
     void *empty, bool *ready, XrtChannelResult *result) {
-    if (!w || w->held || !ready || !result || plan != w->endpoint->queue->element) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(w && !w->held && ready && result && plan == w->endpoint->queue->element,
+        "a wait result is taken with its element plan");
     ChannelQueue *q = w->endpoint->queue;
     channel_lock(q);
     XrtManagedStatus status = XRT_MANAGED_OK;
-    if (w->state == WAIT_TAKEN) status = XRT_MANAGED_ARGUMENT;
-    else if (w->state == WAIT_LINKED) *ready = false;
+    XRT_PROVEN(w->state != WAIT_TAKEN, "a wait result is taken once");
+    if (w->state == WAIT_LINKED) *ready = false;
     else {
         if (w->result == XRT_CHANNEL_VALUE && q->stride)
             status = queue_move(q, w->value, empty);

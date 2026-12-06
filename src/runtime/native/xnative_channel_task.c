@@ -109,7 +109,7 @@ static void drop_task_arguments(void *context) {
     xrt_managed_metadata_free(owner->billing,owner,owner->bytes);
 }
 
-static bool task_managed_argument_matches(XrtTaskArgument value) {
+XR_UNUSED static bool task_managed_argument_matches(XrtTaskArgument value) {
     switch (value.kind) {
     case XRT_TASK_ARGUMENT_SENDER_I64: return xrt_channel_endpoint_matches(value.as.managed, XRT_VALUE_SENDER_I64);
     case XRT_TASK_ARGUMENT_RECEIVER_I64: return xrt_channel_endpoint_matches(value.as.managed, XRT_VALUE_RECEIVER_I64);
@@ -159,8 +159,8 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
     for (uint32_t i = 0; i < count; ++i) {
         XrtTaskArgument value = borrowed[i];
         if (value.kind != XRT_TASK_ARGUMENT_I64) {
-            if (!task_managed_argument_matches(value)) status = XRT_MANAGED_ARGUMENT;
-            else if (!xrt_managed_retain(value.as.managed)) status = XRT_MANAGED_REFCOUNT;
+            XRT_PROVEN(task_managed_argument_matches(value), "a task argument matches its declared kind");
+            if (!xrt_managed_retain(value.as.managed)) status = XRT_MANAGED_REFCOUNT;
             if (status != XRT_MANAGED_OK) {
                 drop_task_arguments(values);
                 (void)xrt_fail_managed(exec, status, source);
