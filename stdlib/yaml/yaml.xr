@@ -107,6 +107,7 @@ export enum YamlValue {
 
 export enum YamlErrorKind {
     InvalidMapping,
+    InvalidScalar,
     MaxDepthExceeded,
     UnsupportedTag,
     UnsupportedFeature
@@ -128,6 +129,7 @@ export class YamlDiagnostic {
 
 export enum YamlError {
     InvalidMapping { line: i64, column: i64, message: string },
+    InvalidScalar { line: i64, column: i64, message: string },
     MaxDepthExceeded { line: i64, column: i64, message: string },
     UnsupportedTag { line: i64, column: i64, message: string },
     UnsupportedFeature { line: i64, column: i64, message: string },
@@ -140,6 +142,7 @@ fn _parseError(diagnostic: YamlDiagnostic) -> YamlError {
     const message = diagnostic.message
     return match (diagnostic.kind) {
         YamlErrorKind.InvalidMapping => YamlError.InvalidMapping { line: line, column: column, message: message },
+        YamlErrorKind.InvalidScalar => YamlError.InvalidScalar { line: line, column: column, message: message },
         YamlErrorKind.MaxDepthExceeded => YamlError.MaxDepthExceeded { line: line, column: column, message: message },
         YamlErrorKind.UnsupportedTag => YamlError.UnsupportedTag { line: line, column: column, message: message },
         YamlErrorKind.UnsupportedFeature => YamlError.UnsupportedFeature { line: line, column: column, message: message },
@@ -376,12 +379,6 @@ fn _isAlpha(c: string) -> bool {
     return (o >= 65 && o <= 90) || (o >= 97 && o <= 122)
 }
 
-fn _isHexDigit(c: string) -> bool {
-    if (len(c) == 0) { return false }
-    var o = c.runes().nth(0).toUInt32()
-    return (o >= 48 && o <= 57) || (o >= 65 && o <= 70) || (o >= 97 && o <= 102)
-}
-
 fn _hexDigitValue(o: i64) -> i64 {
     if (o >= 48 && o <= 57) { return o - 48 }
     if (o >= 65 && o <= 70) { return o - 55 }
@@ -389,8 +386,12 @@ fn _hexDigitValue(o: i64) -> i64 {
     return -1
 }
 
-fn _hexValue(c: string) -> i64 {
-    return _hexDigitValue(c.runes().nth(0).toUInt32() as i64)
+fn _byteOffset(text: string, index: i64) -> i64 {
+    return len(text.slice(0, index).bytes())
+}
+
+fn _startsQuoted(text: string) -> bool {
+    return text.startsWith("\"") || text.startsWith("'")
 }
 
 fn _trimCR(line: string) -> string {
@@ -504,63 +505,11 @@ fn _putUtf8(out: ref Array<u8>, oi: i64, cp: i64) -> i64 {
     return oi + 4
 }
 
-fn _codepointString(cp: i64) -> string {
-    if (cp == 0) { return "\0" }
-    if (cp < 0 || cp > 0x10FFFF) { return "" }
+fn _codepointString(cp: i64) -> string? {
+    if (cp < 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) { return null }
     var out = Array<u8>(_utf8Len(cp))
     _putUtf8(ref out, 0, cp)
-    return (try? string.fromUtf8(out[:]))!
-}
-
-fn _decodeDoubleQuotedBody(body: string) -> string {
-    var out = ""
-    var i = 0
-    while (i < len(body)) {
-        var c = body.slice(i, (i) + 1)
-        if (c != "\\") {
-            out += c
-            i = i + 1
-            continue
-        }
-        i = i + 1
-        if (i >= len(body)) { break }
-        var esc = body.slice(i, (i) + 1)
-        if (esc == "n") { out += "\n" }
-        else if (esc == "t") { out += "\t" }
-        else if (esc == "r") { out += "\r" }
-        else if (esc == "\"") { out += "\"" }
-        else if (esc == "\\") { out += "\\" }
-        else if (esc == "u" || esc == "U") {
-            var digits = 4
-            if (esc == "U") { digits = 8 }
-            var cp = 0
-            var ok = true
-            for (var j = 0; j < digits; j++) {
-                i = i + 1
-                if (i >= len(body) || !_isHexDigit(body.slice(i, (i) + 1))) {
-                    ok = false
-                    break
-                }
-                cp = cp * 16 + _hexValue(body.slice(i, (i) + 1))
-            }
-            if (ok) { out += _codepointString(cp) }
-        } else {
-            out += esc
-        }
-        i = i + 1
-    }
-    return out
-}
-
-fn _parseQuotedLiteral(raw: string) -> string {
-    if (len(raw) < 2) { return raw }
-    var q = raw.slice(0, (0) + 1)
-    if (q != "\"" && q != "'") { return raw }
-    var end = len(raw) - 1
-    if (raw.slice(end, (end) + 1) != q) { end = len(raw) }
-    var body = raw.slice(1, end)
-    if (q == "\"") { return _decodeDoubleQuotedBody(body) }
-    return body.replace("''", "'")
+    return try? string.fromUtf8(out[:])
 }
 
 fn _tryParsePrefixedInt(raw: string) -> i64? {
@@ -622,7 +571,6 @@ fn _parsePlainScalar(rawValue: string) -> YamlValue {
     if (lower == ".inf" || lower == "+.inf") { return YamlValue.Float { value: 1.0 / 0.0 } }
     if (lower == "-.inf") { return YamlValue.Float { value: -1.0 / 0.0 } }
     if (lower == ".nan" || lower == "+.nan" || lower == "-.nan") { return YamlValue.Float { value: 0.0 / 0.0 } }
-    if (raw.startsWith("\"") || raw.startsWith("'")) { return YamlValue.String { value: _parseQuotedLiteral(raw) } }
 
     const prefixed = _tryParsePrefixedInt(raw)
     if (prefixed != null) { return YamlValue.Integer { value: prefixed! } }
@@ -638,27 +586,33 @@ fn _parsePlainScalar(rawValue: string) -> YamlValue {
     return YamlValue.String { value: raw }
 }
 
-fn _parseKeyText(raw: string) -> string {
-    var key = textutil.trim(raw)
-    if (key.startsWith("\"") || key.startsWith("'")) { return _parseQuotedLiteral(key) }
-    return key
-}
-
 fn _isTag(raw: string) -> bool {
     return raw.startsWith("!")
 }
 
-// ===== Flow parser =====
+// ===== Inline parser =====
 
-class YamlFlowParser {
+class YamlInlineParser {
     src: string
     pos: i64
+    sourceLine: string
+    line: i64
+    start: i64
     errors: Array<YamlDiagnostic>
 
-    init(src: string, errors: Array<YamlDiagnostic>) {
+    init(src: string, sourceLine: string, line: i64, start: i64) {
         this.src = src
+        this.sourceLine = sourceLine
         this.pos = 0
-        this.errors = errors
+        this.line = line
+        this.start = start
+        this.errors = []
+    }
+
+    addError(kind: YamlErrorKind, offset: i64, message: string) {
+        // String slices use rune offsets. Diagnostics locate UTF-8 bytes in the input line.
+        const column = _byteOffset(this.sourceLine, this.start + offset) + 1
+        this.errors.push(YamlDiagnostic(kind, this.line, column, message))
     }
 
     atEnd() -> bool {
@@ -680,49 +634,94 @@ class YamlFlowParser {
         while (!this.atEnd() && _isWs(this.peek())) { this.advance() }
     }
 
-    parseQuoted() -> string {
-        var quote = this.advance()
-        var out = ""
-        var escape = false
-        while (!this.atEnd()) {
-            var c = this.advance()
-            if (quote == "\"" && escape) {
-                if (c == "n") { out += "\n" }
-                else if (c == "t") { out += "\t" }
-                else if (c == "r") { out += "\r" }
-                else if (c == "\"" || c == "\\") { out += c }
-                else if (c == "u" || c == "U") {
-                    var digits = 4
-                    if (c == "U") { digits = 8 }
-                    var cp = 0
-                    var ok = true
-                    for (var i = 0; i < digits; i++) {
-                        if (this.atEnd() || !_isHexDigit(this.peek())) {
-                            ok = false
-                            break
-                        }
-                        cp = cp * 16 + _hexValue(this.advance())
-                    }
-                    if (ok) { out += _codepointString(cp) }
-                } else {
-                    out += c
-                }
-                escape = false
-                continue
+    parseHexEscape(offset: i64, digits: i64) -> string {
+        var codepoint = 0
+        for (var i = 0; i < digits; i++) {
+            var digit = -1
+            if (!this.atEnd()) {
+                digit = _hexDigitValue(this.peek().runes().nth(0).toUInt32() as i64)
             }
-            if (quote == "\"" && c == "\\") {
-                escape = true
-                continue
+            if (digit < 0) {
+                this.addError(YamlErrorKind.InvalidScalar, offset, "invalid hexadecimal escape")
+                return this.src.slice(offset, this.pos)
             }
-            if (c == quote) { return out }
-            out += c
+            codepoint = codepoint * 16 + digit
+            this.advance()
         }
+        const decoded = _codepointString(codepoint)
+        if (decoded == null) {
+            this.addError(YamlErrorKind.InvalidScalar, offset, "escape does not encode a Unicode scalar")
+            return this.src.slice(offset, this.pos)
+        }
+        return decoded!
+    }
+
+    parseEscape(offset: i64) -> string {
+        // The enclosing scalar reports an unterminated quote at end of input.
+        if (this.atEnd()) { return "\\" }
+        const escape = this.advance()
+        if (escape == "x") { return this.parseHexEscape(offset, 2) }
+        if (escape == "u") { return this.parseHexEscape(offset, 4) }
+        if (escape == "U") { return this.parseHexEscape(offset, 8) }
+        if (escape == "0") { return "\0" }
+        if (escape == "a") { return "\u{7}" }
+        if (escape == "b") { return "\u{8}" }
+        if (escape == "t" || escape == "\t") { return "\t" }
+        if (escape == "n") { return "\n" }
+        if (escape == "v") { return "\u{B}" }
+        if (escape == "f") { return "\u{C}" }
+        if (escape == "r") { return "\r" }
+        if (escape == "e") { return "\u{1B}" }
+        if (escape == "N") { return "\u{85}" }
+        if (escape == "_") { return "\u{A0}" }
+        if (escape == "L") { return "\u{2028}" }
+        if (escape == "P") { return "\u{2029}" }
+        if (escape == "\"" || escape == "\\" || escape == "/" || escape == " ") { return escape }
+        this.addError(YamlErrorKind.InvalidScalar, offset, "unknown escape in double-quoted scalar")
+        return this.src.slice(offset, this.pos)
+    }
+
+    parseQuoted() -> string {
+        const start = this.pos
+        const quote = this.advance()
+        var out = ""
+        while (!this.atEnd()) {
+            const offset = this.pos
+            const c = this.advance()
+            if (c == quote) {
+                if (quote != "'" || this.peek() != "'") { return out }
+                this.advance()
+                out += "'"
+            } else if (quote == "\"" && c == "\\") {
+                out += this.parseEscape(offset)
+            } else {
+                out += c
+            }
+        }
+        this.addError(YamlErrorKind.InvalidScalar, start, "unterminated quoted scalar")
         return out
+    }
+
+    parseStandaloneQuoted() -> string {
+        const value = this.parseQuoted()
+        this.skipWs()
+        if (!this.atEnd()) {
+            this.addError(YamlErrorKind.InvalidScalar, this.pos, "unexpected text after quoted scalar")
+        }
+        return value
     }
 
     parseKey() -> string {
         this.skipWs()
-        if (this.peek() == "\"" || this.peek() == "'") { return this.parseQuoted() }
+        if (_startsQuoted(this.peek())) {
+            const before = len(this.errors)
+            const key = this.parseQuoted()
+            this.skipWs()
+            if (this.peek() != ":" && (!this.atEnd() || len(this.errors) == before)) {
+                this.addError(YamlErrorKind.InvalidMapping, this.pos, "expected ':' after quoted key")
+            }
+            return key
+        }
         var start = this.pos
         while (!this.atEnd() && this.peek() != ":") { this.advance() }
         return textutil.trim(this.src.slice(start, this.pos))
@@ -735,8 +734,7 @@ class YamlFlowParser {
         }
         var slice = this.src.slice(start, this.pos)
         if (_isTag(textutil.trim(slice))) {
-            this.errors.push(YamlDiagnostic(YamlErrorKind.UnsupportedTag, 0, 1,
-                                            "YAML tags are not supported"))
+            this.addError(YamlErrorKind.UnsupportedTag, start, "YAML tags are not supported")
             return YamlValue.Null
         }
         return _parsePlainScalar(slice)
@@ -744,8 +742,7 @@ class YamlFlowParser {
 
     parseValue(depth: i64) -> YamlValue {
         if (depth > YAML_MAX_DEPTH) {
-            this.errors.push(YamlDiagnostic(YamlErrorKind.MaxDepthExceeded, 0, this.pos + 1,
-                                            "maximum nesting depth exceeded"))
+            this.addError(YamlErrorKind.MaxDepthExceeded, this.pos, "maximum nesting depth exceeded")
             this.pos = len(this.src)
             return YamlValue.Null
         }
@@ -754,7 +751,15 @@ class YamlFlowParser {
         var c = this.peek()
         if (c == "[") { return this.parseSequence(depth) }
         if (c == "{") { return this.parseMapping(depth) }
-        if (c == "\"" || c == "'") { return YamlValue.String { value: this.parseQuoted() } }
+        if (_startsQuoted(c)) {
+            const value = this.parseQuoted()
+            this.skipWs()
+            const next = this.peek()
+            if (next != "" && next != "," && next != "]" && next != "}") {
+                this.addError(YamlErrorKind.InvalidScalar, this.pos, "unexpected text after quoted scalar")
+            }
+            return YamlValue.String { value: value }
+        }
         return this.parsePlain()
     }
 
@@ -864,40 +869,71 @@ class YamlParser {
         return -1
     }
 
-    parseValueText(text: string, depth: i64) -> YamlValue {
+    collectInlineDiagnostics(parser: YamlInlineParser) {
+        for (var i = 0; i < len(parser.errors); i++) { this.errors.push(parser.errors[i]) }
+    }
+
+    parseQuotedText(text: string, line: i64, offset: i64) -> string {
+        const parser = YamlInlineParser(text, this.lines[line - 1], line, offset)
+        const value = parser.parseStandaloneQuoted()
+        this.collectInlineDiagnostics(parser)
+        return value
+    }
+
+    parseMappingKey(text: string, offset: i64) -> string {
+        const key = textutil.trimStart(text)
+        if (_startsQuoted(key)) {
+            const start = offset + len(text) - len(key)
+            return this.parseQuotedText(key, this.index + 1, start)
+        }
+        return textutil.trimEnd(key)
+    }
+
+    parseValueText(text: string, depth: i64, line: i64, offset: i64) -> YamlValue {
+        const cleaned = _stripInlineComment(text)
+        const raw = textutil.trimStart(cleaned)
+        if (len(raw) == 0) { return YamlValue.Null }
+        const start = offset + len(cleaned) - len(raw)
         if (depth > YAML_MAX_DEPTH) {
-            this.addError(YamlErrorKind.MaxDepthExceeded, "maximum nesting depth exceeded")
+            const column = _byteOffset(this.lines[line - 1], start) + 1
+            this.errors.push(YamlDiagnostic(YamlErrorKind.MaxDepthExceeded, line, column,
+                                            "maximum nesting depth exceeded"))
             return YamlValue.Null
         }
-        var raw = textutil.trim(_stripInlineComment(text))
-        if (len(raw) == 0) { return YamlValue.Null }
         if (_isTag(raw)) {
-            this.addError(YamlErrorKind.UnsupportedTag, "YAML tags are not supported")
+            const column = _byteOffset(this.lines[line - 1], start) + 1
+            this.errors.push(YamlDiagnostic(YamlErrorKind.UnsupportedTag, line, column,
+                                            "YAML tags are not supported"))
             return YamlValue.Null
         }
         if (raw.startsWith("&")) {
             var i = 1
-            while (i < len(raw) && !_isWs(raw.slice(i, (i) + 1))) { i = i + 1 }
-            var name = raw.slice(1, i)
-            var rest = textutil.trim(raw.slice(i, len(raw)))
+            while (i < len(raw) && !_isWs(raw.slice(i, i + 1))) { i = i + 1 }
+            const name = raw.slice(1, i)
+            const rest = raw.slice(i, len(raw))
             var value: YamlValue = YamlValue.Null
-            if (len(rest) > 0) { value = this.parseValueText(rest, depth + 1) }
+            if (len(rest) > 0) {
+                value = this.parseValueText(rest, depth + 1, line, start + i)
+            }
             this.anchors.set(name, value)
             return value
         }
         if (raw.startsWith("*")) {
             var nameEnd = 1
-            while (nameEnd < len(raw) && !_isWs(raw.slice(nameEnd, (nameEnd) + 1))) { nameEnd = nameEnd + 1 }
+            while (nameEnd < len(raw) && !_isWs(raw.slice(nameEnd, nameEnd + 1))) { nameEnd = nameEnd + 1 }
             var aliasName = raw.slice(1, nameEnd)
             var found = this.anchors.get(aliasName)
             if (found == null) { return YamlValue.Null }
             return found!
         }
         if (raw.startsWith("[") || raw.startsWith("{")) {
-            const fp = YamlFlowParser(raw, this.errors)
-            const value = fp.parseValue(depth)
-            this.errors = copy fp.errors
+            const parser = YamlInlineParser(raw, this.lines[line - 1], line, start)
+            const value = parser.parseValue(depth)
+            this.collectInlineDiagnostics(parser)
             return value
+        }
+        if (_startsQuoted(raw)) {
+            return YamlValue.String { value: this.parseQuotedText(raw, line, start) }
         }
         return _parsePlainScalar(raw)
     }
@@ -956,15 +992,17 @@ class YamlParser {
             this.index = this.index + 1
             return
         }
-        var key = _parseKeyText(content.slice(0, colon))
-        var rest = textutil.trim(content.slice(colon + 1, len(content)))
-        if (rest.startsWith("|") || rest.startsWith(">")) {
-            var scalar: YamlValue = YamlValue.String { value: this.parseBlockScalar(rest, indent) }
+        const line = this.index + 1
+        const key = this.parseMappingKey(content.slice(0, colon), indent)
+        const rest = content.slice(colon + 1, len(content))
+        const header = textutil.trimStart(rest)
+        if (header.startsWith("|") || header.startsWith(">")) {
+            var scalar: YamlValue = YamlValue.String { value: this.parseBlockScalar(header, indent) }
             mapping.set(key, scalar)
             return
         }
         this.index = this.index + 1
-        if (len(rest) == 0) {
+        if (len(header) == 0) {
             var ni = this.nextIndent()
             if (ni > indent) {
                 var nested = this.parseBlock(ni, depth + 1)
@@ -974,7 +1012,8 @@ class YamlParser {
                 mapping.set(key, nullVal)
             }
         } else {
-            var value = this.parseValueText(rest, depth + 1)
+            const offset = indent + colon + 1
+            var value = this.parseValueText(rest, depth + 1, line, offset)
             mapping.set(key, value)
         }
     }
@@ -997,21 +1036,23 @@ class YamlParser {
         return mapping.finish()
     }
 
-    parseSequenceInlineMapping(afterDash: string, indent: i64, depth: i64) -> YamlValue {
+    parseSequenceInlineMapping(afterDash: string, indent: i64, depth: i64, offset: i64) -> YamlValue {
         var mapping = YamlMappingBuilder()
         var colon = _findTopColon(afterDash)
         if (colon < 0) {
             this.index = this.index + 1
             return mapping.finish()
         }
-        var key = _parseKeyText(afterDash.slice(0, colon))
-        var rest = textutil.trim(afterDash.slice(colon + 1, len(afterDash)))
-        if (rest.startsWith("|") || rest.startsWith(">")) {
-            var scalar: YamlValue = YamlValue.String { value: this.parseBlockScalar(rest, indent) }
+        const line = this.index + 1
+        const key = this.parseMappingKey(afterDash.slice(0, colon), offset)
+        const rest = afterDash.slice(colon + 1, len(afterDash))
+        const header = textutil.trimStart(rest)
+        if (header.startsWith("|") || header.startsWith(">")) {
+            var scalar: YamlValue = YamlValue.String { value: this.parseBlockScalar(header, indent) }
             mapping.set(key, scalar)
         } else {
             this.index = this.index + 1
-            if (len(rest) == 0) {
+            if (len(header) == 0) {
                 var ni = this.nextIndent()
                 if (ni > indent) {
                     var nested = this.parseBlock(ni, depth + 1)
@@ -1021,7 +1062,8 @@ class YamlParser {
                     mapping.set(key, nullVal)
                 }
             } else {
-                var value = this.parseValueText(rest, depth + 1)
+                const valueOffset = offset + colon + 1
+                var value = this.parseValueText(rest, depth + 1, line, valueOffset)
                 mapping.set(key, value)
             }
         }
@@ -1054,7 +1096,8 @@ class YamlParser {
             if (lineIndent != indent) { break }
             var content = clean.slice(indent, len(clean))
             if (!content.startsWith("-")) { break }
-            var afterDash = textutil.trim(content.slice(1, len(content)))
+            const tail = content.slice(1, len(content))
+            const afterDash = textutil.trimStart(tail)
             if (len(afterDash) == 0) {
                 this.index = this.index + 1
                 var ni = this.nextIndent()
@@ -1068,12 +1111,12 @@ class YamlParser {
                 continue
             }
             if (!afterDash.startsWith("[") && !afterDash.startsWith("{") &&
-                !afterDash.startsWith("\"") && !afterDash.startsWith("'") &&
                 _findTopColon(afterDash) >= 0) {
-                var item = this.parseSequenceInlineMapping(afterDash, indent, depth)
+                const offset = indent + 1 + len(tail) - len(afterDash)
+                var item = this.parseSequenceInlineMapping(afterDash, indent, depth, offset)
                 arr.push(item)
             } else {
-                var value = this.parseValueText(afterDash, depth + 1)
+                var value = this.parseValueText(tail, depth + 1, this.index + 1, indent + 1)
                 arr.push(value)
                 this.index = this.index + 1
             }
@@ -1094,6 +1137,11 @@ class YamlParser {
         if (lineIndent < indent) { return YamlValue.Null }
         var content = clean.slice(lineIndent, len(clean))
         if (content.startsWith("-")) { return this.parseSequence(lineIndent, depth) }
+        if (_startsQuoted(content) && _findTopColon(content) < 0) {
+            const value = this.parseQuotedText(content, this.index + 1, lineIndent)
+            this.index = this.index + 1
+            return YamlValue.String { value: value }
+        }
         return this.parseMapping(lineIndent, depth)
     }
 

@@ -258,6 +258,64 @@ fn test_escape_sequences() throws(YamlError) {
     assert(getStr(obj, "nl").indexOf("\n") >= 0)
 }
 
+@test
+fn test_quoted_values_and_keys_share_escape_rules() throws(YamlError) {
+    const data = "\"x\\0y\": \"x\\x00y\"\nflow: {\"x\\x00y\": 'it''s', 'don''t': \"\\xE9\\U0001F642\"}"
+    const node = try yaml.parseStrict(data)
+    assertEqual(getStr(node, "x\0y"), "x\0y")
+    const flow = getV(node, "flow")
+    assertEqual(getStr(flow, "x\0y"), "it's")
+    assertEqual(getStr(flow, "don't"), "é🙂")
+    const standalone = try yaml.parseStrict(yaml.stringify(yaml.stringValue("x\0y")))
+    assertEqual(yaml.asString(standalone)!, "x\0y")
+}
+
+@test
+fn test_quoted_escape_diagnostic_byte_positions_and_recovery() throws(YamlError) {
+    const data = "# comment\nβ: {\"é\": \"a☃\\q\", keep: good}\nnext:\n  \"é\\uD800\": safe\n  value: [\"\\xA\", \"tail\"]\nend: yes"
+    const report = yaml.parseReport(data)
+    assertEqual(len(report.diagnostics), 3)
+    assert(report.diagnostics[0].kind == yaml.YamlErrorKind.InvalidScalar)
+    assertEqual(report.diagnostics[0].line, 2)
+    assertEqual(report.diagnostics[0].column, 17)
+    assertEqual(report.diagnostics[1].line, 4)
+    assertEqual(report.diagnostics[1].column, 6)
+    assertEqual(report.diagnostics[2].line, 5)
+    assertEqual(report.diagnostics[2].column, 12)
+    const flow = getV(report.data, "β")
+    assertEqual(getStr(flow, "é"), "a☃\\q")
+    assertEqual(getStr(flow, "keep"), "good")
+    const block = getV(report.data, "next")
+    assertEqual(getStr(block, "é\\uD800"), "safe")
+    assertEqual(yaml.asString(yaml.at(getV(block, "value"), 1)!)!, "tail")
+    assertEqual(getStr(report.data, "end"), "yes")
+    try {
+        const parsed = try yaml.parseStrict(data)
+        assert(false)
+    } catch (YamlError.InvalidScalar { line, column, message }) {
+        assertEqual(line, 2)
+        assertEqual(column, 17)
+        assertEqual(message, "unknown escape in double-quoted scalar")
+    }
+}
+
+@test
+fn test_quoted_malformed_scalar_forms() {
+    const malformed = ["root:\n  value: \"unterminated", "-   \"clé\": \"\\U00110000\"",
+                       "value: \"\\u12G4\"", "value: \"ok\" other",
+                       "value: [\"ok\" other]", "\"ok\" other: 1", "value: [\"unfinished\\"]
+    const lines = [2, 1, 1, 1, 1, 1, 1]
+    const columns = [10, 14, 9, 13, 14, 6, 9]
+    for (var i = 0; i < len(malformed); i++) {
+        const report = yaml.parseReport(malformed[i])
+        assertEqual(len(report.diagnostics), 1)
+        assert(report.diagnostics[0].kind == yaml.YamlErrorKind.InvalidScalar)
+        assertEqual(report.diagnostics[0].line, lines[i])
+        assertEqual(report.diagnostics[0].column, columns[i])
+        assert((try? yaml.parse(malformed[i], strict: true)) == null)
+    }
+}
+
 // ===== Stringify typed YamlValue =====
 
 @test

@@ -33,7 +33,7 @@ new_behavior = "parse returns the typed YamlValue enum covering the YAML value d
 [[legacy_behavior]]
 id = "typed-parse-errors"
 classification = "required"
-new_behavior = "parse/parseStrict raise typed YamlError on malformed input instead of returning Json/null sentinels"
+new_behavior = "parse with strict=true and parseStrict raise typed YamlError on malformed input. Malformed quoted scalars report InvalidScalar with a one-based line and UTF-8 byte column. parseReport retains recoverable data and diagnostics."
 
 [[legacy_behavior]]
 id = "stringify-roundtrip"
