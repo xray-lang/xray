@@ -274,9 +274,10 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
             kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING ||
             record_nested_array(&plan->view) || class_reference_array(&plan->view) ||
             xrt_value_spec_payloadless_sum(&plan->view))) ||
-        kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
+        kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_U8 ||
+        xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||
-        (named && (kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_STRING || kind == XRT_VALUE_FIXED_INT ||
+        (named && (kind == XRT_VALUE_ARRAY_STRING || kind == XRT_VALUE_FIXED_INT ||
             xrt_value_kind_is_atomic(kind) ||
             record_map_kind(kind) || record_checked_array(&plan->view) || class_only_field(&plan->view) ||
             class_reference_array(&plan->view) || record_single_payload_enum(&plan->view))) ||
