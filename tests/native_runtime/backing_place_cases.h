@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * backing_place_cases.h - Real binding edits under registered Root transactions
+ * backing_place_cases.h - Real binding edits holding the binding's own domain
  */
 typedef struct ArrayPlaceWatch {
     Fixture *fixture;

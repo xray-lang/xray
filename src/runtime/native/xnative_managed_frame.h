@@ -38,11 +38,6 @@ struct XrtManagedRoot {
     XrtManagedFrame *parked[XRT_ROOT_PARKED_FRAMES];
     size_t parked_count;
     bool busy;
-    const XrtManagedSlotReservation *reservation;
-    XrtManagedFrame *reserved_frame;
-    size_t reserved_index;
-    XrtManagedSlotLocation reserved_binding;
-    unsigned reserved_phase;
 };
 
 /* The allocation owns a fixed, checked tail, not an independently movable bank. */

@@ -168,7 +168,7 @@ static XrtManagedStatus rbc_value_string_binding_append(const XrRbcModule *modul
     return XRT_MANAGED_OK;
 }
 static XrtManagedStatus rbc_value_inline_class_push(const XrRbcModule *module, XrRbcStack *stack,
-    RbcValueActivation *activation, XrRbcValueAccess access, const uint32_t *args) {
+    RbcValueActivation *activation, const uint32_t *args) {
     const XrLirHomeBinding *receiver = rbc_value_binding(activation->code, args[0]);
     XrtBoundInlineArray array = {0};
     XrtManagedStatus status = rbc_value_plan_set(module, stack);
@@ -413,7 +413,7 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
     if (xrt_value_kind_is_task_array(value_kind)) return rbc_task_array_step(module,stack,activation,access,args,value_kind,source);
     if (value_kind == XRT_VALUE_ARRAY_INLINE) {
         if (access.index == XR_LIR_ARRAY_OP_PUSH)
-            return rbc_value_inline_class_push(module, stack, activation, access, args);
+            return rbc_value_inline_class_push(module, stack, activation, args);
         return rbc_value_array_inline(module, stack, activation, access, args);
     }
     XrtBackingArrayKind kind=xrt_backing_array_kind_from_value(value_kind);

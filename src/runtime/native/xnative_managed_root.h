@@ -37,10 +37,6 @@ XR_FUNC XrtManagedStatus xrt_managed_strand_discard(XrtManagedStrand *);
 XR_FUNC XrtManagedFrame *xrt_managed_frame_boundary(XrtManagedRoot *);
 XR_FUNC XrtManagedStatus xrt_managed_frame_unwind(XrtManagedRoot *, XrtManagedFrame *boundary);
 
-/* A short native transaction, not a language borrowing permission. The actual
- * Root registers this handle's address and both stable fields. Copying the
- * handle does not copy that registration. Every callback returns normally. */
-typedef struct XrtManagedSlotReservation { XrtManagedRoot *root; } XrtManagedSlotReservation;
 /* One factory fills this slot's actual pending token. Finish retires its input
  * pins after commit/abort while the same Root still rejects reentry. Neither
  * callback may leave nonlocally or use Root/Place operations. Finish runs once
@@ -80,15 +76,6 @@ XR_FUNC bool xrt_managed_domain_same(XrtManagedSlotLocation, XrtManagedSlotLocat
 XR_FUNC XrtManagedStatus xrt_managed_domain_enter(XrtManagedSlotLocation);
 XR_FUNC bool xrt_managed_domain_held(XrtManagedSlotLocation);
 XR_FUNC void xrt_managed_domain_leave(XrtManagedSlotLocation);
-typedef bool (*XrtManagedTryEdit)(XrtManagedHeader *, const void *);
-/* Try a single allocation-free edit and owner move between three distinct
- * slots in one live Frame. The caller supplies the admitted move and edit
- * authority. The callback must leave the payload unchanged on false and
- * cannot allocate, retire owners, call user code or leave nonlocally. Busy
- * stays held through both the edit and publication. A miss leaves all slots
- * unchanged so the caller can retry through the registered transaction. */
-XR_FUNC bool xrt_managed_slot_try_edit_move(XrtManagedFrame *, size_t source,
-    size_t result, size_t workspace, XrtManagedTryEdit, const void *);
 typedef XrtManagedStatus (*XrtManagedPayloadEdit)(XrtManagedHeader *, void *);
 /* Edit the live payload of an admitted local binding. A miss leaves the
  * context and slots untouched. The caller supplies the write authority and
@@ -96,34 +83,4 @@ typedef XrtManagedStatus (*XrtManagedPayloadEdit)(XrtManagedHeader *, void *);
  * guard and cannot replace owners or mutate the Root or any Place. */
 XR_FUNC XrtManagedStatus xrt_managed_slot_edit_local(XrtManagedFrame *, size_t binding,
     XrtManagedPayloadEdit, void *);
-XR_FUNC XrtManagedStatus xrt_managed_slot_reserved_begin(XrtManagedFrame *, size_t,
-    XrtManagedSlotLocation binding, XrtManagedSlotReservation *empty);
-/* Apply lends the current owner for an admitted allocation-free payload edit.
- * It never lends the owner field or grants mutation authority. The callback
- * cannot perform Root/Place operations, replace a binding, or change a domain.
- * Reentrant use of the registered handle is rejected during every callback. */
-XR_FUNC XrtManagedStatus xrt_managed_slot_reserved_apply(XrtManagedSlotReservation *,
-    XrtManagedPayloadEdit, void *);
-/* Grow only the registered local binding during an empty reservation. The
- * caller has ended old payload borrows and must initialize newly used elements
- * before ending the reservation. An empty output leaves the old owner intact,
- * as it does for a binding of another domain. */
-XR_FUNC XrtManagedStatus xrt_managed_slot_reserved_grow_scalar_tail(const XrtManagedSlotReservation *,
-    XrtManagedOps *expected, size_t bytes, XrtManagedHeader **grown);
-XR_FUNC XrtManagedStatus xrt_managed_slot_reserved_prepare(const XrtManagedSlotReservation *,
-    XrtManagedOps *, size_t, XrtManagedHeader **);
-/* As above, with a scalar tail the factory initializes before publication. */
-XR_FUNC XrtManagedStatus xrt_managed_slot_reserved_prepare_scalar_tail(const XrtManagedSlotReservation *,
-    XrtManagedOps *, size_t, XrtManagedHeader **);
-XR_FUNC XrtManagedStatus xrt_managed_slot_reserved_commit(const XrtManagedSlotReservation *);
-XR_FUNC XrtManagedStatus xrt_managed_slot_reserved_abort(const XrtManagedSlotReservation *);
-XR_FUNC XrtManagedStatus xrt_managed_slot_reserved_publish(XrtManagedSlotReservation *);
-/* Result belongs to the registered candidate's Frame, differs from the source
- * and candidate, and has no pending token. Check it before any payload edit.
- * Consume publishes either the edited source (EMPTY phase) or the completed
- * candidate, clears source/candidate, then retires both replaced owners while
- * the original busy domain and handle registration remain held. */
-XR_FUNC XrtManagedStatus xrt_managed_slot_reserved_result_check(const XrtManagedSlotReservation *, size_t result);
-XR_FUNC XrtManagedStatus xrt_managed_slot_reserved_consume_publish(XrtManagedSlotReservation *, size_t result);
-XR_FUNC XrtManagedStatus xrt_managed_slot_reserved_end(XrtManagedSlotReservation *);
 #endif // XNATIVE_MANAGED_ROOT_H
