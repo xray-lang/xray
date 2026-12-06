@@ -87,8 +87,8 @@ static bool lower_consumed_inventory(Lower *c) {
             const XrXirInstruction *call = &body->instructions[i];
             if (call->op != XR_XIR_INVOKE && call->op != XR_XIR_INVOKE_INDIRECT) continue;
             const LowerClassCall *method = lower_invoke_method(c, body, call);
-            uint32_t count = call->args[1] + (method != NULL);
-            for (uint32_t a = 0; a < count; ++a) {
+            uint32_t argument_count = call->args[1] + (method != NULL);
+            for (uint32_t a = 0; a < argument_count; ++a) {
                 uint32_t argument = lower_invoke_argument(body, call, method, a);
                 if (lower_invoke_borrows_formal(c, body, argument, xr_xir_operand_type(body, argument)))
                     c->consumed[f][argument] = LOWER_FORMAL_BORROWED;
