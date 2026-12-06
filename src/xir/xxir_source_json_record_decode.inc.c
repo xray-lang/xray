@@ -24,13 +24,12 @@ static bool source_json_decode_test(SourceContext *ctx, SourceValue condition, S
 }
 
 static bool source_json_decode_count(SourceContext *ctx, SourceJsonDecodeRecord *decode,
-    SourceValue object, uint32_t count) {
+    SourceValue object, SourceValue expected) {
     SourceGuard strict;
     if (decode->explicit_policy && !source_guard_open(ctx, decode->reject, false, &strict)) return false;
-    SourceValue length, expected, equal;
+    SourceValue length, equal;
     if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_HASH_LEN,.type=XR_XIR_I64,
             .args={object.id}}, &length) ||
-        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=count}, &expected) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_EQ_INT,.type=XR_XIR_BOOL,
             .args={length.id,expected.id}}, &equal) ||
         !source_json_decode_test(ctx, equal, decode)) return false;
@@ -40,35 +39,95 @@ static bool source_json_decode_count(SourceContext *ctx, SourceJsonDecodeRecord 
 static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, SourceValue input, unsigned depth, SourceValue *output);
 
+static bool source_json_decode_phi(SourceContext *ctx, uint32_t first_block, SourceValue first,
+    uint32_t second_block, SourceValue second, SourceValue *output) {
+    SourceValue inputs[] = {{.type=XR_XIR_UNIT,.id=first_block}, first, {.type=XR_XIR_UNIT,.id=second_block}, second};
+    return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_PHI,.type=first.type}, inputs, 4, output);
+}
+
+static bool source_json_decode_member(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+    XrXirType type, SourceValue object, SourceValue key, unsigned depth, SourceValue *output) {
+    SourceValue member;
+    return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_MAP_INDEX,.type=XR_XIR_JSON_VALUE,
+        .args={object.id,key.id}}, &member) &&
+        source_json_decode_value(ctx, node, decode, type, member, depth, output);
+}
+
+static bool source_json_decode_optional_member(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+    XrXirType type, SourceValue object, SourceValue key, SourceValue present, unsigned depth,
+    SourceValue *expected, SourceValue *output) {
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    SourceValue none, one, fewer, value;
+    SourceGuard guard;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_NONE,.type=type}, &none) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=1}, &one) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_SUB_INT,.type=XR_XIR_I64,
+            .args={expected->id,one.id}}, &fewer)) return false;
+    uint32_t absent = body->current_block.identity;
+    if (!source_guard_open(ctx, present, false, &guard) ||
+        !source_json_decode_member(ctx, node, decode, type, object, key, depth, &value)) return false;
+    uint32_t found = body->current_block.identity;
+    /* An explicit null has a key and counts as a declared field. */
+    return source_guard_close(ctx, &guard) &&
+        source_json_decode_phi(ctx, absent, none, found, value, output) &&
+        source_json_decode_phi(ctx, absent, fewer, found, *expected, expected);
+}
+
 static bool source_json_decode_fields(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, SourceValue object, unsigned depth, SourceValue *output) {
     XrHirNominalShape shape = {0};
     XrHirNominalInfo info = {0};
+    SourceValue expected;
     if (!source_hir_nominal_shape(ctx, node, type, &shape, &info) ||
-        !source_json_decode_count(ctx, decode, object, info.count)) return false;
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,
+            .immediate=info.count}, &expected)) return false;
     SourceValue *fields = info.count ? source_alloc(ctx, info.count, sizeof(*fields)) : NULL;
     if (info.count && !fields) return false;
     for (uint32_t i = 0; i < info.count; ++i) {
         XrHirNominalField field;
         XrXirConstantKey name;
-        SourceValue key, present, member;
+        SourceValue key, present;
         if (!source_request_poll(ctx, node) || !source_hir_nominal_field(ctx, node, shape, i, &field) ||
             !source_collection_key_copy(ctx, (XrXirConstantKey){.kind=XR_XIR_KEY_STRING,.string=field.name}, &name) ||
             !source_string_literal(ctx, node, name.string.bytes, name.string.length, &key) ||
             !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_HASH_CONTAINS,.type=XR_XIR_BOOL,
-                .args={object.id,key.id}}, &present) ||
-            !source_json_decode_test(ctx, present, decode) ||
-            !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_MAP_INDEX,.type=XR_XIR_JSON_VALUE,
-                .args={object.id,key.id}}, &member) ||
-            !source_json_decode_value(ctx, node, decode, field.type, member, depth - 1, &fields[i]))
+                .args={object.id,key.id}}, &present)) return false;
+        if (xr_xir_type_is_nullable(&ctx->types, field.type)) {
+            if (!source_json_decode_optional_member(ctx, node, decode, field.type, object, key, present,
+                depth - 1, &expected, &fields[i])) return false;
+        } else if (!source_json_decode_test(ctx, present, decode) ||
+            !source_json_decode_member(ctx, node, decode, field.type, object, key, depth - 1, &fields[i]))
             return false;
     }
-    return source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){type,0,fields,info.count}, output);
+    return source_json_decode_count(ctx, decode, object, expected) &&
+        source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){type,0,fields,info.count}, output);
+}
+
+static bool source_json_decode_optional_value(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+    XrXirType type, XrXirType element, SourceValue input, unsigned depth, SourceValue *output) {
+    /* A present JSON null is itself a valid JSON.Value. */
+    if (element == XR_XIR_JSON_VALUE)
+        return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=type,
+            .args={input.id}}, output);
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    SourceValue null, none, payload, some;
+    SourceGuard guard;
+    if (!source_json_test_arm(ctx, input, XR_XIR_JSON_NULL_ARM, &null) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_NONE,.type=type}, &none)) return false;
+    uint32_t empty = body->current_block.identity;
+    if (!source_guard_open(ctx, null, true, &guard) ||
+        !source_json_decode_value(ctx, node, decode, element, input, depth - 1, &payload) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=type,
+            .args={payload.id}}, &some)) return false;
+    uint32_t present = body->current_block.identity;
+    return source_guard_close(ctx, &guard) && source_json_decode_phi(ctx, empty, none, present, some, output);
 }
 
 static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, SourceValue input, unsigned depth, SourceValue *output) {
     if (!depth) return source_fail(ctx, node, XR_XIR_BUDGET, "JSON record decoding schema depth exhausted");
+    XrXirType element = xr_xir_nullable_element(&ctx->types, type);
+    if (element) return source_json_decode_optional_value(ctx, node, decode, type, element, input, depth, output);
     if (type == XR_XIR_JSON_VALUE || xr_xir_type_is_array(&ctx->types, type))
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON record field has no admitted value decoder");
     const bool record = xr_xir_type_is_struct(&ctx->types, type);
@@ -129,9 +188,7 @@ static bool source_json_decode_record(SourceContext *ctx, AstNode *node, XrXirTy
     }
     body->recipes[present_jump].instruction.targets[0] = join;
     body->recipes[missing_jump].instruction.targets[0] = join;
-    SourceValue inputs[] = {{.type=XR_XIR_UNIT,.id=present_block}, present,
-        {.type=XR_XIR_UNIT,.id=missing_block}, missing};
-    return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_PHI,.type=optional}, inputs, 4, output);
+    return source_json_decode_phi(ctx, present_block, present, missing_block, missing, output);
 }
 
 static SourceName *source_json_record_match_reader(SourceContext *ctx, AstNode *node, XrXirType error) {

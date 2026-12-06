@@ -122,11 +122,11 @@ static bool nullable_array_kind(XrtValueKind kind) {
     return kind == XRT_VALUE_ARRAY_INLINE || array_backing_kind(kind) != XRT_BACKING_ARRAY_COUNT;
 }
 
-static bool managed_nullable(const XrtValuePlan *plan) {
+static bool managed_nullable(const XrtValuePlan *plan, bool named) {
     while (plan->view.kind == XRT_VALUE_NULLABLE) plan = plan->view.nullable.element;
     XrtValueKind kind = plan->view.kind;
     return kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
-        nullable_array_kind(kind);
+        nullable_array_kind(kind) || (named && (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || plan->view.json_scalar));
 }
 static bool record_map_kind(XrtValueKind kind) {
     return kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
@@ -137,7 +137,8 @@ static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
     if (xrt_value_kind_is_atomic(spec->kind) || xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
     if (spec->kind == XRT_VALUE_NULLABLE) {
         const XrtValuePlan *element = spec->nullable.element;
-        return element->checked_leaf_owners || nullable_array_kind(element->view.kind);
+        return element->checked_leaf_owners || nullable_array_kind(element->view.kind) ||
+            element->view.kind == XRT_VALUE_MAP_STRING_JSON_SCALAR;
     }
     if (xrt_value_kind_has_fields(spec->kind)) {
         for (size_t i = 0; i < spec->field_count; ++i)
@@ -185,7 +186,7 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||
         (named && (kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_STRING ||
             record_map_kind(kind) || class_only_field(&plan->view))) ||
-        (kind == XRT_VALUE_NULLABLE && (managed_nullable(plan) ||
+        (kind == XRT_VALUE_NULLABLE && (managed_nullable(plan, named) ||
             (scalar_optionals ? scalar_optional(plan) : optional_i64(&plan->view))));
 }
 /* The task timeout carrier pairs its owner-free error union with a flag.
