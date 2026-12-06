@@ -296,6 +296,20 @@ XR_FUNC bool xir_json_class_forwarder_signature(const XrXirModule *module, uint3
         !(identity->promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST));
 }
 
+XR_FUNC bool xir_json_class_forwarder_access(const XrXirModule *module, uint32_t caller,
+    uint32_t forwarder) {
+    if (!module || !module->declarations || !module->declarations->modules ||
+        !module->declarations->functions || caller >= module->function_count ||
+        forwarder >= module->function_count) return false;
+    const XrXirDeclarations *declarations = module->declarations;
+    uint32_t requester = declarations->functions[caller].module;
+    const XrXirFunctionIdentity *target = &declarations->functions[forwarder];
+    if (requester >= declarations->module_count || target->module >= declarations->module_count)
+        return false;
+    return requester == target->module || (target->exported && !target->member_access &&
+        xr_xir_module_imports(declarations, requester, target->module));
+}
+
 /* Every queued function carries the same open type binder, error type and
  * declaration module. Visit cycles once and consume the normal compile budget. */
 XR_FUNC XrXirStatus xir_json_class_forwarder_prove(const XrXirCompileContext *context,

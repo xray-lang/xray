@@ -274,7 +274,7 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected, *,
     vm = invoke(work, "vm-and-emit", [args.driver, mode, root, packet, digest, consumer.parent,
                 consumer, generated, "both"], env=env)
     document_modes = ("cold-dynamic", "cold-encode", "cold-generic-encode", "cold-parse",
-                      "cold-require", "cold-generic-path",
+                      "cold-require", "cold-generic-path", "cold-class-forwarder",
                       "cold-edit", "cold-merge", "cold-rest-parse")
     check_native_pair(args, work, generated, binary, vm, expected,
                       document_reader=document_reader or mode in document_modes)
@@ -865,6 +865,50 @@ def run_json_read_controls(args, work):
     run_cold_json_require_path(args, work)
 
 
+def run_json_class_forwarder(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
+    expected = "雪 from class\n3\nParseError.TypeMismatch\n".encode("utf-8")
+    warm = work / "warm-json-class-forwarder"
+    warm.mkdir()
+    shutil.copyfile(fixtures / "provider.xr", warm / "generic-forward.xr")
+    consumer = warm / "consumer.xr"
+    shutil.copyfile(fixtures / "consumer.xr", consumer)
+    binary = warm / ("forwarder.exe" if os.name == "nt" else "forwarder")
+    vm = invoke(warm, "vm", [args.binary, "run", consumer])
+    require(vm == (0, expected, b""), (vm, warm))
+    build_public_json_document(args, warm, consumer, binary)
+    require(invoke(warm, "native", [binary]) == vm, (vm, warm))
+
+    case = work / "cold-json-class-forwarder"
+    root = case / "stdlib"
+    owners = ("json", "prelude")
+    for name in owners:
+        shutil.copytree(args.source_root / "stdlib" / name, root / name)
+    provider = root / "json/generic-forward.xr"
+    shutil.copyfile(fixtures / "provider.xr", provider)
+    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
+    packet, digest = produce_cold_packet(args, case, root, provider,
+                                         mode="cold-produce-class-forwarder", env=env)
+    for name in owners:
+        (root / name).rename(case / f"removed-{name}")
+    namespace = root / "json"
+    namespace.mkdir()
+    consumer = namespace / "consumer.xr"
+    shutil.copyfile(fixtures / "consumer.xr", consumer)
+    require(set(root.rglob("*.xr")) == {consumer}, root)
+    run_cold_pair(args, case / "read", "cold-class-forwarder", root, packet, digest, consumer,
+                  expected, env=env)
+
+    unowned = namespace / "unowned.xr"
+    shutil.copyfile(fixtures / "unowned.xr", unowned)
+    generated = case / "unowned.c"
+    denied = invoke(case, "unowned", [args.driver, "cold-class-forwarder", root, packet, digest,
+                    namespace, unowned, generated, "both"], env=env)
+    require(denied[:2] == (1, b"") and
+            denied[2].rstrip().endswith(b"type argument does not prove the declared constraint") and
+            not generated.exists(), (denied, case))
+
+
 def run_cold_json_derived_class(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class"
     case = work / "cold-json-derived-class"
@@ -1114,6 +1158,7 @@ def main():
         "json_generic_encode": run_json_generic_encode_controls,
         "json_merge": run_json_merge_controls,
         "json_class": run_cold_json_derived_class,
+        "json_class_forwarder": run_json_class_forwarder,
         "json_public": run_json_warm_controls,
         "json_public_parse": run_json_warm_parse_controls,
         "json_public_records": run_json_warm_record_controls,

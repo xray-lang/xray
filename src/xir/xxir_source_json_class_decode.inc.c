@@ -145,16 +145,25 @@ static bool source_json_concrete_schema(SourceContext *ctx, AstNode *node, XrXir
 
 static XrXirStatus source_json_class_argument(SourceContext *ctx, AstNode *node,
     const XrXirProofContext *proof, uint32_t forwarder, XrXirType type) {
-    const XrXirJsonRecordReader owner = {ctx->module, 0, type};
     if (!ctx->json_parse_module || forwarder == ctx->json_parse.caller ||
         ctx->identities[ctx->function].nominal_owner ||
         !xir_json_class_forwarder_signature(proof->module, forwarder) ||
         ctx->functions[forwarder].error_type != ctx->functions[ctx->json_parse.caller].error_type ||
-        ctx->identities[forwarder].module != ctx->module ||
-        !xir_json_record_reader_owns_result(proof->module, &owner)) return XR_XIR_UNSUPPORTED;
+        !xir_json_class_forwarder_access(proof->module, ctx->function, forwarder))
+        return XR_XIR_UNSUPPORTED;
+    const XrXirJsonRecordReader owner = {ctx->identities[forwarder].module, 0, type};
+    if (!xir_json_record_reader_owns_result(proof->module, &owner)) return XR_XIR_UNSUPPORTED;
     /* Source can check constructor eligibility before the ordinary
-     * forwarder's body is complete. Checked admission still requires its
-     * actual parser edge and the declaration module's generated reader. */
+     * forwarder's body is complete. A Checked provider must already carry
+     * the reader in the declaring module. A caller never generates it. */
+    if (owner.module != ctx->module && ctx->bodies[forwarder].checked_library) {
+        const SourceJsonRecordReader *reader = ctx->json_record_readers;
+        for (; reader; reader = reader->next) {
+            if (!source_request_poll(ctx, node)) return ctx->diagnostic.status;
+            if (reader->result == type && reader->module == owner.module) break;
+        }
+        if (!reader) return XR_XIR_UNSUPPORTED;
+    }
     SourceJsonClassSchema *classes = NULL;
     if (!source_json_concrete_schema(ctx, node, type, proof, &classes)) return ctx->diagnostic.status;
     /* Nested constructors do not yet have a complete checked reader proof. */

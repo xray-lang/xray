@@ -201,8 +201,8 @@ XR_FUNC XrXirStatus xir_compile_generic_call_with_reader(const XrXirCompileConte
             from->arguments + first, count};
         status = xr_xir_compile_constraints_prove(remaining, &context, &use);
         if (status == XR_XIR_UNSUPPORTED && construction && count == 1 && call->op == XR_XIR_INVOKE &&
-            call->type == argument && module->declarations &&
-            module->declarations->functions[caller].module == module->declarations->functions[call->immediate].module) {
+            call->type == argument &&
+            xir_json_class_forwarder_access(module, caller, (uint32_t)call->immediate)) {
             status = xir_json_class_reader_prove(remaining, module, construction, argument,
                 (uint32_t)call->immediate, control);
             if (status == XR_XIR_OK) status = xr_xir_compile_type_access(remaining, module, caller, argument);

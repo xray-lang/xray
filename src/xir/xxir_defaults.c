@@ -176,7 +176,7 @@ XR_FUNC XrXirStatus xir_compile_default_call_verify(const XrXirCompileContext *c
     XrXirInstruction call=*op; call.immediate=a->owner;
     s=xr_xir_compile_generic_call(b, m, caller, &call);
     if (s == XR_XIR_UNSUPPORTED && construction && call.type_arguments[1] == 1 &&
-        c->module == f->module) {
+        xir_json_class_forwarder_access(m, caller, a->owner)) {
         /* Generic call verification has already checked the type argument
          * coordinates. The declaration owns both the helper and the reader. */
         XrXirType argument = m->generics[caller].arguments[call.type_arguments[0]];

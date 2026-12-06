@@ -74,6 +74,8 @@ XR_FUNC XrXirStatus xir_json_class_constructor_prove(const XrXirCompileContext *
 /* A closed class can use the exact generic parser chain only through its
  * declaration module's verified reader. */
 XR_FUNC bool xir_json_class_forwarder_signature(const XrXirModule *module, uint32_t forwarder);
+XR_FUNC bool xir_json_class_forwarder_access(const XrXirModule *module, uint32_t caller,
+    uint32_t forwarder);
 XR_FUNC XrXirStatus xir_json_class_forwarder_prove(const XrXirCompileContext *context,
     const XrXirModule *module, const XrXirJsonCodecSite *site, uint32_t forwarder,
     XrCompileRequestControl *control);

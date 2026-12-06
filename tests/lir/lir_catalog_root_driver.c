@@ -288,12 +288,14 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const bool produce_encode = produce_generic_encode || !strcmp(argv[1], "cold-produce-encode");
     const bool produce_parse = !strcmp(argv[1], "cold-produce-parse");
     const bool produce_generic_path = !strcmp(argv[1], "cold-produce-generic-path");
+    const bool produce_class_forwarder = !strcmp(argv[1], "cold-produce-class-forwarder");
     const bool produce_require = !strcmp(argv[1], "cold-produce-require");
     const bool produce_edit = !strcmp(argv[1], "cold-produce-edit");
     const bool produce_merge = !strcmp(argv[1], "cold-produce-merge");
     const bool produce_rest_parse = !strcmp(argv[1], "cold-produce-rest-parse");
-    const bool produce = produce_object || produce_dynamic || produce_encode || produce_parse || produce_generic_path || produce_require || produce_edit || produce_merge || produce_rest_parse ||
-        !strcmp(argv[1], "cold-produce");
+    const bool produce = produce_object || produce_dynamic || produce_encode || produce_parse ||
+        produce_generic_path || produce_class_forwarder || produce_require || produce_edit ||
+        produce_merge || produce_rest_parse || !strcmp(argv[1], "cold-produce");
     const bool format = !strcmp(argv[1], "cold-format");
     const bool object = !strcmp(argv[1], "cold-object");
     const bool dynamic = !strcmp(argv[1], "cold-dynamic");
@@ -302,6 +304,7 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const bool parse = !strcmp(argv[1], "cold-parse");
     const bool generic_path = !strcmp(argv[1], "cold-generic-path");
     const bool parse_family = parse || produce_parse || generic_path || produce_generic_path;
+    const bool class_forwarder = !strcmp(argv[1], "cold-class-forwarder") || produce_class_forwarder;
     const bool require_path = !strcmp(argv[1], "cold-require");
     const bool required_reader = require_path || produce_require;
     const bool edit_path = !strcmp(argv[1], "cold-edit");
@@ -310,8 +313,9 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const bool json_merge = merge_rest || produce_merge;
     const bool rest_parse = !strcmp(argv[1], "cold-rest-parse");
     const bool rest_parser = rest_parse || produce_rest_parse;
-    const bool json = object || dynamic || encode || parse_family || path_editor || json_merge || rest_parser || require_path || produce_object || produce_dynamic ||
-        produce_encode || produce_require;
+    const bool json = object || dynamic || encode || parse_family || path_editor || json_merge ||
+        rest_parser || require_path || produce_object || produce_dynamic || produce_encode ||
+        produce_require || class_forwarder;
     /* The cold parse packet contains only the JSON provider and its dependencies. */
     const CatalogPath *paths = rest_parser ? cold_rest_parse_paths : path_editor ? cold_edit_paths : object || produce_object ? cold_object_paths :
         encode || produce_encode ? cold_encode_paths : parse_family ? parse_paths + 1 : cold_dynamic_paths;
@@ -324,9 +328,17 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
             !(generic_encode || produce_generic_encode) :
         parse_family ? parse_path_count - 1 + (generic_path || produce_generic_path) :
         json ? (required_reader ? dynamic_count : dynamic_count - 1) : 1;
+    CatalogPath forwarder_paths[parse_path_count];
+    if (class_forwarder) {
+        module_count = sizeof(forwarder_paths) / sizeof(*forwarder_paths);
+        memcpy(forwarder_paths, parse_paths + 1, (module_count - 1) * sizeof(*forwarder_paths));
+        forwarder_paths[module_count - 1] = (CatalogPath){"json", "json/generic-forward.xr"};
+        paths = forwarder_paths;
+    }
     const bool map = !strcmp(argv[1], "cold-map");
     const bool reject_map = !strcmp(argv[1], "cold-reject-map");
-    const bool plain = format || object || dynamic || encode || parse || generic_path || require_path || edit_path || merge_rest || rest_parse || map;
+    const bool plain = format || object || dynamic || encode || parse || generic_path || class_forwarder ||
+        require_path || edit_path || merge_rest || rest_parse || map;
     const bool execute = plain || !strcmp(argv[1], "cold-execute");
     const bool reject = !strcmp(argv[1], "cold-reject");
     const bool reject_digest = !strcmp(argv[1], "cold-reject-digest");
