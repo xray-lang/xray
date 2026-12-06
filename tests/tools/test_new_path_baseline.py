@@ -779,7 +779,7 @@ class StringBaselineTests(unittest.TestCase):
         self.assertEqual(flags(link_darwin), [flag for flag in posix_link if flag not in
                                               ("-Wl,--gc-sections", "-Wl,--start-group", "-Wl,--end-group")])
         self.assertEqual(flags(link_linux), [flag for flag in posix_link if flag not in
-                                             ("-Wl,-dead_strip", "-isysroot", "-arch")])
+                                             ("-Wl,-dead_strip", "-Wl,-stack_size,0x800000", "-isysroot", "-arch")])
         self.assertEqual(link_linux[link_linux.index("-Wl,--start-group") + 1], "librt.a")
         # MSVC reads INCLUDE and LIB where the CLI names the same directories.
         for clang in (False, True):
