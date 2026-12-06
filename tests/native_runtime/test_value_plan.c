@@ -1166,6 +1166,37 @@ static void nested_array_aggregate_fields(void) {
     fixture_done(&fixture);
 }
 
+static void matrix_record_sum_owners(Fixture *fixture, XrtValuePlan *matrix, XrtManagedHeader *valid,
+    XrtManagedHeader *wrong) {
+    struct MatrixRecordSum {
+        uint8_t tag;
+        XrtManagedHeader *payload;
+    };
+    const size_t owner_at = 0, payload = offsetof(struct MatrixRecordSum, payload);
+    const XrtValueSlotSpec record_field = {.type=matrix,.name="rows",.name_length=4};
+    XrtValuePlan *record = new_plan(fixture, (XrtValuePlanSpec){.kind=XRT_VALUE_RECORD,
+        .size=sizeof(void *),.alignment=alignof(void *),.owned_offsets=&owner_at,.owned_count=1,
+        .fields=&record_field,.field_count=1});
+    XrtValuePlan *string = reference(fixture, XRT_VALUE_STRING);
+    const XrtValueSlotSpec fields[] = {{.type=string,.offset=payload},{.type=record,.offset=payload}};
+    const XrtValueSumVariantSpec variants[] = {{0,1},{1,1}};
+    XrtValuePlan *sum = new_plan(fixture, (XrtValuePlanSpec){.kind=XRT_VALUE_SUM,
+        .size=sizeof(struct MatrixRecordSum),.alignment=alignof(struct MatrixRecordSum),
+        .dynamic_owners=true,.fields=fields,.field_count=2,.sum={0,1,payload,variants,2}});
+    struct MatrixRecordSum rejected = {1,wrong}, retained = {1,valid}, copied = {0};
+    int32_t wrong_refs = xr_signed_rc_read(&wrong->references);
+    STATUS(xrt_value_copy_empty(sum, &rejected, &copied), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_value_move_empty(sum, &rejected, &copied), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_value_publish(sum, &rejected, fixture->billing), XRT_MANAGED_ARGUMENT);
+    CHECK(!copied.payload && rejected.payload == wrong && xr_signed_rc_read(&wrong->references) == wrong_refs);
+    OK(xrt_value_copy_empty(sum, &retained, &copied));
+    CHECK(copied.tag == 1 && copied.payload == valid);
+    xrt_value_drop(sum, &copied);
+    xrt_value_plan_drop(sum);
+    xrt_value_plan_drop(string);
+    xrt_value_plan_drop(record);
+}
+
 static void nested_matrix_keeps_exact_backing(XrtValueKind kind) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX, true);
@@ -1247,6 +1278,7 @@ static void nested_matrix_keeps_exact_backing(XrtValueKind kind) {
     OK(xrt_value_copy_empty(matrix, &current, &copied));
     CHECK(copied == current);
     xrt_value_drop(matrix, &copied);
+    matrix_record_sum_owners(&fixture, matrix, current, wrong_outer);
     xrt_managed_ops_drop(integers);
     xrt_managed_ops_drop(rows);
     xrt_value_plan_drop(matrix);

@@ -470,8 +470,8 @@ static bool sum_valid(const XrtValuePlanSpec *spec) {
             const XrtValueSlotSpec *slot = &spec->fields[fields + f];
             if (!slot->type || slot->type->class_payload_only || slot->name || slot->name_length || slot->flags) return false;
             const XrtValuePlanSpec *child = &slot->type->view;
-            if (!child->size || !child->alignment ||
-                (slot->type->checked_leaf_owners && !xrt_value_plan_collection_union(spec)) ||
+            if (!child->size || !child->alignment || (slot->type->checked_leaf_owners &&
+                child->kind != XRT_VALUE_RECORD && !xrt_value_plan_collection_union(spec)) ||
                 (child->kind == XRT_VALUE_JSON_CONTAINER && !spec->json_scalar)) return false;
             if (!xrt_value_spec_owner_free(child)) dynamic = true;
             if (child->alignment > alignment) alignment = child->alignment;
@@ -1307,7 +1307,12 @@ static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payl
     XrtValueSumVariantSpec variant = view->sum.variants[tag];
     for (size_t f = 0; f < variant.field_count; ++f) {
         const XrtValueSlotSpec *field = &view->fields[variant.field_begin + f];
-        if (!owner_tags_valid(field->type, payload + field->offset, live)) return false;
+        const XrtValuePlan *child = field->type;
+        const unsigned char *inner = payload + field->offset;
+        if (!owner_tags_valid(child, inner, live)) return false;
+        /* Records retain their checked leaf backings in the selected sum arm. */
+        if (live && child->view.kind == XRT_VALUE_RECORD && child->checked_leaf_owners &&
+            !aggregate_owners_match(child, inner, false)) return false;
     }
     return true;
 }
