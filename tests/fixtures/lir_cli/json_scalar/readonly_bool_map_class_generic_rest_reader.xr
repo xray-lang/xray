@@ -27,3 +27,11 @@ export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) -> J
 export fn readDefault<T: JSON.Decodable>(text: string) -> JSON.WithRest<T> {
     return JSON.parseWithRest<T>(text)
 }
+
+export fn readSubscription(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<Subscription> {
+    return read<Subscription>(text, policy)
+}
+
+export fn readDefaultSubscription(text: string) -> JSON.WithRest<Subscription> {
+    return readDefault<Subscription>(text)
+}
