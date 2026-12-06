@@ -38,6 +38,8 @@
     "test_lir_catalog_json_materialized_nested_array",
     "test_lir_catalog_json_materialized_nested_array_field",
     "test_lir_catalog_json_generic_encode",
+    "test_lir_catalog_json_generic_union_encode",
+    "test_lir_catalog_json_generic_record_encode",
     "test_lir_catalog_json_generic_class_encode",
     "test_lir_catalog_json_write",
     "test_lir_catalog_json_encode",

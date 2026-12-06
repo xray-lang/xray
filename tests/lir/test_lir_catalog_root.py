@@ -1195,18 +1195,37 @@ def run_json_encode_controls(args, work):
     run_cold_json_encoding(args, work)
 
 
+def run_json_generic_value_fixtures(args, work, fixtures, cases):
+    for suffix, name in cases:
+        run_public_json_document(args, work / f"warm{suffix}", name)
+
+    provider = "public_generic_encode_provider.xr"
+    mode = "cold-generic-encode"
+    root, packet, digest, env = stage_json_encoding_providers(
+        args, work, fixtures, (provider,), "cold-produce-generic-encode")
+    directory = root / "json"
+    directory.mkdir()
+    for suffix, name in cases:
+        source = fixtures / f"{name}.xr"
+        consumer = directory / source.name
+        shutil.copyfile(source, consumer)
+        run_cold_pair(args, work / f"cold{suffix}", mode, root, packet, digest, consumer,
+                      source.with_suffix(".out").read_bytes(), env=env)
+        require(set(root.rglob("*.xr")) == {consumer}, root)
+        consumer.rename(work / consumer.name)
+    return root, packet, digest, env
+
+
 def run_json_generic_encode_controls(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
-    run_public_json_document(args, work / "warm", "public_generic_encode")
-    run_public_json_document(args, work / "warm-scalar-arrays", "public_generic_array_encode")
-    run_public_json_document(args, work / "warm-scalar-maps", "public_generic_scalar_map_encode")
-    run_public_json_document(args, work / "warm-rune-tuples", "public_generic_rune_tuple_encode")
-    run_public_json_document(args, work / "warm-scalar-unions", "public_generic_scalar_union_encode")
-    run_public_json_document(args, work / "warm-rune-unions", "public_generic_rune_union_encode")
-    run_public_json_document(args, work / "warm-json-array-union", "public_generic_json_array_union_encode")
-    run_public_json_document(args, work / "warm-typed-array-unions", "public_generic_typed_array_union_encode")
+    cases = (
+        ("", "public_generic_encode"),
+        ("-scalar-arrays", "public_generic_array_encode"),
+        ("-scalar-maps", "public_generic_scalar_map_encode"),
+        ("-nested-i64-arrays", "public_generic_nested_i64_array_encode"),
+    )
+    root, packet, digest, env = run_json_generic_value_fixtures(args, work, fixtures, cases)
     run_public_json_document(args, work / "warm-array-value", "public_generic_array_value")
-    run_public_json_document(args, work / "warm-nested-i64-arrays", "public_generic_nested_i64_array_encode")
     value_only = work / "value-only.xr"
     value_only.write_bytes(
         b"fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
@@ -1217,81 +1236,9 @@ def run_json_generic_encode_controls(args, work):
     inspected = invoke(work, "value-only", [args.binary, "run", value_only])
     require(inspected == (0, b"true\n", b""), inspected)
 
-    root = work / "stdlib"
-    owners = ("json", "prelude")
-    for name in owners:
-        shutil.copytree(args.source_root / "stdlib" / name, root / name)
-    fixture = fixtures / "public_generic_encode.xr"
-    provider = root / "json/public_generic_encode_provider.xr"
-    shutil.copyfile(fixtures / provider.name, provider)
-    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
-    packet, digest = produce_cold_packet(args, work, root, provider, mode="cold-produce-generic-encode", env=env)
-    for name in owners:
-        (root / name).rename(work / f"removed-{name}")
-    consumer = root / "json" / fixture.name
-    consumer.parent.mkdir()
-    shutil.copyfile(fixture, consumer)
-    run_cold_pair(args, work / "cold", "cold-generic-encode", root, packet, digest, consumer,
-                  fixture.with_suffix(".out").read_bytes(), env=env)
-    require(set(root.rglob("*.xr")) == {consumer}, root)
-    consumer.rename(work / fixture.name)
-    fixture = fixtures / "public_generic_array_encode.xr"
-    consumer = root / "json" / fixture.name
-    shutil.copyfile(fixture, consumer)
-    run_cold_pair(args, work / "cold-scalar-arrays", "cold-generic-encode", root, packet, digest, consumer,
-                  fixture.with_suffix(".out").read_bytes(), env=env)
-    require(set(root.rglob("*.xr")) == {consumer}, root)
-    consumer.rename(work / fixture.name)
-    fixture = fixtures / "public_generic_scalar_map_encode.xr"
-    consumer = root / "json" / fixture.name
-    shutil.copyfile(fixture, consumer)
-    run_cold_pair(args, work / "cold-scalar-maps", "cold-generic-encode", root, packet, digest, consumer,
-                  fixture.with_suffix(".out").read_bytes(), env=env)
-    require(set(root.rglob("*.xr")) == {consumer}, root)
-    consumer.rename(work / fixture.name)
-    fixture = fixtures / "public_generic_rune_tuple_encode.xr"
-    consumer = root / "json" / fixture.name
-    shutil.copyfile(fixture, consumer)
-    run_cold_pair(args, work / "cold-rune-tuples", "cold-generic-encode", root, packet, digest, consumer,
-                  fixture.with_suffix(".out").read_bytes(), env=env)
-    require(set(root.rglob("*.xr")) == {consumer}, root)
-    consumer.rename(work / fixture.name)
-    fixture = fixtures / "public_generic_scalar_union_encode.xr"
-    consumer = root / "json" / fixture.name
-    shutil.copyfile(fixture, consumer)
-    run_cold_pair(args, work / "cold-scalar-unions", "cold-generic-encode", root, packet, digest, consumer,
-                  fixture.with_suffix(".out").read_bytes(), env=env)
-    require(set(root.rglob("*.xr")) == {consumer}, root)
-    consumer.rename(work / fixture.name)
-    fixture = fixtures / "public_generic_rune_union_encode.xr"
-    consumer = root / "json" / fixture.name
-    shutil.copyfile(fixture, consumer)
-    run_cold_pair(args, work / "cold-rune-unions", "cold-generic-encode", root, packet, digest, consumer,
-                  fixture.with_suffix(".out").read_bytes(), env=env)
-    require(set(root.rglob("*.xr")) == {consumer}, root)
-    consumer.rename(work / fixture.name)
-    fixture = fixtures / "public_generic_json_array_union_encode.xr"
-    consumer = root / "json" / fixture.name
-    shutil.copyfile(fixture, consumer)
-    run_cold_pair(args, work / "cold-json-array-union", "cold-generic-encode", root, packet, digest, consumer,
-                  fixture.with_suffix(".out").read_bytes(), env=env)
-    require(set(root.rglob("*.xr")) == {consumer}, root)
-    consumer.rename(work / fixture.name)
-    fixture = fixtures / "public_generic_typed_array_union_encode.xr"
-    consumer = root / "json" / fixture.name
-    shutil.copyfile(fixture, consumer)
-    run_cold_pair(args, work / "cold-typed-array-unions", "cold-generic-encode", root, packet, digest, consumer,
-                  fixture.with_suffix(".out").read_bytes(), env=env)
-    require(set(root.rglob("*.xr")) == {consumer}, root)
-    consumer.rename(work / fixture.name)
-    fixture = fixtures / "public_generic_nested_i64_array_encode.xr"
-    consumer = root / "json" / fixture.name
-    shutil.copyfile(fixture, consumer)
-    run_cold_pair(args, work / "cold-nested-i64-arrays", "cold-generic-encode", root, packet, digest, consumer,
-                  fixture.with_suffix(".out").read_bytes(), env=env)
-    require(set(root.rglob("*.xr")) == {consumer}, root)
-
-    shutil.copyfile(fixtures / provider.name, work / provider.name)
+    consumer_directory = root / "json"
+    provider = "public_generic_encode_provider.xr"
+    shutil.copyfile(fixtures / provider, work / provider)
     unsupported = {
         "map": b"print(box(values))\n",
         "tuple-field": b"print(box(('x', values)))\n",
@@ -1309,7 +1256,7 @@ def run_json_generic_encode_controls(args, work):
         warm_source.write_bytes(source)
         warm = invoke(work, f"{name}-warm", [args.binary, "run", warm_source])
         require(warm[:2] == (1, b"") and b"source specialization failed (11)" in warm[2], warm)
-        cold_source = consumer.parent / warm_source.name
+        cold_source = consumer_directory / warm_source.name
         cold_source.write_bytes(source)
         generated = work / f"{name}.c"
         cold = invoke(work, f"{name}-cold", [args.driver, "cold-generic-encode", root, packet, digest,
@@ -1329,7 +1276,7 @@ def run_json_generic_encode_controls(args, work):
                               b"type argument does not prove the declared constraint"),
     }
     for name, (source, message) in sources.items():
-        denied = consumer.parent / f"{name}.xr"
+        denied = consumer_directory / f"{name}.xr"
         denied.write_bytes(source)
         generated = work / f"{name}.c"
         cold = invoke(work, f"{name}-cold", [args.driver, "cold-generic-encode", root,
@@ -1344,7 +1291,19 @@ def run_json_generic_encode_controls(args, work):
         b'const row: Array<string> = ["closed"]\nprint(invalid(Report{rows: [row]}))\n')
     rejected = invoke(work, "composite", [args.binary, "run", denied])
     require(rejected[:2] == (1, b"") and b"source specialization failed (11)" in rejected[2], rejected)
-    run_json_generic_record_encoding(args, work / "named-records", fixtures)
+
+
+
+def run_json_generic_union_encode(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    cases = (
+        ("-rune-tuples", "public_generic_rune_tuple_encode"),
+        ("-scalar-unions", "public_generic_scalar_union_encode"),
+        ("-rune-unions", "public_generic_rune_union_encode"),
+        ("-json-array-union", "public_generic_json_array_union_encode"),
+        ("-typed-array-unions", "public_generic_typed_array_union_encode"),
+    )
+    run_json_generic_value_fixtures(args, work, fixtures, cases)
 
 
 def stage_json_encoding_providers(args, work, fixtures, providers, mode):
@@ -1362,8 +1321,9 @@ def stage_json_encoding_providers(args, work, fixtures, providers, mode):
     return root, packet, digest, env
 
 
-def run_json_generic_record_encoding(args, work, fixtures):
+def run_json_generic_record_encoding(args, work):
     work.mkdir()
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     name = "public_generic_record_encode"
     nullable = "public_generic_nullable_encode"
     array = "public_generic_record_array_encode"
@@ -1673,6 +1633,8 @@ def main():
         "json_write": run_json_write_controls,
         "json_encode": run_json_encode_controls,
         "json_generic_encode": run_json_generic_encode_controls,
+        "json_generic_union_encode": run_json_generic_union_encode,
+        "json_generic_record_encode": run_json_generic_record_encoding,
         "json_generic_class_encode": run_json_generic_class_encoding,
         "json_merge": run_json_merge_controls,
         "json_generic_merge": run_json_generic_merge_controls,
