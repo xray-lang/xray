@@ -44,13 +44,9 @@ static void resolve_request_drop(XrtResolveRequest *request) {
  * count and its wake under the same core hold. */
 static void resolve_terminal(XrtResolveRequest *request, XrtResolveState state, bool wake) {
     XrtScheduler *s = request->scheduler;
-    XR_CHECK(xrt_core_lock_held(s->core) && request->state == RESOLVE_PENDING &&
-        s->core->resolver_pending, "the DNS waiter is retired exactly once under the core hold");
-    XrtTaskPark park = request->park;
-    request->park = (XrtTaskPark){0};
+    XR_CHECK(request->state == RESOLVE_PENDING, "a DNS registration retires once");
     request->state = state;
-    --s->core->resolver_pending;
-    if (wake) xrt_sched_unpark(s, park);
+    external_wait_end(s, &request->park, wake);
 }
 
 static void *resolve_worker(void *context) {
@@ -159,7 +155,6 @@ static void resolve_service_join(XrtScheduler *s) {
     XrtResolveService *service = s->core->resolver;
     if (!service) return;
     XR_CHECK(xr_thread_join(service->thread, NULL) == 0, "retire DNS before its execution");
-    XR_CHECK(!s->core->resolver_pending, "DNS registrations retire before their core");
     s->core->resolver = NULL;
     xr_cond_destroy(&service->wake);
     xr_mutex_destroy(&service->lock);
@@ -222,7 +217,7 @@ static XrtManagedStatus resolve_submit(XrtScheduler *s, const XrtStringBacking *
     }
     /* The park and pending-progress mark precede publication. */
     *wait = (XrtResolveWait){.request=request,.ready=XRT_TASK_PARKED};
-    ++s->core->resolver_pending;
+    ++s->core->external_waits;
     atomic_store_explicit(&request->references, 2u, memory_order_relaxed);
     xr_mutex_lock(&service->lock);
     if (service->last) service->last->next = request;

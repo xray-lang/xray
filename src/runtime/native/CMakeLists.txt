@@ -57,6 +57,7 @@ else()
     target_link_libraries(xray_native_runtime PRIVATE Threads::Threads m)
     target_link_libraries(xray_native_runtime_objects PRIVATE Threads::Threads)
     target_compile_definitions(xray_native_runtime_objects PRIVATE _POSIX_C_SOURCE=200809L)
+    target_sources(xray_native_runtime_objects PRIVATE "${PROJECT_SOURCE_DIR}/src/os/os_net_connect.c")
     if(APPLE)
         # The process provider resolves the executable path through this helper.
         target_sources(xray_native_runtime_objects PRIVATE "${PROJECT_SOURCE_DIR}/src/base/xfileio.c")

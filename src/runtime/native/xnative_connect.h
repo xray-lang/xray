@@ -1,0 +1,33 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * Copyright (c) 2026 Xinglei Xu <xuxinglei@gmail.com>
+ * Licensed under the MIT License
+ */
+#ifndef XRAY_NATIVE_CONNECT_H
+#define XRAY_NATIVE_CONNECT_H
+
+#include "os/os_net_connect.h"
+#include "xray_native_managed_root.h"
+#include "xray_native_task.h"
+
+struct XrtConnectRequest;
+struct XrtStringBacking;
+typedef struct XrtConnectWait {
+    struct XrtConnectRequest *request;
+    XrtTaskHandle ready;
+    XrtManagedFrame *frame;
+    size_t slot;
+    XrtManagedHeader *payload;
+} XrtConnectWait;
+
+/* A pending wait exclusively owns one prepared but unpublished receiver slot.
+ * The frame outlives the wait. Finish requires the active receiving root,
+ * and drop consumes the slot. The provider owns the socket until transfer. */
+XR_FUNC XrtManagedStatus xrt_native_connect_begin(const struct XrtStringBacking *, int64_t port,
+    int64_t deadline_ms, XrtConnectWait *, XrtManagedFrame *, size_t slot, XrOsConnectStatus *);
+XR_FUNC XrtManagedStatus xrt_native_connect_finish(XrtConnectWait *, XrOsConnectStatus *);
+XR_FUNC void xrt_native_connect_drop(XrtConnectWait *);
+/* A native use of a held socket owner may borrow its descriptor synchronously. */
+XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *, xr_socket_t *descriptor);
+
+#endif

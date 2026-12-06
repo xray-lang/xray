@@ -1,0 +1,265 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * Copyright (c) 2026 Xinglei Xu <xuxinglei@gmail.com>
+ * Licensed under the MIT License
+ */
+#include "os/os_file_metadata.h"
+#include "os/os_net.h"
+#include "os/os_thread.h"
+#include "os/os_time.h"
+#include "runtime/native/xnative_connect.h"
+#include "runtime/native/xnative_execution.h"
+#include "runtime/native/xnative_task_record.h"
+#include "runtime/native/xnative_values.h"
+#include "xray_native_values.h"
+#include <stdio.h>
+#include <stdlib.h>
+
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
+
+enum { CONNECT_BATCH = 12 };
+typedef enum ConnectMode { ACCEPT, REFUSE, DEADLINE, CANCEL } ConnectMode;
+typedef struct Probe {
+    xr_mutex_t lock;
+    xr_cond_t changed;
+    XrtManagedRoot *root;
+    XrtManagedFrame *frame;
+    XrtTaskHandle child, peer;
+    XrtConnectWait wait;
+    struct Probe *batch_gate;
+    unsigned submitted;
+    ConnectMode mode;
+    uint16_t port;
+    uint64_t deadline;
+    int listener, provider_fd;
+    bool entered, released, retired;
+} Probe;
+
+static _Atomic(Probe *) gated;
+XR_FUNC XrOsConnectStatus xr_test_os_connect_open(const char *, uint16_t, xr_socket_t *);
+
+/* Only delay the genuine OS call. The runtime owns the request, cancellation,
+ * polling, and final closure, including when connect has already returned. */
+XR_FUNC XrOsConnectStatus xr_os_connect_open(const char *literal, uint16_t port, xr_socket_t *descriptor) {
+    Probe *probe = atomic_load_explicit(&gated, memory_order_acquire);
+    if (!probe) return xr_test_os_connect_open(literal, port, descriptor);
+    CHECK(!xrt_execution_tasks());
+    if (probe->mode != DEADLINE) {
+        xr_mutex_lock(&probe->lock);
+        probe->entered = true;
+        xr_cond_broadcast(&probe->changed);
+        while (!probe->released)
+            CHECK(xr_cond_wait_for_ns(&probe->changed, &probe->lock, UINT64_C(10000000000)));
+        xr_mutex_unlock(&probe->lock);
+    } else {
+        CHECK(probe->mode == DEADLINE);
+        while (xr_time_monotonic_ms() < probe->deadline) xr_thread_sleep_ms(1);
+    }
+    XrOsConnectStatus status = xr_test_os_connect_open(literal, port, descriptor);
+    CHECK(status == XR_OS_CONNECT_OK || status == XR_OS_CONNECT_PENDING);
+    if (probe->mode != ACCEPT) probe->provider_fd = *descriptor;
+    return status;
+}
+
+static int listener(uint16_t *port) {
+    int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    CHECK(fd >= 0);
+    struct sockaddr_in address = {.sin_family=AF_INET,.sin_addr.s_addr=htonl(INADDR_LOOPBACK)};
+    CHECK(bind(fd, (const struct sockaddr *)&address, sizeof(address)) == 0);
+    CHECK(listen(fd, CONNECT_BATCH) == 0);
+    socklen_t size = sizeof(address);
+    CHECK(getsockname(fd, (struct sockaddr *)&address, &size) == 0);
+    *port = ntohs(address.sin_port);
+    return fd;
+}
+
+static XrtTaskStep cancel_connect(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    Probe *probe = context;
+    CHECK(!count && xrt_park_phase(atomic_load_explicit(&probe->child->park, memory_order_acquire)) ==
+        XRT_PARK_PARKED);
+    xr_mutex_lock(&probe->lock);
+    while (!probe->entered)
+        CHECK(xr_cond_wait_for_ns(&probe->changed, &probe->lock, UINT64_C(10000000000)));
+    xr_mutex_unlock(&probe->lock);
+    CHECK(xrt_sched_cancel(xrt_execution_tasks(), probe->child, 1) == XRT_MANAGED_OK);
+    return (XrtTaskStep){0};
+}
+
+static void drop_receiver(void *context) {
+    Probe *probe = context;
+    xrt_native_connect_drop(&probe->wait);
+    CHECK(xrt_managed_frame_leave(probe->root, probe->frame) == XRT_MANAGED_OK);
+    probe->frame = NULL;
+}
+
+static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
+    Probe *probe = context;
+    XrtManagedHeader *owner = NULL;
+    if (probe->mode == CANCEL) {
+        CHECK(ready.kind == XRT_TASK_CANCELLED && probe->wait.request);
+        return (XrtTaskStep){.result=ready};
+    }
+    CHECK(ready.kind == XRT_TASK_VALUE);
+    XrOsConnectStatus status;
+    XrtBillingOwner *billing = xrt_execution_tasks()->billing;
+    if (!probe->batch_gate) xrt_billing_owner_fail_after(billing, 0);
+    CHECK(xrt_native_connect_finish(&probe->wait, &status) == XRT_MANAGED_OK);
+    if (!probe->batch_gate) xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    CHECK(xrt_managed_slot_borrow(probe->frame, 1, &owner) == XRT_MANAGED_OK);
+    if (probe->mode == ACCEPT) {
+        xr_socket_t fd = XR_INVALID_SOCKET;
+        CHECK(status == XR_OS_CONNECT_OK && xrt_connect_socket_borrow(owner, &fd));
+        if (probe->batch_gate) {
+            struct sockaddr_in address = {0};
+            socklen_t size = sizeof(address);
+            CHECK(getpeername(fd, (struct sockaddr *)&address, &size) == 0 &&
+                address.sin_family == AF_INET && ntohs(address.sin_port) == probe->port);
+        } else {
+            int peer = accept(probe->listener, NULL, NULL);
+            CHECK(peer >= 0 && send(fd, "c", 1, 0) == 1);
+            char byte = 0;
+            CHECK(recv(peer, &byte, 1, 0) == 1 && byte == 'c');
+            xr_os_connect_close(&peer);
+        }
+        CHECK(xrt_managed_retain(owner));
+        XrtManagedHeader *alias = owner;
+        CHECK(xrt_managed_slot_adopt(probe->frame, 2, &alias) == XRT_MANAGED_OK && !alias);
+        CHECK(xrt_managed_slot_drop(probe->frame, 1) == XRT_MANAGED_OK && fcntl(fd, F_GETFD) >= 0);
+        CHECK(xrt_managed_slot_drop(probe->frame, 2) == XRT_MANAGED_OK);
+        CHECK(fcntl(fd, F_GETFD) == -1 && errno == EBADF);
+    } else {
+        CHECK(!owner && status == (probe->mode == REFUSE ? XR_OS_CONNECT_REFUSED : XR_OS_CONNECT_TIMEOUT));
+    }
+    return (XrtTaskStep){0};
+}
+
+static XrtTaskStep begin_connect(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    Probe *probe = context;
+    CHECK(!count);
+    probe->root = xrt_native_managed_root(1);
+    CHECK(xrt_managed_frame_enter(probe->root, 3, &probe->frame) == XRT_MANAGED_OK);
+    xrt_native_string_create(probe->frame, 0, "127.0.0.1", sizeof("127.0.0.1") - 1, 1);
+    XrtManagedHeader *address = NULL;
+    CHECK(xrt_managed_slot_borrow(probe->frame, 0, &address) == XRT_MANAGED_OK && address);
+    probe->deadline = xr_time_monotonic_ms() + (probe->mode == DEADLINE ? 250u : 3000u);
+    XrOsConnectStatus status;
+    if (probe->mode == ACCEPT && !probe->batch_gate) {
+        XrtBillingOwner *billing = NULL;
+        CHECK(xrt_native_values_prepare(xrt_value_root_active(), &billing) == XRT_MANAGED_OK);
+        xrt_billing_owner_fail_after(billing, 0);
+        CHECK(xrt_native_connect_begin((const XrtStringBacking *)address, probe->port,
+            (int64_t)probe->deadline, &probe->wait, probe->frame, 1, &status) == XRT_MANAGED_OOM &&
+            !probe->wait.request);
+        xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    }
+    CHECK(xrt_native_connect_begin((const XrtStringBacking *)address, probe->port,
+        (int64_t)probe->deadline, &probe->wait, probe->frame, 1, &status) == XRT_MANAGED_OK);
+    CHECK(status == XR_OS_CONNECT_PENDING && probe->wait.ready == XRT_TASK_PARKED);
+    if (probe->batch_gate) {
+        Probe *gate = probe->batch_gate;
+        xr_mutex_lock(&gate->lock);
+        if (++gate->submitted == CONNECT_BATCH) {
+            gate->released = true;
+            xr_cond_broadcast(&gate->changed);
+        }
+        xr_mutex_unlock(&gate->lock);
+    }
+    if (probe->mode == CANCEL)
+        CHECK(xrt_sched_spawn(xrt_execution_tasks(), cancel_connect, probe, 0, NULL, 0, &probe->peer) ==
+            XRT_MANAGED_OK);
+    return (XrtTaskStep){.wait_for=probe->wait.ready,.resume=finish_connect,.frame=probe,
+        .drop_frame=drop_receiver,.wait_source=1};
+}
+
+static void connect_run(void *context) {
+    Probe *probe = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 1;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_spawn(s, begin_connect, probe, 0, NULL, 0, &probe->child) == XRT_MANAGED_OK);
+    XrtTaskResult ready;
+    CHECK(xrt_sched_await(s, probe->child, &ready) == XRT_MANAGED_OK && !probe->frame &&
+        !probe->wait.request);
+    CHECK(ready.kind == (probe->mode == CANCEL ? XRT_TASK_CANCELLED : XRT_TASK_VALUE));
+    CHECK(xrt_sched_release(s, probe->child) == XRT_MANAGED_OK);
+    if (probe->mode == CANCEL) {
+        CHECK(xrt_sched_release(s, probe->peer) == XRT_MANAGED_OK);
+        xr_mutex_lock(&probe->lock);
+        CHECK(probe->entered && !probe->released);
+        probe->released = true;
+        xr_cond_broadcast(&probe->changed);
+        xr_mutex_unlock(&probe->lock);
+    }
+}
+
+/* Gate the first provider call until the same execution has enrolled
+ * every independent waiter, then let the real socket readiness drive them. */
+static void connect_batch(void *context) {
+    Probe *probes = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 1;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    for (size_t i = 0; i < CONNECT_BATCH; ++i)
+        CHECK(xrt_sched_spawn(s, begin_connect, &probes[i], 0, NULL, 0, &probes[i].child) ==
+            XRT_MANAGED_OK);
+    for (size_t i = 0; i < CONNECT_BATCH; ++i) {
+        Probe *probe = &probes[i];
+        XrtTaskResult ready;
+        CHECK(xrt_sched_await(s, probe->child, &ready) == XRT_MANAGED_OK && ready.kind == XRT_TASK_VALUE);
+        CHECK(!probe->frame && !probe->wait.request);
+        CHECK(xrt_sched_release(s, probe->child) == XRT_MANAGED_OK);
+    }
+    CHECK(probes[0].batch_gate->submitted == CONNECT_BATCH);
+}
+
+static void connect_retired(void *context) {
+    Probe *probe = context;
+    CHECK(!xrt_execution_tasks()->core);
+    if (probe->mode == CANCEL || probe->mode == DEADLINE)
+        CHECK(probe->provider_fd >= 0 && fcntl(probe->provider_fd, F_GETFD) == -1 && errno == EBADF);
+    probe->retired = true;
+}
+
+int main(void) {
+    XrtSourceLocation source={.path="connect",.path_length=7,.line=1,.column=1};
+    XrtLocationOwner *locations = NULL;
+    CHECK(xrt_locations_create(&source, 1, &locations) == XRT_LOCATION_OK);
+    const ConnectMode modes[] = {ACCEPT, REFUSE, DEADLINE, CANCEL};
+    for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
+        Probe probe = {.mode=modes[i],.provider_fd=-1};
+        probe.listener = listener(&probe.port);
+        if (probe.mode == REFUSE) xr_os_connect_close(&probe.listener);
+        xr_mutex_init(&probe.lock);
+        xr_cond_init(&probe.changed);
+        if (probe.mode == CANCEL || probe.mode == DEADLINE)
+            atomic_store_explicit(&gated, &probe, memory_order_release);
+        XrtTestRetirementHook retirement = {.retiring=connect_retired,.context=&probe};
+        XrtValueRoot values = {0};
+        XrtExecutionFailure failure = {0};
+        CHECK(xrt_run_embedded_test_action(locations, &failure, connect_run, &probe, &values,
+            xr_os_io_file_metadata_close, &retirement, NULL) == XRT_EXECUTION_COMPLETED);
+        CHECK(probe.retired && xrt_value_root_empty(&values));
+        atomic_store_explicit(&gated, NULL, memory_order_release);
+        xr_cond_destroy(&probe.changed);
+        xr_mutex_destroy(&probe.lock);
+        xr_os_connect_close(&probe.listener);
+    }
+    Probe gate = {0}, probes[CONNECT_BATCH] = {0};
+    gate.listener = listener(&gate.port);
+    xr_mutex_init(&gate.lock);
+    xr_cond_init(&gate.changed);
+    for (size_t i = 0; i < CONNECT_BATCH; ++i)
+        probes[i] = (Probe){.batch_gate=&gate,.listener=gate.listener,.port=gate.port};
+    atomic_store_explicit(&gated, &gate, memory_order_release);
+    XrtValueRoot values = {0};
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_run_embedded_owned(locations, &failure, connect_batch, probes, &values) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_value_root_empty(&values) && gate.entered);
+    atomic_store_explicit(&gated, NULL, memory_order_release);
+    xr_cond_destroy(&gate.changed);
+    xr_mutex_destroy(&gate.lock);
+    xr_os_connect_close(&gate.listener);
+    xrt_locations_release(locations);
+}
