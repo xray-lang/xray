@@ -53,6 +53,8 @@ XRAY_API void *xrt_native_generator_frame_allocate(size_t size, uint32_t source_
 XRAY_API void xrt_native_generator_frame_free(void *frame);
 XRAY_API void xrt_native_generator_i64_new(struct XrtManagedFrame *frame, size_t slot, XrtGeneratorStart start,
     const int64_t *arguments, uint32_t count, uint32_t source_id);
+XRAY_API void xrt_native_generator_arguments_new(struct XrtManagedFrame *frame, size_t slot,
+    XrtNativeTaskOwnedStart start, const XrtTaskArgument *arguments, uint32_t count, uint32_t source_id);
 
 #ifdef __cplusplus
 }

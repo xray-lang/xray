@@ -1,4 +1,4 @@
-// A managed value live across a yield is outside this slice.
+// The same String remains alive across a yield.
 fn labelled(n: i64) -> Iterator<i64> {
     var label = "item " + string(n)
     yield n

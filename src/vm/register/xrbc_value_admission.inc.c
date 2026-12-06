@@ -235,7 +235,7 @@ static bool rbc_value_inline(const XrRbcModule *module,const XrRbcValueCode *cod
     if (type->dynamic_owners) return rbc_value_dynamic(code,home,type,destination);
     return (xrt_value_kind_has_fields(type->kind) || type->kind==XRT_VALUE_NULLABLE ||
         xrt_value_kind_is_atomic(type->kind) || type->kind==XRT_VALUE_PANIC_INFO || type->kind==XRT_VALUE_ERASED_ERROR ||
-        type->kind==XRT_VALUE_ITERATOR_I64 || type->kind==XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(type->kind) || type->kind==XRT_VALUE_SUM) && home->size==type->size &&
+        xrt_value_kind_is_iterator(type->kind) || type->kind==XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(type->kind) || type->kind==XRT_VALUE_SUM) && home->size==type->size &&
         !type->dynamic_owners && home->owner_count==type->owned_count && (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
             (!home->owner_count || (home->temporary_offset!=SIZE_MAX && home->temporary_first_owner<code->homes->frame.slot_count))));
 }
@@ -269,8 +269,6 @@ static bool rbc_task_spawn_handles_valid(const XrRbcModule *module, const XrRbcV
         rbc_value_scalar(caller, function, a.result, worker->unit_result ? XR_RBC_TASK_UNIT : XR_RBC_TASK_I64);
 }
 
-/* A generator binds scalar words only, one for each of its formals; its
- * body keeps every managed value inside one step between yields. */
 /* A stream's sources are borrowed: produce's Iterator after its capacity,
  * merge's receivers in the argument span. The Receiver is result's own. */
 static bool rbc_stream_valid(const XrRbcModule *module, const XrRbcValueCode *code,
@@ -294,19 +292,26 @@ static bool rbc_generator_new_valid(const XrRbcModule *module, const XrRbcValueC
     if (a.index >= module->function_count || !xr_rbc_module_code_owner(module) || a.source || a.other || a.window ||
         a.count > XRT_GENERATOR_ARGUMENTS || (a.count && !caller->arguments) ||
         a.first > caller->argument_count || a.count > caller->argument_count - a.first ||
-        rbc_value_kind(module,caller,a.result) != XRT_VALUE_ITERATOR_I64 || !rbc_value_inline(module,caller,a.result,true))
+        !rbc_value_inline(module,caller,a.result,true))
         return false;
     const XrRbcFunction *body = &module->functions[a.index];
     const XrRbcValueCode *callee = xr_rbc_module_value_code(module, a.index);
-    if (!body->generator || !callee || !body->unit_result || body->parameter_count != a.count ||
+    XrtValueKind iterator = rbc_value_kind(module, caller, a.result);
+    if (!xrt_value_kind_is_iterator(iterator) ||
+        body->generator_element != (iterator == XRT_VALUE_ITERATOR_RUNE ? XRT_VALUE_RUNE : XRT_VALUE_I64) ||
+        !callee || !body->unit_result || body->parameter_count != a.count ||
         body->parameter_count > body->register_count || callee->parameter_count != a.count ||
         (a.count && !callee->parameters) || callee->error_type || body->callable || body->capture_count ||
         body->state_capture || body->cleanup_only || body->spill_parameter_count ||
         body->aggregate_parameter_count || body->aggregate_result_type) return false;
     const uint32_t *args = rbc_value_arguments(caller, a);
-    for (uint32_t p = 0; p < a.count; ++p)
-        if (!rbc_value_scalar(callee, body, callee->parameters[p], XR_RBC_BITS) ||
+    for (uint32_t p = 0; p < a.count; ++p) {
+        uint32_t formal = callee->parameters[p];
+        if (rbc_value_string(module, callee, formal, false)) {
+            if (!rbc_value_string_borrow_operand(module, caller, args[p])) return false;
+        } else if (!rbc_value_scalar(callee, body, formal, XR_RBC_BITS) ||
             !rbc_value_scalar(caller, function, args[p], XR_RBC_BITS)) return false;
+    }
     return true;
 }
 
@@ -328,7 +333,7 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
         a.first > caller->argument_count || a.count > caller->argument_count - a.first) return false;
     const XrRbcFunction *worker = &module->functions[a.index];
     const XrRbcValueCode *callee = xr_rbc_module_value_code(module, a.index);
-    if (worker->parameter_count > worker->register_count || worker->generator) return false;
+    if (worker->parameter_count > worker->register_count || worker->generator_element) return false;
     uint32_t logical = rbc_worker_arguments(worker);
     uint32_t hidden = worker->parameter_count - logical;
     if (!callee) return rbc_task_spawn_handles_valid(module, caller, function, worker, a, logical, hidden);
@@ -1185,14 +1190,14 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return rbc_stream_valid(module, code, function, a);
     case XR_RBC_VALUE_GENERATOR_YIELD:
         /* The yield parks the body's own private stack, never a caller's. */
-        return function->generator && !a.index && !a.other && !a.window &&
+        return function->generator_element && !a.index && !a.other && !a.window &&
             rbc_value_scalar(code,function,a.source,XR_RBC_BITS) && rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
     case XR_RBC_VALUE_ITERATOR_HAS_NEXT: case XR_RBC_VALUE_ITERATOR_NEXT: case XR_RBC_VALUE_ITERATOR_CLOSE:
-        return !a.index && !a.other && !a.window && rbc_value_kind(module,code,a.source) == XRT_VALUE_ITERATOR_I64 &&
+        return !a.index && !a.other && !a.window && xrt_value_kind_is_iterator(rbc_value_kind(module,code,a.source)) &&
             rbc_value_inline(module,code,a.source,false) &&
             (a.operation == XR_RBC_VALUE_ITERATOR_CLOSE ? !a.result : rbc_value_scalar(code,function,a.result,XR_RBC_BITS));
     case XR_RBC_VALUE_ITERATOR_NTH:
-        return !a.index && rbc_value_kind(module,code,a.source) == XRT_VALUE_ITERATOR_I64 &&
+        return !a.index && xrt_value_kind_is_iterator(rbc_value_kind(module,code,a.source)) &&
             rbc_value_inline(module,code,a.source,false) && rbc_value_scalar(code,function,a.other,XR_RBC_BITS) &&
             rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
     case XR_RBC_VALUE_RUNE_CHECK: case XR_RBC_VALUE_RUNE_WHITESPACE:
@@ -1519,7 +1524,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         const XrRbcValueCode *callee = xr_rbc_module_value_code(module,a.index);
         const XrRbcFunction *target=&module->functions[a.index];
         bool invoke=a.operation==XR_RBC_VALUE_INVOKE;
-        if (invoke != (callee && callee->error_type!=0) || target->generator) return false;
+        if (invoke != (callee && callee->error_type!=0) || target->generator_element) return false;
         /* Only a receiving value code places formals by location, including
          * spill parameters; a bare register window holds no spill parameter. */
         if ((target->spill_parameter_count && !callee) ||

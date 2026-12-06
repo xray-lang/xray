@@ -3,6 +3,7 @@
   "consumer_panic": {"exit": 1, "stdout": "5\nresumed 0\n10\nresumed 1\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
   "early_exit": {"exit": 0, "stdout": "take 0\nafter 0\ntake 1\nafter 1\nafter 0\nafter 1\nafter 2\nafter 3\n4\nafter 0\nafter 1\nafter 2\nafter 3\nafter 4\nafter 5\nafter 6\nafter 7\nafter 8\nafter 9\nfinished\n-1\n", "stderr": ""},
   "exhausted": {"exit": 1, "stdout": "7\nfalse\n", "stderr": "[Uncaught Panic] E0432: Iterator.next() on an exhausted iterator: every next() must follow a hasNext() that returned true\n"},
+  "held_owner": {"exit": 0, "stdout": "1\nitem 1\n", "stderr": ""},
   "lazy_order": {"exit": 0, "stdout": "created\nstart\nproduce 0\ntrue\ntrue\n0\nproduce 1\n10\nend\nfalse\nfalse\n", "stderr": ""},
   "nth_cached": {"exit": 0, "stdout": "yield 0\ntrue\nyield 1\nyield 2\n20\nyield 3\n30\nyield 4\n40\nfalse\n", "stderr": ""},
   "nth_exhausted": {"exit": 1, "stdout": "1\n2\n", "stderr": "[Uncaught Panic] E0432: Iterator.nth(index) ran past the end: the iterator was exhausted before reaching index\n"},
@@ -12,12 +13,13 @@
   "producer_panic": {"exit": 1, "stdout": "5\n10\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
   "refuse_cleanup": {"lowering_error": ":2:4: generator body that registers cleanup is not supported by LIR lowering yet"},
   "refuse_go": {"lowering_error": ":6:4: generator body that starts a task is not supported by LIR lowering yet"},
-  "refuse_held_owner": {"lowering_error": ":2:4: generator holding a managed value across yield is not supported by LIR lowering yet"},
   "refuse_iterator_write": {"lowering_error": ":7:1: escaping or writable module Iterator cell is not supported by LIR lowering yet"},
   "refuse_module_state": {"lowering_error": ":4:4: generator body that reads module state is not supported by LIR lowering yet"},
   "refuse_nested_pull": {"lowering_error": ":6:4: generator body that registers cleanup is not supported by LIR lowering yet"},
-  "refuse_string_param": {"lowering_error": ":2:4: generator parameter other than i64 or bool is not supported by LIR lowering yet"},
   "refuse_wait": {"lowering_error": ":4:4: generator body that calls a function that may suspend is not supported by LIR lowering yet"},
+  "string_param": {"exit": 0, "stdout": "abc42\n1\nreplaced\nabc42\n2\nfalse\n", "stderr": ""},
+  "string_runes": {"exit": 0, "stdout": "true\ntrue\n雪\n0\n128512\nΩ\nfalse\nfalse\nnew\nfalse\n你\n", "stderr": ""},
+  "string_runes_exhausted": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0432: Iterator.nth(index) ran past the end: the iterator was exhausted before reaching index\n"},
   "task_consumer": {"exit": 0, "stdout": "14\n30\n", "stderr": ""},
   "unstarted": {"exit": 0, "stdout": "made\nkept\n", "stderr": ""}
 }
