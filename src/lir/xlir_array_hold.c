@@ -230,11 +230,16 @@ static void hold_block(Hold *c, uint32_t block) {
             for (uint32_t p = 0; p < offset; ++p) c->implicit[target.parameters[p]] = 1;
             for (uint32_t a = 0; a < v.edges[e].argument_count; ++a) {
                 uint32_t value = v.edges[e].arguments[a];
-                c->explicit[target.parameters[offset + a]] = 1;
-                hold_union(c, value, target.parameters[offset + a]);
+                uint32_t parameter = target.parameters[offset + a];
+                c->explicit[parameter] = 1;
+                hold_union(c, value, parameter);
                 if (v.op != XR_LIR_INVOKE || !c->parent[value]) continue;
-                // A checked call needs a plain operand, and there is no instruction after it
-                // to restore a hold before this same owner reaches the continuation.
+                /* The typed receiver transfers the Array owner without its separate view. */
+                if (!c->text[value]) {
+                    c->plain[hold_find(c, value)] = 1;
+                    continue;
+                }
+                /* A String passed to the call cannot restore its hold before the receiver. */
                 for (uint32_t operand = 0; operand < v.operand_count; ++operand) {
                     if (v.operands[operand] != value) continue;
                     c->plain[hold_find(c, value)] = 1;
