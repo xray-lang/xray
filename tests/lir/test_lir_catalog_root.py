@@ -1151,6 +1151,13 @@ export fn deepRows(text: string) throws(JSON.ParseError) -> Array<Array<Array<i6
     run_json_class_forwarder_case(args, work / "closed-provider-reader", archived, consumer, expected)
 
 
+def run_json_generic_nested_scalar_array(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
+    consumer = fixtures / "nested-scalar-generic-consumer.xr"
+    run_json_class_forwarder_case(args, work / "ordinary-provider", fixtures / "nested-integer-generic-provider.xr",
+                                 consumer, consumer.with_suffix(".out").read_bytes())
+
+
 def run_json_generic_nullable_nested_integer_array(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
     provider = fixtures / "nested-integer-generic-provider.xr"
@@ -2161,6 +2168,7 @@ def main():
         "json_generic_class_array_materialized": run_json_generic_class_array_materialized,
         "json_lexical_nested_record_array": run_json_lexical_nested_record_array,
         "json_generic_nested_integer_array": run_json_generic_nested_integer_array,
+        "json_generic_nested_scalar_array": run_json_generic_nested_scalar_array,
         "json_generic_nullable_nested_integer_array": run_json_generic_nullable_nested_integer_array,
         "json_generic_materialized_nested_integer_array": run_json_generic_materialized_nested_integer_array,
         "json_public": run_json_warm_controls,

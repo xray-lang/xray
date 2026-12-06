@@ -2,7 +2,7 @@
  * Concrete nominal decoders construct through ordinary HIR after checked token readers. */
 static const SourceName *source_json_record_array_scanner(SourceContext *, AstNode *, XrXirType strings);
 typedef struct SourceJsonNestedArrayReader {
-    uint32_t scanner, integers;
+    uint32_t scanner, scalar;
     XrXirType leaf;
     SourceValue bytes, index;
     bool indexed;
@@ -161,7 +161,9 @@ static bool source_json_parse_field_value(SourceContext *ctx, AstNode *node, con
             source_json_parse_pending_map(ctx, node, field->payload, field->map_element,
             token, decoder->unknown, depth, deferred);
     if (field->nested_array) {
-        const SourceJsonNestedArrayReader reader = {.scanner=field->reader,.integers=decoder->int_array_reader,.leaf=XR_XIR_I64,
+        uint32_t scalar_reader;
+        if (!source_json_record_field_reader(ctx, node, decoder, decoder->flags, &scalar_reader)) return false;
+        const SourceJsonNestedArrayReader reader = {.scanner=field->reader,.scalar=scalar_reader,.leaf=XR_XIR_I64,
             .bytes=decoder->bytes,.index=decoder->index,.indexed=decoder->indexed};
         return source_json_parse_nested_rows(ctx, node, token, field->payload, &reader,
             (XrHirBodySignature){0}, depth, value);

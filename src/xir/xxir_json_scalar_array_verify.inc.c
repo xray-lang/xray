@@ -1,6 +1,6 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
- * Admit the closed lexical integer array worker owned by JSON.parse. */
-static XrXirStatus json_integer_array_reader_verify(const XrXirModule *module, const XrXirJsonCodecSite *site,
+ * Admit the closed lexical scalar array worker owned by JSON.parse. */
+static XrXirStatus json_scalar_array_reader_verify(const XrXirModule *module, const XrXirJsonCodecSite *site,
     uint32_t owner, const XrXirFunction *body, XrCompileRequestControl *control) {
     uint32_t progress = 0, next = 0;
     for (uint32_t b = 0; b < body->block_count; ++b) {
@@ -12,7 +12,7 @@ static XrXirStatus json_integer_array_reader_verify(const XrXirModule *module, c
         next += block->count;
     }
     if (next != body->instruction_count) return XR_XIR_BAD_STRUCTURE;
-    XrXirType payload = xir_json_integer_tree_payload(module->types, body->result);
+    XrXirType payload = xir_json_scalar_tree_payload(module->types, body->result);
     uint32_t first = 0, limit = body->block_count;
     if (payload != body->result) {
         if (!json_collection_reader_null_guard(module, owner, body, &limit)) return XR_XIR_BAD_TYPE;
@@ -25,7 +25,9 @@ static XrXirStatus json_integer_array_reader_verify(const XrXirModule *module, c
         !json_array_reader_arguments(body, scan, 1) || body->operands[scan->args[0]]) return XR_XIR_BAD_TYPE;
 
     uint32_t done;
-    XrXirStatus status = json_array_reader_integer_tree(module->types, site, body, first, limit, 128, &done, control, &progress);
+    XrXirType scalar = xir_json_scalar_tree_leaf(module->types, payload);
+    XrXirStatus status = json_array_reader_scalar_tree(module->types, site, body, first, limit, 128,
+        scalar, &done, control, &progress);
     if (status != XR_XIR_OK) return status;
     if (first) return json_collection_reader_nullable_return(body, payload, done, limit) ? XR_XIR_OK : XR_XIR_BAD_TYPE;
     const XrXirInstruction *finish = json_array_reader_block(body, done, 2);

@@ -48,8 +48,8 @@ static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, ui
     XrXirType map_type = mode == XR_XIR_INVOKE_JSON_PARSE ?
         xir_json_record_map_payload(&ctx->types, declaration->result) : XR_XIR_UNIT;
     XrXirType map = xir_json_record_map_element(&ctx->types, map_type);
-    XrXirType integer_tree = mode == XR_XIR_INVOKE_JSON_PARSE ?
-        xir_json_integer_tree_payload(&ctx->types, declaration->result) : XR_XIR_UNIT;
+    XrXirType scalar_tree = mode == XR_XIR_INVOKE_JSON_PARSE ?
+        xir_json_scalar_tree_payload(&ctx->types, declaration->result) : XR_XIR_UNIT;
     XrXirType target = xr_xir_op_json_materialized_decode(mode) ?
         xr_xir_nullable_element(&ctx->types, declaration->result) : XR_XIR_UNIT;
     /* Arrays have no object-field policy. The ordinary call still evaluates its arguments. */
@@ -64,8 +64,8 @@ static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, ui
         map && map_type != declaration->result ? source_json_parse_optional_collection(ctx, site, &input, map_type, map, &result) :
         element || map ? source_json_parse_record_collection(ctx, site, &input, element ? element : map,
             map != XR_XIR_UNIT, classes, &result) :
-        integer_tree ? (integer_tree == declaration->result ? source_json_parse_nested_array(ctx, site, &input, &result) :
-            source_json_parse_optional_collection(ctx, site, &input, integer_tree, XR_XIR_UNIT, &result)) :
+        scalar_tree ? (scalar_tree == declaration->result ? source_json_parse_nested_array(ctx, site, &input, &result) :
+            source_json_parse_optional_collection(ctx, site, &input, scalar_tree, XR_XIR_UNIT, &result)) :
             source_json_parse_record(ctx, site, &input, classes, &result);
     bool ok = decoded &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_RETURN,.type=XR_XIR_UNIT,
@@ -96,9 +96,10 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
     XrXirType collection = element ? element : map;
     XrXirType schema = nullable ? nullable : collection ? collection : result;
     const bool derived = xr_xir_type_is_class(&ctx->types, schema);
-    const bool integer_tree = (mode == XR_XIR_INVOKE_JSON_PARSE || materialized) && ctx->module + 1 == ctx->json_parse_module &&
-        xir_json_integer_tree_payload(&ctx->types, result);
-    if ((!integer_tree && (!derived || (materialized && !element)) && !xr_xir_type_is_struct(&ctx->types, schema)) ||
+    const bool scalar_tree = ctx->module + 1 == ctx->json_parse_module &&
+        (mode == XR_XIR_INVOKE_JSON_PARSE ? xir_json_scalar_tree_payload(&ctx->types, result) != XR_XIR_UNIT :
+            materialized && xir_json_integer_tree_payload(&ctx->types, result));
+    if ((!scalar_tree && (!derived || (materialized && !element)) && !xr_xir_type_is_struct(&ctx->types, schema)) ||
         xr_xir_type_span(&ctx->types, result) ||
         ctx->identities[ctx->function].nominal_owner)
         return source_fail(ctx, site, XR_XIR_BAD_TYPE, "JSON reader requires a closed nominal type in module scope");
@@ -168,7 +169,7 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
     if (!entry || !declaration || !name || !names || !parameters) return false;
     uint32_t function = ctx->function_count++;
     const char *format = materialized ? "$jsonValueDecoder%u" : rest ? "$jsonRestReader%u" :
-        integer_tree ? "$jsonIntegerArrayReader%u" : "$jsonRecordReader%u";
+        scalar_tree ? "$jsonScalarArrayReader%u" : "$jsonRecordReader%u";
     if (source_format(ctx, name, 40, format, function) != XR_DIAG_OK)
         return source_fail(ctx, site, XR_XIR_BUDGET, "JSON record reader name exhausted");
     const XrXirFunction *parser = &ctx->functions[ctx->json_parse.caller];
@@ -389,7 +390,7 @@ static bool source_json_prepare_reader(SourceContext *ctx, const XrXirDeclaratio
 
 /* A collection has no nominal owner. Its exact worker belongs to the
  * canonical JSON parser's module. */
-static bool source_json_prepare_integer_tree(SourceContext *ctx, AstNode *site, uint32_t caller, XrXirType result,
+static bool source_json_prepare_scalar_tree(SourceContext *ctx, AstNode *site, uint32_t caller, XrXirType result,
     unsigned modes) {
     SourceComptimeScope saved = source_comptime_scope(ctx);
     ctx->function = caller;
@@ -429,17 +430,18 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                 if (!(slot % 64) && !source_request_poll(ctx, NULL)) return false;
                 if (!source_json_decodable_binder(generic, slot)) continue;
                 XrXirType result = arguments[slot];
-                if (xir_json_integer_tree_payload(&ctx->types, result)) {
+                if (xir_json_scalar_tree_payload(&ctx->types, result)) {
                     XrXirDeclarations declarations;
                     XrXirModule module = source_module_view(ctx, &declarations);
                     if (!xr_xir_module_imports(&declarations, module_id, ctx->identities[target].module)) continue;
                     unsigned modes = 0;
-                    if (!source_json_binder_reads(ctx, &declarations, &materialized,
+                    if (xir_json_integer_tree_payload(&ctx->types, result) &&
+                        !source_json_binder_reads(ctx, &declarations, &materialized,
                             (SourceJsonBinderUse){target,slot}, &modes)) return false;
                     if (returned == result &&
                         xir_json_forwarder_result_parameter(&module, target) == slot &&
                         source_json_record_forwarder(ctx, &module, &lexical, target)) modes |= SOURCE_JSON_LEXICAL_READ;
-                    if (modes && !source_json_prepare_integer_tree(ctx, site, f, result, modes)) return false;
+                    if (modes && !source_json_prepare_scalar_tree(ctx, site, f, result, modes)) return false;
                     continue;
                 }
                 XrXirType nullable = xir_json_nullable_record_payload(&ctx->types, result);

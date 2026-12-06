@@ -1195,7 +1195,7 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
                     if (build->status != XR_XIR_OK) return false;
                     if (xir_json_record_reader_kind(build->module, &rows[r]) != XR_XIR_OP_COUNT ||
                         !(xir_json_record_reader_owns_result(build->module, &rows[r]) ||
-                          xir_json_integer_array_reader_owns_result(build->module, site, &rows[r]))) continue;
+                          xir_json_scalar_array_reader_owns_result(build->module, site, &rows[r]))) continue;
                     XrXirType result = build->module->functions[rows[r].function].result;
                     roots->json_record_readers[roots->json_record_reader_count++] =
                         (EffectCheckJsonReader){result, rows[r].function, XR_XIR_INVOKE_JSON_PARSE};

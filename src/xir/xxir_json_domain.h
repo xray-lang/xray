@@ -79,14 +79,22 @@ static inline XrXirType xir_json_direct_matrix_leaf(const XrXirTypes *types, XrX
     XrXirType leaf = xir_json_array_element(types, xir_json_array_element(types, type));
     return leaf == XR_XIR_BOOL || leaf == XR_XIR_F64 || leaf == XR_XIR_STRING ? leaf : XR_XIR_UNIT;
 }
+static inline XrXirType xir_json_scalar_tree_leaf(const XrXirTypes *types, XrXirType type) {
+    XrXirType leaf = xir_json_direct_matrix_leaf(types, type);
+    if (leaf != XR_XIR_UNIT) return leaf;
+    return xr_xir_nested_i64_array_element(types, type) ? XR_XIR_I64 : XR_XIR_UNIT;
+}
 static inline XrXirType xir_json_nested_scalar_array_element(const XrXirTypes *types, XrXirType type) {
-    XrXirType element = xr_xir_nested_i64_array_element(types, type);
-    if (element != XR_XIR_UNIT) return element;
-    return xir_json_direct_matrix_leaf(types, type) != XR_XIR_UNIT ? xir_json_array_element(types, type) : XR_XIR_UNIT;
+    return xir_json_scalar_tree_leaf(types, type) != XR_XIR_UNIT ? xir_json_array_element(types, type) : XR_XIR_UNIT;
 }
 static inline XrXirType xir_json_composite_array_element(const XrXirTypes *types, XrXirType type) {
     XrXirType element = xir_json_record_array_element(types, type);
     return element != XR_XIR_UNIT ? element : xir_json_nested_scalar_array_element(types, type);
+}
+static inline XrXirType xir_json_scalar_tree_payload(const XrXirTypes *types, XrXirType type) {
+    XrXirType payload = xr_xir_nullable_element(types, type);
+    XrXirType array = payload ? payload : type;
+    return xir_json_nested_scalar_array_element(types, array) ? array : XR_XIR_UNIT;
 }
 static inline XrXirType xir_json_integer_tree_payload(const XrXirTypes *types, XrXirType type) {
     XrXirType payload = xr_xir_nullable_element(types, type);

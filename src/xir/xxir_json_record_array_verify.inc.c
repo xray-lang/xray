@@ -164,11 +164,11 @@ static bool json_array_reader_forward(uint32_t from, uint32_t target, uint32_t s
     return target > from && target < step;
 }
 
-/* A nested integer array is prepared in its own private backing. Its scanner
+/* A nested scalar array is prepared in its own private backing. Its scanner
  * consumes the caller's selected token and each child consumes only its own
  * scanner result at the current cursor. No record is published in this loop. */
-static XrXirStatus json_array_reader_integer_tree(const XrXirTypes *types, const XrXirJsonCodecSite *site,
-    const XrXirFunction *body, uint32_t block, uint32_t limit, unsigned depth, uint32_t *finished,
+static XrXirStatus json_array_reader_scalar_tree(const XrXirTypes *types, const XrXirJsonCodecSite *site,
+    const XrXirFunction *body, uint32_t block, uint32_t limit, unsigned depth, XrXirType scalar, uint32_t *finished,
     XrCompileRequestControl *control, uint32_t *progress) {
     XrXirStatus status = xir_receive_step(control, progress);
     if (status != XR_XIR_OK) return status;
@@ -177,8 +177,9 @@ static XrXirStatus json_array_reader_integer_tree(const XrXirTypes *types, const
     if (!scan || scan->op != XR_XIR_INVOKE || scan->targets[0] != block + 2 || scan->targets[1] != block + 1 ||
         !json_class_reader_error_exit(body, block, scan)) return XR_XIR_BAD_TYPE;
     const XrXirInstruction *stage = json_array_reader_seed(types, body, scan);
-    if (!stage) return XR_XIR_BAD_TYPE;
-    XrXirType element = xr_xir_nested_i64_array_element(types, stage[1].type);
+    if (!stage || scalar == XR_XIR_UNIT || xir_json_scalar_tree_leaf(types, stage[1].type) != scalar)
+        return XR_XIR_BAD_TYPE;
+    XrXirType element = xir_json_array_element(types, stage[1].type);
     JsonRecordArrayLoop loop;
     if (element == XR_XIR_UNIT || !json_array_reader_loop(body, stage[7].targets[0],
             json_array_reader_id(body, stage + 6), json_array_reader_id(body, stage + 5), &loop) || loop.done >= limit)
@@ -190,7 +191,7 @@ static XrXirStatus json_array_reader_integer_tree(const XrXirTypes *types, const
         row[1].op != XR_XIR_INVOKE || !json_array_reader_arguments(body, row + 1, 1) ||
         body->operands[row[1].args[0]] != json_array_reader_id(body, row)) return XR_XIR_BAD_TYPE;
     uint32_t child;
-    bool leaf = xr_xir_array_element(types, element) == XR_XIR_I64;
+    bool leaf = xr_xir_json_scalar_array_element(types, element) == scalar;
     if (leaf) {
         uint32_t reader;
         child = row[1].targets[0];
@@ -199,8 +200,8 @@ static XrXirStatus json_array_reader_integer_tree(const XrXirTypes *types, const
             !json_class_reader_error_exit(body, loop.row, row + 1)) return XR_XIR_BAD_TYPE;
     } else {
         if (row[1].immediate != scan->immediate || row[1].type != scan->type) return XR_XIR_BAD_TYPE;
-        status = json_array_reader_integer_tree(types, site, body, loop.row, loop.step, depth - 1,
-            &child, control, progress);
+        status = json_array_reader_scalar_tree(types, site, body, loop.row, loop.step, depth - 1,
+            scalar, &child, control, progress);
         if (status != XR_XIR_OK) return status;
     }
     const XrXirInstruction *append = json_array_reader_block(body, child, 3);
@@ -322,8 +323,8 @@ static XrXirStatus json_array_reader_rows(const XrXirModule *module, const XrXir
                         "jsonParseRecordArrayTokens");
                 if (nested_array_scan) {
                     if (array_scanner && end->type != array_scanner->type) return XR_XIR_BAD_TYPE;
-                    XrXirStatus status = json_array_reader_integer_tree(module->types, site, body, b, loop.step, 128,
-                        &resumed, control, &progress);
+                    XrXirStatus status = json_array_reader_scalar_tree(module->types, site, body, b, loop.step, 128,
+                        XR_XIR_I64, &resumed, control, &progress);
                     if (status != XR_XIR_OK) return status;
                     next = resumed;
                 } else if (xir_json_codec_select_reader(module->types, site, end->type, &selected) != XR_XIR_OK ||
