@@ -1002,6 +1002,9 @@ def run_json_generic_decode_controls(args, work):
     fixture = "public_generic_nominal_path"
     run_public_json_document(args, work / "public-json-generic-nominal-path", fixture)
     run_cold_generic_nominal(args, work / "cold-json-generic-nominal-path", fixture, "generic_nominal_path_reader", path=True)
+    fixture = "public_generic_json_binder_uses"
+    run_public_json_document(args, work / "public-json-generic-binder-uses", fixture)
+    run_cold_generic_nominal(args, work / "cold-json-generic-binder-uses", fixture, "generic_json_binder_reader", path=True)
 
 
 def run_json_throwing_callback_controls(args, work):

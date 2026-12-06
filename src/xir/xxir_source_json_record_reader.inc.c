@@ -139,22 +139,12 @@ static bool source_json_parse_closed_record(SourceContext *ctx, AstNode *site,
     return status == XR_XIR_OK || source_fail(ctx, site, status, "JSON record reader lost its bound arguments");
 }
 
-static XrXirType source_json_forwarded_type(const SourceContext *ctx, XrXirType result, bool materialized) {
-    return materialized && xr_xir_type_is_nullable(&ctx->types, result) ?
-        xr_xir_nullable_element(&ctx->types, result) : result;
-}
-
-static XrXirType source_json_record_parameter(const SourceContext *ctx, uint32_t function, bool materialized) {
+static bool source_json_record_parameter(const SourceContext *ctx, uint32_t function) {
     const XrXirFunction *body = &ctx->functions[function];
     const XrXirGeneric *generic = &ctx->generics[function];
-    const XrXirType result = source_json_forwarded_type(ctx, body->result, materialized);
-    if (result < XR_XIR_TYPE_PARAMETER_BASE || result >= XR_XIR_TYPE_PARAMETER_LIMIT ||
-        (!materialized && (result != XR_XIR_TYPE_PARAMETER_BASE || generic->parameter_count != 1))) return XR_XIR_UNIT;
-    uint32_t slot = (uint32_t)result - XR_XIR_TYPE_PARAMETER_BASE;
-    if (slot >= generic->parameter_count || xr_xir_binder_kind(generic, slot) != XR_XIR_BINDER_TYPE ||
-        !generic->constraints || !(generic->constraints[slot].markers & XR_XIR_CONSTRAINT_JSON_DECODABLE))
-        return XR_XIR_UNIT;
-    return result;
+    return body->result == (XrXirType)XR_XIR_TYPE_PARAMETER_BASE && generic->parameter_count == 1 &&
+        xr_xir_binder_kind(generic, 0) == XR_XIR_BINDER_TYPE && generic->constraints &&
+        (generic->constraints[0].markers & XR_XIR_CONSTRAINT_JSON_DECODABLE);
 }
 
 typedef struct SourceJsonForwarderSearch {
@@ -163,61 +153,43 @@ typedef struct SourceJsonForwarderSearch {
     uint32_t functions;
 } SourceJsonForwarderSearch;
 
-static void source_json_forwarder_release(SourceJsonForwarderSearch *search) {
-    if (!search->known) return;
-    source_release_private(search->queue);
-    source_release_private(search->visited);
-    source_release_private(search->known);
-}
-
 static bool source_json_record_forwarder(SourceContext *ctx, const XrXirDeclarations *declarations,
-    SourceJsonForwarderSearch *search, uint32_t root, XrXirOp mode) {
+    SourceJsonForwarderSearch *search, uint32_t root) {
     enum {NO_READER = 1, READER = 2};
-    const bool materialized = xr_xir_op_json_materialized_decode(mode);
-    if (!materialized && root == ctx->json_parse.caller) return true;
-    if (source_json_record_parameter(ctx, root, materialized) == XR_XIR_UNIT) return false;
+    if (root == ctx->json_parse.caller) return true;
+    if (!source_json_record_parameter(ctx, root)) return false;
     if (!search->known) {
         search->known = source_alloc(ctx, search->functions, sizeof(*search->known));
         search->visited = source_alloc(ctx, search->functions, sizeof(*search->visited));
         search->queue = source_alloc(ctx, search->functions, sizeof(*search->queue));
         if (!search->known || !search->visited || !search->queue) return false;
-        if (!materialized) search->known[ctx->json_parse.caller] = READER;
+        search->known[ctx->json_parse.caller] = READER;
     }
     if (search->known[root]) return search->known[root] == READER;
     /* A forwarded edge carries the same declaration-bound result parameter. */
     uint32_t count = 1, visit = root + 1;
     search->queue[0] = root;
     search->visited[root] = visit;
+    const XrXirType parameter = (XrXirType)XR_XIR_TYPE_PARAMETER_BASE;
     for (uint32_t f = 0; f < count; ++f) {
         uint32_t function = search->queue[f];
         const XrXirFunction *body = &ctx->functions[function];
         const XrXirGeneric *generic = &ctx->generics[function];
-        const XrXirType parameter = source_json_record_parameter(ctx, function, materialized);
         for (uint32_t i = 0; i < body->instruction_count; ++i) {
             if (!(i % 64) && !source_request_poll(ctx, NULL)) return false;
             const XrXirInstruction *op = &body->instructions[i];
-            const XrXirType result = source_json_forwarded_type(ctx, op->type, materialized);
-            if (materialized && op->op == mode && result == parameter) {
-                search->known[root] = READER;
-                return true;
-            }
-            if ((op->op != XR_XIR_CALL && op->op != XR_XIR_INVOKE) || result != parameter || op->immediate < 0 ||
+            if ((op->op != XR_XIR_CALL && op->op != XR_XIR_INVOKE) || op->type != parameter ||
+                op->type_arguments[1] != 1 || op->type_arguments[0] >= generic->argument_count ||
+                generic->arguments[op->type_arguments[0]] != parameter || op->immediate < 0 ||
                 (uint64_t)op->immediate >= search->functions) continue;
             uint32_t target = (uint32_t)op->immediate;
-            const XrXirType target_parameter = source_json_record_parameter(ctx, target, materialized);
-            if (target_parameter == XR_XIR_UNIT || op->type_arguments[1] != ctx->generics[target].parameter_count)
-                continue;
-            uint32_t target_slot = (uint32_t)target_parameter - XR_XIR_TYPE_PARAMETER_BASE;
-            uint32_t argument_first = op->type_arguments[0];
-            if (argument_first > generic->argument_count || target_slot >= generic->argument_count - argument_first ||
-                generic->arguments[argument_first + target_slot] != parameter) continue;
             if (!xr_xir_module_imports(declarations, declarations->functions[function].module,
                     declarations->functions[target].module)) continue;
             if (search->known[target] == READER) {
                 search->known[root] = READER;
                 return true;
             }
-            if (!search->known[target] && search->visited[target] != visit) {
+            if (!search->known[target] && search->visited[target] != visit && source_json_record_parameter(ctx, target)) {
                 search->visited[target] = visit;
                 search->queue[count++] = target;
             }
@@ -227,14 +199,139 @@ static bool source_json_record_forwarder(SourceContext *ctx, const XrXirDeclarat
     return false;
 }
 
+enum { SOURCE_JSON_OBJECT_READ = 1, SOURCE_JSON_VALUE_READ = 2, SOURCE_JSON_LEXICAL_READ = 4 };
+
+typedef struct SourceJsonBinderUse {
+    uint32_t function, parameter;
+} SourceJsonBinderUse;
+
+typedef struct SourceJsonBinderSearch {
+    uint32_t functions, *offsets, *visited;
+    uint8_t *known;
+    SourceJsonBinderUse *queue;
+} SourceJsonBinderSearch;
+
+static bool source_json_decodable_binder(const XrXirGeneric *generic, uint32_t slot) {
+    return slot < generic->parameter_count && xr_xir_binder_kind(generic, slot) == XR_XIR_BINDER_TYPE &&
+        generic->constraints && (generic->constraints[slot].markers & XR_XIR_CONSTRAINT_JSON_DECODABLE);
+}
+
+static const XrXirType *source_json_bound_call(const SourceContext *ctx, uint32_t caller,
+    const XrXirInstruction *call, uint32_t functions) {
+    if ((call->op != XR_XIR_CALL && call->op != XR_XIR_INVOKE && call->op != XR_XIR_FUNCTION_REF) ||
+        !call->type_arguments[1] || call->immediate < 0 || (uint64_t)call->immediate >= functions ||
+        call->type_arguments[1] != ctx->generics[call->immediate].parameter_count) return NULL;
+    const XrXirGeneric *generic = &ctx->generics[caller];
+    uint32_t first = call->type_arguments[0];
+    if (!generic->arguments || first > generic->argument_count ||
+        call->type_arguments[1] > generic->argument_count - first) return NULL;
+    return generic->arguments + first;
+}
+
+static bool source_json_binder_search_start(SourceContext *ctx, SourceJsonBinderSearch *search) {
+    if (search->offsets) return true;
+    search->offsets = source_alloc(ctx, search->functions, sizeof(*search->offsets));
+    if (!search->offsets) return false;
+    uint32_t total = 0;
+    for (uint32_t f = 0; f < search->functions; ++f) {
+        if (!(f % 64) && !source_request_poll(ctx, NULL)) return false;
+        search->offsets[f] = total;
+        if (ctx->generics[f].parameter_count > UINT32_MAX - total)
+            return source_fail(ctx, NULL, XR_XIR_OVERFLOW, "JSON reader binder inventory exceeds its limit");
+        total += ctx->generics[f].parameter_count;
+    }
+    search->visited = source_alloc(ctx, total, sizeof(*search->visited));
+    search->known = source_alloc(ctx, total, sizeof(*search->known));
+    search->queue = source_alloc(ctx, total, sizeof(*search->queue));
+    return search->visited && search->known && search->queue;
+}
+
+/* A closed argument needs a reader only if an authenticated operation consumes
+ * that declaration's binder. Each (function, binder) is visited at most once
+ * per query, including recursion and forwarding to a different parameter slot. */
+static bool source_json_binder_reads(SourceContext *ctx, const XrXirDeclarations *declarations,
+    SourceJsonBinderSearch *search, SourceJsonBinderUse root, unsigned *readers) {
+    enum { ALL_MATERIALIZED = SOURCE_JSON_OBJECT_READ | SOURCE_JSON_VALUE_READ, KNOWN = 4 };
+    if (!source_json_binder_search_start(ctx, search)) return false;
+    uint32_t key = search->offsets[root.function] + root.parameter;
+    if (search->known[key] & KNOWN) {
+        *readers = search->known[key] & ALL_MATERIALIZED;
+        return true;
+    }
+    uint32_t length = 1, visit = key + 1;
+    unsigned found = 0;
+    search->visited[key] = visit;
+    search->queue[0] = root;
+    for (uint32_t n = 0; n < length && found != ALL_MATERIALIZED; ++n) {
+        const SourceJsonBinderUse use = search->queue[n];
+        uint32_t current = search->offsets[use.function] + use.parameter;
+        if (search->known[current] & KNOWN) {
+            found |= search->known[current] & ALL_MATERIALIZED;
+            continue;
+        }
+        const XrXirFunction *body = &ctx->functions[use.function];
+        const XrXirType parameter = (XrXirType)(XR_XIR_TYPE_PARAMETER_BASE + use.parameter);
+        for (uint32_t i = 0; i < body->instruction_count && found != ALL_MATERIALIZED; ++i) {
+            if (!(i % 64) && !source_request_poll(ctx, NULL)) return false;
+            const XrXirInstruction *op = &body->instructions[i];
+            if (xr_xir_op_json_materialized_decode(op->op) &&
+                xr_xir_nullable_element(&ctx->types, op->type) == parameter) {
+                found |= op->op == XR_XIR_JSON_DECODE_OBJECT ? SOURCE_JSON_OBJECT_READ : SOURCE_JSON_VALUE_READ;
+                continue;
+            }
+            const XrXirType *arguments = source_json_bound_call(ctx, use.function, op, search->functions);
+            if (!arguments) continue;
+            uint32_t target = (uint32_t)op->immediate;
+            if (!xr_xir_module_imports(declarations, declarations->functions[use.function].module,
+                    declarations->functions[target].module)) continue;
+            const XrXirGeneric *generic = &ctx->generics[target];
+            for (uint32_t p = 0; p < generic->parameter_count; ++p) {
+                if (!(p % 64) && !source_request_poll(ctx, NULL)) return false;
+                uint32_t next = search->offsets[target] + p;
+                if (arguments[p] != parameter || search->visited[next] == visit ||
+                    !source_json_decodable_binder(generic, p)) continue;
+                search->visited[next] = visit;
+                search->queue[length++] = (SourceJsonBinderUse){target,p};
+            }
+        }
+    }
+    search->known[key] = (uint8_t)(found | KNOWN);
+    *readers = found;
+    return true;
+}
+
+static bool source_json_prepare_reader(SourceContext *ctx, const XrXirDeclarations *declarations,
+    AstNode *site, uint32_t caller, uint32_t target, const XrXirJsonRecordReader *candidate, unsigned modes) {
+    uint32_t parser_module = ctx->json_parse_module - 1, types_module = ctx->json_types_module - 1;
+    if (!xr_xir_module_imports(declarations, candidate->module, declarations->functions[target].module) ||
+        !xr_xir_module_imports(declarations, parser_module, types_module))
+        return source_fail(ctx, site, XR_XIR_BAD_STRUCTURE, "generic JSON record reader has no parser dependency");
+    /* The selected forwarder already reaches these providers. Add direct
+     * Checked dependencies for the generated reader and its signature. */
+    if (!source_module_dependency(ctx, candidate->module, parser_module) ||
+        !source_module_dependency(ctx, candidate->module, types_module)) return false;
+    SourceComptimeScope saved = source_comptime_scope(ctx);
+    ctx->function = caller;
+    ctx->module = candidate->module;
+    uint32_t reader;
+    bool ok = (!(modes & SOURCE_JSON_LEXICAL_READ) || source_json_record_reader_for(ctx, site,
+        candidate->result, XR_XIR_INVOKE_JSON_PARSE, &reader)) &&
+        (!(modes & SOURCE_JSON_OBJECT_READ) || source_json_record_reader_for(ctx, site,
+        candidate->result, XR_XIR_JSON_DECODE_OBJECT, &reader)) &&
+        (!(modes & SOURCE_JSON_VALUE_READ) || source_json_record_reader_for(ctx, site,
+        candidate->result, XR_XIR_JSON_DECODE_VALUE, &reader));
+    source_comptime_restore(ctx, &saved);
+    return ok;
+}
+
 static bool source_prepare_generic_record_readers(SourceContext *ctx) {
     if (!ctx->json_parse_module || ctx->comptime_capacity || ctx->literal_definition) return true;
     const uint32_t callers = ctx->function_count;
-    SourceJsonForwarderSearch lexical = {.functions=callers}, objects = {.functions=callers}, values = {.functions=callers};
+    SourceJsonForwarderSearch lexical = {.functions=callers};
+    SourceJsonBinderSearch materialized = {.functions=callers};
     for (uint32_t f = 0; f < callers; ++f) {
         if (!source_request_poll(ctx, NULL)) return false;
-        if (ctx->bodies[f].checked_library || ctx->generics[f].parameter_count ||
-            ctx->identities[f].nominal_owner) continue;
+        if (ctx->bodies[f].checked_library || ctx->generics[f].parameter_count || ctx->identities[f].nominal_owner) continue;
         uint32_t module_id = ctx->identities[f].module;
         AstNode *site = ctx->bodies[f].node;
         if (!site && module_id < (uint32_t)ctx->graph->spec_count && ctx->modules[module_id].initializer == f)
@@ -243,69 +340,55 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
         for (uint32_t i = 0; i < ctx->functions[f].instruction_count; ++i) {
             if (!(i % 64) && !source_request_poll(ctx, NULL)) return false;
             const XrXirInstruction call = ctx->functions[f].instructions[i];
-            if ((call.op != XR_XIR_CALL && call.op != XR_XIR_INVOKE && call.op != XR_XIR_FUNCTION_REF) ||
-                !call.type_arguments[1] || call.immediate < 0 || (uint64_t)call.immediate >= callers) continue;
-            const XrXirTypeNode *reference = call.op == XR_XIR_FUNCTION_REF ?
-                xr_xir_callable_signature(&ctx->types, call.type) : NULL;
-            XrXirType result = reference ? reference->result : call.type;
-            bool optional = xr_xir_type_is_nullable(&ctx->types, result);
-            result = source_json_forwarded_type(ctx, result, true);
-            bool derived = xr_xir_type_is_class(&ctx->types, result);
-            if (optional && derived) continue;
-            if ((!derived && !xr_xir_type_is_struct(&ctx->types, result)) ||
-                xr_xir_type_span(&ctx->types, result)) continue;
-            const uint32_t target = (uint32_t)call.immediate;
-            const XrXirType parameter = source_json_record_parameter(ctx, target, !derived);
-            if (parameter == XR_XIR_UNIT || call.type_arguments[1] != ctx->generics[target].parameter_count) continue;
-            uint32_t slot = (uint32_t)parameter - XR_XIR_TYPE_PARAMETER_BASE;
-            uint32_t first = call.type_arguments[0], count = ctx->generics[f].argument_count;
-            if (first > count || slot >= count - first || ctx->generics[f].arguments[first + slot] != result) continue;
-            const XrXirJsonRecordReader candidate = {ctx->identities[f].module, 0, result};
-            XrXirDeclarations declarations;
-            XrXirModule module = source_module_view(ctx, &declarations);
-            if (!xir_json_record_reader_owns_result(&module, &candidate)) continue;
-            bool lexical_reader = false, object_reader = false, value_reader = false;
-            if (derived) {
-                if (call.op != XR_XIR_INVOKE || ctx->identities[call.immediate].module != candidate.module)
-                    continue;
-                XrXirStatus proof = xir_json_class_forwarder_prove(&ctx->compile, &module,
-                    &ctx->json_parse, (uint32_t)call.immediate, ctx->request);
-                if (proof == XR_XIR_UNSUPPORTED) continue;
-                if (proof != XR_XIR_OK) return source_fail(ctx, site, proof, "cannot verify generic JSON class forwarding");
-                lexical_reader = true;
-            } else {
-                object_reader = source_json_record_forwarder(ctx, &declarations, &objects, target, XR_XIR_JSON_DECODE_OBJECT);
-                value_reader = target != ctx->json_parse.caller &&
-                    source_json_record_forwarder(ctx, &declarations, &values, target, XR_XIR_JSON_DECODE_VALUE);
-                lexical_reader = !optional && ctx->bodies[f].node &&
-                    source_json_record_forwarder(ctx, &declarations, &lexical, target, XR_XIR_INVOKE_JSON_PARSE);
-                if (ctx->diagnostic.status != XR_XIR_OK) return false;
-                if (!object_reader && !value_reader && !lexical_reader) continue;
+            const XrXirType *arguments = source_json_bound_call(ctx, f, &call, callers);
+            if (!arguments) continue;
+            uint32_t target = (uint32_t)call.immediate;
+            const XrXirGeneric *generic = &ctx->generics[target];
+            for (uint32_t slot = 0; slot < generic->parameter_count; ++slot) {
+                if (!(slot % 64) && !source_request_poll(ctx, NULL)) return false;
+                if (!source_json_decodable_binder(generic, slot)) continue;
+                XrXirType result = arguments[slot];
+                bool derived = xr_xir_type_is_class(&ctx->types, result);
+                if ((!derived && !xr_xir_type_is_struct(&ctx->types, result)) || xr_xir_type_span(&ctx->types, result)) continue;
+                const XrXirJsonRecordReader candidate = {module_id,0,result};
+                XrXirDeclarations declarations;
+                XrXirModule module = source_module_view(ctx, &declarations);
+                if (!xir_json_record_reader_owns_result(&module, &candidate)) continue;
+
+                unsigned modes = 0;
+                if (!derived && target != ctx->json_parse.caller && !source_json_binder_reads(ctx, &declarations,
+                        &materialized, (SourceJsonBinderUse){target,slot}, &modes)) return false;
+                if (generic->parameter_count == 1) {
+                    const XrXirTypeNode *reference = call.op == XR_XIR_FUNCTION_REF ?
+                        xr_xir_callable_signature(&ctx->types, call.type) : NULL;
+                    XrXirType returned = reference ? reference->result : call.type;
+                    if (returned == result && derived && call.op == XR_XIR_INVOKE &&
+                        ctx->identities[target].module == module_id) {
+                        XrXirStatus proof = xir_json_class_forwarder_prove(&ctx->compile, &module,
+                            &ctx->json_parse, target, ctx->request);
+                        if (proof == XR_XIR_OK) modes |= SOURCE_JSON_LEXICAL_READ;
+                        else if (proof != XR_XIR_UNSUPPORTED)
+                            return source_fail(ctx, site, proof, "cannot verify generic JSON class forwarding");
+                    } else if (returned == result && !derived && ctx->bodies[f].node &&
+                        source_json_record_forwarder(ctx, &declarations, &lexical, target)) {
+                        modes |= SOURCE_JSON_LEXICAL_READ;
+                    }
+                }
+                if (ctx->diagnostic.status != XR_XIR_OK || (modes && !source_json_prepare_reader(ctx, &declarations,
+                        site, f, target, &candidate, modes))) return false;
             }
-            uint32_t forwarding_module = declarations.functions[call.immediate].module;
-            uint32_t parser_module = ctx->json_parse_module - 1, types_module = ctx->json_types_module - 1;
-            if (!xr_xir_module_imports(&declarations, candidate.module, forwarding_module) ||
-                !xr_xir_module_imports(&declarations, parser_module, types_module))
-                return source_fail(ctx, site, XR_XIR_BAD_STRUCTURE,
-                    "generic JSON record reader has no parser dependency");
-            /* The selected forwarder already reaches these providers. Add
-             * direct Checked edges for the generated scanner and signature. */
-            if (!source_module_dependency(ctx, candidate.module, parser_module) ||
-                !source_module_dependency(ctx, candidate.module, types_module)) return false;
-            SourceComptimeScope saved = source_comptime_scope(ctx);
-            ctx->function = f;
-            ctx->module = candidate.module;
-            uint32_t reader;
-            bool ok =
-                (!lexical_reader || source_json_record_reader_for(ctx, site, result, XR_XIR_INVOKE_JSON_PARSE, &reader)) &&
-                (!object_reader || source_json_record_reader_for(ctx, site, result, XR_XIR_JSON_DECODE_OBJECT, &reader)) &&
-                (!value_reader || source_json_record_reader_for(ctx, site, result, XR_XIR_JSON_DECODE_VALUE, &reader));
-            source_comptime_restore(ctx, &saved);
-            if (!ok) return false;
         }
     }
-    source_json_forwarder_release(&lexical);
-    source_json_forwarder_release(&objects);
-    source_json_forwarder_release(&values);
+    if (lexical.known) {
+        source_release_private(lexical.queue);
+        source_release_private(lexical.visited);
+        source_release_private(lexical.known);
+    }
+    if (materialized.offsets) {
+        source_release_private(materialized.queue);
+        source_release_private(materialized.visited);
+        source_release_private(materialized.known);
+        source_release_private(materialized.offsets);
+    }
     return ctx->diagnostic.status == XR_XIR_OK;
 }
