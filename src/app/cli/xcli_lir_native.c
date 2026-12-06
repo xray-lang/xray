@@ -43,6 +43,12 @@
 #include "base/xwindows_utf8.h"
 #endif
 
+/* A deadline for one compiler or linker child. It only catches a toolchain
+ * that hangs: a large program, a sanitizer build or a loaded host may take
+ * minutes, and a deadline that a slow but healthy compile can reach turns
+ * load into a failed build. */
+#define NATIVE_TOOL_TIMEOUT_MS 600000u
+
 XR_FUNC int xr_cli_lir_publish(XrCompileResources *resources, const char *path,
     const void *bytes, size_t length, bool executable) {
     XtcXirPublication *publication = NULL;
@@ -191,7 +197,7 @@ static bool native_join(NativeCommand *command, const char *prefix, const char *
 static void native_command_init(NativeCommand *command, XrCompileResources *resources,
     const XtcHostToolchainView *host, const char *cwd) {
     *command = (NativeCommand){.resources = resources, .count = 1};
-    xtc_process_spec_init(&command->spec, host->compiler, 30000);
+    xtc_process_spec_init(&command->spec, host->compiler, NATIVE_TOOL_TIMEOUT_MS);
     command->spec.environment_source = XTC_PROCESS_ENV_EXPLICIT;
     command->spec.cwd = cwd;
     command->spec.output_limit = 1024 * 1024;
@@ -466,7 +472,7 @@ XR_FUNC int xr_cli_lir_native(XrCompileResources *resources, const XrCliNativeOp
     NativeInputs inputs = {0};
     XtcHostToolchain *toolchain = NULL;
     XtcHostDiagnostic diagnostic = {0};
-    XtcHostToolchainRequest request = {.compiler = options->compiler, .timeout_ms = 30000,
+    XtcHostToolchainRequest request = {.compiler = options->compiler, .timeout_ms = NATIVE_TOOL_TIMEOUT_MS,
         .output_limit = 1024 * 1024, .crt = XRT_NATIVE_CRT};
     uint32_t package_functions = xr_cli_lir_package_function_count(options->module);
     const XrNativeUnit *package_image = NULL;
