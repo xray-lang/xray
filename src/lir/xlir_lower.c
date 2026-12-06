@@ -1764,6 +1764,10 @@ static const XrXirTypeNode *lower_invoke_callable(const Lower *c, const XrXirFun
     return xr_xir_callable_signature(c->source->types, xr_xir_operand_type(f, (uint32_t)call->immediate));
 }
 
+static bool lower_invoke_borrows_formal(const Lower *c, const XrXirFunction *caller, uint32_t argument) {
+    return argument < caller->parameter_count && lower_invoke_owner_parameter(c, caller->parameters[argument]);
+}
+
 static bool lower_invoke_local_owner(const Lower *c, const XrXirFunction *f,
     const XrXirInstruction *call) {
     for (uint32_t a = 0; a < call->args[1]; ++a) {
@@ -5155,11 +5159,10 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
         XrLirValue *output = &arguments[a + indirect];
         const XrXirType parameter = indirect ? xr_xir_operand_type(f->source, argument) :
             c->source->functions[callee].parameters[a];
-        if (lower_invoke_owner_parameter(c, parameter)) {
-            if (argument < f->source->parameter_count)
-                good = lower_build(c, xr_lir_function_parameter(c->module,f->function,argument,output));
-            else
-                good = lower_value(f,argument,output);
+        if (lower_invoke_borrows_formal(c, f->source, argument)) {
+            good = lower_build(c, xr_lir_function_parameter(c->module, f->function, argument, output));
+        } else if (lower_invoke_owner_parameter(c, parameter)) {
+            good = lower_value(f, argument, output);
         } else {
             good = lower_slice_source(f,argument,output);
         }
