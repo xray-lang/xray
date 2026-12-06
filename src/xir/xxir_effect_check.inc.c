@@ -197,6 +197,11 @@ typedef struct EffectCheckCause {
     XrXirRootEffectWitness witness;
 } EffectCheckCause;
 
+typedef struct EffectCheckJsonReader {
+    XrXirType result;
+    uint32_t function;
+} EffectCheckJsonReader;
+
 typedef struct EffectCheckedRoots {
     XrCompileResources *resources;
     uint32_t functions, nodes, dependencies, aliases, calls, arguments;
@@ -212,6 +217,8 @@ typedef struct EffectCheckedRoots {
     uint32_t cleanup_exits, cleanup_exit_capacity, cleanup_uses, cleanup_use_capacity;
     uint32_t suspend_actuals, suspend_actual_capacity;
     uint32_t stringable_interface, stringable_integer, stringable_string;
+    EffectCheckJsonReader *json_record_readers;
+    uint32_t json_record_reader_count, json_record_arguments[2];
     EffectCheckFunction *function;
     EffectCheckNode *node;
     EffectCheckDependency *dependency;
@@ -312,6 +319,7 @@ static void effect_checked_roots_free(EffectCheckedRoots *roots) {
     xr_compile_resources_free(roots->binding);
     xr_compile_resources_free(roots->element);
     xr_compile_resources_free(roots->call);
+    xr_compile_resources_free(roots->json_record_readers);
     xr_compile_resources_free(roots->cleanup_exit);
     xr_compile_resources_free(roots->cleanup_use);
     xr_compile_resources_free(roots->suspend_actual);
@@ -1098,10 +1106,36 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
         for (size_t r = 0; r < count; ++r) {
             uint32_t target;
             build->status = xir_json_codec_select_reader(build->module->types, site, results[r], &target);
+            XrXirInstruction selection = *op;
+            selection.args[1] = 1;
             if (build->status != XR_XIR_OK ||
-                !effect_check_call(build, row.root, target, op, i, EFFECT_CHECK_OUTPUT_ROOT)) return false;
+                !effect_check_call(build, row.root, target, &selection, i, EFFECT_CHECK_OUTPUT_ROOT)) return false;
             uint32_t call = build->roots->node[row.root].last_call;
             build->roots->call[call].json_parse_result = results[r];
+        }
+        if (op->args[1] == 2) {
+            uint32_t readers;
+            const XrXirJsonRecordReader *rows = xir_json_record_readers(build->construction, &readers);
+            if (readers) {
+                EffectCheckedRoots *roots = build->roots;
+                if (roots->json_record_readers || op->args[0] || function->operand_count != 2 ||
+                    !function->operands) {
+                    build->status = XR_XIR_BAD_STRUCTURE;
+                    return false;
+                }
+                roots->json_record_readers = xir_compile_calloc(build->memory, readers,
+                    sizeof(*roots->json_record_readers), &build->status);
+                if (!roots->json_record_readers) return false;
+                roots->json_record_arguments[0] = function->operands[op->args[0]];
+                roots->json_record_arguments[1] = function->operands[op->args[0] + 1];
+                for (uint32_t r = 0; r < readers; ++r) {
+                    build->status = xir_receive_step(build->control, &build->progress);
+                    if (build->status != XR_XIR_OK) return false;
+                    if (!xir_json_record_reader_owns_result(build->module, &rows[r])) continue;
+                    roots->json_record_readers[roots->json_record_reader_count++] =
+                        (EffectCheckJsonReader){rows[r].result, rows[r].function};
+                }
+            }
         }
         return true;
     }
@@ -1531,6 +1565,39 @@ static bool effect_check_instance_storage(EffectCheckBuild *build, uint32_t coun
     return true;
 }
 
+static bool effect_check_record_reader_call(EffectCheckBuild *build, uint32_t output,
+    XrXirType result, uint32_t instruction) {
+    EffectCheckedRoots *roots = build->roots;
+    uint32_t target = UINT32_MAX;
+    for (uint32_t r = 0; r < roots->json_record_reader_count; ++r) {
+        build->status = xir_receive_step(build->control, &build->progress);
+        if (build->status != XR_XIR_OK) return false;
+        if (roots->json_record_readers[r].result != result) continue;
+        if (target != UINT32_MAX) {
+            build->status = XR_XIR_BAD_STRUCTURE;
+            return false;
+        }
+        target = roots->json_record_readers[r].function;
+    }
+    if (target == UINT32_MAX) {
+        build->status = XR_XIR_UNSUPPORTED;
+        return false;
+    }
+    if (target >= roots->templates || roots->function[target].parameters != 2) {
+        build->status = XR_XIR_BAD_STRUCTURE;
+        return false;
+    }
+    uint32_t caller = roots->node[output].function;
+    uint32_t first = roots->arguments;
+    for (uint32_t p = 0; p < 2; ++p) {
+        uint32_t value = effect_check_value(build, caller, roots->json_record_arguments[p]);
+        if (value == UINT32_MAX || !effect_check_argument(build, value)) return false;
+    }
+    EffectCheckCall call = {.target=roots->function[target].root,.first=first,.count=2,
+        .instruction=instruction,.protocol=2,.type_first=roots->type_arguments};
+    return effect_check_call_record(build, output, call);
+}
+
 /* A generic instance binds numeric equations. It owns no executable body and
  * never fetches an instruction while resolving an interface requirement. */
 static bool effect_check_instance_equations(EffectCheckBuild *build, uint32_t function) {
@@ -1560,18 +1627,19 @@ static bool effect_check_instance_equations(EffectCheckBuild *build, uint32_t fu
             uint32_t input = row.first + element.source - source.first;
             if (!effect_check_element(build, output, element.field, input)) return false;
         }
-        bool json_dispatch = false, json_selected = false;
+        uint32_t json_dispatch = UINT32_MAX;
+        bool json_selected = false;
         for (uint32_t c = original.calls; c != UINT32_MAX; c = roots->call[c].next) {
             EffectCheckCall call = roots->call[c];
-            /* A template admits all reader effects. An instance owns only the
-             * branch selected by its single closed result parameter. */
+            /* Provider readers already belong to the open parser formula.
+             * A closed instance follows its one actual result branch. */
             if (call.json_parse_result) {
                 if (row.type_count != 1 || row.type_first >= roots->type_arguments) {
                     build->status = XR_XIR_BAD_STRUCTURE;
                     return false;
                 }
                 XrXirType result = roots->type_argument[row.type_first];
-                json_dispatch = true;
+                json_dispatch = call.instruction;
                 if (call.json_parse_result != result) continue;
                 json_selected = true;
             }
@@ -1586,9 +1654,11 @@ static bool effect_check_instance_equations(EffectCheckBuild *build, uint32_t fu
             if (call.protocol == 4 && call.instruction < row.values - row.parameters)
                 roots->node[row.first + row.parameters + call.instruction].cleanup_call = roots->node[output].last_call;
         }
-        if (json_dispatch && !json_selected) {
-            build->status = XR_XIR_UNSUPPORTED;
-            return false;
+        if (json_dispatch != UINT32_MAX && !json_selected) {
+            /* A consumer's record reader can use that consumer's effects.
+             * Keep those calls on its closed instance, outside the provider formula. */
+            XrXirType result = roots->type_argument[row.type_first];
+            if (!effect_check_record_reader_call(build, output, result, json_dispatch)) return false;
         }
     }
     roots->function[function].pending_first = roots->pending_count;

@@ -8,7 +8,7 @@ import {jsonIndexedValue, jsonParseDynamicValue, jsonParseDynamicObject, jsonStr
 export fn jsonParseScalarDocument<T: JSON.Decodable>(
     text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject
 ) throws(JSON.ParseError) -> T {
-    return try __jsonReadScalar<T>(text)
+    return try __jsonReadScalar<T>(text, unknown)
 }
 
 export fn jsonParseValueDocument(text: string) throws(JSON.ParseError) -> JSON.Value {

@@ -2,7 +2,11 @@
  * Concrete nominal decoders construct through ordinary HIR after checked token readers. */
 static SourceName *source_json_record_reader(SourceContext *ctx, AstNode *node, XrXirType strings,
     XrXirType flags, XrXirType unknown) {
-    SourceName *target = source_json_declaration(ctx, ctx->json_parse_module, "jsonParseRecordTokens");
+    XrXirDeclarations declarations;
+    (void)source_module_view(ctx, &declarations);
+    uint32_t owner = ctx->json_parse_module - 1;
+    SourceName *target = ctx->json_parse_module && xr_xir_module_imports(&declarations, ctx->module, owner) ?
+        find_name(ctx, ctx->names[owner], "jsonParseRecordTokens") : NULL;
     if (target && target->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, target)) {
         const XrXirFunction *reader = &ctx->functions[target->index];
         const XrXirFunction *declaration = &ctx->functions[ctx->json_parse.caller];
@@ -254,7 +258,8 @@ static bool source_json_scan_fields(SourceContext *ctx, AstNode *node, const Sou
     XrHirBodySignature signature = {0};
     if (!source_json_record_call(ctx, node, decoder->scanner, args, 4, tokens, &signature)) return false;
     if (!input->bound.owner) return true;
-    XrXirStatus status = xr_hir_body_json_record_arguments(ctx->typed_body, input->bound, signature, ctx->request);
+    XrXirStatus status = xr_hir_body_json_record_arguments(ctx->typed_body, input->bound, signature,
+        input->type, ctx->request);
     return status == XR_XIR_OK || source_fail(ctx, node, status, "JSON record scanner lost its bound arguments");
 }
 

@@ -7,6 +7,7 @@
  * xxir_json_codec_selection.inc.c - Authenticate source-owned reader selection
  */
 #include "xxir_json_codec_selection.h"
+#include "xxir_constraint_proof.h"
 #include "xxir_json_domain.h"
 #include "xxir_nominal.h"
 #include "xxir_prelude_source_internal.h"
@@ -172,6 +173,41 @@ XR_FUNC XrXirStatus xir_json_codec_select_reader(const XrXirTypes *types, const 
     return XR_XIR_UNSUPPORTED;
 }
 
+XR_FUNC bool xir_json_record_reader_owns_result(const XrXirModule *module, const XrXirJsonRecordReader *reader) {
+    if (reader->module >= module->declarations->module_count || !xr_xir_type_is_struct(module->types, reader->result))
+        return false;
+    const XrXirTypeNode *type = xr_xir_type_node(module->types, reader->result);
+    const XrXirNominalDeclaration *declaration = &module->types->nominals->declarations[type->nominal.declaration];
+    const XrXirSourceModule *scope = &module->declarations->modules[reader->module];
+    return declaration->module.bytes && scope->name && declaration->module.length &&
+        declaration->module.length == scope->name_length &&
+        !memcmp(declaration->module.bytes, scope->name, scope->name_length);
+}
+
+XR_FUNC XrXirStatus xir_json_codec_dispatch(const XrXirModule *module, const XrXirTypes *actual_types,
+    const XrXirConstruction *construction, uint32_t caller, uint32_t instruction, XrXirType result,
+    uint32_t *selected, uint32_t *arguments) {
+    const XrXirJsonCodecSite *site = xir_json_codec_site_at(construction, caller, instruction);
+    XrXirStatus status = xir_json_codec_select_reader(actual_types, site, result, selected);
+    if (status != XR_XIR_UNSUPPORTED) {
+        if (status == XR_XIR_OK) *arguments = 1;
+        return status;
+    }
+    if (!xr_xir_type_is_struct(actual_types, result) ||
+        module->functions[caller].instructions[instruction].args[1] != 2) return XR_XIR_UNSUPPORTED;
+    uint32_t count, reader = UINT32_MAX;
+    const XrXirJsonRecordReader *rows = xir_json_record_readers(construction, &count);
+    for (uint32_t i = 0; i < count; ++i) {
+        if (rows[i].result != result || !xir_json_record_reader_owns_result(module, &rows[i])) continue;
+        if (reader != UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
+        reader = rows[i].function;
+    }
+    if (reader == UINT32_MAX) return XR_XIR_UNSUPPORTED;
+    *selected = reader;
+    *arguments = 2;
+    return XR_XIR_OK;
+}
+
 XR_FUNC XrXirStatus xir_json_codec_site_default(const XrXirCompileContext *context,
     const XrXirModule *module, const XrXirJsonCodecSite *site) {
     const XrXirDeclarations *declarations = module->declarations;
@@ -201,4 +237,67 @@ XR_FUNC XrXirStatus xir_json_codec_site_default(const XrXirCompileContext *conte
     return value->op == XR_XIR_ENUM_NEW && value->type == function->result &&
         !value->immediate && !value->args[0] && !value->args[1] &&
         return_op->op == XR_XIR_RETURN && !return_op->args[0] ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
+}
+
+static bool json_record_reader_scan(const XrXirModule *module, const XrXirJsonCodecSite *site,
+    const XrXirFunction *body) {
+    const XrXirBlock *entry = &body->blocks[0];
+    if (entry->first || !entry->count || entry->count > body->instruction_count) return false;
+    const XrXirInstruction *op = &body->instructions[entry->count - 1];
+    const uint32_t parser_module = module->declarations->functions[site->caller].module;
+    if (op->op != XR_XIR_INVOKE || op->immediate < 0 || (uint64_t)op->immediate >= module->function_count ||
+        op->type_arguments[0] || op->type_arguments[1] || op->args[1] != 4 || !body->operands ||
+        op->args[0] > body->operand_count || body->operand_count - op->args[0] < 4 ||
+        body->operands[op->args[0]] != 0 || body->operands[op->args[0] + 3] != 1 ||
+        !json_codec_function(module, (uint32_t)op->immediate, parser_module, "jsonParseRecordTokens")) return false;
+    const XrXirFunction *scanner = &module->functions[op->immediate];
+    return scanner->parameter_count == 4 && scanner->parameters &&
+        !module->generics[op->immediate].parameter_count &&
+        scanner->parameters[0] == XR_XIR_STRING && scanner->parameters[1] == scanner->result &&
+        xr_xir_array_element(module->types, scanner->result) == XR_XIR_STRING &&
+        xr_xir_array_element(module->types, scanner->parameters[2]) == XR_XIR_I64 &&
+        scanner->parameters[3] == body->parameters[1] && scanner->error_type == body->error_type &&
+        op->type == scanner->result;
+}
+
+XR_FUNC XrXirStatus xir_json_record_readers_verify(const XrXirCompileContext *context, const XrXirModule *module,
+    const XrXirConstruction *construction, XrCompileRequestControl *control) {
+    uint32_t count, progress = 0;
+    const XrXirJsonRecordReader *rows = xir_json_record_readers(construction, &count);
+    const XrXirJsonCodecSite *site = xir_json_codec_site(construction);
+    if (count && (!site || count > module->function_count)) return XR_XIR_BAD_STRUCTURE;
+    for (uint32_t r = 0; r < count; ++r) {
+        const XrXirJsonRecordReader *row = &rows[r];
+        if (row->module >= module->declarations->module_count || row->function >= module->function_count ||
+            row->function == module->declarations->entry_function ||
+            row->function == module->declarations->modules[row->module].initializer) return XR_XIR_BAD_STRUCTURE;
+        const XrXirFunctionIdentity *identity = &module->declarations->functions[row->function];
+        const XrXirFunction *body = &module->functions[row->function], *parser = &module->functions[site->caller];
+        if (identity->module != row->module || identity->exported || identity->nominal_owner ||
+            identity->member_access || identity->native_callable || identity->capture_owner ||
+            identity->capture_count || identity->cleanup_owner || identity->method_kind || identity->test_role ||
+            identity->promises || module->generics[row->function].parameter_count ||
+            body->consume_parameter_count || body->escaping_parameter_count || body->parameter_count != 2 ||
+            !body->parameters || body->parameters[0] != XR_XIR_STRING || body->parameters[1] != parser->parameters[1] ||
+            body->result != row->result || body->error_type != parser->error_type ||
+            !body->blocks || !body->block_count || !body->instructions || !body->instruction_count ||
+            !json_record_reader_scan(module, site, body)) return XR_XIR_BAD_TYPE;
+        uint32_t returned = 0;
+        for (uint32_t i = 0; i < body->instruction_count; ++i) {
+            XrXirStatus status = xir_receive_step(control, &progress);
+            if (status != XR_XIR_OK) return status;
+            const XrXirInstruction *op = &body->instructions[i];
+            if (op->op != XR_XIR_RETURN) continue;
+            if (++returned != 1 || op->args[0] < body->parameter_count ||
+                op->args[0] - body->parameter_count >= i) return XR_XIR_BAD_STRUCTURE;
+            const XrXirInstruction *value = &body->instructions[op->args[0] - body->parameter_count];
+            if (value->op != XR_XIR_STRUCT_NEW || value->type != row->result) return XR_XIR_BAD_TYPE;
+        }
+        if (!returned) return XR_XIR_BAD_STRUCTURE;
+        XrXirProofContext proof = {module, {XR_XIR_CONTEXT_FUNCTION, row->function, 0}};
+        XrXirStatus status = xr_xir_compile_type_markers_prove(context, &proof, row->result,
+            XR_XIR_CONSTRAINT_JSON_DECODABLE);
+        if (status != XR_XIR_OK) return status;
+    }
+    return XR_XIR_OK;
 }

@@ -752,6 +752,7 @@ def run_cold_json_record_parse(args, work):
     consumers = set()
     for name, evidence in (("public_record_parse", "public-json-record-parse-cold"),
                            ("public_nested_record_parse", "public-json-nested-record-parse-cold"),
+                           ("public_generic_record_parse", "public-json-generic-record-parse-cold"),
                            ("public_derived_class_parse", "public-json-derived-class-parse-cold"),
                            ("public_nested_class_parse", "public-json-nested-class-parse-cold"),
                            ("public_nullable_class_parse", "public-json-nullable-class-parse-cold"),
@@ -927,6 +928,7 @@ def run_json_warm_controls(args, work):
 
 
 def run_json_warm_record_controls(args, work):
+    run_public_json_document(args, work / "public-json-generic-record-parse", "public_generic_record_parse")
     run_public_json_document(args, work / "public-json-record-decode", "public_record_decode")
     run_public_json_document(args, work / "public-json-derived-class-decode", "public_derived_class_decode")
     run_public_json_document(args, work / "public-json-derived-class-parse", "public_derived_class_parse")

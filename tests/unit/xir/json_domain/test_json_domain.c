@@ -1,5 +1,6 @@
 /* Folded JSON: exact static domain, real Source/Checked cold ownership. */
 #include "xir/xxir_json_value.h"
+#include "xir/xxir_json_codec_selection.h"
 #include "xir/xxir_array.h"
 #include "xir/xxir_map.h"
 #include "xir/xxir_compile_domain.h"
@@ -360,8 +361,92 @@ static void owned_tags(void) {
     zero();
 }
 
+static void record_reader_facts(const XrXirArtifact *artifact) {
+    const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
+    CHECK(module && module->stage == XR_XIR_CHECKED);
+    static const char scanner_name[] = "jsonParseRecordTokens";
+    uint32_t count;
+    const XrXirConstruction *construction = xr_xir_compile_artifact_construction(artifact);
+    const XrXirJsonRecordReader *reader = xir_json_record_readers(construction, &count);
+    CHECK(count == 1 && reader->function < module->function_count);
+    const XrXirJsonCodecSite *selector = xir_json_codec_site(construction);
+    CHECK(selector && xir_json_record_reader_owns_result(module, reader));
+    uint32_t selected, arguments;
+    CHECK(xir_json_codec_dispatch(module, module->types, construction, selector->caller, selector->instruction,
+        reader->result, &selected, &arguments) == XR_XIR_OK && selected == reader->function && arguments == 2);
+    XrXirJsonRecordReader foreign = *reader;
+    foreign.module = module->declarations->functions[selector->caller].module;
+    CHECK(foreign.module != reader->module && !xir_json_record_reader_owns_result(module, &foreign));
+    CHECK(xir_json_codec_dispatch(module, module->types, construction, reader->function, selector->instruction,
+        reader->result, &selected, &arguments) == XR_XIR_BAD_STRUCTURE);
+    const XrXirFunction *body = &module->functions[reader->function];
+    const XrXirFunctionIdentity *identity = &module->declarations->functions[reader->function];
+    uint32_t entry = module->declarations->entry_function;
+    CHECK(identity->module == reader->module && reader->module == module->declarations->functions[entry].module &&
+        !identity->exported && !identity->nominal_owner && !identity->native_callable && !identity->capture_owner);
+    CHECK(!module->generics[reader->function].parameter_count && body->parameter_count == 2 &&
+        body->parameters[0] == XR_XIR_STRING && xr_xir_type_is_enum(module->types, body->parameters[1]) &&
+        xr_xir_type_is_enum(module->types, body->error_type) && xr_xir_type_is_struct(module->types, body->result) &&
+        body->result == reader->result);
+    uint32_t scans = 0, records = 0;
+    for (uint32_t i = 0; i < body->instruction_count; ++i) {
+        const XrXirInstruction *op = &body->instructions[i];
+        if (op->op == XR_XIR_INVOKE) {
+            const XrXirFunction *target = &module->functions[op->immediate];
+            if (target->name_length != sizeof(scanner_name) - 1 ||
+                memcmp(target->name, scanner_name, sizeof(scanner_name) - 1)) continue;
+            CHECK(target->parameter_count == 4 && target->parameters[3] == body->parameters[1] &&
+                target->error_type == body->error_type && op->args[1] == 4 &&
+                body->operands[op->args[0]] == 0 && body->operands[op->args[0] + 3] == 1);
+            ++scans;
+        } else if (op->op == XR_XIR_STRUCT_NEW && op->type == body->result) ++records;
+    }
+    CHECK(scans == 1 && records == 1);
+}
+
+static void concrete_record_reader(void) {
+    const char text[] = "struct Report {code:i64}\n"
+        "fn read(text:string) throws(JSON.ParseError) -> Report{return try JSON.parse<Report>(text)}\n"
+        "fn again(text:string) throws(JSON.ParseError) -> Report{"
+        "return try JSON.parse<Report>(text,JSON.UnknownFields.Ignore)}\n"
+        "print((try! read(\"{\\\"code\\\":1}\")).code)\n"
+        "print((try! again(\"{\\\"code\\\":2}\")).code)\n";
+    XrXirSourceResult source = {0};
+    CHECK(check_text(text, sizeof(text) - 1, NULL, &source) == XR_XIR_OK);
+    record_reader_facts(source.checked);
+    XrXirCheckedPacket packet = {0};
+    CHECK(xr_xir_compile_checked_write(source.checked, &packet, NULL) == XR_XIR_OK);
+    xr_xir_compile_source_result_free(&source);
+
+    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY,0,true};
+    XrXirCompileContext context = {.limits=xr_xir_compile_default_limits()};
+    CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
+    XrXirArtifact *received = NULL;
+    CHECK(xr_xir_compile_checked_read(&context, packet.bytes, packet.length, &received, NULL) == XR_XIR_OK);
+    record_reader_facts(received);
+    xr_xir_compile_artifact_free(received);
+    xr_xir_compile_checked_packet_free(&packet);
+    xr_compile_resources_release(context.resources);
+    zero();
+}
+
+static void nongoverned_record_selector(void) {
+    const char text[] = "struct Report {code:i64}\n"
+        "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T {\n"
+        "return try __jsonReadScalar<T>(text,JSON.UnknownFields.Reject)\n"
+        "}\n"
+        "print((try! read<Report>(\"{\\\"code\\\":1}\")).code)\n";
+    XrXirSourceResult source = {0};
+    CHECK(check_text(text, sizeof(text) - 1, NULL, &source) == XR_XIR_BAD_TYPE);
+    CHECK(!source.checked);
+    xr_xir_compile_source_result_free(&source);
+    zero();
+}
+
 int main(void) {
     puts("JSON owner phase: canonical logical domain");fflush(stdout);canonical();
+    concrete_record_reader();
+    nongoverned_record_selector();
     puts("JSON owner phase: active value tags and retirement");fflush(stdout);owned_tags();
     puts("JSON owner phase: Source producer retirement / cold packet / packet FI and cancellation");fflush(stdout);owned_receiving();
     puts("JSON owner phase: every Source allocation and cancellation");fflush(stdout);

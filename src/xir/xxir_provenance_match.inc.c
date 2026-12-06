@@ -228,6 +228,21 @@ static XrXirStatus provenance_functions_match(ProvenanceMatch *c) {
             if (status != XR_XIR_OK) return status;
         }
         const XrXirFunction *from = &c->source->functions[origin->function], *to = &c->destination->functions[f];
+        const XrXirArtifact *owner = c->instance->source;
+        const XrXirJsonCodecSite *selector = xir_json_codec_site(owner ? owner->construction : NULL);
+        uint32_t json_reader = UINT32_MAX, json_arguments = 0;
+        uint32_t operand_count = from->operand_count;
+        if (selector && selector->caller == origin->function) {
+            if (&owner->module != c->source || origin->argument_count != 1 ||
+                selector->instruction >= from->instruction_count) return XR_XIR_BAD_STRUCTURE;
+            XrXirStatus status = xir_json_codec_dispatch(c->source, c->destination->types, owner->construction,
+                origin->function, selector->instruction, origin->arguments[0], &json_reader, &json_arguments);
+            if (status != XR_XIR_OK) return status;
+            if (from->instructions[selector->instruction].args[1] == 2 && json_arguments == 1) {
+                if (operand_count != 2) return XR_XIR_BAD_STRUCTURE;
+                operand_count = 1;
+            }
+        }
         XrXirStatus error_status=xr_xir_compile_type_substitution_matches_between_scratch(c->remaining,
             c->source->types,c->destination->types,origin->arguments,origin->argument_count,
             from->error_type,to->error_type,&c->scratch);
@@ -251,7 +266,7 @@ static XrXirStatus provenance_functions_match(ProvenanceMatch *c) {
         bool package_c = c->source->declarations &&
             (c->source->declarations->functions[origin->function].promises & XR_XIR_FUNCTION_PACKAGE_C);
         if (from->parameter_count != to->parameter_count || from->instruction_count != to->instruction_count ||
-            from->block_count != to->block_count || from->operand_count != to->operand_count ||
+            from->block_count != to->block_count || operand_count != to->operand_count ||
             (to->parameter_count && !to->parameters) || (!native && !package_c && (!to->blocks || !to->instructions)) ||
             (to->operand_count && !to->operands))
             return XR_XIR_BAD_STRUCTURE;
@@ -289,24 +304,20 @@ static XrXirStatus provenance_functions_match(ProvenanceMatch *c) {
             if (from->blocks[b].first != to->blocks[b].first || from->blocks[b].count != to->blocks[b].count ||
                 from->blocks[b].panic != to->blocks[b].panic || from->blocks[b].frontier != to->blocks[b].frontier)
                 return XR_XIR_BAD_STRUCTURE;
-        for (uint32_t o = 0; o < from->operand_count; ++o)
+        for (uint32_t o = 0; o < operand_count; ++o)
             if (from->operands[o] != to->operands[o]) return XR_XIR_BAD_STRUCTURE;
         for (uint32_t i = 0; i < from->instruction_count; ++i) {
             const XrXirInstruction *a = &from->instructions[i], *b = &to->instructions[i];
             c->diagnostic->instruction = i;
             XrXirInstruction invocation;
             if (a->op == XR_XIR_INVOKE_JSON_PARSE) {
-                const XrXirArtifact *owner = c->instance->source;
-                if (!owner || &owner->module != c->source || origin->argument_count != 1 ||
+                if (json_reader == UINT32_MAX || selector->instruction != i ||
                     a->type != (XrXirType)XR_XIR_TYPE_PARAMETER_BASE || a->immediate ||
                     a->type_arguments[0] || a->type_arguments[1]) return XR_XIR_BAD_STRUCTURE;
-                const XrXirJsonCodecSite *site = xir_json_codec_site_at(owner->construction, origin->function, i);
-                uint32_t reader;
-                XrXirStatus status = xir_json_codec_select_reader(c->destination->types, site, origin->arguments[0], &reader);
-                if (status != XR_XIR_OK) return status;
                 invocation = *a;
                 invocation.op = XR_XIR_INVOKE;
-                invocation.immediate = reader;
+                invocation.immediate = json_reader;
+                invocation.args[1] = json_arguments;
                 a = &invocation;
             }
             XrXirOp expected = (a->op == XR_XIR_CALL_REQUIREMENT || a->op == XR_XIR_CALL_DEFAULT) ? XR_XIR_CALL : a->op == XR_XIR_INVOKE_DEFAULT ? XR_XIR_INVOKE : c->destination->stage == XR_XIR_LOWERED ?
@@ -766,6 +777,7 @@ static XrXirStatus provenance_match(ProvenanceMatch *match) {
     if (status==XR_XIR_OK) status=provenance_evaluation_root(match);
     return status;
 }
+
 
 static XrXirStatus provenance_functions_match_owned(const XrXirCompileContext *compile_context,
     const XrXirModule *source, const XrXirModule *destination, const XrXirProvenance *instance,

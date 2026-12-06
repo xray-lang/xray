@@ -47,6 +47,19 @@ typedef struct XrXirJsonCodecSite {
     uint32_t special_readers[XR_XIR_JSON_SPECIAL_READER_COUNT]; /* One-based, zero when absent. */
 } XrXirJsonCodecSite;
 
+/* Coordinates in the current Checked owner. The construction verifier checks
+ * the named record, ordinary function and canonical scanner together. */
+typedef struct XrXirJsonRecordReader {
+    uint32_t module, function;
+    XrXirType result;
+} XrXirJsonRecordReader;
+
+XR_FUNC XrXirStatus xir_json_record_readers_attach(XrXirConstruction *construction,
+    const XrXirJsonRecordReader *readers, uint32_t count, XrCompileRequestControl *control);
+XR_FUNC const XrXirJsonRecordReader *xir_json_record_readers(const XrXirConstruction *construction, uint32_t *count);
+XR_FUNC XrXirStatus xir_json_record_readers_verify(const XrXirCompileContext *context, const XrXirModule *module,
+    const XrXirConstruction *construction, XrCompileRequestControl *control);
+
 /* The producer records the site before publishing its construction owner. */
 XR_FUNC XrXirStatus xir_json_codec_site_attach(XrXirConstruction *construction,
     XrXirJsonCodecSite site);
@@ -64,5 +77,13 @@ XR_FUNC XrXirStatus xir_json_codec_site_default(const XrXirCompileContext *conte
 /* Selection retains the verified operands and both ordinary invoke edges. */
 XR_FUNC XrXirStatus xir_json_codec_select_reader(const XrXirTypes *types, const XrXirJsonCodecSite *site,
     XrXirType result, uint32_t *selected);
+/* An exact record can select its declaration module's checked reader. */
+XR_FUNC bool xir_json_record_reader_owns_result(const XrXirModule *module, const XrXirJsonRecordReader *reader);
+XR_FUNC XrXirStatus xir_json_codec_dispatch(const XrXirModule *module, const XrXirTypes *actual_types,
+    const XrXirConstruction *construction, uint32_t caller, uint32_t instruction, XrXirType result,
+    uint32_t *selected, uint32_t *arguments);
+/* Re-derive cross-module authority for the exact selected closed invoke. */
+XR_FUNC XrXirStatus xir_json_record_call_authorized(const XrXirModule *module, uint32_t caller,
+    uint32_t instruction, uint32_t target, bool *authorized);
 
 #endif // XXIR_JSON_CODEC_SELECTION_H

@@ -29,6 +29,7 @@
 #include "../xir/xxir_types.h"
 #include "../xir/xxir_data_union.h"
 #include "../xir/xxir_json_domain.h"
+#include "../xir/xxir_json_codec_selection.h"
 #include "../xir/xxir_type_description.h"
 #include "../xir/xxir_class_cycles.h"
 #include "../xir/xxir_class_method_internal.h"
@@ -2064,14 +2065,14 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
     }
 }
 
-static bool lower_call_target_valid(Lower *c, uint32_t callee, bool invoke, bool checked_slot) {
+static bool lower_call_target_valid(Lower *c, uint32_t callee, bool invoke, bool checked_target) {
     const XrXirDeclarations *d = c->source->declarations;
     uint32_t owner = d->functions[c->function].module;
     uint32_t target = d->functions[callee].module;
     if (c->initializer_owner[callee] != UINT32_MAX)
         return lower_unsupported(c, "call back to module initializer");
     if (owner >= d->module_count || target >= d->module_count ||
-        !c->active_modules[target] || (!checked_slot && !xr_xir_module_imports(d,owner,target)))
+        !c->active_modules[target] || (!checked_target && !xr_xir_module_imports(d,owner,target)))
         return lower_unsupported(c, "module call authority");
     if (!invoke && !lower_empty_error(c->source->functions[callee].error_type))
         return lower_unsupported(c,"error-capable CALL without INVOKE");
@@ -2079,7 +2080,13 @@ static bool lower_call_target_valid(Lower *c, uint32_t callee, bool invoke, bool
 }
 
 static bool lower_direct_call_valid(Lower *c, uint32_t callee, bool invoke) {
-    return lower_call_target_valid(c, callee, invoke, false);
+    bool json_record = false;
+    const XrXirDeclarations *declarations = c->source->declarations;
+    if (invoke && !xr_xir_module_imports(declarations, declarations->functions[c->function].module,
+            declarations->functions[callee].module) &&
+        xir_json_record_call_authorized(c->source, c->function, c->instruction, callee, &json_record) != XR_XIR_OK)
+        return lower_unsupported(c, "JSON record call provenance");
+    return lower_call_target_valid(c, callee, invoke, json_record);
 }
 
 static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {

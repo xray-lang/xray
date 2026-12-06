@@ -64,6 +64,12 @@ typedef struct SourceChannelDeclaration {
     uint32_t module, declaration, members[7];
 } SourceChannelDeclaration;
 
+typedef struct SourceJsonRecordReader {
+    struct SourceJsonRecordReader *next;
+    XrXirType result;
+    uint32_t module, function;
+} SourceJsonRecordReader;
+
 typedef struct SourceContext {
     XrModuleGraph *graph;
     const XrNativePackagePlan *native_package; /* Borrowed for this project file check. */
@@ -185,6 +191,7 @@ typedef struct SourceContext {
     XrXirJsonCodecSite json_parse;
     bool has_json_parse;
     AstNode *json_parse_call;
+    struct SourceJsonRecordReader *json_record_readers;
     uint32_t atomic_module, atomic_declaration, atomic_members[10];
     uint32_t task_module, task_declaration, task_members[3];
     uint32_t thread_module, thread_declaration, thread_members[2];

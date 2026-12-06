@@ -492,16 +492,17 @@ XR_FUNC XrXirStatus xr_hir_body_call_finish(XrHirBody *body,XrHirBodySignature s
 }
 
 XR_FUNC XrXirStatus xr_hir_body_json_record_arguments(XrHirBody *body, XrHirBodySignature parse,
-    XrHirBodySignature scanner, XrCompileRequestControl *control) {
-    if (!body || body->ended || parse.owner != body || scanner.owner != body ||
-        parse.index >= body->signatures.count || scanner.index >= body->signatures.count)
+    XrHirBodySignature worker_signature, XrXirType expected_result, XrCompileRequestControl *control) {
+    if (!body || body->ended || parse.owner != body || worker_signature.owner != body ||
+        parse.index >= body->signatures.count || worker_signature.index >= body->signatures.count)
         return XR_XIR_BAD_STRUCTURE;
     HirBodySignature *rows = body->signatures.items;
-    HirBodySignature *public = &rows[parse.index], *worker = &rows[scanner.index];
+    HirBodySignature *public = &rows[parse.index], *worker = &rows[worker_signature.index];
     if (public->finished || !worker->finished || (public->binding_open && !public->binding_sealed) ||
         public->declaration.family != XR_HIR_CALL_FUNCTION || worker->declaration.family != XR_HIR_CALL_FUNCTION ||
         public->declaration.count != 2 || public->argument_count != 2 ||
-        worker->declaration.count != 4 || worker->argument_count != 4 ||
+        (worker->declaration.count != 2 && worker->declaration.count != 4) ||
+        worker->argument_count != worker->declaration.count ||
         public->declaration.origin.function != worker->declaration.origin.function ||
         public->declaration.origin.module != worker->declaration.origin.module ||
         public->group.type != XR_XIR_UNIT || worker->group.type != XR_XIR_UNIT)
@@ -510,19 +511,36 @@ XR_FUNC XrXirStatus xr_hir_body_json_record_arguments(XrHirBody *body, XrHirBody
     const XrXirFunctionIdentity *identities = *body->declarations.identities;
     uint32_t original = public->declaration.function, expansion = worker->declaration.function;
     static const char parse_name[] = "jsonParseScalarDocument", scanner_name[] = "jsonParseRecordTokens";
-    if (identities[original].module != identities[expansion].module ||
-        functions[original].name_length != sizeof(parse_name) - 1 || !functions[original].name ||
-        memcmp(functions[original].name, parse_name, sizeof(parse_name) - 1) ||
-        functions[expansion].name_length != sizeof(scanner_name) - 1 || !functions[expansion].name ||
-        memcmp(functions[expansion].name, scanner_name, sizeof(scanner_name) - 1) ||
-        functions[original].error_type != functions[expansion].error_type)
+    const XrXirFunction *origin = &functions[original], *target = &functions[expansion];
+    if (origin->name_length != sizeof(parse_name) - 1 || !origin->name || !target->name ||
+        memcmp(origin->name, parse_name, sizeof(parse_name) - 1) || origin->error_type != target->error_type)
         return XR_XIR_BAD_STRUCTURE;
+    const bool scanner = worker->declaration.count == 4;
+    if (scanner) {
+        if (identities[original].module != identities[expansion].module ||
+            target->name_length != sizeof(scanner_name) - 1 ||
+            memcmp(target->name, scanner_name, sizeof(scanner_name) - 1)) return XR_XIR_BAD_STRUCTURE;
+    } else {
+        static const char reader_prefix[] = "$jsonRecordReader";
+        const XrXirFunctionIdentity *identity = &identities[expansion];
+        if (identity->module != public->declaration.origin.module || identity->exported ||
+            identity->nominal_owner || identity->capture_owner || identity->cleanup_owner || identity->native_callable ||
+            identity->promises || !target->parameters || !origin->parameters ||
+            target->parameter_count != 2 || origin->parameter_count != 2 ||
+            target->parameters[0] != XR_XIR_STRING || target->parameters[1] != origin->parameters[1] ||
+            target->consume_parameter_count || target->escaping_parameter_count ||
+            target->name_length <= sizeof(reader_prefix) - 1 ||
+            memcmp(target->name, reader_prefix, sizeof(reader_prefix) - 1) ||
+            target->result != expected_result || !xr_xir_type_is_struct(body->types, target->result) ||
+            xr_xir_type_span(body->types, target->result))
+            return XR_XIR_BAD_STRUCTURE;
+    }
 
     uint32_t source = public->first_argument, emitted = worker->first_argument;
-    for (uint32_t parameter = 0; parameter < 4; ++parameter) {
+    for (uint32_t parameter = 0; parameter < worker->argument_count; ++parameter) {
         if (emitted >= body->count) return XR_XIR_BAD_STRUCTURE;
         const HirBodyUse *actual = &body->uses[emitted];
-        if (parameter == 0 || parameter == 3) {
+        if (!scanner || parameter == 0 || parameter == 3) {
             if (source >= body->count) return XR_XIR_BAD_STRUCTURE;
             const HirBodyUse *bound = &body->uses[source];
             if (bound->source_value != actual->source_value || bound->action.target != actual->action.target)

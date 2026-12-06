@@ -308,10 +308,20 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
         uint32_t callee_module = d->functions[op->immediate].module;
         if ((d->functions[op->immediate].member_access && !class_stage_authorized &&
                 d->functions[caller_id].nominal_owner != d->functions[op->immediate].nominal_owner) ||
-            (uint32_t) op->immediate == d->modules[callee_module].initializer ||
-            !xr_xir_module_imports(d, caller_module, callee_module))
+            (uint32_t) op->immediate == d->modules[callee_module].initializer)
             return XR_XIR_BAD_STRUCTURE;
-        if (!xr_xir_module_same_scope(d,caller_module,callee_module) && !d->functions[op->immediate].exported && !materializer) {
+        bool imported = xr_xir_module_imports(d, caller_module, callee_module);
+        bool private_call = !xr_xir_module_same_scope(d,caller_module,callee_module) &&
+            !d->functions[op->immediate].exported && !materializer;
+        if (!imported || (private_call && op->op == XR_XIR_INVOKE)) {
+            bool json_record;
+            XrXirStatus status = xir_json_record_call_authorized(module, caller_id,
+                (uint32_t)(op - function->instructions), (uint32_t)op->immediate, &json_record);
+            if (status != XR_XIR_OK) return status;
+            if (json_record) return XR_XIR_OK;
+            if (!imported) return XR_XIR_BAD_STRUCTURE;
+        }
+        if (private_call) {
             bool source_visible = scoped_authorized || class_stage_authorized;
             if (!source_visible) {
                 XrXirStatus status = instance_call_visibility(module, caller_id,
@@ -1479,7 +1489,10 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
             }
             if ((op->op == XR_XIR_STRING_INDEX_OF && a == 2) ||
                 ((op->op == XR_XIR_ITERATOR_NTH || op->op == XR_XIR_TASK_TIMEOUT) && a == 1)) operand_type = XR_XIR_I64;
-            if (op->op == XR_XIR_INVOKE_JSON_PARSE) operand_type = XR_XIR_STRING;
+            if (op->op == XR_XIR_INVOKE_JSON_PARSE) {
+                if (a >= function->parameter_count) return XR_XIR_BAD_STRUCTURE;
+                operand_type = function->parameters[a];
+            }
             if (op->op == XR_XIR_ASSERT_CONDITION) operand_type = a ? XR_XIR_STRING : XR_XIR_BOOL;
             if ((op->op == XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_WRITE_TAKE || op->op == XR_XIR_CELL_LOCAL_WRITE) && a == 1) operand_type = xr_xir_cell_element(context->module->types, expected);
             if (op->op == XR_XIR_CELL_STRING_APPEND && a == 1) {

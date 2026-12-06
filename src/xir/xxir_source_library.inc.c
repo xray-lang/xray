@@ -772,6 +772,28 @@ static bool source_library_json_parse(SourceContext *ctx, const SourceLibraryMap
     return true;
 }
 
+static bool source_library_json_record_readers(SourceContext *ctx, const SourceLibraryMap *map) {
+    uint32_t count;
+    const XrXirJsonRecordReader *readers = xir_json_record_readers(map->unit->construction, &count);
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!source_request_poll(ctx, NULL)) return false;
+        const XrXirJsonRecordReader *row = &readers[i];
+        if (row->function >= map->function_count || row->module >= map->module_count)
+            return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON record reader identity is invalid");
+        uint32_t function = map->functions[row->function], module = map->modules[row->module];
+        if (function == UINT32_MAX) continue;
+        if (module == UINT32_MAX)
+            return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON record reader module is missing");
+        XrXirType result;
+        if (!source_library_type(ctx, map->unit, row->result, &result)) return false;
+        SourceJsonRecordReader *reader = source_alloc(ctx, 1, sizeof(*reader));
+        if (!reader) return false;
+        *reader = (SourceJsonRecordReader){ctx->json_record_readers,result,module,function};
+        ctx->json_record_readers = reader;
+    }
+    return true;
+}
+
 static bool source_library_copy(SourceContext *ctx, const XrXirModule *library,
     const SourceLibraryMap *map) {
     for (uint32_t m=0;m<map->module_count;++m) {
@@ -793,6 +815,7 @@ static bool source_library_copy(SourceContext *ctx, const XrXirModule *library,
     }
     if (!source_library_initializers(ctx,library,map) || !source_library_materializations(ctx,map) ||
         !source_library_comptime(ctx,map) || !source_library_json_parse(ctx,map) ||
+        !source_library_json_record_readers(ctx,map) ||
         !source_library_borrow_returns(ctx,map) ||
         !source_library_implementations(ctx,library,map) || !source_library_hashable(ctx,library,map)) return false;
     if (!library->defaults) return true;

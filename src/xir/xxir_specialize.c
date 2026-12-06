@@ -477,13 +477,15 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
         op->immediate=c->ordinary[op->immediate];return true;
     }
     if (op->op == XR_XIR_INVOKE_JSON_PARSE) {
-        const XrXirJsonCodecSite *site = xir_json_codec_site_at(
-            c->source_artifact->construction, instance.declaration, i);
-        uint32_t reader;
-        c->diagnostic.status = xir_json_codec_select_reader(&c->types, site, op->type, &reader);
+        uint32_t reader, argument_count;
+        c->diagnostic.status = xir_json_codec_dispatch(c->source, &c->types, c->source_artifact->construction,
+            instance.declaration, i, op->type, &reader, &argument_count);
         if (c->diagnostic.status != XR_XIR_OK) return false;
+        /* A policy-aware selector is its function's entire operand table. */
+        if (op->args[1] == 2 && argument_count == 1) c->functions[index].operand_count = 1;
         op->op = XR_XIR_INVOKE;
         op->immediate = reader;
+        op->args[1] = argument_count;
     }
     if (!xr_xir_op_uses_type_arguments(op->op)) return true;
     uint32_t count = op->type_arguments[1];

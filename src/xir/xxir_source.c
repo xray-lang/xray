@@ -1518,6 +1518,7 @@ static bool source_scalar_text(SourceContext *ctx,AstNode *node,SourceValue inpu
 #include "xxir_source_json_class_decode.inc.c"
 static bool source_json_parse_record(SourceContext *, AstNode *, const SourceDirectArguments *,
     const SourceJsonClassSchema *, SourceValue *);
+static bool source_json_parse_closed_record(SourceContext *, AstNode *, const SourceDirectArguments *, SourceValue *);
 static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *binding,
     SourceName *target,SourceExpectedType result_context,SourceValue *value) {
     uint32_t promises = ctx->identities[target->index].promises;
@@ -1561,9 +1562,12 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
     AstNode *reference=node->type==AST_CALL_EXPR?node->as.call_expr.callee:node;
     uint32_t reference_before=ctx->query.reference_count;
     if (lexical_parse && (xr_xir_type_is_struct(&ctx->types, prepared.result) || classes)) {
-        return source_query_reference(ctx,reference,binding,target,XR_XIR_SOURCE_CALL) &&
-            source_direct_call_signature(ctx,node,target->index,&prepared,reference_before) &&
-            source_json_parse_record(ctx, node, &prepared, classes, value);
+        if (!source_query_reference(ctx,reference,binding,target,XR_XIR_SOURCE_CALL) ||
+            !source_direct_call_signature(ctx,node,target->index,&prepared,reference_before)) return false;
+        if (!classes && !ctx->comptime_capacity && !ctx->literal_definition &&
+            !ctx->identities[ctx->function].nominal_owner && !xr_xir_type_span(&ctx->types, prepared.result))
+            return source_json_parse_closed_record(ctx, node, &prepared, value);
+        return source_json_parse_record(ctx, node, &prepared, classes, value);
     }
     return source_type_arguments(ctx,node,prepared.substitution.types,prepared.substitution.count,&call_op) &&
         source_query_reference(ctx,reference,binding,target,XR_XIR_SOURCE_CALL) &&
@@ -1583,13 +1587,20 @@ static bool source_json_parse_argument(SourceContext *ctx, AstNode *node, Source
         ctx->active_expression->binding || !source_type(ctx, call->type_args[0], &parameter) ||
         parameter != (XrXirType)XR_XIR_TYPE_PARAMETER_BASE)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "invalid JSON scalar reader selection");
-    SourceValue text;
+    SourceValue arguments[2];
     if (!source_plan_expression(ctx, call->arguments[0],
-            (SourceExpectedType){.present=true, .type=XR_XIR_STRING}, &text)) return false;
-    if (text.type != XR_XIR_STRING || text.id != 0)
+            (SourceExpectedType){.present=true, .type=XR_XIR_STRING}, &arguments[0])) return false;
+    if (arguments[0].type != XR_XIR_STRING || arguments[0].id != 0)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON scalar reader requires its text parameter");
+    if (call->arg_count == 2) {
+        XrXirType policy = ctx->functions[ctx->function].parameters[1];
+        if (!source_plan_expression(ctx, call->arguments[1],
+                (SourceExpectedType){.present=true,.type=policy}, &arguments[1])) return false;
+        if (arguments[1].type != policy || arguments[1].id != 1)
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON reader requires its policy parameter");
+    }
     if (!source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_INVOKE_JSON_PARSE, .type=parameter},
-            &text, 1, value)) return false;
+            arguments, (uint32_t)call->arg_count, value)) return false;
     ctx->has_json_parse = true;
     return true;
 }
@@ -4007,6 +4018,7 @@ static bool source_closure(SourceContext *ctx, AstNode *node, SourceExpectedType
 #include "xxir_source_core_panics.inc.c"
 #include "xxir_source_core_throws.inc.c"
 #include "xxir_source_comptime_expression.inc.c"
+#include "xxir_source_json_record_reader.inc.c"
 #include "xxir_source_task_scope.inc.c"
 #include "xxir_source_task_timeout.inc.c"
 #include "xxir_source_select.inc.c"
@@ -4132,13 +4144,18 @@ static bool source_json_parse_readers(SourceContext *ctx) {
         attempt->as.try_expr.operand : NULL;
     const CallExprNode *call = site && site->type == AST_CALL_EXPR ? &site->as.call_expr : NULL;
     if (!call || !call->callee || call->callee->type != AST_VARIABLE || call->type_arg_count != 1 ||
-        !call->type_args || !call->type_args[0] || call->arg_count != 1 || !call->arguments ||
+        !call->type_args || !call->type_args[0] || (call->arg_count != 1 && call->arg_count != 2) || !call->arguments ||
         !call->arguments[0] || call->arguments[0]->type != AST_VARIABLE ||
         (call->arg_labels && call->arg_labels[0].name) ||
         (call->arg_accesses && call->arg_accesses[0] != XR_CALL_ARG_PLAIN) ||
         !source_text_same(ctx, site, call->callee->as.variable.name, "__jsonReadScalar") ||
         !source_text_same(ctx, site, call->arguments[0]->as.variable.name, "text"))
         return source_fail(ctx, declaration, XR_XIR_BAD_TYPE, "JSON scalar reader requires its typed selection");
+    if (call->arg_count == 2 && (!call->arguments[1] || call->arguments[1]->type != AST_VARIABLE ||
+            (call->arg_labels && call->arg_labels[1].name) ||
+            (call->arg_accesses && call->arg_accesses[1] != XR_CALL_ARG_PLAIN) ||
+            !source_text_same(ctx, site, call->arguments[1]->as.variable.name, "unknown")))
+        return source_fail(ctx, declaration, XR_XIR_BAD_TYPE, "JSON reader requires its typed policy operand");
     ctx->json_parse_call = site;
     return true;
 }

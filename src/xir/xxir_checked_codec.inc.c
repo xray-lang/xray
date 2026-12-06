@@ -685,10 +685,9 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
         row.native_callable=checked_u32(c,row.native_callable);
         if (c->reading) borrowed[i]=row;
     }
-    /* Earlier tags keep their exact layouts. Tag 5 appends the dynamic document
-     * readers. Tags 6 through 11 add Bool array, i64 Map, nullable i64 Map,
-     * Value array, nullable Object and nullable Value. Tag 13 appends the
-     * nullable Value array; tag 12 belongs to the record reader wrapper. */
+    /* Scalar selector layouts remain intact. Tag 12 wraps one selector followed
+     * by closed record readers. Tag 13 adds the nullable Value array reader. */
+    const uint32_t record_readers_tag = 12, last_scalar_tag = 13;
     uint32_t parse = 0;
     if (!c->reading && owner->has_json_parse) {
         const uint32_t *readers = owner->json_parse.special_readers;
@@ -708,9 +707,14 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
             parse = 3;
         else parse = readers[XR_XIR_JSON_SPECIAL_READER_STRING_ARRAY] ? 2 : 1;
     }
-    parse = checked_u32(c, parse);
+    const uint32_t tag = checked_u32(c, owner->json_record_reader_count ? record_readers_tag : parse);
+    const bool record_readers = tag == record_readers_tag;
+    parse = record_readers ? checked_u32(c, parse) : tag;
     if (c->status != XR_XIR_OK) return;
-    if (parse == 12 || parse > 13) { c->status = XR_XIR_BAD_STRUCTURE; return; }
+    if (parse > last_scalar_tag || parse == record_readers_tag || (record_readers && !parse)) {
+        c->status = XR_XIR_BAD_STRUCTURE;
+        return;
+    }
     if (parse) {
         XrXirJsonCodecSite site = c->reading ? (XrXirJsonCodecSite){0} : owner->json_parse;
         site.caller = checked_u32(c, site.caller);
@@ -781,6 +785,22 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
             uint32_t *array = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_VALUE_ARRAY_NULLABLE];
             *array = checked_u32(c, *array);
             if (!*array) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (record_readers && c->status == XR_XIR_OK) {
+            uint32_t readers = checked_u32(c, c->reading ? 0 : owner->json_record_reader_count);
+            if (!readers || readers > module->function_count) { c->status = XR_XIR_BAD_STRUCTURE; return; }
+            XrXirJsonRecordReader *rows = checked_array(c, owner->json_record_readers, readers, sizeof(*rows), 12);
+            if (c->reading && rows) {
+                owner->json_record_readers = rows;
+                owner->json_record_reader_count = readers;
+            }
+            for (uint32_t i = 0; i < readers && c->status == XR_XIR_OK; ++i) {
+                XrXirJsonRecordReader row = rows[i];
+                row.module = checked_u32(c, row.module);
+                row.function = checked_u32(c, row.function);
+                row.result = checked_u32(c, row.result);
+                if (c->reading) rows[i] = row;
+            }
         }
         if (c->reading && c->status == XR_XIR_OK) {
             owner->json_parse = site;
