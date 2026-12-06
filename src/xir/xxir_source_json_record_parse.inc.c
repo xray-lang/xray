@@ -46,49 +46,75 @@ static bool source_json_record_call(SourceContext *ctx, AstNode *node, uint32_t 
     return true;
 }
 
-static bool source_json_parse_record(SourceContext *ctx, AstNode *node,
-    const SourceDirectArguments *call, SourceValue *value) {
+typedef struct SourceJsonRecordDecoder {
+    XrXirType strings;
+    uint32_t scanner;
+    SourceValue unknown;
+} SourceJsonRecordDecoder;
+
+typedef struct SourceJsonFieldDecoder {
+    XrXirType type;
+    uint32_t reader;
+} SourceJsonFieldDecoder;
+
+static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, const SourceJsonRecordDecoder *decoder,
+    XrXirType type, SourceValue text, unsigned budget, XrHirBodySignature bound, SourceValue *value) {
+    if (!budget)
+        return source_fail(ctx, node, XR_XIR_BUDGET, "JSON record decoding schema depth exhausted");
     XrHirNominalShape shape = {0};
     XrHirNominalInfo info = {0};
-    if (call->count != 2) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record reader lost its arguments");
-    if (!source_hir_nominal_shape(ctx, node, call->result, &shape, &info)) return false;
-
-    XrXirType strings;
-    if (!source_array_element_type(ctx, XR_XIR_STRING, &strings) || !source_native_array_declaration(ctx)) return false;
-    const SourceName *reader = source_json_record_reader(ctx, node, strings, call->values[1].type);
-    if (!reader) return false;
+    if (!source_hir_nominal_shape(ctx, node, type, &shape, &info)) return false;
     SourceValue *fields = info.count ? source_alloc(ctx, info.count, sizeof(*fields)) : NULL;
     XrHirCollectionEntry *entries = info.count ? source_alloc(ctx, info.count, sizeof(*entries)) : NULL;
-    uint32_t *readers = info.count ? source_alloc(ctx, info.count, sizeof(*readers)) : NULL;
-    if (info.count && (!fields || !entries || !readers)) return false;
+    SourceJsonFieldDecoder *members = info.count ? source_alloc(ctx, info.count, sizeof(*members)) : NULL;
+    if (info.count && (!fields || !entries || !members)) return false;
     for (uint32_t i = 0; i < info.count; ++i) {
         XrHirNominalField field;
         XrXirConstantKey name;
-        if (!source_request_poll(ctx, node) || !source_hir_nominal_field(ctx, node, shape, i, &field) ||
-            !source_json_record_field_reader(ctx, node, field.type, &readers[i]) ||
-            !source_collection_key_copy(ctx, (XrXirConstantKey){.kind=XR_XIR_KEY_STRING,.string=field.name}, &name) ||
+        if (!source_request_poll(ctx, node) || !source_hir_nominal_field(ctx, node, shape, i, &field)) return false;
+        members[i] = (SourceJsonFieldDecoder){field.type, UINT32_MAX};
+        if (!xr_xir_type_is_struct(&ctx->types, field.type) &&
+            !source_json_record_field_reader(ctx, node, field.type, &members[i].reader)) return false;
+        if (!source_collection_key_copy(ctx, (XrXirConstantKey){.kind=XR_XIR_KEY_STRING,.string=field.name}, &name) ||
             !source_string_literal(ctx, node, name.string.bytes, name.string.length, &fields[i])) return false;
         entries[i] = (XrHirCollectionEntry){.value=XR_XIR_STRING};
     }
 
-    XrHirCollectionInput literal = {.kind=XR_HIR_COLLECTION_ARRAY,.expected=strings,.has_expected=true,
+    XrHirCollectionInput literal = {.kind=XR_HIR_COLLECTION_ARRAY,.expected=decoder->strings,.has_expected=true,
         .entries=entries,.count=info.count};
     SourceValue keys, tokens;
-    if (!source_collection_construct(ctx, node, &literal, strings, fields, info.count, 0, &keys))
+    if (!source_collection_construct(ctx, node, &literal, decoder->strings, fields, info.count, 0, &keys))
         return false;
-    SourceValue scan_arguments[] = {call->values[0], keys, call->values[1]};
+    SourceValue scan_arguments[] = {text, keys, decoder->unknown};
     XrHirBodySignature scan_signature = {0};
-    if (!source_json_record_call(ctx, node, reader->index, scan_arguments, 3, &tokens, &scan_signature)) return false;
-    XrXirStatus status = xr_hir_body_json_record_arguments(ctx->typed_body, call->signature, scan_signature, ctx->request);
-    if (status != XR_XIR_OK) return source_fail(ctx, node, status, "JSON record scanner lost its bound arguments");
+    if (!source_json_record_call(ctx, node, decoder->scanner, scan_arguments, 3, &tokens, &scan_signature)) return false;
+    if (bound.owner) {
+        XrXirStatus status = xr_hir_body_json_record_arguments(ctx->typed_body, bound, scan_signature, ctx->request);
+        if (status != XR_XIR_OK) return source_fail(ctx, node, status, "JSON record scanner lost its bound arguments");
+    }
 
     for (uint32_t i = 0; i < info.count; ++i) {
         SourceValue index, token;
         if (!source_request_poll(ctx, node) ||
             !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=i}, &index) ||
             !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=XR_XIR_STRING,
-                .args={tokens.id,index.id}}, &token) ||
-            !source_json_record_call(ctx, node, readers[i], &token, 1, &fields[i], NULL)) return false;
+                .args={tokens.id,index.id}}, &token)) return false;
+        if (members[i].reader == UINT32_MAX) {
+            if (!source_json_parse_record_value(ctx, node, decoder, members[i].type, token, budget - 1,
+                    (XrHirBodySignature){0}, &fields[i])) return false;
+        } else if (!source_json_record_call(ctx, node, members[i].reader, &token, 1, &fields[i], NULL)) return false;
     }
-    return source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){call->result,0,fields,info.count}, value);
+    return source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){type,0,fields,info.count}, value);
+}
+
+static bool source_json_parse_record(SourceContext *ctx, AstNode *node,
+    const SourceDirectArguments *call, SourceValue *value) {
+    if (call->count != 2) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record reader lost its arguments");
+    XrXirType strings;
+    if (!source_array_element_type(ctx, XR_XIR_STRING, &strings) || !source_native_array_declaration(ctx)) return false;
+    const SourceName *reader = source_json_record_reader(ctx, node, strings, call->values[1].type);
+    if (!reader) return false;
+    SourceJsonRecordDecoder decoder = {.strings=strings,.scanner=reader->index,.unknown=call->values[1]};
+    return source_json_parse_record_value(ctx, node, &decoder, call->result, call->values[0], 128,
+        call->signature, value);
 }

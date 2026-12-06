@@ -480,13 +480,19 @@ def run_cold_json_record_parse(args, work):
     for name in owners:
         (root / name).rename(case / f"removed-{name}")
 
-    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar/public_record_parse.xr"
-    consumer = root / "json" / fixture.name
-    consumer.parent.mkdir()
-    shutil.copyfile(fixture, consumer)
-    run_cold_pair(args, work / "public-json-record-parse-cold", "cold-parse", root,
-                  packet, digest, consumer, fixture.with_suffix(".out").read_bytes(), env=env)
-    require(set(root.rglob("*.xr")) == {consumer} and not (root / "prelude").exists(), root)
+    namespace = root / "json"
+    namespace.mkdir()
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    consumers = set()
+    for name, evidence in (("public_record_parse", "public-json-record-parse-cold"),
+                           ("public_nested_record_parse", "public-json-nested-record-parse-cold")):
+        fixture = fixtures / f"{name}.xr"
+        consumer = namespace / fixture.name
+        shutil.copyfile(fixture, consumer)
+        consumers.add(consumer)
+        run_cold_pair(args, work / evidence, "cold-parse", root,
+                      packet, digest, consumer, fixture.with_suffix(".out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == consumers and not (root / "prelude").exists(), root)
 
 
 def run_cold_json_encoding(args, work):
