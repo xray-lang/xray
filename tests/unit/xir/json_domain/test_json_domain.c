@@ -256,6 +256,7 @@ static void cold_catalog(void) {
         "struct Reading<T>{value:T}\nvar b=decode<Reading<Set<i64>>>()\n";
     cold_catalog_case(capabilities, positive, negative);
     json_cold_bound_entailment();
+    json_record_map_catalog();
     json_reject_contract_132();
     json_recursive_budget();
 }

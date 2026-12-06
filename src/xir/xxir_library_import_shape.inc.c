@@ -31,6 +31,21 @@ static XrXirStatus library_catalog_to_string(const XrXirModule *module, uint32_t
 /* This is an import subset, not a replacement for Checked verification.
  * Member and witness metadata below enter the same common verifiers. Complex
  * body operations and native state remain closed. Nominal metadata retains its kind. */
+/* Common verification checks the exact row operand and writable place.
+ * Record Maps currently receive only an empty constructor or local cell update. */
+static bool library_catalog_record_map(const XrXirTypes *types, const XrXirFunction *function,
+    const XrXirInstruction *op, const XrXirTypeNode *map, uint32_t receiver) {
+    if (map->parameter_span || !xr_xir_type_is_struct(types, map->result)) return false;
+    const XrXirTypeNode *row = xr_xir_type_node(types, map->result);
+    if (types->nominals->declarations[row->nominal.declaration].native.native_id) return false;
+    if (op->op == XR_XIR_MAP_NEW) return op->args[1] == 0;
+    if (op->op != XR_XIR_MAP_SET || receiver < function->parameter_count) return false;
+    const XrXirInstruction *place = &function->instructions[receiver - function->parameter_count];
+    if (place->op != XR_XIR_CELL_PLACE || place->args[0] < function->parameter_count) return false;
+    const XrXirInstruction *cell = &function->instructions[place->args[0] - function->parameter_count];
+    return cell->op == XR_XIR_CELL_NEW && xr_xir_cell_element(types, cell->type) == place->type;
+}
+
 /* These operations carry no artifact-global ordinal outside their type.
  * Values, blocks, field ordinals and generic argument slices remain local to
  * the copied body. Calls, references, literals and requirements map separately. */
@@ -189,13 +204,14 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
          * This subset follows the physical Map families of these operations. */
         if (module->linkage_kind != XR_XIR_LIBRARY) return false;
         XrXirType receiver = op->type;
+        uint32_t id = 0;
         if (op->op != XR_XIR_MAP_NEW) {
-            uint32_t id = op->op == XR_XIR_MAP_SET ? function->operands[op->args[0]] : op->args[0];
+            id = op->op == XR_XIR_MAP_SET ? function->operands[op->args[0]] : op->args[0];
             receiver = xr_xir_operand_type(function, id);
         }
         const XrXirTypeNode *map = xr_xir_type_node(module->types, receiver);
         return map && map->kind == XR_XIR_TYPE_MAP && map->element == XR_XIR_STRING &&
-            (map->result == XR_XIR_I64 ||
+            (map->result == XR_XIR_I64 || library_catalog_record_map(module->types, function, op, map, id) ||
              (xr_xir_json_object_type(module->types, receiver) &&
               (op->op == XR_XIR_MAP_NEW || op->op == XR_XIR_MAP_SET ||
                ((op->op == XR_XIR_HASH_CONTAINS || op->op == XR_XIR_HASH_DELETE) && op->type == XR_XIR_BOOL))) ||
