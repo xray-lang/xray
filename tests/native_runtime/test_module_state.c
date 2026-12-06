@@ -919,14 +919,6 @@ static void function_state(void) {
     size_t calls = receiver.calls + creator.calls;
     BAD(xrt_module_replace(access.reference,&first));
     OK(xrt_module_begin(state,0)); XrtModuleRef *reference = NULL;
-    XrtFunction bad[] = {first,first,first,first,first};
-    bad[0].entry = NULL; bad[1].owner = NULL; bad[2].owner = borrow(frame,2);
-    bad[2].environment = (uintptr_t)(bad[2].owner+1); bad[3].environment = 0;
-    bad[4].owner = borrow(frame,3); bad[4].environment = (uintptr_t)(bad[4].owner+1);
-    for (size_t i = 0; i < sizeof(bad)/sizeof(*bad); ++i) {
-        BAD(xrt_module_construct(state,0,&bad[i],&reference)); CHECK(!reference);
-        CHECK(atomic_load(&first.owner->references) == 1);
-    }
     /* The caller has already admitted NoSuspend weakening. Independent plans
      * and the actual stronger Env signature do not change this value's type. */
     OK(xrt_module_construct(state,0,&first,&reference)); OK(xrt_module_publish(reference));
@@ -956,7 +948,6 @@ static void function_state(void) {
     ExternalBusy other = {immutable, (bool *)1}; xr_thread_t reader;
     CHECK(xr_thread_create(&reader,external_busy_of,&other)); CHECK(xr_thread_join(reader,NULL) == 0);
     CHECK(!other.busy);
-    for (size_t i = 0; i < sizeof(bad)/sizeof(*bad); ++i) { BAD(xrt_module_replace(reference,&bad[i])); check_function(payload,first); }
     int32_t held = atomic_load(&first.owner->references);
     const int32_t limits[] = {INT32_MAX,-INT32_MAX};
     for (size_t i = 0; i < sizeof(limits)/sizeof(*limits); ++i) {

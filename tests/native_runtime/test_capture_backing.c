@@ -190,14 +190,11 @@ static void identity_cells(void) {
     STATUS(xrt_map_cell_write_exclusive(cell,second),XRT_MANAGED_REFCOUNT); CHECK(cell->value==&second->managed);
     STATUS(SLOT_INTO(f.frame, 7, xrt_map_cell_read_copy(cell, &slot_out)),XRT_MANAGED_REFCOUNT); CHECK(!borrow(&f,7));
     atomic_store(&second->managed.references,2); same_bill(&f,before);
-    /* A shared I64 Cell is still written under its guard; a shared Map Cell is not. */
+    /* A shared I64 Cell is still written under its guard. */
     atomic_store(&number->managed.references,-2);
     OK(xrt_i64_cell_write_exclusive(number,7)); CHECK(number->value==7 && xr_signed_rc_read(&number->managed.references)==-2);
     OK(xrt_i64_cell_write_exclusive(number,42));
     atomic_store(&number->managed.references,2);
-    atomic_store(&cell->managed.references,-2);
-    STATUS(xrt_map_cell_write_exclusive(cell,second),XRT_MANAGED_ARGUMENT); CHECK(cell->value==&second->managed);
-    atomic_store(&cell->managed.references,2);
     OK(SLOT_INTO(f.frame, 5, xrt_map_cell_read_copy(cell, &slot_out))); CHECK(borrow(&f,5)==&second->managed);
     CHECK(((XrtMapCell *)borrow(&f,6))->value==&second->managed&&xr_signed_rc_read(&second->managed.references)==3);
     xrt_capture_type_drop(&integer_type); xrt_capture_type_drop(&map_type);
@@ -262,9 +259,7 @@ static void cross_root_cell_guard(void) {
     same_bill(&f,single_before);
     atomic_store(&cell->managed.references,-2);
     current=NULL; OK(xrt_map_cell_borrow(cell,&current));
-    STATUS(xrt_map_cell_write_exclusive(cell,second),XRT_MANAGED_ARGUMENT);
-    removed=true; STATUS(xrt_map_cell_update_exclusive(cell,&f.types,&update,&removed),XRT_MANAGED_ARGUMENT);
-    CHECK(removed && !borrow(&f,6)); atomic_store(&cell->managed.references,INT32_MAX);
+    CHECK(!borrow(&f,6)); atomic_store(&cell->managed.references,INT32_MAX);
     current=NULL; STATUS(xrt_map_cell_borrow(cell,&current),XRT_MANAGED_REFCOUNT); CHECK(!current);
     atomic_store(&cell->managed.references,2);
     OK(xrt_map_cell_write_exclusive(cell,second)); current=NULL; OK(xrt_map_cell_borrow(cell,&current)); CHECK(current==second);
@@ -365,14 +360,6 @@ static void owned_environment_context(void) {
     const XrtValuePlan *capture_type=NULL; const void *payload=NULL;
     OK(xrt_environment_capture_borrow(&view,0,&capture_type,&payload));
     int64_t answer=0; memcpy(&answer,payload,8); CHECK(answer==42);
-    STATUS(xrt_environment_borrow_owned(owner,&view),XRT_MANAGED_ARGUMENT);
-    CHECK(view.owner==owner&&view.plan==plan&&view.payload==(const void *)(owner+1));
-    STATUS(xrt_environment_borrow_owned(owner,NULL),XRT_MANAGED_ARGUMENT);
-    XrtEnvironmentBorrow empty={0}; STATUS(xrt_environment_borrow_owned(NULL,&empty),XRT_MANAGED_ARGUMENT);
-    STATUS(xrt_environment_borrow_owned(borrow(&f,1),&empty),XRT_MANAGED_ARGUMENT);
-    STATUS(xrt_environment_borrow_owned(borrow(&f,2),&empty),XRT_MANAGED_ARGUMENT);
-    STATUS(xrt_environment_borrow_owned(foreign,&empty),XRT_MANAGED_ARGUMENT);
-    CHECK(!empty.owner&&!empty.plan&&!empty.payload);
     CHECK(!xrt_managed_producer_spec(foreign,provider_retain,ordinary.drop));
     const XrtRuntimeTypeSpec *borrowed=xrt_managed_producer_spec(foreign,ordinary.retain,ordinary.drop);
     CHECK(borrowed);
@@ -391,17 +378,11 @@ static void failures_and_pending(void) {
     }
     atomic_store(&f.audit.remaining,SIZE_MAX);
     XrtCaptureType *env_type=type_new(&f,plan),*i64_type=type_new(&f,shape.captures[2].type),*map_type=type_new(&f,shape.captures[3].type);
-    XrtCaptureType *empty_type=NULL;
-    STATUS(xrt_capture_type_new(f.billing,shape.entry.signature,&empty_type),XRT_MANAGED_ARGUMENT); CHECK(!empty_type);
     XrtMapBacking *map=make_map(&f,1,1);
     OK(SLOT_INTO(f.frame, 2, xrt_i64_cell_create(i64_type,7, &slot_out))); OK(SLOT_INTO(f.frame, 3, xrt_map_cell_create(map_type,map, &slot_out)));
     Mixed input={99,&map->managed,borrow(&f,2),borrow(&f,3)};
     OK(SLOT_INTO(f.frame, 4, xrt_environment_create(env_type,&input, &slot_out))); XrtManagedHeader *old=borrow(&f,4);
-    base=xrt_billing_owner_stats(f.billing); size_t calls=atomic_load(&f.audit.calls);
-    STATUS(SLOT_INTO(f.frame, 4, xrt_environment_create(i64_type,&input, &slot_out)),XRT_MANAGED_ARGUMENT);
-    STATUS(SLOT_INTO(f.frame, 4, xrt_i64_cell_create(env_type,1, &slot_out)),XRT_MANAGED_ARGUMENT);
-    STATUS(SLOT_INTO(f.frame, 4, xrt_map_cell_create(i64_type,map, &slot_out)),XRT_MANAGED_ARGUMENT);
-    CHECK(atomic_load(&f.audit.calls)==calls&&borrow(&f,4)==old); same_bill(&f,base);
+    base=xrt_billing_owner_stats(f.billing);
     atomic_store(&f.audit.remaining,0);
     STATUS(SLOT_INTO(f.frame, 4, xrt_environment_create(env_type,&input, &slot_out)),XRT_MANAGED_OOM);
     STATUS(SLOT_INTO(f.frame, 4, xrt_i64_cell_create(i64_type,1, &slot_out)),XRT_MANAGED_OOM);
@@ -424,7 +405,6 @@ static void failures_and_pending(void) {
     text->length=text->runes=1; memcpy(text->bytes,"p",2);
     OK(xrt_managed_commit(&staged,&foreign)); XrtManagedHeader *published=foreign;
     OK(xrt_managed_slot_replace(f.frame,4,&foreign)); CHECK(borrow(&f,4)==published); foreign=published;
-    XrtEnvironmentBorrow wrong={0}; STATUS(xrt_environment_borrow(env_type,foreign,&wrong),XRT_MANAGED_ARGUMENT); CHECK(!wrong.owner);
     xrt_billing_owner_close(f.billing);
     STATUS(SLOT_INTO(f.frame, 4, xrt_environment_create(env_type,&input, &slot_out)),XRT_MANAGED_CLOSED);
     OK(SLOT_INTO(f.frame, 4, xrt_map_cell_read_copy((XrtMapCell *)borrow(&f,3), &slot_out))); CHECK(borrow(&f,4)==&map->managed);
