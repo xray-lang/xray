@@ -1342,6 +1342,10 @@ XRAY_API XrtManagedStatus xrt_native_array_empty_checked(XrtBackingArrayKind kin
 }
 
 XRAY_API XrtManagedHeader *xrt_native_array_repeat(const XrtArrayItem *item, int64_t length, uint32_t source_id) {
+    if (length < 0) {
+        xrt_typed_panic(422, source_id);
+        return NULL;
+    }
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status=xrt_native_values_backings(xrt_value_root_current(source_id),&types);
     XrtManagedHeader *made=NULL;

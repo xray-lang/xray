@@ -446,6 +446,7 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
             XrRbcRegister *length=rbc_value_register(stack,activation,args[0]); XrtArrayItem item;
             if (!length) return XRT_MANAGED_ARGUMENT;
             int64_t count; memcpy(&count,&length->bits,8);
+            if (count<0) xrt_typed_panic(422,source);
             status=rbc_value_array_item(stack,activation,args[1],kind,&item);
             XrtManagedHeader *made=NULL;
             if (status==XRT_MANAGED_OK) status=xrt_array_backing_repeat_create(types,&item,count,&made);

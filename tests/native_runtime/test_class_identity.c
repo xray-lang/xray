@@ -583,8 +583,6 @@ static void inline_class_append(void) {
     OK(SLOT_INTO(frame, ARRAY, xrt_array_backing_inline_create(array_ops, rows_to_copy, 2, 4, &slot_out)));
     XrtArrayBacking *old = (XrtArrayBacking *)slot_owner(frame, ARRAY);
     XrtPlace binding = {.frame=frame, .slot=ARRAY, .nulls=XRT_PLACE_NONNULL};
-    CHECK(xrt_array_backing_inline_class_append(binding, array_ops, base.plan, wrong)
-        == XRT_MANAGED_ARGUMENT);
     CHECK(old->length == 2);
 
     OK(xrt_array_backing_inline_class_append(binding, array_ops, base.plan, subclass));

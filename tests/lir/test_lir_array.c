@@ -1064,10 +1064,10 @@ static void array_vm_fixture(const char *name,int64_t expected) {
     XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
     xr_rbc_execution_free(&execution);xr_rbc_program_destroy(program);
     if(!strncmp(name,"repeat-negative",15)) {
-        XrXirValueStatus failure=XR_XIR_VALUE_OK;uint32_t source=0;const XrtLocationOwner *locations=NULL;
-        CHECK(xr_rbc_outcome_value_failure(outcome,&failure,&source,&locations));
-        const XrtSourceLocation *point=xrt_locations_get(locations,source);
-        CHECK(failure==XR_XIR_VALUE_BAD_ARGUMENT && point && point->line==3 && point->column==1);
+        XrtArithmeticPanic panic={0};const XrtLocationOwner *locations=NULL;
+        CHECK(xr_rbc_outcome_arithmetic_panic(outcome,&panic,&locations));
+        const XrtSourceLocation *point=xrt_locations_get(locations,panic.source_id);
+        CHECK(panic.code==422 && point && point->line==3 && point->column==1);
     } else if(!strncmp(name,"state-uninitialized",19)) {
         XrtArithmeticPanic panic={0};const XrtLocationOwner *locations=NULL;
         CHECK(xr_rbc_outcome_arithmetic_panic(outcome,&panic,&locations));

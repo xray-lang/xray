@@ -72,8 +72,6 @@ static void inline_array_rows(void) {
     CHECK(xrt_array_backing_inline_at((const XrtArrayBacking *)borrow(&fixture, 3), element, 0, &row) ==
         XRT_MANAGED_BOUNDS && !row);
     before = xrt_billing_owner_stats(fixture.billing);
-    BAD(SLOT_INTO(fixture.frame, 2, xrt_array_backing_inline_create(fixture.types.arrays[XRT_BACKING_ARRAY_I64], input, 2, 3, &slot_out)));
-    BAD(SLOT_INTO(fixture.frame, 2, xrt_array_backing_inline_create(ops, input, 2, 1, &slot_out)));
     CHECK(SLOT_INTO(fixture.frame, 2, xrt_array_backing_inline_create(ops, NULL, 0, SIZE_MAX, &slot_out)) == XRT_MANAGED_OVERFLOW);
     xrt_billing_owner_fail_after(fixture.billing, 0);
     CHECK(SLOT_INTO(fixture.frame, 2, xrt_array_backing_inline_create(ops, input, 2, 3, &slot_out)) == XRT_MANAGED_OOM);
@@ -91,7 +89,6 @@ static void inline_array_rows(void) {
     OK(xrt_managed_slot_take(fixture.frame, 2, &owner));
     const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
     CHECK(array->length == 2 && array->capacity == 3);
-    BAD(xrt_array_backing_inline_at(array, unrelated, 1, &row));
     CHECK(xrt_array_backing_inline_at(array, element, -1, &row) == XRT_MANAGED_BOUNDS);
     CHECK(xrt_array_backing_inline_at(array, element, 2, &row) == XRT_MANAGED_BOUNDS && !row);
     xrt_value_plan_drop(unrelated);

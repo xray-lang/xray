@@ -166,7 +166,8 @@ def main() -> None:
             panic_location += b":7:13-7:13"
         if name == "panic_array_local_move_bounds":
             panic_location += b":5:5-5:5"
-        if name in ("panic_array_reserve_negative", "panic_array_with_capacity_negative"):
+        if name in ("panic_array_reserve_negative", "panic_array_with_capacity_negative",
+                    "panic_repeat_negative", "panic_repeat_string_negative"):
             diagnostic = b"[Uncaught Panic] E0422:"
             panic_location = b""
         elif name.startswith("panic_map_"):

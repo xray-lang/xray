@@ -70,8 +70,6 @@ static void array_place_updates(void) {
         OK(xrt_array_update_place(binding,kind,&f.types,&edit));
         CHECK(borrow(&f,0)!=&changed->managed && borrow(&f,2)==&changed->managed && !borrow(&f,1));
         edit.index=-1; CHECK(xrt_array_update_place(binding,kind,&f.types,&edit)==XRT_MANAGED_BOUNDS);
-        edit.index=0;
-        BAD(xrt_array_update_place(binding,XRT_BACKING_ARRAY_STRING,&f.types,&edit));
         fixture_done(&f);
     }
     Fixture strings; fixture_init(&strings,SIZE_MAX);

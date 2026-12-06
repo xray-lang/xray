@@ -13,10 +13,11 @@
 #include "xnative_class_array.h"
 #include "xnative_array_ops.h"
 #include "xnative_string_backing.h"
+#include "xnative_status.h"
 
 XR_FUNCDEF XrtManagedStatus xrt_class_array_field_copy(const XrtClassFieldAccess *access,
     XrtManagedHeader **empty) {
-    if (!empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty, "a field copy publishes into a true-empty output");
     XrtExternalOwner field;
     XrtManagedStatus status = xrt_class_array_binding(access,&field,NULL);
     if (status != XRT_MANAGED_OK) return status;
@@ -24,7 +25,7 @@ XR_FUNCDEF XrtManagedStatus xrt_class_array_field_copy(const XrtClassFieldAccess
     status = xrt_managed_domain_enter(guard);
     if (status != XRT_MANAGED_OK) return status;
     status = field.preflight(field.context,XRT_PLACE_COPY_FROM);
-    if (status == XRT_MANAGED_OK && !*field.owner) status = XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(status != XRT_MANAGED_OK || *field.owner, "a constructed Array field holds an Array");
     if (status == XRT_MANAGED_OK) {
         if (xrt_managed_retain(*field.owner)) *empty = *field.owner;
         else status = XRT_MANAGED_REFCOUNT;
@@ -38,7 +39,7 @@ XR_FUNCDEF XrtManagedStatus xrt_class_array_field_replace(const XrtClassFieldAcc
     XrtBackingArrayKind kind;
     XrtManagedStatus status = xrt_class_array_binding(access,&field,&kind);
     if (status != XRT_MANAGED_OK) return status;
-    if (!xrt_backing_array_matches(incoming,kind)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_backing_array_matches(incoming,kind), "a replacement Array has the field's family");
     XrtManagedSlotLocation guard = {.busy=field.busy};
     status = xrt_managed_domain_enter(guard);
     if (status != XRT_MANAGED_OK) return status;
@@ -60,10 +61,11 @@ XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push(const XrtClassFieldAccess
     XrtBackingArrayKind kind;
     XrtManagedStatus status = xrt_class_array_binding(access,&field,&kind);
     if (status != XRT_MANAGED_OK) return status;
-    if (kind != XRT_BACKING_ARRAY_I64 && kind != XRT_BACKING_ARRAY_U8) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN((kind == XRT_BACKING_ARRAY_I64 || kind == XRT_BACKING_ARRAY_U8) &&
+        (kind != XRT_BACKING_ARRAY_U8 || (item >= 0 && item <= UINT8_MAX)),
+        "an integer push carries a value of the field's element type");
     XrtArrayUpdate update = {.operation=XRT_ARRAY_UPDATE_PUSH,.item={.kind=kind}};
     if (kind == XRT_BACKING_ARRAY_U8) {
-        if (item < 0 || item > UINT8_MAX) return XRT_MANAGED_ARGUMENT;
         update.item.value.u8 = (uint8_t)item;
     } else update.item.value.i64 = item;
     return xrt_array_update_place((XrtPlace){.external=&field,.nulls=XRT_PLACE_NONNULL},
@@ -76,8 +78,8 @@ XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push_string(const XrtClassFiel
     XrtBackingArrayKind kind;
     XrtManagedStatus status = xrt_class_array_binding(access, &field, &kind);
     if (status != XRT_MANAGED_OK) return status;
-    if (kind != XRT_BACKING_ARRAY_STRING || !xrt_backing_string_matches((const XrtManagedHeader *)item))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(kind == XRT_BACKING_ARRAY_STRING && xrt_backing_string_matches((const XrtManagedHeader *)item),
+        "a String push carries a String into a String Array field");
     const XrtArrayUpdate update = {
         .operation=XRT_ARRAY_UPDATE_PUSH, .item={.kind=kind,.value.string=(XrtStringBacking *)item}
     };

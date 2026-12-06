@@ -377,11 +377,6 @@ static void class_array_update_failure_preserves_the_field(bool byte_array) {
     MANAGED(SLOT_INTO(frame,2,xrt_class_array_field_copy(&access,&slot_out)));
     const int64_t appended = byte_array ? UINT8_MAX : -7;
     XrtBillingStats before=xrt_billing_owner_stats(owner.billing);
-    CHECK(xrt_class_array_field_replace(&access,wrong)==XRT_MANAGED_ARGUMENT);
-    if (byte_array) {
-        CHECK(xrt_class_array_field_push(&access,&backings,-1)==XRT_MANAGED_ARGUMENT);
-        CHECK(xrt_class_array_field_push(&access,&backings,256)==XRT_MANAGED_ARGUMENT);
-    }
     xrt_billing_owner_fail_after(owner.billing,0);
     CHECK(xrt_class_array_field_push(&access,&backings,appended)==XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(owner.billing,SIZE_MAX);
@@ -707,17 +702,12 @@ static void class_array_elements_keep_their_exact_backing(void) {
     CHECK(xr_signed_rc_read(&array->references) == 2 && xr_signed_rc_read(&wrong_array->references) == 1);
     CHECK(xr_signed_rc_read(&original->references) == 3);
     size_t allocations = owner.audit.allocations;
-    rows[1] = wrong;
-    CHECK(SLOT_INTO(frame, 2, xrt_array_backing_inline_create(array_type.ops, rows, 2, 2, &slot_out)) == XRT_MANAGED_ARGUMENT);
-    rows[1] = NULL;
-    CHECK(SLOT_INTO(frame, 2, xrt_array_backing_inline_create(array_type.ops, rows, 2, 2, &slot_out)) == XRT_MANAGED_ARGUMENT);
     XrtManagedHeader *current = NULL;
     MANAGED(xrt_managed_slot_borrow(frame, 2, &current));
     CHECK(current == array && owner.audit.allocations == allocations &&
         xr_signed_rc_read(&original->references) == 3 && xr_signed_rc_read(&wrong->references) == 1);
     MANAGED(xrt_managed_slot_drop(frame, 0));
     const void *row = NULL;
-    CHECK(xrt_array_backing_inline_at((const XrtArrayBacking *)array, other.plan, 1, &row) == XRT_MANAGED_ARGUMENT && !row);
     MANAGED(xrt_array_backing_inline_at((const XrtArrayBacking *)array, type.plan, 1, &row));
     XrtManagedHeader *kept = NULL;
     MANAGED(xrt_value_copy_empty(type.plan, row, &kept)); CHECK(kept == original);

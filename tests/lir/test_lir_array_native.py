@@ -276,7 +276,7 @@ def run_case(args, name, answer, work, run):
                     'sourceSHA256': hashlib.sha256(generated.read_bytes()).hexdigest()}
         # A typed panic names its code; it carries no source position.
         position = (b'unknown source' if name.startswith('slice-state-unready-') else
-                    b'array-c.xr:3:1' if name.startswith('repeat-negative') else
+                    b'[Uncaught Panic] E0422:' if name.startswith('repeat-negative') else
                     b'[Uncaught Panic] E0505: module value read before its initializer ran\n')
         assert not result.stdout and position in result.stderr, (name, result.stdout, result.stderr)
         if name.startswith('slice-state-unready-'):
