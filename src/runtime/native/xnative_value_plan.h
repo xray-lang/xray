@@ -207,6 +207,8 @@ static inline bool xrt_value_plan_collection_string_union(const XrtValuePlanSpec
     if (children[0].kind != XRT_VALUE_STRING) return false;
     if (xrt_value_json_union_map_kind(children[1].kind) || xrt_value_json_scalar_array_kind(children[1].kind))
         return !children[1].element;
+    if (children[1].kind == XRT_VALUE_MAP_STRING_RECORD)
+        return xrt_value_plan_fixed_record(children[1].element, &item);
     return children[1].kind == XRT_VALUE_ARRAY_INLINE &&
         xrt_value_plan_view(children[1].element, &item) == XRT_MANAGED_OK && item.json_scalar &&
         item.sum.variant_count == XR_XIR_JSON_ARM_COUNT;

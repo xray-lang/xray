@@ -145,6 +145,8 @@ static inline bool xrt_value_image_collection_string_union(const XrtValueImage *
     if (children[0]->kind != XRT_VALUE_STRING) return false;
     if (xrt_value_json_union_map_kind(collection->kind) || xrt_value_json_scalar_array_kind(collection->kind))
         return !collection->element;
+    if (collection->kind == XRT_VALUE_MAP_STRING_RECORD)
+        return xrt_value_image_record_map_shape(image, (uint32_t)(collection - image->types));
     return collection->kind == XRT_VALUE_ARRAY_INLINE &&
         collection->element && collection->element <= (size_t)(collection - image->types) &&
         xrt_value_image_json_scalar_shape(image, collection->element - 1);

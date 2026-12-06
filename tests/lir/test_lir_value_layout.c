@@ -710,7 +710,7 @@ static void record_map_field_owners(Owner *owner, const XrtValuePlan *plan, XrtM
 }
 
 static void record_map_owners(Owner *owner, const XrtValuePlan *plan, const XrtValuePlan *record,
-    const XrtValuePlan *optional_record, const XrtBoundRecordMap bindings[2]) {
+    const XrtValuePlan *optional_record, const XrtValuePlan *map_union, const XrtBoundRecordMap bindings[2]) {
     XrtManagedRoot *root = NULL;
     XrtManagedFrame *frame = NULL;
     XrtManagedHeader *maps[2] = {0};
@@ -757,6 +757,23 @@ static void record_map_owners(Owner *owner, const XrtValuePlan *plan, const XrtV
             !record_copy.marker && !record_copy.entries.present && !record_copy.entries.owner);
     }
     record_map_field_owners(owner, record, maps[0], maps[1]);
+    typedef struct TaggedOwner { uint8_t tag; XrtManagedHeader *payload; } TaggedOwner;
+    const TaggedOwner bad_arms[] = {{1, maps[1]}, {0, maps[1]}, {2, maps[0]}};
+    TaggedOwner union_copy = {0}, union_moved = {0};
+    for (size_t i = 0; i < sizeof(bad_arms) / sizeof(*bad_arms); ++i) {
+        TaggedOwner source = bad_arms[i];
+        CHECK(xrt_value_copy_empty(map_union, &source, &union_copy) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_value_move_empty(map_union, &source, &union_copy) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_value_publish(map_union, &source, owner->billing) == XRT_MANAGED_ARGUMENT);
+        CHECK(source.tag == bad_arms[i].tag && source.payload == bad_arms[i].payload &&
+            !union_copy.tag && !union_copy.payload && xr_signed_rc_read(&maps[1]->references) == 1);
+    }
+    const TaggedOwner exact = {1, maps[0]};
+    MANAGED(xrt_value_copy_empty(map_union, &exact, &union_copy));
+    MANAGED(xrt_value_move_empty(map_union, &union_copy, &union_moved));
+    MANAGED(xrt_value_publish(map_union, &union_moved, owner->billing));
+    CHECK(!union_copy.tag && !union_copy.payload && union_moved.tag == 1 && union_moved.payload == maps[0]);
+    xrt_value_drop(map_union, &union_moved);
     CHECK(xr_signed_rc_read(&maps[0]->references) == -1 && xr_signed_rc_read(&maps[1]->references) == 1);
     MANAGED(xrt_managed_root_destroy(&root));
 }
@@ -768,7 +785,7 @@ static void record_map_layouts(void) {
     XrLirRecordIdentity identity = {.module="fixture", .module_length=7, .name_length=4};
     XrLirType records[2] = {0}, maps[2] = {0}, cells[2] = {0}, types[2] = {0};
     const char *names[] = {"Left", "Peer"};
-    XrLirValueLayoutKey roots[4] = {{0}};
+    XrLirValueLayoutKey roots[5] = {{0}};
     for (size_t i = 0; i < 2; ++i) {
         identity.name = names[i];
         LIR(xr_lir_record_type(module, &identity, &field, 1, &records[i]));
@@ -789,6 +806,9 @@ static void record_map_layouts(void) {
     identity.name = "Opts";
     container[1].type = types[0];
     LIR(xr_lir_record_type(module, &identity, container, 2, &roots[3].type));
+    const XrLirRecordField arms[] = {{.type=XR_LIR_STRING}, {.type=maps[0]}};
+    const XrLirSumVariant variants[] = {{.field_count=1}, {.field_begin=1,.field_count=1}};
+    LIR(xr_lir_sum_type(module, arms, 2, variants, 2, &roots[4].type));
     LIR(xr_lir_map_catalog_install(module, false, false, false, false, false));
     LIR(xr_lir_module_finish(module, NULL));
     for (size_t i = 0; i < 2; ++i) {
@@ -806,11 +826,11 @@ static void record_map_layouts(void) {
     owner_new(&owner, SIZE_MAX);
     XrLirValueLayouts *layouts = NULL;
     XrLirValueImage *image = NULL;
-    LAYOUT(xr_lir_value_layouts_create(module, roots, 4, owner.billing, &layouts));
+    LAYOUT(xr_lir_value_layouts_create(module, roots, sizeof(roots) / sizeof(*roots), owner.billing, &layouts));
     LAYOUT(xr_lir_value_image_create(layouts, owner.billing, &image));
     const XrtValueImage *rows = xr_lir_value_image_view(image);
     uint32_t record_ids[2] = {0}, map_ids[2] = {0}, nullable_ids[2] = {0};
-    uint32_t wrapper_id = 0, optional_wrapper_id = 0;
+    uint32_t wrapper_id = 0, optional_wrapper_id = 0, union_id = 0;
     const XrtValuePlan *plan = NULL;
     for (size_t i = 0; i < 2; ++i) {
         LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){records[i], 0, 0}, &plan, &record_ids[i]));
@@ -828,6 +848,8 @@ static void record_map_layouts(void) {
     wrapper = &rows->types[optional_wrapper_id - 1];
     CHECK(wrapper->field_count == 2 && wrapper->owned_count == 1 &&
         rows->slots[wrapper->first_field + 1].type == nullable_ids[0]);
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[4], &plan, &union_id));
+    CHECK(xrt_value_image_collection_string_union(rows, union_id - 1));
     xr_lir_value_layouts_destroy(layouts);
     xr_lir_module_destroy(module);
     XrtValueImagePlans *bound = NULL;
@@ -866,7 +888,9 @@ static void record_map_layouts(void) {
     layout = view(optional_record);
     CHECK(layout.size == sizeof(OptionalMapOwnerRecord) && layout.owned_count == 1 &&
         layout.owned_offsets[0] == offsetof(OptionalMapOwnerRecord, entries) + offsetof(XrtHostNullableOwner, owner));
-    record_map_owners(&owner, nullable, record, optional_record, bindings);
+    const XrtValuePlan *map_union = NULL;
+    MANAGED(xrt_value_image_get(bound, union_id, &map_union));
+    record_map_owners(&owner, nullable, record, optional_record, map_union, bindings);
     xrt_value_image_drop(&bound);
     for (size_t allowed = 0; allowed < allocations; ++allowed) {
         xrt_billing_owner_fail_after(owner.billing, allowed);

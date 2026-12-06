@@ -302,7 +302,8 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
         json_materialized_nested_array
         json_materialized_nested_array_field
         json_generic_encode json_generic_union_encode json_generic_float_map_union_encode
-        json_generic_text_integer_map_union_encode json_generic_record_encode json_generic_class_encode
+        json_generic_text_integer_map_union_encode json_generic_named_record_map_union_encode
+        json_generic_record_encode json_generic_class_encode
         json_write json_encode json_merge json_generic_merge
         json_class json_class_forwarder json_lexical_reader_authority json_named_struct_array json_generic_rest
         json_generic_nullable_lexical json_generic_record_array json_lexical_nested_record_array
