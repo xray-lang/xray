@@ -30,6 +30,11 @@
   "atomic_field_rebind_denied": {
     "lowering_error": ":4:31: CLASS_SET is not supported by LIR lowering yet"
   },
+  "worker_read_closed_sendable": {
+    "exit": 0,
+    "stdout": "21\n89\n2\n55\n",
+    "stderr": ""
+  },
   "state": {
     "exit": 0,
     "stdout": "42\n43\n",

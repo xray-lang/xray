@@ -1,0 +1,27 @@
+final class Snapshot<T: Sendable> implements Sendable {
+    private const _value: T
+
+    init(value: T) { this._value = value }
+    get() -> T { return this._value }
+}
+
+const first: Snapshot<i64> = Snapshot<i64>(21)
+const array = Snapshot<Array<i64>>([34, 55])
+
+fn readScalar() -> i64 { return first.get() }
+fn readArray() -> i64 {
+    var copy = array.get()
+    copy.push(89)
+    return copy[2]
+}
+
+fn observe() {
+    var scalar = go readScalar()
+    print(await scalar)
+    var values = go readArray()
+    print(await values)
+    const original = array.get()
+    print(len(original))
+    print(original[1])
+}
+observe()
