@@ -24,8 +24,9 @@
     X(BOOL_NULLABLE, NULLABLE, XR_XIR_BOOL, "jsonParseNullableBoolDocument") \
     X(F64_NULLABLE, NULLABLE, XR_XIR_F64, "jsonParseNullableFloatDocument") \
     X(VALUE, EXACT, XR_XIR_JSON_VALUE, "jsonParseValueDocument") \
-    X(OBJECT, OBJECT, XR_XIR_JSON_VALUE, "jsonParseObjectDocument") \
-    X(BOOL_ARRAY, ARRAY, XR_XIR_BOOL, "jsonParseBoolArrayDocument")
+    X(OBJECT, STRING_MAP, XR_XIR_JSON_VALUE, "jsonParseObjectDocument") \
+    X(BOOL_ARRAY, ARRAY, XR_XIR_BOOL, "jsonParseBoolArrayDocument") \
+    X(I64_MAP, STRING_MAP, XR_XIR_I64, "jsonParseIntegerMapDocument")
 
 enum {
 #define XR_XIR_JSON_SPECIAL_READER(name, container, element, declaration) XR_XIR_JSON_SPECIAL_READER_##name,

@@ -1703,9 +1703,11 @@ static bool lir_invoke_owned_landing(const XrLirModule *m, const XrLirFunctionDa
                 !xr_lir_invoke_landing_cell(m, &f->values[v->operands[0] - 1])) return false;
             continue;
         }
-        if (v->op != XR_LIR_STRING_DROP && v->op != XR_LIR_ARRAY_DROP && v->op != XR_LIR_VALUE_DROP) return false;
+        if (v->op != XR_LIR_STRING_DROP && v->op != XR_LIR_ARRAY_DROP &&
+            v->op != XR_LIR_MAP_DROP && v->op != XR_LIR_VALUE_DROP) return false;
         XrLirType type = f->values[v->operands[0]-1].type;
-        if (!xr_lir_invoke_edge_owner_type(m, type)) return false;
+        if ((v->op == XR_LIR_MAP_DROP && type != XR_LIR_MAP_STRING_I64) ||
+            !xr_lir_invoke_edge_owner_type(m, type)) return false;
         bool received = false;
         for (uint32_t p = 1; p < block->parameter_count; ++p) received |= v->operands[0] == block->parameters[p];
         if (!received) return false;

@@ -398,8 +398,8 @@ static inline bool xr_lir_invoke_landing_cell(const XrLirModule *m, const XrLirV
 }
 static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType type) {
     XrLirTypeView shape = {0};
-    if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_json_scalar_type(m, type) ||
-        xr_lir_json_map_element(m, type) ||
+    if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_MAP_STRING_I64 ||
+        xr_lir_json_scalar_type(m, type) || xr_lir_json_map_element(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type))) return true;
     if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(m, type, &shape) != XR_LIR_OK ||
         !xr_lir_inline_aggregate_type(m, type)) return false;

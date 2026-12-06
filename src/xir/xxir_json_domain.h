@@ -7,13 +7,16 @@
 #include "xxir_types.h"
 /* The recursive edge is the unique builtin atom. Ordinary ARRAY/MAP nodes
  * point to it; no arbitrary cyclic descriptor graph is admitted. */
-static inline bool xr_xir_json_object_type(const XrXirTypes *types,XrXirType type) {
+static inline bool xr_xir_json_string_map_type(const XrXirTypes *types,XrXirType type,XrXirType element) {
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
     return node && node->kind==XR_XIR_TYPE_MAP && node->element==XR_XIR_STRING &&
-        node->result==XR_XIR_JSON_VALUE && !node->parameters && !node->parameter_count &&
+        node->result==element && !node->parameters && !node->parameter_count &&
         !node->flags && !node->parameter_span && !node->nominal.declaration &&
         !node->nominal.arguments && !node->nominal.argument_count &&
         !node->nominal.fields && !node->nominal.field_count;
+}
+static inline bool xr_xir_json_object_type(const XrXirTypes *types,XrXirType type) {
+    return xr_xir_json_string_map_type(types,type,XR_XIR_JSON_VALUE);
 }
 static inline bool xr_xir_json_array_type(const XrXirTypes *types,XrXirType type) {
     const XrXirTypeNode *node=xr_xir_type_node(types,type);

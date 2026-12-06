@@ -3,7 +3,7 @@ import {jsonFloatOutOfRange, jsonParseFloatToken} from "./float-decoding"
 import {jsonScalarEnd, jsonValid, jsonValueEnd, jsonWhitespaceEnd} from "./syntax"
 import {jsonObjectSelectedFieldTokens} from "./object-field-decoding"
 import {jsonUnquote} from "./string-decoding"
-import {jsonParseDynamicValue, jsonParseDynamicObject} from "./dynamic-document"
+import {jsonParseDynamicValue, jsonParseDynamicObject, jsonStrictTokenIndex} from "./dynamic-document"
 
 export fn jsonParseScalarDocument<T: JSON.Decodable>(
     text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject
@@ -123,8 +123,30 @@ export fn jsonParseNullableFloatDocument(text: string) throws(JSON.ParseError) -
     return try jsonParseFloatDocument(text)
 }
 
-fn jsonArrayToken(bytes: Array<u8>, start: i64, end: i64) -> string {
+fn jsonScalarToken(bytes: Array<u8>, start: i64, end: i64) -> string {
     return try! string.fromUtf8(bytes[start:end])
+}
+
+export fn jsonParseIntegerMapDocument(text: string) throws(JSON.ParseError) -> Map<string, i64> {
+    const bytes = text.copyBytes()
+    const index = try jsonStrictTokenIndex(bytes)
+    if (bytes[index[0]] != 123) { throw JSON.ParseError.TypeMismatch }
+
+    var result: Map<string, i64> = {}
+    const end = index[2]
+    var entry = 3
+    while (entry < end) {
+        const key = jsonUnquote(jsonScalarToken(bytes, index[entry], index[entry + 1]))!
+        const value = entry + 3
+        const marker = bytes[index[value]]
+        if (marker != 45 && (marker < 48 || marker > 57)) { throw JSON.ParseError.TypeMismatch }
+        const token = jsonScalarToken(bytes, index[value], index[value + 1])
+        const integer = jsonInteger(token)
+        if (integer == null) { throw jsonIntegerTokenError(token) }
+        result.set(key, integer!)
+        entry = index[value + 2]
+    }
+    return result
 }
 
 fn jsonArrayDocumentSpan(bytes: Array<u8>) -> (i64, i64) {
@@ -148,7 +170,7 @@ export fn jsonParseStringArrayDocument(text: string) throws(JSON.ParseError) -> 
     while (start < end - 1) {
         if (bytes[start] != 34) { throw JSON.ParseError.TypeMismatch }
         const stop = jsonScalarEnd(bytes, start)
-        const value = jsonUnquote(jsonArrayToken(bytes, start, stop))
+        const value = jsonUnquote(jsonScalarToken(bytes, start, stop))
         if (value == null) { throw JSON.ParseError.InvalidSyntax }
         output.push(value!)
         const delimiter = jsonWhitespaceEnd(bytes, stop)
@@ -169,7 +191,7 @@ export fn jsonParseIntegerArrayDocument(text: string) throws(JSON.ParseError) ->
     while (start < span.1 - 1) {
         const stop = jsonNumberEnd(bytes, start)
         if (stop < 0) { throw JSON.ParseError.TypeMismatch }
-        const token = jsonArrayToken(bytes, start, stop)
+        const token = jsonScalarToken(bytes, start, stop)
         const value = jsonInteger(token)
         if (value == null) { throw jsonIntegerTokenError(token) }
         output.push(value!)
@@ -191,7 +213,7 @@ export fn jsonParseFloatArrayDocument(text: string) throws(JSON.ParseError) -> A
     while (start < span.1 - 1) {
         const stop = jsonNumberEnd(bytes, start)
         if (stop < 0) { throw JSON.ParseError.TypeMismatch }
-        const value = f64.tryParse(jsonArrayToken(bytes, start, stop))
+        const value = f64.tryParse(jsonScalarToken(bytes, start, stop))
         if (value == null) { throw JSON.ParseError.InvalidSyntax }
         if (jsonFloatOutOfRange(value!)) { throw JSON.ParseError.OutOfRange }
         output.push(value!)

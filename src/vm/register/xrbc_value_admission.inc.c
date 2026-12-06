@@ -822,6 +822,9 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
         return !callee->error_unit && !aggregate && rbc_value_string_destination(module,code,result) &&
             rbc_value_home(code,result)->type==rbc_result_value_type(callee);
     XrtValueKind kind=rbc_value_kind(module,code,result);
+    if (target->result_kind==XR_RBC_MAP_STRING_I64)
+        return !callee->error_unit && !aggregate && kind==XRT_VALUE_MAP_STRING_I64 &&
+            rbc_value_map(module,code,result,true) && rbc_value_home(code,result)->type==rbc_result_value_type(callee);
     if (xrt_value_kind_is_array(kind)) {
         uint32_t family=xr_rbc_array_family(target->result_kind);
         return !callee->error_unit && !aggregate && rbc_value_array(module,code,result,true) &&

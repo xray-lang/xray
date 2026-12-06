@@ -373,7 +373,8 @@ static const char *clock_external_name(XrLirExternKind kind) {
 }
 
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *m, XrLirType type) {
-    if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_json_scalar_type(m, type) ||
+    if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_MAP_STRING_I64 ||
+        xr_lir_json_scalar_type(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type))) return true;
     XrLirTypeView result = {0};
     if (xr_lir_type_view(m, type, &result) == XR_LIR_OK &&

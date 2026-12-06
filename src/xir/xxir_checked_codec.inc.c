@@ -685,11 +685,12 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
         if (c->reading) borrowed[i]=row;
     }
     /* Earlier tags keep their exact layouts. Tag 5 appends the dynamic
-     * document readers. Tag 6 appends the Bool array reader. */
+     * document readers. Tags 6 and 7 append the Bool array and i64 Map readers. */
     uint32_t parse = 0;
     if (!c->reading && owner->has_json_parse) {
         const uint32_t *readers = owner->json_parse.special_readers;
-        if (readers[XR_XIR_JSON_SPECIAL_READER_BOOL_ARRAY]) parse = 6;
+        if (readers[XR_XIR_JSON_SPECIAL_READER_I64_MAP]) parse = 7;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_BOOL_ARRAY]) parse = 6;
         else if (readers[XR_XIR_JSON_SPECIAL_READER_VALUE] || readers[XR_XIR_JSON_SPECIAL_READER_OBJECT])
             parse = 5;
         else if (readers[XR_XIR_JSON_SPECIAL_READER_I64_NULLABLE] || readers[XR_XIR_JSON_SPECIAL_READER_STRING_NULLABLE] ||
@@ -701,7 +702,7 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
     }
     parse = checked_u32(c, parse);
     if (c->status != XR_XIR_OK) return;
-    if (parse > 6) { c->status = XR_XIR_BAD_STRUCTURE; return; }
+    if (parse > 7) { c->status = XR_XIR_BAD_STRUCTURE; return; }
     if (parse) {
         XrXirJsonCodecSite site = c->reading ? (XrXirJsonCodecSite){0} : owner->json_parse;
         site.caller = checked_u32(c, site.caller);
@@ -738,10 +739,15 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
             *object = checked_u32(c, *object);
             if (parse == 5 && !*value && !*object) c->status = XR_XIR_BAD_STRUCTURE;
         }
-        if (parse == 6) {
+        if (parse >= 6) {
             uint32_t *boolean = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_BOOL_ARRAY];
             *boolean = checked_u32(c, *boolean);
-            if (!*boolean) c->status = XR_XIR_BAD_STRUCTURE;
+            if (parse == 6 && !*boolean) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse == 7) {
+            uint32_t *map = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_I64_MAP];
+            *map = checked_u32(c, *map);
+            if (!*map) c->status = XR_XIR_BAD_STRUCTURE;
         }
         if (c->reading && c->status == XR_XIR_OK) {
             owner->json_parse = site;
