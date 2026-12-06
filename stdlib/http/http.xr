@@ -839,7 +839,7 @@ fn _serverArrayResponse(value: JSON.Value, keepAlive: bool) -> string {
     return _serverStatusResponse(500, "Internal Server Error", false)
 }
 
-fn _serverResponseFor(value: JSON.Value, keepAlive: bool) -> string {
+fn _serverResponseFor(value: JSON.Value, keepAlive: bool) throws(JSON.EncodeError) -> string {
     var kind = JSON.kindOf(value)
     if (kind == "null") { return _serverStatusResponse(204, "", keepAlive) }
     if (kind == "Array") { return _serverArrayResponse(value, keepAlive) }
@@ -849,8 +849,8 @@ fn _serverResponseFor(value: JSON.Value, keepAlive: bool) -> string {
     if (kind == "int" || kind == "float" || kind == "bool") {
         return responseText(200, string(value), "text/plain; charset=utf-8", null, keepAlive)!
     }
-    return responseText(200, JSON.stringify(value), "application/json; charset=utf-8", null,
-                        keepAlive)!
+    const body = try JSON.stringify(value)
+    return responseText(200, body, "application/json; charset=utf-8", null, keepAlive)!
 }
 
 fn _serverResponseHead(response: HttpResponse, keepAlive: bool) -> string? {
@@ -930,8 +930,13 @@ fn _serverDispatch(router: _ServerRouter, conn: NetConn, msg: _HttpRequestBytes)
         }
     }
 
-    return _serverWriteAll(conn, _serverResponseFor(found!.value, msg.head.keepAlive)) &&
-           msg.head.keepAlive
+    try {
+        const response = try _serverResponseFor(found!.value, msg.head.keepAlive)
+        return _serverWriteAll(conn, response) && msg.head.keepAlive
+    } catch (error: JSON.EncodeError) {
+        _serverWriteAll(conn, _serverStatusResponse(500, "Internal Server Error", false))
+        return false
+    }
 }
 
 fn _serveHttpConnection(
@@ -1613,12 +1618,14 @@ class _HttpRequestUrl {
     }
 }
 
-// HttpRequest is the typed server handler input. Query parameters preserve
-// duplicates through url.QueryParams; route parameters are available by name.
-fn jsonBodyText(body: Array<u8>) -> string? {
-    return try? string.fromUtf8(body[:])
+fn jsonBodyText(body: Array<u8>) throws(JSON.ParseError) -> string {
+    const text = try? string.fromUtf8(body[:])
+    if (text == null) { throw JSON.ParseError.InvalidSyntax }
+    return text!
 }
 
+// HttpRequest is the typed server handler input. Query parameters preserve
+// duplicates through url.QueryParams; route parameters are available by name.
 export class HttpRequest {
     method: HttpMethod
     path: string
@@ -1648,18 +1655,19 @@ export class HttpRequest {
 
     text() -> string { return string.fromUtf8(this.body[:]) }
 
-    json<T: JSON.Decodable>() -> T { return JSON.parse<T>(this.text()) }
+    json<T: JSON.Decodable>() throws(JSON.ParseError) -> T {
+        const text = try jsonBodyText(this.body)
+        return try JSON.parse<T>(text)
+    }
 
     jsonObject() throws(JSON.ParseError) -> JSON.Object {
-        const text = jsonBodyText(this.body)
-        if (text == null) { throw JSON.ParseError.InvalidSyntax }
-        return try JSON.parseObject(text!)
+        const text = try jsonBodyText(this.body)
+        return try JSON.parseObject(text)
     }
 
     jsonValue() throws(JSON.ParseError) -> JSON.Value {
-        const text = jsonBodyText(this.body)
-        if (text == null) { throw JSON.ParseError.InvalidSyntax }
-        return try JSON.parseValue(text!)
+        const text = try jsonBodyText(this.body)
+        return try JSON.parseValue(text)
     }
 
     jsonWithRest<T: JSON.Decodable>() -> JSON.WithRest<T> {
@@ -1694,18 +1702,19 @@ export class HttpResponse {
 
     text() -> string { return string.fromUtf8(this.body[:]) }
 
-    json<T: JSON.Decodable>() -> T { return JSON.parse<T>(this.text()) }
+    json<T: JSON.Decodable>() throws(JSON.ParseError) -> T {
+        const text = try jsonBodyText(this.body)
+        return try JSON.parse<T>(text)
+    }
 
     jsonObject() throws(JSON.ParseError) -> JSON.Object {
-        const text = jsonBodyText(this.body)
-        if (text == null) { throw JSON.ParseError.InvalidSyntax }
-        return try JSON.parseObject(text!)
+        const text = try jsonBodyText(this.body)
+        return try JSON.parseObject(text)
     }
 
     jsonValue() throws(JSON.ParseError) -> JSON.Value {
-        const text = jsonBodyText(this.body)
-        if (text == null) { throw JSON.ParseError.InvalidSyntax }
-        return try JSON.parseValue(text!)
+        const text = try jsonBodyText(this.body)
+        return try JSON.parseValue(text)
     }
 
     jsonWithRest<T: JSON.Decodable>() -> JSON.WithRest<T> {
@@ -1731,7 +1740,8 @@ export fn jsonResponse<T: JSON.Encodable>(
     value: T,
     status: i64 = 200,
     headers: Headers? = null
-) -> HttpResponse {
+) throws(JSON.EncodeError) -> HttpResponse {
+    const body = try JSON.stringify(value)
     // A response builder owns its header map. Never mutate a borrowed map the
     // caller may reuse for another response.
     var responseHeaders = Headers()
@@ -1749,12 +1759,12 @@ export fn jsonResponse<T: JSON.Encodable>(
         status,
         _statusReason(status),
         responseHeaders,
-        JSON.stringify(value).copyBytes()
+        body.copyBytes()
     )
 }
 
-export fn json<T: JSON.Encodable>(value: T, status: i64 = 200) -> HttpResponse {
-    return jsonResponse(value, status, null)
+export fn json<T: JSON.Encodable>(value: T, status: i64 = 200) throws(JSON.EncodeError) -> HttpResponse {
+    return try jsonResponse(value, status, null)
 }
 
 fn _firstAuthorityEnd(raw: string, start: i64) -> i64 {
