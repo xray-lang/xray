@@ -1590,7 +1590,7 @@ static XrtManagedStatus native_literal_make(XrtValueRoot *owner, const void *key
         XrtManagedRoot *root = *native_frame_root_slot(owner);
         XrtManagedFrame *factory = NULL;
         status = xrt_managed_frame_enter(root, 1, &factory);
-        if (status == XRT_MANAGED_OK) status = xrt_string_backing_create(factory, 0, types, bytes, length, 0);
+        if (status == XRT_MANAGED_OK) status = xrt_string_backing_create_literal(factory, 0, types, bytes, length);
         if (status == XRT_MANAGED_OK) status = xrt_managed_slot_take(factory, 0, &string);
         if (factory) {
             XrtManagedStatus left = xrt_managed_frame_leave(root, factory);

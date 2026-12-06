@@ -220,12 +220,22 @@ XR_FUNCDEF bool xrt_billing_live_values(const XrtBillingOwner *owner, XrtManaged
         atomic_load_explicit(&live->objects, memory_order_relaxed)};
     return true;
 }
-static XrtLiveValueDomain *live_value_domain(const XrtManagedOps *ops) {
-    XrtLiveValueDomain *live = ops->billing->live_values;
-    return live && !xr_signed_rc_immortal(&ops->references) ? live : NULL;
+/* The literal registry caches program-owned bytes; its lazy first use is
+ * not a guest heap allocation. A thawed copy has a fresh ordinary header. */
+static const uint32_t literal_backing = UINT32_C(0x40000000);
+XR_FUNCDEF void xrt_managed_mark_literal_pending(XrtManagedHeader *value) {
+    if (!value->ops->billing->live_values) return;
+    XR_CHECK(xr_signed_rc_read(&value->references) == 1, "only the unpublished literal is classified");
+    atomic_store_explicit(&value->flags, literal_backing, memory_order_relaxed);
 }
-static void live_value_retire(const XrtManagedOps *ops, size_t extent) {
-    XrtLiveValueDomain *live = live_value_domain(ops);
+static XrtLiveValueDomain *live_value_domain(const XrtManagedHeader *value) {
+    const XrtManagedOps *ops = value->ops;
+    XrtLiveValueDomain *live = ops->billing->live_values;
+    return live && !xr_signed_rc_immortal(&ops->references) &&
+        !(atomic_load_explicit(&value->flags, memory_order_relaxed) & literal_backing) ? live : NULL;
+}
+static void live_value_retire(const XrtManagedHeader *value, size_t extent) {
+    XrtLiveValueDomain *live = live_value_domain(value);
     if (!live) return;
     size_t bytes = atomic_fetch_sub_explicit(&live->bytes, extent, memory_order_relaxed);
     size_t objects = atomic_fetch_sub_explicit(&live->objects, 1, memory_order_relaxed);
@@ -845,7 +855,7 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_grow_unique_scalar_tail(XrtManagedHeader
             xr_signed_rc_initialize(&replacement->references);
             atomic_init(&replacement->flags, 0);
             memcpy((unsigned char *)replacement + spec->capacity_offset, &capacity, sizeof(capacity));
-            XrtLiveValueDomain *live = live_value_domain(expected);
+            XrtLiveValueDomain *live = live_value_domain(replacement);
             if (live) atomic_fetch_add_explicit(&live->bytes, bytes - previous, memory_order_relaxed);
             *binding = replacement;
             *grown = replacement;
@@ -955,7 +965,7 @@ static XrtManagedHeader *retirement_finish(XrtManagedHeader *value, XrtManagedHe
         memcpy((unsigned char *)value + plan->spec.capacity_offset, &capacity, sizeof(capacity));
     }
     if (plan->spec.drop_payload) plan->spec.drop_payload(value, plan->spec.code.context);
-    if (committed) live_value_retire(ops, bytes);
+    if (committed) live_value_retire(value, bytes);
     billing_free_aligned(owner, value, bytes, plan->spec.alignment);
     object_refs_drop(ops);
     return parent;
@@ -1096,7 +1106,7 @@ XRAY_API XrtManagedStatus xrt_managed_commit(XrtManagedPending *pending, XrtMana
     size_t children;
     if (pending->value->ops->plan->owned_tail_length_offset != SIZE_MAX &&
         !allocation_owned_children(pending->value, bytes, &children)) return XRT_MANAGED_ARGUMENT;
-    XrtLiveValueDomain *live = live_value_domain(pending->value->ops);
+    XrtLiveValueDomain *live = live_value_domain(pending->value);
     if (live) {
         atomic_fetch_add_explicit(&live->bytes, bytes, memory_order_relaxed);
         atomic_fetch_add_explicit(&live->objects, 1, memory_order_relaxed);

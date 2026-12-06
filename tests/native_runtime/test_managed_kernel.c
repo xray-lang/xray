@@ -1048,6 +1048,22 @@ static void published_value_counts(void) {
     xrt_managed_drop(value);
     check_live_values(owner, 0, 0);
 
+    value = NULL;
+    OK(xrt_managed_prepare(leaf_ops, original, &pending));
+    xrt_managed_mark_literal_pending(pending.value);
+    OK(xrt_managed_commit(&pending, &value));
+    check_live_values(owner, 0, 0);
+    marking = (XrtManagedImmortal){.marked={.billing=owner},.shared={.billing=owner}};
+    OK(xrt_managed_immortal_add(&marking, value));
+    OK(xrt_managed_immortal_commit(&marking, literals));
+    OK(xrt_managed_thaw(&value));
+    CHECK(value != literals[0]);
+    check_live_values(owner, original, 1);
+    xrt_managed_immortal_release(literals, 1);
+    check_live_values(owner, original, 1);
+    xrt_managed_drop(value);
+    check_live_values(owner, 0, 0);
+
     xrt_managed_ops_drop(leaf_ops);
     xrt_runtime_type_plan_drop(leaf_plan);
     xrt_managed_metadata_free(owner, metadata, 91);
