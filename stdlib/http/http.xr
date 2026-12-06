@@ -1733,7 +1733,8 @@ export fn jsonResponse<T: JSON.Encodable>(
     value: T,
     status: i64 = 200,
     headers: Headers? = null
-) -> HttpResponse {
+) throws(JSON.EncodeError) -> HttpResponse {
+    const body = try JSON.stringify(value)
     // A response builder owns its header map. Never mutate a borrowed map the
     // caller may reuse for another response.
     var responseHeaders = Headers()
@@ -1751,12 +1752,12 @@ export fn jsonResponse<T: JSON.Encodable>(
         status,
         _statusReason(status),
         responseHeaders,
-        JSON.stringify(value).copyBytes()
+        body.copyBytes()
     )
 }
 
-export fn json<T: JSON.Encodable>(value: T, status: i64 = 200) -> HttpResponse {
-    return jsonResponse(value, status, null)
+export fn json<T: JSON.Encodable>(value: T, status: i64 = 200) throws(JSON.EncodeError) -> HttpResponse {
+    return try jsonResponse(value, status, null)
 }
 
 fn _firstAuthorityEnd(raw: string, start: i64) -> i64 {
