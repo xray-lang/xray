@@ -49,6 +49,7 @@ DEFAULT_FIXTURES = (
     "invoke_defer/task_exit",
     "invoke_try_assert",
     "main_affinity",
+    "streams",
     "task_await",
     "task_background",
     "task_check_cancelled",

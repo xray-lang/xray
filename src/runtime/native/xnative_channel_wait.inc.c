@@ -416,6 +416,7 @@ static XR_NOINLINE XrtChannelI64Result channel_i64_begin_rest(XrtScheduler *s, C
         }
         if (!channel_i64_blocked(status, outcome)) {
             if (!t) xrt_sched_unlock(s);
+            if (!sending && outcome == XRT_CHANNEL_CLOSED) channel_stream_end(q, source);
             return xrt_channel_i64_outcome(sending, outcome, value, source);
         }
         status = held_make(s, t);
@@ -662,10 +663,23 @@ XR_FUNC XrtChannelI64Result xrt_channel_i64_finish_wait(XrtChannelI64Wait *wait,
     int64_t value = 0;
     bool sending = false;
     XrtChannelResult outcome;
+    /* The take releases the waiter's endpoint; a receive that ends a stream
+     * reads its record through a reference of its own. */
+    ChannelEndpoint *end = wait->operation->endpoint;
+    bool receiving = end && !end->sender && xrt_managed_retain(&end->header);
     /* Every parked one-word operation is a held waiter. */
-    if (!xrt_channel_held_take(wait->operation, &value, &sending, &outcome))
+    if (!xrt_channel_held_take(wait->operation, &value, &sending, &outcome)) {
+        if (receiving) xrt_managed_release(&end->header);
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    }
     *wait = (XrtChannelI64Wait){0};
+    if (receiving) {
+        XrtExecutionFailure failure = {0};
+        bool copied = false;
+        bool failed = outcome == XRT_CHANNEL_CLOSED && channel_stream_failure(end->queue, &failure, &copied);
+        xrt_managed_release(&end->header);
+        if (failed) xrt_channel_stream_raise(&failure, copied, source);
+    }
     return timed ? channel_i64_timed_outcome(sending, outcome, value, source) :
         xrt_channel_i64_outcome(sending, outcome, value, source);
 }
@@ -727,6 +741,7 @@ XR_FUNC XrtChannelI64Result xrt_channel_i64_timed_begin(XrtScheduler *s, XrtMana
     XrtManagedStatus status = channel_word_timed(s, end, sending, &value, ms, empty, &outcome);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     if (empty->operation) return (XrtChannelI64Result){0};
+    if (!sending && outcome == XRT_CHANNEL_CLOSED) channel_stream_end(end->queue, source);
     return channel_i64_timed_outcome(sending, outcome, value, source);
 }
 XR_FUNC XrtChannelStringResult xrt_channel_string_timed_begin(XrtScheduler *s, XrtManagedHeader *endpoint,
@@ -765,7 +780,10 @@ static XR_NOINLINE XrtChannelI64Result channel_i64_resume_parked(XrtChannelI64Wa
         if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     }
     XrtChannelWait *w = wait->operation;
-    if (!w || !w->held || w->state != WAIT_DONE || !wait->ready) return xrt_channel_i64_finish_wait(wait, false, source);
+    /* A receive that read the end of a stream raises its pump's failure; the
+     * finish reads that record through a reference of its own. */
+    if (!w || !w->held || w->state != WAIT_DONE || !wait->ready || w->result == XRT_CHANNEL_CLOSED)
+        return xrt_channel_i64_finish_wait(wait, false, source);
     ChannelHeld *h = (ChannelHeld *)w;
     bool sending = h->sending;
     XrtChannelResult outcome = w->result;
@@ -781,7 +799,7 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_resume(XrtChannelI64Wait *wa
     XrtChannelWait *w = wait->operation;
     XrtManagedFrame *frame = *parked;
     if (XR_UNLIKELY(!w || !w->held || ((ChannelHeld *)w)->timed || w->state != WAIT_DONE || !wait->ready ||
-        (frame && (frame->root || !root || root->busy))))
+        w->result == XRT_CHANNEL_CLOSED || (frame && (frame->root || !root || root->busy))))
         return channel_i64_resume_parked(wait, root, parked, homes, source);
     ChannelHeld *h = (ChannelHeld *)w;
     ChannelEndpoint *end = w->endpoint;

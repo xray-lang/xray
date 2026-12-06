@@ -93,6 +93,7 @@ typedef struct XrLirFunctionData {
     XrLirFunctionKind kind;
     XrLirExternKind extern_kind;
     bool defined, package_main_only, package_pinned, package_blocks;
+    XrLirType generator;
     uint32_t entry;
     XrLirBlockData *blocks;
     uint32_t block_count, block_capacity;

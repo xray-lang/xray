@@ -83,7 +83,7 @@ XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *m, const XrLirFunctio
 static const char *const lir_type_names[] = {"invalid", "unit", "i1",  "i8",  "i16", "i32", "i64",
                                              "u8", "u16", "u32", "u64", "f32", "f64", "ptr", "i64_cell",
                                              "string", "string_cell", "state", "state_ref", "array", "array_cell", "array_ref", "view_frame", "view_cell", "slice_i64", "string_ref", "function_scope",
-                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit", "task_group", "sender_string", "receiver_string", "atomic_i64", "atomic_bool", "task_string", "atomic_f64", "panic_info", "erased_error", "task_array_i64", "json_container", "map_json_cell", "rune"};
+                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit", "task_group", "sender_string", "receiver_string", "atomic_i64", "atomic_bool", "task_string", "atomic_f64", "panic_info", "erased_error", "task_array_i64", "iterator_i64", "json_container", "map_json_cell", "rune"};
 static const char *const lir_op_names[] = {
     "invalid",
 #define XR_LIR_OP(name, text, arity) text,
@@ -368,7 +368,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         /* A TaskResult Error field holds a typed worker's fieldless error. */
         case XR_LIR_TASK_ERROR_EXACT: return a == XR_LIR_ERASED_ERROR && xr_lir_fieldless_error(m, v->type, NULL);
         case XR_LIR_VALUE_RETAIN:
-            return v->type == a && (xr_lir_failure_snapshot(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
+            return v->type == a && (xr_lir_failure_snapshot(a) || xr_lir_iterator_handle(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
         case XR_LIR_TASK_LOCAL_LOOKUP: return a==v->type && xr_lir_class_payload(m,a,NULL);
         case XR_LIR_TASK_LOCAL_PUSH: return a==b && v->type==XR_LIR_UNIT && xr_lir_class_payload(m,a,NULL);
         case XR_LIR_TASK_LOCAL_POP: return v->type==XR_LIR_UNIT;
@@ -387,7 +387,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 target.kind == XR_LIR_TYPE_CLASS;
         }
         case XR_LIR_VALUE_DROP:
-            return v->type == XR_LIR_UNIT && (xr_lir_failure_snapshot(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
+            return v->type == XR_LIR_UNIT && (xr_lir_failure_snapshot(a) || xr_lir_iterator_handle(a) || xr_lir_atomic_handle(a) || xr_lir_channel_endpoint(a) || xr_lir_boxed_type(m, a) || xr_lir_cell_value_type(m,a,NULL));
         case XR_LIR_RECORD_NEW: case XR_LIR_CLASS_NEW: {
             XrLirType target = v->type;
             if (v->op == XR_LIR_CLASS_NEW &&
@@ -942,6 +942,46 @@ static bool lir_held_instruction(const XrLirFunctionData *f, const XrLirInstruct
     }
 }
 
+/* A generator body is an internal unit function that names its element
+ * type; it binds scalar arguments and yields only from its own frame. */
+static bool lir_generator_instruction(const XrLirModule *m, const XrLirFunctionData *f,
+    const XrLirInstructionView *v) {
+    XrLirType a = v->operand_count ? f->values[v->operands[0] - 1].type : XR_LIR_TYPE_INVALID;
+    switch (v->op) {
+    case XR_LIR_GENERATOR_NEW: {
+        if (v->type != XR_LIR_ITERATOR_I64 || !v->callee || v->callee > m->function_count ||
+            v->callee == m->startup_entry || v->operand_count > XR_LIR_GENERATOR_ARGUMENTS) return false;
+        const XrLirFunctionData *body = &m->functions[v->callee - 1];
+        if (body->kind == XR_LIR_FUNCTION_EXTERNAL || body->generator != XR_LIR_I64 || body->result != XR_LIR_UNIT ||
+            body->error || body->cleanup_owner || body->initializer_module || body->test_error_boundary ||
+            body->consumed_parameter_count || body->parameter_count != v->operand_count) return false;
+        for (uint32_t p = 0; p < v->operand_count; ++p) {
+            XrLirType actual = f->values[v->operands[p] - 1].type;
+            if (actual != body->parameter_types[p] || (actual != XR_LIR_I64 && actual != XR_LIR_I1)) return false;
+        }
+        return true;
+    }
+    case XR_LIR_GENERATOR_YIELD: return f->generator && a == f->generator && v->type == XR_LIR_I1;
+    case XR_LIR_ITERATOR_HAS_NEXT: return a == XR_LIR_ITERATOR_I64 && v->type == XR_LIR_I1;
+    case XR_LIR_ITERATOR_NEXT: return a == XR_LIR_ITERATOR_I64 && v->type == XR_LIR_I64;
+    case XR_LIR_ITERATOR_CLOSE: return a == XR_LIR_ITERATOR_I64 && v->type == XR_LIR_UNIT;
+    default: return false;
+    }
+}
+
+/* A stream's sources: an Iterator after the capacity for produce, at least
+ * one receiver for merge. Both make a Receiver<i64>. */
+static bool lir_stream_instruction(const XrLirFunctionData *f, const XrLirInstructionView *v) {
+    if (v->type != XR_LIR_RECEIVER_I64) return false;
+    if (v->op == XR_LIR_CHANNEL_PRODUCE)
+        return v->operand_count == 2 && f->values[v->operands[0] - 1].type == XR_LIR_I64 &&
+            f->values[v->operands[1] - 1].type == XR_LIR_ITERATOR_I64;
+    if (!v->operand_count || v->operand_count > XR_LIR_STREAM_SOURCES) return false;
+    for (uint32_t a = 0; a < v->operand_count; ++a)
+        if (f->values[v->operands[a] - 1].type != XR_LIR_RECEIVER_I64) return false;
+    return true;
+}
+
 XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint32_t function,
                                                       const XrLirInstructionView *v,
                                                       XrLirDiagnostic *d) {
@@ -996,13 +1036,22 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
         v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->op != XR_LIR_TASK_AWAIT_RAISE && v->bits)
         goto invalid;
-    if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO && v->callee) ||
+    if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO &&
+         v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_GENERATOR_NEW && v->callee) ||
         (v->op != XR_LIR_CALL_INTRINSIC && v->intrinsic))
         goto invalid;
     if (v->op == XR_LIR_SLICE_CLEANUP || v->op == XR_LIR_SLICE_FORMAL_CLEANUP) {
         bool target = v->op == XR_LIR_SLICE_FORMAL_CLEANUP ?
             lir_slice_formal_cleanup_target(m, f, v->bits) : lir_slice_cleanup_target(m, f, v->bits);
         if (v->type != XR_LIR_UNIT || v->edge_count || v->result || !target) goto invalid;
+        return XR_LIR_OK;
+    }
+    if (v->op >= XR_LIR_GENERATOR_NEW && v->op <= XR_LIR_ITERATOR_CLOSE) {
+        if (v->edge_count || !lir_generator_instruction(m, f, v)) goto invalid;
+        return XR_LIR_OK;
+    }
+    if (xr_lir_channel_stream(v->op)) {
+        if (v->edge_count || !lir_stream_instruction(f, v)) goto invalid;
         return XR_LIR_OK;
     }
     bool branching = v->op == XR_LIR_CONDBR || v->op == XR_LIR_INVOKE ||
@@ -1068,9 +1117,10 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             if (!v->callee || v->callee > m->function_count || v->callee == m->startup_entry)
                 goto invalid;
             const XrLirFunctionData *target = &m->functions[v->callee - 1];
-            /* A function value has one calling convention: every formal borrows. */
-            if (target->cleanup_owner || target->test_error_boundary || target->consumed_parameter_count)
-                goto invalid;
+            /* A function value has one calling convention: every formal borrows.
+             * A generator body is reached only through its Iterator. */
+            if (target->cleanup_owner || target->test_error_boundary || target->consumed_parameter_count ||
+                target->generator) goto invalid;
         }
         if (!xr_lir_internal_callable_instruction(m, f, v)) goto invalid;
         return XR_LIR_OK;
@@ -1180,6 +1230,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (prefix && (v->bits & XR_LIR_GO_BACKGROUND)) goto invalid;
         if ((v->bits & XR_LIR_GO_MAIN) && (v->bits & XR_LIR_GO_PINNED)) goto invalid;
         const XrLirFunctionData *worker = &m->functions[v->callee - 1];
+        if (worker->generator) goto invalid;
         uint32_t arguments = xr_lir_worker_arguments(worker->parameter_count, worker->parameter_types);
         /* A worker's business error reaches its observer, or its group's
          * join, as the variant ordinal, so only a fieldless error enum
@@ -1207,7 +1258,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             goto invalid;
         const XrLirFunctionData *callee = &m->functions[v->callee - 1];
         if ((callee->error != 0) != (v->op == XR_LIR_INVOKE) || v->callee==m->startup_entry ||
-            callee->test_error_boundary || (callee->cleanup_owner && callee->cleanup_owner != function) ||
+            callee->test_error_boundary || callee->generator || (callee->cleanup_owner && callee->cleanup_owner != function) ||
             (v->op==XR_LIR_INVOKE && (!!callee->initializer_module!=(function==m->startup_entry)))) goto invalid;
         for (uint32_t p = 0; p < callee->callable_parameter_count; ++p) {
             XrLirFunctionCallableParameter parameter = callee->callable_parameters[p];
@@ -2079,9 +2130,15 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
         for (uint32_t p = 0; p < f->parameter_count; ++p) {
             XrLirType type = f->parameter_types[p];
             if (type==XR_LIR_STATE && p+1==f->parameter_count) continue;
+            if (type == XR_LIR_ITERATOR_I64 && lir_iterator_closer(m, function)) continue;
             if (type != XR_LIR_I64 && type != XR_LIR_I1 && type != XR_LIR_I64_REF) return false;
         }
     } else if (f->cleanup_registration) return false;
+    /* A generator body runs only as the producer behind its Iterator. */
+    if (f->generator && (f->generator != XR_LIR_I64 || f->kind != XR_LIR_FUNCTION_DEFINITION ||
+        f->result != XR_LIR_UNIT || f->error || f->cleanup_owner || f->initializer_module || startup ||
+        m->state_entry == function || f->closure.callable || f->test_error_boundary || f->strict_utf8 ||
+        f->consumed_parameter_count)) return false;
     for (uint32_t p = 0; p < f->parameter_count; ++p)
         if (!xr_lir_internal_type_valid(m, f->parameter_types[p], false) ||
             f->parameter_types[p] == XR_LIR_FUNCTION_SCOPE || f->parameter_types[p] == XR_LIR_MAP_JSON_CELL ||
@@ -2274,8 +2331,27 @@ static bool lir_borrow_live(const XrLirFunctionData *f, const uint8_t *owned, ui
     const XrLirValueData *source = &f->values[root - 1];
     return owned[root - 1] || (source->parameter && !source->block);
 }
+/* A for-in registration owns the Iterator it captured. Blocks under it
+ * borrow the handle; a block that leaves the region closes it through the
+ * registration and then releases it. A loop over a borrowed formal closes
+ * the caller's Iterator and never releases it. */
+static bool lir_region_capture(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function,
+    uint32_t block, uint32_t id) {
+    const XrLirCleanupBlock *cleanup = f->blocks[block].cleanup;
+    for (uint32_t role = cleanup ? cleanup->frontier : 0; role;) {
+        const XrLirCleanupBlock *registration = lir_cleanup_registration(m, function, role);
+        if (!registration) return false;
+        if (registration->capture_count == 1 && registration->captures[0] == id && lir_iterator_closer(m, role))
+            return true;
+        role = registration->frontier;
+    }
+    return false;
+}
+
+enum { LIR_REGION_BORROWED, LIR_REGION_CLOSED, LIR_REGION_RELEASED };
+
 static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function,
-    const LirGraph *g, uint8_t *owned, uint32_t *borrowed, XrLirDiagnostic *d) {
+    const LirGraph *g, uint8_t *owned, uint32_t *borrowed, uint8_t *region, XrLirDiagnostic *d) {
     bool managed = false, cells = false, array_cells = false, string_references = false;
     for (uint32_t i = 0; i < f->value_count; ++i) {
         managed |= xr_lir_block_owner_type(m, f->values[i].type) || lir_managed_cell(f->values[i].type);
@@ -2313,6 +2389,7 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
     }
     for (uint32_t b = 0; b < f->block_count; ++b) {
         memset(owned, 0, f->value_count);
+        memset(region, LIR_REGION_BORROWED, f->value_count);
         memset(borrowed, 0, (size_t)f->value_count * sizeof(*borrowed));
         const XrLirBlockData *block = &f->blocks[b];
         for (uint32_t p = 0; p < block->parameter_count; ++p)
@@ -2325,6 +2402,14 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
             for (uint32_t a = 0; a < v->operand_count; ++a) {
                 uint32_t id = v->operands[a];
                 const XrLirValueData *value = &f->values[id - 1];
+                if (!owned[id - 1] && xr_lir_iterator_handle(value->type) && lir_region_capture(m, f, function, b, id)) {
+                    bool release = transfer && !a && v->op == XR_LIR_VALUE_DROP;
+                    if (region[id - 1] == LIR_REGION_RELEASED || (release && value->parameter && !value->block) ||
+                        (region[id - 1] == LIR_REGION_CLOSED) != release)
+                        return xr_lir_internal_error(d, "for-in Iterator is used after its close or released before it", function, b + 1, i + 1, &v->source);
+                    if (v->op == XR_LIR_CALL && lir_iterator_closer(m, v->callee)) region[id - 1] = LIR_REGION_CLOSED;
+                    continue;
+                }
                 if (borrowed[id - 1]) {
                     if (!lir_borrow_live(f, owned, borrowed[id - 1]))
                         return xr_lir_internal_error(d, "borrowed sum field outlives its sum", function, b + 1, i + 1, &v->source);
@@ -2337,7 +2422,9 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
                     (!value->parameter || value->block) && !owned[id - 1])
                     return xr_lir_internal_error(d, "Managed use follows release or precedes ownership", function, b + 1, i + 1, &v->source);
             }
-            if (transfer) {
+            if (transfer && region[v->operands[0] - 1] == LIR_REGION_CLOSED) {
+                region[v->operands[0] - 1] = LIR_REGION_RELEASED;
+            } else if (transfer) {
                 uint32_t id = v->operands[0];
                 if (borrowed[id - 1])
                     return xr_lir_internal_error(d, "borrowed sum field cannot be released or transferred", function, b + 1, i + 1, &v->source);
@@ -2383,6 +2470,16 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
             }
         }
         const XrLirInstructionView *term = lir_terminator(f, b);
+        /* A for-in registration takes the Iterator its block owns. */
+        const XrLirCleanupBlock *registers = block->cleanup;
+        if (registers && registers->registration && registers->capture_count == 1 &&
+            lir_iterator_closer(m, registers->registration)) {
+            uint32_t id = registers->captures[0];
+            bool formal = f->values[id - 1].parameter && !f->values[id - 1].block;
+            if (!formal && (owned[id - 1] != LIR_OWNED || borrowed[id - 1]))
+                return xr_lir_internal_error(d, "for-in registration requires the Iterator its block owns", function, b + 1, 0, &term->source);
+            owned[id - 1] = 0;
+        }
         for (uint32_t e = 0; e < term->edge_count; ++e) {
             const XrLirEdgeView *edge = &term->edges[e];
             for (uint32_t a = 0; a < edge->argument_count; ++a) {
@@ -2418,9 +2515,11 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
 static XrLirStatus lir_managed_owners(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function,
     const LirGraph *g, uint8_t *owned, XrLirDiagnostic *d) {
     uint32_t *borrowed = xr_calloc(f->value_count ? f->value_count : 1, sizeof(*borrowed));
-    if (!borrowed) return lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "managed owner verification allocation failed");
-    XrLirStatus status = lir_managed_owners_in(m, f, function, g, owned, borrowed, d);
+    uint8_t *region = xr_calloc(f->value_count ? f->value_count : 1, 1);
+    XrLirStatus status = borrowed && region ? lir_managed_owners_in(m, f, function, g, owned, borrowed, region, d) :
+        lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "managed owner verification allocation failed");
     xr_free(borrowed);
+    xr_free(region);
     return status;
 }
 

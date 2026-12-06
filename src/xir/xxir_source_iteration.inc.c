@@ -47,6 +47,9 @@ static bool source_receiver_loop(SourceContext *ctx, AstNode *node, SourceValue 
     XrXirType element_type = xr_xir_channel_element(&ctx->types,receiver.type), recv_type;
     if (!source_channel_recv_type(ctx,element_type,&recv_type)) return false;
     SourceFunction *body = &ctx->bodies[ctx->function];
+    /* A receiver that is a parameter emits nothing, so the entry block may
+     * not exist yet; open it before naming the head after it. */
+    if (!body->block_count && !begin_block(ctx)) return false;
     uint32_t head = body->block_count;
     if (!source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT,.targets={head}},NULL) ||
         !begin_block(ctx)) return false;

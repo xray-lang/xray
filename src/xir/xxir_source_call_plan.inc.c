@@ -230,7 +230,12 @@ static bool source_hir_call_group(SourceContext *ctx,XrHirBodySignature signatur
     if(!source_recipe_group(ctx,instruction,arguments,action.argument_count,value)||
         !source_hir_binding_emitted(ctx,&(XrHirBindingAction){.use=use},value,before))return false;
     body->typed_projections->recipe=ctx->functions[ctx->function].parameter_count+before;
-    body->typed_projections->block=block;return true;
+    body->typed_projections->block=block;
+    if((instruction.op==XR_XIR_GENERATOR_NEW || instruction.op==XR_XIR_CALL) && instruction.immediate>=0 &&
+        (uint64_t)instruction.immediate<ctx->function_capacity &&
+        source_function_generates(ctx,(uint32_t)instruction.immediate))
+        ctx->fresh_iterator=value->id+1u;
+    return true;
 }
 static bool source_hir_call_native_finish(SourceContext *ctx,const SourceCallPlan *plan) {
     XrHirBodyUse use={0};XrHirBodyAction action;

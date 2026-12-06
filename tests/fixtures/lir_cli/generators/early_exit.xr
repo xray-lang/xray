@@ -1,0 +1,26 @@
+// Leaving a for-in early closes its Iterator; the rest of the body never runs.
+fn count(n: i64) -> Iterator<i64> {
+    for (var i = 0; i < n; i++) {
+        yield i
+        print("after " + string(i))
+    }
+    print("finished")
+}
+
+fn first_over(limit: i64) -> i64 {
+    for (x in count(10)) {
+        if (x > limit) {
+            return x
+        }
+    }
+    return -1
+}
+
+for (x in count(5)) {
+    if (x == 2) {
+        break
+    }
+    print("take " + string(x))
+}
+print(first_over(3))
+print(first_over(20))

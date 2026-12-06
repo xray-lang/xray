@@ -1,0 +1,24 @@
+// Generator parameters may be i64 or bool; each call gets its own frame.
+fn pick(n: i64, odd: bool) -> Iterator<i64> {
+    for (var i = 0; i < n; i++) {
+        if ((i % 2 == 1) == odd) {
+            yield i
+        }
+    }
+}
+
+var evens = 0
+for (x in pick(10, false)) {
+    evens = evens + x
+}
+var odds = 0
+for (x in pick(10, true)) {
+    odds = odds + x
+}
+print(evens)
+print(odds)
+for (a in pick(3, false)) {
+    for (b in pick(4, true)) {
+        print(string(a) + ":" + string(b))
+    }
+}

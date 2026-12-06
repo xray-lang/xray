@@ -21,7 +21,7 @@ static bool rbc_lir_nullable_json_scalar(const XrLirModule *module, XrLirType ty
  * physical offsets. Those facts come exclusively from the common image. */
 static bool rbc_lir_inline_type(const XrLirModule *module,XrLirType type) {
     XrLirTypeView shape = {0};
-    return xr_lir_atomic_handle(type) || xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(module,type) ||
+    return xr_lir_atomic_handle(type) || xr_lir_iterator_handle(type) || xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(module,type) ||
         xr_lir_class_payload(module,type,NULL) || xr_lir_json_map_element(module,type) ||
         (xr_lir_type_view(module,type,&shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_SUM) ||
         rbc_lir_nullable_json_scalar(module, type);

@@ -1,0 +1,16 @@
+// A panic in the loop body leaves the Iterator parked at its yield; the
+// program's teardown releases it without running the rest of the body.
+fn gen(n: i64) -> Iterator<i64> {
+    for (var i = 0; i < n; i++) {
+        yield i
+        print("resumed " + string(i))
+    }
+}
+
+fn ratio(x: i64) -> i64 {
+    return 10 / (2 - x)
+}
+
+for (x in gen(5)) {
+    print(ratio(x))
+}

@@ -120,6 +120,16 @@ typedef enum XrRbcValueOperation {
     /* The exact fieldless error a TaskResult Error field holds erased. */
     XR_RBC_VALUE_TASK_ERROR_EXACT,
     XR_RBC_VALUE_SCOPE_ERROR,
+    /* GENERATOR_NEW constructs result's Iterator over the generator body in
+     * index, called with the scalar arguments first/count. GENERATOR_YIELD
+     * parks the running body after handing out source's element; result,
+     * its closing flag, reads zero when the body resumes. The pulls borrow
+     * source's Iterator: HAS_NEXT and NEXT write result, CLOSE releases. */
+    XR_RBC_VALUE_GENERATOR_NEW, XR_RBC_VALUE_GENERATOR_YIELD,
+    XR_RBC_VALUE_ITERATOR_HAS_NEXT, XR_RBC_VALUE_ITERATOR_NEXT, XR_RBC_VALUE_ITERATOR_CLOSE,
+    /* Streams make result's Receiver. PRODUCE reads source's capacity and
+     * borrows other's Iterator; MERGE borrows the receivers first/count. */
+    XR_RBC_VALUE_CHANNEL_PRODUCE, XR_RBC_VALUE_CHANNEL_MERGE,
     XR_RBC_VALUE_STRING_RUNE
 } XrRbcValueOperation;
 

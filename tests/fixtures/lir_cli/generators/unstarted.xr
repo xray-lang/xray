@@ -1,0 +1,14 @@
+// An Iterator dropped before its first pull never runs any of its body.
+fn noisy(n: i64) -> Iterator<i64> {
+    print("body ran")
+    yield n
+}
+
+fn make() {
+    var it = noisy(1)
+    print("made")
+}
+
+make()
+var kept = noisy(2)
+print("kept")

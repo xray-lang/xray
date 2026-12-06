@@ -27,7 +27,7 @@ static bool rbc_home_key(const XrLirModule *module, XrLirFunction function,
             shape.kind == XR_LIR_TYPE_FIXED_ARRAY || shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_CLASS ||
             shape.kind == XR_LIR_TYPE_SUM || shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP;
     }
-    if (!plain && !xr_lir_channel_endpoint(type) && !xr_lir_failure_snapshot(type) && !xr_lir_atomic_handle(type) && type != XR_LIR_STRING && type != XR_LIR_ARRAY && !xr_lir_map_element(type) && type != XR_LIR_SET_I64) return false;
+    if (!plain && !xr_lir_channel_endpoint(type) && !xr_lir_failure_snapshot(type) && !xr_lir_atomic_handle(type) && !xr_lir_iterator_handle(type) && type != XR_LIR_STRING && type != XR_LIR_ARRAY && !xr_lir_map_element(type) && type != XR_LIR_SET_I64) return false;
     *key = (XrLirValueLayoutKey){type,0,0};
     if (type == XR_LIR_ARRAY) {
         XrLirArrayShape shape = {0};

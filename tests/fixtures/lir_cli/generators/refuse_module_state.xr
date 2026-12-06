@@ -1,0 +1,10 @@
+// A generator body reads no module state.
+var base = 10
+
+fn offset(n: i64) -> Iterator<i64> {
+    yield base + n
+}
+
+for (x in offset(1)) {
+    print(x)
+}

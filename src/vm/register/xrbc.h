@@ -473,6 +473,9 @@ typedef struct {
     uint32_t environment_count, environment_size;
     /* Unit workers complete without defining a result register in their waiter. */
     bool unit_result;
+    /* A generator body runs only as an Iterator's producer, on a stack of
+     * its own, and parks that stack at each yield. Nothing calls it. */
+    bool generator;
     const char *task_name;
     uint32_t task_name_length;
 } XrRbcFunction;
@@ -605,7 +608,10 @@ typedef enum {
     XR_RBC_TRY_ASSERT,
     XR_RBC_UNCAUGHT_ERROR,
     XR_RBC_TEMP_FAILURE,
-    XR_RBC_DEADLOCK
+    XR_RBC_DEADLOCK,
+    /* A generator body parked at a yield. Its own Iterator resumes it; this
+     * is never the outcome of an execution. */
+    XR_RBC_GENERATOR_YIELD
 } XrRbcStatus;
 
 // Failure leaves the output untouched. Register 255 is reserved; every

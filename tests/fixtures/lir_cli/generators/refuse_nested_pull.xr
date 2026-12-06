@@ -1,0 +1,14 @@
+// A generator body pulls no other Iterator.
+fn inner(n: i64) -> Iterator<i64> {
+    yield n
+}
+
+fn outer(n: i64) -> Iterator<i64> {
+    for (x in inner(n)) {
+        yield x * 2
+    }
+}
+
+for (x in outer(3)) {
+    print(x)
+}

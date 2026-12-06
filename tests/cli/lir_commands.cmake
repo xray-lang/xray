@@ -654,6 +654,28 @@ add_test(NAME test_lir_cli_task_handles
 set_tests_properties(test_lir_cli_task_handles PROPERTIES TIMEOUT 180 COST 60 PROCESSORS 2
     LABELS "cli;lir;native;coroutine;concurrency")
 
+# Generators: Iterator pulls drive a body to its next yield on the pulling
+# thread; leaving a loop or dropping an Iterator runs none of the rest of the
+# body, and bodies outside the admitted slice are refused at lowering.
+add_test(NAME test_lir_cli_generators
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/generators --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-generators)
+set_tests_properties(test_lir_cli_generators PROPERTIES TIMEOUT 180 COST 40 PROCESSORS 2
+    LABELS "cli;lir;native;generator")
+
+# Streams: produce moves a generator into a pump task that feeds a channel,
+# merge forwards several receivers into one; releasing every receiver cancels
+# the pumps, and a pump's panic surfaces where a consumer reads the end.
+add_test(NAME test_lir_cli_streams
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/streams --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-streams)
+set_tests_properties(test_lir_cli_streams PROPERTIES TIMEOUT 180 COST 40 PROCESSORS 2
+    LABELS "cli;lir;native;generator;concurrency")
+
 # go(background): the end of the program waits for the ordinary tasks, then
 # cancels the background ones and runs their cleanup; a background task's
 # children are background too, and a scope member cannot be one.

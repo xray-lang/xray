@@ -238,6 +238,8 @@ typedef struct SourceLexicalTemporary {
 } SourceLexicalTemporary;
 typedef struct SourceFunction {
     XrXirLiteral *call_parameter_names;
+    /* The body only creates and returns its generator's Iterator. */
+    bool generator_factory;
     bool call_parameter_namespace;
     XrHirBodyScope typed_scope;
     SourceHirProjection *typed_projections;
@@ -1116,6 +1118,7 @@ static bool source_root_join_record(SourceContext *ctx, SourceValue *value) {
 }
 static bool expression(SourceContext *ctx, AstNode *node, SourceValue *value);
 static bool source_plan_expression(SourceContext *ctx, AstNode *node, SourceExpectedType context, SourceValue *value);
+static bool source_function_generates(SourceContext *ctx, uint32_t index);
 static SourceExpressionPlan *source_plan_collect(SourceContext *ctx, AstNode *node, SourceExpectedType context);
 static bool source_plan_complete(SourceContext *ctx, SourceExpressionPlan *plan, SourceValue *value);
 static bool source_collection_expression(SourceContext *,AstNode *,SourceExpectedType,bool,SourceValue *);
@@ -2021,6 +2024,10 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             }
             if (source_text_same(ctx,NULL,name,"Channel"))
                 return source_channel_inferred_construct(ctx,node,result_context,value);
+            if (source_text_same(ctx,NULL,name,"produce"))
+                return source_channel_produce(ctx,node,value);
+            if (source_text_same(ctx,NULL,name,"merge"))
+                return source_channel_merge(ctx,node,value);
             if (source_text_same(ctx,NULL,name,"Atomic"))
                 return source_atomic_inferred_construct(ctx,node,result_context,value);
             if (source_text_same(ctx,NULL,name,"Set"))

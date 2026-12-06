@@ -104,6 +104,20 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_timeout_begin(XrtManage
     int64_t milliseconds, XrtChannelI64Wait *empty, uint32_t source_id);
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_timed_finish(XrtChannelI64Wait *, uint32_t source_id);
 XRAY_API void xrt_native_channel_i64_wait_drop(XrtChannelI64Wait *);
+/* A stream is a receiver fed by pump tasks; the creator holds only the
+ * receiver. produce moves an unstarted Iterator into one pump that sends its
+ * elements into a stream of the given capacity and closes it once the
+ * Iterator is exhausted. merge starts one forwarder per source receiver into
+ * an unbuffered stream that closes once every source has closed. Releasing
+ * every receiver cancels the pumps at their next send, which releases their
+ * sources. A pump's panic is raised by the receive that reads the end of the
+ * stream and counts as observed. The result goes to the frame slot. A merge
+ * has at least one and at most XRT_STREAM_SOURCES sources. */
+#define XRT_STREAM_SOURCES 64u
+XRAY_API void xrt_native_channel_produce_i64(XrtManagedFrame *, size_t slot, int64_t capacity,
+    XrtManagedHeader *iterator, uint32_t source);
+XRAY_API void xrt_native_channel_merge_i64(XrtManagedFrame *, size_t slot,
+    XrtManagedHeader *const *receivers, uint32_t count, uint32_t source);
 /* Allocate a zeroed suspension frame. On success immediately move the token
  * into it. On failure the registration is revoked before unwinding. */
 XRAY_API void *xrt_native_channel_i64_spill(size_t size, XrtChannelI64Wait *, uint32_t source_id);

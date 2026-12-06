@@ -78,6 +78,10 @@ typedef struct SourceContext {
     /* Borrowed only by this synchronous construction, never semantic history. */
     XrCompileRequestControl *request;
     uint32_t remaining_blocks, remaining_instructions;
+    /* One more than the value the latest generator call produced, directly
+     * or through its factory; zero before any. produce admits exactly that
+     * value as its source. */
+    uint32_t fresh_iterator;
     XrXirSourceDiagnostic diagnostic;
     SourceMemory *memory,*retired_arrays;
     XrXirConstruction *construction;

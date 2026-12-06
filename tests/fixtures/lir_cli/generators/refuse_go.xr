@@ -1,0 +1,13 @@
+// A generator body starts no task.
+fn work() -> i64 {
+    return 1
+}
+
+fn spawning(n: i64) -> Iterator<i64> {
+    const t = go work()
+    yield n + await t
+}
+
+for (x in spawning(1)) {
+    print(x)
+}

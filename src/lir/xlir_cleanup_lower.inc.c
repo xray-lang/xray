@@ -237,6 +237,7 @@ static bool lower_cleanup_admit(Lower *c, const XrXirFunction *f, const XrXirIns
         target->result != XR_XIR_UNIT || !lower_empty_error(target->error_type) ||
         target->parameter_count != op->args[1] || !target->block_count)
         return lower_unsupported(c, "invalid cleanup body role");
+    if (lower_iterator_cleanup_helper(c, index)) return lower_mark(c, index);
     for (uint32_t p = 0; p < target->parameter_count; ++p) {
         const XrXirType type = target->parameters[p];
         bool binding = lower_cleanup_cell(c, type);
@@ -304,6 +305,15 @@ static bool lower_cleanup_call(LowerFunction *f, XrLirBlock block, uint32_t fron
         .callee = lower_cleanup_target(f, registration), .operands = arguments,
         .operand_count = count, .source = lower_source(c)};
     bool good = lower_build(c, xr_lir_emit_effect(c->module, block, &invoke));
+    /* The registration owned the Iterator it closed, unless the loop ran over
+     * a borrowed formal, which stays the caller's. */
+    const XrLirValueData *captured = count ? &c->module->functions[f->function.id - 1].values[arguments[0].id - 1] : NULL;
+    if (good && lower_iterator_cleanup_helper(c, (uint32_t)registration->immediate) &&
+        !(captured->parameter && !captured->block)) {
+        XrLirInstruction retire = {.op = XR_LIR_VALUE_DROP, .type = XR_LIR_UNIT, .operands = arguments,
+            .operand_count = 1, .source = invoke.source};
+        good = lower_build(c, xr_lir_emit_effect(c->module, block, &retire));
+    }
     c->instruction = at;
     xr_free(arguments);
     return good;
@@ -971,7 +981,8 @@ static bool lower_guard_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwn
     for (uint32_t v = 0; v < function->value_count; ++v) {
         if (!owners->forward[v]) continue;
         const XrLirValueData *value = &function->values[v];
-        if (value->held || (value->type != XR_LIR_STRING && !xr_lir_channel_endpoint(value->type) && !xr_lir_channel_pair(c->module, value->type)))
+        if (value->held || (value->type != XR_LIR_STRING && !xr_lir_channel_endpoint(value->type) &&
+                !xr_lir_iterator_handle(value->type) && !xr_lir_channel_pair(c->module, value->type)))
             return lower_unsupported(c, "guarded cleanup with an unsupported live owner");
         ++owners->count;
     }

@@ -2261,3 +2261,34 @@ XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep step,uint32_t sour
 
 #include "xnative_task_call.inc.c"
 #include "xnative_task_scope.inc.c"
+
+/* Task handles a value keeps beyond the code that made them, such as the
+ * pumps of a stream. The lease is a Task array domain, which forgets its
+ * scheduler before shutdown destroys the records, so a value drained after
+ * the scheduler releases nothing. */
+XR_FUNC XrtManagedStatus xrt_sched_handles_lease(XrtScheduler *s, void **empty) {
+    if (!s || !empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XrtTaskArrayDomain *domain = NULL;
+    XrtManagedStatus status = task_array_setup(s, XRT_VALUE_ARRAY_TASK_UNIT, &domain);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!task_array_domain_retain(domain)) return XRT_MANAGED_REFCOUNT;
+    *empty = domain;
+    return XRT_MANAGED_OK;
+}
+/* The task's failure is the holder's to raise, so nobody reports it. */
+XR_FUNC void xrt_sched_handles_observe(void *lease, XrtTaskHandle id) {
+    XrtTaskArrayDomain *domain = lease;
+    XrtScheduler *s = domain ? domain->scheduler : NULL;
+    XrtTask *t = s ? task_of(s, id) : NULL;
+    if (t) atomic_store_explicit(&t->observed, true, memory_order_relaxed);
+}
+/* Releases each handle while the scheduler lives, then the lease. A failure
+ * nobody observed is reported at the next ordinary scheduler boundary. */
+XR_FUNC void xrt_sched_handles_release(void *lease, const XrtTaskHandle *ids, uint32_t count) {
+    XrtTaskArrayDomain *domain = lease;
+    if (!domain) return;
+    if (domain->scheduler)
+        for (uint32_t i = 0; i < count; ++i)
+            XR_CHECK(release_owner(domain->scheduler, ids[i]) == XRT_MANAGED_OK, "a lease releases each handle once");
+    task_array_domain_drop(domain);
+}

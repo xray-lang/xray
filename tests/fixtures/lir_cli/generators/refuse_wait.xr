@@ -1,0 +1,11 @@
+import time
+
+// A generator body never waits.
+fn slow(n: i64) -> Iterator<i64> {
+    time.sleep(1)
+    yield n
+}
+
+for (x in slow(1)) {
+    print(x)
+}

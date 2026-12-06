@@ -96,7 +96,9 @@ static uint32_t native_channel_try_recv(XrtManagedHeader *receiver, const XrtVal
     switch (result) {
     case XRT_CHANNEL_VALUE: return 0;
     case XRT_CHANNEL_EMPTY: return 1;
-    case XRT_CHANNEL_CLOSED: return 3;
+    case XRT_CHANNEL_CLOSED:
+        xrt_channel_stream_end(receiver, source_id);
+        return 3;
     default: xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_id);
     }
 }

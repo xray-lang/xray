@@ -151,7 +151,8 @@ XR_VALUE_FORMAT_FUNCTION const char *xr_value_format_panic_message(uint32_t code
                         code == 422u ? "numeric conversion is out of range" :
                         code == XR_ERR_CORO_DEADLOCK ? "no select arm can become ready" :
                         code == XR_ERR_CORO_CHANNEL_CLOSED ? "cannot send on a closed channel" :
-                        code == XR_ERR_STRING_SLICE_RANGE ? XR_ERROR_CORE_STRING_SLICE_RANGE_MSG : "uncaught panic";
+                        code == XR_ERR_STRING_SLICE_RANGE ? XR_ERROR_CORE_STRING_SLICE_RANGE_MSG :
+                        code == XR_ERR_ITERATOR_EXHAUSTED ? XR_ERROR_CORE_ITERATOR_EXHAUSTED_NEXT_MSG : "uncaught panic";
 }
 
 /* Borrow the message while its panic owner is alive; preserve every byte. */

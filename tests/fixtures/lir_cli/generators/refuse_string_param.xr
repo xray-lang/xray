@@ -1,0 +1,9 @@
+// Generator parameters are i64 or bool.
+fn letters(word: string) -> Iterator<i64> {
+    print(word)
+    yield 1
+}
+
+for (x in letters("abc")) {
+    print(x)
+}

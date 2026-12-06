@@ -1,0 +1,23 @@
+// The body runs only inside a pull, up to its next yield; hasNext caches
+// the element, so repeated calls do not advance the body.
+fn steps(n: i64) -> Iterator<i64> {
+    print("start")
+    for (var i = 0; i < n; i++) {
+        print("produce " + string(i))
+        yield i * 10
+    }
+    print("end")
+}
+
+fn drive() {
+    var it = steps(2)
+    print("created")
+    print(it.hasNext())
+    print(it.hasNext())
+    print(it.next())
+    print(it.next())
+    print(it.hasNext())
+    print(it.hasNext())
+}
+
+drive()

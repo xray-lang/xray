@@ -25,6 +25,7 @@
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_task.h"
 #include "xray_native_channel.h"
+#include "xray_native_iterator.h"
 #include "runtime/native/xnative_channel.h"
 #include "runtime/native/xnative_capture_backing.h"
 #include "runtime/native/xnative_array_slice.h"
@@ -143,6 +144,10 @@ typedef struct {
     // One byte per reserved Cell lane, in the tail of the cells allocation.
     // Reservation alone never makes a constructor's handle readable.
     uint8_t *cell_ready;
+    /* Set on a generator body's own stack: its yields park the stack and
+     * hand the element out here. */
+    bool generator;
+    uint64_t generator_element;
 } XrRbcStack;
 
 struct XrRbcOutcome {
@@ -519,7 +524,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         if (function->register_kinds[a] == XR_RBC_TASK_STRING || function->register_kinds[a] == XR_RBC_TASK_ARRAY_I64 || (count < worker->parameter_count && !module->state_spec) || worker->unit_result != (function->register_kinds[a] == XR_RBC_TASK_UNIT) ||
             worker->parameter_count > XR_RBC_REGISTER_PARAMETER_MAX ||
             count > registers - a - 1 || worker->result_kind != XR_RBC_BITS ||
-            worker->capture_count || worker->state_capture || worker->cleanup_only ||
+            worker->capture_count || worker->state_capture || worker->cleanup_only || worker->generator ||
             worker->spill_parameter_count || worker->aggregate_parameter_count || worker->aggregate_result_type ||
             rbc_requires_typed_call(module, index)) return false;
         const XrRbcCallableType *signature = worker->callable ?
@@ -591,7 +596,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_CALL:
         if (a >= registers || index >= module->function_count ||
             rbc_requires_typed_call(module,index) ||
-            module->functions[index].callable ||
+            module->functions[index].callable || module->functions[index].generator ||
             module->functions[index].aggregate_parameter_count || module->functions[index].aggregate_result_type ||
             a + 1 + module->functions[index].parameter_count != registers) return false;
         break;
@@ -852,6 +857,8 @@ XR_STATIC_ASSERT(sizeof(RbcTaskArguments) % _Alignof(RbcTaskArgument) == 0,
     "task argument headers align their trailing formals");
 static bool rbc_spawn_group(const XrRbcStack *, const XrRbcFunction *, size_t pc, RbcTaskGroup **);
 static void rbc_scope_submit_status(const RbcTaskGroup *, XrtManagedStatus, uint32_t source);
+static void rbc_generator_construct(XrRbcStack *, XrtManagedFrame *, size_t slot, uint32_t function,
+    const int64_t *arguments, uint32_t count, uint32_t source);
 #include "xrbc_value_execute.inc.c"
 
 static XrtTaskStep xr_rbc_task_start(void *, uint32_t, const int64_t *, uint32_t);
@@ -1459,6 +1466,86 @@ static XrtTaskStep xr_rbc_task_start(void *context, uint32_t worker, const int64
     child->stack.task_owner = owner;
     child->stack.scheduler = scheduler;
     return rbc_worker_step(child, NULL);
+}
+
+/* An Iterator's VM producer. The generator body runs as an execution of its
+ * own, prepared at the first pull, on the pulling thread inside the pull,
+ * and parked between pulls at a yield. It never waits, so each run returns
+ * before its consumer continues. */
+typedef struct RbcGenerator {
+    XrRbcExecution *owner, *body;
+    uint32_t function, count, source;
+    int64_t arguments[XRT_GENERATOR_ARGUMENTS];
+} RbcGenerator;
+
+static void rbc_generator_dispatch(void *context) {
+    XrRbcExecution *body = context;
+    if (!body->consumed) {
+        body->consumed = true;
+        xr_rbc_begin(body);
+        if (body->pending->status != XR_RBC_OK) return;
+    }
+    xr_rbc_dispatch_task(body);
+}
+/* A body that returned, failed or was abandoned at a yield never runs again. */
+static void rbc_generator_retire(RbcGenerator *generator) {
+    XrRbcExecution *body = generator->body;
+    generator->body = NULL;
+    if (!body) return;
+    XrOsIoStatus retired = xrt_value_root_drain(&body->values);
+    rbc_task_drop(body);
+    if (retired != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(retired), generator->source);
+}
+static bool rbc_generator_resume(void *state, int64_t *element) {
+    RbcGenerator *generator = state;
+    if (!generator->body) {
+        XrRbcExecution *owner = generator->owner;
+        XrtScheduler *scheduler = xrt_execution_tasks();
+        uint64_t bits[XRT_GENERATOR_ARGUMENTS];
+        for (uint32_t a = 0; a < generator->count; ++a) memcpy(&bits[a], &generator->arguments[a], sizeof(bits[a]));
+        RbcPrepareRequest request = {.module=owner->module, .entry=generator->function, .arguments=bits,
+            .argument_count=generator->count, .locations=owner->pending->locations,
+            .shared_layout=owner->task_state ? owner->layout : NULL,
+            .shared_state=xrt_native_task_is_main() ? owner->task_state : xrt_module_worker_view(owner->task_state),
+            .literals=xrt_native_values_literals(scheduler->values)};
+        XrRbcStatus prepared = rbc_prepare(&request, &generator->body);
+        if (prepared != XR_RBC_OK)
+            xrt_native_managed_failure(prepared == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT,
+                generator->source);
+        generator->body->stack.task_owner = owner;
+        generator->body->stack.scheduler = scheduler;
+        generator->body->stack.generator = true;
+    }
+    XrRbcExecution *body = generator->body;
+    body->pending->status = XR_RBC_OK;
+    XrtExecutionFailure failure = {0};
+    bool ok = xrt_execution_task_step(&body->values, rbc_generator_dispatch, body, &failure);
+    XrRbcStatus status = body->pending->status;
+    if (ok && status == XR_RBC_GENERATOR_YIELD) {
+        memcpy(element, &body->stack.generator_element, sizeof(*element));
+        return true;
+    }
+    rbc_generator_retire(generator);
+    if (!ok) xrt_execution_rethrow_take(&failure);
+    if (status != XR_RBC_OK)
+        xrt_native_managed_failure(status == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT,
+            generator->source);
+    return false;
+}
+static void rbc_generator_release(void *state) {
+    RbcGenerator *generator = state;
+    rbc_generator_retire(generator);
+    xrt_native_generator_frame_free(generator);
+}
+static const XrtIteratorProducer rbc_generator_producer = {rbc_generator_resume, rbc_generator_release};
+
+static void rbc_generator_construct(XrRbcStack *stack, XrtManagedFrame *frame, size_t slot, uint32_t function,
+    const int64_t *arguments, uint32_t count, uint32_t source) {
+    if (!stack->task_owner || count > XRT_GENERATOR_ARGUMENTS) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    RbcGenerator *generator = xrt_native_generator_frame_allocate(sizeof(*generator), source);
+    *generator = (RbcGenerator){.owner=stack->task_owner, .function=function, .count=count, .source=source};
+    if (count) memcpy(generator->arguments, arguments, (size_t)count * sizeof(*arguments));
+    xrt_native_iterator_i64_new(frame, slot, &rbc_generator_producer, generator, source);
 }
 
 /* The queue owns this capture until the first callback returns. A resumed

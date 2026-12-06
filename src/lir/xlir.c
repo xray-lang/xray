@@ -480,6 +480,7 @@ static bool lir_signature_copy(XrLirModule *m, const XrLirFunctionSpec *spec,
     f->package_main_only = spec->package_main_only;
     f->package_pinned = spec->package_pinned;
     f->package_blocks = spec->package_blocks;
+    f->generator = spec->generator;
     if (spec->consumed_parameter_count) {
         f->consumed_parameters = lir_copy(m, spec->consumed_parameters, spec->consumed_parameter_count,
             sizeof(*f->consumed_parameters));
@@ -740,7 +741,8 @@ static bool lir_instruction_copy(XrLirModule *m, uint32_t function, const XrLirI
         lir_fail(m, XR_LIR_INVALID_ARGUMENT);
         return false;
     }
-    if (input->op == XR_LIR_GO || input->op == XR_LIR_SCOPED_GO || input->op == XR_LIR_CALL || input->op == XR_LIR_INVOKE || input->op == XR_LIR_FUNCTION_REF) {
+    if (input->op == XR_LIR_GO || input->op == XR_LIR_SCOPED_GO || input->op == XR_LIR_CALL || input->op == XR_LIR_INVOKE ||
+        input->op == XR_LIR_FUNCTION_REF || input->op == XR_LIR_GENERATOR_NEW) {
         if (!lir_function(m, input->callee)) {
             lir_fail(m, XR_LIR_INVALID_ARGUMENT);
             return false;
@@ -1052,7 +1054,8 @@ XR_FUNC XrLirStatus xr_lir_function_view(const XrLirModule *m, XrLirFunction han
                                 f->callable_parameters, f->callable_parameter_count, f->scope_count, f->error,
                                 f->initializer_module, f->cleanup_owner,
                                 f->consumed_parameters, f->consumed_parameter_count, f->task_name_offset,
-                                f->task_name_length, f->package_main_only, f->package_pinned, f->package_blocks};
+                                f->task_name_length, f->package_main_only, f->package_pinned, f->package_blocks,
+                                f->generator};
     return XR_LIR_OK;
 }
 XR_FUNC XrLirStatus xr_lir_startup_entry(const XrLirModule *m, XrLirFunction *out, uint32_t *module_count) {

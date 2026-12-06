@@ -180,7 +180,7 @@ static bool lower_array_flow_values(LowerFunction *f) {
                 bool parameter = value < source->parameter_count;
                 if ((parameter && (!lower_managed_type(c, lower_type(c, source->parameters[value])) || !use_block)) ||
                     f->value_blocks[value] == use_block ||
-                    f->array_values[value] != UINT32_MAX) continue;
+                    f->array_values[value] != UINT32_MAX || lower_region_capture(f, use_block, value)) continue;
                 const XrXirInstruction *definition = parameter ? NULL :
                     &source->instructions[value - source->parameter_count];
                 /* A caught error is a boxed owner when its exact enum owns a field. */
