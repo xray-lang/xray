@@ -922,6 +922,7 @@ def run_json_read_required_classes(args, work):
         ("public_nested_class_decode", "public-json-nested-class-decode-cold"),
         ("public_nullable_class_decode", "public-json-nullable-class-decode-cold"),
         ("public_nullable_class_default_decode", "public-json-nullable-class-default-decode-cold"),
+        ("public_readonly_f64_map_class", "public-json-readonly-f64-map-class-cold"),
     ))
 
 
@@ -1871,6 +1872,7 @@ def run_json_warm_class_controls(args, work):
 
 def run_json_warm_class_default_controls(args, work):
     run_public_json_document(args, work / "public-json-nullable-class-default-decode", "public_nullable_class_default_decode")
+    run_public_json_document(args, work / "public-json-readonly-f64-map-class", "public_readonly_f64_map_class")
     run_public_json_document(args, work / "public-json-nullable-class-default-parse", "public_nullable_class_default_parse")
     run_public_json_document(args, work / "public-json-nullable-class-default-rest", "public_nullable_class_default_rest")
     run_json_public_panic(args, work / "public-json-nullable-class-default-rest-range",
