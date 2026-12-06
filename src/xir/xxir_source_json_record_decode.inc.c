@@ -346,6 +346,8 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
     }
     XrXirType element = xr_xir_nullable_element(&ctx->types, type);
     if (element) {
+        if (deferred && source_json_find_class(decode->classes, element))
+            return source_json_decode_nullable_class(ctx, node, decode, type, input, depth, deferred);
         if (input.type != decode->object)
             return source_json_decode_optional_value(ctx, node, decode, type, element, input, depth, output);
         /* A borrowed Object is present. Publish the nullable Map only after its entries match. */

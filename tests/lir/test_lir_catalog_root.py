@@ -1045,6 +1045,10 @@ def run_json_nullable_nominal_invoke_controls(args, work):
     run_public_json_document(args, work / "public-json-nullable-nominal-invoke", fixture)
     run_cold_generic_json(args, work / "cold-json-nullable-nominal-invoke", fixture,
                           "nullable_nominal_invoke_provider", path=True)
+    optional_class = "public_materialized_nullable_class"
+    run_public_json_document(args, work / "public-json-materialized-nullable-class", optional_class)
+    run_cold_generic_json(args, work / "cold-json-materialized-nullable-class", optional_class,
+                          "nullable_nominal_invoke_provider", path=True)
     for name, carrier in (("integer-map", "Map<string, i64>"), ("string-map", "Map<string, string>"),
                           ("integer-set", "Set<i64>")):
         case = work / name

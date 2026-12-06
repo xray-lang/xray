@@ -1,0 +1,49 @@
+import {findDocument} from "./nullable_nominal_invoke_provider"
+
+var constructed = 0
+
+@derive(JSON)
+final class Parcel {
+    label: string
+    sequence: i64
+
+    init(sequence: i64, label: string) {
+        constructed += 1
+        this.label = label + "!"
+        this.sequence = sequence
+    }
+}
+
+fn probe() {
+    const root = try! JSON.parseValue("{\"ready\":{\"label\":\"湖\",\"sequence\":5},\"null\":null,\"wrong\":{\"label\":\"drop\",\"sequence\":true},\"extra\":{\"label\":\"桥\",\"sequence\":7,\"other\":0}}")
+    const visible = (try! JSON.require<Parcel?>(root, ["ready"]))!
+    print(visible.label)
+    print(visible.sequence)
+    print(constructed)
+
+    const absent = JSON.get<Parcel?>(root, ["absent"])
+    print(absent == null)
+    const explicit = JSON.get<Parcel?>(root, ["null"])
+    print(explicit != null)
+    print(explicit! == null)
+    const nullValue: JSON.Value = null
+    print(JSON.decode<Parcel?>(nullValue)! == null)
+
+    const invalid = JSON.get<Parcel?>(root, ["wrong"])
+    print(invalid == null)
+    try { JSON.require<Parcel?>(root, ["wrong"]) }
+    catch (error: JSON.PathError) { print(error) }
+    try { JSON.require<Parcel?>(root, ["absent"]) }
+    catch (error: JSON.PathError) { print(error) }
+
+    const extra = JSON.asObject(try! JSON.require<JSON.Value>(root, ["extra"]))!
+    print(JSON.decodeObject<Parcel?>(extra) == null)
+    const allowed = JSON.decodeObject<Parcel?>(extra, JSON.UnknownFields.Ignore)
+    print(allowed!!.label)
+    print(constructed)
+    print(visible.label)
+
+    const empty = try! findDocument(root, ["null"])
+    print(empty == null)
+}
+probe()
