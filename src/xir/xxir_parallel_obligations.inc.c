@@ -11,6 +11,11 @@ static bool xir_parallel_map_into(const XrXirModule *module, uint32_t target) {
     return xir_parallel_declaration(module, target, name, sizeof(name) - 1, true);
 }
 
+static bool xir_parallel_reduce(const XrXirModule *module, uint32_t target) {
+    static const char reduce[] = "reduce";
+    return xir_parallel_declaration(module, target, reduce, sizeof(reduce) - 1, true);
+}
+
 static bool xir_parallel_range_call(const XrXirModule *module, const XrXirInstruction *call) {
     static const char for_each[] = "forEach", map[] = "map";
     if ((call->op != XR_XIR_CALL && call->op != XR_XIR_INVOKE && call->op != XR_XIR_FUNCTION_REF) ||
@@ -18,7 +23,7 @@ static bool xir_parallel_range_call(const XrXirModule *module, const XrXirInstru
     uint32_t target = (uint32_t)call->immediate;
     return xir_parallel_declaration(module, target, for_each, sizeof(for_each) - 1, true) ||
         xir_parallel_declaration(module, target, map, sizeof(map) - 1, true) ||
-        xir_parallel_map_into(module, target);
+        xir_parallel_map_into(module, target) || xir_parallel_reduce(module, target);
 }
 
 static const XrXirInstruction *xir_parallel_reference(const XrXirFunction *f, uint32_t value) {
@@ -32,16 +37,33 @@ static const XrXirInstruction *xir_parallel_reference(const XrXirFunction *f, ui
     return NULL;
 }
 
-static XrXirStatus xir_parallel_callback(const XrXirCompileContext *remaining,
+/* Integer partials must not observe another lane's effects. Check the exact
+ * combine body, including otherwise-unused side effects and rootless I/O. */
+static bool xir_parallel_pure_combine(const XrXirFunction *function) {
+    if (!function->block_count) return false;
+    for (uint32_t i = 0; i < function->instruction_count; ++i) {
+        switch (function->instructions[i].op) {
+        case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT: case XR_XIR_COPY: case XR_XIR_SCALAR_COPY:
+        case XR_XIR_ADD_INT: case XR_XIR_SUB_INT: case XR_XIR_MUL_INT:
+        case XR_XIR_DIV_INT: case XR_XIR_REM_INT:
+        case XR_XIR_EQ_INT: case XR_XIR_NE_INT: case XR_XIR_LT_INT: case XR_XIR_LE_INT:
+        case XR_XIR_GT_INT: case XR_XIR_GE_INT:
+        case XR_XIR_AND_INT: case XR_XIR_OR_INT: case XR_XIR_XOR_INT:
+        case XR_XIR_SHL_INT: case XR_XIR_SHR_INT:
+        case XR_XIR_PHI: case XR_XIR_JUMP: case XR_XIR_BRANCH: case XR_XIR_RETURN:
+        case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_READ: case XR_XIR_LOCAL_WRITE:
+        case XR_XIR_SCALAR_LOCAL_NEW: case XR_XIR_SCALAR_LOCAL_READ: case XR_XIR_SCALAR_LOCAL_WRITE:
+            continue;
+        default: return false;
+        }
+    }
+    return true;
+}
+
+static XrXirStatus xir_parallel_value(const XrXirCompileContext *remaining,
     const XrXirModule *module, const XrXirEffects *effects, uint32_t function,
-    const XrXirInstruction *call, XrXirDiagnosticReason *reason) {
+    uint32_t operand, bool combine, XrXirDiagnosticReason *reason) {
     const XrXirFunction *caller = &module->functions[function];
-    uint32_t body_index = xir_parallel_map_into(module, (uint32_t)call->immediate) ? 2 : 1;
-    uint32_t first, count;
-    if (!xr_xir_direct_argument_range(call, &first, &count) || count != body_index + 2 ||
-        first > caller->operand_count || count > caller->operand_count - first)
-        return XR_XIR_BAD_STRUCTURE;
-    uint32_t operand = caller->operands[first + body_index];
     const XrXirInstruction *reference = xir_parallel_reference(caller, operand);
     if (!reference || reference->immediate < 0 || (uint64_t)reference->immediate >= module->function_count)
         return XR_XIR_BAD_TYPE;
@@ -57,6 +79,10 @@ static XrXirStatus xir_parallel_callback(const XrXirCompileContext *remaining,
         body.control.suspend != XR_XIR_EFFECT_NONE || body.control.throws != XR_XIR_EFFECT_NONE ||
         xr_xir_effects_task_creation(effects, callee) != XR_XIR_EFFECT_NONE ||
         body.root.requires_root || body.root.requires_pinned || body.root.unresolved) return XR_XIR_BAD_TYPE;
+    if (combine && !xir_parallel_pure_combine(&module->functions[callee])) {
+        *reason = XR_XIR_DIAGNOSTIC_PARALLEL_COMBINE;
+        return XR_XIR_BAD_TYPE;
+    }
     *reason = XR_XIR_DIAGNOSTIC_PARALLEL_CAPTURE;
     XrXirProofContext context = {module, {XR_XIR_CONTEXT_FUNCTION, function, 0}};
     for (uint32_t p = 0; p < reference->args[1]; ++p) {
@@ -66,4 +92,23 @@ static XrXirStatus xir_parallel_callback(const XrXirCompileContext *remaining,
         if (status != XR_XIR_OK) return status;
     }
     return XR_XIR_OK;
+}
+
+static XrXirStatus xir_parallel_callback(const XrXirCompileContext *remaining,
+    const XrXirModule *module, const XrXirEffects *effects, uint32_t function,
+    const XrXirInstruction *call, XrXirDiagnosticReason *reason) {
+    const XrXirFunction *caller = &module->functions[function];
+    uint32_t target = (uint32_t)call->immediate;
+    bool reduce = xir_parallel_reduce(module, target);
+    bool into = xir_parallel_map_into(module, target);
+    uint32_t expected_count = reduce ? 5 : into ? 4 : 3;
+    uint32_t first, count;
+    if (!xr_xir_direct_argument_range(call, &first, &count) || count != expected_count ||
+        first > caller->operand_count || count > caller->operand_count - first)
+        return XR_XIR_BAD_STRUCTURE;
+    XrXirStatus status = xir_parallel_value(remaining, module, effects, function,
+        caller->operands[first + (reduce || into ? 2u : 1u)], false, reason);
+    if (status != XR_XIR_OK || !reduce) return status;
+    *reason = XR_XIR_DIAGNOSTIC_PARALLEL_CALLBACK;
+    return xir_parallel_value(remaining, module, effects, function, caller->operands[first + 3], true, reason);
 }

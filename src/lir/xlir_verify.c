@@ -214,6 +214,17 @@ static bool lir_signature_matches(const XrLirModule *m, const XrLirFunctionData 
     return true;
 }
 
+static bool lir_parallel_callback(const XrLirModule *m, XrLirType type, uint32_t count, XrLirType result) {
+    XrLirCallableType signature;
+    if (xr_lir_callable_type_view(m, type, &signature) != XR_LIR_OK ||
+        signature.flags != XR_LIR_CALLABLE_NO_SUSPEND || signature.throws ||
+        signature.parameter_count != count || signature.result != result) return false;
+    for (uint32_t p = 0; p < count; ++p)
+        if (signature.parameters[p].mode != XR_PARAM_READ || signature.parameters[p].type != XR_LIR_I64 ||
+            signature.parameters[p].escaping) return false;
+    return true;
+}
+
 static const XrLirInstructionView *lir_terminator(const XrLirFunctionData *, uint32_t);
 #include "xlir_state_verify.inc.c"
 #include "xlir_array_verify.inc.c"
@@ -1065,20 +1076,20 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (v->edge_count || !lir_generator_instruction(m, f, v)) goto invalid;
         return XR_LIR_OK;
     }
-    if (v->op == XR_LIR_PARALLEL_RANGE || v->op == XR_LIR_PARALLEL_MAP) {
+    if (v->op == XR_LIR_PARALLEL_RANGE || v->op == XR_LIR_PARALLEL_MAP || v->op == XR_LIR_PARALLEL_REDUCE) {
         bool map = v->op == XR_LIR_PARALLEL_MAP;
-        if (v->type != (map ? XR_LIR_ARRAY : XR_LIR_UNIT) || (!map && v->result) ||
-            v->edge_count || v->operand_count != 4)
+        bool reduce = v->op == XR_LIR_PARALLEL_REDUCE;
+        XrLirType result = reduce ? XR_LIR_I64 : map ? XR_LIR_ARRAY : XR_LIR_UNIT;
+        if (v->type != result || (result == XR_LIR_UNIT && v->result) ||
+            v->edge_count || v->operand_count != (reduce ? 6u : 4u))
             goto invalid;
-        for (uint32_t p = 0; p < 3; ++p)
+        uint32_t first = reduce ? 4 : 3;
+        for (uint32_t p = 0; p < first; ++p)
             if (f->values[v->operands[p] - 1].type != XR_LIR_I64) goto invalid;
-        XrLirType callback = f->values[v->operands[3] - 1].type;
-        XrLirCallableType signature;
-        if (xr_lir_callable_type_view(m, callback, &signature) != XR_LIR_OK ||
-            signature.flags != XR_LIR_CALLABLE_NO_SUSPEND || signature.throws ||
-            signature.parameter_count != 1 || signature.result != (map ? XR_LIR_I64 : XR_LIR_UNIT) ||
-            signature.parameters[0].mode != XR_PARAM_READ || signature.parameters[0].type != XR_LIR_I64 ||
-            signature.parameters[0].escaping || !xr_lir_internal_array_instruction(m, f, v)) goto invalid;
+        if (!lir_parallel_callback(m, f->values[v->operands[first] - 1].type, 1,
+                result == XR_LIR_UNIT ? XR_LIR_UNIT : XR_LIR_I64) ||
+            (reduce && !lir_parallel_callback(m, f->values[v->operands[5] - 1].type, 2, XR_LIR_I64)) ||
+            !xr_lir_internal_array_instruction(m, f, v)) goto invalid;
         return XR_LIR_OK;
     }
     if (xr_lir_channel_stream(v->op)) {
