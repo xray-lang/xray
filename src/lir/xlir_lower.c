@@ -1791,13 +1791,14 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         return false;
     for (uint32_t a = 0; a < callee->parameter_count; ++a) {
         XrXirType type = callee->parameters[a];
-        if (lir_pod_scalar(lower_type(c,type)) < XR_POD_SCALAR_COUNT) continue;
+        XrLirType lowered = lower_type(c, type);
+        if (lir_pod_scalar(lowered) < XR_POD_SCALAR_COUNT) continue;
         uint32_t argument = lower_invoke_argument(f,call,&site,a);
         if (lower_invoke_array_ref(c, type)) {
             if (xr_xir_operand_type(f, argument) != type) return false;
             continue;
         }
-        if (lower_invoke_owner_parameter(c, type)) {
+        if (lower_invoke_owner_parameter(c, type) || xr_lir_invoke_record_type(c->module, lowered)) {
             const XrXirTypes *types = c->source->types;
             if (xr_xir_operand_type(f, argument) != type ||
                 xr_xir_declared_parameter_mode(types,type,callee->consume_parameters,

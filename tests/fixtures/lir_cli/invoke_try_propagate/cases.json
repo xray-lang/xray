@@ -14,6 +14,11 @@
     "stdout": "7\n7\n41\n7\nread rejected\n7\nwrite rejected\n41\n7\n",
     "stderr": ""
   },
+  "record_operands": {
+    "exit": 0,
+    "stdout": "second\ntrue\nfirst\n",
+    "stderr": ""
+  },
   "held_edge_retirement": {
     "exit": 0,
     "stdout": "7\n10\naaa\ncaught\n",
