@@ -228,11 +228,13 @@ static inline bool xrt_value_plan_path_segment(const XrtValuePlanSpec *shape) {
 }
 
 static inline bool xrt_value_plan_nested_array_element(const XrtValuePlanSpec *shape) {
+    const XrtValuePlanSpec *element = shape;
     XrtValuePlanSpec inner;
     for (;;) {
         if (shape->size != sizeof(XrtManagedHeader *) || shape->alignment != _Alignof(XrtManagedHeader *) ||
             shape->owned_count != 1 || !shape->owned_offsets || shape->owned_offsets[0]) return false;
         if (shape->kind == XRT_VALUE_ARRAY_I64) return !shape->element;
+        if (shape->kind == XRT_VALUE_ARRAY_F64) return shape == element && !shape->element;
         if (shape->kind != XRT_VALUE_ARRAY_INLINE || !shape->element ||
             xrt_value_plan_view(shape->element, &inner) != XRT_MANAGED_OK) return false;
         shape = &inner;

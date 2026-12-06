@@ -1166,6 +1166,62 @@ static void nested_array_aggregate_fields(void) {
     fixture_done(&fixture);
 }
 
+static void nested_f64_array_keeps_exact_backing(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX, true);
+    XrtValuePlan *float_row = reference(&fixture, XRT_VALUE_ARRAY_F64);
+    XrtValuePlan *integer_row = reference(&fixture, XRT_VALUE_ARRAY_I64);
+    const size_t owner_at = 0;
+    XrtValuePlanSpec outer_spec = {.kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(void *),
+        .alignment=alignof(void *),.owned_offsets=&owner_at,.owned_count=1,.element=float_row};
+    XrtValuePlan *matrix = new_plan(&fixture, outer_spec), *rejected = NULL;
+    outer_spec.element = matrix;
+    STATUS(xrt_value_plan_new(fixture.billing, &outer_spec, &rejected), XRT_MANAGED_ARGUMENT);
+    CHECK(!rejected);
+    XrtManagedOps *floats = NULL, *integers = NULL;
+    OK(xrt_array_backing_inline_bind(fixture.billing, float_row, &floats));
+    OK(xrt_array_backing_inline_bind(fixture.billing, integer_row, &integers));
+
+    const double value = -0.0;
+    const int64_t other = 0;
+    OK(xrt_array_backing_f64_create(fixture.frame, 0, &fixture.types, &value, 1, 1));
+    OK(xrt_array_backing_i64_create(fixture.frame, 1, &fixture.types, &other, 1, 1));
+    XrtManagedHeader *row = NULL, *wrong_row = NULL, *stored = NULL;
+    OK(xrt_managed_slot_borrow(fixture.frame, 0, &row));
+    OK(xrt_managed_slot_borrow(fixture.frame, 1, &wrong_row));
+    XrtManagedHeader *mixed[] = {row, wrong_row};
+    XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
+    STATUS(xrt_array_backing_inline_create(fixture.frame, 2, floats, mixed, 2, 2), XRT_MANAGED_ARGUMENT);
+    OK(xrt_managed_slot_borrow(fixture.frame, 2, &stored));
+    CHECK(!stored && xr_signed_rc_read(&row->references) == 1 && xr_signed_rc_read(&wrong_row->references) == 1);
+    same_bill(&fixture, baseline);
+    OK(xrt_array_backing_inline_create(fixture.frame, 2, floats, &row, 1, 2));
+    OK(xrt_managed_slot_borrow(fixture.frame, 2, &stored));
+    const XrtPlace binding = {.frame=fixture.frame,.slot=2,.nulls=XRT_PLACE_NONNULL};
+    STATUS(xrt_array_backing_inline_aggregate_append(binding, 3, floats, float_row, &wrong_row), XRT_MANAGED_ARGUMENT);
+    XrtManagedHeader *current = NULL;
+    OK(xrt_managed_slot_borrow(fixture.frame, 2, &current));
+    CHECK(current == stored && ((const XrtArrayBacking *)current)->length == 1 &&
+        xr_signed_rc_read(&wrong_row->references) == 1);
+    OK(xrt_array_backing_inline_aggregate_append(binding, 3, floats, float_row, &row));
+    CHECK(((const XrtArrayBacking *)current)->length == 2);
+
+    OK(xrt_array_backing_inline_create(fixture.frame, 3, integers, &wrong_row, 1, 1));
+    XrtManagedHeader *wrong_outer = NULL, *copied = NULL;
+    OK(xrt_managed_slot_borrow(fixture.frame, 3, &wrong_outer));
+    STATUS(xrt_value_copy_empty(matrix, &wrong_outer, &copied), XRT_MANAGED_ARGUMENT);
+    CHECK(!copied);
+    OK(xrt_value_copy_empty(matrix, &current, &copied));
+    CHECK(copied == current);
+    xrt_value_drop(matrix, &copied);
+    xrt_managed_ops_drop(integers);
+    xrt_managed_ops_drop(floats);
+    xrt_value_plan_drop(matrix);
+    xrt_value_plan_drop(integer_row);
+    xrt_value_plan_drop(float_row);
+    fixture_done(&fixture);
+}
+
 int main(void) {
     raw_image_retirement(); raw_image_failures();
     empty_record_storage(); explicit_record_alignment();
@@ -1174,6 +1230,7 @@ int main(void) {
     failures_and_admission(); deep_metadata();
     dynamic_sum_admission(); dynamic_sum_values(); optional_dynamic_sum(); nested_dynamic_sums(); dynamic_sum_image();
     json_scalar_image(); path_segment_array_image(); nested_array_aggregate_fields();
+    nested_f64_array_keeps_exact_backing();
     bool_map_named_record_fields();
     puts("immutable ValuePlan and inline ownership kernel passed");
     return 0;

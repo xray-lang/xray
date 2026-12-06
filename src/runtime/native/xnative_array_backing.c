@@ -314,6 +314,12 @@ static XrtManagedStatus array_inline_dynamic_create(XrtManagedFrame *frame, size
     return array_finish(frame, slot, (XrtArrayBacking *)payload, count, XRT_MANAGED_OK);
 }
 
+static bool array_inline_f64_row_valid(const void *row) {
+    XrtManagedHeader *owner = NULL;
+    memcpy(&owner, row, sizeof(owner));
+    return xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_F64);
+}
+
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *frame, size_t slot,
     XrtManagedOps *ops, const void *rows, size_t count, size_t capacity) {
     const XrtRuntimeTypeSpec *spec = NULL;
@@ -333,6 +339,11 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *fra
     }
     if (element.dynamic_owners)
         return array_inline_dynamic_create(frame, slot, ops, spec, rows, count, capacity, bytes);
+    if (element.kind == XRT_VALUE_ARRAY_F64) {
+        for (size_t row = 0; row < count; ++row)
+            if (!array_inline_f64_row_valid((const unsigned char *)rows + row * spec->stride))
+                return XRT_MANAGED_ARGUMENT;
+    }
     if (element.kind == XRT_VALUE_CLASS) {
         /* Class rows own the same object under the Array's exact class plan. */
         for (size_t row = 0; row < count; ++row) {
@@ -547,7 +558,8 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace b
     XrtManagedStatus status = array_inline_type(ops, &layout, &shape);
     if (status != XRT_MANAGED_OK) return status;
     if (!row || layout->code.context != element || (!xrt_value_kind_has_fields(shape.kind) &&
-        !xrt_value_plan_nested_array_element(&shape)))
+        !xrt_value_plan_nested_array_element(&shape)) ||
+        (shape.kind == XRT_VALUE_ARRAY_F64 && !array_inline_f64_row_valid(row)))
         return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, temporary, ops, (InlineArrayEdit){.layout=layout, .row=row, .aggregate=true});
 }

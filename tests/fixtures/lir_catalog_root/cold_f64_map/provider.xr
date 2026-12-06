@@ -86,3 +86,7 @@ export fn samplePacket(values: Array<f64>, generation: i64) -> (Array<f64>, i64)
 export fn relaySamples(packet: (Array<f64>, i64)) -> (Array<f64>, i64) {
     return packet
 }
+
+export fn forwardRows(rows: Array<Array<f64>>) -> Array<Array<f64>> {
+    return rows
+}

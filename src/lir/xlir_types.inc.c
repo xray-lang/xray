@@ -276,8 +276,10 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
 static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordField *fields,
     const XrLirSumVariant *variants, uint32_t ordinal, XrLirTypeLayout *output) {
     if (shape.kind == XR_LIR_TYPE_ARRAY_ELEMENT) {
+        XrLirType nested = xr_lir_array_inner_element(m, shape.element);
         if (shape.count || shape.element >= XR_LIR_TYPE_COUNT + ordinal ||
-            (shape.element != XR_LIR_I64 && !xr_lir_array_inner_element(m, shape.element))) return false;
+            (shape.element != XR_LIR_I64 && shape.element != XR_LIR_F64 &&
+                (!nested || nested == XR_LIR_F64))) return false;
         *output = (XrLirTypeLayout){0, 1, 0, false};
         return true;
     }
