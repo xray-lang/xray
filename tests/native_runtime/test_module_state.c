@@ -50,9 +50,10 @@ static const XrtValueImageType types[] = {
     {.kind=XRT_VALUE_FIXED_INT,.size=3,.alignment=1,.count=3,.element=15},
     {.kind=XRT_VALUE_TUPLE,.size=16,.alignment=8,.first_field=3,.field_count=2},
     {.kind=XRT_VALUE_SENDER_I64,.size=sizeof(void *),.alignment=alignof(void *),.first_owned=11,.owned_count=1},
-    {.kind=XRT_VALUE_RECEIVER_I64,.size=sizeof(void *),.alignment=alignof(void *),.first_owned=12,.owned_count=1}
+    {.kind=XRT_VALUE_RECEIVER_I64,.size=sizeof(void *),.alignment=alignof(void *),.first_owned=12,.owned_count=1},
+    {.kind=XRT_VALUE_NULLABLE,.size=16,.alignment=8,.nullable_element=2,.nullable_payload=8}
 };
-static const XrtValueImage image = {types,19,fields,5,NULL,0,owned,13,"leftrightscore",14,NULL,0};
+static const XrtValueImage image = {types,sizeof(types)/sizeof(types[0]),fields,5,NULL,0,owned,13,"leftrightscore",14,NULL,0};
 typedef struct Audit {
     size_t leases, bytes, blocks, calls, observed, fail_at;
     void (*before_allocate)(void *);
@@ -343,6 +344,43 @@ static void mixed_scalar_group(void) {
     OK(xrt_module_reference(state,1,&ref)); OK(xrt_module_copy(ref,&number)); CHECK(number == INT64_MIN);
     ref = NULL;
     OK(xrt_module_reference(state,2,&ref)); OK(xrt_module_copy(ref,&bit)); CHECK(bit == 0);
+    xrt_module_state_drop(&state);
+    xrt_module_layout_drop(&layout);
+    xrt_billing_owner_drop(billing);
+    CHECK(!audit.bytes && !audit.blocks && !audit.leases);
+}
+static void optional_scalar_group(void) {
+    typedef struct MaybeI64 { uint8_t tag; int64_t value; } MaybeI64;
+    struct { uint8_t flag; MaybeI64 present, absent; } tuple = {1,{1,INT64_MIN},{2,17}};
+    Audit audit = {0};
+    XrtBillingOwner *billing = billing_new(&audit, SIZE_MAX);
+    XrtModuleLayout *layout = layout_new(billing, (uint32_t[]){3,20,20}, 3, false);
+    XrtModuleState *state = NULL;
+    OK(xrt_module_state_new(layout, billing, &state));
+    OK(xrt_module_begin(state, 0));
+    XrtBillingStats prior = xrt_billing_owner_stats(billing);
+    BAD(xrt_module_initialize_scalar_group(state, 0, 3, &tuple, sizeof(tuple)));
+    tuple.absent.tag = 0;
+    BAD(xrt_module_initialize_scalar_group(state, 0, 3, &tuple, sizeof(tuple)-1));
+    audit.fail_at = audit.calls + 1;
+    CHECK(xrt_module_initialize_scalar_group(state, 0, 3, &tuple, sizeof(tuple)) == XRT_MANAGED_OOM);
+    same_bill(billing, prior);
+    XrtModuleRef *ref = NULL;
+    for (uint32_t n = 0; n < 3; ++n) BAD(xrt_module_reference(state, n, &ref));
+    BAD(xrt_module_ready(state, 0));
+    OK(xrt_module_initialize_scalar_group(state, 0, 3, &tuple, sizeof(tuple)));
+    OK(xrt_module_ready(state, 0));
+    uint8_t flag = 0;
+    MaybeI64 present = {0}, absent = {1,-1};
+    OK(xrt_module_reference(state, 0, &ref));
+    OK(xrt_module_copy(ref, &flag));
+    ref = NULL;
+    OK(xrt_module_reference(state, 1, &ref));
+    OK(xrt_module_copy(ref, &present));
+    ref = NULL;
+    OK(xrt_module_reference(state, 2, &ref));
+    OK(xrt_module_copy(ref, &absent));
+    CHECK(flag == 1 && present.tag == 1 && present.value == INT64_MIN && !absent.tag && !absent.value);
     xrt_module_state_drop(&state);
     xrt_module_layout_drop(&layout);
     xrt_billing_owner_drop(billing);
@@ -1141,7 +1179,7 @@ static void tagged_string_state(void) {
     CHECK(!audit.leases && !audit.bytes && !audit.blocks);
 }
 int main(void) {
-    tagged_string_state(); payloadless_sum_state(); mixed_scalar_group();
+    tagged_string_state(); payloadless_sum_state(); mixed_scalar_group(); optional_scalar_group();
     atomic_channel_pair(); atomic_i64_group_span(); atomic_record(); family_borrows(); array_state_guards();
     inline_array_state();
     allocation_failures(); scalar_admission();

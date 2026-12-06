@@ -519,6 +519,17 @@ static bool rbc_select_valid(const XrRbcModule *module, const XrRbcValueCode *co
     if (owners != tuple->owned_count) return false;
     return !timed || rbc_value_scalar(code, fn, args[arms], XR_RBC_BITS);
 }
+static bool rbc_group_optional_i64(const XrtValueImage *image, uint32_t type,
+    XrPodLayout scalar, XrPodLayout optional) {
+    const XrtValueImageType *row = &image->types[type - 1];
+    if (row->kind != XRT_VALUE_NULLABLE || !xrt_value_image_type_owner_free(row) ||
+        !row->nullable_element || row->nullable_element >= type || row->nullable_tag ||
+        row->nullable_payload != scalar.alignment || row->size != optional.size ||
+        row->alignment != optional.alignment) return false;
+    const XrtValueImageType *element = &image->types[row->nullable_element - 1];
+    return element->kind == XRT_VALUE_I64 && xrt_value_image_type_owner_free(element) &&
+        element->size == scalar.size && element->alignment == scalar.alignment;
+}
 static bool rbc_value_state_group(const XrRbcModule *module, const XrRbcValueCode *code,
     const XrRbcFunction *function, XrRbcValueAccess access) {
     const XrtModuleLayoutSpec *state = module->state_spec;
@@ -538,21 +549,32 @@ static bool rbc_value_state_group(const XrRbcModule *module, const XrRbcValueCod
     for (size_t n = 0; n < type->field_count; ++n) {
         XrtModuleSlotSpec slot = state->slots[access.index + n];
         XrtValueImageSlot field = image->slots[type->first_field + n];
+        if (slot.module != owner || !slot.type || slot.type > state->values->type_count ||
+            field.type != slot.type || field.type > image->type_count || field.name_length ||
+            (pair && (slot.flags & XRT_MODULE_SLOT_MUTABLE))) return false;
         XrtValueKind kind = rbc_image_value_kind(image,field.type);
-        if (!pair && kind != XRT_VALUE_I64 && kind != XRT_VALUE_BOOL && kind != XRT_VALUE_F64) return false;
         size_t width = pair ? sizeof(XrtManagedHeader *) : kind == XRT_VALUE_BOOL ? 1 : sizeof(uint64_t);
-        if (offset > SIZE_MAX - (width - 1)) return false;
-        offset = (offset + width - 1) & ~(width - 1);
-        if (alignment < width) alignment = width;
+        size_t field_alignment = width;
+        if (!pair && kind == XRT_VALUE_NULLABLE) {
+            XrPodLayout scalar, optional;
+            if (!xr_pod_scalar_layout(XR_POD_I64, &scalar) || !xr_pod_nullable_layout(scalar, &optional) ||
+                !rbc_group_optional_i64(image, field.type, scalar, optional) ||
+                !rbc_group_optional_i64(state->values, slot.type, scalar, optional)) return false;
+            width = optional.size;
+            field_alignment = optional.alignment;
+        } else if (!pair && kind != XRT_VALUE_I64 && kind != XRT_VALUE_BOOL && kind != XRT_VALUE_F64) return false;
+        if (offset > SIZE_MAX - (field_alignment - 1)) return false;
+        offset = (offset + field_alignment - 1) & ~(field_alignment - 1);
+        if (alignment < field_alignment) alignment = field_alignment;
         if (pair) kind = text ? (n ? XRT_VALUE_RECEIVER_STRING : XRT_VALUE_SENDER_STRING) :
             (n ? XRT_VALUE_RECEIVER_I64 : XRT_VALUE_SENDER_I64);
-        if (slot.module != owner || !slot.type || slot.type > state->values->type_count || field.type != slot.type ||
-            slot.type > image->type_count || field.name_length || field.offset != offset || offset > type->size || width > type->size - offset ||
-            (pair && (slot.flags & XRT_MODULE_SLOT_MUTABLE)) ||
+        if (slot.size != width || slot.alignment != field_alignment ||
+            field.offset != offset || offset > type->size || width > type->size - offset ||
             image->types[field.type - 1].kind != kind || state->values->types[slot.type - 1].kind != kind) return false;
         offset += width;
     }
-    return offset <= SIZE_MAX - (alignment - 1) && ((offset + alignment - 1) & ~(alignment - 1)) == type->size;
+    return alignment == type->alignment && offset <= SIZE_MAX - (alignment - 1) &&
+        ((offset + alignment - 1) & ~(alignment - 1)) == type->size;
 }
 static bool rbc_value_pod(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,uint32_t value,uint32_t result) {

@@ -621,12 +621,17 @@ static XrtModuleStatus module_initialize_scalar_group(XrtModuleState *state, uin
         uint32_t slot = first + n;
         const XrtModuleSlotSpec *spec = &state->layout->view.slots[slot];
         uint8_t required = spec->flags & XRT_MODULE_SLOT_MUTABLE ? SLOT_CONSTRUCTED : 0;
-        XrtValueKind kind = module_slot_type(state, slot)->spec.kind;
+        const XrtValuePlanSpec *type = &module_slot_type(state, slot)->spec;
+        XrtValueKind kind = type->kind;
+        bool optional_i64 = !i64_only && xrt_value_spec_optional_i64(type);
         if (spec->module != module || state->flags[slot] != required ||
-            (kind != XRT_VALUE_I64 && (i64_only || (kind != XRT_VALUE_BOOL && kind != XRT_VALUE_F64)))) return XRT_MANAGED_ARGUMENT;
+            (kind != XRT_VALUE_I64 && (i64_only || (kind != XRT_VALUE_BOOL && kind != XRT_VALUE_F64 && !optional_i64))))
+            return XRT_MANAGED_ARGUMENT;
         if (!module_align(&bytes, spec->alignment)) return XRT_MANAGED_OVERFLOW;
-        if (bytes > value_size || spec->size > value_size - bytes ||
-            (kind == XRT_VALUE_BOOL && ((const unsigned char *)values)[bytes] > 1)) return XRT_MANAGED_ARGUMENT;
+        if (bytes > value_size || spec->size > value_size - bytes) return XRT_MANAGED_ARGUMENT;
+        const unsigned char *field = (const unsigned char *)values + bytes;
+        if ((kind == XRT_VALUE_BOOL && field[0] > 1) ||
+            (optional_i64 && field[type->nullable.tag_offset] > 1)) return XRT_MANAGED_ARGUMENT;
         bytes += spec->size;
         if (alignment < spec->alignment) alignment = spec->alignment;
         initialize |= !(spec->flags & XRT_MODULE_SLOT_MUTABLE);
@@ -644,8 +649,14 @@ static XrtModuleStatus module_initialize_scalar_group(XrtModuleState *state, uin
         for (uint32_t n = 0; n < count; ++n) {
             const XrtModuleSlotSpec *slot = &state->layout->view.slots[first + n];
             (void)module_align(&offset, slot->alignment); /* proved in preflight */
-            if (!(slot->flags & XRT_MODULE_SLOT_MUTABLE))
-                memcpy(module_payload(state, first + n), (const unsigned char *)prepared + offset, slot->size);
+            if (!(slot->flags & XRT_MODULE_SLOT_MUTABLE)) {
+                void *destination = module_payload(state, first + n);
+                const unsigned char *field = (const unsigned char *)prepared + offset;
+                const XrtValuePlanSpec *type = &module_slot_type(state, first + n)->spec;
+                if (type->kind == XRT_VALUE_NULLABLE && !field[type->nullable.tag_offset])
+                    memset(destination, 0, slot->size);
+                else memcpy(destination, field, slot->size);
+            }
             offset += slot->size;
         }
         module_commit_slots(state, first, count, module);

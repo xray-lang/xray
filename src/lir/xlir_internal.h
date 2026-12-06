@@ -356,6 +356,10 @@ static inline bool xr_lir_internal_optional_i64_field(const XrLirModule *m, XrLi
     return xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
 }
+static inline bool xr_lir_internal_state_group_leaf(const XrLirModule *m, XrLirType type) {
+    return type == XR_LIR_I64 || type == XR_LIR_I1 || type == XR_LIR_F64 ||
+        xr_lir_internal_optional_i64_field(m, type);
+}
 XR_FUNC XrLirStatus xr_lir_internal_payloadless_enum_type(XrLirModule *, const XrLirRecordIdentity *,
     const XrLirSumVariant *, uint32_t variant_count, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_internal_json_scalar_type(XrLirModule *, XrLirType *);

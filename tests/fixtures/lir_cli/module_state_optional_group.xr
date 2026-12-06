@@ -1,0 +1,21 @@
+fn observe(code: i64) -> (i64?, bool) {
+    print(code)
+    if (code > 0) { return (code, true) }
+    return (null, false)
+}
+
+var (number, present) = observe(7)
+print(present)
+if (number != null) { print(number!) }
+number = null
+present = false
+print(number == null)
+print(present)
+
+const (empty, found) = observe(0)
+print(empty == null)
+print(found)
+
+const (last, ok) = observe(11)
+print(ok)
+if (last != null) { print(last!) }

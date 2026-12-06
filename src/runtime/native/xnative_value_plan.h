@@ -106,6 +106,7 @@ typedef struct XrtValuePlanSpec {
 static inline bool xrt_value_spec_owner_free(const XrtValuePlanSpec *spec) {
     return !spec->owned_count && !spec->dynamic_owners;
 }
+XR_FUNC bool xrt_value_spec_optional_i64(const XrtValuePlanSpec *);
 static inline bool xrt_value_spec_payloadless_sum(const XrtValuePlanSpec *spec) {
     return spec->kind == XRT_VALUE_SUM && !spec->field_count && xrt_value_spec_owner_free(spec) &&
         !spec->sum.tag_offset && spec->sum.payload_offset == spec->sum.tag_size &&

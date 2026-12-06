@@ -252,7 +252,7 @@ static void module_i64_groups(void) {
     xr_lir_lowered_free(&output);
     output = lower_text("fn readRune() { const [a,b]=['a','b']; print(string(a)) }\nreadRune()\n");
     xr_lir_lowered_free(&output);
-    rejected("var value:i64?=1\nconst(a,b)=(value,value)\nprint(a)\n", false,
+    rejected("var value:f64?=1.0\nconst(a,b)=(value,true)\nprint(a)\n", false,
         "module group requires scalar or channel pair slot payloads");
 }
 static void floating_conversion_source(void) {

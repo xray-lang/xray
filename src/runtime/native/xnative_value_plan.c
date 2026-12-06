@@ -210,8 +210,8 @@ static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
     }
     return false;
 }
-static bool optional_i64(const XrtValuePlanSpec *spec) {
-    return spec->kind == XRT_VALUE_NULLABLE && spec->nullable.element->view.kind == XRT_VALUE_I64;
+XR_FUNC bool xrt_value_spec_optional_i64(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_NULLABLE && spec->nullable.element && spec->nullable.element->view.kind == XRT_VALUE_I64;
 }
 
 static bool scalar_optional(const XrtValuePlan *plan) {
@@ -223,7 +223,7 @@ static bool scalar_optional(const XrtValuePlan *plan) {
 }
 
 static bool class_only_field(const XrtValuePlanSpec *spec) {
-    return optional_i64(spec) || xrt_value_spec_payloadless_sum(spec) || spec->json_scalar;
+    return xrt_value_spec_optional_i64(spec) || xrt_value_spec_payloadless_sum(spec) || spec->json_scalar;
 }
 static bool writable_class_scalar(const XrtValuePlanSpec *spec) {
     return xrt_class_scalar_field_supported(spec->kind) || class_only_field(spec);
@@ -283,7 +283,7 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
             class_reference_array(&plan->view) || record_single_payload_enum(&plan->view))) ||
         (kind == XRT_VALUE_NULLABLE && ((named && optional_record_map_field(&plan->view)) ||
             managed_nullable(plan, named) ||
-            (scalar_optionals ? scalar_optional(plan) : optional_i64(&plan->view))));
+            (scalar_optionals ? scalar_optional(plan) : xrt_value_spec_optional_i64(&plan->view))));
 }
 /* The task timeout carrier pairs its owner-free error union with a flag.
  * Both arms contain fieldless enums and can be copied as ordinary bytes. */
@@ -330,7 +330,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
             /* A value-record extension authorizes only the exact fields
              * certified by its own flag. Class-only rows remain separate. */
             if ((type->json_scalar && !spec->record_json_fields) ||
-                (optional_i64(type) && !spec->record_scalar_optionals) ||
+                (xrt_value_spec_optional_i64(type) && !spec->record_scalar_optionals) ||
                 xrt_value_kind_is_atomic(type->kind) || xrt_value_spec_payloadless_sum(type) || class_reference_array(type) ||
                 (field.flags && (writable_class_map(type) || class_string_matrix(type) ||
                     writable_class_reference(type)))) return false;
@@ -1003,7 +1003,7 @@ static XrtManagedStatus class_create(XrtManagedFrame *frame, size_t slot,
             continue;
         }
         if (!member->owned_count) {
-            if (optional_i64(member) && bytes[member->nullable.tag_offset] > 1) return XRT_MANAGED_ARGUMENT;
+            if (xrt_value_spec_optional_i64(member) && bytes[member->nullable.tag_offset] > 1) return XRT_MANAGED_ARGUMENT;
             if (!class_sum_value_valid(field->type, bytes)) return XRT_MANAGED_ARGUMENT;
             continue;
         }
@@ -1164,7 +1164,7 @@ XR_FUNCDEF XrtManagedStatus xrt_class_scalar_field_write(XrtManagedHeader *owner
         memcpy(retired, destination, size);
         memcpy(destination, replacement, size);
         xrt_value_drop(slot->type, retired);
-    } else if (optional_i64(type)) {
+    } else if (xrt_value_spec_optional_i64(type)) {
         const unsigned char *input = bytes;
         uint8_t present = input[type->nullable.tag_offset];
         if (present > 1) return XRT_MANAGED_ARGUMENT;

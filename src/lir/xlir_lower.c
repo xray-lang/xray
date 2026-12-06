@@ -1434,7 +1434,8 @@ static bool lower_state_constructors(Lower *c) {
                 published[slot] = 1;
                 XrXirType payload = d->slots[slot].mutable ?
                     xr_xir_cell_element(c->source->types, d->slots[slot].type) : d->slots[slot].type;
-                if (group && payload != XR_XIR_I64 && payload != XR_XIR_BOOL && payload != XR_XIR_F64 && !lower_channel_slot_pair(c, first, count)) {
+                if (group && !xr_lir_internal_state_group_leaf(c->module, lower_type(c, payload)) &&
+                    !lower_channel_slot_pair(c, first, count)) {
                     good = lower_unsupported(c, "module group requires scalar or channel pair slot payloads");
                     break;
                 }
