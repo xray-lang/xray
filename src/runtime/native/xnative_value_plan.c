@@ -152,7 +152,8 @@ static bool record_checked_array(const XrtValuePlanSpec *spec) {
 
 static bool record_map_kind(XrtValueKind kind) {
     return kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
-        kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_MAP_STRING_RECORD;
+        kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
+        kind == XRT_VALUE_MAP_STRING_RECORD;
 }
 
 static bool optional_record_map_field(const XrtValuePlanSpec *spec) {
@@ -863,7 +864,7 @@ static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char
                 if (payload_child(bytes, shape->owned_offsets[i])) return false;
             leaf += shape->owned_count;
         } else {
-            if ((check_leaf || shape->kind == XRT_VALUE_MAP_STRING_BOOL || record_map_kind(shape->kind) || record_checked_array(shape) ||
+            if ((check_leaf || record_map_kind(shape->kind) || record_checked_array(shape) ||
                 xrt_value_kind_is_channel_endpoint(shape->kind) ||
                 xrt_value_kind_is_task_array(shape->kind)) &&
                 (offset || !class_leaf_matches(part, payload_child(bytes, 0)))) return false;

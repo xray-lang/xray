@@ -1369,6 +1369,9 @@ def run_json_materialized_bool_map(args, work):
     generic = fixtures / "public_generic_bool_map_decode.xr"
     run_json_class_forwarder_case(args, work / "generic-bool-map", fixtures / "generic_bool_map_reader.xr",
                                  generic, generic.with_suffix(".out").read_bytes(), reader="path-forwarder")
+    field = fixtures / "public_materialized_bool_map_field.xr"
+    run_json_class_forwarder_case(args, work / "bool-map-field", fixtures / "materialized_bool_map_field_reader.xr",
+                                 field, field.with_suffix(".out").read_bytes(), reader="path-forwarder")
 
 
 def run_json_generic_materialized_record_map(args, work):
