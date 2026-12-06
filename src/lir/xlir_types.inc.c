@@ -160,7 +160,9 @@ static bool lir_type_element_valid(const XrLirModule *m, XrLirTypeView shape, Xr
 }
 
 XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLirType array_element) {
-    if (type == XR_LIR_ARRAY) return array_element == XR_LIR_I64 || array_element == XR_LIR_U8;
+    if (type == XR_LIR_ARRAY)
+        return array_element == XR_LIR_I64 || array_element == XR_LIR_U8 ||
+            xr_lir_class_inline_array_element(m, array_element);
     XrLirTypeView shape;
     bool optional_i64 = xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
@@ -180,7 +182,8 @@ static bool lir_tuple_shape(const XrLirModule *m, XrLirTypeView shape, const XrL
         XrLirRecordField field = fields[f];
         if (field.name || field.name_length || field.flags || field.type >= XR_LIR_TYPE_COUNT + ordinal)
             return false;
-        if (!xr_lir_tuple_field_type(m, field.type, field.array_element)) return false;
+        if (field.array_element >= XR_LIR_TYPE_COUNT + ordinal ||
+            !xr_lir_tuple_field_type(m, field.type, field.array_element)) return false;
         managed |= xr_lir_channel_endpoint(field.type) || field.type == XR_LIR_STRING || field.type == XR_LIR_ARRAY || xr_lir_boxed_type(m, field.type);
     }
     /* Offsets and extent belong to the common inline plan. Ownership is also
@@ -341,12 +344,14 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
     if ((count != 0) != (fields != NULL)) return false;
     for (uint32_t f = 0; f < count; ++f) {
         XrLirRecordField field = fields[f];
-        bool class_field = allow_class_fields && xr_lir_internal_class_only_field(m, field.type);
+        bool class_array = allow_class_fields && field.type == XR_LIR_ARRAY &&
+            field.array_element < XR_LIR_TYPE_COUNT + earlier && xr_lir_class_inline_array_element(m, field.array_element);
+        bool class_field = allow_class_fields && (class_array || xr_lir_internal_class_only_field(m, field.type));
         if (!lir_record_text_valid(field.name,field.name_length) ||
             (field.flags & ~(XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED|XR_LIR_RECORD_MUTABLE)) ||
             ((field.flags & (XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED)) == (XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED)) ||
             field.type >= XR_LIR_TYPE_COUNT + earlier ||
-            (field.type == XR_LIR_ARRAY ? !xr_lir_class_array_element_supported(field.array_element) :
+            (field.type == XR_LIR_ARRAY ? !xr_lir_scalar_class_array_element(field.array_element) && !class_array :
                 field.array_element || !(field.type == XR_LIR_STRING || field.type == XR_LIR_I64 ||
                     field.type == XR_LIR_I1 || field.type == XR_LIR_F64 || field.type == XR_LIR_RUNE ||
                     xr_lir_channel_endpoint(field.type) ||

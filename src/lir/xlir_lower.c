@@ -1646,7 +1646,7 @@ static bool lower_writable_class_field(Lower *c, XrXirType type, uint64_t index,
     return (field->flags & XR_LIR_RECORD_MUTABLE) &&
         ((whole && (xr_lir_class_scalar_field_supported(c->module, field->type) ||
             xr_lir_class_string_field_supported(c->module, field->type))) ||
-            (field->type == XR_LIR_ARRAY && xr_lir_class_array_element_supported(field->array_element)));
+            (field->type == XR_LIR_ARRAY && xr_lir_class_array_element_supported(c->module, field->array_element)));
 }
 
 /* Narrow scalars (i8/i16/i32/u16/f32) are transport-only. Their physical

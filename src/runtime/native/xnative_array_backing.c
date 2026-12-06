@@ -481,12 +481,11 @@ static XrtManagedStatus inline_array_append_create(const XrtPlaceReplacement *re
     return xrt_managed_slot_reserved_commit(replacement);
 }
 
-static XrtManagedStatus inline_array_append(XrtPlace binding, size_t temporary,
+static XrtManagedStatus inline_array_append(XrtPlace binding, XrtManagedFrame *frame, size_t temporary,
     XrtManagedOps *ops, InlineArrayAppend edit) {
-    if (!binding.frame || binding.external || binding.nulls != XRT_PLACE_NONNULL)
-        return XRT_MANAGED_ARGUMENT;
+    if (binding.nulls != XRT_PLACE_NONNULL) return XRT_MANAGED_ARGUMENT;
     XrtPlaceReplacement replacement = {0};
-    XrtManagedStatus status = xrt_place_replacement_begin(binding, binding.frame, temporary, &replacement);
+    XrtManagedStatus status = xrt_place_replacement_begin(binding, frame, temporary, &replacement);
     if (status != XRT_MANAGED_OK) return status;
     status = xrt_managed_slot_reserved_apply(&replacement, inline_array_append_try, &edit);
     if (status == XRT_MANAGED_OK && !edit.applied) {
@@ -499,13 +498,13 @@ static XrtManagedStatus inline_array_append(XrtPlace binding, size_t temporary,
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace binding,
-    size_t temporary, XrtManagedOps *ops, const XrtValuePlan *element, XrtManagedHeader *item) {
+    XrtManagedFrame *frame, size_t temporary, XrtManagedOps *ops, const XrtValuePlan *element, XrtManagedHeader *item) {
     const XrtRuntimeTypeSpec *layout = NULL;
     XrtManagedStatus status = xrt_managed_ops_producer_borrow(ops, array_element_retain, array_element_drop, &layout);
     if (status != XRT_MANAGED_OK) return status;
     if (layout->code.context != element || layout->stride != sizeof(item) ||
         !xrt_class_backing_assignable(item, element)) return XRT_MANAGED_ARGUMENT;
-    return inline_array_append(binding, temporary, ops,
+    return inline_array_append(binding, frame, temporary, ops,
         (InlineArrayAppend){.layout=layout, .row=&item, .row_owner=item});
 }
 
@@ -517,7 +516,8 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_json_append_pinned(XrtPlace bindin
     if (status != XRT_MANAGED_OK) return status;
     if (!input || input->count != 1 || !element.json_scalar ||
         !xrt_value_json_input_valid(layout->code.context, input->rows)) return XRT_MANAGED_ARGUMENT;
-    return inline_array_append(binding, temporary, ops, (InlineArrayAppend){
+    if (!binding.frame || binding.external) return XRT_MANAGED_ARGUMENT;
+    return inline_array_append(binding, binding.frame, temporary, ops, (InlineArrayAppend){
         .layout=layout, .row=input->rows, .row_owner=json_array_row_owner(input->rows)});
 }
 

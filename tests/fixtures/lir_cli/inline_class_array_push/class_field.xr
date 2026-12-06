@@ -1,0 +1,26 @@
+class Entry {
+    label: string
+    init(label: string) { this.label = label }
+}
+
+class Entries {
+    items: Array<Entry>
+    init(items: Array<Entry>) { this.items = items }
+    add(entry: Entry) { this.items.push(entry) }
+}
+
+fn exercise() {
+    var state = Entries([])
+    state.add(Entry("first"))
+    state.add(Entry("second"))
+    var alias = state
+    var snapshot = state.items
+    alias.add(Entry("third"))
+    print(len(snapshot))
+    print(alias.items[2].label)
+    alias.items = [Entry("replacement")]
+    print(state.items[0].label)
+    print(snapshot[1].label)
+}
+
+exercise()

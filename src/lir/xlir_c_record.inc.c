@@ -100,18 +100,21 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
     if (read || edit) c_values_ensure(c,source);
     const char *operation = "replace";
     if (read) operation = "copy";
-    bool string_item = push && c_value_type(c, v->operands[1]) == XR_LIR_STRING;
-    if (push) operation = string_item ? "push_string" : "push";
+    XrLirType item = push ? c_value_type(c, v->operands[1]) : XR_LIR_TYPE_INVALID;
+    bool string_item = item == XR_LIR_STRING;
+    bool class_item = xr_lir_class_payload(c->request->module, item, NULL);
+    if (push) operation = string_item ? "push_string" : class_item ? "push_class" : "push";
     if (repeat) operation = "repeat_bytes";
     c_format(c, "    xrt_native_class_array_field_%s(&(XrtNativeClassField){", operation);
     c_value(c,v->operands[0]);
     c_format(c,", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64 ")}", object->type, v->bits);
     if (read) c_format(c,", xrl_frame, %zu", c->homes->values[v->result].temporary_first_owner);
     if (edit) c_format(c,", xrl_frame, %zu", workspace->first_owner);
-    if (!read) {
+    if (class_item) c_format(c, ", UINT32_C(%" PRIu32 "), (XrtManagedHeader *)", workspace->type);
+    else if (!read) {
         c_text(c, string_item ? ", (const XrtStringBacking *)" : ", ");
-        c_value(c, v->operands[1]);
     }
+    if (!read) c_value(c, v->operands[1]);
     if (repeat) {
         c_text(c, ", ");
         c_value(c, v->operands[2]);

@@ -607,18 +607,18 @@ static void inline_class_append(void) {
     OK(xrt_array_backing_inline_create(frame, ARRAY, array_ops, rows_to_copy, 2, 4));
     XrtArrayBacking *old = (XrtArrayBacking *)slot_owner(frame, ARRAY);
     XrtPlace binding = {.frame=frame, .slot=ARRAY, .nulls=XRT_PLACE_NONNULL};
-    CHECK(xrt_array_backing_inline_class_append(binding, STAGING, array_ops, base.plan, wrong)
+    CHECK(xrt_array_backing_inline_class_append(binding, binding.frame, STAGING, array_ops, base.plan, wrong)
         == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_array_backing_inline_class_append(binding, ARRAY, array_ops, base.plan, first)
+    CHECK(xrt_array_backing_inline_class_append(binding, binding.frame, ARRAY, array_ops, base.plan, first)
         != XRT_MANAGED_OK);
     CHECK(old->length == 2 && slot_owner(frame, STAGING) == NULL);
 
     XrtPlaceReplacement occupied = {0};
     OK(xrt_place_replacement_begin(binding, frame, STAGING, &occupied));
-    CHECK(xrt_array_backing_inline_class_append(binding, STAGING, array_ops, base.plan, first)
+    CHECK(xrt_array_backing_inline_class_append(binding, binding.frame, STAGING, array_ops, base.plan, first)
         != XRT_MANAGED_OK);
     OK(xrt_place_replacement_end(&occupied));
-    OK(xrt_array_backing_inline_class_append(binding, STAGING, array_ops, base.plan, subclass));
+    OK(xrt_array_backing_inline_class_append(binding, binding.frame, STAGING, array_ops, base.plan, subclass));
     CHECK(slot_owner(frame, ARRAY) == &old->managed && old->length == 3 && old->capacity == 4);
     check_inline_class_row(old, base.plan, 2, subclass);
     CHECK(!xrt_array_backing_inline_matches(&old->managed, derived.plan));
@@ -631,7 +631,7 @@ static void inline_class_append(void) {
     int32_t first_count = xr_signed_rc_read(&first->references);
     int32_t second_count = xr_signed_rc_read(&second->references);
     atomic_store_explicit(&second->references, INT32_MAX, memory_order_relaxed);
-    CHECK(xrt_array_backing_inline_class_append(binding, STAGING, array_ops, base.plan, first)
+    CHECK(xrt_array_backing_inline_class_append(binding, binding.frame, STAGING, array_ops, base.plan, first)
         == XRT_MANAGED_REFCOUNT);
     atomic_store_explicit(&second->references, second_count, memory_order_relaxed);
     CHECK(xr_signed_rc_read(&first->references) == first_count);
@@ -644,17 +644,17 @@ static void inline_class_append(void) {
     void *filler = NULL;
     CHECK(before.bytes < limit);
     OK(xrt_managed_metadata_allocate(billing, limit - before.bytes, &filler));
-    CHECK(xrt_array_backing_inline_class_append(binding, STAGING, array_ops, base.plan, second)
+    CHECK(xrt_array_backing_inline_class_append(binding, binding.frame, STAGING, array_ops, base.plan, second)
         == XRT_MANAGED_LIMIT);
     CHECK(xrt_billing_owner_stats(billing).bytes == limit);
     xrt_managed_metadata_free(billing, filler, limit - before.bytes);
     CHECK(slot_owner(frame, ARRAY) == &old->managed && old->length == 3 && slot_owner(frame, STAGING) == NULL);
 
-    OK(xrt_array_backing_inline_class_append(binding, STAGING, array_ops, base.plan, second));
+    OK(xrt_array_backing_inline_class_append(binding, binding.frame, STAGING, array_ops, base.plan, second));
     XrtArrayBacking *copy = (XrtArrayBacking *)slot_owner(frame, ARRAY);
     CHECK(copy != old && copy->length == 4 && old->length == 3);
     check_inline_class_row(copy, base.plan, 3, second);
-    OK(xrt_array_backing_inline_class_append(binding, STAGING, array_ops, base.plan, first));
+    OK(xrt_array_backing_inline_class_append(binding, binding.frame, STAGING, array_ops, base.plan, first));
     XrtArrayBacking *grown = (XrtArrayBacking *)slot_owner(frame, ARRAY);
     CHECK(grown->length == 5 && grown->capacity == 8 && old->length == 3);
     check_inline_class_row(grown, base.plan, 4, first);

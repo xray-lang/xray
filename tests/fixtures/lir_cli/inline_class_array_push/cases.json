@@ -1,7 +1,7 @@
 {
   "append_paths": {
     "exit": 0,
-    "stdout": "1\nfirst\n7\nfirst\n目录项\n",
+    "stdout": "1\nfirst\n7\nfirst\n\u76ee\u5f55\u9879\n",
     "stderr": ""
   },
   "borrowed_class_item": {
@@ -17,5 +17,10 @@
   },
   "ref_parameter": {
     "lowering_error": ":2:4: function parameter type is not supported by LIR lowering yet"
+  },
+  "class_field": {
+    "exit": 0,
+    "stdout": "2\nthird\nreplacement\nsecond\n",
+    "stderr": ""
   }
 }

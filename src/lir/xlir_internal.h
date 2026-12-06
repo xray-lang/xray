@@ -34,8 +34,16 @@ enum { XR_LIR_ARRAY_VALUE_FAMILIES = 5, XR_LIR_ARRAY_TASK_FAMILIES = 3,
  * WITH_CAPACITY, plus the U8 COPY_STRING_BYTES, RANDOM_BYTES, APPEND_BYTES and REPEAT_BYTES rows. */
 enum { XR_LIR_ARRAY_CATALOG_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES * (XR_LIR_ARRAY_OP_RESERVE + 3) + 4 };
 
-static inline bool xr_lir_class_array_element_supported(XrLirType element) {
+static inline bool xr_lir_scalar_class_array_element(XrLirType element) {
     return element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_STRING;
+}
+
+static inline bool xr_lir_class_inline_array_element(const XrLirModule *module, XrLirType element) {
+    return xr_lir_inline_array_ordinal(module, element) && xr_lir_class_payload(module, element, NULL);
+}
+
+static inline bool xr_lir_class_array_element_supported(const XrLirModule *module, XrLirType element) {
+    return xr_lir_scalar_class_array_element(element) || xr_lir_class_inline_array_element(module, element);
 }
 
 typedef struct XrLirValueData {

@@ -133,16 +133,23 @@ static bool record_map_kind(XrtValueKind kind) {
         kind == XRT_VALUE_MAP_STRING_JSON_SCALAR;
 }
 
+static bool class_inline_array(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element && spec->element->view.kind == XRT_VALUE_CLASS;
+}
+
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
-    if (xrt_value_kind_is_atomic(spec->kind) || xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
+    if (xrt_value_kind_is_atomic(spec->kind) || xrt_value_kind_is_channel_endpoint(spec->kind) ||
+        xrt_value_kind_is_task_array(spec->kind)) return true;
     if (spec->kind == XRT_VALUE_NULLABLE) {
         const XrtValuePlan *element = spec->nullable.element;
         return element->checked_leaf_owners || nullable_array_kind(element->view.kind);
     }
     if (xrt_value_kind_has_fields(spec->kind)) {
-        for (size_t i = 0; i < spec->field_count; ++i)
-            if (spec->fields[i].type->checked_leaf_owners ||
-                record_map_kind(spec->fields[i].type->view.kind)) return true;
+        for (size_t i = 0; i < spec->field_count; ++i) {
+            const XrtValuePlan *field = spec->fields[i].type;
+            if (field->checked_leaf_owners || class_inline_array(&field->view) ||
+                record_map_kind(field->view.kind)) return true;
+        }
     }
     return false;
 }
@@ -164,8 +171,10 @@ static bool class_string_value_valid(const XrtManagedHeader *owner, uint8_t pres
 }
 static bool plan_has_class_only_fields(const XrtValuePlanSpec *spec) {
     if (spec->kind != XRT_VALUE_RECORD) return false;
-    for (size_t i = 0; i < spec->field_count; ++i)
-        if (class_only_field(&spec->fields[i].type->view)) return true;
+    for (size_t i = 0; i < spec->field_count; ++i) {
+        const XrtValuePlanSpec *field = &spec->fields[i].type->view;
+        if (class_only_field(field) || class_inline_array(field)) return true;
+    }
     return false;
 }
 static bool record_field(const XrtValuePlan *plan, bool named) {
@@ -176,7 +185,7 @@ static bool record_field(const XrtValuePlan *plan, bool named) {
         (!named && (kind == XRT_VALUE_U8 || xrt_value_spec_payloadless_sum(&plan->view))) ||
         kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_U8 ||
         xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
-        (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||
+        (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) || class_inline_array(&plan->view) ||
         (named && (kind == XRT_VALUE_ARRAY_STRING || (kind == XRT_VALUE_SUM && plan->view.field_count) ||
             record_map_kind(kind) || class_only_field(&plan->view))) ||
         (kind == XRT_VALUE_NULLABLE && (managed_nullable(plan) || optional_i64(&plan->view)));
@@ -223,7 +232,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
         dynamic |= type->dynamic_owners;
         if (field.flags && (!named || field.flags != XRT_VALUE_FIELD_MUTABLE ||
             (writable_class_array_kind(type->kind) == XRT_BACKING_ARRAY_COUNT &&
-                !writable_class_scalar(type) && !writable_class_string(type))))
+                !class_inline_array(type) && !writable_class_scalar(type) && !writable_class_string(type))))
             return false;
         if (type->alignment > alignment) alignment = type->alignment;
         if (end > SIZE_MAX - (type->alignment - 1)) return false;
@@ -772,7 +781,8 @@ static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char
                 if (payload_child(bytes, shape->owned_offsets[i])) return false;
             leaf += shape->owned_count;
         } else {
-            if ((check_leaf || record_map_kind(shape->kind) || xrt_value_kind_is_channel_endpoint(shape->kind) ||
+            if ((check_leaf || class_inline_array(shape) || record_map_kind(shape->kind) ||
+                xrt_value_kind_is_channel_endpoint(shape->kind) ||
                 xrt_value_kind_is_task_array(shape->kind)) &&
                 (offset || !class_leaf_matches(part, payload_child(bytes, 0)))) return false;
             ++leaf;
@@ -1048,43 +1058,38 @@ XR_FUNCDEF XrtManagedStatus xrt_class_string_field_replace(const XrtClassFieldAc
     return status;
 }
 
-static XrtManagedStatus class_array_i64_preflight(void *context, XrtPlaceAction action) {
-    (void)action;
-    XrtManagedHeader *const *field = context;
-    return xrt_backing_array_matches(*field, XRT_BACKING_ARRAY_I64) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+XR_FUNCDEF bool xrt_class_array_matches(const XrtClassArrayBinding *binding, const XrtManagedHeader *owner) {
+    return binding->element ? xrt_array_backing_inline_matches(owner, binding->element) :
+        xrt_backing_array_matches(owner, binding->kind);
 }
-static XrtManagedStatus class_array_u8_preflight(void *context, XrtPlaceAction action) {
+
+static XrtManagedStatus class_array_preflight(void *context, XrtPlaceAction action) {
     (void)action;
-    XrtManagedHeader *const *field = context;
-    return xrt_backing_array_matches(*field, XRT_BACKING_ARRAY_U8) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+    const XrtClassArrayBinding *binding = context;
+    return xrt_class_array_matches(binding, *binding->owner.owner) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
 }
-static XrtManagedStatus class_array_string_preflight(void *context, XrtPlaceAction action) {
-    (void)action;
-    XrtManagedHeader *const *field = context;
-    return xrt_backing_array_matches(*field, XRT_BACKING_ARRAY_STRING) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
-}
-/* The admitted writable class is executor-confined. Its live receiver owns
- * both the field and its guard, including when another binding shares it. */
-XR_FUNCDEF XrtManagedStatus xrt_class_array_binding(const XrtClassFieldAccess *access, XrtExternalOwner *output,
-    XrtBackingArrayKind *kind) {
+
+/* The executor-confined receiver owns both the field and its guard.
+ * Only the synchronous transaction may read or replace the backing. */
+XR_FUNCDEF XrtManagedStatus xrt_class_array_binding(const XrtClassFieldAccess *access, XrtClassArrayBinding *output) {
     if (!access || !output) return XRT_MANAGED_ARGUMENT;
     const XrtValuePlanSpec *row;
     const XrtValueSlotSpec *field;
     XrtManagedStatus status = class_field_slot(access->instance, access->plan, access->index, &field, &row);
     if (status != XRT_MANAGED_OK) return status;
-    XrtBackingArrayKind field_kind = writable_class_array_kind(field->type->view.kind);
-    if (!(field->flags & XRT_VALUE_FIELD_MUTABLE) || field_kind == XRT_BACKING_ARRAY_COUNT) return XRT_MANAGED_ARGUMENT;
+    if (!(field->flags & XRT_VALUE_FIELD_MUTABLE)) return XRT_MANAGED_ARGUMENT;
+    const XrtValuePlanSpec *type = &field->type->view;
+    XrtBackingArrayKind kind = writable_class_array_kind(type->kind);
+    const XrtValuePlan *element = class_inline_array(type) ? type->element : NULL;
+    if (!element && kind == XRT_BACKING_ARRAY_COUNT) return XRT_MANAGED_ARGUMENT;
     unsigned char *payload = (unsigned char *)access->instance + class_payload_offset(row);
     XrtManagedHeader **slot = (XrtManagedHeader **)(payload + field->offset);
     bool *guards = (bool *)(payload + row->size);
-    static XrtManagedStatus (*const preflight[])(void *, XrtPlaceAction) = {
-        [XRT_BACKING_ARRAY_I64]=class_array_i64_preflight,
-        [XRT_BACKING_ARRAY_STRING]=class_array_string_preflight,
-        [XRT_BACKING_ARRAY_U8]=class_array_u8_preflight
+    *output = (XrtClassArrayBinding){
+        .owner={.owner=slot, .busy=&guards[access->index], .preflight=class_array_preflight, .context=output},
+        .kind=kind,
+        .element=element
     };
-    *output = (XrtExternalOwner){.owner=slot, .busy=&guards[access->index],
-        .preflight=preflight[field_kind], .context=slot};
-    if (kind) *kind = field_kind;
     return XRT_MANAGED_OK;
 }
 static bool payload_valid(const XrtValuePlan *plan, const void *payload) {

@@ -9,6 +9,7 @@
 #ifndef XNATIVE_CLASS_ARRAY_H
 #define XNATIVE_CLASS_ARRAY_H
 #include "xnative_backing_types.h"
+#include "xnative_value_image.h"
 #include "xnative_value_plan.h"
 #include "xray_native_place.h"
 
@@ -19,9 +20,15 @@ typedef struct XrtClassFieldAccess {
     const XrtValuePlan *plan;
     size_t index;
 } XrtClassFieldAccess;
-/* Called only by the synchronous transactions below. No owner contents may
- * be accessed before locking the actual instance field guard. */
-XR_FUNC XrtManagedStatus xrt_class_array_binding(const XrtClassFieldAccess *, XrtExternalOwner *, XrtBackingArrayKind *);
+/* Owned by the synchronous transaction. Keep it at its original address
+ * while its embedded place is live. */
+typedef struct XrtClassArrayBinding {
+    XrtExternalOwner owner;
+    XrtBackingArrayKind kind;
+    const XrtValuePlan *element;
+} XrtClassArrayBinding;
+XR_FUNC XrtManagedStatus xrt_class_array_binding(const XrtClassFieldAccess *, XrtClassArrayBinding *);
+XR_FUNC bool xrt_class_array_matches(const XrtClassArrayBinding *, const XrtManagedHeader *);
 XR_FUNC XrtManagedStatus xrt_class_array_field_copy(const XrtClassFieldAccess *, XrtManagedFrame *, size_t destination);
 XR_FUNC XrtManagedStatus xrt_class_array_field_replace(const XrtClassFieldAccess *, const XrtManagedHeader *incoming);
 XR_FUNC XrtManagedStatus xrt_class_array_field_push(const XrtClassFieldAccess *,
@@ -30,4 +37,6 @@ XR_FUNC XrtManagedStatus xrt_class_array_field_repeat_bytes(const XrtClassFieldA
     XrtManagedFrame *, size_t workspace, const XrtBackingTypes *, int64_t distance, int64_t count);
 XR_FUNC XrtManagedStatus xrt_class_array_field_push_string(const XrtClassFieldAccess *,
     XrtManagedFrame *, size_t workspace, const XrtBackingTypes *, const XrtStringBacking *item);
+XR_FUNC XrtManagedStatus xrt_class_array_field_push_class(const XrtClassFieldAccess *,
+    XrtManagedFrame *, size_t workspace, XrtBoundInlineArray, XrtManagedHeader *item);
 #endif // XNATIVE_CLASS_ARRAY_H
