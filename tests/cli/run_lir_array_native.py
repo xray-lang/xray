@@ -34,7 +34,7 @@ def main() -> None:
              "range_fill", "panic_range_negative", "panic_range_reversed", "panic_range_end",
              "snapshots", "array_local_move_cow", "array_local_move_cfg", "panic_array_local_move_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "array_class_elements",
-             "byte_copy_before_write", "byte_bulk_append", "class_byte_array_field", "class_owned_class_field", "class_scalar_field", "large", "large_string",
+             "byte_copy_before_write", "byte_bulk_append", "byte_repeat_from", "class_byte_array_field", "class_owned_class_field", "class_scalar_field", "large", "large_string",
              "array_capacity_reserve", "panic_array_reserve_negative", "panic_array_with_capacity_negative", "array_borrowed_formal_binding", "buffered_writer_bytes",
              "string_copy_bytes", "buffered_writer_string", "nullable_class", "nullable_class_aggregate", "panic_nullable_class",
              "nullable_array", "nullable_inline_array", "nullable_inline_array_signature", "panic_nullable_array", "cfn_scalar_home_control",
