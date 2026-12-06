@@ -67,3 +67,11 @@ export class DefaultFlags {
     selected: Map<string, bool>? = null
     const twice: Map<string, bool>? ? = null
 }
+
+export fn flagPacket(values: Array<bool>, generation: i64) -> (Array<bool>, i64) {
+    return (values, generation)
+}
+
+export fn relayFlags(packet: (Array<bool>, i64)) -> (Array<bool>, i64) {
+    return packet
+}
