@@ -15,10 +15,15 @@ static bool lower_slice_call(LowerFunction *f, uint32_t block, XrLirSliceOperati
     Lower *c = f->owner; uint32_t id = 0; XrLirType binding = XR_LIR_TYPE_INVALID;
     if (role == XR_LIR_SLICE_OP_NEW) {
         binding = c->module->functions[f->function.id - 1].values[args[0].id - 1].type;
-        if (count == 1 && binding != XR_LIR_STRING_CELL && binding != XR_LIR_STRING)
+        if (count == 1 && binding != XR_LIR_STRING_CELL && binding != XR_LIR_STRING &&
+            binding != XR_LIR_STATE_REF)
             return lower_unsupported(c, "readonly String byte view of a nonlocal binding");
     }
-    if (!lower_build(c, xr_lir_slice_operation(c->module, role, element, binding, &id))) return false;
+    /* Retain the State place on the borrow so WRITE facts can still name it. */
+    XrLirStatus status = count == 1 && binding == XR_LIR_STATE_REF ?
+        xr_lir_slice_state_string(c->module, &id) :
+        xr_lir_slice_operation(c->module, role, element, binding, &id);
+    if (!lower_build(c, status)) return false;
     const XrLirIntrinsic *entry = xr_lir_internal_slice_intrinsic(c->module, id);
     if (!entry) return lower_unsupported(c, "Slice role lost its receiving signature");
     XrLirType result = entry->result;
