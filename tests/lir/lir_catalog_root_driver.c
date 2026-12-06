@@ -132,12 +132,12 @@ static const CatalogPath cold_dynamic_paths[] = {
 };
 
 static const CatalogPath cold_merge_provider = {"json", "json/merge-rest.xr"};
+static const CatalogPath cold_generic_merge_provider = {"json", "json/generic_merge_reader.xr"};
 
 /* The producer installs a copy of the core assertion source under the
  * receiving module identity. Bind that exact dependency in the cold packet. */
 static void cold_merge_core_namespace(const XrXirCompileContext *context, const char *physical,
-    char *name, size_t capacity) {
-    const CatalogPath *provider = &cold_merge_provider;
+    const CatalogPath *provider, char *name, size_t capacity) {
     XrModuleIdentityAuthority file = {XR_MODULE_IDENTITY_STDLIB, provider->namespace_id, physical};
     XrModuleIdentityAuthority core = {XR_MODULE_IDENTITY_MEMORY, XIR_CORE_SOURCE_NAMESPACE, NULL};
     char *identities[2] = {NULL, NULL};
@@ -294,7 +294,8 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const bool produce_class_forwarder = !strcmp(argv[1], "cold-produce-class-forwarder");
     const bool produce_require = !strcmp(argv[1], "cold-produce-require");
     const bool produce_edit = !strcmp(argv[1], "cold-produce-edit");
-    const bool produce_merge = !strcmp(argv[1], "cold-produce-merge");
+    const bool produce_generic_merge = !strcmp(argv[1], "cold-produce-generic-merge");
+    const bool produce_merge = produce_generic_merge || !strcmp(argv[1], "cold-produce-merge");
     const bool produce_rest_parse = !strcmp(argv[1], "cold-produce-rest-parse");
     const bool produce = produce_object || produce_dynamic || produce_encode || produce_parse ||
         produce_generic_path || produce_class_forwarder || produce_require || produce_edit ||
@@ -314,7 +315,8 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const bool required_reader = require_path || produce_require;
     const bool edit_path = !strcmp(argv[1], "cold-edit");
     const bool path_editor = edit_path || produce_edit;
-    const bool merge_rest = !strcmp(argv[1], "cold-merge");
+    const bool generic_merge = !strcmp(argv[1], "cold-generic-merge");
+    const bool merge_rest = generic_merge || !strcmp(argv[1], "cold-merge");
     const bool json_merge = merge_rest || produce_merge;
     const bool rest_parse = !strcmp(argv[1], "cold-rest-parse");
     const bool rest_parser = rest_parse || produce_rest_parse;
@@ -326,7 +328,7 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
         encode || produce_encode ? cold_encode_paths : parse_family ? parse_paths + 1 : cold_dynamic_paths;
     const size_t dynamic_count = sizeof(cold_dynamic_paths) / sizeof(*cold_dynamic_paths);
     size_t module_count = rest_parser ? sizeof(cold_rest_parse_paths) / sizeof(*cold_rest_parse_paths) :
-        json_merge ? 2 :
+        json_merge ? (generic_merge || produce_generic_merge ? 4 : 2) :
         path_editor ? sizeof(cold_edit_paths) / sizeof(*cold_edit_paths) :
         object || produce_object ? sizeof(cold_object_paths) / sizeof(*cold_object_paths) :
         encode || produce_encode ? sizeof(cold_encode_paths) / sizeof(*cold_encode_paths) -
@@ -377,15 +379,18 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
         if (parse && module && module->declarations && module->declarations->module_count == module_count - 1)
             --module_count;
         CHECK(module && module->declarations && module->declarations->module_count == module_count);
-        CatalogPath merge_paths[2], class_paths[sizeof(cold_encode_paths) / sizeof(*cold_encode_paths)];
+        CatalogPath merge_paths[4], class_paths[sizeof(cold_encode_paths) / sizeof(*cold_encode_paths)];
         if (class_encode) {
             memcpy(class_paths, cold_encode_paths, sizeof(class_paths));
             class_paths[module_count - 1] = (CatalogPath){"json", "json/public_generic_class_encode_provider.xr"};
             paths = class_paths;
         } else if (json_merge) {
-            cold_merge_core_namespace(context, physical, core_namespace, sizeof(core_namespace));
+            const CatalogPath *root = generic_merge ? &cold_generic_merge_provider : &cold_merge_provider;
+            cold_merge_core_namespace(context, physical, root, core_namespace, sizeof(core_namespace));
             merge_paths[0] = cold_merge_provider;
             merge_paths[1] = (CatalogPath){core_namespace, NULL};
+            merge_paths[2] = (CatalogPath){"json", "json/types.xr"};
+            merge_paths[3] = cold_generic_merge_provider;
             paths = merge_paths;
         }
         bind_catalog_paths(context, module, paths, module_count, physical, physical, bindings);

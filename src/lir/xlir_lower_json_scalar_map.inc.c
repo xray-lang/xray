@@ -102,7 +102,7 @@ static bool lower_define_json_scalar_map(Lower *c, XrLirType map_type, XrXirJson
     XrLirValue output = {0};
     const XrLirInstruction returned = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&output, .operand_count=1};
     if (!lower_json_drop(c, finish, (XrLirSource){0}, XR_LIR_ARRAY, done) ||
-        !lower_json_map_close(c, finish, (XrLirSource){0}, builder.cell, &output) ||
+        !lower_json_map_close(c, finish, (XrLirSource){0}, builder.cell, false, &output) ||
         !lower_build(c, xr_lir_set_terminator(c->module, finish, &returned))) return false;
     c->json_scalar_map[arm] = function;
     return true;

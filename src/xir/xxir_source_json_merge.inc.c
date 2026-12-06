@@ -51,22 +51,28 @@ static bool source_json_merge_call(SourceContext *ctx, AstNode *node, SourceValu
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.merge requires a JSON.WithRest<T> value");
     XrXirType element = type->nominal.arguments[0], object;
     if (!source_json_object_type(ctx, &object)) return false;
-    if (element != object && !xr_xir_type_is_struct(&ctx->types, element) && !xr_xir_type_is_class(&ctx->types, element))
+    bool deferred = element >= XR_XIR_TYPE_PARAMETER_BASE && element < XR_XIR_TYPE_PARAMETER_LIMIT;
+    if (!deferred && element != object && !xir_json_nominal_record(&ctx->types, element))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.merge requires a typed value that encodes as an object");
 
     XrXirDeclarations declarations;
     XrXirModule module = source_module_view(ctx, &declarations);
     XrXirProofContext proof = {&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
-    XrXirStatus eligible = xr_xir_compile_type_markers_prove(&ctx->compile, &proof, element,
-        XR_XIR_CONSTRAINT_JSON_ENCODABLE);
+    XrXirStatus eligible = deferred ? xr_xir_compile_json_encoding_bound(&ctx->compile, &module, ctx->function, element) :
+        xr_xir_compile_type_markers_prove(&ctx->compile, &proof, element, XR_XIR_CONSTRAINT_JSON_ENCODABLE);
     if (eligible != XR_XIR_OK)
         return source_fail(ctx, node, eligible, "JSON.merge requires a JSON.Encodable object");
 
     SourceName *merge = source_json_merge_declaration(ctx, node, object);
     SourceValue arguments[2];
-    return merge && source_hir_nominal_get(ctx, node, parts, 0, 0, &arguments[0]) &&
-        source_hir_nominal_get(ctx, node, parts, 1, 0, &arguments[1]) &&
-        (element == object || source_json_encode_record(ctx, node, arguments[0], 128, &arguments[0])) &&
-        source_query_reference(ctx, call->callee, merge, merge, XR_XIR_SOURCE_CALL) &&
+    if (!merge || !source_hir_nominal_get(ctx, node, parts, 0, 0, &arguments[0]) ||
+        !source_hir_nominal_get(ctx, node, parts, 1, 0, &arguments[1])) return false;
+    if (deferred) {
+        XrXirInstruction encode = {.op=XR_XIR_JSON_VALUE_INJECT,.type=object,.args={arguments[0].id}};
+        if (!source_recipe_record(ctx, encode, &arguments[0])) return false;
+    } else if (element != object && !source_json_encode_record(ctx, node, arguments[0], 128, &arguments[0])) {
+        return false;
+    }
+    return source_query_reference(ctx, call->callee, merge, merge, XR_XIR_SOURCE_CALL) &&
         source_json_record_call(ctx, node, merge->index, arguments, 2, value, NULL);
 }

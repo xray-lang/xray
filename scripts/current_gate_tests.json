@@ -35,6 +35,7 @@
     "test_lir_catalog_json_write",
     "test_lir_catalog_json_encode",
     "test_lir_catalog_json_merge",
+    "test_lir_catalog_json_generic_merge",
     "test_lir_catalog_json_class",
     "test_lir_catalog_json_class_forwarder",
     "test_lir_catalog_json_lexical_reader_authority",

@@ -266,7 +266,8 @@ static XrXirCtfeStatus ctfe_tuple_instruction_admit(const XrXirArtifact *artifac
     const XrXirFunction *body,const XrXirInstruction *op,CtfeTypeInfo **summaries) {
     if (op->op==XR_XIR_JSON_VALUE_INJECT) {
         XrXirType input=xr_xir_operand_type(body,op->args[0]);
-        if (input!=XR_XIR_JSON_VALUE && !xr_xir_json_implicit_scalar(input)) return XR_XIR_CTFE_NOT_SUPPORTED;
+        if (op->type!=XR_XIR_JSON_VALUE || (input!=XR_XIR_JSON_VALUE && !xr_xir_json_implicit_scalar(input)))
+            return XR_XIR_CTFE_NOT_SUPPORTED;
     }
     if (op->op==XR_XIR_TO_STRING && !ctfe_scalar_type(xr_xir_operand_type(body,op->args[0]))) return XR_XIR_CTFE_NOT_SUPPORTED;
     bool array_receiver=op->op==XR_XIR_CELL_PROJECT || op->op==XR_XIR_ARRAY_GET || op->op==XR_XIR_ARRAY_LEN || op->op==XR_XIR_ARRAY_CAPACITY ||

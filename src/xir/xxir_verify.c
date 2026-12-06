@@ -1326,11 +1326,12 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
     if(op->op==XR_XIR_JSON_NULL && op->type!=XR_XIR_JSON_VALUE)return XR_XIR_BAD_TYPE;
     if(op->op==XR_XIR_JSON_VALUE_INJECT) {
         expected=xr_xir_operand_type(function,op->args[0]);
-        if (op->type != XR_XIR_JSON_VALUE) return XR_XIR_BAD_TYPE;
+        if (op->type != XR_XIR_JSON_VALUE && !xr_xir_json_object_type(context->module->types, op->type))
+            return XR_XIR_BAD_TYPE;
         uint32_t id = (uint32_t)expected;
         XrXirStatus status = id >= XR_XIR_TYPE_PARAMETER_BASE && id < XR_XIR_TYPE_PARAMETER_LIMIT ?
             xr_xir_compile_json_encoding_bound(&context->remaining, context->module, context->location.function, expected) :
-            xir_json_encoding_closed(&context->remaining, context->module->types, expected, context->control);
+            xir_json_encoding_closed(&context->remaining, context->module->types, expected, op->type, context->control);
         if (status == XR_XIR_UNSUPPORTED) return XR_XIR_BAD_TYPE;
         if (status != XR_XIR_OK) return status;
     }

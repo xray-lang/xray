@@ -78,7 +78,7 @@ static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth) {
     return true;
 }
 
-static bool lower_emit_json_record(LowerFunction *, uint32_t, XrXirType, XrLirValue, unsigned, XrLirValue *);
+static bool lower_emit_json_record(LowerFunction *, uint32_t, XrXirType, XrLirValue, unsigned, bool, XrLirValue *);
 static bool lower_emit_json_tuple(LowerFunction *, uint32_t, const XrXirTypeNode *, XrLirValue, unsigned, XrLirValue *);
 static bool lower_emit_json_branch_encoder(LowerFunction *, uint32_t, XrXirType, XrLirValue, XrLirValue *);
 
@@ -122,7 +122,7 @@ static bool lower_emit_json_owned(LowerFunction *f, uint32_t block, XrXirType ty
     else if (xr_xir_type_is_nullable(c->source->types, type) || xir_json_encoding_union(c->source->types, type))
         good = lower_emit_json_branch_encoder(f, block, type, value, output);
     else if (tuple) good = lower_emit_json_tuple(f, block, tuple, value, depth, output);
-    else good = lower_emit_json_record(f, block, type, value, depth, output);
+    else good = lower_emit_json_record(f, block, type, value, depth, false, output);
     XrLirType physical = lower_type(c, type);
     return good && (!lower_managed_type(c, physical) || lower_json_drop(c, f->blocks[block], lower_source(c), physical, value));
 }
@@ -197,7 +197,8 @@ static bool lower_json_map_append(Lower *c, XrLirBlock block, XrLirSource source
         lower_json_drop(c, block, source, c->json_scalar, value);
 }
 
-static bool lower_json_map_close(Lower *c, XrLirBlock block, XrLirSource source, XrLirValue cell, XrLirValue *output) {
+static bool lower_json_map_close(Lower *c, XrLirBlock block, XrLirSource source, XrLirValue cell,
+    bool object_only, XrLirValue *output) {
     XrLirValue map = {0};
     const XrLirInstruction read = {.op=XR_LIR_CELL_READ, .type=c->json_map,
         .operands=&cell, .operand_count=1, .source=source};
@@ -205,13 +206,15 @@ static bool lower_json_map_close(Lower *c, XrLirBlock block, XrLirSource source,
         .operands=&cell, .operand_count=1, .source=source};
     const XrLirInstruction wrapped = {.op=XR_LIR_SUM_NEW, .type=c->json_scalar, .bits=XR_XIR_JSON_OBJECT_ARM,
         .operands=&map, .operand_count=1, .source=source};
-    return lower_build(c, xr_lir_emit_value(c->module, block, &read, &map)) &&
-        lower_build(c, xr_lir_emit_effect(c->module, block, &drop_cell)) &&
-        lower_build(c, xr_lir_emit_value(c->module, block, &wrapped, output));
+    if (!lower_build(c, xr_lir_emit_value(c->module, block, &read, &map)) ||
+        !lower_build(c, xr_lir_emit_effect(c->module, block, &drop_cell))) return false;
+    if (!object_only) return lower_build(c, xr_lir_emit_value(c->module, block, &wrapped, output));
+    *output = map;
+    return true;
 }
 
 static bool lower_emit_json_record(LowerFunction *f, uint32_t block, XrXirType type, XrLirValue input,
-    unsigned depth, XrLirValue *output) {
+    unsigned depth, bool object_only, XrLirValue *output) {
     Lower *c = f->owner;
     XrXirTypeDescription record;
     uint32_t flags;
@@ -224,7 +227,7 @@ static bool lower_emit_json_record(LowerFunction *f, uint32_t block, XrXirType t
     if (!lower_json_map_open(c, target, source, &builder)) return false;
 
     /* The closed declaration supplies distinct names in field order. A local
-     * Map accumulates them before the object arm publishes the complete value. */
+     * Map accumulates them before publishing the complete Object. */
     for (uint32_t i = 0; i < record.field_count; ++i) {
         XrXirFieldDescription field;
         if (!lower_record_member(c, &record, i, &field)) return false;
@@ -239,5 +242,5 @@ static bool lower_emit_json_record(LowerFunction *f, uint32_t block, XrXirType t
             !lower_emit_json_owned(f, block, field.type, field_value, depth - 1, &json) ||
             !lower_json_map_append(c, target, source, builder, key, json)) return false;
     }
-    return lower_json_map_close(c, target, source, builder.cell, output);
+    return lower_json_map_close(c, target, source, builder.cell, object_only, output);
 }

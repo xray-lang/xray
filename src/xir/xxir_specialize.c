@@ -485,7 +485,7 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
             xr_xir_tuple_signature(&c->types, input) || xir_json_encoding_union(&c->types, input))
             c->diagnostic.status = spec_nominal_fields(c);
         if (c->diagnostic.status == XR_XIR_OK)
-            c->diagnostic.status = xir_json_encoding_closed(&c->remaining, &c->types, input, c->control);
+            c->diagnostic.status = xir_json_encoding_closed(&c->remaining, &c->types, input, op->type, c->control);
         if (c->diagnostic.status != XR_XIR_OK) return false;
     }
     if (op->op == XR_XIR_INVOKE_JSON_PARSE) {

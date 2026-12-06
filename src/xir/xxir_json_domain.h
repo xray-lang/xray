@@ -97,5 +97,5 @@ static inline bool xir_json_nominal_record(const XrXirTypes *types, XrXirType ty
 XR_FUNC XrXirStatus xir_json_encoding_record(const XrXirCompileContext *, const XrXirTypes *,
     XrXirType, XrXirTypeDescription *, uint32_t *flags);
 XR_FUNC XrXirStatus xir_json_encoding_closed(XrXirCompileContext *, const XrXirTypes *,
-    XrXirType, XrCompileRequestControl *);
+    XrXirType input, XrXirType result, XrCompileRequestControl *);
 #endif

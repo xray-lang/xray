@@ -3841,6 +3841,10 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrLirValue payload = {0};
         if (inject && !lower_value(f, op->args[0], &payload)) return false;
         XrXirType type = inject ? xr_xir_operand_type(f->source, op->args[0]) : XR_XIR_UNIT;
+        if (xr_xir_json_object_type(c->source->types, op->type)) {
+            if (type == op->type) return lower_managed_copy(f, b, payload, &f->values[result]);
+            return lower_emit_json_record(f, b, type, payload, XIR_JSON_ENCODING_DEPTH, true, &f->values[result]);
+        }
         if (type == XR_XIR_JSON_VALUE)
             return lower_managed_copy(f, b, payload, &f->values[result]);
         if (type == XR_XIR_RUNE)
@@ -3857,7 +3861,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         if (xr_xir_type_is_nullable(c->source->types, type) || xir_json_encoding_union(c->source->types, type))
             return lower_emit_json_branch_encoder(f, b, type, payload, &f->values[result]);
         if (xir_json_nominal_record(c->source->types, type))
-            return lower_emit_json_record(f, b, type, payload, XIR_JSON_ENCODING_DEPTH, &f->values[result]);
+            return lower_emit_json_record(f, b, type, payload, XIR_JSON_ENCODING_DEPTH, false, &f->values[result]);
         XrXirJsonArm arm = inject ? xr_xir_json_inject_arm(c->source->types, type) : XR_XIR_JSON_NULL_ARM;
         if (inject && !lower_sum_operand(f, b, &payload)) return false;
         XrLirInstruction construct = {.op = XR_LIR_SUM_NEW, .type = c->json_scalar, .bits = arm,

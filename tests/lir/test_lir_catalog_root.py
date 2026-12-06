@@ -1349,6 +1349,59 @@ def run_json_merge_controls(args, work):
     run_cold_json_merge_rest(args, work)
 
 
+def run_json_generic_merge_controls(args, work):
+    fixture = "public_generic_merge"
+    run_public_json_document(args, work / "public-json-generic-merge", fixture)
+    run_json_public_panic(args, work / "public-json-generic-merge-conflict", "generic_merge_conflict",
+                          b"[Uncaught Panic] E0445: JSON.merge: rest conflicts with a declared top-level field")
+    case = work / "cold-json-generic-merge"
+    root = case / "stdlib"
+    namespace = root / "json"
+    namespace.mkdir(parents=True)
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    provider = namespace / "generic_merge_reader.xr"
+    merge, types = namespace / "merge-rest.xr", namespace / "types.xr"
+    shutil.copyfile(fixtures / provider.name, provider)
+    for dependency in (merge, types):
+        shutil.copyfile(args.source_root / "stdlib/json" / dependency.name, dependency)
+    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
+    packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-generic-merge", env=env)
+    for removed in (provider, merge, types):
+        removed.rename(case / removed.name)
+    consumer = namespace / (fixture + ".xr")
+    shutil.copyfile(fixtures / consumer.name, consumer)
+    expected = (fixtures / consumer.with_suffix(".out").name).read_bytes()
+    run_cold_pair(args, case / "consumer", "cold-generic-merge", root, packet, digest, consumer, expected, env=env)
+
+    controls = work / "nonobject-targets"
+    controls.mkdir()
+    shutil.copyfile(fixtures / provider.name, controls / provider.name)
+    for name, carrier, value in (
+        ("scalar", "i64", "7"), ("array", "Array<i64>", "[7]"),
+        ("typed_map", "Map<string,i64>", '{"a": 1}'),
+        ("dynamic_value", "JSON.Value", 'JSON.value<JSON.Object>({"a": 1})'),
+        ("nullable_record", "Item?", "null"),
+    ):
+        source = controls / (name + ".xr")
+        source.write_text('import {recompose} from "./generic_merge_reader"\n'
+                          'struct Item { a: i64 }\nfn verify() {\n'
+                          f'    const parts = JSON.WithRest<{carrier}>{{value: {value}, rest: {{}}}}\n'
+                          '    print(JSON.value(recompose(parts)))\n}\nverify()\n', encoding="utf-8")
+        output = controls / (name + ".c")
+        for label, command in (("vm", [args.binary, "run", source]),
+                               ("emit", [args.binary, "build", "--c-only", source, "-o", output])):
+            rejected = invoke(controls, f"{name}-{label}", command)
+            require(rejected == (1, b"", b"source specialization failed (3)\n") and not output.exists(), rejected)
+        cold = namespace / source.name
+        shutil.copyfile(source, cold)
+        rejected = invoke(controls, f"{name}-cold", [args.driver, "cold-generic-merge", root, packet, digest,
+                          namespace, cold, output, "both"], env=env)
+        cold.unlink()
+        require(rejected[:2] == (2, b"") and rejected[2].startswith(b"specialize: 3\n") and
+                not output.exists(), rejected)
+    require(set(root.rglob("*.xr")) == {consumer}, root)
+
+
 def run_json_warm_controls(args, work):
     run_public_json_document(args, work / "public-json", "public_dynamic_parse")
     run_public_json_document(args, work / "public-json-typed-array-decode", "public_typed_array_decode")
@@ -1477,6 +1530,7 @@ def main():
         "json_generic_encode": run_json_generic_encode_controls,
         "json_generic_class_encode": run_json_generic_class_encoding,
         "json_merge": run_json_merge_controls,
+        "json_generic_merge": run_json_generic_merge_controls,
         "json_class": run_cold_json_derived_class,
         "json_class_forwarder": run_json_class_forwarder,
         "json_lexical_reader_authority": run_json_lexical_reader_authority,

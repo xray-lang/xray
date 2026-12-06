@@ -84,8 +84,13 @@ static XrXirStatus json_encoding_closed_type(JsonEncodingCheck *check, XrXirType
 }
 
 XR_FUNC XrXirStatus xir_json_encoding_closed(XrXirCompileContext *context, const XrXirTypes *types,
-    XrXirType type, XrCompileRequestControl *control) {
+    XrXirType type, XrXirType result, XrCompileRequestControl *control) {
     if (!context) return XR_XIR_BAD_STRUCTURE;
+    /* Object projection is a closed encoding proof. An Encodable binder
+     * alone also admits scalars, Nullable, and other non-object roots. */
+    if (result != XR_XIR_JSON_VALUE && (!xr_xir_json_object_type(types, result) ||
+        (!xr_xir_json_object_type(types, type) && !xir_json_nominal_record(types, type))))
+        return XR_XIR_BAD_TYPE;
     /* Nested rows are projected into instructions per use. Bound expanded fields
      * as well as schema depth, including repeated use of a shared record type. */
     uint32_t budget = context->limits.instructions;

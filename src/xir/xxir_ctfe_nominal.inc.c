@@ -32,6 +32,7 @@ static XrXirCtfeStatus ctfe_nominal_step(ScalarRun *run,VmState *vm,CtfeOwnedSta
     const XrXirInstruction *op=&run->function->instructions[vm->instruction];
     if (op->op==XR_XIR_STRUCT_SET) return ctfe_index_path_step(run,vm,state);
     if (op->op==XR_XIR_JSON_NULL || op->op==XR_XIR_JSON_VALUE_INJECT) {
+        if (op->type!=XR_XIR_JSON_VALUE) return XR_XIR_CTFE_NOT_SUPPORTED;
         XrXirValue result={0},member={0};
         bool inject=op->op==XR_XIR_JSON_VALUE_INJECT;
         if (inject) member=ctfe_nominal_operand(run,op->args[0]);
