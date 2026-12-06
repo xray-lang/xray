@@ -24,3 +24,8 @@ export struct TicketEnvelope {
     ticket: Ticket
     receipt: i64
 }
+
+export struct NullableTicketEnvelope {
+    ticket: Ticket?
+    receipt: i64
+}

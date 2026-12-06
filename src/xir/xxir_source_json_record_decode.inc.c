@@ -40,12 +40,6 @@ static bool source_json_decode_count(SourceContext *ctx, SourceJsonDecodeRecord 
 static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, SourceValue input, unsigned depth, SourceValue *output, SourceJsonPendingRecord **deferred);
 
-static bool source_json_decode_phi(SourceContext *ctx, uint32_t first_block, SourceValue first,
-    uint32_t second_block, SourceValue second, SourceValue *output) {
-    SourceValue inputs[] = {{.type=XR_XIR_UNIT,.id=first_block}, first, {.type=XR_XIR_UNIT,.id=second_block}, second};
-    return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_PHI,.type=first.type}, inputs, 4, output);
-}
-
 static bool source_json_decode_member(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, SourceValue object, SourceValue key, unsigned depth, SourceValue *output,
     SourceJsonPendingRecord **deferred) {
@@ -55,18 +49,46 @@ static bool source_json_decode_member(SourceContext *ctx, AstNode *node, SourceJ
         source_json_decode_value(ctx, node, decode, type, member, depth, output, deferred);
 }
 
+static bool source_json_decode_nullable_class(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+    XrXirType type, SourceValue input, unsigned depth, SourceJsonPendingRecord **deferred) {
+    if (!depth) return source_fail(ctx, node, XR_XIR_BUDGET, "JSON record decoding schema depth exhausted");
+    SourceValue is_null, payload;
+    SourceGuard guard;
+    return source_json_test_arm(ctx, input, XR_XIR_JSON_NULL_ARM, &is_null) &&
+        source_guard_open(ctx, is_null, true, &guard) &&
+        source_json_decode_value(ctx, node, decode, xr_xir_nullable_element(&ctx->types, type), input,
+            depth - 1, &payload, deferred) &&
+        source_json_stage_optional(ctx, node, guard, type, is_null, *deferred);
+}
+
 static bool source_json_decode_optional_member(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, bool defaulted, SourceValue object, SourceValue key, SourceValue present, unsigned depth,
-    SourceValue *expected, SourceValue *output) {
+    SourceValue *expected, SourceValue *output, SourceJsonPendingRecord **deferred) {
     SourceFunction *body = &ctx->bodies[ctx->function];
-    SourceValue none, one, fewer, value;
+    SourceValue one, fewer;
     SourceGuard guard;
-    XrXirType staged = type;
-    if ((defaulted && !source_nullable_type(ctx, type, &staged)) ||
-        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_NONE,.type=staged}, &none) ||
-        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=1}, &one) ||
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=1}, &one) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_SUB_INT,.type=XR_XIR_I64,
             .args={expected->id,one.id}}, &fewer)) return false;
+
+    if (!defaulted && deferred && source_json_find_class(decode->classes, xr_xir_nullable_element(&ctx->types, type))) {
+        SourceValue null, member, input;
+        if (!source_json_null(ctx, node, &null)) return false;
+        uint32_t absent = body->current_block.identity;
+        if (!source_guard_open(ctx, present, false, &guard) ||
+            !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_MAP_INDEX,.type=XR_XIR_JSON_VALUE,
+                .args={object.id,key.id}}, &member)) return false;
+        uint32_t found = body->current_block.identity;
+        return source_guard_close(ctx, &guard) &&
+            source_json_decode_phi(ctx, absent, null, found, member, &input) &&
+            source_json_decode_phi(ctx, absent, fewer, found, *expected, expected) &&
+            source_json_decode_nullable_class(ctx, node, decode, type, input, depth, deferred);
+    }
+
+    SourceValue none, value;
+    XrXirType staged = type;
+    if ((defaulted && !source_nullable_type(ctx, type, &staged)) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_NONE,.type=staged}, &none)) return false;
     uint32_t absent = body->current_block.identity;
     if (!source_guard_open(ctx, present, false, &guard) ||
         !source_json_decode_member(ctx, node, decode, type, object, key, depth, &value, NULL)) return false;
@@ -113,7 +135,7 @@ static bool source_json_decode_fields(SourceContext *ctx, AstNode *node, SourceJ
     if (!class_plan && xr_xir_type_is_class(&ctx->types, type))
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON class lost its constructor plan");
     if (class_plan && !deferred)
-        return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON class decoding requires a required field");
+        return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON class decoding requires a staged field without a declaration default");
     XrHirNominalShape shape = {0};
     XrHirNominalInfo info = {0};
     SourceValue expected;
@@ -140,7 +162,7 @@ static bool source_json_decode_fields(SourceContext *ctx, AstNode *node, SourceJ
         bool defaulted = defaults.fields[i] != 0;
         if (defaulted || xr_xir_type_is_nullable(&ctx->types, field.type)) {
             if (!source_json_decode_optional_member(ctx, node, decode, field.type, defaulted, object, key, present,
-                depth - 1, &expected, &fields[i])) return false;
+                depth - 1, &expected, &fields[i], children ? &children[i] : NULL)) return false;
         } else if (!source_json_decode_test(ctx, present, decode) ||
             !source_json_decode_member(ctx, node, decode, field.type, object, key, depth - 1, &fields[i],
                 children ? &children[i] : NULL))
@@ -150,7 +172,8 @@ static bool source_json_decode_fields(SourceContext *ctx, AstNode *node, SourceJ
     if (deferred) {
         SourceJsonPendingRecord *record = source_alloc(ctx, 1, sizeof(*record));
         if (!record) return false;
-        *record = (SourceJsonPendingRecord){type,info.count,fields,children,class_plan,defaults.fields};
+        *record = (SourceJsonPendingRecord){.type=type,.count=info.count,.fields=fields,.children=children,
+            .class_plan=class_plan,.defaults=defaults.fields};
         *deferred = record;
         return true;
     }

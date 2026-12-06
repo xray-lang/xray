@@ -127,7 +127,7 @@ static bool source_json_parse_field(SourceContext *ctx, AstNode *node, const Sou
     if (field->type == field->payload)
         return source_json_parse_field_value(ctx, node, decoder, field, token, depth, value, deferred);
 
-    SourceValue is_null, empty, decoded, present;
+    SourceValue is_null;
     if (decoder->indexed && field->payload == XR_XIR_JSON_VALUE) {
         /* JSON null is a present payload. Only the missing index means None. */
         SourceValue zero;
@@ -147,6 +147,15 @@ static bool source_json_parse_field(SourceContext *ctx, AstNode *node, const Sou
                 .args={token.id,null_token.id}}, &is_null)) return false;
     }
 
+    SourceValue decoded;
+    if (deferred && source_json_find_class(decoder->classes, field->payload)) {
+        SourceGuard guard;
+        return source_guard_open(ctx, is_null, true, &guard) &&
+            source_json_parse_field_value(ctx, node, decoder, field, token, depth, &decoded, deferred) &&
+            source_json_stage_optional(ctx, node, guard, field->type, is_null, *deferred);
+    }
+
+    SourceValue empty, present;
     SourceFunction *body = &ctx->bodies[ctx->function];
     uint32_t branch = body->count, empty_block = body->block_count;
     if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_BRANCH,.type=XR_XIR_UNIT,
@@ -230,7 +239,7 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
     if (!class_plan && xr_xir_type_is_class(&ctx->types, type))
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON class lost its constructor plan");
     if (class_plan && !input->deferred)
-        return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON class decoding requires a required field");
+        return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON class decoding requires a staged field without a declaration default");
     XrHirNominalShape shape = {0};
     XrHirNominalInfo info = {0};
     if (!source_hir_nominal_shape(ctx, node, type, &shape, &info)) return false;
@@ -298,7 +307,8 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
     if (input->deferred) {
         SourceJsonPendingRecord *record = source_alloc(ctx, 1, sizeof(*record));
         if (!record) return false;
-        *record = (SourceJsonPendingRecord){type,info.count,fields,children,class_plan,NULL};
+        *record = (SourceJsonPendingRecord){.type=type,.count=info.count,.fields=fields,.children=children,
+            .class_plan=class_plan};
         *input->deferred = record;
         return true;
     }

@@ -18,6 +18,9 @@ typedef struct SourceJsonPendingRecord {
     struct SourceJsonPendingRecord **children;
     const SourceJsonDecodeClass *class_plan;
     const uint32_t *defaults;
+    XrXirType nullable;
+    SourceValue is_null;
+    bool *lifted;
 } SourceJsonPendingRecord;
 
 typedef struct SourceJsonClassReceiver {
@@ -174,13 +177,97 @@ static bool source_json_decode_class_call(SourceContext *ctx, AstNode *node, Sou
 
 static bool source_json_decode_default_member(SourceContext *, AstNode *, XrXirType, uint32_t, SourceValue *);
 
-/* Only the input's success block may turn staged fields into class instances. */
-static bool source_json_finish_record(SourceContext *ctx, AstNode *node,
+static bool source_json_decode_phi(SourceContext *ctx, uint32_t first_block, SourceValue first,
+    uint32_t second_block, SourceValue second, SourceValue *output) {
+    SourceValue inputs[] = {{.type=XR_XIR_UNIT,.id=first_block}, first, {.type=XR_XIR_UNIT,.id=second_block}, second};
+    return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_PHI,.type=first.type}, inputs, 4, output);
+}
+
+typedef struct SourceJsonPendingJoin {
+    struct SourceJsonPendingJoin *next;
+    SourceValue *slot, absent;
+    bool is_null;
+} SourceJsonPendingJoin;
+
+static bool source_json_pending_slot(SourceContext *ctx, SourceValue *slot, bool is_null, bool wrap,
+    SourceJsonPendingJoin **joins) {
+    SourceJsonPendingJoin *entry = source_alloc(ctx, 1, sizeof(*entry));
+    if (!entry) return false;
+    if (wrap) {
+        XrXirType type;
+        if (!source_nullable_type(ctx, slot->type, &type) ||
+            !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=type,
+                .args={slot->id}}, slot)) return false;
+    }
+    *entry = (SourceJsonPendingJoin){.next=*joins,.slot=slot,.is_null=is_null};
+    *joins = entry;
+    return true;
+}
+
+/* Carry validated leaves through optional branches with one nullable layer.
+ * Inner presence tests stay available, including when an outer branch was skipped. */
+static bool source_json_pending_fields(SourceContext *ctx, AstNode *node, SourceJsonPendingRecord *record,
+    SourceJsonPendingJoin **joins) {
+    if (record->nullable && !source_json_pending_slot(ctx, &record->is_null, true, false, joins)) return false;
+    if (record->count && !record->lifted) {
+        record->lifted = source_alloc(ctx, record->count, sizeof(*record->lifted));
+        if (!record->lifted) return false;
+    }
+    for (uint32_t f = 0; f < record->count; ++f) {
+        if (!source_request_poll(ctx, node)) return false;
+        if (record->children[f]) {
+            if (!source_json_pending_fields(ctx, node, record->children[f], joins)) return false;
+            continue;
+        }
+        bool wrap = !xr_xir_type_is_nullable(&ctx->types, record->fields[f].type);
+        if (!source_json_pending_slot(ctx, &record->fields[f], false, wrap, joins)) return false;
+        record->lifted[f] |= wrap;
+    }
+    return true;
+}
+
+static bool source_json_stage_optional(SourceContext *ctx, AstNode *node, SourceGuard guard,
+    XrXirType type, SourceValue is_null, SourceJsonPendingRecord *record) {
+    if (!record || !record->class_plan || record->nullable ||
+        xr_xir_nullable_element(&ctx->types, type) != record->type)
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "nullable JSON class lost its staged constructor");
+    SourceJsonPendingJoin *joins = NULL;
+    if (!source_json_pending_fields(ctx, node, record, &joins)) return false;
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    uint32_t supplied = body->current_block.identity, supplied_jump = body->count;
+    uint32_t omitted = body->block_count;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT}, NULL) ||
+        !begin_block(ctx)) return false;
+    for (SourceJsonPendingJoin *entry = joins; entry; entry = entry->next) {
+        XrXirInstruction empty = {.op=XR_XIR_NULLABLE_NONE,.type=entry->slot->type};
+        if (entry->is_null) empty = (XrXirInstruction){.op=XR_XIR_CONST_BOOL,.type=XR_XIR_BOOL,.immediate=1};
+        if (!source_request_poll(ctx, node) || !source_recipe_record(ctx, empty, &entry->absent)) return false;
+    }
+    uint32_t join = body->block_count;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT,.targets={join,0}}, NULL) ||
+        !begin_block(ctx)) return false;
+    body->recipes[guard.branch].instruction.targets[guard.when_false ? 0 : 1] = omitted;
+    body->recipes[supplied_jump].instruction.targets[0] = join;
+    for (SourceJsonPendingJoin *entry = joins; entry; entry = entry->next)
+        if (!source_request_poll(ctx, node) ||
+            !source_json_decode_phi(ctx, supplied, *entry->slot, omitted, entry->absent, entry->slot)) return false;
+    record->nullable = type;
+    record->is_null = is_null;
+    return true;
+}
+
+static bool source_json_finish_record(SourceContext *, AstNode *, const SourceJsonPendingRecord *, SourceValue *);
+
+static bool source_json_finish_fields(SourceContext *ctx, AstNode *node,
     const SourceJsonPendingRecord *record, SourceValue *output) {
     for (uint32_t f = 0; f < record->count; ++f) {
         if (!source_request_poll(ctx, node)) return false;
-        if (record->children[f] && !source_json_finish_record(ctx, node, record->children[f], &record->fields[f]))
-            return false;
+        SourceValue *slot = &record->fields[f];
+        if (record->children[f]) {
+            if (!source_json_finish_record(ctx, node, record->children[f], slot)) return false;
+        } else if (record->lifted && record->lifted[f] &&
+            !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_UNWRAP,
+                .type=xr_xir_nullable_element(&ctx->types, slot->type),.args={slot->id}}, slot)) return false;
     }
     for (uint32_t f = 0; record->defaults && f < record->count; ++f) {
         if (!source_request_poll(ctx, node) ||
@@ -191,4 +278,22 @@ static bool source_json_finish_record(SourceContext *ctx, AstNode *node,
         return source_json_decode_class_call(ctx, node, *record->class_plan, record->fields, record->count, output);
     return source_hir_nominal_construct(ctx, node,
         &(SourceNominalEmission){record->type,0,record->fields,record->count}, output);
+}
+
+/* Only the input's success block may turn staged fields into class instances. */
+static bool source_json_finish_record(SourceContext *ctx, AstNode *node,
+    const SourceJsonPendingRecord *record, SourceValue *output) {
+    if (!record->nullable) return source_json_finish_fields(ctx, node, record, output);
+    SourceValue absent, payload, present;
+    SourceGuard guard;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_NONE,.type=record->nullable}, &absent))
+        return false;
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    uint32_t omitted = body->current_block.identity;
+    if (!source_guard_open(ctx, record->is_null, true, &guard) ||
+        !source_json_finish_fields(ctx, node, record, &payload) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=record->nullable,
+            .args={payload.id}}, &present)) return false;
+    uint32_t supplied = body->current_block.identity;
+    return source_guard_close(ctx, &guard) && source_json_decode_phi(ctx, omitted, absent, supplied, present, output);
 }
