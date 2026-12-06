@@ -68,6 +68,7 @@
     "test_lir_catalog_json_generic_object_union_encode",
     "test_lir_catalog_json_generic_numeric_array_union_encode",
     "test_lir_catalog_json_generic_nested_float_array_encode",
+    "test_lir_catalog_json_generic_nested_bool_array_encode",
     "test_lir_catalog_json_generic_record_encode",
     "test_lir_catalog_json_generic_class_encode",
     "test_lir_catalog_json_write",

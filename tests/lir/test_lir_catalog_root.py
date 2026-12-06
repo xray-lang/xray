@@ -1715,6 +1715,12 @@ def run_json_generic_nested_float_array_encode(args, work):
     run_json_generic_value_fixtures(args, work, fixtures, cases)
 
 
+def run_json_generic_nested_bool_array_encode(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    cases = (("-nested-bool-array", "public_generic_nested_bool_array_encode"),)
+    run_json_generic_value_fixtures(args, work, fixtures, cases)
+
+
 def stage_json_encoding_providers(args, work, fixtures, providers, mode):
     root = work / "stdlib"
     owners = ("json", "prelude")
@@ -2094,6 +2100,7 @@ def main():
         "json_generic_object_union_encode": run_json_generic_object_union_encode,
         "json_generic_numeric_array_union_encode": run_json_generic_numeric_array_union_encode,
         "json_generic_nested_float_array_encode": run_json_generic_nested_float_array_encode,
+        "json_generic_nested_bool_array_encode": run_json_generic_nested_bool_array_encode,
         "json_generic_record_encode": run_json_generic_record_encoding,
         "json_generic_class_encode": run_json_generic_class_encoding,
         "json_merge": run_json_merge_controls,

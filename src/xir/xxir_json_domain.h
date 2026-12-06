@@ -84,7 +84,8 @@ static inline XrXirType xir_json_composite_array_element(const XrXirTypes *types
     XrXirType element = xir_json_record_array_element(types, type);
     if (element != XR_XIR_UNIT) return element;
     element = xir_json_array_element(types, type);
-    return (element == xr_xir_nested_i64_array_element(types, type) || xir_json_float_matrix(types, type)) ?
+    return (element == xr_xir_nested_i64_array_element(types, type) ||
+        xir_json_direct_matrix_leaf(types, type) != XR_XIR_UNIT) ?
         element : XR_XIR_UNIT;
 }
 static inline XrXirType xir_json_integer_tree_payload(const XrXirTypes *types, XrXirType type) {
