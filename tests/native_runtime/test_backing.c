@@ -512,7 +512,7 @@ static void array_random_updates(void) {
     xrt_billing_owner_fail_after(callee.billing, 0);
 
     entropy_byte = 0xd3;
-    OK(xrt_array_update_place(binding, XRT_BACKING_ARRAY_U8, callee.frame, 1, &callee.types, &fill));
+    OK(xrt_array_update_place(binding, XRT_BACKING_ARRAY_U8,&callee.types, &fill));
     CHECK(entropy_calls == 1 && entropy_size == sizeof(initial));
     CHECK(borrow(&caller, 0) == &original->managed && !borrow(&callee, 1));
     CHECK(original->length == sizeof(initial) && original->capacity == capacity);
@@ -523,7 +523,7 @@ static void array_random_updates(void) {
     CHECK(xrt_billing_owner_stats(callee.billing).allocations == callee_before.allocations);
 
     OK(xrt_backing_slot_copy(caller.frame, 2, &original->managed));
-    CHECK(xrt_array_update_place(binding, XRT_BACKING_ARRAY_U8, callee.frame, 1, &callee.types, &fill)
+    CHECK(xrt_array_update_place(binding, XRT_BACKING_ARRAY_U8,&callee.types, &fill)
         == XRT_MANAGED_OOM);
     CHECK(entropy_calls == 1 && borrow(&caller, 0) == &original->managed &&
         borrow(&caller, 2) == &original->managed && !borrow(&callee, 1));
@@ -533,23 +533,23 @@ static void array_random_updates(void) {
 
     XrtPlace other = binding;
     other.slot = 3;
-    BAD(xrt_array_update_place(other, XRT_BACKING_ARRAY_U8, callee.frame, 1, &callee.types, &fill));
+    BAD(xrt_array_update_place(other, XRT_BACKING_ARRAY_U8,&callee.types, &fill));
     XrtArrayUpdate wrong = fill;
     wrong.item.kind = XRT_BACKING_ARRAY_I64;
-    BAD(xrt_array_update_place(other, XRT_BACKING_ARRAY_I64, callee.frame, 1, &callee.types, &wrong));
+    BAD(xrt_array_update_place(other, XRT_BACKING_ARRAY_I64,&callee.types, &wrong));
     CHECK(scalar_at((XrtArrayBacking *)borrow(&caller, 3), XRT_BACKING_ARRAY_I64, 0) == 71);
     wrong = fill;
     wrong.index = 1;
-    BAD(xrt_array_update_place(binding, XRT_BACKING_ARRAY_U8, callee.frame, 1, &callee.types, &wrong));
+    BAD(xrt_array_update_place(binding, XRT_BACKING_ARRAY_U8,&callee.types, &wrong));
     other.slot = 4;
-    OK(xrt_array_update_place(other, XRT_BACKING_ARRAY_U8, callee.frame, 1, &callee.types, &fill));
+    OK(xrt_array_update_place(other, XRT_BACKING_ARRAY_U8,&callee.types, &fill));
     CHECK(entropy_calls == 1 && borrow(&caller, 4) == &empty->managed && !borrow(&callee, 1));
     CHECK(!empty->length && empty->capacity == capacity);
 
     xrt_billing_owner_fail_after(callee.billing, SIZE_MAX);
     callee.audit.allocation_fill = 0xa5;
     entropy_byte = 0x4c;
-    OK(xrt_array_update_place(binding, XRT_BACKING_ARRAY_U8, callee.frame, 1, &callee.types, &fill));
+    OK(xrt_array_update_place(binding, XRT_BACKING_ARRAY_U8,&callee.types, &fill));
     XrtArrayBacking *replacement = (XrtArrayBacking *)borrow(&caller, 0);
     CHECK(replacement && replacement != original && replacement->length == sizeof(initial) &&
         replacement->capacity == capacity && !borrow(&callee, 1));
@@ -571,7 +571,7 @@ static XrtManagedStatus held_push(XrtPlace place, const XrtBackingTypes *types, 
     XrtArrayUpdate update = {XRT_ARRAY_UPDATE_PUSH, 0, {.kind=kind}};
     if (kind == XRT_BACKING_ARRAY_U8) update.item.value.u8 = (uint8_t)bits;
     else memcpy(&update.item.value.i64, &bits, sizeof(bits));
-    return xrt_array_held_update_place(place, kind, place.frame, 1, types, &update);
+    return xrt_array_held_update_place(place, kind,types, &update);
 }
 static void held_scalar_growth(void) {
     size_t full_bytes = 0;
@@ -1347,7 +1347,7 @@ int main(void) {
     array_displays();
     array_place_updates();
     array_place_guards();
-    array_place_tokens();
+    array_place_update_domain();
     map_place_updates();
     map_local_edits();
     map_place_guards();

@@ -1576,7 +1576,7 @@ static void state_literals_across_native_roots(void) {
 
 static void checked_directory_name_append(XrtManagedRoot *root, XrtBillingOwner *billing,
     const XrtBackingTypes *backings) {
-    enum { NAMES, WORKSPACE, NAME, SLOT_COUNT };
+    enum { NAMES, NAME, SLOT_COUNT };
     XrtManagedFrame *frame = NULL;
     managed_require(xrt_managed_frame_enter(root, SLOT_COUNT, &frame));
     managed_require(SLOT_INTO(frame, NAMES, xrt_native_array_empty_checked(XRT_BACKING_ARRAY_STRING, &slot_out)));
@@ -1589,23 +1589,20 @@ static void checked_directory_name_append(XrtManagedRoot *root, XrtBillingOwner 
         .item={.kind=XRT_BACKING_ARRAY_STRING,.value.string=(XrtStringBacking *)borrowed_name}};
     XrtBillingStats bill = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 0);
-    CHECK(xrt_native_array_update_place_checked(binding, XRT_BACKING_ARRAY_STRING, frame, WORKSPACE, &push) ==
+    CHECK(xrt_native_array_update_place_checked(binding, XRT_BACKING_ARRAY_STRING, &push) ==
         XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
-    XrtManagedHeader *same = NULL, *workspace = NULL;
+    XrtManagedHeader *same = NULL;
     managed_require(xrt_managed_slot_borrow(frame, NAMES, &same));
-    managed_require(xrt_managed_slot_borrow(frame, WORKSPACE, &workspace));
-    CHECK(same == before && !workspace && !((const XrtArrayBacking *)same)->length);
+    CHECK(same == before && !((const XrtArrayBacking *)same)->length);
     CHECK(xrt_billing_owner_stats(billing).bytes == bill.bytes);
-    managed_require(xrt_native_array_update_place_checked(binding, XRT_BACKING_ARRAY_STRING, frame, WORKSPACE, &push));
+    managed_require(xrt_native_array_update_place_checked(binding, XRT_BACKING_ARRAY_STRING, &push));
     XrtManagedHeader *array = NULL;
     managed_require(xrt_managed_slot_borrow(frame, NAMES, &array));
     CHECK(((const XrtArrayBacking *)array)->length == 1);
     XrtArrayItem item = {0};
     xrt_native_array_get(array, XRT_BACKING_ARRAY_STRING, 0, &item, 1);
     CHECK((XrtManagedHeader *)item.value.string == borrowed_name);
-    managed_require(xrt_managed_slot_borrow(frame, WORKSPACE, &workspace));
-    CHECK(!workspace);
     managed_require(xrt_managed_frame_leave(root, frame));
 }
 

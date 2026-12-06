@@ -55,7 +55,7 @@ XR_FUNCDEF XrtManagedStatus xrt_class_array_field_replace(const XrtClassFieldAcc
     return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push(const XrtClassFieldAccess *access,
-    XrtManagedFrame *frame, size_t workspace, const XrtBackingTypes *types, int64_t item) {
+    const XrtBackingTypes *types, int64_t item) {
     XrtExternalOwner field;
     XrtBackingArrayKind kind;
     XrtManagedStatus status = xrt_class_array_binding(access,&field,&kind);
@@ -67,11 +67,11 @@ XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push(const XrtClassFieldAccess
         update.item.value.u8 = (uint8_t)item;
     } else update.item.value.i64 = item;
     return xrt_array_update_place((XrtPlace){.external=&field,.nulls=XRT_PLACE_NONNULL},
-        kind, frame, workspace, types, &update);
+        kind, types, &update);
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push_string(const XrtClassFieldAccess *access,
-    XrtManagedFrame *frame, size_t workspace, const XrtBackingTypes *types, const XrtStringBacking *item) {
+    const XrtBackingTypes *types, const XrtStringBacking *item) {
     XrtExternalOwner field;
     XrtBackingArrayKind kind;
     XrtManagedStatus status = xrt_class_array_binding(access, &field, &kind);
@@ -82,5 +82,5 @@ XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push_string(const XrtClassFiel
         .operation=XRT_ARRAY_UPDATE_PUSH, .item={.kind=kind,.value.string=(XrtStringBacking *)item}
     };
     return xrt_array_update_place((XrtPlace){.external=&field,.nulls=XRT_PLACE_NONNULL},
-        kind, frame, workspace, types, &update);
+        kind, types, &update);
 }

@@ -443,15 +443,15 @@ static void family_borrows(void) {
     XrtExternalOwner external; OK(xrt_module_external_owner(references[0],0,&external));
     XrtPlace binding={.external=&external,.nulls=XRT_PLACE_NONNULL};
     XrtBillingStats before=xrt_billing_owner_stats(billing); xrt_billing_owner_fail_after(billing,0);
-    OK(xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,frame,6,&setup,&update));
+    OK(xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,&setup,&update));
     CHECK(atomic_load(&array->managed.references)==1 && xrt_billing_owner_stats(billing).allocations==before.allocations);
     XrtManagedHeader *snapshot = NULL; OK(xrt_module_copy(references[0],&snapshot));
     CHECK(atomic_load(&array->managed.references) == 2);
     update.item.value.i64 = 99;
-    CHECK(xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,frame,6,&setup,&update)==XRT_MANAGED_OOM);
+    CHECK(xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,&setup,&update)==XRT_MANAGED_OOM);
     OK(xrt_module_borrow(references[0],&payload)); CHECK(*(XrtManagedHeader *const *)payload==&array->managed);
     CHECK(empty_slot(frame,6)); xrt_billing_owner_fail_after(billing,SIZE_MAX);
-    OK(xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,frame,6,&setup,&update));
+    OK(xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,&setup,&update));
     OK(xrt_module_borrow(references[0],&payload)); CHECK(*(XrtManagedHeader *const *)payload!=&array->managed);
     CHECK(empty_slot(frame,6));
     xrt_managed_drop(snapshot);
@@ -483,16 +483,16 @@ static void array_state_guards(void) {
         XrtExternalOwner external; OK(xrt_module_external_owner(published.reference,0,&external));
         XrtPlace binding={.external=&external,.nulls=XRT_PLACE_NONNULL};
         XrtArrayUpdate update={XRT_ARRAY_UPDATE_SET,0,{.kind=XRT_BACKING_ARRAY_I64,.value.i64=42}};
-        BAD(xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,frame,1,&setup,&update));
+        BAD(xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,&setup,&update));
         if (mutable) {
             XrtModuleRef *initial=NULL; OK(xrt_module_construct(state,0,&array,&initial));
-            BAD(xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,frame,1,&setup,&update));
+            BAD(xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,&setup,&update));
             OK(xrt_module_publish(initial));
         } else OK(xrt_module_initialize(state,0,&array));
         OK(xrt_managed_slot_drop(frame,0)); OK(xrt_module_ready(state,0));
         const XrtManagedHeader *read=NULL; OK(xrt_place_borrow(binding,&read)); CHECK(read==array);
         xrt_billing_owner_fail_after(billing,0);
-        XrtManagedStatus status=xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,frame,1,&setup,&update);
+        XrtManagedStatus status=xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,&setup,&update);
         CHECK(status==(mutable ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT));
         uint64_t bits=0; OK(xrt_array_backing_read_bits((const XrtArrayBacking *)array,XRT_BACKING_ARRAY_I64,0,&bits));
         CHECK(bits==(mutable ? 42u : 7u) && empty_slot(frame,1));
@@ -773,8 +773,8 @@ static void immortal_constraints(void) {
          * write, and the first write through the copy makes a counted Array. */
         XrtArrayUpdate update = {.operation=XRT_ARRAY_UPDATE_SET, .index=0,
             .item={.kind=XRT_BACKING_ARRAY_I64, .value.i64=99}};
-        BAD(xrt_array_update_place(frozen, XRT_BACKING_ARRAY_I64, frame, 4, &setup, &update));
-        OK(xrt_array_update_place(local, XRT_BACKING_ARRAY_I64, frame, 4, &setup, &update));
+        BAD(xrt_array_update_place(frozen, XRT_BACKING_ARRAY_I64,&setup, &update));
+        OK(xrt_array_update_place(local, XRT_BACKING_ARRAY_I64,&setup, &update));
         XrtManagedHeader *written = borrow(frame, 3);
         uint64_t before = 0, after = 0;
         OK(xrt_array_backing_read_bits((const XrtArrayBacking *)values, XRT_BACKING_ARRAY_I64, 0, &before));

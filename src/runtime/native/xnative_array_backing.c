@@ -246,35 +246,36 @@ static XrtManagedStatus inline_class_append_try(XrtManagedHeader *owner, void *c
     return XRT_MANAGED_OK;
 }
 
-static XrtManagedStatus inline_class_append_create(const XrtPlaceReplacement *replacement,
-    XrtManagedOps *ops, const InlineClassAppend *edit) {
+static XrtManagedStatus inline_class_append_create(XrtManagedOps *ops, const InlineClassAppend *edit,
+    XrtManagedHeader **empty) {
     const XrtRuntimeTypeSpec *layout = edit->layout;
     const XrtArrayBacking *source = edit->source;
     size_t length = source->length + 1, capacity = 0;
     XrtManagedStatus status = xrt_array_backing_growth_capacity(layout->fixed_size,
         source->capacity, length, layout->stride, &capacity);
     if (status != XRT_MANAGED_OK) return status;
-    XrtManagedHeader *pending = NULL;
-    status = xrt_managed_slot_reserved_prepare(replacement, ops,
-        array_bytes(layout->fixed_size, layout->stride, capacity), &pending);
+    XrtManagedPending pending = {0};
+    status = xrt_managed_prepare(ops, array_bytes(layout->fixed_size, layout->stride, capacity), &pending);
     if (status != XRT_MANAGED_OK) return status;
 
-    XrtArrayBacking *array = (XrtArrayBacking *)pending;
+    XrtArrayBacking *array = (XrtArrayBacking *)pending.value;
     XR_CHECK(array->capacity == capacity, "the checked tail extent fixes inline Array capacity");
     const unsigned char *input = (const unsigned char *)source + layout->fixed_size;
     unsigned char *output = (unsigned char *)array + layout->fixed_size;
-    for (size_t row = 0; row < length; ++row) {
+    for (size_t row = 0; row < length && status == XRT_MANAGED_OK; ++row) {
         size_t offset = row * layout->stride;
         const void *element = row < source->length ? input + offset : (const void *)&edit->item;
         status = xrt_value_copy_empty(layout->code.context, element, output + offset);
-        if (status != XRT_MANAGED_OK) return status;
-        array->length = row + 1;
+        if (status == XRT_MANAGED_OK) array->length = row + 1;
     }
-    return xrt_managed_slot_reserved_commit(replacement);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending, empty);
+    /* Abort retires the rows this call copied. */
+    if (status != XRT_MANAGED_OK) xrt_managed_abort(&pending);
+    return status;
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace binding,
-    size_t temporary, XrtManagedOps *ops, const XrtValuePlan *element, XrtManagedHeader *item) {
+    XrtManagedOps *ops, const XrtValuePlan *element, XrtManagedHeader *item) {
     if (!binding.frame || binding.external || binding.nulls != XRT_PLACE_NONNULL)
         return XRT_MANAGED_ARGUMENT;
     const XrtRuntimeTypeSpec *layout = NULL;
@@ -283,17 +284,17 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace bindi
     if (layout->code.context != element || layout->stride != sizeof(item) ||
         !xrt_class_backing_assignable(item, element)) return XRT_MANAGED_ARGUMENT;
 
-    XrtPlaceReplacement replacement = {0};
-    status = xrt_place_replacement_begin(binding, binding.frame, temporary, &replacement);
+    XrtPlaceUpdate place = {0};
+    status = xrt_place_update_begin(binding, &place);
     if (status != XRT_MANAGED_OK) return status;
     InlineClassAppend edit = {.layout=layout, .item=item};
-    status = xrt_managed_slot_reserved_apply(&replacement, inline_class_append_try, &edit);
+    status = inline_class_append_try(xrt_place_update_owner(&place), &edit);
     if (status == XRT_MANAGED_OK && !edit.applied) {
-        status = inline_class_append_create(&replacement, ops, &edit);
-        if (status == XRT_MANAGED_OK) status = xrt_place_replacement_publish(&replacement);
+        XrtManagedHeader *made = NULL;
+        status = inline_class_append_create(ops, &edit, &made);
+        if (status == XRT_MANAGED_OK) xrt_place_update_publish(&place, made);
     }
-    XR_CHECK(xrt_place_replacement_end(&replacement) == XRT_MANAGED_OK,
-        "every inline Class append releases its real domains after cleanup");
+    xrt_place_update_end(&place);
     return status;
 }
 

@@ -171,11 +171,9 @@ static void c_held_runtime(LirC *c, uint32_t held, XrLirType element, const char
     c_held_flush(c, held);
     if (home->landing)
         c_format(c, "    xrt_native_array_held_update_place((XrtPlace){.frame=xrl_result.frame, .slot=xrl_result.first_owner, "
-            ".nulls=XRT_PLACE_NONNULL}, %s, xrl_result.frame, xrl_result.temporary_first_owner, &(XrtArrayUpdate){%s, ",
-            c_array_kind(element), operation);
+            ".nulls=XRT_PLACE_NONNULL}, %s, &(XrtArrayUpdate){%s, ", c_array_kind(element), operation);
     else c_format(c, "    xrt_native_array_held_update_place((XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}, "
-        "%s, xrl_frame, %zu, &(XrtArrayUpdate){%s, ", home->first_owner, c_array_kind(element),
-        home->temporary_first_owner, operation);
+        "%s, &(XrtArrayUpdate){%s, ", home->first_owner, c_array_kind(element), operation);
 }
 /* A write that cannot complete in place goes through the runtime update,
  * which leaves the owner unshared. */

@@ -106,13 +106,6 @@ static void c_array_adopt_end(LirC *c, uint32_t value, uint32_t source) {
         c->binding_prepare_deferred = false;
     }
 }
-static const XrLirHomeWorkspace *c_array_workspace(LirC *c) {
-    for (size_t i=0;i<c->homes->workspace_count;++i) {
-        const XrLirHomeWorkspace *workspace=&c->homes->workspaces[i];
-        if (workspace->block==c->block && workspace->instruction==c->instruction) return workspace;
-    }
-    c_error(c,XR_LIR_C_INVALID_LIR,"Array mutation has no common pending workspace"); return NULL;
-}
 static void c_array_item(LirC *c, XrLirType element, uint32_t operand) {
     const char *kind = c_array_kind(element);
     if (!kind) {
@@ -162,19 +155,13 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
         return;
     }
     if (shape->operation == XR_LIR_ARRAY_OP_PUSH) {
-        const XrLirHomeWorkspace *workspace = c_array_workspace(c);
-        if (!workspace) return;
         const XrLirHomeBinding *binding = &c->homes->bindings[v->operands[0]];
-        XR_CHECK(binding->kind == XR_LIR_HOME_BINDING_LOCAL && workspace->type == binding->type &&
-            workspace->kind == XR_LIR_HOME_WORKSPACE_VALUE &&
-            workspace->first_owner < c->homes->frame.slot_count &&
-            binding->first_owner < c->homes->frame.slot_count &&
-            workspace->first_owner != binding->first_owner,
-            "verified local Class Array append has an exact distinct pending home");
+        XR_CHECK(binding->kind == XR_LIR_HOME_BINDING_LOCAL &&
+            binding->first_owner < c->homes->frame.slot_count,
+            "verified local Class Array append names a local binding");
         c_text(c, "    xrt_native_array_inline_class_append(");
         c_value(c, v->operands[0]);
-        c_format(c, ", %zu, &xrl_value_image, UINT32_C(%" PRIu32 "), (XrtManagedHeader *)",
-            workspace->first_owner, binding->type);
+        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), (XrtManagedHeader *)", binding->type);
         c_value(c, v->operands[1]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         return;
@@ -306,29 +293,25 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         c_values_publish_leaf(c,v->result,source);
         return;
     case XR_LIR_ARRAY_OP_RANDOM_BYTES: {
-        const XrLirHomeWorkspace *workspace = c_array_workspace(c);
-        if (!workspace) return;
         const XrLirHomeBinding *binding = &c->homes->bindings[v->operands[0]];
-        if (element != XR_LIR_U8 || !binding->type || workspace->type != binding->type ||
-            workspace->value != v->operands[0]) {
-            c_error(c, XR_LIR_C_INVALID_LIR, "random byte fill lost its exact Array reference and workspace");
+        if (element != XR_LIR_U8 || !binding->type) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "random byte fill lost its exact Array reference");
             return;
         }
         c_text(c, "    xrt_native_array_update_place(");
         c_value(c, v->operands[0]);
-        c_format(c, ", XRT_BACKING_ARRAY_U8, xrl_frame, %zu, "
+        c_format(c, ", XRT_BACKING_ARRAY_U8, "
             "&(XrtArrayUpdate){.operation=XRT_ARRAY_UPDATE_RANDOM_BYTES,.item={.kind=XRT_BACKING_ARRAY_U8}}, "
-            "UINT32_C(%" PRIu32 "));\n", workspace->first_owner, source);
+            "UINT32_C(%" PRIu32 "));\n", source);
         return;
     }
     case XR_LIR_ARRAY_OP_SET: case XR_LIR_ARRAY_OP_PUSH: {
-        const XrLirHomeWorkspace *workspace=c_array_workspace(c); if (!workspace) return;
         const XrLirHomeBinding *binding=&c->homes->bindings[v->operands[0]];
-        if (!binding->type || workspace->type!=binding->type) {
-            c_error(c,XR_LIR_C_INVALID_LIR,"Array mutation workspace lost its exact binding type"); return;
+        if (!binding->type) {
+            c_error(c,XR_LIR_C_INVALID_LIR,"Array mutation lost its exact binding type"); return;
         }
         c_text(c,"    xrt_native_array_update_place("); c_value(c,v->operands[0]);
-        c_format(c,", %s, xrl_frame, %zu, &(XrtArrayUpdate){%s, ",kind,workspace->first_owner,
+        c_format(c,", %s, &(XrtArrayUpdate){%s, ",kind,
             shape->operation==XR_LIR_ARRAY_OP_SET ? "XRT_ARRAY_UPDATE_SET" : "XRT_ARRAY_UPDATE_PUSH");
         if (shape->operation==XR_LIR_ARRAY_OP_SET) c_value(c,v->operands[1]); else c_text(c,"0");
         c_text(c,", "); c_array_item(c,element,v->operands[v->operand_count-1]);
@@ -421,12 +404,9 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         return;
     }
     if (v->op == XR_LIR_CHECKED_ARRAY_PUSH) {
-        const XrLirHomeWorkspace *workspace = c_array_workspace(c);
-        if (!workspace) return;
         c_format(c, "    v%" PRIu32 " = xrt_native_array_update_place_checked(", v->result);
         c_value(c, v->operands[0]);
-        c_format(c, ", XRT_BACKING_ARRAY_STRING, xrl_frame, %zu, &(XrtArrayUpdate){XRT_ARRAY_UPDATE_PUSH, 0, ",
-            workspace->first_owner);
+        c_text(c, ", XRT_BACKING_ARRAY_STRING, &(XrtArrayUpdate){XRT_ARRAY_UPDATE_PUSH, 0, ");
         c_array_item(c, XR_LIR_STRING, v->operands[1]);
         c_text(c, "});\n");
         return;

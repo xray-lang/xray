@@ -25,7 +25,7 @@ XR_FUNC XrtManagedStatus xrt_class_array_binding(const XrtClassFieldAccess *, Xr
 XR_FUNC XrtManagedStatus xrt_class_array_field_copy(const XrtClassFieldAccess *, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_class_array_field_replace(const XrtClassFieldAccess *, const XrtManagedHeader *incoming);
 XR_FUNC XrtManagedStatus xrt_class_array_field_push(const XrtClassFieldAccess *,
-    XrtManagedFrame *, size_t workspace, const XrtBackingTypes *, int64_t item);
+    const XrtBackingTypes *, int64_t item);
 XR_FUNC XrtManagedStatus xrt_class_array_field_push_string(const XrtClassFieldAccess *,
-    XrtManagedFrame *, size_t workspace, const XrtBackingTypes *, const XrtStringBacking *item);
+    const XrtBackingTypes *, const XrtStringBacking *item);
 #endif // XNATIVE_CLASS_ARRAY_H

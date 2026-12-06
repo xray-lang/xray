@@ -88,10 +88,6 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
     bool read = v->op == XR_LIR_CLASS_FIELD;
     bool push = v->op == XR_LIR_CLASS_ARRAY_PUSH;
     const XrLirValueHome *object = &c->homes->values[v->operands[0]];
-    const XrLirHomeWorkspace *workspace = push ? c_array_workspace(c) : NULL;
-    if (push && !workspace) return;
-    XR_CHECK(!push || (workspace->kind == XR_LIR_HOME_WORKSPACE_CLASS_ARRAY_PUSH && workspace->value == v->operands[0]),
-        "verified Class Array push has its own concrete replacement slot");
     if (read || push) c_values_ensure(c,source);
     const char *operation = "replace";
     if (read) operation = "copy";
@@ -102,7 +98,6 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
     c_format(c, "xrt_native_class_array_field_%s(&(XrtNativeClassField){", operation);
     c_value(c,v->operands[0]);
     c_format(c,", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64 ")}", object->type, v->bits);
-    if (push) c_format(c,", xrl_frame, %zu", workspace->first_owner);
     if (!read) {
         c_text(c, string_item ? ", (const XrtStringBacking *)" : ", ");
         c_value(c, v->operands[1]);

@@ -53,8 +53,8 @@ XR_FUNC bool xrt_array_backing_inline_matches(const XrtManagedHeader *, const Xr
 XR_FUNC XrtManagedStatus xrt_array_backing_inline_at(const XrtArrayBacking *,
     const XrtValuePlan *element, int64_t index, const void **empty_borrow);
 /* Appends a borrowed Class to a local slot using its verified inline Array
- * producer and a distinct empty slot in the same frame. */
-XR_FUNC XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace, size_t temporary,
+ * producer. */
+XR_FUNC XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace,
     XrtManagedOps *, const XrtValuePlan *element, XrtManagedHeader *item);
 XR_FUNC XrtManagedStatus xrt_array_backing_growth_capacity(size_t prefix, size_t current,
     size_t required, size_t stride, size_t *output);

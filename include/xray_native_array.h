@@ -94,7 +94,7 @@ XRAY_API XrtManagedStatus xrt_native_array_empty_checked(XrtBackingArrayKind kin
 XRAY_API XrtManagedStatus xrt_native_array_inline_empty_checked(const XrtValueImage *, uint32_t type,
     XrtManagedHeader **empty);
 /* Append through a verified local binding in the active execution frame. */
-XRAY_API void xrt_native_array_inline_class_append(XrtPlace, size_t temporary,
+XRAY_API void xrt_native_array_inline_class_append(XrtPlace,
     const XrtValueImage *, uint32_t type, XrtManagedHeader *item, uint32_t source_id);
 XRAY_API const void *xrt_native_array_inline_at(const XrtManagedHeader *, const XrtValueImage *,
     uint32_t type, int64_t index, uint32_t source_id);
@@ -125,19 +125,19 @@ XRAY_API XrtManagedHeader *xrt_native_array_display(const XrtManagedHeader *, Xr
     uint32_t source_id);
 /* binding_kind is supplied independently by the binding's exact descriptor.
  * Its REPLACE guard proves readiness and the caller's existing authority.
- * The workspace is distinct and true-empty; no source retain forces COW. */
+ * No source retain forces COW. */
 XRAY_API void xrt_native_array_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
-    XrtManagedFrame *, size_t workspace, const XrtArrayUpdate *, uint32_t source_id);
+    const XrtArrayUpdate *, uint32_t source_id);
 /* Checked generated code receives the operation status before leaving an
- * active cleanup scope. The Frame and its binding belong to the active root. */
+ * active cleanup scope. The binding is a Frame slot of the active root. */
 XRAY_API XrtManagedStatus xrt_native_array_update_place_checked(XrtPlace, XrtBackingArrayKind binding_kind,
-    XrtManagedFrame *, size_t workspace, const XrtArrayUpdate *);
+    const XrtArrayUpdate *);
 /* Generated code completes a held write here when the owner is shared, the
  * index is out of bounds or a push needs capacity, and makes the owner of a
  * loop that writes on every iteration unshared before it starts. The held view's length was
  * written back first; the backing may move, so the caller reloads its view. */
 XRAY_API void xrt_native_array_held_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
-    XrtManagedFrame *, size_t workspace, const XrtArrayUpdate *, uint32_t source_id);
+    const XrtArrayUpdate *, uint32_t source_id);
 #ifdef __cplusplus
 }
 #endif

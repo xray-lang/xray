@@ -395,7 +395,7 @@ XRAY_API XrtManagedHeader *xrt_native_array_inline_create(const XrtValueImage *i
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
     return made;
 }
-XRAY_API void xrt_native_array_inline_class_append(XrtPlace place, size_t temporary,
+XRAY_API void xrt_native_array_inline_class_append(XrtPlace place,
     const XrtValueImage *image, uint32_t type, XrtManagedHeader *item, uint32_t source) {
     XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_current(source));
     XRT_PROVEN(root && xrt_managed_frame_root(place.frame) == root, "a place belongs to the active root");
@@ -403,7 +403,7 @@ XRAY_API void xrt_native_array_inline_class_append(XrtPlace place, size_t tempor
     XrtExec *exec = xrt_exec_current();
     XrtBoundInlineArray binding = native_inline_array(exec, image, type, source);
     xrt_exec_bridge(exec);
-    XrtManagedStatus status = xrt_array_backing_inline_class_append(place, temporary,
+    XrtManagedStatus status = xrt_array_backing_inline_class_append(place,
         binding.ops, binding.element, item);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
@@ -912,21 +912,21 @@ XRAY_API void xrt_native_class_array_field_replace(const XrtNativeClassField *fi
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
 XRAY_API void xrt_native_class_array_field_push(const XrtNativeClassField *field,
-    XrtManagedFrame *frame, size_t workspace, int64_t item, uint32_t source) {
+    int64_t item, uint32_t source) {
     XrtClassFieldAccess access=native_class_field(field,source);
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source),&types);
     if (status == XRT_MANAGED_OK)
-        status = xrt_class_array_field_push(&access,frame,workspace,types,item);
+        status = xrt_class_array_field_push(&access,types,item);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
 XRAY_API void xrt_native_class_array_field_push_string(const XrtNativeClassField *field,
-    XrtManagedFrame *frame, size_t workspace, const XrtStringBacking *item, uint32_t source) {
+    const XrtStringBacking *item, uint32_t source) {
     XrtClassFieldAccess access = native_class_field(field, source);
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source), &types);
     if (status == XRT_MANAGED_OK)
-        status = xrt_class_array_field_push_string(&access, frame, workspace, types, item);
+        status = xrt_class_array_field_push_string(&access, types, item);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 static NativeEnvironmentType *find_environment_type(NativeEnvironmentType *type, const XrtValuePlan *plan) {
@@ -1416,31 +1416,30 @@ XRAY_API XrtManagedHeader *xrt_native_array_display(const XrtManagedHeader *arra
     return made;
 }
 static XrtManagedStatus native_array_update_place(XrtValueRoot *owner, XrtPlace binding,
-    XrtBackingArrayKind kind, XrtManagedFrame *frame, size_t workspace, const XrtArrayUpdate *update) {
+    XrtBackingArrayKind kind, const XrtArrayUpdate *update) {
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(owner, &types);
-    return status == XRT_MANAGED_OK ? xrt_array_update_place(binding, kind, frame, workspace, types, update) : status;
+    return status == XRT_MANAGED_OK ? xrt_array_update_place(binding, kind, types, update) : status;
 }
 
 XRAY_API void xrt_native_array_update_place(XrtPlace binding, XrtBackingArrayKind kind,
-    XrtManagedFrame *frame, size_t workspace, const XrtArrayUpdate *update, uint32_t source_id) {
-    XrtManagedStatus status = native_array_update_place(xrt_value_root_current(source_id), binding, kind,
-        frame, workspace, update);
+    const XrtArrayUpdate *update, uint32_t source_id) {
+    XrtManagedStatus status = native_array_update_place(xrt_value_root_current(source_id), binding, kind, update);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 
 XRAY_API XrtManagedStatus xrt_native_array_update_place_checked(XrtPlace binding, XrtBackingArrayKind kind,
-    XrtManagedFrame *frame, size_t workspace, const XrtArrayUpdate *update) {
+    const XrtArrayUpdate *update) {
     XrtValueRoot *owner = native_array_execution();
-    if (!owner || binding.frame != frame || binding.external ||
-        xrt_managed_frame_root(frame) != xrt_native_values_existing_root(owner)) return XRT_MANAGED_ARGUMENT;
-    return native_array_update_place(owner, binding, kind, frame, workspace, update);
+    if (!owner || !binding.frame || binding.external ||
+        xrt_managed_frame_root(binding.frame) != xrt_native_values_existing_root(owner)) return XRT_MANAGED_ARGUMENT;
+    return native_array_update_place(owner, binding, kind, update);
 }
 XRAY_API void xrt_native_array_held_update_place(XrtPlace binding, XrtBackingArrayKind kind,
-    XrtManagedFrame *frame, size_t workspace, const XrtArrayUpdate *update, uint32_t source_id) {
+    const XrtArrayUpdate *update, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
-    if (status == XRT_MANAGED_OK) status = xrt_array_held_update_place(binding, kind, frame, workspace, types, update);
+    if (status == XRT_MANAGED_OK) status = xrt_array_held_update_place(binding, kind, types, update);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 

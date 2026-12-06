@@ -34,18 +34,17 @@ XR_FUNC XrtManagedStatus xrt_array_backing_update_create(
  * binding_kind comes from that binding's exact payload descriptor,
  * independently of the RHS item. A mismatch rejects before payload access.
  * This is not validation of arbitrary headers or a grant of mutation rights.
- * The caller keeps types and all RHS borrows live. The candidate is a distinct
- * true-empty workspace in an active stable frame. No extra binding reference
- * is acquired; failure preserves the binding and empties this workspace.
- * Both in-place retirement and allocating replacement retain the actual
- * domains through callbacks. The caller may fail nonlocally only after return. */
+ * The caller keeps types and all RHS borrows live. A replacement is built in
+ * this call's own pending allocation. No extra binding reference is acquired;
+ * failure preserves the binding. Both in-place retirement and allocating
+ * replacement hold the binding's actual domain until return. */
 XR_FUNC XrtManagedStatus xrt_array_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
-    XrtManagedFrame *, size_t temporary, const XrtBackingTypes *, const XrtArrayUpdate *);
+    const XrtBackingTypes *, const XrtArrayUpdate *);
 /* The same update for a held Array of fixed scalar elements. A push into a
  * full unique backing grows it in place, so the allocation may move: the
  * caller holds no other borrow of it and reloads its view afterwards. */
 XR_FUNC XrtManagedStatus xrt_array_held_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
-    XrtManagedFrame *, size_t temporary, const XrtBackingTypes *, const XrtArrayUpdate *);
+    const XrtBackingTypes *, const XrtArrayUpdate *);
 
 /* Scalar results are copied. A String result is only a synchronous borrow of
  * its source tail owner; an independent binding must retain it explicitly.
