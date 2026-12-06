@@ -233,6 +233,11 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 good = lower_receive_type(c, dependency);
                 continue;
             }
+            if (node->kind == XR_XIR_TYPE_NULLABLE && xr_xir_nested_i64_array_element(c->source->types, dependency)) {
+                c->arrays = true;
+                good = lower_receive_type(c, dependency);
+                continue;
+            }
             const XrXirTypeNode *child = xr_xir_type_node(c->source->types, dependency);
             if (!child || xr_lir_channel_endpoint(lower_type(c, dependency))) continue;
             /* Class fields have a narrower storage contract than local and module values. */
@@ -277,7 +282,8 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             XrLirType array_element = element == XR_LIR_ARRAY ? lower_array_element(c, node->element) : XR_LIR_TYPE_INVALID;
             XrLirType *output = &c->constructed_types[(uint32_t)frame->type - XR_XIR_CONSTRUCTED_TYPE_BASE];
             if (inline_element || array_element == XR_LIR_I1 || array_element == XR_LIR_U8 || array_element == XR_LIR_I64 ||
-                array_element == XR_LIR_STRING || array_element == XR_LIR_F64)
+                array_element == XR_LIR_STRING || array_element == XR_LIR_F64 ||
+                xr_lir_array_inner_element(c->module, array_element))
                 good = lower_build(c, xr_lir_nullable_array_type(c->module, array_element, output));
             else if (!element || element == XR_LIR_ARRAY) good = lower_unsupported(c, "Nullable payload has no inline POD layout");
             else good = lower_build(c, xr_lir_nullable_type(c->module, element, output));

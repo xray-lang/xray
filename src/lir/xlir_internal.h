@@ -408,6 +408,7 @@ static inline bool xr_lir_invoke_array_owner_element(const XrLirModule *m, XrLir
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, element);
     return element == XR_LIR_I1 || element == XR_LIR_I64 || element == XR_LIR_F64 ||
         element == XR_LIR_STRING || xr_lir_json_scalar_type(m, element) ||
+        (xr_lir_array_inner_element(m, element) && xr_lir_inline_array_ordinal(m, element)) ||
         (row && row->shape.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_array_aggregate_element(m, element));
 }
 static inline bool xr_lir_invoke_nominal_payload_type(const XrLirModule *m, XrLirType type) {

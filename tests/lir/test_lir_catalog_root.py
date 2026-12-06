@@ -1110,6 +1110,13 @@ def run_json_materialized_record_array_controls(args, work):
                           "materialized_record_array_reader", path=True)
 
 
+def run_json_materialized_nested_array_controls(args, work):
+    fixture = "public_materialized_nested_array"
+    run_public_json_document(args, work / "public-json-materialized-nested-array", fixture)
+    run_cold_generic_json(args, work / "cold-json-materialized-nested-array", fixture,
+                          "materialized_nested_array_reader", path=True)
+
+
 def run_json_generic_nullable_materialized_controls(args, work):
     fixture = "public_generic_nullable_materialized"
     run_public_json_document(args, work / "public-json-generic-nullable-materialized", fixture)
@@ -1598,6 +1605,7 @@ def main():
         "json_generic_optional_record_materialized": run_json_generic_optional_record_materialized,
         "json_nullable_nominal_invoke": run_json_nullable_nominal_invoke_controls,
         "json_materialized_record_array": run_json_materialized_record_array_controls,
+        "json_materialized_nested_array": run_json_materialized_nested_array_controls,
         "json_generic_object_targets": run_json_generic_object_target_controls,
         "json_write": run_json_write_controls,
         "json_encode": run_json_encode_controls,

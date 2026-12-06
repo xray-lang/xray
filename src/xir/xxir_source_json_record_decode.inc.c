@@ -241,7 +241,8 @@ static bool source_json_schema_decoding(const XrXirTypes *types, XrXirType type)
     XrXirType element = xr_xir_array_element(types, type);
     return xr_xir_type_is_struct(types, type) || xr_xir_type_is_class(types, type) || xr_xir_type_is_nullable(types, type) ||
         source_json_typed_map_element(types, type) != XR_XIR_UNIT ||
-        source_json_typed_array_element(element) || xr_xir_type_is_struct(types, element);
+        source_json_typed_array_element(element) || xr_xir_type_is_struct(types, element) ||
+        xr_xir_nested_i64_array_element(types, type);
 }
 
 static bool source_json_decode_array_input(SourceContext *ctx, SourceJsonDecodeRecord *decode,
@@ -258,9 +259,9 @@ static bool source_json_decode_array_input(SourceContext *ctx, SourceJsonDecodeR
 /* Publish the array only after every input element has matched. The shared
  * decode failure edge retires the private cell and any constructed elements. */
 static bool source_json_decode_array(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
-    XrXirType type, XrXirType element, SourceValue input, SourceValue *output) {
+    XrXirType type, XrXirType element, SourceValue input, unsigned depth, SourceValue *output) {
     XrXirType cell;
-    SourceValue matches, values, seed, store, place, zero, length;
+    SourceValue values, seed, store, place, zero, length;
     XrHirCollectionInput literal = {.kind=XR_HIR_COLLECTION_ARRAY,.expected=type,.has_expected=true};
     SourceCounter counter;
     if (!source_json_decode_array_input(ctx, decode, input, &values) || !source_cell_type(ctx, type, &cell) ||
@@ -270,13 +271,10 @@ static bool source_json_decode_array(SourceContext *ctx, AstNode *node, SourceJs
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &zero) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_LEN,.type=XR_XIR_I64,.args={values.id}}, &length) ||
         !source_counter_open(ctx, zero, length, false, &counter)) return false;
-    const XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, element);
     SourceValue item, value;
     return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=XR_XIR_JSON_VALUE,
             .args={values.id,counter.index.id}}, &item) &&
-        source_json_test_arm(ctx, item, arm, &matches) && source_json_decode_test(ctx, matches, decode) &&
-        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ENUM_GET,.type=element,
-            .args={item.id},.immediate=arm}, &value) &&
+        source_json_decode_value(ctx, node, decode, element, item, depth, &value, NULL) &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_PUSH,.type=XR_XIR_UNIT,
             .args={place.id,value.id}}, NULL) &&
         source_counter_close(ctx, &counter) &&
@@ -396,7 +394,9 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
     }
     element = xr_xir_array_element(&ctx->types, type);
     if (source_json_typed_array_element(element))
-        return source_json_decode_array(ctx, node, decode, type, element, input, output);
+        return source_json_decode_array(ctx, node, decode, type, element, input, depth, output);
+    if (xr_xir_nested_i64_array_element(&ctx->types, type))
+        return source_json_decode_array(ctx, node, decode, type, element, input, depth - 1, output);
     if (decode->record_array && type == decode->record_array) {
         /* This transaction owns the root array. Nested arrays cannot publish
          * their record defaults ahead of its remaining elements. */
