@@ -1437,6 +1437,14 @@ XRAY_API void xrt_native_array_reserve(XrtManagedFrame *frame, size_t slot, cons
     if (status == XRT_MANAGED_OK) status = xrt_array_backing_reserve_create(frame,slot,types,kind,array,capacity);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
 }
+XRAY_API void xrt_native_array_append_bytes(XrtManagedFrame *frame, size_t slot,
+    const XrtManagedHeader *prefix, const XrtManagedHeader *suffix, uint32_t source_id) {
+    const XrtBackingTypes *types = NULL;
+    XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_array_backing_append_bytes_create(frame, slot, types, prefix, suffix);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+}
 XRAY_API void xrt_native_array_get(const XrtManagedHeader *array, XrtBackingArrayKind kind,
     int64_t index, XrtArrayItem *output, uint32_t source_id) {
     XrtManagedStatus status=xrt_array_backing_get((const XrtArrayBacking *)array,kind,index,output);
