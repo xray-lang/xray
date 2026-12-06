@@ -308,6 +308,34 @@ static void array_reserve_preserves_snapshots(void) {
     CHECK(capacity == 4 && xr_signed_rc_read(&first->managed.references) == 3);
     fixture_done(&fixture);
 }
+static void byte_append_preserves_snapshots(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX);
+    const uint8_t bytes[] = {0, 255, 3};
+    const uint8_t doubled[] = {0, 255, 3, 0, 255, 3};
+    OK(xrt_array_backing_u8_create(fixture.frame, 0, &fixture.types, bytes, 3, 3));
+    OK(xrt_array_backing_u8_create(fixture.frame, 1, &fixture.types, NULL, 0, 0));
+    const XrtManagedHeader *prefix = borrow(&fixture, 0);
+    const XrtManagedHeader *empty = borrow(&fixture, 1);
+
+    OK(xrt_array_backing_append_bytes_create(fixture.frame, 2, &fixture.types, prefix, empty));
+    CHECK(borrow(&fixture, 2) == prefix);
+    XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
+    xrt_billing_owner_fail_after(fixture.billing, 0);
+    CHECK(xrt_array_backing_append_bytes_create(fixture.frame, 2, &fixture.types, prefix, prefix) ==
+        XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
+    CHECK(borrow(&fixture, 2) == prefix);
+    same_bill(fixture.billing, baseline);
+
+    OK(xrt_array_backing_append_bytes_create(fixture.frame, 2, &fixture.types, prefix, prefix));
+    const XrtArrayBacking *source = (const XrtArrayBacking *)borrow(&fixture, 0);
+    const XrtArrayBacking *result = (const XrtArrayBacking *)borrow(&fixture, 2);
+    CHECK(source != result && source->length == sizeof(bytes) && result->length == sizeof(doubled));
+    CHECK(memcmp(source->elements, bytes, sizeof(bytes)) == 0);
+    CHECK(memcmp(result->elements, doubled, sizeof(doubled)) == 0);
+    fixture_done(&fixture);
+}
 static void construction_failures(void) {
     Fixture fixture;
     fixture_init(&fixture, 16384);
@@ -1438,6 +1466,7 @@ int main(void) {
     inline_array_rows();
     construction_failures();
     array_reserve_preserves_snapshots();
+    byte_append_preserves_snapshots();
     pending_capacity();
     nonlocal_retirement();
     independent_lifetimes();

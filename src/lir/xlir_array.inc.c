@@ -208,6 +208,11 @@ XR_FUNC bool xr_lir_internal_array_intrinsic_valid(const XrLirModule *m, const X
         return entry->parameter_count == 2 && entry->parameters[0] == XR_LIR_ARRAY &&
             entry->parameters[1] == XR_LIR_ARRAY && entry->result == XR_LIR_I1 &&
             element == XR_LIR_U8 && shape->parameter_elements[1] == XR_LIR_U8;
+    case XR_LIR_ARRAY_OP_APPEND_BYTES:
+        return entry->parameter_count == 2 && entry->parameters[0] == XR_LIR_ARRAY &&
+            entry->parameters[1] == XR_LIR_ARRAY && entry->result == XR_LIR_ARRAY &&
+            element == XR_LIR_U8 && shape->parameter_elements[0] == XR_LIR_U8 &&
+            shape->parameter_elements[1] == XR_LIR_U8;
     case XR_LIR_ARRAY_OP_RANDOM_BYTES:
         return entry->parameter_count == 1 && entry->parameters[0] == XR_LIR_ARRAY_REF &&
             element == XR_LIR_U8 && entry->result == XR_LIR_UNIT;
@@ -231,6 +236,7 @@ XR_FUNC XrLirStatus xr_lir_set_array_intrinsic(XrLirModule *m,
     bool inline_array = family == UINT32_MAX;
     uint32_t *operation_id = input->operation == XR_LIR_ARRAY_OP_RANDOM_BYTES ? &m->array_ref_random_bytes :
         input->operation == XR_LIR_ARRAY_OP_TIMING_EQUAL ? &m->array_u8_timing_equal :
+        input->operation == XR_LIR_ARRAY_OP_APPEND_BYTES ? &m->array_u8_append_bytes :
         inline_array ? &m->types[element - XR_LIR_TYPE_COUNT].inline_array_operations[operation] :
         reference ? &m->array_ref_operations[family][(uint32_t)input->operation - XR_LIR_ARRAY_OP_SET] :
         &m->array_operations[family][operation];
@@ -256,11 +262,11 @@ XR_FUNC XrLirStatus xr_lir_array_operation(const XrLirModule *m, XrLirType eleme
     if (!id || !m || m->failure != XR_LIR_OK || !xr_lir_internal_array_element(m, element) ||
         operation < XR_LIR_ARRAY_OP_NEW || (operation > XR_LIR_ARRAY_OP_WITH_CAPACITY &&
             operation != XR_LIR_ARRAY_OP_TIMING_EQUAL && operation != XR_LIR_ARRAY_OP_TASK_FIRST &&
-            operation != XR_LIR_ARRAY_OP_TASK_ALL_I64))
+            operation != XR_LIR_ARRAY_OP_TASK_ALL_I64 && operation != XR_LIR_ARRAY_OP_APPEND_BYTES))
         return XR_LIR_INVALID_ARGUMENT;
-    if (operation == XR_LIR_ARRAY_OP_TIMING_EQUAL) {
+    if (operation == XR_LIR_ARRAY_OP_TIMING_EQUAL || operation == XR_LIR_ARRAY_OP_APPEND_BYTES) {
         if (element != XR_LIR_U8) return XR_LIR_UNSUPPORTED;
-        *id = m->array_u8_timing_equal;
+        *id = operation == XR_LIR_ARRAY_OP_TIMING_EQUAL ? m->array_u8_timing_equal : m->array_u8_append_bytes;
         return *id ? XR_LIR_OK : XR_LIR_UNSUPPORTED;
     }
     uint32_t family = xr_lir_internal_array_family(element);
@@ -332,6 +338,8 @@ static void lir_array_catalog_signature(LirArrayCatalogRow *row, XrLirIntrinsic 
         parameters[1] = element; break;
     case XR_LIR_ARRAY_OP_TIMING_EQUAL:
         arity = 2; parameters[1] = XR_LIR_ARRAY; shapes[1] = element; result = XR_LIR_I1; break;
+    case XR_LIR_ARRAY_OP_APPEND_BYTES:
+        arity = 2; parameters[1] = XR_LIR_ARRAY; shapes[1] = element; result = XR_LIR_ARRAY; break;
     case XR_LIR_ARRAY_OP_RANDOM_BYTES:
         parameters[0] = XR_LIR_ARRAY_REF; break;
     case XR_LIR_ARRAY_OP_REPEAT:
@@ -397,10 +405,10 @@ static XrLirStatus lir_array_catalog(XrLirModule *m, const XrLirRegistry *extra)
     for (uint32_t i = 0; i < catalog; ++i) {
         while (used[next]) ++next;
         used[next] = 1;
-        if (i >= XR_LIR_ARRAY_CATALOG_COUNT - 2) {
+        if (i >= XR_LIR_ARRAY_CATALOG_COUNT - 3) {
             static const XrLirArrayOperation bytes[] = {XR_LIR_ARRAY_OP_COPY_STRING_BYTES,
-                XR_LIR_ARRAY_OP_RANDOM_BYTES, XR_LIR_ARRAY_OP_TIMING_EQUAL};
-            XrLirArrayOperation operation = bytes[i - (XR_LIR_ARRAY_CATALOG_COUNT - 2)];
+                XR_LIR_ARRAY_OP_RANDOM_BYTES, XR_LIR_ARRAY_OP_APPEND_BYTES, XR_LIR_ARRAY_OP_TIMING_EQUAL};
+            XrLirArrayOperation operation = bytes[i - (XR_LIR_ARRAY_CATALOG_COUNT - 3)];
             lir_array_catalog_signature(&parts[i], &entries[count + i], next, XR_LIR_U8, operation, false);
             continue;
         }
