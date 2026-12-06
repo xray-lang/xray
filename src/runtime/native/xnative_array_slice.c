@@ -187,6 +187,13 @@ static XrtManagedStatus mutable_window_span(const XrtMutableWindow *slice,
     const XrtReadonlyWindow window = {slice->owner,slice->start,slice->count};
     return slice_span(&window, kind, bytes);
 }
+XRAY_API XrtManagedStatus xrt_mutable_window_transfer(const XrtInlineValueHome *home,
+    XrtBackingArrayKind kind, const XrtMutableWindow *source) {
+    XrtManagedStatus status = mutable_window_span(source, kind, NULL);
+    if (status != XRT_MANAGED_OK) return status;
+    const XrtMutableWindowBundle bundle = {.value=*source, .hold=source->owner};
+    return slice_publish(home, &bundle);
+}
 XRAY_API XrtManagedStatus xrt_mutable_window_length(const XrtMutableWindow *slice,
     XrtBackingArrayKind kind, int64_t *length) {
     if (!length) return XRT_MANAGED_ARGUMENT;

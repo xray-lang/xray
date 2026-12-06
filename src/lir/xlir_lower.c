@@ -1025,7 +1025,8 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_TUPLE_NEW: case XR_XIR_TUPLE_FIELD: case XR_XIR_SLOT_GROUP_INIT:
         case XR_XIR_CLOCK_NANOS: case XR_XIR_UTC_OFFSET_AT:
         case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW: case XR_XIR_VIEW_LEN:
-        case XR_XIR_VIEW_GET: case XR_XIR_VIEW_SET: case XR_XIR_VIEW_COPY: case XR_XIR_VIEW_END: case XR_XIR_VIEW_CLEANUP:
+        case XR_XIR_VIEW_GET: case XR_XIR_VIEW_SET: case XR_XIR_VIEW_COPY: case XR_XIR_VIEW_END:
+        case XR_XIR_VIEW_CLEANUP: case XR_XIR_VIEW_MOVE:
         case XR_XIR_NULLABLE_NONE: case XR_XIR_NULLABLE_SOME:
         case XR_XIR_NULLABLE_IS_SOME: case XR_XIR_NULLABLE_UNWRAP:
         case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT:

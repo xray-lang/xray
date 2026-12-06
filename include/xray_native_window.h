@@ -77,6 +77,8 @@ XRAY_API XrtManagedStatus xrt_window_range_reborrow(const XrtInlineValueHome *,
 XRAY_API XrtManagedStatus xrt_window_length(const XrtReadonlyWindow *, int64_t *);
 XRAY_API XrtManagedStatus xrt_window_read_bits(const XrtReadonlyWindow *,
     XrtBackingArrayKind, int64_t index, uint64_t *);
+XRAY_API XrtManagedStatus xrt_mutable_window_transfer(const XrtInlineValueHome *, XrtBackingArrayKind,
+    const XrtMutableWindow *);
 XRAY_API XrtManagedStatus xrt_mutable_window_bind(const XrtInlineValueHome *, XrtBackingArrayKind, XrtPlace,
     int64_t start, int64_t limit, uint32_t source_id);
 XRAY_API XrtManagedStatus xrt_mutable_window_length(const XrtMutableWindow *, XrtBackingArrayKind, int64_t *);

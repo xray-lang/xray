@@ -1,0 +1,7 @@
+fn exercise() {
+    var data: Array<u8> = [1, 2, 3]
+    var window: MutSlice<u8> = data[1:2]
+    print(len(window))
+    window[1] = 42
+}
+exercise()

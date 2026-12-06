@@ -252,6 +252,15 @@ static bool lower_view_instruction(LowerFunction *f, uint32_t block, uint32_t in
     if (op->op == XR_XIR_VIEW_CLEANUP) { *handled = true; return lower_view_cleanup(f, block, op); }
     if (!lower_view_local(f, block, index, handled)) return false;
     if (*handled) return true;
+    if (op->op == XR_XIR_VIEW_MOVE) {
+        *handled = true;
+        if (!lower_exclusive_view(c, op->type))
+            return lower_unsupported(c, "move requires an exclusive view");
+        XrLirValue source;
+        return lower_slice_source(f, op->args[0], &source) &&
+            lower_slice_call(f, block, XR_LIR_SLICE_OP_MUT_MOVE, lower_slice_element(c, op->type),
+                &source, 1, &f->values[result]);
+    }
     XrLirValue args[4] = {{0}}; uint32_t count = 1;
     XrLirSliceOperation role; XrLirType element;
     if (op->op == XR_XIR_VIEW_NEW || op->op == XR_XIR_VIEW_REBORROW) {

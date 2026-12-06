@@ -1,0 +1,20 @@
+fn exercise(branch: bool) {
+    var data: Array<u8> = [1, 2, 3]
+    const snapshot = data
+    var first: MutSlice<u8> = data[1:3]
+    if (branch) {
+        var next: MutSlice<u8> = first
+        const last: MutSlice<u8> = (next)
+        last[0] = 42
+        print(last[0])
+        print(data[1])
+        print(snapshot[1])
+        return
+    }
+    first[1] = 73
+    print(first[1])
+    print(data[2])
+    print(snapshot[2])
+}
+exercise(true)
+exercise(false)

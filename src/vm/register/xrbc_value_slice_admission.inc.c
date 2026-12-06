@@ -161,7 +161,8 @@ static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcVa
         return kind==XRT_VALUE_SLICE_U8 && rbc_value_string_destination(module,code,access.result);
     if (access.index==XR_LIR_SLICE_OP_COPY)
         return rbc_value_array(module,code,access.result,true) && rbc_value_kind(module,code,access.result)==array_kind;
-    return access.index==XR_LIR_SLICE_OP_BIND || access.index==XR_LIR_SLICE_OP_BUFFER_NEW ||
+    return access.index==XR_LIR_SLICE_OP_BIND || access.index==XR_LIR_SLICE_OP_MUT_MOVE ||
+        access.index==XR_LIR_SLICE_OP_BUFFER_NEW ||
         (xr_lir_slice_role_ends(access.index) && !access.result);
 }
 

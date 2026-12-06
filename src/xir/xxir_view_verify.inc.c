@@ -48,7 +48,11 @@ static XrXirStatus view_uses(const Graph *graph,const XrXirFunction *function,
     const XrXirTypeNode *input=xr_xir_type_node(types,source);
     const XrXirTypeNode *output=xr_xir_type_node(types,op->type);
     XrXirType element=XR_XIR_UNIT;
-    if (op->op==XR_XIR_VIEW_END) {
+    if (op->op==XR_XIR_VIEW_MOVE) {
+        if (op->immediate || op->targets[0] || op->targets[1] || op->type_arguments[0] || op->type_arguments[1])
+            return XR_XIR_BAD_STRUCTURE;
+        if (!input || input->kind!=XR_XIR_TYPE_MUT_SLICE || op->type!=source) return XR_XIR_BAD_TYPE;
+    } else if (op->op==XR_XIR_VIEW_END) {
         uint32_t flags=0;
         XrXirStatus status=xr_xir_compile_view_type_flags(&context->remaining,types,source,&flags);
         if (status!=XR_XIR_OK) return status;
