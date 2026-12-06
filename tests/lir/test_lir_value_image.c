@@ -660,6 +660,61 @@ static void nullable_i64_map_keeps_its_backing_plan(void) {
     CHECK(owner.audit.final == 1);
 }
 
+static void record_arrays_keep_their_exact_backing(void) {
+    typedef struct Row { XrtManagedHeader *flags, *samples; } Row;
+    const XrLirRecordField fields[] = {
+        {"flags", 5, XR_LIR_ARRAY, 0, XR_LIR_I1},
+        {"samples", 7, XR_LIR_ARRAY, 0, XR_LIR_F64},
+    };
+    const XrLirRecordIdentity identity = {.module="tests.lir.value_image",
+        .module_length=sizeof("tests.lir.value_image")-1,.name="Reading",.name_length=7};
+    XrLirModule *module = NULL;
+    XrLirType record;
+    LIR(xr_lir_module_create(NULL, &module));
+    LIR(xr_lir_record_type(module, &identity, fields, 2, &record));
+    LIR(xr_lir_module_finish(module, NULL));
+    Owner owner;
+    owner_new(&owner, SIZE_MAX);
+    XrLirValueLayouts *layouts = NULL;
+    XrLirValueLayoutKey key = {record, 0, 0};
+    LAYOUT(xr_lir_value_layouts_create(module, &key, 1, owner.billing, &layouts));
+    const XrtValuePlan *plan = NULL;
+    uint32_t id;
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, key, &plan, &id));
+    XrtValuePlanSpec spec;
+    MANAGED(xrt_value_plan_view(plan, &spec));
+    CHECK(spec.size == sizeof(Row) && spec.owned_count == 2 &&
+        spec.owned_offsets[0] == offsetof(Row, flags) && spec.owned_offsets[1] == offsetof(Row, samples));
+
+    XrtBackingTypes backings = {0};
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    MANAGED(xrt_backing_types_init(owner.billing, &backings));
+    MANAGED(xrt_managed_root_new(owner.billing, &root));
+    MANAGED(xrt_managed_frame_enter(root, 2, &frame));
+    MANAGED(xrt_array_backing_bool_create(frame, 0, &backings, NULL, 0, 0));
+    MANAGED(xrt_array_backing_f64_create(frame, 1, &backings, NULL, 0, 0));
+    Row valid = {0}, target = {0};
+    MANAGED(xrt_managed_slot_take(frame, 0, &valid.flags));
+    MANAGED(xrt_managed_slot_take(frame, 1, &valid.samples));
+    Row wrong = {valid.samples, valid.flags};
+    CHECK(xrt_value_copy_empty(plan, &wrong, &target) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_value_move_empty(plan, &wrong, &target) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_value_publish(plan, &wrong, owner.billing) == XRT_MANAGED_ARGUMENT);
+    CHECK(!target.flags && !target.samples && wrong.flags == valid.samples && wrong.samples == valid.flags);
+    CHECK(xr_signed_rc_read(&valid.flags->references) == 1 && xr_signed_rc_read(&valid.samples->references) == 1);
+    MANAGED(xrt_value_copy_empty(plan, &valid, &target));
+    CHECK(target.flags == valid.flags && target.samples == valid.samples);
+    xrt_value_drop(plan, &target);
+    xrt_value_drop(plan, &valid);
+    MANAGED(xrt_managed_root_destroy(&root));
+    xrt_backing_types_drop(&backings);
+    xr_lir_value_layouts_destroy(layouts);
+    xr_lir_module_destroy(module);
+    owner_drop(&owner);
+    CHECK(owner.audit.final == 1);
+}
+
 static void nullable_arrays_keep_their_exact_backing(void) {
     typedef struct OptionalArray { uint8_t tag; XrtManagedHeader *payload; } OptionalArray;
     typedef struct OptionalI64 { uint8_t tag; int64_t payload; } OptionalI64;
@@ -1270,6 +1325,7 @@ int main(void) {
     nested_class_owners_are_checked_before_publication();
     nullable_arrays_keep_their_exact_backing();
     nullable_i64_map_keeps_its_backing_plan();
+    record_arrays_keep_their_exact_backing();
     class_array_elements_keep_their_exact_backing();
     imported_nullable_array_elements_are_remapped();
     class_optional_i64_fields_keep_their_inline_layout();

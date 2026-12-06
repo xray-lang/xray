@@ -133,6 +133,10 @@ static bool managed_nullable(const XrtValuePlan *plan, bool named) {
     return kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         nullable_array_kind(kind) || (named && (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || plan->view.json_scalar));
 }
+static bool record_checked_array_kind(XrtValueKind kind) {
+    return kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64;
+}
+
 static bool record_map_kind(XrtValueKind kind) {
     return kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
         kind == XRT_VALUE_MAP_STRING_JSON_SCALAR;
@@ -148,7 +152,8 @@ static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
     if (xrt_value_kind_has_fields(spec->kind)) {
         for (size_t i = 0; i < spec->field_count; ++i)
             if (spec->fields[i].type->checked_leaf_owners ||
-                record_map_kind(spec->fields[i].type->view.kind)) return true;
+                record_map_kind(spec->fields[i].type->view.kind) ||
+                record_checked_array_kind(spec->fields[i].type->view.kind)) return true;
     }
     return false;
 }
@@ -197,7 +202,7 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
         kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||
         (named && (kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_STRING ||
-            record_map_kind(kind) || class_only_field(&plan->view))) ||
+            record_map_kind(kind) || record_checked_array_kind(kind) || class_only_field(&plan->view))) ||
         (kind == XRT_VALUE_NULLABLE && (managed_nullable(plan, named) ||
             (scalar_optionals ? scalar_optional(plan) : optional_i64(&plan->view))));
 }
@@ -776,8 +781,8 @@ static const XrtValueSlotSpec *class_payload_field_at(const XrtValuePlanSpec *pl
 /* The plan's leaves are already ordered in physical address order. Follow
  * each leaf's containing fields without walking or stacking owner-free
  * subtrees. An inactive Nullable consumes its entire null-owner range.
- * Class construction validates all owners; inline transfers validate the
- * nullable Array backings, Map fields and typed channel endpoints. */
+ * Class construction validates all owners; inline transfers validate selected
+ * Array backings, Map fields and typed channel endpoints. */
 static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char *row, bool class_field) {
     const XrtValuePlanSpec *plan = &type->view;
     for (size_t leaf = 0; leaf < plan->owned_count;) {
@@ -808,7 +813,8 @@ static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char
                 if (payload_child(bytes, shape->owned_offsets[i])) return false;
             leaf += shape->owned_count;
         } else {
-            if ((check_leaf || record_map_kind(shape->kind) || xrt_value_kind_is_channel_endpoint(shape->kind) ||
+            if ((check_leaf || record_map_kind(shape->kind) || record_checked_array_kind(shape->kind) ||
+                xrt_value_kind_is_channel_endpoint(shape->kind) ||
                 xrt_value_kind_is_task_array(shape->kind)) &&
                 (offset || !class_leaf_matches(part, payload_child(bytes, 0)))) return false;
             ++leaf;

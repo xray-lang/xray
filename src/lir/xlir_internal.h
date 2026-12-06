@@ -38,6 +38,10 @@ static inline bool xr_lir_class_array_element_supported(XrLirType element) {
     return element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_STRING;
 }
 
+static inline bool xr_lir_record_array_element_supported(XrLirType element) {
+    return element == XR_LIR_I64 || element == XR_LIR_STRING || element == XR_LIR_I1 || element == XR_LIR_F64;
+}
+
 typedef struct XrLirValueData {
     XrLirType type;
     uint32_t block, instruction;
