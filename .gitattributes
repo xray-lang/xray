@@ -76,6 +76,7 @@ tests/fixtures/lir_cli/json_scalar/class_field.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/class_field_inherited.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/owned_string_aggregate.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/record_i64_array.out text eol=lf
+tests/fixtures/lir_cli/json_scalar/record_string_array.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/recursive_container.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/recursive_array_append.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/recursive_map_local.out text eol=lf

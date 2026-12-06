@@ -110,7 +110,8 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
             field == XR_LIR_RUNE || xr_lir_channel_endpoint(field) ||
             (!class_type && (xr_lir_map_value_type(c->module, field) ||
                 xr_lir_record_scalar_optional(c->module, field) || xr_lir_json_scalar_type(c->module, field) ||
-                owned_class || (field == XR_LIR_ARRAY && element == XR_LIR_I64))) ||
+                owned_class ||
+                (field == XR_LIR_ARRAY && (element == XR_LIR_I64 || element == XR_LIR_STRING)))) ||
             (class_type && ((field == XR_LIR_ARRAY && xr_lir_class_array_element_supported(element)) ||
                 xr_lir_class_payload(c->module, field, NULL) ||
                 xr_lir_internal_class_only_field(c->module, field) || xr_lir_json_map_element(c->module, field))) ||
