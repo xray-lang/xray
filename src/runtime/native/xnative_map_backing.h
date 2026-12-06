@@ -63,8 +63,8 @@ XR_FUNC XrtManagedStatus xrt_map_backing_update_create(
 /* The caller already owns mutation authority for this exact String/I64 Map
  * binding. REPLACE is consumed at begin; no extra source retain forces COW.
  * Publication precedes old-owner retirement, and failure preserves the binding
- * and removed. The binding's domain rejects reentry through allocation and
- * retirement. */
+ * and removed. A guarded external binding's domain rejects reentry through
+ * allocation and retirement. */
 XR_FUNC XrtManagedStatus xrt_map_update_place(XrtPlace,
     const XrtBackingTypes *, const XrtMapUpdate *, bool *removed);
 /* String-valued maps retain both row owners. Lookup keeps misses distinct

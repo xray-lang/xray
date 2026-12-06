@@ -136,11 +136,7 @@ static void header_only_edge_failures(void) {
     CHECK(header_edge_apply(&c,XR_LIR_OWNERSHIP_TRANSFER_COPY)==XRT_MANAGED_REFCOUNT);
     CHECK(*from.owner==value && *to.owner==old && !*temporary.owner);
     atomic_store(&value->references,1);
-    CHECK(from.busy && !*from.busy); *from.busy=true;
     borrowed=NULL;
-    CHECK(rbc_value_borrow_header(origin,source,&borrowed)==XRT_MANAGED_ARGUMENT && !borrowed);
-    CHECK(header_edge_apply(&c,XR_LIR_OWNERSHIP_TRANSFER_MOVE)==XRT_MANAGED_ARGUMENT);
-    CHECK(*from.owner==value && *to.owner==old && !*temporary.owner && *from.busy); *from.busy=false;
     CHECK(xrt_managed_slot_drop(c.activation.frame,source->first_owner)==XRT_MANAGED_OK);
     CHECK(rbc_value_borrow_header(origin,source,&borrowed)==XRT_MANAGED_ARGUMENT && !borrowed);
     CHECK(header_edge_apply(&c,XR_LIR_OWNERSHIP_TRANSFER_MOVE)==XRT_MANAGED_ARGUMENT);

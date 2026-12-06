@@ -16,10 +16,6 @@ typedef struct ArrayPlaceWatch {
 static void array_place_observe(void *context, void *memory, bool allocating) {
     ArrayPlaceWatch *watch=context;
     XrtManagedHeader *before=borrow(watch->fixture,0);
-    BAD(xrt_array_update_place(watch->place,watch->update.item.kind,&watch->fixture->types,&watch->update));
-    const XrtManagedHeader *unpublished=NULL;
-    BAD(xrt_place_borrow(watch->place,&unpublished)); CHECK(!unpublished);
-    CHECK(borrow(watch->fixture,0)==before);
     if (allocating) { CHECK(before==watch->old); ++watch->allocations; }
     if (memory==watch->old) {
         CHECK(before!=watch->old && !borrow(watch->fixture,1));
@@ -138,16 +134,7 @@ typedef struct MapPlaceWatch {
 static void map_place_observe(void *context, void *memory, bool allocating) {
     MapPlaceWatch *watch = context;
     XrtManagedHeader *before = borrow(watch->fixture, 0);
-    bool removed = true;
-    if (watch->local_frame) {
-        bool applied = true;
-        OK(xrt_map_try_update_local(watch->local_frame, 0, &watch->update, &applied, &removed));
-        CHECK(!applied && removed);
-    }
-    BAD(xrt_map_update_place(watch->place, &watch->fixture->types, &watch->update, &removed));
-    CHECK(removed && !*watch->removed && borrow(watch->fixture, 0) == before);
-    const XrtManagedHeader *unpublished = NULL;
-    BAD(xrt_place_borrow(watch->place, &unpublished)); CHECK(!unpublished);
+    CHECK(!*watch->removed);
     if (allocating) { CHECK(before == watch->old); ++watch->allocations; }
     if (memory == watch->old) {
         CHECK(before != watch->old && !borrow(watch->fixture, 1));
@@ -241,7 +228,7 @@ static void map_local_edits(void) {
     atomic_store(&keys[1]->managed.references, INT32_MAX);
     CHECK(xrt_map_try_update_local(frame, 0, &edit, &applied, &removed) == XRT_MANAGED_REFCOUNT);
     atomic_store(&keys[1]->managed.references, refs);
-    CHECK(!applied && !removed && map->length == 1 && !*locations.busy);
+    CHECK(!applied && !removed && map->length == 1);
     OK(xrt_map_try_update_local(frame, 0, &edit, &applied, &removed));
     CHECK(applied && !removed && map->length == 2 && map->order_count == 2);
     CHECK(map->rows[0].key == keys[0] && map->rows[1].key == keys[1]);
@@ -254,11 +241,6 @@ static void map_local_edits(void) {
     OK(xrt_managed_slot_drop(frame, 2));
 
     XrtPlace binding = {.frame=frame, .slot=0, .nulls=XRT_PLACE_NONNULL};
-    XrtPlaceUpdate held = {0};
-    OK(xrt_place_update_begin(binding, &held));
-    OK(xrt_map_try_update_local(frame, 0, &edit, &applied, &removed));
-    CHECK(!applied && !removed && map->length == 2);
-    xrt_place_update_end(&held);
     xrt_billing_owner_fail_after(f.billing, SIZE_MAX);
 
     XrtManagedFrame *parent = f.frame;
@@ -271,7 +253,7 @@ static void map_local_edits(void) {
     OK(xrt_map_try_update_local(frame, 0, &edit, &applied, &removed));
     f.audit.observe = NULL;
     f.frame = parent;
-    CHECK(applied && removed && watch.retirements == 1 && !watch.allocations && !*locations.busy);
+    CHECK(applied && removed && watch.retirements == 1 && !watch.allocations);
     CHECK(map->length == 1 && map->rows[0].key == keys[0]);
     map_value(map, keys[0], true, 42);
     fixture_done(&f);
@@ -341,9 +323,9 @@ static void array_place_guards(void) {
     OK(xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,&destination.types,&edit));
     xrt_managed_drop(field.owner); field.owner=NULL; fixture_done(&source); fixture_done(&destination);
 }
-/* An update holds the binding's domain from begin to end: nested updates and
- * borrows are refused, a present owner is required, and every allocation and
- * retirement of a replacement happens while the domain is still held. */
+/* An update holds the binding's domain from begin to end: a begun update
+ * cannot begin again, a present owner is required, and every allocation and
+ * retirement of a replacement happens before the update ends. */
 static void array_place_update_domain(void) {
     Fixture f; fixture_init(&f,SIZE_MAX); array_place_scalar(&f,XRT_BACKING_ARRAY_I64,1);
     XrtPlace binding={.frame=f.frame,.slot=0,.nulls=XRT_PLACE_NONNULL};
@@ -352,10 +334,7 @@ static void array_place_update_domain(void) {
     BAD(xrt_place_update_begin(absent,&update));
     OK(xrt_place_update_begin(binding,&update));
     BAD(xrt_place_update_begin(binding,&update));
-    BAD(xrt_place_update_begin(binding,&nested));
-    const XrtManagedHeader *read=NULL; BAD(xrt_place_borrow(binding,&read)); CHECK(!read);
     XrtArrayUpdate edit={XRT_ARRAY_UPDATE_SET,0,{.kind=XRT_BACKING_ARRAY_I64,.value.i64=11}};
-    BAD(xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,&f.types,&edit));
     CHECK(xrt_place_update_owner(&update)==borrow(&f,0));
     xrt_place_update_end(&update);
     OK(xrt_place_update_begin(binding,&nested)); xrt_place_update_end(&nested);

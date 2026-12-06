@@ -446,12 +446,6 @@ static void failures_and_pending(void) {
     atomic_store(&map->managed.references,INT32_MAX);
     STATUS(SLOT_INTO(f.frame, 4, xrt_map_cell_create(map_type,map, &slot_out)),XRT_MANAGED_REFCOUNT);
     atomic_store(&map->managed.references,map_count); CHECK(borrow(&f,4)==old); same_bill(&f,base);
-    XrtManagedSlotLocation location={0}; OK(xrt_managed_slot_location(f.frame,4,&location));
-    *location.busy=true;
-    STATUS(SLOT_INTO(f.frame, 4, xrt_environment_create(env_type,&input, &slot_out)),XRT_MANAGED_ARGUMENT);
-    STATUS(SLOT_INTO(f.frame, 4, xrt_i64_cell_create(i64_type,1, &slot_out)),XRT_MANAGED_ARGUMENT);
-    STATUS(SLOT_INTO(f.frame, 4, xrt_map_cell_read_copy((XrtMapCell *)borrow(&f,3), &slot_out)),XRT_MANAGED_ARGUMENT);
-    *location.busy=false; CHECK(borrow(&f,4)==old); same_bill(&f,base);
     XrtManagedPending staged={0}; XrtManagedHeader *foreign=NULL;
     OK(xrt_managed_prepare(f.types.string,sizeof(XrtStringBacking)+2,&staged));
     XrtStringBacking *text=(XrtStringBacking *)staged.value;

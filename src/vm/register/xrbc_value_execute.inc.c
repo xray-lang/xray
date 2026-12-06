@@ -36,8 +36,6 @@ typedef struct RbcValuePublication {
 } RbcValuePublication;
 typedef struct RbcMapParameter {
     const uint8_t *address; /* Actual owner field, never a cached backing. */
-    const XrtManagedSlot *slot;
-    const bool *busy;
 } RbcMapParameter;
 typedef union RbcParameterStorage {
     RbcMapParameter map;
@@ -679,8 +677,7 @@ static XrtManagedStatus rbc_value_place(RbcValueOrigin origin, bool temporary, s
     return xr_rbc_value_home_place(location,leaf,nulls,out);
 }
 /* The real Frame view already binds the sealed home to its payload. Reading
- * a committed local Header calls no provider and cannot run guest code. The
- * root's busy flag and the actual slot's pending state still forbid reads. */
+ * a committed local Header calls no provider and cannot run guest code. */
 static XrtManagedStatus rbc_value_borrow_header(RbcValueOrigin origin, const XrLirValueHome *home,
     const XrtManagedHeader **output) {
     RbcValueActivation *activation = origin.activation;
@@ -691,7 +688,6 @@ static XrtManagedStatus rbc_value_borrow_header(RbcValueOrigin origin, const XrL
         XR_DCHECK(locations->frame == activation->frame && locations->payload == activation->payload &&
             slot->owner_offset == home->offset && slot->owner_offset != SIZE_MAX,
             "the owned Header borrow uses its real Frame payload");
-        if (*locations->busy) return XRT_MANAGED_ARGUMENT;
         XrtManagedHeader *header = *(XrtManagedHeader **)(activation->payload + slot->owner_offset);
         if (!header) return XRT_MANAGED_ARGUMENT;
         *output = header;
@@ -782,8 +778,7 @@ static RbcMapParameter rbc_map_parameter_source(const XrRbcModule *module, RbcVa
     if (!slot || !locations->frame || slot > locations->slot_count) return (RbcMapParameter){0};
     const XrtManagedSlot *actual = &locations->slots[slot - 1];
     if (actual->owner_offset == SIZE_MAX) return (RbcMapParameter){0};
-    return (RbcMapParameter){.address=(const uint8_t *)locations->payload + actual->owner_offset,
-        .slot=actual, .busy=locations->busy};
+    return (RbcMapParameter){.address=(const uint8_t *)locations->payload + actual->owner_offset};
 }
 
 static XrtManagedStatus rbc_value_set_borrow(const XrRbcModule *module,RbcValueActivation *activation,
@@ -1028,14 +1023,13 @@ static bool rbc_value_edge_move_header(XrRbcStack *stack, RbcValueActivation *ac
         if (!input || !scalar) return false;
         memcpy(&bits, input, sizeof(bits));
     }
-    const XrtManagedFrameLocations *locations = &activation->frame_locations;
-    XR_DCHECK(locations->frame == activation->frame && locations->payload == activation->payload &&
-        locations->slot_count == homes->frame.slot_count &&
-        locations->slots[from->first_owner].owner_offset == from->offset &&
-        locations->slots[to->first_owner].owner_offset == to->offset &&
-        locations->slots[to->temporary_first_owner].owner_offset == to->temporary_offset,
+    XR_DCHECK(activation->frame_locations.frame == activation->frame &&
+        activation->frame_locations.payload == activation->payload &&
+        activation->frame_locations.slot_count == homes->frame.slot_count &&
+        activation->frame_locations.slots[from->first_owner].owner_offset == from->offset &&
+        activation->frame_locations.slots[to->first_owner].owner_offset == to->offset &&
+        activation->frame_locations.slots[to->temporary_first_owner].owner_offset == to->temporary_offset,
         "the admitted move uses the actual Frame fields of its common plan");
-    if (*locations->busy) return false;
     XrtManagedHeader **source = (XrtManagedHeader **)(activation->payload + from->offset);
     XrtManagedHeader **destination = (XrtManagedHeader **)(activation->payload + to->offset);
     XrtManagedHeader **temporary = (XrtManagedHeader **)(activation->payload + to->temporary_offset);
@@ -3124,7 +3118,6 @@ static inline const XrtManagedHeader *rbc_value_plan_header(const RbcValueActiva
     }
     XR_DCHECK(locations->payload && slot < locations->slot_count && locations->slots[slot].owner_offset == offset,
         "a resolved owner operand names its Frame slot");
-    if (*locations->busy) return NULL;
     return *(XrtManagedHeader *const *)((const uint8_t *)locations->payload + offset);
 }
 static inline const XrtManagedHeader *rbc_value_operand_header(const RbcValueActivation *activation,

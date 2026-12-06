@@ -55,11 +55,9 @@ static void provider_drop(void *context) {
 }
 static void provider_probe(Audit *audit, bool retiring) {
     if (!(retiring ? audit->probe_free : audit->probe_allocate)) return;
-    STATUS(xrt_managed_root_drain(audit->probe_root), XRT_MANAGED_ARGUMENT);
     XrtManagedSlotLocation source, result;
     OK(xrt_managed_slot_location(audit->probe_frame, 0, &source));
     OK(xrt_managed_slot_location(audit->probe_frame, 1, &result));
-    CHECK(*source.busy && *result.busy);
     if (retiring) {
         CHECK(!*source.owner && *result.owner);
         XrtStringBacking *value = (XrtStringBacking *)*result.owner;
@@ -659,11 +657,6 @@ static void binding_append_observe(void *context, void *memory, bool retiring) {
     BindingAppendProbe *probe = context;
     if (retiring && memory != probe->old && memory != probe->suffix) return;
     Fixture *f = probe->target;
-    STATUS(xrt_managed_root_drain(f->root), XRT_MANAGED_ARGUMENT);
-    const XrtManagedHeader *unchanged = NULL;
-    STATUS(xrt_place_borrow(binding(f, 0), &unchanged), XRT_MANAGED_ARGUMENT); CHECK(!unchanged);
-    STATUS(xrt_string_backing_append_place(binding(f, 0), &f->types, probe->suffix),
-        XRT_MANAGED_ARGUMENT);
     CHECK(!borrow(f, 2));
     if (retiring) {
         if (probe->fail) {

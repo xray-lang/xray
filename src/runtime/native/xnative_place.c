@@ -38,9 +38,9 @@ static XrtManagedStatus place_location(XrtPlace place, PlaceLocation *output) {
     return XRT_MANAGED_OK;
 }
 static XrtManagedStatus place_check(PlaceLocation location, XrtPlaceAction action) {
-    /* Only reads reach a frozen field, and only through an external owner. */
-    if (xrt_managed_domain_frozen(location.slot) &&
-        (!location.external || action == XRT_PLACE_MOVE_FROM || action == XRT_PLACE_REPLACE))
+    /* An unguarded external field is frozen: only reads reach it. */
+    if (location.external && xrt_managed_domain_unguarded(location.slot) &&
+        (action == XRT_PLACE_MOVE_FROM || action == XRT_PLACE_REPLACE))
         return XRT_MANAGED_ARGUMENT;
     if (location.external) {
         XrtManagedStatus status = location.external->preflight(location.external->context, action);

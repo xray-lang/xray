@@ -623,7 +623,7 @@ static void held_scalar_growth(void) {
         }
         XrtManagedSlotLocation workspace = {0};
         OK(xrt_managed_slot_location(fixture.frame, 1, &workspace));
-        CHECK(!*workspace.owner && !*workspace.busy);
+        CHECK(!*workspace.owner);
         OK(xrt_managed_root_destroy(&fixture.root));
         xrt_backing_types_drop(&fixture.types);
         same_bill(fixture.billing, empty);

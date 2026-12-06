@@ -69,19 +69,18 @@ def array_forward_observer_source(generated):
 '''
     text += f'#include "{generated.name}"\n'
     text += r'''
-enum ForwardMode { LOCAL_ONE, SNAPSHOT_TWO, BUSY,
+enum ForwardMode { LOCAL_ONE, SNAPSHOT_TWO,
     OLD_TARGET, EMPTY_SOURCE, COUNT_MAX, COUNT_ZERO, SHARED_ONE, SHARED_LIMIT, SAME_TARGET, MODE_COUNT };
 typedef struct ForwardObservation {
     XrtValueRoot values;
     XrtBillingOwner *billing;
     XrtManagedFrameLocations view;
-    XrtManagedSlotLocation domain;
     XrtManagedHeader *incoming, *snapshot, *before_source, *before_target;
     XrtBillingStats before, without_old;
     size_t pair, attempts;
     enum ForwardMode mode;
     int32_t count_before, count_after;
-    bool fast, completed, failed, count_fault, domain_held;
+    bool fast, completed, failed, count_fault;
     uint32_t failure_source;
     XrtManagedStatus failure_status;
 } ForwardObservation;
@@ -131,7 +130,6 @@ static _Noreturn void observed_failure(XrtManagedStatus status, uint32_t source)
     observation.failed=true; observation.failure_status=status; observation.failure_source=source;
     /* Restore only the deliberately injected fault before actual runtime drain. */
     if (observation.count_fault) atomic_store_explicit(&observation.incoming->references,1,memory_order_relaxed);
-    if (observation.domain_held) { xrt_managed_domain_leave(observation.domain); observation.domain_held=false; }
     xrt_native_managed_failure(status,source);
 }
 '''
@@ -174,10 +172,6 @@ static void execute_pair(void *unused) {
         XrtManagedHeader *owned=observation.incoming; REQUIRE(xrt_managed_retain(owned));
         REQUIRE(xrt_managed_slot_adopt(observation.view.frame,g[2],&owned)==XRT_MANAGED_OK && !owned);
     }
-    if (observation.mode==BUSY) {
-        REQUIRE(xrt_managed_slot_location(observation.view.frame,g[0],&observation.domain)==XRT_MANAGED_OK);
-        REQUIRE(xrt_managed_domain_enter(observation.domain)==XRT_MANAGED_OK); observation.domain_held=true;
-    }
     /* Counter-only faults retain real allocated storage; restore before drain. */
     if (observation.mode==COUNT_MAX || observation.mode==COUNT_ZERO ||
         observation.mode==SHARED_ONE || observation.mode==SHARED_LIMIT) {
@@ -214,7 +208,7 @@ int main(void) {
         REQUIRE(xrt_value_root_empty(&observation.values));
         if (observation.snapshot) { REQUIRE(atomic_load_explicit(&observation.snapshot->references,memory_order_relaxed)==1);
             xrt_managed_drop(observation.snapshot); observation.snapshot=NULL; }
-        bool fails=mode==BUSY || mode==EMPTY_SOURCE ||
+        bool fails=mode==EMPTY_SOURCE ||
             mode==COUNT_MAX || mode==COUNT_ZERO || mode==SHARED_LIMIT;
         if (fails) {
             XrtManagedStatus expected=(mode==COUNT_MAX || mode==COUNT_ZERO || mode==SHARED_LIMIT)?XRT_MANAGED_REFCOUNT:XRT_MANAGED_ARGUMENT;

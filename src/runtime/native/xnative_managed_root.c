@@ -31,9 +31,10 @@ static XrtManagedHeader **frame_owner(XrtManagedFrame *frame, XrtManagedSlot *sl
         (XrtManagedHeader **)((unsigned char *)frame + frame->payload_offset + slot->owner_offset);
 }
 static const uint32_t cell_guard = UINT32_C(1);
-/* A frozen domain has neither a busy flag nor a cell guard: its field is never
- * replaced, so it is entered by readers on any thread without exclusion. */
-XR_FUNCDEF bool xrt_managed_domain_frozen(XrtManagedSlotLocation domain) {
+/* An unguarded domain has neither a busy flag nor a cell guard. A Frame slot is
+ * reached only by its Root's single executor; a frozen external field is never
+ * replaced, so readers on any thread enter it without exclusion. */
+XR_FUNCDEF bool xrt_managed_domain_unguarded(XrtManagedSlotLocation domain) {
     return !domain.busy && !domain.cell_domain;
 }
 XR_FUNCDEF bool xrt_managed_domain_valid(XrtManagedSlotLocation domain) {
@@ -44,13 +45,14 @@ XR_FUNCDEF bool xrt_managed_domain_same(XrtManagedSlotLocation left, XrtManagedS
         left.busy == right.busy && left.cell_domain == right.cell_domain;
 }
 XR_FUNCDEF bool xrt_managed_domain_held(XrtManagedSlotLocation domain) {
-    if (!xrt_managed_domain_valid(domain) || xrt_managed_domain_frozen(domain)) return false;
+    if (!xrt_managed_domain_valid(domain)) return false;
+    if (xrt_managed_domain_unguarded(domain)) return true;
     return domain.busy ? *domain.busy :
         (atomic_load_explicit(&domain.cell_domain->flags, memory_order_acquire) & cell_guard) != 0;
 }
 XR_FUNCDEF XrtManagedStatus xrt_managed_domain_enter(XrtManagedSlotLocation domain) {
     if (!xrt_managed_domain_valid(domain)) return XRT_MANAGED_ARGUMENT;
-    if (xrt_managed_domain_frozen(domain)) return XRT_MANAGED_OK;
+    if (xrt_managed_domain_unguarded(domain)) return XRT_MANAGED_OK;
     if (domain.busy) {
         if (*domain.busy) return XRT_MANAGED_ARGUMENT;
         *domain.busy = true; return XRT_MANAGED_OK;
@@ -66,7 +68,7 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_domain_enter(XrtManagedSlotLocation doma
     return XRT_MANAGED_ARGUMENT;
 }
 XR_FUNCDEF void xrt_managed_domain_leave(XrtManagedSlotLocation domain) {
-    if (xrt_managed_domain_frozen(domain)) return;
+    if (xrt_managed_domain_unguarded(domain)) return;
     XR_CHECK(xrt_managed_domain_held(domain), "only an acquired actual domain can leave");
     if (domain.busy) *domain.busy = false;
     else {
@@ -89,8 +91,7 @@ static void frame_dispose(XrtManagedHeader *value, void *context) {
     for (size_t i = 0; i < frame->value_home_count; ++i)
         frame->value_drop(homes[i].plan, (unsigned char *)frame + frame->payload_offset + homes[i].offset);
 }
-static void root_clear_chain(XrtManagedRoot *root, XrtManagedFrame **chain, XrtManagedFrame *boundary) {
-    XR_CHECK(root->busy, "exclusive mutation protects the selected frame chain");
+static void frame_chain_clear(XrtManagedFrame **chain, XrtManagedFrame *boundary) {
     while (*chain != boundary) {
         XrtManagedFrame *frame = *chain;
         *chain = frame->previous;
@@ -106,21 +107,14 @@ static void root_dispose(XrtManagedHeader *value, void *context) {
     (void)context;
     XrtManagedRoot *root = (XrtManagedRoot *)value;
     XR_CHECK(!root->detached, "every stopped stack retires before the Root");
-    root->busy = true;
-    root_clear_chain(root, &root->top, NULL);
+    frame_chain_clear(&root->top, NULL);
     while (root->parked_count) {
         XrtManagedFrame *frame = root->parked[--root->parked_count];
         xrt_managed_parked_free(&frame->header, frame_bytes(frame));
     }
 }
-static bool root_begin(XrtManagedRoot *root) {
-    if (!root || root->busy) return false;
-    root->busy = true;
-    return true;
-}
 static XrtManagedSlot *slot_begin(XrtManagedFrame *frame, size_t index) {
-    if (!frame || !frame->root || index >= frame->slot_count || !root_begin(frame->root))
-        return NULL;
+    if (!frame || !frame->root || index >= frame->slot_count) return NULL;
     return &xrt_managed_frame_slots(frame)[index];
 }
 static bool slot_empty(XrtManagedFrame *frame, XrtManagedSlot *slot) {
@@ -145,7 +139,6 @@ XRAY_API XrtManagedStatus xrt_managed_root_new(XrtBillingOwner *billing,
     root->top = NULL;
     root->detached = NULL;
     root->parked_count = 0;
-    root->busy = false;
     root->frame_ops = xrt_billing_kind_ops(billing, XRT_OWNER_KIND_FRAME, &frame_spec);
     XrtManagedHeader *committed = NULL;
     status = xrt_managed_commit(&pending, &committed);
@@ -154,28 +147,26 @@ XRAY_API XrtManagedStatus xrt_managed_root_new(XrtBillingOwner *billing,
     return status;
 }
 XRAY_API XrtManagedStatus xrt_managed_root_drain(XrtManagedRoot *root) {
-    if (!root || root->detached || !root_begin(root)) return XRT_MANAGED_ARGUMENT;
-    root_clear_chain(root, &root->top, NULL);
-    root->busy = false;
+    if (!root || root->detached) return XRT_MANAGED_ARGUMENT;
+    frame_chain_clear(&root->top, NULL);
     return XRT_MANAGED_OK;
 }
 XRAY_API XrtManagedStatus xrt_managed_root_destroy(XrtManagedRoot **owned) {
     if (!owned) return XRT_MANAGED_ARGUMENT;
     if (!*owned) return XRT_MANAGED_OK;
     XrtManagedRoot *root = *owned;
-    if (root->detached || !root_begin(root)) return XRT_MANAGED_ARGUMENT;
+    if (root->detached) return XRT_MANAGED_ARGUMENT;
     *owned = NULL;
     xrt_managed_drop(&root->header);
     return XRT_MANAGED_OK;
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_managed_strand_detach(XrtManagedRoot *root, XrtManagedStrand *strand) {
-    if (!strand || strand->root || strand->top || strand->next || !root_begin(root))
+    if (!root || !strand || strand->root || strand->top || strand->next)
         return XRT_MANAGED_ARGUMENT;
     *strand = (XrtManagedStrand){.root=root,.top=root->top,.next=root->detached};
     root->detached = strand;
     root->top = NULL;
-    root->busy = false;
     return XRT_MANAGED_OK;
 }
 
@@ -187,7 +178,7 @@ static XrtManagedStrand **root_strand_link(XrtManagedRoot *root, XrtManagedStran
 
 XR_FUNCDEF XrtManagedStatus xrt_managed_strand_reattach(XrtManagedStrand *strand) {
     XrtManagedRoot *root = strand ? strand->root : NULL;
-    if (!root || root->busy || root->top) return XRT_MANAGED_ARGUMENT;
+    if (!root || root->top) return XRT_MANAGED_ARGUMENT;
     XrtManagedStrand **link = root_strand_link(root, strand);
     if (!link) return XRT_MANAGED_ARGUMENT;
     *link = strand->next;
@@ -198,14 +189,12 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_strand_reattach(XrtManagedStrand *strand
 
 XR_FUNCDEF XrtManagedStatus xrt_managed_strand_discard(XrtManagedStrand *strand) {
     XrtManagedRoot *root = strand ? strand->root : NULL;
-    if (!root || root->busy) return XRT_MANAGED_ARGUMENT;
+    if (!root) return XRT_MANAGED_ARGUMENT;
     XrtManagedStrand **link = root_strand_link(root, strand);
     if (!link) return XRT_MANAGED_ARGUMENT;
-    root->busy = true;
-    root_clear_chain(root, &strand->top, NULL);
+    frame_chain_clear(&strand->top, NULL);
     *link = strand->next;
     *strand = (XrtManagedStrand){0};
-    root->busy = false;
     return XRT_MANAGED_OK;
 }
 
@@ -215,15 +204,10 @@ XR_FUNCDEF XrtManagedFrame *xrt_managed_frame_boundary(XrtManagedRoot *root) {
 
 XR_FUNCDEF XrtManagedStatus xrt_managed_frame_unwind(XrtManagedRoot *root, XrtManagedFrame *boundary) {
     if (!root) return boundary ? XRT_MANAGED_ARGUMENT : XRT_MANAGED_OK;
-    if (!root_begin(root)) return XRT_MANAGED_ARGUMENT;
     XrtManagedFrame *frame = root->top;
     while (frame && frame != boundary) frame = frame->previous;
-    if (frame != boundary) {
-        root->busy = false;
-        return XRT_MANAGED_ARGUMENT;
-    }
-    root_clear_chain(root, &root->top, boundary);
-    root->busy = false;
+    if (frame != boundary) return XRT_MANAGED_ARGUMENT;
+    frame_chain_clear(&root->top, boundary);
     return XRT_MANAGED_OK;
 }
 
@@ -348,8 +332,7 @@ static XrtManagedStatus frame_unpark(XrtManagedRoot *root, size_t p, XrtManagedF
 }
 XRAY_API XrtManagedStatus xrt_managed_frame_enter_layout(XrtManagedRoot *root,
     const XrtManagedFrameSpec *spec, XrtManagedFrame **output) {
-    if (!output || *output) return XRT_MANAGED_ARGUMENT;
-    if (!root_begin(root)) return XRT_MANAGED_ARGUMENT;
+    if (!root || !output || *output) return XRT_MANAGED_ARGUMENT;
     for (size_t p = root->parked_count; p; --p) {
         XrtManagedFrame *frame = root->parked[p - 1];
         if (!frame_layout_same(frame, spec)) continue;
@@ -363,27 +346,20 @@ XRAY_API XrtManagedStatus xrt_managed_frame_enter_layout(XrtManagedRoot *root,
             frame->previous = root->top;
             root->top = *output = frame;
         }
-        root->busy = false;
         return status;
     }
-    root->busy = false;
     size_t start = 0, bytes = 0;
     XrtManagedStatus status = frame_extent(spec, &start, &bytes);
     if (status != XRT_MANAGED_OK) return status;
-    if (!root_begin(root)) return XRT_MANAGED_ARGUMENT;
     for (size_t p = root->parked_count; p; --p) {
         XrtManagedFrame *frame = root->parked[p - 1];
         if (frame_bytes(frame) != bytes) continue;
         status = frame_unpark(root, p - 1, &frame);
-        if (status != XRT_MANAGED_OK) {
-            root->busy = false;
-            return status;
-        }
+        if (status != XRT_MANAGED_OK) return status;
         /* A fresh frame's tail starts zeroed; keep the reused one identical. */
         memset((unsigned char *)frame + sizeof(XrtManagedFrame), 0, frame->tail_bytes);
         frame_initialize(root, frame, spec, start, bytes);
         root->top = *output = frame;
-        root->busy = false;
         return XRT_MANAGED_OK;
     }
     XrtManagedPending pending = {0};
@@ -393,7 +369,6 @@ XRAY_API XrtManagedStatus xrt_managed_frame_enter_layout(XrtManagedRoot *root,
         size_t payload_offset = frame_payload_offset((uintptr_t)frame, start, spec->payload_alignment);
         if (payload_offset > bytes || spec->payload_size > bytes - payload_offset) {
             xrt_managed_abort(&pending);
-            root->busy = false;
             return XRT_MANAGED_OVERFLOW;
         }
         frame_initialize(root, frame, spec, start, bytes);
@@ -402,7 +377,6 @@ XRAY_API XrtManagedStatus xrt_managed_frame_enter_layout(XrtManagedRoot *root,
         if (status == XRT_MANAGED_OK) root->top = *output = (XrtManagedFrame *)committed;
     }
     xrt_managed_abort(&pending);
-    root->busy = false;
     return status;
 }
 XRAY_API XrtManagedStatus xrt_managed_frame_enter(XrtManagedRoot *root, size_t count,
@@ -451,19 +425,18 @@ static void frame_detach(XrtManagedRoot *root, XrtManagedFrame *frame, XrtManage
     frame->root = NULL;
     frame->previous = NULL;
     *empty = frame;
-    root->busy = false;
 }
 XRAY_API XrtManagedStatus xrt_managed_frame_park(XrtManagedRoot *root, XrtManagedFrame *frame,
     XrtManagedFrame **empty) {
-    if (!root || !frame || !empty || *empty || frame->root != root || root->top != frame ||
-        !root_begin(root)) return XRT_MANAGED_ARGUMENT;
+    if (!root || !frame || !empty || *empty || frame->root != root || root->top != frame)
+        return XRT_MANAGED_ARGUMENT;
     frame_detach(root, frame, empty);
     return XRT_MANAGED_OK;
 }
 XRAY_API XrtManagedStatus xrt_managed_frame_suspend(XrtManagedRoot *root, XrtManagedFrame *frame,
     XrtManagedFrame **empty) {
-    if (!root || !frame || !empty || *empty || frame->root != root || root->top != frame ||
-        !root_begin(root)) return XRT_MANAGED_ARGUMENT;
+    if (!root || !frame || !empty || *empty || frame->root != root || root->top != frame)
+        return XRT_MANAGED_ARGUMENT;
     frame_detach(root, frame, empty);
     return XRT_MANAGED_OK;
 }
@@ -480,8 +453,7 @@ XRAY_API XrtManagedStatus xrt_managed_frame_discard(XrtManagedFrame **owned) {
     return XRT_MANAGED_OK;
 }
 XRAY_API XrtManagedStatus xrt_managed_frame_leave(XrtManagedRoot *root, XrtManagedFrame *frame) {
-    if (!frame || frame->root != root || !root || root->top != frame || !root_begin(root))
-        return XRT_MANAGED_ARGUMENT;
+    if (!frame || frame->root != root || !root || root->top != frame) return XRT_MANAGED_ARGUMENT;
     root->top = frame->previous;
     frame->root = NULL;
     frame->previous = NULL;
@@ -490,7 +462,6 @@ XRAY_API XrtManagedStatus xrt_managed_frame_leave(XrtManagedRoot *root, XrtManag
         xrt_managed_park(&frame->header, frame_bytes(frame));
         root->parked[root->parked_count++] = frame;
     } else xrt_managed_drop(&frame->header);
-    root->busy = false;
     return XRT_MANAGED_OK;
 }
 XRAY_API XrtManagedStatus xrt_managed_slot_adopt(XrtManagedFrame *frame, size_t index,
@@ -500,7 +471,6 @@ XRAY_API XrtManagedStatus xrt_managed_slot_adopt(XrtManagedFrame *frame, size_t 
     if (!slot) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status = slot_empty(frame, slot) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
     if (status == XRT_MANAGED_OK) { *frame_owner(frame, slot) = *owned; *owned = NULL; }
-    frame->root->busy = false;
     return status;
 }
 XRAY_API XrtManagedStatus xrt_managed_slot_borrow(XrtManagedFrame *frame, size_t index,
@@ -519,7 +489,6 @@ XRAY_API XrtManagedStatus xrt_managed_slot_replace(XrtManagedFrame *frame, size_
     *frame_owner(frame, slot) = *owned;
     *owned = NULL;
     xrt_managed_drop(old);
-    frame->root->busy = false;
     return XRT_MANAGED_OK;
 }
 XRAY_API XrtManagedStatus xrt_managed_slot_take(XrtManagedFrame *frame, size_t index,
@@ -532,7 +501,6 @@ XRAY_API XrtManagedStatus xrt_managed_slot_take(XrtManagedFrame *frame, size_t i
         *output = *frame_owner(frame, slot);
         *frame_owner(frame, slot) = NULL;
     }
-    frame->root->busy = false;
     return status;
 }
 XRAY_API XrtManagedStatus xrt_managed_slot_move(XrtManagedFrame *destination, size_t to,
@@ -545,7 +513,6 @@ XRAY_API XrtManagedStatus xrt_managed_slot_move(XrtManagedFrame *destination, si
     XrtManagedStatus status = !slot_empty(destination, target) || !*frame_owner(source, input) ?
         XRT_MANAGED_ARGUMENT : XRT_MANAGED_OK;
     if (status == XRT_MANAGED_OK) { *frame_owner(destination, target) = *frame_owner(source, input); *frame_owner(source, input) = NULL; }
-    destination->root->busy = false;
     return status;
 }
 XRAY_API XrtManagedStatus xrt_managed_slot_drop(XrtManagedFrame *frame, size_t index) {
@@ -554,7 +521,6 @@ XRAY_API XrtManagedStatus xrt_managed_slot_drop(XrtManagedFrame *frame, size_t i
     XrtManagedHeader *owned = *frame_owner(frame, slot);
     *frame_owner(frame, slot) = NULL;
     xrt_managed_drop(owned);
-    frame->root->busy = false;
     return XRT_MANAGED_OK;
 }
 XR_FUNCDEF XrtManagedStatus xrt_managed_construct(XrtManagedOps *ops, size_t bytes,
@@ -575,14 +541,14 @@ XRAY_API XrtManagedStatus xrt_managed_slot_location(XrtManagedFrame *frame, size
     XrtManagedSlotLocation *output) {
     if (!output || !frame || !frame->root || index >= frame->slot_count) return XRT_MANAGED_ARGUMENT;
     XrtManagedSlot *slot = &xrt_managed_frame_slots(frame)[index];
-    *output = (XrtManagedSlotLocation){frame_owner(frame, slot), &frame->root->busy, NULL};
+    *output = (XrtManagedSlotLocation){frame_owner(frame, slot), NULL, NULL};
     return XRT_MANAGED_OK;
 }
 XR_FUNCDEF XrtManagedRoot *xrt_managed_frame_root(XrtManagedFrame *frame) {
     return frame ? frame->root : NULL;
 }
 XR_FUNCDEF uint8_t *xrt_managed_frame_scalar_byte(XrtManagedFrame *frame, size_t offset) {
-    if (!frame || !frame->root || frame->root->busy || offset >= frame->payload_size) return NULL;
+    if (!frame || !frame->root || offset >= frame->payload_size) return NULL;
     XrtManagedSlot *slots = xrt_managed_frame_slots(frame);
     for (size_t i = 0; i < frame->slot_count; ++i) {
         size_t owner = slots[i].owner_offset;
@@ -594,15 +560,11 @@ XR_FUNCDEF uint8_t *xrt_managed_frame_scalar_byte(XrtManagedFrame *frame, size_t
 XR_FUNCDEF XrtManagedStatus xrt_managed_slot_edit_local(XrtManagedFrame *frame, size_t binding,
     XrtManagedPayloadEdit edit, void *context) {
     if (!edit) return XRT_MANAGED_ARGUMENT;
-    if (!frame || !frame->root || frame->root->busy || binding >= frame->slot_count) return XRT_MANAGED_OK;
+    if (!frame || !frame->root || binding >= frame->slot_count) return XRT_MANAGED_OK;
     XrtManagedSlot *slot = &xrt_managed_frame_slots(frame)[binding];
     if (slot->owner_offset == SIZE_MAX) return XRT_MANAGED_OK;
     XrtManagedHeader *owner = *frame_owner(frame, slot);
     if (!owner) return XRT_MANAGED_OK;
-    XrtManagedRoot *root = frame->root;
-    root->busy = true;
-    XrtManagedStatus status = edit(owner, context);
-    root->busy = false;
-    return status;
+    return edit(owner, context);
 }
 

@@ -14,10 +14,9 @@ static void local_unchanged(const InlineHomes *homes, XrtManagedHeader *first, X
     CHECK(homes->first == first && homes->second == second && fixture->audit.count == events);
     if (first) CHECK(local_references(first) == first_count);
 }
-/* Release, copy, move and store retire an old owner while the Root is busy and
- * leave reference counts as the Place transactions do. A busy Root, an empty
- * source, a failed retain and a slot without a payload owner field are refused
- * without changing any owner. */
+/* Release, copy, move and store retire an old owner and leave reference counts
+ * as the Place transactions do. An empty source, a failed retain and a slot
+ * without a payload owner field are refused without changing any owner. */
 static void managed_frame_local_transactions(void) {
     Fixture fixture; fixture_init(&fixture); XrtManagedRoot *root = NULL;
     OK(xrt_managed_root_new(fixture.billing, &root));
@@ -30,8 +29,7 @@ static void managed_frame_local_transactions(void) {
 
     OK(xrt_managed_frame_local_replace(&view, 1, 0, true));
     CHECK(homes->first == first && homes->second == first && local_references(first) == 2 &&
-        fixture.audit.count == 1 && fixture.audit.events[0] == 2 && fixture.audit.locations_callbacks == 1 &&
-        !*view.busy);
+        fixture.audit.count == 1 && fixture.audit.events[0] == 2 && fixture.audit.locations_callbacks == 1);
     OK(xrt_managed_frame_local_replace(&view, 0, 0, true));
     local_unchanged(homes, first, first, 2, &fixture, 1);
     OK(xrt_managed_frame_local_replace(&view, 0, 1, false));
@@ -39,12 +37,6 @@ static void managed_frame_local_transactions(void) {
 
     BAD(xrt_managed_frame_local_replace(&view, 0, 1, true));
     BAD(xrt_managed_frame_local_replace(&view, 0, 1, false));
-    local_unchanged(homes, first, NULL, 1, &fixture, 1);
-    *view.busy = true;
-    BAD(xrt_managed_frame_local_drop(&view, 0));
-    BAD(xrt_managed_frame_local_replace(&view, 1, 0, true));
-    BAD(xrt_managed_frame_local_store(&view, 1, first));
-    *view.busy = false;
     local_unchanged(homes, first, NULL, 1, &fixture, 1);
     BAD(xrt_managed_frame_local_drop(&view, 2));
     BAD(xrt_managed_frame_local_drop(&view, view.slot_count));
@@ -55,8 +47,8 @@ static void managed_frame_local_transactions(void) {
     local_unchanged(homes, first, NULL, 1, &fixture, 1);
 
     atomic_store_explicit(&first->references, INT32_MAX, memory_order_relaxed);
-    CHECK(xrt_managed_frame_local_replace(&view, 1, 0, true) == XRT_MANAGED_REFCOUNT && !*view.busy);
-    CHECK(xrt_managed_frame_local_store(&view, 1, first) == XRT_MANAGED_REFCOUNT && !*view.busy);
+    CHECK(xrt_managed_frame_local_replace(&view, 1, 0, true) == XRT_MANAGED_REFCOUNT);
+    CHECK(xrt_managed_frame_local_store(&view, 1, first) == XRT_MANAGED_REFCOUNT);
     atomic_store_explicit(&first->references, 1, memory_order_relaxed);
     local_unchanged(homes, first, NULL, 1, &fixture, 1);
 
@@ -64,17 +56,17 @@ static void managed_frame_local_transactions(void) {
     OK(xrt_managed_slot_adopt(view.frame, 1, &owned));
     OK(xrt_managed_frame_local_store(&view, 1, first));
     CHECK(homes->second == first && local_references(first) == 2 && fixture.audit.count == 2 &&
-        fixture.audit.events[1] == 3 && !*view.busy);
+        fixture.audit.events[1] == 3);
     OK(xrt_managed_frame_local_drop(&view, 1));
     CHECK(!homes->second && local_references(first) == 1 && fixture.audit.count == 2);
     size_t callbacks = fixture.audit.locations_callbacks;
     OK(xrt_managed_frame_local_drop(&view, 0));
     CHECK(!homes->first && fixture.audit.count == 3 && fixture.audit.events[2] == 1 &&
-        fixture.audit.locations_callbacks == callbacks + 1 && !*view.busy);
+        fixture.audit.locations_callbacks == callbacks + 1);
     OK(xrt_managed_frame_local_drop(&view, 0));
     CHECK(fixture.audit.count == 3);
     fixture.audit.locations_watch = NULL;
     OK(xrt_managed_frame_leave(root, view.frame));
     OK(xrt_managed_root_destroy(&root)); fixture_finish(&fixture);
-    puts("Frame local transactions: busy retirement, Place counts and unchanged refusals PASS");
+    puts("Frame local transactions: retirement, Place counts and unchanged refusals PASS");
 }

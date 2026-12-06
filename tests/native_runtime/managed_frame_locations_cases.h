@@ -9,19 +9,16 @@
 #include "xray_native_place.h"
 
 static bool locations_empty(XrtManagedFrameLocations value) {
-    return !value.frame && !value.payload && !value.slots && !value.busy && !value.slot_count;
+    return !value.frame && !value.payload && !value.slots && !value.slot_count;
 }
 static bool locations_same(XrtManagedFrameLocations left, XrtManagedFrameLocations right) {
     return left.frame==right.frame && left.payload==right.payload && left.slots==right.slots &&
-        left.busy==right.busy && left.slot_count==right.slot_count;
+        left.slot_count==right.slot_count;
 }
-static void locations_busy_callback(Audit *audit) {
-    CHECK(audit->locations_watch && audit->locations_root && audit->locations_watch->busy &&
-        *audit->locations_watch->busy);
-    XrtManagedFrameLocations denied={0};
-    XrtManagedFrameSpec spec={.slot_count=1,.payload_alignment=1};
-    BAD(xrt_managed_frame_enter_locations(audit->locations_root,&spec,&denied));
-    CHECK(locations_empty(denied) && *audit->locations_watch->busy);
+/* Allocation and retirement callbacks observe the watched view unchanged; they
+ * never reenter the Root. */
+static void locations_callback(Audit *audit) {
+    CHECK(audit->locations_watch && audit->locations_root && audit->locations_watch->frame);
     ++audit->locations_callbacks;
 }
 static void canonical_locations_live(void) {
@@ -36,7 +33,7 @@ static void canonical_locations_live(void) {
         OK(xrt_managed_frame_enter_locations(root,&spec,&view));
         memset(offsets,0xff,sizeof(offsets)); spec=(XrtManagedFrameSpec){0};
     }
-    CHECK(view.frame && view.payload && view.slots && view.busy && !*view.busy && view.slot_count==3);
+    CHECK(view.frame && view.payload && view.slots && view.slot_count==3);
     CHECK(xrt_billing_owner_stats(fixture.billing).allocations==baseline.allocations+1);
     CHECK(view.slots[0].owner_offset==offsetof(InlineHomes,first) &&
         view.slots[1].owner_offset==offsetof(InlineHomes,second) && view.slots[2].owner_offset==SIZE_MAX);
@@ -46,7 +43,7 @@ static void canonical_locations_live(void) {
     for (size_t n=0;n<view.slot_count;++n) {
         XrtManagedSlotLocation location;
         OK(xrt_managed_slot_location(view.frame,n,&location));
-        CHECK(location.busy==view.busy && !view.slots[n].committed);
+        CHECK(!location.busy && !location.cell_domain && !view.slots[n].committed);
         const void *owner=n==2 ? (const void *)&view.slots[n].committed :
             (const unsigned char *)view.payload+view.slots[n].owner_offset;
         CHECK((const void *)location.owner==owner && !*location.owner);
@@ -60,15 +57,15 @@ static void canonical_locations_live(void) {
     fixture.audit.locations_allocate=true;
     OK(xrt_managed_frame_enter_locations(root,&child_spec,&child));
     fixture.audit.locations_allocate=false;
-    CHECK(fixture.audit.locations_callbacks==1 && locations_same(view,saved) && !*view.busy);
+    CHECK(fixture.audit.locations_callbacks==1 && locations_same(view,saved));
     CHECK(child.frame && child.frame!=view.frame && child.slots && child.slots!=view.slots &&
-        !child.payload && child.slot_count==1 && child.busy==view.busy);
+        !child.payload && child.slot_count==1);
     CHECK(homes->tag==73 && homes->scalar==2.5 && homes->first==original &&
         view.slots[0].owner_offset==offsetof(InlineHomes,first));
     BAD(xrt_managed_frame_leave(root,view.frame));
     XrtManagedSlotLocation parent_location;
     OK(xrt_managed_slot_location(view.frame,0,&parent_location));
-    CHECK(parent_location.owner==&homes->first && parent_location.busy==view.busy);
+    CHECK(parent_location.owner==&homes->first && !parent_location.busy);
     OK(xrt_managed_frame_leave(root,child.frame));
     XrtPlaceEdge edge={.destination={.frame=view.frame,.slot=1,.nulls=XRT_PLACE_NULLABLE},
         .source={.frame=view.frame,.slot=0,.nulls=XRT_PLACE_NONNULL},
@@ -79,9 +76,9 @@ static void canonical_locations_live(void) {
     fixture.audit.locations_drop=true;
     OK(xrt_managed_slot_drop(view.frame,2));
     fixture.audit.locations_drop=false;
-    CHECK(!view.slots[2].committed && !*view.busy);
+    CHECK(!view.slots[2].committed);
     OK(xrt_place_edge_transfer(&edge,1,NULL));
-    CHECK(!homes->first && homes->second==original && !view.slots[2].committed && !*view.busy);
+    CHECK(!homes->first && homes->second==original && !view.slots[2].committed);
     fixture.audit.locations_watch=NULL; fixture.audit.locations_root=NULL;
     OK(xrt_managed_frame_leave(root,view.frame));
     same_storage(baseline,xrt_billing_owner_stats(fixture.billing));
@@ -99,13 +96,12 @@ static void canonical_locations_rejections(void) {
     BAD(xrt_managed_frame_enter_locations(root,&spec,NULL));
     BAD(xrt_managed_frame_enter_locations(NULL,&spec,&output)); CHECK(locations_empty(output));
     BAD(xrt_managed_frame_enter_locations(root,NULL,&output)); CHECK(locations_empty(output));
-    for (unsigned field=0;field<5;++field) {
+    for (unsigned field=0;field<4;++field) {
         output=(XrtManagedFrameLocations){0};
         switch (field) {
         case 0: output.frame=parent.frame; break;
         case 1: output.payload=parent.payload; break;
         case 2: output.slots=parent.slots; break;
-        case 3: output.busy=parent.busy; break;
         default: output.slot_count=parent.slot_count; break;
         }
         XrtManagedFrameLocations before=output;
@@ -121,17 +117,17 @@ static void canonical_locations_rejections(void) {
     xrt_billing_owner_fail_after(fixture.billing,0);
     CHECK(xrt_managed_frame_enter_locations(root,&spec,&output)==XRT_MANAGED_OOM && locations_empty(output));
     same_storage(baseline,xrt_billing_owner_stats(fixture.billing));
-    CHECK(!*parent.busy && parent.slots[0].owner_offset==offset);
+    CHECK(parent.slots[0].owner_offset==offset);
     xrt_billing_owner_fail_after(fixture.billing,SIZE_MAX);
     invalid=(XrtManagedFrameSpec){.slot_count=0,.payload_size=sizeof(InlineHomes),
         .payload_alignment=alignof(InlineHomes)};
     OK(xrt_managed_frame_enter_locations(root,&invalid,&output));
-    CHECK(output.frame && output.payload && !output.slots && !output.slot_count && output.busy==parent.busy);
+    CHECK(output.frame && output.payload && !output.slots && !output.slot_count);
     OK(xrt_managed_frame_leave(root,output.frame)); output=(XrtManagedFrameLocations){0};
     invalid=(XrtManagedFrameSpec){.slot_count=1,.payload_alignment=1};
     OK(xrt_managed_frame_enter_locations(root,&invalid,&output));
     CHECK(output.frame && !output.payload && output.slots && output.slot_count==1 &&
-        output.slots[0].owner_offset==SIZE_MAX && output.busy==parent.busy);
+        output.slots[0].owner_offset==SIZE_MAX);
     OK(xrt_managed_frame_leave(root,output.frame));
     same_storage(baseline,xrt_billing_owner_stats(fixture.billing));
     OK(xrt_managed_frame_leave(root,parent.frame));
@@ -162,7 +158,7 @@ static void suspend_frame_locations(void) {
     OK(xrt_managed_root_drain(first));
     OK(xrt_managed_frame_resume(second,&owned,&resumed));
     CHECK(!owned && resumed.frame==view.frame && resumed.payload==view.payload &&
-        resumed.slots==view.slots && resumed.busy!=view.busy && *(uint64_t *)resumed.payload==42);
+        resumed.slots==view.slots && *(uint64_t *)resumed.payload==42);
     OK(xrt_managed_slot_borrow(resumed.frame,0,&borrow));
     CHECK(borrow==original);
     BAD(xrt_managed_frame_discard(&resumed.frame));
@@ -216,5 +212,5 @@ static void canonical_frame_locations(void) {
     park_frame_locations();
     canonical_locations_live();
     canonical_locations_rejections();
-    puts("canonical Frame locations: actual bindings, live tokens, callback busy and atomic failure PASS");
+    puts("canonical Frame locations: actual bindings, callbacks and atomic failure PASS");
 }

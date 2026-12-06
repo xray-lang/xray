@@ -15,7 +15,7 @@ def slice_boundary_observer_source(generated):
 #define REQUIRE(c) do { if (!(c)) { fprintf(stderr,"Slice observer line %d: %s\n",__LINE__,#c); abort(); } } while (0)
 enum Fault {
     NO_FAULT, ROOT_ALLOCATE, FIRST_FRAME_ALLOCATE, LATE_FRAME_ALLOCATE, ARRAY_ALLOCATE,
-    RETURN_RETAIN, RETURN_BUSY, EDGE_RETAIN, FAULT_COUNT
+    RETURN_RETAIN, EDGE_RETAIN, FAULT_COUNT
 };
 typedef struct Probe {
     enum Fault fault;
@@ -80,7 +80,7 @@ static XrtManagedStatus observed_locations(XrtManagedRoot *root, const XrtManage
     if (fail) {
         xrt_billing_owner_fail_after(probe.billing,SIZE_MAX);
         REQUIRE(status==XRT_MANAGED_OOM && !output->frame && !output->payload &&
-            !output->slots && !output->busy && !output->slot_count);
+            !output->slots && !output->slot_count);
         same_storage(before); ++probe.checked;
     }
     if (status==XRT_MANAGED_OK) {
@@ -106,7 +106,7 @@ static XrtManagedStatus observed_replace(const XrtInlineValueHome *home,
     bool returning=probe.depth && home->frame!=probe.frames[probe.depth-1] &&
         spec->size==sizeof(XrtReadonlyWindowBundle);
     if (returning) ++probe.returns;
-    if (returning && !probe.injected && (probe.fault==RETURN_RETAIN || probe.fault==RETURN_BUSY)) {
+    if (returning && !probe.injected && probe.fault==RETURN_RETAIN) {
         /* Seed this actual caller landing through the existing transaction.
          * A distinct valid old window makes failed replacement observable. */
         const XrtReadonlyWindowBundle *incoming=source;
@@ -115,20 +115,11 @@ static XrtManagedStatus observed_replace(const XrtInlineValueHome *home,
         REQUIRE(xrt_inline_value_replace(home,spec,&old)==XRT_MANAGED_OK);
         XrtReadonlyWindowBundle saved; memcpy(&saved,home->value,sizeof(saved));
         XrtBillingStats before=xrt_billing_owner_stats(probe.billing);
-        XrtManagedStatus status;
-        if (probe.fault==RETURN_RETAIN) {
-            int32_t references=atomic_load(&incoming->hold->references);
-            atomic_store(&incoming->hold->references,-INT32_MAX);
-            status=xrt_inline_value_replace(home,spec,source);
-            atomic_store(&incoming->hold->references,references);
-            REQUIRE(status==XRT_MANAGED_REFCOUNT);
-        } else {
-            XrtManagedSlotLocation location={0};
-            REQUIRE(xrt_managed_slot_location(home->frame,home->first_owner,&location)==XRT_MANAGED_OK);
-            REQUIRE(xrt_managed_domain_enter(location)==XRT_MANAGED_OK);
-            status=xrt_inline_value_replace(home,spec,source);
-            xrt_managed_domain_leave(location); REQUIRE(status==XRT_MANAGED_ARGUMENT);
-        }
+        int32_t references=atomic_load(&incoming->hold->references);
+        atomic_store(&incoming->hold->references,-INT32_MAX);
+        XrtManagedStatus status=xrt_inline_value_replace(home,spec,source);
+        atomic_store(&incoming->hold->references,references);
+        REQUIRE(status==XRT_MANAGED_REFCOUNT);
         XrtReadonlyWindowBundle empty={0};
         REQUIRE(!memcmp(&saved,home->value,sizeof(saved)) && !memcmp(&empty,home->temporary,sizeof(empty)));
         no_allocation(before); ++probe.injected; ++probe.checked; return status;
@@ -224,8 +215,7 @@ int main(void) {
         REQUIRE(final.bytes==empty.bytes && final.blocks==empty.blocks);
         if (fault==NO_FAULT) REQUIRE(status==XRT_EXECUTION_COMPLETED && probe.completed && !probe.injected);
         else {
-            XrXirValueStatus expected=(fault<=ARRAY_ALLOCATE ? XR_XIR_VALUE_OOM :
-                fault==RETURN_RETAIN || fault==EDGE_RETAIN ? XR_XIR_VALUE_REFCOUNT_LIMIT : XR_XIR_VALUE_BAD_ARGUMENT);
+            XrXirValueStatus expected=fault<=ARRAY_ALLOCATE ? XR_XIR_VALUE_OOM : XR_XIR_VALUE_REFCOUNT_LIMIT;
             REQUIRE(status==XRT_EXECUTION_FAILURE && !probe.completed && probe.injected==1 &&
                 failure.kind==XRT_FAILURE_VALUE && failure.detail.value.status==expected);
             if (fault==FIRST_FRAME_ALLOCATE || fault==LATE_FRAME_ALLOCATE || fault>=RETURN_RETAIN) REQUIRE(probe.checked==1);

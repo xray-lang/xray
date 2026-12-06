@@ -92,7 +92,7 @@ static void run_header_mode(enum HeaderMode mode) {
         REQUIRE(status==XRT_MANAGED_OK && !observed_owner(view.frame,observed_slots[0]) &&
             observed_owner(view.frame,observed_slots[1])==incoming);
     }
-    REQUIRE(!*view.busy && publication.count==(mode==SCALAR_PUBLICATION ? 1u : 0u));
+    REQUIRE(publication.count==(mode==SCALAR_PUBLICATION ? 1u : 0u));
     if (mode==OTHER_FRAME)
         REQUIRE(observed_owner(other.frame,observed_slots[0])==other_owner &&
             atomic_load(&other_owner->references)==other_references && !observed_owner(other.frame,observed_slots[1]));

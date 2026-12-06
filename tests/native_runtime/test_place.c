@@ -73,9 +73,13 @@ static void payload_drop(XrtManagedHeader *value, void *context) {
         for (size_t i = 0; i < audit->byte_count; ++i)
             CHECK(audit->observed_bytes[i] == audit->expected_bytes[i]);
         if (audit->observed_publications) CHECK(*audit->observed_publications == 1);
-        const XrtManagedHeader *borrowed = NULL;
-        BAD(xrt_place_borrow(audit->reenter, &borrowed));
-        CHECK(!borrowed);
+        /* An external field's guard refuses reentry; Frame slots rely on
+         * callbacks never reentering their Root. */
+        if (audit->reenter.external) {
+            const XrtManagedHeader *borrowed = NULL;
+            BAD(xrt_place_borrow(audit->reenter, &borrowed));
+            CHECK(!borrowed);
+        }
     }
 }
 static void fixture_init_slots(Fixture *fixture, size_t slots) {

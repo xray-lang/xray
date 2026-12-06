@@ -1216,7 +1216,7 @@ static void inline_nonowners(const XrtInlineValueSpec *spec, void *to, const voi
         if (i < spec->owned_count) previous = end + sizeof(XrtManagedHeader *);
     }
 }
-static XrtManagedStatus inline_home_check(const XrtInlineValueHome *home, const XrtInlineValueSpec *spec, bool *domain) {
+static XrtManagedStatus inline_home_check(const XrtInlineValueHome *home, const XrtInlineValueSpec *spec) {
     void *payload = NULL; size_t extent = 0;
     XrtManagedStatus status = xrt_managed_frame_payload(home->frame, &payload, &extent);
     if (status != XRT_MANAGED_OK || !inline_within(payload, extent, home->value, spec->size) ||
@@ -1228,7 +1228,7 @@ static XrtManagedStatus inline_home_check(const XrtInlineValueHome *home, const 
         status = xrt_managed_slot_location(home->frame, home->first_owner + i, &value);
         if (status == XRT_MANAGED_OK)
             status = xrt_managed_slot_location(home->frame, home->temporary_first_owner + i, &temporary);
-        if (status != XRT_MANAGED_OK || value.busy != domain || temporary.busy != domain ||
+        if (status != XRT_MANAGED_OK ||
             (const void *)value.owner != (const unsigned char *)home->value + spec->owned_offsets[i] ||
             (const void *)temporary.owner != (const unsigned char *)home->temporary + spec->owned_offsets[i] ||
             *temporary.owner)
@@ -1250,11 +1250,7 @@ XRAY_API XrtManagedStatus xrt_inline_value_replace(const XrtInlineValueHome *hom
     if (!home->temporary || (uintptr_t)home->temporary % spec->alignment ||
         inline_overlaps(home->value, home->temporary, spec->size) ||
         (source && inline_overlaps(source, home->temporary, spec->size))) return XRT_MANAGED_ARGUMENT;
-    XrtManagedSlotLocation first = {0};
-    XrtManagedStatus status = xrt_managed_slot_location(home->frame, home->first_owner, &first);
-    if (status != XRT_MANAGED_OK || !first.busy || *first.busy) return XRT_MANAGED_ARGUMENT;
-    *first.busy = true;
-    status = inline_home_check(home, spec, first.busy);
+    XrtManagedStatus status = inline_home_check(home, spec);
     size_t retained = 0;
     if (status == XRT_MANAGED_OK) {
         inline_nonowners(spec, home->temporary, source);
@@ -1281,6 +1277,5 @@ XRAY_API XrtManagedStatus xrt_inline_value_replace(const XrtInlineValueHome *hom
             xrt_managed_drop(discard);
         }
     }
-    *first.busy = false;
     return status;
 }

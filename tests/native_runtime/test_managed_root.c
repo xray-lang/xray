@@ -40,7 +40,7 @@ typedef struct Audit {
     bool locations_allocate, locations_drop;
 } Audit;
 
-static void locations_busy_callback(Audit *);
+static void locations_callback(Audit *);
 typedef struct Provider { _Atomic(int32_t) references; Audit *audit; } Provider;
 typedef struct Payload {
     XrtManagedHeader header;
@@ -70,7 +70,7 @@ static void provider_drop(void *context) {
 }
 static void *provider_allocate(void *context, size_t bytes) {
     Audit *audit = ((Provider *)context)->audit;
-    if (audit->locations_watch && audit->locations_allocate) locations_busy_callback(audit);
+    if (audit->locations_watch && audit->locations_allocate) locations_callback(audit);
     void *memory = xr_malloc(bytes);
     if (memory) { audit->bytes += bytes; ++audit->blocks; }
     return memory;
@@ -85,7 +85,7 @@ static void provider_free(void *context, void *memory, size_t bytes) {
 static void payload_drop(XrtManagedHeader *value, void *context) {
     Payload *payload = (Payload *)value;
     Audit *audit = ((Provider *)context)->audit;
-    if (audit->locations_watch && audit->locations_drop) locations_busy_callback(audit);
+    if (audit->locations_watch && audit->locations_drop) locations_callback(audit);
     CHECK(!payload->child && audit->count < 64);
     audit->events[audit->count++] = payload->id;
     if (audit->watch && payload->id == audit->watch_id) {
@@ -93,15 +93,6 @@ static void payload_drop(XrtManagedHeader *value, void *context) {
         OK(xrt_managed_slot_borrow(audit->watch, 0, &current));
         CHECK(current == audit->replacement);
         if (audit->input_owner) CHECK(!*audit->input_owner);
-        BAD(xrt_managed_slot_drop(audit->watch, 0));
-        XrtManagedHeader *taken = NULL;
-        BAD(xrt_managed_slot_take(audit->watch, 0, &taken));
-        CHECK(!taken);
-        XrtManagedHeader *candidate = current;
-        CHECK(xrt_managed_retain(candidate));
-        BAD(xrt_managed_slot_replace(audit->watch, 0, &candidate));
-        CHECK(candidate == current);
-        xrt_managed_drop(candidate);
         audit->published = true;
     }
 }
@@ -1057,22 +1048,18 @@ static void stopped_frame_chains(void) {
     OK(xrt_managed_frame_enter(root, 1, &child));
     (void)prepare_value(&fixture, &staged, 83);
     OK(publish_value(&staged, child, 0));
-    CHECK(first.frame != second.frame && first.slots != second.slots && first.busy == second.busy);
+    CHECK(first.frame != second.frame && first.slots != second.slots);
     BAD(xrt_managed_strand_reattach(&original));
     BAD(xrt_managed_frame_leave(root, first.frame));
     OK(xrt_managed_strand_detach(root, &spare));
 
     before = xrt_billing_owner_stats(fixture.billing);
     OK(xrt_managed_strand_reattach(&original));
-    CHECK(!original.root && !original.top && !original.next && !*first.busy);
+    CHECK(!original.root && !original.top && !original.next);
     CHECK(first.slots[0].committed == &first_value->header);
     XrtManagedSlotLocation location = {0};
     OK(xrt_managed_slot_location(first.frame, 0, &location));
-    CHECK(location.owner == &first.slots[0].committed && location.busy == first.busy);
-    OK(xrt_managed_domain_enter(location));
-    BAD(xrt_managed_strand_detach(root, &original));
-    BAD(xrt_managed_strand_discard(&spare));
-    xrt_managed_domain_leave(location);
+    CHECK(location.owner == &first.slots[0].committed && !location.busy && !location.cell_domain);
     OK(xrt_managed_strand_discard(&spare));
     BAD(xrt_managed_strand_reattach(&spare));
     CHECK(!spare.root && !spare.top && !spare.next);

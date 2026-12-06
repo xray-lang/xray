@@ -194,7 +194,7 @@ def slice_observer(args, generated, client, binary, command, work, run):
     record = native_observer(args, generated, client, binary, command, work, run,
                              slice_boundary_observer_source(generated), '-ownership-observer')
     cases = record['cases']
-    assert [row['mode'] for row in cases] == list(range(8)), cases
+    assert [row['mode'] for row in cases] == list(range(7)), cases
     assert all(row['bytes'] == row['controlBytes'] and row['blocks'] == row['controlBlocks']
                for row in cases), cases
     return record
@@ -215,7 +215,7 @@ def forward_observer(args, generated, client, binary, command, work, run):
     record = native_observer(args, generated, client, binary, command, work, run,
                              array_forward_observer_source(generated), '-array-forward-observer')
     cases = record['cases']
-    assert [(row['pair'], row['mode']) for row in cases] == [(pair, mode) for pair in range(2) for mode in range(10)]
+    assert [(row['pair'], row['mode']) for row in cases] == [(pair, mode) for pair in range(2) for mode in range(9)]
     assert all(row['attempts'] == 1 and row['fast'] == (row['mode'] in (0, 1)) and
                row['bytes'] == row['controlBytes'] and row['blocks'] == row['controlBlocks'] for row in cases), cases
     return record

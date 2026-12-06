@@ -93,7 +93,7 @@ static inline const XrtManagedHeader *rbc_map_borrow_key(const RbcValueActivatio
 static XrtManagedStatus rbc_value_map_edit_local(XrRbcStack *stack, RbcValueActivation *activation,
     XrRbcValueAccess access, const uint32_t *args, bool *applied) {
     const XrtManagedFrameLocations *locations = &activation->frame_locations;
-    if (!locations->frame || *locations->busy) return XRT_MANAGED_OK;
+    if (!locations->frame) return XRT_MANAGED_OK;
     bool remove = access.index == XR_LIR_MAP_OP_REMOVE;
     XrRbcRegister *item = rbc_value_register(stack, activation, remove ? access.result : args[2]);
     if (!item) return XRT_MANAGED_ARGUMENT;
@@ -169,7 +169,7 @@ static XrtManagedStatus rbc_map_read(const XrRbcModule *module, XrRbcStack *stac
     RbcValueActivation *activation, const XrRbcValueAccess *access, const XrtStringBacking *key, bool *missing) {
     const XrtManagedFrameLocations *locations = &activation->frame_locations;
     bool slot_key = access->other && !(access->other & XR_RBC_LITERAL_OPERAND);
-    if ((access->source || slot_key) && (!locations->frame || *locations->busy))
+    if ((access->source || slot_key) && !locations->frame)
         return XRT_MANAGED_ARGUMENT;
 
     const XrtMapBacking *map = NULL;
@@ -180,7 +180,6 @@ static XrtManagedStatus rbc_map_read(const XrRbcModule *module, XrRbcStack *stac
         const RbcMapParameter *parameter = access->window != UINT32_MAX ?
             &activation->parameter_storage[access->window].map : NULL;
         if (parameter && parameter->address) {
-            if (parameter->slot && *parameter->busy) return XRT_MANAGED_ARGUMENT;
             memcpy(&map, parameter->address, sizeof(map));
         } else {
             XrtManagedStatus status = rbc_value_map_borrow(module, activation, args[0], &map);

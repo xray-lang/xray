@@ -164,7 +164,7 @@ extern "C" {
  * readable empty value of an otherwise nonnullable type. Every incoming leaf
  * is retained into real staging storage
  * before any destination changes. All leaves and scalar/tag bytes publish
- * before old owners retire, while the actual Root rejects reentry. Failure
+ * before old owners retire. Failure
  * preserves the destination and empties staging before returning normally.
  * No allocation occurs. Owner-free POD spans need no Frame or temporary. */
 XRAY_API XrtManagedStatus xrt_inline_value_replace(const XrtInlineValueHome *,

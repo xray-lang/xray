@@ -134,9 +134,7 @@ static void map_literal_observe(void *context, void *memory, bool allocating) {
     } else {
         ++watch->retirements;
         if (memory == watch->old) {
-            /* The slot replacement holds the destination Root while the
-             * previous owner retires after the new Map is published. */
-            BAD(xrt_managed_root_drain(watch->destination->root));
+            /* The previous owner retires after the new Map is published. */
             CHECK(*watch->slot.owner != watch->old);
             map_value((const XrtMapBacking *)*watch->slot.owner, watch->key, true, 42);
         }
@@ -188,7 +186,6 @@ static void map_literal_large_observe(void *context, void *memory, bool allocati
             xr_signed_rc_read(&watch->key->managed.references) == 2);
     } else if (memory == watch->old) {
         ++watch->retirements;
-        BAD(xrt_managed_root_drain(watch->fixture->root));
         CHECK(*watch->slot.owner != watch->old);
         map_value((const XrtMapBacking *)*watch->slot.owner, watch->key, true, 42);
     }

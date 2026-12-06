@@ -7,7 +7,7 @@
  * xnative_managed_root.h - Internal support for the public stable-owner ABI
  *
  * KEY CONCEPT:
- *   Slots own real references and unpublished allocation tokens, never guest counts.
+ *   Slots own real references, never guest counts.
  */
 #ifndef XNATIVE_MANAGED_ROOT_H
 #define XNATIVE_MANAGED_ROOT_H
@@ -65,9 +65,11 @@ XR_FUNC XrtManagedRoot *xrt_managed_frame_root(XrtManagedFrame *);
 XR_FUNC uint8_t *xrt_managed_frame_scalar_byte(XrtManagedFrame *, size_t offset);
 
 /* A Cell domain pins its real owner before entering its atomic Header guard.
- * A bool domain belongs to one executor. The descriptor stays borrowed and
+ * A bool domain belongs to one executor. An unguarded domain is a Frame slot
+ * of the single executor or a frozen external field that is never replaced;
+ * entering it does nothing and it is always held. The descriptor stays borrowed and
  * unchanged until leave; entering confers no guest mutation permission. */
-XR_FUNC bool xrt_managed_domain_frozen(XrtManagedSlotLocation);
+XR_FUNC bool xrt_managed_domain_unguarded(XrtManagedSlotLocation);
 XR_FUNC bool xrt_managed_domain_valid(XrtManagedSlotLocation);
 XR_FUNC bool xrt_managed_domain_same(XrtManagedSlotLocation, XrtManagedSlotLocation);
 XR_FUNC XrtManagedStatus xrt_managed_domain_enter(XrtManagedSlotLocation);
@@ -76,8 +78,8 @@ XR_FUNC void xrt_managed_domain_leave(XrtManagedSlotLocation);
 typedef XrtManagedStatus (*XrtManagedPayloadEdit)(XrtManagedHeader *, void *);
 /* Edit the live payload of an admitted local binding. A miss leaves the
  * context and slots untouched. The caller supplies the write authority and
- * retains the allocation path. The callback returns normally under the Root
- * guard and cannot replace owners or mutate the Root or any Place. */
+ * retains the allocation path. The callback returns normally and cannot replace
+ * owners or mutate the Root or any Place. */
 XR_FUNC XrtManagedStatus xrt_managed_slot_edit_local(XrtManagedFrame *, size_t binding,
     XrtManagedPayloadEdit, void *);
 #endif // XNATIVE_MANAGED_ROOT_H

@@ -833,7 +833,7 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_resume(XrtChannelI64Wait *wa
     XrtChannelWait *w = wait->operation;
     XrtManagedFrame *frame = *parked;
     if (XR_UNLIKELY(!w || !w->held || ((ChannelHeld *)w)->timed || w->state != WAIT_DONE || !wait->ready ||
-        (frame && (frame->root || !root || root->busy))))
+        (frame && (frame->root || !root))))
         return channel_i64_resume_parked(wait, root, parked, homes, source);
     ChannelHeld *h = (ChannelHeld *)w;
     ChannelEndpoint *end = w->endpoint;

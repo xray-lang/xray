@@ -592,8 +592,6 @@ static void inline_observe(void *context, void *memory) {
     const Record *value = watch->home.value, *temporary = watch->home.temporary;
     CHECK(value->left == watch->expected.left && value->right == watch->expected.right && value->number == watch->expected.number);
     CHECK(!temporary->number);
-    STATUS(xrt_inline_value_replace(&watch->home, &watch->spec, NULL), XRT_MANAGED_ARGUMENT);
-    STATUS(xrt_managed_slot_drop(watch->home.frame, watch->home.first_owner), XRT_MANAGED_ARGUMENT);
     ++watch->retired;
 }
 static void inline_frame_replacement(void) {

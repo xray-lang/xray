@@ -8,8 +8,8 @@
  *
  * KEY CONCEPT:
  *   A place borrows storage, not a reference or mutation capability. Every
- *   possible rejection precedes publication; retirement runs while both storage
- *   domains still reject reentrant ownership changes.
+ *   possible rejection precedes publication; retirement runs while every
+ *   guarded external domain still rejects reentrant ownership changes.
  */
 #ifndef XNATIVE_PLACE_H
 #define XNATIVE_PLACE_H

@@ -220,7 +220,6 @@ static void string_allocator_free(void *context, void *memory, size_t bytes) {
     if (memory == audit->watched) {
         audit->watched = NULL;
         CHECK(!*audit->field_guard && *audit->published == audit->replacement);
-        if (audit->frame) CHECK(xrt_managed_slot_drop(audit->frame, audit->slot) == XRT_MANAGED_ARGUMENT);
         ++audit->observed;
     }
     xr_free(memory);
@@ -639,12 +638,6 @@ static void inline_class_append(void) {
         == XRT_MANAGED_ARGUMENT);
     CHECK(old->length == 2);
 
-    /* An update already holding the binding's domain rejects a nested one. */
-    XrtPlaceUpdate held = {0};
-    OK(xrt_place_update_begin(binding, &held));
-    CHECK(xrt_array_backing_inline_class_append(binding, array_ops, base.plan, first)
-        != XRT_MANAGED_OK);
-    xrt_place_update_end(&held);
     OK(xrt_array_backing_inline_class_append(binding, array_ops, base.plan, subclass));
     CHECK(slot_owner(frame, ARRAY) == &old->managed && old->length == 3 && old->capacity == 4);
     check_inline_class_row(old, base.plan, 2, subclass);
