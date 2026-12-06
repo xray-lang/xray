@@ -74,17 +74,23 @@ static Types types_new(void) {
             .name="Outer", .name_length=sizeof("Outer")-1},
         outer, 3, &t.outer));
     LIR(xr_lir_nullable_type(t.module, t.outer, &t.optional_outer));
-    XrLirRecordField pod[] = {{"a", 1, XR_LIR_I1, 0, 0}, {"b", 1, XR_LIR_F64, 0, 0}, {"c", 1, XR_LIR_I64, 0, 0}};
+    XrLirType optional_bool, optional_f64, nested_i64;
+    LIR(xr_lir_nullable_type(t.module, XR_LIR_I1, &optional_bool));
+    LIR(xr_lir_nullable_type(t.module, XR_LIR_F64, &optional_f64));
+    LIR(xr_lir_nullable_type(t.module, XR_LIR_I64, &t.optional_i64));
+    LIR(xr_lir_nullable_type(t.module, t.optional_i64, &nested_i64));
+    XrLirRecordField pod[] = {{"a", 1, XR_LIR_I1, 0, 0}, {"b", 1, XR_LIR_F64, 0, 0}, {"c", 1, XR_LIR_I64, 0, 0},
+        {"d", 1, optional_bool, 0, 0}, {"e", 1, optional_f64, 0, 0}, {"f", 1, nested_i64, 0, 0},
+        {"g", 1, t.optional_i64, XR_LIR_RECORD_MUTABLE, 0}};
     LIR(xr_lir_record_type(t.module,
         &(XrLirRecordIdentity){.module="tests.lir.value_layout", .module_length=sizeof("tests.lir.value_layout")-1,
             .name="Pod", .name_length=sizeof("Pod")-1},
-        pod, 3, &t.pod));
+        pod, sizeof(pod) / sizeof(*pod), &t.pod));
     LIR(xr_lir_nullable_type(t.module, t.pod, &t.optional_pod));
     LIR(xr_lir_fixed_array_type(t.module, XR_LIR_U8, 17, &t.fixed));
     LIR(xr_lir_tuple_i64_type(t.module, 3, &t.tuple));
     LIR(xr_lir_nullable_type(t.module, t.fixed, &t.optional_fixed));
     LIR(xr_lir_nullable_type(t.module, t.tuple, &t.optional_tuple));
-    LIR(xr_lir_nullable_type(t.module, XR_LIR_I64, &t.optional_i64));
     LIR(xr_lir_nullable_type(t.module, XR_LIR_UNIT, &t.optional_unit));
     XrLirCallableType signature = {.result=XR_LIR_UNIT};
     LIR(xr_lir_callable_type(t.module, &signature, &t.function));
@@ -104,7 +110,11 @@ typedef struct OptionalOuter { uint8_t tag; Outer payload; } OptionalOuter;
 typedef struct OptionalString { uint8_t tag; XrtManagedHeader *payload; } OptionalString;
 typedef struct OptionalFixed { uint8_t tag; uint8_t payload[17]; } OptionalFixed;
 typedef struct OptionalTuple { uint8_t tag; int64_t payload[3]; } OptionalTuple;
-typedef struct Pod { bool a; double b; int64_t c; } Pod;
+typedef struct OptionalBool { uint8_t tag; bool payload; } OptionalBool;
+typedef struct OptionalF64 { uint8_t tag; double payload; } OptionalF64;
+typedef struct OptionalI64 { uint8_t tag; int64_t payload; } OptionalI64;
+typedef struct NestedI64 { uint8_t tag; OptionalI64 payload; } NestedI64;
+typedef struct Pod { bool a; double b; int64_t c; OptionalBool d; OptionalF64 e; NestedI64 f; OptionalI64 g; } Pod;
 typedef struct OptionalPod { uint8_t tag; Pod payload; } OptionalPod;
 typedef struct Empty { uint8_t storage; } Empty;
 typedef struct OptionalEmpty { uint8_t tag; Empty payload; } OptionalEmpty;
@@ -145,8 +155,11 @@ static void natural_layouts(void) {
     optional = view(get(set, t.optional_fixed)); CHECK(optional.size == sizeof(OptionalFixed) && optional.nullable.payload_offset == 1);
     optional = view(get(set, t.optional_tuple)); CHECK(optional.size == sizeof(OptionalTuple) && optional.nullable.payload_offset == 8);
     optional = view(get(set, t.optional_unit)); CHECK(optional.size == 1 && optional.alignment == 1 && !optional.owned_count);
-    XrtValuePlanSpec pod = view(get(set, t.pod)); CHECK(pod.size == sizeof(Pod) && pod.alignment == alignof(Pod) && !pod.owned_count);
+    XrtValuePlanSpec pod = view(get(set, t.pod));
+    CHECK(pod.size == sizeof(Pod) && pod.alignment == alignof(Pod) && !pod.owned_count && pod.record_scalar_optionals);
     CHECK(pod.fields[1].offset == offsetof(Pod, b) && pod.fields[2].offset == offsetof(Pod, c));
+    CHECK(pod.fields[3].offset == offsetof(Pod, d) && pod.fields[4].offset == offsetof(Pod, e));
+    CHECK(pod.fields[5].offset == offsetof(Pod, f) && pod.fields[6].offset == offsetof(Pod, g));
     optional = view(get(set, t.optional_pod));
     CHECK(optional.size == sizeof(OptionalPod) && optional.nullable.payload_offset == offsetof(OptionalPod, payload) && !optional.owned_count);
     CHECK(view(get(set, t.fixed)).count == 17);

@@ -888,6 +888,13 @@ static void class_optional_i64_fields_keep_their_inline_layout(void) {
     forged.slots = forged_slots;
     XrtValueImagePlans *bound = NULL;
     CHECK(xrt_value_image_bind(owner.billing, &forged, (XrtManagedLease){0}, &bound) == XRT_MANAGED_ARGUMENT && !bound);
+    XrtValueImageType forged_types[16];
+    CHECK(view->type_count <= sizeof(forged_types) / sizeof(*forged_types));
+    memcpy(forged_types, view->types, sizeof(*forged_types) * view->type_count);
+    forged_types[view->types[id - 1].element - 1].flags = XRT_VALUE_RECORD_SCALAR_OPTIONALS;
+    forged = *view;
+    forged.types = forged_types;
+    CHECK(xrt_value_image_bind(owner.billing, &forged, (XrtManagedLease){0}, &bound) == XRT_MANAGED_ARGUMENT && !bound);
     MANAGED(xrt_value_image_bind(owner.billing, view, (XrtManagedLease){0}, &bound));
     xr_lir_value_image_destroy(image); xr_lir_value_layouts_destroy(layouts); xr_lir_module_destroy(module);
 

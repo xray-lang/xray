@@ -408,6 +408,7 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
     if (xr_lir_aggregate_fields(module, type, &fields, &count) != XR_LIR_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
     spec->kind = shape.kind == XR_LIR_TYPE_TUPLE ? XRT_VALUE_TUPLE : XRT_VALUE_RECORD;
     spec->alignment = 1; spec->field_count = count;
+    bool value_record = shape.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(module, type);
     if (!count) {
         /* Portable C has no empty structure: one private byte carries the
          * record, and a declared alignment pads that one home. */
@@ -423,6 +424,7 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
         if (xrt_value_plan_view(shaped_dependency(set, fields[f].type, fields[f].array_element), &child) != XRT_MANAGED_OK || !child.size)
             return XR_LIR_VALUE_LAYOUT_ARGUMENT;
         spec->dynamic_owners |= child.dynamic_owners;
+        spec->record_scalar_optionals |= value_record && xr_lir_record_scalar_optional(module, fields[f].type);
         if (child.alignment > spec->alignment) spec->alignment = child.alignment;
         if (!align_size(&spec->size, child.alignment) || !extent_add(&spec->size, child.size, 1) ||
             !extent_add(&spec->owned_count, child.owned_count, 1)) return XR_LIR_VALUE_LAYOUT_OVERFLOW;

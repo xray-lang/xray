@@ -174,6 +174,8 @@ XR_FUNC bool xr_lir_block_owner_type(const XrLirModule *, XrLirType);
 /* Selects the common inline plan for named and positional aggregate values,
  * including Nullable over an inline aggregate. It does not imply ownership. */
 XR_FUNC bool xr_lir_inline_aggregate_type(const XrLirModule *, XrLirType);
+/* Scalar optionals use the canonical inline POD field layout in value records. */
+XR_FUNC bool xr_lir_record_scalar_optional(const XrLirModule *, XrLirType);
 /* The readonly natural family admits exact I64 and U8 Array windows. Its bytes
  * have no owned leaves; loan validity and private keepers are separate facts. */
 XR_FUNC XrLirStatus xr_lir_slice_type(XrLirModule *, XrLirType element, XrLirType *output);

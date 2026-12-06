@@ -149,6 +149,15 @@ static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
 static bool optional_i64(const XrtValuePlanSpec *spec) {
     return spec->kind == XRT_VALUE_NULLABLE && spec->nullable.element->view.kind == XRT_VALUE_I64;
 }
+
+static bool scalar_optional(const XrtValuePlan *plan) {
+    do {
+        plan = plan->view.nullable.element;
+    } while (plan->view.kind == XRT_VALUE_NULLABLE);
+    return plan->view.kind == XRT_VALUE_I64 || plan->view.kind == XRT_VALUE_BOOL ||
+        plan->view.kind == XRT_VALUE_F64;
+}
+
 static bool class_only_field(const XrtValuePlanSpec *spec) {
     return optional_i64(spec) || xrt_value_spec_payloadless_sum(spec) || spec->json_scalar;
 }
@@ -163,12 +172,12 @@ static bool class_string_value_valid(const XrtManagedHeader *owner, uint8_t pres
     return present == 1 ? xrt_backing_string_matches(owner) : !present && !owner;
 }
 static bool plan_has_class_only_fields(const XrtValuePlanSpec *spec) {
-    if (spec->kind != XRT_VALUE_RECORD) return false;
+    if (spec->kind != XRT_VALUE_RECORD || spec->record_scalar_optionals) return false;
     for (size_t i = 0; i < spec->field_count; ++i)
         if (class_only_field(&spec->fields[i].type->view)) return true;
     return false;
 }
-static bool record_field(const XrtValuePlan *plan, bool named) {
+static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optionals) {
     if (plan->class_payload_only) return false;
     XrtValueKind kind = plan->view.kind;
     return kind == XRT_VALUE_I64 || kind == XRT_VALUE_BOOL || kind == XRT_VALUE_F64 || plan->view.json_scalar ||
@@ -176,7 +185,8 @@ static bool record_field(const XrtValuePlan *plan, bool named) {
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||
         (named && (kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_STRING ||
             record_map_kind(kind) || class_only_field(&plan->view))) ||
-        (kind == XRT_VALUE_NULLABLE && (managed_nullable(plan) || optional_i64(&plan->view)));
+        (kind == XRT_VALUE_NULLABLE && (managed_nullable(plan) ||
+            (scalar_optionals ? scalar_optional(plan) : optional_i64(&plan->view))));
 }
 /* The task timeout carrier pairs its owner-free error union with a flag.
  * Both arms contain fieldless enums and can be copied as ordinary bytes. */
@@ -201,6 +211,7 @@ static bool zero_bytes_are_null(void);
 static uint32_t field_owner_depth(const XrtValuePlanSpec *spec);
 
 static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *slots, size_t count, bool record) {
+    if (spec->record_scalar_optionals && !count) return false;
     /* Portable C has no empty structure. Its one private padding byte carries
      * no language field and is shared with bytecode's physical home. A declared
      * align(N) pads that home and raises the record's alignment. */
@@ -209,14 +220,18 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
             (spec->alignment & (spec->alignment - 1)) == 0 && spec->size == spec->alignment;
     bool named = spec->kind == XRT_VALUE_RECORD;
     bool timeout_union = record && timeout_tuple_union(spec,slots);
-    bool dynamic = false;
+    bool dynamic = false, scalar_optional_field = false;
     size_t end = 0, alignment = 1, owned = 0;
     for (size_t i = 0; i < count; ++i) {
         XrtValueSlotSpec field = slots[i];
-        if (!field.type || (record ? (!record_field(field.type,named) && !(timeout_union && !i)) ||
+        if (!field.type || (record ? (!record_field(field.type,named,spec->record_scalar_optionals) && !(timeout_union && !i)) ||
             named != (field.name_length != 0) :
             !capture_type(field.type))) return false;
         const XrtValuePlanSpec *type = &field.type->view;
+        if (spec->record_scalar_optionals) {
+            if (type->json_scalar || xrt_value_spec_payloadless_sum(type)) return false;
+            scalar_optional_field |= type->kind == XRT_VALUE_NULLABLE && scalar_optional(field.type);
+        }
         dynamic |= type->dynamic_owners;
         if (field.flags && (!named || field.flags != XRT_VALUE_FIELD_MUTABLE ||
             (writable_class_array_kind(type->kind) == XRT_BACKING_ARRAY_COUNT &&
@@ -235,7 +250,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
      * offsets stay natural, so only the total extent is padded to that promise. */
     size_t required = named && spec->alignment > alignment ? spec->alignment : alignment;
     if (!required || (required & (required - 1))) return false;
-    return dynamic == spec->dynamic_owners &&
+    return (!spec->record_scalar_optionals || scalar_optional_field) && dynamic == spec->dynamic_owners &&
         (!dynamic || (record && zero_bytes_are_null() && field_owner_depth(spec) <= XRT_VALUE_OWNER_DEPTH_LIMIT)) &&
         owned == spec->owned_count && required == spec->alignment &&
         end <= SIZE_MAX - (required - 1) && spec->size == ((end + required - 1) & ~(required - 1));
@@ -316,7 +331,8 @@ XR_FUNC bool xrt_host_stat_row_matches(const XrtValuePlanSpec *spec) {
 }
 
 static bool class_payload_valid(const XrtValuePlanSpec *spec) {
-    if (!spec->element || spec->element->view.kind != XRT_VALUE_RECORD) return false;
+    if (!spec->element || spec->element->view.kind != XRT_VALUE_RECORD || spec->element->view.record_scalar_optionals)
+        return false;
     if (spec->class_storage == XR_NATIVE_DECLARATION_FILE_STAT)
         return !spec->class_parent && xrt_host_stat_row_matches(&spec->element->view);
     if (spec->class_storage)
@@ -428,6 +444,7 @@ static bool spec_valid(const XrtValuePlanSpec *spec) {
         (spec->dynamic_owners && spec->kind != XRT_VALUE_SUM && spec->kind != XRT_VALUE_NULLABLE &&
             !xrt_value_kind_has_fields(spec->kind)) ||
         (spec->json_scalar && spec->kind != XRT_VALUE_SUM) ||
+        (spec->record_scalar_optionals && spec->kind != XRT_VALUE_RECORD) ||
         (spec->task_local_key && !task_key_class_valid(spec)) ||
         (!xrt_value_kind_has_fields(spec->kind) && spec->kind != XRT_VALUE_SUM && spec->field_count) ||
         (spec->kind != XRT_VALUE_ENVIRONMENT && (spec->capture_count || spec->entry.signature || spec->entry.ordinal)) ||
