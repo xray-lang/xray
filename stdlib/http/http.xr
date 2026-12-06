@@ -807,12 +807,12 @@ fn _serverStatusResponse(status: i64, body: string, keepAlive: bool = false) -> 
 
 fn _serverHeadersFrom(value: JSON.Value) -> Headers? {
     var headers = Headers()
-    if (value == null) { return headers }
+    if (JSON.isNull(value)) { return headers }
     var object: JSON.Object? = JSON.asObject(value)
     if (object == null) { return null }
     var fields: JSON.Object = object!
     for (name, rawValue in fields) {
-        if (rawValue != null) { headers.add(name, string(rawValue)) }
+        if (!JSON.isNull(rawValue)) { headers.add(name, string(rawValue)) }
     }
     return headers
 }
