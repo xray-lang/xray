@@ -1,5 +1,5 @@
 final class Queue {
-    private _held: Atomic<bool>
+    private const _held: Atomic<bool>
     private _items: Array<i64>
 
     init() {

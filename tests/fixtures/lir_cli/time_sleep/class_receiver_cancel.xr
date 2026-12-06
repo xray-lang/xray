@@ -1,7 +1,7 @@
 import time
 
 final class Gate {
-    private _busy: Atomic<bool>
+    private const _busy: Atomic<bool>
     init(busy: Atomic<bool>) { this._busy = busy }
 
     private acquire() { this._busy.store(true, Ordering.Release) }
