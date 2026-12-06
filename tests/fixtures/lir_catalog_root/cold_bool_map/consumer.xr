@@ -1,4 +1,4 @@
-import {flags, hasFlag, emptyFlags} from "std/time/plain_map"
+import {flags, hasFlag, emptyFlags, selectFlags, sameOptional, Fault} from "std/time/plain_map"
 
 fn run() {
     const ordered = flags("末")
@@ -20,5 +20,15 @@ fn run() {
     print(ordered.get("missing") == null)
     print(hasFlag(ordered, "a"))
     print(hasFlag(ordered, "missing"))
+    print(sameOptional(try! selectFlags(false, false)) == null)
+    const selected = sameOptional(try! selectFlags(true, false))
+    try {
+        const unused = try selectFlags(true, true)
+        print(unused == null)
+    } catch (error: Fault) {
+        print(error == Fault.Stop)
+    }
+    print(selected!["先"])
+    print(selected!["雪"])
 }
 run()

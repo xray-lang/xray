@@ -601,17 +601,22 @@ static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind e
     XrtManagedRoot *storage = NULL;
     XrtManagedFrame *frame = NULL;
     XrtBackingTypes types = {0};
-    XrtManagedOps *string_map = NULL;
+    XrtManagedOps *string_map = NULL, *bool_map = NULL;
     MANAGED(xrt_managed_root_new(owner.billing, &storage));
-    MANAGED(xrt_managed_frame_enter(storage, 2, &frame));
+    MANAGED(xrt_managed_frame_enter(storage, 3, &frame));
     MANAGED(xrt_backing_types_init(owner.billing, &types));
     MANAGED(xrt_map_string_value_ops(owner.billing, &string_map));
     MANAGED(xrt_map_backing_create(frame, 0, &types, NULL, NULL, 0));
     MANAGED(xrt_map_string_create(frame, 1, string_map, NULL, NULL, 0));
-    XrtManagedHeader *actual = NULL, *wrong = NULL;
-    const size_t actual_slot = family == XR_LIR_MAP_STRING_I64 ? 0 : 1;
+    MANAGED(xrt_map_bool_value_ops(owner.billing, &bool_map));
+    const XrtMapLiteral empty = {0};
+    XrtMapLiteralDuplicate duplicate = {0};
+    MANAGED(xrt_map_bool_literal_create(frame, 2, bool_map, &empty, NULL, &duplicate));
+    XrtManagedHeader *actual = NULL, *wrong = NULL, *other = NULL;
+    const size_t actual_slot = family == XR_LIR_MAP_STRING_I64 ? 0 : family == XR_LIR_MAP_STRING_STRING ? 1 : 2;
     MANAGED(xrt_managed_slot_take(frame, actual_slot, &actual));
-    MANAGED(xrt_managed_slot_borrow(frame, 1 - actual_slot, &wrong));
+    MANAGED(xrt_managed_slot_borrow(frame, (actual_slot + 1) % 3, &wrong));
+    MANAGED(xrt_managed_slot_borrow(frame, (actual_slot + 2) % 3, &other));
 
     OptionalMap none = {0}, received = {0};
     MANAGED(xrt_value_copy_empty(plan, &none, &received));
@@ -619,7 +624,7 @@ static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind e
     MANAGED(xrt_value_publish(plan, &received, owner.billing));
     CHECK(!none.tag && !none.payload && !received.tag && !received.payload);
 
-    OptionalMap rejected[] = {{1, wrong}, {0, actual}, {2, actual}, {1, NULL}};
+    OptionalMap rejected[] = {{1, wrong}, {1, other}, {0, actual}, {2, actual}, {1, NULL}};
     for (size_t i = 0; i < sizeof(rejected) / sizeof(*rejected); ++i) {
         const OptionalMap original = rejected[i];
         CHECK(xrt_value_copy_empty(plan, &rejected[i], &received) == XRT_MANAGED_ARGUMENT);
@@ -627,7 +632,8 @@ static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind e
         CHECK(xrt_value_publish(plan, &rejected[i], owner.billing) == XRT_MANAGED_ARGUMENT);
         CHECK(!received.tag && !received.payload && rejected[i].tag == original.tag &&
             rejected[i].payload == original.payload);
-        CHECK(xr_signed_rc_read(&actual->references) == 1 && xr_signed_rc_read(&wrong->references) == 1);
+        CHECK(xr_signed_rc_read(&actual->references) == 1 && xr_signed_rc_read(&wrong->references) == 1 &&
+            xr_signed_rc_read(&other->references) == 1);
     }
 
     NestedOptionalMap bad_inner = {1, {1, wrong}}, nested_out = {0};
@@ -648,6 +654,7 @@ static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind e
     MANAGED(xrt_value_publish(plan, &moved, owner.billing));
     xrt_value_drop(plan, &moved);
     MANAGED(xrt_managed_root_destroy(&storage));
+    xrt_managed_ops_drop(bool_map);
     xrt_managed_ops_drop(string_map);
     xrt_backing_types_drop(&types);
     xr_lir_value_layouts_destroy(layouts);
@@ -1809,6 +1816,7 @@ int main(void) {
     nullable_arrays_keep_their_exact_backing();
     nullable_map_keeps_its_backing_plan(XR_LIR_MAP_STRING_I64, XRT_VALUE_MAP_STRING_I64);
     nullable_map_keeps_its_backing_plan(XR_LIR_MAP_STRING_STRING, XRT_VALUE_MAP_STRING_STRING);
+    nullable_map_keeps_its_backing_plan(XR_LIR_MAP_STRING_BOOL, XRT_VALUE_MAP_STRING_BOOL);
     nullable_json_object_keeps_its_value_plan();
     record_arrays_keep_their_exact_backing();
     nullable_json_value_checks_its_selected_arm();

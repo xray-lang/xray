@@ -8,3 +8,13 @@ export fn hasFlag(input: Map<string, bool>, key: string) -> bool {
 }
 
 export fn emptyFlags() -> Map<string, bool> { return Map<string, bool>() }
+
+export enum Fault { Stop }
+
+export fn selectFlags(take: bool, stop: bool) throws(Fault) -> Map<string, bool>? {
+    if (stop) { throw Fault.Stop }
+    if (!take) { return null }
+    return flags("末")
+}
+
+export fn sameOptional(value: Map<string, bool>?) -> Map<string, bool>? { return value }
