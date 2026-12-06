@@ -148,7 +148,9 @@ static bool source_json_array_stage_publish(SourceContext *ctx, AstNode *node, S
 }
 
 static const SourceName *source_json_record_array_scanner(SourceContext *ctx, AstNode *node, XrXirType strings) {
-    const SourceName *scanner = source_json_declaration(ctx, ctx->json_parse_module, "jsonParseRecordArrayTokens");
+    const char *name = "jsonParseRecordArrayTokens";
+    const SourceName *scanner = ctx->module + 1 == ctx->json_parse_module ?
+        find_name(ctx, ctx->names[ctx->module], name) : source_json_declaration(ctx, ctx->json_parse_module, name);
     if (scanner && scanner->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, scanner)) {
         const XrXirFunction *reader = &ctx->functions[scanner->index];
         const XrXirFunctionIdentity *identity = &ctx->identities[scanner->index];

@@ -286,7 +286,8 @@ XR_FUNC XrXirStatus xir_construction_shape(const XrXirCompileContext *context,
         status = xir_receive_step(control, &progress);
         if (status != XR_XIR_OK) return status;
         const XrXirJsonRecordReader *row = &construction->json_record_readers[i];
-        if ((!xr_xir_type_is_struct(types, row->result) && !xr_xir_type_is_class(types, row->result)) ||
+        if ((!xr_xir_type_is_struct(types, row->result) && !xr_xir_type_is_class(types, row->result) &&
+                !xr_xir_nested_i64_array_element(types, row->result)) ||
             xr_xir_type_span(types, row->result) ||
             (i && construction->json_record_readers[i - 1].function >= row->function)) return XR_XIR_BAD_STRUCTURE;
     }

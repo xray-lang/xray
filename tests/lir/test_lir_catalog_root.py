@@ -987,6 +987,27 @@ def run_json_lexical_nested_record_array(args, work):
                                  (fixtures / "nested-matrix-array-consumer.out").read_bytes())
 
 
+def run_json_generic_nested_integer_array(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
+    provider = fixtures / "nested-integer-generic-provider.xr"
+    consumer = fixtures / "nested-integer-generic-consumer.xr"
+    expected = consumer.with_suffix(".out").read_bytes()
+    run_json_class_forwarder_case(args, work / "uninstantiated-provider", provider, consumer, expected,
+                                 unowned=fixtures / "nested-integer-generic-wrong-kind.xr",
+                                 denial=b"constructed XIR failed checking without a recorded position (status 11)")
+
+    archived = work / "closed-provider.xr"
+    archived.write_bytes(provider.read_bytes() + b"""
+export fn rows(text: string) throws(JSON.ParseError) -> Array<Array<i64>> {
+    return try read<Array<Array<i64>>>(text)
+}
+export fn deepRows(text: string) throws(JSON.ParseError) -> Array<Array<Array<i64>>> {
+    return try read<Array<Array<Array<i64>>>>(text)
+}
+""")
+    run_json_class_forwarder_case(args, work / "closed-provider-reader", archived, consumer, expected)
+
+
 def run_json_generic_rest(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
     provider = fixtures / "rest-generic-provider.xr"
@@ -1675,6 +1696,7 @@ def main():
         "json_generic_nullable_lexical": run_json_generic_nullable_lexical,
         "json_generic_record_array": run_json_generic_record_array,
         "json_lexical_nested_record_array": run_json_lexical_nested_record_array,
+        "json_generic_nested_integer_array": run_json_generic_nested_integer_array,
         "json_public": run_json_warm_controls,
         "json_public_parse": run_json_warm_parse_controls,
         "json_public_records": run_json_warm_record_controls,

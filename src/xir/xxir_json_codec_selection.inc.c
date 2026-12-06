@@ -622,6 +622,13 @@ XR_FUNC bool xir_json_record_reader_owns_result(const XrXirModule *module, const
         !memcmp(declaration->module.bytes, scope->name, scope->name_length);
 }
 
+XR_FUNC bool xir_json_integer_array_reader_owns_result(const XrXirModule *module,
+    const XrXirJsonCodecSite *site, const XrXirJsonRecordReader *reader) {
+    return reader->module == module->declarations->functions[site->caller].module &&
+        reader->function < module->function_count && module->functions[reader->function].result == reader->result &&
+        xr_xir_nested_i64_array_element(module->types, reader->result);
+}
+
 XR_FUNC XrXirType xir_json_nullable_record_payload(const XrXirTypes *types, XrXirType result) {
     XrXirType payload = xr_xir_nullable_element(types, result);
     return xr_xir_type_is_struct(types, payload) ? payload : XR_XIR_UNIT;
@@ -726,7 +733,8 @@ XR_FUNC XrXirStatus xir_json_codec_dispatch(const XrXirModule *module, const XrX
     XrXirType payload = xir_json_nullable_record_payload(actual_types, result);
     if (!payload) payload = xir_json_record_array_element(actual_types, result);
     XrXirType schema = payload ? payload : result;
-    if ((!xr_xir_type_is_struct(actual_types, schema) && !xr_xir_type_is_class(actual_types, schema)) ||
+    bool integer_tree = xr_xir_nested_i64_array_element(actual_types, result);
+    if ((!integer_tree && !xr_xir_type_is_struct(actual_types, schema) && !xr_xir_type_is_class(actual_types, schema)) ||
         module->functions[caller].instructions[instruction].args[1] != 2) return XR_XIR_UNSUPPORTED;
     uint32_t count, reader = UINT32_MAX;
     const XrXirJsonRecordReader *rows = xir_json_record_readers(construction, &count);
@@ -734,7 +742,8 @@ XR_FUNC XrXirStatus xir_json_codec_dispatch(const XrXirModule *module, const XrX
         if (rows[i].result != schema || rows[i].function >= module->function_count ||
             module->functions[rows[i].function].result != result ||
             xir_json_record_reader_kind(module, &rows[i]) != XR_XIR_OP_COUNT ||
-            !xir_json_record_reader_owns_result(module, &rows[i])) continue;
+            !(integer_tree ? xir_json_integer_array_reader_owns_result(module, site, &rows[i]) :
+                xir_json_record_reader_owns_result(module, &rows[i]))) continue;
         if (reader != UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
         reader = rows[i].function;
     }
@@ -1234,6 +1243,7 @@ static bool json_nullable_record_reader_return(const XrXirModule *module, const 
 }
 
 #include "xxir_json_record_array_verify.inc.c"
+#include "xxir_json_integer_array_verify.inc.c"
 
 static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, const XrXirProofContext *proof,
     const XrXirConstruction *construction, XrXirType schema, uint32_t result, uint32_t owner,
@@ -1300,6 +1310,13 @@ XR_FUNC XrXirStatus xir_json_record_readers_verify(const XrXirCompileContext *co
             body->consume_parameter_count || body->escaping_parameter_count || body->parameter_count != 2 ||
             !body->parameters || body->parameters[1] != parser->parameters[1] ||
             !body->blocks || !body->block_count || !body->instructions || !body->instruction_count) return XR_XIR_BAD_TYPE;
+        if (xr_xir_nested_i64_array_element(module->types, row->result)) {
+            if (kind != XR_XIR_OP_COUNT || body->parameters[0] != XR_XIR_STRING || body->error_type != parser->error_type ||
+                !xir_json_integer_array_reader_owns_result(module, site, row)) return XR_XIR_BAD_TYPE;
+            XrXirStatus status = json_integer_array_reader_verify(module, site, row->module, body, control);
+            if (status != XR_XIR_OK) return status;
+            continue;
+        }
         uint32_t rest_owner = UINT32_MAX;
         if (rest) {
             rest_owner = xir_json_rest_provider(module, row->function);

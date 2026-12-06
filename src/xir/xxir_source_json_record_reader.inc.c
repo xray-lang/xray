@@ -45,12 +45,14 @@ static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, ui
         xir_json_nullable_record_payload(&ctx->types, declaration->result) : XR_XIR_UNIT;
     XrXirType element = mode == XR_XIR_INVOKE_JSON_PARSE ?
         xir_json_record_array_element(&ctx->types, declaration->result) : XR_XIR_UNIT;
+    bool integer_tree = mode == XR_XIR_INVOKE_JSON_PARSE && xr_xir_nested_i64_array_element(&ctx->types, declaration->result);
     bool decoded = xr_xir_op_json_materialized_decode(mode) ? source_json_decode_checked(ctx, site,
         xr_xir_nullable_element(&ctx->types, declaration->result), formals[0], &formals[1], &result) :
         mode == XR_XIR_JSON_PARSE_WITH_REST ? source_json_parse_rest_value(ctx, site,
             xir_json_with_rest_payload(&ctx->types, declaration->result), declaration->result, formals, classes, &result) :
         nullable ? source_json_parse_optional_record(ctx, site, &input, classes, nullable, &result) :
         element ? source_json_parse_record_array(ctx, site, &input, element, &result) :
+        integer_tree ? source_json_parse_nested_array(ctx, site, &input, &result) :
             source_json_parse_record(ctx, site, &input, classes, &result);
     bool ok = decoded &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_RETURN,.type=XR_XIR_UNIT,
@@ -76,7 +78,9 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
     XrXirType element = mode == XR_XIR_INVOKE_JSON_PARSE ? xir_json_record_array_element(&ctx->types, result) : XR_XIR_UNIT;
     XrXirType schema = nullable ? nullable : element ? element : result;
     const bool derived = xr_xir_type_is_class(&ctx->types, schema);
-    if (((!derived || materialized) && !xr_xir_type_is_struct(&ctx->types, schema)) ||
+    const bool integer_tree = mode == XR_XIR_INVOKE_JSON_PARSE && ctx->module + 1 == ctx->json_parse_module &&
+        xr_xir_nested_i64_array_element(&ctx->types, result);
+    if ((!integer_tree && (!derived || materialized) && !xr_xir_type_is_struct(&ctx->types, schema)) ||
         xr_xir_type_span(&ctx->types, result) ||
         ctx->identities[ctx->function].nominal_owner)
         return source_fail(ctx, site, XR_XIR_BAD_TYPE, "JSON reader requires a closed nominal type in module scope");
@@ -131,7 +135,8 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
     XrXirType *parameters = source_alloc(ctx, 2, sizeof(*parameters));
     if (!entry || !declaration || !name || !names || !parameters) return false;
     uint32_t function = ctx->function_count++;
-    const char *format = materialized ? "$jsonValueDecoder%u" : rest ? "$jsonRestReader%u" : "$jsonRecordReader%u";
+    const char *format = materialized ? "$jsonValueDecoder%u" : rest ? "$jsonRestReader%u" :
+        integer_tree ? "$jsonIntegerArrayReader%u" : "$jsonRecordReader%u";
     if (source_format(ctx, name, 40, format, function) != XR_DIAG_OK)
         return source_fail(ctx, site, XR_XIR_BUDGET, "JSON record reader name exhausted");
     const XrXirFunction *parser = &ctx->functions[ctx->json_parse.caller];
@@ -350,6 +355,18 @@ static bool source_json_prepare_reader(SourceContext *ctx, const XrXirDeclaratio
     return ok;
 }
 
+/* A collection has no nominal owner. Its purely lexical worker belongs to
+ * the canonical parser and uses only that module's checked readers. */
+static bool source_json_prepare_integer_tree(SourceContext *ctx, AstNode *site, uint32_t caller, XrXirType result) {
+    SourceComptimeScope saved = source_comptime_scope(ctx);
+    ctx->function = caller;
+    ctx->module = ctx->json_parse_module - 1;
+    uint32_t reader;
+    bool ok = source_json_record_reader_for(ctx, site, result, XR_XIR_INVOKE_JSON_PARSE, &reader);
+    source_comptime_restore(ctx, &saved);
+    return ok;
+}
+
 static bool source_prepare_generic_record_readers(SourceContext *ctx) {
     if (!ctx->json_parse_module || ctx->comptime_capacity || ctx->literal_definition) return true;
     const uint32_t callers = ctx->function_count;
@@ -377,6 +394,15 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                 if (!(slot % 64) && !source_request_poll(ctx, NULL)) return false;
                 if (!source_json_decodable_binder(generic, slot)) continue;
                 XrXirType result = arguments[slot];
+                if (xr_xir_nested_i64_array_element(&ctx->types, result)) {
+                    XrXirDeclarations declarations;
+                    XrXirModule module = source_module_view(ctx, &declarations);
+                    if (returned == result && xr_xir_module_imports(&declarations, module_id, ctx->identities[target].module) &&
+                        xir_json_forwarder_result_parameter(&module, target) == slot &&
+                        source_json_record_forwarder(ctx, &module, &lexical, target) &&
+                        !source_json_prepare_integer_tree(ctx, site, f, result)) return false;
+                    continue;
+                }
                 XrXirType nullable = xir_json_nullable_record_payload(&ctx->types, result);
                 XrXirType element = xir_json_record_array_element(&ctx->types, result);
                 XrXirType schema = nullable ? nullable : element ? element : result;

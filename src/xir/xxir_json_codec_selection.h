@@ -126,6 +126,8 @@ XR_FUNC XrXirStatus xir_json_materialized_dispatch(const XrXirModule *, const Xr
     XrCompileRequestControl *);
 /* An exact record can select its declaration module's checked reader. */
 XR_FUNC bool xir_json_record_reader_owns_result(const XrXirModule *module, const XrXirJsonRecordReader *reader);
+XR_FUNC bool xir_json_integer_array_reader_owns_result(const XrXirModule *, const XrXirJsonCodecSite *,
+    const XrXirJsonRecordReader *);
 XR_FUNC XrXirType xir_json_nullable_record_payload(const XrXirTypes *, XrXirType result);
 XR_FUNC XrXirType xir_json_with_rest_payload(const XrXirTypes *, XrXirType result);
 XR_FUNC uint32_t xir_json_rest_provider(const XrXirModule *, uint32_t caller);

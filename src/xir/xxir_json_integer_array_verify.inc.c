@@ -1,0 +1,28 @@
+/* Copyright (c) 2026 Xinglei Xu. MIT License.
+ * Admit the closed lexical integer array worker owned by JSON.parse. */
+static XrXirStatus json_integer_array_reader_verify(const XrXirModule *module, const XrXirJsonCodecSite *site,
+    uint32_t owner, const XrXirFunction *body, XrCompileRequestControl *control) {
+    uint32_t progress = 0, next = 0;
+    for (uint32_t b = 0; b < body->block_count; ++b) {
+        XrXirStatus status = xir_receive_step(control, &progress);
+        if (status != XR_XIR_OK) return status;
+        const XrXirBlock *block = &body->blocks[b];
+        if (!json_class_reader_end(body, b) || block->first != next || block->panic || block->frontier)
+            return XR_XIR_BAD_STRUCTURE;
+        next += block->count;
+    }
+    if (next != body->instruction_count) return XR_XIR_BAD_STRUCTURE;
+    const XrXirInstruction *scan = json_array_reader_block(body, 0, 1);
+    if (!scan || scan->op != XR_XIR_INVOKE || scan->immediate < 0 || (uint64_t)scan->immediate >= module->function_count ||
+        xir_json_array_element(module->types, scan->type) != XR_XIR_STRING ||
+        !json_codec_reader(module, (uint32_t)scan->immediate, owner, scan->type, body->error_type, "jsonParseRecordArrayTokens") ||
+        !json_array_reader_arguments(body, scan, 1) || body->operands[scan->args[0]]) return XR_XIR_BAD_TYPE;
+
+    uint32_t done;
+    XrXirStatus status = json_array_reader_integer_tree(module->types, site, body, 0, body->block_count, 128,
+        &done, control, &progress);
+    if (status != XR_XIR_OK) return status;
+    const XrXirInstruction *finish = json_array_reader_block(body, done, 2);
+    return done == body->block_count - 1 && finish && finish[0].type == body->result && finish[1].op == XR_XIR_RETURN &&
+        finish[1].args[0] == json_array_reader_id(body, finish) ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+}
