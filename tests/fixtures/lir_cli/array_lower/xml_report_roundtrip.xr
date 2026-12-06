@@ -1,0 +1,19 @@
+import xml
+
+fn exercise() {
+    var report = xml.parseReport("<root id=\"7\"><item>A&amp;B</item><![CDATA[<raw>]]></root>")
+    print(len(report.diagnostics))
+    var root = report.doc!
+    print(xml.tag(root)!)
+    print(xml.attr(root, "id")!)
+    var items = xml.children(root)
+    print(len(items))
+    print(xml.textContent(items[0]))
+    print(xml.stringify(root, declaration: false))
+    var invalid = xml.parseReport("<root>")
+    print(len(invalid.diagnostics))
+    var diagnostic = invalid.diagnostics[0]
+    print(diagnostic.kind == xml.XmlErrorKind.UnclosedTag)
+    print(diagnostic.message)
+}
+exercise()

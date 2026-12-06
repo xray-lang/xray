@@ -171,10 +171,15 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
     if (!c->constructed_frames) c->constructed_frames = lower_alloc(c, capacity, sizeof(*c->constructed_frames));
     LowerRecordFrame *frames = c->constructed_frames;
     if (!frames) return false;
-    uint32_t depth = 1;
-    frames[0] = (LowerRecordFrame){type, 0};
+    uint32_t start = c->constructed_frame_count;
+    if (start == capacity) return lower_unsupported(c, "cyclic canonical record dependency");
+    uint32_t depth = start + 1;
+    frames[start] = (LowerRecordFrame){type, 0};
     bool good = true;
-    while (depth && good) {
+    while (depth > start && good) {
+        /* Receiving an indirect sum field can start another bounded walk.
+         * The nested walk may only use slots above the live prefix. */
+        c->constructed_frame_count = depth;
         LowerRecordFrame *frame = &frames[depth - 1];
         const XrXirTypeNode *node = xr_xir_type_node(c->source->types, frame->type);
         XrXirTypeDescription description = {0};
@@ -182,7 +187,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
         bool class_type = node && node->kind == XR_XIR_TYPE_NOMINAL && xr_xir_type_is_class(c->source->types, frame->type);
         bool record = node && node->kind == XR_XIR_TYPE_NOMINAL &&
             (class_type ? lower_class_description(c, frame->type, &description, &base) : lower_record_description(c, frame->type, &description));
-        if (class_type && !record) return false;
+        if (class_type && !record) { good = false; break; }
         bool enumeration = node && node->kind == XR_XIR_TYPE_NOMINAL && xr_xir_type_is_enum(c->source->types, frame->type);
         if (enumeration && xr_xir_compile_type_description(xr_xir_compile_artifact_context(c->request->closed),
             c->source->types, frame->type, &description) != XR_XIR_OK) {
@@ -285,5 +290,6 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
         }
         --depth;
     }
+    c->constructed_frame_count = start;
     return good;
 }

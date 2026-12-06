@@ -130,7 +130,7 @@ static bool lower_class_target_fits(const Lower *c, const XrXirFunction *body,
             expected != xr_xir_operand_type(body, body->operands[call->args[0] + p])) return false;
         if (call->op == XR_XIR_INVOKE_INDIRECT) continue;
         if ((expected != XR_XIR_I64 && expected != XR_XIR_BOOL && expected != XR_XIR_STRING &&
-            !xr_xir_type_is_class(c->source->types, expected)) ||
+            !xr_xir_type_is_class(c->source->types, expected) && !lower_is_fieldless_enum(c, expected)) ||
             xr_xir_declared_parameter_mode(c->source->types, expected, callee->consume_parameters,
                 callee->consume_parameter_count, p + 1) != XR_PARAM_READ) return false;
     }
