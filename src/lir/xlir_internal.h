@@ -390,6 +390,7 @@ XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *, XrLirType);
 static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType type) {
     XrLirTypeView shape = {0};
     return type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_json_scalar_type(m, type) ||
+        xr_lir_json_map_element(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)) ||
         (type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
             (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_TUPLE) &&

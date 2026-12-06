@@ -1629,13 +1629,21 @@ static bool lir_catch_receives_error(const XrLirBlockData *failed,
 }
 
 /* The selected edge publishes the original error and moves its owners.
- * Only owners received here may be retired before forwarding the error. */
+ * An unscoped landing can also retire a dominating local JSON Map Cell. */
 static bool lir_invoke_owned_landing(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirBlockData *block, const XrLirInstructionView *branch) {
     if (block->parameter_count < 2 || branch->op != XR_LIR_BR ||
         !branch->edges[0].argument_count || branch->edges[0].arguments[0] != block->parameters[0]) return false;
+    const bool unscoped = !block->cleanup || !block->cleanup->frontier;
     for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
         const XrLirInstructionView *v = &block->instructions[i].view;
+        if (v->op == XR_LIR_MAP_CELL_DROP && unscoped) {
+            if (v->operand_count != 1 || !v->operands || !v->operands[0] || v->operands[0] > f->value_count)
+                return false;
+            const XrLirInstructionView *cell = xr_lir_internal_value_definition(f, v->operands[0]);
+            if (!cell || cell->op != XR_LIR_CELL_NEW || cell->type != XR_LIR_MAP_JSON_CELL) return false;
+            continue;
+        }
         if (v->op != XR_LIR_STRING_DROP && v->op != XR_LIR_ARRAY_DROP && v->op != XR_LIR_VALUE_DROP) return false;
         XrLirType type = f->values[v->operands[0]-1].type;
         if (!xr_lir_invoke_edge_owner_type(m, type)) return false;

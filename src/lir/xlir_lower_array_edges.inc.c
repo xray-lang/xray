@@ -164,6 +164,18 @@ static bool lower_invoke_borrowed_owners(LowerFunction *f, uint32_t b, XrLirInst
     return good;
 }
 
+/* The selected landing can retire a dead JSON Map Cell in its activation. */
+static bool lower_invoke_cell_retirement(LowerFunction *f, uint32_t block) {
+    const XrXirInstruction *call = lower_term(f->owner, f->source, block);
+    if (!call || f->source->blocks[block].frontier) return false;
+    for (uint32_t owner = 0; owner < f->array_cells.count; ++owner) {
+        if (lower_value_type(f, f->array_cells.owners[owner]) == XR_LIR_MAP_JSON_CELL) continue;
+        if (lower_array_cell_drop_edge(f, block, call, 0, owner) ||
+            lower_array_cell_drop_edge(f, block, call, 1, owner)) return false;
+    }
+    return true;
+}
+
 static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction *term) {
     if (term->edge_count < 2)
         return !term->edge_count || lower_edge_owners(f, f->blocks[b], &term->edges[0]);
@@ -176,7 +188,8 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
         for (uint32_t a = 0; a < term->edges[e].argument_count; ++a)
             managed |= lower_managed_type(f->owner, lower_value_type(f, term->edges[e].arguments[a]));
     if (!managed && !cells) return true;
-    if (invoke && cells) return lower_unsupported(c, "managed Cell retirement across invoke successor");
+    if (invoke && cells && !lower_invoke_cell_retirement(f, b))
+        return lower_unsupported(c, "managed Cell retirement across invoke successor");
     if (invoke && !lower_invoke_borrowed_owners(f, b, term)) return false;
     size_t capacity = (size_t)term->edges[0].argument_count + term->edges[1].argument_count;
     if (capacity < term->edges[0].argument_count ||
