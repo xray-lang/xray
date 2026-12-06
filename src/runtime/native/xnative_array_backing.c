@@ -546,7 +546,8 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace b
     XrtValuePlanSpec shape;
     XrtManagedStatus status = array_inline_type(ops, &layout, &shape);
     if (status != XRT_MANAGED_OK) return status;
-    if (!row || layout->code.context != element || (shape.kind != XRT_VALUE_RECORD && shape.kind != XRT_VALUE_TUPLE))
+    if (!row || layout->code.context != element || (!xrt_value_kind_has_fields(shape.kind) &&
+        !xrt_value_plan_nested_array_element(&shape)))
         return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, temporary, ops, (InlineArrayEdit){.layout=layout, .row=row, .aggregate=true});
 }

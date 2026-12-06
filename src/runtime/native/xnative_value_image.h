@@ -168,11 +168,25 @@ static inline bool xrt_value_image_path_segment(const XrtValueImage *image, uint
         string->first_owned < image->owned_count && !image->owned_offsets[string->first_owned];
 }
 
+static inline bool xrt_value_image_nested_array_element(const XrtValueImage *image, uint32_t index) {
+    if (!image || !image->types || index >= image->type_count) return false;
+    for (;;) {
+        const XrtValueImageType *row = &image->types[index];
+        if (row->size != sizeof(XrtManagedHeader *) || row->alignment != _Alignof(XrtManagedHeader *) ||
+            row->dynamic_owners || row->owned_count != 1 || !image->owned_offsets ||
+            row->first_owned >= image->owned_count || image->owned_offsets[row->first_owned]) return false;
+        if (row->kind == XRT_VALUE_ARRAY_I64) return !row->element;
+        if (row->kind != XRT_VALUE_ARRAY_INLINE || !row->element || row->element > index) return false;
+        index = row->element - 1;
+    }
+}
+
 static inline bool xrt_value_image_inline_array_element(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
     return xrt_value_inline_array_element_supported(row->kind, row->class_storage) ||
-        xrt_value_image_json_scalar_shape(image, index) || xrt_value_image_path_segment(image, index);
+        xrt_value_image_json_scalar_shape(image, index) || xrt_value_image_path_segment(image, index) ||
+        xrt_value_image_nested_array_element(image, index);
 }
 
 static inline bool xrt_value_image_nested_display(const XrtValueImageType *type) {

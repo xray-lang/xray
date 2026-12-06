@@ -141,7 +141,10 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
         XrLirType type = (XrLirType)row;
         XrLirTypeView shape;
         if (xr_lir_type_view(module, type, &shape) != XR_LIR_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
-        if (shape.kind == XR_LIR_TYPE_NULLABLE) {
+        if (shape.kind == XR_LIR_TYPE_ARRAY_ELEMENT) {
+            XrLirValueLayoutStatus status = need_shaped_type(set, XR_LIR_ARRAY, shape.element, type);
+            if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
+        } else if (shape.kind == XR_LIR_TYPE_NULLABLE) {
             XrLirType element = xr_lir_nullable_array_element(module, type);
             XrLirValueLayoutStatus status = need_shaped_type(set, shape.element, element, type);
             if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
@@ -543,7 +546,10 @@ static XrLirValueLayoutStatus build_row(const XrLirModule *module, XrLirValueLay
         scalar_spec(set->values[row].key, &spec) : composite_spec(module, set, (XrLirType)row, &spec, &scratch_bytes);
     if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
     if (spec.kind == XRT_VALUE_ARRAY_INLINE) {
-        spec.element = dependency(set, set->values[row].key.array_element);
+        XrLirType element = set->values[row].key.array_element;
+        XrLirType inner = xr_lir_array_inner_element(module, element);
+        /* Nested rows have the same plan as an ordinary Array of that shape. */
+        spec.element = inner ? shaped_dependency(set, XR_LIR_ARRAY, inner) : dependency(set, element);
         XR_CHECK(spec.element, "the exact inline Array row plan precedes its Array");
     }
     void *scratch = NULL;
@@ -613,7 +619,8 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_create(const XrLirModule 
     for (size_t i = arrays; i < arrays + XR_LIR_ARRAY_FAMILY_COUNT && status == XR_LIR_VALUE_LAYOUT_OK; ++i)
         if (set->values[i].needed) status = build_row(module, set, i);
     for (size_t i = 1; i < arrays && status == XR_LIR_VALUE_LAYOUT_OK; ++i) {
-        if (set->values[i].needed) status = build_row(module, set, i);
+        if (set->values[i].needed && !xr_lir_array_inner_element(module, (XrLirType)i))
+            status = build_row(module, set, i);
         uint32_t ordinal = set->values[i].inline_array_ordinal;
         if (ordinal && status == XR_LIR_VALUE_LAYOUT_OK) {
             size_t row = arrays + XR_LIR_ARRAY_FAMILY_COUNT + ordinal - 1;

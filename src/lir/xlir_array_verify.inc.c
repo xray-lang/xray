@@ -55,8 +55,10 @@ static bool lir_array_intrinsic_call(const XrLirModule *m, const XrLirFunctionDa
     }
     for (uint32_t p = 0; p < v->operand_count; ++p) {
         const XrLirValueData *actual = &f->values[v->operands[p] - 1];
+        uint32_t parameter = shape->variadic ? 0 : p;
         if (xr_lir_internal_array_type(actual->type) &&
-            (p >= shape->parameter_count || actual->array_element != shape->parameter_elements[p])) return false;
+            (parameter >= shape->parameter_count ||
+                actual->array_element != shape->parameter_elements[parameter])) return false;
     }
     return true;
 }

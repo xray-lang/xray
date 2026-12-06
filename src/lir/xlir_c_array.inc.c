@@ -156,7 +156,8 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
             home->temporary_first_owner,home->type);
         if (!v->operand_count) c_text(c,"NULL");
         else {
-            c_format(c,"(const %s[]){",c_type(c,element));
+            XrLirType item = xr_lir_array_inner_element(c->request->module, element) ? XR_LIR_ARRAY : element;
+            c_format(c,"(const %s[]){",c_type(c,item));
             for (uint32_t i=0;i<v->operand_count;++i) {
                 if (i) c_text(c,", ");
                 c_value(c,v->operands[i]);
@@ -170,7 +171,7 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
     if (shape->operation == XR_LIR_ARRAY_OP_PUSH || shape->operation == XR_LIR_ARRAY_OP_SET) {
         bool setting = shape->operation == XR_LIR_ARRAY_OP_SET;
         bool json = xr_lir_json_scalar_type(c->request->module, element);
-        bool aggregate = xr_lir_inline_array_aggregate_element(c->request->module, element);
+        bool aggregate = xr_lir_inline_array_row_append(c->request->module, element);
         const XrLirHomeWorkspace *workspace = c_array_workspace(c);
         if (!workspace) return;
         c_values_ensure(c,source);
@@ -266,7 +267,7 @@ static void c_task_array_call(LirC *c, const XrLirInstructionView *v,
 
 static void c_array_call(LirC *c, const XrLirInstructionView *v,
     const XrLirArrayIntrinsic *shape, uint32_t source) {
-    XrLirType element=v->type==XR_LIR_ARRAY ? shape->result_element : shape->parameter_elements[0];
+    XrLirType element = xr_lir_array_intrinsic_element(shape);
     if (xr_lir_task_handle(element)) {
         c_task_array_call(c, v, element, shape->operation, source); return;
     }

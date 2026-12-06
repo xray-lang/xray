@@ -349,7 +349,7 @@ static XrLirType lower_type(const Lower *c, XrXirType type) {
     }
     if (type == XR_XIR_JSON_VALUE) return c->json_scalar;
     XrLirType owned = lower_constructed_type(c, type);
-    if (owned) return owned;
+    if (owned && !xr_lir_array_inner_element(c->module, owned)) return owned;
     if (lower_set_type(c,type))return XR_LIR_SET_I64;
     if(xr_xir_type_is_cell(c->source->types,type) && lower_set_type(c,xr_xir_cell_element(c->source->types,type)))return XR_LIR_SET_I64_CELL;
     if (lower_map_type(c, type)) return XR_LIR_MAP_STRING_I64;
@@ -741,6 +741,29 @@ static bool lower_receive_json_map(Lower *c) {
         lower_build(c, xr_lir_json_map_type(c->module, c->json_scalar, &c->json_map)));
 }
 
+static XrXirType lower_nested_array_source_element(const XrXirTypes *types, XrXirType type) {
+    XrXirType element = xr_xir_array_element(types, type);
+    if (!xr_xir_type_is_array(types, element)) return XR_XIR_UNIT;
+    XrXirType inner = element;
+    for (uint32_t depth = 0; depth < 128; ++depth) {
+        inner = xr_xir_array_element(types, inner);
+        if (inner == XR_XIR_I64) return element;
+        if (!xr_xir_type_is_array(types, inner)) break;
+    }
+    return XR_XIR_UNIT;
+}
+
+static bool lower_receive_nested_array(Lower *c, XrXirType inner) {
+    if (lower_constructed_type(c, inner)) return true;
+    if (!lower_receive_type(c, inner)) return false;
+    if (!c->constructed_types)
+        c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
+    if (!c->constructed_types) return false;
+    XrLirType *element = &c->constructed_types[(uint32_t)inner - XR_XIR_CONSTRUCTED_TYPE_BASE];
+    return lower_build(c, xr_lir_intern_array_element(c->module, lower_array_element(c, inner), element)) &&
+        lower_build(c, xr_lir_require_inline_array_element(c->module, *element));
+}
+
 /* Only admitted payloads and signatures receive physical type identities.
  * An unused source descriptor cannot change the retained program's frontier. */
 static bool lower_receive_type(Lower *c, XrXirType type) {
@@ -753,6 +776,8 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     if (type == XR_XIR_JSON_VALUE)
         return c->json_scalar || lower_build(c, xr_lir_internal_json_scalar_type(c->module, &c->json_scalar));
     if (lower_json_map_type(c, type)) return lower_receive_json_map(c);
+    XrXirType nested = lower_nested_array_source_element(c->source->types, type);
+    if (nested) return lower_receive_nested_array(c, nested);
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
     if (node && node->kind == XR_XIR_TYPE_UNION) return lower_receive_error_union(c, type, node);
     if (node && node->kind == XR_XIR_TYPE_DATA_UNION) {
@@ -1205,7 +1230,7 @@ static bool lower_state_layout(Lower *c) {
          * would lose the go that names its worker's business error. */
         if (xr_lir_task_handle(physical.payload) && lower_task_error(c, type) != XR_XIR_NEVER)
             return lower_unsupported(c, "module slot holding a task whose worker may throw");
-        if (physical.array_element == XR_LIR_I1 ||
+        if (physical.array_element == XR_LIR_I1 || xr_lir_array_inner_element(c->module, physical.array_element) ||
             !xr_lir_internal_state_payload(c->module, physical.payload, &physical.size, &physical.alignment)) {
             XrLirSource source = lower_slot_source(c, s);
             lower_error_source(c, XR_LIR_UNSUPPORTED,

@@ -270,6 +270,12 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
 }
 static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordField *fields,
     const XrLirSumVariant *variants, uint32_t ordinal, XrLirTypeLayout *output) {
+    if (shape.kind == XR_LIR_TYPE_ARRAY_ELEMENT) {
+        if (shape.count || shape.element >= XR_LIR_TYPE_COUNT + ordinal ||
+            (shape.element != XR_LIR_I64 && !xr_lir_array_inner_element(m, shape.element))) return false;
+        *output = (XrLirTypeLayout){0, 1, 0, false};
+        return true;
+    }
     if (shape.kind == XR_LIR_TYPE_SLICE) {
         if (shape.count || (shape.element != XR_LIR_I64 && shape.element != XR_LIR_U8)) return false;
         *output = (XrLirTypeLayout){sizeof(XrtReadonlyArraySlice), _Alignof(XrtReadonlyArraySlice), 0, false};
@@ -901,6 +907,11 @@ XR_FUNC uint32_t xr_lir_class_storage(const XrLirModule *m, XrLirType type) {
 }
 XR_FUNC XrLirStatus xr_lir_slice_type(XrLirModule *m, XrLirType element, XrLirType *output) {
     return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_SLICE, element, 0}, NULL, 0, 0, NULL, (LirNominalType){0}, NULL, output);
+}
+
+XR_FUNC XrLirStatus xr_lir_intern_array_element(XrLirModule *m, XrLirType inner, XrLirType *output) {
+    return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_ARRAY_ELEMENT, inner, 0},
+        NULL, 0, 0, NULL, (LirNominalType){0}, NULL, output);
 }
 XR_FUNC XrLirStatus xr_lir_aggregate_fields(const XrLirModule *m, XrLirType type,
     const XrLirRecordField **fields, uint32_t *count) {

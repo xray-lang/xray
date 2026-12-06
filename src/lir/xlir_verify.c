@@ -109,7 +109,7 @@ XR_FUNC bool xr_lir_internal_type_valid(const XrLirModule *m, XrLirType type, bo
         type != XR_LIR_VIEW_FRAME && type != XR_LIR_VIEW_CELL && type != XR_LIR_SLICE_I64 &&
         type != XR_LIR_JSON_CONTAINER;
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
-    return data && !data->class_payload_only &&
+    return data && !data->class_payload_only && data->shape.kind != XR_LIR_TYPE_ARRAY_ELEMENT &&
         (data->shape.kind != XR_LIR_TYPE_CALLABLE || !data->callable.throws ||
             xr_lir_internal_throwing_callable_abi(m, &data->callable));
 }
@@ -2783,8 +2783,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
             !xr_lir_internal_array_intrinsic_valid(m, entry, shape))))
             return lir_status_error(d, XR_LIR_VERIFY_ERROR, "Array intrinsic shape is invalid");
         if (!empty) {
-            XrLirType element = entry->result == XR_LIR_ARRAY ?
-                shape->result_element : shape->parameter_elements[0];
+            XrLirType element = xr_lir_array_intrinsic_element(shape);
             uint32_t family = xr_lir_internal_array_family(element);
             if (family == UINT32_MAX) {
                 if (m->types[element - XR_LIR_TYPE_COUNT].inline_array_operations[shape->operation - 1] != i + 1)
@@ -2819,7 +2818,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
                     return lir_status_error(d, XR_LIR_VERIFY_ERROR, "inline Array operation is missing");
                 const XrLirArrayIntrinsic *shape = &m->array_intrinsics[index - 1];
                 if ((uint32_t)shape->operation != op + 1 ||
-                    (shape->result_element ? shape->result_element : shape->parameter_elements[0]) != XR_LIR_TYPE_COUNT + t)
+                    xr_lir_array_intrinsic_element(shape) != XR_LIR_TYPE_COUNT + t)
                     return lir_status_error(d, XR_LIR_VERIFY_ERROR, "inline Array operation disagrees with its element");
             }
         }

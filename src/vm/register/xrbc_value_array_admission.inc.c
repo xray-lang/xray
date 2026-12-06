@@ -30,7 +30,8 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
             const XrtValueImageType *element = &image->types[type->element - 1];
             if (!(element->kind == XRT_VALUE_CLASS && !element->class_storage) &&
                 element->kind != XRT_VALUE_RECORD && element->kind != XRT_VALUE_TUPLE &&
-                !xrt_value_image_json_scalar_shape(image, type->element - 1)) return false;
+                !xrt_value_image_json_scalar_shape(image, type->element - 1) &&
+                !xrt_value_image_nested_array_element(image, type->element - 1)) return false;
         }
     }
     bool state_cap=binding->kind==XR_LIR_HOME_BINDING_STATE_BORROW && binding->source==value;
@@ -308,7 +309,7 @@ static bool rbc_value_inline_edit_valid(const XrRbcModule *module, const XrRbcVa
     uint32_t element = image->types[binding->type - 1].element;
     const XrtValueImageType *row = &image->types[element - 1];
     XrtValueKind kind = row->kind;
-    bool aggregate = kind == XRT_VALUE_RECORD || kind == XRT_VALUE_TUPLE;
+    bool aggregate = xrt_value_kind_has_fields(kind) || xrt_value_image_nested_array_element(image, element - 1);
     bool json = xrt_value_image_json_scalar_shape(image, element - 1);
     if ((setting && (!json || !rbc_value_scalar(code, function, args[1], XR_RBC_BITS))) ||
         (!setting && !json && kind != XRT_VALUE_CLASS && !aggregate)) return false;
