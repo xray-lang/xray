@@ -55,7 +55,12 @@
     "stderr": ""
   },
   "enum_default_owned_result": {
-    "lowering_error": ":11:1: INVOKE is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "request\ndefault\ndefault-old\ncaller-old\nrequest\ndefault\n3\ncaller-old\n2\ncaller-old\n2\nsource\nfieldless\n",
+    "stderr": ""
+  },
+  "enum_default_wide_result": {
+    "lowering_error": ":20:1: INVOKE is not supported by LIR lowering yet"
   },
   "enum_throwing_result": {
     "lowering_error": ":10:11: INVOKE is not supported by LIR lowering yet"

@@ -1,0 +1,20 @@
+enum Selection {
+    Named { names: Array<string>, tag: i64 },
+    Default
+}
+
+enum Fault { Rejected }
+
+fn read(value: Selection = Selection.Named { names: ["name"], tag: 1 }) -> i64 {
+    return match (value) {
+        Selection.Named { names, tag } => len(names) + tag,
+        Selection.Default => 0
+    }
+}
+
+fn require(value: i64) throws(Fault) -> i64 {
+    if (value < 0) { throw Fault.Rejected }
+    return value
+}
+
+print(try! require(read()))
