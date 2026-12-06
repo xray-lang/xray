@@ -1802,8 +1802,8 @@ static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
         target = xr_xir_nullable_element(&ctx->types, result_context.type);
     }
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
-    bool record = xr_xir_type_is_struct(&ctx->types, target);
-    if (!record && target != XR_XIR_JSON_VALUE && arm == XR_XIR_JSON_ARM_COUNT)
+    bool schema = xr_xir_type_is_struct(&ctx->types, target) || xr_xir_type_is_nullable(&ctx->types, target);
+    if (!schema && target != XR_XIR_JSON_VALUE && arm == XR_XIR_JSON_ARM_COUNT)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON decoding target has no admitted decoder");
 
     XrXirType input_type = XR_XIR_JSON_VALUE;
@@ -1849,8 +1849,8 @@ static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
     }
     if (!bound[0]) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON decoding requires its value argument");
 
-    if (record)
-        return source_json_decode_record(ctx, node, target, input, bound[1] ? &policy_value : NULL, value);
+    if (schema)
+        return source_json_decode_checked(ctx, node, target, input, bound[1] ? &policy_value : NULL, value);
 
     /* Exact decoder targets have no schema fields for the policy to filter. */
     if (!from_object && target != XR_XIR_JSON_VALUE)
@@ -1885,8 +1885,8 @@ static bool source_json_get_call(SourceContext *ctx, AstNode *node,
         target = xr_xir_nullable_element(&ctx->types, context.type);
     }
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
-    const bool record = xr_xir_type_is_struct(&ctx->types, target);
-    if (!record && target != XR_XIR_JSON_VALUE && arm == XR_XIR_JSON_ARM_COUNT)
+    const bool schema = xr_xir_type_is_struct(&ctx->types, target) || xr_xir_type_is_nullable(&ctx->types, target);
+    if (!schema && target != XR_XIR_JSON_VALUE && arm == XR_XIR_JSON_ARM_COUNT)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON path target has no admitted decoder");
     SourceName *reader = source_json_path_reader(ctx, call->callee, true);
     SourceValue found;
@@ -1907,7 +1907,7 @@ static bool source_json_get_call(SourceContext *ctx, AstNode *node,
         !begin_block(ctx) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_UNWRAP,.type=XR_XIR_JSON_VALUE,
             .args={found.id}}, &payload)) return false;
-    bool decoded = record ? source_json_decode_record(ctx, node, target, payload, NULL, &matching) :
+    bool decoded = schema ? source_json_decode_checked(ctx, node, target, payload, NULL, &matching) :
         source_json_project_optional(ctx, payload, arm, target, &matching);
     if (!decoded) return false;
     uint32_t match_block = body->current_block.identity, match_jump = body->count, missing = body->block_count;
@@ -1947,17 +1947,17 @@ static bool source_json_require_call(SourceContext *ctx, AstNode *node,
         [XR_XIR_JSON_OBJECT_ARM] = "jsonRequirePathObject",
     };
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
-    const bool record = xr_xir_type_is_struct(&ctx->types, target);
-    const char *name = (target == XR_XIR_JSON_VALUE || record) ? "jsonRequirePathValue" :
+    const bool schema = xr_xir_type_is_struct(&ctx->types, target) || xr_xir_type_is_nullable(&ctx->types, target);
+    const char *name = (target == XR_XIR_JSON_VALUE || schema) ? "jsonRequirePathValue" :
         arm < XR_XIR_JSON_ARM_COUNT ? readers[arm] : NULL;
     if (!name) return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON path target has no admitted decoder");
     SourceName *error = source_json_nominal(ctx, "JSON", "PathError");
     if (!error) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.require needs its PathError declaration");
     SourceName *reader = source_json_path_declaration(ctx, call->callee, ctx->json_require_module, name,
-        record ? XR_XIR_JSON_VALUE : target, error->type);
+        schema ? XR_XIR_JSON_VALUE : target, error->type);
     if (!reader) return false;
-    if (!record) return source_function_call(ctx, node, reader, reader, (SourceExpectedType){0}, value);
-    return source_json_require_record(ctx, node, target, error->type, reader, value);
+    if (!schema) return source_function_call(ctx, node, reader, reader, (SourceExpectedType){0}, value);
+    return source_json_require_checked(ctx, node, target, error->type, reader, value);
 }
 
 #include "xxir_source_json_edit.inc.c"

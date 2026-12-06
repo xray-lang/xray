@@ -561,6 +561,7 @@ def run_cold_json_require_path(args, work):
     consumers = set()
     for name, evidence in (("public_require_path", "public-json-require-path-cold"),
                            ("public_record_path_require", "public-json-require-record-cold"),
+                           ("public_nullable_path_targets", "public-json-nullable-targets-cold"),
                            ("public_nullable_record_decode", "public-json-nullable-record-cold"),
                            ("invoke_live_json_object", "public-json-live-object-cold")):
         fixture = fixtures / f"{name}.xr"
@@ -752,6 +753,7 @@ def run_json_warm_controls(args, work):
     run_public_json_document(args, work / "invoke-live-nullable-record", "invoke_live_nullable_record")
     run_public_json_document(args, work / "public-json-require-path", "public_require_path")
     run_public_json_document(args, work / "public-json-require-record", "public_record_path_require")
+    run_public_json_document(args, work / "public-json-nullable-targets", "public_nullable_path_targets")
     run_public_json_document(args, work / "public-json-path-edit", "public_path_edit")
     run_public_json_document(args, work / "public-json-array-path-edit", "public_array_path_edit")
     run_public_json_document(args, work / "public-json-merge", "public_merge_rest")

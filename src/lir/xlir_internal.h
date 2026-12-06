@@ -403,10 +403,14 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
     if (shape.kind != XR_LIR_TYPE_NULLABLE || shape.element >= type) return false;
     XrLirTypeLayout layout = {0};
     if (xr_lir_type_layout(m, type, &layout) != XR_LIR_OK || !layout.managed) return false;
-    if (shape.element == XR_LIR_STRING) return true;
+    XrLirType element = shape.element;
     XrLirTypeView payload = {0};
-    return xr_lir_type_view(m, shape.element, &payload) == XR_LIR_OK &&
-        payload.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(m, shape.element);
+    while (xr_lir_type_view(m, element, &payload) == XR_LIR_OK && payload.kind == XR_LIR_TYPE_NULLABLE) {
+        if (payload.element >= element) return false;
+        element = payload.element;
+    }
+    return element == XR_LIR_STRING || xr_lir_json_scalar_type(m, element) || xr_lir_json_map_element(m, element) ||
+        (payload.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(m, element));
 }
 /* Cold backend collection immediately follows successful verification of this
  * exact unchanged finished module. Public plan_create still revalidates all IR.

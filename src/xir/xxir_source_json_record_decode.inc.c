@@ -145,7 +145,7 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
     return true;
 }
 
-static bool source_json_decode_record(SourceContext *ctx, AstNode *node, XrXirType type, SourceValue input,
+static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirType type, SourceValue input,
     const SourceValue *policy, SourceValue *output) {
     XrXirDeclarations declarations;
     XrXirModule module = source_module_view(ctx, &declarations);
@@ -168,10 +168,14 @@ static bool source_json_decode_record(SourceContext *ctx, AstNode *node, XrXirTy
             !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_EQ_INT,.type=XR_XIR_BOOL,
                 .args={tag.id,reject.id}}, &decode.reject)) return false;
     }
-    SourceValue record, present, missing;
-    if (!source_json_decode_value(ctx, node, &decode, type, input, 128, &record) ||
+    SourceValue decoded, present, missing;
+    if (!source_json_decode_value(ctx, node, &decode, type, input, 128, &decoded) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=optional,
-            .args={record.id}}, &present)) return false;
+            .args={decoded.id}}, &present)) return false;
+    if (!decode.failures) {
+        *output = present;
+        return true;
+    }
     SourceFunction *body = &ctx->bodies[ctx->function];
     uint32_t present_block = body->current_block.identity, present_jump = body->count;
     uint32_t missing_block = body->block_count;
@@ -210,12 +214,12 @@ static SourceName *source_json_record_match_reader(SourceContext *ctx, AstNode *
     return NULL;
 }
 
-static bool source_json_require_record(SourceContext *ctx, AstNode *node, XrXirType target, XrXirType error,
+static bool source_json_require_checked(SourceContext *ctx, AstNode *node, XrXirType target, XrXirType error,
     SourceName *reader, SourceValue *value) {
     SourceName *check = source_json_record_match_reader(ctx, node, error);
     SourceValue raw, decoded, matched, result;
     if (!check || !source_function_call(ctx, node, reader, reader, (SourceExpectedType){0}, &raw) ||
-        !source_json_decode_record(ctx, node, target, raw, NULL, &decoded) ||
+        !source_json_decode_checked(ctx, node, target, raw, NULL, &decoded) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_IS_SOME,.type=XR_XIR_BOOL,
             .args={decoded.id}}, &matched) ||
         !source_json_record_call(ctx, node, check->index, &matched, 1, &result, NULL)) return false;
