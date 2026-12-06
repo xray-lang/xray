@@ -1257,14 +1257,14 @@ static void nested_matrix_keeps_exact_backing(XrtValueKind kind) {
     OK(xrt_managed_slot_borrow(fixture.frame, 2, &stored));
     const XrtPlace binding = {.frame=fixture.frame,.slot=2,.nulls=XRT_PLACE_NONNULL};
     baseline = xrt_billing_owner_stats(fixture.billing);
-    STATUS(xrt_array_backing_inline_aggregate_append(binding, 3, rows, row_plan, &wrong_row), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_array_backing_inline_aggregate_append(binding, fixture.frame, 3, rows, row_plan, &wrong_row), XRT_MANAGED_ARGUMENT);
     XrtManagedHeader *current = NULL, *temporary = NULL;
     OK(xrt_managed_slot_borrow(fixture.frame, 2, &current));
     OK(xrt_managed_slot_borrow(fixture.frame, 3, &temporary));
     CHECK(!temporary && current == stored && ((const XrtArrayBacking *)current)->length == 1 &&
         xr_signed_rc_read(&wrong_row->references) == 1);
     same_bill(&fixture, baseline);
-    OK(xrt_array_backing_inline_aggregate_append(binding, 3, rows, row_plan, &row));
+    OK(xrt_array_backing_inline_aggregate_append(binding, fixture.frame, 3, rows, row_plan, &row));
     CHECK(((const XrtArrayBacking *)current)->length == 2);
 
     if (kind == XRT_VALUE_ARRAY_BOOL) {
