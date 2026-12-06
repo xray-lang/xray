@@ -52,7 +52,25 @@ fn run() {
         try csv.stringify(document, linebreak: "")
         print(false)
     } catch (error: CsvError) {
-        print(match (error) { CsvError.InvalidOption { message } => message == "linebreak must not be empty", _ => false, })
+        print(match (error) { CsvError.InvalidOption { message } => message == "linebreak must be LF, CRLF, or CR", _ => false, })
+    }
+    try {
+        try csv.stringify(document, linebreak: "|")
+        print(false)
+    } catch (error: CsvError) {
+        print(match (error) { CsvError.InvalidOption { } => true, _ => false, })
+    }
+    try {
+        try csv.stringify(document, quoteChar: '\u{FEFF}')
+        print(false)
+    } catch (error: CsvError) {
+        print(match (error) { CsvError.InvalidOption { } => true, _ => false, })
+    }
+    try {
+        try csv.parseReport("x", delimiter: CsvDelimiter.Exact { delimiter: '\n' })
+        print(false)
+    } catch (error: CsvError) {
+        print(match (error) { CsvError.InvalidOption { } => true, _ => false, })
     }
 }
 

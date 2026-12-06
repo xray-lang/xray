@@ -146,12 +146,20 @@ fn _validateParseOptions(options: _CsvParseConfig) throws(CsvError) {
     }
 }
 
-fn _validateWriteOptions(options: _CsvWriteConfig) throws(CsvError) {
-    if (options.delimiter == options.quoteChar) {
+fn _validateDialect(delimiter: rune, quoteChar: rune, escapeChar: rune) throws(CsvError) {
+    if (delimiter == quoteChar) {
         throw CsvError.InvalidOption { message: "delimiter and quoteChar must differ" }
     }
-    if (len(options.linebreak) == 0) {
-        throw CsvError.InvalidOption { message: "linebreak must not be empty" }
+    if (_isNewline(delimiter) || _isNewline(quoteChar) || _isNewline(escapeChar) ||
+        delimiter == '\u{FEFF}' || quoteChar == '\u{FEFF}' || escapeChar == '\u{FEFF}') {
+        throw CsvError.InvalidOption { message: "CSV delimiter, quote and escape must not be a newline or BOM" }
+    }
+}
+
+fn _validateWriteOptions(options: _CsvWriteConfig) throws(CsvError) {
+    try _validateDialect(options.delimiter, options.quoteChar, options.escapeChar)
+    if (options.linebreak != "\n" && options.linebreak != "\r\n" && options.linebreak != "\r") {
+        throw CsvError.InvalidOption { message: "linebreak must be LF, CRLF, or CR" }
     }
 }
 
@@ -213,9 +221,7 @@ fn _resolveDelimiter(data: string, options: _CsvParseConfig) throws(CsvError) ->
         CsvDelimiter.Exact { delimiter: value } => value,
         CsvDelimiter.Auto         => _detectDelimiter(data, options.quoteChar, options.escapeChar),
     }
-    if (delimiter == options.quoteChar) {
-        throw CsvError.InvalidOption { message: "delimiter and quoteChar must differ" }
-    }
+    try _validateDialect(delimiter, options.quoteChar, options.escapeChar)
     return delimiter
 }
 
@@ -362,11 +368,7 @@ fn _consumeRow(state: _CsvState, options: _CsvParseConfig) -> bool {
 
     document.rows.push(CsvRow{ fields: row })
     _clearRow(state)
-    if (options.maxRecords > 0 && len(document.rows) >= options.maxRecords) {
-        state.truncated = true
-        return true
-    }
-    return false
+    return options.maxRecords > 0 && len(document.rows) >= options.maxRecords
 }
 
 fn _parseImpl(data: string, options: _CsvParseConfig) throws(CsvError) -> CsvParseReport {
@@ -448,11 +450,14 @@ fn _parseImpl(data: string, options: _CsvParseConfig) throws(CsvError) -> CsvPar
             parserState = STATE_QUOTED
         } else if (c == delimiter || newline) {
             try _finishField(state, options, ref field)
-            if (newline && c != delimiter) {
-                _observeLinebreak(state, _newlineText(c, newlineWidth))
-                if (_consumeRow(state, options)) { break }
-            }
             parserState = STATE_FIELD_START
+            if (newline) {
+                _observeLinebreak(state, _newlineText(c, newlineWidth))
+                if (_consumeRow(state, options)) {
+                    state.truncated = hasPending || iter.hasNext()
+                    break
+                }
+            }
         } else {
             if (parserState == STATE_QUOTE_END) {
                 _addDiagnostic(state, CsvErrorKind.InvalidEscape,
@@ -565,7 +570,7 @@ fn _needsQuoting(value: string, options: _CsvWriteConfig) -> bool {
     var previous = '\u{0}'
     while (iter.hasNext()) {
         var c = iter.next()
-        if (first && (c == ' ' || c == '\t')) { return true }
+        if (first && (c == ' ' || c == '\t' || c == '\u{FEFF}')) { return true }
         if (c == options.delimiter || c == options.quoteChar || c == options.escapeChar ||
             _isNewline(c)) {
             return true
