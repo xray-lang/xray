@@ -319,23 +319,24 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
                     return xrt_class_array_field_repeat_bytes(&field_access,activation->frame,
                         workspace->first_owner,types,distance_bits,count_bits);
                 }
-                if (class_set) {
-                    const XrRbcRegister *index = rbc_value_register(stack, activation,
-                        activation->code->arguments[access.first]);
-                    const XrRbcRegister *item = rbc_value_register(stack, activation, access.other);
-                    if (!index || !item) return XRT_MANAGED_ARGUMENT;
-                    return xrt_class_array_field_set_i64(&field_access, activation->frame,
-                        workspace->first_owner, types, xr_rbc_signed(index->bits), xr_rbc_signed(item->bits));
-                }
+                const XrRbcRegister *index = class_set ? rbc_value_register(stack, activation,
+                    activation->code->arguments[access.first]) : NULL;
+                if (class_set && !index) return XRT_MANAGED_ARGUMENT;
                 if (member->kind==XRT_VALUE_ARRAY_STRING) {
                     const XrtStringBacking *item=NULL;
                     status=rbc_value_string_borrow(activation,access.other,&item);
-                    return status==XRT_MANAGED_OK ? xrt_class_array_field_push_string(&field_access,
-                        activation->frame,workspace->first_owner,types,item) : status;
+                    if (status != XRT_MANAGED_OK) return status;
+                    return class_set ? xrt_class_array_field_set_string(&field_access, activation->frame,
+                        workspace->first_owner, types, xr_rbc_signed(index->bits), item) :
+                        xrt_class_array_field_push_string(&field_access, activation->frame,
+                            workspace->first_owner, types, item);
                 }
                 XrRbcRegister *item=rbc_value_register(stack,activation,access.other);
-                return item ? xrt_class_array_field_push(&field_access,
-                    activation->frame,workspace->first_owner,types,(int64_t)item->bits) : XRT_MANAGED_ARGUMENT;
+                if (!item) return XRT_MANAGED_ARGUMENT;
+                return class_set ? xrt_class_array_field_set_i64(&field_access, activation->frame,
+                    workspace->first_owner, types, xr_rbc_signed(index->bits), xr_rbc_signed(item->bits)) :
+                    xrt_class_array_field_push(&field_access, activation->frame,
+                        workspace->first_owner, types, xr_rbc_signed(item->bits));
             }
             if (class_write) {
                 const XrLirValueHome *incoming_home=rbc_value_home(activation->code,access.other);

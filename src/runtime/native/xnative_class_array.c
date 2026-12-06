@@ -73,19 +73,25 @@ XR_FUNCDEF XrtManagedStatus xrt_class_array_field_repeat_bytes(const XrtClassFie
         kind, frame, workspace, types, &update);
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push_string(const XrtClassFieldAccess *access,
-    XrtManagedFrame *frame, size_t workspace, const XrtBackingTypes *types, const XrtStringBacking *item) {
+static XrtManagedStatus class_array_field_update(const XrtClassFieldAccess *access,
+    XrtManagedFrame *frame, size_t workspace, const XrtBackingTypes *types, const XrtArrayUpdate *update) {
     XrtClassArrayBinding binding;
     XrtManagedStatus status = xrt_class_array_binding(access, &binding);
     if (status != XRT_MANAGED_OK) return status;
     XrtBackingArrayKind kind = binding.kind;
-    if (kind != XRT_BACKING_ARRAY_STRING || !xrt_backing_string_matches((const XrtManagedHeader *)item))
+    if (binding.element || kind != update->item.kind || (kind == XRT_BACKING_ARRAY_STRING &&
+        !xrt_backing_string_matches((const XrtManagedHeader *)update->item.value.string)))
         return XRT_MANAGED_ARGUMENT;
-    const XrtArrayUpdate update = {
-        .operation=XRT_ARRAY_UPDATE_PUSH, .item={.kind=kind,.value.string=(XrtStringBacking *)item}
-    };
     return xrt_array_update_place((XrtPlace){.external=&binding.field,.nulls=XRT_PLACE_NONNULL},
-        kind, frame, workspace, types, &update);
+        kind, frame, workspace, types, update);
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push_string(const XrtClassFieldAccess *access,
+    XrtManagedFrame *frame, size_t workspace, const XrtBackingTypes *types, const XrtStringBacking *item) {
+    const XrtArrayUpdate update = {
+        .operation=XRT_ARRAY_UPDATE_PUSH, .item={.kind=XRT_BACKING_ARRAY_STRING,.value.string=(XrtStringBacking *)item}
+    };
+    return class_array_field_update(access, frame, workspace, types, &update);
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push_row(const XrtClassFieldAccess *access,
@@ -109,14 +115,15 @@ XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push_row(const XrtClassFieldAc
 
 XR_FUNCDEF XrtManagedStatus xrt_class_array_field_set_i64(const XrtClassFieldAccess *access,
     XrtManagedFrame *frame, size_t workspace, const XrtBackingTypes *types, int64_t index, int64_t item) {
-    XrtClassArrayBinding binding;
-    XrtManagedStatus status = xrt_class_array_binding(access, &binding);
-    if (status != XRT_MANAGED_OK) return status;
-    XrtBackingArrayKind kind = binding.kind;
-    if (kind != XRT_BACKING_ARRAY_I64) return XRT_MANAGED_ARGUMENT;
     const XrtArrayUpdate update = {
-        .operation=XRT_ARRAY_UPDATE_SET, .index=index, .item={.kind=kind,.value.i64=item}
+        .operation=XRT_ARRAY_UPDATE_SET, .index=index, .item={.kind=XRT_BACKING_ARRAY_I64,.value.i64=item}
     };
-    return xrt_array_update_place((XrtPlace){.external=&binding.field,.nulls=XRT_PLACE_NONNULL},
-        kind, frame, workspace, types, &update);
+    return class_array_field_update(access, frame, workspace, types, &update);
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_class_array_field_set_string(const XrtClassFieldAccess *access,
+    XrtManagedFrame *frame, size_t workspace, const XrtBackingTypes *types, int64_t index, const XrtStringBacking *item) {
+    const XrtArrayUpdate update = {.operation=XRT_ARRAY_UPDATE_SET, .index=index,
+        .item={.kind=XRT_BACKING_ARRAY_STRING,.value.string=(XrtStringBacking *)item}};
+    return class_array_field_update(access, frame, workspace, types, &update);
 }

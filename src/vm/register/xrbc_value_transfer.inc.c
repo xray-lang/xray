@@ -631,7 +631,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         return rbc_value_flow_read(state,code,access.source,&incoming) && rbc_value_flow_read(state,code,access.other,&incoming);
     case XR_RBC_VALUE_CLASS_ARRAY_SET:
         return rbc_value_flow_read(state, code, access.source, &incoming) &&
-            rbc_value_flow_bits(state, code, access.other) &&
+            rbc_value_flow_read(state, code, access.other, &incoming) &&
             rbc_value_flow_bits(state, code, code->arguments[access.first]);
     case XR_RBC_VALUE_NULLABLE_NONE:
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});

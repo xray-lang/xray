@@ -255,10 +255,13 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
             if (!rbc_value_scalar(code,function,a.other,XR_RBC_BITS) ||
                 !rbc_value_scalar(code,function,count,XR_RBC_BITS)) return false;
         } else if (class_set) {
-            if (member->kind != XRT_VALUE_ARRAY_I64 || a.count != 1 || !code->arguments ||
+            if ((member->kind != XRT_VALUE_ARRAY_I64 && member->kind != XRT_VALUE_ARRAY_STRING) ||
+                a.count != 1 || !code->arguments ||
                 a.first >= code->argument_count ||
-                !rbc_value_scalar(code, function, code->arguments[a.first], XR_RBC_BITS) ||
-                !rbc_value_scalar(code, function, a.other, XR_RBC_BITS)) return false;
+                !rbc_value_scalar(code, function, code->arguments[a.first], XR_RBC_BITS)) return false;
+            if (member->kind == XRT_VALUE_ARRAY_STRING) {
+                if (!rbc_value_string_borrow_operand(module, code, a.other)) return false;
+            } else if (!rbc_value_scalar(code, function, a.other, XR_RBC_BITS)) return false;
         } else if (inline_array) {
             if (!rbc_value_inline_operand(module, code, function, a.other, member->element, false)) return false;
         } else if (member->kind==XRT_VALUE_ARRAY_STRING) {

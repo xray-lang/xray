@@ -427,6 +427,83 @@ static void class_array_update_failure_preserves_the_field(bool byte_array) {
     MANAGED(xrt_managed_root_destroy(&root)); xrt_backing_types_drop(&backings);
     xrt_value_image_drop(&bound); owner_drop(&owner); CHECK(owner.audit.final==1);
 }
+static void class_string_array_set_preserves_owners(void) {
+    const size_t offset = 0;
+    const XrtValueImageSlot field = {.type=1,.flags=XRT_VALUE_FIELD_MUTABLE,.name_length=5};
+    const XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_ARRAY_STRING,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1},
+        {.kind=XRT_VALUE_RECORD,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1,.field_count=1},
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1,.element=2}
+    };
+    const XrtValueImage image = {.types=types,.type_count=3,.slots=&field,.slot_count=1,
+        .owned_offsets=&offset,.owned_count=1,.names="items",.name_bytes=5};
+    Owner owner; owner_new(&owner, SIZE_MAX);
+    XrtValueImagePlans *bound = NULL;
+    MANAGED(xrt_value_image_bind(owner.billing, &image, (XrtManagedLease){0}, &bound));
+    XrtBoundClass holder = {0};
+    MANAGED(xrt_value_image_class(bound, 3, &holder));
+
+    XrtBackingTypes backings = {0};
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    MANAGED(xrt_backing_types_init(owner.billing, &backings));
+    MANAGED(xrt_managed_root_new(owner.billing, &root));
+    MANAGED(xrt_managed_frame_enter(root, 7, &frame));
+    MANAGED(xrt_string_backing_create(frame, 0, &backings, "old", 3, 0));
+    MANAGED(xrt_string_backing_create(frame, 1, &backings, "new", 3, 0));
+    XrtManagedHeader *old_item = NULL, *incoming = NULL, *original = NULL, *instance = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 0, &old_item));
+    MANAGED(xrt_managed_slot_borrow(frame, 1, &incoming));
+    XrtStringBacking *items[] = {(XrtStringBacking *)old_item};
+    MANAGED(xrt_array_backing_string_create(frame, 2, &backings, items, 1, 1));
+    MANAGED(xrt_managed_slot_borrow(frame, 2, &original));
+    MANAGED(xrt_class_create(frame, 3, holder.ops, &original));
+    MANAGED(xrt_managed_slot_borrow(frame, 3, &instance));
+    const XrtClassFieldAccess access = {instance, holder.plan, 0};
+    MANAGED(xrt_class_array_field_copy(&access, frame, 4));
+
+    const XrtStringBacking *replacement = (const XrtStringBacking *)incoming;
+    XrtBillingStats before = xrt_billing_owner_stats(owner.billing);
+    int32_t old_refs = xr_signed_rc_read(&old_item->references);
+    int32_t incoming_refs = xr_signed_rc_read(&incoming->references);
+    CHECK(xrt_class_array_field_set_string(&access, frame, 5, &backings, -1, replacement) == XRT_MANAGED_BOUNDS);
+    xrt_billing_owner_fail_after(owner.billing, 0);
+    CHECK(xrt_class_array_field_set_string(&access, frame, 5, &backings, 0, replacement) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
+    XrtBillingStats after = xrt_billing_owner_stats(owner.billing);
+    CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
+    CHECK(xr_signed_rc_read(&old_item->references) == old_refs &&
+        xr_signed_rc_read(&incoming->references) == incoming_refs);
+    MANAGED(xrt_class_array_field_copy(&access, frame, 6));
+    XrtManagedHeader *current = NULL, *work = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 6, &current)); CHECK(current == original);
+    MANAGED(xrt_managed_slot_borrow(frame, 5, &work)); CHECK(!work);
+
+    MANAGED(xrt_class_array_field_set_string(&access, frame, 5, &backings, 0, replacement));
+    MANAGED(xrt_class_array_field_copy(&access, frame, 6));
+    current = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 6, &current)); CHECK(current != original);
+    const XrtArrayBacking *snapshot = (const XrtArrayBacking *)original;
+    CHECK(snapshot->length == 1 && !memcmp(snapshot->elements, &old_item, sizeof(old_item)));
+    MANAGED(xrt_managed_slot_drop(frame, 6));
+    MANAGED(xrt_managed_slot_drop(frame, 1));
+    /* The field is the sole owner of the Array and its replacement String.
+     * The live field backs this self-assignment borrow through the update. */
+    MANAGED(xrt_class_array_field_set_string(&access, frame, 5, &backings, 0, replacement));
+    MANAGED(xrt_class_array_field_copy(&access, frame, 6));
+    XrtManagedHeader *read = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 6, &read)); CHECK(read == current);
+    const XrtArrayBacking *updated = (const XrtArrayBacking *)read;
+    CHECK(updated->length == 1 && !memcmp(updated->elements, &incoming, sizeof(incoming)));
+    CHECK(xr_signed_rc_read(&incoming->references) == 1 && !memcmp(replacement->bytes, "new", 3));
+    MANAGED(xrt_managed_slot_borrow(frame, 5, &work)); CHECK(!work);
+    MANAGED(xrt_managed_root_destroy(&root));
+    xrt_backing_types_drop(&backings);
+    xrt_value_image_drop(&bound);
+    owner_drop(&owner);
+    CHECK(owner.audit.final == 1);
+}
+
 static void derived_classes_keep_concrete_identity(void) {
     const size_t offset = 0;
     XrtValueImageType types[] = {
@@ -2150,6 +2227,7 @@ int main(void) {
     class_arrays_keep_their_exact_backing();
     class_array_update_failure_preserves_the_field(false);
     class_array_update_failure_preserves_the_field(true);
+    class_string_array_set_preserves_owners();
     derived_classes_keep_concrete_identity();
     nested_classes_keep_exact_owner_plans();
     nested_class_owners_are_checked_before_publication();

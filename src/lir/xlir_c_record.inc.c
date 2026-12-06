@@ -101,24 +101,26 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
     if (read || edit) c_values_ensure(c,source);
     const char *operation = "replace";
     if (read) operation = "copy";
-    XrLirType item = push ? c_value_type(c, v->operands[1]) : XR_LIR_TYPE_INVALID;
-    bool row_item = item == XR_LIR_ARRAY || xr_lir_class_payload(c->request->module, item, NULL);
-    if (push) operation = item == XR_LIR_STRING ? "push_string" : row_item ? "push_row" : "push";
+    uint32_t item = repeat || set ? 2u : 1u;
+    XrLirType item_type = edit ? c_value_type(c, v->operands[item]) : XR_LIR_TYPE_INVALID;
+    bool string_item = item_type == XR_LIR_STRING;
+    bool row_item = push && (item_type == XR_LIR_ARRAY || xr_lir_class_payload(c->request->module, item_type, NULL));
+    if (push) operation = string_item ? "push_string" : row_item ? "push_row" : "push";
     if (repeat) operation = "repeat_bytes";
-    if (set) operation = "set_i64";
+    if (set) operation = string_item ? "set_string" : "set_i64";
     c_format(c, "    xrt_native_class_array_field_%s(&(XrtNativeClassField){", operation);
     c_value(c,v->operands[0]);
     c_format(c,", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64 ")}", object->type, v->bits);
     if (read) c_format(c,", xrl_frame, %zu", c->homes->values[v->result].temporary_first_owner);
     if (edit) c_format(c,", xrl_frame, %zu", workspace->first_owner);
-    if (!read) {
-        c_text(c, item == XR_LIR_STRING ? ", (const XrtStringBacking *)" :
-            row_item ? ", (const XrtManagedHeader *)" : ", ");
-        c_value(c, v->operands[1]);
-    }
     if (repeat || set) {
         c_text(c, ", ");
-        c_value(c, v->operands[2]);
+        c_value(c, v->operands[1]);
+    }
+    if (!read) {
+        c_text(c, string_item ? ", (const XrtStringBacking *)" :
+            row_item ? ", (const XrtManagedHeader *)" : ", ");
+        c_value(c, v->operands[item]);
     }
     c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
     if (read) c_values_publish_leaf(c,v->result,source);
