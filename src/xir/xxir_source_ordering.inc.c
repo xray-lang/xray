@@ -358,13 +358,13 @@ static bool source_json_discover(SourceContext *ctx) {
         const XrModuleSpec *parser = &ctx->graph->specs[ctx->json_parse_module - 1];
         for (int i = 0; i < parser->dep_count; ++i) {
             if (!source_request_poll(ctx, NULL)) return false;
-            int index = parser->dep_indices[i];
-            const XrModuleSpec *dependency = &ctx->graph->specs[index];
+            int dependency_index = parser->dep_indices[i];
+            const XrModuleSpec *dependency = &ctx->graph->specs[dependency_index];
             if (source_owned_checked(dependency) || dependency->authority.kind != XR_MODULE_IDENTITY_STDLIB ||
                 !source_text_same(ctx, NULL, dependency->authority.namespace_id, "json") ||
                 !source_text_same(ctx, NULL, dependency->logical_path, "json/object-field-decoding.xr")) continue;
             /* The parser loads its dependencies after the implicit namespace scan. */
-            status = xr_compile_module_graph_add_dependency(ctx->graph, index, (int)(ctx->json_types_module - 1));
+            status = xr_compile_module_graph_add_dependency(ctx->graph, dependency_index, (int)(ctx->json_types_module - 1));
             if (status != XR_MODULE_OK)
                 return source_module_fail(ctx, NULL, status, "JSON record scanner requires its enum declarations");
             break;
