@@ -12,6 +12,7 @@
  *   publishes before any replaced owner retires.
  */
 #include "xnative_place.h"
+#include "xnative_status.h"
 #include "base/xchecks.h"
 #include "base/xmalloc.h"
 
@@ -24,40 +25,36 @@ typedef struct PlaceLocation {
      * destination, held between publication and retirement. */
     XrtManagedHeader *held;
 } PlaceLocation;
-static XrtManagedStatus place_location(XrtPlace place, PlaceLocation *output) {
-    if ((place.nulls != XRT_PLACE_NONNULL && place.nulls != XRT_PLACE_NULLABLE) ||
-        (!!place.frame == !!place.external)) return XRT_MANAGED_ARGUMENT;
+/* Generated code and the VM name a place from a verified plan: one frame
+ * slot or one external field with its guard, never both. */
+static void place_location(XrtPlace place, PlaceLocation *output) {
+    XRT_PROVEN((place.nulls == XRT_PLACE_NONNULL || place.nulls == XRT_PLACE_NULLABLE) &&
+        !!place.frame != !!place.external, "a place is one frame slot or one external field");
     PlaceLocation location = {.external=place.external, .nulls=place.nulls};
-    if (place.frame) {
-        XrtManagedStatus status = xrt_managed_slot_location(place.frame, place.slot, &location.slot);
-        if (status != XRT_MANAGED_OK) return status;
-    } else {
-        if (!place.external->owner || !place.external->preflight) return XRT_MANAGED_ARGUMENT;
+    if (place.frame) (void)xrt_managed_slot_location(place.frame, place.slot, &location.slot);
+    else {
+        XRT_PROVEN(place.external->owner && place.external->preflight, "an external field names its owner and guard");
         location.slot.owner = place.external->owner;
         location.slot.busy = place.external->busy;
         location.slot.cell_domain = place.external->cell_domain;
     }
-    if (!xrt_managed_domain_valid(location.slot)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_managed_domain_valid(location.slot), "a place selects at most one domain");
     *output = location;
-    return XRT_MANAGED_OK;
 }
 static XrtManagedStatus place_check(PlaceLocation location, XrtPlaceAction action) {
-    /* An unguarded external field is frozen: only reads reach it. */
-    if (location.external && xrt_managed_domain_unguarded(location.slot) &&
-        (action == XRT_PLACE_MOVE_FROM || action == XRT_PLACE_REPLACE))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(!location.external || !xrt_managed_domain_unguarded(location.slot) ||
+        (action != XRT_PLACE_MOVE_FROM && action != XRT_PLACE_REPLACE), "an unguarded external field is frozen: only reads reach it");
     if (location.external) {
         XrtManagedStatus status = location.external->preflight(location.external->context, action);
         if (status != XRT_MANAGED_OK) return status;
     }
-    if (action != XRT_PLACE_REPLACE && !*location.slot.owner && location.nulls != XRT_PLACE_NULLABLE)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(action == XRT_PLACE_REPLACE || *location.slot.owner || location.nulls == XRT_PLACE_NULLABLE,
+        "a Nonnull place holds an owner");
     return XRT_MANAGED_OK;
 }
 static XrtManagedStatus place_lock_pair(PlaceLocation destination, PlaceLocation source) {
     bool same = xrt_managed_domain_same(destination.slot, source.slot);
-    if (destination.slot.owner == source.slot.owner && !same)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(destination.slot.owner != source.slot.owner || same, "one owner field has one domain");
     XrtManagedStatus status = xrt_managed_domain_enter(destination.slot);
     if (status != XRT_MANAGED_OK) return status;
     if (!same && (status = xrt_managed_domain_enter(source.slot)) != XRT_MANAGED_OK) {
@@ -70,15 +67,14 @@ static void place_unlock_pair(PlaceLocation destination, PlaceLocation source) {
     xrt_managed_domain_leave(destination.slot);
 }
 XR_FUNCDEF XrtManagedStatus xrt_place_update_begin(XrtPlace binding, XrtPlaceUpdate *output) {
-    if (!output || output->domain.owner) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(output && !output->domain.owner, "an update begins into an empty record");
     PlaceLocation location;
-    XrtManagedStatus status = place_location(binding, &location);
-    if (status != XRT_MANAGED_OK) return status;
-    status = xrt_managed_domain_enter(location.slot);
+    place_location(binding, &location);
+    XrtManagedStatus status = xrt_managed_domain_enter(location.slot);
     if (status != XRT_MANAGED_OK) return status;
     status = place_check(location, XRT_PLACE_REPLACE);
-    if (status == XRT_MANAGED_OK && (!*location.slot.owner || !xrt_managed_domain_held(location.slot)))
-        status = XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(status != XRT_MANAGED_OK || (*location.slot.owner && xrt_managed_domain_held(location.slot)),
+        "an updated binding holds an owner under its domain");
     if (status != XRT_MANAGED_OK) {
         xrt_managed_domain_leave(location.slot);
         return status;
@@ -95,20 +91,19 @@ XR_FUNCDEF void xrt_place_update_publish(XrtPlaceUpdate *update, XrtManagedHeade
 }
 XR_FUNCDEF XrtManagedStatus xrt_place_update_grow_scalar_tail(XrtPlaceUpdate *update,
     XrtManagedOps *expected, size_t bytes, XrtManagedHeader **grown) {
-    if (!update || !update->domain.owner) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(update && update->domain.owner, "only a begun update grows its binding");
     /* A binding of another domain may be billed elsewhere; it is replaced
      * through publication instead. */
     if (!update->local) return XRT_MANAGED_OK;
     return xrt_managed_grow_unique_scalar_tail(update->domain.owner, expected, bytes, grown);
 }
 XR_FUNCDEF XrtManagedStatus xrt_place_update_result(XrtPlaceUpdate *update, XrtPlace result) {
-    if (!update || !update->domain.owner || update->result) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(update && update->domain.owner && !update->result, "a begun update names one result");
     PlaceLocation location;
-    XrtManagedStatus status = place_location(result, &location);
-    if (status != XRT_MANAGED_OK) return status;
-    if (location.slot.owner == update->domain.owner || !xrt_managed_domain_same(location.slot, update->domain))
-        return XRT_MANAGED_ARGUMENT;
-    status = place_check(location, XRT_PLACE_REPLACE);
+    place_location(result, &location);
+    XRT_PROVEN(location.slot.owner != update->domain.owner && xrt_managed_domain_same(location.slot, update->domain),
+        "an update result is another owner of the binding's domain");
+    XrtManagedStatus status = place_check(location, XRT_PLACE_REPLACE);
     if (status == XRT_MANAGED_OK) update->result = location.slot.owner;
     return status;
 }
@@ -127,11 +122,10 @@ XR_FUNCDEF void xrt_place_update_end(XrtPlaceUpdate *update) {
     *update = (XrtPlaceUpdate){0};
 }
 XRAY_API XrtManagedStatus xrt_place_borrow(XrtPlace place, const XrtManagedHeader **output) {
-    if (!output) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(output, "a place lends into an output");
     PlaceLocation location;
-    XrtManagedStatus status = place_location(place, &location);
-    if (status != XRT_MANAGED_OK) return status;
-    status = xrt_managed_domain_enter(location.slot);
+    place_location(place, &location);
+    XrtManagedStatus status = xrt_managed_domain_enter(location.slot);
     if (status != XRT_MANAGED_OK) return status;
     status = place_check(location, XRT_PLACE_BORROW);
     if (status == XRT_MANAGED_OK) *output = *location.slot.owner;
@@ -140,17 +134,16 @@ XRAY_API XrtManagedStatus xrt_place_borrow(XrtPlace place, const XrtManagedHeade
 }
 static XrtManagedStatus place_replace(XrtPlace destination, XrtPlace source, bool copy,
     const XrtPlacePublication *publication) {
-    if (publication && !publication->publish) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(!publication || publication->publish, "a publication names its callback");
     PlaceLocation to = {0}, from = {0};
-    XrtManagedStatus status = place_location(destination, &to);
-    if (status == XRT_MANAGED_OK) status = place_location(source, &from);
-    if (status != XRT_MANAGED_OK) return status;
-    status = place_lock_pair(to, from);
+    place_location(destination, &to);
+    place_location(source, &from);
+    XrtManagedStatus status = place_lock_pair(to, from);
     if (status != XRT_MANAGED_OK) return status;
     status = place_check(from, copy ? XRT_PLACE_COPY_FROM : XRT_PLACE_MOVE_FROM);
     if (status == XRT_MANAGED_OK) status = place_check(to, XRT_PLACE_REPLACE);
-    if (status == XRT_MANAGED_OK && !*from.slot.owner && to.nulls != XRT_PLACE_NULLABLE)
-        status = XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(status != XRT_MANAGED_OK || *from.slot.owner || to.nulls == XRT_PLACE_NULLABLE,
+        "only a Nullable place receives an empty source");
     XrtManagedHeader *old = NULL;
     if (status == XRT_MANAGED_OK && to.slot.owner != from.slot.owner) {
         XrtManagedHeader *value = *from.slot.owner;
@@ -197,19 +190,22 @@ static void edge_unlock(const PlaceLocation *locations, size_t nodes) {
 }
 static XrtManagedStatus edge_check(const XrtPlaceEdge *edges, const PlaceLocation *locations, size_t count) {
     for (size_t n = 0; n < count; ++n) {
-        if (edges[n].transfer != XRT_PLACE_TRANSFER_COPY && edges[n].transfer != XRT_PLACE_TRANSFER_MOVE)
-            return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(edges[n].transfer == XRT_PLACE_TRANSFER_COPY || edges[n].transfer == XRT_PLACE_TRANSFER_MOVE,
+            "an edge copies or moves");
         const PlaceLocation *source = &locations[n * 2], *destination = &locations[n * 2 + 1];
         XrtManagedStatus status = place_check(*source,
             edges[n].transfer == XRT_PLACE_TRANSFER_COPY ? XRT_PLACE_COPY_FROM : XRT_PLACE_MOVE_FROM);
         if (status == XRT_MANAGED_OK) status = place_check(*destination, XRT_PLACE_REPLACE);
         if (status != XRT_MANAGED_OK) return status;
-        if (!*source->slot.owner && destination->nulls != XRT_PLACE_NULLABLE) return XRT_MANAGED_ARGUMENT;
-        for (size_t p = 0; p < n; ++p) {
-            if ((source->slot.owner == locations[p * 2].slot.owner &&
-                    edges[n].transfer == XRT_PLACE_TRANSFER_MOVE && edges[p].transfer == XRT_PLACE_TRANSFER_MOVE) ||
-                destination->slot.owner == locations[p * 2 + 1].slot.owner) return XRT_MANAGED_ARGUMENT;
-        }
+        XRT_PROVEN(*source->slot.owner || destination->nulls == XRT_PLACE_NULLABLE,
+            "only a Nullable place receives an empty source");
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+        for (size_t p = 0; p < n; ++p)
+            XR_CHECK(!(source->slot.owner == locations[p * 2].slot.owner &&
+                    edges[n].transfer == XRT_PLACE_TRANSFER_MOVE && edges[p].transfer == XRT_PLACE_TRANSFER_MOVE) &&
+                destination->slot.owner != locations[p * 2 + 1].slot.owner,
+                "an edge moves each source and fills each destination once");
+#endif
     }
     return XRT_MANAGED_OK;
 }
@@ -221,8 +217,7 @@ static XrtManagedStatus edge_transfer(const XrtPlaceEdge *edges, size_t count, P
      * read under lock. */
     bool one_domain = true;
     for (size_t i = 0; i < nodes; ++i) {
-        XrtManagedStatus status = place_location(edge_place(edges, i), &locations[i]);
-        if (status != XRT_MANAGED_OK) { edge_unlock(locations, i); return status; }
+        place_location(edge_place(edges, i), &locations[i]);
         /* Generated loop edges often move every owner within one guarded
          * frame. Aliases in that prefix already have the same domain. */
         XrtManagedSlotLocation slot = locations[i].slot;
@@ -232,12 +227,10 @@ static XrtManagedStatus edge_transfer(const XrtPlaceEdge *edges, size_t count, P
         for (size_t p = 0; p < i; ++p) {
             bool aliases_owner = locations[p].slot.owner == slot.owner;
             if ((needs_entry || aliases_owner) && xrt_managed_domain_same(locations[p].slot, slot)) needs_entry = false;
-            else if (aliases_owner) {
-                edge_unlock(locations, i); return XRT_MANAGED_ARGUMENT;
-            }
+            else XRT_PROVEN(!aliases_owner, "one owner field has one domain");
         }
         if (needs_entry) {
-            status = xrt_managed_domain_enter(slot);
+            XrtManagedStatus status = xrt_managed_domain_enter(slot);
             if (status != XRT_MANAGED_OK) { edge_unlock(locations, i); return status; }
             locations[i].entered = true;
         }
@@ -271,7 +264,7 @@ static XrtManagedStatus edge_transfer(const XrtPlaceEdge *edges, size_t count, P
 }
 XRAY_API XrtManagedStatus xrt_place_edge_transfer(const XrtPlaceEdge *edges, size_t count,
     const XrtPlacePublication *publication) {
-    if ((count && !edges) || (publication && !publication->publish)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN((!count || edges) && (!publication || publication->publish), "an edge names its transfers and callback");
     if (count > SIZE_MAX / 2 / sizeof(PlaceLocation)) return XRT_MANAGED_OVERFLOW;
     PlaceLocation table[PLACE_EDGE_STACK_OWNERS * 2];
     if (count <= PLACE_EDGE_STACK_OWNERS) return edge_transfer(edges, count, table, publication);

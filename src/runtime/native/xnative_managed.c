@@ -10,6 +10,7 @@
  *   Weak descriptor indexes never own a cycle; final free precedes final leases.
  */
 #include "xnative_managed.h"
+#include "xnative_status.h"
 #include "base/xchecks.h"
 #include "base/xmalloc.h"
 #include "base/xmax_align.h"
@@ -94,8 +95,8 @@ static void default_deallocate(void *context, void *memory, size_t bytes) {
 
 XRAY_API XrtManagedStatus xrt_billing_owner_new(const XrtManagedAllocator *input,
     size_t limit, XrtBillingOwner **output) {
-    if (!output || *output || (input && (!input->allocate || !input->deallocate ||
-        !input->lease.retain || !input->lease.drop))) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(output && !*output && (!input || (input->allocate && input->deallocate &&
+        input->lease.retain && input->lease.drop)), "a billing owner is created from a complete provider");
     if (limit < sizeof(XrtBillingOwner)) return XRT_MANAGED_LIMIT;
     XrtManagedAllocator allocator = input ? *input :
         (XrtManagedAllocator){.allocate=default_allocate, .deallocate=default_deallocate};
@@ -196,7 +197,7 @@ XR_FUNC bool xrt_billing_credit_batched(const XrtBillingOwner *owner) {
     return atomic_load_explicit(&owner->fail_after, memory_order_relaxed) == SIZE_MAX;
 }
 XR_FUNC XrtManagedStatus xrt_billing_credit_take(XrtBillingOwner *owner, size_t bytes, size_t batch, size_t *taken) {
-    if (!owner || !bytes || !taken) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owner && bytes && taken, "a credit take names its owner, size and output");
     if (batch > bytes && xrt_billing_credit_batched(owner)) {
         size_t held = atomic_load_explicit(&owner->bytes, memory_order_relaxed);
         while (!atomic_load_explicit(&owner->closed, memory_order_acquire) && held <= owner->limit &&
@@ -304,16 +305,17 @@ static void billing_free(XrtBillingOwner *owner, void *memory, size_t bytes) {
  * slack never changes a limit decision; only the provider sees the larger
  * block, and it gets the same length back on release. */
 static bool aligned_allocation_bytes(size_t bytes, size_t alignment, size_t *physical) {
-    if (!alignment || (alignment & (alignment - 1)) || alignment > XR_ALIGNMENT_LIMIT ||
-        bytes > SIZE_MAX - alignment - sizeof(void *)) return false;
+    if (bytes > SIZE_MAX - alignment - sizeof(void *)) return false;
     *physical = bytes + alignment - 1 + sizeof(void *);
     return true;
 }
 static XrtManagedStatus billing_allocate_aligned(XrtBillingOwner *owner, size_t bytes,
     size_t alignment, void **out) {
+    XRT_PROVEN(alignment && !(alignment & (alignment - 1)) && alignment <= XR_ALIGNMENT_LIMIT,
+        "an aligned allocation asks for a supported power-of-two alignment");
     if (alignment <= alignof(XrMaxAlignment)) return billing_allocate(owner, bytes, out);
     size_t physical;
-    if (!aligned_allocation_bytes(bytes, alignment, &physical)) return XRT_MANAGED_ARGUMENT;
+    if (!aligned_allocation_bytes(bytes, alignment, &physical)) return XRT_MANAGED_OVERFLOW;
     XrtManagedStatus status = billing_reserve(owner, bytes);
     if (status != XRT_MANAGED_OK) return status;
     void *base = owner->allocator.allocate(owner->allocator.context, physical);
@@ -339,7 +341,7 @@ static void billing_free_aligned(XrtBillingOwner *owner, void *memory, size_t by
 }
 
 XRAY_API XrtManagedStatus xrt_managed_metadata_allocate(XrtBillingOwner *owner, size_t bytes, void **empty) {
-    if (!owner || !bytes || !empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owner && bytes && empty && !*empty, "metadata is allocated into an empty home");
     return billing_allocate(owner, bytes, empty);
 }
 XRAY_API void xrt_managed_metadata_free(XrtBillingOwner *owner, void *memory, size_t bytes) {
@@ -348,8 +350,7 @@ XRAY_API void xrt_managed_metadata_free(XrtBillingOwner *owner, void *memory, si
 }
 XRAY_API XrtManagedStatus xrt_managed_metadata_allocate_aligned(XrtBillingOwner *owner, size_t bytes,
     size_t alignment, void **empty) {
-    if (!owner || !bytes || !empty || *empty) return XRT_MANAGED_ARGUMENT;
-    if (!alignment || (alignment & (alignment - 1))) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owner && bytes && empty && !*empty, "metadata is allocated into an empty home");
     return billing_allocate_aligned(owner, bytes, alignment, empty);
 }
 XRAY_API void xrt_managed_metadata_free_aligned(XrtBillingOwner *owner, void *memory, size_t bytes,
@@ -358,7 +359,7 @@ XRAY_API void xrt_managed_metadata_free_aligned(XrtBillingOwner *owner, void *me
     billing_free_aligned(owner, memory, bytes, alignment);
 }
 
-static bool type_spec_valid(const XrtRuntimeTypeSpec *spec) {
+XR_UNUSED static bool type_spec_valid(const XrtRuntimeTypeSpec *spec) {
     if (!spec || spec->fixed_size < sizeof(XrtManagedHeader) || spec->alignment < alignof(XrtManagedHeader) ||
         spec->alignment > XR_ALIGNMENT_LIMIT || (spec->alignment & (spec->alignment - 1)) ||
         !lease_valid(spec->code) || (spec->child_count && !spec->child_offsets) ||
@@ -419,7 +420,7 @@ XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *owner, XrtOwnerK
     XR_CHECK(slot->source == spec, "every user describes an owner kind with the same static spec");
     return &slot->ops;
 }
-static bool prefix_count_offset_valid(const XrtRuntimeTypeSpec *spec, size_t offset) {
+XR_UNUSED static bool prefix_count_offset_valid(const XrtRuntimeTypeSpec *spec, size_t offset) {
     if (offset == SIZE_MAX) return true;
     if (!spec->tail_child_count || offset < sizeof(XrtManagedHeader) ||
         offset > spec->fixed_size - sizeof(size_t) || offset % alignof(size_t) || offset == spec->capacity_offset)
@@ -432,8 +433,9 @@ static bool prefix_count_offset_valid(const XrtRuntimeTypeSpec *spec, size_t off
 }
 static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtRuntimeTypeSpec *spec,
     size_t owned_tail_length_offset, bool synchronized, bool value, XrtRuntimeTypePlan **output) {
-    if (!owner || !output || *output || !type_spec_valid(spec)) return XRT_MANAGED_ARGUMENT;
-    if (!prefix_count_offset_valid(spec, owned_tail_length_offset)) return XRT_MANAGED_ARGUMENT;
+    /* Every spec is a static layout the runtime or generated code declares. */
+    XRT_PROVEN(owner && output && !*output && type_spec_valid(spec) &&
+        prefix_count_offset_valid(spec, owned_tail_length_offset), "a type plan is built from a valid static layout");
     if (!xrt_billing_owner_retain(owner)) return XRT_MANAGED_REFCOUNT;
     if (!lease_take(spec->code)) { xrt_billing_owner_drop(owner); return XRT_MANAGED_REFCOUNT; }
     size_t bytes = sizeof(XrtRuntimeTypePlan) + (spec->child_count + spec->tail_child_count) * sizeof(size_t);
@@ -461,18 +463,18 @@ XRAY_API XrtManagedStatus xrt_runtime_type_plan_new(XrtBillingOwner *owner,
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_owned_prefix(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, size_t length_offset, XrtRuntimeTypePlan **output) {
-    if (length_offset == SIZE_MAX) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(length_offset != SIZE_MAX, "an owned prefix names its length field");
     return runtime_type_plan_new(owner, spec, length_offset, false, false, output);
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_value(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, size_t length_offset, XrtRuntimeTypePlan **output) {
     /* Bulk release frees the storage directly: no destructor may own more. */
-    if (!spec || spec->drop_payload) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(spec && !spec->drop_payload, "a value type owns nothing beyond its declared fields");
     return runtime_type_plan_new(owner, spec, length_offset, false, true, output);
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_synchronized(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, XrtRuntimeTypePlan **output) {
-    if (!spec || spec->child_count || spec->tail_child_count) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(spec && !spec->child_count && !spec->tail_child_count, "a synchronized type declares no owned fields");
     return runtime_type_plan_new(owner, spec, SIZE_MAX, true, false, output);
 }
 XRAY_API bool xrt_runtime_type_plan_retain(XrtRuntimeTypePlan *plan) {
@@ -502,7 +504,7 @@ static void ops_dispose(XrtManagedOps *ops) {
 }
 XRAY_API XrtManagedStatus xrt_managed_ops_bind(XrtBillingOwner *owner,
     XrtRuntimeTypePlan *plan, XrtManagedOps **output) {
-    if (!owner || !plan || !output || *output) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owner && plan && output && !*output, "Ops are bound into an empty home");
     billing_lock(owner);
     XrtManagedOps *existing = ops_find(owner, plan);
     XrtManagedStatus status = atomic_load(&owner->closed) ? XRT_MANAGED_CLOSED :
@@ -639,17 +641,15 @@ XR_FUNCDEF void xrt_billing_ledger_settle(XrtBillingLedger *ledger) {
     atomic_fetch_add_explicit(&owner->allocations, ledger->allocations, memory_order_relaxed);
     *ledger = (XrtBillingLedger){.owner=owner, .home=ledger->home};
 }
-XR_FUNCDEF XrtManagedStatus xrt_managed_producer_borrow(const XrtManagedHeader *owner,
-    bool (*retain)(void *), void (*drop)(void *), const XrtRuntimeTypeSpec **empty) {
-    return xrt_managed_ops_producer_borrow(owner ? owner->ops : NULL, retain, drop, empty);
+XR_FUNCDEF const XrtRuntimeTypeSpec *xrt_managed_producer_spec(const XrtManagedHeader *owner,
+    bool (*retain)(void *), void (*drop)(void *)) {
+    return owner ? xrt_managed_ops_producer_spec(owner->ops, retain, drop) : NULL;
 }
-XR_FUNCDEF XrtManagedStatus xrt_managed_ops_producer_borrow(const XrtManagedOps *ops,
-    bool (*retain)(void *), void (*drop)(void *), const XrtRuntimeTypeSpec **empty) {
-    if (!ops || !retain || !drop || !empty || *empty) return XRT_MANAGED_ARGUMENT;
+XR_FUNCDEF const XrtRuntimeTypeSpec *xrt_managed_ops_producer_spec(const XrtManagedOps *ops,
+    bool (*retain)(void *), void (*drop)(void *)) {
+    XRT_PROVEN(ops && retain && drop, "a producer names both of its callbacks");
     const XrtRuntimeTypeSpec *spec = &ops->plan->spec;
-    if (spec->code.retain != retain || spec->code.drop != drop) return XRT_MANAGED_ARGUMENT;
-    *empty = spec;
-    return XRT_MANAGED_OK;
+    return spec->code.retain == retain && spec->code.drop == drop ? spec : NULL;
 }
 XR_FUNCDEF bool xrt_managed_layout_matches(const XrtManagedHeader *owner, const XrtRuntimeTypeSpec *expected) {
     if (!owner || !owner->ops || !expected || (expected->child_count && !expected->child_offsets) ||
@@ -709,10 +709,20 @@ static bool allocation_owned_children(const XrtManagedHeader *value, size_t byte
     *count = spec->child_count + length * spec->tail_child_count;
     return true;
 }
+/* A live payload's capacity and owned length are written only by its own
+ * type's runtime code, so its physical extent and owned children always fit. */
+static size_t owned_children(const XrtManagedHeader *value, size_t *extent) {
+    size_t bytes = 0, children = 0;
+    bool fits = allocation_extent(value->ops->plan, value, &bytes) && allocation_owned_children(value, bytes, &children);
+    XRT_PROVEN(fits, "a live payload keeps a whole extent and an owned length within it");
+    (void)fits;
+    if (extent) *extent = bytes;
+    return children;
+}
 XR_FUNCDEF XrtManagedStatus xrt_managed_grow_unique_scalar_tail(XrtManagedHeader **binding,
     XrtManagedOps *expected, size_t bytes, XrtManagedHeader **grown) {
-    if (!binding || !*binding || !expected || !grown || *grown || binding == grown)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(binding && *binding && expected && grown && !*grown && binding != grown,
+        "a tail grows from a live binding into a separate empty home");
     XrtManagedHeader *value = *binding;
     XrtBillingOwner *billing = expected->billing;
     if (value->ops != expected || billing->allocator.allocate != default_allocate ||
@@ -720,10 +730,11 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_grow_unique_scalar_tail(XrtManagedHeader
         atomic_load_explicit(&value->flags, memory_order_relaxed)) return XRT_MANAGED_OK;
     const XrtRuntimeTypeSpec *spec = &expected->plan->spec;
     size_t previous, children;
-    if (!spec->stride || spec->child_count || spec->tail_child_count || spec->drop_payload ||
-        spec->alignment > alignof(XrMaxAlignment) ||
-        !allocation_extent(expected->plan, value, &previous) || previous >= bytes ||
-        !allocation_children(spec, bytes, &children)) return XRT_MANAGED_ARGUMENT;
+    bool fits = allocation_extent(expected->plan, value, &previous) && allocation_children(spec, bytes, &children);
+    XRT_PROVEN(spec->stride && !spec->child_count && !spec->tail_child_count && !spec->drop_payload &&
+        spec->alignment <= alignof(XrMaxAlignment) && fits && previous < bytes,
+        "a scalar tail grows to a larger whole-row extent");
+    (void)fits;
 
     /* Preserve the replacement factory's reference and full quota checks.
      * The live binding still owns its original leases through the resize. */
@@ -857,12 +868,15 @@ static void allocation_dispose(XrtManagedHeader *root, size_t root_bytes) {
 }
 static XrtManagedStatus managed_prepare(XrtManagedOps *ops, size_t bytes, bool clear_tail,
     XrtManagedPending *pending) {
-    if (!ops || !pending || pending->value || pending->allocation_bytes) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(ops && pending && !pending->value && !pending->allocation_bytes, "a payload is prepared into an empty token");
     const XrtRuntimeTypeSpec *spec = &ops->plan->spec;
-    if (!clear_tail && (!spec->stride || spec->child_count || spec->tail_child_count || spec->drop_payload))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(clear_tail || (spec->stride && !spec->child_count && !spec->tail_child_count && !spec->drop_payload),
+        "only a scalar tail is left uncleared");
+    /* Callers size payloads from the same spec, with checked arithmetic. */
     size_t children;
-    if (!allocation_children(spec, bytes, &children)) return XRT_MANAGED_ARGUMENT;
+    bool fits = allocation_children(spec, bytes, &children);
+    XRT_PROVEN(fits, "a payload is a whole number of rows");
+    (void)fits;
     if (ops->plan->owned_tail_length_offset != SIZE_MAX) {
         clear_tail = false;
         children = spec->child_count;
@@ -897,7 +911,7 @@ XR_FUNCDEF XrtManagedStatus xrt_metadata_unpark(XrtBillingOwner *owner, size_t b
     return billing_reserve(owner, bytes);
 }
 XR_FUNCDEF XrtManagedStatus xrt_metadata_parked_allocate(XrtBillingOwner *owner, size_t bytes, void **empty) {
-    if (!owner || !bytes || !empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owner && bytes && empty && !*empty, "metadata is allocated into an empty home");
     if (atomic_load_explicit(&owner->closed, memory_order_acquire)) return XRT_MANAGED_CLOSED;
     void *memory = owner->allocator.allocate(owner->allocator.context, bytes);
     if (!memory) return XRT_MANAGED_OOM;
@@ -963,14 +977,15 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_prepare_scalar_tail(XrtManagedOps *ops, 
     return managed_prepare(ops, bytes, false, pending);
 }
 XRAY_API XrtManagedStatus xrt_managed_commit(XrtManagedPending *pending, XrtManagedHeader **output) {
-    if (!pending || !pending->value || !output || output == &pending->value || *output)
-        return XRT_MANAGED_ARGUMENT;
-    size_t bytes;
-    if (!allocation_extent(pending->value->ops->plan, pending->value, &bytes) ||
-        bytes != pending->allocation_bytes) return XRT_MANAGED_ARGUMENT;
-    size_t children;
-    if (pending->value->ops->plan->owned_tail_length_offset != SIZE_MAX &&
-        !allocation_owned_children(pending->value, bytes, &children)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(pending && pending->value && output && output != &pending->value && !*output,
+        "a prepared payload commits into a separate empty home");
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
+    size_t bytes, children;
+    XR_CHECK(allocation_extent(pending->value->ops->plan, pending->value, &bytes) &&
+        bytes == pending->allocation_bytes && (pending->value->ops->plan->owned_tail_length_offset == SIZE_MAX ||
+        allocation_owned_children(pending->value, bytes, &children)),
+        "a committed payload keeps its prepared extent and owned length");
+#endif
     *output = pending->value;
     *pending = (XrtManagedPending){0};
     return XRT_MANAGED_OK;

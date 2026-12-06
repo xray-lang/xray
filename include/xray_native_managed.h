@@ -141,10 +141,10 @@ XRAY_API void xrt_managed_ops_drop(XrtManagedOps *);
  * zeroes the payload, installs true NULL in every declared fixed/tail slot and
  * sets the checked capacity from its actual allocation.
  * A caller may move real child owners into the declared zero-initialized fields.
- * Commit checks physical extent before publishing. Failure preserves both output
- * and pending; abort uses the token's real extent even after a rejected payload.
- * Retirement restores the physical capacity before the payload callback, which
- * observes cleared declared child slots even after a rejected capacity.
+ * The caller keeps the payload's capacity and owned length within the prepared
+ * extent; commit then publishes it. Abort uses the token's real extent whatever
+ * the payload's capacity says. Retirement restores the physical capacity before
+ * the payload callback, which observes cleared declared child slots.
  * Root/unwind integration is deliberately absent: callers must close this token. */
 typedef struct XrtManagedPending {
     XrtManagedHeader *value;

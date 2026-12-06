@@ -278,7 +278,6 @@ static void array_forwarding_probe_root(void *context) {
     if (probe->mode==2) atomic_store(&incoming->references,-1);
     if (probe->mode==3) atomic_store(&incoming->references,INT32_MAX);
     if (probe->mode==4) CHECK(SLOT_INTO(activation->frame, target_slot, xrt_array_backing_i64_create(types,NULL,0,0, &slot_out))==XRT_MANAGED_OK);
-    if (probe->mode==5) CHECK(xrt_managed_slot_drop(activation->frame,source_slot)==XRT_MANAGED_OK);
     XrtManagedHeader *old_source=*from.owner,*old_target=*to.owner;
     int32_t references=old_source ? atomic_load(&old_source->references) : 0;
     if (probe->mode<2) {
@@ -292,7 +291,7 @@ static void array_forwarding_probe_root(void *context) {
             uint32_t word=module->functions[0].code[probe->pc+1];
             CHECK(xr_rbc_values_step(module,stack,word>>16,probe->pc+2,0)==XR_RBC_OK && !*from.owner &&
                 *to.owner==incoming && atomic_load(&incoming->references)==references);
-        } else CHECK(rbc_value_binding_step(module,stack,activation,access,0)==(probe->mode==3 ? XRT_MANAGED_REFCOUNT : XRT_MANAGED_ARGUMENT) &&
+        } else CHECK(rbc_value_binding_step(module,stack,activation,access,0)==XRT_MANAGED_REFCOUNT &&
             *from.owner==old_source && *to.owner==old_target && (!old_source || atomic_load(&old_source->references)==references));
     }
     if (probe->mode==3) atomic_store(&incoming->references,1);
@@ -301,10 +300,10 @@ static void array_forwarding_probe_root(void *context) {
 #endif
 #if defined(XR_ARRAY_FORWARDING_ALLOC_CASES)
 static void array_forwarding_live_fallbacks(void) {
-    for (unsigned mode=0;mode<12;++mode) {
+    for (unsigned mode=0;mode<10;++mode) {
         XrRbcProgram *program=array_forwarding_compile(array_forward_fixture(XR_LIR_I64,ARRAY_FORWARD_LOCAL));
         const XrRbcModule *module=xr_rbc_program_view(program); const XrRbcValueCode *code=xr_rbc_module_value_code(module,0);
-        ArrayForwardProbe probe={.mode=mode%6,.read=mode>=6,.pc=SIZE_MAX};
+        ArrayForwardProbe probe={.mode=mode%5,.read=mode>=5,.pc=SIZE_MAX};
         for (size_t pc=0;pc<module->functions[0].code_count;++pc) { uint32_t word=module->functions[0].code[pc];
             if (((word&65535u)==XR_RBC_VALUE_ACCESS || (word&65535u)==XR_RBC_OWNER_BINDING_MOVE) &&
                 code->accesses[word>>16].operation==

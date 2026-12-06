@@ -61,18 +61,16 @@ static XrtManagedStatus publication_enqueue(XrtManagedPublication *publication, 
     /* Shared owners already published their reachable graph, and immortal
      * owners never count. */
     if (count < 0) return XRT_MANAGED_OK;
-    if (!owner->ops) return XRT_MANAGED_ARGUMENT;
     return publication_insert(publication, owner);
 }
 
 static XrtManagedStatus publication_expand(XrtManagedPublication *publication, XrtManagedHeader *owner) {
     const XrtRuntimeTypePlan *plan = owner->ops->plan;
     if (plan->synchronized) return XRT_MANAGED_OK;
-    /* An unclassified destructor may own additional, undisclosed edges. */
-    if (plan->spec.drop_payload) return XRT_MANAGED_ARGUMENT;
-    size_t bytes, children;
-    if (!allocation_extent(plan, owner, &bytes) || !allocation_owned_children(owner, bytes, &children))
-        return XRT_MANAGED_ARGUMENT;
+    /* An unclassified destructor may own additional, undisclosed edges; the
+     * compiler sends no value whose type has one. */
+    XRT_PROVEN(!plan->spec.drop_payload, "a published type discloses every owned edge");
+    size_t children = owned_children(owner, NULL);
     for (size_t index = 0; index < children; ++index) {
         XrtManagedHeader *child;
         memcpy(&child, child_field(owner, index), sizeof(child));
@@ -83,7 +81,7 @@ static XrtManagedStatus publication_expand(XrtManagedPublication *publication, X
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_managed_publication_add(XrtManagedPublication *publication, XrtManagedHeader *owner) {
-    if (!publication || !publication->billing) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(publication && publication->billing, "a publication names its billing owner");
     if (publication->status != XRT_MANAGED_OK) return publication->status;
     size_t index = publication->count;
     XrtManagedStatus status = publication_enqueue(publication, owner);
@@ -102,7 +100,7 @@ XR_FUNCDEF void xrt_managed_publication_discard(XrtManagedPublication *publicati
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_managed_publication_apply(XrtManagedPublication *publication) {
-    if (!publication || !publication->billing) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(publication && publication->billing, "a publication names its billing owner");
     XrtManagedStatus status = publication->status;
     if (status == XRT_MANAGED_OK) {
         XrtManagedHeader **nodes = publication_nodes(publication);
@@ -122,7 +120,6 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_publish(XrtBillingOwner *billing, XrtMan
     if (!owner) return XRT_MANAGED_OK;
     int32_t count = xr_signed_rc_read(&owner->references);
     if (count <= 0) return count < 0 ? XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;
-    if (!owner->ops) return XRT_MANAGED_ARGUMENT;
     const XrtRuntimeTypePlan *plan = owner->ops->plan;
     if (plan->synchronized || (!plan->spec.drop_payload && !plan->spec.child_count && !plan->spec.tail_child_count)) {
         atomic_store_explicit(&owner->references, -count, memory_order_release);

@@ -76,8 +76,6 @@ static void kernel(XrtBackingArrayKind kind) {
     CHECK(before.allocations == after.allocations && before.bytes == after.bytes && before.blocks == after.blocks);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     OK(xrt_managed_slot_drop(frame, 2));
-    CHECK(xrt_array_slice_clear(NULL,primary.value,primary.first_owner)==XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_array_slice_clear(primary.frame,primary.value,child.first_owner)==XRT_MANAGED_ARGUMENT);
     CHECK(!memcmp(&saved,&storage->value,sizeof(saved)));
     XrtBillingStats clear_before=xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing,0);

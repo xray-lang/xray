@@ -105,13 +105,11 @@ XR_FUNCDEF XrtManagedStatus xrt_environment_borrow(const XrtCaptureType *type,
 XR_FUNCDEF XrtManagedStatus xrt_environment_borrow_owned(const XrtManagedHeader *owner,
     XrtEnvironmentBorrow *empty) {
     if (!empty || empty->owner || empty->plan || empty->payload) return XRT_MANAGED_ARGUMENT;
-    const XrtRuntimeTypeSpec *physical = NULL;
-    XrtManagedStatus status = xrt_managed_producer_borrow(owner,
-        environment_plan_retain, environment_plan_drop, &physical);
-    if (status != XRT_MANAGED_OK) return status;
+    const XrtRuntimeTypeSpec *physical = xrt_managed_producer_spec(owner, environment_plan_retain, environment_plan_drop);
+    if (!physical) return XRT_MANAGED_ARGUMENT;
     const XrtValuePlan *plan = physical->code.context;
     XrtValuePlanSpec shape;
-    status = xrt_value_plan_view(plan, &shape);
+    XrtManagedStatus status = xrt_value_plan_view(plan, &shape);
     if (status != XRT_MANAGED_OK || shape.kind != XRT_VALUE_ENVIRONMENT ||
         shape.size > SIZE_MAX - sizeof(XrtManagedHeader)) return XRT_MANAGED_ARGUMENT;
     size_t alignment = shape.alignment > alignof(XrtManagedHeader) ? shape.alignment : alignof(XrtManagedHeader);

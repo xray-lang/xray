@@ -14,6 +14,7 @@
 #ifndef XNATIVE_MANAGED_FRAME_H
 #define XNATIVE_MANAGED_FRAME_H
 #include "xnative_managed_root.h"
+#include "xnative_status.h"
 #include <stdalign.h>
 
 struct XrtManagedFrame {
@@ -58,7 +59,7 @@ static inline XrtManagedFrameLocations xrt_managed_frame_locations(XrtManagedFra
 static XR_AINLINE XrtManagedStatus xrt_managed_frame_attach(XrtManagedRoot *root, XrtManagedFrame **owned,
     XrtManagedFrameLocations *homes) {
     XrtManagedFrame *frame = owned ? *owned : NULL;
-    if (!frame || frame->root || !homes || !root) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(frame && !frame->root && homes && root, "a detached frame attaches to one Root");
     frame->root = root;
     frame->previous = root->top;
     root->top = frame;

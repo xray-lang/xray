@@ -164,11 +164,10 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_bind(XrtBillingOwner *billi
 
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(
     XrtManagedOps *ops, const void *rows, size_t count, size_t capacity, XrtManagedHeader **empty) {
-    const XrtRuntimeTypeSpec *spec = NULL;
-    XrtManagedStatus status = xrt_managed_ops_producer_borrow(ops, array_element_retain, array_element_drop, &spec);
-    if (status != XRT_MANAGED_OK) return status;
+    const XrtRuntimeTypeSpec *spec = xrt_managed_ops_producer_spec(ops, array_element_retain, array_element_drop);
+    if (!spec) return XRT_MANAGED_ARGUMENT;
     XrtValuePlanSpec element;
-    status = xrt_value_plan_view(spec->code.context, &element);
+    XrtManagedStatus status = xrt_value_plan_view(spec->code.context, &element);
     XR_CHECK(status == XRT_MANAGED_OK, "Array Ops keeps the bound element plan alive");
     if (count > capacity || (count && (!rows || (uintptr_t)rows % element.alignment))) return XRT_MANAGED_ARGUMENT;
     size_t bytes = array_bytes(spec->fixed_size, spec->stride, capacity);
@@ -194,10 +193,8 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(
 }
 
 static const XrtRuntimeTypeSpec *array_inline_spec(const XrtManagedHeader *owner, const XrtValuePlan *element) {
-    const XrtRuntimeTypeSpec *spec = NULL;
-    if (!element || xrt_managed_producer_borrow(owner, array_element_retain, array_element_drop, &spec) != XRT_MANAGED_OK ||
-        spec->code.context != element) return NULL;
-    return spec;
+    const XrtRuntimeTypeSpec *spec = xrt_managed_producer_spec(owner, array_element_retain, array_element_drop);
+    return element && spec && spec->code.context == element ? spec : NULL;
 }
 XR_FUNCDEF bool xrt_array_backing_inline_matches(const XrtManagedHeader *owner, const XrtValuePlan *element) {
     return array_inline_spec(owner, element) != NULL;
@@ -278,14 +275,13 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace bindi
     XrtManagedOps *ops, const XrtValuePlan *element, XrtManagedHeader *item) {
     if (!binding.frame || binding.external || binding.nulls != XRT_PLACE_NONNULL)
         return XRT_MANAGED_ARGUMENT;
-    const XrtRuntimeTypeSpec *layout = NULL;
-    XrtManagedStatus status = xrt_managed_ops_producer_borrow(ops, array_element_retain, array_element_drop, &layout);
-    if (status != XRT_MANAGED_OK) return status;
+    const XrtRuntimeTypeSpec *layout = xrt_managed_ops_producer_spec(ops, array_element_retain, array_element_drop);
+    if (!layout) return XRT_MANAGED_ARGUMENT;
     if (layout->code.context != element || layout->stride != sizeof(item) ||
         !xrt_class_backing_assignable(item, element)) return XRT_MANAGED_ARGUMENT;
 
     XrtPlaceUpdate place = {0};
-    status = xrt_place_update_begin(binding, &place);
+    XrtManagedStatus status = xrt_place_update_begin(binding, &place);
     if (status != XRT_MANAGED_OK) return status;
     InlineClassAppend edit = {.layout=layout, .item=item};
     status = inline_class_append_try(xrt_place_update_owner(&place), &edit);

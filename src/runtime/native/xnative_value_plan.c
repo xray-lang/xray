@@ -739,9 +739,8 @@ XR_FUNCDEF bool xrt_payloadless_sum_tag_valid(const XrtValuePlanSpec *member, co
 
 static XrtManagedStatus class_create(XrtManagedOps *ops, const void *row, uint32_t storage,
     const XrtValuePlan *expected, XrtManagedHeader **empty) {
-    const XrtRuntimeTypeSpec *physical = NULL;
-    XrtManagedStatus status = xrt_managed_ops_producer_borrow(ops, class_plan_retain, class_plan_drop, &physical);
-    if (status != XRT_MANAGED_OK) return status;
+    const XrtRuntimeTypeSpec *physical = xrt_managed_ops_producer_spec(ops, class_plan_retain, class_plan_drop);
+    if (!physical) return XRT_MANAGED_ARGUMENT;
     const XrtValuePlan *plan = physical->code.context;
     if (plan->view.class_storage != storage || (expected && plan != expected)) return XRT_MANAGED_ARGUMENT;
     const XrtValuePlan *payload = plan->view.element;
@@ -778,9 +777,8 @@ XR_FUNCDEF XrtManagedStatus xrt_host_stat_class_create(XrtBoundClass binding, co
     return class_create(binding.ops, row, XR_NATIVE_DECLARATION_FILE_STAT, binding.plan, empty);
 }
 static const XrtValuePlan *class_backing_plan(const XrtManagedHeader *owner) {
-    const XrtRuntimeTypeSpec *physical = NULL;
-    return xrt_managed_producer_borrow(owner, class_plan_retain, class_plan_drop, &physical) == XRT_MANAGED_OK
-        ? physical->code.context : NULL;
+    const XrtRuntimeTypeSpec *physical = xrt_managed_producer_spec(owner, class_plan_retain, class_plan_drop);
+    return physical ? physical->code.context : NULL;
 }
 static const XrtValuePlan *class_backing_view(const XrtManagedHeader *owner, const XrtValuePlan *expected) {
     if (!expected) return NULL;

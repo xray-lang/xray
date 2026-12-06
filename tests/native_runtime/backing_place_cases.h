@@ -78,10 +78,6 @@ static void array_place_updates(void) {
     OK(SLOT_INTO(strings.frame, 3, xrt_string_backing_create(&strings.types,"old",3,0, &slot_out)));
     OK(SLOT_INTO(strings.frame, 4, xrt_string_backing_create(&strings.types,"new",3,0, &slot_out)));
     XrtStringBacking *old=(XrtStringBacking *)borrow(&strings,3),*next=(XrtStringBacking *)borrow(&strings,4);
-    XrtManagedPending rejected={0};
-    BAD(xrt_managed_prepare_scalar_tail(strings.types.arrays[XRT_BACKING_ARRAY_STRING],
-        sizeof(XrtArrayBacking),&rejected));
-    CHECK(!rejected.value && !rejected.allocation_bytes);
     OK(SLOT_INTO(strings.frame, 0, xrt_array_backing_string_create(&strings.types,&old,1,2, &slot_out)));
     XrtArrayUpdate edit={XRT_ARRAY_UPDATE_SET,0,{.kind=XRT_BACKING_ARRAY_STRING,.value.string=next}};
     XrtPlace binding={.frame=strings.frame,.slot=0,.nulls=XRT_PLACE_NONNULL};
@@ -323,17 +319,13 @@ static void array_place_guards(void) {
     OK(xrt_array_update_place(binding,XRT_BACKING_ARRAY_I64,&destination.types,&edit));
     xrt_managed_drop(field.owner); field.owner=NULL; fixture_done(&source); fixture_done(&destination);
 }
-/* An update holds the binding's domain from begin to end: a begun update
- * cannot begin again, a present owner is required, and every allocation and
- * retirement of a replacement happens before the update ends. */
+/* An update holds the binding's domain from begin to end: every allocation
+ * and retirement of a replacement happens before the update ends. */
 static void array_place_update_domain(void) {
     Fixture f; fixture_init(&f,SIZE_MAX); array_place_scalar(&f,XRT_BACKING_ARRAY_I64,1);
     XrtPlace binding={.frame=f.frame,.slot=0,.nulls=XRT_PLACE_NONNULL};
-    XrtPlace absent={.frame=f.frame,.slot=1,.nulls=XRT_PLACE_NULLABLE};
     XrtPlaceUpdate update={0}, nested={0};
-    BAD(xrt_place_update_begin(absent,&update));
     OK(xrt_place_update_begin(binding,&update));
-    BAD(xrt_place_update_begin(binding,&update));
     XrtArrayUpdate edit={XRT_ARRAY_UPDATE_SET,0,{.kind=XRT_BACKING_ARRAY_I64,.value.i64=11}};
     CHECK(xrt_place_update_owner(&update)==borrow(&f,0));
     xrt_place_update_end(&update);

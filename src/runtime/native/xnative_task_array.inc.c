@@ -116,10 +116,8 @@ static XrtManagedStatus task_array_append_row(XrtScheduler *s, XrtArrayBacking *
     return status;
 }
 static XrtTaskArrayDomain *task_array_domain(const XrtManagedHeader *owner) {
-    const XrtRuntimeTypeSpec *spec = NULL;
-    if (xrt_managed_producer_borrow(owner,task_array_domain_retain,task_array_domain_drop,&spec)!=XRT_MANAGED_OK)
-        return NULL;
-    return spec->code.context;
+    const XrtRuntimeTypeSpec *spec = xrt_managed_producer_spec(owner,task_array_domain_retain,task_array_domain_drop);
+    return spec ? spec->code.context : NULL;
 }
 XRAY_API bool xrt_task_array_matches(const XrtManagedHeader *owner, XrtValueKind kind) {
     XrtTaskArrayDomain *domain = task_array_domain(owner);

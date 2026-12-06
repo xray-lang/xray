@@ -145,7 +145,6 @@ static void setup_failures(void) {
     OK(xrt_backing_types_init(billing, &types));
     CHECK(xrt_billing_owner_stats(billing).blocks == baseline.blocks + blocks && types.map && types.set);
     XrtManagedOps *stable = types.string;
-    BAD(xrt_backing_types_init(billing, &types));
     CHECK(types.string == stable);
     xrt_backing_types_drop(&types);
     xrt_backing_types_drop(&types);
@@ -168,8 +167,6 @@ static void string_values(void) {
     XrtStringBacking *empty = (XrtStringBacking *)borrow(&fixture, 1);
     CHECK(!empty->length && !empty->runes && empty->capacity == 1 && !empty->bytes[0]);
     OK(xrt_backing_slot_copy(fixture.frame, 2, &first->managed));
-    CHECK(xr_signed_rc_read(&first->managed.references) == 2);
-    BAD(xrt_backing_slot_copy(fixture.frame, 2, &first->managed));
     CHECK(xr_signed_rc_read(&first->managed.references) == 2);
     before = xrt_billing_owner_stats(fixture.billing);
     CHECK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "\300\200", 2, 0, &slot_out)) == XRT_MANAGED_BAD_UTF8);
@@ -335,7 +332,7 @@ static void pending_capacity(void) {
     fixture_init(&fixture, SIZE_MAX);
     OK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "owned", 5, 0, &slot_out)));
     OK(SLOT_INTO(fixture.frame, 1, xrt_array_backing_string_create(&fixture.types, NULL, 0, 1, &slot_out)));
-    XrtManagedHeader *old = borrow(&fixture, 1), *string = borrow(&fixture, 0), *owned = NULL;
+    XrtManagedHeader *old = borrow(&fixture, 1), *string = borrow(&fixture, 0);
     XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
     fixture.audit.allocation_fill = 0xa5;
     XrtManagedPending pending = {0};
@@ -347,8 +344,6 @@ static void pending_capacity(void) {
     memcpy(array->elements, &string, sizeof(string));
     array->length = 1;
     array->capacity = SIZE_MAX;
-    BAD(xrt_managed_commit(&pending, &owned));
-    CHECK(!owned);
     xrt_managed_abort(&pending);
     CHECK(borrow(&fixture, 1) == old && xr_signed_rc_read(&string->references) == 1);
     same_bill(fixture.billing, baseline);
@@ -1123,13 +1118,10 @@ static void map_retirement_and_lifetimes(void) {
     xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
     key = map_key(&fixture, 0, "pending", 7);
     XrtManagedPending token = {0};
-    XrtManagedHeader *refused = NULL;
     OK(xrt_managed_prepare(fixture.types.map, 40 + 8 * 56, &token));
     XrtMapBacking *pending = (XrtMapBacking *)token.value;
     CHECK(xrt_managed_retain(&key->managed)); pending->rows[7].key = key;
     pending->capacity = SIZE_MAX;
-    BAD(xrt_managed_commit(&token, &refused));
-    CHECK(!refused);
     xrt_managed_abort(&token);
     CHECK(xr_signed_rc_read(&key->managed.references) == 1 && borrow(&fixture, 1) == &map->managed);
     fixture_done(&fixture);

@@ -27,25 +27,19 @@ static XrtManagedStatus immortal_classify(XrtManagedImmortal *marking, XrtManage
     int32_t count = xr_signed_rc_read(&owner->references);
     if (!count) return XRT_MANAGED_REFCOUNT;
     if (count < 0) return XRT_MANAGED_OK;
-    if (!owner->ops) return XRT_MANAGED_ARGUMENT;
     if (!owner->ops->plan->value) return xrt_managed_publication_add(&marking->shared, owner);
     return publication_insert(&marking->marked, owner);
 }
 XR_FUNCDEF XrtManagedStatus xrt_managed_immortal_add(XrtManagedImmortal *marking, XrtManagedHeader *owner) {
-    if (!marking || !marking->marked.billing || marking->shared.billing != marking->marked.billing)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(marking && marking->marked.billing && marking->shared.billing == marking->marked.billing,
+        "both halves of a marking bill one owner");
     if (marking->marked.status != XRT_MANAGED_OK) return marking->marked.status;
     if (marking->shared.status != XRT_MANAGED_OK) return marking->shared.status;
     size_t index = marking->marked.count;
     XrtManagedStatus status = immortal_classify(marking, owner);
     while (status == XRT_MANAGED_OK && index < marking->marked.count) {
         XrtManagedHeader *value = publication_nodes(&marking->marked)[index++];
-        size_t bytes, children;
-        if (!allocation_extent(value->ops->plan, value, &bytes) ||
-            !allocation_owned_children(value, bytes, &children)) {
-            status = XRT_MANAGED_ARGUMENT;
-            break;
-        }
+        size_t children = owned_children(value, NULL);
         for (size_t child = 0; status == XRT_MANAGED_OK && child < children; ++child)
             status = immortal_classify(marking, immortal_child(value, child));
     }
@@ -58,10 +52,9 @@ XR_FUNCDEF void xrt_managed_immortal_discard(XrtManagedImmortal *marking) {
     xrt_managed_publication_discard(&marking->shared);
 }
 XR_FUNCDEF XrtManagedStatus xrt_managed_immortal_commit(XrtManagedImmortal *marking, XrtManagedHeader **room) {
-    if (!marking) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(marking && (!marking->marked.count || room), "a marking with marked values names their room");
     XrtManagedStatus status = marking->marked.status;
     if (status == XRT_MANAGED_OK) status = marking->shared.status;
-    if (status == XRT_MANAGED_OK && marking->marked.count && !room) status = XRT_MANAGED_ARGUMENT;
     /* The shared half may reach a marked object through an identity object;
      * it is promoted first and then marked, which no holder can observe. */
     if (status == XRT_MANAGED_OK && marking->shared.billing) status = xrt_managed_publication_apply(&marking->shared);
@@ -104,9 +97,7 @@ XR_FUNCDEF void xrt_managed_immortal_release(XrtManagedHeader *const *nodes, siz
  * the original, which keeps them immortal or counts them as usual. */
 static XrtManagedStatus thaw_copy(XrtManagedHeader *value, XrtManagedHeader **output) {
     XrtManagedOps *ops = (XrtManagedOps *)value->ops;
-    size_t bytes, children;
-    if (!allocation_extent(ops->plan, value, &bytes) || !allocation_owned_children(value, bytes, &children))
-        return XRT_MANAGED_ARGUMENT;
+    size_t bytes, children = owned_children(value, &bytes);
     XrtManagedPending pending = {0};
     XrtManagedStatus status = managed_prepare(ops, bytes, true, &pending);
     if (status != XRT_MANAGED_OK) return status;
@@ -194,9 +185,7 @@ static XrtManagedStatus thaw_slot(XrtManagedPublication *seen, ThawCopies *copie
  * has finished, and each replaced child is an equal copy. */
 static XrtManagedStatus thaw_expand(XrtManagedPublication *seen, ThawCopies *copies, XrtManagedHeader *value) {
     const XrtRuntimeTypeSpec *spec = &value->ops->plan->spec;
-    size_t bytes, children;
-    if (!allocation_extent(value->ops->plan, value, &bytes) || !allocation_owned_children(value, bytes, &children))
-        return XRT_MANAGED_ARGUMENT;
+    size_t children = owned_children(value, NULL);
     XrtManagedStatus status = XRT_MANAGED_OK;
     for (size_t child = 0; status == XRT_MANAGED_OK && child < children; ++child)
         status = thaw_slot(seen, copies, (XrtManagedHeader **)child_field(value, child));
@@ -205,9 +194,8 @@ static XrtManagedStatus thaw_expand(XrtManagedPublication *seen, ThawCopies *cop
     return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_managed_thaw(XrtManagedHeader **slot) {
-    if (!slot) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(slot, "a thaw names its slot");
     if (!*slot) return XRT_MANAGED_OK;
-    if (!(*slot)->ops) return XRT_MANAGED_ARGUMENT;
     XrtBillingOwner *billing = ((XrtManagedOps *)(*slot)->ops)->billing;
     XrtManagedPublication seen = {.billing=billing};
     ThawCopies copies = {.billing=billing};

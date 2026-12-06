@@ -12,6 +12,7 @@
 #include "xnative_array_backing.h"
 #include "xnative_map_backing.h"
 #include "xnative_set_backing.h"
+#include "xnative_status.h"
 #include "base/xchecks.h"
 #include <stdalign.h>
 
@@ -27,9 +28,8 @@ static const uint8_t map_string_producer = 1;
 static bool backing_producer_retain(void *producer) { return producer != NULL; }
 static void backing_producer_drop(void *producer) { (void)producer; }
 static const void *backing_producer(const XrtManagedHeader *owner) {
-    const XrtRuntimeTypeSpec *spec = NULL;
-    return xrt_managed_producer_borrow(owner, backing_producer_retain, backing_producer_drop, &spec) ==
-        XRT_MANAGED_OK ? spec->code.context : NULL;
+    const XrtRuntimeTypeSpec *spec = xrt_managed_producer_spec(owner, backing_producer_retain, backing_producer_drop);
+    return spec ? spec->code.context : NULL;
 }
 XR_FUNCDEF bool xrt_backing_string_matches(const XrtManagedHeader *owner) {
     if (backing_producer(owner) != &string_producer) return false;
@@ -58,7 +58,7 @@ XR_FUNCDEF bool xrt_backing_collection_matches(const XrtManagedHeader *owner, Xr
     return xrt_backing_array_matches(owner,xrt_backing_array_kind_from_value(kind));
 }
 
-static bool backing_types_empty(const XrtBackingTypes *types) {
+XR_UNUSED static bool backing_types_empty(const XrtBackingTypes *types) {
     if (!types || types->string || types->map || types->set) return false;
     for (size_t i = 0; i < XRT_BACKING_ARRAY_COUNT; ++i)
         if (types->arrays[i]) return false;
@@ -76,12 +76,11 @@ XR_FUNCDEF bool xrt_map_string_value_matches(const XrtManagedHeader *owner) {
     return backing_producer(owner) == &map_string_producer;
 }
 XR_FUNCDEF bool xrt_map_string_ops_match(const XrtManagedOps *ops) {
-    const XrtRuntimeTypeSpec *spec = NULL;
-    return xrt_managed_ops_producer_borrow(ops, backing_producer_retain, backing_producer_drop, &spec)
-        == XRT_MANAGED_OK && spec->code.context == &map_string_producer;
+    const XrtRuntimeTypeSpec *spec = xrt_managed_ops_producer_spec(ops, backing_producer_retain, backing_producer_drop);
+    return spec && spec->code.context == &map_string_producer;
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_string_value_ops(XrtBillingOwner *billing, XrtManagedOps **output) {
-    if (!billing || !output || *output) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(billing && output && !*output, "the Map String value factory binds into an empty output");
     size_t owners[] = {offsetof(XrtMapBackingRow, key), offsetof(XrtMapBackingRow, string_value)};
     XrtRuntimeTypeSpec spec = {
         .fixed_size = sizeof(XrtMapBacking), .alignment = alignof(XrtMapBacking),
@@ -101,7 +100,7 @@ XR_FUNCDEF void xrt_backing_types_drop(XrtBackingTypes *types) {
     xrt_managed_ops_drop(owned.string);
 }
 XR_FUNCDEF XrtManagedStatus xrt_backing_types_init(XrtBillingOwner *billing, XrtBackingTypes *output) {
-    if (!billing || !backing_types_empty(output)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(billing && backing_types_empty(output), "backing types initialize an empty set");
     XrtBackingTypes types = {0};
     XrtRuntimeTypeSpec spec = {.fixed_size=sizeof(XrtStringBacking), .alignment=alignof(XrtStringBacking),
         .capacity_offset=offsetof(XrtStringBacking, capacity), .stride=1,
@@ -127,7 +126,7 @@ XR_FUNCDEF XrtManagedStatus xrt_backing_types_init(XrtBillingOwner *billing, Xrt
 }
 XR_FUNCDEF XrtManagedStatus xrt_backing_slot_copy(XrtManagedFrame *frame, size_t slot,
     const XrtManagedHeader *borrowed) {
-    if (!borrowed) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(borrowed, "a slot copy names its borrowed owner");
     // Payload constness does not freeze the live allocation's ownership counter.
     XrtManagedHeader *owned = (XrtManagedHeader *)borrowed;
     if (!xrt_managed_retain(owned)) return XRT_MANAGED_REFCOUNT;

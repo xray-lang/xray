@@ -222,9 +222,8 @@ static void failure_atomicity(void) {
     atomic_store(&audit.fail_after, SIZE_MAX);
     OK(xrt_managed_prepare(ops, sizeof(Payload) + 100, &pending));
     XrtManagedHeader *result = NULL;
-    CHECK(xrt_managed_commit(&pending, &pending.value) == XRT_MANAGED_ARGUMENT && pending.value);
+    /* Abort releases the token's real extent whatever the payload's capacity says. */
     ((Payload *)pending.value)->capacity = SIZE_MAX;
-    CHECK(xrt_managed_commit(&pending, &result) == XRT_MANAGED_ARGUMENT && !result && pending.value);
     xrt_managed_abort(&pending);
     CHECK(!pending.value && xrt_billing_owner_stats(owner).bytes == baseline.bytes);
     OK(xrt_managed_prepare(ops, sizeof(Payload) + 2, &pending));
@@ -494,7 +493,6 @@ static void deep_branch_retirement(bool abort_pending) {
         ((RetireNode *)pending.value)->first = head;
         head = NULL;
         ((RetireNode *)pending.value)->capacity = SIZE_MAX;
-        CHECK(xrt_managed_commit(&pending, &head) == XRT_MANAGED_ARGUMENT && !head && pending.value);
     }
     retirement_begin(&audit, count + (abort_pending ? 1 : 0));
     xrt_managed_ops_drop(ops); xrt_runtime_type_plan_drop(plan);
@@ -705,10 +703,7 @@ static void deep_tail_retirement(bool abort_pending) {
         tail_prepare(ops, (TailInit){count, 4, 0, 0, 1}, &pending);
         tail_rows((TailPayload *)pending.value)[3].first = head;
         head = NULL;
-        ((TailPayload *)pending.value)->capacity = 0;
-        CHECK(xrt_managed_commit(&pending, &head) == XRT_MANAGED_ARGUMENT && !head && pending.value);
         ((TailPayload *)pending.value)->capacity = SIZE_MAX;
-        CHECK(xrt_managed_commit(&pending, &head) == XRT_MANAGED_ARGUMENT && !head && pending.value);
     }
     tail_begin(&audit, count + (abort_pending ? 1 : 0));
     xrt_managed_ops_drop(ops); xrt_runtime_type_plan_drop(plan);
@@ -729,24 +724,8 @@ static void tail_admission_and_oom(void) {
     Provider *provider = provider_new(&audit.provider);
     XrtManagedAllocator allocator = allocator_for(provider);
     OK(xrt_billing_owner_new(&allocator, SIZE_MAX, &audit.owners[0]));
-    XrtRuntimeTypeSpec good = tail_spec(provider, 1, 2), bad;
+    XrtRuntimeTypeSpec good = tail_spec(provider, 1, 2);
     XrtRuntimeTypePlan *plan = NULL;
-    size_t invalid[][2] = {{1, offsetof(TailRow, second)}, {sizeof(TailRow), 0},
-        {offsetof(TailRow, second), offsetof(TailRow, first)}, {offsetof(TailRow, first), offsetof(TailRow, first)}};
-    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
-        bad = good; bad.tail_child_offsets = invalid[i];
-        CHECK(xrt_runtime_type_plan_new(audit.owners[0], &bad, &plan) == XRT_MANAGED_ARGUMENT && !plan);
-    }
-    bad = good; bad.tail_child_offsets = NULL;
-    CHECK(xrt_runtime_type_plan_new(audit.owners[0], &bad, &plan) == XRT_MANAGED_ARGUMENT && !plan);
-    bad = good; bad.stride = 0;
-    CHECK(xrt_runtime_type_plan_new(audit.owners[0], &bad, &plan) == XRT_MANAGED_ARGUMENT && !plan);
-    bad = good; bad.stride -= 1;
-    CHECK(xrt_runtime_type_plan_new(audit.owners[0], &bad, &plan) == XRT_MANAGED_ARGUMENT && !plan);
-    bad = good; bad.fixed_size += 1;
-    CHECK(xrt_runtime_type_plan_new(audit.owners[0], &bad, &plan) == XRT_MANAGED_ARGUMENT && !plan);
-    bad = good; bad.tail_child_count = SIZE_MAX;
-    CHECK(xrt_runtime_type_plan_new(audit.owners[0], &bad, &plan) == XRT_MANAGED_ARGUMENT && !plan);
     XrtBillingStats baseline = xrt_billing_owner_stats(audit.owners[0]);
     atomic_store(&audit.provider.fail_after, 0);
     CHECK(xrt_runtime_type_plan_new(audit.owners[0], &good, &plan) == XRT_MANAGED_OOM && !plan);
@@ -758,7 +737,6 @@ static void tail_admission_and_oom(void) {
     OK(xrt_managed_ops_bind(audit.owners[0], plan, &ops));
     baseline = xrt_billing_owner_stats(audit.owners[0]);
     XrtManagedPending pending = {0};
-    CHECK(xrt_managed_prepare(ops, sizeof(TailPayload) + 1, &pending) == XRT_MANAGED_ARGUMENT && !pending.value);
     atomic_store(&audit.provider.fail_after, 0);
     CHECK(xrt_managed_prepare(ops, sizeof(TailPayload) + 4 * sizeof(TailRow), &pending) == XRT_MANAGED_OOM && !pending.value);
     CHECK(xrt_billing_owner_stats(audit.owners[0]).bytes == baseline.bytes &&
@@ -771,7 +749,6 @@ static void tail_admission_and_oom(void) {
     tail_rows((TailPayload *)pending.value)[3].second = child;
     child = NULL;
     ((TailPayload *)pending.value)->capacity = 0;
-    CHECK(xrt_managed_commit(&pending, &child) == XRT_MANAGED_ARGUMENT && !child && pending.value);
     tail_begin(&audit, 2);
     xrt_managed_abort(&pending);
     tail_finished(&audit, 2);
@@ -806,12 +783,6 @@ static void explicit_alignment_retirement(void) {
     xrt_managed_drop(value);
     CHECK(xrt_billing_owner_stats(owner).bytes == baseline.bytes &&
         xrt_billing_owner_stats(owner).blocks == baseline.blocks);
-    /* The shared limit refuses anything larger, and a non-power-of-two before it. */
-    XrtRuntimeTypeSpec too_large = {.fixed_size = 256, .alignment = 256, .capacity_offset = SIZE_MAX};
-    XrtRuntimeTypePlan *refused = NULL;
-    CHECK(xrt_runtime_type_plan_new(owner, &too_large, &refused) == XRT_MANAGED_ARGUMENT && !refused);
-    XrtRuntimeTypeSpec odd = {.fixed_size = 96, .alignment = 48, .capacity_offset = SIZE_MAX};
-    CHECK(xrt_runtime_type_plan_new(owner, &odd, &refused) == XRT_MANAGED_ARGUMENT && !refused);
     /* A fundamental alignment keeps the plain allocation path and its billing. */
     XrtRuntimeTypeSpec plain = {.fixed_size = 64, .alignment = 8, .capacity_offset = SIZE_MAX};
     XrtRuntimeTypePlan *plain_plan = NULL;

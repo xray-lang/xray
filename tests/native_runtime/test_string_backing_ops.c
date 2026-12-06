@@ -503,9 +503,7 @@ static void owned_append_preflight(void) {
     OK(SLOT_INTO(f.frame, 0, xrt_string_backing_create(&f.types, "p", 1, 64, &slot_out)));
     XrtStringBacking *source = string(&f, 0), *suffix = make(&f, 3, "z");
     (void)make(&f, 1, "old");
-    XrtStringAppendOwned input = {0,0,suffix};
-    STATUS(xrt_string_backing_append_owned(f.frame, &f.types, &input), XRT_MANAGED_ARGUMENT);
-    input.result_slot = 1;
+    XrtStringAppendOwned input = {0,1,suffix};
     slot_is(&f, 0, "p"); slot_is(&f, 1, "old");
     OK(xrt_managed_slot_drop(f.frame, 1));
     size_t calls = atomic_load(&f.audit.calls);
@@ -628,9 +626,6 @@ static void binding_append_aliases(void) {
 static void binding_append_preflight(void) {
     Fixture f; fixture_init(&f, SIZE_MAX);
     XrtStringBacking *left = make(&f, 0, "a"), *suffix = make(&f, 3, "z");
-    /* An empty nullable binding has no String to append to. */
-    STATUS(xrt_string_backing_append_place((XrtPlace){.frame=f.frame,.slot=2,.nulls=XRT_PLACE_NULLABLE},
-        &f.types, suffix), XRT_MANAGED_ARGUMENT);
     int32_t references = xr_signed_rc_read(&suffix->managed.references);
     atomic_store(&suffix->managed.references, INT32_MAX);
     STATUS(xrt_string_backing_append_place(binding(&f, 0), &f.types, suffix), XRT_MANAGED_REFCOUNT);

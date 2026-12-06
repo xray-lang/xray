@@ -276,12 +276,6 @@ static void string_field_refusals(const XrtClassFieldAccess *field, XrtManagedFr
     CHECK(xrt_class_string_field_replace(field, NULL, 1, true) == bad);
     CHECK(xrt_class_string_field_replace(field, first, 1, false) == bad);
     CHECK(xrt_class_string_field_replace(field, &backing->header, 1, true) == bad);
-    XrtManagedSlotLocation guard = {.busy=&backing->guards[1]};
-    OK(xrt_managed_domain_enter(guard));
-    CHECK(optional_copy(field, result) == bad);
-    CHECK(xrt_class_string_field_replace(field, first, 1, true) == bad);
-    CHECK(xrt_managed_domain_held(guard));
-    xrt_managed_domain_leave(guard);
 
     backing->row.optional.present = 0;
     CHECK(optional_copy(field, result) == bad);
@@ -301,7 +295,7 @@ static void string_field_refusals(const XrtClassFieldAccess *field, XrtManagedFr
     CHECK(xr_signed_rc_read(&second->references) == INT32_MAX);
     atomic_store(&second->references, second_references);
     CHECK(result->present == 1 && result->owner == first && backing->row.optional.present == 1 &&
-        backing->row.optional.owner == second && !xrt_managed_domain_held(guard));
+        backing->row.optional.owner == second);
 }
 
 static void string_field_transactions(void) {

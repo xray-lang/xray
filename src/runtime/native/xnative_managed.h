@@ -17,13 +17,15 @@
 
 /* The caller holds a real owner throughout this immutable metadata borrow.
  * Both callbacks identify the exact producer before its private context can be
- * interpreted. The result borrows the owner's Ops and grants no invocation or
- * mutation permission; no reference, allocation or provider callback occurs. */
-XR_FUNC XrtManagedStatus xrt_managed_producer_borrow(const XrtManagedHeader *,
-    bool (*retain)(void *), void (*drop)(void *), const XrtRuntimeTypeSpec **empty);
+ * interpreted: the result is the owner's spec when that pair produced it, and
+ * NULL for any other owner. The result borrows the owner's Ops and grants no
+ * invocation or mutation permission; no reference, allocation or provider
+ * callback occurs. */
+XR_FUNC const XrtRuntimeTypeSpec *xrt_managed_producer_spec(const XrtManagedHeader *,
+    bool (*retain)(void *), void (*drop)(void *));
 /* A prepared factory already owns its Ops before it has any live payload. */
-XR_FUNC XrtManagedStatus xrt_managed_ops_producer_borrow(const XrtManagedOps *,
-    bool (*retain)(void *), void (*drop)(void *), const XrtRuntimeTypeSpec **empty);
+XR_FUNC const XrtRuntimeTypeSpec *xrt_managed_ops_producer_spec(const XrtManagedOps *,
+    bool (*retain)(void *), void (*drop)(void *));
 /* Compare immutable physical schemas of a real live owner. This neither proves
  * a producer identity nor grants a borrow or mutation permission. */
 /* Runtime-internal object kinds that every owner may allocate. */

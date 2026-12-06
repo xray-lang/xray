@@ -215,7 +215,7 @@ def forward_observer(args, generated, client, binary, command, work, run):
     record = native_observer(args, generated, client, binary, command, work, run,
                              array_forward_observer_source(generated), '-array-forward-observer')
     cases = record['cases']
-    assert [(row['pair'], row['mode']) for row in cases] == [(pair, mode) for pair in range(2) for mode in range(9)]
+    assert [(row['pair'], row['mode']) for row in cases] == [(pair, mode) for pair in range(2) for mode in range(8)]
     assert all(row['attempts'] == 1 and row['fast'] == (row['mode'] in (0, 1)) and
                row['bytes'] == row['controlBytes'] and row['blocks'] == row['controlBlocks'] for row in cases), cases
     return record
