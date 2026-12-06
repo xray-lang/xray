@@ -269,7 +269,12 @@ def check_crypto_catalogs(args, root):
 
 def check_original_catalogs(args, root):
     translation = "1151_string_translate"
+    json_catalogs = {
+        "1002_json_string": (39, "78a3aa5a34e79fa904c14fee2171cc6efec81508f69a85565aa9b9301f75510a"),
+        "1009_json_number": (21, "857c45d24503a6b0e893ea53dc3c33e0cb4fb45d47184b364fd8ec3277907e85"),
+    }
     expected_counts = {translation: 5, "1421_datetime_format": 13, "1422_datetime_calc": 21}
+    expected_counts.update((name, count) for name, (count, _) in json_catalogs.items())
     translation_tests = [
         "test_translate_basic_ascii", "test_translate_partial", "test_translate_unicode",
         "test_translate_empty_table", "test_translate_with_reverse",
@@ -278,6 +283,8 @@ def check_original_catalogs(args, root):
         source = f"tests/regression/10_stdlib/{name}.xr"
         path = args.source_root / source
         raw = path.read_bytes()
+        if name in json_catalogs:
+            assert hashlib.sha256(raw).hexdigest() == json_catalogs[name][1], source
         work = root / name
         work.mkdir()
         vm, generated, vm_report = vm_products(args, work, args.source_root, source)
@@ -352,7 +359,7 @@ fn indirectTable() { assert(invokeSize(tableSize) == 1) }
 ''', b"String Map callable signature")
     check_crypto_catalogs(args, root)
     check_original_catalogs(args, root)
-    print(f"Executed VM and generated C suite catalogs for LF, CRLF, a guest panic, Crypto, Text and Datetime. Artifacts at {root}")
+    print(f"Executed VM and generated C suite catalogs for LF, CRLF, a guest panic, Crypto, Text, Datetime and JSON. Artifacts at {root}")
 
 
 if __name__ == "__main__":

@@ -34,6 +34,9 @@ stdlib/defs/*.def text eol=lf
 stdlib/prelude/*.def text eol=lf
 stdlib/prelude/*.xr text eol=lf
 stdlib/json/types.xr text eol=lf
+# JSON original-role reports bind the source bytes on every host.
+tests/regression/10_stdlib/1002_json_string.xr text eol=lf
+tests/regression/10_stdlib/1009_json_number.xr text eol=lf
 stdlib/types/*.xr text eol=lf
 src/shared/xnative_declarations.inc.c text eol=lf
 src/shared/xprelude_source.inc.c text eol=lf
