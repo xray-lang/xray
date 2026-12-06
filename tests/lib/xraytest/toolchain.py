@@ -175,6 +175,21 @@ def archive_link_arguments(archives: Sequence, *, driver: str) -> list[str]:
     return arguments
 
 
+def native_runtime_link_inputs(libraries: Sequence[Path]) -> tuple[list[Path], list[str]]:
+    """Validate the runtime archive and the supplied host system libraries."""
+    archives = list(libraries[:1])
+    system_libraries = [str(path) for path in libraries[1:]]
+    expected = ["ws2_32.lib", "advapi32.lib", "userenv.lib"] if platform.IS_WINDOWS else []
+    if system_libraries != expected or len(archives) != 1:
+        raise ValueError(f"unexpected native runtime link inputs: {libraries!r}")
+    archive = archives[0]
+    if not archive.is_absolute() or not archive.is_file() or archive.name not in (
+        "xray_native_runtime.lib", "libxray_native_runtime.a"
+    ):
+        raise ValueError(f"invalid native runtime archive: {archive}")
+    return archives, system_libraries
+
+
 _DUMPBIN_SYMBOL_RE = re.compile(
     r"^\s*[0-9A-F]+\s+[0-9A-F]+\s+"
     r"(?P<section>UNDEF|SECT[0-9A-F]+|ABS)\s+.*?\|\s*(?P<symbol>\S.*)$",

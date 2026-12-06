@@ -14,6 +14,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest.native_suite import compile_command
+from xraytest.toolchain import native_runtime_link_inputs
 
 MODES = ('raw', 'sccp', 'inline', 'sccp-inline-inline-sccp')
 
@@ -192,13 +193,7 @@ def main():
     parser.add_argument('--msvc-runtime', default='MultiThreaded')
     parser.add_argument('--asan', action='store_true')
     args = parser.parse_args()
-    args.runtime_archives = args.library
-    args.runtime_system_libraries = []
-    if os.name == 'nt':
-        assert tuple(str(p) for p in args.library[-2:]) == ('advapi32.lib', 'userenv.lib'), args.library
-        args.runtime_archives = args.library[:-2]
-        args.runtime_system_libraries = [str(p) for p in args.library[-2:]]
-    assert len(args.runtime_archives) == 1 and all(p.is_absolute() and p.is_file() and p.name in ("xray_native_runtime.lib", "libxray_native_runtime.a") for p in args.runtime_archives), args.library
+    args.runtime_archives, args.runtime_system_libraries = native_runtime_link_inputs(args.library)
     args.work.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix='lir-pipeline-', dir=args.work)).resolve()
     inputs = root / 'inputs'
