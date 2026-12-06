@@ -395,7 +395,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:493:15: error: equality requires the same declared operand type"
+        "first_diagnostic": "stdlib/http/http.xr:785:12: error: E0330: throwing call requires try or a try body"
       }
     },
     {
@@ -928,7 +928,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:493:15: error: equality requires the same declared operand type"
+        "first_diagnostic": "stdlib/http/http.xr:785:12: error: E0330: throwing call requires try or a try body"
       }
     },
     {

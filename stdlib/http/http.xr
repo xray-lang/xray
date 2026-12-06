@@ -488,16 +488,15 @@ fn _guessMimeType(filename: string) -> string {
 
 fn _headerParam(s: string) -> string {
     var out = ""
-    for (var i = 0; i < len(s); i++) {
-        var c = s.runes().nth(i)
-        if (c == "\"") {
+    for (c in s.runes()) {
+        if (c == '"') {
             out += "\\\""
-        } else if (c == "\\") {
+        } else if (c == '\\') {
             out += "\\\\"
-        } else if (c == "\r" || c == "\n") {
+        } else if (c == '\r' || c == '\n') {
             out += "_"
         } else {
-            out += "${c}"
+            out += string(c)
         }
     }
     return out
