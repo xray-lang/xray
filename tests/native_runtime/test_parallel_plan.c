@@ -99,6 +99,22 @@ static void exercise_plan(void *context) {
         plan_index, (uintptr_t)probe, 1) == 0);
 }
 
+static int64_t plan_map_index(uintptr_t environment, int64_t state, int64_t index) {
+    plan_index(environment, state, index);
+    return state + index;
+}
+
+typedef struct PlanMapProbe {
+    PlanProbe *plan;
+    XrtManagedFrame *frame;
+} PlanMapProbe;
+
+static void exercise_plan_map(void *context) {
+    PlanMapProbe *probe = context;
+    xrt_native_parallel_plan_map_i64(probe->frame, 4, &probe->plan->lifecycle, 1, 3, 5, 512, 0,
+        plan_map_index, (uintptr_t)probe->plan, 1);
+}
+
 static int64_t plan_lifecycle(const PlanProbe *probe) {
     int64_t state;
     const void *value = xrt_native_class_field(probe->lifecycle.instance, &plan_test_image, 6, 2, 1);
@@ -173,6 +189,28 @@ static void parallel_plan(void *context) {
     CHECK(xrt_native_parallel_plan_i64(&probe.lifecycle, 1, 3, 7, 256, 1,
         plan_single_lane, (uintptr_t)&single_visits, 1) == 0);
     CHECK(atomic_load(&single_visits) == 256);
+
+    PlanMapProbe mapped = {&probe, frame};
+    probe.fail = true;
+    XrtExecutionFailure map_failure = {0};
+    CHECK(!xrt_execution_task_guard(exercise_plan_map, &mapped, &map_failure));
+    CHECK(map_failure.kind == XRT_FAILURE_TYPED_PANIC && map_failure.detail.panic.code == 421);
+    xrt_execution_failure_drop(&map_failure);
+    XrtManagedHeader *unpublished = NULL;
+    CHECK(xrt_managed_slot_borrow(frame, 4, &unpublished) == XRT_MANAGED_OK && !unpublished);
+    CHECK(plan_lifecycle(&probe) == 0);
+
+    probe.fail = false;
+    atomic_store(&probe.arrived, 0);
+    exercise_plan_map(&mapped);
+    const XrtArrayBacking *array = (const XrtArrayBacking *)plan_test_owner(frame, 4);
+    CHECK(array->length == 512);
+    for (size_t position = 0; position < array->length; ++position) {
+        int64_t item;
+        memcpy(&item, array->elements + position * sizeof(item), sizeof(item));
+        CHECK(item == (position < 256 ? 101 : 202) + 5 + (int64_t)position);
+    }
+    CHECK(xrt_managed_slot_drop(frame, 4) == XRT_MANAGED_OK);
 
     for (unsigned run = 0; run < 4; ++run) {
         atomic_store(&probe.arrived, 0);

@@ -43,12 +43,18 @@ XR_FUNC XrtManagedRoot *xrt_native_values_existing_root(const XrtValueRoot *);
  * Failure preserves output and no frame or guest value is created here. */
 XR_FUNC XrtManagedStatus xrt_native_values_backings(XrtValueRoot *, const XrtBackingTypes **empty);
 struct XrtExecutionFailure;
+struct XrtPlanI64Dispatch;
 /* Each lane writes [begin, end) in the unpublished tail. Only the caller
  * may publish it after the batch joins. */
 typedef void (*XrtParallelI64MapLane)(void *context, uint32_t lane, int64_t start,
     uint64_t begin, uint64_t end, unsigned char *output);
 XR_FUNC XrtManagedStatus xrt_parallel_map_i64(XrtManagedFrame *, size_t, const XrtBackingTypes *,
     int64_t start, int64_t count, int64_t workers, XrtParallelI64MapLane, void *context,
+    struct XrtExecutionFailure *empty_failure);
+typedef void (*XrtParallelI64PlanMapLane)(void *context, uint32_t lane, int64_t state,
+    int64_t start, uint64_t begin, uint64_t end, unsigned char *output);
+XR_FUNC XrtManagedStatus xrt_parallel_plan_map_i64(XrtManagedFrame *, size_t, const XrtBackingTypes *,
+    const struct XrtPlanI64Dispatch *, int64_t start, XrtParallelI64PlanMapLane, void *context,
     struct XrtExecutionFailure *empty_failure);
 typedef struct XrtParallelI64MapRequest {
     int64_t start, count, workers;
