@@ -74,6 +74,7 @@ typedef struct LowerCatchPlan {
     XrXirType *types;
     XrXirInstruction *branches;
     uint32_t *predecessors;
+    XrXirType *remainders;
 } LowerCatchPlan;
 typedef struct LowerClassCall {
     uint32_t callee, receiver;
@@ -2412,9 +2413,12 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         return origin->op != XR_XIR_TASK_AWAIT_RESULT || lower_receive_type(c, op->type);
     }
     if (op->op == XR_XIR_TASK_POLL) return lower_receive_type(c, op->type);
-    if (op->op==XR_XIR_THROW && lower_function_error(c,c->function) &&
-        lower_error_reaches(c, lower_error_operand(c, f, op->args[0]), c->function)) return true;
-    /* The rest of a partly caught union would need narrowing, not widening. */
+    if (op->op==XR_XIR_THROW && lower_function_error(c,c->function)) {
+        XrXirType remainder=lower_catch_remainder(c,f,c->block,op->args[0]);
+        XrXirType error=remainder ? remainder : lower_error_operand(c,f,op->args[0]);
+        if (lower_error_reaches(c,error,c->function)) return true;
+    }
+    /* A narrower exit needs a proved member on the rejection edge. */
     if (op->op==XR_XIR_THROW && lower_is_error_union(c,lower_error_operand(c,f,op->args[0])))
         return lower_unsupported(c,"rethrow of a partly caught error union");
     if (op->op==XR_XIR_PANIC_ERROR || op->op==XR_XIR_THROW) {
@@ -5799,7 +5803,13 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         }
     } else if (op == XR_LIR_RETURN_ERROR || op == XR_LIR_PANIC_ERROR) {
         if (op == XR_LIR_RETURN_ERROR && !lower_guard_release_tasks(f,b,f->blocks[b],instruction.source,0)) return false;
-        good = lower_value(f,term->args[0],&value);
+        XrXirType remainder=op == XR_LIR_RETURN_ERROR ?
+            lower_catch_remainder(c,f->source,b,term->args[0]) : XR_XIR_UNIT;
+        if (remainder) {
+            uint32_t variant=0;
+            good=lower_error_union_member(c,lower_error_operand(c,f->source,term->args[0]),remainder,&variant) &&
+                lower_catch_member(f,b,term->args[0],remainder,variant,&value);
+        } else good = lower_value(f,term->args[0],&value);
         XrLirType bound = op == XR_LIR_RETURN_ERROR ? lower_function_error_type(c, c->function) : XR_LIR_TYPE_INVALID;
         if (good && bound && lower_value_type(f,value) != bound) {
             /* A member or smaller union enters the declared error union. */

@@ -1,0 +1,35 @@
+enum InputError { Missing }
+enum LookupError { Closed, Failed { detail: string, code: i64 } }
+
+fn lookup(mode: i64, label: string) throws(LookupError | InputError) -> i64 {
+    if (mode == 0) { throw InputError.Missing }
+    if (mode == 1) { throw LookupError.Closed }
+    if (mode == 2) { throw LookupError.Failed { detail: "lookup " + label, code: mode + 5 } }
+    return mode + 4
+}
+
+fn relay(mode: i64, label: string) throws(LookupError) -> i64 {
+    const kept = "held " + label
+    try {
+        return lookup(mode, label)
+    } catch (e: InputError) {
+        print(kept)
+        return -1
+    }
+}
+
+fn show(mode: i64) {
+    try {
+        print(relay(mode, "batch"))
+    } catch (error: LookupError) {
+        match (error) {
+            LookupError.Closed => print("closed"),
+            LookupError.Failed { detail, code } => print(detail + ":" + string(code)),
+        }
+    }
+}
+
+show(0)
+show(1)
+show(2)
+show(3)
