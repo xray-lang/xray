@@ -95,7 +95,7 @@ static inline const XrXirTypeNode *xir_json_encoding_union(const XrXirTypes *typ
         !xr_xir_data_union_shape(types, type)) return NULL;
     if (node->parameter_count == 2 && node->parameters[0].type == XR_XIR_STRING) {
         XrXirType member = node->parameters[1].type;
-        XrXirType map_element = xir_json_encodable_scalar_map_element(types, member);
+        XrXirType map_element = xr_xir_json_scalar_map_element(types, member);
         if (xr_xir_json_array_type(types, member) || xr_xir_json_scalar_array_element(types, member) != XR_XIR_UNIT ||
             map_element != XR_XIR_UNIT || xir_json_record_map_element(types, member) != XR_XIR_UNIT)
             return node;

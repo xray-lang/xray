@@ -661,7 +661,7 @@ static bool lower_receive_data_union_sum(Lower *c, XrXirType type) {
     XrLirType collection = XR_LIR_TYPE_INVALID;
     if (count == 2 && node->parameters[0].type == XR_XIR_STRING) {
         XrXirType member = node->parameters[1].type;
-        if (xir_json_encodable_scalar_map_element(c->source->types, member) != XR_XIR_UNIT)
+        if (xr_xir_json_scalar_map_element(c->source->types, member) != XR_XIR_UNIT)
             collection = lower_type(c, member);
     }
     bool good = true;
