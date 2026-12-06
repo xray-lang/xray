@@ -245,9 +245,9 @@ XRAY_API void xrt_native_string_append_owned(XrtManagedFrame *,
  * no access permission and creates no Cell or managed Frame. */
 XRAY_API void xrt_native_string_binding_prepare(uint32_t source_id);
 /* Requires the preceding cold preparation. This receiver never performs lazy
- * setup; the actual binding is not consumed and workspace is a distinct empty
- * candidate slot. Failure leaves its transaction before nonlocal recovery. */
-XRAY_API void xrt_native_string_append_place(XrtPlace, XrtManagedFrame *, size_t workspace,
+ * setup; the actual binding is not consumed. Failure releases the binding
+ * before nonlocal recovery. */
+XRAY_API void xrt_native_string_append_place(XrtPlace,
     const XrtStringBacking *suffix, uint32_t source_id);
 
 typedef struct XrtModuleState XrtModuleState;

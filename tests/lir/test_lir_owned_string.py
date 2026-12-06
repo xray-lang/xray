@@ -570,10 +570,10 @@ def main():
                     ' suffix_literal=literal;\n return literal;}\n'
                     # A held append copies the literal inline; only an append that
                     # must copy or grow reaches the runtime, borrowing the literal.
-                    'static void observe_append(XrtPlace binding,XrtManagedFrame *frame,size_t workspace,\n'
+                    'static void observe_append(XrtPlace binding,\n'
                     '    const XrtStringBacking *suffix,uint32_t source){\n'
                     ' if(!suffix_literal || suffix!=(const XrtStringBacking *)suffix_literal)abort();\n'
-                    ' ++observed_appends;xrt_native_string_append_place(binding,frame,workspace,suffix,source);}\n'
+                    ' ++observed_appends;xrt_native_string_append_place(binding,suffix,source);}\n'
                     '#define xrt_native_literal_keep(set,ordinal,bytes,length,source) \\\n'
                     '    observe_keep((set),(ordinal),(bytes),(length),(source))\n'
                     '#define xrt_native_literal_borrow(set,ordinal,bytes,length,source) \\\n'

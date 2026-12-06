@@ -431,7 +431,8 @@ static bool rbc_lir_binding_metadata(RbcLirCompiler *c,XrRbcValueAccess *access)
         if (access->operation!=XR_RBC_VALUE_BINDING_READ && access->operation!=XR_RBC_VALUE_BINDING_DROP) {
             access->window=UINT32_MAX;
             uint32_t input=access->operation==XR_RBC_VALUE_BINDING_NEW ? access->source : access->other;
-            if (access->operation==XR_RBC_VALUE_STRING_APPEND_BINDING || c->homes->values[input].parameter) {
+            bool staged=access->operation!=XR_RBC_VALUE_STRING_APPEND_BINDING && c->homes->values[input].parameter;
+            if (staged) {
                 while (c->binding_workspace_cursor<c->homes->workspace_count) {
                     size_t w=c->binding_workspace_cursor++;
                     const XrLirHomeWorkspace *workspace=&c->homes->workspaces[w];
@@ -444,7 +445,7 @@ static bool rbc_lir_binding_metadata(RbcLirCompiler *c,XrRbcValueAccess *access)
                     access->window=(uint32_t)w; break;
                 }
             }
-            if ((access->operation==XR_RBC_VALUE_STRING_APPEND_BINDING || c->homes->values[input].parameter) && access->window==UINT32_MAX)
+            if (staged && access->window==UINT32_MAX)
                 return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"binding copy lost its pending workspace");
         }
     }

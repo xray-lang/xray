@@ -65,19 +65,19 @@ XR_FUNC XrtStringSplitResult xrt_string_backing_split_create(const XrtBackingTyp
  * OK with appended=false and no changes; the caller may then concat_create.
  * Capacity is immutable. Self-append is supported under the same authority. */
 XR_FUNC XrtManagedStatus xrt_string_backing_try_append_exclusive(XrtStringBacking *, const XrtStringBacking *, bool *appended);
-/* The caller supplies an admitted MOVE and live RHS borrow. Geometry and all
- * three real slots are checked before an allocation-free edit. A unique source
- * with a distinct suffix may resize under the same reservation. COW prepares a
- * geometrically grown candidate; any rejection
- * preserves source/result and clears only this operation's pending candidate. */
+/* The caller supplies an admitted MOVE and live RHS borrow. Geometry and both
+ * real slots are checked before an allocation-free edit. A unique source with
+ * a distinct suffix may resize in place. COW builds a geometrically grown
+ * replacement in this call's own pending allocation; any rejection preserves
+ * source and result. */
 XR_FUNC XrtManagedStatus xrt_string_backing_append_owned(XrtManagedFrame *,
     const XrtBackingTypes *, const XrtStringAppendOwned *);
-/* The admitted binding remains live and is never consumed. Its distinct
- * candidate workspace is a true-empty slot, with no pending token. No source
- * retain forces COW; a different suffix is pinned before candidate allocation,
- * and the binding's real owner protects self-append. Publication and retirement
- * finish under the same Place domains. The caller supplies mutation authority. */
-XR_FUNC XrtManagedStatus xrt_string_backing_append_place(XrtPlace, XrtManagedFrame *, size_t workspace,
+/* The admitted binding remains live and is never consumed. No source retain
+ * forces COW; a different suffix is pinned before replacement allocation, and
+ * the binding's real owner protects self-append. Publication and retirement
+ * finish under the binding's held domain. The caller supplies mutation
+ * authority. */
+XR_FUNC XrtManagedStatus xrt_string_backing_append_place(XrtPlace,
     const XrtBackingTypes *, const XrtStringBacking *suffix);
 XR_FUNC XrtManagedStatus xrt_string_backing_i64_create(const XrtBackingTypes *, int64_t, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_string_backing_u64_create(const XrtBackingTypes *, uint64_t, XrtManagedHeader **empty);

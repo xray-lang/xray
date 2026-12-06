@@ -1304,12 +1304,12 @@ XRAY_API void xrt_native_string_binding_prepare(uint32_t source_id) {
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
-XRAY_API void xrt_native_string_append_place(XrtPlace binding, XrtManagedFrame *frame, size_t workspace,
+XRAY_API void xrt_native_string_append_place(XrtPlace binding,
     const XrtStringBacking *suffix, uint32_t source_id) {
     XrtValueRoot *owner = xrt_value_root_current(source_id);
     const XrtBackingTypes *types = owner->managed && owner->managed->backings.string ?
         &owner->managed->backings : NULL;
-    XrtManagedStatus status = types ? xrt_string_backing_append_place(binding, frame, workspace, types, suffix) :
+    XrtManagedStatus status = types ? xrt_string_backing_append_place(binding, types, suffix) :
         XRT_MANAGED_ARGUMENT;
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }

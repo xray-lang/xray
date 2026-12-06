@@ -164,8 +164,7 @@ static XrtManagedStatus rbc_value_string_binding_append(const XrRbcModule *modul
     const XrtStringBacking *suffix=NULL;
     if (status==XRT_MANAGED_OK) status=rbc_value_string_borrow(activation,access.other,&suffix);
     if (status!=XRT_MANAGED_OK) return status;
-    const XrLirHomeWorkspace *workspace=&activation->code->homes->workspaces[access.window];
-    xrt_native_string_append_place(place,activation->frame,workspace->first_owner,suffix,source);
+    xrt_native_string_append_place(place,suffix,source);
     return XRT_MANAGED_OK;
 }
 static XrtManagedStatus rbc_value_inline_class_push(const XrRbcModule *module, XrRbcStack *stack,
@@ -346,8 +345,7 @@ static XrtManagedStatus rbc_value_string_held(RbcValueActivation *activation,XrR
     status=xrt_native_values_backings(xrt_value_root_current(source),&types);
     if (status!=XRT_MANAGED_OK) return status;
     activation->backings_ready=true;
-    const XrLirValueHome *staged=rbc_value_home(origin_owner.activation->code,origin_owner.value);
-    return xrt_string_backing_append_place(place,origin_owner.activation->frame,staged->temporary_first_owner,types,suffix);
+    return xrt_string_backing_append_place(place,types,suffix);
 }
 static XrtManagedStatus rbc_task_array_step(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, const uint32_t *args, XrtValueKind kind, uint32_t source) {

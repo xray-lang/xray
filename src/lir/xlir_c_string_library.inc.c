@@ -216,14 +216,13 @@ static void c_string_binding_instruction(LirC *c, const XrLirInstructionView *v,
     }
     if (!append) { c_string_binding_copy(c,binding_value,target,read,source); return; }
     const XrLirValueHome *right = c_string_home(c,target,true);
-    const XrLirHomeWorkspace *workspace = c_string_binding_workspace(c,binding_value,binding->type);
-    if (!right || !workspace || right->type != binding->type || event->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_BORROW) {
+    if (!right || right->type != binding->type || event->transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_BORROW) {
         c_error(c,XR_LIR_C_INVALID_LIR,"String append lost its nonconsuming binding and suffix"); return;
     }
     c_values_ensure(c,source);
     c_string_binding_cache(c,binding_value,source);
     c_text(c,"    xrt_native_string_append_place("); c_string_binding_place(c,binding_value);
-    c_format(c,", xrl_frame, %zu, (const XrtStringBacking *)",workspace->first_owner); c_value(c,target);
+    c_text(c,", (const XrtStringBacking *)"); c_value(c,target);
     c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
 }
 static void c_string_library(LirC *c, const XrLirInstructionView *v, uint32_t source) {
@@ -238,9 +237,8 @@ static void c_string_library(LirC *c, const XrLirInstructionView *v, uint32_t so
     const XrLirValueHome *result = c_string_home(c, v->result, false);
     if (!left || !right || !result) return;
     if (left->type != result->type || right->type != result->type ||
-        !c_string_owner_slot(c, result, true) || left->first_owner == result->first_owner ||
-        left->first_owner == result->temporary_first_owner || result->first_owner == result->temporary_first_owner) {
-        c_error(c, XR_LIR_C_INVALID_LIR, "String append requires three distinct common owner slots");
+        !c_string_owner_slot(c, result, true) || left->first_owner == result->first_owner) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "String append requires two distinct common owner slots");
         return;
     }
     if (!c_string_append_events(c, v)) return;
@@ -249,8 +247,7 @@ static void c_string_library(LirC *c, const XrLirInstructionView *v, uint32_t so
     c_values_ensure(c, source);
     c_format(c, "    xrt_native_string_append_owned(xrl_frame, &(const XrtStringAppendOwned){.source_slot=%zu,\n",
         left->first_owner);
-    c_format(c, "        .result_slot=%zu, .temporary_slot=%zu, .suffix=(const XrtStringBacking *)",
-        result->first_owner, result->temporary_first_owner);
+    c_format(c, "        .result_slot=%zu, .suffix=(const XrtStringBacking *)", result->first_owner);
     c_value(c, v->operands[1]);
     c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
 }

@@ -1280,8 +1280,8 @@ static void string_binding_root(void *context) {
     managed_require(xrt_place_borrow(binding, &left));
     managed_require(xrt_place_borrow((XrtPlace){.frame=frame,.slot=3,.nulls=XRT_PLACE_NONNULL}, &suffix));
     ++call->projections;
-    xrt_native_string_append_place(binding, frame, 2, (const XrtStringBacking *)suffix, 1);
-    xrt_native_string_append_place(binding, frame, 2, (const XrtStringBacking *)left, 1);
+    xrt_native_string_append_place(binding, (const XrtStringBacking *)suffix, 1);
+    xrt_native_string_append_place(binding, (const XrtStringBacking *)left, 1);
     const XrtManagedHeader *after = NULL;
     managed_require(xrt_place_borrow(binding, &after));
     const XrtStringBacking *text = (const XrtStringBacking *)after;
@@ -1353,7 +1353,7 @@ static void state_string_root(void *context, XrtModuleState *state) {
     slot_keep(frame, 2, xrt_native_string_create("!",1,1));
     XrtManagedHeader *suffix = NULL; managed_require(xrt_managed_slot_borrow(frame,2,&suffix));
     XrtPlace place = {.external=&source,.nulls=XRT_PLACE_NONNULL};
-    xrt_native_string_append_place(place,frame,3,(const XrtStringBacking *)suffix,1);
+    xrt_native_string_append_place(place,(const XrtStringBacking *)suffix,1);
     const XrtManagedHeader *current = NULL; managed_require(xrt_place_borrow(place,&current));
     CHECK(current != replacement && ((const XrtStringBacking *)current)->length == 4 &&
         !memcmp(((const XrtStringBacking *)current)->bytes,"new!",4));
@@ -1362,13 +1362,13 @@ static void state_string_root(void *context, XrtModuleState *state) {
     managed_require(xrt_native_values_prepare(xrt_value_root_current(1),&billing));
     xrt_billing_owner_fail_after(billing,0);
     size_t allocations = xrt_billing_owner_stats(billing).allocations;
-    xrt_native_string_append_place(place,frame,3,(const XrtStringBacking *)current,1);
+    xrt_native_string_append_place(place,(const XrtStringBacking *)current,1);
     const XrtManagedHeader *doubled = NULL; managed_require(xrt_place_borrow(place,&doubled));
     CHECK(doubled == current && ((const XrtStringBacking *)doubled)->length == 8 &&
         !memcmp(((const XrtStringBacking *)doubled)->bytes,"new!new!",8) &&
         xrt_billing_owner_stats(billing).allocations == allocations);
     managed_require(xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=0,.nulls=XRT_PLACE_NONNULL},place,NULL));
-    CHECK(xrt_string_backing_append_place(place,frame,3,types,(const XrtStringBacking *)suffix) == XRT_MANAGED_OOM);
+    CHECK(xrt_string_backing_append_place(place,types,(const XrtStringBacking *)suffix) == XRT_MANAGED_OOM);
     const XrtManagedHeader *preserved = NULL; managed_require(xrt_place_borrow(place,&preserved));
     CHECK(preserved == doubled && ((const XrtStringBacking *)preserved)->length == 8);
     XrtManagedHeader *escaped = NULL; managed_require(xrt_managed_slot_take(frame,0,&escaped));

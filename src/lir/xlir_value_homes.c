@@ -335,15 +335,17 @@ static bool lir_home_workspace(LirHomeBuilder *b, XrLirOwnershipFact fact) {
     }
     if (borrowed_copy && spec.kind != XRT_VALUE_STRING && spec.kind != XRT_VALUE_MAP_STRING_I64 && spec.kind != XRT_VALUE_MAP_STRING_STRING &&
         spec.kind != XRT_VALUE_SET_I64 && !xrt_value_kind_is_array(spec.kind)) return true;
-    bool bound_workspace = string || borrowed_copy || random_bytes;
-    XrLirHomeWorkspace workspace = {.block=fact.block,.instruction=fact.instruction,
-        .type=type,.value=bound_workspace ? fact.value : 0};
-    if (bound_workspace) workspace.temporary_offset = workspace.temporary_first_owner = SIZE_MAX;
     if (string && (fact.transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_BORROW ||
         (fact.string_operation != XR_LIR_STRING_OP_APPEND_CELL && fact.string_operation != XR_LIR_STRING_OP_APPEND_STATE &&
          fact.string_operation != XR_LIR_STRING_OP_APPEND_REF) || !fact.target_value ||
-        fact.target_value > b->homes->value_count || b->homes->values[fact.target_value].type != workspace.type))
+        fact.target_value > b->homes->value_count || b->homes->values[fact.target_value].type != type))
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"String append lost its borrowed binding or suffix");
+    /* A binding append builds its replacement in its own pending backing. */
+    if (string) return true;
+    bool bound_workspace = borrowed_copy || random_bytes;
+    XrLirHomeWorkspace workspace = {.block=fact.block,.instruction=fact.instruction,
+        .type=type,.value=bound_workspace ? fact.value : 0};
+    if (bound_workspace) workspace.temporary_offset = workspace.temporary_first_owner = SIZE_MAX;
     if (borrowed_copy && (b->homes->values[fact.target_value].type != workspace.type ||
         b->homes->values[fact.target_value].offset != SIZE_MAX || b->homes->values[fact.target_value].first_owner != SIZE_MAX))
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"borrowed binding copy lost its incoming formal");

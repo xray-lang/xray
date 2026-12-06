@@ -469,7 +469,9 @@ static void check_projection(const XrLirValueHomes *homes,XrtBillingOwner *billi
                     workspace->first_owner!=homes->values[event->target].temporary_first_owner);
                 ++matched;
             }
-            CHECK(matched==1); ++expected;
+            /* An append builds its replacement in its own pending backing:
+             * only a borrowed formal copy keeps a frame stage. */
+            CHECK(matched==(borrowed_copy ? 1u : 0u)); expected+=borrowed_copy;
         }
     }
     CHECK(homes->workspace_count==expected);

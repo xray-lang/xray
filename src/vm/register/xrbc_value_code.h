@@ -155,7 +155,7 @@ typedef struct XrRbcValueAccess {
     /* String BINDING accesses and STRING_APPEND_BINDING index their exact
      * common event. A writing access uses window=UINT32_MAX without a stage,
      * otherwise the zero-based independent VALUE workspace ordinal. Append
-     * always has that candidate; a borrowed String formal copy uses its stage. */
+     * never has a stage; a borrowed String formal copy uses its stage. */
     /* CELL index is its exact one-based common Cell event. Aliases use other
      * for a physical scope capability; operation hooks keep their normal SSA
      * operands. Scope exit and RELEASE never read retired natural bytes. */

@@ -103,7 +103,7 @@ static bool rbc_value_binding_event(const XrRbcModule *module,const XrRbcValueCo
     bool copy=kind==XR_LIR_OWNERSHIP_BINDING_NEW || kind==XR_LIR_OWNERSHIP_BINDING_WRITE;
     if (append || copy) {
         const XrLirValueHome *input=rbc_value_home(code,target);
-        if (append || (input && input->parameter)) {
+        if (copy && input && input->parameter) {
             if (!rbc_value_binding_workspace(code,access,event,receiver,target)) return false;
         } else if (access.window!=UINT32_MAX) return false;
     } else if (access.window) return false;

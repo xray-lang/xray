@@ -438,12 +438,12 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
         size_t start = c_cold_open(c, label);
         if (literal) c_values_literal_keeper(c, literal, source);
         c_held_text_flush(c, held);
-        /* A landing String grows in its caller's slot, staging included. */
+        /* A landing String grows in its caller's slot. */
         if (home->landing)
             c_text(c, "    xrt_native_string_append_place((XrtPlace){.frame=xrl_result.frame, .slot=xrl_result.first_owner, "
-                ".nulls=XRT_PLACE_NONNULL}, xrl_result.frame, xrl_result.temporary_first_owner, (const XrtStringBacking *)");
+                ".nulls=XRT_PLACE_NONNULL}, (const XrtStringBacking *)");
         else c_format(c, "    xrt_native_string_append_place((XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}, "
-            "xrl_frame, %zu, (const XrtStringBacking *)", home->first_owner, home->temporary_first_owner);
+            "(const XrtStringBacking *)", home->first_owner);
         c_value(c, v->operands[1]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         c_held_text_load(c, held);

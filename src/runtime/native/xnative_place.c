@@ -123,6 +123,26 @@ XR_FUNCDEF XrtManagedStatus xrt_place_update_grow_scalar_tail(XrtPlaceUpdate *up
     if (!update->local) return XRT_MANAGED_OK;
     return xrt_managed_grow_unique_scalar_tail(update->domain.owner, expected, bytes, grown);
 }
+XR_FUNCDEF XrtManagedStatus xrt_place_update_result(XrtPlaceUpdate *update, XrtPlace result) {
+    if (!update || !update->domain.owner || update->result) return XRT_MANAGED_ARGUMENT;
+    PlaceLocation location;
+    XrtManagedStatus status = place_location(result, &location);
+    if (status != XRT_MANAGED_OK) return status;
+    if (location.slot.owner == update->domain.owner || !xrt_managed_domain_same(location.slot, update->domain))
+        return XRT_MANAGED_ARGUMENT;
+    status = place_check(location, XRT_PLACE_REPLACE);
+    if (status == XRT_MANAGED_OK) update->result = location.slot.owner;
+    return status;
+}
+XR_FUNCDEF void xrt_place_update_consume(XrtPlaceUpdate *update, XrtManagedHeader *made) {
+    XR_CHECK(update && update->domain.owner && update->result && *update->domain.owner &&
+        xrt_managed_domain_held(update->domain), "only a held update with a named result is consumed");
+    XrtManagedHeader *source = *update->domain.owner, *old = *update->result;
+    *update->domain.owner = NULL;
+    *update->result = made ? made : source;
+    xrt_managed_drop(old);
+    if (made) xrt_managed_drop(source);
+}
 XR_FUNCDEF void xrt_place_update_end(XrtPlaceUpdate *update) {
     XR_CHECK(update && update->domain.owner, "only a begun update ends");
     xrt_managed_domain_leave(update->domain);

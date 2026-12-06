@@ -1263,8 +1263,7 @@ static XrtManagedStatus rbc_value_string_append(RbcValueActivation *activation,
     if (status!=XRT_MANAGED_OK) return status;
     const XrLirValueHome *from=rbc_value_home(activation->code,access.source),
         *to=rbc_value_home(activation->code,access.result);
-    XrtStringAppendOwned update={.source_slot=from->first_owner,.result_slot=to->first_owner,
-        .temporary_slot=to->temporary_first_owner,.suffix=suffix};
+    XrtStringAppendOwned update={.source_slot=from->first_owner,.result_slot=to->first_owner,.suffix=suffix};
     return xrt_string_backing_append_owned(activation->frame,types,&update);
 }
 static XrtManagedStatus rbc_value_function_state(const XrRbcModule *,XrRbcStack *,RbcValueActivation *,XrRbcValueAccess);
