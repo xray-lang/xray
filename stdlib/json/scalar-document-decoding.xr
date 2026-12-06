@@ -109,10 +109,10 @@ export fn jsonParseStringArrayDocument(text: string) throws(JSON.ParseError) -> 
     return output
 }
 
-export fn jsonParseRecordTokens(text: string, fields: Array<string>, nullable: Array<i64>, unknown: JSON.UnknownFields)
+export fn jsonParseRecordTokens(text: string, fields: Array<string>, omission: Array<i64>, unknown: JSON.UnknownFields)
     throws(JSON.ParseError) -> Array<string> {
     var tokens: Array<string> = []
-    const error = jsonObjectSelectedFieldTokens(text, fields, nullable, unknown, ref tokens)
+    const error = jsonObjectSelectedFieldTokens(text, fields, omission, unknown, ref tokens)
     if (error != null) { throw error! }
     return tokens
 }

@@ -2,14 +2,14 @@ import {jsonIndexedValue, jsonStrictTokenIndex} from "./dynamic-document"
 import {jsonParseFloatDocument, jsonParseIntegerDocument} from "./scalar-document-decoding"
 import {jsonUnquote} from "./string-decoding"
 
-// Every offset comes from the strict document index. Missing nullable fields
+// Every offset comes from the strict document index. Omitted known fields
 // use -1, which is distinct from the index entry of an explicit null.
 fn tokenText(bytes: Array<u8>, index: Array<i64>, at: i64) -> string {
     return try! string.fromUtf8(bytes[index[at]:index[at + 1]])
 }
 
 fn fieldEntries(bytes: Array<u8>, index: Array<i64>, root: i64, fields: Array<string>,
-                nullable: Array<i64>, unknown: JSON.UnknownFields, keepRest: bool)
+                omission: Array<i64>, unknown: JSON.UnknownFields, keepRest: bool)
     throws(JSON.ParseError) -> Array<i64> {
     if (bytes[index[root]] != 123) { throw JSON.ParseError.TypeMismatch }
     var slots = Map<string, i64>()
@@ -31,7 +31,7 @@ fn fieldEntries(bytes: Array<u8>, index: Array<i64>, root: i64, fields: Array<st
         entry = index[value + 2]
     }
     for (var i = 0; i < len(fields); i++) {
-        if (selected[i] < 0 && (i >= len(nullable) || nullable[i] == 0)) {
+        if (selected[i] < 0 && (i >= len(omission) || omission[i] == 0)) {
             throw JSON.ParseError.MissingField
         }
     }
@@ -43,13 +43,13 @@ export fn jsonParseRestIndex(bytes: Array<u8>) -> Array<i64> {
 }
 
 export fn jsonParseWithRestTokens(bytes: Array<u8>, index: Array<i64>, fields: Array<string>,
-                                  nullable: Array<i64>) -> Array<i64> {
-    return try! fieldEntries(bytes, index, 0, fields, nullable, JSON.UnknownFields.Ignore, true)
+                                  omission: Array<i64>) -> Array<i64> {
+    return try! fieldEntries(bytes, index, 0, fields, omission, JSON.UnknownFields.Ignore, true)
 }
 
 export fn jsonParseRestNestedTokens(bytes: Array<u8>, index: Array<i64>, root: i64, fields: Array<string>,
-                                    nullable: Array<i64>, unknown: JSON.UnknownFields) -> Array<i64> {
-    return try! fieldEntries(bytes, index, root, fields, nullable, unknown, false)
+                                    omission: Array<i64>, unknown: JSON.UnknownFields) -> Array<i64> {
+    return try! fieldEntries(bytes, index, root, fields, omission, unknown, false)
 }
 
 export fn jsonParseRestNull(bytes: Array<u8>, index: Array<i64>, at: i64) -> bool {

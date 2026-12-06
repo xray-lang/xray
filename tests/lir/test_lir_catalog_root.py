@@ -638,13 +638,18 @@ def run_cold_json_parse_with_rest(args, work):
     packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-rest-parse", env=env)
     for name in owners:
         (root / name).rename(case / f"removed-{name}")
-    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar/public_parse_with_rest.xr"
-    consumer = root / "json" / fixture.name
-    consumer.parent.mkdir()
-    shutil.copyfile(fixture, consumer)
-    run_cold_pair(args, work / "public-json-parse-with-rest-cold", "cold-rest-parse", root,
-                  packet, digest, consumer, fixture.with_suffix(".out").read_bytes(), env=env)
-    require(set(root.rglob("*.xr")) == {consumer} and not (root / "prelude").exists(), root)
+    namespace = root / "json"
+    namespace.mkdir()
+    consumers = set()
+    for name, evidence in (("public_parse_with_rest", "public-json-parse-with-rest-cold"),
+                           ("public_json_field_defaults", "public-json-field-defaults-cold")):
+        fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar" / f"{name}.xr"
+        consumer = namespace / fixture.name
+        shutil.copyfile(fixture, consumer)
+        consumers.add(consumer)
+        run_cold_pair(args, work / evidence, "cold-rest-parse", root,
+                      packet, digest, consumer, fixture.with_suffix(".out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == consumers and not (root / "prelude").exists(), root)
 
 
 def run_cold_json_record_parse(args, work):
@@ -767,6 +772,7 @@ def run_json_warm_controls(args, work):
     run_public_json_document(args, work / "public-json-require-record", "public_record_path_require")
     run_public_json_document(args, work / "public-json-nullable-targets", "public_nullable_path_targets")
     run_public_json_document(args, work / "public-json-parse-with-rest", "public_parse_with_rest")
+    run_public_json_document(args, work / "public-json-field-defaults", "public_json_field_defaults")
     run_json_public_panic(args, work / "public-json-parse-with-rest-reject", "parse_with_rest_nested_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.UnknownField")
     run_json_public_panic(args, work / "public-json-rest-duplicate", "parse_with_rest_duplicate_reject",
