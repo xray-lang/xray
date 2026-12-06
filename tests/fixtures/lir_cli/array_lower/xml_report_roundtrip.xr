@@ -40,9 +40,10 @@ fn strictKind(source: string, kind: XmlErrorKind, expectedLine: i64, expectedCol
     return false
 }
 
-fn nested(levels: i64) -> string {
+fn nested(levels: i64, content: string = "") -> string {
     var source = ""
     for (var level = 0; level < levels; level++) { source += "<r>" }
+    source += content
     for (var level = 0; level < levels; level++) { source += "</r>" }
     return source
 }
@@ -80,7 +81,8 @@ fn strictBoundaries() {
         xml.textContent(lenient.doc!) == "🙂")
 
     var withinDepth = xml.parseReport(nested(256))
-    print(len(withinDepth.diagnostics) == 0)
+    print(len(withinDepth.diagnostics) == 0 &&
+        xml.stringify(withinDepth.doc!, declaration: false) == nested(255, "<r/>"))
     var excessive = nested(258)
     var depth = xml.parseReport(excessive)
     print(len(depth.diagnostics) == 1 && depth.diagnostics[0].kind == XmlErrorKind.MaxDepthExceeded &&

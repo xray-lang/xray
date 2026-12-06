@@ -478,6 +478,24 @@ fn _directText(kids: Array<XmlNode>) -> string {
 
 // ===== Parser =====
 
+class _OpenElement {
+    const rawTag: string
+    const attributes: Array<XmlAttribute>
+    const closed: bool
+    children: Array<XmlNode>
+
+    init(rawTag: string, attributes: Array<XmlAttribute>, closed: bool) {
+        this.rawTag = rawTag
+        this.attributes = attributes
+        this.closed = closed
+        this.children = []
+    }
+
+    finish() -> XmlNode {
+        return XmlNode.Element { name: _splitName(this.rawTag), attributes: this.attributes, children: this.children }
+    }
+}
+
 class XmlParser {
     data: string
     pos: i64
@@ -731,12 +749,7 @@ class XmlParser {
         return this.decodeEntities(raw, startLine, startColumn)
     }
 
-    parseElement(depth: i64) -> XmlNode? {
-        if (depth > XML_MAX_DEPTH) {
-            this.addError(XmlErrorKind.MaxDepthExceeded, "Maximum nesting depth exceeded")
-            this.depthExceeded = true
-            return null
-        }
+    parseOpeningTag() -> _OpenElement? {
         if (this.peek() != "<") { return null }
         this.advance()
         var rawTag = this.parseName()
@@ -746,14 +759,12 @@ class XmlParser {
         }
         var attrs: Array<XmlAttribute> = []
         var attrNames: Map<string, i64> = {}
-        var children: Array<XmlNode> = []
-
         while (!this.atEnd()) {
             this.skipWhitespace()
             if (this.startsWith("/>")) {
                 this.advance()
                 this.advance()
-                return XmlNode.Element { name: _splitName(rawTag), attributes: attrs, children: children }
+                return _OpenElement(rawTag, attrs, true)
             }
             if (this.peek() == ">") {
                 this.advance()
@@ -787,8 +798,16 @@ class XmlParser {
             var attrValue = this.parseAttributeValue()
             if (!duplicate) { attrs.push(XmlAttribute(_splitName(attrName), attrValue)) }
         }
+        return _OpenElement(rawTag, attrs, false)
+    }
 
+    parseElement() -> XmlNode? {
+        const root = this.parseOpeningTag()
+        if (root == null) { return null }
+        if (root!.closed) { return root!.finish() }
+        var stack: Array<_OpenElement> = [root!]
         while (!this.atEnd()) {
+            const element = stack[len(stack) - 1]
             if (this.startsWith("</")) {
                 this.advance()
                 this.advance()
@@ -799,23 +818,27 @@ class XmlParser {
                 } else {
                     this.addError(XmlErrorKind.InvalidTag, "Expected > after closing tag")
                 }
-                if (closeTag != rawTag) {
+                if (closeTag != element.rawTag) {
                     this.addError(XmlErrorKind.MismatchedTag, "Mismatched closing tag")
                 }
-                return XmlNode.Element { name: _splitName(rawTag), attributes: attrs, children: children }
+                if (len(stack) == 1) { return element.finish() }
+                stack.pop()
+                const parent = stack[len(stack) - 1]
+                parent.children.push(element.finish())
+                continue
             }
 
             if (this.startsWith("<!--")) {
                 var commentNode = this.parseCommentNode()
                 if (this.preserveComments && commentNode != null) {
-                    children.push(commentNode!)
+                    element.children.push(commentNode!)
                 }
                 continue
             }
 
             if (this.startsWith("<![CDATA[")) {
                 var cdataNode = this.parseCDataNode()
-                if (cdataNode != null) { children.push(cdataNode!) }
+                if (cdataNode != null) { element.children.push(cdataNode!) }
                 continue
             }
 
@@ -831,17 +854,32 @@ class XmlParser {
             }
 
             if (this.peek() == "<") {
-                var child = this.parseElement(depth + 1)
-                if (child != null) { children.push(child!) }
+                if (len(stack) >= XML_MAX_DEPTH) {
+                    this.addError(XmlErrorKind.MaxDepthExceeded, "Maximum nesting depth exceeded")
+                    this.depthExceeded = true
+                    break
+                }
+                const child = this.parseOpeningTag()
+                if (child != null) {
+                    if (child!.closed) { element.children.push(child!.finish()) }
+                    else { stack.push(child!) }
+                }
                 continue
             }
 
             var textNode = this.parseTextNode()
-            if (textNode != null) { children.push(textNode!) }
+            if (textNode != null) { element.children.push(textNode!) }
         }
 
+        while (len(stack) > 1) {
+            if (!this.depthExceeded) { this.addError(XmlErrorKind.UnclosedTag, "Unclosed tag") }
+            const element = stack[len(stack) - 1]
+            stack.pop()
+            const parent = stack[len(stack) - 1]
+            parent.children.push(element.finish())
+        }
         if (!this.depthExceeded) { this.addError(XmlErrorKind.UnclosedTag, "Unclosed tag") }
-        return XmlNode.Element { name: _splitName(rawTag), attributes: attrs, children: children }
+        return root!.finish()
     }
 
     parseDocument() -> XmlNode? {
@@ -877,7 +915,7 @@ class XmlParser {
                     }
                     return root
                 }
-                root = this.parseElement(1)
+                root = this.parseElement()
                 continue
             }
             var textLine = this.line
@@ -899,53 +937,75 @@ class XmlParser {
 
 // ===== Serializer =====
 
-fn _serializeChildren(kids: Array<XmlNode>, config: _XmlWriteConfig, level: i64, depth: i64) -> string {
-    var out = ""
-    for (var i = 0; i < len(kids); i++) {
-        out += _serializeNode(kids[i], config, level, depth + 1)
+class _XmlWriteFrame {
+    const tag: string
+    const children: Array<XmlNode>
+    const level: i64
+    const depth: i64
+    next: i64
+
+    init(tag: string, children: Array<XmlNode>, level: i64, depth: i64) {
+        this.tag = tag
+        this.children = children
+        this.level = level
+        this.depth = depth
+        this.next = 0
     }
-    return out
 }
 
-fn _serializeElement(name: XmlName, attrs: Array<XmlAttribute>, kids: Array<XmlNode>,
-                     config: _XmlWriteConfig, level: i64, depth: i64) -> string {
-    var tag = _qualifiedName(name)
-    if (len(tag) == 0) { return "" }
-    var out = ""
-    out += _indentText(level, config.indent)
-    out += "<"
-    out += tag
+class _XmlWriter {
+    bytes: Array<u8>
+    frames: Array<_XmlWriteFrame>
 
-    for (var i = 0; i < len(attrs); i++) {
-        var a = attrs[i]
-        out += " "
-        out += _qualifiedName(a.name)
-        out += "=\""
-        out += _escapeAttr(a.value)
-        out += "\""
+    init() {
+        this.bytes = []
+        this.frames = []
     }
 
-    if (len(kids) > 0) {
-        out += ">"
-        var textOnly = false
-        if (len(kids) == 1) { textOnly = _isTextNode(kids[0]) }
-        if (textOnly) {
-            out += _escapeText(_textOf(kids[0]))
-        } else {
-            if (config.indent > 0) { out += "\n" }
-            for (var i = 0; i < len(kids); i++) {
-                out += _serializeNode(kids[i], config, level + 1, depth + 1)
-            }
-            out += _indentText(level, config.indent)
-        }
-        out += "</"
-        out += tag
-        out += ">"
+    finish() -> string {
+        const bytes = this.bytes
+        return try! string.fromUtf8(bytes[:])
+    }
+}
+
+fn _appendXml(writer: _XmlWriter, text: string) {
+    writer.bytes.appendFrom(text.bytes())
+}
+
+fn _writeEndTag(writer: _XmlWriter, tag: string) {
+    _appendXml(writer, "</")
+    _appendXml(writer, tag)
+    _appendXml(writer, ">")
+}
+
+fn _writeElement(writer: _XmlWriter,
+                 name: XmlName, attrs: Array<XmlAttribute>, kids: Array<XmlNode>,
+                 config: _XmlWriteConfig, level: i64, depth: i64) {
+    const tag = _qualifiedName(name)
+    if (len(tag) == 0) { return }
+    _appendXml(writer, _indentText(level, config.indent))
+    _appendXml(writer, "<")
+    _appendXml(writer, tag)
+    for (attr in attrs) {
+        _appendXml(writer, " ")
+        _appendXml(writer, _qualifiedName(attr.name))
+        _appendXml(writer, "=\"")
+        _appendXml(writer, _escapeAttr(attr.value))
+        _appendXml(writer, "\"")
+    }
+    if (len(kids) == 0) {
+        _appendXml(writer, "/>")
+    } else if (len(kids) == 1 && _isTextNode(kids[0])) {
+        _appendXml(writer, ">")
+        _appendXml(writer, _escapeText(_textOf(kids[0])))
+        _writeEndTag(writer, tag)
     } else {
-        out += "/>"
+        _appendXml(writer, ">")
+        if (config.indent > 0) { _appendXml(writer, "\n") }
+        writer.frames.push(_XmlWriteFrame(tag, kids, level, depth))
+        return
     }
-    if (depth > 0 && config.indent > 0) { out += "\n" }
-    return out
+    if (depth > 0 && config.indent > 0) { _appendXml(writer, "\n") }
 }
 
 fn _serializeText(value: string, config: _XmlWriteConfig, level: i64) -> string {
@@ -991,17 +1051,45 @@ fn _serializePI(instructionTarget: string, data: string, config: _XmlWriteConfig
     return out
 }
 
-fn _serializeNode(node: XmlNode, config: _XmlWriteConfig, level: i64, depth: i64) -> string {
-    if (depth > XML_MAX_DEPTH) { return "" }
-    return match (node) {
-        XmlNode.Document { children: kids }                          => _serializeChildren(kids, config, level, depth),
-        XmlNode.Element { name, attributes: attrs, children: kids }              => _serializeElement(name, attrs, kids, config, level, depth),
-        XmlNode.Text { content: value }                             => _serializeText(value, config, level),
-        XmlNode.Comment { content: value }                          => _serializeComment(value, config, level),
-        XmlNode.CData { content: value }                            => _serializeCData(value, config, level),
-        XmlNode.ProcessingInstruction { target: instructionTarget, data: piData } =>
-            _serializePI(instructionTarget, piData, config, level),
+fn _writeNode(writer: _XmlWriter, node: XmlNode, config: _XmlWriteConfig,
+              level: i64, depth: i64) {
+    if (depth > XML_MAX_DEPTH) { return }
+    match (node) {
+        XmlNode.Document { children: kids } => {
+            writer.frames.push(_XmlWriteFrame("", kids, level, depth))
+        },
+        XmlNode.Element { name, attributes: attrs, children: kids } => {
+            _writeElement(writer, name, attrs, kids, config, level, depth)
+        },
+        XmlNode.Text { content: value } => { _appendXml(writer, _serializeText(value, config, level)) },
+        XmlNode.Comment { content: value } => { _appendXml(writer, _serializeComment(value, config, level)) },
+        XmlNode.CData { content: value } => { _appendXml(writer, _serializeCData(value, config, level)) },
+        XmlNode.ProcessingInstruction { target: instructionTarget, data: piData } => {
+            _appendXml(writer, _serializePI(instructionTarget, piData, config, level))
+        },
     }
+}
+
+fn _serializeNode(node: XmlNode, config: _XmlWriteConfig, level: i64, depth: i64) -> string {
+    const writer = _XmlWriter()
+    _writeNode(writer, node, config, level, depth)
+    while (len(writer.frames) > 0) {
+        const frame = writer.frames[len(writer.frames) - 1]
+        if (frame.next == len(frame.children)) {
+            writer.frames.pop()
+            if (len(frame.tag) > 0) {
+                _appendXml(writer, _indentText(frame.level, config.indent))
+                _writeEndTag(writer, frame.tag)
+                if (frame.depth > 0 && config.indent > 0) { _appendXml(writer, "\n") }
+            }
+        } else {
+            const child = frame.children[frame.next]
+            frame.next = frame.next + 1
+            const childLevel = frame.level + (len(frame.tag) > 0 ? 1 : 0)
+            _writeNode(writer, child, config, childLevel, frame.depth + 1)
+        }
+    }
+    return writer.finish()
 }
 
 // ===== Public API =====
