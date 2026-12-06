@@ -306,3 +306,5 @@ XR_LIR_OP(CHANNEL_MERGE, "channel_merge", -1)
  * panic; it may run again. THREAD_DONE reports whether the body returned. */
 XR_LIR_OP(THREAD_JOIN, "thread_join", 1)
 XR_LIR_OP(THREAD_DONE, "thread_done", 1)
+/* Replace one element after checking the signed index. The input value stays unchanged. */
+XR_LIR_OP(FIXED_ARRAY_UPDATE, "fixed_array_update", 3)

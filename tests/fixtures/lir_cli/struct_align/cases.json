@@ -88,6 +88,24 @@
     "stdout": "",
     "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:4:5-4:5\n"
   },
+  "fixed_index_write": {
+    "exit": 0,
+    "stdout": "31\n31\n7\n250\n2\n255\ntrue\n",
+    "stderr": ""
+  },
+  "fixed_index_rebind": {
+    "exit": 0,
+    "stdout": "12\n4\n99\n6\n",
+    "stderr": ""
+  },
+  "fixed_index_bounds": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:3:5-3:5\n"
+  },
+  "fixed_index_immutable": {
+    "source_error": ":3:0: error: assignment requires a mutable binding"
+  },
   "align_comptime": {
     "exit": 0,
     "stdout": "true\n42\n",

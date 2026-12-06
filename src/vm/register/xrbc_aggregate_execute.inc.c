@@ -104,7 +104,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_step(const XrRbcModule *module, 
     if (access.operation >= XR_RBC_AGGREGATE_STATE_READ && access.operation <= XR_RBC_AGGREGATE_STATE_INITIALIZE)
         return xr_rbc_aggregate_state_step(module, stack, frame, f, index, source);
     if (access.operation != XR_RBC_AGGREGATE_NEW && access.operation != XR_RBC_AGGREGATE_GET &&
-        access.operation != XR_RBC_AGGREGATE_COPY &&
+        access.operation != XR_RBC_AGGREGATE_COPY && access.operation != XR_RBC_AGGREGATE_UPDATE &&
         !(access.operation >= XR_RBC_NULLABLE_NONE && access.operation <= XR_RBC_NULLABLE_UNWRAP)) return XR_RBC_INVALID;
     if (!xr_rbc_aggregate_reserve(stack, frame, f)) return XR_RBC_OUT_OF_MEMORY;
     if (access.operation >= XR_RBC_NULLABLE_NONE && access.operation <= XR_RBC_NULLABLE_UNWRAP)
@@ -138,6 +138,18 @@ static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_step(const XrRbcModule *module, 
         else bits = xr_rbc_fixed_load(bytes + (size_t)offset * xr_rbc_pod_scalar_size(type.element),
             xr_rbc_pod_scalar_size(type.element));
         xr_rbc_aggregate_scalar(stack, frame, access.result)->bits = bits;
+    } else if (access.operation == XR_RBC_AGGREGATE_UPDATE) {
+        uint64_t offset = xr_rbc_aggregate_scalar(stack, frame, f->aggregate_operands[access.first])->bits;
+        if (offset >= type.count) xrt_fixed_array_bounds(source);
+        uint64_t bits = xr_rbc_aggregate_scalar(stack, frame, f->aggregate_operands[access.first + 1])->bits;
+        uint32_t width = xr_rbc_pod_scalar_size(type.element);
+        if (width < 8 && bits >= (UINT64_C(1) << (width * 8)))
+            xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
+        uint8_t *original = xr_rbc_aggregate_value(stack, frame, f->aggregate_values[access.source]);
+        memmove(bytes, original, layout.size);
+        if (layout.scalar_slots)
+            memcpy(bytes + (size_t)offset * sizeof(bits), &bits, sizeof(bits));
+        else xr_rbc_fixed_store(bytes + (size_t)offset * width, width, bits);
     } else {
         uint8_t *original = xr_rbc_aggregate_value(stack, frame, f->aggregate_values[access.source]);
         memmove(bytes, original, layout.size);

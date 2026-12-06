@@ -202,6 +202,12 @@ static bool rbc_aggregate_metadata_valid(const XrRbcModule *module, const XrRbcF
                 !rbc_aggregate_bits_location(f, access.result)) return false;
             XrPodType type = module->aggregate_types[f->aggregate_values[access.source].type];
             if (type.kind != XR_POD_FIXED_INT || access.count != 1 || access.slot) return false;
+        } else if (access.operation == XR_RBC_AGGREGATE_UPDATE) {
+            if (access.destination >= f->aggregate_value_count || access.source >= f->aggregate_value_count ||
+                access.count != 2 || access.slot || access.result.index || access.result.spill) return false;
+            XrRbcAggregateValue from = f->aggregate_values[access.source];
+            if (f->aggregate_values[access.destination].type != from.type ||
+                module->aggregate_types[from.type].kind != XR_POD_FIXED_INT) return false;
         } else if (access.operation == XR_RBC_AGGREGATE_COPY) {
             if (access.destination >= f->aggregate_value_count || access.source >= f->aggregate_value_count ||
                 f->aggregate_values[access.destination].type != f->aggregate_values[access.source].type ||
