@@ -51,7 +51,7 @@ static inline bool lir_definition_type(const XrLirModule *module, XrLirType type
  * State payload or a new external ABI. Its producer and caller facts are
  * checked separately by the common verifier and consumed by typed backends. */
 static inline bool lir_definition_signature_type(const XrLirModule *module,XrLirType type) {
-    if (lir_definition_type(module,type)) return true;
+    if (lir_definition_type(module,type) || xr_lir_record_map_element(module, type)) return true;
     XrLirTypeView view={0};
     return xr_lir_type_view(module,type,&view)==XR_LIR_OK && view.kind==XR_LIR_TYPE_SLICE &&
         (view.element==XR_LIR_I64 || view.element==XR_LIR_U8);

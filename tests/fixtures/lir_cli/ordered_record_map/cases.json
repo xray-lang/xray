@@ -19,7 +19,20 @@
     "stderr": "[Uncaught Panic] E0434: duplicate key \"p雪\" in Map literal (entries at {source}:4:39 and {source}:4:66)\n"
   },
   "map-parameter": {
+    "exit": 0,
+    "stdout": "owned\n",
+    "stderr": ""
+  },
+  "checked-call": {
+    "exit": 0,
+    "stdout": "true\n14\n禾苗\n禾苗\n新苗\nfirst\nlast\n",
+    "stderr": ""
+  },
+  "ref-parameter": {
     "lowering_error": ":2:4: ordered record Map function parameter is not supported by LIR lowering yet"
+  },
+  "wrong-parameter": {
+    "source_error": ":5:9: error: expression cannot satisfy its declared type"
   },
   "wrong-nominal": {
     "source_error": ":4:47: error: expression cannot satisfy its declared type"

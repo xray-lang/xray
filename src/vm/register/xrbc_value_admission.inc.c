@@ -125,7 +125,7 @@ static bool rbc_value_map(const XrRbcModule *module,const XrRbcValueCode *code,u
     XrtValueKind kind = rbc_value_kind(module,code,value);
     return home && (kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
         kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || (kind == XRT_VALUE_MAP_STRING_RECORD &&
-            xr_rbc_module_code_owner(module) && !home->parameter)) && home->owner_count==1 &&
+            xr_rbc_module_code_owner(module))) && home->owner_count==1 &&
         home->size==sizeof(XrtManagedHeader *) && code->locations[value].kind==XR_RBC_VALUE_NOWHERE &&
         (!destination || (!home->parameter && home->offset!=SIZE_MAX && home->temporary_offset!=SIZE_MAX &&
             home->temporary_first_owner<code->homes->frame.slot_count));
@@ -238,7 +238,8 @@ static bool rbc_value_inline(const XrRbcModule *module,const XrRbcValueCode *cod
     if (type->dynamic_owners) return rbc_value_dynamic(code,home,type,destination);
     return (xrt_value_kind_has_fields(type->kind) || type->kind==XRT_VALUE_NULLABLE ||
         xrt_value_kind_is_atomic(type->kind) || type->kind==XRT_VALUE_PANIC_INFO || type->kind==XRT_VALUE_ERASED_ERROR ||
-        type->kind==XRT_VALUE_ITERATOR_I64 || type->kind==XRT_VALUE_CLASS || type->kind==XRT_VALUE_MAP_STRING_JSON_SCALAR || xrt_value_kind_is_channel_endpoint(type->kind) || type->kind==XRT_VALUE_SUM) && home->size==type->size &&
+        type->kind==XRT_VALUE_ITERATOR_I64 || type->kind==XRT_VALUE_CLASS || type->kind==XRT_VALUE_MAP_STRING_JSON_SCALAR ||
+        type->kind==XRT_VALUE_MAP_STRING_RECORD || xrt_value_kind_is_channel_endpoint(type->kind) || type->kind==XRT_VALUE_SUM) && home->size==type->size &&
         !type->dynamic_owners && home->owner_count==type->owned_count && (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
             (!home->owner_count || (home->temporary_offset!=SIZE_MAX && home->temporary_first_owner<code->homes->frame.slot_count))));
 }
@@ -866,7 +867,8 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
     }
     if (!aggregate && kind==XRT_VALUE_RECORD)
         return rbc_value_exact_home(module,code,result,rbc_result_value_type(callee),true);
-    if (!aggregate && (kind==XRT_VALUE_MAP_STRING_JSON_SCALAR || kind==XRT_VALUE_MAP_STRING_STRING))
+    if (!aggregate && (kind==XRT_VALUE_MAP_STRING_JSON_SCALAR || kind==XRT_VALUE_MAP_STRING_STRING ||
+        kind==XRT_VALUE_MAP_STRING_RECORD))
         return rbc_value_map(module,code,result,true) && rbc_value_home(code,result)->type==rbc_result_value_type(callee);
     if (!aggregate && kind==XRT_VALUE_SUM) {
         const XrtValueImage *image=xr_rbc_module_value_image(module);

@@ -373,13 +373,12 @@ static const char *clock_external_name(XrLirExternKind kind) {
 }
 
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *m, XrLirType type) {
-    if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_MAP_STRING_I64 ||
-        type == XR_LIR_MAP_STRING_STRING || xr_lir_json_scalar_type(m, type) ||
+    if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_value_type(m, type) ||
+        xr_lir_json_scalar_type(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type))) return true;
     XrLirTypeView result = {0};
     if (xr_lir_type_view(m, type, &result) == XR_LIR_OK &&
-        (result.kind == XR_LIR_TYPE_JSON_SCALAR_MAP ||
-            (result.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(m, type)))) return true;
+        result.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(m, type)) return true;
     /* A packed Nullable return needs a supported physical type at every level. */
     while (lir_pod_scalar(type) >= XR_POD_SCALAR_COUNT) {
         XrLirTypeView shape = {0};

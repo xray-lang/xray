@@ -2669,8 +2669,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         if (!xr_lir_error_sum_identity(c->module,lower_type(c,error),&identity))
             return lower_unsupported(c,"typed function error boundary");
     }
-    if (lower_record_map_row(c, f->result) != XR_XIR_UNIT ||
-        lower_record_map_row(c, xr_xir_cell_element(c->source->types, f->result)) != XR_XIR_UNIT)
+    if (lower_record_map_row(c, xr_xir_cell_element(c->source->types, f->result)) != XR_XIR_UNIT)
         return lower_unsupported(c, "ordered record Map function result");
     if (!lower_type(c, f->result) || lower_type(c, f->result) == XR_LIR_I64_CELL ||
         lower_type(c, f->result) == XR_LIR_ARRAY_CELL ||
@@ -2681,8 +2680,10 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     c->arrays |= lower_array_element(c, f->result) != XR_LIR_TYPE_INVALID;
     c->maps |= xr_lir_map_value_type(c->module, lower_type(c, f->result)) != XR_LIR_TYPE_INVALID;
     for (uint32_t p = 0; p < f->parameter_count; ++p) {
-        if (lower_record_map_row(c, f->parameters[p]) != XR_XIR_UNIT ||
-            lower_record_map_row(c, xr_xir_cell_element(c->source->types, f->parameters[p])) != XR_XIR_UNIT)
+        if (lower_record_map_row(c, xr_xir_cell_element(c->source->types, f->parameters[p])) != XR_XIR_UNIT ||
+            (lower_record_map_row(c, f->parameters[p]) != XR_XIR_UNIT &&
+                xr_xir_declared_parameter_mode(c->source->types, f->parameters[p], f->consume_parameters,
+                    f->consume_parameter_count, p) != XR_PARAM_READ))
             return lower_unsupported(c, "ordered record Map function parameter");
         if (!lower_receive_type(c, f->parameters[p])) return false;
         bool slice_parameter = xr_lir_internal_slice_type(c->module, lower_type(c, f->parameters[p]));

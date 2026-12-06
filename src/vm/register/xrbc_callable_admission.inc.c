@@ -382,6 +382,7 @@ static uint32_t rbc_formal_value_type(const XrRbcValueCode *code, uint32_t param
 static bool rbc_requires_typed_value(const XrtValueImage *image, uint32_t type) {
     XrtValueKind kind = rbc_image_value_kind(image, type);
     return kind == XRT_VALUE_FUNCTION || kind == XRT_VALUE_CLASS || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
+        kind == XRT_VALUE_MAP_STRING_RECORD ||
         xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_channel_endpoint(kind) || rbc_callable_home_type(image, type);
 }
 

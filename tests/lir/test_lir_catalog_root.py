@@ -543,6 +543,22 @@ def run_cold_maps(args, work, fixtures):
         require(not provider.exists(), provider)
 
 
+def run_cold_record_map_calls(args, work, fixtures):
+    fixtures /= "cold_record_map_calls"
+    case = work / "cold-record-map-calls"
+    root = case / "stdlib"
+    provider = root / "time/plain_map.xr"
+    provider.parent.mkdir(parents=True)
+    shutil.copyfile(fixtures / "provider.xr", provider)
+    packet, digest = produce_cold_packet(args, case, root, provider)
+    provider.rename(case / "removed-provider.xr")
+    require(not provider.exists(), provider)
+    expected = "true\n9007199254740993\n既雪\n9007199254740993\n新雪\n-3\nz\na\n".encode("utf-8")
+    run_cold_pair(args, case / "execute", "cold-map", root, packet, digest,
+                  fixtures / "consumer.xr", expected)
+    require(not provider.exists(), provider)
+
+
 def run_cold_json_objects(args, work):
     case = work / "cold-json-objects"
     root = case / "stdlib"
@@ -840,6 +856,7 @@ def run_root_controls(args, work):
     run_ctfe_reachable_frames(args, work, fixtures)
     run_generic_ctfe_reachable_frames(args, work, fixtures)
     run_cold_maps(args, work, fixtures)
+    run_cold_record_map_calls(args, work, fixtures)
 
 
 def run_json_read_controls(args, work):
