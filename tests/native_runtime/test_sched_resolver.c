@@ -161,7 +161,7 @@ void test_sched_resolver(const XrtSourceLocation *location) {
         atomic_store_explicit(&active_probe, &probe, memory_order_release);
         const XrtTestRetirementHook retirement = {.retiring=resolver_retired,.context=&probe};
         CHECK(xrt_run_embedded_test_action(locations, &failure, resolver_run, &probe, &values,
-            xr_os_io_file_metadata_close, &retirement, NULL) == XRT_EXECUTION_COMPLETED);
+            xr_os_io_file_metadata_close, &retirement, NULL, (XrtTestActionBudget){0}) == XRT_EXECUTION_COMPLETED);
         CHECK(probe.retired && xrt_value_root_empty(&values));
         atomic_store_explicit(&active_probe, NULL, memory_order_release);
         xr_cond_destroy(&probe.changed);

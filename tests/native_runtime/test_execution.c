@@ -25,11 +25,13 @@
 #include "runtime/native/xnative_string_backing_ops.h"
 #include "base/xmalloc.h"
 #include "os/os_thread.h"
+#include "os/os_time.h"
 #include "xray_native_values.h"
 #include "xray_native_array.h"
 #include "xray_native_place.h"
 #include "xray_native_state.h"
 #include "xray_native_map.h"
+#include "xray_native_task.h"
 #include "base/xmalloc.h"
 #include "shared/xnative_declaration.h"
 #include <stdatomic.h>
@@ -120,6 +122,122 @@ typedef struct ManagedCall {
 } ManagedCall;
 static void managed_require(XrtManagedStatus status) {
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,1);
+}
+
+typedef struct DeadlineCase {
+    XrtLocationOwner *locations;
+    unsigned cleanup, retirements;
+} DeadlineCase;
+
+static void no_deadline(void *context) {
+    (void)context;
+    CHECK(!xrt_test_action_deadline_begin_unwind(1));
+}
+
+static void late_return(void *context) {
+    (void)context;
+    xr_time_sleep_ms(20);
+}
+
+static XrtTaskResult deadline_cancel_worker(const int64_t *args, uint32_t count) {
+    (void)args;
+    CHECK(!count);
+    XrtTaskResult result;
+    while (!xrt_native_task_take_cancel(1, &result)) xr_thread_yield();
+    return result;
+}
+
+static void late_cancel(void *context) {
+    late_return(context);
+    XrtTaskHandle worker = xrt_native_task_spawn(deadline_cancel_worker, NULL, 0, 1, NULL, 0);
+    xrt_native_task_cancel(worker, 1);
+    (void)xrt_native_task_await(worker, 1);
+    CHECK(false);
+}
+
+static XrtTaskResult deadline_worker(const int64_t *args, uint32_t count) {
+    (void)args;
+    CHECK(!count && !xrt_test_action_deadline_begin_unwind(1));
+    return (XrtTaskResult){.value=42};
+}
+
+static void deadline_cleanup(void *context) {
+    DeadlineCase *test = context;
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    managed_require(xrt_managed_frame_enter(root, 1, &frame));
+    static const char resource[] = "action resource";
+    xrt_native_string_create(frame, 0, resource, sizeof(resource) - 1, 1);
+
+    late_return(context);
+    XrtExecutionFailure inner = {0};
+    CHECK(xrt_run_embedded(test->locations, &inner, no_deadline, NULL) == XRT_EXECUTION_COMPLETED);
+    XrtTaskHandle worker = xrt_native_task_spawn(deadline_worker, NULL, 0, 1, NULL, 0);
+    CHECK(xrt_native_task_await(worker, 1).value == 42);
+    xrt_native_task_release(worker, 1);
+
+    bool previous = xrt_native_task_mask_cleanup();
+    CHECK(!xrt_test_action_deadline_begin_unwind(1));
+    xrt_native_task_restore_cleanup_mask(previous);
+    CHECK(xrt_test_action_deadline_begin_unwind(1));
+    CHECK(!xrt_test_action_deadline_begin_unwind(0));
+    managed_require(xrt_managed_frame_leave(root, frame));
+    ++test->cleanup;
+    xrt_test_action_deadline_raise();
+}
+
+static void deadline_retirement(void *context) {
+    DeadlineCase *test = context;
+    CHECK(!xrt_test_action_deadline_begin_unwind(1));
+    ++test->retirements;
+}
+
+static void test_action_deadline(void) {
+    XrtLocationOwner *where = locations("test-action-deadline.xr");
+    static const struct {
+        XrtSynchronousRoot invoke;
+        XrtTestActionBudget budget;
+        XrtExecutionStatus status;
+        XrtExecutionFailureKind failure;
+        unsigned cleanup;
+    } cases[] = {
+        {no_deadline, {INT32_MAX, 1}, XRT_EXECUTION_COMPLETED, XRT_FAILURE_TYPED_PANIC, 0},
+        {late_return, {0}, XRT_EXECUTION_COMPLETED, XRT_FAILURE_TYPED_PANIC, 0},
+        {late_return, {1, 1}, XRT_EXECUTION_FAILURE, XRT_FAILURE_TEST_TIMEOUT, 0},
+        {late_cancel, {1, 0}, XRT_EXECUTION_FAILURE, XRT_FAILURE_VALUE, 0},
+        {deadline_cleanup, {1, 0}, XRT_EXECUTION_FAILURE, XRT_FAILURE_TEST_TIMEOUT, 1},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+        XrtValueRoot root = {0};
+        XrtBillingOwner *billing = NULL;
+        managed_require(xrt_native_values_prepare(&root, &billing));
+        CHECK(xrt_billing_owner_retain(billing));
+        DeadlineCase test = {.locations=where};
+        const XrtTestRetirementHook hook = {deadline_retirement, &test};
+        XrtExecutionFailure failure = {.kind=XRT_FAILURE_TYPED_PANIC,.detail.panic={.code=421}};
+        unsigned char prior[sizeof(failure)];
+        memcpy(prior, &failure, sizeof(prior));
+        CHECK(xrt_run_embedded_test_action(where, &failure, cases[i].invoke, &test, &root,
+            xr_os_io_file_metadata_close, &hook, NULL, cases[i].budget) == cases[i].status);
+        CHECK(failure.kind == cases[i].failure && test.retirements == 1 && test.cleanup == cases[i].cleanup);
+        if (cases[i].status == XRT_EXECUTION_COMPLETED) CHECK(!memcmp(&failure, prior, sizeof(prior)));
+        if (failure.kind == XRT_FAILURE_TEST_TIMEOUT) CHECK(failure.detail.test_timeout_source == 1);
+        if (failure.kind == XRT_FAILURE_VALUE) CHECK(failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
+        CHECK(xrt_value_root_empty(&root) && xrt_billing_owner_stats(billing).blocks == 1);
+        xrt_execution_failure_drop(&failure);
+        xrt_billing_owner_drop(billing);
+    }
+    XrtValueRoot root = {0};
+    XrtBillingOwner *billing = NULL;
+    XrtExecutionFailure failure = {.kind=XRT_FAILURE_TYPED_PANIC,.detail.panic={.code=421}};
+    managed_require(xrt_native_values_prepare(&root, &billing));
+    CHECK(xrt_run_embedded_test_action(where, &failure, no_deadline, NULL, &root,
+        xr_os_io_file_metadata_close, NULL, NULL, (XrtTestActionBudget){UINT32_MAX, 1}) == XRT_EXECUTION_INVALID);
+    CHECK(xrt_run_embedded_test_action(where, &failure, no_deadline, NULL, &root,
+        xr_os_io_file_metadata_close, NULL, NULL, (XrtTestActionBudget){1, 2}) == XRT_EXECUTION_INVALID);
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421);
+    CHECK(xrt_value_root_drain(&root) == XR_OS_IO_OK && xrt_value_root_empty(&root));
+    xrt_locations_release(where);
 }
 
 typedef struct HostPathCall {
@@ -1814,6 +1932,7 @@ static void managed_directory_allocation_cleanup(void) {
 }
 
 int main(void) {
+    test_action_deadline();
     managed_scopes();
     managed_literals();
     managed_checked_empty_arrays();

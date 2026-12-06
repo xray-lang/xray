@@ -51,7 +51,8 @@ typedef enum XrtExecutionFailureKind {
     XRT_FAILURE_TRY_ASSERT,
     XRT_FAILURE_UNCAUGHT_ERROR,
     XRT_FAILURE_TEMP,
-    XRT_FAILURE_DEADLOCK
+    XRT_FAILURE_DEADLOCK,
+    XRT_FAILURE_TEST_TIMEOUT
 } XrtExecutionFailureKind;
 
 typedef struct XrtTempFailure {
@@ -126,6 +127,7 @@ typedef struct XrtExecutionFailure {
         XrtTryAssertFailure *assertion;
         XrtErrorSnapshot *error;
         XrtDeadlockReport *deadlock;
+        uint32_t test_timeout_source;
     } detail;
 } XrtExecutionFailure;
 XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure);
@@ -238,9 +240,18 @@ typedef struct XrtTestRetirementHook {
     XrtSynchronousRoot retiring;
     void *context;
 } XrtTestRetirementHook;
+typedef struct XrtTestActionBudget {
+    uint32_t milliseconds, source_id;
+} XrtTestActionBudget;
+/* A nonzero budget applies to the action between entry and ordinary return.
+ * This private entry has no deadline wakeup for a suspended continuation. */
 XR_FUNC XrtExecutionStatus xrt_run_embedded_test_action(const XrtLocationOwner *, XrtExecutionFailure *,
     XrtSynchronousRoot, void *context, XrtValueRoot *, XrtMetadataCloser,
-    const XrtTestRetirementHook *, const XrtHostExecutionControl *);
+    const XrtTestRetirementHook *, const XrtHostExecutionControl *, XrtTestActionBudget);
+/* A verified safe point latches the current root's timeout or clock failure.
+ * Its failure edge runs lexical cleanup before publishing the latched cause. */
+XR_FUNC bool xrt_test_action_deadline_begin_unwind(uint32_t source_id);
+XR_FUNC XR_NORET void xrt_test_action_deadline_raise(void);
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native_with_retirement_hook(XrtTestSession *, uint32_t,
     const XrtTestRetirementHook *, XrtExecutionFailure *);
 /* The initialized receiver is separate from ordinary failure storage. It must

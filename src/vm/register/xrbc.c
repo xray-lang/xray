@@ -1970,7 +1970,8 @@ static XrRbcOutcome *rbc_execution_run(XrRbcExecution *execution, XrRbcRunHooks 
     XrtExecutionStatus status;
     if (hooks.test_close) {
         status = xrt_run_embedded_test_action(outcome->locations, &outcome->failure,
-            xr_rbc_root, execution, &execution->values, hooks.test_close, hooks.retirement, hooks.control);
+            xr_rbc_root, execution, &execution->values, hooks.test_close, hooks.retirement, hooks.control,
+            (XrtTestActionBudget){0});
     } else if (hooks.process_owned) {
         status = xrt_run_process_owned(outcome->locations, &outcome->failure, xr_rbc_root, execution,
             &execution->values, hooks.receives_temp ? &outcome->temp : NULL);

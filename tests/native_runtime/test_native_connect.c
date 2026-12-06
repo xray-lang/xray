@@ -340,7 +340,7 @@ int main(void) {
         XrtValueRoot values = {0};
         XrtExecutionFailure failure = {0};
         CHECK(xrt_run_embedded_test_action(locations, &failure, connect_run, &probe, &values,
-            xr_os_io_file_metadata_close, &retirement, NULL) == XRT_EXECUTION_COMPLETED);
+            xr_os_io_file_metadata_close, &retirement, NULL, (XrtTestActionBudget){0}) == XRT_EXECUTION_COMPLETED);
         CHECK(probe.retired && xrt_value_root_empty(&values));
         atomic_store_explicit(&gated, NULL, memory_order_release);
         xr_cond_destroy(&probe.changed);

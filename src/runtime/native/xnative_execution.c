@@ -7,8 +7,8 @@
  * xnative_execution.c - Scoped image binding and synchronous output recovery
  *
  * KEY CONCEPT:
- *   Bindings stay immutable while active. Only caller-prepared failure data
- *   changes across recovery, so no changed automatic owner is lost to a jump.
+ *   Bindings stay immutable while active. Mutable recovery data belongs to
+ *   the caller, so no changed automatic owner is lost to a jump.
  */
 #include "xnative_execution.h"
 #include "xnative_string_backing.h"
@@ -56,6 +56,12 @@ typedef struct XrtRootResultGuard {
     XrtManagedHeader **input;
 } XrtRootResultGuard;
 
+typedef struct XrtTestActionDeadline {
+    uint64_t started_ns, duration_ns;
+    uint32_t source_id;
+    XrtExecutionFailure pending; /* Empty until a timeout or clock failure wins. */
+} XrtTestActionDeadline;
+
 typedef struct XrtExecutionBinding {
     XrtModuleState *worker_state;
     XrtSourceMap map;
@@ -67,6 +73,7 @@ typedef struct XrtExecutionBinding {
     XrtTempFailure *temp;
     XrtScheduler *tasks;
     XrtRootResultGuard *result_guard;
+    XrtTestActionDeadline *test_deadline;
     bool root_driver;
 } XrtExecutionBinding;
 
@@ -793,8 +800,59 @@ typedef struct XrtExecutionHooks {
     XrtTempFailure *temp;
     const XrtTestRetirementHook *retirement;
     XrtRootResultGuard *result_guard;
+    XrtTestActionBudget test_budget;
     bool owns_process;
 } XrtExecutionHooks;
+
+static XrtTestActionDeadline *current_test_deadline(void) {
+    const XrtExecutionBinding *binding = current_execution;
+    return binding && binding->test_deadline && binding->root_driver && !xrt_task_current(binding->tasks)
+        ? binding->test_deadline : NULL;
+}
+
+static void test_deadline_observe(XrtTestActionDeadline *deadline, uint32_t source_id, uint64_t now) {
+    if (!now || now > INT64_MAX || now < deadline->started_ns) {
+        deadline->pending = (XrtExecutionFailure){.kind=XRT_FAILURE_HOST_CLOCK,
+            .detail.clock={3, source_id, now > INT64_MAX ? XRT_CLOCK_OUT_OF_RANGE : XRT_CLOCK_READ_FAILED}};
+    } else if (now - deadline->started_ns >= deadline->duration_ns) {
+        deadline->pending = (XrtExecutionFailure){.kind=XRT_FAILURE_TEST_TIMEOUT,
+            .detail.test_timeout_source=source_id};
+    }
+}
+
+XR_FUNC bool xrt_test_action_deadline_begin_unwind(uint32_t source_id) {
+    XrtTestActionDeadline *deadline = current_test_deadline();
+    if (!deadline || !deadline->started_ns || deadline->pending.kind ||
+        xrt_sched_cancel_masked(current_execution->tasks)) return false;
+    XR_CHECK(source_id <= current_execution->map.count, "a deadline check uses an active source location");
+    test_deadline_observe(deadline, source_id ? source_id : deadline->source_id, xr_time_monotonic_ns());
+    return deadline->pending.kind != 0;
+}
+
+XR_FUNC XR_NORET void xrt_test_action_deadline_raise(void) {
+    XrtTestActionDeadline *deadline = current_test_deadline();
+    XR_CHECK(deadline && deadline->started_ns &&
+        (deadline->pending.kind == XRT_FAILURE_TEST_TIMEOUT || deadline->pending.kind == XRT_FAILURE_HOST_CLOCK),
+        "a test deadline publishes a latched cause after unwinding");
+    xrt_execution_rethrow_take(&deadline->pending);
+}
+
+static void test_deadline_start(XrtTestActionDeadline *deadline) {
+    uint64_t now = xr_time_monotonic_ns();
+    if (!now || now > INT64_MAX) {
+        /* No guest instruction has run and there is no lexical cleanup yet. */
+        test_deadline_observe(deadline, deadline->source_id, now);
+        xrt_execution_rethrow_take(&deadline->pending);
+    }
+    deadline->started_ns = now;
+}
+
+static void test_deadline_finish(XrtTestActionDeadline *deadline) {
+    if (!deadline->pending.kind)
+        test_deadline_observe(deadline, deadline->source_id, xr_time_monotonic_ns());
+    deadline->started_ns = 0;
+    if (deadline->pending.kind) xrt_execution_rethrow_take(&deadline->pending);
+}
 
 static void drop_guarded_result(const XrtExecutionHooks *hooks) {
     const XrtRootResultGuard *guard = hooks->result_guard;
@@ -812,12 +870,13 @@ static void drop_guarded_result(const XrtExecutionHooks *hooks) {
 }
 /* Mutable managed-value state belongs to the caller of this setjmp function. */
 static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionFailure *failure,
-    XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks, XrtScheduler *tasks) {
+    XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks, XrtScheduler *tasks,
+    XrtTestActionDeadline *deadline) {
     jmp_buf target;
     const XrtExecutionBinding binding = {.worker_state=xrt_native_values_worker_state(strings), .map = *map, .previous = current_execution,
         .target = &target, .failure = failure, .strings = strings,
         .host_control = hooks.control, .temp = hooks.temp, .tasks = tasks,
-        .result_guard = hooks.result_guard, .root_driver = true};
+        .result_guard = hooks.result_guard, .test_deadline = deadline, .root_driver = true};
     bind_execution(&binding);
     const XrtValueBinding previous_strings = xrt_value_root_bind((XrtValueBinding){.root=strings,.sources=map->count});
     XrtExecutionStatus result;
@@ -829,8 +888,10 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
         }
         XrtManagedStatus started = xrt_sched_init(tasks);
         if (started != XRT_MANAGED_OK) xrt_native_managed_failure(started,0);
+        if (deadline) test_deadline_start(deadline);
         root(context);
         xrt_sched_require_host_uninstalled(tasks);
+        if (deadline) test_deadline_finish(deadline);
         XrtManagedStatus settled=xrt_sched_settle(tasks);
         if (settled!=XRT_MANAGED_OK) xrt_native_managed_failure(settled,0);
         if (xrt_sched_live(tasks)) {
@@ -839,6 +900,7 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
         }
         result = XRT_EXECUTION_COMPLETED;
     } else {
+        if (deadline) deadline->started_ns = 0;
         landing_restore(tasks,0);
         result = XRT_EXECUTION_FAILURE;
     }
@@ -948,7 +1010,10 @@ static XrtExecutionStatus run_bound(const XrtSourceMap *map, XrtExecutionFailure
     /* Registration mutates state outside the setjmp-owning activation. */
     XrtRootResultGuard result_guard = {0};
     hooks.result_guard = &result_guard;
-    return run_bound_tasks(map,failure,root,context,strings,hooks,&tasks);
+    XrtTestActionDeadline deadline = {.duration_ns=(uint64_t)hooks.test_budget.milliseconds * UINT64_C(1000000),
+        .source_id=hooks.test_budget.source_id};
+    return run_bound_tasks(map,failure,root,context,strings,hooks,&tasks,
+        deadline.duration_ns ? &deadline : NULL);
 }
 
 static bool source_map_valid(const XrtSourceMap *map) {
@@ -1122,8 +1187,12 @@ XR_FUNC XrtExecutionStatus xrt_run_embedded_owned_with_metadata_close(const XrtL
 XR_FUNC XrtExecutionStatus xrt_run_embedded_test_action(const XrtLocationOwner *locations,
     XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings,
     XrtMetadataCloser close_metadata, const XrtTestRetirementHook *retirement,
-    const XrtHostExecutionControl *control) {
-    const XrtExecutionHooks hooks = {.close_metadata=close_metadata, .control=control, .retirement=retirement};
+    const XrtHostExecutionControl *control, XrtTestActionBudget budget) {
+    if (budget.milliseconds > INT32_MAX || (budget.source_id &&
+        (!budget.milliseconds || !locations || budget.source_id > xrt_locations_count(locations))))
+        return XRT_EXECUTION_INVALID;
+    const XrtExecutionHooks hooks = {.close_metadata=close_metadata, .control=control, .retirement=retirement,
+        .test_budget=budget};
     return run_embedded_owned(locations, failure, root, context, strings, hooks);
 }
 
@@ -1240,7 +1309,7 @@ static XrtExecutionStatus native_test_step(void *context, XrtModuleLayout *layou
         initialize ? file->initializer : file->actions[action->action], NULL, state};
     return xrt_run_embedded_test_action(session->locations, action->failure, state_root_invoke,
         &invocation, root, session->close_metadata, initialize ? NULL : action->hook,
-        initialize ? NULL : action->control);
+        initialize ? NULL : action->control, (XrtTestActionBudget){0});
 }
 
 XR_FUNC XrtManagedStatus xrt_test_session_create_native_with_metadata_close(const XrtNativeTestFile *file,
