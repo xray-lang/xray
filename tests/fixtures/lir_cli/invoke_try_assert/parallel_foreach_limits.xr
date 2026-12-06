@@ -1,0 +1,27 @@
+import parallel
+import { ParallelError } from parallel
+const sum = Atomic<i64>(0)
+const calls = Atomic<i64>(0)
+
+nosuspend fn add(i: i64) {
+    sum.add(i, Ordering.Relaxed)
+    calls.add(1, Ordering.Relaxed)
+}
+
+fn run() {
+    try! parallel.forEach(5..5, add, parallel.Options(2))
+    try! parallel.forEach(6..3, add)
+    print(calls.load(Ordering.Relaxed))
+    try {
+        parallel.forEach(0..2, add, parallel.Options(-1))
+    } catch (e: ParallelError) {
+        assert(e == ParallelError.NegativeWorkers)
+        print("bad workers")
+    }
+    print(calls.load(Ordering.Relaxed))
+    try! parallel.forEach(-3..=3, add, parallel.Options(1))
+    print(calls.load(Ordering.Relaxed))
+    print(sum.load(Ordering.Relaxed))
+}
+
+run()

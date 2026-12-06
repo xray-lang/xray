@@ -11,6 +11,7 @@
   "parallel_suspend": {"source_error": ":8:5: error: parallel callback must run on an ordinary worker without suspending, throwing or creating tasks"},
   "parallel_task": {"source_error": ":7:5: error: parallel callback must run on an ordinary worker without suspending, throwing or creating tasks"},
   "parallel_user_shadow": {"exit": 0, "stdout": "1\n", "stderr": ""},
+  "parallel_foreach_limits": {"exit": 0, "stdout": "0\nbad workers\n0\n7\n0\n", "stderr": ""},
   "direct_throw_scalar_payload": {"exit": 0, "stdout": "37\n", "stderr": ""},
   "record_result": {"exit": 0, "stdout": "9\n9\ntrue\ntrue\n10\n10\n", "stderr": ""},
   "closed_send": {"exit": 1, "stdout": "send-cleanup\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
