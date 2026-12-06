@@ -71,7 +71,7 @@ static bool source_json_decode_optional_member(SourceContext *ctx, AstNode *node
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_SUB_INT,.type=XR_XIR_I64,
             .args={expected->id,one.id}}, &fewer)) return false;
 
-    if (!defaulted && deferred && source_json_find_class(decode->classes, xr_xir_nullable_element(&ctx->types, type))) {
+    if (deferred && source_json_find_class(decode->classes, xr_xir_nullable_element(&ctx->types, type))) {
         SourceValue null, member, input;
         if (!source_json_null(ctx, node, &null)) return false;
         uint32_t absent = body->current_block.identity;
@@ -79,10 +79,15 @@ static bool source_json_decode_optional_member(SourceContext *ctx, AstNode *node
             !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_MAP_INDEX,.type=XR_XIR_JSON_VALUE,
                 .args={object.id,key.id}}, &member)) return false;
         uint32_t found = body->current_block.identity;
-        return source_guard_close(ctx, &guard) &&
-            source_json_decode_phi(ctx, absent, null, found, member, &input) &&
-            source_json_decode_phi(ctx, absent, fewer, found, *expected, expected) &&
-            source_json_decode_nullable_class(ctx, node, decode, type, input, depth, deferred);
+        if (!source_guard_close(ctx, &guard) ||
+            !source_json_decode_phi(ctx, absent, null, found, member, &input) ||
+            !source_json_decode_phi(ctx, absent, fewer, found, *expected, expected) ||
+            !source_json_decode_nullable_class(ctx, node, decode, type, input, depth, deferred)) return false;
+        if (!defaulted) return true;
+        SourceValue no;
+        return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_BOOL,.type=XR_XIR_BOOL}, &no) &&
+            source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_EQUAL,.type=XR_XIR_BOOL,
+                .args={present.id,no.id}}, &(*deferred)->missing);
     }
 
     SourceValue none, value;

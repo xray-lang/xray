@@ -1,0 +1,65 @@
+var defaultsRun: i64 = 0
+var constructorsRun: i64 = 0
+
+@derive(JSON)
+class Item {
+    title: string
+    init(title: string) {
+        constructorsRun += 1
+        this.title = title + "!"
+    }
+}
+
+fn defaultItem() -> Item? {
+    defaultsRun += 1
+    return Item("雪")
+}
+
+fn defaultLabel() -> string? {
+    defaultsRun += 10
+    return "label"
+}
+
+struct Row {
+    item: Item? = defaultItem()
+    empty: Item? = null
+    label: string? = defaultLabel()
+    finish: i64
+}
+
+fn verify() {
+    const late = try! JSON.parseObject("{\"finish\":false}")
+    assert(JSON.decodeObject<Row>(late) == null)
+    const lateSome = try! JSON.parseValue("{\"item\":{\"title\":\"坏\"},\"finish\":false}")
+    assert(JSON.decode<Row>(lateSome) == null)
+    const path = try! JSON.parseValue("{\"row\":{\"finish\":false}}")
+    assert(JSON.get<Row>(path, ["row"]) == null)
+    try { JSON.require<Row>(path, ["row"]) }
+    catch (error: JSON.PathError) { print(error) }
+    print(defaultsRun)
+    print(constructorsRun)
+
+    const omitted = JSON.decodeObject<Row>({"finish": 7})!
+    print(omitted.item!.title)
+    assert(omitted.empty == null)
+    assert(omitted.label! == "label")
+    print(defaultsRun)
+    print(constructorsRun)
+
+    const withNull = JSON.decodeObject<Row>({"item": null, "empty": null, "label": null, "finish":8})!
+    assert(withNull.item == null)
+    assert(withNull.empty == null)
+    assert(withNull.label == null)
+    print(defaultsRun)
+    print(constructorsRun)
+
+    const doc = try! JSON.parseValue("{\"row\":{\"item\":{\"title\":\"猫\"},\"empty\":{\"title\":\"西\"},\"label\":\"supplied\",\"finish\":3}}")
+    const result = try! JSON.require<Row>(doc, ["row"])
+    print(result.item!.title)
+    print(result.empty!.title)
+    assert(result.label! == "supplied")
+    print(defaultsRun)
+    print(constructorsRun)
+}
+
+verify()

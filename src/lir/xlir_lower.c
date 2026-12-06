@@ -1757,6 +1757,14 @@ static bool lower_invoke_payloadless_enum(const Lower *c, XrXirType type) {
         &fields, &field_count, &variants, &variant_count) && !field_count && variant_count;
 }
 
+static bool lower_invoke_ordinary_result(const Lower *c, XrXirType type, XrLirType result) {
+    if (lower_invoke_payloadless_enum(c, type)) return true;
+    XrLirTypeView shape;
+    return xr_lir_type_view(c->module, result, &shape) == XR_LIR_OK &&
+        shape.kind == XR_LIR_TYPE_NULLABLE && xr_lir_class_payload(c->module, shape.element, NULL) &&
+        xr_lir_invoke_edge_owner_type(c->module, result);
+}
+
 /* Closed XIR verifies each marker's unique predecessor and recoverable error. */
 static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirInstruction *call) {
     if (call->immediate < 0 || (uint64_t)call->immediate >= c->source->function_count ||
@@ -1765,10 +1773,10 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
     XrLirType result = lower_type(c,call->type);
     /* An empty error bound uses the ordinary CALL result path. This includes
      * declaration defaults and function calls evaluated inside the arguments. */
-    bool enum_result = lower_empty_error(callee->error_type) &&
-        lower_invoke_payloadless_enum(c, call->type);
+    bool ordinary_result = lower_empty_error(callee->error_type) &&
+        lower_invoke_ordinary_result(c, call->type, result);
     if ((!callee->block_count && !xir_strict_utf8_callable(c->source, (uint32_t)call->immediate)) ||
-        (!enum_result && !xr_lir_internal_invoke_result_type(c->module,result)) ||
+        (!ordinary_result && !xr_lir_internal_invoke_result_type(c->module,result)) ||
         call->type != callee->result || call->args[1] != callee->parameter_count ||
         call->args[0] > f->operand_count || call->args[1] > f->operand_count - call->args[0])
         return false;

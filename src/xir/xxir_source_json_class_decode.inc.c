@@ -19,7 +19,7 @@ typedef struct SourceJsonPendingRecord {
     const SourceJsonDecodeClass *class_plan;
     const uint32_t *defaults;
     XrXirType nullable;
-    SourceValue is_null;
+    SourceValue is_null, missing;
     bool *lifted;
 } SourceJsonPendingRecord;
 
@@ -186,10 +186,10 @@ static bool source_json_decode_phi(SourceContext *ctx, uint32_t first_block, Sou
 typedef struct SourceJsonPendingJoin {
     struct SourceJsonPendingJoin *next;
     SourceValue *slot, absent;
-    bool is_null;
+    bool absent_true;
 } SourceJsonPendingJoin;
 
-static bool source_json_pending_slot(SourceContext *ctx, SourceValue *slot, bool is_null, bool wrap,
+static bool source_json_pending_slot(SourceContext *ctx, SourceValue *slot, bool absent_true, bool wrap,
     SourceJsonPendingJoin **joins) {
     SourceJsonPendingJoin *entry = source_alloc(ctx, 1, sizeof(*entry));
     if (!entry) return false;
@@ -199,7 +199,7 @@ static bool source_json_pending_slot(SourceContext *ctx, SourceValue *slot, bool
             !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=type,
                 .args={slot->id}}, slot)) return false;
     }
-    *entry = (SourceJsonPendingJoin){.next=*joins,.slot=slot,.is_null=is_null};
+    *entry = (SourceJsonPendingJoin){.next=*joins,.slot=slot,.absent_true=absent_true};
     *joins = entry;
     return true;
 }
@@ -209,6 +209,8 @@ static bool source_json_pending_slot(SourceContext *ctx, SourceValue *slot, bool
 static bool source_json_pending_fields(SourceContext *ctx, AstNode *node, SourceJsonPendingRecord *record,
     SourceJsonPendingJoin **joins) {
     if (record->nullable && !source_json_pending_slot(ctx, &record->is_null, true, false, joins)) return false;
+    if (record->missing.type == XR_XIR_BOOL && !source_json_pending_slot(ctx, &record->missing, true, false, joins))
+        return false;
     if (record->count && !record->lifted) {
         record->lifted = source_alloc(ctx, record->count, sizeof(*record->lifted));
         if (!record->lifted) return false;
@@ -240,7 +242,7 @@ static bool source_json_stage_optional(SourceContext *ctx, AstNode *node, Source
         !begin_block(ctx)) return false;
     for (SourceJsonPendingJoin *entry = joins; entry; entry = entry->next) {
         XrXirInstruction empty = {.op=XR_XIR_NULLABLE_NONE,.type=entry->slot->type};
-        if (entry->is_null) empty = (XrXirInstruction){.op=XR_XIR_CONST_BOOL,.type=XR_XIR_BOOL,.immediate=1};
+        if (entry->absent_true) empty = (XrXirInstruction){.op=XR_XIR_CONST_BOOL,.type=XR_XIR_BOOL,.immediate=1};
         if (!source_request_poll(ctx, node) || !source_recipe_record(ctx, empty, &entry->absent)) return false;
     }
     uint32_t join = body->block_count;
@@ -258,6 +260,20 @@ static bool source_json_stage_optional(SourceContext *ctx, AstNode *node, Source
 
 static bool source_json_finish_record(SourceContext *, AstNode *, const SourceJsonPendingRecord *, SourceValue *);
 
+static bool source_json_finish_child_default(SourceContext *ctx, AstNode *node, XrXirType type,
+    uint32_t field, SourceValue missing, SourceValue *slot) {
+    if (missing.type != XR_XIR_BOOL)
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON class field default lost its omission test");
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    uint32_t supplied = body->current_block.identity;
+    SourceValue fallback;
+    SourceGuard guard;
+    if (!source_guard_open(ctx, missing, false, &guard) ||
+        !source_hir_nominal_helper(ctx, node, type, field, &fallback, NULL)) return false;
+    uint32_t omitted = body->current_block.identity;
+    return source_guard_close(ctx, &guard) && source_json_decode_phi(ctx, supplied, *slot, omitted, fallback, slot);
+}
+
 static bool source_json_finish_fields(SourceContext *ctx, AstNode *node,
     const SourceJsonPendingRecord *record, SourceValue *output) {
     for (uint32_t f = 0; f < record->count; ++f) {
@@ -270,9 +286,13 @@ static bool source_json_finish_fields(SourceContext *ctx, AstNode *node,
                 .type=xr_xir_nullable_element(&ctx->types, slot->type),.args={slot->id}}, slot)) return false;
     }
     for (uint32_t f = 0; record->defaults && f < record->count; ++f) {
-        if (!source_request_poll(ctx, node) ||
-            (record->defaults[f] && !source_json_decode_default_member(ctx, node, record->type, f, &record->fields[f])))
-            return false;
+        if (!source_request_poll(ctx, node)) return false;
+        if (!record->defaults[f]) continue;
+        const SourceJsonPendingRecord *child = record->children[f];
+        SourceValue *slot = &record->fields[f];
+        if (child) {
+            if (!source_json_finish_child_default(ctx, node, record->type, f, child->missing, slot)) return false;
+        } else if (!source_json_decode_default_member(ctx, node, record->type, f, slot)) return false;
     }
     if (record->class_plan)
         return source_json_decode_class_call(ctx, node, *record->class_plan, record->fields, record->count, output);

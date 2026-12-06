@@ -181,7 +181,7 @@ static bool source_json_parse_field(SourceContext *ctx, AstNode *node, const Sou
 
 static bool source_json_parse_defaulted_field(SourceContext *ctx, AstNode *node,
     const SourceJsonRecordDecoder *decoder, const SourceJsonRecordInput *record,
-    const SourceJsonFieldDecoder *field, SourceValue token, SourceValue *value) {
+    const SourceJsonFieldDecoder *field, SourceValue token, SourceValue *value, SourceJsonPendingRecord **deferred) {
     SourceValue marker, missing, defaulted, provided;
     if (decoder->indexed) {
         if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &marker) ||
@@ -192,24 +192,48 @@ static bool source_json_parse_defaulted_field(SourceContext *ctx, AstNode *node,
             .args={token.id,marker.id}}, &missing)) return false;
 
     SourceFunction *body = &ctx->bodies[ctx->function];
+    if (deferred && field->type != field->payload && source_json_find_class(decoder->classes, field->payload)) {
+        /* The scanner preserves an omitted key for default selection. Normalize it
+         * only for the nullable payload reader, which skips a JSON null. */
+        if (!decoder->indexed) {
+            SourceValue null_token;
+            SourceGuard guard;
+            if (!source_string_literal(ctx, node, "null", 4, &null_token)) return false;
+            uint32_t omitted = body->current_block.identity;
+            if (!source_guard_open(ctx, missing, true, &guard)) return false;
+            uint32_t supplied = body->current_block.identity;
+            if (!source_guard_close(ctx, &guard) ||
+                !source_json_decode_phi(ctx, omitted, null_token, supplied, token, &token)) return false;
+        }
+        if (!source_json_parse_field(ctx, node, decoder, field, token, record->depth - 1, value, deferred))
+            return false;
+        (*deferred)->missing = missing;
+        return true;
+    }
+
+    XrXirType staged = field->type;
+    if (deferred && !source_nullable_type(ctx, field->type, &staged)) return false;
     uint32_t branch = body->count, default_start = body->block_count;
     if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_BRANCH,.type=XR_XIR_UNIT,
-            .args={missing.id},.targets={default_start,0}}, NULL) || !begin_block(ctx) ||
-        !source_hir_nominal_helper(ctx, node, record->type, field->index, &defaulted, NULL)) return false;
+            .args={missing.id},.targets={default_start,0}}, NULL) || !begin_block(ctx)) return false;
+    if (deferred) {
+        if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_NONE,.type=staged}, &defaulted))
+            return false;
+    } else if (!source_hir_nominal_helper(ctx, node, record->type, field->index, &defaulted, NULL)) return false;
     uint32_t default_block = body->current_block.identity, default_jump = body->count;
     if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT}, NULL)) return false;
     uint32_t provided_start = body->block_count;
     if (!begin_block(ctx) || !source_json_parse_field(ctx, node, decoder, field, token, record->depth - 1, &provided, NULL))
         return false;
+    if (deferred && !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=staged,
+            .args={provided.id}}, &provided)) return false;
     uint32_t provided_block = body->current_block.identity, provided_jump = body->count, join = body->block_count;
     if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT}, NULL) || !begin_block(ctx))
         return false;
     body->recipes[branch].instruction.targets[1] = provided_start;
     body->recipes[default_jump].instruction.targets[0] = join;
     body->recipes[provided_jump].instruction.targets[0] = join;
-    SourceValue inputs[] = {{.type=XR_XIR_UNIT,.id=default_block},defaulted,
-        {.type=XR_XIR_UNIT,.id=provided_block},provided};
-    return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_PHI,.type=field->type}, inputs, 4, value);
+    return source_json_decode_phi(ctx, default_block, defaulted, provided_block, provided, value);
 }
 
 static bool source_json_scan_fields(SourceContext *ctx, AstNode *node, const SourceJsonRecordDecoder *decoder,
@@ -245,6 +269,8 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
     if (!source_hir_nominal_shape(ctx, node, type, &shape, &info)) return false;
     XrHirNominalDefaults defaults = source_hir_nominal_defaults(ctx, info.declaration);
     if (ctx->diagnostic.status != XR_XIR_OK) return false;
+    if (defaults.count != info.count || (info.count && !defaults.fields))
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record lost its field defaults");
     SourceValue *fields = info.count ? source_alloc(ctx, info.count, sizeof(*fields)) : NULL;
     XrHirCollectionEntry *entries = info.count ? source_alloc(ctx, info.count, sizeof(*entries)) : NULL;
     SourceJsonFieldDecoder *members = info.count ? source_alloc(ctx, info.count, sizeof(*members)) : NULL;
@@ -257,7 +283,7 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
         if (!source_request_poll(ctx, node) || !source_hir_nominal_field(ctx, node, shape, i, &field)) return false;
         XrXirType payload = field.type;
         if (xr_xir_type_is_nullable(&ctx->types, field.type)) payload = xr_xir_nullable_element(&ctx->types, field.type);
-        bool has_default = i < defaults.count && defaults.fields && defaults.fields[i];
+        bool has_default = defaults.fields[i] != 0;
         members[i] = (SourceJsonFieldDecoder){field.type,payload,UINT32_MAX,i,has_default};
         if (!xr_xir_type_is_struct(&ctx->types, payload) && !xr_xir_type_is_class(&ctx->types, payload) &&
             !source_json_record_field_reader(ctx, node, decoder, payload, &members[i].reader)) return false;
@@ -290,10 +316,12 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
             !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=i}, &index) ||
             !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=token_type,
                 .args={tokens.id,index.id}}, &token)) return false;
+        SourceJsonPendingRecord **child = children ? &children[i] : NULL;
         if (members[i].has_default) {
-            if (!source_json_parse_defaulted_field(ctx, node, decoder, input, &members[i], token, &fields[i])) return false;
+            if (!source_json_parse_defaulted_field(ctx, node, decoder, input, &members[i], token, &fields[i], child))
+                return false;
         } else if (!source_json_parse_field(ctx, node, decoder, &members[i], token, input->depth - 1, &fields[i],
-                       children ? &children[i] : NULL))
+                       child))
             return false;
     }
     if (input->rest) {
@@ -308,7 +336,7 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
         SourceJsonPendingRecord *record = source_alloc(ctx, 1, sizeof(*record));
         if (!record) return false;
         *record = (SourceJsonPendingRecord){.type=type,.count=info.count,.fields=fields,.children=children,
-            .class_plan=class_plan};
+            .class_plan=class_plan,.defaults=defaults.fields};
         *input->deferred = record;
         return true;
     }
