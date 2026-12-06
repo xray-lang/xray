@@ -711,6 +711,7 @@ def run_cold_json_encoding(args, work):
         ("public_typed_array_encode", "public-json-typed-array-encode-cold"),
         ("public_tuple_encode", "public-json-tuple-encode-cold"),
         ("public_rune_encode", "public-json-rune-encode-cold"),
+        ("public_union_encode", "public-json-union-encode-cold"),
     ):
         fixture = fixtures / f"{fixture_stem}.xr"
         consumer = namespace / fixture.name
@@ -798,6 +799,7 @@ def run_json_warm_write_controls(args, work):
     run_public_json_document(args, work / "public-json-typed-array-encode", "public_typed_array_encode")
     run_public_json_document(args, work / "public-json-tuple-encode", "public_tuple_encode")
     run_public_json_document(args, work / "public-json-rune-encode", "public_rune_encode")
+    run_public_json_document(args, work / "public-json-union-encode", "public_union_encode")
     run_json_rune_range(args, work / "public-json-rune-range")
     run_public_json_document(args, work / "public-json-path-edit", "public_path_edit")
     run_public_json_document(args, work / "public-json-array-path-edit", "public_array_path_edit")

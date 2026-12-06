@@ -135,12 +135,55 @@ static bool source_json_encode_record(SourceContext *ctx, AstNode *site, SourceV
         source_collection_construct(ctx, site, &literal, object, operands, 2 * count, ordinal, result);
 }
 
+static bool source_json_encode_union(SourceContext *ctx, AstNode *site, SourceValue input,
+    unsigned budget, SourceValue *output) {
+    const XrXirTypeNode *shape = xr_xir_type_node(&ctx->types, input.type);
+    uint32_t count = shape->parameter_count;
+    if (!xr_xir_data_union_shape(&ctx->types, input.type) || count > UINT16_MAX / 2)
+        return source_fail(ctx, site, XR_XIR_BAD_TYPE, "JSON encoding requires a bounded data union");
+    SourceValue *arms = source_alloc(ctx, (size_t)count * 2, sizeof(*arms));
+    uint32_t *jumps = source_alloc(ctx, count, sizeof(*jumps));
+    if (!arms || !jumps) return false;
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!source_request_poll(ctx, site)) return false;
+        XrXirType member = xr_xir_type_node(&ctx->types, input.type)->parameters[i].type;
+        uint32_t branch = UINT32_MAX;
+        if (i + 1 < count) {
+            SourceValue matches;
+            if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_DATA_UNION_IS,.type=XR_XIR_BOOL,
+                    .args={input.id},.immediate=member}, &matches)) return false;
+            branch = body->count;
+            if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_BRANCH,.type=XR_XIR_UNIT,
+                    .args={matches.id},.targets={body->block_count,0}}, NULL) || !begin_block(ctx)) return false;
+        }
+        SourceValue payload;
+        if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_DATA_UNION_GET,.type=member,
+                .args={input.id}}, &payload) || !source_json_encode_payload(ctx, site, budget - 1, &payload)) return false;
+        arms[2 * i] = (SourceValue){.type=XR_XIR_UNIT,.id=body->current_block.identity};
+        arms[2 * i + 1] = payload;
+        jumps[i] = body->count;
+        if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT}, NULL)) return false;
+        if (branch != UINT32_MAX) {
+            body->recipes[branch].instruction.targets[1] = body->block_count;
+            if (!begin_block(ctx)) return false;
+        }
+    }
+    uint32_t join = body->block_count;
+    if (!begin_block(ctx)) return false;
+    for (uint32_t i = 0; i < count; ++i) body->recipes[jumps[i]].instruction.targets[0] = join;
+    return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_PHI,.type=XR_XIR_JSON_VALUE}, arms, count * 2, output);
+}
+
 static bool source_json_encode_payload(SourceContext *ctx, AstNode *site, unsigned budget, SourceValue *input) {
     if (!budget)
         return source_fail(ctx, site, XR_XIR_BUDGET, "JSON encoding schema depth exhausted");
     if (xr_xir_type_is_nullable(&ctx->types, input->type))
         return source_json_encode_optional(ctx, site, *input, budget, input);
-    if (xr_xir_type_is_struct(&ctx->types, input->type) &&
+    const XrXirTypeNode *shape = xr_xir_type_node(&ctx->types, input->type);
+    if (shape && shape->kind == XR_XIR_TYPE_DATA_UNION)
+        return source_json_encode_union(ctx, site, *input, budget, input);
+    if ((xr_xir_type_is_struct(&ctx->types, input->type) || xr_xir_type_is_class(&ctx->types, input->type)) &&
         !source_json_encode_record(ctx, site, *input, budget, input)) return false;
     if (xr_xir_type_is_array(&ctx->types, input->type) &&
         xr_xir_array_element(&ctx->types, input->type) != XR_XIR_JSON_VALUE &&
@@ -151,7 +194,5 @@ static bool source_json_encode_payload(SourceContext *ctx, AstNode *site, unsign
 }
 
 static bool source_json_encoding_operand(SourceContext *ctx, AstNode *site, SourceValue *input) {
-    if (xr_xir_type_is_class(&ctx->types, input->type) &&
-        !source_json_encode_record(ctx, site, *input, 128, input)) return false;
     return source_json_encode_payload(ctx, site, 128, input);
 }
