@@ -1531,7 +1531,10 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_BOOL,XR_XIR_BOOL,{0},{0},
             matches ? 1 : 0,{0}},value);
     }
-    SourceDirectRequest direct={target->index,{0},NULL,result_context,false,NULL};
+    const bool encoding = node->type == AST_CALL_EXPR && ctx->json_encode_module &&
+        ctx->identities[target->index].module + 1 == ctx->json_encode_module &&
+        source_json_member(ctx, node->as.call_expr.callee, "stringify");
+    SourceDirectRequest direct={.function=target->index,.expected_result=result_context,.json_encoding=encoding};
     SourceDirectArguments prepared={0};
     if (!source_direct_arguments(ctx,node,&direct,&prepared)) return false;
     XrXirOp kind=(ctx->identities[target->index].promises & XR_XIR_FUNCTION_GENERATOR) ?
@@ -1568,11 +1571,38 @@ static bool source_json_parse_argument(SourceContext *ctx, AstNode *node, Source
     return true;
 }
 
+static SourceName *source_json_encoder(SourceContext *ctx, AstNode *member) {
+    SourceName *error = source_json_nominal(ctx, "JSON", "EncodeError");
+    SourceName *writer = source_json_declaration(ctx, ctx->json_encode_module, "jsonWriteDocument");
+    if (error && writer && writer->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, writer)) {
+        uint32_t index = writer->index;
+        const XrXirFunction *function = &ctx->functions[index];
+        if (function->parameter_count == 2 && function->parameters[0] == XR_XIR_JSON_VALUE &&
+            function->parameters[1] == XR_XIR_I64 && function->result == XR_XIR_STRING &&
+            function->error_type == error->type && !function->consume_parameter_count &&
+            !function->escaping_parameter_count && !ctx->generics[index].parameter_count) {
+            const XrXirDefaultBinding *value = NULL, *indent = NULL;
+            if (!source_default_binding_get(ctx, member, index, 0, &value) ||
+                !source_default_binding_get(ctx, member, index, 1, &indent)) return NULL;
+            XrHirSignatureInput signature = {.family=XR_HIR_CALL_FUNCTION,.function=index,.count=2};
+            XrHirCallDeclarationNames names = {0};
+            XrXirStatus status = source_hir_call_names(ctx, &signature, &names);
+            if (status == XR_XIR_OK && !value && indent && names.count == 2 && names.parameters &&
+                names.parameters[0].length == 5 && names.parameters[1].length == 6 &&
+                source_span_same(ctx, member, names.parameters[0].bytes, "value", 5) &&
+                source_span_same(ctx, member, names.parameters[1].bytes, "indent", 6)) return writer;
+        }
+    }
+    source_fail(ctx, member, XR_XIR_BAD_STRUCTURE, "JSON.stringify requires its exported document encoder");
+    return NULL;
+}
+
 static SourceName *source_json_callable(SourceContext *ctx, AstNode *member) {
     if (!member || member->type!=AST_MEMBER_ACCESS) return NULL;
     const MemberAccessNode *access=&member->as.member_access;
     if (!access->object || access->object->type!=AST_VARIABLE ||
         !source_text_same(ctx, member, access->object->as.variable.name, "JSON")) return NULL;
+    if (source_json_member(ctx, member, "stringify")) return source_json_encoder(ctx, member);
     if (source_text_same(ctx, member, access->name, "parse")) {
         if (!source_json_namespace_available(ctx)) return NULL;
         SourceName *target = source_json_declaration(ctx, ctx->json_parse_module, "jsonParseScalarDocument");
@@ -1626,7 +1656,8 @@ static bool source_json_value_call(SourceContext *ctx, AstNode *node, SourceValu
     }
     AstNode *argument = call->arguments[0];
     SourceValue input;
-    if (!source_plan_expression(ctx, argument, parameter, &input)) return false;
+    if ((!parameter.present && !source_json_encoding_hint(ctx, argument, &parameter)) ||
+        !source_plan_expression(ctx, argument, parameter, &input)) return false;
     XrHirConversion conversion;
     const SourceExpectedType result = {.present = true, .type = XR_XIR_JSON_VALUE};
     const char *reason = NULL;
@@ -1974,7 +2005,8 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
     if (target && target->kind == SOURCE_FUNCTION && !selected.method)
         return source_function_call(ctx,node,binding,target,result_context,value);
     if (target && target->kind == SOURCE_FUNCTION) {
-        SourceDirectRequest direct = {target->index,selected.method ? selected.substitution : (SourceSubstitution){0},NULL,result_context,false,NULL};
+        SourceDirectRequest direct = {.function=target->index,.expected_result=result_context,
+            .prefix=selected.method ? selected.substitution : (SourceSubstitution){0}};
         SourceDirectArguments prepared = {0};
         if (!source_direct_arguments(ctx,node,&direct,&prepared)) return false;
         XrXirOp kind=(ctx->identities[target->index].promises & XR_XIR_FUNCTION_GENERATOR) ?

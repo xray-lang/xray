@@ -19,6 +19,7 @@ typedef struct SourceDirectRequest {
     bool fixed_generic_values;
     /* The place syntax of a ref receiver, NULL for a value receiver. */
     AstNode *reference_receiver;
+    bool json_encoding;
 } SourceDirectRequest;
 typedef struct SourceDirectArguments {
     SourceSubstitution substitution;
@@ -36,6 +37,15 @@ static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
     *output = (SourceDirectArguments){0};
     SourceCallSyntax syntax;if (!source_call_syntax(ctx,node,&syntax)) return false;
     syntax.reference_receiver=request->reference_receiver;
+    SourceExpectedType json_input = {0};
+    if (request->json_encoding && syntax.type_arg_count) {
+        if (syntax.type_arg_count != 1 || !syntax.type_args[0])
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.stringify expects one explicit type argument");
+        json_input.present = true;
+        if (!source_type(ctx, syntax.type_args[0], &json_input.type)) return false;
+        syntax.type_arg_count = 0;
+        syntax.type_args = NULL;
+    }
     const SourceCallSyntax *call=&syntax;
     uint32_t index = request->function, offset = request->receiver ? 1 : 0;
     XrXirFunction function = ctx->functions[index];
@@ -69,7 +79,8 @@ static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
     SourceSubstitution substitution = {types,count};
     SourceCallPlan plan = {.family=SOURCE_CALL_FUNCTION,.prefix=request->prefix,.substitution=substitution,.function_parameters=function.parameters,.requirement_parameters=NULL,
         .result=function.result,.expected_result=request->expected_result,.values=values,.parameter_offset=offset,.value_offset=offset,.parameter_kinds=ctx->generics[index].parameter_kinds,.argument_contexts=NULL,
-        .fixed_arguments=request->fixed_generic_values};
+        .fixed_arguments=request->fixed_generic_values, .json_encoding=request->json_encoding,
+        .json_input=json_input};
     plan.declaration.function=index;
     if(identity->promises&XR_XIR_FUNCTION_REST) {
         plan.rest_count=function.parameter_count;plan.rest_array=UINT32_MAX;

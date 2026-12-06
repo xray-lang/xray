@@ -856,8 +856,9 @@ fn _serverResponseFor(value: JSON.Value, keepAlive: bool) -> string {
     if (kind == "int" || kind == "float" || kind == "bool") {
         return responseText(200, string(value), "text/plain; charset=utf-8", null, keepAlive)!
     }
-    return responseText(200, JSON.stringify(value), "application/json; charset=utf-8", null,
-                        keepAlive)!
+    const body = try? JSON.stringify(value)
+    if (body == null) { return _serverStatusResponse(500, "Internal Server Error", false) }
+    return responseText(200, body!, "application/json; charset=utf-8", null, keepAlive)!
 }
 
 fn _serverResponseHead(response: HttpResponse, keepAlive: bool) -> string? {

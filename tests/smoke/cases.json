@@ -406,7 +406,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:859:30: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/http/http.xr:939:0: error: value has no admitted builtin display"
       }
     },
     {
@@ -438,7 +438,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/log/log.xr:78:12: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/log/log.xr:78:17: error: E0330: throwing call requires try or a try body"
       }
     },
     {
@@ -954,7 +954,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:859:30: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/http/http.xr:939:0: error: value has no admitted builtin display"
       }
     },
     {
@@ -986,7 +986,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/log/log.xr:78:12: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/log/log.xr:78:17: error: E0330: throwing call requires try or a try body"
       }
     },
     {

@@ -345,7 +345,7 @@ def main() -> None:
                      "owned_string_aggregate", "recursive_container", "class_field_recursive",
                      "map_reads", "map_state_and_call", "map_state_edits", "map_snapshots", "map_records",
                      "invoke_owned_record", "invoke_dynamic_result", "decode_exact", "recursive_array_append",
-                     "invoke_owned_input", "borrow_register_pressure"):
+                     "invoke_owned_input", "borrow_register_pressure", "public_dynamic_stringify"):
             source = json_fixtures / (name + ".xr")
             json_cases.append((source, source.with_suffix(".out")))
         state = fixtures / "json_state" / "module_state.xr"
