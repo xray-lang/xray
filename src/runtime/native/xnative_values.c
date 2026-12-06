@@ -13,6 +13,7 @@
 #include "base/xmax_align.h"
 #include "xnative_task.h"
 #include "xnative_values.h"
+#include "xnative_json_host.h"
 #include "xnative_value_image.h"
 #include "xray_native_values.h"
 #include "xray_native_channel.h"
@@ -292,27 +293,33 @@ static void native_image_free(struct XrtNativeValues *values, NativeEnvironmentI
     xrt_managed_metadata_free(values->billing,image,sizeof(*image));
     if (code.context) code.drop(code.context);
 }
+static XrtManagedStatus native_image_create(struct XrtNativeValues *values, const XrtValueImage *source,
+    XrtManagedLease code, uint32_t json_type, const XrtValuePlan *json_plan, NativeEnvironmentImage **output) {
+    void *memory = NULL;
+    XrtManagedStatus status = xrt_managed_metadata_allocate(values->billing, sizeof(NativeEnvironmentImage), &memory);
+    if (status != XRT_MANAGED_OK) return status;
+    NativeEnvironmentImage *image = memory;
+    *image = (NativeEnvironmentImage){.source=source,.code=code};
+    /* Keep the original raw image alive even when none of its plans leases it. */
+    bool retained = code.context && code.retain(code.context);
+    if (code.context && !retained) status = XRT_MANAGED_REFCOUNT;
+    else if (json_plan)
+        status = xrt_value_image_bind_owned_json(values->billing, source, code, json_type, json_plan, &image->plans);
+    else status = xrt_value_image_bind(values->billing, source, code, &image->plans);
+    if (status != XRT_MANAGED_OK) {
+        xrt_managed_metadata_free(values->billing, image, sizeof(*image));
+        if (retained) code.drop(code.context);
+    } else *output = image;
+    return status;
+}
 static XrtManagedStatus native_image_plans(struct XrtNativeValues *values,
     const XrtValueImage *source, XrtManagedLease code, const XrtValueImagePlans **output) {
     if (!source || (code.context ? !code.retain || !code.drop : code.retain || code.drop)) return XRT_MANAGED_ARGUMENT;
     NativeEnvironmentImage *head = atomic_load_explicit(&values->images, memory_order_acquire);
     NativeEnvironmentImage *image = find_environment_image(head, source, code);
     if (!image) {
-        void *memory = NULL;
-        XrtManagedStatus status = xrt_managed_metadata_allocate(values->billing,sizeof(*image),&memory);
+        XrtManagedStatus status = native_image_create(values, source, code, 0, NULL, &image);
         if (status != XRT_MANAGED_OK) return status;
-        image = memory;
-        *image = (NativeEnvironmentImage){.source=source,.code=code};
-        /* A Cell-only image need not leave any Code lease in its plans. Keep
-         * the cache's raw identity alive independently until this node retires. */
-        bool retained = code.context && code.retain(code.context);
-        status = code.context && !retained ? XRT_MANAGED_REFCOUNT :
-            xrt_value_image_bind(values->billing,source,code,&image->plans);
-        if (status != XRT_MANAGED_OK) {
-            xrt_managed_metadata_free(values->billing,image,sizeof(*image));
-            if (retained) code.drop(code.context);
-            return status;
-        }
         /* A checked caller can continue after preparation fails, and runners
          * can bind one image at once: publish only complete entries, and keep
          * the first one published. */
@@ -827,6 +834,52 @@ XRAY_API const void *xrt_native_class_field(const XrtManagedHeader *owner, const
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
     return bytes;
 }
+XR_FUNC XrtManagedStatus xrt_class_atomic_bool_release_clear(const XrtManagedHeader *owner,
+    const XrtValuePlan *plan, uint32_t nested, uint32_t field, uint32_t source) {
+    if (!owner || !plan) return XRT_MANAGED_ARGUMENT;
+    const void *location = NULL;
+    const XrtValuePlan *selected = NULL;
+    if (nested) {
+        XrtManagedStatus status = xrt_class_field_borrow(owner, plan, nested - 1, &selected, &location);
+        XrtValuePlanSpec shape;
+        if (status != XRT_MANAGED_OK) return status;
+        if (xrt_value_plan_view(selected, &shape) != XRT_MANAGED_OK || shape.kind != XRT_VALUE_CLASS ||
+            shape.class_storage || shape.size != sizeof(owner)) return XRT_MANAGED_ARGUMENT;
+        memcpy(&owner, location, sizeof(owner));
+        plan = selected;
+        selected = NULL;
+        location = NULL;
+    }
+    XrtManagedStatus status = xrt_class_field_borrow(owner, plan, field, &selected, &location);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtValuePlanSpec shape;
+    if (xrt_value_plan_view(selected, &shape) != XRT_MANAGED_OK || shape.kind != XRT_VALUE_ATOMIC_BOOL ||
+        shape.size != sizeof(XrtManagedHeader *)) return XRT_MANAGED_ARGUMENT;
+    XrtManagedHeader *cell = NULL;
+    memcpy(&cell, location, sizeof(cell));
+    if (!xrt_native_atomic_matches(cell, XRT_VALUE_ATOMIC_BOOL)) return XRT_MANAGED_ARGUMENT;
+    xrt_native_atomic_bool_store(cell, false, XR_ORDER_RELEASE, source);
+    return XRT_MANAGED_OK;
+}
+XRAY_API void xrt_native_cleanup_class_bool_clear(const XrtManagedHeader *owner, const XrtValueImage *image,
+    uint32_t type, uint32_t nested, uint32_t field, uint32_t source) {
+    XrtValueRoot *root = xrt_value_root_active();
+    XrtBoundClass binding = {0};
+    XrtManagedStatus status = XRT_MANAGED_ARGUMENT;
+    if (native_values_accepts_work(root) && root->managed) {
+        struct XrtNativeValues *values = root->managed;
+        if (values->state && values->state_image == image)
+            status = xrt_module_state_class(values->state, type, &binding);
+        else {
+            NativeEnvironmentImage *head = atomic_load_explicit(&values->images, memory_order_acquire);
+            const NativeEnvironmentImage *bound = find_environment_image(head, image, (XrtManagedLease){0});
+            if (bound) status = xrt_value_image_class(bound->plans, type, &binding);
+        }
+    }
+    if (status == XRT_MANAGED_OK)
+        status = xrt_class_atomic_bool_release_clear(owner, binding.plan, nested, field, source);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
 /* A Class-identity union has no stored tag. The live instance header keeps its
  * immutable per-class Ops, which is the nominal identity of its dynamic class.
  * The test walks UP from that dynamic class: it succeeds when the target class
@@ -866,6 +919,140 @@ static XrtManagedStatus native_value_plan(const XrtValueImage *image, uint32_t t
     const XrtValueImagePlans *plans = NULL;
     status = native_image_plans(values, image, (XrtManagedLease){0}, &plans);
     return status == XRT_MANAGED_OK ? xrt_value_image_get(plans, type, plan) : status;
+}
+
+struct XrtNativeJsonHostValue {
+    _Alignas(uint64_t) const XrtValueImage *image;
+    XrtValuePlan *plan;
+    uint32_t type;
+};
+
+XR_FUNCDEF void xrt_native_json_host_drop(XrtNativeJsonHostValue **owned) {
+    if (!owned || !*owned) return;
+    XrtNativeJsonHostValue *value = *owned;
+    *owned = NULL;
+    if (value->plan) {
+        xrt_value_drop(value->plan, value + 1);
+        xrt_value_plan_drop(value->plan);
+    }
+    xr_free(value);
+}
+
+static bool native_json_host_matches(const XrtNativeJsonHostValue *value,
+    const XrtValueImage *image, uint32_t type) {
+    return value && value->plan && value->image == image && value->type == type &&
+        xrt_value_json_input_valid(value->plan, value + 1);
+}
+
+typedef struct NativeJsonHostRoot {
+    XrtNativeJsonHostValue *result;
+    XrtNativeJsonHostProduce produce;
+} NativeJsonHostRoot;
+
+static void native_json_host_root(void *context) {
+    NativeJsonHostRoot *call = context;
+    XrtNativeJsonHostValue *result = call->result;
+    const XrtValueImageType *row = &result->image->types[result->type - 1];
+    const XrtValuePlan *plan = NULL;
+    XrtManagedStatus status = native_value_plan(result->image, result->type, &plan);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);
+    xrt_execution_guard_json_result(&result->plan, result + 1);
+    if (!xrt_value_plan_retain((XrtValuePlan *)plan))
+        xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, 0);
+    result->plan = (XrtValuePlan *)plan;
+    const XrtManagedValueHome homes[] = {{0, row->size, plan}, {row->size, row->size, plan}};
+    const XrtManagedFrameSpec spec = {.payload_size=2 * row->size, .payload_alignment=row->alignment,
+        .value_homes=homes, .value_home_count=2, .value_drop=xrt_value_home_drop};
+    XrtManagedRoot *root = xrt_native_managed_root(0);
+    XrtManagedFrame *frame = NULL;
+    void *payload = NULL;
+    status = xrt_managed_frame_enter_payload(root, &spec, &frame, &payload);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);
+    const XrtNativeJsonHostLanding landing = {frame, payload, (uint8_t *)payload + row->size};
+    call->produce(&landing);
+    status = xrt_value_move_empty(plan, payload, result + 1);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_frame_leave(root, frame);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);
+}
+
+static XrtExecutionStatus native_json_host_run(const XrtSourceMap *sources, XrtValueRoot *root,
+    XrtExecutionFailure *failure, XrtSynchronousRoot entry, void *context) {
+    XrtLocationOwner *locations = NULL;
+    XrtLocationStatus located = xrt_locations_create(sources->locations, sources->count, &locations);
+    if (located == XRT_LOCATION_INVALID) return XRT_EXECUTION_INVALID;
+    if (located != XRT_LOCATION_OK) {
+        *failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
+            .detail.value={.status=located == XRT_LOCATION_LIMIT ? XR_XIR_VALUE_LIMIT : XR_XIR_VALUE_OOM}};
+        return XRT_EXECUTION_FAILURE;
+    }
+    XrtExecutionStatus status = xrt_run_embedded_owned(locations, failure, entry, context, root);
+    xrt_locations_release(locations);
+    return status;
+}
+
+XR_FUNCDEF XrtExecutionStatus xrt_native_json_host_take(const XrtSourceMap *sources, const XrtValueImage *image,
+    uint32_t type, XrtNativeJsonHostProduce produce, XrtValueRoot *root, XrtExecutionFailure *failure,
+    XrtNativeJsonHostValue **empty) {
+    if (!sources || !image || !image->types || !type || type > image->type_count || !produce ||
+        !root || !failure || failure->kind || !empty || *empty ||
+        image->types[type - 1].variant_count != XR_XIR_JSON_ARM_COUNT ||
+        !xrt_value_image_json_scalar_shape(image, type - 1))
+        return XRT_EXECUTION_INVALID;
+    const XrtValueImageType *row = &image->types[type - 1];
+    if (row->size > SIZE_MAX / 2 || row->size > SIZE_MAX - sizeof(XrtNativeJsonHostValue) ||
+        row->alignment > _Alignof(XrtNativeJsonHostValue))
+        return XRT_EXECUTION_INVALID;
+    XrtNativeJsonHostValue *value = xr_calloc(1, sizeof(*value) + row->size);
+    if (!value) {
+        *failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE, .detail.value={.status=XR_XIR_VALUE_OOM}};
+        return XRT_EXECUTION_FAILURE;
+    }
+    value->image = image;
+    value->type = type;
+    NativeJsonHostRoot call = {value, produce};
+    XrtExecutionStatus status = native_json_host_run(sources, root, failure, native_json_host_root, &call);
+    if (status == XRT_EXECUTION_COMPLETED) *empty = value;
+    else xrt_native_json_host_drop(&value);
+    return status;
+}
+
+typedef struct NativeJsonHostRead {
+    const XrtNativeJsonHostValue *value;
+    XrtNativeJsonHostRead read;
+    int64_t result;
+} NativeJsonHostRead;
+
+static void native_json_host_read(void *context) {
+    NativeJsonHostRead *call = context;
+    struct XrtNativeValues *values = native_values(0);
+    /* This is the first use of the image in a fresh root. All ordinary JSON
+     * operations then find this entry without a second plan identity. */
+    if (values->state || atomic_load_explicit(&values->images, memory_order_acquire))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);
+    const XrtNativeJsonHostValue *value = call->value;
+    NativeEnvironmentImage *image = NULL;
+    XrtManagedStatus status = native_image_create(values, value->image, (XrtManagedLease){0},
+        value->type, value->plan, &image);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);
+    NativeEnvironmentImage *empty = NULL;
+    if (!atomic_compare_exchange_strong_explicit(&values->images, &empty, image,
+        memory_order_release, memory_order_relaxed)) {
+        native_image_free(values, image);
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);
+    }
+    call->result = call->read(value + 1);
+}
+
+XR_FUNCDEF XrtExecutionStatus xrt_native_json_host_receive(const XrtSourceMap *sources,
+    const XrtValueImage *image, uint32_t type, XrtNativeJsonHostRead read,
+    XrtValueRoot *root, XrtExecutionFailure *failure, const XrtNativeJsonHostValue *value, int64_t *output) {
+    if (!sources || !read || !root || !failure || failure->kind || !output ||
+        !native_json_host_matches(value, image, type))
+        return XRT_EXECUTION_INVALID;
+    NativeJsonHostRead call = {value, read, 0};
+    XrtExecutionStatus status = native_json_host_run(sources, root, failure, native_json_host_read, &call);
+    if (status == XRT_EXECUTION_COMPLETED) *output = call.result;
+    return status;
 }
 static const XrtTaskResult *native_observed_panic(const XrtManagedHeader *owner, uint32_t source) {
     const XrtTaskResult *result = xrt_task_failure_snapshot_borrow(owner);
@@ -965,14 +1152,40 @@ XRAY_API void xrt_native_class_array_field_replace(const XrtNativeClassField *fi
     XrtManagedStatus status=xrt_class_array_field_replace(&access,incoming);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
+static XrtManagedStatus native_class_array_edit(XrtValueRoot *owner, const XrtNativeClassField *field,
+    XrtClassFieldAccess *access, const XrtBackingTypes **types) {
+    if (!owner || !field) return XRT_MANAGED_ARGUMENT;
+    struct XrtNativeValues *values = NULL;
+    XrtBoundClass binding = {0};
+    XrtManagedStatus status = native_values_prepare_root(owner, &values);
+    if (status == XRT_MANAGED_OK) status = native_class_lookup(values, field->image, field->type, &binding);
+    if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(owner, types);
+    if (status == XRT_MANAGED_OK) *access = (XrtClassFieldAccess){field->instance, binding.plan, field->field};
+    return status;
+}
+static XrtManagedStatus native_class_array_push(XrtValueRoot *owner, const XrtNativeClassField *field,
+    XrtManagedFrame *frame, size_t workspace, int64_t item) {
+    XrtClassFieldAccess access = {0};
+    const XrtBackingTypes *types = NULL;
+    XrtManagedStatus status = native_class_array_edit(owner, field, &access, &types);
+    return status == XRT_MANAGED_OK ? xrt_class_array_field_push(&access, frame, workspace, types, item) : status;
+}
+XRAY_API XrtManagedStatus xrt_native_class_array_field_shift_i64_checked(const XrtNativeClassField *field,
+    XrtManagedFrame *frame, size_t workspace, XrtArrayI64Shift *output, uint32_t source) {
+    XrtClassFieldAccess access = {0};
+    const XrtBackingTypes *types = NULL;
+    XrtManagedStatus status = native_class_array_edit(native_frame_execution(frame), field, &access, &types);
+    return status == XRT_MANAGED_OK ? xrt_class_array_field_shift_i64(&access, frame, workspace, types, output, source)
+        : status;
+}
+XRAY_API XrtManagedStatus xrt_native_class_array_field_push_checked(const XrtNativeClassField *field,
+    XrtManagedFrame *frame, size_t workspace, int64_t item) {
+    return native_class_array_push(native_frame_execution(frame), field, frame, workspace, item);
+}
 XRAY_API void xrt_native_class_array_field_push(const XrtNativeClassField *field,
     XrtManagedFrame *frame, size_t workspace, int64_t item, uint32_t source) {
-    XrtClassFieldAccess access=native_class_field(field,source);
-    const XrtBackingTypes *types = NULL;
-    XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source),&types);
-    if (status == XRT_MANAGED_OK)
-        status = xrt_class_array_field_push(&access,frame,workspace,types,item);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+    XrtManagedStatus status = native_class_array_push(xrt_value_root_current(source), field, frame, workspace, item);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 XRAY_API void xrt_native_class_array_field_repeat_bytes(const XrtNativeClassField *field,
     XrtManagedFrame *frame, size_t workspace, int64_t distance, int64_t count, uint32_t source) {
@@ -1069,7 +1282,16 @@ XRAY_API XrtFunction xrt_native_environment_create(XrtManagedFrame *frame, size_
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source_id);
     struct XrtNativeValues *values = native_values(source_id);
     const XrtValuePlan *plan = NULL;
-    XrtManagedStatus status = native_capture_plan(values,input->image,input->state,input->code,input->type,&plan);
+    const XrtModuleState *state = input->state;
+    /* The JSON backing and its capture Env must use the same plan instance.
+     * A generated function can capture that backing without a State formal. */
+    if (!state && values->state && values->state_image == input->image && input->image &&
+        !input->code.context && !input->code.retain && !input->code.drop &&
+        input->type <= input->image->type_count && input->image->types &&
+        input->image->types[input->type - 1].kind == XRT_VALUE_ENVIRONMENT &&
+        input->image->types[input->type - 1].dynamic_owners)
+        state = values->state;
+    XrtManagedStatus status = native_capture_plan(values,input->image,state,input->code,input->type,&plan);
     XrtValuePlanSpec shape = {0};
     if (status == XRT_MANAGED_OK) status = xrt_value_plan_view(plan,&shape);
     if (status == XRT_MANAGED_OK && shape.kind != XRT_VALUE_ENVIRONMENT) status = XRT_MANAGED_ARGUMENT;

@@ -374,6 +374,9 @@ typedef struct XrLirInstructionView {
     XrLirSource source;
 } XrLirInstructionView;
 
+/* This verified helper is a complete nonallocating lexical cleanup. */
+XR_FUNC bool xr_lir_class_bool_cleanup(const XrLirModule *, uint32_t function, XrLirInstructionView *);
+
 static inline bool xr_lir_task_timeout(XrLirOp op) {
     return op == XR_LIR_TASK_TIMEOUT_UNIT || op == XR_LIR_TASK_TIMEOUT_I64 || op == XR_LIR_TASK_TIMEOUT_ERROR;
 }
@@ -382,7 +385,8 @@ static inline bool xr_lir_checked_channel(XrLirOp op) {
     return op == XR_LIR_CHECKED_CHANNEL_NEW || op == XR_LIR_CHECKED_CHANNEL_FIELD;
 }
 static inline bool xr_lir_checked_managed(XrLirOp op) {
-    return xr_lir_checked_channel(op) || op == XR_LIR_CHECKED_TASK_AGGREGATE;
+    return xr_lir_checked_channel(op) || op == XR_LIR_CHECKED_TASK_AGGREGATE ||
+        op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64;
 }
 static inline bool xr_lir_channel_wait_guard(XrLirOp op) {
     return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_RECV_DISCARD_GUARD;
@@ -398,7 +402,8 @@ static inline bool xr_lir_typed_invoke(XrLirOp op) {
 static inline uint32_t xr_lir_edge_parameter_offset(const XrLirInstructionView *term,
     uint32_t edge) {
     return (term->op == XR_LIR_TASK_AWAIT && (edge || term->type != XR_LIR_UNIT)) ||
-        (term->op == XR_LIR_SCOPE_JOIN && edge) || term->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || xr_lir_checked_managed(term->op) || term->op == XR_LIR_CHECKED_EMPTY_ARRAY ||
+        (term->op == XR_LIR_SCOPE_JOIN && edge) || term->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED ||
+        (xr_lir_checked_managed(term->op) && (edge || term->type != XR_LIR_UNIT)) || term->op == XR_LIR_CHECKED_EMPTY_ARRAY ||
         (xr_lir_typed_invoke(term->op) && (edge || term->type != XR_LIR_UNIT));
 }
 

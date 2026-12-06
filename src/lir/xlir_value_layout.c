@@ -274,9 +274,12 @@ static XrLirValueLayoutStatus environment_spec(const XrLirModule *module, const 
         XrtValuePlanSpec child;
         if (xrt_value_plan_view(dependency(set,target->parameter_types[p]),&child) != XRT_MANAGED_OK)
             return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+        const bool json = xrt_value_plan_json_capture(&child);
         if (child.kind != XRT_VALUE_BOOL && child.kind != XRT_VALUE_I64 && child.kind != XRT_VALUE_U8 &&
             child.kind != XRT_VALUE_U64 && child.kind != XRT_VALUE_F64 && child.kind != XRT_VALUE_FUNCTION &&
-            child.kind != XRT_VALUE_MAP_STRING_I64 && child.kind != XRT_VALUE_CELL) return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
+            child.kind != XRT_VALUE_MAP_STRING_I64 && child.kind != XRT_VALUE_CELL && !json)
+            return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
+        spec->dynamic_owners |= json;
         if (child.alignment > spec->alignment) spec->alignment = child.alignment;
         if (!align_size(&spec->size,child.alignment) || !extent_add(&spec->size,child.size,1) ||
             !extent_add(&spec->owned_count,child.owned_count,1)) return XR_LIR_VALUE_LAYOUT_OVERFLOW;

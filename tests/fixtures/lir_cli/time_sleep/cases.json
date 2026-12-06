@@ -1,6 +1,10 @@
 {
   "guarded_scalar_return": {"exit": 0, "stdout": "-16\n-22\n9223372036854775806\n9\n10\n11\n12\n", "stderr": ""},
   "guarded_callback": {"exit": 0, "stdout": "9223372036854775809\n9223372036854775807\n", "stderr": ""},
+  "class_receiver": {"exit": 0, "stdout": "71\ntrue\nfalse\n", "stderr": ""},
+  "class_tuple_return": {"exit": 0, "stdout": "-9223372036854775808\nfalse\nnull\ntrue\n9223372036854775807\nfalse\n-9223372036854775808\nfalse\nnull\ntrue\n9223372036854775807\nfalse\n54\nfalse\nnull\ntrue\n", "stderr": ""},
+  "class_tuple_cancel": {"exit": 0, "stdout": "3\n71\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}},
+  "class_receiver_cancel": {"exit": 0, "stdout": "true\n3\nfalse\n", "stderr": "", "set_env": {"XRAY_WORKERS": "1"}},
   "ordinary_worker_resume": {"exit": 0, "stdout": "value 42\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}},
   "recursive_scalar": {"exit": 0, "stdout": "21\n55\n-1\n", "stderr": "", "c_count": {"xrl_fresh": 3}},
   "recursive_range": {"exit": 0, "stdout": "13\n13\n102\n102\n102\n13\n95\n-4\n200\n201\n201\n3\n", "stderr": "", "c_count": {"xrl_recursive_range": 4}},

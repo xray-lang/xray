@@ -12,6 +12,7 @@
  */
 #include "xnative_array_ops.h"
 #include "xnative_string_backing.h"
+#include "xray_native_task.h"
 #include "base/xchecks.h"
 #include "os/os_random.h"
 #include "shared/xr_byte_compare_core.h"
@@ -286,6 +287,57 @@ XR_FUNCDEF XrtManagedStatus xrt_array_held_update_place(XrtPlace binding, XrtBac
     if (!binding.frame || binding.external || kind == XRT_BACKING_ARRAY_STRING) return XRT_MANAGED_ARGUMENT;
     return array_update_place(binding, kind, frame, temporary, types, update, true);
 }
+typedef struct ArrayShiftI64 {
+    const XrtArrayBacking *source;
+    XrtArrayI64Shift result;
+} ArrayShiftI64;
+static XrtManagedStatus array_shift_read(XrtManagedHeader *value, void *context) {
+    if (!xrt_backing_array_matches(value, XRT_BACKING_ARRAY_I64)) return XRT_MANAGED_ARGUMENT;
+    const XrtArrayBacking *array = (const XrtArrayBacking *)value;
+    if (array->length > array->capacity || array->capacity > (SIZE_MAX - sizeof(*array)) / sizeof(int64_t) ||
+        array->length > (size_t)INT64_MAX) return XRT_MANAGED_ARGUMENT;
+    ArrayShiftI64 *shift = context;
+    shift->source = array;
+    shift->result.present = array->length != 0;
+    if (shift->result.present) memcpy(&shift->result.value, array->elements, sizeof(int64_t));
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_array_shift_i64_place(XrtPlace place, XrtManagedFrame *frame, size_t workspace,
+    const XrtBackingTypes *types, XrtArrayI64Shift *output, uint32_t source) {
+    if (!types || !types->arrays[XRT_BACKING_ARRAY_I64] || !output) return XRT_MANAGED_ARGUMENT;
+    XrtPlaceReplacement replacement = {0};
+    XrtManagedStatus status = xrt_place_replacement_begin(place, frame, workspace, &replacement);
+    if (status != XRT_MANAGED_OK) return status;
+    ArrayShiftI64 shift = {0};
+    status = xrt_managed_slot_reserved_apply(&replacement, array_shift_read, &shift);
+    if (status == XRT_MANAGED_OK) shift.result.cancelled = xrt_native_task_begin_cancel_unwind(source);
+    if (status == XRT_MANAGED_OK && shift.result.present && !shift.result.cancelled) {
+        XrtManagedHeader *payload = NULL;
+        size_t remaining = shift.source->length - 1;
+        size_t bytes = sizeof(XrtArrayBacking) + shift.source->capacity * sizeof(int64_t);
+        status = xrt_managed_slot_reserved_prepare_scalar_tail(&replacement, types->arrays[XRT_BACKING_ARRAY_I64],
+            bytes, &payload);
+        if (status == XRT_MANAGED_OK) {
+            XrtArrayBacking *tail = (XrtArrayBacking *)payload;
+            memcpy(tail->elements, shift.source->elements + sizeof(int64_t), remaining * sizeof(int64_t));
+            tail->length = remaining;
+            status = xrt_managed_slot_reserved_commit(&replacement);
+        }
+        if (status == XRT_MANAGED_OK) {
+            /* Latch cancellation without unwinding either reserved domain. The
+             * verified failure edge runs the caller's cleanup after retirement. */
+            shift.result.cancelled = xrt_native_task_begin_cancel_unwind(source);
+            if (!shift.result.cancelled) status = xrt_place_replacement_publish(&replacement);
+        }
+    }
+    XR_CHECK(xrt_place_replacement_end(&replacement) == XRT_MANAGED_OK,
+        "shift releases the same field and staging domains after retirement");
+    if (status == XRT_MANAGED_OK)
+        *output = shift.result.cancelled ? (XrtArrayI64Shift){.cancelled=true} : shift.result;
+    return status;
+}
+
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_get(const XrtArrayBacking *array,
     XrtBackingArrayKind kind, int64_t index, XrtArrayItem *output) {
     if (kind == XRT_BACKING_ARRAY_RUNE) {

@@ -17,6 +17,7 @@
 #include "xray_native_function.h"
 #include "xray_native_value_image.h"
 #include "xray_native_map.h"
+#include "xray_native_array.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -46,6 +47,10 @@ XRAY_API void xrt_native_class_create(XrtManagedFrame *, size_t slot,
     const XrtValueImage *, uint32_t type, const void *row, uint32_t source_id);
 XRAY_API const void *xrt_native_class_field(const XrtManagedHeader *, const XrtValueImage *,
     uint32_t type, uint32_t field, uint32_t source_id);
+/* Uses the already-bound image and live receiver. A nonzero nested field
+ * is one-based. The Atomic field is always zero-based. */
+XRAY_API void xrt_native_cleanup_class_bool_clear(const XrtManagedHeader *, const XrtValueImage *,
+    uint32_t type, uint32_t nested, uint32_t field, uint32_t source_id);
 /* Tests one live class handle against the nominal identity named by `type` and
  * its Class ancestors. Identity is the header's immutable per-class Ops, not a
  * compiler type id or a stored tag byte. */
@@ -75,6 +80,10 @@ XRAY_API void xrt_native_class_array_field_push(const XrtNativeClassField *,
     XrtManagedFrame *, size_t workspace, int64_t item, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_repeat_bytes(const XrtNativeClassField *,
     XrtManagedFrame *, size_t workspace, int64_t distance, int64_t count, uint32_t source);
+XRAY_API XrtManagedStatus xrt_native_class_array_field_shift_i64_checked(const XrtNativeClassField *,
+    XrtManagedFrame *, size_t workspace, XrtArrayI64Shift *, uint32_t source);
+XRAY_API XrtManagedStatus xrt_native_class_array_field_push_checked(const XrtNativeClassField *,
+    XrtManagedFrame *, size_t workspace, int64_t item);
 XRAY_API void xrt_native_class_array_field_push_string(const XrtNativeClassField *,
     XrtManagedFrame *, size_t workspace, const XrtStringBacking *item, uint32_t source_id);
 XRAY_API void xrt_native_class_array_field_push_row(const XrtNativeClassField *,

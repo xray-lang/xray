@@ -33,6 +33,8 @@ XR_FUNC XrtManagedStatus xrt_class_array_field_push(const XrtClassFieldAccess *,
     XrtManagedFrame *, size_t workspace, const XrtBackingTypes *, int64_t item);
 XR_FUNC XrtManagedStatus xrt_class_array_field_repeat_bytes(const XrtClassFieldAccess *,
     XrtManagedFrame *, size_t workspace, const XrtBackingTypes *, int64_t distance, int64_t count);
+XR_FUNC XrtManagedStatus xrt_class_array_field_shift_i64(const XrtClassFieldAccess *,
+    XrtManagedFrame *, size_t workspace, const XrtBackingTypes *, XrtArrayI64Shift *, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_class_array_field_push_string(const XrtClassFieldAccess *,
     XrtManagedFrame *, size_t workspace, const XrtBackingTypes *, const XrtStringBacking *item);
 XR_FUNC XrtManagedStatus xrt_class_array_field_push_row(const XrtClassFieldAccess *,

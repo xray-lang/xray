@@ -57,6 +57,16 @@ typedef struct XrtArrayUpdate {
     int64_t index;
     XrtArrayItem item;
 } XrtArrayUpdate;
+/* The checked shift failure edge reserves this value for cancellation. */
+#define XRT_ARRAY_I64_SHIFT_CANCELLED UINT64_MAX
+
+/* The value is independent of the old backing. A cancelled operation has not
+ * published a field or result. A nonzero managed status leaves this untouched. */
+typedef struct XrtArrayI64Shift {
+    int64_t value;
+    bool present, cancelled;
+} XrtArrayI64Shift;
+
 typedef struct XrtArrayInput {
     XrtBackingArrayKind kind;
     const void *values;

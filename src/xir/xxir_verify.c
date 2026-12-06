@@ -1039,6 +1039,12 @@ static XrXirStatus array_uses(const Graph *graph, const XrXirFunction *function,
     if (status != XR_XIR_OK) return status;
     if (op->op == XR_XIR_ARRAY_GET && op->type != element) return XR_XIR_BAD_TYPE;
     if (op->op == XR_XIR_ARRAY_RESERVE && op->type != array) return XR_XIR_BAD_TYPE;
+    if (op->op == XR_XIR_CLASS_ARRAY_SHIFT) {
+        if (!xr_xir_type_is_nullable(types, op->type) || xr_xir_nullable_element(types, op->type) != element ||
+            xr_xir_place_kind(function, op->args[0]) != XR_XIR_PLACE_FIELD) return XR_XIR_BAD_TYPE;
+        const XrXirInstruction *field = &function->instructions[op->args[0] - function->parameter_count];
+        if (xr_xir_place_kind(function, field->args[0]) != XR_XIR_PLACE_OBJECT) return XR_XIR_BAD_TYPE;
+    }
     uint32_t count = operand_count(function, op, context->module);
 
     for (uint32_t a = 0; a < count; ++a) {
@@ -1261,7 +1267,7 @@ static XrXirStatus graph_specialized_uses(const Graph *graph,const XrXirFunction
     if (op->op==XR_XIR_BYTE_ARRAY_APPEND || op->op==XR_XIR_BYTE_ARRAY_REPEAT)
         return byte_array_uses(graph,function,context,i);
     if ((op->op >= XR_XIR_CELL_PLACE && op->op <= XR_XIR_ARRAY_LEN) || op->op == XR_XIR_ARRAY_REPEAT ||
-        (op->op >= XR_XIR_ARRAY_CAPACITY && op->op <= XR_XIR_ARRAY_RESERVE)) {
+        op->op == XR_XIR_CLASS_ARRAY_SHIFT || (op->op >= XR_XIR_ARRAY_CAPACITY && op->op <= XR_XIR_ARRAY_RESERVE)) {
         XrXirStatus status = array_uses(graph, function, context, i);
         if (status != XR_XIR_OK) return status;
         return XR_XIR_OK;

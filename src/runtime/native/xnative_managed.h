@@ -156,6 +156,10 @@ XR_FUNC void xrt_managed_immortal_release(XrtManagedHeader *const *, size_t coun
  * from *slot is replaced with an ordinary copy, in place. Runs on the
  * execution's last thread, after every other task has finished. */
 XR_FUNC XrtManagedStatus xrt_managed_thaw(XrtManagedHeader **slot);
+/* Thaw on the last execution thread and publish the resulting graph to an
+ * independent owner. The same walk visits already-shared containing objects
+ * whose newly copied descendants also need publication. */
+XR_FUNC XrtManagedStatus xrt_managed_thaw_shared(XrtManagedHeader **slot);
 
 /* Prepare a private replacement whose scalar tail is written before its
  * logical length is published. Only the fixed prefix is initialized here.

@@ -7,7 +7,7 @@
 import time
 
 class _SpinLock {
-    private _held: Atomic<bool>
+    private const _held: Atomic<bool>
 
     init() { this._held = Atomic<bool>(false) }
 
@@ -133,7 +133,7 @@ export class EventCount {
 }
 
 export class WorkQueue<T> {
-    private _lock: _SpinLock
+    private const _lock: _SpinLock
     private _items: Array<T>
     private _shards: i64
     private _closed: Atomic<bool>
@@ -188,7 +188,7 @@ export fn pushRange(queue: WorkQueue<i64>, start: i64, count: i64, shardStart: i
 }
 
 export class ResultGroup {
-    private _lock: _SpinLock
+    private const _lock: _SpinLock
     private _batchSize: i64
     private _sum: i64
     private _count: i64

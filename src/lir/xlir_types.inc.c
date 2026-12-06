@@ -1008,6 +1008,24 @@ XR_FUNC XrLirStatus xr_lir_local_map_binding_type(XrLirModule *m, XrLirType map,
         NULL, (LirNominalType){0}, NULL, output);
 }
 
+static XrLirType lir_class_cleanup_field(const XrLirModule *m, XrLirType type, uint32_t index) {
+    XrLirType payload;
+    const XrLirRecordField *fields;
+    uint32_t count;
+    return xr_lir_class_payload(m, type, &payload) && !xr_lir_class_storage(m, type) &&
+        xr_lir_aggregate_fields(m, payload, &fields, &count) == XR_LIR_OK &&
+        index < count && (fields[index].flags & XR_LIR_RECORD_PRIVATE) &&
+        !(fields[index].flags & XR_LIR_RECORD_MUTABLE) ? fields[index].type : XR_LIR_TYPE_INVALID;
+}
+
+XR_FUNC bool xr_lir_class_bool_clear_shape(const XrLirModule *m, XrLirType receiver, uint64_t path) {
+    /* The cleanup borrows each constructor-installed handle without a
+     * replacement guard, so both fields must be immutable. */
+    uint32_t nested = (uint32_t)(path >> 32);
+    if (nested) receiver = lir_class_cleanup_field(m, receiver, nested - 1);
+    return lir_class_cleanup_field(m, receiver, (uint32_t)path) == XR_LIR_ATOMIC_BOOL;
+}
+
 XR_FUNC bool xr_lir_block_owner_type(const XrLirModule *m, XrLirType type) {
     return xr_lir_channel_endpoint(type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
         xr_lir_iterator_handle(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_value_type(m, type) ||

@@ -49,6 +49,10 @@ XR_FUNC XrtManagedStatus xrt_array_held_update_place(XrtPlace, XrtBackingArrayKi
 
 XR_FUNC XrtManagedStatus xrt_array_backing_repeat_bytes_create(XrtManagedFrame *, size_t,
     const XrtBackingTypes *, const XrtManagedHeader *, int64_t distance, int64_t count);
+/* Reads the head and stages its tail under one Place reservation. Neither the
+ * field nor the result is published if allocation or cancellation wins. */
+XR_FUNC XrtManagedStatus xrt_array_shift_i64_place(XrtPlace, XrtManagedFrame *, size_t workspace,
+    const XrtBackingTypes *, XrtArrayI64Shift *, uint32_t source);
 
 /* Scalar results are copied. A String result is only a synchronous borrow of
  * its source tail owner; an independent binding must retain it explicitly.

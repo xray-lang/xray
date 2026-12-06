@@ -2486,29 +2486,33 @@ static void frame_string_cells(void) {
             cell=frame_string_cell(m,entry);
             OK(xr_lir_function_parameter(m,f,0,&condition));
         }
-        if(attack==6) {
-            XrLirValue text,new_cell={0};
-            XrLirInstruction read={.op=XR_LIR_CELL_READ,.type=XR_LIR_STRING,.operands=&cell,.operand_count=1};
-            OK(xr_lir_emit_value(m,yes,&read,&text));
-            XrLirInstruction create={.op=XR_LIR_CELL_NEW,.type=XR_LIR_STRING_CELL,.operands=&text,.operand_count=1};
-            CHECK(xr_lir_emit_value(m,yes,&create,&new_cell)!=XR_LIR_OK && !new_cell.id);
-            xr_lir_module_destroy(m);continue;
-        }
         if (attack==3) frame_cell_drop(m,entry,cell);
         XrLirInstruction branch={.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operands=&condition,.operand_count=1,
             .edges={{yes,NULL,0},{no,NULL,0}},.edge_count=2};
         OK(xr_lir_set_terminator(m,entry,&branch));
         for (unsigned arm=0; arm<2; ++arm) {
             XrLirBlock block=arm?no:yes;
-            if (attack!=6 || !arm) frame_cell_read(m,block,cell);
+            frame_cell_read(m,block,cell);
+            if (attack == 6 && !arm) {
+                XrLirValue text, late_cell;
+                XrLirInstruction read = {.op=XR_LIR_CELL_READ,.type=XR_LIR_STRING,.operands=&cell,.operand_count=1};
+                OK(xr_lir_emit_value(m,block,&read,&text));
+                XrLirInstruction create = {.op=XR_LIR_CELL_NEW,.type=XR_LIR_STRING_CELL,.operands=&text,.operand_count=1};
+                OK(xr_lir_emit_value(m,block,&create,&late_cell));
+                XrLirInstruction drop = {.op=XR_LIR_STRING_DROP,.type=XR_LIR_UNIT,.operands=&text,.operand_count=1};
+                OK(xr_lir_emit_effect(m,block,&drop));
+                frame_cell_read(m,block,late_cell);
+                frame_cell_drop(m,block,late_cell);
+            }
             if (!(attack==1 && arm)) frame_cell_drop(m,block,cell);
             if (attack==2 && !arm) frame_cell_drop(m,block,cell);
             if (attack==4 && !arm) frame_cell_read(m,block,cell);
             if (attack==7 && !arm) test_branch(m,block,entry,NULL,0);
             else test_return(m,block,test_constant(m,block,XR_LIR_I64,arm));
         }
-        CHECK(xr_lir_verify(m,NULL)==(attack?XR_LIR_VERIFY_ERROR:XR_LIR_OK));
-        if (!attack) {
+        bool valid = attack == 0 || attack == 6;
+        CHECK(xr_lir_verify(m,NULL)==(valid?XR_LIR_OK:XR_LIR_VERIFY_ERROR));
+        if (valid) {
             OK(xr_lir_module_finish(m,NULL));
             XrLirModule *copy=NULL;OK(xr_lir_rebuild(m,&copy));OK(xr_lir_verify(copy,NULL));xr_lir_module_destroy(copy);
         }

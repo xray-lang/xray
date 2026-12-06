@@ -572,6 +572,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
             if ((!rbc_lir_scalar(v->parameter_types[p]) || v->parameter_types[p] == XR_LIR_U32) &&
                 v->parameter_types[p] != XR_LIR_I64_CELL &&
                 v->parameter_types[p] != XR_LIR_MAP_STRING_I64 &&
+                !xr_lir_json_scalar_type(input, v->parameter_types[p]) &&
                 !rbc_lir_captured_cell(input, v->parameter_types[p]) && !rbc_lir_callable_type(input, v->parameter_types[p])) {
                 rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
                     "captured payload has no frame bytecode carrier", (XrLirSource){0});
@@ -641,7 +642,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_CLASS_NEW || i->op == XR_LIR_CLASS_FIELD || i->op == XR_LIR_CLASS_SCALAR_WRITE ||
         i->op == XR_LIR_CLASS_STRING_WRITE || i->op == XR_LIR_CLASS_ARRAY_WRITE ||
         i->op == XR_LIR_CLASS_ARRAY_PUSH || i->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES ||
-        i->op == XR_LIR_CLASS_ARRAY_SET ||
+        i->op == XR_LIR_CLASS_ARRAY_SET || i->op == XR_LIR_CLEANUP_CLASS_BOOL_CLEAR ||
         i->op == XR_LIR_VALUE_RETAIN || i->op == XR_LIR_VALUE_DROP ||
         i->op == XR_LIR_CLASS_ADOPT || i->op == XR_LIR_CLASS_IS ||
         i->op == XR_LIR_SUM_NEW || i->op == XR_LIR_SUM_TAG || i->op == XR_LIR_SUM_GET || i->op == XR_LIR_SUM_TAKE ||
@@ -741,7 +742,8 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
             if ((!rbc_lir_scalar(callee.parameter_types[p]) || callee.parameter_types[p] == XR_LIR_U32) &&
                 !rbc_lir_captured_cell(input,callee.parameter_types[p]) &&
                 !rbc_lir_callable_type(input,callee.parameter_types[p]) &&
-                !(i->bits == XR_LIR_CLOSURE_OWNED && callee.parameter_types[p] == XR_LIR_MAP_STRING_I64) &&
+                !(i->bits == XR_LIR_CLOSURE_OWNED && (callee.parameter_types[p] == XR_LIR_MAP_STRING_I64 ||
+                    xr_lir_json_scalar_type(input, callee.parameter_types[p]))) &&
                 (i->bits != XR_LIR_CLOSURE_FRAME || callee.parameter_types[p] != XR_LIR_I64_CELL)) return false;
         return true;
     }
@@ -2225,8 +2227,9 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         c->captures = xr_malloc((size_t)target.capture_count * sizeof(*c->captures));
         if (!c->captures) return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot own capture descriptors");
         for (uint32_t p = 0; p < target.capture_count; ++p)
-            if (rbc_lir_captured_cell(c->input,c->view.parameter_types[p]) && !c->homes)
-                return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Cell capture has no common receiving home");
+            if (!c->homes && (rbc_lir_captured_cell(c->input,c->view.parameter_types[p]) ||
+                    xr_lir_json_scalar_type(c->input,c->view.parameter_types[p])))
+                return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"owned capture has no common receiving home");
         for (uint32_t p = 0; p < target.capture_count; ++p)
             c->captures[p] = c->view.parameter_types[p] == XR_LIR_I64_CELL ?
                 (XrRbcCallableValue){XR_RBC_CALLABLE_BINDING, XR_POD_I64} :
@@ -2238,6 +2241,8 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
                     c->literals->program->physical_callables[c->view.parameter_types[p] - XR_LIR_TYPE_COUNT]} :
                 c->view.parameter_types[p] == XR_LIR_MAP_STRING_I64 ?
                 (XrRbcCallableValue){XR_RBC_CALLABLE_REFERENCE, XR_RBC_MAP_STRING_I64} :
+                xr_lir_json_scalar_type(c->input, c->view.parameter_types[p]) ?
+                (XrRbcCallableValue){XR_RBC_CALLABLE_HOME, c->homes->values[c->view.parameters[p]].type} :
                 (XrRbcCallableValue){XR_RBC_CALLABLE_SCALAR, lir_pod_scalar(c->view.parameter_types[p])};
     }
     c->argument_scratch = UINT32_MAX;
@@ -2911,7 +2916,14 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
     bool inline_array_result = root.result == XR_LIR_ARRAY &&
         xr_lir_array_result_view(input, entry, &root_array) == XR_LIR_OK &&
         xr_lir_inline_array_ordinal(input, root_array.element);
-    if (inline_array_result || (rbc_lir_inline_type(input,root.result) && xr_lir_boxed_type(input,root.result)) ||
+    const XrLirRecordField *json_fields = NULL;
+    const XrLirSumVariant *json_variants = NULL;
+    uint32_t field_count = 0, variant_count = 0;
+    bool json_result = xr_lir_json_scalar_type(input, root.result) &&
+        xr_lir_sum_variants(input, root.result, &json_fields, &field_count, &json_variants, &variant_count) &&
+        variant_count == XR_XIR_JSON_ARM_COUNT;
+    if (inline_array_result || (!json_result && rbc_lir_inline_type(input,root.result) &&
+        xr_lir_boxed_type(input,root.result)) ||
         rbc_lir_slice_type(input,root.result))
         return rbc_lir_error(d,XR_RBC_COMPILE_UNSUPPORTED,"inline value results require an internal typed caller",(XrLirSource){0});
     uint32_t *ids = xr_malloc(all * sizeof(*ids));

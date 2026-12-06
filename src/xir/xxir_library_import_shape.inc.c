@@ -156,7 +156,7 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     case XR_XIR_ARRAY_NEW:
     case XR_XIR_ARRAY_GET:
     case XR_XIR_ARRAY_SET:
-    case XR_XIR_ARRAY_PUSH:
+    case XR_XIR_CLASS_ARRAY_SHIFT: case XR_XIR_ARRAY_PUSH:
     case XR_XIR_ARRAY_LEN:
     case XR_XIR_ARRAY_REPEAT:
     case XR_XIR_ARRAY_CAPACITY:

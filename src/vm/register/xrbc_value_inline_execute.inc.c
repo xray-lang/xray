@@ -160,11 +160,12 @@ static XrtManagedStatus rbc_value_sum_widen(const XrRbcModule *module,XrRbcStack
     return rbc_value_sum_store(module,stack,activation,access.result,type,snapshot);
 }
 static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcStack *stack,
-    RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
+    RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source,bool *cancelled) {
     bool class_new=access.operation==XR_RBC_VALUE_CLASS_NEW, class_field=access.operation==XR_RBC_VALUE_CLASS_FIELD;
     bool class_push=access.operation==XR_RBC_VALUE_CLASS_ARRAY_PUSH, class_write=access.operation==XR_RBC_VALUE_CLASS_ARRAY_WRITE;
     bool class_repeat=access.operation==XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES;
     bool class_set = access.operation == XR_RBC_VALUE_CLASS_ARRAY_SET;
+    bool shift = access.operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64;
     bool scalar_write=access.operation==XR_RBC_VALUE_CLASS_SCALAR_WRITE;
     bool string_write=access.operation==XR_RBC_VALUE_CLASS_STRING_WRITE;
     bool create=class_new || access.operation==XR_RBC_VALUE_RECORD_NEW ||
@@ -278,7 +279,7 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             (RbcValueOrigin){activation,access.result},snapshot);
     }
     XrtBoundClass binding={0};
-    if (class_new || class_field || class_push || class_repeat || class_set || class_write || scalar_write || string_write) {
+    if (class_new || class_field || class_push || class_repeat || class_set || class_write || scalar_write || string_write || shift) {
         XrtManagedStatus status=rbc_value_plan_set(module,stack);
         if (status==XRT_MANAGED_OK) status=stack->layout ? xrt_module_layout_class(stack->layout,home->type,&binding) :
             xrt_value_image_class(rbc_value_plan_owner(stack)->plans,home->type,&binding);
@@ -289,6 +290,31 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             status=rbc_value_borrow_header(rbc_value_origin(activation,access.source),home,&instance);
             if (status!=XRT_MANAGED_OK) return status;
             const XrtClassFieldAccess field_access={(XrtManagedHeader *)instance,binding.plan,access.index};
+            if (shift) {
+                const XrLirHomeWorkspace *workspace = &activation->code->homes->workspaces[access.window - 1];
+                const XrLirValueHome *result = rbc_value_home(activation->code, access.result);
+                const XrtValueImageType *option = &activation->image->types[result->type - 1];
+                RbcValuePayload output;
+                status = rbc_value_payload(module, stack, (RbcValueOrigin){activation, access.result}, &output);
+                if (status != XRT_MANAGED_OK) return status;
+                if (!cancelled || !output.address || output.lanes || output.size != option->size ||
+                    option->nullable_tag >= output.size || option->nullable_payload > output.size ||
+                    sizeof(int64_t) > output.size - option->nullable_payload) return XRT_MANAGED_ARGUMENT;
+                const XrtBackingTypes *types = NULL;
+                status = xrt_native_values_backings(xrt_value_root_current(source), &types);
+                if (status != XRT_MANAGED_OK) return status;
+                XrtArrayI64Shift taken = {0};
+                status = xrt_class_array_field_shift_i64(&field_access, activation->frame,
+                    workspace->first_owner, types, &taken, source);
+                if (status != XRT_MANAGED_OK) return status;
+                *cancelled = taken.cancelled;
+                if (!taken.cancelled) {
+                    memset(output.address, 0, output.size);
+                    output.address[option->nullable_tag] = taken.present;
+                    memcpy(output.address + option->nullable_payload, &taken.value, sizeof(taken.value));
+                }
+                return XRT_MANAGED_OK;
+            }
             if (class_push || class_repeat || class_set) {
                 const XrLirHomeWorkspace *workspace=&activation->code->homes->workspaces[access.window-1];
                 XrtValueImageSlot field=activation->image->slots[type->first_field+access.index];

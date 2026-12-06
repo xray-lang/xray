@@ -141,6 +141,9 @@ XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned);
  * into. Once every task has finished, the runner replaces each immortal
  * object of this execution reachable from it with an ordinary copy. */
 XR_FUNC void xrt_execution_guard_input(struct XrtManagedHeader **owned);
+struct XrtValuePlan;
+/* A successful exact JSON landing fills the retained plan and its bytes. */
+XR_FUNC void xrt_execution_guard_json_result(struct XrtValuePlan **plan, void *value);
 XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot, void *context, XrtExecutionFailure *failure);
 /* Bind the worker's managed values for one dispatch turn. On return or panic
  * the previous binding is restored and the worker keeps its values for resume. */

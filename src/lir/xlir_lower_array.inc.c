@@ -90,7 +90,8 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
         return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &update));
     }
     bool whole = op->op == XR_XIR_CLASS_SET;
-    if (!whole && op->op != XR_XIR_PLACE_READ && op->op != XR_XIR_PLACE_WRITE && op->op != XR_XIR_ARRAY_PUSH) {
+    bool shift = op->op == XR_XIR_CLASS_ARRAY_SHIFT;
+    if (!whole && !shift && op->op != XR_XIR_PLACE_READ && op->op != XR_XIR_PLACE_WRITE && op->op != XR_XIR_ARRAY_PUSH) {
         *handled = false;
         return true;
     }
@@ -100,8 +101,11 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
     bool read = op->op == XR_XIR_PLACE_READ;
     const XrXirInstruction *field = whole ? op : lower_place_definition(f->source,op->args[0]);
     XrLirValue args[2];
+    bool checked = lower_cleanup_class_array_edit(c, f->source, f->source->blocks[b].frontier, op);
+    if (shift && !checked)
+        return lower_unsupported(c, "Class Array shift without its exact owning receiver and no-allocation cleanup");
     if (!lower_value(f,root ? root->args[0] : op->args[0],&args[0]) ||
-        (!read && !lower_value(f,op->args[1],&args[1]))) return false;
+        (!read && !shift && !lower_value(f,op->args[1],&args[1]))) return false;
     /* Bind the object root once. Resolve the current child only at the
      * consumer, after the Checked RHS and before the guarded leaf operation. */
     XrLirValue child = {0};
@@ -113,15 +117,27 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
     }
     XrLirOp operation = read ? XR_LIR_CLASS_FIELD : XR_LIR_CLASS_ARRAY_WRITE;
     if (op->op == XR_XIR_ARRAY_PUSH) operation = XR_LIR_CLASS_ARRAY_PUSH;
-    if (!read) {
+    if (!read && !shift) {
         XrLirType type = lower_value_type(f, args[1]);
         if ((whole && xr_lir_class_scalar_field_supported(c->module, type)) ||
             (op->op != XR_XIR_ARRAY_PUSH && xr_lir_json_map_element(c->module, type)))
             operation = XR_LIR_CLASS_SCALAR_WRITE;
         if (whole && xr_lir_class_string_field_supported(c->module, type)) operation = XR_LIR_CLASS_STRING_WRITE;
     }
-    XrLirInstruction lowered = {.op=operation,.type=read ? lower_type(c, field->type) : XR_LIR_UNIT,
-        .operands=args,.operand_count=read ? 1u : 2u,.bits=(uint64_t)field->immediate,.source=lower_source(c)};
+    XrLirInstruction lowered = {.op=operation,.type=read ? lower_type(c, field->type) : shift ? lower_type(c, op->type) : XR_LIR_UNIT,
+        .operands=args,.operand_count=read || shift ? 1u : 2u,.bits=(uint64_t)field->immediate,.source=lower_source(c)};
+    if (checked) {
+        if (child.id || f->local_tasks) return lower_unsupported(c, "guarded Class Array mutation with transient owners");
+        lowered.op = shift ? XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 : XR_LIR_CHECKED_CLASS_ARRAY_PUSH;
+        LowerGuardOwners owners = {.class_receiver=args[0].id};
+        bool ok = lower_build(c, xr_lir_function_parameter(c->module, f->function, 0, &args[0])) &&
+            lower_guard_owners(f, f->blocks[b], &owners) &&
+            lower_checked_managed(f, b, shift ? f->source->parameter_count + i : 0, lowered, &owners);
+        xr_free(owners.types);
+        xr_free(owners.values);
+        xr_free(owners.forward);
+        return ok;
+    }
     bool success = lower_build(c, read ? xr_lir_emit_value(c->module, f->blocks[b], &lowered,
         &f->values[f->source->parameter_count + i]) : xr_lir_emit_effect(c->module, f->blocks[b], &lowered));
     if (success && child.id) {

@@ -17,6 +17,16 @@
 #include "base/xchecks.h"
 #include <string.h>
 
+/* The host takes an exact sealed JSON result and retires that owner through
+ * this API. Preparation borrows a live token and retains it for the returned
+ * execution. The receiver is the code identity recorded while the Program
+ * was live. The taken result keeps that identity and its storage alive. */
+typedef struct XrRbcOwnedJson XrRbcOwnedJson;
+XR_FUNC bool xr_rbc_outcome_take_json(XrRbcOutcome *, XrRbcOwnedJson **empty);
+XR_FUNC void xr_rbc_owned_json_drop(XrRbcOwnedJson **owned);
+XR_FUNC XrRbcStatus xr_rbc_owned_json_prepare(XrRbcOwnedJson *, XrRbcCodeLease receiver,
+    uint32_t entry, XrRbcExecution **empty);
+
 /* Only functions with a guarded sleep reserve these trailing scalar spills.
  * A nested cleanup call has its own spill base and cannot overwrite a failure. */
 /* A task handle travels in a register as the address of its record. */

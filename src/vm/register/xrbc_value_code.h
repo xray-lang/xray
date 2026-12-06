@@ -141,7 +141,9 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES,
     XR_RBC_VALUE_NET_RESOLVE,
     XR_RBC_VALUE_UNICODE_PROPERTY_ID, XR_RBC_VALUE_UNICODE_HAS_PROPERTY,
-    XR_RBC_VALUE_CLASS_ARRAY_SET
+    XR_RBC_VALUE_CLASS_ARRAY_SET,
+    XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH, XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR,
+    XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {
@@ -202,6 +204,9 @@ typedef struct XrRbcValueAccess {
      * common checked receivers use index to name their producing access. */
     /* CHECKED_TASK_AGGREGATE uses first/source for the complete item span and
      * index for the aggregate role. count stays the selected-edge flag. */
+    /* CHECKED_CLASS_ARRAY_PUSH uses first for the item's SSA ID and its
+     * replacement workspace, in that order. SHIFT uses only the workspace.
+     * window is the status register for both operations. */
     uint32_t index, first, count, window;
 } XrRbcValueAccess;
 XR_STATIC_ASSERT(sizeof(XrRbcValueAccess)==32,"ordinary typed access rows occupy thirty-two bytes");
@@ -211,9 +216,13 @@ static inline bool rbc_value_checked_channel(XrRbcValueOperation operation) {
     return operation == XR_RBC_VALUE_CHECKED_CHANNEL_NEW || operation == XR_RBC_VALUE_CHECKED_CHANNEL_FIELD;
 }
 
+static inline bool rbc_value_checked_managed(XrRbcValueOperation operation) {
+    return operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY || rbc_value_checked_channel(operation) ||
+        operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE || operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH ||
+        operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64;
+}
 static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
-    return operation == XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED || operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY ||
-        rbc_value_checked_channel(operation) || operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE;
+    return operation == XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED || rbc_value_checked_managed(operation);
 }
 
 /* A read operand of an owner word, resolved once at emission: the payload
@@ -288,6 +297,18 @@ typedef struct XrRbcValueCode {
     const uint32_t *scope_values; /* Physical scope ordinal -> original SSA capability. */
     uint32_t scope_count;
 } XrRbcValueCode;
+
+static inline bool rbc_value_checked_class_edit(const XrRbcValueCode *code, XrRbcValueAccess access,
+    XrRbcValueAccess *edit) {
+    bool shift = access.operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64;
+    uint32_t workspace = shift ? 0u : 1u;
+    if (!code->arguments || access.first > code->argument_count || code->argument_count - access.first <= workspace)
+        return false;
+    *edit = (XrRbcValueAccess){.operation=shift ? access.operation : XR_RBC_VALUE_CLASS_ARRAY_PUSH,
+        .index=access.index,.source=access.source,.result=shift ? access.result : 0,
+        .other=shift ? 0 : code->arguments[access.first],.window=code->arguments[access.first + workspace]};
+    return true;
+}
 /* The one-based module literal index a borrowed String literal reads. */
 static inline uint32_t rbc_value_literal_index(const XrRbcValueCode *code, uint32_t value) {
     return code->literals && value && value <= code->value_count ? code->literals[value] : 0;

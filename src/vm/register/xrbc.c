@@ -23,6 +23,7 @@
 #include "base/xchecks.h"
 #include "shared/xr_atomic_order.h"
 #include "base/xmalloc.h"
+#include "base/xsigned_rc.h"
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_stack.h"
@@ -99,6 +100,30 @@ typedef struct {
     size_t spill_base;
     size_t aggregate_base;
 } XrRbcFrame;
+struct XrRbcOwnedJson {
+    _Atomic(int32_t) references;
+    _Alignas(uint64_t) XrRbcCodeLease code;
+    XrtValuePlan *plan;
+    uint32_t type;
+};
+/* The exact result's inline bytes follow the aligned owner allocation. */
+static void *rbc_owned_json_bytes(XrRbcOwnedJson *value) { return value + 1; }
+
+XR_FUNC void xr_rbc_owned_json_drop(XrRbcOwnedJson **owned) {
+    if (!owned || !*owned) return;
+    XrRbcOwnedJson *value = *owned;
+    *owned = NULL;
+    XrSignedRcRelease released = xr_signed_rc_release(&value->references);
+    XR_CHECK(released != XR_SIGNED_RC_INVALID, "a JSON host result has a real owner");
+    if (released != XR_SIGNED_RC_LAST) return;
+    if (value->plan) {
+        xrt_value_drop(value->plan, rbc_owned_json_bytes(value));
+        xrt_value_plan_drop(value->plan);
+    }
+    value->code.release(value->code.owner);
+    xr_free(value);
+}
+
 
 typedef struct {
     XrRbcExecution *task_owner;
@@ -143,6 +168,7 @@ typedef struct {
     const XrtModuleLayout *layout;
     XrtManagedHeader **value_result;
     XrtFunction *function_result;
+    XrRbcOwnedJson *json_result;
     const XrtFunction *entry_function;
     /* Borrowed only during execution; the pending outcome retains this owner.
      * Keeping it in cold state avoids a live dispatch register on scalar paths. */
@@ -171,6 +197,8 @@ struct XrRbcOutcome {
     size_t aggregate_type_count;
     uint8_t *aggregate_bytes;
     XrtFunction function;
+    XrRbcOwnedJson *json_result;
+    bool json_value_result;
     const XrtValueImage *inline_image;
     uint32_t inline_type;
     XrRbcCodeLease inline_code;
@@ -195,6 +223,7 @@ struct XrRbcExecution {
     XrtModuleState *task_state; /* Borrow from the owner of this invocation. */
     XrRbcCodeLease code_lease;
     XrtFunction owned_function;
+    XrRbcOwnedJson *json_input;
     bool consumed;
 };
 
@@ -1084,6 +1113,9 @@ typedef struct RbcPrepareRequest {
     size_t argument_count;
     XrtLocationOwner *locations;
     XrtFunction *owned_function;
+    XrRbcOwnedJson *json_input;
+    uint32_t json_capture_type;
+    const XrtValuePlan *json_capture_plan;
     XrtModuleLayout *shared_layout;
     XrtModuleState *shared_state;
     /* A task makes its literals in the registry of the execution that runs
@@ -1103,7 +1135,14 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     const XrRbcFunction *function = &module->functions[entry];
     if (function->cleanup_only) return XR_RBC_INVALID;
     bool owned=request->owned_function!=NULL;
+    const XrRbcOwnedJson *json_input = request->json_input;
     size_t captures=owned ? function->capture_count : 0;
+    size_t prefix = captures + (json_input ? 1u : 0u);
+    /* A State layout binds its own plans. Only an independent image can
+     * receive the retained JSON plan through this owned host-entry route. */
+    if (request->json_capture_type && ((!owned && !json_input) || module->state_spec)) return XR_RBC_INVALID;
+    if (json_input && (owned || request->task_arguments || module->state_spec || function->callable))
+        return XR_RBC_INVALID;
     if (!!request->shared_layout != !!request->shared_state ||
         (request->shared_state && (owned || !module->state_spec))) return XR_RBC_INVALID;
     bool session_state = request->shared_state && function->parameter_count &&
@@ -1119,6 +1158,7 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     const XrtValueImage *image=xr_rbc_module_value_image(module);
     uint32_t result_type = rbc_result_value_type(value_code);
     bool inline_result = rbc_inline_tuple_result(image,result_type);
+    bool json_result = rbc_json_capture_type(image, result_type);
     const XrRbcCodeOwner *owner=xr_rbc_code_owner_borrow((XrtManagedLease){module->code_lease.owner,
         module->code_lease.retain,module->code_lease.release});
     /* Typed errors own their true source location across root retirement.
@@ -1136,9 +1176,11 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
         function->aggregate_parameter_count || (inject_state && !function->parameter_count) ||
         (inline_result && (function->aggregate_result_type || function->result_kind != XR_RBC_BITS ||
             !xr_rbc_module_code_owner(module))) ||
-        captures>function->parameter_count ||
+        (json_result && (owned || json_input || module->state_spec || request->task_arguments ||
+            function->aggregate_result_type || function->result_kind != XR_RBC_BITS || !code_owner)) ||
+        prefix>function->parameter_count ||
         argument_count != (size_t)function->parameter_count + function->spill_parameter_count -
-            captures - (inject_state ? 1u : 0u) ||
+            prefix - (inject_state ? 1u : 0u) ||
         (function_result && (!owner || !image || !value_code || !value_code->homes ||
             !value_code->homes->result_type || value_code->homes->result_type>image->type_count ||
             image->types[value_code->homes->result_type-1].kind!=XRT_VALUE_FUNCTION)) ||
@@ -1148,10 +1190,12 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
         request->task_arguments->count != argument_count || request->task_arguments->root->module != module))
         return XR_RBC_INVALID;
     for (size_t p = 0; !request->task_arguments && p < argument_count; ++p) {
-        uint32_t parameter = (uint32_t)(captures + p);
+        uint32_t parameter = (uint32_t)(prefix + p);
+        uint32_t type = rbc_formal_value_type(value_code, parameter);
         if ((function->register_kinds && parameter < function->parameter_count &&
              function->register_kinds[parameter] != XR_RBC_BITS) ||
-            rbc_requires_typed_value(image, rbc_formal_value_type(value_code, parameter))) return XR_RBC_INVALID;
+            rbc_requires_typed_value(image, type) || rbc_json_capture_type(image, type))
+            return XR_RBC_INVALID;
     }
     if (function->callable && !request->task_arguments) {
         XrRbcCallableType type = module->callable_types[function->callable - 1];
@@ -1182,7 +1226,27 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     execution->module_snapshot = *module;
     execution->module = sealed ? sealed->module : &execution->module_snapshot;
     module = execution->module;
+    if (json_input) {
+        if (!xr_signed_rc_retain(&request->json_input->references)) {
+            xr_rbc_execution_free(&execution);
+            return XR_RBC_VALUE_FAILURE;
+        }
+        execution->json_input = request->json_input;
+    }
 
+    if (request->json_capture_type) {
+        XrtBillingOwner *billing = NULL;
+        XrtManagedStatus status = xrt_native_values_prepare(&execution->values, &billing);
+        if (status == XRT_MANAGED_OK)
+            status = xrt_value_image_bind_owned_json(billing, image,
+                (XrtManagedLease){execution->code_lease.owner, execution->code_lease.retain,
+                    execution->code_lease.release}, request->json_capture_type,
+                request->json_capture_plan, &execution->stack.plans);
+        if (status != XRT_MANAGED_OK) {
+            xr_rbc_execution_free(&execution);
+            return status == XRT_MANAGED_OOM ? XR_RBC_OUT_OF_MEMORY : XR_RBC_VALUE_FAILURE;
+        }
+    }
     execution->pending = xr_calloc(1, sizeof(*execution->pending));
     if (module->function_count > SIZE_MAX / sizeof(*execution->entries)) {
         xr_rbc_execution_free(&execution);
@@ -1203,7 +1267,26 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     execution->stack.entries = execution->entries;
     execution->stack.value_result = &execution->pending->value.string;
     execution->stack.function_result = &execution->pending->function;
-    if (function->aggregate_result_type) {
+    if (json_result) {
+        const XrtValueImageType *row = &image->types[result_type - 1];
+        if (row->size > SIZE_MAX - sizeof(XrRbcOwnedJson) || row->alignment > _Alignof(XrRbcOwnedJson)) {
+            xr_rbc_execution_free(&execution);
+            return XR_RBC_INVALID;
+        }
+        XrRbcOwnedJson *value = xr_calloc(1, sizeof(*value) + row->size);
+        if (!value || !execution->code_lease.retain(execution->code_lease.owner)) {
+            XrRbcStatus status = value ? XR_RBC_VALUE_FAILURE : XR_RBC_OUT_OF_MEMORY;
+            xr_free(value);
+            xr_rbc_execution_free(&execution);
+            return status;
+        }
+        atomic_init(&value->references, -1);
+        value->code = execution->code_lease;
+        value->type = result_type;
+        execution->pending->json_result = value;
+        execution->pending->json_value_result = true;
+        execution->stack.json_result = value;
+    } else if (function->aggregate_result_type) {
         execution->pending->aggregate_type = module->aggregate_types[function->aggregate_result_type - 1];
         execution->pending->aggregate_bytes = xr_malloc(execution->pending->aggregate_type.physical.size);
         execution->pending->aggregate_types = xr_malloc(module->aggregate_type_count * sizeof(*module->aggregate_types));
@@ -1252,8 +1335,8 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
      * the spill parameters, which only a capture-free plain function declares. */
     for (size_t i = 0; i < argument_count; ++i) {
         uint64_t bits = request->task_arguments ? rbc_task_args(request->task_arguments)[i].bits : arguments[i];
-        if (captures + i < function->parameter_count) execution->stack.slots[captures+i].bits = bits;
-        else execution->stack.spills[function->reference_spill_count + (captures + i - function->parameter_count)] =
+        if (prefix + i < function->parameter_count) execution->stack.slots[prefix+i].bits = bits;
+        else execution->stack.spills[function->reference_spill_count + (prefix + i - function->parameter_count)] =
             (XrRbcRegister){.bits = bits};
     }
     execution->task_state = request->shared_state ? request->shared_state : execution->state;
@@ -1300,12 +1383,36 @@ XR_FUNC XrRbcStatus xr_rbc_owned_function_prepare(const XrtFunction *borrowed,
         if (status==XR_RBC_OK) {
             RbcPrepareRequest request={.module=received.code->module,.entry=received.function,
                 .arguments=arguments,.argument_count=argument_count,
-                .locations=received.code->locations,.owned_function=&owned};
+                .locations=received.code->locations,.owned_function=&owned,
+                .json_capture_type=received.json_type,.json_capture_plan=received.json_plan};
             status=rbc_prepare(&request,empty);
         }
     }
     xrt_managed_drop(owned.owner);
     return status;
+}
+
+XR_FUNC XrRbcStatus xr_rbc_owned_json_prepare(XrRbcOwnedJson *value, XrRbcCodeLease receiver,
+    uint32_t entry, XrRbcExecution **empty) {
+    if (!value || !value->plan || receiver.owner != value->code.owner ||
+        receiver.retain != value->code.retain || receiver.release != value->code.release)
+        return XR_RBC_INVALID;
+    const XrRbcCodeOwner *owner = value->code.owner;
+    if (xr_rbc_module_code_owner(owner->module) != owner || entry >= owner->function_count ||
+        !rbc_json_capture_type(owner->values, value->type) || owner->module->state_spec ||
+        !xrt_value_json_input_valid(value->plan, rbc_owned_json_bytes(value)))
+        return XR_RBC_INVALID;
+    const XrRbcFunction *function = &owner->functions[entry];
+    const XrRbcValueCode *code = xr_rbc_module_value_code(owner->module, entry);
+    if (function->capture_count || function->parameter_count != 1 || function->spill_parameter_count ||
+        rbc_register_kind(function, 0) != XR_RBC_BITS ||
+        !rbc_callable_home_parameter(owner->module, code, 0, value->type) ||
+        rbc_image_value_kind(owner->values, rbc_result_value_type(code)) != XRT_VALUE_I64)
+        return XR_RBC_INVALID;
+    RbcPrepareRequest request = {.module=owner->module, .entry=entry,
+        .locations=owner->locations, .json_input=value,
+        .json_capture_type=value->type, .json_capture_plan=value->plan};
+    return rbc_prepare(&request, empty);
 }
 
 XR_FUNC XrRbcStatus xr_rbc_module_prepare(const XrRbcModule *module, uint32_t entry,
@@ -1328,6 +1435,14 @@ static void xr_rbc_begin(XrRbcExecution *execution) {
     execution->pending->status = xr_rbc_values_begin(execution->module, &execution->stack,
         (uint32_t)execution->stack.frames[0].function, 0);
     if (execution->pending->status != XR_RBC_OK) return;
+    if (execution->json_input) {
+        RbcValueActivation *activation = execution->stack.values ? execution->stack.values->top : NULL;
+        if (!activation) {
+            execution->pending->status = XR_RBC_INVALID;
+            return;
+        }
+        activation->borrowed_parameters[0] = rbc_owned_json_bytes(execution->json_input);
+    }
     if (execution->task_arguments) {
         RbcValueActivation *activation = execution->stack.values ? execution->stack.values->top : NULL;
         /* A worker without typed values receives only words and Task handles,
@@ -1452,6 +1567,10 @@ static void xr_rbc_root(void *context) {
     if (execution->pending->status != XR_RBC_OK) return;
     XrtManagedHeader **result = rbc_root_result(execution);
     if (result) xrt_standalone_guard_result(result);
+    else if (execution->pending->json_result) {
+        XrRbcOwnedJson *value = execution->pending->json_result;
+        xrt_execution_guard_json_result(&value->plan, rbc_owned_json_bytes(value));
+    }
     /* A called closure may store into Cells its caller still holds. */
     if (execution->owned_function.owner) xrt_execution_guard_input(&execution->owned_function.owner);
     XrtExecutionFailure failure = {0};
@@ -1938,6 +2057,7 @@ static XrOsIoStatus rbc_execution_free(XrRbcExecution **execution, XrtMetadataCl
     xrt_module_layout_drop(&owned->layout);
     xrt_execution_failure_drop(&owned->scope_failure);
     xrt_managed_drop(owned->owned_function.owner);
+    xr_rbc_owned_json_drop(&owned->json_input);
     if (owned->code_lease.owner) owned->code_lease.release(owned->code_lease.owner);
     xr_free(owned);
     return XR_OS_IO_OK;
@@ -1973,9 +2093,18 @@ XR_FUNC XrRbcStatus xr_rbc_outcome_status(const XrRbcOutcome *outcome) {
 }
 
 XR_FUNC bool xr_rbc_outcome_bits(const XrRbcOutcome *outcome, uint64_t *output) {
-    if (!outcome || outcome->status != XR_RBC_OK || !output || outcome->aggregate_bytes ||
+    if (!outcome || outcome->status != XR_RBC_OK || !output || outcome->aggregate_bytes || outcome->json_value_result ||
         outcome->result_kind != XR_RBC_BITS) return false;
     *output = outcome->value.bits;
+    return true;
+}
+
+XR_FUNC bool xr_rbc_outcome_take_json(XrRbcOutcome *outcome, XrRbcOwnedJson **empty) {
+    if (!outcome || outcome->status != XR_RBC_OK || !outcome->json_result ||
+        !outcome->json_result->plan || !empty || *empty)
+        return false;
+    *empty = outcome->json_result;
+    outcome->json_result = NULL;
     return true;
 }
 XR_FUNC bool xr_rbc_outcome_aggregate(const XrRbcOutcome *outcome,
@@ -2151,6 +2280,7 @@ XR_FUNC bool xr_rbc_outcome_free(XrRbcOutcome **outcome) {
     xrt_execution_failure_drop(&owned->failure);
     xr_free(owned->aggregate_bytes);
     xr_free(owned->aggregate_types);
+    xr_rbc_owned_json_drop(&owned->json_result);
     if (owned->inline_code.owner) owned->inline_code.release(owned->inline_code.owner);
     if (owned->result_kind == XR_RBC_STRING || owned->result_kind == XR_RBC_MAP_STRING_I64 || owned->result_kind == XR_RBC_SET_I64 ||
         rbc_array_kind(owned->result_kind)) xrt_managed_drop(owned->value.string);
