@@ -22,7 +22,12 @@
     "lowering_error": ":9:11: class enum field requires a payloadless nominal enum is not supported by LIR lowering yet"
   },
   "owned_record_enum": {
-    "lowering_error": ":8:11: record field has no canonical physical carrier is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "early\nlate\nlabel\nold\n2\nlabel\nold\n2\nlabel\nsource\n2\nempty\nfieldless\n",
+    "stderr": ""
+  },
+  "owned_enum_class": {
+    "lowering_error": ":9:11: class enum field requires a payloadless nominal enum is not supported by LIR lowering yet"
   },
   "wrong_nominal": {
     "source_error": ":8:25: error: expression cannot satisfy its declared type"

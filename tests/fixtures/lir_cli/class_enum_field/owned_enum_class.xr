@@ -1,0 +1,13 @@
+import { CsvHeader } from csv
+
+final class State {
+    header: CsvHeader
+    init() { this.header = CsvHeader.None }
+}
+
+fn exercise() {
+    const state = State()
+    print(91)
+}
+
+exercise()

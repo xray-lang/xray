@@ -249,14 +249,15 @@ static bool plan_has_class_only_fields(const XrtValuePlanSpec *spec) {
     }
     return false;
 }
-static bool record_rune_enum(const XrtValuePlanSpec *spec) {
+static bool record_single_payload_enum(const XrtValuePlanSpec *spec) {
     size_t tag = spec->sum.tag_size;
-    /* The admitted sum plan already fixes the Rune offset and aggregate extent.
+    /* The admitted sum plan fixes payload offsets and the aggregate extent.
      * A fieldless alternative requires a real, canonical tag. */
-    return spec->kind == XRT_VALUE_SUM && spec->field_count == 1 &&
-        spec->sum.variant_count > 1 && xrt_value_spec_owner_free(spec) &&
-        xrt_payloadless_sum_layout(spec->sum.variant_count, tag, tag, tag) &&
-        spec->fields[0].type->view.kind == XRT_VALUE_RUNE;
+    if (spec->kind != XRT_VALUE_SUM || spec->field_count != 1 ||
+        spec->sum.variant_count <= 1 || spec->owned_count ||
+        !xrt_payloadless_sum_layout(spec->sum.variant_count, tag, tag, tag)) return false;
+    XrtValueKind payload = spec->fields[0].type->view.kind;
+    return spec->dynamic_owners ? payload == XRT_VALUE_ARRAY_STRING : payload == XRT_VALUE_RUNE;
 }
 static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optionals) {
     if (plan->class_payload_only) return false;
@@ -273,7 +274,7 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||
         (named && (kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_STRING || kind == XRT_VALUE_FIXED_INT ||
             record_map_kind(kind) || record_checked_array(&plan->view) || class_only_field(&plan->view) ||
-            class_reference_array(&plan->view) || record_rune_enum(&plan->view))) ||
+            class_reference_array(&plan->view) || record_single_payload_enum(&plan->view))) ||
         (kind == XRT_VALUE_NULLABLE && ((named && optional_record_map_field(&plan->view)) ||
             managed_nullable(plan, named) ||
             (scalar_optionals ? scalar_optional(plan) : optional_i64(&plan->view))));
@@ -451,7 +452,7 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
         const XrtValueSlotSpec *field = &payload->fields[i];
         const XrtValuePlanSpec *member = &field->type->view;
         const XrtValueKind leaf = nullable_leaf(field->type)->view.kind;
-        if (member->kind == XRT_VALUE_FIXED_INT || record_rune_enum(member) ||
+        if (member->kind == XRT_VALUE_FIXED_INT || record_single_payload_enum(member) ||
             (record_nested_array(member) && !class_string_matrix(member)) ||
             member->kind == XRT_VALUE_MAP_STRING_RECORD ||
             optional_record_map_field(member) ||

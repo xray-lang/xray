@@ -422,7 +422,8 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
                         !(field.flags & XR_LIR_RECORD_MUTABLE)) ||
                     (!allow_class_fields && (xr_lir_map_value_type(m, field.type) ||
                         xr_lir_record_scalar_optional(m, field.type) || xr_lir_json_scalar_type(m, field.type) ||
-                        xr_lir_internal_fixed_array_type(m, field.type) || xr_lir_record_rune_enum(m, field.type))) ||
+                        xr_lir_internal_fixed_array_type(m, field.type) || xr_lir_record_rune_enum(m, field.type) ||
+                        xr_lir_invoke_string_array_enum(m, field.type))) ||
                     xr_lir_inline_aggregate_type(m, field.type) || xr_lir_class_payload(m, field.type, NULL) ||
                     class_field))) return false;
         *class_payload_only |= class_field;
