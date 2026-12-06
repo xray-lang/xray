@@ -32,7 +32,7 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
     if (access.index==XR_LIR_SLICE_OP_END) return xrt_array_slice_clear(destination.frame,destination.value,
         destination.temporary,destination.first_owner,destination.temporary_first_owner);
     int64_t start=0,limit=0;
-    bool string=access.source==XR_LIR_STRING_CELL || access.source==XR_LIR_STRING;
+    bool string=rbc_value_slice_string(access);
     if ((access.index==XR_LIR_SLICE_OP_NEW && !string) || access.index==XR_LIR_SLICE_OP_REBORROW) {
         XrRbcRegister *first=rbc_value_register(stack,activation,args[1]),*last=rbc_value_register(stack,activation,args[2]);
         if (!first || !last) return XRT_MANAGED_ARGUMENT;
@@ -49,7 +49,8 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
             backing = (const XrtManagedHeader *)value;
         } else if (access.source==XR_LIR_STATE_REF) {
             XrRbcRegister *reference=rbc_value_register(stack,origin.activation,origin.value);
-            XrtValueKind expected=kind==XRT_BACKING_ARRAY_I64 ? XRT_VALUE_ARRAY_I64 : XRT_VALUE_ARRAY_U8;
+            XrtValueKind expected=string ? XRT_VALUE_STRING :
+                kind==XRT_BACKING_ARRAY_I64 ? XRT_VALUE_ARRAY_I64 : XRT_VALUE_ARRAY_U8;
             if (!reference || !reference->state_ref || reference->state_ref->kind!=expected ||
                 reference->state_ref->size!=sizeof(backing)) return XRT_MANAGED_ARGUMENT;
             const void *borrowed=NULL;

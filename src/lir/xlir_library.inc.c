@@ -40,13 +40,16 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
         XrLirType slice = XR_LIR_TYPE_INVALID;
         status = xr_lir_slice_type(m, XR_LIR_U8, &slice);
         if (status != XR_LIR_OK) { if (entries != local) xr_free(entries); return status; }
-        XR_CHECK(added + 2 == LIR_SLICE_CATALOG_COUNT, "String roots occupy the last two Slice catalog rows");
+        XR_CHECK(added + 3 == LIR_SLICE_CATALOG_COUNT, "String roots occupy the last three Slice catalog rows");
         slice_parameters[added][0] = XR_LIR_STRING_CELL;
         entries[count++] = (XrLirIntrinsic){LIR_SLICE_ID_BASE + LIR_SLICE_STRING_BYTES,
             slice_parameters[added++], 1, slice, true, LIR_SLICE_OPERATION_BASE + LIR_SLICE_STRING_BYTES};
         slice_parameters[added][0] = XR_LIR_STRING;
         entries[count++] = (XrLirIntrinsic){LIR_SLICE_ID_BASE + LIR_SLICE_STRING_VALUE_BYTES,
-            slice_parameters[added], 1, slice, true, LIR_SLICE_OPERATION_BASE + LIR_SLICE_STRING_VALUE_BYTES};
+            slice_parameters[added++], 1, slice, true, LIR_SLICE_OPERATION_BASE + LIR_SLICE_STRING_VALUE_BYTES};
+        slice_parameters[added][0] = XR_LIR_STATE_REF;
+        entries[count++] = (XrLirIntrinsic){LIR_SLICE_ID_BASE + LIR_SLICE_STATE_STRING_BYTES,
+            slice_parameters[added], 1, slice, true, LIR_SLICE_OPERATION_BASE + LIR_SLICE_STATE_STRING_BYTES};
     }
     XrLirType bytes = XR_LIR_TYPE_INVALID;
     if (flags & LIR_LIBRARY_STRICT_UTF8) {

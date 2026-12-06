@@ -1,0 +1,8 @@
+var moduleText = "before"
+fn mutate() { moduleText = "after" }
+fn inspect() {
+    const full = moduleText.bytes()
+    mutate()
+    print(full[0] as i64)
+}
+inspect()

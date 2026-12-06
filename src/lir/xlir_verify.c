@@ -1377,8 +1377,10 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                 if (slice.operation == XR_LIR_SLICE_OP_NEW) {
                     const XrLirValueData *binding = &f->values[v->operands[0] - 1];
                     if (slice.binding_type == XR_LIR_STATE_REF) {
-                        if (binding->state_reference.payload != XR_LIR_ARRAY ||
-                            binding->state_reference.array_element != slice.element) goto invalid;
+                        XrLirType payload = slice.state_string ? XR_LIR_STRING : XR_LIR_ARRAY;
+                        XrLirType element = slice.state_string ? XR_LIR_TYPE_INVALID : slice.element;
+                        if (binding->state_reference.payload != payload ||
+                            binding->state_reference.array_element != element) goto invalid;
                     } else if (slice.binding_type == XR_LIR_STRING_CELL) {
                         const XrLirInstructionView *root = xr_lir_internal_value_definition(f, v->operands[0]);
                         if (slice.element != XR_LIR_U8 || binding->array_element || v->operand_count != 1 ||
