@@ -1,0 +1,4 @@
+import {OtherPacket} from "./number-decoding"
+import {read} from "./generic-forward"
+const raw = try! JSON.parseValue("{\"id\":7}")
+print(read<OtherPacket>(raw)!.id)

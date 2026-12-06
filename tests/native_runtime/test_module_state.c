@@ -683,6 +683,53 @@ static void deep_nullable(void) {
     puts("deep inline Nullable traversal is iterative and needs no managed frame");
 }
 
+static void string_map_record_state(void) {
+    enum { STRING_MAP = 1, RECORD };
+    const size_t leaf = 0;
+    const XrtValueImageType rows[] = {
+        {.kind=XRT_VALUE_MAP_STRING_STRING,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1},
+        {.kind=XRT_VALUE_RECORD,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.field_count=1},
+    };
+    const XrtValueImageSlot field = {STRING_MAP,0,0,0,5};
+    const XrtValueImage values = {.types=rows,.type_count=2,.slots=&field,.slot_count=1,
+        .owned_offsets=&leaf,.owned_count=1,.names="words",.name_bytes=5};
+    const XrtModuleSpec module = {0};
+    XrtModuleSlotSpec slot = {0,STRING_MAP,0,0,sizeof(void *),alignof(void *)};
+    const XrtModuleLayoutSpec spec = {&values,&module,1,NULL,0,&slot,1,sizeof(void *),alignof(void *)};
+    Audit audit = {0};
+    XrtBillingOwner *billing = billing_new(&audit, SIZE_MAX);
+    XrtModuleLayout *layout = NULL;
+    BAD(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout));
+    CHECK(!layout);
+    slot.type = RECORD;
+    OK(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout));
+    XrtModuleState *state = NULL;
+    OK(xrt_module_state_new(layout,billing,&state));
+
+    XrtManagedRoot *root = NULL; XrtManagedFrame *frame = NULL;
+    OK(xrt_managed_root_new(billing,&root)); OK(xrt_managed_frame_enter(root,2,&frame));
+    XrtBackingTypes backings = {0}; XrtManagedOps *strings = NULL;
+    OK(xrt_backing_types_init(billing,&backings));
+    OK(xrt_map_string_value_ops(billing,&strings));
+    OK(xrt_map_string_create(frame,0,strings,NULL,NULL,0));
+    OK(xrt_map_backing_create(frame,1,&backings,NULL,NULL,0));
+    XrtManagedHeader *right = borrow(frame,0), *wrong = borrow(frame,1);
+    OK(xrt_module_begin(state,0));
+    XrtModuleRef *reference = NULL;
+    BAD(xrt_module_initialize(state,0,&wrong));
+    BAD(xrt_module_reference(state,0,&reference)); CHECK(!reference);
+    OK(xrt_module_initialize(state,0,&right)); OK(xrt_module_ready(state,0));
+    OK(xrt_module_reference(state,0,&reference));
+    OK(xrt_managed_root_destroy(&root));
+    XrtManagedHeader *copied = NULL;
+    OK(xrt_module_copy(reference,&copied));
+    CHECK(copied == right && xrt_map_string_value_matches(copied));
+    xrt_managed_drop(copied);
+    xrt_managed_ops_drop(strings); xrt_backing_types_drop(&backings);
+    xrt_module_state_drop(&state); xrt_module_layout_drop(&layout); xrt_billing_owner_drop(billing);
+    CHECK(!audit.leases && !audit.blocks && !audit.bytes);
+}
+
 static void nullable_class_state(void) {
     typedef struct MaybeClass { uint8_t tag; XrtManagedHeader *value; } MaybeClass;
     enum { EMPTY_RECORD = 1, CLASS_A, CLASS_B, MAYBE_A };
@@ -1098,7 +1145,7 @@ int main(void) {
     atomic_channel_pair(); atomic_i64_group_span(); atomic_record(); family_borrows(); array_state_guards();
     inline_array_state();
     allocation_failures(); scalar_admission();
-    metadata_and_rejection(); deep_nullable(); nullable_class_state(); function_state();
+    metadata_and_rejection(); deep_nullable(); nullable_class_state(); string_map_record_state(); function_state();
     immortal_constraints(); immortal_stops_at_class();
     puts("fixed module State kernel passed"); return 0;
 }

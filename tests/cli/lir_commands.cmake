@@ -56,6 +56,22 @@ add_test(NAME test_lir_cli_inline_class_array_push
 set_tests_properties(test_lir_cli_inline_class_array_push PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 
+add_test(NAME test_lir_cli_nested_array
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/nested_array --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-nested-array)
+set_tests_properties(test_lir_cli_nested_array PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
+
+add_test(NAME test_lir_cli_ordered_record_map
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/ordered_record_map --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-ordered-record-map)
+set_tests_properties(test_lir_cli_ordered_record_map PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
+
 add_test(NAME test_lir_cli_string_slice
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_string_slice.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -644,6 +660,11 @@ add_test(NAME test_lir_cli_task_await
 # It claims two.
 set_tests_properties(test_lir_cli_task_await PROPERTIES TIMEOUT 180 COST 90 PROCESSORS 2
     LABELS "cli;lir;native;coroutine;concurrency")
+if(ENABLE_ASAN AND ENABLE_UBSAN)
+    # Clang's instrumented build of host_queries_parallel can reach the
+    # per-command deadline when other native fixture compilers are active.
+    set_tests_properties(test_lir_cli_task_await PROPERTIES RUN_SERIAL TRUE)
+endif()
 
 # Workers and scope members that throw a declared business error: await,
 # awaitResult, the first member error of a scope, and unobserved reporting.

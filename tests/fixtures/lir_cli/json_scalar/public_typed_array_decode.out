@@ -1,0 +1,30 @@
+[0, -17, 9223372036854775807, -9223372036854775808]
+0
+true
+true
+true
+true
+true
+["雪！", "", "🚀"]
+true
+true
+[0, -17, 9223372036854775807, -9223372036854775808]
+["雪！", "", "🚀"]
+mismatch
+missing
+local
+["雪！", "", "🚀"]
+true
+true
+true
+true
+optional mismatch
+optional missing
+-17
+雪！
+true
+true
+optional float mismatch
+optional float missing
+[1.25, -0.0, 4.5]
+true

@@ -1,0 +1,42 @@
+const root = try! JSON.parseValue("{\"items\":[-7, 1e1, \"雪\", {\"key\": [true, null]}], \"x\": {\"key\": 3}}")
+print(root)
+print(JSON.asArray(JSON.asObject(root)!["items"])![1])
+print(try! JSON.parseValue("[]"))
+print(try! JSON.parseValue("{}"))
+print(try! JSON.parseValue("true"))
+const object = try! JSON.parseObject("{\"kept\": [1, 2, 3]}")
+print(JSON.asArray(object["kept"])![2])
+
+fn valueRejects(text: string, expected: JSON.ParseError) -> bool {
+    try {
+        const accepted = JSON.parseValue(text)
+        return false
+    } catch (error: JSON.ParseError) {
+        return error == expected
+    }
+}
+
+fn objectRejects(text: string, expected: JSON.ParseError) -> bool {
+    try {
+        const accepted = JSON.parseObject(text)
+        return false
+    } catch (error: JSON.ParseError) {
+        return error == expected
+    }
+}
+
+const duplicate = "{\"a\":null,\"\\u0061\":2}"
+const nested = "{\"tree\":[{\"a\":1,\"a\":2}]}"
+print(valueRejects(duplicate, JSON.ParseError.DuplicateField))
+print(objectRejects(nested, JSON.ParseError.DuplicateField))
+print(JSON.isValid(duplicate))
+print(valueRejects("9223372036854775808", JSON.ParseError.OutOfRange))
+print(valueRejects("[1e309]", JSON.ParseError.OutOfRange))
+print(objectRejects("{\"n\":[-9223372036854775809]}", JSON.ParseError.OutOfRange))
+print(JSON.isValid("1e309"))
+print(valueRejects("1e+", JSON.ParseError.InvalidSyntax))
+print(JSON.isValid("1e+"))
+print(objectRejects("[]", JSON.ParseError.TypeMismatch))
+print(try! JSON.parseValue("-9223372036854775808"))
+print(JSON.kindOf(try! JSON.parseValue("1e0")))
+print(JSON.asObject((try! JSON.parseObject("{\"a\":{\"a\":7},\"b\":{\"a\":8}}"))["b"])!["a"])

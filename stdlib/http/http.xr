@@ -1615,6 +1615,10 @@ class _HttpRequestUrl {
 
 // HttpRequest is the typed server handler input. Query parameters preserve
 // duplicates through url.QueryParams; route parameters are available by name.
+fn jsonBodyText(body: Array<u8>) -> string? {
+    return try? string.fromUtf8(body[:])
+}
+
 export class HttpRequest {
     method: HttpMethod
     path: string
@@ -1646,9 +1650,17 @@ export class HttpRequest {
 
     json<T: JSON.Decodable>() -> T { return JSON.parse<T>(this.text()) }
 
-    jsonObject() -> JSON.Object { return JSON.parseObject(this.text()) }
+    jsonObject() throws(JSON.ParseError) -> JSON.Object {
+        const text = jsonBodyText(this.body)
+        if (text == null) { throw JSON.ParseError.InvalidSyntax }
+        return try JSON.parseObject(text!)
+    }
 
-    jsonValue() -> JSON.Value { return JSON.parseValue(this.text()) }
+    jsonValue() throws(JSON.ParseError) -> JSON.Value {
+        const text = jsonBodyText(this.body)
+        if (text == null) { throw JSON.ParseError.InvalidSyntax }
+        return try JSON.parseValue(text!)
+    }
 
     jsonWithRest<T: JSON.Decodable>() -> JSON.WithRest<T> {
         return JSON.parseWithRest<T>(this.text())
@@ -1684,9 +1696,17 @@ export class HttpResponse {
 
     json<T: JSON.Decodable>() -> T { return JSON.parse<T>(this.text()) }
 
-    jsonObject() -> JSON.Object { return JSON.parseObject(this.text()) }
+    jsonObject() throws(JSON.ParseError) -> JSON.Object {
+        const text = jsonBodyText(this.body)
+        if (text == null) { throw JSON.ParseError.InvalidSyntax }
+        return try JSON.parseObject(text!)
+    }
 
-    jsonValue() -> JSON.Value { return JSON.parseValue(this.text()) }
+    jsonValue() throws(JSON.ParseError) -> JSON.Value {
+        const text = jsonBodyText(this.body)
+        if (text == null) { throw JSON.ParseError.InvalidSyntax }
+        return try JSON.parseValue(text!)
+    }
 
     jsonWithRest<T: JSON.Decodable>() -> JSON.WithRest<T> {
         return JSON.parseWithRest<T>(this.text())

@@ -21,7 +21,14 @@ enum {
     SOURCE_JSON_SYNTAX = 2,
     SOURCE_JSON_INSPECTION = 4,
     SOURCE_JSON_PARSE = 8,
-    SOURCE_JSON_OWNERS = SOURCE_JSON_TYPES | SOURCE_JSON_SYNTAX | SOURCE_JSON_INSPECTION | SOURCE_JSON_PARSE,
+    SOURCE_JSON_DYNAMIC = 16,
+    SOURCE_JSON_ENCODE = 32,
+    SOURCE_JSON_REQUIRE = 64,
+    SOURCE_JSON_EDIT = 128,
+    SOURCE_JSON_MERGE = 256,
+    SOURCE_JSON_REST = 512,
+    SOURCE_JSON_OWNERS = SOURCE_JSON_TYPES | SOURCE_JSON_SYNTAX | SOURCE_JSON_INSPECTION |
+        SOURCE_JSON_PARSE | SOURCE_JSON_DYNAMIC | SOURCE_JSON_ENCODE | SOURCE_JSON_REQUIRE | SOURCE_JSON_EDIT | SOURCE_JSON_MERGE | SOURCE_JSON_REST,
 };
 typedef struct SourcePreludeScan {
     SourceContext *ctx;
@@ -29,6 +36,7 @@ typedef struct SourcePreludeScan {
     bool needed;
     SourceDiscoveryKind kind;
     unsigned json_owners;
+    bool json_decodable_scope;
     /* The module declares its own top-level produce or merge, so the word
      * names that declaration rather than the stream built-in. */
     bool produce_shadowed, merge_shadowed;
@@ -40,8 +48,10 @@ static bool source_prelude_class_name(SourceContext *ctx,AstNode *node,const cha
 static bool source_prelude_word(SourcePreludeScan *scan,const char *name) {
     if (!name) return true;
     if (scan->kind == SOURCE_DISCOVER_JSON) {
-        if (!strncmp(name, "JSON.", 5) && source_json_enum_name(scan->ctx, name + 5))
-            scan->json_owners |= SOURCE_JSON_TYPES;
+        if (!strncmp(name, "JSON.", 5)) {
+            if (source_json_nominal_name(scan->ctx, name + 5)) scan->json_owners |= SOURCE_JSON_TYPES;
+            if (source_text_same(scan->ctx, NULL, name + 5, "Decodable")) scan->json_decodable_scope = true;
+        }
         scan->needed = scan->json_owners == SOURCE_JSON_OWNERS;
         return scan->ctx->diagnostic.status==XR_XIR_OK;
     }
@@ -191,18 +201,43 @@ static bool source_json_enum_syntax(SourceContext *ctx, const AstNode *declarati
     return true;
 }
 
+static bool source_json_with_rest_field(SourceContext *ctx, const AstNode *node,
+    const char *name, XrTypeRefKind kind, const char *type) {
+    if (!node || node->type != AST_FIELD_DECL) return false;
+    const FieldDeclNode *field = &node->as.field_decl;
+    const XrTypeRef *annotation = field->field_type;
+    return !field->is_private && !field->is_protected && !field->is_static && !field->is_final &&
+        !field->is_const && !field->is_flexible && !field->is_weak && !field->initializer &&
+        source_text_same(ctx, NULL, field->name, name) && annotation && annotation->kind == kind &&
+        !annotation->nchildren && source_text_same(ctx, NULL, annotation->name, type);
+}
+
+static bool source_json_with_rest_syntax(SourceContext *ctx, const AstNode *declaration) {
+    if (!declaration || declaration->type != AST_STRUCT_DECL || !declaration->is_exported) return false;
+    const ClassDeclNode *record = &declaration->as.struct_decl;
+    if (!source_text_same(ctx, NULL, record->name, "WithRest") || record->type_param_count != 1 ||
+        !record->type_params || !record->type_params[0] || record->type_params[0]->constraint_count ||
+        !source_text_same(ctx, NULL, record->type_params[0]->name, "T") ||
+        record->field_count != 2 || !record->fields || record->method_count || record->interface_count ||
+        record->super_name || record->super_module || record->is_packed ||
+        record->explicit_align || record->attr_count)
+        return false;
+    return source_json_with_rest_field(ctx, record->fields[0], "value", XR_TREF_TYPE_PARAM, "T") &&
+        source_json_with_rest_field(ctx, record->fields[1], "rest", XR_TREF_NAMED, "JSON.Object");
+}
+
 /* Borrowed AST input owns the syntax; its supplied text is only diagnostic provenance. */
 static bool source_json_types_syntax(SourceContext *ctx, const XrModuleSpec *spec) {
     if (!spec->ast_borrowed)
         return source_text_same(ctx, NULL, spec->source_text, xir_json_types_source);
     const AstNode *program = spec->ast;
     const int count = (int)(sizeof(xir_json_enums) / sizeof(*xir_json_enums));
-    if (!program || program->type != AST_PROGRAM || program->as.program.count != count ||
+    if (!program || program->type != AST_PROGRAM || program->as.program.count != count + 1 ||
         !program->as.program.statements) return false;
     for (int i = 0; i < count; ++i) {
         if (!source_json_enum_syntax(ctx, program->as.program.statements[i], &xir_json_enums[i])) return false;
     }
-    return true;
+    return source_json_with_rest_syntax(ctx, program->as.program.statements[count]);
 }
 
 static bool source_attach_json_owner(SourceContext *ctx, const unsigned *consumers, uint32_t count,
@@ -279,12 +314,14 @@ static bool source_json_discover(SourceContext *ctx) {
     unsigned *consumers = source_alloc(ctx, count, sizeof(*consumers));
     if (!consumers) return false;
     unsigned used = 0;
-    bool parse_present = false;
+    bool parse_present = false, rest_present = false;
     int index = -1;
     for (uint32_t i = 0; i < count; ++i) {
         const XrModuleSpec *spec = &ctx->graph->specs[i];
         if (source_text_same(ctx, NULL, spec->canonical,
                 "stdlib-module-v1:module=4:json:path=32:" XR_XIR_JSON_PARSE_DOCUMENT)) parse_present = true;
+        if (source_text_same(ctx, NULL, spec->canonical,
+                "stdlib-module-v1:module=4:json:path=24:" XR_XIR_JSON_REST_DOCUMENT)) rest_present = true;
         if (source_text_same(ctx, NULL, spec->canonical, xir_json_types_canonical)) {
             if (index >= 0)
                 return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON type owner is ambiguous");
@@ -317,7 +354,22 @@ static bool source_json_discover(SourceContext *ctx) {
         if (!source_attach_json_file_owner(ctx, consumers, count, SOURCE_JSON_PARSE,
                 XR_XIR_JSON_PARSE_DOCUMENT, &ctx->json_parse_module)) return false;
         used |= SOURCE_JSON_TYPES;
+        /* Source scalar readers import the dynamic document reader for
+         * generic Value and Object. Older Checked packets own their closure. */
+        if (!source_owned_checked(&ctx->graph->specs[ctx->json_parse_module - 1])) used |= SOURCE_JSON_DYNAMIC;
     }
+    if ((used & SOURCE_JSON_DYNAMIC) && !source_attach_json_file_owner(ctx, consumers, count,
+            SOURCE_JSON_DYNAMIC, "json/dynamic-document.xr", &ctx->json_dynamic_module)) return false;
+    if ((used & SOURCE_JSON_ENCODE) && !source_attach_json_file_owner(ctx, consumers, count,
+            SOURCE_JSON_ENCODE, "json/dynamic-encoding.xr", &ctx->json_encode_module)) return false;
+    if ((used & SOURCE_JSON_REQUIRE) && !source_attach_json_file_owner(ctx, consumers, count,
+            SOURCE_JSON_REQUIRE, "json/path-require.xr", &ctx->json_require_module)) return false;
+    if ((used & SOURCE_JSON_EDIT) && !source_attach_json_file_owner(ctx, consumers, count,
+            SOURCE_JSON_EDIT, "json/path-editing.xr", &ctx->json_edit_module)) return false;
+    if ((used & SOURCE_JSON_MERGE) && !source_attach_json_file_owner(ctx, consumers, count,
+            SOURCE_JSON_MERGE, "json/merge-rest.xr", &ctx->json_merge_module)) return false;
+    if ((rest_present || (used & SOURCE_JSON_REST)) && !source_attach_json_file_owner(ctx, consumers, count,
+            SOURCE_JSON_REST, XR_XIR_JSON_REST_DOCUMENT, &ctx->json_rest_module)) return false;
     if ((used & SOURCE_JSON_TYPES) && !source_attach_json_owner(ctx, consumers, count, SOURCE_JSON_TYPES, index,
             xir_json_types_logical, xir_json_types_canonical, xir_json_types_source, &ctx->json_types_module)) return false;
     if (ctx->json_parse_module) {
@@ -325,6 +377,44 @@ static bool source_json_discover(SourceContext *ctx) {
             (int)(ctx->json_parse_module - 1), (int)(ctx->json_types_module - 1));
         if (status != XR_MODULE_OK)
             return source_module_fail(ctx, NULL, status, "JSON scalar reader requires its enum declarations");
+        const XrModuleSpec *parser = &ctx->graph->specs[ctx->json_parse_module - 1];
+        for (int i = 0; i < parser->dep_count; ++i) {
+            if (!source_request_poll(ctx, NULL)) return false;
+            int dependency_index = parser->dep_indices[i];
+            const XrModuleSpec *dependency = &ctx->graph->specs[dependency_index];
+            if (source_owned_checked(dependency) || dependency->authority.kind != XR_MODULE_IDENTITY_STDLIB ||
+                !source_text_same(ctx, NULL, dependency->authority.namespace_id, "json") ||
+                !source_text_same(ctx, NULL, dependency->logical_path, "json/object-field-decoding.xr")) continue;
+            /* The parser loads its dependencies after the implicit namespace scan. */
+            status = xr_compile_module_graph_add_dependency(ctx->graph, dependency_index, (int)(ctx->json_types_module - 1));
+            if (status != XR_MODULE_OK)
+                return source_module_fail(ctx, NULL, status, "JSON record scanner requires its enum declarations");
+            break;
+        }
+    }
+    if (ctx->json_dynamic_module) {
+        XrModuleStatus status = xr_compile_module_graph_add_dependency(ctx->graph,
+            (int)(ctx->json_dynamic_module - 1), (int)(ctx->json_types_module - 1));
+        if (status != XR_MODULE_OK)
+            return source_module_fail(ctx, NULL, status, "JSON dynamic reader requires its enum declarations");
+    }
+    if (ctx->json_require_module) {
+        XrModuleStatus status = xr_compile_module_graph_add_dependency(ctx->graph,
+            (int)(ctx->json_require_module - 1), (int)(ctx->json_types_module - 1));
+        if (status != XR_MODULE_OK)
+            return source_module_fail(ctx, NULL, status, "JSON required reader needs its PathError declaration");
+    }
+    if (ctx->json_edit_module) {
+        XrModuleStatus status = xr_compile_module_graph_add_dependency(ctx->graph,
+            (int)(ctx->json_edit_module - 1), (int)(ctx->json_types_module - 1));
+        if (status != XR_MODULE_OK)
+            return source_module_fail(ctx, NULL, status, "JSON path editor needs its PathError declaration");
+    }
+    if (ctx->json_rest_module) {
+        XrModuleStatus status = xr_compile_module_graph_add_dependency(ctx->graph,
+            (int)(ctx->json_rest_module - 1), (int)(ctx->json_types_module - 1));
+        if (status != XR_MODULE_OK)
+            return source_module_fail(ctx, NULL, status, "JSON rest parser requires its enum declarations");
     }
     if ((used & SOURCE_JSON_SYNTAX) && !source_attach_json_file_owner(ctx, consumers, count,
             SOURCE_JSON_SYNTAX, "json/syntax.xr", &ctx->json_syntax_module)) return false;

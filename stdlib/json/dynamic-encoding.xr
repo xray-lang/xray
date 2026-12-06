@@ -1,0 +1,96 @@
+import {EncodeError} from "./types"
+import {jsonFiniteFloatToken} from "./float-encoding"
+import {jsonQuote} from "./string-encoding"
+
+fn jsonAppend(output: ref Array<u8>, token: string) {
+    const bytes = token.bytes()
+    for (var i = 0; i < len(bytes); i++) { output.push(bytes[i]) }
+}
+
+fn jsonAppendIndent(output: ref Array<u8>, width: i64, depth: i64) {
+    if (width == 0) { return }
+    output.push(10 as u8)
+    for (var i = 0; i < depth; i++) {
+        for (var n = 0; n < width; n++) { output.push(32 as u8) }
+    }
+}
+
+fn jsonScalarToken(value: JSON.Value) -> string? {
+    if (value is null) { return "null" }
+    if (value is bool) { return JSON.decode<bool>(value)! ? "true" : "false" }
+    if (value is i64) { return string(JSON.decode<i64>(value)!) }
+    if (value is string) { return jsonQuote(JSON.decode<string>(value)!) }
+    return jsonFiniteFloatToken(JSON.decode<f64>(value)!)
+}
+
+export fn jsonWriteDocument(value: JSON.Value, indent: i64 = 0) throws(EncodeError) -> string {
+    const width = indent < 0 ? 0 : (indent > 8 ? 8 : indent)
+    var output: Array<u8> = []
+    // An explicit stack keeps traversal independent of the guest call depth.
+    // A link resumes its parent after the active child has been emitted.
+    var containers: Array<JSON.Value> = []
+    var keys: Array<string> = []
+    var keyStarts: Array<i64> = []
+    var parents: Array<i64> = []
+    var offsets: Array<i64> = []
+    var counts: Array<i64> = []
+    var depth = 0
+    var frame = -1
+    var next = value
+    var entering = true
+
+    while (true) {
+        if (entering) {
+            const array = JSON.asArray(next)
+            const object = JSON.asObject(next)
+            if (array != null || object != null) {
+                jsonAppend(ref output, array != null ? "[" : "{")
+                parents.push(frame)
+                offsets.push(0)
+                containers.push(next)
+                if (object == null) {
+                    keyStarts.push(-1)
+                    counts.push(len(array!))
+                } else {
+                    const names = object!.keys()
+                    keyStarts.push(len(keys))
+                    counts.push(len(names))
+                    for (var i = 0; i < len(names); i++) { keys.push(names[i]) }
+                }
+                frame = len(parents) - 1
+                depth++
+            } else {
+                const token = jsonScalarToken(next)
+                if (token == null) { throw EncodeError.NonFiniteNumber }
+                jsonAppend(ref output, token!)
+            }
+            entering = false
+            continue
+        }
+        if (frame < 0) { break }
+        const container = containers[frame]
+        const keyStart = keyStarts[frame]
+        const count = counts[frame]
+        const offset = offsets[frame]
+        if (offset == count) {
+            depth--
+            if (count != 0) { jsonAppendIndent(ref output, width, depth) }
+            jsonAppend(ref output, keyStart < 0 ? "]" : "}")
+            frame = parents[frame]
+            continue
+        }
+        if (offset != 0) { output.push(44 as u8) }
+        jsonAppendIndent(ref output, width, depth)
+        if (keyStart < 0) {
+            next = JSON.asArray(container)![offset]
+        } else {
+            const key = keys[keyStart + offset]
+            jsonAppend(ref output, jsonQuote(key))
+            jsonAppend(ref output, width == 0 ? ":" : ": ")
+            next = JSON.asObject(container)![key]
+        }
+        offsets[frame] = offset + 1
+        entering = true
+    }
+    return try! string.fromUtf8(output[:])
+}

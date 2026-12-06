@@ -28,6 +28,10 @@
 
 声明中的错误集必须与 Task329／331／336 当前规则一致。`get/decode` 的普通失配返回 Optional 不代表可吞 OOM／LIMIT／取消；`require` 的 `JSON.PathError` 与 parse 的业务错误必须有真正声明、enum 身份、throws(E)、调用点 try 和普通清理运输。公开 `JSON.parse<T>` 的目标签名使用 `throws(JSON.ParseError)`，调用点按语言的类型化错误规则处理。其它入口的错误集按各自合同界定。borrow／ref／move 模式也须按真正 path mutation 与共享视图的实际写集核对，不把 READ handle 当全图写权限。
 
+`JSON.require<T>(root, path) throws(JSON.PathError) -> T` 在路径无法走到目标节点时抛 `NotFound`。目标节点存在但无法解码为 `T` 时抛 `TypeMismatch`。存在的 JSON null 可作为 `JSON.Value` 返回。
+
+`JSON.set` 和 `JSON.remove` 从可写根值修改路径，均声明 `throws(JSON.PathError)`。空路径、不可达父路径、容器与段类型不匹配时抛 `NotFound`。`set` 遇到越界索引也抛 `NotFound`。只有最后一步找不到对象键或数组索引越界时，`remove` 返回 `false`。业务失败和 `false` 保留根值。`createParents: true` 可补建缺失的对象父节点。下一段必须是对象键，数组长度不会由此增加。
+
 ### JSON 编解码资格
 
 `@derive(JSON)` 编码只选公开字段，省略未授权的私有字段。每个选中的字段都须满足 `JSON.Encodable`。解码使用现有合法构造路径，按构造和字段访问规则验证所需权限。
@@ -42,7 +46,7 @@
 
 `JSON.isValid(text: string) -> bool` 严格校验一份完整的 JSON 文档。字符串内的裸换行返回 `false`，合法的 `\n` 转义返回 `true`。语法有效的 `1e309` 返回 `true`。显式解码为 `f64` 时，其上溢按下文的范围错误处理。
 
-### JSON.parse<T> 的业务错误
+### JSON 解析的业务错误
 
 `JSON.ParseError` 是 prelude 命名空间 `JSON` 中的枚举。调用方可以用普通的类型化 `catch` 和 `match` 区分六个成员。
 
@@ -53,7 +57,7 @@
 | `OutOfRange` | 数值超出目标类型的可表示范围，例如将 `1e309` 读为 `f64` |
 | `MissingField` | 类型化对象缺少必填字段 |
 | `UnknownField` | 类型化对象在 Reject 策略下含目标类型未声明的字段 |
-| `DuplicateField` | 类型化解码遇到重复字段 |
+| `DuplicateField` | 同一对象出现重复的解码成员名 |
 
 ## 4. 实施前有限政策核对
 
@@ -61,13 +65,15 @@
 
 公开 `JSON.parse<f64>` 对符合 JSON 数字语法的输入按 binary64 的最近值舍入，中点取偶数。正负上溢均报告类型化范围错误。下溢产生的非零次正规数保留其舍入值，舍入到零时保留输入符号。例如，`1e309` 和 `-1e309` 产生范围错误，`1e-400` 得到 `+0.0`，`-1e-400` 得到 `-0.0`。此条款仅规定显式浮点解析。
 
+`JSON.parseValue` 和 `JSON.parseObject` 均声明 `throws(JSON.ParseError)`。每层对象在当前对象范围内按解码后的成员名判重，重复时抛 `DuplicateField`。整数词形进入 `i64`，含小数点或指数的词形进入 `f64`，超出对应类别范围时抛 `OutOfRange`。坏文法抛 `InvalidSyntax`，`JSON.parseObject` 接到可解码的非对象根时抛 `TypeMismatch`。`JSON.isValid` 只检查文法。
+
+公开 `JSON.stringify<T: JSON.Encodable>(value, indent?)` 声明 `throws(JSON.EncodeError)`。任意层的 NaN、正无穷或负无穷均使整次调用抛出 `JSON.EncodeError.NonFiniteNumber`，编码结果在完整成功后才返回。JSON 空值编码为 `null`。有限 `f64` 在可按位回读并保留浮点种类与零符号的合法表示中，选择最短的完整词形，长度计入符号、小数点和完整指数。示例包括 `1e15`、`1.0`、`0.0` 和 `-0.0`，整数 `1` 编码为 `1`。
+
 下列是静态旧行为线索，不是本任务已选的新规则，也不是动态验证结论；只就冲突／空缺补齐最小决定，不能重问第 2 节。
 
 | 接缝 | 当前事实及需冻结的边界 |
 |---|---|
-| 数值范围与类别 | 旧通用 C parser 对整数字面量先 strtoll，越界转 f64；普通 `jsonInteger` helper 对 i64 越界返回 None，`jsonFloat` helper 拒绝非有限结果。待明确动态 parse 对 `9223372036854775808`／`1e400` 的处理、其它 typed 数值目标的范围，以及 int／float 类别的转换；不新增 BigInt／任意精度 arm。 |
-| 负零、非有限与序列化 | 旧路径用 strtod 和 `%g`，`-0` 走整数路径会丢负号，`-0.0` 属浮点；旧 stringify 将 NaN／Infinity 写 null。规范七 arm 未精确定义全部往返词形与非有限策略。冻结 `-0/-0.0/1/1.0` 的 kind／数值／输出预期及非有限是拒绝还是既定转换；不能凭宿主 libc 输出反推新黄金。 |
-| 重复解码 key | L0 DOM 保留重复 member；旧动态运行时经 Map set 覆盖；ordinary exact-schema helper明确拒 unknown／duplicate／missing。分别明确动态 Object 和 typed 目标对 `{"a":1,"\u0061":2}` 的行为，不能把词面不同当两个 decoded key，也不为 Map 别名保多值隐表。 |
+| 数值范围与类别 | 继续核对其它 typed 数值目标的范围及 int／float 类别的转换。动态解析沿用已明确的七种类别。 |
 | 精确业务失败 | 明确 parse／typed mismatch／require／set 的 error enum 与签名，既有 Optional 失配规则保持；真正资源失败、取消和 panic 独立。不从旧 wrapper 的 PanicInfo 运输推定目标错误 API。 |
 
 递归类型不等于循环对象合法；按现有容器／JSON mutation 与 stringify 的实际环规则核对。旧 stringify 有环与深度拒绝逻辑，不得无界递归、默默输出 null 或以“用了 RC”承诺环回收；不得借此新增通用 GC／owner 框架。

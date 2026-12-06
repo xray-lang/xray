@@ -43,7 +43,8 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # The Windows runner can spend 45 minutes on the current test step alone.
+    timeout-minutes: ${{ matrix.os == 'windows-2022' && 75 || 60 }}
     concurrency:
       group: native-host-${{ github.ref }}-${{ matrix.os }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/agent/direct-cutover' }}
@@ -473,6 +474,10 @@ jobs:
             build/lir-cli-commands/**/result.json
             build/lir-cli-commands/**/*.stdout
             build/lir-cli-commands/**/*.stderr
+            build/tests/lir/catalog-root/*/public-json*/*.stdout
+            build/tests/lir/catalog-root/*/public-json*/*.stderr
+            build/tests/lir/catalog-root/*/public-json*/*.exit
+            build/tests/lir/catalog-root/*/public-json*/*.command.json
             build/lir-cli-assertions/**/result.json
             build/lir-cli-assertions/**/*.stdout
             build/lir-cli-assertions/**/*.stderr
@@ -845,7 +850,7 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
     name: Current gates (ASan + UBSan + paranoid)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       ASAN_OPTIONS: abort_on_error=1:detect_leaks=0
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
@@ -891,6 +896,10 @@ jobs:
             build/compile_commands.json
             build/Testing/Temporary
             build/sanitizer-array-diagnostic
+            build/tests/lir/catalog-root/*/public-json*/*.stdout
+            build/tests/lir/catalog-root/*/public-json*/*.stderr
+            build/tests/lir/catalog-root/*/public-json*/*.exit
+            build/tests/lir/catalog-root/*/public-json*/*.command.json
             build/lir-cli-array-native/**/result.json
             build/lir-cli-array-native/**/result.jsonl
             build/lir-cli-array-native/**/*.stdout

@@ -162,7 +162,6 @@ XR_BUILTIN_TYPE("Task",      2)
 /* ========== JSON namespace type heads ========== */
 XR_BUILTIN_NAMESPACE_TYPE("JSON", "Value",         0)
 XR_BUILTIN_NAMESPACE_TYPE("JSON", "Object",        0)
-XR_BUILTIN_NAMESPACE_TYPE("JSON", "PathSegment",   0)
 XR_BUILTIN_NAMESPACE_TYPE("JSON", "Path",          0)
 XR_BUILTIN_NAMESPACE_TYPE("JSON", "UnknownFields", 0)
 XR_BUILTIN_NAMESPACE_TYPE("JSON", "ParseError",    0)

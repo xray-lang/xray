@@ -1078,7 +1078,7 @@ def render_prelude_source(root):
     source = re.sub(r'//[^\n]*', '', json_types).strip()
     json_enums = {}
     identifier = r'[A-Za-z_][A-Za-z_0-9]*'
-    while source:
+    while source.startswith('export enum'):
         declaration = re.match(rf'export\s+enum\s+({identifier})\s*\{{([^{{}}]*)\}}', source)
         if not declaration:
             raise ValueError('expected a public JSON enum declaration')
@@ -1089,8 +1089,11 @@ def render_prelude_source(root):
             raise ValueError(f'invalid JSON enum declaration: {name}')
         json_enums[name] = variants
         source = source[declaration.end():].lstrip()
-    if set(json_enums) != {'ParseError', 'UnknownFields', 'EncodeError'}:
-        raise ValueError('expected the ParseError, UnknownFields, and EncodeError declarations in json/types.xr')
+    if set(json_enums) != {'ParseError', 'UnknownFields', 'EncodeError', 'PathError'}:
+        raise ValueError('expected ParseError, UnknownFields, EncodeError, and PathError in json/types.xr')
+    if not re.fullmatch(r'export\s+struct\s+WithRest\s*<\s*T\s*>\s*\{'
+                        r'\s*value\s*:\s*T\s+rest\s*:\s*JSON\.Object\s*\}', source):
+        raise ValueError('expected the public JSON.WithRest<T> record in json/types.xr')
     for name, variants in json_enums.items():
         lines.append(f'static const char *const xir_json_{name}_variants[] = {{' +
                      ', '.join(c_string(v) for v in variants) + '};')

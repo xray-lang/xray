@@ -1,0 +1,31 @@
+{"z":[1,1.0,-0.0,null,true,"雪\n"],"a":{"empty":[],"one":1e15}}
+{
+  "z": [
+    1,
+    1.0,
+    -0.0,
+    null,
+    true,
+    "雪\n"
+  ],
+  "a": {
+    "empty": [],
+    "one": 1e15
+  }
+}
+indent
+value
+7
+{"a":12}
+[false,7]
+null
+true
+true
+true
+true
+true
+"recovered"
+2049
+{"error":"no"}
+[1,2,3]
+null

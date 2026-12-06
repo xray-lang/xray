@@ -130,8 +130,10 @@ typedef enum XrRbcValueOperation {
     /* Streams make result's Receiver. PRODUCE reads source's capacity and
      * borrows other's Iterator; MERGE borrows the receivers first/count. */
     XR_RBC_VALUE_CHANNEL_PRODUCE, XR_RBC_VALUE_CHANNEL_MERGE,
-    /* NTH reads other's signed remaining skip count. */
-    XR_RBC_VALUE_ITERATOR_NTH
+    /* NTH reads the signed skip count from other. */
+    XR_RBC_VALUE_ITERATOR_NTH,
+    XR_RBC_VALUE_STRING_RUNE,
+    XR_RBC_VALUE_INVOKE_INDIRECT
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {
@@ -143,7 +145,9 @@ typedef struct XrRbcValueAccess {
     /* Literal/module-slot/callee/selected-home-edge ordinal, according to op.
      * CALL arguments are SSA ids in the immutable arguments span; window is
      * its ordinary physical call window. INVOKE uses source as a flag for
-     * a selected-edge transfer following each receiver. A Slice result also uses other for
+     * a selected-edge transfer following each receiver. INVOKE_INDIRECT shares
+     * that geometry; index names the callable signature and arguments starts
+     * with the callable value, followed by its formals. A Slice result also uses other for
      * its one-based common HomeCall, including the proven actual origin and
      * caller landing. RETURN source names its SSA result and Slice index its
      * one-based common RETURN_TRANSFER event.
@@ -313,7 +317,7 @@ static inline bool rbc_value_header_owner(const XrtValueImage *image, const XrRb
         return false;
     XrtValueKind kind = image->types[home->type - 1].kind;
     return kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
-        kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_SET_I64;
+        kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_SET_I64;
 }
 /* A member of the landing chain: one Array, String or Map Header that stays
  * in the caller's result landing for the whole call. Owner words reach it through the landing
@@ -374,7 +378,7 @@ static inline bool rbc_value_backed_array(const XrtValueImage *image, const XrRb
     if (!rbc_value_header_operand(image, code, value)) return false;
     XrtValueKind kind = rbc_value_home_kind(image, code, value);
     return kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_U64 ||
-        kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING;
+        kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_STRING;
 }
 /* String reads use a plain local owner. A literal operand of equality or
  * length is materialized: literal cache borrows only serve owned appends and

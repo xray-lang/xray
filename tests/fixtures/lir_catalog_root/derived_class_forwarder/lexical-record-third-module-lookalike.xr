@@ -1,0 +1,5 @@
+import {read} from "./generic-forward"
+import {Lookalike} from "./class-array-models"
+
+const record = try! read<Lookalike>("{\"label\":\"竹\"}")
+print(1)

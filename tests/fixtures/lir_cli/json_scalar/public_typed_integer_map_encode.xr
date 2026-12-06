@@ -1,0 +1,40 @@
+struct Report {
+    counts: Map<string, i64>
+    code: i64
+}
+
+fn counts() -> Map<string, i64> {
+    var table: Map<string, i64> = {"upper": 1, "reused": 7, "雪": 9007199254740993}
+    table.set("upper", 9223372036854775807)
+    table.delete("reused")
+    table.set("reused", -9223372036854775808)
+    return table
+}
+
+fn checkValue() {
+    var table = counts()
+    const value = JSON.value<Map<string, i64>>(table)
+    table.set("雪", 2)
+    table.set("fresh", 3)
+    const object = JSON.asObject(value)!
+    const keys = object.keys()
+    print(keys[0])
+    print(keys[1])
+    print(keys[2])
+    print(JSON.isInt(object["upper"]))
+    print(JSON.isInt(object["雪"]))
+    print(JSON.isInt(object["reused"]))
+    print(JSON.containsPath(object, ["fresh"]))
+    print(object["雪"])
+    print(table["雪"])
+}
+
+fn checkStringify() {
+    print(try! JSON.stringify(counts()))
+    print(try! JSON.stringify(Map<string, i64>()))
+    const report = Report{counts: counts(), code: 6}
+    print(try! JSON.stringify(report))
+}
+
+checkValue()
+checkStringify()

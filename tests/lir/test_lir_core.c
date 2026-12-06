@@ -99,6 +99,29 @@ static void invoke_rejects_forged_error(void) {
  * retire the operand before the callee returns. */
 /* SUM_NEW moves its owner operands into the payload; SUM_GET lends a field
  * that stays in its block while the sum is still owned. */
+static void scalar_union_invoke_shape(void) {
+    XrLirModule *module = NULL;
+    OK(xr_lir_module_create(NULL, &module));
+    const XrLirRecordField owned[] = {{.type=XR_LIR_I64}, {.type=XR_LIR_STRING}, {.type=XR_LIR_RUNE},
+        {.type=XR_LIR_I1}, {.type=XR_LIR_F64}};
+    const XrLirRecordField scalar[] = {{.type=XR_LIR_I64}, {.type=XR_LIR_RUNE}};
+    const XrLirRecordField duplicate[] = {{.type=XR_LIR_STRING}, {.type=XR_LIR_STRING}};
+    const XrLirSumVariant pair[] = {{.field_count=1}, {.field_begin=1, .field_count=1}};
+    const XrLirSumVariant all[] = {{.field_count=1}, {.field_begin=1, .field_count=1},
+        {.field_begin=2, .field_count=1}, {.field_begin=3, .field_count=1}, {.field_begin=4, .field_count=1}};
+    const XrLirSumVariant empty_arm[] = {{.field_count=1}, {.field_begin=1}};
+    XrLirType owned_union = 0, scalar_union = 0, repeated = 0, missing = 0;
+    OK(xr_lir_sum_type(module, owned, 5, all, 5, &owned_union));
+    OK(xr_lir_sum_type(module, scalar, 2, pair, 2, &scalar_union));
+    OK(xr_lir_sum_type(module, duplicate, 2, pair, 2, &repeated));
+    OK(xr_lir_sum_type(module, owned, 1, empty_arm, 2, &missing));
+    CHECK(xr_lir_invoke_scalar_union(module, owned_union) && xr_lir_invoke_edge_owner_type(module, owned_union));
+    CHECK(xr_lir_invoke_scalar_union(module, scalar_union) && !xr_lir_invoke_edge_owner_type(module, scalar_union));
+    CHECK(!xr_lir_invoke_scalar_union(module, repeated) && !xr_lir_invoke_edge_owner_type(module, repeated));
+    CHECK(!xr_lir_invoke_scalar_union(module, missing) && !xr_lir_invoke_edge_owner_type(module, missing));
+    xr_lir_module_destroy(module);
+}
+
 static void sum_payload_ownership(void) {
     enum { VALID, OPERAND_AFTER_MOVE, BORROW_AFTER_DROP, BORROW_RELEASED, BORROW_ON_EDGE, MOVE_TWICE, MODES };
     static const char *const expected[MODES] = {NULL, "Managed use follows release or precedes ownership",
@@ -1927,6 +1950,22 @@ static void owned_inputs_and_growth(void) {
     xr_lir_module_destroy(m);
 }
 
+static void rune_constant_domain(void) {
+    const uint64_t invalid[] = {UINT64_C(0xd800), UINT64_C(0xdfff),
+        UINT64_C(0x110000), UINT64_C(0x100000041), UINT64_MAX};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirFunction f = test_function(m, "rune", NULL, 0, XR_LIR_RUNE);
+        XrLirBlock entry = test_block(m, f, NULL, 0);
+        OK(xr_lir_set_entry(m, f, entry));
+        XrLirValue value = {0};
+        XrLirInstruction literal = {.op=XR_LIR_CONST,.type=XR_LIR_RUNE,.bits=invalid[i]};
+        CHECK(xr_lir_emit_value(m, entry, &literal, &value) == XR_LIR_VERIFY_ERROR && !value.id);
+        xr_lir_module_destroy(m);
+    }
+}
+
 static void constants_and_swap(void) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
@@ -2657,6 +2696,8 @@ int main(void) {
     task_owner_borrowed();
     range_catalog_receivers();
     callable_type_owners();
+    throwing_callable_type_identity();
+    throwing_callable_type_rejections();
     callable_type_rejections();
     nullable_array_callable_shapes();
     callable_parameter_contracts();
@@ -2693,6 +2734,7 @@ int main(void) {
     invoke_rejects_forged_error();
     invoke_must_forward_its_received_error();
     invoke_forwards_local_owner_operands();
+    scalar_union_invoke_shape();
     sum_payload_ownership();
     sum_field_take();
     discarded_managed_error_is_released_once();
@@ -2714,6 +2756,7 @@ int main(void) {
     graph_edges();
     owned_inputs_and_growth();
     constants_and_swap();
+    rune_constant_domain();
     intrinsic_and_float();
     intrinsic_query_and_transfer();
     first_failure_diagnostic();

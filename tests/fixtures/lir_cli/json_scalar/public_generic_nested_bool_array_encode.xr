@@ -1,0 +1,16 @@
+import {box, forward} from "./public_generic_encode_provider"
+
+fn verify() {
+    var row = [true, false]
+    const matrix: Array<Array<bool>> = [[], row, [false]]
+    row[0] = false
+    print(try! forward(matrix))
+    const boxed = box(matrix)
+    print(try! JSON.stringify(boxed))
+    print(JSON.kindOf(boxed))
+    print(matrix[1][0])
+    print(row[0])
+    const empty: Array<Array<bool>> = []
+    print(try! forward(empty))
+}
+verify()

@@ -1,0 +1,27 @@
+var constructed: i64 = 0
+
+@derive(JSON)
+class Entry {
+    id: i64
+    init(id: i64) {
+        constructed += 1
+        this.id = id
+    }
+}
+
+struct Parent {
+    entry: Entry = Entry(3)
+    finish: i64
+}
+
+fn verify() {
+    assert(JSON.decodeObject<Parent>({"finish": false}) == null)
+    assert(JSON.decodeObject<Parent>({"entry": null, "finish": 7}) == null)
+    assertEqual(constructed, 0)
+    const omitted = JSON.decodeObject<Parent>({"finish": 7})!
+    print(omitted.entry.id)
+    const supplied = JSON.decodeObject<Parent>(try! JSON.parseObject("{\"entry\":{\"id\":8},\"finish\":7}"))!
+    print(supplied.entry.id)
+    print(constructed)
+}
+verify()

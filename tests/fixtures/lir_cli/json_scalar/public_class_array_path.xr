@@ -1,0 +1,64 @@
+var constructors = 0
+
+@derive(JSON)
+class Item {
+    const name: string
+    const rank: i64
+
+    init(rank: i64, name: string) {
+        constructors += 1
+        print(name)
+        this.name = name
+        this.rank = rank
+    }
+}
+
+fn selectedPath() -> JSON.Path {
+    print("path")
+    return ["data", 0]
+}
+
+fn selectedRoot(root: JSON.Value) -> JSON.Value {
+    print("root")
+    return root
+}
+
+fn reject(root: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
+    const before = constructors
+    var caught = false
+    try {
+        const unexpected = JSON.require<Array<Item>>(root, path)
+        print(len(unexpected))
+    } catch (error: JSON.PathError) {
+        assertEqual(error, expected)
+        print(error)
+        caught = true
+    }
+    assert(caught)
+    assertEqual(constructors, before)
+}
+
+fn verify(root: JSON.Value) {
+    const found: Array<Item>? = JSON.get(path: selectedPath(), root: selectedRoot(root))
+    print(len(found!))
+    const required = try! JSON.require<Array<Item>>(root, ["data", 0])
+    print(required[1].rank)
+    const empty: Array<Item> = try! JSON.require(root, ["empty"])
+    print(len(empty))
+    print(JSON.get<Array<Item>>(root, ["data", 1]) == null)
+    print(JSON.get<Array<Item>>(root, ["nil"]) == null)
+    print(JSON.get<Array<Item>>(root, ["late"]) == null)
+    print(JSON.get<Array<Item>>(root, ["unknown"]) == null)
+    reject(root, ["data", 1], JSON.PathError.NotFound)
+    reject(root, ["nil"], JSON.PathError.TypeMismatch)
+    reject(root, ["late"], JSON.PathError.TypeMismatch)
+    reject(root, ["unknown"], JSON.PathError.TypeMismatch)
+    print((try? JSON.require<Array<Item>>(root, ["late"])) == null)
+    print(JSON.isNull(try! JSON.require<JSON.Value>(root, ["nil"])))
+    print(found![1].name)
+    print(required[0].name)
+    print(constructors)
+    assertEqual(constructors, 4)
+}
+
+verify(try! JSON.parseValue("{\"data\":[[{\"name\":\"北\",\"rank\":1},{\"name\":\"南\",\"rank\":2}]],\"empty\":[],\"nil\":null,\"late\":[{\"name\":\"initial\",\"rank\":1},{\"name\":\"bad\",\"rank\":true}],\"unknown\":[{\"name\":\"initial\",\"rank\":1},{\"name\":\"bad\",\"rank\":2,\"other\":true}]}"))

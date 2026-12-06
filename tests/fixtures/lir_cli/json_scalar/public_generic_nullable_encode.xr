@@ -1,0 +1,48 @@
+import {box, forward, write} from "./public_generic_encode_provider"
+import {Report, makeReport} from "./public_generic_record_encode_provider"
+
+struct Rows {
+    counts: Array<i64>?
+    names: Array<string>?
+    note: string?
+}
+
+struct Profile {
+    rows: Rows?
+    depth: i64??
+}
+
+fn text() -> string? { return "北" + "京" }
+
+fn probe() {
+    const retained: Report? = makeReport("雪", 8, f64.tryParse("1e400")!)
+    const absent: Report? = null
+    print(try! forward(absent))
+    const rendered = box(retained)
+    print(JSON.isObject(rendered))
+    print(try! write(rendered))
+    print(retained!.zeta.title)
+
+    const inner: i64? = 9
+    const outer: i64?? = inner
+    const own: Array<string> = [text()!]
+    const profile = Profile{rows: Rows{counts: [1, 8], names: own, note: text()}, depth: outer}
+    print(try! write(profile))
+    print(try! write(Profile{rows: Rows{counts: []}}))
+    print(try! write(Profile{}))
+    print(own[0])
+
+    const raw: JSON.Value? = JSON.value(null)
+    const missing: JSON.Value? = null
+    const metadata: JSON.Object? = {"题": "小"}
+    print(JSON.isNull(box(raw)) && JSON.isNull(box(missing)))
+    print(try! write(metadata))
+
+    const nonfinite: Array<f64>? = [0.0, f64.tryParse("1e400")!]
+    try { forward(nonfinite) }
+    catch (error: JSON.EncodeError) { print(error == JSON.EncodeError.NonFiniteNumber) }
+    const finite: Array<f64>? = [f64.tryParse("-0.0")!, 2.5]
+    print(try! forward(finite))
+}
+
+probe()
