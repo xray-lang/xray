@@ -827,6 +827,52 @@ XRAY_API const void *xrt_native_class_field(const XrtManagedHeader *owner, const
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
     return bytes;
 }
+XR_FUNC XrtManagedStatus xrt_class_atomic_bool_release_clear(const XrtManagedHeader *owner,
+    const XrtValuePlan *plan, uint32_t nested, uint32_t field, uint32_t source) {
+    if (!owner || !plan) return XRT_MANAGED_ARGUMENT;
+    const void *location = NULL;
+    const XrtValuePlan *selected = NULL;
+    if (nested) {
+        XrtManagedStatus status = xrt_class_field_borrow(owner, plan, nested - 1, &selected, &location);
+        XrtValuePlanSpec shape;
+        if (status != XRT_MANAGED_OK) return status;
+        if (xrt_value_plan_view(selected, &shape) != XRT_MANAGED_OK || shape.kind != XRT_VALUE_CLASS ||
+            shape.class_storage || shape.size != sizeof(owner)) return XRT_MANAGED_ARGUMENT;
+        memcpy(&owner, location, sizeof(owner));
+        plan = selected;
+        selected = NULL;
+        location = NULL;
+    }
+    XrtManagedStatus status = xrt_class_field_borrow(owner, plan, field, &selected, &location);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtValuePlanSpec shape;
+    if (xrt_value_plan_view(selected, &shape) != XRT_MANAGED_OK || shape.kind != XRT_VALUE_ATOMIC_BOOL ||
+        shape.size != sizeof(XrtManagedHeader *)) return XRT_MANAGED_ARGUMENT;
+    XrtManagedHeader *cell = NULL;
+    memcpy(&cell, location, sizeof(cell));
+    if (!xrt_native_atomic_matches(cell, XRT_VALUE_ATOMIC_BOOL)) return XRT_MANAGED_ARGUMENT;
+    xrt_native_atomic_bool_store(cell, false, XR_ORDER_RELEASE, source);
+    return XRT_MANAGED_OK;
+}
+XRAY_API void xrt_native_cleanup_class_bool_clear(const XrtManagedHeader *owner, const XrtValueImage *image,
+    uint32_t type, uint32_t nested, uint32_t field, uint32_t source) {
+    XrtValueRoot *root = xrt_value_root_active();
+    XrtBoundClass binding = {0};
+    XrtManagedStatus status = XRT_MANAGED_ARGUMENT;
+    if (native_values_accepts_work(root) && root->managed) {
+        struct XrtNativeValues *values = root->managed;
+        if (values->state && values->state_image == image)
+            status = xrt_module_state_class(values->state, type, &binding);
+        else {
+            NativeEnvironmentImage *head = atomic_load_explicit(&values->images, memory_order_acquire);
+            const NativeEnvironmentImage *bound = find_environment_image(head, image, (XrtManagedLease){0});
+            if (bound) status = xrt_value_image_class(bound->plans, type, &binding);
+        }
+    }
+    if (status == XRT_MANAGED_OK)
+        status = xrt_class_atomic_bool_release_clear(owner, binding.plan, nested, field, source);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
 /* A Class-identity union has no stored tag. The live instance header keeps its
  * immutable per-class Ops, which is the nominal identity of its dynamic class.
  * The test walks UP from that dynamic class: it succeeds when the target class
@@ -965,14 +1011,27 @@ XRAY_API void xrt_native_class_array_field_replace(const XrtNativeClassField *fi
     XrtManagedStatus status=xrt_class_array_field_replace(&access,incoming);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
+static XrtManagedStatus native_class_array_push(XrtValueRoot *owner, const XrtNativeClassField *field,
+    XrtManagedFrame *frame, size_t workspace, int64_t item) {
+    if (!owner || !field) return XRT_MANAGED_ARGUMENT;
+    struct XrtNativeValues *values = NULL;
+    XrtBoundClass binding = {0};
+    XrtManagedStatus status = native_values_prepare_root(owner, &values);
+    if (status == XRT_MANAGED_OK) status = native_class_lookup(values, field->image, field->type, &binding);
+    const XrtBackingTypes *types = NULL;
+    if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(owner, &types);
+    if (status != XRT_MANAGED_OK) return status;
+    const XrtClassFieldAccess access = {field->instance, binding.plan, field->field};
+    return xrt_class_array_field_push(&access, frame, workspace, types, item);
+}
+XRAY_API XrtManagedStatus xrt_native_class_array_field_push_checked(const XrtNativeClassField *field,
+    XrtManagedFrame *frame, size_t workspace, int64_t item) {
+    return native_class_array_push(native_frame_execution(frame), field, frame, workspace, item);
+}
 XRAY_API void xrt_native_class_array_field_push(const XrtNativeClassField *field,
     XrtManagedFrame *frame, size_t workspace, int64_t item, uint32_t source) {
-    XrtClassFieldAccess access=native_class_field(field,source);
-    const XrtBackingTypes *types = NULL;
-    XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source),&types);
-    if (status == XRT_MANAGED_OK)
-        status = xrt_class_array_field_push(&access,frame,workspace,types,item);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+    XrtManagedStatus status = native_class_array_push(xrt_value_root_current(source), field, frame, workspace, item);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 XRAY_API void xrt_native_class_array_field_repeat_bytes(const XrtNativeClassField *field,
     XrtManagedFrame *frame, size_t workspace, int64_t distance, int64_t count, uint32_t source) {

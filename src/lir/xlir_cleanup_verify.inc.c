@@ -132,7 +132,7 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
         const XrLirInstructionView *owner = xr_lir_internal_value_definition(f, op->operands[0]);
         return owner && owner->op == XR_LIR_GO;
     }
-    case XR_LIR_TASK_CHECK_CANCELLED: return f->cleanup_owner != 0;
+    case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_CLEANUP_CLASS_BOOL_CLEAR: return f->cleanup_owner != 0;
     case XR_LIR_ITERATOR_CLOSE:
         return lir_iterator_closer(m, (uint32_t)(f - m->functions) + 1) && lir_iterator_close_silent(m);
     case XR_LIR_LITERAL_ADDR:
@@ -977,6 +977,15 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             continue;
         }
         if (xr_lir_checked_managed(term->op)) {
+            if (term->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH) {
+                uint32_t current = from, remaining_blocks = f->block_count;
+                while (current) {
+                    const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, current);
+                    if (!remaining_blocks-- || !registration || !xr_lir_class_bool_cleanup(m, current, NULL))
+                        return false;
+                    current = registration->frontier;
+                }
+            }
             if (!from || remaining != from ||
                 !lir_cleanup_one_predecessor(g, term->edges[0].target - 1) ||
                 !lir_cleanup_one_predecessor(g, term->edges[1].target - 1) ||

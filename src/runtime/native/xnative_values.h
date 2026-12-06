@@ -95,6 +95,10 @@ XR_FUNC XrtManagedStatus xrt_json_display_create(XrtManagedFrame *, size_t,
     const XrtValueImage *, uint32_t, const XrtValuePlan *, const void *);
 XR_FUNC void xrt_native_json_scalar_display_create(XrtManagedFrame *, size_t slot,
     const XrtValueImage *, uint32_t type, const void *bytes, uint32_t source_id);
+/* The caller keeps the outer owner live. Both selected fields are immutable
+ * class locations and no backing, owner slot or activation is allocated. */
+XR_FUNC XrtManagedStatus xrt_class_atomic_bool_release_clear(const XrtManagedHeader *,
+    const XrtValuePlan *, uint32_t nested, uint32_t field, uint32_t source);
 XR_FUNC bool xrt_native_atomic_matches(const XrtManagedHeader *, XrtValueKind);
 /* The scheduler calls this before publishing a retained scalar cell. */
 XR_FUNC void xrt_native_atomic_i64_publish(XrtManagedHeader *);

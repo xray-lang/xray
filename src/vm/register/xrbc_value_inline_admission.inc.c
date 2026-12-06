@@ -146,6 +146,31 @@ static bool rbc_value_widen_valid(const XrRbcModule *module,const XrRbcValueCode
     }
     return !type->dynamic_owners || xrt_value_image_type_owner_free(from) || rbc_value_moved_owner(code,a.source);
 }
+static uint32_t rbc_immutable_class_field(const XrtValueImage *image, uint32_t type, uint32_t index) {
+    if (!image || !type || type > image->type_count) return 0;
+    const XrtValueImageType *shape = &image->types[type - 1];
+    if (shape->kind != XRT_VALUE_CLASS || shape->class_storage || !shape->element || shape->element >= type)
+        return 0;
+    const XrtValueImageType *row = &image->types[shape->element - 1];
+    if (row->kind != XRT_VALUE_RECORD || index >= row->field_count || !image->slots ||
+        row->first_field > image->slot_count || row->field_count > image->slot_count - row->first_field) return 0;
+    const XrtValueImageSlot *field = &image->slots[row->first_field + index];
+    return field->flags & XRT_VALUE_FIELD_MUTABLE ? 0 : field->type;
+}
+
+static bool rbc_value_class_bool_clear_valid(const XrRbcModule *module, const XrRbcValueCode *code,
+    XrRbcValueAccess access) {
+    if (!xr_rbc_module_code_owner(module) || access.result ||
+        !code->parameter_count || !code->parameters || code->parameters[0] != access.source ||
+        !rbc_value_inline(module, code, access.source, false)) return false;
+    const XrLirValueHome *receiver = rbc_value_home(code, access.source);
+    if (receiver->parameter != 1 || receiver->first_owner != SIZE_MAX) return false;
+    const XrtValueImage *image = xr_rbc_module_value_image(module);
+    uint32_t type = access.other ? rbc_immutable_class_field(image, receiver->type, access.other - 1) : receiver->type;
+    uint32_t field = rbc_immutable_class_field(image, type, access.index);
+    return field && field <= image->type_count && image->types[field - 1].kind == XRT_VALUE_ATOMIC_BOOL;
+}
+
 static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess a) {
     bool class_new=a.operation==XR_RBC_VALUE_CLASS_NEW, class_field=a.operation==XR_RBC_VALUE_CLASS_FIELD;

@@ -22,6 +22,7 @@ static bool c_record_point(const XrLirInstructionView *v) {
         v->op == XR_LIR_CLASS_SCALAR_WRITE || v->op == XR_LIR_CLASS_STRING_WRITE ||
         v->op == XR_LIR_CLASS_ARRAY_WRITE || v->op == XR_LIR_CLASS_ARRAY_PUSH ||
         v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES || v->op == XR_LIR_CLASS_ARRAY_SET ||
+        v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || v->op == XR_LIR_CLEANUP_CLASS_BOOL_CLEAR ||
         v->op == XR_LIR_VALUE_RETAIN || v->op == XR_LIR_VALUE_DROP;
 }
 static void c_host_file_read_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
@@ -89,7 +90,8 @@ static void c_host_file_instruction(LirC *c, const XrLirInstructionView *v, uint
 }
 static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     bool read = v->op == XR_LIR_CLASS_FIELD;
-    bool push = v->op == XR_LIR_CLASS_ARRAY_PUSH;
+    bool checked = v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH;
+    bool push = v->op == XR_LIR_CLASS_ARRAY_PUSH || checked;
     bool repeat = v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES;
     bool set = v->op == XR_LIR_CLASS_ARRAY_SET;
     bool edit = push || repeat || set;
@@ -98,7 +100,7 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
     if (edit && !workspace) return;
     XR_CHECK(!edit || (workspace->kind == XR_LIR_HOME_WORKSPACE_CLASS_ARRAY_EDIT && workspace->value == v->operands[0]),
         "verified Class Array edit has its own concrete replacement slot");
-    if (read || edit) c_values_ensure(c,source);
+    if ((read || edit) && !checked) c_values_ensure(c, source);
     const char *operation = "replace";
     if (read) operation = "copy";
     uint32_t item = repeat || set ? 2u : 1u;
@@ -108,7 +110,9 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
     if (push) operation = string_item ? "push_string" : row_item ? "push_row" : "push";
     if (repeat) operation = "repeat_bytes";
     if (set) operation = string_item ? "set_string" : "set_i64";
-    c_format(c, "    xrt_native_class_array_field_%s(&(XrtNativeClassField){", operation);
+    if (checked) c_text(c, "        xrl_checked_status = ");
+    else c_text(c, "    ");
+    c_format(c, "xrt_native_class_array_field_%s(&(XrtNativeClassField){", checked ? "push_checked" : operation);
     c_value(c,v->operands[0]);
     c_format(c,", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64 ")}", object->type, v->bits);
     if (read) c_format(c,", xrl_frame, %zu", c->homes->values[v->result].temporary_first_owner);
@@ -122,7 +126,8 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
             row_item ? ", (const XrtManagedHeader *)" : ", ");
         c_value(c, v->operands[item]);
     }
-    c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
+    if (checked) c_text(c, ");\n");
+    else c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
     if (read) c_values_publish_leaf(c,v->result,source);
 }
 static void c_class_string_field(LirC *c, const XrLirInstructionView *v, uint32_t source) {
@@ -318,6 +323,15 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     if (v->op == XR_LIR_HOST_FILE_OPEN_WRITE || v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_WRITE ||
         v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ) {
         c_host_file_instruction(c, v, source);
+        return;
+    }
+    if (v->op == XR_LIR_CLEANUP_CLASS_BOOL_CLEAR) {
+        const XrLirValueHome *home = &c->homes->values[v->operands[0]];
+        c_text(c, "    xrt_native_cleanup_class_bool_clear(");
+        c_value(c, v->operands[0]);
+        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32
+            "), UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "));\n",
+            home->type, (uint32_t)(v->bits >> 32), (uint32_t)v->bits, source);
         return;
     }
     if (v->op == XR_LIR_CLASS_ARRAY_WRITE || v->op == XR_LIR_CLASS_ARRAY_PUSH ||

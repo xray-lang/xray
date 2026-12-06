@@ -122,6 +122,18 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
     }
     XrLirInstruction lowered = {.op=operation,.type=read ? lower_type(c, field->type) : XR_LIR_UNIT,
         .operands=args,.operand_count=read ? 1u : 2u,.bits=(uint64_t)field->immediate,.source=lower_source(c)};
+    if (lower_cleanup_class_array_push(c, f->source, f->source->blocks[b].frontier, op)) {
+        if (child.id || f->local_tasks) return lower_unsupported(c, "guarded Class Array push with transient owners");
+        lowered.op = XR_LIR_CHECKED_CLASS_ARRAY_PUSH;
+        LowerGuardOwners owners = {.class_receiver=args[0].id};
+        bool ok = lower_build(c, xr_lir_function_parameter(c->module, f->function, 0, &args[0])) &&
+            lower_guard_owners(f, f->blocks[b], &owners) &&
+            lower_checked_managed(f, b, 0, lowered, &owners);
+        xr_free(owners.types);
+        xr_free(owners.values);
+        xr_free(owners.forward);
+        return ok;
+    }
     bool success = lower_build(c, read ? xr_lir_emit_value(c->module, f->blocks[b], &lowered,
         &f->values[f->source->parameter_count + i]) : xr_lir_emit_effect(c->module, f->blocks[b], &lowered));
     if (success && child.id) {

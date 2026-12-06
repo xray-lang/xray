@@ -63,6 +63,16 @@
     "stdout": "false\n7\nfalse\n13\nfalse\n",
     "stderr": ""
   },
+  "class_array_push": {
+    "exit": 0,
+    "stdout": "false\nfalse\n1\n8\n2\n",
+    "stderr": ""
+  },
+  "class_nested_atomic_cleanup": {
+    "exit": 0,
+    "stdout": "false\n0\n1\n",
+    "stderr": ""
+  },
   "other_class_receiver_refused": {
     "lowering_error": ":5:9: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet"
   }

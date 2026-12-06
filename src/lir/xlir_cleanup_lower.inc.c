@@ -44,6 +44,68 @@ static bool lower_cleanup_receiver_capture(const Lower *c, const XrXirFunction *
         owner->parameters[0] == target->parameters[0];
 }
 
+/* Recognize the complete Checked body, including the actual constant
+ * ordering operand. No new Source name or callable classification is used. */
+static bool lower_class_bool_release(const Lower *c, const XrXirFunction *f, uint32_t *field) {
+    if (!lower_cleanup_class_receiver(c, f) || f->parameter_count != 1 ||
+        f->result != XR_XIR_UNIT || !lower_empty_error(f->error_type) || f->block_count != 1 ||
+        f->blocks[0].frontier || f->blocks[0].panic || f->instruction_count != 6 ||
+        f->operand_count != 3 || !f->operands) return false;
+    const XrXirInstruction *body = f->instructions;
+    if (body[0].op != XR_XIR_CLASS_GET || body[0].args[0] || body[0].immediate < 0 ||
+        (uint64_t)body[0].immediate > UINT32_MAX ||
+        xr_xir_atomic_element(c->source->types, body[0].type) != XR_XIR_BOOL ||
+        body[1].op != XR_XIR_CONST_BOOL || body[1].immediate ||
+        body[2].op != XR_XIR_ENUM_NEW || body[3].op != XR_XIR_NULLABLE_SOME ||
+        body[3].args[0] != 3 || body[4].op != XR_XIR_ATOMIC_STORE ||
+        body[4].args[0] || body[4].args[1] != 3 || body[5].op != XR_XIR_RETURN ||
+        f->operands[0] != 1 || f->operands[1] != 2 || f->operands[2] != 4) return false;
+    int order = -1;
+    if (xr_xir_atomic_known_ordering(f, c->source->types, body[3].type, 4, &order) != XR_XIR_OK ||
+        order != XR_ORDER_RELEASE) return false;
+    *field = (uint32_t)body[0].immediate;
+    return true;
+}
+
+static bool lower_class_bool_cleanup(const Lower *c, const XrXirFunction *f, uint64_t *path) {
+    const XrXirFunctionIdentity *ids = c->source->declarations->functions;
+    uint32_t id = (uint32_t)(f - c->source->functions);
+    if (!ids[id].cleanup_owner || !lower_cleanup_class_receiver(c, f) || f->parameter_count != 1 ||
+        f->result != XR_XIR_UNIT || !lower_empty_error(f->error_type) || f->block_count != 1 ||
+        f->blocks[0].frontier || f->blocks[0].panic) return false;
+    uint32_t nested = 0, field;
+    if (!lower_class_bool_release(c, f, &field)) {
+        const XrXirInstruction *body = f->instructions;
+        if (f->instruction_count != 3 || f->operand_count != 1 || f->operands[0] != 1 ||
+            body[0].op != XR_XIR_CLASS_GET || body[0].args[0] || body[0].immediate < 0 ||
+            (uint64_t)body[0].immediate >= UINT32_MAX || body[1].op != XR_XIR_CALL ||
+            body[1].args[0] || body[1].args[1] != 1 || body[1].immediate < 0 ||
+            (uint64_t)body[1].immediate >= c->source->function_count || body[2].op != XR_XIR_RETURN) return false;
+        uint32_t method = (uint32_t)body[1].immediate;
+        const XrXirFunction *target = &c->source->functions[method];
+        if (ids[method].cleanup_owner || ids[method].module != ids[id].module ||
+            !lower_class_bool_release(c, target, &field) || target->parameters[0] != body[0].type) return false;
+        nested = (uint32_t)body[0].immediate + 1;
+    }
+    *path = ((uint64_t)nested << 32) | field;
+    return xr_lir_class_bool_clear_shape(c->module, lower_type(c, f->parameters[0]), *path);
+}
+
+static bool lower_class_bool_cleanup_chain(const Lower *c, const XrXirFunction *f, uint32_t frontier) {
+    while (frontier) {
+        uint32_t parent, handler;
+        if (xr_xir_cleanup_frontier(f, frontier, &parent, &handler) != XR_XIR_OK || handler ||
+            f->instructions[frontier - 1].op != XR_XIR_CLEANUP_REGISTER) return false;
+        const XrXirInstruction *registration = &f->instructions[frontier - 1];
+        uint64_t path;
+        if (registration->immediate < 0 || (uint64_t)registration->immediate >= c->source->function_count ||
+            registration->args[0] >= f->operand_count || !lower_cleanup_receiver_capture(c, f, registration) ||
+            !lower_class_bool_cleanup(c, &c->source->functions[registration->immediate], &path)) return false;
+        frontier = parent;
+    }
+    return true;
+}
+
 static bool lower_cleanup_boolean_field(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     return op && op->op == XR_XIR_CLASS_GET && !op->args[0] &&
         xr_xir_atomic_element(c->source->types, op->type) == XR_XIR_BOOL &&
@@ -1019,6 +1081,7 @@ typedef struct LowerGuardOwners {
     XrLirValue *values;
     XrLirType *types;
     uint32_t count, original_count;
+    uint32_t class_receiver; /* The method's existing retained copy, if any. */
 } LowerGuardOwners;
 
 static bool lower_guard_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwners *owners) {
@@ -1032,7 +1095,8 @@ static bool lower_guard_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwn
     for (uint32_t v = 0; v < function->value_count; ++v) {
         if (!owners->forward[v]) continue;
         const XrLirValueData *value = &function->values[v];
-        if (value->held || (value->type != XR_LIR_STRING && !xr_lir_channel_endpoint(value->type) &&
+        bool receiver = v + 1 == owners->class_receiver && xr_lir_class_payload(c->module, value->type, NULL);
+        if (value->held || (!receiver && value->type != XR_LIR_STRING && !xr_lir_channel_endpoint(value->type) &&
                 !xr_lir_iterator_handle(value->type) && !xr_lir_channel_pair(c->module, value->type)))
             return lower_unsupported(c, "guarded cleanup with an unsupported live owner");
         ++owners->count;
@@ -1073,14 +1137,16 @@ static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t res
     XrLirValue fault;
     XrLirType *types = lower_alloc(c, (size_t)owners->count + 1, sizeof(*types));
     if (!types) return false;
+    uint32_t produced = check.type != XR_LIR_UNIT;
     types[0] = check.type;
     if (owners->count) memcpy(types + 1, owners->types, owners->count * sizeof(*types));
-    bool added = lower_build(c, xr_lir_add_block(c->module, f->function, types, owners->count + 1, &normal));
+    bool added = lower_build(c, xr_lir_add_block(c->module, f->function, types + 1 - produced,
+        owners->count + produced, &normal));
     types[0] = XR_LIR_U64;
     added = added && lower_build(c, xr_lir_add_block(c->module, f->function, types, owners->count + 1, &failure));
     xr_free(types);
     if (!added ||
-        !lower_build(c, xr_lir_block_parameter(c->module, normal, 0, &f->values[result])) ||
+        (produced && !lower_build(c, xr_lir_block_parameter(c->module, normal, 0, &f->values[result]))) ||
         !lower_build(c, xr_lir_block_parameter(c->module, failure, 0, &fault)) ||
         !lower_build(c, xr_lir_internal_cleanup_block(c->module, entry, role, 0, NULL, 0)) ||
         !lower_build(c, xr_lir_internal_cleanup_block(c->module, failure, role, 0, NULL, 0))) return false;
@@ -1091,7 +1157,7 @@ static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t res
         !lower_cleanup_unwind(f, failure, frontier, 0, NULL)) return false;
     for (uint32_t a = 0; a < owners->count; ++a) {
         XrLirValue retired, continued;
-        if (!lower_build(c, xr_lir_block_parameter(c->module, normal, a + 1, &continued)) ||
+        if (!lower_build(c, xr_lir_block_parameter(c->module, normal, a + produced, &continued)) ||
             !lower_build(c, xr_lir_block_parameter(c->module, failure, a + 1, &retired))) return false;
         owners->forward[owners->values[a].id - 1] = continued.id;
         XrLirInstruction drop = {.op=lower_drop_operation(owners->types[a]),.type=XR_LIR_UNIT,

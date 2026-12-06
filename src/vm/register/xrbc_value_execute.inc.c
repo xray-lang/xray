@@ -2650,19 +2650,19 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
              !pc || !rbc_directory_frame_entry(&module->functions[function],pc - 1))) return XR_RBC_INVALID;
         if (operation.operation == XR_RBC_VALUE_MANAGED_FAILURE)
             return rbc_value_report_managed_failure(stack,frame,code,operation,source);
+        /* A Class clear is emitted into its owner's live activation. The
+         * unwind operation must never try to create an activation itself. */
+        if (operation.operation == XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR) return XR_RBC_INVALID;
         /* Only this failure chain can run with no typed activation. Its
          * original status and all cleanup operands fit the scalar banks. */
         if (operation.operation == XR_RBC_VALUE_CHECKED_ERROR &&
-            (code->accesses[operation.index].operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY ||
-             rbc_value_checked_channel(code->accesses[operation.index].operation) ||
-             code->accesses[operation.index].operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE)) {
+            rbc_value_checked_managed(code->accesses[operation.index].operation)) {
             if (rbc_value_checked_receive(stack,frame,code,operation) != XRT_MANAGED_OK) return XR_RBC_INVALID;
             frame->pc = pc;
             return XR_RBC_OK;
         }
         XrtManagedStatus preparation = XRT_MANAGED_OK;
-        XrRbcStatus status = (operation.operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY ||
-            rbc_value_checked_channel(operation.operation) || operation.operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE) ?
+        XrRbcStatus status = rbc_value_checked_managed(operation.operation) ?
             rbc_values_prepare(module,stack,function,source,&preparation) :
             xr_rbc_values_begin(module,stack,function,source);
         if (status!=XR_RBC_OK) return status;
@@ -3016,6 +3016,26 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         XrRbcValueAccess field = {.operation=XR_RBC_VALUE_RECORD_FIELD,.index=access.index,
             .source=access.source,.result=access.result};
         XrtManagedStatus checked = rbc_value_inline_step(module,stack,activation,field,source);
+        stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = (uint64_t)checked;
+        break;
+    }
+    case XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR: {
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
+        const XrtManagedHeader *owner = NULL;
+        XrtBoundClass binding = {0};
+        status = home ? rbc_value_borrow_header(rbc_value_origin(activation, access.source), home, &owner)
+            : XRT_MANAGED_ARGUMENT;
+        if (status == XRT_MANAGED_OK)
+            status = stack->layout ? xrt_module_layout_class(stack->layout, home->type, &binding) :
+                xrt_value_image_class(rbc_value_plan_owner(stack)->plans, home->type, &binding);
+        if (status == XRT_MANAGED_OK)
+            status = xrt_class_atomic_bool_release_clear(owner, binding.plan, access.other, access.index, source);
+        break;
+    }
+    case XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH: {
+        XrRbcValueAccess push;
+        if (!rbc_value_checked_class_push(activation->code, access, &push)) return XR_RBC_INVALID;
+        XrtManagedStatus checked = rbc_value_inline_step(module, stack, activation, push, source);
         stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = (uint64_t)checked;
         break;
     }

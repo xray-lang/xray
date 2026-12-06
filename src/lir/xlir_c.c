@@ -1824,6 +1824,20 @@ static void c_checked_channel(LirC *c, const XrLirInstructionView *v) {
     c_text(c, "      }\n    }\n");
 }
 
+static void c_checked_class_array_push(LirC *c, const XrLirInstructionView *v) {
+    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    const XrLirModule *module = c->request->module;
+    XrLirBlockView failure;
+    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[1].target}, &failure);
+    c_checked_managed_frame(c);
+    c_class_array_field(c, v, source);
+    c_text(c, "      if (xrl_checked_status == XRT_MANAGED_OK) {\n");
+    c_edge(c, &v->edges[0], 1, source, 0);
+    c_format(c, "      } else { v%u = (uint64_t)xrl_checked_status;\n", failure.parameters[0]);
+    c_edge(c, &v->edges[1], 2, source, 1);
+    c_text(c, "      }\n    }\n");
+}
+
 static void c_checked_task_aggregate(LirC *c, const XrLirInstructionView *v) {
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
     const XrLirModule *module = c->request->module;
@@ -2088,6 +2102,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_atomic_op(v->op)) { c_atomic_instruction(c, v); return; }
     if (xr_lir_checked_channel(v->op)) { c_checked_channel(c, v); return; }
     if (v->op == XR_LIR_CHECKED_TASK_AGGREGATE) { c_checked_task_aggregate(c, v); return; }
+    if (v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH) { c_checked_class_array_push(c, v); return; }
     if (v->op >= XR_LIR_CHANNEL_NEW && v->op <= XR_LIR_CHANNEL_CLOSE) { c_channel_instruction(c, v); return; }
     if (xr_lir_channel_stream(v->op)) { c_channel_stream(c, v); return; }
     if (c_task_points(v->op)) { c_task_instruction(c, v); return; }

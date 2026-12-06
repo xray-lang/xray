@@ -437,6 +437,15 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         state->state[access.window] = RBC_BITS;
         state->origin[access.window] = index + 1;
         return true;
+    case XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH: {
+        XrRbcValueAccess push;
+        if (!rbc_value_checked_class_push(code, access, &push) ||
+            !rbc_value_flow_read(state, code, push.source, &incoming) ||
+            !rbc_value_flow_bits(state, code, push.other) || !rbc_bits_destination(state, access.window)) return false;
+        state->state[access.window] = RBC_BITS;
+        state->origin[access.window] = index + 1;
+        return true;
+    }
     case XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED:
     case XR_RBC_VALUE_CHECKED_CHANNEL_FIELD:
     case XR_RBC_VALUE_CHECKED_CHANNEL_NEW:
@@ -559,8 +568,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             return true;
         }
         uint32_t producer=access.operation==XR_RBC_VALUE_CHECKED_ERROR &&
-            (call.operation==XR_RBC_VALUE_CHECKED_EMPTY_ARRAY || rbc_value_checked_channel(call.operation) ||
-             call.operation==XR_RBC_VALUE_CHECKED_TASK_AGGREGATE) ? index+1 : 0;
+            rbc_value_checked_managed(call.operation) ? index+1 : 0;
         return !access.result || rbc_value_flow_write(state,code,access.result,
             (RbcValueEdgeState){.value={producer,RBC_BITS}});
     }
@@ -626,6 +634,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         return rbc_value_flow_read(state,code,access.source,&incoming) &&
             rbc_value_flow_bits(state,code,access.other) &&
             rbc_value_flow_bits(state,code,code->arguments[access.first]);
+    case XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR:
+        return rbc_value_flow_read(state, code, access.source, &incoming);
     case XR_RBC_VALUE_CLASS_SCALAR_WRITE: case XR_RBC_VALUE_CLASS_STRING_WRITE:
     case XR_RBC_VALUE_CLASS_ARRAY_WRITE: case XR_RBC_VALUE_CLASS_ARRAY_PUSH:
         return rbc_value_flow_read(state,code,access.source,&incoming) && rbc_value_flow_read(state,code,access.other,&incoming);
