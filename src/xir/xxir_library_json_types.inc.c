@@ -82,7 +82,8 @@ static XrXirStatus library_json_types_validate(const XrXirModule *owned, uint32_
         declarations[e] = i;
     }
     for (size_t e = 0; e < enum_count; ++e) {
-        if (declarations[e] == UINT32_MAX) goto invalid;
+        /* Earlier Checked providers carry the three original enums. */
+        if (declarations[e] == UINT32_MAX && strcmp(xir_json_enums[e].name, "PathError")) goto invalid;
     }
     if (with_rest == UINT32_MAX) goto invalid;
     const XrXirInterfaceTable *interfaces = owned->types->interfaces;

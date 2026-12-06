@@ -28,6 +28,8 @@
 
 声明中的错误集必须与 Task329／331／336 当前规则一致。`get/decode` 的普通失配返回 Optional 不代表可吞 OOM／LIMIT／取消；`require` 的 `JSON.PathError` 与 parse 的业务错误必须有真正声明、enum 身份、throws(E)、调用点 try 和普通清理运输。公开 `JSON.parse<T>` 的目标签名使用 `throws(JSON.ParseError)`，调用点按语言的类型化错误规则处理。其它入口的错误集按各自合同界定。borrow／ref／move 模式也须按真正 path mutation 与共享视图的实际写集核对，不把 READ handle 当全图写权限。
 
+`JSON.require<T>(root, path) throws(JSON.PathError) -> T` 在路径无法走到目标节点时抛 `NotFound`。目标节点存在但无法解码为 `T` 时抛 `TypeMismatch`。存在的 JSON null 可作为 `JSON.Value` 返回。
+
 ### JSON 编解码资格
 
 `@derive(JSON)` 编码只选公开字段，省略未授权的私有字段。每个选中的字段都须满足 `JSON.Encodable`。解码使用现有合法构造路径，按构造和字段访问规则验证所需权限。

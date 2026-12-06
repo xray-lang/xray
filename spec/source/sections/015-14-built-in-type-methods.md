@@ -280,7 +280,7 @@ Array 没有 `slice()` / `splice()` / `flat()` / `copyWithin()` 方法。`arr[st
 | `JSON.isValid(text)` | 严格校验完整 JSON 文档 |
 | `JSON.kindOf(value)` / `JSON.isNull/isBool/isInt/isFloat/isString/isArray/isObject(value)` | 查询 JSON arm |
 | `JSON.asObject(value)` / `JSON.asArray(value)` | 返回共享底层存储的可空 object/array 视图，不复制 |
-| `JSON.get<T>(root, path)` / `JSON.require<T>(root, path)` | 按 `JSON.Path` 读取并解码；前者失败返回 `null`，后者抛 `JSON.PathError` |
+| `JSON.get<T>(root, path)` / `JSON.require<T>(root, path)` | 按 `JSON.Path` 读取并解码。`get` 失败时返回 `null`。`require` 在路径无法到达节点时抛 `JSON.PathError.NotFound`，在节点存在但无法解码为 `T` 时抛 `JSON.PathError.TypeMismatch` |
 | `JSON.containsPath(root, path)` | 判断完整路径是否存在 |
 | `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | 修改或删除路径；路径可穿过 object key 与 array index |
 | `JSON.merge(parts)` | 将 `JSON.WithRest<T>` 的 typed 部分和顶层 rest 重新组成 `JSON.Object` |
@@ -684,7 +684,7 @@ A `Receiver<i64?>` distinguishes a received `Recv.Value { value: null }` from `R
 | `JSON.isValid(text)` | checks the strict syntax of a complete JSON document |
 | `JSON.kindOf(value)` / `JSON.isNull/isBool/isInt/isFloat/isString/isArray/isObject(value)` | inspects the active JSON arm |
 | `JSON.asObject(value)` / `JSON.asArray(value)` | returns a nullable view sharing the underlying object/array storage, without copying |
-| `JSON.get<T>(root, path)` / `JSON.require<T>(root, path)` | reads and decodes at a `JSON.Path`; the former returns `null` on failure, the latter throws `JSON.PathError` |
+| `JSON.get<T>(root, path)` / `JSON.require<T>(root, path)` | Reads and decodes at a `JSON.Path`. `get` returns `null` on failure. `require` throws `JSON.PathError.NotFound` when the path cannot reach a node and `JSON.PathError.TypeMismatch` when the node exists but cannot decode as `T`. |
 | `JSON.containsPath(root, path)` | tests whether the complete path exists |
 | `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | mutates or removes a path through object keys and array indices |
 | `JSON.merge(parts)` | recombines the typed and top-level rest parts of `JSON.WithRest<T>` as a `JSON.Object` |

@@ -26,7 +26,7 @@ class JSON {
     static asObject(value: JSON.Value) -> JSON.Object?
     static asArray(value: JSON.Value) -> Array<JSON.Value>?
     static get<T>(root: JSON.Value | JSON.Object, path: JSON.Path) -> T?
-    static require<T>(root: JSON.Value | JSON.Object, path: JSON.Path) -> T
+    static require<T>(root: JSON.Value | JSON.Object, path: JSON.Path) throws(JSON.PathError) -> T
     static containsPath(root: JSON.Value | JSON.Object, path: JSON.Path) -> bool
     static set(root: JSON.Value | JSON.Object, path: JSON.Path, value: JSON.Value, createParents?: bool) -> ()
     static remove(root: JSON.Value | JSON.Object, path: JSON.Path) -> bool

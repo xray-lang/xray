@@ -272,7 +272,7 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected, *,
     vm = invoke(work, "vm-and-emit", [args.driver, mode, root, packet, digest, consumer.parent,
                 consumer, generated, "both"], env=env)
     require(vm == (0, expected, b"") and generated.is_file() and not binary.exists(), (vm, work))
-    command = (dynamic_compile_command(args, generated, binary) if mode in ("cold-dynamic", "cold-encode", "cold-parse")
+    command = (dynamic_compile_command(args, generated, binary) if mode in ("cold-dynamic", "cold-encode", "cold-parse", "cold-require")
                else compile_command(args, generated, binary))
     build = invoke(work, "native-build", command)
     require(build[0] == 0 and binary.is_file(), (build, work))
@@ -468,6 +468,27 @@ def run_cold_json_dynamic_document(args, work):
     require(not provider.exists() and not (root / "prelude").exists(), root)
 
 
+def run_cold_json_require_path(args, work):
+    case = work / "cold-json-require"
+    root = case / "stdlib"
+    owners = ("json", "prelude")
+    for name in owners:
+        shutil.copytree(args.source_root / "stdlib" / name, root / name)
+    provider = root / "json" / "path-require.xr"
+    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
+    packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-require", env=env)
+    for name in owners:
+        (root / name).rename(case / f"removed-{name}")
+
+    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar/public_require_path.xr"
+    consumer = root / "json" / fixture.name
+    consumer.parent.mkdir()
+    shutil.copyfile(fixture, consumer)
+    run_cold_pair(args, work / "public-json-require-path-cold", "cold-require", root,
+                  packet, digest, consumer, fixture.with_suffix(".out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer} and not (root / "prelude").exists(), root)
+
+
 def run_cold_json_record_parse(args, work):
     case = work / "cold-json-record-parse"
     root = case / "stdlib"
@@ -568,6 +589,7 @@ def main():
     run_cold_maps(args, work, fixtures)
     run_cold_json_objects(args, work)
     run_cold_json_dynamic_document(args, work)
+    run_cold_json_require_path(args, work)
     run_cold_json_record_parse(args, work)
     run_cold_json_encoding(args, work)
     run_public_json_document(args, work / "public-json", "public_dynamic_parse")
@@ -577,6 +599,7 @@ def main():
     run_public_json_document(args, work / "public-json-tuple-encode", "public_tuple_encode")
     run_public_json_document(args, work / "public-json-path", "public_contains_path")
     run_public_json_document(args, work / "public-json-get-path", "public_get_path")
+    run_public_json_document(args, work / "public-json-require-path", "public_require_path")
     run_public_json_document(args, work / "public-json-string-array", "public_string_array")
     print(f"Catalog root execution controls passed in {work}")
 

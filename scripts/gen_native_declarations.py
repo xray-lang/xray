@@ -1050,8 +1050,8 @@ def render_prelude_source(root):
             raise ValueError(f'invalid JSON enum declaration: {name}')
         json_enums[name] = variants
         source = source[declaration.end():].lstrip()
-    if set(json_enums) != {'ParseError', 'UnknownFields', 'EncodeError'}:
-        raise ValueError('expected the ParseError, UnknownFields, and EncodeError declarations in json/types.xr')
+    if set(json_enums) != {'ParseError', 'UnknownFields', 'EncodeError', 'PathError'}:
+        raise ValueError('expected ParseError, UnknownFields, EncodeError, and PathError in json/types.xr')
     if not re.fullmatch(r'export\s+struct\s+WithRest\s*<\s*T\s*>\s*\{'
                         r'\s*value\s*:\s*T\s+rest\s*:\s*JSON\.Object\s*\}', source):
         raise ValueError('expected the public JSON.WithRest<T> record in json/types.xr')

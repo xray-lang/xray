@@ -184,6 +184,7 @@ tests/fixtures/lir_cli/json_scalar/public_record_stringify.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/json_path_carrier.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_contains_path.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_get_path.out text eol=lf
+tests/fixtures/lir_cli/json_scalar/public_require_path.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_record_parse.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_typed_array_encode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_tuple_encode.out text eol=lf

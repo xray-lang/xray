@@ -177,7 +177,7 @@ typedef struct SourceContext {
     uint32_t prelude_module; /* One-based actual graph index, zero when unused. */
     /* One-based owners of ordinary JSON namespace declarations. */
     uint32_t json_types_module, json_syntax_module, json_inspection_module, json_parse_module;
-    uint32_t json_dynamic_module, json_encode_module;
+    uint32_t json_dynamic_module, json_encode_module, json_require_module;
     XrXirJsonCodecSite json_parse;
     bool has_json_parse;
     AstNode *json_parse_call;

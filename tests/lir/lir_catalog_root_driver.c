@@ -117,6 +117,7 @@ static const CatalogPath cold_dynamic_paths[] = {
     {"json", "json/number-decoding.xr"},
     {"json", "json/types.xr"},
     {"prelude", "prelude/builtin_symbols.def"},
+    {"json", "json/path-require.xr"},
 };
 
 static const CatalogPath cold_encode_paths[] = {
@@ -223,25 +224,29 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const bool produce_dynamic = !strcmp(argv[1], "cold-produce-dynamic");
     const bool produce_encode = !strcmp(argv[1], "cold-produce-encode");
     const bool produce_parse = !strcmp(argv[1], "cold-produce-parse");
-    const bool produce = produce_object || produce_dynamic || produce_encode || produce_parse ||
+    const bool produce_require = !strcmp(argv[1], "cold-produce-require");
+    const bool produce = produce_object || produce_dynamic || produce_encode || produce_parse || produce_require ||
         !strcmp(argv[1], "cold-produce");
     const bool format = !strcmp(argv[1], "cold-format");
     const bool object = !strcmp(argv[1], "cold-object");
     const bool dynamic = !strcmp(argv[1], "cold-dynamic");
     const bool encode = !strcmp(argv[1], "cold-encode");
     const bool parse = !strcmp(argv[1], "cold-parse");
-    const bool json = object || dynamic || encode || parse || produce_object || produce_dynamic ||
-        produce_encode || produce_parse;
+    const bool require_path = !strcmp(argv[1], "cold-require");
+    const bool required_reader = require_path || produce_require;
+    const bool json = object || dynamic || encode || parse || require_path || produce_object || produce_dynamic ||
+        produce_encode || produce_parse || produce_require;
     /* The cold parse packet contains only the JSON provider and its dependencies. */
     const CatalogPath *paths = object || produce_object ? cold_object_paths :
         encode || produce_encode ? cold_encode_paths : parse || produce_parse ? parse_paths + 1 : cold_dynamic_paths;
+    const size_t dynamic_count = sizeof(cold_dynamic_paths) / sizeof(*cold_dynamic_paths);
     const size_t module_count = object || produce_object ? sizeof(cold_object_paths) / sizeof(*cold_object_paths) :
         encode || produce_encode ? sizeof(cold_encode_paths) / sizeof(*cold_encode_paths) :
         parse || produce_parse ? sizeof(parse_paths) / sizeof(*parse_paths) - 1 :
-        json ? sizeof(cold_dynamic_paths) / sizeof(*cold_dynamic_paths) : 1;
+        json ? (required_reader ? dynamic_count : dynamic_count - 1) : 1;
     const bool map = !strcmp(argv[1], "cold-map");
     const bool reject_map = !strcmp(argv[1], "cold-reject-map");
-    const bool plain = format || object || dynamic || encode || parse || map;
+    const bool plain = format || object || dynamic || encode || parse || require_path || map;
     const bool execute = plain || !strcmp(argv[1], "cold-execute");
     const bool reject = !strcmp(argv[1], "cold-reject");
     const bool reject_digest = !strcmp(argv[1], "cold-reject-digest");

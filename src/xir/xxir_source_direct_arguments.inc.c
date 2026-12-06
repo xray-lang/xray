@@ -19,7 +19,7 @@ typedef struct SourceDirectRequest {
     bool fixed_generic_values;
     /* The place syntax of a ref receiver, NULL for a value receiver. */
     AstNode *reference_receiver;
-    bool json_encoding, json_path_root, json_path_get;
+    bool json_encoding, json_path_root, json_path_projection;
 } SourceDirectRequest;
 typedef struct SourceDirectArguments {
     SourceSubstitution substitution;
@@ -46,7 +46,7 @@ static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
         syntax.type_arg_count = 0;
         syntax.type_args = NULL;
     }
-    if (request->json_path_get) {
+    if (request->json_path_projection) {
         /* The public target belongs to the projection after the private call. */
         syntax.type_arg_count = 0;
         syntax.type_args = NULL;
