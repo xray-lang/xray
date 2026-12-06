@@ -445,7 +445,7 @@ static bool source_json_require_checked(SourceContext *ctx, AstNode *node, XrXir
     SourceName *check = source_json_record_match_reader(ctx, node, error);
     SourceValue raw, decoded, matched, result;
     if (!check || !source_function_call(ctx, node, reader, reader, (SourceExpectedType){0}, &raw) ||
-        !(deferred ? source_json_deferred_projection(ctx, target, raw, &decoded) :
+        !(deferred ? source_json_deferred_projection(ctx, node, target, raw, NULL, &decoded) :
             source_json_decode_checked(ctx, node, target, raw, NULL, &decoded)) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_IS_SOME,.type=XR_XIR_BOOL,
             .args={decoded.id}}, &matched) ||

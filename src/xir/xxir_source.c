@@ -1864,10 +1864,22 @@ static bool source_json_deferred_decode(SourceContext *ctx, AstNode *node, XrXir
     return true;
 }
 
-static bool source_json_deferred_projection(SourceContext *ctx, XrXirType target, SourceValue input, SourceValue *output) {
+static bool source_json_deferred_projection(SourceContext *ctx, AstNode *node, XrXirType target,
+    SourceValue input, const SourceValue *explicit_policy, SourceValue *output) {
+    SourceValue policy;
+    if (explicit_policy) policy = *explicit_policy;
+    else {
+        SourceName *declaration = source_json_nominal(ctx, "JSON", "UnknownFields");
+        if (!declaration)
+            return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON decoding requires its UnknownFields declaration");
+        if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ENUM_NEW,.type=declaration->type}, &policy))
+            return false;
+    }
     XrXirType optional;
+    XrXirOp decoder = input.type == XR_XIR_JSON_VALUE ? XR_XIR_JSON_DECODE_VALUE : XR_XIR_JSON_DECODE_OBJECT;
+    SourceValue operands[] = {input, policy};
     return source_nullable_type(ctx, target, &optional) &&
-        source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_JSON_DECODE_SCALAR,.type=optional}, &input, 1, output);
+        source_recipe_group(ctx, (XrXirInstruction){.op=decoder,.type=optional}, operands, 2, output);
 }
 
 static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
@@ -1937,17 +1949,7 @@ static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
     }
     if (!bound[0]) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON decoding requires its value argument");
 
-    if (deferred) {
-        SourceName *policy = source_json_nominal(ctx, "JSON", "UnknownFields");
-        if (!policy) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON decoding requires its UnknownFields declaration");
-        XrXirType optional;
-        if ((!bound[1] && !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ENUM_NEW,.type=policy->type},
-                &policy_value)) || !source_nullable_type(ctx, target, &optional)) return false;
-        SourceValue operands[] = {input, policy_value};
-        XrXirOp decoder = from_object ? XR_XIR_JSON_DECODE_OBJECT : XR_XIR_JSON_DECODE_VALUE;
-        return source_recipe_group(ctx, (XrXirInstruction){.op=decoder,.type=optional},
-            operands, 2, value);
-    }
+    if (deferred) return source_json_deferred_projection(ctx, node, target, input, bound[1] ? &policy_value : NULL, value);
     if (schema)
         return source_json_decode_checked(ctx, node, target, input, bound[1] ? &policy_value : NULL, value);
 
@@ -2009,7 +2011,7 @@ static bool source_json_get_call(SourceContext *ctx, AstNode *node,
         !begin_block(ctx) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_UNWRAP,.type=XR_XIR_JSON_VALUE,
             .args={found.id}}, &payload)) return false;
-    bool decoded = deferred ? source_json_deferred_projection(ctx, target, payload, &matching) :
+    bool decoded = deferred ? source_json_deferred_projection(ctx, node, target, payload, NULL, &matching) :
         schema ? source_json_decode_checked(ctx, node, target, payload, NULL, &matching) :
         source_json_project_optional(ctx, payload, arm, target, &matching);
     if (!decoded) return false;
