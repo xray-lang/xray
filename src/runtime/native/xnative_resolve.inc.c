@@ -16,8 +16,12 @@ typedef struct XrtResolveRequest {
     XrtResolveState state;
     XrOsResolveStatus status;
     XrOsResolveRows rows;
-    char hostname[];
 } XrtResolveRequest;
+
+static char *resolve_hostname(XrtResolveRequest *request) {
+    /* The hostname and terminator follow the request in the same billed block. */
+    return (char *)(request + 1);
+}
 
 typedef struct XrtResolveService {
     XrtScheduler *scheduler;
@@ -68,7 +72,7 @@ static void *resolve_worker(void *context) {
         xr_mutex_unlock(&service->lock);
 
         /* The provider has only job-owned storage and holds neither lock. */
-        request->status = xr_os_resolve_hostname(request->hostname, &request->rows);
+        request->status = xr_os_resolve_hostname(resolve_hostname(request), &request->rows);
         xrt_sched_lock(s);
         xr_mutex_lock(&service->lock);
         service->running = NULL;
@@ -210,7 +214,7 @@ static XrtManagedStatus resolve_submit(XrtScheduler *s, const XrtStringBacking *
     XrtResolveRequest *request = memory;
     *request = (XrtResolveRequest){.scheduler=s,.billing=s->billing,.extent=extent};
     atomic_init(&request->references, 1);
-    memcpy(request->hostname, host->bytes, host->length + 1u);
+    memcpy(resolve_hostname(request), host->bytes, host->length + 1u);
     status = xrt_sched_park_arm(s, resolve_revoke, request, &request->park);
     if (status != XRT_MANAGED_OK) {
         resolve_request_drop(request);
