@@ -188,6 +188,14 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
         if(!owner->name || owner->name_length!=sizeof(net)-1 || owner->lexical_scope ||
             memcmp(owner->name,net,sizeof(net)-1))return XR_XIR_BAD_TYPE;
     }
+    if (xir_runtime_native_id(id->native_callable)) {
+        static const char runtime[] = "stdlib-module-v1:module=7:runtime:path=18:runtime/runtime.xr";
+        const XrXirDeclarations *declarations = module->declarations;
+        if (!declarations->modules || id->module >= declarations->module_count) return XR_XIR_BAD_TYPE;
+        const XrXirSourceModule *owner = &declarations->modules[id->module];
+        if (!owner->name || owner->name_length != sizeof(runtime) - 1 || owner->lexical_scope ||
+            memcmp(owner->name, runtime, sizeof(runtime) - 1)) return XR_XIR_BAD_TYPE;
+    }
     if (xir_unicode_native_id(id->native_callable) && !xir_unicode_native_scope(module->declarations, id->module))
         return XR_XIR_BAD_TYPE;
     const XrXirFunction *function=&module->functions[index];

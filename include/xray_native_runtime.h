@@ -181,6 +181,8 @@ XRAY_API int64_t xrt_clock_monotonic_nanos(uint32_t source_id);
 // outside the host calendar range ends the execution as a host-clock failure.
 XRAY_API int64_t xrt_clock_utc_offset_at(int64_t seconds, uint32_t source_id);
 XRAY_API int64_t xrt_os_cpu_count(uint32_t source_id);
+/* Read actual registered host release obligations. */
+XRAY_API int64_t xrt_runtime_finalizer_count(uint32_t source_id);
 
 // End the active synchronous execution with division (420) or modulo (421)
 // by zero, or numeric conversion out of range (422). The source id must be zero

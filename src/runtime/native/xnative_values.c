@@ -165,6 +165,14 @@ XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *owner, XrtBilli
     return XRT_MANAGED_OK;
 }
 
+XRAY_API int64_t xrt_runtime_finalizer_count(uint32_t source_id) {
+    const XrtValueRoot *root = xrt_value_root_current(source_id);
+    /* Before the first owned resource there is no billing owner to query. */
+    size_t count = root->managed ? xrt_billing_finalizer_count(root->managed->billing) : 0;
+    XR_CHECK((uint64_t)count <= INT64_MAX, "allocated host obligations fit the language counter");
+    return (int64_t)count;
+}
+
 XR_FUNC bool xrt_native_values_live_counters(const XrtValueRoot *owner, XrtManagedLiveValues *output) {
     return native_values_accepts_work(owner) && owner->managed &&
         xrt_billing_live_values(owner->managed->billing, output);

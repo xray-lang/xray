@@ -955,8 +955,11 @@ static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *m
                             continue;
                         }
                         if (callee.kind == XR_LIR_FUNCTION_EXTERNAL && i.op == XR_LIR_CALL &&
-                            callee.extern_kind == XR_LIR_EXTERN_OS_CPU_COUNT) {
-                            mapping[i.callee - 1] = RBC_LIR_NATIVE_BASE + XR_RBC_NATIVE_OS_CPU_COUNT;
+                            (callee.extern_kind == XR_LIR_EXTERN_OS_CPU_COUNT ||
+                             callee.extern_kind == XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT)) {
+                            XrRbcNativeKind native = callee.extern_kind == XR_LIR_EXTERN_OS_CPU_COUNT ?
+                                XR_RBC_NATIVE_OS_CPU_COUNT : XR_RBC_NATIVE_RUNTIME_FINALIZER_COUNT;
+                            mapping[i.callee - 1] = RBC_LIR_NATIVE_BASE + native;
                             continue;
                         }
                         XrRbcNativeKind math = rbc_lir_math_native(callee.extern_kind);

@@ -2800,6 +2800,13 @@ static uint32_t lower_os_query(const Lower *c, uint32_t function) {
         xir_os_native_scope(source->declarations, function, source->function_count) ? id : 0;
 }
 
+static XrLirExternKind lower_runtime_external(const Lower *c, uint32_t function) {
+    if (c->source->declarations->functions[function].native_callable == XR_NATIVE_CALLABLE_RUNTIME_FINALIZER_COUNT &&
+        xir_native_callable_verify(c->source, function) == XR_XIR_OK)
+        return XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT;
+    return XR_LIR_EXTERN_NONE;
+}
+
 static XrNativeHostShape lower_host_abi(const Lower *c, uint32_t function, uint32_t fields[2]) {
     const XrXirModule *source = c->source;
     const XrXirFunction *body = &source->functions[function];
@@ -2973,7 +2980,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         return lower_package_c_i64(c, function) || lower_crypto_random_bytes(c, function) ||
             lower_net_native(c, function) || lower_unicode_operation(c, function) != XR_LIR_OP_INVALID ||
             lower_math_native_id(c, function) ||
-            lower_os_query(c, function) ||
+            lower_os_query(c, function) || lower_runtime_external(c, function) ||
             lower_host_abi(c, function, fields) != XR_NATIVE_HOST_NONE ||
             lower_unsupported(c, "function without a scalar body");
     }
@@ -3242,8 +3249,9 @@ static bool lower_declare(Lower *c, uint32_t index) {
             .package_blocks = (promises & XR_XIR_FUNCTION_PACKAGE_C_BLOCKS) != 0};
         return lower_build(c, xr_lir_declare_function(c->module, &spec, &c->functions[index]));
     }
-    if (lower_os_query(c, index) == XR_NATIVE_CALLABLE_OS_CPU_COUNT) {
-        const XrLirExternKind kind = XR_LIR_EXTERN_OS_CPU_COUNT;
+    XrLirExternKind kind = lower_runtime_external(c, index);
+    if (lower_os_query(c, index) == XR_NATIVE_CALLABLE_OS_CPU_COUNT) kind = XR_LIR_EXTERN_OS_CPU_COUNT;
+    if (kind != XR_LIR_EXTERN_NONE) {
         const char *name = xr_lir_i64_host_external_name(kind);
         const XrLirFunctionSpec spec = {.name=name, .name_length=strlen(name), .result=XR_LIR_I64,
             .kind=XR_LIR_FUNCTION_EXTERNAL, .extern_kind=kind};
@@ -6298,7 +6306,7 @@ static bool lower_host_function(Lower *c, uint32_t index) {
     if (lower_crypto_random_bytes(c, index)) return lower_crypto_random_bytes_body(c, c->functions[index]);
     if (xir_strict_utf8_callable(c->source, index)) return lower_strict_utf8_body(c, index);
     uint32_t os_query = lower_os_query(c, index);
-    if (os_query == XR_NATIVE_CALLABLE_OS_CPU_COUNT) return true;
+    if (os_query == XR_NATIVE_CALLABLE_OS_CPU_COUNT || lower_runtime_external(c, index)) return true;
     if (os_query) return lower_os_target_body(c, c->functions[index], os_query);
 
     XrLirOp unicode = lower_unicode_operation(c, index);

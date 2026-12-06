@@ -370,6 +370,7 @@ XR_FUNC const char *xr_lir_i64_host_external_name(XrLirExternKind kind) {
     case XR_LIR_EXTERN_CLOCK_MONOTONIC: return "xrt_clock_monotonic_nanos";
     case XR_LIR_EXTERN_UTC_OFFSET_AT: return "xrt_clock_utc_offset_at";
     case XR_LIR_EXTERN_OS_CPU_COUNT: return "xrt_os_cpu_count";
+    case XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT: return "xrt_runtime_finalizer_count";
     default: return NULL;
     }
 }
