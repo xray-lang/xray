@@ -1325,6 +1325,8 @@ static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *st
 #include "xrbc_value_callable_execute.inc.c"
 static XrtManagedStatus rbc_parallel_range(const XrRbcModule *, XrRbcStack *, RbcValueActivation *,
     const uint32_t *args, uint32_t result, uint32_t source);
+static XrtManagedStatus rbc_parallel_map_into(const XrRbcModule *, XrRbcStack *, RbcValueActivation *,
+    const uint32_t *args, uint32_t workspace, uint32_t source);
 static XrtManagedStatus rbc_parallel_reduce(const XrRbcModule *, XrRbcStack *, RbcValueActivation *,
     const uint32_t *args, uint32_t result, uint32_t source);
 /* Every typed call enters its callee the same way once its arguments are
@@ -2634,6 +2636,13 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     }
     if (rbc_value_binding_forward(activation, access)) {
         stack->frames[stack->depth-1].pc=pc+1;
+        return XR_RBC_OK;
+    }
+    if (access.operation == XR_RBC_VALUE_PARALLEL_MAP_INTO) {
+        stack->frames[stack->depth - 1].pc = pc;
+        const uint32_t *args = activation->code->arguments + access.first;
+        XrtManagedStatus status = rbc_parallel_map_into(module, stack, activation, args, access.window, source);
+        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
         return XR_RBC_OK;
     }
     if (access.operation == XR_RBC_VALUE_PARALLEL_RANGE || access.operation == XR_RBC_VALUE_PARALLEL_MAP ||

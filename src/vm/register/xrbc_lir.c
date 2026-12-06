@@ -669,7 +669,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     if (i->op == XR_LIR_RUNE_CHECK || i->op == XR_LIR_RUNE_ORDINAL || i->op == XR_LIR_RUNE_WHITESPACE)
         return true;
     if (i->op == XR_LIR_PARALLEL_RANGE || i->op == XR_LIR_PARALLEL_MAP || i->op == XR_LIR_PARALLEL_REDUCE ||
-        rbc_lir_captured_cell_point(input, function, i)) return true;
+        i->op == XR_LIR_PARALLEL_MAP_INTO || rbc_lir_captured_cell_point(input, function, i)) return true;
     if (i->op==XR_LIR_MAP_BORROW && i->operand_count) {
         XrLirType type=XR_LIR_TYPE_INVALID;
         xr_lir_value_type(input,(XrLirValue){input,function.id,i->operands[0]},&type);

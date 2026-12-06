@@ -137,7 +137,9 @@ typedef enum XrRbcValueOperation {
     /* first/count carries start, count, requested workers and a NoSuspend Fn. */
     XR_RBC_VALUE_PARALLEL_RANGE, XR_RBC_VALUE_PARALLEL_MAP,
     /* Reduce adds its initial i64 before the body and binary merge callable. */
-    XR_RBC_VALUE_PARALLEL_REDUCE
+    XR_RBC_VALUE_PARALLEL_REDUCE,
+    /* MapInto adds a borrowed Array ref; index and window name its replacement event and staging home. */
+    XR_RBC_VALUE_PARALLEL_MAP_INTO
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

@@ -1627,6 +1627,36 @@ static XrtManagedStatus rbc_parallel_range(const XrRbcModule *module, XrRbcStack
     return status == XRT_MANAGED_OK && result ? rbc_value_publish_leaf(activation, result) : status;
 }
 
+static XrtManagedStatus rbc_parallel_map_into(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, const uint32_t *args, uint32_t workspace, uint32_t source) {
+    int64_t bounds[3];
+    XrtManagedStatus status = rbc_parallel_bounds(stack, activation, args, bounds);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtExternalOwner external = {0};
+    XrtPlace output;
+    status = rbc_value_binding_place(module, stack, rbc_value_origin(activation, args[4]), &external, &output);
+    if (status != XRT_MANAGED_OK) return status;
+    const XrtBackingTypes *types = NULL;
+    status = xrt_native_values_backings(xrt_value_root_current(source), &types);
+    if (status != XRT_MANAGED_OK) return status;
+
+    int64_t start = bounds[0], count = bounds[1], workers = bounds[2];
+    RbcParallelRange range = {0};
+    if (count) {
+        status = rbc_parallel_receive(module, stack, activation, args[3], 1, true, start, source, &range);
+        if (status != XRT_MANAGED_OK) return status;
+    }
+    const XrtParallelI64MapRequest request = {
+        .start=start, .count=count, .workers=workers, .callback=rbc_parallel_map_lane, .context=&range
+    };
+    const XrLirHomeWorkspace *staging = &activation->code->homes->workspaces[workspace];
+    XrtExecutionFailure failure = {0};
+    status = xrt_parallel_map_into_i64(&output, activation->frame, staging->first_owner, types, &request, &failure);
+    if (range.captures) xrt_native_task_frame_free(range.captures);
+    if (failure.kind) xrt_execution_rethrow_take(&failure);
+    return status;
+}
+
 typedef struct RbcParallelReduce {
     RbcParallelRange body, combine;
     XrRbcExecution *merge;
