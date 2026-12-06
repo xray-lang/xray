@@ -48,6 +48,7 @@
     "test_lir_catalog_json_materialized_record_array",
     "test_lir_catalog_json_materialized_record_map",
     "test_lir_catalog_json_materialized_bool_map",
+    "test_lir_catalog_json_materialized_f64_map",
     "test_lir_catalog_json_generic_materialized_record_map",
     "test_lir_catalog_json_materialized_nested_array",
     "test_lir_catalog_json_materialized_nested_array_field",

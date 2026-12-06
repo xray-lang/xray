@@ -424,7 +424,7 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
     element = xr_xir_json_scalar_map_element(&ctx->types, type);
     if (element == XR_XIR_I64)
         return source_json_decode_i64_map(ctx, node, decode, type, input, depth, output);
-    if (element == XR_XIR_STRING || element == XR_XIR_BOOL)
+    if (element == XR_XIR_STRING || element == XR_XIR_BOOL || element == XR_XIR_F64)
         return source_json_decode_scalar_map(ctx, node, decode, type, element, input, depth, output);
     element = xir_json_record_map_element(&ctx->types, type);
     if (decode->record_map && type == decode->record_map) {

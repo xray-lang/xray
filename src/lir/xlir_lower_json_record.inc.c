@@ -15,7 +15,7 @@ static bool lower_json_record_description(Lower *c, XrXirType type, XrXirTypeDes
 
 static XrXirJsonArm lower_json_scalar_map_arm(const Lower *c, XrXirType input) {
     const XrXirTypes *types = c->source->types;
-    return xr_xir_json_inject_arm(types, xir_json_encodable_scalar_map_element(types, input));
+    return xr_xir_json_inject_arm(types, xr_xir_json_scalar_map_element(types, input));
 }
 
 static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth) {
