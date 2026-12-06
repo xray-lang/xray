@@ -393,7 +393,7 @@ static XrXirStatus json_record_collection_reader_verify(const XrXirModule *modul
         if (!json_class_reader_end(body, b) || block->first != next || block->panic || block->frontier) return XR_XIR_BAD_STRUCTURE;
         next += block->count;
     }
-    XrXirType optional = map ? xir_json_optional_record_map(types, body->result) : XR_XIR_UNIT;
+    XrXirType optional = map ? xr_xir_nullable_element(types, body->result) : XR_XIR_UNIT;
     XrXirType payload = optional ? optional : body->result;
     uint32_t first = 0, join = body->block_count;
     if (optional) {
