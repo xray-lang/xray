@@ -1,0 +1,21 @@
+var constructed: i64 = 0
+
+export fn constructionCount() -> i64 { return constructed }
+
+@derive(JSON)
+export class Ticket {
+    title: string
+    id: i64
+
+    init(id: i64, title: string) {
+        constructed = constructed + 1
+        this.title = title
+        this.id = id + 1
+    }
+}
+
+@derive(JSON)
+export class PrivateTicket {
+    id: i64
+    private init(id: i64) { this.id = id }
+}

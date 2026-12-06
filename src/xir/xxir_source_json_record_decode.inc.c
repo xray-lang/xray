@@ -1,5 +1,7 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Match exact JSON arms and construct concrete records through ordinary HIR. */
+#include "xxir_source_json_class_decode.inc.c"
+
 typedef struct SourceJsonDecodeEdge {
     struct SourceJsonDecodeEdge *next;
     uint32_t branch;
@@ -10,6 +12,7 @@ typedef struct SourceJsonDecodeRecord {
     SourceValue reject;
     bool explicit_policy;
     SourceJsonDecodeEdge *failures;
+    SourceJsonDecodeClass class_plan;
 } SourceJsonDecodeRecord;
 
 static bool source_json_decode_test(SourceContext *ctx, SourceValue condition, SourceJsonDecodeRecord *decode) {
@@ -141,6 +144,8 @@ static bool source_json_decode_fields(SourceContext *ctx, AstNode *node, SourceJ
         if (!source_request_poll(ctx, node) ||
             (defaults.fields[i] && !source_json_decode_default_member(ctx, node, type, i, &fields[i]))) return false;
     }
+    if (decode->class_plan.constructor && decode->class_plan.type == type)
+        return source_json_decode_class_call(ctx, node, decode->class_plan, fields, info.count, output);
     return source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){type,0,fields,info.count}, output);
 }
 
@@ -169,7 +174,7 @@ static bool source_json_typed_array_element(XrXirType element) {
 }
 
 static bool source_json_schema_decoding(const XrXirTypes *types, XrXirType type) {
-    return xr_xir_type_is_struct(types, type) || xr_xir_type_is_nullable(types, type) ||
+    return xr_xir_type_is_struct(types, type) || xr_xir_type_is_class(types, type) || xr_xir_type_is_nullable(types, type) ||
         source_json_typed_array_element(xr_xir_array_element(types, type));
 }
 
@@ -219,7 +224,8 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
         return source_json_decode_array(ctx, node, decode, type, element, input, output);
     if (xr_xir_type_is_array(&ctx->types, type))
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON record field has no admitted value decoder");
-    const bool record = xr_xir_type_is_struct(&ctx->types, type);
+    const bool record = xr_xir_type_is_struct(&ctx->types, type) ||
+        (decode->class_plan.constructor && decode->class_plan.type == type);
     const XrXirType payload = record ? decode->object : type;
     const XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, payload);
     if (arm == XR_XIR_JSON_ARM_COUNT)
@@ -239,11 +245,15 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     XrXirDeclarations declarations;
     XrXirModule module = source_module_view(ctx, &declarations);
     XrXirProofContext proof = {&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
-    XrXirStatus eligible = xr_xir_compile_type_markers_prove(&ctx->compile, &proof, type,
-        XR_XIR_CONSTRAINT_JSON_DECODABLE);
-    if (eligible != XR_XIR_OK)
-        return source_fail(ctx, node, eligible, "JSON record does not satisfy JSON.Decodable");
     SourceJsonDecodeRecord decode = {0};
+    if (xr_xir_type_is_class(&ctx->types, type)) {
+        if (!source_json_decode_class_plan(ctx, node, type, &proof, &decode.class_plan)) return false;
+    } else {
+        XrXirStatus eligible = xr_xir_compile_type_markers_prove(&ctx->compile, &proof, type,
+            XR_XIR_CONSTRAINT_JSON_DECODABLE);
+        if (eligible != XR_XIR_OK)
+            return source_fail(ctx, node, eligible, "JSON record does not satisfy JSON.Decodable");
+    }
     XrXirType optional;
     if (!source_json_object_type(ctx, &decode.object) || !source_nullable_type(ctx, type, &optional) ||
         !source_json_carrier(ctx, node, &input)) return false;

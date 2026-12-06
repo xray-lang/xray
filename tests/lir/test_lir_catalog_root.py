@@ -377,6 +377,25 @@ def run_json_public_controls(args, work):
         "decode-private-default": (b'struct R { private x: i64 = 1 }\n'
                                     b'const value = JSON.decodeObject<R>({})\n',
                                     b"JSON record does not satisfy JSON.Decodable"),
+        "decode-underived-class": (b'class R { x: i64; init(x: i64) { this.x = x } }\n'
+                                    b'const value = JSON.decodeObject<R>({"x": 3})\n',
+                                    b"JSON class decoding requires a concrete @derive(JSON) class without a base class"),
+        "decode-private-init": (b'@derive(JSON)\nclass R { x: i64; private init(x: i64) { this.x = x } }\n'
+                                 b'const value = JSON.decodeObject<R>({"x": 3})\n',
+                                 b"JSON class decoding requires an accessible public explicit constructor"),
+        "decode-class-mismatched-init": (b'@derive(JSON)\nclass R { x: i64; init(input: i64) { this.x = input } }\n'
+                                          b'const value = JSON.decodeObject<R>({"x": 3})\n',
+                                          b"JSON class constructor parameters must match the declared field names"),
+        "decode-class-private-field": (b'@derive(JSON)\nclass R { private x: i64; init(x: i64) { this.x = x } }\n'
+                                         b'const value = JSON.decodeObject<R>({"x": 3})\n',
+                                         b"JSON class constructor requires exact public fields without declaration defaults"),
+        "decode-class-throwing-init": (b'enum Fault { Failed }\n'
+                                         b'@derive(JSON)\nclass R { x: i64; init(x: i64) throws(Fault) { this.x = x } }\n'
+                                         b'const value = JSON.decodeObject<R>({"x": 3})\n',
+                                         b"JSON class constructor must take ordinary READ parameters and cannot throw or suspend"),
+        "decode-class-default-parameter": (b'@derive(JSON)\nclass R { x: i64; init(x: i64 = 1) { this.x = x } }\n'
+                                             b'const value = JSON.decodeObject<R>({"x": 3})\n',
+                                             b"JSON class constructor requires exact public fields without declaration defaults"),
         "encode-absent-private-field": (b'struct R { private x: i64 }\n'
                                          b'const value: R? = null\n'
                                          b'print(try! JSON.stringify(value))\n',
@@ -762,6 +781,32 @@ def run_root_controls(args, work):
 def run_json_read_controls(args, work):
     run_cold_json_dynamic_document(args, work)
     run_cold_json_require_path(args, work)
+    run_cold_json_derived_class(args, work)
+
+
+def run_cold_json_derived_class(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class"
+    case = work / "cold-json-derived-class"
+    root = case / "stdlib"
+    for owner in ("json", "prelude"):
+        shutil.copytree(args.source_root / "stdlib" / owner, root / owner)
+    provider = root / "time/plain_scalar_format.xr"
+    provider.parent.mkdir()
+    shutil.copyfile(fixtures / "provider.xr", provider)
+    consumer = fixtures / "consumer/main.xr"
+    expected = "猫\n25\ntrue\n1\n".encode("utf-8")
+    run_warm_ctfe_pair(args, case / "warm", root, provider, consumer, expected)
+    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
+    packet, digest = produce_cold_packet(args, case, root, provider, env=env)
+    provider.rename(case / "removed-provider.xr")
+    require(not provider.exists(), provider)
+    run_cold_pair(args, case / "cold", "cold-format", root, packet, digest, consumer, expected, env=env)
+    private = consumer.with_name("private.xr")
+    generated = case / "private.c"
+    denied = invoke(case, "private-cold", [args.driver, "cold-format", root, packet, digest,
+                    private.parent, private, generated, "both"], env=env)
+    message = b"JSON class decoding requires an accessible public explicit constructor"
+    require(denied[:2] == (1, b"") and denied[2].rstrip().endswith(message) and not generated.exists(), (denied, case))
 
 
 def run_json_parse_controls(args, work):
@@ -798,6 +843,7 @@ def run_json_warm_controls(args, work):
 
 def run_json_warm_record_controls(args, work):
     run_public_json_document(args, work / "public-json-record-decode", "public_record_decode")
+    run_public_json_document(args, work / "public-json-derived-class-decode", "public_derived_class_decode")
     run_public_json_document(args, work / "public-json-nullable-record", "public_nullable_record_decode")
     run_public_json_document(args, work / "public-json-inline-field", "public_inline_json_record")
     run_public_json_document(args, work / "public-json-record-defaults", "public_record_defaults_decode")

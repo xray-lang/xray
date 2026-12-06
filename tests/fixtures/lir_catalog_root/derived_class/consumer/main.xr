@@ -1,0 +1,12 @@
+import "std/time/plain_scalar_format" as model
+
+fn verify() {
+    const root = try! JSON.parseValue("{\"ticket\":{\"title\":\"猫\",\"id\":24},\"bad\":{\"title\":\"末\",\"id\":false}}")
+    const ticket = try! JSON.require<model.Ticket>(root, ["ticket"])
+    print(ticket.title)
+    print(ticket.id)
+    const bad = JSON.get<model.Ticket>(root, ["bad"])
+    print(bad == null)
+    print(model.constructionCount())
+}
+verify()

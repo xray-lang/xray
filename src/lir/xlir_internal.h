@@ -416,7 +416,8 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
         return item == XR_LIR_I64 || item == XR_LIR_F64 || item == XR_LIR_STRING;
     }
     return element == XR_LIR_STRING || xr_lir_json_scalar_type(m, element) || xr_lir_json_map_element(m, element) ||
-        (payload.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(m, element));
+        (payload.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(m, element)) ||
+        (payload.kind == XR_LIR_TYPE_CLASS && !xr_lir_class_storage(m, element));
 }
 /* Cold backend collection immediately follows successful verification of this
  * exact unchanged finished module. Public plan_create still revalidates all IR.
