@@ -1046,7 +1046,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_BINDING_NEW && a.operation!=XR_RBC_VALUE_BINDING_WRITE &&
         a.operation!=XR_RBC_VALUE_STRING_APPEND_BINDING &&
         a.operation!=XR_RBC_VALUE_FUNCTION_NEW && a.operation!=XR_RBC_VALUE_FUNCTION_CALL &&
-        a.operation!=XR_RBC_VALUE_PARALLEL_RANGE &&
+        a.operation!=XR_RBC_VALUE_PARALLEL_RANGE && a.operation!=XR_RBC_VALUE_PARALLEL_MAP &&
         a.operation!=XR_RBC_VALUE_FUNCTION_ALIAS && a.operation!=XR_RBC_VALUE_SLICE &&
         a.operation!=XR_RBC_VALUE_SUM_NEW && a.operation!=XR_RBC_VALUE_SUM_WIDEN &&
         a.operation!=XR_RBC_VALUE_HOST_FILE_WRITE &&
@@ -1212,13 +1212,16 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_RUNE_CHECK: case XR_RBC_VALUE_RUNE_WHITESPACE:
         return !a.index && !a.other && rbc_value_scalar(code,function,a.source,XR_RBC_BITS) &&
             rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
-    case XR_RBC_VALUE_PARALLEL_RANGE: {
-        if (!owned || a.result || a.source || a.other || a.index || a.window || a.count != 4 ||
+    case XR_RBC_VALUE_PARALLEL_RANGE: case XR_RBC_VALUE_PARALLEL_MAP: {
+        bool map = a.operation == XR_RBC_VALUE_PARALLEL_MAP;
+        if (!owned || (!map && a.result) || a.source || a.other || a.index || a.window || a.count != 4 ||
             a.first > code->argument_count || 4 > code->argument_count - a.first || !code->arguments) return false;
+        if (map && (!rbc_value_array(module, code, a.result, true) ||
+            rbc_value_kind(module, code, a.result) != XRT_VALUE_ARRAY_I64)) return false;
         const uint32_t *args = code->arguments + a.first;
         for (uint32_t p = 0; p < 3; ++p)
             if (!rbc_value_scalar(code, function, args[p], XR_RBC_BITS)) return false;
-        return rbc_parallel_signature(module, rbc_value_signature(module, code, args[3]));
+        return rbc_parallel_signature(module, rbc_value_signature(module, code, args[3]), map);
     }
     case XR_RBC_VALUE_ARRAY_HOLD: case XR_RBC_VALUE_ARRAY_UNHOLD: case XR_RBC_VALUE_ARRAY_HELD_WRITE:
         return rbc_value_held_access_valid(module,code,function,a);
