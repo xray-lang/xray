@@ -20,13 +20,14 @@ static void lower_array_cells_invoke_use(LowerFunction *f, uint32_t b, uint32_t 
     Lower *c = f->owner;
     const XrXirFunction *caller = f->source;
     const XrXirInstruction *term = lower_term(c, caller, b);
-    if (!term || term->op != XR_XIR_INVOKE) return;
-    const XrXirFunction *callee = &c->source->functions[term->immediate];
+    LowerInvokeSite site;
+    if (!term || !lower_invoke_site(c,caller,term,&site)) return;
+    const XrXirFunction *callee = &c->source->functions[site.callee];
     if (lower_empty_error(callee->error_type)) return;
     LowerArrayCells *cells = &f->array_cells;
-    for (uint32_t a = 0; a < term->args[1]; ++a) {
+    for (uint32_t a = 0; a < callee->parameter_count; ++a) {
         if (!lower_invoke_byte_array_ref(c, callee->parameters[a])) continue;
-        XrLirValue binding = f->values[caller->operands[term->args[0] + a]];
+        XrLirValue binding = f->values[lower_invoke_argument(caller,term,&site,a)];
         if (!binding.id || binding.id > value_count) continue;
         uint32_t owner = cells->indices[binding.id - 1];
         if (!owner) continue;
