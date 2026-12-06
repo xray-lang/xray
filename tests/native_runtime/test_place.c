@@ -273,8 +273,8 @@ static void edges_and_domains(void) {
     Fixture fixture, peer;
     fixture_init(&fixture); fixture_init(&peer);
     XrtManagedHeader *one = make(&fixture, 0, 1), *two = make(&fixture, 1, 2), *three = make(&peer, 0, 3);
-    XrtPlaceEdge swap[] = {{slot(&fixture, 1), slot(&fixture, 0), slot(&fixture, 8), XRT_PLACE_TRANSFER_MOVE},
-        {slot(&fixture, 0), slot(&fixture, 1), slot(&fixture, 9), XRT_PLACE_TRANSFER_MOVE}};
+    XrtPlaceEdge swap[] = {{slot(&fixture, 1), slot(&fixture, 0), XRT_PLACE_TRANSFER_MOVE},
+        {slot(&fixture, 0), slot(&fixture, 1), XRT_PLACE_TRANSFER_MOVE}};
     size_t allocations = atomic_load(&fixture.audit.allocations);
     xrt_billing_owner_fail_after(fixture.billing, 0);
     OK(xrt_place_edge_transfer(swap, 2, NULL));
@@ -282,8 +282,8 @@ static void edges_and_domains(void) {
     OK(xrt_place_borrow(slot(&fixture, 0), &borrowed)); CHECK(borrowed == two);
     OK(xrt_place_borrow(slot(&fixture, 1), &borrowed)); CHECK(borrowed == one);
     CHECK(atomic_load(&fixture.audit.allocations) == allocations);
-    XrtPlaceEdge duplicate[] = {{slot(&fixture, 2), slot(&fixture, 0), slot(&fixture, 8), XRT_PLACE_TRANSFER_MOVE},
-        {slot(&fixture, 3), slot(&fixture, 0), slot(&fixture, 9), XRT_PLACE_TRANSFER_MOVE}};
+    XrtPlaceEdge duplicate[] = {{slot(&fixture, 2), slot(&fixture, 0), XRT_PLACE_TRANSFER_MOVE},
+        {slot(&fixture, 3), slot(&fixture, 0), XRT_PLACE_TRANSFER_MOVE}};
     BAD(xrt_place_edge_transfer(duplicate, 2, NULL));
     duplicate[1].source = slot(&fixture, 1); duplicate[1].destination = slot(&fixture, 2);
     BAD(xrt_place_edge_transfer(duplicate, 2, NULL));
@@ -292,7 +292,7 @@ static void edges_and_domains(void) {
     OK(xrt_place_move_replace(slot(&fixture, 3), slot(&peer, 0), NULL));
     OK(xrt_place_borrow(slot(&fixture, 3), &borrowed)); CHECK(borrowed == three);
     // An invalid later location must release only domains acquired by this call.
-    XrtPlaceEdge invalid[] = {swap[0], {slot(&peer, 30), slot(&fixture, 1), slot(&fixture, 10), XRT_PLACE_TRANSFER_MOVE}};
+    XrtPlaceEdge invalid[] = {swap[0], {slot(&peer, 30), slot(&fixture, 1), XRT_PLACE_TRANSFER_MOVE}};
     BAD(xrt_place_edge_transfer(invalid, 2, NULL));
     OK(xrt_place_edge_transfer(swap, 2, NULL));
     fixture_done(&fixture); fixture_done(&peer);
@@ -302,14 +302,14 @@ static void edges_and_domains(void) {
 static void wide_edges(void) {
     enum { OWNERS = 20 };
     Fixture fixture;
-    fixture_init_slots(&fixture, 3 * OWNERS);
+    fixture_init_slots(&fixture, 2 * OWNERS);
     XrtManagedHeader *values[OWNERS];
     XrtPlaceEdge edges[OWNERS];
     for (size_t n = 0; n < OWNERS; ++n) {
         values[n] = make(&fixture, n, n + 1);
         edges[n] = (XrtPlaceEdge){.destination=slot(&fixture, OWNERS + n), .source=slot(&fixture, n),
-            .temporary=slot(&fixture, 2 * OWNERS + n), .transfer=XRT_PLACE_TRANSFER_MOVE};
-        edges[n].destination.nulls = edges[n].temporary.nulls = XRT_PLACE_NULLABLE;
+            .transfer=XRT_PLACE_TRANSFER_MOVE};
+        edges[n].destination.nulls = XRT_PLACE_NULLABLE;
     }
     const XrtManagedHeader *borrowed = NULL;
     XrtPlace kept = edges[OWNERS - 1].destination;
@@ -321,7 +321,7 @@ static void wide_edges(void) {
     edges[OWNERS - 1].destination = kept;
     OK(xrt_place_edge_transfer(edges, OWNERS, NULL));
     for (size_t n = 0; n < OWNERS; ++n) {
-        CHECK(!*owner_field(&fixture, n) && !*owner_field(&fixture, 2 * OWNERS + n));
+        CHECK(!*owner_field(&fixture, n));
         OK(xrt_place_borrow(slot(&fixture, OWNERS + n), &borrowed)); CHECK(borrowed == values[n]);
     }
     fixture_done(&fixture);
@@ -352,8 +352,8 @@ static void edge_guards_and_retirement(void) {
     XrtExternalOwner external = {&outside, &busy, preflight, &guard, NULL};
     XrtPlace field = {.external=&external, .nulls=XRT_PLACE_NONNULL};
     OK(xrt_place_move_replace(field, slot(&fixture, 3), NULL));
-    XrtPlaceEdge edges[] = {{slot(&fixture, 2), slot(&fixture, 0), slot(&fixture, 8), XRT_PLACE_TRANSFER_MOVE},
-        {field, slot(&fixture, 1), slot(&fixture, 9), XRT_PLACE_TRANSFER_MOVE}};
+    XrtPlaceEdge edges[] = {{slot(&fixture, 2), slot(&fixture, 0), XRT_PLACE_TRANSFER_MOVE},
+        {field, slot(&fixture, 1), XRT_PLACE_TRANSFER_MOVE}};
     busy = true;
     BAD(xrt_place_edge_transfer(edges, 2, NULL)); CHECK(busy);
     busy = false;
@@ -438,8 +438,8 @@ static void edge_publication(void) {
     fixture_init(&fixture);
     XrtManagedHeader *one = make(&fixture, 0, 1), *two = make(&fixture, 1, 2);
     make(&fixture, 2, 3); make(&fixture, 3, 4);
-    XrtPlaceEdge edges[] = {{slot(&fixture, 2), slot(&fixture, 0), slot(&fixture, 8), XRT_PLACE_TRANSFER_MOVE},
-        {slot(&fixture, 3), slot(&fixture, 1), slot(&fixture, 9), XRT_PLACE_TRANSFER_MOVE}};
+    XrtPlaceEdge edges[] = {{slot(&fixture, 2), slot(&fixture, 0), XRT_PLACE_TRANSFER_MOVE},
+        {slot(&fixture, 3), slot(&fixture, 1), XRT_PLACE_TRANSFER_MOVE}};
     uint8_t tags[] = {30, 40}, source_tags[] = {11, 22}, expected[] = {11, 22};
     PublicationBytes bytes = {tags, source_tags, 2, 0, {11, 22}};
     XrtPlacePublication publication = {publish_bytes, &bytes};
@@ -467,8 +467,8 @@ static void duplicate_copy_publication(void) {
     XrtManagedHeader *one = make(&fixture, 0, 1);
     make(&fixture, 1, 2); make(&fixture, 2, 3);
     XrtPlaceEdge edges[] = {
-        {slot(&fixture, 1), slot(&fixture, 0), slot(&fixture, 8), XRT_PLACE_TRANSFER_COPY},
-        {slot(&fixture, 2), slot(&fixture, 0), slot(&fixture, 9), XRT_PLACE_TRANSFER_COPY}};
+        {slot(&fixture, 1), slot(&fixture, 0), XRT_PLACE_TRANSFER_COPY},
+        {slot(&fixture, 2), slot(&fixture, 0), XRT_PLACE_TRANSFER_COPY}};
     uint8_t tags[] = {20, 30}, expected[] = {11, 11};
     PublicationBytes bytes = {tags, NULL, 2, 0, {11, 11}};
     XrtPlacePublication publication = {publish_bytes, &bytes};
@@ -486,7 +486,7 @@ static void duplicate_copy_publication(void) {
     CHECK(!*owner_field(&fixture, 8) && !*owner_field(&fixture, 9));
     CHECK(xr_signed_rc_read(&one->references) == 3 && bytes.calls == 1);
     CHECK(atomic_load(&fixture.audit.retired) == 2 && atomic_load(&fixture.audit.allocations) == allocations);
-    XrtPlaceEdge self = {slot(&fixture, 0), slot(&fixture, 0), slot(&fixture, 8), XRT_PLACE_TRANSFER_COPY};
+    XrtPlaceEdge self = {slot(&fixture, 0), slot(&fixture, 0), XRT_PLACE_TRANSFER_COPY};
     OK(xrt_place_edge_transfer(&self, 1, NULL));
     CHECK(*owner_field(&fixture, 0) == one && xr_signed_rc_read(&one->references) == 3 && !*owner_field(&fixture, 8));
     edges[0].transfer = (XrtPlaceTransfer)0;
@@ -506,9 +506,9 @@ static void copy_overflow_rollback(void) {
     XrtManagedHeader *five = make(&fixture, 4, 5);
     /* A preceding MOVE must remain untouched when a later COPY retain fails. */
     XrtPlaceEdge edges[] = {
-        {slot(&fixture, 4), slot(&fixture, 3), slot(&fixture, 10), XRT_PLACE_TRANSFER_MOVE},
-        {slot(&fixture, 1), slot(&fixture, 0), slot(&fixture, 8), XRT_PLACE_TRANSFER_COPY},
-        {slot(&fixture, 2), slot(&fixture, 0), slot(&fixture, 9), XRT_PLACE_TRANSFER_COPY}};
+        {slot(&fixture, 4), slot(&fixture, 3), XRT_PLACE_TRANSFER_MOVE},
+        {slot(&fixture, 1), slot(&fixture, 0), XRT_PLACE_TRANSFER_COPY},
+        {slot(&fixture, 2), slot(&fixture, 0), XRT_PLACE_TRANSFER_COPY}};
     uint8_t tag = 7;
     PublicationBytes bytes = {&tag, NULL, 1, 0, {19, 0}};
     XrtPlacePublication publication = {publish_bytes, &bytes};
@@ -542,9 +542,9 @@ static void mixed_edge_overlap(void) {
     XrtManagedHeader *one = make(&fixture, 0, 1), *two = make(&fixture, 1, 2);
     make(&fixture, 2, 3);
     XrtPlaceEdge edges[] = {
-        {slot(&fixture, 1), slot(&fixture, 0), slot(&fixture, 8), XRT_PLACE_TRANSFER_MOVE},
-        {slot(&fixture, 0), slot(&fixture, 1), slot(&fixture, 9), XRT_PLACE_TRANSFER_COPY},
-        {slot(&fixture, 2), slot(&fixture, 0), slot(&fixture, 10), XRT_PLACE_TRANSFER_COPY}};
+        {slot(&fixture, 1), slot(&fixture, 0), XRT_PLACE_TRANSFER_MOVE},
+        {slot(&fixture, 0), slot(&fixture, 1), XRT_PLACE_TRANSFER_COPY},
+        {slot(&fixture, 2), slot(&fixture, 0), XRT_PLACE_TRANSFER_COPY}};
     uint8_t tags[] = {10, 20}, expected[] = {20, 10};
     PublicationBytes bytes = {tags, NULL, 2, 0, {20, 10}};
     XrtPlacePublication publication = {publish_bytes, &bytes};
@@ -577,8 +577,8 @@ static void external_edge_copies(void) {
     OK(xrt_place_move_replace(field, slot(&fixture, 0), NULL));
     guard.from = field; guard.to = slot(&fixture, 3); guard.reentry = true; guard.writable = false;
     XrtPlaceEdge edges[] = {
-        {slot(&fixture, 1), field, slot(&fixture, 8), XRT_PLACE_TRANSFER_COPY},
-        {slot(&fixture, 2), field, slot(&fixture, 9), XRT_PLACE_TRANSFER_COPY}};
+        {slot(&fixture, 1), field, XRT_PLACE_TRANSFER_COPY},
+        {slot(&fixture, 2), field, XRT_PLACE_TRANSFER_COPY}};
     edges[0].transfer = XRT_PLACE_TRANSFER_MOVE;
     CHECK(xrt_place_edge_transfer(edges, 2, NULL) == XRT_MANAGED_CLOSED);
     CHECK(outside == one && xr_signed_rc_read(&one->references) == 1 && !busy);
@@ -609,10 +609,9 @@ static void nullable_edge_copies(void) {
     fixture_init(&fixture);
     make(&fixture, 1, 1); make(&fixture, 2, 2);
     XrtPlace source = slot(&fixture, 0), first = slot(&fixture, 1), second = slot(&fixture, 2);
-    XrtPlace temporary = slot(&fixture, 8), other_temporary = slot(&fixture, 9);
-    source.nulls = first.nulls = second.nulls = temporary.nulls = other_temporary.nulls = XRT_PLACE_NULLABLE;
-    XrtPlaceEdge edges[] = {{first, source, temporary, XRT_PLACE_TRANSFER_COPY},
-        {second, source, other_temporary, XRT_PLACE_TRANSFER_COPY}};
+    source.nulls = first.nulls = second.nulls = XRT_PLACE_NULLABLE;
+    XrtPlaceEdge edges[] = {{first, source, XRT_PLACE_TRANSFER_COPY},
+        {second, source, XRT_PLACE_TRANSFER_COPY}};
     uint8_t tag = 1, expected = 0;
     PublicationBytes bytes = {&tag, NULL, 1, 0, {0, 0}};
     XrtPlacePublication publication = {publish_bytes, &bytes};
@@ -625,7 +624,7 @@ static void nullable_edge_copies(void) {
     OK(xrt_place_edge_transfer(edges, 2, &publication));
     fixture.audit.watch = false;
     CHECK(!*owner_field(&fixture, 0) && !*owner_field(&fixture, 1) && !*owner_field(&fixture, 2));
-    CHECK(!*owner_field(&fixture, 8) && !*owner_field(&fixture, 9) && bytes.calls == 1 && !tag);
+    CHECK(bytes.calls == 1 && !tag);
     fixture_done(&fixture);
 }
 static void single_edge_boundaries(void) {
@@ -641,18 +640,17 @@ static void single_edge_boundaries(void) {
         XrtExternalOwner external = {&outside, &busy, preflight, &guard, NULL};
         XrtPlace field = {.external=&external, .nulls=XRT_PLACE_NONNULL};
         OK(xrt_place_move_replace(field, slot(&fixture, 1), NULL));
-        XrtPlace empty = slot(&fixture, 12), target = slot(&fixture, 13), temporary = slot(&fixture, 14);
-        empty.nulls = target.nulls = temporary.nulls = XRT_PLACE_NULLABLE;
-        XrtPlaceEdge edges[] = {{field, slot(&fixture, 0), slot(&fixture, 8), XRT_PLACE_TRANSFER_COPY},
-            {target, empty, temporary, XRT_PLACE_TRANSFER_MOVE}};
+        XrtPlace empty = slot(&fixture, 12), target = slot(&fixture, 13);
+        empty.nulls = target.nulls = XRT_PLACE_NULLABLE;
+        XrtPlaceEdge edges[] = {{field, slot(&fixture, 0), XRT_PLACE_TRANSFER_COPY},
+            {target, empty, XRT_PLACE_TRANSFER_MOVE}};
         uint8_t tag = 3, expected = 17;
         PublicationBytes bytes = {&tag, NULL, 1, 0, {17, 0}};
         XrtPlacePublication publication = {publish_bytes, &bytes};
-        for (size_t role = 0; role < 3; ++role) {
+        for (size_t role = 0; role < 2; ++role) {
             XrtPlaceEdge invalid[] = {edges[0], edges[1]};
             if (role == 0) invalid[0].source = slot(&fixture, 30);
-            else if (role == 1) invalid[0].destination = slot(&fixture, 30);
-            else invalid[0].temporary = slot(&fixture, 30);
+            else invalid[0].destination = slot(&fixture, 30);
             BAD(xrt_place_edge_transfer(invalid, count, &publication));
             CHECK(!busy && outside == two && *owner_field(&fixture, 0) == one && !bytes.calls);
         }
@@ -672,12 +670,6 @@ static void single_edge_boundaries(void) {
         busy = false; guard.writable = false;
         CHECK(xrt_place_edge_transfer(edges, count, &publication) == XRT_MANAGED_CLOSED);
         guard.writable = true;
-        make(&fixture, 8, 4);
-        BAD(xrt_place_edge_transfer(edges, count, &publication));
-        OK(xrt_managed_slot_drop(fixture.frame, 8));
-        edges[0].temporary = slot(&fixture, 0);
-        BAD(xrt_place_edge_transfer(edges, count, &publication));
-        edges[0].temporary = slot(&fixture, 8);
         const int32_t limits[] = {INT32_MAX, -INT32_MAX};
         for (size_t i = 0; i < sizeof(limits) / sizeof(*limits); ++i) {
             atomic_store(&one->references, limits[i]);
@@ -686,7 +678,7 @@ static void single_edge_boundaries(void) {
             CHECK(xrt_place_edge_transfer(edges, count, &publication) == XRT_MANAGED_REFCOUNT);
             edges[0].transfer = XRT_PLACE_TRANSFER_MOVE;
             OK(xrt_place_edge_transfer(edges, count, NULL));
-            CHECK(xr_signed_rc_read(&one->references) == limits[i] && !*owner_field(&fixture, 8));
+            CHECK(xr_signed_rc_read(&one->references) == limits[i]);
             edges[0].transfer = XRT_PLACE_TRANSFER_COPY; edges[0].destination = field;
         }
         atomic_store(&one->references, 1);
@@ -702,7 +694,7 @@ static void single_edge_boundaries(void) {
         OK(xrt_place_edge_transfer(edges, count, &publication));
         fixture.audit.watch = false;
         CHECK(outside == one && xr_signed_rc_read(&one->references) == 2 && tag == 17 && bytes.calls == 1 && !busy);
-        CHECK(!*owner_field(&fixture, 8) && atomic_load(&fixture.audit.allocations) == allocations);
+        CHECK(atomic_load(&fixture.audit.allocations) == allocations);
         edges[0].source = field; edges[0].destination = slot(&fixture, 2);
         guard.readable = false; guard.writable = false;
         CHECK(xrt_place_edge_transfer(edges, count, NULL) == XRT_MANAGED_CLOSED);
@@ -735,8 +727,8 @@ static void inline_home_transfers(void) {
     Homes *homes = payload;
     XrtManagedHeader *one = make(&fixture, 0, 1), *two = make(&fixture, 1, 2);
     CHECK(homes->left == one && homes->right == two);
-    XrtPlaceEdge swap[] = {{slot(&fixture, 0), slot(&fixture, 1), slot(&fixture, 2), XRT_PLACE_TRANSFER_MOVE},
-        {slot(&fixture, 1), slot(&fixture, 0), slot(&fixture, 3), XRT_PLACE_TRANSFER_MOVE}};
+    XrtPlaceEdge swap[] = {{slot(&fixture, 0), slot(&fixture, 1), XRT_PLACE_TRANSFER_MOVE},
+        {slot(&fixture, 1), slot(&fixture, 0), XRT_PLACE_TRANSFER_MOVE}};
     size_t allocations = atomic_load(&fixture.audit.allocations);
     OK(xrt_place_edge_transfer(swap, 2, NULL));
     CHECK(homes->left == two && homes->right == one);

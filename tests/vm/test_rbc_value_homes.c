@@ -251,8 +251,7 @@ static void selected_edge_sources(void) {
         edge[i].transfer = XRT_PLACE_TRANSFER_MOVE;
         MANAGED(xr_rbc_value_home_place((XrRbcHomeLocation){homes, frame, transfer.source, false}, 0, XRT_PLACE_NONNULL, &edge[i].source));
         MANAGED(xr_rbc_value_home_place((XrRbcHomeLocation){homes, frame, transfer.target, false}, 0, XRT_PLACE_NONNULL, &edge[i].destination));
-        MANAGED(xr_rbc_value_home_place((XrRbcHomeLocation){homes, frame, transfer.target, true}, 0, XRT_PLACE_NONNULL, &edge[i].temporary));
-        CHECK(homes->values[transfer.target].byte_count == 0 && edge[i].temporary.slot != edge[i].source.slot);
+        CHECK(homes->values[transfer.target].byte_count == 0);
         MANAGED(SLOT_INTO(frame, edge[i].source.slot, xrt_string_backing_create(&types, "ab", i + 1, 0, &slot_out)));
     }
     MANAGED(xrt_place_edge_transfer(edge, 2, NULL));
@@ -261,7 +260,6 @@ static void selected_edge_sources(void) {
         CHECK(((const XrtStringBacking *)header)->length == i + 1 && xr_signed_rc_read(&header->references) == 1);
         XrtManagedHeader *empty = NULL;
         MANAGED(xrt_managed_slot_borrow(frame, edge[i].source.slot, &empty)); CHECK(!empty);
-        MANAGED(xrt_managed_slot_borrow(frame, edge[i].temporary.slot, &empty)); CHECK(!empty);
     }
     MANAGED(xrt_managed_root_destroy(&root)); xrt_backing_types_drop(&types);
     CHECK(xrt_billing_owner_stats(billing).blocks == 1); xrt_billing_owner_drop(billing); xr_lir_value_homes_destroy(homes);
@@ -415,7 +413,6 @@ static void complete_multi_leaf_return(void) {
         edge[i].transfer = XRT_PLACE_TRANSFER_MOVE;
         MANAGED(xr_rbc_value_home_place(incoming, i, XRT_PLACE_NONNULL, &edge[i].source));
         MANAGED(xr_rbc_value_home_place(landing, i, XRT_PLACE_NONNULL, &edge[i].destination));
-        MANAGED(xr_rbc_value_home_place(staging, i, XRT_PLACE_NONNULL, &edge[i].temporary));
         MANAGED(SLOT_INTO(destination, edge[i].destination.slot, xrt_string_backing_create(&types, "old", 3, 0, &slot_out)));
     }
     watch.destination->first.tag = watch.destination->second.tag = 1; watch.destination->score = -1;
@@ -437,9 +434,6 @@ static void complete_multi_leaf_return(void) {
         MANAGED(xrt_place_edge_transfer(edge, 2, &hook));
         xrt_billing_owner_fail_after(billing, SIZE_MAX); watch.active = false;
         CHECK(watch.observed == observed + 2 && publication.published == iteration + 1);
-        for (size_t i = 0; i < 2; ++i) {
-            XrtManagedHeader *empty = NULL; MANAGED(xrt_managed_slot_borrow(source, edge[i].temporary.slot, &empty)); CHECK(!empty);
-        }
     }
     MANAGED(xrt_managed_root_destroy(&root)); xrt_backing_types_drop(&types); xrt_billing_owner_drop(billing);
     return_drop(&watch); CHECK(!watch.leases); xr_rbc_program_destroy(program); CHECK(!home_live);

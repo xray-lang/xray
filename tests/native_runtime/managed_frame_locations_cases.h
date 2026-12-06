@@ -68,8 +68,7 @@ static void canonical_locations_live(void) {
     CHECK(parent_location.owner==&homes->first && !parent_location.busy);
     OK(xrt_managed_frame_leave(root,child.frame));
     XrtPlaceEdge edge={.destination={.frame=view.frame,.slot=1,.nulls=XRT_PLACE_NULLABLE},
-        .source={.frame=view.frame,.slot=0,.nulls=XRT_PLACE_NONNULL},
-        .temporary={.frame=view.frame,.slot=2,.nulls=XRT_PLACE_NULLABLE},.transfer=XRT_PLACE_TRANSFER_MOVE};
+        .source={.frame=view.frame,.slot=0,.nulls=XRT_PLACE_NONNULL},.transfer=XRT_PLACE_TRANSFER_MOVE};
     owned=make_value(&fixture,64); original=homes->first;
     OK(xrt_managed_slot_adopt(view.frame,2,&owned));
     CHECK(!owned && view.slots[2].committed && ((Payload *)view.slots[2].committed)->id==64);

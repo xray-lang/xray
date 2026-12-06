@@ -31,7 +31,6 @@ static void set_stage_transactions(const XrLirValueHomes *homes, XrtBillingOwner
         edges[p]=(XrtPlaceEdge){
             .destination={.frame=frame,.slot=target->first_owner,.nulls=XRT_PLACE_NULLABLE},
             .source={.frame=frame,.slot=stage->first_owner,.nulls=XRT_PLACE_NONNULL},
-            .temporary={.frame=frame,.slot=target->temporary_first_owner,.nulls=XRT_PLACE_NULLABLE},
             .transfer=XRT_PLACE_TRANSFER_MOVE};
     }
     XrtBillingStats baseline=xrt_billing_owner_stats(billing);
@@ -48,10 +47,9 @@ static void set_stage_transactions(const XrLirValueHomes *homes, XrtBillingOwner
         CHECK(atomic_load(&formal->references)==INT32_MAX-(int32_t)limit);
         atomic_store(&formal->references,references);
         for (size_t p=0;p<homes->transfer_count;++p) {
-            XrtManagedHeader *owner=NULL,*stage=NULL,*temporary=NULL;
+            XrtManagedHeader *owner=NULL,*stage=NULL;
             MANAGED(xrt_managed_slot_borrow(frame,edges[p].destination.slot,&owner)); CHECK(owner==previous[p]);
             MANAGED(xrt_managed_slot_borrow(frame,edges[p].source.slot,&stage)); CHECK(!stage);
-            MANAGED(xrt_managed_slot_borrow(frame,edges[p].temporary.slot,&temporary)); CHECK(!temporary);
         }
         XrtBillingStats current=xrt_billing_owner_stats(billing);
         CHECK(current.blocks==baseline.blocks && current.bytes==baseline.bytes);
@@ -61,19 +59,17 @@ static void set_stage_transactions(const XrLirValueHomes *homes, XrtBillingOwner
             XrtManagedHeader *copy=formal; CHECK(xrt_managed_retain(copy));
             MANAGED(xrt_managed_slot_adopt(frame,edges[p].source.slot,&copy)); CHECK(!copy);
         }
-        XrtPlace temporary=edges[0].temporary;
-        if (invalid) edges[0].temporary=edges[0].destination;
+        if (invalid) edges[0].transfer=(XrtPlaceTransfer)0;
         XrtManagedStatus status=xrt_place_edge_transfer(edges,homes->transfer_count,NULL);
-        edges[0].temporary=temporary;
+        edges[0].transfer=XRT_PLACE_TRANSFER_MOVE;
         CHECK(status==(invalid ? XRT_MANAGED_ARGUMENT : XRT_MANAGED_OK));
         for (size_t p=homes->transfer_count;p;--p) {
-            XrtManagedHeader *owner=NULL,*stage=NULL,*end=NULL;
+            XrtManagedHeader *owner=NULL,*stage=NULL;
             MANAGED(xrt_managed_slot_borrow(frame,edges[p-1].source.slot,&stage));
             CHECK(stage==(invalid ? formal : NULL));
             if (invalid) MANAGED(xrt_managed_slot_drop(frame,edges[p-1].source.slot));
             MANAGED(xrt_managed_slot_borrow(frame,edges[p-1].destination.slot,&owner));
             CHECK(owner==(invalid ? previous[p-1] : formal));
-            MANAGED(xrt_managed_slot_borrow(frame,edges[p-1].temporary.slot,&end)); CHECK(!end);
         }
         if (!invalid) break;
         CHECK(atomic_load(&formal->references)==references);

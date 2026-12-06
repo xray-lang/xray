@@ -65,8 +65,6 @@ struct XrtModuleState {
     ModuleValidation *validation;
     XrtExternalOwner *destinations, *sources;
     XrtPlaceEdge *edges;
-    XrtManagedRoot *temporary_root;
-    XrtManagedFrame *temporary_frame;
     /* Value objects of immutable members: immortal until this state drops. */
     XrtManagedHeader **immortal;
     size_t immortal_count, immortal_capacity;
@@ -339,7 +337,6 @@ XRAY_API XrtModuleStatus xrt_module_replace(XrtModuleRef *reference, const void 
             &state->scratch_busy, module_scratch_guard, state, NULL};
         state->edges[i] = (XrtPlaceEdge){.destination={.external=&state->destinations[i], .nulls=XRT_PLACE_NULLABLE},
             .source={.external=&state->sources[i], .nulls=XRT_PLACE_NULLABLE},
-            .temporary={.frame=state->temporary_frame, .slot=i, .nulls=XRT_PLACE_NULLABLE},
             .transfer=XRT_PLACE_TRANSFER_MOVE};
     }
     ModulePublication context = {state, type, module_payload(state, reference->slot)};
@@ -409,12 +406,6 @@ XRAY_API XrtModuleStatus xrt_module_state_new(XrtModuleLayout *layout, XrtBillin
         state->published[s] = (XrtModuleRef){state, s, SLOT_PUBLISHED};
         xrt_value_zero(module_slot_type(state, s)->plan, module_payload(state, s));
     }
-    if (layout->max_leaves) {
-        status = xrt_managed_root_new(billing, &state->temporary_root);
-        if (status == XRT_MANAGED_OK)
-            status = xrt_managed_frame_enter(state->temporary_root, layout->max_leaves, &state->temporary_frame);
-    }
-    if (status != XRT_MANAGED_OK) { xrt_module_state_drop(&state); return status; }
     *out = state;
     return XRT_MANAGED_OK;
 }
@@ -463,7 +454,6 @@ XRAY_API void xrt_module_state_drop(XrtModuleState **owner) {
     XrtBillingOwner *billing = state->billing;
     size_t bytes = state->bytes;
     size_t alignment = state->layout->view.payload_alignment;
-    xrt_managed_root_destroy(&state->temporary_root);
     /* Every value an immortal object holds was dropped above or is itself
      * immortal; literal Strings go last because immortal members share them. */
     xrt_managed_immortal_release(state->immortal, state->immortal_count);

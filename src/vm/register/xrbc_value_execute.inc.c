@@ -903,7 +903,6 @@ static XrtManagedStatus rbc_value_edge_pair(RbcValueEdgeBuilder *builder, uint32
         activation->edges[builder->owners++]=(XrtPlaceEdge){
             .destination={.frame=activation->frame,.slot=target_workspace->first_owner,.nulls=XRT_PLACE_NULLABLE},
             .source={.frame=activation->frame,.slot=stage ? stage->first_owner : source_workspace->first_owner,.nulls=XRT_PLACE_NONNULL},
-            .temporary={.frame=activation->frame,.slot=target_workspace->temporary_first_owner,.nulls=XRT_PLACE_NULLABLE},
             .transfer=stage ? XRT_PLACE_TRANSFER_MOVE : XRT_PLACE_TRANSFER_COPY};
     }
     if (home && home->owner_count) {
@@ -921,7 +920,6 @@ static XrtManagedStatus rbc_value_edge_pair(RbcValueEdgeBuilder *builder, uint32
                 if (stage) edge->source=(XrtPlace){.frame=activation->frame,.slot=stage->first_owner,.nulls=XRT_PLACE_NONNULL};
                 else status=rbc_value_place(from,false,leaf,&edge->source);
             }
-            if (status==XRT_MANAGED_OK) status=rbc_value_place(to,true,leaf,&edge->temporary);
             if (status!=XRT_MANAGED_OK) return status;
         }
     }
@@ -1191,7 +1189,6 @@ static XrtManagedStatus rbc_value_replace(const XrRbcModule *module, XrRbcStack 
         edge->transfer=XRT_PLACE_TRANSFER_MOVE;
         status=rbc_value_place(destination,false,leaf,&edge->destination);
         if (status==XRT_MANAGED_OK) status=rbc_value_place(source,false,leaf,&edge->source);
-        if (status==XRT_MANAGED_OK) status=rbc_value_place(destination,true,leaf,&edge->temporary);
         if (status!=XRT_MANAGED_OK) return status;
     }
     return xrt_place_edge_transfer(scratch->edges,home->owner_count,&publication);

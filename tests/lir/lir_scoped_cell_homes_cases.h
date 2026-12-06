@@ -139,8 +139,7 @@ static void scoped_cell_stage_rollback(XrtBillingOwner *billing, const XrLirValu
             const XrLirValueHome *target = &homes->values[homes->transfers[n].target];
             const XrLirHomeWorkspace *stage = &homes->workspaces[homes->transfers[n].borrowed_owner_workspace];
             owners[n] = (XrtPlaceEdge){{frame,target->first_owner,NULL,XRT_PLACE_NULLABLE},
-                {frame,stage->first_owner,NULL,XRT_PLACE_NONNULL},
-                {frame,target->temporary_first_owner,NULL,XRT_PLACE_NULLABLE},XRT_PLACE_TRANSFER_MOVE};
+                {frame,stage->first_owner,NULL,XRT_PLACE_NONNULL},XRT_PLACE_TRANSFER_MOVE};
         }
         MANAGED(xrt_place_edge_transfer(owners,2,NULL));
         CHECK(xr_signed_rc_read(&source->references) == 3);
@@ -148,7 +147,6 @@ static void scoped_cell_stage_rollback(XrtBillingOwner *billing, const XrLirValu
             XrtManagedHeader *owner = NULL;
             MANAGED(xrt_managed_slot_borrow(frame,owners[n].destination.slot,&owner)); CHECK(owner == source);
             owner = NULL; MANAGED(xrt_managed_slot_borrow(frame,owners[n].source.slot,&owner)); CHECK(!owner);
-            MANAGED(xrt_managed_slot_borrow(frame,owners[n].temporary.slot,&owner)); CHECK(!owner);
         }
     }
     CHECK(xrt_billing_owner_stats(billing).allocations == allocations);

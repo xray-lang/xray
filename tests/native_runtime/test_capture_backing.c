@@ -266,10 +266,8 @@ static void cross_root_cell_guard(void) {
     CHECK(!external.busy && external.cell_domain==&cell->managed && external.owner==&cell->value);
     XrtPlace binding = {.external=&external,.nulls=XRT_PLACE_NONNULL};
     XrtPlaceEdge copies[] = {
-        {{.frame=other_frame,.slot=3,.nulls=XRT_PLACE_NONNULL},binding,
-            {.frame=other_frame,.slot=5,.nulls=XRT_PLACE_NONNULL},XRT_PLACE_TRANSFER_COPY},
-        {{.frame=other_frame,.slot=4,.nulls=XRT_PLACE_NONNULL},binding,
-            {.frame=other_frame,.slot=6,.nulls=XRT_PLACE_NONNULL},XRT_PLACE_TRANSFER_COPY}};
+        {{.frame=other_frame,.slot=3,.nulls=XRT_PLACE_NONNULL},binding,XRT_PLACE_TRANSFER_COPY},
+        {{.frame=other_frame,.slot=4,.nulls=XRT_PLACE_NONNULL},binding,XRT_PLACE_TRANSFER_COPY}};
     OK(xrt_place_edge_transfer(copies,2,NULL));
     CHECK(xr_signed_rc_read(&cell->managed.references)==2);
     XrtManagedHeader *copied = NULL; OK(xrt_managed_slot_borrow(other_frame,3,&copied)); CHECK(copied==cell->value);

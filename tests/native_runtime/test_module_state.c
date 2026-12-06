@@ -598,7 +598,7 @@ static void allocation_failures(void) {
     CHECK(xrt_module_state_new(layout,billing,&state) == XRT_MANAGED_CLOSED && !state);
     xrt_module_layout_drop(&layout); CHECK(audit.blocks == 1);
     xrt_billing_owner_drop(billing); CHECK(!audit.leases && !audit.blocks && !audit.bytes);
-    CHECK(layout_sites >= 18 && state_sites >= 3);
+    CHECK(layout_sites >= 18 && state_sites >= 1);
     printf("all %zu layout and %zu State reservation failures refund exactly\n",layout_sites,state_sites);
 }
 static void scalar_admission(void) {

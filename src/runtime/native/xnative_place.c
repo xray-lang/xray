@@ -4,11 +4,12 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xnative_place.c - Preflighted publication without unrooted failure windows
+ * xnative_place.c - Checked publication over stable owner fields
  *
  * KEY CONCEPT:
- *   Stable owner fields are both the source of truth and rollback protection.
- *   Temporary edge slots protect all old sources before any destination changes.
+ *   Stable owner fields are the source of truth. A transaction checks every
+ *   field first, holds incoming and replaced owners in its own locals, and
+ *   publishes before any replaced owner retires.
  */
 #include "xnative_place.h"
 #include "base/xchecks.h"
@@ -19,6 +20,9 @@ typedef struct PlaceLocation {
     const XrtExternalOwner *external;
     XrtPlaceNull nulls;
     bool entered;
+    /* An edge's incoming owner at its source and replaced owner at its
+     * destination, held between publication and retirement. */
+    XrtManagedHeader *held;
 } PlaceLocation;
 static XrtManagedStatus place_location(XrtPlace place, PlaceLocation *output) {
     if ((place.nulls != XRT_PLACE_NONNULL && place.nulls != XRT_PLACE_NULLABLE) ||
@@ -178,13 +182,12 @@ XRAY_API XrtManagedStatus xrt_place_frame_move_replace(XrtManagedFrame *frame, s
         (XrtPlace){.frame=frame, .slot=source, .nulls=XRT_PLACE_NONNULL}, false, NULL);
 }
 
-/* An edge resolves its 3 * count locations once: source, destination and
- * temporary per owner. Usual edges fit the stack table; larger ones allocate. */
+/* An edge resolves its 2 * count locations once: source and destination per
+ * owner. Usual edges fit the stack table; larger ones allocate. */
 #define PLACE_EDGE_STACK_OWNERS 16u
 
 static XrtPlace edge_place(const XrtPlaceEdge *edges, size_t index) {
-    size_t row = index / 3;
-    return index % 3 == 0 ? edges[row].source : index % 3 == 1 ? edges[row].destination : edges[row].temporary;
+    return index % 2 == 0 ? edges[index / 2].source : edges[index / 2].destination;
 }
 static void edge_unlock(const PlaceLocation *locations, size_t nodes) {
     while (nodes) {
@@ -192,59 +195,30 @@ static void edge_unlock(const PlaceLocation *locations, size_t nodes) {
         if (location->entered) xrt_managed_domain_leave(location->slot);
     }
 }
-static XrtManagedStatus edge_preflight(const XrtPlaceEdge *edges, const PlaceLocation *locations, size_t count) {
+static XrtManagedStatus edge_check(const XrtPlaceEdge *edges, const PlaceLocation *locations, size_t count) {
     for (size_t n = 0; n < count; ++n) {
         if (edges[n].transfer != XRT_PLACE_TRANSFER_COPY && edges[n].transfer != XRT_PLACE_TRANSFER_MOVE)
             return XRT_MANAGED_ARGUMENT;
-        const PlaceLocation *source = &locations[n * 3], *destination = &locations[n * 3 + 1];
-        const PlaceLocation *temporary = &locations[n * 3 + 2];
-        if (!edges[n].temporary.frame || *temporary->slot.owner) return XRT_MANAGED_ARGUMENT;
+        const PlaceLocation *source = &locations[n * 2], *destination = &locations[n * 2 + 1];
         XrtManagedStatus status = place_check(*source,
             edges[n].transfer == XRT_PLACE_TRANSFER_COPY ? XRT_PLACE_COPY_FROM : XRT_PLACE_MOVE_FROM);
         if (status == XRT_MANAGED_OK) status = place_check(*destination, XRT_PLACE_REPLACE);
-        if (status == XRT_MANAGED_OK) status = place_check(*temporary, XRT_PLACE_REPLACE);
         if (status != XRT_MANAGED_OK) return status;
-        if (!*source->slot.owner && (destination->nulls != XRT_PLACE_NULLABLE || temporary->nulls != XRT_PLACE_NULLABLE))
-            return XRT_MANAGED_ARGUMENT;
-        for (size_t p = 0; p < count * 3; ++p) {
-            XrtManagedHeader **other = locations[p].slot.owner;
-            if (p != n * 3 + 2 && temporary->slot.owner == other) return XRT_MANAGED_ARGUMENT;
-            if (p < n * 3 && ((p % 3 == 0 && source->slot.owner == other &&
-                    edges[n].transfer == XRT_PLACE_TRANSFER_MOVE && edges[p / 3].transfer == XRT_PLACE_TRANSFER_MOVE) ||
-                (p % 3 == 1 && destination->slot.owner == other))) return XRT_MANAGED_ARGUMENT;
+        if (!*source->slot.owner && destination->nulls != XRT_PLACE_NULLABLE) return XRT_MANAGED_ARGUMENT;
+        for (size_t p = 0; p < n; ++p) {
+            if ((source->slot.owner == locations[p * 2].slot.owner &&
+                    edges[n].transfer == XRT_PLACE_TRANSFER_MOVE && edges[p].transfer == XRT_PLACE_TRANSFER_MOVE) ||
+                destination->slot.owner == locations[p * 2 + 1].slot.owner) return XRT_MANAGED_ARGUMENT;
         }
-    }
-    return XRT_MANAGED_OK;
-}
-static void edge_copy_rollback(const XrtPlaceEdge *edges, const PlaceLocation *locations, size_t count) {
-    while (count) {
-        size_t n = --count;
-        if (edges[n].transfer != XRT_PLACE_TRANSFER_COPY) continue;
-        XrtManagedHeader *value = *locations[n * 3 + 2].slot.owner;
-        *locations[n * 3 + 2].slot.owner = NULL;
-        xrt_managed_drop(value);
-    }
-}
-static XrtManagedStatus edge_stage_copies(const XrtPlaceEdge *edges, const PlaceLocation *locations, size_t count) {
-    /* A COPY may read a MOVE source, so every fallible retain precedes any
-     * source consumption and keeps rollback backed by the original owners. */
-    for (size_t n = 0; n < count; ++n) {
-        if (edges[n].transfer != XRT_PLACE_TRANSFER_COPY) continue;
-        XrtManagedHeader *value = *locations[n * 3].slot.owner;
-        if (value && !xrt_managed_retain(value)) {
-            edge_copy_rollback(edges, locations, n);
-            return XRT_MANAGED_REFCOUNT;
-        }
-        *locations[n * 3 + 2].slot.owner = value;
     }
     return XRT_MANAGED_OK;
 }
 static XrtManagedStatus edge_transfer(const XrtPlaceEdge *edges, size_t count, PlaceLocation *locations,
     const XrtPlacePublication *publication) {
-    size_t nodes = count * 3;
+    size_t nodes = count * 2;
     /* The synchronous borrow keeps these addresses and descriptors stable, so
-     * each location is resolved once. Pending tokens, owner values and guard
-     * state are still read under lock. */
+     * each location is resolved once. Owner values and guard state are still
+     * read under lock. */
     bool one_domain = true;
     for (size_t i = 0; i < nodes; ++i) {
         XrtManagedStatus status = place_location(edge_place(edges, i), &locations[i]);
@@ -268,28 +242,29 @@ static XrtManagedStatus edge_transfer(const XrtPlaceEdge *edges, size_t count, P
             locations[i].entered = true;
         }
     }
-    XrtManagedStatus status = edge_preflight(edges, locations, count);
-    if (status == XRT_MANAGED_OK) status = edge_stage_copies(edges, locations, count);
-    if (status == XRT_MANAGED_OK) {
-        for (size_t n = 0; n < count; ++n) {
-            if (edges[n].transfer != XRT_PLACE_TRANSFER_MOVE) continue;
-            *locations[n * 3 + 2].slot.owner = *locations[n * 3].slot.owner;
-            *locations[n * 3].slot.owner = NULL;
+    XrtManagedStatus status = edge_check(edges, locations, count);
+    /* Every incoming owner is read, and every COPY retained, before any source
+     * or destination changes: a COPY may read a MOVE source and a source may
+     * also be a destination. A failed retain releases the earlier copies. */
+    for (size_t n = 0; status == XRT_MANAGED_OK && n < count; ++n) {
+        XrtManagedHeader *value = *locations[n * 2].slot.owner;
+        if (edges[n].transfer == XRT_PLACE_TRANSFER_COPY && value && !xrt_managed_retain(value)) {
+            while (n) if (edges[--n].transfer == XRT_PLACE_TRANSFER_COPY) xrt_managed_drop(locations[n * 2].held);
+            status = XRT_MANAGED_REFCOUNT;
+            break;
         }
+        locations[n * 2].held = value;
+    }
+    if (status == XRT_MANAGED_OK) {
+        for (size_t n = 0; n < count; ++n)
+            if (edges[n].transfer == XRT_PLACE_TRANSFER_MOVE) *locations[n * 2].slot.owner = NULL;
         for (size_t n = 0; n < count; ++n) {
-            XrtManagedHeader **destination = locations[n * 3 + 1].slot.owner;
-            XrtManagedHeader **temporary = locations[n * 3 + 2].slot.owner;
-            XrtManagedHeader *old = *destination;
-            *destination = *temporary;
-            *temporary = old;
+            XrtManagedHeader **destination = locations[n * 2 + 1].slot.owner;
+            locations[n * 2 + 1].held = *destination;
+            *destination = locations[n * 2].held;
         }
         if (publication) publication->publish(publication->context);
-        for (size_t n = 0; n < count; ++n) {
-            XrtManagedHeader **temporary = locations[n * 3 + 2].slot.owner;
-            XrtManagedHeader *old = *temporary;
-            *temporary = NULL;
-            xrt_managed_drop(old);
-        }
+        for (size_t n = 0; n < count; ++n) xrt_managed_drop(locations[n * 2 + 1].held);
     }
     edge_unlock(locations, nodes);
     return status;
@@ -297,10 +272,10 @@ static XrtManagedStatus edge_transfer(const XrtPlaceEdge *edges, size_t count, P
 XRAY_API XrtManagedStatus xrt_place_edge_transfer(const XrtPlaceEdge *edges, size_t count,
     const XrtPlacePublication *publication) {
     if ((count && !edges) || (publication && !publication->publish)) return XRT_MANAGED_ARGUMENT;
-    if (count > SIZE_MAX / 3 / sizeof(PlaceLocation)) return XRT_MANAGED_OVERFLOW;
-    PlaceLocation table[PLACE_EDGE_STACK_OWNERS * 3];
+    if (count > SIZE_MAX / 2 / sizeof(PlaceLocation)) return XRT_MANAGED_OVERFLOW;
+    PlaceLocation table[PLACE_EDGE_STACK_OWNERS * 2];
     if (count <= PLACE_EDGE_STACK_OWNERS) return edge_transfer(edges, count, table, publication);
-    PlaceLocation *locations = xr_malloc(count * 3 * sizeof(*locations));
+    PlaceLocation *locations = xr_malloc(count * 2 * sizeof(*locations));
     if (!locations) return XRT_MANAGED_OOM;
     XrtManagedStatus status = edge_transfer(edges, count, locations, publication);
     xr_free(locations);

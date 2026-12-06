@@ -84,15 +84,15 @@ typedef enum XrtPlaceTransfer {
 } XrtPlaceTransfer;
 /* One selected edge, not a sequence of pairwise swaps. Destinations are unique;
  * a source may have any number of COPY rows and at most one MOVE row. Sources
- * and destinations may overlap. Temporary places are distinct empty Root slots,
- * disjoint from both lists. Zero is not an admitted transfer operation.
- * After complete preflight, every COPY retains into its temporary. A failed
- * retain rolls back all such references without changing sources/destinations.
- * Only then do MOVE rows consume their sources into temporaries. All incoming
- * owners and non-owning bytes publish before any replaced owner retires.
- * Lists/descriptors remain unchanged throughout this allocation-free call. */
+ * and destinations may overlap. Zero is not an admitted transfer operation.
+ * After every check, each incoming owner is read and every COPY retained
+ * before any source or destination changes; a failed retain releases the
+ * earlier copies and changes nothing. MOVE rows then empty their sources,
+ * every destination takes its incoming owner, non-owning bytes publish, and
+ * only then do the replaced owners retire. Lists and descriptors remain
+ * unchanged throughout; more than sixteen rows allocate one location table. */
 typedef struct XrtPlaceEdge {
-    XrtPlace destination, source, temporary;
+    XrtPlace destination, source;
     XrtPlaceTransfer transfer;
 } XrtPlaceEdge;
 XRAY_API XrtManagedStatus xrt_place_edge_transfer(const XrtPlaceEdge *, size_t count,
