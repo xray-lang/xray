@@ -209,7 +209,7 @@ static inline bool xrt_value_plan_collection_string_union(const XrtValuePlanSpec
         return !children[1].element;
     if (children[1].kind == XRT_VALUE_MAP_STRING_RECORD)
         return xrt_value_plan_fixed_record(children[1].element, &item);
-    return children[1].kind == XRT_VALUE_ARRAY_INLINE &&
+    return (children[1].kind == XRT_VALUE_ARRAY_INLINE || children[1].kind == XRT_VALUE_MAP_STRING_JSON_SCALAR) &&
         xrt_value_plan_view(children[1].element, &item) == XRT_MANAGED_OK && item.json_scalar &&
         item.sum.variant_count == XR_XIR_JSON_ARM_COUNT;
 }

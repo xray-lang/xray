@@ -1233,32 +1233,39 @@ static void collection_unions_hold_exact_family(void) {
     CHECK(owner.audit.final == 1);
 }
 
-static void nullable_json_object_keeps_its_value_plan(void) {
+static void wrapped_json_object_keeps_its_value_plan(void) {
     typedef struct OptionalObject { uint8_t tag; XrtManagedHeader *payload; } OptionalObject;
     XrLirModule *module = NULL;
-    XrLirType json, object, optional;
+    XrLirType json, object, optional, mixed;
     LIR(xr_lir_module_create(NULL, &module));
     LIR(xr_lir_internal_json_scalar_type(module, &json));
     LIR(xr_lir_json_map_type(module, json, &object));
     LIR(xr_lir_nullable_type(module, object, &optional));
     CHECK(xr_lir_internal_invoke_result_type(module, optional));
+    const XrLirRecordField fields[] = {{.type=XR_LIR_STRING}, {.type=object}};
+    const XrLirSumVariant variants[] = {{.field_count=1}, {.field_begin=1,.field_count=1}};
+    LIR(xr_lir_sum_type(module, fields, 2, variants, 2, &mixed));
+    CHECK(xr_lir_invoke_edge_owner_type(module, mixed));
     LIR(xr_lir_module_finish(module, NULL));
 
     Owner owner;
     owner_new(&owner, SIZE_MAX);
-    XrLirValueLayoutKey key = {optional, 0, 0};
+    const XrLirValueLayoutKey roots[] = {{optional, 0, 0}, {mixed, 0, 0}};
     XrLirValueLayouts *layouts = NULL;
     XrLirValueImage *image = NULL;
-    LAYOUT(xr_lir_value_layouts_create(module, &key, 1, owner.billing, &layouts));
+    LAYOUT(xr_lir_value_layouts_create(module, roots, sizeof(roots) / sizeof(*roots), owner.billing, &layouts));
     LAYOUT(xr_lir_value_image_create(layouts, owner.billing, &image));
     const XrtValueImage *view = xr_lir_value_image_view(image);
     XrtValueImagePlans *bound = NULL, *other = NULL;
     MANAGED(xrt_value_image_bind(owner.billing, view, (XrtManagedLease){0}, &bound));
     MANAGED(xrt_value_image_bind(owner.billing, view, (XrtManagedLease){0}, &other));
-    const XrtValuePlan *layout = NULL, *plan = NULL, *object_plan = NULL, *other_plan = NULL;
-    uint32_t optional_id;
-    LAYOUT(xr_lir_value_layouts_lookup(layouts, key, &layout, &optional_id));
+    const XrtValuePlan *layout = NULL, *plan = NULL, *mixed_plan = NULL, *object_plan = NULL, *other_plan = NULL;
+    uint32_t optional_id, mixed_id;
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[0], &layout, &optional_id));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[1], &layout, &mixed_id));
+    CHECK(xrt_value_image_collection_string_union(view, mixed_id - 1));
     MANAGED(xrt_value_image_get(bound, optional_id, &plan));
+    MANAGED(xrt_value_image_get(bound, mixed_id, &mixed_plan));
     uint32_t object_id = view->types[optional_id - 1].nullable_element;
     uint32_t json_id = view->types[object_id - 1].element;
     MANAGED(xrt_value_image_get(bound, json_id, &object_plan));
@@ -1292,10 +1299,16 @@ static void nullable_json_object_keeps_its_value_plan(void) {
         CHECK(xrt_value_copy_empty(plan, &invalid[i], &copy) == XRT_MANAGED_ARGUMENT);
         CHECK(xrt_value_move_empty(plan, &invalid[i], &copy) == XRT_MANAGED_ARGUMENT);
         CHECK(xrt_value_publish(plan, &invalid[i], owner.billing) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_value_copy_empty(mixed_plan, &invalid[i], &copy) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_value_move_empty(mixed_plan, &invalid[i], &copy) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_value_publish(mixed_plan, &invalid[i], owner.billing) == XRT_MANAGED_ARGUMENT);
         CHECK(invalid[i].tag == before.tag && invalid[i].payload == before.payload && !copy.tag && !copy.payload);
         CHECK(xr_signed_rc_read(&valid.payload->references) == 1 && xr_signed_rc_read(&wrong->references) == 1);
     }
 
+    MANAGED(xrt_value_copy_empty(mixed_plan, &valid, &copy));
+    CHECK(copy.tag == 1 && copy.payload == valid.payload);
+    xrt_value_drop(mixed_plan, &copy);
     MANAGED(xrt_value_copy_empty(plan, &valid, &copy));
     MANAGED(xrt_value_move_empty(plan, &copy, &moved));
     CHECK(!copy.tag && !copy.payload && moved.tag == 1 && moved.payload == valid.payload);
@@ -2103,7 +2116,7 @@ int main(void) {
     nullable_map_keeps_its_backing_plan(XR_LIR_MAP_STRING_STRING, XRT_VALUE_MAP_STRING_STRING);
     nullable_map_keeps_its_backing_plan(XR_LIR_MAP_STRING_BOOL, XRT_VALUE_MAP_STRING_BOOL);
     nullable_map_keeps_its_backing_plan(XR_LIR_MAP_STRING_F64, XRT_VALUE_MAP_STRING_F64);
-    nullable_json_object_keeps_its_value_plan();
+    wrapped_json_object_keeps_its_value_plan();
     record_arrays_keep_their_exact_backing();
     nullable_json_value_checks_its_selected_arm();
     json_arrays_keep_their_element_plan();
