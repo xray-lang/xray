@@ -244,18 +244,19 @@ static XrXirStatus json_nominal(JsonProof *proof, JsonObligation *result, XrXirT
     uint32_t native = declaration ? declaration->native.native_id : identity->native.native_id;
     bool project_public_fields = (flags & XR_XIR_NOMINAL_DERIVE_JSON) &&
         !(proof->required & XR_XIR_CONSTRAINT_JSON_DECODABLE);
+    if (description.nominal_kind == XR_XIR_NOMINAL_CLASS && proof->read_class &&
+        (proof->required & XR_XIR_CONSTRAINT_JSON_DECODABLE) && !result->class_checked) {
+        status = proof->read_class(proof->class_owner, type);
+        if (status != XR_XIR_OK) return status;
+        result->class_checked = true;
+    }
     if (description.nominal_kind == XR_XIR_NOMINAL_ENUM)
         return constraint_equal_enum(types, description.node, &proof->budget);
     if (native) return XR_XIR_BAD_TYPE;
     if (description.nominal_kind == XR_XIR_NOMINAL_CLASS) {
         if (!(flags & XR_XIR_NOMINAL_DERIVE_JSON)) return XR_XIR_BAD_TYPE;
         /* Constructor eligibility must be proven independently of field reads. */
-        if ((proof->required & XR_XIR_CONSTRAINT_JSON_DECODABLE) && !result->class_checked) {
-            if (!proof->read_class) return XR_XIR_UNSUPPORTED;
-            status = proof->read_class(proof->class_owner, type);
-            if (status != XR_XIR_OK) return status;
-            result->class_checked = true;
-        }
+        if ((proof->required & XR_XIR_CONSTRAINT_JSON_DECODABLE) && !result->class_checked) return XR_XIR_UNSUPPORTED;
     } else if (description.nominal_kind != XR_XIR_NOMINAL_STRUCT) return XR_XIR_BAD_TYPE;
     if (description.nominal_kind == XR_XIR_NOMINAL_STRUCT &&
         (flags & XR_XIR_NOMINAL_MODULE_LITERAL) &&
