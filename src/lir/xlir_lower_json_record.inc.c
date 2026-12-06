@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlir_lower_json_record.inc.c - Closed JSON encoding of named records
+ * xlir_lower_json_record.inc.c - Closed JSON encoding of records and ordered tuples
  */
 
 static bool lower_json_record_description(Lower *c, XrXirType type, XrXirTypeDescription *record, uint32_t *flags) {
@@ -44,6 +44,16 @@ static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth) {
         encoder->required = true;
         return lower_receive_type(c, XR_XIR_JSON_VALUE) && lower_admit_json_encoder(c, payload, depth - 1);
     }
+    const XrXirTypeNode *tuple = xr_xir_tuple_signature(types, type);
+    if (tuple) {
+        if (!depth) return lower_unsupported(c, "JSON tuple schema depth");
+        c->arrays = true;
+        if (!lower_receive_type(c, XR_XIR_JSON_VALUE) ||
+            !lower_build(c, xr_lir_require_inline_array_element(c->module, c->json_scalar))) return false;
+        for (uint32_t i = 0; i < tuple->parameter_count; ++i)
+            if (!lower_admit_json_encoder(c, tuple->parameters[i].type, depth - 1)) return false;
+        return true;
+    }
     if (!xir_json_nominal_record(types, type)) {
         c->arrays |= xr_xir_json_array_type(types, type);
         return true;
@@ -63,6 +73,7 @@ static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth) {
 }
 
 static bool lower_emit_json_record(LowerFunction *, uint32_t, XrXirType, XrLirValue, unsigned, XrLirValue *);
+static bool lower_emit_json_tuple(LowerFunction *, uint32_t, const XrXirTypeNode *, XrLirValue, unsigned, XrLirValue *);
 static bool lower_emit_json_nullable(LowerFunction *, uint32_t, XrXirType, XrLirValue, XrLirValue *);
 
 static bool lower_emit_json_scalar_map(LowerFunction *, uint32_t, XrXirJsonArm, XrLirValue, XrLirValue *);
@@ -82,6 +93,14 @@ static bool lower_emit_json_owned(LowerFunction *f, uint32_t block, XrXirType ty
         *output = value;
         return true;
     }
+    if (type == XR_XIR_RUNE) {
+        XrLirValue string = {0};
+        const XrLirInstruction text = {.op=XR_LIR_STRING_RUNE, .type=XR_LIR_STRING, .operands=&value,
+            .operand_count=1, .source=lower_source(c)};
+        if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &text, &string))) return false;
+        value = string;
+        type = XR_XIR_STRING;
+    }
     XrXirJsonArm arm = xr_xir_json_inject_arm(c->source->types, type);
     if (arm != XR_XIR_JSON_ARM_COUNT) {
         XrLirInstruction wrap = {.op=XR_LIR_SUM_NEW, .type=c->json_scalar, .bits=arm, .operands=&value,
@@ -90,13 +109,49 @@ static bool lower_emit_json_owned(LowerFunction *f, uint32_t block, XrXirType ty
     }
     XrXirJsonArm array = lower_json_scalar_array_arm(c, type);
     XrXirJsonArm map = lower_json_scalar_map_arm(c, type);
+    const XrXirTypeNode *tuple = xr_xir_tuple_signature(c->source->types, type);
     bool good;
     if (array != XR_XIR_JSON_ARM_COUNT) good = lower_emit_json_scalar_array(f, block, array, value, output);
     else if (map != XR_XIR_JSON_ARM_COUNT) good = lower_emit_json_scalar_map(f, block, map, value, output);
     else if (xr_xir_type_is_nullable(c->source->types, type)) good = lower_emit_json_nullable(f, block, type, value, output);
+    else if (tuple) good = lower_emit_json_tuple(f, block, tuple, value, depth, output);
     else good = lower_emit_json_record(f, block, type, value, depth, output);
     XrLirType physical = lower_type(c, type);
     return good && (!lower_managed_type(c, physical) || lower_json_drop(c, f->blocks[block], lower_source(c), physical, value));
+}
+
+static bool lower_emit_json_tuple(LowerFunction *f, uint32_t block, const XrXirTypeNode *tuple,
+    XrLirValue input, unsigned depth, XrLirValue *output) {
+    Lower *c = f->owner;
+    if (!depth) return lower_unsupported(c, "JSON tuple schema depth");
+    XrLirSource source = lower_source(c);
+    XrLirBlock target = f->blocks[block];
+    uint32_t count = tuple->parameter_count;
+    XrLirValue *items = lower_alloc(c, count, sizeof(*items));
+    if (!items) return false;
+    XrLirValue array = {0};
+    XrLirInstruction construct = {.op=XR_LIR_CALL_INTRINSIC, .type=XR_LIR_ARRAY,
+        .operands=items, .operand_count=count, .source=source};
+    XrLirInstruction wrap = {.op=XR_LIR_SUM_NEW, .type=c->json_scalar, .bits=XR_XIR_JSON_ARRAY_ARM,
+        .operands=&array, .operand_count=1, .source=source};
+    bool good = lower_build(c, xr_lir_array_operation(c->module, c->json_scalar, XR_LIR_ARRAY_OP_NEW,
+        &construct.intrinsic));
+
+    /* Each positional read owns its row. The array copies the complete rows
+     * in declaration order before the temporary owners are released. */
+    for (uint32_t i = 0; good && i < count; ++i) {
+        XrXirType type = tuple->parameters[i].type;
+        XrLirValue member = {0};
+        const XrLirInstruction read = {.op=XR_LIR_RECORD_FIELD, .type=lower_type(c, type),
+            .bits=i, .operands=&input, .operand_count=1, .source=source};
+        good = lower_build(c, xr_lir_emit_value(c->module, target, &read, &member)) &&
+            lower_emit_json_owned(f, block, type, member, depth - 1, &items[i]);
+    }
+    if (good) good = lower_build(c, xr_lir_emit_value(c->module, target, &construct, &array));
+    for (uint32_t i = 0; good && i < count; ++i)
+        good = lower_json_drop(c, target, source, c->json_scalar, items[i]);
+    xr_free(items);
+    return good && lower_build(c, xr_lir_emit_value(c->module, target, &wrap, output));
 }
 
 static bool lower_json_record_key(LowerFunction *f, uint32_t block, XrXirLiteral name, XrLirValue *value) {
