@@ -1234,6 +1234,19 @@ static void nested_matrix_keeps_exact_backing(XrtValueKind kind) {
     XrtManagedHeader *row = NULL, *wrong_row = NULL, *stored = NULL;
     OK(xrt_managed_slot_borrow(fixture.frame, 0, &row));
     OK(xrt_managed_slot_borrow(fixture.frame, 1, &wrong_row));
+    const XrtValueSlotSpec position = {.type=row_plan};
+    XrtValuePlan *tuple = new_plan(&fixture, (XrtValuePlanSpec){.kind=XRT_VALUE_TUPLE,
+        .size=sizeof(void *),.alignment=alignof(void *),.owned_offsets=&owner_at,.owned_count=1,
+        .fields=&position,.field_count=1});
+    XrtManagedHeader *copied_row = NULL;
+    STATUS(xrt_value_copy_empty(tuple, &wrong_row, &copied_row), XRT_MANAGED_ARGUMENT);
+    CHECK(!copied_row && xr_signed_rc_read(&wrong_row->references) == 1);
+    OK(xrt_value_copy_empty(tuple, &row, &copied_row));
+    CHECK(copied_row == row && xr_signed_rc_read(&row->references) == 2);
+    xrt_value_drop(tuple, &copied_row);
+    CHECK(!copied_row);
+    xrt_value_plan_drop(tuple);
+
     XrtManagedHeader *mixed[] = {row, wrong_row};
     XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
     STATUS(xrt_array_backing_inline_create(fixture.frame, 2, rows, mixed, 2, 2), XRT_MANAGED_ARGUMENT);

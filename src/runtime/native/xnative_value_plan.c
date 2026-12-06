@@ -160,7 +160,8 @@ static bool record_nested_array(const XrtValuePlanSpec *spec) {
 }
 
 static bool record_checked_array(const XrtValuePlanSpec *spec) {
-    if (spec->kind == XRT_VALUE_ARRAY_BOOL || spec->kind == XRT_VALUE_ARRAY_F64) return true;
+    if (spec->kind == XRT_VALUE_ARRAY_BOOL || spec->kind == XRT_VALUE_ARRAY_F64 ||
+        spec->kind == XRT_VALUE_ARRAY_STRING) return true;
     return record_nested_array(spec) || (spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element &&
         spec->element->view.json_scalar && spec->element->view.sum.variant_count == XR_XIR_JSON_ARM_COUNT);
 }
@@ -240,7 +241,8 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
             kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
             readonly_class_map_kind(kind) || kind == XRT_VALUE_MAP_STRING_RECORD ||
             optional_readonly_class_map(&plan->view) ||
-            kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64 || record_nested_array(&plan->view) ||
+            kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING ||
+            record_nested_array(&plan->view) ||
             xrt_value_spec_payloadless_sum(&plan->view))) ||
         kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||

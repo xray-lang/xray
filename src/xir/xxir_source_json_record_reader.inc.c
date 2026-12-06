@@ -145,7 +145,7 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
                 if (!source_request_poll(ctx, site) ||
                     !source_hir_nominal_field(ctx, site, shape, f, &field)) return false;
                 if (!xr_xir_json_implicit_scalar(field.type) &&
-                    !(materialized && xir_json_array_element(&ctx->types, field.type) == XR_XIR_I64))
+                    !(materialized && xir_json_materialized_class_array_field(&ctx->types, field.type)))
                     return source_fail(ctx, site, XR_XIR_UNSUPPORTED,
                         "generic JSON class array field has no verified reader");
             }

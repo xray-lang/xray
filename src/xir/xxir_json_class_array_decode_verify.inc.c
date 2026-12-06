@@ -65,7 +65,7 @@ static XrXirStatus json_class_array_decode_capture(const XrXirModule *module, co
         uint32_t input = json_array_reader_id(body, read), finished = block + 2;
         const XrXirInstruction *value = json_class_reader_value(body, values[f], (uint32_t)(capture - body->instructions));
         if (!value || value->type != type) return XR_XIR_BAD_TYPE;
-        if (xir_json_array_element(module->types, type) == XR_XIR_I64) {
+        if (xir_json_materialized_class_array_field(module->types, type)) {
             status = json_materialized_array_rows(module->types, body, block + 1, 1, input, type,
                 test_count + 1, mismatch, 1, &finished, control, &progress);
             if (status != XR_XIR_OK) return status;
