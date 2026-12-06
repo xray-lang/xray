@@ -77,7 +77,8 @@ class Checkout:
     def recheck(self):
         need(COMMIT.fullmatch(self.commit), "supply the full expected commit")
         need(self.git("rev-parse", "HEAD").decode().strip() == self.commit, "checkout commit differs")
-        need(not self.git("status", "--porcelain", "--untracked-files=normal"), "checkout must be clean")
+        status = self.git("status", "--porcelain", "--untracked-files=normal").decode("utf-8").strip()
+        need(not status, f"checkout must be clean:\n{status}")
 
     def read(self, relative):
         path = PurePosixPath(relative)
