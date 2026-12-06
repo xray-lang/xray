@@ -150,7 +150,7 @@ static bool record_checked_array(const XrtValuePlanSpec *spec) {
 
 static bool record_map_kind(XrtValueKind kind) {
     return kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
-        kind == XRT_VALUE_MAP_STRING_JSON_SCALAR;
+        kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_MAP_STRING_RECORD;
 }
 
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
@@ -388,7 +388,8 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
             !spec->element->view.field_count;
     const XrtValuePlanSpec *payload = &spec->element->view;
     for (size_t i = 0; i < payload->field_count; ++i)
-        if (record_nested_array(&payload->fields[i].type->view)) return false;
+        if (record_nested_array(&payload->fields[i].type->view) ||
+            payload->fields[i].type->view.kind == XRT_VALUE_MAP_STRING_RECORD) return false;
     if (!spec->class_parent) return true;
     const XrtValuePlanSpec *parent = &spec->class_parent->view;
     if (parent->kind != XRT_VALUE_CLASS || parent->class_storage || parent->element == spec->element) return false;
@@ -839,7 +840,7 @@ static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char
                 if (!tag) break;
                 offset -= shape->nullable.payload_offset; bytes += shape->nullable.payload_offset;
                 part = shape->nullable.element;
-                check_leaf |= nullable_array_kind(part->view.kind) || part->view.kind == XRT_VALUE_MAP_STRING_RECORD;
+                check_leaf |= nullable_array_kind(part->view.kind);
             } else break;
         }
         const XrtValuePlanSpec *shape = &part->view;

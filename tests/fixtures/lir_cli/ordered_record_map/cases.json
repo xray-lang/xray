@@ -28,6 +28,11 @@
     "stdout": "true\n14\n禾苗\n禾苗\n新苗\nfirst\nlast\n",
     "stderr": ""
   },
+  "record-field": {
+    "exit": 0,
+    "stdout": "42\n树枝\nz\n新叶\n树枝\n0\n",
+    "stderr": ""
+  },
   "live-binding-invoke": {
     "exit": 0,
     "stdout": "新\n9007199254740993\n尾\n-9\n",
