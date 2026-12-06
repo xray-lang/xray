@@ -633,9 +633,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_PARALLEL_PLAN_LIMIT:
         access.operation = XR_RBC_VALUE_PARALLEL_PLAN_LIMIT;
         break;
-    case XR_LIR_PARALLEL_PLAN_RANGE:
+    case XR_LIR_PARALLEL_PLAN_RANGE: case XR_LIR_PARALLEL_PLAN_REDUCE:
         access = (XrRbcValueAccess){
-            .operation=XR_RBC_VALUE_PARALLEL_PLAN_RANGE, .result=i->result, .count=i->operand_count
+            .operation=i->op == XR_LIR_PARALLEL_PLAN_REDUCE ?
+                XR_RBC_VALUE_PARALLEL_PLAN_REDUCE : XR_RBC_VALUE_PARALLEL_PLAN_RANGE,
+            .result=i->result, .count=i->operand_count
         };
         if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
         break;

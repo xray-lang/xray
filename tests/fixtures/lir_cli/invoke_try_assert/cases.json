@@ -105,6 +105,18 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n",
     "set_env": {"XRAY_WORKERS": "2"}
   },
+  "parallel_plan_reduce": {
+    "exit": 0,
+    "stdout": "534545\n2\n11\n-37\nnegative workers\n47\nclosed\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_plan_reduce_merge_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
   "parallel_map_into": {
     "exit": 0,
     "stdout": "5\n4\n0\n4\n100\ntrue\n4\n0\n",

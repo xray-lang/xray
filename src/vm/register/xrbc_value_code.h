@@ -142,7 +142,9 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_PARALLEL_MAP_INTO,
     XR_RBC_VALUE_PARALLEL_PLAN_LIMIT,
     /* first/count carries Plan, start, count, requested workers, and the lane callback. */
-    XR_RBC_VALUE_PARALLEL_PLAN_RANGE
+    XR_RBC_VALUE_PARALLEL_PLAN_RANGE,
+    /* Insert the initial i64 before the lane mapper and binary combine. */
+    XR_RBC_VALUE_PARALLEL_PLAN_REDUCE
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {
