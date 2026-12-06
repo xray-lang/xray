@@ -122,20 +122,90 @@ XR_FUNC bool xr_lir_internal_terminal(XrLirOp op) {
         op == XR_LIR_SCOPE_RAISE_DRAINED || op == XR_LIR_SCOPE_RAISE_OPEN;
 }
 
-/* Rebuilding passes copy call signatures before all bodies are populated.
- * Complete admission can authenticate the entire status-producing worker. */
-static bool lir_checked_append_body(const XrLirFunctionData *target) {
-    if (!target->defined || target->block_count != 1 || target->entry != 1) return false;
-    const XrLirBlockData *body = &target->blocks[0];
-    if (body->instruction_count != 3) return false;
-    const XrLirInstructionView *read = &body->instructions[0].view;
-    const XrLirInstructionView *append = &body->instructions[1].view;
-    const XrLirInstructionView *ret = &body->instructions[2].view;
-    return read->op == XR_LIR_CLASS_FIELD && read->type == XR_LIR_I64 &&
-        read->operand_count == 1 && read->operands[0] == target->parameters[0] &&
-        append->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS && append->operand_count == 2 &&
-        append->operands[0] == target->parameters[0] && append->operands[1] == read->result &&
-        ret->op == XR_LIR_RET && ret->operand_count == 1 && ret->operands[0] == append->result;
+static const XrLirInstructionView *lir_append_definition(const XrLirFunctionData *f, uint32_t value) {
+    return value && value <= f->value_count ? xr_lir_internal_value_definition(f, value) : NULL;
+}
+
+static bool lir_append_zero(const XrLirFunctionData *f, uint32_t value) {
+    const XrLirInstructionView *v = lir_append_definition(f, value);
+    return v && v->op == XR_LIR_CONST && v->type == XR_LIR_U64 && !v->bits;
+}
+
+static bool lir_append_failure_return(const XrLirFunctionData *f, uint32_t block, uint32_t fault) {
+    const XrLirBlockData *landing = &f->blocks[block];
+    if (block + 1 == f->entry || landing->parameter_count || landing->instruction_count != 1) return false;
+    const XrLirInstructionView *ret = &landing->instructions[0].view;
+    if (ret->op != XR_LIR_RET || ret->operand_count != 1 || ret->operands[0] != fault) return false;
+    uint32_t incoming = 0;
+    for (uint32_t b = 0; b < f->block_count; ++b) {
+        const XrLirBlockData *source = &f->blocks[b];
+        if (!source->instruction_count) return false;
+        const XrLirInstructionView *term = &source->instructions[source->instruction_count - 1].view;
+        for (uint32_t e = 0; e < term->edge_count; ++e)
+            if (term->edges[e].target == block + 1 && ++incoming > 1) return false;
+    }
+    return incoming == 1;
+}
+
+/* Rebuilding passes copy call signatures first. Complete admission checks
+ * the closed body and proves that a fault immediately returns unchanged. */
+static bool lir_checked_append_body(const XrLirFunctionData *f) {
+    if (!f->defined || f->parameter_count != 1 || f->result != XR_LIR_U64 ||
+        !f->entry || !f->block_count || f->has_cleanups || f->cleanup_owner ||
+        f->error || f->consumed_parameter_count || f->closure.callable || f->generator) return false;
+    bool append = false;
+    for (uint32_t b = 0; b < f->block_count; ++b) {
+        const XrLirBlockData *block = &f->blocks[b];
+        if (!block->instruction_count || block->parameter_count) return false;
+        const XrLirInstructionView *term = &block->instructions[block->instruction_count - 1].view;
+        for (uint32_t i = 0; i < block->instruction_count; ++i) {
+            const XrLirInstructionView *v = &block->instructions[i].view;
+            switch (v->op) {
+            case XR_LIR_CLASS_FIELD: case XR_LIR_CLASS_SCALAR_WRITE:
+                if (!v->operand_count || v->operands[0] != f->parameters[0] ||
+                    (v->op == XR_LIR_CLASS_FIELD ? v->type != XR_LIR_I64 :
+                     v->operand_count != 2 || f->values[v->operands[1] - 1].type != XR_LIR_I64)) return false;
+                break;
+            case XR_LIR_CONST:
+                if (v->type != XR_LIR_I64 && (v->type != XR_LIR_U64 || v->bits)) return false;
+                break;
+            case XR_LIR_ICMP:
+                if (v->predicate != XR_LIR_EQ) return false;
+                break;
+            case XR_LIR_BR: case XR_LIR_CONDBR:
+                break;
+            case XR_LIR_RET: {
+                if (v->operand_count != 1) return false;
+                if (lir_append_zero(f, v->operands[0])) break;
+                const XrLirInstructionView *origin = lir_append_definition(f, v->operands[0]);
+                if (!origin || origin->op != XR_LIR_CLASS_ARRAY_PUSH_STATUS) return false;
+                uint32_t from = f->values[origin->result - 1].block;
+                if (!from || from > f->block_count || !f->blocks[from - 1].instruction_count) return false;
+                const XrLirBlockData *guard = &f->blocks[from - 1];
+                const XrLirInstructionView *split = &guard->instructions[guard->instruction_count - 1].view;
+                if (split->op != XR_LIR_CONDBR || split->edge_count != 2 || split->edges[1].target != b + 1)
+                    return false;
+                break;
+            }
+            case XR_LIR_CLASS_ARRAY_PUSH_STATUS: {
+                if (term->op != XR_LIR_CONDBR || term->operand_count != 1 || term->edge_count != 2 ||
+                    !term->edges[1].target || term->edges[1].target > f->block_count) return false;
+                const XrLirInstructionView *test = lir_append_definition(f, term->operands[0]);
+                if (!test || test->op != XR_LIR_ICMP || test->operand_count != 2 ||
+                    test->operands[0] != v->result || !lir_append_zero(f, test->operands[1]) ||
+                    !lir_append_failure_return(f, term->edges[1].target - 1, v->result)) return false;
+                for (uint32_t n = i + 1; n + 1 < block->instruction_count; ++n) {
+                    const XrLirInstructionView *after = &block->instructions[n].view;
+                    if (after != test && after->op != XR_LIR_CONST) return false;
+                }
+                append = true;
+                break;
+            }
+            default: return false;
+            }
+        }
+    }
+    return append;
 }
 
 static bool lir_directory_string_result(const XrLirModule *m, XrLirType type) {

@@ -982,6 +982,96 @@ static bool rbc_checked_receivers(const XrRbcModule *module,const XrRbcFunction 
     return true;
 }
 
+static size_t rbc_append_jump(const XrRbcFunction *f, size_t pc) {
+    uint32_t word = f->code[pc], offset = word >> 8;
+    return xr_rbc_word_op(word) == XR_RBC_JMP && offset <= XR_RBC_JUMP_MAX &&
+        offset < f->code_count - pc - 1 ? pc + 1 + offset : f->code_count;
+}
+
+static const XrRbcValueAccess *rbc_append_access(const XrRbcFunction *f, const XrRbcValueCode *code, size_t pc) {
+    uint32_t word = f->code[pc];
+    XrRbcOp op = xr_rbc_word_op(word);
+    return (op == XR_RBC_VALUE_ACCESS || op == XR_RBC_OWNER_RETURN) && (word >> 16) < code->access_count ?
+        &code->accesses[word >> 16] : NULL;
+}
+
+static bool rbc_append_failure_edge(const XrRbcFunction *f, const XrRbcValueCode *code,
+    size_t pc, XrRbcValueAccess push, size_t *failure) {
+    if (f->code_count - pc < 6 || !rbc_value_scalar(code, f, push.result, XR_RBC_BITS) ||
+        !f->source_ids[pc]) return false;
+    uint32_t zero_word = xr_rbc_word_base(f->code[pc + 1]);
+    uint32_t zero = (zero_word >> 8) & 255u, status = code->locations[push.result].index;
+    uint32_t test = xr_rbc_word_base(f->code[pc + 2]);
+    if (zero == status || zero >= f->register_count || zero_word != (XR_RBC_LOADI | (zero << 8)) ||
+        test != (XR_RBC_EQ | (status << 8) | (zero << 16))) return false;
+    size_t success = rbc_append_jump(f, pc + 3);
+    *failure = rbc_append_jump(f, pc + 4);
+    if (success <= pc + 4 || success == f->code_count || *failure == f->code_count || success == *failure) return false;
+    const XrRbcValueAccess *ret = rbc_append_access(f, code, *failure);
+    if (!ret || ret->operation != XR_RBC_VALUE_RETURN || ret->source != push.result) return false;
+    /* A normal path cannot enter the guard after the append or enter its
+     * propagated failure through another jump or fallthrough. */
+    XrRbcOp previous = xr_rbc_word_op(f->code[*failure - 1]);
+    const XrRbcValueAccess *before = rbc_append_access(f, code, *failure - 1);
+    if (previous != XR_RBC_JMP && (!before || before->operation != XR_RBC_VALUE_RETURN)) return false;
+    for (size_t n = 0; n < *failure; ++n) {
+        size_t target = rbc_append_jump(f, n);
+        if ((target > pc && target <= pc + 4) || (target == *failure && n != pc + 4)) return false;
+    }
+    return true;
+}
+
+/* The sealed worker may branch on scalars and write only its borrowed
+ * Class. A failure leaf cannot return across a second mutation. */
+static bool rbc_checked_append_body(const XrRbcFunction *f, const XrRbcValueCode *code) {
+    bool append = false;
+    for (size_t pc = 0; pc < f->code_count; ++pc) {
+        const XrRbcValueAccess *access = rbc_append_access(f, code, pc);
+        if (access) {
+            switch (access->operation) {
+            case XR_RBC_VALUE_CLASS_FIELD: case XR_RBC_VALUE_CLASS_SCALAR_WRITE:
+                if (access->source != code->parameters[0]) return false;
+                break;
+            case XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS: {
+                size_t failure;
+                if (access->source != code->parameters[0] || !rbc_append_failure_edge(f, code, pc, *access, &failure))
+                    return false;
+                append = true;
+                break;
+            }
+            case XR_RBC_VALUE_RETURN: {
+                if (!pc || !rbc_value_scalar(code, f, access->source, XR_RBC_BITS)) return false;
+                uint32_t reg = code->locations[access->source].index;
+                if (xr_rbc_word_base(f->code[pc - 1]) == (XR_RBC_LOADI | (reg << 8))) {
+                    for (size_t n = 0; n < pc; ++n)
+                        if (rbc_append_jump(f, n) == pc) return false;
+                    break;
+                }
+                bool returned_fault = false;
+                for (size_t n = 0; n + 4 < pc && !returned_fault; ++n) {
+                    const XrRbcValueAccess *origin = rbc_append_access(f, code, n);
+                    returned_fault = origin && origin->operation == XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS &&
+                        origin->result == access->source && rbc_append_jump(f, n + 4) == pc;
+                }
+                if (!returned_fault) return false;
+                break;
+            }
+            default: return false;
+            }
+        } else {
+            switch (xr_rbc_word_op(f->code[pc])) {
+            case XR_RBC_LOADI: case XR_RBC_LOADK: case XR_RBC_EQ: case XR_RBC_EQI:
+                break;
+            case XR_RBC_JMP:
+                if (rbc_append_jump(f, pc) == f->code_count) return false;
+                break;
+            default: return false;
+            }
+        }
+    }
+    return append;
+}
+
 static bool rbc_checked_array_home(const XrRbcModule *module, const XrRbcValueCode *code,
     const XrRbcFunction *function, XrRbcValueAccess access) {
     if (!rbc_value_array_access_valid(module,code,function,(XrRbcValueAccess){.operation=XR_RBC_VALUE_ARRAY,
@@ -1524,19 +1614,10 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             target->aggregate_size || target->environment_size || target->cell_count || target->spill_count ||
             target->aggregate_parameter_count || target->aggregate_result_type || target->generator ||
             target->callable || target->unit_result || target->result_kind != XR_RBC_BITS || body->string_binding_setup || body->directory_frame_source ||
-            target->code_count != 3 || !target->code || body->access_count != 3 || !body->accesses ||
-            !target->source_ids || target->source_id_count != target->code_count || !target->source_ids[1]) return false;
+            !target->code_count || !target->code || !body->access_count || !body->accesses ||
+            !target->source_ids || target->source_id_count != target->code_count) return false;
         const XrLirValueHome *formal = rbc_class_read_receiver(module, body, body->parameters[0]);
-        if (!formal || formal->type != receiver->type) return false;
-        for (uint32_t n = 0; n < 3; ++n) {
-            XrRbcOp op = xr_rbc_word_op(target->code[n]);
-            if ((n < 2 ? op != XR_RBC_VALUE_ACCESS : (op != XR_RBC_VALUE_ACCESS && op != XR_RBC_OWNER_RETURN)) ||
-                target->code[n] >> 16 != n) return false;
-        }
-        const XrRbcValueAccess *read = &body->accesses[0], *push = &body->accesses[1], *ret = &body->accesses[2];
-        return read->operation == XR_RBC_VALUE_CLASS_FIELD && read->source == body->parameters[0] &&
-            push->operation == XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS && push->source == body->parameters[0] &&
-            push->other == read->result && ret->operation == XR_RBC_VALUE_RETURN && ret->source == push->result &&
+        return formal && formal->type == receiver->type && rbc_checked_append_body(target, body) &&
             rbc_checked_receivers(module, function, code, pc, (uint32_t)index, a);
     }
     case XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS: {

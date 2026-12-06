@@ -66,6 +66,35 @@ static bool lower_class_byte_repeat(LowerFunction *f, uint32_t b, uint32_t first
     return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &effect));
 }
 
+/* A private status body stops at the first failed append. Only the
+ * successful edge can execute the next source mutation or normal return. */
+static bool lower_managed_append_edit(LowerFunction *f, uint32_t b, XrLirInstruction append) {
+    Lower *c = f->owner;
+    if (!f->exits) {
+        f->exits = lower_alloc(c, f->source->block_count, sizeof(*f->exits));
+        if (!f->exits) return false;
+    }
+    XrLirBlock entry = f->blocks[b], success, failure;
+    XrLirValue operands[2], passed;
+    append.op = XR_LIR_CLASS_ARRAY_PUSH_STATUS;
+    append.type = XR_LIR_U64;
+    XrLirInstruction zero = {.op=XR_LIR_CONST,.type=XR_LIR_U64};
+    XrLirInstruction compare = {.op=XR_LIR_ICMP,.type=XR_LIR_I1,.predicate=XR_LIR_EQ,
+        .operands=operands,.operand_count=2};
+    if (!lower_build(c, xr_lir_emit_value(c->module, entry, &append, &operands[0])) ||
+        !lower_build(c, xr_lir_emit_value(c->module, entry, &zero, &operands[1])) ||
+        !lower_build(c, xr_lir_emit_value(c->module, entry, &compare, &passed)) ||
+        !lower_build(c, xr_lir_add_block(c->module, f->function, NULL, 0, &success)) ||
+        !lower_build(c, xr_lir_add_block(c->module, f->function, NULL, 0, &failure))) return false;
+    XrLirInstruction branch = {.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operands=&passed,.operand_count=1,
+        .edge_count=2,.edges={{.target=success},{.target=failure}}};
+    XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operands=operands,.operand_count=1};
+    if (!lower_build(c, xr_lir_set_terminator(c->module, entry, &branch)) ||
+        !lower_build(c, xr_lir_set_terminator(c->module, failure, &ret))) return false;
+    f->blocks[b] = success;
+    return true;
+}
+
 static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t i, bool *handled) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
@@ -129,6 +158,8 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
     }
     XrLirInstruction lowered = {.op=operation,.type=read ? lower_type(c, field->type) : shift ? lower_type(c, op->type) : XR_LIR_UNIT,
         .operands=args,.operand_count=read || shift ? 1u : 2u,.bits=(uint64_t)field->immediate,.source=lower_source(c)};
+    if (f->managed_append && op->op == XR_XIR_ARRAY_PUSH)
+        return lower_managed_append_edit(f, b, lowered);
     if (checked) {
         if (child.id || f->local_tasks) return lower_unsupported(c, "guarded Class Array mutation with transient owners");
         lowered.op = shift ? XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 : XR_LIR_CHECKED_CLASS_ARRAY_PUSH;

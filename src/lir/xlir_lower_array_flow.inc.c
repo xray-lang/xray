@@ -37,6 +37,9 @@ static bool lower_array_place_consumer(XrXirOp op, uint32_t a) {
 }
 
 static bool lower_array_flow_inventory(LowerFunction *f) {
+    /* In a verified status body the only managed value is the caller's
+     * borrowed formal. It dominates both successors without an owning Cell. */
+    if (f->managed_append) return true;
     Lower *c = f->owner;
     const XrXirFunction *source = f->source;
     bool needed = c->arrays || c->string_appends || c->maps;

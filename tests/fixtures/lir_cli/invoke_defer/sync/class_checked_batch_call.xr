@@ -1,0 +1,53 @@
+class Lock {
+    private const _held: Atomic<bool>
+    init() { this._held = Atomic<bool>(false) }
+    acquire() { this._held.store(true, Ordering.Release) }
+    release() { this._held.store(false, Ordering.Release) }
+}
+
+final class Batch {
+    private const _lock: Lock
+    private _sum: i64
+    private _count: i64
+    private _ready: Array<i64>
+    private _readyCounts: Array<i64>
+
+    init(sum: i64, count: i64) {
+        this._lock = Lock()
+        this._sum = sum
+        this._count = count
+        this._ready = []
+        this._readyCounts = []
+    }
+
+    private flushLocked() {
+        if (this._count == 0) { return }
+        this._ready.push(this._sum)
+        this._readyCounts.push(this._count)
+        this._sum = 0
+        this._count = 0
+    }
+
+    flush() {
+        this._lock.acquire()
+        defer { this._lock.release() }
+        this.flushLocked()
+    }
+
+    ready() -> Array<i64> { return this._ready }
+    counts() -> Array<i64> { return this._readyCounts }
+    unflushed() -> i64 { return this._sum + this._count }
+}
+
+const batch = Batch(21, 2)
+const prior = batch.ready()
+batch.flush()
+batch.flush()
+const ready = batch.ready()
+const counts = batch.counts()
+print(len(prior))
+print(len(ready))
+print(ready[0])
+print(len(counts))
+print(counts[0])
+print(batch.unflushed())

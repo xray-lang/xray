@@ -68,6 +68,11 @@
     "stdout": "false\nfalse\n1\n8\n2\n",
     "stderr": ""
   },
+  "class_checked_batch_call": {
+    "exit": 0,
+    "stdout": "0\n1\n21\n1\n2\n0\n",
+    "stderr": ""
+  },
   "class_checked_direct_call": {
     "exit": 0,
     "stdout": "false\nfalse\n1\n8\n2\n8\n13\n",
