@@ -1185,7 +1185,15 @@ static void nested_matrix_keeps_exact_backing(XrtValueKind kind) {
     const double value = -0.0;
     const int64_t other = 0;
     const uint8_t bit = 1;
-    if (kind == XRT_VALUE_ARRAY_BOOL) {
+    if (kind == XRT_VALUE_ARRAY_STRING) {
+        XrtManagedHeader *text = NULL;
+        OK(xrt_string_backing_create(fixture.frame, 1, &fixture.types, "row", 3, 3));
+        OK(xrt_managed_slot_borrow(fixture.frame, 1, &text));
+        XrtStringBacking *items[] = {(XrtStringBacking *)text};
+        OK(xrt_array_backing_string_create(fixture.frame, 0, &fixture.types, items, 1, 1));
+        OK(xrt_managed_slot_drop(fixture.frame, 1));
+        OK(xrt_array_backing_i64_create(fixture.frame, 1, &fixture.types, &other, 1, 1));
+    } else if (kind == XRT_VALUE_ARRAY_BOOL) {
         OK(xrt_array_backing_bool_create(fixture.frame, 0, &fixture.types, &bit, 1, 1));
         OK(xrt_array_backing_u8_create(fixture.frame, 1, &fixture.types, &bit, 1, 1));
     } else {
@@ -1257,6 +1265,7 @@ int main(void) {
     json_scalar_image(); path_segment_array_image(); nested_array_aggregate_fields();
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_F64);
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_BOOL);
+    nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_STRING);
     bool_map_named_record_fields();
     puts("immutable ValuePlan and inline ownership kernel passed");
     return 0;

@@ -320,6 +320,7 @@ static bool array_inline_matrix_row_valid(XrtValueKind kind, const void *row) {
     switch (kind) {
     case XRT_VALUE_ARRAY_BOOL: return xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_BOOL);
     case XRT_VALUE_ARRAY_F64: return xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_F64);
+    case XRT_VALUE_ARRAY_STRING: return xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_STRING);
     default: return false;
     }
 }

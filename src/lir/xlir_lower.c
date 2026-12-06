@@ -793,7 +793,7 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     if (!nested) {
         XrXirType element = xr_xir_array_element(c->source->types, type);
         XrXirType leaf = xr_xir_array_element(c->source->types, element);
-        if (leaf == XR_XIR_F64 || leaf == XR_XIR_BOOL) nested = element;
+        if (leaf == XR_XIR_F64 || leaf == XR_XIR_BOOL || leaf == XR_XIR_STRING) nested = element;
     }
     if (nested) return lower_receive_nested_array(c, nested);
     XrXirType map_cell = xr_xir_cell_element(c->source->types, type);

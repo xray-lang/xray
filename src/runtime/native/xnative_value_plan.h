@@ -229,9 +229,9 @@ static inline bool xrt_value_plan_path_segment(const XrtValuePlanSpec *shape) {
     return xrt_value_path_segment_kinds(types[0].kind, types[1].kind);
 }
 
-/* Bool and F64 are admitted only as direct rows of a two-level Array. */
+/* Bool, F64 and String rows are admitted only in a two-level Array. */
 static inline bool xrt_value_kind_is_matrix_row(XrtValueKind kind) {
-    return kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64;
+    return kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING;
 }
 
 static inline bool xrt_value_plan_nested_array_element(const XrtValuePlanSpec *shape) {
