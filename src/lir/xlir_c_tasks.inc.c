@@ -384,11 +384,35 @@ static void c_task_use(LirC *c, uint32_t value, uint32_t epoch) {
     c->task_live[value].last = epoch;
 }
 
+/* The direct step borrows its first Class formal while on its caller's stack.
+ * The first pending edge retains that exact handle in the continuation. */
+static bool c_step_class_receiver(const LirC *c, uint32_t function) {
+    const XrLirModule *module = c->request->module;
+    const XrLirFunctionData *f = &module->functions[function - 1];
+    if (!f->parameter_count || f->closure.callable ||
+        (c->seen[function - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER)) ||
+        (c->callable_used && c->callable_used[function - 1])) return false;
+    XrLirType type = f->parameter_types[0];
+    if (!xr_lir_class_payload(module, type, NULL) || xr_lir_class_storage(module, type)) return false;
+    for (uint32_t n = 0; n < f->consumed_parameter_count; ++n)
+        if (!f->consumed_parameters[n]) return false;
+    return true;
+}
+
+static bool c_task_class_formal(const LirC *c, uint32_t value) {
+    const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
+    if (!f->parameter_count || f->parameters[0] != value || !c->homes ||
+        !c_step_class_receiver(c, c->function.id)) return false;
+    const XrLirValueHome *home = &c->homes->values[value];
+    return home->parameter == 1 && home->owner_count == 1 && home->first_owner == SIZE_MAX;
+}
+
 static bool c_task_managed_leaf(const LirC *c,uint32_t id) {
     const XrLirFunctionData *f=&c->request->module->functions[c->function.id-1];
     const XrLirValueData *value=&f->values[id-1];
     XrLirType type=value->type;
-    if (value->parameter && !value->block && xr_lir_task_key_argument(c->request->module,type)) return true;
+    if (value->parameter && !value->block &&
+        (xr_lir_task_key_argument(c->request->module,type) || c_task_class_formal(c, id))) return true;
     return type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_ERASED_ERROR || type == XR_LIR_PANIC_INFO ||
         xr_lir_channel_endpoint(type) || xr_lir_atomic_handle(type);
 }
@@ -412,7 +436,7 @@ static bool c_task_borrowed_parameter(LirC *c, uint32_t id) {
     uint32_t count = xr_lir_worker_arguments(f->parameter_count, f->parameter_types);
     if (!value->parameter || value->block) return false;
     if (xr_lir_channel_endpoint(value->type) || xr_lir_task_atomic_argument(value->type) ||
-        xr_lir_task_key_argument(c->request->module,value->type)) return true;
+        xr_lir_task_key_argument(c->request->module,value->type) || c_task_class_formal(c, id)) return true;
     if (value->type != XR_LIR_ARRAY && value->type != XR_LIR_STRING) return false;
     return c_step_typed_arguments(c,count,f->parameter_types) ||
         (value->type == XR_LIR_STRING && xr_lir_task_mixed_parameters(c->request->module, count,f->parameter_types));
@@ -513,6 +537,7 @@ static void c_task_frame(LirC *c) {
     if ((f->error && !(c->seen[c->function.id - 1] & LIR_C_TIMEOUT_ROOT_STEP) &&
             !xr_lir_fieldless_error(c->request->module, f->error, NULL)) ||
         (f->result != XR_LIR_UNIT && f->result != XR_LIR_I64 &&
+            !(f->result == XR_LIR_I1 && c_step_class_receiver(c, c->function.id)) &&
             f->result != XR_LIR_U64 && f->result != XR_LIR_STRING &&
             !(f->result == XR_LIR_ARRAY && (f->array_result == XR_LIR_I64 || f->array_result == XR_LIR_STRING)))) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation signature");

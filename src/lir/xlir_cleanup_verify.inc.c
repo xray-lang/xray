@@ -298,6 +298,16 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f,
     return !directory_closed;
 }
 
+static bool lir_class_bool_cleanup_chain(const XrLirModule *m, uint32_t owner, uint32_t frontier) {
+    uint32_t remaining = m->functions[owner - 1].block_count;
+    while (frontier) {
+        const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, frontier);
+        if (!remaining-- || !registration || !xr_lir_class_bool_cleanup(m, frontier, NULL)) return false;
+        frontier = registration->frontier;
+    }
+    return true;
+}
+
 static uint32_t lir_cleanup_frontier(const XrLirFunctionData *f, uint32_t target) {
     const XrLirCleanupBlock *block = f->blocks[target - 1].cleanup;
     return block ? block->frontier : 0;
@@ -921,6 +931,18 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             if (lir_cleanup_guard_raise(probe->op, scoped) != term->op || branch->op != XR_LIR_CONDBR ||
                 branch->edges[0].target != b + 1 || !lir_cleanup_same_source(&probe->source,&term->source))
                 return false;
+            if (probe->op == XR_LIR_SLEEP_GUARD || probe->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND) {
+                const XrLirEdgeView *fault = &branch->edges[0];
+                bool class_owner = false;
+                for (uint32_t a = 0; a < fault->argument_count; ++a) {
+                    XrLirType type = f->values[fault->arguments[a] - 1].type;
+                    if (!xr_lir_class_payload(m, type, NULL)) continue;
+                    if (class_owner || !f->parameter_count || f->parameter_types[0] != type ||
+                        lir_consumed_formal(f, f->parameters[0]) || !lir_class_bool_cleanup_chain(m, owner, from))
+                        return false;
+                    class_owner = true;
+                }
+            }
             if (term->op == XR_LIR_TASK_AWAIT_RAISE && term->operands[0] != probe->operands[0]) return false;
             if (scope_open_failure && term->operands[0] != probe->operands[0]) return false;
             if (scope_raise && (timer_drain != (probe->op == XR_LIR_SLEEP_GUARD) ||
@@ -977,15 +999,8 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             continue;
         }
         if (xr_lir_checked_managed(term->op)) {
-            if (term->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH) {
-                uint32_t current = from, remaining_blocks = f->block_count;
-                while (current) {
-                    const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, current);
-                    if (!remaining_blocks-- || !registration || !xr_lir_class_bool_cleanup(m, current, NULL))
-                        return false;
-                    current = registration->frontier;
-                }
-            }
+            if (term->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH && !lir_class_bool_cleanup_chain(m, owner, from))
+                return false;
             if (!from || remaining != from ||
                 !lir_cleanup_one_predecessor(g, term->edges[0].target - 1) ||
                 !lir_cleanup_one_predecessor(g, term->edges[1].target - 1) ||
