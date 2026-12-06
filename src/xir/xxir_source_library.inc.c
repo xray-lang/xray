@@ -757,15 +757,15 @@ static bool source_library_json_parse(SourceContext *ctx, const SourceLibraryMap
         return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON readers are outside the selected closure");
     XrXirJsonCodecSite mapped = {.caller=caller,.instruction=site->instruction,.integer_reader=integer_reader,
         .float_reader=float_reader,.bool_reader=bool_reader,.string_reader=string_reader};
-    for (uint32_t i = 0; i < XR_XIR_JSON_ARRAY_READER_COUNT; ++i) {
-        uint32_t reader = site->array_readers[i];
+    for (uint32_t i = 0; i < XR_XIR_JSON_SPECIAL_READER_COUNT; ++i) {
+        uint32_t reader = site->special_readers[i];
         if (!reader) continue;
         if (reader > map->function_count)
-            return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON array reader identity is invalid");
+            return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON specialized reader identity is invalid");
         uint32_t local = map->functions[reader - 1];
         if (local == UINT32_MAX)
-            return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON array reader is outside the selected closure");
-        mapped.array_readers[i] = local + 1;
+            return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON specialized reader is outside the selected closure");
+        mapped.special_readers[i] = local + 1;
     }
     unit->json_parse = mapped;
     unit->has_json_parse = true;

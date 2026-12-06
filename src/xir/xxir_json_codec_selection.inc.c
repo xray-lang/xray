@@ -65,11 +65,12 @@ static bool json_codec_reader(const XrXirModule *module, uint32_t function, uint
 static const struct {
     XrXirType element;
     const char *declaration;
-} json_array_readers[] = {
-#define XR_XIR_JSON_ARRAY_READER(name, element, declaration) \
-    [XR_XIR_JSON_ARRAY_READER_##name] = {element, declaration},
-    XR_XIR_JSON_ARRAY_READERS(XR_XIR_JSON_ARRAY_READER)
-#undef XR_XIR_JSON_ARRAY_READER
+    XrXirType (*element_of)(const XrXirTypes *, XrXirType);
+} json_special_readers[] = {
+#define XR_XIR_JSON_SPECIAL_READER(name, container, element, declaration) \
+    [XR_XIR_JSON_SPECIAL_READER_##name] = {element, declaration, xr_xir_##container##_element},
+    XR_XIR_JSON_SPECIAL_READERS(XR_XIR_JSON_SPECIAL_READER)
+#undef XR_XIR_JSON_SPECIAL_READER
 };
 
 XR_FUNC XrXirStatus xir_json_codec_site_signature(const XrXirModule *module,
@@ -108,13 +109,13 @@ XR_FUNC XrXirStatus xir_json_codec_site_signature(const XrXirModule *module,
         !json_codec_reader(module, site->string_reader, owner, XR_XIR_STRING,
             body->error_type, "jsonParseStringDocument"))
         return XR_XIR_BAD_TYPE;
-    for (uint32_t i = 0; i < XR_XIR_JSON_ARRAY_READER_COUNT; ++i) {
-        if (!site->array_readers[i]) continue;
-        uint32_t index = site->array_readers[i] - 1;
+    for (uint32_t i = 0; i < XR_XIR_JSON_SPECIAL_READER_COUNT; ++i) {
+        if (!site->special_readers[i]) continue;
+        uint32_t index = site->special_readers[i] - 1;
         if (index >= module->function_count) return XR_XIR_BAD_TYPE;
         XrXirType result = module->functions[index].result;
-        if (xr_xir_array_element(module->types, result) != json_array_readers[i].element ||
-            !json_codec_reader(module, index, owner, result, body->error_type, json_array_readers[i].declaration))
+        if (json_special_readers[i].element_of(module->types, result) != json_special_readers[i].element ||
+            !json_codec_reader(module, index, owner, result, body->error_type, json_special_readers[i].declaration))
             return XR_XIR_BAD_TYPE;
     }
     return XR_XIR_OK;
@@ -138,10 +139,10 @@ XR_FUNC XrXirStatus xir_json_codec_select_reader(const XrXirTypes *types, const 
         return XR_XIR_OK;
     default: break;
     }
-    const XrXirType element = xr_xir_array_element(types, result);
-    for (uint32_t i = 0; i < XR_XIR_JSON_ARRAY_READER_COUNT; ++i) {
-        if (!site->array_readers[i] || element != json_array_readers[i].element) continue;
-        *selected = site->array_readers[i] - 1;
+    for (uint32_t i = 0; i < XR_XIR_JSON_SPECIAL_READER_COUNT; ++i) {
+        if (!site->special_readers[i] ||
+            json_special_readers[i].element_of(types, result) != json_special_readers[i].element) continue;
+        *selected = site->special_readers[i] - 1;
         return XR_XIR_OK;
     }
     return XR_XIR_UNSUPPORTED;

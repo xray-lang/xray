@@ -15,23 +15,27 @@
 
 /* The declarations are optional for packets produced before these readers
  * existed. Their exact identity and closed signatures are authenticated. */
-#define XR_XIR_JSON_ARRAY_READERS(X) \
-    X(STRING, XR_XIR_STRING, "jsonParseStringArrayDocument") \
-    X(I64, XR_XIR_I64, "jsonParseIntegerArrayDocument") \
-    X(F64, XR_XIR_F64, "jsonParseFloatArrayDocument")
+#define XR_XIR_JSON_SPECIAL_READERS(X) \
+    X(STRING_ARRAY, array, XR_XIR_STRING, "jsonParseStringArrayDocument") \
+    X(I64_ARRAY, array, XR_XIR_I64, "jsonParseIntegerArrayDocument") \
+    X(F64_ARRAY, array, XR_XIR_F64, "jsonParseFloatArrayDocument") \
+    X(I64_NULLABLE, nullable, XR_XIR_I64, "jsonParseNullableIntegerDocument") \
+    X(STRING_NULLABLE, nullable, XR_XIR_STRING, "jsonParseNullableStringDocument") \
+    X(BOOL_NULLABLE, nullable, XR_XIR_BOOL, "jsonParseNullableBoolDocument") \
+    X(F64_NULLABLE, nullable, XR_XIR_F64, "jsonParseNullableFloatDocument")
 
 enum {
-#define XR_XIR_JSON_ARRAY_READER(name, element, declaration) XR_XIR_JSON_ARRAY_READER_##name,
-    XR_XIR_JSON_ARRAY_READERS(XR_XIR_JSON_ARRAY_READER)
-#undef XR_XIR_JSON_ARRAY_READER
-    XR_XIR_JSON_ARRAY_READER_COUNT
+#define XR_XIR_JSON_SPECIAL_READER(name, container, element, declaration) XR_XIR_JSON_SPECIAL_READER_##name,
+    XR_XIR_JSON_SPECIAL_READERS(XR_XIR_JSON_SPECIAL_READER)
+#undef XR_XIR_JSON_SPECIAL_READER
+    XR_XIR_JSON_SPECIAL_READER_COUNT
 };
 
 /* Ordinals refer to the owning Checked module before specialization. */
 typedef struct XrXirJsonCodecSite {
     uint32_t caller, instruction;
     uint32_t integer_reader, float_reader, bool_reader, string_reader;
-    uint32_t array_readers[XR_XIR_JSON_ARRAY_READER_COUNT]; /* One-based, zero when absent. */
+    uint32_t special_readers[XR_XIR_JSON_SPECIAL_READER_COUNT]; /* One-based, zero when absent. */
 } XrXirJsonCodecSite;
 
 /* The producer records the site before publishing its construction owner. */

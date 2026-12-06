@@ -684,14 +684,21 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
         row.native_callable=checked_u32(c,row.native_callable);
         if (c->reading) borrowed[i]=row;
     }
-    /* Preserve the scalar-only and string-array packet layouts. Numeric
-     * array packets carry all three optional ordinals in canonical order. */
-    const uint32_t *arrays = owner->json_parse.array_readers;
-    uint32_t parse = checked_u32(c, c->reading || !owner->has_json_parse ? 0 :
-        arrays[XR_XIR_JSON_ARRAY_READER_I64] || arrays[XR_XIR_JSON_ARRAY_READER_F64] ? 3 :
-        arrays[XR_XIR_JSON_ARRAY_READER_STRING] ? 2 : 1);
+    /* Tags 1 to 3 retain their scalar and array packet layouts. Tag 4
+     * appends nullable reader ordinals in declaration order. */
+    uint32_t parse = 0;
+    if (!c->reading && owner->has_json_parse) {
+        const uint32_t *readers = owner->json_parse.special_readers;
+        if (readers[XR_XIR_JSON_SPECIAL_READER_I64_NULLABLE] || readers[XR_XIR_JSON_SPECIAL_READER_STRING_NULLABLE] ||
+            readers[XR_XIR_JSON_SPECIAL_READER_BOOL_NULLABLE] || readers[XR_XIR_JSON_SPECIAL_READER_F64_NULLABLE])
+            parse = 4;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_I64_ARRAY] || readers[XR_XIR_JSON_SPECIAL_READER_F64_ARRAY])
+            parse = 3;
+        else parse = readers[XR_XIR_JSON_SPECIAL_READER_STRING_ARRAY] ? 2 : 1;
+    }
+    parse = checked_u32(c, parse);
     if (c->status != XR_XIR_OK) return;
-    if (parse > 3) { c->status = XR_XIR_BAD_STRUCTURE; return; }
+    if (parse > 4) { c->status = XR_XIR_BAD_STRUCTURE; return; }
     if (parse) {
         XrXirJsonCodecSite site = c->reading ? (XrXirJsonCodecSite){0} : owner->json_parse;
         site.caller = checked_u32(c, site.caller);
@@ -701,16 +708,25 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
         site.bool_reader = checked_u32(c, site.bool_reader);
         site.string_reader = checked_u32(c, site.string_reader);
         if (parse >= 2) {
-            uint32_t *string = &site.array_readers[XR_XIR_JSON_ARRAY_READER_STRING];
+            uint32_t *string = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_STRING_ARRAY];
             *string = checked_u32(c, *string);
             if (parse == 2 && !*string) c->status = XR_XIR_BAD_STRUCTURE;
         }
-        if (parse == 3) {
-            uint32_t *integer = &site.array_readers[XR_XIR_JSON_ARRAY_READER_I64];
-            uint32_t *floating = &site.array_readers[XR_XIR_JSON_ARRAY_READER_F64];
+        if (parse >= 3) {
+            uint32_t *integer = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_I64_ARRAY];
+            uint32_t *floating = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_F64_ARRAY];
             *integer = checked_u32(c, *integer);
             *floating = checked_u32(c, *floating);
-            if (!*integer && !*floating) c->status = XR_XIR_BAD_STRUCTURE;
+            if (parse == 3 && !*integer && !*floating) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse == 4) {
+            bool nullable = false;
+            for (uint32_t i = XR_XIR_JSON_SPECIAL_READER_I64_NULLABLE; i <= XR_XIR_JSON_SPECIAL_READER_F64_NULLABLE; ++i) {
+                uint32_t *reader = &site.special_readers[i];
+                *reader = checked_u32(c, *reader);
+                nullable |= *reader != 0;
+            }
+            if (!nullable) c->status = XR_XIR_BAD_STRUCTURE;
         }
         if (c->reading && c->status == XR_XIR_OK) {
             owner->json_parse = site;

@@ -85,6 +85,35 @@ export fn jsonParseStringDocument(text: string) throws(JSON.ParseError) -> strin
     return decoded!
 }
 
+// Probe only the null token. Each non-null document is parsed by its typed reader.
+fn jsonIsNullDocument(text: string) -> bool {
+    const bytes = text.copyBytes()
+    const start = jsonWhitespaceEnd(bytes, 0)
+    if (start >= len(bytes) || bytes[start] != 110) { return false }
+    const end = jsonScalarEnd(bytes, start)
+    return end > start && jsonWhitespaceEnd(bytes, end) == len(bytes)
+}
+
+export fn jsonParseNullableIntegerDocument(text: string) throws(JSON.ParseError) -> i64? {
+    if (jsonIsNullDocument(text)) { return null }
+    return try jsonParseIntegerDocument(text)
+}
+
+export fn jsonParseNullableStringDocument(text: string) throws(JSON.ParseError) -> string? {
+    if (jsonIsNullDocument(text)) { return null }
+    return try jsonParseStringDocument(text)
+}
+
+export fn jsonParseNullableBoolDocument(text: string) throws(JSON.ParseError) -> bool? {
+    if (jsonIsNullDocument(text)) { return null }
+    return try jsonParseBoolDocument(text)
+}
+
+export fn jsonParseNullableFloatDocument(text: string) throws(JSON.ParseError) -> f64? {
+    if (jsonIsNullDocument(text)) { return null }
+    return try jsonParseFloatDocument(text)
+}
+
 fn jsonArrayToken(bytes: Array<u8>, start: i64, end: i64) -> string {
     return try! string.fromUtf8(bytes[start:end])
 }

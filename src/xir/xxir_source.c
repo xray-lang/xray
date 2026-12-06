@@ -4040,10 +4040,10 @@ static bool source_json_parse_readers(SourceContext *ctx) {
     SourceName *floating = find_name(ctx, ctx->names[owner], "jsonParseFloatDocument");
     SourceName *boolean = find_name(ctx, ctx->names[owner], "jsonParseBoolDocument");
     SourceName *string_reader = find_name(ctx, ctx->names[owner], "jsonParseStringDocument");
-    static const char *const array_readers[] = {
-#define XR_XIR_JSON_ARRAY_READER(name, element, declaration) [XR_XIR_JSON_ARRAY_READER_##name] = declaration,
-        XR_XIR_JSON_ARRAY_READERS(XR_XIR_JSON_ARRAY_READER)
-#undef XR_XIR_JSON_ARRAY_READER
+    static const char *const special_readers[] = {
+#define XR_XIR_JSON_SPECIAL_READER(name, container, element, declaration) [XR_XIR_JSON_SPECIAL_READER_##name] = declaration,
+        XR_XIR_JSON_SPECIAL_READERS(XR_XIR_JSON_SPECIAL_READER)
+#undef XR_XIR_JSON_SPECIAL_READER
     };
     if (!wrapper || wrapper->kind != SOURCE_FUNCTION || !source_declaration_exported(ctx, wrapper) ||
         !integer || integer->kind != SOURCE_FUNCTION || !source_declaration_exported(ctx, integer) ||
@@ -4067,12 +4067,12 @@ static bool source_json_parse_readers(SourceContext *ctx) {
     ctx->json_parse = (XrXirJsonCodecSite){.caller=wrapper->index,.instruction=UINT32_MAX,
         .integer_reader=integer->index,.float_reader=floating->index,.bool_reader=boolean->index,
         .string_reader=string_reader->index};
-    for (uint32_t i = 0; i < XR_XIR_JSON_ARRAY_READER_COUNT; ++i) {
-        SourceName *array = find_name(ctx, ctx->names[owner], array_readers[i]);
-        if (!array) continue;
-        if (array->kind != SOURCE_FUNCTION || !source_declaration_exported(ctx, array))
-            return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON.parse requires its declared array readers");
-        ctx->json_parse.array_readers[i] = array->index + 1;
+    for (uint32_t i = 0; i < XR_XIR_JSON_SPECIAL_READER_COUNT; ++i) {
+        SourceName *reader = find_name(ctx, ctx->names[owner], special_readers[i]);
+        if (!reader) continue;
+        if (reader->kind != SOURCE_FUNCTION || !source_declaration_exported(ctx, reader))
+            return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON.parse requires its declared specialized readers");
+        ctx->json_parse.special_readers[i] = reader->index + 1;
     }
     if (source_owned_checked(&ctx->graph->specs[owner])) {
         for (const SourceLibraryUnit *unit = ctx->library_units; unit; unit = unit->next) {
@@ -4082,8 +4082,8 @@ static bool source_json_parse_readers(SourceContext *ctx) {
                 unit->json_parse.float_reader == floating->index &&
                 unit->json_parse.bool_reader == boolean->index &&
                 unit->json_parse.string_reader == string_reader->index &&
-                !memcmp(unit->json_parse.array_readers, ctx->json_parse.array_readers,
-                    sizeof(ctx->json_parse.array_readers))) return true;
+                !memcmp(unit->json_parse.special_readers, ctx->json_parse.special_readers,
+                    sizeof(ctx->json_parse.special_readers))) return true;
         }
         return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "checked JSON scalar reader has no verified selection");
     }
