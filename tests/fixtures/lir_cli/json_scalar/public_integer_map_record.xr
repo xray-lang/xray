@@ -1,0 +1,21 @@
+struct Counts {
+    values: Map<string, i64>
+}
+struct Report {
+    results: Counts
+}
+fn verify() {
+    const parts = JSON.parseWithRest<Report>(
+        "{\"locale\":\"雪\",\"results\":{\"ignored\":true,\"values\":{\"\\u007a\":42,\"a\":-5}}}",
+        nestedUnknownFields: JSON.UnknownFields.Ignore
+    )
+    const numbers = parts.value.results.values
+    print(numbers.keys()[0])
+    print(numbers["z"]!)
+    print(numbers["a"]!)
+    print(JSON.decode<string>(parts.rest["locale"]!)!)
+    print(len(parts.rest))
+    const empty = JSON.parseWithRest<Counts>("{\"values\":{}}")
+    print(len(empty.value.values))
+}
+verify()

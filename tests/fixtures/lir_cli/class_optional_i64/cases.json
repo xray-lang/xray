@@ -16,6 +16,8 @@
     "source_error": ":6:25: error: expression cannot satisfy its declared type"
   },
   "ordinary_record": {
-    "lowering_error": ":5:11: record field has no canonical physical carrier is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "5\n",
+    "stderr": ""
   }
 }

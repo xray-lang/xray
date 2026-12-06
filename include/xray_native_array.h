@@ -18,20 +18,24 @@
 
 typedef enum XrtBackingArrayKind {
     XRT_BACKING_ARRAY_I64, XRT_BACKING_ARRAY_STRING,
-    XRT_BACKING_ARRAY_U8, XRT_BACKING_ARRAY_U64, XRT_BACKING_ARRAY_F64, XRT_BACKING_ARRAY_COUNT
+    XRT_BACKING_ARRAY_U8, XRT_BACKING_ARRAY_U64, XRT_BACKING_ARRAY_F64,
+    XRT_BACKING_ARRAY_BOOL, XRT_BACKING_ARRAY_COUNT
 } XrtBackingArrayKind;
 
 static inline XrtBackingArrayKind xrt_backing_array_kind_from_value(XrtValueKind kind) {
     if (kind == XRT_VALUE_ARRAY_F64) return XRT_BACKING_ARRAY_F64;
+    if (kind == XRT_VALUE_ARRAY_BOOL) return XRT_BACKING_ARRAY_BOOL;
     return xrt_value_kind_is_scalar_array(kind) ? (XrtBackingArrayKind)(kind - XRT_VALUE_ARRAY_I64) :
         XRT_BACKING_ARRAY_COUNT;
 }
 static inline XrtValueKind xrt_backing_array_value_kind(XrtBackingArrayKind kind) {
     if (kind == XRT_BACKING_ARRAY_F64) return XRT_VALUE_ARRAY_F64;
+    if (kind == XRT_BACKING_ARRAY_BOOL) return XRT_VALUE_ARRAY_BOOL;
     return (unsigned)kind < XRT_BACKING_ARRAY_COUNT ? (XrtValueKind)(XRT_VALUE_ARRAY_I64 + kind) : XRT_VALUE_UNIT;
 }
 typedef struct XrtArrayItem {
     XrtBackingArrayKind kind;
+    /* Bool and u8 share the byte lane. Only 0 and 1 are Bool values. */
     union { int64_t i64; XrtStringBacking *string; uint8_t u8; uint64_t u64; double f64; } value;
 } XrtArrayItem;
 typedef enum XrtArrayUpdateKind {
@@ -90,6 +94,7 @@ extern "C" {
 /* These receivers consume compiler-admitted live borrows of the exact kind.
  * They neither validate arbitrary C pointers nor grant mutation authority.
  * Input values have their exact scalar array type, or XrtStringBacking *const[].
+ * Bool inputs are canonical uint8_t values.
  * Sources and RHS borrows remain live until return. Construction destinations
  * are true-empty stable frame slots owned by the active execution. Failures
  * leave the kernel guard before entering the execution's nonlocal recovery. */
@@ -110,6 +115,13 @@ XRAY_API XrtManagedStatus xrt_native_array_inline_empty_checked(XrtManagedFrame 
 /* Append through a verified local binding in the active execution frame. */
 XRAY_API void xrt_native_array_inline_class_append(XrtPlace, size_t temporary,
     const XrtValueImage *, uint32_t type, XrtManagedHeader *item, uint32_t source_id);
+XRAY_API void xrt_native_array_inline_aggregate_append(XrtPlace, size_t temporary,
+    const XrtValueImage *, uint32_t type, const void *row, uint32_t source_id);
+XRAY_API void xrt_native_array_json_append(XrtPlace, size_t temporary,
+    const XrtValueImage *, uint32_t type, const void *row, uint32_t source_id);
+/* Replace one checked index through the same local binding transaction. */
+XRAY_API void xrt_native_array_json_set(XrtPlace, size_t temporary,
+    const XrtValueImage *, uint32_t type, int64_t index, const void *row, uint32_t source_id);
 XRAY_API const void *xrt_native_array_inline_at(const XrtManagedHeader *, const XrtValueImage *,
     uint32_t type, int64_t index, uint32_t source_id);
 XRAY_API void xrt_native_array_repeat(XrtManagedFrame *, size_t slot,

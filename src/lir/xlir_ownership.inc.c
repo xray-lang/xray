@@ -40,12 +40,14 @@ static const XrLirTypeData *lir_plan_constructed_type(const XrLirModule *m, XrLi
 static bool lir_plan_constructed_value(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *value = lir_plan_constructed_type(m, type);
     return value && (value->shape.kind == XR_LIR_TYPE_RECORD || value->shape.kind == XR_LIR_TYPE_TUPLE ||
-        value->shape.kind == XR_LIR_TYPE_NULLABLE || value->shape.kind == XR_LIR_TYPE_CLASS);
+        value->shape.kind == XR_LIR_TYPE_NULLABLE || value->shape.kind == XR_LIR_TYPE_CLASS ||
+        value->shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP || value->shape.kind == XR_LIR_TYPE_RECORD_MAP);
 }
 static uint32_t lir_plan_unmodeled(const XrLirModule *m, const XrLirOwnershipPlan *plan, XrLirType type) {
     switch (type) {
         case XR_LIR_I64_CELL: case XR_LIR_ARRAY_CELL:
-        case XR_LIR_MAP_STRING_I64_CELL: case XR_LIR_SET_I64_CELL: return XR_LIR_OWNERSHIP_UNMODELED_CELL;
+        case XR_LIR_MAP_STRING_I64_CELL: case XR_LIR_MAP_JSON_CELL:
+        case XR_LIR_SET_I64_CELL: return XR_LIR_OWNERSHIP_UNMODELED_CELL;
         case XR_LIR_STATE_REF: case XR_LIR_ARRAY_REF:
         case XR_LIR_MAP_STRING_I64_REF: case XR_LIR_SET_I64_REF: return XR_LIR_OWNERSHIP_UNMODELED_REFERENCE;
         case XR_LIR_STATE: return XR_LIR_OWNERSHIP_UNMODELED_STATE;
@@ -58,7 +60,7 @@ static uint32_t lir_plan_unmodeled(const XrLirModule *m, const XrLirOwnershipPla
             if (!value) return XR_LIR_OWNERSHIP_UNMODELED_CONSTRUCTED;
             if (value->shape.kind == XR_LIR_TYPE_CALLABLE)
                 return XR_LIR_OWNERSHIP_UNMODELED_CALLABLE;
-            if (value->shape.kind == XR_LIR_TYPE_CELL)
+            if (value->shape.kind == XR_LIR_TYPE_CELL || value->shape.kind == XR_LIR_TYPE_LOCAL_MAP_BINDING)
                 return XR_LIR_OWNERSHIP_UNMODELED_CELL;
             if (value->shape.kind == XR_LIR_TYPE_SLICE) return 0;
             return XR_LIR_OWNERSHIP_UNMODELED_CONSTRUCTED;
@@ -173,25 +175,25 @@ XR_FUNC void xr_lir_internal_block_live_owners(const XrLirModule *m, const XrLir
     }
 }
 
-static bool lir_plan_binding(XrLirOwnershipPlan *plan, const XrLirFunctionData *f,
+static bool lir_plan_binding(XrLirOwnershipPlan *plan, const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *v, uint32_t function, uint32_t block, uint32_t instruction) {
     XrLirOwnershipFact fact = {.function=function,.block=block,.instruction=instruction};
     switch (v->op) {
     case XR_LIR_CELL_NEW:
-        if (!lir_cfg_cell(v->type) && v->type != XR_LIR_STRING_CELL) return true;
+        if (!lir_cfg_cell(m, v->type) && v->type != XR_LIR_STRING_CELL) return true;
         fact.kind=XR_LIR_OWNERSHIP_BINDING_NEW; fact.value=v->result; fact.target_value=v->operands[0]; break;
     case XR_LIR_ARRAY_CELL_DROP: case XR_LIR_MAP_CELL_DROP: case XR_LIR_STRING_CELL_DROP: case XR_LIR_SET_CELL_DROP:
         fact.kind=XR_LIR_OWNERSHIP_BINDING_RELEASE; fact.value=v->operands[0]; break;
     case XR_LIR_ARRAY_BORROW: case XR_LIR_MAP_BORROW: case XR_LIR_SET_BORROW:
         fact.kind=XR_LIR_OWNERSHIP_BINDING_BORROW; fact.value=v->result; fact.target_value=v->operands[0]; break;
     case XR_LIR_CELL_READ:
-        if (!lir_cfg_cell(f->values[v->operands[0] - 1].type) &&
+        if (!lir_cfg_cell(m, f->values[v->operands[0] - 1].type) &&
             f->values[v->operands[0] - 1].type != XR_LIR_STRING_CELL) return true;
         fact.kind=XR_LIR_OWNERSHIP_BINDING_READ; fact.value=v->operands[0]; fact.target_value=v->result; break;
     case XR_LIR_ARRAY_REF_READ: case XR_LIR_MAP_REF_READ: case XR_LIR_SET_REF_READ:
         fact.kind=XR_LIR_OWNERSHIP_BINDING_READ; fact.value=v->operands[0]; fact.target_value=v->result; break;
     case XR_LIR_CELL_WRITE:
-        if (!lir_cfg_cell(f->values[v->operands[0] - 1].type) &&
+        if (!lir_cfg_cell(m, f->values[v->operands[0] - 1].type) &&
             f->values[v->operands[0] - 1].type != XR_LIR_STRING_CELL) return true;
         fact.kind=XR_LIR_OWNERSHIP_BINDING_WRITE; fact.value=v->operands[0]; fact.target_value=v->operands[1]; break;
     case XR_LIR_ARRAY_REF_WRITE: case XR_LIR_MAP_REF_WRITE: case XR_LIR_SET_REF_WRITE:
@@ -425,7 +427,7 @@ static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *pl
                 const XrLirInstructionView *v = &block->instructions[i].view;
                 if (!lir_plan_slice_boundary(plan,m,f,v,blocks,(XrLirOwnershipFact){.function=function,
                     .block=b + 1,.instruction=i + 1})) return XR_LIR_OUT_OF_MEMORY;
-                if (!lir_plan_binding(plan,f,v,function,b + 1,i + 1)) return XR_LIR_OUT_OF_MEMORY;
+                if (!lir_plan_binding(plan,m,f,v,function,b + 1,i + 1)) return XR_LIR_OUT_OF_MEMORY;
                 if (!lir_plan_payload_binding(plan,m,f,v,(XrLirOwnershipFact){.function=function,
                     .block=b + 1,.instruction=i + 1})) return XR_LIR_OUT_OF_MEMORY;
                 XrLirOwnershipFactKind transfer = lir_plan_transfer(m,f,v);
@@ -562,7 +564,8 @@ static XrLirStatus lir_plan_receive(const XrLirOwnershipRequest *request,
         XrLirTypeView view;
         if (xr_lir_type_view(m, request->types[i].type, &view) != XR_LIR_OK ||
             (view.kind != XR_LIR_TYPE_RECORD && view.kind != XR_LIR_TYPE_TUPLE && view.kind != XR_LIR_TYPE_NULLABLE &&
-                view.kind != XR_LIR_TYPE_CLASS && view.kind != XR_LIR_TYPE_SUM &&
+                view.kind != XR_LIR_TYPE_CLASS && view.kind != XR_LIR_TYPE_SUM && view.kind != XR_LIR_TYPE_JSON_SCALAR_MAP &&
+                view.kind != XR_LIR_TYPE_RECORD_MAP &&
                 !xr_lir_cell_value_type(m,request->types[i].type,NULL)) ||
             ((view.kind == XR_LIR_TYPE_CELL || view.kind == XR_LIR_TYPE_CLASS) && !request->types[i].has_owned) ||
             (i && request->types[i - 1].type >= request->types[i].type))

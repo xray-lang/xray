@@ -1,0 +1,21 @@
+@derive(JSON)
+class Switches {
+    const first: Map<string, bool>
+    const second: Map<string, bool>?
+
+    init(first: Map<string, bool>, second: Map<string, bool>?) {
+        print("constructor")
+        this.first = first
+        this.second = second
+    }
+}
+
+fn decode<T: JSON.Decodable>(text: string) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(text)
+}
+
+fn verify() {
+    const result = decode<Switches>("{\"first\":{\"early\":true},\"second\":{\"valid\":false,\"late\":0}}")
+    print(len(result.value.first))
+}
+verify()

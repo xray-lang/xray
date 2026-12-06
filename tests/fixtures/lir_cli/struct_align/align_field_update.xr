@@ -1,0 +1,29 @@
+struct Row align(64) {
+    label: string
+    count: i64
+}
+
+var current = Row{label: "old", count: 5}
+
+fn nextLabel() -> string {
+    current.count = 8
+    return "接続"
+}
+
+fn local(count: i64) {
+    var active = Row{label: "local", count: count}
+    const saved = active
+    if (count > 0) {
+        active.count += 2
+    }
+    active.label = "changed"
+    print("${active.label},${active.count}")
+    print("${saved.label},${saved.count}")
+}
+
+const before = current
+current.label = nextLabel()
+print("${current.label},${current.count}")
+print("${before.label},${before.count}")
+local(7)
+local(0)

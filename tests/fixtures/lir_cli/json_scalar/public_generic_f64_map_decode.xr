@@ -1,0 +1,29 @@
+import {anchor, decodeMap, findMap, objectMap, requireMap} from "./generic-forward"
+
+fn check() {
+    assertEqual(anchor(), 1)
+    const root = try! JSON.parseValue("{\"data\":{\"负\":-0.0,\"b\":3.125},\"wrong\":{\"first\":7.0,\"b\":3},\"nil\":null,\"empty\":{}}")
+    const obj = JSON.asObject(root)!
+    const decoded = decodeMap<Map<string, f64>>(obj["data"])!
+    print(decoded.keys()[0])
+    print(decoded["负"] == 0.0 && 1.0 / decoded["负"] < 0.0)
+    const present = objectMap<Map<string, f64>?>(JSON.asObject(obj["data"])!, JSON.UnknownFields.Ignore)!
+    print(present!["b"])
+    print(len(findMap<Map<string, f64>>(root, ["empty"])!))
+    assert(decodeMap<Map<string, f64>>(obj["wrong"]) == null)
+    assert(findMap<Map<string, f64>?>(root, ["absent"]) == null)
+    try {
+        requireMap<Map<string, f64>>(root, ["wrong"])
+        assert(false)
+    } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.TypeMismatch)
+    }
+
+    const asNull = findMap<Map<string, f64>?>(root, ["nil"])
+    assert(asNull != null)
+    print(asNull! == null)
+    const retained = try! requireMap<Map<string, f64>?>(root, ["data"])
+    print(retained!["b"])
+    print(decoded["b"])
+}
+check()

@@ -1,0 +1,45 @@
+class Base {
+    first: JSON.Value
+    init(first: JSON.Value) { this.first = first }
+}
+class Child extends Base {
+    label: string
+    last: JSON.Value
+    init(first: JSON.Value, label: string, last: JSON.Value) {
+        super(first)
+        this.label = label
+        this.last = last
+    }
+}
+
+fn update(value: Base, next: JSON.Value) {
+    value.first = next
+}
+
+fn tupleValue(id: i64) -> (JSON.Value, string) {
+    const text = string(id) + "雪"
+    const value: JSON.Value = text
+    return (value, text)
+}
+
+fn via(cb: fn(i64) -> (JSON.Value, string), id: i64) -> (JSON.Value, string) {
+    return cb(id)
+}
+
+fn observe() {
+    const mixed = via(tupleValue, 7)
+    const child = Child(mixed.0, mixed.1, JSON.value("水"))
+    const before = child.first
+    update(child, JSON.value(string(42) + "雨"))
+    print(before)
+    print(child.first)
+    print(child.label)
+    print(child.last)
+    print(mixed.0)
+    const other = via(tupleValue, 9)
+    const items: Array<(JSON.Value, string)> = [mixed, other]
+    print(items[0].1)
+    print(items[1].0)
+    print(items[1].1)
+}
+observe()

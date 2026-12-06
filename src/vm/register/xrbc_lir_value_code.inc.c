@@ -73,7 +73,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
         if (xr_lir_string_binding(c->input,(XrLirValue){c->input,c->function.id,v}) ||
             rbc_lir_captured_cell(c->input,rbc_lir_value_type(c,v)) || rbc_lir_slice_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_callable_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_inline_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_value_type(c,v) == XR_LIR_STRING || rbc_lir_value_type(c,v) == XR_LIR_ARRAY ||
             rbc_lir_value_type(c,v) == XR_LIR_ARRAY_CELL || rbc_lir_value_type(c,v) == XR_LIR_ARRAY_REF ||
-            xr_lir_atomic_handle(rbc_lir_value_type(c,v)) || xr_lir_iterator_handle(rbc_lir_value_type(c,v)) || xr_lir_channel_endpoint(rbc_lir_value_type(c,v)) || xr_lir_map_element(rbc_lir_value_type(c,v)) || rbc_lir_value_type(c,v) == XR_LIR_MAP_STRING_I64_CELL ||
+            xr_lir_atomic_handle(rbc_lir_value_type(c,v)) || xr_lir_iterator_handle(rbc_lir_value_type(c,v)) || xr_lir_channel_endpoint(rbc_lir_value_type(c,v)) || xr_lir_map_value_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_value_type(c,v) == XR_LIR_MAP_STRING_I64_CELL ||
             rbc_lir_value_type(c,v) == XR_LIR_MAP_STRING_I64_REF ||
             rbc_lir_value_type(c,v) == XR_LIR_SET_I64 || rbc_lir_value_type(c,v) == XR_LIR_SET_I64_CELL ||
             rbc_lir_value_type(c,v) == XR_LIR_SET_I64_REF || rbc_lir_value_type(c,v) == XR_LIR_I64_REF) return true;
@@ -223,10 +223,17 @@ static bool rbc_lir_value_invoke(RbcLirCompiler *c,const XrLirInstructionView *i
     xr_lir_block_view(c->input,(XrLirBlock){c->input,c->function.id,i->edges[1].target},&error);
     uint32_t origin=(uint32_t)c->value_code->access_count;
     bool forwards=i->edges[0].argument_count!=0;
-    XrRbcValueAccess access={.operation=XR_RBC_VALUE_INVOKE,.source=forwards,
-        .index=c->functions[i->callee-1]-1,.result=i->type!=XR_LIR_UNIT ? normal.parameters[0] : 0,
-        .other=error.parameters[0],.count=i->operand_count,
-        .window=c->register_count-rbc_lir_scalar_arguments(c->input,i)-1};
+    bool indirect = i->op == XR_LIR_INVOKE_INDIRECT;
+    XrRbcValueAccess access={.operation=indirect ? XR_RBC_VALUE_INVOKE_INDIRECT : XR_RBC_VALUE_INVOKE,
+        .source=forwards, .result=i->type!=XR_LIR_UNIT ? normal.parameters[0] : 0,
+        .other=error.parameters[0],.count=i->operand_count};
+    if (indirect) {
+        access.index = rbc_lir_callable_ordinal(c, rbc_lir_value_type(c, i->operands[0])) + 1;
+        access.window = c->register_count - 1;
+    } else {
+        access.index = c->functions[i->callee - 1] - 1;
+        access.window = c->register_count - rbc_lir_scalar_arguments(c->input, i) - 1;
+    }
     XrRbcValueAccess failed={.operation=XR_RBC_VALUE_INVOKE_ERROR,.index=origin,.result=access.other};
     XrRbcValueAccess returned={.operation=XR_RBC_VALUE_INVOKE_RESULT,.index=origin,.result=access.result};
     c->invoke_edges=true;
@@ -385,6 +392,11 @@ static bool rbc_lir_fixed_binding(RbcLirCompiler *c,uint32_t value) {
     return binding && image && binding->type && binding->type<=image->type_count &&
         (image->types[binding->type-1].kind==XRT_VALUE_STRING ||
          image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_I64 ||
+         (binding->kind==XR_LIR_HOME_BINDING_LOCAL &&
+          (image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_JSON_SCALAR ||
+           image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_RECORD ||
+           image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_BOOL ||
+           image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_F64)) ||
          image->types[binding->type-1].kind==XRT_VALUE_SET_I64);
 }
 static bool rbc_lir_array_local_metadata(RbcLirCompiler *c,XrRbcValueAccess *access,uint32_t receiver) {
@@ -392,10 +404,13 @@ static bool rbc_lir_array_local_metadata(RbcLirCompiler *c,XrRbcValueAccess *acc
     const XrtValueImage *image=xr_lir_value_image_view(c->literals->program->value_image);
     if (!binding || binding->kind!=XR_LIR_HOME_BINDING_LOCAL || !binding->type || !image ||
         binding->type>image->type_count) return true;
-    /* An owning Class or task element push names its local operation; a scalar Array
-     * update outside a held chain takes the ordinary binding update. */
-    XrtValueKind kind = image->types[binding->type - 1].kind;
-    if ((kind != XRT_VALUE_ARRAY_INLINE && !xrt_value_kind_is_task_array(kind)) || access->index != XR_LIR_ARRAY_OP_PUSH) return true;
+    /* Inline edits and task pushes name their actual local operation. */
+    const XrtValueImageType *type = &image->types[binding->type - 1];
+    bool push = access->index == XR_LIR_ARRAY_OP_PUSH &&
+        (type->kind == XRT_VALUE_ARRAY_INLINE || xrt_value_kind_is_task_array(type->kind));
+    bool set = access->index == XR_LIR_ARRAY_OP_SET && type->kind == XRT_VALUE_ARRAY_INLINE &&
+        type->element && xrt_value_image_json_scalar_shape(image, type->element - 1);
+    if (!push && !set) return true;
     while (c->array_local_cursor<c->homes->event_count) {
         size_t n=c->array_local_cursor++;
         const XrLirHomeEvent *event=&c->homes->events[n];
@@ -664,6 +679,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_CHANNEL_CLOSE: access.operation=XR_RBC_VALUE_CHANNEL_CLOSE; break;
     case XR_LIR_STRING_I64: access.operation = XR_RBC_VALUE_STRING_I64; break;
     case XR_LIR_STRING_F64: access.operation = XR_RBC_VALUE_STRING_F64; break;
+    case XR_LIR_STRING_RUNE: access.operation = XR_RBC_VALUE_STRING_RUNE; break;
     case XR_LIR_STRING_CONCAT: access.operation = XR_RBC_VALUE_STRING_CONCAT; break;
     case XR_LIR_STRING_REPLACE:
         access.operation = XR_RBC_VALUE_STRING_REPLACE;
@@ -887,7 +903,8 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
                 if (!access.other) return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"random byte fill lost its common operation");
             } else if (!map && !checked && !rbc_lir_array_local_metadata(c,&access,i->operands[0])) return false;
             if (map == XR_LIR_MAP_OP_SET || map == XR_LIR_MAP_OP_REMOVE) {
-                access.source = rbc_local_map_binding_slot(c->homes, i->operands[0]);
+                const XrtValueImage *image = xr_lir_value_image_view(c->literals->program->value_image);
+                access.source = rbc_local_map_binding_slot(image, c->homes, i->operands[0]);
                 if (access.source) access.other = rbc_local_borrow_operand(c->value_code, i->operands[1]);
             }
         } else if (map && xr_lir_map_reads_key(map) && i->operand_count == 2) {
@@ -1023,7 +1040,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
                 rbc_lir_slice_type(c->input,rbc_lir_value_type(c,i->operands[0]))))
             access.index=rbc_lir_callable_event(c,XR_LIR_OWNERSHIP_RETURN_TRANSFER,i->operands[0]);
         break;
-    case XR_LIR_INVOKE:
+    case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT:
         *handled=true;
         return rbc_lir_value_invoke(c,i);
     case XR_LIR_RETURN_ERROR:

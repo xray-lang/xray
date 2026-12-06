@@ -73,7 +73,6 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `JSON.Object` | 解析器内建 |
 | `JSON.ParseError` | 解析器内建 |
 | `JSON.Path` | 解析器内建 |
-| `JSON.PathSegment` | 解析器内建 |
 | `JSON.UnknownFields` | 解析器内建 |
 | `JSON.Value` | 解析器内建 |
 | `JSON.WithRest<T>` | 解析器内建 |
@@ -1230,7 +1229,6 @@ Generated from `stdlib/prelude/builtin_symbols.def`, this is the complete set of
 | `JSON.Object` | resolver built-in |
 | `JSON.ParseError` | resolver built-in |
 | `JSON.Path` | resolver built-in |
-| `JSON.PathSegment` | resolver built-in |
 | `JSON.UnknownFields` | resolver built-in |
 | `JSON.Value` | resolver built-in |
 | `JSON.WithRest<T>` | resolver built-in |

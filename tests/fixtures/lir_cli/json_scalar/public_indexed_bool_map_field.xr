@@ -1,0 +1,26 @@
+import {Packet, defaultsRun, read, readKnownPacket, readPacket} from "./generic-forward"
+
+fn verify() {
+    const first = readPacket("{\"first\":0,\"settings\":{\"flags\":{\"灯\":false,\"开\":true},\"unused\":[true]},\"label\":\"保留\",\"last\":null}", JSON.UnknownFields.Ignore)
+    print(first.value.settings.flags.keys()[0])
+    print(first.value.settings.flags["灯"])
+    print(first.value.settings.flags["开"])
+    print(first.value.settings.fallback["fallback"])
+    print(first.value.settings.overrides!["default"])
+    print(first.rest.keys()[0])
+    print(first.rest.keys()[1])
+    print(defaultsRun())
+
+    const second = read<Packet>("{\"settings\":{\"flags\":{},\"fallback\":{},\"overrides\":null},\"label\":\"现\"}")
+    print(len(second.value.settings.flags))
+    print(len(second.value.settings.fallback))
+    print(second.value.settings.overrides == null)
+    print(defaultsRun())
+
+    const third = readKnownPacket("{\"settings\":{\"flags\":{},\"overrides\":{\"received\":false}},\"label\":\"留\"}")
+    print(third.value.settings.overrides!["received"])
+    print(third.value.settings.fallback["fallback"])
+    print(first.value.label)
+    print(defaultsRun())
+}
+verify()

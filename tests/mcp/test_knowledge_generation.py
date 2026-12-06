@@ -256,6 +256,9 @@ def check_generated_stdlib_api_tables(root: Path) -> list[str]:
         '`net.dialEndpoint`',
         '`Coro.yield`',
         '`Process.spawn`',
+        '`JSON.parse` | `<T: JSON.Decodable>(text: string, unknown?: JSON.UnknownFields) throws(JSON.ParseError): T`',
+        '`JSON.parseWithRest` | `<T>(text: string, nestedUnknownFields?: JSON.UnknownFields): JSON.WithRest<T>`',
+        '`JSON.value` | `<T: JSON.Encodable>(value: T): JSON.Value`',
     ]
     return [f"generated stdlib API table missing {needle}" for needle in required if needle not in text]
 

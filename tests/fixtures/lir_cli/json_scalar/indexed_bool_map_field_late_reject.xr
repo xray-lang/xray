@@ -1,0 +1,17 @@
+fn defaultFlags() -> Map<string, bool>? {
+    print("default evaluated")
+    const flags: Map<string, bool> = {"default": true}
+    return flags
+}
+
+struct Settings {
+    overrides: Map<string, bool>? = defaultFlags()
+    flags: Map<string, bool>
+}
+struct Packet { settings: Settings }
+
+fn verify() {
+    const packet = JSON.parseWithRest<Packet>("{\"settings\":{\"flags\":{\"good\":true,\"late\":1e400}},\"outside\":true}")
+    print(packet.value.settings.flags["good"])
+}
+verify()

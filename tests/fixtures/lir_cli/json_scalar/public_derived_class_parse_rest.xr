@@ -1,0 +1,25 @@
+@derive(JSON)
+class Parcel {
+    title: string
+    id: i64
+    note: string?
+
+    init(note: string?, id: i64, title: string) {
+        print("constructor")
+        this.title = title + "!"
+        this.id = id + 1
+        this.note = note
+    }
+}
+
+fn verify() {
+    const parts = JSON.parseWithRest<Parcel>("{\"id\":4,\"title\":\"湖\",\"trace\":[true,null]}")
+    print(parts.value.title)
+    print(parts.value.id)
+    print(parts.value.note == null)
+    print(JSON.value(parts.rest))
+    const other: JSON.WithRest<Parcel> = JSON.parseWithRest("{\"title\":\"猫\",\"id\":1,\"note\":\"雪\",\"meta\":{}}")
+    print(other.value.note!)
+    print(JSON.value(other.rest))
+}
+verify()

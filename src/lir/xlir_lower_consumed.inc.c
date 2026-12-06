@@ -85,10 +85,12 @@ static bool lower_consumed_inventory(Lower *c) {
          * outcomes. A consuming twin would adopt that reference at entry. */
         for (uint32_t i = 0; i < body->instruction_count; ++i) {
             const XrXirInstruction *call = &body->instructions[i];
-            if (call->op != XR_XIR_INVOKE) continue;
-            for (uint32_t a = 0; a < call->args[1]; ++a)
-                if (lower_invoke_borrows_formal(c, body, call, a))
-                    c->consumed[f][body->operands[call->args[0] + a]] = LOWER_FORMAL_BORROWED;
+            if (call->op != XR_XIR_INVOKE && call->op != XR_XIR_INVOKE_INDIRECT) continue;
+            for (uint32_t a = 0; a < call->args[1]; ++a) {
+                uint32_t argument = body->operands[call->args[0] + a];
+                if (lower_invoke_borrows_formal(c, body, argument, xr_xir_operand_type(body, argument)))
+                    c->consumed[f][argument] = LOWER_FORMAL_BORROWED;
+            }
         }
     }
     for (bool changed = true; changed;) {

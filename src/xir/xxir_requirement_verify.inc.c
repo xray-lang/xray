@@ -71,6 +71,65 @@ static XrXirStatus instance_call_visibility(const XrXirModule *module,
     return XR_XIR_OK;
 }
 
+XR_FUNC XrXirStatus xir_json_record_call_authorized(const XrXirModule *module, uint32_t caller,
+    uint32_t instruction, uint32_t target, bool *authorized) {
+    *authorized = false;
+    if (!xir_effect_evidence_is_closed(module)) return XR_XIR_OK;
+    const XrXirProvenance *evidence = module->provenance;
+    if (!evidence->source || !evidence->origins || evidence->count != module->function_count ||
+        caller >= evidence->count || target >= evidence->count)
+        return XR_XIR_BAD_STRUCTURE;
+    const XrXirModule *source = &evidence->source->module;
+    if (!source->functions) return XR_XIR_BAD_STRUCTURE;
+    const XrXirOrigin *origin = &evidence->origins[caller];
+    if (origin->function >= source->function_count) return XR_XIR_BAD_STRUCTURE;
+    const XrXirFunction *original = &source->functions[origin->function];
+    if (!original->instructions || instruction >= original->instruction_count ||
+        !module->functions[caller].instructions || instruction >= module->functions[caller].instruction_count)
+        return XR_XIR_BAD_STRUCTURE;
+    const XrXirInstruction *selector = &original->instructions[instruction];
+    if (xr_xir_op_json_materialized_decode(selector->op) || selector->op == XR_XIR_JSON_PARSE_WITH_REST) {
+        const XrXirInstruction *call = &module->functions[caller].instructions[instruction];
+        const XrXirOrigin *callee = &evidence->origins[target];
+        bool rest = selector->op == XR_XIR_JSON_PARSE_WITH_REST;
+        XrXirType parameter = rest ? xir_json_with_rest_payload(source->types, selector->type) :
+            xr_xir_nullable_element(source->types, selector->type);
+        XrXirType payload = rest ? xir_json_with_rest_payload(module->types, call->type) :
+            xr_xir_nullable_element(module->types, call->type);
+        if (source->stage != XR_XIR_CHECKED || source->linkage_kind != XR_XIR_PROGRAM || !origin->arguments ||
+            parameter < XR_XIR_TYPE_PARAMETER_BASE || parameter >= XR_XIR_TYPE_PARAMETER_LIMIT ||
+            (uint32_t)parameter - XR_XIR_TYPE_PARAMETER_BASE >= origin->argument_count ||
+            payload != origin->arguments[parameter - XR_XIR_TYPE_PARAMETER_BASE] ||
+            call->op != XR_XIR_CALL || call->immediate != target || call->args[0] != selector->args[0] ||
+            selector->args[1] != 2 || call->args[1] != 2 || callee->argument_count) return XR_XIR_BAD_STRUCTURE;
+        uint32_t reader;
+        XrXirStatus status = rest ? xir_json_rest_dispatch(source, module->types, evidence->source->construction,
+            origin->function, call->type, &reader, NULL) : xir_json_materialized_dispatch(source, module->types,
+            evidence->source->construction, origin->function, selector->op, call->type, &reader, NULL);
+        if (status != XR_XIR_OK) return status;
+        if (callee->function != reader) return XR_XIR_BAD_STRUCTURE;
+        *authorized = true;
+        return XR_XIR_OK;
+    }
+    if (selector->op != XR_XIR_INVOKE_JSON_PARSE) return XR_XIR_OK;
+    if (selector->args[1] == 1) return XR_XIR_OK;
+    if (source->stage != XR_XIR_CHECKED || source->linkage_kind != XR_XIR_PROGRAM)
+        return XR_XIR_BAD_STRUCTURE;
+    if (!origin->arguments || origin->argument_count != 1) return XR_XIR_BAD_STRUCTURE;
+    uint32_t reader, arguments;
+    XrXirStatus status = xir_json_codec_dispatch(source, module->types, evidence->source->construction,
+        origin->function, instruction, origin->arguments[0], &reader, &arguments);
+    if (status != XR_XIR_OK || arguments != 2) return status;
+    const XrXirInstruction *call = &module->functions[caller].instructions[instruction];
+    const XrXirOrigin *callee = &evidence->origins[target];
+    if (call->op != XR_XIR_INVOKE || call->immediate != target || call->type != origin->arguments[0] ||
+        call->args[0] != selector->args[0] || call->args[1] != arguments ||
+        call->targets[0] != selector->targets[0] || call->targets[1] != selector->targets[1] ||
+        callee->function != reader || callee->argument_count) return XR_XIR_BAD_STRUCTURE;
+    *authorized = true;
+    return XR_XIR_OK;
+}
+
 static bool requirement_origin(const XrXirModule *module, uint32_t function, uint32_t instruction) {
     const XrXirProvenance *p = module->provenance;
     if (!xir_effect_evidence_is_closed(module) || !p->source || !p->origins || p->count != module->function_count || function >= p->count)

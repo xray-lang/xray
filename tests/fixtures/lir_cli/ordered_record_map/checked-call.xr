@@ -1,0 +1,30 @@
+enum Fault { Missing }
+struct Entry { title: string; count: i64 }
+
+fn echo(rows: Map<string, Entry>, fail: bool) throws(Fault) -> Map<string, Entry> {
+    if (fail) { throw Fault.Missing }
+    return rows
+}
+fn same<T>(rows: T) -> T { return rows }
+
+fn run(text: string) {
+    const rows: Map<string, Entry> = {"first": Entry{title: text + "苗", count: 14}}
+    try {
+        const result = echo(rows, true)
+        print(result["first"].count)
+    } catch (err: Fault) {
+        print(err == Fault.Missing)
+        print(rows["first"].count)
+    }
+    const result = try! echo(rows, false)
+    print(result["first"].title)
+    var updated = same<Map<string, Entry>>(result)
+    updated.set("first", Entry{title: "新" + "苗", count: 27})
+    updated.set("last", Entry{title: "尾", count: 5})
+    print(rows["first"].title)
+    print(updated["first"].title)
+    const keys = updated.keys()
+    print(keys[0])
+    print(keys[1])
+}
+run("禾")

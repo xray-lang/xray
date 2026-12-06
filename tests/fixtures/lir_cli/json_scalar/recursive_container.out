@@ -1,0 +1,11 @@
+object
+雪
+7
+false
+木
+true
+true
+{"list": ["雪", 7, {"tail": false}], "owner": "木"}
+["雪", 7, {"tail": false}]
+木
+雪

@@ -1,0 +1,30 @@
+struct Person { name: string; id: i64 }
+
+@derive(JSON)
+class Member {
+    name: string
+    private internal: i64
+    init(name: string, internal: i64) { this.name = name; this.internal = internal }
+}
+
+fn verifyClass(rest: JSON.Object) {
+    const member = Member("雪", 99)
+    const parts = JSON.WithRest<Member>{value: member, rest: rest}
+    print(JSON.value(JSON.merge(parts)))
+    print(parts.value.name)
+    print(JSON.value(rest))
+}
+
+fn verify() {
+    const rest: JSON.Object = {"flag": true, "city": "雪"}
+    const parts = JSON.WithRest<Person>{value: Person{name: "Ada", id: 7}, rest: rest}
+    const output = JSON.merge<Person>(parts: parts)
+    print(JSON.value(output))
+    print(JSON.value(parts.rest))
+    const flat: JSON.Object = {"typed": 1}
+    const value = JSON.WithRest<JSON.Object>{value: flat, rest: rest}
+    print(JSON.value(JSON.merge(value)))
+    print(JSON.value(value.value))
+    verifyClass(rest)
+}
+verify()

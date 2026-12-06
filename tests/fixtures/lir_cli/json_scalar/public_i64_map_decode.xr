@@ -1,0 +1,52 @@
+fn document(high: i64) -> JSON.Object {
+    const counts: JSON.Object = {"雪": high, "alpha": -9223372036854775808, "": 0}
+    const wrong: JSON.Object = {"early": 7, "tail": 4.0}
+    const boolean: JSON.Object = {"count": true}
+    const empty: JSON.Object = {}
+    return {"data": JSON.value(counts), "wrong": JSON.value(wrong), "boolean": JSON.value(boolean),
+        "empty": JSON.value(empty), "nil": null}
+}
+
+fn verify(root: JSON.Object) {
+    const counts = JSON.asObject(root["data"])!
+    var decoded = JSON.decodeObject<Map<string, i64>>(counts)!
+    const old = decoded
+    const keys = old.keys()
+    print(keys[0])
+    print(keys[1])
+    print(keys[2] == "")
+    print(old["alpha"])
+    decoded.set("雪", 52)
+    decoded.set("later", 1)
+    print(decoded["雪"])
+    print(decoded.keys()[3])
+    print(old["雪"])
+
+    print(JSON.decode<Map<string, i64>>(root["data"])!["雪"])
+    const raw = JSON.value(root)
+    const got: Map<string, i64>? = JSON.get(raw, ["data"])
+    print(got!["雪"])
+    print(JSON.decode<Map<string, i64>>(root["wrong"]) == null)
+    print(JSON.get<Map<string, i64>>(root, ["boolean"]) == null)
+    print(JSON.get<Map<string, i64>>(root, ["missing"]) == null)
+    print(len(JSON.get<Map<string, i64>>(root, ["empty"])!))
+
+    const required: Map<string, i64> = try! JSON.require(raw, ["data"])
+    try { JSON.require<Map<string, i64>>(root, ["wrong"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        print("wrong tail")
+    }
+    try { JSON.require<Map<string, i64>>(root, ["nil"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        print("null")
+    }
+    try { JSON.require<Map<string, i64>>(root, ["missing"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        print("missing")
+    }
+    print(required[""])
+    print(required["雪"])
+    print(got!["alpha"])
+}
+
+verify(document(9223372036854775807))

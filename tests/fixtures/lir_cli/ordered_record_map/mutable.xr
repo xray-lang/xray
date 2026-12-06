@@ -1,0 +1,56 @@
+struct Entry {
+    title: string
+    value: i64
+}
+
+struct Peer {
+    caption: string
+    score: i64
+}
+
+var order: i64 = 0
+
+fn selectKey() -> string {
+    order = order * 10 + 2
+    return "z"
+}
+
+fn selectValue() -> Entry {
+    order = order * 10 + 1
+    return Entry{title: "新" + "雪", value: -3}
+}
+
+fn verify() {
+    var rows: Map<string, Entry> = {"z": Entry{title: "保" + "留", value: 9007199254740993},
+                                   "a": Entry{title: "山", value: 2}}
+    const before = rows
+    const held = rows["z"]
+    rows.set(value: selectValue(), key: selectKey())
+    rows.set("b", Entry{title: "海", value: 3})
+    rows.set("c", Entry{title: "月", value: 4})
+    rows.set("d", Entry{title: "雪", value: 5})
+    const keys = rows.keys()
+    print(order)
+    print(before["z"].title)
+    print(held.value)
+    print(rows["z"].title)
+    print(rows["z"].value)
+    print(len(before))
+    print(len(rows))
+    print(keys[0])
+    print(keys[1])
+    print(keys[4])
+
+    var peer: Map<string, Peer> = {}
+    peer.set("z", Peer{caption: "同" + "宽", score: 1})
+    print(peer["z"].caption)
+
+    var i: i64 = 0
+    while (i < 2) {
+        var repeated: Map<string, Entry> = {}
+        repeated.set("x", Entry{title: "回", value: i})
+        print(repeated["x"].value)
+        i += 1
+    }
+}
+verify()

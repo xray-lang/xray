@@ -1,0 +1,13 @@
+value
+receiver
+path
+{"old": "text"}
+{"current": true, "added": "雪!"}
+true
+true
+false
+{"current": true, "added": "雪!"}
+true
+{"added": "雪!"}
+{"old": 1, "added": 3}
+{"after": 2}

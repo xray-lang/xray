@@ -287,14 +287,84 @@ add_test(NAME test_lir_test_suite_catalog COMMAND ${XRAY_PYTHON} -X utf8
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/test-suite" ${lir_c_native_options})
 set_tests_properties(test_lir_test_suite_catalog PROPERTIES LABELS "unit;lir;vm;native;test-role" TIMEOUT 120)
-add_test(NAME test_lir_catalog_root COMMAND ${XRAY_PYTHON} -X utf8
-    "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_catalog_root.py"
-    --driver $<TARGET_FILE:lir_catalog_root_driver>
-    --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
-    --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
-    --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
-    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/catalog-root" ${lir_c_native_options})
-set_tests_properties(test_lir_catalog_root PROPERTIES LABELS "unit;lir;vm;native;module" TIMEOUT 120)
+foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_f64_map json_read json_read_require json_read_required_classes
+        json_f64_matrix_path json_bool_matrix_path json_string_matrix
+        json_lexical_record_map json_parse json_parse_with_rest json_throwing_callbacks
+        json_generic_lexical_record_map
+        json_generic_lexical_nullable_record_map
+        json_nested_lexical_record_map
+        json_nested_array_parse json_lexical_nested_array_field json_indexed_nested_array_field
+        json_indexed_record_map_field json_indexed_float_map_field json_indexed_scalar_matrix_field
+        json_generic_decode json_generic_collections json_float_map_parse json_nullable_scalar_array_parse
+        json_class_array_parse json_class_array_decode json_class_array_path json_generic_class_array json_generic_lexical_class_array_fields
+        json_generic_class_array_third_module json_generic_class_array_materialized json_generic_class_array_materialized_third_module
+        json_generic_nullable_materialized
+        json_generic_optional_record_materialized json_generic_imported_record_materialized
+        json_generic_object_targets json_nullable_nominal_invoke json_materialized_record_array json_materialized_record_map
+        json_materialized_bool_map json_materialized_f64_map
+        json_generic_materialized_record_map
+        json_materialized_nested_array
+        json_materialized_nested_array_field
+        json_generic_encode json_generic_union_encode json_generic_float_map_union_encode
+        json_generic_text_integer_map_union_encode json_generic_named_record_map_union_encode
+        json_generic_named_record_union_encode json_generic_object_union_encode
+        json_generic_numeric_array_union_encode json_generic_nested_array_union_encode
+        json_generic_nested_float_array_encode json_generic_nested_bool_array_encode
+        json_generic_record_encode json_generic_class_encode
+        json_write json_encode json_merge json_generic_merge
+        json_class json_class_forwarder json_lexical_reader_authority json_named_struct_array json_generic_rest
+        json_generic_readonly_f64_map_class_rest json_generic_readonly_bool_map_class_rest
+        json_generic_nullable_lexical json_generic_record_array json_lexical_nested_record_array
+        json_lexical_scalar_matrix_fields json_lexical_record_third_module
+        json_generic_nested_integer_array json_generic_nested_scalar_array json_generic_nullable_nested_integer_array
+        json_generic_materialized_nested_integer_array json_generic_materialized_nested_scalar_array
+        json_public json_public_parse json_public_records json_public_classes json_public_class_defaults
+        json_public_encode
+        json_public_aggregate_encode json_public_write)
+    set(catalog_native_build_options)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
+            ((CMAKE_C_COMPILER_ID STREQUAL "GNU" AND catalog_group STREQUAL "json_materialized_record_array") OR
+             (CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$" AND
+              catalog_group MATCHES "^json_(read_require|read_required_classes|materialized_record_(array|map)|public_(records|classes|class_defaults))$")))
+        # Time optimized C compilation separately from the Xray product commands.
+        set(catalog_native_build_options --host-c-compile-timeout 60)
+    endif()
+    add_test(NAME test_lir_catalog_${catalog_group} COMMAND ${XRAY_PYTHON} -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_catalog_root.py"
+        --driver $<TARGET_FILE:lir_catalog_root_driver> --binary $<TARGET_FILE:xray>
+        --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
+        --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
+        --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
+        --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/catalog-root" --group "${catalog_group}" ${lir_c_native_options} ${catalog_native_build_options})
+    # The JSON groups run several optimized VM/native pairs sequentially.
+    # Keep the per-command watchdog and give the aggregate MSVC group longer.
+    set(catalog_timeout 120)
+    if(WIN32 AND NOT catalog_group STREQUAL "root")
+        set(catalog_timeout 240)
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
+            (catalog_group MATCHES "^json_read($|_)" OR catalog_group STREQUAL "json_public_records" OR
+             catalog_group STREQUAL "json_public_classes"))
+        # Each group compiles several large C translation units. On two-slot
+        # Linux runners, leave both slots available and budget the full group.
+        set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
+        set(catalog_timeout 240)
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND catalog_group STREQUAL "json_public_class_defaults")
+        # Each class-default native fixture compiles a large generated C source.
+        set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
+    endif()
+    if(catalog_native_build_options)
+        set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
+        set(catalog_timeout 240)
+    endif()
+    if(WIN32 AND (catalog_group STREQUAL "json_read" OR catalog_group STREQUAL "json_public_classes"))
+        # Cold typed readers and derived classes build large MSVC translation units.
+        set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
+    endif()
+    set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES
+        LABELS "unit;lir;vm;native;module" TIMEOUT ${catalog_timeout})
+endforeach()
 add_test(NAME test_lir_owned_string COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_owned_string.py"
     --driver $<TARGET_FILE:lir_pipeline_eval> --source-driver $<TARGET_FILE:lir_c_run>
     --result-driver $<TARGET_FILE:test_lir_bytecode_source>
@@ -326,6 +396,24 @@ add_test(NAME lir_sum_solo COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/t
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/sum-solo" ${lir_c_native_options})
 set_tests_properties(lir_sum_solo PROPERTIES LABELS "unit;lir;native" TIMEOUT 180)
+add_test(NAME lir_payloadless_enum_tuple COMMAND ${XRAY_PYTHON} -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
+    --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
+    --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
+    --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
+    --program tests/lir/programs/payloadless-enum-tuple.xr --expect "true,雪!,true,true,712,false,猫!,true,true,712,雪!,true"
+    --command-timeout 30
+    --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
+    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/payloadless-enum-tuple" ${lir_c_native_options})
+set_tests_properties(lir_payloadless_enum_tuple PROPERTIES LABELS "unit;lir;vm;native" TIMEOUT 120)
+add_test(NAME lir_payloaded_enum_tuple_reject COMMAND ${XRAY_PYTHON} -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
+    --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
+    --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
+    --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
+    --program tests/lir/programs/payloaded-enum-tuple-reject.xr --refuse "Tuple field has no canonical inline value carrier"
+    --command-timeout 30
+    --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
+    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/payloaded-enum-tuple-reject" ${lir_c_native_options})
+set_tests_properties(lir_payloaded_enum_tuple_reject PROPERTIES LABELS "unit;lir;vm;native" TIMEOUT 120)
 add_test(NAME lir_sum_layout COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
     --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
