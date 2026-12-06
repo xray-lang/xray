@@ -416,9 +416,7 @@ static inline bool rbc_value_register_operand(const XrRbcValueCode *code, uint32
 /* A read Array operand whose backing stores fixed scalars or Strings. */
 static inline bool rbc_value_backed_array(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
     if (!rbc_value_header_operand(image, code, value)) return false;
-    XrtValueKind kind = rbc_value_home_kind(image, code, value);
-    return kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_U64 ||
-        kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_STRING;
+    return xrt_value_kind_is_scalar_array(rbc_value_home_kind(image, code, value));
 }
 /* String reads use a plain local owner. A literal operand of equality or
  * length is materialized: literal cache borrows only serve owned appends and

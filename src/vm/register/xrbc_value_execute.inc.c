@@ -3572,6 +3572,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_array_get_step(const XrRbcModule *module, 
         if (!output) status = XRT_MANAGED_ARGUMENT;
         else if (kind == XRT_BACKING_ARRAY_F64) memcpy(&output->bits, &item.value.f64, sizeof(item.value.f64));
         else if (kind == XRT_BACKING_ARRAY_BOOL || kind == XRT_BACKING_ARRAY_U8) output->bits = item.value.u8;
+        else if (kind == XRT_BACKING_ARRAY_U32) output->bits = item.value.u32;
         else output->bits = kind == XRT_BACKING_ARRAY_U64 ? item.value.u64 : (uint64_t)item.value.i64;
     }
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, rbc_value_source(module, stack, pc));

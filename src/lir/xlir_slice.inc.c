@@ -10,9 +10,9 @@ static const struct { XrLirType element, binding; } lir_readonly_windows[] = {
     {XR_LIR_I64, XR_LIR_ARRAY_CELL}, {XR_LIR_I64, XR_LIR_ARRAY_REF},
     {XR_LIR_U8, XR_LIR_ARRAY_CELL}, {XR_LIR_U8, XR_LIR_ARRAY_REF},
     {XR_LIR_I64, XR_LIR_STATE_REF}, {XR_LIR_U8, XR_LIR_STATE_REF},
-    {XR_LIR_U64, XR_LIR_ARRAY_CELL}
+    {XR_LIR_U64, XR_LIR_ARRAY_CELL}, {XR_LIR_U32, XR_LIR_ARRAY_CELL}
 };
-static const XrLirType lir_mutable_windows[] = {XR_LIR_U8, XR_LIR_U64};
+static const XrLirType lir_mutable_windows[] = {XR_LIR_U8, XR_LIR_U64, XR_LIR_U32};
 enum { LIR_SLICE_OPERATION_BASE = 65536, LIR_SLICE_ID_BASE = 1024,
     LIR_READONLY_WINDOW_COUNT = sizeof(lir_readonly_windows) / sizeof(*lir_readonly_windows),
     LIR_MUTABLE_WINDOW_COUNT = sizeof(lir_mutable_windows) / sizeof(*lir_mutable_windows),

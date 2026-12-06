@@ -67,6 +67,10 @@ static XrtManagedStatus rbc_value_array_item(XrRbcStack *stack,RbcValueActivatio
         if (kind==XRT_BACKING_ARRAY_BOOL && scalar->bits>1) return XRT_MANAGED_ARGUMENT;
         item->value.u8=(uint8_t)scalar->bits;
     }
+    else if (kind==XRT_BACKING_ARRAY_U32) {
+        if (scalar->bits>UINT32_MAX) return XRT_MANAGED_ARGUMENT;
+        item->value.u32=(uint32_t)scalar->bits;
+    }
     else if (kind==XRT_BACKING_ARRAY_F64) memcpy(&item->value.f64,&scalar->bits,sizeof(item->value.f64));
     else if (kind==XRT_BACKING_ARRAY_RUNE) item->value.rune=scalar->bits;
     else item->value.u64=scalar->bits;
@@ -82,6 +86,7 @@ static XrtManagedStatus rbc_value_array_new(XrRbcStack *stack,RbcValueActivation
         if (status!=XRT_MANAGED_OK) return status;
         const void *value=kind==XRT_BACKING_ARRAY_STRING ? (const void *)&item.value.string :
             (kind==XRT_BACKING_ARRAY_BOOL || kind==XRT_BACKING_ARRAY_U8) ? (const void *)&item.value.u8 :
+            kind==XRT_BACKING_ARRAY_U32 ? (const void *)&item.value.u32 :
             kind==XRT_BACKING_ARRAY_I64 ? (const void *)&item.value.i64 :
             kind==XRT_BACKING_ARRAY_F64 ? (const void *)&item.value.f64 :
             kind==XRT_BACKING_ARRAY_RUNE ? (const void *)&item.value.rune : (const void *)&item.value.u64;
@@ -96,6 +101,8 @@ static XrtManagedStatus rbc_value_array_new(XrRbcStack *stack,RbcValueActivation
         activation->snapshots,access.count,access.count);
     if (kind==XRT_BACKING_ARRAY_U64) return xrt_array_backing_u64_create(activation->frame,slot,types,
         (const uint64_t *)activation->snapshots,access.count,access.count);
+    if (kind==XRT_BACKING_ARRAY_U32) return xrt_array_backing_u32_create(activation->frame,slot,types,
+        (const uint32_t *)activation->snapshots,access.count,access.count);
     if (kind==XRT_BACKING_ARRAY_F64) return xrt_array_backing_f64_create(activation->frame,slot,types,
         (const double *)activation->snapshots,access.count,access.count);
     if (kind==XRT_BACKING_ARRAY_RUNE) return xrt_array_backing_rune_create(activation->frame,slot,types,
@@ -582,6 +589,7 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
     if (kind==XRT_BACKING_ARRAY_F64) memcpy(&output->bits,&item.value.f64,sizeof(item.value.f64));
     else if (kind==XRT_BACKING_ARRAY_BOOL || kind==XRT_BACKING_ARRAY_U8) output->bits=item.value.u8;
     else if (kind==XRT_BACKING_ARRAY_RUNE) output->bits=item.value.rune;
+    else if (kind==XRT_BACKING_ARRAY_U32) output->bits=item.value.u32;
     else output->bits=kind==XRT_BACKING_ARRAY_U64 ? item.value.u64 : (uint64_t)item.value.i64;
     return XRT_MANAGED_OK;
 }

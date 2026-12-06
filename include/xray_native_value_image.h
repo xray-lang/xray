@@ -51,17 +51,19 @@ typedef enum XrtValueKind {
     XRT_VALUE_ITERATOR_RUNE,
     XRT_VALUE_ARRAY_RUNE,
     XRT_VALUE_MUTABLE_WINDOW_U8, XRT_VALUE_SLICE_U64, XRT_VALUE_MUTABLE_WINDOW_U64,
+    XRT_VALUE_ARRAY_U32, XRT_VALUE_SLICE_U32, XRT_VALUE_MUTABLE_WINDOW_U32,
     XRT_VALUE_KIND_COUNT
 } XrtValueKind;
 static inline int xrt_value_kind_is_iterator(XrtValueKind kind) {
     return kind == XRT_VALUE_ITERATOR_I64 || kind == XRT_VALUE_ITERATOR_RUNE;
 }
 static inline int xrt_value_kind_is_mutable_window(XrtValueKind kind) {
-    return kind == XRT_VALUE_MUTABLE_WINDOW_U8 || kind == XRT_VALUE_MUTABLE_WINDOW_U64;
+    return kind == XRT_VALUE_MUTABLE_WINDOW_U8 || kind == XRT_VALUE_MUTABLE_WINDOW_U32 ||
+        kind == XRT_VALUE_MUTABLE_WINDOW_U64;
 }
 static inline int xrt_value_kind_is_window(XrtValueKind kind) {
-    return kind == XRT_VALUE_SLICE_I64 || kind == XRT_VALUE_SLICE_U8 || kind == XRT_VALUE_SLICE_U64 ||
-        xrt_value_kind_is_mutable_window(kind);
+    return kind == XRT_VALUE_SLICE_I64 || kind == XRT_VALUE_SLICE_U8 || kind == XRT_VALUE_SLICE_U32 ||
+        kind == XRT_VALUE_SLICE_U64 || xrt_value_kind_is_mutable_window(kind);
 }
 static inline int xrt_value_task_key_leaf(XrtValueKind kind) {
     return kind>=XRT_VALUE_BOOL && kind<=XRT_VALUE_STRING;
@@ -88,7 +90,8 @@ static inline int xrt_value_kind_is_fixed_element(XrtValueKind kind) {
 }
 static inline int xrt_value_kind_is_scalar_array(XrtValueKind kind) {
     return (kind >= XRT_VALUE_ARRAY_I64 && kind <= XRT_VALUE_ARRAY_U64) ||
-        kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_RUNE;
+        kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_BOOL ||
+        kind == XRT_VALUE_ARRAY_RUNE || kind == XRT_VALUE_ARRAY_U32;
 }
 static inline int xrt_value_kind_is_task_array(XrtValueKind kind) {
     return kind == XRT_VALUE_ARRAY_TASK_I64 || kind == XRT_VALUE_ARRAY_TASK_UNIT || kind == XRT_VALUE_ARRAY_TASK_STRING;

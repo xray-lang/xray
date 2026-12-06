@@ -179,13 +179,14 @@ static inline bool xr_rbc_aggregate_type_valid(const XrRbcModule *module, uint32
 
 static inline XrRbcRegisterKind xr_rbc_array_kind_at(uint32_t family) {
     static const XrRbcRegisterKind kinds[XR_RBC_ARRAY_FAMILY_COUNT] = {
-        XR_RBC_ARRAY_I64, XR_RBC_ARRAY_STRING, XR_RBC_ARRAY_U8, XR_RBC_ARRAY_U64, XR_RBC_ARRAY_F64, XR_RBC_ARRAY_BOOL};
+        XR_RBC_ARRAY_I64, XR_RBC_ARRAY_STRING, XR_RBC_ARRAY_U8, XR_RBC_ARRAY_U64,
+        XR_RBC_ARRAY_F64, XR_RBC_ARRAY_BOOL, XR_RBC_ARRAY_U32};
     return family < XR_RBC_ARRAY_FAMILY_COUNT ? kinds[family] : XR_RBC_BITS;
 }
 static inline XrRbcRegisterKind xr_rbc_array_cell_at(uint32_t family) {
     static const XrRbcRegisterKind kinds[] = {
         XR_RBC_ARRAY_I64_CELL, XR_RBC_ARRAY_STRING_CELL, XR_RBC_ARRAY_U8_CELL, XR_RBC_ARRAY_U64_CELL,
-        XR_RBC_ARRAY_F64_CELL, XR_RBC_ARRAY_BOOL_CELL};
+        XR_RBC_ARRAY_F64_CELL, XR_RBC_ARRAY_BOOL_CELL, XR_RBC_ARRAY_U32_CELL};
     return family < XR_RBC_ARRAY_FAMILY_COUNT ? kinds[family] : XR_RBC_BITS;
 }
 static inline uint32_t xr_rbc_array_family(XrRbcRegisterKind kind) {
@@ -199,7 +200,7 @@ static inline bool xr_rbc_state_array(uint32_t kind) {
 static inline XrRbcRegisterKind xr_rbc_array_ref_at(uint32_t family) {
     static const XrRbcRegisterKind kinds[] = {
         XR_RBC_ARRAY_I64_REF, XR_RBC_ARRAY_STRING_REF, XR_RBC_ARRAY_U8_REF, XR_RBC_ARRAY_U64_REF,
-        XR_RBC_ARRAY_F64_REF, XR_RBC_ARRAY_BOOL_REF};
+        XR_RBC_ARRAY_F64_REF, XR_RBC_ARRAY_BOOL_REF, XR_RBC_ARRAY_U32_REF};
     return family < XR_RBC_ARRAY_FAMILY_COUNT ? kinds[family] : XR_RBC_BITS;
 }
 static inline uint32_t xr_rbc_array_ref_family(XrRbcRegisterKind kind) {

@@ -7,8 +7,8 @@
  * xlir_array.inc.c - Copying closed Array signatures and producer queries
  */
 static const XrLirType lir_array_elements[XR_LIR_ARRAY_FAMILY_COUNT] = {
-    XR_LIR_I64, XR_LIR_STRING, XR_LIR_U8, XR_LIR_U64, XR_LIR_F64, XR_LIR_TASK_I64, XR_LIR_TASK_UNIT, XR_LIR_TASK_STRING,
-    XR_LIR_I1, XR_LIR_RUNE
+    XR_LIR_I64, XR_LIR_STRING, XR_LIR_U8, XR_LIR_U64, XR_LIR_F64,
+    XR_LIR_TASK_I64, XR_LIR_TASK_UNIT, XR_LIR_TASK_STRING, XR_LIR_I1, XR_LIR_RUNE, XR_LIR_U32
 };
 XR_FUNC uint32_t xr_lir_internal_module_array_slot(const XrLirModule *module, uint32_t function,
     const XrLirInstructionView *read) {
@@ -395,14 +395,21 @@ static XrLirStatus lir_array_catalog(XrLirModule *m, const XrLirRegistry *extra)
     const XrLirArrayOperation local_operations[] = {
         XR_LIR_ARRAY_OP_NEW, XR_LIR_ARRAY_OP_LEN, XR_LIR_ARRAY_OP_GET, XR_LIR_ARRAY_OP_PUSH, XR_LIR_ARRAY_OP_SET
     };
+    const XrLirArrayOperation u32_operations[] = {
+        XR_LIR_ARRAY_OP_NEW, XR_LIR_ARRAY_OP_LEN, XR_LIR_ARRAY_OP_GET, XR_LIR_ARRAY_OP_SET,
+        XR_LIR_ARRAY_OP_PUSH, XR_LIR_ARRAY_OP_REPEAT, XR_LIR_ARRAY_OP_DISPLAY, XR_LIR_ARRAY_OP_CAPACITY,
+        XR_LIR_ARRAY_OP_RESERVE, XR_LIR_ARRAY_OP_WITH_CAPACITY
+    };
+    enum { u32_value_rows = sizeof(u32_operations) / sizeof(*u32_operations), u32_ref_rows = 2 };
     const uint32_t bool_rows = m->needs_bool_array ? sizeof(local_operations) / sizeof(local_operations[0]) : 0;
     const uint32_t rune_rows = m->needs_rune_array ? XR_LIR_ARRAY_OP_GET : 0;
+    const uint32_t u32_rows = m->needs_u32_array ? u32_value_rows + u32_ref_rows : 0;
     const uint32_t owned_count = sizeof(owned_operations) / sizeof(owned_operations[0]);
     uint32_t task_rows = 0;
     for (uint32_t f = 0; f < XR_LIR_ARRAY_TASK_FAMILIES; ++f)
         if (m->task_array_families[f]) task_rows += owned_count +
             (lir_array_elements[XR_LIR_ARRAY_VALUE_FAMILIES + f] == XR_LIR_TASK_I64);
-    uint64_t inline_rows = task_rows + bool_rows + rune_rows;
+    uint64_t inline_rows = task_rows + bool_rows + rune_rows + u32_rows;
     for (uint32_t t = 0; t < m->type_count; ++t) {
         XrLirType element = XR_LIR_TYPE_COUNT + t;
         inline_rows += lir_inline_array_operation_count(m, element) + xr_lir_inline_array_row_append(m, element);
@@ -492,6 +499,14 @@ static XrLirStatus lir_array_catalog(XrLirModule *m, const XrLirRegistry *extra)
         while (used[next]) ++next;
         used[next] = 1;
         lir_array_catalog_signature(m, &parts[row], &entries[count + row], next, XR_LIR_RUNE, local_operations[op], false);
+    }
+    for (uint32_t op = 0; op < u32_rows; ++op, ++row) {
+        while (used[next]) ++next;
+        used[next] = 1;
+        bool reference = op >= u32_value_rows;
+        XrLirArrayOperation operation = reference ?
+            (XrLirArrayOperation)(XR_LIR_ARRAY_OP_SET + op - u32_value_rows) : u32_operations[op];
+        lir_array_catalog_signature(m, &parts[row], &entries[count + row], next, XR_LIR_U32, operation, reference);
     }
     for (uint32_t t = 0; t < m->type_count; ++t) {
         XrLirType element = XR_LIR_TYPE_COUNT + t;

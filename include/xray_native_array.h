@@ -19,13 +19,14 @@
 typedef enum XrtBackingArrayKind {
     XRT_BACKING_ARRAY_I64, XRT_BACKING_ARRAY_STRING,
     XRT_BACKING_ARRAY_U8, XRT_BACKING_ARRAY_U64, XRT_BACKING_ARRAY_F64,
-    XRT_BACKING_ARRAY_BOOL, XRT_BACKING_ARRAY_RUNE, XRT_BACKING_ARRAY_COUNT
+    XRT_BACKING_ARRAY_BOOL, XRT_BACKING_ARRAY_RUNE, XRT_BACKING_ARRAY_U32, XRT_BACKING_ARRAY_COUNT
 } XrtBackingArrayKind;
 
 static inline XrtBackingArrayKind xrt_backing_array_kind_from_value(XrtValueKind kind) {
     if (kind == XRT_VALUE_ARRAY_F64) return XRT_BACKING_ARRAY_F64;
     if (kind == XRT_VALUE_ARRAY_BOOL) return XRT_BACKING_ARRAY_BOOL;
     if (kind == XRT_VALUE_ARRAY_RUNE) return XRT_BACKING_ARRAY_RUNE;
+    if (kind == XRT_VALUE_ARRAY_U32) return XRT_BACKING_ARRAY_U32;
     return xrt_value_kind_is_scalar_array(kind) ? (XrtBackingArrayKind)(kind - XRT_VALUE_ARRAY_I64) :
         XRT_BACKING_ARRAY_COUNT;
 }
@@ -33,12 +34,13 @@ static inline XrtValueKind xrt_backing_array_value_kind(XrtBackingArrayKind kind
     if (kind == XRT_BACKING_ARRAY_F64) return XRT_VALUE_ARRAY_F64;
     if (kind == XRT_BACKING_ARRAY_BOOL) return XRT_VALUE_ARRAY_BOOL;
     if (kind == XRT_BACKING_ARRAY_RUNE) return XRT_VALUE_ARRAY_RUNE;
+    if (kind == XRT_BACKING_ARRAY_U32) return XRT_VALUE_ARRAY_U32;
     return (unsigned)kind < XRT_BACKING_ARRAY_COUNT ? (XrtValueKind)(XRT_VALUE_ARRAY_I64 + kind) : XRT_VALUE_UNIT;
 }
 typedef struct XrtArrayItem {
     XrtBackingArrayKind kind;
     /* Bool and u8 share the byte lane. Only 0 and 1 are Bool values. */
-    union { int64_t i64; XrtStringBacking *string; uint8_t u8; uint64_t u64, rune; double f64; } value;
+    union { int64_t i64; XrtStringBacking *string; uint8_t u8; uint32_t u32; uint64_t u64, rune; double f64; } value;
 } XrtArrayItem;
 typedef enum XrtArrayUpdateKind {
     XRT_ARRAY_UPDATE_SET, XRT_ARRAY_UPDATE_PUSH,

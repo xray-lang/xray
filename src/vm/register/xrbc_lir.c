@@ -279,11 +279,14 @@ static bool rbc_lir_jump(RbcLirCompiler *c, uint32_t target) {
     return rbc_lir_emit(c, XR_RBC_JMP, 0, 0, 0, 0);
 }
 
+static bool rbc_lir_unsigned_scalar(XrLirType type) {
+    return type == XR_LIR_U8 || type == XR_LIR_U32 || type == XR_LIR_U64;
+}
 static bool rbc_lir_scalar(XrLirType type) {
     // Slot transport carries the exact scalar bits. Operation admission remains separate.
-    return type == XR_LIR_I64 || type == XR_LIR_U8 || type == XR_LIR_U64 || type == XR_LIR_I1 ||
+    return type == XR_LIR_I64 || rbc_lir_unsigned_scalar(type) || type == XR_LIR_I1 ||
         type == XR_LIR_F64 || type == XR_LIR_I8 || type == XR_LIR_I16 || type == XR_LIR_I32 ||
-        type == XR_LIR_F32 || type == XR_LIR_RUNE || type == XR_LIR_U32;
+        type == XR_LIR_F32 || type == XR_LIR_RUNE;
 }
 
 static bool rbc_lir_callable_type(const XrLirModule *module, XrLirType type) {
@@ -315,12 +318,12 @@ static uint32_t rbc_lir_callable_ordinal(const RbcLirCompiler *c, XrLirType type
 static bool rbc_lir_unsigned_operation(const XrLirModule *input, XrLirFunction function,
     const XrLirInstructionView *i) {
     XrLirType source = XR_LIR_TYPE_INVALID;
-    bool unsigned_value = i->type == XR_LIR_U8 || i->type == XR_LIR_U64;
+    bool unsigned_value = rbc_lir_unsigned_scalar(i->type);
     for (uint32_t p = 0; p < i->operand_count; ++p) {
         XrLirType type = XR_LIR_TYPE_INVALID;
         if (xr_lir_value_type(input, (XrLirValue){input, function.id, i->operands[p]}, &type) != XR_LIR_OK) return false;
         if (!p) source = type;
-        unsigned_value |= type == XR_LIR_U8 || type == XR_LIR_U64;
+        unsigned_value |= rbc_lir_unsigned_scalar(type);
     }
     if (!unsigned_value) return true;
     switch (i->op) {
@@ -339,10 +342,10 @@ static bool rbc_lir_unsigned_operation(const XrLirModule *input, XrLirFunction f
         return i->type == XR_LIR_U64 || i->type == XR_LIR_U8;
     case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR:
     case XR_LIR_SHL: case XR_LIR_SHR: return true;
-    case XR_LIR_ICMP: return source == XR_LIR_U8 || source == XR_LIR_U64 ||
+    case XR_LIR_ICMP: return rbc_lir_unsigned_scalar(source) ||
         i->predicate == XR_LIR_EQ || i->predicate == XR_LIR_NE;
-    case XR_LIR_INTCAST: return (i->type == XR_LIR_I64 || i->type == XR_LIR_U8 || i->type == XR_LIR_U64) &&
-        (source == XR_LIR_I64 || source == XR_LIR_U8 || source == XR_LIR_U64);
+    case XR_LIR_INTCAST: return (i->type == XR_LIR_I64 || rbc_lir_unsigned_scalar(i->type)) &&
+        (source == XR_LIR_I64 || rbc_lir_unsigned_scalar(source));
     default: return false;
     }
 }
@@ -687,8 +690,6 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_TASK_WAIT_RESULT || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_TRACK || i->op == XR_LIR_TASK_POLL || i->op == XR_LIR_TASK_CANCEL || i->op == XR_LIR_TASK_CHECK_CANCELLED || i->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || i->op == XR_LIR_TASK_RAISE_CANCEL || i->op == XR_LIR_TASK_RELEASE || i->op == XR_LIR_TASK_IS_MAIN ||
         i->op == XR_LIR_THREAD_JOIN || i->op == XR_LIR_THREAD_DONE ||
         i->op == XR_LIR_TASK_UNWIND_RELEASE || i->op == XR_LIR_MANAGED_FAILURE) return true;
-    if (i->type == XR_LIR_U32 && i->op != XR_LIR_CONST && i->op != XR_LIR_RUNE_ORDINAL &&
-        i->op != XR_LIR_CALL && i->op != XR_LIR_FIXED_ARRAY_NEW && i->op != XR_LIR_FIXED_ARRAY_GET) return false;
     if (rbc_lir_captured_cell_point(input, function, i)) return true;
     if (i->op==XR_LIR_MAP_BORROW && i->operand_count) {
         XrLirType type=XR_LIR_TYPE_INVALID;
@@ -809,9 +810,9 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         return true;
     case XR_LIR_INTCAST: {
         XrLirType source = XR_LIR_TYPE_INVALID;
-        return (i->type == XR_LIR_I64 || i->type == XR_LIR_U8 || i->type == XR_LIR_U64) && i->operand_count == 1 &&
+        return (i->type == XR_LIR_I64 || rbc_lir_unsigned_scalar(i->type)) && i->operand_count == 1 &&
             xr_lir_value_type(input, (XrLirValue){input, function.id, i->operands[0]},
-                &source) == XR_LIR_OK && (source == XR_LIR_I64 || source == XR_LIR_U8 || source == XR_LIR_U64);
+                &source) == XR_LIR_OK && (source == XR_LIR_I64 || rbc_lir_unsigned_scalar(source));
     }
     case XR_LIR_FNEG: {
         XrLirType source = XR_LIR_TYPE_INVALID;

@@ -238,6 +238,7 @@ static XrLirValueLayoutStatus scalar_spec(XrLirValueLayoutKey key, XrtValuePlanS
         kind = key.array_element == XR_LIR_I64 ? XRT_VALUE_ARRAY_I64 : key.array_element == XR_LIR_STRING ?
             XRT_VALUE_ARRAY_STRING : key.array_element == XR_LIR_U8 ? XRT_VALUE_ARRAY_U8 :
             key.array_element == XR_LIR_U64 ? XRT_VALUE_ARRAY_U64 :
+            key.array_element == XR_LIR_U32 ? XRT_VALUE_ARRAY_U32 :
             key.array_element == XR_LIR_F64 ? XRT_VALUE_ARRAY_F64 :
             key.array_element == XR_LIR_I1 ? XRT_VALUE_ARRAY_BOOL :
             key.array_element == XR_LIR_RUNE ? XRT_VALUE_ARRAY_RUNE :
@@ -337,6 +338,7 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
         switch (shape.element) {
         case XR_LIR_I64: spec->kind = XRT_VALUE_SLICE_I64; break;
         case XR_LIR_U8: spec->kind = shape.count ? XRT_VALUE_MUTABLE_WINDOW_U8 : XRT_VALUE_SLICE_U8; break;
+        case XR_LIR_U32: spec->kind = shape.count ? XRT_VALUE_MUTABLE_WINDOW_U32 : XRT_VALUE_SLICE_U32; break;
         case XR_LIR_U64: spec->kind = shape.count ? XRT_VALUE_MUTABLE_WINDOW_U64 : XRT_VALUE_SLICE_U64; break;
         default: return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
         }

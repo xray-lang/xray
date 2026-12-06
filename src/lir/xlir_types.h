@@ -189,7 +189,7 @@ XR_FUNC bool xr_lir_record_scalar_optional(const XrLirModule *, XrLirType);
 XR_FUNC XrLirStatus xr_lir_slice_type(XrLirModule *, XrLirType element, XrLirType *output);
 XR_FUNC XrLirStatus xr_lir_mutable_window_type(XrLirModule *, XrLirType element, XrLirType *output);
 static inline bool xr_lir_unsigned_window_element(XrLirType element) {
-    return element == XR_LIR_U8 || element == XR_LIR_U64;
+    return element == XR_LIR_U8 || element == XR_LIR_U32 || element == XR_LIR_U64;
 }
 /* POD queries accept a live, unfailed construction or a finished module.
  * They preserve output on failure. Capabilities retain their dedicated ABI

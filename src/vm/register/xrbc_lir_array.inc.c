@@ -11,6 +11,7 @@ static uint32_t rbc_lir_array_family(XrLirType element) {
     case XR_LIR_I64: return XRT_BACKING_ARRAY_I64;
     case XR_LIR_STRING: return XRT_BACKING_ARRAY_STRING;
     case XR_LIR_U8: return XRT_BACKING_ARRAY_U8;
+    case XR_LIR_U32: return XRT_BACKING_ARRAY_U32;
     case XR_LIR_U64: return XRT_BACKING_ARRAY_U64;
     case XR_LIR_F64: return XRT_BACKING_ARRAY_F64;
     case XR_LIR_I1: return XRT_BACKING_ARRAY_BOOL;

@@ -297,6 +297,7 @@ static XrLirType lower_array_element(const Lower *c, XrXirType type) {
     case XR_XIR_I64: return XR_LIR_I64;
     case XR_XIR_STRING: return XR_LIR_STRING;
     case XR_XIR_U8: return XR_LIR_U8;
+    case XR_XIR_U32: return XR_LIR_U32;
     case XR_XIR_U64: return XR_LIR_U64;
     case XR_XIR_F64: return XR_LIR_F64;
     case XR_XIR_RUNE: return XR_LIR_RUNE;
@@ -432,7 +433,6 @@ static XrLirType lower_pod_element(const Lower *c, XrXirType type) {
     case XR_XIR_I16: return XR_LIR_I16;
     case XR_XIR_I32: return XR_LIR_I32;
     case XR_XIR_U16: return XR_LIR_U16;
-    case XR_XIR_U32: return XR_LIR_U32;
     case XR_XIR_F32: return XR_LIR_F32;
     default: return lower_type(c, type);
     }
@@ -792,6 +792,7 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     XrLirType array_element = lower_array_element(c, type);
     c->module->needs_bool_array |= array_element == XR_LIR_I1;
     c->module->needs_rune_array |= array_element == XR_LIR_RUNE;
+    c->module->needs_u32_array |= array_element == XR_LIR_U32;
     if (xr_lir_task_handle(array_element)) {
         uint32_t family = xr_lir_internal_array_family(array_element);
         c->module->task_array_families[family - XR_LIR_ARRAY_VALUE_FAMILIES] = true;
@@ -1803,10 +1804,8 @@ static bool lower_writable_class_field(Lower *c, XrXirType type, uint64_t index,
                 (!whole && xr_lir_class_inline_array_element(c->module, field->array_element)))));
 }
 
-/* Narrow scalars (i8/i16/i32/u16/u32/f32) are transport-only. Their physical
- * widths now model exactly, but arithmetic and width-changing conversions are
- * still a later frontier: admitting them here would silently change wrap and
- * truncation semantics. */
+/* Narrow scalars have exact physical widths. U32 also uses the ordinary
+ * integer conversion route. Arithmetic on these widths remains separate. */
 static bool lower_narrow_scalar(XrXirType type) {
     return type == XR_XIR_I8 || type == XR_XIR_I16 || type == XR_XIR_I32 ||
         type == XR_XIR_U16 || type == XR_XIR_U32 || type == XR_XIR_F32;
@@ -2722,9 +2721,12 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (left == XR_XIR_F32 || right == XR_XIR_F32 || op->type == XR_XIR_F32)
             return lower_unsupported(c, "float arithmetic on f32");
     }
-    if (op->op == XR_XIR_CONVERT_NUMBER &&
-        (lower_narrow_scalar(op->type) || lower_narrow_scalar(xr_xir_operand_type(f, op->args[0]))))
-        return lower_unsupported(c, "numeric conversion involving a narrow scalar");
+    if (op->op == XR_XIR_CONVERT_NUMBER) {
+        XrXirType source = xr_xir_operand_type(f, op->args[0]);
+        if ((source != XR_XIR_U32 && lower_narrow_scalar(source)) ||
+            (op->type != XR_XIR_U32 && lower_narrow_scalar(op->type)))
+            return lower_unsupported(c, "numeric conversion involving a narrow scalar");
+    }
     const XrXirTypeNode *view = xr_xir_type_node(c->source->types, op->type);
     if (view && (view->kind == XR_XIR_TYPE_SLICE || view->kind == XR_XIR_TYPE_MUT_SLICE))
         c->views = c->arrays = true;

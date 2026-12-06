@@ -16,7 +16,7 @@
 #include <string.h>
 
 static bool mutable_window_kind(XrtBackingArrayKind kind) {
-    return kind == XRT_BACKING_ARRAY_U8 || kind == XRT_BACKING_ARRAY_U64;
+    return kind == XRT_BACKING_ARRAY_U8 || kind == XRT_BACKING_ARRAY_U32 || kind == XRT_BACKING_ARRAY_U64;
 }
 
 static XrtManagedStatus slice_span(const XrtReadonlyWindow *slice, XrtBackingArrayKind kind,
@@ -128,7 +128,11 @@ XRAY_API XrtManagedStatus xrt_window_read_bits(const XrtReadonlyWindow *slice,
     if (status != XRT_MANAGED_OK) return status;
     uint64_t bits = 0;
     if (kind == XRT_BACKING_ARRAY_U8) bits = *element;
-    else memcpy(&bits, element, sizeof(bits));
+    else if (kind == XRT_BACKING_ARRAY_U32) {
+        uint32_t word;
+        memcpy(&word, element, sizeof(word));
+        bits = word;
+    } else memcpy(&bits, element, sizeof(bits));
     *output = bits;
     return XRT_MANAGED_OK;
 }
@@ -181,13 +185,17 @@ XRAY_API XrtManagedStatus xrt_mutable_window_read_bits(const XrtMutableWindow *s
 XRAY_API XrtManagedStatus xrt_mutable_window_write_bits(const XrtMutableWindow *slice,
     XrtBackingArrayKind kind, int64_t index, uint64_t bits) {
     XrtReadonlyWindow bounds;
-    if (!mutable_window_bounds(slice, kind, &bounds) || (kind == XRT_BACKING_ARRAY_U8 && bits > UINT8_MAX))
+    if (!mutable_window_bounds(slice, kind, &bounds) || (kind == XRT_BACKING_ARRAY_U8 && bits > UINT8_MAX) ||
+        (kind == XRT_BACKING_ARRAY_U32 && bits > UINT32_MAX))
         return XRT_MANAGED_ARGUMENT;
     const unsigned char *element = NULL;
     XrtManagedStatus status = slice_element(&bounds, kind, index, &element);
     if (status != XRT_MANAGED_OK) return status;
     if (kind == XRT_BACKING_ARRAY_U8) *(unsigned char *)element = (unsigned char)bits;
-    else memcpy((void *)element, &bits, sizeof(bits));
+    else if (kind == XRT_BACKING_ARRAY_U32) {
+        uint32_t word = (uint32_t)bits;
+        memcpy((void *)element, &word, sizeof(word));
+    } else memcpy((void *)element, &bits, sizeof(bits));
     return XRT_MANAGED_OK;
 }
 XR_FUNCDEF XrtManagedStatus xrt_window_copy_create(XrtManagedFrame *frame, size_t slot,
@@ -200,6 +208,9 @@ XR_FUNCDEF XrtManagedStatus xrt_window_copy_create(XrtManagedFrame *frame, size_
     if (kind == XRT_BACKING_ARRAY_U64)
         return xrt_array_backing_u64_create(frame, slot, types,
             (const uint64_t *)(const void *)data, slice->count, slice->count);
+    if (kind == XRT_BACKING_ARRAY_U32)
+        return xrt_array_backing_u32_create(frame, slot, types,
+            (const uint32_t *)(const void *)data, slice->count, slice->count);
     return xrt_array_backing_i64_create(frame, slot, types,
         (const int64_t *)(const void *)data, slice->count, slice->count);
 }

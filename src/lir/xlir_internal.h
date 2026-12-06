@@ -155,7 +155,7 @@ struct XrLirModule {
     uint32_t array_ref_operations[XR_LIR_ARRAY_FAMILY_COUNT][2];
     uint32_t array_ref_random_bytes, array_u8_timing_equal, array_u8_append_bytes, array_u8_repeat_bytes;
     bool needs_array_timing_equal;
-    bool needs_bool_array, needs_rune_array;
+    bool needs_bool_array, needs_rune_array, needs_u32_array;
     bool task_array_families[XR_LIR_ARRAY_TASK_FAMILIES];
     XrLirStatus failure;
     XrLirDiagnostic failure_diagnostic;
