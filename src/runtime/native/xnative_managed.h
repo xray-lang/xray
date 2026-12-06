@@ -35,6 +35,13 @@ typedef enum XrtOwnerKind {
  * lookup or count. Every user passes the same spec with static storage
  * duration, which may have no children and no code lease. */
 XR_FUNC XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *, XrtOwnerKind, const XrtRuntimeTypeSpec *);
+/* The execution chooses tracking before its first allocation. The counters
+ * describe committed managed backings and exclude allocator metadata and the
+ * runtime's immortal Root/Frame descriptors. Each scalar is an atomic read. */
+typedef struct XrtManagedLiveValues { size_t bytes, objects; } XrtManagedLiveValues;
+XR_FUNC void xrt_billing_track_live_values(XrtBillingOwner *);
+XR_FUNC XrtManagedLiveValues xrt_billing_live_values(const XrtBillingOwner *);
+
 /* Billing credit: held bytes taken ahead of the blocks that use them. A
  * batch is granted only while no injected failure is armed and the owner
  * has room for many; otherwise exactly bytes. Blocks allocated from credit
