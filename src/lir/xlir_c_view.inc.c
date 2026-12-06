@@ -272,12 +272,12 @@ static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
             return;
         }
         c_values_ensure(c, source);
-        c_format(c, "    { XrtManagedStatus status = xrt_window_lossy_utf8(xrl_frame, %zu, &",
-            result->temporary_first_owner);
+        c_text(c, "    { XrtManagedHeader *xrl_made = NULL;\n      XrtManagedStatus status = xrt_window_lossy_utf8(&");
         c_value(c, value);
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_format(c, ", UINT32_C(%" PRIu32 "), &xrl_made);\n", source);
         c_array_require(c, source);
-        c_text(c, "    }\n");
+        c_frame_home_store(c, result->temporary_first_owner);
+        c_text(c, "xrl_made);\n    }\n");
         c_values_publish_leaf(c, v->result, source);
         return;
     }

@@ -54,11 +54,11 @@ XRAY_API XrtManagedHeader *xrt_native_window_copy(XrtBackingArrayKind, const Xrt
 XRAY_API XrtManagedStatus xrt_window_strict_utf8(XrtManagedFrame *, size_t destination,
     size_t temporary, size_t offset, size_t temporary_owner_offset,
     const XrtReadonlyWindow *, uint32_t source_id);
-/* The live window keeps its bytes immutable through this call. Success owns a
- * fresh String in the execution's destination slot. Failure preserves the
- * source and the slot's committed owner. */
-XRAY_API XrtManagedStatus xrt_window_lossy_utf8(XrtManagedFrame *, size_t destination,
-    const XrtReadonlyWindow *, uint32_t source_id);
+/* The live window keeps its bytes immutable through this call. Success puts a
+ * fresh String in the true-empty output for the caller to store; failure
+ * leaves the output empty and the source unchanged. */
+XRAY_API XrtManagedStatus xrt_window_lossy_utf8(const XrtReadonlyWindow *, uint32_t source_id,
+    XrtManagedHeader **empty);
 #ifdef __cplusplus
 }
 #endif

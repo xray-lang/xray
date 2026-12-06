@@ -83,7 +83,9 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
     }
     if (access.index==XR_LIR_SLICE_OP_LOSSY_UTF8) {
         const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
-        status=xrt_window_lossy_utf8(activation->frame,home->temporary_first_owner,&slice,source);
+        XrtManagedHeader *made=NULL;
+        status=xrt_window_lossy_utf8(&slice,source,&made);
+        status=rbc_value_store_owner(activation,home->temporary_first_owner,status,made);
         return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
     }
     if (access.index==XR_LIR_SLICE_OP_COPY) {

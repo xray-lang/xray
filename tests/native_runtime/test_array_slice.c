@@ -378,6 +378,11 @@ static void lossy_text(const XrtManagedHeader *owner, const void *bytes, size_t 
     CHECK(!memcmp(text->bytes, bytes, length));
 }
 
+/* Decode into a slot the way generated code does: the String is stored after
+ * the decoder returns it. */
+static XrtManagedStatus lossy_into(XrtManagedFrame *frame, size_t slot, const XrtReadonlyWindow *window) {
+    return SLOT_INTO(frame, slot, xrt_window_lossy_utf8(window, 0, &slot_out));
+}
 static void lossy_utf8_transaction(void *context) {
     XrtValueRoot *execution = context;
     XrtBillingOwner *billing = NULL;
@@ -406,35 +411,23 @@ static void lossy_utf8_transaction(void *context) {
     const XrtManagedHeader *old = lossy_slot(frame, destination);
     OK(xrt_window_range_bind(&home, XRT_BACKING_ARRAY_U8, source, 1, 6));
     const XrtReadonlyWindow *window = &storage->input.value;
-    XrtManagedRoot *foreign_root = NULL;
-    XrtManagedFrame *foreign_frame = NULL;
-    OK(xrt_managed_root_new(billing, &foreign_root));
-    OK(xrt_managed_frame_enter(foreign_root, 1, &foreign_frame));
-    OK(SLOT_INTO(foreign_frame, 0, xrt_string_backing_create(types, "foreign", 7, 0, &slot_out)));
-    CHECK(xrt_window_lossy_utf8(foreign_frame, 0, window, 0) == XRT_MANAGED_ARGUMENT);
-    lossy_text(lossy_slot(foreign_frame, 0), "foreign", 7, 7);
-    OK(xrt_managed_frame_leave(foreign_root, foreign_frame));
-    OK(xrt_managed_root_destroy(&foreign_root));
 
     const XrtBillingStats before = xrt_billing_owner_stats(billing);
-    CHECK(xrt_window_lossy_utf8(frame, destination, NULL, 0) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_window_lossy_utf8(frame, destination, &(XrtReadonlyWindow){integer, 0, 1}, 0) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_window_lossy_utf8(frame, destination, &(XrtReadonlyWindow){source, 2, SIZE_MAX}, 0) == XRT_MANAGED_BOUNDS);
-    CHECK(xrt_window_lossy_utf8(NULL, destination, window, 0) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_window_lossy_utf8(frame, slot_count, window, 0) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_window_lossy_utf8(frame, wrong_kind, window, 0) == XRT_MANAGED_ARGUMENT);
+    CHECK(lossy_into(frame, destination, NULL) == XRT_MANAGED_ARGUMENT);
+    CHECK(lossy_into(frame, destination, &(XrtReadonlyWindow){integer, 0, 1}) == XRT_MANAGED_ARGUMENT);
+    CHECK(lossy_into(frame, destination, &(XrtReadonlyWindow){source, 2, SIZE_MAX}) == XRT_MANAGED_BOUNDS);
     CHECK(lossy_slot(frame, wrong_kind) == integer);
     CHECK(xrt_billing_owner_stats(billing).allocations == before.allocations);
 
     xrt_billing_owner_fail_after(billing, 0);
-    CHECK(xrt_window_lossy_utf8(frame, destination, window, 0) == XRT_MANAGED_OOM);
+    CHECK(lossy_into(frame, destination, window) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     CHECK(lossy_slot(frame, destination) == old && storage->input.hold == source);
 
     const size_t remaining = (size_t)execution->byte_limit - before.bytes;
     void *reservation = NULL;
     OK(xrt_managed_metadata_allocate(billing, remaining, &reservation));
-    CHECK(xrt_window_lossy_utf8(frame, destination, window, 0) == XRT_MANAGED_LIMIT);
+    CHECK(lossy_into(frame, destination, window) == XRT_MANAGED_LIMIT);
     xrt_managed_metadata_free(billing, reservation, remaining);
     const XrtBillingStats after = xrt_billing_owner_stats(billing);
     CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
@@ -443,13 +436,13 @@ static void lossy_utf8_transaction(void *context) {
     CHECK(lossy_slot(frame, input) == source &&
         !memcmp(((const XrtArrayBacking *)source)->elements, content, sizeof(content)));
 
-    OK(xrt_window_lossy_utf8(frame, copy, window, 0));
+    OK(lossy_into(frame, copy, window));
     const XrtManagedHeader *valid = lossy_slot(frame, copy);
     OK(xrt_managed_slot_drop(frame, input));
     OK(xrt_managed_slot_drop(frame, keeper));
     lossy_text(valid, content + 1, 5, 4);
     OK(xrt_string_bytes_bind(&home, valid));
-    OK(xrt_window_lossy_utf8(frame, destination, &storage->input.value, 0));
+    OK(lossy_into(frame, destination, &storage->input.value));
     CHECK(lossy_slot(frame, destination) != valid);
     OK(xrt_managed_slot_drop(frame, copy));
     OK(xrt_managed_slot_drop(frame, keeper));
@@ -467,11 +460,11 @@ static void lossy_utf8_transaction(void *context) {
         OK(SLOT_INTO(frame, input, xrt_array_backing_u8_create(types, malformed[i].bytes, length, length, &slot_out)));
         XrtManagedHeader *owner = lossy_slot(frame, input);
         const XrtReadonlyWindow invalid = {owner, 0, length};
-        OK(xrt_window_lossy_utf8(frame, destination, &invalid, 0));
+        OK(lossy_into(frame, destination, &invalid));
         lossy_text(lossy_slot(frame, destination), replacement, 3 * runes, runes);
     }
     const XrtReadonlyWindow empty = {lossy_slot(frame, input), malformed[3].length, 0};
-    OK(xrt_window_lossy_utf8(frame, destination, &empty, 0));
+    OK(lossy_into(frame, destination, &empty));
     lossy_text(lossy_slot(frame, destination), "", 0, 0);
     OK(xrt_managed_frame_leave(root, frame));
 }
