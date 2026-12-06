@@ -116,8 +116,9 @@ typedef struct PlanMapProbe {
 
 static void exercise_plan_map(void *context) {
     PlanMapProbe *probe = context;
-    xrt_native_parallel_plan_map_i64(probe->frame, 4, &probe->plan->lifecycle, 1, 3, 5, 512, 0,
-        plan_map_index, (uintptr_t)probe->plan, 1);
+    xrt_native_parallel_plan_map_scalar(probe->frame, 4, XRT_BACKING_ARRAY_I64,
+        &probe->plan->lifecycle, 1, 3, 5, 512, 0,
+        (XrtNativePlanScalarMapper){.i64=plan_map_index}, (uintptr_t)probe->plan, 1);
 }
 
 static int64_t plan_lifecycle(const PlanProbe *probe) {
@@ -220,8 +221,9 @@ static void exercise_plan_map_into(void *context) {
     PlanMapIntoProbe *probe = context;
     atomic_store(&probe->plan->arrived, 0);
     const XrtPlace binding = {.frame=probe->frame, .slot=1, .nulls=XRT_PLACE_NONNULL};
-    xrt_native_parallel_plan_map_into_i64(&binding, probe->frame, 5, &probe->plan->lifecycle,
-        1, 3, 5, probe->count, 0, plan_map_into_item, (uintptr_t)probe, 1);
+    xrt_native_parallel_plan_map_into_scalar(&binding, probe->frame, 5, XRT_BACKING_ARRAY_I64,
+        &probe->plan->lifecycle, 1, 3, 5, probe->count, 0,
+        (XrtNativePlanScalarMapper){.i64=plan_map_into_item}, (uintptr_t)probe, 1);
 }
 
 static void check_plan_map_contents(const XrtArrayBacking *array, int64_t bias) {

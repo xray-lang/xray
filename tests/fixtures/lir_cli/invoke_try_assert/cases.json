@@ -137,6 +137,12 @@
     "stderr": "",
     "set_env": {"XRAY_WORKERS": "2"}
   },
+  "parallel_plan_map_scalars": {
+    "exit": 0,
+    "stdout": "129\n0\n2\n9223372036854776832\n9223372036854777984\n9223372036854778111\n-63.625\n-0.125\n0.625\n64.125\ntrue\ntrue\ntrue\ntrue\ntrue\n0\n2\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
   "parallel_plan_map_into_panic": {
     "exit": 1,
     "stdout": "",

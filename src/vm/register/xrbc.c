@@ -1713,6 +1713,13 @@ typedef struct RbcParallelPlanWork {
 
 static void rbc_parallel_plan_dispatch(void *context) {
     RbcParallelPlanWork *work = context;
+    if (work->output && work->range->result == XR_POD_U8) {
+        for (uint64_t offset = work->begin; offset < work->end; ++offset) {
+            int64_t arguments[] = {work->state, work->range->start + (int64_t)offset};
+            work->output[offset] = (uint8_t)rbc_parallel_invoke(work->execution, work->range, arguments, 2);
+        }
+        return;
+    }
     for (uint64_t offset = work->begin; offset < work->end; ++offset) {
         int64_t arguments[] = {work->state, work->range->start + (int64_t)offset};
         int64_t value = rbc_parallel_invoke(work->execution, work->range, arguments, 2);
@@ -1806,20 +1813,23 @@ static XrtManagedStatus rbc_parallel_plan_map(const XrRbcModule *module, XrRbcSt
         status = rbc_value_binding_place(module, stack, rbc_value_origin(activation, args[5]), &external, &output);
         if (status != XRT_MANAGED_OK) return status;
     }
+    uint32_t array = result ? result : args[5];
+    XrtBackingArrayKind kind = xrt_backing_array_kind_from_value(rbc_value_kind(module, activation->code, array));
     RbcParallelRange range = {0};
     if (dispatch.count) {
-        status = rbc_parallel_receive(module, stack, activation, args[4], 2, XR_POD_I64, start, source, &range);
+        status = rbc_parallel_receive(module, stack, activation, args[4], 2,
+            rbc_parallel_map_result(kind), start, source, &range);
         if (status != XRT_MANAGED_OK) return status;
     }
     XrtExecutionFailure failure = {0};
     if (result) {
         const XrLirValueHome *home = rbc_value_home(activation->code, result);
-        status = xrt_parallel_plan_map_i64(activation->frame, home->temporary_first_owner, types, &dispatch,
+        status = xrt_parallel_plan_map_scalar(activation->frame, home->temporary_first_owner, types, kind, &dispatch,
             start, rbc_parallel_plan_map_lane, &range, &failure);
     } else {
         const XrLirHomeWorkspace *staging = &activation->code->homes->workspaces[workspace];
-        status = xrt_parallel_plan_map_into_i64(&output, activation->frame, staging->first_owner, types, &dispatch,
-            start, rbc_parallel_plan_map_lane, &range, &failure);
+        status = xrt_parallel_plan_map_into_scalar(&output, activation->frame, staging->first_owner, types, kind,
+            &dispatch, start, rbc_parallel_plan_map_lane, &range, &failure);
     }
     rbc_parallel_release(&range);
     if (failure.kind) xrt_execution_rethrow_take(&failure);

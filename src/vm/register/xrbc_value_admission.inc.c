@@ -1225,8 +1225,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         bool reduce = a.operation == XR_RBC_VALUE_PARALLEL_PLAN_REDUCE;
         if (!owned || a.source || a.other || a.index || a.window || a.count != (reduce ? 7u : 5u) ||
             a.first > code->argument_count || a.count > code->argument_count - a.first || !code->arguments) return false;
-        if (map ? !rbc_value_array(module, code, a.result, true) ||
-                rbc_value_kind(module, code, a.result) != XRT_VALUE_ARRAY_I64 :
+        if (map ? !rbc_value_array(module, code, a.result, true) :
             !rbc_value_scalar(code, function, a.result, XR_RBC_BITS)) return false;
         const uint32_t *args = code->arguments + a.first;
         if (!rbc_value_inline(module, code, args[0], false) ||
@@ -1234,8 +1233,10 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         uint32_t first_callback = reduce ? 5 : 4;
         for (uint32_t p = 1; p < first_callback; ++p)
             if (!rbc_value_scalar(code, function, args[p], XR_RBC_BITS)) return false;
-        return rbc_parallel_signature(module, rbc_value_signature(module, code, args[first_callback]), 2,
-            map || reduce ? XR_POD_I64 : XR_POD_UNIT) &&
+        XrPodScalar result = map ? rbc_parallel_map_result(
+            xrt_backing_array_kind_from_value(rbc_value_kind(module, code, a.result))) :
+            reduce ? XR_POD_I64 : XR_POD_UNIT;
+        return rbc_parallel_signature(module, rbc_value_signature(module, code, args[first_callback]), 2, result) &&
             (!reduce || rbc_parallel_signature(module, rbc_value_signature(module, code, args[6]), 2, XR_POD_I64));
     }
     case XR_RBC_VALUE_PARALLEL_MAP_INTO: case XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO: {
@@ -1258,7 +1259,6 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_binding(code, output)->kind != XR_LIR_HOME_BINDING_PARAMETER ||
             !rbc_value_binding_workspace(code, a, event, output, args[callback])) return false;
         XrtValueKind kind = rbc_value_kind(module, code, output);
-        if (plan && kind != XRT_VALUE_ARRAY_I64) return false;
         XrPodScalar scalar = rbc_parallel_map_result(xrt_backing_array_kind_from_value(kind));
         XrLirHomeEvent plain = *event;
         plain.operation = 0;

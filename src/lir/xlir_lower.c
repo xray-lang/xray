@@ -2609,10 +2609,10 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             return lower_unsupported(c, "parallel.Plan state type");
         if (plan_batch == XR_LIR_PARALLEL_PLAN_REDUCE && lower_type(c, f->result) != XR_LIR_I64)
             return lower_unsupported(c, "parallel.Plan.reduce accumulator type");
-        if (plan_batch == XR_LIR_PARALLEL_PLAN_MAP && lower_array_element(c, f->result) != XR_LIR_I64)
+        if (plan_batch == XR_LIR_PARALLEL_PLAN_MAP && !xr_lir_array_holdable(lower_array_element(c, f->result)))
             return lower_unsupported(c, "parallel.Plan.map result element type");
         if (plan_batch == XR_LIR_PARALLEL_PLAN_MAP_INTO && (f->parameter_count != 6 ||
-            lower_array_element(c, xr_xir_cell_element(c->source->types, f->parameters[5])) != XR_LIR_I64))
+            !xr_lir_array_holdable(lower_array_element(c, xr_xir_cell_element(c->source->types, f->parameters[5])))))
             return lower_unsupported(c, "parallel.Plan.mapInto result element type");
     }
     if (xr_lir_task_handle(lower_type(c, f->result)))

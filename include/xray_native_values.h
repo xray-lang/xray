@@ -17,6 +17,7 @@
 #include "xray_native_function.h"
 #include "xray_native_value_image.h"
 #include "xray_native_map.h"
+#include "xray_native_array.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -61,19 +62,25 @@ typedef struct XrtNativeClassField {
 XRAY_API int64_t xrt_native_parallel_plan_i64(const XrtNativeClassField *lifecycle,
     uint32_t lanes_field, uint32_t empty_field, int64_t start, int64_t count, int64_t workers,
     void (*body)(uintptr_t, int64_t lane_state, int64_t index), uintptr_t environment, uint32_t source_id);
-XRAY_API void xrt_native_parallel_plan_map_i64(XrtManagedFrame *, size_t destination,
+typedef union XrtNativePlanScalarMapper {
+    int64_t (*i64)(uintptr_t, int64_t lane_state, int64_t index);
+    uint8_t (*u8)(uintptr_t, int64_t lane_state, int64_t index);
+    uint64_t (*u64)(uintptr_t, int64_t lane_state, int64_t index);
+    double (*f64)(uintptr_t, int64_t lane_state, int64_t index);
+} XrtNativePlanScalarMapper;
+XRAY_API void xrt_native_parallel_plan_map_scalar(XrtManagedFrame *, size_t destination, XrtBackingArrayKind,
     const XrtNativeClassField *lifecycle, uint32_t lanes_field, uint32_t empty_field,
-    int64_t start, int64_t count, int64_t workers,
-    int64_t (*body)(uintptr_t, int64_t lane_state, int64_t index), uintptr_t environment, uint32_t source_id);
+    int64_t start, int64_t count, int64_t workers, XrtNativePlanScalarMapper,
+    uintptr_t environment, uint32_t source_id);
 /* The source call has checked for a closed or active Plan. */
 XRAY_API int64_t xrt_native_parallel_plan_reduce_i64(const XrtNativeClassField *lifecycle,
     uint32_t lanes_field, uint32_t empty_field, int64_t start, int64_t count, int64_t workers, int64_t initial,
     int64_t (*body)(uintptr_t, int64_t lane_state, int64_t index), uintptr_t body_environment,
     int64_t (*combine)(uintptr_t, int64_t, int64_t), uintptr_t combine_environment, uint32_t source_id);
-XRAY_API void xrt_native_parallel_plan_map_into_i64(const struct XrtPlace *, XrtManagedFrame *,
-    size_t temporary, const XrtNativeClassField *lifecycle, uint32_t lanes_field, uint32_t empty_field,
-    int64_t start, int64_t count, int64_t workers,
-    int64_t (*body)(uintptr_t, int64_t lane_state, int64_t index), uintptr_t environment, uint32_t source_id);
+XRAY_API void xrt_native_parallel_plan_map_into_scalar(const struct XrtPlace *, XrtManagedFrame *,
+    size_t temporary, XrtBackingArrayKind, const XrtNativeClassField *lifecycle, uint32_t lanes_field,
+    uint32_t empty_field, int64_t start, int64_t count, int64_t workers, XrtNativePlanScalarMapper,
+    uintptr_t environment, uint32_t source_id);
 XRAY_API void xrt_native_class_scalar_field_write(const XrtNativeClassField *,
     const void *bytes, size_t size, uint32_t source_id);
 /* Copies an independently owned field snapshot into a slot in the active

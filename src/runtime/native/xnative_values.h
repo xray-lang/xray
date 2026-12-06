@@ -51,10 +51,10 @@ typedef void (*XrtParallelMapLane)(void *context, uint32_t lane, int64_t start,
 XR_FUNC XrtManagedStatus xrt_parallel_map_scalar(XrtManagedFrame *, size_t, const XrtBackingTypes *,
     XrtBackingArrayKind, int64_t start, int64_t count, int64_t workers, XrtParallelMapLane, void *context,
     struct XrtExecutionFailure *empty_failure);
-typedef void (*XrtParallelI64PlanMapLane)(void *context, uint32_t lane, int64_t state,
+typedef void (*XrtParallelPlanMapLane)(void *context, uint32_t lane, int64_t state,
     int64_t start, uint64_t begin, uint64_t end, unsigned char *output);
-XR_FUNC XrtManagedStatus xrt_parallel_plan_map_i64(XrtManagedFrame *, size_t, const XrtBackingTypes *,
-    const struct XrtPlanI64Dispatch *, int64_t start, XrtParallelI64PlanMapLane, void *context,
+XR_FUNC XrtManagedStatus xrt_parallel_plan_map_scalar(XrtManagedFrame *, size_t, const XrtBackingTypes *,
+    XrtBackingArrayKind, const struct XrtPlanI64Dispatch *, int64_t start, XrtParallelPlanMapLane, void *context,
     struct XrtExecutionFailure *empty_failure);
 typedef struct XrtParallelMapRequest {
     int64_t start, count, workers;
@@ -68,9 +68,9 @@ struct XrtPlace;
 XR_FUNC XrtManagedStatus xrt_parallel_map_into_scalar(const struct XrtPlace *, XrtManagedFrame *,
     size_t temporary, const XrtBackingTypes *, XrtBackingArrayKind, const XrtParallelMapRequest *,
     struct XrtExecutionFailure *empty_failure);
-XR_FUNC XrtManagedStatus xrt_parallel_plan_map_into_i64(const struct XrtPlace *, XrtManagedFrame *,
-    size_t temporary, const XrtBackingTypes *, const struct XrtPlanI64Dispatch *, int64_t start,
-    XrtParallelI64PlanMapLane, void *context, struct XrtExecutionFailure *empty_failure);
+XR_FUNC XrtManagedStatus xrt_parallel_plan_map_into_scalar(const struct XrtPlace *, XrtManagedFrame *,
+    size_t temporary, const XrtBackingTypes *, XrtBackingArrayKind, const struct XrtPlanI64Dispatch *, int64_t start,
+    XrtParallelPlanMapLane, void *context, struct XrtExecutionFailure *empty_failure);
 /* Builds the descriptor families every runner reads before a second runner starts. */
 XR_FUNC XrtManagedStatus xrt_native_values_share(XrtValueRoot *);
 /* Lend the metadata handle slot of this thread's runner, which is the

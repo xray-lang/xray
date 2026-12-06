@@ -1,0 +1,66 @@
+import parallel
+
+const arrived = Atomic<i64>(0)
+const high: u64 = 9223372036854775808
+
+nosuspend fn initialize(lane: i64) -> i64 {
+    return lane + 1
+}
+
+nosuspend fn byteAt(state: i64, index: i64) -> u8 {
+    return ((state + index) & 255) as u8
+}
+
+nosuspend fn wordAt(state: i64, index: i64) -> u64 {
+    return high + ((index + 128 + state * 1024) as u64)
+}
+
+nosuspend fn fractionAt(state: i64, index: i64) -> f64 {
+    if (index == -128 || index == 0) {
+        arrived.add(1, Ordering.Relaxed)
+        while (arrived.load(Ordering.Relaxed) < 2) {}
+    }
+    return (index as f64) * 0.5 + (state as f64) * 0.25 + 0.125
+}
+
+fn exercise() {
+    const plan = try! parallel.Plan<i64>(parallel.Options(2), initialize)
+    const bytes = try! plan.map(-128..128, byteAt)
+    print(bytes[0])
+    print(bytes[127])
+    print(bytes[128])
+
+    const words = try! plan.map(-128..128, wordAt)
+    print(words[0])
+    print(words[128])
+    print(words[255])
+
+    const fractions = try! plan.map(-128..128, fractionAt)
+    print(fractions[0])
+    print(fractions[127])
+    print(fractions[128])
+    print(fractions[255])
+
+    var byteOutput: Array<u8> = [11, 12]
+    const byteSnapshot = byteOutput
+    try! plan.mapInto(-128..128, ref byteOutput, byteAt)
+    print(len(byteOutput) == 256 && byteOutput[127] == 0 && byteOutput[128] == 2)
+    print(len(byteSnapshot) == 2 && byteSnapshot[1] == 12)
+
+    var wordOutput: Array<u64> = [9]
+    try! plan.mapInto(-128..128, ref wordOutput, wordAt)
+    print(len(wordOutput) == 256 && wordOutput[0] == words[0] && wordOutput[255] == words[255])
+
+    var floatOutput = Array<f64>.withCapacity(512)
+    floatOutput.push(4.5)
+    arrived.store(0, Ordering.Relaxed)
+    try! plan.mapInto(-128..128, ref floatOutput, fractionAt)
+    print(len(floatOutput) == 256 && floatOutput[0] == fractions[0] && floatOutput[255] == fractions[255])
+    try! plan.mapInto(0..0, ref floatOutput, fractionAt)
+    print(len(floatOutput) == 0 && floatOutput.capacity >= 512)
+    print(len(try! plan.map(0..0, fractionAt)))
+    print(arrived.load(Ordering.Relaxed))
+    plan.close()
+}
+
+exercise()
