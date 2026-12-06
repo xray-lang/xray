@@ -94,6 +94,10 @@ static XrOsIoStatus owned_pipe_request_cancel(OwnedPipeOp *op){
 }
 static XrOsIoStatus owned_pipe_probe(OwnedPipeOp *op){
     if(op->terminal)return XR_OS_IO_OK;
+    if (atomic_load_explicit(&op->complete, memory_order_acquire)) {
+        op->terminal = true;
+        return XR_OS_IO_OK;
+    }
     if(atomic_load_explicit(&op->cancelled,memory_order_acquire)){
         XrOsIoStatus status=owned_pipe_request_cancel(op);if(status!=XR_OS_IO_OK)return status;
     }
@@ -179,7 +183,12 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_operation_close(XrOsPipeOperation *operation,
     pair->busy=operation->busy=true;XrOsIoStatus status=owned_pipe_probe(op);
     if(status==XR_OS_IO_OK&&!op->terminal){status=owned_pipe_request_cancel(op);if(status==XR_OS_IO_OK)*closed=false;}
     else if(status==XR_OS_IO_OK){
-        if(op->thread){if(CloseHandle(op->thread))op->thread=NULL;else status=owned_pipe_error(GetLastError());}
+        if (op->thread) {
+            /* The syscall is over. Only notification and worker exit remain. */
+            if (WaitForSingleObject(op->thread, INFINITE) != WAIT_OBJECT_0) status = XR_OS_IO_IO;
+            else if (CloseHandle(op->thread)) op->thread = NULL;
+            else status = owned_pipe_error(GetLastError());
+        }
         if(status==XR_OS_IO_OK&&op->duplicate){if(CloseHandle(op->duplicate))op->duplicate=NULL;else status=owned_pipe_error(GetLastError());}
         if(status==XR_OS_IO_OK){
             OwnedPipeState *pipe=op->pipe;OwnedPipeOp **link=&pipe->operations;
