@@ -2561,8 +2561,22 @@ static bool lower_crypto_timing_equal(const Lower *c, uint32_t function) {
 }
 
 static bool lower_timeout_error_types(Lower *, const XrXirFunction *);
-static const char lower_plan_range_name[] = "_runPlanForEach";
-static const char lower_plan_reduce_name[] = "_runPlanReduce";
+static XrLirOp lower_plan_batch(const Lower *c, uint32_t function) {
+    static const struct {
+        const char *name;
+        size_t length;
+        XrLirOp operation;
+    } declarations[] = {
+        {"_runPlanForEach", sizeof("_runPlanForEach") - 1, XR_LIR_PARALLEL_PLAN_RANGE},
+        {"_runPlanReduce", sizeof("_runPlanReduce") - 1, XR_LIR_PARALLEL_PLAN_REDUCE},
+        {"_runPlanMap", sizeof("_runPlanMap") - 1, XR_LIR_PARALLEL_PLAN_MAP},
+        {"_runPlanMapInto", sizeof("_runPlanMapInto") - 1, XR_LIR_PARALLEL_PLAN_MAP_INTO}
+    };
+    for (size_t i = 0; i < sizeof(declarations) / sizeof(declarations[0]); ++i)
+        if (xir_parallel_declaration(c->source, function, declarations[i].name, declarations[i].length, false))
+            return declarations[i].operation;
+    return XR_LIR_OP_INVALID;
+}
 
 static bool lower_admit_function(Lower *c, uint32_t function) {
     c->function = function;
@@ -2570,18 +2584,20 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     c->instruction = UINT32_MAX;
     const XrXirFunction *f = &c->source->functions[function];
     XR_DCHECK(c->active[function], "only executable functions enter admission");
-    bool plan_range = xir_parallel_declaration(c->source, function, lower_plan_range_name,
-        sizeof(lower_plan_range_name) - 1, false);
-    bool plan_reduce = xir_parallel_declaration(c->source, function, lower_plan_reduce_name,
-        sizeof(lower_plan_reduce_name) - 1, false);
-    if (plan_range || plan_reduce) {
+    XrLirOp plan_batch = lower_plan_batch(c, function);
+    if (plan_batch != XR_LIR_OP_INVALID) {
         const XrXirTypeNode *plan = f->parameter_count ?
             xr_xir_type_node(c->source->types, f->parameters[0]) : NULL;
         if (!plan || plan->kind != XR_XIR_TYPE_NOMINAL || plan->nominal.argument_count != 1 ||
             plan->nominal.arguments[0] != XR_XIR_I64)
-            return lower_unsupported(c, plan_range ? "parallel.Plan.forEach state type" : "parallel.Plan.reduce state type");
-        if (plan_reduce && lower_type(c, f->result) != XR_LIR_I64)
+            return lower_unsupported(c, "parallel.Plan state type");
+        if (plan_batch == XR_LIR_PARALLEL_PLAN_REDUCE && lower_type(c, f->result) != XR_LIR_I64)
             return lower_unsupported(c, "parallel.Plan.reduce accumulator type");
+        if (plan_batch == XR_LIR_PARALLEL_PLAN_MAP && lower_array_element(c, f->result) != XR_LIR_I64)
+            return lower_unsupported(c, "parallel.Plan.map result element type");
+        if (plan_batch == XR_LIR_PARALLEL_PLAN_MAP_INTO && (f->parameter_count != 6 ||
+            lower_array_element(c, xr_xir_cell_element(c->source->types, f->parameters[5])) != XR_LIR_I64))
+            return lower_unsupported(c, "parallel.Plan.mapInto result element type");
     }
     if (xr_lir_task_handle(lower_type(c, f->result)))
         return lower_unsupported(c, "task owner returned from a function");
@@ -5792,11 +5808,12 @@ static bool lower_math_lerp_callable(Lower *c, XrLirFunction function) {
 
 static bool lower_parallel_range_body(Lower *c, XrLirFunction function, XrLirOp operation) {
     XrLirValue arguments[7], result;
-    bool unit = operation == XR_LIR_PARALLEL_RANGE || operation == XR_LIR_PARALLEL_MAP_INTO;
-    XrLirType type = unit ? XR_LIR_UNIT : operation == XR_LIR_PARALLEL_MAP ? XR_LIR_ARRAY : XR_LIR_I64;
-    uint32_t count = operation == XR_LIR_PARALLEL_PLAN_REDUCE ? 7 : operation == XR_LIR_PARALLEL_REDUCE ? 6 :
-        (operation == XR_LIR_PARALLEL_PLAN_RANGE || operation == XR_LIR_PARALLEL_MAP_INTO) ? 5 :
-        operation == XR_LIR_PARALLEL_PLAN_LIMIT ? 1 : 4;
+    bool unit = operation == XR_LIR_PARALLEL_RANGE || xr_lir_parallel_map_into(operation);
+    bool map = operation == XR_LIR_PARALLEL_MAP || operation == XR_LIR_PARALLEL_PLAN_MAP;
+    XrLirType type = unit ? XR_LIR_UNIT : map ? XR_LIR_ARRAY : XR_LIR_I64;
+    uint32_t count = c->module->functions[function.id - 1].parameter_count;
+    if (count > sizeof(arguments) / sizeof(arguments[0]))
+        return lower_unsupported(c, "parallel batch physical parameters");
     XrLirBlock block;
     if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
         !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
@@ -5846,10 +5863,9 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
     }
     if (xir_parallel_declaration(c->source, index, plan_limit, sizeof(plan_limit) - 1, false))
         return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_PLAN_LIMIT);
-    if (xir_parallel_declaration(c->source, index, lower_plan_range_name, sizeof(lower_plan_range_name) - 1, false))
-        return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_PLAN_RANGE);
-    if (xir_parallel_declaration(c->source, index, lower_plan_reduce_name, sizeof(lower_plan_reduce_name) - 1, false))
-        return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_PLAN_REDUCE);
+    XrLirOp plan_batch = lower_plan_batch(c, index);
+    if (plan_batch != XR_LIR_OP_INVALID)
+        return lower_parallel_range_body(c, c->functions[index], plan_batch);
     if (!c->source->functions[index].block_count) return lower_host_function(c, index);
     LowerFunction f = {.owner = c, .source = &c->source->functions[index],
         .function = consuming ? c->consuming[index] : c->functions[index], .consuming = consuming};

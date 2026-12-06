@@ -901,6 +901,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_PARALLEL_RANGE: case XR_LIR_PARALLEL_MAP: case XR_LIR_PARALLEL_REDUCE:
         case XR_LIR_PARALLEL_MAP_INTO:
         case XR_LIR_PARALLEL_PLAN_RANGE: case XR_LIR_PARALLEL_PLAN_LIMIT: case XR_LIR_PARALLEL_PLAN_REDUCE:
+        case XR_LIR_PARALLEL_PLAN_MAP: case XR_LIR_PARALLEL_PLAN_MAP_INTO:
             c->runtime = c->tasks = true;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_OVERFLOW, "parallel source map overflow");
@@ -2042,40 +2043,45 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_parallel_op(v->op)) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
         bool reduce = v->op == XR_LIR_PARALLEL_REDUCE;
-        bool into = v->op == XR_LIR_PARALLEL_MAP_INTO;
+        bool into = xr_lir_parallel_map_into(v->op);
+        bool plan_into = v->op == XR_LIR_PARALLEL_PLAN_MAP_INTO;
+        bool plan_map = v->op == XR_LIR_PARALLEL_PLAN_MAP;
+        bool map = v->op == XR_LIR_PARALLEL_MAP || plan_map;
         bool plan_reduce = v->op == XR_LIR_PARALLEL_PLAN_REDUCE;
-        bool plan = v->op == XR_LIR_PARALLEL_PLAN_RANGE || plan_reduce;
-        if (v->op == XR_LIR_PARALLEL_MAP) {
+        bool plan = v->op == XR_LIR_PARALLEL_PLAN_RANGE || plan_reduce || plan_map || plan_into;
+        if (map) {
             c_values_ensure(c, source);
-            c_format(c, "    xrt_native_parallel_map_i64(xrl_frame, %zu, ",
+            c_format(c, "    %s(xrl_frame, %zu, ",
+                plan_map ? "xrt_native_parallel_plan_map_i64" : "xrt_native_parallel_map_i64",
                 c->homes->values[v->result].temporary_first_owner);
         } else if (into) {
             const XrLirHomeWorkspace *workspace = c_array_workspace(c);
             if (!workspace) return;
             c_values_ensure(c, source);
-            c_text(c, "    xrt_native_parallel_map_into_i64(&");
-            c_value(c, v->operands[4]);
+            c_text(c, plan_into ?
+                "    xrt_native_parallel_plan_map_into_i64(&" : "    xrt_native_parallel_map_into_i64(&");
+            c_value(c, v->operands[v->operand_count - 1]);
             c_format(c, ", xrl_frame, %zu, ", workspace->first_owner);
-        } else if (plan) {
-            uint32_t receiver = v->operands[0];
+        } else if (plan || reduce) {
             c_text(c, "    ");
             c_value(c, v->result);
-            c_text(c, plan_reduce ? " = xrt_native_parallel_plan_reduce_i64(&(XrtNativeClassField){" :
-                " = xrt_native_parallel_plan_i64(&(XrtNativeClassField){");
+            const char *name = plan_reduce ? "xrt_native_parallel_plan_reduce_i64" :
+                plan ? "xrt_native_parallel_plan_i64" : "xrt_native_parallel_reduce_i64";
+            c_format(c, " = %s(", name);
+        } else c_text(c, "    xrt_native_parallel_range(");
+        if (plan) {
+            uint32_t receiver = v->operands[0];
+            c_text(c, "&(XrtNativeClassField){");
             c_value(c, receiver);
             c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), 2}, 1, 3, ",
                 c->homes->values[receiver].type);
-        } else if (reduce) {
-            c_text(c, "    ");
-            c_value(c, v->result);
-            c_text(c, " = xrt_native_parallel_reduce_i64(");
-        } else c_text(c, "    xrt_native_parallel_range(");
+        }
         uint32_t first = plan_reduce ? 5 : reduce || plan ? 4 : 3;
         for (uint32_t p = plan ? 1u : 0u; p < first; ++p) {
             c_value(c, v->operands[p]);
             c_text(c, ", ");
         }
-        uint32_t callbacks_end = into ? 4 : v->operand_count;
+        uint32_t callbacks_end = v->operand_count - (into ? 1u : 0u);
         for (uint32_t p = first; p < callbacks_end; ++p) {
             uint32_t callback = v->operands[p];
             c_text(c, "((const XrlFnEntry *)");
@@ -2085,7 +2091,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, ".environment, ");
         }
         c_format(c, "UINT32_C(%" PRIu32 "));\n", source);
-        if (v->op == XR_LIR_PARALLEL_MAP) c_values_publish_leaf(c, v->result, source);
+        if (map) c_values_publish_leaf(c, v->result, source);
         return;
     }
     if (xr_lir_atomic_op(v->op)) { c_atomic_instruction(c, v); return; }

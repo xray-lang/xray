@@ -25,7 +25,9 @@ static bool xir_parallel_range_call(const XrXirModule *module, const XrXirInstru
         xir_parallel_declaration(module, target, map, sizeof(map) - 1, true) ||
         xir_parallel_map_into(module, target) || xir_parallel_reduce(module, target) ||
         xir_parallel_plan_method(module, target, for_each, sizeof(for_each) - 1) ||
-        xir_parallel_plan_method(module, target, "reduce", sizeof("reduce") - 1);
+        xir_parallel_plan_method(module, target, "reduce", sizeof("reduce") - 1) ||
+        xir_parallel_plan_method(module, target, map, sizeof(map) - 1) ||
+        xir_parallel_plan_method(module, target, "mapInto", sizeof("mapInto") - 1);
 }
 
 static const XrXirInstruction *xir_parallel_reference(const XrXirFunction *f, uint32_t value) {
@@ -140,9 +142,12 @@ static XrXirStatus xir_parallel_callback(const XrXirCompileContext *remaining,
     uint32_t target = (uint32_t)call->immediate;
     bool plan_reduce = xir_parallel_plan_method(module, target, "reduce", sizeof("reduce") - 1);
     bool reduce = plan_reduce || xir_parallel_reduce(module, target);
-    bool plan = plan_reduce || xir_parallel_plan_method(module, target, "forEach", sizeof("forEach") - 1);
-    bool into = xir_parallel_map_into(module, target);
-    uint32_t callback = plan_reduce ? 3u : reduce || plan || into ? 2u : 1u;
+    bool plan_into = xir_parallel_plan_method(module, target, "mapInto", sizeof("mapInto") - 1);
+    bool plan = plan_reduce || plan_into ||
+        xir_parallel_plan_method(module, target, "forEach", sizeof("forEach") - 1) ||
+        xir_parallel_plan_method(module, target, "map", sizeof("map") - 1);
+    bool into = plan_into || xir_parallel_map_into(module, target);
+    uint32_t callback = plan_reduce || plan_into ? 3u : reduce || plan || into ? 2u : 1u;
     uint32_t expected_count = reduce ? 5 : into ? 4 : 3;
     uint32_t first, count;
     if (!xr_xir_direct_argument_range(call, &first, &count) || count != expected_count ||
