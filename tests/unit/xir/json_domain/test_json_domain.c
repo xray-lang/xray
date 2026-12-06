@@ -25,7 +25,7 @@
 #include <string.h>
 #define CHECK(c) do {if(!(c)){fprintf(stderr,"%d: %s\n",__LINE__,#c);exit(1);}}while(0)
 #include "../xir_source_compile_owner.h"
-static const char source[]="struct User {name:string;age:i64}\n"
+static const char json_domain_source[]="struct User {name:string;age:i64}\n"
     "var user=User{name:\"Alice\",age:30}\n"
     "var data:JSON.Object={\"name\":\"Alice\",\"age\":30,\"ok\":true,\"ratio\":1.5,\"nil\":null}\n"
     "data[\"traceId\"]=\"req-1\"\n"
@@ -151,9 +151,9 @@ static void packet_controls(const XrXirArtifact *producer) {
     printf("Folded JSON packet control: writer=%zu reader=%zu cancellation prefixes\n",writes,reads);
 }
 static void owned_receiving(void) {
-    char *buffer=malloc(sizeof(source)-1);CHECK(buffer);memcpy(buffer,source,sizeof(source)-1);
-    XrXirSourceResult result={0};CHECK(check_text(buffer,sizeof(source)-1,NULL,&result)==XR_XIR_OK);
-    memset(buffer,0xa5,sizeof(source)-1);free(buffer);facts(result.checked);packet_failures(result.checked);packet_controls(result.checked);
+    char *buffer=malloc(sizeof(json_domain_source)-1);CHECK(buffer);memcpy(buffer,json_domain_source,sizeof(json_domain_source)-1);
+    XrXirSourceResult result={0};CHECK(check_text(buffer,sizeof(json_domain_source)-1,NULL,&result)==XR_XIR_OK);
+    memset(buffer,0xa5,sizeof(json_domain_source)-1);free(buffer);facts(result.checked);packet_failures(result.checked);packet_controls(result.checked);
     XrXirCheckedPacket packet={0};XrXirDiagnostic diagnostic={0};
     CHECK(xr_xir_compile_checked_write(result.checked,&packet,&diagnostic)==XR_XIR_OK);
     xr_xir_compile_source_result_free(&result);
@@ -559,7 +559,7 @@ int main(void) {
     puts("JSON owner phase: active value tags and retirement");fflush(stdout);owned_tags();
     puts("JSON owner phase: Source producer retirement / cold packet / packet FI and cancellation");fflush(stdout);owned_receiving();
     puts("JSON owner phase: every Source allocation and cancellation");fflush(stdout);
-    failures_for(source, sizeof(source)-1, true);
+    failures_for(json_domain_source, sizeof(json_domain_source)-1, true);
     const char bounded[] = "struct Reading<T>{value:T}\n"
         "fn admit<T>() -> i64 where T: JSON.Decodable {return 1}\n"
         "var n=admit<Reading<Array<i64>>>()\n";
