@@ -1,0 +1,27 @@
+var constructed = 0
+
+@derive(JSON)
+class Value {
+    count: i64
+
+    init(count: i64) {
+        constructed = constructed + 1
+        this.count = count
+    }
+}
+
+struct Record { item: Value = Value(3) }
+
+fn verify() {
+    const omitted = JSON.decodeObject<Record>({})
+    print(omitted!.item.count)
+    const present = JSON.decodeObject<Record>(try! JSON.parseObject("{\"item\":{\"count\":9}}"))
+    print(present!.item.count)
+    const rejected = JSON.decodeObject<Record>(try! JSON.parseObject("{\"item\":{\"count\":true}}"))
+    print(rejected == null)
+    const unexpected = JSON.decodeObject<Record>(try! JSON.parseObject("{\"extra\":true}"))
+    print(unexpected == null)
+    print(constructed)
+}
+
+verify()

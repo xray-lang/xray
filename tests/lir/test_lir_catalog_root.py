@@ -414,10 +414,6 @@ def run_json_public_controls(args, work):
                                                b'struct Parent { item: R? }\n'
                                                b'const value = JSON.decodeObject<Parent>({})\n',
                                                b"JSON class decoding requires an accessible public explicit constructor"),
-        "decode-defaulted-required-class": (b'@derive(JSON)\nclass R { x: i64; init(x: i64) { this.x = x } }\n'
-                                             b'struct Parent { item: R = R(3) }\n'
-                                             b'const value = JSON.decodeObject<Parent>({})\n',
-                                             b"JSON class decoding requires a staged field without a declaration default"),
         "parse-class-with-declaration-initializer": (b'@derive(JSON)\nclass R { x: i64; init(x: i64) { this.x = x } }\n'
                                                       b'@derive(JSON)\nclass Parent { item: R? = null; init(item: R?) { this.item = item } }\n'
                                                       b'const value = try! JSON.parse<Parent>("{\\"item\\":null}")\n',
@@ -1468,6 +1464,7 @@ def run_json_warm_controls(args, work):
     run_public_json_document(args, work / "public-json-get-path", "public_get_path")
     run_public_json_document(args, work / "public-json-require-path", "public_require_path")
     run_public_json_document(args, work / "public-json-nullable-targets", "public_nullable_path_targets")
+    run_public_json_document(args, work / "public-json-required-class-default", "public_required_class_default_decode")
     run_json_public_controls(args, work / "public-json-controls")
 
 
