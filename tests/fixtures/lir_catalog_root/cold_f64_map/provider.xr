@@ -15,3 +15,10 @@ export fn checkedRate(value: f64, stop: bool) throws(Fault) -> Map<string, f64> 
     if (stop) { throw Fault.Stop }
     return orderedRate(value)
 }
+
+export fn selectedRate(value: f64, selected: bool, stop: bool) throws(Fault) -> Map<string, f64>? {
+    if (stop) { throw Fault.Stop }
+    if (!selected) { return null }
+    const rates: Map<string, f64> = {"chosen": value}
+    return rates
+}

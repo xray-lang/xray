@@ -128,8 +128,8 @@ static bool nullable_array_kind(XrtValueKind kind) {
 
 static bool nullable_map_kind(XrtValueKind kind) {
     return kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
-        kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
-        kind == XRT_VALUE_MAP_STRING_RECORD;
+        kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
+        kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_MAP_STRING_RECORD;
 }
 
 static bool managed_nullable(const XrtValuePlan *plan, bool named) {

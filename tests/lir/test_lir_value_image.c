@@ -607,9 +607,9 @@ static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind e
     XrtManagedRoot *storage = NULL;
     XrtManagedFrame *frame = NULL;
     XrtBackingTypes types = {0};
-    XrtManagedOps *string_map = NULL, *bool_map = NULL;
+    XrtManagedOps *string_map = NULL, *bool_map = NULL, *f64_map = NULL;
     MANAGED(xrt_managed_root_new(owner.billing, &storage));
-    MANAGED(xrt_managed_frame_enter(storage, 3, &frame));
+    MANAGED(xrt_managed_frame_enter(storage, 4, &frame));
     MANAGED(xrt_backing_types_init(owner.billing, &types));
     MANAGED(xrt_map_string_value_ops(owner.billing, &string_map));
     MANAGED(xrt_map_backing_create(frame, 0, &types, NULL, NULL, 0));
@@ -618,11 +618,14 @@ static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind e
     const XrtMapLiteral empty = {0};
     XrtMapLiteralDuplicate duplicate = {0};
     MANAGED(xrt_map_bool_literal_create(frame, 2, bool_map, &empty, NULL, &duplicate));
+    MANAGED(xrt_map_f64_value_ops(owner.billing, &f64_map));
+    MANAGED(xrt_map_f64_literal_create(frame, 3, f64_map, &empty, NULL, &duplicate));
     XrtManagedHeader *actual = NULL, *wrong = NULL, *other = NULL;
-    const size_t actual_slot = family == XR_LIR_MAP_STRING_I64 ? 0 : family == XR_LIR_MAP_STRING_STRING ? 1 : 2;
+    const size_t actual_slot = family == XR_LIR_MAP_STRING_I64 ? 0 :
+        family == XR_LIR_MAP_STRING_STRING ? 1 : family == XR_LIR_MAP_STRING_BOOL ? 2 : 3;
     MANAGED(xrt_managed_slot_take(frame, actual_slot, &actual));
-    MANAGED(xrt_managed_slot_borrow(frame, (actual_slot + 1) % 3, &wrong));
-    MANAGED(xrt_managed_slot_borrow(frame, (actual_slot + 2) % 3, &other));
+    MANAGED(xrt_managed_slot_borrow(frame, (actual_slot + 1) % 4, &wrong));
+    MANAGED(xrt_managed_slot_borrow(frame, (actual_slot + 2) % 4, &other));
 
     OptionalMap none = {0}, received = {0};
     MANAGED(xrt_value_copy_empty(plan, &none, &received));
@@ -684,6 +687,7 @@ static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind e
     }
     xrt_value_drop(plan, &moved);
     MANAGED(xrt_managed_root_destroy(&storage));
+    xrt_managed_ops_drop(f64_map);
     xrt_managed_ops_drop(bool_map);
     xrt_managed_ops_drop(string_map);
     xrt_backing_types_drop(&types);
@@ -1847,6 +1851,7 @@ int main(void) {
     nullable_map_keeps_its_backing_plan(XR_LIR_MAP_STRING_I64, XRT_VALUE_MAP_STRING_I64);
     nullable_map_keeps_its_backing_plan(XR_LIR_MAP_STRING_STRING, XRT_VALUE_MAP_STRING_STRING);
     nullable_map_keeps_its_backing_plan(XR_LIR_MAP_STRING_BOOL, XRT_VALUE_MAP_STRING_BOOL);
+    nullable_map_keeps_its_backing_plan(XR_LIR_MAP_STRING_F64, XRT_VALUE_MAP_STRING_F64);
     nullable_json_object_keeps_its_value_plan();
     record_arrays_keep_their_exact_backing();
     nullable_json_value_checks_its_selected_arm();

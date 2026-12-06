@@ -1,4 +1,4 @@
-import {orderedRate, emptyRate, lookup, projected, checkedRate, Fault} from "std/time/plain_map"
+import {orderedRate, emptyRate, lookup, projected, checkedRate, selectedRate, Fault} from "std/time/plain_map"
 
 fn run() {
     const table = orderedRate(12.25)
@@ -33,5 +33,16 @@ fn run() {
         print(error == Fault.Stop)
     }
     print(landed["有限"])
+    const present: Map<string, f64>? = try! selectedRate(-0.0, true, false)
+    print(1.0 / present!["chosen"] == -1.0 / 0.0)
+    const absent: Map<string, f64>? = try! selectedRate(1.0, false, false)
+    print(absent == null)
+    try {
+        const unwanted = try selectedRate(4.0, true, true)
+        print(unwanted == null)
+    } catch (error: Fault) {
+        print(error == Fault.Stop)
+    }
+    print(1.0 / present!["chosen"] == -1.0 / 0.0)
 }
 run()
