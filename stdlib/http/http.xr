@@ -839,7 +839,7 @@ fn _serverArrayResponse(arr: Array<JSON.Value>, keepAlive: bool) -> string {
     return _serverStatusResponse(500, "Internal Server Error", false)
 }
 
-fn _serverResponseFor(value: JSON.Value, keepAlive: bool) -> string {
+fn _serverResponseFor(value: JSON.Value, keepAlive: bool) throws(JSON.EncodeError) -> string {
     if (JSON.isNull(value)) { return _serverStatusResponse(204, "", keepAlive) }
     const array = JSON.asArray(value)
     if (array != null) { return _serverArrayResponse(array!, keepAlive) }
@@ -850,8 +850,8 @@ fn _serverResponseFor(value: JSON.Value, keepAlive: bool) -> string {
     if (kind == "int" || kind == "float" || kind == "bool") {
         return responseText(200, string(value), "text/plain; charset=utf-8", null, keepAlive)!
     }
-    return responseText(200, JSON.stringify(value), "application/json; charset=utf-8", null,
-                        keepAlive)!
+    const document = try JSON.stringify(value)
+    return responseText(200, document, "application/json; charset=utf-8", null, keepAlive)!
 }
 
 fn _serverResponseHead(response: HttpResponse, keepAlive: bool) -> string? {
@@ -935,8 +935,13 @@ fn _serverDispatch(router: _ServerRouter, conn: NetConn, msg: _HttpRequestBytes)
         }
     }
 
-    return _serverWriteAll(conn, _serverResponseFor(found!.value, msg.head.keepAlive)) &&
-           msg.head.keepAlive
+    try {
+        const response = _serverResponseFor(found!.value, msg.head.keepAlive)
+        return _serverWriteAll(conn, response) && msg.head.keepAlive
+    } catch (error: JSON.EncodeError) {
+        _serverWriteAll(conn, _serverStatusResponse(500, "Internal Server Error", false))
+        return false
+    }
 }
 
 fn _serveHttpConnection(
