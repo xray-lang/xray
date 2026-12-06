@@ -293,7 +293,7 @@ static bool rbc_lir_callable_type(const XrLirModule *module, XrLirType type) {
 static bool rbc_lir_slice_type(const XrLirModule *module, XrLirType type) {
     XrLirTypeView shape = {0};
     return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module,type,&shape) == XR_LIR_OK &&
-        shape.kind == XR_LIR_TYPE_SLICE && (shape.element == XR_LIR_I64 || shape.element == XR_LIR_U8);
+        shape.kind == XR_LIR_TYPE_SLICE;
 }
 static bool rbc_lir_captured_cell(const XrLirModule *module, XrLirType type) {
     XrLirCellType cell;

@@ -64,16 +64,16 @@ static void lir_slice_binding_roots(const XrLirModule *m, const XrLirFunctionDat
         roots[n + 1] = root;
     }
 }
-static bool lir_exclusive_byte_window(const XrLirModule *m, XrLirType type) {
+static bool lir_exclusive_window(const XrLirModule *m, XrLirType type) {
     return xr_lir_internal_slice_type(m, type) && m->types[type - XR_LIR_TYPE_COUNT].shape.count == 1;
 }
 static XrLirStatus lir_slice_frontier(const XrLirModule *m, const XrLirFunctionData *f,
     uint32_t function, XrLirDiagnostic *d) {
     bool signature = xr_lir_internal_slice_type(m, f->result);
-    if (lir_exclusive_byte_window(m, f->result)) return XR_LIR_UNSUPPORTED;
+    if (lir_exclusive_window(m, f->result)) return XR_LIR_UNSUPPORTED;
     for (uint32_t n = 0; n < f->value_count; ++n) {
         const XrLirValueData *value = &f->values[n];
-        if (value->parameter && lir_exclusive_byte_window(m, value->type) &&
+        if (value->parameter && lir_exclusive_window(m, value->type) &&
             (value->block || value->instruction < f->closure.capture_count)) return XR_LIR_UNSUPPORTED;
     }
     for (uint32_t p = 0; p < f->parameter_count; ++p)
@@ -120,7 +120,7 @@ static bool lir_slice_flow_create(const XrLirModule *m, const XrLirFunctionData 
         if (xr_lir_internal_slice_type(m, f->values[n].type)) flow->values[n + 1] = (uint32_t)++flow->count;
     if (!flow->count) return true;
     for (uint32_t n = 0; n < f->value_count; ++n) {
-        if (!lir_exclusive_byte_window(m, f->values[n].type)) continue;
+        if (!lir_exclusive_window(m, f->values[n].type)) continue;
         if (!flow->exclusive) flow->exclusive = xr_calloc(flow->count, 1);
         if (!flow->exclusive) return false;
         flow->exclusive[flow->values[n + 1] - 1] = 1;
@@ -257,7 +257,7 @@ static XrLirStatus lir_slice_block(const XrLirModule *m, const XrLirFunctionData
                 for (size_t row = 0; row < flow->count; ++row)
                     if (flow->exclusive[row] && (flow->scratch[row] & 2) &&
                         lir_slice_root_alias(binding, flow->roots[row], flow->checked_inputs))
-                        return xr_lir_internal_error(d, "owner access conflicts with a live exclusive byte view",
+                        return xr_lir_internal_error(d, "owner access conflicts with a live exclusive view",
                             function, b + 1, i + 1, &v->source);
             }
         if (check && flow->exclusive && (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE))
@@ -268,7 +268,7 @@ static XrLirStatus lir_slice_block(const XrLirModule *m, const XrLirFunctionData
                     uint32_t right = flow->values[v->operands[q]];
                     if (right && (flow->exclusive[left - 1] || flow->exclusive[right - 1]) &&
                         lir_slice_root_alias(flow->roots[left - 1], flow->roots[right - 1], flow->checked_inputs))
-                        return xr_lir_internal_error(d, "exclusive byte view arguments overlap",
+                        return xr_lir_internal_error(d, "exclusive view arguments overlap",
                             function, b + 1, i + 1, &v->source);
                 }
             }
@@ -300,8 +300,8 @@ static XrLirStatus lir_slice_block(const XrLirModule *m, const XrLirFunctionData
             uint32_t input = v->operands[0];
             LirSliceRoot binding = flow->bindings[input];
             if (binding.kind != LIR_SLICE_ROOT_LOCAL || binding.identity != input ||
-                f->values[input - 1].array_element != XR_LIR_U8 || lir_slice_write_conflict(flow, binding))
-                return xr_lir_internal_error(d, "exclusive byte view requires an unborrowed local byte Array",
+                f->values[input - 1].array_element != role.element || lir_slice_write_conflict(flow, binding))
+                return xr_lir_internal_error(d, "exclusive view requires an unborrowed local Array of the same element type",
                     function, b + 1, i + 1, &v->source);
         }
         if (xr_lir_slice_role_ends(role.operation)) flow->scratch[flow->values[v->operands[0]] - 1] = 1;

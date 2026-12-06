@@ -91,11 +91,12 @@ static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcVa
     if (!rbc_value_slice(module,code,value)) return false;
     const XrLirValueHome *home=rbc_value_home(code,value);
     XrtValueKind kind=rbc_value_kind(module,code,value);
-    if (exclusive!=(kind==XRT_VALUE_MUTABLE_BYTE_WINDOW)) return false;
+    if (exclusive!=xrt_value_kind_is_mutable_window(kind)) return false;
+    XrtValueKind array_kind=xrt_backing_array_value_kind(xrt_window_backing_kind(kind));
     if (access.index==XR_LIR_SLICE_OP_MUT_NEW) {
         const XrLirHomeBinding *binding=rbc_value_binding(code,args[0]);
         if (!binding || binding->kind!=XR_LIR_HOME_BINDING_LOCAL ||
-            rbc_value_kind(module,code,args[0])!=XRT_VALUE_ARRAY_U8 ||
+            rbc_value_kind(module,code,args[0])!=array_kind ||
             !rbc_value_binding_valid(module,code,function,args[0])) return false;
     } else if (access.index==XR_LIR_SLICE_OP_NEW) {
         if (access.source==XR_LIR_STRING) {
@@ -112,8 +113,7 @@ static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcVa
             if (string && (kind!=XRT_VALUE_SLICE_U8 ||
                 rbc_value_kind(module,code,args[0])!=XRT_VALUE_STRING)) return false;
         } else if (!rbc_value_binding_valid(module,code,function,args[0])) return false;
-        if (!string && rbc_value_kind(module,code,args[0])!=
-            (kind==XRT_VALUE_SLICE_I64 ? XRT_VALUE_ARRAY_I64 : XRT_VALUE_ARRAY_U8)) return false;
+        if (!string && rbc_value_kind(module,code,args[0])!=array_kind) return false;
     } else if (construct && (!rbc_value_slice(module,code,args[0]) || rbc_value_home(code,args[0])->type!=home->type)) return false;
     if (construct || xr_lir_slice_role_ends(access.index)) {
         if (!code->homes->events || !access.window || access.window>code->homes->event_count) return false;
@@ -143,8 +143,7 @@ static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcVa
     if (access.index==XR_LIR_SLICE_OP_LOSSY_UTF8)
         return kind==XRT_VALUE_SLICE_U8 && rbc_value_string_destination(module,code,access.result);
     if (access.index==XR_LIR_SLICE_OP_COPY)
-        return rbc_value_array(module,code,access.result,true) && rbc_value_kind(module,code,access.result)==
-            (kind==XRT_VALUE_SLICE_I64 ? XRT_VALUE_ARRAY_I64 : XRT_VALUE_ARRAY_U8);
+        return rbc_value_array(module,code,access.result,true) && rbc_value_kind(module,code,access.result)==array_kind;
     return access.index==XR_LIR_SLICE_OP_BIND || (xr_lir_slice_role_ends(access.index) && !access.result);
 }
 

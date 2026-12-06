@@ -19,7 +19,7 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
     const uint32_t *args=rbc_value_arguments(activation->code,access);
     bool construct=xr_lir_slice_role_creates(access.index);
     XrtValueKind value_kind=rbc_value_kind(module,activation->code,construct ? access.result : args[0]);
-    XrtBackingArrayKind kind=value_kind==XRT_VALUE_SLICE_I64 ? XRT_BACKING_ARRAY_I64 : XRT_BACKING_ARRAY_U8;
+    XrtBackingArrayKind kind=xrt_window_backing_kind(value_kind);
     XrtInlineValueHome destination={0};
     XrtManagedStatus status=XRT_MANAGED_OK;
     if (construct || xr_lir_slice_role_ends(access.index)) {
@@ -44,7 +44,7 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
         XrtPlace binding;
         RbcValueOrigin origin=rbc_value_origin(activation,args[0]);
         status=rbc_value_binding_place(module,stack,origin,&external,&binding);
-        return status==XRT_MANAGED_OK ? xrt_mutable_byte_window_bind(&destination,binding,start,limit,source) : status;
+        return status==XRT_MANAGED_OK ? xrt_mutable_window_bind(&destination,kind,binding,start,limit,source) : status;
     }
     if (access.index==XR_LIR_SLICE_OP_NEW) {
         /* Entry has already allocated every Frame and setup. The checked source
@@ -57,8 +57,7 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
             backing = (const XrtManagedHeader *)value;
         } else if (access.source==XR_LIR_STATE_REF) {
             XrRbcRegister *reference=rbc_value_register(stack,origin.activation,origin.value);
-            XrtValueKind expected=string ? XRT_VALUE_STRING :
-                kind==XRT_BACKING_ARRAY_I64 ? XRT_VALUE_ARRAY_I64 : XRT_VALUE_ARRAY_U8;
+            XrtValueKind expected=string ? XRT_VALUE_STRING : xrt_backing_array_value_kind(kind);
             if (!reference || !reference->state_ref || reference->state_ref->kind!=expected ||
                 reference->state_ref->size!=sizeof(backing)) return XRT_MANAGED_ARGUMENT;
             const void *borrowed=NULL;
@@ -77,14 +76,14 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
     status=rbc_value_payload(module,stack,rbc_value_origin(activation,args[0]),&payload);
     if (status!=XRT_MANAGED_OK || payload.size!=sizeof(XrtReadonlyWindow) || payload.lanes)
         return status!=XRT_MANAGED_OK ? status : XRT_MANAGED_ARGUMENT;
-    if (value_kind==XRT_VALUE_MUTABLE_BYTE_WINDOW) {
-        XrtMutableByteWindow slice;
+    if (xrt_value_kind_is_mutable_window(value_kind)) {
+        XrtMutableWindow slice;
         memcpy(&slice,payload.address,sizeof(slice));
         if (access.index==XR_LIR_SLICE_OP_MUT_LEN) {
             XrRbcRegister *output=rbc_value_register(stack,activation,access.result);
             int64_t length=0;
             if (!output) return XRT_MANAGED_ARGUMENT;
-            status=xrt_mutable_byte_window_length(&slice,&length);
+            status=xrt_mutable_window_length(&slice,kind,&length);
             if (status==XRT_MANAGED_OK) memcpy(&output->bits,&length,sizeof(length));
             return status;
         }
@@ -94,15 +93,11 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
         memcpy(&at,&index->bits,sizeof(at));
         if (access.index==XR_LIR_SLICE_OP_MUT_SET) {
             XrRbcRegister *input=rbc_value_register(stack,activation,args[2]);
-            return input && input->bits<=UINT8_MAX ?
-                xrt_mutable_byte_window_write(&slice,at,(uint8_t)input->bits) : XRT_MANAGED_ARGUMENT;
+            return input ? xrt_mutable_window_write_bits(&slice,kind,at,input->bits) : XRT_MANAGED_ARGUMENT;
         }
         XrRbcRegister *output=rbc_value_register(stack,activation,access.result);
         if (access.index!=XR_LIR_SLICE_OP_MUT_GET || !output) return XRT_MANAGED_ARGUMENT;
-        uint8_t byte=0;
-        status=xrt_mutable_byte_window_read(&slice,at,&byte);
-        if (status==XRT_MANAGED_OK) output->bits=byte;
-        return status;
+        return xrt_mutable_window_read_bits(&slice,kind,at,&output->bits);
     }
     XrtReadonlyWindow slice; memcpy(&slice,payload.address,sizeof(slice));
     if (access.index==XR_LIR_SLICE_OP_REBORROW) {

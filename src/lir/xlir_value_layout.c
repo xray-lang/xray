@@ -334,9 +334,12 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
         return extent_add(scratch_bytes,1,sizeof(size_t)) ? XR_LIR_VALUE_LAYOUT_OK : XR_LIR_VALUE_LAYOUT_OVERFLOW;
     }
     if (shape.kind == XR_LIR_TYPE_SLICE) {
-        if (shape.element != XR_LIR_I64 && shape.element != XR_LIR_U8) return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
-        spec->kind = shape.count ? XRT_VALUE_MUTABLE_BYTE_WINDOW :
-            shape.element == XR_LIR_I64 ? XRT_VALUE_SLICE_I64 : XRT_VALUE_SLICE_U8;
+        switch (shape.element) {
+        case XR_LIR_I64: spec->kind = XRT_VALUE_SLICE_I64; break;
+        case XR_LIR_U8: spec->kind = shape.count ? XRT_VALUE_MUTABLE_WINDOW_U8 : XRT_VALUE_SLICE_U8; break;
+        case XR_LIR_U64: spec->kind = shape.count ? XRT_VALUE_MUTABLE_WINDOW_U64 : XRT_VALUE_SLICE_U64; break;
+        default: return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
+        }
         spec->size = sizeof(XrtReadonlyArraySlice); spec->alignment = alignof(XrtReadonlyArraySlice);
         return XR_LIR_VALUE_LAYOUT_OK;
     }

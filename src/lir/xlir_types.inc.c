@@ -289,8 +289,8 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         return true;
     }
     if (shape.kind == XR_LIR_TYPE_SLICE) {
-        if (shape.count > 1 || (shape.count ? shape.element != XR_LIR_U8 :
-            (shape.element != XR_LIR_I64 && shape.element != XR_LIR_U8))) return false;
+        if (shape.count > 1 || (!xr_lir_unsigned_window_element(shape.element) &&
+            (shape.count || shape.element != XR_LIR_I64))) return false;
         *output = (XrLirTypeLayout){sizeof(XrtReadonlyArraySlice), _Alignof(XrtReadonlyArraySlice), 0, false};
         return true;
     }
@@ -983,8 +983,8 @@ XR_FUNC uint32_t xr_lir_class_storage(const XrLirModule *m, XrLirType type) {
 XR_FUNC XrLirStatus xr_lir_slice_type(XrLirModule *m, XrLirType element, XrLirType *output) {
     return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_SLICE, element, 0}, NULL, 0, 0, NULL, (LirNominalType){0}, NULL, output);
 }
-XR_FUNC XrLirStatus xr_lir_mutable_byte_window_type(XrLirModule *m, XrLirType *output) {
-    return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_SLICE, XR_LIR_U8, 1}, NULL, 0, 0, NULL,
+XR_FUNC XrLirStatus xr_lir_mutable_window_type(XrLirModule *m, XrLirType element, XrLirType *output) {
+    return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_SLICE, element, 1}, NULL, 0, 0, NULL,
         (LirNominalType){0}, NULL, output);
 }
 

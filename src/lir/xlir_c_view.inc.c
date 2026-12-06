@@ -196,7 +196,8 @@ static void c_view_bind(LirC *c, const XrLirInstructionView *v,
     c_values_ensure(c, source);
     c_text(c, "    { XrtManagedStatus status;\n");
     if (shape->operation == XR_LIR_SLICE_OP_MUT_NEW) {
-        c_text(c, "    status = xrt_mutable_byte_window_bind("); c_view_home(c, workspace);
+        c_text(c, "    status = xrt_mutable_window_bind("); c_view_home(c, workspace);
+        c_format(c, ", %s", kind);
         for (uint32_t a = 0; a < v->operand_count; ++a) { c_text(c, ", "); c_value(c, v->operands[a]); }
         c_text(c, ", "); c_owned_source(c, source);
     } else if (shape->operation == XR_LIR_SLICE_OP_NEW) {
@@ -238,7 +239,7 @@ static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         c_view_cleanup(c, v, source); return;
     }
     XrLirSliceIntrinsic shape = {0};
-    if (!c_view_intrinsic(c, v, &shape) || (shape.element != XR_LIR_I64 && shape.element != XR_LIR_U8) || !c->homes) {
+    if (!c_view_intrinsic(c, v, &shape) || !c->homes) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "Slice role has no common native loan receiver"); return;
     }
     bool binding = xr_lir_slice_role_creates(shape.operation);
@@ -255,14 +256,11 @@ static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         c_text(c, "    { XrtManagedStatus status = xrt_array_slice_clear("); c_view_home_parts(c, workspace);
         c_text(c, ");\n"); c_array_require(c, source); c_text(c, "    }\n"); return;
     }
-    if (shape.operation == XR_LIR_SLICE_OP_MUT_LEN || shape.operation == XR_LIR_SLICE_OP_MUT_GET ||
-        shape.operation == XR_LIR_SLICE_OP_MUT_SET) {
-        const char *operation = shape.operation == XR_LIR_SLICE_OP_MUT_LEN ? "length" :
-            shape.operation == XR_LIR_SLICE_OP_MUT_GET ? "read" : "write";
-        c_format(c, "    { XrtManagedStatus status = xrt_mutable_byte_window_%s(&", operation);
+    if (shape.operation == XR_LIR_SLICE_OP_MUT_SET) {
+        c_text(c, "    { XrtManagedStatus status = xrt_mutable_window_write_bits(&");
         c_value(c, value);
+        c_format(c, ", %s", c_array_kind(shape.element));
         for (uint32_t a = 1; a < v->operand_count; ++a) { c_text(c, ", "); c_value(c, v->operands[a]); }
-        if (v->result) c_format(c, ", &v%" PRIu32, v->result);
         c_text(c, ");\n"); c_array_require(c, source); c_text(c, "    }\n"); return;
     }
     if (shape.operation == XR_LIR_SLICE_OP_STRICT_UTF8) {
@@ -307,16 +305,21 @@ static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         c_value(c, value); c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         c_values_publish_leaf(c, v->result, source); return;
     }
-    if (shape.operation == XR_LIR_SLICE_OP_LEN) {
-        c_text(c, "    { XrtManagedStatus status = xrt_window_length(&"); c_value(c, value);
+    if (shape.operation == XR_LIR_SLICE_OP_LEN || shape.operation == XR_LIR_SLICE_OP_MUT_LEN) {
+        bool mutable = shape.operation == XR_LIR_SLICE_OP_MUT_LEN;
+        c_format(c, "    { XrtManagedStatus status = xrt_%swindow_length(&", mutable ? "mutable_" : "");
+        c_value(c, value);
+        if (mutable) c_format(c, ", %s", c_array_kind(shape.element));
         c_format(c, ", &v%" PRIu32 ");\n", v->result); c_array_require(c, source); c_text(c, "    }\n"); return;
     }
-    if (shape.operation == XR_LIR_SLICE_OP_GET) {
-        c_text(c, "    { uint64_t bits = 0;\n    XrtManagedStatus status = xrt_window_read_bits(&"); c_value(c, value);
+    if (shape.operation == XR_LIR_SLICE_OP_GET || shape.operation == XR_LIR_SLICE_OP_MUT_GET) {
+        const char *prefix = shape.operation == XR_LIR_SLICE_OP_MUT_GET ? "mutable_" : "";
+        c_format(c, "    { uint64_t bits = 0;\n    XrtManagedStatus status = xrt_%swindow_read_bits(&", prefix);
+        c_value(c, value);
         c_format(c, ", %s, ", c_array_kind(shape.element)); c_value(c, v->operands[1]); c_text(c, ", &bits);\n");
         c_array_require(c, source);
         if (shape.element == XR_LIR_I64) c_format(c, "    memcpy(&v%" PRIu32 ", &bits, sizeof(bits));\n", v->result);
-        else c_format(c, "    v%" PRIu32 " = (uint8_t)bits;\n", v->result);
+        else c_format(c, "    v%" PRIu32 " = (%s)bits;\n", v->result, c_type(c, v->type));
         c_text(c, "    }\n"); return;
     }
     c_error(c, XR_LIR_C_UNSUPPORTED, "Slice operation has no target execution receiver");

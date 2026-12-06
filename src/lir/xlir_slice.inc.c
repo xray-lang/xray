@@ -6,15 +6,26 @@
  *
  * xlir_slice.inc.c - One typed catalog for natural borrowed windows
  */
-enum { LIR_SLICE_OPERATION_BASE = 65536, LIR_SLICE_ID_BASE = 1024, LIR_SLICE_CATALOG_COUNT = 21,
+static const struct { XrLirType element, binding; } lir_readonly_windows[] = {
+    {XR_LIR_I64, XR_LIR_ARRAY_CELL}, {XR_LIR_I64, XR_LIR_ARRAY_REF},
+    {XR_LIR_U8, XR_LIR_ARRAY_CELL}, {XR_LIR_U8, XR_LIR_ARRAY_REF},
+    {XR_LIR_I64, XR_LIR_STATE_REF}, {XR_LIR_U8, XR_LIR_STATE_REF},
+    {XR_LIR_U64, XR_LIR_ARRAY_CELL}
+};
+static const XrLirType lir_mutable_windows[] = {XR_LIR_U8, XR_LIR_U64};
+enum { LIR_SLICE_OPERATION_BASE = 65536, LIR_SLICE_ID_BASE = 1024,
+    LIR_READONLY_WINDOW_COUNT = sizeof(lir_readonly_windows) / sizeof(*lir_readonly_windows),
+    LIR_MUTABLE_WINDOW_COUNT = sizeof(lir_mutable_windows) / sizeof(*lir_mutable_windows),
     LIR_SLICE_ROLE_STRIDE = XR_LIR_SLICE_OP_CLEANUP,
-    LIR_SLICE_STRICT_UTF8 = 6 * LIR_SLICE_ROLE_STRIDE,
+    LIR_SLICE_CATALOG_COUNT = LIR_READONLY_WINDOW_COUNT * (LIR_SLICE_ROLE_STRIDE - 1) + 3,
+    LIR_SLICE_STRICT_UTF8 = LIR_READONLY_WINDOW_COUNT * LIR_SLICE_ROLE_STRIDE,
     LIR_SLICE_STRING_BYTES = LIR_SLICE_STRICT_UTF8 + 1,
     LIR_SLICE_LOSSY_UTF8 = LIR_SLICE_STRING_BYTES + 1,
     LIR_SLICE_STRING_VALUE_BYTES = LIR_SLICE_LOSSY_UTF8 + 1,
     LIR_SLICE_STATE_STRING_BYTES = LIR_SLICE_STRING_VALUE_BYTES + 1,
     LIR_MUTABLE_SLICE_BASE = LIR_SLICE_STATE_STRING_BYTES + 1,
-    LIR_MUTABLE_SLICE_COUNT = XR_LIR_SLICE_OP_MUT_END - XR_LIR_SLICE_OP_MUT_NEW + 1 };
+    LIR_MUTABLE_SLICE_ROLE_COUNT = XR_LIR_SLICE_OP_MUT_END - XR_LIR_SLICE_OP_MUT_NEW + 1,
+    LIR_MUTABLE_SLICE_COUNT = LIR_MUTABLE_WINDOW_COUNT * LIR_MUTABLE_SLICE_ROLE_COUNT };
 XR_FUNC bool xr_lir_internal_slice_type(const XrLirModule *m, XrLirType type) {
     return m && type >= XR_LIR_TYPE_COUNT && type - XR_LIR_TYPE_COUNT < m->type_count &&
         m->types[type - XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_SLICE;
@@ -23,8 +34,9 @@ static bool lir_slice_decode(uint32_t operation, XrLirSliceIntrinsic *output) {
     if (operation < LIR_SLICE_OPERATION_BASE) return false;
     uint32_t encoded = operation - LIR_SLICE_OPERATION_BASE;
     if (encoded >= LIR_MUTABLE_SLICE_BASE && encoded < LIR_MUTABLE_SLICE_BASE + LIR_MUTABLE_SLICE_COUNT) {
-        XrLirSliceOperation role = XR_LIR_SLICE_OP_MUT_NEW + encoded - LIR_MUTABLE_SLICE_BASE;
-        *output = (XrLirSliceIntrinsic){.operation=role, .element=XR_LIR_U8,
+        uint32_t index = encoded - LIR_MUTABLE_SLICE_BASE;
+        XrLirSliceOperation role = XR_LIR_SLICE_OP_MUT_NEW + index % LIR_MUTABLE_SLICE_ROLE_COUNT;
+        *output = (XrLirSliceIntrinsic){.operation=role, .element=lir_mutable_windows[index / LIR_MUTABLE_SLICE_ROLE_COUNT],
             .binding_type=role == XR_LIR_SLICE_OP_MUT_NEW ? XR_LIR_ARRAY_CELL : XR_LIR_TYPE_INVALID};
         return true;
     }
@@ -52,11 +64,11 @@ static bool lir_slice_decode(uint32_t operation, XrLirSliceIntrinsic *output) {
         return true;
     }
     uint32_t role = encoded % LIR_SLICE_ROLE_STRIDE, family = encoded / LIR_SLICE_ROLE_STRIDE;
-    if (!role || family >= 6 || (((family & 1u) || family >= 4) && role != XR_LIR_SLICE_OP_NEW)) return false;
-    *output = (XrLirSliceIntrinsic){.operation=(XrLirSliceOperation)role,
-        .element=family < 4 ? family < 2 ? XR_LIR_I64 : XR_LIR_U8 : family == 4 ? XR_LIR_I64 : XR_LIR_U8,
-        .binding_type=role != XR_LIR_SLICE_OP_NEW ? 0 : family >= 4 ? XR_LIR_STATE_REF :
-            (family & 1u) ? XR_LIR_ARRAY_REF : XR_LIR_ARRAY_CELL};
+    if (!role || family >= LIR_READONLY_WINDOW_COUNT) return false;
+    XrLirType binding = lir_readonly_windows[family].binding;
+    if (binding != XR_LIR_ARRAY_CELL && role != XR_LIR_SLICE_OP_NEW) return false;
+    *output = (XrLirSliceIntrinsic){.operation=(XrLirSliceOperation)role, .element=lir_readonly_windows[family].element,
+        .binding_type=role == XR_LIR_SLICE_OP_NEW ? binding : XR_LIR_TYPE_INVALID};
     return true;
 }
 static XrLirType lir_slice_find_type(const XrLirModule *m, XrLirType element, bool exclusive) {
@@ -82,7 +94,7 @@ static uint32_t lir_slice_signature(XrLirSliceIntrinsic shape, XrLirType slice,
     case XR_LIR_SLICE_OP_MUT_LEN: case XR_LIR_SLICE_OP_LEN: *result = XR_LIR_I64; return 1;
     case XR_LIR_SLICE_OP_MUT_GET: case XR_LIR_SLICE_OP_GET: *result = shape.element; parameters[1] = XR_LIR_I64; return 2;
     case XR_LIR_SLICE_OP_MUT_SET:
-        *result = XR_LIR_UNIT; parameters[1] = XR_LIR_I64; parameters[2] = XR_LIR_U8; return 3;
+        *result = XR_LIR_UNIT; parameters[1] = XR_LIR_I64; parameters[2] = shape.element; return 3;
     case XR_LIR_SLICE_OP_COPY: *result = XR_LIR_ARRAY; return 1;
     case XR_LIR_SLICE_OP_LOSSY_UTF8: *result = XR_LIR_STRING; return 1;
     case XR_LIR_SLICE_OP_MUT_END: case XR_LIR_SLICE_OP_END: *result = XR_LIR_UNIT; return 1;

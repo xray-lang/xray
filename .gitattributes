@@ -82,6 +82,7 @@ tests/fixtures/lir_cli/module_state_acyclic_class.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/*.out text eol=lf
 tests/fixtures/lir_cli/array_lower/mutable_byte_view.out text eol=lf
 tests/fixtures/lir_cli/array_lower/mutable_byte_view_formal.out text eol=lf
+tests/fixtures/lir_cli/array_lower/mutable_u64_view.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/scalar_contract.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/scalar_array.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/scalar_callable.out text eol=lf

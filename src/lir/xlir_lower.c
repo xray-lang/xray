@@ -854,14 +854,14 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     if (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE)) {
         XrLirType element = lower_type(c, node->element);
         bool exclusive = node->kind == XR_XIR_TYPE_MUT_SLICE;
-        if (exclusive ? element != XR_LIR_U8 : element != XR_LIR_I64 && element != XR_LIR_U8)
+        if (!xr_lir_unsigned_window_element(element) && (exclusive || element != XR_LIR_I64))
             return lower_unsupported(c, "Array view element type");
         if (!c->constructed_types)
             c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
         if (!c->constructed_types) return false;
         uint32_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
         return c->constructed_types[index] || lower_build(c,
-            exclusive ? xr_lir_mutable_byte_window_type(c->module, &c->constructed_types[index]) :
+            exclusive ? xr_lir_mutable_window_type(c->module, element, &c->constructed_types[index]) :
                 xr_lir_slice_type(c->module, element, &c->constructed_types[index]));
     }
     if (node && node->kind == XR_XIR_TYPE_CALLABLE) {
@@ -2041,7 +2041,7 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
                     callee->consume_parameter_count, a) == XR_PARAM_READ &&
                 !xr_xir_function_parameter_escaping(callee, a)) continue;
         }
-        if (!node || node->element != XR_XIR_U8) return false;
+        if (!node || !xr_lir_unsigned_window_element(lower_type(c, node->element))) return false;
         if (node->kind == XR_XIR_TYPE_SLICE) continue;
         if (indirect || node->kind != XR_XIR_TYPE_MUT_SLICE ||
             xr_xir_operand_type(f, f->operands[call->args[0] + a]) != type ||

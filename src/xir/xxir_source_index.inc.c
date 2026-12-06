@@ -53,7 +53,7 @@ static bool source_view_index_set(SourceContext *ctx,AstNode *node,SourceValue *
     SourceValue args[3]={{0}};uint32_t kind=0;XrXirType element=XR_XIR_UNIT;
     if(!expression(ctx,node->as.index_set.array,args))return false;
     if(!source_view_shape(ctx,args[0].type,&kind,&element)||kind!=XR_XIR_TYPE_MUT_SLICE||
-        (element!=XR_XIR_U8&&element!=XR_XIR_I64))
+        (element!=XR_XIR_I64&&!xr_xir_fixed_array_element_admitted(element)))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"indexed view assignment requires an admitted MutSlice");
     if(!source_plan_expression(ctx,node->as.index_set.index,(SourceExpectedType){true,XR_XIR_I64,false,false},args+1)||
         !source_plan_expression(ctx,node->as.index_set.value,(SourceExpectedType){true,element,false,false},args+2))return false;
