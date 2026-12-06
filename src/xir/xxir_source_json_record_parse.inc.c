@@ -40,7 +40,7 @@ typedef struct SourceJsonRecordDecoder {
     XrXirType strings, flags;
     uint32_t scanner, rest_scanner, rest_materializer;
     uint32_t string_reader, int_reader, float_reader, bool_reader, object_reader, value_reader, null_reader;
-    uint32_t int_array_reader;
+    uint32_t int_array_reader, string_array_reader;
     SourceValue unknown, bytes, index;
     bool indexed;
 } SourceJsonRecordDecoder;
@@ -70,6 +70,10 @@ static bool source_json_record_field_reader(SourceContext *ctx, AstNode *node,
     }
     if (type == decoder->flags && decoder->int_array_reader != UINT32_MAX) {
         *reader = decoder->int_array_reader;
+        return true;
+    }
+    if (type == decoder->strings && decoder->string_array_reader != UINT32_MAX) {
+        *reader = decoder->string_array_reader;
         return true;
     }
     switch (type) {
