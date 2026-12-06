@@ -31,11 +31,7 @@ static void task_array_owners(void *context) {
     XrtPlace snapshot={.frame=frame,.slot=1,.nulls=XRT_PLACE_NONNULL};
     int64_t arg=42;
     XrtTaskHandle id=xrt_native_task_spawn(scalar,&arg,1,1,NULL,0);
-    /* A failed construction after one good row must release only that row. */
-    XrtTaskHandle source[]={id,0};
-    CHECK(SLOT_INTO(frame,0,xrt_native_task_array_create_checked(XRT_VALUE_ARRAY_TASK_I64,source,2,&slot_out))==
-        XRT_MANAGED_ARGUMENT);
-    source[1]=id;
+    XrtTaskHandle source[]={id,id};
     slot_keep(frame,0,xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_I64,source,2,1));
     XrtManagedHeader *old=NULL,*current=NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&old)==XRT_MANAGED_OK);
@@ -46,7 +42,6 @@ static void task_array_owners(void *context) {
     XrtManagedStatus denied=xrt_native_task_array_push_checked(binding,id);
     CHECK(denied==XRT_MANAGED_OOM || denied==XRT_MANAGED_LIMIT);
     xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
-    CHECK(xrt_native_task_array_push_checked(binding,0)==XRT_MANAGED_ARGUMENT);
     CHECK(xrt_managed_slot_borrow(frame,0,&current)==XRT_MANAGED_OK && current==old);
     current=NULL;
     xrt_native_task_array_push(binding,id,1);
@@ -59,13 +54,12 @@ static void task_array_owners(void *context) {
     CHECK(xrt_native_task_array_length(current,1)==4);
     check_task_array_read_rejected(current,-1);
     check_task_array_read_rejected(current,4);
-    /* The unique backing is full. Both allocation denial and an invalid
-     * appended handle must leave all four existing owners intact. */
+    /* The unique backing is full. Allocation denial must leave all four
+     * existing owners intact. */
     xrt_billing_owner_fail_after(s->billing,0);
     denied=xrt_native_task_array_push_checked(binding,id);
     CHECK(denied==XRT_MANAGED_OOM || denied==XRT_MANAGED_LIMIT);
     xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
-    CHECK(xrt_native_task_array_push_checked(binding,0)==XRT_MANAGED_ARGUMENT);
     XrtManagedHeader *grown=NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&grown)==XRT_MANAGED_OK && grown==current);
     CHECK(xrt_native_task_array_length(grown,1)==4);

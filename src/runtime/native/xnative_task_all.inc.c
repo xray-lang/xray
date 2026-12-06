@@ -64,7 +64,8 @@ static void all_publish(XrtScheduler *s, XrtTask *promise, XrtTask *failure,
     promise->registration.promise.revoke=NULL;
     promise->registration.promise.context=NULL;
     XrtManagedHeader *values=NULL;
-    XrtManagedStatus status=failure ? XRT_MANAGED_ARGUMENT : all_collect(s,array,&values);
+    XRT_PROVEN(!failure, "a failed row of an i64 Task.all carries no managed result");
+    XrtManagedStatus status=all_collect(s,array,&values);
     XrtTaskResult result = {.kind=XRT_TASK_ARRAY_I64,.managed=values};
     if (status == XRT_MANAGED_OK) status = task_result_publish(s, &result);
     if (status==XRT_MANAGED_OK) {
@@ -95,13 +96,13 @@ static XrtManagedStatus task_all_locked(XrtManagedHeader *owner,
     uint32_t source, XrtTaskHandle *empty) {
     XrtScheduler *s=xrt_execution_tasks();
     const XrtArrayBacking *array=task_array_backing(s,owner);
-    if (!empty || *empty || !array || !xrt_task_array_matches(owner,XRT_VALUE_ARRAY_TASK_I64))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty && array && xrt_task_array_matches(owner,XRT_VALUE_ARRAY_TASK_I64),
+        "Task.all reads an i64 Task Array of its scheduler into an empty output");
     XrtTask *failure=NULL;
     size_t pending=0;
     for (size_t i=0; i<array->length; ++i) {
         XrtTask *task=task_of(s,task_array_row(array,i));
-        if (!task || task->private_event) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(task && !task->private_event, "a Task Array holds language tasks");
         /* From here on, every unfinished input reports its completion under the lock. */
         task_watch(task);
         if (task->state!=TASK_DONE) ++pending;

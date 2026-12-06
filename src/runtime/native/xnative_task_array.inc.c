@@ -54,7 +54,7 @@ static bool task_array_retain_shared(XrtManagedHeader *owner) {
 }
 static XrtManagedStatus task_array_create(XrtScheduler *, XrtValueKind, unsigned, XrtTaskArrayDomain **);
 static XrtManagedStatus task_array_setup(XrtScheduler *s, XrtValueKind kind, XrtTaskArrayDomain **out) {
-    if (!xrt_value_kind_is_task_array(kind)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_value_kind_is_task_array(kind), "a Task Array names a Task element kind");
     unsigned index = kind == XRT_VALUE_ARRAY_TASK_STRING ? 2 : (unsigned)(kind == XRT_VALUE_ARRAY_TASK_UNIT);
     XrtManagedStatus status = prepare(s);
     if (status != XRT_MANAGED_OK) return status;
@@ -133,7 +133,7 @@ static const XrtArrayBacking *task_array_backing(XrtScheduler *s, const XrtManag
 }
 XRAY_API XrtManagedStatus xrt_native_task_array_create_checked(
     XrtValueKind kind, const XrtTaskHandle *items, size_t count, XrtManagedHeader **empty) {
-    if (!empty || *empty || (count && !items)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty && (!count || items), "a Task Array literal passes its rows and an empty output");
     size_t capacity;
     XrtManagedStatus status = xrt_array_backing_growth_capacity(sizeof(XrtArrayBacking),0,count,sizeof(XrtTaskHandle),&capacity);
     if (status != XRT_MANAGED_OK) return status;
@@ -161,8 +161,8 @@ XRAY_API XrtManagedHeader *xrt_native_task_array_create(
 }
 XRAY_API XrtManagedStatus xrt_native_task_array_aggregate_checked(XrtValueKind kind, bool first,
     const XrtTaskHandle *items, size_t count, uint32_t source, XrtTaskHandle *empty) {
-    if (!empty || *empty || !xrt_value_kind_is_task_array(kind) || (count && !items) ||
-        (!first && kind != XRT_VALUE_ARRAY_TASK_I64)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty && xrt_value_kind_is_task_array(kind) && (!count || items) &&
+        (first || kind == XRT_VALUE_ARRAY_TASK_I64), "a Task aggregate names its rows, kind and an empty output");
     XrtManagedHeader *owner = NULL;
     XrtManagedStatus status = xrt_native_task_array_create_checked(kind, items, count, &owner);
     if (status == XRT_MANAGED_OK) {
@@ -181,7 +181,7 @@ typedef struct TaskArrayEdit {
 static XrtManagedStatus task_array_try_append(XrtManagedHeader *owner, void *context) {
     TaskArrayEdit *edit=context;
     edit->source=task_array_backing(edit->scheduler,owner);
-    if (!edit->source) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(edit->source, "an edited Task Array belongs to its scheduler");
     if (edit->source->length==edit->source->capacity || !xr_signed_rc_unique(&owner->references)) return XRT_MANAGED_OK;
     XrtManagedStatus status=task_array_append_row(edit->scheduler,(XrtArrayBacking *)owner,edit->item);
     edit->applied=status==XRT_MANAGED_OK;

@@ -38,13 +38,10 @@ static void request_cancel(XrtScheduler *s, XrtTask *task, uint32_t source, XrtT
 XR_FUNC XrtManagedStatus xrt_sched_cancel(XrtScheduler *s, XrtTaskHandle id, uint32_t source) {
     xrt_sched_lock(s);
     XrtTask *task = task_of(s,id);
-    XrtManagedStatus status = XRT_MANAGED_ARGUMENT;
-    if (task && task->owners && task->state != TASK_PROMISE) {
-        request_cancel(s,task,source,0);
-        status = XRT_MANAGED_OK;
-    }
+    XRT_PROVEN(task && task->owners && task->state != TASK_PROMISE, "a cancellation names a held language task");
+    request_cancel(s,task,source,0);
     xrt_sched_unlock(s);
-    return status;
+    return XRT_MANAGED_OK;
 }
 
 XRAY_API XrtScheduler *xrt_native_task_scheduler(void) {
@@ -200,7 +197,7 @@ static void scope_dispose_all(XrtScheduler *s) {
 
 static XrtManagedStatus scope_open_locked(XrtScheduler *, size_t, XrtTaskScope **);
 XRAY_API XrtManagedStatus xrt_native_scope_open_checked(size_t size, XrtTaskScope **empty) {
-    if (!empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty, "a scope opens into an empty output");
     XrtScheduler *s = xrt_execution_tasks();
     xrt_sched_lock(s);
     XrtManagedStatus status = scope_open_locked(s,size,empty);
@@ -251,7 +248,7 @@ _Noreturn XRAY_API void xrt_native_scope_raise_open(XrtManagedStatus status, uin
     xrt_native_managed_failure(status,source);
 }
 
-static bool scope_admits(const XrtScheduler *s, const XrtTaskScope *scope) {
+XR_UNUSED static bool scope_admits(const XrtScheduler *s, const XrtTaskScope *scope) {
     return scope->scheduler == s && !scope->closed;
 }
 
@@ -365,8 +362,8 @@ static XrtTaskHandle scope_submit_worker(XrtTaskScope *scope, XrtNativeTaskWorke
     if (scope->closed || scope->body_raised) return 0;
     XrtTaskHandle child = 0;
     TaskStart start = {.leaf=leaf,.native=step,.source_id=source};
-    XrtManagedStatus status = (!!leaf != !!step) ?
-        submit(scope->scheduler,start,arguments,count,&child,route,scope) : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(!!leaf != !!step, "a scope child has exactly one entry form");
+    XrtManagedStatus status = submit(scope->scheduler,start,arguments,count,&child,route,scope);
     if (status == XRT_MANAGED_OK) return child;
     ScopeSubmitFailure reason = {status, source};
     bool returned = xrt_native_scope_guard(scope,scope_publish_submit_failure,&reason);

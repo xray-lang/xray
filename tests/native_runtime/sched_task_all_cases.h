@@ -84,41 +84,6 @@ static void task_all_ready_failures(void *unused) {
     CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK && !xrt_sched_live(s));
 }
 
-static void task_all_checked_inputs(void *already_ready) {
-    XrtScheduler *s=xrt_execution_tasks();
-    XrtManagedRoot *root=xrt_native_managed_root(1);
-    XrtManagedFrame *frame=NULL;
-    CHECK(xrt_managed_frame_enter(root,3,&frame)==XRT_MANAGED_OK);
-    XrtTaskHandle gate=0, group=0;
-    CHECK(xrt_sched_promise(s,&gate)==XRT_MANAGED_OK);
-    slot_keep(frame, 0, xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_I64,&gate,1,1));
-    slot_keep(frame, 1, xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_STRING,NULL,0,1));
-    for (size_t i=0; i<2; ++i) {
-        XrtManagedHeader *invalid=NULL;
-        CHECK(xrt_managed_slot_borrow(frame,i,&invalid)==XRT_MANAGED_OK);
-        CHECK(xrt_native_task_all_i64_checked(invalid,1,&group)==XRT_MANAGED_ARGUMENT && !group);
-    }
-    XrtTaskHandle wrong=xrt_native_task_spawn(complete_string,NULL,0,1,NULL,0);
-    XrtTaskResult result={0};
-    if (already_ready)
-        CHECK(xrt_sched_await(s,wrong,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_STRING);
-    int64_t n=29;
-    XrtTaskHandle other=xrt_native_task_spawn(scalar,&n,1,1,NULL,0);
-    XrtTaskHandle rows[]={wrong,other};
-    slot_keep(frame, 2, xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_I64,rows,2,1));
-    XrtManagedHeader *invalid=NULL;
-    CHECK(xrt_managed_slot_borrow(frame,2,&invalid)==XRT_MANAGED_OK);
-    CHECK(xrt_native_task_all_i64_checked(invalid,1,&group)==XRT_MANAGED_OK);
-    CHECK(xrt_sched_await(s,group,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_PANIC && result.failure);
-    CHECK(result.failure->kind==XRT_FAILURE_VALUE && result.failure->detail.value.status==XR_XIR_VALUE_BAD_ARGUMENT);
-    CHECK(xrt_sched_await(s,other,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_VALUE && result.value==29);
-    xrt_native_task_release(wrong,1);
-    xrt_native_task_release(other,1);
-    xrt_native_task_release(group,1);
-    xrt_native_task_release(gate,1);
-    CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK && !xrt_sched_live(s) && !watched(s));
-}
-
 static void task_literal_aggregate_failure(void *first) {
     XrtScheduler *s = xrt_execution_tasks();
     XrtManagedRoot *root = xrt_native_managed_root(1);

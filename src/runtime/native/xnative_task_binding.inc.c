@@ -48,7 +48,7 @@ XR_FUNC XrtManagedHeader *xrt_sched_binding_lookup(XrtScheduler *scheduler,XrtMa
     return key;
 }
 XR_FUNC XrtManagedStatus xrt_sched_binding_push(XrtScheduler *scheduler,XrtManagedHeader *key,XrtManagedHeader *box) {
-    if (!key || !box || key->ops!=box->ops) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(key && box && key->ops==box->ops, "a binding boxes a value of its key's type");
     XrtManagedStatus status=prepare(scheduler);
     if (status!=XRT_MANAGED_OK) return status;
     void *storage=NULL;
@@ -83,10 +83,10 @@ XR_FUNC XrtManagedStatus xrt_sched_binding_push(XrtScheduler *scheduler,XrtManag
     return XRT_MANAGED_OK;
 }
 XR_FUNC XrtManagedStatus xrt_sched_binding_pop(XrtScheduler *scheduler) {
-    if (!scheduler) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(scheduler, "bindings pop inside an execution");
     XrtTask *task=xrt_task_current(scheduler);
     XrtTaskBinding **head=binding_head(scheduler,task),*binding=*head;
-    if (!binding || binding->task!=binding_owner(task)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(binding && binding->task==binding_owner(task), "a binding pops where it was pushed");
     *head=binding_retain(binding->previous);
     binding_release(scheduler,binding);
     return XRT_MANAGED_OK;

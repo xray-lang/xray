@@ -14,6 +14,7 @@
 #define XNATIVE_TASK_RECORD_H
 #include "xnative_task.h"
 #include "xnative_execution.h"
+#include "xnative_status.h"
 #include "base/xchecks.h"
 #include "base/xmax_align.h"
 #include "os/os_lock.h"
@@ -277,7 +278,7 @@ static XR_AINLINE XrtManagedStatus xrt_sched_park_arm(XrtScheduler *s, XrtParkRe
         *empty = (XrtTaskPark){.epoch=++s->root_epoch};
         return XRT_MANAGED_OK;
     }
-    if (atomic_load_explicit(&t->state, memory_order_relaxed) != TASK_RUNNING) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(atomic_load_explicit(&t->state, memory_order_relaxed) == TASK_RUNNING, "only the running task parks");
     uint64_t epoch = xrt_park_epoch(atomic_load_explicit(&t->park, memory_order_relaxed)) + 1u;
     t->park_revoke = revoke;
     t->park_context = borrowed;
@@ -287,7 +288,8 @@ static XR_AINLINE XrtManagedStatus xrt_sched_park_arm(XrtScheduler *s, XrtParkRe
 }
 static XR_AINLINE XrtManagedStatus xrt_sched_park(XrtScheduler *s, XrtParkRevoke revoke, void *borrowed,
     XrtTaskPark *empty) {
-    if (!s || !revoke || !empty || empty->task || empty->epoch || s->disposing) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(s && revoke && empty && !empty->task && !empty->epoch && !s->disposing,
+        "a park registers a revocation into an empty record of a live scheduler");
     xrt_sched_lock(s);
     XrtManagedStatus status = xrt_sched_park_arm(s,revoke,borrowed,empty);
     xrt_sched_unlock(s);

@@ -60,6 +60,7 @@
   "first_string": {"exit": 0, "stdout": "worker-29\nworker-29\nworker-29\n", "stderr": ""},
   "first_pending": {"exit": 0, "stdout": "29\n", "stderr": ""},
   "first_ready": {"exit": 0, "stdout": "29\n17\n17\n", "stderr": ""},
+  "first_empty": {"exit": 1, "stdout": "", "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:3:5-3:5\n"},
   "first_panic": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
   "string_result_unsigned_callback": {"exit": 0, "stdout": "9223372036854775812\n0\ntask-2\n", "stderr": ""},
   "stored_unsigned": {"exit": 0, "stdout": "7\n7\n9223372036854775812\n9223372036854775813\n", "stderr": ""},

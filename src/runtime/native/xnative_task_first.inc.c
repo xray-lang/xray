@@ -90,11 +90,13 @@ static XrtManagedStatus task_first_locked(XrtManagedHeader *owner,
     uint32_t source, XrtTaskHandle *empty) {
     XrtScheduler *s = xrt_execution_tasks();
     const XrtArrayBacking *array = task_array_backing(s,owner);
-    if (!empty || *empty || !array || !array->length) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty && array, "Task.first reads a Task Array of its scheduler into an empty output");
+    /* There is no first of no tasks: the same failure as reading past the end. */
+    if (!array->length) return XRT_MANAGED_BOUNDS;
     XrtTask *winner = NULL;
     for (size_t i = 0; i < array->length; ++i) {
         XrtTask *task = task_of(s,task_array_row(array,i));
-        if (!task || task->private_event) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(task && !task->private_event, "a Task Array holds language tasks");
         task_watch(task);
         if (task->state == TASK_DONE && (!winner || task->completion_order < winner->completion_order))
             winner = task;

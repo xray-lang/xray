@@ -407,7 +407,6 @@ static XrtTaskStep observe_binding(void *context,uint32_t worker,const int64_t *
     TaskBindingProbe *probe=context;
     (void)worker;(void)arguments;
     CHECK(!count && xrt_sched_binding_lookup(probe->scheduler,probe->key)==probe->outer);
-    CHECK(xrt_sched_binding_pop(probe->scheduler)==XRT_MANAGED_ARGUMENT);
     OK(xrt_sched_binding_push(probe->scheduler,probe->key,probe->key));
     CHECK(xrt_sched_binding_lookup(probe->scheduler,probe->key)==probe->key);
     return (XrtTaskStep){.result={.value=7}};
@@ -476,8 +475,7 @@ static void suspended_binding_lifetime(XrtBillingOwner *billing,XrtManagedHeader
     const XrtBillingStats after=xrt_billing_owner_stats(billing);
     CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
 }
-static void task_binding_ownership(XrtBillingOwner *billing,XrtManagedHeader *key,XrtManagedHeader *outer,
-                                   XrtManagedHeader *foreign) {
+static void task_binding_ownership(XrtBillingOwner *billing,XrtManagedHeader *key,XrtManagedHeader *outer) {
     XrtValueRoot values={0};
     XrtScheduler scheduler={.values=&values,.billing=billing};
     OK(xrt_sched_init(&scheduler));
@@ -485,8 +483,6 @@ static void task_binding_ownership(XrtBillingOwner *billing,XrtManagedHeader *ke
     const int32_t key_owners=xr_signed_rc_read(&key->references);
     const int32_t outer_owners=xr_signed_rc_read(&outer->references);
     CHECK(xrt_sched_binding_lookup(NULL,key)==key);
-    CHECK(xrt_sched_binding_pop(&scheduler)==XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_sched_binding_push(&scheduler,key,foreign)==XRT_MANAGED_ARGUMENT);
     xrt_billing_owner_fail_after(billing,0);
     CHECK(xrt_sched_binding_push(&scheduler,key,outer)==XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(billing,SIZE_MAX);
@@ -571,9 +567,8 @@ static void inline_class_append(void) {
     OK(class_into(frame, DERIVED, derived.ops, &three));
     XrtManagedHeader *first = slot_owner(frame, FIRST);
     XrtManagedHeader *second = slot_owner(frame, SECOND);
-    XrtManagedHeader *wrong = slot_owner(frame, OTHER);
     XrtManagedHeader *subclass = slot_owner(frame, DERIVED);
-    task_binding_ownership(billing,first,second,wrong);
+    task_binding_ownership(billing,first,second);
     suspended_binding_lifetime(billing,first,second,false);
     suspended_binding_lifetime(billing,first,second,true);
     CHECK(!xrt_class_backing_matches(subclass, base.plan));

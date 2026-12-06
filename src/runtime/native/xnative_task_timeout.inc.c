@@ -185,7 +185,8 @@ XR_FUNC XrtManagedStatus xrt_sched_task_timeout(XrtScheduler *s, XrtTaskHandle i
 static XrtManagedStatus task_timeout_locked(XrtScheduler *s, XrtTaskHandle input,
     int64_t milliseconds, uint32_t source, XrtTaskHandle *empty) {
     XrtTask *task = task_of(s,input);
-    if (!empty || *empty || !task || !task->owners || task->private_event) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty && task && task->owners && !task->private_event,
+        "a timeout observes a held language task into an empty output");
     XrtTaskHandle observer = 0;
     XrtManagedStatus status = xrt_sched_promise(s,&observer);
     if (status != XRT_MANAGED_OK) return status;

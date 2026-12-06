@@ -140,10 +140,6 @@ static XrtTaskStep waiter(void *context,uint32_t worker_id,const int64_t *args,u
     (void)args;
     CHECK(count==0 && worker_id==7);
     SharedWait *shared=context;
-    XrtTaskResult result={0};
-    /* A worker can poll; a synchronous nested drive is rejected even when
-     * the callee presents a real task ID. */
-    CHECK(xrt_sched_await(xrt_execution_tasks(),shared->child,&result)==XRT_MANAGED_ARGUMENT);
     Frame *f=xrt_native_task_frame_allocate(sizeof(*f),1);
     f->child=shared->child;
     xrt_native_task_retain(f->child,1);
@@ -175,7 +171,6 @@ static XrtTaskStep resolver(void *context,uint32_t worker_id,const int64_t *args
     XrtScheduler *s=xrt_execution_tasks();
     CHECK(shared->visits==2 && xrt_sched_suspensions(s)==2);
     CHECK(xrt_sched_resolve(s,shared->child,(XrtTaskResult){.value=30})==XRT_MANAGED_OK);
-    CHECK(xrt_sched_resolve(s,shared->child,(XrtTaskResult){.value=10})==XRT_MANAGED_ARGUMENT);
     return (XrtTaskStep){0};
 }
 static XrtTaskStep observed_cancel(void *unused,XrtTaskResult dep) {
@@ -229,7 +224,6 @@ static void promise_fanout(void *context) {
     xrt_native_task_release(first,1);
     xrt_native_task_release(second,1);
     CHECK(!xrt_sched_live(s));
-    CHECK(xrt_sched_resolve(s,abandoned,(XrtTaskResult){0})==XRT_MANAGED_ARGUMENT);
 }
 static XrtTaskResult cancelled(const int64_t *args,uint32_t count) {
     (void)args;
@@ -316,10 +310,7 @@ static void string_task_array_owners(void *context) {
     XrtManagedFrame *frame = NULL;
     CHECK(xrt_managed_frame_enter(root,3,&frame) == XRT_MANAGED_OK);
     XrtTaskHandle id = xrt_native_task_spawn(complete_string,NULL,0,1,NULL,0);
-    XrtTaskHandle ids[] = {id,0};
-    CHECK(SLOT_INTO(frame,0,xrt_native_task_array_create_checked(XRT_VALUE_ARRAY_TASK_STRING,ids,2,&slot_out)) ==
-        XRT_MANAGED_ARGUMENT);
-    ids[1] = id;
+    XrtTaskHandle ids[] = {id,id};
     slot_keep(frame,0,xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_STRING,ids,2,1));
     slot_keep(frame,1,xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_I64,NULL,0,1));
     slot_keep(frame,2,xrt_native_task_array_create(XRT_VALUE_ARRAY_TASK_UNIT,NULL,0,1));
@@ -485,19 +476,10 @@ typedef struct MainTaskProbe {
     unsigned visits;
 } MainTaskProbe;
 
-static XrtTaskStep unexpected_main_task(void *context, uint32_t role, const int64_t *args, uint32_t count) {
-    (void)context; (void)role; (void)args; (void)count;
-    CHECK(false);
-    return (XrtTaskStep){0};
-}
-
 static XrtTaskStep main_probe_background(void *context, uint32_t role, const int64_t *args, uint32_t count) {
     (void)role; (void)args;
     MainTaskProbe *probe = context;
     CHECK(!count && !xrt_native_task_is_main() && xr_thread_current_id() != probe->owner && probe->visits == 1);
-    XrtTaskHandle rejected = 0;
-    CHECK(xrt_sched_spawn_main_at(xrt_execution_tasks(),unexpected_main_task,NULL,0,NULL,0,1,NULL,0,NULL,&rejected) ==
-        XRT_MANAGED_ARGUMENT && !rejected);
     ++probe->visits;
     return (XrtTaskStep){.result.value=41};
 }
@@ -1260,8 +1242,6 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,first_copy_failure,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,first_cancel_waiter,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,first_cancel_waiter,&failure)==XRT_EXECUTION_COMPLETED);
-    CHECK(xrt_run_embedded(locations,&failure,task_all_checked_inputs,NULL)==XRT_EXECUTION_COMPLETED);
-    CHECK(xrt_run_embedded(locations,&failure,task_all_checked_inputs,&failure)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,task_all_ready_failures,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,task_all_allocation_failure,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,task_array_first,NULL)==XRT_EXECUTION_COMPLETED);
