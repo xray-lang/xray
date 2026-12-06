@@ -103,6 +103,7 @@ static bool host_path_bool(uint32_t callable, const XrtStringBacking *text,
     bool result = false;
     switch (callable) {
 #define XR_NATIVE_BLOCKING_ENV_GET(id)
+#define XR_NATIVE_OWNED_STRING_QUERY(id)
 #define XR_NATIVE_BLOCKING_PATH_BOOL(id, implementation) \
     case id: status = implementation(&policy, path, current, &result); break;
 #define XR_NATIVE_BLOCKING_OWNED_PATH_BOOL(id, implementation) \
@@ -134,6 +135,7 @@ static bool host_path_bool(uint32_t callable, const XrtStringBacking *text,
 #undef XR_NATIVE_BLOCKING_OWNED_PATH_BOOL
 #undef XR_NATIVE_BLOCKING_PATH_BOOL
 #undef XR_NATIVE_BLOCKING_ENV_GET
+#undef XR_NATIVE_OWNED_STRING_QUERY
     default: status = XR_OS_IO_BAD_ARGUMENT; break;
     }
     if (status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(status), source_id);

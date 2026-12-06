@@ -42,6 +42,8 @@
 #include "shared/xr_atomic_order.h"
 #include <string.h>
 #include "os/os_lock.h"
+#include "os/os_proc.h"
+#include "os/xcwd_owned.h"
 
 typedef struct NativeEnvironmentImage {
     struct NativeEnvironmentImage *next;
@@ -1264,6 +1266,22 @@ XRAY_API void xrt_native_literal_keep(XrtManagedFrame *frame, size_t slot, const
     XrtManagedStatus status = set ? xrt_native_literal_place(xrt_value_root_current(source_id), frame, slot, set,
         set->count, ordinal, bytes, length) : XRT_MANAGED_ARGUMENT;
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+}
+
+XRAY_API void xrt_native_host_string_create(uint32_t callable, XrtManagedFrame *frame, size_t slot,
+    uint32_t source) {
+    if (xr_native_host_shape(callable) != XR_NATIVE_HOST_OWNED_STRING_QUERY)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    struct XrtNativeValues *values = native_values(source);
+    XrOsIoPolicy policy = xrt_host_io_policy(values->billing);
+    char *text = NULL;
+    XrOsIoStatus host = callable == XR_NATIVE_CALLABLE_OS_HOSTNAME ?
+        xr_os_io_hostname(&policy, &text) : xr_os_io_getcwd_owned(&policy, &text);
+    if (host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(host), source);
+    XR_CHECK(text, "the successful host query owns a terminated String");
+    XrtManagedStatus status = xrt_string_backing_create(frame, slot, &values->backings, text, strlen(text), 0);
+    policy.free(policy.context, text);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 
 XRAY_API void xrt_native_string_i64_create(XrtManagedFrame *frame, size_t slot,

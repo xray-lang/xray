@@ -641,6 +641,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 b == XR_LIR_I64 && v->bits <= UINT32_MAX &&
                 xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_FILE_READ &&
                 xr_lir_nullable_array_element(m, v->type) == XR_LIR_U8;
+        case XR_LIR_HOST_STRING_QUERY:
+            return v->type == XR_LIR_STRING && v->bits <= UINT32_MAX &&
+                xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_OWNED_STRING_QUERY;
         case XR_LIR_HOST_ENV_GET: {
             XrLirTypeView shape;
             return a == XR_LIR_STRING && v->bits <= UINT32_MAX &&
@@ -1056,7 +1059,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_HOST_PATH_BOOL &&
         v->op != XR_LIR_HOST_FILE_OPEN_WRITE && v->op != XR_LIR_HOST_FILE_CLOSE && v->op != XR_LIR_HOST_FILE_WRITE &&
         v->op != XR_LIR_HOST_PATH_CLASS && v->op != XR_LIR_HOST_FILE_READ && v->op != XR_LIR_HOST_ENV_GET &&
-        v->op != XR_LIR_HOST_TEXT_RESULT && v->op != XR_LIR_HOST_DIRECTORY &&
+        v->op != XR_LIR_HOST_TEXT_RESULT && v->op != XR_LIR_HOST_STRING_QUERY && v->op != XR_LIR_HOST_DIRECTORY &&
         v->op != XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED && v->op != XR_LIR_CHECKED_EMPTY_ARRAY &&
         v->op != XR_LIR_CLASS_SCALAR_WRITE && v->op != XR_LIR_CLASS_STRING_WRITE &&
         v->op != XR_LIR_CLASS_ARRAY_WRITE && v->op != XR_LIR_CLASS_ARRAY_PUSH &&

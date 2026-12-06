@@ -314,3 +314,4 @@ XR_LIR_OP(STRING_RUNE, "string_rune", 1)
 XR_LIR_OP(INVOKE_INDIRECT, "invoke_indirect", -1)
 /* Replace one element after checking the signed index. The input value stays unchanged. */
 XR_LIR_OP(FIXED_ARRAY_UPDATE, "fixed_array_update", 3)
+XR_LIR_OP(HOST_STRING_QUERY, "host_string_query", 0)

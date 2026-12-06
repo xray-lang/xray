@@ -75,9 +75,30 @@ XR_FUNC XrOsIoStatus xr_os_io_self_exe_path(const XrOsIoPolicy *policy, char **o
     return io.status;
 }
 
-XR_FUNC XrOsIoStatus xr_os_io_hostname(const XrOsIoPolicy *policy,char **output) {
-    if(!io_policy_valid(policy) || !output || *output)return XR_OS_IO_BAD_ARGUMENT;
-    return XR_OS_IO_UNSUPPORTED;
+XR_FUNC XrOsIoStatus xr_os_io_hostname(const XrOsIoPolicy *policy, char **output) {
+    if (!io_policy_valid(policy) || !output || *output) return XR_OS_IO_BAD_ARGUMENT;
+    XrIoContext io = {policy, XR_OS_IO_OK};
+    for (size_t capacity = 256;; capacity *= 2) {
+        char *text = io_alloc(&io, capacity);
+        if (!text) return io.status;
+        /* A successful result that fills the buffer may have been truncated. */
+        memset(text, 255, capacity);
+        errno = 0;
+        int rc = gethostname(text, capacity);
+        const int error = rc ? errno : 0;
+        if ((!rc && !memchr(text, 0, capacity - 1)) || error == ENAMETOOLONG) {
+            io_free(&io, text);
+            if (capacity > SIZE_MAX / 2) return XR_OS_IO_OVERFLOW;
+            continue;
+        }
+        if (rc) io_status(&io, error ? io_errno_status(error) : XR_OS_IO_IO);
+        size_t length = 0;
+        if (io.status == XR_OS_IO_OK && proc_self_utf8(&io, text, &length) && !length)
+            io_status(&io, XR_OS_IO_BAD_ARGUMENT);
+        if (io.status == XR_OS_IO_OK) *output = text;
+        else io_free(&io, text);
+        return io.status;
+    }
 }
 
 XR_FUNC XrOsIoStatus xr_os_io_system_username(const XrOsIoPolicy *policy,char **output) {

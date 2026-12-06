@@ -18,3 +18,11 @@ print(arch())
 print(__arch())
 print(os.cpuCount())
 print(__cpuCount())
+
+fn hostname() -> string { return os.hostname() }
+fn cwd() -> string { return os.getcwd() }
+
+const machine = hostname()
+const directory = cwd()
+print(len(machine) > 0 && machine == os.getenv("XRAY_TEST_OS_HOSTNAME")!)
+print(directory == os.getenv("XRAY_TEST_OS_CWD")!)

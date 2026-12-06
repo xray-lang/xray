@@ -1034,6 +1034,7 @@ module os {
   fn __getcwd {
     signature: "(): string"
     doc: "Get current working directory"
+    host_leaf: "owned-string-query"
     vm: "os_getcwd"
     aot: "xrt_os_getcwd"
     argc: 0
@@ -1047,6 +1048,7 @@ module os {
   fn __hostname {
     signature: "(): string"
     doc: "Get hostname"
+    host_leaf: "owned-string-query"
     vm: "os_hostname"
     aot: "xrt_os_hostname"
     argc: 0
