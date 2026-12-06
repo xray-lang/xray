@@ -1,0 +1,13 @@
+import {box, forward} from "./public_generic_encode_provider"
+
+fn verify() {
+    var row = ["雪", "river"]
+    var matrix: Array<Array<string>> = [[], row]
+    const snapshot = matrix
+    row[0] = "changed"
+    matrix.push(row)
+    print(try! forward(matrix))
+    print(try! JSON.stringify(box(snapshot)))
+    print(len(snapshot))
+}
+verify()

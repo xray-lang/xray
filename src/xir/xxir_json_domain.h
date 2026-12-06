@@ -72,10 +72,10 @@ static inline XrXirType xir_json_constructor_reader_schema(const XrXirTypes *typ
     XrXirType element = xir_json_array_element(types, type);
     return xr_xir_type_is_class(types, element) ? element : XR_XIR_UNIT;
 }
-/* The direct Bool and F64 readers admit exactly two Array levels. */
+/* Bool, F64 and String readers admit exactly two Array levels. */
 static inline XrXirType xir_json_direct_matrix_leaf(const XrXirTypes *types, XrXirType type) {
     XrXirType leaf = xir_json_array_element(types, xir_json_array_element(types, type));
-    return leaf == XR_XIR_BOOL || leaf == XR_XIR_F64 ? leaf : XR_XIR_UNIT;
+    return leaf == XR_XIR_BOOL || leaf == XR_XIR_F64 || leaf == XR_XIR_STRING ? leaf : XR_XIR_UNIT;
 }
 static inline XrXirType xir_json_composite_array_element(const XrXirTypes *types, XrXirType type) {
     XrXirType element = xir_json_record_array_element(types, type);

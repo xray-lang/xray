@@ -936,6 +936,17 @@ def run_json_bool_matrix_path(args, work):
     run_cold_json_require_path(args, work, ((fixture, "cold-bool-matrix-path"),))
 
 
+def run_json_string_matrix(args, work):
+    lexical = "public_string_matrix_parse"
+    materialized = "public_string_matrix_decode"
+    run_public_json_document(args, work / "warm-string-matrix-parse", lexical)
+    run_public_json_document(args, work / "warm-string-matrix-decode", materialized)
+    run_cold_json_parse_cases(args, work, ((lexical, "cold-string-matrix-parse"),))
+    run_cold_json_require_path(args, work, ((materialized, "cold-string-matrix-decode"),))
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    run_json_generic_value_fixtures(args, work, fixtures, (("-string-matrix", "public_string_matrix_encode"),))
+
+
 def run_json_read_required_classes(args, work):
     run_cold_json_require_path(args, work, (
         ("public_nested_class_decode", "public-json-nested-class-decode-cold"),
@@ -2066,6 +2077,7 @@ def main():
         "json_read_require": run_json_read_require,
         "json_f64_matrix_path": run_json_f64_matrix_path,
         "json_bool_matrix_path": run_json_bool_matrix_path,
+        "json_string_matrix": run_json_string_matrix,
         "json_read_required_classes": run_json_read_required_classes,
         "json_lexical_record_map": run_json_lexical_record_map,
         "json_generic_lexical_record_map": run_json_generic_lexical_record_map,
