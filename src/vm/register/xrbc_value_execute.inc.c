@@ -1764,24 +1764,23 @@ static XrtManagedStatus rbc_value_host_text_result(RbcValueActivation *activatio
     XrtManagedStatus status = rbc_value_string_borrow(activation, access.source, &operand);
     if (status != XRT_MANAGED_OK) return status;
     const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
-    const XrtHostNullableSlots output = {activation->frame, home->first_owner, home->temporary_first_owner,
-        home->offset, home->temporary_offset + offsetof(XrtHostNullableOwner, owner)};
+    XrtManagedHeader *made = NULL;
     if (access.index == XR_NATIVE_CALLABLE_IO_READLINK || access.index == XR_NATIVE_CALLABLE_IO_REALPATH) {
-        XrtHostLinkResult link = xrt_execution_link_result(&output, (const XrtManagedHeader *)operand,
-            access.index == XR_NATIVE_CALLABLE_IO_REALPATH, source);
+        XrtHostLinkResult link = xrt_execution_link_result((const XrtManagedHeader *)operand,
+            access.index == XR_NATIVE_CALLABLE_IO_REALPATH, source, &made);
         if (link.managed == XRT_MANAGED_OK &&
             (link.host == XR_OS_IO_OUT_OF_MEMORY || link.host == XR_OS_IO_MEMORY_LIMIT))
             xrt_value_failure(xrt_host_io_failure(link.host), source);
-        return link.managed;
+        return rbc_value_store_nullable(activation, home, link.managed, made);
     }
     if (access.index != XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR && access.index != XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE)
         return XRT_MANAGED_ARGUMENT;
     const bool directory = access.index == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR;
-    /* A platform without the primitive leaves the validated empty optional. */
-    if (!xr_os_io_temp_available()) return XRT_MANAGED_OK;
+    /* A platform without the primitive yields the empty optional. */
+    if (!xr_os_io_temp_available()) return rbc_value_store_nullable(activation, home, XRT_MANAGED_OK, NULL);
     XrtExec *exec = xrt_exec_current();
-    XrtHostTempResult result = xrt_execution_temp_result(exec, &output, (const XrtManagedHeader *)operand,
-        directory, NULL, NULL, source);
+    XrtHostTempResult result = xrt_execution_temp_result(exec, (const XrtManagedHeader *)operand,
+        directory, NULL, NULL, source, &made);
     xrt_exec_bridge(exec);
     /* Available but inadmissible means this execution installed no receiving
      * binding. A transport that could not allocate cannot promise null either,
@@ -1791,7 +1790,7 @@ static XrtManagedStatus rbc_value_host_text_result(RbcValueActivation *activatio
     if (result.managed == XRT_MANAGED_OK &&
         (result.host == XR_OS_IO_OUT_OF_MEMORY || result.host == XR_OS_IO_MEMORY_LIMIT))
         xrt_value_failure(xrt_host_io_failure(result.host), source);
-    return result.managed;
+    return rbc_value_store_nullable(activation, home, result.managed, made);
 }
 
 static XrtNativeDirectoryNext rbc_value_directory_destination(RbcValueActivation *activation, uint32_t value,

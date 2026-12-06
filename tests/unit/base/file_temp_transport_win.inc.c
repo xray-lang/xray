@@ -70,11 +70,12 @@ static int temp_transport_effect(TempTransportProbe *probe) {
     CHECK(xrt_place_borrow(result, &old) == XRT_MANAGED_OK && old);
     CHECK(xrt_native_values_prepare(xrt_value_root_current(1), &probe->billing) == XRT_MANAGED_OK);
     CHECK(xrt_billing_owner_retain(probe->billing));
-    const XrtHostNullableSlots slots = {frame,RESULT,STAGE,0,offsets[STAGE]};
+    XrtManagedHeader *made = NULL;
     XrtExec *exec = xrt_exec_current();
-    XrtHostTempResult admitted = xrt_execution_temp_result(exec, &slots, name, true, temp_transport_current, probe, 1);
+    XrtHostTempResult admitted = xrt_execution_temp_result(exec, name, true, temp_transport_current, probe, 1, &made);
     xrt_exec_bridge(exec);
     ++probe->returned;
+    if (made) slot_keep(frame, RESULT, made);
     const XrtManagedHeader *after = NULL;
     probe->unsupported = admitted.host == XR_OS_IO_UNSUPPORTED && admitted.managed == XRT_MANAGED_OK;
     CHECK(xrt_place_borrow(result, &after) == XRT_MANAGED_OK && *(uint8_t *)payload == 1);

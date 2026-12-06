@@ -549,7 +549,7 @@ XRAY_API XrtManagedHeader *xrt_native_host_environment_get(uint32_t callable, co
     return made;
 }
 
-XRAY_API void xrt_native_host_text_result(uint32_t callable, const XrtNativeHostTextResult *call,
+XRAY_API XrtManagedHeader *xrt_native_host_text_result(uint32_t callable, const XrtNativeHostTextResult *call,
     uint32_t source) {
     XRT_PROVEN(call && xrt_backing_string_matches(call->operand), "a host text query takes a String operand");
     XrtExec *exec = xrt_exec_current();
@@ -561,15 +561,14 @@ XRAY_API void xrt_native_host_text_result(uint32_t callable, const XrtNativeHost
         "a host text query yields an optional String");
 #endif
     (void)optional;
-    const XrtHostNullableSlots output = {call->frame, call->destination, call->temporary, call->offset,
-        call->temporary_owner_offset};
+    XrtManagedHeader *made = NULL;
     if (callable == XR_NATIVE_CALLABLE_IO_READLINK || callable == XR_NATIVE_CALLABLE_IO_REALPATH) {
-        XrtHostLinkResult link = xrt_execution_link_result(&output, call->operand,
-            callable == XR_NATIVE_CALLABLE_IO_REALPATH, source);
+        XrtHostLinkResult link = xrt_execution_link_result(call->operand,
+            callable == XR_NATIVE_CALLABLE_IO_REALPATH, source, &made);
         if (link.managed != XRT_MANAGED_OK) xrt_native_managed_failure(link.managed, source);
         if (link.host == XR_OS_IO_OUT_OF_MEMORY || link.host == XR_OS_IO_MEMORY_LIMIT)
             xrt_value_failure(xrt_host_io_failure(link.host), source);
-        return;
+        return made;
     }
     const bool directory = callable == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR;
     XRT_PROVEN(callable == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR || callable == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE,
@@ -577,8 +576,8 @@ XRAY_API void xrt_native_host_text_result(uint32_t callable, const XrtNativeHost
     /* A platform without the creation primitive leaves the validated empty
      * optional; the receiving binding is still required, so nothing is
      * published before it exists. */
-    if (!xr_os_io_temp_available()) return;
-    XrtHostTempResult result = xrt_execution_temp_result(exec, &output, call->operand, directory, NULL, NULL, source);
+    if (!xr_os_io_temp_available()) return NULL;
+    XrtHostTempResult result = xrt_execution_temp_result(exec, call->operand, directory, NULL, NULL, source, &made);
     xrt_exec_bridge(exec);
     if (result.managed != XRT_MANAGED_OK) xrt_native_managed_failure(result.managed, source);
     /* Available but inadmissible means the embedding host installed no
@@ -588,6 +587,7 @@ XRAY_API void xrt_native_host_text_result(uint32_t callable, const XrtNativeHost
     if (result.host == XR_OS_IO_UNSUPPORTED) xrt_value_failure(XR_XIR_VALUE_UNSUPPORTED, source);
     if (result.host == XR_OS_IO_OUT_OF_MEMORY || result.host == XR_OS_IO_MEMORY_LIMIT)
         xrt_value_failure(xrt_host_io_failure(result.host), source);
+    return made;
 }
 
 XRAY_API int64_t xrt_native_host_directory_open(const XrtManagedHeader *path, uint32_t source) {

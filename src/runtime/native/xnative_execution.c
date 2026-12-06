@@ -712,8 +712,8 @@ XR_FUNC XrtHostTempResult xrt_execution_receiving_admission(uint32_t source_id) 
         return (XrtHostTempResult){.managed=XRT_MANAGED_ARGUMENT};
     return (XrtHostTempResult){0};
 }
-XR_FUNC XrtHostLinkResult xrt_execution_link_result(const XrtHostNullableSlots *output,
-    const XrtManagedHeader *path, bool follow, uint32_t source_id) {
+XR_FUNC XrtHostLinkResult xrt_execution_link_result(const XrtManagedHeader *path, bool follow,
+    uint32_t source_id, XrtManagedHeader **empty) {
     XrtHostTempResult admitted = xrt_execution_receiving_admission(source_id);
     if (admitted.managed != XRT_MANAGED_OK)
         return (XrtHostLinkResult){.managed=admitted.managed};
@@ -722,7 +722,7 @@ XR_FUNC XrtHostLinkResult xrt_execution_link_result(const XrtHostNullableSlots *
      * than as the host's empty optional. */
     if (admitted.host != XR_OS_IO_OK)
         return (XrtHostLinkResult){.managed=XRT_MANAGED_ARGUMENT};
-    return xrt_host_link_text_publish(output, path, follow, source_id);
+    return xrt_host_link_text_publish(path, follow, source_id, empty);
 }
 
 XR_FUNC XrtStatus xrt_fail_temp_take(XrtExec *exec, XrtTempFailure *owned) {

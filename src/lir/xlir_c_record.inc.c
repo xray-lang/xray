@@ -167,19 +167,17 @@ static void c_host_environment_get(LirC *c, const XrLirInstructionView *v, uint3
 static void c_host_text_result(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     const XrLirValueHome *home = &c->homes->values[v->result];
     const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
-    const XrtValueImageType *optional = &image->types[home->type - 1];
-    XR_CHECK(optional->kind == XRT_VALUE_NULLABLE && home->temporary_offset != SIZE_MAX &&
-        optional->nullable_payload <= SIZE_MAX - home->temporary_offset,
-        "verified text result has a stable nullable owner offset");
+    XR_CHECK(image->types[home->type - 1].kind == XRT_VALUE_NULLABLE && home->owner_count == 1,
+        "verified text result has one Nullable owner");
     c->host_text_result = true;
     c_values_ensure(c, source);
-    c_format(c, "    xrt_native_host_text_result(UINT32_C(%" PRIu64 "), &(XrtNativeHostTextResult){"
-        ".frame=xrl_frame, .destination=%zu, .temporary=%zu, .offset=%zu, .temporary_owner_offset=%zu, "
+    c_nullable_home_open(c);
+    c_format(c, "xrt_native_host_text_result(UINT32_C(%" PRIu64 "), &(XrtNativeHostTextResult){"
         ".image=&xrl_value_image, .result_type=UINT32_C(%" PRIu32 "), .operand=(const XrtManagedHeader *)",
-        v->bits, home->first_owner, home->temporary_first_owner, home->offset,
-        home->temporary_offset + optional->nullable_payload, home->type);
+        v->bits, home->type);
     c_value(c, v->operands[0]);
     c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
+    c_nullable_home_close(c, v->result);
 }
 static void c_host_directory_destination(LirC *c, uint32_t destination, uint32_t token, uint32_t source) {
     const XrLirValueHome *home = &c->homes->values[destination];

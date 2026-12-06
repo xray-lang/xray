@@ -18,13 +18,14 @@ typedef struct XrtHostTempResult {
     bool present;
 } XrtHostTempResult;
 
-/* The active execution owns the frame. The current callback returns normally
- * and cannot reenter guest or modify the frame. Failed publication preserves
- * the destination. The caller supplies an empty owner that outlives the frame
- * and assumes any remaining rollback obligation even if the call fails. */
-XR_FUNC XrtHostTempResult xrt_host_temp_publish(const XrtHostNullableSlots *,
-    const XrtManagedHeader *root, bool directory, bool (*current)(void *), void *context,
-    uint32_t source_id, XrtHostTempRetry **retained);
+/* The current callback returns normally and cannot reenter guest code. A kept
+ * path puts its String in the true-empty output; every other outcome leaves it
+ * empty and releases the prepared String before return. The caller supplies an
+ * empty retry owner and assumes any remaining rollback obligation even if the
+ * call fails. */
+XR_FUNC XrtHostTempResult xrt_host_temp_publish(const XrtManagedHeader *root, bool directory,
+    bool (*current)(void *), void *context, uint32_t source_id, XrtHostTempRetry **retained,
+    XrtManagedHeader **empty);
 
 /* The sole caller owning this handle attempts rollback once, without an
  * active execution, for it and every retry chained behind it. Failure

@@ -53,7 +53,6 @@ static int temp_managed_operation(TempManagedWitness *witness) {
     slot_keep(frame, RESULT, xrt_native_string_create("before", 6, 1));
     uint8_t *tag = payload;
     *tag = 1;
-    const XrtHostNullableSlots output = {frame, RESULT, SCRATCH, 0, offsets[SCRATCH]};
     XrtPlace result_place = {.frame=frame,.slot=RESULT,.nulls=XRT_PLACE_NULLABLE};
     XrtPlace path_place = {.frame=frame,.slot=PATH,.nulls=XRT_PLACE_NONNULL};
     const XrtManagedHeader *old = NULL, *path = NULL;
@@ -67,9 +66,10 @@ static int temp_managed_operation(TempManagedWitness *witness) {
 #if defined(XR_OS_WINDOWS)
     const unsigned calls = temp_create_calls;
     if (witness->mode == TEMP_MANAGED_CREATE) {
-        const XrtHostNullableSlots wrong = {frame, RESULT, SCRATCH, 0, offsets[RESULT]};
-        XrtHostTempResult rejected = xrt_host_temp_publish(&wrong, path, true, NULL, NULL, 1, &witness->retry);
-        CHECK(rejected.managed == XRT_MANAGED_ARGUMENT && !witness->retry && temp_create_calls == calls);
+        XrtManagedHeader *occupied = (XrtManagedHeader *)old;
+        XrtHostTempResult rejected = xrt_host_temp_publish(path, true, NULL, NULL, 1, &witness->retry, &occupied);
+        CHECK(rejected.managed == XRT_MANAGED_ARGUMENT && occupied == old && !witness->retry &&
+            temp_create_calls == calls);
     }
     if (witness->mode == TEMP_MANAGED_OOM) temp_fail_preparation = billing;
     if (witness->mode == TEMP_MANAGED_CANCEL_AFTER || witness->mode == TEMP_MANAGED_CANCEL_RETRY) temp_cancel_created = true;
@@ -83,19 +83,17 @@ static int temp_managed_operation(TempManagedWitness *witness) {
         }
     }
 #endif
-    XrtHostTempResult result = xrt_host_temp_publish(&output, path, true,
-        temp_managed_current, witness, 1, &witness->retry);
+    XrtManagedHeader *made = NULL;
+    XrtHostTempResult result = xrt_host_temp_publish(path, true,
+        temp_managed_current, witness, 1, &witness->retry, &made);
 #if defined(XR_OS_WINDOWS)
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     temp_fail_preparation = NULL;
     temp_cancel_created = temp_fail_parent_on_create = temp_missing_api = false;
     metadata_memory.cancelled = false;
 #endif
-    const XrtManagedHeader *published = NULL, *scratch = NULL;
-    CHECK(xrt_place_borrow(result_place, &published) == XRT_MANAGED_OK);
-    CHECK(xrt_place_borrow((XrtPlace){.frame=frame,.slot=SCRATCH,.nulls=XRT_PLACE_NULLABLE},
-        &scratch) == XRT_MANAGED_OK && !scratch);
-    CHECK(result.present == (witness->mode == TEMP_MANAGED_CREATE));
+    const XrtManagedHeader *published = made;
+    CHECK(result.present == (witness->mode == TEMP_MANAGED_CREATE) && result.present == (made != NULL));
     XrtManagedStatus managed = witness->mode == TEMP_MANAGED_OOM ? XRT_MANAGED_OOM : XRT_MANAGED_OK;
     const XrOsIoStatus expected[] = {XR_OS_IO_OK, XR_OS_IO_OK, XR_OS_IO_OK, XR_OS_IO_BAD_ARGUMENT, XR_OS_IO_OUT_OF_MEMORY,
         XR_OS_IO_CANCELLED, XR_OS_IO_CANCELLED, XR_OS_IO_IO, XR_OS_IO_CANCELLED, XR_OS_IO_UNSUPPORTED};
@@ -103,10 +101,10 @@ static int temp_managed_operation(TempManagedWitness *witness) {
     CHECK(result.rollback == (repeat ? XR_OS_IO_IO : XR_OS_IO_OK));
     CHECK((witness->retry != NULL) == repeat);
     if (witness->mode == TEMP_MANAGED_MISSING || witness->mode == TEMP_MANAGED_COLLISION) {
-        CHECK(!*tag && !published);
+        CHECK(*tag == 1 && !published);
     } else if (result.present) {
 #if defined(XR_OS_WINDOWS)
-        CHECK(*tag == 1 && xrt_backing_string_matches(published));
+        CHECK(xrt_backing_string_matches(published));
         const XrtStringBacking *created = (const XrtStringBacking *)published;
         const size_t prefix = strlen(witness->path);
         CHECK(created->length > prefix && !memcmp(created->bytes, witness->path, prefix));
@@ -115,7 +113,7 @@ static int temp_managed_operation(TempManagedWitness *witness) {
         DWORD flags = 0;
         CHECK(!GetHandleInformation(temp_parent, &flags) && !GetHandleInformation(temp_child, &flags));
 #endif
-    } else CHECK(*tag == 1 && published == old);
+    } else CHECK(*tag == 1 && !published);
     if (result.host != XR_OS_IO_OK && !witness->retry) {
         const XrtBillingStats after = xrt_billing_owner_stats(billing);
         CHECK(after.blocks == before.blocks && after.bytes == before.bytes);
@@ -136,6 +134,7 @@ static int temp_managed_operation(TempManagedWitness *witness) {
 #else
     CHECK(!xr_os_io_temp_available());
 #endif
+    xrt_managed_drop(made);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
     return 1;
 }

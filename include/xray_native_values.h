@@ -138,18 +138,17 @@ typedef struct XrtNativeEnvironmentGet {
 XRAY_API XrtManagedHeader *xrt_native_host_environment_get(uint32_t callable, const XrtNativeEnvironmentGet *,
     uint32_t source_id);
 typedef struct XrtNativeHostTextResult {
-    XrtManagedFrame *frame;
-    size_t destination, temporary, offset, temporary_owner_offset;
     const XrtValueImage *image;
     uint32_t result_type;
     const XrtManagedHeader *operand;
 } XrtNativeHostTextResult;
-/* A textual host leaf publishes the owned text it produced, or None when the
- * host refuses. A missing receiving binding or a transport allocation failure
+/* A textual host leaf returns the owned text it produced, or NULL for None
+ * when the host refuses; the caller stores it in its Nullable home. A missing receiving binding or a transport allocation failure
  * ends the execution instead, because neither can promise the empty optional.
  * The callable decides which primitive runs; the operand is the borrowed text
  * argument that primitive consumes. */
-XRAY_API void xrt_native_host_text_result(uint32_t callable, const XrtNativeHostTextResult *, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_host_text_result(uint32_t callable, const XrtNativeHostTextResult *,
+    uint32_t source_id);
 typedef struct XrtNativeDirectoryNext {
     XrtManagedFrame *frame;
     size_t destination, temporary, offset, temporary_owner_offset;

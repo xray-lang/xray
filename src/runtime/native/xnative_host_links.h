@@ -17,13 +17,13 @@ typedef struct XrtHostLinkResult {
     bool present;
 } XrtHostLinkResult;
 
-/* One path query publishes its textual answer as one owned String in the
- * validated non-null branch, or leaves the validated empty optional when the
- * host has no answer (a missing path, a leaf that is not a link, or a platform
- * without a proven bound). A transport that could not allocate cannot promise
- * the empty optional, so its status reaches the caller instead. `follow`
- * selects realpath over readlink. The receiving binding must already exist;
- * xrt_execution_link_result enforces that before any host effect. */
-XR_FUNC XrtHostLinkResult xrt_host_link_text_publish(const XrtHostNullableSlots *,
-    const XrtManagedHeader *path, bool follow, uint32_t source_id);
+/* One path query puts its textual answer as one owned String in the
+ * true-empty output, or leaves it empty when the host has no answer (a missing
+ * path, a leaf that is not a link, or a platform without a proven bound). A
+ * transport that could not allocate cannot promise the empty optional, so its
+ * status reaches the caller instead. `follow` selects realpath over readlink.
+ * The receiving binding must already exist; xrt_execution_link_result enforces
+ * that before any host effect. */
+XR_FUNC XrtHostLinkResult xrt_host_link_text_publish(const XrtManagedHeader *path, bool follow,
+    uint32_t source_id, XrtManagedHeader **empty);
 #endif // XNATIVE_HOST_LINKS_H
