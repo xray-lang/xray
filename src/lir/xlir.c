@@ -374,7 +374,7 @@ XR_FUNC const char *xr_lir_i64_host_external_name(XrLirExternKind kind) {
 }
 
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *m, XrLirType type) {
-    if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_value_type(m, type) ||
+    if (type == XR_LIR_RUNE || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_value_type(m, type) ||
         xr_lir_json_scalar_type(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type))) return true;
     XrLirTypeView result = {0};

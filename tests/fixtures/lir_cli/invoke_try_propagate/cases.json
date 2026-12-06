@@ -71,7 +71,14 @@
     "stderr": ""
   },
   "rune_throwing_result": {
-    "lowering_error": ":8:1: INVOKE is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "\ud83d\ude42\nfieldless\n\udbff\udfff\nreported\nname\n\udbff\udfff\n",
+    "stderr": ""
+  },
+  "rune_throwing_panic": {
+    "exit": 1,
+    "stdout": "entered\n",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
   },
   "cleanup": {
     "exit": 0,

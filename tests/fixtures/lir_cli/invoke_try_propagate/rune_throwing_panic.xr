@@ -1,0 +1,14 @@
+enum Fault { Rejected }
+
+fn point(value: i64) throws(Fault) -> rune {
+    if (value == -1) { throw Fault.Rejected }
+    return rune(value)
+}
+
+print("entered")
+try {
+    print(string(point(0xd800)))
+} catch (Fault.Rejected) {
+    print("wrong channel")
+}
+print("unreachable")
