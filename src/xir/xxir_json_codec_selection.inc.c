@@ -225,9 +225,9 @@ XR_FUNC XrXirStatus xir_json_class_constructor_signature(const XrXirModule *modu
     return XR_XIR_OK;
 }
 
-XR_FUNC XrXirStatus xir_json_class_constructor_prove(const XrXirCompileContext *context,
+static XrXirStatus json_class_constructor_prove(const XrXirCompileContext *context,
     const XrXirProofContext *proof, const XrXirConstruction *construction,
-    XrXirType type, uint32_t constructor, XrCompileRequestControl *control) {
+    XrXirType type, uint32_t constructor, uint32_t *field_parameters, XrCompileRequestControl *control) {
     if (!context || !construction || !proof || proof->owner.kind != XR_XIR_CONTEXT_FUNCTION ||
         proof->owner.member) return XR_XIR_BAD_STRUCTURE;
     const XrXirModule *module = proof->module;
@@ -276,10 +276,17 @@ XR_FUNC XrXirStatus xir_json_class_constructor_prove(const XrXirCompileContext *
                 memcmp(parameter.bytes, field->name.bytes, parameter.length)) continue;
             if (matched || function->parameters[p] != field->type) return XR_XIR_BAD_TYPE;
             matched = true;
+            if (field_parameters) field_parameters[f] = p;
         }
         if (!matched) return XR_XIR_BAD_TYPE;
     }
     return XR_XIR_OK;
+}
+
+XR_FUNC XrXirStatus xir_json_class_constructor_prove(const XrXirCompileContext *context,
+    const XrXirProofContext *proof, const XrXirConstruction *construction,
+    XrXirType type, uint32_t constructor, XrCompileRequestControl *control) {
+    return json_class_constructor_prove(context, proof, construction, type, constructor, NULL, control);
 }
 
 XR_FUNC bool xir_json_class_forwarder_signature(const XrXirModule *module, uint32_t forwarder) {
@@ -539,47 +546,129 @@ static bool json_record_reader_scan(const XrXirModule *module, const XrXirJsonCo
         op->type == scanner->result;
 }
 
+typedef struct JsonClassReaderSchema {
+    XrXirType root;
+    const uint8_t *constructed;
+    uint32_t count;
+} JsonClassReaderSchema;
+
 static XrXirStatus json_class_reader_schema(void *owner, XrXirType type) {
-    const XrXirType *record = owner;
-    return type == *record ? XR_XIR_OK : XR_XIR_UNSUPPORTED;
+    const JsonClassReaderSchema *schema = owner;
+    uint32_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
+    if (type == schema->root || (index < schema->count && schema->constructed[index])) return XR_XIR_OK;
+    return XR_XIR_UNSUPPORTED;
 }
 
-/* A class receiver has one terminal constructor call. Every typed scanner
- * failure exits via its ordinary error edge, before this success return. */
+static bool json_class_reader_constructor(const XrXirModule *module, const XrXirInstruction *op) {
+    return (op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE) && op->immediate >= 0 &&
+        (uint64_t)op->immediate < module->function_count &&
+        module->declarations->functions[op->immediate].method_kind == XR_XIR_CONSTRUCTOR;
+}
+
+/* Match ready objects in the reverse of declaration order. Constructor
+ * formal order can differ, so use the checked field/name correspondence. */
+static XrXirStatus json_class_reader_children(const XrXirModule *module, const XrXirFunction *body,
+    uint32_t index, const uint32_t *fields, uint32_t *ready, uint32_t *count, XrCompileRequestControl *control) {
+    const XrXirInstruction *call = &body->instructions[index];
+    const XrXirFunction *constructor = &module->functions[call->immediate];
+    if (call->args[1] != constructor->parameter_count || call->args[0] > body->operand_count ||
+        call->args[1] > body->operand_count - call->args[0] || (call->args[1] && !body->operands))
+        return XR_XIR_BAD_STRUCTURE;
+    uint32_t progress = 0;
+    for (uint32_t f = constructor->parameter_count; f > 0; --f) {
+        XrXirStatus status = xir_receive_step(control, &progress);
+        if (status != XR_XIR_OK) return status;
+        uint32_t p = fields[f - 1];
+        XrXirType child = constructor->parameters[p];
+        if (!xr_xir_type_is_class(module->types, child)) continue;
+        uint32_t value = body->operands[call->args[0] + p];
+        if (!*count || ready[*count - 1] != value || value < body->parameter_count ||
+            body->instructions[value - body->parameter_count].type != child) return XR_XIR_BAD_TYPE;
+        --*count;
+    }
+    ready[(*count)++] = index + body->parameter_count;
+    return XR_XIR_OK;
+}
+
+static XrXirStatus json_class_reader_nested(const XrXirCompileContext *context,
+    const XrXirProofContext *proof, const XrXirConstruction *construction, XrXirType type,
+    uint32_t first, uint32_t result, uint32_t calls, uint32_t fields, XrCompileRequestControl *control) {
+    const XrXirModule *module = proof->module;
+    const XrXirFunction *body = &module->functions[proof->owner.declaration];
+    XrXirStatus status = XR_XIR_OK;
+    uint32_t *ready = xir_compile_calloc(context, calls, sizeof(*ready), &status);
+    uint32_t *parameters = xir_compile_calloc(context, fields, sizeof(*parameters), &status);
+    uint8_t *constructed = xir_compile_calloc(context, module->types->count, sizeof(*constructed), &status);
+    uint32_t progress = 0, count = 0;
+    for (uint32_t i = first; status == XR_XIR_OK && i <= result; ++i) {
+        status = xir_receive_step(control, &progress);
+        if (status != XR_XIR_OK) break;
+        const XrXirInstruction *call = &body->instructions[i];
+        if (!json_class_reader_constructor(module, call)) continue;
+        status = json_class_constructor_prove(context, proof, construction, call->type,
+            (uint32_t)call->immediate, parameters, control);
+        if (status == XR_XIR_OK)
+            status = json_class_reader_children(module, body, i, parameters, ready, &count, control);
+        if (status == XR_XIR_OK) constructed[(uint32_t)call->type - XR_XIR_CONSTRUCTED_TYPE_BASE] = 1;
+    }
+    if (status == XR_XIR_OK && (count != 1 || ready[0] != result + body->parameter_count)) status = XR_XIR_BAD_TYPE;
+    if (status == XR_XIR_OK) {
+        JsonClassReaderSchema schema = {type, constructed, module->types->count};
+        status = xir_compile_json_constructor_schema(context, proof, type, json_class_reader_schema, &schema, control);
+    }
+    xr_compile_resources_free(constructed);
+    xr_compile_resources_free(parameters);
+    xr_compile_resources_free(ready);
+    return status;
+}
+
+/* Typed screening finishes before the terminal block, whose ordered
+ * constructor results are consumed exactly once by their declared parents. */
 static XrXirStatus json_class_reader_result(const XrXirCompileContext *context,
     const XrXirProofContext *proof, const XrXirConstruction *construction,
     XrXirType type, uint32_t result, XrCompileRequestControl *control) {
     const XrXirModule *module = proof->module;
     const XrXirFunction *body = &module->functions[proof->owner.declaration];
-    const XrXirInstruction *call = &body->instructions[result];
-    if (call->op != XR_XIR_CALL || call->type != type || call->immediate < 0 ||
-        (uint64_t)call->immediate >= module->function_count) return XR_XIR_BAD_TYPE;
-    uint32_t constructor = (uint32_t)call->immediate;
-    XrXirStatus status = xir_json_class_constructor_prove(context, proof, construction, type, constructor, control);
-    if (status != XR_XIR_OK) return status;
+    const XrXirInstruction *root = &body->instructions[result];
+    if (root->op != XR_XIR_CALL || root->type != type || !json_class_reader_constructor(module, root))
+        return XR_XIR_BAD_TYPE;
 
-    uint32_t visited = 0;
-    bool terminal = false;
-    for (uint32_t b = 0; b < body->block_count; ++b) {
-        status = xir_receive_step(control, &visited);
+    uint32_t progress = 0;
+    const XrXirBlock *terminal = NULL;
+    for (uint32_t b = 1; b < body->block_count; ++b) {
+        XrXirStatus status = xir_receive_step(control, &progress);
         if (status != XR_XIR_OK) return status;
         const XrXirBlock *block = &body->blocks[b];
-        if (block->first <= result && result - block->first < block->count) {
-            terminal = b != 0 && block->count - (result - block->first) == 2;
+        if (block->first && block->first <= result && block->count > result - block->first) {
+            if (block->count - (result - block->first) != 2) return XR_XIR_BAD_TYPE;
+            terminal = block;
             break;
         }
     }
     if (!terminal) return XR_XIR_BAD_TYPE;
+
+    uint32_t calls = 0, fields = 0;
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
-        status = xir_receive_step(control, &visited);
+        XrXirStatus status = xir_receive_step(control, &progress);
         if (status != XR_XIR_OK) return status;
         const XrXirInstruction *op = &body->instructions[i];
-        if (i != result && (op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE) &&
-            op->immediate >= 0 && (uint64_t)op->immediate < module->function_count &&
-            module->declarations->functions[op->immediate].method_kind == XR_XIR_CONSTRUCTOR)
-            return XR_XIR_BAD_TYPE;
+        if (!json_class_reader_constructor(module, op)) continue;
+        if (i < terminal->first || i > result || op->op != XR_XIR_CALL) return XR_XIR_BAD_TYPE;
+        ++calls;
+        uint32_t parameters = module->functions[op->immediate].parameter_count;
+        if (parameters > fields) fields = parameters;
     }
-    return xir_compile_json_constructor_schema(context, proof, type, json_class_reader_schema, &type, control);
+    if (calls > 1) {
+        if (terminal->panic || terminal->frontier) return XR_XIR_BAD_TYPE;
+        return json_class_reader_nested(context, proof, construction, type, terminal->first, result,
+            calls, fields, control);
+    }
+
+    XrXirStatus status = xir_json_class_constructor_prove(context, proof, construction, type,
+        (uint32_t)root->immediate, control);
+    JsonClassReaderSchema schema = {.root=type};
+    return status == XR_XIR_OK ?
+        xir_compile_json_constructor_schema(context, proof, type, json_class_reader_schema, &schema, control) : status;
 }
 
 XR_FUNC XrXirStatus xir_json_record_readers_verify(const XrXirCompileContext *context, const XrXirModule *module,

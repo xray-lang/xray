@@ -146,7 +146,7 @@ static bool source_json_concrete_schema(SourceContext *ctx, AstNode *node, XrXir
 static XrXirStatus source_json_class_argument(SourceContext *ctx, AstNode *node,
     const XrXirProofContext *proof, uint32_t forwarder, XrXirType type) {
     if (!ctx->json_parse_module || forwarder == ctx->json_parse.caller ||
-        ctx->identities[ctx->function].nominal_owner ||
+        !xr_xir_type_is_class(&ctx->types, type) || ctx->identities[ctx->function].nominal_owner ||
         !xir_json_class_forwarder_signature(proof->module, forwarder) ||
         ctx->functions[forwarder].error_type != ctx->functions[ctx->json_parse.caller].error_type ||
         !xir_json_class_forwarder_access(proof->module, ctx->function, forwarder))
@@ -166,8 +166,7 @@ static XrXirStatus source_json_class_argument(SourceContext *ctx, AstNode *node,
     }
     SourceJsonClassSchema *classes = NULL;
     if (!source_json_concrete_schema(ctx, node, type, proof, &classes)) return ctx->diagnostic.status;
-    /* Nested constructors do not yet have a complete checked reader proof. */
-    return classes && !classes->next && classes->plan.type == type ? XR_XIR_OK : XR_XIR_UNSUPPORTED;
+    return classes ? XR_XIR_OK : XR_XIR_UNSUPPORTED;
 }
 
 static const SourceJsonDecodeClass *source_json_find_class(const SourceJsonClassSchema *classes, XrXirType type) {

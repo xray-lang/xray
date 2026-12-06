@@ -75,8 +75,8 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
     SourceJsonClassSchema *classes = NULL;
     if (derived) {
         if (!source_json_concrete_schema(ctx, site, result, &proof, &classes)) return false;
-        if (!classes || classes->next || classes->plan.type != result)
-            return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "generic JSON class reader requires one concrete constructor");
+        if (!classes)
+            return source_fail(ctx, site, XR_XIR_BAD_STRUCTURE, "generic JSON class reader lost its constructor schema");
     } else {
         XrXirStatus eligible = xr_xir_compile_type_markers_prove(&ctx->compile, &proof, result,
             XR_XIR_CONSTRAINT_JSON_DECODABLE);

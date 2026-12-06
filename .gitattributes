@@ -247,3 +247,4 @@ tests/fixtures/lir_cli/json_scalar/invoke_live_record.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/invoke_live_nullable_record.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_nested_record_parse.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_generic_record_parse.out text eol=lf
+tests/fixtures/lir_catalog_root/derived_class_forwarder/nested-consumer.out text eol=lf

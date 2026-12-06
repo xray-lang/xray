@@ -865,48 +865,56 @@ def run_json_read_controls(args, work):
     run_cold_json_require_path(args, work)
 
 
-def run_json_class_forwarder(args, work):
-    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
-    expected = "雪 from class\n3\nParseError.TypeMismatch\n".encode("utf-8")
-    warm = work / "warm-json-class-forwarder"
-    warm.mkdir()
-    shutil.copyfile(fixtures / "provider.xr", warm / "generic-forward.xr")
+def run_json_class_forwarder_case(args, work, provider_source, consumer_source, expected, *, unowned=None):
+    warm = work / "warm"
+    warm.mkdir(parents=True)
+    shutil.copyfile(provider_source, warm / "generic-forward.xr")
     consumer = warm / "consumer.xr"
-    shutil.copyfile(fixtures / "consumer.xr", consumer)
+    shutil.copyfile(consumer_source, consumer)
     binary = warm / ("forwarder.exe" if os.name == "nt" else "forwarder")
     vm = invoke(warm, "vm", [args.binary, "run", consumer])
     require(vm == (0, expected, b""), (vm, warm))
     build_public_json_document(args, warm, consumer, binary)
     require(invoke(warm, "native", [binary]) == vm, (vm, warm))
 
-    case = work / "cold-json-class-forwarder"
-    root = case / "stdlib"
+    cold = work / "cold"
+    root = cold / "stdlib"
     owners = ("json", "prelude")
     for name in owners:
         shutil.copytree(args.source_root / "stdlib" / name, root / name)
     provider = root / "json/generic-forward.xr"
-    shutil.copyfile(fixtures / "provider.xr", provider)
+    shutil.copyfile(provider_source, provider)
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
-    packet, digest = produce_cold_packet(args, case, root, provider,
-                                         mode="cold-produce-class-forwarder", env=env)
+    packet, digest = produce_cold_packet(args, cold, root, provider,
+                                        mode="cold-produce-class-forwarder", env=env)
     for name in owners:
-        (root / name).rename(case / f"removed-{name}")
+        (root / name).rename(cold / f"removed-{name}")
     namespace = root / "json"
     namespace.mkdir()
     consumer = namespace / "consumer.xr"
-    shutil.copyfile(fixtures / "consumer.xr", consumer)
+    shutil.copyfile(consumer_source, consumer)
     require(set(root.rglob("*.xr")) == {consumer}, root)
-    run_cold_pair(args, case / "read", "cold-class-forwarder", root, packet, digest, consumer,
+    run_cold_pair(args, cold / "read", "cold-class-forwarder", root, packet, digest, consumer,
                   expected, env=env)
 
-    unowned = namespace / "unowned.xr"
-    shutil.copyfile(fixtures / "unowned.xr", unowned)
-    generated = case / "unowned.c"
-    denied = invoke(case, "unowned", [args.driver, "cold-class-forwarder", root, packet, digest,
-                    namespace, unowned, generated, "both"], env=env)
-    require(denied[:2] == (1, b"") and
-            denied[2].rstrip().endswith(b"type argument does not prove the declared constraint") and
-            not generated.exists(), (denied, case))
+    if unowned is not None:
+        denied_source = namespace / "unowned.xr"
+        shutil.copyfile(unowned, denied_source)
+        generated = cold / "unowned.c"
+        denied = invoke(cold, "unowned", [args.driver, "cold-class-forwarder", root, packet, digest,
+                        namespace, denied_source, generated, "both"], env=env)
+        require(denied[:2] == (1, b"") and
+                denied[2].rstrip().endswith(b"type argument does not prove the declared constraint") and
+                not generated.exists(), (denied, cold))
+
+
+def run_json_class_forwarder(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
+    expected = "雪 from class\n3\nParseError.TypeMismatch\n".encode("utf-8")
+    run_json_class_forwarder_case(args, work / "ordinary", fixtures / "provider.xr",
+                                 fixtures / "consumer.xr", expected, unowned=fixtures / "unowned.xr")
+    run_json_class_forwarder_case(args, work / "required-children", fixtures / "nested-provider.xr",
+                                 fixtures / "nested-consumer.xr", (fixtures / "nested-consumer.out").read_bytes())
 
 
 def run_cold_json_derived_class(args, work):
