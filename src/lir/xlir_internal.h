@@ -400,7 +400,8 @@ XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *, XrLirType);
 static inline bool xr_lir_invoke_managed_nullable(const XrLirModule *m,
     XrLirType type, XrLirType element) {
     return element == XR_LIR_STRING || element == XR_LIR_MAP_STRING_I64 ||
-        xr_lir_json_map_element(m, element) || xr_lir_json_scalar_type(m, element) ||
+        element == XR_LIR_MAP_STRING_STRING || xr_lir_json_map_element(m, element) ||
+        xr_lir_json_scalar_type(m, element) ||
         (element == XR_LIR_ARRAY && xr_lir_json_scalar_type(m, xr_lir_nullable_array_element(m, type)));
 }
 static inline bool xr_lir_invoke_landing_cell(const XrLirModule *m, const XrLirValueData *value) {

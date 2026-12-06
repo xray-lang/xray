@@ -169,6 +169,13 @@ export fn jsonParseStringMapDocument(text: string) throws(JSON.ParseError) -> Ma
     return try jsonStringMapFromIndex(bytes, index, 0)
 }
 
+export fn jsonParseNullableStringMapDocument(text: string) throws(JSON.ParseError) -> Map<string, string>? {
+    const bytes = text.copyBytes()
+    const index = try jsonStrictTokenIndex(bytes)
+    if (bytes[index[0]] == 110) { return null }
+    return try jsonStringMapFromIndex(bytes, index, 0)
+}
+
 export fn jsonStringMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
     throws(JSON.ParseError) -> Map<string, string> {
     if (bytes[index[root]] != 123) { throw JSON.ParseError.TypeMismatch }
