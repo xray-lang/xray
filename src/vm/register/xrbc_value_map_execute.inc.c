@@ -212,10 +212,11 @@ static XrtManagedStatus rbc_map_read(const XrRbcModule *module, XrRbcStack *stac
     if (rbc_value_kind(module, activation->code, args[0]) == XRT_VALUE_MAP_STRING_STRING) {
         if (access->index != XR_LIR_MAP_OP_GET) return XRT_MANAGED_ARGUMENT;
         const XrLirValueHome *home = rbc_value_home(activation->code, access->result);
-        const XrtHostNullableSlots output = {activation->frame, home->first_owner, home->temporary_first_owner,
-            home->offset, home->temporary_offset + offsetof(XrtHostNullableOwner, owner)};
         *missing = false;
-        return xrt_map_string_get_publish(&output, stack->values->root, map, key);
+        bool found = false;
+        XrtManagedHeader *made = NULL;
+        XrtManagedStatus status = xrt_map_string_get(map, key, &found, &made);
+        return rbc_value_store_nullable(activation, home, status, made);
     }
 
     /* Admission proved a live scalar Map; probe it with the same inline

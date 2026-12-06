@@ -258,8 +258,6 @@ XR_FUNC XrtHostTempResult xrt_execution_temp_result(XrtExec *,
     uint32_t source_id, XrtManagedHeader **empty);
 /* The same receiving binding carries both kinds of textual leaf. */
 XR_FUNC XrtHostTempResult xrt_execution_receiving_admission(uint32_t source_id);
-XR_FUNC XrtManagedStatus xrt_map_string_get_publish(const XrtHostNullableSlots *, XrtManagedRoot *,
-    const XrtMapBacking *, const XrtStringBacking *);
 XR_FUNC XrtHostLinkResult xrt_execution_link_result(const XrtManagedHeader *path, bool follow,
     uint32_t source_id, XrtManagedHeader **empty);
 XR_FUNC XrtStatus xrt_fail_temp_take(XrtExec *, XrtTempFailure *owned);

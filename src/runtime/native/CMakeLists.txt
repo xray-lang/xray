@@ -12,7 +12,7 @@ add_library(xray_native_runtime_objects OBJECT xnative_output.c xnative_location
     xnative_backing_types.c xnative_string_backing.c xnative_string_backing_ops.c xnative_values.c
     xnative_array_backing.c xnative_array_ops.c xnative_array_slice.c xnative_map_backing.c xnative_set_backing.c xnative_value_plan.c xnative_value_image.c xnative_capture_backing.c
     xnative_class_array.c xnative_host_path.c xnative_host_file.c xnative_host_file_publish.c
-    xnative_host_nullable.c xnative_host_environment.c xnative_host_stat.c
+    xnative_host_environment.c xnative_host_stat.c
     xnative_host_temp.c xnative_host_links.c xnative_host_directory.c
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/thread_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/file_mutation_${native_filesystem_platform}.c"

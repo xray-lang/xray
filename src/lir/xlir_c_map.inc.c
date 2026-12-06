@@ -145,18 +145,16 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
                 &plan, &type_id) != XR_LIR_VALUE_LAYOUT_OK ||
             xrt_value_plan_view(plan, &optional) != XRT_MANAGED_OK || optional.kind != XRT_VALUE_NULLABLE ||
             xrt_value_plan_view(optional.nullable.element, &payload) != XRT_MANAGED_OK ||
-            payload.kind != XRT_VALUE_STRING || home->type != type_id || home->owner_count != 1 ||
-            home->temporary_offset == SIZE_MAX || optional.nullable.payload_offset > SIZE_MAX - home->temporary_offset) {
+            payload.kind != XRT_VALUE_STRING || home->type != type_id || home->owner_count != 1) {
             c_error(c, XR_LIR_C_INVALID_LIR, "String Map lookup lost its exact nullable owner layout"); return;
         }
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_map_string_get(&(XrtNativeMapStringGet){"
-            ".frame=xrl_frame, .destination=%zu, .temporary=%zu, .offset=%zu, .temporary_owner_offset=%zu, .map=",
-            home->first_owner, home->temporary_first_owner, home->offset,
-            home->temporary_offset + optional.nullable.payload_offset);
+        c_nullable_home_open(c);
+        c_text(c, "xrt_native_map_string_get(");
         c_value(c, v->operands[0]);
-        c_text(c, ", .key=(const XrtStringBacking *)"); c_value(c, v->operands[1]);
-        c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
+        c_text(c, ", (const XrtStringBacking *)"); c_value(c, v->operands[1]);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_nullable_home_close(c, v->result);
         return;
     }
     uint32_t memo = c_kept_map_read(c, v);

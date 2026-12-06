@@ -103,25 +103,11 @@ XRAY_API XrtManagedHeader *xrt_native_map_string_literal_create(
     return made;
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_map_string_get_publish(const XrtHostNullableSlots *output,
-    XrtManagedRoot *root, const XrtMapBacking *map, const XrtStringBacking *key) {
-    if (!root) return XRT_MANAGED_ARGUMENT;
-    XrtHostNullablePlaces places;
-    XrtManagedStatus status = xrt_host_nullable_prepare(output, root, &places);
-    if (status != XRT_MANAGED_OK) return status;
-    if (places.current && !xrt_backing_string_matches(places.current)) return XRT_MANAGED_ARGUMENT;
+XRAY_API XrtManagedHeader *xrt_native_map_string_get(const XrtManagedHeader *map, const XrtStringBacking *key,
+    uint32_t source_id) {
     bool found = false;
     XrtManagedHeader *made = NULL;
-    status = xrt_map_string_get(map, key, &found, &made);
-    if (found) status = xrt_managed_slot_deliver(output->frame, output->temporary, status, made);
-    return status == XRT_MANAGED_OK ? xrt_host_nullable_publish(&places, found) : status;
-}
-XRAY_API void xrt_native_map_string_get(const XrtNativeMapStringGet *call, uint32_t source_id) {
-    XRT_PROVEN(call, "generated code passes its own call block");
-    const XrtHostNullableSlots output = {call->frame, call->destination, call->temporary,
-        call->offset, call->temporary_owner_offset};
-    XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_current(source_id));
-    XrtManagedStatus status = xrt_map_string_get_publish(&output, root,
-        (const XrtMapBacking *)call->map, call->key);
+    XrtManagedStatus status = xrt_map_string_get((const XrtMapBacking *)map, key, &found, &made);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    return made;
 }

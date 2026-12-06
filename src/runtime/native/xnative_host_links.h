@@ -8,8 +8,8 @@
  */
 #ifndef XNATIVE_HOST_LINKS_H
 #define XNATIVE_HOST_LINKS_H
-#include "xnative_host_nullable.h"
 #include "os/os_file_links.h"
+#include "xray_native_managed.h"
 
 typedef struct XrtHostLinkResult {
     XrtManagedStatus managed;

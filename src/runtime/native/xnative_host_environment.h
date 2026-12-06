@@ -10,7 +10,6 @@
 #define XNATIVE_HOST_ENVIRONMENT_H
 #include "base/xio_policy.h"
 #include "xnative_backing_types.h"
-#include "xnative_host_nullable.h"
 
 typedef struct XrtHostEnvironmentGet {
     XrtManagedStatus managed;

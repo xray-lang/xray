@@ -95,13 +95,10 @@ XRAY_API XrtManagedHeader *xrt_native_map_literal_create(
     const XrtMapLiteral *, const XrtMapLiteralInput *, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_map_string_literal_create(
     const XrtMapLiteral *, const XrtMapStringLiteralInput *, uint32_t source_id);
-typedef struct XrtNativeMapStringGet {
-    XrtManagedFrame *frame;
-    size_t destination, temporary, offset, temporary_owner_offset;
-    const XrtManagedHeader *map;
-    const XrtStringBacking *key;
-} XrtNativeMapStringGet;
-XRAY_API void xrt_native_map_string_get(const XrtNativeMapStringGet *, uint32_t source_id);
+/* Returns a new reference to the String stored under key, or NULL for None
+ * when the key is missing. The caller stores it in its Nullable home. */
+XRAY_API XrtManagedHeader *xrt_native_map_string_get(const XrtManagedHeader *map, const XrtStringBacking *key,
+    uint32_t source_id);
 XRAY_API bool xrt_native_map_get(const XrtManagedHeader *, const XrtStringBacking *,
     int64_t *value, uint32_t source_id);
 typedef enum XrtMapProjection {

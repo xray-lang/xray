@@ -23,6 +23,7 @@
 #include "xnative_host_environment.h"
 #include "xnative_host_directory.h"
 #include "xnative_host_file.h"
+#include "xnative_host_nullable.h"
 #include "xnative_host_stat.h"
 #include "xnative_host_io.h"
 #include "xnative_host_temp.h"

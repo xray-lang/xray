@@ -8,6 +8,7 @@
  */
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_host_directory.h"
+#include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_values.h"
 #include "xray_native_values.h"
 #include <stdio.h>

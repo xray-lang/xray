@@ -8,8 +8,8 @@
  */
 #ifndef XNATIVE_HOST_TEMP_H
 #define XNATIVE_HOST_TEMP_H
-#include "xnative_host_nullable.h"
 #include "os/os_file_temp.h"
+#include "xray_native_managed.h"
 
 typedef struct XrtHostTempRetry XrtHostTempRetry;
 typedef struct XrtHostTempResult {

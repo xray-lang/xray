@@ -14,6 +14,7 @@
 #include "runtime/native/xnative_value_image.h"
 #include "runtime/native/xnative_class_array.h"
 #include "runtime/native/xnative_array_backing.h"
+#include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "runtime/native/xnative_map_backing.h"
 #include "runtime/native/xnative_execution.h"
@@ -1030,42 +1031,33 @@ static void string_map_image_carries_independent_owner(void) {
     frame = NULL;
     key = NULL;
     MANAGED(xrt_managed_root_new(owner.billing, &root));
-    typedef struct MapLookupStorage { XrtHostNullableOwner result; XrtManagedHeader *stage; } MapLookupStorage;
-    const size_t offsets[] = {offsetof(MapLookupStorage, result.owner), offsetof(MapLookupStorage, stage), SIZE_MAX, SIZE_MAX};
+    typedef struct MapLookupStorage { XrtHostNullableOwner result; } MapLookupStorage;
+    const size_t offsets[] = {offsetof(MapLookupStorage, result.owner), SIZE_MAX, SIZE_MAX, SIZE_MAX};
     const XrtManagedFrameSpec layout = {.slot_count=4, .payload_size=sizeof(MapLookupStorage),
         .payload_alignment=_Alignof(MapLookupStorage), .owned_offsets=offsets};
     void *payload = NULL;
     MANAGED(xrt_managed_frame_enter_payload(root, &layout, &frame, &payload));
     MapLookupStorage *storage = payload;
-    const XrtHostNullableSlots output = {frame, 0, 1, 0, offsets[1]};
     MANAGED(SLOT_INTO(frame, 2, xrt_string_backing_create(&types, "key", 3, 0, &slot_out)));
     MANAGED(SLOT_INTO(frame, 3, xrt_string_backing_create(&types, "miss", 4, 0, &slot_out)));
     MANAGED(xrt_managed_slot_borrow(frame, 2, &key));
     XrtManagedHeader *miss = NULL;
     MANAGED(xrt_managed_slot_borrow(frame, 3, &miss));
-    const int64_t integers[] = {9};
-    MANAGED(SLOT_INTO(frame, 0, xrt_array_backing_i64_create(&types, integers, 1, 1, &slot_out)));
-    storage->result.present = 1;
-    XrtManagedHeader *wrong = storage->result.owner;
-    XrtManagedRoot *foreign = NULL;
-    MANAGED(xrt_managed_root_new(owner.billing, &foreign));
     const XrtMapBacking *backing = (const XrtMapBacking *)moved;
-    CHECK(xrt_map_string_get_publish(&output, NULL, backing, (XrtStringBacking *)key) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_map_string_get_publish(&output, foreign, backing, (XrtStringBacking *)key) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_map_string_get_publish(&output, root, backing, (XrtStringBacking *)key) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_map_string_get_publish(&output, root, backing, (XrtStringBacking *)miss) == XRT_MANAGED_ARGUMENT);
-    CHECK(storage->result.owner == wrong && storage->result.present == 1 && !storage->stage &&
-        xr_signed_rc_read(&wrong->references) == 1);
-    MANAGED(xrt_managed_root_destroy(&foreign));
-
-    MANAGED(xrt_managed_slot_drop(frame, 0));
-    storage->result.present = 0;
     MANAGED(SLOT_INTO(frame, 0, xrt_string_backing_create(&types, "old", 3, 0, &slot_out)));
     storage->result.present = 1;
-    MANAGED(xrt_map_string_get_publish(&output, root, backing, (XrtStringBacking *)miss));
-    CHECK(!storage->result.present && !storage->result.owner && !storage->stage);
-    MANAGED(xrt_map_string_get_publish(&output, root, backing, (XrtStringBacking *)key));
-    CHECK(storage->result.present == 1 && storage->result.owner && !storage->stage);
+    /* Like generated code, a lookup's String or None replaces the result. */
+    bool found = true;
+    XrtManagedHeader *made = NULL;
+    MANAGED(xrt_map_string_get(backing, (XrtStringBacking *)miss, &found, &made));
+    CHECK(!found && !made);
+    xrt_managed_home_replace(&storage->result.owner, made);
+    storage->result.present = 0;
+    CHECK(!storage->result.owner);
+    MANAGED(xrt_map_string_get(backing, (XrtStringBacking *)key, &found, &made));
+    CHECK(found && made);
+    xrt_managed_home_replace(&storage->result.owner, made);
+    storage->result.present = 1;
     OptionalString published = {0};
     MANAGED(xrt_value_move_empty(optional_plan, &storage->result, &published));
     xrt_value_drop(owned_plan, &moved);

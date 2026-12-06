@@ -8,7 +8,6 @@
  */
 #include "xnative_array_slice.h"
 #include "xnative_values.h"
-#include "xnative_host_nullable.h"
 #include "xnative_managed_root.h"
 #include "xnative_status.h"
 #include "base/xchecks.h"

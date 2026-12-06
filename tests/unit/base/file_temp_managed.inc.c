@@ -7,6 +7,7 @@
  * file_temp_managed.inc.c - Owned host publication through a real execution frame
  */
 #include "runtime/native/xnative_execution.h"
+#include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_host_temp.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "runtime/native/xnative_values.h"
