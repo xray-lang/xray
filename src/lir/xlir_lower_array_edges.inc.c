@@ -176,7 +176,6 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
         for (uint32_t a = 0; a < term->edges[e].argument_count; ++a)
             managed |= lower_managed_type(f->owner, lower_value_type(f, term->edges[e].arguments[a]));
     if (!managed && !cells) return true;
-    if (invoke && cells) return lower_unsupported(c, "managed Cell retirement across invoke successor");
     if (invoke && !lower_invoke_borrowed_owners(f, b, term)) return false;
     size_t capacity = (size_t)term->edges[0].argument_count + term->edges[1].argument_count;
     if (capacity < term->edges[0].argument_count ||
@@ -215,10 +214,10 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
                 positions[id.id - 1] = ++count;
             }
         }
-    if (good && invoke && !count) good = lower_unsupported(c,"invoke has no local String owner");
+    if (good && invoke && !count && !cells) good = lower_unsupported(c,"invoke has no local String owner");
     LowerEdgeOwners map = {owners, positions, count};
     for (uint32_t e = 0; e < term->edge_count && good; ++e)
-        if (managed || lower_array_cells_edge(f, b, e))
+        if ((managed && (!invoke || count || !e)) || lower_array_cells_edge(f, b, e))
             good = lower_selected_edge(f, b, e, &map, term);
     xr_free(positions); xr_free(owners);
     return good;

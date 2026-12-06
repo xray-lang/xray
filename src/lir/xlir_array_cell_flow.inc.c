@@ -66,11 +66,15 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
                 directory_owner = owner;
                 continue;
             }
+            /* A synchronous checked call can borrow its byte-array binding
+             * for the call. The reference still cannot cross either edge. */
             bool allowed = lir_cfg_reference(type) ?
                 v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_REF_WRITE ||
                 v->op == XR_LIR_MAP_REF_READ || v->op == XR_LIR_MAP_REF_WRITE ||
                 v->op == XR_LIR_SET_REF_READ || v->op == XR_LIR_SET_REF_WRITE ||
                 v->op == XR_LIR_SET_ADD || v->op == XR_LIR_SET_REMOVE || v->op == XR_LIR_SET_CLEAR ||
+                (v->op == XR_LIR_INVOKE && type == XR_LIR_ARRAY_REF &&
+                    f->values[id - 1].array_element == XR_LIR_U8) ||
                 v->op == XR_LIR_CALL || v->op == XR_LIR_CALL_INTRINSIC :
                 v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CALL ||
                 v->op == XR_LIR_CALL_INTRINSIC || v->op == XR_LIR_CHECKED_ARRAY_PUSH ||
