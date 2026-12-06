@@ -188,6 +188,100 @@ static void parallel_map(void *context) {
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
 }
 
+typedef struct ReductionProbe {
+    atomic_uint lanes;
+    uint64_t caller;
+    int64_t merged[4];
+    uint32_t merge_count;
+    bool fail_lane, fail_merge;
+} ReductionProbe;
+
+static int64_t reduction_lane(void *context, uint64_t begin, uint64_t end) {
+    ReductionProbe *probe = context;
+    CHECK(begin < end && end <= 17);
+    atomic_fetch_add_explicit(&probe->lanes, 1, memory_order_relaxed);
+    if (begin == 5 && probe->fail_lane) {
+        XrtManagedFrame *frame = NULL;
+        CHECK(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame) == XRT_MANAGED_OK);
+        xrt_native_string_create(frame, 0, "lane panic", 10, 1);
+        xrt_arithmetic_panic(421, 1);
+    }
+    return (int64_t)begin + 1;
+}
+
+static int64_t reduction_combine(void *context, int64_t left, int64_t right) {
+    ReductionProbe *probe = context;
+    CHECK(xr_thread_current_id() == probe->caller);
+    CHECK(probe->merge_count < 4);
+    probe->merged[probe->merge_count++] = right;
+    if (probe->fail_merge) {
+        XrtManagedFrame *frame = NULL;
+        CHECK(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame) == XRT_MANAGED_OK);
+        xrt_native_string_create(frame, 0, "merge panic", 11, 1);
+        xrt_arithmetic_panic(422, 1);
+    }
+    return left + right;
+}
+
+static int64_t reduction_item(uintptr_t context, int64_t index) {
+    const int64_t *bias = (const int64_t *)context;
+    return index + *bias;
+}
+
+static int64_t reduction_add(uintptr_t context, int64_t left, int64_t right) {
+    atomic_uint *calls = (atomic_uint *)context;
+    atomic_fetch_add_explicit(calls, 1, memory_order_relaxed);
+    return left + right;
+}
+
+static void parallel_reduce(void *context) {
+    (void)context;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = 4;
+    scheduler->cpu_limit = NULL;
+    CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
+    const uint64_t caller = xr_thread_current_id();
+
+    for (unsigned attempt = 0; attempt < 3; ++attempt) {
+        ReductionProbe probe = {.caller=caller, .fail_lane=attempt==1, .fail_merge=attempt==2};
+        const XrtBatchI64Reduce request = {.count=17, .grain=4, .requested=0, .initial=103,
+            .lane=reduction_lane, .combine=reduction_combine, .context=&probe};
+        XrtExecutionFailure failure = {0};
+        int64_t result = -1;
+        CHECK(xrt_sched_reduce_i64(scheduler, &request, &result, &failure) == XRT_MANAGED_OK);
+        if (!attempt) {
+            CHECK(!failure.kind && result == 134);
+            CHECK(atomic_load(&probe.lanes) == 4 && probe.merge_count == 4);
+            CHECK(probe.merged[0] == 1 && probe.merged[1] == 6 && probe.merged[2] == 10 && probe.merged[3] == 14);
+        } else {
+            CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420 + attempt);
+            CHECK(result == -1 && probe.merge_count == attempt - 1);
+            xrt_execution_failure_drop(&failure);
+        }
+        CHECK(!xrt_sched_live(scheduler) && !xrt_sched_suspensions(scheduler) && !xrt_sched_frames_held(scheduler));
+    }
+
+    ReductionProbe untouched = {.caller=caller};
+    XrtBatchI64Reduce empty = {.grain=4, .requested=4, .initial=103,
+        .lane=reduction_lane, .combine=reduction_combine, .context=&untouched};
+    XrtExecutionFailure failure = {0};
+    int64_t result = -1;
+    empty.requested = -1;
+    CHECK(xrt_sched_reduce_i64(scheduler, &empty, &result, &failure) == XRT_MANAGED_ARGUMENT && result == -1);
+    empty.requested = 4;
+    CHECK(xrt_sched_reduce_i64(scheduler, &empty, &result, &failure) == XRT_MANAGED_OK && result == 103);
+    CHECK(!failure.kind && !atomic_load(&untouched.lanes) && !untouched.merge_count);
+
+    int64_t bias = 3;
+    atomic_uint combines = 0;
+    CHECK(xrt_native_parallel_reduce_i64(-100, 384, 4, 13, reduction_item, (uintptr_t)&bias,
+        reduction_add, (uintptr_t)&combines, 1) == 36301);
+    CHECK(atomic_load(&combines) == 384);
+    CHECK(xrt_native_parallel_reduce_i64(INT64_MAX, 0, 1, 81, reduction_item, (uintptr_t)&bias,
+        reduction_add, (uintptr_t)&combines, 1) == 81);
+    CHECK(atomic_load(&combines) == 384);
+}
+
 static XrtTaskResult scalar(const int64_t *args,uint32_t count) {
     CHECK(count==1);
     ++runs;
@@ -1460,6 +1554,10 @@ int main(int argc,char **argv) {
         if (!strcmp(argv[1],"--main-callback-wrong-thread")) {
             xrt_run_standalone(&map,main_callback_cross_thread,NULL);
             return 2;
+        }
+        if (!strcmp(argv[1],"--parallel-reduce")) {
+            xrt_run_standalone(&map,parallel_reduce,NULL);
+            return 0;
         }
         if (!strcmp(argv[1],"--blocking-scaled-growth")) {
             xrt_run_standalone(&map,scaled_blocking_growth,NULL);
