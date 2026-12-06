@@ -868,7 +868,7 @@ def run_json_read_controls(args, work):
 
 def run_json_class_forwarder_case(args, work, provider_source, consumer_source, expected, *,
                                   unowned=None, denial=b"type argument does not prove the declared constraint",
-                                  reader="class-forwarder"):
+                                  reader="class-forwarder", extra_provider=None):
     warm = work / "warm"
     warm.mkdir(parents=True)
     shutil.copyfile(provider_source, warm / "generic-forward.xr")
@@ -885,6 +885,10 @@ def run_json_class_forwarder_case(args, work, provider_source, consumer_source, 
     owners = ("json", "prelude")
     for name in owners:
         shutil.copytree(args.source_root / "stdlib" / name, root / name)
+    if extra_provider:
+        logical, source = extra_provider
+        with (root / logical).open("ab") as stream:
+            stream.write(b"\n" + source.read_bytes())
     provider = root / "json/generic-forward.xr"
     shutil.copyfile(provider_source, provider)
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
@@ -1151,6 +1155,16 @@ def run_json_generic_optional_record_materialized(args, work):
     run_json_class_forwarder_case(args, work / "optional-record", fixtures / "materialized-optional-provider.xr",
                                  fixtures / "materialized-optional-consumer.xr", expected,
                                  unowned=fixtures / "materialized-optional-private.xr", reader="path-forwarder")
+
+
+def run_json_generic_imported_record_materialized(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
+    run_json_class_forwarder_case(args, work / "imported-record", fixtures / "materialized-imported-provider.xr",
+                                 fixtures / "materialized-imported-consumer.xr",
+                                 (fixtures / "materialized-imported-consumer.out").read_bytes(),
+                                 unowned=fixtures / "materialized-imported-wrong-owner.xr",
+                                 denial=b"constructed XIR failed checking without a recorded position (status 11)",
+                                 extra_provider=("json/number-decoding.xr", fixtures / "materialized-imported-other-owner.xr"))
 
 
 def run_json_generic_object_target_controls(args, work):
@@ -1633,6 +1647,7 @@ def main():
         "json_generic_collections": run_json_generic_collection_controls,
         "json_generic_nullable_materialized": run_json_generic_nullable_materialized_controls,
         "json_generic_optional_record_materialized": run_json_generic_optional_record_materialized,
+        "json_generic_imported_record_materialized": run_json_generic_imported_record_materialized,
         "json_nullable_nominal_invoke": run_json_nullable_nominal_invoke_controls,
         "json_materialized_record_array": run_json_materialized_record_array_controls,
         "json_materialized_nested_array": run_json_materialized_nested_array_controls,

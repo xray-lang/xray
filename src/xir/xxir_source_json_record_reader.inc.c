@@ -330,7 +330,7 @@ static bool source_json_prepare_reader(SourceContext *ctx, const XrXirDeclaratio
         return source_fail(ctx, site, XR_XIR_BAD_STRUCTURE, "generic JSON record reader has no parser dependency");
     /* The selected forwarder already reaches these providers. Add direct
      * Checked dependencies for the generated reader and its signature. */
-    if (!source_module_dependency(ctx, candidate->module, parser_module) ||
+    if ((candidate->module != parser_module && !source_module_dependency(ctx, candidate->module, parser_module)) ||
         !source_module_dependency(ctx, candidate->module, types_module)) return false;
     if ((modes & SOURCE_JSON_REST_READ) && (!ctx->json_rest_module ||
         !source_module_dependency(ctx, candidate->module, ctx->json_rest_module - 1))) return false;
@@ -393,17 +393,28 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                     source_json_record_forwarder(ctx, &module, &lexical, target);
                 bool owns = xir_json_record_reader_owns_result(&module, &owner);
                 bool target_checked = ctx->bodies[target].checked_library;
+                const XrXirFunctionIdentity *target_identity = &ctx->identities[target];
+                const XrXirJsonRecordReader provider = {target_identity->module,0,schema};
+                const XrXirTypeNode *nominal = xr_xir_type_node(&ctx->types, schema);
+                /* The receiving compiler can synthesize a materialized reader from the
+                 * public schema and bound operation of the same imported declaration owner. */
+                bool same_public_provider = !owns && target_identity->exported &&
+                    xr_xir_module_imports(&declarations, module_id, provider.module) &&
+                    xir_json_record_reader_owns_result(&module, &provider) &&
+                    ctx->types.nominals->declarations[nominal->nominal.declaration].exported;
                 unsigned modes = 0;
-                if (!derived && !element && target != ctx->json_parse.caller && (owns || (nullable && !target_checked)) &&
+                if (!derived && !element && target != ctx->json_parse.caller &&
+                    (owns || same_public_provider || (nullable && !target_checked)) &&
                     !source_json_binder_reads(ctx, &declarations, &materialized,
                         (SourceJsonBinderUse){target,slot}, &modes)) return false;
                 if (!owns) {
-                    if (target_checked) continue;
-                    if (rest) modes |= SOURCE_JSON_REST_READ;
-                    if (lexical_container) modes |= SOURCE_JSON_LEXICAL_READ;
+                    if (!target_checked) {
+                        if (rest) modes |= SOURCE_JSON_REST_READ;
+                        if (lexical_container) modes |= SOURCE_JSON_LEXICAL_READ;
+                    }
                     if (!modes) continue;
-                    owner.module = candidate.module = ctx->identities[target].module;
-                    if (xir_json_record_reader_owns_result(&module, &owner) &&
+                    candidate.module = provider.module;
+                    if (xir_json_record_reader_owns_result(&module, &provider) &&
                         !source_json_prepare_reader(ctx, &declarations, site, f, target, &candidate, modes))
                         return false;
                     continue;
