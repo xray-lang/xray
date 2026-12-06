@@ -1372,6 +1372,7 @@ def parse_def_metadata(
             host_leaf = str(props.get("host_leaf", ""))
             host_signatures = {
                 "blocking-env-get": {"__getenv": "(name: string): string?"},
+                "owned-string-query": {"__getcwd": "(): string", "__hostname": "(): string"},
                 "blocking-path-bool": {"__mkdir": "(path: Path): bool", "__rmdir": "(path: Path): bool",
                                        "__remove": "(path: Path): bool"},
                 "blocking-path-pair-bool": {"__rename": "(old: Path, new: Path): bool"},
@@ -1394,7 +1395,7 @@ def parse_def_metadata(
                     "__realpath": "(path: Path): string?",
                 },
             }
-            host_module = "os" if host_leaf == "blocking-env-get" else "io"
+            host_module = "os" if host_leaf in ("blocking-env-get", "owned-string-query") else "io"
             if host_leaf and (signature != (host_signatures.get(host_leaf) or {}).get(current_name) or current_module != host_module or
                               visibility != "internal" or target_fact):
                 raise SystemExit(f"{path}:{line_no}: invalid host leaf ABI for {current_module}.{current_name}")

@@ -776,6 +776,13 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return true;
     }
     if (xr_lir_function_exit(v->op)) c_values_leave(c, source);
+    if (v->op == XR_LIR_HOST_STRING_QUERY) {
+        c_values_ensure(c, source);
+        c_format(c, "    xrt_native_host_string_create(UINT32_C(%" PRIu64 "), xrl_frame, %zu, UINT32_C(%" PRIu32 "));\n",
+            v->bits, c->homes->values[v->result].temporary_first_owner, source);
+        c_values_publish_leaf(c, v->result, source);
+        return true;
+    }
     if (v->op == XR_LIR_STRING_I64 || v->op == XR_LIR_STRING_RUNE) {
         c_values_ensure(c, source);
         const char *helper = v->op == XR_LIR_STRING_RUNE ? "xrt_native_string_rune_create" :

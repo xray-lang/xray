@@ -206,6 +206,7 @@ XRAY_API void xrt_native_literal_keep(XrtManagedFrame *, size_t slot, const XrtL
     uint32_t ordinal, const char *bytes, size_t length, uint32_t source_id);
 /* Format the admitted scalar with the shared integer text kernel and publish
  * one complete String in the true-empty stable destination slot. */
+XRAY_API void xrt_native_host_string_create(uint32_t callable, XrtManagedFrame *, size_t slot, uint32_t source);
 XRAY_API void xrt_native_string_i64_create(XrtManagedFrame *, size_t slot,
     int64_t value, uint32_t source_id);
 /* Format the exact binary64 payload with the shared integer-only decimal
