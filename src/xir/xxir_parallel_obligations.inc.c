@@ -6,11 +6,13 @@
  * Parallel lanes execute the same closed callback on independent workers.
  */
 #include "xxir_parallel_auth.h"
-static bool xir_parallel_for_each(const XrXirModule *module, const XrXirInstruction *call) {
-    static const char name[] = "forEach";
+static bool xir_parallel_range_call(const XrXirModule *module, const XrXirInstruction *call) {
+    static const char for_each[] = "forEach", map[] = "map";
     if ((call->op != XR_XIR_CALL && call->op != XR_XIR_INVOKE && call->op != XR_XIR_FUNCTION_REF) ||
         call->immediate < 0 || (uint64_t)call->immediate >= module->function_count) return false;
-    return xir_parallel_declaration(module, (uint32_t)call->immediate, name, sizeof(name) - 1, true);
+    uint32_t target = (uint32_t)call->immediate;
+    return xir_parallel_declaration(module, target, for_each, sizeof(for_each) - 1, true) ||
+        xir_parallel_declaration(module, target, map, sizeof(map) - 1, true);
 }
 
 static const XrXirInstruction *xir_parallel_reference(const XrXirFunction *f, uint32_t value) {

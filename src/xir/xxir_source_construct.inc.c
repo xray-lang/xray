@@ -619,9 +619,9 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         location.reason == XR_XIR_DIAGNOSTIC_THREAD_SUSPEND ?
         "sys.Thread.spawn body may suspend; a thread runs its body to the end without suspending" :
         location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_DIRECT ?
-        "parallel.forEach requires a direct call so its callback can be checked" :
+        "a parallel batch requires a direct call so its callback can be checked" :
         location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CALLBACK ?
-        "parallel.forEach requires a known callback declaration" :
+        "a parallel batch requires a known callback declaration" :
         location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_EFFECT ?
         "parallel callback must run on an ordinary worker without suspending, throwing or creating tasks" :
         location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CAPTURE ?

@@ -7,7 +7,7 @@
   "callback_suspend": {"lowering_error": ":14:5: INVOKE is not supported by LIR lowering yet"},
   "parallel_module_mutable": {"source_error": ":9:5: error: parallel callback must run on an ordinary worker without suspending, throwing or creating tasks"},
   "parallel_mutable": {"source_error": ":5:5: error: parallel callback captures must be immutable and Sendable"},
-  "parallel_opaque": {"source_error": ":4:5: error: parallel.forEach requires a known callback declaration"},
+  "parallel_opaque": {"source_error": ":4:5: error: a parallel batch requires a known callback declaration"},
   "parallel_suspend": {"source_error": ":8:5: error: parallel callback must run on an ordinary worker without suspending, throwing or creating tasks"},
   "parallel_task": {"source_error": ":7:5: error: parallel callback must run on an ordinary worker without suspending, throwing or creating tasks"},
   "parallel_user_shadow": {"exit": 0, "stdout": "1\n", "stderr": ""},

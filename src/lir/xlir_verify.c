@@ -1065,8 +1065,10 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (v->edge_count || !lir_generator_instruction(m, f, v)) goto invalid;
         return XR_LIR_OK;
     }
-    if (v->op == XR_LIR_PARALLEL_RANGE) {
-        if (v->type != XR_LIR_UNIT || v->result || v->edge_count || v->operand_count != 4)
+    if (v->op == XR_LIR_PARALLEL_RANGE || v->op == XR_LIR_PARALLEL_MAP) {
+        bool map = v->op == XR_LIR_PARALLEL_MAP;
+        if (v->type != (map ? XR_LIR_ARRAY : XR_LIR_UNIT) || (!map && v->result) ||
+            v->edge_count || v->operand_count != 4)
             goto invalid;
         for (uint32_t p = 0; p < 3; ++p)
             if (f->values[v->operands[p] - 1].type != XR_LIR_I64) goto invalid;
@@ -1074,9 +1076,9 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         XrLirCallableType signature;
         if (xr_lir_callable_type_view(m, callback, &signature) != XR_LIR_OK ||
             signature.flags != XR_LIR_CALLABLE_NO_SUSPEND || signature.throws ||
-            signature.parameter_count != 1 || signature.result != XR_LIR_UNIT ||
+            signature.parameter_count != 1 || signature.result != (map ? XR_LIR_I64 : XR_LIR_UNIT) ||
             signature.parameters[0].mode != XR_PARAM_READ || signature.parameters[0].type != XR_LIR_I64 ||
-            signature.parameters[0].escaping) goto invalid;
+            signature.parameters[0].escaping || !xr_lir_internal_array_instruction(m, f, v)) goto invalid;
         return XR_LIR_OK;
     }
     if (xr_lir_channel_stream(v->op)) {
