@@ -1,0 +1,27 @@
+class Buffer {
+    values: Array<i64>
+
+    init(value: i64) { this.values = [value] }
+
+    first() -> i64 { return this.values[0] }
+}
+
+fn make(value: i64) -> Buffer {
+    var original = Buffer(value)
+    return move original
+}
+
+fn consume(buffer: move Buffer) -> i64 {
+    return buffer.first()
+}
+
+fn exercise(value: i64, moveIntoCall: bool) -> i64 {
+    var original = make(value)
+    var next = move original
+    original = Buffer(value + 1)
+    if (moveIntoCall) { return consume(move next) + (move original).first() }
+    return next.first() + original.first()
+}
+
+print(exercise(8, true))
+print(exercise(18, false))
