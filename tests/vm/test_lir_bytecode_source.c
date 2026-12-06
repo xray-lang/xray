@@ -342,6 +342,50 @@ static void json_taken_lifetime(const char *stdlib) {
     CHECK(xr_rbc_outcome_free(&outcome));
 }
 
+static void emit_native_json_results(const char *stdlib, const char *success, const char *panic) {
+    SourceFixture source = source_fixture_stdlib(
+        "fn produceValue() -> JSON.Value {\n"
+        "    var value = try! JSON.parseValue(\"{\\\"items\\\":[{\\\"n\\\":7},null]}\")\n"
+        "    try! JSON.set(value, [\"items\", 0, \"label\"], \"persistent literal\")\n"
+        "    return value\n"
+        "}\n"
+        "fn produceFailure() -> JSON.Value {\n"
+        "    return try! JSON.parseValue(\"{\")\n"
+        "}\n"
+        "produceValue()\n"
+        "produceFailure()\n", stdlib);
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
+    XrLirLowered lowered = {0};
+    XrLirLowerFailure failure = {0};
+    XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
+    if (status != XR_LIR_OK) fprintf(stderr, "lower: %s\n", failure.diagnostic.message);
+    CHECK(status == XR_LIR_OK);
+    xr_lir_lower_failure_free(&failure);
+    source_fixture_free(&source);
+    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
+    XrCompileResources *resources = NULL;
+    CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
+    const char *const paths[] = {success, panic};
+    const char *const entries[] = {"produceValue", "produceFailure"};
+    XrLirCOutput outputs[2] = {0};
+    for (size_t i = 0; i < 2; ++i) {
+        XrLirFunction entry = source_named_function(lowered.module, entries[i]);
+        XrLirCRequest emit = {lowered.module, entry, resources, paths[i], NULL};
+        XrLirCDiagnostic diagnostic = {0};
+        XrLirCStatus emitted = xr_lir_emit_c_json_host_result(&emit, &outputs[i], &diagnostic);
+        if (emitted != XR_LIR_C_OK) fprintf(stderr, "native JSON root: %s\n", diagnostic.message);
+        CHECK(emitted == XR_LIR_C_OK && outputs[i].entry_layout.managed);
+    }
+    xr_lir_lowered_free(&lowered);
+    xr_compile_resources_release(resources);
+    for (size_t i = 0; i < 2; ++i) {
+        FILE *file = fopen(paths[i], "wb");
+        CHECK(file && fwrite(outputs[i].bytes, 1, outputs[i].length, file) == outputs[i].length);
+        CHECK(fclose(file) == 0);
+        xr_lir_c_output_free(&outputs[i]);
+    }
+}
+
 /* The product request: small direct calls expand into their callers. */
 static XrRbcProgram *callable_inlined(const char *text) {
     return callable_lowered(lower_with(text, true, true));
@@ -2040,6 +2084,10 @@ static void constant_string_branch(const char *directory) {
 #include "f64_text_source_cases.h"
 #include "isolated_scalar_task_cases.h"
 int main(int argc, char **argv) {
+    if (argc == 5 && !strcmp(argv[1], "--native-json-result")) {
+        emit_native_json_results(argv[2], argv[3], argv[4]);
+        return 0;
+    }
     if (argc == 3 && !strcmp(argv[1], "--json-taken")) {
         json_taken_lifetime(argv[2]);
         return 0;

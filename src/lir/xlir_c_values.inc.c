@@ -642,6 +642,25 @@ static void c_values_root(LirC *c) {
             "    xrt_run_standalone(&xrt_standalone_source_map, xrl_invoke, &result);\n"));
     c_text(c, "    return result;\n}\n");
 }
+static void c_values_json_host_result(LirC *c) {
+    const uint32_t entry = c->request->entry.id;
+    const XrLirValueHomes *homes = c->value_homes ? c->value_homes[entry - 1] : NULL;
+    if (!homes || !homes->result_type || !c->value_image) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "native JSON root lost its exact result plan");
+        return;
+    }
+    c_text(c, "static void xrl_invoke(const XrtNativeJsonHostLanding *landing) {\n    ");
+    c_function_name(c, entry);
+    c_format(c, "((XrlLanding_%" PRIu32 "){landing->frame, SIZE_MAX, SIZE_MAX, "
+        "landing->destination, landing->temporary});\n}\n", entry);
+    c_text(c, "XrtExecutionStatus xray_lir_take_json(XrtValueRoot *root, XrtExecutionFailure *failure, "
+        "XrtNativeJsonHostValue **empty) {\n"
+        "    return xrt_native_json_host_take(&xrt_standalone_source_map, &xrl_value_image, ");
+    c_format(c, "UINT32_C(%" PRIu32 "), xrl_invoke, root, failure, empty);\n}\n", homes->result_type);
+    c_format(c, "bool xray_lir_matches_json(const XrtNativeJsonHostValue *value) {\n"
+        "    return xrt_native_json_host_matches(value, &xrl_value_image, UINT32_C(%" PRIu32 "));\n}\n",
+        homes->result_type);
+}
 /* A borrowed literal reads the execution's String through a local that
  * the first executed definition in this call fills, so it needs no Frame;
  * an owned literal's own home takes one more reference to that String. */

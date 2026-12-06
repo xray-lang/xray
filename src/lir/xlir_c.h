@@ -133,6 +133,8 @@ XR_FUNC XrLirCStatus xr_lir_emit_c_standalone(const XrLirCRequest *, XrLirCOutpu
  * before the normal runtime drain. It uses the standalone failure boundary.
  * Both entries pass W1-W4. */
 XR_FUNC XrLirCStatus xr_lir_emit_c_hosted(const XrLirCRequest *, XrLirCOutput *, XrLirCDiagnostic *);
+/* Private static host entry for one exact no-argument JSON.Value result. */
+XR_FUNC XrLirCStatus xr_lir_emit_c_json_host_result(const XrLirCRequest *, XrLirCOutput *, XrLirCDiagnostic *);
 /* Private test file. The caller selects authorized roles from the same plan.
  * Emission owns a single initializer and a table of typed action callbacks. */
 XR_FUNC XrLirCStatus xr_lir_emit_c_test_session(const XrLirCRequest *, const XrLirFunction *actions,

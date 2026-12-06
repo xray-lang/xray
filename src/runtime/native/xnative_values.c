@@ -13,6 +13,7 @@
 #include "base/xmax_align.h"
 #include "xnative_task.h"
 #include "xnative_values.h"
+#include "xnative_json_host.h"
 #include "xnative_value_image.h"
 #include "xray_native_values.h"
 #include "xray_native_channel.h"
@@ -912,6 +913,93 @@ static XrtManagedStatus native_value_plan(const XrtValueImage *image, uint32_t t
     const XrtValueImagePlans *plans = NULL;
     status = native_image_plans(values, image, (XrtManagedLease){0}, &plans);
     return status == XRT_MANAGED_OK ? xrt_value_image_get(plans, type, plan) : status;
+}
+
+struct XrtNativeJsonHostValue {
+    _Alignas(uint64_t) const XrtValueImage *image;
+    XrtValuePlan *plan;
+    uint32_t type;
+};
+
+XR_FUNCDEF void xrt_native_json_host_drop(XrtNativeJsonHostValue **owned) {
+    if (!owned || !*owned) return;
+    XrtNativeJsonHostValue *value = *owned;
+    *owned = NULL;
+    if (value->plan) {
+        xrt_value_drop(value->plan, value + 1);
+        xrt_value_plan_drop(value->plan);
+    }
+    xr_free(value);
+}
+
+XR_FUNCDEF bool xrt_native_json_host_matches(const XrtNativeJsonHostValue *value,
+    const XrtValueImage *image, uint32_t type) {
+    return value && value->plan && value->image == image && value->type == type &&
+        xrt_value_json_input_valid(value->plan, value + 1);
+}
+
+typedef struct NativeJsonHostRoot {
+    XrtNativeJsonHostValue *result;
+    XrtNativeJsonHostProduce produce;
+} NativeJsonHostRoot;
+
+static void native_json_host_root(void *context) {
+    NativeJsonHostRoot *call = context;
+    XrtNativeJsonHostValue *result = call->result;
+    const XrtValueImageType *row = &result->image->types[result->type - 1];
+    const XrtValuePlan *plan = NULL;
+    XrtManagedStatus status = native_value_plan(result->image, result->type, &plan);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);
+    xrt_execution_guard_json_result(&result->plan, result + 1);
+    if (!xrt_value_plan_retain((XrtValuePlan *)plan))
+        xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, 0);
+    result->plan = (XrtValuePlan *)plan;
+    const XrtManagedValueHome homes[] = {{0, row->size, plan}, {row->size, row->size, plan}};
+    const XrtManagedFrameSpec spec = {.payload_size=2 * row->size, .payload_alignment=row->alignment,
+        .value_homes=homes, .value_home_count=2, .value_drop=xrt_value_home_drop};
+    XrtManagedRoot *root = xrt_native_managed_root(0);
+    XrtManagedFrame *frame = NULL;
+    void *payload = NULL;
+    status = xrt_managed_frame_enter_payload(root, &spec, &frame, &payload);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);
+    const XrtNativeJsonHostLanding landing = {frame, payload, (uint8_t *)payload + row->size};
+    call->produce(&landing);
+    status = xrt_value_move_empty(plan, payload, result + 1);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_frame_leave(root, frame);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);
+}
+
+XR_FUNCDEF XrtExecutionStatus xrt_native_json_host_take(const XrtSourceMap *sources, const XrtValueImage *image,
+    uint32_t type, XrtNativeJsonHostProduce produce, XrtValueRoot *root, XrtExecutionFailure *failure,
+    XrtNativeJsonHostValue **empty) {
+    if (!sources || !image || !image->types || !type || type > image->type_count || !produce ||
+        !root || !failure || failure->kind || !empty || *empty ||
+        image->types[type - 1].variant_count != XR_XIR_JSON_ARM_COUNT ||
+        !xrt_value_image_json_scalar_shape(image, type - 1))
+        return XRT_EXECUTION_INVALID;
+    const XrtValueImageType *row = &image->types[type - 1];
+    if (row->size > SIZE_MAX / 2 || row->size > SIZE_MAX - sizeof(XrtNativeJsonHostValue) ||
+        row->alignment > _Alignof(XrtNativeJsonHostValue))
+        return XRT_EXECUTION_INVALID;
+    XrtLocationOwner *locations = NULL;
+    XrtLocationStatus located = xrt_locations_create(sources->locations, sources->count, &locations);
+    if (located == XRT_LOCATION_INVALID) return XRT_EXECUTION_INVALID;
+    XrtNativeJsonHostValue *value = located == XRT_LOCATION_OK ?
+        xr_calloc(1, sizeof(*value) + row->size) : NULL;
+    if (!value) {
+        xrt_locations_release(locations);
+        *failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
+            .detail.value={.status=located == XRT_LOCATION_LIMIT ? XR_XIR_VALUE_LIMIT : XR_XIR_VALUE_OOM}};
+        return XRT_EXECUTION_FAILURE;
+    }
+    value->image = image;
+    value->type = type;
+    NativeJsonHostRoot call = {value, produce};
+    XrtExecutionStatus status = xrt_run_embedded_owned(locations, failure, native_json_host_root, &call, root);
+    xrt_locations_release(locations);
+    if (status == XRT_EXECUTION_COMPLETED) *empty = value;
+    else xrt_native_json_host_drop(&value);
+    return status;
 }
 static const XrtTaskResult *native_observed_panic(const XrtManagedHeader *owner, uint32_t source) {
     const XrtTaskResult *result = xrt_task_failure_snapshot_borrow(owner);

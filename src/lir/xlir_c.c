@@ -114,7 +114,7 @@ typedef struct LirC {
     uint32_t location_count, location_cursor;
     bool runtime, runtime_header, f64, state, arrays, views, displays, tuple_displays, json_displays, maps, sets, i64_refs;
     bool string_values, inline_values, callables, cells, binding_forwarding;
-    bool host_path_pair, host_text_result, host_directory;
+    bool host_path_pair, host_text_result, host_directory, json_host_result;
     XrLirStateLayout state_layout;
     XrtBillingOwner *value_billing;
     XrLirValueLayouts *value_layouts;
@@ -162,6 +162,7 @@ static void c_values_helpers(LirC *);
 static void c_values_landing_types(LirC *);
 static bool c_values_signature(LirC *, bool);
 static void c_values_root(LirC *);
+static void c_values_json_host_result(LirC *);
 static void c_root_unpin(LirC *);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
@@ -2651,6 +2652,8 @@ static void c_emit(LirC *c, XrLirType root_result) {
     c_preamble(c);
     if (c->test_action_count)
         c_text(c, "#include \"runtime/native/xnative_test_session.h\"\n");
+    if (c->json_host_result)
+        c_text(c, "#include \"runtime/native/xnative_json_host.h\"\n");
     if (c->channels) c_text(c, "#include \"xray_native_channel.h\"\n");
     if (c->tasks) c_text(c, "#include \"xray_native_task.h\"\n");
     if (c->resolver) c_text(c, "#include \"xray_native_resolve.h\"\n");
@@ -2822,6 +2825,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
     }
     if (c->status == XR_LIR_C_OK) {
         if (c->test_action_count) c_test_session_roots(c);
+        else if (c->json_host_result) c_values_json_host_result(c);
         else if (c->runtime) c_standalone_root(c, root_result);
     }
     c_value_helpers_splice(c);
@@ -2876,7 +2880,7 @@ static bool c_export_symbol_valid(const char *symbol) {
             return false;
     return true;
 }
-typedef enum LirCRootKind { LIR_C_ENTRY, LIR_C_STANDALONE, LIR_C_HOSTED } LirCRootKind;
+typedef enum LirCRootKind { LIR_C_ENTRY, LIR_C_STANDALONE, LIR_C_HOSTED, LIR_C_JSON_HOST_RESULT } LirCRootKind;
 
 static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *output,
     XrLirCDiagnostic *diagnostic, LirCRootKind root_kind, const XrLirFunction *actions, uint32_t action_count,
@@ -2884,7 +2888,9 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     if (diagnostic)
         *diagnostic = (XrLirCDiagnostic) {0};
     LirC c = {.request = request, .diagnostic = diagnostic, .test_actions = actions,
-        .test_action_count = action_count, .export_symbol = export_symbol, .runtime = root_kind == LIR_C_HOSTED};
+        .test_action_count = action_count, .export_symbol = export_symbol,
+        .runtime = root_kind == LIR_C_HOSTED || root_kind == LIR_C_JSON_HOST_RESULT,
+        .json_host_result = root_kind == LIR_C_JSON_HOST_RESULT};
     if (export_symbol && !c_export_symbol_valid(export_symbol)) {
         c_error(&c, XR_LIR_C_BAD_ARGUMENT, "scalar export requires a valid standard library C symbol");
         return c.status;
@@ -2938,6 +2944,17 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
     }
     if (!c_request_poll(&c))
         return c.status;
+    if (c.json_host_result) {
+        const XrLirRecordField *fields = NULL;
+        const XrLirSumVariant *variants = NULL;
+        uint32_t field_count = 0, variant_count = 0;
+        if (entry.parameter_count || !xr_lir_json_scalar_type(request->module, entry.result) ||
+            !xr_lir_sum_variants(request->module, entry.result, &fields, &field_count, &variants, &variant_count) ||
+            variant_count != XR_XIR_JSON_ARM_COUNT) {
+            c_error(&c, XR_LIR_C_UNSUPPORTED, "private host result requires an exact no-argument JSON root");
+            return c.status;
+        }
+    }
     XrLirArrayShape array_result = {0};
     if (entry.result == XR_LIR_ARRAY &&
         xr_lir_array_result_view(request->module, request->entry, &array_result) == XR_LIR_OK &&
@@ -2945,7 +2962,7 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
         c_error(&c, XR_LIR_C_UNSUPPORTED, "inline value results require an internal typed caller");
         return c.status;
     }
-    if (xr_lir_boxed_type(request->module, entry.result)) {
+    if (!c.json_host_result && xr_lir_boxed_type(request->module, entry.result)) {
         c_error(&c, XR_LIR_C_UNSUPPORTED, "standalone boxed results require an external outcome owner");
         return c.status;
     }
@@ -2987,6 +3004,8 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
         c_error(&c, XR_LIR_C_UNSUPPORTED, "C entry requires a synchronous root driver for the selected task step");
     if (c.status == XR_LIR_C_OK && action_count && c.host_text_result)
         c_error(&c, XR_LIR_C_UNSUPPORTED, "test session requires synchronous actions without host text receiving");
+    if (c.status == XR_LIR_C_OK && c.json_host_result && (c.tasks || c.host_text_result || c.host_directory))
+        c_error(&c, XR_LIR_C_UNSUPPORTED, "private host JSON result requires a synchronous closed root");
     if (c.status == XR_LIR_C_OK)
         c_values_prepare(&c);
     if (export_symbol && (c.runtime || c.runtime_header || c.state || c.callables ||
@@ -3041,7 +3060,10 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
         XrLirTypeLayout layout = {0};
         XR_CHECK(xr_lir_type_view(request->module, entry.result, &shape) == XR_LIR_OK,
             "admitted C result has a complete value identity");
-        if (xr_lir_inline_aggregate_type(request->module, entry.result)) {
+        if (c.json_host_result) {
+            layout = c.constructed_types[entry.result - XR_LIR_TYPE_COUNT].layout;
+            XR_CHECK(layout.size && layout.managed, "a host JSON result uses its receiving plan");
+        } else if (xr_lir_inline_aggregate_type(request->module, entry.result)) {
             layout = c.constructed_types[entry.result - XR_LIR_TYPE_COUNT].layout;
             XR_CHECK(layout.size && !layout.managed, "plain inline result uses its receiving plan");
         } else XR_CHECK(xr_lir_type_layout(request->module, entry.result, &layout) == XR_LIR_OK,
@@ -3088,6 +3110,11 @@ XR_FUNC XrLirCStatus xr_lir_emit_c_standalone(const XrLirCRequest *request, XrLi
 XR_FUNC XrLirCStatus xr_lir_emit_c_hosted(const XrLirCRequest *request, XrLirCOutput *output,
     XrLirCDiagnostic *diagnostic) {
     return c_emit_output(request, output, diagnostic, LIR_C_HOSTED, NULL, 0, NULL);
+}
+
+XR_FUNC XrLirCStatus xr_lir_emit_c_json_host_result(const XrLirCRequest *request,
+    XrLirCOutput *output, XrLirCDiagnostic *diagnostic) {
+    return c_emit_output(request, output, diagnostic, LIR_C_JSON_HOST_RESULT, NULL, 0, NULL);
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_test_session(const XrLirCRequest *request,
