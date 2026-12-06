@@ -2207,7 +2207,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (xr_xir_json_scalar_array_element(c->source->types, input) != XR_XIR_UNIT ||
             xir_json_composite_array_element(c->source->types, input) != XR_XIR_UNIT ||
             xir_json_record_map_element(c->source->types, input) != XR_XIR_UNIT ||
-            xr_xir_json_scalar_map_element(c->source->types, input) != XR_XIR_UNIT ||
+            xir_json_encodable_scalar_map_element(c->source->types, input) != XR_XIR_UNIT ||
             xir_json_nominal_record(c->source->types, input) || xr_xir_type_is_nullable(c->source->types, input) ||
             xr_xir_tuple_signature(c->source->types, input) || xir_json_encoding_union(c->source->types, input))
             return lower_admit_json_encoder(c, input, XIR_JSON_ENCODING_DEPTH);

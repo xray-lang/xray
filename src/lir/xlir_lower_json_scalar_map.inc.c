@@ -102,10 +102,28 @@ static bool lower_json_map_body(Lower *c, XrLirFunction function, XrLirType map_
 }
 
 static bool lower_define_json_scalar_map(Lower *c, XrLirType map_type, XrXirJsonArm arm) {
-    bool strings = arm == XR_XIR_JSON_STRING_ARM, boolean = arm == XR_XIR_JSON_BOOL_ARM;
-    const char *name = strings ? "xrt_json_encode_map_string" :
-        boolean ? "xrt_json_encode_map_bool" : "xrt_json_encode_map_i64";
-    XrXirType element = strings ? XR_XIR_STRING : boolean ? XR_XIR_BOOL : XR_XIR_I64;
+    const char *name;
+    XrXirType element;
+    switch (arm) {
+    case XR_XIR_JSON_STRING_ARM:
+        name = "xrt_json_encode_map_string";
+        element = XR_XIR_STRING;
+        break;
+    case XR_XIR_JSON_BOOL_ARM:
+        name = "xrt_json_encode_map_bool";
+        element = XR_XIR_BOOL;
+        break;
+    case XR_XIR_JSON_I64_ARM:
+        name = "xrt_json_encode_map_i64";
+        element = XR_XIR_I64;
+        break;
+    case XR_XIR_JSON_F64_ARM:
+        name = "xrt_json_encode_map_f64";
+        element = XR_XIR_F64;
+        break;
+    default:
+        return lower_unsupported(c, "JSON scalar Map element encoder");
+    }
     const XrLirFunctionSpec spec = {.name=name, .name_length=strlen(name), .parameters=&map_type,
         .parameter_count=1, .result=c->json_scalar};
     XrLirFunction function = {0};

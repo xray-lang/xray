@@ -56,4 +56,34 @@ fn run() {
     print(flags["z"])
 }
 
+fn encodeNumbers() {
+    const numbers: Map<string, f64> = {"零": -0.0, "rank": 1.0, "mean": 1.25}
+    const encoded = try! JSON.stringify(numbers)
+    print(encoded)
+    assertEqual(try! forward(numbers), encoded)
+    const object = JSON.asObject(box(numbers))!
+    assertEqual(try! JSON.stringify(object), encoded)
+    assert(JSON.isFloat(object["rank"]))
+    assertEqual(numbers.keys()[0], "零")
+    const infinity = f64.tryParse("1e400")!
+    expectNonFinite(infinity)
+    expectNonFinite(-infinity)
+    expectNonFinite(infinity - infinity)
+    print(try! write(Map<string, f64>()))
+}
+
+fn expectNonFinite(value: f64) {
+    const invalid: Map<string, f64> = {"first": 2.5, "bad": value}
+    var caught = false
+    try {
+        forward(invalid)
+    } catch (error: JSON.EncodeError) {
+        assertEqual(error, JSON.EncodeError.NonFiniteNumber)
+        caught = true
+    }
+    assert(caught)
+    assertEqual(invalid["first"], 2.5)
+}
+
 run()
+encodeNumbers()
