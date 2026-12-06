@@ -345,7 +345,7 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
         XrXirType map = input->record_map_fields ? xir_json_record_map_element(&ctx->types, payload) : XR_XIR_UNIT;
         members[i] = (SourceJsonFieldDecoder){.type=field.type,.payload=payload,.map_element=map,
             .reader=UINT32_MAX,.index=i,.has_default=defaults.fields[i] != 0,
-            .record_map_fields=input->record_map_fields && !decoder->indexed &&
+            .record_map_fields=input->record_map_fields &&
                 xr_xir_type_is_struct(&ctx->types, payload)};
         if (decoder->nested_arrays && !class_plan && xr_xir_nested_i64_array_element(&ctx->types, payload)) {
             if (decoder->indexed) {
@@ -412,30 +412,6 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
         return true;
     }
     return source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){type,0,fields,info.count}, value);
-}
-
-static bool source_json_has_record_map_field(SourceContext *ctx, AstNode *node, XrXirType type,
-    bool staged_optionals, bool *found) {
-    if (!xr_xir_type_is_struct(&ctx->types, type)) return true;
-    XrHirNominalShape shape = {0};
-    XrHirNominalInfo info = {0};
-    if (!source_hir_nominal_shape(ctx, node, type, &shape, &info)) return false;
-    XrHirNominalDefaults defaults = source_hir_nominal_defaults(ctx, info.declaration);
-    if (ctx->diagnostic.status != XR_XIR_OK) return false;
-    if (defaults.count != info.count || (info.count && !defaults.fields))
-        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record lost its field defaults");
-    for (uint32_t i = 0; i < info.count; ++i) {
-        XrHirNominalField field;
-        if (!source_request_poll(ctx, node) || !source_hir_nominal_field(ctx, node, shape, i, &field)) return false;
-        if (!staged_optionals && defaults.fields[i]) continue;
-        XrXirType map = staged_optionals ? xir_json_record_map_payload(&ctx->types, field.type) :
-            xir_json_record_map_element(&ctx->types, field.type);
-        if (map) {
-            *found = true;
-            return true;
-        }
-    }
-    return true;
 }
 
 typedef struct SourceJsonRecordMapSearch {

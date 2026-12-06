@@ -1,0 +1,15 @@
+fn defaultLabel() -> string {
+    print("default evaluated")
+    return "雪"
+}
+
+struct Row { id: i64; label: string = defaultLabel() }
+struct Bucket { entries: Map<string, Row> }
+struct Section { bucket: Bucket }
+struct Envelope { section: Section; tail: i64 }
+
+fn verify() {
+    const parsed = JSON.parseWithRest<Envelope>("{\"section\":{\"bucket\":{\"entries\":{\"good\":{\"id\":7}}}},\"tail\":false,\"rest\":true}")
+    print(parsed.value.tail)
+}
+verify()

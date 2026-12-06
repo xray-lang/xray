@@ -138,7 +138,7 @@ static bool source_json_parse_rest_value(SourceContext *ctx, AstNode *node, XrXi
     decoder.nested_arrays = decoder.array_entries_reader != UINT32_MAX && decoder.int_array_reader != UINT32_MAX;
     bool record_maps = false;
     if (source_json_declaration(ctx, ctx->json_rest_module, "jsonParseRestRecordMapEntries") &&
-        !source_json_has_record_map_field(ctx, node, record, true, &record_maps)) return false;
+        !source_json_has_nested_record_map_field(ctx, node, record, &record_maps)) return false;
     if (record_maps) {
         XrXirType pair, entries;
         const XrXirCallableParameter fields[] = {{.type=XR_XIR_STRING}, {.type=XR_XIR_I64}};

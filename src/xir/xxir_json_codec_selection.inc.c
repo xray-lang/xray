@@ -1259,6 +1259,34 @@ static bool json_nullable_record_reader_return(const XrXirModule *module, const 
 #include "xxir_json_integer_array_decode_verify.inc.c"
 #include "xxir_json_record_map_decode_verify.inc.c"
 
+/* Every selected token comes from the root field selection or an earlier
+ * field selection using the same document, strict index and nested policy. */
+static XrXirStatus json_rest_reader_map_token(const XrXirModule *module, const XrXirFunction *body,
+    const uint32_t *document, uint32_t owner, uint32_t token, uint32_t before, uint32_t *budget,
+    XrCompileRequestControl *control) {
+    uint32_t progress = 0;
+    for (;;) {
+        XrXirStatus status = xir_receive_step(control, &progress);
+        if (status != XR_XIR_OK) return status;
+        if (!*budget) return XR_XIR_BUDGET;
+        --*budget;
+        const XrXirInstruction *selected = json_class_reader_value(body, token, before);
+        if (!selected || selected->op != XR_XIR_ARRAY_GET || selected->type != XR_XIR_I64)
+            return XR_XIR_BAD_TYPE;
+        uint32_t vector = selected->args[0];
+        if (vector >= token) return XR_XIR_BAD_TYPE;
+        if (vector == document[2]) return XR_XIR_OK;
+        const XrXirInstruction *nested = json_class_reader_value(body, vector, token - body->parameter_count);
+        if (vector < document[2] || !nested || nested->type != body->instructions[1].type ||
+            !json_rest_reader_call(module, body, nested, owner, "jsonParseRestNestedTokens", 6)) return XR_XIR_BAD_TYPE;
+        const uint32_t *arguments = body->operands + nested->args[0];
+        if (arguments[0] != document[0] || arguments[1] != document[1] || arguments[5] != 1)
+            return XR_XIR_BAD_TYPE;
+        token = arguments[2];
+        before = vector - body->parameter_count;
+    }
+}
+
 static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, const XrXirProofContext *proof,
     const XrXirConstruction *construction, XrXirType schema, uint32_t result, uint32_t owner,
     XrCompileRequestControl *control) {
@@ -1277,12 +1305,13 @@ static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, c
     const uint32_t *arguments = body->operands + rest->args[0];
     const XrXirInstruction *entries = json_class_reader_value(body, arguments[2], rest_id - body->parameter_count);
     if (arguments[0] != body->parameter_count || arguments[1] != body->parameter_count + 1 || !entries ||
+        entries->type != body->instructions[1].type ||
         !json_rest_reader_call(module, body, entries, owner, "jsonParseWithRestTokens", 4) ||
         body->operands[entries->args[0]] != arguments[0] || body->operands[entries->args[0] + 1] != arguments[1])
         return XR_XIR_BAD_TYPE;
 
     bool derived = xr_xir_type_is_class(module->types, schema);
-    uint32_t progress = 0;
+    uint32_t progress = 0, budget = context->limits.instructions;
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         XrXirStatus status = xir_receive_step(control, &progress);
         if (status != XR_XIR_OK) return status;
@@ -1293,10 +1322,9 @@ static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, c
             if (!json_rest_reader_call(module, body, op, owner, "jsonParseRestRecordMapEntries", 3))
                 return XR_XIR_BAD_TYPE;
             const uint32_t *input = body->operands + op->args[0];
-            const XrXirInstruction *selected = json_class_reader_value(body, input[2], i);
-            if (input[0] != arguments[0] || input[1] != arguments[1] || !selected ||
-                selected->op != XR_XIR_ARRAY_GET || selected->type != XR_XIR_I64 || selected->args[0] != arguments[2])
-                return XR_XIR_BAD_TYPE;
+            if (input[0] != arguments[0] || input[1] != arguments[1]) return XR_XIR_BAD_TYPE;
+            status = json_rest_reader_map_token(module, body, arguments, owner, input[2], i, &budget, control);
+            if (status != XR_XIR_OK) return status;
         }
     }
     if (!derived) return value->op == XR_XIR_STRUCT_NEW ? XR_XIR_OK : XR_XIR_BAD_TYPE;
