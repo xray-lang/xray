@@ -1,0 +1,48 @@
+fn printError(text: string) {
+    try {
+        const value = JSON.parse<Map<string, i64>?>(text)
+        print(value == null)
+    } catch (error: JSON.ParseError) {
+        print(error)
+    }
+}
+
+fn checkNullableMaps() {
+    const none: Map<string, i64>? = try! JSON.parse(text: " \r\n\tnull ")
+    print(none == null)
+
+    const some = try! JSON.parse<Map<string, i64>?>(
+        " {\"雪\":-9223372036854775808,\"\\u0062\":9223372036854775807,\"zero\":-0} ",
+        unknown: JSON.UnknownFields.Ignore
+    )
+    const names = some!.keys()
+    print(names[0])
+    print(names[1])
+    print(some!["雪"]!)
+    print(some!["b"]!)
+
+    const empty = try! JSON.parse<Map<string, i64>?>("{}")
+    print(empty != null)
+    print(len(empty!))
+
+    try {
+        JSON.parse<Map<string, i64>?>("{\"first\":1,\"last\":true}")
+        print(false)
+    } catch (error: JSON.ParseError) {
+        print(error)
+    }
+    print(some!["zero"]!)
+
+    printError("null true")
+    printError("nullx")
+    printError("[]")
+    printError("{\"n\":null}")
+    printError("{\"n\":1.0}")
+    printError("{\"n\":1e0}")
+    printError("{\"n\":9223372036854775808}")
+    printError("{\"first\":1,\"last\":-9223372036854775809}")
+    printError("{\"first\":true,\"a\":1,\"\\u0061\":2}")
+    printError("{\"first\":true,\"last\":01}")
+    printError("{\"first\":true,\"last\":9223372036854775808}")
+}
+checkNullableMaps()

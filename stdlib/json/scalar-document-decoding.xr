@@ -154,6 +154,11 @@ export fn jsonIntegerMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64
     return result
 }
 
+export fn jsonParseNullableIntegerMapDocument(text: string) throws(JSON.ParseError) -> Map<string, i64>? {
+    if (jsonIsNullDocument(text)) { return null }
+    return try jsonParseIntegerMapDocument(text)
+}
+
 fn jsonArrayDocumentSpan(bytes: Array<u8>) -> (i64, i64) {
     const first = jsonWhitespaceEnd(bytes, 0)
     var frames: Array<i64> = []

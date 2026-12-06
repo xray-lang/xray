@@ -685,12 +685,13 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
         row.native_callable=checked_u32(c,row.native_callable);
         if (c->reading) borrowed[i]=row;
     }
-    /* Earlier tags keep their exact layouts. Tag 5 appends the dynamic
-     * document readers. Tags 6 and 7 append the Bool array and i64 Map readers. */
+    /* Earlier tags keep their exact layouts. Tag 5 appends the dynamic document
+     * readers, then tags 6 through 8 add the Bool array, i64 Map and nullable i64 Map. */
     uint32_t parse = 0;
     if (!c->reading && owner->has_json_parse) {
         const uint32_t *readers = owner->json_parse.special_readers;
-        if (readers[XR_XIR_JSON_SPECIAL_READER_I64_MAP]) parse = 7;
+        if (readers[XR_XIR_JSON_SPECIAL_READER_I64_MAP_NULLABLE]) parse = 8;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_I64_MAP]) parse = 7;
         else if (readers[XR_XIR_JSON_SPECIAL_READER_BOOL_ARRAY]) parse = 6;
         else if (readers[XR_XIR_JSON_SPECIAL_READER_VALUE] || readers[XR_XIR_JSON_SPECIAL_READER_OBJECT])
             parse = 5;
@@ -703,7 +704,7 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
     }
     parse = checked_u32(c, parse);
     if (c->status != XR_XIR_OK) return;
-    if (parse > 7) { c->status = XR_XIR_BAD_STRUCTURE; return; }
+    if (parse > 8) { c->status = XR_XIR_BAD_STRUCTURE; return; }
     if (parse) {
         XrXirJsonCodecSite site = c->reading ? (XrXirJsonCodecSite){0} : owner->json_parse;
         site.caller = checked_u32(c, site.caller);
@@ -745,8 +746,13 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
             *boolean = checked_u32(c, *boolean);
             if (parse == 6 && !*boolean) c->status = XR_XIR_BAD_STRUCTURE;
         }
-        if (parse == 7) {
+        if (parse >= 7) {
             uint32_t *map = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_I64_MAP];
+            *map = checked_u32(c, *map);
+            if (parse == 7 && !*map) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse >= 8) {
+            uint32_t *map = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_I64_MAP_NULLABLE];
             *map = checked_u32(c, *map);
             if (!*map) c->status = XR_XIR_BAD_STRUCTURE;
         }

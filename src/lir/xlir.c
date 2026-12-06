@@ -388,7 +388,7 @@ XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *m, XrLirType 
             shape.element >= type || xr_lir_type_layout(m, type, &layout) != XR_LIR_OK ||
             !layout.size)
             return false;
-        if (layout.managed) return shape.element == XR_LIR_STRING;
+        if (layout.managed) return shape.element == XR_LIR_STRING || shape.element == XR_LIR_MAP_STRING_I64;
         type = shape.element;
     }
     return true;

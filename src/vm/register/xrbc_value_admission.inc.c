@@ -873,8 +873,9 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
         if (!home || !image || !image->types || !home->type || home->type>image->type_count ||
             home->type!=rbc_result_value_type(callee)) return false;
         const XrtValueImageType *type=&image->types[home->type-1];
-        return type->owned_count==1 && type->nullable_element && type->nullable_element<home->type &&
-            image->types[type->nullable_element-1].kind==XRT_VALUE_STRING &&
+        if (type->owned_count!=1 || !type->nullable_element || type->nullable_element>=home->type) return false;
+        const XrtValueKind element=image->types[type->nullable_element-1].kind;
+        return (element==XRT_VALUE_STRING || element==XRT_VALUE_MAP_STRING_I64) &&
             rbc_value_inline(module,code,result,true);
     }
     if (!aggregate) return rbc_value_scalar(code,caller,result,XR_RBC_BITS);
