@@ -124,9 +124,10 @@ static bool native_values_accepts_work(const XrtValueRoot *owner) {
 /* A root keeps a host metadata handle only after closing it failed; it then
  * refuses new work until it drains. Any other refusal is a runtime bug. */
 static XrtManagedStatus native_values_admit(const XrtValueRoot *owner) {
-    XRT_PROVEN(xrt_value_root_storage_empty(owner) && (!owner->managed || !owner->managed->retired),
-        "values work only on a live root inside its execution");
-    return native_values_accepts_work(owner) ? XRT_MANAGED_OK : XRT_MANAGED_CLOSED;
+    if (native_values_accepts_work(owner)) return XRT_MANAGED_OK;
+    XRT_PROVEN(owner->managed && (owner->managed->metadata.handle || owner->managed->spilled),
+        "a root refuses work only while it holds a host handle");
+    return XRT_MANAGED_CLOSED;
 }
 
 static XrtManagedStatus native_values_initialize(XrtValueRoot *owner, XrtBillingOwner *billing) {

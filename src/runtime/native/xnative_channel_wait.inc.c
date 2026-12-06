@@ -291,19 +291,15 @@ XR_FUNC XrtManagedStatus xrt_channel_wait_take(XrtChannelWait *w, const XrtValue
         "a wait result is taken with its element plan");
     ChannelQueue *q = w->endpoint->queue;
     channel_lock(q);
-    XrtManagedStatus status = XRT_MANAGED_OK;
     XRT_PROVEN(w->state != WAIT_TAKEN, "a wait result is taken once");
     if (w->state == WAIT_LINKED) *ready = false;
     else {
-        if (w->result == XRT_CHANNEL_VALUE && q->stride)
-            status = queue_move(q, w->value, empty);
-        if (status == XRT_MANAGED_OK) {
-            if (w->result == XRT_CHANNEL_VALUE) w->owns_value = false;
-            w->state = WAIT_TAKEN; *ready = true; *result = w->result;
-        }
+        if (w->result == XRT_CHANNEL_VALUE && q->stride) queue_move(q, w->value, empty);
+        if (w->result == XRT_CHANNEL_VALUE) w->owns_value = false;
+        w->state = WAIT_TAKEN; *ready = true; *result = w->result;
     }
     channel_unlock(q);
-    return status;
+    return XRT_MANAGED_OK;
 }
 
 XR_FUNC bool xrt_channel_held_take(XrtChannelWait *w, int64_t *value, bool *sending, XrtChannelResult *result) {

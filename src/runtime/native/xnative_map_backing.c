@@ -349,11 +349,12 @@ XR_UNUSED static bool map_keys_present(XrtStringBacking *const *keys, size_t cou
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_backing_create(
     const XrtBackingTypes *types, XrtStringBacking *const *keys, const int64_t *values, size_t count, XrtManagedHeader **empty) {
-    XRT_PROVEN(types && !xrt_map_string_ops_match(types->map) && (!count || (keys && values && map_keys_present(keys, count))),
-        "a scalar Map construction names live String keys and their values");
+    XRT_PROVEN(types && !xrt_map_string_ops_match(types->map), "a scalar Map construction names its Map type");
     size_t capacity = 0;
     XrtManagedStatus status = map_capacity(0, count, &capacity);
     if (status != XRT_MANAGED_OK) return status;
+    XRT_PROVEN(!count || (keys && values && map_keys_present(keys, count)),
+        "a scalar Map construction names live String keys and their values");
     XrtMapBacking *map = NULL;
     MapDestination destination = {.types=types, .empty=empty};
     status = map_prepare(&destination, capacity, &map);

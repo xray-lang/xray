@@ -45,31 +45,6 @@ XR_UNUSED static bool module_layout_shape(const XrtModuleLayoutSpec *spec) {
     }
     return first == spec->dependency_count;
 }
-/* The compiler orders modules without cycles, so only paranoid builds walk
- * the graph. A walk that cannot get its scratch memory proves nothing. */
-XR_UNUSED static bool module_layout_acyclic(const XrtModuleLayout *layout) {
-    uint32_t count = layout->view.module_count;
-    uint8_t *memory = count ? xr_calloc(count, sizeof(uint32_t) * 2 + 1) : NULL;
-    if (!memory) return true;
-    uint32_t *next = (uint32_t *)(void *)memory, *stack = next + count;
-    uint8_t *color = (uint8_t *)(stack + count);
-    bool acyclic = true;
-    for (uint32_t root = 0; root < count && acyclic; ++root) {
-        if (color[root]) continue;
-        size_t depth = 1; stack[0] = root; color[root] = 1;
-        while (depth) {
-            uint32_t current = stack[depth - 1];
-            XrtModuleSpec row = layout->view.modules[current];
-            if (next[current] == row.dependency_count) { color[current] = 2; --depth; continue; }
-            uint32_t child = layout->view.dependencies[row.first_dependency + next[current]++];
-            if (color[child] == 1) { acyclic = false; break; }
-            if (color[child] == 2) continue;
-            color[child] = 1; stack[depth++] = child;
-        }
-    }
-    xr_free(memory);
-    return acyclic;
-}
 static void module_type_child(ModuleType *type, const ModuleType *child) {
     type->supported &= child->supported;
     if (child->depth >= type->depth) type->depth = child->depth + 1;
@@ -171,9 +146,9 @@ XRAY_API XrtModuleStatus xrt_module_layout_new(XrtBillingOwner *billing, const X
                     (size_t)spec->slot_count * sizeof(*spec->slots));
                 status = xrt_value_image_bind(billing, spec->values, code, &layout->plans);
                 if (status == XRT_MANAGED_OK) status = module_layout_types(layout, spec->values);
+                /* LIR verification rejects dependency cycles before a layout
+                 * is compiled, so the runtime does not walk the graph again. */
                 if (status == XRT_MANAGED_OK) status = module_layout_slots(layout);
-                if (status == XRT_MANAGED_OK)
-                    XRT_PROVEN(module_layout_acyclic(layout), "module dependencies are acyclic");
             }
         }
     }

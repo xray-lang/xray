@@ -290,9 +290,15 @@ static XrtManagedStatus queue_copy(const ChannelQueue *q, const void *source, vo
     return XRT_MANAGED_OK;
 }
 /* An i64 or a String reference is one word, moved into an empty home. */
-static XrtManagedStatus queue_move(const ChannelQueue *q, void *source, void *empty) {
-    if (q->element_kind != XRT_VALUE_I64 && q->element_kind != XRT_VALUE_STRING)
-        return xrt_value_move_empty(q->element, source, empty);
+/* A move hands over an owner the queue already holds into an empty home:
+ * it cannot fail. */
+static void queue_move(const ChannelQueue *q, void *source, void *empty) {
+    if (q->element_kind != XRT_VALUE_I64 && q->element_kind != XRT_VALUE_STRING) {
+        XrtManagedStatus moved = xrt_value_move_empty(q->element, source, empty);
+        XRT_PROVEN(moved == XRT_MANAGED_OK, "a queued value moves into an empty home");
+        (void)moved;
+        return;
+    }
     if (q->element_kind == XRT_VALUE_STRING) {
         XrtManagedHeader *home;
         memcpy(&home, empty, sizeof(home));
@@ -301,7 +307,6 @@ static XrtManagedStatus queue_move(const ChannelQueue *q, void *source, void *em
     }
     memcpy(empty, source, sizeof(int64_t));
     memset(source, 0, sizeof(int64_t));
-    return XRT_MANAGED_OK;
 }
 static XrtManagedStatus copy_send(const ChannelQueue *q, const void *value, void *empty,
     XrtManagedPublication *publication, bool admitted_string) {
@@ -365,33 +370,18 @@ static XrtManagedStatus channel_recv_locked(ChannelQueue *q, void *empty, XrtCha
     XrChannelBufferState next = q->ring;
     uint32_t slot;
     if (xr_channel_buffer_pop(&next, &slot)) {
-        if (q->stride) {
-            XrtManagedStatus status = queue_move(q, channel_slot(q->rows, q->stride, slot), empty);
-            if (status != XRT_MANAGED_OK) return status;
-        }
+        if (q->stride) queue_move(q, channel_slot(q->rows, q->stride, slot), empty);
         if (q->senders.head) {
             peer = q->senders.head;
             XR_CHECK(xr_channel_buffer_push(&next, &slot), "receiving releases a FIFO slot for the oldest sender");
-            if (q->stride) {
-                XrtManagedStatus moved = queue_move(q, peer->value, channel_slot(q->rows, q->stride, slot));
-                XR_CHECK(moved == XRT_MANAGED_OK, "prepared send owns a valid payload and an empty slot");
-            }
+            if (q->stride) queue_move(q, peer->value, channel_slot(q->rows, q->stride, slot));
             peer->owns_value = false;
             wait_finish_locked(&q->senders, peer, XRT_CHANNEL_SENT, notify);
         }
         q->ring = next;
         *result = XRT_CHANNEL_VALUE;
     } else if ((peer = channel_peer(&q->senders, exclude, true))) {
-        if (q->stride) {
-            XrtManagedStatus status = queue_move(q, peer->value, empty);
-            if (status != XRT_MANAGED_OK) {
-                if (peer->offer) {
-                    offer_reject(peer);
-                    wait_finish_locked(&q->senders, peer, XRT_CHANNEL_FULL, notify);
-                }
-                return status;
-            }
-        }
+        if (q->stride) queue_move(q, peer->value, empty);
         peer->owns_value = false;
         if (peer->offer) offer_delivery(peer, XRT_CHANNEL_SENT);
         wait_finish_locked(&q->senders, peer, XRT_CHANNEL_SENT, notify);
