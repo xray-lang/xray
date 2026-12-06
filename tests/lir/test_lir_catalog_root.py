@@ -102,6 +102,7 @@ def run_invoke_defaults(args, work, fixtures):
     cases = (
         ("invoke_default", None, b"49\n80\ntrue\n"),
         ("json_comptime_default", "json-parse", b"42\n-0.0\n"),
+        ("json_imported_default", "json-parse", b"17\n9\n"),
     )
     for name, closure, expected in cases:
         source = work / f"{name}-fixtures"

@@ -528,6 +528,46 @@ static XrXirStatus type_use_context(VerifyContext *context, uint32_t function, X
     return xr_xir_compile_type_access_scratch(&context->remaining, context->module, function, type, &context->pending);
 }
 
+/* An implicit default can carry a public enum named in the owning signature.
+ * This checks the actual binding and its substitution without adding an
+ * import or giving ordinary instructions access to the declaration. */
+static XrXirStatus instruction_type_use_context(VerifyContext *context, const XrXirFunction *body,
+    uint32_t function, const XrXirInstruction *op) {
+    XrXirStatus status = type_use_context(context, function, op->type);
+    if (status != XR_XIR_BAD_TYPE ||
+        (op->op != XR_XIR_CALL_DEFAULT && op->op != XR_XIR_INVOKE_DEFAULT && op->op != XR_XIR_INVOKE_RESULT))
+        return status;
+
+    const XrXirModule *module = context->module;
+    const XrXirTypes *types = module->types;
+    if (!xr_xir_type_is_enum(types, op->type) || !types->nominals->declarations) return status;
+    const XrXirTypeNode *type = xr_xir_type_node(types, op->type);
+    const XrXirNominalDeclaration *nominal = &types->nominals->declarations[type->nominal.declaration];
+    if (!nominal->exported || nominal->parameter_count || nominal->field_count || nominal->native.native_id)
+        return status;
+
+    const XrXirInstruction *call = op;
+    if (op->op == XR_XIR_INVOKE_RESULT) {
+        uint32_t block = context->location.block;
+        if (op->immediate < 0 || (uint64_t)op->immediate >= context->location.instruction ||
+            context->location.instruction != body->blocks[block].first) return status;
+        call = &body->instructions[op->immediate];
+        if (call->op != XR_XIR_INVOKE_DEFAULT || call->type != op->type || call->targets[0] != block)
+            return status;
+    }
+
+    status = xr_xir_compile_default_call_verify(&context->remaining, module, function, call);
+    if (status != XR_XIR_OK) return status;
+    const uint32_t *identity = xr_xir_default_identity(call);
+    if (module->functions[identity[0]].parameters[identity[1]] != op->type) return XR_XIR_BAD_TYPE;
+    for (uint32_t i = 0; i < call->type_arguments[1]; ++i) {
+        XrXirType argument = module->generics[function].arguments[call->type_arguments[0] + i];
+        status = type_use_context(context, function, argument);
+        if (status != XR_XIR_OK) return status;
+    }
+    return type_use_context(context, identity[0], op->type);
+}
+
 /* The module declaration pass proves signatures in their function contexts.
  * Naming and access remain ordered with the function's structural checks. */
 static XrXirStatus signature_type_use_context(VerifyContext *context, uint32_t function,
@@ -634,7 +674,7 @@ static XrXirStatus function_shape(const XrXirFunction *function, XrXirStage stag
             context->location.instruction = i;
 
             const XrXirInstruction *op = &function->instructions[i];
-            visibility = type_use_context(context, function_id, op->type);
+            visibility = instruction_type_use_context(context, function, function_id, op);
             if (visibility != XR_XIR_OK) return visibility;
 
             XrXirStatus status = instruction_shape(function,op,stage,context);
