@@ -92,10 +92,11 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
     SourceName *policy = source_json_nominal(ctx, "JSON", "UnknownFields");
     if (!wrapper || !policy)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.parseWithRest needs its WithRest and UnknownFields declarations");
-    XrXirType record, result, strings, flags, bytes, object, int_map;
+    XrXirType record, result, strings, flags, bytes, bools, floats, object, int_map;
     if (!source_json_rest_type(ctx, node, context, wrapper->index, &record, &result) ||
         !source_array_element_type(ctx, XR_XIR_STRING, &strings) ||
         !source_array_element_type(ctx, XR_XIR_I64, &flags) ||
+        !source_array_element_type(ctx, XR_XIR_BOOL, &bools) || !source_array_element_type(ctx, XR_XIR_F64, &floats) ||
         !source_array_element_type(ctx, XR_XIR_U8, &bytes) || !source_native_array_declaration(ctx) ||
         !source_json_object_type(ctx, &object) ||
         !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_MAP,.element=XR_XIR_STRING,.result=XR_XIR_I64},
@@ -109,7 +110,8 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
     if (!source_json_concrete_schema(ctx, node, record, &proof, &classes)) return false;
 
     SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.indexed=true,
-        .int_array_reader=UINT32_MAX,.string_array_reader=UINT32_MAX,.int_map_reader=UINT32_MAX,.classes=classes};
+        .int_array_reader=UINT32_MAX,.string_array_reader=UINT32_MAX,.bool_array_reader=UINT32_MAX,
+        .float_array_reader=UINT32_MAX,.int_map_reader=UINT32_MAX,.classes=classes};
     uint32_t index_reader;
     const SourceJsonRestReader readers[] = {
         {"jsonParseRestIndex",{bytes},1,flags,&index_reader},
@@ -129,6 +131,8 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
     const SourceJsonRestReader optional_readers[] = {
         {"jsonParseRestIntArray",{bytes,flags,XR_XIR_I64},3,flags,&decoder.int_array_reader},
         {"jsonParseRestStringArray",{bytes,flags,XR_XIR_I64},3,strings,&decoder.string_array_reader},
+        {"jsonParseRestBoolArray",{bytes,flags,XR_XIR_I64},3,bools,&decoder.bool_array_reader},
+        {"jsonParseRestFloatArray",{bytes,flags,XR_XIR_I64},3,floats,&decoder.float_array_reader},
         {"jsonParseRestIntegerMap",{bytes,flags,XR_XIR_I64},3,int_map,&decoder.int_map_reader},
     };
     for (size_t i = 0; i < sizeof(optional_readers) / sizeof(*optional_readers); ++i)
