@@ -155,11 +155,12 @@ static bool source_json_record_stage_publish(SourceContext *ctx, AstNode *node, 
     if (!source_json_stage_transfer(ctx, node, &transfer, pending) ||
         !source_json_finish_record(ctx, node, pending, &record)) return false;
     if (entries.type) {
-        SourceValue indexed, key;
-        XrXirType pair = xr_xir_array_element(&ctx->types, entries.type);
-        if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=pair,
-                .args={entries.id,publish.index.id}}, &indexed) ||
-            !source_tuple_projection(ctx, node, indexed, 0, &key)) return false;
+        SourceValue indexed;
+        XrXirType item = xr_xir_array_element(&ctx->types, entries.type);
+        if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=item,
+                .args={entries.id,publish.index.id}}, &indexed)) return false;
+        SourceValue key = indexed;
+        if (item != XR_XIR_STRING && !source_tuple_projection(ctx, node, indexed, 0, &key)) return false;
         const SourceValue entry[] = {destination, key, record};
         if (!source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_MAP_SET,.type=XR_XIR_UNIT}, entry, 3, NULL))
             return false;
