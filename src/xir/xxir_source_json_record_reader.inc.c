@@ -45,6 +45,8 @@ static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, ui
         xir_json_nullable_record_payload(&ctx->types, declaration->result) : XR_XIR_UNIT;
     XrXirType element = mode == XR_XIR_INVOKE_JSON_PARSE ?
         xir_json_record_array_element(&ctx->types, declaration->result) : XR_XIR_UNIT;
+    XrXirType map = mode == XR_XIR_INVOKE_JSON_PARSE ?
+        xir_json_record_map_element(&ctx->types, declaration->result) : XR_XIR_UNIT;
     XrXirType integer_tree = mode == XR_XIR_INVOKE_JSON_PARSE ?
         xir_json_integer_tree_payload(&ctx->types, declaration->result) : XR_XIR_UNIT;
     XrXirType target = xr_xir_op_json_materialized_decode(mode) ?
@@ -57,7 +59,7 @@ static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, ui
         mode == XR_XIR_JSON_PARSE_WITH_REST ? source_json_parse_rest_value(ctx, site,
             xir_json_with_rest_payload(&ctx->types, declaration->result), declaration->result, formals, classes, &result) :
         nullable ? source_json_parse_optional_record(ctx, site, &input, classes, nullable, &result) :
-        element ? source_json_parse_record_collection(ctx, site, &input, element, false, &result) :
+        element || map ? source_json_parse_record_collection(ctx, site, &input, element ? element : map, map != XR_XIR_UNIT, &result) :
         integer_tree ? (integer_tree == declaration->result ? source_json_parse_nested_array(ctx, site, &input, &result) :
             source_json_parse_optional_collection(ctx, site, &input, integer_tree, XR_XIR_UNIT, &result)) :
             source_json_parse_record(ctx, site, &input, classes, &result);
@@ -83,7 +85,9 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
     XrXirType nullable = (mode == XR_XIR_INVOKE_JSON_PARSE || materialized) ?
         xir_json_nullable_record_payload(&ctx->types, result) : XR_XIR_UNIT;
     XrXirType element = mode == XR_XIR_INVOKE_JSON_PARSE ? xir_json_record_array_element(&ctx->types, result) : XR_XIR_UNIT;
-    XrXirType schema = nullable ? nullable : element ? element : result;
+    XrXirType map = mode == XR_XIR_INVOKE_JSON_PARSE ? xir_json_record_map_element(&ctx->types, result) : XR_XIR_UNIT;
+    XrXirType collection = element ? element : map;
+    XrXirType schema = nullable ? nullable : collection ? collection : result;
     const bool derived = xr_xir_type_is_class(&ctx->types, schema);
     const bool integer_tree = (mode == XR_XIR_INVOKE_JSON_PARSE || materialized) && ctx->module + 1 == ctx->json_parse_module &&
         xir_json_integer_tree_payload(&ctx->types, result);
@@ -129,9 +133,9 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
             XR_XIR_CONSTRAINT_JSON_DECODABLE);
         if (eligible != XR_XIR_OK)
             return source_fail(ctx, site, eligible, "JSON record reader requires an eligible Decodable struct");
-        if (element && !source_json_concrete_schema(ctx, site, result, &proof, &classes)) return false;
-        if (element && classes)
-            return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON record arrays require struct fields without class constructors");
+        if (collection && !source_json_concrete_schema(ctx, site, result, &proof, &classes)) return false;
+        if (collection && classes)
+            return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON record collections require struct fields without class constructors");
     }
     if (ctx->function_count >= ctx->function_capacity)
         return source_fail(ctx, site, XR_XIR_BUDGET, "JSON record reader function budget exhausted");
@@ -418,17 +422,18 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                     continue;
                 }
                 XrXirType nullable = xir_json_nullable_record_payload(&ctx->types, result);
-                XrXirType element = xir_json_record_array_element(&ctx->types, result);
-                XrXirType schema = nullable ? nullable : element ? element : result;
+                XrXirType collection = xir_json_record_array_element(&ctx->types, result);
+                if (!collection) collection = xir_json_record_map_element(&ctx->types, result);
+                XrXirType schema = nullable ? nullable : collection ? collection : result;
                 bool derived = xr_xir_type_is_class(&ctx->types, result);
                 if ((!derived && !xr_xir_type_is_struct(&ctx->types, schema)) || xr_xir_type_span(&ctx->types, result)) continue;
                 XrXirJsonRecordReader candidate = {module_id,0,result};
                 XrXirJsonRecordReader owner = {module_id,0,schema};
                 XrXirDeclarations declarations;
                 XrXirModule module = source_module_view(ctx, &declarations);
-                bool rest = !nullable && !element && xir_json_with_rest_payload(&ctx->types, returned) == result &&
+                bool rest = !nullable && !collection && xir_json_with_rest_payload(&ctx->types, returned) == result &&
                     xir_json_rest_forwarder_parameter(&module, target) == slot && xir_json_rest_forwarder_body(&module, target);
-                bool lexical_container = (nullable || element) && returned == result &&
+                bool lexical_container = (nullable || collection) && returned == result &&
                     xir_json_forwarder_result_parameter(&module, target) == slot &&
                     source_json_record_forwarder(ctx, &module, &lexical, target);
                 bool owns = xir_json_record_reader_owns_result(&module, &owner);
@@ -443,7 +448,7 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                     xir_json_record_reader_owns_result(&module, &provider) &&
                     ctx->types.nominals->declarations[nominal->nominal.declaration].exported;
                 unsigned modes = 0;
-                if (!derived && !element && target != ctx->json_parse.caller &&
+                if (!derived && !collection && target != ctx->json_parse.caller &&
                     (owns || same_public_provider || (nullable && !target_checked)) &&
                     !source_json_binder_reads(ctx, &declarations, &materialized,
                         (SourceJsonBinderUse){target,slot}, &modes)) return false;
@@ -469,7 +474,7 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                     if (proof == XR_XIR_OK) modes |= SOURCE_JSON_LEXICAL_READ;
                     else if (proof != XR_XIR_UNSUPPORTED)
                         return source_fail(ctx, site, proof, "cannot verify generic JSON class forwarding");
-                } else if (lexical_container || (!nullable && !element && returned == result && !derived &&
+                } else if (lexical_container || (!nullable && !collection && returned == result && !derived &&
                     xir_json_forwarder_result_parameter(&module, target) == slot &&
                     source_json_record_forwarder(ctx, &module, &lexical, target))) {
                     modes |= SOURCE_JSON_LEXICAL_READ;
