@@ -147,8 +147,8 @@ static bool source_json_array_stage_publish(SourceContext *ctx, AstNode *node, S
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=array,.args={output.id}}, value);
 }
 
-static const SourceName *source_json_record_array_scanner(SourceContext *ctx, AstNode *node, XrXirType strings) {
-    const char *name = "jsonParseRecordArrayTokens";
+static const SourceName *source_json_array_document_reader(SourceContext *ctx, const char *name, XrXirType output,
+    XrXirType error) {
     const SourceName *scanner = ctx->module + 1 == ctx->json_parse_module ?
         find_name(ctx, ctx->names[ctx->module], name) : source_json_declaration(ctx, ctx->json_parse_module, name);
     if (scanner && scanner->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, scanner)) {
@@ -157,12 +157,18 @@ static const SourceName *source_json_record_array_scanner(SourceContext *ctx, As
         if (identity->module + 1 == ctx->json_parse_module && !identity->nominal_owner && !identity->native_callable &&
             !identity->capture_owner && !identity->cleanup_owner && !identity->promises &&
             !ctx->generics[scanner->index].parameter_count && reader->parameter_count == 1 && reader->parameters &&
-            reader->parameters[0] == XR_XIR_STRING && reader->result == strings && !reader->consume_parameter_count &&
-            !reader->escaping_parameter_count && reader->error_type == ctx->functions[ctx->json_parse.caller].error_type)
+            reader->parameters[0] == XR_XIR_STRING && reader->result == output && !reader->consume_parameter_count &&
+            !reader->escaping_parameter_count && reader->error_type == error)
             return scanner;
     }
-    source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.parse requires its exported record array scanner");
     return NULL;
+}
+
+static const SourceName *source_json_record_array_scanner(SourceContext *ctx, AstNode *node, XrXirType strings) {
+    const SourceName *scanner = source_json_array_document_reader(ctx, "jsonParseRecordArrayTokens", strings,
+        ctx->functions[ctx->json_parse.caller].error_type);
+    if (!scanner) source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.parse requires its exported record array scanner");
+    return scanner;
 }
 
 static bool source_json_parse_nested_rows(SourceContext *ctx, AstNode *node, SourceValue input, XrXirType type,
@@ -217,6 +223,25 @@ static bool source_json_parse_nested_array(SourceContext *ctx, AstNode *node, co
     const SourceJsonNestedArrayReader reader = {.scanner=scanner->index};
     return source_json_parse_nested_rows(ctx, node, call->values[0], call->result, &reader,
         call->signature, 128, value);
+}
+
+static bool source_json_parse_optional_integer_tree(SourceContext *ctx, AstNode *node, const SourceDirectArguments *call,
+    XrXirType payload, SourceValue *value) {
+    const SourceName *probe = source_json_array_document_reader(ctx, "jsonIsNullDocument", XR_XIR_BOOL, XR_XIR_NEVER);
+    if (!probe || call->count != 2 || !call->values)
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON nullable integer array requires its exact null document probe");
+    SourceValue is_null, absent, decoded, present;
+    if (!source_json_record_call(ctx, node, probe->index, call->values, 1, &is_null, NULL) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_NONE,.type=call->result}, &absent)) return false;
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    uint32_t omitted = body->current_block.identity;
+    SourceGuard guard;
+    SourceDirectArguments inner = {.values=call->values,.count=call->count,.result=payload};
+    if (!source_guard_open(ctx, is_null, true, &guard) || !source_json_parse_nested_array(ctx, node, &inner, &decoded) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=call->result,.args={decoded.id}}, &present))
+        return false;
+    uint32_t supplied = body->current_block.identity;
+    return source_guard_close(ctx, &guard) && source_json_decode_phi(ctx, omitted, absent, supplied, present, value);
 }
 
 static bool source_json_parse_record_array(SourceContext *ctx, AstNode *node, const SourceDirectArguments *call,
