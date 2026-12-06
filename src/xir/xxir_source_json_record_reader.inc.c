@@ -461,8 +461,8 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                 const XrXirFunctionIdentity *target_identity = &ctx->identities[target];
                 const XrXirJsonRecordReader provider = {target_identity->module,0,schema};
                 const XrXirTypeNode *nominal = xr_xir_type_node(&ctx->types, schema);
-                /* The receiving compiler can synthesize a materialized reader from the
-                 * public schema and bound operation of the same imported declaration owner. */
+                /* Public imported readers use the bound operation and the schema of
+                 * the same declaration owner. */
                 bool same_public_provider = !owns && target_identity->exported &&
                     xr_xir_module_imports(&declarations, module_id, provider.module) &&
                     xir_json_record_reader_owns_result(&module, &provider) &&
@@ -472,6 +472,15 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                     (owns || same_public_provider || (nullable && !target_checked)) &&
                     !source_json_binder_reads(ctx, &declarations, &materialized,
                         (SourceJsonBinderUse){target,slot}, &modes)) return false;
+                if (returned == result && derived && call.op == XR_XIR_INVOKE &&
+                    ((owns && target_identity->module == module_id) || (array && same_public_provider)) &&
+                    xir_json_class_forwarder_result_parameter(&module, target) == slot) {
+                    XrXirStatus proof = xir_json_class_forwarder_prove(&ctx->compile, &module,
+                        &ctx->json_parse, target, ctx->request);
+                    if (proof == XR_XIR_OK) modes |= SOURCE_JSON_LEXICAL_READ;
+                    else if (proof != XR_XIR_UNSUPPORTED)
+                        return source_fail(ctx, site, proof, "cannot verify generic JSON class forwarding");
+                }
                 if (!owns) {
                     if (!target_checked) {
                         if (rest) modes |= SOURCE_JSON_REST_READ;
@@ -486,15 +495,7 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                 }
 
                 if (rest) modes |= SOURCE_JSON_REST_READ;
-                if (returned == result && derived && call.op == XR_XIR_INVOKE &&
-                    ctx->identities[target].module == module_id &&
-                    xir_json_class_forwarder_result_parameter(&module, target) == slot) {
-                    XrXirStatus proof = xir_json_class_forwarder_prove(&ctx->compile, &module,
-                        &ctx->json_parse, target, ctx->request);
-                    if (proof == XR_XIR_OK) modes |= SOURCE_JSON_LEXICAL_READ;
-                    else if (proof != XR_XIR_UNSUPPORTED)
-                        return source_fail(ctx, site, proof, "cannot verify generic JSON class forwarding");
-                } else if (lexical_container || (!nullable && !collection &&
+                if (lexical_container || (!nullable && !collection &&
                     returned == result && !derived &&
                     xir_json_forwarder_result_parameter(&module, target) == slot &&
                     source_json_record_forwarder(ctx, &module, &lexical, target))) {

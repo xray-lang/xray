@@ -958,7 +958,7 @@ def run_json_read_required_classes(args, work):
 
 def run_json_class_forwarder_case(args, work, provider_source, consumer_source, expected, *,
                                   unowned=None, denial=b"type argument does not prove the declared constraint",
-                                  reader="class-forwarder", extra_provider=None):
+                                  reader="class-forwarder", extra_provider=None, extra_denials=()):
     warm = work / "warm"
     warm.mkdir(parents=True)
     shutil.copyfile(provider_source, warm / "generic-forward.xr")
@@ -993,14 +993,15 @@ def run_json_class_forwarder_case(args, work, provider_source, consumer_source, 
     run_cold_pair(args, cold / "read", f"cold-{reader}", root, packet, digest, consumer,
                   expected, env=env)
 
-    if unowned is not None:
-        denied_source = namespace / "unowned.xr"
-        shutil.copyfile(unowned, denied_source)
-        generated = cold / "unowned.c"
-        denied = invoke(cold, "unowned", [args.driver, f"cold-{reader}", root, packet, digest,
+    denials = (("unowned", unowned, denial),) if unowned is not None else ()
+    for name, source, message in (*denials, *extra_denials):
+        denied_source = namespace / f"{name}.xr"
+        shutil.copyfile(source, denied_source)
+        generated = cold / f"{name}.c"
+        denied = invoke(cold, name, [args.driver, f"cold-{reader}", root, packet, digest,
                         namespace, denied_source, generated, "both"], env=env)
         require(denied[:2] == (1, b"") and
-                denied[2].rstrip().endswith(denial) and
+                denied[2].rstrip().endswith(message) and
                 not generated.exists(), (denied, cold))
 
 
@@ -1099,7 +1100,13 @@ def run_json_generic_class_array(args, work):
     consumer = fixtures / "class-array-generic-consumer.xr"
     run_json_class_forwarder_case(args, work / "class-array", fixtures / "class-array-generic-provider.xr",
                                  consumer, consumer.with_suffix(".out").read_bytes(),
-                                 unowned=fixtures / "class-array-generic-unregistered.xr")
+                                 unowned=fixtures / "class-array-generic-other-owner.xr",
+                                 extra_denials=(
+                                     ("private-constructor", fixtures / "class-array-generic-private-constructor.xr",
+                                      b"JSON class decoding requires an accessible public explicit constructor"),
+                                     ("unrelated-constraint", fixtures / "class-array-generic-unrelated.xr",
+                                      b"constructed XIR failed checking at function 0 block 0 instruction 1 (status 11)"),
+                                 ))
 
 
 def run_json_lexical_nested_record_array(args, work):

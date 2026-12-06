@@ -159,10 +159,11 @@ static XrXirStatus source_json_class_argument(SourceContext *ctx, AstNode *node,
         return XR_XIR_UNSUPPORTED;
     const XrXirJsonRecordReader owner = {ctx->identities[forwarder].module, 0, schema};
     if (!xir_json_record_reader_owns_result(proof->module, &owner)) return XR_XIR_UNSUPPORTED;
-    /* Source can check constructor eligibility before the ordinary
-     * forwarder's body is complete. A Checked provider must already carry
-     * the reader in the declaring module. A caller never generates it. */
-    if (owner.module != ctx->module && ctx->bodies[forwarder].checked_library) {
+    /* Source can check eligibility before the forwarder's body is complete.
+     * An imported class array can use the reader synthesized from its public
+     * declaration and exact forwarding proof. Other imported class shapes
+     * require their declaration-owned reader during binding. */
+    if (schema == type && owner.module != ctx->module && ctx->bodies[forwarder].checked_library) {
         const SourceJsonRecordReader *reader = ctx->json_record_readers;
         for (; reader; reader = reader->next) {
             if (!source_request_poll(ctx, node)) return ctx->diagnostic.status;

@@ -1,4 +1,4 @@
-import {Shipment, read, closed, constructionCount, policyCount} from "./generic-forward"
+import {Shipment, read, constructionCount, policyCount} from "./generic-forward"
 
 fn reject(text: string, expected: JSON.ParseError) {
     const before = constructionCount()
@@ -16,7 +16,7 @@ fn reject(text: string, expected: JSON.ParseError) {
 }
 
 fn verify() {
-    const first = try! closed("[{\"label\":\"箱\",\"ready\":true,\"origin\":\"东\",\"weight\":2.5,\"rank\":42}]")
+    const first = try! read<Array<Shipment>>("[{\"label\":\"箱\",\"ready\":true,\"origin\":\"东\",\"weight\":2.5,\"rank\":42}]")
     print(first[0].origin)
     print(first[0].label)
     print(first[0].ready)
