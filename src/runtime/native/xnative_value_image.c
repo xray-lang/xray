@@ -92,7 +92,7 @@ static bool image_shape(const XrtValueImage *image, bool *has_backings) {
             !xrt_value_image_record_map_shape(image, i)) return false;
         *has_backings |= type->kind == XRT_VALUE_ARRAY_INLINE || type->kind == XRT_VALUE_CLASS ||
             type->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || type->kind == XRT_VALUE_MAP_STRING_RECORD;
-        if ((unsigned)type->kind > XRT_VALUE_ITERATOR_RUNE || type->throws > 1 || type->dynamic_owners > 1 ||
+        if ((unsigned)type->kind > XRT_VALUE_ARRAY_RUNE || type->throws > 1 || type->dynamic_owners > 1 ||
             !image_span(type->first_owned, type->owned_count, image->owned_count) ||
             !image_span(type->first_field, type->field_count, image->slot_count) ||
             !image_span(type->first_capture, type->capture_count, image->slot_count) ||

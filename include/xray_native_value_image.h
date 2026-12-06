@@ -48,7 +48,8 @@ typedef enum XrtValueKind {
     XRT_VALUE_MAP_STRING_RECORD,
     XRT_VALUE_MAP_STRING_BOOL,
     XRT_VALUE_MAP_STRING_F64,
-    XRT_VALUE_ITERATOR_RUNE
+    XRT_VALUE_ITERATOR_RUNE,
+    XRT_VALUE_ARRAY_RUNE
 } XrtValueKind;
 static inline int xrt_value_kind_is_iterator(XrtValueKind kind) {
     return kind == XRT_VALUE_ITERATOR_I64 || kind == XRT_VALUE_ITERATOR_RUNE;
@@ -78,7 +79,7 @@ static inline int xrt_value_kind_is_fixed_element(XrtValueKind kind) {
 }
 static inline int xrt_value_kind_is_scalar_array(XrtValueKind kind) {
     return (kind >= XRT_VALUE_ARRAY_I64 && kind <= XRT_VALUE_ARRAY_U64) ||
-        kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_BOOL;
+        kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_RUNE;
 }
 static inline int xrt_value_kind_is_task_array(XrtValueKind kind) {
     return kind == XRT_VALUE_ARRAY_TASK_I64 || kind == XRT_VALUE_ARRAY_TASK_UNIT || kind == XRT_VALUE_ARRAY_TASK_STRING;

@@ -16,6 +16,7 @@
 #include "os/os_random.h"
 #include "shared/xr_byte_compare_core.h"
 #include "shared/xr_float_to_decimal.h"
+#include "shared/xr_text_kernel.h"
 #include <string.h>
 
 XRAY_API XrtManagedStatus xrt_native_array_timing_equal(const XrtManagedHeader *left,
@@ -36,7 +37,8 @@ XRAY_API XrtManagedStatus xrt_native_array_timing_equal(const XrtManagedHeader *
 static bool array_item_valid(const XrtArrayItem *item) {
     return item && xrt_backing_array_stride(item->kind) &&
         (item->kind != XRT_BACKING_ARRAY_STRING || item->value.string) &&
-        (item->kind != XRT_BACKING_ARRAY_BOOL || item->value.u8 <= 1);
+        (item->kind != XRT_BACKING_ARRAY_BOOL || item->value.u8 <= 1) &&
+        (item->kind != XRT_BACKING_ARRAY_RUNE || xr_text_rune_is_scalar(item->value.rune));
 }
 static XrtManagedStatus array_update_check(const XrtArrayBacking *array,
     const XrtArrayUpdate *update, size_t *length) {
@@ -82,6 +84,11 @@ static void array_store_scalar(unsigned char *destination, const XrtArrayItem *i
         memcpy(destination, &item->value.u8, sizeof(item->value.u8)); break;
     case XRT_BACKING_ARRAY_U64: memcpy(destination, &item->value.u64, sizeof(item->value.u64)); break;
     case XRT_BACKING_ARRAY_F64: memcpy(destination, &item->value.f64, sizeof(item->value.f64)); break;
+    case XRT_BACKING_ARRAY_RUNE: {
+        uint32_t rune = (uint32_t)item->value.rune;
+        memcpy(destination, &rune, sizeof(rune));
+        break;
+    }
     default: XR_CHECK(false, "only an admitted scalar item reaches scalar storage"); break;
     }
 }
@@ -238,6 +245,14 @@ XR_FUNCDEF XrtManagedStatus xrt_array_held_update_place(XrtPlace binding, XrtBac
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_get(const XrtArrayBacking *array,
     XrtBackingArrayKind kind, int64_t index, XrtArrayItem *output) {
+    if (kind == XRT_BACKING_ARRAY_RUNE) {
+        XrtArrayItem rune = {.kind = kind};
+        if (!output) return XRT_MANAGED_ARGUMENT;
+        XrtManagedStatus status = xrt_array_backing_rune_at(array, index < 0 ? SIZE_MAX : (size_t)index,
+            &rune.value.rune);
+        if (status == XRT_MANAGED_OK) *output = rune;
+        return status;
+    }
     size_t stride = xrt_backing_array_stride(kind);
     if (!array || !stride || !output || array->length > array->capacity) return XRT_MANAGED_ARGUMENT;
     if (kind == XRT_BACKING_ARRAY_BOOL && !xrt_backing_array_matches(&array->managed, kind))
@@ -332,7 +347,8 @@ static int array_format_child(const void *context, XrValueFormatNode node, uint3
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_display_create(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types, const XrtArrayBacking *array, XrtBackingArrayKind kind) {
-    if (!types || !types->string || !array || !xrt_backing_array_stride(kind) || array->length > array->capacity)
+    if (!types || !types->string || !array || kind == XRT_BACKING_ARRAY_RUNE ||
+        !xrt_backing_array_stride(kind) || array->length > array->capacity)
         return XRT_MANAGED_ARGUMENT;
     if (array->length > INT64_MAX) return XRT_MANAGED_OVERFLOW;
     ArrayFormat format = {array, kind};

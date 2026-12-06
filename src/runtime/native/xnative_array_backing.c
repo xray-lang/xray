@@ -14,6 +14,7 @@
 #include "xnative_place.h"
 #include "base/xchecks.h"
 #include "shared/xr_byte_array_append_core.h"
+#include "shared/xr_text_kernel.h"
 #include <stdalign.h>
 #include <string.h>
 
@@ -30,7 +31,14 @@ static XrtManagedHeader *array_child(const XrtArrayBacking *array, size_t index)
     return child;
 }
 static XrtManagedStatus array_fill(XrtArrayBacking *array, ArrayInput input, size_t stride) {
-    if (input.kind != XRT_BACKING_ARRAY_STRING) {
+    if (input.kind == XRT_BACKING_ARRAY_RUNE && !input.copy) {
+        const uint64_t *values = input.values;
+        for (size_t i = 0; i < input.count; ++i) {
+            if (!xr_text_rune_is_scalar(values[i])) return XRT_MANAGED_ARGUMENT;
+            uint32_t rune = (uint32_t)values[i];
+            memcpy(array->elements + i * stride, &rune, sizeof(rune));
+        }
+    } else if (input.kind != XRT_BACKING_ARRAY_STRING) {
         const void *bytes = input.copy ? input.copy->elements : input.values;
         if (input.kind == XRT_BACKING_ARRAY_BOOL)
             for (size_t i = 0; i < input.count; ++i)
@@ -120,6 +128,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_with_capacity_create(XrtManagedFra
     case XRT_BACKING_ARRAY_U64: return xrt_array_backing_u64_create(frame, slot, types, NULL, 0, rows);
     case XRT_BACKING_ARRAY_F64: return xrt_array_backing_f64_create(frame, slot, types, NULL, 0, rows);
     case XRT_BACKING_ARRAY_BOOL: return xrt_array_backing_bool_create(frame, slot, types, NULL, 0, rows);
+    case XRT_BACKING_ARRAY_RUNE: return xrt_array_backing_rune_create(frame, slot, types, NULL, 0, rows);
     default: return XRT_MANAGED_ARGUMENT;
     }
 }
@@ -142,6 +151,11 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_f64_create(XrtManagedFrame *frame,
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_bool_create(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types, const uint8_t *values, size_t count, size_t capacity) {
     return array_create(frame, slot, types, (ArrayInput){XRT_BACKING_ARRAY_BOOL, values, NULL, count, capacity});
+}
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_rune_create(XrtManagedFrame *frame, size_t slot,
+    const XrtBackingTypes *types, const uint64_t *values, size_t count, size_t capacity) {
+    if (count > SIZE_MAX / sizeof(*values)) return XRT_MANAGED_OVERFLOW;
+    return array_create(frame, slot, types, (ArrayInput){XRT_BACKING_ARRAY_RUNE, values, NULL, count, capacity});
 }
 
 /* These callbacks identify the Array producer, even when another physical
@@ -591,7 +605,8 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_json_edit_pinned(XrtPlace binding,
 
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_copy_create(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types, XrtBackingArrayKind kind, const XrtArrayBacking *source, size_t capacity) {
-    if (!source || source->length > source->capacity) return XRT_MANAGED_ARGUMENT;
+    if (!source || (kind == XRT_BACKING_ARRAY_RUNE && !xrt_backing_array_matches(&source->managed, kind)) ||
+        source->length > source->capacity) return XRT_MANAGED_ARGUMENT;
     return array_create(frame, slot, types, (ArrayInput){kind, NULL, source, source->length, capacity});
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_append_bytes_create(XrtManagedFrame *frame, size_t slot,
@@ -643,8 +658,23 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_reserve_create(XrtManagedFrame *fr
     if (requested <= current) return xrt_backing_slot_copy(frame,slot,source);
     return xrt_array_backing_copy_create(frame,slot,types,kind,(const XrtArrayBacking *)source,capacity);
 }
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_rune_at(const XrtArrayBacking *array,
+    size_t index, uint64_t *output) {
+    if (!array || !output || !xrt_backing_array_matches(&array->managed, XRT_BACKING_ARRAY_RUNE) ||
+        array->length > array->capacity) return XRT_MANAGED_ARGUMENT;
+    if (index >= array->length) return XRT_MANAGED_BOUNDS;
+    uint32_t rune;
+    memcpy(&rune, array->elements + index * sizeof(rune), sizeof(rune));
+    if (!xr_text_rune_is_scalar(rune)) return XRT_MANAGED_ARGUMENT;
+    *output = rune;
+    return XRT_MANAGED_OK;
+}
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_read_bits(const XrtArrayBacking *array,
     XrtBackingArrayKind kind, size_t index, uint64_t *output) {
+    if (kind == XRT_BACKING_ARRAY_RUNE) {
+        XrtManagedStatus status = xrt_array_backing_rune_at(array, index, output);
+        return status == XRT_MANAGED_BOUNDS ? XRT_MANAGED_ARGUMENT : status;
+    }
     size_t stride = xrt_backing_array_stride(kind);
     if (!array || !output || !stride || kind == XRT_BACKING_ARRAY_STRING ||
         array->length > array->capacity || index >= array->length) return XRT_MANAGED_ARGUMENT;
