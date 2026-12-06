@@ -176,13 +176,20 @@ XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *owner, XrtBilli
     return native_values_prepare(owner, output, NULL);
 }
 
+XR_FUNCDEF XrtManagedStatus xrt_native_values_prepare_in_domain(XrtValueRoot *owner,
+    const XrtBillingOwner *domain_owner) {
+    if (!xrt_value_root_empty(owner) || !xrt_billing_tracks_live_values(domain_owner))
+        return XRT_MANAGED_ARGUMENT;
+    XrtBillingOwner *billing = NULL;
+    return native_values_prepare(owner, &billing, domain_owner);
+}
+
 XR_FUNC XrtManagedStatus xrt_native_values_prepare_child(XrtValueRoot *child, const XrtValueRoot *parent) {
     if (!xrt_value_root_empty(child) || !native_values_accepts_work(parent) || child == parent)
         return XRT_MANAGED_ARGUMENT;
     const XrtBillingOwner *monitoring_parent = parent->managed ? parent->managed->billing : NULL;
     if (!xrt_billing_tracks_live_values(monitoring_parent)) return XRT_MANAGED_OK;
-    XrtBillingOwner *billing = NULL;
-    return native_values_prepare(child, &billing, monitoring_parent);
+    return xrt_native_values_prepare_in_domain(child, monitoring_parent);
 }
 
 XRAY_API int64_t xrt_runtime_finalizer_count(uint32_t source_id) {

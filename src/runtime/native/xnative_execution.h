@@ -214,7 +214,9 @@ typedef XrtExecutionStatus (*XrtTestSessionStep)(void *, XrtModuleLayout *, XrtM
  * retirement. Each step owns a fresh execution scope. An initialization
  * failure makes every subsequent run invalid without reentering the guest. */
 XR_FUNC XrtManagedStatus xrt_test_session_create(const XrtModuleLayoutSpec *, XrtManagedLease,
-    XrtTestSession **);
+    bool track_live_values, XrtTestSession **);
+/* The State's billing owner anchors an enabled domain through every action. */
+XR_FUNC const XrtBillingOwner *xrt_test_session_monitoring_billing(const XrtTestSession *);
 XR_FUNC XrtExecutionStatus xrt_test_session_run(XrtTestSession *, XrtTestSessionStep, void *);
 XR_FUNC bool xrt_test_session_active(const XrtTestSession *);
 /* Failed close keeps the owner live for a close-only retry. */
