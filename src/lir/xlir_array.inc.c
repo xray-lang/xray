@@ -513,7 +513,14 @@ XR_FUNC XrLirStatus xr_lir_array_intrinsic_view(const XrLirModule *m, uint32_t i
 XR_FUNC XrLirType xr_lir_internal_array_result(const XrLirModule *m,
     const XrLirFunctionData *f, const XrLirInstructionView *v) {
     if (!xr_lir_internal_array_type(v->type)) return XR_LIR_TYPE_INVALID;
-    if (v->op == XR_LIR_PARALLEL_MAP || v->op == XR_LIR_PARALLEL_PLAN_MAP) return XR_LIR_I64;
+    if (v->op == XR_LIR_PARALLEL_PLAN_MAP) return XR_LIR_I64;
+    if (v->op == XR_LIR_PARALLEL_MAP) {
+        XrLirCallableType mapper;
+        if (v->operand_count != 4 || !v->operands[3] || v->operands[3] > f->value_count ||
+            xr_lir_callable_type_view(m, f->values[v->operands[3] - 1].type, &mapper) != XR_LIR_OK)
+            return XR_LIR_TYPE_INVALID;
+        return mapper.result;
+    }
     const XrLirValueData *input = v->operand_count && v->operands[0] && v->operands[0] <= f->value_count ?
         &f->values[v->operands[0] - 1] : NULL;
     if (input && v->op == XR_LIR_NULLABLE_UNWRAP && v->type == XR_LIR_ARRAY)

@@ -903,6 +903,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_PARALLEL_PLAN_RANGE: case XR_LIR_PARALLEL_PLAN_LIMIT: case XR_LIR_PARALLEL_PLAN_REDUCE:
         case XR_LIR_PARALLEL_PLAN_MAP: case XR_LIR_PARALLEL_PLAN_MAP_INTO:
             c->runtime = c->tasks = true;
+            c->arrays |= v->op == XR_LIR_PARALLEL_MAP;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_OVERFLOW, "parallel source map overflow");
                 else ++c->location_count;
@@ -2049,11 +2050,23 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         bool map = v->op == XR_LIR_PARALLEL_MAP || plan_map;
         bool plan_reduce = v->op == XR_LIR_PARALLEL_PLAN_REDUCE;
         bool plan = v->op == XR_LIR_PARALLEL_PLAN_RANGE || plan_reduce || plan_map || plan_into;
+        const char *mapper_member = NULL;
         if (map) {
             c_values_ensure(c, source);
-            c_format(c, "    %s(xrl_frame, %zu, ",
-                plan_map ? "xrt_native_parallel_plan_map_i64" : "xrt_native_parallel_map_i64",
-                c->homes->values[v->result].temporary_first_owner);
+            size_t pending = c->homes->values[v->result].temporary_first_owner;
+            if (plan_map) c_format(c, "    xrt_native_parallel_plan_map_i64(xrl_frame, %zu, ", pending);
+            else {
+                XrLirArrayShape shape;
+                if (xr_lir_array_shape_view(c->request->module,
+                    (XrLirValue){c->request->module, c->function.id, v->result}, &shape) != XR_LIR_OK ||
+                    !xr_lir_array_holdable(shape.element)) {
+                    c_error(c, XR_LIR_C_INVALID_LIR, "parallel map lost its exact scalar result Array");
+                    return;
+                }
+                mapper_member = c_array_member(shape.element);
+                c_format(c, "    xrt_native_parallel_map_scalar(xrl_frame, %zu, %s, ",
+                    pending, c_array_kind(shape.element));
+            }
         } else if (into) {
             const XrLirHomeWorkspace *workspace = c_array_workspace(c);
             if (!workspace) return;
@@ -2084,9 +2097,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         uint32_t callbacks_end = v->operand_count - (into ? 1u : 0u);
         for (uint32_t p = first; p < callbacks_end; ++p) {
             uint32_t callback = v->operands[p];
+            if (mapper_member) c_format(c, "(XrtNativeScalarMapper){.%s = ", mapper_member);
             c_text(c, "((const XrlFnEntry *)");
             c_value(c, callback);
-            c_format(c, ".entry)->s%" PRIu32 ", ", c_value_type(c, callback));
+            c_format(c, ".entry)->s%" PRIu32 "%s, ", c_value_type(c, callback), mapper_member ? "}" : "");
             c_value(c, callback);
             c_text(c, ".environment, ");
         }

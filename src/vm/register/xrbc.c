@@ -1437,6 +1437,7 @@ typedef struct RbcParallelRange {
     uint64_t *captures;
     RbcFunctionCall owned;
     uint32_t target, source;
+    XrPodScalar result;
     int64_t start;
 } RbcParallelRange;
 
@@ -1507,6 +1508,13 @@ static XrRbcExecution *rbc_parallel_prepare(const RbcParallelRange *call, uint32
 
 static void rbc_parallel_dispatch(void *context) {
     RbcParallelWork *work = context;
+    if (work->output && work->range->result == XR_POD_U8) {
+        for (uint64_t offset = work->begin; offset < work->end; ++offset) {
+            int64_t item = work->range->start + (int64_t)offset;
+            work->output[offset] = (uint8_t)rbc_parallel_invoke(work->execution, work->range, &item, 1);
+        }
+        return;
+    }
     for (uint64_t offset = work->begin; offset < work->end; ++offset) {
         int64_t item = work->range->start + (int64_t)offset;
         int64_t value = rbc_parallel_invoke(work->execution, work->range, &item, 1);
@@ -1572,7 +1580,7 @@ static XrtManagedStatus rbc_parallel_arguments(const XrRbcModule *module, const 
 }
 
 static XrtManagedStatus rbc_parallel_receive(const XrRbcModule *module, XrRbcStack *stack,
-    RbcValueActivation *activation, uint32_t value, uint32_t arity, bool scalar,
+    RbcValueActivation *activation, uint32_t value, uint32_t arity, XrPodScalar result,
     int64_t start, uint32_t source, RbcParallelRange *output) {
     XrtFunction binding = {0};
     RbcFunctionCall call = {0};
@@ -1584,7 +1592,8 @@ static XrtManagedStatus rbc_parallel_receive(const XrRbcModule *module, XrRbcSta
     if (call.entry->kind != XR_RBC_CALLABLE_ENTRY_CODE || !owner) return XRT_MANAGED_ARGUMENT;
     uint32_t target = call.entry->physical_function;
     const XrRbcFunction *function = &module->functions[target];
-    if (function->unit_result == scalar || !rbc_parallel_signature(module, function->callable, arity, scalar) ||
+    if (function->unit_result != (result == XR_POD_UNIT) ||
+        !rbc_parallel_signature(module, function->callable, arity, result) ||
         function->parameter_count != function->capture_count + arity + function->state_capture)
         return XRT_MANAGED_ARGUMENT;
 
@@ -1606,7 +1615,7 @@ static XrtManagedStatus rbc_parallel_receive(const XrRbcModule *module, XrRbcSta
         *output = (RbcParallelRange){
             .module=module, .owner=owner, .layout=state ? owner->layout : NULL, .state=state,
             .locations=owner->pending->locations, .captures=storage, .owned=owned ? call : (RbcFunctionCall){0},
-            .target=target, .source=source, .start=start
+            .target=target, .source=source, .start=start, .result=result
         };
     } else if (storage) xrt_native_task_frame_free(storage);
     return status;
@@ -1640,7 +1649,10 @@ static XrtManagedStatus rbc_parallel_range(const XrRbcModule *module, XrRbcStack
     if (!scheduler) return XRT_MANAGED_ARGUMENT;
 
     RbcParallelRange range;
-    status = rbc_parallel_receive(module, stack, activation, args[3], 1, result != 0, start, source, &range);
+    XrtBackingArrayKind kind = result ?
+        xrt_backing_array_kind_from_value(rbc_value_kind(module, activation->code, result)) : XRT_BACKING_ARRAY_COUNT;
+    XrPodScalar scalar = result ? rbc_parallel_map_result(kind) : XR_POD_UNIT;
+    status = rbc_parallel_receive(module, stack, activation, args[3], 1, scalar, start, source, &range);
     if (status != XRT_MANAGED_OK) return status;
     XrtExecutionFailure failure = {0};
     if (result) {
@@ -1648,8 +1660,8 @@ static XrtManagedStatus rbc_parallel_range(const XrRbcModule *module, XrRbcStack
         const XrtBackingTypes *types = NULL;
         status = xrt_native_values_backings(xrt_value_root_current(source), &types);
         if (status == XRT_MANAGED_OK)
-            status = xrt_parallel_map_i64(activation->frame, home->temporary_first_owner, types,
-                start, count, workers, rbc_parallel_map_lane, &range, &failure);
+            status = xrt_parallel_map_scalar(activation->frame, home->temporary_first_owner, types,
+                kind, start, count, workers, rbc_parallel_map_lane, &range, &failure);
     } else {
         status = xrt_sched_batch(scheduler, (uint64_t)count, 128, workers, rbc_parallel_lane, &range, &failure);
     }
@@ -1674,10 +1686,10 @@ static XrtManagedStatus rbc_parallel_map_into(const XrRbcModule *module, XrRbcSt
     int64_t start = bounds[0], count = bounds[1], workers = bounds[2];
     RbcParallelRange range = {0};
     if (count) {
-        status = rbc_parallel_receive(module, stack, activation, args[3], 1, true, start, source, &range);
+        status = rbc_parallel_receive(module, stack, activation, args[3], 1, XR_POD_I64, start, source, &range);
         if (status != XRT_MANAGED_OK) return status;
     }
-    const XrtParallelI64MapRequest request = {
+    const XrtParallelMapRequest request = {
         .start=start, .count=count, .workers=workers, .callback=rbc_parallel_map_lane, .context=&range
     };
     const XrLirHomeWorkspace *staging = &activation->code->homes->workspaces[workspace];
@@ -1760,7 +1772,7 @@ static XrtManagedStatus rbc_parallel_plan_range(const XrRbcModule *module, XrRbc
 
     RbcParallelRange range = {0};
     if (dispatch.count) {
-        status = rbc_parallel_receive(module, stack, activation, args[4], 2, false, start, source, &range);
+        status = rbc_parallel_receive(module, stack, activation, args[4], 2, XR_POD_UNIT, start, source, &range);
         if (status != XRT_MANAGED_OK) return status;
     }
     dispatch.callback = rbc_parallel_plan_lane;
@@ -1793,7 +1805,7 @@ static XrtManagedStatus rbc_parallel_plan_map(const XrRbcModule *module, XrRbcSt
     }
     RbcParallelRange range = {0};
     if (dispatch.count) {
-        status = rbc_parallel_receive(module, stack, activation, args[4], 2, true, start, source, &range);
+        status = rbc_parallel_receive(module, stack, activation, args[4], 2, XR_POD_I64, start, source, &range);
         if (status != XRT_MANAGED_OK) return status;
     }
     XrtExecutionFailure failure = {0};
@@ -1888,9 +1900,9 @@ static XrtManagedStatus rbc_parallel_reduce_receive(const XrRbcModule *module, X
     RbcValueActivation *activation, const uint32_t callbacks[2], int64_t start, uint32_t source,
     RbcParallelReduce *reduce) {
     XrtManagedStatus status = rbc_parallel_receive(module, stack, activation, callbacks[0],
-        reduce->body_arity, true, start, source, &reduce->body);
+        reduce->body_arity, XR_POD_I64, start, source, &reduce->body);
     if (status == XRT_MANAGED_OK)
-        status = rbc_parallel_receive(module, stack, activation, callbacks[1], 2, true, start, source, &reduce->combine);
+        status = rbc_parallel_receive(module, stack, activation, callbacks[1], 2, XR_POD_I64, start, source, &reduce->combine);
     if (status == XRT_MANAGED_OK && reduce->body.state != reduce->combine.state) return XRT_MANAGED_ARGUMENT;
     return status;
 }

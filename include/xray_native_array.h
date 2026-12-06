@@ -30,6 +30,17 @@ static inline XrtValueKind xrt_backing_array_value_kind(XrtBackingArrayKind kind
     if (kind == XRT_BACKING_ARRAY_F64) return XRT_VALUE_ARRAY_F64;
     return (unsigned)kind < XRT_BACKING_ARRAY_COUNT ? (XrtValueKind)(XRT_VALUE_ARRAY_I64 + kind) : XRT_VALUE_UNIT;
 }
+typedef union XrtNativeScalarMapper {
+    int64_t (*i64)(uintptr_t, int64_t);
+    uint8_t (*u8)(uintptr_t, int64_t);
+    uint64_t (*u64)(uintptr_t, int64_t);
+    double (*f64)(uintptr_t, int64_t);
+} XrtNativeScalarMapper;
+/* The admitted Array kind selects the exact mapper signature and tail layout.
+ * The binding stays unpublished until every lane has retired. */
+XRAY_API void xrt_native_parallel_map_scalar(XrtManagedFrame *, size_t destination,
+    XrtBackingArrayKind, int64_t start, int64_t count, int64_t workers, XrtNativeScalarMapper,
+    uintptr_t environment, uint32_t source_id);
 typedef struct XrtArrayItem {
     XrtBackingArrayKind kind;
     union { int64_t i64; XrtStringBacking *string; uint8_t u8; uint64_t u64; double f64; } value;

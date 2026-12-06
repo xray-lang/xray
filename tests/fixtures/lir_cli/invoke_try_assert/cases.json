@@ -95,6 +95,12 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n",
     "set_env": {"XRAY_WORKERS": "2"}
   },
+  "parallel_map_scalars": {
+    "exit": 0,
+    "stdout": "256\n0\n127\n128\n255\n256\n9223372036854775808\n9223372036854775936\n9223372036854776063\n512\n-128.25\n-0.75\n-0.25\n127.25\n0\n2\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
   "parallel_map_order": {
     "exit": 0,
     "stdout": "2\n1024\n0\n261121\n262144\n1046529\n",

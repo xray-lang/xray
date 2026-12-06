@@ -1234,8 +1234,9 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         uint32_t first_callback = reduce ? 5 : 4;
         for (uint32_t p = 1; p < first_callback; ++p)
             if (!rbc_value_scalar(code, function, args[p], XR_RBC_BITS)) return false;
-        return rbc_parallel_signature(module, rbc_value_signature(module, code, args[first_callback]), 2, map || reduce) &&
-            (!reduce || rbc_parallel_signature(module, rbc_value_signature(module, code, args[6]), 2, true));
+        return rbc_parallel_signature(module, rbc_value_signature(module, code, args[first_callback]), 2,
+            map || reduce ? XR_POD_I64 : XR_POD_UNIT) &&
+            (!reduce || rbc_parallel_signature(module, rbc_value_signature(module, code, args[6]), 2, XR_POD_I64));
     }
     case XR_RBC_VALUE_PARALLEL_MAP_INTO: case XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO: {
         bool plan = a.operation == XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO;
@@ -1262,7 +1263,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         if (!rbc_value_binding_forwarding_event_plain(&plain)) return false;
         for (uint32_t p = plan ? 1u : 0u; p < callback; ++p)
             if (!rbc_value_scalar(code, function, args[p], XR_RBC_BITS)) return false;
-        return rbc_parallel_signature(module, rbc_value_signature(module, code, args[callback]), plan ? 2 : 1, true);
+        return rbc_parallel_signature(module, rbc_value_signature(module, code, args[callback]), plan ? 2 : 1, XR_POD_I64);
     }
     case XR_RBC_VALUE_PARALLEL_RANGE: case XR_RBC_VALUE_PARALLEL_MAP: case XR_RBC_VALUE_PARALLEL_REDUCE: {
         bool map = a.operation == XR_RBC_VALUE_PARALLEL_MAP;
@@ -1270,14 +1271,16 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         uint32_t words = reduce ? 4 : 3;
         if (!owned || a.source || a.other || a.index || a.window || a.count != (reduce ? 6 : 4) ||
             a.first > code->argument_count || a.count > code->argument_count - a.first || !code->arguments) return false;
-        if (map ? !rbc_value_array(module, code, a.result, true) ||
-                rbc_value_kind(module, code, a.result) != XRT_VALUE_ARRAY_I64 :
+        if (map ? !rbc_value_array(module, code, a.result, true) :
             reduce ? !rbc_value_scalar(code, function, a.result, XR_RBC_BITS) : a.result) return false;
+        XrPodScalar result = map ? rbc_parallel_map_result(
+            xrt_backing_array_kind_from_value(rbc_value_kind(module, code, a.result))) :
+            reduce ? XR_POD_I64 : XR_POD_UNIT;
         const uint32_t *args = code->arguments + a.first;
         for (uint32_t p = 0; p < words; ++p)
             if (!rbc_value_scalar(code, function, args[p], XR_RBC_BITS)) return false;
-        return rbc_parallel_signature(module, rbc_value_signature(module, code, args[words]), 1, map || reduce) &&
-            (!reduce || rbc_parallel_signature(module, rbc_value_signature(module, code, args[5]), 2, true));
+        return rbc_parallel_signature(module, rbc_value_signature(module, code, args[words]), 1, result) &&
+            (!reduce || rbc_parallel_signature(module, rbc_value_signature(module, code, args[5]), 2, XR_POD_I64));
     }
     case XR_RBC_VALUE_ARRAY_HOLD: case XR_RBC_VALUE_ARRAY_UNHOLD: case XR_RBC_VALUE_ARRAY_HELD_WRITE:
         return rbc_value_held_access_valid(module,code,function,a);

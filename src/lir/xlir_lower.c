@@ -5864,7 +5864,7 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
     if (xir_parallel_declaration(c->source, index, parallel_range, sizeof(parallel_range) - 1, false))
         return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_RANGE);
     if (xir_parallel_declaration(c->source, index, parallel_map, sizeof(parallel_map) - 1, false)) {
-        if (lower_array_element(c, c->source->functions[index].result) != XR_LIR_I64)
+        if (!xr_lir_array_holdable(lower_array_element(c, c->source->functions[index].result)))
             return lower_unsupported(c, "parallel.map result element type");
         return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_MAP);
     }

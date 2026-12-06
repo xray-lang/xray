@@ -133,7 +133,8 @@ static int64_t map_range_index(uintptr_t environment, int64_t index) {
 
 static void exercise_map(void *context) {
     MapProbe *probe = context;
-    xrt_native_parallel_map_i64(probe->frame, 0, -512, 1024, 2, map_range_index, (uintptr_t)probe, 1);
+    xrt_native_parallel_map_scalar(probe->frame, 0, XRT_BACKING_ARRAY_I64, -512, 1024, 2,
+        (XrtNativeScalarMapper){.i64=map_range_index}, (uintptr_t)probe, 1);
 }
 
 static void invalid_map_lane(void *context, uint32_t lane, int64_t start,
@@ -162,10 +163,12 @@ static void parallel_map(void *context) {
     XrtManagedHeader *owner = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && !owner);
 
-    CHECK(xrt_parallel_map_i64(frame, 0, types, INT64_MAX, 2, 2, invalid_map_lane, NULL,
+    CHECK(xrt_parallel_map_scalar(frame, 0, types, XRT_BACKING_ARRAY_I64, INT64_MAX, 2, 2, invalid_map_lane, NULL,
         &failure) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_parallel_map_i64(frame, 0, types, 0, INT64_MAX, 2, invalid_map_lane, NULL,
+    CHECK(xrt_parallel_map_scalar(frame, 0, types, XRT_BACKING_ARRAY_I64, 0, INT64_MAX, 2, invalid_map_lane, NULL,
         &failure) == XRT_MANAGED_OVERFLOW);
+    CHECK(xrt_parallel_map_scalar(frame, 0, types, XRT_BACKING_ARRAY_STRING, 0, 1, 2, invalid_map_lane, NULL,
+        &failure) == XRT_MANAGED_ARGUMENT);
 
     atomic_store(&probe.arrived, 0);
     probe.fail = false;
@@ -179,11 +182,12 @@ static void parallel_map(void *context) {
         memcpy(&item, array->elements + i * sizeof(item), sizeof(item));
         CHECK(item == ((int64_t)i - 512) * 3 + 7);
     }
-    CHECK(xrt_parallel_map_i64(frame, 0, types, 0, 0, 2, invalid_map_lane, NULL,
+    CHECK(xrt_parallel_map_scalar(frame, 0, types, XRT_BACKING_ARRAY_I64, 0, 0, 2, invalid_map_lane, NULL,
         &failure) == XRT_MANAGED_ARGUMENT);
     CHECK(xrt_managed_slot_drop(frame, 0) == XRT_MANAGED_OK);
 
-    xrt_native_parallel_map_i64(frame, 0, 0, 0, 2, map_range_index, (uintptr_t)&probe, 1);
+    xrt_native_parallel_map_scalar(frame, 0, XRT_BACKING_ARRAY_I64, 0, 0, 2,
+        (XrtNativeScalarMapper){.i64=map_range_index}, (uintptr_t)&probe, 1);
     owner = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && owner &&
         !((const XrtArrayBacking *)owner)->length);
@@ -342,7 +346,7 @@ static int64_t map_into_at(const XrtArrayBacking *array, size_t index) {
 
 static void test_map_into_unique(XrtManagedFrame *frame, const XrtBackingTypes *types,
     XrtBillingOwner *billing, const XrtPlace *binding, MapIntoProbe *probe) {
-    XrtParallelI64MapRequest request = {40, 1024, 2, map_into_lane, probe};
+    XrtParallelMapRequest request = {40, 1024, 2, map_into_lane, probe};
     XrtExecutionFailure failure = {0};
     const XrtArrayBacking *original = probe->array;
     probe->expected_output = original->elements + original->length * sizeof(int64_t);
@@ -385,7 +389,7 @@ static void test_map_into_unique(XrtManagedFrame *frame, const XrtBackingTypes *
 
 static void test_map_into_shared(XrtManagedFrame *frame, const XrtBackingTypes *types,
     XrtBillingOwner *billing, const XrtPlace *binding, MapIntoProbe *probe) {
-    XrtParallelI64MapRequest request = {90, 1024, 2, map_into_lane, probe};
+    XrtParallelMapRequest request = {90, 1024, 2, map_into_lane, probe};
     XrtExecutionFailure failure = {0};
     const XrtArrayBacking *original = probe->array;
     CHECK(xrt_backing_slot_copy(frame, 2, &original->managed) == XRT_MANAGED_OK);
@@ -452,7 +456,7 @@ static void parallel_map_into(void *context) {
     probe.array = before_alias;
     probe.original_length = 1;
     probe.retain_alias = true;
-    const XrtParallelI64MapRequest request = {9, 1024, 2, map_into_lane, &probe};
+    const XrtParallelMapRequest request = {9, 1024, 2, map_into_lane, &probe};
     XrtExecutionFailure failure = {0};
     CHECK(xrt_parallel_map_into_i64(&binding, frame, 1, types, &request, &failure) == XRT_MANAGED_OK);
     CHECK(!failure.kind && map_into_slot(frame, 0) != before_alias);

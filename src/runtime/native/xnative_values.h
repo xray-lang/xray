@@ -46,27 +46,27 @@ struct XrtExecutionFailure;
 struct XrtPlanI64Dispatch;
 /* Each lane writes [begin, end) in the unpublished tail. Only the caller
  * may publish it after the batch joins. */
-typedef void (*XrtParallelI64MapLane)(void *context, uint32_t lane, int64_t start,
+typedef void (*XrtParallelMapLane)(void *context, uint32_t lane, int64_t start,
     uint64_t begin, uint64_t end, unsigned char *output);
-XR_FUNC XrtManagedStatus xrt_parallel_map_i64(XrtManagedFrame *, size_t, const XrtBackingTypes *,
-    int64_t start, int64_t count, int64_t workers, XrtParallelI64MapLane, void *context,
+XR_FUNC XrtManagedStatus xrt_parallel_map_scalar(XrtManagedFrame *, size_t, const XrtBackingTypes *,
+    XrtBackingArrayKind, int64_t start, int64_t count, int64_t workers, XrtParallelMapLane, void *context,
     struct XrtExecutionFailure *empty_failure);
 typedef void (*XrtParallelI64PlanMapLane)(void *context, uint32_t lane, int64_t state,
     int64_t start, uint64_t begin, uint64_t end, unsigned char *output);
 XR_FUNC XrtManagedStatus xrt_parallel_plan_map_i64(XrtManagedFrame *, size_t, const XrtBackingTypes *,
     const struct XrtPlanI64Dispatch *, int64_t start, XrtParallelI64PlanMapLane, void *context,
     struct XrtExecutionFailure *empty_failure);
-typedef struct XrtParallelI64MapRequest {
+typedef struct XrtParallelMapRequest {
     int64_t start, count, workers;
-    XrtParallelI64MapLane callback;
+    XrtParallelMapLane callback;
     void *context;
-} XrtParallelI64MapRequest;
+} XrtParallelMapRequest;
 struct XrtPlace;
 /* The caller reserves output and its scratch before dispatch. Each lane
  * writes only its interval of unpublished scalar storage. On a failure,
  * both the old initialized prefix and the binding remain unchanged. */
 XR_FUNC XrtManagedStatus xrt_parallel_map_into_i64(const struct XrtPlace *, XrtManagedFrame *,
-    size_t temporary, const XrtBackingTypes *, const XrtParallelI64MapRequest *,
+    size_t temporary, const XrtBackingTypes *, const XrtParallelMapRequest *,
     struct XrtExecutionFailure *empty_failure);
 XR_FUNC XrtManagedStatus xrt_parallel_plan_map_into_i64(const struct XrtPlace *, XrtManagedFrame *,
     size_t temporary, const XrtBackingTypes *, const struct XrtPlanI64Dispatch *, int64_t start,

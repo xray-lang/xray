@@ -1127,7 +1127,9 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         uint32_t first = reduce ? 4 : 3;
         for (uint32_t p = 0; p < first; ++p)
             if (f->values[v->operands[p] - 1].type != XR_LIR_I64) goto invalid;
-        XrLirType callback_result = v->op == XR_LIR_PARALLEL_RANGE ? XR_LIR_UNIT : XR_LIR_I64;
+        XrLirType callback_result = map ? xr_lir_internal_array_result(m, f, v) :
+            reduce || into ? XR_LIR_I64 : XR_LIR_UNIT;
+        if (map && !xr_lir_array_holdable(callback_result)) goto invalid;
         if (into) {
             const XrLirValueData *output = &f->values[v->operands[4] - 1];
             if (output->type != XR_LIR_ARRAY_REF || output->array_element != XR_LIR_I64) goto invalid;

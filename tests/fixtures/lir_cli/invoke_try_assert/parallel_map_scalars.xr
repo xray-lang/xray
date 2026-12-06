@@ -1,0 +1,47 @@
+import parallel
+
+const arrived = Atomic<i64>(0)
+
+nosuspend fn byteAt(index: i64) -> u8 {
+    return index as u8
+}
+
+nosuspend fn wordAt(index: i64) -> u64 {
+    const high: u64 = 9223372036854775808
+    return high + (index as u64)
+}
+
+nosuspend fn fractionAt(index: i64) -> f64 {
+    if (index == -256 || index == 0) {
+        arrived.add(1, Ordering.Relaxed)
+        while (arrived.load(Ordering.Relaxed) < 2) {}
+    }
+    return (index as f64) * 0.5 - 0.25
+}
+
+fn exercise() {
+    const options = parallel.Options(2)
+    const bytes = try! parallel.map(0..256, byteAt, options)
+    print(len(bytes))
+    print(bytes[0])
+    print(bytes[127])
+    print(bytes[128])
+    print(bytes[255])
+
+    const words = try! parallel.map(0..256, wordAt, options)
+    print(len(words))
+    print(words[0])
+    print(words[128])
+    print(words[255])
+
+    const fractions = try! parallel.map(-256..256, fractionAt, options)
+    print(len(fractions))
+    print(fractions[0])
+    print(fractions[255])
+    print(fractions[256])
+    print(fractions[511])
+    print(len(try! parallel.map(0..0, fractionAt, options)))
+    print(arrived.load(Ordering.Relaxed))
+}
+
+exercise()
