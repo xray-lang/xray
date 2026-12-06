@@ -402,9 +402,9 @@ def run_json_public_controls(args, work):
         "parse-rest-class-private-init": (b'@derive(JSON)\nclass R { x: i64; private init(x: i64) { this.x = x } }\n'
                                            b'const value = JSON.parseWithRest<R>("{\\"x\\":3}")\n',
                                            b"JSON class decoding requires an accessible public explicit constructor"),
-        "parse-class-ordinary-generic-call": (b'import {jsonParseScalarDocument} from "std/json/scalar-document-decoding"\n'
+        "parse-class-ordinary-generic-call": (b'fn ordinary<T: JSON.Decodable>(value: T) -> T { return value }\n'
                                                b'@derive(JSON)\nclass R { x: i64; init(x: i64) { this.x = x } }\n'
-                                               b'const value = try! jsonParseScalarDocument<R>("{\\"x\\":3}")\n',
+                                               b'const value = ordinary<R>(R(3))\n',
                                                b"type argument does not prove the declared constraint"),
         "encode-absent-private-field": (b'struct R { private x: i64 }\n'
                                          b'const value: R? = null\n'
