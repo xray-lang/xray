@@ -1,0 +1,25 @@
+import time
+
+final class Reader {
+    private const _value: i64
+
+    init(value: i64) { this._value = value }
+
+    inner(wait: i64, present: i64) -> i64? {
+        if (wait != 0) { time.sleep(1) }
+        if (present != 0) { return this._value }
+        return null
+    }
+
+    read(wait: i64, present: i64) -> i64? {
+        var result = this.inner(wait, present)
+        if (result == null) { return null }
+        return result
+    }
+}
+
+const reader = Reader(-9)
+print(reader.read(0, 1))
+print(reader.read(1, 0))
+print(reader.read(1, 1))
+print(reader.read(0, 0))

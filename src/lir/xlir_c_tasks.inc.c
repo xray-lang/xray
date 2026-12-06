@@ -133,7 +133,7 @@ static bool c_step_invoke(const LirC *c, uint32_t caller, const XrLirInstruction
 }
 
 static bool c_step_class_receiver(const LirC *, uint32_t function);
-static void c_direct_step_tuple_pending_paths(LirC *);
+static void c_direct_step_result_pending_paths(LirC *);
 static bool c_direct_step_tuple(const XrLirModule *module, XrLirType type) {
     XrLirTypeView shape;
     const XrLirRecordField *fields;
@@ -143,14 +143,17 @@ static bool c_direct_step_tuple(const XrLirModule *module, XrLirType type) {
         xr_lir_aggregate_fields(module, type, &fields, &count) == XR_LIR_OK && count == 2 &&
         xr_lir_internal_optional_i64_field(module, fields[0].type) && fields[1].type == XR_LIR_I1;
 }
-static bool c_direct_step_tuple_method(const LirC *c, uint32_t function) {
+/* These owner-free results go to the ordinary direct caller. Spawned workers
+ * and stored callables still use their own step result ABI. */
+static bool c_direct_step_result_method(const LirC *c, uint32_t function) {
     const XrLirModule *module = c->request->module;
     const XrLirFunctionData *f = &module->functions[function - 1];
     return (c->seen[function - 1] & LIR_C_TASK_BODY) && !f->error && !f->initializer_module &&
-        !f->scope_count && !f->generator && c_step_class_receiver(c, function) && c_direct_step_tuple(module, f->result);
+        !f->scope_count && !f->generator && c_step_class_receiver(c, function) &&
+        (xr_lir_internal_optional_i64_field(module, f->result) || c_direct_step_tuple(module, f->result));
 }
-static bool c_direct_step_tuple_call(const LirC *c, const XrLirInstructionView *v) {
-    return v->op == XR_LIR_CALL && v->callee && c_direct_step_tuple_method(c, v->callee);
+static bool c_direct_step_result_call(const LirC *c, const XrLirInstructionView *v) {
+    return v->op == XR_LIR_CALL && v->callee && c_direct_step_result_method(c, v->callee);
 }
 
 /* Root adapters may drive an unfinished step. A synchronous helper with a
@@ -209,17 +212,17 @@ static void c_task_calls(LirC *c) {
                         c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires ordinary direct step transport");
                         return;
                     }
-                    if (c_direct_step_tuple_call(c, v)) {
+                    if (c_direct_step_result_call(c, v)) {
                         if (block->cleanup && block->cleanup->frontier) {
-                            c_error(c, XR_LIR_C_UNSUPPORTED, "direct tuple call with a live cleanup before caller-frame allocation");
+                            c_error(c, XR_LIR_C_UNSUPPORTED, "direct result call with a live cleanup before caller-frame allocation");
                             return;
                         }
-                        c->seen[v->callee - 1] |= LIR_C_DIRECT_TUPLE_TARGET;
-                        c->direct_step_tuples = true;
+                        c->seen[v->callee - 1] |= LIR_C_DIRECT_RESULT_TARGET;
+                        c->direct_step_results = true;
                     }
                     if (root_driver || (id == c->request->entry.id && !(c->seen[id - 1] & LIR_C_TASK_BODY))) continue;
                     if (!c_task_step(c, id)) {
-                        bool forward = v->op == XR_LIR_CALL && !c_direct_step_tuple_call(c, v) &&
+                        bool forward = v->op == XR_LIR_CALL && !c_direct_step_result_call(c, v) &&
                             !f->parameter_count && f->block_count == 1 &&
                             block->instruction_count == 2 && c_task_tail_call(block, i);
                         c->seen[id - 1] |= forward ? LIR_C_TASK_FORWARD : LIR_C_TASK_BODY;
@@ -230,7 +233,7 @@ static void c_task_calls(LirC *c) {
             }
         }
     } while (changed && c->status == XR_LIR_C_OK);
-    if (c->direct_step_tuples) c_direct_step_tuple_pending_paths(c);
+    if (c->direct_step_results) c_direct_step_result_pending_paths(c);
     if (c->status != XR_LIR_C_OK) return;
     /* Call locations depend on the transitive step convention, which is
      * known only after visiting the entire selected call graph. */
@@ -282,7 +285,7 @@ static bool c_task_boundary(const LirC *c, const XrLirInstructionView *v) {
 /* A caller-frame allocation can fail before the child belongs to the
  * scheduler. The ordinary spill then drops its pending frame. Require all
  * possible pending members to need only frame retirement at that boundary. */
-static void c_direct_step_tuple_pending_paths(LirC *c) {
+static void c_direct_step_result_pending_paths(LirC *c) {
     const XrLirModule *module = c->request->module;
     XrLirFunction saved = c->function;
     void *storage = NULL;
@@ -291,8 +294,8 @@ static void c_direct_step_tuple_pending_paths(LirC *c) {
     uint32_t *pending = storage, count = 0;
     for (uint32_t n = 0; n < c->closure_count; ++n) {
         uint32_t id = c->closure[n];
-        if (!(c->seen[id - 1] & LIR_C_DIRECT_TUPLE_TARGET)) continue;
-        c->seen[id - 1] |= LIR_C_DIRECT_TUPLE_PENDING;
+        if (!(c->seen[id - 1] & LIR_C_DIRECT_RESULT_TARGET)) continue;
+        c->seen[id - 1] |= LIR_C_DIRECT_RESULT_PENDING;
         pending[count++] = id;
     }
     while (count && c_request_poll(c) && c->status == XR_LIR_C_OK) {
@@ -305,12 +308,12 @@ static void c_direct_step_tuple_pending_paths(LirC *c) {
                 const XrLirInstructionView *v = &block->instructions[i].view;
                 if (!c_task_boundary(c, v)) continue;
                 if ((block->cleanup && block->cleanup->frontier) || v->op == XR_LIR_CALL_INDIRECT) {
-                    c_error(c, XR_LIR_C_UNSUPPORTED, "direct tuple call can park before caller allocation with live cleanup or an indirect target");
+                    c_error(c, XR_LIR_C_UNSUPPORTED, "direct result call can park before caller allocation with live cleanup or an indirect target");
                     break;
                 }
-                if (!v->callee || !c_task_call_site(c, v) || (c->seen[v->callee - 1] & LIR_C_DIRECT_TUPLE_PENDING))
+                if (!v->callee || !c_task_call_site(c, v) || (c->seen[v->callee - 1] & LIR_C_DIRECT_RESULT_PENDING))
                     continue;
-                c->seen[v->callee - 1] |= LIR_C_DIRECT_TUPLE_PENDING;
+                c->seen[v->callee - 1] |= LIR_C_DIRECT_RESULT_PENDING;
                 pending[count++] = v->callee;
             }
         }
@@ -596,8 +599,8 @@ static bool c_task_branch_spills(LirC *c, const XrLirFunctionData *f, uint32_t s
 static void c_task_frame(LirC *c) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     c->task_parks_frame = false;
-    bool tuple_method = c_direct_step_tuple_method(c, c->function.id);
-    bool tuple_calls = false;
+    bool result_method = c_direct_step_result_method(c, c->function.id);
+    bool result_calls = false;
     c->task_parks_aggregates = false;
     c->task_owner_slots = 0;
     if (!(c->seen[c->function.id - 1] & LIR_C_TASK_BODY)) return;
@@ -612,7 +615,7 @@ static void c_task_frame(LirC *c) {
             !xr_lir_fieldless_error(c->request->module, f->error, NULL)) ||
         (f->result != XR_LIR_UNIT && f->result != XR_LIR_I64 &&
             !(f->result == XR_LIR_I1 && c_step_class_receiver(c, c->function.id)) &&
-            f->result != XR_LIR_U64 && f->result != XR_LIR_STRING && !tuple_method &&
+            f->result != XR_LIR_U64 && f->result != XR_LIR_STRING && !result_method &&
             xr_lir_class_storage(c->request->module, f->result) != XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
             !(f->result == XR_LIR_ARRAY && (f->array_result == XR_LIR_I64 || f->array_result == XR_LIR_STRING)))) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation signature");
@@ -644,7 +647,7 @@ static void c_task_frame(LirC *c) {
             if (xr_lir_task_timeout(v->op)) timeout = true;
             if (v->op == XR_LIR_TASK_TRACK && v->bits >= c->task_owner_slots)
                 c->task_owner_slots = (uint32_t)v->bits + 1;
-            tuple_calls |= c_direct_step_tuple_call(c, v);
+            result_calls |= c_direct_step_result_call(c, v);
             if (v->op == XR_LIR_CALL && c_task_call_site(c, v) &&
                 block->instructions[block->instruction_count - 1].view.op == XR_LIR_SLEEP_RAISE)
                 parks_sleep_failure = true;
@@ -677,8 +680,8 @@ static void c_task_frame(LirC *c) {
     c_text(c, "typedef struct { ");
     if (c->seen[c->function.id - 1] & LIR_C_TASK_CALLER) c_text(c, "XrtTaskCaller caller; ");
     c_text(c, "uint32_t pc;\n");
-    if (tuple_method) c_text(c, "    XrlDirectStepTuple *tuple_out;\n");
-    if (tuple_calls) c_text(c, "    XrlDirectStepTuple tuple_returned;\n");
+    if (result_method) c_text(c, "    XrlDirectStepResult *result_out;\n");
+    if (result_calls) c_text(c, "    XrlDirectStepResult step_result;\n");
     bool managed = c->homes && c->homes->owned_frame_needed;
     c->task_parks_frame = managed && (sleep || resolver || connector || timeout || managed_select ||
         (c->seen[c->function.id - 1] & (LIR_C_CHANNEL_WAIT | LIR_C_GUARDED_AWAIT)));
@@ -785,9 +788,9 @@ static void c_task_dispatch(LirC *c) {
     if (!c->task_live) return;
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     c_format(c, "    XrlTaskFrame%" PRIu32 " *frame = saved;\n", c->function.id);
-    if (c_direct_step_tuple_method(c, c->function.id))
-        c_text(c, "    XrlDirectStepTuple *xrl_tuple_out = frame ? frame->tuple_out : args ? args->tuple_out : NULL;\n"
-            "    XrlDirectStepTuple ***xrl_tuple_pending = !frame && args ? args->tuple_pending : NULL;\n");
+    if (c_direct_step_result_method(c, c->function.id))
+        c_text(c, "    XrlDirectStepResult *xrl_result_out = frame ? frame->result_out : args ? args->result_out : NULL;\n"
+            "    XrlDirectStepResult ***xrl_result_pending = !frame && args ? args->result_pending : NULL;\n");
     if (c->seen[c->function.id - 1] & LIR_C_GUARDED_SLEEP)
         c_text(c, "    XrtSleepFailure xrl_sleep_failure = {0};\n");
     if (c->seen[c->function.id - 1] & LIR_C_GUARDED_AWAIT)
@@ -1022,10 +1025,10 @@ static void c_task_save_borrowed_task(LirC *c, uint32_t id, uint32_t site) {
 
 /* A pending first call hands back the pointer slot of its real continuation.
  * The caller must bind it before making the pending step visible. */
-static void c_task_save_tuple_target(LirC *c) {
-    if (c_direct_step_tuple_method(c, c->function.id))
-        c_text(c, "        frame->tuple_out = xrl_tuple_pending ? NULL : xrl_tuple_out;\n"
-            "        if (xrl_tuple_pending) *xrl_tuple_pending = &frame->tuple_out;\n");
+static void c_task_save_result_target(LirC *c) {
+    if (c_direct_step_result_method(c, c->function.id))
+        c_text(c, "        frame->result_out = xrl_result_pending ? NULL : xrl_result_out;\n"
+            "        if (xrl_result_pending) *xrl_result_pending = &frame->result_out;\n");
 }
 
 static void c_task_save(LirC *c, uint32_t site) {
@@ -1033,7 +1036,7 @@ static void c_task_save(LirC *c, uint32_t site) {
     c_task_held_views(c, false);
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     c_format(c, "        frame->pc = %" PRIu32 ";\n", c->task_pc);
-    c_task_save_tuple_target(c);
+    c_task_save_result_target(c);
     for (uint32_t id = 1; id <= f->value_count; ++id) {
         if (!c_task_spilled(c, id, c->task_pc)) continue;
         uint32_t owners = c_task_channel_owners(c, f->values[id - 1].type);
@@ -1175,7 +1178,7 @@ static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
 static void c_task_frame_fields(LirC *c, uint32_t site, bool captures_retained) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     c_format(c, "        frame->pc = %" PRIu32 ";\n", c->task_pc);
-    c_task_save_tuple_target(c);
+    c_task_save_result_target(c);
     for (uint32_t id = 1; id <= f->value_count && c_request_poll(c); ++id) {
         if (!c_task_spilled(c, id, c->task_pc)) continue;
         if (c_task_channel_owners(c, f->values[id - 1].type)) {
