@@ -432,12 +432,6 @@ static void complete_multi_leaf_return(void) {
             XrLirHomeBytes span = callee->bytes[publication.home->first_bytes + i];
             memcpy(publication.temporary + span.offset, publication.source + span.offset, span.size);
         }
-        XrtManagedHeader *pending = NULL;
-        MANAGED(xrt_managed_slot_prepare(source, edge[0].source.slot, types.string, sizeof(XrtStringBacking) + 1, &pending));
-        CHECK(xrt_place_edge_transfer(edge, 2, &hook) == XRT_MANAGED_ARGUMENT);
-        CHECK(watch.destination->first.payload == watch.old[0] && watch.destination->second.payload == watch.old[1]);
-        CHECK(publication.published == iteration && watch.destination->score == (iteration ? 900 : -1));
-        MANAGED(xrt_managed_slot_abort(source, edge[0].source.slot));
         watch.active = true; size_t observed = watch.observed;
         xrt_billing_owner_fail_after(billing, 0);
         MANAGED(xrt_place_edge_transfer(edge, 2, &hook));

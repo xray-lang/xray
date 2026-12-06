@@ -32,9 +32,9 @@ static bool forwarding_try(FrameForwardCall call) {
 static void forwarding_rejected(Fixture *fixture, const XrtManagedFrameLocations *real, FrameForwardCall call) {
     InlineHomes *homes=real->payload, before=*homes;
     XrtManagedHeader *owners[]={homes->first,homes->second,real->slots[2].committed};
-    XrtManagedPending pending[3]; XrtManagedHeader *committed[3]; int32_t counts[3];
+    XrtManagedHeader *committed[3]; int32_t counts[3];
     for (size_t n=0;n<3;++n) {
-        pending[n]=real->slots[n].pending; committed[n]=real->slots[n].committed;
+        committed[n]=real->slots[n].committed;
         counts[n]=owners[n]?atomic_load_explicit(&owners[n]->references,memory_order_relaxed):0;
     }
     bool busy=*real->busy; size_t events=fixture->audit.count, callbacks=fixture->audit.locations_callbacks;
@@ -43,8 +43,7 @@ static void forwarding_rejected(Fixture *fixture, const XrtManagedFrameLocations
     CHECK(homes->first==before.first && homes->second==before.second &&
         homes->tag==before.tag && homes->scalar==before.scalar && *real->busy==busy);
     for (size_t n=0;n<3;++n) {
-        CHECK(real->slots[n].committed==committed[n] && real->slots[n].pending.value==pending[n].value &&
-            real->slots[n].pending.allocation_bytes==pending[n].allocation_bytes);
+        CHECK(real->slots[n].committed==committed[n]);
         CHECK(!owners[n] || atomic_load_explicit(&owners[n]->references,memory_order_relaxed)==counts[n]);
     }
     same_storage(storage,xrt_billing_owner_stats(fixture->billing));
@@ -136,12 +135,6 @@ static void managed_forwarding_refusals(void) {
     OK(xrt_managed_domain_enter(location)); CHECK(*view.busy);
     forwarding_rejected(&fixture,&view,call);
     CHECK(*view.busy); xrt_managed_domain_leave(location); CHECK(!*view.busy);
-    for (size_t n=0;n<2;++n) {
-        Payload *pending=prepare_value(&fixture,view.frame,n,93+n);
-        CHECK(view.slots[n].pending.value==&pending->header && view.slots[n].pending.allocation_bytes);
-        forwarding_rejected(&fixture,&view,call);
-        OK(xrt_managed_slot_abort(view.frame,n));
-    }
     owned=make_value(&fixture,95); OK(xrt_managed_slot_adopt(view.frame,1,&owned));
     CHECK(!owned && homes->second); forwarding_rejected(&fixture,&view,call);
     OK(xrt_managed_slot_drop(view.frame,1));

@@ -46,8 +46,7 @@ static void canonical_locations_live(void) {
     for (size_t n=0;n<view.slot_count;++n) {
         XrtManagedSlotLocation location;
         OK(xrt_managed_slot_location(view.frame,n,&location));
-        CHECK(location.pending==&view.slots[n].pending && location.busy==view.busy &&
-            !view.slots[n].pending.value && !view.slots[n].pending.allocation_bytes && !view.slots[n].committed);
+        CHECK(location.busy==view.busy && !view.slots[n].committed);
         const void *owner=n==2 ? (const void *)&view.slots[n].committed :
             (const unsigned char *)view.payload+view.slots[n].owner_offset;
         CHECK((const void *)location.owner==owner && !*location.owner);
@@ -69,31 +68,11 @@ static void canonical_locations_live(void) {
     BAD(xrt_managed_frame_leave(root,view.frame));
     XrtManagedSlotLocation parent_location;
     OK(xrt_managed_slot_location(view.frame,0,&parent_location));
-    CHECK(parent_location.owner==&homes->first && parent_location.pending==&view.slots[0].pending &&
-        parent_location.busy==view.busy);
+    CHECK(parent_location.owner==&homes->first && parent_location.busy==view.busy);
     OK(xrt_managed_frame_leave(root,child.frame));
     XrtPlaceEdge edge={.destination={.frame=view.frame,.slot=1,.nulls=XRT_PLACE_NULLABLE},
         .source={.frame=view.frame,.slot=0,.nulls=XRT_PLACE_NONNULL},
         .temporary={.frame=view.frame,.slot=2,.nulls=XRT_PLACE_NULLABLE},.transfer=XRT_PLACE_TRANSFER_MOVE};
-    for (size_t n=0;n<view.slot_count;++n) {
-        size_t callbacks=fixture.audit.locations_callbacks;
-        fixture.audit.locations_allocate=true;
-        Payload *pending=prepare_value(&fixture,view.frame,n,61+n);
-        fixture.audit.locations_allocate=false;
-        CHECK(fixture.audit.locations_callbacks==callbacks+1 && !*view.busy && !view.slots[n].committed &&
-            view.slots[n].pending.value==&pending->header && view.slots[n].pending.allocation_bytes);
-        if (n==1) CHECK(!homes->second);
-        XrtBillingStats with_pending=xrt_billing_owner_stats(fixture.billing);
-        BAD(xrt_place_edge_transfer(&edge,1,NULL));
-        CHECK(!*view.busy && homes->first==original && !homes->second && !view.slots[2].committed &&
-            view.slots[n].pending.value==&pending->header);
-        same_storage(with_pending,xrt_billing_owner_stats(fixture.billing));
-        fixture.audit.locations_drop=true;
-        OK(xrt_managed_slot_abort(view.frame,n));
-        fixture.audit.locations_drop=false;
-        CHECK(fixture.audit.locations_callbacks==callbacks+2 && !*view.busy &&
-            !view.slots[n].pending.value && !view.slots[n].pending.allocation_bytes);
-    }
     owned=make_value(&fixture,64); original=homes->first;
     OK(xrt_managed_slot_adopt(view.frame,2,&owned));
     CHECK(!owned && view.slots[2].committed && ((Payload *)view.slots[2].committed)->id==64);
@@ -174,11 +153,7 @@ static void suspend_frame_locations(void) {
     OK(xrt_managed_frame_enter(first,1,&above));
     BAD(xrt_managed_frame_suspend(first,view.frame,&owned));
     OK(xrt_managed_frame_leave(first,above));
-    prepare_value(&fixture,view.frame,1,71);
-    BAD(xrt_managed_frame_suspend(first,view.frame,&owned));
-    CHECK(!owned && view.slots[1].pending.value);
-    OK(xrt_managed_slot_abort(view.frame,1));
-    CHECK(fixture.audit.count==1 && fixture.audit.events[0]==71);
+    CHECK(!owned && !fixture.audit.count);
     xrt_billing_owner_fail_after(fixture.billing,0);
     OK(xrt_managed_frame_suspend(first,view.frame,&owned));
     BAD(xrt_managed_slot_borrow(owned,0,&borrow));
@@ -194,14 +169,14 @@ static void suspend_frame_locations(void) {
     OK(xrt_managed_frame_suspend(second,resumed.frame,&owned));
     OK(xrt_managed_root_destroy(&first));
     OK(xrt_managed_root_destroy(&second));
-    CHECK(fixture.audit.count==1);
+    CHECK(!fixture.audit.count);
     OK(xrt_managed_frame_discard(&owned));
-    CHECK(!owned && fixture.audit.count==2 && fixture.audit.events[1]==70);
+    CHECK(!owned && fixture.audit.count==1 && fixture.audit.events[0]==70);
     same_storage(baseline,xrt_billing_owner_stats(fixture.billing));
     fixture_finish(&fixture);
 }
 /* Park is the leaf-wait detach: the same ownership transfer as suspend,
- * including its structural rejections, without the release-mode token scan. */
+ * including its structural rejections. */
 static void park_frame_locations(void) {
     Fixture fixture; fixture_init(&fixture);
     XrtBillingStats baseline=xrt_billing_owner_stats(fixture.billing);

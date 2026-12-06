@@ -691,8 +691,7 @@ static XrtManagedStatus rbc_value_borrow_header(RbcValueOrigin origin, const XrL
         XR_DCHECK(locations->frame == activation->frame && locations->payload == activation->payload &&
             slot->owner_offset == home->offset && slot->owner_offset != SIZE_MAX,
             "the owned Header borrow uses its real Frame payload");
-        if (*locations->busy || slot->pending.value || slot->pending.allocation_bytes)
-            return XRT_MANAGED_ARGUMENT;
+        if (*locations->busy) return XRT_MANAGED_ARGUMENT;
         XrtManagedHeader *header = *(XrtManagedHeader **)(activation->payload + slot->owner_offset);
         if (!header) return XRT_MANAGED_ARGUMENT;
         *output = header;
@@ -1030,18 +1029,13 @@ static bool rbc_value_edge_move_header(XrRbcStack *stack, RbcValueActivation *ac
         memcpy(&bits, input, sizeof(bits));
     }
     const XrtManagedFrameLocations *locations = &activation->frame_locations;
-    const XrtManagedSlot *slots = locations->slots;
     XR_DCHECK(locations->frame == activation->frame && locations->payload == activation->payload &&
         locations->slot_count == homes->frame.slot_count &&
-        slots[from->first_owner].owner_offset == from->offset && slots[to->first_owner].owner_offset == to->offset &&
-        slots[to->temporary_first_owner].owner_offset == to->temporary_offset,
+        locations->slots[from->first_owner].owner_offset == from->offset &&
+        locations->slots[to->first_owner].owner_offset == to->offset &&
+        locations->slots[to->temporary_first_owner].owner_offset == to->temporary_offset,
         "the admitted move uses the actual Frame fields of its common plan");
     if (*locations->busy) return false;
-    const XrtManagedPending *input = &slots[from->first_owner].pending;
-    const XrtManagedPending *output = &slots[to->first_owner].pending;
-    const XrtManagedPending *scratch = &slots[to->temporary_first_owner].pending;
-    if (input->value || input->allocation_bytes || output->value || output->allocation_bytes ||
-        scratch->value || scratch->allocation_bytes) return false;
     XrtManagedHeader **source = (XrtManagedHeader **)(activation->payload + from->offset);
     XrtManagedHeader **destination = (XrtManagedHeader **)(activation->payload + to->offset);
     XrtManagedHeader **temporary = (XrtManagedHeader **)(activation->payload + to->temporary_offset);
@@ -3130,7 +3124,7 @@ static inline const XrtManagedHeader *rbc_value_plan_header(const RbcValueActiva
     }
     XR_DCHECK(locations->payload && slot < locations->slot_count && locations->slots[slot].owner_offset == offset,
         "a resolved owner operand names its Frame slot");
-    if (*locations->busy || xrt_managed_frame_local_pending(locations, slot)) return NULL;
+    if (*locations->busy) return NULL;
     return *(XrtManagedHeader *const *)((const uint8_t *)locations->payload + offset);
 }
 static inline const XrtManagedHeader *rbc_value_operand_header(const RbcValueActivation *activation,

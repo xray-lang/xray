@@ -501,15 +501,16 @@ static void check_projection(const XrLirValueHomes *homes,XrtBillingOwner *billi
         }
         XrtManagedSlotLocation location; MANAGED(xrt_managed_slot_location(frame,row.first_owner,&location));
         CHECK((void *)location.owner==(unsigned char *)payload+row.offset && !*location.owner);
-        XrtBillingStats before=xrt_billing_owner_stats(billing); XrtManagedHeader *pending=NULL;
+        XrtBillingStats before=xrt_billing_owner_stats(billing); XrtManagedPending pending={0};
         xrt_billing_owner_fail_after(billing,0);
-        CHECK(xrt_managed_slot_prepare(frame,row.first_owner,ops,extent,&pending)==XRT_MANAGED_OOM && !pending && !*location.owner);
+        CHECK(xrt_managed_prepare(ops,extent,&pending)==XRT_MANAGED_OOM && !pending.value && !*location.owner);
         xrt_billing_owner_fail_after(billing,SIZE_MAX);
-        MANAGED(xrt_managed_slot_prepare(frame,row.first_owner,ops,extent,&pending));
-        CHECK(pending && !*location.owner); MANAGED(xrt_managed_slot_abort(frame,row.first_owner));
+        MANAGED(xrt_managed_prepare(ops,extent,&pending));
+        CHECK(pending.value && !*location.owner); xrt_managed_abort(&pending);
         XrtBillingStats after=xrt_billing_owner_stats(billing); CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
-        pending=NULL; MANAGED(xrt_managed_slot_prepare(frame,row.first_owner,ops,extent,&pending));
-        MANAGED(xrt_managed_slot_commit(frame,row.first_owner)); CHECK(*location.owner==pending);
+        MANAGED(xrt_managed_prepare(ops,extent,&pending));
+        XrtManagedHeader *made=NULL; MANAGED(xrt_managed_commit(&pending,&made)); XrtManagedHeader *expected=made;
+        MANAGED(xrt_managed_slot_replace(frame,row.first_owner,&made)); CHECK(!made && *location.owner==expected);
         MANAGED(xrt_managed_slot_drop(frame,row.first_owner)); CHECK(!*location.owner);
         after=xrt_billing_owner_stats(billing); CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
     }

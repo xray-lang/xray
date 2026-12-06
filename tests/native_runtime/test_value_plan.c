@@ -639,12 +639,6 @@ static void inline_frame_replacement(void) {
     STATUS(xrt_inline_value_replace(&invalid, &spec, &next), XRT_MANAGED_ARGUMENT);
     STATUS(xrt_inline_value_replace(&home, &spec, home.temporary), XRT_MANAGED_ARGUMENT);
     atomic_store(&f.audit.remaining, SIZE_MAX);
-    XrtManagedHeader *pending = NULL;
-    OK(xrt_managed_slot_prepare(frame, 2, f.types.string, sizeof(XrtStringBacking) + 2, &pending));
-    XrtManagedSlotLocation location; OK(xrt_managed_slot_location(frame, 2, &location));
-    STATUS(xrt_inline_value_replace(&home, &spec, &next), XRT_MANAGED_ARGUMENT);
-    CHECK(location.pending->value == pending && !memcmp(home.value, &next, sizeof(next)));
-    OK(xrt_managed_slot_abort(frame, 2));
     watch = (InlineWatch){home, spec, {0}, {next.left, next.right}, 0};
     f.audit.observe = inline_observe; f.audit.observer = &watch;
     OK(xrt_inline_value_replace(&home, &spec, NULL));

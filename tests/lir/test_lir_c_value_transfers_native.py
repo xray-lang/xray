@@ -41,9 +41,13 @@ static XrtManagedHeader *make_node(XrtManagedFrame *frame, size_t slot, XrtManag
         OK(lir_c_transfer_string_make(frame, slot, id, &node));
         return node;
     }
-    OK(xrt_managed_slot_prepare(frame, slot, ops, sizeof(Node), &node));
-    ((Node *)node)->identifier = id;
-    OK(xrt_managed_slot_commit(frame, slot));
+    XrtManagedPending pending = {0};
+    OK(xrt_managed_prepare(ops, sizeof(Node), &pending));
+    ((Node *)pending.value)->identifier = id;
+    OK(xrt_managed_commit(&pending, &node));
+    XrtManagedHeader *made = node;
+    OK(xrt_managed_slot_replace(frame, slot, &made));
+    xrt_managed_drop(made);
     return node;
 }
 static Value *at(void *payload, size_t offset) { return (void *)((unsigned char *)payload + offset); }

@@ -78,7 +78,7 @@ static inline const XrtManagedHeader *rbc_map_borrow_local_slot(
     const XrtManagedFrameLocations *locations, uint32_t index) {
     if (index >= locations->slot_count) return NULL;
     const XrtManagedSlot *slot = &locations->slots[index];
-    if (slot->owner_offset == SIZE_MAX || slot->pending.value || slot->pending.allocation_bytes) return NULL;
+    if (slot->owner_offset == SIZE_MAX) return NULL;
     const unsigned char *payload = locations->payload;
     return *(XrtManagedHeader *const *)(payload + slot->owner_offset);
 }
@@ -180,8 +180,7 @@ static XrtManagedStatus rbc_map_read(const XrRbcModule *module, XrRbcStack *stac
         const RbcMapParameter *parameter = access->window != UINT32_MAX ?
             &activation->parameter_storage[access->window].map : NULL;
         if (parameter && parameter->address) {
-            if (parameter->slot && (*parameter->busy || parameter->slot->pending.value ||
-                parameter->slot->pending.allocation_bytes)) return XRT_MANAGED_ARGUMENT;
+            if (parameter->slot && *parameter->busy) return XRT_MANAGED_ARGUMENT;
             memcpy(&map, parameter->address, sizeof(map));
         } else {
             XrtManagedStatus status = rbc_value_map_borrow(module, activation, args[0], &map);

@@ -379,8 +379,10 @@ static void owned_environment_context(void) {
         .capacity_offset=SIZE_MAX,.code=ordinary};
     XrtRuntimeTypePlan *runtime=NULL; XrtManagedOps *ops=NULL;
     OK(xrt_runtime_type_plan_new(f.billing,&physical,&runtime)); OK(xrt_managed_ops_bind(f.billing,runtime,&ops));
-    XrtManagedHeader *foreign=NULL; OK(xrt_managed_slot_prepare(f.frame,3,ops,physical.fixed_size,&foreign));
-    memcpy(foreign+1,&seed,8); OK(xrt_managed_slot_commit(f.frame,3));
+    XrtManagedPending staged={0}; XrtManagedHeader *foreign=NULL;
+    OK(xrt_managed_prepare(ops,physical.fixed_size,&staged));
+    memcpy(staged.value+1,&seed,8); OK(xrt_managed_commit(&staged,&foreign));
+    XrtManagedHeader *kept=foreign; OK(xrt_managed_slot_replace(f.frame,3,&foreign)); foreign=kept;
     xrt_managed_ops_drop(ops); xrt_runtime_type_plan_drop(runtime);
     xrt_capture_type_drop(&type); xrt_capture_type_drop(&cell_type);
     xrt_value_plan_drop(plan); xrt_value_plan_drop(cell); xrt_value_plan_drop(signature); xrt_value_plan_drop(integer);
@@ -450,24 +452,19 @@ static void failures_and_pending(void) {
     STATUS(SLOT_INTO(f.frame, 4, xrt_i64_cell_create(i64_type,1, &slot_out)),XRT_MANAGED_ARGUMENT);
     STATUS(SLOT_INTO(f.frame, 4, xrt_map_cell_read_copy((XrtMapCell *)borrow(&f,3), &slot_out)),XRT_MANAGED_ARGUMENT);
     *location.busy=false; CHECK(borrow(&f,4)==old); same_bill(&f,base);
-    XrtManagedHeader *foreign=NULL;
-    OK(xrt_managed_slot_prepare(f.frame,4,f.types.string,sizeof(XrtStringBacking)+2,&foreign));
-    XrtStringBacking *text=(XrtStringBacking *)foreign;
+    XrtManagedPending staged={0}; XrtManagedHeader *foreign=NULL;
+    OK(xrt_managed_prepare(f.types.string,sizeof(XrtStringBacking)+2,&staged));
+    XrtStringBacking *text=(XrtStringBacking *)staged.value;
     atomic_init(&text->cached_hash,0);
     text->length=text->runes=1; memcpy(text->bytes,"p",2);
-    XrtBillingStats pending=xrt_billing_owner_stats(f.billing);
-    STATUS(SLOT_INTO(f.frame, 4, xrt_environment_create(env_type,&input, &slot_out)),XRT_MANAGED_ARGUMENT);
-    STATUS(SLOT_INTO(f.frame, 4, xrt_i64_cell_create(i64_type,1, &slot_out)),XRT_MANAGED_ARGUMENT);
-    STATUS(SLOT_INTO(f.frame, 4, xrt_map_cell_create(map_type,map, &slot_out)),XRT_MANAGED_ARGUMENT);
-    STATUS(SLOT_INTO(f.frame, 4, xrt_map_cell_read_copy((XrtMapCell *)borrow(&f,3), &slot_out)),XRT_MANAGED_ARGUMENT);
-    CHECK(borrow(&f,4)==old); same_bill(&f,pending);
-    OK(xrt_managed_slot_commit(f.frame,4)); CHECK(borrow(&f,4)==foreign);
+    OK(xrt_managed_commit(&staged,&foreign)); XrtManagedHeader *published=foreign;
+    OK(xrt_managed_slot_replace(f.frame,4,&foreign)); CHECK(borrow(&f,4)==published); foreign=published;
     XrtEnvironmentBorrow wrong={0}; STATUS(xrt_environment_borrow(env_type,foreign,&wrong),XRT_MANAGED_ARGUMENT); CHECK(!wrong.owner);
     xrt_billing_owner_close(f.billing);
     STATUS(SLOT_INTO(f.frame, 4, xrt_environment_create(env_type,&input, &slot_out)),XRT_MANAGED_CLOSED);
     OK(SLOT_INTO(f.frame, 4, xrt_map_cell_read_copy((XrtMapCell *)borrow(&f,3), &slot_out))); CHECK(borrow(&f,4)==&map->managed);
     xrt_capture_type_drop(&env_type); xrt_capture_type_drop(&i64_type); xrt_capture_type_drop(&map_type); xrt_value_plan_drop(plan); fixture_done(&f);
-    puts("typed setup failures, partial retains and foreign pending preservation passed");
+    puts("typed setup failures, partial retains and foreign owner publication passed");
 }
 static void actual_payload_quota(void) {
     Fixture metadata,objects; fixture_init(&metadata,SIZE_MAX,false); fixture_init(&objects,32768,true);

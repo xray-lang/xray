@@ -69,7 +69,7 @@ def array_forward_observer_source(generated):
 '''
     text += f'#include "{generated.name}"\n'
     text += r'''
-enum ForwardMode { LOCAL_ONE, SNAPSHOT_TWO, BUSY, SOURCE_PENDING, TARGET_PENDING,
+enum ForwardMode { LOCAL_ONE, SNAPSHOT_TWO, BUSY,
     OLD_TARGET, EMPTY_SOURCE, COUNT_MAX, COUNT_ZERO, SHARED_ONE, SHARED_LIMIT, SAME_TARGET, MODE_COUNT };
 typedef struct ForwardObservation {
     XrtValueRoot values;
@@ -174,13 +174,6 @@ static void execute_pair(void *unused) {
         XrtManagedHeader *owned=observation.incoming; REQUIRE(xrt_managed_retain(owned));
         REQUIRE(xrt_managed_slot_adopt(observation.view.frame,g[2],&owned)==XRT_MANAGED_OK && !owned);
     }
-    if (observation.mode==SOURCE_PENDING || observation.mode==TARGET_PENDING) {
-        size_t slot=observation.mode==SOURCE_PENDING?g[0]:g[2]; XrtManagedHeader *pending=NULL;
-        REQUIRE(xrt_managed_slot_prepare(observation.view.frame,slot,types->arrays[XRT_BACKING_ARRAY_I64],
-            sizeof(XrtArrayBacking)+sizeof(int64_t),&pending)==XRT_MANAGED_OK);
-        XrtArrayBacking *array=(XrtArrayBacking *)pending; REQUIRE(array && array->capacity==1);
-        array->length=1; int64_t key=29; memcpy(array->elements,&key,sizeof(key));
-    }
     if (observation.mode==BUSY) {
         REQUIRE(xrt_managed_slot_location(observation.view.frame,g[0],&observation.domain)==XRT_MANAGED_OK);
         REQUIRE(xrt_managed_domain_enter(observation.domain)==XRT_MANAGED_OK); observation.domain_held=true;
@@ -221,7 +214,7 @@ int main(void) {
         REQUIRE(xrt_value_root_empty(&observation.values));
         if (observation.snapshot) { REQUIRE(atomic_load_explicit(&observation.snapshot->references,memory_order_relaxed)==1);
             xrt_managed_drop(observation.snapshot); observation.snapshot=NULL; }
-        bool fails=mode==BUSY || mode==SOURCE_PENDING || mode==TARGET_PENDING || mode==EMPTY_SOURCE ||
+        bool fails=mode==BUSY || mode==EMPTY_SOURCE ||
             mode==COUNT_MAX || mode==COUNT_ZERO || mode==SHARED_LIMIT;
         if (fails) {
             XrtManagedStatus expected=(mode==COUNT_MAX || mode==COUNT_ZERO || mode==SHARED_LIMIT)?XRT_MANAGED_REFCOUNT:XRT_MANAGED_ARGUMENT;

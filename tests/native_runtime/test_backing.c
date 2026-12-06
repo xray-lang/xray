@@ -187,14 +187,6 @@ static void string_values(void) {
     CHECK(joined != first && joined->length == 8 && joined->runes == 6 && joined->capacity == 9);
     CHECK(!memcmp(joined->bytes, first->bytes, 4) && !memcmp(joined->bytes + 4, first->bytes, 4));
     CHECK(!joined->bytes[8] && xr_signed_rc_read(&first->managed.references) == 1);
-    XrtManagedHeader *pending = NULL;
-    OK(xrt_managed_slot_prepare(fixture.frame, 0, fixture.types.string, sizeof(XrtStringBacking) + 3, &pending));
-    XrtStringBacking *manual = (XrtStringBacking *)pending;
-    atomic_init(&manual->cached_hash, 0);
-    manual->length = manual->runes = 1; manual->bytes[0] = 'z'; manual->bytes[1] = 0;
-    BAD(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "other", 5, 0, &slot_out)));
-    OK(xrt_managed_slot_commit(fixture.frame, 0));
-    CHECK(borrow(&fixture, 0) == pending);
     fixture_done(&fixture);
 }
 static void scalar_arrays(void) {
@@ -343,34 +335,41 @@ static void pending_capacity(void) {
     fixture_init(&fixture, SIZE_MAX);
     OK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "owned", 5, 0, &slot_out)));
     OK(SLOT_INTO(fixture.frame, 1, xrt_array_backing_string_create(&fixture.types, NULL, 0, 1, &slot_out)));
-    XrtManagedHeader *old = borrow(&fixture, 1), *string = borrow(&fixture, 0), *payload = NULL;
+    XrtManagedHeader *old = borrow(&fixture, 1), *string = borrow(&fixture, 0), *owned = NULL;
     XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
     fixture.audit.allocation_fill = 0xa5;
-    OK(xrt_managed_slot_prepare(fixture.frame, 1, fixture.types.arrays[XRT_BACKING_ARRAY_STRING],
-        sizeof(XrtArrayBacking) + 5 * sizeof(string), &payload));
-    XrtArrayBacking *array = (XrtArrayBacking *)payload;
+    XrtManagedPending pending = {0};
+    OK(xrt_managed_prepare(fixture.types.arrays[XRT_BACKING_ARRAY_STRING],
+        sizeof(XrtArrayBacking) + 5 * sizeof(string), &pending));
+    XrtArrayBacking *array = (XrtArrayBacking *)pending.value;
     CHECK(array->length == 0 && array->capacity == 5 && array->elements[0] == 0xa5);
     CHECK(xrt_managed_retain(string));
     memcpy(array->elements, &string, sizeof(string));
     array->length = 1;
     array->capacity = SIZE_MAX;
-    BAD(xrt_managed_slot_commit(fixture.frame, 1));
-    OK(xrt_managed_slot_abort(fixture.frame, 1));
+    BAD(xrt_managed_commit(&pending, &owned));
+    CHECK(!owned);
+    xrt_managed_abort(&pending);
     CHECK(borrow(&fixture, 1) == old && xr_signed_rc_read(&string->references) == 1);
     same_bill(fixture.billing, baseline);
     fixture_done(&fixture);
 }
-static void jump_pending(Fixture *fixture) {
+/* A longjmp abandons the C activation; the Root drain retires the owners it
+ * left in the Frame. */
+static void jump_owned(Fixture *fixture) {
     jmp_buf target;
     if (!setjmp(target)) {
-        XrtManagedHeader *payload = NULL, *string = borrow(fixture, 0);
+        XrtManagedHeader *owned = NULL, *string = borrow(fixture, 0);
+        XrtManagedPending pending = {0};
         fixture->audit.allocation_fill = 0xa5;
-        OK(xrt_managed_slot_prepare(fixture->frame, 1, fixture->types.arrays[XRT_BACKING_ARRAY_STRING],
-            sizeof(XrtArrayBacking) + 4 * sizeof(string), &payload));
+        OK(xrt_managed_prepare(fixture->types.arrays[XRT_BACKING_ARRAY_STRING],
+            sizeof(XrtArrayBacking) + 4 * sizeof(string), &pending));
         CHECK(xrt_managed_retain(string));
-        XrtArrayBacking *array = (XrtArrayBacking *)payload;
+        XrtArrayBacking *array = (XrtArrayBacking *)pending.value;
         memcpy(array->elements, &string, sizeof(string));
         array->length = 1;
+        OK(xrt_managed_commit(&pending, &owned));
+        OK(xrt_managed_slot_replace(fixture->frame, 1, &owned));
         longjmp(target, 1);
     }
     OK(xrt_managed_root_drain(fixture->root));
@@ -379,7 +378,7 @@ static void nonlocal_retirement(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX);
     OK(SLOT_INTO(fixture.frame, 0, xrt_string_backing_create(&fixture.types, "kept", 4, 0, &slot_out)));
-    jump_pending(&fixture);
+    jump_owned(&fixture);
     fixture.frame = NULL;
     fixture_done(&fixture);
 }
@@ -624,7 +623,7 @@ static void held_scalar_growth(void) {
         }
         XrtManagedSlotLocation workspace = {0};
         OK(xrt_managed_slot_location(fixture.frame, 1, &workspace));
-        CHECK(!*workspace.owner && !workspace.pending->value && !workspace.pending->allocation_bytes && !*workspace.busy);
+        CHECK(!*workspace.owner && !*workspace.busy);
         OK(xrt_managed_root_destroy(&fixture.root));
         xrt_backing_types_drop(&fixture.types);
         same_bill(fixture.billing, empty);
@@ -732,12 +731,6 @@ static void sole_child_updates(void) {
     CHECK(applied && xr_signed_rc_read(&child->managed.references) == 3);
     same_bill(fixture.billing, baseline);
     xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
-    XrtManagedHeader *pending = NULL;
-    OK(xrt_managed_slot_prepare(fixture.frame, 1, fixture.types.string, sizeof(XrtStringBacking) + 2, &pending));
-    ((XrtStringBacking *)pending)->bytes[0] = 0;
-    BAD(SLOT_INTO(fixture.frame, 1, xrt_array_backing_update_create(&fixture.types, array, &edit, &slot_out)));
-    CHECK(borrow(&fixture, 1) == &array->managed);
-    OK(xrt_managed_slot_abort(fixture.frame, 1));
     fixture_done(&fixture);
 }
 static void repeat_and_get(void) {
@@ -1008,12 +1001,7 @@ static void map_cow_and_failures(void) {
     for (size_t i = 0; i < 256; ++i) { many[i] = b; numbers[i] = (int64_t)i; }
     CHECK(SLOT_INTO(fixture.frame, 4, xrt_map_backing_create(&fixture.types, many, numbers, 256, &slot_out)) == XRT_MANAGED_LIMIT);
     CHECK(borrow(&fixture, 4) == &next->managed); same_bill(fixture.billing, before);
-    XrtManagedHeader *pending = NULL;
-    OK(xrt_managed_slot_prepare(fixture.frame, 4, fixture.types.string, sizeof(XrtStringBacking) + 2, &pending));
     update = (XrtMapUpdate){XRT_MAP_UPDATE_CLEAR, NULL, 0};
-    BAD(SLOT_INTO(fixture.frame, 4, xrt_map_backing_update_create(&fixture.types, next, &update, &removed, &slot_out)));
-    CHECK(borrow(&fixture, 4) == &next->managed);
-    OK(xrt_managed_slot_abort(fixture.frame, 4));
     atomic_store(&b->managed.references, INT32_MAX);
     OK(SLOT_INTO(fixture.frame, 4, xrt_map_backing_update_create(&fixture.types, next, &update, &removed, &slot_out)));
     atomic_store(&b->managed.references, 2);
@@ -1134,13 +1122,15 @@ static void map_retirement_and_lifetimes(void) {
     fixture.audit.watched_key = NULL;
     xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
     key = map_key(&fixture, 0, "pending", 7);
-    XrtManagedHeader *payload = NULL;
-    OK(xrt_managed_slot_prepare(fixture.frame, 1, fixture.types.map, 40 + 8 * 56, &payload));
-    XrtMapBacking *pending = (XrtMapBacking *)payload;
+    XrtManagedPending token = {0};
+    XrtManagedHeader *refused = NULL;
+    OK(xrt_managed_prepare(fixture.types.map, 40 + 8 * 56, &token));
+    XrtMapBacking *pending = (XrtMapBacking *)token.value;
     CHECK(xrt_managed_retain(&key->managed)); pending->rows[7].key = key;
     pending->capacity = SIZE_MAX;
-    BAD(xrt_managed_slot_commit(fixture.frame, 1));
-    OK(xrt_managed_slot_abort(fixture.frame, 1));
+    BAD(xrt_managed_commit(&token, &refused));
+    CHECK(!refused);
+    xrt_managed_abort(&token);
     CHECK(xr_signed_rc_read(&key->managed.references) == 1 && borrow(&fixture, 1) == &map->managed);
     fixture_done(&fixture);
     Fixture strings, maps;

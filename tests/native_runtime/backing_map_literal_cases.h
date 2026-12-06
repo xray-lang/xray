@@ -72,12 +72,6 @@ static void map_literal_rejections(void) {
         CHECK(duplicate.first == 19 && duplicate.second == 23); same_bill(f.billing, before);
         atomic_store(&b->managed.references, b_refs);
     }
-    XrtManagedHeader *pending = NULL;
-    OK(xrt_managed_slot_prepare(f.frame, 2, f.types.map, sizeof(XrtMapBacking), &pending));
-    BAD(SLOT_INTO(f.frame, 2, xrt_map_backing_literal_create(&f.types, &literal, inputs, &duplicate, &slot_out)));
-    CHECK(borrow(&f, 2) == old && pending->ops == f.types.map);
-    OK(xrt_managed_slot_commit(f.frame, 2));
-    CHECK(borrow(&f, 2) == pending); // The pre-existing pending token was preserved.
     origins[0].kind = 2;
     BAD(SLOT_INTO(f.frame, 2, xrt_map_backing_literal_create(&f.types, &literal, inputs, &duplicate, &slot_out)));
     origins[0].kind = 0; origins[1].line = 0;
@@ -100,7 +94,7 @@ static void map_literal_rejections(void) {
     origins[0].kind = 0; inputs[0].source.key = a;
     xrt_billing_owner_close(f.billing);
     CHECK(SLOT_INTO(f.frame, 2, xrt_map_backing_literal_create(&f.types, &literal, inputs, &duplicate, &slot_out)) == XRT_MANAGED_CLOSED);
-    CHECK(borrow(&f, 2) == pending && duplicate.first == 19 && duplicate.second == 23);
+    CHECK(borrow(&f, 2) == old && duplicate.first == 19 && duplicate.second == 23);
     fixture_done(&f);
     Fixture limited; fixture_init(&limited, 16384);
     a = map_key(&limited, 0, "a", 1);

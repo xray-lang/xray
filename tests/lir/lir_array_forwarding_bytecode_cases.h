@@ -281,11 +281,8 @@ static void array_forwarding_probe_root(void *context) {
     if (probe->mode==2) atomic_store(&incoming->references,-1);
     if (probe->mode==3) atomic_store(&incoming->references,INT32_MAX);
     if (probe->mode==4) CHECK(SLOT_INTO(activation->frame, target_slot, xrt_array_backing_i64_create(types,NULL,0,0, &slot_out))==XRT_MANAGED_OK);
-    XrtManagedHeader *pending=NULL; size_t pending_slot=probe->mode==5 ? source_slot : target_slot;
-    if (probe->mode==5 || probe->mode==6)
-        CHECK(xrt_managed_slot_prepare(activation->frame,pending_slot,types->arrays[0],sizeof(XrtArrayBacking),&pending)==XRT_MANAGED_OK);
-    if (probe->mode==7) CHECK(xrt_managed_domain_enter(from)==XRT_MANAGED_OK);
-    if (probe->mode==8) CHECK(xrt_managed_slot_drop(activation->frame,source_slot)==XRT_MANAGED_OK);
+    if (probe->mode==5) CHECK(xrt_managed_domain_enter(from)==XRT_MANAGED_OK);
+    if (probe->mode==6) CHECK(xrt_managed_slot_drop(activation->frame,source_slot)==XRT_MANAGED_OK);
     XrtManagedHeader *old_source=*from.owner,*old_target=*to.owner;
     int32_t references=old_source ? atomic_load(&old_source->references) : 0;
     if (probe->mode<2) {
@@ -305,18 +302,16 @@ static void array_forwarding_probe_root(void *context) {
     if (probe->mode==1) { XrtManagedSlotLocation saved={0};
         CHECK(xrt_managed_slot_location(activation->frame,home->temporary_first_owner,&saved)==XRT_MANAGED_OK && *saved.owner==incoming); }
     if (probe->mode==3) atomic_store(&incoming->references,1);
-    if (probe->mode==5 || probe->mode==6) { CHECK((probe->mode==5 ? from.pending : to.pending)->value==pending);
-        CHECK(xrt_managed_slot_abort(activation->frame,pending_slot)==XRT_MANAGED_OK); }
-    if (probe->mode==7) xrt_managed_domain_leave(from);
+    if (probe->mode==5) xrt_managed_domain_leave(from);
     probe->checked=true;
 }
 #endif
 #if defined(XR_ARRAY_FORWARDING_ALLOC_CASES)
 static void array_forwarding_live_fallbacks(void) {
-    for (unsigned mode=0;mode<18;++mode) {
+    for (unsigned mode=0;mode<14;++mode) {
         XrRbcProgram *program=array_forwarding_compile(array_forward_fixture(XR_LIR_I64,ARRAY_FORWARD_LOCAL));
         const XrRbcModule *module=xr_rbc_program_view(program); const XrRbcValueCode *code=xr_rbc_module_value_code(module,0);
-        ArrayForwardProbe probe={.mode=mode%9,.read=mode>=9,.pc=SIZE_MAX};
+        ArrayForwardProbe probe={.mode=mode%7,.read=mode>=7,.pc=SIZE_MAX};
         for (size_t pc=0;pc<module->functions[0].code_count;++pc) { uint32_t word=module->functions[0].code[pc];
             if (((word&65535u)==XR_RBC_VALUE_ACCESS || (word&65535u)==XR_RBC_OWNER_BINDING_MOVE) &&
                 code->accesses[word>>16].operation==

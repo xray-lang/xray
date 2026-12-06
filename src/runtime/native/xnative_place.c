@@ -38,8 +38,6 @@ static XrtManagedStatus place_location(XrtPlace place, PlaceLocation *output) {
     return XRT_MANAGED_OK;
 }
 static XrtManagedStatus place_check(PlaceLocation location, XrtPlaceAction action) {
-    if (location.slot.pending && (location.slot.pending->value || location.slot.pending->allocation_bytes))
-        return XRT_MANAGED_ARGUMENT;
     /* Only reads reach a frozen field, and only through an external owner. */
     if (xrt_managed_domain_frozen(location.slot) &&
         (!location.external || action == XRT_PLACE_MOVE_FROM || action == XRT_PLACE_REPLACE))

@@ -7,7 +7,7 @@
  * xray_native_managed_root.h - Stable owners across nonlocal execution exits
  *
  * KEY CONCEPT:
- *   Slots own real references and unpublished allocation tokens, never guest counts.
+ *   Slots own real references, never guest counts.
  */
 #ifndef XRAY_NATIVE_MANAGED_ROOT_H
 #define XRAY_NATIVE_MANAGED_ROOT_H
@@ -22,10 +22,9 @@ typedef struct XrtManagedFrame XrtManagedFrame;
 
 /* This is the Frame's actual slot metadata, not a shadow owner directory.
  * owner_offset == SIZE_MAX uses committed; other offsets select the actual
- * Header field inside the same Frame payload. pending remains live state. */
+ * Header field inside the same Frame payload. */
 typedef struct XrtManagedSlot {
     XrtManagedHeader *committed;
-    XrtManagedPending pending;
     size_t owner_offset;
 } XrtManagedSlot;
 
@@ -99,14 +98,14 @@ XRAY_API XrtManagedStatus xrt_managed_frame_enter_payload(XrtManagedRoot *,
  * Frames do not move them. The view owns nothing and grants no access authority.
  * Only trusted execution code consuming a verified physical ownership plan on
  * the single executor may first read the actual busy flag and, when idle,
- * probe pending/owner fields in a contiguous window
+ * probe owner fields in a contiguous window
  * with no call, retain, drop, allocation or other observation. Do not cache live
- * busy or pending values. All other Place use retains its original locking
+ * busy values. All other Place use retains its original locking
  * protocol. A zero-slot Frame has slots == NULL; zero payload has payload == NULL. */
 XRAY_API XrtManagedStatus xrt_managed_frame_enter_locations(XrtManagedRoot *,
     const XrtManagedFrameSpec *, XrtManagedFrameLocations *empty);
 /* A continuation takes the active top frame, including its payload and owners.
- * Suspend rejects outstanding pending slots. The old address view expires.
+ * The old address view expires.
  * Resume consumes the detached owner and borrows a fresh view on the new root.
  * Neither transfer allocates. Discard consumes a detached frame and retires
  * its values exactly once. The execution keeps value-home plans alive until
@@ -114,9 +113,7 @@ XRAY_API XrtManagedStatus xrt_managed_frame_enter_locations(XrtManagedRoot *,
 XRAY_API XrtManagedStatus xrt_managed_frame_suspend(XrtManagedRoot *, XrtManagedFrame *,
     XrtManagedFrame **empty);
 /* Generated continuations detach at a leaf wait, between complete
- * instructions: every construction token is created and settled inside one
- * runtime call, so none can be outstanding there. Park is suspend for that
- * boundary; debug builds still scan and abort on an outstanding token. */
+ * instructions. Park is suspend for that boundary. */
 XRAY_API XrtManagedStatus xrt_managed_frame_park(XrtManagedRoot *, XrtManagedFrame *,
     XrtManagedFrame **empty);
 XRAY_API XrtManagedStatus xrt_managed_frame_resume(XrtManagedRoot *, XrtManagedFrame **owned,
@@ -125,7 +122,7 @@ XRAY_API XrtManagedStatus xrt_managed_frame_discard(XrtManagedFrame **owned);
 /* The borrowed slab lives exactly as long as the active frame. Scalar bytes may
  * be accessed by the admitted typed code. Its owner fields are the actual slot
  * storage, not a second set of references: copies, transfers and publication
- * still follow the verified ownership operations, including pending exclusion.
+ * still follow the verified ownership operations.
  * Obtaining an address grants no mutation or guest borrowing authority. */
 XRAY_API XrtManagedStatus xrt_managed_frame_payload(XrtManagedFrame *, void **empty,
     size_t *bytes);
@@ -141,13 +138,11 @@ XRAY_API XrtManagedStatus xrt_managed_frame_leave(XrtManagedRoot *, XrtManagedFr
 XRAY_API XrtManagedStatus xrt_managed_slot_adopt(XrtManagedFrame *, size_t,
     XrtManagedHeader **owned);
 /* Publish an independently owned reference before dropping the old committed
- * owner. No allocation occurs. A pending value rejects the replacement and
- * preserves both owners. Equal pointers still represent two real references. */
+ * owner. No allocation occurs. Equal pointers still represent two real references. */
 XRAY_API XrtManagedStatus xrt_managed_slot_replace(XrtManagedFrame *, size_t,
     XrtManagedHeader **owned);
 /* Move one real committed reference to an empty external owner. The value may
- * have other owners. No allocation or reference-count change occurs; a pending
- * replacement rejects the transfer without changing either owner. */
+ * have other owners. No allocation or reference-count change occurs. */
 XRAY_API XrtManagedStatus xrt_managed_slot_take(XrtManagedFrame *, size_t,
     XrtManagedHeader **empty_owned);
 XRAY_API XrtManagedStatus xrt_managed_slot_borrow(XrtManagedFrame *, size_t,
@@ -156,23 +151,13 @@ XRAY_API XrtManagedStatus xrt_managed_slot_move(XrtManagedFrame *destination, si
     XrtManagedFrame *source, size_t);
 XRAY_API XrtManagedStatus xrt_managed_slot_drop(XrtManagedFrame *, size_t);
 
-/* Prepare installs the token in stable storage before exposing its payload.
- * The old committed reference remains owned until a successful commit publishes
- * its replacement. A rejected commit preserves both owners. Abort uses the
- * token's real extent and does not change the old committed value. */
-XRAY_API XrtManagedStatus xrt_managed_slot_prepare(XrtManagedFrame *, size_t,
-    XrtManagedOps *, size_t bytes, XrtManagedHeader **borrowed_payload);
-XRAY_API XrtManagedStatus xrt_managed_slot_commit(XrtManagedFrame *, size_t);
-XRAY_API XrtManagedStatus xrt_managed_slot_abort(XrtManagedFrame *, size_t);
-
 /* Internal location resolution for a bounded ownership transaction. The caller
  * borrows an active frame, acquires the returned domain before inspecting
- * pending/owner state, and releases it only after retirement callbacks finish.
+ * owner state, and releases it only after retirement callbacks finish.
  * A location selects exactly one bool busy or actual Cell Header domain.
  * These addresses never grant guest borrowing or mutation permissions. */
 typedef struct XrtManagedSlotLocation {
     XrtManagedHeader **owner;
-    const XrtManagedPending *pending;
     bool *busy;
     XrtManagedHeader *cell_domain;
 } XrtManagedSlotLocation;
@@ -192,7 +177,7 @@ typedef struct XrtManagedFrameForward {
  * With an empty destination and 0 < RC < INT32_MAX, the original COPY retain
  * must succeed and its following source DROP cannot be last. Forwarding has
  * that net effect even with a real snapshot (RC == 2), whose reference stays
- * intact. No count, pending state or other bytes change. False leaves every
+ * intact. No count or other bytes change. False leaves every
  * owner untouched; callers run the original COPY/DROP with fresh reads rather
  * than reusing a preflight pointer. C++ keeps Headers opaque. */
 static inline bool xrt_managed_frame_try_forward(XrtManagedFrame *frame, void *payload,
@@ -206,9 +191,6 @@ static inline bool xrt_managed_frame_try_forward(XrtManagedFrame *frame, void *p
         locations->slots[source].owner_offset!=source_offset ||
         locations->slots[destination].owner_offset!=destination_offset) return false;
     if (*locations->busy) return false;
-    if (locations->slots[source].pending.value || locations->slots[source].pending.allocation_bytes ||
-        locations->slots[destination].pending.value || locations->slots[destination].pending.allocation_bytes)
-        return false;
     XrtManagedHeader **from=(XrtManagedHeader **)((unsigned char *)payload+source_offset);
     XrtManagedHeader **to=(XrtManagedHeader **)((unsigned char *)payload+destination_offset);
     XrtManagedHeader *incoming=*from;
@@ -224,8 +206,7 @@ static inline bool xrt_managed_frame_try_forward(XrtManagedFrame *frame, void *p
  * returned for. They are exactly xrt_managed_slot_drop, xrt_place_copy_replace,
  * xrt_place_move_replace and adopt-then-replace for two NONNULL payload slots
  * of one Frame, without resolving Places: the Root busy flag excludes reentry
- * while an old owner retires, a pending slot rejects the transaction, and a
- * rejected transaction changes no owner. Trusted execution code proves that
+ * while an old owner retires, and a rejected transaction changes no owner. Trusted execution code proves that
  * the indices name owner slots of this view; the checks below only refuse a
  * slot without a payload owner field. */
 static inline XrtManagedHeader **xrt_managed_frame_local_owner(const XrtManagedFrameLocations *locations,
@@ -234,14 +215,10 @@ static inline XrtManagedHeader **xrt_managed_frame_local_owner(const XrtManagedF
         slot >= locations->slot_count || locations->slots[slot].owner_offset == SIZE_MAX) return NULL;
     return (XrtManagedHeader **)((unsigned char *)locations->payload + locations->slots[slot].owner_offset);
 }
-static inline bool xrt_managed_frame_local_pending(const XrtManagedFrameLocations *locations, size_t slot) {
-    return locations->slots[slot].pending.value || locations->slots[slot].pending.allocation_bytes;
-}
 static inline XrtManagedStatus xrt_managed_frame_local_drop(const XrtManagedFrameLocations *locations,
     size_t slot) {
     XrtManagedHeader **owner = xrt_managed_frame_local_owner(locations, slot);
     if (!owner || *locations->busy) return XRT_MANAGED_ARGUMENT;
-    if (xrt_managed_frame_local_pending(locations, slot)) return XRT_MANAGED_ARGUMENT;
     XrtManagedHeader *old = *owner;
     *locations->busy = true;
     *owner = NULL;
@@ -257,8 +234,7 @@ static inline XrtManagedStatus xrt_managed_frame_local_transfer(const XrtManaged
     XrtManagedHeader **from = xrt_managed_frame_local_owner(from_locations, source);
     if (!to || !from || to_locations->busy != from_locations->busy || *to_locations->busy)
         return XRT_MANAGED_ARGUMENT;
-    if (xrt_managed_frame_local_pending(from_locations, source) ||
-        xrt_managed_frame_local_pending(to_locations, destination) || !*from) return XRT_MANAGED_ARGUMENT;
+    if (!*from) return XRT_MANAGED_ARGUMENT;
     if (to == from) return XRT_MANAGED_OK;
     XrtManagedHeader *value = *from;
     *to_locations->busy = true;
@@ -282,8 +258,7 @@ static inline XrtManagedStatus xrt_managed_frame_local_replace(const XrtManagedF
 static inline XrtManagedStatus xrt_managed_frame_local_store(const XrtManagedFrameLocations *locations,
     size_t slot, XrtManagedHeader *borrowed) {
     XrtManagedHeader **owner = xrt_managed_frame_local_owner(locations, slot);
-    if (!owner || !borrowed || *locations->busy || xrt_managed_frame_local_pending(locations, slot))
-        return XRT_MANAGED_ARGUMENT;
+    if (!owner || !borrowed || *locations->busy) return XRT_MANAGED_ARGUMENT;
     *locations->busy = true;
     if (!xrt_managed_retain(borrowed)) {
         *locations->busy = false;

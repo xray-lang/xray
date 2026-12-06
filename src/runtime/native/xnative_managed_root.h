@@ -16,8 +16,8 @@
 
 /* The scheduler moves an entire stopped C stack's frame chain at a raw
  * host-call boundary. The zero-initialized token stays at its registered
- * address until reattachment or discard. Its frames, including pending
- * allocations, remain owned and all cached addresses remain stable. Only
+ * address until reattachment or discard. Its frames remain owned and all
+ * cached addresses remain stable. Only
  * the active stack may use its frame locations. The owner holds the execution
  * lease during every operation and keeps the Root alive until all tokens retire. */
 typedef struct XrtManagedStrand {
@@ -29,7 +29,7 @@ XR_FUNC XrtManagedStatus xrt_managed_strand_detach(XrtManagedRoot *, XrtManagedS
 /* Consume a registered token only when no other chain occupies the Root. */
 XR_FUNC XrtManagedStatus xrt_managed_strand_reattach(XrtManagedStrand *);
 /* Retire an abandoned chain after its host call has returned. The active
- * chain remains intact, and outstanding allocations abort before owners drop. */
+ * chain remains intact. */
 XR_FUNC XrtManagedStatus xrt_managed_strand_discard(XrtManagedStrand *);
 
 /* Borrow a frame-chain boundary while the current stack owns the Root.
@@ -37,19 +37,16 @@ XR_FUNC XrtManagedStatus xrt_managed_strand_discard(XrtManagedStrand *);
 XR_FUNC XrtManagedFrame *xrt_managed_frame_boundary(XrtManagedRoot *);
 XR_FUNC XrtManagedStatus xrt_managed_frame_unwind(XrtManagedRoot *, XrtManagedFrame *boundary);
 
-/* One factory fills this slot's actual pending token. Finish retires its input
- * pins after commit/abort while the same Root still rejects reentry. Neither
- * callback may leave nonlocally or use Root/Place operations. Finish runs once
- * if the slot domain was entered, including a pending-conflict rejection. */
+/* One factory fills a local pending allocation. Finish retires its input pins
+ * after commit or abort. Neither callback may leave nonlocally or use
+ * Root/Place operations; finish runs once whenever initialize was reached.
+ * The new owner is returned through the true-empty output, and a rejected
+ * construction publishes nothing. */
 typedef struct XrtManagedSlotConstruction {
     XrtManagedStatus (*initialize)(XrtManagedHeader *, void *);
     void (*finish)(void *);
     void *context;
 } XrtManagedSlotConstruction;
-XR_FUNC XrtManagedStatus xrt_managed_slot_construct(XrtManagedFrame *, size_t,
-    XrtManagedOps *, size_t bytes, const XrtManagedSlotConstruction *);
-/* The same construction without a Frame: the new owner is returned through
- * the true-empty output, and a rejected construction publishes nothing. */
 XR_FUNC XrtManagedStatus xrt_managed_construct(XrtManagedOps *, size_t bytes,
     const XrtManagedSlotConstruction *, XrtManagedHeader **empty);
 /* Deliver a producer's result into a Frame slot that still receives it: a

@@ -99,10 +99,12 @@ static XrtManagedHeader **owner_field(Fixture *fixture, size_t index) {
     return location.owner;
 }
 static XrtManagedHeader *make(Fixture *fixture, size_t index, uint64_t value) {
-    XrtManagedHeader *payload = NULL;
-    OK(xrt_managed_slot_prepare(fixture->frame, index, fixture->ops, sizeof(Payload), &payload));
-    ((Payload *)payload)->value = value;
-    OK(xrt_managed_slot_commit(fixture->frame, index));
+    XrtManagedPending pending = {0};
+    OK(xrt_managed_prepare(fixture->ops, sizeof(Payload), &pending));
+    ((Payload *)pending.value)->value = value;
+    XrtManagedHeader *owned = NULL, *payload = pending.value;
+    OK(xrt_managed_commit(&pending, &owned));
+    OK(xrt_managed_slot_replace(fixture->frame, index, &owned));
     return payload;
 }
 static void fixture_retire(Fixture *fixture) {
@@ -144,13 +146,6 @@ static void root_transfers(void) {
     CHECK(xrt_place_copy_replace(slot(&fixture, 1), slot(&fixture, 2), NULL) == XRT_MANAGED_REFCOUNT);
     OK(xrt_place_borrow(slot(&fixture, 1), &borrowed)); CHECK(borrowed == two);
     atomic_store(&one->references, 1);
-    XrtManagedHeader *pending = NULL;
-    OK(xrt_managed_slot_prepare(fixture.frame, 1, fixture.ops, sizeof(Payload), &pending));
-    ((Payload *)pending)->value = 3;
-    BAD(xrt_place_move_replace(slot(&fixture, 1), slot(&fixture, 2), NULL));
-    BAD(xrt_place_move_replace(slot(&fixture, 2), slot(&fixture, 1), NULL));
-    BAD(xrt_place_borrow(slot(&fixture, 1), &borrowed));
-    OK(xrt_managed_slot_abort(fixture.frame, 1));
     XrtPlace nullable = slot(&fixture, 0); nullable.nulls = XRT_PLACE_NULLABLE;
     BAD(xrt_place_copy_replace(slot(&fixture, 1), nullable, NULL));
     XrtPlace nullable_to = slot(&fixture, 1); nullable_to.nulls = XRT_PLACE_NULLABLE;
@@ -191,14 +186,7 @@ static void frame_move_transfers(void) {
     OK(xrt_place_frame_move_replace(fixture.frame,2,1));
     CHECK(*owner_field(&fixture,2)==one && !*owner_field(&fixture,1) &&
         xr_signed_rc_read(&one->references)==1 && atomic_load(&fixture.audit.retired)==1);
-    XrtManagedHeader *three=make(&fixture,3,3), *pending=NULL;
-    OK(xrt_managed_slot_prepare(fixture.frame,3,fixture.ops,sizeof(Payload),&pending));
-    ((Payload *)pending)->value=4;
-    BAD(xrt_place_frame_move_replace(fixture.frame,3,2));
-    CHECK(*owner_field(&fixture,3)==three && *owner_field(&fixture,2)==one);
-    BAD(xrt_place_frame_move_replace(fixture.frame,2,3));
-    CHECK(*owner_field(&fixture,3)==three && *owner_field(&fixture,2)==one);
-    OK(xrt_managed_slot_abort(fixture.frame,3));
+    XrtManagedHeader *three=make(&fixture,3,3);
     size_t allocations=atomic_load(&fixture.audit.allocations);
     xrt_billing_owner_fail_after(fixture.billing,0); xrt_billing_owner_close(fixture.billing);
     OK(xrt_place_frame_move_replace(fixture.frame,4,2));
@@ -451,12 +439,6 @@ static void edge_publication(void) {
     uint8_t tags[] = {30, 40}, source_tags[] = {11, 22}, expected[] = {11, 22};
     PublicationBytes bytes = {tags, source_tags, 2, 0, {11, 22}};
     XrtPlacePublication publication = {publish_bytes, &bytes};
-    XrtManagedHeader *pending = NULL;
-    OK(xrt_managed_slot_prepare(fixture.frame, 3, fixture.ops, sizeof(Payload), &pending));
-    ((Payload *)pending)->value = 5;
-    BAD(xrt_place_edge_transfer(edges, 2, &publication));
-    CHECK(tags[0] == 30 && tags[1] == 40 && !bytes.calls && source_tags[0] == 11 && source_tags[1] == 22);
-    OK(xrt_managed_slot_abort(fixture.frame, 3));
     XrtManagedSlotLocation destination, other, source;
     OK(xrt_managed_slot_location(fixture.frame, 2, &destination));
     OK(xrt_managed_slot_location(fixture.frame, 3, &other));
@@ -606,12 +588,6 @@ static void external_edge_copies(void) {
     BAD(xrt_place_edge_transfer(edges, 2, NULL));
     CHECK(!busy && !other_busy && outside == one);
     edges[1].source = field;
-    XrtManagedHeader *pending = NULL;
-    OK(xrt_managed_slot_prepare(fixture.frame, 8, fixture.ops, sizeof(Payload), &pending));
-    ((Payload *)pending)->value = 4;
-    BAD(xrt_place_edge_transfer(edges, 2, NULL));
-    CHECK(outside == one && !*owner_field(&fixture, 8));
-    OK(xrt_managed_slot_abort(fixture.frame, 8));
     size_t calls = guard.calls, allocations = atomic_load(&fixture.audit.allocations);
     xrt_billing_owner_fail_after(fixture.billing, 0); xrt_billing_owner_close(fixture.billing);
     OK(xrt_place_edge_transfer(edges, 2, NULL));
@@ -692,17 +668,6 @@ static void single_edge_boundaries(void) {
         busy = false; guard.writable = false;
         CHECK(xrt_place_edge_transfer(edges, count, &publication) == XRT_MANAGED_CLOSED);
         guard.writable = true;
-        const size_t pending_slots[] = {0, 1, 8};
-        for (size_t i = 0; i < sizeof(pending_slots) / sizeof(*pending_slots); ++i) {
-            XrtManagedHeader *pending = NULL;
-            if (pending_slots[i] == 1) edges[0].destination = slot(&fixture, 1);
-            OK(xrt_managed_slot_prepare(fixture.frame, pending_slots[i], fixture.ops, sizeof(Payload), &pending));
-            ((Payload *)pending)->value = 3;
-            BAD(xrt_place_edge_transfer(edges, count, &publication));
-            CHECK(outside == two && *owner_field(&fixture, 0) == one && !busy);
-            OK(xrt_managed_slot_abort(fixture.frame, pending_slots[i]));
-            edges[0].destination = field;
-        }
         make(&fixture, 8, 4);
         BAD(xrt_place_edge_transfer(edges, count, &publication));
         OK(xrt_managed_slot_drop(fixture.frame, 8));
@@ -781,15 +746,9 @@ static void inline_home_transfers(void) {
     fixture.audit.watch = false;
     OK(xrt_place_edge_transfer(swap, 2, NULL));
     CHECK(homes->left == two && homes->right == two && xr_signed_rc_read(&two->references) == 2);
-    XrtManagedHeader *pending = NULL;
-    OK(xrt_managed_slot_prepare(fixture.frame, 0, fixture.ops, sizeof(Payload), &pending));
-    ((Payload *)pending)->value = 3;
-    BAD(xrt_place_edge_transfer(swap, 2, NULL));
-    CHECK(homes->left == two && homes->right == two);
-    OK(xrt_managed_slot_abort(fixture.frame, 0));
     OK(xrt_managed_frame_leave(fixture.root, fixture.frame));
     fixture.frame = outer;
-    CHECK(atomic_load(&fixture.audit.retired) == 3);
+    CHECK(atomic_load(&fixture.audit.retired) == 2);
     fixture_done(&fixture);
     puts("inline owner places: parallel swaps, real aliases and publish-before-drop PASS");
 }

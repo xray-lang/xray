@@ -1231,8 +1231,7 @@ static XrtManagedStatus inline_home_check(const XrtInlineValueHome *home, const 
         if (status != XRT_MANAGED_OK || value.busy != domain || temporary.busy != domain ||
             (const void *)value.owner != (const unsigned char *)home->value + spec->owned_offsets[i] ||
             (const void *)temporary.owner != (const unsigned char *)home->temporary + spec->owned_offsets[i] ||
-            !value.pending || !temporary.pending || value.pending->value || value.pending->allocation_bytes ||
-            temporary.pending->value || temporary.pending->allocation_bytes || *temporary.owner)
+            *temporary.owner)
             return XRT_MANAGED_ARGUMENT;
     }
     return XRT_MANAGED_OK;

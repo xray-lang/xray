@@ -143,14 +143,16 @@ static void string_window(void) {
     XrtManagedOps *ops = NULL;
     OK(xrt_runtime_type_plan_new(billing, &geometry, &plan));
     OK(xrt_managed_ops_bind(billing, plan, &ops));
+    XrtManagedPending staged = {0};
     XrtManagedHeader *lookalike = NULL;
-    OK(xrt_managed_slot_prepare(frame, 5, ops, sizeof(XrtStringBacking) + sizeof(text) + 1, &lookalike));
-    XrtStringBacking *shaped = (XrtStringBacking *)lookalike;
+    OK(xrt_managed_prepare(ops, sizeof(XrtStringBacking) + sizeof(text) + 1, &staged));
+    XrtStringBacking *shaped = (XrtStringBacking *)staged.value;
     shaped->length = sizeof(text);
     shaped->runes = 3;
     memcpy(shaped->bytes, text, sizeof(text));
     shaped->bytes[sizeof(text)] = 0;
-    OK(xrt_managed_slot_commit(frame, 5));
+    OK(xrt_managed_commit(&staged, &lookalike));
+    OK(xrt_managed_slot_replace(frame, 5, &lookalike));
     xrt_managed_ops_drop(ops);
     xrt_runtime_type_plan_drop(plan);
 

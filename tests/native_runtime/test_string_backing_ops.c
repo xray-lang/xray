@@ -374,13 +374,7 @@ static void pod_display_values(void) {
     value = 1; atomic_store(&f.audit.remaining, 0);
     STATUS(SLOT_INTO(f.frame, 0, xrt_string_backing_pod_display_create(&f.types, &description, &value, &slot_out)), XRT_MANAGED_OOM);
     CHECK(borrow(&f, 0) == old); same_bill(&f, baseline); atomic_store(&f.audit.remaining, SIZE_MAX);
-    XrtManagedHeader *pending = NULL;
-    OK(xrt_managed_slot_prepare(f.frame, 0, f.types.string, sizeof(XrtStringBacking) + 2, &pending));
-    XrtManagedSlotLocation location; OK(xrt_managed_slot_location(f.frame, 0, &location));
-    baseline = xrt_billing_owner_stats(f.billing);
-    STATUS(SLOT_INTO(f.frame, 0, xrt_string_backing_pod_display_create(&f.types, &description, &value, &slot_out)), XRT_MANAGED_ARGUMENT);
-    CHECK(location.pending->value == pending && borrow(&f, 0) == old); same_bill(&f, baseline);
-    OK(xrt_managed_slot_abort(f.frame, 0)); fixture_done(&f);
+    fixture_done(&f);
     puts("POD primitive and nested Nullable display preserves exact bytes and owner rollback");
 }
 static XrtStringSplitResult split_into(Fixture *f, size_t slot, const XrtStringBacking *text,
@@ -453,16 +447,6 @@ static void failures_and_refunds(void) {
     STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_copy_into(text, &slot_out)), XRT_MANAGED_REFCOUNT);
     STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_repeat_create(&f.types, text, 1, &slot_out)), XRT_MANAGED_REFCOUNT);
     CHECK(borrow(&f, 3) == old); atomic_store(&text->managed.references, 1); same_bill(&f, baseline);
-    XrtManagedHeader *pending = NULL;
-    OK(xrt_managed_slot_prepare(f.frame, 3, f.types.string, sizeof(XrtStringBacking) + 2, &pending));
-    XrtStringBacking *partial = (XrtStringBacking *)pending;
-    partial->length = partial->runes = 1; memcpy(partial->bytes, "p", 2);
-    XrtBillingStats with_pending = xrt_billing_owner_stats(f.billing);
-    STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_copy_into(text, &slot_out)), XRT_MANAGED_ARGUMENT);
-    STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_slice_create(&f.types, text, 0, 1, &slot_out)), XRT_MANAGED_ARGUMENT);
-    result = split_into(&f, 3, text, separator); STATUS(result.status, XRT_MANAGED_ARGUMENT);
-    CHECK(borrow(&f, 3) == old && xr_signed_rc_read(&text->managed.references) == 1); same_bill(&f, with_pending);
-    OK(xrt_managed_slot_commit(f.frame, 3)); CHECK(borrow(&f, 3) == pending); slot_is(&f, 3, "p");
     xrt_billing_owner_close(f.billing);
     STATUS(SLOT_INTO(f.frame, 3, xrt_string_backing_slice_create(&f.types, text, 0, 1, &slot_out)), XRT_MANAGED_CLOSED);
     OK(SLOT_INTO(f.frame, 3, xrt_string_backing_copy_into(text, &slot_out))); CHECK(borrow(&f, 3) == &text->managed);
@@ -519,16 +503,9 @@ static void owned_append_aliases(void) {
 static void owned_append_preflight(void) {
     Fixture f; fixture_init(&f, SIZE_MAX);
     OK(SLOT_INTO(f.frame, 0, xrt_string_backing_create(&f.types, "p", 1, 64, &slot_out)));
-    XrtStringBacking *source = string(&f, 0), *old = make(&f, 1, "old"), *suffix = make(&f, 3, "z");
-    XrtManagedHeader *pending = NULL;
-    OK(xrt_managed_slot_prepare(f.frame, 1, f.types.string, sizeof(XrtStringBacking) + 2, &pending));
-    XrtBillingStats before = xrt_billing_owner_stats(f.billing);
-    XrtStringAppendOwned input = {0,1,suffix};
-    STATUS(xrt_string_backing_append_owned(f.frame, &f.types, &input), XRT_MANAGED_ARGUMENT);
-    CHECK(borrow(&f, 0) == &source->managed && borrow(&f, 1) == &old->managed && !borrow(&f, 2));
-    slot_is(&f, 0, "p"); same_bill(&f, before);
-    OK(xrt_managed_slot_abort(f.frame, 1));
-    input.result_slot = 0;
+    XrtStringBacking *source = string(&f, 0), *suffix = make(&f, 3, "z");
+    (void)make(&f, 1, "old");
+    XrtStringAppendOwned input = {0,0,suffix};
     STATUS(xrt_string_backing_append_owned(f.frame, &f.types, &input), XRT_MANAGED_ARGUMENT);
     input.result_slot = 1;
     slot_is(&f, 0, "p"); slot_is(&f, 1, "old");
