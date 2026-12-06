@@ -1785,7 +1785,11 @@ static bool source_json_projection_call(SourceContext *ctx, AstNode *node,
         source_json_project_optional(ctx, input, arm, member, value);
 }
 
-#include "xxir_source_json_record_decode.inc.c"
+static bool source_json_schema_decoding(const XrXirTypes *, XrXirType);
+static bool source_json_decode_checked(SourceContext *, AstNode *, XrXirType, SourceValue,
+    const SourceValue *, SourceValue *);
+static bool source_json_require_checked(SourceContext *, AstNode *, XrXirType, XrXirType,
+    SourceName *, SourceValue *);
 static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
     SourceExpectedType result_context, bool from_object, SourceValue *value) {
     const CallExprNode *call = &node->as.call_expr;
@@ -1802,7 +1806,7 @@ static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
         target = xr_xir_nullable_element(&ctx->types, result_context.type);
     }
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
-    bool schema = xr_xir_type_is_struct(&ctx->types, target) || xr_xir_type_is_nullable(&ctx->types, target);
+    bool schema = source_json_schema_decoding(&ctx->types, target);
     if (!schema && target != XR_XIR_JSON_VALUE && arm == XR_XIR_JSON_ARM_COUNT)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON decoding target has no admitted decoder");
 
@@ -1885,7 +1889,7 @@ static bool source_json_get_call(SourceContext *ctx, AstNode *node,
         target = xr_xir_nullable_element(&ctx->types, context.type);
     }
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
-    const bool schema = xr_xir_type_is_struct(&ctx->types, target) || xr_xir_type_is_nullable(&ctx->types, target);
+    const bool schema = source_json_schema_decoding(&ctx->types, target);
     if (!schema && target != XR_XIR_JSON_VALUE && arm == XR_XIR_JSON_ARM_COUNT)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON path target has no admitted decoder");
     SourceName *reader = source_json_path_reader(ctx, call->callee, true);
@@ -1947,8 +1951,12 @@ static bool source_json_require_call(SourceContext *ctx, AstNode *node,
         [XR_XIR_JSON_OBJECT_ARM] = "jsonRequirePathObject",
     };
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
-    const bool schema = xr_xir_type_is_struct(&ctx->types, target) || xr_xir_type_is_nullable(&ctx->types, target);
-    const char *name = (target == XR_XIR_JSON_VALUE || schema) ? "jsonRequirePathValue" :
+    XrXirType array_element = xr_xir_array_element(&ctx->types, target);
+    const char *array_reader = array_element == XR_XIR_I64 ? "jsonRequirePathI64Array" :
+        array_element == XR_XIR_STRING ? "jsonRequirePathStringArray" : NULL;
+    const bool schema = !array_reader && source_json_schema_decoding(&ctx->types, target);
+    const char *name = array_reader ? array_reader :
+        (target == XR_XIR_JSON_VALUE || schema) ? "jsonRequirePathValue" :
         arm < XR_XIR_JSON_ARM_COUNT ? readers[arm] : NULL;
     if (!name) return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON path target has no admitted decoder");
     SourceName *error = source_json_nominal(ctx, "JSON", "PathError");
@@ -3072,6 +3080,7 @@ static bool source_loop_exit(SourceContext *ctx, AstNode *node) {
         XR_XIR_UNIT, {0}, {0}, leaving ? target : 0, {0}}, NULL);
 }
 #include "xxir_source_iteration.inc.c"
+#include "xxir_source_json_record_decode.inc.c"
 #include "xxir_source_json_encoding.inc.c"
 #include "xxir_source_catch.inc.c"
 static bool source_unreachable_statement(SourceContext *ctx, AstNode *node);

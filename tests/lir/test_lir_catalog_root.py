@@ -571,6 +571,7 @@ def run_cold_json_require_path(args, work):
     consumers = set()
     for name, evidence in (("public_require_path", "public-json-require-path-cold"),
                            ("public_record_path_require", "public-json-require-record-cold"),
+                           ("public_typed_array_decode", "public-json-typed-array-decode-cold"),
                            ("public_nullable_path_targets", "public-json-nullable-targets-cold"),
                            ("public_nullable_record_decode", "public-json-nullable-record-cold"),
                            ("invoke_live_json_object", "public-json-live-object-cold")):
@@ -762,6 +763,7 @@ def run_json_encode_controls(args, work):
 
 def run_json_warm_controls(args, work):
     run_public_json_document(args, work / "public-json", "public_dynamic_parse")
+    run_public_json_document(args, work / "public-json-typed-array-decode", "public_typed_array_decode")
     run_public_json_document(args, work / "public-json-path", "public_contains_path")
     run_public_json_document(args, work / "public-json-get-path", "public_get_path")
     run_public_json_document(args, work / "public-json-record-decode", "public_record_decode")
