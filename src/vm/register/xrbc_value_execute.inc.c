@@ -628,6 +628,7 @@ static XrtManagedStatus rbc_value_place(RbcValueOrigin origin, bool temporary, s
     XrtValueKind kind=image->types[home->type-1].kind;
     XrtPlaceNull nulls = kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) ||
         kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_MAP_STRING_BOOL ||
+        kind == XRT_VALUE_MAP_STRING_F64 ||
         kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_MAP_STRING_RECORD ||
         kind == XRT_VALUE_SET_I64 || kind == XRT_VALUE_CLASS ?
         XRT_PLACE_NONNULL : XRT_PLACE_NULLABLE;

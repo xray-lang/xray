@@ -1510,6 +1510,17 @@ XRAY_API bool xrt_native_map_bool_get(const XrtManagedHeader *map, const XrtStri
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
     return found;
 }
+XRAY_API bool xrt_native_map_f64_get(const XrtManagedHeader *map, const XrtStringBacking *key,
+    double *value, uint32_t source_id) {
+    _Static_assert(sizeof(double) == sizeof(int64_t), "F64 Map storage preserves the entire scalar lane");
+    bool found = false;
+    int64_t bits = 0;
+    XrtManagedStatus status = value ? xrt_map_f64_get_bits((const XrtMapBacking *)map, key, &bits, &found) :
+        XRT_MANAGED_ARGUMENT;
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+    memcpy(value, &bits, sizeof(bits));
+    return found;
+}
 typedef enum CollectionProjection {
     COLLECTION_MAP_KEYS=XRT_MAP_KEYS,
     COLLECTION_MAP_VALUES=XRT_MAP_VALUES,

@@ -15,7 +15,8 @@ typedef struct MapLiteralInputs {
     XrtManagedOps *record_boxes;
     const XrtValuePlan *json_plan;
     const XrtValuePlan *record_plan;
-    bool uses_strings, json_raw, uses_bool;
+    XrtValueKind scalar_kind;
+    bool uses_strings, json_raw;
 } MapLiteralInputs;
 
 static bool map_literal_owns_value(MapLiteralInputs inputs) {
@@ -35,13 +36,13 @@ static bool map_literal_spread(const XrtMapBacking *map, MapLiteralInputs inputs
     bool matches = inputs.record_plan ? xrt_map_record_value_plan(owner) == inputs.record_plan :
         inputs.json_plan ? xrt_map_json_value_matches(owner, inputs.json_plan) :
         inputs.uses_strings ? xrt_map_string_value_matches(owner) :
-        xrt_backing_collection_matches(owner, inputs.uses_bool ? XRT_VALUE_MAP_STRING_BOOL : XRT_VALUE_MAP_STRING_I64);
+        xrt_backing_collection_matches(owner, inputs.scalar_kind);
     if (!matches || !map_shape(map) || map->capacity > (SIZE_MAX - sizeof(*map)) / sizeof(XrtMapBackingRow))
         return false;
     for (size_t ordinal = 0; ordinal < map->length; ++ordinal) {
         size_t entry = map_order_entry(map, ordinal);
         if (entry == SIZE_MAX || !map_literal_key(map->rows[entry].key) ||
-            (inputs.uses_bool && (uint64_t)map->rows[entry].value > 1) ||
+            (inputs.scalar_kind == XRT_VALUE_MAP_STRING_BOOL && (uint64_t)map->rows[entry].value > 1) ||
             (map_literal_owns_value(inputs) && !map_literal_value_matches(inputs, map->rows[entry].value_owner)))
             return false;
     }
@@ -115,7 +116,7 @@ static XrtManagedStatus map_literal_inputs_pin(const XrtMapLiteral *literal,
             if (!map_literal_spread(source.spread, inputs)) return XRT_MANAGED_ARGUMENT;
             count = source.spread->length;
         } else {
-            if (!map_literal_key(source.key) || (inputs.uses_bool && (uint64_t)inputs.scalar[n].value > 1))
+            if (!map_literal_key(source.key) || (inputs.scalar_kind == XRT_VALUE_MAP_STRING_BOOL && (uint64_t)inputs.scalar[n].value > 1))
                 return XRT_MANAGED_ARGUMENT;
             if (inputs.json_raw && !xrt_value_json_input_valid(inputs.json_plan, inputs.json_values[n].value))
                 return XRT_MANAGED_ARGUMENT;
@@ -149,12 +150,16 @@ static XrtManagedStatus map_literal_inputs_pin(const XrtMapLiteral *literal,
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_literal_inputs_retain(const XrtMapLiteral *literal,
     const XrtMapLiteralInput *inputs, size_t *capacity) {
-    return map_literal_inputs_pin(literal, (MapLiteralInputs){.scalar=inputs}, capacity);
+    return map_literal_inputs_pin(literal, (MapLiteralInputs){.scalar=inputs,.scalar_kind=XRT_VALUE_MAP_STRING_I64}, capacity);
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_map_bool_literal_inputs_retain(const XrtMapLiteral *literal,
     const XrtMapLiteralInput *inputs, size_t *capacity) {
-    return map_literal_inputs_pin(literal, (MapLiteralInputs){.scalar=inputs,.uses_bool=true}, capacity);
+    return map_literal_inputs_pin(literal, (MapLiteralInputs){.scalar=inputs,.scalar_kind=XRT_VALUE_MAP_STRING_BOOL}, capacity);
+}
+XR_FUNCDEF XrtManagedStatus xrt_map_f64_literal_inputs_retain(const XrtMapLiteral *literal,
+    const XrtMapLiteralInput *inputs, size_t *capacity) {
+    return map_literal_inputs_pin(literal, (MapLiteralInputs){.scalar=inputs,.scalar_kind=XRT_VALUE_MAP_STRING_F64}, capacity);
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_string_literal_inputs_retain(const XrtMapLiteral *literal,
     const XrtMapStringLiteralInput *inputs, size_t *capacity) {
@@ -276,14 +281,21 @@ XR_FUNCDEF XrtManagedStatus xrt_map_backing_literal_create(XrtManagedFrame *fram
     XrtMapLiteralDuplicate *duplicate) {
     if (!types || !xrt_map_scalar_ops_match(types->map)) return XRT_MANAGED_ARGUMENT;
     return map_literal_create(frame, slot, types->map, literal,
-        (MapLiteralInputs){.scalar=inputs}, duplicate);
+        (MapLiteralInputs){.scalar=inputs,.scalar_kind=XRT_VALUE_MAP_STRING_I64}, duplicate);
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_bool_literal_create(XrtManagedFrame *frame, size_t slot,
     XrtManagedOps *ops, const XrtMapLiteral *literal, const XrtMapLiteralInput *inputs,
     XrtMapLiteralDuplicate *duplicate) {
     if (!xrt_map_bool_ops_match(ops)) return XRT_MANAGED_ARGUMENT;
     return map_literal_create(frame, slot, ops, literal,
-        (MapLiteralInputs){.scalar=inputs,.uses_bool=true}, duplicate);
+        (MapLiteralInputs){.scalar=inputs,.scalar_kind=XRT_VALUE_MAP_STRING_BOOL}, duplicate);
+}
+XR_FUNCDEF XrtManagedStatus xrt_map_f64_literal_create(XrtManagedFrame *frame, size_t slot,
+    XrtManagedOps *ops, const XrtMapLiteral *literal, const XrtMapLiteralInput *inputs,
+    XrtMapLiteralDuplicate *duplicate) {
+    if (!xrt_map_f64_ops_match(ops)) return XRT_MANAGED_ARGUMENT;
+    return map_literal_create(frame, slot, ops, literal,
+        (MapLiteralInputs){.scalar=inputs,.scalar_kind=XRT_VALUE_MAP_STRING_F64}, duplicate);
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_string_literal_create(XrtManagedFrame *frame, size_t slot,
     XrtManagedOps *ops, const XrtMapLiteral *literal, const XrtMapStringLiteralInput *inputs,

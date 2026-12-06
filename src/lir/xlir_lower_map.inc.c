@@ -116,7 +116,8 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
         return lower_unsupported(c, "Map operation requires an admitted physical family");
     if (construct && xr_lir_record_map_element(c->module, family) && count)
         return lower_unsupported(c, "ordered record Map constructor requires zero arguments");
-    if (construct && !count && (family == XR_LIR_MAP_STRING_BOOL || xr_lir_record_map_element(c->module, family))) {
+    if (construct && !count && (family == XR_LIR_MAP_STRING_BOOL || family == XR_LIR_MAP_STRING_F64 ||
+        xr_lir_record_map_element(c->module, family))) {
         /* The empty literal publisher already binds the exact backing. */
         const XrLirMapLiteral empty = {0};
         uint32_t literal = 0;

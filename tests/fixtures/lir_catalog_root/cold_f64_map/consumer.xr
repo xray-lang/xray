@@ -1,0 +1,37 @@
+import {orderedRate, emptyRate, lookup, projected, checkedRate, Fault} from "std/time/plain_map"
+
+fn run() {
+    const table = orderedRate(12.25)
+    const empty = emptyRate()
+    print(len(empty))
+    print(len(table))
+    print(table.keys()[0])
+    print(table.keys()[1])
+    print(table.keys()[2])
+    print(table.keys()[3])
+    print(table.keys()[4])
+    const values = projected(table)
+    print(values[0])
+    print(1.0 / values[1] == -1.0 / 0.0)
+    print(values[2])
+    print(values[3])
+    print(values[4] != values[4])
+    print(table["正无穷"])
+    print(table["负无穷"])
+    print(table["非数"] != table["非数"])
+    print(1.0 / table["负零"] == -1.0 / 0.0)
+    print(lookup(table, "有限")!)
+    print(1.0 / lookup(table, "负零")! == -1.0 / 0.0)
+    print(lookup(table, "absent") == null)
+    print(table.containsKey("非数"))
+    print(table.containsKey("absent"))
+    const landed = try! checkedRate(9.5, false)
+    try {
+        const unused = try checkedRate(3.5, true)
+        print(len(unused))
+    } catch (error: Fault) {
+        print(error == Fault.Stop)
+    }
+    print(landed["有限"])
+}
+run()

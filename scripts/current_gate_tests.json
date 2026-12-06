@@ -23,6 +23,7 @@
     "test_lir_catalog_root",
     "test_lir_catalog_record_map_calls",
     "test_lir_catalog_ordinary_bool_map",
+    "test_lir_catalog_ordinary_f64_map",
     "test_lir_catalog_json_read",
     "test_lir_catalog_json_read_require",
     "test_lir_catalog_json_read_required_classes",

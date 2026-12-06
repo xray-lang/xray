@@ -87,6 +87,14 @@ XR_FUNC XrtManagedStatus xrt_map_bool_literal_inputs_retain(const XrtMapLiteral 
 XR_FUNC XrtManagedStatus xrt_map_bool_literal_create(XrtManagedFrame *, size_t, XrtManagedOps *,
     const XrtMapLiteral *, const XrtMapLiteralInput *, XrtMapLiteralDuplicate *);
 XR_FUNC XrtManagedStatus xrt_map_bool_get(const XrtMapBacking *, const XrtStringBacking *, bool *, bool *);
+/* F64 values occupy the same byte lane as i64, with an independent owner. */
+XR_FUNC XrtManagedStatus xrt_map_f64_value_ops(XrtBillingOwner *, XrtManagedOps **);
+XR_FUNC bool xrt_map_f64_ops_match(const XrtManagedOps *);
+XR_FUNC XrtManagedStatus xrt_map_f64_literal_inputs_retain(const XrtMapLiteral *,
+    const XrtMapLiteralInput *, size_t *);
+XR_FUNC XrtManagedStatus xrt_map_f64_literal_create(XrtManagedFrame *, size_t, XrtManagedOps *,
+    const XrtMapLiteral *, const XrtMapLiteralInput *, XrtMapLiteralDuplicate *);
+XR_FUNC XrtManagedStatus xrt_map_f64_get_bits(const XrtMapBacking *, const XrtStringBacking *, int64_t *, bool *);
 XR_FUNC bool xrt_map_string_ops_match(const XrtManagedOps *);
 /* Both input arrays remain live and unchanged through the synchronous call. */
 XR_FUNC XrtManagedStatus xrt_map_string_create(XrtManagedFrame *, size_t, XrtManagedOps *,

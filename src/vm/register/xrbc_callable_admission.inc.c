@@ -388,7 +388,7 @@ static bool rbc_requires_typed_value(const XrtValueImage *image, uint32_t type) 
         payload = element;
     }
     return kind == XRT_VALUE_FUNCTION || kind == XRT_VALUE_CLASS || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
-        kind == XRT_VALUE_MAP_STRING_RECORD || kind == XRT_VALUE_MAP_STRING_BOOL ||
+        kind == XRT_VALUE_MAP_STRING_RECORD || kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
         xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_channel_endpoint(kind) || rbc_callable_home_type(image, type);
 }
 

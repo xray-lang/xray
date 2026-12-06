@@ -125,7 +125,7 @@ static bool rbc_value_map(const XrRbcModule *module,const XrRbcValueCode *code,u
     XrtValueKind kind = rbc_value_kind(module,code,value);
     return home && (kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
         kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || ((kind == XRT_VALUE_MAP_STRING_RECORD ||
-            kind == XRT_VALUE_MAP_STRING_BOOL) &&
+            kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64) &&
             xr_rbc_module_code_owner(module))) && home->owner_count==1 &&
         home->size==sizeof(XrtManagedHeader *) && code->locations[value].kind==XR_RBC_VALUE_NOWHERE &&
         (!destination || (!home->parameter && home->offset!=SIZE_MAX && home->temporary_offset!=SIZE_MAX &&
@@ -869,7 +869,7 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
     if (!aggregate && kind==XRT_VALUE_RECORD)
         return rbc_value_exact_home(module,code,result,rbc_result_value_type(callee),true);
     if (!aggregate && (kind==XRT_VALUE_MAP_STRING_JSON_SCALAR || kind==XRT_VALUE_MAP_STRING_STRING ||
-        kind==XRT_VALUE_MAP_STRING_BOOL || kind==XRT_VALUE_MAP_STRING_RECORD))
+        kind==XRT_VALUE_MAP_STRING_BOOL || kind==XRT_VALUE_MAP_STRING_F64 || kind==XRT_VALUE_MAP_STRING_RECORD))
         return rbc_value_map(module,code,result,true) && rbc_value_home(code,result)->type==rbc_result_value_type(callee);
     if (!aggregate && kind==XRT_VALUE_SUM) {
         const XrtValueImage *image=xr_rbc_module_value_image(module);
@@ -1642,7 +1642,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             return rbc_value_slice_call(module,code,callee,a)!=NULL;
         if (a.other) return false;
         XrtValueKind result_kind = rbc_value_kind(module,code,a.result);
-        if (result_kind == XRT_VALUE_MAP_STRING_STRING || result_kind == XRT_VALUE_MAP_STRING_BOOL)
+        if (result_kind == XRT_VALUE_MAP_STRING_STRING || result_kind == XRT_VALUE_MAP_STRING_BOOL ||
+            result_kind == XRT_VALUE_MAP_STRING_F64)
             return rbc_value_map(module,code,a.result,true) && rbc_value_home(code,a.result)->type==result_type;
         if (callee && rbc_value_inline(module,code,a.result,true))
             return result_type==rbc_value_home(code,a.result)->type;

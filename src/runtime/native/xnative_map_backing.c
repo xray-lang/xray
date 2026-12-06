@@ -72,10 +72,11 @@ XR_FUNCDEF XrtManagedStatus xrt_map_backing_snapshot_held(XrtManagedFrame *frame
     const XrtManagedHeader *owner = (const XrtManagedHeader *)map;
     bool integer = xrt_backing_collection_matches(owner, XRT_VALUE_MAP_STRING_I64);
     bool boolean = !integer && xrt_backing_collection_matches(owner, XRT_VALUE_MAP_STRING_BOOL);
-    XrtBackingArrayKind kind = keys ? XRT_BACKING_ARRAY_STRING :
-        boolean ? XRT_BACKING_ARRAY_BOOL : XRT_BACKING_ARRAY_I64;
+    bool floating = !integer && !boolean && xrt_backing_collection_matches(owner, XRT_VALUE_MAP_STRING_F64);
+    XrtBackingArrayKind kind = keys ? XRT_BACKING_ARRAY_STRING : boolean ? XRT_BACKING_ARRAY_BOOL :
+        floating ? XRT_BACKING_ARRAY_F64 : XRT_BACKING_ARRAY_I64;
     if (!types || !types->arrays[kind] ||
-        !(integer || boolean ||
+        !(integer || boolean || floating ||
           (keys && (xrt_map_string_value_matches(owner) || xrt_map_json_value_plan(owner) ||
               xrt_map_record_value_plan(owner)))) ||
         !map_shape(map))
@@ -597,6 +598,18 @@ XR_FUNCDEF XrtManagedStatus xrt_map_bool_get(const XrtMapBacking *map,
     if (status != XRT_MANAGED_OK) return status;
     if (match && (uint64_t)match->value > 1) return XRT_MANAGED_ARGUMENT;
     *value = match && match->value;
+    *found = match != NULL;
+    return XRT_MANAGED_OK;
+}
+XR_FUNCDEF XrtManagedStatus xrt_map_f64_get_bits(const XrtMapBacking *map,
+    const XrtStringBacking *key, int64_t *value, bool *found) {
+    if (!xrt_backing_collection_matches((const XrtManagedHeader *)map, XRT_VALUE_MAP_STRING_F64) ||
+        !map_shape(map) || !xrt_backing_string_matches((const XrtManagedHeader *)key) || !value || !found)
+        return XRT_MANAGED_ARGUMENT;
+    const XrtMapBackingRow *match = NULL;
+    XrtManagedStatus status = map_find(map, key, NULL, &match);
+    if (status != XRT_MANAGED_OK) return status;
+    *value = match ? match->value : 0;
     *found = match != NULL;
     return XRT_MANAGED_OK;
 }

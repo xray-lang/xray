@@ -973,8 +973,8 @@ def run_json_class_forwarder_case(args, work, provider_source, consumer_source, 
                 not generated.exists(), (denied, cold))
 
 
-def run_ordinary_bool_map(args, work):
-    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/cold_bool_map"
+def run_ordinary_scalar_map(args, work, family):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root" / f"cold_{family}_map"
     expected = (fixtures / "consumer.out").read_bytes()
     warm = work / "warm"
     root = warm / "stdlib"
@@ -984,7 +984,7 @@ def run_ordinary_bool_map(args, work):
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
     consumer = warm / "consumer.xr"
     shutil.copyfile(fixtures / "consumer.xr", consumer)
-    binary = warm / ("bool-map.exe" if os.name == "nt" else "bool-map")
+    binary = warm / (f"{family}-map.exe" if os.name == "nt" else f"{family}-map")
     vm = invoke(warm, "vm", [args.binary, "run", consumer], env=env)
     require(vm == (0, expected, b""), (vm, warm))
     build_public_json_document(args, warm, consumer, binary, env=env)
@@ -1880,7 +1880,8 @@ def main():
     groups = {
         "root": run_root_controls,
         "record_map_calls": run_cold_record_map_calls,
-        "ordinary_bool_map": run_ordinary_bool_map,
+        "ordinary_bool_map": lambda args, work: run_ordinary_scalar_map(args, work, "bool"),
+        "ordinary_f64_map": lambda args, work: run_ordinary_scalar_map(args, work, "f64"),
         "json_read": run_json_read_controls,
         "json_read_require": run_json_read_require,
         "json_read_required_classes": run_json_read_required_classes,

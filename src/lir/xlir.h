@@ -81,6 +81,7 @@ enum XrLirBuiltinType {
     XR_LIR_MAP_JSON_CELL, /* An activation-local binding for the canonical JSON Object. */
     XR_LIR_RUNE,
     XR_LIR_MAP_STRING_BOOL,
+    XR_LIR_MAP_STRING_F64,
     XR_LIR_TYPE_COUNT
 };
 

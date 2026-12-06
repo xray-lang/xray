@@ -1,0 +1,17 @@
+export fn orderedRate(value: f64) -> Map<string, f64> {
+    const special: Map<string, f64> = {"负零": -0.0, "正无穷": 1.0 / 0.0}
+    return {"有限": value, ...special, "负无穷": -1.0 / 0.0, "非数": 0.0 / 0.0}
+}
+
+export fn emptyRate() -> Map<string, f64> { return Map<string, f64>() }
+
+export fn lookup(rates: Map<string, f64>, key: string) -> f64? { return rates.get(key) }
+
+export fn projected(rates: Map<string, f64>) -> Array<f64> { return rates.values() }
+
+export enum Fault { Stop }
+
+export fn checkedRate(value: f64, stop: bool) throws(Fault) -> Map<string, f64> {
+    if (stop) { throw Fault.Stop }
+    return orderedRate(value)
+}

@@ -73,7 +73,9 @@ static void map_literal_release_inputs(XrtManagedSlotLocation guard,
     xrt_managed_domain_leave(guard);
 }
 static void native_scalar_map_literal_create(XrtManagedFrame *frame, size_t slot,
-    const XrtMapLiteral *literal, const XrtMapLiteralInput *inputs, bool boolean, uint32_t source_id) {
+    const XrtMapLiteral *literal, const XrtMapLiteralInput *inputs, XrtValueKind kind, uint32_t source_id) {
+    bool boolean = kind == XRT_VALUE_MAP_STRING_BOOL;
+    bool floating = kind == XRT_VALUE_MAP_STRING_F64;
     XrtValueRoot *owner = xrt_value_root_current(source_id);
     XrtManagedSlotLocation guard = {0};
     const XrtBackingTypes *types = NULL;
@@ -85,21 +87,24 @@ static void native_scalar_map_literal_create(XrtManagedFrame *frame, size_t slot
     }
     if (status == XRT_MANAGED_OK) {
         status = boolean ? xrt_map_bool_literal_inputs_retain(literal, inputs, &capacity) :
+            floating ? xrt_map_f64_literal_inputs_retain(literal, inputs, &capacity) :
             xrt_map_literal_inputs_retain(literal, inputs, &capacity);
         held = status == XRT_MANAGED_OK;
     }
     if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(owner, &types);
     XrtBillingOwner *billing = NULL;
     XrtManagedOps *ops = NULL;
-    if (status == XRT_MANAGED_OK && boolean) {
+    if (status == XRT_MANAGED_OK && (boolean || floating)) {
         status = xrt_native_values_prepare(owner, &billing);
-        if (status == XRT_MANAGED_OK) status = xrt_map_bool_value_ops(billing, &ops);
+        if (status == XRT_MANAGED_OK)
+            status = floating ? xrt_map_f64_value_ops(billing, &ops) : xrt_map_bool_value_ops(billing, &ops);
     }
     if (status != XRT_MANAGED_OK && held) { xrt_map_literal_inputs_drop(literal, inputs); held = false; }
     if (entered) xrt_managed_domain_leave(guard);
     XrtMapLiteralDuplicate duplicate = {0};
     if (status == XRT_MANAGED_OK)
         status = boolean ? xrt_map_bool_literal_create(frame, slot, ops, literal, inputs, &duplicate) :
+            floating ? xrt_map_f64_literal_create(frame, slot, ops, literal, inputs, &duplicate) :
             xrt_map_backing_literal_create(frame, slot, types, literal, inputs, &duplicate);
     XrtManagedHeader *message = NULL;
     if (status == XRT_MANAGED_DUPLICATE_KEY)
@@ -112,11 +117,15 @@ static void native_scalar_map_literal_create(XrtManagedFrame *frame, size_t slot
 
 XRAY_API void xrt_native_map_literal_create(XrtManagedFrame *frame, size_t slot,
     const XrtMapLiteral *literal, const XrtMapLiteralInput *inputs, uint32_t source_id) {
-    native_scalar_map_literal_create(frame, slot, literal, inputs, false, source_id);
+    native_scalar_map_literal_create(frame, slot, literal, inputs, XRT_VALUE_MAP_STRING_I64, source_id);
 }
 XRAY_API void xrt_native_map_bool_literal_create(XrtManagedFrame *frame, size_t slot,
     const XrtMapLiteral *literal, const XrtMapLiteralInput *inputs, uint32_t source_id) {
-    native_scalar_map_literal_create(frame, slot, literal, inputs, true, source_id);
+    native_scalar_map_literal_create(frame, slot, literal, inputs, XRT_VALUE_MAP_STRING_BOOL, source_id);
+}
+XRAY_API void xrt_native_map_f64_literal_create(XrtManagedFrame *frame, size_t slot,
+    const XrtMapLiteral *literal, const XrtMapLiteralInput *inputs, uint32_t source_id) {
+    native_scalar_map_literal_create(frame, slot, literal, inputs, XRT_VALUE_MAP_STRING_F64, source_id);
 }
 static void native_map_from_arrays(XrtManagedFrame *frame, size_t slot,
     const XrtManagedHeader *keys, const XrtManagedHeader *values, bool boolean, uint32_t source_id) {
