@@ -16,6 +16,33 @@ static bool lower_physical_cell(const XrLirModule *m, const XrLirFunctionData *f
         value->type == XR_LIR_SET_I64_CELL || xr_lir_late_string_cell(f, value);
 }
 #include "xlir_lower_view_cells.inc.c"
+
+enum { LOWER_CELL_LIVE_USE = 1, LOWER_CELL_INVOKE_USE = 2 };
+
+/* Terminators have not been emitted yet. Account for their actual local
+ * Cells before the last-use analysis can retire the original binding. */
+static bool lower_array_cells_invoke_use(LowerFunction *f, uint32_t b, uint32_t value_count) {
+    Lower *c = f->owner;
+    const XrXirFunction *caller = f->source;
+    const XrXirInstruction *call = lower_term(c, caller, b);
+    if (!call) return false;
+    const LowerClassCall *method = lower_invoke_method(c, caller, call);
+    if (call->op != XR_XIR_INVOKE && !method) return true;
+    uint32_t target = method ? method->callee - 1 : (uint32_t)call->immediate;
+    const XrXirFunction *callee = &c->source->functions[target];
+    if (lower_empty_error(callee->error_type)) return true;
+    LowerArrayCells *cells = &f->array_cells;
+    for (uint32_t a = 0; a < callee->parameter_count; ++a) {
+        if (!lower_invoke_array_ref(c, callee->parameters[a])) continue;
+        uint32_t input = lower_invoke_argument(caller, call, method, a);
+        uint32_t binding = f->values[input].id;
+        if (!binding || binding > value_count || !cells->indices[binding - 1]) continue;
+        size_t at = (size_t)b * cells->count + cells->indices[binding - 1] - 1;
+        cells->use[at] |= LOWER_CELL_INVOKE_USE;
+        if (!cells->define[at]) cells->use[at] |= LOWER_CELL_LIVE_USE;
+    }
+    return true;
+}
 static void lower_array_cells_scan_body(LowerArrayCells *cells, uint32_t b, const XrLirBlockData *block) {
     for (uint32_t i = 0; i < block->instruction_count; ++i) {
         const XrLirInstructionView *op = &block->instructions[i].view;
@@ -103,6 +130,8 @@ static bool lower_array_cells_inventory(LowerFunction *f) {
         if (!call || !lower_string_cell_invoke_uses(f, function, b, call)) return false;
     }
     if (!lower_view_cell_uses(f)) return false;
+    for (uint32_t b = 0; b < f->source->block_count; ++b)
+        if (f->reachable[b] && !lower_array_cells_invoke_use(f, b, function->value_count)) return false;
     bool changed = true;
     while (changed) {
         changed = false;
@@ -112,7 +141,7 @@ static bool lower_array_cells_inventory(LowerFunction *f) {
             if (!term) return false;
             for (uint32_t owner = 0; owner < count; ++owner) {
                 size_t at = (size_t)b * count + owner;
-                bool live_in = cells->use[at] != 0;
+                bool live_in = (cells->use[at] & LOWER_CELL_LIVE_USE) != 0;
                 if (!cells->define[at])
                     for (uint32_t e = 0; e < lower_edge_count(f->owner,f->source,term); ++e)
                         live_in |= cells->live[(size_t)term->targets[e] * count + owner] != 0;
@@ -128,7 +157,7 @@ static bool lower_array_cell_drop_edge(const LowerFunction *f, uint32_t block,
     const LowerArrayCells *cells = &f->array_cells;
     size_t at = (size_t)block * cells->count + owner;
     if (!cells->live[at] && !cells->define[at]) return false;
-    bool any = false;
+    bool any = (cells->use[at] & LOWER_CELL_INVOKE_USE) != 0;
     for (uint32_t e = 0; e < lower_edge_count(f->owner,f->source,term); ++e)
         any |= cells->live[(size_t)term->targets[e] * cells->count + owner] != 0;
     if (edge == UINT32_MAX) return !any;
@@ -140,6 +169,15 @@ static bool lower_array_cells_edge(const LowerFunction *f, uint32_t block, uint3
     if (!term) return false;
     for (uint32_t owner = 0; owner < f->array_cells.count; ++owner)
         if (lower_array_cell_drop_edge(f, block, term, edge, owner)) return true;
+    return false;
+}
+
+static bool lower_array_cells_invoke_retires(const LowerFunction *f, uint32_t b, const XrXirInstruction *call) {
+    const LowerArrayCells *cells = &f->array_cells;
+    for (uint32_t owner = 0; owner < cells->count; ++owner)
+        if ((cells->use[(size_t)b * cells->count + owner] & LOWER_CELL_INVOKE_USE) &&
+            (lower_array_cell_drop_edge(f, b, call, 0, owner) ||
+             lower_array_cell_drop_edge(f, b, call, 1, owner))) return true;
     return false;
 }
 

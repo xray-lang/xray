@@ -1767,21 +1767,38 @@ static bool lir_catch_receives_error(const XrLirBlockData *failed,
     return edge->argument_count && edge->arguments[0] == failed->parameters[0];
 }
 
-/* The selected edge publishes the original error and moves its owners.
- * An unscoped landing can also retire a dominating local JSON container Cell. */
+static bool lir_invoke_borrowed_array_cell(const XrLirFunctionData *f,
+    const XrLirInstructionView *invoke, uint32_t cell) {
+    if (invoke->op != XR_LIR_INVOKE) return false;
+    for (uint32_t a = 0; a < invoke->operand_count; ++a) {
+        uint32_t argument = invoke->operands[a];
+        const XrLirValueData *value = &f->values[argument - 1];
+        if (value->type != XR_LIR_ARRAY_REF || !xr_lir_invoke_array_ref_element(value->array_element)) continue;
+        const XrLirInstructionView *borrow = xr_lir_internal_value_definition(f, argument);
+        if (borrow && borrow->op == XR_LIR_ARRAY_BORROW && borrow->operands[0] == cell) return true;
+    }
+    return false;
+}
+
+/* An unscoped landing can also retire a dominating JSON container Cell or an
+ * exact Array Cell the direct invoke just borrowed. */
 static bool lir_invoke_owned_landing(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *invoke, const XrLirBlockData *block, const XrLirInstructionView *branch) {
-    if (block->parameter_count < 2 || branch->op != XR_LIR_BR ||
+    if (!block->parameter_count || branch->op != XR_LIR_BR ||
         !branch->edges[0].argument_count || branch->edges[0].arguments[0] != block->parameters[0]) return false;
     const bool unscoped = !block->cleanup || !block->cleanup->frontier;
+    bool retires_borrowed_array = false;
     for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
         const XrLirInstructionView *v = &block->instructions[i].view;
         if ((v->op == XR_LIR_MAP_CELL_DROP || v->op == XR_LIR_ARRAY_CELL_DROP) && unscoped) {
             if (v->operand_count != 1 || !v->operands || !v->operands[0] || v->operands[0] > f->value_count)
                 return false;
             const XrLirInstructionView *cell = xr_lir_internal_value_definition(f, v->operands[0]);
-            if (!cell || cell->op != XR_LIR_CELL_NEW ||
-                !xr_lir_invoke_landing_cell(m, &f->values[v->operands[0] - 1])) return false;
+            if (!cell || cell->op != XR_LIR_CELL_NEW) return false;
+            bool borrowed_array = v->op == XR_LIR_ARRAY_CELL_DROP &&
+                lir_invoke_borrowed_array_cell(f, invoke, v->operands[0]);
+            if (!borrowed_array && !xr_lir_invoke_landing_cell(m, &f->values[v->operands[0] - 1])) return false;
+            retires_borrowed_array |= borrowed_array;
             continue;
         }
         if (v->op != XR_LIR_STRING_DROP && v->op != XR_LIR_ARRAY_DROP &&
@@ -1793,7 +1810,7 @@ static bool lir_invoke_owned_landing(const XrLirModule *m, const XrLirFunctionDa
         for (uint32_t p = 1; p < block->parameter_count; ++p) received |= v->operands[0] == block->parameters[p];
         if (!received) return false;
     }
-    return true;
+    return block->parameter_count > 1 || retires_borrowed_array;
 }
 
 static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirFunctionData *f,
@@ -1826,11 +1843,11 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
             uint32_t target=term->edges[1].target-1;
             const XrLirBlockData *failed=&f->blocks[target];
             const XrLirInstructionView *exit=lir_terminator(f,target);
-            if (term->edges[1].argument_count) {
+            bool owner_landing = lir_invoke_owned_landing(m, f, term, failed, exit);
+            if (term->edges[1].argument_count || owner_landing) {
                 /* Inside an active cleanup scope the landing stays in that
                  * scope and reaches a handler there by an ordinary branch. */
-                if (startup || f->test_error_boundary || !lir_invoke_owned_landing(m,f,term,failed,exit))
-                    return false;
+                if (startup || f->test_error_boundary || !owner_landing) return false;
                 if (frontier) {
                     const XrLirCleanupBlock *handler = f->blocks[exit->edges[0].target - 1].cleanup;
                     if (!failed->cleanup || failed->cleanup->frontier != frontier ||
@@ -1885,8 +1902,7 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
             landing = predecessor;
             source = invoke;
         }
-        if (!xr_lir_typed_invoke(source->op) || source->edges[1].target != landing + 1 ||
-            (landing != b && !source->edges[1].argument_count)) return false;
+        if (!xr_lir_typed_invoke(source->op) || source->edges[1].target != landing + 1) return false;
     }
     return !optional || lir_discarded_errors_unused(f,discarded);
 }

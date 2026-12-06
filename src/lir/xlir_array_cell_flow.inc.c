@@ -68,7 +68,8 @@ static bool lir_cfg_string_use(const XrLirModule *m, const XrLirInstructionView 
 }
 
 static bool lir_cfg_cell_use(const XrLirModule *m, const XrLirInstructionView *v,
-    uint32_t argument, XrLirType type) {
+    uint32_t argument, const XrLirValueData *value) {
+    XrLirType type = value->type;
     if (type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF)
         return lir_cfg_string_use(m, v, argument, type);
     if (lir_cfg_reference(type))
@@ -76,6 +77,8 @@ static bool lir_cfg_cell_use(const XrLirModule *m, const XrLirInstructionView *v
             v->op == XR_LIR_MAP_REF_READ || v->op == XR_LIR_MAP_REF_WRITE ||
             v->op == XR_LIR_SET_REF_READ || v->op == XR_LIR_SET_REF_WRITE ||
             v->op == XR_LIR_SET_ADD || v->op == XR_LIR_SET_REMOVE || v->op == XR_LIR_SET_CLEAR ||
+            (v->op == XR_LIR_INVOKE && type == XR_LIR_ARRAY_REF &&
+                xr_lir_invoke_array_ref_element(value->array_element)) ||
             v->op == XR_LIR_CALL || v->op == XR_LIR_CALL_INTRINSIC;
     return v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CALL ||
         v->op == XR_LIR_CALL_INTRINSIC || v->op == XR_LIR_CHECKED_ARRAY_PUSH ||
@@ -108,7 +111,7 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
                 directory_owner = owner;
                 continue;
             }
-            if (!lir_cfg_cell_use(flow->module, v, a, type))
+            if (!lir_cfg_cell_use(flow->module, v, a, value))
                 return xr_lir_internal_error(d, "Managed Cell handle cannot escape its activation",
                     function, block + 1, i + 1, &v->source);
             if (lir_cfg_cell_release(v->op)) {
