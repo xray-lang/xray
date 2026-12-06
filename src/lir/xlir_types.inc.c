@@ -320,9 +320,9 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
         return true;
     }
-    if (shape.kind == XR_LIR_TYPE_RECORD_MAP_BINDING) {
+    if (shape.kind == XR_LIR_TYPE_LOCAL_MAP_BINDING) {
         if (shape.count || shape.element >= XR_LIR_TYPE_COUNT + ordinal ||
-            !xr_lir_record_map_element(m, shape.element)) return false;
+            (shape.element != XR_LIR_MAP_STRING_BOOL && !xr_lir_record_map_element(m, shape.element))) return false;
         *output = (XrLirTypeLayout){0, 1, 0, true};
         return true;
     }
@@ -968,8 +968,8 @@ XR_FUNC XrLirStatus xr_lir_record_map_type(XrLirModule *m, XrLirType element, Xr
     return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_RECORD_MAP, element, 0}, NULL, 0, 0,
         NULL, (LirNominalType){0}, NULL, output);
 }
-XR_FUNC XrLirStatus xr_lir_record_map_binding_type(XrLirModule *m, XrLirType map, XrLirType *output) {
-    return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_RECORD_MAP_BINDING, map, 0}, NULL, 0, 0,
+XR_FUNC XrLirStatus xr_lir_local_map_binding_type(XrLirModule *m, XrLirType map, XrLirType *output) {
+    return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_LOCAL_MAP_BINDING, map, 0}, NULL, 0, 0,
         NULL, (LirNominalType){0}, NULL, output);
 }
 

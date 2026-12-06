@@ -307,6 +307,21 @@ static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack 
         return rbc_value_json_map_update(module,stack,activation,access,args);
     if (mutate && rbc_value_kind(module, activation->code, args[0]) == XRT_VALUE_MAP_STRING_RECORD)
         return rbc_value_record_map_set(module, stack, activation, access, args);
+    if (mutate && rbc_value_kind(module, activation->code, args[0]) == XRT_VALUE_MAP_STRING_BOOL) {
+        XrtExternalOwner external;
+        XrtPlace place;
+        XrtManagedStatus status = rbc_value_binding_place(module, stack,
+            rbc_value_origin(activation, args[0]), &external, &place);
+        const XrtStringBacking *key = NULL;
+        if (status == XRT_MANAGED_OK) status = rbc_value_string_borrow(activation, args[1], &key);
+        if (status != XRT_MANAGED_OK) return status;
+        XrRbcRegister *value = rbc_value_register(stack, activation, args[2]);
+        if (!value || value->bits > 1) return XRT_MANAGED_ARGUMENT;
+        const XrLirHomeWorkspace *workspace = &activation->code->homes->workspaces[access.window];
+        xrt_native_map_bool_set_local(place, activation->frame, workspace->first_owner, key,
+            value->bits == 1, source);
+        return XRT_MANAGED_OK;
+    }
     const XrtBackingTypes *types=NULL;
     if (access.index==XR_LIR_MAP_OP_NEW || mutate) {
         XrtManagedStatus status=xrt_native_values_backings(xrt_value_root_current(source),&types);

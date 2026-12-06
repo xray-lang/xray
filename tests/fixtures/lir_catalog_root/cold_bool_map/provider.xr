@@ -32,3 +32,19 @@ export struct FlagSet {
 export fn flagSet(source: string, flags: Map<string, bool>?) -> FlagSet {
     return FlagSet{source: source, flags: flags}
 }
+
+export fn flagKey(keys: Array<string>, index: i64) throws(Fault) -> string {
+    if (index == 3) { throw Fault.Stop }
+    return keys[index]
+}
+
+export fn collectFlags(keys: Array<string>) throws(Fault) -> Map<string, bool> {
+    var flags = Map<string, bool>()
+    var index = 0
+    while (index < 3) {
+        const key = try flagKey(keys, index)
+        flags.set(key, index != 2)
+        index += 1
+    }
+    return flags
+}

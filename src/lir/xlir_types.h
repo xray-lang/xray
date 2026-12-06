@@ -34,7 +34,7 @@ typedef enum XrLirTypeKind {
      * and carry the token in their Array shape, never as a value type. */
     XR_LIR_TYPE_ARRAY_ELEMENT,
     XR_LIR_TYPE_RECORD_MAP,
-    XR_LIR_TYPE_RECORD_MAP_BINDING
+    XR_LIR_TYPE_LOCAL_MAP_BINDING
 } XrLirTypeKind;
 
 typedef struct XrLirTypeView {

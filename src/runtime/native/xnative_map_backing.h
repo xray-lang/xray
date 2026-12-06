@@ -80,6 +80,8 @@ XR_FUNC bool xrt_map_scalar_ops_match(const XrtManagedOps *);
 /* Bool uses the ordered scalar row with a distinct owner and values 0 or 1. */
 XR_FUNC XrtManagedStatus xrt_map_bool_value_ops(XrtBillingOwner *, XrtManagedOps **);
 XR_FUNC bool xrt_map_bool_ops_match(const XrtManagedOps *);
+XR_FUNC XrtManagedStatus xrt_map_bool_set_local(XrtManagedFrame *, size_t binding, size_t workspace,
+    XrtBillingOwner *, const XrtStringBacking *, bool);
 XR_FUNC XrtManagedStatus xrt_map_bool_literal_inputs_retain(const XrtMapLiteral *,
     const XrtMapLiteralInput *, size_t *);
 XR_FUNC XrtManagedStatus xrt_map_bool_literal_create(XrtManagedFrame *, size_t, XrtManagedOps *,

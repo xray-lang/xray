@@ -60,7 +60,7 @@ static uint32_t lir_plan_unmodeled(const XrLirModule *m, const XrLirOwnershipPla
             if (!value) return XR_LIR_OWNERSHIP_UNMODELED_CONSTRUCTED;
             if (value->shape.kind == XR_LIR_TYPE_CALLABLE)
                 return XR_LIR_OWNERSHIP_UNMODELED_CALLABLE;
-            if (value->shape.kind == XR_LIR_TYPE_CELL || value->shape.kind == XR_LIR_TYPE_RECORD_MAP_BINDING)
+            if (value->shape.kind == XR_LIR_TYPE_CELL || value->shape.kind == XR_LIR_TYPE_LOCAL_MAP_BINDING)
                 return XR_LIR_OWNERSHIP_UNMODELED_CELL;
             if (value->shape.kind == XR_LIR_TYPE_SLICE) return 0;
             return XR_LIR_OWNERSHIP_UNMODELED_CONSTRUCTED;

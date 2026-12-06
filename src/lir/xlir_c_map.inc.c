@@ -96,7 +96,7 @@ static bool c_map_point(LirC *c, const XrLirInstructionView *v) {
     return c_map_role(c, v) || v->op == XR_LIR_MAP_LITERAL_NEW || v->op == XR_LIR_MAP_RETAIN || v->op == XR_LIR_MAP_BORROW ||
         v->op == XR_LIR_MAP_REF_READ || v->op == XR_LIR_MAP_REF_WRITE ||
         (v->op == XR_LIR_CELL_NEW && xr_lir_map_local_cell(c->request->module, v->type)) ||
-        (v->op == XR_LIR_CELL_READ && (v->type == XR_LIR_MAP_STRING_I64 ||
+        (v->op == XR_LIR_CELL_READ && (v->type == XR_LIR_MAP_STRING_I64 || v->type == XR_LIR_MAP_STRING_BOOL ||
             xr_lir_json_map_element(c->request->module, v->type) ||
             xr_lir_record_map_element(c->request->module, v->type))) ||
         (v->op == XR_LIR_CELL_WRITE && xr_lir_map_local_cell(c->request->module, c_value_type(c, v->operands[0])));
@@ -304,11 +304,21 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
     const char *operation = role == XR_LIR_MAP_OP_SET ? "XRT_MAP_UPDATE_SET" :
         role == XR_LIR_MAP_OP_REMOVE ? "XRT_MAP_UPDATE_REMOVE" : "XRT_MAP_UPDATE_CLEAR";
     if (!landing) c_values_ensure(c, source);
-    if (xr_lir_record_map_binding_payload(c->request->module, c_value_type(c, v->operands[0]))) {
+    XrLirType local_map = xr_lir_local_map_binding_payload(c->request->module, c_value_type(c, v->operands[0]));
+    if (local_map) {
         if (role != XR_LIR_MAP_OP_SET || binding->kind != XR_LIR_HOME_BINDING_LOCAL ||
             workspace->kind != XR_LIR_HOME_WORKSPACE_VALUE || workspace->value != v->operands[0] ||
-            workspace->first_owner == binding->first_owner || workspace->first_owner >= c->homes->frame.slot_count) {
-            c_error(c, XR_LIR_C_INVALID_LIR, "record Map SET lost its local binding workspace"); return;
+            workspace->first_owner == binding->first_owner || workspace->offset == binding->offset ||
+            workspace->temporary_offset != SIZE_MAX || workspace->temporary_first_owner != SIZE_MAX ||
+            workspace->first_owner >= c->homes->frame.slot_count) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "Map set lost its local binding workspace"); return;
+        }
+        if (local_map == XR_LIR_MAP_STRING_BOOL) {
+            c_text(c, "    xrt_native_map_bool_set_local("); c_value(c, v->operands[0]);
+            c_format(c, ", xrl_frame, %zu, (const XrtStringBacking *)", workspace->first_owner);
+            c_value(c, v->operands[1]); c_text(c, ", "); c_value(c, v->operands[2]);
+            c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+            return;
         }
         c_text(c, "    xrt_native_map_record_set("); c_value(c, v->operands[0]);
         c_format(c, ", xrl_frame, %zu, &xrl_value_image, UINT32_C(%" PRIu32 "), ",

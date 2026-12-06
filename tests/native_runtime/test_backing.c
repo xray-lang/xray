@@ -1282,6 +1282,61 @@ static void bool_map_literals_and_owner(void) {
     xrt_managed_ops_drop(ops);
     fixture_done(&fixture);
 }
+static void bool_map_set_local_is_failure_atomic(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX);
+    XrtManagedOps *ops = NULL;
+    OK(xrt_map_bool_value_ops(fixture.billing, &ops));
+    XrtStringBacking *a = map_key(&fixture, 0, "a", 1);
+    XrtStringBacking *b = map_key(&fixture, 1, "b", 1);
+    const XrtMapLiteral empty = {0};
+    XrtMapLiteralDuplicate duplicate = {0};
+    OK(xrt_map_bool_literal_create(fixture.frame, 2, ops, &empty, NULL, &duplicate));
+
+    OK(xrt_map_bool_set_local(fixture.frame, 2, 3, fixture.billing, a, false));
+    XrtManagedHeader *old = borrow(&fixture, 2);
+    CHECK(old && xrt_managed_retain(old) && !borrow(&fixture, 3));
+    XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
+    xrt_billing_owner_fail_after(fixture.billing, 0);
+    CHECK(xrt_map_bool_set_local(fixture.frame, 2, 3, fixture.billing, b, true) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
+    int32_t references = xr_signed_rc_read(&b->managed.references);
+    atomic_store(&b->managed.references, INT32_MAX);
+    CHECK(xrt_map_bool_set_local(fixture.frame, 2, 3, fixture.billing, b, true) == XRT_MANAGED_REFCOUNT);
+    atomic_store(&b->managed.references, references);
+    CHECK(borrow(&fixture, 2) == old && !borrow(&fixture, 3) &&
+        xr_signed_rc_read(&old->references) == 2 && xr_signed_rc_read(&a->managed.references) == 2);
+    same_bill(fixture.billing, baseline);
+
+    OK(xrt_map_bool_set_local(fixture.frame, 2, 3, fixture.billing, b, true));
+    const XrtMapBacking *now = (const XrtMapBacking *)borrow(&fixture, 2);
+    CHECK(&now->managed != old && !borrow(&fixture, 3));
+    bool value = false, found = false;
+    OK(xrt_map_bool_get((const XrtMapBacking *)old, b, &value, &found)); CHECK(!value && !found);
+    OK(xrt_map_bool_get(now, b, &value, &found)); CHECK(value && found);
+    xrt_managed_drop(old);
+
+    xrt_billing_owner_fail_after(fixture.billing, 0);
+    OK(xrt_map_bool_set_local(fixture.frame, 2, 3, fixture.billing, a, true));
+    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
+    CHECK(borrow(&fixture, 2) == &now->managed && !borrow(&fixture, 3));
+    OK(xrt_map_bool_get(now, a, &value, &found)); CHECK(value && found);
+    CHECK(now->length == 2 && now->rows[0].key == a && now->rows[1].key == b);
+
+    XrtStringBacking *keys[] = {a};
+    const int64_t values[] = {7};
+    OK(xrt_map_backing_create(fixture.frame, 4, &fixture.types, keys, values, 1));
+    const XrtMapBacking *integers = (const XrtMapBacking *)borrow(&fixture, 4);
+    BAD(xrt_map_bool_set_local(fixture.frame, 4, 3, fixture.billing, a, false));
+    BAD(xrt_map_bool_set_local(fixture.frame, 2, 2, fixture.billing, a, false));
+    CHECK(borrow(&fixture, 4) == &integers->managed && borrow(&fixture, 2) == &now->managed &&
+        !borrow(&fixture, 3));
+    int64_t result = 0;
+    OK(xrt_map_backing_get(integers, a, &result, &found)); CHECK(result == 7 && found);
+    OK(xrt_map_bool_get(now, a, &value, &found)); CHECK(value && found);
+    xrt_managed_ops_drop(ops);
+    fixture_done(&fixture);
+}
 static void string_map_lifetimes(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX);
@@ -1596,6 +1651,7 @@ int main(void) {
     map_literal_callback_lifetimes();
     map_literal_large_inputs();
     bool_map_literals_and_owner();
+    bool_map_set_local_is_failure_atomic();
     set_values_and_transactions();
     set_growth_and_lifetimes();
     puts("fixed String, Array, Map and Set backings: operations, rollback, order and retirement passed");

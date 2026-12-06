@@ -427,7 +427,7 @@ static inline bool xr_lir_invoke_managed_nullable(const XrLirModule *m,
         (element == XR_LIR_ARRAY && xr_lir_invoke_array_owner_element(m, xr_lir_nullable_array_element(m, type)));
 }
 static inline bool xr_lir_invoke_landing_cell(const XrLirModule *m, const XrLirValueData *value) {
-    return value->type == XR_LIR_MAP_JSON_CELL || xr_lir_record_map_binding_payload(m, value->type) ||
+    return value->type == XR_LIR_MAP_JSON_CELL || xr_lir_local_map_binding_payload(m, value->type) ||
         (value->type == XR_LIR_ARRAY_CELL && (xr_lir_json_scalar_type(m, value->array_element) ||
             xr_lir_inline_array_aggregate_element(m, value->array_element) ||
             (xr_lir_array_inner_element(m, value->array_element) &&

@@ -531,7 +531,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 (v->type == XR_LIR_STRING_CELL && a == XR_LIR_STRING) ||
                 (v->type == XR_LIR_MAP_STRING_I64_CELL && a == XR_LIR_MAP_STRING_I64) ||
                 (v->type == XR_LIR_MAP_JSON_CELL && xr_lir_json_map_element(m, a)) ||
-                xr_lir_record_map_binding_payload(m, v->type) == a ||
+                xr_lir_local_map_binding_payload(m, v->type) == a ||
                 (v->type == XR_LIR_SET_I64_CELL && a == XR_LIR_SET_I64) ||
                 (v->type == XR_LIR_ARRAY_CELL && a == XR_LIR_ARRAY);
         }
@@ -543,7 +543,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 (v->type == XR_LIR_STRING && a == XR_LIR_STRING_CELL) ||
                 (v->type == XR_LIR_MAP_STRING_I64 && a == XR_LIR_MAP_STRING_I64_CELL) ||
                 (a == XR_LIR_MAP_JSON_CELL && xr_lir_json_map_element(m, v->type)) ||
-                xr_lir_record_map_binding_payload(m, a) == v->type ||
+                xr_lir_local_map_binding_payload(m, a) == v->type ||
                 (v->type == XR_LIR_SET_I64 && a == XR_LIR_SET_I64_CELL) ||
                 (v->type == XR_LIR_ARRAY && a == XR_LIR_ARRAY_CELL);
         }
@@ -556,7 +556,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 (a == XR_LIR_STRING_CELL && b == XR_LIR_STRING) ||
                 (a == XR_LIR_MAP_STRING_I64_CELL && b == XR_LIR_MAP_STRING_I64) ||
                 (a == XR_LIR_MAP_JSON_CELL && xr_lir_json_map_element(m, b)) ||
-                xr_lir_record_map_binding_payload(m, a) == b ||
+                xr_lir_local_map_binding_payload(m, a) == b ||
                 (a == XR_LIR_SET_I64_CELL && b == XR_LIR_SET_I64) ||
                 (a == XR_LIR_ARRAY_CELL && b == XR_LIR_ARRAY));
         }
@@ -1459,7 +1459,7 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
             if (!id || id > f->value_count ||
                 f->values[id - 1].type == XR_LIR_FUNCTION_SCOPE || f->values[id - 1].type == XR_LIR_I64_REF ||
                 f->values[id - 1].type == XR_LIR_MAP_JSON_CELL ||
-                xr_lir_record_map_binding_payload(m, f->values[id - 1].type) ||
+                xr_lir_local_map_binding_payload(m, f->values[id - 1].type) ||
                 !xr_lir_internal_type_valid(m, f->values[id - 1].type, false) ||
                 !lir_definition(f, seen, id, f->values[id - 1].type, b + 1, p, true))
                 return xr_lir_internal_error(d, "block parameter definition is inconsistent",
@@ -2185,7 +2185,7 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
     for (uint32_t p = 0; p < f->parameter_count; ++p)
         if (!xr_lir_internal_type_valid(m, f->parameter_types[p], false) ||
             f->parameter_types[p] == XR_LIR_FUNCTION_SCOPE || f->parameter_types[p] == XR_LIR_MAP_JSON_CELL ||
-            xr_lir_record_map_binding_payload(m, f->parameter_types[p]) ||
+            xr_lir_local_map_binding_payload(m, f->parameter_types[p]) ||
             (f->parameter_types[p] == XR_LIR_I64_REF && (f->kind != XR_LIR_FUNCTION_DEFINITION || f->closure.callable)))
             return false;
     if ((f->package_main_only || f->package_pinned || f->package_blocks) &&

@@ -773,10 +773,10 @@ static void record_map_layouts(void) {
         identity.name = names[i];
         LIR(xr_lir_record_type(module, &identity, &field, 1, &records[i]));
         LIR(xr_lir_record_map_type(module, records[i], &maps[i]));
-        LIR(xr_lir_record_map_binding_type(module, maps[i], &cells[i]));
+        LIR(xr_lir_local_map_binding_type(module, maps[i], &cells[i]));
         LIR(xr_lir_nullable_type(module, maps[i], &types[i]));
         CHECK(xr_lir_record_map_element(module, maps[i]) == records[i]);
-        CHECK(xr_lir_record_map_binding_payload(module, cells[i]) == maps[i]);
+        CHECK(xr_lir_local_map_binding_payload(module, cells[i]) == maps[i]);
         roots[i].type = types[i];
     }
     CHECK(maps[0] != maps[1] && records[0] != records[1]);

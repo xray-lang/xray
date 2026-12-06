@@ -337,6 +337,9 @@ static XrXirType lower_record_map_row(const Lower *c, XrXirType type) {
     XrXirType row = xr_xir_map_element(types, type);
     return xr_xir_type_is_struct(types, row) ? row : XR_XIR_UNIT;
 }
+static bool lower_local_map_type(const Lower *c, XrXirType type) {
+    return lower_bool_map_type(c, type) || lower_record_map_row(c, type) != XR_XIR_UNIT;
+}
 static bool lower_set_type(const Lower *c,XrXirType type) {
     const XrXirTypeNode *node=xr_xir_type_node(c->source->types,type);
     return node && node->kind==XR_XIR_TYPE_SET && node->element==XR_XIR_I64 && node->result==XR_XIR_UNIT;
@@ -777,10 +780,13 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     XrXirType nested = xr_xir_nested_i64_array_element(c->source->types, type);
     if (nested) return lower_receive_nested_array(c, nested);
     XrXirType map_cell = xr_xir_cell_element(c->source->types, type);
-    if (lower_record_map_row(c, map_cell) != XR_XIR_UNIT) {
+    if (lower_local_map_type(c, map_cell)) {
         if (lower_constructed_type(c, type)) return true;
         if (!lower_receive_type(c, map_cell)) return false;
-        return lower_build(c, xr_lir_record_map_binding_type(c->module, lower_type(c, map_cell),
+        if (!c->constructed_types)
+            c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
+        if (!c->constructed_types) return false;
+        return lower_build(c, xr_lir_local_map_binding_type(c->module, lower_type(c, map_cell),
             &c->constructed_types[type - XR_XIR_CONSTRUCTED_TYPE_BASE]));
     }
     XrXirType map_row = lower_record_map_row(c, type);
@@ -1519,7 +1525,7 @@ static bool lower_managed_storage(const LowerFunction *lower, const XrXirInstruc
         (lower_array_element(c, xr_xir_cell_element(c->source->types, type)) ||
          lower_map_type(c, xr_xir_cell_element(c->source->types, type)) ||
          lower_json_map_type(c, xr_xir_cell_element(c->source->types, type)) ||
-         lower_record_map_row(c, xr_xir_cell_element(c->source->types, type)) != XR_XIR_UNIT ||
+         lower_local_map_type(c, xr_xir_cell_element(c->source->types, type)) ||
          lower_set_type(c, xr_xir_cell_element(c->source->types, type)) ||
          xr_xir_cell_element(c->source->types, type) == XR_XIR_STRING);
 }
@@ -2377,7 +2383,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     XrXirType payload = op->op == XR_XIR_CELL_NEW ?
         xr_xir_cell_element(c->source->types, op->type) : op->type;
     if (!lower_receive_type(c, payload)) return false;
-    if (op->op == XR_XIR_CELL_NEW && lower_record_map_row(c, payload) != XR_XIR_UNIT &&
+    if (op->op == XR_XIR_CELL_NEW && lower_local_map_type(c, payload) &&
         !lower_receive_type(c, op->type)) return false;
     if (lower_array_element(c, op->type) || lower_type(c, op->type) == XR_LIR_ARRAY_CELL)
         c->arrays = true;

@@ -696,8 +696,8 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     bool typed_map = (i->op == XR_LIR_MAP_LITERAL_NEW &&
         (xr_lir_json_map_element(input,i->type) || xr_lir_record_map_element(input,i->type))) ||
         (i->op == XR_LIR_CELL_NEW && (i->type == XR_LIR_MAP_JSON_CELL ||
-            xr_lir_record_map_binding_payload(input, i->type))) ||
-        first_operand == XR_LIR_MAP_JSON_CELL || xr_lir_record_map_binding_payload(input, first_operand) ||
+            xr_lir_local_map_binding_payload(input, i->type))) ||
+        first_operand == XR_LIR_MAP_JSON_CELL || xr_lir_local_map_binding_payload(input, first_operand) ||
         rbc_lir_map_role(input,i);
     if (xr_lir_constructed_type_count(input) && !slice_operation && !inline_array_operation && !typed_map &&
         !rbc_lir_aggregate_point(i) && !xr_lir_display_point(input, i) &&
