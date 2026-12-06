@@ -235,7 +235,7 @@ static bool source_local_forwards(const XrXirTypes *types,XrXirType error,XrXirT
 static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool *propagates,bool *has_error_channel) {
     *propagates=false;
     *has_error_channel=false;
-    XrXirType error=XR_XIR_NEVER;uint32_t target=UINT32_MAX,method=UINT32_MAX;
+    XrXirType error=XR_XIR_NEVER;uint32_t target=UINT32_MAX,checked_method=UINT32_MAX;
     if (op->op==XR_XIR_CALL) {
         if (op->immediate<0 || (uint64_t)op->immediate>=ctx->function_count)
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"call declaration is missing");
@@ -257,7 +257,7 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
         if (reference>=parameters && reference-parameters<body->count) {
             const XrXirInstruction *producer=&body->recipes[reference-parameters].instruction;
             if (producer->op==XR_XIR_CLASS_METHOD_REF && producer->immediate>=0 &&
-                (uint64_t)producer->immediate<ctx->function_count) method=(uint32_t)producer->immediate;
+                (uint64_t)producer->immediate<ctx->function_count) checked_method=(uint32_t)producer->immediate;
         }
     } else if (op->op==XR_XIR_CALL_REQUIREMENT) {
         if (op->targets[0]>=ctx->interfaces.count)
@@ -315,11 +315,11 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
     }
     *has_error_channel=error!=XR_XIR_NEVER;
     if (!source_local_error(ctx,node,error,true)) return false;
-    if ((op->op!=XR_XIR_CALL && method==UINT32_MAX) || !node || node->type!=AST_TRY_EXPR ||
+    if ((op->op!=XR_XIR_CALL && checked_method==UINT32_MAX) || !node || node->type!=AST_TRY_EXPR ||
         node->as.try_expr.mode!=XR_TRY_PROPAGATE || !ctx->active_expression ||
         ctx->active_expression->owner!=ctx->function || ctx->active_expression->syntax->type!=AST_CALL_EXPR)
         return true;
-    if (method!=UINT32_MAX) target=method;
+    if (checked_method!=UINT32_MAX) target=checked_method;
     const SourceFunction *caller=&ctx->bodies[ctx->function],*callee=&ctx->bodies[target];
     if (caller->error_context || caller->local_handler || caller->infer_errors ||
         caller->infer_initializer || (ctx->task_scope && ctx->task_scope->function==ctx->function) ||
