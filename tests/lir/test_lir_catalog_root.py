@@ -273,7 +273,8 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected, *,
     binary = work / ("consumer.exe" if os.name == "nt" else "consumer")
     vm = invoke(work, "vm-and-emit", [args.driver, mode, root, packet, digest, consumer.parent,
                 consumer, generated, "both"], env=env)
-    document_modes = ("cold-dynamic", "cold-encode", "cold-parse", "cold-require", "cold-generic-path",
+    document_modes = ("cold-dynamic", "cold-encode", "cold-generic-encode", "cold-parse",
+                      "cold-require", "cold-generic-path",
                       "cold-edit", "cold-merge", "cold-rest-parse")
     check_native_pair(args, work, generated, binary, vm, expected,
                       document_reader=document_reader or mode in document_modes)
@@ -930,6 +931,64 @@ def run_json_encode_controls(args, work):
     run_cold_json_encoding(args, work)
 
 
+def run_json_generic_encode_controls(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    run_public_json_document(args, work / "warm", "public_generic_encode")
+    value_only = work / "value-only.xr"
+    value_only.write_bytes(
+        b"fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
+        b"fn inspect() -> bool {\n"
+        b"    const value = JSON.value(21); const received = box<JSON.Value>(value)\n"
+        b"    return JSON.isInt(value) && JSON.isInt(received)\n"
+        b"}\nprint(comptime inspect())\n")
+    inspected = invoke(work, "value-only", [args.binary, "run", value_only])
+    require(inspected == (0, b"true\n", b""), inspected)
+
+    root = work / "stdlib"
+    owners = ("json", "prelude")
+    for name in owners:
+        shutil.copytree(args.source_root / "stdlib" / name, root / name)
+    fixture = fixtures / "public_generic_encode.xr"
+    provider = root / "json/public_generic_encode_provider.xr"
+    shutil.copyfile(fixtures / provider.name, provider)
+    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
+    packet, digest = produce_cold_packet(args, work, root, provider, mode="cold-produce-generic-encode", env=env)
+    for name in owners:
+        (root / name).rename(work / f"removed-{name}")
+    consumer = root / "json" / fixture.name
+    consumer.parent.mkdir()
+    shutil.copyfile(fixture, consumer)
+    run_cold_pair(args, work / "cold", "cold-generic-encode", root, packet, digest, consumer,
+                  fixture.with_suffix(".out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer}, root)
+
+    sources = {
+        "unbounded": (b"fn invalid<T>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
+                      b"print(invalid(21))\n", b"generic JSON encoding requires a declared JSON.Encodable bound"),
+        "implicit": (b"fn invalid<T: JSON.Encodable>(value: T) -> JSON.Value { return value }\n"
+                     b"print(invalid(21))\n", b"JSON composite conversion requires explicit JSON.value"),
+        "shadow": (b"fn invalid<T: JSON.Encodable>(value: T) -> JSON.Value {\n"
+                   b"    const JSON = 0; return JSON.value<T>(value)\n"
+                   b"}\nprint(invalid(21))\n", b"integer member has no admitted value-operation contract"),
+    }
+    for name, (source, message) in sources.items():
+        denied = consumer.parent / f"{name}.xr"
+        denied.write_bytes(source)
+        generated = work / f"{name}.c"
+        cold = invoke(work, f"{name}-cold", [args.driver, "cold-generic-encode", root,
+                      packet, digest, denied.parent, denied, generated, "both"], env=env)
+        require(cold[:2] == (1, b"") and cold[2].rstrip().endswith(message) and not generated.exists(), cold)
+        warm = invoke(work, f"{name}-warm", [args.binary, "check", denied])
+        require(warm[:2] == (1, b"") and warm[2].rstrip().endswith(message), warm)
+    denied = work / "composite.xr"
+    denied.write_bytes(
+        b"struct Report { code: i64 }\n"
+        b"fn invalid<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
+        b"print(invalid(Report{code: 21}))\n")
+    rejected = invoke(work, "composite", [args.binary, "run", denied])
+    require(rejected[:2] == (1, b"") and b"source specialization failed (11)" in rejected[2], rejected)
+
+
 def run_json_merge_controls(args, work):
     run_cold_json_merge_rest(args, work)
 
@@ -1052,6 +1111,7 @@ def main():
         "json_generic_decode": run_json_generic_decode_controls,
         "json_write": run_json_write_controls,
         "json_encode": run_json_encode_controls,
+        "json_generic_encode": run_json_generic_encode_controls,
         "json_merge": run_json_merge_controls,
         "json_class": run_cold_json_derived_class,
         "json_public": run_json_warm_controls,

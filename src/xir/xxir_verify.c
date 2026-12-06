@@ -1321,8 +1321,13 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
     if(op->op==XR_XIR_JSON_NULL && op->type!=XR_XIR_JSON_VALUE)return XR_XIR_BAD_TYPE;
     if(op->op==XR_XIR_JSON_VALUE_INJECT) {
         expected=xr_xir_operand_type(function,op->args[0]);
-        if(op->type!=XR_XIR_JSON_VALUE ||
-            xr_xir_json_inject_arm(context->module->types,expected)==XR_XIR_JSON_ARM_COUNT)return XR_XIR_BAD_TYPE;
+        if (op->type != XR_XIR_JSON_VALUE) return XR_XIR_BAD_TYPE;
+        if (expected != XR_XIR_JSON_VALUE &&
+            xr_xir_json_inject_arm(context->module->types, expected) == XR_XIR_JSON_ARM_COUNT) {
+            XrXirStatus status = xr_xir_compile_json_encoding_bound(&context->remaining,
+                context->module, context->location.function, expected);
+            if (status != XR_XIR_OK) return status;
+        }
     }
     if(op->op==XR_XIR_DATA_UNION_INJECT) {
         expected=xr_xir_operand_type(function,op->args[0]);

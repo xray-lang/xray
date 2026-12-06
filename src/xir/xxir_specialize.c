@@ -19,6 +19,7 @@
 #include "xxir_source_replay_internal.h"
 #include "xxir_defaults_internal.h"
 #include "xxir_json_codec_selection.h"
+#include "xxir_json_domain.h"
 #include "xxir_implementation_verify.h"
 #include "xxir_constraint_proof_internal.h"
 #include "xxir_hashable_internal.h"
@@ -475,6 +476,13 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
         /* Every nongeneric method is already interned in the ordinary
          * prefix. The complete closed table rederives dynamic candidates. */
         op->immediate=c->ordinary[op->immediate];return true;
+    }
+    if (op->op == XR_XIR_JSON_VALUE_INJECT && instance.count) {
+        XrXirType input = xr_xir_operand_type(&function, op->args[0]);
+        if (input != XR_XIR_JSON_VALUE && xr_xir_json_inject_arm(&c->types, input) == XR_XIR_JSON_ARM_COUNT) {
+            c->diagnostic.status = XR_XIR_UNSUPPORTED;
+            return false;
+        }
     }
     if (op->op == XR_XIR_INVOKE_JSON_PARSE) {
         uint32_t reader, argument_count;

@@ -8,6 +8,7 @@
  */
 #include "xhir_conversion.h"
 #include "../xir/xxir_json_domain.h"
+#include "../xir/xxir_generic.h"
 #include "../xir/xxir_types.h"
 #include "../xir/xxir_data_union.h"
 #include "../xir/xxir_class_hierarchy_internal.h"
@@ -93,9 +94,19 @@ XR_FUNC XrXirStatus xr_hir_conversion_check(const XrHirConversionContext *contex
             const XrXirTypeNode *target=xr_xir_type_node(context->types,expected);
             if(expected==XR_XIR_JSON_VALUE) {
                 if (input->explicit_json_value) {
-                    if (xr_xir_json_inject_arm(context->types, input->actual) == XR_XIR_JSON_ARM_COUNT)
-                        return conversion_failure(reason, XR_XIR_UNSUPPORTED,
-                            "JSON.value encoding for this argument type is not implemented");
+                    if (xr_xir_json_inject_arm(context->types, input->actual) == XR_XIR_JSON_ARM_COUNT) {
+                        uint32_t id = (uint32_t)input->actual;
+                        if (id < XR_XIR_TYPE_PARAMETER_BASE || id >= XR_XIR_TYPE_PARAMETER_LIMIT)
+                            return conversion_failure(reason, XR_XIR_UNSUPPORTED,
+                                "JSON.value encoding for this argument type is not implemented");
+                        const XrXirProofContext *proof = context->proof;
+                        status = proof && proof->owner.kind == XR_XIR_CONTEXT_FUNCTION && !proof->owner.member ?
+                            xr_xir_compile_json_encoding_bound(context->compile, proof->module,
+                                proof->owner.declaration, input->actual) : XR_XIR_BAD_TYPE;
+                        if (status != XR_XIR_OK)
+                            return conversion_failure(reason, status,
+                                "generic JSON encoding requires a declared JSON.Encodable bound");
+                    }
                 } else if (!xr_xir_json_implicit_scalar(input->actual)) {
                     return conversion_failure(reason, XR_XIR_BAD_TYPE, "JSON composite conversion requires explicit JSON.value");
                 }

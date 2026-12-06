@@ -58,6 +58,19 @@ XrXirStatus xr_xir_compile_type_constraints(const XrXirCompileContext *compile_c
     if (borrowed) return XR_XIR_BAD_TYPE;
     return xr_xir_compile_type_markers_prove(remaining, &context, type, constraints.markers);
 }
+XrXirStatus xr_xir_compile_json_encoding_bound(const XrXirCompileContext *compile_context,
+    const XrXirModule *module, uint32_t function, XrXirType type) {
+    uint32_t id = (uint32_t)type;
+    if (!module || !module->generics || function >= module->function_count ||
+        id < XR_XIR_TYPE_PARAMETER_BASE || id >= XR_XIR_TYPE_PARAMETER_LIMIT)
+        return XR_XIR_BAD_TYPE;
+    const XrXirGeneric *generic = &module->generics[function];
+    uint32_t parameter = id - XR_XIR_TYPE_PARAMETER_BASE;
+    if (parameter >= generic->parameter_count || xr_xir_binder_kind(generic, parameter) != XR_XIR_BINDER_TYPE)
+        return XR_XIR_BAD_TYPE;
+    return xr_xir_compile_type_constraints(compile_context, module, function, type,
+        (XrXirConstraint){.markers=XR_XIR_CONSTRAINT_JSON_ENCODABLE});
+}
 XrXirStatus xr_xir_compile_type_satisfies(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t function, XrXirType type, XrXirConstraint constraints) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext compile_state = *compile_context;

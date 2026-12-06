@@ -3779,8 +3779,10 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         bool inject = op->op == XR_XIR_JSON_VALUE_INJECT;
         XrLirValue payload = {0};
         if (inject && !lower_value(f, op->args[0], &payload)) return false;
-        XrXirJsonArm arm = inject ? xr_xir_json_inject_arm(c->source->types,
-            xr_xir_operand_type(f->source, op->args[0])) : XR_XIR_JSON_NULL_ARM;
+        XrXirType type = inject ? xr_xir_operand_type(f->source, op->args[0]) : XR_XIR_UNIT;
+        if (type == XR_XIR_JSON_VALUE)
+            return lower_managed_copy(f, b, payload, &f->values[result]);
+        XrXirJsonArm arm = inject ? xr_xir_json_inject_arm(c->source->types, type) : XR_XIR_JSON_NULL_ARM;
         if (inject && !lower_sum_operand(f, b, &payload)) return false;
         XrLirInstruction construct = {.op = XR_LIR_SUM_NEW, .type = c->json_scalar, .bits = arm,
             .operands = inject ? &payload : NULL, .operand_count = inject, .source = lower_source(c)};

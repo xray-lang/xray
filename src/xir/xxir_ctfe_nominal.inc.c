@@ -36,7 +36,8 @@ static XrXirCtfeStatus ctfe_nominal_step(ScalarRun *run,VmState *vm,CtfeOwnedSta
         bool inject=op->op==XR_XIR_JSON_VALUE_INJECT;
         if (inject) member=ctfe_nominal_operand(run,op->args[0]);
         XrXirValueAdmission admission=ctfe_value_admission(state);
-        XrXirCtfeStatus status=ctfe_value_status(xr_xir_json_value_new(inject?&member:NULL,&admission,&result));
+        XrXirCtfeStatus status=ctfe_value_status(inject && member.type==XR_XIR_JSON_VALUE ?
+            xr_xir_value_copy(&member,&result) : xr_xir_json_value_new(inject?&member:NULL,&admission,&result));
         if (status==XR_XIR_CTFE_OK) {
             xr_xir_owned_slot_move(run->frame,run->layout->offsets[run->function->parameter_count+vm->instruction],&result);
             ++vm->instruction;

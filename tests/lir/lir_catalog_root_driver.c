@@ -185,6 +185,7 @@ static const CatalogPath cold_encode_paths[] = {
     {"json", "json/float-encoding.xr"},
     {"json", "json/string-encoding.xr"},
     {"prelude", "prelude/builtin_symbols.def"},
+    {"json", "json/public_generic_encode_provider.xr"},
 };
 
 static void cold_check_declaration(const XrXirSourceSnapshot *snapshot) {
@@ -283,7 +284,8 @@ static int cold_outcome(const XrRbcOutcome *outcome, const void *observation) {
 static int cold_command(const XrXirCompileContext *context, int argc, char **argv) {
     const bool produce_object = !strcmp(argv[1], "cold-produce-object");
     const bool produce_dynamic = !strcmp(argv[1], "cold-produce-dynamic");
-    const bool produce_encode = !strcmp(argv[1], "cold-produce-encode");
+    const bool produce_generic_encode = !strcmp(argv[1], "cold-produce-generic-encode");
+    const bool produce_encode = produce_generic_encode || !strcmp(argv[1], "cold-produce-encode");
     const bool produce_parse = !strcmp(argv[1], "cold-produce-parse");
     const bool produce_generic_path = !strcmp(argv[1], "cold-produce-generic-path");
     const bool produce_require = !strcmp(argv[1], "cold-produce-require");
@@ -295,7 +297,8 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const bool format = !strcmp(argv[1], "cold-format");
     const bool object = !strcmp(argv[1], "cold-object");
     const bool dynamic = !strcmp(argv[1], "cold-dynamic");
-    const bool encode = !strcmp(argv[1], "cold-encode");
+    const bool generic_encode = !strcmp(argv[1], "cold-generic-encode");
+    const bool encode = generic_encode || !strcmp(argv[1], "cold-encode");
     const bool parse = !strcmp(argv[1], "cold-parse");
     const bool generic_path = !strcmp(argv[1], "cold-generic-path");
     const bool parse_family = parse || produce_parse || generic_path || produce_generic_path;
@@ -317,7 +320,8 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
         json_merge ? 2 :
         path_editor ? sizeof(cold_edit_paths) / sizeof(*cold_edit_paths) :
         object || produce_object ? sizeof(cold_object_paths) / sizeof(*cold_object_paths) :
-        encode || produce_encode ? sizeof(cold_encode_paths) / sizeof(*cold_encode_paths) :
+        encode || produce_encode ? sizeof(cold_encode_paths) / sizeof(*cold_encode_paths) -
+            !(generic_encode || produce_generic_encode) :
         parse_family ? parse_path_count - 1 + (generic_path || produce_generic_path) :
         json ? (required_reader ? dynamic_count : dynamic_count - 1) : 1;
     const bool map = !strcmp(argv[1], "cold-map");
