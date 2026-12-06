@@ -8,6 +8,29 @@ fn document(first: bool) -> JSON.Object {
     return {"nested": JSON.value(nested)}
 }
 
+fn verifyOptional(root: JSON.Object) {
+    const flags = try! JSON.require<Array<bool>?>(root, ["nested", "flags"])
+    const raw = JSON.value(root)
+    print(try! JSON.require<Array<bool>?>(raw, ["nested", "nil"]) == null)
+    const empty: Array<bool>? = try! JSON.require(root, ["nested", "empty"])
+    print(empty != null)
+    print(len(empty!))
+
+    try { JSON.require<Array<bool>?>(root, ["nested", "coercion"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        print("optional Bool mismatch")
+    }
+    try { JSON.require<Array<bool>?>(root, ["nested", "missing"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        print("optional Bool missing")
+    }
+    var edited = flags!
+    edited[0] = false
+    print(edited[0])
+    print(flags![0])
+    print(flags![1])
+}
+
 fn verify(root: JSON.Object) {
     const nested = JSON.asObject(root["nested"])!
     const retained = JSON.decode<Array<bool>>(nested["flags"])!
@@ -38,6 +61,7 @@ fn verify(root: JSON.Object) {
     print(edited[1])
     print(retained[1])
     print(required[1])
+    verifyOptional(root)
 }
 
 verify(document(true))

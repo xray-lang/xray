@@ -12,3 +12,11 @@ missing
 true
 false
 false
+true
+true
+0
+optional Bool mismatch
+optional Bool missing
+false
+true
+false
