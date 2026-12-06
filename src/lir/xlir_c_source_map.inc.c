@@ -44,7 +44,7 @@ static void c_source_map(LirC *c) {
             c_text(c, "static const XrtFunctionName xrl_functions[] = {\n");
         c_source_name(c, NULL, id, &view);
         ++named;
-        uint16_t roles = c->seen[id - 1];
+        uint32_t roles = c->seen[id - 1];
         const char *worker = roles & LIR_C_TASK_WORKER ? c_task_worker_prefix(c, &view, false) : NULL;
         const char *step = roles & LIR_C_STEP_WORKER ? c_task_worker_prefix(c, &view, true) : NULL;
         if (worker) {

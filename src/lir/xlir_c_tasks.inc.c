@@ -80,7 +80,7 @@ static bool c_task_tail_call(const XrLirBlockData *block, uint32_t i) {
  * on the root stack. Its direct call can drive the callee without allocating
  * another continuation or catching the same failure at every resume. */
 static bool c_task_root_adapter(const LirC *c, uint32_t id) {
-    uint16_t roles = c->seen[id - 1], root_roles = c->seen[c->request->entry.id - 1];
+    uint32_t roles = c->seen[id - 1], root_roles = c->seen[c->request->entry.id - 1];
     if (!(roles & LIR_C_CALLED_FROM_ROOT) || (roles & (LIR_C_NONROOT_USE | LIR_C_TASK_BODY)) ||
         (root_roles & (LIR_C_CALLED_FROM_ROOT | LIR_C_NONROOT_USE | LIR_C_TASK_BODY))) return false;
     const XrLirFunctionData *f = &c->request->module->functions[id - 1];
@@ -242,6 +242,98 @@ static bool c_task_boundary(const LirC *c, const XrLirInstructionView *v) {
     return v->op == XR_LIR_SCOPE_JOIN || v->op == XR_LIR_GENERATOR_YIELD || c_channel_wait(v->op) || v->op == XR_LIR_SLEEP_GUARD || v->op == XR_LIR_SLEEP || v->op == XR_LIR_CHANNEL_SELECT || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_TASK_WAIT_RESULT ||
         v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || xr_lir_task_timeout(v->op) || v->op == XR_LIR_SCOPE_DRAIN_SLEEP ||
         v->op == XR_LIR_SCOPE_JOIN_CHECK || v->op == XR_LIR_SCOPE_DRAIN_SUBMIT || c_task_call_site(c, v);
+}
+
+/* A pending call or wait inside a loop resumes by jumping back into the loop
+ * body. That second way into the loop keeps the C compiler from rotating it
+ * or hoisting what does not change, on the fresh path too. Such a small body
+ * is emitted once and inlined behind two entries: the resume entry passes the
+ * saved frame and the fresh entry passes none, so the fresh copy loses the
+ * resume dispatch and its loops have one entry. Address-taken bodies already
+ * have the two entries; compact steps and generators resume their own way. */
+static bool c_task_resume_in_loop(LirC *c, uint32_t id) {
+    XrLirCfg g = {0};
+    if (xr_lir_cfg_build(c->request->module, (XrLirFunction){c->request->module, id}, &g) != XR_LIR_OK) {
+        xr_lir_cfg_free(&g);
+        c_error(c, XR_LIR_C_OUT_OF_MEMORY, "cannot build the control flow of a step body");
+        return false;
+    }
+    void *marks = NULL, *stack = NULL;
+    bool found = false;
+    if (c_resource(c, xr_compile_resources_calloc(c->request->resources, (size_t)g.block_count + 1, 1, &marks)) &&
+        c_resource(c, xr_compile_resources_calloc(c->request->resources, (size_t)g.block_count + 1,
+            sizeof(uint32_t), &stack))) {
+        const XrLirFunctionData *f = &c->request->module->functions[id - 1];
+        uint8_t *seen = marks; uint32_t *todo = stack;
+        for (uint32_t b = 1; b <= g.block_count && !found; ++b) {
+            const XrLirBlockData *block = &f->blocks[b - 1];
+            bool boundary = false;
+            for (uint32_t i = 0; i < block->instruction_count && !boundary; ++i)
+                boundary = c_task_boundary(c, &block->instructions[i].view);
+            if (!boundary) continue;
+            memset(seen, 0, (size_t)g.block_count + 1);
+            uint32_t depth = 0;
+            for (uint32_t s = g.succ_first[b]; s < g.succ_first[b + 1]; ++s)
+                if (!seen[g.succ[s]]) { seen[g.succ[s]] = 1; todo[depth++] = g.succ[s]; }
+            while (depth && !found) {
+                uint32_t next = todo[--depth];
+                found = next == b;
+                for (uint32_t s = g.succ_first[next]; s < g.succ_first[next + 1] && !found; ++s)
+                    if (!seen[g.succ[s]]) { seen[g.succ[s]] = 1; todo[depth++] = g.succ[s]; }
+            }
+        }
+    }
+    xr_compile_resources_free(marks); xr_compile_resources_free(stack);
+    xr_lir_cfg_free(&g);
+    return found;
+}
+
+static void c_task_split_mark(LirC *c) {
+    XrLirFunction current = c->function;
+    for (uint32_t n = 0; n < c->closure_count && c->status == XR_LIR_C_OK; ++n) {
+        uint32_t id = c->closure[n];
+        const XrLirFunctionData *f = &c->request->module->functions[id - 1];
+        if (!(c->seen[id - 1] & LIR_C_TASK_BODY) || c_compact_task(c, id) || f->generator ||
+            (c->callable_used && c->callable_used[id - 1]) || !c_small_callable_body(f)) continue;
+        c->function = (XrLirFunction){c->request->module, id};
+        if (c_task_resume_in_loop(c, id)) {
+            c->seen[id - 1] |= LIR_C_TASK_SPLIT;
+            c->task_splits = true;
+        }
+    }
+    c->function = current;
+}
+
+/* Inline step bodies are forced where the host compiler allows it. */
+static void c_step_body_macro(LirC *c) {
+    c_text(c, "#if defined(_MSC_VER)\n#define XRL_STEP_BODY static __forceinline\n"
+        "#elif defined(__GNUC__)\n#define XRL_STEP_BODY static inline __attribute__((always_inline))\n"
+        "#else\n#define XRL_STEP_BODY static inline\n#endif\n");
+}
+
+/* The resume entry, and for a split body its fresh entry, around the one
+ * inlined body. The scheduler and recursive resumes keep the ordinary ABI. */
+static void c_task_step_entries(LirC *c, const char *arguments, const char *passed, uint32_t state) {
+    uint32_t id = c->function.id;
+    bool split = (c->seen[id - 1] & LIR_C_TASK_SPLIT) != 0;
+    char extra[48] = "", forward[24] = "";
+    if (state != UINT32_MAX) {
+        snprintf(extra, sizeof(extra), ", XrtModuleState *p%" PRIu32, state);
+        snprintf(forward, sizeof(forward), ", p%" PRIu32, state);
+    }
+    c_format(c, "%s XrtTaskStep xrl_step_body%" PRIu32 "(void *, XrtTaskResult%s%s);\n",
+        split ? "XRL_STEP_BODY" : c_callable_step_body(c), id, arguments, state != UINT32_MAX ? ", XrtModuleState *" : "");
+    c_format(c, "static XrtTaskStep xrl_f%" PRIu32 "(void *saved, XrtTaskResult dependency%s%s) {\n"
+        "    return xrl_step_body%" PRIu32 "(saved, dependency%s%s);\n}\n", id, arguments, extra, id, passed, forward);
+    if (split)
+        c_format(c, "static XrtTaskStep xrl_new%" PRIu32 "(XrtTaskResult dependency%s%s) {\n"
+            "    return xrl_step_body%" PRIu32 "(NULL, dependency%s%s);\n}\n", id, arguments, extra, id, passed, forward);
+}
+
+/* A fresh call of a step body, before its arguments. */
+static void c_fresh_step_call(LirC *c, uint32_t callee) {
+    if (c->seen[callee - 1] & LIR_C_TASK_SPLIT) c_format(c, "xrl_new%" PRIu32 "((XrtTaskResult){0}", callee);
+    else c_format(c, "xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}", callee);
 }
 
 static bool c_task_spilled(const LirC *c, uint32_t id, uint32_t pc) {
@@ -605,8 +697,8 @@ static void c_task_worker(LirC *c, bool may_suspend) {
             "    (void)args; (void)count;\n", may_suspend ? "XrtTaskStep" : "XrtTaskResult", prefix, c->function.id);
     }
     if (c_task_step(c, c->function.id)) {
-        c_format(c, "    return xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}%s%s);\n}\n", c->function.id,
-            owned ? ", context" : count ? ", args" : "", has_state ? ", xrt_native_worker_state()" : "");
+        c_text(c, "    return "); c_fresh_step_call(c, c->function.id);
+        c_format(c, "%s%s);\n}\n", owned ? ", context" : count ? ", args" : "", has_state ? ", xrt_native_worker_state()" : "");
         return;
     }
     /* A typed body reports its business error through a separate receiver.

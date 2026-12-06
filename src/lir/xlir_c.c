@@ -17,6 +17,7 @@
 #include "xlir_c.h"
 #include "xlir_verify.h"
 #include "xlir_internal.h"
+#include "xlir_cfg.h"
 #include "xlir_builtin_admission.h"
 #include "xlir_state.h"
 #include "xlir_state_projection.h"
@@ -47,7 +48,7 @@ enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TA
     LIR_C_TASK_BODY = 8u, LIR_C_TASK_FORWARD = 16u, LIR_C_STEP_WORKER = 32u, LIR_C_TASK_CALLER = 64u, LIR_C_CHANNEL_WAIT = 128u,
     LIR_C_CALLED_FROM_ROOT = 256u, LIR_C_NONROOT_USE = 512u, LIR_C_GUARDED_SEND = 1024u, LIR_C_GUARDED_SLEEP = 2048u,
     LIR_C_COMPACT_STEP = 4096u, LIR_C_COMPACT_READY_LEAF = 8192u, LIR_C_GUARDED_AWAIT = 16384u,
-    LIR_C_TIMEOUT_ROOT_STEP = 32768u };
+    LIR_C_TIMEOUT_ROOT_STEP = 32768u, LIR_C_TASK_SPLIT = 65536u };
 
 /* What a literal is used as; one literal can be both. */
 enum { C_LITERAL_BYTES = 1, C_LITERAL_ERROR_METADATA = 2 };
@@ -62,7 +63,7 @@ typedef struct LirC {
     size_t length, capacity;
     uint32_t *closure;
     uint32_t closure_count;
-    uint16_t *seen;
+    uint32_t *seen;
     uint8_t *fixed_divisors, *used_literals, *used_map_literals, *callable_used;
     uint32_t task_pc;
     struct LirCTaskLive { uint32_t birth, last, scope_drop, next_drop; bool spilled, parked_aggregate; } *task_live;
@@ -81,7 +82,7 @@ typedef struct LirC {
     bool error_metadata;
     uint32_t *literal_locals; /* literal ordinal - 1 -> function whose local for it is declared */
     LirCConstructedType *constructed_types;
-    bool step_callables, compact_steps;
+    bool step_callables, compact_steps, task_splits;
     uint32_t constructed_count, pod_count;
     XrLirFunction function;
     XrLirFunctionView view;
@@ -1174,10 +1175,6 @@ static void c_locations(LirC *c) {
               "static source locations match admitted calls");
 }
 #include "xlir_c_source_map.inc.c"
-static const char *c_callable_step_body(const LirC *c) {
-    const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
-    return c_small_callable_body(f) ? "XRL_STEP_BODY" : "static inline";
-}
 
 static void c_compact_parameters(LirC *c, bool declare) {
     for (uint32_t p = 0; p < c->view.parameter_count; ++p)
@@ -1251,23 +1248,18 @@ static void c_signature(LirC *c, bool definition) {
             }
             snprintf(typed_arguments, sizeof(typed_arguments), ", const XrlStepArgs%" PRIu32 " *args", c->function.id);
         }
-        bool addressed = c->callable_used && c->callable_used[c->function.id - 1];
+        bool split = (c->seen[c->function.id - 1] & LIR_C_TASK_SPLIT) != 0;
+        bool body = split || (c->callable_used && c->callable_used[c->function.id - 1]);
+        bool endpoint = !typed && !mixed && count == 1 && xr_lir_channel_endpoint(c->view.parameter_types[0]);
         const char *arguments = typed ? typed_arguments : mixed ? ", const XrtTaskArgument *args" :
-            count == 1 && xr_lir_channel_endpoint(c->view.parameter_types[0]) ? ", XrtManagedHeader *p0" :
-            count ? ", const int64_t *args" : "";
-        if (addressed && !definition) {
-            /* Keep the scheduler and any recursive edges on the ordinary ABI.
-             * Only the fresh, address-taken entry specializes saved=NULL. */
-            c_format(c, "%s XrtTaskStep xrl_step_body%" PRIu32 "(void *, XrtTaskResult%s);\n",
-                c_callable_step_body(c), c->function.id, arguments);
-            c_format(c, "static XrtTaskStep xrl_f%" PRIu32 "(void *saved, XrtTaskResult dependency%s) {\n",
-                c->function.id, arguments);
-            c_format(c, "    return xrl_step_body%" PRIu32 "(saved, dependency%s);\n}\n",
-                c->function.id, count ? ", args" : "");
+            endpoint ? ", XrtManagedHeader *p0" : count ? ", const int64_t *args" : "";
+        if (body && !definition) {
+            c_task_step_entries(c, arguments, endpoint ? ", p0" : count ? ", args" : "", state ? count : UINT32_MAX);
             return;
         }
         c_format(c, "%s XrtTaskStep %s%" PRIu32 "(void *saved, XrtTaskResult dependency%s",
-            addressed ? c_callable_step_body(c) : "static", addressed ? "xrl_step_body" : "xrl_f", c->function.id, arguments);
+            body ? (split ? "XRL_STEP_BODY" : c_callable_step_body(c)) : "static", body ? "xrl_step_body" : "xrl_f",
+            c->function.id, arguments);
         if (state) c_format(c, ", XrtModuleState *p%u", count);
         c_text(c, definition ? ") {\n" : ");\n");
         if (definition) {
@@ -1678,7 +1670,7 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
     if ((c->seen[v->callee - 1] & LIR_C_TIMEOUT_ROOT_STEP) && c_timeout_root_invoke(c,c->function.id,v->callee)) {
         c_text(c,"    "); c_value(c,failure.parameters[0]);
         c_format(c," = (%s){0};\n",c_type(c,callee.error));
-        c_format(c,"    { volatile int64_t xrl_status = xrt_native_task_drive_step(xrl_f%u(NULL, (XrtTaskResult){0}",v->callee);
+        c_text(c,"    { volatile int64_t xrl_status = xrt_native_task_drive_step("); c_fresh_step_call(c,v->callee);
         if (v->operand_count) { c_text(c,", "); c_value(c,v->operands[0]); }
         c_format(c,"), %u).value;\n        if (xrl_status == 0) {\n",source);
         c_edge(c,&v->edges[0],1,source,0);
@@ -1979,7 +1971,7 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
     const char *result = c->task_live ? "dependency" : "xrl_invoked";
     if (c->task_live) {
         ++c->task_pc;
-        c_format(c, "    { XrtTaskStep child = xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}", v->callee);
+        c_text(c, "    { XrtTaskStep child = "); c_fresh_step_call(c, v->callee);
         c_step_call_arguments(c, v);
         c_text(c, ");\n      if (child.wait_for) {\n        void *next = NULL;\n");
         c_format(c, "        child = xrt_native_task_spill_caller(child, sizeof(*frame), %s%" PRIu32
@@ -1999,8 +1991,7 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
         c_task_restore(c, site);
         c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
     } else {
-        c_format(c, "    { XrtTaskResult xrl_invoked = xrt_native_task_drive_step(xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}",
-            v->callee);
+        c_text(c, "    { XrtTaskResult xrl_invoked = xrt_native_task_drive_step("); c_fresh_step_call(c, v->callee);
         c_step_call_arguments(c, v);
         c_format(c, "), %" PRIu32 ");\n", site);
     }
@@ -2041,7 +2032,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         const char *scalar_done = indirect ? "xrl_indirect_done" : "xrl_compact_done";
         if (indirect || compact_child) {
             if (c->task_live) ++c->task_pc;
-            c_text(c, "    { XrlColdStep cold; cold.slow = false;\n      int64_t value = ");
+            /* A stored callable reports a pending step beside its value. */
+            const char *slow = indirect ? "got.slow" : "cold.slow";
+            c_text(c, indirect ? "    { XrlColdStep cold;\n      XrlStepValue got = " :
+                "    { XrlColdStep cold; cold.slow = false;\n      int64_t value = ");
             if (indirect) c_callable_invocation(c, v, site, true);
             else {
                 c_format(c, c_compact_ready_leaf(c, v->callee) ? "xrl_fresh%" PRIu32 "(&cold" :
@@ -2051,20 +2045,19 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                     c_value(c, v->operands[p]);
                 }
             }
-            c_text(c, ");\n");
+            c_text(c, indirect ? ");\n      int64_t value = got.value;\n" : ");\n");
             if (!c->task_live) {
-                if (forward) c_text(c, "      if (cold.slow) return cold.step;\n"
-                    "      return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE, .value=value}};\n");
+                if (forward) c_format(c, "      if (%s) return cold.step;\n"
+                    "      return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE, .value=value}};\n", slow);
                 else {
-                    c_format(c, "      if (cold.slow) value = xrt_native_task_drive_step(cold.step, %" PRIu32 ").value;\n", site);
+                    c_format(c, "      if (%s) value = xrt_native_task_drive_step(cold.step, %" PRIu32 ").value;\n", slow, site);
                     if (v->result) c_format(c, "      v%" PRIu32 " = value;\n", v->result);
                     else c_text(c, "      (void)value;\n");
                 }
                 c_text(c, "    }\n");
                 return;
             }
-            c_text(c, indirect ? "      if (XRL_STEP_EXPECT(!cold.slow, 1)) { " :
-                "      if (!cold.slow) { ");
+            c_format(c, indirect ? "      if (XRL_STEP_EXPECT(!%s, 1)) { " : "      if (!%s) { ", slow);
             if (v->result) c_format(c,"v%" PRIu32 " = value; ",v->result);
             else c_text(c, "(void)value; ");
             c_format(c, "goto %s%" PRIu32 "; }\n      XrtTaskStep child = cold.step;\n", scalar_done, c->task_pc);
@@ -2084,7 +2077,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_text(c, "xrt_native_task_drive_step(");
             }
             if (cleanup) c_text(c, "xrt_native_task_end_cleanup_call(");
-            c_format(c, "xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}", v->callee);
+            c_fresh_step_call(c, v->callee);
             c_step_call_arguments(c, v);
             if (cleanup) c_text(c, "), xrl_parent_mask");
             if (!c->task_live) {
@@ -2421,8 +2414,8 @@ static void c_standalone_root(LirC *c, XrLirType result) {
     else
         c_format(c, "    *(%s *)context = ", type);
     if (c_task_step(c, c->request->entry.id)) {
-        c_format(c, "xrt_native_task_drive_step(xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}), 0).value;\n}\n\n",
-            c->request->entry.id);
+        c_text(c, "xrt_native_task_drive_step("); c_fresh_step_call(c, c->request->entry.id);
+        c_text(c, "), 0).value;\n}\n\n");
     } else {
         c_function_name(c, c->request->entry.id);
         c_text(c, "();\n}\n\n");
@@ -2565,7 +2558,10 @@ static void c_emit(LirC *c, XrLirType root_result) {
     c_constructed_types(c);
     c_values_landing_types(c);
     if (c->step_callables || c->compact_steps)
-        c_text(c, "typedef struct { XrtTaskStep step; bool slow; } XrlColdStep;\n");
+        c_text(c, "typedef struct { XrtTaskStep step; bool slow; } XrlColdStep;\n"
+            "typedef struct { int64_t value; uintptr_t slow; } XrlStepValue;\n");
+    c_task_split_mark(c);
+    if (c->step_callables || c->task_splits) c_step_body_macro(c);
     c_callable_types(c);
     /* Edge and return helpers name value-home types in this image. */
     if (c->state) c_state_layout(c);
@@ -2594,7 +2590,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
             continue;
         }
         c_signature(c, false);
-        uint16_t roles = c->seen[c->function.id - 1];
+        uint32_t roles = c->seen[c->function.id - 1];
         if (roles & LIR_C_TASK_WORKER) c_task_worker(c, false);
         if (roles & LIR_C_STEP_WORKER) c_task_worker(c, true);
         if ((roles & LIR_C_TASK_BODY) && c->view.parameter_count)
