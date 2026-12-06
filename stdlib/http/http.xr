@@ -775,21 +775,23 @@ fn _serverTargetPath(requestTarget: string) -> string {
     return requestTarget
 }
 
-fn _serverQuery(requestTarget: string) -> QueryParams {
+fn _serverQuery(requestTarget: string) -> QueryParams? {
     var q = requestTarget.indexOf("?")
     if (q < 0) { return QueryParams() }
 
     var end = len(requestTarget)
-    var hash = _findCharBefore(requestTarget, '#', q + 1, end)
+    const hash = requestTarget.indexOf("#", q + 1)
     if (hash >= 0) { end = hash }
-    return parseQuery(requestTarget.slice(q + 1, end))
+    return try? parseQuery(requestTarget.slice(q + 1, end))
 }
 
-fn _serverRequest(msg: _HttpRequestBytes, params: Map<string, string>) -> HttpRequest {
+fn _serverRequest(msg: _HttpRequestBytes, params: Map<string, string>) -> HttpRequest? {
+    const query = _serverQuery(msg.head.requestTarget)
+    if (query == null) { return null }
     return HttpRequest(
         HttpMethod(msg.head.method),
         _serverTargetPath(msg.head.requestTarget),
-        _serverQuery(msg.head.requestTarget),
+        query!,
         msg.head.headers,
         _copyByteArray(msg.body),
         msg.head.contentLength,
@@ -918,10 +920,14 @@ fn _serverDispatch(router: _ServerRouter, conn: NetConn, msg: _HttpRequestBytes)
     }
 
     if (found!.hasHandler) {
+        const req = _serverRequest(msg, found!.params)
+        if (req == null) {
+            _serverWriteAll(conn, _serverStatusResponse(400, "Bad Request", false))
+            return false
+        }
         try {
-            var req = _serverRequest(msg, found!.params)
             var handler = found!.handler
-            return _serverWriteHttpResponse(conn, handler(req), msg.head.keepAlive)
+            return _serverWriteHttpResponse(conn, handler(req!), msg.head.keepAlive)
         } catch (e) {
             var body = "Internal Server Error: " + string(e)
             _serverWriteAll(conn, _serverStatusResponse(500, body, false))
