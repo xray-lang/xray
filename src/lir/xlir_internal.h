@@ -38,8 +38,9 @@ static inline bool xr_lir_class_array_element_supported(XrLirType element) {
     return element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_STRING;
 }
 
-static inline bool xr_lir_record_array_element_supported(XrLirType element) {
-    return element == XR_LIR_I64 || element == XR_LIR_STRING || element == XR_LIR_I1 || element == XR_LIR_F64;
+static inline bool xr_lir_record_array_element_supported(const XrLirModule *module, XrLirType element) {
+    return element == XR_LIR_I64 || element == XR_LIR_STRING || element == XR_LIR_I1 || element == XR_LIR_F64 ||
+        xr_lir_json_scalar_type(module, element);
 }
 
 typedef struct XrLirValueData {

@@ -715,6 +715,72 @@ static void record_arrays_keep_their_exact_backing(void) {
     CHECK(owner.audit.final == 1);
 }
 
+static void record_json_array_keeps_its_element_plan(void) {
+    XrLirModule *module = NULL;
+    XrLirType json, record;
+    const XrLirRecordIdentity identity = {.module="tests.lir.value_image",
+        .module_length=sizeof("tests.lir.value_image")-1,.name="Events",.name_length=6};
+    LIR(xr_lir_module_create(NULL, &module));
+    LIR(xr_lir_internal_json_scalar_type(module, &json));
+    LIR(xr_lir_require_inline_array_element(module, json));
+    const XrLirRecordField field = {"events", 6, XR_LIR_ARRAY, 0, json};
+    LIR(xr_lir_record_type(module, &identity, &field, 1, &record));
+    LIR(xr_lir_array_catalog_install(module));
+    LIR(xr_lir_module_finish(module, NULL));
+
+    Owner owner;
+    owner_new(&owner, SIZE_MAX);
+    XrLirValueLayouts *layouts = NULL;
+    XrLirValueImage *image = NULL;
+    XrLirValueLayoutKey root_type = {record, 0, 0}, json_type = {json, 0, 0};
+    LAYOUT(xr_lir_value_layouts_create(module, &root_type, 1, owner.billing, &layouts));
+    LAYOUT(xr_lir_value_image_create(layouts, owner.billing, &image));
+    const XrtValueImage *view = xr_lir_value_image_view(image);
+    XrtValueImagePlans *receiving = NULL, *other = NULL;
+    MANAGED(xrt_value_image_bind(owner.billing, view, (XrtManagedLease){0}, &receiving));
+    MANAGED(xrt_value_image_bind(owner.billing, view, (XrtManagedLease){0}, &other));
+    uint32_t record_id, json_id;
+    const XrtValuePlan *unused = NULL, *plan = NULL, *element = NULL, *wrong_element = NULL;
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, root_type, &unused, &record_id));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, json_type, &unused, &json_id));
+    MANAGED(xrt_value_image_get(receiving, record_id, &plan));
+    MANAGED(xrt_value_image_get(receiving, json_id, &element));
+    MANAGED(xrt_value_image_get(other, json_id, &wrong_element));
+    CHECK(element != wrong_element);
+
+    XrtManagedOps *ops = NULL, *wrong_ops = NULL;
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    MANAGED(xrt_array_backing_inline_bind(owner.billing, element, &ops));
+    MANAGED(xrt_array_backing_inline_bind(owner.billing, wrong_element, &wrong_ops));
+    MANAGED(xrt_managed_root_new(owner.billing, &root));
+    MANAGED(xrt_managed_frame_enter(root, 2, &frame));
+    MANAGED(xrt_array_backing_inline_create(frame, 0, ops, NULL, 0, 0));
+    MANAGED(xrt_array_backing_inline_create(frame, 1, wrong_ops, NULL, 0, 0));
+    XrtManagedHeader *valid = NULL, *wrong = NULL, *target = NULL;
+    MANAGED(xrt_managed_slot_take(frame, 0, &valid));
+    MANAGED(xrt_managed_slot_borrow(frame, 1, &wrong));
+    XrtManagedHeader *original = wrong;
+    CHECK(xrt_value_copy_empty(plan, &wrong, &target) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_value_move_empty(plan, &wrong, &target) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_value_publish(plan, &wrong, owner.billing) == XRT_MANAGED_ARGUMENT);
+    CHECK(!target && wrong == original && xr_signed_rc_read(&wrong->references) == 1);
+    MANAGED(xrt_value_copy_empty(plan, &valid, &target));
+    CHECK(target == valid && xr_signed_rc_read(&valid->references) == 2);
+    xrt_value_drop(plan, &target);
+    xrt_value_drop(plan, &valid);
+    MANAGED(xrt_managed_root_destroy(&root));
+    xrt_managed_ops_drop(wrong_ops);
+    xrt_managed_ops_drop(ops);
+    xrt_value_image_drop(&other);
+    xrt_value_image_drop(&receiving);
+    xr_lir_value_image_destroy(image);
+    xr_lir_value_layouts_destroy(layouts);
+    xr_lir_module_destroy(module);
+    owner_drop(&owner);
+    CHECK(owner.audit.final == 1);
+}
+
 static void nullable_json_object_keeps_its_value_plan(void) {
     typedef struct OptionalObject { uint8_t tag; XrtManagedHeader *payload; } OptionalObject;
     XrLirModule *module = NULL;
@@ -1494,6 +1560,7 @@ int main(void) {
     nullable_json_object_keeps_its_value_plan();
     record_arrays_keep_their_exact_backing();
     nullable_json_value_checks_its_selected_arm();
+    record_json_array_keeps_its_element_plan();
     class_array_elements_keep_their_exact_backing();
     imported_nullable_array_elements_are_remapped();
     class_optional_i64_fields_keep_their_inline_layout();
