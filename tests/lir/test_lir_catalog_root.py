@@ -1258,8 +1258,10 @@ def run_json_generic_record_encoding(args, work, fixtures):
     work.mkdir()
     name = "public_generic_record_encode"
     nullable = "public_generic_nullable_encode"
+    array = "public_generic_record_array_encode"
     run_public_json_document(args, work / "warm", name)
     run_public_json_document(args, work / "warm-nullable", nullable)
+    run_public_json_document(args, work / "warm-array", array)
     providers = ("public_generic_encode_provider.xr", "public_generic_record_encode_provider.xr")
     root, packet, digest, env = stage_json_encoding_providers(args, work, fixtures, providers,
                                                              "cold-produce-generic-record-encode")
@@ -1275,6 +1277,12 @@ def run_json_generic_record_encoding(args, work, fixtures):
     run_cold_pair(args, work / "cold-nullable", "cold-generic-record-encode", root, packet, digest, consumer,
                   (fixtures / f"{nullable}.out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
+    consumer.rename(work / consumer.name)
+    consumer = root / "json" / f"{array}.xr"
+    shutil.copyfile(fixtures / consumer.name, consumer)
+    run_cold_pair(args, work / "cold-array", "cold-generic-record-encode", root, packet, digest, consumer,
+                  (fixtures / f"{array}.out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer}, root)
 
     denied_cases = {
         "private-read": (
@@ -1285,6 +1293,11 @@ def run_json_generic_record_encoding(args, work, fixtures):
             b"struct Hidden { private value: i64; init(value: i64) { this.value = value } }\n"
             b"fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
             b"print(box(Hidden(7)))\n", b"type argument does not prove the declared constraint"),
+        "underived-private-array": (
+            b"struct Hidden { private value: string; init(value: string) { this.value = value } }\n"
+            b"fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
+            b'const values: Array<Hidden> = [Hidden("private")]\nprint(box(values))\n',
+            b"type argument does not prove the declared constraint"),
     }
     for provider in providers:
         shutil.copyfile(fixtures / provider, work / provider)

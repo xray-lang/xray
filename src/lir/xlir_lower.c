@@ -125,7 +125,7 @@ typedef struct Lower {
     XrLirFunction *consuming;
     uint8_t **consumed;
     XrLirFunction nullable_equal[XR_LIR_STRING + 1], math_lerp;
-    XrLirType json_scalar_array_element[XR_XIR_JSON_ARM_COUNT];
+    XrXirType json_scalar_array_element[XR_XIR_JSON_ARM_COUNT];
     XrLirFunction json_scalar_array[XR_XIR_JSON_ARM_COUNT];
     XrLirType json_scalar_map_type[XR_XIR_JSON_ARM_COUNT];
     XrLirFunction json_scalar_map[XR_XIR_JSON_ARM_COUNT];
@@ -2155,6 +2155,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (op->op == XR_XIR_JSON_VALUE_INJECT) {
         XrXirType input = xr_xir_operand_type(f, op->args[0]);
         if (xr_xir_json_scalar_array_element(c->source->types, input) != XR_XIR_UNIT ||
+            xir_json_record_array_element(c->source->types, input) != XR_XIR_UNIT ||
             xr_xir_json_scalar_map_element(c->source->types, input) != XR_XIR_UNIT ||
             xir_json_nominal_record(c->source->types, input) || xr_xir_type_is_nullable(c->source->types, input) ||
             xr_xir_tuple_signature(c->source->types, input) || xir_json_encoding_union(c->source->types, input))
@@ -3637,6 +3638,7 @@ static bool lower_payloadless_enum_equality(const LowerFunction *f, const XrXirI
 }
 
 #include "xlir_lower_nullable_equality.inc.c"
+static bool lower_emit_json_owned(LowerFunction *, uint32_t, XrXirType, XrLirValue, unsigned, XrLirValue *);
 #include "xlir_lower_json_scalar_array.inc.c"
 
 static bool lower_data_union_test(LowerFunction *f, uint32_t block, XrXirType type, XrXirType member,
@@ -3858,7 +3860,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrXirJsonArm entry = lower_json_scalar_map_arm(c, type);
         if (entry != XR_XIR_JSON_ARM_COUNT)
             return lower_emit_json_scalar_map(f, b, entry, payload, &f->values[result]);
-        if (xr_xir_type_is_nullable(c->source->types, type) || xir_json_encoding_union(c->source->types, type))
+        if (xr_xir_type_is_nullable(c->source->types, type) || xir_json_encoding_union(c->source->types, type) ||
+            xir_json_record_array_element(c->source->types, type) != XR_XIR_UNIT)
             return lower_emit_json_branch_encoder(f, b, type, payload, &f->values[result]);
         if (xir_json_nominal_record(c->source->types, type))
             return lower_emit_json_record(f, b, type, payload, XIR_JSON_ENCODING_DEPTH, false, &f->values[result]);

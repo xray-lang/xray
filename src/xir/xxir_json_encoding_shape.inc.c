@@ -43,6 +43,7 @@ static XrXirStatus json_encoding_closed_type(JsonEncodingCheck *check, XrXirType
         xr_xir_json_scalar_map_element(check->types, type) != XR_XIR_UNIT) return XR_XIR_OK;
     if (!depth || !check->remaining) return XR_XIR_BUDGET;
     XrXirType payload = xr_xir_nullable_element(check->types, type);
+    if (payload == XR_XIR_UNIT) payload = xir_json_record_array_element(check->types, type);
     if (payload != XR_XIR_UNIT) {
         --check->remaining;
         XrXirStatus status = xir_receive_step(check->control, &check->rows);

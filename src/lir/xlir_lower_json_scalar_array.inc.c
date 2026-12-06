@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlir_lower_json_scalar_array.inc.c - Closed scalar Array encoding
+ * xlir_lower_json_scalar_array.inc.c - Closed scalar and record Array encoding
  */
 
 static XrXirJsonArm lower_json_scalar_array_arm(const Lower *c, XrXirType input) {
@@ -12,20 +12,22 @@ static XrXirJsonArm lower_json_scalar_array_arm(const Lower *c, XrXirType input)
     return xr_xir_json_inject_arm(types, xr_xir_json_scalar_array_element(types, input));
 }
 
-/* Use the same local accumulator and element operations as a direct Source
- * encoding. The Checked template has one operand and needs no helper binding. */
-static bool lower_define_json_scalar_array(Lower *c, XrLirType element, XrXirJsonArm arm) {
-    char name[48];
-    int size = snprintf(name, sizeof(name), "xrt_json_encode_array_%s", xr_lir_type_name(element));
-    if (size <= 0 || (size_t)size >= sizeof(name)) {
-        lower_error(c, XR_LIR_VERIFY_ERROR, "JSON encoding lost its exact Array element identity");
-        return false;
-    }
-    const XrLirType array_type = XR_LIR_ARRAY, index_type = XR_LIR_I64;
-    const XrLirArrayShape input_shape = {element};
-    const XrLirFunctionSpec spec = {.name=name, .name_length=(size_t)size, .parameters=&array_type,
+static bool lower_declare_json_array_encoder(Lower *c, const char *name, size_t length,
+    XrLirType element, XrLirFunction *function) {
+    const XrLirType array_type = XR_LIR_ARRAY;
+    const XrLirFunctionSpec spec = {.name=name, .name_length=length, .parameters=&array_type,
         .parameter_count=1, .result=c->json_scalar};
-    XrLirFunction function = {0};
+    const XrLirArrayShape shape = {element};
+    XrLirValue parameter = {0};
+    return lower_build(c, xr_lir_declare_function(c->module, &spec, function)) &&
+        lower_build(c, xr_lir_function_parameter(c->module, *function, 0, &parameter)) &&
+        lower_build(c, xr_lir_set_array_shape(c->module, parameter, &shape));
+}
+
+/* Borrow this exact Array and retire each indexed row after conversion.
+ * The local accumulator publishes only a complete canonical Array. */
+static bool lower_json_array_body(Lower *c, XrLirFunction function, XrXirType member) {
+    const XrLirType element = lower_type(c, member), index_type = XR_LIR_I64;
     XrLirBlock entry = {0}, check = {0}, append = {0}, finish = {0};
     XrLirValue input = {0}, index = {0};
     uint32_t construct_id = 0, length_id = 0, get_id = 0, push_id = 0;
@@ -33,10 +35,8 @@ static bool lower_define_json_scalar_array(Lower *c, XrLirType element, XrXirJso
         !lower_build(c, xr_lir_array_operation(c->module, element, XR_LIR_ARRAY_OP_LEN, &length_id)) ||
         !lower_build(c, xr_lir_array_operation(c->module, element, XR_LIR_ARRAY_OP_GET, &get_id)) ||
         !lower_build(c, xr_lir_array_mutator(c->module, c->json_scalar, XR_LIR_ARRAY_CELL, XR_LIR_ARRAY_OP_PUSH, &push_id)) ||
-        !lower_build(c, xr_lir_declare_function(c->module, &spec, &function)) ||
         !lower_build(c, xr_lir_define_function(c->module, function)) ||
         !lower_build(c, xr_lir_function_parameter(c->module, function, 0, &input)) ||
-        !lower_build(c, xr_lir_set_array_shape(c->module, input, &input_shape)) ||
         !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &entry)) ||
         !lower_build(c, xr_lir_add_block(c->module, function, &index_type, 1, &check)) ||
         !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &append)) ||
@@ -70,15 +70,15 @@ static bool lower_define_json_scalar_array(Lower *c, XrLirType element, XrXirJso
         .edge_count=2, .edges={{.target=append},{.target=finish}}};
     const XrLirInstruction get = {.op=XR_LIR_CALL_INTRINSIC, .type=element, .intrinsic=get_id,
         .operands=receiver, .operand_count=2};
-    const XrLirInstruction wrap = {.op=XR_LIR_SUM_NEW, .type=c->json_scalar, .bits=arm, .operands=&item, .operand_count=1};
     const XrLirInstruction drop_item = {.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT, .operands=&json, .operand_count=1};
     const XrLirInstruction add = {.op=XR_LIR_ADD, .type=XR_LIR_I64, .operands=increment, .operand_count=2};
     const XrLirInstruction repeat = {.op=XR_LIR_BR, .type=XR_LIR_UNIT, .edge_count=1,
         .edges={{.target=check,.arguments=&next,.argument_count=1}}};
+    LowerFunction body = {.owner=c, .function=function, .blocks=&append};
     if (!lower_build(c, xr_lir_emit_value(c->module, check, &test, &active)) ||
         !lower_build(c, xr_lir_set_terminator(c->module, check, &branch)) ||
         !lower_build(c, xr_lir_emit_value(c->module, append, &get, &item)) ||
-        !lower_build(c, xr_lir_emit_value(c->module, append, &wrap, &json))) return false;
+        !lower_emit_json_owned(&body, 0, member, item, XIR_JSON_ENCODING_DEPTH, &json)) return false;
     const XrLirValue push_values[] = {cell, json};
     const XrLirInstruction push = {.op=XR_LIR_CALL_INTRINSIC, .type=XR_LIR_UNIT, .intrinsic=push_id,
         .operands=push_values, .operand_count=2};
@@ -97,8 +97,23 @@ static bool lower_define_json_scalar_array(Lower *c, XrLirType element, XrXirJso
         !lower_build(c, xr_lir_emit_effect(c->module, finish, &drop_cell)) ||
         !lower_build(c, xr_lir_emit_value(c->module, finish, &tagged, &output)) ||
         !lower_build(c, xr_lir_set_terminator(c->module, finish, &returned))) return false;
-    c->json_scalar_array[arm] = function;
     return true;
+}
+
+static bool lower_define_json_scalar_array(Lower *c, XrXirType member, XrXirJsonArm arm) {
+    char name[48];
+    XrLirType element = lower_type(c, member);
+    int length = snprintf(name, sizeof(name), "xrt_json_encode_array_%s", xr_lir_type_name(element));
+    if (length <= 0 || (size_t)length >= sizeof(name))
+        return lower_unsupported(c, "JSON scalar Array encoder identity");
+    uint32_t previous = c->function;
+    c->function = UINT32_MAX;
+    XrLirFunction function = {0};
+    bool good = lower_declare_json_array_encoder(c, name, (size_t)length, element, &function) &&
+        lower_json_array_body(c, function, member);
+    c->function = previous;
+    if (good) c->json_scalar_array[arm] = function;
+    return good;
 }
 
 static bool lower_emit_json_scalar_array(LowerFunction *f, uint32_t block, XrXirJsonArm arm,

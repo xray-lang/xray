@@ -19,10 +19,14 @@ static bool lower_emit_json_branch_encoder(LowerFunction *f, uint32_t block, XrX
 
 static bool lower_declare_json_branch_encoder(Lower *c, XrXirType type, XrLirFunction *function) {
     char name[48];
-    const char *shape = xr_xir_type_is_nullable(c->source->types, type) ? "nullable" : "union";
+    XrXirType member = xir_json_record_array_element(c->source->types, type);
+    const char *shape = member != XR_XIR_UNIT ? "record_array" :
+        xr_xir_type_is_nullable(c->source->types, type) ? "nullable" : "union";
     int length = snprintf(name, sizeof(name), "xrt_json_encode_%s_%u", shape, (unsigned)type);
     if (length <= 0 || (size_t)length >= sizeof(name))
         return lower_unsupported(c, "JSON branch encoder identity");
+    if (member != XR_XIR_UNIT)
+        return lower_declare_json_array_encoder(c, name, (size_t)length, lower_array_element(c, type), function);
     const XrLirType parameter = lower_type(c, type);
     const XrLirFunctionSpec spec = {.name=name, .name_length=(size_t)length, .parameters=&parameter,
         .parameter_count=1, .result=c->json_scalar};
@@ -107,7 +111,9 @@ static bool lower_define_json_branch_encoders(Lower *c) {
             XrXirType type = (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + t);
             XrLirFunction function = c->json_branch_encoders[t].function;
             const XrXirTypeNode *members = xir_json_encoding_union(types, type);
+            XrXirType record_element = xir_json_record_array_element(types, type);
             if (members) good = lower_json_union_body(c, function, type, members);
+            else if (record_element != XR_XIR_UNIT) good = lower_json_array_body(c, function, record_element);
             else good = lower_json_nullable_body(c, function, xr_xir_nullable_element(types, type));
         }
     c->function = previous_function;
