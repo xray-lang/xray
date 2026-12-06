@@ -44,13 +44,16 @@ static void pipe_link(XrtHostPipes *pipes, XrtHostPipe *pipe) {
 
 XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, uint32_t source) {
     XR_CHECK(read_token && write_token && read_token != write_token, "pipe output fields must be distinct");
-    XrtValueRoot *root = xrt_value_root_current(source);
+    XrtValueRoot *root = xrt_execution_resource_root(source);
     const XrtHostExecutionControl *control = xrt_execution_host_control();
     if (root->implicit || (control && !control->current(control->context))) return false;
     XrtBillingOwner *billing = NULL;
-    if (xrt_native_values_prepare(root, &billing) != XRT_MANAGED_OK) return false;
-    XrtHostPipes *pipes = xrt_native_values_pipes(root, NULL);
-    XR_CHECK(pipes, "a prepared explicit root owns its pipe list");
+    XrtHostPipes *pipes = xrt_native_values_pipes(root, &billing);
+    if (!pipes) {
+        if (xrt_native_values_prepare(root, &billing) != XRT_MANAGED_OK) return false;
+        pipes = xrt_native_values_pipes(root, NULL);
+        XR_CHECK(pipes, "a prepared explicit root owns its pipe list");
+    }
 
     XrOsIoPolicy policy = xrt_host_io_policy(billing);
     void *memory = NULL;
@@ -83,7 +86,7 @@ XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, ui
 }
 
 XRAY_API bool xrt_native_pipe_close(int64_t token, uint32_t source) {
-    XrtValueRoot *root = xrt_value_root_current(source);
+    XrtValueRoot *root = xrt_execution_resource_root(source);
     XrtBillingOwner *billing = NULL;
     XrtHostPipes *pipes = xrt_native_values_pipes(root, &billing);
     if (!pipes || token <= 0) return false;

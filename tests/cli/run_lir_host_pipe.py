@@ -21,7 +21,10 @@ def main() -> None:
 
     fixtures = root / "tests/fixtures/lir_cli/host_pipe"
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
-    cases = [("lifetime", b"pipe lifetime\n", [])]
+    cases = [
+        ("lifetime", b"pipe lifetime\n", []),
+        ("task_handoff", b"pipe task handoff\n", []),
+    ]
     if os.name == "posix":
         limit_descriptors = (
             "import os, resource, sys\n"
