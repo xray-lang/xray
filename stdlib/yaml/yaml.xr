@@ -1150,6 +1150,18 @@ class YamlParser {
         if (_startsQuoted(content) && _findTopColon(content) < 0) {
             const value = this.parseQuotedText(content, this.index + 1, lineIndent)
             this.index = this.index + 1
+            while (!this.atEnd()) {
+                const next = this.cleanLine()
+                const text = textutil.trim(next)
+                if (text == "..." || text == "---") { break }
+                if (len(text) > 0) {
+                    const nextIndent = _countIndent(next)
+                    if (nextIndent < lineIndent) { break }
+                    this.errors.push(YamlDiagnostic(YamlErrorKind.InvalidScalar, this.index + 1,
+                                                    nextIndent + 1, "unexpected line after quoted scalar"))
+                }
+                this.index = this.index + 1
+            }
             return YamlValue.String { value: value }
         }
         return this.parseMapping(lineIndent, depth)

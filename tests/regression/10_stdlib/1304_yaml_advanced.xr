@@ -303,9 +303,10 @@ fn test_quoted_escape_diagnostic_byte_positions_and_recovery() throws(YamlError)
 fn test_quoted_malformed_scalar_forms() {
     const malformed = ["root:\n  value: \"unterminated", "-   \"clé\": \"\\U00110000\"",
                        "value: \"\\u12G4\"", "value: \"ok\" other",
-                       "value: [\"ok\" other]", "\"ok\" other: 1", "value: [\"unfinished\\"]
-    const lines = [2, 1, 1, 1, 1, 1, 1]
-    const columns = [10, 14, 9, 13, 14, 6, 9]
+                       "value: [\"ok\" other]", "\"ok\" other: 1", "value: [\"unfinished\\",
+                       "\"ok\"\nnext: hidden"]
+    const lines = [2, 1, 1, 1, 1, 1, 1, 2]
+    const columns = [10, 14, 9, 13, 14, 6, 9, 1]
     for (var i = 0; i < len(malformed); i++) {
         const report = yaml.parseReport(malformed[i])
         assertEqual(len(report.diagnostics), 1)
@@ -314,6 +315,13 @@ fn test_quoted_malformed_scalar_forms() {
         assertEqual(report.diagnostics[0].column, columns[i])
         assert((try? yaml.parse(malformed[i], strict: true)) == null)
     }
+
+    const recovered = yaml.parseReport("root:\n  \"ok\"\n  next: hidden\nend: kept")
+    assertEqual(len(recovered.diagnostics), 1)
+    assertEqual(recovered.diagnostics[0].line, 3)
+    assertEqual(recovered.diagnostics[0].column, 3)
+    assertEqual(getStr(recovered.data, "root"), "ok")
+    assertEqual(getStr(recovered.data, "end"), "kept")
 }
 
 // ===== Stringify typed YamlValue =====
