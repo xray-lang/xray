@@ -30,6 +30,7 @@ static bool rbc_lir_aggregate_point(const XrLirInstructionView *instruction) {
     /* Record constructors read field values from their register or spill homes. */
     return instruction->op == XR_LIR_RECORD_NEW ||
         instruction->op == XR_LIR_FIXED_ARRAY_NEW || instruction->op == XR_LIR_FIXED_ARRAY_GET ||
+        instruction->op == XR_LIR_FIXED_ARRAY_UPDATE ||
         (instruction->op >= XR_LIR_NULLABLE_NONE && instruction->op <= XR_LIR_NULLABLE_UNWRAP);
 }
 
@@ -230,15 +231,15 @@ static bool rbc_lir_aggregate_emit(RbcLirCompiler *c, const XrLirInstructionView
     if (instruction->op >= XR_LIR_NULLABLE_NONE && instruction->op <= XR_LIR_NULLABLE_UNWRAP)
         return rbc_lir_nullable_emit(c, instruction);
     bool construct = instruction->op == XR_LIR_FIXED_ARRAY_NEW;
-    if (!construct && instruction->op != XR_LIR_FIXED_ARRAY_GET)
+    bool update = instruction->op == XR_LIR_FIXED_ARRAY_UPDATE;
+    if (!construct && !update && instruction->op != XR_LIR_FIXED_ARRAY_GET)
         return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "aggregate operation has no fixed-array encoding");
-    XrRbcAggregateAccess access = {.operation = construct ? XR_RBC_AGGREGATE_NEW : XR_RBC_AGGREGATE_GET,
-        .count = construct ? instruction->operand_count : 1};
-    if (construct) access.destination = c->aggregate_home[instruction->result];
-    else {
-        access.source = c->aggregate_home[instruction->operands[0]];
-        access.result = rbc_lir_array_location(c, instruction->result);
-    }
+    XrRbcAggregateAccess access = {.operation = construct ? XR_RBC_AGGREGATE_NEW :
+        update ? XR_RBC_AGGREGATE_UPDATE : XR_RBC_AGGREGATE_GET,
+        .count = construct ? instruction->operand_count : update ? 2 : 1};
+    if (construct || update) access.destination = c->aggregate_home[instruction->result];
+    if (!construct) access.source = c->aggregate_home[instruction->operands[0]];
+    if (!construct && !update) access.result = rbc_lir_array_location(c, instruction->result);
     if (c->aggregate_access_count > UINT16_MAX || c->aggregate_operand_count > UINT32_MAX - access.count)
         return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "aggregate operations exceed bytecode indices");
     void *storage = c->aggregate_operands;
@@ -247,7 +248,7 @@ static bool rbc_lir_aggregate_emit(RbcLirCompiler *c, const XrLirInstructionView
     c->aggregate_operands = storage;
     access.first = (uint32_t)c->aggregate_operand_count;
     for (uint32_t n = 0; n < access.count; ++n) {
-        uint32_t value = instruction->operands[construct ? n : 1];
+        uint32_t value = instruction->operands[construct ? n : n + 1];
         c->aggregate_operands[c->aggregate_operand_count++] = rbc_lir_array_location(c, value);
     }
     return rbc_lir_aggregate_append(c, access);

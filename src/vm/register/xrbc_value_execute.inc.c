@@ -1145,6 +1145,13 @@ static XrtManagedStatus rbc_value_inline_replace(const XrRbcModule *module,XrRbc
     RbcValuePayload payload;
     XrtManagedStatus status=rbc_value_payload(module,stack,destination,&payload);
     if (status!=XRT_MANAGED_OK) return status;
+    if (payload.lanes) {
+        /* A record field holds packed bytes, but a small fixed array's spill
+         * home holds each element in a separate register-width slot. */
+        if (borrowed_source) xr_rbc_aggregate_unpack(payload.packed,borrowed_source,payload.address);
+        else memset(payload.address,0,(size_t)payload.packed.count*sizeof(uint64_t));
+        return XRT_MANAGED_OK;
+    }
     if (home->value_home)
         return rbc_value_dynamic_replace(module, stack, destination, payload.address, borrowed_source, true);
     XrtInlineValueSpec spec={type->size,type->alignment,home->owner_count ? activation->image->owned_offsets+type->first_owned : NULL,home->owner_count};

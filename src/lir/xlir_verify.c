@@ -477,10 +477,12 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 if (f->values[v->operands[p] - 1].type != shape.element) return false;
             return true;
         }
-        case XR_LIR_FIXED_ARRAY_GET: {
+        case XR_LIR_FIXED_ARRAY_GET: case XR_LIR_FIXED_ARRAY_UPDATE: {
             XrLirTypeView shape;
-            return b == XR_LIR_I64 && xr_lir_type_view(m, a, &shape) == XR_LIR_OK &&
-                shape.kind == XR_LIR_TYPE_FIXED_ARRAY && v->type == shape.element;
+            if (b != XR_LIR_I64 || xr_lir_type_view(m, a, &shape) != XR_LIR_OK ||
+                shape.kind != XR_LIR_TYPE_FIXED_ARRAY) return false;
+            if (v->op == XR_LIR_FIXED_ARRAY_GET) return v->type == shape.element;
+            return v->type == a && f->values[v->operands[2] - 1].type == shape.element;
         }
         case XR_LIR_SUM_NEW: {
             const XrLirRecordField *fields = NULL; uint32_t field_count = 0;

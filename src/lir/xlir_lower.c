@@ -899,6 +899,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_NULLABLE_IS_SOME: case XR_XIR_NULLABLE_UNWRAP:
         case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT:
         case XR_XIR_FIXED_ARRAY_NEW: case XR_XIR_FIXED_ARRAY_GET: case XR_XIR_FIXED_ARRAY_LEN:
+        case XR_XIR_FIXED_ARRAY_UPDATE:
         case XR_XIR_ARRAY_NEW: case XR_XIR_STRING_COPY_BYTES:
         case XR_XIR_BYTE_ARRAY_APPEND: case XR_XIR_BYTE_ARRAY_REPEAT:
         case XR_XIR_SET_NEW: case XR_XIR_SET_ADD:
@@ -3576,6 +3577,14 @@ static bool lower_fixed_instruction(LowerFunction *f, uint32_t b, uint32_t i) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked fixed array operand range");
         return false;
     }
+    if (op->op == XR_XIR_FIXED_ARRAY_UPDATE) {
+        XrLirValue args[3] = {{0}};
+        for (uint32_t a = 0; a < 3; ++a)
+            if (!lower_value(f, f->source->operands[op->args[0] + a], &args[a])) return false;
+        XrLirInstruction update = {.op=XR_LIR_FIXED_ARRAY_UPDATE, .type=lower_type(c, op->type),
+            .operands=args, .operand_count=3, .source=lower_source(c)};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &update, result));
+    }
     XrLirValue *elements = lower_alloc(c, op->args[1], sizeof(*elements));
     if (!elements) return false;
     bool good = true;
@@ -3997,7 +4006,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         op->op == XR_XIR_NULLABLE_IS_SOME || op->op == XR_XIR_NULLABLE_UNWRAP)
         return lower_nullable_instruction(f, b, i);
     if (op->op == XR_XIR_FIXED_ARRAY_NEW || op->op == XR_XIR_FIXED_ARRAY_GET ||
-        op->op == XR_XIR_FIXED_ARRAY_LEN) return lower_fixed_instruction(f, b, i);
+        op->op == XR_XIR_FIXED_ARRAY_LEN || op->op == XR_XIR_FIXED_ARRAY_UPDATE)
+        return lower_fixed_instruction(f, b, i);
     if (op->op == XR_XIR_CLOCK_NANOS) {
         XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_I64,
             .callee=c->clocks[op->immediate - 1], .source=lower_source(c)};

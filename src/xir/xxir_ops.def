@@ -293,3 +293,6 @@ XR_XIR_OP(CHANNEL_MERGE,7,OWNED,0,0,0)
  * thread has ended. */
 XR_XIR_OP(THREAD_JOIN,7,VALUE,1,0,0)
 XR_XIR_OP(THREAD_DONE,7,BOOL,1,0,0)
+
+/* Read a fixed value, an i64 index and an exact element from the operand table. */
+XR_XIR_OP(FIXED_ARRAY_UPDATE,7,OWNED,0,0,0)

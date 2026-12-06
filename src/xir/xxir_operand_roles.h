@@ -181,7 +181,8 @@ XR_FUNC uint32_t xir_instruction_operand_count(const XrXirFunction *, const XrXi
     const XrXirModule *);
 
 static inline bool xr_xir_op_uses_operand_table(XrXirOp op) {
-    if (op==XR_XIR_PTR_STORE || op==XR_XIR_PTR_COPY || op==XR_XIR_BYTE_ARRAY_REPEAT) return true;
+    if (op==XR_XIR_PTR_STORE || op==XR_XIR_PTR_COPY || op==XR_XIR_BYTE_ARRAY_REPEAT ||
+        op==XR_XIR_FIXED_ARRAY_UPDATE) return true;
     if (op == XR_XIR_CALL_INTRINSIC || op == XR_XIR_INVOKE_JSON_PARSE) return true;
     return xr_xir_op_references_function(op) || op == XR_XIR_CALL_REQUIREMENT || op == XR_XIR_CALL_INDIRECT || op == XR_XIR_INVOKE_INDIRECT ||
         op == XR_XIR_PRINT || op == XR_XIR_PHI || op == XR_XIR_CHANNEL_SELECT || op == XR_XIR_FIXED_ARRAY_NEW || op == XR_XIR_ARRAY_NEW || op == XR_XIR_ARRAY_SET ||

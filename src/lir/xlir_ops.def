@@ -331,3 +331,6 @@ XR_LIR_OP(PARALLEL_PLAN_RANGE, "parallel_plan_range", 5)
 XR_LIR_OP(PARALLEL_PLAN_REDUCE, "parallel_plan_reduce", 7)
 XR_LIR_OP(PARALLEL_PLAN_MAP, "parallel_plan_map", 5)
 XR_LIR_OP(PARALLEL_PLAN_MAP_INTO, "parallel_plan_map_into", 6)
+
+/* Replace one element after checking the signed index. The input value stays unchanged. */
+XR_LIR_OP(FIXED_ARRAY_UPDATE, "fixed_array_update", 3)

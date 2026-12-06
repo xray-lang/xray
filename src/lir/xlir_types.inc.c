@@ -294,6 +294,8 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
             m->types[shape.element - XR_LIR_TYPE_COUNT].shape.kind != XR_LIR_TYPE_RECORD) return false;
         const XrLirTypeData *row = &m->types[shape.element - XR_LIR_TYPE_COUNT];
         if (row->record.native_id == XR_NATIVE_DECLARATION_FILE_STORAGE && row->shape.count) return false;
+        for (uint32_t f = 0; f < row->shape.count; ++f)
+            if (xr_lir_internal_fixed_array_type(m, row->fields[f].type)) return false;
         *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
         return true;
     }
@@ -357,6 +359,7 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
                     field.type == XR_LIR_I1 || field.type == XR_LIR_F64 || field.type == XR_LIR_RUNE ||
                     xr_lir_channel_endpoint(field.type) ||
                     (!allow_class_fields && xr_lir_map_value_type(m, field.type)) ||
+                    (!allow_class_fields && xr_lir_internal_fixed_array_type(m, field.type)) ||
                     (xr_lir_record_sum_field(m, field.type) &&
                         (!allow_class_fields || !(field.flags & XR_LIR_RECORD_MUTABLE))) ||
                     xr_lir_inline_aggregate_type(m, field.type) || xr_lir_class_payload(m, field.type, NULL) ||

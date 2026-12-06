@@ -105,6 +105,7 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
         if (good && !(field == XR_LIR_STRING || field == XR_LIR_I64 || field == XR_LIR_I1 ||
             field == XR_LIR_F64 || field == XR_LIR_RUNE ||
             xr_lir_channel_endpoint(field) || (!class_type && xr_lir_map_value_type(c->module, field)) ||
+            (!class_type && xr_lir_internal_fixed_array_type(c->module, field)) ||
             (xr_lir_record_sum_field(c->module, field) && (!class_type || !(member.flags & XR_LIR_RECORD_MUTABLE))) ||
             (field == XR_LIR_ARRAY && (xr_lir_scalar_class_array_element(element) ||
                 (class_type && xr_lir_class_inline_array_element(c->module, element)))) ||

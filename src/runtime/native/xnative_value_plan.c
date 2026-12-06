@@ -191,7 +191,7 @@ static bool record_field(const XrtValuePlan *plan, bool named) {
         xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) || class_inline_array(&plan->view) ||
         (kind == XRT_VALUE_SUM && plan->view.field_count) ||
-        (named && (record_map_kind(kind) || class_only_field(&plan->view))) ||
+        (named && (record_map_kind(kind) || kind == XRT_VALUE_FIXED_INT || class_only_field(&plan->view))) ||
         (kind == XRT_VALUE_NULLABLE && (nullable_record_field(plan) || optional_i64(&plan->view)));
 }
 /* The task timeout carrier pairs its owner-free error union with a flag.
@@ -339,10 +339,13 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
     if (spec->class_storage)
         return spec->class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE && !spec->class_parent &&
             !spec->element->view.field_count;
+    const XrtValuePlanSpec *payload = &spec->element->view;
+    for (size_t i = 0; i < payload->field_count; ++i)
+        if (payload->fields[i].type->view.kind == XRT_VALUE_FIXED_INT) return false;
     if (!spec->class_parent) return true;
     const XrtValuePlanSpec *parent = &spec->class_parent->view;
     if (parent->kind != XRT_VALUE_CLASS || parent->class_storage || parent->element == spec->element) return false;
-    const XrtValuePlanSpec *base = &parent->element->view, *payload = &spec->element->view;
+    const XrtValuePlanSpec *base = &parent->element->view;
     if (base->field_count > payload->field_count) return false;
     for (size_t i = 0; i < base->field_count; ++i) {
         XrtValueSlotSpec inherited = base->fields[i], concrete = payload->fields[i];
