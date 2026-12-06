@@ -92,7 +92,7 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
     SourceName *policy = source_json_nominal(ctx, "JSON", "UnknownFields");
     if (!wrapper || !policy)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.parseWithRest needs its WithRest and UnknownFields declarations");
-    XrXirType record, result, strings, flags, bytes, bools, floats, values, object, int_map;
+    XrXirType record, result, strings, flags, bytes, bools, floats, values, object, int_map, string_map;
     if (!source_json_rest_type(ctx, node, context, wrapper->index, &record, &result) ||
         !source_array_element_type(ctx, XR_XIR_STRING, &strings) ||
         !source_array_element_type(ctx, XR_XIR_I64, &flags) ||
@@ -101,7 +101,9 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
         !source_native_array_declaration(ctx) ||
         !source_json_object_type(ctx, &object) ||
         !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_MAP,.element=XR_XIR_STRING,.result=XR_XIR_I64},
-            &int_map)) return false;
+            &int_map) ||
+        !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_MAP,.element=XR_XIR_STRING,.result=XR_XIR_STRING},
+            &string_map)) return false;
     XrXirDeclarations declarations;
     XrXirModule module = source_module_view(ctx, &declarations);
     XrXirProofContext proof = {&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
@@ -112,7 +114,8 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
 
     SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.indexed=true,
         .int_array_reader=UINT32_MAX,.string_array_reader=UINT32_MAX,.bool_array_reader=UINT32_MAX,
-        .float_array_reader=UINT32_MAX,.value_array_reader=UINT32_MAX,.int_map_reader=UINT32_MAX,.classes=classes};
+        .float_array_reader=UINT32_MAX,.value_array_reader=UINT32_MAX,
+        .int_map_reader=UINT32_MAX,.string_map_reader=UINT32_MAX,.classes=classes};
     uint32_t index_reader;
     const SourceJsonRestReader readers[] = {
         {"jsonParseRestIndex",{bytes},1,flags,&index_reader},
@@ -136,6 +139,7 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
         {"jsonParseRestFloatArray",{bytes,flags,XR_XIR_I64},3,floats,&decoder.float_array_reader},
         {"jsonParseRestValueArray",{bytes,flags,XR_XIR_I64},3,values,&decoder.value_array_reader},
         {"jsonParseRestIntegerMap",{bytes,flags,XR_XIR_I64},3,int_map,&decoder.int_map_reader},
+        {"jsonParseRestStringMap",{bytes,flags,XR_XIR_I64},3,string_map,&decoder.string_map_reader},
     };
     for (size_t i = 0; i < sizeof(optional_readers) / sizeof(*optional_readers); ++i)
         if (source_json_declaration(ctx, ctx->json_rest_module, optional_readers[i].name) &&

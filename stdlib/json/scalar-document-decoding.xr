@@ -163,6 +163,30 @@ export fn jsonIntegerMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64
     return result
 }
 
+export fn jsonParseStringMapDocument(text: string) throws(JSON.ParseError) -> Map<string, string> {
+    const bytes = text.copyBytes()
+    const index = try jsonStrictTokenIndex(bytes)
+    return try jsonStringMapFromIndex(bytes, index, 0)
+}
+
+export fn jsonStringMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
+    throws(JSON.ParseError) -> Map<string, string> {
+    if (bytes[index[root]] != 123) { throw JSON.ParseError.TypeMismatch }
+
+    var keys: Array<string> = []
+    var values: Array<string> = []
+    const end = index[root + 2]
+    var entry = root + 3
+    while (entry < end) {
+        const value = entry + 3
+        if (bytes[index[value]] != 34) { throw JSON.ParseError.TypeMismatch }
+        keys.push(jsonUnquote(jsonScalarToken(bytes, index[entry], index[entry + 1]))!)
+        values.push(jsonUnquote(jsonScalarToken(bytes, index[value], index[value + 1]))!)
+        entry = index[value + 2]
+    }
+    return __jsonStringMapFromArrays(keys, values)
+}
+
 export fn jsonParseNullableIntegerMapDocument(text: string) throws(JSON.ParseError) -> Map<string, i64>? {
     if (jsonIsNullDocument(text)) { return null }
     return try jsonParseIntegerMapDocument(text)

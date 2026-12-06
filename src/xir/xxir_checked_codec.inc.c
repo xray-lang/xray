@@ -685,13 +685,14 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
         row.native_callable=checked_u32(c,row.native_callable);
         if (c->reading) borrowed[i]=row;
     }
-    /* Scalar selector layouts remain intact. Tag 12 wraps one selector followed
-     * by closed record readers. Tag 13 adds the nullable Value array reader. */
-    const uint32_t record_readers_tag = 12, last_scalar_tag = 13;
+    /* Tag 12 wraps one scalar selector and its closed record readers.
+     * Tags 13 and 14 append the nullable Value array and the String Map. */
+    const uint32_t record_readers_tag = 12, last_scalar_tag = 14;
     uint32_t parse = 0;
     if (!c->reading && owner->has_json_parse) {
         const uint32_t *readers = owner->json_parse.special_readers;
-        if (readers[XR_XIR_JSON_SPECIAL_READER_VALUE_ARRAY_NULLABLE]) parse = 13;
+        if (readers[XR_XIR_JSON_SPECIAL_READER_STRING_MAP]) parse = 14;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_VALUE_ARRAY_NULLABLE]) parse = 13;
         else if (readers[XR_XIR_JSON_SPECIAL_READER_VALUE_NULLABLE]) parse = 11;
         else if (readers[XR_XIR_JSON_SPECIAL_READER_OBJECT_NULLABLE]) parse = 10;
         else if (readers[XR_XIR_JSON_SPECIAL_READER_VALUE_ARRAY]) parse = 9;
@@ -781,10 +782,15 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
             *value = checked_u32(c, *value);
             if (parse == 11 && !*value) c->status = XR_XIR_BAD_STRUCTURE;
         }
-        if (parse == 13) {
+        if (parse >= 13) {
             uint32_t *array = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_VALUE_ARRAY_NULLABLE];
             *array = checked_u32(c, *array);
-            if (!*array) c->status = XR_XIR_BAD_STRUCTURE;
+            if (parse == 13 && !*array) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse == 14) {
+            uint32_t *map = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_STRING_MAP];
+            *map = checked_u32(c, *map);
+            if (!*map) c->status = XR_XIR_BAD_STRUCTURE;
         }
         if (record_readers && c->status == XR_XIR_OK) {
             uint32_t readers = checked_u32(c, c->reading ? 0 : owner->json_record_reader_count);

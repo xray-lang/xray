@@ -864,7 +864,7 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
     }
     if (!aggregate && kind==XRT_VALUE_RECORD)
         return rbc_value_exact_home(module,code,result,rbc_result_value_type(callee),true);
-    if (!aggregate && kind==XRT_VALUE_MAP_STRING_JSON_SCALAR)
+    if (!aggregate && (kind==XRT_VALUE_MAP_STRING_JSON_SCALAR || kind==XRT_VALUE_MAP_STRING_STRING))
         return rbc_value_map(module,code,result,true) && rbc_value_home(code,result)->type==rbc_result_value_type(callee);
     if (!aggregate && kind==XRT_VALUE_SUM) {
         const XrtValueImage *image=xr_rbc_module_value_image(module);
@@ -1598,6 +1598,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         if (callee && rbc_value_slice(module,code,a.result))
             return rbc_value_slice_call(module,code,callee,a)!=NULL;
         if (a.other) return false;
+        if (rbc_value_kind(module,code,a.result) == XRT_VALUE_MAP_STRING_STRING)
+            return rbc_value_map(module,code,a.result,true) && rbc_value_home(code,a.result)->type==result_type;
         if (callee && rbc_value_inline(module,code,a.result,true))
             return result_type==rbc_value_home(code,a.result)->type;
         if (target->aggregate_result_type)
@@ -1669,6 +1671,9 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
                 result_type==rbc_value_home(code,a.source)->type;
         if (rbc_value_inline(module,code,a.source,false))
             return result_type == rbc_value_home(code,a.source)->type;
+        if (result_type && image && image->types && result_type <= image->type_count &&
+            image->types[result_type - 1].kind == XRT_VALUE_MAP_STRING_STRING)
+            return rbc_value_map(module,code,a.source,false) && rbc_value_home(code,a.source)->type==result_type;
         if (rbc_inline_tuple_result(image, result_type)) return false;
         return !a.source || rbc_value_owner(module,code,a.source,false) || rbc_value_scalar(code,function,a.source,XR_RBC_BITS);
     }

@@ -1606,6 +1606,40 @@ static bool source_json_parse_argument(SourceContext *ctx, AstNode *node, Source
     return true;
 }
 
+/* Feed the governed indexed reader's owned String vectors into the same
+ * checked Map constructor as materialized decoding. The marker is private
+ * to that one declaration and has no public function binding. */
+static bool source_json_string_map_construct(SourceContext *ctx, AstNode *node,
+    const SourceName *builder, SourceValue *value) {
+    const CallExprNode *call = &node->as.call_expr;
+    const XrXirFunction *function = &ctx->functions[builder->index];
+    const XrXirType type = function->result;
+    SourceName *error = source_json_nominal(ctx, "JSON", "ParseError");
+    if (call->arg_count != 2 || call->type_arg_count || !call->arguments ||
+        !error || function->error_type != error->type || function->parameter_count != 3 ||
+        xr_xir_array_element(&ctx->types, function->parameters[0]) != XR_XIR_U8 ||
+        xr_xir_array_element(&ctx->types, function->parameters[1]) != XR_XIR_I64 ||
+        function->parameters[2] != XR_XIR_I64 || function->consume_parameter_count ||
+        function->escaping_parameter_count || ctx->generics[builder->index].parameter_count ||
+        !xr_xir_json_string_map_type(&ctx->types, type, XR_XIR_STRING))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "invalid indexed JSON String Map construction");
+
+    XrXirType array;
+    if (!source_array_element_type(ctx, XR_XIR_STRING, &array) || !source_native_array_declaration(ctx))
+        return false;
+    SourceValue vectors[2] = {{0}};
+    for (uint32_t a = 0; a < 2; ++a) {
+        if (!call->arguments[a] || (call->arg_labels && call->arg_labels[a].name) ||
+            (call->arg_accesses && call->arg_accesses[a] != XR_CALL_ARG_PLAIN))
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "indexed JSON String Map requires two ordered String arrays");
+        if (!source_plan_expression(ctx, call->arguments[a], (SourceExpectedType){.present=true,.type=array},
+                &vectors[a])) return false;
+        if (vectors[a].type != array)
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "indexed JSON String Map requires two ordered String arrays");
+    }
+    return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_MAP_NEW,.type=type}, vectors, 2, value);
+}
+
 static SourceName *source_json_encoder(SourceContext *ctx, AstNode *member) {
     SourceName *error = source_json_nominal(ctx, "JSON", "EncodeError");
     SourceName *writer = source_json_declaration(ctx, ctx->json_encode_module, "jsonWriteDocument");
@@ -2000,6 +2034,14 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
         call->type_arg_count > 65536 || call->default_arg_count)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "call arity or type arguments are not admitted");
     if (node == ctx->json_parse_call) return source_json_parse_argument(ctx, node, value);
+    if (ctx->json_parse_module == ctx->module + 1 && call->callee &&
+        call->callee->type == AST_VARIABLE && !ctx->active_expression->binding &&
+        source_text_same(ctx, node, call->callee->as.variable.name, "__jsonStringMapFromArrays")) {
+        SourceName *builder = find_name(ctx, ctx->names[ctx->module], "jsonStringMapFromIndex");
+        if (builder && builder->kind == SOURCE_FUNCTION && builder->index == ctx->function &&
+            source_declaration_exported(ctx, builder))
+            return source_json_string_map_construct(ctx, node, builder, value);
+    }
     SourceName *target = NULL, *binding = NULL;
     bool print = false;
     uint32_t stream = 0, host_time = 0;

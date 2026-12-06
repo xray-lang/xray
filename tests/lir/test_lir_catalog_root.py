@@ -723,6 +723,7 @@ def run_cold_json_parse_with_rest(args, work):
                            ("public_integer_array_record", "public-json-integer-array-record-cold"),
                            ("public_string_array_record", "public-json-string-array-record-cold"),
                            ("public_integer_map_record", "public-json-integer-map-record-cold"),
+                           ("public_string_map_record", "public-json-string-map-record-cold"),
                            ("public_bool_float_array_record", "public-json-bool-float-array-record-cold"),
                            ("public_value_array_record", "public-json-value-array-record-cold")):
         fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar" / f"{name}.xr"
@@ -761,6 +762,7 @@ def run_cold_json_record_parse(args, work):
                            ("public_numeric_arrays", "public-json-numeric-arrays-cold"),
                            ("public_bool_array_parse", "public-json-bool-array-parse-cold"),
                            ("public_integer_map_parse", "public-json-integer-map-parse-cold"),
+                           ("public_string_map_parse", "public-json-string-map-parse-cold"),
                            ("public_nullable_integer_map_parse", "public-json-nullable-integer-map-parse-cold"),
                            ("public_nullable_object_parse", "public-json-nullable-object-parse-cold"),
                            ("public_nullable_value_parse", "public-json-nullable-value-parse-cold"),
@@ -918,6 +920,7 @@ def run_json_warm_controls(args, work):
     run_public_json_document(args, work / "public-json-numeric-arrays", "public_numeric_arrays")
     run_public_json_document(args, work / "public-json-bool-array-parse", "public_bool_array_parse")
     run_public_json_document(args, work / "public-json-integer-map-parse", "public_integer_map_parse")
+    run_public_json_document(args, work / "public-json-string-map-parse", "public_string_map_parse")
     run_public_json_document(args, work / "public-json-nullable-integer-map-parse", "public_nullable_integer_map_parse")
     run_public_json_document(args, work / "public-json-nullable-object-parse", "public_nullable_object_parse")
     run_public_json_document(args, work / "public-json-nullable-value-parse", "public_nullable_value_parse")
@@ -932,6 +935,7 @@ def run_json_warm_controls(args, work):
 
 def run_json_warm_record_controls(args, work):
     run_public_json_document(args, work / "public-json-generic-record-parse", "public_generic_record_parse")
+    run_public_json_document(args, work / "public-json-string-map-record", "public_string_map_record")
     run_public_json_document(args, work / "public-json-record-decode", "public_record_decode")
     run_public_json_document(args, work / "public-json-derived-class-decode", "public_derived_class_decode")
     run_public_json_document(args, work / "public-json-derived-class-parse", "public_derived_class_parse")

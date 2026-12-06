@@ -2114,7 +2114,7 @@ static XrLirStatus lir_frame_cell_constructors(const XrLirFunctionData *f,uint32
 #include "xlir_scope_verify.inc.c"
 
 static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f) {
-    if (f->result == XR_LIR_FUNCTION_SCOPE || f->result == XR_LIR_MAP_STRING_STRING ||
+    if (f->result == XR_LIR_FUNCTION_SCOPE ||
         xr_lir_map_local_cell(f->result) ||
         f->result == XR_LIR_MAP_STRING_I64_REF || f->result == XR_LIR_SET_I64_CELL || f->result == XR_LIR_SET_I64_REF) return false;
     if (!f->name || !f->name_length || !xr_lir_internal_type_valid(m, f->result, true) ||

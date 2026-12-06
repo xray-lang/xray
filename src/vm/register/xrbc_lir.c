@@ -570,8 +570,8 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
                 return false;
             }
     if (v->kind != XR_LIR_FUNCTION_DEFINITION ||
-        (v->result != XR_LIR_UNIT && v->result != XR_LIR_STRING && v->result != XR_LIR_ARRAY && v->result != XR_LIR_MAP_STRING_I64 && v->result != XR_LIR_SET_I64 &&
-         v->result != XR_LIR_SLICE_I64 &&
+        (v->result != XR_LIR_UNIT && v->result != XR_LIR_STRING && v->result != XR_LIR_ARRAY &&
+         !xr_lir_map_element(v->result) && v->result != XR_LIR_SET_I64 && v->result != XR_LIR_SLICE_I64 &&
          !rbc_lir_inline_type(input, v->result) && !rbc_lir_scalar(v->result) && !rbc_lir_callable_type(input, v->result) && !rbc_lir_slice_type(input,v->result) && !rbc_lir_aggregate_type(input, v->result))) {
         rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
             "execution requires a supported typed function definition",

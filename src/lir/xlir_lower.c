@@ -2555,7 +2555,6 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         if (!xr_lir_error_sum_identity(c->module,lower_type(c,error),&identity))
             return lower_unsupported(c,"typed function error boundary");
     }
-    if (lower_string_map_type(c, f->result)) return lower_unsupported(c, "String Map function result");
     if (!lower_type(c, f->result) || lower_type(c, f->result) == XR_LIR_I64_CELL ||
         lower_type(c, f->result) == XR_LIR_ARRAY_CELL ||
         lower_type(c, f->result) == XR_LIR_MAP_STRING_I64_CELL)
