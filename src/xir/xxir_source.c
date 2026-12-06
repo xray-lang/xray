@@ -1880,7 +1880,8 @@ static bool source_json_get_call(SourceContext *ctx, AstNode *node,
         target = xr_xir_nullable_element(&ctx->types, context.type);
     }
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
-    if (target != XR_XIR_JSON_VALUE && arm == XR_XIR_JSON_ARM_COUNT)
+    const bool record = xr_xir_type_is_struct(&ctx->types, target);
+    if (!record && target != XR_XIR_JSON_VALUE && arm == XR_XIR_JSON_ARM_COUNT)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON path target has no admitted decoder");
     SourceName *reader = source_json_path_reader(ctx, call->callee, true);
     SourceValue found;
@@ -1900,8 +1901,10 @@ static bool source_json_get_call(SourceContext *ctx, AstNode *node,
     if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_BRANCH,.type=XR_XIR_UNIT,.args={exists.id}}, NULL) ||
         !begin_block(ctx) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_UNWRAP,.type=XR_XIR_JSON_VALUE,
-            .args={found.id}}, &payload) ||
-        !source_json_project_optional(ctx, payload, arm, target, &matching)) return false;
+            .args={found.id}}, &payload)) return false;
+    bool decoded = record ? source_json_decode_record(ctx, node, target, payload, NULL, &matching) :
+        source_json_project_optional(ctx, payload, arm, target, &matching);
+    if (!decoded) return false;
     uint32_t match_block = body->current_block.identity, match_jump = body->count, missing = body->block_count;
     if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT}, NULL) ||
         !begin_block(ctx) ||

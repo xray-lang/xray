@@ -321,6 +321,10 @@ def run_json_public_controls(args, work):
         "decode-explicit-init": (b'struct R { x: i64; init(x: i64) { this.x = x + 10 } }\n'
                                  b'const value = JSON.decodeObject<R>({"x": 3})\n',
                                  b"JSON record does not satisfy JSON.Decodable"),
+        "get-explicit-init": (b'struct R { x: i64; init(x: i64) { this.x = x + 10 } }\n'
+                              b'const root: JSON.Object = {"x": 3}\n'
+                              b'const value = JSON.get<R>(root, [])\n',
+                              b"JSON record does not satisfy JSON.Decodable"),
         "decode-private-field": (b'struct R { private x: i64 }\n'
                                   b'const value = JSON.decodeObject<R>({"x": 3})\n',
                                   b"JSON record does not satisfy JSON.Decodable"),
@@ -496,6 +500,7 @@ def run_cold_json_dynamic_document(args, work):
         ("public_contains_path", work / "public-json-path-cold"),
         ("public_get_path", work / "public-json-get-path-cold"),
         ("public_record_decode", work / "public-json-record-decode-cold"),
+        ("public_record_path_get", work / "public-json-record-path-cold"),
     ):
         fixture = fixtures / f"{fixture_stem}.xr"
         consumer = namespace / fixture.name
@@ -665,6 +670,7 @@ def main():
     run_public_json_document(args, work / "public-json-path", "public_contains_path")
     run_public_json_document(args, work / "public-json-get-path", "public_get_path")
     run_public_json_document(args, work / "public-json-record-decode", "public_record_decode")
+    run_public_json_document(args, work / "public-json-record-path", "public_record_path_get")
     run_public_json_document(args, work / "public-json-require-path", "public_require_path")
     run_public_json_document(args, work / "public-json-path-edit", "public_path_edit")
     run_json_public_controls(args, work / "public-json-controls")
