@@ -760,7 +760,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return lir_float(v->type) && a == v->type;
         case XR_LIR_ICMP:
             return v->type == XR_LIR_I1 && a == b &&
-                   (lir_integer(a) || ((a == XR_LIR_I1 || a == XR_LIR_PTR) &&
+                   (lir_integer(a) || ((a == XR_LIR_I1 || a == XR_LIR_PTR || a == XR_LIR_RUNE) &&
                                        (v->predicate == XR_LIR_EQ || v->predicate == XR_LIR_NE)));
         case XR_LIR_FCMP:
             return v->type == XR_LIR_I1 && lir_float(a) && a == b;

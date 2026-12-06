@@ -1,0 +1,22 @@
+fn same(left: rune, right: rune) -> bool {
+    return left == right
+}
+
+fn different(left: rune, right: rune) -> bool {
+    return left != right
+}
+
+fn choose(left: rune, right: rune) -> i64 {
+    if (left == right) { return 1 }
+    if (left != right) { return 2 }
+    return 0
+}
+
+print(same('\u{0}', rune(0)))
+print(same('\u{10FFFF}', rune(1114111)))
+print(same('A', 'é'))
+print(same('é', '界'))
+print(different('界', '😀'))
+print(different('😀', '\u{1F600}'))
+print(choose('\u{0}', '\u{0}'))
+print(choose('\u{10FFFF}', '界'))
