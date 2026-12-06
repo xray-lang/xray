@@ -1,0 +1,12 @@
+// What a go closure captures moves to the new task, so it must be Sendable.
+class Box {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+
+fn run() {
+    const b = Box(1)
+    const t = go fn() { print(b.n) }()
+}
+
+run()

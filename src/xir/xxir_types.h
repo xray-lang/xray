@@ -181,6 +181,13 @@ XR_FUNC XrXirStatus xr_xir_compile_type_descriptors_verify(const XrXirCompileCon
  * visibility and finite inline-layout checks before their owner publishes them. */
 XR_FUNC XrXirStatus xr_xir_compile_nominal_field_graph_verify(
     const XrXirCompileContext *compile_context, const XrXirTypes *types);
+/* Where the field graph closed a by-value cycle: a nominal declaration on
+ * the cycle and its field that continues it, or UINT32_MAX for both when the
+ * graph failed some other way or holds no cycle. */
+typedef struct XrXirFieldCycle { uint32_t declaration; uint32_t field; } XrXirFieldCycle;
+/* The same check as the field graph verifier, locating a cycle it rejects. */
+XR_FUNC XrXirStatus xr_xir_compile_nominal_field_cycle(const XrXirCompileContext *compile_context,
+    const XrXirTypes *types, XrXirFieldCycle *cycle);
 XR_FUNC XrXirStatus xr_xir_compile_type_substitution_matches(const XrXirCompileContext *compile_context, const XrXirTypes *types, const XrXirType *arguments, uint32_t count, XrXirType expected, XrXirType actual);
 /* Pools share nominal declaration identities; arguments name destination types. */
 XR_FUNC XrXirStatus xr_xir_compile_type_substitution_matches_between(const XrXirCompileContext *compile_context, const XrXirTypes *source_types, const XrXirTypes *types, const XrXirType *arguments, uint32_t count, XrXirType expected, XrXirType actual);

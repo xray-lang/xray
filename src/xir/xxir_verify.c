@@ -1647,7 +1647,7 @@ static XrXirStatus structure_verify_ordinary(VerifyContext *context,
     if (status == XR_XIR_OK) status = verify_interface_access(module, &context->remaining);
     if (status == XR_XIR_OK && module->stage == XR_XIR_LOWERED && module->declarations &&
         module->declarations->implementations) status = XR_XIR_BAD_STAGE;
-    if (status == XR_XIR_OK) status = xr_xir_compile_implementations_verify(&context->remaining, module);
+    if (status == XR_XIR_OK) status = xr_xir_compile_implementations_verify(&context->remaining, module, NULL);
     if (status == XR_XIR_OK) status = xr_xir_compile_defaults_verify(&context->remaining, module);
     if (status == XR_XIR_OK) status = xir_construction_verify(&context->remaining, module, construction,NULL);
     if (status == XR_XIR_OK) status = xr_xir_compile_result_binders_verify(&context->remaining, module);

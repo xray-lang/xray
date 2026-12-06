@@ -1277,18 +1277,30 @@ static XrXirStatus proof_application_use(const XrXirProofContext *context,
     XirMetadataProofContext proof=xir_metadata_context_from_raw(context,&domain);
     return metadata_application_use(context ? &proof : NULL,app,budget);
 }
-static XrXirStatus proof_nominal_declaration(const XrXirModule *module, uint32_t index, XrXirCompileContext *budget, XirConstraintScratch *scratch) {
+/* Keeps the first failure of a declaration pass and passes its status on. */
+static XrXirStatus proof_site(XrXirConstraintSite *site, XrXirStatus status, XrXirDeclarationContext owner,
+    XrXirConstraintSitePart part, uint32_t member, XrXirType type, uint32_t markers) {
+    if (status != XR_XIR_OK && site && site->part == XR_XIR_SITE_NONE)
+        *site = (XrXirConstraintSite){part,owner,member,type,markers};
+    return status;
+}
+static XrXirStatus proof_nominal_declaration(const XrXirModule *module, uint32_t index, XrXirCompileContext *budget,
+    XirConstraintScratch *scratch, XrXirConstraintSite *site) {
     XrXirProofContext context = {module,{XR_XIR_CONTEXT_NOMINAL,index,0}};
     const XrXirNominalDeclaration *d = &module->types->nominals->declarations[index];
     XrXirStatus status = xr_xir_compile_context_constraints_verify(budget, &context);
-    for (uint32_t f = 0; status == XR_XIR_OK && f < d->field_count; ++f) {
-        status = d->kind == XR_XIR_NOMINAL_CLASS ?
-            xr_xir_compile_type_storage_prove(budget, &context, d->fields[f].type) :
-            xr_xir_compile_type_use_verify_scratch(budget, &context, d->fields[f].type, scratch);
-        if (status==XR_XIR_OK && d->kind==XR_XIR_NOMINAL_CLASS && (d->flags & XR_XIR_NOMINAL_SENDABLE))
-            status=xr_xir_compile_type_markers_prove(budget,&context,d->fields[f].type,XR_XIR_CONSTRAINT_SENDABLE);
+    if (status != XR_XIR_OK) return proof_site(site,status,context.owner,XR_XIR_SITE_WHOLE,0,XR_XIR_UNIT,0);
+    for (uint32_t f = 0; f < d->field_count; ++f) {
+        XrXirType type = d->fields[f].type;
+        status = d->kind == XR_XIR_NOMINAL_CLASS ? xr_xir_compile_type_storage_prove(budget, &context, type) :
+            xr_xir_compile_type_use_verify_scratch(budget, &context, type, scratch);
+        if (status != XR_XIR_OK) return proof_site(site,status,context.owner,XR_XIR_SITE_FIELD,f,type,0);
+        if (d->kind==XR_XIR_NOMINAL_CLASS && (d->flags & XR_XIR_NOMINAL_SENDABLE))
+            status=xr_xir_compile_type_markers_prove(budget,&context,type,XR_XIR_CONSTRAINT_SENDABLE);
+        if (status != XR_XIR_OK)
+            return proof_site(site,status,context.owner,XR_XIR_SITE_FIELD,f,type,XR_XIR_CONSTRAINT_SENDABLE);
     }
-    return status;
+    return XR_XIR_OK;
 }
 static XrXirStatus proof_interface_declaration(const XrXirModule *module, uint32_t index, XrXirCompileContext *budget, XirConstraintScratch *scratch) {
     XrXirProofContext context = {module,{XR_XIR_CONTEXT_INTERFACE,index,0}};
@@ -1340,63 +1352,99 @@ typedef enum XirDeclarationProofStage {
     XIR_DECLARATION_VALUES,
     XIR_DECLARATION_COMPLETE
 } XirDeclarationProofStage;
-static XrXirStatus proof_function_declaration(const XrXirModule *module, uint32_t index, XrXirCompileContext *budget, XirConstraintScratch *scratch, XirDeclarationProofStage stage) {
+static XrXirStatus proof_function_declaration(const XrXirModule *module, uint32_t index, XrXirCompileContext *budget,
+    XirConstraintScratch *scratch, XirDeclarationProofStage stage, XrXirConstraintSite *site) {
     XrXirProofContext context = {module,{XR_XIR_CONTEXT_FUNCTION,index,0}};
     const XrXirFunction *function = &module->functions[index];
     if (function->parameter_count && !function->parameters) return XR_XIR_BAD_STRUCTURE;
-    if (stage==XIR_DECLARATION_COMPLETE && function->error_type==XR_XIR_UNIT) return XR_XIR_BAD_TYPE;
+    if (stage==XIR_DECLARATION_COMPLETE && function->error_type==XR_XIR_UNIT)
+        return proof_site(site,XR_XIR_BAD_TYPE,context.owner,XR_XIR_SITE_ERROR,0,XR_XIR_UNIT,0);
     XrXirStatus status = xr_xir_compile_method_signature_verify(budget, module, index);
     if (status == XR_XIR_OK) status = xr_xir_compile_context_constraints_verify(budget, &context);
     if (status == XR_XIR_OK) status = proof_static_owner(&context,budget);
-    for (uint32_t p = 0; status == XR_XIR_OK && p < function->parameter_count; ++p)
+    if (status != XR_XIR_OK) return proof_site(site,status,context.owner,XR_XIR_SITE_WHOLE,0,XR_XIR_UNIT,0);
+    for (uint32_t p = 0; p < function->parameter_count; ++p) {
         status = xr_xir_compile_type_use_verify_scratch(budget, &context, function->parameters[p], scratch);
-    if (status == XR_XIR_OK) status = xr_xir_compile_type_use_verify_scratch(budget, &context, function->result, scratch);
-    if (status == XR_XIR_OK && function->error_type != XR_XIR_NEVER && function->error_type != XR_XIR_UNIT)
-        status = xr_xir_compile_type_use_verify_scratch(budget, &context, function->error_type, scratch);
-    if (status == XR_XIR_OK && function->error_type != XR_XIR_UNIT) status = xr_xir_compile_type_markers_prove(budget, &context,
-        function->error_type, XR_XIR_CONSTRAINT_ERROR);
-    const XrXirGeneric *g = module->generics ? &module->generics[index] : NULL;
-    for (uint32_t a = 0; status == XR_XIR_OK && g && a < g->argument_count; ++a) {
-        if (xr_xir_type_is_cell(module->types,g->arguments[a])) return XR_XIR_BAD_TYPE;
-        status = g->arguments[a] == XR_XIR_UNIT ? xr_xir_compile_result_unit_use(budget, module, index, a) :
-            xr_xir_compile_type_use_verify_scratch(budget, &context, g->arguments[a], scratch);
+        if (status != XR_XIR_OK)
+            return proof_site(site,status,context.owner,XR_XIR_SITE_PARAMETER,p,function->parameters[p],0);
     }
-    return status;
+    status = xr_xir_compile_type_use_verify_scratch(budget, &context, function->result, scratch);
+    if (status != XR_XIR_OK) return proof_site(site,status,context.owner,XR_XIR_SITE_RESULT,0,function->result,0);
+    XrXirType error = function->error_type;
+    if (error != XR_XIR_NEVER && error != XR_XIR_UNIT) {
+        status = xr_xir_compile_type_use_verify_scratch(budget, &context, error, scratch);
+        if (status != XR_XIR_OK) return proof_site(site,status,context.owner,XR_XIR_SITE_ERROR,0,error,0);
+    }
+    if (error != XR_XIR_UNIT) {
+        status = xr_xir_compile_type_markers_prove(budget, &context, error, XR_XIR_CONSTRAINT_ERROR);
+        if (status != XR_XIR_OK)
+            return proof_site(site,status,context.owner,XR_XIR_SITE_ERROR,0,error,XR_XIR_CONSTRAINT_ERROR);
+    }
+    const XrXirGeneric *g = module->generics ? &module->generics[index] : NULL;
+    for (uint32_t a = 0; g && a < g->argument_count; ++a) {
+        XrXirType argument = g->arguments[a];
+        status = xr_xir_type_is_cell(module->types,argument) ? XR_XIR_BAD_TYPE : argument == XR_XIR_UNIT ?
+            xr_xir_compile_result_unit_use(budget, module, index, a) :
+            xr_xir_compile_type_use_verify_scratch(budget, &context, argument, scratch);
+        if (status != XR_XIR_OK) return proof_site(site,status,context.owner,XR_XIR_SITE_GENERIC,a,argument,0);
+    }
+    return XR_XIR_OK;
 }
 /* One declaration operation owns bytes; each type-use query rebuilds facts. */
 static XrXirStatus declaration_constraints_verify_scratch(XrXirCompileContext *budget,
-    const XrXirModule *module, XirConstraintScratch *scratch, XirDeclarationProofStage stage) {
+    const XrXirModule *module, XirConstraintScratch *scratch, XirDeclarationProofStage stage, XrXirConstraintSite *site) {
     XrXirStatus status = XR_XIR_OK;
     const XrXirNominalTable *nominals = module->types ? module->types->nominals : NULL;
     const XrXirInterfaceTable *interfaces = module->types ? module->types->interfaces : NULL;
     for (uint32_t d = 0; status == XR_XIR_OK && nominals && nominals->declarations && d < nominals->count; ++d)
-        status = proof_nominal_declaration(module,d,budget,scratch);
+        status = proof_nominal_declaration(module,d,budget,scratch,site);
     for (uint32_t d = 0; status == XR_XIR_OK && interfaces && d < interfaces->count; ++d)
-        status = proof_interface_declaration(module,d,budget,scratch);
+        status = proof_site(site,proof_interface_declaration(module,d,budget,scratch),
+            (XrXirDeclarationContext){XR_XIR_CONTEXT_INTERFACE,d,0},XR_XIR_SITE_WHOLE,0,XR_XIR_UNIT,0);
     for (uint32_t f = 0; status == XR_XIR_OK && f < module->function_count; ++f)
-        status = proof_function_declaration(module,f,budget,scratch,stage);
+        status = proof_function_declaration(module,f,budget,scratch,stage,site);
     XrXirProofContext closed = {module,{XR_XIR_CONTEXT_CLOSED,0,0}};
-    for (uint32_t n = 0; status == XR_XIR_OK && module->types && n < module->types->count; ++n)
-        if (!module->types->nodes[n].parameter_span && module->types->nodes[n].kind == XR_XIR_TYPE_NOMINAL)
-            status = xr_xir_compile_type_use_verify_scratch(budget, &closed, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+n), scratch);
+    for (uint32_t n = 0; status == XR_XIR_OK && module->types && n < module->types->count; ++n) {
+        if (module->types->nodes[n].parameter_span || module->types->nodes[n].kind != XR_XIR_TYPE_NOMINAL) continue;
+        XrXirType type = (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+n);
+        status = proof_site(site,xr_xir_compile_type_use_verify_scratch(budget, &closed, type, scratch),
+            (XrXirDeclarationContext){XR_XIR_CONTEXT_CLOSED,n,0},XR_XIR_SITE_WHOLE,0,type,0);
+    }
     return status;
 }
-XrXirStatus xr_xir_compile_declaration_constraints_verify(const XrXirCompileContext *compile_context, const XrXirModule *module) {
+XrXirStatus xr_xir_compile_declaration_constraints_verify(const XrXirCompileContext *compile_context, const XrXirModule *module,
+    XrXirConstraintSite *site) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext compile_state = *compile_context;
     XrXirCompileContext *budget = &compile_state;
     if (!module || !budget || (module->function_count && !module->functions)) return XR_XIR_BAD_STRUCTURE;
     XirConstraintScratch scratch = {budget->resources,NULL};
-    XrXirStatus status = declaration_constraints_verify_scratch(budget,module,&scratch,XIR_DECLARATION_COMPLETE);
+    XrXirStatus status = declaration_constraints_verify_scratch(budget,module,&scratch,XIR_DECLARATION_COMPLETE,site);
     xr_xir_constraint_scratch_free(&scratch); return status;
 }
-XrXirStatus xr_xir_compile_declaration_value_constraints_verify(const XrXirCompileContext *compile_context, const XrXirModule *module) {
+XrXirStatus xr_xir_compile_declaration_value_constraints_verify(const XrXirCompileContext *compile_context, const XrXirModule *module,
+    XrXirConstraintSite *site) {
     if (!xir_compile_context_valid(compile_context) || !module ||
         (module->function_count && !module->functions)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext budget=*compile_context;
     XirConstraintScratch scratch={budget.resources,NULL};
-    XrXirStatus status=declaration_constraints_verify_scratch(&budget,module,&scratch,XIR_DECLARATION_VALUES);
+    XrXirStatus status=declaration_constraints_verify_scratch(&budget,module,&scratch,XIR_DECLARATION_VALUES,site);
     xr_xir_constraint_scratch_free(&scratch);return status;
+}
+static XrXirStatus proof_slot(XrXirCompileContext *budget, const XrXirModule *module, uint32_t index,
+    XirConstraintScratch *scratch, uint32_t *markers) {
+    XrXirProofContext closed = {module,{XR_XIR_CONTEXT_CLOSED,0,0}};
+    const XrXirDeclarations *declarations = module->declarations;
+    const XrXirSlot *slot = &declarations->slots[index];
+    *markers = 0;
+    XrXirStatus status = xr_xir_compile_type_use_verify_scratch(budget, &closed, slot->type, scratch);
+    /* Actual birth storage remains Instance-bound, including immutable
+     * non-Sendable values. It cannot execute without published receiving;
+     * ordinary library constants retain their cross-execution obligation. */
+    if (status != XR_XIR_OK || slot->mutable || slot->module == declarations->root_module ||
+        declarations->modules[slot->module].storage==XR_XIR_MODULE_BIRTH_STORAGE) return status;
+    *markers = XR_XIR_CONSTRAINT_SENDABLE;
+    return xr_xir_compile_type_markers_prove(budget, &closed, slot->type, XR_XIR_CONSTRAINT_SENDABLE);
 }
 XrXirStatus xr_xir_compile_module_constraints_verify(const XrXirCompileContext *compile_context, const XrXirModule *module) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
@@ -1405,18 +1453,19 @@ XrXirStatus xr_xir_compile_module_constraints_verify(const XrXirCompileContext *
     if (!module || !budget || (module->function_count && !module->functions)) return XR_XIR_BAD_STRUCTURE;
     XirConstraintScratch scratch = {budget->resources,NULL};
     /* Every function has an error declaration, including a scalar-only module. */
-    XrXirStatus status = declaration_constraints_verify_scratch(budget,module,&scratch,XIR_DECLARATION_COMPLETE);
-    XrXirProofContext closed = {module,{XR_XIR_CONTEXT_CLOSED,0,0}};
+    XrXirStatus status = declaration_constraints_verify_scratch(budget,module,&scratch,XIR_DECLARATION_COMPLETE,NULL);
     const XrXirDeclarations *declarations = module->declarations;
-    for (uint32_t s = 0; status == XR_XIR_OK && declarations && s < declarations->slot_count; ++s) {
-        const XrXirSlot *slot = &declarations->slots[s];
-        status = xr_xir_compile_type_use_verify_scratch(budget, &closed, slot->type,&scratch);
-        /* Actual birth storage remains Instance-bound, including immutable
-         * non-Sendable values. It cannot execute without published receiving;
-         * ordinary library constants retain their cross-execution obligation. */
-        if (status == XR_XIR_OK && !slot->mutable && slot->module != declarations->root_module &&
-            declarations->modules[slot->module].storage!=XR_XIR_MODULE_BIRTH_STORAGE)
-            status = xr_xir_compile_type_markers_prove(budget, &closed, slot->type, XR_XIR_CONSTRAINT_SENDABLE);
-    }
+    uint32_t markers = 0;
+    for (uint32_t s = 0; status == XR_XIR_OK && declarations && s < declarations->slot_count; ++s)
+        status = proof_slot(budget, module, s, &scratch, &markers);
+    xr_xir_constraint_scratch_free(&scratch); return status;
+}
+XrXirStatus xr_xir_compile_slot_constraints_verify(const XrXirCompileContext *compile_context, const XrXirModule *module,
+    uint32_t slot, uint32_t *markers) {
+    if (!xir_compile_context_valid(compile_context) || !module || !markers || !module->declarations ||
+        slot >= module->declarations->slot_count) return XR_XIR_BAD_STRUCTURE;
+    XrXirCompileContext budget = *compile_context;
+    XirConstraintScratch scratch = {budget.resources,NULL};
+    XrXirStatus status = proof_slot(&budget, module, slot, &scratch, markers);
     xr_xir_constraint_scratch_free(&scratch); return status;
 }

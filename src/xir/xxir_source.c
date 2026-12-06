@@ -1460,6 +1460,7 @@ static bool source_string_literal(SourceContext *ctx, AstNode *node, const char 
 #include "xxir_source_enum_text.inc.c"
 #include "xxir_source_type_name.inc.c"
 #include "xxir_source_collection_diagnostic.inc.c"
+#include "xxir_source_type_obligation.inc.c"
 #include "xxir_source_defaults.inc.c"
 #include "xxir_source_atomic_calls.inc.c"
 #include "xxir_source_channel_calls.inc.c"

@@ -1,0 +1,2 @@
+--> 12:5
+the Task argument `box` must be Sendable: class `Box` does not implement Sendable

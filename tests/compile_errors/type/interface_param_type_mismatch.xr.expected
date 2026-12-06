@@ -1,0 +1,2 @@
+--> 8:5 E0367
+Struct 'Square' method 'area' does not match signature required by interface 'Shape': expected 'fn(i64) -> i64', found 'fn(string) -> i64'

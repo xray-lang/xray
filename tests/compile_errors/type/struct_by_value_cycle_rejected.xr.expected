@@ -1,0 +1,2 @@
+--> 7:5
+field `a` makes `B` contain itself by value, so it has no finite size; a class field would end the cycle

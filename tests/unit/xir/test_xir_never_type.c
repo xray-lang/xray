@@ -110,13 +110,13 @@ static void check_declaration_packet(const XrXirCompileContext *work,XrXirType e
         .declarations=&declarations,
         .types=(uint32_t)error_type>=XR_XIR_CONSTRUCTED_TYPE_BASE ? &producer->types : NULL,
         .linkage_kind=XR_XIR_LIBRARY};
-    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module)==XR_XIR_BAD_TYPE);
+    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module,NULL)==XR_XIR_BAD_TYPE);
     function.error_type=XR_XIR_I64;
-    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module)==XR_XIR_BAD_TYPE);
+    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module,NULL)==XR_XIR_BAD_TYPE);
     XrXirArtifact *invalid=NULL;
     CHECK(xir_fixture_check(work,&module,&invalid,NULL)==XR_XIR_BAD_TYPE && !invalid);
     function.error_type=error_type;
-    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module)==XR_XIR_OK);
+    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module,NULL)==XR_XIR_OK);
     XrXirArtifact *checked=NULL;
     XrXirDiagnostic diagnostic={0};
     XrXirStatus status=xir_fixture_check(work,&module,&checked,&diagnostic);
@@ -231,9 +231,9 @@ static void check_generic_declaration(const XrXirCompileContext *work) {
         {.constraints=&bound,.parameter_count=1}};
     XrXirModule module={.stage=XR_XIR_BUILT,.functions=functions,.function_count=2,
         .generics=generics,.linkage_kind=XR_XIR_PROGRAM};
-    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module)==XR_XIR_OK);
+    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module,NULL)==XR_XIR_OK);
     bound.markers=0;
-    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module)==XR_XIR_BAD_TYPE);
+    CHECK(xr_xir_compile_declaration_constraints_verify(work,&module,NULL)==XR_XIR_BAD_TYPE);
     bound.markers=XR_XIR_CONSTRAINT_ERROR;
     XrXirArtifact *checked=NULL,*closed=NULL;
     CHECK(xir_fixture_check(work,&module,&checked,NULL)==XR_XIR_OK);

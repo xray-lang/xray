@@ -591,6 +591,7 @@ static void source_effect_explain(void *context, const XrXirModule *module,
 
 #include "xxir_source_escape.inc.c"
 static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, XrXirStatus status) {
+    if (source_type_check_failure(ctx, location, status)) return;
     char message[128] = {0};
     /* A whole-missing set of coordinates told a reader nothing, so name it
      * plainly and keep the status, which still identifies the check family. */

@@ -1,0 +1,10 @@
+// A struct field's endpoint type is checked where the field is declared.
+class Box {
+    n: i64
+}
+
+struct Holder {
+    tx: Sender<Box>
+}
+
+print(1)

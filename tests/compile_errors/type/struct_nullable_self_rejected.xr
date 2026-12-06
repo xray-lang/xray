@@ -1,0 +1,6 @@
+// A nullable struct field is still stored inline, so a struct cannot hold
+// a nullable copy of itself.
+struct Node {
+    next: Node?
+}
+print(1)

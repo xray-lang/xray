@@ -1,0 +1,6 @@
+// A type parameter without a Sendable bound cannot be a channel element.
+fn feed<T>(tx: Sender<T>) {
+    print(1)
+}
+
+print(2)

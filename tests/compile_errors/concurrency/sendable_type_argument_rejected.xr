@@ -1,0 +1,15 @@
+// A generic struct whose parameter is bounded by Sendable rejects a class
+// argument that does not implement it.
+class Box {
+    n: i64
+}
+
+struct Wrap<T: Sendable> {
+    value: T
+}
+
+fn take(w: Wrap<Box>) {
+    print(1)
+}
+
+print(2)

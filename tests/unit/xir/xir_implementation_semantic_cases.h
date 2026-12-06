@@ -73,7 +73,7 @@ static void implementation_semantic_fixture(ImplementationSemanticFixture *f) {
 }
 static XrXirStatus implementation_semantic_status(ImplementationSemanticFixture *f) {
     XrXirCompileContext budget = interface_context_default();
-    XrXirStatus status = xr_xir_compile_implementations_verify(&budget, &f->module);
+    XrXirStatus status = xr_xir_compile_implementations_verify(&budget, &f->module, NULL);
     CHECK(stage_stats(&budget).held_bytes == stage_owner_baseline.held_bytes && interface_live == stage_owner_count); return status;
 }
 static void implementation_semantic_bindings(void) {
@@ -92,6 +92,16 @@ static void implementation_semantic_bindings(void) {
         if ((status==XR_XIR_OK)!=(attack==0))
             fprintf(stderr,"implementation binding attack%u status%u\n",attack,(unsigned)status);
         CHECK(attack ? status!=XR_XIR_OK : status==XR_XIR_OK);
+    }
+    {   /* A wrong result is reported at the bound method's result. */
+        ImplementationSemanticFixture g; implementation_semantic_fixture(&g);
+        g.functions[0].result = XR_XIR_BOOL;
+        XrXirCompileContext budget = interface_context_default();
+        XrXirImplementationSite site;
+        CHECK(xr_xir_compile_implementations_verify(&budget, &g.module, &site) == XR_XIR_BAD_TYPE);
+        CHECK(site.record == 0 && site.nominal == g.records[0].nominal_declaration &&
+            site.function == g.bindings[0].function && site.part == XR_XIR_SITE_RESULT);
+        CHECK(stage_stats(&budget).held_bytes == stage_owner_baseline.held_bytes && interface_live == stage_owner_count);
     }
     ImplementationSemanticFixture f; implementation_semantic_fixture(&f);
     f.nodes[0].flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED | XR_XIR_CALLABLE_NO_SUSPEND;
@@ -167,7 +177,7 @@ static void implementation_semantic_resources(void) {
     fail_at = SIZE_MAX;
     ImplementationSemanticFixture f; implementation_semantic_fixture(&f);
     XrXirCompileContext budget = interface_context_limited(0);
-    CHECK(xr_xir_compile_implementations_verify(&budget, &f.module)==XR_XIR_MEMORY_LIMIT);
+    CHECK(xr_xir_compile_implementations_verify(&budget, &f.module, NULL)==XR_XIR_MEMORY_LIMIT);
     CHECK(interface_live == stage_owner_count);
     printf("Implementation semantic proofs: %zu allocation failure sites\n",sites);
 }
