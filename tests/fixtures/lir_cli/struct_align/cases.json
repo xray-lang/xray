@@ -78,6 +78,16 @@
     "stdout": "42\n",
     "stderr": ""
   },
+  "fixed_fields": {
+    "exit": 0,
+    "stdout": "packet\n1\n250\n255\n65\n71\ntrue\ntrue\n",
+    "stderr": ""
+  },
+  "fixed_field_bounds": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:4:5-4:5\n"
+  },
   "align_comptime": {
     "exit": 0,
     "stdout": "true\n42\n",

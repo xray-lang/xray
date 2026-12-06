@@ -1,0 +1,42 @@
+struct ByteLanes align(16) {
+    private lanes: [u8; 4]
+
+    static fromLanes(lanes: [u8; 4]) -> ByteLanes {
+        return ByteLanes{lanes: copy lanes}
+    }
+
+    extract(index: i64) -> u8 {
+        return this.lanes[index]
+    }
+}
+
+struct WideLanes align(32) { lanes: [u64; 2] }
+struct LongBytes { lanes: [u8; 17] }
+
+struct Packet {
+    label: string
+    bytes: ByteLanes
+    longer: LongBytes
+    wide: WideLanes
+}
+
+fn relay(packet: Packet) -> Packet { return packet }
+
+fn main() {
+    const input = Packet{
+        label: "packet",
+        bytes: ByteLanes.fromLanes([1, 3, 250, 255]),
+        longer: LongBytes{lanes: b"0123456789ABCDEFG"},
+        wide: WideLanes{lanes: [9223372036854775808, 18446744073709551615]},
+    }
+    const saved = relay(copy input)
+    print(saved.label)
+    print(input.bytes.extract(0))
+    print(saved.bytes.extract(2))
+    print(saved.bytes.extract(3))
+    print(saved.longer.lanes[10])
+    print(saved.longer.lanes[16])
+    print(saved.wide.lanes[0] == 9223372036854775808)
+    print(saved.wide.lanes[1] == 18446744073709551615)
+}
+main()
