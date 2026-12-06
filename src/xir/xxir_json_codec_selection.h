@@ -27,7 +27,8 @@
     X(OBJECT, STRING_MAP, XR_XIR_JSON_VALUE, "jsonParseObjectDocument") \
     X(BOOL_ARRAY, ARRAY, XR_XIR_BOOL, "jsonParseBoolArrayDocument") \
     X(I64_MAP, STRING_MAP, XR_XIR_I64, "jsonParseIntegerMapDocument") \
-    X(I64_MAP_NULLABLE, STRING_MAP_NULLABLE, XR_XIR_I64, "jsonParseNullableIntegerMapDocument")
+    X(I64_MAP_NULLABLE, STRING_MAP_NULLABLE, XR_XIR_I64, "jsonParseNullableIntegerMapDocument") \
+    X(VALUE_ARRAY, ARRAY, XR_XIR_JSON_VALUE, "jsonParseValueArrayDocument")
 
 enum {
 #define XR_XIR_JSON_SPECIAL_READER(name, container, element, declaration) XR_XIR_JSON_SPECIAL_READER_##name,
