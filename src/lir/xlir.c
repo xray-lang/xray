@@ -786,7 +786,7 @@ static XrLirStatus lir_emit(XrLirModule *m, XrLirBlock handle, const XrLirInstru
     if (!f || !input)
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     if (input->op == XR_LIR_CELL_NEW && handle.id != f->entry && input->type != XR_LIR_I64_CELL && input->type != XR_LIR_ARRAY_CELL &&
-        !xr_lir_map_local_cell(m, input->type) && input->type != XR_LIR_SET_I64_CELL)
+        input->type != XR_LIR_STRING_CELL && !xr_lir_map_local_cell(m, input->type) && input->type != XR_LIR_SET_I64_CELL)
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     XrLirBlockData *block = &f->blocks[handle.id - 1];
     XrLirInstructionData instruction = {0};

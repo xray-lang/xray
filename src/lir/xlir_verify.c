@@ -1499,7 +1499,7 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
                 v->op == XR_LIR_FUNCTION_BIND || xr_lir_cell_value_type(m,v->type,NULL);
             scope_count += v->op == XR_LIR_FUNCTION_SCOPE_ENTER;
             if (v->op == XR_LIR_CELL_NEW && b + 1 != f->entry && v->type != XR_LIR_I64_CELL && v->type != XR_LIR_ARRAY_CELL &&
-                !xr_lir_map_local_cell(m, v->type) && v->type != XR_LIR_SET_I64_CELL &&
+                v->type != XR_LIR_STRING_CELL && !xr_lir_map_local_cell(m, v->type) && v->type != XR_LIR_SET_I64_CELL &&
                 !xr_lir_cell_value_type(m,v->type,NULL))
                 return xr_lir_internal_error(d, "Cell storage requires the activation entry block",
                                              index + 1, b + 1, i + 1, &v->source);
@@ -2374,13 +2374,13 @@ static bool lir_frame_cell_owner(const XrLirModule *m, const XrLirFunctionData *
     return definition && definition->op == XR_LIR_CELL_NEW && lir_managed_cell(m, definition->type);
 }
 
-/* String Cells retain their entry-frame lifetime. Array Cells use the actual
- * CFG availability analysis because their constructors may run inside loops. */
+/* Entry String Cells preserve their established frame lifetime. A later
+ * constructor is owned by the shared CFG analysis instead. */
 static XrLirStatus lir_frame_cells(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function,
     uint8_t *released, XrLirDiagnostic *d) {
     for (uint32_t id = 1; id <= f->value_count; ++id) {
         const XrLirValueData *value = &f->values[id - 1];
-        if (value->type != XR_LIR_STRING_CELL) continue;
+        if (value->type != XR_LIR_STRING_CELL || xr_lir_late_string_cell(f, value)) continue;
         if (!lir_frame_cell_owner(m, f, id) && (!value->parameter || value->block))
             return xr_lir_internal_error(d, "Managed Cell requires an entry owner or incoming borrow",
                 function, value->block, 0, NULL);
@@ -2393,7 +2393,8 @@ static XrLirStatus lir_frame_cells(const XrLirModule *m, const XrLirFunctionData
             const XrLirInstructionView *v = &block->instructions[i].view;
             for (uint32_t a = 0; a < v->operand_count; ++a) {
                 uint32_t id = v->operands[a];
-                if (f->values[id - 1].type != XR_LIR_STRING_CELL) continue;
+                if (f->values[id - 1].type != XR_LIR_STRING_CELL ||
+                    xr_lir_late_string_cell(f, &f->values[id - 1])) continue;
                 if (released[id - 1])
                     return xr_lir_internal_error(d, "Managed Cell use follows release", function, b+1, i+1, &v->source);
                 XrLirSliceIntrinsic slice;
@@ -2409,6 +2410,7 @@ static XrLirStatus lir_frame_cells(const XrLirModule *m, const XrLirFunctionData
             }
             if (v->op == XR_LIR_STRING_CELL_DROP) {
                 uint32_t id = v->operands[0];
+                if (xr_lir_late_string_cell(f, &f->values[id - 1])) continue;
                 if (!lir_frame_cell_owner(m, f, id))
                     return xr_lir_internal_error(d, "incoming Managed Cell borrow cannot be released",
                         function, b+1, i+1, &v->source);
@@ -2426,6 +2428,7 @@ static XrLirStatus lir_frame_cells(const XrLirModule *m, const XrLirFunctionData
         if (xr_lir_function_exit(term->op))
             for (uint32_t id = 1; id <= f->value_count; ++id)
                 if (f->values[id - 1].type == XR_LIR_STRING_CELL &&
+                    !xr_lir_late_string_cell(f, &f->values[id - 1]) &&
                     lir_frame_cell_owner(m, f, id) && !released[id - 1])
                     return xr_lir_internal_error(d, "frame Managed Cell requires release on every normal return",
                         function, b+1, 0, &term->source);
@@ -2514,7 +2517,7 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
     for (uint32_t i = 0; i < f->value_count; ++i) {
         managed |= xr_lir_block_owner_type(m, f->values[i].type) || lir_managed_cell(m, f->values[i].type);
         cells |= f->values[i].type == XR_LIR_STRING_CELL;
-        array_cells |= lir_cfg_cell(m, f->values[i].type) || lir_cfg_reference(f->values[i].type);
+        array_cells |= lir_cfg_cell_value(m, f, &f->values[i]) || lir_cfg_reference(f->values[i].type);
         string_references |= f->values[i].type == XR_LIR_STRING_REF;
     }
     if (string_references) {

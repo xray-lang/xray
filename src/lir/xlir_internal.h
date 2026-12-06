@@ -241,6 +241,11 @@ static inline uint32_t xr_lir_internal_task_owner_slot(const XrLirFunctionData *
     return track->op == XR_LIR_TASK_TRACK && track->operand_count == 1 && track->operands &&
         track->operands[0] == id && track->bits < XR_LIR_TASK_OWNER_MAX ? (uint32_t)track->bits + 1 : 0;
 }
+/* Late String bindings use selected-path retirement. Entry bindings retain
+ * their original frame lifetime. */
+static inline bool xr_lir_late_string_cell(const XrLirFunctionData *f, const XrLirValueData *value) {
+    return value->type == XR_LIR_STRING_CELL && value->block && value->block != f->entry;
+}
 /* A task parameter borrows its caller's owner, or the spawn arguments that
  * retain the handle for a worker, for the whole activation. */
 static inline bool xr_lir_internal_task_borrowed(const XrLirValueData *value) {

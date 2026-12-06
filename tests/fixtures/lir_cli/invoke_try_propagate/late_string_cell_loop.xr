@@ -1,0 +1,15 @@
+fn finish(value: ref string) {
+    value += "!"
+}
+
+fn work() {
+    var i = 0
+    while (i < 3) {
+        i += 1
+        var field = "again"
+        finish(ref field)
+        if (i == 2) { continue }
+        print(field)
+    }
+}
+work()

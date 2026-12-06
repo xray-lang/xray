@@ -1,4 +1,19 @@
 {
+  "late_string_cell": {
+    "exit": 0,
+    "stdout": "before cell\nearly\nstart\nstart!\nlate\nstart\nstart!\n",
+    "stderr": ""
+  },
+  "late_string_cell_loop": {
+    "exit": 0,
+    "stdout": "again!\nagain!\n",
+    "stderr": ""
+  },
+  "late_string_cell_panic": {
+    "exit": 1,
+    "stdout": "held!\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
   "success": {
     "exit": 0,
     "stdout": "entered\nleaf:value\nrelay:value\nouter:value\n20\nleaf:unit\nrelay:unit\nouter:unit\nfinished\n",

@@ -14,6 +14,13 @@ enum { LIR_ARRAY_CELL_EMPTY = 1, LIR_ARRAY_CELL_OWNED = 2 };
 static bool lir_cfg_cell(const XrLirModule *m, XrLirType type) {
     return type == XR_LIR_ARRAY_CELL || xr_lir_map_local_cell(m, type) || type==XR_LIR_SET_I64_CELL;
 }
+static bool lir_cfg_cell_value(const XrLirModule *m, const XrLirFunctionData *f, const XrLirValueData *value) {
+    return lir_cfg_cell(m, value->type) || xr_lir_late_string_cell(f, value);
+}
+static bool lir_cfg_cell_release(XrLirOp op) {
+    return op == XR_LIR_ARRAY_CELL_DROP || op == XR_LIR_MAP_CELL_DROP || op == XR_LIR_SET_CELL_DROP ||
+        op == XR_LIR_STRING_CELL_DROP;
+}
 static bool lir_cfg_reference(XrLirType type) {
     return type == XR_LIR_ARRAY_REF || type == XR_LIR_MAP_STRING_I64_REF || type==XR_LIR_SET_I64_REF;
 }
@@ -39,12 +46,44 @@ static void lir_array_cell_transfer(LirArrayCellFlow *flow, uint32_t block) {
     const XrLirBlockData *body = &flow->function->blocks[block];
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         const XrLirInstructionView *v = &body->instructions[i].view;
-        if (v->op == XR_LIR_CELL_NEW && lir_cfg_cell(flow->module, v->type))
+        if (v->op == XR_LIR_CELL_NEW && flow->owners[v->result - 1])
             flow->current[flow->owners[v->result - 1] - 1] = LIR_ARRAY_CELL_OWNED;
-        else if ((v->op == XR_LIR_ARRAY_CELL_DROP || v->op == XR_LIR_MAP_CELL_DROP || v->op==XR_LIR_SET_CELL_DROP) && flow->owners[v->operands[0] - 1])
+        else if (lir_cfg_cell_release(v->op) && flow->owners[v->operands[0] - 1])
             flow->current[flow->owners[v->operands[0] - 1] - 1] = LIR_ARRAY_CELL_EMPTY;
     }
 }
+static bool lir_cfg_string_use(const XrLirModule *m, const XrLirInstructionView *v,
+    uint32_t argument, XrLirType type) {
+    XrLirStringOperation role = xr_lir_string_role(m, v);
+    if (type == XR_LIR_STRING_REF)
+        return v->op == XR_LIR_CALL || role == XR_LIR_STRING_OP_READ_REF ||
+            role == XR_LIR_STRING_OP_WRITE_REF || role == XR_LIR_STRING_OP_APPEND_REF;
+    if (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CALL ||
+        v->op == XR_LIR_STRING_CELL_DROP || role == XR_LIR_STRING_OP_APPEND_CELL || role == XR_LIR_STRING_OP_BORROW_CELL)
+        return true;
+    XrLirSliceIntrinsic slice;
+    return argument == 0 && v->op == XR_LIR_CALL_INTRINSIC &&
+        xr_lir_slice_intrinsic_view(m, v->intrinsic, &slice) == XR_LIR_OK &&
+        slice.operation == XR_LIR_SLICE_OP_NEW && slice.binding_type == XR_LIR_STRING_CELL;
+}
+
+static bool lir_cfg_cell_use(const XrLirModule *m, const XrLirInstructionView *v,
+    uint32_t argument, XrLirType type) {
+    if (type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF)
+        return lir_cfg_string_use(m, v, argument, type);
+    if (lir_cfg_reference(type))
+        return v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_REF_WRITE ||
+            v->op == XR_LIR_MAP_REF_READ || v->op == XR_LIR_MAP_REF_WRITE ||
+            v->op == XR_LIR_SET_REF_READ || v->op == XR_LIR_SET_REF_WRITE ||
+            v->op == XR_LIR_SET_ADD || v->op == XR_LIR_SET_REMOVE || v->op == XR_LIR_SET_CLEAR ||
+            v->op == XR_LIR_CALL || v->op == XR_LIR_CALL_INTRINSIC;
+    return v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CALL ||
+        v->op == XR_LIR_CALL_INTRINSIC || v->op == XR_LIR_CHECKED_ARRAY_PUSH ||
+        v->op == XR_LIR_ARRAY_CELL_DROP || v->op == XR_LIR_ARRAY_BORROW || v->op == XR_LIR_MAP_CELL_DROP ||
+        v->op == XR_LIR_SET_CELL_DROP || v->op == XR_LIR_MAP_BORROW || v->op == XR_LIR_SET_BORROW ||
+        v->op == XR_LIR_SET_ADD || v->op == XR_LIR_SET_REMOVE || v->op == XR_LIR_SET_CLEAR;
+}
+
 static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t function,
     uint32_t block, XrLirDiagnostic *d) {
     const XrLirFunctionData *f = flow->function;
@@ -55,9 +94,11 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
         uint32_t directory_owner = 0;
         for (uint32_t a = 0; a < v->operand_count; ++a) {
             uint32_t id = v->operands[a];
-            XrLirType type = f->values[id - 1].type;
-            if (!lir_cfg_cell(flow->module, type) && !lir_cfg_reference(type)) continue;
+            const XrLirValueData *value = &f->values[id - 1];
+            XrLirType type = value->type;
             uint32_t owner = flow->owners[id - 1];
+            if (!lir_cfg_cell_value(flow->module, f, value) && !lir_cfg_reference(type) &&
+                (type != XR_LIR_STRING_REF || !owner)) continue;
             if (owner && flow->current[owner - 1] != LIR_ARRAY_CELL_OWNED)
                 return xr_lir_internal_error(d, "Managed Cell use follows release or precedes initialization",
                     function, block + 1, i + 1, &v->source);
@@ -67,28 +108,17 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
                 directory_owner = owner;
                 continue;
             }
-            bool allowed = lir_cfg_reference(type) ?
-                v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_REF_WRITE ||
-                v->op == XR_LIR_MAP_REF_READ || v->op == XR_LIR_MAP_REF_WRITE ||
-                v->op == XR_LIR_SET_REF_READ || v->op == XR_LIR_SET_REF_WRITE ||
-                v->op == XR_LIR_SET_ADD || v->op == XR_LIR_SET_REMOVE || v->op == XR_LIR_SET_CLEAR ||
-                v->op == XR_LIR_CALL || v->op == XR_LIR_CALL_INTRINSIC :
-                v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CALL ||
-                v->op == XR_LIR_CALL_INTRINSIC || v->op == XR_LIR_CHECKED_ARRAY_PUSH ||
-                v->op == XR_LIR_ARRAY_CELL_DROP || v->op == XR_LIR_ARRAY_BORROW ||
-                v->op == XR_LIR_MAP_CELL_DROP || v->op == XR_LIR_SET_CELL_DROP || v->op == XR_LIR_MAP_BORROW || v->op == XR_LIR_SET_BORROW ||
-                v->op == XR_LIR_SET_ADD || v->op == XR_LIR_SET_REMOVE || v->op == XR_LIR_SET_CLEAR;
-            if (!allowed)
+            if (!lir_cfg_cell_use(flow->module, v, a, type))
                 return xr_lir_internal_error(d, "Managed Cell handle cannot escape its activation",
                     function, block + 1, i + 1, &v->source);
-            if (v->op == XR_LIR_ARRAY_CELL_DROP || v->op == XR_LIR_MAP_CELL_DROP || v->op==XR_LIR_SET_CELL_DROP) {
+            if (lir_cfg_cell_release(v->op)) {
                 if (!owner)
                     return xr_lir_internal_error(d, "incoming Managed Cell borrow cannot be released",
                         function, block + 1, i + 1, &v->source);
                 flow->current[owner - 1] = LIR_ARRAY_CELL_EMPTY;
             }
         }
-        if (v->op == XR_LIR_CELL_NEW && lir_cfg_cell(flow->module, v->type)) {
+        if (v->op == XR_LIR_CELL_NEW && flow->owners[v->result - 1]) {
             uint32_t owner = flow->owners[v->result - 1] - 1;
             if (flow->current[owner] != LIR_ARRAY_CELL_EMPTY)
                 return xr_lir_internal_error(d, "Managed Cell reconstruction requires an empty lifetime",
@@ -97,7 +127,7 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
         }
         for (uint32_t e = 0; e < v->edge_count; ++e)
             for (uint32_t a = 0; a < v->edges[e].argument_count; ++a)
-                if (lir_cfg_cell(flow->module, f->values[v->edges[e].arguments[a] - 1].type) ||
+                if (lir_cfg_cell_value(flow->module, f, &f->values[v->edges[e].arguments[a] - 1]) ||
                     lir_cfg_reference(f->values[v->edges[e].arguments[a] - 1].type))
                     return xr_lir_internal_error(d, "Managed Cell handle cannot transfer on an edge",
                         function, block + 1, i + 1, &v->source);
@@ -112,6 +142,12 @@ static XrLirStatus lir_array_cell_block(LirArrayCellFlow *flow, uint32_t functio
                 if (flow->current[c] != LIR_ARRAY_CELL_EMPTY)
                     return xr_lir_internal_error(d, "Managed Cell owner requires release on each normal exit",
                         function, block + 1, i + 1, &v->source);
+        if (v->op == XR_LIR_RETURN_ERROR)
+            for (uint32_t id = 0; id < f->value_count; ++id)
+                if (xr_lir_late_string_cell(f, &f->values[id]) &&
+                    flow->current[flow->owners[id] - 1] != LIR_ARRAY_CELL_EMPTY)
+                    return xr_lir_internal_error(d, "String Cell requires release before returning a business error",
+                        function, block + 1, i + 1, &v->source);
     }
     return XR_LIR_OK;
 }
@@ -120,9 +156,10 @@ static XrLirStatus lir_array_cells(const XrLirModule *m, const XrLirFunctionData
     const LirGraph *g, XrLirDiagnostic *d) {
     uint32_t count = 0;
     for (uint32_t v = 0; v < f->value_count; ++v) {
-        if (!lir_cfg_cell(m, f->values[v].type) && !lir_cfg_reference(f->values[v].type)) continue;
+        bool cell = lir_cfg_cell_value(m, f, &f->values[v]);
+        if (!cell && !lir_cfg_reference(f->values[v].type)) continue;
         const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, v + 1);
-        if (lir_cfg_cell(m, f->values[v].type) && definition && definition->op == XR_LIR_CELL_NEW) ++count;
+        if (cell && definition && definition->op == XR_LIR_CELL_NEW) ++count;
         else if (lir_cfg_reference(f->values[v].type) && definition &&
             (definition->op == XR_LIR_ARRAY_BORROW || definition->op == XR_LIR_MAP_BORROW || definition->op == XR_LIR_SET_BORROW))
             continue;
@@ -148,12 +185,13 @@ static XrLirStatus lir_array_cells(const XrLirModule *m, const XrLirFunctionData
     uint32_t owner = 0;
     for (uint32_t v = 0; v < f->value_count; ++v) {
         const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, v + 1);
-        if (definition && definition->op == XR_LIR_CELL_NEW && lir_cfg_cell(m, definition->type))
+        if (definition && definition->op == XR_LIR_CELL_NEW && lir_cfg_cell_value(m, f, &f->values[v]))
             flow.owners[v] = ++owner;
     }
     for (uint32_t v = 0; v < f->value_count; ++v) {
         const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, v + 1);
-        if (definition && (definition->op == XR_LIR_ARRAY_BORROW || definition->op == XR_LIR_MAP_BORROW || definition->op == XR_LIR_SET_BORROW))
+        if (definition && (definition->op == XR_LIR_ARRAY_BORROW || definition->op == XR_LIR_MAP_BORROW ||
+            definition->op == XR_LIR_SET_BORROW || xr_lir_string_role(m, definition) == XR_LIR_STRING_OP_BORROW_CELL))
             flow.owners[v] = flow.owners[definition->operands[0] - 1];
     }
     XR_DCHECK(owner == count, "each managed Cell constructor has one flow owner");
