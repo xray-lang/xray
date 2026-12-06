@@ -556,8 +556,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_TASK_AWAIT:
         if (a >= registers || b >= registers || !function->register_kinds) return false;
         if (xr_rbc_consuming_await(c)) {
-            if (remaining <= 1 || function->cleanup_only || !rbc_immediate_spawn(module, function, pc, b, false))
-                return false;
+            if (remaining <= 1 || function->cleanup_only) return false;
             if (c == XR_RBC_AWAIT_OWNED_UNIT) return !a && function->register_kinds[b] == XR_RBC_TASK_UNIT;
             return function->register_kinds[b] == XR_RBC_TASK_I64 &&
                 (function->register_kinds[a] == XR_RBC_BITS || function->register_kinds[a] == XR_RBC_CALL_WINDOW);
@@ -571,6 +570,10 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         } else if (function->register_kinds[b] != XR_RBC_TASK_I64 || c ||
             (function->register_kinds[a] != XR_RBC_BITS && function->register_kinds[a] != XR_RBC_CALL_WINDOW)) return false;
         break;
+    case XR_RBC_TASK_TRACK:
+        return remaining > 1 && !function->cleanup_only && a < registers && b < XRT_TASK_LOCAL_OWNER_SLOTS && !c &&
+            (rbc_register_kind(function,a) == XR_RBC_TASK_UNIT || rbc_register_kind(function,a) == XR_RBC_TASK_I64) &&
+            rbc_immediate_spawn(module, function, pc, a, false);
     case XR_RBC_THREAD_JOIN:
         /* As TASK_AWAIT, but the caller blocks instead of suspending. */
         if (a >= registers || b >= registers || !function->register_kinds) return false;
@@ -831,6 +834,13 @@ static bool rbc_task_cancel_masked(const XrRbcModule *module, const XrRbcStack *
         if (module->functions[stack->frames[depth - 1].function].cleanup_only) return true;
     return false;
 }
+static uint32_t rbc_tracked_task_slot(const XrRbcStack *stack, XrtTaskHandle task) {
+    if (task)
+        for (uint32_t slot = 0; slot < XRT_TASK_LOCAL_OWNER_SLOTS; ++slot)
+            if (stack->task_owners.slots[slot] == task) return slot;
+    return XRT_TASK_LOCAL_OWNER_SLOTS;
+}
+
 static void rbc_drop_waits(XrRbcStack *stack) {
     xrt_native_channel_i64_wait_drop(&stack->channel_wait);
     xrt_native_channel_i64_select_drop(&stack->selection);
@@ -1342,11 +1352,12 @@ typedef struct RbcRootResume {
 static void rbc_root_dispatch(void *context) {
     RbcRootResume *resume = context;
     XrRbcExecution *execution = resume->execution;
+    bool owned_wait = rbc_tracked_task_slot(&execution->stack,execution->stack.task_wait) < XRT_TASK_LOCAL_OWNER_SLOTS;
     if (execution->stack.guarded_wait) execution->stack.guarded_dependency = resume->dependency;
-    else if ((execution->stack.task_wait == XRT_TASK_YIELD || execution->stack.task_owners.slots[0]) &&
+    else if ((execution->stack.task_wait == XRT_TASK_YIELD || owned_wait) &&
         resume->dependency.kind == XRT_TASK_CANCELLED)
         rbc_deliver_cancel(&execution->stack,resume->dependency,execution->stack.task_wait_source);
-    if (execution->stack.task_owners.slots[0]) execution->stack.resuming_wait = true;
+    if (owned_wait) execution->stack.resuming_wait = true;
     xr_rbc_dispatch_task(execution);
 }
 

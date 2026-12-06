@@ -191,6 +191,7 @@ enum { XR_LIR_SCOPE_CHECKED = 1 };
 /* TASK_AWAIT_RAISE on a borrowed task parameter leaves the handle with its owner. */
 enum { XR_LIR_AWAIT_BORROWED = 1 };
 enum { XR_LIR_AWAIT_CONSUME = 1 };
+enum { XR_LIR_TASK_OWNER_SLOTS = 2 };
 
 typedef enum XrLirOp {
     XR_LIR_OP_INVALID,

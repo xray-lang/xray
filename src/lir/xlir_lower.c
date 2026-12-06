@@ -191,6 +191,8 @@ typedef struct LowerTaskPredecessor {
     bool multiple;
 } LowerTaskPredecessor;
 
+enum { LOWER_TASK_TEMPORARY = 1, LOWER_TASK_CONSUMING_AWAIT, LOWER_TASK_FIRST_SLOT };
+
 typedef struct LowerFunction {
     Lower *owner;
     const XrXirFunction *source;
@@ -5112,6 +5114,12 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             }
         } else if (!handled && (xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_CALL || op->op == XR_XIR_PRINT || op->op == XR_XIR_CALL_INDIRECT)) {
             if (!lower_call(f, b, i)) return false;
+            if (f->task_lifetimes && f->task_lifetimes[i] >= LOWER_TASK_FIRST_SLOT) {
+                XrLirInstruction track = {.op=XR_LIR_TASK_TRACK,.type=XR_LIR_UNIT,
+                    .source=lower_source(c),.bits=f->task_lifetimes[i] - LOWER_TASK_FIRST_SLOT,
+                    .operands=&f->values[result],.operand_count=1};
+                if (!lower_build(c,xr_lir_emit_effect(c->module,f->blocks[b],&track))) return false;
+            }
         } else if (!handled && !lower_emit_scalar(f, b, i)) return false;
         if (f->array_values && f->array_values[result] != UINT32_MAX) {
             uint32_t cell = f->array_values[result];
@@ -5503,31 +5511,42 @@ static bool lower_array_task_owner(const LowerFunction *f, const XrXirInstructio
     return (op->op == XR_XIR_ARRAY_GET || lower_task_aggregate(f->owner,op)) && lower_task_type(f->owner,op->type);
 }
 
-enum { LOWER_TASK_TEMPORARY = 1, LOWER_TASK_CONSUMING_AWAIT };
-
-/* A single, immediately observed owning local may be consumed by its
- * await. The intervening Cell operations only name that same owner. */
-static bool lower_observed_local_task(const LowerFunction *f, const XrXirBlock *block, uint32_t at,
+/* The binding and its one read only name the same owning local. */
+static uint32_t lower_observed_local_task(const LowerFunction *f, const XrXirBlock *block, uint32_t at,
     const uint32_t *uses, const XirLexicalFunction *lexical) {
     const XrXirFunction *body = f->source;
-    if (at - block->first < 3 || block->frontier || block->panic) return false;
-    const XrXirInstruction *spawn = &body->instructions[at - 3];
-    const XrXirInstruction *binding = &body->instructions[at - 2];
+    const uint32_t first = body->parameter_count;
+    if (at == block->first || block->frontier || block->panic) return 0;
     const XrXirInstruction *read = &body->instructions[at - 1];
     const XrXirInstruction *await = &body->instructions[at];
-    uint32_t owner = body->parameter_count + at - 3;
-    if (spawn->op != XR_XIR_GO || binding->op != XR_XIR_CELL_NEW || read->op != XR_XIR_CELL_READ ||
-        binding->args[0] != owner || read->args[0] != owner + 1 || await->args[0] != owner + 2 ||
-        uses[at - 3] != 1 || uses[at - 2] != 1 || uses[at - 1] != 1 ||
-        lower_edge_count(f->owner, body, await) != 1) return false;
+    if (read->op != XR_XIR_CELL_READ || await->args[0] != first + at - 1 ||
+        read->args[0] <= first || read->args[0] >= first + at - 1 ||
+        uses[at - 1] != 1 || lower_edge_count(f->owner, body, await) != 1) return 0;
+    uint32_t binding_at = read->args[0] - first;
+    uint32_t spawn_at = binding_at - 1;
+    const XrXirInstruction *spawn = &body->instructions[spawn_at];
+    const XrXirInstruction *binding = &body->instructions[binding_at];
+    if (spawn->op != XR_XIR_GO || binding->op != XR_XIR_CELL_NEW || binding->args[0] != first + spawn_at ||
+        uses[spawn_at] != 1 || uses[binding_at] != 1) return 0;
     XrLirType task = lower_type(f->owner, spawn->type);
-    if (task != XR_LIR_TASK_UNIT && task != XR_LIR_TASK_I64) return false;
+    if (task != XR_LIR_TASK_UNIT && task != XR_LIR_TASK_I64) return 0;
     for (uint32_t n = 0; n < lexical->binding_count; ++n) {
         const XirLexicalBinding *local = &lexical->bindings[n];
-        if (local->value == owner + 1 && local->role == XIR_LEXICAL_LOCAL &&
-            local->logical == spawn->type && local->physical == binding->type) return true;
+        if (local->value == first + binding_at && local->role == XIR_LEXICAL_LOCAL &&
+            local->logical == spawn->type && local->physical == binding->type) return spawn_at + 1;
     }
-    return false;
+    return 0;
+}
+
+static bool lower_tracked_task_operation(XrXirOp op) {
+    switch (op) {
+    case XR_XIR_GO: case XR_XIR_CELL_NEW: case XR_XIR_CELL_READ:
+    case XR_XIR_TASK_AWAIT: case XR_XIR_INVOKE_RESULT:
+    case XR_XIR_JUMP: case XR_XIR_BRANCH: case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT:
+        return true;
+    default:
+        return false;
+    }
 }
 
 /* A push retains its element. An array read or race produces an owner, which a completed
@@ -5540,7 +5559,7 @@ static bool lower_task_lifetimes(LowerFunction *f) {
         const XrXirInstruction *op = &body->instructions[i];
         relevant |= lower_array_task_owner(f, op) || (op->op == XR_XIR_ARRAY_PUSH &&
             lower_task_type(f->owner, xr_xir_operand_type(body, op->args[1]))) ||
-            (op->op == XR_XIR_TASK_AWAIT && i >= 3 && body->instructions[i - 3].op == XR_XIR_GO);
+            op->op == XR_XIR_GO;
     }
     if (!relevant) return true;
     uint32_t *uses = lower_alloc(f->owner, body->instruction_count, sizeof(*uses));
@@ -5583,15 +5602,19 @@ static bool lower_task_lifetimes(LowerFunction *f) {
         for (uint32_t e = 0; e < lower_edge_count(f->owner, f->source, term); ++e)
             if (incoming[term->targets[e]] < 2) ++incoming[term->targets[e]];
     }
+    uint32_t *awaits = lower_alloc(f->owner, body->instruction_count, sizeof(*awaits));
+    if (!awaits) { xr_free(incoming); xr_free(uses); return false; }
     uint32_t task_owners = 0, consumed = 0;
     for (uint32_t b = 0; b < body->block_count; ++b) {
+        if (!f->reachable[b]) continue;
         const XrXirBlock *block = &body->blocks[b];
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             const XrXirInstruction *op = &body->instructions[i];
             if ((xr_xir_op_is_spawn(op->op) && !xr_xir_op_is_scoped_spawn(op->op)) || lower_array_task_owner(f, op))
                 ++task_owners;
-            if (op->op == XR_XIR_TASK_AWAIT && lower_observed_local_task(f, block, i, uses, &lexical)) {
-                f->task_lifetimes[i] = LOWER_TASK_CONSUMING_AWAIT;
+            uint32_t owner = op->op == XR_XIR_TASK_AWAIT ? lower_observed_local_task(f, block, i, uses, &lexical) : 0;
+            if (owner) {
+                awaits[owner - 1] = i + 1;
                 ++consumed;
                 continue;
             }
@@ -5618,18 +5641,40 @@ static bool lower_task_lifetimes(LowerFunction *f) {
     }
     /* An implicit failure can abandon this activation. Only introduce the
      * consuming path when all its ordinary local Task owners are protected. */
-    for (uint32_t i = 0; consumed && i < body->instruction_count; ++i) {
-        if (f->task_lifetimes[i] != LOWER_TASK_CONSUMING_AWAIT) continue;
-        if (consumed == task_owners) f->task_lifetimes[i - 3] = LOWER_TASK_TEMPORARY;
-        else f->task_lifetimes[i] = 0;
+    uint32_t occupied_until[XR_LIR_TASK_OWNER_SLOTS] = {0};
+    bool tracked = consumed && consumed == task_owners;
+    /* The ordinal ranges can include dead error blocks from a Never await.
+     * Reuse the occurrence map now that the lexical proofs are complete. */
+    memset(uses, 0, (size_t)body->instruction_count * sizeof(*uses));
+    for (uint32_t n = 0; tracked && n < f->ordered; ++n) {
+        const XrXirBlock *block = &body->blocks[f->order[n]];
+        for (uint32_t i = block->first; i < block->first + block->count; ++i) uses[i] = 1;
     }
+    for (uint32_t i = 0; tracked && i < body->instruction_count; ++i) {
+        if (!uses[i]) continue;
+        if (!lower_tracked_task_operation(body->instructions[i].op))
+            for (uint32_t slot = 0; slot < XR_LIR_TASK_OWNER_SLOTS; ++slot)
+                if (occupied_until[slot] > i) { tracked = false; break; }
+        if (!tracked) break;
+        if (!awaits[i]) continue;
+        uint32_t slot = 0;
+        while (slot < XR_LIR_TASK_OWNER_SLOTS && occupied_until[slot] > i) ++slot;
+        if (slot == XR_LIR_TASK_OWNER_SLOTS) { tracked = false; break; }
+        occupied_until[slot] = awaits[i];
+        f->task_lifetimes[i] = (uint8_t)(LOWER_TASK_FIRST_SLOT + slot);
+        f->task_lifetimes[awaits[i] - 1] = LOWER_TASK_CONSUMING_AWAIT;
+    }
+    if (!tracked)
+        for (uint32_t i = 0; i < body->instruction_count; ++i)
+            if (f->task_lifetimes[i] >= LOWER_TASK_CONSUMING_AWAIT) f->task_lifetimes[i] = 0;
+    xr_free(awaits);
     xr_free(incoming);
     xr_free(uses);
     return true;
 }
 static bool lower_persistent_task(const LowerFunction *f, uint32_t instruction) {
     const XrXirInstruction *op = &f->source->instructions[instruction];
-    return (!f->task_lifetimes || f->task_lifetimes[instruction] != LOWER_TASK_TEMPORARY) &&
+    return (!f->task_lifetimes || !f->task_lifetimes[instruction]) &&
         ((xr_xir_op_is_spawn(op->op) && !xr_xir_op_is_scoped_spawn(op->op)) || lower_array_task_owner(f, op));
 }
 
@@ -5643,7 +5688,11 @@ static bool lower_local_task_owners(LowerFunction *f) {
     if (!lower_task_lifetimes(f)) return false;
     for (uint32_t i = 0; i < body->instruction_count && !f->local_tasks; ++i)
         f->local_tasks = lower_persistent_task(f, i);
-    if (!f->local_tasks) return true;
+    bool tracked = false;
+    if (f->task_lifetimes)
+        for (uint32_t i = 0; i < body->instruction_count && !tracked; ++i)
+            tracked = f->task_lifetimes[i] >= LOWER_TASK_FIRST_SLOT;
+    if (!f->local_tasks && !tracked) return true;
     f->task_predecessors = lower_alloc(f->owner, body->block_count, sizeof(*f->task_predecessors));
     if (!f->task_predecessors) return false;
     uint32_t *incoming = f->stack; /* The traversal stack is idle between graph passes. */

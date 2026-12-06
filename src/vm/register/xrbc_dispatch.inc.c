@@ -559,16 +559,15 @@ XR_RBC_CASE(TASK_SPAWN_PINNED_BACKGROUND) {
     if (group) ++pc;
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(TASK_TRACK) {
+    xrt_native_task_local_owner_store(&stack->task_owners,XR_RBC_B(),xr_rbc_task(XR_RBC_REG(XR_RBC_A())));
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(TASK_AWAIT) {
     bool owned = xr_rbc_consuming_await(XR_RBC_C());
     XrtTaskHandle id = xr_rbc_task(XR_RBC_REG(XR_RBC_B()));
-    if (owned) {
-        if (stack->task_owners.slots[0]) id = stack->task_owners.slots[0];
-        else {
-            xrt_native_task_local_owner_store(&stack->task_owners, 0, id);
-            XR_RBC_REG(XR_RBC_B()) = 0;
-        }
-    }
+    uint32_t slot = owned ? rbc_tracked_task_slot(stack,id) : XRT_TASK_LOCAL_OWNER_SLOTS;
+    if (owned && slot == XRT_TASK_LOCAL_OWNER_SLOTS) return XR_RBC_INVALID;
     rbc_cancel_point(module, stack, XR_RBC_SOURCE());
     XrtTaskResult value = {0};
     bool ready = false;
@@ -585,7 +584,8 @@ XR_RBC_CASE(TASK_AWAIT) {
     }
     if (XR_RBC_C() == XR_RBC_AWAIT_COMPLETION) XR_RBC_NEXT();
     if (owned) {
-        xrt_native_task_await_complete_owned(xrt_native_task_local_owner_take(&stack->task_owners, 0),
+        XR_RBC_REG(XR_RBC_B()) = 0;
+        xrt_native_task_await_complete_owned(xrt_native_task_local_owner_take(&stack->task_owners, slot),
             value, XR_RBC_SOURCE());
         if (XR_RBC_C() == XR_RBC_AWAIT_OWNED_I64)
             memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));

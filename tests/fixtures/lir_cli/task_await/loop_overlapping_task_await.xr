@@ -1,0 +1,18 @@
+fn increment(n: i64) -> i64 {
+    return n + 1
+}
+
+fn sum() -> i64 {
+    var total = 0
+    for (i in 0..64) {
+        const next = i + 2
+        var first = go increment(i)
+        var second = go increment(next)
+        const observedSecond = await second
+        const observedFirst = await first
+        total += observedFirst + 2 * observedSecond
+    }
+    return total
+}
+
+print(sum())

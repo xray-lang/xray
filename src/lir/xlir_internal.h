@@ -229,6 +229,18 @@ static inline const XrLirInstructionView *xr_lir_internal_value_definition(
     const XrLirInstructionView *definition = &block->instructions[value->instruction].view;
     return definition->result == id ? definition : NULL;
 }
+/* Zero means the spawn uses the ordinary untracked handle representation.
+ * The adjacent effect authenticates the numbered local owner slot. */
+static inline uint32_t xr_lir_internal_task_owner_slot(const XrLirFunctionData *f, uint32_t id) {
+    const XrLirInstructionView *spawn = xr_lir_internal_value_definition(f, id);
+    if (!spawn || spawn->op != XR_LIR_GO) return 0;
+    const XrLirValueData *value = &f->values[id - 1];
+    const XrLirBlockData *block = &f->blocks[value->block - 1];
+    if (value->instruction + 1 >= block->instruction_count) return 0;
+    const XrLirInstructionView *track = &block->instructions[value->instruction + 1].view;
+    return track->op == XR_LIR_TASK_TRACK && track->operand_count == 1 && track->operands &&
+        track->operands[0] == id && track->bits < XR_LIR_TASK_OWNER_SLOTS ? (uint32_t)track->bits + 1 : 0;
+}
 /* A task parameter borrows its caller's owner, or the spawn arguments that
  * retain the handle for a worker, for the whole activation. */
 static inline bool xr_lir_internal_task_borrowed(const XrLirValueData *value) {

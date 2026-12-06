@@ -319,3 +319,4 @@ XR_LIR_OP(HOST_PROCESS_EXIT, "host_process_exit", 1)
 XR_LIR_OP(STRING_RUNES, "string_runes", 1)
 /* Give up one scheduler turn, with no dependency or guest result. */
 XR_LIR_OP(TASK_YIELD, "task_yield", 0)
+XR_LIR_OP(TASK_TRACK, "task_track", 1)
