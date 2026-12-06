@@ -1358,6 +1358,13 @@ def run_json_materialized_record_map(args, work):
                                  nested, nested.with_suffix(".out").read_bytes(), reader="path-forwarder")
 
 
+def run_json_materialized_bool_map(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    consumer = fixtures / "public_materialized_bool_map.xr"
+    run_json_class_forwarder_case(args, work / "bool-map", fixtures / "materialized_bool_map_reader.xr",
+                                 consumer, consumer.with_suffix(".out").read_bytes(), reader="path-forwarder")
+
+
 def run_json_generic_materialized_record_map(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     consumer = fixtures / "public_generic_materialized_record_map.xr"
@@ -1882,6 +1889,7 @@ def main():
         "json_nullable_nominal_invoke": run_json_nullable_nominal_invoke_controls,
         "json_materialized_record_array": run_json_materialized_record_array_controls,
         "json_materialized_record_map": run_json_materialized_record_map,
+        "json_materialized_bool_map": run_json_materialized_bool_map,
         "json_generic_materialized_record_map": run_json_generic_materialized_record_map,
         "json_materialized_nested_array": run_json_materialized_nested_array_controls,
         "json_materialized_nested_array_field": run_json_materialized_nested_array_field_controls,

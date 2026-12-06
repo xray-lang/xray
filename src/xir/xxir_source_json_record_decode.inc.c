@@ -232,16 +232,10 @@ static bool source_json_typed_array_element(XrXirType element) {
     return element == XR_XIR_BOOL || element == XR_XIR_I64 || element == XR_XIR_F64 || element == XR_XIR_STRING;
 }
 
-static XrXirType source_json_typed_map_element(const XrXirTypes *types, XrXirType type) {
-    const XrXirTypeNode *map = xr_xir_type_node(types, type);
-    return map && map->kind == XR_XIR_TYPE_MAP && map->element == XR_XIR_STRING &&
-        (map->result == XR_XIR_I64 || map->result == XR_XIR_STRING) ? map->result : XR_XIR_UNIT;
-}
-
 static bool source_json_schema_decoding(const XrXirTypes *types, XrXirType type) {
     XrXirType element = xr_xir_array_element(types, type);
     return xr_xir_type_is_struct(types, type) || xr_xir_type_is_class(types, type) || xr_xir_type_is_nullable(types, type) ||
-        source_json_typed_map_element(types, type) || xir_json_record_map_element(types, type) ||
+        xr_xir_json_scalar_map_element(types, type) || xir_json_record_map_element(types, type) ||
         source_json_typed_array_element(element) || xr_xir_type_is_struct(types, element) ||
         xr_xir_nested_i64_array_element(types, type);
 }
@@ -359,17 +353,18 @@ static bool source_json_decode_i64_map(SourceContext *ctx, AstNode *node, Source
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=type,.args={store.id}}, output);
 }
 
-/* Stage String values in the same order as the owned key snapshot. The
+/* Stage typed values in the same order as the owned key snapshot. The
  * completed vectors are the only inputs to Map publication. */
-static bool source_json_decode_string_map(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
-    XrXirType type, SourceValue input, unsigned depth, SourceValue *output) {
-    XrXirType array, cell;
+static bool source_json_decode_scalar_map(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+    XrXirType type, XrXirType element, SourceValue input, unsigned depth, SourceValue *output) {
+    XrXirType key_array, array, cell;
     SourceValue object, keys, seed, store, place, zero, length;
     SourceCounter counter;
     const XrNativeTypeDeclaration *native = source_hash_native(ctx, type);
     uint32_t declaration;
     if (!native || !source_native_hash_declaration(ctx, native, &declaration) ||
-        !source_json_decode_map_keys(ctx, decode, input, &array, &object, &keys) ||
+        !source_json_decode_map_keys(ctx, decode, input, &key_array, &object, &keys) ||
+        !source_array_element_type(ctx, element, &array) ||
         !source_cell_type(ctx, array, &cell)) return false;
 
     XrHirCollectionInput literal = {.kind=XR_HIR_COLLECTION_ARRAY,.expected=array,.has_expected=true};
@@ -383,7 +378,7 @@ static bool source_json_decode_string_map(SourceContext *ctx, AstNode *node, Sou
     SourceValue key, value, values;
     if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=XR_XIR_STRING,
             .args={keys.id,counter.index.id}}, &key) ||
-        !source_json_decode_member(ctx, node, decode, XR_XIR_STRING, object, key, depth, &value, NULL) ||
+        !source_json_decode_member(ctx, node, decode, element, object, key, depth, &value, NULL) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_PUSH,.type=XR_XIR_UNIT,
             .args={place.id,value.id}}, NULL) ||
         !source_counter_close(ctx, &counter) ||
@@ -426,11 +421,11 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
     }
     if (xr_xir_type_is_array(&ctx->types, type) && !xr_xir_json_array_type(&ctx->types, type))
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON record field has no admitted value decoder");
-    element = source_json_typed_map_element(&ctx->types, type);
+    element = xr_xir_json_scalar_map_element(&ctx->types, type);
     if (element == XR_XIR_I64)
         return source_json_decode_i64_map(ctx, node, decode, type, input, depth, output);
-    if (element == XR_XIR_STRING)
-        return source_json_decode_string_map(ctx, node, decode, type, input, depth, output);
+    if (element == XR_XIR_STRING || element == XR_XIR_BOOL)
+        return source_json_decode_scalar_map(ctx, node, decode, type, element, input, depth, output);
     element = xir_json_record_map_element(&ctx->types, type);
     if (decode->record_map && type == decode->record_map) {
         /* Only the root Map may publish defaults after its whole input matches. */
@@ -471,7 +466,7 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
         decode.record_array = root;
     if (xir_json_record_map_element(&ctx->types, root)) decode.record_map = root;
     bool direct_map = input.type == decode.object &&
-        (decode.record_map || source_json_typed_map_element(&ctx->types, root));
+        (decode.record_map || xr_xir_json_scalar_map_element(&ctx->types, root));
     if (!direct_record && !direct_map && !source_json_carrier(ctx, node, &input)) return false;
     if (policy) {
         /* The governed UnknownFields enum assigns Reject ordinal zero. */
