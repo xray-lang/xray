@@ -1242,19 +1242,7 @@ def run_json_warm_parse_controls(args, work):
 def run_json_warm_record_controls(args, work):
     run_public_json_document(args, work / "public-json-generic-record-parse", "public_generic_record_parse")
     run_public_json_document(args, work / "public-json-string-map-record", "public_string_map_record")
-    run_public_json_document(args, work / "public-json-generic-class-parse", "public_generic_class_parse")
-    run_public_json_document(args, work / "public-json-generic-class-default", "public_generic_class_default_policy")
-    run_public_json_document(args, work / "public-json-generic-class-multihop", "public_generic_class_multihop")
     run_public_json_document(args, work / "public-json-record-decode", "public_record_decode")
-    run_public_json_document(args, work / "public-json-derived-class-decode", "public_derived_class_decode")
-    run_public_json_document(args, work / "public-json-derived-class-parse", "public_derived_class_parse")
-    run_public_json_document(args, work / "public-json-derived-class-rest", "public_derived_class_parse_rest")
-    run_public_json_document(args, work / "public-json-nested-class-decode", "public_nested_class_decode")
-    run_public_json_document(args, work / "public-json-nested-class-parse", "public_nested_class_parse")
-    run_public_json_document(args, work / "public-json-nested-class-rest", "public_nested_class_parse_rest")
-    run_public_json_document(args, work / "public-json-nullable-class-decode", "public_nullable_class_decode")
-    run_public_json_document(args, work / "public-json-nullable-class-parse", "public_nullable_class_parse")
-    run_public_json_document(args, work / "public-json-nullable-class-rest", "public_nullable_class_parse_rest")
     run_public_json_document(args, work / "public-json-nullable-record", "public_nullable_record_decode")
     run_public_json_document(args, work / "public-json-inline-field", "public_inline_json_record")
     run_public_json_document(args, work / "public-json-record-defaults", "public_record_defaults_decode")
@@ -1269,6 +1257,21 @@ def run_json_warm_record_controls(args, work):
                           b"[Uncaught Panic] E0446: try! failed: ParseError.DuplicateField")
     run_json_public_panic(args, work / "public-json-rest-range", "parse_with_rest_range_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange")
+
+
+def run_json_warm_class_controls(args, work):
+    run_public_json_document(args, work / "public-json-generic-class-parse", "public_generic_class_parse")
+    run_public_json_document(args, work / "public-json-generic-class-default", "public_generic_class_default_policy")
+    run_public_json_document(args, work / "public-json-generic-class-multihop", "public_generic_class_multihop")
+    run_public_json_document(args, work / "public-json-derived-class-decode", "public_derived_class_decode")
+    run_public_json_document(args, work / "public-json-derived-class-parse", "public_derived_class_parse")
+    run_public_json_document(args, work / "public-json-derived-class-rest", "public_derived_class_parse_rest")
+    run_public_json_document(args, work / "public-json-nested-class-decode", "public_nested_class_decode")
+    run_public_json_document(args, work / "public-json-nested-class-parse", "public_nested_class_parse")
+    run_public_json_document(args, work / "public-json-nested-class-rest", "public_nested_class_parse_rest")
+    run_public_json_document(args, work / "public-json-nullable-class-decode", "public_nullable_class_decode")
+    run_public_json_document(args, work / "public-json-nullable-class-parse", "public_nullable_class_parse")
+    run_public_json_document(args, work / "public-json-nullable-class-rest", "public_nullable_class_parse_rest")
     run_json_public_panic(args, work / "public-json-derived-class-rest-range", "parse_with_rest_derived_class_range_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange")
     run_json_public_panic(args, work / "public-json-nested-class-rest-range", "parse_with_rest_nested_class_range_reject",
@@ -1333,6 +1336,7 @@ def main():
         "json_public": run_json_warm_controls,
         "json_public_parse": run_json_warm_parse_controls,
         "json_public_records": run_json_warm_record_controls,
+        "json_public_classes": run_json_warm_class_controls,
         "json_public_class_defaults": run_json_warm_class_default_controls,
         "json_public_encode": run_json_warm_encode_controls,
         "json_public_aggregate_encode": run_json_warm_aggregate_encode_controls,

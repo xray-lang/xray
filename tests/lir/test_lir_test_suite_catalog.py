@@ -177,13 +177,15 @@ fn tableReturn() {
 '''
     (work / source).write_bytes(raw)
     vm, generated, vm_report = vm_products(args, work, work, source)
-    assert vm == (0, b"VM tableReturn PASS\noriginal catalog: 1 PASS, 0 SKIP\n", b""), vm
+    assert vm[0] == 0 and not vm[2], vm
+    assert vm[1].splitlines() == [b"VM tableReturn PASS", b"original catalog: 1 PASS, 0 SKIP"], vm
     result = catalog(vm_report, source, raw, (1, 0, 0))
     assert [row["name"] for row in result["entries"]] == ["tableReturn"], result
     executable = native_executable(args, work, generated, "string-map-return")
     native_report = work / "native.json"
     native = invoke(work, "suite-native", [executable, native_report])
-    assert native == (0, b"native tableReturn PASS\noriginal catalog: 1 PASS, 0 SKIP\n", b""), native
+    native_stdout = vm[1].replace(b"VM tableReturn", b"native tableReturn", 1)
+    assert native == (0, native_stdout, b""), native
     assert vm_report.read_bytes() == native_report.read_bytes(), work
 
 

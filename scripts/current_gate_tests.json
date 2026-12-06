@@ -37,6 +37,7 @@
     "test_lir_catalog_json_public",
     "test_lir_catalog_json_public_parse",
     "test_lir_catalog_json_public_records",
+    "test_lir_catalog_json_public_classes",
     "test_lir_catalog_json_public_class_defaults",
     "test_lir_catalog_json_public_encode",
     "test_lir_catalog_json_public_aggregate_encode",

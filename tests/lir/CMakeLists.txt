@@ -291,7 +291,8 @@ foreach(catalog_group IN ITEMS root json_read json_parse json_parse_with_rest js
         json_generic_decode json_generic_collections json_generic_encode json_generic_class_encode
         json_write json_encode json_merge
         json_class json_class_forwarder
-        json_public json_public_parse json_public_records json_public_class_defaults json_public_encode
+        json_public json_public_parse json_public_records json_public_classes json_public_class_defaults
+        json_public_encode
         json_public_aggregate_encode json_public_write)
     add_test(NAME test_lir_catalog_${catalog_group} COMMAND ${XRAY_PYTHON} -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_catalog_root.py"
@@ -307,7 +308,8 @@ foreach(catalog_group IN ITEMS root json_read json_parse json_parse_with_rest js
         set(catalog_timeout 240)
     endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
-            (catalog_group STREQUAL "json_read" OR catalog_group STREQUAL "json_public_records"))
+            (catalog_group STREQUAL "json_read" OR catalog_group STREQUAL "json_public_records" OR
+             catalog_group STREQUAL "json_public_classes"))
         # Each group compiles several large C translation units. On two-slot
         # Linux runners, leave both slots available and budget the full group.
         set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
@@ -317,8 +319,8 @@ foreach(catalog_group IN ITEMS root json_read json_parse json_parse_with_rest js
         # Each class-default native fixture compiles a large generated C source.
         set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
     endif()
-    if(WIN32 AND catalog_group STREQUAL "json_read")
-        # A cold typed array builds a large MSVC translation unit.
+    if(WIN32 AND (catalog_group STREQUAL "json_read" OR catalog_group STREQUAL "json_public_classes"))
+        # Cold typed readers and derived classes build large MSVC translation units.
         set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
     endif()
     set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES
