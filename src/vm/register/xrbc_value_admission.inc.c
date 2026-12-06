@@ -1223,7 +1223,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_PARALLEL_PLAN_MAP: {
         bool map = a.operation == XR_RBC_VALUE_PARALLEL_PLAN_MAP;
         bool reduce = a.operation == XR_RBC_VALUE_PARALLEL_PLAN_REDUCE;
-        if (!owned || a.source || a.other || a.index || a.window || a.count != (reduce ? 7u : 5u) ||
+        if (!owned || a.source || a.other || a.window || a.count != (reduce ? 7u : 5u) ||
+            (reduce ? !rbc_parallel_reduce_type(a.index) : a.index) ||
             a.first > code->argument_count || a.count > code->argument_count - a.first || !code->arguments) return false;
         if (map ? !rbc_value_array(module, code, a.result, true) :
             !rbc_value_scalar(code, function, a.result, XR_RBC_BITS)) return false;
@@ -1235,10 +1236,9 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             if (!rbc_value_scalar(code, function, args[p], XR_RBC_BITS)) return false;
         XrPodScalar result = map ? rbc_parallel_map_result(
             xrt_backing_array_kind_from_value(rbc_value_kind(module, code, a.result))) :
-            reduce ? XR_POD_I64 : XR_POD_UNIT;
+            reduce ? (XrPodScalar)a.index : XR_POD_UNIT;
         return rbc_parallel_signature(module, rbc_value_signature(module, code, args[first_callback]), 2, XR_POD_I64, result) &&
-            (!reduce || rbc_parallel_signature(module, rbc_value_signature(module, code, args[6]), 2,
-                XR_POD_I64, XR_POD_I64));
+            (!reduce || rbc_parallel_signature(module, rbc_value_signature(module, code, args[6]), 2, result, result));
     }
     case XR_RBC_VALUE_PARALLEL_MAP_INTO: case XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO: {
         bool plan = a.operation == XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO;

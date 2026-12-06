@@ -2607,7 +2607,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         if (!plan || plan->kind != XR_XIR_TYPE_NOMINAL || plan->nominal.argument_count != 1 ||
             plan->nominal.arguments[0] != XR_XIR_I64)
             return lower_unsupported(c, "parallel.Plan state type");
-        if (plan_batch == XR_LIR_PARALLEL_PLAN_REDUCE && lower_type(c, f->result) != XR_LIR_I64)
+        if (plan_batch == XR_LIR_PARALLEL_PLAN_REDUCE && !xr_lir_parallel_reduce_type(lower_type(c, f->result)))
             return lower_unsupported(c, "parallel.Plan.reduce accumulator type");
         if (plan_batch == XR_LIR_PARALLEL_PLAN_MAP && !xr_lir_array_holdable(lower_array_element(c, f->result)))
             return lower_unsupported(c, "parallel.Plan.map result element type");

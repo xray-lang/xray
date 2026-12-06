@@ -142,7 +142,7 @@ XR_FUNC XrtManagedStatus xrt_sched_plan_i64(XrtScheduler *scheduler, const XrtPl
 }
 
 typedef struct XrtPlanReduceRun {
-    const XrtPlanI64Reduce *request;
+    const XrtPlanWordReduce *request;
     const XrtPlanI64Run *plan;
     int64_t result;
 } XrtPlanReduceRun;
@@ -168,7 +168,7 @@ static XrtManagedStatus plan_reduce(XrtScheduler *scheduler, XrtPlanI64Run *plan
     return xrt_sched_reduce_word(scheduler, &batch, &run->result, failure);
 }
 
-XR_FUNC XrtManagedStatus xrt_sched_plan_reduce_i64(XrtScheduler *scheduler, const XrtPlanI64Reduce *request,
+XR_FUNC XrtManagedStatus xrt_sched_plan_reduce_word(XrtScheduler *scheduler, const XrtPlanWordReduce *request,
     int64_t *disposition, int64_t *result, XrtExecutionFailure *failure) {
     if (!request || !request->lane || !request->combine || !result || result == disposition)
         return XRT_MANAGED_ARGUMENT;

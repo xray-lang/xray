@@ -1103,11 +1103,11 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         bool into = v->op == XR_LIR_PARALLEL_PLAN_MAP_INTO;
         XrLirType result = map ? XR_LIR_ARRAY : into ? XR_LIR_UNIT : XR_LIR_I64;
         uint32_t callback = reduce ? 5u : 4u;
-        if (v->type != result || (into && v->result) || v->edge_count ||
-            v->operand_count != (reduce ? 7u : into ? 6u : 5u) ||
+        if ((reduce ? !xr_lir_parallel_reduce_type(v->type) : v->type != result) ||
+            (into && v->result) || v->edge_count || v->operand_count != (reduce ? 7u : into ? 6u : 5u) ||
             !lir_parallel_plan_i64(m, f->values[v->operands[0] - 1].type)) goto invalid;
         XrLirType callback_result = map ? xr_lir_internal_array_result(m, f, v) :
-            reduce ? XR_LIR_I64 : XR_LIR_UNIT;
+            reduce ? v->type : XR_LIR_UNIT;
         if (into) {
             const XrLirValueData *output = &f->values[v->operands[callback + 1] - 1];
             if (output->type != XR_LIR_ARRAY_REF) goto invalid;
@@ -1115,10 +1115,11 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         }
         if (((map || into) && !xr_lir_array_holdable(callback_result)) ||
             !lir_parallel_callback(m, f->values[v->operands[callback] - 1].type, 2, XR_LIR_I64, callback_result) ||
-            (reduce && !lir_parallel_callback(m, f->values[v->operands[6] - 1].type, 2, XR_LIR_I64, XR_LIR_I64)) ||
+            (reduce && !lir_parallel_callback(m, f->values[v->operands[6] - 1].type, 2, v->type, v->type)) ||
             !xr_lir_internal_array_instruction(m, f, v)) goto invalid;
-        for (uint32_t p = 1; p < callback; ++p)
+        for (uint32_t p = 1; p < 4; ++p)
             if (f->values[v->operands[p] - 1].type != XR_LIR_I64) goto invalid;
+        if (reduce && f->values[v->operands[4] - 1].type != v->type) goto invalid;
         return XR_LIR_OK;
     }
     if (xr_lir_parallel_op(v->op)) {

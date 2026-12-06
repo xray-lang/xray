@@ -638,7 +638,8 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             .operation=i->op == XR_LIR_PARALLEL_PLAN_REDUCE ?
                 XR_RBC_VALUE_PARALLEL_PLAN_REDUCE : i->op == XR_LIR_PARALLEL_PLAN_MAP ?
                 XR_RBC_VALUE_PARALLEL_PLAN_MAP : XR_RBC_VALUE_PARALLEL_PLAN_RANGE,
-            .result=i->result, .count=i->operand_count
+            .result=i->result, .count=i->operand_count,
+            .index=i->op == XR_LIR_PARALLEL_PLAN_REDUCE ? (uint32_t)lir_pod_scalar(i->type) : 0
         };
         if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
         break;

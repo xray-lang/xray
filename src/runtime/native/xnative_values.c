@@ -1265,49 +1265,7 @@ XRAY_API void xrt_native_parallel_plan_map_scalar(XrtManagedFrame *frame, size_t
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 
-typedef struct XrtNativePlanI64Reduce {
-    int64_t start;
-    int64_t (*body)(uintptr_t, int64_t, int64_t);
-    int64_t (*combine)(uintptr_t, int64_t, int64_t);
-    uintptr_t body_environment, combine_environment;
-} XrtNativePlanI64Reduce;
-
-static int64_t native_plan_reduce_lane(void *context, uint32_t lane, int64_t state, uint64_t begin, uint64_t end) {
-    (void)lane;
-    const XrtNativePlanI64Reduce *reduce = context;
-    int64_t result = reduce->body(reduce->body_environment, state, reduce->start + (int64_t)begin);
-    for (uint64_t i = begin + 1; i < end; ++i) {
-        const int64_t item = reduce->body(reduce->body_environment, state, reduce->start + (int64_t)i);
-        result = reduce->combine(reduce->combine_environment, result, item);
-    }
-    return result;
-}
-
-static int64_t native_plan_reduce_combine(void *context, int64_t left, int64_t right) {
-    const XrtNativePlanI64Reduce *reduce = context;
-    return reduce->combine(reduce->combine_environment, left, right);
-}
-
-XRAY_API int64_t xrt_native_parallel_plan_reduce_i64(const XrtNativeClassField *lifecycle,
-    uint32_t lanes_field, uint32_t empty_field, int64_t start, int64_t count, int64_t workers, int64_t initial,
-    int64_t (*body)(uintptr_t, int64_t, int64_t), uintptr_t body_environment,
-    int64_t (*combine)(uintptr_t, int64_t, int64_t), uintptr_t combine_environment, uint32_t source) {
-    if (!body || !combine || count < 0 || (count && start > INT64_MAX - (count - 1)))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    const XrtClassFieldAccess field = native_class_field(lifecycle, source);
-    XrtNativePlanI64Reduce native = {start, body, combine, body_environment, combine_environment};
-    const XrtPlanI64Reduce request = {
-        .dispatch={.instance=field.instance, .plan=field.plan, .lifecycle_field=lifecycle->field,
-            .lanes_field=lanes_field, .empty_field=empty_field, .count=count, .workers=workers},
-        .initial=initial, .lane=native_plan_reduce_lane, .combine=native_plan_reduce_combine, .context=&native};
-    XrtExecutionFailure failure = {0};
-    int64_t disposition = 0, result = 0;
-    XrtManagedStatus status = xrt_sched_plan_reduce_i64(xrt_execution_tasks(), &request, &disposition, &result, &failure);
-    if (failure.kind) xrt_execution_rethrow_take(&failure);
-    if (status == XRT_MANAGED_OK && disposition) status = XRT_MANAGED_ARGUMENT;
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    return result;
-}
+#include "xnative_scalar_reduce.inc.c"
 
 XRAY_API void xrt_native_parallel_plan_map_into_scalar(const XrtPlace *binding, XrtManagedFrame *frame,
     size_t temporary, XrtBackingArrayKind kind, const XrtNativeClassField *lifecycle, uint32_t lanes_field,

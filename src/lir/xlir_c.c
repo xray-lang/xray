@@ -2080,9 +2080,9 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         } else if (plan || reduce) {
             c_text(c, "    ");
             c_value(c, v->result);
-            if (reduce) c_format(c, " = xrt_native_parallel_reduce_%s(", c_array_member(v->type));
-            else c_text(c, plan_reduce ? " = xrt_native_parallel_plan_reduce_i64(" :
-                " = xrt_native_parallel_plan_i64(");
+            if (reduce || plan_reduce)
+                c_format(c, " = xrt_native_parallel_%sreduce_%s(", plan_reduce ? "plan_" : "", c_array_member(v->type));
+            else c_text(c, " = xrt_native_parallel_plan_i64(");
         } else c_text(c, "    xrt_native_parallel_range(");
         if (plan) {
             uint32_t receiver = v->operands[0];

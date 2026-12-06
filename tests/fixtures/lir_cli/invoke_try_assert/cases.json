@@ -20,6 +20,7 @@
   "parallel_reduce_scalars": {"exit": 0, "stdout": "1\n9223372036854907136\n192.75\n19.25\n2\n-63.5\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}},
   "parallel_plan_capture": {"source_error": ":6:5: error: parallel callback captures must be immutable and Sendable"},
   "parallel_plan_reduce_effectful": {"source_error": ":5:7: error: parallel.reduce combine requires a side-effect-free scalar function"},
+  "parallel_plan_reduce_float_effectful": {"source_error": ":9:1: error: parallel.reduce combine requires a side-effect-free scalar function"},
   "direct_throw_scalar_payload": {"exit": 0, "stdout": "37\n", "stderr": ""},
   "record_result": {"exit": 0, "stdout": "9\n9\ntrue\ntrue\n10\n10\n", "stderr": ""},
   "closed_send": {"exit": 1, "stdout": "send-cleanup\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
@@ -126,6 +127,17 @@
     "stdout": "534545\n2\n11\n-37\nnegative workers\n47\nclosed\n",
     "stderr": "",
     "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_plan_reduce_scalars": {
+    "exit": 0,
+    "stdout": "129\n239\n9223372036854906752\n9223372036854775808\n62.25\n-19.25\n2\n-63.625\nclosed\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"},
+    "c_count": {
+      "xrt_native_parallel_plan_reduce_u8(": 1,
+      "xrt_native_parallel_plan_reduce_u64(": 1,
+      "xrt_native_parallel_plan_reduce_f64(": 1
+    }
   },
   "parallel_plan_reduce_merge_panic": {
     "exit": 1,

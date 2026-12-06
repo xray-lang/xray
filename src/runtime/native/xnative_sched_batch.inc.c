@@ -185,69 +185,6 @@ XR_FUNC XrtManagedStatus xrt_sched_reduce_word(XrtScheduler *scheduler, const Xr
     return XRT_MANAGED_OK;
 }
 
-static int64_t native_reduce_words(int64_t start, int64_t count,
-    const XrtBatchWordReduce *request, uint32_t source) {
-    if (count < 0 || (count && start > INT64_MAX - (count - 1)))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    XrtExecutionFailure failure = {0};
-    int64_t result = 0;
-    XrtManagedStatus status = xrt_sched_reduce_word(xrt_execution_tasks(), request, &result, &failure);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    if (failure.kind) xrt_execution_rethrow_take(&failure);
-    return result;
-}
-
-/* Each entry calls the exact native callback signatures. A lane accumulates in
- * its scalar type and crosses the word boundary once, when retiring its partial. */
-#define XRT_DEFINE_SCALAR_REDUCE(tag, scalar) \
-typedef struct XrtNativeReduce_##tag { \
-    int64_t start; \
-    scalar (*body)(uintptr_t, int64_t); \
-    scalar (*combine)(uintptr_t, scalar, scalar); \
-    uintptr_t body_environment, combine_environment; \
-} XrtNativeReduce_##tag; \
-static int64_t native_reduce_lane_##tag(void *context, uint32_t lane, uint64_t begin, uint64_t end) { \
-    (void)lane; \
-    const XrtNativeReduce_##tag *reduce = context; \
-    scalar result = reduce->body(reduce->body_environment, reduce->start + (int64_t)begin); \
-    for (uint64_t index = begin + 1; index < end; ++index) { \
-        const scalar item = reduce->body(reduce->body_environment, reduce->start + (int64_t)index); \
-        result = reduce->combine(reduce->combine_environment, result, item); \
-    } \
-    int64_t word = 0; \
-    memcpy(&word, &result, sizeof(result)); \
-    return word; \
-} \
-static int64_t native_reduce_combine_##tag(void *context, int64_t left, int64_t right) { \
-    const XrtNativeReduce_##tag *reduce = context; \
-    scalar lhs, rhs; \
-    memcpy(&lhs, &left, sizeof(lhs)); \
-    memcpy(&rhs, &right, sizeof(rhs)); \
-    const scalar result = reduce->combine(reduce->combine_environment, lhs, rhs); \
-    int64_t word = 0; \
-    memcpy(&word, &result, sizeof(result)); \
-    return word; \
-} \
-XRAY_API scalar xrt_native_parallel_reduce_##tag(int64_t start, int64_t count, int64_t workers, \
-    scalar initial, scalar (*body)(uintptr_t, int64_t), uintptr_t body_environment, \
-    scalar (*combine)(uintptr_t, scalar, scalar), uintptr_t combine_environment, uint32_t source) { \
-    if (!body || !combine) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source); \
-    XrtNativeReduce_##tag native = {start, body, combine, body_environment, combine_environment}; \
-    int64_t initial_word = 0; \
-    memcpy(&initial_word, &initial, sizeof(initial)); \
-    const XrtBatchWordReduce request = {.count=(uint64_t)count, .grain=128, .requested=workers, \
-        .initial=initial_word, .lane=native_reduce_lane_##tag, .combine=native_reduce_combine_##tag, .context=&native}; \
-    int64_t result_word = native_reduce_words(start, count, &request, source); \
-    scalar result; \
-    memcpy(&result, &result_word, sizeof(result)); \
-    return result; \
-}
-XRT_DEFINE_SCALAR_REDUCE(i64, int64_t)
-XRT_DEFINE_SCALAR_REDUCE(u8, uint8_t)
-XRT_DEFINE_SCALAR_REDUCE(u64, uint64_t)
-XRT_DEFINE_SCALAR_REDUCE(f64, double)
-#undef XRT_DEFINE_SCALAR_REDUCE
-
 typedef struct XrtParallelRange {
     int64_t start;
     void (*body)(uintptr_t, int64_t);

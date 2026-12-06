@@ -1967,9 +1967,9 @@ static int64_t rbc_parallel_plan_reduce_lane(void *context, uint32_t lane,
 }
 
 static XrtManagedStatus rbc_parallel_plan_reduce(const XrRbcModule *module, XrRbcStack *stack,
-    RbcValueActivation *activation, const uint32_t *args, uint32_t result, uint32_t source) {
+    RbcValueActivation *activation, const uint32_t *args, uint32_t result, XrPodScalar scalar, uint32_t source) {
     int64_t start;
-    XrtPlanI64Reduce request = {0};
+    XrtPlanWordReduce request = {0};
     XrtManagedStatus status = rbc_parallel_plan_receive(module, stack, activation, args, &start, &request.dispatch);
     if (status != XRT_MANAGED_OK) return status;
     XrRbcRegister *initial = rbc_value_register(stack, activation, args[4]);
@@ -1979,14 +1979,14 @@ static XrtManagedStatus rbc_parallel_plan_reduce(const XrRbcModule *module, XrRb
 
     RbcParallelReduce reduce = {.body_arity=2};
     if (request.dispatch.count)
-        status = rbc_parallel_reduce_receive(module, stack, activation, args + 5, XR_POD_I64, start, source, &reduce);
+        status = rbc_parallel_reduce_receive(module, stack, activation, args + 5, scalar, start, source, &reduce);
     request.lane = rbc_parallel_plan_reduce_lane;
     request.combine = rbc_parallel_combine;
     request.context = &reduce;
     int64_t disposition, reduced;
     XrtExecutionFailure failure = {0};
     if (status == XRT_MANAGED_OK)
-        status = xrt_sched_plan_reduce_i64(xrt_execution_tasks(), &request, &disposition, &reduced, &failure);
+        status = xrt_sched_plan_reduce_word(xrt_execution_tasks(), &request, &disposition, &reduced, &failure);
     rbc_parallel_reduce_drop(&reduce);
     if (failure.kind) xrt_execution_rethrow_take(&failure);
     if (status != XRT_MANAGED_OK) return status;
