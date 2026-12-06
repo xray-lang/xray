@@ -245,13 +245,12 @@ static bool source_json_parse_nested_rows(SourceContext *ctx, AstNode *node, Sou
     SourceValue indexed_arguments[] = {reader->bytes, reader->index, input};
     SourceValue *arguments = reader->indexed ? indexed_arguments : &input;
     uint32_t argument_count = reader->indexed ? 3u : 1u;
-    if (element == XR_XIR_I64 || (!reader->indexed && element == XR_XIR_F64)) {
+    if (element == reader->leaf) {
         uint32_t scalar_reader = reader->integers;
         if (!reader->indexed) {
             XrXirStatus status = xir_json_codec_select_reader(&ctx->types, &ctx->json_parse, type, &scalar_reader);
             if (status != XR_XIR_OK)
-                return source_fail(ctx, node, status, element == XR_XIR_F64 ?
-                    "JSON nested array lost its Float Array reader" : "JSON nested array lost its Integer Array reader");
+                return source_fail(ctx, node, status, "JSON nested array lost its scalar Array reader");
         }
         return source_json_record_call(ctx, node, scalar_reader, arguments, argument_count, value, NULL);
     }
@@ -288,7 +287,8 @@ static bool source_json_parse_nested_array(SourceContext *ctx, AstNode *node, co
     if (!source_array_element_type(ctx, XR_XIR_STRING, &strings) || !source_native_array_declaration(ctx)) return false;
     const SourceName *scanner = source_json_record_array_scanner(ctx, node, strings);
     if (!scanner) return false;
-    const SourceJsonNestedArrayReader reader = {.scanner=scanner->index};
+    XrXirType leaf = xir_json_direct_matrix_leaf(&ctx->types, call->result);
+    const SourceJsonNestedArrayReader reader = {.scanner=scanner->index,.leaf=leaf ? leaf : XR_XIR_I64};
     return source_json_parse_nested_rows(ctx, node, call->values[0], call->result, &reader,
         call->signature, 128, value);
 }
