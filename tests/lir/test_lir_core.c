@@ -99,6 +99,26 @@ static void invoke_rejects_forged_error(void) {
  * retire the operand before the callee returns. */
 /* SUM_NEW moves its owner operands into the payload; SUM_GET lends a field
  * that stays in its block while the sum is still owned. */
+static void scalar_union_invoke_shape(void) {
+    XrLirModule *module = NULL;
+    OK(xr_lir_module_create(NULL, &module));
+    const XrLirRecordField owned[] = {{.type=XR_LIR_I64}, {.type=XR_LIR_STRING}};
+    const XrLirRecordField scalar[] = {{.type=XR_LIR_I1}, {.type=XR_LIR_I64}};
+    const XrLirRecordField duplicate[] = {{.type=XR_LIR_STRING}, {.type=XR_LIR_STRING}};
+    const XrLirSumVariant pair[] = {{.field_count=1}, {.field_begin=1, .field_count=1}};
+    const XrLirSumVariant empty_arm[] = {{.field_count=1}, {.field_begin=1}};
+    XrLirType owned_union = 0, scalar_union = 0, repeated = 0, missing = 0;
+    OK(xr_lir_sum_type(module, owned, 2, pair, 2, &owned_union));
+    OK(xr_lir_sum_type(module, scalar, 2, pair, 2, &scalar_union));
+    OK(xr_lir_sum_type(module, duplicate, 2, pair, 2, &repeated));
+    OK(xr_lir_sum_type(module, owned, 1, empty_arm, 2, &missing));
+    CHECK(xr_lir_invoke_scalar_union(module, owned_union) && xr_lir_invoke_edge_owner_type(module, owned_union));
+    CHECK(xr_lir_invoke_scalar_union(module, scalar_union) && !xr_lir_invoke_edge_owner_type(module, scalar_union));
+    CHECK(!xr_lir_invoke_scalar_union(module, repeated) && !xr_lir_invoke_edge_owner_type(module, repeated));
+    CHECK(!xr_lir_invoke_scalar_union(module, missing) && !xr_lir_invoke_edge_owner_type(module, missing));
+    xr_lir_module_destroy(module);
+}
+
 static void sum_payload_ownership(void) {
     enum { VALID, OPERAND_AFTER_MOVE, BORROW_AFTER_DROP, BORROW_RELEASED, BORROW_ON_EDGE, MOVE_TWICE, MODES };
     static const char *const expected[MODES] = {NULL, "Managed use follows release or precedes ownership",
@@ -2711,6 +2731,7 @@ int main(void) {
     invoke_rejects_forged_error();
     invoke_must_forward_its_received_error();
     invoke_forwards_local_owner_operands();
+    scalar_union_invoke_shape();
     sum_payload_ownership();
     sum_field_take();
     discarded_managed_error_is_released_once();

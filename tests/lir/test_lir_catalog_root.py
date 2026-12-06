@@ -1072,6 +1072,7 @@ def run_json_generic_encode_controls(args, work):
     run_public_json_document(args, work / "warm-scalar-arrays", "public_generic_array_encode")
     run_public_json_document(args, work / "warm-scalar-maps", "public_generic_scalar_map_encode")
     run_public_json_document(args, work / "warm-rune-tuples", "public_generic_rune_tuple_encode")
+    run_public_json_document(args, work / "warm-scalar-unions", "public_generic_scalar_union_encode")
     run_public_json_document(args, work / "warm-array-value", "public_generic_array_value")
     value_only = work / "value-only.xr"
     value_only.write_bytes(
@@ -1121,11 +1122,24 @@ def run_json_generic_encode_controls(args, work):
     run_cold_pair(args, work / "cold-rune-tuples", "cold-generic-encode", root, packet, digest, consumer,
                   fixture.with_suffix(".out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
+    consumer.rename(work / fixture.name)
+    fixture = fixtures / "public_generic_scalar_union_encode.xr"
+    consumer = root / "json" / fixture.name
+    shutil.copyfile(fixture, consumer)
+    run_cold_pair(args, work / "cold-scalar-unions", "cold-generic-encode", root, packet, digest, consumer,
+                  fixture.with_suffix(".out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer}, root)
 
     shutil.copyfile(fixtures / provider.name, work / provider.name)
-    for shape, value in (("map", b"values"), ("tuple-field", b"('x', values)")):
+    unsupported = {
+        "map": b"print(box(values))\n",
+        "tuple-field": b"print(box(('x', values)))\n",
+        "union-arm": (b"fn attempt(value: string | Map<string, bool>) { print(box(value)) }\n"
+                      b"attempt(values)\n"),
+    }
+    for shape, use in unsupported.items():
         source = (b'import {box} from "./public_generic_encode_provider"\n'
-                  b'const values: Map<string, bool> = {"key": true}\nprint(box(' + value + b'))\n')
+                  b'const values: Map<string, bool> = {"key": true}\n' + use)
         name = f"unsupported-{shape}"
         warm_source = work / f"{name}.xr"
         warm_source.write_bytes(source)
@@ -1146,6 +1160,9 @@ def run_json_generic_encode_controls(args, work):
         "shadow": (b"fn invalid<T: JSON.Encodable>(value: T) -> JSON.Value {\n"
                    b"    const JSON = 0; return JSON.value<T>(value)\n"
                    b"}\nprint(invalid(21))\n", b"integer member has no admitted value-operation contract"),
+        "union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
+                              b'print(decoded<string | i64>("typed"))\n',
+                              b"type argument does not prove the declared constraint"),
     }
     for name, (source, message) in sources.items():
         denied = consumer.parent / f"{name}.xr"

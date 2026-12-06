@@ -1749,7 +1749,9 @@ static bool lower_scope_timer(const LowerFunction *, uint32_t frontier);
 /* Managed operands admitted to checked calls borrow their caller owner,
  * which the selected edges move or retire. */
 static bool lower_invoke_owner_parameter(const Lower *c, XrXirType type) {
-    return type == XR_XIR_STRING || xr_lir_invoke_edge_owner_type(c->module, lower_type(c, type));
+    XrLirType carrier = lower_type(c, type);
+    if (xr_lir_invoke_scalar_union(c->module, carrier) && !xir_json_encoding_union(c->source->types, type)) return false;
+    return type == XR_XIR_STRING || xr_lir_invoke_edge_owner_type(c->module, carrier);
 }
 
 static const XrXirTypeNode *lower_invoke_callable(const Lower *c, const XrXirFunction *f,
@@ -1810,11 +1812,17 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         XrXirType type = indirect ? signature->parameters[a].type : callee->parameters[a];
         if (indirect && (signature->parameters[a].mode != XR_PARAM_READ ||
             xr_xir_operand_type(f, f->operands[call->args[0] + a]) != type)) return false;
-        if (lir_pod_scalar(lower_type(c,type)) < XR_POD_SCALAR_COUNT) continue;
+        XrLirType carrier = lower_type(c, type);
+        if (lir_pod_scalar(carrier) < XR_POD_SCALAR_COUNT) continue;
         /* Rune already has exact scalar call transport on both backends.
          * It is distinct from every scalar in the module POD catalog. */
         if (!indirect && type == XR_XIR_RUNE &&
             xr_xir_operand_type(f, f->operands[call->args[0] + a]) == type) continue;
+        if (!indirect && xr_lir_invoke_scalar_union(c->module, carrier) && !xr_lir_boxed_type(c->module, carrier) &&
+            xir_json_encoding_union(c->source->types, type) &&
+            xr_xir_operand_type(f, f->operands[call->args[0] + a]) == type &&
+            xr_xir_declared_parameter_mode(c->source->types, type, callee->consume_parameters,
+                callee->consume_parameter_count, a) == XR_PARAM_READ) continue;
         if (lower_invoke_owner_parameter(c, type)) {
             uint32_t argument = f->operands[call->args[0] + a];
             const XrXirTypes *types = c->source->types;
@@ -2146,7 +2154,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (xr_xir_json_scalar_array_element(c->source->types, input) != XR_XIR_UNIT ||
             xr_xir_json_scalar_map_element(c->source->types, input) != XR_XIR_UNIT ||
             xir_json_nominal_record(c->source->types, input) || xr_xir_type_is_nullable(c->source->types, input) ||
-            xr_xir_tuple_signature(c->source->types, input) || xir_json_class_union(c->source->types, input))
+            xr_xir_tuple_signature(c->source->types, input) || xir_json_encoding_union(c->source->types, input))
             return lower_admit_json_encoder(c, input, XIR_JSON_ENCODING_DEPTH);
     }
     if (op->op == XR_XIR_GENERATOR_NEW || op->op == XR_XIR_GENERATOR_YIELD || lower_iterator_pull(op->op) ||
@@ -3628,56 +3636,65 @@ static bool lower_payloadless_enum_equality(const LowerFunction *f, const XrXirI
 #include "xlir_lower_nullable_equality.inc.c"
 #include "xlir_lower_json_scalar_array.inc.c"
 
-static bool lower_class_union_test(LowerFunction *f, uint32_t block, XrLirType target,
+static bool lower_data_union_test(LowerFunction *f, uint32_t block, XrXirType type, XrXirType member,
     XrLirValue input, XrLirValue *output) {
-    const XrLirInstruction test = {.op=XR_LIR_CLASS_IS, .type=XR_LIR_I1, .bits=target,
-        .operands=&input, .operand_count=1, .source=lower_source(f->owner)};
-    return lower_build(f->owner, xr_lir_emit_value(f->owner->module, f->blocks[block], &test, output));
+    Lower *c = f->owner;
+    if (!lower_type(c, type)) return lower_unsupported(c, "data-union test has no physical carrier");
+    XrLirSource source = lower_source(c);
+    if (xr_xir_data_union_all_classes(c->source->types, type)) {
+        const XrLirInstruction test = {.op=XR_LIR_CLASS_IS, .type=XR_LIR_I1, .bits=lower_type(c, member),
+            .operands=&input, .operand_count=1, .source=source};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &test, output));
+    }
+    uint32_t variant = 0;
+    if (!xr_xir_data_union_member_index(c->source->types, type, member, &variant))
+        return lower_unsupported(c, "data-union test target is not a member");
+    XrLirValue args[2] = {{0}};
+    const XrLirInstruction ordinal = {.op=XR_LIR_CONST, .type=XR_LIR_I64, .bits=variant, .source=source};
+    const XrLirInstruction test = {.op=XR_LIR_ICMP, .type=XR_LIR_I1, .predicate=XR_LIR_EQ,
+        .operands=args, .operand_count=2, .source=source};
+    return lower_enum_tag(f, block, input, &args[0]) &&
+        lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &ordinal, &args[1])) &&
+        lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &test, output));
 }
-
-static bool lower_class_union_project(LowerFunction *f, uint32_t block, XrLirType target,
-    XrLirValue input, XrLirValue *output) {
-    const XrLirInstruction project = {.op=XR_LIR_CLASS_ADOPT, .type=target,
-        .operands=&input, .operand_count=1, .source=lower_source(f->owner)};
-    return lower_build(f->owner, xr_lir_emit_value(f->owner->module, f->blocks[block], &project, output));
-}
-
-#include "xlir_lower_json_record.inc.c"
-#include "xlir_lower_json_scalar_map.inc.c"
-#include "xlir_lower_json_nullable.inc.c"
 
 /* Read the member a proven `is T` selected. A Class-only union is one handle
  * whose runtime class is already the member, so the read is a retaining retag.
  * A synthesized enum keeps the member in its variant's single field: the field
  * is borrowed for this block, and a managed member takes its own owner because
  * the Checked value can outlive the block and the union. */
-static bool lower_data_union_get(LowerFunction *f, uint32_t b, const XrXirInstruction *op, uint32_t result) {
+static bool lower_data_union_project(LowerFunction *f, uint32_t b, XrXirType union_type,
+    XrXirType member_type, XrLirValue input, XrLirValue *output) {
     Lower *c = f->owner;
-    XrXirType union_type = xr_xir_operand_type(f->source, op->args[0]);
-    XrLirValue input = {0};
-    if (!lower_receive_type(c, union_type) || !lower_receive_type(c, op->type)) return false;
-    XrLirType carrier = lower_type(c, union_type), member = lower_type(c, op->type);
+    XrLirType carrier = lower_type(c, union_type), member = lower_type(c, member_type);
     if (!carrier || !member) return lower_unsupported(c, "data-union read has no physical carrier");
-    if (!lower_value(f, op->args[0], &input)) return false;
-    if (xr_xir_data_union_all_classes(c->source->types, union_type))
-        return lower_class_union_project(f, b, member, input, &f->values[result]);
+    if (xr_xir_data_union_all_classes(c->source->types, union_type)) {
+        const XrLirInstruction project = {.op=XR_LIR_CLASS_ADOPT, .type=member,
+            .operands=&input, .operand_count=1, .source=lower_source(c)};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &project, output));
+    }
     uint32_t variant = 0;
     const XrLirRecordField *fields = NULL; uint32_t field_count = 0;
     const XrLirSumVariant *variants = NULL; uint32_t variant_count = 0;
-    if (!xr_xir_data_union_member_index(c->source->types, union_type, op->type, &variant) ||
+    if (!xr_xir_data_union_member_index(c->source->types, union_type, member_type, &variant) ||
         !xr_lir_sum_variants(c->module, carrier, &fields, &field_count, &variants, &variant_count) ||
         variant >= variant_count || variants[variant].field_count != 1)
         return lower_unsupported(c, "data-union read has no single-field member variant");
     uint32_t at = variants[variant].field_begin;
-    XR_DCHECK(at < field_count, "a member variant field lies inside the sum field table");
+    if (at >= field_count || fields[at].type != member)
+        return lower_unsupported(c, "data-union member differs from its physical carrier");
     XrLirInstruction get = {.op=XR_LIR_SUM_GET, .type=fields[at].type, .bits=at,
         .operands=&input, .operand_count=1, .source=lower_source(c)};
     if (!lower_managed_type(c, fields[at].type))
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &get, &f->values[result]));
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &get, output));
     XrLirValue borrowed = {0};
     return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &get, &borrowed)) &&
-        lower_managed_copy(f, b, borrowed, &f->values[result]);
+        lower_managed_copy(f, b, borrowed, output);
 }
+
+#include "xlir_lower_json_record.inc.c"
+#include "xlir_lower_json_scalar_map.inc.c"
+#include "xlir_lower_json_nullable.inc.c"
 static XrLirOp lower_atomic_op(XrXirOp op) {
     switch (op) {
     case XR_XIR_ATOMIC_NEW: return XR_LIR_ATOMIC_NEW;
@@ -3834,7 +3851,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrXirJsonArm entry = lower_json_scalar_map_arm(c, type);
         if (entry != XR_XIR_JSON_ARM_COUNT)
             return lower_emit_json_scalar_map(f, b, entry, payload, &f->values[result]);
-        if (xr_xir_type_is_nullable(c->source->types, type) || xir_json_class_union(c->source->types, type))
+        if (xr_xir_type_is_nullable(c->source->types, type) || xir_json_encoding_union(c->source->types, type))
             return lower_emit_json_branch_encoder(f, b, type, payload, &f->values[result]);
         if (xir_json_nominal_record(c->source->types, type))
             return lower_emit_json_record(f, b, type, payload, XIR_JSON_ENCODING_DEPTH, &f->values[result]);
@@ -3951,28 +3968,16 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrXirType union_type = xr_xir_operand_type(f->source, op->args[0]);
         XrXirType target = (XrXirType)op->immediate;
         XrLirValue input = {0};
-        if (!lower_receive_type(c, union_type)) return false;
-        if (!lower_value(f, op->args[0], &input)) return false;
-        XrLirType carrier = lower_type(c, union_type);
-        if (!carrier) return lower_unsupported(c, "data-union test has no physical carrier");
-        if (xr_xir_data_union_all_classes(c->source->types, union_type))
-            return lower_class_union_test(f, b, lower_type(c, target), input, &f->values[result]);
-        uint32_t variant = 0;
-        if (!xr_xir_data_union_member_index(c->source->types, union_type, target, &variant))
-            return lower_unsupported(c, "data-union test target is not a member");
-        XrLirValue tag = {0};
-        XrLirInstruction read = {.op=XR_LIR_SUM_TAG, .type=XR_LIR_I64,
-            .operands=&input, .operand_count=1, .source=lower_source(c)};
-        if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &read, &tag))) return false;
-        XrLirValue args[2] = {tag, {0}};
-        XrLirInstruction ordinal = {.op=XR_LIR_CONST, .type=XR_LIR_I64,
-            .bits=(uint64_t)variant, .source=lower_source(c)};
-        if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &ordinal, &args[1]))) return false;
-        XrLirInstruction test = {.op=XR_LIR_ICMP, .type=XR_LIR_I1, .predicate=XR_LIR_EQ,
-            .operands=args, .operand_count=2, .source=lower_source(c)};
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &test, &f->values[result]));
+        return lower_receive_type(c, union_type) && lower_value(f, op->args[0], &input) &&
+            lower_data_union_test(f, b, union_type, target, input, &f->values[result]);
     }
-    if (op->op == XR_XIR_DATA_UNION_GET) return lower_data_union_get(f, b, op, result);
+    if (op->op == XR_XIR_DATA_UNION_GET) {
+        XrXirType union_type = xr_xir_operand_type(f->source, op->args[0]);
+        XrLirValue input = {0};
+        return lower_receive_type(c, union_type) && lower_receive_type(c, op->type) &&
+            lower_value(f, op->args[0], &input) &&
+            lower_data_union_project(f, b, union_type, op->type, input, &f->values[result]);
+    }
     bool class_new = op->op == XR_XIR_CLASS_NEW;
     bool class_field = op->op == XR_XIR_CLASS_GET;
     bool aggregate_new = class_new || op->op == XR_XIR_STRUCT_NEW || op->op == XR_XIR_TUPLE_NEW;

@@ -61,10 +61,16 @@ static inline XrXirJsonArm xr_xir_json_inject_arm(const XrXirTypes *types,XrXirT
 enum { XIR_JSON_ENCODING_DEPTH = 128, XIR_JSON_RECORD_FIELD_LIMIT = 32768,
     XIR_JSON_UNION_MEMBER_LIMIT = UINT16_MAX / 2 };
 
-static inline const XrXirTypeNode *xir_json_class_union(const XrXirTypes *types, XrXirType type) {
+static inline const XrXirTypeNode *xir_json_encoding_union(const XrXirTypes *types, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(types, type);
-    return node && node->kind == XR_XIR_TYPE_DATA_UNION && node->parameter_count <= XIR_JSON_UNION_MEMBER_LIMIT &&
-        xr_xir_data_union_all_classes(types, type) ? node : NULL;
+    if (!node || node->kind != XR_XIR_TYPE_DATA_UNION || node->parameter_count > XIR_JSON_UNION_MEMBER_LIMIT ||
+        !xr_xir_data_union_shape(types, type)) return NULL;
+    bool classes = xr_xir_type_is_class(types, node->parameters[0].type);
+    for (uint32_t i = 0; i < node->parameter_count; ++i) {
+        XrXirType member = node->parameters[i].type;
+        if (classes ? !xr_xir_type_is_class(types, member) : !xr_xir_json_implicit_scalar(member)) return NULL;
+    }
+    return node;
 }
 
 typedef enum XirJsonFieldAccess {

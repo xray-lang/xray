@@ -49,7 +49,7 @@ static XrXirStatus json_encoding_closed_type(JsonEncodingCheck *check, XrXirType
         return status == XR_XIR_OK ? json_encoding_closed_type(check, payload, depth - 1) : status;
     }
     const XrXirTypeNode *tuple = xr_xir_tuple_signature(check->types, type);
-    const XrXirTypeNode *members = tuple ? tuple : xir_json_class_union(check->types, type);
+    const XrXirTypeNode *members = tuple ? tuple : xir_json_encoding_union(check->types, type);
     if (members) {
         if (members->parameter_span || !members->parameters || !members->parameter_count) return XR_XIR_UNSUPPORTED;
         if (members->parameter_count >= check->remaining) return XR_XIR_BUDGET;

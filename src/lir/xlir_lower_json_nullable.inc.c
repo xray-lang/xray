@@ -19,7 +19,7 @@ static bool lower_emit_json_branch_encoder(LowerFunction *f, uint32_t block, XrX
 
 static bool lower_declare_json_branch_encoder(Lower *c, XrXirType type, XrLirFunction *function) {
     char name[48];
-    const char *shape = xr_xir_type_is_nullable(c->source->types, type) ? "nullable" : "class_union";
+    const char *shape = xr_xir_type_is_nullable(c->source->types, type) ? "nullable" : "union";
     int length = snprintf(name, sizeof(name), "xrt_json_encode_%s_%u", shape, (unsigned)type);
     if (length <= 0 || (size_t)length >= sizeof(name))
         return lower_unsupported(c, "JSON branch encoder identity");
@@ -60,25 +60,24 @@ static bool lower_json_nullable_body(Lower *c, XrLirFunction function, XrXirType
         lower_build(c, xr_lir_set_terminator(c->module, absent, &null_return));
 }
 
-/* Class-only unions already use the ordinary Class handle ABI. The same
- * nominal test and retaining projection as Source visit one selected schema. */
-static bool lower_json_class_union_body(Lower *c, XrLirFunction function, const XrXirTypeNode *classes) {
+/* Use the same discriminant and retaining projection as an ordinary Source
+ * union conversion. Each branch owns only the payload it actually selected. */
+static bool lower_json_union_body(Lower *c, XrLirFunction function, XrXirType type, const XrXirTypeNode *members) {
     XrLirBlock dispatch = {0};
     XrLirValue input = {0};
     if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
         !lower_build(c, xr_lir_function_parameter(c->module, function, 0, &input)) ||
         !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &dispatch)) ||
         !lower_build(c, xr_lir_set_entry(c->module, function, dispatch))) return false;
-    for (uint32_t i = 0; i < classes->parameter_count; ++i) {
-        XrXirType member = classes->parameters[i].type;
-        XrLirType carrier = lower_type(c, member);
+    for (uint32_t i = 0; i < members->parameter_count; ++i) {
+        XrXirType member = members->parameters[i].type;
         XrLirBlock selected = dispatch, next = {0};
         LowerFunction body = {.owner=c, .function=function, .blocks=&dispatch};
-        if (i + 1 < classes->parameter_count) {
+        if (i + 1 < members->parameter_count) {
             XrLirValue test = {0};
             if (!lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &selected)) ||
                 !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &next)) ||
-                !lower_class_union_test(&body, 0, carrier, input, &test)) return false;
+                !lower_data_union_test(&body, 0, type, member, input, &test)) return false;
             const XrLirInstruction choose = {.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT,
                 .operands=&test, .operand_count=1, .edge_count=2, .edges={{.target=selected}, {.target=next}}};
             if (!lower_build(c, xr_lir_set_terminator(c->module, dispatch, &choose))) return false;
@@ -86,7 +85,7 @@ static bool lower_json_class_union_body(Lower *c, XrLirFunction function, const 
         XrLirValue payload = {0}, result = {0};
         const XrLirInstruction returned = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&result, .operand_count=1};
         body.blocks = &selected;
-        if (!lower_class_union_project(&body, 0, carrier, input, &payload) ||
+        if (!lower_data_union_project(&body, 0, type, member, input, &payload) ||
             !lower_emit_json_owned(&body, 0, member, payload, XIR_JSON_ENCODING_DEPTH, &result) ||
             !lower_build(c, xr_lir_set_terminator(c->module, selected, &returned))) return false;
         dispatch = next;
@@ -107,8 +106,8 @@ static bool lower_define_json_branch_encoders(Lower *c) {
         if (c->json_branch_encoders[t].required) {
             XrXirType type = (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + t);
             XrLirFunction function = c->json_branch_encoders[t].function;
-            const XrXirTypeNode *classes = xir_json_class_union(types, type);
-            if (classes) good = lower_json_class_union_body(c, function, classes);
+            const XrXirTypeNode *members = xir_json_encoding_union(types, type);
+            if (members) good = lower_json_union_body(c, function, type, members);
             else good = lower_json_nullable_body(c, function, xr_xir_nullable_element(types, type));
         }
     c->function = previous_function;

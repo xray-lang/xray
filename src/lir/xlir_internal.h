@@ -413,11 +413,45 @@ static inline bool xr_lir_invoke_landing_cell(const XrLirModule *m, const XrLirV
     return value->type == XR_LIR_MAP_JSON_CELL ||
         (value->type == XR_LIR_ARRAY_CELL && xr_lir_json_scalar_type(m, value->array_element));
 }
+
+/* A tagged scalar union has one distinct exact payload per ordinal. This is
+ * both the scalar and owned String ABI case; arbitrary sums are separate. */
+static inline bool xr_lir_invoke_scalar_union(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    if (!row || row->shape.kind != XR_LIR_TYPE_SUM || row->record.name || row->record.name_length ||
+        row->record.flags || !row->fields || !row->variants || row->variant_count != row->shape.count ||
+        row->variant_count < 2 || row->variant_count > 4) return false;
+    const XrLirRecordField *fields = NULL;
+    const XrLirSumVariant *variants = NULL;
+    uint32_t field_count = 0, variant_count = 0;
+    if (!xr_lir_sum_variants(m, type, &fields, &field_count, &variants, &variant_count) ||
+        field_count != variant_count) return false;
+    unsigned seen = 0;
+    for (uint32_t i = 0; i < variant_count; ++i) {
+        const XrLirSumVariant *variant = &variants[i];
+        const XrLirRecordField *field = &fields[i];
+        if (variant->field_begin != i || variant->field_count != 1 || variant->name || variant->name_length ||
+            field->name || field->name_length || field->flags || field->array_element) return false;
+        unsigned member;
+        switch (field->type) {
+        case XR_LIR_I1: member = 1; break;
+        case XR_LIR_I64: member = 2; break;
+        case XR_LIR_F64: member = 4; break;
+        case XR_LIR_STRING: member = 8; break;
+        default: return false;
+        }
+        if (seen & member) return false;
+        seen |= member;
+    }
+    return true;
+}
+
 static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType type) {
     XrLirTypeView shape = {0};
     if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_MAP_STRING_I64 ||
         type == XR_LIR_MAP_STRING_STRING || xr_lir_json_scalar_type(m, type) || xr_lir_json_map_element(m, type) ||
-        (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type))) return true;
+        (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)) ||
+        (xr_lir_boxed_type(m, type) && xr_lir_invoke_scalar_union(m, type))) return true;
     if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(m, type, &shape) != XR_LIR_OK ||
         !xr_lir_inline_aggregate_type(m, type)) return false;
     if (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_TUPLE) return true;

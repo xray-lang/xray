@@ -147,6 +147,36 @@ static inline bool xrt_value_path_segment_kinds(XrtValueKind first, XrtValueKind
     return first == XRT_VALUE_I64 && second == XRT_VALUE_STRING;
 }
 
+/* These payloads use fixed scalar homes or a single String owner. */
+static inline unsigned xrt_value_scalar_union_member(XrtValueKind kind) {
+    switch (kind) {
+    case XRT_VALUE_BOOL: return 1;
+    case XRT_VALUE_I64: return 2;
+    case XRT_VALUE_F64: return 4;
+    case XRT_VALUE_STRING: return 8;
+    default: return 0;
+    }
+}
+
+static inline bool xrt_value_plan_scalar_union(const XrtValuePlanSpec *shape) {
+    size_t count = shape->sum.variant_count;
+    if (shape->kind != XRT_VALUE_SUM || shape->json_scalar || count < 2 || count > 4 ||
+        shape->field_count != count || !shape->fields || !shape->sum.variants ||
+        shape->sum.tag_offset || shape->sum.tag_size != 1) return false;
+    unsigned seen = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const XrtValueSlotSpec *field = &shape->fields[i];
+        XrtValuePlanSpec child;
+        if (shape->sum.variants[i].field_begin != i || shape->sum.variants[i].field_count != 1 ||
+            field->name_length || field->flags || field->offset != shape->sum.payload_offset ||
+            xrt_value_plan_view(field->type, &child) != XRT_MANAGED_OK) return false;
+        unsigned member = xrt_value_scalar_union_member(child.kind);
+        if (!member || (seen & member)) return false;
+        seen |= member;
+    }
+    return true;
+}
+
 static inline bool xrt_value_plan_path_segment(const XrtValuePlanSpec *shape) {
     if (shape->kind != XRT_VALUE_SUM || shape->field_count != 2 || !shape->fields || shape->sum.variant_count != 2 ||
         !shape->sum.variants || shape->sum.tag_offset || shape->sum.tag_size != 1) return false;

@@ -35,8 +35,8 @@ static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth) {
         return lower_receive_json_map(c);
     }
     XrXirType payload = xr_xir_nullable_element(types, type);
-    const XrXirTypeNode *classes = xir_json_class_union(types, type);
-    if (payload != XR_XIR_UNIT || classes) {
+    const XrXirTypeNode *members = xir_json_encoding_union(types, type);
+    if (payload != XR_XIR_UNIT || members) {
         if (!depth) return lower_unsupported(c, "JSON branch schema depth");
         if (!c->json_branch_encoders)
             c->json_branch_encoders = lower_alloc(c, types->count, sizeof(*c->json_branch_encoders));
@@ -45,9 +45,9 @@ static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth) {
         if (encoder->required) return true;
         encoder->required = true;
         if (!lower_receive_type(c, XR_XIR_JSON_VALUE)) return false;
-        if (!classes) return lower_admit_json_encoder(c, payload, depth - 1);
-        for (uint32_t i = 0; i < classes->parameter_count; ++i)
-            if (!lower_admit_json_encoder(c, classes->parameters[i].type, depth - 1)) return false;
+        if (!members) return lower_admit_json_encoder(c, payload, depth - 1);
+        for (uint32_t i = 0; i < members->parameter_count; ++i)
+            if (!lower_admit_json_encoder(c, members->parameters[i].type, depth - 1)) return false;
         return true;
     }
     const XrXirTypeNode *tuple = xr_xir_tuple_signature(types, type);
@@ -119,7 +119,7 @@ static bool lower_emit_json_owned(LowerFunction *f, uint32_t block, XrXirType ty
     bool good;
     if (array != XR_XIR_JSON_ARM_COUNT) good = lower_emit_json_scalar_array(f, block, array, value, output);
     else if (map != XR_XIR_JSON_ARM_COUNT) good = lower_emit_json_scalar_map(f, block, map, value, output);
-    else if (xr_xir_type_is_nullable(c->source->types, type) || xir_json_class_union(c->source->types, type))
+    else if (xr_xir_type_is_nullable(c->source->types, type) || xir_json_encoding_union(c->source->types, type))
         good = lower_emit_json_branch_encoder(f, block, type, value, output);
     else if (tuple) good = lower_emit_json_tuple(f, block, tuple, value, depth, output);
     else good = lower_emit_json_record(f, block, type, value, depth, output);
