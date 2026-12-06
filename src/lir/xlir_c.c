@@ -844,6 +844,9 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                     ++c->location_count;
             }
             break;
+        case XR_LIR_HOST_PROCESS_EXIT:
+            c->runtime = true;
+            break;
         case XR_LIR_ARITHMETIC_PANIC:
             c->runtime = true;
             if (c->location_count == UINT32_MAX)
@@ -2333,6 +2336,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_format(c, ", UINT32_C(%" PRIu32 "));\n", location);
             break;
         }
+        case XR_LIR_HOST_PROCESS_EXIT:
+            c_text(c, "    xrt_native_process_exit(");
+            c_value(c, v->operands[0]);
+            c_text(c, ");\n");
+            break;
         case XR_LIR_FADD: case XR_LIR_FSUB: case XR_LIR_FMUL: case XR_LIR_FDIV: case XR_LIR_FCMP:
             c_float_operation(c,v);
             break;

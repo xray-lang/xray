@@ -134,7 +134,8 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_ITERATOR_NTH,
     XR_RBC_VALUE_STRING_RUNE,
     XR_RBC_VALUE_INVOKE_INDIRECT,
-    XR_RBC_VALUE_HOST_STRING_QUERY
+    XR_RBC_VALUE_HOST_STRING_QUERY,
+    XR_RBC_VALUE_HOST_PROCESS_EXIT
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

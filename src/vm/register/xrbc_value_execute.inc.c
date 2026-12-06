@@ -2954,6 +2954,11 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         status = rbc_value_publish_leaf(activation, access.result);
         break;
     }
+    case XR_RBC_VALUE_HOST_PROCESS_EXIT: {
+        const XrRbcRegister *code = rbc_value_register(stack, activation, access.source);
+        if (!code) return XR_RBC_INVALID;
+        xrt_native_process_exit(xr_rbc_signed(code->bits));
+    }
     case XR_RBC_VALUE_HOST_TEXT_RESULT:
         status = rbc_value_host_text_result(activation, access, source);
         break;
