@@ -890,7 +890,6 @@ def run_cold_json_derived_class(args, work):
 def run_json_parse_controls(args, work):
     run_cold_json_objects(args, work)
     run_cold_json_record_parse(args, work)
-    run_cold_json_parse_with_rest(args, work)
 
 
 def run_json_write_controls(args, work):
@@ -1012,6 +1011,7 @@ def main():
         "root": run_root_controls,
         "json_read": run_json_read_controls,
         "json_parse": run_json_parse_controls,
+        "json_parse_with_rest": run_cold_json_parse_with_rest,
         "json_write": run_json_write_controls,
         "json_encode": run_json_encode_controls,
         "json_merge": run_json_merge_controls,
