@@ -1231,7 +1231,7 @@ XRAY_API int64_t xrt_native_class_atomic_i64_fetch_add(const XrtNativeClassField
     XrtClassFieldAccess access = native_class_field(field, source);
     int64_t previous = 0;
     XrtManagedStatus status = xrt_class_atomic_i64_fetch_add(access.instance, access.plan,
-        access.index, operand, order, source, &previous);
+        field->field, operand, order, source, &previous);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     return previous;
 }

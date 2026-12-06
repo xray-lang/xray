@@ -309,11 +309,11 @@ static bool rbc_lir_checked_primitive(RbcLirCompiler *c, const XrLirInstructionV
     if (access.operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY) {
         XrLirArrayIntrinsic constructor;
         XrLirArrayShape shape;
-        XrLirValue result = {c->input, c->function.id, access.result};
+        XrLirValue array_value = {c->input, c->function.id, access.result};
         if (i->bits > UINT32_MAX || !c->homes || !c->homes->values[access.result].type ||
             xr_lir_array_intrinsic_view(c->input,(uint32_t)i->bits,&constructor)!=XR_LIR_OK ||
             constructor.operation!=XR_LIR_ARRAY_OP_NEW ||
-            xr_lir_array_shape_view(c->input,result,&shape)!=XR_LIR_OK || shape.element!=constructor.result_element)
+            xr_lir_array_shape_view(c->input,array_value,&shape)!=XR_LIR_OK || shape.element!=constructor.result_element)
             return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"checked empty Array requires its exact result home");
         access.index = c->homes->values[access.result].type;
     }
