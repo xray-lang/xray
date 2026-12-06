@@ -153,7 +153,8 @@ static bool c_callable_admit(LirC *c, const XrLirInstructionView *v) {
                             c_error(c,XR_LIR_C_UNSUPPORTED,"escaping callable capture has no owning lifetime"); return false;
                         }
                     }
-                    if (!scalar && type != XR_LIR_MAP_STRING_I64 && !callable && !c_cell_type(c,type,NULL)) {
+                    if (!scalar && type != XR_LIR_MAP_STRING_I64 && !callable && !c_cell_type(c,type,NULL) &&
+                        !xr_lir_json_scalar_type(c->request->module,type)) {
                         c_error(c,XR_LIR_C_UNSUPPORTED,"escaping capture has no admitted environment value plan"); return false;
                     }
                     continue;

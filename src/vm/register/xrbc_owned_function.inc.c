@@ -88,6 +88,21 @@ static XrtManagedStatus rbc_owned_plan_matches(const XrRbcCodeOwner *code,
                 rbc_owned_dependency(plans,row->element,view.element,current) &&
                 (row->class_parent ? rbc_owned_dependency(plans,row->class_parent,view.class_parent,current) :
                     !view.class_parent);
+        } else if (rbc_json_capture_type(image, current)) {
+            valid = xrt_value_plan_json_capture(&view) && view.field_count == row->field_count &&
+                view.sum.tag_offset == row->sum_tag && view.sum.tag_size == row->sum_tag_size &&
+                view.sum.payload_offset == row->sum_payload && view.sum.variant_count == row->variant_count;
+            for (uint32_t n = 0; valid && n < row->variant_count; ++n) {
+                const XrtValueImageVariant *variant = &image->variants[row->first_variant + n];
+                const XrtValueSumVariantSpec *actual = &view.sum.variants[n];
+                valid = actual->field_begin == variant->first_field && actual->field_count == variant->field_count;
+            }
+            for (uint32_t n = 0; valid && n < row->field_count; ++n) {
+                const XrtValueImageSlot *field = &image->slots[row->first_field + n];
+                const XrtValueSlotSpec *actual = &view.fields[n];
+                valid = actual->offset == field->offset && actual->flags == field->flags &&
+                    rbc_owned_dependency(plans, field->type, actual->type, current);
+            }
         } else if (row->kind==XRT_VALUE_SUM) {
             /* Only a payloadless sum can appear in an admitted Class field. */
             valid = !row->field_count && !view.field_count &&
@@ -105,7 +120,7 @@ static XrtManagedStatus rbc_owned_plan_matches(const XrRbcCodeOwner *code,
                 rbc_owned_dependency(plans,row->element,view.element,current);
         } else valid=row->kind==XRT_VALUE_UNIT || row->kind==XRT_VALUE_BOOL || row->kind==XRT_VALUE_I64 ||
             row->kind==XRT_VALUE_U8 || row->kind==XRT_VALUE_U64 || row->kind==XRT_VALUE_F64 || row->kind==XRT_VALUE_SET_I64 ||
-            row->kind==XRT_VALUE_ARRAY_F64 ||
+            row->kind==XRT_VALUE_ARRAY_F64 || row->kind==XRT_VALUE_JSON_CONTAINER ||
             (row->kind>=XRT_VALUE_STRING && row->kind<=XRT_VALUE_MAP_STRING_I64);
     }
     xr_free(plans);

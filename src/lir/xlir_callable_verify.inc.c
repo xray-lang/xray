@@ -104,6 +104,7 @@ XR_FUNC bool xr_lir_internal_callable_instruction(const XrLirModule *m,
             if (actual->type != target->parameter_types[p] ||
                 (xr_lir_internal_array_type(actual->type) &&
                     actual->array_element != target->values[p].array_element)) return false;
+            if (xr_lir_json_scalar_type(m, actual->type) && v->bits != XR_LIR_CLOSURE_OWNED) return false;
             XrLirCallableType captured;
             if (xr_lir_callable_type_view(m, actual->type, &captured) == XR_LIR_OK &&
                 (v->bits != XR_LIR_CLOSURE_OWNED || !xr_lir_internal_callable_persistent(m, f, v->operands[p])))

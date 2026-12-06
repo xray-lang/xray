@@ -2651,7 +2651,9 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         for (uint32_t p = 0; p < op->args[1]; ++p) {
             XrLirType type = lower_type(c, target->parameters[p]);
             XrLirCallableType captured;
-            if (placement == XIR_CLOSURE_OWNED && xr_lir_callable_type_view(c->module, type, &captured) == XR_LIR_OK)
+            if (placement == XIR_CLOSURE_OWNED &&
+                (xr_lir_callable_type_view(c->module, type, &captured) == XR_LIR_OK ||
+                    (target->parameters[p] == XR_XIR_JSON_VALUE && xr_lir_json_scalar_type(c->module, type))))
                 continue;
             if (type == XR_LIR_I64_CELL || type == XR_LIR_MAP_STRING_I64_CELL) c->scalar_bindings = true;
             if (type != XR_LIR_I1 && type != XR_LIR_I64 && type != XR_LIR_U8 &&

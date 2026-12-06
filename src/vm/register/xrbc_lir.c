@@ -570,6 +570,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
             if ((!rbc_lir_scalar(v->parameter_types[p]) || v->parameter_types[p] == XR_LIR_U32) &&
                 v->parameter_types[p] != XR_LIR_I64_CELL &&
                 v->parameter_types[p] != XR_LIR_MAP_STRING_I64 &&
+                !xr_lir_json_scalar_type(input, v->parameter_types[p]) &&
                 !rbc_lir_captured_cell(input, v->parameter_types[p]) && !rbc_lir_callable_type(input, v->parameter_types[p])) {
                 rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
                     "captured payload has no frame bytecode carrier", (XrLirSource){0});
@@ -739,7 +740,8 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
             if ((!rbc_lir_scalar(callee.parameter_types[p]) || callee.parameter_types[p] == XR_LIR_U32) &&
                 !rbc_lir_captured_cell(input,callee.parameter_types[p]) &&
                 !rbc_lir_callable_type(input,callee.parameter_types[p]) &&
-                !(i->bits == XR_LIR_CLOSURE_OWNED && callee.parameter_types[p] == XR_LIR_MAP_STRING_I64) &&
+                !(i->bits == XR_LIR_CLOSURE_OWNED && (callee.parameter_types[p] == XR_LIR_MAP_STRING_I64 ||
+                    xr_lir_json_scalar_type(input, callee.parameter_types[p]))) &&
                 (i->bits != XR_LIR_CLOSURE_FRAME || callee.parameter_types[p] != XR_LIR_I64_CELL)) return false;
         return true;
     }
@@ -2223,8 +2225,9 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         c->captures = xr_malloc((size_t)target.capture_count * sizeof(*c->captures));
         if (!c->captures) return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot own capture descriptors");
         for (uint32_t p = 0; p < target.capture_count; ++p)
-            if (rbc_lir_captured_cell(c->input,c->view.parameter_types[p]) && !c->homes)
-                return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Cell capture has no common receiving home");
+            if (!c->homes && (rbc_lir_captured_cell(c->input,c->view.parameter_types[p]) ||
+                    xr_lir_json_scalar_type(c->input,c->view.parameter_types[p])))
+                return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"owned capture has no common receiving home");
         for (uint32_t p = 0; p < target.capture_count; ++p)
             c->captures[p] = c->view.parameter_types[p] == XR_LIR_I64_CELL ?
                 (XrRbcCallableValue){XR_RBC_CALLABLE_BINDING, XR_POD_I64} :
@@ -2236,6 +2239,8 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
                     c->literals->program->physical_callables[c->view.parameter_types[p] - XR_LIR_TYPE_COUNT]} :
                 c->view.parameter_types[p] == XR_LIR_MAP_STRING_I64 ?
                 (XrRbcCallableValue){XR_RBC_CALLABLE_REFERENCE, XR_RBC_MAP_STRING_I64} :
+                xr_lir_json_scalar_type(c->input, c->view.parameter_types[p]) ?
+                (XrRbcCallableValue){XR_RBC_CALLABLE_HOME, c->homes->values[c->view.parameters[p]].type} :
                 (XrRbcCallableValue){XR_RBC_CALLABLE_SCALAR, lir_pod_scalar(c->view.parameter_types[p])};
     }
     c->argument_scratch = UINT32_MAX;

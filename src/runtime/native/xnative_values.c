@@ -1069,7 +1069,16 @@ XRAY_API XrtFunction xrt_native_environment_create(XrtManagedFrame *frame, size_
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source_id);
     struct XrtNativeValues *values = native_values(source_id);
     const XrtValuePlan *plan = NULL;
-    XrtManagedStatus status = native_capture_plan(values,input->image,input->state,input->code,input->type,&plan);
+    const XrtModuleState *state = input->state;
+    /* The JSON backing and its capture Env must use the same plan instance.
+     * A generated function can capture that backing without a State formal. */
+    if (!state && values->state && values->state_image == input->image && input->image &&
+        !input->code.context && !input->code.retain && !input->code.drop &&
+        input->type <= input->image->type_count && input->image->types &&
+        input->image->types[input->type - 1].kind == XRT_VALUE_ENVIRONMENT &&
+        input->image->types[input->type - 1].dynamic_owners)
+        state = values->state;
+    XrtManagedStatus status = native_capture_plan(values,input->image,state,input->code,input->type,&plan);
     XrtValuePlanSpec shape = {0};
     if (status == XRT_MANAGED_OK) status = xrt_value_plan_view(plan,&shape);
     if (status == XRT_MANAGED_OK && shape.kind != XRT_VALUE_ENVIRONMENT) status = XRT_MANAGED_ARGUMENT;
