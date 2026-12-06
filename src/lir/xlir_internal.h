@@ -397,9 +397,10 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
     if (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_TUPLE) return true;
     if (shape.kind != XR_LIR_TYPE_NULLABLE || shape.element >= type) return false;
     XrLirTypeLayout layout = {0};
+    if (xr_lir_type_layout(m, type, &layout) != XR_LIR_OK || !layout.managed) return false;
+    if (shape.element == XR_LIR_STRING) return true;
     XrLirTypeView payload = {0};
-    return xr_lir_type_layout(m, type, &layout) == XR_LIR_OK && layout.managed &&
-        xr_lir_type_view(m, shape.element, &payload) == XR_LIR_OK &&
+    return xr_lir_type_view(m, shape.element, &payload) == XR_LIR_OK &&
         payload.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(m, shape.element);
 }
 /* Cold backend collection immediately follows successful verification of this

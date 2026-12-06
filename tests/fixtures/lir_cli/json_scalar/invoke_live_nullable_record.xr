@@ -37,3 +37,18 @@ fn liveOnlyOnSuccess(input: JSON.Object, text: string) {
 
 liveOnlyOnSuccess(response, "{")
 liveOnlyOnSuccess(response, "8")
+
+fn verifyNullableString(source: string, text: string) {
+    const decoded = try! JSON.parseValue(source)
+    const name = JSON.get<string>(decoded, ["name"])
+    try { attempt(text) } catch (err: JSON.ParseError) {
+        assertEqual(err, JSON.ParseError.InvalidSyntax)
+        print("caught string")
+    }
+    if (name == null) { print("absent string") }
+    else { print(name!) }
+}
+
+verifyNullableString("{\"name\":\"string owner\"}", "4")
+verifyNullableString("{\"name\":\"string owner\"}", "{")
+verifyNullableString("{}", "{")
