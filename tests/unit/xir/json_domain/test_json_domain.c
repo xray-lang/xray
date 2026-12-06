@@ -1,6 +1,7 @@
 /* Folded JSON: exact static domain, real Source/Checked cold ownership. */
 #include "xir/xxir_json_value.h"
 #include "xir/xxir_json_codec_selection.h"
+#include "xir/xxir_generic.h"
 #include "xir/xxir_array.h"
 #include "xir/xxir_map.h"
 #include "xir/xxir_compile_domain.h"
@@ -512,6 +513,9 @@ static void checked_class_constructor(void) {
     XrXirArtifact *received = NULL;
     CHECK(xr_xir_compile_checked_read(&context, packet.bytes, packet.length, &received, NULL) == XR_XIR_OK);
     class_constructor_facts(received);
+    XrXirArtifact *closed = NULL;
+    CHECK(xr_xir_compile_specialize(received, &closed, NULL, NULL) == XR_XIR_OK);
+    xr_xir_compile_artifact_free(closed);
     xr_xir_compile_artifact_free(received);
     xr_xir_compile_checked_packet_free(&packet);
     xr_compile_resources_release(context.resources);
