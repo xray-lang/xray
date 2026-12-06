@@ -322,9 +322,11 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
         json_public_encode
         json_public_aggregate_encode json_public_write)
     set(catalog_native_build_options)
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$" AND
-            catalog_group MATCHES "^json_(read_require|read_required_classes|materialized_record_(array|map)|public_(records|classes|class_defaults))$")
-        # Hosted ARM GCC needs additional time for these optimized JSON translation units.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
+            ((CMAKE_C_COMPILER_ID STREQUAL "GNU" AND catalog_group STREQUAL "json_materialized_record_array") OR
+             (CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$" AND
+              catalog_group MATCHES "^json_(read_require|read_required_classes|materialized_record_(array|map)|public_(records|classes|class_defaults))$")))
+        # Time optimized C compilation separately from the Xray product commands.
         set(catalog_native_build_options --host-c-compile-timeout 60)
     endif()
     add_test(NAME test_lir_catalog_${catalog_group} COMMAND ${XRAY_PYTHON} -X utf8
