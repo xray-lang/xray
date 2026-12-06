@@ -925,14 +925,8 @@ fn _serverDispatch(router: _ServerRouter, conn: NetConn, msg: _HttpRequestBytes)
             _serverWriteAll(conn, _serverStatusResponse(400, "Bad Request", false))
             return false
         }
-        try {
-            var handler = found!.handler
-            return _serverWriteHttpResponse(conn, handler(req!), msg.head.keepAlive)
-        } catch (e) {
-            var body = "Internal Server Error: " + string(e)
-            _serverWriteAll(conn, _serverStatusResponse(500, body, false))
-            return false
-        }
+        const handler = found!.handler
+        return _serverWriteHttpResponse(conn, handler(req!), msg.head.keepAlive)
     }
 
     try {
