@@ -25,9 +25,8 @@ static XrXirStatus json_scalar_array_reader_verify(const XrXirModule *module, co
         !json_array_reader_arguments(body, scan, 1) || body->operands[scan->args[0]]) return XR_XIR_BAD_TYPE;
 
     uint32_t done;
-    XrXirType scalar = xir_json_scalar_tree_leaf(module->types, payload);
     XrXirStatus status = json_array_reader_scalar_tree(module->types, site, body, first, limit, 128,
-        scalar, &done, control, &progress);
+        payload, &done, control, &progress);
     if (status != XR_XIR_OK) return status;
     if (first) return json_collection_reader_nullable_return(body, payload, done, limit) ? XR_XIR_OK : XR_XIR_BAD_TYPE;
     const XrXirInstruction *finish = json_array_reader_block(body, done, 2);

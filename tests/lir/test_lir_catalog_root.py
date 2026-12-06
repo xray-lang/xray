@@ -1173,7 +1173,11 @@ def run_json_lexical_scalar_matrix_fields(args, work):
     consumer = fixtures / f"{case}-consumer.xr"
     run_json_class_forwarder_case(args, work / case, fixtures / f"{case}-provider.xr",
                                  consumer, consumer.with_suffix(".out").read_bytes(),
-                                 unowned=fixtures / f"{case}-private.xr")
+                                 unowned=fixtures / f"{case}-private.xr",
+                                 extra_denials=(
+                                     ("private-collection", fixtures / f"{case}-private-collection.xr",
+                                      b"type argument does not prove the declared constraint"),
+                                 ))
 
 
 def run_json_generic_nested_integer_array(args, work):

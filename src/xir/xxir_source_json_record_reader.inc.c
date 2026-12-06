@@ -506,10 +506,9 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                     }
                 }
                 if (!owns) {
-                    if (!target_checked) {
-                        if (rest) modes |= SOURCE_JSON_REST_READ;
-                        if (lexical_container) modes |= SOURCE_JSON_LEXICAL_READ;
-                    }
+                    if (!target_checked && rest) modes |= SOURCE_JSON_REST_READ;
+                    if (lexical_container && (!target_checked || (collection && same_public_provider)))
+                        modes |= SOURCE_JSON_LEXICAL_READ;
                     if (!modes) continue;
                     candidate.module = provider.module;
                     if (xir_json_record_reader_owns_result(&module, &provider) &&

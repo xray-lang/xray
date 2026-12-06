@@ -1,4 +1,4 @@
-import {defaultsUsed, parseReport} from "./generic-forward"
+import {Report, defaultsUsed, parseReport, read} from "./generic-forward"
 
 fn reject(text: string, expected: JSON.ParseError) {
     try {
@@ -41,4 +41,31 @@ fn checkRecord() {
     print(defaultsUsed())
 }
 
+fn checkCollection() {
+    const good = "{\"flags\":[[false]],\"readings\":[[2.5]],\"labels\":[[\"湖\"]]}"
+    try {
+        const rows = try read<Array<Report>>("[" + good + ",{\"flags\":[],\"readings\":[],\"labels\":[[true]]}]")
+        print(len(rows))
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.TypeMismatch)
+        print(error)
+    }
+    print(defaultsUsed())
+    const rows = try! read<Array<Report>>("[" + good + "]")
+    print(rows[0].flags[0][0])
+    print(rows[0].readings[0][0])
+    print(rows[0].labels[0][0])
+    print(rows[0].backup![0][0])
+    print(defaultsUsed())
+
+    const reports = try! read<Map<string, Report>>("{\"雪\":" + good + "}")
+    print(reports["雪"].flags[0][0])
+    print(reports["雪"].readings[0][0])
+    print(reports["雪"].labels[0][0])
+    print(reports["雪"].backup![0][0])
+    print(defaultsUsed())
+}
+
 checkRecord()
+checkCollection()
