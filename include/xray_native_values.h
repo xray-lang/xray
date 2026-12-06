@@ -143,25 +143,25 @@ typedef struct XrtNativeHostTextResult {
 XRAY_API XrtManagedHeader *xrt_native_host_text_result(uint32_t callable, const XrtNativeHostTextResult *,
     uint32_t source_id);
 typedef struct XrtNativeDirectoryNext {
-    XrtManagedFrame *frame;
-    size_t destination, temporary, offset, temporary_owner_offset;
     const XrtValueImage *image;
     uint32_t result_type;
     int64_t token;
 } XrtNativeDirectoryNext;
-/* The directory token belongs to the current execution root. Only actual
- * end-of-stream publishes the empty optional. */
+/* The directory token belongs to the current execution root. Next returns
+ * the owned name for the caller's Nullable home; only actual end-of-stream
+ * returns NULL for None. */
 XRAY_API int64_t xrt_native_host_directory_open(const XrtManagedHeader *path, uint32_t source_id);
-XRAY_API void xrt_native_host_directory_next(const XrtNativeDirectoryNext *, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_host_directory_next(const XrtNativeDirectoryNext *, uint32_t source_id);
 XRAY_API bool xrt_native_host_directory_close(int64_t token, uint32_t source_id);
 XRAY_API void xrt_native_host_directory_cleanup_close(int64_t token, uint32_t source_id);
 XRAY_API void xrt_native_host_directory_cleanup_poll(uint32_t source_id);
 /* Generated cleanup paths transport these statuses without inspecting them.
  * Zero means success. Checked next requires a frame entered before cleanup
- * registration. Only success changes the destination owner and presence. */
+ * registration. Only success stores the name, or NULL at end-of-stream, in
+ * the true-empty *empty; the caller then stores it in its Nullable home. */
 typedef uint64_t XrtNativeDirectoryStatus;
 XRAY_API XrtNativeDirectoryStatus xrt_native_host_directory_next_checked(const XrtNativeDirectoryNext *,
-    uint32_t source_id);
+    uint32_t source_id, XrtManagedHeader **empty);
 XRAY_API XrtNativeDirectoryStatus xrt_native_host_directory_cleanup_close_checked(int64_t token, uint32_t source_id);
 XRAY_API XrtNativeDirectoryStatus xrt_native_host_directory_cleanup_poll_checked(uint32_t source_id);
 /* Close is secondary only when next was already failing. The caller has

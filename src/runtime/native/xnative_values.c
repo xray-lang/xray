@@ -639,9 +639,8 @@ static XrXirValueStatus directory_diagnostic(XrtNativeDirectoryStatus status) {
 }
 
 static XrtManagedStatus directory_next_prepare(XrtValueRoot *execution, const XrtNativeDirectoryNext *call,
-    XrtHostNullablePlaces *places, const XrtBackingTypes **types) {
-    XrtManagedRoot *root = xrt_native_values_existing_root(execution);
-    if (!call || !root) return XRT_MANAGED_ARGUMENT;
+    XrtManagedHeader **empty, const XrtBackingTypes **types) {
+    if (!call || !empty || *empty || !xrt_native_values_existing_root(execution)) return XRT_MANAGED_ARGUMENT;
     const XrtValuePlan *element = NULL;
     XrtManagedStatus status = native_host_optional_element_status(execution->managed, call->image,
         call->result_type, &element);
@@ -649,51 +648,34 @@ static XrtManagedStatus directory_next_prepare(XrtValueRoot *execution, const Xr
     XrtValuePlanSpec spec;
     if (xrt_value_plan_view(element, &spec) != XRT_MANAGED_OK || spec.kind != XRT_VALUE_STRING)
         return XRT_MANAGED_ARGUMENT;
-    const XrtHostNullableSlots output = {call->frame, call->destination, call->temporary, call->offset,
-        call->temporary_owner_offset};
-    status = xrt_host_nullable_prepare(&output, root, places);
-    if (status != XRT_MANAGED_OK) return status;
-    if (places->current && !xrt_backing_string_matches(places->current)) return XRT_MANAGED_ARGUMENT;
     return xrt_native_values_backings(execution, types);
 }
 
 XRAY_API XrtNativeDirectoryStatus xrt_native_host_directory_next_checked(const XrtNativeDirectoryNext *call,
-    uint32_t source) {
-    XrtHostNullablePlaces places;
+    uint32_t source, XrtManagedHeader **empty) {
     const XrtBackingTypes *types = NULL;
-    XrtManagedStatus status = directory_next_prepare(xrt_value_root_current(source), call, &places, &types);
+    XrtManagedStatus status = directory_next_prepare(xrt_value_root_current(source), call, empty, &types);
     if (status != XRT_MANAGED_OK) return directory_status(source, NATIVE_DIRECTORY_PREPARE, XR_OS_IO_OK, status);
 
     XrtHostDirectoryName name = {0};
     XrOsIoStatus host = xrt_host_directory_next(call->token, &name);
     if (host != XR_OS_IO_OK && host != XR_OS_IO_END)
         return directory_status(source, NATIVE_DIRECTORY_NEXT, host, XRT_MANAGED_OK);
-    const bool present = host == XR_OS_IO_OK;
-    if (present) {
-        XrtManagedHeader *made = NULL;
-        status = xrt_string_backing_create(types, name.text.bytes, name.text.length, 0, &made);
-        status = xrt_managed_slot_deliver(places.temporary.frame, places.temporary.slot, status, made);
-        xrt_host_directory_name_drop(&name);
-        if (status != XRT_MANAGED_OK) return directory_status(source, NATIVE_DIRECTORY_NEXT, host, status);
-    }
-    status = xrt_host_nullable_publish(&places, present);
-    if (status == XRT_MANAGED_OK) return 0;
-    /* A rejected move has not changed either owner. This unaliased slot has
-     * held only the fully committed String from this invocation. */
-    if (present) {
-        XrtManagedStatus retired = xrt_managed_slot_drop(places.temporary.frame, places.temporary.slot);
-        XR_CHECK(retired == XRT_MANAGED_OK, "a directory result retires its private committed staging owner");
-    }
-    return directory_status(source, NATIVE_DIRECTORY_NEXT, host, status);
+    if (host == XR_OS_IO_END) return 0;
+    status = xrt_string_backing_create(types, name.text.bytes, name.text.length, 0, empty);
+    xrt_host_directory_name_drop(&name);
+    return status == XRT_MANAGED_OK ? 0 : directory_status(source, NATIVE_DIRECTORY_NEXT, host, status);
 }
 
-XRAY_API void xrt_native_host_directory_next(const XrtNativeDirectoryNext *call, uint32_t source) {
+XRAY_API XrtManagedHeader *xrt_native_host_directory_next(const XrtNativeDirectoryNext *call, uint32_t source) {
     XRT_PROVEN(call, "a directory read has its call record");
     XrtExec *exec = xrt_exec_current();
     (void)native_values(exec, source);
     xrt_exec_bridge(exec);
-    XrtNativeDirectoryStatus status = xrt_native_host_directory_next_checked(call, source);
+    XrtManagedHeader *made = NULL;
+    XrtNativeDirectoryStatus status = xrt_native_host_directory_next_checked(call, source, &made);
     if (status) xrt_value_failure(directory_diagnostic(status), source);
+    return made;
 }
 
 XRAY_API bool xrt_native_host_directory_close(int64_t token, uint32_t source) {

@@ -180,15 +180,9 @@ static void c_host_text_result(LirC *c, const XrLirInstructionView *v, uint32_t 
 static void c_host_directory_destination(LirC *c, uint32_t destination, uint32_t token, uint32_t source) {
     const XrLirValueHome *home = &c->homes->values[destination];
     const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
-    const XrtValueImageType *optional = &image->types[home->type - 1];
-    XR_CHECK(optional->kind == XRT_VALUE_NULLABLE && home->temporary_offset != SIZE_MAX &&
-        optional->nullable_payload <= SIZE_MAX - home->temporary_offset,
-        "verified directory next has a stable nullable owner offset");
-    c_format(c, "&(XrtNativeDirectoryNext){"
-        ".frame=xrl_frame, .destination=%zu, .temporary=%zu, .offset=%zu, .temporary_owner_offset=%zu, "
-        ".image=&xrl_value_image, .result_type=UINT32_C(%" PRIu32 "), .token=",
-        home->first_owner, home->temporary_first_owner, home->offset,
-        home->temporary_offset + optional->nullable_payload, home->type);
+    XR_CHECK(image->types[home->type - 1].kind == XRT_VALUE_NULLABLE, "verified directory next yields a Nullable");
+    c_format(c, "&(XrtNativeDirectoryNext){.image=&xrl_value_image, .result_type=UINT32_C(%" PRIu32 "), .token=",
+        home->type);
     c_value(c, token);
     c_format(c, "}, UINT32_C(%" PRIu32 ")", source);
 }
@@ -208,9 +202,11 @@ static void c_host_directory(LirC *c, const XrLirInstructionView *v, uint32_t so
     }
     XR_CHECK(v->bits == XR_NATIVE_CALLABLE_IO_DIR_NEXT, "verified directory operation has a known callable");
     c_values_ensure(c, source);
-    c_text(c, "    xrt_native_host_directory_next(");
+    c_nullable_home_open(c);
+    c_text(c, "xrt_native_host_directory_next(");
     c_host_directory_destination(c, v->result, v->operands[0], source);
     c_text(c, ");\n");
+    c_nullable_home_close(c, v->result);
 }
 
 static void c_checked_directory(LirC *c, const XrLirInstructionView *v, uint32_t source) {
@@ -223,9 +219,13 @@ static void c_checked_directory(LirC *c, const XrLirInstructionView *v, uint32_t
         XrLirBlockView normal, failure;
         xr_lir_block_view(m, (XrLirBlock){m, c->function.id, v->edges[0].target}, &normal);
         xr_lir_block_view(m, (XrLirBlock){m, c->function.id, v->edges[1].target}, &failure);
-        c_format(c, "    v%" PRIu32 " = xrt_native_host_directory_next_checked(", failure.parameters[0]);
+        /* Only success stores the name, or None at the end, in the home. */
+        c_format(c, "    { XrtManagedHeader *xrl_made = NULL;\n    v%" PRIu32 " = xrt_native_host_directory_next_checked(",
+            failure.parameters[0]);
         c_host_directory_destination(c, normal.parameters[0], v->operands[0], source);
-        c_format(c, ");\n    if (v%" PRIu32 ") goto bb%" PRIu32 ";\n    goto bb%" PRIu32 ";\n",
+        c_format(c, ", &xrl_made);\n    if (!v%" PRIu32 ") {\n", failure.parameters[0]);
+        c_nullable_home_close(c, normal.parameters[0]);
+        c_format(c, "    }\n    if (v%" PRIu32 ") goto bb%" PRIu32 ";\n    goto bb%" PRIu32 ";\n",
             failure.parameters[0], v->edges[1].target, v->edges[0].target);
         return;
     }

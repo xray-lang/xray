@@ -1796,10 +1796,7 @@ static XrtManagedStatus rbc_value_host_text_result(RbcValueActivation *activatio
 static XrtNativeDirectoryNext rbc_value_directory_destination(RbcValueActivation *activation, uint32_t value,
     int64_t token) {
     const XrLirValueHome *home = rbc_value_home(activation->code, value);
-    return (XrtNativeDirectoryNext){.frame=activation->frame, .destination=home->first_owner,
-        .temporary=home->temporary_first_owner, .offset=home->offset,
-        .temporary_owner_offset=home->temporary_offset + offsetof(XrtHostNullableOwner, owner),
-        .image=activation->image, .result_type=home->type, .token=token};
+    return (XrtNativeDirectoryNext){.image=activation->image, .result_type=home->type, .token=token};
 }
 
 static XrtManagedStatus rbc_value_host_directory(XrRbcStack *stack,
@@ -1825,8 +1822,8 @@ static XrtManagedStatus rbc_value_host_directory(XrRbcStack *stack,
     }
     if (access.index != XR_NATIVE_CALLABLE_IO_DIR_NEXT) return XRT_MANAGED_ARGUMENT;
     const XrtNativeDirectoryNext next = rbc_value_directory_destination(activation,access.result,token);
-    xrt_native_host_directory_next(&next, source);
-    return XRT_MANAGED_OK;
+    XrtManagedHeader *made = xrt_native_host_directory_next(&next, source);
+    return rbc_value_store_nullable(activation, rbc_value_home(activation->code, access.result), XRT_MANAGED_OK, made);
 }
 
 static XrtManagedStatus rbc_value_checked_receive(XrRbcStack *stack, const XrRbcFrame *frame,
@@ -1919,8 +1916,11 @@ static XrtManagedStatus rbc_value_checked_directory(const XrRbcModule *module, X
         int64_t token;
         memcpy(&token, &operand->bits, sizeof(token));
         const XrtNativeDirectoryNext call = rbc_value_directory_destination(activation,access.result,token);
-        stack->slots[frame->base + access.window].bits = xrt_native_host_directory_next_checked(&call,source);
-        return XRT_MANAGED_OK;
+        XrtManagedHeader *made = NULL;
+        XrtNativeDirectoryStatus failed = xrt_native_host_directory_next_checked(&call,source,&made);
+        stack->slots[frame->base + access.window].bits = failed;
+        return failed ? XRT_MANAGED_OK :
+            rbc_value_store_nullable(activation, rbc_value_home(activation->code, access.result), XRT_MANAGED_OK, made);
     }
     case XR_RBC_VALUE_HOST_DIRECTORY_CLOSE_CHECKED: {
         const XrRbcRegister *operand = rbc_value_register(stack,activation,access.source);
