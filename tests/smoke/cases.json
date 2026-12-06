@@ -114,7 +114,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F10",
-        "first_diagnostic": "demos/02-collections/json_processing.xr:42:1: error: name is not an initialized value"
+        "first_diagnostic": "demos/02-collections/json_processing.xr:42:16: error: JSON.value encoding for this argument type is not implemented"
       }
     },
     {
@@ -906,7 +906,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F10",
-        "first_diagnostic": "demos/02-collections/json_processing.xr:42:1: error: name is not an initialized value"
+        "first_diagnostic": "demos/02-collections/json_processing.xr:42:16: error: JSON.value encoding for this argument type is not implemented"
       }
     },
     {
