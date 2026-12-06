@@ -322,7 +322,7 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
         json_public_encode
         json_public_aggregate_encode json_public_write)
     set(catalog_native_build_options)
-    if((MSVC AND catalog_group STREQUAL "json_read_require") OR
+    if((MSVC AND catalog_group MATCHES "^json_(read_require|materialized_record_array|generic_union_encode|public)$") OR
             (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
              ((CMAKE_C_COMPILER_ID STREQUAL "GNU" AND
                catalog_group MATCHES "^json_(read_require|materialized_record_(array|map)|public_records)$") OR
