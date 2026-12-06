@@ -208,6 +208,8 @@ XRAY_API void xrt_native_map_update_place(XrtPlace, XrtManagedFrame *, size_t wo
     const XrtMapUpdate *, bool *removed, uint32_t source_id);
 XRAY_API void xrt_native_map_bool_set_local(XrtPlace, XrtManagedFrame *, size_t workspace,
     const XrtStringBacking *, bool value, uint32_t source_id);
+XRAY_API void xrt_native_map_f64_set_local(XrtPlace, XrtManagedFrame *, size_t workspace,
+    const XrtStringBacking *, int64_t bits, uint32_t source_id);
 #ifdef __cplusplus
 }
 #endif

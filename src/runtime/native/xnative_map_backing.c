@@ -298,14 +298,16 @@ static XR_AINLINE XrtManagedStatus map_edit_shape(const XrtMapBacking *map, XrtM
     return XRT_MANAGED_OK;
 }
 static XR_AINLINE XrtManagedStatus map_edit(const XrtMapBacking *map, const XrtMapUpdate *update,
-    bool boolean, MapEdit *edit) {
+    XrtValueKind kind, MapEdit *edit) {
     if (!update) return XRT_MANAGED_ARGUMENT;
-    if (boolean) {
-        if (update->operation != XRT_MAP_UPDATE_SET || (uint64_t)update->value > 1 ||
-            !xrt_backing_string_matches((const XrtManagedHeader *)update->key) ||
-            !xrt_backing_collection_matches((const XrtManagedHeader *)map, XRT_VALUE_MAP_STRING_BOOL) ||
-            !map_shape(map)) return XRT_MANAGED_ARGUMENT;
-    } else if (!map_scalar_shape(map)) return XRT_MANAGED_ARGUMENT;
+    if (kind == XRT_VALUE_MAP_STRING_I64) {
+        if (!map_scalar_shape(map)) return XRT_MANAGED_ARGUMENT;
+    } else if ((kind != XRT_VALUE_MAP_STRING_BOOL && kind != XRT_VALUE_MAP_STRING_F64) ||
+        update->operation != XRT_MAP_UPDATE_SET ||
+        (kind == XRT_VALUE_MAP_STRING_BOOL && (uint64_t)update->value > 1) ||
+        !xrt_backing_string_matches((const XrtManagedHeader *)update->key) ||
+        !xrt_backing_collection_matches((const XrtManagedHeader *)map, kind) || !map_shape(map))
+        return XRT_MANAGED_ARGUMENT;
     return map_edit_shape(map,update->operation,update->key,edit);
 }
 static XrtManagedStatus map_delete_preflight(const XrtMapBacking *map,
@@ -622,11 +624,11 @@ XR_FUNCDEF XrtManagedStatus xrt_map_f64_get_bits(const XrtMapBacking *map,
     return XRT_MANAGED_OK;
 }
 static XrtManagedStatus map_backing_try_update(XrtMapBacking *map,
-    const XrtMapUpdate *update, bool boolean, bool *applied, bool *removed) {
+    const XrtMapUpdate *update, XrtValueKind kind, bool *applied, bool *removed) {
     if (!applied || !removed) return XRT_MANAGED_ARGUMENT;
     *applied = false;
     MapEdit edit;
-    XrtManagedStatus status = map_edit(map, update, boolean, &edit);
+    XrtManagedStatus status = map_edit(map, update, kind, &edit);
     if (status != XRT_MANAGED_OK) return status;
     if (edit.noop) { *applied = true; *removed = false; return XRT_MANAGED_OK; }
     int32_t references = xr_signed_rc_read(&map->managed.references);
@@ -660,24 +662,25 @@ static XrtManagedStatus map_backing_try_update(XrtMapBacking *map,
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_backing_try_update(XrtMapBacking *map,
     const XrtMapUpdate *update, bool *applied, bool *removed) {
-    return map_backing_try_update(map, update, false, applied, removed);
+    return map_backing_try_update(map, update, XRT_VALUE_MAP_STRING_I64, applied, removed);
 }
 typedef struct MapBindingUpdate {
     const XrtMapUpdate *update;
     XrtMapBacking *source;
-    bool boolean, applied, removed;
+    XrtValueKind kind;
+    bool applied, removed;
 } MapBindingUpdate;
 static XrtManagedStatus map_binding_try(XrtManagedHeader *value, void *context) {
     MapBindingUpdate *binding = context;
     binding->source = (XrtMapBacking *)value;
-    return map_backing_try_update(binding->source, binding->update, binding->boolean,
+    return map_backing_try_update(binding->source, binding->update, binding->kind,
         &binding->applied, &binding->removed);
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_try_update_local(XrtManagedFrame *frame,
     size_t binding, size_t workspace, const XrtMapUpdate *update, bool *applied, bool *removed) {
     if (!update || !applied || !removed) return XRT_MANAGED_ARGUMENT;
     *applied = false;
-    MapBindingUpdate edit = {.update=update};
+    MapBindingUpdate edit = {.update=update, .kind=XRT_VALUE_MAP_STRING_I64};
     XrtManagedStatus status = xrt_managed_slot_edit_local(frame, binding, workspace, map_binding_try, &edit);
     if (status == XRT_MANAGED_OK && edit.applied) {
         *removed = edit.removed;
@@ -687,11 +690,13 @@ XR_FUNCDEF XrtManagedStatus xrt_map_try_update_local(XrtManagedFrame *frame,
 }
 
 static XrtManagedStatus map_update_create(const MapDestination *destination, XrtManagedOps *ops,
-    const XrtMapBacking *source, const XrtMapUpdate *update, bool boolean, bool *removed) {
-    if (!removed || !(boolean ? xrt_map_bool_ops_match(ops) : xrt_map_scalar_ops_match(ops)))
-        return XRT_MANAGED_ARGUMENT;
+    const XrtMapBacking *source, const XrtMapUpdate *update, XrtValueKind kind, bool *removed) {
+    bool matches = kind == XRT_VALUE_MAP_STRING_BOOL ? xrt_map_bool_ops_match(ops) :
+        kind == XRT_VALUE_MAP_STRING_F64 ? xrt_map_f64_ops_match(ops) :
+        kind == XRT_VALUE_MAP_STRING_I64 && xrt_map_scalar_ops_match(ops);
+    if (!removed || !matches) return XRT_MANAGED_ARGUMENT;
     MapEdit edit;
-    XrtManagedStatus status = map_edit(source, update, boolean, &edit);
+    XrtManagedStatus status = map_edit(source, update, kind, &edit);
     if (status != XRT_MANAGED_OK) return status;
     XrtMapBacking *map = NULL;
     status = map_prepare_ops(destination, ops, edit.capacity, &map);
@@ -718,7 +723,7 @@ static XrtManagedStatus map_update_create(const MapDestination *destination, Xrt
 XR_FUNCDEF XrtManagedStatus xrt_map_backing_update_create(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types, const XrtMapBacking *source, const XrtMapUpdate *update, bool *removed) {
     MapDestination destination = {frame, slot, types, NULL};
-    return map_update_create(&destination, types ? types->map : NULL, source, update, false, removed);
+    return map_update_create(&destination, types ? types->map : NULL, source, update, XRT_VALUE_MAP_STRING_I64, removed);
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_update_place(XrtPlace binding, XrtManagedFrame *frame, size_t workspace,
     const XrtBackingTypes *types, const XrtMapUpdate *update, bool *removed) {
@@ -727,11 +732,11 @@ XR_FUNCDEF XrtManagedStatus xrt_map_update_place(XrtPlace binding, XrtManagedFra
     XrtPlaceReplacement replacement = {0};
     XrtManagedStatus status = xrt_place_replacement_begin(binding, frame, workspace, &replacement);
     if (status != XRT_MANAGED_OK) return status;
-    MapBindingUpdate edit = {.update=update};
+    MapBindingUpdate edit = {.update=update, .kind=XRT_VALUE_MAP_STRING_I64};
     status = xrt_managed_slot_reserved_apply(&replacement, map_binding_try, &edit);
     if (status == XRT_MANAGED_OK && !edit.applied) {
         MapDestination destination = {frame, workspace, types, &replacement};
-        status = map_update_create(&destination, types->map, edit.source, update, false, &edit.removed);
+        status = map_update_create(&destination, types->map, edit.source, update, XRT_VALUE_MAP_STRING_I64, &edit.removed);
         if (status == XRT_MANAGED_OK) status = xrt_place_replacement_publish(&replacement);
     }
     XR_CHECK(xrt_place_replacement_end(&replacement) == XRT_MANAGED_OK,
@@ -740,11 +745,11 @@ XR_FUNCDEF XrtManagedStatus xrt_map_update_place(XrtPlace binding, XrtManagedFra
     return status;
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_map_bool_set_local(XrtManagedFrame *frame, size_t binding, size_t workspace,
-    XrtBillingOwner *billing, const XrtStringBacking *key, bool value) {
+static XrtManagedStatus map_set_local(XrtManagedFrame *frame, size_t binding, size_t workspace,
+    XrtBillingOwner *billing, const XrtStringBacking *key, int64_t value, XrtValueKind kind) {
     if (!billing) return XRT_MANAGED_ARGUMENT;
     const XrtMapUpdate update = {XRT_MAP_UPDATE_SET, key, value};
-    MapBindingUpdate edit = {.update=&update, .boolean=true};
+    MapBindingUpdate edit = {.update=&update, .kind=kind};
     XrtManagedStatus status = xrt_managed_slot_edit_local(frame, binding, workspace, map_binding_try, &edit);
     if (status != XRT_MANAGED_OK || edit.applied) return status;
 
@@ -755,16 +760,26 @@ XR_FUNCDEF XrtManagedStatus xrt_map_bool_set_local(XrtManagedFrame *frame, size_
     status = xrt_managed_slot_reserved_apply(&replacement, map_binding_try, &edit);
     XrtManagedOps *ops = NULL;
     if (status == XRT_MANAGED_OK && !edit.applied) {
-        status = xrt_map_bool_value_ops(billing, &ops);
+        status = kind == XRT_VALUE_MAP_STRING_BOOL ? xrt_map_bool_value_ops(billing, &ops) :
+            xrt_map_f64_value_ops(billing, &ops);
         const MapDestination destination = {frame, workspace, NULL, &replacement};
         if (status == XRT_MANAGED_OK)
-            status = map_update_create(&destination, ops, edit.source, &update, true, &edit.removed);
+            status = map_update_create(&destination, ops, edit.source, &update, kind, &edit.removed);
         if (status == XRT_MANAGED_OK) status = xrt_place_replacement_publish(&replacement);
     }
     xrt_managed_ops_drop(ops);
     XR_CHECK(xrt_place_replacement_end(&replacement) == XRT_MANAGED_OK,
-        "every Bool Map set releases its actual domain after cleanup");
+        "every scalar Map set releases its actual domain after cleanup");
     return status;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_map_bool_set_local(XrtManagedFrame *frame, size_t binding, size_t workspace,
+    XrtBillingOwner *billing, const XrtStringBacking *key, bool value) {
+    return map_set_local(frame, binding, workspace, billing, key, value, XRT_VALUE_MAP_STRING_BOOL);
+}
+XR_FUNCDEF XrtManagedStatus xrt_map_f64_set_bits_local(XrtManagedFrame *frame, size_t binding, size_t workspace,
+    XrtBillingOwner *billing, const XrtStringBacking *key, int64_t bits) {
+    return map_set_local(frame, binding, workspace, billing, key, bits, XRT_VALUE_MAP_STRING_F64);
 }
 
 #include "xnative_map_json_update.inc.c"

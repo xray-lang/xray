@@ -147,7 +147,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
                 good = lower_unsupported(c, "record Map mutation other than set");
             else if (xr_lir_local_map_binding_payload(c->module, receiver) != family)
                 good = lower_unsupported(c, "record Map set requires its exact local binding");
-        } else if (family == XR_LIR_MAP_STRING_BOOL) {
+        } else if (family == XR_LIR_MAP_STRING_BOOL || family == XR_LIR_MAP_STRING_F64) {
             if (operation != XR_LIR_MAP_OP_SET || xr_lir_local_map_binding_payload(c->module, receiver) != family)
                 good = lower_unsupported(c, "Map set requires its exact local binding");
         } else if (receiver == XR_LIR_STATE_REF || captured_cell) good = lower_map_borrow(f, block, &args[0]);

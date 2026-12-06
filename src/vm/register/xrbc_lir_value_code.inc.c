@@ -395,7 +395,8 @@ static bool rbc_lir_fixed_binding(RbcLirCompiler *c,uint32_t value) {
          (binding->kind==XR_LIR_HOME_BINDING_LOCAL &&
           (image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_JSON_SCALAR ||
            image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_RECORD ||
-           image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_BOOL)) ||
+           image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_BOOL ||
+           image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_F64)) ||
          image->types[binding->type-1].kind==XRT_VALUE_SET_I64);
 }
 static bool rbc_lir_array_local_metadata(RbcLirCompiler *c,XrRbcValueAccess *access,uint32_t receiver) {

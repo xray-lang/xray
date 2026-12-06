@@ -98,7 +98,7 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
         XrtValueKind kind = rbc_value_kind(module,code,args[0]);
         bool json = kind == XRT_VALUE_MAP_STRING_JSON_SCALAR;
         bool records = kind == XRT_VALUE_MAP_STRING_RECORD;
-        bool local_set = records || kind == XRT_VALUE_MAP_STRING_BOOL;
+        bool local_set = records || kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64;
         if ((!json && !local_set && kind!=XRT_VALUE_MAP_STRING_I64) ||
             (local_set && a.index != XR_LIR_MAP_OP_SET) ||
             !rbc_value_binding_valid(module,code,function,args[0]) || !code->homes->workspaces ||

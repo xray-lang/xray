@@ -1622,14 +1622,24 @@ XRAY_API void xrt_native_map_update_place(XrtPlace binding, XrtManagedFrame *fra
         status = xrt_map_update_place(binding, frame, workspace, types, update, removed);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
-XRAY_API void xrt_native_map_bool_set_local(XrtPlace binding, XrtManagedFrame *frame, size_t workspace,
-    const XrtStringBacking *key, bool value, uint32_t source_id) {
+static void native_scalar_map_set_local(XrtPlace binding, XrtManagedFrame *frame, size_t workspace,
+    const XrtStringBacking *key, int64_t value, bool floating, uint32_t source_id) {
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = (!frame || binding.frame != frame || binding.external ||
         binding.nulls != XRT_PLACE_NONNULL) ? XRT_MANAGED_ARGUMENT :
         xrt_native_values_prepare(xrt_value_root_current(source_id), &billing);
-    if (status == XRT_MANAGED_OK) status = xrt_map_bool_set_local(frame, binding.slot, workspace, billing, key, value);
+    if (status == XRT_MANAGED_OK)
+        status = floating ? xrt_map_f64_set_bits_local(frame, binding.slot, workspace, billing, key, value) :
+            xrt_map_bool_set_local(frame, binding.slot, workspace, billing, key, value != 0);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+}
+XRAY_API void xrt_native_map_bool_set_local(XrtPlace binding, XrtManagedFrame *frame, size_t workspace,
+    const XrtStringBacking *key, bool value, uint32_t source_id) {
+    native_scalar_map_set_local(binding, frame, workspace, key, value, false, source_id);
+}
+XRAY_API void xrt_native_map_f64_set_local(XrtPlace binding, XrtManagedFrame *frame, size_t workspace,
+    const XrtStringBacking *key, int64_t bits, uint32_t source_id) {
+    native_scalar_map_set_local(binding, frame, workspace, key, bits, true, source_id);
 }
 XRAY_API void xrt_native_set_create(XrtManagedFrame *frame, size_t slot,
     const XrtSetInput *input, uint32_t source_id) {

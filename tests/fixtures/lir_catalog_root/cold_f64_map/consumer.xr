@@ -1,4 +1,4 @@
-import {orderedRate, emptyRate, lookup, projected, checkedRate, selectedRate, Fault} from "std/time/plain_map"
+import {orderedRate, emptyRate, lookup, projected, checkedRate, numericKey, collectRates, selectedRate, Fault} from "std/time/plain_map"
 
 fn run() {
     const table = orderedRate(12.25)
@@ -33,6 +33,26 @@ fn run() {
         print(error == Fault.Stop)
     }
     print(landed["有限"])
+    const keys = ["二", "一", "二"]
+    var local = Map<string, f64>()
+    local.set("先", -0.0)
+    const original = local
+    local.set("先", 0.0)
+    local.set("末", 0.0 / 0.0)
+    try {
+        local.set(try numericKey(keys, 3), -1.0 / 0.0)
+    } catch (error: Fault) {
+        print(error == Fault.Stop)
+    }
+    print(len(original))
+    print(1.0 / original["先"] == -1.0 / 0.0)
+    print(len(local))
+    print(1.0 / local["先"] == 1.0 / 0.0)
+    print(local["末"] != local["末"])
+    const collected = try! collectRates(keys, [1.25, -0.0, 1.0 / 0.0])
+    print(collected.keys()[0])
+    print(collected["二"])
+    print(1.0 / collected["一"] == -1.0 / 0.0)
     const present: Map<string, f64>? = try! selectedRate(-0.0, true, false)
     print(1.0 / present!["chosen"] == -1.0 / 0.0)
     const absent: Map<string, f64>? = try! selectedRate(1.0, false, false)

@@ -16,6 +16,22 @@ export fn checkedRate(value: f64, stop: bool) throws(Fault) -> Map<string, f64> 
     return orderedRate(value)
 }
 
+export fn numericKey(keys: Array<string>, index: i64) throws(Fault) -> string {
+    if (index == 3) { throw Fault.Stop }
+    return keys[index]
+}
+
+export fn collectRates(keys: Array<string>, values: Array<f64>) throws(Fault) -> Map<string, f64> {
+    var rates = Map<string, f64>()
+    var index = 0
+    while (index < 3) {
+        const key = try numericKey(keys, index)
+        rates.set(key, values[index])
+        index += 1
+    }
+    return rates
+}
+
 export fn selectedRate(value: f64, selected: bool, stop: bool) throws(Fault) -> Map<string, f64>? {
     if (stop) { throw Fault.Stop }
     if (!selected) { return null }

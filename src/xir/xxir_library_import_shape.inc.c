@@ -236,7 +236,7 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
                         xr_xir_operand_type(function, function->operands[op->args[0] + 1])) == element);
             return (op->op == XR_XIR_MAP_GET && xr_xir_nullable_element(module->types, op->type) == element) ||
                 (op->op == XR_XIR_HASH_CONTAINS && op->type == XR_XIR_BOOL) ||
-                (boolean && library_catalog_map_local_set(module->types, function, op, id));
+                library_catalog_map_local_set(module->types, function, op, id);
         }
         const XrXirTypeNode *map = xr_xir_type_node(module->types, receiver);
         return map && map->kind == XR_XIR_TYPE_MAP && map->element == XR_XIR_STRING &&

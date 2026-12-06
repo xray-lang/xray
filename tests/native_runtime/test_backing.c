@@ -1353,6 +1353,59 @@ static void f64_map_preserves_every_bit(void) {
     xrt_managed_ops_drop(ops);
     fixture_done(&fixture);
 }
+static void f64_map_set_local_is_failure_atomic(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX);
+    XrtManagedOps *float_ops = NULL, *bool_ops = NULL;
+    OK(xrt_map_f64_value_ops(fixture.billing, &float_ops));
+    OK(xrt_map_bool_value_ops(fixture.billing, &bool_ops));
+    XrtStringBacking *a = map_key(&fixture, 0, "a", 1), *b = map_key(&fixture, 1, "b", 1);
+    const XrtMapLiteral empty = {0};
+    XrtMapLiteralDuplicate duplicate = {0};
+    OK(xrt_map_f64_literal_create(fixture.frame, 2, float_ops, &empty, NULL, &duplicate));
+    const int64_t negative_zero = xrt_map_f64_literal_bits(-0.0);
+    const uint64_t nan_payload = UINT64_C(0x7ff81a2b3c4d5e6f);
+    int64_t nan_bits;
+    memcpy(&nan_bits, &nan_payload, sizeof(nan_bits));
+    OK(xrt_map_f64_set_bits_local(fixture.frame, 2, 3, fixture.billing, a, negative_zero));
+    XrtManagedHeader *old_owner = borrow(&fixture, 2);
+    CHECK(old_owner && xrt_managed_retain(old_owner) && !borrow(&fixture, 3));
+    XrtBillingStats before = xrt_billing_owner_stats(fixture.billing);
+    xrt_billing_owner_fail_after(fixture.billing, 0);
+    CHECK(xrt_map_f64_set_bits_local(fixture.frame, 2, 3, fixture.billing, a, nan_bits) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
+    int32_t count = xr_signed_rc_read(&b->managed.references);
+    atomic_store(&b->managed.references, INT32_MAX);
+    CHECK(xrt_map_f64_set_bits_local(fixture.frame, 2, 3, fixture.billing, b, nan_bits) == XRT_MANAGED_REFCOUNT);
+    atomic_store(&b->managed.references, count);
+    CHECK(borrow(&fixture, 2) == old_owner && !borrow(&fixture, 3) &&
+        xr_signed_rc_read(&a->managed.references) == 2 && xr_signed_rc_read(&old_owner->references) == 2);
+    same_bill(fixture.billing, before);
+
+    OK(xrt_map_f64_set_bits_local(fixture.frame, 2, 3, fixture.billing, a, nan_bits));
+    const XrtMapBacking *current = (const XrtMapBacking *)borrow(&fixture, 2);
+    CHECK(&current->managed != old_owner && !borrow(&fixture, 3));
+    bool found = false;
+    int64_t bits = 0;
+    OK(xrt_map_f64_get_bits((const XrtMapBacking *)old_owner, a, &bits, &found));
+    CHECK(found && bits == negative_zero);
+    OK(xrt_map_f64_get_bits(current, a, &bits, &found)); CHECK(found && bits == nan_bits);
+    xrt_managed_drop(old_owner);
+
+    xrt_billing_owner_fail_after(fixture.billing, 0);
+    OK(xrt_map_f64_set_bits_local(fixture.frame, 2, 3, fixture.billing, a, 0));
+    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
+    CHECK(borrow(&fixture, 2) == &current->managed && !borrow(&fixture, 3));
+    OK(xrt_map_bool_literal_create(fixture.frame, 4, bool_ops, &empty, NULL, &duplicate));
+    const XrtManagedHeader *boolean = borrow(&fixture, 4);
+    BAD(xrt_map_f64_set_bits_local(fixture.frame, 4, 3, fixture.billing, a, 0));
+    BAD(xrt_map_bool_set_local(fixture.frame, 2, 3, fixture.billing, a, true));
+    CHECK(borrow(&fixture, 2) == &current->managed && borrow(&fixture, 4) == boolean && !borrow(&fixture, 3));
+    OK(xrt_map_f64_get_bits(current, a, &bits, &found)); CHECK(found && bits == 0);
+    xrt_managed_ops_drop(bool_ops);
+    xrt_managed_ops_drop(float_ops);
+    fixture_done(&fixture);
+}
 static void bool_map_set_local_is_failure_atomic(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX);
@@ -1769,6 +1822,7 @@ int main(void) {
     map_literal_large_inputs();
     bool_map_literals_and_owner();
     bool_map_set_local_is_failure_atomic();
+    f64_map_set_local_is_failure_atomic();
     f64_map_preserves_every_bit();
     set_values_and_transactions();
     set_growth_and_lifetimes();

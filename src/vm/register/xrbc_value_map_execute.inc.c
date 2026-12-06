@@ -312,7 +312,9 @@ static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack 
         return rbc_value_json_map_update(module,stack,activation,access,args);
     if (mutate && rbc_value_kind(module, activation->code, args[0]) == XRT_VALUE_MAP_STRING_RECORD)
         return rbc_value_record_map_set(module, stack, activation, access, args);
-    if (mutate && rbc_value_kind(module, activation->code, args[0]) == XRT_VALUE_MAP_STRING_BOOL) {
+    XrtValueKind mutable_kind = mutate ? rbc_value_kind(module, activation->code, args[0]) : XRT_VALUE_UNIT;
+    if (mutable_kind == XRT_VALUE_MAP_STRING_BOOL || mutable_kind == XRT_VALUE_MAP_STRING_F64) {
+        bool floating = mutable_kind == XRT_VALUE_MAP_STRING_F64;
         XrtExternalOwner external;
         XrtPlace place;
         XrtManagedStatus status = rbc_value_binding_place(module, stack,
@@ -321,10 +323,15 @@ static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack 
         if (status == XRT_MANAGED_OK) status = rbc_value_string_borrow(activation, args[1], &key);
         if (status != XRT_MANAGED_OK) return status;
         XrRbcRegister *value = rbc_value_register(stack, activation, args[2]);
-        if (!value || value->bits > 1) return XRT_MANAGED_ARGUMENT;
+        if (!value || (!floating && value->bits > 1)) return XRT_MANAGED_ARGUMENT;
         const XrLirHomeWorkspace *workspace = &activation->code->homes->workspaces[access.window];
-        xrt_native_map_bool_set_local(place, activation->frame, workspace->first_owner, key,
-            value->bits == 1, source);
+        if (floating) {
+            int64_t bits;
+            memcpy(&bits, &value->bits, sizeof(bits));
+            xrt_native_map_f64_set_local(place, activation->frame, workspace->first_owner, key, bits, source);
+        } else
+            xrt_native_map_bool_set_local(place, activation->frame, workspace->first_owner, key,
+                value->bits == 1, source);
         return XRT_MANAGED_OK;
     }
     const XrtBackingTypes *types=NULL;

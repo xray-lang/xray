@@ -341,7 +341,8 @@ static XrXirType lower_record_map_row(const Lower *c, XrXirType type) {
     return xr_xir_type_is_struct(types, row) ? row : XR_XIR_UNIT;
 }
 static bool lower_local_map_type(const Lower *c, XrXirType type) {
-    return lower_bool_map_type(c, type) || lower_record_map_row(c, type) != XR_XIR_UNIT;
+    return lower_bool_map_type(c, type) || lower_f64_map_type(c, type) ||
+        lower_record_map_row(c, type) != XR_XIR_UNIT;
 }
 static bool lower_set_type(const Lower *c,XrXirType type) {
     const XrXirTypeNode *node=xr_xir_type_node(c->source->types,type);
