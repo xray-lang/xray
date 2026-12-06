@@ -63,20 +63,21 @@ static inline XrXirType xir_json_record_array_element(const XrXirTypes *types, X
     XrXirType element = xir_json_array_element(types, type);
     return xr_xir_type_is_struct(types, element) ? element : XR_XIR_UNIT;
 }
+/* The F64 row carrier supports exactly two Array levels. */
+static inline bool xir_json_float_matrix(const XrXirTypes *types, XrXirType type) {
+    return xir_json_array_element(types, xir_json_array_element(types, type)) == XR_XIR_F64;
+}
 static inline XrXirType xir_json_composite_array_element(const XrXirTypes *types, XrXirType type) {
     XrXirType element = xir_json_record_array_element(types, type);
     if (element != XR_XIR_UNIT) return element;
     element = xir_json_array_element(types, type);
-    return element == xr_xir_nested_i64_array_element(types, type) ? element : XR_XIR_UNIT;
+    return (element == xr_xir_nested_i64_array_element(types, type) || xir_json_float_matrix(types, type)) ?
+        element : XR_XIR_UNIT;
 }
 static inline XrXirType xir_json_integer_tree_payload(const XrXirTypes *types, XrXirType type) {
     XrXirType payload = xr_xir_nullable_element(types, type);
     XrXirType array = payload ? payload : type;
     return xr_xir_nested_i64_array_element(types, array) ? array : XR_XIR_UNIT;
-}
-/* The concrete text and Value readers share this exact two-level Array shape. */
-static inline bool xir_json_float_matrix(const XrXirTypes *types, XrXirType type) {
-    return xir_json_array_element(types, xir_json_array_element(types, type)) == XR_XIR_F64;
 }
 /* Common injection authenticates an exact governed member. This relation does
  * not grant Source implicit conversion of composite values or codec authority. */
