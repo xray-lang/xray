@@ -1434,12 +1434,12 @@ typedef struct RbcParallelRange {
     XrtModuleLayout *layout;
     XrtModuleState *state;
     XrtLocationOwner *locations;
-    XrtLiteralRegistry *literals;
     uint64_t *captures;
     RbcFunctionCall owned;
     uint32_t target, source;
     XrPodScalar result;
     int64_t start;
+    XrtLiteralRegistry *literals;
 } RbcParallelRange;
 
 typedef struct RbcParallelWork {

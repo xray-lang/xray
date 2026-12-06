@@ -476,8 +476,8 @@ static XrtManagedStatus parallel_plan_map_run(const void *context, unsigned char
 XR_FUNCDEF XrtManagedStatus xrt_parallel_plan_map_scalar(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types, XrtBackingArrayKind kind, const XrtPlanI64Dispatch *plan, int64_t start,
     XrtParallelPlanMapLane callback, void *context, XrtExecutionFailure *failure) {
-    if (!plan || !callback || plan->count < 0 || plan->workers < 0 || !failure || failure->kind ||
-        (plan->count && start > INT64_MAX - (plan->count - 1))) return XRT_MANAGED_ARGUMENT;
+    if (kind == XRT_BACKING_ARRAY_STRING || !plan || !callback || plan->count < 0 || plan->workers < 0 ||
+        !failure || failure->kind || (plan->count && start > INT64_MAX - (plan->count - 1))) return XRT_MANAGED_ARGUMENT;
     XrtParallelPlanMap request = {plan, start, callback, context};
     if ((uint64_t)plan->count > SIZE_MAX) return XRT_MANAGED_OVERFLOW;
     return parallel_map_construct(frame, slot, types, kind,
