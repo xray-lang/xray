@@ -71,6 +71,12 @@
     "stderr": "",
     "set_env": {"XRAY_WORKERS": "2"}
   },
+  "parallel_foreach_owned_atomic": {
+    "exit": 0,
+    "stdout": "523776\ntrue\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
   "parallel_reduce_sum": {
     "exit": 0,
     "stdout": "2\n530961\n17\n",

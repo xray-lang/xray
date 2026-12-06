@@ -108,7 +108,8 @@ static bool rbc_value_function_access_valid(const XrRbcModule *module,const XrRb
             if (callee->captures[p].kind==XR_RBC_CALLABLE_BINDING) {
                 if (home->transport!=XR_LIR_CALLABLE_TRANSPORT_FRAME ||
                     !rbc_value_scalar(code,function,value,XR_RBC_I64_BINDING)) return false;
-            } else if ((callee->captures[p].kind==XR_RBC_CALLABLE_FUNCTION &&
+            } else if (((callee->captures[p].kind==XR_RBC_CALLABLE_FUNCTION ||
+                    callee->captures[p].kind==XR_RBC_CALLABLE_HOME) &&
                     home->transport!=XR_LIR_CALLABLE_TRANSPORT_OWNED) ||
                 !rbc_value_callable_argument(module,code,function,value,callee->captures[p])) return false;
         }

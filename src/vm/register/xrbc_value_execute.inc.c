@@ -657,6 +657,13 @@ static XrtManagedStatus rbc_value_place(RbcValueOrigin origin, bool temporary, s
 static XrtManagedStatus rbc_value_borrow_header(RbcValueOrigin origin, const XrLirValueHome *home,
     const XrtManagedHeader **output) {
     RbcValueActivation *activation = origin.activation;
+    if (home && home->parameter && home->parameter <= activation->code->parameter_count &&
+        activation->borrowed_parameters[home->parameter - 1] &&
+        home->type && home->type <= activation->image->type_count &&
+        activation->image->types[home->type - 1].kind == XRT_VALUE_ATOMIC_I64) {
+        memcpy(output, activation->borrowed_parameters[home->parameter - 1], sizeof(*output));
+        return *output ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+    }
     if (home && activation->owned_code && activation->frame && !home->parameter &&
         home->owner_count == 1 && home->first_owner < activation->frame_locations.slot_count) {
         const XrtManagedFrameLocations *locations = &activation->frame_locations;

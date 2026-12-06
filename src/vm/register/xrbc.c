@@ -1435,6 +1435,7 @@ typedef struct RbcParallelRange {
     XrtModuleState *state;
     XrtLocationOwner *locations;
     uint64_t *captures;
+    RbcFunctionCall owned;
     uint32_t target, source;
     int64_t start;
 } RbcParallelRange;
@@ -1454,7 +1455,8 @@ static int64_t rbc_parallel_invoke(XrRbcExecution *execution, const RbcParallelR
     const XrRbcFunction *function = &call->module->functions[call->target];
     uint32_t captures = function->capture_count;
     xr_rbc_entry_clear(stack->slots, &execution->entries[call->target]);
-    for (uint32_t p = 0; p < captures; ++p) stack->slots[p].bits = call->captures[p];
+    if (call->captures)
+        for (uint32_t p = 0; p < captures; ++p) stack->slots[p].bits = call->captures[p];
     for (uint32_t p = 0; p < arity; ++p) memcpy(&stack->slots[captures + p].bits, &arguments[p], sizeof(int64_t));
     if (function->state_capture) stack->slots[captures + arity].state = call->state;
     if (function->reference_spill_count)
@@ -1465,6 +1467,12 @@ static int64_t rbc_parallel_invoke(XrRbcExecution *execution, const RbcParallelR
     stack->cell_count = function->cell_count;
     stack->spill_count = function->spill_count;
     xr_rbc_begin(execution);
+    if (execution->pending->status == XR_RBC_OK && call->owned.binding.owner) {
+        RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
+        XrtManagedStatus status = activation ? rbc_value_function_captures(call->module, stack,
+            activation, &call->owned) : XRT_MANAGED_ARGUMENT;
+        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, call->source);
+    }
     if (execution->pending->status == XR_RBC_OK) xr_rbc_dispatch_task(execution);
     if (execution->pending->status != XR_RBC_OK || stack->depth || stack->task_wait || stack->group)
         xrt_native_managed_failure(execution->pending->status == XR_RBC_OUT_OF_MEMORY ?
@@ -1536,13 +1544,24 @@ static XrtManagedStatus rbc_parallel_arguments(const XrRbcModule *module, const 
     const XrtValueImageType *environment = call->binding.owner ? &image->types[call->entry->environment_type - 1] : NULL;
     for (uint32_t p = 0; p < function->capture_count; ++p) {
         XrRbcCallableValue capture = function->captures[p];
-        if (capture.kind != XR_RBC_CALLABLE_SCALAR) return XRT_MANAGED_ARGUMENT;
+        uint64_t bits;
         if (environment) {
             XrtValueImageSlot field = image->slots[environment->first_capture + p];
-            if (!rbc_state_scalar_load(image->types[field.type - 1].kind, call->captures + field.offset, &captures[p]))
+            XrtValueKind kind = image->types[field.type - 1].kind;
+            const uint8_t *address = call->captures + field.offset;
+            if (capture.kind == XR_RBC_CALLABLE_HOME) {
+                if (kind != XRT_VALUE_ATOMIC_I64 || capture.type != field.type) return XRT_MANAGED_ARGUMENT;
+                XrtManagedHeader *atomic = NULL;
+                memcpy(&atomic, address, sizeof(atomic));
+                if (!xrt_native_atomic_matches(atomic, XRT_VALUE_ATOMIC_I64)) return XRT_MANAGED_ARGUMENT;
+                continue;
+            }
+            if (!rbc_state_scalar_load(kind, address, &bits))
                 return XRT_MANAGED_ARGUMENT;
-        } else captures[p] = stack->spills[call->frame_captures + p].bits;
-        if (!xr_rbc_callable_scalar_valid(capture, captures[p])) return XRT_MANAGED_ARGUMENT;
+        } else bits = stack->spills[call->frame_captures + p].bits;
+        if (capture.kind != XR_RBC_CALLABLE_SCALAR || !xr_rbc_callable_scalar_valid(capture, bits))
+            return XRT_MANAGED_ARGUMENT;
+        if (captures) captures[p] = bits;
     }
     if (function->state_capture) {
         if (environment) return XRT_MANAGED_ARGUMENT;
@@ -1569,21 +1588,33 @@ static XrtManagedStatus rbc_parallel_receive(const XrRbcModule *module, XrRbcSta
         function->parameter_count != function->capture_count + arity + function->state_capture)
         return XRT_MANAGED_ARGUMENT;
 
+    bool owned = false;
+    for (uint32_t p = 0; p < function->capture_count; ++p)
+        owned |= function->captures[p].kind == XR_RBC_CALLABLE_HOME;
+    if (owned && !call.binding.owner) return XRT_MANAGED_ARGUMENT;
     void *storage = NULL;
-    if (function->capture_count) {
+    if (function->capture_count && !owned) {
         status = xrt_sched_frame_allocate(xrt_execution_tasks(),
             (size_t)function->capture_count * sizeof(uint64_t), &storage);
         if (status != XRT_MANAGED_OK) return status;
     }
     XrtModuleState *state = owner->task_state;
     status = rbc_parallel_arguments(module, stack, &call, storage, &state);
+    if (status == XRT_MANAGED_OK && owned && !xrt_managed_retain(call.binding.owner))
+        status = XRT_MANAGED_REFCOUNT;
     if (status == XRT_MANAGED_OK) {
         *output = (RbcParallelRange){
             .module=module, .owner=owner, .layout=state ? owner->layout : NULL, .state=state,
-            .locations=owner->pending->locations, .captures=storage, .target=target, .source=source, .start=start
+            .locations=owner->pending->locations, .captures=storage, .owned=owned ? call : (RbcFunctionCall){0},
+            .target=target, .source=source, .start=start
         };
     } else if (storage) xrt_native_task_frame_free(storage);
     return status;
+}
+
+static void rbc_parallel_release(RbcParallelRange *range) {
+    if (range->captures) xrt_native_task_frame_free(range->captures);
+    xrt_managed_drop(range->owned.binding.owner);
 }
 
 static XrtManagedStatus rbc_parallel_bounds(XrRbcStack *stack, RbcValueActivation *activation,
@@ -1622,7 +1653,7 @@ static XrtManagedStatus rbc_parallel_range(const XrRbcModule *module, XrRbcStack
     } else {
         status = xrt_sched_batch(scheduler, (uint64_t)count, 128, workers, rbc_parallel_lane, &range, &failure);
     }
-    if (range.captures) xrt_native_task_frame_free(range.captures);
+    rbc_parallel_release(&range);
     if (failure.kind) xrt_execution_rethrow_take(&failure);
     return status == XRT_MANAGED_OK && result ? rbc_value_publish_leaf(activation, result) : status;
 }
@@ -1652,7 +1683,7 @@ static XrtManagedStatus rbc_parallel_map_into(const XrRbcModule *module, XrRbcSt
     const XrLirHomeWorkspace *staging = &activation->code->homes->workspaces[workspace];
     XrtExecutionFailure failure = {0};
     status = xrt_parallel_map_into_i64(&output, activation->frame, staging->first_owner, types, &request, &failure);
-    if (range.captures) xrt_native_task_frame_free(range.captures);
+    rbc_parallel_release(&range);
     if (failure.kind) xrt_execution_rethrow_take(&failure);
     return status;
 }
@@ -1737,7 +1768,7 @@ static XrtManagedStatus rbc_parallel_plan_range(const XrRbcModule *module, XrRbc
     int64_t outcome;
     XrtExecutionFailure failure = {0};
     status = xrt_sched_plan_i64(xrt_execution_tasks(), &dispatch, &outcome, &failure);
-    if (range.captures) xrt_native_task_frame_free(range.captures);
+    rbc_parallel_release(&range);
     if (failure.kind) xrt_execution_rethrow_take(&failure);
     if (status == XRT_MANAGED_OK)
         memcpy(&rbc_value_register(stack, activation, result)->bits, &outcome, sizeof(outcome));
@@ -1775,7 +1806,7 @@ static XrtManagedStatus rbc_parallel_plan_map(const XrRbcModule *module, XrRbcSt
         status = xrt_parallel_plan_map_into_i64(&output, activation->frame, staging->first_owner, types, &dispatch,
             start, rbc_parallel_plan_map_lane, &range, &failure);
     }
-    if (range.captures) xrt_native_task_frame_free(range.captures);
+    rbc_parallel_release(&range);
     if (failure.kind) xrt_execution_rethrow_take(&failure);
     return status == XRT_MANAGED_OK && result ? rbc_value_publish_leaf(activation, result) : status;
 }
@@ -1866,8 +1897,8 @@ static XrtManagedStatus rbc_parallel_reduce_receive(const XrRbcModule *module, X
 
 static void rbc_parallel_reduce_drop(RbcParallelReduce *reduce) {
     if (reduce->merge) rbc_task_drop(reduce->merge);
-    if (reduce->body.captures) xrt_native_task_frame_free(reduce->body.captures);
-    if (reduce->combine.captures) xrt_native_task_frame_free(reduce->combine.captures);
+    rbc_parallel_release(&reduce->body);
+    rbc_parallel_release(&reduce->combine);
 }
 
 static XrtManagedStatus rbc_parallel_reduce(const XrRbcModule *module, XrRbcStack *stack,

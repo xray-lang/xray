@@ -1,0 +1,28 @@
+import parallel
+
+fn counter() -> Atomic<i64> {
+    return Atomic<i64>(0)
+}
+
+fn exercise() {
+    const arrived = counter()
+    const sum = counter()
+    try! parallel.forEach(0..1024, i => {
+        if (i == 0 || i == 512) {
+            arrived.add(1, Ordering.Release)
+            while (arrived.load(Ordering.Acquire) != 2) {}
+        }
+        sum.add(i, Ordering.Relaxed)
+    }, parallel.Options(2))
+    print(sum.load(Ordering.Relaxed))
+
+    const finalOwner = counter()
+    const visit: nosuspend fn(i64) = i => {
+        finalOwner.add(i, Ordering.Relaxed)
+        assert(finalOwner.load(Ordering.Relaxed) >= i)
+    }
+    try! parallel.forEach(0..1024, visit, parallel.Options(2))
+    print(true)
+}
+
+exercise()

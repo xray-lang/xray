@@ -109,10 +109,12 @@ static XrtManagedStatus rbc_value_function_captures(const XrRbcModule *module,Xr
         XrRbcCallableValue capture=target->captures[p];
         const uint8_t *bytes;
         XrtValueKind kind=XRT_VALUE_UNIT;
+        uint32_t field_type = 0;
         if (environment) {
             XrtValueImageSlot slot=child->image->slots[environment->first_capture+p];
             bytes=call->captures+slot.offset;
             kind=child->image->types[slot.type-1].kind;
+            field_type = slot.type;
         } else bytes=(const uint8_t *)(stack->spills+call->frame_captures)+offset;
         if (capture.kind==XR_RBC_CALLABLE_FUNCTION) {
             XrtFunction binding; memcpy(&binding,bytes,sizeof(binding));
@@ -131,6 +133,13 @@ static XrtManagedStatus rbc_value_function_captures(const XrRbcModule *module,Xr
             child->parameter_storage[p].cell=cell;
             child->borrowed_parameters[p]=(const uint8_t *)&child->parameter_storage[p].cell;
             offset+=sizeof(cell);
+        } else if (capture.kind == XR_RBC_CALLABLE_HOME) {
+            if (kind != XRT_VALUE_ATOMIC_I64 || field_type != capture.type ||
+                rbc_value_home(child->code, value)->type != field_type) return XRT_MANAGED_ARGUMENT;
+            const XrtManagedHeader *atomic = NULL;
+            memcpy(&atomic, bytes, sizeof(atomic));
+            if (!atomic) return XRT_MANAGED_ARGUMENT;
+            child->borrowed_parameters[p] = bytes;
         } else if (capture.kind==XR_RBC_CALLABLE_REFERENCE) {
             const XrLirValueHome *home=rbc_value_home(child->code,value);
             if (!environment || capture.type!=XR_RBC_MAP_STRING_I64 || kind!=XRT_VALUE_MAP_STRING_I64 ||

@@ -43,6 +43,7 @@ static bool rbc_callable_signature_home_type(const XrtValueImage *image, uint32_
         (image && image->types && type && type <= image->type_count &&
             (xrt_value_image_json_scalar_map_shape(image,type-1) ||
              rbc_callable_payloadless_sum_signature(&image->types[type - 1]) ||
+             image->types[type - 1].kind == XRT_VALUE_ATOMIC_I64 ||
              xrt_value_image_json_scalar_shape(image, type - 1)));
 }
 
@@ -223,6 +224,14 @@ static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
             f->register_callable_count != 0) return false;
         for (uint32_t p = 0; p < f->capture_count; ++p) {
             XrRbcCallableValue value = f->captures[p];
+            if (value.kind == XR_RBC_CALLABLE_HOME) {
+                const XrtValueImage *image = xr_rbc_module_value_image(m);
+                if (!image || !value.type || value.type > image->type_count ||
+                    image->types[value.type - 1].kind != XRT_VALUE_ATOMIC_I64 ||
+                    !rbc_callable_home_parameter(m, callable_code, p, value.type) ||
+                    rbc_register_kind(f, p) != XR_RBC_BITS) return false;
+                continue;
+            }
             if (value.kind == XR_RBC_CALLABLE_CELL) {
                 const XrRbcValueCode *code=xr_rbc_module_value_code(m,(uint32_t)n);
                 const XrtValueImage *image=xr_rbc_module_value_image(m);
