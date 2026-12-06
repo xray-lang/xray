@@ -479,12 +479,11 @@ static const char *c_external_name(XrLirExternKind kind) {
     switch (kind) {
     case XR_LIR_EXTERN_PRINT_I64: return "xrt_print_i64";
     case XR_LIR_EXTERN_PRINT_STRING: return "xrt_print_string";
-    case XR_LIR_EXTERN_CLOCK_REALTIME: return "xrt_clock_realtime_nanos";
-    case XR_LIR_EXTERN_CLOCK_CPU: return "xrt_clock_process_cpu_nanos";
-    case XR_LIR_EXTERN_CLOCK_MONOTONIC: return "xrt_clock_monotonic_nanos";
-    case XR_LIR_EXTERN_UTC_OFFSET_AT: return "xrt_clock_utc_offset_at";
     case XR_LIR_EXTERN_ASSERT_CONDITION: return "xrt_assert_condition";
-    default: return xr_lir_math_external(kind).name;
+    default: {
+        const char *host_name = xr_lir_i64_host_external_name(kind);
+        return host_name ? host_name : xr_lir_math_external(kind).name;
+    }
     }
 }
 static bool c_display_point(LirC *, const XrLirInstructionView *);
