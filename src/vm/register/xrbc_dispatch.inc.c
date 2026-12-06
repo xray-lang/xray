@@ -742,6 +742,15 @@ XR_RBC_CASE(TASK_BEGIN_CANCEL_UNWIND) {
     XR_RBC_REG(XR_RBC_A()) = !rbc_task_cancel_masked(module, stack) && xrt_native_task_begin_cancel_unwind(XR_RBC_SOURCE());
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(TEST_BEGIN_DEADLINE_UNWIND) {
+    if (stack->depth != 1) return XR_RBC_INVALID;
+    XR_RBC_REG(XR_RBC_A()) = xrt_test_action_deadline_begin_unwind(XR_RBC_SOURCE());
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(TEST_RAISE_DEADLINE) {
+    if (stack->depth != 1) return XR_RBC_INVALID;
+    xrt_test_action_deadline_raise();
+}
 XR_RBC_CASE(CHANNEL_SEND_RAISE) {
     if (!stack->values || !stack->values->top || stack->values->top->depth != stack->depth) return XR_RBC_INVALID;
     xrt_native_channel_send_raise(stack->values->top->send_failure);

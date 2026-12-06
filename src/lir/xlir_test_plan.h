@@ -22,6 +22,7 @@ typedef struct XrLirTestPlanRole {
     XrLirFunction function;
     /* Checked declaration metadata. Only a valid function permits a start. */
     uint32_t timeout_milliseconds;
+    bool synchronous; /* Proven on the exact Closed function; absent if excluded. */
 } XrLirTestPlanRole;
 
 typedef struct XrLirTestCatalogEntry {

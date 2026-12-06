@@ -1,0 +1,24 @@
+import time
+
+var state: i64 = 40
+
+@test
+fn expires() {
+    state = state + 1
+    const witness = 91
+    defer { print(witness) }
+    while (true) {
+        Task.checkCancelled()
+    }
+}
+
+@test
+fn same_instance() {
+    assertEqual(state, 41)
+    print(state)
+}
+
+@test
+fn suspends() {
+    time.sleep(1)
+}

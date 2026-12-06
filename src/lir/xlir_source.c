@@ -15,7 +15,7 @@
 #include "xlir_builder.h"
 #include "xlir_inline.h"
 #include "xlir_sccp.h"
-#include "xlir_test_plan.h"
+#include "xlir_test_plan_internal.h"
 #include "shared/xr_string_core.h"
 #include "toolchain/xcompiler_session.h"
 #include "xir/xxir_builtin_stdlib.h"
@@ -84,19 +84,6 @@ static XrXirStatus source_receive_test(void *context, const XrXirSpecializationM
     return source_map_function(map, selection->source_function, &selection->closed_function);
 }
 
-struct XrLirTestPlan {
-    XrLirLowered lowered;
-    uint32_t role_count;
-    XrLirTestBinding *roles;
-    XrLirTestCatalogEntry *catalog;
-    XrFingerprint source_sha256;
-};
-
-_Static_assert(_Alignof(XrLirTestPlan) >= _Alignof(XrLirTestBinding),
-    "test role records follow their plan at natural alignment");
-_Static_assert(_Alignof(XrLirTestBinding) >= _Alignof(XrLirTestCatalogEntry),
-    "catalog entries follow role records at natural alignment");
-
 static bool source_root_role(const XrXirDeclarations *declarations, uint32_t function) {
     const XrXirFunctionIdentity *identity = &declarations->functions[function];
     return identity->module == declarations->root_module &&
@@ -164,6 +151,10 @@ static XrXirStatus source_receive_test_plan(void *context, const XrXirSpecializa
             identity->test_timeout_milliseconds != role->timeout_milliseconds ||
             function->name_length != role->name_length ||
             memcmp(function->name, role->name, role->name_length)) return XR_XIR_BAD_STRUCTURE;
+        XrXirEffect suspend;
+        role->synchronous = role->role != XR_XIR_TEST_ROLE_SKIP &&
+            xr_xir_compile_specialization_suspend(map->closed, role->function, &suspend) == XR_XIR_OK &&
+            suspend == XR_XIR_EFFECT_NONE;
         if (plan->catalog) plan->catalog[i].closed_function = role->function;
     }
     return XR_XIR_OK;
@@ -468,43 +459,6 @@ XR_FUNC XrLirSourceStatus xr_lir_compile_test_catalog(const XrLirSourceRequest *
     XrLirTestPlan **output, XrLirSourceFailure *failure) {
     if (!output) return XR_LIR_SOURCE_BAD_ARGUMENT;
     return source_compile(request, NULL, NULL, NULL, NULL, output, NULL, true, NULL, failure);
-}
-
-XR_FUNC bool xr_lir_test_plan_catalog(const XrLirTestPlan *plan, XrLirTestCatalogView *output) {
-    if (!plan || !plan->catalog || !output) return false;
-    *output = (XrLirTestCatalogView){plan->source_sha256, plan->catalog, plan->role_count};
-    return true;
-}
-
-XR_FUNC XrLirFunction xr_lir_test_plan_initializer(const XrLirTestPlan *plan) {
-    return plan ? plan->lowered.entry : (XrLirFunction){0};
-}
-
-XR_FUNC uint32_t xr_lir_test_plan_role_count(const XrLirTestPlan *plan) {
-    return plan ? plan->role_count : 0;
-}
-
-XR_FUNC XrLirStatus xr_lir_test_plan_role_at(const XrLirTestPlan *plan, uint32_t ordinal,
-    XrLirTestPlanRole *output) {
-    if (!plan || ordinal >= plan->role_count || !output) return XR_LIR_INVALID_ARGUMENT;
-    const XrLirTestBinding *role = &plan->roles[ordinal];
-    XrLirTestPlanRole view = {.role = role->role, .name = role->name, .name_length = role->name_length,
-        .timeout_milliseconds = role->timeout_milliseconds};
-    if (role->function != UINT32_MAX && role->role != XR_XIR_TEST_ROLE_SKIP) {
-        XrLirStatus status = xr_lir_function_at(plan->lowered.module, role->function, &view.function);
-        if (status != XR_LIR_OK) return status;
-    }
-    *output = view;
-    return XR_LIR_OK;
-}
-
-XR_FUNC XrLirStatus xr_lir_test_plan_check_role(const XrLirTestPlan *plan, uint32_t ordinal,
-    XrLirFunction function) {
-    XrLirTestPlanRole role;
-    if (!function.id || xr_lir_test_plan_role_at(plan, ordinal, &role) != XR_LIR_OK ||
-        function.module != role.function.module || function.id != role.function.id)
-        return XR_LIR_INVALID_ARGUMENT;
-    return XR_LIR_OK;
 }
 
 XR_FUNC void xr_lir_test_plan_free(XrLirTestPlan *plan) {

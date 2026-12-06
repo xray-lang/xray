@@ -647,6 +647,14 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         return a < registers && b < registers && !c &&
             rbc_register_kind(function, a) == XR_RBC_BITS && rbc_register_kind(function, b) == XR_RBC_BITS;
     case XR_RBC_CHANNEL_SEND_RAISE: case XR_RBC_TASK_RAISE_CANCEL: return xr_rbc_module_code_owner(module) && !a && !b && !c;
+    case XR_RBC_TEST_BEGIN_DEADLINE_UNWIND: case XR_RBC_TEST_RAISE_DEADLINE: {
+        const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(module);
+        if (!owner || !owner->deadline_root || owner->deadline_root > owner->function_count ||
+            function != &owner->functions[owner->deadline_root - 1] || function->cleanup_only || b || c) return false;
+        if (op == XR_RBC_TEST_RAISE_DEADLINE) return !a;
+        if (a >= registers || rbc_register_kind(function, a) != XR_RBC_BITS) return false;
+        break;
+    }
     case XR_RBC_TASK_BEGIN_CANCEL_UNWIND:
         if (!xr_rbc_module_code_owner(module) || a >= registers || b || c || rbc_register_kind(function,a) != XR_RBC_BITS) return false;
         break;
@@ -1960,6 +1968,7 @@ typedef struct XrRbcRunHooks {
     const XrtTestRetirementHook *retirement;
     XrtMetadataCloser test_close;
     XrRbcHostedRoot *host;
+    XrtTestActionBudget test_budget;
     bool receives_temp, process_owned;
 } XrRbcRunHooks;
 
@@ -1971,7 +1980,7 @@ static XrRbcOutcome *rbc_execution_run(XrRbcExecution *execution, XrRbcRunHooks 
     if (hooks.test_close) {
         status = xrt_run_embedded_test_action(outcome->locations, &outcome->failure,
             xr_rbc_root, execution, &execution->values, hooks.test_close, hooks.retirement, hooks.control,
-            (XrtTestActionBudget){0});
+            hooks.test_budget);
     } else if (hooks.process_owned) {
         status = xrt_run_process_owned(outcome->locations, &outcome->failure, xr_rbc_root, execution,
             &execution->values, hooks.receives_temp ? &outcome->temp : NULL);
@@ -2006,6 +2015,8 @@ static XrRbcOutcome *rbc_execution_run(XrRbcExecution *execution, XrRbcRunHooks 
         outcome->status = XR_RBC_TEMP_FAILURE;
     else if (status == XRT_EXECUTION_FAILURE && outcome->failure.kind == XRT_FAILURE_DEADLOCK)
         outcome->status = XR_RBC_DEADLOCK;
+    else if (status == XRT_EXECUTION_FAILURE && outcome->failure.kind == XRT_FAILURE_TEST_TIMEOUT)
+        outcome->status = XR_RBC_TEST_TIMEOUT;
     else {
         if (status != XRT_EXECUTION_COMPLETED) outcome->status = XR_RBC_INVALID;
         xrt_locations_release(outcome->locations);
@@ -2045,9 +2056,9 @@ XR_FUNC XrRbcOutcome *xr_rbc_execution_run_process_owned(XrRbcExecution *executi
 
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_test_action(XrRbcExecution *execution,
     const XrtTestRetirementHook *hook, XrtMetadataCloser close_metadata,
-    const XrtHostExecutionControl *control) {
+    const XrtHostExecutionControl *control, XrtTestActionBudget budget) {
     return close_metadata ? rbc_execution_run(execution,
-        (XrRbcRunHooks){.control=control, .retirement=hook, .test_close=close_metadata}) : NULL;
+        (XrRbcRunHooks){.control=control, .retirement=hook, .test_close=close_metadata, .test_budget=budget}) : NULL;
 }
 
 XR_FUNC bool xr_rbc_execution_root_retired(const XrRbcExecution *execution) {
@@ -2272,6 +2283,11 @@ XR_FUNC const XrtErrorSnapshot *xr_rbc_outcome_uncaught_error(const XrRbcOutcome
 
 XR_FUNC const XrtDeadlockReport *xr_rbc_outcome_deadlock(const XrRbcOutcome *outcome) {
     return outcome && outcome->status==XR_RBC_DEADLOCK ? outcome->failure.detail.deadlock : NULL;
+}
+
+XR_FUNC const XrtSourceLocation *xr_rbc_outcome_test_timeout_location(const XrRbcOutcome *outcome) {
+    return outcome && outcome->status == XR_RBC_TEST_TIMEOUT
+        ? xrt_locations_get(outcome->locations, outcome->failure.detail.test_timeout_source) : NULL;
 }
 
 XR_FUNC size_t xr_rbc_outcome_try_trace_count(const XrRbcOutcome *outcome) {

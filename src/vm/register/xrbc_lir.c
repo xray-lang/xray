@@ -159,7 +159,7 @@ typedef struct {
     size_t value_access_capacity, value_argument_capacity, value_display_capacity, value_call_cursor;
     size_t value_region_access_capacity;
     size_t binding_event_cursor, binding_workspace_cursor, binding_forwarding_cursor, array_local_cursor;
-    bool typed_values, invoke_edges;
+    bool typed_values, invoke_edges, deadline_root;
     uint32_t *slots, *spill_home, *edge_spill;
     uint32_t *aggregate_home, *aggregate_scratch;
     uint32_t *scope_home;
@@ -1684,11 +1684,12 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     case XR_LIR_SLEEP_RAISE:
         return rbc_lir_emit(c, XR_RBC_SLEEP_RAISE, 0, 0, 0, 0);
     case XR_LIR_TASK_BEGIN_CANCEL_UNWIND:
-        return rbc_lir_emit(c, XR_RBC_TASK_BEGIN_CANCEL_UNWIND, result, 0, 0, 0);
+        return rbc_lir_emit(c, c->deadline_root ? XR_RBC_TEST_BEGIN_DEADLINE_UNWIND : XR_RBC_TASK_BEGIN_CANCEL_UNWIND,
+            result, 0, 0, 0);
     case XR_LIR_CHANNEL_SEND_RAISE:
         return rbc_lir_emit(c, XR_RBC_CHANNEL_SEND_RAISE, 0, 0, 0, 0);
     case XR_LIR_TASK_RAISE_CANCEL:
-        return rbc_lir_emit(c, XR_RBC_TASK_RAISE_CANCEL, 0, 0, 0, 0);
+        return rbc_lir_emit(c, c->deadline_root ? XR_RBC_TEST_RAISE_DEADLINE : XR_RBC_TASK_RAISE_CANCEL, 0, 0, 0, 0);
     case XR_LIR_TASK_CHECK_CANCELLED:
         return rbc_lir_emit(c, XR_RBC_TASK_CHECK_CANCELLED, 0, 0, 0, 0);
     case XR_LIR_TASK_IS_MAIN:
@@ -2446,7 +2447,7 @@ static void rbc_code_retire(XrRbcCodeOwner *owner) {
     xr_free(image);
 }
 static bool rbc_lir_seal(XrRbcProgram *program, bool startup, const XrLirFunction *actions,
-    const uint32_t *action_entries, uint32_t action_count) {
+    const uint32_t *action_entries, uint32_t action_count, uint32_t deadline_root) {
     XrRbcCodeImage *image = xr_calloc(1, sizeof(*image));
     if (!image) return false;
     bool has_error_roots = startup;
@@ -2489,6 +2490,7 @@ static bool rbc_lir_seal(XrRbcProgram *program, bool startup, const XrLirFunctio
     image->code.functions = image->module.functions;
     image->code.function_count = image->module.function_count;
     image->code.uncaught_error_roots = image->uncaught_error_roots;
+    image->code.deadline_root = deadline_root;
     image->code.value_homes = image->value_homes;
     image->code.value_codes = image->value_codes;
     image->code.values = image->value_image ? xr_lir_value_image_view(image->value_image) : NULL;
@@ -2714,7 +2716,8 @@ static bool rbc_lir_call_plans(XrRbcProgram *p, size_t f) {
     return true;
 }
 static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t *ids,
-    const uint32_t *mapping, XrRbcProgram *p, const XrLirValueLayouts *layouts, XrRbcCompileDiagnostic *d) {
+    const uint32_t *mapping, XrRbcProgram *p, const XrLirValueLayouts *layouts, uint32_t deadline_function,
+    XrRbcCompileDiagnostic *d) {
     uint32_t source_id = 0;
     size_t literals = xr_lir_literal_count(input);
     RbcLirLiteralPool pool = {.program = p, .layouts=layouts};
@@ -2735,7 +2738,7 @@ static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t
     for (size_t f = 0; f < p->module.function_count; ++f) {
         RbcLirCompiler c = {.input = input, .function = {input, ids[f]},
             .functions = mapping, .diagnostic = d, .source_id = source_id, .literals = &pool,
-            .homes=p->value_homes ? p->value_homes[f] : NULL};
+            .homes=p->value_homes ? p->value_homes[f] : NULL, .deadline_root=ids[f] == deadline_function};
         xr_lir_function_view(input, c.function, &c.view);
         d->function = ids[f];
         bool success = rbc_lir_function(&c, &((XrRbcFunction *) p->module.functions)[f]);
@@ -2867,7 +2870,35 @@ typedef struct RbcLirCompileSelection {
     const XrLirFunction *actions;
     uint32_t action_count, *action_entries;
     const XrRbcLirPackageI64Provider *provider;
+    uint32_t deadline_function;
 } RbcLirCompileSelection;
+
+/* A deadline projection may replace only a verified cleanup guard in an
+ * action that cannot also be called, bound or started by guest code. */
+static bool rbc_lir_deadline_root(const XrLirModule *input, uint32_t deadline) {
+    bool guarded = false;
+    for (uint32_t f = 0; f < input->function_count; ++f) {
+        const XrLirFunctionData *function = &input->functions[f];
+        bool body = f + 1 == deadline, cleanup = function->cleanup_owner == deadline;
+        for (uint32_t b = 0; b < function->block_count; ++b) {
+            const XrLirBlockData *block = &function->blocks[b];
+            for (uint32_t n = 0; n < block->instruction_count; ++n) {
+                const XrLirInstructionView *v = &block->instructions[n].view;
+                if (v->callee == deadline) return false;
+                if (!body && !cleanup) continue;
+                if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO ||
+                    v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) return false;
+                if (v->callee) {
+                    if (v->callee > input->function_count) return false;
+                    const XrLirFunctionData *callee = &input->functions[v->callee - 1];
+                    if (callee->kind != XR_LIR_FUNCTION_EXTERNAL && callee->cleanup_owner != deadline) return false;
+                }
+                guarded |= body && v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND;
+            }
+        }
+    }
+    return guarded;
+}
 
 static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunction entry,
     RbcLirCompileSelection selection,
@@ -2882,17 +2913,23 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
         input->functions[entry.id - 1].test_error_boundary)
         return rbc_lir_error(d, XR_RBC_COMPILE_INVALID, "invalid module, root or output",
             (XrLirSource) {0});
+    bool verify = selection.deadline_function != 0;
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
-    XrLirDiagnostic invalid;
-    XrLirStatus verified = xr_lir_verify(input, &invalid);
-    if (verified != XR_LIR_OK) {
-        d->function = invalid.function;
-        d->block = invalid.block;
-        d->instruction = invalid.instruction;
-        return rbc_lir_error(d, verified == XR_LIR_OUT_OF_MEMORY ?
-            XR_RBC_COMPILE_OUT_OF_MEMORY : XR_RBC_COMPILE_INVALID, invalid.message, invalid.source);
-    }
+    verify = true;
 #endif
+    if (verify) {
+        XrLirDiagnostic invalid;
+        XrLirStatus verified = xr_lir_verify(input, &invalid);
+        if (verified != XR_LIR_OK) {
+            d->function = invalid.function;
+            d->block = invalid.block;
+            d->instruction = invalid.instruction;
+            return rbc_lir_error(d, verified == XR_LIR_OUT_OF_MEMORY ?
+                XR_RBC_COMPILE_OUT_OF_MEMORY : XR_RBC_COMPILE_INVALID, invalid.message, invalid.source);
+        }
+    }
+    if (selection.deadline_function && !rbc_lir_deadline_root(input, selection.deadline_function))
+        return rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED, "deadline requires a guarded test-only root", (XrLirSource){0});
     XrLirFunction startup;
     uint32_t startup_modules;
     if (xr_lir_startup_entry(input, &startup, &startup_modules) != XR_LIR_OK)
@@ -3053,9 +3090,11 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
     status=rbc_lir_callable_entries(input,ids,mapping,p,preparation.layouts,d);
     if (status!=XR_RBC_COMPILE_OK) goto done;
     status = rbc_lir_value_homes(input, ids, p, &preparation, d);
-    if (status == XR_RBC_COMPILE_OK) status = rbc_lir_build(input, ids, mapping, p, preparation.layouts, d);
+    if (status == XR_RBC_COMPILE_OK)
+        status = rbc_lir_build(input, ids, mapping, p, preparation.layouts, selection.deadline_function, d);
     if (status == XR_RBC_COMPILE_OK) {
-        if (!rbc_lir_seal(p, startup.id == entry.id, actions, action_entries, action_count)) {
+        uint32_t deadline_root = selection.deadline_function ? mapping[selection.deadline_function - 1] : 0;
+        if (!rbc_lir_seal(p, startup.id == entry.id, actions, action_entries, action_count, deadline_root)) {
             status = rbc_lir_error(d, XR_RBC_COMPILE_OUT_OF_MEMORY,
                 "cannot own the immutable code image", (XrLirSource){0});
             goto done;
@@ -3129,15 +3168,18 @@ struct XrRbcTestSession {
     XrtMetadataCloser close_metadata;
     uint32_t *entries;
     uint32_t count;
+    uint32_t deadline_action, deadline_milliseconds;
 };
 
-XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile_with_metadata_close(const XrLirModule *input,
+static XrRbcCompileStatus rbc_test_session_compile(const XrLirModule *input,
     XrLirFunction initializer, const XrLirFunction *actions, uint32_t count, XrtMetadataCloser close_metadata,
+    uint32_t deadline_action, uint32_t deadline_milliseconds,
     XrRbcTestSession **output, XrRbcCompileDiagnostic *diagnostic) {
     XrRbcCompileDiagnostic local = {0};
     XrRbcCompileDiagnostic *d = diagnostic ? diagnostic : &local;
     *d = (XrRbcCompileDiagnostic){0};
-    if (!output || *output || !close_metadata || !actions || !count || count > xr_lir_function_count(input) ||
+    if (!output || *output || !close_metadata || !actions || !count || deadline_action > count ||
+        count > xr_lir_function_count(input) ||
         sizeof(uint32_t) > SIZE_MAX / count)
         return rbc_lir_error(d, XR_RBC_COMPILE_INVALID, "invalid test session output or roles",
             (XrLirSource){0});
@@ -3146,9 +3188,10 @@ XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile_with_metadata_close(const
         return rbc_lir_error(d, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot allocate test session", (XrLirSource){0});
     session->close_metadata = close_metadata;
     session->entries = xr_malloc((size_t)count * sizeof(*session->entries));
+    RbcLirCompileSelection selection = {.actions=actions, .action_count=count, .action_entries=session->entries,
+        .deadline_function=deadline_action ? actions[deadline_action - 1].id : 0};
     XrRbcCompileStatus status = session->entries
-        ? rbc_compile(input, initializer, (RbcLirCompileSelection){actions, count, session->entries, NULL},
-            &session->program, d)
+        ? rbc_compile(input, initializer, selection, &session->program, d)
         : rbc_lir_error(d, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot allocate test session roles", (XrLirSource){0});
     if (status == XR_RBC_COMPILE_OK && xr_rbc_program_receives_text_result(session->program))
         status = rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED, "test session requires synchronous actions without host text receiving",
@@ -3168,14 +3211,48 @@ XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile_with_metadata_close(const
         return status;
     }
     session->count = count;
+    session->deadline_action = deadline_action;
+    session->deadline_milliseconds = deadline_milliseconds;
     *output = session;
     return XR_RBC_COMPILE_OK;
+}
+
+XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile_with_metadata_close(const XrLirModule *input,
+    XrLirFunction initializer, const XrLirFunction *actions, uint32_t count, XrtMetadataCloser close_metadata,
+    XrRbcTestSession **output, XrRbcCompileDiagnostic *diagnostic) {
+    return rbc_test_session_compile(input, initializer, actions, count, close_metadata, 0, 0, output, diagnostic);
 }
 
 XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile(const XrLirModule *input, XrLirFunction initializer,
     const XrLirFunction *actions, uint32_t count, XrRbcTestSession **output, XrRbcCompileDiagnostic *diagnostic) {
     return xr_rbc_test_session_compile_with_metadata_close(input, initializer, actions, count,
         xr_os_io_file_metadata_close, output, diagnostic);
+}
+
+XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile_with_deadline(const XrLirTestPlan *plan, uint32_t ordinal,
+    const XrLirFunction *actions, uint32_t count, uint32_t milliseconds, XrRbcTestSession **output,
+    XrRbcCompileDiagnostic *diagnostic) {
+    XrRbcCompileDiagnostic local = {0};
+    if (!diagnostic) diagnostic = &local;
+    *diagnostic = (XrRbcCompileDiagnostic){0};
+    XrLirTestPlanRole role;
+    XrLirFunction initializer = xr_lir_test_plan_initializer(plan);
+    if (!milliseconds || milliseconds > INT32_MAX || !actions || !count || !initializer.module ||
+        count > xr_lir_function_count(initializer.module) ||
+        xr_lir_test_plan_role_at(plan, ordinal, &role) != XR_LIR_OK || role.role != XR_XIR_TEST_ROLE_TEST ||
+        !role.synchronous || !role.function.id)
+        return rbc_lir_error(diagnostic, XR_RBC_COMPILE_INVALID, "deadline requires an exact synchronous test role", (XrLirSource){0});
+    uint32_t deadline_action = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (xr_lir_test_plan_check_role(plan, ordinal, actions[i]) != XR_LIR_OK) continue;
+        if (deadline_action)
+            return rbc_lir_error(diagnostic, XR_RBC_COMPILE_INVALID, "deadline action appears twice", (XrLirSource){0});
+        deadline_action = i + 1;
+    }
+    if (!deadline_action)
+        return rbc_lir_error(diagnostic, XR_RBC_COMPILE_INVALID, "deadline action is not selected", (XrLirSource){0});
+    return rbc_test_session_compile(initializer.module, initializer, actions, count, xr_os_io_file_metadata_close,
+        deadline_action, milliseconds, output, diagnostic);
 }
 
 typedef struct RbcTestAction {
@@ -3203,8 +3280,11 @@ static XrtExecutionStatus rbc_test_step(void *context, XrtModuleLayout *layout, 
         program->locations, layout, state, xrt_test_session_monitoring_billing(session->owner), &session->pending);
     if (action->status != XR_RBC_OK) return XRT_EXECUTION_FAILURE;
     if (!initialize) action->stage = XR_RBC_TEST_ACTION_INVOKE;
+    XrtTestActionBudget budget = {0};
+    if (!initialize && session->deadline_action == action->action + 1)
+        budget.milliseconds = session->deadline_milliseconds;
     XrRbcOutcome *outcome = xr_rbc_execution_run_test_action(session->pending,
-        initialize ? NULL : action->hook, session->close_metadata, initialize ? NULL : action->control);
+        initialize ? NULL : action->hook, session->close_metadata, initialize ? NULL : action->control, budget);
     action->status = xr_rbc_outcome_status(outcome);
     /* The bound action already tried closing its own handles. Keep a failed
      * drain in this owner for the next request, before any guest dispatch. */

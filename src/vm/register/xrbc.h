@@ -176,7 +176,9 @@
     X(THREAD_DONE, AB) \
     X(RUNE_FROM_I64, AB) \
     X(TASK_YIELD, NONE) \
-    X(TASK_TRACK, AB)
+    X(TASK_TRACK, AB) \
+    X(TEST_BEGIN_DEADLINE_UNWIND, A) \
+    X(TEST_RAISE_DEADLINE, NONE)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,
@@ -286,7 +288,7 @@ static inline bool xr_rbc_op_is_held(uint32_t op) {
 static inline bool xr_rbc_op_is_exit(uint32_t op) {
     return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_ARITHMETIC_PANIC || op == XR_RBC_TASK_RAISE_CANCEL ||
         op == XR_RBC_CHANNEL_SEND_RAISE || op == XR_RBC_SLEEP_RAISE || op == XR_RBC_TASK_AWAIT_RAISE || op == XR_RBC_TASK_AWAIT_RAISE_BORROWED ||
-        op == XR_RBC_SCOPE_RAISE_DRAINED || op == XR_RBC_SCOPE_RAISE_OPEN;
+        op == XR_RBC_SCOPE_RAISE_DRAINED || op == XR_RBC_SCOPE_RAISE_OPEN || op == XR_RBC_TEST_RAISE_DEADLINE;
 }
 
 static inline bool xr_rbc_arithmetic_panic_code(uint64_t code) {
@@ -634,7 +636,8 @@ typedef enum {
     XR_RBC_DEADLOCK,
     /* A generator body parked at a yield. Its own Iterator resumes it; this
      * is never the outcome of an execution. */
-    XR_RBC_GENERATOR_YIELD
+    XR_RBC_GENERATOR_YIELD,
+    XR_RBC_TEST_TIMEOUT
 } XrRbcStatus;
 
 // Failure leaves the output untouched. Register 255 is reserved; every
@@ -755,6 +758,7 @@ XR_FUNC bool xr_rbc_outcome_free(XrRbcOutcome **outcome);
 XR_FUNC const XrtTryAssertFailure *xr_rbc_outcome_try_assert(const XrRbcOutcome *);
 XR_FUNC const XrtErrorSnapshot *xr_rbc_outcome_uncaught_error(const XrRbcOutcome *);
 XR_FUNC const XrtDeadlockReport *xr_rbc_outcome_deadlock(const XrRbcOutcome *);
+XR_FUNC const XrtSourceLocation *xr_rbc_outcome_test_timeout_location(const XrRbcOutcome *);
 XR_FUNC size_t xr_rbc_outcome_try_trace_count(const XrRbcOutcome *);
 XR_FUNC const XrtSourceLocation *xr_rbc_outcome_try_trace_at(const XrRbcOutcome *,size_t);
 XR_FUNC const char *xr_rbc_dispatch_name(void);
