@@ -25,6 +25,12 @@ static inline XrXirType xr_xir_json_scalar_map_element(const XrXirTypes *types, 
     if (xr_xir_json_string_map_type(types, type, XR_XIR_STRING)) return XR_XIR_STRING;
     return XR_XIR_UNIT;
 }
+static inline XrXirType xir_json_record_map_element(const XrXirTypes *types, XrXirType type) {
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    XrXirType element = node ? node->result : XR_XIR_UNIT;
+    return xr_xir_json_string_map_type(types, type, element) && xr_xir_type_is_struct(types, element) &&
+        !xr_xir_type_span(types, element) ? element : XR_XIR_UNIT;
+}
 static inline XrXirType xir_json_array_element(const XrXirTypes *types,XrXirType type) {
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
     return node && node->kind==XR_XIR_TYPE_ARRAY &&

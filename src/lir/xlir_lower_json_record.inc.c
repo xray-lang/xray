@@ -36,8 +36,9 @@ static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth) {
     }
     XrXirType payload = xr_xir_nullable_element(types, type);
     XrXirType array_element = xir_json_composite_array_element(types, type);
+    XrXirType map_element = xir_json_record_map_element(types, type);
     const XrXirTypeNode *members = xir_json_encoding_union(types, type);
-    if (payload != XR_XIR_UNIT || members || array_element != XR_XIR_UNIT) {
+    if (payload != XR_XIR_UNIT || members || array_element != XR_XIR_UNIT || map_element != XR_XIR_UNIT) {
         if (!depth) return lower_unsupported(c, "JSON branch schema depth");
         if (!c->json_branch_encoders)
             c->json_branch_encoders = lower_alloc(c, types->count, sizeof(*c->json_branch_encoders));
@@ -54,6 +55,10 @@ static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth) {
             c->arrays = true;
             return lower_build(c, xr_lir_require_inline_array_element(c->module, c->json_scalar)) &&
                 lower_admit_json_encoder(c, array_element, depth - 1);
+        }
+        if (map_element != XR_XIR_UNIT) {
+            c->arrays = true;
+            return lower_receive_json_map(c) && lower_admit_json_encoder(c, map_element, depth - 1);
         }
         if (!members) return lower_admit_json_encoder(c, payload, depth - 1);
         for (uint32_t i = 0; i < members->parameter_count; ++i)
@@ -130,7 +135,8 @@ static bool lower_emit_json_owned(LowerFunction *f, uint32_t block, XrXirType ty
     if (array != XR_XIR_JSON_ARM_COUNT) good = lower_emit_json_scalar_array(f, block, array, value, output);
     else if (map != XR_XIR_JSON_ARM_COUNT) good = lower_emit_json_scalar_map(f, block, map, value, output);
     else if (xr_xir_type_is_nullable(c->source->types, type) || xir_json_encoding_union(c->source->types, type) ||
-        xir_json_composite_array_element(c->source->types, type) != XR_XIR_UNIT)
+        xir_json_composite_array_element(c->source->types, type) != XR_XIR_UNIT ||
+        xir_json_record_map_element(c->source->types, type) != XR_XIR_UNIT)
         good = lower_emit_json_branch_encoder(f, block, type, value, output);
     else if (tuple) good = lower_emit_json_tuple(f, block, tuple, value, depth, output);
     else good = lower_emit_json_record(f, block, type, value, depth, false, output);

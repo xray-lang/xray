@@ -1410,10 +1410,12 @@ def run_json_generic_record_encoding(args, work):
     nullable = "public_generic_nullable_encode"
     array = "public_generic_record_array_encode"
     record_map = "public_record_map_encode"
+    generic_map = "public_generic_record_map_encode"
     run_public_json_document(args, work / "warm", name)
     run_public_json_document(args, work / "warm-nullable", nullable)
     run_public_json_document(args, work / "warm-array", array)
     run_public_json_document(args, work / "warm-map", record_map)
+    run_public_json_document(args, work / "warm-generic-map", generic_map)
     providers = ("public_generic_encode_provider.xr", "public_generic_record_encode_provider.xr")
     root, packet, digest, env = stage_json_encoding_providers(args, work, fixtures, providers,
                                                              "cold-produce-generic-record-encode")
@@ -1441,6 +1443,12 @@ def run_json_generic_record_encoding(args, work):
     run_cold_pair(args, work / "cold-map", "cold-generic-record-encode", root, packet, digest, consumer,
                   (fixtures / f"{record_map}.out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
+    consumer.rename(work / consumer.name)
+    consumer = root / "json" / f"{generic_map}.xr"
+    shutil.copyfile(fixtures / consumer.name, consumer)
+    run_cold_pair(args, work / "cold-generic-map", "cold-generic-record-encode", root, packet, digest, consumer,
+                  (fixtures / f"{generic_map}.out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer}, root)
 
     denied_cases = {
         "private-read": (
@@ -1455,6 +1463,15 @@ def run_json_generic_record_encoding(args, work):
             b"struct Hidden { private value: string; init(value: string) { this.value = value } }\n"
             b"fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
             b'const values: Array<Hidden> = [Hidden("private")]\nprint(box(values))\n',
+            b"type argument does not prove the declared constraint"),
+        "underived-private-map": (
+            b'import {box} from "./public_generic_encode_provider"\n'
+            b'import {makeReport} from "./public_generic_record_encode_provider"\n'
+            b"struct Hidden { private value: string; init(value: string) { this.value = value } }\n"
+            b'fn verify() {\n    const reference = makeReport("visible", 1, 0.0)\n'
+            b"    assertEqual(reference.zeta.value, 1)\n"
+            b'    const values: Map<string, Hidden> = {"a": Hidden("private")}\n'
+            b"    print(box(values))\n}\nverify()\n",
             b"type argument does not prove the declared constraint"),
     }
     for provider in providers:
