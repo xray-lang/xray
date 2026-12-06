@@ -1284,6 +1284,15 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             (v->op==XR_LIR_INVOKE && (!!callee->initializer_module!=(function==m->startup_entry)))) goto invalid;
         for (uint32_t p = 0; p < callee->callable_parameter_count; ++p) {
             XrLirFunctionCallableParameter parameter = callee->callable_parameters[p];
+            if (v->op == XR_LIR_INVOKE) {
+                XrLirCallableType signature;
+                if (parameter.parameter < callee->closure.capture_count || parameter.contract.escaping ||
+                    parameter.contract.mode != XR_PARAM_READ ||
+                    xr_lir_callable_type_view(m, parameter.contract.type, &signature) != XR_LIR_OK ||
+                    (signature.flags & (XR_LIR_CALLABLE_NO_SUSPEND | XR_LIR_CALLABLE_C_ABI)) !=
+                        XR_LIR_CALLABLE_NO_SUSPEND) goto invalid;
+                continue;
+            }
             if ((parameter.contract.escaping || parameter.parameter < callee->closure.capture_count) &&
                 parameter.parameter < v->operand_count &&
                 !xr_lir_internal_callable_persistent(m, f, v->operands[parameter.parameter])) goto invalid;

@@ -1813,6 +1813,16 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
             continue;
         }
         const XrXirTypeNode *node = xr_xir_type_node(c->source->types,type);
+        if (node && node->kind == XR_XIR_TYPE_CALLABLE) {
+            /* Checked XIR has already verified the callable's effect bounds.
+             * The receiving LIR signature describes its physical ABI. */
+            if ((node->flags & (XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_C_ABI)) !=
+                    XR_XIR_CALLABLE_NO_SUSPEND ||
+                xr_xir_function_parameter_escaping(callee, a) ||
+                xr_xir_declared_parameter_mode(c->source->types, type, callee->consume_parameters,
+                    callee->consume_parameter_count, a) != XR_PARAM_READ) return false;
+            continue;
+        }
         if (!node || node->kind != XR_XIR_TYPE_SLICE || node->element != XR_XIR_U8) return false;
     }
     if (!lower_term(c,f,call->targets[0]) || !lower_term(c,f,call->targets[1])) return false;
