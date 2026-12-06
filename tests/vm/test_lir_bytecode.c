@@ -1791,6 +1791,39 @@ static void test_function_refusal_location(void) {
         diagnostic.column == 5 && diagnostic.function == f.id && diagnostic.instruction == 2);
 }
 
+static void test_unsigned_and_rune_host_arguments(void) {
+    const struct {
+        XrLirType type;
+        XrLirOp ordinal;
+        uint64_t valid, invalid;
+    } cases[] = {
+        {XR_LIR_U32, XR_LIR_INTCAST, UINT32_MAX, UINT64_C(0x100000000)},
+        {XR_LIR_RUNE, XR_LIR_RUNE_ORDINAL, UINT64_C(0x10FFFF), UINT64_C(0xD800)},
+        {XR_LIR_RUNE, XR_LIR_RUNE_ORDINAL, UINT64_C(0x1F600), UINT64_C(0x110000)},
+        {XR_LIR_RUNE, XR_LIR_RUNE_ORDINAL, 0, UINT64_MAX},
+    };
+    for (size_t n = 0; n < sizeof(cases) / sizeof(cases[0]); ++n) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirFunction f = test_function(m, "ordinal", &cases[n].type, 1, XR_LIR_I64);
+        XrLirBlock b = test_block(m, f, NULL, 0);
+        OK(xr_lir_set_entry(m, f, b));
+        XrLirValue value = parameter(m, f, 0), result;
+        XrLirInstruction i = {.op = cases[n].ordinal, .type = XR_LIR_I64,
+            .operand_count = 1, .operands = &value};
+        OK(xr_lir_emit_value(m, b, &i, &result));
+        test_return(m, b, result);
+        OK(xr_lir_module_finish(m, NULL));
+        XrRbcProgram *program = compile(m, f);
+        CHECK(run(program, &cases[n].valid, 1) == cases[n].valid);
+        XrRbcExecution *execution = NULL;
+        CHECK(xr_rbc_program_prepare(program, &cases[n].invalid, 1, &execution) == XR_RBC_INVALID);
+        CHECK(!execution);
+        xr_rbc_program_destroy(program);
+        xr_lir_module_destroy(m);
+    }
+}
+
 static XrRbcProgram *panic_program(XrLirOp op, bool unknown, const char *path, unsigned located) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
@@ -2651,6 +2684,7 @@ int main(void) {
     test_unused_and_invalid();
     test_owned_diagnostic_and_rejection();
     test_function_refusal_location();
+    test_unsigned_and_rune_host_arguments();
     test_i64_to_f64_admission();
     test_f64_constants_and_refusals();
     puts("lir_bytecode: passed");
