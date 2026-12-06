@@ -1,0 +1,36 @@
+var offset: i64 = 1
+
+class Base {
+    init() {}
+
+    inspect(bytes: Array<u8>, labels: Array<string>) -> string {
+        return labels[0] + string(bytes[0] as i64)
+    }
+}
+
+class Child extends Base {
+    init() { super() }
+
+    override inspect(bytes: Array<u8>, labels: Array<string>) -> string {
+        return labels[1] + string((bytes[1] as i64) + offset)
+    }
+}
+
+fn observe(target: Base, bytes: Array<u8>, labels: Array<string>) {
+    print(target.inspect(bytes, labels))
+}
+
+fn runProbe() {
+    var bytes = Array<u8>([0, 255])
+    var labels = ["base-", "child-"]
+    const oldBytes = bytes
+    const oldLabels = labels
+    observe(Base(), bytes, labels)
+    observe(Child(), bytes, labels)
+    bytes[1] = 128
+    labels[1] = "next-"
+    observe(Child(), bytes, labels)
+    observe(Child(), oldBytes, oldLabels)
+}
+
+runProbe()

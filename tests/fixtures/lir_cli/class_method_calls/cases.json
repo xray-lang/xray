@@ -136,6 +136,16 @@
     "stdout": "1\n1\n42\n2\n",
     "stderr": ""
   },
+  "array_argument": {
+    "exit": 0,
+    "stdout": "255\n-1\n",
+    "stderr": ""
+  },
+  "dynamic_array_arguments": {
+    "exit": 0,
+    "stdout": "base-0\nchild-256\nnext-129\nchild-256\n",
+    "stderr": ""
+  },
   "implicit_base_super": {
     "exit": 0,
     "stdout": "base.a\nbase.b\nchild.c\nchild.body\n2\n3\n9\n8\nbase\n",
