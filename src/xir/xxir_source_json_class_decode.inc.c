@@ -74,21 +74,12 @@ static bool source_json_receive_constructor(SourceContext *ctx, AstNode *node, X
     uint32_t index = defaults.constructor;
     if (!index || index >= ctx->function_count)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON class decoding requires an explicit constructor");
-    const XrXirFunction function = ctx->functions[index];
-    const XrXirFunctionIdentity identity = ctx->identities[index];
-    if (identity.nominal_owner != info.declaration + 1 || identity.module != info.module ||
-        identity.method_kind != XR_XIR_CONSTRUCTOR || identity.member_access != XR_XIR_MEMBER_PUBLIC ||
-        (info.module != ctx->module && !identity.exported) ||
-        function.name_length != 4 || !source_span_same(ctx, node, function.name, "init", 4))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON class decoding requires an accessible public explicit constructor");
-    if (function.result != type || function.error_type != XR_XIR_NEVER ||
-        function.consume_parameter_count || function.escaping_parameter_count ||
-        ctx->generics[index].parameter_count || !(identity.promises & XR_XIR_FUNCTION_NO_SUSPEND) ||
-        (identity.promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST)))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON class constructor must take ordinary READ parameters and cannot throw or suspend");
-    if (function.parameter_count != info.count || (info.count && !function.parameters) ||
-        defaults.count != info.count || (info.count && !defaults.fields))
+    const char *reason = "JSON class decoding requires an authentic constructor signature";
+    XrXirStatus shape_status = xir_json_class_constructor_signature(proof->module, ctx->function, type, index, &reason);
+    if (shape_status != XR_XIR_OK) return source_fail(ctx, node, shape_status, reason);
+    if (defaults.count != info.count || (info.count && !defaults.fields))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON class constructor parameters must match the declared fields");
+    const XrXirFunction function = ctx->functions[index];
 
     XrHirSignatureInput signature = {.family=XR_HIR_CALL_CONSTRUCTOR,.function=index,.count=info.count};
     XrHirCallDeclarationNames names = {0};

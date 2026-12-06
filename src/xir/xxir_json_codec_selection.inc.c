@@ -8,6 +8,7 @@
  */
 #include "xxir_json_codec_selection.h"
 #include "xxir_constraint_proof.h"
+#include "xxir_construction.h"
 #include "xxir_json_domain.h"
 #include "xxir_nominal.h"
 #include "xxir_prelude_source_internal.h"
@@ -171,6 +172,113 @@ XR_FUNC XrXirStatus xir_json_codec_select_reader(const XrXirTypes *types, const 
         return XR_XIR_OK;
     }
     return XR_XIR_UNSUPPORTED;
+}
+
+XR_FUNC XrXirStatus xir_json_class_constructor_signature(const XrXirModule *module,
+    uint32_t caller, XrXirType type, uint32_t constructor, const char **reason) {
+    if (!module || !module->functions || !module->declarations || !module->declarations->functions ||
+        !module->declarations->modules || caller >= module->function_count || constructor >= module->function_count ||
+        !module->types || !module->types->nominals || !module->types->nominals->declarations)
+        return XR_XIR_BAD_STRUCTURE;
+    const XrXirTypeNode *node = xr_xir_type_node(module->types, type);
+    if (!node || node->kind != XR_XIR_TYPE_NOMINAL || node->nominal.declaration >= module->types->nominals->count)
+        return XR_XIR_BAD_TYPE;
+    const XrXirNominalDeclaration *nominal = &module->types->nominals->declarations[node->nominal.declaration];
+    if (nominal->kind != XR_XIR_NOMINAL_CLASS || !(nominal->flags & XR_XIR_NOMINAL_DERIVE_JSON) ||
+        node->nominal.argument_count || nominal->parameter_count || nominal->parent || nominal->native.native_id) {
+        if (reason) *reason = "JSON class decoding requires a concrete @derive(JSON) class without a base class";
+        return XR_XIR_BAD_TYPE;
+    }
+
+    const XrXirDeclarations *declarations = module->declarations;
+    const XrXirFunctionIdentity *identity = &declarations->functions[constructor];
+    const XrXirFunction *function = &module->functions[constructor];
+    uint32_t caller_module = declarations->functions[caller].module;
+    if (identity->module >= declarations->module_count || caller_module >= declarations->module_count)
+        return XR_XIR_BAD_STRUCTURE;
+    const XrXirSourceModule *owner = &declarations->modules[identity->module];
+    if (!nominal->module.bytes || !owner->name || nominal->module.length != owner->name_length ||
+        memcmp(nominal->module.bytes, owner->name, owner->name_length) ||
+        identity->nominal_owner != node->nominal.declaration + 1 || identity->method_kind != XR_XIR_CONSTRUCTOR ||
+        identity->member_access != XR_XIR_MEMBER_PUBLIC || identity->native_callable ||
+        identity->capture_owner || identity->capture_count || identity->cleanup_owner || identity->test_role ||
+        (identity->module != caller_module && (!identity->exported ||
+            !xr_xir_module_imports(declarations, caller_module, identity->module))) ||
+        !json_codec_text((XrXirLiteral){function->name, function->name_length}, "init")) {
+        if (reason) *reason = "JSON class decoding requires an accessible public explicit constructor";
+        return XR_XIR_BAD_TYPE;
+    }
+    if (function->result != type || function->error_type != XR_XIR_NEVER ||
+        function->consume_parameter_count || function->escaping_parameter_count ||
+        (module->generics && module->generics[constructor].parameter_count) ||
+        !(identity->promises & XR_XIR_FUNCTION_NO_SUSPEND) ||
+        (identity->promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST))) {
+        if (reason) *reason = "JSON class constructor must take ordinary READ parameters and cannot throw or suspend";
+        return XR_XIR_BAD_TYPE;
+    }
+    if (function->parameter_count != nominal->field_count ||
+        (nominal->field_count && (!nominal->fields || !function->parameters))) {
+        if (reason) *reason = "JSON class constructor parameters must match the declared fields";
+        return XR_XIR_BAD_TYPE;
+    }
+    return XR_XIR_OK;
+}
+
+XR_FUNC XrXirStatus xir_json_class_constructor_prove(const XrXirCompileContext *context,
+    const XrXirProofContext *proof, const XrXirConstruction *construction,
+    XrXirType type, uint32_t constructor, XrCompileRequestControl *control) {
+    if (!context || !construction || !proof || proof->owner.kind != XR_XIR_CONTEXT_FUNCTION ||
+        proof->owner.member) return XR_XIR_BAD_STRUCTURE;
+    const XrXirModule *module = proof->module;
+    uint32_t caller = proof->owner.declaration;
+    XrXirStatus status = xir_json_class_constructor_signature(module, caller, type, constructor, NULL);
+    if (status != XR_XIR_OK) return status;
+    status = xr_xir_compile_type_access(context, module, caller, type);
+    if (status != XR_XIR_OK) return status;
+
+    uint32_t declaration = xr_xir_type_node(module->types, type)->nominal.declaration;
+    const XrXirNominalDeclaration *nominal = &module->types->nominals->declarations[declaration];
+    const XrXirConstructionRow *row = xr_xir_compile_construction_row(construction, declaration);
+    if (!row || row->field_count != nominal->field_count || (row->field_count && !row->field_initializers))
+        return XR_XIR_BAD_STRUCTURE;
+    if (row->default_initializer) return XR_XIR_BAD_TYPE;
+
+    const XrXirDefaultTable *defaults = module->defaults;
+    if ((defaults && defaults->count && !defaults->records) ||
+        (module->declarations->parameter_name_count && !module->declarations->parameter_names))
+        return XR_XIR_BAD_STRUCTURE;
+    uint32_t visited = 0;
+    for (uint32_t i = 0; defaults && i < defaults->count; ++i) {
+        status = xir_receive_step(control, &visited);
+        if (status != XR_XIR_OK) return status;
+        if (defaults->records[i].owner == constructor) return XR_XIR_BAD_TYPE;
+    }
+
+    const XrXirParameterNames *names = xr_xir_parameter_names_find(module->declarations,
+        XR_XIR_PARAMETER_FUNCTION, constructor, 0);
+    if (!names || names->parameter_offset || names->count != nominal->field_count ||
+        (names->count && !names->names)) return XR_XIR_BAD_TYPE;
+    const XrXirFunction *function = &module->functions[constructor];
+    uint32_t work = context->limits.instructions;
+    for (uint32_t f = 0; f < row->field_count; ++f) {
+        const XrXirNominalField *field = &nominal->fields[f];
+        if (row->field_initializers[f] || (field->flags & (XR_XIR_FIELD_PRIVATE | XR_XIR_FIELD_PROTECTED)) ||
+            !field->name.bytes || !field->name.length) return XR_XIR_BAD_TYPE;
+        bool matched = false;
+        for (uint32_t p = 0; p < names->count; ++p) {
+            status = xir_receive_step(control, &visited);
+            if (status != XR_XIR_OK) return status;
+            if (!work) return XR_XIR_BUDGET;
+            --work;
+            XrXirLiteral parameter = names->names[p];
+            if (!parameter.bytes || parameter.length != field->name.length ||
+                memcmp(parameter.bytes, field->name.bytes, parameter.length)) continue;
+            if (matched || function->parameters[p] != field->type) return XR_XIR_BAD_TYPE;
+            matched = true;
+        }
+        if (!matched) return XR_XIR_BAD_TYPE;
+    }
+    return XR_XIR_OK;
 }
 
 XR_FUNC bool xir_json_record_reader_owns_result(const XrXirModule *module, const XrXirJsonRecordReader *reader) {

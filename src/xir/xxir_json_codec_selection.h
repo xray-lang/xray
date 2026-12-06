@@ -9,7 +9,7 @@
 #ifndef XXIR_JSON_CODEC_SELECTION_H
 #define XXIR_JSON_CODEC_SELECTION_H
 
-#include "xxir.h"
+#include "xxir_constraint_proof.h"
 
 #define XR_XIR_JSON_PARSE_DOCUMENT "json/scalar-document-decoding.xr"
 
@@ -61,6 +61,15 @@ XR_FUNC XrXirStatus xir_json_record_readers_attach(XrXirConstruction *constructi
 XR_FUNC const XrXirJsonRecordReader *xir_json_record_readers(const XrXirConstruction *construction, uint32_t *count);
 XR_FUNC XrXirStatus xir_json_record_readers_verify(const XrXirCompileContext *context, const XrXirModule *module,
     const XrXirConstruction *construction, XrCompileRequestControl *control);
+
+/* Direct Source construction and checked reception authenticate the same
+ * concrete constructor declaration. The checked path also replays the field
+ * and default facts from the owner that survives source retirement. */
+XR_FUNC XrXirStatus xir_json_class_constructor_signature(const XrXirModule *module,
+    uint32_t caller, XrXirType type, uint32_t constructor, const char **reason);
+XR_FUNC XrXirStatus xir_json_class_constructor_prove(const XrXirCompileContext *context,
+    const XrXirProofContext *proof, const XrXirConstruction *construction,
+    XrXirType type, uint32_t constructor, XrCompileRequestControl *control);
 
 /* The producer records the site before publishing its construction owner. */
 XR_FUNC XrXirStatus xir_json_codec_site_attach(XrXirConstruction *construction,

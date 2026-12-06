@@ -430,6 +430,75 @@ static void concrete_record_reader(void) {
     zero();
 }
 
+static uint32_t constructor_for(const XrXirModule *module, const char *name) {
+    const XrXirNominalTable *nominals = module->types->nominals;
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        const XrXirFunctionIdentity *identity = &module->declarations->functions[f];
+        if (identity->method_kind != XR_XIR_CONSTRUCTOR || !identity->nominal_owner) continue;
+        XrXirLiteral nominal = nominals->declarations[identity->nominal_owner - 1].name;
+        if (nominal.length == strlen(name) && !memcmp(nominal.bytes, name, nominal.length)) return f;
+    }
+    CHECK(false);
+    return 0;
+}
+
+static void class_constructor_facts(const XrXirArtifact *artifact) {
+    const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
+    const XrXirCompileContext *context = xr_xir_compile_artifact_context(artifact);
+    const XrXirConstruction *construction = xr_xir_compile_artifact_construction(artifact);
+    uint32_t entry = module->declarations->entry_function;
+    XrXirProofContext proof = {module, {XR_XIR_CONTEXT_FUNCTION, entry, 0}};
+    uint32_t parcel = constructor_for(module, "Parcel"), peer = constructor_for(module, "Peer");
+    XrXirType type = module->functions[parcel].result;
+    CHECK(xir_json_class_constructor_prove(context, &proof, construction, type, parcel, NULL) == XR_XIR_OK);
+    CHECK(xir_json_class_constructor_prove(context, &proof, construction, type, peer, NULL) == XR_XIR_BAD_TYPE);
+    const XrXirJsonCodecSite *parser = xir_json_codec_site(construction);
+    CHECK(parser && module->declarations->functions[parser->caller].module !=
+        module->declarations->functions[parcel].module);
+    const XrXirProofContext foreign = {module, {XR_XIR_CONTEXT_FUNCTION, parser->caller, 0}};
+    CHECK(xir_json_class_constructor_prove(context, &foreign, construction, type, parcel, NULL) == XR_XIR_BAD_TYPE);
+
+    const char *denied[] = {"MissingDerive", "WrongName", "HiddenConstructor", "HiddenField", "WithDefault", "WithFieldDefault"};
+    for (size_t i = 0; i < sizeof(denied) / sizeof(*denied); ++i) {
+        uint32_t constructor = constructor_for(module, denied[i]);
+        CHECK(xir_json_class_constructor_prove(context, &proof, construction,
+            module->functions[constructor].result, constructor, NULL) == XR_XIR_BAD_TYPE);
+    }
+}
+
+static void checked_class_constructor(void) {
+    const char text[] =
+        "@derive(JSON) class Parcel { title:string; id:i64\n"
+        " init(id:i64,title:string) { this.title=title; this.id=id } }\n"
+        "@derive(JSON) class Peer { title:string; id:i64\n"
+        " init(id:i64,title:string) { this.title=title; this.id=id } }\n"
+        "class MissingDerive { value:i64; init(value:i64) {this.value=value} }\n"
+        "@derive(JSON) class WrongName { value:i64; init(other:i64) {this.value=other} }\n"
+        "@derive(JSON) class HiddenConstructor { value:i64; private init(value:i64) {this.value=value} }\n"
+        "@derive(JSON) class HiddenField { private value:i64; init(value:i64) {this.value=value} }\n"
+        "@derive(JSON) class WithDefault { value:i64; init(value:i64=1) {this.value=value} }\n"
+        "@derive(JSON) class WithFieldDefault { value:i64=0; init(value:i64) {this.value=value} }\n"
+        "const record = try! JSON.parse<Parcel>(\"{\\\"title\\\":\\\"passed\\\",\\\"id\\\":2}\")\n"
+        "print(record.title)\n";
+    XrXirSourceResult source = {0};
+    CHECK(check_text(text, sizeof(text) - 1, NULL, &source) == XR_XIR_OK);
+    class_constructor_facts(source.checked);
+    XrXirCheckedPacket packet = {0};
+    CHECK(xr_xir_compile_checked_write(source.checked, &packet, NULL) == XR_XIR_OK);
+    xr_xir_compile_source_result_free(&source);
+
+    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, true};
+    XrXirCompileContext context = {.limits=xr_xir_compile_default_limits()};
+    CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
+    XrXirArtifact *received = NULL;
+    CHECK(xr_xir_compile_checked_read(&context, packet.bytes, packet.length, &received, NULL) == XR_XIR_OK);
+    class_constructor_facts(received);
+    xr_xir_compile_artifact_free(received);
+    xr_xir_compile_checked_packet_free(&packet);
+    xr_compile_resources_release(context.resources);
+    zero();
+}
+
 static void nongoverned_record_selector(void) {
     const char text[] = "struct Report {code:i64}\n"
         "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T {\n"
@@ -446,6 +515,7 @@ static void nongoverned_record_selector(void) {
 int main(void) {
     puts("JSON owner phase: canonical logical domain");fflush(stdout);canonical();
     concrete_record_reader();
+    checked_class_constructor();
     nongoverned_record_selector();
     puts("JSON owner phase: active value tags and retirement");fflush(stdout);owned_tags();
     puts("JSON owner phase: Source producer retirement / cold packet / packet FI and cancellation");fflush(stdout);owned_receiving();
