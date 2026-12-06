@@ -2,7 +2,7 @@
   "module": "cluster",
   "summary": "Authenticated cluster membership, monitoring, discovery, and bounded topic messaging",
   "lead": "Authenticated peer membership and node/coroutine monitoring with LAN discovery and bounded topic delivery. The public messaging surface is `listen` and `send`; the module defines no request/response or RPC primitive.",
-  "usage": "Usage: `import cluster`, start a node with a typed `ClusterConfig`, join authenticated peers, and exchange `Buffer` values through `listen` and `send`.",
+  "usage": "Usage: `import cluster`, start a node with a typed `ClusterConfig`, join authenticated peers, move `Buffer` envelopes into `send`, and receive owned byte arrays through `listen`.",
   "sections": [
     {
       "heading": "Control plane",
@@ -10,7 +10,7 @@
     },
     {
       "heading": "Topic delivery",
-      "markdown": "`listen(pattern, capacity)` creates a bounded `Channel<Buffer>` subscription. `send(topic, envelope, hopLimit)` moves an opaque `Buffer` into local and peer topic delivery and reports a `ClusterDelivery` admission result."
+      "markdown": "`listen(pattern, capacity)` creates a bounded subscription and returns a `Receiver<Array<u8>>?`. Each receiver owns a snapshot of the envelope bytes. `send(topic, envelope, hopLimit)` moves an opaque `Buffer` into local and peer topic delivery and reports a `ClusterDelivery` admission result."
     },
     {
       "heading": "Protocol surface",

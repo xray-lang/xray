@@ -21,10 +21,10 @@ fn envelope(seed: u8) -> Buffer {
     return out
 }
 
-fn receive_buffer(ch: Receiver<Buffer>) -> Buffer {
+fn receive_bytes(ch: Receiver<Array<u8>>) -> Array<u8> {
     return match (ch.recv()) {
         Recv.Value { value } => value,
-        _ => mem.allocZeroed(0),
+        _ => Array<u8>([]),
     }
 }
 
@@ -55,11 +55,10 @@ fn test_cluster_transports_only_opaque_envelopes() {
 
     assert(cluster.listen("service.invalid", 0) == null)
     assert(cluster.listen("service.invalid", 1048577) == null)
-    var inbox: Receiver<Buffer> = cluster.listen("service.>", 64)!
+    var inbox: Receiver<Array<u8>> = cluster.listen("service.>", 64)!
     var payload = envelope(41)
     assert(cluster.send("service.echo", move payload) == ClusterDelivery.Accepted)
-    var received: Buffer = receive_buffer(inbox)
-    var bytes: Slice<u8> = received.asBytes()
+    const bytes = receive_bytes(inbox)
     assertEqual(len(bytes), 64)
     assertEqual(bytes[0], 41)
     assertEqual(bytes[63], 42)
