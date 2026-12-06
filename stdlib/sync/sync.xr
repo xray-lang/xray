@@ -62,9 +62,9 @@ export class Semaphore {
     close() { this._closed.store(true, Ordering.Release) }
 }
 
-export class CountdownLatch {
-    private _remaining: Atomic<i64>
-    private _closed: Atomic<bool>
+export class CountdownLatch implements Sendable {
+    private const _remaining: Atomic<i64>
+    private const _closed: Atomic<bool>
 
     init(count: i64) {
         this._remaining = Atomic<i64>(count > 0 ? count : 0)

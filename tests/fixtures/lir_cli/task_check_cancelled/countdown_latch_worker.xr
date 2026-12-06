@@ -1,0 +1,48 @@
+import { CountdownLatch } from sync
+import time
+
+const finish = CountdownLatch(1)
+const pending = CountdownLatch(1)
+
+fn waitForDone(ready: Sender<i64>) -> i64 {
+    ready.send(1)
+    return finish.wait() ? 21 : -1
+}
+
+fn finishFromWorker() -> i64 { return finish.done(3) }
+
+fn waitForCancellation(ready: Sender<i64>) -> i64 {
+    ready.send(1)
+    return pending.wait() ? 22 : -2
+}
+
+fn observe() {
+    const (ready, started) = Channel<i64>(1)
+    var completed = go waitForDone(ready)
+    started.recv()
+    time.sleep(5)
+    print(finish.remaining())
+    print(finish.reset(2))
+    print(finish.done())
+    print(await completed)
+    print(finish.tryWait())
+    print(finish.reset(2))
+    var finishing = go finishFromWorker()
+    print(finish.wait())
+    print(await finishing)
+
+    var cancelled = go waitForCancellation(ready)
+    started.recv()
+    time.sleep(5)
+    cancelled.cancel()
+    match (cancelled.awaitResult()) {
+        TaskResult.Cancelled => print(23),
+        _ => print(-3),
+    }
+    print(pending.remaining())
+    print(pending.tryWait())
+    print(pending.done())
+    pending.close()
+    print(pending.wait())
+}
+observe()
