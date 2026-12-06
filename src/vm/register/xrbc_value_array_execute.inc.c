@@ -176,7 +176,8 @@ static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcSt
     const XrLirHomeBinding *receiver = rbc_value_binding(activation->code, args[0]);
     const XrLirHomeWorkspace *workspace = &activation->code->homes->workspaces[access.window];
     uint32_t element = activation->image->types[receiver->type - 1].element;
-    bool json = xrt_value_image_json_scalar(&activation->image->types[element - 1]);
+    const XrtValueImageType *row = &activation->image->types[element - 1];
+    bool json = xrt_value_image_json_scalar(row);
     bool setting = access.index == XR_LIR_ARRAY_OP_SET;
     int64_t index = 0;
     if (setting) {
@@ -212,6 +213,14 @@ static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcSt
         return status;
     }
     if (status != XRT_MANAGED_OK) return status;
+
+    if (row->kind == XRT_VALUE_RECORD || row->kind == XRT_VALUE_TUPLE) {
+        if (row->size > activation->snapshot_capacity) return XRT_MANAGED_ARGUMENT;
+        status = rbc_value_inline_pack(module, stack, activation, args[1], element, activation->snapshots);
+        if (status != XRT_MANAGED_OK) return status;
+        return xrt_array_backing_inline_aggregate_append(binding, workspace->first_owner, array.ops,
+            array.element, activation->snapshots);
+    }
 
     RbcValueOrigin origin = rbc_value_origin(activation, args[1]);
     const XrLirValueHome *home = origin.activation ? rbc_value_home(origin.activation->code, origin.value) : NULL;

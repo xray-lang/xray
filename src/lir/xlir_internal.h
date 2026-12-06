@@ -417,7 +417,8 @@ static inline bool xr_lir_invoke_managed_nullable(const XrLirModule *m,
 }
 static inline bool xr_lir_invoke_landing_cell(const XrLirModule *m, const XrLirValueData *value) {
     return value->type == XR_LIR_MAP_JSON_CELL ||
-        (value->type == XR_LIR_ARRAY_CELL && xr_lir_json_scalar_type(m, value->array_element));
+        (value->type == XR_LIR_ARRAY_CELL && (xr_lir_json_scalar_type(m, value->array_element) ||
+            xr_lir_inline_array_aggregate_element(m, value->array_element)));
 }
 
 /* Only anonymous single-payload ordinals can use the checked union ABI. */

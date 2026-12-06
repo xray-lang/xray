@@ -247,6 +247,11 @@ static bool rbc_value_capacities(const XrRbcValueCode *code, const XrtValueImage
         const XrLirValueHome *home = &homes->values[v];
         if (home->owner_count > *leaves) *leaves = home->owner_count;
         if (home->size > *snapshots) *snapshots = home->size;
+        if (image && home->type && home->type <= image->type_count) {
+            const XrtValueImageType *type = &image->types[home->type - 1];
+            if ((type->kind == XRT_VALUE_RECORD || type->kind == XRT_VALUE_TUPLE) && type->alignment > *alignment)
+                *alignment = type->alignment;
+        }
     }
     for (size_t n = 0; n < code->access_count; ++n) {
         XrRbcValueAccess access = code->accesses[n];

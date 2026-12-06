@@ -432,7 +432,7 @@ typedef struct InlineArrayEdit {
     XrtManagedHeader *row_owner;
     XrtArrayBacking *source;
     int64_t index;
-    bool setting, applied;
+    bool setting, aggregate, applied;
 } InlineArrayEdit;
 
 static XrtManagedStatus inline_array_edit_try(XrtManagedHeader *owner, void *context) {
@@ -452,14 +452,26 @@ static XrtManagedStatus inline_array_edit_try(XrtManagedHeader *owner, void *con
     int32_t references = xr_signed_rc_read(&owner->references);
     if ((references != 1 && references != -1) || (!edit->setting && array->length == array->capacity))
         return XRT_MANAGED_OK;
+    unsigned char *tail = (unsigned char *)array + layout->fixed_size;
+    size_t index = edit->setting ? (size_t)edit->index : array->length;
+    unsigned char *slot = tail + index * layout->stride;
+    if (edit->aggregate) {
+        XrtManagedStatus status = xrt_value_copy_empty(layout->code.context, edit->row, slot);
+        if (status != XRT_MANAGED_OK) return status;
+        /* An incoming owner may refer back to the source Array. */
+        if (!xr_signed_rc_unique(&owner->references)) {
+            xrt_value_drop(layout->code.context, slot);
+            return XRT_MANAGED_OK;
+        }
+        ++array->length;
+        edit->applied = true;
+        return XRT_MANAGED_OK;
+    }
     if (edit->row_owner && !xrt_managed_retain(edit->row_owner)) return XRT_MANAGED_REFCOUNT;
     if (!xr_signed_rc_unique(&owner->references)) {
         xrt_managed_drop(edit->row_owner);
         return XRT_MANAGED_OK;
     }
-    unsigned char *tail = (unsigned char *)array + layout->fixed_size;
-    size_t index = edit->setting ? (size_t)edit->index : array->length;
-    unsigned char *slot = tail + index * layout->stride;
     /* Replacement is only admitted for canonical JSON, whose active arm
      * determines whether the overwritten row holds an owner. */
     XrtManagedHeader *old = edit->setting ? json_array_row_owner(slot) : NULL;
@@ -526,6 +538,17 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace bindi
         !xrt_class_backing_assignable(item, element)) return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, temporary, ops,
         (InlineArrayEdit){.layout=layout, .row=&item, .row_owner=item});
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace binding,
+    size_t temporary, XrtManagedOps *ops, const XrtValuePlan *element, const void *row) {
+    const XrtRuntimeTypeSpec *layout = NULL;
+    XrtValuePlanSpec shape;
+    XrtManagedStatus status = array_inline_type(ops, &layout, &shape);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!row || layout->code.context != element || (shape.kind != XRT_VALUE_RECORD && shape.kind != XRT_VALUE_TUPLE))
+        return XRT_MANAGED_ARGUMENT;
+    return inline_array_edit(binding, temporary, ops, (InlineArrayEdit){.layout=layout, .row=row, .aggregate=true});
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_json_edit_pinned(XrtPlace binding,

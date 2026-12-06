@@ -29,6 +29,7 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
                 owner->values != image) return false;
             const XrtValueImageType *element = &image->types[type->element - 1];
             if (!(element->kind == XRT_VALUE_CLASS && !element->class_storage) &&
+                element->kind != XRT_VALUE_RECORD && element->kind != XRT_VALUE_TUPLE &&
                 !xrt_value_image_json_scalar_shape(image, type->element - 1)) return false;
         }
     }
@@ -305,9 +306,15 @@ static bool rbc_value_inline_edit_valid(const XrRbcModule *module, const XrRbcVa
     const XrLirHomeBinding *binding = rbc_value_binding(code, args[0]);
     const XrtValueImage *image = xr_rbc_module_value_image(module);
     uint32_t element = image->types[binding->type - 1].element;
-    if ((setting && (!xrt_value_image_json_scalar_shape(image, element - 1) ||
-            !rbc_value_scalar(code, function, args[1], XR_RBC_BITS))) ||
-        !rbc_value_exact_home(module, code, args[item_arg], element, false)) return false;
+    const XrtValueImageType *row = &image->types[element - 1];
+    XrtValueKind kind = row->kind;
+    bool aggregate = kind == XRT_VALUE_RECORD || kind == XRT_VALUE_TUPLE;
+    bool json = xrt_value_image_json_scalar_shape(image, element - 1);
+    if ((setting && (!json || !rbc_value_scalar(code, function, args[1], XR_RBC_BITS))) ||
+        (!setting && !json && kind != XRT_VALUE_CLASS && !aggregate)) return false;
+    if (aggregate && xrt_value_image_type_owner_free(row))
+        return rbc_value_inline_operand(module, code, function, args[item_arg], element, false);
+    if (!rbc_value_exact_home(module, code, args[item_arg], element, false)) return false;
     const XrLirValueHomes *homes = code->homes;
     const XrLirValueHome *item = rbc_value_home(code, args[item_arg]);
     const XrLirHomeWorkspace *workspace = &homes->workspaces[access.window];

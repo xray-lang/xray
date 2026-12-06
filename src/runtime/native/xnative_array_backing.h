@@ -83,6 +83,9 @@ XR_FUNC XrtManagedStatus xrt_array_backing_inline_at(const XrtArrayBacking *,
  * producer and a distinct empty slot in the same frame. */
 XR_FUNC XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace, size_t temporary,
     XrtManagedOps *, const XrtValuePlan *element, XrtManagedHeader *item);
+/* The caller keeps the exact record or tuple row live throughout the append. */
+XR_FUNC XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace, size_t temporary,
+    XrtManagedOps *, const XrtValuePlan *element, const void *row);
 XR_FUNC XrtManagedStatus xrt_array_backing_growth_capacity(size_t prefix, size_t current,
     size_t required, size_t stride, size_t *output);
 
