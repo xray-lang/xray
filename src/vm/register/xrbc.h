@@ -477,6 +477,9 @@ typedef struct {
     bool generator;
     const char *task_name;
     uint32_t task_name_length;
+    /* The Xray name a stack overflow report gives this function's frames. */
+    const char *name;
+    uint32_t name_length;
 } XrRbcFunction;
 
 // The native set is closed. Dispatch calls each typed function directly;

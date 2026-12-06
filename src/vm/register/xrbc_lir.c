@@ -2266,7 +2266,23 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         if (!task_name) return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot copy source worker name");
         memcpy(task_name, c->view.name + c->view.task_name_offset, c->view.task_name_length);
     }
-    *out = (XrRbcFunction) {.task_name=task_name, .task_name_length=c->view.task_name_length, .code=c->code, .code_count=c->code_count,
+    const char *shown = NULL;
+    size_t shown_length = 0;
+    bool internal = false;
+    xr_lir_function_display_name(&c->view, &shown, &shown_length, &internal);
+    size_t name_length = shown_length + (internal ? 2u : 0u);
+    char *name = name_length && name_length <= UINT32_MAX ? xr_malloc(name_length) : NULL;
+    if (name_length && !name) {
+        xr_free(task_name);
+        return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot copy function name");
+    }
+    if (name) {
+        if (internal) name[0] = '<';
+        memcpy(name + internal, shown, shown_length);
+        if (internal) name[name_length - 1] = '>';
+    }
+    *out = (XrRbcFunction) {.task_name=task_name, .task_name_length=c->view.task_name_length,
+        .name=name, .name_length=name ? (uint32_t)name_length : 0, .code=c->code, .code_count=c->code_count,
         .constants=c->constants, .constant_count=c->constant_count,
         .register_count=c->register_count, .parameter_count=c->scalar_parameter_count,
         .source_ids=c->source_ids, .source_id_count=c->code_count, .cell_count=c->cell_count,
@@ -2313,6 +2329,7 @@ static void rbc_code_clear(XrRbcModule module, XrtLocationOwner *locations) {
         xr_free((void *) module.functions[f].constants);
         xr_free((void *) module.functions[f].source_ids);
         xr_free((void *) module.functions[f].task_name);
+        xr_free((void *) module.functions[f].name);
         xr_free((void *) module.functions[f].register_kinds);
         xr_free((void *) module.functions[f].register_callables);
         xr_free((void *) module.functions[f].captures);

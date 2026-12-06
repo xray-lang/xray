@@ -16,6 +16,7 @@
 #include "xnative_task_record.h"
 #include "xnative_host_io.h"
 #include "xnative_module_state.h"
+#include "xnative_stack.h"
 #include "xnative_status.h"
 #include "xnative_values.h"
 #include "xray_native_values.h"
@@ -827,6 +828,7 @@ static XrtExecutionStatus run_bound(const XrtSourceMap *map, XrtExecutionFailure
             .maximum=environment_unsigned("XRAY_BLOCKING_THREADS_MAX")},
         .owns_process=hooks.owns_process};
     configure_workers(&tasks);
+    xrt_stack_execution(map, hooks.owns_process);
     /* Registration mutates state outside the setjmp-owning activation. */
     XrtRootResultGuard result_guard = {0};
     hooks.result_guard = &result_guard;
@@ -970,7 +972,7 @@ static XrtExecutionStatus run_embedded_owned(const XrtLocationOwner *locations,
     for (const XrtExecutionBinding *active = current_execution; active; active = active->previous)
         if (active->strings == strings || (hooks.temp && active->temp == hooks.temp))
             return XRT_EXECUTION_INVALID;
-    XrtSourceMap map = {xrt_locations_get(locations, 1), xrt_locations_count(locations)};
+    XrtSourceMap map = {xrt_locations_get(locations, 1), xrt_locations_count(locations), NULL, 0};
     return run_bound(&map, failure, root, context, strings, hooks);
 }
 

@@ -743,7 +743,7 @@ XR_RBC_CASE(CALL) {
          stack->depth == stack->frame_capacity ||
          callee->cell_count > stack->cell_capacity - stack->cell_count ||
          callee->spill_count > stack->spill_capacity - stack->spill_count) &&
-        !xr_rbc_call_reserve(stack, base, callee)) return XR_RBC_OUT_OF_MEMORY;
+        !xr_rbc_call_reserve(module, stack, base, callee)) return XR_RBC_OUT_OF_MEMORY;
 #endif
     // Reserve may move every stack array. Rebind both cached pointers before
     // touching the new frame or its arguments, including on partial growth.

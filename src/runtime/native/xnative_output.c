@@ -88,7 +88,7 @@ static bool diagnostic_location(XrValueFormatSink sink, const XrtSourceMap *map,
 }
 
 XR_FUNC void xrt_temp_failure_report(const XrtSourceLocation *source) {
-    XrtSourceMap map = {source, source ? 1u : 0u};
+    XrtSourceMap map = {source, source ? 1u : 0u, NULL, 0};
     diagnostic_text("XR_RUN_6020: temporary path rollback is unresolved at ");
     (void)diagnostic_location(stderr_sink, &map, source ? 1u : 0u);
     diagnostic_text("\n");
@@ -96,11 +96,11 @@ XR_FUNC void xrt_temp_failure_report(const XrtSourceLocation *source) {
 XR_FUNC bool xrt_value_failure_format(XrXirValueStatus status, const XrtSourceLocation *source,
     const XrtSourceLocation *close, const XrValueFormatSink *sink) {
     if (!sink) return false;
-    XrtSourceMap map = {source, source ? 1u : 0u};
+    XrtSourceMap map = {source, source ? 1u : 0u, NULL, 0};
     bool prefix = status == XR_XIR_VALUE_CANCELLED ? xr_value_format_text(*sink, "[Uncaught Cancellation] at ") :
         xr_value_format_text(*sink, "XR_RUN_6002: value operation rejected (status ") &&
         diagnostic_number(*sink, (uint32_t)status) && xr_value_format_text(*sink, ") at ");
-    XrtSourceMap close_map = {close, close ? 1u : 0u};
+    XrtSourceMap close_map = {close, close ? 1u : 0u, NULL, 0};
     return prefix && diagnostic_location(*sink, &map, source ? 1u : 0u) && xr_value_format_text(*sink, "\n") &&
         (!close || (xr_value_format_text(*sink, "note: directory cleanup rejected its token at ") &&
             diagnostic_location(*sink, &close_map, 1) && xr_value_format_text(*sink, "\n")));
@@ -116,7 +116,7 @@ XR_FUNC void xrt_value_failure_report_with_directory_close(XrXirValueStatus stat
 }
 
 XR_FUNC bool xrt_null_unwrap_format(const XrtSourceLocation *source, const XrValueFormatSink *sink) {
-    XrtSourceMap map = {source, source ? 1u : 0u};
+    XrtSourceMap map = {source, source ? 1u : 0u, NULL, 0};
     return sink && xr_value_format_text(*sink, "[Uncaught Panic] E0413: null value unwrapped at ") &&
         diagnostic_location(*sink, &map, source ? 1u : 0u) && xr_value_format_text(*sink, "\n");
 }
@@ -188,7 +188,7 @@ XR_FUNC XR_NORET void xrt_clock_exit(const XrtSourceMap *map, XrtHostClockFailur
 }
 
 static bool deadlock_location(XrValueFormatSink sink, const XrtSourceLocation *location) {
-    XrtSourceMap map = {location, 1};
+    XrtSourceMap map = {location, 1, NULL, 0};
     return diagnostic_location(sink, &map, 1);
 }
 

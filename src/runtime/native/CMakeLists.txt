@@ -6,7 +6,7 @@ if(WIN32)
     set(native_output_platform "${PROJECT_SOURCE_DIR}/src/os/native_output/native_output_win.c")
     set(native_filesystem_platform win)
 endif()
-add_library(xray_native_runtime_objects OBJECT xnative_output.c xnative_locations.c xnative_status.c
+add_library(xray_native_runtime_objects OBJECT xnative_output.c xnative_locations.c xnative_status.c xnative_stack.c
     xnative_execution.c xnative_task.c xnative_float.c xnative_module_state.c
     xnative_managed.c xnative_managed_root.c xnative_place.c
     xnative_backing_types.c xnative_string_backing.c xnative_string_backing_ops.c xnative_values.c
@@ -15,6 +15,7 @@ add_library(xray_native_runtime_objects OBJECT xnative_output.c xnative_location
     xnative_host_nullable.c xnative_host_environment.c xnative_host_stat.c
     xnative_host_temp.c xnative_host_links.c xnative_host_directory.c
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/thread_${native_filesystem_platform}.c"
+    "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/stack_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/file_mutation_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/file_metadata_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/file_links_${native_filesystem_platform}.c"

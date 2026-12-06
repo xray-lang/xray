@@ -34,7 +34,7 @@ def adapter(public=False, cpp=False):
         text += ('#include <type_traits>\nstatic_assert(std::is_same<decltype(&xrt_native_string_f64_create),'
                  'void (*)(XrtManagedFrame *,size_t,uint64_t,uint32_t)>::value,"public text ABI");\n' if cpp else
                  '_Static_assert(_Generic(&xrt_native_string_f64_create,void (*)(XrtManagedFrame *,size_t,uint64_t,uint32_t):1,default:0),"public text ABI");\n')
-        text += 'const XrtSourceMap xrt_standalone_source_map={NULL,0};\n'
+        text += 'const XrtSourceMap xrt_standalone_source_map={NULL,0,NULL,0};\n'
     else:
         text += ('typedef void (*Text)(XrtManagedFrame *,uint64_t);\nextern Text f64_text_get(void);\n'
                  'extern const XrtSourceMap *f64_text_source_map(void);\n')

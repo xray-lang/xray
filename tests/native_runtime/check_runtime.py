@@ -115,7 +115,7 @@ int xray_header_values(void) {
             '#ifdef XRT_NORETURN\n#error header macro leaked\n#endif\n'
             '#ifdef __cplusplus\nextern "C" int xray_header_values(void);\n'
             '#else\nint xray_header_values(void);\n#endif\n'
-            'const XrtSourceMap xrt_standalone_source_map = {NULL, 0};\n'
+            'const XrtSourceMap xrt_standalone_source_map = {NULL, 0, NULL, 0};\n'
             'static void (*const leaf)(uint32_t, uint32_t) = xrt_arithmetic_panic;\n'
             'static void (*const text)(const char *, size_t, uint32_t) = xrt_print_string;\n'
             'static int64_t (*const realtime)(uint32_t) = xrt_clock_realtime_nanos;\n'

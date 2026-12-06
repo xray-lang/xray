@@ -250,7 +250,7 @@ static bool sched_start_proc(XrtScheduler *s) {
     atomic_init(&worker->long_held, false);
     xr_cond_init(&worker->wake);
     sched_leave_solo(m);
-    if (!xr_thread_create(&worker->thread, sched_worker, worker)) {
+    if (!xr_thread_create_ex(&worker->thread, sched_worker, worker, xrt_stack_thread_bytes())) {
         sched_release_proc(m, worker->proc);
         xr_cond_destroy(&worker->wake);
         xrt_managed_metadata_free(s->billing, worker, sizeof(*worker));
@@ -1091,6 +1091,7 @@ static void *sched_worker(void *context) {
     XrtRunner *self = context;
     XrtScheduler *s = self->scheduler;
     XrtSchedCore *m = s->core;
+    xrt_stack_thread_begin();
     XrtTaskDispatch dispatch = {.scheduler=s,.driving=true,.worker=true,.idle_frames=&self->frames};
     XR_CHECK(!xrt_task_dispatch, "a worker begins with no active dispatch");
     xrt_task_dispatch = &dispatch;
@@ -1127,6 +1128,7 @@ static void *sched_worker(void *context) {
         main_host_offer(s);
         xrt_core_unlock(m);
     }
+    xrt_stack_thread_end();
     return NULL;
 }
 
@@ -1175,6 +1177,7 @@ static void *sched_pinned(void *context) {
     XrtRunner *self = context;
     XrtScheduler *s = self->scheduler;
     XrtSchedCore *m = s->core;
+    xrt_stack_thread_begin();
     XrtTaskDispatch dispatch = {.scheduler=s,.driving=true,.worker=true,.idle_frames=&self->frames};
     XR_CHECK(!xrt_task_dispatch, "a pinned thread begins with no active dispatch");
     xrt_task_dispatch = &dispatch;
@@ -1214,6 +1217,7 @@ static void *sched_pinned(void *context) {
     if (atomic_load_explicit(&m->entry_quiet, memory_order_seq_cst)) sched_kick_entry(m);
     xrt_core_unlock(m);
     if (t) xrt_sched_unpin(s, t);
+    xrt_stack_thread_end();
     return NULL;
 }
 
@@ -1221,7 +1225,7 @@ static void *sched_pinned(void *context) {
  * workers, which the monitor watches and the end of the execution joins. */
 static bool sched_pinned_launch(XrtScheduler *s, XrtRunner *w) {
     XrtSchedCore *m = s->core;
-    if (!xr_thread_create(&w->thread, sched_pinned, w)) return false;
+    if (!xr_thread_create_ex(&w->thread, sched_pinned, w, xrt_stack_thread_bytes())) return false;
     w->next = m->workers;
     m->workers = w;
     return true;

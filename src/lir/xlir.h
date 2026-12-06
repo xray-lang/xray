@@ -16,6 +16,8 @@
 
 #include "../base/xdefs.h"
 #include "../shared/xr_math_host_ops.h"
+#include <stdbool.h>
+#include <string.h>
 
 typedef struct XrLirModule XrLirModule;
 typedef enum XrLirStatus {
@@ -294,6 +296,27 @@ typedef struct XrLirFunctionView {
      * pull resumes it until its next GENERATOR_YIELD or its return. */
     XrLirType generator;
 } XrLirFunctionView;
+/* The Xray name of a function: its symbol without the identity prefix that
+ * lowering adds and without the suffix of a consuming twin. A name the
+ * compiler made starts with '$'; the slice then leaves the '$' out and
+ * internal is set, for the caller to mark it as such. */
+static inline void xr_lir_function_display_name(const XrLirFunctionView *f, const char **name, size_t *length,
+    bool *internal) {
+    const char *text = f->name;
+    size_t size = text ? f->name_length : 0, at = 0;
+    if (size > 1 && text[0] == 'f') {
+        at = 1;
+        while (at < size && text[at] >= '0' && text[at] <= '9') ++at;
+        at = at > 1 && at < size && text[at] == '_' ? at + 1 : 0;
+    }
+    static const char consume[] = "$consume";
+    size_t suffix = sizeof(consume) - 1;
+    if (size - at > suffix && !memcmp(text + size - suffix, consume, suffix)) size -= suffix;
+    *internal = at < size && text[at] == '$';
+    if (*internal) ++at;
+    *name = text ? text + at : NULL;
+    *length = size - at;
+}
 static inline bool xr_lir_function_consumes(const XrLirFunctionView *f, uint32_t parameter) {
     for (uint32_t i = 0; i < f->consumed_parameter_count; ++i)
         if (f->consumed_parameters[i] == parameter) return true;

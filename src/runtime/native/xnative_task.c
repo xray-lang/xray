@@ -13,6 +13,7 @@
 #include "base/xplatform.h"
 #include "xnative_execution.h"
 #include "xnative_blocking.h"
+#include "xnative_stack.h"
 #include "xray_native_values.h"
 #include "os/os_process_exit.h"
 #include "os/os_signal.h"

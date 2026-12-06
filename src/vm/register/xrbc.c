@@ -24,6 +24,7 @@
 #include "base/xmalloc.h"
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_task.h"
+#include "runtime/native/xnative_stack.h"
 #include "xray_native_channel.h"
 #include "xray_native_iterator.h"
 #include "runtime/native/xnative_channel.h"
@@ -723,11 +724,42 @@ static uint64_t xr_rbc_shift_right(uint64_t bits, uint64_t amount) {
     return result;
 }
 
-static bool xr_rbc_call_reserve(XrRbcStack *stack, size_t base, const XrRbcFunction *callee) {
+/* The VM's call stack is its register file and frames, which grow on the
+ * heap. Past this multiple of a native thread's stack a call ends the
+ * program as a stack overflow does natively; depths differ between the two. */
+#define XR_RBC_STACK_SCALE 32u
+
+static void rbc_stack_frame(XrtStackReport *report, const XrRbcFunction *function) {
+    static const char unnamed[] = "<unnamed>";
+    if (function->name) xrt_stack_report_frame(report, function->name, function->name_length);
+    else xrt_stack_report_frame(report, unnamed, sizeof(unnamed) - 1);
+}
+
+static XR_NORET void rbc_stack_overflow(const XrRbcModule *module, const XrRbcStack *stack,
+    const XrRbcFunction *callee) {
+    XrtStackReport report;
+    xrt_stack_report_begin(&report);
+    rbc_stack_frame(&report, callee);
+    for (size_t depth = stack->depth; depth; --depth)
+        rbc_stack_frame(&report, &module->functions[stack->frames[depth - 1].function]);
+    xrt_stack_report_end(&report);
+}
+
+static bool rbc_stack_fits(size_t slots, size_t frames) {
+    size_t thread = xrt_stack_thread_bytes();
+    size_t limit = thread > SIZE_MAX / XR_RBC_STACK_SCALE ? SIZE_MAX : thread * XR_RBC_STACK_SCALE;
+    if (slots > limit / sizeof(XrRbcRegister)) return false;
+    return frames <= (limit - slots * sizeof(XrRbcRegister)) / sizeof(XrRbcFrame);
+}
+
+static bool xr_rbc_call_reserve(const XrRbcModule *module, XrRbcStack *stack, size_t base,
+    const XrRbcFunction *callee) {
     if (base > SIZE_MAX - callee->register_count ||
         stack->cell_count > SIZE_MAX - callee->cell_count ||
         stack->spill_count > SIZE_MAX - callee->spill_count || stack->depth == SIZE_MAX)
         return false;
+    if (!rbc_stack_fits(base + callee->register_count, stack->depth + 1))
+        rbc_stack_overflow(module, stack, callee);
     return xr_rbc_reserve(stack, base + callee->register_count, stack->depth + 1,
         stack->cell_count + callee->cell_count, stack->spill_count + callee->spill_count);
 }

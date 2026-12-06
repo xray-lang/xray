@@ -331,7 +331,8 @@ static bool native_link(NativeCommand *command, const XtcHostToolchainView *host
     command->spec.executable = host->linker;
     command->spec.argv[0] = host->linker;
     bool okay = native_arg(command, "/nologo") && native_arg(command, "/INCREMENTAL:NO") &&
-        native_arg(command, "/SUBSYSTEM:CONSOLE") && native_join(command, "/OUT:", output) &&
+        native_arg(command, "/SUBSYSTEM:CONSOLE") && native_arg(command, "/STACK:8388608") &&
+        native_join(command, "/OUT:", output) &&
         native_join(command, "/LIBPATH:", host->msvc.vc_library) &&
         native_join(command, "/LIBPATH:", host->msvc.ucrt_library) &&
         native_join(command, "/LIBPATH:", host->msvc.um_library) &&
@@ -339,7 +340,10 @@ static bool native_link(NativeCommand *command, const XtcHostToolchainView *host
 #else
     bool okay = native_arg(command, object) && native_arg(command, "-o") && native_arg(command, output);
 #if XR_OS_MACOS
-    if (okay) okay = native_arg(command, "-Wl,-dead_strip") && native_package_link_aliases(command, package_aliases);
+    /* The main thread gets the 8 MiB stack every thread that runs Xray code
+     * has; Linux takes it from the stack limit when the program starts. */
+    if (okay) okay = native_arg(command, "-Wl,-dead_strip") && native_arg(command, "-Wl,-stack_size,0x800000") &&
+        native_package_link_aliases(command, package_aliases);
 #else
     if (okay) okay = native_arg(command, "-Wl,--gc-sections");
 #endif

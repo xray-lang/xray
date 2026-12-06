@@ -149,7 +149,7 @@ static void probe(void *context) {{
 }}
 int main(void) {{
     Probe p = {{xray_lir_entry(), 0}};
-    XrtSourceMap map = {{NULL, 0}};
+    XrtSourceMap map = {{NULL, 0, NULL, 0}};
     xrt_run_standalone(&map, probe, &p);
     printf("%" PRId64 "\\n", p.value);
     xrt_managed_drop(p.array);

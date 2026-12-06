@@ -702,6 +702,17 @@ if(NOT WIN32)
         LABELS "cli;lir;native;concurrency;packages")
 endif()
 
+# Sanitizers own the fault signals, so under them the overflow report is theirs.
+if(NOT ENABLE_ASAN AND NOT ENABLE_SANITIZERS AND NOT ENABLE_TSAN AND NOT ENABLE_MSAN)
+    add_test(NAME test_lir_cli_stack_overflow
+        COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_stack_overflow.py
+            --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+            --output ${PROJECT_BINARY_DIR}/lir-cli-stack-overflow
+            --compiler "${CMAKE_C_COMPILER}")
+    set_tests_properties(test_lir_cli_stack_overflow PROPERTIES TIMEOUT 300 COST 30 PROCESSORS 2
+        LABELS "cli;lir;native;vm;concurrency")
+endif()
+
 # SIGINT has no portable sender on Windows, whose console delivers Ctrl-C to
 # every process attached to it.
 if(NOT WIN32)
