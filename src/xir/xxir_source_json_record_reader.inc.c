@@ -362,7 +362,7 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                     if (proof == XR_XIR_OK) modes |= SOURCE_JSON_LEXICAL_READ;
                     else if (proof != XR_XIR_UNSUPPORTED)
                         return source_fail(ctx, site, proof, "cannot verify generic JSON class forwarding");
-                } else if (returned == result && !derived && ctx->bodies[f].node &&
+                } else if (returned == result && !derived &&
                     xir_json_forwarder_result_parameter(&module, target) == slot &&
                     source_json_record_forwarder(ctx, &module, &lexical, target)) {
                     modes |= SOURCE_JSON_LEXICAL_READ;

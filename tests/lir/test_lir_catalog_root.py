@@ -932,6 +932,10 @@ def run_json_lexical_reader_authority(args, work):
                 b"ParseError.TypeMismatch\npqltpqlztqlamztpql\n")
     run_json_class_forwarder_case(args, work / "multi-binder", fixtures / "multi-binder-provider.xr",
                                  fixtures / "multi-binder-consumer.xr", expected)
+    initializer_output = "雪\npld\ntrue\n7\npldl\n湖\nd\npldlpl\n".encode("utf-8")
+    run_json_class_forwarder_case(args, work / "initializer", fixtures / "initializer-provider.xr",
+                                 fixtures / "initializer-consumer.xr", initializer_output,
+                                 unowned=fixtures / "initializer-private.xr")
 
 
 def run_cold_json_derived_class(args, work):

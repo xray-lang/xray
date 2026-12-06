@@ -613,6 +613,19 @@ static void checked_constructor_roundtrip(const char *text, size_t length,
     zero();
 }
 
+static void initializer_record_reader(void) {
+    const char text[] =
+        "struct Report {code:i64}\n"
+        "struct Other {code:i64}\n"
+        "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T{ return try JSON.parse<T>(text) }\n"
+        "fn passthrough<T:JSON.Decodable>(value:T)->T{ return value }\n"
+        "const parsed=try! read<Report>(\"{\\\"code\\\":3}\")\n"
+        "const untouched=passthrough(Other{code:4})\n"
+        "print(parsed.code)\n"
+        "print(untouched.code)\n";
+    checked_constructor_roundtrip(text, sizeof(text) - 1, record_reader_facts);
+}
+
 static void checked_nested_constructor(void) {
     const char text[] =
         "@derive(JSON) class Item { id:i64; init(id:i64) {this.id=id} }\n"
@@ -869,6 +882,7 @@ static void nongoverned_record_selector(void) {
 int main(void) {
     puts("JSON owner phase: canonical logical domain");fflush(stdout);canonical();
     concrete_record_reader();
+    initializer_record_reader();
     checked_class_constructor();
     checked_nested_constructor();
     checked_nullable_constructor();
