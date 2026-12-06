@@ -51,43 +51,22 @@ fn _levelName(level: LogLevel) -> string {
     }
 }
 
-fn _jsonEscape(s: string) -> string {
-    var out = ""
-    out += "\""
-    for (var i = 0; i < len(s); i++) {
-        var c = s.runes().nth(i)
-        if (c == '"') {
-            out += "\\\""
-        } else if (c == '\\') {
-            out += "\\\\"
-        } else if (c == '\n') {
-            out += "\\n"
-        } else if (c == '\r') {
-            out += "\\r"
-        } else if (c == '\t') {
-            out += "\\t"
-        } else {
-            out += "${c}"
-        }
-    }
-    out += "\""
-    return out
-}
-
 fn _needsQuote(s: string) -> bool {
-    for (var i = 0; i < len(s); i++) {
-        var c = s.runes().nth(i)
-        if (c == ' ' || c == '"' || c == '=' || c == '\n' || c == '\t') {
+    const bytes = s.bytes()
+    for (var i = 0; i < len(bytes); i++) {
+        const byte = bytes[i]
+        if (byte == 32 || byte == 34 || byte == 61 || byte == 10 || byte == 9) {
             return true
         }
     }
     return false
 }
 
-fn _appendTextAttrs(out: ref string, fields: JSON.Object) {
+fn _textAttrs(fields: JSON.Object) -> string {
+    var out = ""
     for (key, value in fields) {
-        var val = string(value)
-        out += " "
+        const val = string(value)
+        if (len(out) > 0) { out += " " }
         out += key
         out += "="
         if (_needsQuote(val)) {
@@ -98,30 +77,37 @@ fn _appendTextAttrs(out: ref string, fields: JSON.Object) {
             out += val
         }
     }
+    return out
 }
 
-fn _appendJsonAttrs(out: ref string, fields: JSON.Object) throws(JSON.EncodeError) {
+fn _jsonAttrs(fields: JSON.Object) throws(JSON.EncodeError) -> string {
+    var out = ""
     for (key, value in fields) {
-        out += ","
-        out += _jsonEscape(key)
+        if (len(out) > 0) { out += "," }
+        out += try JSON.stringify(key)
         out += ":"
         out += try JSON.stringify(value)
     }
+    return out
 }
 
 fn _formatLine(logger: Logger, level: LogLevel, message: string, fields: JSON.Object) throws(JSON.EncodeError) -> string {
     if (logger.format == LogFormat.JSON) {
         var out = ""
         out += "{\"level\":"
-        out += _jsonEscape(_levelName(level))
+        out += try JSON.stringify(_levelName(level))
         out += ",\"msg\":"
-        out += _jsonEscape(message)
+        out += try JSON.stringify(message)
         if (logger.source) { out += ",\"source\":true" }
         if (len(logger.jsonContext) > 0) {
             out += ","
             out += logger.jsonContext
         }
-        try _appendJsonAttrs(ref out, fields)
+        const attrs = try _jsonAttrs(fields)
+        if (len(attrs) > 0) {
+            out += ","
+            out += attrs
+        }
         out += "}"
         return out
     }
@@ -137,7 +123,11 @@ fn _formatLine(logger: Logger, level: LogLevel, message: string, fields: JSON.Ob
         out += " "
         out += logger.textContext
     }
-    _appendTextAttrs(ref out, fields)
+    const attrs = _textAttrs(fields)
+    if (len(attrs) > 0) {
+        out += " "
+        out += attrs
+    }
     return out
 }
 
@@ -189,22 +179,6 @@ fn _rootLogger() -> Logger {
     return Logger(_level, _format, _output, _source, _async, "", "")
 }
 
-fn _contextText(fields: JSON.Object) -> string {
-    var out = ""
-    _appendTextAttrs(ref out, fields)
-    var s = out
-    if (len(s) > 0 && s.runes().nth(0) == ' ') { return s.slice(1) }
-    return s
-}
-
-fn _contextJson(fields: JSON.Object) throws(JSON.EncodeError) -> string {
-    var out = ""
-    try _appendJsonAttrs(ref out, fields)
-    var s = out
-    if (len(s) > 0 && s.runes().nth(0) == ',') { return s.slice(1) }
-    return s
-}
-
 fn _joinContext(parent: string, child: string, sep: string) -> string {
     if (len(parent) == 0) { return child }
     if (len(child) == 0) { return parent }
@@ -212,7 +186,7 @@ fn _joinContext(parent: string, child: string, sep: string) -> string {
 }
 
 fn _makeChild(parent: Logger, fields: JSON.Object) throws(JSON.EncodeError) -> Logger {
-    var context = try _contextJson(fields)
+    const context = try _jsonAttrs(fields)
     return Logger(
         parent.level,
         parent.format,
@@ -220,7 +194,7 @@ fn _makeChild(parent: Logger, fields: JSON.Object) throws(JSON.EncodeError) -> L
         parent.source,
         parent.asyncMode,
         _joinContext(parent.jsonContext, context, ","),
-        _joinContext(parent.textContext, _contextText(fields), " ")
+        _joinContext(parent.textContext, _textAttrs(fields), " ")
     )
 }
 
