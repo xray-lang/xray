@@ -270,9 +270,14 @@ static bool native_compile(NativeCommand *command, const XtcHostToolchainView *h
     const NativeInputs *inputs, const char *source, const char *object) {
 #if XR_OS_WINDOWS
     const char *crt[] = {"/MT", "/MTd", "/MD", "/MDd"};
+#if XRT_NATIVE_ASAN || XRT_NATIVE_UBSAN
+    const char *optimization = "/Od";
+#else
+    const char *optimization = "/O2";
+#endif
     bool okay = native_arg(command, "/nologo") && native_arg(command, "/std:c11") &&
         native_arg(command, "/utf-8") && native_arg(command, "/W4") && native_arg(command, "/WX") &&
-        native_arg(command, "/O2") && native_arg(command, crt[XRT_NATIVE_CRT]) &&
+        native_arg(command, optimization) && native_arg(command, crt[XRT_NATIVE_CRT]) &&
         native_arg(command, host->msvc.clang ? "/clang:-ffp-contract=off" : "/fp:precise");
     if (okay && !host->msvc.clang) okay = native_arg(command, "/experimental:c11atomics");
     /* Integer division is checked before C emission. IEEE floating division
@@ -298,11 +303,19 @@ static bool native_compile(NativeCommand *command, const XtcHostToolchainView *h
         native_arg(command, "/clang:-fno-sanitize=function");
 #endif
 #else
+#if XRT_NATIVE_ASAN || XRT_NATIVE_UBSAN || \
+    (defined(XR_BUILD_TSAN) && XR_BUILD_TSAN) || (defined(XR_BUILD_MSAN) && XR_BUILD_MSAN)
+    /* Optimizing large instrumented translation units can dominate the build.
+     * The sanitizer configuration prioritizes build time and diagnostics. */
+    const char *optimization = "-O0";
+#else
     /* GCC vectorizes a loop of unknown trip count only above -O2; Clang
      * already does at -O2, where -O3 changes little. */
+    const char *optimization = "-O3";
+#endif
     bool okay = native_arg(command, "-std=c11") && native_arg(command, "-Wall") &&
         native_arg(command, "-Wextra") && native_arg(command, "-Werror") &&
-        native_arg(command, "-pedantic") && native_arg(command, "-O3") &&
+        native_arg(command, "-pedantic") && native_arg(command, optimization) &&
         native_arg(command, "-ffp-contract=off") && native_arg(command, "-c") &&
         native_join(command, "-I", inputs->include) && native_arg(command, source) &&
         native_arg(command, "-o") && native_arg(command, object);
