@@ -1,0 +1,28 @@
+import {Report, defaultsRun, read, readKnownReport, readReport} from "./generic-forward"
+
+fn verify() {
+    const first = readReport("{\"first\":0,\"reading\":{\"rates\":{\"雪\":-0,\"under\":-1e-400,\"minimum\":5e-324,\"tie\":9007199254740993},\"unused\":[true]},\"label\":\"北\",\"tail\":null}", JSON.UnknownFields.Ignore)
+    print(first.value.reading.rates.keys()[0])
+    print(first.value.reading.rates["雪"])
+    print(first.value.reading.rates["under"])
+    print(first.value.reading.rates["minimum"])
+    print(first.value.reading.rates["tie"] == 9007199254740992.0)
+    print(first.value.reading.fallback["fallback"])
+    print(first.value.reading.overrides!["default"])
+    print(first.rest.keys()[0])
+    print(first.rest.keys()[1])
+    print(defaultsRun())
+
+    const second = read<Report>("{\"reading\":{\"rates\":{},\"fallback\":{},\"overrides\":null},\"label\":\"南\"}")
+    print(len(second.value.reading.rates))
+    print(len(second.value.reading.fallback))
+    print(second.value.reading.overrides == null)
+    print(defaultsRun())
+
+    const third = readKnownReport("{\"reading\":{\"rates\":{},\"overrides\":{\"chosen\":0.25}},\"label\":\"西\"}")
+    print(third.value.reading.overrides!["chosen"])
+    print(third.value.reading.fallback["fallback"] == -0.5)
+    print(first.value.label)
+    print(defaultsRun())
+}
+verify()

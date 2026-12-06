@@ -498,7 +498,7 @@ export fn jsonParseNullableFloatMapDocument(text: string) throws(JSON.ParseError
     return try jsonFloatMapFromIndex(bytes, index, 0)
 }
 
-fn jsonFloatMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
+export fn jsonFloatMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
     throws(JSON.ParseError) -> Map<string, f64> {
     if (bytes[index[root]] != 123) { throw JSON.ParseError.TypeMismatch }
     var result: Map<string, f64> = {}

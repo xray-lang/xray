@@ -275,6 +275,7 @@ tests/fixtures/lir_cli/json_scalar/public_materialized_nested_record_map_field.o
 tests/fixtures/lir_cli/json_scalar/public_indexed_nested_record_map_field.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_indexed_bool_map_field.out text eol=lf
 tests/fixtures/lir_catalog_root/cold_f64_map/consumer.out text eol=lf
+tests/fixtures/lir_cli/json_scalar/public_indexed_float_map_field.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_generic_json_array_union_encode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_materialized_nullable_class.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_generic_merge.out text eol=lf

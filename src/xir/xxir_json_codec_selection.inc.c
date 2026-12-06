@@ -1323,10 +1323,16 @@ static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, c
         if (json_class_reader_constructor(module, op) && (!derived || op != value)) return XR_XIR_BAD_TYPE;
         if (op->op != XR_XIR_CALL || op->immediate < 0 || (uint64_t)op->immediate >= module->function_count) continue;
         uint32_t helper = (uint32_t)op->immediate;
-        bool bool_map = json_codec_function(module, helper, owner, "jsonParseRestBoolMap");
-        const char *reader = bool_map ? "jsonParseRestBoolMap" : "jsonParseRestRecordMapEntries";
-        if (!bool_map && !json_codec_function(module, helper, owner, reader)) continue;
-        if ((bool_map && (derived || !xr_xir_json_string_map_type(module->types, op->type, XR_XIR_BOOL))) ||
+        XrXirType element = XR_XIR_UNIT;
+        const char *reader = "jsonParseRestRecordMapEntries";
+        if (json_codec_function(module, helper, owner, "jsonParseRestBoolMap")) {
+            reader = "jsonParseRestBoolMap";
+            element = XR_XIR_BOOL;
+        } else if (json_codec_function(module, helper, owner, "jsonParseRestFloatMap")) {
+            reader = "jsonParseRestFloatMap";
+            element = XR_XIR_F64;
+        } else if (!json_codec_function(module, helper, owner, reader)) continue;
+        if ((element != XR_XIR_UNIT && (derived || !xr_xir_json_string_map_type(module->types, op->type, element))) ||
             !json_rest_reader_call(module, body, op, owner, reader, 3)) return XR_XIR_BAD_TYPE;
         const uint32_t *input = body->operands + op->args[0];
         if (input[0] != arguments[0] || input[1] != arguments[1]) return XR_XIR_BAD_TYPE;
