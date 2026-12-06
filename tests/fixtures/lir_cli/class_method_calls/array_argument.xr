@@ -1,0 +1,16 @@
+class ByteReader {
+    init() {}
+
+    read(bytes: Array<u8>) -> i64 {
+        if (len(bytes) == 0) { return -1 }
+        return bytes[len(bytes) - 1] as i64
+    }
+}
+
+fn runProbe() {
+    const reader = ByteReader()
+    print(reader.read(Array<u8>([0, 255])))
+    print(reader.read(Array<u8>(0)))
+}
+
+runProbe()
