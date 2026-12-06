@@ -1,8 +1,8 @@
-import {flags, hasFlag} from "std/time/plain_map"
+import {flags, hasFlag, emptyFlags} from "std/time/plain_map"
 
 fn run() {
     const ordered = flags("末")
-    const empty: Map<string, bool> = {}
+    const empty = emptyFlags()
     print(len(empty))
     print(len(ordered))
     const keys = ordered.keys()

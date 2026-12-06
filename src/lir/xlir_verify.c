@@ -1332,12 +1332,13 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                 if (entry->operation == XR_LIR_MAP_OP_NEW) {
                     if (entry->result != v->type || v->operand_count % 2 ||
                         (xr_lir_json_map_element(m,v->type) && v->operand_count)) goto invalid;
-                    if (v->type == XR_LIR_MAP_STRING_STRING) {
+                    if (v->type == XR_LIR_MAP_STRING_STRING || v->type == XR_LIR_MAP_STRING_BOOL) {
                         if (v->operand_count != 2) goto invalid;
-                        for (uint32_t p = 0; p < v->operand_count; ++p) {
-                            const XrLirValueData *array = &f->values[v->operands[p] - 1];
-                            if (array->type != XR_LIR_ARRAY || array->array_element != XR_LIR_STRING) goto invalid;
-                        }
+                        const XrLirValueData *keys = &f->values[v->operands[0] - 1];
+                        const XrLirValueData *values = &f->values[v->operands[1] - 1];
+                        if (keys->type != XR_LIR_ARRAY || keys->array_element != XR_LIR_STRING ||
+                            values->type != XR_LIR_ARRAY || values->array_element != xr_lir_map_element(v->type))
+                            goto invalid;
                     } else for (uint32_t p = 0; p < v->operand_count; ++p) {
                         XrLirType expected = p % 2 ? XR_LIR_I64 : XR_LIR_STRING;
                         if (f->values[v->operands[p] - 1].type != expected) goto invalid;

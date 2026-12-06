@@ -6,3 +6,5 @@ export fn flags(label: string) -> Map<string, bool> {
 export fn hasFlag(input: Map<string, bool>, key: string) -> bool {
     return input.containsKey(key)
 }
+
+export fn emptyFlags() -> Map<string, bool> { return Map<string, bool>() }

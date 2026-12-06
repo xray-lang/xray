@@ -253,8 +253,8 @@ static XrtManagedStatus rbc_value_json_map_update(const XrRbcModule *module, XrR
     return status;
 }
 
-static XrtManagedStatus rbc_value_string_map_create(RbcValueActivation *activation, XrRbcValueAccess access,
-    const uint32_t *args, uint32_t source) {
+static XrtManagedStatus rbc_value_map_from_arrays(RbcValueActivation *activation, XrRbcValueAccess access,
+    const uint32_t *args, bool boolean, uint32_t source) {
     const XrtManagedHeader *vectors[2] = {0};
     for (uint32_t a = 0; a < 2; ++a) {
         RbcValueOrigin origin = rbc_value_origin(activation,args[a]);
@@ -264,7 +264,8 @@ static XrtManagedStatus rbc_value_string_map_create(RbcValueActivation *activati
         if (status != XRT_MANAGED_OK) return status;
     }
     const XrLirValueHome *result = rbc_value_home(activation->code,access.result);
-    xrt_native_map_string_from_arrays(activation->frame,result->temporary_first_owner,vectors[0],vectors[1],source);
+    if (boolean) xrt_native_map_bool_from_arrays(activation->frame,result->temporary_first_owner,vectors[0],vectors[1],source);
+    else xrt_native_map_string_from_arrays(activation->frame,result->temporary_first_owner,vectors[0],vectors[1],source);
     return rbc_value_publish_leaf(activation,access.result);
 }
 
@@ -299,8 +300,8 @@ static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack 
         XrtValueKind kind = rbc_value_kind(module,activation->code,access.result);
         if (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR)
             return rbc_value_json_map_create(module,stack,activation,access,&(const XrtMapLiteral){0},source);
-        if (kind == XRT_VALUE_MAP_STRING_STRING)
-            return rbc_value_string_map_create(activation,access,args,source);
+        if (kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_MAP_STRING_BOOL)
+            return rbc_value_map_from_arrays(activation,access,args,kind == XRT_VALUE_MAP_STRING_BOOL,source);
     }
     if (mutate && rbc_value_kind(module,activation->code,args[0]) == XRT_VALUE_MAP_STRING_JSON_SCALAR)
         return rbc_value_json_map_update(module,stack,activation,access,args);

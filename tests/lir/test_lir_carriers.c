@@ -564,6 +564,7 @@ int main(int argc, char **argv) {
         map_literal_metadata();
         map_literal_operand_boundaries();
         for(unsigned mode=0;mode<4;++mode)for(unsigned rewrite=0;rewrite<2;++rewrite)map_literal_products(mode,rewrite!=0,NULL);
+        bool_map_vector_products(false,NULL); bool_map_vector_products(true,NULL);
         f64_owned_programs(); reject_float_operations(); native_negation();
         for (size_t i = 0; i < 4; ++i) {
             for (unsigned output = 0; output <= (types[i] == XR_LIR_PTR ? 1u : 0u); ++output) {
@@ -574,6 +575,10 @@ int main(int argc, char **argv) {
         puts("Typed carriers, parallel edges and explicit backend frontiers passed"); return 0;
     }
     CHECK(argc == 4); XrLirType type = XR_LIR_TYPE_INVALID;
+    if (!strcmp(argv[1],"map-bool-vectors")) {
+        CHECK(!strcmp(argv[2],"before") || !strcmp(argv[2],"after"));
+        bool_map_vector_products(!strcmp(argv[2],"after"),argv[3]); return 0;
+    }
     if(!strcmp(argv[1],"map-literal") || !strcmp(argv[1],"map-literal-duplicate") || !strcmp(argv[1],"map-literal-empty")) {
         CHECK(!strcmp(argv[2],"before") || !strcmp(argv[2],"after"));
         map_literal_products(!strcmp(argv[1],"map-literal")?0u:!strcmp(argv[1],"map-literal-duplicate")?1u:2u,

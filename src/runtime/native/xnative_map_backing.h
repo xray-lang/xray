@@ -97,6 +97,8 @@ XR_FUNC XrtManagedStatus xrt_map_string_literal_create(XrtManagedFrame *, size_t
 /* Both Array headers remain retained until this construction returns. */
 XR_FUNC XrtManagedStatus xrt_map_string_from_arrays_held(XrtManagedFrame *, size_t, XrtManagedOps *,
     const XrtManagedHeader *keys, const XrtManagedHeader *values);
+XR_FUNC XrtManagedStatus xrt_map_bool_from_arrays_held(XrtManagedFrame *, size_t, XrtManagedOps *,
+    const XrtManagedHeader *keys, const XrtManagedHeader *values);
 XR_FUNC XrtManagedStatus xrt_map_string_get(XrtManagedFrame *, size_t,
     const XrtMapBacking *, const XrtStringBacking *, bool *);
 /* A record Map and each immutable value box hold the same exact record plan.
