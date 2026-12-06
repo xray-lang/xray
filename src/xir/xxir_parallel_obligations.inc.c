@@ -39,25 +39,61 @@ static const XrXirInstruction *xir_parallel_reference(const XrXirFunction *f, ui
 
 /* Integer partials must not observe another lane's effects. Check the exact
  * combine body, including otherwise-unused side effects and rootless I/O. */
-static bool xir_parallel_pure_combine(const XrXirFunction *function) {
-    if (!function->block_count) return false;
-    for (uint32_t i = 0; i < function->instruction_count; ++i) {
-        switch (function->instructions[i].op) {
-        case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT: case XR_XIR_COPY: case XR_XIR_SCALAR_COPY:
-        case XR_XIR_ADD_INT: case XR_XIR_SUB_INT: case XR_XIR_MUL_INT:
-        case XR_XIR_DIV_INT: case XR_XIR_REM_INT:
-        case XR_XIR_EQ_INT: case XR_XIR_NE_INT: case XR_XIR_LT_INT: case XR_XIR_LE_INT:
-        case XR_XIR_GT_INT: case XR_XIR_GE_INT:
-        case XR_XIR_AND_INT: case XR_XIR_OR_INT: case XR_XIR_XOR_INT:
-        case XR_XIR_SHL_INT: case XR_XIR_SHR_INT:
-        case XR_XIR_PHI: case XR_XIR_JUMP: case XR_XIR_BRANCH: case XR_XIR_RETURN:
-        case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_READ: case XR_XIR_LOCAL_WRITE:
-        case XR_XIR_SCALAR_LOCAL_NEW: case XR_XIR_SCALAR_LOCAL_READ: case XR_XIR_SCALAR_LOCAL_WRITE:
-            continue;
-        default: return false;
-        }
+static bool xir_parallel_pure_scalar(XrXirOp operation) {
+    switch (operation) {
+    case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT: case XR_XIR_COPY: case XR_XIR_SCALAR_COPY:
+    case XR_XIR_ADD_INT: case XR_XIR_SUB_INT: case XR_XIR_MUL_INT:
+    case XR_XIR_DIV_INT: case XR_XIR_REM_INT:
+    case XR_XIR_EQ_INT: case XR_XIR_NE_INT: case XR_XIR_LT_INT: case XR_XIR_LE_INT:
+    case XR_XIR_GT_INT: case XR_XIR_GE_INT:
+    case XR_XIR_AND_INT: case XR_XIR_OR_INT: case XR_XIR_XOR_INT:
+    case XR_XIR_SHL_INT: case XR_XIR_SHR_INT:
+    case XR_XIR_PHI: case XR_XIR_JUMP: case XR_XIR_BRANCH: case XR_XIR_RETURN:
+    case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_READ: case XR_XIR_LOCAL_WRITE:
+    case XR_XIR_SCALAR_LOCAL_NEW: case XR_XIR_SCALAR_LOCAL_READ: case XR_XIR_SCALAR_LOCAL_WRITE:
+        return true;
+    default: return false;
     }
-    return true;
+}
+
+static XrXirStatus xir_parallel_pure_combine(const XrXirCompileContext *remaining,
+    const XrXirModule *module, uint32_t root) {
+    if ((uint64_t)module->function_count * sizeof(uint32_t) > SIZE_MAX) return XR_XIR_BUDGET;
+    XrXirStatus status = XR_XIR_OK;
+    uint8_t *seen = NULL;
+    uint32_t *pending = NULL, count = 0, current = root;
+    for (;;) {
+        const XrXirFunction *function = &module->functions[current];
+        if (!function->block_count) {
+            status = XR_XIR_BAD_TYPE;
+            break;
+        }
+        for (uint32_t i = 0; status == XR_XIR_OK && i < function->instruction_count; ++i) {
+            const XrXirInstruction *op = &function->instructions[i];
+            if (xir_parallel_pure_scalar(op->op)) continue;
+            if (op->op != XR_XIR_CALL || op->immediate < 0 || (uint64_t)op->immediate >= module->function_count) {
+                status = XR_XIR_BAD_TYPE;
+                break;
+            }
+            if (!pending) {
+                pending = xir_compile_alloc(remaining, (size_t)module->function_count * sizeof(*pending), &status);
+                if (!pending) break;
+                seen = xir_compile_calloc(remaining, module->function_count, 1, &status);
+                if (!seen) break;
+                seen[root] = 1;
+            }
+            uint32_t target = (uint32_t)op->immediate;
+            if (!seen[target]) {
+                seen[target] = 1;
+                pending[count++] = target;
+            }
+        }
+        if (status != XR_XIR_OK || !count) break;
+        current = pending[--count];
+    }
+    xr_compile_resources_free(seen);
+    xr_compile_resources_free(pending);
+    return status;
 }
 
 static XrXirStatus xir_parallel_value(const XrXirCompileContext *remaining,
@@ -79,9 +115,10 @@ static XrXirStatus xir_parallel_value(const XrXirCompileContext *remaining,
         body.control.suspend != XR_XIR_EFFECT_NONE || body.control.throws != XR_XIR_EFFECT_NONE ||
         xr_xir_effects_task_creation(effects, callee) != XR_XIR_EFFECT_NONE ||
         body.root.requires_root || body.root.requires_pinned || body.root.unresolved) return XR_XIR_BAD_TYPE;
-    if (combine && !xir_parallel_pure_combine(&module->functions[callee])) {
+    if (combine) {
         *reason = XR_XIR_DIAGNOSTIC_PARALLEL_COMBINE;
-        return XR_XIR_BAD_TYPE;
+        XrXirStatus status = xir_parallel_pure_combine(remaining, module, callee);
+        if (status != XR_XIR_OK) return status;
     }
     *reason = XR_XIR_DIAGNOSTIC_PARALLEL_CAPTURE;
     XrXirProofContext context = {module, {XR_XIR_CONTEXT_FUNCTION, function, 0}};
