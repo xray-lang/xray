@@ -422,7 +422,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 return field->type == b && (xr_lir_class_scalar_field_supported(m, b) || xr_lir_json_map_element(m, b));
             if (v->op == XR_LIR_CLASS_STRING_WRITE)
                 return field->type == b && xr_lir_class_string_field_supported(m, b);
-            return field->type == XR_LIR_ARRAY && xr_lir_class_array_element_supported(field->array_element) &&
+            return field->type == XR_LIR_ARRAY && xr_lir_writable_class_array_element_supported(field->array_element) &&
                 (v->op == XR_LIR_CLASS_ARRAY_PUSH ? b == field->array_element :
                     b == XR_LIR_ARRAY && f->values[v->operands[1]-1].array_element == field->array_element);
         }

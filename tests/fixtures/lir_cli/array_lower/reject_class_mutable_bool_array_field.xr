@@ -1,0 +1,7 @@
+class Reading {
+    items: Array<bool>
+    init(items: Array<bool>) { this.items = items }
+}
+
+const reading = Reading([true])
+print(reading.items[0])

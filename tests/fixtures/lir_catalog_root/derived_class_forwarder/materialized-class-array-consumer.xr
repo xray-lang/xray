@@ -1,9 +1,10 @@
 import {Parcel, constructions, decode} from "./generic-forward"
 
 fn parcel(name: string, parts: string = "[4,8]", labels: string = "[\"海\",\"风\"]",
-    weight: string = "1.5",
+    flags: string = "[true,false]", samples: string = "[1.0,2.5]", weight: string = "1.5",
     extra: string = "") -> string {
     return "{\"name\":\"" + name + "\",\"parts\":" + parts + ",\"labels\":" + labels +
+        ",\"flags\":" + flags + ",\"samples\":" + samples +
         ",\"ready\":true,\"weight\":" + weight + ",\"sequence\":2" + extra + "}"
 }
 
@@ -34,6 +35,8 @@ fn verify() {
     assertEqual(current![0].labels[0], "海")
     print(keptLabel)
     print(current![0].labels[1])
+    print(current![0].flags[1])
+    print(current![0].samples[1])
     print(current![0].ready)
     print(current![0].weight)
     print(current![0].sequence)
@@ -41,6 +44,8 @@ fn verify() {
     rejectLate(first, parcel("bad-weight", weight: "1"))
     rejectLate(first, parcel("bad-part", parts: "[4,8.0]"))
     rejectLate(first, parcel("bad-label", labels: "[\"kept\",false]"))
+    rejectLate(first, parcel("bad-flag", flags: "[true,0]"))
+    rejectLate(first, parcel("bad-sample", samples: "[1.0,2]"))
     const extra = "[" + parcel("bag", extra: ",\"extra\":true") + "]"
     print(readRows(extra, JSON.UnknownFields.Reject) == null)
     print(constructions())

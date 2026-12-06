@@ -59,11 +59,6 @@ static inline XrXirType xr_xir_json_scalar_array_element(const XrXirTypes *types
     XrXirType element=xir_json_array_element(types,type);
     return xr_xir_json_implicit_scalar(element) ? element : XR_XIR_UNIT;
 }
-/* These scalar arrays have ordinary owned class field storage. */
-static inline bool xir_json_materialized_class_array_field(const XrXirTypes *types, XrXirType type) {
-    XrXirType element = xr_xir_json_scalar_array_element(types, type);
-    return element == XR_XIR_I64 || element == XR_XIR_STRING;
-}
 static inline XrXirType xir_json_record_array_element(const XrXirTypes *types, XrXirType type) {
     XrXirType element = xir_json_array_element(types, type);
     return xr_xir_type_is_struct(types, element) ? element : XR_XIR_UNIT;

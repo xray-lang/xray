@@ -310,10 +310,11 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         for (uint32_t f = 0; f < row->shape.count; ++f) {
             const XrLirRecordField *field = &row->fields[f];
             const XrLirTypeData *member = xr_lir_internal_constructed_data(m, field->type);
-            const bool readonly_map = xr_lir_readonly_class_map(field->type) ||
-                (member && member->shape.kind == XR_LIR_TYPE_NULLABLE && member->shape.element == XR_LIR_MAP_STRING_F64);
+            const bool readonly_collection = xr_lir_readonly_class_map(field->type) ||
+                (member && member->shape.kind == XR_LIR_TYPE_NULLABLE && member->shape.element == XR_LIR_MAP_STRING_F64) ||
+                (field->type == XR_LIR_ARRAY && xr_lir_readonly_class_array_element(field->array_element));
             if ((field->type == XR_LIR_ARRAY && xr_lir_array_inner_element(m, field->array_element)) ||
-                (readonly_map && (field->flags & XR_LIR_RECORD_MUTABLE)))
+                (readonly_collection && (field->flags & XR_LIR_RECORD_MUTABLE)))
                 return false;
         }
         *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
@@ -404,7 +405,7 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
             ((field.flags & (XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED)) == (XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED)) ||
             field.type >= XR_LIR_TYPE_COUNT + earlier ||
             (field.type == XR_LIR_ARRAY ? field.array_element >= XR_LIR_TYPE_COUNT + earlier ||
-                !(xr_lir_class_array_element_supported(field.array_element) ||
+                !(xr_lir_class_array_field_supported(field.array_element, (field.flags & XR_LIR_RECORD_MUTABLE) != 0) ||
                     (!allow_class_fields && xr_lir_record_array_element_supported(m, field.array_element))) :
                 field.array_element || !(field.type == XR_LIR_STRING || field.type == XR_LIR_I64 ||
                     field.type == XR_LIR_I1 || field.type == XR_LIR_F64 || field.type == XR_LIR_RUNE ||
