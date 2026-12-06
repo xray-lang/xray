@@ -154,13 +154,14 @@ static inline unsigned xrt_value_scalar_union_member(XrtValueKind kind) {
     case XRT_VALUE_I64: return 2;
     case XRT_VALUE_F64: return 4;
     case XRT_VALUE_STRING: return 8;
+    case XRT_VALUE_RUNE: return 16;
     default: return 0;
     }
 }
 
 static inline bool xrt_value_plan_scalar_union(const XrtValuePlanSpec *shape) {
     size_t count = shape->sum.variant_count;
-    if (shape->kind != XRT_VALUE_SUM || shape->json_scalar || count < 2 || count > 4 ||
+    if (shape->kind != XRT_VALUE_SUM || shape->json_scalar || count < 2 || count > 5 ||
         shape->field_count != count || !shape->fields || !shape->sum.variants ||
         shape->sum.tag_offset || shape->sum.tag_size != 1) return false;
     unsigned seen = 0;

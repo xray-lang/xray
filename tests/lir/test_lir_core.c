@@ -102,13 +102,16 @@ static void invoke_rejects_forged_error(void) {
 static void scalar_union_invoke_shape(void) {
     XrLirModule *module = NULL;
     OK(xr_lir_module_create(NULL, &module));
-    const XrLirRecordField owned[] = {{.type=XR_LIR_I64}, {.type=XR_LIR_STRING}};
-    const XrLirRecordField scalar[] = {{.type=XR_LIR_I1}, {.type=XR_LIR_I64}};
+    const XrLirRecordField owned[] = {{.type=XR_LIR_I64}, {.type=XR_LIR_STRING}, {.type=XR_LIR_RUNE},
+        {.type=XR_LIR_I1}, {.type=XR_LIR_F64}};
+    const XrLirRecordField scalar[] = {{.type=XR_LIR_I64}, {.type=XR_LIR_RUNE}};
     const XrLirRecordField duplicate[] = {{.type=XR_LIR_STRING}, {.type=XR_LIR_STRING}};
     const XrLirSumVariant pair[] = {{.field_count=1}, {.field_begin=1, .field_count=1}};
+    const XrLirSumVariant all[] = {{.field_count=1}, {.field_begin=1, .field_count=1},
+        {.field_begin=2, .field_count=1}, {.field_begin=3, .field_count=1}, {.field_begin=4, .field_count=1}};
     const XrLirSumVariant empty_arm[] = {{.field_count=1}, {.field_begin=1}};
     XrLirType owned_union = 0, scalar_union = 0, repeated = 0, missing = 0;
-    OK(xr_lir_sum_type(module, owned, 2, pair, 2, &owned_union));
+    OK(xr_lir_sum_type(module, owned, 5, all, 5, &owned_union));
     OK(xr_lir_sum_type(module, scalar, 2, pair, 2, &scalar_union));
     OK(xr_lir_sum_type(module, duplicate, 2, pair, 2, &repeated));
     OK(xr_lir_sum_type(module, owned, 1, empty_arm, 2, &missing));

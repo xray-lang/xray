@@ -643,7 +643,9 @@ static bool lower_receive_data_union_sum(Lower *c, XrXirType type) {
     bool good = true;
     for (uint32_t p = 0; p < count && good; ++p) {
         XrLirType carrier = XR_LIR_TYPE_INVALID, element = XR_LIR_TYPE_INVALID;
-        if (!lower_sum_payload_carrier(c, node->parameters[p].type, &carrier, &element)) { good = false; break; }
+        XrXirType member = node->parameters[p].type;
+        if (member == XR_XIR_RUNE) carrier = XR_LIR_RUNE;
+        else if (!lower_sum_payload_carrier(c, member, &carrier, &element)) { good = false; break; }
         fields[p] = (XrLirRecordField){.type = carrier, .array_element = element};
         variants[p] = (XrLirSumVariant){.field_begin=p,.field_count=1};
     }

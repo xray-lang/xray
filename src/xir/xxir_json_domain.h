@@ -68,7 +68,9 @@ static inline const XrXirTypeNode *xir_json_encoding_union(const XrXirTypes *typ
     bool classes = xr_xir_type_is_class(types, node->parameters[0].type);
     for (uint32_t i = 0; i < node->parameter_count; ++i) {
         XrXirType member = node->parameters[i].type;
-        if (classes ? !xr_xir_type_is_class(types, member) : !xr_xir_json_implicit_scalar(member)) return NULL;
+        bool admitted = classes ? xr_xir_type_is_class(types, member) :
+            (member == XR_XIR_RUNE || xr_xir_json_implicit_scalar(member));
+        if (!admitted) return NULL;
     }
     return node;
 }

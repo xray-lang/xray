@@ -1081,6 +1081,7 @@ def run_json_generic_encode_controls(args, work):
     run_public_json_document(args, work / "warm-scalar-maps", "public_generic_scalar_map_encode")
     run_public_json_document(args, work / "warm-rune-tuples", "public_generic_rune_tuple_encode")
     run_public_json_document(args, work / "warm-scalar-unions", "public_generic_scalar_union_encode")
+    run_public_json_document(args, work / "warm-rune-unions", "public_generic_rune_union_encode")
     run_public_json_document(args, work / "warm-array-value", "public_generic_array_value")
     value_only = work / "value-only.xr"
     value_only.write_bytes(
@@ -1135,6 +1136,13 @@ def run_json_generic_encode_controls(args, work):
     consumer = root / "json" / fixture.name
     shutil.copyfile(fixture, consumer)
     run_cold_pair(args, work / "cold-scalar-unions", "cold-generic-encode", root, packet, digest, consumer,
+                  fixture.with_suffix(".out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer}, root)
+    consumer.rename(work / fixture.name)
+    fixture = fixtures / "public_generic_rune_union_encode.xr"
+    consumer = root / "json" / fixture.name
+    shutil.copyfile(fixture, consumer)
+    run_cold_pair(args, work / "cold-rune-unions", "cold-generic-encode", root, packet, digest, consumer,
                   fixture.with_suffix(".out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
 

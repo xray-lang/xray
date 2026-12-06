@@ -426,7 +426,7 @@ static inline bool xr_lir_invoke_scalar_union(const XrLirModule *m, XrLirType ty
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
     if (!row || row->shape.kind != XR_LIR_TYPE_SUM || row->record.name || row->record.name_length ||
         row->record.flags || !row->fields || !row->variants || row->variant_count != row->shape.count ||
-        row->variant_count < 2 || row->variant_count > 4) return false;
+        row->variant_count < 2 || row->variant_count > 5) return false;
     const XrLirRecordField *fields = NULL;
     const XrLirSumVariant *variants = NULL;
     uint32_t field_count = 0, variant_count = 0;
@@ -444,6 +444,7 @@ static inline bool xr_lir_invoke_scalar_union(const XrLirModule *m, XrLirType ty
         case XR_LIR_I64: member = 2; break;
         case XR_LIR_F64: member = 4; break;
         case XR_LIR_STRING: member = 8; break;
+        case XR_LIR_RUNE: member = 16; break;
         default: return false;
         }
         if (seen & member) return false;

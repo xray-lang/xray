@@ -91,7 +91,7 @@ static inline bool xrt_value_image_scalar_union(const XrtValueImage *image, uint
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
     uint32_t count = row->variant_count;
-    if (row->kind != XRT_VALUE_SUM || row->flags || count < 2 || count > 4 || row->field_count != count ||
+    if (row->kind != XRT_VALUE_SUM || row->flags || count < 2 || count > 5 || row->field_count != count ||
         row->sum_tag || row->sum_tag_size != 1 || !image->slots || !image->variants ||
         row->first_field > image->slot_count || count > image->slot_count - row->first_field ||
         row->first_variant > image->variant_count || count > image->variant_count - row->first_variant) return false;
