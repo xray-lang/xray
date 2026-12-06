@@ -99,6 +99,22 @@ export fn jsonParseRestInt(bytes: Array<u8>, index: Array<i64>, at: i64) -> i64 
     return try! jsonParseIntegerDocument(try! numberField(bytes, index, at))
 }
 
+fn arrayEntries(bytes: Array<u8>, index: Array<i64>, at: i64) throws(JSON.ParseError) -> Array<i64> {
+    if (bytes[index[at]] != 91) { throw JSON.ParseError.TypeMismatch }
+    var entries: Array<i64> = []
+    const end = index[at + 2]
+    var entry = at + 3
+    while (entry < end) {
+        entries.push(entry)
+        entry = index[entry + 2]
+    }
+    return entries
+}
+
+export fn jsonParseRestArrayEntries(bytes: Array<u8>, index: Array<i64>, at: i64) -> Array<i64> {
+    return try! arrayEntries(bytes, index, at)
+}
+
 fn integerArrayField(bytes: Array<u8>, index: Array<i64>, at: i64)
     throws(JSON.ParseError) -> Array<i64> {
     if (bytes[index[at]] != 91) { throw JSON.ParseError.TypeMismatch }

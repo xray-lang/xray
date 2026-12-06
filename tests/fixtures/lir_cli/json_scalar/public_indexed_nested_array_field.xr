@@ -1,0 +1,34 @@
+import {parsePacket, defaultsUsed} from "./generic-forward"
+
+fn verify() {
+    const saved = parsePacket(
+        "{\"trace\":true,\"matrix\":{\"trace\":[{}],\"rows\":[[-9223372036854775808,9223372036854775807],[],[5]]},\"other\":[{},[]]}",
+        JSON.UnknownFields.Ignore)
+    print(saved.value.matrix.rows[0][0])
+    print(saved.value.matrix.rows[0][1])
+    print(len(saved.value.matrix.rows[1]))
+    print(saved.value.backup![0][0])
+    print(saved.value.loose == null)
+    print(saved.value.layers == null)
+    print(defaultsUsed())
+    print(JSON.value(saved.rest))
+
+    const explicitNull = parsePacket("{\"matrix\":{\"rows\":[]},\"backup\":null,\"loose\":null,\"layers\":null}")
+    print(len(explicitNull.value.matrix.rows))
+    print(explicitNull.value.backup == null)
+    print(explicitNull.value.loose == null)
+    print(explicitNull.value.layers == null)
+    print(JSON.value(explicitNull.rest))
+
+    const supplied = parsePacket(
+        "{\"layers\":[[[],[29]],[],[[30]]],\"loose\":[[11]],\"matrix\":{\"rows\":[[9]]},\"backup\":[[10]]}")
+    print(supplied.value.backup![0][0])
+    print(supplied.value.loose![0][0])
+    print(supplied.value.layers![0][1][0])
+    print(len(supplied.value.layers![1]))
+    print(supplied.value.layers![2][0][0])
+    print(defaultsUsed())
+    print(saved.value.matrix.rows[2][0])
+}
+
+verify()

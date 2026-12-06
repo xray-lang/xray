@@ -1062,6 +1062,20 @@ def run_json_lexical_nested_array_field(args, work):
                                  consumer.with_suffix(".out").read_bytes())
 
 
+def run_json_indexed_nested_array_field(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    consumer = fixtures / "public_indexed_nested_array_field.xr"
+    run_json_class_forwarder_case(args, work / "nested-array-field",
+                                 fixtures / "indexed_nested_array_field_reader.xr", consumer,
+                                 consumer.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+    for case, error in (
+        ("type", "TypeMismatch"), ("arm", "TypeMismatch"), ("range", "OutOfRange"),
+        ("syntax", "InvalidSyntax"), ("duplicate", "DuplicateField"), ("unknown", "UnknownField"),
+    ):
+        run_json_public_panic(args, work / case, f"indexed_nested_array_field_{case}_reject",
+                              f"[Uncaught Panic] E0446: try! failed: ParseError.{error}".encode())
+
+
 def run_cold_generic_json(args, work, fixture, forwarder, *, path=False):
     root = work / "stdlib"
     owners = ("json", "prelude")
@@ -1626,6 +1640,7 @@ def main():
         "json_parse_with_rest": run_cold_json_parse_with_rest,
         "json_nested_array_parse": run_json_nested_array_parse,
         "json_lexical_nested_array_field": run_json_lexical_nested_array_field,
+        "json_indexed_nested_array_field": run_json_indexed_nested_array_field,
         "json_throwing_callbacks": run_json_throwing_callback_controls,
         "json_generic_decode": run_json_generic_decode_controls,
         "json_generic_collections": run_json_generic_collection_controls,

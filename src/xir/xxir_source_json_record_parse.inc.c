@@ -1,8 +1,14 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Concrete nominal decoders construct through ordinary HIR after checked token readers. */
 static const SourceName *source_json_record_array_scanner(SourceContext *, AstNode *, XrXirType strings);
-static bool source_json_parse_nested_rows(SourceContext *, AstNode *, SourceValue text, XrXirType type,
-    uint32_t scanner, XrHirBodySignature bound, unsigned depth, SourceValue *);
+typedef struct SourceJsonNestedArrayReader {
+    uint32_t scanner, integers;
+    SourceValue bytes, index;
+    bool indexed;
+} SourceJsonNestedArrayReader;
+
+static bool source_json_parse_nested_rows(SourceContext *, AstNode *, SourceValue token, XrXirType type,
+    const SourceJsonNestedArrayReader *, XrHirBodySignature bound, unsigned depth, SourceValue *);
 
 static SourceName *source_json_record_reader(SourceContext *ctx, AstNode *node, XrXirType strings,
     XrXirType flags, XrXirType unknown) {
@@ -48,7 +54,8 @@ typedef struct SourceJsonRecordDecoder {
     XrXirType strings, flags;
     uint32_t scanner, rest_scanner, rest_materializer;
     uint32_t string_reader, int_reader, float_reader, bool_reader, object_reader, value_reader, null_reader;
-    uint32_t int_array_reader, string_array_reader, bool_array_reader, float_array_reader, value_array_reader;
+    uint32_t array_entries_reader, int_array_reader, string_array_reader, bool_array_reader;
+    uint32_t float_array_reader, value_array_reader;
     uint32_t int_map_reader, string_map_reader;
     SourceValue unknown, bytes, index;
     const SourceJsonClassSchema *classes;
@@ -135,9 +142,12 @@ static bool source_json_parse_record_value(SourceContext *, AstNode *, const Sou
 static bool source_json_parse_field_value(SourceContext *ctx, AstNode *node, const SourceJsonRecordDecoder *decoder,
     const SourceJsonFieldDecoder *field, SourceValue token, unsigned depth, SourceValue *value,
     SourceJsonPendingRecord **deferred) {
-    if (field->nested_array)
-        return source_json_parse_nested_rows(ctx, node, token, field->payload, field->reader,
+    if (field->nested_array) {
+        const SourceJsonNestedArrayReader reader = {.scanner=field->reader,.integers=decoder->int_array_reader,
+            .bytes=decoder->bytes,.index=decoder->index,.indexed=decoder->indexed};
+        return source_json_parse_nested_rows(ctx, node, token, field->payload, &reader,
             (XrHirBodySignature){0}, depth, value);
+    }
     if (field->reader != UINT32_MAX) {
         SourceValue arguments[] = {decoder->bytes, decoder->index, token};
         return source_json_record_call(ctx, node, field->reader, decoder->indexed ? arguments : &token,
@@ -324,9 +334,13 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
         members[i] = (SourceJsonFieldDecoder){.type=field.type,.payload=payload,.reader=UINT32_MAX,
             .index=i,.has_default=defaults.fields[i] != 0};
         if (decoder->nested_arrays && !class_plan && xr_xir_nested_i64_array_element(&ctx->types, payload)) {
-            const SourceName *scanner = source_json_record_array_scanner(ctx, node, decoder->strings);
-            if (!scanner) return false;
-            members[i].reader = scanner->index;
+            if (decoder->indexed) {
+                members[i].reader = decoder->array_entries_reader;
+            } else {
+                const SourceName *scanner = source_json_record_array_scanner(ctx, node, decoder->strings);
+                if (!scanner) return false;
+                members[i].reader = scanner->index;
+            }
             members[i].nested_array = true;
         } else if (!xr_xir_type_is_struct(&ctx->types, payload) && !xr_xir_type_is_class(&ctx->types, payload) &&
             !source_json_record_field_reader(ctx, node, decoder, payload, &members[i].reader)) return false;

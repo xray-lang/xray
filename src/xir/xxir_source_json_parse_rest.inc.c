@@ -102,6 +102,7 @@ static bool source_json_parse_rest_value(SourceContext *ctx, AstNode *node, XrXi
             &string_map)) return false;
     XrXirType policy = arguments[1].type;
     SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.indexed=true,
+        .array_entries_reader=UINT32_MAX,
         .int_array_reader=UINT32_MAX,.string_array_reader=UINT32_MAX,.bool_array_reader=UINT32_MAX,
         .float_array_reader=UINT32_MAX,.value_array_reader=UINT32_MAX,
         .int_map_reader=UINT32_MAX,.string_map_reader=UINT32_MAX,.classes=classes,.defer_structs=true};
@@ -122,6 +123,7 @@ static bool source_json_parse_rest_value(SourceContext *ctx, AstNode *node, XrXi
     for (size_t i = 0; i < sizeof(readers) / sizeof(*readers); ++i)
         if (!source_json_rest_reader(ctx, node, &readers[i])) return false;
     const SourceJsonRestReader optional_readers[] = {
+        {"jsonParseRestArrayEntries",{bytes,flags,XR_XIR_I64},3,flags,&decoder.array_entries_reader},
         {"jsonParseRestIntArray",{bytes,flags,XR_XIR_I64},3,flags,&decoder.int_array_reader},
         {"jsonParseRestStringArray",{bytes,flags,XR_XIR_I64},3,strings,&decoder.string_array_reader},
         {"jsonParseRestBoolArray",{bytes,flags,XR_XIR_I64},3,bools,&decoder.bool_array_reader},
@@ -133,6 +135,7 @@ static bool source_json_parse_rest_value(SourceContext *ctx, AstNode *node, XrXi
     for (size_t i = 0; i < sizeof(optional_readers) / sizeof(*optional_readers); ++i)
         if (source_json_declaration(ctx, ctx->json_rest_module, optional_readers[i].name) &&
             !source_json_rest_reader(ctx, node, &optional_readers[i])) return false;
+    decoder.nested_arrays = decoder.array_entries_reader != UINT32_MAX && decoder.int_array_reader != UINT32_MAX;
 
     SourceValue fields[2], root;
     if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_STRING_COPY_BYTES,
