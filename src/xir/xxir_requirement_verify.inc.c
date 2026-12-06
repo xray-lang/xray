@@ -88,6 +88,24 @@ XR_FUNC XrXirStatus xir_json_record_call_authorized(const XrXirModule *module, u
         !module->functions[caller].instructions || instruction >= module->functions[caller].instruction_count)
         return XR_XIR_BAD_STRUCTURE;
     const XrXirInstruction *selector = &original->instructions[instruction];
+    if (xr_xir_op_json_materialized_decode(selector->op)) {
+        const XrXirInstruction *call = &module->functions[caller].instructions[instruction];
+        const XrXirOrigin *callee = &evidence->origins[target];
+        XrXirType parameter = xr_xir_nullable_element(source->types, selector->type);
+        if (source->stage != XR_XIR_CHECKED || source->linkage_kind != XR_XIR_PROGRAM || !origin->arguments ||
+            parameter < XR_XIR_TYPE_PARAMETER_BASE || parameter >= XR_XIR_TYPE_PARAMETER_LIMIT ||
+            (uint32_t)parameter - XR_XIR_TYPE_PARAMETER_BASE >= origin->argument_count ||
+            xr_xir_nullable_element(module->types, call->type) != origin->arguments[parameter - XR_XIR_TYPE_PARAMETER_BASE] ||
+            call->op != XR_XIR_CALL || call->immediate != target || call->args[0] != selector->args[0] ||
+            selector->args[1] != 2 || call->args[1] != 2 || callee->argument_count) return XR_XIR_BAD_STRUCTURE;
+        uint32_t reader;
+        XrXirStatus status = xir_json_materialized_dispatch(source, module->types, evidence->source->construction,
+            origin->function, selector->op, call->type, &reader, NULL);
+        if (status != XR_XIR_OK) return status;
+        if (callee->function != reader) return XR_XIR_BAD_STRUCTURE;
+        *authorized = true;
+        return XR_XIR_OK;
+    }
     if (selector->op != XR_XIR_INVOKE_JSON_PARSE) return XR_XIR_OK;
     if (selector->args[1] == 1) return XR_XIR_OK;
     if (source->stage != XR_XIR_CHECKED || source->linkage_kind != XR_XIR_PROGRAM)

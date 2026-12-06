@@ -376,8 +376,9 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     SourceJsonDecodeRecord decode = {0};
     if (!source_json_concrete_schema(ctx, node, type, &proof, &decode.classes)) return false;
     XrXirType optional;
-    if (!source_json_object_type(ctx, &decode.object) || !source_nullable_type(ctx, type, &optional) ||
-        !source_json_carrier(ctx, node, &input)) return false;
+    if (!source_json_object_type(ctx, &decode.object) || !source_nullable_type(ctx, type, &optional)) return false;
+    bool direct_object = input.type == decode.object && xr_xir_type_is_struct(&ctx->types, type);
+    if (!direct_object && !source_json_carrier(ctx, node, &input)) return false;
     if (policy) {
         /* The governed UnknownFields enum assigns Reject ordinal zero. */
         SourceValue tag, reject;
@@ -390,8 +391,10 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     }
     SourceValue decoded, present, missing;
     SourceJsonPendingRecord *pending = NULL;
-    if (!source_json_decode_value(ctx, node, &decode, type, input, 128, &decoded,
-            decode.classes ? &pending : NULL) ||
+    bool matched = direct_object ? source_json_decode_fields(ctx, node, &decode, type, input, 128, &decoded,
+        decode.classes ? &pending : NULL) : source_json_decode_value(ctx, node, &decode, type, input, 128, &decoded,
+        decode.classes ? &pending : NULL);
+    if (!matched ||
         (pending && !source_json_finish_record(ctx, node, pending, &decoded)) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=optional,
             .args={decoded.id}}, &present)) return false;

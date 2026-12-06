@@ -959,6 +959,30 @@ def run_json_parse_controls(args, work):
     run_cold_json_record_parse(args, work)
 
 
+def run_cold_generic_nominal_object(args, work, fixture):
+    root = work / "stdlib"
+    owners = ("json", "prelude")
+    for owner in owners:
+        shutil.copytree(args.source_root / "stdlib" / owner, root / owner)
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    provider = root / "json/scalar-document-decoding.xr"
+    with provider.open("ab") as stream:
+        stream.write(b"\n" + (fixtures / "generic_nominal_object_reader.xr").read_bytes())
+    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
+    packet, digest = produce_cold_packet(args, work, root, provider, mode="cold-produce-parse", env=env)
+    for owner in owners:
+        (root / owner).rename(work / f"removed-{owner}")
+
+    source = fixtures / f"{fixture}.xr"
+    consumer = root / "json" / source.name
+    consumer.parent.mkdir()
+    consumer.write_bytes(source.read_bytes().replace(b'"./generic_nominal_object_reader"',
+                                                     b'"./scalar-document-decoding"', 1))
+    run_cold_pair(args, work / "consumer", "cold-parse", root, packet, digest,
+                  consumer, source.with_suffix(".out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer}, root)
+
+
 def run_json_generic_decode_controls(args, work):
     fixture = "public_generic_scalar_decode"
     run_public_json_document(args, work / "public-json-generic-scalar-decode", fixture)
@@ -967,6 +991,9 @@ def run_json_generic_decode_controls(args, work):
     run_public_json_document(args, work / "public-json-generic-scalar-path", fixture)
     run_cold_json_parse_cases(args, work / "path", ((fixture, "public-json-generic-scalar-path-cold"),),
                               require_path=True)
+    fixture = "public_generic_nominal_object_decode"
+    run_public_json_document(args, work / "public-json-generic-nominal-object", fixture)
+    run_cold_generic_nominal_object(args, work / "cold-json-generic-nominal-object", fixture)
 
 
 def run_json_throwing_callback_controls(args, work):

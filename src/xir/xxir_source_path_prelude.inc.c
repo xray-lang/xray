@@ -174,11 +174,11 @@ static bool source_scoped_type_scan(AstNode *node,void *pointer) {
             if (source_json_nominal_name(scan->ctx, member->name)) scan->json_owners |= SOURCE_JSON_TYPES;
             if (source_text_same(scan->ctx, node, member->name, "isValid")) scan->json_owners |= SOURCE_JSON_SYNTAX;
             if (source_text_same(scan->ctx, node, member->name, "parse")) scan->json_owners |= SOURCE_JSON_PARSE | SOURCE_JSON_TYPES;
-            if (source_text_same(scan->ctx, node, member->name, "decode")) {
+            if (source_text_same(scan->ctx, node, member->name, "decode") ||
+                source_text_same(scan->ctx, node, member->name, "decodeObject")) {
                 scan->json_owners |= SOURCE_JSON_TYPES;
                 if (scan->json_decodable_scope) scan->json_owners |= SOURCE_JSON_PARSE;
-            } else if (source_text_same(scan->ctx, node, member->name, "decodeObject"))
-                scan->json_owners |= SOURCE_JSON_TYPES;
+            }
             if (source_json_dynamic_declaration(scan->ctx, member->name) ||
                 source_text_same(scan->ctx, node, member->name, "containsPath"))
                 scan->json_owners |= SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES;

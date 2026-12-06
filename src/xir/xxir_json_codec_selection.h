@@ -49,8 +49,8 @@ typedef struct XrXirJsonCodecSite {
     uint32_t special_readers[XR_XIR_JSON_SPECIAL_READER_COUNT]; /* One-based, zero when absent. */
 } XrXirJsonCodecSite;
 
-/* Coordinates in the current Checked owner. The construction verifier checks
- * the named record, ordinary function and canonical scanner together. */
+/* Coordinates in the current Checked owner. The owner, exact record and
+ * reader signature distinguish lexical and materialized construction. */
 typedef struct XrXirJsonRecordReader {
     uint32_t module, function;
     XrXirType result;
@@ -104,15 +104,22 @@ enum { XR_XIR_JSON_DECODE_SCALAR_COUNT = 4 };
 /* A materialized projection can use only the canonical scalar owner's exact
  * ordinary providers. The binder and call graph remain checked separately. */
 XR_FUNC XrXirStatus xir_json_decode_scalar_providers(const XrXirModule *, const XrXirConstruction *,
-    uint32_t caller, uint32_t providers[XR_XIR_JSON_DECODE_SCALAR_COUNT], XrCompileRequestControl *);
+    uint32_t caller, bool with_policy, uint32_t providers[XR_XIR_JSON_DECODE_SCALAR_COUNT], XrCompileRequestControl *);
 XR_FUNC XrXirStatus xir_json_decode_scalar_dispatch(const XrXirModule *, const XrXirTypes *actual_types,
-    const XrXirConstruction *, uint32_t caller, XrXirType result, uint32_t *selected, XrCompileRequestControl *);
+    const XrXirConstruction *, uint32_t caller, XrXirType result, bool with_policy, uint32_t *selected,
+    XrCompileRequestControl *);
+XR_FUNC XrXirStatus xir_json_decode_policy(const XrXirModule *, const XrXirConstruction *,
+    uint32_t caller, XrXirType *policy);
+XR_FUNC XrXirOp xir_json_materialized_reader_kind(const XrXirModule *, const XrXirJsonRecordReader *);
+XR_FUNC XrXirStatus xir_json_materialized_dispatch(const XrXirModule *, const XrXirTypes *actual_types,
+    const XrXirConstruction *, uint32_t caller, XrXirOp kind, XrXirType result, uint32_t *selected,
+    XrCompileRequestControl *);
 /* An exact record can select its declaration module's checked reader. */
 XR_FUNC bool xir_json_record_reader_owns_result(const XrXirModule *module, const XrXirJsonRecordReader *reader);
 XR_FUNC XrXirStatus xir_json_codec_dispatch(const XrXirModule *module, const XrXirTypes *actual_types,
     const XrXirConstruction *construction, uint32_t caller, uint32_t instruction, XrXirType result,
     uint32_t *selected, uint32_t *arguments);
-/* Re-derive cross-module authority for the exact selected closed invoke. */
+/* Re-derive cross-module authority for the exact selected closed call. */
 XR_FUNC XrXirStatus xir_json_record_call_authorized(const XrXirModule *module, uint32_t caller,
     uint32_t instruction, uint32_t target, bool *authorized);
 

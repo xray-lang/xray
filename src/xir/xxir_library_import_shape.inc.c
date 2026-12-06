@@ -170,6 +170,7 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     case XR_XIR_NE_STRING:
     case XR_XIR_EQUAL:
     case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT: case XR_XIR_JSON_DECODE_SCALAR:
+    case XR_XIR_JSON_DECODE_OBJECT: case XR_XIR_JSON_DECODE_VALUE:
         return true;
     case XR_XIR_MAP_INDEX: case XR_XIR_HASH_KEYS: {
         if (module->linkage_kind != XR_XIR_LIBRARY) return false;

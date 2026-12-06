@@ -350,12 +350,15 @@ static XrXirStatus provenance_functions_match(ProvenanceMatch *c) {
                 invocation.immediate = json_reader;
                 invocation.args[1] = json_arguments;
                 a = &invocation;
-            } else if (a->op == XR_XIR_JSON_DECODE_SCALAR) {
+            } else if (a->op == XR_XIR_JSON_DECODE_SCALAR || xr_xir_op_json_materialized_decode(a->op)) {
                 if (!owner || &owner->module != c->source || a->immediate || a->targets[0] ||
                     a->targets[1] || a->type_arguments[0] || a->type_arguments[1]) return XR_XIR_BAD_STRUCTURE;
                 uint32_t target;
-                XrXirStatus status = xir_json_decode_scalar_dispatch(c->source, c->destination->types,
-                    owner->construction, origin->function, b->type, &target, c->control);
+                XrXirStatus status = xr_xir_op_json_materialized_decode(a->op) ?
+                    xir_json_materialized_dispatch(c->source, c->destination->types,
+                        owner->construction, origin->function, a->op, b->type, &target, c->control) :
+                    xir_json_decode_scalar_dispatch(c->source, c->destination->types,
+                        owner->construction, origin->function, b->type, false, &target, c->control);
                 if (status != XR_XIR_OK) return status;
                 invocation = *a;
                 invocation.op = XR_XIR_CALL;

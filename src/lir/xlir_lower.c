@@ -2118,7 +2118,7 @@ static bool lower_call_target_valid(Lower *c, uint32_t callee, bool invoke, bool
 static bool lower_direct_call_valid(Lower *c, uint32_t callee, bool invoke) {
     bool json_record = false;
     const XrXirDeclarations *declarations = c->source->declarations;
-    if (invoke && !xr_xir_module_imports(declarations, declarations->functions[c->function].module,
+    if (!xr_xir_module_imports(declarations, declarations->functions[c->function].module,
             declarations->functions[callee].module) &&
         xir_json_record_call_authorized(c->source, c->function, c->instruction, callee, &json_record) != XR_XIR_OK)
         return lower_unsupported(c, "JSON record call provenance");

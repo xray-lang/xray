@@ -27,6 +27,22 @@ export fn jsonDecodeStringValue(value: JSON.Value) -> string? {
     return JSON.decode<string>(value)
 }
 
+export fn jsonDecodeIntegerValueWithPolicy(value: JSON.Value, unknown: JSON.UnknownFields) -> i64? {
+    return JSON.decode<i64>(value, unknown)
+}
+
+export fn jsonDecodeFloatValueWithPolicy(value: JSON.Value, unknown: JSON.UnknownFields) -> f64? {
+    return JSON.decode<f64>(value, unknown)
+}
+
+export fn jsonDecodeBoolValueWithPolicy(value: JSON.Value, unknown: JSON.UnknownFields) -> bool? {
+    return JSON.decode<bool>(value, unknown)
+}
+
+export fn jsonDecodeStringValueWithPolicy(value: JSON.Value, unknown: JSON.UnknownFields) -> string? {
+    return JSON.decode<string>(value, unknown)
+}
+
 export fn jsonParseValueDocument(text: string) throws(JSON.ParseError) -> JSON.Value {
     return try jsonParseDynamicValue(text)
 }
