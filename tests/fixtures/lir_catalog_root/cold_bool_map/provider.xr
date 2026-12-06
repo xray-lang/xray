@@ -18,3 +18,8 @@ export fn selectFlags(take: bool, stop: bool) throws(Fault) -> Map<string, bool>
 }
 
 export fn sameOptional(value: Map<string, bool>?) -> Map<string, bool>? { return value }
+
+export fn checkedFlags(stop: bool) throws(Fault) -> Map<string, bool> {
+    if (stop) { throw Fault.Stop }
+    return flags("传")
+}

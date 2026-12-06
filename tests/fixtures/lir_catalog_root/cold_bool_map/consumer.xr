@@ -1,4 +1,4 @@
-import {flags, hasFlag, emptyFlags, selectFlags, sameOptional, Fault} from "std/time/plain_map"
+import {flags, hasFlag, emptyFlags, selectFlags, sameOptional, checkedFlags, Fault} from "std/time/plain_map"
 
 fn run() {
     const ordered = flags("末")
@@ -30,5 +30,14 @@ fn run() {
     }
     print(selected!["先"])
     print(selected!["雪"])
+    const landed = try! checkedFlags(false)
+    try {
+        const shouldThrow = try checkedFlags(true)
+        print(len(shouldThrow))
+    } catch (error: Fault) {
+        print(error == Fault.Stop)
+    }
+    print(landed.keys()[3])
+    print(landed["传"])
 }
 run()
