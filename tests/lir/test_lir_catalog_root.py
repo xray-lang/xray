@@ -1478,7 +1478,7 @@ def run_json_generic_encode_controls(args, work):
     shutil.copyfile(fixtures / provider, work / provider)
     unsupported = {
         "tuple-field": (b"fn verify() {\n"
-                        b'    const values: Map<string, bool> = {"key": true}\n'
+                        b'    const values: Map<string, i64> = {"key": 1}\n'
                         b"    print(box(('x', values)))\n}\nverify()\n"),
         "union-arm": (b'const values: Map<string, bool> = {"key": true}\n'
                       b"fn attempt(value: string | Map<string, bool>) { print(box(value)) }\n"
