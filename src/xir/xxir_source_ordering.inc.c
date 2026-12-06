@@ -349,6 +349,9 @@ static bool source_json_discover(SourceContext *ctx) {
         if (!source_attach_json_file_owner(ctx, consumers, count, SOURCE_JSON_PARSE,
                 XR_XIR_JSON_PARSE_DOCUMENT, &ctx->json_parse_module)) return false;
         used |= SOURCE_JSON_TYPES;
+        /* Source scalar readers import the dynamic document reader for
+         * generic Value and Object. Older Checked packets own their closure. */
+        if (!source_owned_checked(&ctx->graph->specs[ctx->json_parse_module - 1])) used |= SOURCE_JSON_DYNAMIC;
     }
     if ((used & SOURCE_JSON_DYNAMIC) && !source_attach_json_file_owner(ctx, consumers, count,
             SOURCE_JSON_DYNAMIC, "json/dynamic-document.xr", &ctx->json_dynamic_module)) return false;

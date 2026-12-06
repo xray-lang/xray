@@ -7,6 +7,7 @@
  * xxir_json_codec_selection.inc.c - Authenticate source-owned reader selection
  */
 #include "xxir_json_codec_selection.h"
+#include "xxir_json_domain.h"
 #include "xxir_nominal.h"
 #include "xxir_prelude_source_internal.h"
 #include "xxir_types.h"
@@ -62,16 +63,34 @@ static bool json_codec_reader(const XrXirModule *module, uint32_t function, uint
         body->result == result && body->error_type == error && !generic->parameter_count;
 }
 
+typedef enum JsonReaderResult {
+    JSON_READER_ARRAY,
+    JSON_READER_NULLABLE,
+    JSON_READER_EXACT,
+    JSON_READER_OBJECT,
+} JsonReaderResult;
+
 static const struct {
     XrXirType element;
     const char *declaration;
-    XrXirType (*element_of)(const XrXirTypes *, XrXirType);
+    JsonReaderResult result;
 } json_special_readers[] = {
 #define XR_XIR_JSON_SPECIAL_READER(name, container, element, declaration) \
-    [XR_XIR_JSON_SPECIAL_READER_##name] = {element, declaration, xr_xir_##container##_element},
+    [XR_XIR_JSON_SPECIAL_READER_##name] = {element, declaration, JSON_READER_##container},
     XR_XIR_JSON_SPECIAL_READERS(XR_XIR_JSON_SPECIAL_READER)
 #undef XR_XIR_JSON_SPECIAL_READER
 };
+
+static bool json_special_result_matches(const XrXirTypes *types, uint32_t reader, XrXirType result) {
+    const XrXirType element = json_special_readers[reader].element;
+    switch (json_special_readers[reader].result) {
+    case JSON_READER_ARRAY: return xr_xir_array_element(types, result) == element;
+    case JSON_READER_NULLABLE: return xr_xir_nullable_element(types, result) == element;
+    case JSON_READER_EXACT: return result == element;
+    case JSON_READER_OBJECT: return xr_xir_json_object_type(types, result);
+    }
+    return false;
+}
 
 XR_FUNC XrXirStatus xir_json_codec_site_signature(const XrXirModule *module,
     const XrXirJsonCodecSite *site) {
@@ -114,7 +133,7 @@ XR_FUNC XrXirStatus xir_json_codec_site_signature(const XrXirModule *module,
         uint32_t index = site->special_readers[i] - 1;
         if (index >= module->function_count) return XR_XIR_BAD_TYPE;
         XrXirType result = module->functions[index].result;
-        if (json_special_readers[i].element_of(module->types, result) != json_special_readers[i].element ||
+        if (!json_special_result_matches(module->types, i, result) ||
             !json_codec_reader(module, index, owner, result, body->error_type, json_special_readers[i].declaration))
             return XR_XIR_BAD_TYPE;
     }
@@ -140,8 +159,7 @@ XR_FUNC XrXirStatus xir_json_codec_select_reader(const XrXirTypes *types, const 
     default: break;
     }
     for (uint32_t i = 0; i < XR_XIR_JSON_SPECIAL_READER_COUNT; ++i) {
-        if (!site->special_readers[i] ||
-            json_special_readers[i].element_of(types, result) != json_special_readers[i].element) continue;
+        if (!site->special_readers[i] || !json_special_result_matches(types, i, result)) continue;
         *selected = site->special_readers[i] - 1;
         return XR_XIR_OK;
     }

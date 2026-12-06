@@ -1045,6 +1045,7 @@ set(XRAY_STDLIB_EMBEDDED_DEPENDENCIES
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/object-field-decoding.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/float-decoding.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/string-decoding.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/dynamic-document.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/scalar-document-decoding.xr")
 set(XRAY_STDLIB_DEPENDENCY_ARGS)
 foreach(source IN LISTS XRAY_STDLIB_EMBEDDED_DEPENDENCIES)

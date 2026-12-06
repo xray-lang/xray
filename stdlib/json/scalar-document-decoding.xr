@@ -3,11 +3,20 @@ import {jsonFloatOutOfRange, jsonParseFloatToken} from "./float-decoding"
 import {jsonScalarEnd, jsonValid, jsonValueEnd, jsonWhitespaceEnd} from "./syntax"
 import {jsonObjectSelectedFieldTokens} from "./object-field-decoding"
 import {jsonUnquote} from "./string-decoding"
+import {jsonParseDynamicValue, jsonParseDynamicObject} from "./dynamic-document"
 
 export fn jsonParseScalarDocument<T: JSON.Decodable>(
     text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject
 ) throws(JSON.ParseError) -> T {
     return try __jsonReadScalar<T>(text)
+}
+
+export fn jsonParseValueDocument(text: string) throws(JSON.ParseError) -> JSON.Value {
+    return try jsonParseDynamicValue(text)
+}
+
+export fn jsonParseObjectDocument(text: string) throws(JSON.ParseError) -> JSON.Object {
+    return try jsonParseDynamicObject(text)
 }
 
 fn jsonDocumentNumberToken(text: string) throws(JSON.ParseError) -> string {

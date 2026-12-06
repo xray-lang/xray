@@ -27,6 +27,7 @@ static const CatalogPath parse_paths[] = {
     {"json", "json/lexical-string.xr"},
     {"json", "json/types.xr"},
     {"prelude", "prelude/builtin_symbols.def"},
+    {"json", "json/dynamic-document.xr"},
 };
 
 static void bind_catalog_paths(const XrXirCompileContext *context, const XrXirModule *module,
@@ -308,7 +309,7 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const CatalogPath *paths = rest_parser ? cold_rest_parse_paths : path_editor ? cold_edit_paths : object || produce_object ? cold_object_paths :
         encode || produce_encode ? cold_encode_paths : parse || produce_parse ? parse_paths + 1 : cold_dynamic_paths;
     const size_t dynamic_count = sizeof(cold_dynamic_paths) / sizeof(*cold_dynamic_paths);
-    const size_t module_count = rest_parser ? sizeof(cold_rest_parse_paths) / sizeof(*cold_rest_parse_paths) :
+    size_t module_count = rest_parser ? sizeof(cold_rest_parse_paths) / sizeof(*cold_rest_parse_paths) :
         json_merge ? 2 :
         path_editor ? sizeof(cold_edit_paths) / sizeof(*cold_edit_paths) :
         object || produce_object ? sizeof(cold_object_paths) / sizeof(*cold_object_paths) :
@@ -347,6 +348,9 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     if (json) {
         CHECK(module_count <= sizeof(bindings) / sizeof(*bindings));
         const XrXirModule *module = xr_xir_compile_artifact_module(checked);
+        /* Older scalar packets precede the dynamic reader dependency. */
+        if (parse && module && module->declarations && module->declarations->module_count == module_count - 1)
+            --module_count;
         CHECK(module && module->declarations && module->declarations->module_count == module_count);
         CatalogPath merge_paths[2];
         if (json_merge) {
