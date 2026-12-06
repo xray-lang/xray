@@ -1,0 +1,126 @@
+/* Copyright (c) 2026 Xinglei Xu. MIT License.
+ * Read a concrete record and preserve only unknown top-level members. */
+typedef struct SourceJsonRestReader {
+    const char *name;
+    XrXirType parameters[3];
+    uint32_t count;
+    XrXirType result;
+    uint32_t *selected;
+} SourceJsonRestReader;
+
+static bool source_json_rest_reader(SourceContext *ctx, AstNode *node, const SourceJsonRestReader *recipe) {
+    SourceName *target = source_json_declaration(ctx, ctx->json_rest_module, recipe->name);
+    if (target && target->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, target)) {
+        uint32_t index = target->index;
+        const XrXirFunction *function = &ctx->functions[index];
+        if (function->parameter_count == recipe->count && function->result == recipe->result &&
+            function->error_type == XR_XIR_NEVER && !function->consume_parameter_count &&
+            !function->escaping_parameter_count && !ctx->generics[index].parameter_count &&
+            !(ctx->identities[index].promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST))) {
+            for (uint32_t p = 0; p < recipe->count; ++p) {
+                const XrXirDefaultBinding *binding = NULL;
+                if (!source_default_binding_get(ctx, node, index, p, &binding)) return false;
+                if (binding || function->parameters[p] != recipe->parameters[p])
+                    return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON rest reader has a different parameter");
+            }
+            *recipe->selected = index;
+            return true;
+        }
+    }
+    return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.parseWithRest requires its exported readers");
+}
+
+static bool source_json_rest_arguments(SourceContext *ctx, AstNode *node, XrXirType policy, SourceValue *arguments) {
+    const CallExprNode *call = &node->as.call_expr;
+    if (call->arg_count < 1 || call->arg_count > 2 || !call->arguments)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.parseWithRest requires text and an optional nested field policy");
+    bool bound[2] = {0}, named = false;
+    for (int i = 0; i < call->arg_count; ++i) {
+        AstNode *argument = call->arguments[i];
+        if (!argument || argument->type == AST_SPREAD_EXPR ||
+            (call->arg_accesses && call->arg_accesses[i] != XR_CALL_ARG_PLAIN))
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.parseWithRest requires READ arguments");
+        const char *label = call->arg_labels ? call->arg_labels[i].name : NULL;
+        unsigned parameter = (unsigned)i;
+        if (label) {
+            named = true;
+            if (source_text_same(ctx, node, label, "text")) parameter = 0;
+            else if (source_text_same(ctx, node, label, "nestedUnknownFields")) parameter = 1;
+            else return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.parseWithRest has no parameter with this label");
+        } else if (named) {
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "positional argument follows a named argument");
+        }
+        if (bound[parameter])
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.parseWithRest has multiple arguments for one parameter");
+        bound[parameter] = true;
+        const SourceExpectedType expected = {.present=true,.type=parameter == 0 ? XR_XIR_STRING : policy};
+        XrHirConversion conversion;
+        SourceValue *actual = &arguments[parameter];
+        if (!source_plan_expression(ctx, argument, expected, actual) ||
+            !source_conversion_plan(ctx, argument, actual->type, expected, &conversion) ||
+            !source_conversion_emit(ctx, &conversion, actual)) return false;
+    }
+    if (!bound[0]) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.parseWithRest requires a text argument");
+    /* Reject is the first member of the governed UnknownFields enum. */
+    return bound[1] || source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_ENUM_NEW,
+        .type=policy}, NULL, 0, &arguments[1]);
+}
+
+static bool source_json_rest_type(SourceContext *ctx, AstNode *node, SourceExpectedType context,
+    uint32_t owner, XrXirType *record, XrXirType *result) {
+    const CallExprNode *call = &node->as.call_expr;
+    if (call->type_arg_count > 1 || (call->type_arg_count && (!call->type_args || !call->type_args[0])))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.parseWithRest expects one type argument");
+    if (call->type_arg_count) {
+        XrXirType *argument = source_alloc(ctx, 1, sizeof(*argument));
+        if (!argument || !source_type(ctx, call->type_args[0], argument)) return false;
+        *record = *argument;
+        return source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NOMINAL,
+            .nominal={.declaration=owner,.arguments=argument,.argument_count=1}}, result);
+    }
+    const XrXirTypeNode *shape = context.present ? xr_xir_type_node(&ctx->types, context.type) : NULL;
+    if (!shape || shape->kind != XR_XIR_TYPE_NOMINAL || shape->nominal.declaration != owner ||
+        shape->nominal.argument_count != 1 || !shape->nominal.arguments)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.parseWithRest requires a type argument or WithRest result context");
+    *record = shape->nominal.arguments[0];
+    *result = context.type;
+    return true;
+}
+
+static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, SourceExpectedType context, SourceValue *value) {
+    SourceName *wrapper = source_json_nominal(ctx, "JSON", "WithRest");
+    SourceName *policy = source_json_nominal(ctx, "JSON", "UnknownFields");
+    if (!wrapper || !policy)
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.parseWithRest needs its WithRest and UnknownFields declarations");
+    XrXirType record, result, strings, object;
+    if (!source_json_rest_type(ctx, node, context, wrapper->index, &record, &result) ||
+        !source_array_element_type(ctx, XR_XIR_STRING, &strings) || !source_native_array_declaration(ctx) ||
+        !source_json_object_type(ctx, &object)) return false;
+    XrXirDeclarations declarations;
+    XrXirModule module = source_module_view(ctx, &declarations);
+    XrXirProofContext proof = {&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
+    XrXirStatus eligible = xr_xir_compile_type_markers_prove(&ctx->compile, &proof, record, XR_XIR_CONSTRAINT_JSON_DECODABLE);
+    if (eligible != XR_XIR_OK || !xr_xir_type_is_struct(&ctx->types, record))
+        return source_fail(ctx, node, eligible == XR_XIR_OK ? XR_XIR_BAD_TYPE : eligible,
+            "JSON.parseWithRest requires a JSON.Decodable struct");
+
+    SourceJsonRecordDecoder decoder = {.strings=strings};
+    const SourceJsonRestReader readers[] = {
+        {"jsonParseWithRestTokens",{XR_XIR_STRING,strings},2,strings,&decoder.rest_scanner},
+        {"jsonParseRestNestedTokens",{XR_XIR_STRING,strings,policy->type},3,strings,&decoder.scanner},
+        {"jsonMaterializeRest",{strings,XR_XIR_I64},2,object,&decoder.rest_materializer},
+        {"jsonParseRestString",{XR_XIR_STRING},1,XR_XIR_STRING,&decoder.string_reader},
+        {"jsonParseRestInt",{XR_XIR_STRING},1,XR_XIR_I64,&decoder.int_reader},
+        {"jsonParseRestFloat",{XR_XIR_STRING},1,XR_XIR_F64,&decoder.float_reader},
+        {"jsonParseRestBool",{XR_XIR_STRING},1,XR_XIR_BOOL,&decoder.bool_reader},
+    };
+    for (size_t i = 0; i < sizeof(readers) / sizeof(*readers); ++i)
+        if (!source_json_rest_reader(ctx, node, &readers[i])) return false;
+
+    SourceValue arguments[2] = {{0}}, fields[2];
+    if (!source_json_rest_arguments(ctx, node, policy->type, arguments)) return false;
+    decoder.unknown = arguments[1];
+    const SourceJsonRecordInput input = {.type=record,.text=arguments[0],.depth=128,.rest=&fields[1]};
+    return source_json_parse_record_value(ctx, node, &decoder, &input, &fields[0]) &&
+        source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){result,0,fields,2}, value);
+}

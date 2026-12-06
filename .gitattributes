@@ -192,6 +192,7 @@ tests/fixtures/lir_cli/json_scalar/public_record_decode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_record_path_get.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_record_path_require.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_merge_rest.out text eol=lf
+tests/fixtures/lir_cli/json_scalar/public_parse_with_rest.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_typed_array_encode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_tuple_encode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/invoke_live_record.out text eol=lf

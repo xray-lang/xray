@@ -7,8 +7,8 @@ fn jsonTokenText(bytes: Array<u8>, start: i64, end: i64) -> string? {
 
 // Collect full field tokens in schema order. Only publish the result once the
 // complete object and its fields have been checked.
-export fn jsonObjectFieldTokens(text: string, keys: Array<string>, unknown: JSON.UnknownFields,
-                               output: ref Array<string>) -> JSON.ParseError? {
+fn jsonCollectFieldTokens(text: string, keys: Array<string>, unknown: JSON.UnknownFields,
+                          output: ref Array<string>, keepRest: bool) -> JSON.ParseError? {
     const bytes = text.copyBytes()
     const size = len(bytes)
     var pos = jsonWhitespaceEnd(bytes, 0)
@@ -47,7 +47,14 @@ export fn jsonObjectFieldTokens(text: string, keys: Array<string>, unknown: JSON
         const slot = slots.get(key)
         if (slot == null) {
             slots.set(key, -1)
-            if (error == null && unknown == JSON.UnknownFields.Reject) { error = JSON.ParseError.UnknownField }
+            if (keepRest) {
+                const token = jsonTokenText(bytes, pos, end)
+                if (token == null) { return JSON.ParseError.InvalidSyntax }
+                values.push(key)
+                values.push(token!)
+            } else if (error == null && unknown == JSON.UnknownFields.Reject) {
+                error = JSON.ParseError.UnknownField
+            }
         } else if (slot! < 0 || values[slot!] != "") {
             if (error == null) { error = JSON.ParseError.DuplicateField }
         } else {
@@ -68,4 +75,14 @@ export fn jsonObjectFieldTokens(text: string, keys: Array<string>, unknown: JSON
     if (count != len(keys)) { return JSON.ParseError.MissingField }
     output = values
     return null
+}
+
+export fn jsonObjectFieldTokens(text: string, keys: Array<string>, unknown: JSON.UnknownFields,
+                               output: ref Array<string>) -> JSON.ParseError? {
+    return jsonCollectFieldTokens(text, keys, unknown, ref output, false)
+}
+
+export fn jsonObjectAndRestTokens(text: string, keys: Array<string>,
+                                 output: ref Array<string>) -> JSON.ParseError? {
+    return jsonCollectFieldTokens(text, keys, JSON.UnknownFields.Ignore, ref output, true)
 }

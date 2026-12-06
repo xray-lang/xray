@@ -1706,6 +1706,7 @@ static SourceName *source_json_callable(SourceContext *ctx, AstNode *member) {
     return NULL;
 }
 #include "xxir_source_json_record_parse.inc.c"
+#include "xxir_source_json_parse_rest.inc.c"
 static bool source_json_value_call(SourceContext *ctx, AstNode *node, SourceValue *value) {
     if (!source_json_value_arguments(ctx, node)) return false;
     const CallExprNode *call = &node->as.call_expr;
@@ -2043,6 +2044,8 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             return source_json_edit_call(ctx, node, false, value);
         if (source_json_member(ctx, callee, "remove"))
             return source_json_edit_call(ctx, node, true, value);
+        if (source_json_member(ctx, callee, "parseWithRest"))
+            return source_json_parse_rest_call(ctx, node, result_context, value);
         if (source_json_member(ctx, callee, "merge"))
             return source_json_merge_call(ctx, node, value);
         if (source_json_member(ctx, callee, "decode"))

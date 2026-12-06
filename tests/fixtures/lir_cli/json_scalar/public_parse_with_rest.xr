@@ -1,0 +1,25 @@
+struct Child<T> { code: T }
+struct Person { name: string; points: f64; child: Child<bool> }
+
+fn document() -> string {
+    print("text")
+    return "{\"name\":\"雪\",\"trace\":4,\"points\":9223372036854775808,\"child\":{\"code\":true,\"extra\":42},\"data\":[1,null]}"
+}
+
+fn nestedPolicy() -> JSON.UnknownFields {
+    print("policy")
+    return JSON.UnknownFields.Ignore
+}
+
+fn verify() {
+    const parts: JSON.WithRest<Person> = JSON.parseWithRest(nestedUnknownFields: nestedPolicy(), text: document())
+    print(parts.value.name)
+    print(parts.value.child.code)
+    print(JSON.value(parts.value))
+    print(JSON.value(parts.rest))
+    const other = JSON.parseWithRest<Person>("{\"x.y\":true,\"child\":{\"code\":false},\"points\":1.25,\"name\":\"猫\"}")
+    print(other.value.points)
+    print(JSON.value(other.rest))
+}
+
+verify()

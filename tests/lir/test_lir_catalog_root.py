@@ -272,7 +272,7 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected, *,
     vm = invoke(work, "vm-and-emit", [args.driver, mode, root, packet, digest, consumer.parent,
                 consumer, generated, "both"], env=env)
     require(vm == (0, expected, b"") and generated.is_file() and not binary.exists(), (vm, work))
-    command = (dynamic_compile_command(args, generated, binary) if mode in ("cold-dynamic", "cold-encode", "cold-parse", "cold-require", "cold-edit", "cold-merge")
+    command = (dynamic_compile_command(args, generated, binary) if mode in ("cold-dynamic", "cold-encode", "cold-parse", "cold-require", "cold-edit", "cold-merge", "cold-rest-parse")
                else compile_command(args, generated, binary))
     build = invoke(work, "native-build", command)
     require(build[0] == 0 and binary.is_file(), (build, work))
@@ -312,14 +312,13 @@ def run_public_json_document(args, work, fixture_name):
     require(native == vm, (vm, native, work))
 
 
-def run_json_merge_conflict(args, work):
+def run_json_public_panic(args, work, fixture_name, message):
     work.mkdir()
-    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar/merge_rest_conflict.xr"
-    binary = work / ("merge-conflict.exe" if os.name == "nt" else "merge-conflict")
+    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar" / (fixture_name + ".xr")
+    binary = work / (fixture_name + (".exe" if os.name == "nt" else ""))
     vm = invoke(work, "vm", [args.binary, "run", fixture])
     build_public_json_document(args, work, fixture, binary)
     native = invoke(work, "native", [binary])
-    message = b"[Uncaught Panic] E0445: JSON.merge: rest conflicts with a declared top-level field"
     require(vm == native and vm[:2] == (1, b"") and vm[2].splitlines()[0] == message,
             (vm, native, work))
 
@@ -594,6 +593,26 @@ def run_cold_json_merge_rest(args, work):
     require(set(root.rglob("*.xr")) == {consumer}, root)
 
 
+def run_cold_json_parse_with_rest(args, work):
+    case = work / "cold-json-parse-with-rest"
+    root = case / "stdlib"
+    owners = ("json", "prelude")
+    for name in owners:
+        shutil.copytree(args.source_root / "stdlib" / name, root / name)
+    provider = root / "json" / "record-with-rest.xr"
+    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
+    packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-rest-parse", env=env)
+    for name in owners:
+        (root / name).rename(case / f"removed-{name}")
+    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar/public_parse_with_rest.xr"
+    consumer = root / "json" / fixture.name
+    consumer.parent.mkdir()
+    shutil.copyfile(fixture, consumer)
+    run_cold_pair(args, work / "public-json-parse-with-rest-cold", "cold-rest-parse", root,
+                  packet, digest, consumer, fixture.with_suffix(".out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer} and not (root / "prelude").exists(), root)
+
+
 def run_cold_json_record_parse(args, work):
     case = work / "cold-json-record-parse"
     root = case / "stdlib"
@@ -685,6 +704,7 @@ def run_json_read_controls(args, work):
     run_cold_json_dynamic_document(args, work)
     run_cold_json_require_path(args, work)
     run_cold_json_record_parse(args, work)
+    run_cold_json_parse_with_rest(args, work)
 
 
 def run_json_write_controls(args, work):
@@ -708,7 +728,11 @@ def run_json_warm_controls(args, work):
     run_public_json_document(args, work / "public-json-require-record", "public_record_path_require")
     run_public_json_document(args, work / "public-json-path-edit", "public_path_edit")
     run_public_json_document(args, work / "public-json-merge", "public_merge_rest")
-    run_json_merge_conflict(args, work / "public-json-merge-conflict")
+    run_json_public_panic(args, work / "public-json-merge-conflict", "merge_rest_conflict",
+                          b"[Uncaught Panic] E0445: JSON.merge: rest conflicts with a declared top-level field")
+    run_public_json_document(args, work / "public-json-parse-with-rest", "public_parse_with_rest")
+    run_json_public_panic(args, work / "public-json-parse-with-rest-reject", "parse_with_rest_nested_reject",
+                          b"[Uncaught Panic] E0446: try! failed: ParseError.UnknownField")
     run_json_public_controls(args, work / "public-json-controls")
     run_public_json_document(args, work / "public-json-string-array", "public_string_array")
 

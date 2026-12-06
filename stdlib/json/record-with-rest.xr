@@ -1,0 +1,32 @@
+import {jsonObjectAndRestTokens} from "./object-field-decoding"
+import {jsonParseBoolDocument, jsonParseFloatDocument, jsonParseIntegerDocument, jsonParseRecordTokens, jsonParseStringDocument} from "./scalar-document-decoding"
+import {jsonParseDynamicValue} from "./dynamic-document"
+
+fn jsonCheckedRestTokens(text: string, fields: Array<string>) throws(JSON.ParseError) -> Array<string> {
+    var tokens: Array<string> = []
+    const error = jsonObjectAndRestTokens(text, fields, ref tokens)
+    if (error != null) { throw error! }
+    return tokens
+}
+
+export fn jsonParseWithRestTokens(text: string, fields: Array<string>) -> Array<string> {
+    return try! jsonCheckedRestTokens(text, fields)
+}
+
+export fn jsonParseRestNestedTokens(text: string, fields: Array<string>, unknown: JSON.UnknownFields) -> Array<string> {
+    return try! jsonParseRecordTokens(text, fields, unknown)
+}
+
+export fn jsonParseRestString(text: string) -> string { return try! jsonParseStringDocument(text) }
+export fn jsonParseRestInt(text: string) -> i64 { return try! jsonParseIntegerDocument(text) }
+export fn jsonParseRestFloat(text: string) -> f64 { return try! jsonParseFloatDocument(text) }
+export fn jsonParseRestBool(text: string) -> bool { return try! jsonParseBoolDocument(text) }
+
+export fn jsonMaterializeRest(tokens: Array<string>, first: i64) -> JSON.Object {
+    var rest: JSON.Object = {}
+    for (var i = first; i < len(tokens); i += 2) {
+        const value = try! jsonParseDynamicValue(tokens[i + 1])
+        rest.set(tokens[i], value)
+    }
+    return rest
+}

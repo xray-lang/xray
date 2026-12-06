@@ -185,6 +185,8 @@ static bool source_scoped_type_scan(AstNode *node,void *pointer) {
             if (source_text_same(scan->ctx, node, member->name, "set") ||
                 source_text_same(scan->ctx, node, member->name, "remove"))
                 scan->json_owners |= SOURCE_JSON_EDIT | SOURCE_JSON_TYPES;
+            if (source_text_same(scan->ctx, node, member->name, "parseWithRest"))
+                scan->json_owners |= SOURCE_JSON_REST | SOURCE_JSON_PARSE | SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES;
             if (source_text_same(scan->ctx, node, member->name, "merge"))
                 scan->json_owners |= SOURCE_JSON_MERGE | SOURCE_JSON_TYPES;
             if (source_text_same(scan->ctx, node, member->name, "stringify"))
