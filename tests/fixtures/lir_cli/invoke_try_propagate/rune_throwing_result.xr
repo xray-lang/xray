@@ -1,0 +1,8 @@
+enum Fault { Rejected }
+
+fn point(reject: bool) throws(Fault) -> rune {
+    if (reject) { throw Fault.Rejected }
+    return rune(0x1f642)
+}
+
+print(string(try! point(false)))

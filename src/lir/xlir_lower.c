@@ -1908,7 +1908,7 @@ static bool lower_invoke_value_enum(const Lower *c, XrXirType type, bool allow_p
 }
 
 static bool lower_invoke_ordinary_result(const Lower *c, XrXirType type, XrLirType result) {
-    if (lower_invoke_value_enum(c, type, true)) return true;
+    if ((type == XR_XIR_RUNE && result == XR_LIR_RUNE) || lower_invoke_value_enum(c, type, true)) return true;
     XrLirTypeView shape;
     return xr_lir_type_view(c->module, result, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE && xr_lir_class_payload(c->module, shape.element, NULL) &&

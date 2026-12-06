@@ -1,0 +1,29 @@
+enum Fault { Rejected }
+
+fn point() -> rune {
+    print("default")
+    return rune(0x1f642)
+}
+
+fn explicitPoint() -> rune {
+    print("explicit")
+    return rune(0x10ffff)
+}
+
+fn requested(value: bool) -> bool {
+    print("request")
+    return value
+}
+
+fn use(value: rune = point(), reject: bool = false) throws(Fault) {
+    print(string(value))
+    if (reject) { throw Fault.Rejected }
+}
+
+try! use(reject: requested(false))
+try! use(explicitPoint())
+try {
+    use(reject: requested(true))
+} catch (Fault.Rejected) {
+    print("caught")
+}

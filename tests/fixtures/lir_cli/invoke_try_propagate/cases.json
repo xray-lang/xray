@@ -60,6 +60,14 @@
   "enum_throwing_result": {
     "lowering_error": ":10:11: INVOKE is not supported by LIR lowering yet"
   },
+  "rune_default_result": {
+    "exit": 0,
+    "stdout": "request\ndefault\n\ud83d\ude42\nexplicit\n\udbff\udfff\nrequest\ndefault\n\ud83d\ude42\ncaught\n",
+    "stderr": ""
+  },
+  "rune_throwing_result": {
+    "lowering_error": ":8:1: INVOKE is not supported by LIR lowering yet"
+  },
   "cleanup": {
     "exit": 0,
     "stdout": "cleanup\n7\ncleanup\ntrue\n",
