@@ -1,0 +1,6 @@
+fn exercise() {
+    var values: Array<rune> = [',']
+    values.push(';')
+    print(len(values))
+}
+exercise()

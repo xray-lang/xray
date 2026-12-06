@@ -1,0 +1,40 @@
+enum Failure { Rejected }
+
+fn ordinalAt(values: Array<rune>, index: i64) -> u32 {
+    return values[index].toUInt32()
+}
+
+fn delimiters() -> Array<rune> {
+    return [',', '\t', ';', '|']
+}
+
+fn letters(fail: bool) throws(Failure) -> Array<rune> {
+    if (fail) { throw Failure.Rejected }
+    return ['é', '🙂']
+}
+
+fn exercise() {
+    var values: Array<rune> = ['\u{0}', '\u{d7ff}', '\u{e000}', '\u{10ffff}', '🙂']
+    const snapshot = copy values
+    print(len(values))
+    print(ordinalAt(values, 0) == 0)
+    print(ordinalAt(values, 1) == 55295)
+    print(ordinalAt(values, 2) == 57344)
+    print(ordinalAt(values, 3) == 1114111)
+    print(string(values[4]))
+    values = []
+    print(len(values))
+    print(len(snapshot))
+    print(string(snapshot[4]))
+    print(string(delimiters()[2]))
+
+    try {
+        print(len(letters(true)))
+    } catch (Failure.Rejected) {
+        print("caught")
+    }
+    const result = try! letters(false)
+    print(string(result[0]))
+    print(string(result[1]))
+}
+exercise()

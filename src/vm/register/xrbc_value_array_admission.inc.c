@@ -44,7 +44,8 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
     bool state_cap=binding->kind==XR_LIR_HOME_BINDING_STATE_BORROW && binding->source==value;
     if (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR && !state_cap && binding->kind != XR_LIR_HOME_BINDING_LOCAL)
         return false;
-    if (kind == XRT_VALUE_ARRAY_BOOL && binding->kind != XR_LIR_HOME_BINDING_LOCAL) return false;
+    if ((kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_RUNE) &&
+        binding->kind != XR_LIR_HOME_BINDING_LOCAL) return false;
     if (state_cap) {
         if ((kind!=XRT_VALUE_STRING && kind!=XRT_VALUE_MAP_STRING_I64 && kind!=XRT_VALUE_MAP_STRING_JSON_SCALAR &&
             kind!=XRT_VALUE_SET_I64) ||
@@ -355,6 +356,10 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
     uint32_t array = create ? a.result : a.count ? args[0] : 0;
     XrtValueKind kind=rbc_value_kind(module,code,array);
     if (!xrt_value_kind_is_array(kind)) return false;
+    /* The sealed LIR receipt gives the plain register lanes their exact Rune
+     * or I64 types. Raw container instructions have no such receipt. */
+    if (kind == XRT_VALUE_ARRAY_RUNE && (!xr_rbc_module_code_owner(module) ||
+        rbc_value_code(module, function) != code || !xr_lir_rune_array_operation((XrLirArrayOperation)a.index))) return false;
     if (kind == XRT_VALUE_ARRAY_BOOL && (!xr_rbc_module_code_owner(module) || a.index > XR_LIR_ARRAY_OP_PUSH))
         return false;
     if (rbc_value_module_array(module, code, function, array)) {

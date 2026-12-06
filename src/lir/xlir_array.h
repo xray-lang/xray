@@ -28,6 +28,11 @@ typedef enum XrLirArrayOperation {
     XR_LIR_ARRAY_OP_APPEND_BYTES
 } XrLirArrayOperation;
 
+static inline bool xr_lir_rune_array_operation(XrLirArrayOperation operation) {
+    return operation == XR_LIR_ARRAY_OP_NEW || operation == XR_LIR_ARRAY_OP_LEN ||
+        operation == XR_LIR_ARRAY_OP_GET;
+}
+
 static inline bool xr_lir_array_binding_update(XrLirArrayOperation operation) {
     return operation == XR_LIR_ARRAY_OP_SET || operation == XR_LIR_ARRAY_OP_PUSH ||
         operation == XR_LIR_ARRAY_OP_RANDOM_BYTES;

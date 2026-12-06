@@ -170,7 +170,9 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
             xr_lir_array_operation(c->module, element, operation, &intrinsic);
         /* The query has no intrinsic row for an inline element constructor.
          * Name the missing capability instead of failing on the empty block. */
-        if (query == XR_LIR_UNSUPPORTED && operation == XR_LIR_ARRAY_OP_WITH_CAPACITY)
+        if (query == XR_LIR_UNSUPPORTED && element == XR_LIR_RUNE)
+            good = lower_unsupported(c, "Array<rune> operation");
+        else if (query == XR_LIR_UNSUPPORTED && operation == XR_LIR_ARRAY_OP_WITH_CAPACITY)
             good = lower_unsupported(c, "Array.withCapacity for an inline element");
         else if (query == XR_LIR_UNSUPPORTED && operation == XR_LIR_ARRAY_OP_SET)
             good = lower_unsupported(c, "indexed assignment for this Array element");

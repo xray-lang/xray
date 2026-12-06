@@ -29,7 +29,7 @@
 #include "xlir_slice_facts.h"
 
 enum { XR_LIR_ARRAY_VALUE_FAMILIES = 5, XR_LIR_ARRAY_TASK_FAMILIES = 3,
-    XR_LIR_ARRAY_FAMILY_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES + XR_LIR_ARRAY_TASK_FAMILIES + 1 };
+    XR_LIR_ARRAY_FAMILY_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES + XR_LIR_ARRAY_TASK_FAMILIES + 2 };
 /* One row per family for NEW..REPEAT, SET/PUSH, DISPLAY, CAPACITY/RESERVE and
  * WITH_CAPACITY, plus the U8 COPY_STRING_BYTES, RANDOM_BYTES and APPEND_BYTES rows. */
 enum { XR_LIR_ARRAY_CATALOG_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES * (XR_LIR_ARRAY_OP_RESERVE + 3) + 3 };
@@ -155,7 +155,7 @@ struct XrLirModule {
     uint32_t array_ref_operations[XR_LIR_ARRAY_FAMILY_COUNT][2];
     uint32_t array_ref_random_bytes, array_u8_timing_equal, array_u8_append_bytes;
     bool needs_array_timing_equal;
-    bool needs_bool_array;
+    bool needs_bool_array, needs_rune_array;
     bool task_array_families[XR_LIR_ARRAY_TASK_FAMILIES];
     XrLirStatus failure;
     XrLirDiagnostic failure_diagnostic;
@@ -413,7 +413,8 @@ static inline bool xr_lir_internal_array_type(XrLirType type) {
 }
 static inline bool xr_lir_internal_array_carrier(const XrLirModule *m, XrLirType type, XrLirType element) {
     return xr_lir_internal_array_element(m, element) &&
-        (type != XR_LIR_ARRAY_REF || (element != XR_LIR_I1 && !xr_lir_array_inner_element(m, element)));
+        (type != XR_LIR_ARRAY_REF || (element != XR_LIR_I1 && element != XR_LIR_RUNE &&
+            !xr_lir_array_inner_element(m, element)));
 }
 static inline bool xr_lir_internal_fixed_array_type(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);

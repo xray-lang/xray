@@ -296,6 +296,7 @@ static XrLirType lower_array_element(const Lower *c, XrXirType type) {
     case XR_XIR_U8: return XR_LIR_U8;
     case XR_XIR_U64: return XR_LIR_U64;
     case XR_XIR_F64: return XR_LIR_F64;
+    case XR_XIR_RUNE: return XR_LIR_RUNE;
     default: return XR_LIR_TYPE_INVALID;
     }
 }
@@ -787,6 +788,7 @@ static bool lower_receive_nested_array(Lower *c, XrXirType inner) {
 static bool lower_receive_type(Lower *c, XrXirType type) {
     XrLirType array_element = lower_array_element(c, type);
     c->module->needs_bool_array |= array_element == XR_LIR_I1;
+    c->module->needs_rune_array |= array_element == XR_LIR_RUNE;
     if (xr_lir_task_handle(array_element)) {
         uint32_t family = xr_lir_internal_array_family(array_element);
         c->module->task_array_families[family - XR_LIR_ARRAY_VALUE_FAMILIES] = true;
@@ -1273,6 +1275,7 @@ static bool lower_state_layout(Lower *c) {
         if (xr_lir_task_handle(physical.payload) && lower_task_error(c, type) != XR_XIR_NEVER)
             return lower_unsupported(c, "module slot holding a task whose worker may throw");
         if (physical.payload == XR_LIR_U32 || physical.array_element == XR_LIR_I1 ||
+            physical.array_element == XR_LIR_RUNE ||
             xr_lir_array_inner_element(c->module, physical.array_element) ||
             !xr_lir_internal_state_payload(c->module, physical.payload, &physical.size, &physical.alignment)) {
             XrLirSource source = lower_slot_source(c, s);
@@ -3012,7 +3015,7 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
             if (!xr_lir_internal_array_carrier(c->module, XR_LIR_ARRAY_REF, element)) {
                 xr_free(name);
                 xr_free(parameters);
-                return lower_unsupported(c, "ref Array<bool> parameter");
+                return lower_unsupported(c, element == XR_LIR_RUNE ? "ref Array<rune> parameter" : "ref Array<bool> parameter");
             }
             parameters[p] = XR_LIR_ARRAY_REF;
         }

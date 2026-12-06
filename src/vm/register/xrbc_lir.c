@@ -592,7 +592,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
     if (v->result == XR_LIR_ARRAY) {
         XrLirArrayShape shape = {0};
         if (xr_lir_array_result_view(input, f, &shape) != XR_LIR_OK ||
-            (rbc_lir_array_family(shape.element) == XR_RBC_ARRAY_FAMILY_COUNT &&
+            (shape.element != XR_LIR_RUNE && rbc_lir_array_family(shape.element) == XR_RBC_ARRAY_FAMILY_COUNT &&
                 !xr_lir_inline_array_ordinal(input, shape.element))) {
             rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED, "Array result has no bytecode element implementation", (XrLirSource){0});
             return false;
