@@ -1,0 +1,20 @@
+import "std/time/plain_scalar_format" as model
+
+fn verify() {
+    const missing = JSON.decodeObject<model.NullableTicketEnvelope>({"receipt": 7})!
+    const empty = JSON.decodeObject<model.NullableTicketEnvelope>({"ticket": null, "receipt": 7})!
+    assert(missing.ticket == null)
+    assert(empty.ticket == null)
+
+    const ticket = JSON.value({"title": "猫", "id": 24})
+    const invalid: JSON.Object = {"ticket": ticket, "receipt": false}
+    assert(JSON.decodeObject<model.NullableTicketEnvelope>(invalid) == null)
+    print(model.constructionCount())
+
+    const valid: JSON.Object = {"ticket": ticket, "receipt": 7}
+    const envelope = JSON.decodeObject<model.NullableTicketEnvelope>(valid)!
+    print(envelope.ticket!.title)
+    print(envelope.ticket!.id)
+    print(model.constructionCount())
+}
+verify()

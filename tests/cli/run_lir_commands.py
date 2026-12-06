@@ -335,9 +335,21 @@ def main() -> None:
     def verify_json_scalar():
         json_fixtures = fixtures / "json_scalar"
         original = root / "tests/diff/cases/semantics/json/json_namespace_value_scalar_target.xr"
-        json_cases = [(original, original.with_suffix(".xr.expected"))]
+        optional = json_fixtures / "checked_optional_layers.xr"
+        checked = run("json-checked_optional_layers-check", [binary, "check", optional], 0)
+        assert checked.stdout == checked.stderr == b"", (checked.stdout, checked.stderr)
+        json_cases = [(original, original.with_suffix(".xr.expected")), (optional, None)]
         for name in ("scalar_contract", "joins", "standalone_null", "shadow_class",
-                     "public_inspection", "partial_global", "comptime_inspection"):
+                     "public_inspection", "partial_global", "partial_string", "comptime_inspection", "nullable_layers",
+                     "scalar_array", "scalar_callable", "class_field", "class_field_inherited",
+                     "owned_string_aggregate", "record_i64_array", "record_string_array",
+                     "recursive_container", "recursive_array_append", "recursive_map_local",
+                     "object_iteration_snapshot",
+                     "map_reads", "map_state_and_call", "map_state_edits", "map_snapshots", "map_records",
+                     "invoke_owned_record", "invoke_dynamic_result", "decode_exact", "invoke_owned_input",
+                     "borrow_register_pressure", "optional_business_error", "invoke_borrowed_array",
+                     "json_path_carrier", "public_record_parse", "invoke_live_record", "public_nested_record_parse",
+                     "invoke_live_json_object", "public_loop_path_edit"):
             source = json_fixtures / (name + ".xr")
             json_cases.append((source, source.with_suffix(".out")))
         state = fixtures / "json_state" / "module_state.xr"
@@ -348,12 +360,42 @@ def main() -> None:
             vm = run(name + "-vm", [binary, "run", source], 0)
             run(name + "-build", [binary, "build", "--native", source, "-o", executable], 0)
             native = run(name + "-native", [executable], 0)
-            assert vm.stdout == native.stdout == oracle.read_bytes(), (name, vm.stdout, native.stdout)
+            expected = oracle.read_bytes() if oracle is not None else b""
+            assert vm.stdout == native.stdout == expected, (name, vm.stdout, native.stdout)
             assert vm.stderr == native.stderr == b"", (name, vm.stderr, native.stderr)
 
-        optional = json_fixtures / "checked_optional_layers.xr"
-        checked = run("json-checked_optional_layers-check", [binary, "check", optional], 0)
-        assert checked.stdout == checked.stderr == b"", (checked.stdout, checked.stderr)
+        missing = json_fixtures / "nullable_missing_unwrap.xr"
+        image = work / ("json-nullable-missing" + (".exe" if os.name == "nt" else ""))
+        vm = run("json-nullable-missing-vm", [binary, "run", missing], 1)
+        run("json-nullable-missing-build", [binary, "build", "--native", missing, "-o", image], 0)
+        native = run("json-nullable-missing-native", [image], 1)
+        assert vm.stdout == native.stdout == b"", (vm.stdout, native.stdout)
+        assert vm.stderr == native.stderr, (vm.stderr, native.stderr)
+        assert vm.stderr.startswith(b"[Uncaught Panic] E0413: null value unwrapped at "), vm.stderr
+
+        name = "json-scalar_array_bounds"
+        source = json_fixtures / "scalar_array_bounds.xr"
+        executable = work / (name + (".exe" if os.name == "nt" else ""))
+        vm = run(name + "-vm", [binary, "run", source], 1)
+        run(name + "-build", [binary, "build", "--native", source, "-o", executable], 0)
+        native = run(name + "-native", [executable], 1)
+        assert vm.stdout == native.stdout == b"", (name, vm.stdout, native.stdout)
+        assert vm.stderr == native.stderr, (name, vm.stderr, native.stderr)
+        assert vm.stderr.startswith(b"XR_RUN_6002: value operation rejected (status 6) at "), (name, vm.stderr)
+
+        for stem, expected, diagnostic in (
+            ("map_missing_index", b"true\n", b"[Uncaught Panic] E0431:"),
+            ("map_duplicate", b"", b'[Uncaught Panic] E0434: duplicate key "port" in Map literal'),
+        ):
+            name = "json-" + stem
+            source = json_fixtures / (stem + ".xr")
+            executable = work / (name + (".exe" if os.name == "nt" else ""))
+            vm = run(name + "-vm", [binary, "run", source], 1)
+            run(name + "-build", [binary, "build", "--native", source, "-o", executable], 0)
+            native = run(name + "-native", [executable], 1)
+            assert vm.stdout == native.stdout == expected, (name, vm.stdout, native.stdout)
+            assert vm.stderr == native.stderr and vm.stderr.startswith(diagnostic), (name, vm.stderr, native.stderr)
+
         exported = work / "comptime_json_value_export.xr"
         exported.write_text("const value = comptime JSON.value(1)\nprint(JSON.kindOf(value))\n", encoding="utf-8")
         for source, diagnostic in (
@@ -362,9 +404,20 @@ def main() -> None:
             (exported, b"comptime result must belong to an admitted closed value family"),
             (json_fixtures / "bad_mode_ref.xr", b"JSON.value requires one READ value and at most one type argument"),
             (json_fixtures / "public_inspection_ref_reject.xr", b"direct call arguments must use the declared READ contract"),
-            (json_fixtures / "partial_string.xr",
-             b"JSON.Value injection outside the scalar carrier is not supported by LIR lowering yet"),
-            (json_fixtures / "checked_optional_layers.xr", b"Nullable JSON.Value payload is not supported by LIR lowering yet"),
+            (json_fixtures / "class_field_immutable.xr", b"field access is not permitted"),
+            (json_fixtures / "class_object_path_readonly.xr", b"field access is not permitted"),
+            (json_fixtures / "class_object_path_private.xr", b"field access is not permitted"),
+            (json_fixtures / "map_state_immutable.xr", b"value mutation requires a mutable named root"),
+            (json_fixtures / "map_record_type_reject.xr", b"expression cannot satisfy its declared type"),
+            (json_fixtures / "invoke_record_type_reject.xr", b"expression cannot satisfy its declared type"),
+            (json_fixtures / "invoke_move_array_reject.xr", b"INVOKE is not supported by LIR lowering yet"),
+            (json_fixtures / "encode_unmarked_class_reject.xr", b"JSON encoding of a class requires @derive(JSON)"),
+            (json_fixtures / "encode_derived_private_read_reject.xr", b"field access is not permitted"),
+            (json_fixtures / "json_path_other_union_reject.xr", b"ARRAY_NEW is not supported by LIR lowering yet"),
+            (json_fixtures / "contains_path_wrong_root.xr", b"JSON path requires a JSON.Value or JSON.Object root"),
+            (json_fixtures / "get_path_type_reject.xr", b"JSON path target has no admitted decoder"),
+            (json_fixtures / "loop_path_edit_active_cleanup_reject.xr",
+             b"operation needs a panic landing with active cleanup is not supported by LIR lowering yet"),
             (fixtures / "json_state" / "immutable_rejected.xr", b"assignment requires a mutable binding"),
         ):
             name = "json-" + source.stem

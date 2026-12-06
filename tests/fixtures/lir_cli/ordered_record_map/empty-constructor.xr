@@ -1,0 +1,24 @@
+struct Entry { const title: string; const score: i64 }
+struct Peer { const title: string; const score: i64 }
+
+fn verify() {
+    var constructed = Map<string, Entry>()
+    var literal: Map<string, Entry> = {}
+    const untouched = constructed
+    print(len(constructed))
+    print(len(literal))
+    const same = Entry{title: "雪" + "山", score: 9007199254740993}
+    constructed.set("z", same)
+    literal.set("z", same)
+    print(len(untouched))
+    print(constructed.keys()[0])
+    print(literal.keys()[0])
+    print(constructed["z"].title)
+    print(literal["z"].score)
+
+    var peer = Map<string, Peer>()
+    peer.set("p", Peer{title: "月", score: 5})
+    print(peer["p"].title)
+}
+
+verify()

@@ -312,7 +312,7 @@ static bool lower_catch_errors(Lower *c, const XrXirFunction *f) {
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrXirInstruction *term = lower_term(c, f, b);
         if (!term) return false;
-        if (term->op == XR_XIR_INVOKE || term->op == XR_XIR_TASK_TIMEOUT ||
+        if (term->op == XR_XIR_INVOKE || term->op == XR_XIR_INVOKE_INDIRECT || term->op == XR_XIR_TASK_TIMEOUT ||
             (term->op == XR_XIR_TASK_AWAIT && lower_edge_count(c,f,term) == 2)) {
             uint32_t failed = term->targets[1];
             const XrXirInstruction *exit = lower_term(c, f, failed);

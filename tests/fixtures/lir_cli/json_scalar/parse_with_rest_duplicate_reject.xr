@@ -1,0 +1,7 @@
+struct Child { id: i64 }
+struct Root { child: Child }
+const parts = JSON.parseWithRest<Root>(
+    "{\"child\":{\"id\":7,\"ignored\":[{\"a\":null,\"\\u0061\":2}]}}",
+    nestedUnknownFields: JSON.UnknownFields.Ignore
+)
+print(JSON.value(parts.rest))

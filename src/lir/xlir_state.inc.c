@@ -21,7 +21,14 @@ XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *m, XrLirType type,
     case XR_LIR_STRING: case XR_LIR_ARRAY: case XR_LIR_MAP_STRING_I64: case XR_LIR_SET_I64:
         *size = sizeof(void *); *alignment = _Alignof(void *); return true;
     default: {
-        if (xr_lir_inline_aggregate_type(m, type) || xr_lir_class_payload(m, type, NULL)) {
+        XrLirType payload = type;
+        XrLirTypeView optional = {0};
+        while (xr_lir_type_view(m, payload, &optional) == XR_LIR_OK &&
+            optional.kind == XR_LIR_TYPE_NULLABLE && optional.element < payload) {
+            payload = optional.element;
+            if (xr_lir_record_map_element(m, payload)) return false;
+        }
+        if (xr_lir_inline_aggregate_type(m, type) || xr_lir_class_payload(m, type, NULL) || xr_lir_json_map_element(m,type)) {
             *size = sizeof(void *); *alignment = _Alignof(void *); return true;
         }
         XrLirTypeView view;
@@ -37,7 +44,8 @@ XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *m, XrLirType type,
             if (row->record.flags != LIR_SUM_PAYLOADLESS_ENUM && row->record.flags != LIR_SUM_JSON_SCALAR)
                 return false;
         } else if (view.kind != XR_LIR_TYPE_FIXED_ARRAY && view.kind != XR_LIR_TYPE_NULLABLE) return false;
-        if (xr_lir_type_layout(m, type, &layout) != XR_LIR_OK || layout.managed || layout.size > UINT32_MAX) return false;
+        if (xr_lir_type_layout(m, type, &layout) != XR_LIR_OK ||
+            (layout.managed && !xr_lir_json_scalar_type(m, type)) || layout.size > UINT32_MAX) return false;
         *size = (uint32_t)layout.size;
         *alignment = layout.alignment;
         return true;
@@ -76,7 +84,8 @@ static bool lir_state_layout_shape(const XrLirModule *m, const XrLirStateLayout 
         const XrLirStateSlot *slot = &layout->slots[s];
         uint32_t size, alignment;
         if (slot->module >= layout->module_count ||
-            (slot->payload == XR_LIR_ARRAY ? !xr_lir_internal_array_element(m, slot->array_element) :
+            (slot->payload == XR_LIR_ARRAY ? (slot->array_element == XR_LIR_I1 ||
+                !xr_lir_internal_array_element(m, slot->array_element)) :
                 slot->array_element != XR_LIR_TYPE_INVALID) ||
             !xr_lir_internal_state_payload(m, slot->payload, &size, &alignment) ||
             slot->size != size || slot->alignment != alignment ||
@@ -133,7 +142,8 @@ XR_FUNC XrLirStatus xr_lir_set_state_reference(XrLirModule *m, XrLirValue value,
     XrLirFunctionData *f = lir_function(m, (XrLirFunction){value.module, value.function});
     uint32_t size, alignment;
     if (!f || !value.id || value.id > f->value_count || !shape ||
-        (shape->payload == XR_LIR_ARRAY ? !xr_lir_internal_array_element(m, shape->array_element) :
+        (shape->payload == XR_LIR_ARRAY ? (shape->array_element == XR_LIR_I1 ||
+            !xr_lir_internal_array_element(m, shape->array_element)) :
             shape->array_element != XR_LIR_TYPE_INVALID) ||
         !xr_lir_internal_state_payload(m, shape->payload, &size, &alignment))
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);

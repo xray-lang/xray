@@ -9,11 +9,11 @@ static void owned_cell_type_receivers(void) {
     XrLirType callback = 0;
     XrLirCallableType signature = {.result=XR_LIR_I64};
     OK(xr_lir_callable_type(source, &signature, &callback));
-    XrLirType cells[7] = {0};
     XrLirCellType shapes[] = {{XR_LIR_I64, 0}, {XR_LIR_STRING, 0}, {callback, 0},
         {XR_LIR_ARRAY, XR_LIR_I64}, {XR_LIR_ARRAY, XR_LIR_STRING},
-        {XR_LIR_ARRAY, XR_LIR_U8}, {XR_LIR_ARRAY, XR_LIR_U64}};
-    for (unsigned n = 0; n < 7; ++n) {
+        {XR_LIR_ARRAY, XR_LIR_U8}, {XR_LIR_ARRAY, XR_LIR_U64}, {XR_LIR_ARRAY, XR_LIR_I1}};
+    XrLirType cells[sizeof(shapes) / sizeof(*shapes)] = {0};
+    for (unsigned n = 0; n < sizeof(cells) / sizeof(*cells); ++n) {
         OK(xr_lir_cell_type(source, shapes[n], &cells[n]));
         XrLirType duplicate = 0;
         OK(xr_lir_cell_type(source, shapes[n], &duplicate));
@@ -38,7 +38,7 @@ static void owned_cell_type_receivers(void) {
     xr_lir_module_destroy(source);
     OK(xr_lir_callable_type_view(target, received.payload, &signature));
     CHECK(signature.result == XR_LIR_I64 && signature.parameter_count == 0);
-    for (unsigned n = 0; n < 7; ++n) {
+    for (unsigned n = 0; n < sizeof(cells) / sizeof(*cells); ++n) {
         OK(xr_lir_cell_type_view(copy, cells[n], &received));
         CHECK(received.payload == shapes[n].payload && received.array_element == shapes[n].array_element);
         OK(xr_lir_cell_type_view(rebuilt, cells[n], &received));
@@ -60,7 +60,7 @@ static void owned_cell_type_rejections(void) {
         {XR_LIR_ARRAY_CELL, XR_LIR_I64}, {XR_LIR_ARRAY_REF, XR_LIR_U8},
         {XR_LIR_STRING_CELL, 0}, {XR_LIR_STATE, 0}, {XR_LIR_STATE_REF, 0},
         {XR_LIR_VIEW_FRAME, 0}, {XR_LIR_VIEW_CELL, 0}, {XR_LIR_SLICE_I64, 0},
-        {XR_LIR_ARRAY, 0}, {XR_LIR_ARRAY, XR_LIR_I1}, {XR_LIR_I64, XR_LIR_STRING}};
+        {XR_LIR_ARRAY, 0}, {XR_LIR_ARRAY, XR_LIR_I8}, {XR_LIR_I64, XR_LIR_STRING}};
     for (unsigned n = 0; n < sizeof(invalid) / sizeof(*invalid); ++n) {
         XrLirModule *module = NULL;
         OK(xr_lir_module_create(NULL, &module));

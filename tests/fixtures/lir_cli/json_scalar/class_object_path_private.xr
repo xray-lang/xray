@@ -1,0 +1,6 @@
+class Box {
+    private payload: JSON.Object = {"existing": true}
+}
+
+const box = Box()
+try! JSON.remove(box.payload, ["existing"])

@@ -173,7 +173,8 @@
     X(TASK_SPAWN_PINNED, ABX) \
     X(TASK_SPAWN_PINNED_BACKGROUND, ABX) \
     X(THREAD_JOIN, ABC) \
-    X(THREAD_DONE, AB)
+    X(THREAD_DONE, AB) \
+    X(RUNE_FROM_I64, AB)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,
@@ -330,7 +331,8 @@ typedef enum XrRbcRegisterKind {
     XR_RBC_I64_BINDING, XR_RBC_CAPTURED_CELL, XR_RBC_CAPTURED_CELL_BORROW,
     XR_RBC_MAP_STRING_I64, XR_RBC_MAP_STRING_I64_CELL, XR_RBC_MAP_STRING_I64_REF,
     XR_RBC_SET_I64, XR_RBC_BOXED, XR_RBC_ARRAY_F64, XR_RBC_ARRAY_F64_CELL, XR_RBC_ARRAY_F64_REF,
-    XR_RBC_TASK_I64, XR_RBC_TASK_UNIT, XR_RBC_TASK_GROUP, XR_RBC_TASK_STRING, XR_RBC_TASK_ARRAY_I64
+    XR_RBC_TASK_I64, XR_RBC_TASK_UNIT, XR_RBC_TASK_GROUP, XR_RBC_TASK_STRING, XR_RBC_TASK_ARRAY_I64,
+    XR_RBC_ARRAY_BOOL, XR_RBC_ARRAY_BOOL_CELL, XR_RBC_ARRAY_BOOL_REF
 } XrRbcRegisterKind;
 
 static inline bool xr_rbc_task_kind(XrRbcRegisterKind kind) {
@@ -372,7 +374,7 @@ typedef struct XrRbcStateAccess {
 
 typedef struct XrRbcAggregateValue { uint32_t type, offset; } XrRbcAggregateValue;
 typedef enum XrRbcAggregateOperation {
-    XR_RBC_AGGREGATE_NEW, XR_RBC_AGGREGATE_GET, XR_RBC_AGGREGATE_COPY, XR_RBC_AGGREGATE_UPDATE,
+    XR_RBC_AGGREGATE_NEW, XR_RBC_AGGREGATE_GET, XR_RBC_AGGREGATE_COPY,
     XR_RBC_NULLABLE_NONE, XR_RBC_NULLABLE_SOME, XR_RBC_NULLABLE_IS_SOME, XR_RBC_NULLABLE_UNWRAP,
     XR_RBC_AGGREGATE_STATE_READ, XR_RBC_AGGREGATE_STATE_WRITE,
     XR_RBC_AGGREGATE_STATE_CONSTRUCT, XR_RBC_AGGREGATE_STATE_INITIALIZE,
@@ -386,7 +388,8 @@ typedef enum XrRbcAggregateOperation {
     XR_RBC_BOXED_NEW, XR_RBC_BOXED_RETAIN, XR_RBC_BOXED_DROP,
     XR_RBC_BOXED_FIELD, XR_RBC_BOXED_PRESENT, XR_RBC_BOXED_TAKE,
     XR_RBC_BOXED_STATE_READ, XR_RBC_BOXED_STATE_WRITE,
-    XR_RBC_BOXED_STATE_CONSTRUCT, XR_RBC_BOXED_STATE_INITIALIZE
+    XR_RBC_BOXED_STATE_CONSTRUCT, XR_RBC_BOXED_STATE_INITIALIZE,
+    XR_RBC_AGGREGATE_UPDATE
 } XrRbcAggregateOperation;
 typedef struct XrRbcAggregateAccess {
     XrRbcAggregateOperation operation;
@@ -527,6 +530,7 @@ typedef struct XrRbcCallableType {
     uint32_t parameter_count;
     XrRbcCallableValue result;
     uint32_t flags;
+    uint32_t error_type; /* Exact value-image row for a throwing callable. */
 } XrRbcCallableType;
 typedef struct XrRbcFunctionCallableParameter {
     uint32_t parameter;

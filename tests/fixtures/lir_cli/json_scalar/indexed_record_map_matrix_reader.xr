@@ -1,0 +1,10 @@
+export struct Rows {
+    first: Array<Array<bool>>
+    second: Array<Array<bool>>
+    optional: Array<Array<bool>>?
+    fallback: Array<Array<bool>> = [[true]]
+}
+export struct Report { rows: Map<string, Rows>; limit: i64 }
+export fn read<T: JSON.Decodable>(text: string) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(text)
+}

@@ -1,0 +1,58 @@
+import {Ticket, decodeRows, decodeObjectRows, findRows, requireRows, retained, defaultCount}
+    from "./generic-forward"
+
+struct LocalTicket { label: string; rank: i64 = 5 }
+var policyCalls = 0
+fn ignore() -> JSON.UnknownFields {
+    policyCalls += 1
+    return JSON.UnknownFields.Ignore
+}
+
+fn verify(doc: JSON.Object) {
+    const root = JSON.value(doc)
+    const invalid: Map<string, Ticket>? = decodeRows(doc["late"])
+    assert(invalid == null)
+    assert(decodeRows<Map<string, Ticket>>(doc["unknown"]) == null)
+    assert(findRows<bool, Map<string, Ticket>>(false, root, ["missing"]) == null)
+    print(defaultCount())
+
+    const kept = retained(doc["good"])!
+    const keys = kept.keys()
+    print(keys[0])
+    print(keys[1])
+    print(kept["雪"].label)
+    print(kept["雪"].rank)
+    print(kept["a"].rank)
+    print(defaultCount())
+
+    const unknown = JSON.asObject(doc["unknown"])!
+    const ignored = decodeObjectRows<Map<string, Ticket>>(unknown, ignore())!
+    print(ignored["x"].label)
+    print(ignored["x"].rank)
+    print(policyCalls)
+    const local = findRows<i64, Map<string, LocalTicket>>(123, root, ["good"])!
+    print(local["雪"].rank)
+    const empty = decodeObjectRows<Map<string, Ticket>>({})!
+    assert(len(empty.keys()) == 0)
+
+    try {
+        const wrong = requireRows<Map<string, Ticket>>(root, ["late"])
+        print(wrong["early"].rank)
+    } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.TypeMismatch)
+    }
+    try {
+        const absent = requireRows<Map<string, Ticket>>(root, ["absent"])
+        print(absent["x"].rank)
+    } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.NotFound)
+    }
+    assert((try? requireRows<Map<string, Ticket>>(root, ["nil"])) == null)
+    const required: Map<string, Ticket> = try! requireRows(root, ["good"])
+    print(required["a"].label)
+    print(required["雪"].rank)
+    print(kept["雪"].rank)
+    print(defaultCount())
+}
+
+verify(try! JSON.parseObject("{\"good\":{\"雪\":{\"label\":\"出发\"},\"a\":{\"label\":\"结束\",\"rank\":9007199254740993}},\"late\":{\"early\":{\"label\":\"暂存\"},\"false\":{\"label\":false}},\"unknown\":{\"x\":{\"label\":\"额外\",\"extra\":true}},\"nil\":null}"))

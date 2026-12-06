@@ -1,0 +1,25 @@
+import {box, forward} from "./public_generic_encode_provider"
+
+fn printTable(value: string | Array<Array<i64>>) {
+    print(try! JSON.stringify(box(value)))
+    print(try! forward(value))
+}
+
+fn printCube(value: string | Array<Array<Array<i64>>>) {
+    print(try! forward(value))
+}
+
+fn verify() {
+    printTable("snow\n雪")
+    var row = [9007199254740993, -4]
+    var table: Array<Array<i64>> = [[], row]
+    const snapshot: string | Array<Array<i64>> = table
+    row[0] = 5
+    table.push(row)
+    printTable(snapshot)
+    printTable(table)
+    const cube: Array<Array<Array<i64>>> = [table, [[]]]
+    printCube(cube)
+    printCube("cube")
+}
+verify()

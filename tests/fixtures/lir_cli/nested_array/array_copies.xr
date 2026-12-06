@@ -1,0 +1,36 @@
+fn extend(matrix: Array<Array<i64>>) -> Array<Array<i64>> {
+    var copy = matrix
+    copy.push([13])
+    return copy
+}
+
+fn exercise() {
+    var inside: Array<i64> = [3, 5]
+    var rows: Array<Array<i64>> = [[], inside, [7]]
+    const original = rows
+    rows.push([11])
+    inside[1] = 99
+    var picked = rows[1]
+    picked.push(15)
+    print(len(original))
+    print(len(original[0]))
+    print(rows[1][1])
+    print(inside[1])
+    print(len(rows[1]))
+    print(picked[2])
+    print(rows[3][0])
+
+    const extended = extend(rows)
+    print(len(rows))
+    print(extended[4][0])
+    var layers: Array<Array<Array<i64>>> = [[[], [17]], rows]
+    const previous = layers
+    layers.push(extended)
+    print(len(previous))
+    print(len(layers))
+    print(layers[0][1][0])
+    print(layers[1][1][1])
+    print(layers[2][4][0])
+}
+
+exercise()

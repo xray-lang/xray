@@ -1,0 +1,63 @@
+import {Notice, observedDefaults} from "./generic-forward"
+
+fn verify() {
+    const empty = try! JSON.parse<Array<Notice>>("[]")
+    print(len(empty))
+    const rows: Array<Notice> = try! JSON.parse(unknown: JSON.UnknownFields.Ignore,
+        text: "[{\"amount\":1e100,\"ignore\":true},{\"amount\":2,\"note\":null},{\"amount\":3,\"note\":\"猫\"},{\"amount\":4}]")
+    print(rows[0].amount == 1e100)
+    print(rows[0].note ?? "missing")
+    print(rows[1].note ?? "nil")
+    print(rows[2].note ?? "missing")
+    print(rows[3].note ?? "missing")
+    print(observedDefaults())
+    try { JSON.parse<Array<Notice>>("[{\"amount\":5},{\"amount\":6,\"\\u0061mount\":7}]") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { JSON.parse<Array<Notice>>("[{\"amount\":5},{\"amount\":false}]") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { JSON.parse<Array<Notice>>("[{\"amount\":5},{\"amount\":1e309}]") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { JSON.parse<Array<Notice>>("[{\"amount\":5},{\"amount\":6},]") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { JSON.parse<Array<Notice>>("[{\"amount\":5},{\"amount\":6,\"unknown\":false}]") }
+    catch (error: JSON.ParseError) { print(error) }
+    print(observedDefaults())
+}
+verify()
+
+var nestedDefaults = 0
+fn textDefault() -> string {
+    nestedDefaults += 1
+    return "leaf"
+}
+struct Child {
+    required: i64
+    text: string? = textDefault()
+}
+fn childDefault() -> Child {
+    nestedDefaults += 10
+    return Child{required: 88, text: "fallback"}
+}
+struct Nested {
+    id: i64
+    child: Child = childDefault()
+    maybe: Child?
+}
+struct Empty {}
+
+fn verifyNested() {
+    const rows = try! JSON.parse<Array<Nested>>(
+        "[{\"id\":1},{\"id\":2,\"child\":{\"required\":4},\"maybe\":{\"required\":5}},{\"id\":3,\"child\":{\"required\":7},\"maybe\":null}]")
+    print(rows[0].child.text ?? "missing")
+    print(rows[0].maybe == null)
+    print(rows[1].maybe?.text ?? "missing")
+    print(rows[2].maybe == null)
+    print(nestedDefaults)
+    try { JSON.parse<Array<Nested>>("[{\"id\":1},{\"id\":2,\"child\":{\"required\":false}}]") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { JSON.parse<Array<Nested>>("[{\"id\":1},{\"id\":2,\"child\":{\"required\":4,\"\\u0072equired\":5}}]", JSON.UnknownFields.Ignore) }
+    catch (error: JSON.ParseError) { print(error) }
+    print(nestedDefaults)
+    print(len(try! JSON.parse<Array<Empty>>("[{},{}]")))
+}
+verifyNested()

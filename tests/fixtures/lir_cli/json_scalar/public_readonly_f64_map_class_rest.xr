@@ -1,0 +1,27 @@
+@derive(JSON)
+class Report {
+    const rates: Map<string, f64>
+    const extra: Map<string, f64>?
+    const label: string
+
+    init(rates: Map<string, f64>, extra: Map<string, f64>?, label: string) {
+        this.rates = rates
+        this.extra = extra
+        this.label = label
+    }
+}
+
+fn verify() {
+    const result = JSON.parseWithRest<Report>("{\"first\":true,\"rates\":{\"雪\":-0,\"mean\":2.25},\"label\":\"plan\",\"last\":17}")
+    print(result.value.rates.keys()[0])
+    print(result.value.rates["雪"] == 0.0 && 1.0 / result.value.rates["雪"] < 0.0)
+    print(result.value.extra == null)
+    print(result.rest.keys()[0])
+    print(result.rest.keys()[1])
+
+    const next = JSON.parseWithRest<Report>("{\"rates\":{},\"extra\":{},\"label\":\"follow-up\",\"extension\":false}")
+    print(len(next.value.extra!))
+    print(next.rest.keys()[0])
+    print(result.value.label)
+}
+verify()

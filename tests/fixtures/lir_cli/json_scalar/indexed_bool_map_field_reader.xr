@@ -1,0 +1,32 @@
+var defaults = 0
+
+fn defaultFlags() -> Map<string, bool> {
+    defaults += 10
+    return {"fallback": false}
+}
+
+fn defaultOverrides() -> Map<string, bool>? {
+    defaults += 100
+    const flags: Map<string, bool> = {"default": true}
+    return flags
+}
+
+export struct Settings {
+    flags: Map<string, bool>
+    fallback: Map<string, bool> = defaultFlags()
+    overrides: Map<string, bool>? = defaultOverrides()
+}
+
+export struct Packet { settings: Settings; label: string }
+
+export fn defaultsRun() -> i64 { return defaults }
+
+export fn readPacket(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<Packet> {
+    return JSON.parseWithRest<Packet>(nestedUnknownFields: policy, text: text)
+}
+
+export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(text, policy)
+}
+
+export fn readKnownPacket(text: string) -> JSON.WithRest<Packet> { return read<Packet>(text) }

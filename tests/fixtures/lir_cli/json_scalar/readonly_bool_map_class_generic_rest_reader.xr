@@ -1,0 +1,37 @@
+var constructed = 0
+
+export struct Detail { permissions: Map<string, bool> }
+
+@derive(JSON)
+export class Subscription {
+    const enabled: Map<string, bool>
+    const overrides: Map<string, bool>?
+    const detail: Detail
+    const name: string
+
+    init(enabled: Map<string, bool>, overrides: Map<string, bool>?, detail: Detail, name: string) {
+        constructed += 1
+        this.enabled = enabled
+        this.overrides = overrides
+        this.detail = detail
+        this.name = name
+    }
+}
+
+export fn constructions() -> i64 { return constructed }
+
+export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(nestedUnknownFields: policy, text: text)
+}
+
+export fn readDefault<T: JSON.Decodable>(text: string) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(text)
+}
+
+export fn readSubscription(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<Subscription> {
+    return read<Subscription>(text, policy)
+}
+
+export fn readDefaultSubscription(text: string) -> JSON.WithRest<Subscription> {
+    return readDefault<Subscription>(text)
+}

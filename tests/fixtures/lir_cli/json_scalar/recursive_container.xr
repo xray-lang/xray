@@ -1,0 +1,24 @@
+const tail = JSON.value<JSON.Object>({"tail": JSON.value(false)})
+const rows: Array<JSON.Value> = [JSON.value("雪"), JSON.value(7), tail]
+const document = JSON.value<JSON.Object>({"list": JSON.value(rows), "owner": JSON.value("木")})
+
+fn inspect(value: JSON.Value) {
+    const map = JSON.asObject(value)!
+    const list = JSON.asArray(map["list"])!
+    print(JSON.kindOf(value))
+    print(list[0])
+    print(list[1])
+    print(JSON.asObject(list[2])!["tail"])
+    print(map["owner"])
+    print(JSON.asArray(value) == null)
+    print(JSON.asObject(list[0]) == null)
+    print(value)
+    print(map["list"])
+}
+
+inspect(document)
+const original = JSON.asObject(document)!
+var edited = original
+edited.set("list", JSON.value(edited))
+print(JSON.asObject(edited["list"])!["owner"])
+print(JSON.asArray(original["list"])![0])

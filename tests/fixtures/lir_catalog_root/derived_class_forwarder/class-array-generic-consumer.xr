@@ -1,0 +1,63 @@
+import {Shipment, read, constructionCount, policyCount} from "./generic-forward"
+
+fn reject(text: string, expected: JSON.ParseError) {
+    const before = constructionCount()
+    var caught = false
+    try {
+        const unexpected = read<Array<Shipment>>(text)
+        print(len(unexpected))
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, expected)
+        print(error)
+        caught = true
+    }
+    assert(caught)
+    assertEqual(constructionCount(), before)
+}
+
+fn verify() {
+    const first = try! read<Array<Shipment>>("[{\"label\":\"箱\",\"ready\":true,\"origin\":\"东\",\"weight\":2.5,\"rank\":42}]")
+    print(first[0].origin)
+    print(first[0].label)
+    print(first[0].ready)
+    print(first[0].weight)
+    const extra = try! read<Array<Shipment>>(policy: JSON.UnknownFields.Ignore,
+        text: "[{\"origin\":\"西\",\"rank\":7,\"label\":\"袋\",\"weight\":0.5,\"ready\":false,\"extra\":0}]")
+    print(extra[0].rank)
+    print(extra[0].ready)
+    print(len(try! read<Array<Shipment>>("[]")))
+
+    reject("[{\"origin\":\"early\",\"label\":\"keep\",\"rank\":1,\"weight\":1.5,\"ready\":false},{\"origin\":\"late\",\"label\":\"bad\",\"rank\":1,\"weight\":1.5,\"ready\":0}]", JSON.ParseError.TypeMismatch)
+    reject("[{\"origin\":\"early\",\"label\":\"keep\",\"rank\":1,\"weight\":1.5,\"ready\":false},{\"origin\":\"late\",\"label\":\"bad\",\"rank\":1,\"weight\":1.5,\"ready\":false,\"extra\":0}]", JSON.ParseError.UnknownField)
+    reject("[{\"origin\":\"early\",\"label\":\"keep\",\"rank\":1,\"weight\":1.5,\"ready\":false},]", JSON.ParseError.InvalidSyntax)
+
+    print(first[0].origin)
+    print(extra[0].label)
+    print(constructionCount())
+    print(policyCount())
+}
+verify()
+
+var localConstructions = 0
+
+@derive(JSON)
+class LocalShipment {
+    const label: string
+
+    init(label: string) {
+        this.label = label + "!"
+        localConstructions += 1
+    }
+}
+
+fn verifyLocal() {
+    const ordinary = try! read<Array<LocalShipment>>("[{\"label\":\"本地\"}]")
+    const explicit = try! read<Array<LocalShipment>>(policy: JSON.UnknownFields.Ignore,
+        text: "[{\"extra\":0,\"label\":\"独立\"}]")
+    print(ordinary[0].label)
+    print(explicit[0].label)
+    print(localConstructions)
+    print(constructionCount())
+    print(policyCount())
+}
+verifyLocal()

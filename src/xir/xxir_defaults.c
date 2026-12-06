@@ -151,7 +151,9 @@ XR_FUNC XrXirStatus xr_xir_compile_defaults_verify(const XrXirCompileContext *co
     }
     return XR_XIR_OK;
 }
-XR_FUNC XrXirStatus xr_xir_compile_default_call_verify(const XrXirCompileContext *compile_context, const XrXirModule *m, uint32_t caller, const XrXirInstruction *op) {
+XR_FUNC XrXirStatus xir_compile_default_call_verify(const XrXirCompileContext *compile_context,
+    const XrXirModule *m, const XrXirConstruction *construction, uint32_t caller,
+    const XrXirInstruction *op, XrCompileRequestControl *control) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext compile_state = *compile_context;
     XrXirCompileContext *b = &compile_state;
@@ -171,7 +173,7 @@ XR_FUNC XrXirStatus xr_xir_compile_default_call_verify(const XrXirCompileContext
         !xr_xir_module_imports(d,c->module,f->module) || (!xr_xir_module_same_scope(d,c->module,f->module) && !f->exported))
         return XR_XIR_BAD_STRUCTURE;
     XrXirInstruction call=*op; call.immediate=a->owner;
-    s=xr_xir_compile_generic_call(b, m, caller, &call);
+    s=xir_compile_generic_call_with_reader(b, m, construction, caller, &call, control);
     if (s==XR_XIR_OK) s=xr_xir_compile_call_type_matches(b, m, caller, &call, m->functions[a->owner].parameters[a->ordinal], op->type);
     return s;
 }
@@ -241,7 +243,7 @@ XR_FUNC XrXirStatus xir_compile_default_call_origin(const XrXirCompileContext *c
     const XrXirFunctionIdentity *owner=&before->functions[binding->owner];
     if (owner->module>=before->module_count ||
         before->functions[to->function].module!=owner->module) return XR_XIR_BAD_STRUCTURE;
-    status=xr_xir_compile_default_call_verify(context,source,from->function,op);
+    status=xir_compile_default_call_verify(context,source,p->source->construction,from->function,op,NULL);
     if (status!=XR_XIR_OK) return status;
     XrXirTypeMatchScratch scratch={context->resources,NULL};
     if (sizeof(scratch)>context->limits.frame_bytes) return XR_XIR_BUDGET;

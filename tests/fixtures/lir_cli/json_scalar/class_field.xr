@@ -1,0 +1,44 @@
+final class Snapshot {
+    private const saved: JSON.Value
+
+    init(value: JSON.Value) {
+        this.saved = value
+    }
+
+    get() -> JSON.Value {
+        return this.saved
+    }
+}
+
+final class Slot {
+    private value: JSON.Value
+
+    init(value: JSON.Value) {
+        this.value = value
+    }
+
+    get() -> JSON.Value {
+        return this.value
+    }
+
+    replace(value: JSON.Value) {
+        this.value = value
+    }
+}
+
+fn exercise() {
+    const slot = Slot(JSON.value(-9223372036854775808))
+    const alias = slot
+    const before = Snapshot(slot.get())
+    print(before.get())
+    alias.replace(JSON.value(-0.0))
+    print(slot.get())
+    alias.replace(JSON.value(false))
+    print(JSON.isBool(slot.get()))
+    print(slot.get())
+    alias.replace(JSON.value<JSON.Value>(null))
+    print(JSON.isNull(slot.get()))
+    print(before.get())
+}
+
+exercise()

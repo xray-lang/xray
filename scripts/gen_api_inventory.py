@@ -365,7 +365,7 @@ TYPE_ALIAS_RE = re.compile(
 )
 MEMBER_METHOD_RE = re.compile(
     r"^\s*(?:(?P<static>static)\s+|(?P<receiver>ref)\s+)?"
-    r"(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?\s*\("
+    r"(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?P<generics><[^>]+>)?\s*\("
 )
 MEMBER_SIGNATURE_START_RE = MEMBER_METHOD_RE
 MEMBER_FIELD_RE = re.compile(r"^\s*(?:const\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([^=\n]+)$")
@@ -407,7 +407,7 @@ def parse_member_method_line(line: str) -> tuple[bool, str, str, str | None] | N
     match = MEMBER_METHOD_RE.match(line)
     if not match:
         return None
-    open_index = line.find("(", match.start())
+    open_index = match.end() - 1
     parsed = parse_signature_tail(line, open_index)
     if parsed is None:
         return None
@@ -486,6 +486,10 @@ def parse_class_body(
         method = parse_member_method_line(line)
         if method:
             static, name, params, ret = method
+            member = MEMBER_METHOD_RE.match(line)
+            signature = normalize_signature(params, ret, source_throws_clause(line, member.end() - 1))
+            if category == "native-type" and member.group("generics"):
+                signature = member.group("generics") + signature
             kind = "static-method" if static else "method"
             surface, module = stdlib_doc_surface_for_name(doc_surface, doc_module, name)
             entry = item(
@@ -493,13 +497,13 @@ def parse_class_body(
                 namespace=class_name,
                 name=name,
                 kind=kind,
-                signature=normalize_signature(params, ret, source_throws_clause(line, line.find("("))),
+                signature=signature,
                 source=rel(root, path),
                 line=line_for_offset(text, body_offset) + local_lineno - 1,
                 doc_surface=surface,
                 doc_module=module,
             )
-            if MEMBER_METHOD_RE.match(line).group("receiver"):
+            if member.group("receiver"):
                 entry["receiver"] = "ref"
             out.append(entry)
             depth = max(0, depth + signature_delta)

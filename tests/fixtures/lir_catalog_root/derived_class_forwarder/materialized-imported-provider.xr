@@ -1,0 +1,13 @@
+export struct Packet { const id: i64 }
+
+export fn identity<T>(value: T) -> T {
+    return value
+}
+
+export fn read<T: JSON.Decodable>(value: JSON.Value) -> T? {
+    return JSON.decode<T>(value)
+}
+
+export fn readObject<T: JSON.Decodable>(value: JSON.Object, policy: JSON.UnknownFields) -> T? {
+    return JSON.decodeObject<T>(value, policy)
+}

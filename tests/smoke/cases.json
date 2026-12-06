@@ -109,13 +109,9 @@
       "id": "demos/02-collections/json_processing.xr",
       "path": "demos/02-collections/json_processing.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F10",
-        "first_diagnostic": "demos/02-collections/json_processing.xr:42:1: error: name is not an initialized value"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/json_processing.txt"
     },
     {
       "id": "demos/02-collections/maps_and_sets.xr",
@@ -214,7 +210,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:667:7: error: class field carrier is not implemented"
+        "first_diagnostic": "demos/06-networking/http_server.xr:28:0: error: value has no admitted builtin display"
       }
     },
     {
@@ -406,7 +402,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:667:7: error: class field carrier is not implemented"
+        "first_diagnostic": "stdlib/http/http.xr:493:15: error: equality requires the same declared operand type"
       }
     },
     {
@@ -438,7 +434,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/log/log.xr:78:12: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/log/log.xr:78:17: error: E0330: throwing call requires try or a try body"
       }
     },
     {
@@ -901,13 +897,9 @@
       "id": "native:demos/02-collections/json_processing.xr",
       "path": "demos/02-collections/json_processing.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/empty.txt",
-      "gap": {
-        "feature": "F10",
-        "first_diagnostic": "demos/02-collections/json_processing.xr:42:1: error: name is not an initialized value"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/json_processing.txt"
     },
     {
       "id": "native:demos/03-oop/structs_and_interfaces.xr",
@@ -930,7 +922,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:667:7: error: class field carrier is not implemented"
+        "first_diagnostic": "demos/06-networking/http_server.xr:28:0: error: value has no admitted builtin display"
       }
     },
     {
@@ -954,7 +946,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/http/http.xr:667:7: error: class field carrier is not implemented"
+        "first_diagnostic": "stdlib/http/http.xr:493:15: error: equality requires the same declared operand type"
       }
     },
     {
@@ -986,7 +978,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/log/log.xr:78:12: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/log/log.xr:78:17: error: E0330: throwing call requires try or a try body"
       }
     },
     {

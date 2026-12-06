@@ -1,0 +1,30 @@
+var constructed: i64 = 0
+
+@derive(JSON)
+class Ticket {
+    title: string
+    init(title: string) {
+        constructed += 1
+        this.title = title + "!"
+    }
+}
+
+struct Row {
+    item: Ticket?
+    finish: i64
+}
+
+fn main() {
+    const missing = try! JSON.parse<Row>("{\"finish\":7}")
+    const empty = try! JSON.parse<Row>("{\"item\":null,\"finish\":8}")
+    assert(missing.item == null)
+    assert(empty.item == null)
+    try { JSON.parse<Row>("{\"item\":{\"title\":\"雪\"},\"finish\":false}") }
+    catch (error: JSON.ParseError) { print(error) }
+    print(constructed)
+
+    const present = try! JSON.parse<Row>("{\"finish\":4,\"item\":{\"title\":\"雪\"}}")
+    print(present.item!.title)
+    print(constructed)
+}
+main()

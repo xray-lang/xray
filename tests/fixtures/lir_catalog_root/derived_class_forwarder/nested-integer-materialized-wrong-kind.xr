@@ -1,0 +1,7 @@
+import {read} from "./generic-forward"
+fn verify() {
+    const input = try! JSON.parseValue("[[\"x\"]]")
+    const rows = read<bool, Array<Array<rune>>>(false, input)!
+    print(len(rows))
+}
+verify()

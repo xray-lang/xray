@@ -132,6 +132,14 @@ static void c_value_walk(LirC *c, const XrtValuePlanSpec *spec, LirCValueWalk wa
             c_value_walk_leaf(c, walk, bytes, base + spec->owned_offsets[i]);
         return;
     }
+    if (xrt_value_kind_has_fields(spec->kind)) {
+        for (size_t f = 0; f < spec->field_count && c_request_poll(c); ++f) {
+            XrtValuePlanSpec child = c_value_field_spec(spec, f);
+            if (!xrt_value_spec_owner_free(&child))
+                c_value_walk(c, &child, walk, bytes, base + spec->fields[f].offset, depth + 1);
+        }
+        return;
+    }
     const char *reject = c_value_paranoid() ? c_value_walk_reject(walk) : NULL;
     if (spec->kind == XRT_VALUE_NULLABLE) {
         XrtValuePlanSpec element;
