@@ -20,3 +20,16 @@ export class HiddenParcel {
 }
 
 export fn constructed() -> i64 { return constructions }
+
+export struct PublicModel<T> {
+    const rows: Array<Array<T>>
+}
+
+export struct PrivateModel {
+    private label: string
+}
+
+export class Lookalike {
+    const label: string
+    init(label: string) { this.label = label }
+}

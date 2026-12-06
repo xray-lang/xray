@@ -94,6 +94,7 @@
     "test_lir_catalog_json_generic_record_array",
     "test_lir_catalog_json_lexical_nested_record_array",
     "test_lir_catalog_json_lexical_scalar_matrix_fields",
+    "test_lir_catalog_json_lexical_record_third_module",
     "test_lir_catalog_json_generic_nested_integer_array",
     "test_lir_catalog_json_generic_nested_scalar_array",
     "test_lir_catalog_json_generic_nullable_nested_integer_array",

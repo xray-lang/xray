@@ -145,9 +145,9 @@ static bool source_json_concrete_schema(SourceContext *ctx, AstNode *node, XrXir
     return true;
 }
 
-/* Resolve the class by its exact declaration ordinal. The caller alone
+/* Resolve the nominal by its exact declaration ordinal. The caller alone
  * supplies visibility and the forwarder supplies no constructor authority. */
-static uint32_t source_json_class_array_owner(const SourceContext *ctx, const XrXirModule *module,
+static uint32_t source_json_public_nominal_owner(const SourceContext *ctx, const XrXirModule *module,
     XrXirType schema, uint32_t caller) {
     const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, schema);
     if (!type || type->kind != XR_XIR_TYPE_NOMINAL || type->nominal.declaration >= ctx->nominals.count)
@@ -179,7 +179,7 @@ static XrXirStatus source_json_class_argument(SourceContext *ctx, AstNode *node,
             (materialized && !xir_json_class_materialized_forwarder(proof->module, forwarder)))) return XR_XIR_UNSUPPORTED;
     const XrXirJsonRecordReader owner = {ctx->identities[forwarder].module, 0, schema};
     if (schema != type) {
-        if (source_json_class_array_owner(ctx, proof->module, schema, ctx->module) == UINT32_MAX)
+        if (source_json_public_nominal_owner(ctx, proof->module, schema, ctx->module) == UINT32_MAX)
             return XR_XIR_UNSUPPORTED;
     } else if (!xir_json_record_reader_owns_result(proof->module, &owner)) return XR_XIR_UNSUPPORTED;
     /* Imported class arrays can prepare a reader from their public declaration

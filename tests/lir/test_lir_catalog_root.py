@@ -1180,6 +1180,30 @@ def run_json_lexical_scalar_matrix_fields(args, work):
                                  ))
 
 
+def run_json_lexical_record_third_module(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
+    case = "lexical-record-third-module"
+    consumer = fixtures / f"{case}-consumer.xr"
+    models = fixtures / "class-array-models.xr"
+    package = fixtures / "class-array-package.xr"
+    denied = b"type argument does not prove the declared constraint"
+    private = fixtures / f"{case}-private.xr"
+    lookalike = fixtures / f"{case}-lookalike.xr"
+    shadow = fixtures / f"{case}-shadow.xr"
+    shadow_denial = b"integer member has no admitted value-operation contract"
+    run_json_class_forwarder_case(args, work / case, fixtures / "lexical-record-model-forwarder.xr",
+                                 consumer, consumer.with_suffix(".out").read_bytes(),
+                                 reader="class-model-forwarder", catalog_sources=(models, package),
+                                 catalog_entry=package.name, unowned=private, denial=denied,
+                                 extra_denials=(("lookalike", lookalike, denied), ("shadow", shadow, shadow_denial)))
+    warm = work / case / "warm"
+    for source, expected in ((private, denied), (lookalike, denied), (shadow, shadow_denial)):
+        target = warm / source.name
+        shutil.copyfile(source, target)
+        rejected = invoke(warm, source.stem, [args.binary, "run", target])
+        require(rejected[:2] == (1, b"") and rejected[2].rstrip().endswith(expected), rejected)
+
+
 def run_json_generic_nested_integer_array(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
     provider = fixtures / "nested-integer-generic-provider.xr"
@@ -2239,6 +2263,7 @@ def main():
         "json_generic_class_array_materialized_third_module": run_json_generic_class_array_materialized_third_module,
         "json_lexical_nested_record_array": run_json_lexical_nested_record_array,
         "json_lexical_scalar_matrix_fields": run_json_lexical_scalar_matrix_fields,
+        "json_lexical_record_third_module": run_json_lexical_record_third_module,
         "json_generic_nested_integer_array": run_json_generic_nested_integer_array,
         "json_generic_nested_scalar_array": run_json_generic_nested_scalar_array,
         "json_generic_nullable_nested_integer_array": run_json_generic_nullable_nested_integer_array,

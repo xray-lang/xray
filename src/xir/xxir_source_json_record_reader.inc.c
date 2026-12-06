@@ -484,7 +484,7 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                         (SourceJsonBinderUse){target,slot}, &modes)) return false;
                 if (returned == result && derived && call.op == XR_XIR_INVOKE &&
                     xir_json_class_forwarder_result_parameter(&module, target) == slot) {
-                    uint32_t reader_owner = array ? source_json_class_array_owner(ctx, &module, schema, module_id) :
+                    uint32_t reader_owner = array ? source_json_public_nominal_owner(ctx, &module, schema, module_id) :
                         owns && target_identity->module == module_id ? module_id : UINT32_MAX;
                     if (reader_owner != UINT32_MAX) {
                         XrXirStatus proof = xir_json_class_forwarder_prove(&ctx->compile, &module,
@@ -502,7 +502,7 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                 if (derived && array && xr_xir_nullable_element(&ctx->types, returned) == result &&
                     xir_json_class_materialized_parameter(&module, target) == slot &&
                     xir_json_class_materialized_forwarder(&module, target)) {
-                    uint32_t reader_owner = source_json_class_array_owner(ctx, &module, schema, module_id);
+                    uint32_t reader_owner = source_json_public_nominal_owner(ctx, &module, schema, module_id);
                     if (reader_owner != UINT32_MAX) {
                         candidate.module = reader_owner;
                         if (!source_json_prepare_reader(ctx, &declarations, site, f, target, &candidate,
@@ -511,9 +511,19 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                     }
                 }
                 if (!owns) {
+                    /* The consumer imports both declarations. The reader uses the nominal
+                     * module's schema and does not depend on the forwarding module. */
+                    if (lexical_reader && !nullable && !collection && target_identity->exported &&
+                        xr_xir_module_imports(&declarations, module_id, target_identity->module)) {
+                        uint32_t reader_owner = source_json_public_nominal_owner(ctx, &module, schema, module_id);
+                        if (reader_owner != UINT32_MAX) {
+                            XrXirJsonRecordReader reader = {reader_owner, 0, result};
+                            if (!source_json_prepare_reader(ctx, &declarations, site, f, target, &reader,
+                                    SOURCE_JSON_LEXICAL_READ)) return false;
+                        }
+                    }
                     if (rest && (!target_checked || same_public_provider)) modes |= SOURCE_JSON_REST_READ;
-                    if (lexical_reader && ((!target_checked && (nullable || collection)) ||
-                            (!nullable && same_public_provider)))
+                    if (lexical_reader && (nullable || collection) && (!target_checked || (collection && same_public_provider)))
                         modes |= SOURCE_JSON_LEXICAL_READ;
                     if (!modes) continue;
                     candidate.module = provider.module;
