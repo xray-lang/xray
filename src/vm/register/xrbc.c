@@ -1651,7 +1651,8 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
         if (rbc_task_argument(args->root->module, activation->code, values[p])) {
             XrtPlace place;
             const XrtManagedHeader *header = NULL;
-            if (rbc_value_kind(args->root->module, activation->code, values[p]) == XRT_VALUE_STRING) {
+            XrtValueKind kind = rbc_value_kind(args->root->module, activation->code, values[p]);
+            if (kind == XRT_VALUE_STRING) {
                 const XrtStringBacking *text = NULL;
                 status = rbc_value_string_borrow(activation, values[p], &text);
                 header = (const XrtManagedHeader *)text;
@@ -1660,8 +1661,8 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
                 if (status == XRT_MANAGED_OK) status = xrt_place_borrow(place, &header);
             }
             if (status == XRT_MANAGED_OK && (!header ||
-                (rbc_value_kind(args->root->module,activation->code,values[p])==XRT_VALUE_CLASS &&
-                 !xrt_class_task_key_backing(header)))) status = XRT_MANAGED_ARGUMENT;
+                (kind == XRT_VALUE_CLASS && !xrt_class_task_key_backing(header)) ||
+                (xrt_value_kind_is_atomic(kind) && !xrt_native_atomic_matches(header, kind)))) status = XRT_MANAGED_ARGUMENT;
             if (status == XRT_MANAGED_OK && !xrt_managed_retain((XrtManagedHeader *)header)) status = XRT_MANAGED_REFCOUNT;
             if (status != XRT_MANAGED_OK) {
                 rbc_task_args_drop(args);

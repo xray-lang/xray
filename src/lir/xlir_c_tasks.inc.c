@@ -407,7 +407,7 @@ static bool c_task_borrowed_parameter(LirC *c, uint32_t id) {
     const XrLirValueData *value = &f->values[id - 1];
     uint32_t count = xr_lir_worker_arguments(f->parameter_count, f->parameter_types);
     if (!value->parameter || value->block) return false;
-    if (xr_lir_channel_endpoint(value->type) || value->type == XR_LIR_ATOMIC_I64 ||
+    if (xr_lir_channel_endpoint(value->type) || xr_lir_task_atomic_argument(value->type) ||
         xr_lir_task_key_argument(c->request->module,value->type)) return true;
     if (value->type != XR_LIR_ARRAY && value->type != XR_LIR_STRING) return false;
     return c_step_typed_arguments(c,count,f->parameter_types) ||
@@ -823,6 +823,7 @@ static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, const
         case XR_LIR_RECEIVER_STRING: kind = "RECEIVER_STRING"; break;
         case XR_LIR_STRING: kind = "STRING"; break;
         case XR_LIR_ATOMIC_I64: kind = "ATOMIC_I64"; break;
+        case XR_LIR_ATOMIC_BOOL: kind = "ATOMIC_BOOL"; break;
         default:
             kind = xr_lir_task_handle(types[a]) ? "TASK" :
                 xr_lir_task_key_argument(c->request->module,types[a]) ? "TASK_LOCAL_KEY" : "I64";
