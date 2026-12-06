@@ -127,7 +127,7 @@ typedef struct Lower {
     XrLirStatus status;
     XrLirLowerFailure *failure;
     uint32_t *module_order, *initializer_owner;
-    XrXirType *initializer_errors;
+    XrLirType *initializer_errors;
     uint8_t *active_modules;
     uint32_t initialization_count;
     XrLirStateLayout state_layout;
@@ -1471,23 +1471,55 @@ static bool lower_empty_error(XrXirType type) {
     return type==XR_XIR_NEVER || type==XR_XIR_UNIT;
 }
 
-static XrXirType lower_error_bound(const Lower *c,uint32_t function) {
-    uint32_t owner=c->initializer_owner[function];
-    if (owner!=UINT32_MAX) return c->initializer_errors ? c->initializer_errors[owner] : XR_XIR_NEVER;
-    return c->source->functions[function].error_type;
+static XrLirType lower_initializer_error(const Lower *c, uint32_t function) {
+    uint32_t owner = c->initializer_owner[function];
+    return owner != UINT32_MAX && c->initializer_errors ?
+        c->initializer_errors[owner] : XR_LIR_TYPE_INVALID;
 }
 
-static bool lower_function_error(const Lower *c,uint32_t function) {
-    return !lower_empty_error(lower_error_bound(c,function));
+static bool lower_function_error(const Lower *c, uint32_t function) {
+    return c->initializer_owner[function] != UINT32_MAX ? lower_initializer_error(c, function) != 0 :
+        !lower_empty_error(c->source->functions[function].error_type);
+}
+
+static XrLirType lower_function_error_type(const Lower *c, uint32_t function) {
+    return c->initializer_owner[function] != UINT32_MAX ? lower_initializer_error(c, function) :
+        lower_type(c, c->source->functions[function].error_type);
+}
+
+static bool lower_exact_error_bound(const Lower *c, uint32_t function, XrXirType error) {
+    if (c->initializer_owner[function] == UINT32_MAX)
+        return error == c->source->functions[function].error_type;
+    XrLirType bound = lower_initializer_error(c, function);
+    return bound && lower_type(c, error) == bound;
 }
 
 /* A thrown or propagated error reaches its function's bound unchanged, or
  * through SUM_WIDEN into an error union bound that holds all of it. */
-static bool lower_error_reaches(const Lower *c,XrXirType error,XrXirType bound) {
-    if (lower_empty_error(error) || lower_empty_error(bound)) return false;
+static bool lower_error_reaches(const Lower *c, XrXirType error, uint32_t function) {
+    if (lower_empty_error(error)) return false;
+    if (c->initializer_owner[function] != UINT32_MAX) {
+        XrLirType bound = lower_initializer_error(c, function);
+        XrLirType actual = lower_type(c, error);
+        if (!bound || !actual) return false;
+        if (actual == bound) return true;
+        uint32_t variants = 1;
+        if (xr_lir_error_union(c->module, actual)) {
+            XrLirTypeView shape;
+            if (xr_lir_type_view(c->module, actual, &shape) != XR_LIR_OK) return false;
+            variants = shape.count;
+        }
+        for (uint32_t n = 0; n < variants; ++n) {
+            uint32_t widened;
+            if (!xr_lir_sum_widen_variant(c->module, actual, bound, n, &widened)) return false;
+        }
+        return true;
+    }
+    XrXirType bound = c->source->functions[function].error_type;
+    if (lower_empty_error(bound)) return false;
     if (error == bound) return true;
-    const XrXirTypeNode *node = xr_xir_type_node(c->source->types,bound);
-    return node && node->kind == XR_XIR_TYPE_UNION && xr_xir_error_bound_accepts(c->source->types,error,bound);
+    const XrXirTypeNode *node = xr_xir_type_node(c->source->types, bound);
+    return node && node->kind == XR_XIR_TYPE_UNION && xr_xir_error_bound_accepts(c->source->types, error, bound);
 }
 
 /* An await of a worker that may throw leaves on its business error too. */
@@ -1791,7 +1823,7 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
     bool original_error = exit->args[0] == f->parameter_count + failure->first;
     bool asserted = exit->op == XR_XIR_PANIC_ERROR && original_error;
     bool propagated = exit->op == XR_XIR_THROW && original_error &&
-        lower_error_reaches(c,callee->error_type,lower_error_bound(c,(uint32_t)(f-c->source->functions)));
+        lower_error_reaches(c, callee->error_type, (uint32_t)(f - c->source->functions));
     if (failure->frontier || normal->frontier) {
         /* The failure reaches a proved catch: outside the active scope after its
          * cleanups run, or, when the error owns nothing, by an ordinary jump to
@@ -2183,7 +2215,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     }
     if (op->op == XR_XIR_TASK_POLL) return lower_receive_type(c, op->type);
     if (op->op==XR_XIR_THROW && lower_function_error(c,c->function) &&
-        lower_error_reaches(c,lower_error_operand(c,f,op->args[0]),lower_error_bound(c,c->function))) return true;
+        lower_error_reaches(c, lower_error_operand(c, f, op->args[0]), c->function)) return true;
     /* The rest of a partly caught union would need narrowing, not widening. */
     if (op->op==XR_XIR_THROW && lower_is_error_union(c,lower_error_operand(c,f,op->args[0])))
         return lower_unsupported(c,"rethrow of a partly caught error union");
@@ -2506,17 +2538,19 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         XrLirRecordIdentity identity = {0};
         if (!xr_lir_internal_invoke_result_type(c->module,lower_type(c,f->result)))
             return lower_unsupported(c,"typed function success result");
-        XrXirType error=lower_error_bound(c,function);
-        uint32_t type_id=(uint32_t)error;
-        uint32_t ordinal=type_id-XR_XIR_CONSTRUCTED_TYPE_BASE;
-        if (type_id>=XR_XIR_CONSTRUCTED_TYPE_BASE && c->error_types &&
-            ordinal<c->source->types->count && c->error_types[ordinal]==LOWER_ERROR_FIELD)
-            return lower_unsupported(c,"error enum field other than a scalar or String");
-        if (type_id<XR_XIR_CONSTRUCTED_TYPE_BASE || !c->error_types || ordinal>=c->source->types->count ||
-            (c->error_types[ordinal]!=LOWER_ERROR_PLAIN && c->error_types[ordinal]!=LOWER_ERROR_UNION))
-            return lower_unsupported(c,"typed function error boundary");
-        if (!lower_receive_type(c,error)) return false;
-        if (!xr_lir_error_sum_identity(c->module,lower_type(c,error),&identity))
+        if (c->initializer_owner[function] == UINT32_MAX) {
+            XrXirType error = f->error_type;
+            uint32_t type_id = (uint32_t)error;
+            uint32_t ordinal = type_id - XR_XIR_CONSTRUCTED_TYPE_BASE;
+            if (type_id >= XR_XIR_CONSTRUCTED_TYPE_BASE && c->error_types &&
+                ordinal < c->source->types->count && c->error_types[ordinal] == LOWER_ERROR_FIELD)
+                return lower_unsupported(c, "error enum field other than a scalar or String");
+            if (type_id < XR_XIR_CONSTRUCTED_TYPE_BASE || !c->error_types || ordinal >= c->source->types->count ||
+                (c->error_types[ordinal] != LOWER_ERROR_PLAIN && c->error_types[ordinal] != LOWER_ERROR_UNION))
+                return lower_unsupported(c, "typed function error boundary");
+            if (!lower_receive_type(c, error)) return false;
+        }
+        if (!xr_lir_error_sum_identity(c->module, lower_function_error_type(c, function), &identity))
             return lower_unsupported(c,"typed function error boundary");
     }
     if (lower_string_map_type(c, f->result)) return lower_unsupported(c, "String Map function result");
@@ -2775,7 +2809,7 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
     }
     if (identity->cleanup_owner) spec.cleanup_owner = c->functions[identity->cleanup_owner - 1].id;
     if (lower_function_error(c,index)) {
-        spec.error=lower_type(c,lower_error_bound(c,index));
+        spec.error = lower_function_error_type(c, index);
         if (c->initializer_owner[index]!=UINT32_MAX) spec.initializer_module=c->initializer_owner[index]+1;
     }
     if (lower_core_assertion(c, index)) {
@@ -5462,7 +5496,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
     } else if (op == XR_LIR_RETURN_ERROR || op == XR_LIR_PANIC_ERROR) {
         if (op == XR_LIR_RETURN_ERROR && !lower_guard_release_tasks(f,b,f->blocks[b],instruction.source,0)) return false;
         good = lower_value(f,term->args[0],&value);
-        XrLirType bound = op == XR_LIR_RETURN_ERROR ? lower_type(c,lower_error_bound(c,c->function)) : XR_LIR_TYPE_INVALID;
+        XrLirType bound = op == XR_LIR_RETURN_ERROR ? lower_function_error_type(c, c->function) : XR_LIR_TYPE_INVALID;
         if (good && bound && lower_value_type(f,value) != bound) {
             /* A member or smaller union enters the declared error union. */
             XrLirValue widened = {0};
@@ -5781,7 +5815,7 @@ static bool lower_test_action(Lower *c, uint32_t selected, XrLirFunction *output
     XrLirInstruction call = {.type = XR_LIR_UNIT, .callee = c->functions[selected],
         .operands = stateful ? &state : NULL, .operand_count = stateful};
     XrLirInstruction ret = {.op = XR_LIR_RET, .type = XR_LIR_UNIT};
-    XrLirType error = lower_type(c, lower_error_bound(c, selected));
+    XrLirType error = lower_function_error_type(c, selected);
     if (!lower_uncaught_invoke(c, wrapper, &block, call, error) ||
         !lower_build(c, xr_lir_set_terminator(c->module, block, &ret)))
         return false;
@@ -5823,7 +5857,7 @@ static bool lower_wrapper(Lower *c, uint32_t entry, XrLirFunction *output) {
             .callee = c->functions[selected], .operands = &state,
             .operand_count = lower_hidden_state(c, selected)};
         if (initializer && lower_function_error(c,selected)) {
-            if (!lower_uncaught_invoke(c,wrapper,&block,call,lower_type(c,lower_error_bound(c,selected)))) return false;
+            if (!lower_uncaught_invoke(c,wrapper,&block,call,lower_function_error_type(c, selected))) return false;
         } else if (!lower_build(c, call.type == XR_LIR_UNIT
             ? xr_lir_emit_effect(c->module, block, &call)
             : xr_lir_emit_value(c->module, block, &call, &result))) return false;
@@ -5988,7 +6022,53 @@ static XrXirType lower_initializer_throw_type(const Lower *c,const XrXirFunction
     return origin->targets[1]==block && delivered!=XR_XIR_UNIT && delivered!=XR_XIR_NEVER ? delivered : XR_XIR_ERROR;
 }
 
-static bool lower_initializer_bound(Lower *c,uint32_t function,XrXirType *error) {
+static bool lower_record_error_bound(Lower *, XrXirType);
+
+static bool lower_initializer_error_union(Lower *c, const XrXirType *escaping, uint32_t count, XrLirType *error) {
+    if (!count) return true;
+    XrXirErrorUnion types = {0};
+    const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
+    XrXirStatus status = xr_xir_compile_error_union(context, c->source->types, escaping, count, &types);
+    if (status != XR_XIR_OK) {
+        if (status == XR_XIR_OUT_OF_MEMORY) {
+            lower_error(c, XR_LIR_OUT_OF_MEMORY, "cannot allocate module initializer error union");
+            return false;
+        }
+        return lower_unsupported(c, "module initializer error boundary");
+    }
+    if (!types.count) {
+        XrXirType member = types.scalar;
+        if (!lower_is_plain_error_enum(c, member)) return lower_unsupported(c, "module initializer error boundary");
+        if (!lower_record_error_bound(c, member) || !lower_receive_type(c, member)) return false;
+        *error = lower_type(c, member);
+        return true;
+    }
+
+    XrLirType *members = lower_alloc(c, types.count, sizeof(*members));
+    bool good = members != NULL;
+    for (uint32_t n = 0; n < types.count && good; ++n) {
+        XrXirType member = types.members[n].type;
+        if (!lower_is_plain_error_enum(c, member)) {
+            good = lower_unsupported(c, "module initializer error boundary");
+            break;
+        }
+        good = lower_record_error_bound(c, member) && lower_receive_type(c, member);
+        if (good) members[n] = lower_type(c, member);
+    }
+    /* A propagated explicit error union can be narrower than this boundary.
+     * Materialize its carrier so the existing widening rule compares exact members. */
+    for (uint32_t n = 0; n < count && good; ++n) {
+        const XrXirTypeNode *node = xr_xir_type_node(c->source->types, escaping[n]);
+        if (node && node->kind == XR_XIR_TYPE_UNION)
+            good = lower_record_error_bound(c, escaping[n]) && lower_receive_type(c, escaping[n]);
+    }
+    if (good) good = lower_build(c, xr_lir_error_union_type(c->module, members, types.count, error));
+    xr_free(members);
+    xr_compile_resources_free(types.members);
+    return good;
+}
+
+static bool lower_initializer_bound(Lower *c, uint32_t function, XrLirType *error) {
     const XrXirFunction *f=&c->source->functions[function];
     /* Ordinary initializers need no worklist. Only actual THROW operations
      * can contribute an error to the effective startup ABI. */
@@ -5998,9 +6078,11 @@ static bool lower_initializer_bound(Lower *c,uint32_t function,XrXirType *error)
     c->function=function;
     if (!lower_timeout_error_types(c,f) || !lower_optional_errors(c,f) || !lower_catch_errors(c,f)) return false;
 
-    uint8_t *seen=lower_alloc(c,f->block_count,1);
-    uint32_t *queue=lower_alloc(c,f->block_count,sizeof(*queue));
-    bool good=seen && queue;
+    uint8_t *seen = lower_alloc(c, f->block_count, 1);
+    uint32_t *queue = lower_alloc(c, f->block_count, sizeof(*queue));
+    XrXirType *escaping = lower_alloc(c, f->block_count, sizeof(*escaping));
+    uint32_t count = 0;
+    bool good = seen && queue && escaping;
     if (good) { seen[0]=1; queue[0]=0; }
     c->function=function;
     for (uint32_t read=0,write=1;good && read<write;++read) {
@@ -6013,15 +6095,7 @@ static bool lower_initializer_bound(Lower *c,uint32_t function,XrXirType *error)
         /* An unsupported timeout has no executable continuation. Leave its
          * refusal to ordinary lowering after the earlier storage checks. */
         if (term->op == XR_XIR_TASK_TIMEOUT && !lower_timeout_task(c,f,term)) continue;
-        if (term->op==XR_XIR_THROW) {
-            XrXirType received=lower_initializer_throw_type(c,f,block,term);
-            if (*error!=XR_XIR_NEVER && *error!=received)
-                good=lower_unsupported(c,"mixed module initializer errors");
-            else if (*error==XR_XIR_NEVER && !lower_is_plain_error_enum(c,received))
-                good=lower_unsupported(c,"module initializer error boundary");
-            else
-                *error=received;
-        }
+        if (term->op == XR_XIR_THROW) escaping[count++] = lower_initializer_throw_type(c, f, block, term);
         for (uint32_t n=0;good && n<lower_edge_count(c,f,term);++n) {
             uint32_t next=term->targets[n];
             if (next>=f->block_count) {
@@ -6033,6 +6107,8 @@ static bool lower_initializer_bound(Lower *c,uint32_t function,XrXirType *error)
             }
         }
     }
+    if (good) good = lower_initializer_error_union(c, escaping, count, error);
+    xr_free(escaping);
     xr_free(seen);
     xr_free(queue);
     return good;
@@ -6042,9 +6118,9 @@ static bool lower_initializer_errors(Lower *c) {
     const XrXirDeclarations *d=c->source->declarations;
     for (uint32_t n=0;n<c->initialization_count;++n) {
         uint32_t owner=c->module_order[n];
-        XrXirType error=XR_XIR_NEVER;
-        if (!lower_initializer_bound(c,d->modules[owner].initializer,&error)) return false;
-        if (lower_empty_error(error)) continue;
+        XrLirType error = XR_LIR_TYPE_INVALID;
+        if (!lower_initializer_bound(c, d->modules[owner].initializer, &error)) return false;
+        if (!error) continue;
         if (!c->initializer_errors)
             c->initializer_errors=lower_alloc(c,d->module_count,sizeof(*c->initializer_errors));
         if (!c->initializer_errors) return false;
@@ -6091,7 +6167,8 @@ static bool lower_timeout_error_types(Lower *c,const XrXirFunction *function) {
 
 static bool lower_error_types(Lower *c) {
     for (uint32_t f=0;f<c->source->function_count;++f)
-        if (!lower_record_error_bound(c,lower_error_bound(c,f))) return false;
+        if (c->initializer_owner[f] == UINT32_MAX &&
+            !lower_record_error_bound(c, c->source->functions[f].error_type)) return false;
     return true;
 }
 
