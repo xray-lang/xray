@@ -204,8 +204,9 @@ fn _detectDelimiter(data: string, quoteChar: rune, escapeChar: rune) -> rune {
         }
     }
 
-    var best = 0
-    for (var j = 1; j < len(counts); j++) {
+    // A separator that never occurs must not win the default tie if it is the quote rune.
+    var best = quoteChar == ',' ? 1 : 0
+    for (var j = best + 1; j < len(counts); j++) {
         if (counts[j] > counts[best]) { best = j }
     }
     return match (best) {
