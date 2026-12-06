@@ -87,14 +87,10 @@ static bool source_json_rest_type(SourceContext *ctx, AstNode *node, SourceExpec
     return true;
 }
 
-static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, SourceExpectedType context, SourceValue *value) {
-    SourceName *wrapper = source_json_nominal(ctx, "JSON", "WithRest");
-    SourceName *policy = source_json_nominal(ctx, "JSON", "UnknownFields");
-    if (!wrapper || !policy)
-        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.parseWithRest needs its WithRest and UnknownFields declarations");
-    XrXirType record, result, strings, flags, bytes, bools, floats, values, object, int_map, string_map;
-    if (!source_json_rest_type(ctx, node, context, wrapper->index, &record, &result) ||
-        !source_array_element_type(ctx, XR_XIR_STRING, &strings) ||
+static bool source_json_parse_rest_value(SourceContext *ctx, AstNode *node, XrXirType record, XrXirType result,
+    const SourceValue arguments[2], const SourceJsonClassSchema *classes, SourceValue *value) {
+    XrXirType strings, flags, bytes, bools, floats, values, object, int_map, string_map;
+    if (!source_array_element_type(ctx, XR_XIR_STRING, &strings) ||
         !source_array_element_type(ctx, XR_XIR_I64, &flags) ||
         !source_array_element_type(ctx, XR_XIR_BOOL, &bools) || !source_array_element_type(ctx, XR_XIR_F64, &floats) ||
         !source_array_element_type(ctx, XR_XIR_U8, &bytes) || !source_array_element_type(ctx, XR_XIR_JSON_VALUE, &values) ||
@@ -104,23 +100,16 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
             &int_map) ||
         !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_MAP,.element=XR_XIR_STRING,.result=XR_XIR_STRING},
             &string_map)) return false;
-    XrXirDeclarations declarations;
-    XrXirModule module = source_module_view(ctx, &declarations);
-    XrXirProofContext proof = {&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
-    if (!xr_xir_type_is_struct(&ctx->types, record) && !xr_xir_type_is_class(&ctx->types, record))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.parseWithRest requires a JSON.Decodable struct or class");
-    SourceJsonClassSchema *classes = NULL;
-    if (!source_json_concrete_schema(ctx, node, record, &proof, &classes)) return false;
-
+    XrXirType policy = arguments[1].type;
     SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.indexed=true,
         .int_array_reader=UINT32_MAX,.string_array_reader=UINT32_MAX,.bool_array_reader=UINT32_MAX,
         .float_array_reader=UINT32_MAX,.value_array_reader=UINT32_MAX,
-        .int_map_reader=UINT32_MAX,.string_map_reader=UINT32_MAX,.classes=classes};
+        .int_map_reader=UINT32_MAX,.string_map_reader=UINT32_MAX,.classes=classes,.defer_structs=true};
     uint32_t index_reader;
     const SourceJsonRestReader readers[] = {
         {"jsonParseRestIndex",{bytes},1,flags,&index_reader},
         {"jsonParseWithRestTokens",{bytes,flags,strings,flags},4,flags,&decoder.rest_scanner},
-        {"jsonParseRestNestedTokens",{bytes,flags,XR_XIR_I64,strings,flags,policy->type},6,flags,&decoder.scanner},
+        {"jsonParseRestNestedTokens",{bytes,flags,XR_XIR_I64,strings,flags,policy},6,flags,&decoder.scanner},
         {"jsonMaterializeRest",{bytes,flags,flags,XR_XIR_I64},4,object,&decoder.rest_materializer},
         {"jsonParseRestNull",{bytes,flags,XR_XIR_I64},3,XR_XIR_BOOL,&decoder.null_reader},
         {"jsonParseRestString",{bytes,flags,XR_XIR_I64},3,XR_XIR_STRING,&decoder.string_reader},
@@ -145,9 +134,8 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
         if (source_json_declaration(ctx, ctx->json_rest_module, optional_readers[i].name) &&
             !source_json_rest_reader(ctx, node, &optional_readers[i])) return false;
 
-    SourceValue arguments[2] = {{0}}, fields[2], root;
-    if (!source_json_rest_arguments(ctx, node, policy->type, arguments) ||
-        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_STRING_COPY_BYTES,
+    SourceValue fields[2], root;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_STRING_COPY_BYTES,
             .type=bytes,.args={arguments[0].id}}, &decoder.bytes) ||
         !source_json_record_call(ctx, node, index_reader, &decoder.bytes, 1, &decoder.index, NULL) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &root))
@@ -155,8 +143,37 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
     decoder.unknown = arguments[1];
     SourceJsonPendingRecord *pending = NULL;
     const SourceJsonRecordInput input = {.type=record,.token=root,.depth=128,.rest=&fields[1],
-        .deferred=classes ? &pending : NULL};
+        .deferred=&pending};
     return source_json_parse_record_value(ctx, node, &decoder, &input, &fields[0]) &&
         (!pending || source_json_finish_record(ctx, node, pending, &fields[0])) &&
         source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){result,0,fields,2}, value);
+}
+
+static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, SourceExpectedType context, SourceValue *value) {
+    SourceName *wrapper = source_json_nominal(ctx, "JSON", "WithRest");
+    SourceName *policy = source_json_nominal(ctx, "JSON", "UnknownFields");
+    if (!wrapper || !policy)
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.parseWithRest needs its WithRest and UnknownFields declarations");
+    XrXirType record, result;
+    if (!source_json_rest_type(ctx, node, context, wrapper->index, &record, &result)) return false;
+    if (record >= XR_XIR_TYPE_PARAMETER_BASE && record < XR_XIR_TYPE_PARAMETER_LIMIT) {
+        const XrXirGeneric *generic = &ctx->generics[ctx->function];
+        uint32_t parameter = record - XR_XIR_TYPE_PARAMETER_BASE;
+        if (parameter >= generic->parameter_count || xr_xir_binder_kind(generic, parameter) != XR_XIR_BINDER_TYPE ||
+            !generic->constraints || !(generic->constraints[parameter].markers & XR_XIR_CONSTRAINT_JSON_DECODABLE))
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.parseWithRest requires a JSON.Decodable type parameter");
+        SourceValue arguments[2] = {{0}};
+        return source_json_rest_arguments(ctx, node, policy->type, arguments) &&
+            source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_JSON_PARSE_WITH_REST,.type=result}, arguments, 2, value);
+    }
+    if (!xr_xir_type_is_struct(&ctx->types, record) && !xr_xir_type_is_class(&ctx->types, record))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.parseWithRest requires a JSON.Decodable struct or class");
+    XrXirDeclarations declarations;
+    XrXirModule module = source_module_view(ctx, &declarations);
+    XrXirProofContext proof = {&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
+    SourceJsonClassSchema *classes = NULL;
+    SourceValue arguments[2] = {{0}};
+    return source_json_concrete_schema(ctx, node, record, &proof, &classes) &&
+        source_json_rest_arguments(ctx, node, policy->type, arguments) &&
+        source_json_parse_rest_value(ctx, node, record, result, arguments, classes, value);
 }

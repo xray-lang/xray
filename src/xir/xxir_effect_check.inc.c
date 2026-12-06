@@ -89,7 +89,7 @@ typedef struct EffectCheckNode {
 
 typedef enum EffectCheckPendingKind {
     EFFECT_CHECK_REQUIREMENT, EFFECT_CHECK_CLASS_DISPATCH, EFFECT_CHECK_HIGHER_ORDER, EFFECT_CHECK_TUPLE_FIELD,
-    EFFECT_CHECK_JSON_DECODE_OBJECT, EFFECT_CHECK_JSON_DECODE_VALUE
+    EFFECT_CHECK_JSON_DECODE_OBJECT, EFFECT_CHECK_JSON_DECODE_VALUE, EFFECT_CHECK_JSON_PARSE_WITH_REST
 } EffectCheckPendingKind;
 
 typedef struct EffectCheckPending {
@@ -221,10 +221,10 @@ typedef struct EffectCheckedRoots {
     uint32_t stringable_interface, stringable_integer, stringable_string;
     EffectCheckJsonReader *json_record_readers;
     uint32_t json_record_reader_count, json_record_arguments[2];
-    EffectCheckJsonReader *json_materialized_readers;
-    uint32_t json_materialized_reader_count;
+    EffectCheckJsonReader *json_bound_readers;
+    uint32_t json_bound_reader_count;
     XrXirJsonDecodeProviders json_exact_providers[2];
-    bool json_materialized_readers_ready, json_exact_providers_ready[2];
+    bool json_bound_readers_ready, json_exact_providers_ready[2];
     EffectCheckFunction *function;
     EffectCheckNode *node;
     EffectCheckDependency *dependency;
@@ -326,7 +326,7 @@ static void effect_checked_roots_free(EffectCheckedRoots *roots) {
     xr_compile_resources_free(roots->element);
     xr_compile_resources_free(roots->call);
     xr_compile_resources_free(roots->json_record_readers);
-    xr_compile_resources_free(roots->json_materialized_readers);
+    xr_compile_resources_free(roots->json_bound_readers);
     xr_compile_resources_free(roots->cleanup_exit);
     xr_compile_resources_free(roots->cleanup_use);
     xr_compile_resources_free(roots->suspend_actual);
@@ -677,35 +677,35 @@ static bool effect_check_type_arguments(EffectCheckBuild *build, uint32_t functi
     return true;
 }
 
-static bool effect_check_materialized_readers(EffectCheckBuild *build, uint32_t caller, XrXirOp mode) {
+static bool effect_check_bound_readers(EffectCheckBuild *build, uint32_t caller, XrXirOp mode) {
     XrXirType policy;
     build->status = xir_json_decode_policy(build->module, build->construction, caller, &policy);
     if (build->status != XR_XIR_OK) return false;
     EffectCheckedRoots *roots = build->roots;
     uint32_t providers = mode == XR_XIR_JSON_DECODE_OBJECT ? 1 : 0;
-    if (!roots->json_exact_providers_ready[providers]) {
+    if (mode != XR_XIR_JSON_PARSE_WITH_REST && !roots->json_exact_providers_ready[providers]) {
         build->status = xir_json_decode_exact_providers(build->module, build->construction, caller, mode,
             &roots->json_exact_providers[providers], build->control);
         if (build->status != XR_XIR_OK) return false;
         roots->json_exact_providers_ready[providers] = true;
     }
-    if (roots->json_materialized_readers_ready) return true;
+    if (roots->json_bound_readers_ready) return true;
     uint32_t count;
     const XrXirJsonRecordReader *rows = xir_json_record_readers(build->construction, &count);
     if (count) {
-        roots->json_materialized_readers = xir_compile_calloc(build->memory, count,
-            sizeof(*roots->json_materialized_readers), &build->status);
-        if (!roots->json_materialized_readers) return false;
+        roots->json_bound_readers = xir_compile_calloc(build->memory, count,
+            sizeof(*roots->json_bound_readers), &build->status);
+        if (!roots->json_bound_readers) return false;
     }
     for (uint32_t i = 0; i < count; ++i) {
         if (!effect_check_poll(build)) return false;
-        XrXirOp reader_mode = xir_json_materialized_reader_kind(build->module, &rows[i]);
+        XrXirOp reader_mode = xir_json_record_reader_kind(build->module, &rows[i]);
         if (reader_mode == XR_XIR_OP_COUNT ||
             !xir_json_record_reader_owns_result(build->module, &rows[i])) continue;
-        roots->json_materialized_readers[roots->json_materialized_reader_count++] =
+        roots->json_bound_readers[roots->json_bound_reader_count++] =
             (EffectCheckJsonReader){rows[i].result, rows[i].function, reader_mode};
     }
-    roots->json_materialized_readers_ready = true;
+    roots->json_bound_readers_ready = true;
     return true;
 }
 
@@ -1134,9 +1134,13 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
         return effect_check_copy(build, f, value, function->operands[op->args[0]]);
     }
     case XR_XIR_JSON_DECODE_OBJECT: case XR_XIR_JSON_DECODE_VALUE:
-        return effect_check_materialized_readers(build, f, op->op) &&
+        return effect_check_bound_readers(build, f, op->op) &&
             effect_check_pending(build, f, i, row.root, op->op == XR_XIR_JSON_DECODE_OBJECT ?
                 EFFECT_CHECK_JSON_DECODE_OBJECT : EFFECT_CHECK_JSON_DECODE_VALUE) &&
+            effect_check_copy(build, f, value, function->operands[op->args[0]]);
+    case XR_XIR_JSON_PARSE_WITH_REST:
+        return effect_check_bound_readers(build, f, op->op) &&
+            effect_check_pending(build, f, i, row.root, EFFECT_CHECK_JSON_PARSE_WITH_REST) &&
             effect_check_copy(build, f, value, function->operands[op->args[0]]);
     case XR_XIR_INVOKE_JSON_PARSE: {
         const XrXirJsonCodecSite *site = xir_json_codec_site_at(build->construction, f, i);
@@ -1184,7 +1188,7 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
                 for (uint32_t r = 0; r < readers; ++r) {
                     build->status = xir_receive_step(build->control, &build->progress);
                     if (build->status != XR_XIR_OK) return false;
-                    if (xir_json_materialized_reader_kind(build->module, &rows[r]) != XR_XIR_OP_COUNT ||
+                    if (xir_json_record_reader_kind(build->module, &rows[r]) != XR_XIR_OP_COUNT ||
                         !xir_json_record_reader_owns_result(build->module, &rows[r])) continue;
                     roots->json_record_readers[roots->json_record_reader_count++] =
                         (EffectCheckJsonReader){rows[r].result, rows[r].function, XR_XIR_INVOKE_JSON_PARSE};
@@ -1652,15 +1656,18 @@ static bool effect_check_record_reader_call(EffectCheckBuild *build, uint32_t ou
     return effect_check_call_record(build, output, call);
 }
 
-static bool effect_check_materialized_reader_call(EffectCheckBuild *build, const EffectCheckPending *pending) {
+static bool effect_check_bound_reader_call(EffectCheckBuild *build, const EffectCheckPending *pending) {
     EffectCheckedRoots *roots = build->roots;
     const XrXirTypes *types = effect_check_types_read(build);
-    XrXirType payload = xr_xir_nullable_element(types, pending->result_type);
-    XrXirOp mode = pending->kind == EFFECT_CHECK_JSON_DECODE_OBJECT ? XR_XIR_JSON_DECODE_OBJECT : XR_XIR_JSON_DECODE_VALUE;
+    bool rest = pending->kind == EFFECT_CHECK_JSON_PARSE_WITH_REST;
+    XrXirType payload = rest ? xir_json_with_rest_payload(types, pending->result_type) :
+        xr_xir_nullable_element(types, pending->result_type);
+    XrXirOp mode = rest ? XR_XIR_JSON_PARSE_WITH_REST : pending->kind == EFFECT_CHECK_JSON_DECODE_OBJECT ?
+        XR_XIR_JSON_DECODE_OBJECT : XR_XIR_JSON_DECODE_VALUE;
     uint32_t target = UINT32_MAX;
-    for (uint32_t i = 0; i < roots->json_materialized_reader_count; ++i) {
+    for (uint32_t i = 0; i < roots->json_bound_reader_count; ++i) {
         if (!effect_check_poll(build)) return false;
-        const EffectCheckJsonReader *row = &roots->json_materialized_readers[i];
+        const EffectCheckJsonReader *row = &roots->json_bound_readers[i];
         if (row->result != payload || row->mode != mode) continue;
         if (target != UINT32_MAX || row->function >= roots->templates ||
             roots->function[row->function].parameters != pending->argument_count) {
@@ -1670,7 +1677,7 @@ static bool effect_check_materialized_reader_call(EffectCheckBuild *build, const
         target = row->function;
     }
     uint32_t providers = mode == XR_XIR_JSON_DECODE_OBJECT ? 1 : 0;
-    if (target == UINT32_MAX && roots->json_exact_providers_ready[providers])
+    if (!rest && target == UINT32_MAX && roots->json_exact_providers_ready[providers])
         target = xir_json_decode_exact_provider(types, pending->result_type, mode, &roots->json_exact_providers[providers]);
     if (target == UINT32_MAX) {
         build->status = XR_XIR_UNSUPPORTED;
@@ -1763,8 +1770,9 @@ static bool effect_check_instance_equations(EffectCheckBuild *build, uint32_t fu
             !effect_check_substitute(build, function, pending.result_type, &pending.result_type) ||
             !effect_check_substitute_arguments(build, function, pending.type_first,
                 pending.type_count, &pending.type_first)) return false;
-        if (pending.kind == EFFECT_CHECK_JSON_DECODE_OBJECT || pending.kind == EFFECT_CHECK_JSON_DECODE_VALUE) {
-            if (!effect_check_materialized_reader_call(build, &pending)) return false;
+        if (pending.kind == EFFECT_CHECK_JSON_DECODE_OBJECT || pending.kind == EFFECT_CHECK_JSON_DECODE_VALUE ||
+            pending.kind == EFFECT_CHECK_JSON_PARSE_WITH_REST) {
+            if (!effect_check_bound_reader_call(build, &pending)) return false;
             continue;
         }
         if (roots->pending_count == roots->pending_capacity) {
@@ -2379,7 +2387,8 @@ static XrXirStatus effect_check_link(EffectCheckBuild *build) {
         for (uint32_t p = 0; p < function.pending_count; ++p) {
             if (!effect_check_poll(build)) return build->status;
             EffectCheckPending *pending = &roots->pending[function.pending_first + p];
-            if (pending->kind == EFFECT_CHECK_JSON_DECODE_OBJECT || pending->kind == EFFECT_CHECK_JSON_DECODE_VALUE) continue;
+            if (pending->kind == EFFECT_CHECK_JSON_DECODE_OBJECT || pending->kind == EFFECT_CHECK_JSON_DECODE_VALUE ||
+                pending->kind == EFFECT_CHECK_JSON_PARSE_WITH_REST) continue;
             if (pending->kind == EFFECT_CHECK_HIGHER_ORDER || pending->kind == EFFECT_CHECK_TUPLE_FIELD) {
                 if (pending->kind == EFFECT_CHECK_HIGHER_ORDER &&
                     !effect_check_dispatch_legality_alias(build, pending))

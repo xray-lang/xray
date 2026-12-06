@@ -408,7 +408,8 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         (!xr_xir_type_is_nullable(module->types,op->type) || xr_xir_nullable_element(module->types,op->type)!=XR_XIR_ERROR))
         return XR_XIR_BAD_TYPE;
     if (op->op == XR_XIR_JSON_DECODE_SCALAR && op->args[1] != 1) return XR_XIR_BAD_STRUCTURE;
-    if (xr_xir_op_json_materialized_decode(op->op) && (op->args[1] != 2 || op->immediate || op->targets[0] ||
+    if ((xr_xir_op_json_materialized_decode(op->op) || op->op == XR_XIR_JSON_PARSE_WITH_REST) &&
+        (op->args[1] != 2 || op->immediate || op->targets[0] ||
             op->targets[1] || op->type_arguments[0] || op->type_arguments[1])) return XR_XIR_BAD_STRUCTURE;
     if (op->op == XR_XIR_PHI && (!op->args[1] || op->args[1] % 2)) return XR_XIR_BAD_STRUCTURE;
     if ((op->op == XR_XIR_MAP_SET || op->op == XR_XIR_ARRAY_SET || op->op == XR_XIR_STRING_INDEX_OF || op->op == XR_XIR_STRING_REPLACE || op->op == XR_XIR_BYTE_ARRAY_REPEAT || op->op == XR_XIR_RANGE_CHECK) && op->args[1] != 3) return XR_XIR_BAD_STRUCTURE;
@@ -1309,8 +1310,11 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
             (op->op==XR_XIR_THREAD_JOIN && op->type!=xr_xir_task_element(context->module->types,expected)))
             return XR_XIR_BAD_TYPE;
     }
-    if (op->op == XR_XIR_JSON_DECODE_SCALAR || xr_xir_op_json_materialized_decode(op->op)) {
-        XrXirType target = xr_xir_nullable_element(context->module->types, op->type);
+    if (op->op == XR_XIR_JSON_DECODE_SCALAR || xr_xir_op_json_materialized_decode(op->op) ||
+        op->op == XR_XIR_JSON_PARSE_WITH_REST) {
+        bool rest = op->op == XR_XIR_JSON_PARSE_WITH_REST;
+        XrXirType target = rest ? xir_json_with_rest_payload(context->module->types, op->type) :
+            xr_xir_nullable_element(context->module->types, op->type);
         if (target < XR_XIR_TYPE_PARAMETER_BASE || target >= XR_XIR_TYPE_PARAMETER_LIMIT ||
             !context->module->generics) return XR_XIR_BAD_TYPE;
         const XrXirGeneric *generic = &context->module->generics[context->location.function];
@@ -1321,6 +1325,10 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         if (op->op == XR_XIR_JSON_DECODE_OBJECT) {
             expected = xr_xir_operand_type(function, function->operands[op->args[0]]);
             if (!xr_xir_json_object_type(context->module->types, expected)) return XR_XIR_BAD_TYPE;
+        } else if (rest) {
+            if (xir_json_rest_provider(context->module, context->location.function) == UINT32_MAX)
+                return XR_XIR_BAD_TYPE;
+            expected = XR_XIR_STRING;
         } else expected = XR_XIR_JSON_VALUE;
     }
     if(op->op==XR_XIR_JSON_NULL && op->type!=XR_XIR_JSON_VALUE)return XR_XIR_BAD_TYPE;
@@ -1516,7 +1524,7 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
                 if (a >= function->parameter_count) return XR_XIR_BAD_STRUCTURE;
                 operand_type = function->parameters[a];
             }
-            if (xr_xir_op_json_materialized_decode(op->op) && a == 1) {
+            if ((xr_xir_op_json_materialized_decode(op->op) || op->op == XR_XIR_JSON_PARSE_WITH_REST) && a == 1) {
                 XrXirStatus status = xir_json_decode_policy(context->module, context->construction,
                     context->location.function, &operand_type);
                 if (status != XR_XIR_OK) return status;
@@ -1543,6 +1551,7 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
                 op->op == XR_XIR_CALL_REQUIREMENT || op->op == XR_XIR_CALL_INDIRECT ||
                 op->op == XR_XIR_INVOKE_INDIRECT || op->op == XR_XIR_INVOKE_JSON_PARSE ||
                 op->op == XR_XIR_JSON_DECODE_SCALAR || xr_xir_op_json_materialized_decode(op->op) ||
+                op->op == XR_XIR_JSON_PARSE_WITH_REST ||
                 op->op == XR_XIR_PRINT || op->op == XR_XIR_STRING_INDEX_OF ||
                 op->op == XR_XIR_STRING_REPLACE || op->op == XR_XIR_BYTE_ARRAY_REPEAT || op->op == XR_XIR_RANGE_CHECK ?
                 function->operands[op->args[0] + a] : op->args[a];

@@ -314,12 +314,14 @@ static bool source_json_discover(SourceContext *ctx) {
     unsigned *consumers = source_alloc(ctx, count, sizeof(*consumers));
     if (!consumers) return false;
     unsigned used = 0;
-    bool parse_present = false;
+    bool parse_present = false, rest_present = false;
     int index = -1;
     for (uint32_t i = 0; i < count; ++i) {
         const XrModuleSpec *spec = &ctx->graph->specs[i];
         if (source_text_same(ctx, NULL, spec->canonical,
                 "stdlib-module-v1:module=4:json:path=32:" XR_XIR_JSON_PARSE_DOCUMENT)) parse_present = true;
+        if (source_text_same(ctx, NULL, spec->canonical,
+                "stdlib-module-v1:module=4:json:path=24:" XR_XIR_JSON_REST_DOCUMENT)) rest_present = true;
         if (source_text_same(ctx, NULL, spec->canonical, xir_json_types_canonical)) {
             if (index >= 0)
                 return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON type owner is ambiguous");
@@ -366,8 +368,8 @@ static bool source_json_discover(SourceContext *ctx) {
             SOURCE_JSON_EDIT, "json/path-editing.xr", &ctx->json_edit_module)) return false;
     if ((used & SOURCE_JSON_MERGE) && !source_attach_json_file_owner(ctx, consumers, count,
             SOURCE_JSON_MERGE, "json/merge-rest.xr", &ctx->json_merge_module)) return false;
-    if ((used & SOURCE_JSON_REST) && !source_attach_json_file_owner(ctx, consumers, count,
-            SOURCE_JSON_REST, "json/record-with-rest.xr", &ctx->json_rest_module)) return false;
+    if ((rest_present || (used & SOURCE_JSON_REST)) && !source_attach_json_file_owner(ctx, consumers, count,
+            SOURCE_JSON_REST, XR_XIR_JSON_REST_DOCUMENT, &ctx->json_rest_module)) return false;
     if ((used & SOURCE_JSON_TYPES) && !source_attach_json_owner(ctx, consumers, count, SOURCE_JSON_TYPES, index,
             xir_json_types_logical, xir_json_types_canonical, xir_json_types_source, &ctx->json_types_module)) return false;
     if (ctx->json_parse_module) {

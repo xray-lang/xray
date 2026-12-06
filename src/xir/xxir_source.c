@@ -1529,6 +1529,7 @@ static bool source_json_parse_optional_record(SourceContext *, AstNode *, const 
 static bool source_json_parse_record_array(SourceContext *, AstNode *, const SourceDirectArguments *,
     XrXirType, SourceValue *);
 static bool source_json_parse_closed_record(SourceContext *, AstNode *, const SourceDirectArguments *, SourceValue *);
+static bool source_module_dependency(SourceContext *, uint32_t, uint32_t);
 static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *binding,
     SourceName *target,SourceExpectedType result_context,SourceValue *value) {
     uint32_t promises = ctx->identities[target->index].promises;
@@ -1566,6 +1567,10 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
         .json_parse_classes=lexical_parse ? &classes : NULL};
     SourceDirectArguments prepared={0};
     if (!source_direct_arguments(ctx,node,&direct,&prepared)) return false;
+    /* An inferred WithRest result carries the same public type dependency as
+     * writing its name. Do not add a source-level namespace import. */
+    if (ctx->json_types_module && xir_json_with_rest_payload(&ctx->types, prepared.result) &&
+        !source_module_dependency(ctx, ctx->module, ctx->json_types_module - 1)) return false;
     XrXirOp kind=(ctx->identities[target->index].promises & XR_XIR_FUNCTION_GENERATOR) ?
         XR_XIR_GENERATOR_NEW : XR_XIR_CALL;
     XrXirInstruction call_op={kind,prepared.result,{0},{0},target->index,{0}};

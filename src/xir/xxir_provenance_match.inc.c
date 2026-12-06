@@ -214,7 +214,8 @@ static XrXirStatus provenance_json_class_reader(ProvenanceMatch *c, const XrXirO
     const XrXirConstruction *construction = c->instance->source->construction;
     XrXirType type = origin->arguments[parameter];
     XrXirStatus status = XR_XIR_UNSUPPORTED;
-    if (xir_json_class_forwarder_result_parameter(c->source, origin->function) == parameter) {
+    if (xir_json_class_forwarder_result_parameter(c->source, origin->function) == parameter ||
+        xir_json_rest_forwarder_parameter(c->source, origin->function) == parameter) {
         status = xir_json_class_reader_prove(c->remaining, c->source, construction,
             type, origin->function, c->control);
         if (status != XR_XIR_UNSUPPORTED) return status;
@@ -355,11 +356,14 @@ static XrXirStatus provenance_functions_match(ProvenanceMatch *c) {
                 invocation.immediate = json_reader;
                 invocation.args[1] = json_arguments;
                 a = &invocation;
-            } else if (a->op == XR_XIR_JSON_DECODE_SCALAR || xr_xir_op_json_materialized_decode(a->op)) {
+            } else if (a->op == XR_XIR_JSON_DECODE_SCALAR || xr_xir_op_json_materialized_decode(a->op) ||
+                a->op == XR_XIR_JSON_PARSE_WITH_REST) {
                 if (!owner || &owner->module != c->source || a->immediate || a->targets[0] ||
                     a->targets[1] || a->type_arguments[0] || a->type_arguments[1]) return XR_XIR_BAD_STRUCTURE;
                 uint32_t target;
-                XrXirStatus status = xr_xir_op_json_materialized_decode(a->op) ?
+                XrXirStatus status = a->op == XR_XIR_JSON_PARSE_WITH_REST ? xir_json_rest_dispatch(c->source,
+                    c->destination->types, owner->construction, origin->function, b->type, &target, c->control) :
+                    xr_xir_op_json_materialized_decode(a->op) ?
                     xir_json_materialized_dispatch(c->source, c->destination->types,
                         owner->construction, origin->function, a->op, b->type, &target, c->control) :
                     xir_json_decode_exact_dispatch(c->source, c->destination->types,

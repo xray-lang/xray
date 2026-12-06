@@ -1,0 +1,5 @@
+import {Report, Parcel, relay, relayDefault} from "./generic-forward"
+fn verify() {
+    relay<Report>(JSON.UnknownFields.Ignore, "{\"amount\":1,\"details\":{\"code\":9},\"late\":1e400}")
+}
+verify()

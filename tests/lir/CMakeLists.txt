@@ -292,7 +292,7 @@ foreach(catalog_group IN ITEMS root json_read json_parse json_parse_with_rest js
         json_generic_object_targets json_nullable_nominal_invoke json_materialized_record_array
         json_generic_encode json_generic_class_encode
         json_write json_encode json_merge json_generic_merge
-        json_class json_class_forwarder json_lexical_reader_authority json_named_struct_array
+        json_class json_class_forwarder json_lexical_reader_authority json_named_struct_array json_generic_rest
         json_public json_public_parse json_public_records json_public_classes json_public_class_defaults
         json_public_encode
         json_public_aggregate_encode json_public_write)

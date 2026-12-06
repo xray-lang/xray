@@ -12,6 +12,7 @@
 #include "xxir_constraint_proof.h"
 
 #define XR_XIR_JSON_PARSE_DOCUMENT "json/scalar-document-decoding.xr"
+#define XR_XIR_JSON_REST_DOCUMENT "json/record-with-rest.xr"
 
 /* The declarations are optional for packets produced before these readers
  * existed. Their exact identity and closed signatures are authenticated. */
@@ -49,8 +50,8 @@ typedef struct XrXirJsonCodecSite {
     uint32_t special_readers[XR_XIR_JSON_SPECIAL_READER_COUNT]; /* One-based, zero when absent. */
 } XrXirJsonCodecSite;
 
-/* Coordinates in the current Checked owner. The owner, exact record and
- * reader signature distinguish lexical and materialized construction. */
+/* Coordinates in the current Checked owner. The exact nominal schema and
+ * the receiving reader's signature distinguish the three reading paths. */
 typedef struct XrXirJsonRecordReader {
     uint32_t module, function;
     XrXirType result;
@@ -119,12 +120,18 @@ XR_FUNC XrXirStatus xir_json_decode_exact_dispatch(const XrXirModule *, const Xr
     XrCompileRequestControl *);
 XR_FUNC XrXirStatus xir_json_decode_policy(const XrXirModule *, const XrXirConstruction *,
     uint32_t caller, XrXirType *policy);
-XR_FUNC XrXirOp xir_json_materialized_reader_kind(const XrXirModule *, const XrXirJsonRecordReader *);
+XR_FUNC XrXirOp xir_json_record_reader_kind(const XrXirModule *, const XrXirJsonRecordReader *);
 XR_FUNC XrXirStatus xir_json_materialized_dispatch(const XrXirModule *, const XrXirTypes *actual_types,
     const XrXirConstruction *, uint32_t caller, XrXirOp kind, XrXirType result, uint32_t *selected,
     XrCompileRequestControl *);
 /* An exact record can select its declaration module's checked reader. */
 XR_FUNC bool xir_json_record_reader_owns_result(const XrXirModule *module, const XrXirJsonRecordReader *reader);
+XR_FUNC XrXirType xir_json_with_rest_payload(const XrXirTypes *, XrXirType result);
+XR_FUNC uint32_t xir_json_rest_provider(const XrXirModule *, uint32_t caller);
+XR_FUNC uint32_t xir_json_rest_forwarder_parameter(const XrXirModule *, uint32_t forwarder);
+XR_FUNC bool xir_json_rest_forwarder_body(const XrXirModule *, uint32_t forwarder);
+XR_FUNC XrXirStatus xir_json_rest_dispatch(const XrXirModule *, const XrXirTypes *,
+    const XrXirConstruction *, uint32_t caller, XrXirType result, uint32_t *selected, XrCompileRequestControl *);
 XR_FUNC XrXirStatus xir_json_codec_dispatch(const XrXirModule *module, const XrXirTypes *actual_types,
     const XrXirConstruction *construction, uint32_t caller, uint32_t instruction, XrXirType result,
     uint32_t *selected, uint32_t *arguments);

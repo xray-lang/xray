@@ -203,12 +203,15 @@ XR_FUNC XrXirStatus xir_compile_generic_call_with_reader(const XrXirCompileConte
             from->arguments + first, count};
         status = xr_xir_compile_constraints_prove(remaining, &context, &use);
         if (status == XR_XIR_UNSUPPORTED && construction &&
-            (default_site || (call->op == XR_XIR_INVOKE && call->type == argument)) &&
-            xir_json_class_forwarder_result_parameter(module, target) == a &&
             xir_json_class_forwarder_access(module, caller, target)) {
-            status = xir_json_class_reader_prove(remaining, module, construction, argument,
-                target, control);
-            if (status == XR_XIR_OK) status = xr_xir_compile_type_access(remaining, module, caller, argument);
+            bool lexical_json = (default_site || (call->op == XR_XIR_INVOKE && call->type == argument)) &&
+                xir_json_class_forwarder_result_parameter(module, target) == a;
+            bool rest = call->op == XR_XIR_CALL && xir_json_with_rest_payload(module->types, call->type) == argument &&
+                xir_json_rest_forwarder_parameter(module, target) == a;
+            if (lexical_json || rest) {
+                status = xir_json_class_reader_prove(remaining, module, construction, argument, target, control);
+                if (status == XR_XIR_OK) status = xr_xir_compile_type_access(remaining, module, caller, argument);
+            }
         }
         if (status != XR_XIR_OK) return status;
     }

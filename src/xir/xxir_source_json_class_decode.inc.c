@@ -146,11 +146,14 @@ static bool source_json_concrete_schema(SourceContext *ctx, AstNode *node, XrXir
 
 static XrXirStatus source_json_class_argument(SourceContext *ctx, AstNode *node,
     const XrXirProofContext *proof, uint32_t forwarder, uint32_t parameter, XrXirType type) {
+    bool rest = xir_json_rest_forwarder_parameter(proof->module, forwarder) == parameter;
     if (!ctx->json_parse_module || forwarder == ctx->json_parse.caller ||
         !xr_xir_type_is_class(&ctx->types, type) || ctx->identities[ctx->function].nominal_owner ||
-        xir_json_class_forwarder_result_parameter(proof->module, forwarder) != parameter ||
-        ctx->functions[forwarder].error_type != ctx->functions[ctx->json_parse.caller].error_type ||
+        (!rest && (xir_json_class_forwarder_result_parameter(proof->module, forwarder) != parameter ||
+            ctx->functions[forwarder].error_type != ctx->functions[ctx->json_parse.caller].error_type)) ||
         !xir_json_class_forwarder_access(proof->module, ctx->function, forwarder))
+        return XR_XIR_UNSUPPORTED;
+    if (rest && ctx->functions[forwarder].block_count && !xir_json_rest_forwarder_body(proof->module, forwarder))
         return XR_XIR_UNSUPPORTED;
     const XrXirJsonRecordReader owner = {ctx->identities[forwarder].module, 0, type};
     if (!xir_json_record_reader_owns_result(proof->module, &owner)) return XR_XIR_UNSUPPORTED;
@@ -161,7 +164,9 @@ static XrXirStatus source_json_class_argument(SourceContext *ctx, AstNode *node,
         const SourceJsonRecordReader *reader = ctx->json_record_readers;
         for (; reader; reader = reader->next) {
             if (!source_request_poll(ctx, node)) return ctx->diagnostic.status;
-            if (reader->result == type && reader->module == owner.module) break;
+            if (reader->result != type || reader->module != owner.module) continue;
+            const XrXirFunction *body = &ctx->functions[reader->function];
+            if (rest ? xir_json_with_rest_payload(&ctx->types, body->result) == type : body->result == type) break;
         }
         if (!reader) return XR_XIR_UNSUPPORTED;
     }

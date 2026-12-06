@@ -275,7 +275,7 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected, *,
                 consumer, generated, "both"], env=env)
     document_modes = ("cold-dynamic", "cold-encode", "cold-generic-encode", "cold-generic-record-encode",
                       "cold-generic-class-encode", "cold-parse", "cold-require", "cold-generic-path",
-                      "cold-class-forwarder", "cold-edit", "cold-merge", "cold-rest-parse")
+                      "cold-class-forwarder", "cold-rest-forwarder", "cold-edit", "cold-merge", "cold-rest-parse")
     check_native_pair(args, work, generated, binary, vm, expected,
                       document_reader=document_reader or mode in document_modes)
 
@@ -866,7 +866,8 @@ def run_json_read_controls(args, work):
 
 
 def run_json_class_forwarder_case(args, work, provider_source, consumer_source, expected, *,
-                                  unowned=None, denial=b"type argument does not prove the declared constraint"):
+                                  unowned=None, denial=b"type argument does not prove the declared constraint",
+                                  reader="class-forwarder"):
     warm = work / "warm"
     warm.mkdir(parents=True)
     shutil.copyfile(provider_source, warm / "generic-forward.xr")
@@ -886,8 +887,7 @@ def run_json_class_forwarder_case(args, work, provider_source, consumer_source, 
     provider = root / "json/generic-forward.xr"
     shutil.copyfile(provider_source, provider)
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
-    packet, digest = produce_cold_packet(args, cold, root, provider,
-                                        mode="cold-produce-class-forwarder", env=env)
+    packet, digest = produce_cold_packet(args, cold, root, provider, mode=f"cold-produce-{reader}", env=env)
     for name in owners:
         (root / name).rename(cold / f"removed-{name}")
     namespace = root / "json"
@@ -895,14 +895,14 @@ def run_json_class_forwarder_case(args, work, provider_source, consumer_source, 
     consumer = namespace / "consumer.xr"
     shutil.copyfile(consumer_source, consumer)
     require(set(root.rglob("*.xr")) == {consumer}, root)
-    run_cold_pair(args, cold / "read", "cold-class-forwarder", root, packet, digest, consumer,
+    run_cold_pair(args, cold / "read", f"cold-{reader}", root, packet, digest, consumer,
                   expected, env=env)
 
     if unowned is not None:
         denied_source = namespace / "unowned.xr"
         shutil.copyfile(unowned, denied_source)
         generated = cold / "unowned.c"
-        denied = invoke(cold, "unowned", [args.driver, "cold-class-forwarder", root, packet, digest,
+        denied = invoke(cold, "unowned", [args.driver, f"cold-{reader}", root, packet, digest,
                         namespace, denied_source, generated, "both"], env=env)
         require(denied[:2] == (1, b"") and
                 denied[2].rstrip().endswith(denial) and
@@ -951,6 +951,32 @@ def run_json_named_struct_array(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
     run_json_class_forwarder_case(args, work / "struct-array", fixtures / "optional-root-provider.xr",
                                  fixtures / "struct-array-consumer.xr", (fixtures / "struct-array-consumer.out").read_bytes())
+
+
+def run_json_generic_rest(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
+    provider = fixtures / "rest-generic-provider.xr"
+    expected = (fixtures / "rest-generic-consumer.out").read_bytes()
+    run_json_class_forwarder_case(args, work / "rest", provider, fixtures / "rest-generic-consumer.xr",
+                                 expected, unowned=fixtures / "rest-generic-unowned.xr", reader="rest-forwarder")
+    instrumented = provider.read_text(encoding="utf-8")
+    for indent, field in (("    ", "defaults"), ("        ", "constructors")):
+        increment = f"{indent}{field} += 1"
+        require(instrumented.count(increment) == 1, (field, provider))
+        instrumented = instrumented.replace(increment, f'{increment}\n{indent}print("{field}")')
+    for shape in ("record", "class"):
+        case = work / f"late-{shape}"
+        case.mkdir()
+        (case / "generic-forward.xr").write_text(instrumented, encoding="utf-8")
+        consumer = case / "consumer.xr"
+        shutil.copyfile(fixtures / f"rest-generic-late-{shape}.xr", consumer)
+        binary = case / ("rest.exe" if os.name == "nt" else "rest")
+        vm = invoke(case, "vm", [args.binary, "run", consumer])
+        build_public_json_document(args, case, consumer, binary)
+        native = invoke(case, "native", [binary])
+        require(vm == native and vm[:2] == (1, b"") and
+                vm[2].splitlines()[0] == b"[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange",
+                (vm, native, case))
 
 
 def run_cold_json_derived_class(args, work):
@@ -1565,6 +1591,7 @@ def main():
         "json_class_forwarder": run_json_class_forwarder,
         "json_lexical_reader_authority": run_json_lexical_reader_authority,
         "json_named_struct_array": run_json_named_struct_array,
+        "json_generic_rest": run_json_generic_rest,
         "json_public": run_json_warm_controls,
         "json_public_parse": run_json_warm_parse_controls,
         "json_public_records": run_json_warm_record_controls,
