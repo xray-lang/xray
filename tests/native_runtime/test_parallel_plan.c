@@ -11,6 +11,7 @@
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_array_backing.h"
+#include "xray_native_place.h"
 #include "xray_native_values.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,8 +64,7 @@ static void plan_forbidden(uintptr_t environment, int64_t state, int64_t index) 
     CHECK(false);
 }
 
-static void plan_index(uintptr_t environment, int64_t state, int64_t index) {
-    PlanProbe *probe = (PlanProbe *)environment;
+static void plan_visit(PlanProbe *probe, int64_t state, int64_t index) {
     CHECK(index >= 5 && index < 517);
     CHECK(state == (index < 261 ? 101 : 202));
     atomic_fetch_add_explicit(&probe->visits, 1, memory_order_relaxed);
@@ -83,6 +83,11 @@ static void plan_index(uintptr_t environment, int64_t state, int64_t index) {
             xr_thread_yield();
         }
     }
+}
+
+static void plan_index(uintptr_t environment, int64_t state, int64_t index) {
+    PlanProbe *probe = (PlanProbe *)environment;
+    plan_visit(probe, state, index);
     if (index != 5) return;
     CHECK(xrt_native_parallel_plan_i64(&probe->lifecycle, 1, 3, 0, 200, 0, plan_forbidden, 0, 1) == 2);
     if (probe->close) {
@@ -198,6 +203,84 @@ static void check_plan_reduce(PlanProbe *plan) {
     }
 }
 
+typedef struct PlanMapIntoProbe {
+    PlanProbe *plan;
+    XrtManagedFrame *frame;
+    int64_t count, bias;
+} PlanMapIntoProbe;
+
+static int64_t plan_map_into_item(uintptr_t environment, int64_t state, int64_t index) {
+    const PlanMapIntoProbe *probe = (const PlanMapIntoProbe *)environment;
+    plan_visit(probe->plan, state, index);
+    if (probe->plan->fail && index == 5) xrt_arithmetic_panic(421, 1);
+    return state + index + probe->bias;
+}
+
+static void exercise_plan_map_into(void *context) {
+    PlanMapIntoProbe *probe = context;
+    atomic_store(&probe->plan->arrived, 0);
+    const XrtPlace binding = {.frame=probe->frame, .slot=1, .nulls=XRT_PLACE_NONNULL};
+    xrt_native_parallel_plan_map_into_i64(&binding, probe->frame, 5, &probe->plan->lifecycle,
+        1, 3, 5, probe->count, 0, plan_map_into_item, (uintptr_t)probe, 1);
+}
+
+static void check_plan_map_contents(const XrtArrayBacking *array, int64_t bias) {
+    CHECK(array->length == 512);
+    for (size_t position = 0; position < array->length; ++position) {
+        int64_t item;
+        memcpy(&item, array->elements + position * sizeof(item), sizeof(item));
+        CHECK(item == (position < 256 ? 101 : 202) + 5 + (int64_t)position + bias);
+    }
+}
+
+static void check_plan_map_into_failure(PlanMapIntoProbe *probe) {
+    probe->plan->fail = true;
+    XrtExecutionFailure failure = {0};
+    CHECK(!xrt_execution_task_guard(exercise_plan_map_into, probe, &failure));
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421);
+    CHECK(atomic_load(&probe->plan->arrived) == 2 && plan_lifecycle(probe->plan) == 0);
+    XrtManagedHeader *scratch = NULL;
+    CHECK(xrt_managed_slot_borrow(probe->frame, 5, &scratch) == XRT_MANAGED_OK && !scratch);
+    xrt_execution_failure_drop(&failure);
+    probe->plan->fail = false;
+}
+
+static void check_plan_map_into(PlanProbe *plan, XrtManagedFrame *frame,
+    const XrtBackingTypes *types, XrtBillingOwner *billing) {
+    const int64_t initial[] = {77, -41};
+    CHECK(xrt_array_backing_i64_create(frame, 1, types, initial, 2, 514) == XRT_MANAGED_OK);
+    XrtArrayBacking *original = (XrtArrayBacking *)plan_test_owner(frame, 1);
+    PlanMapIntoProbe probe = {.plan=plan, .frame=frame, .count=512};
+    check_plan_map_into_failure(&probe);
+    CHECK(plan_test_owner(frame, 1) == &original->managed && original->length == 2 &&
+        !memcmp(original->elements, initial, sizeof(initial)));
+
+    const size_t allocations = xrt_billing_owner_stats(billing).allocations;
+    xrt_billing_owner_fail_after(billing, 0);
+    exercise_plan_map_into(&probe);
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    CHECK(xrt_billing_owner_stats(billing).allocations == allocations);
+    CHECK(plan_test_owner(frame, 1) == &original->managed && original->capacity == 514);
+    CHECK(atomic_load(&plan->arrived) == 2);
+    check_plan_map_contents(original, 0);
+
+    CHECK(xrt_backing_slot_copy(frame, 6, &original->managed) == XRT_MANAGED_OK);
+    probe.bias = 4000;
+    check_plan_map_into_failure(&probe);
+    CHECK(plan_test_owner(frame, 1) == &original->managed);
+    check_plan_map_contents(original, 0);
+    exercise_plan_map_into(&probe);
+    const XrtArrayBacking *replacement = (const XrtArrayBacking *)plan_test_owner(frame, 1);
+    CHECK(replacement != original && plan_test_owner(frame, 6) == &original->managed);
+    check_plan_map_contents(original, 0);
+    check_plan_map_contents(replacement, 4000);
+
+    probe.count = 0;
+    exercise_plan_map_into(&probe);
+    CHECK((const XrtArrayBacking *)plan_test_owner(frame, 1) == replacement &&
+        !replacement->length && !atomic_load(&plan->arrived));
+}
+
 static void parallel_plan(void *context) {
     (void)context;
     XrtScheduler *scheduler = xrt_execution_tasks();
@@ -209,7 +292,7 @@ static void parallel_plan(void *context) {
 
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
-    CHECK(xrt_managed_frame_enter(root, 5, &frame) == XRT_MANAGED_OK);
+    CHECK(xrt_managed_frame_enter(root, 7, &frame) == XRT_MANAGED_OK);
     const XrtBackingTypes *types = NULL;
     XrtBillingOwner *billing = NULL;
     CHECK(xrt_native_values_prepare(xrt_value_root_current(1), &billing) == XRT_MANAGED_OK);
@@ -258,13 +341,9 @@ static void parallel_plan(void *context) {
     atomic_store(&probe.arrived, 0);
     exercise_plan_map(&mapped);
     const XrtArrayBacking *array = (const XrtArrayBacking *)plan_test_owner(frame, 4);
-    CHECK(array->length == 512);
-    for (size_t position = 0; position < array->length; ++position) {
-        int64_t item;
-        memcpy(&item, array->elements + position * sizeof(item), sizeof(item));
-        CHECK(item == (position < 256 ? 101 : 202) + 5 + (int64_t)position);
-    }
+    check_plan_map_contents(array, 0);
     CHECK(xrt_managed_slot_drop(frame, 4) == XRT_MANAGED_OK);
+    check_plan_map_into(&probe, frame, types, billing);
 
     for (unsigned run = 0; run < 4; ++run) {
         atomic_store(&probe.arrived, 0);
@@ -285,6 +364,10 @@ static void parallel_plan(void *context) {
         if (probe.close) CHECK(xrt_billing_owner_stats(billing).blocks + 1 == before.blocks);
     }
     CHECK(xrt_native_parallel_plan_i64(&probe.lifecycle, 1, 3, 0, 512, 0, plan_forbidden, 0, 1) == 1);
+    PlanMapIntoProbe closed = {.plan=&probe, .frame=frame};
+    XrtExecutionFailure closed_failure = {0};
+    CHECK(!xrt_execution_task_guard(exercise_plan_map_into, &closed, &closed_failure) && closed_failure.kind);
+    xrt_execution_failure_drop(&closed_failure);
     XrtNativeClassField states = probe.lifecycle;
     states.field = 1;
     xrt_native_class_array_field_copy(&states, frame, 4, 1);
