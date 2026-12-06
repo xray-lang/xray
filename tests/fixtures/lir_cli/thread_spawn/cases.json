@@ -1,0 +1,147 @@
+{
+  "alias_join": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
+  },
+  "array_join": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
+  },
+  "await_in_body": {
+    "source_error": ":8:11: error: sys.Thread.spawn body may suspend; a thread runs its body to the end without suspending"
+  },
+  "await_thread": {
+    "source_error": ":8:7: error: a Thread is waited for with join(), not await"
+  },
+  "bad_body": {
+    "source_error": ":3:28: error: a spawned body is a function value with no parameters or a direct call"
+  },
+  "basic": {
+    "exit": 0,
+    "stdout": "42\n81\n42\ntrue\nunit body\ntrue\n",
+    "stderr": ""
+  },
+  "cancel": {
+    "source_error": ":8:3: error: unknown Thread member"
+  },
+  "cleanup": {
+    "exit": 0,
+    "stdout": "body\n42\n",
+    "stderr": ""
+  },
+  "const_true_loop_join": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
+  },
+  "constructor": {
+    "source_error": ":1:11: error: a Thread has no constructor; start one with sys.Thread.spawn"
+  },
+  "destructure_join": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
+  },
+  "for_in_const_literal_join": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
+  },
+  "for_in_const_range_join": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
+  },
+  "for_in_literal_join": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
+  },
+  "for_loop_join": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
+  },
+  "from_task": {
+    "exit": 0,
+    "stdout": "10\n22\n",
+    "stderr": ""
+  },
+  "helper_join": {
+    "exit": 0,
+    "stdout": "helper joined 42\n42\n",
+    "stderr": ""
+  },
+  "inner_function": {
+    "exit": 0,
+    "stdout": "2\n",
+    "stderr": ""
+  },
+  "lambda_join": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
+  },
+  "loop_join": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
+  },
+  "many": {
+    "exit": 0,
+    "stdout": "149500\n",
+    "stderr": ""
+  },
+  "mutable_capture": {
+    "source_error": ":5:11: error: Cell captures cannot cross a Task boundary"
+  },
+  "nested_continue_join": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
+  },
+  "options": {
+    "source_error": ":8:22: error: sys.Thread.spawn takes one body: a function value with no parameters or a direct call"
+  },
+  "panic": {
+    "exit": 1,
+    "stdout": "spawned\n",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
+  },
+  "results": {
+    "exit": 0,
+    "stdout": "hello thread\n99\n1\n3\n",
+    "stderr": ""
+  },
+  "suspends": {
+    "source_error": ":9:7: error: sys.Thread.spawn body may suspend; a thread runs its body to the end without suspending"
+  },
+  "sync_in_body": {
+    "source_error": ":6:11: error: sys.Thread.spawn body may suspend; a thread runs its body to the end without suspending"
+  },
+  "task_local": {
+    "exit": 0,
+    "stdout": "19\n7\n",
+    "stderr": ""
+  },
+  "template_join": {
+    "exit": 0,
+    "stdout": "joined 42\n",
+    "stderr": ""
+  },
+  "ternary_join": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
+  },
+  "throws": {
+    "source_error": ":11:28: error: sys.Thread.spawn body cannot throw; handle its errors inside it"
+  },
+  "unsafe_join": {
+    "exit": 0,
+    "stdout": "42\n",
+    "stderr": ""
+  }
+}

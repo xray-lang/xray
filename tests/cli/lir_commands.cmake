@@ -697,6 +697,16 @@ add_test(NAME test_lir_cli_task_pinned
 set_tests_properties(test_lir_cli_task_pinned PROPERTIES TIMEOUT 180 COST 40 PROCESSORS 2
     LABELS "cli;lir;native;coroutine;concurrency")
 
+# OS threads: sys.Thread.spawn bodies run to their end on a thread of their
+# own; join blocks instead of suspending, even inside a defer.
+add_test(NAME test_lir_cli_thread_spawn
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/thread_spawn --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-thread-spawn)
+set_tests_properties(test_lir_cli_thread_spawn PROPERTIES TIMEOUT 240 COST 60 PROCESSORS 2
+    LABELS "cli;lir;native;coroutine;concurrency")
+
 # The thread identity fixture is a C function built on POSIX thread keys.
 if(NOT WIN32)
     add_test(NAME test_lir_cli_pinned_threads
@@ -705,6 +715,17 @@ if(NOT WIN32)
             "${CMAKE_C_COMPILER}")
     set_tests_properties(test_lir_cli_pinned_threads PROPERTIES TIMEOUT 180 COST 30 PROCESSORS 2
         LABELS "cli;lir;native;concurrency;packages")
+endif()
+
+# Sanitizers own the fault signals, so under them the overflow report is theirs.
+if(NOT ENABLE_ASAN AND NOT ENABLE_SANITIZERS AND NOT ENABLE_TSAN AND NOT ENABLE_MSAN)
+    add_test(NAME test_lir_cli_stack_overflow
+        COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_stack_overflow.py
+            --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+            --output ${PROJECT_BINARY_DIR}/lir-cli-stack-overflow
+            --compiler "${CMAKE_C_COMPILER}")
+    set_tests_properties(test_lir_cli_stack_overflow PROPERTIES TIMEOUT 300 COST 30 PROCESSORS 2
+        LABELS "cli;lir;native;vm;concurrency")
 endif()
 
 # SIGINT has no portable sender on Windows, whose console delivers Ctrl-C to

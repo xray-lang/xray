@@ -49,6 +49,9 @@ typedef struct TaskStart {
     bool background;
     /* Every step runs on one thread of its own. Spelled go(pinned). */
     bool pinned;
+    /* The body of a Thread: pinned, never background, never suspended, and
+     * started with no TaskLocal binding. Its completion wakes joiners. */
+    bool thread;
 } TaskStart;
 struct XrtTask {
     /* A promise changes it under the scheduler lock; a task's runner changes

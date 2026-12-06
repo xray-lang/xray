@@ -43,6 +43,12 @@
 #include "base/xwindows_utf8.h"
 #endif
 
+/* A deadline for one compiler or linker child. It only catches a toolchain
+ * that hangs: a large program, a sanitizer build or a loaded host may take
+ * minutes, and a deadline that a slow but healthy compile can reach turns
+ * load into a failed build. */
+#define NATIVE_TOOL_TIMEOUT_MS 600000u
+
 XR_FUNC int xr_cli_lir_publish(XrCompileResources *resources, const char *path,
     const void *bytes, size_t length, bool executable) {
     XtcXirPublication *publication = NULL;
@@ -191,7 +197,7 @@ static bool native_join(NativeCommand *command, const char *prefix, const char *
 static void native_command_init(NativeCommand *command, XrCompileResources *resources,
     const XtcHostToolchainView *host, const char *cwd) {
     *command = (NativeCommand){.resources = resources, .count = 1};
-    xtc_process_spec_init(&command->spec, host->compiler, 30000);
+    xtc_process_spec_init(&command->spec, host->compiler, NATIVE_TOOL_TIMEOUT_MS);
     command->spec.environment_source = XTC_PROCESS_ENV_EXPLICIT;
     command->spec.cwd = cwd;
     command->spec.output_limit = 1024 * 1024;
@@ -331,7 +337,8 @@ static bool native_link(NativeCommand *command, const XtcHostToolchainView *host
     command->spec.executable = host->linker;
     command->spec.argv[0] = host->linker;
     bool okay = native_arg(command, "/nologo") && native_arg(command, "/INCREMENTAL:NO") &&
-        native_arg(command, "/SUBSYSTEM:CONSOLE") && native_join(command, "/OUT:", output) &&
+        native_arg(command, "/SUBSYSTEM:CONSOLE") && native_arg(command, "/STACK:8388608") &&
+        native_join(command, "/OUT:", output) &&
         native_join(command, "/LIBPATH:", host->msvc.vc_library) &&
         native_join(command, "/LIBPATH:", host->msvc.ucrt_library) &&
         native_join(command, "/LIBPATH:", host->msvc.um_library) &&
@@ -339,7 +346,10 @@ static bool native_link(NativeCommand *command, const XtcHostToolchainView *host
 #else
     bool okay = native_arg(command, object) && native_arg(command, "-o") && native_arg(command, output);
 #if XR_OS_MACOS
-    if (okay) okay = native_arg(command, "-Wl,-dead_strip") && native_package_link_aliases(command, package_aliases);
+    /* The main thread gets the 8 MiB stack every thread that runs Xray code
+     * has; Linux takes it from the stack limit when the program starts. */
+    if (okay) okay = native_arg(command, "-Wl,-dead_strip") && native_arg(command, "-Wl,-stack_size,0x800000") &&
+        native_package_link_aliases(command, package_aliases);
 #else
     if (okay) okay = native_arg(command, "-Wl,--gc-sections");
 #endif
@@ -462,7 +472,7 @@ XR_FUNC int xr_cli_lir_native(XrCompileResources *resources, const XrCliNativeOp
     NativeInputs inputs = {0};
     XtcHostToolchain *toolchain = NULL;
     XtcHostDiagnostic diagnostic = {0};
-    XtcHostToolchainRequest request = {.compiler = options->compiler, .timeout_ms = 30000,
+    XtcHostToolchainRequest request = {.compiler = options->compiler, .timeout_ms = NATIVE_TOOL_TIMEOUT_MS,
         .output_limit = 1024 * 1024, .crt = XRT_NATIVE_CRT};
     uint32_t package_functions = xr_cli_lir_package_function_count(options->module);
     const XrNativeUnit *package_image = NULL;

@@ -373,6 +373,14 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             if (!rbc_task_state(s->state[v.b]) || (!v.c && !rbc_bits_destination(s,v.a))) return false;
             if (!v.c) s->state[v.a] = RBC_BITS;
             break;
+        case XR_RBC_THREAD_JOIN:
+            if (!rbc_task_state(s->state[v.b]) || (!v.c && !rbc_bits_destination(s,v.a))) return false;
+            if (!v.c) s->state[v.a] = RBC_BITS;
+            break;
+        case XR_RBC_THREAD_DONE:
+            if (!rbc_task_state(s->state[v.b]) || !rbc_bits_destination(s,v.a)) return false;
+            s->state[v.a] = RBC_BITS;
+            break;
         case XR_RBC_TASK_TIMEOUT_UNIT:
             if (!rbc_task_state(s->state[v.b]) || s->state[v.c] != RBC_BITS || !rbc_bits_destination(s,v.a)) return false;
             s->state[v.a] = RBC_BITS;

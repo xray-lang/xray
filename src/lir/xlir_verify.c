@@ -1164,6 +1164,12 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (!xr_lir_task_handle(task) || v->type != xr_lir_task_payload(task)) goto invalid;
         return XR_LIR_OK;
     }
+    if (v->op == XR_LIR_THREAD_JOIN || v->op == XR_LIR_THREAD_DONE) {
+        XrLirType task = f->values[v->operands[0] - 1].type;
+        XrLirType result = v->op == XR_LIR_THREAD_DONE ? XR_LIR_I1 : xr_lir_task_payload(task);
+        if (!xr_lir_task_handle(task) || v->type != result || v->bits || v->edge_count) goto invalid;
+        return XR_LIR_OK;
+    }
     if (v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || v->op == XR_LIR_TASK_AWAIT_RAISE) {
         XrLirType task = f->values[v->operands[0] - 1].type;
         XrLirType result = v->op == XR_LIR_TASK_AWAIT_RAISE ? XR_LIR_UNIT : XR_LIR_I1;
@@ -1225,10 +1231,15 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         uint32_t prefix = v->op == XR_LIR_SCOPED_GO;
         if (v->operand_count < prefix || (prefix && f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP)) goto invalid;
         if (!v->callee || v->callee > m->function_count || !xr_lir_task_handle(v->type) ||
-            (v->bits & ~(uint64_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN | XR_LIR_GO_BACKGROUND | XR_LIR_GO_PINNED))) goto invalid;
+            (v->bits & ~(uint64_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN | XR_LIR_GO_BACKGROUND | XR_LIR_GO_PINNED |
+                XR_LIR_GO_THREAD))) goto invalid;
         /* A scope waits for its members, so none is ever background. */
         if (prefix && (v->bits & XR_LIR_GO_BACKGROUND)) goto invalid;
         if ((v->bits & XR_LIR_GO_MAIN) && (v->bits & XR_LIR_GO_PINNED)) goto invalid;
+        /* A thread is a pinned spawn of a body that never suspends, outside
+         * every scope, and the end of the program waits for it. */
+        if ((v->bits & XR_LIR_GO_THREAD) &&
+            (prefix || (v->bits & ~(uint64_t)XR_LIR_GO_THREAD) != XR_LIR_GO_PINNED)) goto invalid;
         const XrLirFunctionData *worker = &m->functions[v->callee - 1];
         if (worker->generator) goto invalid;
         uint32_t arguments = xr_lir_worker_arguments(worker->parameter_count, worker->parameter_types);
@@ -1971,6 +1982,7 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                      * observe the handle, pass it on or copy it into an
                      * Array that owns its elements, but never retires it. */
                     if (v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_AWAIT_DISCARD_GUARD &&
+                        v->op != XR_LIR_THREAD_JOIN && v->op != XR_LIR_THREAD_DONE &&
                         !xr_lir_task_timeout(v->op) && v->op != XR_LIR_TASK_WAIT_RESULT && v->op != XR_LIR_TASK_POLL &&
                         v->op != XR_LIR_TASK_CANCEL && v->op != XR_LIR_CALL && v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO &&
                         array_op != XR_LIR_ARRAY_OP_NEW && array_op != XR_LIR_ARRAY_OP_PUSH &&
@@ -1991,6 +2003,7 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                     error = "typed task requires its verified error receiver";
                 if (!(live[bit / 8] & mask) || (v->op != XR_LIR_TASK_AWAIT &&
                     v->op != XR_LIR_TASK_AWAIT_DISCARD_GUARD && !xr_lir_task_timeout(v->op) &&
+                    v->op != XR_LIR_THREAD_JOIN && v->op != XR_LIR_THREAD_DONE &&
                     v->op != XR_LIR_TASK_WAIT_RESULT && v->op != XR_LIR_TASK_POLL && v->op != XR_LIR_TASK_CANCEL && !release &&
                     array_op != XR_LIR_ARRAY_OP_NEW && array_op != XR_LIR_ARRAY_OP_PUSH &&
                     v->op != XR_LIR_CALL && !(v->op == XR_LIR_GO || (v->op == XR_LIR_SCOPED_GO && a)) &&
@@ -2133,6 +2146,8 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
             XrLirType type = f->parameter_types[p];
             if (type==XR_LIR_STATE && p+1==f->parameter_count) continue;
             if (type == XR_LIR_ITERATOR_I64 && lir_iterator_closer(m, function)) continue;
+            /* A borrowed handle its owner's scope keeps alive, for a join. */
+            if (xr_lir_task_handle(type)) continue;
             if (type != XR_LIR_I64 && type != XR_LIR_I1 && type != XR_LIR_I64_REF) return false;
         }
     } else if (f->cleanup_registration) return false;

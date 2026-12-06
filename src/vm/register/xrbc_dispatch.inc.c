@@ -586,6 +586,29 @@ XR_RBC_CASE(TASK_AWAIT) {
     if (!XR_RBC_C()) memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));
     XR_RBC_NEXT();
 }
+/* A Thread is joined without suspending: the runtime lends this worker's
+ * place to another thread while the caller blocks. The handle keeps the
+ * result's owner and the receiver takes a copy. */
+XR_RBC_CASE(THREAD_JOIN) {
+    XrtTaskResult value = xrt_native_thread_join(xr_rbc_task(XR_RBC_REG(XR_RBC_B())), XR_RBC_SOURCE());
+    if (XR_RBC_C() == XR_RBC_AWAIT_MANAGED) {
+        XrtTaskResultKind expected = function->register_kinds[XR_RBC_B()] == XR_RBC_TASK_STRING ? XRT_TASK_STRING : XRT_TASK_ARRAY_I64;
+        RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
+        if (!activation || activation->depth != stack->depth || activation->awaited_owner ||
+            value.kind != expected || !value.managed) return XR_RBC_INVALID;
+        if (!xrt_managed_retain(value.managed)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, XR_RBC_SOURCE());
+        activation->awaited_owner = value.managed;
+        activation->awaited_array = value.kind == XRT_TASK_ARRAY_I64;
+        XR_RBC_NEXT();
+    }
+    if (value.kind != XRT_TASK_VALUE) return XR_RBC_INVALID;
+    if (!XR_RBC_C()) memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(THREAD_DONE) {
+    XR_RBC_REG(XR_RBC_A()) = xrt_native_thread_done(xr_rbc_task(XR_RBC_REG(XR_RBC_B())), XR_RBC_SOURCE());
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(TASK_TIMEOUT_UNIT) {
     uint32_t source = XR_RBC_SOURCE();
     XrtTaskResult result = {0};
@@ -748,7 +771,7 @@ XR_RBC_CASE(CALL) {
          stack->depth == stack->frame_capacity ||
          callee->cell_count > stack->cell_capacity - stack->cell_count ||
          callee->spill_count > stack->spill_capacity - stack->spill_count) &&
-        !xr_rbc_call_reserve(stack, base, callee)) return XR_RBC_OUT_OF_MEMORY;
+        !xr_rbc_call_reserve(module, stack, base, callee)) return XR_RBC_OUT_OF_MEMORY;
 #endif
     // Reserve may move every stack array. Rebind both cached pointers before
     // touching the new frame or its arguments, including on partial growth.

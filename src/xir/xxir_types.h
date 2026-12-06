@@ -113,6 +113,8 @@ XR_FUNC bool xr_xir_type_is_atomic(const XrXirTypes *types, XrXirType type);
 /* Iterator identity does not prove Sendable or grant execution authority. */
 XR_FUNC XrXirType xr_xir_iterator_element(const XrXirTypes *types, XrXirType type);
 XR_FUNC XrXirType xr_xir_task_element(const XrXirTypes *types, XrXirType type);
+/* A Thread<T> handle; xr_xir_task_element names its T. */
+XR_FUNC bool xr_xir_type_is_thread(const XrXirTypes *types, XrXirType type);
 /* Executable parameter families still require definition-site Sendable proof. */
 XR_FUNC bool xr_xir_task_parameter_supported(const XrXirTypes *types, XrXirType type);
 XR_FUNC XrXirType xr_xir_atomic_element(const XrXirTypes *types, XrXirType type);

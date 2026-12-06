@@ -30,9 +30,18 @@ typedef struct XrtSourceLocation {
     uint32_t line, column, end_line, end_column;
 } XrtSourceLocation;
 
+/* A generated function and its Xray name, for the stack overflow report. */
+typedef struct XrtFunctionName {
+    void (*function)(void);
+    const char *name;
+    size_t name_length;
+} XrtFunctionName;
+
 typedef struct XrtSourceMap {
     const XrtSourceLocation *locations;
     size_t count;
+    const XrtFunctionName *functions;
+    size_t function_count;
 } XrtSourceMap;
 typedef struct XrtStringBacking XrtStringBacking;
 /* Arguments have already been evaluated, including the message on success.

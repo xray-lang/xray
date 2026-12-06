@@ -54,6 +54,7 @@ static bool c_task_points(XrLirOp op) {
     return op == XR_LIR_TASK_LOCAL_LOOKUP || op == XR_LIR_TASK_LOCAL_PUSH || op == XR_LIR_TASK_LOCAL_POP ||
         op == XR_LIR_PANIC_INFO_CODE || op == XR_LIR_PANIC_INFO_MESSAGE || op == XR_LIR_TASK_ERROR_EXACT || op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
         c_channel_wait(op) || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED || op == XR_LIR_TASK_IS_MAIN ||
+        op == XR_LIR_THREAD_JOIN || op == XR_LIR_THREAD_DONE ||
         op == XR_LIR_CHANNEL_SEND_RAISE || op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || op == XR_LIR_TASK_RAISE_CANCEL ||
         op == XR_LIR_TASK_RELEASE || op == XR_LIR_TASK_UNWIND_RELEASE ||
         op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || op == XR_LIR_TASK_AWAIT_RAISE || xr_lir_task_timeout(op) ||
@@ -580,21 +581,28 @@ static void c_task_dispatch(LirC *c) {
     c_text(c, "    }\n");
 }
 
+/* The function a task of this body starts from: its arguments arrive mixed,
+ * as one owned value, or as scalars, and a scalar start may suspend. */
+static const char *c_task_worker_prefix(const LirC *c, const XrLirFunctionView *view, bool may_suspend) {
+    uint32_t count = xr_lir_worker_arguments(view->parameter_count, view->parameter_types);
+    if (xr_lir_task_mixed_parameters(c->request->module, count, view->parameter_types)) return "xrl_mixed_start";
+    if (count == 1 && (view->parameter_types[0] == XR_LIR_ARRAY || xr_lir_channel_endpoint(view->parameter_types[0])))
+        return "xrl_owned_start";
+    return may_suspend ? "xrl_start" : "xrl_worker";
+}
+
 static void c_task_worker(LirC *c, bool may_suspend) {
     uint32_t count = xr_lir_worker_arguments(c->view.parameter_count, c->view.parameter_types);
     bool has_state = count != c->view.parameter_count;
-    bool mixed = xr_lir_task_mixed_parameters(c->request->module, count, c->view.parameter_types);
-    bool owned = count == 1 && (c->view.parameter_types[0] == XR_LIR_ARRAY ||
-        xr_lir_channel_endpoint(c->view.parameter_types[0]));
-    if (mixed) {
-        c_format(c, "static XrtTaskStep xrl_mixed_start%" PRIu32 "(void *context) {\n"
-            "    const XrtTaskArgument *args = context;\n", c->function.id);
-    } else if (owned) {
-        c_format(c, "static XrtTaskStep xrl_owned_start%" PRIu32 "(void *context) {\n", c->function.id);
+    const char *prefix = c_task_worker_prefix(c, &c->view, may_suspend);
+    bool mixed = strcmp(prefix, "xrl_mixed_start") == 0;
+    bool owned = strcmp(prefix, "xrl_owned_start") == 0;
+    if (mixed || owned) {
+        c_format(c, "static XrtTaskStep %s%" PRIu32 "(void *context) {\n%s", prefix, c->function.id,
+            mixed ? "    const XrtTaskArgument *args = context;\n" : "");
     } else {
         c_format(c, "static %s %s%" PRIu32 "(const int64_t *args, uint32_t count) {\n"
-            "    (void)args; (void)count;\n", may_suspend ? "XrtTaskStep" : "XrtTaskResult",
-            may_suspend ? "xrl_start" : "xrl_worker", c->function.id);
+            "    (void)args; (void)count;\n", may_suspend ? "XrtTaskStep" : "XrtTaskResult", prefix, c->function.id);
     }
     if (c_task_step(c, c->function.id)) {
         c_format(c, "    return xrl_f%" PRIu32 "(NULL, (XrtTaskResult){0}%s%s);\n}\n", c->function.id,
@@ -1517,7 +1525,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         /* The scheduler reads a background or pinned spawn's marks from its
          * source. */
         bool pinned = (v->bits & XR_LIR_GO_PINNED) != 0;
-        const char *mark = (v->bits & XR_LIR_GO_BACKGROUND) ?
+        const char *mark = (v->bits & XR_LIR_GO_THREAD) ? " | XRT_TASK_SITE_PINNED | XRT_TASK_SITE_THREAD" :
+            (v->bits & XR_LIR_GO_BACKGROUND) ?
             (pinned ? " | XRT_TASK_SITE_BACKGROUND | XRT_TASK_SITE_PINNED" : " | XRT_TASK_SITE_BACKGROUND") :
             pinned ? " | XRT_TASK_SITE_PINNED" : "";
         const XrLirFunctionData *worker = &c->request->module->functions[v->callee - 1];
@@ -1633,6 +1642,30 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_PANIC_INFO_CODE) {
         c_format(c, "    v%" PRIu32 " = xrt_native_panic_info_code(", v->result); c_value(c, arg);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", site);
+        return;
+    }
+    if (v->op == XR_LIR_THREAD_DONE) {
+        c_format(c, "    v%" PRIu32 " = xrt_native_thread_done(%s, UINT32_C(%" PRIu32 "));\n",
+            v->result, c_task_name(c, arg).text, site);
+        return;
+    }
+    if (v->op == XR_LIR_THREAD_JOIN) {
+        /* The handle keeps the result's owner; the receiver takes a copy. */
+        const char *owner_kind = c_task_owner_kind(v->type);
+        if (owner_kind) {
+            c->array_frame_block = 0;
+            c_values_ensure(c, site);
+        }
+        c_format(c, "    { XrtTaskResult joined = xrt_native_thread_join(%s, UINT32_C(%" PRIu32 "));\n",
+            c_task_name(c, arg).text, site);
+        if (owner_kind)
+            c_format(c, "      xrt_native_task_copy_managed(joined, %s, xrl_frame, %zu, %u);\n", owner_kind,
+                c->homes->values[v->result].first_owner, site);
+        else if (v->result && v->type != XR_LIR_UNIT)
+            c_format(c, "      v%" PRIu32 " = joined.value;\n", v->result);
+        else
+            c_text(c, "      (void)joined;\n");
+        c_text(c, "    }\n");
         return;
     }
     if (v->op == XR_LIR_TASK_POLL) {

@@ -1,0 +1,9 @@
+// There are no thread options: every thread gets the same stack.
+import sys
+
+fn one() -> i64 {
+    return 1
+}
+
+const t = sys.Thread.spawn(one, one())
+print(t.join())

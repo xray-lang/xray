@@ -205,10 +205,11 @@ struct XrtSchedCore {
     xr_lock_t lock;
     _Atomic(uint64_t) owner;
     /* Parked spare threads wait on spare, threads that want a processor
-     * back on returning, the monitor on monitor and the exhaustion report
-     * on report, each under events, a leaf mutex its signallers also take. */
+     * back on returning, the monitor on monitor, the exhaustion report on
+     * report and the joiners of a Thread on joined, each under events, a
+     * leaf mutex its signallers also take. */
     xr_mutex_t events;
-    xr_cond_t spare, returning, monitor, report;
+    xr_cond_t spare, returning, monitor, report, joined;
     xr_thread_t monitor_thread;
     uint64_t monitor_sleep_ns;
     /* proc_count base processors, then as many overflow ones while there

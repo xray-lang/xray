@@ -241,7 +241,8 @@ static bool lower_cleanup_admit(Lower *c, const XrXirFunction *f, const XrXirIns
     for (uint32_t p = 0; p < target->parameter_count; ++p) {
         const XrXirType type = target->parameters[p];
         bool binding = lower_cleanup_cell(c, type);
-        if (!binding && !lower_cleanup_scalar(type))
+        /* A defer may join a Thread: the body borrows the handle its scope owns. */
+        if (!binding && !lower_cleanup_scalar(type) && !xr_xir_type_is_thread(c->source->types, type))
             return lower_unsupported(c, "cleanup capture is not a scalar or live scalar binding");
         c->scalar_bindings |= binding;
     }

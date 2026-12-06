@@ -1,0 +1,7 @@
+// Recursion that never ends is a fatal stack overflow, not a crash.
+fn down(n: i64) -> i64 {
+    if (n < 0) { return 0 }
+    return (down(n + 1) + n) % 1000003
+}
+
+print(down(0))

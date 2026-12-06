@@ -16,6 +16,8 @@
 
 #include "../base/xdefs.h"
 #include "../shared/xr_math_host_ops.h"
+#include <stdbool.h>
+#include <string.h>
 
 typedef struct XrLirModule XrLirModule;
 typedef enum XrLirStatus {
@@ -163,8 +165,18 @@ static inline bool xr_lir_identity_free_cell(XrLirType cell, XrLirType element) 
 /* GO publishes independent Checked suspension, affinity and lifetime facts
  * in bits. XR_LIR_GO_BACKGROUND marks an unscoped spawn that the program's
  * end cancels instead of waiting for. XR_LIR_GO_PINNED runs the task on a
- * thread of its own for its whole life; it excludes XR_LIR_GO_MAIN. */
-enum { XR_LIR_GO_SYNC = 0, XR_LIR_GO_MAY_SUSPEND = 1, XR_LIR_GO_MAIN = 2, XR_LIR_GO_BACKGROUND = 4, XR_LIR_GO_PINNED = 8 };
+ * thread of its own for its whole life; it excludes XR_LIR_GO_MAIN.
+ * XR_LIR_GO_THREAD makes the result a Thread handle: the spawn is pinned,
+ * never suspends, never runs in the background and reads TaskLocal defaults.
+ * Only THREAD_JOIN and THREAD_DONE read such a handle. */
+enum {
+    XR_LIR_GO_SYNC = 0,
+    XR_LIR_GO_MAY_SUSPEND = 1,
+    XR_LIR_GO_MAIN = 2,
+    XR_LIR_GO_BACKGROUND = 4,
+    XR_LIR_GO_PINNED = 8,
+    XR_LIR_GO_THREAD = 16
+};
 enum { XR_LIR_SCOPE_CHECKED = 1 };
 /* TASK_AWAIT_RAISE on a borrowed task parameter leaves the handle with its owner. */
 enum { XR_LIR_AWAIT_BORROWED = 1 };
@@ -297,6 +309,27 @@ typedef struct XrLirFunctionView {
      * pull resumes it until its next GENERATOR_YIELD or its return. */
     XrLirType generator;
 } XrLirFunctionView;
+/* The Xray name of a function: its symbol without the identity prefix that
+ * lowering adds and without the suffix of a consuming twin. A name the
+ * compiler made starts with '$'; the slice then leaves the '$' out and
+ * internal is set, for the caller to mark it as such. */
+static inline void xr_lir_function_display_name(const XrLirFunctionView *f, const char **name, size_t *length,
+    bool *internal) {
+    const char *text = f->name;
+    size_t size = text ? f->name_length : 0, at = 0;
+    if (size > 1 && text[0] == 'f') {
+        at = 1;
+        while (at < size && text[at] >= '0' && text[at] <= '9') ++at;
+        at = at > 1 && at < size && text[at] == '_' ? at + 1 : 0;
+    }
+    static const char consume[] = "$consume";
+    size_t suffix = sizeof(consume) - 1;
+    if (size - at > suffix && !memcmp(text + size - suffix, consume, suffix)) size -= suffix;
+    *internal = at < size && text[at] == '$';
+    if (*internal) ++at;
+    *name = text ? text + at : NULL;
+    *length = size - at;
+}
 static inline bool xr_lir_function_consumes(const XrLirFunctionView *f, uint32_t parameter) {
     for (uint32_t i = 0; i < f->consumed_parameter_count; ++i)
         if (f->consumed_parameters[i] == parameter) return true;

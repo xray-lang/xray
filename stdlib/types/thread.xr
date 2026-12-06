@@ -1,14 +1,9 @@
-// sys.Thread.spawn is compiler-defined, not a native constructor surface.
-//
-// Task 147 selected the language/IR construct form:
-//     sys.Thread.spawn(fn() -> T { ... }) -> Thread<T>
-//
-// The handle itself is a native runtime type so join/detach/property dispatch
-// use the normal native-type tables. Do not add a constructor or static call
-// here; doing so would reintroduce the old Thread<T>(body) surface and bypass
-// the go-like capture/move checks enforced by sys.Thread.spawn.
-class Thread<T> {
+// The handle of an OS thread. sys.Thread.spawn(body) is a construct of the
+// compiler, like go: the body may not suspend, and it captures only what a
+// task could. There is no constructor and no static member. join waits
+// without suspending and returns the body's result, or raises its panic; it
+// may be called again. The end of the program waits for every thread.
+class Thread<T: Sendable> {
     done: bool
     join() -> T
-    detach()
 }

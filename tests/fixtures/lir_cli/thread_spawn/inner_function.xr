@@ -1,0 +1,14 @@
+// A body may call a function value it builds, once that value cannot suspend.
+import sys
+
+fn run() {
+    const t = sys.Thread.spawn(fn() -> i64 {
+        const f = fn() -> i64 {
+            return 1
+        }
+        return f() + 1
+    })
+    print(t.join())
+}
+
+run()

@@ -447,6 +447,16 @@ static const XrNativeTypeDeclaration xr_native_task = {
     "stdlib/types/coroutine.xr", "xray-native:prelude/Task", {{40, 129, 236, 64, 188, 191, 183, 164, 121, 148, 75, 215, 82, 108, 72, 48, 222, 144, 236, 143, 49, 2, 198, 240, 107, 185, 65, 134, 217, 18, 251, 217}},
     9, 7, xr_native_task_members, 10
 };
+static const XrNativeMemberDeclaration xr_native_thread_members[] = {
+    {1, "done", ": bool", "bool", 7, 5, XR_NATIVE_RECEIVER_READ, false, false, true, true, XR_NATIVE_OPERATION_THREAD_DONE, XR_NATIVE_ALLOCATION_NO_HEAP, "Never", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_BOOL},
+    {2, "join", "() -> T", "T", 8, 5, XR_NATIVE_RECEIVER_READ, false, true, true, true, XR_NATIVE_OPERATION_THREAD_JOIN, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_ELEMENT},
+};
+static const char *const xr_native_thread_type_parameters[] = {"T"};
+static const XrNativeTypeDeclaration xr_native_thread = {
+    27, XR_NATIVE_DECLARATION_IDENTITY, "Thread", xr_native_thread_type_parameters, 1,
+    "stdlib/types/thread.xr", "xray-native:prelude/Thread", {{108, 184, 24, 244, 94, 52, 137, 59, 81, 207, 18, 87, 17, 40, 242, 201, 210, 167, 107, 111, 211, 59, 222, 244, 138, 239, 254, 170, 23, 107, 110, 189}},
+    6, 7, xr_native_thread_members, 2
+};
 static const char *const xr_native_channel_type_parameters[] = {"T"};
 static const XrNativeTypeDeclaration xr_native_channel = {
     6, XR_NATIVE_DECLARATION_IDENTITY, "Channel", xr_native_channel_type_parameters, 1,

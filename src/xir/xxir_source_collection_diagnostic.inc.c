@@ -43,11 +43,12 @@ static bool source_collection_type_text(SourceContext *ctx,XrValueFormatSink sin
     }
     const char *name=node.kind==XR_XIR_TYPE_ARRAY?"Array":node.kind==XR_XIR_TYPE_MAP?"Map":node.kind==XR_XIR_TYPE_SET?"Set":
         node.kind==XR_XIR_TYPE_SLICE?"Slice":node.kind==XR_XIR_TYPE_MUT_SLICE?"MutSlice":node.kind==XR_XIR_TYPE_ATOMIC?"Atomic":
-        node.kind==XR_XIR_TYPE_TASK?"Task":node.kind==XR_XIR_TYPE_ITERATOR?"Iterator":node.kind==XR_XIR_TYPE_SENDER?"Sender":node.kind==XR_XIR_TYPE_RECEIVER?"Receiver":
+        node.kind==XR_XIR_TYPE_TASK?((node.flags&XR_XIR_TASK_THREAD)?"Thread":"Task"):node.kind==XR_XIR_TYPE_ITERATOR?"Iterator":node.kind==XR_XIR_TYPE_SENDER?"Sender":node.kind==XR_XIR_TYPE_RECEIVER?"Receiver":
         node.kind==XR_XIR_TYPE_PTR?"Ptr":node.kind==XR_XIR_TYPE_MUT_PTR?"MutPtr":node.kind==XR_XIR_TYPE_CELL?"Cell":NULL;
     if(!name || !xr_value_format_text(sink,name) || !xr_value_format_text(sink,"<") ||
         !source_collection_type_text(ctx,sink,node.element,depth+1))return false;
-    if(node.kind==XR_XIR_TYPE_MAP || node.kind==XR_XIR_TYPE_TASK || node.kind==XR_XIR_TYPE_ITERATOR)
+    if(node.kind==XR_XIR_TYPE_MAP || (node.kind==XR_XIR_TYPE_TASK && !(node.flags&XR_XIR_TASK_THREAD)) ||
+        node.kind==XR_XIR_TYPE_ITERATOR)
         if(!xr_value_format_text(sink,", ") || !source_collection_type_text(ctx,sink,node.result,depth+1))return false;
     return xr_value_format_text(sink,">")!=0;
 }

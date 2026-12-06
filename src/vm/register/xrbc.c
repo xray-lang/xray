@@ -24,6 +24,7 @@
 #include "base/xmalloc.h"
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_task.h"
+#include "runtime/native/xnative_stack.h"
 #include "xray_native_channel.h"
 #include "xray_native_iterator.h"
 #include "runtime/native/xnative_channel.h"
@@ -553,6 +554,20 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         } else if (function->register_kinds[b] != XR_RBC_TASK_I64 || c ||
             (function->register_kinds[a] != XR_RBC_BITS && function->register_kinds[a] != XR_RBC_CALL_WINDOW)) return false;
         break;
+    case XR_RBC_THREAD_JOIN:
+        /* As TASK_AWAIT, but the caller blocks instead of suspending. */
+        if (a >= registers || b >= registers || !function->register_kinds) return false;
+        if (function->register_kinds[b] == XR_RBC_TASK_UNIT) {
+            if (a || c != XR_RBC_AWAIT_UNIT) return false;
+        } else if (function->register_kinds[b] == XR_RBC_TASK_STRING || function->register_kinds[b] == XR_RBC_TASK_ARRAY_I64) {
+            if (a || c != XR_RBC_AWAIT_MANAGED || !xr_rbc_module_code_owner(module)) return false;
+        } else if (function->register_kinds[b] != XR_RBC_TASK_I64 || c ||
+            (function->register_kinds[a] != XR_RBC_BITS && function->register_kinds[a] != XR_RBC_CALL_WINDOW)) return false;
+        break;
+    case XR_RBC_THREAD_DONE:
+        if (a >= registers || b >= registers || c || !function->register_kinds ||
+            rbc_register_kind(function, a) != XR_RBC_BITS || !xr_rbc_task_kind(rbc_register_kind(function, b))) return false;
+        break;
     case XR_RBC_TASK_TIMEOUT_UNIT:
         return xr_rbc_module_code_owner(module) && !function->cleanup_only && a < registers && b < registers && c < registers &&
             rbc_register_kind(function,a) == XR_RBC_BITS && rbc_register_kind(function,b) == XR_RBC_TASK_UNIT &&
@@ -723,11 +738,42 @@ static uint64_t xr_rbc_shift_right(uint64_t bits, uint64_t amount) {
     return result;
 }
 
-static bool xr_rbc_call_reserve(XrRbcStack *stack, size_t base, const XrRbcFunction *callee) {
+/* The VM's call stack is its register file and frames, which grow on the
+ * heap. Past this multiple of a native thread's stack a call ends the
+ * program as a stack overflow does natively; depths differ between the two. */
+#define XR_RBC_STACK_SCALE 32u
+
+static void rbc_stack_frame(XrtStackReport *report, const XrRbcFunction *function) {
+    static const char unnamed[] = "<unnamed>";
+    if (function->name) xrt_stack_report_frame(report, function->name, function->name_length);
+    else xrt_stack_report_frame(report, unnamed, sizeof(unnamed) - 1);
+}
+
+static XR_NORET void rbc_stack_overflow(const XrRbcModule *module, const XrRbcStack *stack,
+    const XrRbcFunction *callee) {
+    XrtStackReport report;
+    xrt_stack_report_begin(&report);
+    rbc_stack_frame(&report, callee);
+    for (size_t depth = stack->depth; depth; --depth)
+        rbc_stack_frame(&report, &module->functions[stack->frames[depth - 1].function]);
+    xrt_stack_report_end(&report);
+}
+
+static bool rbc_stack_fits(size_t slots, size_t frames) {
+    size_t thread = xrt_stack_thread_bytes();
+    size_t limit = thread > SIZE_MAX / XR_RBC_STACK_SCALE ? SIZE_MAX : thread * XR_RBC_STACK_SCALE;
+    if (slots > limit / sizeof(XrRbcRegister)) return false;
+    return frames <= (limit - slots * sizeof(XrRbcRegister)) / sizeof(XrRbcFrame);
+}
+
+static bool xr_rbc_call_reserve(const XrRbcModule *module, XrRbcStack *stack, size_t base,
+    const XrRbcFunction *callee) {
     if (base > SIZE_MAX - callee->register_count ||
         stack->cell_count > SIZE_MAX - callee->cell_count ||
         stack->spill_count > SIZE_MAX - callee->spill_count || stack->depth == SIZE_MAX)
         return false;
+    if (!rbc_stack_fits(base + callee->register_count, stack->depth + 1))
+        rbc_stack_overflow(module, stack, callee);
     return xr_rbc_reserve(stack, base + callee->register_count, stack->depth + 1,
         stack->cell_count + callee->cell_count, stack->spill_count + callee->spill_count);
 }
@@ -1034,7 +1080,7 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     XrtValueKind result_kind = rbc_image_value_kind(image, result_type);
     if (function->result_kind == XR_RBC_SLICE_I64 || function->result_kind == XR_RBC_BOXED ||
         rbc_callable_home_type(image, result_type) || result_kind==XRT_VALUE_CLASS ||
-        (!owned && function->capture_count) || function->state_capture ||
+        (!owned && !request->task_arguments && function->capture_count) || function->state_capture ||
         function->aggregate_parameter_count || (inject_state && !function->parameter_count) ||
         (inline_result && (function->aggregate_result_type || function->result_kind != XR_RBC_BITS ||
             !xr_rbc_module_code_owner(module))) ||
@@ -1652,7 +1698,8 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
     const char *name = callee->task_name_length ? callee->task_name : NULL;
     /* The scheduler reads a background or pinned spawn's marks from its source. */
     uint32_t site = source | ((access.window & XR_RBC_SPAWN_BACKGROUND) ? XRT_TASK_SITE_BACKGROUND : 0u) |
-        ((access.window & XR_RBC_SPAWN_PINNED) ? XRT_TASK_SITE_PINNED : 0u);
+        ((access.window & XR_RBC_SPAWN_PINNED) ? XRT_TASK_SITE_PINNED : 0u) |
+        ((access.window & XR_RBC_SPAWN_THREAD) ? XRT_TASK_SITE_THREAD : 0u);
     return (access.window & XR_RBC_SPAWN_MAIN) ? xrt_sched_spawn_main_owned(stack->scheduler, rbc_start_owned_worker,
         args, rbc_task_args_drop, access.index, site, name, callee->task_name_length, scope, empty) :
         xrt_sched_spawn_owned(stack->scheduler, rbc_start_owned_worker, args, rbc_task_args_drop,

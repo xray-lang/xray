@@ -927,6 +927,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_PANIC_INFO_CODE: case XR_LIR_PANIC_INFO_MESSAGE: case XR_LIR_TASK_ERROR_EXACT:
         case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_TASK_LOCAL_POP:
         case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_TASK_POLL: case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_CANCEL: case XR_LIR_TASK_CHECK_CANCELLED: case XR_LIR_TASK_BEGIN_CANCEL_UNWIND: case XR_LIR_TASK_RAISE_CANCEL: case XR_LIR_TASK_RELEASE: case XR_LIR_TASK_UNWIND_RELEASE: case XR_LIR_TASK_IS_MAIN:
+        case XR_LIR_THREAD_JOIN: case XR_LIR_THREAD_DONE:
             if (v->op == XR_LIR_TASK_CHECK_CANCELLED || v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND)
                 c->explicit_checkpoint = true;
             if (v->op == XR_LIR_CHANNEL_SELECT) {
@@ -1188,13 +1189,11 @@ static void c_locations(LirC *c) {
     }
     if (c->location_count)
         c_text(c, "};\n");
-    c_text(c, "const XrtSourceMap xrt_standalone_source_map = { ");
-    c_format(c, "%s, UINT32_C(%" PRIu32 ") };\n\n",
-        c->location_count ? "xrl_locations" : "NULL", c->location_count);
     (void) id;
     XR_DCHECK(c->status != XR_LIR_C_OK || id == c->location_count,
               "static source locations match admitted calls");
 }
+#include "xlir_c_source_map.inc.c"
 static const char *c_callable_step_body(const LirC *c) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     return c_small_callable_body(f) ? "XRL_STEP_BODY" : "static inline";
@@ -2633,6 +2632,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
                 c->view.parameter_count > 1 && c->view.parameter_types[c->view.parameter_count - 1] == XR_LIR_STATE ? ", NULL" : "");
     }
     c_callable_entries(c);
+    c_source_map(c);
     for (uint32_t n = 0; n < c->closure_count && c->status == XR_LIR_C_OK; ++n) {
         c->function = (XrLirFunction) {c->request->module, c->closure[n]};
         xr_lir_function_view(c->request->module, c->function, &c->view);

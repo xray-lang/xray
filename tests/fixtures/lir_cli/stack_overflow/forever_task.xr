@@ -1,0 +1,11 @@
+// A task's stack overflow ends the whole program the same way.
+fn down(n: i64) -> i64 {
+    if (n < 0) { return 0 }
+    return (down(n + 1) + n) % 1000003
+}
+
+fn run() -> i64 {
+    return down(0)
+}
+
+print(await go run())

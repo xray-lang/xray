@@ -57,6 +57,7 @@ DEFAULT_FIXTURES = (
     "task_handles",
     "task_pinned",
     "task_scope",
+    "thread_spawn",
     "time_sleep",
 )
 KINDS = ("CRASH", "RC", "CONTENT", "ORDER", "STDERR")

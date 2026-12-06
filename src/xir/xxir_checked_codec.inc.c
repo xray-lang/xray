@@ -553,6 +553,7 @@ static void checked_types(CheckedCursor *c, XrXirModule *m) {
         } else if (s.kind == XR_XIR_TYPE_MAP || s.kind == XR_XIR_TYPE_TASK || s.kind == XR_XIR_TYPE_ITERATOR) {
             s.element = (XrXirType)checked_u32(c, (uint32_t)s.element);
             s.result = (XrXirType)checked_u32(c, (uint32_t)s.result);
+            if (s.kind == XR_XIR_TYPE_TASK) s.flags = checked_u32(c, s.flags);
         } else if (s.kind == XR_XIR_TYPE_ARRAY || s.kind == XR_XIR_TYPE_SET || s.kind == XR_XIR_TYPE_CELL ||
                    s.kind == XR_XIR_TYPE_NULLABLE || s.kind == XR_XIR_TYPE_ATOMIC || s.kind == XR_XIR_TYPE_TASK ||
                    s.kind == XR_XIR_TYPE_SLICE || (s.kind == XR_XIR_TYPE_MUT_SLICE || s.kind == XR_XIR_TYPE_ITERATOR || xr_xir_type_kind_is_channel_endpoint(s.kind) || s.kind == XR_XIR_TYPE_PTR || s.kind == XR_XIR_TYPE_MUT_PTR)) {

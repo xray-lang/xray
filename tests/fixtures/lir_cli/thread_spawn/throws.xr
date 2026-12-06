@@ -1,0 +1,12 @@
+import sys
+
+enum Fault {
+    Bad
+}
+
+fn risky() throws(Fault) -> i64 {
+    throw Fault.Bad
+}
+
+const t = sys.Thread.spawn(risky())
+print(t.join())

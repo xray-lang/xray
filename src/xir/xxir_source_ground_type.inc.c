@@ -106,6 +106,8 @@ static bool source_ground_type(SourceContext *ctx,AstNode *node,uint32_t depth,S
         return true;
     }
     if (!member || member->type!=AST_MEMBER_ACCESS) return true;
+    /* A Thread's element is its body's result, known once the body lowers. */
+    if (call && source_thread_spawn_callee(ctx, member)) return true;
     if (call) {
         SourceName *json = source_json_callable(ctx, member);
         if (json) {

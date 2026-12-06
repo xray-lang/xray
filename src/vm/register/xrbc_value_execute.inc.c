@@ -1468,7 +1468,7 @@ static XrRbcStatus rbc_value_call(const XrRbcModule *module, XrRbcStack *stack,
     size_t window=indirect ? module->functions[frame->function].register_count : (size_t)access.window+1;
     if (frame->base>SIZE_MAX-window) return XR_RBC_OUT_OF_MEMORY;
     size_t base=frame->base+window;
-    if (!xr_rbc_call_reserve(stack,base,callee)) return XR_RBC_OUT_OF_MEMORY;
+    if (!xr_rbc_call_reserve(module,stack,base,callee)) return XR_RBC_OUT_OF_MEMORY;
     /* Reserve may move either bank. Snapshot every non-owner argument before
      * entry initialization or overlapping call-window writes touch a source. */
     size_t captured=0;
@@ -3505,7 +3505,7 @@ static XR_NOINLINE XrRbcStatus rbc_value_planned_call(const XrRbcModule *module,
     if ((base > stack->slot_capacity || callee->register_count > stack->slot_capacity - base ||
             stack->depth == stack->frame_capacity || callee->cell_count > stack->cell_capacity - stack->cell_count ||
             callee->spill_count > stack->spill_capacity - stack->spill_count) &&
-        !xr_rbc_call_reserve(stack, base, callee)) return XR_RBC_OUT_OF_MEMORY;
+        !xr_rbc_call_reserve(module, stack, base, callee)) return XR_RBC_OUT_OF_MEMORY;
     /* Read every scalar before the callee window, which may overlap them, is cleared. */
     const XrRbcRegister *from = stack->slots + stack->frames[parent].base;
     uint64_t bits[XR_RBC_CALL_PLAN_FORMALS];
@@ -3553,7 +3553,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_owner_call_resolved(const XrRbcModule *mod
     if ((base > stack->slot_capacity || callee->register_count > stack->slot_capacity - base ||
             stack->depth == stack->frame_capacity || callee->cell_count > stack->cell_capacity - stack->cell_count ||
             callee->spill_count > stack->spill_capacity - stack->spill_count) &&
-        !xr_rbc_call_reserve(stack, base, callee)) return XR_RBC_OUT_OF_MEMORY;
+        !xr_rbc_call_reserve(module, stack, base, callee)) return XR_RBC_OUT_OF_MEMORY;
     size_t scalars = 0;
     for (uint32_t p = 0; p < access.count; ++p) {
         if (!rbc_value_scalar_formal(receiving, p)) continue;

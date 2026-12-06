@@ -1,9 +1,0 @@
-import sys
-
-var t = sys.Thread.spawn(fn() -> i64 {
-    var f = fn() -> i64 {
-        return 1
-    }
-    return f()
-})
-print(t.join())

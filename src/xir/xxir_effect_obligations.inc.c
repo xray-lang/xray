@@ -259,6 +259,15 @@ static XrXirStatus declaration_effects_verify(XirEffectInput input,
                 else if (root.requires_pinned) reason = XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED;
             }
             if (status == XR_XIR_OK) status = xir_compile_worker_error_verify(remaining,module,(uint32_t)op->immediate);
+            /* A thread's body runs on its own OS thread to its end. */
+            if (status == XR_XIR_OK && xr_xir_type_is_thread(module->types, op->type)) {
+                XrXirEffectFacts body = xir_effects_declaration_read(remaining, facts, (uint32_t)op->immediate, NULL);
+                status = body.status;
+                if (status == XR_XIR_OK && body.control.suspend != XR_XIR_EFFECT_NONE) {
+                    status = XR_XIR_BAD_TYPE;
+                    reason = XR_XIR_DIAGNOSTIC_THREAD_SUSPEND;
+                }
+            }
             if (status != XR_XIR_OK) *diagnostic = (XrXirDiagnostic){status, f, UINT32_MAX, i, reason};
         }
     }

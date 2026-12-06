@@ -259,6 +259,10 @@ static bool source_member_value(SourceContext *ctx, AstNode *node, SourceTypeArg
         if (type_arguments->count) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel property has no type arguments");
         return source_channel_member(ctx,node,receiver,false,value);
     }
+    if (xr_xir_type_is_thread(&ctx->types,receiver.type)) {
+        if (type_arguments->count) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Thread property has no type arguments");
+        return source_thread_member(ctx,node,receiver,false,value);
+    }
     if (xr_xir_type_is_array(&ctx->types, receiver.type)) {
         if (type_arguments->count)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array property has no method type arguments");

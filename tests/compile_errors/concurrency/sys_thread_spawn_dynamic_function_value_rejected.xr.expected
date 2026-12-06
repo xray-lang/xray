@@ -1,2 +1,0 @@
---> 7:12
-sys.Thread.spawn body cannot suspend; call through dynamic function value is not allowed in an OS thread body

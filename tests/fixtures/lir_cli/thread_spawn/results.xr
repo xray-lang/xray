@@ -1,0 +1,22 @@
+// A String or Array result stays with the handle; every join copies it.
+import sys
+
+fn greet(name: string) -> string {
+    return "hello " + name
+}
+
+fn numbers() -> Array<i64> {
+    var values = [1, 2]
+    values.push(3)
+    return values
+}
+
+const s = sys.Thread.spawn(greet("thread"))
+const xs = sys.Thread.spawn(numbers())
+print(s.join())
+var first = xs.join()
+first[0] = 99
+const second = xs.join()
+print(first[0])
+print(second[0])
+print(len(second))

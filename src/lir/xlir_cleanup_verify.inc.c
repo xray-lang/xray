@@ -112,6 +112,7 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
         return lir_cleanup_scalar(op->type);
     case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_TASK_LOCAL_POP:
     case XR_LIR_CLASS_NEW: case XR_LIR_CLASS_FIELD: case XR_LIR_GO: case XR_LIR_TASK_RELEASE:
+    case XR_LIR_THREAD_DONE:
         /* These operations allocate, borrow or schedule without running a guest callback. */
         return true;
     case XR_LIR_CHANNEL_CLOSE:
@@ -252,7 +253,8 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f,
                     call->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD) && *frontier && !f->cleanup_owner) {
                 continue;
             } else if (f->cleanup_owner && !*frontier &&
-                (call->op == XR_LIR_GO || call->op == XR_LIR_TASK_RELEASE)) {
+                (call->op == XR_LIR_GO || call->op == XR_LIR_TASK_RELEASE || call->op == XR_LIR_THREAD_JOIN)) {
+                /* A join raises its body's panic from the cleanup as an await does. */
                 continue;
             } else if (guarded && call->op == XR_LIR_CALL &&
                 m->functions[call->callee - 1].kind == XR_LIR_FUNCTION_DEFINITION) {
@@ -1073,7 +1075,7 @@ static bool lir_cleanup_may_fail_task(const XrLirFunctionData *body) {
         for (uint32_t i = 0; i < body->blocks[b].instruction_count; ++i) {
             XrLirOp op = body->blocks[b].instructions[i].view.op;
             if (op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
-                op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || xr_lir_task_timeout(op)) return true;
+                op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || op == XR_LIR_THREAD_JOIN || xr_lir_task_timeout(op)) return true;
         }
     return false;
 }
@@ -1243,8 +1245,12 @@ static XrLirStatus lir_cleanup_call_targets(const XrLirModule *m, XrLirDiagnosti
                     final_exit = true;
                 }
                 if (term->op == XR_LIR_BR) {
+                    /* Retiring the frame's owners on the way to the return keeps the exit final. */
                     const XrLirBlockData *next = &body->blocks[term->edges[0].target - 1];
-                    final_exit = next->instruction_count == 1 && next->instructions[0].view.op == XR_LIR_RET;
+                    uint32_t last = next->instruction_count ? next->instruction_count - 1 : 0;
+                    final_exit = next->instruction_count && next->instructions[last].view.op == XR_LIR_RET;
+                    for (uint32_t r = 0; final_exit && r < last; ++r)
+                        final_exit = lir_cleanup_retirement(next->instructions[r].view.op);
                 }
                 if (!registration || registration->frontier || body->cleanup_owner || !final_exit) {
                     status = xr_lir_internal_error(d, "suspending cleanup requires a final normal exit",

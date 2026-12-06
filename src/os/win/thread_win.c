@@ -50,7 +50,10 @@ static bool create_with_stack(xr_thread_t *t, xr_thread_fn fn, void *arg, size_t
     ctx->arg = arg;
     ctx->retval = NULL;
 
-    HANDLE h = CreateThread(NULL, stack_size, xr_thread_trampoline_, ctx, 0, NULL);
+    /* The size reserves address space; pages are committed as the stack
+     * grows into them. */
+    HANDLE h = CreateThread(NULL, stack_size, xr_thread_trampoline_, ctx,
+        stack_size ? STACK_SIZE_PARAM_IS_A_RESERVATION : 0, NULL);
     if (!h) {
         xr_free(ctx);
         return false;
@@ -60,8 +63,12 @@ static bool create_with_stack(xr_thread_t *t, xr_thread_fn fn, void *arg, size_t
     return true;
 }
 
+/* Every thread gets the 8 MiB the POSIX threads get, not the 1 MiB an
+ * executable's header usually names. */
+#define XR_THREAD_DEFAULT_STACK_BYTES ((size_t)8 * 1024 * 1024)
+
 bool xr_thread_create(xr_thread_t *t, xr_thread_fn fn, void *arg) {
-    return create_with_stack(t, fn, arg, 0);
+    return create_with_stack(t, fn, arg, XR_THREAD_DEFAULT_STACK_BYTES);
 }
 
 bool xr_thread_create_ex(xr_thread_t *t, xr_thread_fn fn, void *arg, size_t stack_size) {

@@ -13,6 +13,7 @@
 #include "base/xplatform.h"
 #include "xnative_execution.h"
 #include "xnative_blocking.h"
+#include "xnative_stack.h"
 #include "xray_native_values.h"
 #include "os/os_process_exit.h"
 #include "os/os_signal.h"
@@ -136,11 +137,16 @@ static XrtManagedStatus submit(XrtScheduler *s, TaskStart start, const int64_t *
     /* Only an ordinary task is pinned: main-domain tasks share the entry
      * thread, and scalar and atomic workers never wait. */
     bool pinned = (start.source_id & XRT_TASK_SITE_PINNED) != 0;
+    /* A thread is waited for by the end of the program, as a task that is
+     * not background, even when a background task starts it. */
+    bool thread = (start.source_id & XRT_TASK_SITE_THREAD) != 0;
     if ((marked && (scope || event)) || (pinned && (event || route != TASK_ROUTE_WORKER)) ||
-        start.background || start.pinned) return XRT_MANAGED_ARGUMENT;
+        (thread && (!pinned || marked || scope)) || start.background || start.pinned || start.thread)
+        return XRT_MANAGED_ARGUMENT;
     start.source_id &= ~XRT_TASK_SITE_MARKS;
-    start.background = !event && (marked || (current && current->start.background));
+    start.background = !event && !thread && (marked || (current && current->start.background));
     start.pinned = pinned;
+    start.thread = thread;
     uint64_t main_thread = 0;
     if (route == TASK_ROUTE_MAIN) {
         /* A root that may roam belongs to a program that never reaches go(main). */
@@ -205,7 +211,8 @@ static XrtManagedStatus submit_record(XrtScheduler *s, TaskStart start, const in
     t->parallel_atomic=route==TASK_ROUTE_ATOMIC;
     atomic_store_explicit(&t->state,event ? TASK_PROMISE : TASK_QUEUED,memory_order_relaxed);
     if (main_thread) s->main_thread = main_thread;
-    if (!event) t->bindings=binding_retain(*binding_head(s,current));
+    /* A thread reads every TaskLocal's default. */
+    if (!event && !start.thread) t->bindings=binding_retain(*binding_head(s,current));
     /* Counted before the task can run, and so before it can finish. */
     t->foreground=!event && !start.background;
     if (t->foreground) atomic_fetch_add_explicit(&s->foreground_started,1u,memory_order_seq_cst);
@@ -829,6 +836,7 @@ static bool waiters_present(XrtTask *t) {
 }
 static void sched_finished(XrtScheduler *, const XrtTask *);
 static void sched_foreground_finished(XrtScheduler *);
+static void sched_thread_finished(XrtScheduler *);
 /* Every non-background task has finished. A task is counted as started
  * before it can finish, and before the task that started it finishes.
  * Reading the finishes first, equal counts mean that none was running
@@ -863,6 +871,7 @@ static void finish_watchers(XrtScheduler *s,XrtTask *t) {
     if (!t->root_continuation) binding_clear(s,&t->bindings);
     watch_notify_all(s,t,true);
     if (t->scope) scope_member_finished(s,t);
+    if (t->start.thread) sched_thread_finished(s);
     atomic_fetch_or_explicit(&t->life,TASK_LIFE_DONE,memory_order_acq_rel);
     /* The run's reference. */
     xrt_sched_unpin(s,t);
@@ -1077,11 +1086,12 @@ XR_FUNC XrtTaskResult xrt_task_failure_result(const XrtExecutionFailure *failure
 }
 
 /* A task's last step finishes it without the scheduler lock, unless a
- * watcher wants the completion under the lock or the task hands bindings
- * back; a watcher that arrives meanwhile sends only the watcher half there. */
+ * watcher wants the completion under the lock, the task hands bindings back
+ * or it is a Thread, whose joiners wait under the lock; a watcher that
+ * arrives meanwhile sends only the watcher half there. */
 static void finish_step(XrtScheduler *s,XrtTask *t) {
     /* Once DONE is published an observer may take the bindings back. */
-    bool bound=t->bindings!=NULL;
+    bool bound=t->bindings!=NULL || t->start.thread;
     finish_task(s,t);
 #if !XR_SCHEDULER_TRACE
     uint8_t clear=0;
@@ -1302,6 +1312,7 @@ static bool task_caught(XrtScheduler *s,XrtExecutionFailure *failure) {
 #include "xnative_sched_records.inc.c"
 #include "xnative_sched_monitor.inc.c"
 #include "xnative_sched_timer.inc.c"
+#include "xnative_thread.inc.c"
 
 static int64_t package_call_i64(int64_t (*bridge)(int64_t), int64_t value, uint32_t source_id,
     XrtBlockingPolicy policy) {
@@ -1855,6 +1866,21 @@ XRAY_API bool xrt_native_task_is_ready(XrtTaskHandle id, uint32_t source) {
     XrtTaskResult result = {0};
     check_status(xrt_sched_poll(xrt_execution_tasks(), id, &ready, &result), source);
     return ready;
+}
+XRAY_API XrtTaskResult xrt_native_thread_join(XrtTaskHandle id, uint32_t source) {
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    bool ready = false;
+    XrtTaskResult result = {0};
+    check_status(sched_thread_wait(scheduler, id, source), source);
+    check_status(xrt_sched_poll(scheduler, id, &ready, &result), source);
+    if (!ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    xrt_native_task_check_result(result, source);
+    return result;
+}
+XRAY_API bool xrt_native_thread_done(XrtTaskHandle id, uint32_t source) {
+    XrtTask *t = thread_of(xrt_execution_tasks(), id);
+    if (!t) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    return atomic_load_explicit(&t->state, memory_order_acquire) == TASK_DONE;
 }
 XRAY_API bool xrt_native_task_try_ready(XrtTaskHandle id,XrtTaskResult *out,uint32_t source) {
     bool ready=false;
