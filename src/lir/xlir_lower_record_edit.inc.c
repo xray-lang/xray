@@ -4,9 +4,9 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlir_lower_record_edit.inc.c - Direct checked JSON Map fields in value records
+ * xlir_lower_record_edit.inc.c - Direct field updates in checked value records
  */
-static XrLirType lower_json_record_place_type(const Lower *c, const XrXirFunction *f,
+static XrLirType lower_record_place_type(const Lower *c, const XrXirFunction *f,
     const XrXirInstruction *place) {
     if (!place || place->op != XR_XIR_CELL_PLACE || !xr_xir_type_is_struct(c->source->types, place->type))
         return XR_LIR_TYPE_INVALID;
@@ -17,31 +17,27 @@ static XrLirType lower_json_record_place_type(const Lower *c, const XrXirFunctio
     return lower_type(c, place->type);
 }
 
-static bool lower_json_record_member(const Lower *c, const XrLirRecordField *field) {
-    return xr_lir_json_map_element(c->module, field->type) && (field->flags & XR_LIR_RECORD_MUTABLE);
-}
-
-static bool lower_json_record_place(const Lower *c, const XrXirFunction *f, const XrXirInstruction *place) {
-    XrLirType type = lower_json_record_place_type(c, f, place);
+static bool lower_record_place(const Lower *c, const XrXirFunction *f, const XrXirInstruction *place) {
+    XrLirType type = lower_record_place_type(c, f, place);
     const XrLirRecordField *fields;
     uint32_t count;
     if (!type || xr_lir_aggregate_fields(c->module, type, &fields, &count) != XR_LIR_OK) return false;
     for (uint32_t i = 0; i < count; ++i)
-        if (lower_json_record_member(c, &fields[i])) return true;
+        if (fields[i].flags & XR_LIR_RECORD_MUTABLE) return true;
     return false;
 }
 
-static const XrXirInstruction *lower_json_record_field(const Lower *c, const XrXirFunction *f,
+static const XrXirInstruction *lower_record_field_place(const Lower *c, const XrXirFunction *f,
     const XrXirInstruction *field) {
-    if (!field || field->op != XR_XIR_FIELD_PLACE || !lower_json_map_type(c, field->type)) return NULL;
+    if (!field || field->op != XR_XIR_FIELD_PLACE) return NULL;
     const XrXirInstruction *place = lower_place_definition(f, field->args[0]);
-    XrLirType type = lower_json_record_place_type(c, f, place);
+    XrLirType type = lower_record_place_type(c, f, place);
     const XrLirRecordField *fields;
     uint32_t count;
     uint64_t index = (uint64_t)field->immediate;
     return type && xr_lir_aggregate_fields(c->module, type, &fields, &count) == XR_LIR_OK &&
         index < count && fields[index].type == lower_type(c, field->type) &&
-        lower_json_record_member(c, &fields[index]) ? place : NULL;
+        (fields[index].flags & XR_LIR_RECORD_MUTABLE) ? place : NULL;
 }
 
 static bool lower_record_edit_read(LowerFunction *f, uint32_t block, const XrXirInstruction *root,
@@ -50,10 +46,10 @@ static bool lower_record_edit_read(LowerFunction *f, uint32_t block, const XrXir
     uint32_t cell = f->cell_for[root->args[0]];
     if (cell != UINT32_MAX) {
         *record = f->current[cell];
-        return record->id || lower_unsupported(c, "uninitialized JSON record binding");
+        return record->id || lower_unsupported(c, "uninitialized record binding");
     }
     if (lower_module_cell(c, c->function, root->args[0]) == UINT32_MAX)
-        return lower_unsupported(c, "JSON record field requires a local or module binding");
+        return lower_unsupported(c, "record field requires a local or module binding");
     if (!lower_value(f, root->args[0], reference)) return false;
     XrLirInstruction read = {.op=XR_LIR_STATE_READ,.type=lower_type(c,root->type),
         .operands=reference,.operand_count=1,.source=lower_source(c)};
@@ -67,7 +63,7 @@ static bool lower_record_edit_write(LowerFunction *f, uint32_t block, const XrXi
     const XrLirRecordField *fields;
     uint32_t count;
     if (xr_lir_aggregate_fields(c->module, type, &fields, &count) != XR_LIR_OK)
-        return lower_unsupported(c, "JSON record edit lost its physical fields");
+        return lower_unsupported(c, "record edit lost its physical fields");
     XR_DCHECK(field.bits < count, "record edit keeps its checked member ordinal");
     XrLirValue *parts = lower_alloc(c, count, sizeof(*parts));
     if (!parts) return false;
@@ -102,14 +98,14 @@ static bool lower_record_edit_instruction(LowerFunction *f, uint32_t block, uint
     const XrXirFunction *source = f->source;
     const XrXirInstruction *op = &source->instructions[i];
     if (op->op == XR_XIR_CELL_PLACE || op->op == XR_XIR_FIELD_PLACE) {
-        *handled = op->op == XR_XIR_CELL_PLACE ? lower_json_record_place(c, source, op) :
-            lower_json_record_field(c, source, op) != NULL;
+        *handled = op->op == XR_XIR_CELL_PLACE ? lower_record_place(c, source, op) :
+            lower_record_field_place(c, source, op) != NULL;
         return true;
     }
     *handled = false;
     if (op->op != XR_XIR_PLACE_READ && op->op != XR_XIR_PLACE_WRITE) return true;
     const XrXirInstruction *place = lower_place_definition(source, op->args[0]);
-    const XrXirInstruction *root = lower_json_record_field(c, source, place);
+    const XrXirInstruction *root = lower_record_field_place(c, source, place);
     if (!root) return true;
     *handled = true;
     XrLirValue reference = {0}, record = {0};
