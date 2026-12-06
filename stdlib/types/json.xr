@@ -13,7 +13,7 @@ class JSON {
     // @lowered
     static decodeObject<T>(value: JSON.Object, unknown?: JSON.UnknownFields) -> T?
     static stringify<T: JSON.Encodable>(value: T, indent?: i64) throws(JSON.EncodeError) -> string
-    static value<T>(value: T) -> JSON.Value
+    static value<T: JSON.Encodable>(value: T) -> JSON.Value
     static isValid(text: string) -> bool
     static kindOf(value: JSON.Value) -> string
     static isNull(value: JSON.Value) -> bool
