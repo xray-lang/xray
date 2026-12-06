@@ -17,6 +17,10 @@ on:
         description: Include focused macOS native sanitizer checks
         type: boolean
         default: false
+      stdlib_receipts:
+        description: Capture original standard library product outputs on Windows and macOS
+        type: boolean
+        default: false
       scheduler_stress:
         description: Run every concurrency fixture for 1000 random schedules
         type: boolean
@@ -67,6 +71,16 @@ jobs:
       VSLANG: '1033'
     steps:
       - uses: actions/checkout@v4
+        if: ${{ !inputs.stdlib_receipts }}
+      - uses: actions/checkout@v4
+        if: inputs.stdlib_receipts
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+      - name: Preserve byte-exact checkout settings
+        if: inputs.stdlib_receipts
+        run: git config --local core.autocrlf false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -348,6 +362,35 @@ jobs:
               raise RuntimeError('Missing explicit compiler identity in the fresh build')
           with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
               output.write('NATIVE_CC=' + compiler[1].strip() + '\n')
+      - name: Capture original standard library product outputs
+        if: inputs.stdlib_receipts && (runner.os == 'Windows' || runner.os == 'macOS')
+        timeout-minutes: 15
+        shell: python
+        run: |
+          import os, pathlib, subprocess, sys, tempfile
+
+          root = pathlib.Path.cwd()
+          commit = os.environ['GITHUB_SHA']
+          binary = root / 'build' / ('xray.exe' if sys.platform == 'win32' else 'xray')
+          subprocess.run(['git', 'status', '--short', '--untracked-files=normal'], check=True)
+          with tempfile.TemporaryDirectory(prefix='stdlib-', dir=os.environ['RUNNER_TEMP']) as workspace:
+              source = pathlib.Path(workspace) / 'src'
+              subprocess.run(['git', 'worktree', 'add', '--detach', str(source), commit], check=True)
+              try:
+                  subprocess.run([sys.executable, str(source / 'scripts/stdlib_product_receipts.py'),
+                                  'capture', '--checkout', str(source), '--binary', str(binary),
+                                  '--commit', commit, '--all29', str(source / 'tests/smoke/all_stdlib_imports.xr'),
+                                  '--output', str(root / 'build/stdlib-products'), '--jobs', '2',
+                                  '--allow-base64-canonical-correction'], check=True)
+              finally:
+                  subprocess.run(['git', 'worktree', 'remove', str(source)], check=True)
+      - name: Upload standard library product receipts
+        if: ${{ !cancelled() && inputs.stdlib_receipts && steps.native-cc.outcome == 'success' && (runner.os == 'Windows' || runner.os == 'macOS') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: stdlib-products-${{ runner.os }}-${{ github.sha }}
+          path: build/stdlib-products/
+          if-no-files-found: error
       - name: Verify Windows current gates
         if: runner.os == 'Windows'
         shell: cmd
