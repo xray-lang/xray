@@ -279,13 +279,16 @@ add_test(NAME test_lir_test_role_startup COMMAND ${XRAY_PYTHON} -X utf8
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/test-role" ${lir_c_native_options})
 set_tests_properties(test_lir_test_role_startup PROPERTIES LABELS "unit;lir;vm;native;test-role" TIMEOUT 120)
-add_test(NAME test_lir_test_suite_catalog COMMAND ${XRAY_PYTHON} -X utf8
-    "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_test_suite_catalog.py"
-    --vm-driver $<TARGET_FILE:lir_test_suite_vm>
+set(lir_test_suite_args
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
     --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
-    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/test-suite" ${lir_c_native_options})
+    ${lir_c_native_options})
+set(XRAY_LIR_TEST_SUITE_ARGS "${lir_test_suite_args}" PARENT_SCOPE)
+add_test(NAME test_lir_test_suite_catalog COMMAND ${XRAY_PYTHON} -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_test_suite_catalog.py"
+    --vm-driver $<TARGET_FILE:lir_test_suite_vm>
+    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/test-suite" ${lir_test_suite_args})
 set_tests_properties(test_lir_test_suite_catalog PROPERTIES LABELS "unit;lir;vm;native;test-role" TIMEOUT 120)
 foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_f64_map json_read json_read_require json_read_required_classes
         json_f64_matrix_path json_bool_matrix_path json_string_matrix

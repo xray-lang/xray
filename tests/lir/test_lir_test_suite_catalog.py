@@ -8,7 +8,7 @@ import os
 import tempfile
 
 from test_lir_test_role_startup import invoke
-from test_lir_pipeline_eval import compile_command
+from xraytest.native_suite import native_suite_command
 
 
 SOURCE = Path("demos/07-advanced/testing.xr")
@@ -19,6 +19,7 @@ CRYPTO_SOURCES = (
     "tests/regression/10_stdlib/1403_crypto_sha512.xr",
     "tests/regression/10_stdlib/1404_crypto_aes.xr",
     "tests/regression/10_stdlib/1405_crypto_utils.xr",
+    "tests/regression/10_stdlib/1406_crypto_aead.xr",
 )
 HELPER = b'''export fn initialValue() -> i64 {
     return 41
@@ -36,19 +37,7 @@ ENTRIES = [("z_first_test", 2, 1, 0), ("skipped_test", 3, 2, 0), ("a_second_test
 
 def native_executable(args, root, generated, label, *, optimize=True):
     executable = root / (label + (".exe" if args.kind == "msvc" else "-native"))
-    command = compile_command(args, generated, executable)
-    if not optimize:
-        enabled, disabled = ("/O2", "/Od") if args.kind == "msvc" else ("-O2", "-O0")
-        command[command.index(enabled)] = disabled
-    tests = args.source_root / "tests/lir"
-    command[command.index(generated):command.index(generated)] = [
-        ("/I" if args.kind == "msvc" else "-I") + str(tests),
-        tests / "lir_test_suite_native.c",
-    ]
-    if args.kind == "msvc":
-        command = ["/Fo" + str(root) + os.sep if isinstance(arg, str) and arg.startswith("/Fo")
-                   else arg for arg in command]
-        command.insert(1, "/D_CRT_SECURE_NO_WARNINGS")
+    command = native_suite_command(args, generated, executable, optimize=optimize)
     compilation = invoke(root, label + "-compile", command)
     assert compilation[0] == 0, (compilation, root)
     return executable

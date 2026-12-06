@@ -229,19 +229,12 @@
       "id": "demos/07-advanced/crypto_entropy.xr",
       "path": "demos/07-advanced/crypto_entropy.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
+      "expect": "pass",
+      "exit_code": 0,
       "stdout": "tests/smoke/expected/crypto_entropy.txt",
       "crypto_suite": {
         "schema": 1,
         "catalog": "tests/smoke/expected/crypto-catalog.json"
-      },
-      "gap": {
-        "feature": "Task339 M2",
-        "stage": "crypto-suite",
-        "source": "tests/regression/10_stdlib/1406_crypto_aead.xr",
-        "first_diagnostic": "tests/regression/10_stdlib/1406_crypto_aead.xr:72:4: rethrow of a partly caught error union is not supported by LIR lowering yet",
-        "native_first_diagnostic": "lowering: rethrow of a partly caught error union is not supported by LIR lowering yet"
       }
     },
     {
@@ -754,19 +747,12 @@
       "id": "native:demos/07-advanced/crypto_entropy.xr",
       "path": "demos/07-advanced/crypto_entropy.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
+      "expect": "pass",
+      "exit_code": 0,
       "stdout": "tests/smoke/expected/crypto_entropy.txt",
       "crypto_suite": {
         "schema": 1,
         "catalog": "tests/smoke/expected/crypto-catalog.json"
-      },
-      "gap": {
-        "feature": "Task339 M2",
-        "stage": "crypto-suite",
-        "source": "tests/regression/10_stdlib/1406_crypto_aead.xr",
-        "first_diagnostic": "tests/regression/10_stdlib/1406_crypto_aead.xr:72:4: rethrow of a partly caught error union is not supported by LIR lowering yet",
-        "native_first_diagnostic": "lowering: rethrow of a partly caught error union is not supported by LIR lowering yet"
       }
     },
     {
