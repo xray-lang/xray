@@ -114,7 +114,8 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
                 owned_class || xr_lir_internal_fixed_array_type(c->module, field) ||
                 (field == XR_LIR_ARRAY && xr_lir_record_array_element_supported(c->module, element)))) ||
             (class_type && ((field == XR_LIR_ARRAY &&
-                xr_lir_class_array_field_supported(element, (member.flags & XR_XIR_FIELD_MUTABLE) != 0)) ||
+                (xr_lir_class_array_field_supported(element, (member.flags & XR_XIR_FIELD_MUTABLE) != 0) ||
+                    xr_lir_class_inline_array_element(c->module, element))) ||
                 (xr_lir_readonly_class_map(field) && !(member.flags & XR_XIR_FIELD_MUTABLE)) ||
                 xr_lir_class_payload(c->module, field, NULL) ||
                 xr_lir_internal_class_only_field(c->module, field) || xr_lir_json_map_element(c->module, field))) ||
@@ -225,6 +226,22 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 if (array_element) dependency = array_element;
             }
             ++frame->next;
+            if (class_field || tuple) {
+                XrXirType element = lower_inline_array_source_element(c, dependency);
+                if (element && xr_xir_type_is_class(c->source->types, element)) {
+                    XrLirType physical = lower_constructed_type(c, element);
+                    if (physical) {
+                        if (!xr_lir_class_storage(c->module, physical)) {
+                            c->arrays = true;
+                            good = lower_build(c, xr_lir_require_inline_array_element(c->module, physical));
+                        }
+                        continue;
+                    }
+                    /* Finish the element's Checked class layout before revisiting this field. */
+                    --frame->next;
+                    dependency = element;
+                }
+            }
             if (record && !class_type && xr_xir_json_array_type(c->source->types, dependency)) {
                 good = lower_receive_type(c, dependency);
                 continue;
@@ -238,8 +255,9 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 good = lower_receive_type(c, dependency);
                 continue;
             }
-            if (((record && !class_type) || tuple || node->kind == XR_XIR_TYPE_NULLABLE) &&
-                xir_json_nested_scalar_array_element(c->source->types, dependency)) {
+            XrXirType nested_element = xir_json_nested_scalar_array_element(c->source->types, dependency);
+            if (nested_element && (((record && !class_type) || tuple || node->kind == XR_XIR_TYPE_NULLABLE) ||
+                (class_field && xir_json_direct_matrix_leaf(c->source->types, dependency) == XR_XIR_STRING))) {
                 c->arrays = true;
                 good = lower_receive_type(c, dependency);
                 continue;

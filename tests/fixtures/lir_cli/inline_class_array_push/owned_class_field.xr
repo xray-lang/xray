@@ -1,0 +1,55 @@
+final class Entry {
+    label: string
+    init(label: string) { this.label = label }
+}
+
+class Entries {
+    items: Array<Entry>
+    const initial: Array<Entry>
+
+    init(items: Array<Entry>) {
+        this.items = items
+        this.initial = items
+    }
+}
+
+class TaggedEntries extends Entries {
+    const tag: i64
+
+    init(items: Array<Entry>) {
+        super(items)
+        this.tag = 9
+    }
+}
+
+fn append(owner: Entries, item: Entry) {
+    owner.items.push(item)
+}
+
+fn exercise() -> Array<Entry> {
+    var input: Array<Entry> = [Entry("first")]
+    const state = TaggedEntries(input)
+    const snapshot = state.items
+    const alias = state
+    append(alias, Entry("second"))
+    input.push(Entry("local"))
+    var added = 0
+    while (added < 4) {
+        append(alias, Entry("more"))
+        added = added + 1
+    }
+    print(state.tag)
+    print(len(state.initial))
+    print(len(snapshot))
+    print(input[1].label)
+    print(state.items[1].label)
+    return alias.items
+}
+
+fn main() {
+    const entries = exercise()
+    print(len(entries))
+    print(entries[0].label)
+    print(entries[5].label)
+}
+main()

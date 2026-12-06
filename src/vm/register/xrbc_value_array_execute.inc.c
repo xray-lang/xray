@@ -223,7 +223,7 @@ static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcSt
         if (row->size > activation->snapshot_capacity) return XRT_MANAGED_ARGUMENT;
         status = rbc_value_inline_pack(module, stack, activation, args[1], element, activation->snapshots);
         if (status != XRT_MANAGED_OK) return status;
-        return xrt_array_backing_inline_aggregate_append(binding, workspace->first_owner, array.ops,
+        return xrt_array_backing_inline_aggregate_append(binding, binding.frame, workspace->first_owner, array.ops,
             array.element, activation->snapshots);
     }
 
@@ -233,7 +233,7 @@ static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcSt
     status = rbc_value_borrow_header(origin, home, &item);
     if (status != XRT_MANAGED_OK) return status;
 
-    return xrt_array_backing_inline_class_append(binding, workspace->first_owner, array.ops,
+    return xrt_array_backing_inline_class_append(binding, binding.frame, workspace->first_owner, array.ops,
         array.element, (XrtManagedHeader *)item);
 }
 

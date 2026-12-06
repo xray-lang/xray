@@ -1,0 +1,41 @@
+class Rows {
+    rows: Array<Array<string>>
+    const original: Array<Array<string>>
+
+    init(initial: Array<Array<string>>) {
+        this.rows = initial
+        this.original = initial
+    }
+}
+
+fn exercise(seed: string) -> Array<Array<string>> {
+    var original: Array<Array<string>> = [[seed]]
+    const table = Rows(original)
+    const alias = table
+    const saved = table.rows
+    var next: Array<string> = [seed + "/second"]
+    alias.rows.push(next)
+    next.push("extra")
+    original.push(["separate"])
+    var added = 0
+    while (added < 6) {
+        alias.rows.push([seed + "/later"])
+        added = added + 1
+    }
+    print(len(table.rows))
+    print(len(saved))
+    print(len(table.original))
+    print(table.rows[1][0])
+    print(len(alias.rows[1]))
+    print(len(next))
+    print(original[1][0])
+    return table.rows
+}
+
+fn main() {
+    const rows = exercise("雪")
+    print(rows[0][0])
+    print(rows[7][0])
+}
+
+main()

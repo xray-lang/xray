@@ -448,10 +448,18 @@ static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *pl
                         .transfer_mode=XR_LIR_OWNERSHIP_TRANSFER_BORROW})) return XR_LIR_OUT_OF_MEMORY;
                 } else if (v->result && xr_lir_block_owner_type(m,v->type) && !lir_plan_value(plan,f,
                     XR_LIR_OWNERSHIP_RESULT_OWNER,function,b + 1,i + 1,v->result,0)) return XR_LIR_OUT_OF_MEMORY;
-                if (v->op == XR_LIR_CLASS_ARRAY_PUSH && !lir_plan_add(plan,(XrLirOwnershipFact){
-                    .kind=XR_LIR_OWNERSHIP_CLASS_ARRAY_PUSH,.function=function,.block=b+1,.instruction=i+1,
-                    .value=v->operands[0],.type=XR_LIR_ARRAY,
-                    .array_element=f->values[v->operands[1]-1].type})) return XR_LIR_OUT_OF_MEMORY;
+                if (v->op == XR_LIR_CLASS_ARRAY_PUSH) {
+                    XrLirType payload;
+                    const XrLirRecordField *fields;
+                    uint32_t count;
+                    XR_CHECK(xr_lir_class_payload(m, f->values[v->operands[0] - 1].type, &payload) &&
+                        xr_lir_aggregate_fields(m, payload, &fields, &count) == XR_LIR_OK && v->bits < count,
+                        "Class Array push has a verified field");
+                    if (!lir_plan_add(plan, (XrLirOwnershipFact){
+                            .kind=XR_LIR_OWNERSHIP_CLASS_ARRAY_PUSH,.function=function,.block=b+1,.instruction=i+1,
+                            .value=v->operands[0],.type=XR_LIR_ARRAY,
+                            .array_element=fields[v->bits].array_element})) return XR_LIR_OUT_OF_MEMORY;
+                }
                 if (v->op >= XR_LIR_SET_NEW && v->op <= XR_LIR_SET_CLEAR) {
                     uint32_t receiver = v->op == XR_LIR_SET_NEW ? 0 : v->operands[0];
                     if (!lir_plan_add(plan,(XrLirOwnershipFact){.kind=XR_LIR_OWNERSHIP_SET_OPERATION,

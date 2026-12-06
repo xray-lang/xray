@@ -14,5 +14,13 @@
     "exit": 0,
     "stdout": "4\nA\ntrue\n�\nZ\n0\n0\n",
     "stderr": ""
+  },
+  "matrix_field": {
+    "exit": 0,
+    "stdout": "8\n1\n1\n雪/second\n1\n2\nseparate\n雪\n雪/later\n",
+    "stderr": ""
+  },
+  "matrix_field_bool": {
+    "lowering_error": ":10:11: record field has no canonical physical carrier is not supported by LIR lowering yet"
   }
 }

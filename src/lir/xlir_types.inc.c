@@ -167,7 +167,8 @@ static bool lir_payloadless_nominal_enum(const XrLirModule *m, XrLirType type) {
 XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLirType array_element) {
     if (type == XR_LIR_ARRAY)
         return array_element == XR_LIR_I64 || array_element == XR_LIR_I1 || array_element == XR_LIR_F64 ||
-            array_element == XR_LIR_STRING || xr_lir_nested_array_backing(m, array_element);
+            array_element == XR_LIR_STRING || xr_lir_nested_array_backing(m, array_element) ||
+            xr_lir_class_reference_array_element(m, array_element);
     XrLirTypeView shape;
     bool optional_i64 = xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
@@ -316,7 +317,8 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
                 (member && member->shape.kind == XR_LIR_TYPE_NULLABLE && member->shape.element == XR_LIR_MAP_STRING_F64) ||
                 (field->type == XR_LIR_ARRAY && xr_lir_readonly_class_array_element(field->array_element));
             if (xr_lir_internal_fixed_array_type(m, field->type) ||
-                (field->type == XR_LIR_ARRAY && xr_lir_array_inner_element(m, field->array_element)) ||
+                (field->type == XR_LIR_ARRAY && xr_lir_array_inner_element(m, field->array_element) &&
+                    !xr_lir_class_string_matrix_element(m, field->array_element)) ||
                 (readonly_collection && (field->flags & XR_LIR_RECORD_MUTABLE)))
                 return false;
         }
@@ -401,14 +403,17 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
     if ((count != 0) != (fields != NULL)) return false;
     for (uint32_t f = 0; f < count; ++f) {
         XrLirRecordField field = fields[f];
+        bool matrix = field.type == XR_LIR_ARRAY && xr_lir_class_string_matrix_element(m, field.array_element);
+        bool references = field.type == XR_LIR_ARRAY && xr_lir_class_reference_array_element(m, field.array_element);
         bool class_field = allow_class_fields && (xr_lir_internal_class_only_field(m, field.type) ||
-            xr_lir_json_map_element(m, field.type));
+            xr_lir_json_map_element(m, field.type) || references || (matrix && (field.flags & XR_LIR_RECORD_MUTABLE)));
         if (!lir_record_text_valid(field.name,field.name_length) ||
             (field.flags & ~(XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED|XR_LIR_RECORD_MUTABLE)) ||
             ((field.flags & (XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED)) == (XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED)) ||
             field.type >= XR_LIR_TYPE_COUNT + earlier ||
             (field.type == XR_LIR_ARRAY ? field.array_element >= XR_LIR_TYPE_COUNT + earlier ||
                 !(xr_lir_class_array_field_supported(field.array_element, (field.flags & XR_LIR_RECORD_MUTABLE) != 0) ||
+                    (allow_class_fields && (matrix || references)) ||
                     (!allow_class_fields && xr_lir_record_array_element_supported(m, field.array_element))) :
                 field.array_element || !(field.type == XR_LIR_STRING || field.type == XR_LIR_I64 ||
                     field.type == XR_LIR_I1 || field.type == XR_LIR_F64 || field.type == XR_LIR_RUNE ||

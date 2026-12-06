@@ -412,9 +412,16 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 return field->type == b && (xr_lir_class_scalar_field_supported(m, b) || xr_lir_json_map_element(m, b));
             if (v->op == XR_LIR_CLASS_STRING_WRITE)
                 return field->type == b && xr_lir_class_string_field_supported(m, b);
-            return field->type == XR_LIR_ARRAY && xr_lir_writable_class_array_element_supported(field->array_element) &&
-                (v->op == XR_LIR_CLASS_ARRAY_PUSH ? b == field->array_element :
-                    b == XR_LIR_ARRAY && f->values[v->operands[1]-1].array_element == field->array_element);
+            if (field->type != XR_LIR_ARRAY) return false;
+            XrLirType element = field->array_element;
+            const XrLirValueData *input = &f->values[v->operands[1] - 1];
+            if (v->op == XR_LIR_CLASS_ARRAY_PUSH && xr_lir_class_string_matrix_element(m, element))
+                return b == XR_LIR_ARRAY && input->array_element == XR_LIR_STRING;
+            if (v->op == XR_LIR_CLASS_ARRAY_PUSH)
+                return b == element && (xr_lir_writable_class_array_element_supported(element) ||
+                    xr_lir_class_reference_array_element(m, element));
+            return xr_lir_writable_class_array_element_supported(element) &&
+                b == XR_LIR_ARRAY && input->array_element == element;
         }
         case XR_LIR_FUNCTION_SCOPE_ENTER:
             return v->type == XR_LIR_FUNCTION_SCOPE && v->operand_count <= 1 &&

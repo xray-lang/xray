@@ -452,6 +452,22 @@ XR_FUNCDEF const XrtValuePlan *xrt_array_backing_inline_element(const XrtManaged
 XR_FUNCDEF bool xrt_array_backing_inline_matches(const XrtManagedHeader *owner, const XrtValuePlan *element) {
     return array_inline_spec(owner, element) != NULL;
 }
+XR_FUNCDEF bool xrt_array_backing_inline_exact_class_rows(const XrtManagedHeader *owner, const XrtValuePlan *element) {
+    const XrtRuntimeTypeSpec *spec = array_inline_spec(owner, element);
+    const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
+    XrtValuePlanSpec shape;
+    if (!spec || spec->stride != sizeof(XrtManagedHeader *) || array->length > array->capacity ||
+        !array_bytes(spec->fixed_size, spec->stride, array->capacity) ||
+        xrt_value_plan_view(element, &shape) != XRT_MANAGED_OK || shape.kind != XRT_VALUE_CLASS || shape.class_storage)
+        return false;
+    const unsigned char *tail = (const unsigned char *)array + spec->fixed_size;
+    for (size_t row = 0; row < array->length; ++row) {
+        XrtManagedHeader *item;
+        memcpy(&item, tail + row * spec->stride, sizeof(item));
+        if (!xrt_class_backing_matches(item, element)) return false;
+    }
+    return true;
+}
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_at(const XrtArrayBacking *array,
     const XrtValuePlan *element, int64_t index, const void **empty_borrow) {
     if (!array || !empty_borrow || *empty_borrow) return XRT_MANAGED_ARGUMENT;
@@ -548,12 +564,12 @@ static XrtManagedStatus inline_array_edit_create(const XrtPlaceReplacement *repl
     return xrt_managed_slot_reserved_commit(replacement);
 }
 
-static XrtManagedStatus inline_array_edit(XrtPlace binding, size_t temporary,
+static XrtManagedStatus inline_array_edit(XrtPlace binding, XrtManagedFrame *frame, size_t temporary,
     XrtManagedOps *ops, InlineArrayEdit edit) {
-    if (!binding.frame || binding.external || binding.nulls != XRT_PLACE_NONNULL)
+    if (!frame || (binding.frame && binding.frame != frame) || binding.nulls != XRT_PLACE_NONNULL)
         return XRT_MANAGED_ARGUMENT;
     XrtPlaceReplacement replacement = {0};
-    XrtManagedStatus status = xrt_place_replacement_begin(binding, binding.frame, temporary, &replacement);
+    XrtManagedStatus status = xrt_place_replacement_begin(binding, frame, temporary, &replacement);
     if (status != XRT_MANAGED_OK) return status;
     status = xrt_managed_slot_reserved_apply(&replacement, inline_array_edit_try, &edit);
     if (status == XRT_MANAGED_OK && !edit.applied) {
@@ -566,18 +582,18 @@ static XrtManagedStatus inline_array_edit(XrtPlace binding, size_t temporary,
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace binding,
-    size_t temporary, XrtManagedOps *ops, const XrtValuePlan *element, XrtManagedHeader *item) {
+    XrtManagedFrame *frame, size_t temporary, XrtManagedOps *ops, const XrtValuePlan *element, XrtManagedHeader *item) {
     const XrtRuntimeTypeSpec *layout = NULL;
     XrtManagedStatus status = xrt_managed_ops_producer_borrow(ops, array_element_retain, array_element_drop, &layout);
     if (status != XRT_MANAGED_OK) return status;
     if (layout->code.context != element || layout->stride != sizeof(item) ||
         !xrt_class_backing_assignable(item, element)) return XRT_MANAGED_ARGUMENT;
-    return inline_array_edit(binding, temporary, ops,
+    return inline_array_edit(binding, frame, temporary, ops,
         (InlineArrayEdit){.layout=layout, .row=&item, .row_owner=item});
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace binding,
-    size_t temporary, XrtManagedOps *ops, const XrtValuePlan *element, const void *row) {
+    XrtManagedFrame *frame, size_t temporary, XrtManagedOps *ops, const XrtValuePlan *element, const void *row) {
     const XrtRuntimeTypeSpec *layout = NULL;
     XrtValuePlanSpec shape;
     XrtManagedStatus status = array_inline_type(ops, &layout, &shape);
@@ -588,7 +604,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace b
         (enumeration && !xrt_payloadless_sum_tag_valid(&shape, row)) ||
         (xrt_value_kind_is_matrix_row(shape.kind) && !array_inline_matrix_row_valid(shape.kind, row)))
         return XRT_MANAGED_ARGUMENT;
-    return inline_array_edit(binding, temporary, ops, (InlineArrayEdit){.layout=layout, .row=row, .aggregate=true});
+    return inline_array_edit(binding, frame, temporary, ops, (InlineArrayEdit){.layout=layout, .row=row, .aggregate=true});
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_json_edit_pinned(XrtPlace binding,
@@ -599,7 +615,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_json_edit_pinned(XrtPlace binding,
     if (status != XRT_MANAGED_OK) return status;
     if (!input || input->count != 1 || !element.json_scalar ||
         !xrt_value_json_input_valid(layout->code.context, input->rows)) return XRT_MANAGED_ARGUMENT;
-    return inline_array_edit(binding, temporary, ops, (InlineArrayEdit){.layout=layout,
+    return inline_array_edit(binding, binding.frame, temporary, ops, (InlineArrayEdit){.layout=layout,
         .row=input->rows, .row_owner=json_array_row_owner(input->rows), .setting=setting, .index=index});
 }
 

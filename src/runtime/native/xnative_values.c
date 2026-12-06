@@ -436,7 +436,7 @@ XRAY_API void xrt_native_array_inline_class_append(XrtPlace place, size_t tempor
     if (!root || xrt_managed_frame_root(place.frame) != root)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     XrtBoundInlineArray binding = native_inline_array(image, type, source);
-    XrtManagedStatus status = xrt_array_backing_inline_class_append(place, temporary,
+    XrtManagedStatus status = xrt_array_backing_inline_class_append(place, place.frame, temporary,
         binding.ops, binding.element, item);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
@@ -446,7 +446,7 @@ XRAY_API void xrt_native_array_inline_aggregate_append(XrtPlace place, size_t te
     if (!root || xrt_managed_frame_root(place.frame) != root)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     XrtBoundInlineArray binding = native_inline_array(image, type, source);
-    XrtManagedStatus status = xrt_array_backing_inline_aggregate_append(place, temporary,
+    XrtManagedStatus status = xrt_array_backing_inline_aggregate_append(place, place.frame, temporary,
         binding.ops, binding.element, row);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
@@ -972,6 +972,22 @@ XRAY_API void xrt_native_class_array_field_push_string(const XrtNativeClassField
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source), &types);
     if (status == XRT_MANAGED_OK)
         status = xrt_class_array_field_push_string(&access, frame, workspace, types, item);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+XRAY_API void xrt_native_class_array_field_push_row(const XrtNativeClassField *field,
+    XrtManagedFrame *frame, size_t workspace, const XrtManagedHeader *item, uint32_t source) {
+    XrtClassFieldAccess access = native_class_field(field, source);
+    const XrtValueImage *image = field->image;
+    const XrtValueImageType *row = native_image_element(image, field->type, XRT_VALUE_CLASS);
+    XrtValueRoot *owner = native_frame_execution(frame);
+    if (!owner || !row || field->field >= row->field_count || !image->slots ||
+        row->first_field > image->slot_count || row->field_count > image->slot_count - row->first_field)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtBoundInlineArray binding = {0};
+    uint32_t type = image->slots[row->first_field + field->field].type;
+    XrtManagedStatus status = native_inline_array_lookup(owner->managed, image, type, &binding);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_class_array_field_push_row(&access, frame, workspace, binding, item);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 static NativeEnvironmentType *find_environment_type(NativeEnvironmentType *type, const XrtValuePlan *plan) {
