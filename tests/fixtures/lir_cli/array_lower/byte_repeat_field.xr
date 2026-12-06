@@ -1,0 +1,45 @@
+import encoding
+
+final class Tail {
+    bytes: Array<u8>
+
+    init() { this.bytes = Array<u8>([0, 255, 3]) }
+
+    apply(distance: i64, count: i64) {
+        this.bytes.repeatFrom(distance, count)
+    }
+
+    capture(distance: i64, count: i64) -> Array<u8> {
+        return this.bytes.repeatFrom(distance, count)
+    }
+
+    reset() -> i64 {
+        this.bytes = Array<u8>([1, 2, 3])
+        return 2
+    }
+
+    resetAndRepeat() {
+        this.bytes.repeatFrom(this.reset(), 3)
+    }
+
+    snapshot() -> Array<u8> { return this.bytes }
+}
+
+fn verify() {
+    var tail = Tail()
+    const frozen = tail.snapshot()
+    tail.apply(2, 5)
+    const repeated = tail.capture(1, 2)
+    print(encoding.hexEncode(frozen[:]))
+    print(encoding.hexEncode(repeated[:]))
+
+    tail.resetAndRepeat()
+    const current = tail.snapshot()
+    print(encoding.hexEncode(current[:]))
+    print(encoding.hexEncode(repeated[:]))
+    tail.apply(1, 0)
+    const unchanged = tail.snapshot()
+    print(encoding.hexEncode(unchanged[:]))
+}
+
+verify()

@@ -49,6 +49,12 @@ static bool rbc_value_slice(const XrRbcModule *module,const XrRbcValueCode *code
     return workspace && workspace->value==value && workspace->type==home->type &&
         workspace->offset==home->offset && workspace->temporary_offset==home->temporary_offset;
 }
+static bool rbc_value_slice_state_string(XrRbcValueAccess access) {
+    return access.source==XR_LIR_STATE_REF && access.count==1;
+}
+static bool rbc_value_slice_string(XrRbcValueAccess access) {
+    return access.source==XR_LIR_STRING_CELL || access.source==XR_LIR_STRING || rbc_value_slice_state_string(access);
+}
 static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess access) {
     if (!xr_rbc_module_code_owner(module) || access.other ||
@@ -73,7 +79,7 @@ static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcVa
     if (access.first>code->argument_count || access.count>code->argument_count-access.first || !code->arguments) return false;
     for (uint32_t p=0;p<access.count;++p) if (!rbc_value_id(code,code->arguments[access.first+p])) return false;
     bool construct=access.index==XR_LIR_SLICE_OP_NEW || access.index==XR_LIR_SLICE_OP_REBORROW || access.index==XR_LIR_SLICE_OP_BIND;
-    bool string=access.source==XR_LIR_STRING_CELL || access.source==XR_LIR_STRING;
+    bool string=rbc_value_slice_string(access);
     uint32_t count=access.index==XR_LIR_SLICE_OP_NEW ? (string ? 1u : 3u) : access.index==XR_LIR_SLICE_OP_REBORROW ? 4u :
         access.index==XR_LIR_SLICE_OP_GET ? 2u : 1u;
     if (access.count!=count) return false;
@@ -94,6 +100,8 @@ static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcVa
             const XrLirHomeBinding *binding=rbc_value_binding(code,args[0]);
             if (!binding || binding->kind!=XR_LIR_HOME_BINDING_STATE_BORROW || binding->source!=args[0] ||
                 !rbc_value_scalar(code,function,args[0],XR_RBC_STATE_REF)) return false;
+            if (string && (kind!=XRT_VALUE_SLICE_U8 ||
+                rbc_value_kind(module,code,args[0])!=XRT_VALUE_STRING)) return false;
         } else if (!rbc_value_binding_valid(module,code,function,args[0])) return false;
         if (!string && rbc_value_kind(module,code,args[0])!=
             (kind==XRT_VALUE_SLICE_I64 ? XRT_VALUE_ARRAY_I64 : XRT_VALUE_ARRAY_U8)) return false;

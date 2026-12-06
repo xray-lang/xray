@@ -41,7 +41,10 @@ typedef enum XrtArrayUpdateKind {
     XRT_ARRAY_UPDATE_RANDOM_BYTES,
     /* Leave the binding's backing unshared with its elements unchanged. Use
      * index zero and the Array's item kind. The item value is unused. */
-    XRT_ARRAY_UPDATE_UNSHARE
+    XRT_ARRAY_UPDATE_UNSHARE,
+    /* Append count bytes from distance behind the tail, with overlap. Use
+     * index for distance, item.kind U8 and item.value.i64 for count. */
+    XRT_ARRAY_UPDATE_REPEAT_BYTES
 } XrtArrayUpdateKind;
 typedef struct XrtArrayUpdate {
     XrtArrayUpdateKind operation;
@@ -126,6 +129,10 @@ XRAY_API int64_t xrt_native_array_capacity(const XrtManagedHeader *, XrtBackingA
  * only after receiving the complete candidate. */
 XRAY_API void xrt_native_array_reserve(XrtManagedFrame *, size_t slot, const XrtManagedHeader *,
     XrtBackingArrayKind, int64_t capacity, uint32_t source_id);
+XRAY_API void xrt_native_array_append_bytes(XrtManagedFrame *, size_t slot,
+    const XrtManagedHeader *prefix, const XrtManagedHeader *suffix, uint32_t source_id);
+XRAY_API void xrt_native_array_repeat_bytes(XrtManagedFrame *, size_t slot,
+    const XrtManagedHeader *, int64_t distance, int64_t count, uint32_t source_id);
 /* Borrow two admitted Array<u8> values and compare their logical byte spans.
  * Failure leaves the output unchanged. No allocation or binding change. */
 XRAY_API XrtManagedStatus xrt_native_array_timing_equal(const XrtManagedHeader *,

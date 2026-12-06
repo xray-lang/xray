@@ -27,14 +27,14 @@ def main() -> None:
              "inline_aggregate_callable_roundtrip",
              "factory_bindings", "factory_loop", "factory_transfer_temporaries",
              "module_double", "module_snapshot", "module_counter", "counter_shared_binding",
-             "tuple_values", "tuple_flow", "tuple_mixed_fields", "tuple_mixed_owned", "tuple_array_state", "tuple_array_return",
+             "tuple_values", "tuple_flow", "tuple_mixed_fields", "tuple_byte_enum", "tuple_mixed_owned", "tuple_array_state", "tuple_array_return",
              "scalar_ref_call", "scalar_ref_array_callable",
              "map_values", "map_bindings", "map_pod_calls", "map_fixed_operations", "record_values", "record_nullable", "record_lifetimes", "record_multileaf", "record_nullable_pod", "record_state_first_read", "record_generic_branch", "record_generic_owned_branch", "nullable_managed",
              "panic_map_index_missing", "panic_map_direct_missing", "panic_map_formal_missing", "panic_map_stationary_cleanup", "panic_nullable_managed", "callable_map_capture", "callable_map_value", "callable_unit_owned", "reject_owned_binding",
              "range_fill", "panic_range_negative", "panic_range_reversed", "panic_range_end",
              "snapshots", "array_local_move_cow", "array_local_move_cfg", "panic_array_local_move_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "array_class_elements",
-             "byte_copy_before_write", "class_byte_array_field", "class_owned_class_field", "class_scalar_field", "large", "large_string",
+             "byte_copy_before_write", "byte_bulk_append", "byte_repeat_from", "byte_repeat_field", "panic_byte_repeat_field_range", "class_byte_array_field", "class_owned_class_field", "class_scalar_field", "large", "large_string",
              "array_capacity_reserve", "panic_array_reserve_negative", "panic_array_with_capacity_negative", "array_borrowed_formal_binding", "buffered_writer_bytes",
              "string_copy_bytes", "buffered_writer_string", "nullable_class", "nullable_class_aggregate", "panic_nullable_class",
              "nullable_array", "nullable_inline_array", "nullable_inline_array_signature", "panic_nullable_array", "cfn_scalar_home_control",
@@ -99,6 +99,7 @@ def main() -> None:
         "reject_local_scalar_ref_callback_write": b"ref argument conflicts with a callable capture of the same mutable root",
         "reject_view_live_write": b"during view lifetime normalization",
         "reject_byte_slice_live_write": b"during view lifetime normalization",
+        "reject_byte_bulk_append_type": b"byte bulk methods require an exact writable Array<u8>",
         "reject_view_copy_live_write": b"during view lifetime normalization",
         "reject_view_module_alias": b"during view lifetime normalization",
         "reject_view_module_write": b"E0382: Slice of module binding `values` conflicts with write by `first` via `grow`",
@@ -197,6 +198,10 @@ def main() -> None:
             return
         generated_text = generated.read_text(encoding="utf-8")
         assert "({" not in generated_text
+        if name in ("byte_repeat_field", "panic_byte_repeat_field_range"):
+            assert "xrt_native_class_array_field_repeat_bytes(" in generated_text
+        if name == "byte_repeat_field":
+            assert "xrt_native_array_repeat_bytes(" in generated_text
         if name.startswith(("push_capacity", "array_stationary_edges", "region_", "panic_region_",
                             "array_repeated_affine", "panic_array_repeated_affine", "element_update")):
             # Local i64 Arrays are held: element access goes through C locals,

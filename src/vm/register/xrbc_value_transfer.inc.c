@@ -307,15 +307,16 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         if (access.index==XR_LIR_SLICE_OP_CLEANUP) return true;
         const uint32_t *args=rbc_value_arguments(code,access);
         if (access.index==XR_LIR_SLICE_OP_NEW) {
+            bool string=rbc_value_slice_string(access);
             bool binding;
             if (access.source==XR_LIR_STATE_REF) {
                 XrtValueKind kind=rbc_value_kind(state->module,code,access.result);
                 binding=rbc_value_flow_reference(state,code,args[0],
-                    kind==XRT_VALUE_SLICE_I64 ? XRT_VALUE_ARRAY_I64 : XRT_VALUE_ARRAY_U8,false);
+                    string ? XRT_VALUE_STRING : kind==XRT_VALUE_SLICE_I64 ? XRT_VALUE_ARRAY_I64 : XRT_VALUE_ARRAY_U8,false);
             } else if (access.source==XR_LIR_STRING) {
                 binding=rbc_value_flow_read(state,code,args[0],&incoming);
             } else binding=rbc_value_flow_binding(state,code,args[0],false);
-            if (!binding || (access.source!=XR_LIR_STRING_CELL && access.source!=XR_LIR_STRING &&
+            if (!binding || (!string &&
                 (!rbc_value_flow_bits(state,code,args[1]) || !rbc_value_flow_bits(state,code,args[2])))) return false;
         } else {
             if (!rbc_value_flow_read(state,code,args[0],&incoming) || incoming.value.state!=RBC_SLICE_BORROWED) return false;
@@ -608,6 +609,10 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_NULLABLE_IS_SOME: case XR_RBC_VALUE_NULLABLE_UNWRAP:
         return rbc_value_flow_read(state,code,access.source,&incoming) &&
             rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
+    case XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES:
+        return rbc_value_flow_read(state,code,access.source,&incoming) &&
+            rbc_value_flow_bits(state,code,access.other) &&
+            rbc_value_flow_bits(state,code,code->arguments[access.first]);
     case XR_RBC_VALUE_CLASS_SCALAR_WRITE: case XR_RBC_VALUE_CLASS_STRING_WRITE:
     case XR_RBC_VALUE_CLASS_ARRAY_WRITE: case XR_RBC_VALUE_CLASS_ARRAY_PUSH:
         return rbc_value_flow_read(state,code,access.source,&incoming) && rbc_value_flow_read(state,code,access.other,&incoming);

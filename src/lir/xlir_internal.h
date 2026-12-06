@@ -31,8 +31,8 @@
 enum { XR_LIR_ARRAY_VALUE_FAMILIES = 5, XR_LIR_ARRAY_TASK_FAMILIES = 3,
     XR_LIR_ARRAY_FAMILY_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES + XR_LIR_ARRAY_TASK_FAMILIES };
 /* One row per family for NEW..REPEAT, SET/PUSH, DISPLAY, CAPACITY/RESERVE and
- * WITH_CAPACITY, plus the U8 COPY_STRING_BYTES and RANDOM_BYTES rows. */
-enum { XR_LIR_ARRAY_CATALOG_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES * (XR_LIR_ARRAY_OP_RESERVE + 3) + 2 };
+ * WITH_CAPACITY, plus the U8 COPY_STRING_BYTES, RANDOM_BYTES, APPEND_BYTES and REPEAT_BYTES rows. */
+enum { XR_LIR_ARRAY_CATALOG_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES * (XR_LIR_ARRAY_OP_RESERVE + 3) + 4 };
 
 static inline bool xr_lir_class_array_element_supported(XrLirType element) {
     return element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_STRING;
@@ -144,7 +144,7 @@ struct XrLirModule {
     uint32_t inline_array_count;
     uint32_t array_operations[XR_LIR_ARRAY_FAMILY_COUNT][XR_LIR_ARRAY_OP_TASK_ALL_I64];
     uint32_t array_ref_operations[XR_LIR_ARRAY_FAMILY_COUNT][2];
-    uint32_t array_ref_random_bytes, array_u8_timing_equal;
+    uint32_t array_ref_random_bytes, array_u8_timing_equal, array_u8_append_bytes, array_u8_repeat_bytes;
     bool needs_array_timing_equal;
     bool task_array_families[XR_LIR_ARRAY_TASK_FAMILIES];
     XrLirStatus failure;
@@ -389,7 +389,11 @@ XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *, XrLirType, uint3
 XR_FUNC bool xr_lir_internal_terminal(XrLirOp op);
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *, XrLirType);
 static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType type) {
-    return type == XR_LIR_STRING || (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type));
+    return type == XR_LIR_STRING || type == XR_LIR_ARRAY ||
+        (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type));
+}
+static inline bool xr_lir_invoke_array_ref_element(XrLirType type) {
+    return type == XR_LIR_U8 || type == XR_LIR_I64;
 }
 /* Cold backend collection immediately follows successful verification of this
  * exact unchanged finished module. Public plan_create still revalidates all IR.

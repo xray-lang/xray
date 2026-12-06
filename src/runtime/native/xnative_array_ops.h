@@ -47,6 +47,9 @@ XR_FUNC XrtManagedStatus xrt_array_update_place(XrtPlace, XrtBackingArrayKind bi
 XR_FUNC XrtManagedStatus xrt_array_held_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
     XrtManagedFrame *, size_t temporary, const XrtBackingTypes *, const XrtArrayUpdate *);
 
+XR_FUNC XrtManagedStatus xrt_array_backing_repeat_bytes_create(XrtManagedFrame *, size_t,
+    const XrtBackingTypes *, const XrtManagedHeader *, int64_t distance, int64_t count);
+
 /* Scalar results are copied. A String result is only a synchronous borrow of
  * its source tail owner; an independent binding must retain it explicitly.
  * Negative and past-end indices return BOUNDS without changing output. */

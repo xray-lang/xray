@@ -307,6 +307,71 @@ static void array_reserve_preserves_snapshots(void) {
     CHECK(capacity == 4 && xr_signed_rc_read(&first->managed.references) == 3);
     fixture_done(&fixture);
 }
+static void byte_append_preserves_snapshots(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX);
+    const uint8_t bytes[] = {0, 255, 3};
+    const uint8_t doubled[] = {0, 255, 3, 0, 255, 3};
+    OK(xrt_array_backing_u8_create(fixture.frame, 0, &fixture.types, bytes, 3, 3));
+    OK(xrt_array_backing_u8_create(fixture.frame, 1, &fixture.types, NULL, 0, 0));
+    const XrtManagedHeader *prefix = borrow(&fixture, 0);
+    const XrtManagedHeader *empty = borrow(&fixture, 1);
+
+    OK(xrt_array_backing_append_bytes_create(fixture.frame, 2, &fixture.types, prefix, empty));
+    CHECK(borrow(&fixture, 2) == prefix);
+    XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
+    xrt_billing_owner_fail_after(fixture.billing, 0);
+    CHECK(xrt_array_backing_append_bytes_create(fixture.frame, 2, &fixture.types, prefix, prefix) ==
+        XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
+    CHECK(borrow(&fixture, 2) == prefix);
+    same_bill(fixture.billing, baseline);
+
+    OK(xrt_array_backing_append_bytes_create(fixture.frame, 2, &fixture.types, prefix, prefix));
+    const XrtArrayBacking *source = (const XrtArrayBacking *)borrow(&fixture, 0);
+    const XrtArrayBacking *result = (const XrtArrayBacking *)borrow(&fixture, 2);
+    CHECK(source != result && source->length == sizeof(bytes) && result->length == sizeof(doubled));
+    CHECK(memcmp(source->elements, bytes, sizeof(bytes)) == 0);
+    CHECK(memcmp(result->elements, doubled, sizeof(doubled)) == 0);
+    fixture_done(&fixture);
+}
+static void byte_repeat_place_preserves_snapshots(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX);
+    const uint8_t prefix[] = {0, 255, 3};
+    const uint8_t original[] = {0, 255, 3, 255, 3, 255};
+    const uint8_t expected[] = {0, 255, 3, 255, 3, 255, 3, 255};
+    OK(xrt_array_backing_u8_create(fixture.frame, 0, &fixture.types, prefix, 3, 8));
+    const XrtManagedHeader *unique = borrow(&fixture, 0);
+    const XrtPlace place = {.frame=fixture.frame, .slot=0, .nulls=XRT_PLACE_NONNULL};
+    XrtArrayUpdate repeat = {.operation=XRT_ARRAY_UPDATE_REPEAT_BYTES, .index=2,
+        .item={.kind=XRT_BACKING_ARRAY_U8, .value.i64=3}};
+    xrt_billing_owner_fail_after(fixture.billing, 0);
+    OK(xrt_array_update_place(place, XRT_BACKING_ARRAY_U8, fixture.frame, 1, &fixture.types, &repeat));
+    CHECK(borrow(&fixture, 0) == unique && !borrow(&fixture, 1));
+    const XrtArrayBacking *snapshot = (const XrtArrayBacking *)unique;
+    CHECK(snapshot->length == sizeof(original) && memcmp(snapshot->elements, original, sizeof(original)) == 0);
+
+    OK(xrt_backing_slot_copy(fixture.frame, 2, unique));
+    repeat.item.value.i64 = 2;
+    CHECK(xrt_array_update_place(place, XRT_BACKING_ARRAY_U8, fixture.frame, 1, &fixture.types, &repeat) ==
+        XRT_MANAGED_OOM);
+    CHECK(borrow(&fixture, 0) == unique && borrow(&fixture, 2) == unique && !borrow(&fixture, 1));
+    CHECK(snapshot->length == sizeof(original) && memcmp(snapshot->elements, original, sizeof(original)) == 0);
+    repeat.item.value.i64 = 0;
+    OK(xrt_array_update_place(place, XRT_BACKING_ARRAY_U8, fixture.frame, 1, &fixture.types, &repeat));
+    CHECK(borrow(&fixture, 0) == unique && !borrow(&fixture, 1));
+
+    repeat.item.value.i64 = 2;
+    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
+    OK(xrt_array_update_place(place, XRT_BACKING_ARRAY_U8, fixture.frame, 1, &fixture.types, &repeat));
+    const XrtArrayBacking *result = (const XrtArrayBacking *)borrow(&fixture, 0);
+    CHECK(result != snapshot && result->length == sizeof(expected));
+    CHECK(memcmp(result->elements, expected, sizeof(expected)) == 0);
+    CHECK(snapshot->length == sizeof(original) && memcmp(snapshot->elements, original, sizeof(original)) == 0);
+    CHECK(!borrow(&fixture, 1));
+    fixture_done(&fixture);
+}
 static void construction_failures(void) {
     Fixture fixture;
     fixture_init(&fixture, 16384);
@@ -1331,6 +1396,8 @@ int main(void) {
     inline_array_rows();
     construction_failures();
     array_reserve_preserves_snapshots();
+    byte_append_preserves_snapshots();
+    byte_repeat_place_preserves_snapshots();
     pending_capacity();
     nonlocal_retirement();
     independent_lifetimes();

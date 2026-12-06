@@ -183,10 +183,12 @@ static void c_view_bind(LirC *c, const XrLirInstructionView *v,
     bool state = shape->operation == XR_LIR_SLICE_OP_NEW && shape->binding_type == XR_LIR_STATE_REF;
     if (state) {
         XrLirStateReference reference = {0};
+        XrLirType payload = shape->state_string ? XR_LIR_STRING : XR_LIR_ARRAY;
+        XrLirType element = shape->state_string ? XR_LIR_TYPE_INVALID : shape->element;
         if (xr_lir_state_reference_view(c->request->module,
                 (XrLirValue){c->request->module, c->function.id, v->operands[0]}, &reference) != XR_LIR_OK ||
-            reference.payload != XR_LIR_ARRAY || reference.array_element != shape->element) {
-            c_error(c, XR_LIR_C_INVALID_LIR, "Slice State read lost its exact Array reference shape"); return;
+            reference.payload != payload || reference.array_element != element) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "Slice State read lost its exact reference shape"); return;
         }
     }
     /* All allocating setup precedes the checked binding borrow. The receiver
@@ -207,7 +209,8 @@ static void c_view_bind(LirC *c, const XrLirInstructionView *v,
             c_text(c, "    status = xrt_place_borrow(");
             c_value(c, v->operands[0]); c_text(c, ", &owner);\n"); c_array_require(c, source);
         }
-        if (shape->binding_type == XR_LIR_STRING_CELL || shape->binding_type == XR_LIR_STRING) {
+        if (shape->binding_type == XR_LIR_STRING_CELL || shape->binding_type == XR_LIR_STRING ||
+            shape->state_string) {
             c_text(c, "    status = xrt_string_bytes_bind("); c_view_home(c, workspace);
             c_text(c, ", owner");
         } else {

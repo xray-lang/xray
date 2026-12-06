@@ -404,7 +404,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 v->bits < count && fields[v->bits].type == v->type;
         }
         case XR_LIR_CLASS_SCALAR_WRITE: case XR_LIR_CLASS_STRING_WRITE:
-        case XR_LIR_CLASS_ARRAY_WRITE: case XR_LIR_CLASS_ARRAY_PUSH: {
+        case XR_LIR_CLASS_ARRAY_WRITE: case XR_LIR_CLASS_ARRAY_PUSH: case XR_LIR_CLASS_ARRAY_REPEAT_BYTES: {
             const XrLirRecordField *fields;
             uint32_t count;
             if (!xr_lir_class_payload(m,a,&a) || xr_lir_aggregate_fields(m,a,&fields,&count) != XR_LIR_OK ||
@@ -415,6 +415,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 return field->type == b && xr_lir_class_scalar_field_supported(m, b);
             if (v->op == XR_LIR_CLASS_STRING_WRITE)
                 return field->type == b && xr_lir_class_string_field_supported(m, b);
+            if (v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES)
+                return field->type == XR_LIR_ARRAY && field->array_element == XR_LIR_U8 &&
+                    b == XR_LIR_I64 && f->values[v->operands[2]-1].type == XR_LIR_I64;
             return field->type == XR_LIR_ARRAY && xr_lir_class_array_element_supported(field->array_element) &&
                 (v->op == XR_LIR_CLASS_ARRAY_PUSH ? b == field->array_element :
                     b == XR_LIR_ARRAY && f->values[v->operands[1]-1].array_element == field->array_element);
@@ -836,7 +839,9 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
                 uint32_t actual = edge->arguments[a], formal = target->parameters[a + offset];
                 if (!actual || actual > f->value_count || !formal || formal > f->value_count ||
                     !xr_lir_invoke_edge_owner_type(m, f->values[actual - 1].type) ||
-                    f->values[actual - 1].type != f->values[formal - 1].type) return false;
+                    f->values[actual - 1].type != f->values[formal - 1].type ||
+                    (f->values[actual - 1].type == XR_LIR_ARRAY &&
+                     f->values[actual - 1].array_element != f->values[formal - 1].array_element)) return false;
             }
             continue;
         }
@@ -1007,7 +1012,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_HOST_TEXT_RESULT && v->op != XR_LIR_HOST_DIRECTORY &&
         v->op != XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED && v->op != XR_LIR_CHECKED_EMPTY_ARRAY &&
         v->op != XR_LIR_CLASS_SCALAR_WRITE && v->op != XR_LIR_CLASS_STRING_WRITE &&
-        v->op != XR_LIR_CLASS_ARRAY_WRITE && v->op != XR_LIR_CLASS_ARRAY_PUSH &&
+        v->op != XR_LIR_CLASS_ARRAY_WRITE && v->op != XR_LIR_CLASS_ARRAY_PUSH && v->op != XR_LIR_CLASS_ARRAY_REPEAT_BYTES &&
         v->op != XR_LIR_STATE_GROUP_INITIALIZE && v->op != XR_LIR_SLICE_CLEANUP &&
         v->op != XR_LIR_SLICE_FORMAL_CLEANUP && v->op != XR_LIR_MAP_LITERAL_NEW &&
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
@@ -1327,8 +1332,10 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                 if (slice.operation == XR_LIR_SLICE_OP_NEW) {
                     const XrLirValueData *binding = &f->values[v->operands[0] - 1];
                     if (slice.binding_type == XR_LIR_STATE_REF) {
-                        if (binding->state_reference.payload != XR_LIR_ARRAY ||
-                            binding->state_reference.array_element != slice.element) goto invalid;
+                        XrLirType payload = slice.state_string ? XR_LIR_STRING : XR_LIR_ARRAY;
+                        XrLirType element = slice.state_string ? XR_LIR_TYPE_INVALID : slice.element;
+                        if (binding->state_reference.payload != payload ||
+                            binding->state_reference.array_element != element) goto invalid;
                     } else if (slice.binding_type == XR_LIR_STRING_CELL) {
                         const XrLirInstructionView *root = xr_lir_internal_value_definition(f, v->operands[0]);
                         if (slice.element != XR_LIR_U8 || binding->array_element || v->operand_count != 1 ||
@@ -1666,22 +1673,49 @@ static bool lir_catch_receives_error(const XrLirBlockData *failed,
     return edge->argument_count && edge->arguments[0] == failed->parameters[0];
 }
 
-/* The selected edge publishes the original error and moves its owners.
- * Only owners received here may be retired before forwarding the error. */
+static bool lir_invoke_cell_drop(const XrLirFunctionData *f, const XrLirInstructionView *invoke,
+    const XrLirInstructionView *drop) {
+    if (drop->op != XR_LIR_ARRAY_CELL_DROP) return false;
+    for (uint32_t a = 0; a < invoke->operand_count; ++a) {
+        uint32_t argument = invoke->operands[a];
+        const XrLirValueData *value = &f->values[argument - 1];
+        if (value->type != XR_LIR_ARRAY_REF || !xr_lir_invoke_array_ref_element(value->array_element)) continue;
+        const XrLirInstructionView *borrow = xr_lir_internal_value_definition(f, argument);
+        if (borrow && borrow->op == XR_LIR_ARRAY_BORROW && borrow->operands[0] == drop->operands[0]) return true;
+    }
+    return false;
+}
+
+/* The selected edge can retire the owners it receives and any local
+ * Array Cell just borrowed by its invoke before forwarding the original error. */
 static bool lir_invoke_owned_landing(const XrLirModule *m, const XrLirFunctionData *f,
-    const XrLirBlockData *block, const XrLirInstructionView *branch) {
-    if (block->parameter_count < 2 || branch->op != XR_LIR_BR ||
+    const XrLirBlockData *block, const XrLirInstructionView *branch, const XrLirInstructionView *invoke) {
+    if (!block->parameter_count || branch->op != XR_LIR_BR ||
         !branch->edges[0].argument_count || branch->edges[0].arguments[0] != block->parameters[0]) return false;
+    bool retires_cell = false;
     for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
         const XrLirInstructionView *v = &block->instructions[i].view;
-        if (v->op != XR_LIR_STRING_DROP && v->op != XR_LIR_VALUE_DROP) return false;
-        XrLirType type = f->values[v->operands[0]-1].type;
-        if (!xr_lir_invoke_edge_owner_type(m, type)) return false;
+        if (lir_invoke_cell_drop(f, invoke, v)) {
+            retires_cell = true;
+            continue;
+        }
+        if (v->op == XR_LIR_ARRAY_UNHOLD || v->op == XR_LIR_STRING_UNHOLD) {
+            // A held incoming owner may be retired here. Only its immediate
+            // matching drop may consume the unheld result before forwarding.
+            if (i + 2 >= block->instruction_count) return false;
+            const XrLirInstructionView *drop = &block->instructions[++i].view;
+            XrLirOp expected = v->op == XR_LIR_ARRAY_UNHOLD ? XR_LIR_ARRAY_DROP : XR_LIR_STRING_DROP;
+            if (drop->op != expected || drop->operands[0] != v->result) return false;
+        } else if (v->op != XR_LIR_STRING_DROP && v->op != XR_LIR_VALUE_DROP && v->op != XR_LIR_ARRAY_DROP) {
+            return false;
+        }
+        uint32_t owner = v->operands[0];
+        if (!xr_lir_invoke_edge_owner_type(m, f->values[owner - 1].type)) return false;
         bool received = false;
-        for (uint32_t p = 1; p < block->parameter_count; ++p) received |= v->operands[0] == block->parameters[p];
+        for (uint32_t p = 1; p < block->parameter_count; ++p) received |= owner == block->parameters[p];
         if (!received) return false;
     }
-    return true;
+    return block->parameter_count > 1 || retires_cell;
 }
 
 static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirFunctionData *f,
@@ -1710,12 +1744,13 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
             uint32_t target=term->edges[1].target-1;
             const XrLirBlockData *failed=&f->blocks[target];
             const XrLirInstructionView *exit=lir_terminator(f,target);
-            if (term->edges[1].argument_count) {
+            bool cleanup_bridge = lir_invoke_owned_landing(m,f,failed,exit,term);
+            if (term->edges[1].argument_count || cleanup_bridge) {
                 /* Inside an active cleanup scope the landing stays in that
                  * scope and reaches a handler there by an ordinary branch. */
                 const XrLirCleanupBlock *cleanup = f->blocks[b].cleanup;
                 uint32_t scope = cleanup ? cleanup->frontier : 0;
-                if (startup || f->test_error_boundary || !lir_invoke_owned_landing(m,f,failed,exit))
+                if (startup || f->test_error_boundary || !cleanup_bridge)
                     return false;
                 if (scope) {
                     const XrLirCleanupBlock *handler = f->blocks[exit->edges[0].target - 1].cleanup;
@@ -1764,13 +1799,14 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
         uint32_t predecessor = g->predecessors[g->offsets[b]], landing = b;
         const XrLirInstructionView *source = lir_terminator(f,predecessor);
         if (source->op == XR_LIR_BR) {
-            if (!lir_invoke_owned_landing(m,f,&f->blocks[predecessor],source) ||
-                g->offsets[predecessor + 1] - g->offsets[predecessor] != 1) return false;
+            if (g->offsets[predecessor + 1] - g->offsets[predecessor] != 1) return false;
             landing = predecessor;
-            source = lir_terminator(f,g->predecessors[g->offsets[predecessor]]);
+            const XrLirInstructionView *invoke = lir_terminator(f,g->predecessors[g->offsets[predecessor]]);
+            if (invoke->op != XR_LIR_INVOKE ||
+                !lir_invoke_owned_landing(m,f,&f->blocks[predecessor],source,invoke)) return false;
+            source = invoke;
         }
-        if (source->op != XR_LIR_INVOKE || source->edges[1].target != landing + 1 ||
-            (landing != b && !source->edges[1].argument_count)) return false;
+        if (source->op != XR_LIR_INVOKE || source->edges[1].target != landing + 1) return false;
     }
     return !optional || lir_discarded_errors_unused(f,discarded);
 }
@@ -2679,7 +2715,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
         return lir_status_error(d,XR_LIR_VERIFY_ERROR,"Slice receiving summary is invalid");
     uint32_t array_operations[XR_LIR_ARRAY_FAMILY_COUNT][XR_LIR_ARRAY_OP_TASK_ALL_I64] = {{0}};
     uint32_t array_ref_operations[XR_LIR_ARRAY_FAMILY_COUNT][2] = {{0}};
-    uint32_t array_ref_random_bytes = 0, array_u8_timing_equal = 0;
+    uint32_t array_ref_random_bytes = 0, array_u8_timing_equal = 0, array_u8_append_bytes = 0, array_u8_repeat_bytes = 0;
     if (m->intrinsic_count && !m->intrinsics)
         return lir_status_error(d, XR_LIR_VERIFY_ERROR, "intrinsic registry is missing");
     for (uint32_t i = 0; i < m->intrinsic_count; ++i) {
@@ -2731,13 +2767,16 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
             bool reference = entry->parameter_count && entry->parameters[0] == XR_LIR_ARRAY_REF;
             uint32_t *id = shape->operation == XR_LIR_ARRAY_OP_RANDOM_BYTES ? &array_ref_random_bytes :
                 shape->operation == XR_LIR_ARRAY_OP_TIMING_EQUAL ? &array_u8_timing_equal :
+                shape->operation == XR_LIR_ARRAY_OP_APPEND_BYTES ? &array_u8_append_bytes :
+                shape->operation == XR_LIR_ARRAY_OP_REPEAT_BYTES ? &array_u8_repeat_bytes :
                 reference ? &array_ref_operations[family][(uint32_t)shape->operation - XR_LIR_ARRAY_OP_SET] :
                 &array_operations[family][(uint32_t)shape->operation - 1];
             if (*id) return lir_status_error(d, XR_LIR_VERIFY_ERROR, "Array operation is duplicated");
             *id = entry->id;
         }
     }
-    if (array_u8_timing_equal != m->array_u8_timing_equal ||
+    if (array_u8_timing_equal != m->array_u8_timing_equal || array_u8_append_bytes != m->array_u8_append_bytes ||
+        array_u8_repeat_bytes != m->array_u8_repeat_bytes ||
         memcmp(array_operations, m->array_operations, sizeof(array_operations)))
         return lir_status_error(d, XR_LIR_VERIFY_ERROR, "Array operation index is invalid");
     if (array_ref_random_bytes != m->array_ref_random_bytes ||

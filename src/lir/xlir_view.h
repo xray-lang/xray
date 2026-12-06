@@ -39,6 +39,7 @@ typedef struct XrLirSliceIntrinsic {
      * State reads require the exact slot payload and element, not write access.
      * Other roles consume a Slice and require TYPE_INVALID here. */
     XrLirType binding_type;
+    bool state_string;
 } XrLirSliceIntrinsic;
 /* NEW(binding,start,limit) receives Source-normalized Array bounds.
  * NEW(String Cell) borrows the complete code-unit window.
@@ -54,6 +55,7 @@ enum XrLirSliceLibraryFlags {
 XR_FUNC XrLirStatus xr_lir_slice_library_catalog_install(XrLirModule *, uint32_t flags);
 XR_FUNC XrLirStatus xr_lir_slice_operation(const XrLirModule *, XrLirSliceOperation,
     XrLirType element, XrLirType binding_type, uint32_t *id);
+XR_FUNC XrLirStatus xr_lir_slice_state_string(const XrLirModule *, uint32_t *id);
 /* This is a cold copied role/element projection. Equality of numeric ids, type
  * rows or Header addresses grants neither a live loan nor a keeper reference. */
 XR_FUNC XrLirStatus xr_lir_slice_intrinsic_view(const XrLirModule *, uint32_t id,

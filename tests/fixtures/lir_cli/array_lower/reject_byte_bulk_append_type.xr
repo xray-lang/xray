@@ -1,0 +1,3 @@
+var input = Array<i64>([1, 2])
+const bytes = Array<u8>([3])
+input.appendFrom(bytes[:])

@@ -1,0 +1,7 @@
+{
+  "reference_streams": {
+    "exit": 0,
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\n",
+    "stderr": ""
+  }
+}
