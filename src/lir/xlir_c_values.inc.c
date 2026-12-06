@@ -310,6 +310,13 @@ static void c_frame_home_store(LirC *c, size_t slot) {
     c_format(c, "    xrt_managed_home_store((XrtManagedHeader **)(void *)((unsigned char *)xrl_payload + %zu), ",
         c->homes->frame.owned_offsets[slot]);
 }
+/* The same for a Nullable home, which takes NULL as None. */
+static void c_frame_home_replace(LirC *c, size_t slot) {
+    XR_CHECK(c->homes && c->homes->frame.owned_offsets && slot < c->homes->frame.slot_count,
+        "a returned owner lands in an owner slot of the receiving frame");
+    c_format(c, "    xrt_managed_home_replace((XrtManagedHeader **)(void *)((unsigned char *)xrl_payload + %zu), ",
+        c->homes->frame.owned_offsets[slot]);
+}
 static void c_values_ensure(LirC *c, uint32_t source) {
     XR_CHECK(c->homes && c->homes->owned_frame_needed, "owned production has a stable receiving frame");
     if (c->array_frame_block && c->array_frame_block == c->block) return;

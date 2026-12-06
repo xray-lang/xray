@@ -159,6 +159,7 @@ static void c_root_unpin(LirC *);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
 static void c_frame_home_store(LirC *, size_t);
+static void c_frame_home_replace(LirC *, size_t);
 static void c_checked_managed_frame(LirC *);
 static void c_values_leave(LirC *, uint32_t);
 static void c_values_replace_arguments(LirC *, uint32_t);

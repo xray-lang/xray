@@ -891,14 +891,13 @@ XRAY_API void xrt_native_class_scalar_field_write(const XrtNativeClassField *fie
     XrtManagedStatus status=xrt_class_scalar_field_write(access.instance,access.plan,access.index,bytes,size);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
-XRAY_API void xrt_native_class_string_field_copy(const XrtNativeClassField *field,
-    XrtManagedFrame *frame, size_t destination, size_t nullable_offset, uint32_t source) {
-    XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_current(source));
-    XRT_PROVEN(root && xrt_managed_frame_root(frame) == root, "a field copy lands in the active root");
-    (void)root;
+XRAY_API XrtManagedHeader *xrt_native_class_string_field_copy(const XrtNativeClassField *field,
+    uint8_t *present, uint32_t source) {
     XrtClassFieldAccess access = native_class_field(field, source);
-    XrtManagedStatus status = xrt_class_string_field_copy(&access, frame, destination, nullable_offset);
+    XrtManagedHeader *made = NULL;
+    XrtManagedStatus status = xrt_class_string_field_copy(&access, present, &made);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return made;
 }
 XRAY_API void xrt_native_class_string_field_replace(const XrtNativeClassField *field,
     const XrtManagedHeader *incoming, uint8_t present, bool nullable, uint32_t source) {
@@ -906,11 +905,12 @@ XRAY_API void xrt_native_class_string_field_replace(const XrtNativeClassField *f
     XrtManagedStatus status = xrt_class_string_field_replace(&access, incoming, present, nullable);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
-XRAY_API void xrt_native_class_array_field_copy(const XrtNativeClassField *field,
-    XrtManagedFrame *frame, size_t destination, uint32_t source) {
+XRAY_API XrtManagedHeader *xrt_native_class_array_field_copy(const XrtNativeClassField *field, uint32_t source) {
     XrtClassFieldAccess access=native_class_field(field,source);
-    XrtManagedStatus status=xrt_class_array_field_copy(&access,frame,destination);
+    XrtManagedHeader *made=NULL;
+    XrtManagedStatus status=xrt_class_array_field_copy(&access,&made);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
+    return made;
 }
 XRAY_API void xrt_native_class_array_field_replace(const XrtNativeClassField *field,
     const XrtManagedHeader *incoming, uint32_t source) {

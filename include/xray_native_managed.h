@@ -168,6 +168,13 @@ static inline void xrt_managed_home_store(XrtManagedHeader **home, XrtManagedHea
     *home = owned;
     xrt_managed_drop(old);
 }
+/* As above for a Nullable home, where a producer returns NULL for None: the
+ * field takes the result even when it is NULL. */
+static inline void xrt_managed_home_replace(XrtManagedHeader **home, XrtManagedHeader *owned) {
+    XrtManagedHeader *old = *home;
+    *home = owned;
+    xrt_managed_drop(old);
+}
 #ifdef __cplusplus
 }
 #endif

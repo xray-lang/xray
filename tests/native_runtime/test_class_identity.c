@@ -244,12 +244,34 @@ static void check_text(const XrtManagedHeader *owner, const char *expected) {
 
 enum { INSTANCE_SLOT, SCRATCH_SLOT, OPTIONAL_SLOT, STRING_SLOT_COUNT };
 
+/* Copy a field the way generated code does: the receiver stores the returned
+ * owner and tag only after the copy has released the field guard. */
+static XrtManagedStatus optional_copy(const XrtClassFieldAccess *field, XrtHostNullableOwner *result) {
+    XrtManagedHeader *made = NULL;
+    uint8_t present = 2;
+    XrtManagedStatus status = xrt_class_string_field_copy(field, &present, &made);
+    if (status != XRT_MANAGED_OK) {
+        CHECK(!made && present == 2);
+        return status;
+    }
+    XrtManagedHeader *old = result->owner;
+    result->owner = made;
+    result->present = present;
+    xrt_managed_drop(old);
+    return status;
+}
+static XrtManagedStatus string_copy(const XrtClassFieldAccess *field, XrtManagedFrame *frame, size_t slot) {
+    XrtManagedHeader *made = NULL;
+    XrtManagedStatus status = xrt_class_string_field_copy(field, NULL, &made);
+    if (status == XRT_MANAGED_OK) slot_keep(frame, slot, made);
+    else CHECK(!made);
+    return status;
+}
+
 static void string_field_refusals(const XrtClassFieldAccess *field, XrtManagedFrame *frame,
     XrtHostNullableOwner *result, StringClassBacking *backing, XrtManagedHeader *first, XrtManagedHeader *second) {
     const XrtManagedStatus bad = XRT_MANAGED_ARGUMENT;
-    CHECK(xrt_class_string_field_copy(field, frame, OPTIONAL_SLOT, SIZE_MAX) == bad);
-    CHECK(xrt_class_string_field_copy(field, frame, SCRATCH_SLOT, 0) == bad);
-    CHECK(xrt_class_string_field_copy(field, frame, OPTIONAL_SLOT, 1) == bad);
+    CHECK(string_copy(field, frame, SCRATCH_SLOT) == bad);
     CHECK(xrt_class_string_field_replace(field, first, 2, true) == bad);
     CHECK(xrt_class_string_field_replace(field, first, 0, true) == bad);
     CHECK(xrt_class_string_field_replace(field, NULL, 1, true) == bad);
@@ -257,17 +279,13 @@ static void string_field_refusals(const XrtClassFieldAccess *field, XrtManagedFr
     CHECK(xrt_class_string_field_replace(field, &backing->header, 1, true) == bad);
     XrtManagedSlotLocation guard = {.busy=&backing->guards[1]};
     OK(xrt_managed_domain_enter(guard));
-    CHECK(xrt_class_string_field_copy(field, frame, OPTIONAL_SLOT, 0) == bad);
+    CHECK(optional_copy(field, result) == bad);
     CHECK(xrt_class_string_field_replace(field, first, 1, true) == bad);
     CHECK(xrt_managed_domain_held(guard));
     xrt_managed_domain_leave(guard);
 
-    result->present = 2;
-    CHECK(xrt_class_string_field_copy(field, frame, OPTIONAL_SLOT, 0) == bad);
-    CHECK(result->present == 2 && result->owner == first);
-    result->present = 1;
     backing->row.optional.present = 0;
-    CHECK(xrt_class_string_field_copy(field, frame, OPTIONAL_SLOT, 0) == bad);
+    CHECK(optional_copy(field, result) == bad);
     CHECK(xrt_class_string_field_replace(field, first, 1, true) == bad);
     CHECK(!backing->row.optional.present && backing->row.optional.owner == second);
     backing->row.optional.present = 1;
@@ -279,7 +297,7 @@ static void string_field_refusals(const XrtClassFieldAccess *field, XrtManagedFr
     atomic_store(&first->references, first_references);
     const int32_t second_references = xr_signed_rc_read(&second->references);
     atomic_store(&second->references, INT32_MAX);
-    CHECK(xrt_class_string_field_copy(field, frame, OPTIONAL_SLOT, 0) == XRT_MANAGED_REFCOUNT);
+    CHECK(optional_copy(field, result) == XRT_MANAGED_REFCOUNT);
     CHECK(xrt_class_string_field_replace(field, second, 1, true) == XRT_MANAGED_REFCOUNT);
     CHECK(xr_signed_rc_read(&second->references) == INT32_MAX);
     atomic_store(&second->references, second_references);
@@ -343,9 +361,9 @@ static void string_field_transactions(void) {
     XrtClassFieldAccess plain = {&backing->header,class_plan,0}, optional = {&backing->header,class_plan,1};
     XrtClassFieldAccess immutable = {&backing->header,class_plan,2}, foreign = {&backing->header,other_plan,1};
     XrtClassFieldAccess missing = {&backing->header,class_plan,3};
-    CHECK(xrt_class_string_field_copy(&foreign, frame, OPTIONAL_SLOT, 0) == XRT_MANAGED_ARGUMENT);
+    CHECK(optional_copy(&foreign, result) == XRT_MANAGED_ARGUMENT);
     CHECK(xrt_class_string_field_replace(&immutable, first, 1, false) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_class_string_field_copy(&missing, frame, OPTIONAL_SLOT, 0) == XRT_MANAGED_BOUNDS);
+    CHECK(optional_copy(&missing, result) == XRT_MANAGED_BOUNDS);
     const XrtValuePlan *borrow_type = NULL;
     const void *borrow = NULL;
     CHECK(xrt_class_field_borrow(&backing->header, class_plan, 0, &borrow_type, &borrow) == XRT_MANAGED_ARGUMENT);
@@ -360,13 +378,13 @@ static void string_field_transactions(void) {
     initial.immutable = first;
     OK(class_into(frame, SCRATCH_SLOT, ops, &initial));
     const XrtClassFieldAccess initialized = {read_owner(frame, SCRATCH_SLOT),class_plan,1};
-    OK(xrt_class_string_field_copy(&initialized, frame, OPTIONAL_SLOT, 0));
+    OK(optional_copy(&initialized, result));
     OK(xrt_managed_slot_drop(frame, SCRATCH_SLOT));
     CHECK(result->present == 1 && result->owner == first);
-    OK(xrt_class_string_field_copy(&optional, frame, OPTIONAL_SLOT, 0));
+    OK(optional_copy(&optional, result));
     CHECK(!result->present && !result->owner);
     OK(xrt_class_string_field_replace(&optional, first, 1, true));
-    OK(xrt_class_string_field_copy(&optional, frame, OPTIONAL_SLOT, 0));
+    OK(optional_copy(&optional, result));
     CHECK(result->present == 1 && result->owner == first);
     OK(xrt_class_string_field_replace(&optional, second, 1, true));
     check_text(result->owner, "first");
@@ -374,11 +392,11 @@ static void string_field_transactions(void) {
     const int32_t references = xr_signed_rc_read(&second->references);
     OK(xrt_class_string_field_replace(&optional, second, 1, true));
     CHECK(xr_signed_rc_read(&second->references) == references);
-    OK(xrt_class_string_field_copy(&optional, frame, OPTIONAL_SLOT, 0));
+    OK(optional_copy(&optional, result));
     CHECK(result->present == 1 && result->owner == second);
     OK(xrt_class_string_field_replace(&optional, NULL, 0, true));
     check_text(result->owner, "second");
-    OK(xrt_class_string_field_copy(&optional, frame, OPTIONAL_SLOT, 0));
+    OK(optional_copy(&optional, result));
     CHECK(!result->present && !result->owner);
 
     OK(SLOT_INTO(frame, SCRATCH_SLOT, xrt_string_backing_create(&types, "retired", 7, 0, &slot_out)));
@@ -393,7 +411,7 @@ static void string_field_transactions(void) {
     XrtManagedSlotLocation destination;
     OK(xrt_managed_slot_location(frame, INSTANCE_SLOT, &destination));
     audit.watched = backing; audit.published = destination.owner; audit.frame = frame; audit.slot = INSTANCE_SLOT;
-    OK(xrt_class_string_field_copy(&plain, frame, INSTANCE_SLOT, SIZE_MAX));
+    OK(string_copy(&plain, frame, INSTANCE_SLOT));
     CHECK(audit.observed == 2 && !audit.watched);
     check_text(read_owner(frame, INSTANCE_SLOT), "second");
 

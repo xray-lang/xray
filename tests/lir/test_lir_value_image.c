@@ -388,7 +388,7 @@ static void class_array_update_failure_preserves_the_field(bool byte_array) {
     MANAGED(class_into(frame,1,holder.ops,&old));
     MANAGED(xrt_managed_slot_borrow(frame,1,&instance));
     const XrtClassFieldAccess access={instance,holder.plan,0};
-    MANAGED(xrt_class_array_field_copy(&access,frame,2));
+    MANAGED(SLOT_INTO(frame,2,xrt_class_array_field_copy(&access,&slot_out)));
     const int64_t appended = byte_array ? UINT8_MAX : -7;
     XrtBillingStats before=xrt_billing_owner_stats(owner.billing);
     CHECK(xrt_class_array_field_replace(&access,wrong)==XRT_MANAGED_ARGUMENT);
@@ -402,10 +402,10 @@ static void class_array_update_failure_preserves_the_field(bool byte_array) {
     XrtBillingStats after=xrt_billing_owner_stats(owner.billing);
     CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
     MANAGED(xrt_managed_slot_borrow(frame,3,&work)); CHECK(!work);
-    MANAGED(xrt_class_array_field_copy(&access,frame,4));
+    MANAGED(SLOT_INTO(frame,4,xrt_class_array_field_copy(&access,&slot_out)));
     MANAGED(xrt_managed_slot_borrow(frame,4,&read)); CHECK(read==old);
     MANAGED(xrt_class_array_field_push(&access,frame,3,&backings,appended));
-    MANAGED(xrt_class_array_field_copy(&access,frame,4));
+    MANAGED(SLOT_INTO(frame,4,xrt_class_array_field_copy(&access,&slot_out)));
     read=NULL;
     MANAGED(xrt_managed_slot_borrow(frame,4,&read)); CHECK(read!=old);
     CHECK(((const XrtArrayBacking *)old)->length==1 && ((const XrtArrayBacking *)read)->length==2);
@@ -414,7 +414,7 @@ static void class_array_update_failure_preserves_the_field(bool byte_array) {
     CHECK(!(byte_array ? memcmp(((const XrtArrayBacking *)read)->elements,expected_bytes,sizeof(expected_bytes)) :
         memcmp(((const XrtArrayBacking *)read)->elements,expected_i64,sizeof(expected_i64))));
     MANAGED(xrt_class_array_field_replace(&access,old));
-    MANAGED(xrt_class_array_field_copy(&access,frame,4));
+    MANAGED(SLOT_INTO(frame,4,xrt_class_array_field_copy(&access,&slot_out)));
     read=NULL;
     MANAGED(xrt_managed_slot_borrow(frame,4,&read)); CHECK(read==old);
     MANAGED(xrt_managed_root_destroy(&root)); xrt_backing_types_drop(&backings);

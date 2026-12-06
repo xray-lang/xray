@@ -99,16 +99,17 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
     if (read) operation = "copy";
     bool string_item = push && c_value_type(c, v->operands[1]) == XR_LIR_STRING;
     if (push) operation = string_item ? "push_string" : "push";
-    c_format(c, "    xrt_native_class_array_field_%s(&(XrtNativeClassField){", operation);
+    if (read) c_frame_home_store(c, c->homes->values[v->result].temporary_first_owner);
+    else c_text(c, "    ");
+    c_format(c, "xrt_native_class_array_field_%s(&(XrtNativeClassField){", operation);
     c_value(c,v->operands[0]);
     c_format(c,", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64 ")}", object->type, v->bits);
-    if (read) c_format(c,", xrl_frame, %zu", c->homes->values[v->result].temporary_first_owner);
     if (push) c_format(c,", xrl_frame, %zu", workspace->first_owner);
     if (!read) {
         c_text(c, string_item ? ", (const XrtStringBacking *)" : ", ");
         c_value(c, v->operands[1]);
     }
-    c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
+    c_format(c,read ? ", UINT32_C(%" PRIu32 ")));\n" : ", UINT32_C(%" PRIu32 "));\n",source);
     if (read) c_values_publish_leaf(c,v->result,source);
 }
 static void c_class_string_field(LirC *c, const XrLirInstructionView *v, uint32_t source) {
@@ -116,17 +117,19 @@ static void c_class_string_field(LirC *c, const XrLirInstructionView *v, uint32_
     XrLirType type = read ? v->type : c_value_type(c, v->operands[1]);
     bool nullable = type != XR_LIR_STRING;
     const XrLirValueHome *object = &c->homes->values[v->operands[0]];
-    if (read) c_values_ensure(c, source);
-    c_format(c, "    xrt_native_class_string_field_%s(&(XrtNativeClassField){", read ? "copy" : "replace");
+    const XrLirValueHome *home = read ? &c->homes->values[v->result] : NULL;
+    if (read) {
+        c_values_ensure(c, source);
+        XR_CHECK(home->owner_count == 1 && home->offset != SIZE_MAX,
+            "verified String field snapshot has one stable inline owner");
+        if (nullable) c_text(c, "    { uint8_t xrl_present = 0;\n      XrtManagedHeader *xrl_made = ");
+        else c_frame_home_store(c, home->first_owner);
+    } else c_text(c, "    ");
+    c_format(c, "xrt_native_class_string_field_%s(&(XrtNativeClassField){", read ? "copy" : "replace");
     c_value(c, v->operands[0]);
     c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64 ")}", object->type, v->bits);
     if (read) {
-        const XrLirValueHome *home = &c->homes->values[v->result];
-        XR_CHECK(home->owner_count == 1 && home->offset != SIZE_MAX,
-            "verified String field snapshot has one stable inline owner");
-        c_format(c, ", xrl_frame, %zu, ", home->first_owner);
-        if (nullable) c_format(c, "%zu", home->offset);
-        else c_text(c, "SIZE_MAX");
+        c_text(c, nullable ? ", &xrl_present" : ", NULL");
     } else {
         c_text(c, ", (const XrtManagedHeader *)");
         c_value(c, v->operands[1]);
@@ -136,7 +139,16 @@ static void c_class_string_field(LirC *c, const XrLirInstructionView *v, uint32_
             c_text(c, ".tag, true");
         } else c_text(c, ", UINT8_C(1), false");
     }
+    if (read && !nullable) {
+        c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
+        return;
+    }
     c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+    if (!read) return;
+    c_frame_home_replace(c, home->first_owner);
+    c_text(c, "xrl_made);\n      ");
+    c_value(c, v->result);
+    c_text(c, ".tag = xrl_present;\n    }\n");
 }
 static void c_host_environment_get(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     const XrLirValueHome *home = &c->homes->values[v->result];

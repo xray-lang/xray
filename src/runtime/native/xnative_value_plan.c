@@ -879,52 +879,26 @@ static XrtManagedStatus class_string_field(const XrtClassFieldAccess *access, bo
     return XRT_MANAGED_OK;
 }
 
-static uint8_t *class_string_destination_tag(XrtManagedFrame *frame, size_t offset,
-    XrtManagedSlotLocation destination, const XrtValuePlanSpec *type) {
-    void *payload = NULL;
-    size_t extent = 0;
-    if (xrt_managed_frame_payload(frame, &payload, &extent) != XRT_MANAGED_OK ||
-        offset > extent || type->size > extent - offset) return NULL;
-    uint8_t *bytes = (uint8_t *)payload + offset;
-    if ((uintptr_t)bytes % type->alignment ||
-        (uint8_t *)destination.owner != bytes + type->nullable.payload_offset) return NULL;
-    return xrt_managed_frame_scalar_byte(frame, offset + type->nullable.tag_offset);
-}
-
 XR_FUNCDEF XrtManagedStatus xrt_class_string_field_copy(const XrtClassFieldAccess *access,
-    XrtManagedFrame *frame, size_t destination, size_t nullable_offset) {
-    bool nullable = nullable_offset != SIZE_MAX;
+    uint8_t *present, XrtManagedHeader **empty) {
+    if (!empty || *empty) return XRT_MANAGED_ARGUMENT;
+    bool nullable = present != NULL;
     ClassStringField source;
     XrtManagedStatus status = class_string_field(access, nullable, &source);
     if (status != XRT_MANAGED_OK) return status;
-    XrtManagedSlotLocation target;
-    status = xrt_managed_slot_location(frame, destination, &target);
-    if (status != XRT_MANAGED_OK) return status;
-    uint8_t *tag = nullable ? class_string_destination_tag(frame, nullable_offset, target, source.type) : NULL;
-    if (nullable && !tag) return XRT_MANAGED_ARGUMENT;
-    status = xrt_managed_domain_enter(target);
-    if (status != XRT_MANAGED_OK) return status;
-    XrtManagedHeader *retired = NULL;
+    /* The receiver stores the copy after the field guard is released, so a
+     * reused home holding the instance's last reference retires it unguarded. */
     status = xrt_managed_domain_enter(source.location);
-    if (status == XRT_MANAGED_OK) {
-        XrtManagedHeader *value = *source.location.owner;
-        uint8_t present = nullable ? *source.tag : 1;
-        if (target.pending->value || target.pending->allocation_bytes ||
-            !class_string_value_valid(value, present) || (tag && !class_string_value_valid(*target.owner, *tag)))
-            status = XRT_MANAGED_ARGUMENT;
-        else if (value && !xrt_managed_retain(value)) status = XRT_MANAGED_REFCOUNT;
-        else {
-            retired = *target.owner;
-            *target.owner = value;
-            if (tag) *tag = present;
-        }
-        xrt_managed_domain_leave(source.location);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtManagedHeader *value = *source.location.owner;
+    uint8_t tag = nullable ? *source.tag : 1;
+    if (!class_string_value_valid(value, tag)) status = XRT_MANAGED_ARGUMENT;
+    else if (value && !xrt_managed_retain(value)) status = XRT_MANAGED_REFCOUNT;
+    else {
+        *empty = value;
+        if (present) *present = tag;
     }
-    /* A reused result slot can have the receiver's last reference. Release
-     * its interior guard before retiring it, while the frame still rejects
-     * reentrant ownership changes. */
-    xrt_managed_drop(retired);
-    xrt_managed_domain_leave(target);
+    xrt_managed_domain_leave(source.location);
     return status;
 }
 

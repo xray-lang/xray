@@ -301,13 +301,32 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             }
             if ((slot.flags & XRT_VALUE_FIELD_MUTABLE) && !rbc_writable_class_scalar(activation->image,field_type)) {
                 const XrLirValueHome *destination=rbc_value_home(activation->code,access.result);
+                XrtManagedHeader *made=NULL;
                 if (rbc_writable_class_string(activation->image,field_type)) {
-                    size_t nullable_offset=field_type->kind==XRT_VALUE_NULLABLE ? destination->offset : SIZE_MAX;
-                    return xrt_class_string_field_copy(&field_access,activation->frame,
-                        destination->first_owner,nullable_offset);
+                    if (field_type->kind!=XRT_VALUE_NULLABLE) {
+                        status=xrt_class_string_field_copy(&field_access,NULL,&made);
+                        return rbc_value_store_owner(activation,destination->first_owner,status,made);
+                    }
+                    uint8_t present=0;
+                    status=xrt_class_string_field_copy(&field_access,&present,&made);
+                    RbcValuePayload result={0};
+                    if (status==XRT_MANAGED_OK)
+                        status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.result),&result);
+                    XrtManagedHeader **owner=status==XRT_MANAGED_OK ?
+                        xrt_managed_frame_local_owner(&activation->frame_locations,destination->first_owner) : NULL;
+                    if (status==XRT_MANAGED_OK && (!owner || (uint8_t *)owner!=result.address+field_type->nullable_payload))
+                        status=XRT_MANAGED_ARGUMENT;
+                    if (status!=XRT_MANAGED_OK) {
+                        xrt_managed_drop(made);
+                        return status;
+                    }
+                    xrt_managed_home_replace(owner,made);
+                    result.address[field_type->nullable_tag]=present;
+                    return XRT_MANAGED_OK;
                 }
                 if (!rbc_writable_class_array(field_type->kind)) return XRT_MANAGED_ARGUMENT;
-                status=xrt_class_array_field_copy(&field_access,activation->frame,destination->temporary_first_owner);
+                status=xrt_class_array_field_copy(&field_access,&made);
+                status=rbc_value_store_owner(activation,destination->temporary_first_owner,status,made);
                 return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
             }
             const XrtValuePlan *field_plan=NULL; const void *field=NULL;

@@ -15,12 +15,22 @@
 #include "xnative_string_backing.h"
 
 XR_FUNCDEF XrtManagedStatus xrt_class_array_field_copy(const XrtClassFieldAccess *access,
-    XrtManagedFrame *frame, size_t destination) {
+    XrtManagedHeader **empty) {
+    if (!empty || *empty) return XRT_MANAGED_ARGUMENT;
     XrtExternalOwner field;
     XrtManagedStatus status = xrt_class_array_binding(access,&field,NULL);
     if (status != XRT_MANAGED_OK) return status;
-    return xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=destination,.nulls=XRT_PLACE_NONNULL},
-        (XrtPlace){.external=&field,.nulls=XRT_PLACE_NONNULL}, NULL);
+    XrtManagedSlotLocation guard = {.busy=field.busy};
+    status = xrt_managed_domain_enter(guard);
+    if (status != XRT_MANAGED_OK) return status;
+    status = field.preflight(field.context,XRT_PLACE_COPY_FROM);
+    if (status == XRT_MANAGED_OK && !*field.owner) status = XRT_MANAGED_ARGUMENT;
+    if (status == XRT_MANAGED_OK) {
+        if (xrt_managed_retain(*field.owner)) *empty = *field.owner;
+        else status = XRT_MANAGED_REFCOUNT;
+    }
+    xrt_managed_domain_leave(guard);
+    return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_class_array_field_replace(const XrtClassFieldAccess *access,
     const XrtManagedHeader *incoming) {

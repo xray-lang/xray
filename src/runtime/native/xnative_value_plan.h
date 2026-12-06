@@ -154,8 +154,11 @@ XR_FUNC XrtManagedStatus xrt_class_field_borrow(const XrtManagedHeader *,
 XR_FUNC XrtManagedStatus xrt_class_scalar_field_write(XrtManagedHeader *,
     const XrtValuePlan *expected, size_t index, const void *bytes, size_t size);
 struct XrtClassFieldAccess;
+/* A NULL present selects String; otherwise the field is Nullable<String> and
+ * *present receives its tag. The true-empty output receives a new reference,
+ * and stays NULL for an absent value. */
 XR_FUNC XrtManagedStatus xrt_class_string_field_copy(const struct XrtClassFieldAccess *,
-    XrtManagedFrame *, size_t destination, size_t nullable_offset);
+    uint8_t *present, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_class_string_field_replace(const struct XrtClassFieldAccess *,
     const XrtManagedHeader *incoming, uint8_t present, bool nullable);
 
