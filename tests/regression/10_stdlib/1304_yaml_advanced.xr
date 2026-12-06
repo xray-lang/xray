@@ -128,6 +128,30 @@ fn test_octal_numbers() throws(YamlError) {
     assertEqual(getInt(obj, "oct"), 63)
 }
 
+@test
+fn test_prefixed_integer_bounds() throws(YamlError) {
+    const values = try yaml.parse("maxHex: +0x7FFFFFFFFFFFFFFF\nminHex: -0X8000000000000000\n" +
+        "maxOctal: 0o777777777777777777777\nminOctal: -0O1000000000000000000000")
+    const max = 9223372036854775807
+    const min = -max - 1
+    assertEqual(getInt(values, "maxHex"), max)
+    assertEqual(getInt(values, "minHex"), min)
+    assertEqual(getInt(values, "maxOctal"), max)
+    assertEqual(getInt(values, "minOctal"), min)
+}
+
+@test
+fn test_non_integer_prefixed_scalars_keep_their_text() throws(YamlError) {
+    const values = try yaml.parse("badHex: 0x1g\nbadOctal: 0o078\nnoDigits: 0x\n" +
+        "unicode: 0x1春\ntooHigh: 0x8000000000000000\ntooLow: -0o1000000000000000000001")
+    assertEqual(getStr(values, "badHex"), "0x1g")
+    assertEqual(getStr(values, "badOctal"), "0o078")
+    assertEqual(getStr(values, "noDigits"), "0x")
+    assertEqual(getStr(values, "unicode"), "0x1春")
+    assertEqual(getStr(values, "tooHigh"), "0x8000000000000000")
+    assertEqual(getStr(values, "tooLow"), "-0o1000000000000000000001")
+}
+
 // ===== String that looks like hex but is not =====
 
 @test
