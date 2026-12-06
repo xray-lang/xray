@@ -720,6 +720,7 @@ def run_cold_json_parse_with_rest(args, work):
                            ("public_nested_class_parse_rest", "public-json-nested-class-rest-cold"),
                            ("public_nullable_class_parse_rest", "public-json-nullable-class-rest-cold"),
                            ("public_nullable_class_default_rest", "public-json-nullable-class-default-rest-cold"),
+                           ("public_readonly_f64_map_class_rest", "public-json-readonly-f64-map-class-rest-cold"),
                            ("public_integer_array_record", "public-json-integer-array-record-cold"),
                            ("public_string_array_record", "public-json-string-array-record-cold"),
                            ("public_integer_map_record", "public-json-integer-map-record-cold"),
@@ -1893,6 +1894,10 @@ def run_json_warm_class_controls(args, work):
 def run_json_warm_class_default_controls(args, work):
     run_public_json_document(args, work / "public-json-nullable-class-default-decode", "public_nullable_class_default_decode")
     run_public_json_document(args, work / "public-json-readonly-f64-map-class", "public_readonly_f64_map_class")
+    run_public_json_document(args, work / "public-json-readonly-f64-map-class-rest", "public_readonly_f64_map_class_rest")
+    run_json_public_panic(args, work / "public-json-readonly-f64-map-class-rest-range",
+                          "readonly_f64_map_class_rest_range_reject",
+                          b"[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange")
     run_public_json_document(args, work / "public-json-nullable-class-default-parse", "public_nullable_class_default_parse")
     run_public_json_document(args, work / "public-json-nullable-class-default-rest", "public_nullable_class_default_rest")
     run_json_public_panic(args, work / "public-json-nullable-class-default-rest-range",

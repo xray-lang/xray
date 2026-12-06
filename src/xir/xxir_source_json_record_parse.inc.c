@@ -335,7 +335,6 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
     if (class_plan && decoder->indexed) {
         class_fields = *decoder;
         class_fields.bool_map_reader = UINT32_MAX;
-        class_fields.float_map_reader = UINT32_MAX;
         decoder = &class_fields;
     }
     XrHirNominalShape shape = {0};
