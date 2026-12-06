@@ -502,6 +502,7 @@ typedef enum XrRbcNativeKind {
 #undef XR_MATH_RBC_NATIVE
     XR_RBC_NATIVE_MATH_RANDOM,
     XR_RBC_NATIVE_MATH_RANDOM_INT,
+    XR_RBC_NATIVE_OS_CPU_COUNT,
     XR_RBC_NATIVE_COUNT
 } XrRbcNativeKind;
 
