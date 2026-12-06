@@ -39,17 +39,20 @@ static inline bool xrt_value_image_json_scalar_shape(const XrtValueImage *image,
     const XrtValueImageType *row = &image->types[index];
     const size_t alignment = _Alignof(uint64_t);
     const size_t payload = alignment;
-    if (!xrt_value_image_json_scalar(row) || !xrt_value_image_type_owner_free(row) ||
-        row->variant_count != XR_XIR_JSON_F64_ARM + 1u || row->sum_tag || row->sum_tag_size != 1 ||
+    const uint32_t last_arm = row->variant_count == XR_XIR_JSON_ARM_COUNT ? XR_XIR_JSON_OBJECT_ARM :
+        row->variant_count == XR_XIR_JSON_STRING_ARM + 1u ? XR_XIR_JSON_STRING_ARM : XR_XIR_JSON_F64_ARM;
+    if (!xrt_value_image_json_scalar(row) || row->owned_count ||
+        row->dynamic_owners != (last_arm >= XR_XIR_JSON_STRING_ARM ? 1u : 0u) ||
+        row->variant_count != last_arm + 1u || row->sum_tag || row->sum_tag_size != 1 ||
         row->sum_payload != payload || row->alignment != alignment ||
         row->size != xrt_value_sum_size(payload + sizeof(uint64_t), alignment) ||
-        row->field_count != XR_XIR_JSON_F64_ARM || !image->variants || !image->slots ||
+        row->field_count != last_arm || !image->variants || !image->slots ||
         row->first_variant > image->variant_count || row->variant_count > image->variant_count - row->first_variant ||
         row->first_field > image->slot_count || row->field_count > image->slot_count - row->first_field)
         return false;
     const XrtValueImageVariant *variants = image->variants + row->first_variant;
     if (variants[XR_XIR_JSON_NULL_ARM].first_field || variants[XR_XIR_JSON_NULL_ARM].field_count) return false;
-    for (uint32_t arm = XR_XIR_JSON_BOOL_ARM; arm <= XR_XIR_JSON_F64_ARM; ++arm) {
+    for (uint32_t arm = XR_XIR_JSON_BOOL_ARM; arm <= last_arm; ++arm) {
         uint32_t field = arm - XR_XIR_JSON_BOOL_ARM;
         const XrtValueImageSlot *slot = &image->slots[row->first_field + field];
         if (variants[arm].first_field != field || variants[arm].field_count != 1 ||
@@ -57,12 +60,180 @@ static inline bool xrt_value_image_json_scalar_shape(const XrtValueImage *image,
             slot->flags || slot->name_offset || slot->name_length) return false;
         const XrtValueImageType *child = &image->types[slot->type - 1];
         const bool boolean = arm == XR_XIR_JSON_BOOL_ARM;
-        if (child->kind != xrt_value_json_scalar_arm_kind((XrXirJsonArm)arm) ||
+        if (child->kind != xrt_value_json_scalar_arm_kind((XrXirJsonArm)arm)) return false;
+        if (xrt_value_json_owns(arm)) {
+            if (child->size != sizeof(XrtManagedHeader *) || child->alignment != _Alignof(XrtManagedHeader *) ||
+                child->dynamic_owners || child->owned_count != 1 || !image->owned_offsets ||
+                child->first_owned >= image->owned_count || image->owned_offsets[child->first_owned]) return false;
+        } else if (
             !xrt_value_image_type_owner_free(child) ||
             child->size != (boolean ? sizeof(uint8_t) : sizeof(uint64_t)) ||
             child->alignment != (boolean ? _Alignof(uint8_t) : alignment)) return false;
     }
     return true;
+}
+
+/* Call with an already bounded element index from the Array row. */
+/* Cold images carry an exact earlier scalar Sum for their one Map owner. */
+static inline bool xrt_value_image_json_scalar_map_shape(const XrtValueImage *image, uint32_t index) {
+    if (!image || !image->types || index >= image->type_count) return false;
+    const XrtValueImageType *row = &image->types[index];
+    return row->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR && !row->flags && !row->dynamic_owners &&
+        row->size == sizeof(XrtManagedHeader *) && row->alignment == _Alignof(XrtManagedHeader *) &&
+        row->owned_count == 1 && row->first_owned < image->owned_count && image->owned_offsets &&
+        !image->owned_offsets[row->first_owned] && row->element && row->element <= index &&
+        xrt_value_image_json_scalar_shape(image,row->element-1);
+}
+
+static inline bool xrt_value_image_record_map_shape(const XrtValueImage *image, uint32_t index) {
+    if (!image || !image->types || index >= image->type_count) return false;
+    const XrtValueImageType *row = &image->types[index];
+    if (row->kind != XRT_VALUE_MAP_STRING_RECORD || row->flags || row->dynamic_owners ||
+        row->size != sizeof(XrtManagedHeader *) || row->alignment != _Alignof(XrtManagedHeader *) ||
+        row->owned_count != 1 || row->first_owned >= image->owned_count || !image->owned_offsets ||
+        image->owned_offsets[row->first_owned] || !row->element || row->element > index) return false;
+    const XrtValueImageType *element = &image->types[row->element - 1];
+    return element->kind == XRT_VALUE_RECORD && !element->dynamic_owners && element->alignment &&
+        sizeof(XrtManagedHeader) % element->alignment == 0;
+}
+
+/* The image has been validated. Reidentify the closed scalar variant shape
+ * independently of the bytecode access before using its active ordinal. */
+static inline bool xrt_value_image_scalar_union(const XrtValueImage *image, uint32_t index) {
+    if (!image || !image->types || index >= image->type_count) return false;
+    const XrtValueImageType *row = &image->types[index];
+    uint32_t count = row->variant_count;
+    if (row->kind != XRT_VALUE_SUM || row->flags || count < 2 || count > 5 || row->field_count != count ||
+        row->sum_tag || row->sum_tag_size != 1 || !image->slots || !image->variants ||
+        row->first_field > image->slot_count || count > image->slot_count - row->first_field ||
+        row->first_variant > image->variant_count || count > image->variant_count - row->first_variant) return false;
+    unsigned seen = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        const XrtValueImageSlot *field = &image->slots[row->first_field + i];
+        const XrtValueImageVariant *variant = &image->variants[row->first_variant + i];
+        if (variant->first_field != i || variant->field_count != 1 || field->offset != row->sum_payload ||
+            !field->type || field->type > index || field->name_offset || field->name_length || field->flags)
+            return false;
+        unsigned member = xrt_value_scalar_union_member(image->types[field->type - 1].kind);
+        if (!member || (seen & member)) return false;
+        seen |= member;
+    }
+    return true;
+}
+
+static inline bool xrt_value_image_nested_array_element(const XrtValueImage *image, uint32_t index) {
+    if (!image || !image->types || index >= image->type_count) return false;
+    const uint32_t element = index;
+    for (;;) {
+        const XrtValueImageType *row = &image->types[index];
+        if (row->size != sizeof(XrtManagedHeader *) || row->alignment != _Alignof(XrtManagedHeader *) ||
+            row->dynamic_owners || row->owned_count != 1 || !image->owned_offsets ||
+            row->first_owned >= image->owned_count || image->owned_offsets[row->first_owned]) return false;
+        if (row->kind == XRT_VALUE_ARRAY_I64) return !row->element;
+        if (xrt_value_kind_is_matrix_row(row->kind)) return index == element && !row->element;
+        if (row->kind != XRT_VALUE_ARRAY_INLINE || !row->element || row->element > index) return false;
+        index = row->element - 1;
+    }
+}
+
+static inline bool xrt_value_image_collection_union(const XrtValueImage *image, uint32_t index) {
+    if (!image || !image->types || index >= image->type_count) return false;
+    const XrtValueImageType *row = &image->types[index];
+    const size_t alignment = _Alignof(XrtManagedHeader *);
+    if (row->kind != XRT_VALUE_SUM || row->flags || row->field_count != 2 || row->variant_count != 2 ||
+        row->sum_tag || row->sum_tag_size != 1 || row->sum_payload != alignment ||
+        row->alignment != alignment ||
+        row->size != xrt_value_sum_size(alignment + sizeof(XrtManagedHeader *), alignment) ||
+        row->owned_count || row->dynamic_owners != 1 || !image->slots || !image->variants ||
+        row->first_field > image->slot_count || 2 > image->slot_count - row->first_field ||
+        row->first_variant > image->variant_count || 2 > image->variant_count - row->first_variant) return false;
+    const XrtValueImageType *children[2];
+    for (uint32_t i = 0; i < 2; ++i) {
+        const XrtValueImageSlot *field = &image->slots[row->first_field + i];
+        const XrtValueImageVariant *variant = &image->variants[row->first_variant + i];
+        if (variant->first_field != i || variant->field_count != 1 || field->offset != alignment ||
+            !field->type || field->type > index || field->name_offset || field->name_length || field->flags)
+            return false;
+        children[i] = &image->types[field->type - 1];
+    }
+    const XrtValueImageType *collection = children[1];
+    if (children[0]->kind == XRT_VALUE_I64)
+        return collection->kind == XRT_VALUE_ARRAY_F64 && !collection->element;
+    if (children[0]->kind != XRT_VALUE_STRING) return false;
+    if (xrt_value_json_union_map_kind(collection->kind) || xrt_value_json_scalar_array_kind(collection->kind))
+        return !collection->element;
+    if (collection->kind == XRT_VALUE_MAP_STRING_RECORD)
+        return xrt_value_image_record_map_shape(image, (uint32_t)(collection - image->types));
+    if (collection->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR)
+        return xrt_value_image_json_scalar_map_shape(image, (uint32_t)(collection - image->types)) &&
+            image->types[collection->element - 1].variant_count == XR_XIR_JSON_ARM_COUNT;
+    return collection->kind == XRT_VALUE_ARRAY_INLINE &&
+        collection->element && collection->element <= (size_t)(collection - image->types) &&
+        (xrt_value_image_json_scalar_shape(image, collection->element - 1) ||
+            xrt_value_image_nested_array_element(image, collection->element - 1));
+}
+
+/* Each ordinal of this union carries a fixed scalar, an array owner, or a
+ * record with its own inline ownership plan. */
+static inline bool xrt_value_image_record_union(const XrtValueImage *image, uint32_t index) {
+    if (!image || !image->types || index >= image->type_count) return false;
+    const XrtValueImageType *row = &image->types[index];
+    uint32_t count = row->variant_count;
+    if (row->kind != XRT_VALUE_SUM || row->flags || count < 2 || count > 5 || row->field_count != count ||
+        row->sum_tag || row->sum_tag_size != 1 || !image->slots || !image->variants ||
+        row->first_field > image->slot_count || count > image->slot_count - row->first_field ||
+        row->first_variant > image->variant_count || count > image->variant_count - row->first_variant) return false;
+    bool scalar = false, record = false;
+    for (uint32_t arm = 0; arm < count; ++arm) {
+        const XrtValueImageSlot *field = &image->slots[row->first_field + arm];
+        const XrtValueImageVariant *variant = &image->variants[row->first_variant + arm];
+        if (variant->first_field != arm || variant->field_count != 1 || field->offset != row->sum_payload ||
+            !field->type || field->type > index || field->name_offset || field->name_length || field->flags) return false;
+        const XrtValueImageType *child = &image->types[field->type - 1];
+        if (child->kind == XRT_VALUE_RECORD) record = true;
+        else if (xrt_value_scalar_union_member(child->kind)) scalar = true;
+        else if (!xrt_value_json_scalar_array_kind(child->kind) || child->element) return false;
+    }
+    return scalar && record;
+}
+
+static inline bool xrt_value_image_path_segment(const XrtValueImage *image, uint32_t index) {
+    const XrtValueImageType *row = &image->types[index];
+    const size_t alignment = _Alignof(int64_t) > _Alignof(XrtManagedHeader *) ?
+        _Alignof(int64_t) : _Alignof(XrtManagedHeader *);
+    const size_t extent = sizeof(int64_t) > sizeof(XrtManagedHeader *) ?
+        sizeof(int64_t) : sizeof(XrtManagedHeader *);
+    if (row->kind != XRT_VALUE_SUM || row->flags || row->field_count != 2 || row->variant_count != 2 ||
+        row->sum_tag || row->sum_tag_size != 1 || row->sum_payload != alignment ||
+        row->alignment != alignment || row->size != xrt_value_sum_size(alignment + extent, alignment) ||
+        row->owned_count || row->dynamic_owners != 1 ||
+        !image->slots || !image->variants || row->first_field > image->slot_count ||
+        row->field_count > image->slot_count - row->first_field || row->first_variant > image->variant_count ||
+        row->variant_count > image->variant_count - row->first_variant) return false;
+    const XrtValueImageType *children[2];
+    for (uint32_t i = 0; i < 2; ++i) {
+        const XrtValueImageSlot *field = &image->slots[row->first_field + i];
+        const XrtValueImageVariant *variant = &image->variants[row->first_variant + i];
+        if (variant->first_field != i || variant->field_count != 1 || field->offset != alignment ||
+            !field->type || field->type > index || field->name_offset || field->name_length || field->flags)
+            return false;
+        children[i] = &image->types[field->type - 1];
+    }
+    const XrtValueImageType *integer = children[0], *string = children[1];
+    return xrt_value_path_segment_kinds(integer->kind, string->kind) &&
+        integer->size == sizeof(int64_t) && integer->alignment == _Alignof(int64_t) &&
+        xrt_value_image_type_owner_free(integer) &&
+        string->size == sizeof(XrtManagedHeader *) && string->alignment == _Alignof(XrtManagedHeader *) &&
+        !string->dynamic_owners && string->owned_count == 1 && image->owned_offsets &&
+        string->first_owned < image->owned_count && !image->owned_offsets[string->first_owned];
+}
+
+static inline bool xrt_value_image_inline_array_element(const XrtValueImage *image, uint32_t index) {
+    if (!image || !image->types || index >= image->type_count) return false;
+    const XrtValueImageType *row = &image->types[index];
+    return xrt_value_inline_array_element_supported(row->kind, row->class_storage) ||
+        xrt_value_image_json_scalar_shape(image, index) || xrt_value_image_path_segment(image, index) ||
+        xrt_value_image_nested_array_element(image, index);
 }
 
 static inline bool xrt_value_image_nested_display(const XrtValueImageType *type) {
@@ -95,6 +266,16 @@ typedef struct XrtBoundInlineArray {
     const XrtValuePlan *element;
     XrtManagedOps *ops;
 } XrtBoundInlineArray;
+typedef struct XrtBoundJsonMap {
+    const XrtValuePlan *element;
+    XrtManagedOps *ops, *boxes;
+} XrtBoundJsonMap;
+XR_FUNC XrtManagedStatus xrt_value_image_json_map(const XrtValueImagePlans *, uint32_t id, XrtBoundJsonMap *);
+typedef struct XrtBoundRecordMap {
+    const XrtValuePlan *element;
+    XrtManagedOps *ops, *boxes;
+} XrtBoundRecordMap;
+XR_FUNC XrtManagedStatus xrt_value_image_record_map(const XrtValueImagePlans *, uint32_t id, XrtBoundRecordMap *);
 typedef struct XrtBoundClass {
     const XrtValuePlan *plan;
     XrtManagedOps *ops;

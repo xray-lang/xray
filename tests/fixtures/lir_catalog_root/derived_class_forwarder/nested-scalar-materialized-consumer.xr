@@ -1,0 +1,25 @@
+import {demand, findValue, read, readObject} from "./generic-forward"
+
+fn verify() {
+    const doc = try! JSON.parseValue("{\"labels\":[[],[\"雪\",\"a\\u0000b\"]],\"flags\":[[true,false]],\"measurements\":[[-0.0,0.5]],\"bad\":[[0.5],[1]]}")
+    const names = try! demand<Array<Array<string>>>(doc, ["labels"])
+    print(names[1][0])
+    print(len(names[1][1]))
+    const flags = findValue<Array<Array<bool>>>(doc, ["flags"])
+    print(flags![0][0])
+    print(flags![0][1])
+    const numbers = read<bool, Array<Array<f64>>>(false, try! JSON.require<JSON.Value>(doc, ["measurements"]))
+    print(1.0 / numbers![0][0] < 0.0)
+    print(numbers![0][1])
+    print(findValue<Array<Array<f64>>>(doc, ["bad"]) == null)
+    print(findValue<Array<Array<bool>>>(doc, ["missing"]) == null)
+
+    const absent = read<bool, Array<Array<string>>?>(true, try! JSON.parseValue("null"))
+    const emptyRows = read<bool, Array<Array<string>>?>(true, try! JSON.parseValue("[]"))
+    print(absent != null)
+    print(absent! == null)
+    print(len(emptyRows!!))
+    const object = try! JSON.parseObject("{\"labels\":[[\"value\"]]}")
+    print(readObject<Array<Array<string>>>(object, JSON.UnknownFields.Ignore) == null)
+}
+verify()

@@ -1,0 +1,87 @@
+{
+  "ordered": {
+    "exit": 0,
+    "stdout": "山雪\n9007199254740993\n新雪\n-1\nz\na\nm\n0\n別雪\n5\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_map_record_literal_create(": 4,
+      "xrt_native_map_record_index(": 3
+    }
+  },
+  "missing": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "duplicate": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0434: duplicate key \"p雪\" in Map literal (entries at {raw_source}:4:39 and {raw_source}:4:66)\n"
+  },
+  "map-parameter": {
+    "exit": 0,
+    "stdout": "owned\n",
+    "stderr": ""
+  },
+  "checked-call": {
+    "exit": 0,
+    "stdout": "true\n14\n禾苗\n禾苗\n新苗\nfirst\nlast\n",
+    "stderr": ""
+  },
+  "record-field": {
+    "exit": 0,
+    "stdout": "42\n树枝\nz\n新叶\n树枝\n0\n",
+    "stderr": ""
+  },
+  "live-binding-invoke": {
+    "exit": 0,
+    "stdout": "新\n9007199254740993\n尾\n-9\n",
+    "stderr": ""
+  },
+  "nullable-call": {
+    "exit": 0,
+    "stdout": "true\ntrue\n木本\ntrue\n木本\n4\ntrue\n",
+    "stderr": ""
+  },
+  "nullable-ref": {
+    "lowering_error": ":2:4: function parameter type is not supported by LIR lowering yet"
+  },
+  "nullable-state": {
+    "lowering_error": ":2:7: module slot payload type is not supported by LIR lowering yet"
+  },
+  "ref-parameter": {
+    "lowering_error": ":2:4: ordered record Map function parameter is not supported by LIR lowering yet"
+  },
+  "wrong-parameter": {
+    "source_error": ":5:9: error: expression cannot satisfy its declared type"
+  },
+  "wrong-nominal": {
+    "source_error": ":4:47: error: expression cannot satisfy its declared type"
+  },
+  "mutable": {
+    "exit": 0,
+    "stdout": "12\n保留\n9007199254740993\n新雪\n-3\n2\n5\nz\na\nd\n同宽\n0\n1\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_map_record_set(": 6
+    }
+  },
+  "immutable-set": {
+    "source_error": ":4:5: error: value mutation requires a mutable named root"
+  },
+  "empty-constructor": {
+    "exit": 0,
+    "stdout": "0\n0\n0\nz\nz\n雪山\n9007199254740993\n月\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_map_record_literal_create(": 3,
+      "xrt_native_map_record_set(": 3
+    }
+  },
+  "delete": {
+    "lowering_error": ":4:5: record Map mutation other than set is not supported by LIR lowering yet"
+  },
+  "other-row": {
+    "source_error": ":5:19: error: expression cannot satisfy its declared type"
+  }
+}

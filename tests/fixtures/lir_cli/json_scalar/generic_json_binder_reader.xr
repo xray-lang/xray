@@ -1,0 +1,27 @@
+export fn present<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path) -> bool {
+    return JSON.get<T>(root, path) != null
+}
+
+fn nextStep<Marker, T: JSON.Decodable>(marker: Marker, root: JSON.Value,
+    path: JSON.Path, remaining: i64) -> bool {
+    if (remaining == 0) {
+        return present<T>(root, path)
+    }
+    return tagged<T, Marker>(root, path, marker, remaining - 1)
+}
+
+export fn tagged<T: JSON.Decodable, Marker>(root: JSON.Value, path: JSON.Path,
+    marker: Marker, remaining: i64) -> bool {
+    return nextStep<Marker, T>(marker, root, path, remaining)
+}
+
+export fn pair<Left: JSON.Decodable, Right: JSON.Decodable>(left: JSON.Value, right: JSON.Object) -> bool {
+    const first = JSON.get<Left>(left, [])
+    const second = JSON.decodeObject<Right>(right)
+    return first != null && second != null
+}
+
+export fn checkRequired<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path) -> bool {
+    const value = try? JSON.require<T>(root, path)
+    return value != null
+}

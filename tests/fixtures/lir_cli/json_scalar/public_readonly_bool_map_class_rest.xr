@@ -1,0 +1,26 @@
+@derive(JSON)
+class Switches {
+    const flags: Map<string, bool>
+    const overrides: Map<string, bool>?
+
+    init(flags: Map<string, bool>, overrides: Map<string, bool>?) {
+        this.flags = flags
+        this.overrides = overrides
+    }
+}
+
+fn verify() {
+    const first = JSON.parseWithRest<Switches>("{\"first\":0,\"flags\":{\"off\":false,\"on\":true},\"last\":null}")
+    print(first.value.flags.keys()[0])
+    print(first.value.flags["off"])
+    print(first.value.flags["on"])
+    print(first.value.overrides == null)
+    print(first.rest.keys()[0])
+    print(first.rest.keys()[1])
+
+    const next = JSON.parseWithRest<Switches>("{\"flags\":{},\"overrides\":{\"enabled\":true},\"extra\":true}")
+    print(len(next.value.flags))
+    print(next.value.overrides!["enabled"])
+    print(next.rest.keys()[0])
+}
+verify()

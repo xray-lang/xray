@@ -1,0 +1,15 @@
+fn exercise(write: bool) {
+    const initial: Array<bool> = [true, false]
+    var items: Array<bool> = []
+    for (item in initial) { items.push(item) }
+    const before = items
+    items[0] = write
+    items.push(!write)
+    print(initial[0])
+    print(before[0])
+    print(items[0])
+    print(items[2])
+    print(len(before))
+    print(len(items))
+}
+exercise(false)

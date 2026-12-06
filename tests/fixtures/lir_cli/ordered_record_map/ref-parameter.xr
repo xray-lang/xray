@@ -1,0 +1,9 @@
+struct Entry { title: string; count: i64 }
+fn update(rows: ref Map<string, Entry>) {
+    rows.set("x", Entry{title: "replacement", count: 0})
+}
+fn run() {
+    var rows: Map<string, Entry> = {"x": Entry{title: "owned", count: 1}}
+    update(ref rows)
+}
+run()

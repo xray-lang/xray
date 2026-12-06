@@ -1,0 +1,18 @@
+import {Batch, readNested, recordText, observedTrace} from "./generic-forward"
+
+fn verify() {
+    const text = "{\"seal\":4,\"second\":{\"id\":3,\"title\":\"b\"},\"first\":{\"title\":\"a\",\"id\":2,\"extra\":true}}"
+    const batch = try! readNested<Batch>(text: recordText(text))
+    print(batch.first.title)
+    print(batch.second.title)
+    print(batch.seal)
+    print(observedTrace())
+    const wrong = "{\"first\":{\"title\":\"c\",\"id\":5},\"second\":{\"title\":\"d\",\"id\":false},\"seal\":7}"
+    try { readNested<Batch>(recordText(wrong)) }
+    catch (error: JSON.ParseError) { print(error) }
+    print(observedTrace())
+    try { readNested<Batch>(unknown: JSON.UnknownFields.Reject, text: recordText(text)) }
+    catch (error: JSON.ParseError) { print(error) }
+    print(observedTrace())
+}
+verify()

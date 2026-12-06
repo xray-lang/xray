@@ -1,0 +1,34 @@
+enum Fault { Missing }
+struct Entry { title: string; count: i64 }
+
+fn read(rows: Map<string, Entry>?) -> Map<string, Entry>? { return rows }
+fn verify(ok: bool) throws(Fault) { if (!ok) { throw Fault.Missing } }
+fn choose(rows: Map<string, Entry>, state: i64) throws(Fault) -> Map<string, Entry>? {
+    if (state == 0) { throw Fault.Missing }
+    if (state == 1) { return null }
+    return rows
+}
+
+fn run(text: string) {
+    const initial: Map<string, Entry> = {"x": Entry{title: text + "本", count: 4}}
+    const missing = try? choose(initial, 0)
+    const absent = try? choose(initial, 1)
+    print(missing == null)
+    print(absent == null)
+
+    const kept = read(try? choose(initial, 2))
+    print(kept!["x"].title)
+    try {
+        verify(false)
+        print(0)
+    } catch (error: Fault) {
+        print(error == Fault.Missing)
+        print(kept!["x"].title)
+    }
+    try! verify(true)
+    print(kept!["x"].count)
+    const empty: Map<string, Entry> = {}
+    const presentEmpty: Map<string, Entry>? = read(empty)
+    print(presentEmpty != null)
+}
+run("木")

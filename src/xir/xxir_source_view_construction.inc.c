@@ -65,6 +65,11 @@ static bool source_view_construction(SourceContext *ctx,const XirViewNormalizati
     XrXirStatus status=xr_xir_compile_construction_new_v6(&ctx->compile,&ctx->types,&specification,
         xr_xir_compile_construction_slots(old),&owned,ctx->request);
     if (status == XR_XIR_OK && original) status = xir_json_codec_site_attach(owned, number);
+    if (status == XR_XIR_OK) {
+        uint32_t reader_count;
+        const XrXirJsonRecordReader *readers = xir_json_record_readers(old, &reader_count);
+        status = xir_json_record_readers_attach(owned, readers, reader_count, ctx->request);
+    }
     if (status == XR_XIR_OK) *output = owned;
     else xr_xir_compile_construction_free(owned);
     return status==XR_XIR_OK || source_fail(ctx,NULL,status,"relocated construction ownership failed");

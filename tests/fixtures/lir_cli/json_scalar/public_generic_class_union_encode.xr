@@ -1,0 +1,39 @@
+import {box, forward, write} from "./public_generic_encode_provider"
+import {Details, Display} from "./public_generic_class_encode_provider"
+
+@derive(JSON)
+class Reading {
+    reading: f64
+    init(reading: f64) { this.reading = reading }
+}
+
+fn show(value: Display | Details | Reading) {
+    const encoded = box(value)
+    assert(JSON.isObject(encoded))
+    const direct = try! JSON.stringify(value)
+    const generic = try! forward(value)
+    assert(direct == generic)
+    assert(generic == (try! write(encoded)))
+    print(generic)
+}
+
+fn checkError(value: Reading | Details) {
+    var caught = false
+    try { forward(value) }
+    catch (error: JSON.EncodeError) { caught = error == JSON.EncodeError.NonFiniteNumber }
+    print(caught)
+    const object = JSON.asObject(box(value))!
+    print(object.keys()[0])
+}
+
+fn verify() {
+    const infinity = f64.tryParse("1e400")!
+    const display = Display("云" + "雪", infinity, 8)
+    show(display)
+    show(Details(display.zeta, 7))
+    show(Reading(-0.0))
+    checkError(Reading(infinity))
+    checkError(Details("可" + "用", 6))
+}
+
+verify()

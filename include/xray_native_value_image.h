@@ -41,7 +41,13 @@ typedef enum XrtValueKind {
     XRT_VALUE_ATOMIC_I64, XRT_VALUE_ATOMIC_BOOL, XRT_VALUE_ATOMIC_F64,
     XRT_VALUE_ARRAY_TASK_STRING,
     XRT_VALUE_PANIC_INFO, XRT_VALUE_ERASED_ERROR,
-    XRT_VALUE_ITERATOR_I64
+    XRT_VALUE_ITERATOR_I64,
+    XRT_VALUE_MAP_STRING_JSON_SCALAR,
+    XRT_VALUE_JSON_CONTAINER, /* An owning reference used only in the JSON sum. */
+    XRT_VALUE_ARRAY_BOOL,
+    XRT_VALUE_MAP_STRING_RECORD,
+    XRT_VALUE_MAP_STRING_BOOL,
+    XRT_VALUE_MAP_STRING_F64
 } XrtValueKind;
 static inline int xrt_value_task_key_leaf(XrtValueKind kind) {
     return kind>=XRT_VALUE_BOOL && kind<=XRT_VALUE_STRING;
@@ -67,7 +73,8 @@ static inline int xrt_value_kind_is_fixed_element(XrtValueKind kind) {
     return kind == XRT_VALUE_U8 || kind == XRT_VALUE_U32 || kind == XRT_VALUE_U64;
 }
 static inline int xrt_value_kind_is_scalar_array(XrtValueKind kind) {
-    return (kind >= XRT_VALUE_ARRAY_I64 && kind <= XRT_VALUE_ARRAY_U64) || kind == XRT_VALUE_ARRAY_F64;
+    return (kind >= XRT_VALUE_ARRAY_I64 && kind <= XRT_VALUE_ARRAY_U64) ||
+        kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_BOOL;
 }
 static inline int xrt_value_kind_is_task_array(XrtValueKind kind) {
     return kind == XRT_VALUE_ARRAY_TASK_I64 || kind == XRT_VALUE_ARRAY_TASK_UNIT || kind == XRT_VALUE_ARRAY_TASK_STRING;
@@ -77,7 +84,12 @@ static inline int xrt_value_kind_is_array(XrtValueKind kind) {
 }
 enum { XRT_VALUE_NO_SUSPEND = 1u, XRT_VALUE_C_ABI = 2u };
 /* Tuple and Nullable rows may carry a verified display closure. */
-enum { XRT_VALUE_INLINE_DISPLAY = 4u, XRT_VALUE_TASK_LOCAL_KEY = 8u };
+enum {
+    XRT_VALUE_INLINE_DISPLAY = 4u,
+    XRT_VALUE_TASK_LOCAL_KEY = 8u,
+    XRT_VALUE_RECORD_SCALAR_OPTIONALS = 16u,
+    XRT_VALUE_RECORD_JSON_FIELDS = 32u
+};
 
 static inline int xrt_value_kind_is_display_leaf(XrtValueKind kind) {
     return kind == XRT_VALUE_BOOL || kind == XRT_VALUE_I64 ||
@@ -101,13 +113,13 @@ typedef struct XrtValueImageType {
     XrtValueKind kind;
     size_t size, alignment, count;
     uint32_t first_owned, owned_count;
-    /* One when the owners depend on a sum tag; owned_count is then zero. */
+    /* One when some owners depend on a sum tag. owned_count lists fixed owners. */
     uint32_t dynamic_owners;
     uint32_t first_field, field_count, first_capture, capture_count;
     uint32_t first_parameter, parameter_count;
     uint32_t nullable_element, result, flags, throws;
     size_t nullable_tag, nullable_payload;
-    uint32_t entry_ordinal, entry_signature, element;
+    uint32_t entry_ordinal, entry_signature, element; /* Function elements name their typed error. */
     uint32_t class_parent; /* Earlier concrete class row, zero for a root. */
     uint32_t class_storage; /* Governed host storage identity, zero for an ordinary class. */
     /* Tagged sum: tag bytes precede one overlapping variant payload. Variant
@@ -118,8 +130,7 @@ typedef struct XrtValueImageType {
 typedef struct XrtValueImageVariant {
     uint32_t first_field, field_count;
 } XrtValueImageVariant;
-/* A zero owned_count alone does not mean plain bytes; a dynamic row reports
- * zero static owners. Every byte-copy or POD decision on a row asks this. */
+/* Even without fixed owners, a dynamic row may own the active payload. */
 static inline int xrt_value_image_type_owner_free(const XrtValueImageType *type) {
     return !type->owned_count && !type->dynamic_owners;
 }

@@ -73,7 +73,7 @@ static const char *c_value_scalar_type(XrtValueKind kind) {
     switch (kind) {
     case XRT_VALUE_UNIT: return "void";
     case XRT_VALUE_BOOL: return "_Bool";
-    case XRT_VALUE_RUNE: return "uint32_t";
+    case XRT_VALUE_RUNE: return "uint64_t";
     case XRT_VALUE_I8: return "int8_t";
     case XRT_VALUE_I16: return "int16_t";
     case XRT_VALUE_I32: return "int32_t";
@@ -91,9 +91,11 @@ static const char *c_value_scalar_type(XrtValueKind kind) {
     case XRT_VALUE_ATOMIC_F64: case XRT_VALUE_ATOMIC_BOOL: case XRT_VALUE_ATOMIC_I64: case XRT_VALUE_SENDER_I64: case XRT_VALUE_RECEIVER_I64:
     case XRT_VALUE_CELL: case XRT_VALUE_STRING: case XRT_VALUE_ARRAY_I64: case XRT_VALUE_ARRAY_STRING:
     case XRT_VALUE_ARRAY_TASK_I64: case XRT_VALUE_ARRAY_TASK_UNIT: case XRT_VALUE_ARRAY_TASK_STRING:
-    case XRT_VALUE_ARRAY_U8: case XRT_VALUE_ARRAY_U64: case XRT_VALUE_ARRAY_F64:
-    case XRT_VALUE_MAP_STRING_I64: case XRT_VALUE_MAP_STRING_STRING: case XRT_VALUE_SET_I64:
-    case XRT_VALUE_ARRAY_INLINE: case XRT_VALUE_CLASS:
+    case XRT_VALUE_ARRAY_U8: case XRT_VALUE_ARRAY_U64: case XRT_VALUE_ARRAY_F64: case XRT_VALUE_ARRAY_BOOL:
+    case XRT_VALUE_MAP_STRING_I64: case XRT_VALUE_MAP_STRING_STRING: case XRT_VALUE_MAP_STRING_BOOL:
+    case XRT_VALUE_MAP_STRING_F64: case XRT_VALUE_MAP_STRING_JSON_SCALAR:
+    case XRT_VALUE_MAP_STRING_RECORD: case XRT_VALUE_SET_I64:
+    case XRT_VALUE_ARRAY_INLINE: case XRT_VALUE_CLASS: case XRT_VALUE_JSON_CONTAINER:
         return "XrtManagedHeader *";
     default: return NULL;
     }

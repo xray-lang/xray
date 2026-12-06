@@ -1,0 +1,12 @@
+fn replace(target: ref Array<bool>, incoming: Array<bool>) {
+    target = incoming
+}
+
+fn verify() {
+    var values: Array<bool> = [true]
+    const incoming: Array<bool> = [false, true]
+    replace(ref values, incoming)
+    print(values[0])
+}
+
+verify()

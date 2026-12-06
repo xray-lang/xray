@@ -1,0 +1,19 @@
+@derive(JSON)
+class Item {
+    title: string
+    init(title: string) {
+        print("early constructor")
+        this.title = title
+    }
+}
+fn initial() -> Item? {
+    print("early default")
+    return Item("缺")
+}
+struct Row {
+    item: Item? = initial()
+    other: Item? = null
+    finish: i64
+}
+const invalid = JSON.parseWithRest<Row>("{\"other\":{\"title\":\"雪\"},\"finish\":7,\"later\":1e400}")
+print(invalid.value.other!.title)

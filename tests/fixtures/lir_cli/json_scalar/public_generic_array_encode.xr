@@ -1,0 +1,43 @@
+import {box, write, forward} from "./public_generic_encode_provider"
+
+fn getLabel(value: string) -> string {
+    return value + "印"
+}
+
+fn probe() {
+    const counts: Array<i64> = [4, -9, 0, i64.tryParse("-9223372036854775808")!]
+    print(try! forward(counts))
+    print(JSON.isArray(box<Array<i64>>(counts)))
+    print(counts[1])
+
+    const absent: Array<string> = []
+    print(try! write(absent))
+    const words: Array<string> = [getLabel("雪"), "", "海"]
+    const wordsValue = box(words)
+    print(try! write(wordsValue))
+    print(words[0])
+
+    const flags: Array<bool> = [false, true, false]
+    print(try! write(flags))
+    const nested: Array<JSON.Value> = [box(counts), wordsValue, box(flags)]
+    print(try! forward(nested))
+
+    var changingFlags = [false, true, false]
+    const flagTuple = (changingFlags, 12)
+    changingFlags[0] = true
+    print(try! JSON.stringify(flagTuple))
+    print(try! write(box(flagTuple)))
+    print(try! forward(flagTuple))
+    print(changingFlags[0])
+
+    const finite: Array<f64> = [f64.tryParse("-0.0")!, 1.25, -4.0]
+    print(try! forward(finite))
+    print(try! forward((finite, 7)))
+    print(try! JSON.stringify(box(("雪", finite))))
+    const nonfinite: Array<f64> = [0.0, f64.tryParse("1e400")!]
+    try { forward(nonfinite) }
+    catch (error: JSON.EncodeError) { print(error == JSON.EncodeError.NonFiniteNumber) }
+    print(try! write(finite))
+}
+
+probe()

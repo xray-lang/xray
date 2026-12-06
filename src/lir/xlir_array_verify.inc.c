@@ -16,11 +16,11 @@ static bool lir_array_function_shape(const XrLirModule *m, const XrLirFunctionDa
             if (value->array_element != XR_LIR_TYPE_INVALID) return false;
             continue;
         }
-        if (!xr_lir_internal_array_element(m, value->array_element)) return false;
+        if (!xr_lir_internal_array_carrier(m, value->type, value->array_element)) return false;
         if (value->type == XR_LIR_ARRAY || !xr_lir_inline_array_ordinal(m, value->array_element))
             continue;
         const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, v + 1);
-        if (value->type != XR_LIR_ARRAY_CELL || !xr_lir_class_array_push_element(m, value->array_element) ||
+        if (value->type != XR_LIR_ARRAY_CELL || !xr_lir_inline_array_push_element(m, value->array_element) ||
             value->parameter || !definition || definition->op != XR_LIR_CELL_NEW) return false;
     }
     if (f->kind == XR_LIR_FUNCTION_EXTERNAL) {
@@ -55,8 +55,10 @@ static bool lir_array_intrinsic_call(const XrLirModule *m, const XrLirFunctionDa
     }
     for (uint32_t p = 0; p < v->operand_count; ++p) {
         const XrLirValueData *actual = &f->values[v->operands[p] - 1];
+        uint32_t parameter = shape->variadic ? 0 : p;
         if (xr_lir_internal_array_type(actual->type) &&
-            (p >= shape->parameter_count || actual->array_element != shape->parameter_elements[p])) return false;
+            (parameter >= shape->parameter_count ||
+                actual->array_element != shape->parameter_elements[parameter])) return false;
     }
     return true;
 }
@@ -74,10 +76,9 @@ static bool lir_array_intrinsic_signature(const XrLirModule *m, const XrLirFunct
 
 XR_FUNC bool xr_lir_internal_array_instruction(const XrLirModule *m,
     const XrLirFunctionData *f, const XrLirInstructionView *v) {
-    if (xr_lir_internal_array_type(v->type) &&
-        !xr_lir_internal_array_element(m, xr_lir_internal_array_result(m, f, v))) return false;
-    if (v->result && v->result <= f->value_count &&
-        f->values[v->result - 1].array_element != xr_lir_internal_array_result(m, f, v)) return false;
+    XrLirType element = xr_lir_internal_array_result(m, f, v);
+    if (xr_lir_internal_array_type(v->type) && !xr_lir_internal_array_carrier(m, v->type, element)) return false;
+    if (v->result && v->result <= f->value_count && f->values[v->result - 1].array_element != element) return false;
     if (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) return lir_array_call_shape(m, f, v);
     if (v->op == XR_LIR_CALL_INTRINSIC) return lir_array_intrinsic_call(m, f, v);
     if (v->op == XR_LIR_RET && f->result == XR_LIR_ARRAY)

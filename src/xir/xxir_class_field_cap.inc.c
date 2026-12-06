@@ -14,7 +14,7 @@ static XrXirStatus type_payload(const XrXirTypes *types,uint32_t index,XrXirComp
 static XrXirStatus class_field_leaf(XrXirCompileContext *budget,const XrXirTypes *types, XrXirType type, bool *leaf) {
     *leaf=true;
     if (type==XR_XIR_BOOL || type==XR_XIR_RUNE || xr_xir_type_is_number(type) || type==XR_XIR_STRING ||
-        type==XR_XIR_BUFFER_STORAGE) return XR_XIR_OK;
+        type==XR_XIR_BUFFER_STORAGE || type==XR_XIR_JSON_VALUE) return XR_XIR_OK;
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
     if (!node || node->parameter_span) return XR_XIR_BAD_TYPE;
     /* A closed function retains its existing captures and code lease behind

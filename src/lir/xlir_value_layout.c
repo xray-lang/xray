@@ -141,9 +141,15 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
         XrLirType type = (XrLirType)row;
         XrLirTypeView shape;
         if (xr_lir_type_view(module, type, &shape) != XR_LIR_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
-        if (shape.kind == XR_LIR_TYPE_NULLABLE) {
+        if (shape.kind == XR_LIR_TYPE_ARRAY_ELEMENT) {
+            XrLirValueLayoutStatus status = need_shaped_type(set, XR_LIR_ARRAY, shape.element, type);
+            if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
+        } else if (shape.kind == XR_LIR_TYPE_NULLABLE) {
             XrLirType element = xr_lir_nullable_array_element(module, type);
             XrLirValueLayoutStatus status = need_shaped_type(set, shape.element, element, type);
+            if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
+        } else if (shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP || shape.kind == XR_LIR_TYPE_RECORD_MAP) {
+            XrLirValueLayoutStatus status = need_type(set, shape.element, type);
             if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
         } else if (shape.kind == XR_LIR_TYPE_CLASS) {
             XrLirValueLayoutStatus status = need_type(set, shape.element, type);
@@ -175,8 +181,11 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
         } else if (shape.kind == XR_LIR_TYPE_CALLABLE) {
             XrLirCallableType signature;
             if (xr_lir_callable_type_view(module, type, &signature) != XR_LIR_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
-            if (signature.throws) return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
+            if (signature.throws && !xr_lir_internal_throwing_callable_abi(module, &signature))
+                return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
             XrLirValueLayoutStatus status = need_shaped_type(set, signature.result, signature.result_element, type);
+            if (status == XR_LIR_VALUE_LAYOUT_OK && signature.throws)
+                status = need_type(set, signature.error_type, type);
             for (uint32_t p = 0; p < signature.parameter_count && status == XR_LIR_VALUE_LAYOUT_OK; ++p)
                 status = need_shaped_type(set, signature.parameters[p].type, signature.parameters[p].array_element, type);
             if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
@@ -202,6 +211,7 @@ static XrLirValueLayoutStatus scalar_spec(XrLirValueLayoutKey key, XrtValuePlanS
     case XR_LIR_U16: kind = XRT_VALUE_U16; size = alignment = 2; break;
     case XR_LIR_I32: kind = XRT_VALUE_I32; size = alignment = 4; break;
     case XR_LIR_U32: kind = XRT_VALUE_U32; size = alignment = 4; break;
+    case XR_LIR_RUNE: kind = XRT_VALUE_RUNE; size = alignment = 8; break;
     case XR_LIR_F32: kind = XRT_VALUE_F32; size = alignment = 4; break;
     case XR_LIR_I64: kind = XRT_VALUE_I64; size = alignment = 8; break;
     case XR_LIR_U64: kind = XRT_VALUE_U64; size = alignment = 8; break;
@@ -217,14 +227,18 @@ static XrLirValueLayoutStatus scalar_spec(XrLirValueLayoutKey key, XrtValuePlanS
     case XR_LIR_PANIC_INFO: kind = XRT_VALUE_PANIC_INFO; size = alignment = sizeof(void *); break;
     case XR_LIR_ITERATOR_I64: kind = XRT_VALUE_ITERATOR_I64; size = alignment = sizeof(void *); break;
     case XR_LIR_STRING: kind = XRT_VALUE_STRING; size = alignment = 8; break;
+    case XR_LIR_JSON_CONTAINER: kind = XRT_VALUE_JSON_CONTAINER; size = alignment = sizeof(void *); break;
     case XR_LIR_MAP_STRING_I64: kind = XRT_VALUE_MAP_STRING_I64; size = alignment = 8; break;
     case XR_LIR_MAP_STRING_STRING: kind = XRT_VALUE_MAP_STRING_STRING; size = alignment = 8; break;
+    case XR_LIR_MAP_STRING_BOOL: kind = XRT_VALUE_MAP_STRING_BOOL; size = alignment = 8; break;
+    case XR_LIR_MAP_STRING_F64: kind = XRT_VALUE_MAP_STRING_F64; size = alignment = 8; break;
     case XR_LIR_SET_I64: kind = XRT_VALUE_SET_I64; size = alignment = 8; break;
     case XR_LIR_ARRAY:
         kind = key.array_element == XR_LIR_I64 ? XRT_VALUE_ARRAY_I64 : key.array_element == XR_LIR_STRING ?
             XRT_VALUE_ARRAY_STRING : key.array_element == XR_LIR_U8 ? XRT_VALUE_ARRAY_U8 :
             key.array_element == XR_LIR_U64 ? XRT_VALUE_ARRAY_U64 :
             key.array_element == XR_LIR_F64 ? XRT_VALUE_ARRAY_F64 :
+            key.array_element == XR_LIR_I1 ? XRT_VALUE_ARRAY_BOOL :
             key.array_element == XR_LIR_TASK_I64 ? XRT_VALUE_ARRAY_TASK_I64 :
             key.array_element == XR_LIR_TASK_UNIT ? XRT_VALUE_ARRAY_TASK_UNIT :
             key.array_element == XR_LIR_TASK_STRING ? XRT_VALUE_ARRAY_TASK_STRING : XRT_VALUE_ARRAY_INLINE;
@@ -235,7 +249,8 @@ static XrLirValueLayoutStatus scalar_spec(XrLirValueLayoutKey key, XrtValuePlanS
     *spec = (XrtValuePlanSpec){.kind=kind, .size=size, .alignment=alignment};
     if (xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_PANIC_INFO || kind == XRT_VALUE_ERASED_ERROR ||
         kind == XRT_VALUE_ITERATOR_I64 || xrt_value_kind_is_channel_endpoint(kind) || kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
-        kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_SET_I64)
+        kind == XRT_VALUE_JSON_CONTAINER || kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_MAP_STRING_BOOL ||
+        kind == XRT_VALUE_MAP_STRING_F64 || kind == XRT_VALUE_SET_I64)
         spec->owned_count = 1;
     return XR_LIR_VALUE_LAYOUT_OK;
 }
@@ -291,6 +306,13 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
     XrLirTypeView shape;
     if (xr_lir_type_view(module, type, &shape) != XR_LIR_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
     *spec = (XrtValuePlanSpec){0};
+    if (shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP || shape.kind == XR_LIR_TYPE_RECORD_MAP) {
+        XrtValueKind kind = shape.kind == XR_LIR_TYPE_RECORD_MAP ? XRT_VALUE_MAP_STRING_RECORD :
+            XRT_VALUE_MAP_STRING_JSON_SCALAR;
+        *spec = (XrtValuePlanSpec){.kind=kind,.size=sizeof(void *),
+            .alignment=alignof(void *),.owned_count=1,.element=dependency(set,shape.element)};
+        return extent_add(scratch_bytes,1,sizeof(size_t)) ? XR_LIR_VALUE_LAYOUT_OK : XR_LIR_VALUE_LAYOUT_OVERFLOW;
+    }
     if (shape.kind == XR_LIR_TYPE_CLASS) {
         XrLirType parent = xr_lir_class_parent(module, type);
         *spec = (XrtValuePlanSpec){.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),
@@ -316,6 +338,7 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
         if (xr_lir_callable_type_view(module, type, &signature) != XR_LIR_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
         spec->kind = XRT_VALUE_FUNCTION; spec->size = sizeof(XrtFunction); spec->alignment = alignof(XrtFunction);
         spec->owned_count = 1;
+        if (signature.throws) spec->element = dependency(set, signature.error_type);
         spec->signature = (XrtValueSignatureSpec){.parameter_count=signature.parameter_count,
             .result=shaped_dependency(set, signature.result, signature.result_element),
             .flags=((signature.flags & XR_LIR_CALLABLE_NO_SUSPEND) ? XRT_VALUE_NO_SUSPEND : 0u) |
@@ -400,6 +423,7 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
     if (xr_lir_aggregate_fields(module, type, &fields, &count) != XR_LIR_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
     spec->kind = shape.kind == XR_LIR_TYPE_TUPLE ? XRT_VALUE_TUPLE : XRT_VALUE_RECORD;
     spec->alignment = 1; spec->field_count = count;
+    bool value_record = shape.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(module, type);
     if (!count) {
         /* Portable C has no empty structure: one private byte carries the
          * record, and a declared alignment pads that one home. */
@@ -414,6 +438,9 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
         XrtValuePlanSpec child;
         if (xrt_value_plan_view(shaped_dependency(set, fields[f].type, fields[f].array_element), &child) != XRT_MANAGED_OK || !child.size)
             return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+        spec->dynamic_owners |= child.dynamic_owners;
+        spec->record_scalar_optionals |= value_record && xr_lir_record_scalar_optional(module, fields[f].type);
+        spec->record_json_fields |= value_record && xr_lir_json_scalar_type(module, fields[f].type);
         if (child.alignment > spec->alignment) spec->alignment = child.alignment;
         if (!align_size(&spec->size, child.alignment) || !extent_add(&spec->size, child.size, 1) ||
             !extent_add(&spec->owned_count, child.owned_count, 1)) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
@@ -435,7 +462,8 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
 static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *set, XrLirType type,
     XrtValuePlanSpec *spec, void *scratch) {
     size_t *owned;
-    if (spec->kind == XRT_VALUE_CELL || spec->kind == XRT_VALUE_CLASS) {
+    if (spec->kind == XRT_VALUE_CELL || spec->kind == XRT_VALUE_CLASS ||
+        spec->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || spec->kind == XRT_VALUE_MAP_STRING_RECORD) {
         owned = scratch; *owned = 0; spec->owned_offsets = owned;
         return;
     }
@@ -493,6 +521,7 @@ static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *s
     const XrLirRecordField *fields = NULL; uint32_t count = 0;
     XR_CHECK(xr_lir_aggregate_fields(module, type, &fields, &count) == XR_LIR_OK, "finished record fields stay borrowed during projection");
     if (!count) return;
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(module, type);
     XrtValueSlotSpec *slots = scratch;
     owned = (size_t *)(slots + count);
     spec->fields = slots; spec->owned_offsets = spec->owned_count ? owned : NULL;
@@ -504,7 +533,8 @@ static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *s
             "record offsets were checked before scratch allocation");
         bool writable = xr_lir_class_scalar_field_supported(module, fields[f].type) ||
             xr_lir_class_string_field_supported(module, fields[f].type) ||
-            (fields[f].type == XR_LIR_ARRAY && xr_lir_class_array_element_supported(fields[f].array_element));
+            (row->class_payload_only && xr_lir_json_map_element(module, fields[f].type)) ||
+            (fields[f].type == XR_LIR_ARRAY && xr_lir_writable_class_array_element_supported(fields[f].array_element));
         uint32_t flags = writable && (fields[f].flags & XR_LIR_RECORD_MUTABLE) ? XRT_VALUE_FIELD_MUTABLE : 0;
         slots[f] = (XrtValueSlotSpec){plan, offset, fields[f].name, fields[f].name_length, flags};
         for (size_t i = 0; i < child.owned_count; ++i) owned[leaves++] = offset + child.owned_offsets[i];
@@ -522,7 +552,10 @@ static XrLirValueLayoutStatus build_row(const XrLirModule *module, XrLirValueLay
         scalar_spec(set->values[row].key, &spec) : composite_spec(module, set, (XrLirType)row, &spec, &scratch_bytes);
     if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
     if (spec.kind == XRT_VALUE_ARRAY_INLINE) {
-        spec.element = dependency(set, set->values[row].key.array_element);
+        XrLirType element = set->values[row].key.array_element;
+        XrLirType inner = xr_lir_array_inner_element(module, element);
+        /* Nested rows have the same plan as an ordinary Array of that shape. */
+        spec.element = inner ? shaped_dependency(set, XR_LIR_ARRAY, inner) : dependency(set, element);
         XR_CHECK(spec.element, "the exact inline Array row plan precedes its Array");
     }
     void *scratch = NULL;
@@ -592,7 +625,8 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_create(const XrLirModule 
     for (size_t i = arrays; i < arrays + XR_LIR_ARRAY_FAMILY_COUNT && status == XR_LIR_VALUE_LAYOUT_OK; ++i)
         if (set->values[i].needed) status = build_row(module, set, i);
     for (size_t i = 1; i < arrays && status == XR_LIR_VALUE_LAYOUT_OK; ++i) {
-        if (set->values[i].needed) status = build_row(module, set, i);
+        if (set->values[i].needed && !xr_lir_array_inner_element(module, (XrLirType)i))
+            status = build_row(module, set, i);
         uint32_t ordinal = set->values[i].inline_array_ordinal;
         if (ordinal && status == XR_LIR_VALUE_LAYOUT_OK) {
             size_t row = arrays + XR_LIR_ARRAY_FAMILY_COUNT + ordinal - 1;
@@ -606,7 +640,8 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_create(const XrLirModule 
         XrtValuePlanSpec spec;
         status = memory_status(xrt_value_plan_view(set->values[i].plan, &spec));
         if (status == XR_LIR_VALUE_LAYOUT_OK && (xrt_value_kind_has_fields(spec.kind) || spec.kind == XRT_VALUE_NULLABLE ||
-            spec.kind == XRT_VALUE_CELL || spec.kind == XRT_VALUE_CLASS || spec.kind == XRT_VALUE_SUM)) {
+            spec.kind == XRT_VALUE_CELL || spec.kind == XRT_VALUE_CLASS || spec.kind == XRT_VALUE_SUM ||
+            spec.kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || spec.kind == XRT_VALUE_MAP_STRING_RECORD)) {
             XR_CHECK(set->type_count < set->constructed, "each ownership fact belongs to one generated constructed plan");
             set->types[set->type_count++] = (XrLirOwnershipTypeFact){(XrLirType)i, !xrt_value_spec_owner_free(&spec)};
         }

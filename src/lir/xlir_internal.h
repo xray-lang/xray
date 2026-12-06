@@ -29,13 +29,22 @@
 #include "xlir_slice_facts.h"
 
 enum { XR_LIR_ARRAY_VALUE_FAMILIES = 5, XR_LIR_ARRAY_TASK_FAMILIES = 3,
-    XR_LIR_ARRAY_FAMILY_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES + XR_LIR_ARRAY_TASK_FAMILIES };
+    XR_LIR_ARRAY_FAMILY_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES + XR_LIR_ARRAY_TASK_FAMILIES + 1 };
 /* One row per family for NEW..REPEAT, SET/PUSH, DISPLAY, CAPACITY/RESERVE and
  * WITH_CAPACITY, plus the U8 COPY_STRING_BYTES and RANDOM_BYTES rows. */
 enum { XR_LIR_ARRAY_CATALOG_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES * (XR_LIR_ARRAY_OP_RESERVE + 3) + 2 };
 
-static inline bool xr_lir_class_array_element_supported(XrLirType element) {
+static inline bool xr_lir_writable_class_array_element_supported(XrLirType element) {
     return element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_STRING;
+}
+
+static inline bool xr_lir_readonly_class_array_element(XrLirType element) {
+    return element == XR_LIR_I1 || element == XR_LIR_F64;
+}
+
+static inline bool xr_lir_class_array_field_supported(XrLirType element, bool writable) {
+    return xr_lir_writable_class_array_element_supported(element) ||
+        (!writable && xr_lir_readonly_class_array_element(element));
 }
 
 typedef struct XrLirValueData {
@@ -126,7 +135,7 @@ typedef struct XrLirTypeData {
     uint32_t inline_array_ordinal;
     uint32_t inline_array_operations[XR_LIR_ARRAY_OP_PUSH];
     bool inline_display;
-    bool class_payload_only; /* A row with immutable inline optional integer fields. */
+    bool class_payload_only; /* A row with fields admitted only in class payloads. */
 } XrLirTypeData;
 struct XrLirModule {
     XrLirTypeData *types;
@@ -146,6 +155,7 @@ struct XrLirModule {
     uint32_t array_ref_operations[XR_LIR_ARRAY_FAMILY_COUNT][2];
     uint32_t array_ref_random_bytes, array_u8_timing_equal;
     bool needs_array_timing_equal;
+    bool needs_bool_array;
     bool task_array_families[XR_LIR_ARRAY_TASK_FAMILIES];
     XrLirStatus failure;
     XrLirDiagnostic failure_diagnostic;
@@ -334,7 +344,7 @@ XR_FUNC XrLirStatus xr_lir_internal_payloadless_enum_type(XrLirModule *, const X
 XR_FUNC XrLirStatus xr_lir_internal_json_scalar_type(XrLirModule *, XrLirType *);
 static inline bool xr_lir_internal_class_only_field(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
-    return xr_lir_internal_optional_i64_field(m, type) ||
+    return xr_lir_internal_optional_i64_field(m, type) || xr_lir_json_scalar_type(m, type) ||
         (data && data->shape.kind == XR_LIR_TYPE_SUM && data->record.name &&
             !data->record.argument_count && !data->fields);
 }
@@ -349,6 +359,7 @@ static inline bool xr_lir_class_string_field_supported(const XrLirModule *m, XrL
             shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_STRING);
 }
 XR_FUNC bool xr_lir_internal_map_literals_valid(const XrLirModule *);
+XR_FUNC bool xr_lir_internal_throwing_callable_abi(const XrLirModule *, const XrLirCallableType *);
 XR_FUNC bool xr_lir_internal_closure_target_valid(const XrLirModule *, const XrLirFunctionData *);
 XR_FUNC bool xr_lir_internal_callable_parameters_valid(const XrLirModule *, const XrLirType *, uint32_t,
     const XrLirFunctionCallableParameter *, uint32_t, bool);
@@ -367,6 +378,19 @@ XR_FUNC bool xr_lir_internal_array_element(const XrLirModule *, XrLirType);
 XR_FUNC uint32_t xr_lir_array_layout_family(const XrLirModule *, XrLirType);
 XR_FUNC XrLirType xr_lir_internal_array_element_at(uint32_t family);
 XR_FUNC XrLirStatus xr_lir_require_inline_array_element(XrLirModule *, XrLirType);
+XR_FUNC XrLirStatus xr_lir_intern_array_element(XrLirModule *, XrLirType inner, XrLirType *);
+static inline XrLirType xr_lir_array_inner_element(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    return row && row->shape.kind == XR_LIR_TYPE_ARRAY_ELEMENT ? row->shape.element : XR_LIR_TYPE_INVALID;
+}
+static inline bool xr_lir_nested_array_backing(const XrLirModule *m, XrLirType element) {
+    return xr_lir_array_inner_element(m, element) && xr_lir_inline_array_ordinal(m, element);
+}
+static inline bool xr_lir_record_array_element_supported(const XrLirModule *module, XrLirType element) {
+    return element == XR_LIR_I64 || element == XR_LIR_STRING || element == XR_LIR_I1 || element == XR_LIR_F64 ||
+        xr_lir_json_scalar_type(module, element) ||
+        xr_lir_nested_array_backing(module, element);
+}
 /* The caller consumes Checked's allocation-cycle result before admitting this shape. */
 XR_FUNC XrLirStatus xr_lir_internal_class_type(XrLirModule *, XrLirType payload, XrLirType parent, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_internal_named_class_type(XrLirModule *, const XrLirRecordIdentity *,
@@ -374,6 +398,10 @@ XR_FUNC XrLirStatus xr_lir_internal_named_class_type(XrLirModule *, const XrLirR
 XR_FUNC uint32_t xr_lir_internal_array_family(XrLirType);
 static inline bool xr_lir_internal_array_type(XrLirType type) {
     return type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF;
+}
+static inline bool xr_lir_internal_array_carrier(const XrLirModule *m, XrLirType type, XrLirType element) {
+    return xr_lir_internal_array_element(m, element) &&
+        (type != XR_LIR_ARRAY_REF || (element != XR_LIR_I1 && !xr_lir_array_inner_element(m, element)));
 }
 static inline bool xr_lir_internal_fixed_array_type(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
@@ -392,8 +420,156 @@ XR_FUNC bool xr_lir_internal_state_layout_valid(const XrLirModule *, const XrLir
 XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *, XrLirType, uint32_t *, uint32_t *);
 XR_FUNC bool xr_lir_internal_terminal(XrLirOp op);
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *, XrLirType);
+static inline bool xr_lir_invoke_array_owner_element(const XrLirModule *m, XrLirType element) {
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, element);
+    return element == XR_LIR_I1 || element == XR_LIR_I64 || element == XR_LIR_F64 ||
+        element == XR_LIR_STRING || xr_lir_json_scalar_type(m, element) ||
+        (xr_lir_array_inner_element(m, element) && xr_lir_inline_array_ordinal(m, element)) ||
+        (row && row->shape.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_array_aggregate_element(m, element));
+}
+static inline bool xr_lir_invoke_nominal_payload_type(const XrLirModule *m, XrLirType type) {
+    XrLirTypeView shape = {0};
+    return xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
+        ((shape.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(m, type)) ||
+            (shape.kind == XR_LIR_TYPE_CLASS && !xr_lir_class_storage(m, type)));
+}
+static inline bool xr_lir_invoke_managed_nullable(const XrLirModule *m,
+    XrLirType type, XrLirType element) {
+    return element == XR_LIR_STRING || xr_lir_map_value_type(m, element) ||
+        xr_lir_json_scalar_type(m, element) ||
+        (element == XR_LIR_ARRAY && xr_lir_invoke_array_owner_element(m, xr_lir_nullable_array_element(m, type)));
+}
+static inline bool xr_lir_invoke_landing_cell(const XrLirModule *m, const XrLirValueData *value) {
+    return value->type == XR_LIR_MAP_JSON_CELL || xr_lir_local_map_binding_payload(m, value->type) ||
+        (value->type == XR_LIR_ARRAY_CELL && (xr_lir_json_scalar_type(m, value->array_element) ||
+            xr_lir_inline_array_aggregate_element(m, value->array_element) ||
+            (xr_lir_array_inner_element(m, value->array_element) &&
+                xr_lir_inline_array_ordinal(m, value->array_element))));
+}
+
+/* Only anonymous single-payload ordinals can use the checked union ABI. */
+static inline uint32_t xr_lir_invoke_union_fields(const XrLirModule *m, XrLirType type,
+    const XrLirRecordField **fields) {
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    if (!row || row->shape.kind != XR_LIR_TYPE_SUM || row->record.name || row->record.name_length ||
+        row->record.flags || !row->fields || !row->variants || row->variant_count != row->shape.count ||
+        row->variant_count < 2 || row->variant_count > 5) return 0;
+    const XrLirSumVariant *variants = NULL;
+    uint32_t field_count = 0, variant_count = 0;
+    if (!xr_lir_sum_variants(m, type, fields, &field_count, &variants, &variant_count) ||
+        field_count != variant_count) return 0;
+    for (uint32_t i = 0; i < variant_count; ++i) {
+        const XrLirSumVariant *variant = &variants[i];
+        const XrLirRecordField *field = &(*fields)[i];
+        if (variant->field_begin != i || variant->field_count != 1 || variant->name || variant->name_length ||
+            field->name || field->name_length || field->flags) return 0;
+    }
+    return variant_count;
+}
+
+/* A tagged scalar union has one distinct exact payload per ordinal. */
+static inline bool xr_lir_invoke_scalar_union(const XrLirModule *m, XrLirType type) {
+    const XrLirRecordField *fields = NULL;
+    uint32_t count = xr_lir_invoke_union_fields(m, type, &fields);
+    if (!count) return false;
+    unsigned seen = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        const XrLirRecordField *field = &fields[i];
+        if (field->array_element) return false;
+        unsigned member;
+        switch (field->type) {
+        case XR_LIR_I1: member = 1; break;
+        case XR_LIR_I64: member = 2; break;
+        case XR_LIR_F64: member = 4; break;
+        case XR_LIR_STRING: member = 8; break;
+        case XR_LIR_RUNE: member = 16; break;
+        default: return false;
+        }
+        if (seen & member) return false;
+        seen |= member;
+    }
+    return true;
+}
+
+static inline bool xr_lir_collection_union_map_type(XrLirType type) {
+    return type == XR_LIR_MAP_STRING_BOOL || type == XR_LIR_MAP_STRING_F64 ||
+        type == XR_LIR_MAP_STRING_I64 || type == XR_LIR_MAP_STRING_STRING;
+}
+
+static inline bool xr_lir_invoke_collection_union(const XrLirModule *m, XrLirType type) {
+    const XrLirRecordField *fields = NULL;
+    if (xr_lir_invoke_union_fields(m, type, &fields) != 2 || fields[0].array_element) return false;
+    if (fields[0].type == XR_LIR_I64)
+        return fields[1].type == XR_LIR_ARRAY && fields[1].array_element == XR_LIR_F64;
+    if (fields[0].type != XR_LIR_STRING) return false;
+    if (xr_lir_collection_union_map_type(fields[1].type) || xr_lir_record_map_element(m, fields[1].type) ||
+        xr_lir_json_scalar_type(m, xr_lir_json_map_element(m, fields[1].type)))
+        return !fields[1].array_element;
+    return fields[1].type == XR_LIR_ARRAY && xr_lir_record_array_element_supported(m, fields[1].array_element);
+}
+
+/* The checked call borrows the tagged value. Each ordinal has its own exact
+ * scalar, array or nominal record payload layout. */
+static inline bool xr_lir_invoke_record_union(const XrLirModule *m, XrLirType type) {
+    const XrLirRecordField *fields = NULL;
+    uint32_t count = xr_lir_invoke_union_fields(m, type, &fields);
+    bool scalar = false, record = false;
+    for (uint32_t i = 0; i < count; ++i) {
+        const XrLirRecordField *field = &fields[i];
+        if (field->type == XR_LIR_ARRAY) {
+            XrLirType element = field->array_element;
+            if (element != XR_LIR_I1 && element != XR_LIR_I64 && element != XR_LIR_F64 && element != XR_LIR_STRING)
+                return false;
+            continue;
+        }
+        if (field->array_element) return false;
+        switch (field->type) {
+        case XR_LIR_I1: case XR_LIR_I64: case XR_LIR_F64: case XR_LIR_STRING: case XR_LIR_RUNE:
+            scalar = true;
+            continue;
+        default: break;
+        }
+        XrLirRecordIdentity identity;
+        if (!xr_lir_inline_aggregate_type(m, field->type) ||
+            xr_lir_record_identity(m, field->type, &identity) != XR_LIR_OK || !identity.name_length) return false;
+        record = true;
+    }
+    return scalar && record;
+}
+
 static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType type) {
-    return type == XR_LIR_STRING || (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type));
+    XrLirTypeView shape = {0};
+    if (type == XR_LIR_STRING || type == XR_LIR_ARRAY ||
+        xr_lir_json_scalar_type(m, type) || xr_lir_map_value_type(m, type) ||
+        (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)) ||
+        (xr_lir_boxed_type(m, type) &&
+            (xr_lir_invoke_scalar_union(m, type) || xr_lir_invoke_collection_union(m, type) ||
+                xr_lir_invoke_record_union(m, type)))) return true;
+    if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(m, type, &shape) != XR_LIR_OK ||
+        !xr_lir_inline_aggregate_type(m, type)) return false;
+    if (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_TUPLE) return true;
+    if (shape.kind != XR_LIR_TYPE_NULLABLE || shape.element >= type) return false;
+    XrLirTypeLayout layout = {0};
+    if (xr_lir_type_layout(m, type, &layout) != XR_LIR_OK || !layout.managed) return false;
+    XrLirType element = shape.element;
+    XrLirType wrapper = type;
+    XrLirTypeView payload = {0};
+    while (xr_lir_type_view(m, element, &payload) == XR_LIR_OK && payload.kind == XR_LIR_TYPE_NULLABLE) {
+        if (payload.element >= element) return false;
+        wrapper = element;
+        element = payload.element;
+    }
+    if (element == XR_LIR_ARRAY) {
+        XrLirType row = xr_lir_nullable_array_element(m, wrapper);
+        /* An existing inline class backing can cross a synchronous edge
+         * in this activation under its exact element plan. */
+        return xr_lir_invoke_array_owner_element(m, row) ||
+            (wrapper == type && xr_lir_inline_array_ordinal(m, row) && xr_lir_class_payload(m, row, NULL) &&
+                !xr_lir_class_storage(m, row));
+    }
+    return element == XR_LIR_STRING || xr_lir_map_value_type(m, element) ||
+        xr_lir_json_scalar_type(m, element) ||
+        xr_lir_invoke_nominal_payload_type(m, element);
 }
 /* Cold backend collection immediately follows successful verification of this
  * exact unchanged finished module. Public plan_create still revalidates all IR.

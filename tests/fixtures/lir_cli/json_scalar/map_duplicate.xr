@@ -1,0 +1,7 @@
+fn key() -> string { return "port" }
+fn exercise() {
+    const base: JSON.Object = {"limit": 7}
+    const object: JSON.Object = {key(): 1, ...base, key(): 2}
+    print(len(object))
+}
+exercise()

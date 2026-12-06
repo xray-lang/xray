@@ -1,0 +1,32 @@
+var defaults = 0
+
+fn defaultRates() -> Map<string, f64> {
+    defaults += 10
+    return {"fallback": -0.5}
+}
+
+fn defaultOverrides() -> Map<string, f64>? {
+    defaults += 100
+    const rates: Map<string, f64> = {"default": 1.25}
+    return rates
+}
+
+export struct Reading {
+    rates: Map<string, f64>
+    fallback: Map<string, f64> = defaultRates()
+    overrides: Map<string, f64>? = defaultOverrides()
+}
+
+export struct Report { reading: Reading; label: string }
+
+export fn defaultsRun() -> i64 { return defaults }
+
+export fn readReport(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<Report> {
+    return JSON.parseWithRest<Report>(nestedUnknownFields: policy, text: text)
+}
+
+export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(text, policy)
+}
+
+export fn readKnownReport(text: string) -> JSON.WithRest<Report> { return read<Report>(text) }

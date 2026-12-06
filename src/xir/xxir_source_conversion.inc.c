@@ -12,7 +12,7 @@ static XrXirStatus source_conversion_intern(void *owner,const XrXirTypeNode *nod
     return source_intern_type(ctx,*node,type)?XR_XIR_OK:ctx->diagnostic.status;
 }
 static XrXirStatus source_conversion_check_bound(SourceContext *ctx,AstNode *site,XrXirType actual,
-    SourceExpectedType expected,bool argument_bound,XrHirConversion *output,const char **reason) {
+    SourceExpectedType expected,bool argument_bound,bool explicit_json_value,XrHirConversion *output,const char **reason) {
     AstNode *root=site;
     while(root && root->type==AST_GROUPING)root=root->as.grouping;
     if(root && root->type==AST_MOVE_EXPR && expected.present && actual!=expected.type &&
@@ -25,6 +25,7 @@ static XrXirStatus source_conversion_check_bound(SourceContext *ctx,AstNode *sit
     XrHirConversionInput input={.origin={site?site->node_id:0,range.module,range.line,range.column,range.end_line,range.end_column},
         .actual=actual,.expected=expected.type,.has_expected=expected.present,
         .infer_result=expected.infer_result,.inferred=expected.inferred,
+        .explicit_json_value=explicit_json_value,
         .argument_bound=argument_bound || (ctx->effect_argument && ctx->effect_argument->owner==ctx->function &&
             ctx->effect_argument->syntax==site)};
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
@@ -34,7 +35,7 @@ static XrXirStatus source_conversion_check_bound(SourceContext *ctx,AstNode *sit
 }
 static bool source_conversion_plan_bound(SourceContext *ctx,AstNode *site,XrXirType actual,
     SourceExpectedType expected,bool argument_bound,XrHirConversion *output) {
-    const char *reason=NULL;XrXirStatus status=source_conversion_check_bound(ctx,site,actual,expected,argument_bound,output,&reason);
+    const char *reason=NULL;XrXirStatus status=source_conversion_check_bound(ctx,site,actual,expected,argument_bound,false,output,&reason);
     return status==XR_XIR_OK || source_fail(ctx,site,status,reason);
 }
 static bool source_conversion_plan(SourceContext *ctx,AstNode *site,XrXirType actual,

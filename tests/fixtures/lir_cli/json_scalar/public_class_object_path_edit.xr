@@ -1,0 +1,76 @@
+class Box {
+    payload: JSON.Object
+    init(value: JSON.Object) { this.payload = value }
+}
+
+fn choose(box: Box) -> Box {
+    print("receiver")
+    return box
+}
+fn next() -> string {
+    print("value")
+    return "雪" + "!"
+}
+fn refresh(alias: Box) -> JSON.Path {
+    print("path")
+    const replacement: JSON.Object = {"fresh": true}
+    alias.payload = replacement
+    return ["added"]
+}
+
+fn verify() {
+    const original: JSON.Object = {"old": "text"}
+    const box = Box(original)
+    const alias = box
+    const snapshot = box.payload
+    try! JSON.set(value: next(), root: choose(box).payload, path: refresh(alias))
+    print(JSON.value(snapshot))
+    print(JSON.value(alias.payload))
+
+    try { JSON.set(box.payload, ["missing", "leaf"], 2) } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.NotFound)
+    }
+    try { JSON.remove(alias.payload, ["fresh", "leaf"]) } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.NotFound)
+    }
+    print(try! JSON.remove(alias.payload, ["absent"]))
+    print(JSON.value(box.payload))
+    print(try! JSON.remove(box.payload, ["fresh"]))
+    print(JSON.value(alias.payload))
+}
+
+verify()
+
+const start: JSON.Object = {"first": 1}
+var current = Box(start)
+fn replaceOwner() -> JSON.Path {
+    const replacement: JSON.Object = {"later": 2}
+    current = Box(replacement)
+    return ["added"]
+}
+fn verifyIdentity() {
+    const retained = current
+    try! JSON.set(current.payload, replaceOwner(), 3)
+    print(JSON.value(retained.payload))
+    print(JSON.value(current.payload))
+}
+verifyIdentity()
+
+class Tagged extends Box {
+    note: string
+    init(value: JSON.Object, note: string) {
+        super(value)
+        this.note = note
+    }
+}
+fn editBase(value: Box) {
+    try! JSON.set(value.payload, ["base"], 5)
+}
+fn inherited() {
+    const original: JSON.Object = {"tagged": true}
+    const tagged = Tagged(original, "prefix" + "-suffix")
+    editBase(tagged)
+    print(JSON.value(tagged.payload))
+    print(tagged.note)
+}
+inherited()

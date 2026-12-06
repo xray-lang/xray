@@ -2911,7 +2911,7 @@
         "path": "spec/source/sections/015-14-built-in-type-methods.md",
         "fence_id": "json-boundary-and-path"
       },
-      "body_sha256": "3e9363491b067f28311c7149a275cc94da122d236ac5fd587099538bc056368c",
+      "body_sha256": "9835b9ae1da6f405147c8c0845edac41d769e3ca9b9e2df33978d7735f265f38",
       "responsibility": "User-approved JSON API dependency: execute and report unaccepted; never a Task342/G13 PASS",
       "normative_oracle": "Original @check remains unmet; Task338 parse/get/set execution not accepted",
       "expected": {},
@@ -2923,7 +2923,8 @@
           "receipt_id": "cn:35b0e76d7a87a4ce8f7bc0cdd5d4139a803cb13bb6a4acb356111abece8a64b3"
         }
       ],
-      "dependency": "Task338"
+      "dependency": "Task338",
+      "source_migration": "Task338: the dynamic object call now acknowledges JSON.ParseError with try!; the deferred role, dependency and original protected receipts are preserved."
     },
     {
       "id": "en:002-1-lexical-structure:79cfddcc25ef96d4",
@@ -5716,7 +5717,7 @@
         "path": "spec/source/sections/015-14-built-in-type-methods.md",
         "fence_id": "json-boundary-and-path"
       },
-      "body_sha256": "09b11a1f077258cfa49e2bb17a9598cba59b9e2acef8b5ea80a079716ad38750",
+      "body_sha256": "3904299e727aa2a900fd09a4c60c87e78bbbc1f8378109967ff889ef458e8319",
       "responsibility": "User-approved JSON API dependency: execute and report unaccepted; never a Task342/G13 PASS",
       "normative_oracle": "Original @check remains unmet; Task338 parse/get/set execution not accepted",
       "expected": {},
@@ -5729,7 +5730,7 @@
         }
       ],
       "dependency": "Task338",
-      "source_migration": "Task344: bilingual fences share one source ID; body, role, dependency and original receipts unchanged."
+      "source_migration": "Task344: bilingual fences share one source ID; body, role, dependency and original receipts unchanged. Task338: the dynamic object call now acknowledges JSON.ParseError with try!; the deferred role, dependency and original protected receipts are preserved."
     },
     {
       "id": "cn:original:003-2-type-system:480",

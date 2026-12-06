@@ -119,8 +119,10 @@ static bool source_native_type_shadowed(SourceContext *ctx, const char *name) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return true;
         if (source_text_same(ctx, NULL, name, parameters[i]->name)) return true;
     }
-    /* Module declarations are hoisted, including ones whose signatures follow this one. */
-    AstNode *module = ctx->graph->specs[ctx->module].ast;
+    /* Source still needs the hoist scan. Checked declarations have already
+     * been loaded into the module's names above and carry no source AST. */
+    AstNode *module = ctx->module < (uint32_t)ctx->graph->spec_count ? ctx->graph->specs[ctx->module].ast : NULL;
+    if (!module) return false;
     for (int i = 0; i < module->as.program.count; ++i) {
         AstNode *node = module->as.program.statements[i];
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return true;
