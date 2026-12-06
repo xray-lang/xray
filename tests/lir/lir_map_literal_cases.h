@@ -159,7 +159,7 @@ static void map_literal_operand_boundaries(void) {
         xr_rbc_program_destroy(program);
     }
 }
-static XrLirValue bool_map_test_array(XrLirModule *m, XrLirBlock entry, XrLirType element,
+static XrLirValue map_vector_test_array(XrLirModule *m, XrLirBlock entry, XrLirType element,
     const XrLirValue *items) {
     uint32_t intrinsic = 0;
     OK(xr_lir_array_operation(m,element,XR_LIR_ARRAY_OP_NEW,&intrinsic));
@@ -170,12 +170,14 @@ static XrLirValue bool_map_test_array(XrLirModule *m, XrLirBlock entry, XrLirTyp
     return result;
 }
 
-static void bool_map_vector_products(bool rewrite, const char *path) {
+static void map_vector_products(bool floating, bool rewrite, const char *path) {
+    XrLirType family = floating ? XR_LIR_MAP_STRING_F64 : XR_LIR_MAP_STRING_BOOL;
+    XrLirType element = floating ? XR_LIR_F64 : XR_LIR_I1;
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
-    m->needs_bool_array = true;
+    m->needs_bool_array = !floating;
     OK(xr_lir_map_catalog_install(m, false, true, false, false, false));
-    XrLirFunction root = function(m, "bool_vectors", NULL, 0, XR_LIR_I64);
+    XrLirFunction root = function(m, "ordered_vectors", NULL, 0, XR_LIR_I64);
     XrLirBlock entry = block(m,root,NULL,0), check = block(m,root,NULL,0),
         success = block(m,root,NULL,0), failure = block(m,root,NULL,0);
     OK(xr_lir_set_entry(m,root,entry));
@@ -184,32 +186,45 @@ static void bool_map_vector_products(bool rewrite, const char *path) {
     XrLirValue a = map_literal_value(m,entry,XR_LIR_STRING_LITERAL,XR_LIR_STRING,NULL,0,first.id);
     XrLirValue b = map_literal_value(m,entry,XR_LIR_STRING_LITERAL,XR_LIR_STRING,NULL,0,second.id);
     XrLirValue keys[] = {b,a,b};
-    XrLirValue key_array = bool_map_test_array(m,entry,XR_LIR_STRING,keys);
-    XrLirValue off = constant(m,entry,XR_LIR_I1,0), on = constant(m,entry,XR_LIR_I1,1);
+    XrLirValue key_array = map_vector_test_array(m,entry,XR_LIR_STRING,keys);
+    XrLirValue off = constant(m,entry,element,floating ? UINT64_C(0x8000000000000000) : 0);
+    XrLirValue on = constant(m,entry,element,floating ? UINT64_C(0x4029000000000000) : 1);
     XrLirValue values[] = {off,off,on};
-    XrLirValue value_array = bool_map_test_array(m,entry,XR_LIR_I1,values);
+    XrLirValue value_array = map_vector_test_array(m,entry,element,values);
     XrLirValue operands[] = {key_array,value_array}, map = {0};
     uint32_t intrinsic = 0;
-    OK(xr_lir_map_operation(m,XR_LIR_MAP_OP_NEW,XR_LIR_MAP_STRING_BOOL,&intrinsic));
-    XrLirInstruction create = {.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_MAP_STRING_BOOL,
+    OK(xr_lir_map_operation(m,XR_LIR_MAP_OP_NEW,family,&intrinsic));
+    XrLirInstruction create = {.op=XR_LIR_CALL_INTRINSIC,.type=family,
         .intrinsic=intrinsic,.operands=operands,.operand_count=2};
     OK(xr_lir_emit_value(m,entry,&create,&map));
     map_literal_drop(m,entry,XR_LIR_ARRAY_DROP,value_array);
     map_literal_drop(m,entry,XR_LIR_ARRAY_DROP,key_array);
-    OK(xr_lir_map_operation(m,XR_LIR_MAP_OP_INDEX,XR_LIR_MAP_STRING_BOOL,&intrinsic));
+    OK(xr_lir_map_operation(m,XR_LIR_MAP_OP_INDEX,family,&intrinsic));
     XrLirValue lookup[] = {map,a}, false_value = {0}, true_value = {0};
-    XrLirInstruction get = {.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_I1,.intrinsic=intrinsic,
+    XrLirInstruction get = {.op=XR_LIR_CALL_INTRINSIC,.type=element,.intrinsic=intrinsic,
         .operands=lookup,.operand_count=2};
     OK(xr_lir_emit_value(m,entry,&get,&false_value));
     lookup[1] = b;
     OK(xr_lir_emit_value(m,entry,&get,&true_value));
-    OK(xr_lir_map_operation(m,XR_LIR_MAP_OP_LEN,XR_LIR_MAP_STRING_BOOL,&intrinsic));
+    OK(xr_lir_map_operation(m,XR_LIR_MAP_OP_LEN,family,&intrinsic));
     XrLirValue length = {0};
     XrLirInstruction len = {.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_I64,
         .intrinsic=intrinsic,.operands=&map,.operand_count=1};
     OK(xr_lir_emit_value(m,entry,&len,&length));
     map_literal_drop(m,entry,XR_LIR_MAP_DROP,map);
     map_literal_drop(m,entry,XR_LIR_STRING_DROP,a); map_literal_drop(m,entry,XR_LIR_STRING_DROP,b);
+    if (floating) {
+        XrLirValue one = constant(m,entry,XR_LIR_F64,UINT64_C(0x3ff0000000000000));
+        XrLirValue negative_infinity = constant(m,entry,XR_LIR_F64,UINT64_C(0xfff0000000000000));
+        XrLirValue reciprocal = {0}, divide_args[] = {one,false_value};
+        XrLirInstruction divide = {.op=XR_LIR_FDIV,.type=XR_LIR_F64,.operands=divide_args,.operand_count=2};
+        OK(xr_lir_emit_value(m,entry,&divide,&reciprocal));
+        XrLirValue cmp_args[] = {reciprocal,negative_infinity};
+        XrLirInstruction cmp = {.op=XR_LIR_FCMP,.type=XR_LIR_I1,.predicate=XR_LIR_NE,.operands=cmp_args,.operand_count=2};
+        OK(xr_lir_emit_value(m,entry,&cmp,&false_value));
+        cmp_args[0] = true_value; cmp_args[1] = on; cmp.predicate = XR_LIR_EQ;
+        OK(xr_lir_emit_value(m,entry,&cmp,&true_value));
+    }
     XrLirInstruction branch = {.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.operands=&true_value,.operand_count=1,
         .edges={{check,NULL,0},{failure,NULL,0}},.edge_count=2};
     OK(xr_lir_set_terminator(m,entry,&branch));

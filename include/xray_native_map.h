@@ -130,6 +130,8 @@ XRAY_API bool xrt_native_map_f64_get(const XrtManagedHeader *, const XrtStringBa
     double *value, uint32_t source_id);
 XRAY_API void xrt_native_map_string_from_arrays(XrtManagedFrame *, size_t slot,
     const XrtManagedHeader *keys, const XrtManagedHeader *values, uint32_t source_id);
+XRAY_API void xrt_native_map_f64_from_arrays(XrtManagedFrame *, size_t slot,
+    const XrtManagedHeader *keys, const XrtManagedHeader *values, uint32_t source_id);
 XRAY_API void xrt_native_map_bool_from_arrays(XrtManagedFrame *, size_t slot,
     const XrtManagedHeader *keys, const XrtManagedHeader *values, uint32_t source_id);
 XRAY_API void xrt_native_map_string_literal_create(XrtManagedFrame *, size_t slot,

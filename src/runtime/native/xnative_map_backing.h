@@ -94,6 +94,8 @@ XR_FUNC XrtManagedStatus xrt_map_f64_literal_inputs_retain(const XrtMapLiteral *
     const XrtMapLiteralInput *, size_t *);
 XR_FUNC XrtManagedStatus xrt_map_f64_literal_create(XrtManagedFrame *, size_t, XrtManagedOps *,
     const XrtMapLiteral *, const XrtMapLiteralInput *, XrtMapLiteralDuplicate *);
+XR_FUNC XrtManagedStatus xrt_map_f64_from_arrays_held(XrtManagedFrame *, size_t, XrtManagedOps *,
+    const XrtManagedHeader *keys, const XrtManagedHeader *values);
 XR_FUNC XrtManagedStatus xrt_map_f64_get_bits(const XrtMapBacking *, const XrtStringBacking *, int64_t *, bool *);
 XR_FUNC bool xrt_map_string_ops_match(const XrtManagedOps *);
 /* Both input arrays remain live and unchanged through the synchronous call. */

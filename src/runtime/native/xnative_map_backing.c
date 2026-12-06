@@ -488,19 +488,21 @@ XR_FUNCDEF XrtManagedStatus xrt_map_string_create(XrtManagedFrame *frame, size_t
 }
 typedef struct MapArrays {
     const XrtArrayBacking *keys, *values;
-    bool boolean;
+    XrtBackingArrayKind kind;
 } MapArrays;
 
-static XrtManagedStatus map_bool_array_insert(XrtMapBacking *map, const XrtStringBacking *key,
-    const XrtArrayBacking *values, size_t index) {
-    uint64_t bit = 0;
-    XrtManagedStatus status = xrt_array_backing_read_bits(values, XRT_BACKING_ARRAY_BOOL, index, &bit);
+static XrtManagedStatus map_scalar_array_insert(XrtMapBacking *map, const XrtStringBacking *key,
+    const MapArrays *arrays, size_t index) {
+    uint64_t bits = 0;
+    XrtManagedStatus status = xrt_array_backing_read_bits(arrays->values, arrays->kind, index, &bits);
     if (status != XRT_MANAGED_OK) return status;
     MapProbe probe;
     status = map_probe(map, key, &probe);
     if (status != XRT_MANAGED_OK) return status;
-    if (probe.entry_id) map->rows[probe.entry_id - 1].value = (int64_t)bit;
-    else status = map_append(map, key, (int64_t)bit, probe.hash);
+    int64_t value;
+    memcpy(&value, &bits, sizeof(value));
+    if (probe.entry_id) map->rows[probe.entry_id - 1].value = value;
+    else status = map_append(map, key, value, probe.hash);
     return status;
 }
 
@@ -511,7 +513,7 @@ static XrtManagedStatus map_arrays_initialize(XrtManagedHeader *pending, void *c
         const XrtStringBacking *key = NULL;
         XrtManagedStatus status = xrt_array_backing_string_at(arrays->keys, index, &key);
         if (status != XRT_MANAGED_OK) return status;
-        if (arrays->boolean) status = map_bool_array_insert(map, key, arrays->values, index);
+        if (arrays->kind != XRT_BACKING_ARRAY_STRING) status = map_scalar_array_insert(map, key, arrays, index);
         else {
             const XrtStringBacking *value = NULL;
             status = xrt_array_backing_string_at(arrays->values, index, &value);
@@ -528,12 +530,10 @@ static void map_arrays_finish(void *context) {
 }
 
 static XrtManagedStatus map_from_arrays_held(XrtManagedFrame *frame, size_t slot,
-    XrtManagedOps *ops, const XrtManagedHeader *keys, const XrtManagedHeader *values, bool boolean) {
-    XrtBackingArrayKind kind = boolean ? XRT_BACKING_ARRAY_BOOL : XRT_BACKING_ARRAY_STRING;
-    if (!(boolean ? xrt_map_bool_ops_match(ops) : xrt_map_string_ops_match(ops)) ||
-        !xrt_backing_array_matches(keys, XRT_BACKING_ARRAY_STRING) || !xrt_backing_array_matches(values, kind))
+    XrtManagedOps *ops, const XrtManagedHeader *keys, const XrtManagedHeader *values, XrtBackingArrayKind kind) {
+    if (!xrt_backing_array_matches(keys, XRT_BACKING_ARRAY_STRING) || !xrt_backing_array_matches(values, kind))
         return XRT_MANAGED_ARGUMENT;
-    MapArrays arrays = {(const XrtArrayBacking *)keys, (const XrtArrayBacking *)values, boolean};
+    MapArrays arrays = {(const XrtArrayBacking *)keys, (const XrtArrayBacking *)values, kind};
     size_t count = arrays.keys->length, capacity = 0;
     if (count != arrays.values->length || count > arrays.keys->capacity || count > arrays.values->capacity)
         return XRT_MANAGED_ARGUMENT;
@@ -546,12 +546,20 @@ static XrtManagedStatus map_from_arrays_held(XrtManagedFrame *frame, size_t slot
 
 XR_FUNCDEF XrtManagedStatus xrt_map_string_from_arrays_held(XrtManagedFrame *frame, size_t slot,
     XrtManagedOps *ops, const XrtManagedHeader *keys, const XrtManagedHeader *values) {
-    return map_from_arrays_held(frame, slot, ops, keys, values, false);
+    if (!xrt_map_string_ops_match(ops)) return XRT_MANAGED_ARGUMENT;
+    return map_from_arrays_held(frame, slot, ops, keys, values, XRT_BACKING_ARRAY_STRING);
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_map_bool_from_arrays_held(XrtManagedFrame *frame, size_t slot,
     XrtManagedOps *ops, const XrtManagedHeader *keys, const XrtManagedHeader *values) {
-    return map_from_arrays_held(frame, slot, ops, keys, values, true);
+    if (!xrt_map_bool_ops_match(ops)) return XRT_MANAGED_ARGUMENT;
+    return map_from_arrays_held(frame, slot, ops, keys, values, XRT_BACKING_ARRAY_BOOL);
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_map_f64_from_arrays_held(XrtManagedFrame *frame, size_t slot,
+    XrtManagedOps *ops, const XrtManagedHeader *keys, const XrtManagedHeader *values) {
+    if (!xrt_map_f64_ops_match(ops)) return XRT_MANAGED_ARGUMENT;
+    return map_from_arrays_held(frame, slot, ops, keys, values, XRT_BACKING_ARRAY_F64);
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_map_string_get(XrtManagedFrame *frame, size_t slot,

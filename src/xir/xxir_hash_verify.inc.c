@@ -73,7 +73,7 @@ static XrXirStatus hash_uses(const Graph *graph, const XrXirFunction *function,
     }
     if (op->op == XR_XIR_MAP_NEW && ((count & 1u) || node->result == XR_XIR_UNIT)) return XR_XIR_BAD_TYPE;
     if (op->op == XR_XIR_MAP_NEW && count == 2 && node->element == XR_XIR_STRING &&
-        (node->result == XR_XIR_STRING || node->result == XR_XIR_BOOL)) {
+        (node->result == XR_XIR_STRING || node->result == XR_XIR_BOOL || node->result == XR_XIR_F64)) {
         XrXirType keys = xr_xir_operand_type(function, function->operands[op->args[0]]);
         if (xr_xir_array_element(types, keys) == XR_XIR_STRING) {
             XrXirType values = node->result == XR_XIR_STRING ? keys :

@@ -224,21 +224,20 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
             id = op->op == XR_XIR_MAP_SET ? function->operands[op->args[0]] : op->args[0];
             receiver = xr_xir_operand_type(function, id);
         }
-        if (xr_xir_json_string_map_type(module->types, receiver, XR_XIR_BOOL)) {
+        bool boolean = xr_xir_json_string_map_type(module->types, receiver, XR_XIR_BOOL);
+        bool floating = xr_xir_json_string_map_type(module->types, receiver, XR_XIR_F64);
+        if (boolean || floating) {
+            XrXirType element = boolean ? XR_XIR_BOOL : XR_XIR_F64;
             if (op->op == XR_XIR_MAP_NEW)
                 return !op->args[1] || (op->args[1] == 2 &&
                     xr_xir_array_element(module->types,
                         xr_xir_operand_type(function, function->operands[op->args[0]])) == XR_XIR_STRING &&
                     xr_xir_array_element(module->types,
-                        xr_xir_operand_type(function, function->operands[op->args[0] + 1])) == XR_XIR_BOOL);
-            return (op->op == XR_XIR_MAP_GET && xr_xir_nullable_element(module->types, op->type) == XR_XIR_BOOL) ||
+                        xr_xir_operand_type(function, function->operands[op->args[0] + 1])) == element);
+            return (op->op == XR_XIR_MAP_GET && xr_xir_nullable_element(module->types, op->type) == element) ||
                 (op->op == XR_XIR_HASH_CONTAINS && op->type == XR_XIR_BOOL) ||
-                library_catalog_map_local_set(module->types, function, op, id);
+                (boolean && library_catalog_map_local_set(module->types, function, op, id));
         }
-        if (xr_xir_json_string_map_type(module->types, receiver, XR_XIR_F64))
-            return (op->op == XR_XIR_MAP_NEW && !op->args[1]) ||
-                (op->op == XR_XIR_MAP_GET && xr_xir_nullable_element(module->types, op->type) == XR_XIR_F64) ||
-                (op->op == XR_XIR_HASH_CONTAINS && op->type == XR_XIR_BOOL);
         const XrXirTypeNode *map = xr_xir_type_node(module->types, receiver);
         return map && map->kind == XR_XIR_TYPE_MAP && map->element == XR_XIR_STRING &&
             (map->result == XR_XIR_I64 || library_catalog_record_map(module->types, function, op, map, id) ||

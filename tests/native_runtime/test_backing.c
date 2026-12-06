@@ -1576,6 +1576,51 @@ static void string_map_arrays_transaction(void) {
     xrt_managed_ops_drop(ops);
     fixture_done(&fixture);
 }
+static void f64_map_arrays_transaction(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX);
+    XrtManagedOps *ops = NULL;
+    OK(xrt_map_f64_value_ops(fixture.billing, &ops));
+    XrtStringBacking *a = map_key(&fixture, 0, "a", 1), *b = map_key(&fixture, 1, "b", 1);
+    XrtStringBacking *keys[] = {b, a, b};
+    const uint64_t bits[] = {UINT64_C(0x7ff8111111111111), UINT64_C(0x8000000000000000),
+        UINT64_C(0x7ff8222222222222)};
+    double floats[3];
+    memcpy(floats, bits, sizeof(floats));
+    const uint8_t booleans[] = {1, 0, 1};
+    OK(xrt_array_backing_string_create(fixture.frame, 2, &fixture.types, keys, 3, 4));
+    OK(xrt_array_backing_f64_create(fixture.frame, 3, &fixture.types, floats, 3, 3));
+    OK(xrt_array_backing_f64_create(fixture.frame, 4, &fixture.types, floats, 2, 3));
+    OK(xrt_array_backing_bool_create(fixture.frame, 5, &fixture.types, booleans, 3, 3));
+    const XrtMapLiteral empty = {0};
+    XrtMapLiteralDuplicate duplicate = {0};
+    OK(xrt_map_f64_literal_create(fixture.frame, 6, ops, &empty, NULL, &duplicate));
+    const XrtManagedHeader *old = borrow(&fixture, 6);
+    const XrtManagedHeader *key_array = borrow(&fixture, 2), *value_array = borrow(&fixture, 3);
+    XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
+    BAD(xrt_map_f64_from_arrays_held(fixture.frame, 6, ops, key_array, borrow(&fixture, 4)));
+    BAD(xrt_map_f64_from_arrays_held(fixture.frame, 6, ops, key_array, borrow(&fixture, 5)));
+    BAD(xrt_map_f64_from_arrays_held(fixture.frame, 6, ops, value_array, value_array));
+    BAD(xrt_map_f64_from_arrays_held(fixture.frame, 6, fixture.types.map, key_array, value_array));
+    xrt_billing_owner_fail_after(fixture.billing, 0);
+    CHECK(xrt_map_f64_from_arrays_held(fixture.frame, 6, ops, key_array, value_array) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
+    int32_t count = xr_signed_rc_read(&a->managed.references);
+    atomic_store(&a->managed.references, INT32_MAX);
+    CHECK(xrt_map_f64_from_arrays_held(fixture.frame, 6, ops, key_array, value_array) == XRT_MANAGED_REFCOUNT);
+    atomic_store(&a->managed.references, count);
+    CHECK(borrow(&fixture, 6) == old && xr_signed_rc_read(&b->managed.references) == 3);
+    same_bill(fixture.billing, baseline);
+
+    OK(xrt_map_f64_from_arrays_held(fixture.frame, 6, ops, key_array, value_array));
+    for (size_t i = 0; i < 6; ++i) OK(xrt_managed_slot_drop(fixture.frame, i));
+    const XrtMapBacking *map = (const XrtMapBacking *)borrow(&fixture, 6);
+    CHECK(map->length == 2 && map->rows[0].key == b && map->rows[1].key == a);
+    CHECK(xr_signed_rc_read(&b->managed.references) == 1 && xr_signed_rc_read(&a->managed.references) == 1 &&
+        (uint64_t)map->rows[0].value == bits[2] && (uint64_t)map->rows[1].value == bits[1]);
+    xrt_managed_ops_drop(ops);
+    fixture_done(&fixture);
+}
 static void bool_map_arrays_transaction(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX);
@@ -1687,6 +1732,7 @@ int main(void) {
     string_map_lifetimes();
     string_map_arrays_transaction();
     bool_map_arrays_transaction();
+    f64_map_arrays_transaction();
     string_map_callback_lifetimes();
     setup_failures();
     string_values();

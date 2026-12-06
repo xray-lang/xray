@@ -128,7 +128,9 @@ XRAY_API void xrt_native_map_f64_literal_create(XrtManagedFrame *frame, size_t s
     native_scalar_map_literal_create(frame, slot, literal, inputs, XRT_VALUE_MAP_STRING_F64, source_id);
 }
 static void native_map_from_arrays(XrtManagedFrame *frame, size_t slot,
-    const XrtManagedHeader *keys, const XrtManagedHeader *values, bool boolean, uint32_t source_id) {
+    const XrtManagedHeader *keys, const XrtManagedHeader *values, XrtValueKind kind, uint32_t source_id) {
+    bool boolean = kind == XRT_VALUE_MAP_STRING_BOOL;
+    bool floating = kind == XRT_VALUE_MAP_STRING_F64;
     XrtValueRoot *owner = xrt_value_root_current(source_id);
     XrtManagedRoot *root = xrt_native_values_existing_root(owner);
     XrtManagedSlotLocation guard = {0};
@@ -145,10 +147,12 @@ static void native_map_from_arrays(XrtManagedFrame *frame, size_t slot,
     XrtManagedOps *ops = NULL;
     status = values_held ? xrt_native_values_prepare(owner, &billing) : XRT_MANAGED_REFCOUNT;
     if (status == XRT_MANAGED_OK)
-        status = boolean ? xrt_map_bool_value_ops(billing, &ops) : xrt_map_string_value_ops(billing, &ops);
+        status = boolean ? xrt_map_bool_value_ops(billing, &ops) :
+            floating ? xrt_map_f64_value_ops(billing, &ops) : xrt_map_string_value_ops(billing, &ops);
     xrt_managed_domain_leave(guard);
     if (status == XRT_MANAGED_OK)
         status = boolean ? xrt_map_bool_from_arrays_held(frame, slot, ops, keys, values) :
+            floating ? xrt_map_f64_from_arrays_held(frame, slot, ops, keys, values) :
             xrt_map_string_from_arrays_held(frame, slot, ops, keys, values);
 
     XR_CHECK(xrt_managed_domain_enter(guard) == XRT_MANAGED_OK,
@@ -162,11 +166,15 @@ static void native_map_from_arrays(XrtManagedFrame *frame, size_t slot,
 
 XRAY_API void xrt_native_map_string_from_arrays(XrtManagedFrame *frame, size_t slot,
     const XrtManagedHeader *keys, const XrtManagedHeader *values, uint32_t source_id) {
-    native_map_from_arrays(frame, slot, keys, values, false, source_id);
+    native_map_from_arrays(frame, slot, keys, values, XRT_VALUE_MAP_STRING_STRING, source_id);
 }
 XRAY_API void xrt_native_map_bool_from_arrays(XrtManagedFrame *frame, size_t slot,
     const XrtManagedHeader *keys, const XrtManagedHeader *values, uint32_t source_id) {
-    native_map_from_arrays(frame, slot, keys, values, true, source_id);
+    native_map_from_arrays(frame, slot, keys, values, XRT_VALUE_MAP_STRING_BOOL, source_id);
+}
+XRAY_API void xrt_native_map_f64_from_arrays(XrtManagedFrame *frame, size_t slot,
+    const XrtManagedHeader *keys, const XrtManagedHeader *values, uint32_t source_id) {
+    native_map_from_arrays(frame, slot, keys, values, XRT_VALUE_MAP_STRING_F64, source_id);
 }
 
 XRAY_API void xrt_native_map_string_literal_create(XrtManagedFrame *frame, size_t slot,

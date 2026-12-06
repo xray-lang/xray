@@ -1332,7 +1332,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                 if (entry->operation == XR_LIR_MAP_OP_NEW) {
                     if (entry->result != v->type || v->operand_count % 2 ||
                         (xr_lir_json_map_element(m,v->type) && v->operand_count)) goto invalid;
-                    if (v->type == XR_LIR_MAP_STRING_STRING || v->type == XR_LIR_MAP_STRING_BOOL) {
+                    if (v->type == XR_LIR_MAP_STRING_STRING || v->type == XR_LIR_MAP_STRING_BOOL ||
+                        v->type == XR_LIR_MAP_STRING_F64) {
                         if (v->operand_count != 2) goto invalid;
                         const XrLirValueData *keys = &f->values[v->operands[0] - 1];
                         const XrLirValueData *values = &f->values[v->operands[1] - 1];
