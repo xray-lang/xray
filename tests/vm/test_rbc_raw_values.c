@@ -106,20 +106,6 @@ static void scalar_entry_receives_state_descriptions(void) {
      * directory with its absent description instead of reusing a short span. */
     const struct XrRbcValueCode *codes[] = {module.borrowed_value_codes[0],NULL};
     module.borrowed_value_codes = codes; module.borrowed_value_code_count = 2;
-    XrtModuleLayoutSpec spec = *module.state_spec;
-    XrtValueImage image = *spec.values;
-    CHECK(image.type_count && image.type_count <= 64);
-    XrtValueImageType types[64]; memcpy(types,image.types,image.type_count * sizeof(*types));
-    XrtModuleSlotSpec slot = spec.slots[0];
-    CHECK(slot.type && slot.type <= image.type_count && types[slot.type - 1].kind == XRT_VALUE_I64);
-    /* Bounded raw spans cannot establish the primitive's natural layout. The
-     * actual receiving boundary must still run for a non-State entry. */
-    types[slot.type - 1].size = types[slot.type - 1].alignment = 1;
-    slot.offset = 0; slot.size = slot.alignment = 1;
-    image.types = types; spec.values = &image; spec.slots = &slot;
-    spec.payload_size = spec.payload_alignment = 1; module.state_spec = &spec;
-    CHECK(xr_rbc_module_prepare(&module,1,NULL,0,xr_rbc_program_locations(program),&execution) != XR_RBC_OK && !execution);
-    module.state_spec = xr_rbc_program_view(program)->state_spec;
     CHECK(xr_rbc_module_prepare(&module,1,NULL,0,xr_rbc_program_locations(program),&execution) == XR_RBC_OK);
     XrRbcOutcome *outcome = xr_rbc_execution_run(execution); uint64_t result = 0;
     CHECK(outcome && xr_rbc_outcome_bits(outcome,&result) && result == 42);

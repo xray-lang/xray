@@ -19,7 +19,7 @@ typedef struct EnvironmentCall {
     EnvironmentCode *code;
     XrtModuleState *state;
     XrtFunction escaped[2];
-    unsigned after, invalid;
+    unsigned after;
 } EnvironmentCall;
 static int64_t environment_captured(uintptr_t context) {
     int64_t value = 0; memcpy(&value,(const void *)context,sizeof(value)); return value + 1;
@@ -63,7 +63,7 @@ static void environment_root(void *context) {
     XrtNativeEnvironmentInput input = {.image=call->state ? NULL : &call->code->image,.state=call->state,
         .code=call->state ? (XrtManagedLease){0} : environment_code_lease(call->code),
         .entry=&call->code->captured,.captures=&seed,
-        .type=call->invalid ? 2u : 3u};
+        .type=3u};
     size_t state_code_references = call->code->references;
     XrtFunction first = xrt_native_environment_create(&input,1); slot_keep(frame,0,first.owner);
     if (call->state) CHECK(call->code->references == state_code_references);
@@ -110,13 +110,9 @@ static void managed_environments(void) {
         xrt_module_state_drop(&state); xrt_billing_owner_drop(state_billing);
         environment_escaped_drop(&call,&retired);
     }
-    unsigned retired=0; EnvironmentCode *code=environment_code_new(&retired);
-    XrtValueRoot owner={0}; XrtExecutionFailure failure={0};
-    EnvironmentCall invalid={.owner=&owner,.code=code,.invalid=1};
-    CHECK(xrt_run_embedded_owned(map,&failure,environment_root,&invalid,&owner) == XRT_EXECUTION_FAILURE &&
-        !invalid.after && failure.kind == XRT_FAILURE_VALUE && xrt_value_root_empty(&owner));
-    environment_code_drop(code); CHECK(retired == 1);
 #if defined(XR_NATIVE_VALUE_ALLOCATIONS)
+    unsigned retired=0; EnvironmentCode *code=NULL;
+    XrtValueRoot owner={0}; XrtExecutionFailure failure={0};
     size_t allowance=0;
     for (; allowance<128; ++allowance) {
         retired=0; code=environment_code_new(&retired);
@@ -149,7 +145,6 @@ typedef struct CellCall {
     XrtModuleState *state;
     XrtManagedHeader *escaped[2];
     unsigned after;
-    bool invalid;
 } CellCall;
 static void cell_factory_root(void *context) {
     CellCall *call = context;
@@ -157,7 +152,7 @@ static void cell_factory_root(void *context) {
     managed_require(xrt_managed_frame_enter(root,8,&frame));
     XrtNativeCellInput input = {.image=call->state ? NULL : &call->code->image,.state=call->state,
         .code=call->state ? (XrtManagedLease){0} : environment_code_lease(call->code),
-        .type=call->invalid ? 1u : 3u,.initial.i64=41};
+        .type=3u,.initial.i64=41};
     size_t references = call->code->references;
     slot_keep(frame,0,xrt_native_cell_create(&input,1));
     CHECK(call->code->references == references+(call->state ? 0u : 1u));
@@ -237,13 +232,9 @@ static void managed_cells(void) {
         CHECK(xrt_run_embedded_owned(map,&failure,cell_receiver_root,&call,&owner) == XRT_EXECUTION_COMPLETED && call.after == 2);
         CHECK(xrt_value_root_empty(&owner)); xrt_managed_drop(call.escaped[0]); xrt_managed_drop(call.escaped[1]);
     }
-    unsigned retired = 0; EnvironmentCode *code = cell_code_new(&retired);
-    XrtValueRoot owner = {0}; XrtExecutionFailure failure = {0};
-    CellCall invalid = {.owner=&owner,.code=code,.invalid=true};
-    CHECK(xrt_run_embedded_owned(map,&failure,cell_factory_root,&invalid,&owner) == XRT_EXECUTION_FAILURE &&
-        !invalid.after && !invalid.escaped[0] && !invalid.escaped[1] && failure.kind == XRT_FAILURE_VALUE && xrt_value_root_empty(&owner));
-    environment_code_drop(code); CHECK(retired == 1);
 #if defined(XR_NATIVE_VALUE_ALLOCATIONS)
+    unsigned retired = 0; EnvironmentCode *code = NULL;
+    XrtValueRoot owner = {0}; XrtExecutionFailure failure = {0};
     size_t allowance = 0;
     for (size_t point=1;point<=2;++point) {
         retired=0; code=cell_code_new(&retired); code->fail_retain_at=point;

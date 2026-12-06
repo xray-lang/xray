@@ -347,9 +347,6 @@ static void typed_pair_transfer(Fixture *f) {
         .fields=fields,.field_count=2,.owned_offsets=owners,.owned_count=2};
     OK(xrt_value_plan_new(f->billing,&tuple,&pair));
     XrtChannelPair channels=make_pair(f,f->i64,1), unit=make_pair(f,f->unit,1), copy={0};
-    XrtChannelPair swapped={channels.receiver,channels.sender};
-    CHECK(xrt_value_copy_empty(pair,&swapped,&copy)==XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_value_move_empty(pair,&unit,&copy)==XRT_MANAGED_ARGUMENT);
     CHECK(!copy.sender && !copy.receiver && unit.sender && unit.receiver);
     OK(xrt_value_copy_empty(pair,&channels,&copy));
     drop_pair(channels);

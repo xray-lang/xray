@@ -130,12 +130,6 @@ static void file_stat_payload_facts(void) {
     CHECK(!xrt_host_stat_row_matches(&type));
     CHECK(xrt_host_stat_row_matches(&received));
     fields[6].offset = 56;
-    fields[6].name = "bad";
-    XrtValuePlan *wrong_name = NULL, *rejected = NULL;
-    OK(xrt_value_plan_new(billing, &type, &wrong_name));
-    stat_class.element = wrong_name;
-    CHECK(xrt_value_plan_new(billing, &stat_class, &rejected) == XRT_MANAGED_ARGUMENT && !rejected);
-    xrt_value_plan_drop(wrong_name);
 
     const XrOsFileMetadata metadata = {.present=true, .size=42, .mode=0644, .mtime=-30, .atime=40, .ctime=50,
         .uid={true, 0}, .gid={false, 13}, .is_file=true, .is_dir=false, .is_symlink=true, .device=-7, .inode=99};
@@ -158,7 +152,6 @@ static void file_stat_payload_facts(void) {
     OK(xrt_class_backing_bind(billing, stat_plan, &ops));
     OK(xrt_managed_root_new(billing, &root));
     OK(xrt_managed_frame_enter(root, 1, &frame));
-    CHECK(class_into(frame, 0, ops, &row) == XRT_MANAGED_ARGUMENT);
     XrtManagedHeader *stat = NULL;
     OK(xrt_host_stat_class_create((XrtBoundClass){stat_plan, ops}, &row, &stat));
     OK(xrt_managed_slot_replace(frame, 0, &stat));
@@ -168,8 +161,6 @@ static void file_stat_payload_facts(void) {
     OK(xrt_managed_slot_borrow(frame, 0, &object));
     OK(xrt_class_field_borrow(object, stat_plan, 0, &field_type, &field));
     CHECK(field_type == integer && *(const int64_t *)field == 42);
-    const int64_t replacement = 1;
-    CHECK(xrt_class_scalar_field_write(object, stat_plan, 0, &replacement, sizeof(replacement)) == XRT_MANAGED_ARGUMENT);
     OK(xrt_managed_root_destroy(&root));
     xrt_managed_ops_drop(ops);
     xrt_value_plan_drop(stat_plan);
@@ -269,20 +260,7 @@ static XrtManagedStatus string_copy(const XrtClassFieldAccess *field, XrtManaged
 
 static void string_field_refusals(const XrtClassFieldAccess *field, XrtManagedFrame *frame,
     XrtHostNullableOwner *result, StringClassBacking *backing, XrtManagedHeader *first, XrtManagedHeader *second) {
-    const XrtManagedStatus bad = XRT_MANAGED_ARGUMENT;
-    CHECK(string_copy(field, frame, SCRATCH_SLOT) == bad);
-    CHECK(xrt_class_string_field_replace(field, first, 2, true) == bad);
-    CHECK(xrt_class_string_field_replace(field, first, 0, true) == bad);
-    CHECK(xrt_class_string_field_replace(field, NULL, 1, true) == bad);
-    CHECK(xrt_class_string_field_replace(field, first, 1, false) == bad);
-    CHECK(xrt_class_string_field_replace(field, &backing->header, 1, true) == bad);
-
-    backing->row.optional.present = 0;
-    CHECK(optional_copy(field, result) == bad);
-    CHECK(xrt_class_string_field_replace(field, first, 1, true) == bad);
-    CHECK(!backing->row.optional.present && backing->row.optional.owner == second);
-    backing->row.optional.present = 1;
-
+    (void)frame;
     const int32_t first_references = xr_signed_rc_read(&first->references);
     atomic_store(&first->references, INT32_MAX);
     CHECK(xrt_class_string_field_replace(field, first, 1, true) == XRT_MANAGED_REFCOUNT);
@@ -322,7 +300,6 @@ static void string_field_transactions(void) {
     const XrtValuePlanSpec type = {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),
         .owned_offsets=&pointer,.owned_count=1,.element=record};
     XrtValuePlan *class_plan = string_field_plan(billing, type);
-    XrtValuePlan *other_plan = string_field_plan(billing, type);
     XrtManagedOps *ops = NULL;
     OK(xrt_class_backing_bind(billing, class_plan, &ops));
     XrtBackingTypes types = {0};
@@ -342,33 +319,18 @@ static void string_field_transactions(void) {
     OK(xrt_managed_frame_enter_payload(root, &layout, &frame, &bytes));
     XrtHostNullableOwner *result = bytes;
     StringClassRow initial = {.plain=first,.immutable=first};
-    const XrtHostNullableOwner invalid[] = {{2,first}, {0,first}, {1,NULL}};
-    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
-        initial.optional = invalid[i];
-        CHECK(class_into(frame, INSTANCE_SLOT, ops, &initial) == XRT_MANAGED_ARGUMENT);
-        CHECK(!read_owner(frame, INSTANCE_SLOT));
-    }
     initial.optional = (XrtHostNullableOwner){0};
     OK(class_into(frame, INSTANCE_SLOT, ops, &initial));
     StringClassBacking *backing = (StringClassBacking *)read_owner(frame, INSTANCE_SLOT);
     XrtClassFieldAccess plain = {&backing->header,class_plan,0}, optional = {&backing->header,class_plan,1};
-    XrtClassFieldAccess immutable = {&backing->header,class_plan,2}, foreign = {&backing->header,other_plan,1};
     XrtClassFieldAccess missing = {&backing->header,class_plan,3};
-    CHECK(optional_copy(&foreign, result) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_class_string_field_replace(&immutable, first, 1, false) == XRT_MANAGED_ARGUMENT);
     CHECK(optional_copy(&missing, result) == XRT_MANAGED_BOUNDS);
     const XrtValuePlan *borrow_type = NULL;
     const void *borrow = NULL;
-    CHECK(xrt_class_field_borrow(&backing->header, class_plan, 0, &borrow_type, &borrow) == XRT_MANAGED_ARGUMENT);
     OK(xrt_class_field_borrow(&backing->header, class_plan, 2, &borrow_type, &borrow));
     CHECK(borrow_type == text && *(XrtManagedHeader *const *)borrow == first);
 
-    initial.optional = (XrtHostNullableOwner){1,&backing->header};
-    CHECK(class_into(frame, SCRATCH_SLOT, ops, &initial) == XRT_MANAGED_ARGUMENT);
-    initial.optional.owner = first;
-    initial.immutable = NULL;
-    CHECK(class_into(frame, SCRATCH_SLOT, ops, &initial) == XRT_MANAGED_ARGUMENT);
-    initial.immutable = first;
+    initial.optional = (XrtHostNullableOwner){1,first};
     OK(class_into(frame, SCRATCH_SLOT, ops, &initial));
     const XrtClassFieldAccess initialized = {read_owner(frame, SCRATCH_SLOT),class_plan,1};
     OK(optional_copy(&initialized, result));
@@ -411,7 +373,6 @@ static void string_field_transactions(void) {
     OK(xrt_managed_root_destroy(&root));
     xrt_backing_types_drop(&types);
     xrt_managed_ops_drop(ops);
-    xrt_value_plan_drop(other_plan);
     xrt_value_plan_drop(class_plan);
     xrt_value_plan_drop(record);
     xrt_value_plan_drop(nullable);
@@ -565,9 +526,6 @@ static void worker_key_image_identity(XrtBillingOwner *billing,XrtManagedFrame *
     XrtValueImagePlans *a=NULL,*b=NULL;
     CHECK(!xrt_value_image_task_key_shape(&key_image,ROW_BASE));
     types[2].flags=XRT_VALUE_TASK_LOCAL_KEY;
-    field.flags=XRT_VALUE_FIELD_MUTABLE;
-    CHECK(xrt_value_image_bind(billing,&key_image,(XrtManagedLease){0},&a)==XRT_MANAGED_ARGUMENT && !a);
-    field.flags=0;
     types[0].kind=XRT_VALUE_ARRAY_I64;
     CHECK(!xrt_value_image_task_key_shape(&key_image,ROW_BASE));
     types[0].kind=XRT_VALUE_I64;
@@ -581,9 +539,6 @@ static void worker_key_image_identity(XrtBillingOwner *billing,XrtManagedFrame *
     const XrtManagedHeader *owner=slot_owner(frame,0);
     CHECK(xrt_class_task_key_backing(owner) && xrt_class_backing_matches(owner,first.plan));
     CHECK(!xrt_class_backing_matches(owner,second.plan) && !xrt_class_backing_assignable(owner,second.plan));
-    const XrtValuePlan *projection=NULL;
-    const void *bytes=NULL;
-    CHECK(xrt_class_field_borrow(owner,second.plan,0,&projection,&bytes)==XRT_MANAGED_ARGUMENT && !bytes);
     OK(xrt_managed_slot_drop(frame,0));
     xrt_value_image_drop(&b);
     xrt_value_image_drop(&a);

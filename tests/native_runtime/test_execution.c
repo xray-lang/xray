@@ -1663,8 +1663,6 @@ static void checked_empty_array_root(void *context) {
     XrtManagedHeader *unchanged = owner;
     CHECK(xrt_native_array_inline_empty_checked(&image, 3, &owner) == XRT_MANAGED_ARGUMENT && owner == unchanged);
     xrt_managed_drop(owner);
-    owner = NULL;
-    CHECK(xrt_native_array_inline_empty_checked(&image, 1, &owner) == XRT_MANAGED_ARGUMENT && !owner);
     checked_directory_name_append(root, billing, backings);
 }
 

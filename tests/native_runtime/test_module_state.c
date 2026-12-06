@@ -519,14 +519,6 @@ static void inline_array_state(void) {
     const XrtModuleSlotSpec slot = {0,5,XRT_MODULE_SLOT_MUTABLE,0,8,8};
     const XrtModuleLayoutSpec spec = {&raw,&module,1,NULL,0,&slot,1,8,8};
     XrtModuleLayout *layout = NULL;
-    XrtBillingStats before = xrt_billing_owner_stats(billing);
-    rows[5].element = 6;
-    BAD(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout));
-    rows[5].element = 1;
-    BAD(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout));
-    CHECK(!layout);
-    same_bill(billing,before);
-    rows[5].element = 4;
     OK(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout));
     XrtModuleState *state = NULL;
     OK(xrt_module_state_new(layout,billing,&state));
@@ -534,7 +526,6 @@ static void inline_array_state(void) {
     OK(xrt_module_layout_inline_array(layout,5,&integer));
     OK(xrt_module_state_inline_array(state,6,&decimal));
     CHECK(integer.element != decimal.element && integer.ops != decimal.ops);
-    BAD(xrt_module_state_inline_array(state,3,&(XrtBoundInlineArray){0}));
     xrt_module_layout_drop(&layout);
     XrtManagedRoot *root = NULL;
     XrtManagedFrame *frame = NULL;
@@ -1084,8 +1075,6 @@ static void tagged_string_state(void) {
     int32_t before = atomic_exchange(&next.value->references,INT32_MAX);
     CHECK(xrt_module_replace(ref,&next) == XRT_MANAGED_REFCOUNT);
     atomic_store(&next.value->references,before);
-    BAD(xrt_module_copy(ref,&next));
-    CHECK(next.tag == 1 && next.value == borrow(frame,1));
     CHECK(atomic_load(&previous.value->references) == 2 && atomic_load(&next.value->references) == before);
     MaybeString snapshot = {0};
     OK(xrt_module_copy(ref,&snapshot));
