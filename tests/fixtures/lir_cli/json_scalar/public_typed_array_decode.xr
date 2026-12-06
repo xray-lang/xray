@@ -1,3 +1,19 @@
+fn verifyOptional(root: JSON.Object) {
+    print(try! JSON.require<Array<i64>?>(root, ["nil"]) == null)
+    const numbers = try! JSON.require<Array<i64>?>(root, ["numbers"])
+    const words = try! JSON.require<Array<string>?>(root, ["strings"])
+    try { JSON.require<Array<string>?>(root, ["wrongTail"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        print("optional mismatch")
+    }
+    try { JSON.require<Array<i64>?>(root, ["missing"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        print("optional missing")
+    }
+    print(numbers![1])
+    print(words![0])
+}
+
 fn verify(root: JSON.Object) {
     const direct = JSON.decode<Array<i64>>(root["numbers"])!
     print(JSON.value(direct))
@@ -37,6 +53,7 @@ fn verify(root: JSON.Object) {
     print(explicitNull != null && explicitNull! == null)
     print(optionalFound != null && optionalFound! != null)
     print(JSON.get<Array<i64>?>(root, ["missing"]) == null)
+    verifyOptional(root)
 }
 
 verify({

@@ -404,10 +404,16 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
     XrLirTypeLayout layout = {0};
     if (xr_lir_type_layout(m, type, &layout) != XR_LIR_OK || !layout.managed) return false;
     XrLirType element = shape.element;
+    XrLirType wrapper = type;
     XrLirTypeView payload = {0};
     while (xr_lir_type_view(m, element, &payload) == XR_LIR_OK && payload.kind == XR_LIR_TYPE_NULLABLE) {
         if (payload.element >= element) return false;
+        wrapper = element;
         element = payload.element;
+    }
+    if (element == XR_LIR_ARRAY) {
+        XrLirType item = xr_lir_nullable_array_element(m, wrapper);
+        return item == XR_LIR_I64 || item == XR_LIR_STRING;
     }
     return element == XR_LIR_STRING || xr_lir_json_scalar_type(m, element) || xr_lir_json_map_element(m, element) ||
         (payload.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(m, element));
