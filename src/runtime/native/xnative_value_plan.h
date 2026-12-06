@@ -101,6 +101,17 @@ typedef struct XrtValuePlanSpec {
     bool record_json_fields; /* Inline value row with at least one authenticated JSON.Value field. */
 } XrtValuePlanSpec;
 
+/* A zero owned_count alone does not mean plain bytes: a dynamic plan reports
+ * zero static owners. Every byte-copy or POD decision asks this instead. */
+static inline bool xrt_value_spec_owner_free(const XrtValuePlanSpec *spec) {
+    return !spec->owned_count && !spec->dynamic_owners;
+}
+static inline bool xrt_value_spec_payloadless_sum(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_SUM && !spec->field_count && xrt_value_spec_owner_free(spec) &&
+        !spec->sum.tag_offset && spec->sum.payload_offset == spec->sum.tag_size &&
+        xrt_payloadless_sum_layout(spec->sum.variant_count, spec->sum.tag_size, spec->size, spec->alignment);
+}
+
 static inline XrtValueKind xrt_value_json_scalar_arm_kind(XrXirJsonArm arm) {
     switch (arm) {
     case XR_XIR_JSON_BOOL_ARM: return XRT_VALUE_BOOL;
@@ -254,7 +265,7 @@ static inline bool xrt_value_plan_path_segment(const XrtValuePlanSpec *shape) {
 static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *shape) {
     return xrt_value_inline_array_element_supported(shape->kind, shape->class_storage) ||
         (shape->kind == XRT_VALUE_SUM && (shape->json_scalar || xrt_value_plan_path_segment(shape))) ||
-        xrt_value_plan_nested_array_element(shape);
+        xrt_value_spec_payloadless_sum(shape) || xrt_value_plan_nested_array_element(shape);
 }
 /* This describes, but does not acquire, a reference. RuntimeTypePlan takes its
  * own reference when it receives the lease; ValuePlan never owns that plan. */
@@ -292,16 +303,6 @@ XR_FUNC XrtManagedStatus xrt_class_string_field_copy(const struct XrtClassFieldA
 XR_FUNC XrtManagedStatus xrt_class_string_field_replace(const struct XrtClassFieldAccess *,
     const XrtManagedHeader *incoming, uint8_t present, bool nullable);
 
-/* A zero owned_count alone does not mean plain bytes: a dynamic plan reports
- * zero static owners. Every byte-copy or POD decision asks this instead. */
-static inline bool xrt_value_spec_owner_free(const XrtValuePlanSpec *spec) {
-    return !spec->owned_count && !spec->dynamic_owners;
-}
-static inline bool xrt_value_spec_payloadless_sum(const XrtValuePlanSpec *spec) {
-    return spec->kind == XRT_VALUE_SUM && !spec->field_count && xrt_value_spec_owner_free(spec) &&
-        !spec->sum.tag_offset && spec->sum.payload_offset == spec->sum.tag_size &&
-        xrt_payloadless_sum_layout(spec->sum.variant_count, spec->sum.tag_size, spec->size, spec->alignment);
-}
 /* Read the tag width of an admitted sum plan from its aligned storage. */
 XR_FUNC uint32_t xrt_value_sum_tag(const XrtValuePlanSpec *, const unsigned char *);
 /* The caller supplies a bound payloadless sum plan and its complete bytes. */

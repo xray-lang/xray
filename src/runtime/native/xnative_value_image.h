@@ -228,12 +228,18 @@ static inline bool xrt_value_image_path_segment(const XrtValueImage *image, uint
         string->first_owned < image->owned_count && !image->owned_offsets[string->first_owned];
 }
 
+static inline bool xrt_value_image_payloadless_sum(const XrtValueImageType *row) {
+    return row->kind == XRT_VALUE_SUM && xrt_value_image_type_owner_free(row) &&
+        !row->field_count && !row->sum_tag && row->sum_payload == row->sum_tag_size &&
+        xrt_payloadless_sum_layout(row->variant_count, row->sum_tag_size, row->size, row->alignment);
+}
+
 static inline bool xrt_value_image_inline_array_element(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
     return xrt_value_inline_array_element_supported(row->kind, row->class_storage) ||
         xrt_value_image_json_scalar_shape(image, index) || xrt_value_image_path_segment(image, index) ||
-        xrt_value_image_nested_array_element(image, index);
+        xrt_value_image_payloadless_sum(row) || xrt_value_image_nested_array_element(image, index);
 }
 
 static inline bool xrt_value_image_nested_display(const XrtValueImageType *type) {
