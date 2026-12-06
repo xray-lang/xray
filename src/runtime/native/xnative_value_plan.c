@@ -137,7 +137,7 @@ static bool managed_nullable(const XrtValuePlan *plan, bool named) {
     XrtValueKind kind = plan->view.kind;
     return kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         nullable_array_kind(kind) || (named && (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
-            kind == XRT_VALUE_MAP_STRING_STRING || plan->view.json_scalar));
+            kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_MAP_STRING_BOOL || plan->view.json_scalar));
 }
 static bool record_nested_array(const XrtValuePlanSpec *spec) {
     return spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element &&

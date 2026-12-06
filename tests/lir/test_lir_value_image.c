@@ -578,19 +578,25 @@ static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind e
     typedef struct OptionalMap { uint8_t tag; XrtManagedHeader *payload; } OptionalMap;
     typedef struct NestedOptionalMap { uint8_t tag; OptionalMap payload; } NestedOptionalMap;
     XrLirModule *module = NULL;
-    XrLirType type, nested_type;
+    XrLirType type, nested_type, record = XR_LIR_TYPE_INVALID;
     LIR(xr_lir_module_create(NULL, &module));
     LIR(xr_lir_nullable_type(module, family, &type));
     LIR(xr_lir_nullable_type(module, type, &nested_type));
+    if (family == XR_LIR_MAP_STRING_BOOL) {
+        const XrLirRecordField field = {"flags", 5, type, 0, 0};
+        const XrLirRecordIdentity identity = {.module="tests.lir.value_image",
+            .module_length=sizeof("tests.lir.value_image")-1,.name="FlagSet",.name_length=7};
+        LIR(xr_lir_record_type(module, &identity, &field, 1, &record));
+    }
     LIR(xr_lir_module_finish(module, NULL));
     Owner owner;
     owner_new(&owner, SIZE_MAX);
     XrLirValueLayouts *layouts = NULL;
-    XrLirValueLayoutKey root = {nested_type, 0, 0};
-    LAYOUT(xr_lir_value_layouts_create(module, &root, 1, owner.billing, &layouts));
+    XrLirValueLayoutKey roots[] = {{nested_type, 0, 0}, {record, 0, 0}};
+    LAYOUT(xr_lir_value_layouts_create(module, roots, record ? 2 : 1, owner.billing, &layouts));
     const XrtValuePlan *plan = NULL, *nested = NULL;
     uint32_t id = 0;
-    LAYOUT(xr_lir_value_layouts_lookup(layouts, root, &nested, &id));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[0], &nested, &id));
     LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){type,0,0}, &plan, &id));
     XrtValuePlanSpec optional, backing;
     MANAGED(xrt_value_plan_view(plan, &optional));
@@ -652,6 +658,30 @@ static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind e
     xrt_value_drop(plan, &some);
     CHECK(xr_signed_rc_read(&actual->references) == 1);
     MANAGED(xrt_value_publish(plan, &moved, owner.billing));
+    if (record) {
+        typedef struct Flags { OptionalMap flags; } Flags;
+        const XrtValuePlan *record_plan = NULL;
+        LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[1], &record_plan, &id));
+        XrtValuePlanSpec shape;
+        MANAGED(xrt_value_plan_view(record_plan, &shape));
+        CHECK(shape.kind == XRT_VALUE_RECORD && shape.size == sizeof(Flags) &&
+            shape.field_count == 1 && shape.fields[0].type == plan && shape.owned_count == 1 &&
+            shape.owned_offsets[0] == offsetof(Flags, flags) + offsetof(OptionalMap, payload));
+        Flags source = {{1, wrong}}, target = {0};
+        CHECK(xrt_value_copy_empty(record_plan, &source, &target) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_value_move_empty(record_plan, &source, &target) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_value_publish(record_plan, &source, owner.billing) == XRT_MANAGED_ARGUMENT);
+        CHECK(source.flags.tag == 1 && source.flags.payload == wrong &&
+            !target.flags.tag && !target.flags.payload && xr_signed_rc_read(&wrong->references) == 1);
+
+        source.flags.payload = actual;
+        MANAGED(xrt_value_copy_empty(record_plan, &source, &target));
+        MANAGED(xrt_value_publish(record_plan, &target, owner.billing));
+        CHECK(target.flags.tag == 1 && target.flags.payload == actual &&
+            xr_signed_rc_read(&actual->references) == -2);
+        xrt_value_drop(record_plan, &target);
+        CHECK(xr_signed_rc_read(&actual->references) == -1);
+    }
     xrt_value_drop(plan, &moved);
     MANAGED(xrt_managed_root_destroy(&storage));
     xrt_managed_ops_drop(bool_map);

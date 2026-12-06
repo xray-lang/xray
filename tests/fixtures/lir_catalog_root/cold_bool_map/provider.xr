@@ -23,3 +23,12 @@ export fn checkedFlags(stop: bool) throws(Fault) -> Map<string, bool> {
     if (stop) { throw Fault.Stop }
     return flags("传")
 }
+
+export struct FlagSet {
+    source: string
+    flags: Map<string, bool>?
+}
+
+export fn flagSet(source: string, flags: Map<string, bool>?) -> FlagSet {
+    return FlagSet{source: source, flags: flags}
+}

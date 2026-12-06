@@ -1,4 +1,4 @@
-import {flags, hasFlag, emptyFlags, selectFlags, sameOptional, checkedFlags, Fault} from "std/time/plain_map"
+import {flags, hasFlag, emptyFlags, selectFlags, sameOptional, checkedFlags, flagSet, Fault} from "std/time/plain_map"
 
 fn run() {
     const ordered = flags("末")
@@ -38,6 +38,13 @@ fn run() {
         print(error == Fault.Stop)
     }
     print(landed.keys()[3])
+    print(landed["传"])
+    const named = flagSet("持有", landed)
+    const absent = flagSet("空", null)
+    print(named.source)
+    print(named.flags!["先"])
+    print(named.flags!["传"])
+    print(absent.flags == null)
     print(landed["传"])
 }
 run()
