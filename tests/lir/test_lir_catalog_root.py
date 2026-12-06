@@ -1039,6 +1039,13 @@ def run_json_generic_collection_controls(args, work):
                           "generic_collection_reader", path=True)
 
 
+def run_json_generic_nullable_materialized_controls(args, work):
+    fixture = "public_generic_nullable_materialized"
+    run_public_json_document(args, work / "public-json-generic-nullable-materialized", fixture)
+    run_cold_generic_json(args, work / "cold-json-generic-nullable-materialized", fixture,
+                          "generic_nullable_materialized_reader", path=True)
+
+
 def run_json_generic_object_target_controls(args, work):
     fixture = "public_generic_decode_object_targets"
     run_public_json_document(args, work / "public-json-generic-object-targets", fixture)
@@ -1398,6 +1405,7 @@ def main():
         "json_throwing_callbacks": run_json_throwing_callback_controls,
         "json_generic_decode": run_json_generic_decode_controls,
         "json_generic_collections": run_json_generic_collection_controls,
+        "json_generic_nullable_materialized": run_json_generic_nullable_materialized_controls,
         "json_generic_object_targets": run_json_generic_object_target_controls,
         "json_write": run_json_write_controls,
         "json_encode": run_json_encode_controls,

@@ -428,34 +428,34 @@ XR_FUNC XrXirStatus xir_json_class_reader_prove(const XrXirCompileContext *conte
 static const struct {
     XrXirType scalar;
     uint32_t collection;
-    const char *plain, *value, *object, *nullable_object;
+    const char *plain, *value, *nullable_value, *object, *nullable_object;
 } json_exact_providers[XR_XIR_JSON_DECODE_EXACT_COUNT] = {
-    {XR_XIR_I64, 0, "jsonDecodeIntegerValue", "jsonDecodeIntegerValueWithPolicy",
+    {XR_XIR_I64, 0, "jsonDecodeIntegerValue", "jsonDecodeIntegerValueWithPolicy", "jsonDecodeNullableIntegerValue",
         "jsonDecodeIntegerObject", "jsonDecodeNullableIntegerObject"},
-    {XR_XIR_F64, 0, "jsonDecodeFloatValue", "jsonDecodeFloatValueWithPolicy",
+    {XR_XIR_F64, 0, "jsonDecodeFloatValue", "jsonDecodeFloatValueWithPolicy", "jsonDecodeNullableFloatValue",
         "jsonDecodeFloatObject", "jsonDecodeNullableFloatObject"},
-    {XR_XIR_BOOL, 0, "jsonDecodeBoolValue", "jsonDecodeBoolValueWithPolicy",
+    {XR_XIR_BOOL, 0, "jsonDecodeBoolValue", "jsonDecodeBoolValueWithPolicy", "jsonDecodeNullableBoolValue",
         "jsonDecodeBoolObject", "jsonDecodeNullableBoolObject"},
-    {XR_XIR_STRING, 0, "jsonDecodeStringValue", "jsonDecodeStringValueWithPolicy",
+    {XR_XIR_STRING, 0, "jsonDecodeStringValue", "jsonDecodeStringValueWithPolicy", "jsonDecodeNullableStringValue",
         "jsonDecodeStringObject", "jsonDecodeNullableStringObject"},
     {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_I64_ARRAY, NULL, "jsonDecodeIntegerArrayValue",
-        "jsonDecodeIntegerArrayObject", "jsonDecodeNullableIntegerArrayObject"},
+        "jsonDecodeNullableIntegerArrayValue", "jsonDecodeIntegerArrayObject", "jsonDecodeNullableIntegerArrayObject"},
     {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_F64_ARRAY, NULL, "jsonDecodeFloatArrayValue",
-        "jsonDecodeFloatArrayObject", "jsonDecodeNullableFloatArrayObject"},
+        "jsonDecodeNullableFloatArrayValue", "jsonDecodeFloatArrayObject", "jsonDecodeNullableFloatArrayObject"},
     {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_BOOL_ARRAY, NULL, "jsonDecodeBoolArrayValue",
-        "jsonDecodeBoolArrayObject", "jsonDecodeNullableBoolArrayObject"},
+        "jsonDecodeNullableBoolArrayValue", "jsonDecodeBoolArrayObject", "jsonDecodeNullableBoolArrayObject"},
     {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_STRING_ARRAY, NULL, "jsonDecodeStringArrayValue",
-        "jsonDecodeStringArrayObject", "jsonDecodeNullableStringArrayObject"},
+        "jsonDecodeNullableStringArrayValue", "jsonDecodeStringArrayObject", "jsonDecodeNullableStringArrayObject"},
     {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_I64_MAP, NULL, "jsonDecodeIntegerMapValue",
-        "jsonDecodeIntegerMapObject", "jsonDecodeNullableIntegerMapObject"},
+        "jsonDecodeNullableIntegerMapValue", "jsonDecodeIntegerMapObject", "jsonDecodeNullableIntegerMapObject"},
     {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_STRING_MAP, NULL, "jsonDecodeStringMapValue",
-        "jsonDecodeStringMapObject", "jsonDecodeNullableStringMapObject"},
-    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_VALUE, NULL, NULL,
-        "jsonDecodeValueObject", "jsonDecodeNullableValueObject"},
-    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_OBJECT, NULL, NULL,
-        "jsonDecodeObjectIdentity", "jsonDecodeNullableObjectIdentity"},
-    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_VALUE_ARRAY, NULL, NULL,
-        "jsonDecodeValueArrayObject", "jsonDecodeNullableValueArrayObject"},
+        "jsonDecodeNullableStringMapValue", "jsonDecodeStringMapObject", "jsonDecodeNullableStringMapObject"},
+    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_VALUE, NULL, "jsonDecodeValueIdentity",
+        "jsonDecodeNullableValueIdentity", "jsonDecodeValueObject", "jsonDecodeNullableValueObject"},
+    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_OBJECT, NULL, "jsonDecodeObjectValue",
+        "jsonDecodeNullableObjectValue", "jsonDecodeObjectIdentity", "jsonDecodeNullableObjectIdentity"},
+    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_VALUE_ARRAY, NULL, "jsonDecodeValueArrayValue",
+        "jsonDecodeNullableValueArrayValue", "jsonDecodeValueArrayObject", "jsonDecodeNullableValueArrayObject"},
 };
 
 static bool json_exact_provider_matches(const XrXirTypes *types, uint32_t slot, XrXirType payload) {
@@ -499,7 +499,8 @@ XR_FUNC XrXirStatus xir_json_decode_exact_providers(const XrXirModule *module,
         for (uint32_t slot = 0; slot < limit; ++slot) {
             const char *choice = from_object ? json_exact_providers[slot].object :
                 with_policy ? json_exact_providers[slot].value : json_exact_providers[slot].plain;
-            const char *nullable = from_object ? json_exact_providers[slot].nullable_object : NULL;
+            const char *nullable = from_object ? json_exact_providers[slot].nullable_object :
+                with_policy ? json_exact_providers[slot].nullable_value : NULL;
             bool nested = nullable && json_codec_text(name, nullable);
             if (!nested && (!choice || !json_codec_text(name, choice))) continue;
             uint32_t *selected = nested ? &providers->nullable[slot] : &providers->exact[slot];
@@ -528,7 +529,7 @@ XR_FUNC XrXirStatus xir_json_decode_exact_providers(const XrXirModule *module,
 XR_FUNC uint32_t xir_json_decode_exact_provider(const XrXirTypes *types, XrXirType result, XrXirOp mode,
     const XrXirJsonDecodeProviders *providers) {
     XrXirType payload = xr_xir_nullable_element(types, result);
-    XrXirType inner = mode == XR_XIR_JSON_DECODE_OBJECT ? xr_xir_nullable_element(types, payload) : XR_XIR_UNIT;
+    XrXirType inner = xr_xir_op_json_materialized_decode(mode) ? xr_xir_nullable_element(types, payload) : XR_XIR_UNIT;
     const uint32_t *candidates = inner ? providers->nullable : providers->exact;
     if (inner) payload = inner;
     uint32_t limit = mode == XR_XIR_JSON_DECODE_SCALAR ? XR_XIR_JSON_DECODE_SCALAR_COUNT : XR_XIR_JSON_DECODE_EXACT_COUNT;

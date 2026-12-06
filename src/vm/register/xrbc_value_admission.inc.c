@@ -884,6 +884,10 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
                 rbc_value_dynamic_home(module,code,result,true);
         if (type->owned_count!=1) return false;
         const XrtValueImageType *element=&image->types[type->nullable_element-1];
+        /* These exact backings use the same tag and distinct landing owners as host results. */
+        if (element->kind==XRT_VALUE_ARRAY_BOOL || element->kind==XRT_VALUE_ARRAY_I64 ||
+            element->kind==XRT_VALUE_ARRAY_F64 || element->kind==XRT_VALUE_ARRAY_STRING)
+            return rbc_value_host_nullable_backing(module,code,result,element->kind);
         const uint32_t json=element->element;
         const bool json_collection=(element->kind==XRT_VALUE_MAP_STRING_JSON_SCALAR ||
             element->kind==XRT_VALUE_ARRAY_INLINE) && json<type->nullable_element &&

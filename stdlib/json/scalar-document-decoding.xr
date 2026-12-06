@@ -67,6 +67,70 @@ export fn jsonDecodeStringMapValue(value: JSON.Value, unknown: JSON.UnknownField
     return JSON.decode<Map<string, string>>(value, unknown)
 }
 
+export fn jsonDecodeNullableIntegerValue(value: JSON.Value, unknown: JSON.UnknownFields) -> i64?? {
+    return JSON.decode<i64?>(value, unknown)
+}
+
+export fn jsonDecodeNullableFloatValue(value: JSON.Value, unknown: JSON.UnknownFields) -> f64?? {
+    return JSON.decode<f64?>(value, unknown)
+}
+
+export fn jsonDecodeNullableBoolValue(value: JSON.Value, unknown: JSON.UnknownFields) -> bool?? {
+    return JSON.decode<bool?>(value, unknown)
+}
+
+export fn jsonDecodeNullableStringValue(value: JSON.Value, unknown: JSON.UnknownFields) -> string?? {
+    return JSON.decode<string?>(value, unknown)
+}
+
+export fn jsonDecodeNullableIntegerArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<i64>?? {
+    return JSON.decode<Array<i64>?>(value, unknown)
+}
+
+export fn jsonDecodeNullableFloatArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<f64>?? {
+    return JSON.decode<Array<f64>?>(value, unknown)
+}
+
+export fn jsonDecodeNullableBoolArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<bool>?? {
+    return JSON.decode<Array<bool>?>(value, unknown)
+}
+
+export fn jsonDecodeNullableStringArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<string>?? {
+    return JSON.decode<Array<string>?>(value, unknown)
+}
+
+export fn jsonDecodeNullableIntegerMapValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Map<string, i64>?? {
+    return JSON.decode<Map<string, i64>?>(value, unknown)
+}
+
+export fn jsonDecodeNullableStringMapValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Map<string, string>?? {
+    return JSON.decode<Map<string, string>?>(value, unknown)
+}
+
+export fn jsonDecodeValueIdentity(value: JSON.Value, unknown: JSON.UnknownFields) -> JSON.Value? {
+    return JSON.decode<JSON.Value>(value, unknown)
+}
+
+export fn jsonDecodeNullableValueIdentity(value: JSON.Value, unknown: JSON.UnknownFields) -> JSON.Value?? {
+    return JSON.decode<JSON.Value?>(value, unknown)
+}
+
+export fn jsonDecodeObjectValue(value: JSON.Value, unknown: JSON.UnknownFields) -> JSON.Object? {
+    return JSON.decode<JSON.Object>(value, unknown)
+}
+
+export fn jsonDecodeNullableObjectValue(value: JSON.Value, unknown: JSON.UnknownFields) -> JSON.Object?? {
+    return JSON.decode<JSON.Object?>(value, unknown)
+}
+
+export fn jsonDecodeValueArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<JSON.Value>? {
+    return JSON.decode<Array<JSON.Value>>(value, unknown)
+}
+
+export fn jsonDecodeNullableValueArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<JSON.Value>?? {
+    return JSON.decode<Array<JSON.Value>?>(value, unknown)
+}
+
 export fn jsonDecodeIntegerObject(value: JSON.Object, unknown: JSON.UnknownFields) -> i64? {
     return JSON.decodeObject<i64>(value, unknown)
 }

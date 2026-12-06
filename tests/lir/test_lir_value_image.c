@@ -723,8 +723,13 @@ static void json_arrays_keep_their_element_plan(void) {
     const XrLirRecordField field = {"events", 6, XR_LIR_ARRAY, 0, json};
     LIR(xr_lir_record_type(module, &identity, &field, 1, &record));
     LIR(xr_lir_nullable_array_type(module, json, &optional));
-    LIR(xr_lir_nullable_array_type(module, XR_LIR_STRING, &other_optional));
     CHECK(xr_lir_internal_invoke_result_type(module, optional));
+    const XrLirType invoke_elements[] = {XR_LIR_I1, XR_LIR_I64, XR_LIR_F64, XR_LIR_STRING};
+    for (size_t i = 0; i < sizeof(invoke_elements) / sizeof(*invoke_elements); ++i) {
+        LIR(xr_lir_nullable_array_type(module, invoke_elements[i], &other_optional));
+        CHECK(xr_lir_internal_invoke_result_type(module, other_optional));
+    }
+    LIR(xr_lir_nullable_array_type(module, XR_LIR_U8, &other_optional));
     CHECK(!xr_lir_internal_invoke_result_type(module, other_optional));
     LIR(xr_lir_array_catalog_install(module));
     LIR(xr_lir_module_finish(module, NULL));
