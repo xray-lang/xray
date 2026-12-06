@@ -276,7 +276,9 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
             const XrtValueImageType *member=&image->types[field->type-1];
             if (rbc_writable_class_string(image,member))
                 return rbc_class_string_operand(module,code,a.result,field->type,member->kind,true);
-            if (!rbc_writable_class_array(member->kind) && !rbc_class_inline_array(image, member) &&
+            bool reference = member->kind == XRT_VALUE_CLASS && !member->class_storage &&
+                !(member->flags & XRT_VALUE_TASK_LOCAL_KEY);
+            if (!reference && !rbc_writable_class_array(member->kind) && !rbc_class_inline_array(image, member) &&
                 !rbc_writable_class_scalar(image,member)) return false;
         }
         return rbc_value_inline_operand(module,code,function,a.result,field->type,true);

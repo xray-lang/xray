@@ -1737,11 +1737,33 @@ static const XrXirInstruction *lower_place_definition(const XrXirFunction *f, ui
 
 /* Preserve the Checked root value and declaration ordinal through the
  * mutation point. No interior address or Array snapshot is a place. */
-static const XrXirInstruction *lower_class_place_root(const XrXirFunction *f, uint32_t value) {
-    const XrXirInstruction *field = lower_place_definition(f,value);
+static const XrXirInstruction *lower_class_place_root(const XrXirFunction *f, uint32_t value,
+    const XrXirInstruction **intermediate) {
+    if (intermediate) *intermediate = NULL;
+    const XrXirInstruction *field = lower_place_definition(f, value);
     if (!field || field->op != XR_XIR_FIELD_PLACE) return NULL;
-    const XrXirInstruction *root = lower_place_definition(f,field->args[0]);
-    return root && root->op == XR_XIR_OBJECT_PLACE ? root : NULL;
+    const XrXirInstruction *parent = lower_place_definition(f, field->args[0]);
+    if (parent && parent->op == XR_XIR_FIELD_PLACE) {
+        const XrXirInstruction *root = lower_place_definition(f, parent->args[0]);
+        if (!root || root->op != XR_XIR_OBJECT_PLACE) return NULL;
+        if (intermediate) *intermediate = parent;
+        return root;
+    }
+    return parent && parent->op == XR_XIR_OBJECT_PLACE ? parent : NULL;
+}
+
+static bool lower_class_reference_place(Lower *c, XrXirType owner, const XrXirInstruction *field) {
+    XrLirType type = lower_type(c, owner), payload;
+    XrLirType child = lower_type(c, field->type);
+    const XrLirRecordField *fields;
+    uint32_t count;
+    if (!xr_lir_class_reference_field_type(c->module, type) ||
+        !xr_lir_class_reference_field_type(c->module, child) ||
+        !xr_lir_class_payload(c->module, type, &payload) ||
+        xr_lir_aggregate_fields(c->module, payload, &fields, &count) != XR_LIR_OK ||
+        (uint64_t)field->immediate >= count) return false;
+    const XrLirRecordField *declared = &fields[field->immediate];
+    return declared->type == child && (declared->flags & XR_LIR_RECORD_MUTABLE);
 }
 
 static bool lower_record_place(const Lower *, const XrXirFunction *, const XrXirInstruction *);
@@ -2500,10 +2522,20 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         return xr_xir_type_is_class(c->source->types,op->type) || lower_unsupported(c,"OBJECT_PLACE");
     if (op->op == XR_XIR_FIELD_PLACE || op->op == XR_XIR_CLASS_SET) {
         if (op->op == XR_XIR_FIELD_PLACE && lower_record_field_place(c, f, op)) return true;
+        const XrXirInstruction *intermediate = NULL;
         const XrXirInstruction *root = op->op == XR_XIR_FIELD_PLACE ?
-            lower_class_place_root(f,f->parameter_count+(uint32_t)(op-f->instructions)) : NULL;
+            lower_class_place_root(f, f->parameter_count + (uint32_t)(op - f->instructions), &intermediate) : NULL;
         XrXirType type = root ? root->type : op->op == XR_XIR_CLASS_SET ?
-            xr_xir_operand_type(f,op->args[0]) : XR_XIR_UNIT;
+            xr_xir_operand_type(f, op->args[0]) : XR_XIR_UNIT;
+        if (intermediate) {
+            if (!lower_class_reference_place(c, type, intermediate))
+                return lower_unsupported(c, "class place without a writable identity field");
+            type = intermediate->type;
+            if (!lower_array_element(c, op->type))
+                return lower_unsupported(c, "nested class place without an Array field");
+        } else if (root && lower_class_reference_place(c, type, op)) {
+            return true;
+        }
         return lower_writable_class_field(c,type,(uint64_t)op->immediate,op->op == XR_XIR_CLASS_SET) ||
             lower_unsupported(c,xr_xir_op_name(op->op));
     }

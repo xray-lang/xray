@@ -1,0 +1,15 @@
+class Document {
+    headers: Array<string>
+    init() { this.headers = [] }
+}
+
+class State {
+    const document: Document
+    init(document: Document) { this.document = document }
+}
+
+fn append(state: State) {
+    state.document.headers.push("denied")
+}
+
+append(State(Document()))

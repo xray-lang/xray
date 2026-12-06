@@ -341,9 +341,15 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
                     return xrt_class_string_field_copy(&field_access,activation->frame,
                         destination->first_owner,nullable_offset);
                 }
-                if (!rbc_writable_class_array(field_type->kind) &&
-                    !rbc_class_inline_array(activation->image, field_type)) return XRT_MANAGED_ARGUMENT;
-                status=xrt_class_array_field_copy(&field_access,activation->frame,destination->temporary_first_owner);
+                if (field_type->kind == XRT_VALUE_CLASS) {
+                    status = xrt_class_reference_field_copy(&field_access, activation->frame,
+                        destination->temporary_first_owner);
+                } else {
+                    if (!rbc_writable_class_array(field_type->kind) &&
+                        !rbc_class_inline_array(activation->image, field_type)) return XRT_MANAGED_ARGUMENT;
+                    status = xrt_class_array_field_copy(&field_access, activation->frame,
+                        destination->temporary_first_owner);
+                }
                 return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
             }
             const XrtValuePlan *field_plan=NULL; const void *field=NULL;

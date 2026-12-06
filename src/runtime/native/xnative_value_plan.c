@@ -235,6 +235,9 @@ static bool writable_class_string(const XrtValuePlanSpec *spec) {
     return spec->kind == XRT_VALUE_STRING || (spec->kind == XRT_VALUE_NULLABLE &&
         spec->nullable.element->view.kind == XRT_VALUE_STRING);
 }
+static bool writable_class_reference(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_CLASS && !spec->class_storage && !spec->task_local_key;
+}
 static bool class_string_value_valid(const XrtManagedHeader *owner, uint8_t present) {
     return present == 1 ? xrt_backing_string_matches(owner) : !present && !owner;
 }
@@ -245,7 +248,8 @@ static bool plan_has_class_only_fields(const XrtValuePlanSpec *spec) {
         const XrtValuePlanSpec *member = &field->type->view;
         if (class_only_field(member) || class_reference_array(member) ||
             ((field->flags & XRT_VALUE_FIELD_MUTABLE) &&
-                (writable_class_map(member) || class_string_matrix(member)))) return true;
+                (writable_class_map(member) || class_string_matrix(member) ||
+                    writable_class_reference(member)))) return true;
     }
     return false;
 }
@@ -326,14 +330,16 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
             if ((type->json_scalar && !spec->record_json_fields) ||
                 (optional_i64(type) && !spec->record_scalar_optionals) ||
                 xrt_value_spec_payloadless_sum(type) || class_reference_array(type) ||
-                (field.flags && (writable_class_map(type) || class_string_matrix(type)))) return false;
+                (field.flags && (writable_class_map(type) || class_string_matrix(type) ||
+                    writable_class_reference(type)))) return false;
             scalar_optional_field |= type->kind == XRT_VALUE_NULLABLE && scalar_optional(field.type);
             json_field |= type->json_scalar;
         }
         dynamic |= type->dynamic_owners;
         if (field.flags && (!named || field.flags != XRT_VALUE_FIELD_MUTABLE ||
             (writable_class_array_kind(type->kind) == XRT_BACKING_ARRAY_COUNT && !class_inline_array(type) &&
-                !writable_class_scalar(type) && !writable_class_string(type) && !writable_class_map(type))))
+                !writable_class_scalar(type) && !writable_class_string(type) && !writable_class_map(type) &&
+                !writable_class_reference(type))))
             return false;
         if (type->alignment > alignment) alignment = type->alignment;
         if (end > SIZE_MAX - (type->alignment - 1)) return false;
@@ -1074,6 +1080,35 @@ XR_FUNCDEF XrtManagedStatus xrt_class_field_borrow(const XrtManagedHeader *owner
     *empty_type = slot->type;
     *empty_payload = payload;
     return XRT_MANAGED_OK;
+}
+
+typedef struct ClassReferenceSlot {
+    const XrtValuePlan *type;
+    XrtManagedHeader **owner;
+} ClassReferenceSlot;
+
+static XrtManagedStatus class_reference_copy_preflight(void *context, XrtPlaceAction action) {
+    const ClassReferenceSlot *slot = context;
+    return action == XRT_PLACE_COPY_FROM && xrt_class_backing_assignable(*slot->owner, slot->type) ?
+        XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_class_reference_field_copy(const XrtClassFieldAccess *access,
+    XrtManagedFrame *frame, size_t destination) {
+    if (!access || !access->plan || !writable_class_reference(&access->plan->view)) return XRT_MANAGED_ARGUMENT;
+    const XrtValueSlotSpec *slot;
+    const XrtValuePlanSpec *row;
+    XrtManagedStatus status = class_field_slot(access->instance, access->plan, access->index, &slot, &row);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!(slot->flags & XRT_VALUE_FIELD_MUTABLE) || !writable_class_reference(&slot->type->view))
+        return XRT_MANAGED_ARGUMENT;
+    unsigned char *bytes = (unsigned char *)access->instance + class_payload_offset(row);
+    bool *guards = (bool *)(bytes + row->size);
+    ClassReferenceSlot reference = {.type=slot->type,.owner=(XrtManagedHeader **)(bytes + slot->offset)};
+    const XrtExternalOwner field = {.owner=reference.owner,.busy=&guards[access->index],
+        .preflight=class_reference_copy_preflight,.context=&reference};
+    return xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=destination,.nulls=XRT_PLACE_NONNULL},
+        (XrtPlace){.external=&field,.nulls=XRT_PLACE_NONNULL}, NULL);
 }
 
 typedef struct ClassMapSlot {

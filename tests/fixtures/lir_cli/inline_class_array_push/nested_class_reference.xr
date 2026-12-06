@@ -1,0 +1,52 @@
+class Document {
+    headers: Array<string>
+    init(headers: Array<string>) { this.headers = headers }
+}
+
+class State {
+    document: Document
+    init(document: Document) { this.document = document }
+}
+
+class TaggedState extends State {
+    const tag: i64
+    init(document: Document) {
+        super(document)
+        this.tag = 42
+    }
+}
+
+enum Fault { Rejected }
+
+fn argument(document: Document, reject: bool) throws(Fault) -> string {
+    print("argument")
+    document.headers.push("earlier")
+    if (reject) { throw Fault.Rejected }
+    return "target"
+}
+
+fn exercise() {
+    const old = Document(["old"])
+    const next = Document(["next"])
+    var state: State = TaggedState(old)
+    const owner = state
+    const alias = state.document
+    const prior = alias.headers
+    state.document.headers.push(try! argument(old, false))
+    try {
+        state.document.headers.push(argument(old, true))
+    } catch (Fault.Rejected) {
+        print("caught")
+    }
+    state.document.headers.push((state = State(next)).document.headers[0])
+    state.document.headers.push("new target")
+    print(len(prior))
+    print(len(alias.headers))
+    print(owner.document.headers[1])
+    print(owner.document.headers[2])
+    print(owner.document.headers[3])
+    print(owner.document.headers[4])
+    print(next.headers[1])
+}
+
+exercise()

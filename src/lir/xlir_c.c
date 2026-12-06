@@ -2628,6 +2628,9 @@ static void c_emit(LirC *c, XrLirType root_result) {
     else if (c->atomics || c->guarded_await || c->iterators) c_text(c, "#include \"xray_native_values.h\"\n");
     else if (c->value_types) c_text(c, "typedef struct XrtManagedHeader XrtManagedHeader;\n");
     if (c->value_types) c_text(c, "#include \"xray_native_value_image.h\"\n\n");
+    if (c->inline_values)
+        c_text(c, "XRAY_API void xrt_native_class_reference_field_copy(const XrtNativeClassField *, "
+                  "XrtManagedFrame *, size_t, uint32_t);\n");
     if (c->state || c->i64_refs) c_text(c, "#include \"xray_native_state.h\"\n\n");
     if (c->i64_refs)
         c_text(c,"typedef struct { int64_t *address; const XrtModuleRef *module; } XrlI64Ref;\n");

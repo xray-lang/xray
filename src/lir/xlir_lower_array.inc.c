@@ -38,13 +38,23 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
         *handled = false;
         return true;
     }
-    const XrXirInstruction *root = whole ? NULL : lower_class_place_root(f->source,op->args[0]);
+    const XrXirInstruction *intermediate = NULL;
+    const XrXirInstruction *root = whole ? NULL : lower_class_place_root(f->source, op->args[0], &intermediate);
     if (!whole && !root) { *handled = false; return true; }
     bool read = op->op == XR_XIR_PLACE_READ;
     const XrXirInstruction *field = whole ? op : lower_place_definition(f->source,op->args[0]);
     XrLirValue args[2];
     if (!lower_value(f,root ? root->args[0] : op->args[0],&args[0]) ||
         (!read && !lower_value(f,op->args[1],&args[1]))) return false;
+    /* Bind the object root once. Resolve the current child only at the
+     * consumer, after the Checked RHS and before the guarded leaf operation. */
+    XrLirValue child = {0};
+    if (intermediate) {
+        XrLirInstruction follow = {.op=XR_LIR_CLASS_FIELD,.type=lower_type(c, intermediate->type),
+            .operands=args,.operand_count=1,.bits=(uint64_t)intermediate->immediate,.source=lower_source(c)};
+        if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &follow, &child))) return false;
+        args[0] = child;
+    }
     XrLirOp operation = read ? XR_LIR_CLASS_FIELD : XR_LIR_CLASS_ARRAY_WRITE;
     if (op->op == XR_XIR_ARRAY_PUSH) operation = XR_LIR_CLASS_ARRAY_PUSH;
     if (!read) {
@@ -56,8 +66,14 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
     }
     XrLirInstruction lowered = {.op=operation,.type=read ? lower_type(c, field->type) : XR_LIR_UNIT,
         .operands=args,.operand_count=read ? 1u : 2u,.bits=(uint64_t)field->immediate,.source=lower_source(c)};
-    return lower_build(c,read ? xr_lir_emit_value(c->module,f->blocks[b],&lowered,
-        &f->values[f->source->parameter_count+i]) : xr_lir_emit_effect(c->module,f->blocks[b],&lowered));
+    bool success = lower_build(c, read ? xr_lir_emit_value(c->module, f->blocks[b], &lowered,
+        &f->values[f->source->parameter_count + i]) : xr_lir_emit_effect(c->module, f->blocks[b], &lowered));
+    if (success && child.id) {
+        XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,
+            .operands=&child,.operand_count=1,.source=lower_source(c)};
+        success = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop));
+    }
+    return success;
 }
 
 static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bool *handled) {

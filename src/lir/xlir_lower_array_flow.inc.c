@@ -173,6 +173,14 @@ static void lower_array_flow_cell(LowerFunction *f, uint32_t value, XrXirType ty
     f->cell_elements[cell] = lower_array_element(f->owner, type);
 }
 
+static uint32_t lower_class_place_use(const XrXirFunction *source, const XrXirInstruction *op,
+    uint32_t operand, uint32_t value) {
+    if (operand || (op->op != XR_XIR_PLACE_READ && op->op != XR_XIR_PLACE_WRITE && op->op != XR_XIR_ARRAY_PUSH))
+        return value;
+    const XrXirInstruction *root = lower_class_place_root(source, value, NULL);
+    return root ? root->args[0] : value;
+}
+
 static bool lower_array_flow_values(LowerFunction *f) {
     Lower *c = f->owner;
     if (!f->array_values) return true;
@@ -189,7 +197,7 @@ static bool lower_array_flow_values(LowerFunction *f) {
             uint32_t count = lower_operand_count(source, op);
             for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < count;
                  a += op->op == XR_XIR_PHI ? 2u : 1u) {
-                uint32_t value = lower_operand_at(source, op, a);
+                uint32_t value = lower_class_place_use(source, op, a, lower_operand_at(source, op, a));
                 uint32_t use_block = op->op == XR_XIR_PHI ? source->operands[op->args[0] + a - 1] : b;
                 bool parameter = value < source->parameter_count;
                 if ((parameter && (!lower_managed_type(c, lower_type(c, source->parameters[value])) || !use_block)) ||
@@ -228,11 +236,7 @@ static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) 
     uint32_t count = lower_operand_count(source, op);
     for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < count;
          a += op->op == XR_XIR_PHI ? 2u : 1u) {
-        uint32_t value = lower_operand_at(source, op, a);
-        if (!a && (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE || op->op == XR_XIR_ARRAY_PUSH)) {
-            const XrXirInstruction *root = lower_class_place_root(source,value);
-            if (root) value = root->args[0];
-        }
+        uint32_t value = lower_class_place_use(source, op, a, lower_operand_at(source, op, a));
         uint32_t block = op->op == XR_XIR_PHI ? source->operands[op->args[0] + a - 1] : b;
         uint32_t cell = f->array_values[value];
         if (cell != UINT32_MAX && f->value_blocks[value] != block)

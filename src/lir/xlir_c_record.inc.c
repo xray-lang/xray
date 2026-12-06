@@ -381,6 +381,16 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         const XrtValueImageType *class_type = &image->types[object->type-1];
         const XrtValueImageType *row = &image->types[class_type->element-1];
         if (image->slots[row->first_field + v->bits].flags & XRT_VALUE_FIELD_MUTABLE) {
+            if (xr_lir_class_reference_field_type(c->request->module, v->type)) {
+                c_values_ensure(c, source);
+                c_text(c, "    xrt_native_class_reference_field_copy(&(XrtNativeClassField){");
+                c_value(c, v->operands[0]);
+                c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64 ")}"
+                    ", xrl_frame, %zu, UINT32_C(%" PRIu32 "));\n",
+                    object->type, v->bits, result_home->temporary_first_owner, source);
+                c_values_publish_leaf(c, v->result, source);
+                return;
+            }
             if (v->type == XR_LIR_ARRAY) {
                 c_class_array_field(c, v, source);
                 return;

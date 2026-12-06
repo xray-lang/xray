@@ -405,6 +405,10 @@ static inline bool xr_lir_class_reference_array_element(const XrLirModule *m, Xr
     return xr_lir_inline_array_ordinal(m, element) && xr_lir_class_payload(m, element, NULL) &&
         !xr_lir_class_storage(m, element);
 }
+static inline bool xr_lir_class_reference_field_type(const XrLirModule *m, XrLirType type) {
+    return xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type) &&
+        !xr_lir_task_key_argument(m, type);
+}
 static inline bool xr_lir_class_inline_array_element(const XrLirModule *m, XrLirType element) {
     return xr_lir_class_string_matrix_element(m, element) || xr_lir_class_reference_array_element(m, element);
 }
