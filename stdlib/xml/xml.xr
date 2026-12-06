@@ -473,8 +473,6 @@ class XmlParser {
     preserveCData: bool
     validateEntities: bool
     errors: Array<XmlDiagnostic>
-    root: XmlNode?
-    hasRoot: bool
 
     init(data: string, options: _XmlParseConfig) {
         this.data = data
@@ -486,8 +484,6 @@ class XmlParser {
         this.preserveCData = options.preserveCData
         this.validateEntities = options.validateEntities
         this.errors = []
-        this.root = null
-        this.hasRoot = false
     }
 
     atEnd() -> bool {
@@ -802,7 +798,7 @@ class XmlParser {
         return XmlNode.Element { name: _splitName(rawTag), attributes: attrs, children: children }
     }
 
-    parseDocument() {
+    parseDocument() -> XmlNode? {
         while (!this.atEnd()) {
             this.skipWhitespace()
             if (this.atEnd()) { break }
@@ -820,23 +816,12 @@ class XmlParser {
                 continue
             }
             if (this.peek() == "<") {
-                var node = this.parseElement(0)
-                if (node != null) {
-                    this.root = node
-                    this.hasRoot = true
-                    return
-                }
-                break
+                return this.parseElement(0)
             }
             this.advance()
         }
+        return null
     }
-}
-
-fn _parse(data: string, options: _XmlParseConfig) -> XmlParser {
-    var parser = XmlParser(data, options)
-    parser.parseDocument()
-    return parser
 }
 
 // ===== Serializer =====
@@ -954,20 +939,21 @@ export fn parse(data: string, preserveWhitespace: bool = false,
                       preserveComments: bool = false,
                       preserveCData: bool = true,
                       validateEntities: bool = true) throws(XmlError) -> XmlNode {
-    var parser = _parse(data, _XmlParseConfig{
+    var parser = XmlParser(data, _XmlParseConfig{
         preserveWhitespace: preserveWhitespace,
         preserveComments: preserveComments,
         preserveCData: preserveCData,
         validateEntities: validateEntities
     })
+    var doc = parser.parseDocument()
     if (len(parser.errors) > 0) {
         throw XmlError.Parse { diagnostic: parser.errors[0] }
     }
-    if (!parser.hasRoot) {
+    if (doc == null) {
         throw XmlError.Parse { diagnostic: XmlDiagnostic(XmlErrorKind.InvalidTag, parser.line, parser.column,
                                            "No root element") }
     }
-    return parser.root!
+    return doc!
 }
 
 // parseReport opts into recovery and returns any partial document together with
@@ -976,14 +962,13 @@ export fn parseReport(data: string, preserveWhitespace: bool = false,
                       preserveComments: bool = false,
                       preserveCData: bool = true,
                       validateEntities: bool = true) -> XmlParseReport {
-    var parser = _parse(data, _XmlParseConfig{
+    var parser = XmlParser(data, _XmlParseConfig{
         preserveWhitespace: preserveWhitespace,
         preserveComments: preserveComments,
         preserveCData: preserveCData,
         validateEntities: validateEntities
     })
-    var doc: XmlNode? = null
-    if (parser.hasRoot) { doc = parser.root }
+    var doc = parser.parseDocument()
     return XmlParseReport(doc, parser.errors)
 }
 
