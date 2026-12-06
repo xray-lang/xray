@@ -75,7 +75,7 @@ static XrXirStatus provenance_default_match(ProvenanceMatch *c,const XrXirOrigin
         from->targets[0]!=to->targets[0] || from->targets[1]!=to->targets[1]) return XR_XIR_BAD_STRUCTURE;
     const XrXirArtifact *owner = c->instance->source;
     XrXirStatus status=xir_compile_default_call_verify(c->remaining, c->source,
-        owner ? owner->construction : NULL, origin->function, from);
+        owner ? owner->construction : NULL, origin->function, from, c->control);
     if(status!=XR_XIR_OK) return status;
     const XrXirDefaultBinding *binding=NULL;
     const uint32_t *identity=xr_xir_default_identity(from);
@@ -213,7 +213,9 @@ static XrXirStatus provenance_json_class_reader(ProvenanceMatch *c, const XrXirO
         !xr_xir_type_is_class(c->source->types, origin->arguments[0])) return XR_XIR_UNSUPPORTED;
     const XrXirConstruction *construction = c->instance->source->construction;
     XrXirType type = origin->arguments[0];
-    if (xir_json_class_reader_bound(c->source, construction, type, origin->function)) return XR_XIR_OK;
+    XrXirStatus status = xir_json_class_reader_prove(c->remaining, c->source, construction,
+        type, origin->function, c->control);
+    if (status != XR_XIR_UNSUPPORTED) return status;
 
     const XrXirJsonCodecSite *site = xir_json_codec_site(construction);
     const XrXirDefaultTable *defaults = c->source->defaults;
@@ -221,8 +223,10 @@ static XrXirStatus provenance_json_class_reader(ProvenanceMatch *c, const XrXirO
         XrXirStatus poll = xir_receive_poll(c->control);
         if (poll != XR_XIR_OK) return poll;
         const XrXirDefaultBinding *binding = &defaults->records[b];
-        if (binding->function != origin->function ||
-            !xir_json_class_reader_bound(c->source, construction, type, binding->owner)) continue;
+        if (binding->function != origin->function) continue;
+        status = xir_json_class_reader_prove(c->remaining, c->source, construction, type, binding->owner, c->control);
+        if (status == XR_XIR_UNSUPPORTED) continue;
+        if (status != XR_XIR_OK) return status;
         /* The canonical parser's own default has the authentic constant body.
          * A user forwarder's default uses the normal Checked helper contract. */
         if (binding->owner != site->caller) return XR_XIR_OK;

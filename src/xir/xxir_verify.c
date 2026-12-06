@@ -236,7 +236,7 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
     if(!xr_xir_direct_argument_range(op,&arguments,&count))return XR_XIR_BAD_STRUCTURE;
     if ((op->op != XR_XIR_FUNCTION_REF && callee->parameter_count != count) || (callee->parameter_count && !callee->parameters))
         return XR_XIR_BAD_STRUCTURE;
-    XrXirStatus generic_status = xir_compile_generic_call_with_reader(remaining, module, construction, caller_id, op);
+    XrXirStatus generic_status = xir_compile_generic_call_with_reader(remaining, module, construction, caller_id, op, context->control);
     if (generic_status != XR_XIR_OK) return generic_status;
     if (registration && module->generics) {
         const XrXirGeneric *owner = &module->generics[caller_id];
@@ -422,7 +422,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         !xir_json_codec_site_at(construction, caller_id, instruction_index))
         return XR_XIR_BAD_STRUCTURE;
     if (op->op == XR_XIR_CALL_DEFAULT || op->op == XR_XIR_INVOKE_DEFAULT) {
-        XrXirStatus status = xir_compile_default_call_verify(remaining, module, construction, caller_id, op);
+        XrXirStatus status = xir_compile_default_call_verify(remaining, module, construction, caller_id, op, context->control);
         if (status != XR_XIR_OK) return status;
     }
     if (op->op == XR_XIR_CALL_REQUIREMENT) {
@@ -566,7 +566,7 @@ static XrXirStatus instruction_type_use_context(VerifyContext *context, const Xr
             return status;
     }
 
-    status = xir_compile_default_call_verify(&context->remaining, module, context->construction, function, call);
+    status = xir_compile_default_call_verify(&context->remaining, module, context->construction, function, call, context->control);
     if (status != XR_XIR_OK) return status;
     const uint32_t *identity = xr_xir_default_identity(call);
     if (module->functions[identity[0]].parameters[identity[1]] != op->type) return XR_XIR_BAD_TYPE;

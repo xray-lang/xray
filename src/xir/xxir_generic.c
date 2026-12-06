@@ -166,7 +166,7 @@ XrXirStatus xr_xir_compile_generics_clone(const XrXirCompileContext *compile_con
 }
 XR_FUNC XrXirStatus xir_compile_generic_call_with_reader(const XrXirCompileContext *compile_context,
     const XrXirModule *module, const XrXirConstruction *construction, uint32_t caller,
-    const XrXirInstruction *call) {
+    const XrXirInstruction *call, XrCompileRequestControl *control) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext compile_state = *compile_context;
     XrXirCompileContext *remaining = &compile_state;
@@ -189,16 +189,18 @@ XR_FUNC XrXirStatus xir_compile_generic_call_with_reader(const XrXirCompileConte
         status = xr_xir_compile_constraints_prove(remaining, &context, &use);
         if (status == XR_XIR_UNSUPPORTED && construction && count == 1 && call->op == XR_XIR_INVOKE &&
             call->type == argument && module->declarations &&
-            module->declarations->functions[caller].module == module->declarations->functions[call->immediate].module &&
-            xir_json_class_reader_bound(module, construction, argument, (uint32_t)call->immediate))
-            status = xr_xir_compile_type_access(remaining, module, caller, argument);
+            module->declarations->functions[caller].module == module->declarations->functions[call->immediate].module) {
+            status = xir_json_class_reader_prove(remaining, module, construction, argument,
+                (uint32_t)call->immediate, control);
+            if (status == XR_XIR_OK) status = xr_xir_compile_type_access(remaining, module, caller, argument);
+        }
         if (status != XR_XIR_OK) return status;
     }
     return XR_XIR_OK;
 }
 XrXirStatus xr_xir_compile_generic_call(const XrXirCompileContext *context,
     const XrXirModule *module, uint32_t caller, const XrXirInstruction *call) {
-    return xir_compile_generic_call_with_reader(context, module, NULL, caller, call);
+    return xir_compile_generic_call_with_reader(context, module, NULL, caller, call, NULL);
 }
 XR_FUNC XrXirStatus xir_metadata_call_type_matches(const XrXirCompileContext *compile_context,
     const XirMetadataDomain *domain,uint32_t caller,const XrXirInstruction *call,

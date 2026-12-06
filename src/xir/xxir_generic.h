@@ -37,7 +37,7 @@ XR_FUNC XrXirStatus xr_xir_compile_type_constraints(const XrXirCompileContext *c
 XR_FUNC XrXirStatus xr_xir_compile_type_satisfies(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t function, XrXirType type, XrXirConstraint constraints);
 XR_FUNC XrXirStatus xir_compile_generic_call_with_reader(const XrXirCompileContext *context,
     const XrXirModule *module, const XrXirConstruction *construction, uint32_t caller,
-    const XrXirInstruction *call);
+    const XrXirInstruction *call, XrCompileRequestControl *control);
 XR_FUNC XrXirStatus xr_xir_compile_generic_call(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t caller, const XrXirInstruction *call);
 /* Requires a structurally verified module and a successful generic-call check. */
 XR_FUNC XrXirStatus xr_xir_compile_call_type_matches(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t caller, const XrXirInstruction *call, XrXirType type, XrXirType actual);

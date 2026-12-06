@@ -220,9 +220,12 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
             XrXirModule module = source_module_view(ctx, &declarations);
             if (!xir_json_record_reader_owns_result(&module, &candidate)) continue;
             if (derived) {
-                if (call.op != XR_XIR_INVOKE || ctx->identities[call.immediate].module != candidate.module ||
-                    !xir_json_class_forwarder_calls_parser(&module, &ctx->json_parse, (uint32_t)call.immediate))
+                if (call.op != XR_XIR_INVOKE || ctx->identities[call.immediate].module != candidate.module)
                     continue;
+                XrXirStatus proof = xir_json_class_forwarder_prove(&ctx->compile, &module,
+                    &ctx->json_parse, (uint32_t)call.immediate, ctx->request);
+                if (proof == XR_XIR_UNSUPPORTED) continue;
+                if (proof != XR_XIR_OK) return source_fail(ctx, site, proof, "cannot verify generic JSON class forwarding");
             } else if (!source_json_record_forwarder(ctx, &declarations, &search, (uint32_t)call.immediate)) {
                 if (ctx->diagnostic.status != XR_XIR_OK) return false;
                 continue;

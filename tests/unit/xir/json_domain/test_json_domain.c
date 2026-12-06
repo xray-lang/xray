@@ -465,7 +465,8 @@ static void class_constructor_facts(const XrXirArtifact *artifact) {
         type, &selected, &arguments) == XR_XIR_OK && selected == rows[0].function && arguments == 2);
     CHECK(xr_xir_compile_type_markers_prove(context, &proof, type, XR_XIR_CONSTRAINT_JSON_DECODABLE) ==
         XR_XIR_UNSUPPORTED);
-    CHECK(!xir_json_class_reader_bound(module, construction, module->functions[peer].result, parser->caller));
+    CHECK(xir_json_class_reader_prove(context, module, construction, module->functions[peer].result,
+        parser->caller, NULL) == XR_XIR_UNSUPPORTED);
     const XrXirFunction *reader = &module->functions[selected];
     uint32_t calls = 0;
     for (uint32_t i = 0; i < reader->instruction_count; ++i) {
@@ -498,8 +499,10 @@ static void checked_class_constructor(void) {
         "@derive(JSON) class WithDefault { value:i64; init(value:i64=1) {this.value=value} }\n"
         "@derive(JSON) class WithFieldDefault { value:i64=0; init(value:i64) {this.value=value} }\n"
         "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T{ return try JSON.parse<T>(text) }\n"
-        "fn readPolicy<T:JSON.Decodable>(text:string, unknown:JSON.UnknownFields=JSON.UnknownFields.Reject)"
+        "fn middle<T:JSON.Decodable>(text:string, unknown:JSON.UnknownFields)"
         " throws(JSON.ParseError)->T{ return try JSON.parse<T>(text,unknown) }\n"
+        "fn readPolicy<T:JSON.Decodable>(text:string, unknown:JSON.UnknownFields=JSON.UnknownFields.Reject)"
+        " throws(JSON.ParseError)->T{ return try middle<T>(text,unknown) }\n"
         "const record = try! read<Parcel>(\"{\\\"title\\\":\\\"passed\\\",\\\"id\\\":2}\")\n"
         "print(record.title)\n"
         "print((try! readPolicy<Parcel>(\"{\\\"title\\\":\\\"also passed\\\",\\\"id\\\":9}\")).title)\n";
@@ -530,7 +533,9 @@ static void nongoverned_class_forwarder(void) {
         "@derive(JSON) class Report {code:i64; init(code:i64) {this.code=code} }\n"
         "fn actual<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T { return try JSON.parse<T>(text) }\n"
         "fn read<T:JSON.Decodable>(text:string, unknown:JSON.UnknownFields=JSON.UnknownFields.Reject) throws(JSON.ParseError)->T {\n"
-        "throw JSON.ParseError.InvalidSyntax\n}\n"
+        "return try loop<T>(text,unknown)\n}\n"
+        "fn loop<T:JSON.Decodable>(text:string, unknown:JSON.UnknownFields) throws(JSON.ParseError)->T {\n"
+        "return try read<T>(text,unknown)\n}\n"
         "print((try! actual<Report>(\"{\\\"code\\\":1}\")).code)\n"
         "print((try! read<Report>(\"{\\\"code\\\":2}\")).code)\n";
     XrXirSourceResult source = {0};

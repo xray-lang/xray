@@ -8,6 +8,7 @@
  */
 #include "xxir_json_codec_selection.h"
 #include "xxir_constraint_proof_internal.h"
+#include "xxir_compile_memory.h"
 #include "xxir_construction.h"
 #include "xxir_json_domain.h"
 #include "xxir_nominal.h"
@@ -295,39 +296,88 @@ XR_FUNC bool xir_json_class_forwarder_signature(const XrXirModule *module, uint3
         !(identity->promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST));
 }
 
-XR_FUNC bool xir_json_class_forwarder_calls_parser(const XrXirModule *module,
-    const XrXirJsonCodecSite *site, uint32_t forwarder) {
+/* Every queued function carries the same open type binder, error type and
+ * declaration module. Visit cycles once and consume the normal compile budget. */
+XR_FUNC XrXirStatus xir_json_class_forwarder_prove(const XrXirCompileContext *context,
+    const XrXirModule *module, const XrXirJsonCodecSite *site, uint32_t forwarder,
+    XrCompileRequestControl *control) {
+    if (!xir_compile_context_valid(context)) return XR_XIR_BAD_STRUCTURE;
+    XrXirStatus status = xir_receive_poll(control);
+    if (status != XR_XIR_OK) return status;
     if (!module || !site || site->caller >= module->function_count || forwarder == site->caller ||
-        !xir_json_class_forwarder_signature(module, forwarder)) return false;
-    const XrXirFunction *function = &module->functions[forwarder];
-    const XrXirGeneric *generic = &module->generics[forwarder];
-    if (!function->instructions || function->error_type != module->functions[site->caller].error_type ||
-        !generic->arguments) return false;
-    for (uint32_t i = 0; i < function->instruction_count; ++i) {
-        const XrXirInstruction *op = &function->instructions[i];
-        if (op->op == XR_XIR_INVOKE && op->type == XR_XIR_TYPE_PARAMETER_BASE &&
-            op->immediate == site->caller && op->type_arguments[1] == 1 &&
-            op->type_arguments[0] < generic->argument_count &&
-            generic->arguments[op->type_arguments[0]] == XR_XIR_TYPE_PARAMETER_BASE)
-            return true;
+        !xir_json_class_forwarder_signature(module, forwarder)) return XR_XIR_UNSUPPORTED;
+    if (module->function_count > context->limits.functions) return XR_XIR_BUDGET;
+    const XrXirDeclarations *declarations = module->declarations;
+    uint32_t owner = declarations->functions[forwarder].module;
+    uint32_t parser_module = declarations->functions[site->caller].module;
+    if (!declarations->modules || owner >= declarations->module_count ||
+        parser_module >= declarations->module_count) return XR_XIR_BAD_STRUCTURE;
+    const XrXirType error_type = module->functions[site->caller].error_type;
+    if (module->functions[forwarder].error_type != error_type ||
+        !xr_xir_module_imports(declarations, owner, parser_module)) return XR_XIR_UNSUPPORTED;
+
+    uint32_t *queue = xir_compile_calloc(context, module->function_count, sizeof(*queue), &status);
+    if (!queue) return status;
+    uint8_t *seen = xir_compile_calloc(context, module->function_count, sizeof(*seen), &status);
+    if (!seen) {
+        xr_compile_resources_free(queue);
+        return status;
     }
-    return false;
+    queue[0] = forwarder;
+    seen[forwarder] = 1;
+    uint32_t count = 1, progress = 0, work = context->limits.instructions;
+    bool found = false;
+    for (uint32_t f = 0; status == XR_XIR_OK && !found && f < count; ++f) {
+        uint32_t current = queue[f];
+        const XrXirFunction *function = &module->functions[current];
+        const XrXirGeneric *generic = &module->generics[current];
+        if (!function->instructions || !generic->arguments) continue;
+        for (uint32_t i = 0; i < function->instruction_count; ++i) {
+            status = xir_receive_step(control, &progress);
+            if (status != XR_XIR_OK) break;
+            if (!work) { status = XR_XIR_BUDGET; break; }
+            --work;
+            const XrXirInstruction *op = &function->instructions[i];
+            if (op->op != XR_XIR_INVOKE || op->type != XR_XIR_TYPE_PARAMETER_BASE ||
+                op->immediate < 0 || (uint64_t)op->immediate >= module->function_count ||
+                op->type_arguments[1] != 1 || op->type_arguments[0] >= generic->argument_count ||
+                generic->arguments[op->type_arguments[0]] != XR_XIR_TYPE_PARAMETER_BASE) continue;
+            uint32_t target = (uint32_t)op->immediate;
+            if (target == site->caller) { found = true; break; }
+            if (seen[target] || declarations->functions[target].module != owner ||
+                module->functions[target].error_type != error_type ||
+                !xir_json_class_forwarder_signature(module, target)) continue;
+            seen[target] = 1;
+            queue[count++] = target;
+        }
+    }
+    xr_compile_resources_free(seen);
+    xr_compile_resources_free(queue);
+    return status == XR_XIR_OK && !found ? XR_XIR_UNSUPPORTED : status;
 }
 
-XR_FUNC bool xir_json_class_reader_bound(const XrXirModule *module,
-    const XrXirConstruction *construction, XrXirType type, uint32_t target) {
+XR_FUNC XrXirStatus xir_json_class_reader_prove(const XrXirCompileContext *context,
+    const XrXirModule *module, const XrXirConstruction *construction, XrXirType type,
+    uint32_t target, XrCompileRequestControl *control) {
+    if (!xir_compile_context_valid(context)) return XR_XIR_BAD_STRUCTURE;
+    XrXirStatus status = xir_receive_poll(control);
+    if (status != XR_XIR_OK) return status;
     const XrXirJsonCodecSite *site = xir_json_codec_site(construction);
     if (!module || !site || site->caller >= module->function_count || target >= module->function_count ||
-        !module->declarations || !module->declarations->functions || !xr_xir_type_is_class(module->types, type)) return false;
+        !module->declarations || !module->declarations->functions || !module->declarations->modules ||
+        !xr_xir_type_is_class(module->types, type)) return XR_XIR_UNSUPPORTED;
     bool parser = target == site->caller;
-    uint32_t count;
+    uint32_t count, progress = 0;
     const XrXirJsonRecordReader *rows = xir_json_record_readers(construction, &count);
-    for (uint32_t r = 0; r < count; ++r)
+    for (uint32_t r = 0; r < count; ++r) {
+        status = xir_receive_step(control, &progress);
+        if (status != XR_XIR_OK) return status;
         if (rows[r].result == type &&
             (parser || module->declarations->functions[target].module == rows[r].module) &&
             xir_json_record_reader_owns_result(module, &rows[r]))
-            return parser || xir_json_class_forwarder_calls_parser(module, site, target);
-    return false;
+            return parser ? XR_XIR_OK : xir_json_class_forwarder_prove(context, module, site, target, control);
+    }
+    return XR_XIR_UNSUPPORTED;
 }
 
 XR_FUNC bool xir_json_record_reader_owns_result(const XrXirModule *module, const XrXirJsonRecordReader *reader) {
