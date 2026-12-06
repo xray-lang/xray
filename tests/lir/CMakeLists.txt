@@ -287,14 +287,16 @@ add_test(NAME test_lir_test_suite_catalog COMMAND ${XRAY_PYTHON} -X utf8
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/test-suite" ${lir_c_native_options})
 set_tests_properties(test_lir_test_suite_catalog PROPERTIES LABELS "unit;lir;vm;native;test-role" TIMEOUT 120)
-add_test(NAME test_lir_catalog_root COMMAND ${XRAY_PYTHON} -X utf8
-    "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_catalog_root.py"
-    --driver $<TARGET_FILE:lir_catalog_root_driver> --binary $<TARGET_FILE:xray>
-    --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
-    --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
-    --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
-    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/catalog-root" ${lir_c_native_options})
-set_tests_properties(test_lir_catalog_root PROPERTIES LABELS "unit;lir;vm;native;module" TIMEOUT 120)
+foreach(catalog_group IN ITEMS root json_read json_write json_public)
+    add_test(NAME test_lir_catalog_${catalog_group} COMMAND ${XRAY_PYTHON} -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_catalog_root.py"
+        --driver $<TARGET_FILE:lir_catalog_root_driver> --binary $<TARGET_FILE:xray>
+        --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
+        --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
+        --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
+        --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/catalog-root" --group "${catalog_group}" ${lir_c_native_options})
+    set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES LABELS "unit;lir;vm;native;module" TIMEOUT 120)
+endforeach()
 add_test(NAME test_lir_owned_string COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_owned_string.py"
     --driver $<TARGET_FILE:lir_pipeline_eval> --source-driver $<TARGET_FILE:lir_c_run>
     --result-driver $<TARGET_FILE:test_lir_bytecode_source>

@@ -623,19 +623,7 @@ def run_cold_json_encoding(args, work):
     require(set(root.rglob("*.xr")) == set(consumers), root)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--driver", type=Path, required=True)
-    parser.add_argument("--binary", type=Path, required=True)
-    parser.add_argument("--compiler", type=Path, required=True)
-    parser.add_argument("--kind", choices=("msvc", "gnu"), required=True)
-    parser.add_argument("--include", type=Path, required=True)
-    parser.add_argument("--library", type=Path, nargs="+", required=True)
-    parser.add_argument("--msvc-runtime", default="MultiThreaded")
-    parser.add_argument("--source-root", type=Path, required=True)
-    parser.add_argument("--work", type=Path, required=True)
-    parser.add_argument("--asan", action="store_true")
-    args = parser.parse_args()
+def run_root_controls(args, work):
     fixtures = (args.source_root / "tests/fixtures/lir_catalog_root").resolve()
     same, other = fixtures / "provider", fixtures / "other"
     cases = (
@@ -645,8 +633,6 @@ def main():
         ("same-source-only", "disk", same, b"73\n"),
         ("other-source-only", "disk", other, b"99\n"),
     )
-    args.work.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="catalog-root-", dir=args.work)).resolve()
     for name, binding, root, output in cases:
         run_case(args, work / name, fixtures, binding, root, output)
     run_transitive(args, work)
@@ -658,12 +644,21 @@ def main():
     run_ctfe_reachable_frames(args, work, fixtures)
     run_generic_ctfe_reachable_frames(args, work, fixtures)
     run_cold_maps(args, work, fixtures)
+
+
+def run_json_read_controls(args, work):
     run_cold_json_objects(args, work)
     run_cold_json_dynamic_document(args, work)
     run_cold_json_require_path(args, work)
-    run_cold_json_edit_path(args, work)
     run_cold_json_record_parse(args, work)
+
+
+def run_json_write_controls(args, work):
+    run_cold_json_edit_path(args, work)
     run_cold_json_encoding(args, work)
+
+
+def run_json_warm_controls(args, work):
     run_public_json_document(args, work / "public-json", "public_dynamic_parse")
     run_public_json_document(args, work / "public-json-encode", "public_dynamic_stringify")
     run_public_json_document(args, work / "public-json-record-encode", "public_record_stringify")
@@ -679,6 +674,35 @@ def main():
     run_public_json_document(args, work / "public-json-path-edit", "public_path_edit")
     run_json_public_controls(args, work / "public-json-controls")
     run_public_json_document(args, work / "public-json-string-array", "public_string_array")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--driver", type=Path, required=True)
+    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--compiler", type=Path, required=True)
+    parser.add_argument("--kind", choices=("msvc", "gnu"), required=True)
+    parser.add_argument("--include", type=Path, required=True)
+    parser.add_argument("--library", type=Path, nargs="+", required=True)
+    parser.add_argument("--msvc-runtime", default="MultiThreaded")
+    parser.add_argument("--source-root", type=Path, required=True)
+    parser.add_argument("--work", type=Path, required=True)
+    parser.add_argument("--asan", action="store_true")
+    parser.add_argument("--group", choices=("all", "root", "json_read", "json_write", "json_public"), default="all")
+    args = parser.parse_args()
+    args.work.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix=f"catalog-root-{args.group}-", dir=args.work)).resolve()
+    groups = {
+        "root": run_root_controls,
+        "json_read": run_json_read_controls,
+        "json_write": run_json_write_controls,
+        "json_public": run_json_warm_controls,
+    }
+    if args.group == "all":
+        for run in groups.values():
+            run(args, work)
+    else:
+        groups[args.group](args, work)
     print(f"Catalog root execution controls passed in {work}")
 
 
