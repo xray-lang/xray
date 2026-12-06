@@ -558,6 +558,15 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
         activation->backings_ready=true;
         return rbc_value_publish_leaf(activation,access.result);
     }
+    if (access.index==XR_LIR_ARRAY_OP_REPEAT_BYTES) {
+        XrRbcRegister *amount = rbc_value_register(stack,activation,args[2]);
+        int64_t count;
+        if (!amount) return XRT_MANAGED_ARGUMENT;
+        memcpy(&count,&amount->bits,sizeof(count));
+        xrt_native_array_repeat_bytes(activation->frame,result->temporary_first_owner,header,at,count,source);
+        activation->backings_ready=true;
+        return rbc_value_publish_leaf(activation,access.result);
+    }
     status=xrt_array_backing_get(array,kind,at,&item);
     if (status!=XRT_MANAGED_OK) return status;
     if (kind==XRT_BACKING_ARRAY_STRING) {

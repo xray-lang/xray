@@ -14,6 +14,7 @@
 #include "xnative_place.h"
 #include "base/xchecks.h"
 #include "shared/xr_byte_array_append_core.h"
+#include "shared/xr_byte_array_repeat_core.h"
 #include <stdalign.h>
 #include <string.h>
 
@@ -597,6 +598,31 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_append_bytes_create(XrtManagedFram
         (int64_t)right->length, XR_ELEM_U8, right, NULL, NULL);
     return array_finish(frame, slot, candidate, (size_t)view.length,
         appended.status == XR_BYTE_ARRAY_APPEND_OK ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT);
+}
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_repeat_bytes_create(XrtManagedFrame *frame, size_t slot,
+    const XrtBackingTypes *types, const XrtManagedHeader *source, int64_t distance, int64_t count) {
+    if (!types || !types->arrays[XRT_BACKING_ARRAY_U8] ||
+        !xrt_backing_array_matches(source, XRT_BACKING_ARRAY_U8)) return XRT_MANAGED_ARGUMENT;
+    const XrtArrayBacking *input = (const XrtArrayBacking *)source;
+    if (input->length > input->capacity) return XRT_MANAGED_ARGUMENT;
+    if (distance <= 0 || (uint64_t)distance > input->length || count < 0) return XRT_MANAGED_BOUNDS;
+    if (count > INT32_MAX || input->length > (size_t)(INT32_MAX - count)) return XRT_MANAGED_OVERFLOW;
+    if (!count) return xrt_backing_slot_copy(frame, slot, source);
+
+    size_t capacity = 0;
+    XrtManagedStatus status = xrt_array_backing_growth_capacity(sizeof(XrtArrayBacking),
+        input->capacity, input->length + (size_t)count, 1, &capacity);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtManagedHeader *pending = NULL;
+    status = array_prepare(frame, slot, types->arrays[XRT_BACKING_ARRAY_U8],
+        array_bytes(sizeof(XrtArrayBacking), 1, capacity), capacity, &pending);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtArrayBacking *candidate = (XrtArrayBacking *)pending;
+    memcpy(candidate->elements, input->elements, input->length);
+    XrByteArrayRepeatView view = {candidate->elements, (int64_t)input->length, (int64_t)capacity, XR_ELEM_U8, true};
+    XrByteArrayRepeatResult repeated = xr_byte_array_repeat_tail_core(&view, distance, count, NULL, NULL);
+    return array_finish(frame, slot, candidate, (size_t)view.length,
+        repeated.status == XR_BYTE_ARRAY_REPEAT_OK ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT);
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_capacity(const XrtManagedHeader *owner,
     XrtBackingArrayKind kind, int64_t *capacity) {

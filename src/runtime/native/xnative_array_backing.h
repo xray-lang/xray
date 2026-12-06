@@ -95,6 +95,8 @@ XR_FUNC XrtManagedStatus xrt_array_backing_copy_create(XrtManagedFrame *, size_t
     const XrtBackingTypes *, XrtBackingArrayKind, const XrtArrayBacking *, size_t capacity);
 XR_FUNC XrtManagedStatus xrt_array_backing_append_bytes_create(XrtManagedFrame *, size_t,
     const XrtBackingTypes *, const XrtManagedHeader *prefix, const XrtManagedHeader *suffix);
+XR_FUNC XrtManagedStatus xrt_array_backing_repeat_bytes_create(XrtManagedFrame *, size_t,
+    const XrtBackingTypes *, const XrtManagedHeader *, int64_t distance, int64_t count);
 XR_FUNC XrtManagedStatus xrt_array_backing_capacity(const XrtManagedHeader *, XrtBackingArrayKind, int64_t *);
 /* Produce one owned candidate in a true-empty slot. The source remains live
  * and unchanged through both the reuse and allocation paths. */
