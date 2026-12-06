@@ -1910,13 +1910,8 @@ fn _byteArrayRange(raw: Array<u8>, start: i64, end: i64) -> Array<u8>? {
 }
 
 fn _byteArrayText(raw: Array<u8>, start: i64, end: i64) -> string? {
-    var bytes = _byteArrayRange(raw, start, end)
-    if (bytes == null) { return null }
-    try {
-        return string.fromUtf8(bytes![:])
-    } catch (e: Utf8Error) {
-        return null
-    }
+    if (start < 0 || end < start || end > len(raw)) { return null }
+    return try? string.fromUtf8(raw[start:end])
 }
 
 fn _byteArrayCrlfIndex(raw: Array<u8>, start: i64) -> i64 {
