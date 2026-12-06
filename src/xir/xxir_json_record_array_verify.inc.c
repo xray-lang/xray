@@ -61,7 +61,8 @@ static XrXirStatus json_array_reader_fields(const XrXirModule *module, const XrX
     const XrXirTypeNode *node = xr_xir_type_node(module->types, schema);
     const XrXirNominalDeclaration *nominal = &module->types->nominals->declarations[node->nominal.declaration];
     const XrXirConstructionRow *row = xr_xir_compile_construction_row(construction, node->nominal.declaration);
-    if (!row || row->field_count != nominal->field_count || (row->field_count && (!row->field_initializers || !nominal->fields)))
+    if (!row || row->field_count != nominal->field_count || (row->field_count && (!row->field_initializers || !nominal->fields)) ||
+        (node->nominal.field_count && (node->nominal.field_count != nominal->field_count || !node->nominal.fields)))
         return XR_XIR_BAD_TYPE;
     uint32_t before = (uint32_t)(scanner - body->instructions);
     const XrXirInstruction *keys = json_class_reader_value(body, body->operands[scanner->args[0] + 1], before);
@@ -89,6 +90,39 @@ static XrXirStatus json_array_reader_fields(const XrXirModule *module, const XrX
             memcmp(literal.bytes, field->name.bytes, literal.length) || flag->immediate != omission) return XR_XIR_BAD_TYPE;
     }
     return XR_XIR_OK;
+}
+
+/* Every field string is selected by constant ordinal from the success of a
+ * preceding row scanner. The forward walk authenticates that earlier INVOKE. */
+static bool json_array_reader_field_token(const XrXirFunction *body, uint32_t row_first, uint32_t text, uint32_t before) {
+    const XrXirInstruction *get = json_class_reader_value(body, text, before);
+    if (!get || get->op != XR_XIR_ARRAY_GET || get->type != XR_XIR_STRING) return false;
+    uint32_t get_point = (uint32_t)(get - body->instructions);
+    const XrXirInstruction *tokens = json_class_reader_value(body, get->args[0], get_point);
+    const XrXirInstruction *ordinal = json_class_reader_value(body, get->args[1], get_point);
+    if (!tokens || tokens->op != XR_XIR_INVOKE_RESULT || tokens->immediate < row_first ||
+        (uint64_t)tokens->immediate >= (uint32_t)(tokens - body->instructions) ||
+        !ordinal || ordinal->op != XR_XIR_CONST_INT || ordinal->type != XR_XIR_I64 || ordinal->immediate < 0) return false;
+    const XrXirInstruction *scan = &body->instructions[tokens->immediate];
+    if (scan->op != XR_XIR_INVOKE || !json_array_reader_arguments(body, scan, 4)) return false;
+    const XrXirInstruction *keys = json_class_reader_value(body, body->operands[scan->args[0] + 1], (uint32_t)tokens->immediate);
+    return keys && keys->op == XR_XIR_ARRAY_NEW && (uint64_t)ordinal->immediate < keys->args[1];
+}
+
+static bool json_array_reader_nested_token(const XrXirModule *module, const XrXirFunction *body,
+    uint32_t row_first, uint32_t text, uint32_t before) {
+    if (json_array_reader_field_token(body, row_first, text, before)) return true;
+    /* The only alternate input is an omitted nullable child normalized to
+     * the literal null before the supplied arm descends to its scanner. */
+    const XrXirInstruction *phi = json_class_reader_value(body, text, before);
+    if (!phi || phi->op != XR_XIR_PHI || phi->type != XR_XIR_STRING || !json_array_reader_arguments(body, phi, 4)) return false;
+    const uint32_t *operands = body->operands + phi->args[0];
+    uint32_t point = (uint32_t)(phi - body->instructions);
+    const XrXirInstruction *omitted = json_class_reader_value(body, operands[1], point);
+    return omitted && omitted->op == XR_XIR_CONST_STRING && omitted->immediate >= 0 &&
+        (uint64_t)omitted->immediate < module->declarations->literal_count && module->declarations->literals &&
+        json_codec_text(module->declarations->literals[omitted->immediate], "null") &&
+        json_array_reader_field_token(body, row_first, operands[3], point);
 }
 
 static XrXirStatus json_array_reader_default(const XrXirModule *module, const XrXirConstruction *construction,
@@ -143,7 +177,8 @@ static bool json_array_reader_publish_op(const XrXirTypes *types, const XrXirIns
 static XrXirStatus json_array_reader_rows(const XrXirModule *module, const XrXirConstruction *construction,
     const XrXirJsonCodecSite *site, const XrXirFunction *body, JsonRecordArrayLoop loop, uint32_t array,
     uint32_t place, XrXirType input, XrXirType element, bool publish, XrCompileRequestControl *control) {
-    const XrXirInstruction *entry = &body->instructions[body->blocks[loop.row].first];
+    uint32_t row_first = body->blocks[loop.row].first;
+    const XrXirInstruction *entry = &body->instructions[row_first];
     if (body->blocks[loop.row].count < 2 || entry->op != XR_XIR_ARRAY_GET || entry->args[0] != array ||
         entry->args[1] != loop.index || entry->type != input) return XR_XIR_BAD_TYPE;
     const uint32_t entry_id = json_array_reader_id(body, entry);
@@ -172,9 +207,14 @@ static XrXirStatus json_array_reader_rows(const XrXirModule *module, const XrXir
             uint32_t selected;
             bool scan = json_array_reader_arguments(body, end, 4) &&
                 json_record_reader_scan_input(module, site, body, b, body->operands[end->args[0]]);
-            if (!scan && (!json_array_reader_arguments(body, end, 1) ||
+            uint32_t point = (uint32_t)(end - body->instructions);
+            if (scan) {
+                if (b != loop.row && !json_array_reader_nested_token(module, body, row_first, body->operands[end->args[0]], point))
+                    return XR_XIR_BAD_TYPE;
+            } else if (!json_array_reader_arguments(body, end, 1) ||
                 xir_json_codec_select_reader(module->types, site, end->type, &selected) != XR_XIR_OK ||
-                (int64_t)selected != end->immediate)) return XR_XIR_BAD_TYPE;
+                (int64_t)selected != end->immediate ||
+                !json_array_reader_field_token(body, row_first, body->operands[end->args[0]], point)) return XR_XIR_BAD_TYPE;
         } else if ((end->op != XR_XIR_JUMP && end->op != XR_XIR_BRANCH) ||
             !json_array_reader_forward(b, end->targets[0], loop.step) ||
             (end->op == XR_XIR_BRANCH && !json_array_reader_forward(b, end->targets[1], loop.step))) {

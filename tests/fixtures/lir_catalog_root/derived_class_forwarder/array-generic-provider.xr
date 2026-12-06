@@ -29,6 +29,15 @@ export struct Box<T> {
     value: T
 }
 
+fn fallbackOptional() -> Detail? {
+    defaults = defaults * 10 + 3
+    return Detail{code: 11, note: null}
+}
+
+export struct Container {
+    child: Detail? = fallbackOptional()
+}
+
 export fn observedDefaults() -> i64 { return defaults }
 
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) throws(JSON.ParseError) -> T {
@@ -49,4 +58,8 @@ export fn recordReader(text: string) throws(JSON.ParseError) -> Reading {
 
 export fn boxReader(text: string) throws(JSON.ParseError) -> Array<Box<i64?>> {
     return try readDefault<Array<Box<i64?>>>(text)
+}
+
+export fn containerReader(text: string) throws(JSON.ParseError) -> Array<Container> {
+    return try readDefault<Array<Container>>(text)
 }

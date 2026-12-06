@@ -1,4 +1,4 @@
-import {Box, Reading, observedDefaults, read, readDefault} from "./generic-forward"
+import {Box, Container, Reading, observedDefaults, read, readDefault} from "./generic-forward"
 
 fn verify() {
     const empty = try! readDefault<Array<Reading>>("[]")
@@ -37,5 +37,11 @@ fn verify() {
     print(len(boxes))
     print(boxes[0].value == null && boxes[1].value == null)
     print(boxes[2].value ?? 0)
+
+    const containers = try! readDefault<Array<Container>>("[{\"child\":null},{},{\"child\":{\"code\":12,\"note\":null}}]")
+    print(containers[0].child == null)
+    print(containers[1].child?.code ?? 0)
+    print(containers[2].child?.code ?? 0)
+    print(observedDefaults())
 }
 verify()
