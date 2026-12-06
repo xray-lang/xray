@@ -10,7 +10,7 @@ static XrtStatus native_channel_status(XrtExec *exec, XrtManagedStatus status, u
 
 static XrtManagedStatus native_values_channel(XrtValueRoot *owner, bool string,
     const XrtChannelTypes **types, XrtValuePlan **element) {
-    if (!types || *types || !element || *element) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(types && !*types && element && !*element, "channel types are delivered into empty outputs");
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(owner, &billing);
     if (status != XRT_MANAGED_OK) return status;
@@ -39,7 +39,8 @@ XR_FUNC XrtManagedStatus xrt_native_values_channel_i64(XrtValueRoot *owner,
 }
 static XrtManagedStatus native_channel_new(XrtValueRoot *owner, bool string, int64_t capacity,
     uint32_t source, XrtManagedHeader **sender, XrtManagedHeader **receiver) {
-    if (!owner || !sender || *sender || !receiver || *receiver || sender == receiver) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owner && sender && !*sender && receiver && !*receiver && sender != receiver,
+        "a channel pair is delivered into two distinct empty outputs");
     const XrtChannelTypes *types = NULL;
     XrtValuePlan *element = NULL;
     XrtManagedStatus status = native_values_channel(owner, string, &types, &element);

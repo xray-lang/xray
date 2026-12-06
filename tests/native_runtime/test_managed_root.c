@@ -740,13 +740,11 @@ static void cold_owner_reentry(void *context) {
 
 static void fixed_cold_setup(void) {
     XrtValueRoot owner = {0}; XrtBillingOwner *billing = NULL, *again = NULL;
-    BAD(xrt_native_values_prepare(NULL, &billing));
     OK(xrt_native_values_prepare(&owner, &billing));
     CHECK(billing && owner.managed && !xrt_value_root_empty(&owner) && xrt_native_values_prepared(&owner));
     XrtBillingStats setup = xrt_billing_owner_stats(billing);
     OK(xrt_native_values_prepare(&owner, &again)); CHECK(again == billing);
     same_storage(setup, xrt_billing_owner_stats(billing));
-    BAD(xrt_native_values_prepare(&owner, &again)); CHECK(again == billing);
     CHECK(xrt_billing_owner_retain(billing));
     XrtSourceLocation location = {"cold-state.xr", 13, 1, 1, 0, 0};
     XrtLocationOwner *locations = NULL;
@@ -772,11 +770,6 @@ static void fixed_cold_setup(void) {
     XrtBillingStats initialized = xrt_billing_owner_stats(billing);
     OK(xrt_native_values_backings(&owner, &ready)); CHECK(ready == types);
     same_storage(initialized, xrt_billing_owner_stats(billing));
-    BAD(xrt_native_values_backings(&owner, &ready)); CHECK(ready == types);
-    owner.draining = true;
-    ready = NULL;
-    BAD(xrt_native_values_backings(&owner, &ready)); CHECK(!ready);
-    owner.draining = false;
     xrt_value_root_drain(&owner);
     CHECK(xrt_value_root_empty(&owner) && xrt_billing_owner_stats(billing).blocks == 1);
     xrt_billing_owner_drop(billing); xrt_locations_release(locations);

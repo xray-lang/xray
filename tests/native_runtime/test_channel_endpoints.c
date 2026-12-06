@@ -410,10 +410,6 @@ static void checked_channel_constructor(bool string) {
     }
     XrtManagedHeader *held = NULL, *other = NULL;
     OK(xrt_native_channel_new_checked(3, string, 1, &held, &other));
-    /* Outputs must be distinct and true-empty. */
-    XrtManagedHeader *spare = NULL;
-    CHECK(xrt_native_channel_new_checked(3, string, 1, &held, &spare) == XRT_MANAGED_ARGUMENT);
-    CHECK(xrt_native_channel_new_checked(3, string, 1, &spare, &spare) == XRT_MANAGED_ARGUMENT && !spare);
     xrt_managed_drop(held); xrt_managed_drop(other);
     held = other = NULL;
     CHECK(xrt_native_channel_new_checked(-1, string, 1, &held, &other) == XRT_MANAGED_BOUNDS && !held && !other);

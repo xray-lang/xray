@@ -121,6 +121,13 @@ static bool native_values_accepts_work(const XrtValueRoot *owner) {
         (!owner->managed || (!owner->managed->retired && !owner->managed->metadata.handle &&
             !owner->managed->spilled));
 }
+/* A root keeps a host metadata handle only after closing it failed; it then
+ * refuses new work until it drains. Any other refusal is a runtime bug. */
+static XrtManagedStatus native_values_admit(const XrtValueRoot *owner) {
+    XRT_PROVEN(xrt_value_root_storage_empty(owner) && (!owner->managed || !owner->managed->retired),
+        "values work only on a live root inside its execution");
+    return native_values_accepts_work(owner) ? XRT_MANAGED_OK : XRT_MANAGED_CLOSED;
+}
 
 static XrtManagedStatus native_values_initialize(XrtValueRoot *owner, XrtBillingOwner *billing) {
     void *memory = NULL;
@@ -139,13 +146,15 @@ static XrtManagedStatus native_values_initialize(XrtValueRoot *owner, XrtBilling
 }
 
 XR_FUNC XrtManagedStatus xrt_native_values_prepare_shared_billing(XrtValueRoot *owner,XrtBillingOwner *billing) {
-    if (!xrt_value_root_empty(owner) || !billing) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_value_root_empty(owner) && billing, "a fresh root shares a live billing owner");
     if (!xrt_billing_owner_retain(billing)) return XRT_MANAGED_REFCOUNT;
     return native_values_initialize(owner,billing);
 }
 
 XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *owner, XrtBillingOwner **output) {
-    if (!native_values_accepts_work(owner) || !output || *output) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(output && !*output, "billing is delivered into an empty output");
+    XrtManagedStatus admitted = native_values_admit(owner);
+    if (admitted != XRT_MANAGED_OK) return admitted;
     if (!owner->managed) {
         XrtBillingOwner *billing = NULL;
         size_t limit = SIZE_MAX;
@@ -166,7 +175,8 @@ XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *owner, XrtBilli
 
 XR_FUNC XrtManagedStatus xrt_native_values_stat_prepare(XrtValueRoot *owner, XrtBillingOwner **billing,
     XrOsFileMetadataOwner **output) {
-    if (!owner || owner->implicit || !output || *output) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owner && !owner->implicit && output && !*output,
+        "host metadata is prepared only on an owned root into an empty output");
     XrtManagedStatus status = xrt_native_values_prepare(owner, billing);
     if (status == XRT_MANAGED_OK)
         *output = owner == value_binding.root && value_binding.metadata ? value_binding.metadata :
@@ -203,7 +213,9 @@ XR_FUNC XrtHostDirectories *xrt_native_values_directories(XrtValueRoot *owner, X
     return &owner->managed->directories;
 }
 XR_FUNC XrtManagedStatus xrt_native_values_backings(XrtValueRoot *owner, const XrtBackingTypes **output) {
-    if (!native_values_accepts_work(owner) || !output || *output) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(output && !*output, "backings are delivered into an empty output");
+    XrtManagedStatus admitted = native_values_admit(owner);
+    if (admitted != XRT_MANAGED_OK) return admitted;
     /* The String descriptor is published with the entire backing family. */
     if (owner->managed && owner->managed->backings.string) {
         *output = &owner->managed->backings;
@@ -258,7 +270,8 @@ XRAY_API XrtManagedRoot *xrt_native_managed_root(uint32_t source_id) {
 }
 XRAY_API XrtManagedStatus xrt_native_managed_root_checked(XrtManagedRoot **empty) {
     XrtValueRoot *owner = xrt_value_root_active();
-    if (!empty || *empty || !owner || owner->implicit) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty && owner && !owner->implicit,
+        "a checked root request runs inside an owned execution into an empty output");
     struct XrtNativeValues *values = NULL;
     XrtManagedStatus status = native_values_prepare_root(owner, &values);
     if (status == XRT_MANAGED_OK) *empty = *native_frame_root_slot(owner);
@@ -301,7 +314,8 @@ static void native_image_free(struct XrtNativeValues *values, NativeEnvironmentI
 }
 static XrtManagedStatus native_image_plans(struct XrtNativeValues *values,
     const XrtValueImage *source, XrtManagedLease code, const XrtValueImagePlans **output) {
-    if (!source || (code.context ? !code.retain || !code.drop : code.retain || code.drop)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(source && (code.context ? code.retain && code.drop : !code.retain && !code.drop),
+        "an image arrives with a complete or absent code lease");
     NativeEnvironmentImage *head = atomic_load_explicit(&values->images, memory_order_acquire);
     NativeEnvironmentImage *image = find_environment_image(head, source, code);
     if (!image) {
@@ -369,18 +383,25 @@ static XrtBoundInlineArray native_inline_array(XrtExec *exec, const XrtValueImag
 
 /* The active execution that already owns its Root; checked constructors run
  * only inside the receiving activation. */
-static XrtValueRoot *native_array_execution(void) {
+static XrtManagedStatus native_array_execution(XrtValueRoot **output) {
     XrtValueRoot *owner = xrt_value_root_active();
-    if (!owner || owner->implicit || !native_values_accepts_work(owner)) return NULL;
-    return xrt_native_values_existing_root(owner) ? owner : NULL;
+    XRT_PROVEN(owner && !owner->implicit, "checked constructors run inside an owned execution");
+    XrtManagedStatus status = native_values_admit(owner);
+    if (status != XRT_MANAGED_OK) return status;
+    XRT_PROVEN(xrt_native_values_existing_root(owner) != NULL,
+        "checked constructors run only inside the receiving activation");
+    *output = owner;
+    return XRT_MANAGED_OK;
 }
 
 XRAY_API XrtManagedStatus xrt_native_array_inline_empty_checked(const XrtValueImage *image, uint32_t type,
     XrtManagedHeader **empty) {
-    XrtValueRoot *owner = native_array_execution();
-    if (!owner || !empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty, "a checked constructor writes an empty output");
+    XrtValueRoot *owner = NULL;
+    XrtManagedStatus status = native_array_execution(&owner);
+    if (status != XRT_MANAGED_OK) return status;
     XrtBoundInlineArray binding = {0};
-    XrtManagedStatus status = native_inline_array_lookup(owner->managed, image, type, &binding);
+    status = native_inline_array_lookup(owner->managed, image, type, &binding);
     if (status != XRT_MANAGED_OK) return status;
     return xrt_array_backing_inline_create(binding.ops, NULL, 0, 0, empty);
 }
@@ -469,11 +490,13 @@ static XrtManagedStatus native_host_optional_element_status(struct XrtNativeValu
     if (status != XRT_MANAGED_OK) return status;
     XrtValuePlanSpec spec;
     const size_t owner = offsetof(XrtHostNullableOwner, owner);
-    if (xrt_value_plan_view(plan, &spec) != XRT_MANAGED_OK || spec.kind != XRT_VALUE_NULLABLE ||
-        spec.size != sizeof(XrtHostNullableOwner) || spec.alignment != _Alignof(XrtHostNullableOwner) ||
-        spec.owned_count != 1 || spec.owned_offsets[0] != owner ||
-        spec.nullable.tag_offset != offsetof(XrtHostNullableOwner, present) || spec.nullable.payload_offset != owner)
-        return XRT_MANAGED_ARGUMENT;
+    bool viewed = xrt_value_plan_view(plan, &spec) == XRT_MANAGED_OK;
+    XRT_PROVEN(viewed && spec.kind == XRT_VALUE_NULLABLE &&
+        spec.size == sizeof(XrtHostNullableOwner) && spec.alignment == _Alignof(XrtHostNullableOwner) &&
+        spec.owned_count == 1 && spec.owned_offsets[0] == owner &&
+        spec.nullable.tag_offset == offsetof(XrtHostNullableOwner, present) && spec.nullable.payload_offset == owner,
+        "a host optional result type has the host nullable owner layout");
+    (void)viewed; (void)owner;
     *element = spec.nullable.element;
     return XRT_MANAGED_OK;
 }
@@ -641,14 +664,16 @@ static XrXirValueStatus directory_diagnostic(XrtNativeDirectoryStatus status) {
 
 static XrtManagedStatus directory_next_prepare(XrtValueRoot *execution, const XrtNativeDirectoryNext *call,
     XrtManagedHeader **empty, const XrtBackingTypes **types) {
-    if (!call || !empty || *empty || !xrt_native_values_existing_root(execution)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(call && empty && !*empty && xrt_native_values_existing_root(execution),
+        "a directory read runs inside its activation into an empty output");
     const XrtValuePlan *element = NULL;
     XrtManagedStatus status = native_host_optional_element_status(execution->managed, call->image,
         call->result_type, &element);
     if (status != XRT_MANAGED_OK) return status;
     XrtValuePlanSpec spec;
-    if (xrt_value_plan_view(element, &spec) != XRT_MANAGED_OK || spec.kind != XRT_VALUE_STRING)
-        return XRT_MANAGED_ARGUMENT;
+    bool viewed = xrt_value_plan_view(element, &spec) == XRT_MANAGED_OK;
+    XRT_PROVEN(viewed && spec.kind == XRT_VALUE_STRING, "a directory entry is an optional String");
+    (void)viewed;
     return xrt_native_values_backings(execution, types);
 }
 
@@ -808,10 +833,11 @@ XRAY_API bool xrt_native_class_is(const XrtManagedHeader *owner, const XrtValueI
 static XrtManagedStatus native_value_plan(const XrtValueImage *image, uint32_t type, const XrtValuePlan **plan) {
     struct XrtNativeValues *values = NULL;
     XrtValueRoot *owner = xrt_value_root_active();
-    XrtManagedStatus status = owner ? native_values_prepare_root(owner, &values) : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owner, "value homes resolve inside an execution");
+    XrtManagedStatus status = native_values_prepare_root(owner, &values);
     if (status != XRT_MANAGED_OK) return status;
-    if (!image || !type || type > image->type_count || !image->types[type - 1].dynamic_owners)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(image && type && type <= image->type_count && image->types[type - 1].dynamic_owners,
+        "a value home names a dynamic-owner type of its image");
     if (values->state && values->state_image == image) return xrt_module_state_plan(values->state, type, plan);
     const XrtValueImagePlans *plans = NULL;
     status = native_image_plans(values, image, (XrtManagedLease){0}, &plans);
@@ -1076,7 +1102,7 @@ static XrtManagedStatus native_literal_table(XrtLiteralRegistry *registry, const
     NativeLiteralTable *head = atomic_load_explicit(&registry->tables, memory_order_acquire);
     NativeLiteralTable *existing = find_literal_table(head, key);
     if (existing) {
-        if (existing->count != count) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(existing->count == count, "one literal table key always has one count");
         *output = existing;
         return XRT_MANAGED_OK;
     }
@@ -1098,7 +1124,7 @@ static XrtManagedStatus native_literal_table(XrtLiteralRegistry *registry, const
         if (existing) {
             xrt_managed_metadata_free(billing, strings, bytes);
             xrt_managed_metadata_free(billing, candidate, sizeof(*candidate));
-            if (existing->count != count) return XRT_MANAGED_ARGUMENT;
+            XRT_PROVEN(existing->count == count, "one literal table key always has one count");
             *output = existing;
             return XRT_MANAGED_OK;
         }
@@ -1151,7 +1177,7 @@ static XrtManagedStatus native_literal_make(XrtValueRoot *owner, const void *key
         XrtManagedImmortal marking = {.marked={.billing=values->billing}, .shared={.billing=values->billing}};
         XrtManagedHeader *marked = NULL;
         status = xrt_managed_immortal_add(&marking, string);
-        if (status == XRT_MANAGED_OK && marking.marked.count != 1) status = XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(status != XRT_MANAGED_OK || marking.marked.count == 1, "a fresh literal String marks only itself");
         if (status != XRT_MANAGED_OK) {
             xrt_managed_immortal_discard(&marking);
             xrt_managed_drop(string);
@@ -1172,7 +1198,8 @@ static XrtManagedStatus native_literal_make(XrtValueRoot *owner, const void *key
 }
 XR_FUNCDEF XrtManagedStatus xrt_native_literal_find(XrtValueRoot *owner, const void *key, uint32_t count,
     uint32_t ordinal, const char *bytes, size_t length, XrtManagedHeader **borrowed) {
-    if (!key || !ordinal || ordinal > count || (length && !bytes) || !borrowed) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(key && ordinal && ordinal <= count && (!length || bytes) && borrowed,
+        "a literal lookup names an ordinal of its table");
     XrtManagedHeader *string = NULL;
     if (native_values_accepts_work(owner) && owner->managed) {
         const XrtLiteralRegistry *registry = native_literal_registry(owner->managed);
@@ -1190,8 +1217,8 @@ XR_FUNCDEF XrtManagedStatus xrt_native_literal_find(XrtValueRoot *owner, const v
 XR_FUNCDEF XrtManagedStatus xrt_native_literal_acquire(XrtValueRoot *owner, const void *key, uint32_t count,
     uint32_t ordinal, const char *bytes, size_t length, XrtManagedHeader **empty) {
     XrtManagedHeader *string = NULL;
-    XrtManagedStatus status = empty && !*empty ?
-        xrt_native_literal_find(owner, key, count, ordinal, bytes, length, &string) : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty, "a literal is acquired into an empty output");
+    XrtManagedStatus status = xrt_native_literal_find(owner, key, count, ordinal, bytes, length, &string);
     if (status != XRT_MANAGED_OK) return status;
     if (!xrt_managed_retain(string)) return XRT_MANAGED_REFCOUNT;
     *empty = string;
@@ -1200,16 +1227,18 @@ XR_FUNCDEF XrtManagedStatus xrt_native_literal_acquire(XrtValueRoot *owner, cons
 XRAY_API XrtManagedHeader *xrt_native_literal_borrow(const XrtLiteralSet *set, uint32_t ordinal,
     const char *bytes, size_t length, uint32_t source_id) {
     XrtManagedHeader *string = NULL;
-    XrtManagedStatus status = set ? xrt_native_literal_find(xrt_value_root_current(source_id), set, set->count,
-        ordinal, bytes, length, &string) : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(set, "generated literal reads name their literal set");
+    XrtManagedStatus status = xrt_native_literal_find(xrt_value_root_current(source_id), set, set->count,
+        ordinal, bytes, length, &string);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
     return string;
 }
 XRAY_API XrtManagedHeader *xrt_native_literal_keep(const XrtLiteralSet *set, uint32_t ordinal,
     const char *bytes, size_t length, uint32_t source_id) {
     XrtManagedHeader *kept = NULL;
-    XrtManagedStatus status = set ? xrt_native_literal_acquire(xrt_value_root_current(source_id), set,
-        set->count, ordinal, bytes, length, &kept) : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(set, "generated literal reads name their literal set");
+    XrtManagedStatus status = xrt_native_literal_acquire(xrt_value_root_current(source_id), set,
+        set->count, ordinal, bytes, length, &kept);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
     return kept;
 }
@@ -1307,16 +1336,16 @@ XRAY_API void xrt_native_string_binding_prepare(uint32_t source_id) {
 XRAY_API void xrt_native_string_append_place(XrtPlace binding,
     const XrtStringBacking *suffix, uint32_t source_id) {
     XrtValueRoot *owner = xrt_value_root_current(source_id);
-    const XrtBackingTypes *types = owner->managed && owner->managed->backings.string ?
-        &owner->managed->backings : NULL;
-    XrtManagedStatus status = types ? xrt_string_backing_append_place(binding, types, suffix) :
-        XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(owner->managed && owner->managed->backings.string,
+        "a String binding exists only after its root published the String backings");
+    XrtManagedStatus status = xrt_string_backing_append_place(binding, &owner->managed->backings, suffix);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 
 XRAY_API XrtManagedHeader *xrt_native_array_create(const XrtArrayInput *input, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
-    XrtManagedStatus status = input ? xrt_native_values_backings(xrt_value_root_current(source_id),&types) : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(input, "generated Array literals pass their input");
+    XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id),&types);
     XrtManagedHeader *made = NULL;
     if (status == XRT_MANAGED_OK) {
         switch (input->kind) {
@@ -1325,7 +1354,7 @@ XRAY_API XrtManagedHeader *xrt_native_array_create(const XrtArrayInput *input, u
         case XRT_BACKING_ARRAY_U8: status=xrt_array_backing_u8_create(types,input->values,input->count,input->count,&made); break;
         case XRT_BACKING_ARRAY_U64: status=xrt_array_backing_u64_create(types,input->values,input->count,input->count,&made); break;
         case XRT_BACKING_ARRAY_F64: status=xrt_array_backing_f64_create(types,input->values,input->count,input->count,&made); break;
-        default: status=XRT_MANAGED_ARGUMENT; break;
+        default: XRT_PROVEN(false, "an Array literal names a scalar backing family"); XR_UNREACHABLE();
         }
     }
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
@@ -1333,10 +1362,13 @@ XRAY_API XrtManagedHeader *xrt_native_array_create(const XrtArrayInput *input, u
 }
 
 XRAY_API XrtManagedStatus xrt_native_array_empty_checked(XrtBackingArrayKind kind, XrtManagedHeader **empty) {
-    XrtValueRoot *owner = native_array_execution();
-    if (!owner || (unsigned)kind >= XRT_BACKING_ARRAY_COUNT || !empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN((unsigned)kind < XRT_BACKING_ARRAY_COUNT && empty && !*empty,
+        "a checked empty Array names a backing family and an empty output");
+    XrtValueRoot *owner = NULL;
+    XrtManagedStatus status = native_array_execution(&owner);
+    if (status != XRT_MANAGED_OK) return status;
     const XrtBackingTypes *types = NULL;
-    XrtManagedStatus status = xrt_native_values_backings(owner, &types);
+    status = xrt_native_values_backings(owner, &types);
     if (status != XRT_MANAGED_OK) return status;
     return xrt_array_backing_with_capacity_create(types, kind, 0, empty);
 }
@@ -1434,9 +1466,12 @@ XRAY_API void xrt_native_array_update_place(XrtPlace binding, XrtBackingArrayKin
 
 XRAY_API XrtManagedStatus xrt_native_array_update_place_checked(XrtPlace binding, XrtBackingArrayKind kind,
     const XrtArrayUpdate *update) {
-    XrtValueRoot *owner = native_array_execution();
-    if (!owner || !binding.frame || binding.external ||
-        xrt_managed_frame_root(binding.frame) != xrt_native_values_existing_root(owner)) return XRT_MANAGED_ARGUMENT;
+    XrtValueRoot *owner = NULL;
+    XrtManagedStatus status = native_array_execution(&owner);
+    if (status != XRT_MANAGED_OK) return status;
+    XRT_PROVEN(binding.frame && !binding.external &&
+        xrt_managed_frame_root(binding.frame) == xrt_native_values_existing_root(owner),
+        "a checked update names a frame slot of the receiving activation");
     return native_array_update_place(owner, binding, kind, update);
 }
 XRAY_API void xrt_native_array_held_update_place(XrtPlace binding, XrtBackingArrayKind kind,
@@ -1450,7 +1485,8 @@ XRAY_API void xrt_native_array_held_update_place(XrtPlace binding, XrtBackingArr
 #include "xnative_map_literal_value.inc.c"
 XRAY_API XrtManagedHeader *xrt_native_map_create(const XrtMapInput *input, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
-    XrtManagedStatus status = input ? xrt_native_values_backings(xrt_value_root_current(source_id), &types) : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(input, "generated Map literals pass their input");
+    XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
     XrtManagedHeader *made = NULL;
     if (status == XRT_MANAGED_OK) status = xrt_map_backing_create(types, input->keys, input->values, input->count, &made);
     if (status == XRT_MANAGED_OK) return made;
@@ -1532,7 +1568,8 @@ XRAY_API void xrt_native_map_update_place(XrtPlace binding,
 }
 XRAY_API XrtManagedHeader *xrt_native_set_create(const XrtSetInput *input, uint32_t source_id) {
     const XrtBackingTypes *types=NULL;
-    XrtManagedStatus status=input ? xrt_native_values_backings(xrt_value_root_current(source_id),&types) : XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(input, "generated Set literals pass their input");
+    XrtManagedStatus status=xrt_native_values_backings(xrt_value_root_current(source_id),&types);
     XrtManagedHeader *made=NULL;
     if (status==XRT_MANAGED_OK) status=xrt_set_backing_create(types,input->values,input->count,&made);
     if (status==XRT_MANAGED_OK) return made;
