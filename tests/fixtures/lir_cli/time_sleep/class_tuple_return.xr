@@ -1,0 +1,48 @@
+import time
+
+final class Result {
+    private const _value: i64
+    init(value: i64) { this._value = value }
+
+    delayed(delay: i64) -> (i64?, bool) {
+        time.sleep(delay)
+        time.sleep(delay)
+        const value: i64? = this._value
+        return (value, false)
+    }
+
+    relay(delay: i64) -> (i64?, bool) {
+        const value = this.delayed(delay)
+        time.sleep(delay)
+        return value
+    }
+
+    absent(delay: i64) -> (i64?, bool) {
+        time.sleep(delay)
+        const value: i64? = null
+        return (value, true)
+    }
+}
+
+fn observe(delay: i64) {
+    const result = Result(-9223372036854775807 - 1)
+    const first = result.relay(delay)
+    const second = result.absent(delay)
+    const (value, flag) = first
+    const (none, independent) = second
+    print(value)
+    print(flag)
+    print(none)
+    print(independent)
+    const (maximum, maximumFlag) = Result(9223372036854775807).delayed(delay)
+    print(maximum)
+    print(maximumFlag)
+}
+observe(0)
+observe(2)
+const (rootValue, rootFlag) = Result(54).delayed(2)
+print(rootValue)
+print(rootFlag)
+const (rootNone, rootIndependent) = Result(97).absent(2)
+print(rootNone)
+print(rootIndependent)
