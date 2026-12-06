@@ -55,11 +55,15 @@ typedef struct SourceJsonRecordInput {
 
 static bool source_json_record_field_reader(SourceContext *ctx, AstNode *node,
     const SourceJsonRecordDecoder *decoder, XrXirType type, uint32_t *reader) {
-    if (decoder->indexed && type == XR_XIR_JSON_VALUE) {
+    if (!decoder->indexed) {
+        XrXirStatus status = xir_json_codec_select_reader(&ctx->types, &ctx->json_parse, type, reader);
+        return status == XR_XIR_OK || source_fail(ctx, node, status, "JSON record field has no admitted typed decoder");
+    }
+    if (type == XR_XIR_JSON_VALUE) {
         *reader = decoder->value_reader;
         return true;
     }
-    if (decoder->indexed && xr_xir_json_object_type(&ctx->types, type)) {
+    if (xr_xir_json_object_type(&ctx->types, type)) {
         *reader = decoder->object_reader;
         return true;
     }
@@ -109,8 +113,10 @@ static bool source_json_parse_field(SourceContext *ctx, AstNode *node, const Sou
         if (!source_json_record_call(ctx, node, decoder->null_reader, arguments, 3, &is_null, NULL))
             return false;
     } else {
+        /* A Value field distinguishes an absent token from a present JSON null. */
+        bool dynamic = field->payload == XR_XIR_JSON_VALUE;
         SourceValue null_token;
-        if (!source_string_literal(ctx, node, "null", 4, &null_token) ||
+        if (!source_string_literal(ctx, node, dynamic ? "" : "null", dynamic ? 0 : 4, &null_token) ||
             !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_EQUAL,.type=XR_XIR_BOOL,
                 .args={token.id,null_token.id}}, &is_null)) return false;
     }
@@ -224,9 +230,9 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
     if (!source_collection_construct(ctx, node, &literal, decoder->strings, fields, info.count, 0, &keys))
         return false;
     for (uint32_t i = 0; i < info.count; ++i) {
-        /* Match the governed scanner's schema entries: 0 required, 1 nullable, 2 defaulted. */
+        /* 0 requires a field, 1 accepts omission as null, and 2 preserves absence. */
         int flag = members[i].type != members[i].payload;
-        if (members[i].has_default) flag = 2;
+        if (members[i].has_default || (flag && members[i].payload == XR_XIR_JSON_VALUE)) flag = 2;
         if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,
                 .immediate=flag}, &fields[i])) return false;
         entries[i] = (XrHirCollectionEntry){.value=XR_XIR_I64};
@@ -268,9 +274,7 @@ static bool source_json_parse_record(SourceContext *ctx, AstNode *node,
         !source_array_element_type(ctx, XR_XIR_I64, &flags) || !source_native_array_declaration(ctx)) return false;
     const SourceName *reader = source_json_record_reader(ctx, node, strings, flags, call->values[1].type);
     if (!reader) return false;
-    SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.scanner=reader->index,.unknown=call->values[1],
-        .string_reader=ctx->json_parse.string_reader,.int_reader=ctx->json_parse.integer_reader,
-        .float_reader=ctx->json_parse.float_reader,.bool_reader=ctx->json_parse.bool_reader};
+    SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.scanner=reader->index,.unknown=call->values[1]};
     const SourceJsonRecordInput input = {.type=call->result,.token=call->values[0],.depth=128,
         .bound=call->signature,.class_plan=class_plan};
     return source_json_parse_record_value(ctx, node, &decoder, &input, value);
