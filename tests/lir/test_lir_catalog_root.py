@@ -1217,6 +1217,8 @@ def run_json_generic_class_encoding(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     name = "public_generic_class_encode"
     run_public_json_document(args, work / "warm", name)
+    union = "public_generic_class_union_encode"
+    run_public_json_document(args, work / "warm-union", union)
     providers = ("public_generic_encode_provider.xr", "public_generic_class_encode_provider.xr")
     root, packet, digest, env = stage_json_encoding_providers(args, work, fixtures, providers,
                                                              "cold-produce-generic-class-encode")
@@ -1225,6 +1227,12 @@ def run_json_generic_class_encoding(args, work):
     shutil.copyfile(fixtures / consumer.name, consumer)
     run_cold_pair(args, work / "cold", "cold-generic-class-encode", root, packet, digest, consumer,
                   (fixtures / f"{name}.out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer}, root)
+    consumer.rename(work / consumer.name)
+    consumer = root / "json" / f"{union}.xr"
+    shutil.copyfile(fixtures / consumer.name, consumer)
+    run_cold_pair(args, work / "cold-union", "cold-generic-class-encode", root, packet, digest, consumer,
+                  (fixtures / f"{union}.out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
 
     denied_cases = {
@@ -1236,6 +1244,12 @@ def run_json_generic_class_encoding(args, work):
             b"class Plain { value: i64; init(value: i64) { this.value = value } }\n"
             b"fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
             b"print(box(Plain(7)))\n", b"type argument does not prove the declared constraint"),
+        "underived-union-member": (
+            b'import {box} from "./public_generic_encode_provider"\n'
+            b'import {Display} from "./public_generic_class_encode_provider"\n'
+            b"class Plain { value: i64; init(value: i64) { this.value = value } }\n"
+            b"fn attempt(value: Display | Plain) { print(box(value)) }\n"
+            b"attempt(Plain(7))\n", b"type argument does not prove the declared constraint"),
     }
     for provider in providers:
         shutil.copyfile(fixtures / provider, work / provider)

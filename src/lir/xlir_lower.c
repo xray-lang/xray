@@ -57,10 +57,10 @@
 #include <string.h>
 
 typedef struct LowerRecordFrame LowerRecordFrame;
-typedef struct LowerJsonNullable {
+typedef struct LowerJsonEncoder {
     XrLirFunction function;
     bool required;
-} LowerJsonNullable;
+} LowerJsonEncoder;
 typedef struct LowerByteLength {
     uint32_t consumer, receiver;
     uint8_t uses;
@@ -129,7 +129,7 @@ typedef struct Lower {
     XrLirFunction json_scalar_array[XR_XIR_JSON_ARM_COUNT];
     XrLirType json_scalar_map_type[XR_XIR_JSON_ARM_COUNT];
     XrLirFunction json_scalar_map[XR_XIR_JSON_ARM_COUNT];
-    LowerJsonNullable *json_nullable;
+    LowerJsonEncoder *json_branch_encoders;
     uint32_t math_lerp_source;
     uint8_t *active;
     uint32_t *queue, queued;
@@ -2146,7 +2146,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (xr_xir_json_scalar_array_element(c->source->types, input) != XR_XIR_UNIT ||
             xr_xir_json_scalar_map_element(c->source->types, input) != XR_XIR_UNIT ||
             xir_json_nominal_record(c->source->types, input) || xr_xir_type_is_nullable(c->source->types, input) ||
-            xr_xir_tuple_signature(c->source->types, input))
+            xr_xir_tuple_signature(c->source->types, input) || xir_json_class_union(c->source->types, input))
             return lower_admit_json_encoder(c, input, XIR_JSON_ENCODING_DEPTH);
     }
     if (op->op == XR_XIR_GENERATOR_NEW || op->op == XR_XIR_GENERATOR_YIELD || lower_iterator_pull(op->op) ||
@@ -3627,6 +3627,21 @@ static bool lower_payloadless_enum_equality(const LowerFunction *f, const XrXirI
 
 #include "xlir_lower_nullable_equality.inc.c"
 #include "xlir_lower_json_scalar_array.inc.c"
+
+static bool lower_class_union_test(LowerFunction *f, uint32_t block, XrLirType target,
+    XrLirValue input, XrLirValue *output) {
+    const XrLirInstruction test = {.op=XR_LIR_CLASS_IS, .type=XR_LIR_I1, .bits=target,
+        .operands=&input, .operand_count=1, .source=lower_source(f->owner)};
+    return lower_build(f->owner, xr_lir_emit_value(f->owner->module, f->blocks[block], &test, output));
+}
+
+static bool lower_class_union_project(LowerFunction *f, uint32_t block, XrLirType target,
+    XrLirValue input, XrLirValue *output) {
+    const XrLirInstruction project = {.op=XR_LIR_CLASS_ADOPT, .type=target,
+        .operands=&input, .operand_count=1, .source=lower_source(f->owner)};
+    return lower_build(f->owner, xr_lir_emit_value(f->owner->module, f->blocks[block], &project, output));
+}
+
 #include "xlir_lower_json_record.inc.c"
 #include "xlir_lower_json_scalar_map.inc.c"
 #include "xlir_lower_json_nullable.inc.c"
@@ -3644,11 +3659,8 @@ static bool lower_data_union_get(LowerFunction *f, uint32_t b, const XrXirInstru
     XrLirType carrier = lower_type(c, union_type), member = lower_type(c, op->type);
     if (!carrier || !member) return lower_unsupported(c, "data-union read has no physical carrier");
     if (!lower_value(f, op->args[0], &input)) return false;
-    if (xr_xir_data_union_all_classes(c->source->types, union_type)) {
-        XrLirInstruction adopt = {.op=XR_LIR_CLASS_ADOPT, .type=member,
-            .operands=&input, .operand_count=1, .source=lower_source(c)};
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &adopt, &f->values[result]));
-    }
+    if (xr_xir_data_union_all_classes(c->source->types, union_type))
+        return lower_class_union_project(f, b, member, input, &f->values[result]);
     uint32_t variant = 0;
     const XrLirRecordField *fields = NULL; uint32_t field_count = 0;
     const XrLirSumVariant *variants = NULL; uint32_t variant_count = 0;
@@ -3822,8 +3834,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrXirJsonArm entry = lower_json_scalar_map_arm(c, type);
         if (entry != XR_XIR_JSON_ARM_COUNT)
             return lower_emit_json_scalar_map(f, b, entry, payload, &f->values[result]);
-        if (xr_xir_type_is_nullable(c->source->types, type))
-            return lower_emit_json_nullable(f, b, type, payload, &f->values[result]);
+        if (xr_xir_type_is_nullable(c->source->types, type) || xir_json_class_union(c->source->types, type))
+            return lower_emit_json_branch_encoder(f, b, type, payload, &f->values[result]);
         if (xir_json_nominal_record(c->source->types, type))
             return lower_emit_json_record(f, b, type, payload, XIR_JSON_ENCODING_DEPTH, &f->values[result]);
         XrXirJsonArm arm = inject ? xr_xir_json_inject_arm(c->source->types, type) : XR_XIR_JSON_NULL_ARM;
@@ -3943,12 +3955,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         if (!lower_value(f, op->args[0], &input)) return false;
         XrLirType carrier = lower_type(c, union_type);
         if (!carrier) return lower_unsupported(c, "data-union test has no physical carrier");
-        if (xr_xir_data_union_all_classes(c->source->types, union_type)) {
-            XrLirInstruction test = {.op=XR_LIR_CLASS_IS, .type=XR_LIR_I1,
-                .bits=(uint64_t)lower_type(c, target),
-                .operands=&input, .operand_count=1, .source=lower_source(c)};
-            return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &test, &f->values[result]));
-        }
+        if (xr_xir_data_union_all_classes(c->source->types, union_type))
+            return lower_class_union_test(f, b, lower_type(c, target), input, &f->values[result]);
         uint32_t variant = 0;
         if (!xr_xir_data_union_member_index(c->source->types, union_type, target, &variant))
             return lower_unsupported(c, "data-union test target is not a member");
@@ -6459,7 +6467,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     for (XrXirJsonArm arm = 0; good && arm < XR_XIR_JSON_ARM_COUNT; ++arm)
         if (c.json_scalar_map_type[arm])
             good = lower_define_json_scalar_map(&c, c.json_scalar_map_type[arm], arm);
-    if (good && c.json_nullable) good = lower_define_json_nullable_encoders(&c);
+    if (good && c.json_branch_encoders) good = lower_define_json_branch_encoders(&c);
     if (good) good = lower_slice_effects(&c);
     for (uint32_t f = 0; f < source->function_count && good; ++f)
         if (c.active[f] && !lower_core_assertion(&c, f))
@@ -6490,7 +6498,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     xr_free(test_actions);
     xr_lir_module_destroy(c.module);
     xr_free(c.functions);
-    xr_free(c.json_nullable);
+    xr_free(c.json_branch_encoders);
     if (c.consumed) {
         for (uint32_t f = 0; f < source->function_count; ++f) xr_free(c.consumed[f]);
         xr_free(c.consumed);

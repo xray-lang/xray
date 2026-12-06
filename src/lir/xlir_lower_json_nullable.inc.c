@@ -4,24 +4,25 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlir_lower_json_nullable.inc.c - Closed JSON encoding of nullable values
+ * xlir_lower_json_nullable.inc.c - Closed JSON encoding selected by value shape
  */
 
-static bool lower_emit_json_nullable(LowerFunction *f, uint32_t block, XrXirType type,
+static bool lower_emit_json_branch_encoder(LowerFunction *f, uint32_t block, XrXirType type,
     XrLirValue input, XrLirValue *output) {
     Lower *c = f->owner;
-    if (!c->json_nullable) return lower_unsupported(c, "JSON nullable encoder without an admitted receiver");
-    XrLirFunction encoder = c->json_nullable[type - XR_XIR_CONSTRUCTED_TYPE_BASE].function;
+    if (!c->json_branch_encoders) return lower_unsupported(c, "JSON branch encoder without an admitted receiver");
+    XrLirFunction encoder = c->json_branch_encoders[type - XR_XIR_CONSTRUCTED_TYPE_BASE].function;
     const XrLirInstruction call = {.op=XR_LIR_CALL, .type=c->json_scalar, .callee=encoder,
         .operands=&input, .operand_count=1, .source=lower_source(c)};
     return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &call, output));
 }
 
-static bool lower_declare_json_nullable(Lower *c, XrXirType type, XrLirFunction *function) {
+static bool lower_declare_json_branch_encoder(Lower *c, XrXirType type, XrLirFunction *function) {
     char name[48];
-    int length = snprintf(name, sizeof(name), "xrt_json_encode_nullable_%u", (unsigned)type);
+    const char *shape = xr_xir_type_is_nullable(c->source->types, type) ? "nullable" : "class_union";
+    int length = snprintf(name, sizeof(name), "xrt_json_encode_%s_%u", shape, (unsigned)type);
     if (length <= 0 || (size_t)length >= sizeof(name))
-        return lower_unsupported(c, "JSON nullable encoder identity");
+        return lower_unsupported(c, "JSON branch encoder identity");
     const XrLirType parameter = lower_type(c, type);
     const XrLirFunctionSpec spec = {.name=name, .name_length=(size_t)length, .parameters=&parameter,
         .parameter_count=1, .result=c->json_scalar};
@@ -59,18 +60,56 @@ static bool lower_json_nullable_body(Lower *c, XrLirFunction function, XrXirType
         lower_build(c, xr_lir_set_terminator(c->module, absent, &null_return));
 }
 
-static bool lower_define_json_nullable_encoders(Lower *c) {
+/* Class-only unions already use the ordinary Class handle ABI. The same
+ * nominal test and retaining projection as Source visit one selected schema. */
+static bool lower_json_class_union_body(Lower *c, XrLirFunction function, const XrXirTypeNode *classes) {
+    XrLirBlock dispatch = {0};
+    XrLirValue input = {0};
+    if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
+        !lower_build(c, xr_lir_function_parameter(c->module, function, 0, &input)) ||
+        !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &dispatch)) ||
+        !lower_build(c, xr_lir_set_entry(c->module, function, dispatch))) return false;
+    for (uint32_t i = 0; i < classes->parameter_count; ++i) {
+        XrXirType member = classes->parameters[i].type;
+        XrLirType carrier = lower_type(c, member);
+        XrLirBlock selected = dispatch, next = {0};
+        LowerFunction body = {.owner=c, .function=function, .blocks=&dispatch};
+        if (i + 1 < classes->parameter_count) {
+            XrLirValue test = {0};
+            if (!lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &selected)) ||
+                !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &next)) ||
+                !lower_class_union_test(&body, 0, carrier, input, &test)) return false;
+            const XrLirInstruction choose = {.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT,
+                .operands=&test, .operand_count=1, .edge_count=2, .edges={{.target=selected}, {.target=next}}};
+            if (!lower_build(c, xr_lir_set_terminator(c->module, dispatch, &choose))) return false;
+        }
+        XrLirValue payload = {0}, result = {0};
+        const XrLirInstruction returned = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&result, .operand_count=1};
+        body.blocks = &selected;
+        if (!lower_class_union_project(&body, 0, carrier, input, &payload) ||
+            !lower_emit_json_owned(&body, 0, member, payload, XIR_JSON_ENCODING_DEPTH, &result) ||
+            !lower_build(c, xr_lir_set_terminator(c->module, selected, &returned))) return false;
+        dispatch = next;
+    }
+    return true;
+}
+
+static bool lower_define_json_branch_encoders(Lower *c) {
     const XrXirTypes *types = c->source->types;
     uint32_t previous_function = c->function;
     c->function = UINT32_MAX;
     bool good = true;
     for (uint32_t t = 0; t < types->count && good; ++t)
-        if (c->json_nullable[t].required)
-            good = lower_declare_json_nullable(c, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + t), &c->json_nullable[t].function);
+        if (c->json_branch_encoders[t].required)
+            good = lower_declare_json_branch_encoder(c, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + t),
+                &c->json_branch_encoders[t].function);
     for (uint32_t t = 0; t < types->count && good; ++t)
-        if (c->json_nullable[t].required) {
-            XrXirType payload = xr_xir_nullable_element(types, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + t));
-            good = lower_json_nullable_body(c, c->json_nullable[t].function, payload);
+        if (c->json_branch_encoders[t].required) {
+            XrXirType type = (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + t);
+            XrLirFunction function = c->json_branch_encoders[t].function;
+            const XrXirTypeNode *classes = xir_json_class_union(types, type);
+            if (classes) good = lower_json_class_union_body(c, function, classes);
+            else good = lower_json_nullable_body(c, function, xr_xir_nullable_element(types, type));
         }
     c->function = previous_function;
     return good;

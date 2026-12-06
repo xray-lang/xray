@@ -178,7 +178,7 @@ static bool source_json_encode_union(SourceContext *ctx, AstNode *site, SourceVa
     unsigned budget, SourceValue *output) {
     const XrXirTypeNode *shape = xr_xir_type_node(&ctx->types, input.type);
     uint32_t count = shape->parameter_count;
-    if (!xr_xir_data_union_shape(&ctx->types, input.type) || count > UINT16_MAX / 2)
+    if (count > XIR_JSON_UNION_MEMBER_LIMIT || !xr_xir_data_union_shape(&ctx->types, input.type))
         return source_fail(ctx, site, XR_XIR_BAD_TYPE, "JSON encoding requires a bounded data union");
     SourceValue *arms = source_alloc(ctx, (size_t)count * 2, sizeof(*arms));
     uint32_t *jumps = source_alloc(ctx, count, sizeof(*jumps));

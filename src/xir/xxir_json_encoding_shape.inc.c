@@ -49,14 +49,15 @@ static XrXirStatus json_encoding_closed_type(JsonEncodingCheck *check, XrXirType
         return status == XR_XIR_OK ? json_encoding_closed_type(check, payload, depth - 1) : status;
     }
     const XrXirTypeNode *tuple = xr_xir_tuple_signature(check->types, type);
-    if (tuple) {
-        if (tuple->parameter_span || !tuple->parameters || !tuple->parameter_count) return XR_XIR_UNSUPPORTED;
-        if (tuple->parameter_count >= check->remaining) return XR_XIR_BUDGET;
-        check->remaining -= 1 + tuple->parameter_count;
-        for (uint32_t i = 0; i < tuple->parameter_count; ++i) {
+    const XrXirTypeNode *members = tuple ? tuple : xir_json_class_union(check->types, type);
+    if (members) {
+        if (members->parameter_span || !members->parameters || !members->parameter_count) return XR_XIR_UNSUPPORTED;
+        if (members->parameter_count >= check->remaining) return XR_XIR_BUDGET;
+        check->remaining -= 1 + members->parameter_count;
+        for (uint32_t i = 0; i < members->parameter_count; ++i) {
             XrXirStatus status = xir_receive_step(check->control, &check->rows);
             if (status != XR_XIR_OK) return status;
-            status = json_encoding_closed_type(check, tuple->parameters[i].type, depth - 1);
+            status = json_encoding_closed_type(check, members->parameters[i].type, depth - 1);
             if (status != XR_XIR_OK) return status;
         }
         return XR_XIR_OK;

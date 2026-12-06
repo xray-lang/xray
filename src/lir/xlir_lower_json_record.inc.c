@@ -35,14 +35,20 @@ static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth) {
         return lower_receive_json_map(c);
     }
     XrXirType payload = xr_xir_nullable_element(types, type);
-    if (payload != XR_XIR_UNIT) {
-        if (!depth) return lower_unsupported(c, "JSON nullable schema depth");
-        if (!c->json_nullable) c->json_nullable = lower_alloc(c, types->count, sizeof(*c->json_nullable));
-        if (!c->json_nullable) return false;
-        LowerJsonNullable *encoder = &c->json_nullable[type - XR_XIR_CONSTRUCTED_TYPE_BASE];
+    const XrXirTypeNode *classes = xir_json_class_union(types, type);
+    if (payload != XR_XIR_UNIT || classes) {
+        if (!depth) return lower_unsupported(c, "JSON branch schema depth");
+        if (!c->json_branch_encoders)
+            c->json_branch_encoders = lower_alloc(c, types->count, sizeof(*c->json_branch_encoders));
+        if (!c->json_branch_encoders) return false;
+        LowerJsonEncoder *encoder = &c->json_branch_encoders[type - XR_XIR_CONSTRUCTED_TYPE_BASE];
         if (encoder->required) return true;
         encoder->required = true;
-        return lower_receive_type(c, XR_XIR_JSON_VALUE) && lower_admit_json_encoder(c, payload, depth - 1);
+        if (!lower_receive_type(c, XR_XIR_JSON_VALUE)) return false;
+        if (!classes) return lower_admit_json_encoder(c, payload, depth - 1);
+        for (uint32_t i = 0; i < classes->parameter_count; ++i)
+            if (!lower_admit_json_encoder(c, classes->parameters[i].type, depth - 1)) return false;
+        return true;
     }
     const XrXirTypeNode *tuple = xr_xir_tuple_signature(types, type);
     if (tuple) {
@@ -74,7 +80,7 @@ static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth) {
 
 static bool lower_emit_json_record(LowerFunction *, uint32_t, XrXirType, XrLirValue, unsigned, XrLirValue *);
 static bool lower_emit_json_tuple(LowerFunction *, uint32_t, const XrXirTypeNode *, XrLirValue, unsigned, XrLirValue *);
-static bool lower_emit_json_nullable(LowerFunction *, uint32_t, XrXirType, XrLirValue, XrLirValue *);
+static bool lower_emit_json_branch_encoder(LowerFunction *, uint32_t, XrXirType, XrLirValue, XrLirValue *);
 
 static bool lower_emit_json_scalar_map(LowerFunction *, uint32_t, XrXirJsonArm, XrLirValue, XrLirValue *);
 
@@ -113,7 +119,8 @@ static bool lower_emit_json_owned(LowerFunction *f, uint32_t block, XrXirType ty
     bool good;
     if (array != XR_XIR_JSON_ARM_COUNT) good = lower_emit_json_scalar_array(f, block, array, value, output);
     else if (map != XR_XIR_JSON_ARM_COUNT) good = lower_emit_json_scalar_map(f, block, map, value, output);
-    else if (xr_xir_type_is_nullable(c->source->types, type)) good = lower_emit_json_nullable(f, block, type, value, output);
+    else if (xr_xir_type_is_nullable(c->source->types, type) || xir_json_class_union(c->source->types, type))
+        good = lower_emit_json_branch_encoder(f, block, type, value, output);
     else if (tuple) good = lower_emit_json_tuple(f, block, tuple, value, depth, output);
     else good = lower_emit_json_record(f, block, type, value, depth, output);
     XrLirType physical = lower_type(c, type);

@@ -4,6 +4,7 @@
 #ifndef XXIR_JSON_DOMAIN_H
 #define XXIR_JSON_DOMAIN_H
 #include "../shared/xr_json_arms.h"
+#include "xxir_data_union.h"
 #include "xxir_types.h"
 #include "xxir_type_description.h"
 /* The recursive edge is the unique builtin atom. Ordinary ARRAY/MAP nodes
@@ -57,7 +58,14 @@ static inline XrXirJsonArm xr_xir_json_inject_arm(const XrXirTypes *types,XrXirT
     return XR_XIR_JSON_ARM_COUNT;
 }
 
-enum { XIR_JSON_ENCODING_DEPTH = 128, XIR_JSON_RECORD_FIELD_LIMIT = 32768 };
+enum { XIR_JSON_ENCODING_DEPTH = 128, XIR_JSON_RECORD_FIELD_LIMIT = 32768,
+    XIR_JSON_UNION_MEMBER_LIMIT = UINT16_MAX / 2 };
+
+static inline const XrXirTypeNode *xir_json_class_union(const XrXirTypes *types, XrXirType type) {
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    return node && node->kind == XR_XIR_TYPE_DATA_UNION && node->parameter_count <= XIR_JSON_UNION_MEMBER_LIMIT &&
+        xr_xir_data_union_all_classes(types, type) ? node : NULL;
+}
 
 typedef enum XirJsonFieldAccess {
     XIR_JSON_FIELD_INCLUDE,
