@@ -194,6 +194,9 @@ XRT_NORETURN XRAY_API void xrt_typed_panic(uint32_t code, uint32_t source_id);
 XRAY_API void xrt_range_check(int64_t start, int64_t end, int64_t length, uint32_t source_id);
 XRT_NORETURN XRAY_API void xrt_fixed_array_bounds(uint32_t source_id);
 XRT_NORETURN XRAY_API void xrt_null_unwrap(uint32_t source_id);
+/* The active execution must own its process. C exit flushes streams and
+ * invokes atexit callbacks without unwinding the guest call stack. */
+XRT_NORETURN XRAY_API void xrt_native_process_exit(int64_t code);
 /* Error metadata names its field types by ids in the caller's own value
  * image, which resolves them; see the metadata layout in the shared value
  * formatter. Own the active fields and the checked source location before

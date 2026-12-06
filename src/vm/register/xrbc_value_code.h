@@ -133,7 +133,8 @@ typedef enum XrRbcValueOperation {
     /* NTH reads the signed skip count from other. */
     XR_RBC_VALUE_ITERATOR_NTH,
     XR_RBC_VALUE_STRING_RUNE,
-    XR_RBC_VALUE_INVOKE_INDIRECT
+    XR_RBC_VALUE_INVOKE_INDIRECT,
+    XR_RBC_VALUE_HOST_PROCESS_EXIT
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

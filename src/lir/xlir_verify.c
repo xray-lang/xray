@@ -651,6 +651,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 b == XR_LIR_I64 && v->bits <= UINT32_MAX &&
                 xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_FILE_READ &&
                 xr_lir_nullable_array_element(m, v->type) == XR_LIR_U8;
+        case XR_LIR_HOST_PROCESS_EXIT:
+            return a == XR_LIR_I64 && v->type == XR_LIR_UNIT && !v->result;
         case XR_LIR_HOST_ENV_GET: {
             XrLirTypeView shape;
             return a == XR_LIR_STRING && v->bits <= UINT32_MAX &&
