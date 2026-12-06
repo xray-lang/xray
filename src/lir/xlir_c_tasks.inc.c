@@ -1850,7 +1850,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     bool consuming_await = v->op == XR_LIR_TASK_AWAIT && v->bits == XR_LIR_AWAIT_CONSUME;
     if ((v->op == XR_LIR_TASK_AWAIT && !consuming_await) || v->op == XR_LIR_TASK_WAIT_RESULT ||
-        v->op == XR_LIR_SLEEP || v->op == XR_LIR_NET_RESOLVE || v->op == XR_LIR_NET_CONNECT || v->op == XR_LIR_CHANNEL_SELECT ||
+        v->op == XR_LIR_SLEEP || v->op == XR_LIR_CHANNEL_SELECT ||
         (c_channel_wait(v->op) && !c_channel_checked(v->op)))
         c_format(c, "    xrt_native_task_checkpoint(%" PRIu32 ");\n", site);
     if (v->op == XR_LIR_SCOPE_BEGIN || v->op == XR_LIR_SCOPED_GO || v->op == XR_LIR_SCOPE_JOIN) {
