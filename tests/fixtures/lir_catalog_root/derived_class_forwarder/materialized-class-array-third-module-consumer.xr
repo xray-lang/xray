@@ -1,0 +1,38 @@
+import {decode, constructions as providerConstructions} from "./generic-forward"
+import {Parcel, constructed as modelConstructions} from "./class-array-models"
+
+var localConstructions = 0
+
+@derive(JSON)
+class LocalParcel {
+    const label: string
+    const count: i64
+
+    init(label: string, count: i64) {
+        this.label = label + "?"
+        this.count = count
+        localConstructions += 1
+    }
+}
+
+fn verify() {
+    const first = try! JSON.parseValue("[{\"label\":\"北\",\"count\":4}]")
+    const stored = decode<Array<Parcel>>(first, JSON.UnknownFields.Reject)
+    const local = decode<Array<LocalParcel>>(first, JSON.UnknownFields.Reject)
+    print(stored![0].label)
+    print(stored![0].count)
+    print(local![0].label)
+    print(local![0].count)
+    const bad = try! JSON.parseValue("[{\"label\":\"good\",\"count\":2},{\"label\":\"bad\",\"count\":true}]")
+    print(decode<Array<Parcel>>(bad, JSON.UnknownFields.Ignore) == null)
+    print(decode<Array<LocalParcel>>(bad, JSON.UnknownFields.Ignore) == null)
+    const extra = try! JSON.parseValue("[{\"label\":\"南\",\"count\":8,\"extra\":0}]")
+    print(decode<Array<Parcel>>(extra, JSON.UnknownFields.Reject) == null)
+    print(decode<Array<Parcel>>(extra, JSON.UnknownFields.Ignore)![0].label)
+    print(len(decode<Array<Parcel>>(try! JSON.parseValue("[]"), JSON.UnknownFields.Reject)!))
+    print(stored![0].label)
+    print(modelConstructions())
+    print(localConstructions)
+    print(providerConstructions())
+}
+verify()

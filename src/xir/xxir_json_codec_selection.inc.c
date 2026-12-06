@@ -512,9 +512,6 @@ XR_FUNC XrXirStatus xir_json_class_reader_prove(const XrXirCompileContext *conte
     bool parser = target == site->caller;
     bool array = schema != type;
     bool materialized = array && xir_json_class_materialized_forwarder(module, target);
-    /* A lexical array reader belongs to its exact class declaration even
-     * when the generic forwarding function belongs to another module. */
-    bool lexical_array = array && !materialized;
     bool rest = xir_json_rest_forwarder_parameter(module, target) != UINT32_MAX;
     if (rest && (schema != type || !xir_json_rest_forwarder_body(module, target))) return XR_XIR_UNSUPPORTED;
     uint32_t count, progress = 0;
@@ -523,8 +520,7 @@ XR_FUNC XrXirStatus xir_json_class_reader_prove(const XrXirCompileContext *conte
         status = xir_receive_step(control, &progress);
         if (status != XR_XIR_OK) return status;
         if (rows[r].result == schema && rows[r].function < module->function_count &&
-            (parser || lexical_array ||
-                module->declarations->functions[target].module == rows[r].module) &&
+            (parser || array || module->declarations->functions[target].module == rows[r].module) &&
             xir_json_record_reader_kind(module, &rows[r]) == (materialized ? XR_XIR_JSON_DECODE_VALUE :
                 rest ? XR_XIR_JSON_PARSE_WITH_REST : XR_XIR_OP_COUNT) && xir_json_record_reader_owns_result(module, &rows[r])) {
             XrXirType result = module->functions[rows[r].function].result;

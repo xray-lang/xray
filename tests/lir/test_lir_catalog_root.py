@@ -1142,6 +1142,24 @@ def run_json_generic_class_array_materialized(args, work):
     require(result[:2] == (1, b"") and result[2].rstrip().endswith(denial), result)
 
 
+def run_json_generic_class_array_materialized_third_module(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
+    consumer = fixtures / "materialized-class-array-third-module-consumer.xr"
+    private = fixtures / "materialized-class-array-third-module-inaccessible.xr"
+    models = fixtures / "class-array-models.xr"
+    package = fixtures / "class-array-package.xr"
+    denial = b"JSON class decoding requires an accessible public explicit constructor"
+    run_json_class_forwarder_case(args, work / "three-modules", fixtures / "materialized-class-array-provider.xr",
+                                 consumer, consumer.with_suffix(".out").read_bytes(),
+                                 reader="class-model-forwarder", catalog_sources=(models, package),
+                                 catalog_entry=package.name, unowned=private, denial=denial)
+    warm = work / "three-modules" / "warm"
+    denied = warm / "inaccessible.xr"
+    shutil.copyfile(private, denied)
+    result = invoke(warm, "inaccessible", [args.binary, "run", denied])
+    require(result[:2] == (1, b"") and result[2].rstrip().endswith(denial), result)
+
+
 def run_json_lexical_nested_record_array(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
     run_json_class_forwarder_case(args, work / "nested-matrix-array", fixtures / "nested-matrix-array-provider.xr",
@@ -2193,6 +2211,7 @@ def main():
         "json_generic_class_array": run_json_generic_class_array,
         "json_generic_class_array_third_module": run_json_generic_class_array_third_module,
         "json_generic_class_array_materialized": run_json_generic_class_array_materialized,
+        "json_generic_class_array_materialized_third_module": run_json_generic_class_array_materialized_third_module,
         "json_lexical_nested_record_array": run_json_lexical_nested_record_array,
         "json_generic_nested_integer_array": run_json_generic_nested_integer_array,
         "json_generic_nested_scalar_array": run_json_generic_nested_scalar_array,

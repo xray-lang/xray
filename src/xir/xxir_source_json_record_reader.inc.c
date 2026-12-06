@@ -479,7 +479,7 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                         (SourceJsonBinderUse){target,slot}, &modes)) return false;
                 if (returned == result && derived && call.op == XR_XIR_INVOKE &&
                     xir_json_class_forwarder_result_parameter(&module, target) == slot) {
-                    uint32_t reader_owner = array ? source_json_lexical_class_owner(ctx, &module, schema, module_id) :
+                    uint32_t reader_owner = array ? source_json_class_array_owner(ctx, &module, schema, module_id) :
                         owns && target_identity->module == module_id ? module_id : UINT32_MAX;
                     if (reader_owner != UINT32_MAX) {
                         XrXirStatus proof = xir_json_class_forwarder_prove(&ctx->compile, &module,
@@ -494,10 +494,17 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                             return source_fail(ctx, site, proof, "cannot verify generic JSON class forwarding");
                     }
                 }
-                if (derived && array && (owns || same_public_provider) &&
+                if (derived && array && xr_xir_nullable_element(&ctx->types, returned) == result &&
                     xir_json_class_materialized_parameter(&module, target) == slot &&
-                    xir_json_class_materialized_forwarder(&module, target))
-                    modes |= SOURCE_JSON_VALUE_READ;
+                    xir_json_class_materialized_forwarder(&module, target)) {
+                    uint32_t reader_owner = source_json_class_array_owner(ctx, &module, schema, module_id);
+                    if (reader_owner != UINT32_MAX) {
+                        candidate.module = reader_owner;
+                        if (!source_json_prepare_reader(ctx, &declarations, site, f, target, &candidate,
+                                SOURCE_JSON_VALUE_READ)) return false;
+                        continue;
+                    }
+                }
                 if (!owns) {
                     if (!target_checked) {
                         if (rest) modes |= SOURCE_JSON_REST_READ;

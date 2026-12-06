@@ -97,6 +97,7 @@ tests/fixtures/lir_cli/json_scalar/public_class_array_decode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_class_array_path.out text eol=lf
 tests/fixtures/lir_catalog_root/derived_class_forwarder/class-array-generic-consumer.out text eol=lf
 tests/fixtures/lir_catalog_root/derived_class_forwarder/class-array-third-module-consumer.out text eol=lf
+tests/fixtures/lir_catalog_root/derived_class_forwarder/materialized-class-array-third-module-consumer.out text eol=lf
 tests/fixtures/lir_catalog_root/derived_class_forwarder/materialized-class-array-consumer.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_generic_bool_map_decode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_integer_map_parse.out text eol=lf
