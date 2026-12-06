@@ -1,5 +1,5 @@
 class Lock {
-    private _held: Atomic<bool>
+    private const _held: Atomic<bool>
 
     init() { this._held = Atomic<bool>(false) }
 
@@ -9,7 +9,7 @@ class Lock {
 }
 
 final class Queue {
-    private _lock: Lock
+    private const _lock: Lock
     private _items: Array<i64>
 
     init() {
