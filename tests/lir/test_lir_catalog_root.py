@@ -641,6 +641,7 @@ def run_cold_json_require_path(args, work):
                            ("public_nullable_path_targets", "public-json-nullable-targets-cold"),
                            ("public_nullable_record_decode", "public-json-nullable-record-cold"),
                            ("public_inline_json_record", "public-json-inline-field-cold"),
+                           ("public_value_array_record_decode", "public-json-value-array-record-decode-cold"),
                            ("public_record_defaults_decode", "public-json-record-defaults-cold"),
                            ("invoke_live_json_object", "public-json-live-object-cold")):
         fixture = fixtures / f"{name}.xr"
@@ -933,6 +934,7 @@ def run_json_warm_record_controls(args, work):
     run_public_json_document(args, work / "public-json-nullable-class-rest", "public_nullable_class_parse_rest")
     run_public_json_document(args, work / "public-json-nullable-record", "public_nullable_record_decode")
     run_public_json_document(args, work / "public-json-inline-field", "public_inline_json_record")
+    run_public_json_document(args, work / "public-json-value-array-record-decode", "public_value_array_record_decode")
     run_public_json_document(args, work / "public-json-record-defaults", "public_record_defaults_decode")
     run_public_json_document(args, work / "public-json-record-path", "public_record_path_get")
     run_public_json_document(args, work / "invoke-live-nullable-record", "invoke_live_nullable_record")

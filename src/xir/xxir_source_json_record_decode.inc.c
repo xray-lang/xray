@@ -303,7 +303,7 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
     element = xr_xir_array_element(&ctx->types, type);
     if (source_json_typed_array_element(element))
         return source_json_decode_array(ctx, node, decode, type, element, input, output);
-    if (xr_xir_type_is_array(&ctx->types, type))
+    if (xr_xir_type_is_array(&ctx->types, type) && !xr_xir_json_array_type(&ctx->types, type))
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON record field has no admitted value decoder");
     if (source_json_i64_map_type(&ctx->types, type))
         return source_json_decode_i64_map(ctx, node, decode, type, input, depth, output);
