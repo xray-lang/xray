@@ -23,6 +23,13 @@ from xray_crypto_suite import CryptoCommands, expected_catalog as expected_crypt
 from trace_oracle import ChannelTrace, expected_channels, expected_traces, verify_pairs
 
 
+SINGLE_WORKER_BYTE_CASES = frozenset((
+    "demos/05-concurrency/channels.xr",
+    "demos/05-concurrency/goroutines.xr",
+    "demos/05-concurrency/shared_data.xr",
+))
+
+
 @dataclass(frozen=True)
 class Source:
     path: str
@@ -208,9 +215,10 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
     environment = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
     commands = []
 
-    def invoke(stage: str, command: list, *, cwd=root) -> proc.ProcResult:
+    def invoke(stage: str, command: list, *, cwd=root, workers: int | None = None) -> proc.ProcResult:
         started_command = time.monotonic()
-        result = proc.run(command, cwd=cwd, env=environment, timeout=timeout)
+        env = environment if workers is None else dict(environment, XRAY_WORKERS=str(workers))
+        result = proc.run(command, cwd=cwd, env=env, timeout=timeout)
         (logs / f"{stage}.stdout").write_bytes(result.stdout)
         (logs / f"{stage}.stderr").write_bytes(result.stderr)
         commands.append({"stage": stage, "argv": [str(arg) for arg in command],
@@ -227,7 +235,8 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
         result = invoke(stage, [binary, "build", source, "-o", executable])
         if result.ok and executable.is_file():
             stage = "run"
-            result = invoke(stage, [executable])
+            program = [executable]
+            result = invoke(stage, program)
         elif result.ok:
             return {"id": case["id"], "group": "native", "status": "fail",
                     "reason": "successful build produced no executable", "commands": commands,
@@ -235,7 +244,15 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
     else:
         # Historical check labels remain part of the fixed denominator only.
         stage = "run"
-        result = invoke(stage, [binary, stage, source])
+        program = [binary, stage, source]
+        result = invoke(stage, program)
+    byte_receipt = None
+    if stage == "run" and spec.path in SINGLE_WORKER_BYTE_CASES:
+        ordered = invoke("single-worker", program, workers=1)
+        expected = rooted_file(root, case["stdout"]).read_bytes()
+        diagnostic = first_diagnostic(ordered.stderr, root, source, spec.path)
+        byte_status, byte_reason = classify(case, ordered, diagnostic, expected, stage)
+        byte_receipt = {"workers": 1, "stage": "single-worker", "status": byte_status, "reason": byte_reason}
     gap = case.get("gap", {})
     gap_stage = gap.get("stage")
     label = spec.path
@@ -262,6 +279,8 @@ def execute(case: dict, spec: Source, binary: Path, root: Path, work: Path,
             "status": status, "reason": reason, "executed": True, "exit_code": result.returncode,
             "first_diagnostic": diagnostic, "commands": commands,
             "seconds": round(time.monotonic() - started, 3), "log_directory": str(logs)}
+    if byte_receipt is not None:
+        row["byte_receipt"] = byte_receipt
     if suite is not None:
         row["suite"] = suite
     if case.get("crypto_suite") is not None and row["status"] == "pass" and stage == "run":
@@ -336,18 +355,27 @@ def main() -> int:
         print(f"{row['status'].upper()} {row['id']}: {row['reason']}", flush=True)
     for row in verify_pairs(cases, results):
         print(f"FAIL {row['id']}: {row['reason']}", flush=True)
+    byte_failures = 0
+    for case, row in zip(cases, results):
+        if case["path"] not in SINGLE_WORKER_BYTE_CASES:
+            continue
+        receipt = row.get("byte_receipt", {"status": "missing", "reason": "could not execute the original program"})
+        if receipt["status"] != "pass":
+            byte_failures += 1
+            print(f"FAIL {row['id']} single-worker bytes: {receipt['reason']}", flush=True)
     metrics = fixed_metrics(baseline, cases, results)
     line = summary(results) + (f" original {metrics['original_pass']}/60"
                               f" original-failed-demos-repaired {metrics['original_failed_demo_repaired']}/20")
     counts = {status: sum(row["status"] == status for row in results) for status in ("pass", "gap", "fail")}
     counts["not_run"] = sum(row.get("executed") is False for row in results)
-    report.write_text(json.dumps({"schema": 1, "gate": "fail" if counts["fail"] else "pass", "binary": str(binary),
+    failed = bool(counts["fail"] or byte_failures)
+    report.write_text(json.dumps({"schema": 1, "gate": "fail" if failed else "pass", "binary": str(binary),
         "identity": identity, "summary": line, "counts": counts, "metrics": metrics,
-        "cases": results}, indent=2) + "\n", encoding="utf-8")
+        "single_worker_byte_failures": byte_failures, "cases": results}, indent=2) + "\n", encoding="utf-8")
     print(line)
     print(f"smoke gate: pass={counts['pass']} gap={counts['gap']} fail={counts['fail']} "
           f"not_run={counts['not_run']}")
-    return int(counts["fail"] != 0)
+    return int(failed)
 
 
 if __name__ == "__main__":

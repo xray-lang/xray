@@ -52,6 +52,20 @@ class VerdictTests(unittest.TestCase):
                     self.assertEqual(row["log_directory"], str(logs))
                     self.assertTrue((logs / ("run.stdout" if mode == "run" else "build.stdout")).is_file())
 
+    def test_single_worker_byte_check_keeps_the_default_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "one.txt").write_bytes(b"1\n")
+            source = smoke.Source("demos/05-concurrency/channels.xr", "demos", "run")
+            with patch.dict(smoke.os.environ, {"XRAY_WORKERS": "8"}):
+                with patch.object(smoke.proc, "run", side_effect=[result(), result(stdout=b"2\n")]) as run:
+                    row = smoke.execute(self.case, source, root / "xray", root, root, root, 30)
+            self.assertEqual([call.kwargs["env"]["XRAY_WORKERS"] for call in run.call_args_list], ["8", "1"])
+            self.assertEqual(row["status"], "pass")
+            self.assertEqual(row["byte_receipt"]["status"], "fail")
+            self.assertEqual((root / "run.stdout").read_bytes(), b"1\n")
+            self.assertEqual((root / "single-worker.stdout").read_bytes(), b"2\n")
+
     def test_gap_success_requires_promotion_even_without_an_oracle(self):
         self.gap()
         self.assertEqual(self.verdict(result(stdout=b"new output\n")), "fail")
