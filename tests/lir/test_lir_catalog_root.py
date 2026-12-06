@@ -889,6 +889,10 @@ def run_json_nested_lexical_record_map(args, work):
     run_json_class_forwarder_case(args, work / "nested-lexical-record-map",
                                  fixtures / "record-map-nested-lexical-provider.xr", consumer,
                                  consumer.with_suffix(".out").read_bytes())
+    optional = fixtures / "record-map-optional-field-consumer.xr"
+    run_json_class_forwarder_case(args, work / "optional-lexical-record-map-field",
+                                 fixtures / "record-map-optional-field-provider.xr", optional,
+                                 optional.with_suffix(".out").read_bytes())
 
 
 def run_json_read_controls(args, work):

@@ -193,7 +193,7 @@ static bool source_json_parse_field(SourceContext *ctx, AstNode *node, const Sou
     }
 
     SourceValue decoded;
-    if (deferred && source_json_stage_child(ctx, decoder, field->payload)) {
+    if (deferred && (field->map_element || source_json_stage_child(ctx, decoder, field->payload))) {
         SourceGuard guard;
         return source_guard_open(ctx, is_null, true, &guard) &&
             source_json_parse_field_value(ctx, node, decoder, field, token, depth, &decoded, deferred) &&
@@ -237,8 +237,8 @@ static bool source_json_parse_defaulted_field(SourceContext *ctx, AstNode *node,
             .args={token.id,marker.id}}, &missing)) return false;
 
     SourceFunction *body = &ctx->bodies[ctx->function];
-    if (deferred && decoder->defer_structs && field->type == field->payload &&
-        xr_xir_type_is_struct(&ctx->types, field->payload)) {
+    if (deferred && field->type == field->payload && (field->map_element ||
+        (decoder->defer_structs && xr_xir_type_is_struct(&ctx->types, field->payload)))) {
         XrXirType guarded;
         SourceGuard guard;
         if (!source_nullable_type(ctx, field->type, &guarded) || !source_guard_open(ctx, missing, true, &guard) ||
@@ -247,7 +247,8 @@ static bool source_json_parse_defaulted_field(SourceContext *ctx, AstNode *node,
         (*deferred)->required_default = true;
         return true;
     }
-    if (deferred && field->type != field->payload && source_json_stage_child(ctx, decoder, field->payload)) {
+    if (deferred && field->type != field->payload &&
+        (field->map_element || source_json_stage_child(ctx, decoder, field->payload))) {
         /* The scanner preserves an omitted key for default selection. Normalize it
          * only for the nullable payload reader, which skips a JSON null. */
         if (!decoder->indexed) {
@@ -340,8 +341,7 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
         if (!source_request_poll(ctx, node) || !source_hir_nominal_field(ctx, node, shape, i, &field)) return false;
         XrXirType payload = field.type;
         if (xr_xir_type_is_nullable(&ctx->types, field.type)) payload = xr_xir_nullable_element(&ctx->types, field.type);
-        XrXirType map = input->record_map_fields && !defaults.fields[i] ?
-            xir_json_record_map_element(&ctx->types, field.type) : XR_XIR_UNIT;
+        XrXirType map = input->record_map_fields ? xir_json_record_map_element(&ctx->types, payload) : XR_XIR_UNIT;
         members[i] = (SourceJsonFieldDecoder){.type=field.type,.payload=payload,.map_element=map,
             .reader=UINT32_MAX,.index=i,.has_default=defaults.fields[i] != 0};
         if (decoder->nested_arrays && !class_plan && xr_xir_nested_i64_array_element(&ctx->types, payload)) {
@@ -411,7 +411,8 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
     return source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){type,0,fields,info.count}, value);
 }
 
-static bool source_json_has_record_map_field(SourceContext *ctx, AstNode *node, XrXirType type, bool *found) {
+static bool source_json_has_record_map_field(SourceContext *ctx, AstNode *node, XrXirType type,
+    bool staged_optionals, bool *found) {
     if (!xr_xir_type_is_struct(&ctx->types, type)) return true;
     XrHirNominalShape shape = {0};
     XrHirNominalInfo info = {0};
@@ -423,7 +424,10 @@ static bool source_json_has_record_map_field(SourceContext *ctx, AstNode *node, 
     for (uint32_t i = 0; i < info.count; ++i) {
         XrHirNominalField field;
         if (!source_request_poll(ctx, node) || !source_hir_nominal_field(ctx, node, shape, i, &field)) return false;
-        if (!defaults.fields[i] && xir_json_record_map_element(&ctx->types, field.type)) {
+        if (!staged_optionals && defaults.fields[i]) continue;
+        XrXirType map = staged_optionals ? xir_json_record_map_payload(&ctx->types, field.type) :
+            xir_json_record_map_element(&ctx->types, field.type);
+        if (map) {
             *found = true;
             return true;
         }
@@ -439,7 +443,7 @@ static bool source_json_read_record(SourceContext *ctx, AstNode *node, const Sou
         !source_array_element_type(ctx, XR_XIR_I64, &flags) || !source_native_array_declaration(ctx)) return false;
     const SourceName *reader = source_json_record_reader(ctx, node, strings, flags, call->values[1].type);
     bool nested_maps = false;
-    if (!reader || !source_json_has_record_map_field(ctx, node, call->result, &nested_maps)) return false;
+    if (!reader || !source_json_has_record_map_field(ctx, node, call->result, true, &nested_maps)) return false;
     stage_structs |= nested_maps;
     SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.scanner=reader->index,
         .unknown=call->values[1],.classes=classes,.defer_structs=stage_structs,

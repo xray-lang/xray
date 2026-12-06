@@ -153,6 +153,11 @@ static bool record_map_kind(XrtValueKind kind) {
         kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_MAP_STRING_RECORD;
 }
 
+static bool optional_record_map_field(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_NULLABLE &&
+        spec->nullable.element->view.kind == XRT_VALUE_MAP_STRING_RECORD;
+}
+
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
     if (xrt_value_kind_is_atomic(spec->kind) || xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
     if (spec->kind == XRT_VALUE_NULLABLE) {
@@ -215,7 +220,8 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||
         (named && (kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_STRING ||
             record_map_kind(kind) || record_checked_array(&plan->view) || class_only_field(&plan->view))) ||
-        (kind == XRT_VALUE_NULLABLE && (managed_nullable(plan, named) ||
+        (kind == XRT_VALUE_NULLABLE && ((named && optional_record_map_field(&plan->view)) ||
+            managed_nullable(plan, named) ||
             (scalar_optionals ? scalar_optional(plan) : optional_i64(&plan->view))));
 }
 /* The task timeout carrier pairs its owner-free error union with a flag.
@@ -389,7 +395,8 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
     const XrtValuePlanSpec *payload = &spec->element->view;
     for (size_t i = 0; i < payload->field_count; ++i)
         if (record_nested_array(&payload->fields[i].type->view) ||
-            payload->fields[i].type->view.kind == XRT_VALUE_MAP_STRING_RECORD) return false;
+            payload->fields[i].type->view.kind == XRT_VALUE_MAP_STRING_RECORD ||
+            optional_record_map_field(&payload->fields[i].type->view)) return false;
     if (!spec->class_parent) return true;
     const XrtValuePlanSpec *parent = &spec->class_parent->view;
     if (parent->kind != XRT_VALUE_CLASS || parent->class_storage || parent->element == spec->element) return false;
