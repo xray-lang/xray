@@ -1,11 +1,17 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Indexed matrix fields bind the completed array to its declared field path. */
 
+typedef struct JsonRestMatrixStage {
+    const XrXirInstruction *capture, *replay;
+    uint32_t offset;
+} JsonRestMatrixStage;
+
 typedef struct JsonRestMatrixProof {
     const XrXirModule *module;
     const XrXirConstruction *construction;
     const XrXirFunction *body;
     const uint32_t *document;
+    const JsonRestMatrixStage *stage;
     uint32_t owner, remaining, progress;
     XrCompileRequestControl *control;
 } JsonRestMatrixProof;
@@ -35,7 +41,7 @@ static XrXirStatus json_rest_matrix_field_token(JsonRestMatrixProof *proof, cons
         if (!ordinal || ordinal->op != XR_XIR_CONST_INT || ordinal->type != XR_XIR_I64 ||
             ordinal->immediate != field->ordinal) return XR_XIR_BAD_TYPE;
         uint32_t vector = selected->args[0];
-        if (!field->parent) return vector == proof->document[2] ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+        if (!field->parent && !proof->stage) return vector == proof->document[2] ? XR_XIR_OK : XR_XIR_BAD_TYPE;
         const XrXirInstruction *scanner = json_class_reader_value(body, vector, point);
         if (!scanner || scanner->type != body->instructions[1].type || !json_rest_reader_call(proof->module,
                 body, scanner, proof->owner, "jsonParseRestNestedTokens", 6)) return XR_XIR_BAD_TYPE;
@@ -51,11 +57,29 @@ static XrXirStatus json_rest_matrix_field_token(JsonRestMatrixProof *proof, cons
         status = json_array_reader_fields(proof->module, proof->construction, body, scanner, 3,
             field->record, proof->control);
         if (status != XR_XIR_OK) return status;
+        if (!field->parent) return inputs[2] == proof->stage->offset ? XR_XIR_OK : XR_XIR_BAD_TYPE;
         token = inputs[2];
         before = vector - body->parameter_count;
         field = field->parent;
     }
     return XR_XIR_BAD_TYPE;
+}
+
+/* Both matrix and Map preparation use an empty array and an exact cursor. */
+static bool json_rest_array_stage(const XrXirTypes *types, const XrXirFunction *body, const XrXirInstruction *scan,
+    XrXirType type, JsonRecordArrayLoop *loop) {
+    uint32_t first = (uint32_t)(scan - body->instructions);
+    uint32_t block = json_class_reader_block(body, first);
+    if (block >= body->block_count) return false;
+    const XrXirInstruction *end = json_class_reader_end(body, block);
+    if (!end || end - scan != 7) return false;
+    const XrXirInstruction *seed = scan + 1;
+    return seed->type == type && json_array_reader_place(types, body, seed) &&
+        seed[3].op == XR_XIR_CONST_INT && seed[3].type == XR_XIR_I64 && !seed[3].immediate &&
+        seed[4].op == XR_XIR_ARRAY_LEN && seed[4].type == XR_XIR_I64 && seed[4].args[0] == json_array_reader_id(body, scan) &&
+        json_array_reader_cell(types, body, seed + 5, seed + 3) && end->op == XR_XIR_JUMP && end->targets[0] == block + 1 &&
+        json_array_reader_loop(body, block + 1, json_array_reader_id(body, seed + 5), json_array_reader_id(body, seed + 4), loop) &&
+        loop->row < loop->step;
 }
 
 /* The cursor, store and appended value are the ones used by the returned
@@ -88,21 +112,9 @@ static XrXirStatus json_rest_matrix_rows(JsonRestMatrixProof *proof, const XrXir
         return XR_XIR_OK;
     }
 
-    uint32_t first = (uint32_t)(scan - body->instructions);
-    uint32_t block = json_class_reader_block(body, first);
-    if (block >= body->block_count) return XR_XIR_BAD_TYPE;
-    const XrXirInstruction *end = json_class_reader_end(body, block);
-    if (!end || end - scan != 7) return XR_XIR_BAD_TYPE;
-    const XrXirInstruction *seed = scan + 1;
-    if (seed->type != matrix || !json_array_reader_place(types, body, seed) ||
-        seed[3].op != XR_XIR_CONST_INT || seed[3].type != XR_XIR_I64 || seed[3].immediate ||
-        seed[4].op != XR_XIR_ARRAY_LEN || seed[4].type != XR_XIR_I64 || seed[4].args[0] != json_array_reader_id(body, scan) ||
-        !json_array_reader_cell(types, body, seed + 5, seed + 3) || end->op != XR_XIR_JUMP ||
-        end->targets[0] != block + 1) return XR_XIR_BAD_TYPE;
     JsonRecordArrayLoop loop;
-    if (!json_array_reader_loop(body, block + 1, json_array_reader_id(body, seed + 5),
-            json_array_reader_id(body, seed + 4), &loop) || loop.row >= loop.step)
-        return XR_XIR_BAD_TYPE;
+    if (!json_rest_array_stage(types, body, scan, matrix, &loop)) return XR_XIR_BAD_TYPE;
+    const XrXirInstruction *seed = scan + 1;
     const XrXirBlock *row = &body->blocks[loop.row];
     if (row->count < 2 || row->first > body->instruction_count || row->count > body->instruction_count - row->first)
         return XR_XIR_BAD_TYPE;
@@ -113,7 +125,7 @@ static XrXirStatus json_rest_matrix_rows(JsonRestMatrixProof *proof, const XrXir
     const XrXirInstruction *item;
     status = json_rest_matrix_rows(proof, selected + 1, json_array_reader_id(body, selected), element, depth - 1, &item);
     if (status != XR_XIR_OK) return status;
-    end = json_class_reader_end(body, loop.step - 1);
+    const XrXirInstruction *end = json_class_reader_end(body, loop.step - 1);
     if (!end || end - item != 2 || end[-1].op != XR_XIR_ARRAY_PUSH ||
         end[-1].args[0] != json_array_reader_id(body, seed + 2) ||
         end[-1].args[1] != json_array_reader_id(body, item) || end->op != XR_XIR_JUMP || end->targets[0] != loop.step)
@@ -153,6 +165,11 @@ static const XrXirInstruction *json_rest_matrix_supplied(const XrXirFunction *bo
     return NULL;
 }
 
+static XrXirStatus json_rest_matrix_fields(JsonRestMatrixProof *, const XrXirInstruction *,
+    const JsonRestMatrixField *, const uint32_t *, unsigned);
+
+#include "xxir_json_rest_staged_map_verify.inc.c"
+
 static XrXirStatus json_rest_matrix_fields(JsonRestMatrixProof *proof, const XrXirInstruction *record,
     const JsonRestMatrixField *parent, const uint32_t *parameters, unsigned depth) {
     XrXirStatus status = json_rest_matrix_step(proof);
@@ -178,16 +195,32 @@ static XrXirStatus json_rest_matrix_fields(JsonRestMatrixProof *proof, const XrX
         XrXirType type = xr_xir_nullable_element(types, value->type);
         if (!type) type = value->type;
         bool matrix = xir_json_scalar_tree_leaf(types, type) != XR_XIR_UNIT;
-        if (!matrix && !xr_xir_type_is_struct(types, type)) continue;
+        XrXirType map = xir_json_record_map_element(types, type);
+        if (map) {
+            bool needs_stage = false;
+            status = json_rest_staged_has_matrix(proof, map, depth - 1, &needs_stage);
+            if (status != XR_XIR_OK) return status;
+            if (!needs_stage) continue;
+        }
+        if (!matrix && !map && !xr_xir_type_is_struct(types, type)) continue;
         value = json_rest_matrix_supplied(body, value, row->field_initializers[ordinal]);
-        if (!value || value->type != type) return XR_XIR_BAD_TYPE;
+        if (!value || (!matrix && value->type != type)) return XR_XIR_BAD_TYPE;
         JsonRestMatrixField field = {parent, record->type, ordinal};
+        if (map) {
+            status = json_rest_indexed_map_fields(proof, value, map, &field, depth - 1);
+            if (status != XR_XIR_OK) return status;
+            continue;
+        }
         if (!matrix) {
             status = json_rest_matrix_fields(proof, value, &field, NULL, depth - 1);
             if (status != XR_XIR_OK) return status;
             continue;
         }
-        if (value->op != XR_XIR_CELL_READ) return XR_XIR_BAD_TYPE;
+        if (proof->stage) {
+            value = json_rest_staged_matrix_capture(proof, value);
+            if (!value) return XR_XIR_BAD_TYPE;
+        }
+        if (value->op != XR_XIR_CELL_READ || value->type != type) return XR_XIR_BAD_TYPE;
         const XrXirInstruction *store = json_class_reader_value(body, value->args[0], (uint32_t)(value - body->instructions));
         if (!store || store - body->instructions < 2) return XR_XIR_BAD_TYPE;
         const XrXirInstruction *scan = store - 2, *output;

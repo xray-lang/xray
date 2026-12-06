@@ -1444,6 +1444,11 @@ def run_json_indexed_record_map_field(args, work):
     run_json_public_panic(args, work / "late-bool-member", "indexed_bool_map_field_late_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
 
+    matrix = fixtures / "public_indexed_record_map_matrix.xr"
+    run_json_class_forwarder_case(args, work / "record-map-matrix",
+                                 fixtures / "indexed_record_map_matrix_reader.xr", matrix,
+                                 matrix.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+
 
 def run_json_indexed_scalar_matrix_field(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"

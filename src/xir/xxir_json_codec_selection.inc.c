@@ -1343,6 +1343,23 @@ static bool json_rest_reader_field_ordinal(const XrXirTypes *types, const XrXirF
         (uint64_t)ordinal->immediate < keys->args[1];
 }
 
+/* An indexed Map row reads its token from the selected (key, offset) pair. */
+static const XrXirInstruction *json_rest_reader_map_entry(const XrXirModule *module, const XrXirFunction *body,
+    uint32_t owner, const XrXirInstruction *offset) {
+    if (offset->op != XR_XIR_TUPLE_FIELD || offset->type != XR_XIR_I64 || offset->immediate != 1) return NULL;
+    uint32_t point = (uint32_t)(offset - body->instructions);
+    const XrXirInstruction *entry = json_class_reader_value(body, offset->args[0], point);
+    if (!entry || entry->op != XR_XIR_ARRAY_GET) return NULL;
+    const XrXirTypeNode *pair = xr_xir_tuple_signature(module->types, entry->type);
+    if (!pair || pair->parameter_count != 2 || !pair->parameters || pair->parameters[0].type != XR_XIR_STRING ||
+        pair->parameters[1].type != XR_XIR_I64 || pair->parameters[0].mode || pair->parameters[1].mode ||
+        pair->parameters[0].escaping || pair->parameters[1].escaping) return NULL;
+    const XrXirInstruction *entries = json_class_reader_value(body, entry->args[0], (uint32_t)(entry - body->instructions));
+    return entries && xr_xir_array_element(module->types, entries->type) == entry->type &&
+        json_rest_reader_call(module, body, entries, owner, "jsonParseRestRecordMapEntries", 3) &&
+        json_rest_reader_array_cursor(module->types, body, entry, entry->args[0]) ? entries : NULL;
+}
+
 /* Trace selected tokens back to the original document and index. Array readers
  * may select child entries. Nested record selection retains its original policy. */
 static XrXirStatus json_rest_reader_token(const XrXirModule *module, const XrXirFunction *body,
@@ -1355,8 +1372,17 @@ static XrXirStatus json_rest_reader_token(const XrXirModule *module, const XrXir
         if (!*budget) return XR_XIR_BUDGET;
         --*budget;
         const XrXirInstruction *selected = json_class_reader_value(body, token, before);
-        if (!selected || selected->op != XR_XIR_ARRAY_GET || selected->type != XR_XIR_I64)
-            return XR_XIR_BAD_TYPE;
+        if (!selected || selected->type != XR_XIR_I64) return XR_XIR_BAD_TYPE;
+        if (array && selected->op == XR_XIR_TUPLE_FIELD) {
+            const XrXirInstruction *map = json_rest_reader_map_entry(module, body, owner, selected);
+            if (!map) return XR_XIR_BAD_TYPE;
+            const uint32_t *arguments = body->operands + map->args[0];
+            if (arguments[0] != document[0] || arguments[1] != document[1]) return XR_XIR_BAD_TYPE;
+            token = arguments[2];
+            before = (uint32_t)(map - body->instructions);
+            continue;
+        }
+        if (selected->op != XR_XIR_ARRAY_GET) return XR_XIR_BAD_TYPE;
         uint32_t vector = selected->args[0];
         if (vector < document[2] || vector >= token) return XR_XIR_BAD_TYPE;
         const XrXirInstruction *nested = json_class_reader_value(body, vector, token - body->parameter_count);
@@ -1450,7 +1476,8 @@ static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, c
         status = json_rest_reader_token(module, body, arguments, owner, array, input[2], i, &budget, control);
         if (status != XR_XIR_OK) return status;
     }
-    JsonRestMatrixProof output_proof = {module,construction,body,arguments,owner,budget,0,control};
+    JsonRestMatrixProof output_proof = {.module=module,.construction=construction,.body=body,.document=arguments,
+        .owner=owner,.remaining=budget,.control=control};
     if (!derived) return json_rest_matrix_fields(&output_proof, value, NULL, NULL, 128);
     if (value->op != XR_XIR_CALL || !json_class_reader_constructor(module, value) || value_id + 1 != result + body->parameter_count)
         return XR_XIR_BAD_TYPE;

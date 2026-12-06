@@ -1,0 +1,18 @@
+import {Report, read} from "./generic-forward"
+
+fn verify() {
+    const result = read<Report>("{\"rows\":{\"north\":{\"first\":[[true]],\"second\":[[false]],\"optional\":[[false]]},\"south\":{\"first\":[[false]],\"second\":[[true]],\"fallback\":[[false]]}},\"limit\":7,\"trace\":0}")
+    const north = result.value.rows["north"]
+    const south = result.value.rows["south"]
+    print(north.first[0][0])
+    print(north.second[0][0])
+    print(north.optional![0][0])
+    print(north.fallback[0][0])
+    print(south.first[0][0])
+    print(south.second[0][0])
+    print(south.optional == null)
+    print(south.fallback[0][0])
+    print(result.value.limit)
+    print(result.rest.keys()[0])
+}
+verify()
