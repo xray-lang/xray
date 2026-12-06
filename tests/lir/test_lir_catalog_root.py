@@ -1370,6 +1370,12 @@ def run_json_class_array_decode(args, work):
     require(set(root.rglob("*.xr")) == {consumer}, root)
 
 
+def run_json_class_array_path(args, work):
+    fixture = "public_class_array_path"
+    run_public_json_document(args, work / "warm-class-array-path", fixture)
+    run_cold_json_require_path(args, work, ((fixture, "cold-class-array-path"),))
+
+
 def run_json_nullable_scalar_array_parse(args, work):
     fixture = "public_nullable_scalar_array_parse"
     run_public_json_document(args, work / "warm-nullable-scalar-array-parse", fixture)
@@ -2038,6 +2044,7 @@ def main():
         "json_nullable_scalar_array_parse": run_json_nullable_scalar_array_parse,
         "json_class_array_parse": run_json_class_array_parse,
         "json_class_array_decode": run_json_class_array_decode,
+        "json_class_array_path": run_json_class_array_path,
         "json_generic_nullable_materialized": run_json_generic_nullable_materialized_controls,
         "json_generic_optional_record_materialized": run_json_generic_optional_record_materialized,
         "json_generic_imported_record_materialized": run_json_generic_imported_record_materialized,

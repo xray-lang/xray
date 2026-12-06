@@ -232,11 +232,12 @@ static bool source_json_typed_array_element(XrXirType element) {
     return element == XR_XIR_BOOL || element == XR_XIR_I64 || element == XR_XIR_F64 || element == XR_XIR_STRING;
 }
 
-static bool source_json_schema_decoding(const XrXirTypes *types, XrXirType type) {
+static bool source_json_schema_decoding(const XrXirTypes *types, XrXirType type, bool class_arrays) {
     XrXirType element = xr_xir_array_element(types, type);
     return xr_xir_type_is_struct(types, type) || xr_xir_type_is_class(types, type) || xr_xir_type_is_nullable(types, type) ||
         xr_xir_json_scalar_map_element(types, type) || xir_json_record_map_element(types, type) ||
         source_json_typed_array_element(element) || xr_xir_type_is_struct(types, element) ||
+        (class_arrays && xr_xir_type_is_class(types, element)) ||
         xr_xir_nested_i64_array_element(types, type);
 }
 

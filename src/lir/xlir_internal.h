@@ -519,8 +519,14 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
         wrapper = element;
         element = payload.element;
     }
-    if (element == XR_LIR_ARRAY)
-        return xr_lir_invoke_array_owner_element(m, xr_lir_nullable_array_element(m, wrapper));
+    if (element == XR_LIR_ARRAY) {
+        XrLirType row = xr_lir_nullable_array_element(m, wrapper);
+        /* An existing inline class backing can cross a synchronous edge
+         * in this activation under its exact element plan. */
+        return xr_lir_invoke_array_owner_element(m, row) ||
+            (wrapper == type && xr_lir_inline_array_ordinal(m, row) && xr_lir_class_payload(m, row, NULL) &&
+                !xr_lir_class_storage(m, row));
+    }
     return element == XR_LIR_STRING || xr_lir_map_value_type(m, element) ||
         xr_lir_json_scalar_type(m, element) ||
         xr_lir_invoke_nominal_payload_type(m, element);

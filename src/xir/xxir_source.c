@@ -1876,7 +1876,7 @@ static bool source_json_projection_call(SourceContext *ctx, AstNode *node,
         source_json_project_optional(ctx, input, arm, member, value);
 }
 
-static bool source_json_schema_decoding(const XrXirTypes *, XrXirType);
+static bool source_json_schema_decoding(const XrXirTypes *, XrXirType, bool);
 static bool source_json_decode_checked(SourceContext *, AstNode *, XrXirType, SourceValue,
     const SourceValue *, bool, SourceValue *);
 static bool source_json_require_checked(SourceContext *, AstNode *, XrXirType, XrXirType,
@@ -1928,8 +1928,7 @@ static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
         target = xr_xir_nullable_element(&ctx->types, result_context.type);
     }
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
-    const bool schema = source_json_schema_decoding(&ctx->types, target) ||
-        (!from_object && xr_xir_type_is_class(&ctx->types, xr_xir_array_element(&ctx->types, target)));
+    const bool schema = source_json_schema_decoding(&ctx->types, target, !from_object);
     const bool float_matrix = !from_object && xir_json_float_matrix(&ctx->types, target);
     bool deferred = false;
     if (!source_json_deferred_decode(ctx, node, target, from_object ?
@@ -2019,7 +2018,7 @@ static bool source_json_get_call(SourceContext *ctx, AstNode *node,
         target = xr_xir_nullable_element(&ctx->types, context.type);
     }
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
-    const bool schema = source_json_schema_decoding(&ctx->types, target);
+    const bool schema = source_json_schema_decoding(&ctx->types, target, true);
     bool deferred;
     if (!source_json_deferred_decode(ctx, node, target,
             "JSON.get requires a JSON.Decodable type parameter", &deferred)) return false;
@@ -2093,7 +2092,7 @@ static bool source_json_require_call(SourceContext *ctx, AstNode *node,
     bool deferred;
     if (!source_json_deferred_decode(ctx, node, target,
             "JSON.require requires a JSON.Decodable type parameter", &deferred)) return false;
-    const bool project = deferred || (!array_reader && source_json_schema_decoding(&ctx->types, target));
+    const bool project = deferred || (!array_reader && source_json_schema_decoding(&ctx->types, target, true));
     const char *name = array_reader ? array_reader :
         (target == XR_XIR_JSON_VALUE || project) ? "jsonRequirePathValue" :
         arm < XR_XIR_JSON_ARM_COUNT ? readers[arm] : NULL;
