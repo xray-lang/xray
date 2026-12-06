@@ -109,7 +109,8 @@ XR_FUNC bool xr_lir_internal_type_valid(const XrLirModule *m, XrLirType type, bo
         type != XR_LIR_VIEW_FRAME && type != XR_LIR_VIEW_CELL && type != XR_LIR_SLICE_I64 &&
         type != XR_LIR_JSON_CONTAINER;
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
-    return data && !data->class_payload_only;
+    return data && !data->class_payload_only &&
+        (data->shape.kind != XR_LIR_TYPE_CALLABLE || !data->callable.throws);
 }
 XR_FUNC bool xr_lir_internal_terminal(XrLirOp op) {
     return op == XR_LIR_BR || op == XR_LIR_CONDBR || op == XR_LIR_RET ||

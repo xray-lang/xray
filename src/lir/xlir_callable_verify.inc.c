@@ -9,6 +9,7 @@
 static bool lir_callable_result_matches(const XrLirCallableType *a, const XrLirCallableType *b) {
     if (a->parameter_count != b->parameter_count || a->result != b->result ||
         a->result_element != b->result_element || a->throws != b->throws ||
+        a->error_type != b->error_type ||
         (a->flags & XR_LIR_CALLABLE_C_ABI) != (b->flags & XR_LIR_CALLABLE_C_ABI) ||
         ((a->flags & XR_LIR_CALLABLE_NO_SUSPEND) && !(b->flags & XR_LIR_CALLABLE_NO_SUSPEND)))
         return false;

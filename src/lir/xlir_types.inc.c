@@ -943,7 +943,8 @@ XR_FUNC XrLirStatus xr_lir_callable_type(XrLirModule *m, const XrLirCallableType
     XrLirType *output) {
     if (!signature || signature->parameter_count > 65536 || (signature->parameter_count && !signature->parameters))
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
-    if (signature->throws || signature->result == XR_LIR_MAP_STRING_STRING) return lir_fail(m, XR_LIR_UNSUPPORTED);
+    if ((signature->throws && !signature->error_type) || signature->result == XR_LIR_MAP_STRING_STRING)
+        return lir_fail(m, XR_LIR_UNSUPPORTED);
     for (uint32_t p = 0; p < signature->parameter_count; ++p)
         if (signature->parameters[p].type == XR_LIR_MAP_STRING_STRING) return lir_fail(m, XR_LIR_UNSUPPORTED);
     return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_CALLABLE,
