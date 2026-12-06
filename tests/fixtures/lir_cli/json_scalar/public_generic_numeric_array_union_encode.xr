@@ -15,7 +15,7 @@ fn runCases() {
     const empty: Array<f64> = []
     verify(empty)
 
-    const rejected: Array<f64> = [0.0, 1.0 / 0.0]
+    const rejected: Array<f64> = [0.0, f64.tryParse("1e400")!]
     const invalid: i64 | Array<f64> = rejected
     try {
         print(try forward(invalid))

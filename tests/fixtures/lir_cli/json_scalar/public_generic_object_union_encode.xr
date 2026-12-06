@@ -8,7 +8,7 @@ fn verify(value: string | JSON.Object) {
 fn runCases() {
     verify("雪")
     verify(try! JSON.parseObject("{\"first\":[-0.0,true,null],\"last\":{}}"))
-    const object: JSON.Object = {"finite": JSON.value(1.0), "invalid": JSON.value(1.0 / 0.0)}
+    const object: JSON.Object = {"finite": JSON.value(1.0), "invalid": JSON.value(f64.tryParse("1e400")!)}
     const input: string | JSON.Object = object
     try {
         print(try forward(input))
