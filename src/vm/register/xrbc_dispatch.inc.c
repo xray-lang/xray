@@ -853,6 +853,8 @@ XR_RBC_CASE(CALLN) {
         XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_runtime_live_bytes((uint32_t)id); break;
     case XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS:
         XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_runtime_live_objects((uint32_t)id); break;
+    case XR_RBC_NATIVE_RUNTIME_SHARED_BYTES:
+        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_runtime_shared_bytes((uint32_t)id); break;
     case XR_RBC_NATIVE_UTC_OFFSET_AT:
         XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_clock_utc_offset_at(xr_rbc_signed(XR_RBC_REG(XR_RBC_A() + 1)), (uint32_t)id); break;
 #define XR_MATH_RBC_INVOKE_1(name, base) \

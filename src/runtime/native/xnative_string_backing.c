@@ -30,8 +30,8 @@ static XrtManagedStatus string_finish(XrtManagedFrame *frame, size_t slot) {
         XR_CHECK(xrt_managed_slot_abort(frame, slot) == XRT_MANAGED_OK, "factory aborts only its prepared token");
     return status;
 }
-XR_FUNCDEF XrtManagedStatus xrt_string_backing_create(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, const char *bytes, size_t length, size_t reserve) {
+static XrtManagedStatus string_backing_create(XrtManagedFrame *frame, size_t slot,
+    const XrtBackingTypes *types, const char *bytes, size_t length, size_t reserve, bool literal) {
     if (!types || !types->string || (length && !bytes)) return XRT_MANAGED_ARGUMENT;
     size_t extent = 0;
     XrtManagedStatus status = string_extent(length, reserve, &extent);
@@ -46,7 +46,16 @@ XR_FUNCDEF XrtManagedStatus xrt_string_backing_create(XrtManagedFrame *frame, si
     string->bytes[length] = 0;
     string->length = length;
     string->runes = scan.rune_count;
+    if (literal) xrt_managed_mark_literal_pending((XrtManagedHeader *)string);
     return string_finish(frame, slot);
+}
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_create(XrtManagedFrame *frame, size_t slot,
+    const XrtBackingTypes *types, const char *bytes, size_t length, size_t reserve) {
+    return string_backing_create(frame, slot, types, bytes, length, reserve, false);
+}
+XR_FUNCDEF XrtManagedStatus xrt_string_backing_create_literal(XrtManagedFrame *frame, size_t slot,
+    const XrtBackingTypes *types, const char *bytes, size_t length) {
+    return string_backing_create(frame, slot, types, bytes, length, 0, true);
 }
 XR_FUNCDEF XrtManagedStatus xrt_string_backing_lossy_create(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types, const uint8_t *bytes, size_t length) {

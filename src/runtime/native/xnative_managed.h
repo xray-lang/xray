@@ -48,6 +48,8 @@ typedef struct XrtManagedLiveValues { size_t bytes, objects; } XrtManagedLiveVal
 /* An optional monitored parent lends the domain without lending its budget. */
 XR_FUNC XrtManagedStatus xrt_billing_track_live_values(XrtBillingOwner *, const XrtBillingOwner *parent);
 XR_FUNC bool xrt_billing_tracks_live_values(const XrtBillingOwner *);
+/* Classify the String registry's actual pending literal before commit. */
+XR_FUNC void xrt_managed_mark_literal_pending(XrtManagedHeader *);
 XR_FUNC bool xrt_billing_live_values(const XrtBillingOwner *, XrtManagedLiveValues *);
 
 /* Billing credit: held bytes taken ahead of the blocks that use them. A

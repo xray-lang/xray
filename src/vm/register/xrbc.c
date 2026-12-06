@@ -1112,6 +1112,7 @@ static XrRbcStatus xr_rbc_prepare_state(XrRbcExecution *execution, bool inject,
 
 typedef struct RbcPrepareRequest {
     const XrtValueRoot *monitoring_parent;
+    const XrtBillingOwner *session_monitoring_billing;
     const XrRbcModule *module;
     uint32_t entry;
     const uint64_t *arguments;
@@ -1234,14 +1235,12 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     XrtManagedStatus monitor = XRT_MANAGED_OK;
     if (request->monitoring_parent) {
         monitor = xrt_native_values_prepare_child(&execution->values, request->monitoring_parent);
-    } else {
-        for (size_t n = 0; n < module->native_count; ++n) {
-            if (!xr_rbc_native_tracks_values(module->natives[n])) continue;
-            execution->values.track_live_values = true;
-            XrtBillingOwner *billing = NULL;
-            monitor = xrt_native_values_prepare(&execution->values, &billing);
-            break;
-        }
+    } else if (request->session_monitoring_billing) {
+        monitor = xrt_native_values_prepare_in_domain(&execution->values, request->session_monitoring_billing);
+    } else if (xr_rbc_module_tracks_live_values(module)) {
+        execution->values.track_live_values = true;
+        XrtBillingOwner *billing = NULL;
+        monitor = xrt_native_values_prepare(&execution->values, &billing);
     }
     if (monitor != XRT_MANAGED_OK) {
         xr_rbc_execution_free(&execution);
@@ -1383,10 +1382,11 @@ XR_FUNC XrRbcStatus xr_rbc_module_prepare_admitted(const XrRbcModule *module, ui
 }
 
 XR_FUNC XrRbcStatus xr_rbc_module_prepare_test_action(const XrRbcModule *module, uint32_t entry,
-    XrtLocationOwner *locations, XrtModuleLayout *layout, XrtModuleState *state, XrRbcExecution **output) {
-    if (!module || !!module->state_spec != !!state) return XR_RBC_INVALID;
+    XrtLocationOwner *locations, XrtModuleLayout *layout, XrtModuleState *state,
+    const XrtBillingOwner *monitoring_billing, XrRbcExecution **output) {
+    if (!module || !!module->state_spec != !!state || (monitoring_billing && !state)) return XR_RBC_INVALID;
     RbcPrepareRequest request={.module=module,.entry=entry,.locations=locations,
-        .shared_layout=layout,.shared_state=state};
+        .shared_layout=layout,.shared_state=state,.session_monitoring_billing=monitoring_billing};
     return rbc_prepare(&request,output);
 }
 

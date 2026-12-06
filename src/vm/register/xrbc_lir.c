@@ -115,6 +115,7 @@ static XrRbcNativeKind rbc_lir_scalar_host_native(XrLirExternKind kind) {
     case XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT: return XR_RBC_NATIVE_RUNTIME_FINALIZER_COUNT;
     case XR_LIR_EXTERN_RUNTIME_LIVE_BYTES: return XR_RBC_NATIVE_RUNTIME_LIVE_BYTES;
     case XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS: return XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS;
+    case XR_LIR_EXTERN_RUNTIME_SHARED_BYTES: return XR_RBC_NATIVE_RUNTIME_SHARED_BYTES;
     default: return XR_RBC_NATIVE_COUNT;
     }
 }
@@ -3149,7 +3150,8 @@ XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile_with_metadata_close(const
         const XrRbcModule *module = &session->program->module;
         XrRbcCodeLease code = module->code_lease;
         XrtManagedStatus created = xrt_test_session_create(module->state_spec,
-            (XrtManagedLease){code.owner, code.retain, code.release}, &session->owner);
+            (XrtManagedLease){code.owner, code.retain, code.release},
+            xr_rbc_module_tracks_live_values(module), &session->owner);
         if (created != XRT_MANAGED_OK)
             status = rbc_lir_error(d, created == XRT_MANAGED_OOM ? XR_RBC_COMPILE_OUT_OF_MEMORY : XR_RBC_COMPILE_INVALID,
                 "cannot create test session State", (XrLirSource){0});
@@ -3191,7 +3193,7 @@ static XrtExecutionStatus rbc_test_step(void *context, XrtModuleLayout *layout, 
     }
     uint32_t entry = initialize ? 0 : session->entries[action->action];
     action->status = xr_rbc_module_prepare_test_action(&program->module, entry,
-        program->locations, layout, state, &session->pending);
+        program->locations, layout, state, xrt_test_session_monitoring_billing(session->owner), &session->pending);
     if (action->status != XR_RBC_OK) return XRT_EXECUTION_FAILURE;
     if (!initialize) action->stage = XR_RBC_TEST_ACTION_INVOKE;
     XrRbcOutcome *outcome = xr_rbc_execution_run_test_action(session->pending,

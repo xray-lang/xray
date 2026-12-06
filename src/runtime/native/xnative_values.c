@@ -176,13 +176,20 @@ XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *owner, XrtBilli
     return native_values_prepare(owner, output, NULL);
 }
 
+XR_FUNCDEF XrtManagedStatus xrt_native_values_prepare_in_domain(XrtValueRoot *owner,
+    const XrtBillingOwner *domain_owner) {
+    if (!xrt_value_root_empty(owner) || !xrt_billing_tracks_live_values(domain_owner))
+        return XRT_MANAGED_ARGUMENT;
+    XrtBillingOwner *billing = NULL;
+    return native_values_prepare(owner, &billing, domain_owner);
+}
+
 XR_FUNC XrtManagedStatus xrt_native_values_prepare_child(XrtValueRoot *child, const XrtValueRoot *parent) {
     if (!xrt_value_root_empty(child) || !native_values_accepts_work(parent) || child == parent)
         return XRT_MANAGED_ARGUMENT;
     const XrtBillingOwner *monitoring_parent = parent->managed ? parent->managed->billing : NULL;
     if (!xrt_billing_tracks_live_values(monitoring_parent)) return XRT_MANAGED_OK;
-    XrtBillingOwner *billing = NULL;
-    return native_values_prepare(child, &billing, monitoring_parent);
+    return xrt_native_values_prepare_in_domain(child, monitoring_parent);
 }
 
 XRAY_API int64_t xrt_runtime_finalizer_count(uint32_t source_id) {
@@ -213,6 +220,13 @@ XRAY_API int64_t xrt_runtime_live_objects(uint32_t source_id) {
     size_t objects = runtime_live_values(source_id).objects;
     XR_CHECK((uint64_t)objects <= INT64_MAX, "live objects fit the language counter");
     return (int64_t)objects;
+}
+
+XRAY_API int64_t xrt_runtime_shared_bytes(uint32_t source_id) {
+    (void)xrt_value_root_current(source_id);
+    uint64_t bytes = xrt_runtime_shared_sync_bytes();
+    XR_CHECK(bytes <= INT64_MAX, "live synchronization storage fits the language counter");
+    return (int64_t)bytes;
 }
 
 XR_FUNC XrtManagedStatus xrt_native_values_stat_prepare(XrtValueRoot *owner, XrtBillingOwner **billing,
@@ -1590,7 +1604,7 @@ static XrtManagedStatus native_literal_make(XrtValueRoot *owner, const void *key
         XrtManagedRoot *root = *native_frame_root_slot(owner);
         XrtManagedFrame *factory = NULL;
         status = xrt_managed_frame_enter(root, 1, &factory);
-        if (status == XRT_MANAGED_OK) status = xrt_string_backing_create(factory, 0, types, bytes, length, 0);
+        if (status == XRT_MANAGED_OK) status = xrt_string_backing_create_literal(factory, 0, types, bytes, length);
         if (status == XRT_MANAGED_OK) status = xrt_managed_slot_take(factory, 0, &string);
         if (factory) {
             XrtManagedStatus left = xrt_managed_frame_leave(root, factory);

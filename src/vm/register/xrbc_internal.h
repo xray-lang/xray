@@ -44,6 +44,12 @@ typedef struct XrRbcNativeShape {
 static inline bool xr_rbc_native_tracks_values(XrRbcNativeKind kind) {
     return kind == XR_RBC_NATIVE_RUNTIME_LIVE_BYTES || kind == XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS;
 }
+static inline bool xr_rbc_module_tracks_live_values(const XrRbcModule *module) {
+    for (size_t n = 0; n < module->native_count; ++n) {
+        if (xr_rbc_native_tracks_values(module->natives[n])) return true;
+    }
+    return false;
+}
 static inline XrRbcNativeShape xr_rbc_native_shape(XrRbcNativeKind kind) {
     static const XrRbcNativeShape shapes[XR_RBC_NATIVE_COUNT] = {
         [XR_RBC_NATIVE_PRINT_I64] = {.window_inputs = 2},
@@ -55,6 +61,7 @@ static inline XrRbcNativeShape xr_rbc_native_shape(XrRbcNativeKind kind) {
         [XR_RBC_NATIVE_RUNTIME_FINALIZER_COUNT] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_RUNTIME_LIVE_BYTES] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS] = {.window_inputs = 1, .writes_result = true},
+        [XR_RBC_NATIVE_RUNTIME_SHARED_BYTES] = {.window_inputs = 1, .writes_result = true},
 #define XR_MATH_RBC_SHAPE(tag, name, arity) \
         [XR_RBC_NATIVE_MATH_##tag] = {.window_inputs = (arity) + 1, .writes_result = true, .requires_typed_window = true},
         XR_MATH_HOST_OPERATIONS(XR_MATH_RBC_SHAPE)
@@ -212,7 +219,7 @@ XR_FUNC XrRbcStatus xr_rbc_module_prepare_admitted(const XrRbcModule *, uint32_t
     const uint64_t *arguments, size_t argument_count, XrtLocationOwner *, XrRbcExecution **);
 /* Only the synchronous test-session owner supplies this matching State pair. */
 XR_FUNC XrRbcStatus xr_rbc_module_prepare_test_action(const XrRbcModule *, uint32_t entry,
-    XrtLocationOwner *, XrtModuleLayout *, XrtModuleState *, XrRbcExecution **);
+    XrtLocationOwner *, XrtModuleLayout *, XrtModuleState *, const XrtBillingOwner *, XrRbcExecution **);
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_test_action(XrRbcExecution *, const XrtTestRetirementHook *,
     XrtMetadataCloser, const XrtHostExecutionControl *);
 XR_FUNC bool xr_rbc_execution_root_retired(const XrRbcExecution *);

@@ -187,6 +187,8 @@ XRAY_API int64_t xrt_os_cpu_count(uint32_t source_id);
 XRAY_API int64_t xrt_runtime_finalizer_count(uint32_t source_id);
 XRAY_API int64_t xrt_runtime_live_bytes(uint32_t source_id);
 XRAY_API int64_t xrt_runtime_live_objects(uint32_t source_id);
+/* Read process-wide live backing bytes owned by shared synchronization objects. */
+XRAY_API int64_t xrt_runtime_shared_bytes(uint32_t source_id);
 
 // End the active synchronous execution with division (420) or modulo (421)
 // by zero, or numeric conversion out of range (422). The source id must be zero
