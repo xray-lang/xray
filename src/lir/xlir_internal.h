@@ -43,6 +43,7 @@ static inline bool xr_lir_class_inline_array_element(const XrLirModule *module, 
     return xr_lir_inline_array_ordinal(module, element) &&
         xr_lir_type_view(module, element, &shape) == XR_LIR_OK &&
         (shape.kind == XR_LIR_TYPE_CLASS ||
+            (shape.kind == XR_LIR_TYPE_SUM && !xr_lir_json_scalar_type(module, element)) ||
             (shape.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(module, element)));
 }
 

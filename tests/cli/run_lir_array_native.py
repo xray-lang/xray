@@ -33,7 +33,7 @@ def main() -> None:
              "panic_map_index_missing", "panic_map_direct_missing", "panic_map_formal_missing", "panic_map_stationary_cleanup", "panic_nullable_managed", "callable_map_capture", "callable_map_value", "callable_unit_owned", "reject_owned_binding",
              "range_fill", "panic_range_negative", "panic_range_reversed", "panic_range_end",
              "snapshots", "array_local_move_cow", "array_local_move_cfg", "panic_array_local_move_bounds",
-             "values", "strings", "imports", "conditional", "class_constructor_array_field", "array_class_elements", "array_sum_elements", "array_recursive_sum_elements", "array_sum_push", "xml_report_roundtrip",
+             "values", "strings", "imports", "conditional", "class_constructor_array_field", "array_class_elements", "array_sum_elements", "array_recursive_sum_elements", "class_recursive_sum", "array_sum_push", "xml_report_roundtrip",
              "byte_copy_before_write", "byte_bulk_append", "byte_repeat_from", "byte_repeat_field", "panic_byte_repeat_field_range", "class_byte_array_field", "class_owned_class_field", "class_scalar_field", "large", "large_string",
              "array_capacity_reserve", "panic_array_reserve_negative", "panic_array_with_capacity_negative", "array_borrowed_formal_binding", "buffered_writer_bytes",
              "string_copy_bytes", "buffered_writer_string", "nullable_class", "nullable_class_aggregate", "panic_nullable_class",

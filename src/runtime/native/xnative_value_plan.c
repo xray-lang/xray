@@ -136,7 +136,8 @@ static bool record_map_kind(XrtValueKind kind) {
 static bool class_inline_array(const XrtValuePlanSpec *spec) {
     if (spec->kind != XRT_VALUE_ARRAY_INLINE || !spec->element || spec->element->class_payload_only) return false;
     XrtValueKind kind = spec->element->view.kind;
-    return kind == XRT_VALUE_CLASS || kind == XRT_VALUE_RECORD;
+    return kind == XRT_VALUE_CLASS || kind == XRT_VALUE_RECORD ||
+        (kind == XRT_VALUE_SUM && !spec->element->view.json_scalar);
 }
 
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
@@ -189,8 +190,8 @@ static bool record_field(const XrtValuePlan *plan, bool named) {
         kind == XRT_VALUE_ARRAY_STRING ||
         xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) || class_inline_array(&plan->view) ||
-        (named && ((kind == XRT_VALUE_SUM && plan->view.field_count) ||
-            record_map_kind(kind) || class_only_field(&plan->view))) ||
+        (kind == XRT_VALUE_SUM && plan->view.field_count) ||
+        (named && (record_map_kind(kind) || class_only_field(&plan->view))) ||
         (kind == XRT_VALUE_NULLABLE && (nullable_record_field(plan) || optional_i64(&plan->view)));
 }
 /* The task timeout carrier pairs its owner-free error union with a flag.

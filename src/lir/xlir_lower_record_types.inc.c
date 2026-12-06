@@ -104,8 +104,8 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
         XrLirType element = good && field == XR_LIR_ARRAY ? lower_array_element(c, member.type) : XR_LIR_TYPE_INVALID;
         if (good && !(field == XR_LIR_STRING || field == XR_LIR_I64 || field == XR_LIR_I1 ||
             field == XR_LIR_F64 || field == XR_LIR_RUNE ||
-            xr_lir_channel_endpoint(field) || (!class_type && (xr_lir_map_value_type(c->module, field) ||
-                xr_lir_record_sum_field(c->module, field))) ||
+            xr_lir_channel_endpoint(field) || (!class_type && xr_lir_map_value_type(c->module, field)) ||
+            (xr_lir_record_sum_field(c->module, field) && (!class_type || !(member.flags & XR_LIR_RECORD_MUTABLE))) ||
             (field == XR_LIR_ARRAY && (xr_lir_scalar_class_array_element(element) ||
                 (class_type && xr_lir_class_inline_array_element(c->module, element)))) ||
             (class_type && (xr_lir_class_payload(c->module, field, NULL) ||
@@ -203,11 +203,13 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
         if (frame->next < count) {
             XrXirType dependency = node->element;
             bool class_field = class_type && frame->next < description.field_count;
+            bool mutable_field = false;
             if (record || enumeration) {
                 if (frame->next < description.field_count) {
                     XrXirFieldDescription member = {0};
                     if (!lower_record_member(c, &description, frame->next, &member)) { good = false; break; }
                     dependency = member.type;
+                    mutable_field = (member.flags & XR_LIR_RECORD_MUTABLE) != 0;
                 } else {
                     uint32_t argument = frame->next - description.field_count;
                     dependency = argument < description.instance->argument_count ? description.instance->arguments[argument] : base;
@@ -222,6 +224,10 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             ++frame->next;
             if (class_field || tuple) {
                 XrXirType element = lower_inline_array_source_element(c, dependency);
+                if (class_field && element && xr_xir_type_is_enum(c->source->types, element)) {
+                    good = lower_receive_type(c, dependency);
+                    continue;
+                }
                 XrXirTypeDescription row = {0};
                 if (element && (xr_xir_type_is_class(c->source->types, element) ||
                     lower_record_description(c, element, &row))) {
@@ -247,7 +253,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             const XrXirTypeNode *child = xr_xir_type_node(c->source->types, dependency);
             if (!child || xr_lir_channel_endpoint(lower_type(c, dependency))) continue;
             /* Class fields have a narrower storage contract than local and module values. */
-            if (class_field && xr_xir_type_is_enum(c->source->types, dependency)) {
+            if (class_field && mutable_field && xr_xir_type_is_enum(c->source->types, dependency)) {
                 XrXirTypeDescription marker = {0};
                 if (xr_xir_compile_type_description(xr_xir_compile_artifact_context(c->request->closed),
                     c->source->types, dependency, &marker) != XR_XIR_OK ||

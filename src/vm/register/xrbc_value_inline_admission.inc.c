@@ -36,8 +36,9 @@ static bool rbc_writable_class_array(const XrtValueImage *image, const XrtValueI
     XrtValueKind kind = array->kind;
     if (kind == XRT_VALUE_ARRAY_INLINE) {
         if (!array->element || array->element > image->type_count) return false;
-        XrtValueKind element = image->types[array->element - 1].kind;
-        return element == XRT_VALUE_CLASS || element == XRT_VALUE_RECORD;
+        const XrtValueImageType *element = &image->types[array->element - 1];
+        return element->kind == XRT_VALUE_CLASS || element->kind == XRT_VALUE_RECORD ||
+            (element->kind == XRT_VALUE_SUM && !xrt_value_image_json_scalar(element));
     }
     return kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_STRING;
 }

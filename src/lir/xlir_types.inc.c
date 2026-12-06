@@ -170,8 +170,8 @@ XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLir
     bool enum_tag = data && data->shape.kind == XR_LIR_TYPE_SUM && data->record.flags == LIR_SUM_PAYLOADLESS_ENUM;
     return !array_element && (type == XR_LIR_I64 || type == XR_LIR_U8 || type == XR_LIR_I1 || type == XR_LIR_F64 ||
         type == XR_LIR_RUNE ||
-        type == XR_LIR_STRING || optional_i64 || enum_tag || xr_lir_json_scalar_type(m, type) ||
-        xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(m, type) || xr_lir_timeout_union(m,type,NULL) ||
+        type == XR_LIR_STRING || optional_i64 || enum_tag || xr_lir_record_sum_field(m, type) ||
+        xr_lir_json_scalar_type(m, type) || xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(m, type) || xr_lir_timeout_union(m,type,NULL) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)));
 }
 
@@ -356,8 +356,9 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
                 field.array_element || !(field.type == XR_LIR_STRING || field.type == XR_LIR_I64 ||
                     field.type == XR_LIR_I1 || field.type == XR_LIR_F64 || field.type == XR_LIR_RUNE ||
                     xr_lir_channel_endpoint(field.type) ||
-                    (!allow_class_fields && (xr_lir_map_value_type(m, field.type) ||
-                        xr_lir_record_sum_field(m, field.type))) ||
+                    (!allow_class_fields && xr_lir_map_value_type(m, field.type)) ||
+                    (xr_lir_record_sum_field(m, field.type) &&
+                        (!allow_class_fields || !(field.flags & XR_LIR_RECORD_MUTABLE))) ||
                     xr_lir_inline_aggregate_type(m, field.type) || xr_lir_class_payload(m, field.type, NULL) ||
                     class_field))) return false;
         *class_payload_only |= class_field;
