@@ -35,14 +35,15 @@ XRAY_API XrtManagedStatus xrt_native_array_timing_equal(const XrtManagedHeader *
 
 static bool array_item_valid(const XrtArrayItem *item) {
     return item && xrt_backing_array_stride(item->kind) &&
-        (item->kind != XRT_BACKING_ARRAY_STRING || item->value.string);
+        (item->kind != XRT_BACKING_ARRAY_STRING || item->value.string) &&
+        (item->kind != XRT_BACKING_ARRAY_BOOL || item->value.u8 <= 1);
 }
 static XrtManagedStatus array_update_check(const XrtArrayBacking *array,
     const XrtArrayUpdate *update, size_t *length) {
-    if (!array || !update) return XRT_MANAGED_ARGUMENT;
+    if (!array || !update || !xrt_backing_array_matches(&array->managed, update->item.kind))
+        return XRT_MANAGED_ARGUMENT;
     if (update->operation == XRT_ARRAY_UPDATE_RANDOM_BYTES) {
         if (update->item.kind != XRT_BACKING_ARRAY_U8 || update->index != 0 ||
-            !xrt_backing_array_matches(&array->managed, XRT_BACKING_ARRAY_U8) ||
             array->length > array->capacity)
             return XRT_MANAGED_ARGUMENT;
         if (array->capacity > (size_t)INT64_MAX || array->capacity > SIZE_MAX - sizeof(*array))
@@ -51,8 +52,7 @@ static XrtManagedStatus array_update_check(const XrtArrayBacking *array,
         return XRT_MANAGED_OK;
     }
     if (update->operation == XRT_ARRAY_UPDATE_UNSHARE) {
-        if (update->index != 0 || !xrt_backing_array_matches(&array->managed, update->item.kind) ||
-            array->length > array->capacity)
+        if (update->index != 0 || array->length > array->capacity)
             return XRT_MANAGED_ARGUMENT;
         *length = array->length;
         return XRT_MANAGED_OK;
@@ -78,7 +78,8 @@ static XrtManagedHeader *array_owned_child(const XrtArrayBacking *array, size_t 
 static void array_store_scalar(unsigned char *destination, const XrtArrayItem *item) {
     switch (item->kind) {
     case XRT_BACKING_ARRAY_I64: memcpy(destination, &item->value.i64, sizeof(item->value.i64)); break;
-    case XRT_BACKING_ARRAY_U8: memcpy(destination, &item->value.u8, sizeof(item->value.u8)); break;
+    case XRT_BACKING_ARRAY_BOOL: case XRT_BACKING_ARRAY_U8:
+        memcpy(destination, &item->value.u8, sizeof(item->value.u8)); break;
     case XRT_BACKING_ARRAY_U64: memcpy(destination, &item->value.u64, sizeof(item->value.u64)); break;
     case XRT_BACKING_ARRAY_F64: memcpy(destination, &item->value.f64, sizeof(item->value.f64)); break;
     default: XR_CHECK(false, "only an admitted scalar item reaches scalar storage"); break;
@@ -239,12 +240,18 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_get(const XrtArrayBacking *array,
     XrtBackingArrayKind kind, int64_t index, XrtArrayItem *output) {
     size_t stride = xrt_backing_array_stride(kind);
     if (!array || !stride || !output || array->length > array->capacity) return XRT_MANAGED_ARGUMENT;
+    if (kind == XRT_BACKING_ARRAY_BOOL && !xrt_backing_array_matches(&array->managed, kind))
+        return XRT_MANAGED_ARGUMENT;
     if (index < 0 || (uint64_t)index >= array->length) return XRT_MANAGED_BOUNDS;
     XrtArrayItem item = {.kind=kind};
     const unsigned char *element = array->elements + (size_t)index * stride;
     switch (kind) {
     case XRT_BACKING_ARRAY_I64: memcpy(&item.value.i64, element, sizeof(item.value.i64)); break;
     case XRT_BACKING_ARRAY_U8: memcpy(&item.value.u8, element, sizeof(item.value.u8)); break;
+    case XRT_BACKING_ARRAY_BOOL:
+        if (*element > 1) return XRT_MANAGED_ARGUMENT;
+        item.value.u8 = *element;
+        break;
     case XRT_BACKING_ARRAY_U64: memcpy(&item.value.u64, element, sizeof(item.value.u64)); break;
     case XRT_BACKING_ARRAY_F64: memcpy(&item.value.f64, element, sizeof(item.value.f64)); break;
     case XRT_BACKING_ARRAY_STRING:
@@ -305,6 +312,10 @@ static int array_format_read(const void *context, XrValueFormatNode node, XrValu
         view->kind = XR_VALUE_FORMAT_BYTES;
         view->bytes = view->scalar_bytes;
         return xr_float_to_decimal(64, bits, (char *)view->scalar_bytes, sizeof(view->scalar_bytes), &view->size);
+    } else if (node.type == XRT_BACKING_ARRAY_BOOL) {
+        view->kind = XR_VALUE_FORMAT_BOOL;
+        view->unsigned_value = *(const uint8_t *)node.value;
+        return view->unsigned_value <= 1;
     } else {
         view->kind = XR_VALUE_FORMAT_UNSIGNED;
         if (node.type == XRT_BACKING_ARRAY_U8) view->unsigned_value = *(const uint8_t *)node.value;

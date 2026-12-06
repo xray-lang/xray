@@ -372,7 +372,7 @@ static inline bool rbc_value_backed_array(const XrtValueImage *image, const XrRb
     if (!rbc_value_header_operand(image, code, value)) return false;
     XrtValueKind kind = rbc_value_home_kind(image, code, value);
     return kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_U64 ||
-        kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING;
+        kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_STRING;
 }
 /* String reads use a plain local owner. A literal operand of equality or
  * length is materialized: literal cache borrows only serve owned appends and

@@ -309,7 +309,7 @@ static bool xr_rbc_function_valid(const XrRbcFunction *function) {
             xr_rbc_array_ref_family(kind) < XR_RBC_ARRAY_FAMILY_COUNT) return false;
     }
     for (uint32_t i = 0; function->register_kinds && i < function->register_count; ++i)
-        if ((unsigned)function->register_kinds[i] > XR_RBC_TASK_ARRAY_I64 ||
+        if ((unsigned)function->register_kinds[i] > XR_RBC_ARRAY_BOOL_REF ||
             (i < function->parameter_count &&
                 (function->register_kinds[i] == XR_RBC_TASK_GROUP ||
                  function->register_kinds[i] == XR_RBC_CALL_WINDOW ||

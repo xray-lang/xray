@@ -31,6 +31,9 @@ static XrtManagedHeader *array_child(const XrtArrayBacking *array, size_t index)
 static XrtManagedStatus array_fill(XrtArrayBacking *array, ArrayInput input, size_t stride) {
     if (input.kind != XRT_BACKING_ARRAY_STRING) {
         const void *bytes = input.copy ? input.copy->elements : input.values;
+        if (input.kind == XRT_BACKING_ARRAY_BOOL)
+            for (size_t i = 0; i < input.count; ++i)
+                if (((const uint8_t *)bytes)[i] > 1) return XRT_MANAGED_ARGUMENT;
         if (input.count) memmove(array->elements, bytes, input.count * stride);
     } else {
         XrtStringBacking *const *strings = input.values;
@@ -115,6 +118,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_with_capacity_create(XrtManagedFra
     case XRT_BACKING_ARRAY_U8: return xrt_array_backing_u8_create(frame, slot, types, NULL, 0, rows);
     case XRT_BACKING_ARRAY_U64: return xrt_array_backing_u64_create(frame, slot, types, NULL, 0, rows);
     case XRT_BACKING_ARRAY_F64: return xrt_array_backing_f64_create(frame, slot, types, NULL, 0, rows);
+    case XRT_BACKING_ARRAY_BOOL: return xrt_array_backing_bool_create(frame, slot, types, NULL, 0, rows);
     default: return XRT_MANAGED_ARGUMENT;
     }
 }
@@ -133,6 +137,10 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_u64_create(XrtManagedFrame *frame,
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_f64_create(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types, const double *values, size_t count, size_t capacity) {
     return array_create(frame, slot, types, (ArrayInput){XRT_BACKING_ARRAY_F64, values, NULL, count, capacity});
+}
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_bool_create(XrtManagedFrame *frame, size_t slot,
+    const XrtBackingTypes *types, const uint8_t *values, size_t count, size_t capacity) {
+    return array_create(frame, slot, types, (ArrayInput){XRT_BACKING_ARRAY_BOOL, values, NULL, count, capacity});
 }
 
 /* These callbacks identify the Array producer, even when another physical
@@ -562,9 +570,12 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_read_bits(const XrtArrayBacking *a
     size_t stride = xrt_backing_array_stride(kind);
     if (!array || !output || !stride || kind == XRT_BACKING_ARRAY_STRING ||
         array->length > array->capacity || index >= array->length) return XRT_MANAGED_ARGUMENT;
+    if (kind == XRT_BACKING_ARRAY_BOOL && !xrt_backing_array_matches(&array->managed, kind))
+        return XRT_MANAGED_ARGUMENT;
     uint64_t bits = 0;
-    if (kind == XRT_BACKING_ARRAY_U8) bits = array->elements[index];
+    if (kind == XRT_BACKING_ARRAY_U8 || kind == XRT_BACKING_ARRAY_BOOL) bits = array->elements[index];
     else memcpy(&bits, array->elements + index * stride, sizeof(bits));
+    if (kind == XRT_BACKING_ARRAY_BOOL && bits > 1) return XRT_MANAGED_ARGUMENT;
     *output = bits;
     return XRT_MANAGED_OK;
 }

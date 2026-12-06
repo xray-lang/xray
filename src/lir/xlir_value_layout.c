@@ -230,6 +230,7 @@ static XrLirValueLayoutStatus scalar_spec(XrLirValueLayoutKey key, XrtValuePlanS
             XRT_VALUE_ARRAY_STRING : key.array_element == XR_LIR_U8 ? XRT_VALUE_ARRAY_U8 :
             key.array_element == XR_LIR_U64 ? XRT_VALUE_ARRAY_U64 :
             key.array_element == XR_LIR_F64 ? XRT_VALUE_ARRAY_F64 :
+            key.array_element == XR_LIR_I1 ? XRT_VALUE_ARRAY_BOOL :
             key.array_element == XR_LIR_TASK_I64 ? XRT_VALUE_ARRAY_TASK_I64 :
             key.array_element == XR_LIR_TASK_UNIT ? XRT_VALUE_ARRAY_TASK_UNIT :
             key.array_element == XR_LIR_TASK_STRING ? XRT_VALUE_ARRAY_TASK_STRING : XRT_VALUE_ARRAY_INLINE;

@@ -43,7 +43,8 @@ typedef enum XrtValueKind {
     XRT_VALUE_PANIC_INFO, XRT_VALUE_ERASED_ERROR,
     XRT_VALUE_ITERATOR_I64,
     XRT_VALUE_MAP_STRING_JSON_SCALAR,
-    XRT_VALUE_JSON_CONTAINER /* An owning reference used only in the JSON sum. */
+    XRT_VALUE_JSON_CONTAINER, /* An owning reference used only in the JSON sum. */
+    XRT_VALUE_ARRAY_BOOL
 } XrtValueKind;
 static inline int xrt_value_task_key_leaf(XrtValueKind kind) {
     return kind>=XRT_VALUE_BOOL && kind<=XRT_VALUE_STRING;
@@ -69,7 +70,8 @@ static inline int xrt_value_kind_is_fixed_element(XrtValueKind kind) {
     return kind == XRT_VALUE_U8 || kind == XRT_VALUE_U32 || kind == XRT_VALUE_U64;
 }
 static inline int xrt_value_kind_is_scalar_array(XrtValueKind kind) {
-    return (kind >= XRT_VALUE_ARRAY_I64 && kind <= XRT_VALUE_ARRAY_U64) || kind == XRT_VALUE_ARRAY_F64;
+    return (kind >= XRT_VALUE_ARRAY_I64 && kind <= XRT_VALUE_ARRAY_U64) ||
+        kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_BOOL;
 }
 static inline int xrt_value_kind_is_task_array(XrtValueKind kind) {
     return kind == XRT_VALUE_ARRAY_TASK_I64 || kind == XRT_VALUE_ARRAY_TASK_UNIT || kind == XRT_VALUE_ARRAY_TASK_STRING;

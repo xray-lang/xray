@@ -53,13 +53,14 @@ static const char *c_array_kind(XrLirType element) {
     case XR_LIR_U8: return "XRT_BACKING_ARRAY_U8";
     case XR_LIR_U64: return "XRT_BACKING_ARRAY_U64";
     case XR_LIR_F64: return "XRT_BACKING_ARRAY_F64";
+    case XR_LIR_I1: return "XRT_BACKING_ARRAY_BOOL";
     default: return NULL;
     }
 }
 static const char *c_array_member(XrLirType element) {
     switch (element) {
     case XR_LIR_STRING: return "string";
-    case XR_LIR_U8: return "u8";
+    case XR_LIR_I1: case XR_LIR_U8: return "u8";
     case XR_LIR_U64: return "u64";
     case XR_LIR_F64: return "f64";
     default: return "i64";
@@ -298,7 +299,8 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         c_format(c,"    xrt_native_array_create(xrl_frame, %zu, &(XrtArrayInput){%s, ",home->temporary_first_owner,kind);
         if (!v->operand_count) c_text(c,"NULL");
         else {
-            c_format(c,"(%s[]){",element==XR_LIR_STRING ? "XrtStringBacking *" : c_type(c,element));
+            c_format(c,"(%s[]){",element==XR_LIR_STRING ? "XrtStringBacking *" :
+                element==XR_LIR_I1 ? "uint8_t" : c_type(c,element));
             for (uint32_t i=0;i<v->operand_count;++i) {
                 if (i) c_text(c,", ");
                 if (element==XR_LIR_STRING) c_text(c,"(XrtStringBacking *)");
@@ -314,6 +316,13 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         if (c->status == XR_LIR_C_OK) c->array_frame_block = c->block;
         return;
     case XR_LIR_ARRAY_OP_GET:
+        if (element == XR_LIR_I1) {
+            c_text(c, "    { XrtArrayItem item = {0};\n    xrt_native_array_get(");
+            c_value(c,v->operands[0]); c_text(c, ", XRT_BACKING_ARRAY_BOOL, ");
+            c_value(c,v->operands[1]);
+            c_format(c, ", &item, UINT32_C(%" PRIu32 "));\n    v%" PRIu32 " = item.value.u8 != 0; }\n", source, v->result);
+            return;
+        }
         if (element != XR_LIR_STRING) { c_array_scalar_get(c,v,source); return; }
         c_format(c,"    xrt_native_array_string_read_copy(xrl_frame, %zu, ",
             c->homes->values[v->result].temporary_first_owner);

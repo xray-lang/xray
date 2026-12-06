@@ -250,7 +250,7 @@ static void module_i64_groups(void) {
     OK(xr_lir_function_view(output.module, output.entry, &entry));
     CHECK(entry.parameter_count == 1 && entry.parameter_types[0] == XR_LIR_STATE);
     xr_lir_lowered_free(&output);
-    rejected("const[a,b]=[true,false]\nprint(a)\n", false, "ARRAY_NEW is not supported");
+    rejected("fn readRune() { const [a,b]=['a','b']; print(a) }\nreadRune()\n", false, "ARRAY_NEW is not supported");
     rejected("var value:i64?=1\nconst(a,b)=(value,value)\nprint(a)\n", false,
         "module group requires scalar or channel pair slot payloads");
 }

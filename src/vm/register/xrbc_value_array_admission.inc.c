@@ -336,6 +336,8 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
     uint32_t array = create ? a.result : a.count ? args[0] : 0;
     XrtValueKind kind=rbc_value_kind(module,code,array);
     if (!xrt_value_kind_is_array(kind)) return false;
+    if (kind == XRT_VALUE_ARRAY_BOOL && (!xr_rbc_module_code_owner(module) || a.index > XR_LIR_ARRAY_OP_PUSH))
+        return false;
     if (rbc_value_module_array(module, code, function, array)) {
         if (create || a.other || a.window != UINT32_MAX || !rbc_value_scalar(code,function,a.result,XR_RBC_BITS))
             return false;
@@ -403,7 +405,7 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
             !rbc_value_binding_valid(module,code,function,args[0]) || a.window>=code->homes->workspace_count) return false;
         const XrLirHomeBinding *binding=rbc_value_binding(code,args[0]);
         const XrLirHomeWorkspace *workspace=&code->homes->workspaces[a.window];
-        if (a.other) return false;
+        if (a.other || (kind == XRT_VALUE_ARRAY_BOOL && binding->kind != XR_LIR_HOME_BINDING_LOCAL)) return false;
         return workspace->type==binding->type && workspace->first_owner<code->homes->frame.slot_count &&
             code->homes->frame.owned_offsets[workspace->first_owner]==workspace->offset &&
             (a.index!=XR_LIR_ARRAY_OP_SET || rbc_value_scalar(code,function,args[1],XR_RBC_BITS)) &&

@@ -7,7 +7,8 @@
  * xlir_array.inc.c - Copying closed Array signatures and producer queries
  */
 static const XrLirType lir_array_elements[XR_LIR_ARRAY_FAMILY_COUNT] = {
-    XR_LIR_I64, XR_LIR_STRING, XR_LIR_U8, XR_LIR_U64, XR_LIR_F64, XR_LIR_TASK_I64, XR_LIR_TASK_UNIT, XR_LIR_TASK_STRING
+    XR_LIR_I64, XR_LIR_STRING, XR_LIR_U8, XR_LIR_U64, XR_LIR_F64, XR_LIR_TASK_I64, XR_LIR_TASK_UNIT, XR_LIR_TASK_STRING,
+    XR_LIR_I1
 };
 XR_FUNC uint32_t xr_lir_internal_module_array_slot(const XrLirModule *module, uint32_t function,
     const XrLirInstructionView *read) {
@@ -140,6 +141,9 @@ XR_FUNC bool xr_lir_internal_array_intrinsic_valid(const XrLirModule *m, const X
     }
     if (!array) return false;
     XrLirType element = entry->result == XR_LIR_ARRAY ? shape->result_element : shape->parameter_elements[0];
+    if (element == XR_LIR_I1 && (shape->operation < XR_LIR_ARRAY_OP_NEW ||
+        shape->operation > XR_LIR_ARRAY_OP_PUSH || (entry->parameter_count && entry->parameters[0] == XR_LIR_ARRAY_REF)))
+        return false;
     if (xr_lir_task_handle(element) && shape->operation != XR_LIR_ARRAY_OP_NEW &&
         shape->operation != XR_LIR_ARRAY_OP_GET && shape->operation != XR_LIR_ARRAY_OP_TASK_FIRST &&
         shape->operation != XR_LIR_ARRAY_OP_TASK_ALL_I64 && shape->operation != XR_LIR_ARRAY_OP_LEN &&
@@ -345,15 +349,16 @@ static XrLirStatus lir_array_catalog(XrLirModule *m, const XrLirRegistry *extra)
     const XrLirArrayOperation owned_operations[] = {
         XR_LIR_ARRAY_OP_NEW, XR_LIR_ARRAY_OP_LEN, XR_LIR_ARRAY_OP_GET, XR_LIR_ARRAY_OP_PUSH, XR_LIR_ARRAY_OP_TASK_FIRST
     };
-    const XrLirArrayOperation inline_operations[] = {
+    const XrLirArrayOperation local_operations[] = {
         XR_LIR_ARRAY_OP_NEW, XR_LIR_ARRAY_OP_LEN, XR_LIR_ARRAY_OP_GET, XR_LIR_ARRAY_OP_PUSH, XR_LIR_ARRAY_OP_SET
     };
+    const uint32_t bool_rows = m->needs_bool_array ? sizeof(local_operations) / sizeof(local_operations[0]) : 0;
     const uint32_t owned_count = sizeof(owned_operations) / sizeof(owned_operations[0]);
     uint32_t task_rows = 0;
     for (uint32_t f = 0; f < XR_LIR_ARRAY_TASK_FAMILIES; ++f)
         if (m->task_array_families[f]) task_rows += owned_count +
             (lir_array_elements[XR_LIR_ARRAY_VALUE_FAMILIES + f] == XR_LIR_TASK_I64);
-    uint64_t inline_rows = task_rows;
+    uint64_t inline_rows = task_rows + bool_rows;
     for (uint32_t t = 0; t < m->type_count; ++t)
         inline_rows += lir_inline_array_operation_count(m, XR_LIR_TYPE_COUNT + t);
     if (inline_rows > UINT32_MAX - catalog - 1 - count) return XR_LIR_INVALID_ARGUMENT;
@@ -417,7 +422,7 @@ static XrLirStatus lir_array_catalog(XrLirModule *m, const XrLirRegistry *extra)
         for (uint32_t op = 0; op < operation_count; ++op, ++row) {
             while (used[next]) ++next;
             used[next] = 1;
-            lir_array_catalog_signature(&parts[row], &entries[count + row], next, element, inline_operations[op], false);
+            lir_array_catalog_signature(&parts[row], &entries[count + row], next, element, local_operations[op], false);
         }
     }
     for (uint32_t family = 0; family < XR_LIR_ARRAY_TASK_FAMILIES; ++family) {
@@ -431,7 +436,12 @@ static XrLirStatus lir_array_catalog(XrLirModule *m, const XrLirRegistry *extra)
                 op == owned_count ? XR_LIR_ARRAY_OP_TASK_ALL_I64 : owned_operations[op], false);
         }
     }
-    XR_CHECK(row == rows, "every required inline Array element has one catalog row per admitted operation");
+    for (uint32_t op = 0; op < bool_rows; ++op, ++row) {
+        while (used[next]) ++next;
+        used[next] = 1;
+        lir_array_catalog_signature(&parts[row], &entries[count + row], next, XR_LIR_I1, local_operations[op], false);
+    }
+    XR_CHECK(row == rows, "every required Array element has one catalog row per admitted operation");
     XrLirRegistry registry = {entries, total};
     XrLirStatus status = xr_lir_set_registry(m, &registry);
     for (uint32_t i = 0; status == XR_LIR_OK && i < rows; ++i)

@@ -277,6 +277,7 @@ static XrLirType lower_array_element(const Lower *c, XrXirType type) {
     XrLirType inline_element = element == XR_XIR_JSON_VALUE ? c->json_scalar : lower_constructed_type(c, element);
     if (xr_lir_inline_array_ordinal(c->module, inline_element)) return inline_element;
     switch (element) {
+    case XR_XIR_BOOL: return XR_LIR_I1;
     case XR_XIR_I64: return XR_LIR_I64;
     case XR_XIR_STRING: return XR_LIR_STRING;
     case XR_XIR_U8: return XR_LIR_U8;
@@ -725,9 +726,10 @@ static bool lower_receive_error_union(Lower *c, XrXirType type, const XrXirTypeN
 /* Only admitted payloads and signatures receive physical type identities.
  * An unused source descriptor cannot change the retained program's frontier. */
 static bool lower_receive_type(Lower *c, XrXirType type) {
-    XrLirType array_task = lower_array_element(c, type);
-    if (xr_lir_task_handle(array_task)) {
-        uint32_t family = xr_lir_internal_array_family(array_task);
+    XrLirType array_element = lower_array_element(c, type);
+    c->module->needs_bool_array |= array_element == XR_LIR_I1;
+    if (xr_lir_task_handle(array_element)) {
+        uint32_t family = xr_lir_internal_array_family(array_element);
         c->module->task_array_families[family - XR_LIR_ARRAY_VALUE_FAMILIES] = true;
     }
     if (type == XR_XIR_JSON_VALUE)
@@ -1187,7 +1189,8 @@ static bool lower_state_layout(Lower *c) {
          * would lose the go that names its worker's business error. */
         if (xr_lir_task_handle(physical.payload) && lower_task_error(c, type) != XR_XIR_NEVER)
             return lower_unsupported(c, "module slot holding a task whose worker may throw");
-        if (!xr_lir_internal_state_payload(c->module, physical.payload, &physical.size, &physical.alignment)) {
+        if (physical.array_element == XR_LIR_I1 ||
+            !xr_lir_internal_state_payload(c->module, physical.payload, &physical.size, &physical.alignment)) {
             XrLirSource source = lower_slot_source(c, s);
             lower_error_source(c, XR_LIR_UNSUPPORTED,
                 "module slot payload type is not supported by LIR lowering yet", &source);
