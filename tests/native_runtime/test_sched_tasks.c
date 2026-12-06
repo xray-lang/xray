@@ -9,6 +9,8 @@
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_task_record.h"
+#include "runtime/native/xnative_values.h"
+#include "xray_native_array.h"
 #include "xray_native_channel.h"
 #include "xray_native_values.h"
 #include <stdio.h>
@@ -105,6 +107,85 @@ static void parallel_batch(void *context) {
         CHECK(!failure.kind && atomic_load(&probe.nested) == (fail ? 8u : 20u));
         CHECK(!xrt_sched_live(s) && !xrt_sched_suspensions(s) && !xrt_sched_frames_held(s));
     }
+}
+
+typedef struct MapProbe {
+    atomic_uint arrived;
+    XrtManagedFrame *frame;
+    bool fail;
+} MapProbe;
+
+static int64_t map_range_index(uintptr_t environment, int64_t index) {
+    MapProbe *probe = (MapProbe *)environment;
+    if (index == -512 || index == 0) {
+        atomic_fetch_add_explicit(&probe->arrived, 1, memory_order_release);
+        uint64_t start = xr_time_monotonic_ns();
+        while (atomic_load_explicit(&probe->arrived, memory_order_acquire) != 2) {
+            CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
+            xr_thread_yield();
+        }
+        if (index == 0 && probe->fail) xrt_arithmetic_panic(421, 1);
+    }
+    return index * 3 + 7;
+}
+
+static void exercise_map(void *context) {
+    MapProbe *probe = context;
+    xrt_native_parallel_map_i64(probe->frame, 0, -512, 1024, 2, map_range_index, (uintptr_t)probe, 1);
+}
+
+static void invalid_map_lane(void *context, uint32_t lane, int64_t start,
+    uint64_t begin, uint64_t end, unsigned char *output) {
+    (void)context; (void)lane; (void)start; (void)begin; (void)end; (void)output;
+    CHECK(false);
+}
+
+static void parallel_map(void *context) {
+    (void)context;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = 2;
+    scheduler->cpu_limit = NULL;
+    CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
+    const XrtBackingTypes *types = NULL;
+    CHECK(xrt_native_values_backings(xrt_value_root_current(1), &types) == XRT_MANAGED_OK);
+
+    MapProbe probe = {.frame = frame, .fail = true};
+    XrtExecutionFailure failure = {0};
+    CHECK(!xrt_execution_task_guard(exercise_map, &probe, &failure));
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421);
+    xrt_execution_failure_drop(&failure);
+    XrtManagedHeader *owner = NULL;
+    CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && !owner);
+
+    CHECK(xrt_parallel_map_i64(frame, 0, types, INT64_MAX, 2, 2, invalid_map_lane, NULL,
+        &failure) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_parallel_map_i64(frame, 0, types, 0, INT64_MAX, 2, invalid_map_lane, NULL,
+        &failure) == XRT_MANAGED_OVERFLOW);
+
+    atomic_store(&probe.arrived, 0);
+    probe.fail = false;
+    exercise_map(&probe);
+    CHECK(atomic_load(&probe.arrived) == 2);
+    CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && owner);
+    const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
+    CHECK(array->length == 1024 && array->capacity == 1024);
+    for (size_t i = 0; i < array->length; ++i) {
+        int64_t item;
+        memcpy(&item, array->elements + i * sizeof(item), sizeof(item));
+        CHECK(item == ((int64_t)i - 512) * 3 + 7);
+    }
+    CHECK(xrt_parallel_map_i64(frame, 0, types, 0, 0, 2, invalid_map_lane, NULL,
+        &failure) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_managed_slot_drop(frame, 0) == XRT_MANAGED_OK);
+
+    xrt_native_parallel_map_i64(frame, 0, 0, 0, 2, map_range_index, (uintptr_t)&probe, 1);
+    owner = NULL;
+    CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && owner &&
+        !((const XrtArrayBacking *)owner)->length);
+    CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
 }
 
 static XrtTaskResult scalar(const int64_t *args,uint32_t count) {
@@ -1399,6 +1480,9 @@ int main(int argc,char **argv) {
     XrtExecutionFailure failure={0};
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,parallel_batch,NULL)==XRT_EXECUTION_COMPLETED);
+    XrtValueRoot map_owner = {0};
+    CHECK(xrt_run_embedded_owned(locations,&failure,parallel_map,NULL,&map_owner)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_value_root_empty(&map_owner));
     CHECK(xrt_run_embedded(locations,&failure,root_mask_landing,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_resume,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,idle_monitor_parks,NULL)==XRT_EXECUTION_COMPLETED);

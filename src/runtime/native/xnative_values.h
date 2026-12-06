@@ -42,6 +42,14 @@ XR_FUNC XrtManagedRoot *xrt_native_values_existing_root(const XrtValueRoot *);
  * their own Ops leases; the context remains the caller's actual outer owner.
  * Failure preserves output and no frame or guest value is created here. */
 XR_FUNC XrtManagedStatus xrt_native_values_backings(XrtValueRoot *, const XrtBackingTypes **empty);
+struct XrtExecutionFailure;
+/* Each lane writes [begin, end) in the unpublished tail. Only the caller
+ * may publish it after the batch joins. */
+typedef void (*XrtParallelI64MapLane)(void *context, uint32_t lane, int64_t start,
+    uint64_t begin, uint64_t end, unsigned char *output);
+XR_FUNC XrtManagedStatus xrt_parallel_map_i64(XrtManagedFrame *, size_t, const XrtBackingTypes *,
+    int64_t start, int64_t count, int64_t workers, XrtParallelI64MapLane, void *context,
+    struct XrtExecutionFailure *empty_failure);
 /* Builds the descriptor families every runner reads before a second runner starts. */
 XR_FUNC XrtManagedStatus xrt_native_values_share(XrtValueRoot *);
 /* Lend the metadata handle slot of this thread's runner, which is the
