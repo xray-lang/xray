@@ -25,11 +25,8 @@ typedef struct XrtResolveService {
     xr_cond_t wake;
     xr_thread_t thread;
     XrtResolveRequest *first, *last, *running;
-    size_t count;
     bool closing;
 } XrtResolveService;
-
-enum { XRT_RESOLVE_QUEUE_LIMIT = 64 };
 
 static void resolve_request_drop(XrtResolveRequest *request) {
     if (atomic_fetch_sub_explicit(&request->references, 1u, memory_order_acq_rel) == 1u) {
@@ -75,7 +72,6 @@ static void *resolve_worker(void *context) {
         xrt_sched_lock(s);
         xr_mutex_lock(&service->lock);
         service->running = NULL;
-        --service->count;
         xr_mutex_unlock(&service->lock);
         if (request->state == RESOLVE_PENDING) resolve_terminal(request, RESOLVE_DONE, true);
         xrt_sched_unlock(s);
@@ -123,7 +119,6 @@ static bool resolve_revoke(void *context) {
             else service->first = request->next;
             if (service->last == request) service->last = prior;
             request->next = NULL;
-            --service->count;
             removed = true;
             break;
         }
@@ -203,7 +198,6 @@ static XrtManagedStatus resolve_submit(XrtScheduler *s, const XrtStringBacking *
     XrtResolveService *service = NULL;
     XrtManagedStatus status = resolve_service_get(s, &service);
     if (status != XRT_MANAGED_OK) return status;
-    if (service->count >= XRT_RESOLVE_QUEUE_LIMIT) return XRT_MANAGED_LIMIT;
     if (host->length > SIZE_MAX - sizeof(XrtResolveRequest) - 1u) return XRT_MANAGED_OVERFLOW;
     size_t extent = sizeof(XrtResolveRequest) + host->length + 1u;
     if (!xrt_billing_owner_retain(s->billing)) return XRT_MANAGED_REFCOUNT;
@@ -230,7 +224,6 @@ static XrtManagedStatus resolve_submit(XrtScheduler *s, const XrtStringBacking *
     if (service->last) service->last->next = request;
     else service->first = request;
     service->last = request;
-    ++service->count;
     xr_cond_signal(&service->wake);
     xr_mutex_unlock(&service->lock);
     return XRT_MANAGED_OK;
