@@ -481,7 +481,7 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
     }
     if (op->op == XR_XIR_JSON_VALUE_INJECT && instance.count) {
         XrXirType input = xr_xir_operand_type(&function, op->args[0]);
-        if (xr_xir_type_is_struct(&c->types, input) || xr_xir_type_is_nullable(&c->types, input))
+        if (xir_json_nominal_record(&c->types, input) || xr_xir_type_is_nullable(&c->types, input))
             c->diagnostic.status = spec_nominal_fields(c);
         if (c->diagnostic.status == XR_XIR_OK)
             c->diagnostic.status = xir_json_encoding_closed(&c->remaining, &c->types, input, c->control);

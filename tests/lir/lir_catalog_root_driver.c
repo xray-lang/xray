@@ -285,7 +285,8 @@ static int cold_outcome(const XrRbcOutcome *outcome, const void *observation) {
 static int cold_command(const XrXirCompileContext *context, int argc, char **argv) {
     const bool produce_object = !strcmp(argv[1], "cold-produce-object");
     const bool produce_dynamic = !strcmp(argv[1], "cold-produce-dynamic");
-    const bool produce_record_encode = !strcmp(argv[1], "cold-produce-generic-record-encode");
+    const bool produce_class_encode = !strcmp(argv[1], "cold-produce-generic-class-encode");
+    const bool produce_record_encode = produce_class_encode || !strcmp(argv[1], "cold-produce-generic-record-encode");
     const bool produce_generic_encode = produce_record_encode || !strcmp(argv[1], "cold-produce-generic-encode");
     const bool produce_encode = produce_generic_encode || !strcmp(argv[1], "cold-produce-encode");
     const bool produce_parse = !strcmp(argv[1], "cold-produce-parse");
@@ -301,7 +302,8 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const bool format = !strcmp(argv[1], "cold-format");
     const bool object = !strcmp(argv[1], "cold-object");
     const bool dynamic = !strcmp(argv[1], "cold-dynamic");
-    const bool record_encode = !strcmp(argv[1], "cold-generic-record-encode");
+    const bool class_encode = !strcmp(argv[1], "cold-generic-class-encode");
+    const bool record_encode = class_encode || !strcmp(argv[1], "cold-generic-record-encode");
     const bool generic_encode = record_encode || !strcmp(argv[1], "cold-generic-encode");
     const bool encode = generic_encode || !strcmp(argv[1], "cold-encode");
     const bool parse = !strcmp(argv[1], "cold-parse");
@@ -375,8 +377,12 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
         if (parse && module && module->declarations && module->declarations->module_count == module_count - 1)
             --module_count;
         CHECK(module && module->declarations && module->declarations->module_count == module_count);
-        CatalogPath merge_paths[2];
-        if (json_merge) {
+        CatalogPath merge_paths[2], class_paths[sizeof(cold_encode_paths) / sizeof(*cold_encode_paths)];
+        if (class_encode) {
+            memcpy(class_paths, cold_encode_paths, sizeof(class_paths));
+            class_paths[module_count - 1] = (CatalogPath){"json", "json/public_generic_class_encode_provider.xr"};
+            paths = class_paths;
+        } else if (json_merge) {
             cold_merge_core_namespace(context, physical, core_namespace, sizeof(core_namespace));
             merge_paths[0] = cold_merge_provider;
             merge_paths[1] = (CatalogPath){core_namespace, NULL};

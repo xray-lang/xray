@@ -2138,7 +2138,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (op->op == XR_XIR_JSON_VALUE_INJECT) {
         XrXirType input = xr_xir_operand_type(f, op->args[0]);
         if (xr_xir_json_scalar_array_element(c->source->types, input) != XR_XIR_UNIT ||
-            xr_xir_type_is_struct(c->source->types, input) || xr_xir_type_is_nullable(c->source->types, input))
+            xir_json_nominal_record(c->source->types, input) || xr_xir_type_is_nullable(c->source->types, input))
             return lower_admit_json_encoder(c, input, XIR_JSON_ENCODING_DEPTH);
     }
     if (op->op == XR_XIR_GENERATOR_NEW || op->op == XR_XIR_GENERATOR_YIELD || lower_iterator_pull(op->op) ||
@@ -3807,7 +3807,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             return lower_emit_json_scalar_array(f, b, item, payload, &f->values[result]);
         if (xr_xir_type_is_nullable(c->source->types, type))
             return lower_emit_json_nullable(f, b, type, payload, &f->values[result]);
-        if (xr_xir_type_is_struct(c->source->types, type))
+        if (xir_json_nominal_record(c->source->types, type))
             return lower_emit_json_record(f, b, type, payload, XIR_JSON_ENCODING_DEPTH, &f->values[result]);
         XrXirJsonArm arm = inject ? xr_xir_json_inject_arm(c->source->types, type) : XR_XIR_JSON_NULL_ARM;
         if (inject && !lower_sum_operand(f, b, &payload)) return false;

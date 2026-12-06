@@ -65,8 +65,12 @@ static inline XirJsonFieldAccess xir_json_encoding_field(uint32_t record_flags, 
     return (record_flags & XR_XIR_NOMINAL_DERIVE_JSON) ? XIR_JSON_FIELD_OMIT : XIR_JSON_FIELD_DENY;
 }
 
-/* The closed encoder projects resolved ordinary record fields through their
- * canonical declaration. The description borrows its name and field data. */
+static inline bool xir_json_nominal_record(const XrXirTypes *types, XrXirType type) {
+    return xr_xir_type_is_struct(types, type) || xr_xir_type_is_class(types, type);
+}
+
+/* The closed encoder projects fields of ordinary structs and derived classes
+ * through their canonical declaration. The description borrows its fields. */
 XR_FUNC XrXirStatus xir_json_encoding_record(const XrXirCompileContext *, const XrXirTypes *,
     XrXirType, XrXirTypeDescription *, uint32_t *flags);
 XR_FUNC XrXirStatus xir_json_encoding_closed(XrXirCompileContext *, const XrXirTypes *,

@@ -274,8 +274,8 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected, *,
     vm = invoke(work, "vm-and-emit", [args.driver, mode, root, packet, digest, consumer.parent,
                 consumer, generated, "both"], env=env)
     document_modes = ("cold-dynamic", "cold-encode", "cold-generic-encode", "cold-generic-record-encode",
-                      "cold-parse", "cold-require", "cold-generic-path", "cold-class-forwarder",
-                      "cold-edit", "cold-merge", "cold-rest-parse")
+                      "cold-generic-class-encode", "cold-parse", "cold-require", "cold-generic-path",
+                      "cold-class-forwarder", "cold-edit", "cold-merge", "cold-rest-parse")
     check_native_pair(args, work, generated, binary, vm, expected,
                       document_reader=document_reader or mode in document_modes)
 
@@ -1094,24 +1094,30 @@ def run_json_generic_encode_controls(args, work):
     run_json_generic_record_encoding(args, work / "named-records", fixtures)
 
 
+def stage_json_encoding_providers(args, work, fixtures, providers, mode):
+    root = work / "stdlib"
+    owners = ("json", "prelude")
+    for owner in owners:
+        shutil.copytree(args.source_root / "stdlib" / owner, root / owner)
+    for provider in providers:
+        shutil.copyfile(fixtures / provider, root / "json" / provider)
+    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
+    packet, digest = produce_cold_packet(args, work, root, root / "json" / providers[-1],
+                                         mode=mode, env=env)
+    for owner in owners:
+        (root / owner).rename(work / f"removed-{owner}")
+    return root, packet, digest, env
+
+
 def run_json_generic_record_encoding(args, work, fixtures):
     work.mkdir()
     name = "public_generic_record_encode"
     nullable = "public_generic_nullable_encode"
     run_public_json_document(args, work / "warm", name)
     run_public_json_document(args, work / "warm-nullable", nullable)
-    root = work / "stdlib"
-    owners = ("json", "prelude")
-    for owner in owners:
-        shutil.copytree(args.source_root / "stdlib" / owner, root / owner)
     providers = ("public_generic_encode_provider.xr", "public_generic_record_encode_provider.xr")
-    for provider in providers:
-        shutil.copyfile(fixtures / provider, root / "json" / provider)
-    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
-    packet, digest = produce_cold_packet(args, work, root, root / "json" / providers[-1],
-                                         mode="cold-produce-generic-record-encode", env=env)
-    for owner in owners:
-        (root / owner).rename(work / f"removed-{owner}")
+    root, packet, digest, env = stage_json_encoding_providers(args, work, fixtures, providers,
+                                                             "cold-produce-generic-record-encode")
     consumer = root / "json" / f"{name}.xr"
     consumer.parent.mkdir()
     shutil.copyfile(fixtures / consumer.name, consumer)
@@ -1146,6 +1152,45 @@ def run_json_generic_record_encoding(args, work, fixtures):
         shutil.copyfile(warm_source, cold_source)
         output = work / f"{case}.c"
         cold = invoke(work, f"{case}-cold", [args.driver, "cold-generic-record-encode", root,
+                      packet, digest, cold_source.parent, cold_source, output, "both"], env=env)
+        require(cold[:2] == (1, b"") and cold[2].rstrip().endswith(diagnostic) and not output.exists(), cold)
+
+
+def run_json_generic_class_encoding(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    name = "public_generic_class_encode"
+    run_public_json_document(args, work / "warm", name)
+    providers = ("public_generic_encode_provider.xr", "public_generic_class_encode_provider.xr")
+    root, packet, digest, env = stage_json_encoding_providers(args, work, fixtures, providers,
+                                                             "cold-produce-generic-class-encode")
+    consumer = root / "json" / f"{name}.xr"
+    consumer.parent.mkdir()
+    shutil.copyfile(fixtures / consumer.name, consumer)
+    run_cold_pair(args, work / "cold", "cold-generic-class-encode", root, packet, digest, consumer,
+                  (fixtures / f"{name}.out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer}, root)
+
+    denied_cases = {
+        "private-read": (
+            b'import {Display} from "./public_generic_class_encode_provider"\n'
+            b'const value = Display("label", 0.0, 7)\nprint(value.hidden)\n',
+            b"field access is not permitted"),
+        "underived-class": (
+            b"class Plain { value: i64; init(value: i64) { this.value = value } }\n"
+            b"fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
+            b"print(box(Plain(7)))\n", b"type argument does not prove the declared constraint"),
+    }
+    for provider in providers:
+        shutil.copyfile(fixtures / provider, work / provider)
+    for case, (source, diagnostic) in denied_cases.items():
+        warm_source = work / f"{case}.xr"
+        warm_source.write_bytes(source)
+        warm = invoke(work, f"{case}-warm", [args.binary, "check", warm_source])
+        require(warm[:2] == (1, b"") and warm[2].rstrip().endswith(diagnostic), warm)
+        cold_source = consumer.parent / warm_source.name
+        shutil.copyfile(warm_source, cold_source)
+        output = work / f"{case}.c"
+        cold = invoke(work, f"{case}-cold", [args.driver, "cold-generic-class-encode", root,
                       packet, digest, cold_source.parent, cold_source, output, "both"], env=env)
         require(cold[:2] == (1, b"") and cold[2].rstrip().endswith(diagnostic) and not output.exists(), cold)
 
@@ -1273,6 +1318,7 @@ def main():
         "json_write": run_json_write_controls,
         "json_encode": run_json_encode_controls,
         "json_generic_encode": run_json_generic_encode_controls,
+        "json_generic_class_encode": run_json_generic_class_encoding,
         "json_merge": run_json_merge_controls,
         "json_class": run_cold_json_derived_class,
         "json_class_forwarder": run_json_class_forwarder,

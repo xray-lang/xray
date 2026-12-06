@@ -33,7 +33,7 @@ static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth) {
         encoder->required = true;
         return lower_receive_type(c, XR_XIR_JSON_VALUE) && lower_admit_json_encoder(c, payload, depth - 1);
     }
-    if (!xr_xir_type_is_struct(types, type)) {
+    if (!xir_json_nominal_record(types, type)) {
         c->arrays |= xr_xir_json_array_type(types, type);
         return true;
     }
@@ -109,6 +109,7 @@ static bool lower_emit_json_record(LowerFunction *f, uint32_t block, XrXirType t
         .operands=&seed, .operand_count=1, .source=source};
     const XrLirInstruction drop_seed = {.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT,
         .operands=&seed, .operand_count=1, .source=source};
+    const XrLirOp member = record.nominal_kind == XR_XIR_NOMINAL_CLASS ? XR_LIR_CLASS_FIELD : XR_LIR_RECORD_FIELD;
     if (!lower_build(c, xr_lir_map_operation(c->module, XR_LIR_MAP_OP_NEW, c->json_map, &empty.intrinsic)) ||
         !lower_build(c, xr_lir_map_operation(c->module, XR_LIR_MAP_OP_SET, XR_LIR_MAP_JSON_CELL, &set.intrinsic)) ||
         !lower_build(c, xr_lir_emit_value(c->module, target, &empty, &seed)) ||
@@ -126,7 +127,7 @@ static bool lower_emit_json_record(LowerFunction *f, uint32_t block, XrXirType t
         XrLirValue operands[] = {cell, {0}, {0}};
         set.operands = operands;
         XrLirValue field_value = {0};
-        XrLirInstruction project = {.op=XR_LIR_RECORD_FIELD, .type=lower_type(c, field.type),
+        XrLirInstruction project = {.op=member, .type=lower_type(c, field.type),
             .bits=i, .operands=&input, .operand_count=1, .source=source};
         if (!lower_json_record_key(f, block, field.name, &operands[1]) ||
             !lower_build(c, xr_lir_emit_value(c->module, target, &project, &field_value)) ||

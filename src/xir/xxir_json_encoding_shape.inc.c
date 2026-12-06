@@ -10,14 +10,18 @@
 XR_FUNC XrXirStatus xir_json_encoding_record(const XrXirCompileContext *context, const XrXirTypes *types,
     XrXirType type, XrXirTypeDescription *record, uint32_t *flags) {
     if (!record || !flags) return XR_XIR_BAD_STRUCTURE;
-    if (!xr_xir_type_is_struct(types, type)) return XR_XIR_UNSUPPORTED;
+    if (!xir_json_nominal_record(types, type)) return XR_XIR_UNSUPPORTED;
     XrXirTypeDescription description;
     XrXirStatus status = xr_xir_compile_type_description(context, types, type, &description);
     if (status != XR_XIR_OK) return status;
     uint32_t native = description.definition ? description.definition->native.native_id : description.identity->native.native_id;
     uint32_t policy = description.definition ? description.definition->flags : description.identity->flags;
-    if (native || description.node->parameter_span ||
-        (policy & ~(XR_XIR_NOMINAL_DERIVE_JSON | XR_XIR_NOMINAL_ALIGN_MASK | XR_XIR_NOMINAL_MODULE_LITERAL)))
+    if (native || description.node->parameter_span) return XR_XIR_UNSUPPORTED;
+    if (description.nominal_kind == XR_XIR_NOMINAL_CLASS) {
+        if (!(policy & XR_XIR_NOMINAL_DERIVE_JSON) ||
+            (policy & ~(XR_XIR_NOMINAL_DERIVE_JSON | XR_XIR_NOMINAL_FINAL | XR_XIR_NOMINAL_SENDABLE)))
+            return XR_XIR_UNSUPPORTED;
+    } else if (policy & ~(XR_XIR_NOMINAL_DERIVE_JSON | XR_XIR_NOMINAL_ALIGN_MASK | XR_XIR_NOMINAL_MODULE_LITERAL))
         return XR_XIR_UNSUPPORTED;
     if (description.field_count > XIR_JSON_RECORD_FIELD_LIMIT) return XR_XIR_BUDGET;
     *record = description;
