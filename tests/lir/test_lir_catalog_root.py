@@ -769,6 +769,10 @@ def run_json_warm_controls(args, work):
     run_public_json_document(args, work / "public-json-parse-with-rest", "public_parse_with_rest")
     run_json_public_panic(args, work / "public-json-parse-with-rest-reject", "parse_with_rest_nested_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.UnknownField")
+    run_json_public_panic(args, work / "public-json-rest-duplicate", "parse_with_rest_duplicate_reject",
+                          b"[Uncaught Panic] E0446: try! failed: ParseError.DuplicateField")
+    run_json_public_panic(args, work / "public-json-rest-range", "parse_with_rest_range_reject",
+                          b"[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange")
     run_json_public_controls(args, work / "public-json-controls")
     run_public_json_document(args, work / "public-json-string-array", "public_string_array")
 

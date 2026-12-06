@@ -2,7 +2,7 @@
  * Read a concrete record and preserve only unknown top-level members. */
 typedef struct SourceJsonRestReader {
     const char *name;
-    XrXirType parameters[4];
+    XrXirType parameters[6];
     uint32_t count;
     XrXirType result;
     uint32_t *selected;
@@ -92,10 +92,11 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
     SourceName *policy = source_json_nominal(ctx, "JSON", "UnknownFields");
     if (!wrapper || !policy)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.parseWithRest needs its WithRest and UnknownFields declarations");
-    XrXirType record, result, strings, flags, object;
+    XrXirType record, result, strings, flags, bytes, object;
     if (!source_json_rest_type(ctx, node, context, wrapper->index, &record, &result) ||
         !source_array_element_type(ctx, XR_XIR_STRING, &strings) ||
-        !source_array_element_type(ctx, XR_XIR_I64, &flags) || !source_native_array_declaration(ctx) ||
+        !source_array_element_type(ctx, XR_XIR_I64, &flags) ||
+        !source_array_element_type(ctx, XR_XIR_U8, &bytes) || !source_native_array_declaration(ctx) ||
         !source_json_object_type(ctx, &object)) return false;
     XrXirDeclarations declarations;
     XrXirModule module = source_module_view(ctx, &declarations);
@@ -105,23 +106,31 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
         return source_fail(ctx, node, eligible == XR_XIR_OK ? XR_XIR_BAD_TYPE : eligible,
             "JSON.parseWithRest requires a JSON.Decodable struct");
 
-    SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags};
+    SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.indexed=true};
+    uint32_t index_reader;
     const SourceJsonRestReader readers[] = {
-        {"jsonParseWithRestTokens",{XR_XIR_STRING,strings,flags},3,strings,&decoder.rest_scanner},
-        {"jsonParseRestNestedTokens",{XR_XIR_STRING,strings,flags,policy->type},4,strings,&decoder.scanner},
-        {"jsonMaterializeRest",{strings,XR_XIR_I64},2,object,&decoder.rest_materializer},
-        {"jsonParseRestString",{XR_XIR_STRING},1,XR_XIR_STRING,&decoder.string_reader},
-        {"jsonParseRestInt",{XR_XIR_STRING},1,XR_XIR_I64,&decoder.int_reader},
-        {"jsonParseRestFloat",{XR_XIR_STRING},1,XR_XIR_F64,&decoder.float_reader},
-        {"jsonParseRestBool",{XR_XIR_STRING},1,XR_XIR_BOOL,&decoder.bool_reader},
+        {"jsonParseRestIndex",{bytes},1,flags,&index_reader},
+        {"jsonParseWithRestTokens",{bytes,flags,strings,flags},4,flags,&decoder.rest_scanner},
+        {"jsonParseRestNestedTokens",{bytes,flags,XR_XIR_I64,strings,flags,policy->type},6,flags,&decoder.scanner},
+        {"jsonMaterializeRest",{bytes,flags,flags,XR_XIR_I64},4,object,&decoder.rest_materializer},
+        {"jsonParseRestNull",{bytes,flags,XR_XIR_I64},3,XR_XIR_BOOL,&decoder.null_reader},
+        {"jsonParseRestString",{bytes,flags,XR_XIR_I64},3,XR_XIR_STRING,&decoder.string_reader},
+        {"jsonParseRestInt",{bytes,flags,XR_XIR_I64},3,XR_XIR_I64,&decoder.int_reader},
+        {"jsonParseRestFloat",{bytes,flags,XR_XIR_I64},3,XR_XIR_F64,&decoder.float_reader},
+        {"jsonParseRestBool",{bytes,flags,XR_XIR_I64},3,XR_XIR_BOOL,&decoder.bool_reader},
     };
     for (size_t i = 0; i < sizeof(readers) / sizeof(*readers); ++i)
         if (!source_json_rest_reader(ctx, node, &readers[i])) return false;
 
-    SourceValue arguments[2] = {{0}}, fields[2];
-    if (!source_json_rest_arguments(ctx, node, policy->type, arguments)) return false;
+    SourceValue arguments[2] = {{0}}, fields[2], root;
+    if (!source_json_rest_arguments(ctx, node, policy->type, arguments) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_STRING_COPY_BYTES,
+            .type=bytes,.args={arguments[0].id}}, &decoder.bytes) ||
+        !source_json_record_call(ctx, node, index_reader, &decoder.bytes, 1, &decoder.index, NULL) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &root))
+        return false;
     decoder.unknown = arguments[1];
-    const SourceJsonRecordInput input = {.type=record,.text=arguments[0],.depth=128,.rest=&fields[1]};
+    const SourceJsonRecordInput input = {.type=record,.token=root,.depth=128,.rest=&fields[1]};
     return source_json_parse_record_value(ctx, node, &decoder, &input, &fields[0]) &&
         source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){result,0,fields,2}, value);
 }

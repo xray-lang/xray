@@ -216,6 +216,133 @@ export fn jsonParseDynamicObject(text: string) throws(JSON.ParseError) -> JSON.O
     return JSON.asObject(materializeDocument(bytes))!
 }
 
+// Each index entry is (byte start, byte end, next sibling entry). The
+// exclusive sibling offset skips a whole subtree without rereading it.
+export fn jsonStrictTokenIndex(bytes: Array<u8>) throws(JSON.ParseError) -> Array<i64> {
+    var frames: Array<i64> = [0]
+    var opened: Array<i64> = []
+    var entries: Array<i64> = []
+    var latest = Map<string, i64>()
+    var marks: Array<i64> = []
+    var keys: Array<string> = []
+    var previous: Array<i64> = []
+    var end: i64 = 0
+    var duplicate = false
+    while (len(frames) > 0) {
+        const start = jsonWhitespaceEnd(bytes, end)
+        const top = len(frames) - 1
+        const state = frames[top]
+        const step = jsonFrameStep(bytes, start, state)
+        if (step.0 < 0) { throw JSON.ParseError.InvalidSyntax }
+        end = step.0
+        const command = step.1
+        if (command == -2) { break }
+        if (command == -1) {
+            const first = opened.pop()!
+            entries[first + 1] = end
+            entries[first + 2] = len(entries)
+            if (bytes[start] == 125) {
+                restoreKeys(ref marks, ref latest, ref keys, ref previous)
+            }
+            frames.pop()
+        } else if (command >= 16) {
+            if (bytes[start] == 123) { marks.push(len(keys)) }
+            frames[top] = command >> 4
+            frames.push(command & 15)
+            opened.push(len(entries))
+            entries.push(start)
+            entries.push(end)
+            entries.push(0)
+        } else {
+            frames[top] = command
+            const member = jsonKeyCompleted(command)
+            if (member) {
+                const key = decodedKey(bytes, start, end)
+                if (!recordKey(key, len(marks), ref latest, ref keys, ref previous)) { duplicate = true }
+            }
+            if (member || state == 0 || state == 2 || state == 4 || state == 7) {
+                const next = len(entries) + 3
+                entries.push(start)
+                entries.push(end)
+                entries.push(next)
+            }
+        }
+    }
+    if (duplicate) { throw JSON.ParseError.DuplicateField }
+    return entries
+}
+
+fn indexedScalar(bytes: Array<u8>, start: i64, end: i64) -> JSON.Value? {
+    const first = bytes[start]
+    if (first == 110 || first == 116 || first == 102 || first == 34) {
+        return decodedScalar(bytes, start, end)
+    }
+    const token = tokenText(bytes, start, end)
+    for (var i = start; i < end; i++) {
+        const byte = bytes[i]
+        if (byte == 46 || byte == 69 || byte == 101) {
+            const number = jsonFloat(token)
+            if (number == null) { return null }
+            return JSON.value(number!)
+        }
+    }
+    const number = jsonInteger(token)
+    if (number == null) { return null }
+    return JSON.value(number!)
+}
+
+// Construct only the requested subtree. Each frame consumes its direct
+// children from the pending link suffix, using the validated entry offsets.
+export fn jsonIndexedValue(bytes: Array<u8>, index: Array<i64>, first: i64) -> JSON.Value? {
+    var starts: Array<i64> = []
+    var frameKeys: Array<i64> = []
+    var marks: Array<i64> = []
+    var links: Array<i64> = []
+    var linkKeys: Array<i64> = []
+    var keys: Array<string> = []
+    var values: Array<JSON.Value> = []
+    var event = first
+    const end = index[first + 2]
+    while (event < end || len(starts) > 0) {
+        if (len(starts) > 0 && event == index[starts[len(starts) - 1] + 2]) {
+            const opened = starts.pop()!
+            const mark = marks.pop()!
+            const key = frameKeys.pop()!
+            const value = bytes[index[opened]] == 123 ? decodedObject(values, links, keys, linkKeys, mark) :
+                decodedArray(values, links, mark)
+            while (len(links) > mark) {
+                links.pop()
+                linkKeys.pop()
+            }
+            links.push(len(values))
+            linkKeys.push(key)
+            values.push(value)
+        } else {
+            var key: i64 = -1
+            if (len(starts) > 0 && bytes[index[starts[len(starts) - 1]]] == 123) {
+                key = len(keys)
+                keys.push(decodedKey(bytes, index[event], index[event + 1]))
+                event += 3
+            }
+            const start = index[event]
+            const kind = bytes[start]
+            if (kind == 91 || kind == 123) {
+                starts.push(event)
+                marks.push(len(links))
+                frameKeys.push(key)
+            } else {
+                const value = indexedScalar(bytes, start, index[event + 1])
+                if (value == null) { return null }
+                links.push(len(values))
+                linkKeys.push(key)
+                values.push(value!)
+            }
+            event += 3
+        }
+    }
+    return values[links[0]]
+}
+
 export fn jsonLocatePath(root: JSON.Value, path: JSON.Path) -> JSON.Value? {
     var current = root
     for (var step = 0; step < len(path); step++) {
