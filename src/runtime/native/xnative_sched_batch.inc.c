@@ -81,6 +81,8 @@ static XR_AINLINE bool sched_batch_work(XrtScheduler *s, XrtRunner *self) {
     xrt_core_unlock(m);
     if (!work.batch) return false;
     (void)sched_found(s, self, NULL);
+    /* A newly started runner may claim work before it ever spins. */
+    if (atomic_load_explicit(&m->batch_ready, memory_order_acquire)) sched_wakep(s);
     sched_step_mark(self);
     batch_run(m, work);
     sched_step_end(s, self);

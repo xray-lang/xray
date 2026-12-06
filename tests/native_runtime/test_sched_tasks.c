@@ -43,7 +43,8 @@ static unsigned runs, drops;
 
 typedef struct BatchProbe {
     atomic_uint arrived, nested;
-    uint64_t threads[2], begin[2], end[2];
+    uint64_t threads[4], begin[4], end[4];
+    uint32_t lanes;
     bool fail;
 } BatchProbe;
 
@@ -55,13 +56,13 @@ static void batch_nested(void *context, uint32_t lane, uint64_t begin, uint64_t 
 
 static void batch_lanes(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
     BatchProbe *probe = context;
-    CHECK(lane < 2);
+    CHECK(lane < probe->lanes);
     probe->threads[lane] = xr_thread_current_id();
     probe->begin[lane] = begin;
     probe->end[lane] = end;
     atomic_fetch_add_explicit(&probe->arrived, 1, memory_order_release);
     const uint64_t start = xr_time_monotonic_ns();
-    while (atomic_load_explicit(&probe->arrived, memory_order_acquire) != 2) {
+    while (atomic_load_explicit(&probe->arrived, memory_order_acquire) != probe->lanes) {
         CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
         xr_thread_yield();
     }
@@ -79,16 +80,21 @@ static void batch_lanes(void *context, uint32_t lane, uint64_t begin, uint64_t e
 static void parallel_batch(void *context) {
     (void)context;
     XrtScheduler *s = xrt_execution_tasks();
-    s->requested_workers = 2;
+    s->requested_workers = 4;
+    s->cpu_limit = NULL;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     uint64_t caller = xr_thread_current_id();
     for (unsigned fail = 0; fail < 2; ++fail) {
-        BatchProbe probe = {.fail=fail != 0};
+        BatchProbe probe = {.lanes=fail ? 2u : 4u,.fail=fail != 0};
         XrtExecutionFailure failure = {0};
-        CHECK(xrt_sched_batch(s, 17, 4, 2, batch_lanes, &probe, &failure) == XRT_MANAGED_OK);
-        CHECK(probe.threads[0] == caller && probe.threads[1] != caller);
-        CHECK(probe.begin[0] == 0 && probe.end[0] == 9 && probe.begin[1] == 9 && probe.end[1] == 17);
-        CHECK(atomic_load(&probe.nested) == (fail ? 4u : 8u));
+        CHECK(xrt_sched_batch(s, 17, 4, fail ? 2 : 0, batch_lanes, &probe, &failure) == XRT_MANAGED_OK);
+        CHECK(probe.threads[0] == caller && probe.begin[0] == 0 && probe.end[probe.lanes - 1] == 17);
+        CHECK(probe.end[0] == (fail ? 9u : 5u));
+        for (uint32_t lane = 1; lane < probe.lanes; ++lane) {
+            CHECK(probe.begin[lane] == probe.end[lane - 1]);
+            for (uint32_t earlier = 0; earlier < lane; ++earlier) CHECK(probe.threads[lane] != probe.threads[earlier]);
+        }
+        CHECK(atomic_load(&probe.nested) == (fail ? 4u : 16u));
         if (fail) {
             CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420);
             xrt_execution_failure_drop(&failure);
@@ -96,7 +102,7 @@ static void parallel_batch(void *context) {
         CHECK(xrt_sched_batch(s, 0, 1, 2, batch_nested, &probe, &failure) == XRT_MANAGED_OK);
         CHECK(xrt_sched_batch(s, 4, 1, -1, batch_nested, &probe, &failure) == XRT_MANAGED_ARGUMENT);
         CHECK(xrt_sched_batch(s, 4, 1, 1, batch_nested, &probe, &failure) == XRT_MANAGED_OK);
-        CHECK(!failure.kind && atomic_load(&probe.nested) == (fail ? 8u : 12u));
+        CHECK(!failure.kind && atomic_load(&probe.nested) == (fail ? 8u : 20u));
         CHECK(!xrt_sched_live(s) && !xrt_sched_suspensions(s) && !xrt_sched_frames_held(s));
     }
 }
