@@ -10,6 +10,14 @@ fn verify() {
     print(ticket.id)
     const bad = JSON.get<model.Ticket>(root, ["bad"])
     print(bad == null)
+    const unopened: JSON.Object = {"ticket": JSON.value(valid), "receipt": false}
+    const refused = JSON.decodeObject<model.TicketEnvelope>(unopened)
+    print(refused == null)
+    print(model.constructionCount())
+    const envelope: JSON.Object = {"ticket": JSON.value(valid), "receipt": 7}
+    const decoded = JSON.decodeObject<model.TicketEnvelope>(envelope)!
+    print(decoded.ticket.title)
+    print(decoded.receipt)
     print(model.constructionCount())
 }
 verify()

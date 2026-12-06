@@ -24,6 +24,12 @@ XR_FUNC XrXirStatus xir_compile_constraints_prove_controlled(const XrXirCompileC
  * throughout the same marker FIFO. It never survives in retained scratch. */
 XR_FUNC XrXirStatus xir_compile_type_markers_prove_controlled(const XrXirCompileContext *context,
     const XrXirProofContext *proof,XrXirType type,uint32_t markers,XrCompileRequestControl *control);
+typedef XrXirStatus (*XirJsonSourceClassRead)(void *owner, XrXirType type);
+/* Concrete Source expansion supplies the constructor receiver. This query
+ * has no effect on the ordinary generic Decodable marker. */
+XR_FUNC XrXirStatus xir_compile_json_source_schema(const XrXirCompileContext *context,
+    const XrXirProofContext *proof, XrXirType type, XirJsonSourceClassRead read_class,
+    void *owner, XrCompileRequestControl *control);
 typedef struct XirConstraintScratch {
     XrCompileResources *resources;
     struct ConstraintProofMemory *memory;

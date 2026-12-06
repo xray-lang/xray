@@ -404,6 +404,19 @@ def run_json_public_controls(args, work):
                                                b'@derive(JSON)\nclass R { x: i64; init(x: i64) { this.x = x } }\n'
                                                b'const value = ordinary<R>(R(3))\n',
                                                b"type argument does not prove the declared constraint"),
+        "decode-nested-class-private-init": (b'@derive(JSON)\nclass R { x: i64; private init(x: i64) { this.x = x } }\n'
+                                             b'struct Parent { item: R }\n'
+                                             b'const value = JSON.decodeObject<Parent>({})\n',
+                                             b"JSON class decoding requires an accessible public explicit constructor"),
+        "decode-nested-nullable-class": (b'@derive(JSON)\nclass R { x: i64; init(x: i64) { this.x = x } }\n'
+                                          b'struct Parent { item: R? }\n'
+                                          b'const value = JSON.decodeObject<Parent>({})\n',
+                                          b"JSON class decoding requires a required field"),
+        "nested-class-ordinary-generic-call": (b'fn ordinary<T: JSON.Decodable>(value: T) -> T { return value }\n'
+                                                b'@derive(JSON)\nclass R { x: i64; init(x: i64) { this.x = x } }\n'
+                                                b'struct Parent { item: R }\n'
+                                                b'const value = ordinary<Parent>(Parent{item: R(3)})\n',
+                                                b"type argument does not prove the declared constraint"),
         "encode-absent-private-field": (b'struct R { private x: i64 }\n'
                                          b'const value: R? = null\n'
                                          b'print(try! JSON.stringify(value))\n',
@@ -609,6 +622,7 @@ def run_cold_json_require_path(args, work):
     consumers = set()
     for name, evidence in (("public_require_path", "public-json-require-path-cold"),
                            ("public_record_path_require", "public-json-require-record-cold"),
+                           ("public_nested_class_decode", "public-json-nested-class-decode-cold"),
                            ("public_typed_array_decode", "public-json-typed-array-decode-cold"),
                            ("public_float_array_decode", "public-json-float-array-decode-cold"),
                            ("public_bool_array_decode", "public-json-bool-array-decode-cold"),
@@ -689,6 +703,7 @@ def run_cold_json_parse_with_rest(args, work):
     for name, evidence in (("public_parse_with_rest", "public-json-parse-with-rest-cold"),
                            ("public_json_field_defaults", "public-json-field-defaults-cold"),
                            ("public_derived_class_parse_rest", "public-json-derived-class-rest-cold"),
+                           ("public_nested_class_parse_rest", "public-json-nested-class-rest-cold"),
                            ("public_integer_array_record", "public-json-integer-array-record-cold"),
                            ("public_string_array_record", "public-json-string-array-record-cold")):
         fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar" / f"{name}.xr"
@@ -719,6 +734,7 @@ def run_cold_json_record_parse(args, work):
     for name, evidence in (("public_record_parse", "public-json-record-parse-cold"),
                            ("public_nested_record_parse", "public-json-nested-record-parse-cold"),
                            ("public_derived_class_parse", "public-json-derived-class-parse-cold"),
+                           ("public_nested_class_parse", "public-json-nested-class-parse-cold"),
                            ("public_numeric_arrays", "public-json-numeric-arrays-cold"),
                            ("public_bool_array_parse", "public-json-bool-array-parse-cold"),
                            ("public_integer_map_parse", "public-json-integer-map-parse-cold"),
@@ -813,7 +829,7 @@ def run_cold_json_derived_class(args, work):
     shutil.copyfile(fixtures / "provider.xr", provider)
     consumers = fixtures / "consumer"
     cases = (
-        ("main", "猫\n25\ntrue\n1\n"),
+        ("main", "猫\n25\ntrue\ntrue\n1\n猫\n7\n2\n"),
         ("lexical", "湖\n30\n1\n"),
         ("with_rest", '雪\n19\n{"extra": 4}\n1\n'),
     )
@@ -880,6 +896,9 @@ def run_json_warm_record_controls(args, work):
     run_public_json_document(args, work / "public-json-derived-class-decode", "public_derived_class_decode")
     run_public_json_document(args, work / "public-json-derived-class-parse", "public_derived_class_parse")
     run_public_json_document(args, work / "public-json-derived-class-rest", "public_derived_class_parse_rest")
+    run_public_json_document(args, work / "public-json-nested-class-decode", "public_nested_class_decode")
+    run_public_json_document(args, work / "public-json-nested-class-parse", "public_nested_class_parse")
+    run_public_json_document(args, work / "public-json-nested-class-rest", "public_nested_class_parse_rest")
     run_public_json_document(args, work / "public-json-nullable-record", "public_nullable_record_decode")
     run_public_json_document(args, work / "public-json-inline-field", "public_inline_json_record")
     run_public_json_document(args, work / "public-json-record-defaults", "public_record_defaults_decode")
@@ -895,6 +914,8 @@ def run_json_warm_record_controls(args, work):
     run_json_public_panic(args, work / "public-json-rest-range", "parse_with_rest_range_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange")
     run_json_public_panic(args, work / "public-json-derived-class-rest-range", "parse_with_rest_derived_class_range_reject",
+                          b"[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange")
+    run_json_public_panic(args, work / "public-json-nested-class-rest-range", "parse_with_rest_nested_class_range_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange")
 
 

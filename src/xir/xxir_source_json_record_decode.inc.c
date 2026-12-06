@@ -10,7 +10,7 @@ typedef struct SourceJsonDecodeRecord {
     SourceValue reject;
     bool explicit_policy;
     SourceJsonDecodeEdge *failures;
-    SourceJsonDecodeClass class_plan;
+    SourceJsonClassSchema *classes;
 } SourceJsonDecodeRecord;
 
 static bool source_json_decode_test(SourceContext *ctx, SourceValue condition, SourceJsonDecodeRecord *decode) {
@@ -38,7 +38,7 @@ static bool source_json_decode_count(SourceContext *ctx, SourceJsonDecodeRecord 
 }
 
 static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
-    XrXirType type, SourceValue input, unsigned depth, SourceValue *output);
+    XrXirType type, SourceValue input, unsigned depth, SourceValue *output, SourceJsonPendingRecord **deferred);
 
 static bool source_json_decode_phi(SourceContext *ctx, uint32_t first_block, SourceValue first,
     uint32_t second_block, SourceValue second, SourceValue *output) {
@@ -47,11 +47,12 @@ static bool source_json_decode_phi(SourceContext *ctx, uint32_t first_block, Sou
 }
 
 static bool source_json_decode_member(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
-    XrXirType type, SourceValue object, SourceValue key, unsigned depth, SourceValue *output) {
+    XrXirType type, SourceValue object, SourceValue key, unsigned depth, SourceValue *output,
+    SourceJsonPendingRecord **deferred) {
     SourceValue member;
     return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_MAP_INDEX,.type=XR_XIR_JSON_VALUE,
         .args={object.id,key.id}}, &member) &&
-        source_json_decode_value(ctx, node, decode, type, member, depth, output);
+        source_json_decode_value(ctx, node, decode, type, member, depth, output, deferred);
 }
 
 static bool source_json_decode_optional_member(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
@@ -68,7 +69,7 @@ static bool source_json_decode_optional_member(SourceContext *ctx, AstNode *node
             .args={expected->id,one.id}}, &fewer)) return false;
     uint32_t absent = body->current_block.identity;
     if (!source_guard_open(ctx, present, false, &guard) ||
-        !source_json_decode_member(ctx, node, decode, type, object, key, depth, &value)) return false;
+        !source_json_decode_member(ctx, node, decode, type, object, key, depth, &value, NULL)) return false;
     /* A staged Some(None) is an explicitly supplied null, not an omission. */
     if (defaulted && !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=staged,
             .args={value.id}}, &value)) return false;
@@ -106,7 +107,13 @@ static bool source_json_decode_default_member(SourceContext *ctx, AstNode *node,
 }
 
 static bool source_json_decode_fields(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
-    XrXirType type, SourceValue object, unsigned depth, SourceValue *output) {
+    XrXirType type, SourceValue object, unsigned depth, SourceValue *output,
+    SourceJsonPendingRecord **deferred) {
+    const SourceJsonDecodeClass *class_plan = source_json_find_class(decode->classes, type);
+    if (!class_plan && xr_xir_type_is_class(&ctx->types, type))
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON class lost its constructor plan");
+    if (class_plan && !deferred)
+        return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON class decoding requires a required field");
     XrHirNominalShape shape = {0};
     XrHirNominalInfo info = {0};
     SourceValue expected;
@@ -118,7 +125,9 @@ static bool source_json_decode_fields(SourceContext *ctx, AstNode *node, SourceJ
     if (defaults.count != info.count || (info.count && !defaults.fields))
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record lost its field defaults");
     SourceValue *fields = info.count ? source_alloc(ctx, info.count, sizeof(*fields)) : NULL;
-    if (info.count && !fields) return false;
+    SourceJsonPendingRecord **children = deferred && info.count ?
+        source_alloc(ctx, info.count, sizeof(*children)) : NULL;
+    if (info.count && (!fields || (deferred && !children))) return false;
     for (uint32_t i = 0; i < info.count; ++i) {
         XrHirNominalField field;
         XrXirConstantKey name;
@@ -133,17 +142,23 @@ static bool source_json_decode_fields(SourceContext *ctx, AstNode *node, SourceJ
             if (!source_json_decode_optional_member(ctx, node, decode, field.type, defaulted, object, key, present,
                 depth - 1, &expected, &fields[i])) return false;
         } else if (!source_json_decode_test(ctx, present, decode) ||
-            !source_json_decode_member(ctx, node, decode, field.type, object, key, depth - 1, &fields[i]))
+            !source_json_decode_member(ctx, node, decode, field.type, object, key, depth - 1, &fields[i],
+                children ? &children[i] : NULL))
             return false;
     }
     if (!source_json_decode_count(ctx, decode, object, expected)) return false;
+    if (deferred) {
+        SourceJsonPendingRecord *record = source_alloc(ctx, 1, sizeof(*record));
+        if (!record) return false;
+        *record = (SourceJsonPendingRecord){type,info.count,fields,children,class_plan,defaults.fields};
+        *deferred = record;
+        return true;
+    }
     /* Omitted default expressions run after the supplied fields, in declaration order. */
     for (uint32_t i = 0; i < info.count; ++i) {
         if (!source_request_poll(ctx, node) ||
             (defaults.fields[i] && !source_json_decode_default_member(ctx, node, type, i, &fields[i]))) return false;
     }
-    if (decode->class_plan.constructor && decode->class_plan.type == type)
-        return source_json_decode_class_call(ctx, node, decode->class_plan, fields, info.count, output);
     return source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){type,0,fields,info.count}, output);
 }
 
@@ -160,7 +175,7 @@ static bool source_json_decode_optional_value(SourceContext *ctx, AstNode *node,
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_NONE,.type=type}, &none)) return false;
     uint32_t empty = body->current_block.identity;
     if (!source_guard_open(ctx, null, true, &guard) ||
-        !source_json_decode_value(ctx, node, decode, element, input, depth - 1, &payload) ||
+        !source_json_decode_value(ctx, node, decode, element, input, depth - 1, &payload, NULL) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=type,
             .args={payload.id}}, &some)) return false;
     uint32_t present = body->current_block.identity;
@@ -240,7 +255,7 @@ static bool source_json_decode_i64_map(SourceContext *ctx, AstNode *node, Source
     SourceValue key, value;
     if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=XR_XIR_STRING,
             .args={keys.id,counter.index.id}}, &key) ||
-        !source_json_decode_member(ctx, node, decode, XR_XIR_I64, object, key, depth, &value)) return false;
+        !source_json_decode_member(ctx, node, decode, XR_XIR_I64, object, key, depth, &value, NULL)) return false;
     const SourceValue operands[] = {place, key, value};
     return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_MAP_SET,.type=XR_XIR_UNIT}, operands, 3, NULL) &&
         source_counter_close(ctx, &counter) &&
@@ -248,7 +263,8 @@ static bool source_json_decode_i64_map(SourceContext *ctx, AstNode *node, Source
 }
 
 static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
-    XrXirType type, SourceValue input, unsigned depth, SourceValue *output) {
+    XrXirType type, SourceValue input, unsigned depth, SourceValue *output,
+    SourceJsonPendingRecord **deferred) {
     if (!depth) return source_fail(ctx, node, XR_XIR_BUDGET, "JSON record decoding schema depth exhausted");
     if (type == XR_XIR_JSON_VALUE) {
         *output = input;
@@ -263,8 +279,7 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON record field has no admitted value decoder");
     if (source_json_i64_map_type(&ctx->types, type))
         return source_json_decode_i64_map(ctx, node, decode, type, input, depth, output);
-    const bool record = xr_xir_type_is_struct(&ctx->types, type) ||
-        (decode->class_plan.constructor && decode->class_plan.type == type);
+    const bool record = xr_xir_type_is_struct(&ctx->types, type) || xr_xir_type_is_class(&ctx->types, type);
     const XrXirType payload = record ? decode->object : type;
     const XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, payload);
     if (arm == XR_XIR_JSON_ARM_COUNT)
@@ -274,7 +289,7 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
         !source_json_decode_test(ctx, matches, decode) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ENUM_GET,.type=payload,
             .args={input.id},.immediate=arm}, &value)) return false;
-    if (record) return source_json_decode_fields(ctx, node, decode, type, value, depth, output);
+    if (record) return source_json_decode_fields(ctx, node, decode, type, value, depth, output, deferred);
     *output = value;
     return true;
 }
@@ -285,14 +300,7 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     XrXirModule module = source_module_view(ctx, &declarations);
     XrXirProofContext proof = {&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
     SourceJsonDecodeRecord decode = {0};
-    if (xr_xir_type_is_class(&ctx->types, type)) {
-        if (!source_json_decode_class_plan(ctx, node, type, &proof, &decode.class_plan)) return false;
-    } else {
-        XrXirStatus eligible = xr_xir_compile_type_markers_prove(&ctx->compile, &proof, type,
-            XR_XIR_CONSTRAINT_JSON_DECODABLE);
-        if (eligible != XR_XIR_OK)
-            return source_fail(ctx, node, eligible, "JSON record does not satisfy JSON.Decodable");
-    }
+    if (!source_json_concrete_schema(ctx, node, type, &proof, &decode.classes)) return false;
     XrXirType optional;
     if (!source_json_object_type(ctx, &decode.object) || !source_nullable_type(ctx, type, &optional) ||
         !source_json_carrier(ctx, node, &input)) return false;
@@ -307,7 +315,10 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
                 .args={tag.id,reject.id}}, &decode.reject)) return false;
     }
     SourceValue decoded, present, missing;
-    if (!source_json_decode_value(ctx, node, &decode, type, input, 128, &decoded) ||
+    SourceJsonPendingRecord *pending = NULL;
+    if (!source_json_decode_value(ctx, node, &decode, type, input, 128, &decoded,
+            decode.classes ? &pending : NULL) ||
+        (pending && !source_json_finish_record(ctx, node, pending, &decoded)) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=optional,
             .args={decoded.id}}, &present)) return false;
     if (!decode.failures) {

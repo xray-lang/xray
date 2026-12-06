@@ -162,7 +162,7 @@ static XrXirStatus constraint_hashable(const XrXirConstraintEnvironment *environ
 typedef struct JsonObligation {
     uint64_t *parameters, *string_keys;
     uint32_t span;
-    bool reached, union_checked;
+    bool reached, union_checked, class_checked;
 } JsonObligation;
 
 typedef struct JsonProof {
@@ -174,6 +174,8 @@ typedef struct JsonProof {
     JsonObligation *nodes;
     uint32_t *reachable, count;
     bool changed;
+    XirJsonSourceClassRead read_class;
+    void *class_owner;
 } JsonProof;
 
 static XrXirStatus json_require(JsonProof *proof, JsonObligation *result,
@@ -248,7 +250,12 @@ static XrXirStatus json_nominal(JsonProof *proof, JsonObligation *result, XrXirT
     if (description.nominal_kind == XR_XIR_NOMINAL_CLASS) {
         if (!(flags & XR_XIR_NOMINAL_DERIVE_JSON)) return XR_XIR_BAD_TYPE;
         /* Constructor eligibility must be proven independently of field reads. */
-        if (proof->required & XR_XIR_CONSTRAINT_JSON_DECODABLE) return XR_XIR_UNSUPPORTED;
+        if ((proof->required & XR_XIR_CONSTRAINT_JSON_DECODABLE) && !result->class_checked) {
+            if (!proof->read_class) return XR_XIR_UNSUPPORTED;
+            status = proof->read_class(proof->class_owner, type);
+            if (status != XR_XIR_OK) return status;
+            result->class_checked = true;
+        }
     } else if (description.nominal_kind != XR_XIR_NOMINAL_STRUCT) return XR_XIR_BAD_TYPE;
     if (description.nominal_kind == XR_XIR_NOMINAL_STRUCT &&
         (flags & XR_XIR_NOMINAL_MODULE_LITERAL) &&
@@ -330,10 +337,11 @@ static XrXirStatus json_bound_parameter(const XrXirConstraintEnvironment *enviro
 }
 
 static XrXirStatus constraint_json(const XrXirConstraintEnvironment *environment, XrXirType type,
-    uint32_t required, const XrXirCompileContext *work, XirReadScratch *read) {
+    uint32_t required, const XrXirCompileContext *work, XirReadScratch *read,
+    XirJsonSourceClassRead read_class, void *owner) {
     if (!xir_compile_context_valid(work)) return XR_XIR_BAD_STRUCTURE;
     JsonProof proof = {.environment=environment, .work=work, .read=read, .required=required,
-        .budget={work->limits.instructions, 0, environment->control}};
+        .budget={work->limits.instructions, 0, environment->control},.read_class=read_class,.class_owner=owner};
     XrXirStatus status = constraint_step(&proof.budget);
     if (status != XR_XIR_OK) return status;
     const XrXirTypes *types = environment->types;
@@ -408,7 +416,7 @@ static XrXirStatus constraint_markers(const XrXirConstraintEnvironment *environm
     if (required & ~XR_XIR_CONSTRAINT_MASK) return XR_XIR_BAD_TYPE;
     uint32_t json = required & (XR_XIR_CONSTRAINT_JSON_ENCODABLE | XR_XIR_CONSTRAINT_JSON_DECODABLE);
     if (json) {
-        XrXirStatus status = constraint_json(environment, type, json, work, read);
+        XrXirStatus status = constraint_json(environment, type, json, work, read, NULL, NULL);
         if (status != XR_XIR_OK) return status;
         required &= ~json;
         if (!required) return XR_XIR_OK;
@@ -1250,6 +1258,20 @@ XR_FUNC XrXirStatus xir_compile_type_markers_prove_controlled(const XrXirCompile
 XR_FUNC XrXirStatus xr_xir_compile_type_markers_prove(const XrXirCompileContext *compile_context,
     const XrXirProofContext *context,XrXirType type,uint32_t markers) {
     return xir_compile_type_markers_prove_controlled(compile_context,context,type,markers,NULL);
+}
+
+XR_FUNC XrXirStatus xir_compile_json_source_schema(const XrXirCompileContext *context,
+    const XrXirProofContext *proof, XrXirType type, XirJsonSourceClassRead read_class,
+    void *owner, XrCompileRequestControl *control) {
+    if (!proof || !proof->module || proof->module->stage != XR_XIR_BUILT ||
+        proof->owner.kind != XR_XIR_CONTEXT_FUNCTION || !read_class)
+        return XR_XIR_BAD_STRUCTURE;
+    const XirMetadataDomain domain = xir_metadata_domain_from_module(proof->module);
+    XrXirConstraintEnvironment environment;
+    XrXirStatus status = constraint_environment(&domain, proof->owner, &environment);
+    if (status != XR_XIR_OK) return status;
+    environment.control = control;
+    return constraint_json(&environment, type, XR_XIR_CONSTRAINT_JSON_DECODABLE, context, NULL, read_class, owner);
 }
 
 XR_FUNC XrXirStatus xr_xir_compile_interface_prove(const XrXirCompileContext *compile_context,

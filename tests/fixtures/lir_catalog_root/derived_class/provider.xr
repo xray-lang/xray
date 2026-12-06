@@ -19,3 +19,8 @@ export class PrivateTicket {
     id: i64
     private init(id: i64) { this.id = id }
 }
+
+export struct TicketEnvelope {
+    ticket: Ticket
+    receipt: i64
+}

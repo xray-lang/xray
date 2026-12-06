@@ -11,9 +11,9 @@
  *   only after explicit value evidence and complete declaration proof.
  */
 #include "xxir_type_inference.h"
-typedef struct SourceJsonDecodeClass SourceJsonDecodeClass;
-static bool source_json_decode_class_plan(SourceContext *, AstNode *, XrXirType,
-    const XrXirProofContext *, SourceJsonDecodeClass *);
+typedef struct SourceJsonClassSchema SourceJsonClassSchema;
+static bool source_json_concrete_schema(SourceContext *, AstNode *, XrXirType,
+    const XrXirProofContext *, SourceJsonClassSchema **);
 static bool source_json_class_parse_default(SourceContext *, AstNode *, uint32_t);
 
 typedef struct SourceDirectRequest {
@@ -25,7 +25,7 @@ typedef struct SourceDirectRequest {
     /* The place syntax of a ref receiver, NULL for a value receiver. */
     AstNode *reference_receiver;
     bool json_encoding, json_path_root, json_path_projection;
-    SourceJsonDecodeClass *json_parse_class;
+    SourceJsonClassSchema **json_parse_classes;
     SourceJsonEditRoot *json_edit_root;
 } SourceDirectRequest;
 typedef struct SourceDirectArguments {
@@ -117,7 +117,9 @@ static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
         if(!plan.values)return false;
     }
     if ((!plan.named_arguments && !source_argument_arity(ctx,node,index,supplied)) || !source_call_plan_arguments(ctx,node,&plan,&syntax,own_constraints)) return false;
-    if (request->json_parse_class && count == 1 && xr_xir_type_is_class(&ctx->types, types[0])) {
+    const bool lexical_record = request->json_parse_classes && count == 1 &&
+        (xr_xir_type_is_class(&ctx->types, types[0]) || xr_xir_type_is_struct(&ctx->types, types[0]));
+    if (lexical_record) {
         /* Only the governed source expansion can discharge this bound by
          * constructing from an authentic schema. No generic call is emitted. */
         if (!ctx->json_parse_module || index != ctx->json_parse.caller || prefix ||
@@ -128,8 +130,14 @@ static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
         XrXirDeclarations declarations;
         XrXirModule module = source_module_view(ctx, &declarations);
         XrXirProofContext proof = {&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
-        if (!source_json_decode_class_plan(ctx, node, types[0], &proof, request->json_parse_class)) goto done;
-        if (source_call_default_needed(&plan, 1, supplied)) {
+        XrXirStatus visibility = xr_xir_compile_type_access(&ctx->compile, &module, ctx->function, types[0]);
+        if (visibility != XR_XIR_OK)
+            return source_fail(ctx, node, visibility, "JSON parser requires an accessible nominal type");
+        if (!source_json_concrete_schema(ctx, node, types[0], &proof, request->json_parse_classes)) goto done;
+        if (!*request->json_parse_classes &&
+            !source_instantiation_prove(ctx, node, (XrXirDeclarationContext){XR_XIR_CONTEXT_FUNCTION,index,0},
+                substitution)) goto done;
+        if (*request->json_parse_classes && source_call_default_needed(&plan, 1, supplied)) {
             if (!source_json_class_parse_default(ctx, node, index)) goto done;
             /* The verified Reject initializer does not use the result binder. */
             default_types = (SourceSubstitution){&scalar_default_type,1};
