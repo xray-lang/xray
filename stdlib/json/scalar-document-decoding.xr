@@ -202,6 +202,26 @@ export fn jsonParseFloatArrayDocument(text: string) throws(JSON.ParseError) -> A
     return output
 }
 
+export fn jsonParseBoolArrayDocument(text: string) throws(JSON.ParseError) -> Array<bool> {
+    const bytes = text.copyBytes()
+    const span = jsonArrayDocumentSpan(bytes)
+    if (span.1 < 0) { throw JSON.ParseError.InvalidSyntax }
+    if (bytes[span.0] != 91) { throw JSON.ParseError.TypeMismatch }
+
+    var output: Array<bool> = []
+    var start = jsonWhitespaceEnd(bytes, span.0 + 1)
+    while (start < span.1 - 1) {
+        const first = bytes[start]
+        if (first != 116 && first != 102) { throw JSON.ParseError.TypeMismatch }
+        const stop = jsonScalarEnd(bytes, start)
+        output.push(first == 116)
+        const delimiter = jsonWhitespaceEnd(bytes, stop)
+        if (delimiter == span.1 - 1) { break }
+        start = jsonWhitespaceEnd(bytes, delimiter + 1)
+    }
+    return output
+}
+
 export fn jsonParseRecordTokens(text: string, fields: Array<string>, omission: Array<i64>, unknown: JSON.UnknownFields)
     throws(JSON.ParseError) -> Array<string> {
     var tokens: Array<string> = []

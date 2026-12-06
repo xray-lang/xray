@@ -84,6 +84,7 @@ tests/fixtures/lir_cli/json_scalar/public_dynamic_parse.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_dynamic_stringify.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_string_array.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_numeric_arrays.out text eol=lf
+tests/fixtures/lir_cli/json_scalar/public_bool_array_parse.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_nullable_scalars_parse.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_dynamic_generic_parse.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_dynamic_record_parse.out text eol=lf
