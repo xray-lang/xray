@@ -49,7 +49,8 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_open(const XrOsIoPolicy *memory,
  * zero length). An owner that was never set receives no notification. The
  * context stays live until operation_close succeeds. The callback must finish
  * without waiting for the caller, acquiring an owner lock, or reentering this
- * provider. Notification precedes worker retirement. */
+ * provider. Once notified, poll can read the outcome even if the worker has
+ * yet to exit. */
 XR_FUNC XrOsIoStatus xr_os_io_pipe_begin(XrOsPipeOwner *owner,
     const XrOsPipeRequest *request,const XrOsPipeQuery *query,XrOsPipeOperation *operation);
 /* Each poll is nonblocking and drives any pending synchronous-I/O cancellation.
