@@ -40,7 +40,7 @@ def main() -> None:
              "nullable_array", "nullable_inline_array", "nullable_inline_array_signature", "panic_nullable_array", "cfn_scalar_home_control",
              "local_loop", "loop_temporary", "nested_lifetimes", "loop_lifetimes", "loop_carry",
              "region_zero", "region_one", "region_set", "region_two", "region_scalar_phi", "push_capacity", "array_stationary_edges",
-             "element_update", "element_update_carried", "held_bounds", "held_entry_unshare",
+             "element_update", "element_update_carried", "held_bounds", "held_entry_unshare", "plain_bounds",
              "array_repeated_affine_fallback", "panic_array_repeated_affine_bounds",
              "panic_region_get", "panic_region_set",
              "ref_borrow", "ref_cfg", "ref_mixed", "ref_global_alias", "repeat_values", "repeat_strings", "panic_repeat_negative",
@@ -217,6 +217,14 @@ def main() -> None:
             # Every held chain here stays in one owner home, so its views share
             # one set of locals and no edge copies a view.
             assert "xrl_te" not in generated_text
+        if name == "plain_bounds":
+            # scan, indexed and reread read their Array parameter with no
+            # check, scan and reread with a call between its length and a
+            # read; unproven keeps the check on both of its reads.
+            checks = [body.count("xrt_native_array_get(") for body in re.findall(
+                r"^(?:static|XRL_STEP_BODY) [^\n]* xrl_\w+\([^\n]*\) \{\n(.*?)^}", generated_text,
+                re.MULTILINE | re.DOTALL) if "const XrtArrayBacking *array" in body]
+            assert sorted(checks) == [0, 0, 0, 2], checks
         if name == "held_entry_unshare":
             # Per function: entry checks, writes that keep a runtime update,
             # and the branches the entry check evaluates. The loops that write

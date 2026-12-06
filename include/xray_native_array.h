@@ -71,6 +71,18 @@ _Static_assert(offsetof(XrtArrayBacking, length) == 16 && offsetof(XrtArrayBacki
     offsetof(XrtArrayBacking, elements) == 32 && sizeof(XrtArrayBacking) == 32 &&
     32 % _Alignof(uint64_t) == 0 && 32 % _Alignof(double) == 0 && 32 % _Alignof(XrtManagedHeader *) == 0,
     "every Array tail begins at the same aligned physical prefix");
+/* The first element of an Array tail. AArch64 has no load that adds a scaled
+ * index and a constant offset together, so a compiler that folds the tail's
+ * offset into each element load also adds the index on every iteration of a
+ * loop. An empty asm hides the offset, and the address stays in a register
+ * the loop computes once. */
+static inline const unsigned char *xrt_array_elements(const XrtArrayBacking *array) {
+    const unsigned char *elements = array->elements;
+#if defined(__GNUC__) && defined(__aarch64__)
+    __asm__("" : "+r"(elements));
+#endif
+    return elements;
+}
 #endif
 #ifdef __cplusplus
 extern "C" {

@@ -246,11 +246,12 @@ static bool c_task_boundary(const LirC *c, const XrLirInstructionView *v) {
 
 /* A pending call or wait inside a loop resumes by jumping back into the loop
  * body. That second way into the loop keeps the C compiler from rotating it
- * or hoisting what does not change, on the fresh path too. Such a small body
- * is emitted once and inlined behind two entries: the resume entry passes the
- * saved frame and the fresh entry passes none, so the fresh copy loses the
- * resume dispatch and its loops have one entry. Address-taken bodies already
- * have the two entries; compact steps and generators resume their own way. */
+ * or hoisting what does not change, on the fresh path too. Such a body of
+ * moderate size is emitted once and inlined behind two entries: the resume
+ * entry passes the saved frame and the fresh entry passes none, so the fresh
+ * copy loses the resume dispatch and its loops have one entry. Address-taken
+ * bodies already have the two entries; compact steps and generators resume
+ * their own way. */
 static bool c_task_resume_in_loop(LirC *c, uint32_t id) {
     XrLirCfg g = {0};
     if (xr_lir_cfg_build(c->request->module, (XrLirFunction){c->request->module, id}, &g) != XR_LIR_OK) {
@@ -288,13 +289,22 @@ static bool c_task_resume_in_loop(LirC *c, uint32_t id) {
     return found;
 }
 
+/* A split body is compiled once behind each entry. The budget keeps that
+ * doubling to bodies of moderate size. */
+static bool c_task_split_size(const XrLirFunctionData *f) {
+    if (f->block_count > 64 || f->value_count > 512) return false;
+    uint32_t instructions = 0;
+    for (uint32_t b = 0; b < f->block_count; ++b) instructions += f->blocks[b].instruction_count;
+    return instructions <= 1024;
+}
+
 static void c_task_split_mark(LirC *c) {
     XrLirFunction current = c->function;
     for (uint32_t n = 0; n < c->closure_count && c->status == XR_LIR_C_OK; ++n) {
         uint32_t id = c->closure[n];
         const XrLirFunctionData *f = &c->request->module->functions[id - 1];
         if (!(c->seen[id - 1] & LIR_C_TASK_BODY) || c_compact_task(c, id) || f->generator ||
-            (c->callable_used && c->callable_used[id - 1]) || !c_small_callable_body(f)) continue;
+            (c->callable_used && c->callable_used[id - 1]) || !c_task_split_size(f)) continue;
         c->function = (XrLirFunction){c->request->module, id};
         if (c_task_resume_in_loop(c, id)) {
             c->seen[id - 1] |= LIR_C_TASK_SPLIT;

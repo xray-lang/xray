@@ -129,12 +129,17 @@ static void c_array_scalar_get(LirC *c, const XrLirInstructionView *v, uint32_t 
     c_text(c,"    { const XrtArrayBacking *array = (const XrtArrayBacking *)");
     c_value(c,v->operands[0]); c_text(c,";\n    const int64_t index = ");
     c_value(c,v->operands[1]); c_text(c,";\n");
+    if (xr_lir_held_fact(&c->held_facts, c->block, c->instruction - 1, XR_LIR_HELD_IN_BOUNDS)) {
+        c_format(c,"    memcpy(&v%" PRIu32 ", xrt_array_elements(array) + (size_t)index * sizeof(v%" PRIu32 "), sizeof(v%" PRIu32 "));\n    }\n",
+            v->result,v->result,v->result);
+        return;
+    }
     /* An unsigned comparison against a valid signed extent rejects negative
      * and oversized indices together. Any unrepresentable or malformed extent
      * keeps the receiver's original slow path and error ordering. */
     c_text(c,"    const size_t extent = array && array->length <= array->capacity && array->length <= INT64_MAX ? array->length : 0;\n"
         "    if ((uint64_t)index < extent) {\n");
-    c_format(c,"        memcpy(&v%" PRIu32 ", array->elements + (size_t)index * sizeof(v%" PRIu32 "), sizeof(v%" PRIu32 "));\n",
+    c_format(c,"        memcpy(&v%" PRIu32 ", xrt_array_elements(array) + (size_t)index * sizeof(v%" PRIu32 "), sizeof(v%" PRIu32 "));\n",
         v->result,v->result,v->result);
     c_text(c,"    } else { XrtArrayItem item = {0};\n");
     c_format(c,"        xrt_native_array_get((const XrtManagedHeader *)array, %s, index, &item, UINT32_C(%" PRIu32 "));\n",
