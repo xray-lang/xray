@@ -1771,13 +1771,12 @@ static void test_f64_constants_and_refusals(void) {
 static void test_function_refusal_location(void) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
-    XrLirType parameter = XR_LIR_U32;
-    XrLirFunction f = test_function(m, "refused_root", &parameter, 1, XR_LIR_I64);
+    XrLirFunction f = test_function(m, "refused_root", NULL, 0, XR_LIR_U16);
     XrLirBlock b = test_block(m, f, NULL, 0);
     OK(xr_lir_set_entry(m, f, b));
     (void)test_constant(m, b, XR_LIR_I64, 1);
     XrLirValue located;
-    XrLirInstruction i = {.op = XR_LIR_CONST, .type = XR_LIR_I64, .bits = 2,
+    XrLirInstruction i = {.op = XR_LIR_CONST, .type = XR_LIR_U16, .bits = 2,
         .source = {"function-refusal.xr", 19, 4, 5, 4, 9}};
     OK(xr_lir_emit_value(m, b, &i, &located));
     test_return(m, b, located);
@@ -1787,7 +1786,7 @@ static void test_function_refusal_location(void) {
     CHECK(xr_rbc_compile(m, f, &program, &diagnostic) == XR_RBC_COMPILE_UNSUPPORTED);
     CHECK(!program);
     xr_lir_module_destroy(m);
-    CHECK(strstr(diagnostic.message, "U32") != NULL);
+    CHECK(strstr(diagnostic.message, "supported typed function definition") != NULL);
     CHECK(!strcmp(diagnostic.path, "function-refusal.xr") && diagnostic.line == 4 &&
         diagnostic.column == 5 && diagnostic.function == f.id && diagnostic.instruction == 2);
 }

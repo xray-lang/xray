@@ -20,6 +20,7 @@
 #include "../xir/xxir_prelude_identity.h"
 #include "../base/xchecks.h"
 #include "shared/xr_atomic_order.h"
+#include "shared/xr_text_kernel.h"
 #include "../base/xmalloc.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -81,7 +82,7 @@ XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *m, const XrLirFunctio
 static const char *const lir_type_names[] = {"invalid", "unit", "i1",  "i8",  "i16", "i32", "i64",
                                              "u8", "u16", "u32", "u64", "f32", "f64", "ptr", "i64_cell",
                                              "string", "string_cell", "state", "state_ref", "array", "array_cell", "array_ref", "view_frame", "view_cell", "slice_i64", "string_ref", "function_scope",
-                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit", "task_group", "sender_string", "receiver_string", "atomic_i64", "atomic_bool", "task_string", "atomic_f64", "panic_info", "erased_error", "task_array_i64", "iterator_i64"};
+                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit", "task_group", "sender_string", "receiver_string", "atomic_i64", "atomic_bool", "task_string", "atomic_f64", "panic_info", "erased_error", "task_array_i64", "iterator_i64", "rune"};
 static const char *const lir_op_names[] = {
     "invalid",
 #define XR_LIR_OP(name, text, arity) text,
@@ -173,6 +174,8 @@ static bool lir_constant_valid(XrLirType type, uint64_t bits) {
         return bits <= 1;
     if (type == XR_LIR_PTR)
         return bits == 0;
+    if (type == XR_LIR_RUNE)
+        return xr_text_rune_is_scalar(bits);
     if (lir_integer(type)) {
         unsigned ordinal =
             type <= XR_LIR_I64 ? (unsigned) (type - XR_LIR_I8) : (unsigned) (type - XR_LIR_U8);
@@ -736,7 +739,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return lir_float(v->type) && a == v->type;
         case XR_LIR_ICMP:
             return v->type == XR_LIR_I1 && a == b &&
-                   (lir_integer(a) || ((a == XR_LIR_I1 || a == XR_LIR_PTR) &&
+                   (lir_integer(a) || ((a == XR_LIR_I1 || a == XR_LIR_PTR || a == XR_LIR_RUNE) &&
                                        (v->predicate == XR_LIR_EQ || v->predicate == XR_LIR_NE)));
         case XR_LIR_FCMP:
             return v->type == XR_LIR_I1 && lir_float(a) && a == b;
@@ -748,6 +751,12 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                    (v->predicate == XR_LIR_EQ || v->predicate == XR_LIR_NE);
         case XR_LIR_INTCAST:
             return lir_integer(a) && lir_integer(v->type);
+        case XR_LIR_RUNE_CHECK:
+            return a == XR_LIR_I64 && v->type == XR_LIR_RUNE;
+        case XR_LIR_RUNE_ORDINAL:
+            return a == XR_LIR_RUNE && (v->type == XR_LIR_I64 || v->type == XR_LIR_U32);
+        case XR_LIR_RUNE_WHITESPACE:
+            return a == XR_LIR_RUNE && v->type == XR_LIR_I1;
         case XR_LIR_ITOF:
             return lir_integer(a) && lir_float(v->type);
         case XR_LIR_FTOI:

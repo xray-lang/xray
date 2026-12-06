@@ -21,6 +21,7 @@
 #include "lir/xlir_map.h"
 #include "base/xchecks.h"
 #include "shared/xr_atomic_order.h"
+#include "shared/xr_text_kernel.h"
 #include "base/xmalloc.h"
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_task.h"

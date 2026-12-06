@@ -44,7 +44,7 @@ static XrLirValueLayoutStatus state_memory(XrtManagedStatus status) {
 static XrLirValueLayoutStatus state_key(const XrLirModule *module, const XrLirStateSlot *slot,
     XrLirValueLayoutKey *key) {
     XrLirType type = slot->payload;
-    bool supported = type >= XR_LIR_UNIT && type <= XR_LIR_F64;
+    bool supported = (type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
     if (type >= XR_LIR_TYPE_COUNT) {
         XrLirTypeView shape;
         if (xr_lir_type_view(module,type,&shape) != XR_LIR_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;

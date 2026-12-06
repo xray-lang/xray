@@ -974,7 +974,7 @@ XR_FUNC XrLirStatus xr_lir_type_layout(const XrLirModule *m, XrLirType type,
         case XR_LIR_I16: case XR_LIR_U16: layout.size = 2; layout.alignment = 2; break;
         case XR_LIR_I32: case XR_LIR_U32: case XR_LIR_F32:
             layout.size = 4; layout.alignment = 4; break;
-        case XR_LIR_I64: case XR_LIR_U64: case XR_LIR_F64: case XR_LIR_PTR:
+        case XR_LIR_I64: case XR_LIR_U64: case XR_LIR_F64: case XR_LIR_PTR: case XR_LIR_RUNE:
             layout.size = 8; layout.alignment = 8; break;
         case XR_LIR_PANIC_INFO: case XR_LIR_ERASED_ERROR:
         case XR_LIR_SENDER_STRING: case XR_LIR_RECEIVER_STRING:

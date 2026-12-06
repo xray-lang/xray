@@ -77,6 +77,7 @@ enum XrLirBuiltinType {
     XR_LIR_PANIC_INFO, XR_LIR_ERASED_ERROR, XR_LIR_TASK_ARRAY_I64,
     /* Owned handle to a lazy Iterator<i64, Never> whose producer is a generator. */
     XR_LIR_ITERATOR_I64,
+    XR_LIR_RUNE,
     XR_LIR_TYPE_COUNT
 };
 

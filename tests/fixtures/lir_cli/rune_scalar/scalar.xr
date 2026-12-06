@@ -1,0 +1,34 @@
+var saved: rune = '\u{E000}'
+
+fn ordinal(value: rune) -> u32 {
+    return value.toUInt32()
+}
+
+fn digit(value: u32) -> i64 {
+    return (value - 48) as i64
+}
+
+fn show(code: i64) {
+    const value = rune(code)
+    print(value)
+    print(value.toString())
+    print(ordinal(value))
+    print(value == '😀')
+    print(value != '雪')
+    print(i64(saved))
+    saved = '\u{10FFFF}'
+    print(saved.toUInt32())
+    print(len(rune(0).toString().bytes()))
+    print(' '.isWhitespace())
+    print('\u{0085}'.isWhitespace())
+    print('\u{3000}'.isWhitespace())
+    print('\u{200B}'.isWhitespace())
+    print(digit(ordinal('7')))
+    print((4294967295 as u32) > ordinal(value))
+    print((4294967295 as u32) + 1)
+    print((0 as u32) - 1)
+    print((4294967295 as u32) >> 32)
+    print(((4294967295 as u32) >> 31) as i64)
+}
+
+show(128512)

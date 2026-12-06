@@ -2620,6 +2620,16 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth-1].pc=pc+1;
         return XR_RBC_OK;
     }
+    if (access.operation == XR_RBC_VALUE_RUNE_CHECK || access.operation == XR_RBC_VALUE_RUNE_WHITESPACE) {
+        stack->frames[stack->depth-1].pc = pc;
+        int64_t value;
+        memcpy(&value, &rbc_value_register(stack, activation, access.source)->bits, sizeof(value));
+        XrRbcRegister *output = rbc_value_register(stack, activation, access.result);
+        if (access.operation == XR_RBC_VALUE_RUNE_CHECK)
+            output->bits = (uint64_t)xrt_native_rune_check(value, source);
+        else output->bits = xrt_native_rune_is_whitespace(value, source);
+        return XR_RBC_OK;
+    }
     if ((access.operation >= XR_RBC_VALUE_GENERATOR_NEW && access.operation <= XR_RBC_VALUE_ITERATOR_CLOSE) ||
         access.operation == XR_RBC_VALUE_ITERATOR_NTH) {
         stack->frames[stack->depth-1].pc = pc;

@@ -22,6 +22,7 @@
 #include "base/xchecks.h"
 #include "base/xsigned_rc.h"
 #include "base/xmax_align.h"
+#include "shared/xr_text_kernel.h"
 #include <stdalign.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -219,8 +220,8 @@ static XrtManagedStatus module_validate(XrtModuleState *state, const ModuleType 
                 return XRT_MANAGED_ARGUMENT;
         } else if (spec->kind == XRT_VALUE_BOOL && *top->value > 1) return XRT_MANAGED_ARGUMENT;
         else if (spec->kind == XRT_VALUE_RUNE) {
-            int64_t rune; memcpy(&rune, top->value, sizeof(rune));
-            if (rune < 0 || rune > 0x10ffff || (rune >= 0xd800 && rune <= 0xdfff)) return XRT_MANAGED_ARGUMENT;
+            uint64_t rune; memcpy(&rune, top->value, sizeof(rune));
+            if (!xr_text_rune_is_scalar(rune)) return XRT_MANAGED_ARGUMENT;
         } else if (spec->kind == XRT_VALUE_STRING) {
             XrtManagedHeader *owner; memcpy(&owner, top->value, sizeof(owner));
             if (!xrt_backing_string_matches(owner)) return XRT_MANAGED_ARGUMENT;

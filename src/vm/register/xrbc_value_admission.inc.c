@@ -693,8 +693,8 @@ static bool rbc_value_display_valid(const XrRbcModule *module,const XrRbcValueCo
     XrPodLayout expected={0};
     if (!xr_pod_scalar_layout(display->scalar,&expected)) return false;
     if (!display->nullable_depth)
-        return (display->scalar==XR_POD_BOOL || display->scalar==XR_POD_U8 || display->scalar==XR_POD_U64 ||
-                display->scalar==XR_POD_F32) &&
+        return (display->scalar==XR_POD_BOOL || display->scalar==XR_POD_U8 || display->scalar==XR_POD_U32 ||
+                display->scalar==XR_POD_U64 || display->scalar==XR_POD_F32 || display->scalar==XR_POD_RUNE) &&
             rbc_value_scalar(code,function,access.source,XR_RBC_BITS) &&
             display->physical.size==expected.size && display->physical.alignment==expected.alignment &&
             display->physical.scalar_count==expected.scalar_count;
@@ -1194,6 +1194,9 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_ITERATOR_NTH:
         return !a.index && rbc_value_kind(module,code,a.source) == XRT_VALUE_ITERATOR_I64 &&
             rbc_value_inline(module,code,a.source,false) && rbc_value_scalar(code,function,a.other,XR_RBC_BITS) &&
+            rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
+    case XR_RBC_VALUE_RUNE_CHECK: case XR_RBC_VALUE_RUNE_WHITESPACE:
+        return !a.index && !a.other && rbc_value_scalar(code,function,a.source,XR_RBC_BITS) &&
             rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
     case XR_RBC_VALUE_ARRAY_HOLD: case XR_RBC_VALUE_ARRAY_UNHOLD: case XR_RBC_VALUE_ARRAY_HELD_WRITE:
         return rbc_value_held_access_valid(module,code,function,a);

@@ -132,12 +132,32 @@ static inline bool xr_unicode_is_alnum(uint32_t cp) {
     return xr_unicode_is_property(cp, XR_UP_L) || xr_unicode_is_property(cp, XR_UP_Nd);
 }
 
+/* Separator ranges shared by the property table and scalar whitespace checks. */
+static inline const XrUnicodeRange *xr_unicode_separator_ranges(int *count) {
+    static const XrUnicodeRange ranges[] = {
+        {0x0020, 0x0020},  // Space
+        {0x00A0, 0x00A0},  // No-Break Space
+        {0x1680, 0x1680},  // Ogham Space Mark
+        {0x2000, 0x200A},  // Various spaces
+        {0x2028, 0x2029},  // Line/Paragraph Separator
+        {0x202F, 0x202F},  // Narrow No-Break Space
+        {0x205F, 0x205F},  // Medium Mathematical Space
+        {0x3000, 0x3000},  // Ideographic Space
+    };
+    *count = (int)(sizeof(ranges) / sizeof(ranges[0]));
+    return ranges;
+}
+
 static inline bool xr_unicode_is_whitespace(uint32_t cp) {
     if (cp < 0x80) {
         return cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == '\f' || cp == '\v';
     }
-    // White_Space also contains NEXT LINE, the non-ASCII control U+0085.
-    return cp == 0x85 || xr_unicode_is_property(cp, XR_UP_Z);
+    if (cp == 0x85) return true;
+    int count;
+    const XrUnicodeRange *ranges = xr_unicode_separator_ranges(&count);
+    for (int i = 0; i < count; ++i)
+        if (cp >= ranges[i].lo && cp <= ranges[i].hi) return true;
+    return false;
 }
 
 static inline bool xr_unicode_is_punct(uint32_t cp) {

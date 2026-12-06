@@ -30,6 +30,8 @@
 #include "shared/xerror_codes.h"
 #include "shared/xr_time_offset.h"
 #include "shared/xr_value_format_core.h"
+#include "shared/xr_text_kernel.h"
+#include "base/xunicode.h"
 #include "shared/xr_float_to_decimal.h"
 #include "shared/xr_range_core.h"
 #include <limits.h>
@@ -313,6 +315,7 @@ static uint64_t error_scalar_bits(const uint8_t *bytes,uint32_t size) {
 static XrPodScalar error_image_scalar(XrtValueKind kind) {
     switch (kind) {
     case XRT_VALUE_BOOL: return XR_POD_BOOL;
+    case XRT_VALUE_RUNE: return XR_POD_RUNE;
     case XRT_VALUE_I8: return XR_POD_I8;
     case XRT_VALUE_I16: return XR_POD_I16;
     case XRT_VALUE_I32: return XR_POD_I32;
@@ -1219,6 +1222,11 @@ static int error_snapshot_read(const void *context,XrValueFormatNode node,XrValu
     } else if (scalar.type>=XR_POD_U8 && scalar.type<=XR_POD_U64) {
         view->kind=XR_VALUE_FORMAT_UNSIGNED;
         view->unsigned_value=scalar.bits;
+    } else if (scalar.type==XR_POD_RUNE) {
+        if (!xr_text_rune_is_scalar(scalar.bits)) return 0;
+        view->size=xr_text_encode_rune((uint32_t)scalar.bits,view->scalar_bytes);
+        view->kind=XR_VALUE_FORMAT_BYTES;
+        view->bytes=view->scalar_bytes;
     } else if (scalar.type==XR_POD_F32 || scalar.type==XR_POD_F64) {
         if (!xr_float_to_decimal(scalar.type==XR_POD_F32 ? 32u : 64u,scalar.bits,
             (char *)view->scalar_bytes,sizeof(view->scalar_bytes),&view->size)) return 0;
@@ -1399,6 +1407,15 @@ XRAY_API_NORET void xrt_typed_panic(uint32_t code, uint32_t source_id) {
 XRAY_API_NORET void xrt_arithmetic_panic(uint32_t code, uint32_t source_id) {
     XR_CHECK(code == 420 || code == 421 || code == 422, "arithmetic operations use their admitted panic codes");
     xrt_typed_panic(code, source_id);
+}
+
+XRAY_API int64_t xrt_native_rune_check(int64_t value, uint32_t source_id) {
+    if (!xr_text_rune_is_scalar((uint64_t)value))
+        xrt_arithmetic_panic(XR_ERR_OVERFLOW, source_id);
+    return value;
+}
+XRAY_API bool xrt_native_rune_is_whitespace(int64_t value, uint32_t source_id) {
+    return xr_unicode_is_whitespace((uint32_t)xrt_native_rune_check(value, source_id));
 }
 
 static XR_NORET void clock_failure(uint32_t kind, uint32_t source_id, XrtHostClockReason reason) {

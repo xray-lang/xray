@@ -70,7 +70,7 @@ static bool c_value_mark(LirC *c, uint8_t *needed, size_t count, XrLirType type)
     if (type==XR_LIR_SET_I64_CELL || type==XR_LIR_SET_I64_REF) type=XR_LIR_SET_I64;
     /* A channel endpoint needs its own row: a stream's receiver arrives
      * without the Channel pair whose layout would otherwise bring it in. */
-    if ((type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type==XR_LIR_STRING || xr_lir_atomic_handle(type) ||
+    if ((type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type == XR_LIR_RUNE || type==XR_LIR_STRING || xr_lir_atomic_handle(type) ||
         xr_lir_iterator_handle(type) || xr_lir_channel_endpoint(type) || xr_lir_map_element(type) ||
         type==XR_LIR_SET_I64 || type >= XR_LIR_TYPE_COUNT)
         needed[type] = 1;
@@ -377,7 +377,7 @@ static bool c_values_private_scalars(LirC *c, const XrLirEdgeView *edge) {
         }
         switch (type) {
         case XR_LIR_I1: case XR_LIR_I8: case XR_LIR_I16: case XR_LIR_I32: case XR_LIR_I64:
-        case XR_LIR_U8: case XR_LIR_U16: case XR_LIR_U32: case XR_LIR_U64: case XR_LIR_F64:
+        case XR_LIR_U8: case XR_LIR_U16: case XR_LIR_U32: case XR_LIR_U64: case XR_LIR_F64: case XR_LIR_RUNE:
             found = true; break;
         default:
             return false;
