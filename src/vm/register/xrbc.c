@@ -581,6 +581,8 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_SLEEP:
         if (a >= registers || b || c || rbc_register_kind(function, a) != XR_RBC_BITS) return false;
         break;
+    case XR_RBC_TASK_YIELD:
+        return xr_rbc_module_code_owner(module) && !function->cleanup_only && !function->generator && !a && !b && !c;
     case XR_RBC_SLEEP_GUARD: case XR_RBC_SLEEP_RAISE:
         if (!xr_rbc_module_code_owner(module) ||
             function->spill_count - function->reference_spill_count - function->spill_parameter_count <
@@ -1323,6 +1325,8 @@ static void rbc_root_dispatch(void *context) {
     RbcRootResume *resume = context;
     XrRbcExecution *execution = resume->execution;
     if (execution->stack.guarded_wait) execution->stack.guarded_dependency = resume->dependency;
+    else if (execution->stack.task_wait == XRT_TASK_YIELD && resume->dependency.kind == XRT_TASK_CANCELLED)
+        rbc_deliver_cancel(&execution->stack,resume->dependency,execution->stack.task_wait_source);
     xr_rbc_dispatch_task(execution);
 }
 
@@ -1437,7 +1441,7 @@ static void rbc_worker_dispatch(void *context) {
     if (child->stack.guarded_wait && dispatch->dependency) child->stack.guarded_dependency = *dispatch->dependency;
     else if (!child->stack.group_wait && dispatch->dependency && dispatch->dependency->kind == XRT_TASK_CANCELLED)
         rbc_deliver_cancel(&child->stack, *dispatch->dependency, child->stack.task_wait_source);
-    child->stack.resuming_wait = dispatch->dependency && !child->stack.group_wait;
+    child->stack.resuming_wait = dispatch->dependency && !child->stack.group_wait && child->stack.task_wait != XRT_TASK_YIELD;
     if (!child->consumed) {
         child->consumed = true;
         xr_rbc_begin(child);

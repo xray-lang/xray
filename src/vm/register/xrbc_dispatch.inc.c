@@ -676,6 +676,14 @@ XR_RBC_CASE(SLEEP) {
     }
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(TASK_YIELD) {
+    uint32_t source = XR_RBC_SOURCE();
+    rbc_cancel_point(module,stack,source);
+    stack->task_wait = XRT_TASK_YIELD;
+    stack->task_wait_source = source;
+    frame->pc = pc;
+    return XR_RBC_OK;
+}
 XR_RBC_CASE(SLEEP_GUARD) {
     uint32_t source = XR_RBC_SOURCE();
     XrtSleepFailure failure = {0};

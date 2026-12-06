@@ -1,0 +1,18 @@
+fn step(ready: Sender<i64>) -> i64 {
+    ready.send(1)
+    Coro.yield()
+    print("unexpected")
+    return 0
+}
+
+fn run() {
+    const (ready, observed) = Channel<i64>(0)
+    var task = go step(ready)
+    print(observed.recvOr(0))
+    task.cancel()
+    print(task.awaitResult().ordinal)
+    ready.close()
+    observed.close()
+}
+
+run()

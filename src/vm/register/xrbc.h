@@ -174,7 +174,8 @@
     X(TASK_SPAWN_PINNED_BACKGROUND, ABX) \
     X(THREAD_JOIN, ABC) \
     X(THREAD_DONE, AB) \
-    X(RUNE_FROM_I64, AB)
+    X(RUNE_FROM_I64, AB) \
+    X(TASK_YIELD, NONE)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,

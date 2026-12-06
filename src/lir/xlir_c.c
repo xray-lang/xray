@@ -926,7 +926,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
         case XR_LIR_SLEEP_GUARD: case XR_LIR_SLEEP_RAISE: case XR_LIR_SCOPE_DRAIN_SLEEP: case XR_LIR_SCOPE_RAISE_DRAINED:
         case XR_LIR_CHANNEL_SEND_GUARD: case XR_LIR_CHANNEL_RECV_DISCARD_GUARD: case XR_LIR_CHANNEL_SEND_RAISE:
-        case XR_LIR_SLEEP: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
+        case XR_LIR_SLEEP: case XR_LIR_TASK_YIELD: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
         case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_JOIN:
         case XR_LIR_SCOPE_JOIN_CHECK: case XR_LIR_SCOPE_FINISH_OK:
         case XR_LIR_SCOPE_OPEN_FAILED: case XR_LIR_SCOPE_RAISE_OPEN:
@@ -960,7 +960,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             if (v->op == XR_LIR_TASK_WAIT_RESULT || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD ||
                 xr_lir_task_timeout(v->op) || v->op == XR_LIR_SCOPE_JOIN ||
-                v->op == XR_LIR_SLEEP || v->op == XR_LIR_SLEEP_GUARD) c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
+                v->op == XR_LIR_SLEEP || v->op == XR_LIR_SLEEP_GUARD || v->op == XR_LIR_TASK_YIELD)
+                c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_UNSUPPORTED, "task source map overflow");
                 else ++c->location_count;

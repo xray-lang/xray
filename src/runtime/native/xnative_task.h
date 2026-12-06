@@ -348,8 +348,6 @@ XR_FUNC void xrt_sched_close_wait(XrtScheduler *, XrtTaskHandle private_promise)
 XR_FUNC XrtManagedStatus xrt_sched_resolve(XrtScheduler *, XrtTaskHandle, XrtTaskResult);
 /* The wait_for of a step parked on a private wakeup by xrt_sched_park. */
 #define XRT_TASK_PARKED ((XrtTaskHandle)(uintptr_t)1)
-/* A continuation yields its own turn without acquiring a dependency. */
-#define XRT_TASK_YIELD ((XrtTaskHandle)(uintptr_t)2)
 typedef struct XrtTaskPark {
     XrtTask *task;
     uint64_t epoch;

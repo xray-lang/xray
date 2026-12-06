@@ -1024,6 +1024,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_PANIC_CODE: case XR_XIR_PANIC_MESSAGE:
         case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP:
         case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_CHECK_CANCELLED: case XR_XIR_TASK_IS_MAIN:
+        case XR_XIR_SUSPEND:
         case XR_XIR_THREAD_JOIN: case XR_XIR_THREAD_DONE:
         case XR_XIR_TIMER_AFTER_MS:
         case XR_XIR_CHANNEL_CAPACITY: case XR_XIR_CHANNEL_IS_CLOSED: case XR_XIR_CHANNEL_CLOSE:
@@ -5057,6 +5058,10 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
                 .operands=count?inputs:NULL,.operand_count=count,.source=lower_source(c)};
             if (!lower_build(c,lookup ? xr_lir_emit_value(c->module,f->blocks[b],&access,&f->values[result]) :
                 xr_lir_emit_effect(c->module,f->blocks[b],&access))) return false;
+        } else if (!handled && op->op == XR_XIR_SUSPEND) {
+            if (block->frontier || block->panic) return lower_unsupported(c,"yield across a cleanup or panic frontier");
+            XrLirInstruction yield = {.op=XR_LIR_TASK_YIELD,.type=XR_LIR_UNIT,.source=lower_source(c)};
+            if (!lower_build(c,xr_lir_emit_effect(c->module,f->blocks[b],&yield))) return false;
         } else if (!handled && op->op == XR_XIR_TASK_CHECK_CANCELLED) {
             XrLirInstruction check = {.op=XR_LIR_TASK_CHECK_CANCELLED, .type=XR_LIR_UNIT, .source=lower_source(c)};
             if (block->frontier && f->source->instructions[block->frontier - 1].op == XR_XIR_CLEANUP_REGISTER) {

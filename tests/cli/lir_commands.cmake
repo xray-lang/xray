@@ -662,6 +662,7 @@ add_test(NAME test_lir_cli_atomic_task_workers
         ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/ready_gap.xr
         ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/timer_gap.xr
         ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/serial_owner.xr
+        ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/coro_yield_next_checkpoint.xr
         "${CMAKE_C_COMPILER}")
 set_tests_properties(test_lir_cli_atomic_task_workers PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
 

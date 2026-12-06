@@ -1,0 +1,28 @@
+fn actor() { print("actor") }
+fn queueActor() { go actor() }
+
+fn rootTurn() {
+    queueActor()
+    print("root-before")
+    Coro.yield()
+    print("root-after")
+}
+
+fn step(flag: Atomic<bool>, n: i64) {
+    const saved = n + 1
+    print("worker-before")
+    Coro.yield()
+    const settled = flag.load(Ordering.Acquire) ? saved : -1
+    print("worker-after ${settled}")
+}
+
+fn workerTurn() {
+    const flag = Atomic(true)
+    var task = go step(flag, 42)
+    var sibling = go actor()
+    await task
+    await sibling
+}
+
+rootTurn()
+workerTurn()

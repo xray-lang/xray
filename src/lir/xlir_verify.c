@@ -1219,7 +1219,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (v->type != XR_LIR_I1 || v->bits || v->edge_count) goto invalid;
         return XR_LIR_OK;
     }
-    if (v->op == XR_LIR_TASK_CHECK_CANCELLED || v->op == XR_LIR_SLEEP_RAISE || v->op == XR_LIR_CHANNEL_SEND_RAISE || v->op == XR_LIR_TASK_RAISE_CANCEL) {
+    if (v->op == XR_LIR_TASK_YIELD && (f->cleanup_owner || f->generator)) goto invalid;
+    if (v->op == XR_LIR_TASK_YIELD || v->op == XR_LIR_TASK_CHECK_CANCELLED || v->op == XR_LIR_SLEEP_RAISE || v->op == XR_LIR_CHANNEL_SEND_RAISE || v->op == XR_LIR_TASK_RAISE_CANCEL) {
         if (v->type != XR_LIR_UNIT || v->result || v->bits || v->edge_count) goto invalid;
         return XR_LIR_OK;
     }
@@ -1484,6 +1485,9 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
             if (terminal != (i == block->instruction_count - 1))
                 return xr_lir_internal_error(d, "terminator must be the final instruction",
                                              index + 1, b + 1, i + 1, &v->source);
+            if (v->op == XR_LIR_TASK_YIELD && block->cleanup && block->cleanup->frontier)
+                return xr_lir_internal_error(d,"yield across a cleanup frontier is not supported",
+                    index + 1,b + 1,i + 1,&v->source);
             if (xr_lir_task_timeout(v->op) && (f->cleanup_owner || (block->cleanup && block->cleanup->frontier)))
                 return xr_lir_internal_error(d, "Task.timeout requires an ordinary activation without active cleanup",
                                              index + 1, b + 1, i + 1, &v->source);
@@ -1897,7 +1901,7 @@ static bool lir_dominates_use(const XrLirFunctionData *f, const LirGraph *g, uin
 static bool lir_scope_operation(const XrLirFunctionData *, const XrLirInstructionView *);
 static bool lir_scope_body(const XrLirModule *, const XrLirFunctionData *, uint32_t, const LirGraph *, uint32_t);
 static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function, const LirGraph *g,
-    XrLirDiagnostic *d) {
+    const uint8_t *yielding, XrLirDiagnostic *d) {
     uint32_t count = 0;
     bool groups = false;
     for (uint32_t id = 0; id < f->value_count; ++id) {
@@ -1942,6 +1946,11 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
         for (uint32_t i = 0; i < block->instruction_count; ++i) {
             const XrLirInstructionView *v = &block->instructions[i].view;
             const char *error = NULL;
+            bool yield = v->op == XR_LIR_TASK_YIELD ||
+                (yielding && (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) && yielding[v->callee - 1]);
+            if (yield)
+                for (size_t k = 0; k < bytes; ++k)
+                    if (live[k]) { error = "yield cannot suspend a live local Task owner"; break; }
             if (v->op == XR_LIR_SCOPE_BEGIN) {
                 if (group) error = "task scope replaces a live group";
                 group = v->result;
@@ -2890,7 +2899,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
             graph.multiplicity=blocks.may_repeat;graph.cleanup_rank=blocks.sink_first;
             graph.owns_multiplicity=status==XR_LIR_OK;
         }
-        if (status == XR_LIR_OK) status = lir_task_owners(m, f, index + 1, &graph, d);
+        if (status == XR_LIR_OK) status = lir_task_owners(m, f, index + 1, &graph, NULL, d);
         if (status==XR_LIR_OK) status=lir_frame_cell_constructors(f,index+1,&graph,d);
         if (status == XR_LIR_OK)
             status = lir_managed_owners(m, f, index + 1, &graph, seen, d);
@@ -2926,11 +2935,104 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
     XrLirStatus status = lir_startup_inventory(m,d);
     return status == XR_LIR_OK ? lir_cleanup_call_targets(m,d) : status;
 }
+
+typedef struct LirYieldCaller {
+    size_t next;
+    uint32_t function;
+} LirYieldCaller;
+
+/* A yielding direct call suspends all its callers. Keep the same task owner
+ * and cleanup restriction along that call chain. A spawn starts a different
+ * chain, and callable values need an independent receiving proof. */
+static XrLirStatus lir_verify_yield_paths(const XrLirModule *m, XrLirDiagnostic *d) {
+    size_t calls = 0;
+    bool present = false;
+    for (uint32_t fn = 0; fn < m->function_count; ++fn) {
+        const XrLirFunctionData *f = &m->functions[fn];
+        for (uint32_t b = 0; b < f->block_count; ++b)
+            for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
+                XrLirOp op = f->blocks[b].instructions[i].view.op;
+                present |= op == XR_LIR_TASK_YIELD;
+                if (op == XR_LIR_CALL || op == XR_LIR_INVOKE) ++calls;
+            }
+    }
+    if (!present) return XR_LIR_OK;
+    size_t *heads = xr_calloc(m->function_count,sizeof(*heads));
+    uint8_t *yielding = xr_calloc(m->function_count,1);
+    uint32_t *work = xr_calloc(m->function_count,sizeof(*work));
+    LirYieldCaller *callers = calls ? xr_calloc(calls,sizeof(*callers)) : NULL;
+    XrLirStatus status = XR_LIR_OK;
+    if (!heads || !yielding || !work || (calls && !callers)) {
+        status = lir_status_error(d,XR_LIR_OUT_OF_MEMORY,"cannot verify yield call paths");
+        goto done;
+    }
+    size_t at = 0;
+    uint32_t queued = 0;
+    for (uint32_t fn = 0; fn < m->function_count; ++fn) {
+        const XrLirFunctionData *f = &m->functions[fn];
+        for (uint32_t b = 0; b < f->block_count; ++b)
+            for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
+                const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
+                if (v->op == XR_LIR_TASK_YIELD && !yielding[fn]) {
+                    yielding[fn] = 1;
+                    work[queued++] = fn;
+                }
+                if (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) {
+                    size_t *head = &heads[v->callee - 1];
+                    callers[at] = (LirYieldCaller){.function=fn,.next=*head};
+                    *head = ++at;
+                }
+            }
+    }
+    for (uint32_t n = 0; n < queued; ++n)
+        for (size_t slot = heads[work[n]]; slot; slot = callers[slot - 1].next) {
+            uint32_t caller = callers[slot - 1].function;
+            if (!yielding[caller]) {
+                yielding[caller] = 1;
+                work[queued++] = caller;
+            }
+        }
+    for (uint32_t n = 0; n < queued && status == XR_LIR_OK; ++n) {
+        uint32_t fn = work[n];
+        const XrLirFunctionData *f = &m->functions[fn];
+        if (f->closure.callable || f->cleanup_owner || f->generator) {
+            status = xr_lir_internal_error(d,"yield requires a direct ordinary activation",fn + 1,0,0,NULL);
+            break;
+        }
+        for (uint32_t b = 0; b < f->block_count && status == XR_LIR_OK; ++b) {
+            const XrLirBlockData *block = &f->blocks[b];
+            if (!block->cleanup || !block->cleanup->frontier) continue;
+            for (uint32_t i = 0; i < block->instruction_count && status == XR_LIR_OK; ++i) {
+                const XrLirInstructionView *v = &block->instructions[i].view;
+                if ((v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) && yielding[v->callee - 1])
+                    status = xr_lir_internal_error(d,"yield cannot cross an active caller cleanup",fn + 1,b + 1,i + 1,&v->source);
+            }
+        }
+        if (status != XR_LIR_OK) break;
+        LirGraph graph = {0};
+        status = lir_graph_create(f,&graph);
+        if (status == XR_LIR_OK && !lir_graph_order(f,&graph)) status = XR_LIR_VERIFY_ERROR;
+        if (status == XR_LIR_OK) status = lir_task_owners(m,f,fn + 1,&graph,yielding,d);
+        xr_free(graph.memory);
+        if (status != XR_LIR_OK && d && d->status == XR_LIR_OK) {
+            lir_status_error(d,status,"cannot verify yield owners");
+            d->function = fn + 1;
+        }
+    }
+done:
+    xr_free(callers);
+    xr_free(work);
+    xr_free(yielding);
+    xr_free(heads);
+    return status;
+}
+
 static XrLirStatus lir_verify(const XrLirModule *m, XrLirDiagnostic *d,XrLirCallableFacts **facts,
     XrLirBlockConstructionFacts *multiplicity) {
     XrLirCallableFacts *temporary=NULL;
     XrLirCallableFacts **receiving=facts ? facts : m && m->slice_facts ? &temporary : NULL;
     XrLirStatus status=lir_verify_structure(m,d,receiving,multiplicity);
+    if (status == XR_LIR_OK) status = lir_verify_yield_paths(m,d);
     /* Every target's canonical captures are complete before the one loan pass.
      * Independent verification owns its receiving copy until that pass ends. */
     for (uint32_t f=0;status == XR_LIR_OK && f<m->function_count;++f) {

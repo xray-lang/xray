@@ -101,10 +101,12 @@ XRAY_API void xrt_native_scope_drop(XrtTaskScope *);
 typedef struct XrtTaskStep XrtTaskStep;
 typedef XrtTaskStep (*XrtTaskResume)(void *frame, XrtTaskResult dependency);
 typedef void (*XrtTaskFrameDrop)(void *frame);
+/* A continuation yields its own turn without acquiring a dependency. */
+#define XRT_TASK_YIELD ((XrtTaskHandle)(uintptr_t)2)
 struct XrtTaskStep {
-    /* A zero wait_for completes the task. Otherwise the scheduler owns the
-     * continuation, awaits the dependency, and resumes it on a later turn.
-     * Returning the same frame and destructor transfers it to the next wait. */
+    /* A zero wait_for completes the task. XRT_TASK_YIELD gives up a turn
+     * without a dependency. For a wait or yield the scheduler owns the
+     * continuation, and repeating the frame and destructor transfers them. */
     XrtTaskResult result;
     XrtTaskHandle wait_for;
     XrtTaskResume resume;

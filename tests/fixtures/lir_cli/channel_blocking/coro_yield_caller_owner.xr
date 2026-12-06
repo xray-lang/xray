@@ -1,0 +1,9 @@
+fn worker() -> i64 { return 1 }
+fn pause() { Coro.yield() }
+fn relay() { pause() }
+fn run() {
+    var task = go worker()
+    relay()
+    print(await task)
+}
+run()
