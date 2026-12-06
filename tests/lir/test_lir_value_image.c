@@ -386,9 +386,15 @@ static void class_array_update_failure_preserves_the_field(bool byte_array) {
     if (byte_array) {
         CHECK(xrt_class_array_field_push(&access,frame,3,&backings,-1)==XRT_MANAGED_ARGUMENT);
         CHECK(xrt_class_array_field_push(&access,frame,3,&backings,256)==XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_class_array_field_set_i64(&access,frame,3,&backings,0,-7)==XRT_MANAGED_ARGUMENT);
+    } else {
+        CHECK(xrt_class_array_field_set_i64(&access,frame,3,&backings,-1,-7)==XRT_MANAGED_BOUNDS);
+        CHECK(xrt_class_array_field_set_i64(&access,frame,3,&backings,1,-7)==XRT_MANAGED_BOUNDS);
     }
     xrt_billing_owner_fail_after(owner.billing,0);
     CHECK(xrt_class_array_field_push(&access,frame,3,&backings,appended)==XRT_MANAGED_OOM);
+    if (!byte_array)
+        CHECK(xrt_class_array_field_set_i64(&access,frame,3,&backings,0,-7)==XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(owner.billing,SIZE_MAX);
     XrtBillingStats after=xrt_billing_owner_stats(owner.billing);
     CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
@@ -408,6 +414,16 @@ static void class_array_update_failure_preserves_the_field(bool byte_array) {
     MANAGED(xrt_class_array_field_copy(&access,frame,4));
     read=NULL;
     MANAGED(xrt_managed_slot_borrow(frame,4,&read)); CHECK(read==old);
+    if (!byte_array) {
+        MANAGED(xrt_class_array_field_set_i64(&access,frame,3,&backings,0,appended));
+        MANAGED(xrt_class_array_field_copy(&access,frame,4));
+        read=NULL;
+        MANAGED(xrt_managed_slot_borrow(frame,4,&read)); CHECK(read!=old);
+        const XrtArrayBacking *changed = (const XrtArrayBacking *)read;
+        CHECK(changed->length==1 && !memcmp(changed->elements,&appended,sizeof(appended)));
+        CHECK(!memcmp(((const XrtArrayBacking *)old)->elements,&item,sizeof(item)));
+        MANAGED(xrt_managed_slot_borrow(frame,3,&work)); CHECK(!work);
+    }
     MANAGED(xrt_managed_root_destroy(&root)); xrt_backing_types_drop(&backings);
     xrt_value_image_drop(&bound); owner_drop(&owner); CHECK(owner.audit.final==1);
 }

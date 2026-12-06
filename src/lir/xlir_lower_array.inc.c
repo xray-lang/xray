@@ -71,6 +71,24 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
     const XrXirInstruction *op = &f->source->instructions[i];
     *handled = true;
     if (op->op == XR_XIR_OBJECT_PLACE || op->op == XR_XIR_FIELD_PLACE) return true;
+    if (op->op == XR_XIR_ARRAY_SET) {
+        if (op->args[1] != 3 || op->args[0] > f->source->operand_count ||
+            f->source->operand_count - op->args[0] < 3)
+            return lower_unsupported(c, "invalid checked Array indexed assignment operands");
+        const uint32_t *operands = f->source->operands + op->args[0];
+        const XrXirInstruction *intermediate = NULL;
+        const XrXirInstruction *root = lower_class_place_root(f->source, operands[0], &intermediate);
+        if (!root || intermediate) { *handled = false; return true; }
+        const XrXirInstruction *field = lower_place_definition(f->source, operands[0]);
+        if (lower_array_element(c, field->type) != XR_LIR_I64)
+            return lower_unsupported(c, "indexed assignment requires a writable Class Array<i64> field");
+        XrLirValue arguments[3];
+        if (!lower_value(f, root->args[0], &arguments[0]) || !lower_value(f, operands[1], &arguments[1]) ||
+            !lower_value(f, operands[2], &arguments[2])) return false;
+        XrLirInstruction update = {.op=XR_LIR_CLASS_ARRAY_SET, .type=XR_LIR_UNIT, .operands=arguments,
+            .operand_count=3, .bits=(uint64_t)field->immediate, .source=lower_source(c)};
+        return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &update));
+    }
     bool whole = op->op == XR_XIR_CLASS_SET;
     if (!whole && op->op != XR_XIR_PLACE_READ && op->op != XR_XIR_PLACE_WRITE && op->op != XR_XIR_ARRAY_PUSH) {
         *handled = false;

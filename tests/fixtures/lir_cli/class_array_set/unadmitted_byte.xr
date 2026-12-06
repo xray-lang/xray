@@ -1,0 +1,6 @@
+class Holder {
+    items: Array<u8> = [1]
+}
+
+const holder = Holder()
+holder.items[0] = 5

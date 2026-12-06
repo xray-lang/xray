@@ -21,7 +21,7 @@ static bool c_record_point(const XrLirInstructionView *v) {
         (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
         v->op == XR_LIR_CLASS_SCALAR_WRITE || v->op == XR_LIR_CLASS_STRING_WRITE ||
         v->op == XR_LIR_CLASS_ARRAY_WRITE || v->op == XR_LIR_CLASS_ARRAY_PUSH ||
-        v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES ||
+        v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES || v->op == XR_LIR_CLASS_ARRAY_SET ||
         v->op == XR_LIR_VALUE_RETAIN || v->op == XR_LIR_VALUE_DROP;
 }
 static void c_host_file_read_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
@@ -91,7 +91,8 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
     bool read = v->op == XR_LIR_CLASS_FIELD;
     bool push = v->op == XR_LIR_CLASS_ARRAY_PUSH;
     bool repeat = v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES;
-    bool edit = push || repeat;
+    bool set = v->op == XR_LIR_CLASS_ARRAY_SET;
+    bool edit = push || repeat || set;
     const XrLirValueHome *object = &c->homes->values[v->operands[0]];
     const XrLirHomeWorkspace *workspace = edit ? c_array_workspace(c) : NULL;
     if (edit && !workspace) return;
@@ -104,6 +105,7 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
     bool row_item = item == XR_LIR_ARRAY || xr_lir_class_payload(c->request->module, item, NULL);
     if (push) operation = item == XR_LIR_STRING ? "push_string" : row_item ? "push_row" : "push";
     if (repeat) operation = "repeat_bytes";
+    if (set) operation = "set_i64";
     c_format(c, "    xrt_native_class_array_field_%s(&(XrtNativeClassField){", operation);
     c_value(c,v->operands[0]);
     c_format(c,", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64 ")}", object->type, v->bits);
@@ -114,7 +116,7 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
             row_item ? ", (const XrtManagedHeader *)" : ", ");
         c_value(c, v->operands[1]);
     }
-    if (repeat) {
+    if (repeat || set) {
         c_text(c, ", ");
         c_value(c, v->operands[2]);
     }
@@ -316,7 +318,8 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_host_file_instruction(c, v, source);
         return;
     }
-    if (v->op == XR_LIR_CLASS_ARRAY_WRITE || v->op == XR_LIR_CLASS_ARRAY_PUSH || v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES) {
+    if (v->op == XR_LIR_CLASS_ARRAY_WRITE || v->op == XR_LIR_CLASS_ARRAY_PUSH ||
+        v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES || v->op == XR_LIR_CLASS_ARRAY_SET) {
         c_class_array_field(c,v,source);
         return;
     }

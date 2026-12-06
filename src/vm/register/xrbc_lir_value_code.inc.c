@@ -988,11 +988,17 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_CLASS_STRING_WRITE:
         access.operation=XR_RBC_VALUE_CLASS_STRING_WRITE;
         access.index=(uint32_t)i->bits; break;
-    case XR_LIR_CLASS_ARRAY_WRITE: case XR_LIR_CLASS_ARRAY_PUSH: case XR_LIR_CLASS_ARRAY_REPEAT_BYTES:
+    case XR_LIR_CLASS_ARRAY_WRITE: case XR_LIR_CLASS_ARRAY_PUSH:
+    case XR_LIR_CLASS_ARRAY_REPEAT_BYTES: case XR_LIR_CLASS_ARRAY_SET:
         access.operation=i->op==XR_LIR_CLASS_ARRAY_WRITE ? XR_RBC_VALUE_CLASS_ARRAY_WRITE :
-            i->op==XR_LIR_CLASS_ARRAY_PUSH ? XR_RBC_VALUE_CLASS_ARRAY_PUSH : XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES;
+            i->op==XR_LIR_CLASS_ARRAY_PUSH ? XR_RBC_VALUE_CLASS_ARRAY_PUSH :
+            i->op==XR_LIR_CLASS_ARRAY_SET ? XR_RBC_VALUE_CLASS_ARRAY_SET : XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES;
         access.index=(uint32_t)i->bits;
-        if (i->op==XR_LIR_CLASS_ARRAY_REPEAT_BYTES) {
+        if (i->op==XR_LIR_CLASS_ARRAY_SET) {
+            access.other = i->operands[2];
+            access.count = 1;
+            if (!rbc_lir_value_arguments(c, &i->operands[1], access.count, &access.first)) return false;
+        } else if (i->op==XR_LIR_CLASS_ARRAY_REPEAT_BYTES) {
             access.count=1;
             if (!rbc_lir_value_arguments(c,i->operands+2,1,&access.first)) return false;
         }

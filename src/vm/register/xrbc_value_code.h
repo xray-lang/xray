@@ -140,7 +140,8 @@ typedef enum XrRbcValueOperation {
     /* source is the Class, other the distance, and first/count names the count operand. */
     XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES,
     XR_RBC_VALUE_NET_RESOLVE,
-    XR_RBC_VALUE_UNICODE_PROPERTY_ID, XR_RBC_VALUE_UNICODE_HAS_PROPERTY
+    XR_RBC_VALUE_UNICODE_PROPERTY_ID, XR_RBC_VALUE_UNICODE_HAS_PROPERTY,
+    XR_RBC_VALUE_CLASS_ARRAY_SET
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {
@@ -171,6 +172,9 @@ typedef struct XrRbcValueAccess {
      * other to the borrowed key slot, while keeping their pending workspace. */
     /* SET index is the dedicated LIR operation and other its one-based common
      * SET_OPERATION event. Operands and workspace follow the same real homes. */
+    /* CLASS_ARRAY_SET uses source for the instance, index for its field
+     * ordinal, other for the item, and first/count for the signed index SSA
+     * operand. Window names the same pending workspace as a field append. */
     /* SLICE index is its closed role, first/count its full SSA operand span.
      * Only NEW over a real State reference uses source=XR_LIR_STATE_REF as the
      * received closed READ binding role, not another SSA operand or write cap.

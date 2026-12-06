@@ -403,7 +403,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 v->bits < count && fields[v->bits].type == v->type;
         }
         case XR_LIR_CLASS_SCALAR_WRITE: case XR_LIR_CLASS_STRING_WRITE:
-        case XR_LIR_CLASS_ARRAY_WRITE: case XR_LIR_CLASS_ARRAY_PUSH: case XR_LIR_CLASS_ARRAY_REPEAT_BYTES: {
+        case XR_LIR_CLASS_ARRAY_WRITE: case XR_LIR_CLASS_ARRAY_PUSH:
+        case XR_LIR_CLASS_ARRAY_REPEAT_BYTES: case XR_LIR_CLASS_ARRAY_SET: {
             const XrLirRecordField *fields;
             uint32_t count;
             if (!xr_lir_class_payload(m,a,&a) || xr_lir_aggregate_fields(m,a,&fields,&count) != XR_LIR_OK ||
@@ -418,6 +419,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             XrLirType element = field->array_element;
             if (v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES)
                 return element == XR_LIR_U8 && b == XR_LIR_I64 && f->values[v->operands[2]-1].type == XR_LIR_I64;
+            if (v->op == XR_LIR_CLASS_ARRAY_SET)
+                return element == XR_LIR_I64 && b == XR_LIR_I64 && f->values[v->operands[2] - 1].type == XR_LIR_I64;
             const XrLirValueData *input = &f->values[v->operands[1] - 1];
             if (v->op == XR_LIR_CLASS_ARRAY_PUSH && xr_lir_class_string_matrix_element(m, element))
                 return b == XR_LIR_ARRAY && input->array_element == XR_LIR_STRING;
@@ -1084,6 +1087,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED && v->op != XR_LIR_CHECKED_EMPTY_ARRAY &&
         v->op != XR_LIR_CLASS_SCALAR_WRITE && v->op != XR_LIR_CLASS_STRING_WRITE &&
         v->op != XR_LIR_CLASS_ARRAY_WRITE && v->op != XR_LIR_CLASS_ARRAY_PUSH && v->op != XR_LIR_CLASS_ARRAY_REPEAT_BYTES &&
+        v->op != XR_LIR_CLASS_ARRAY_SET &&
         v->op != XR_LIR_STATE_GROUP_INITIALIZE && v->op != XR_LIR_SLICE_CLEANUP &&
         v->op != XR_LIR_SLICE_FORMAL_CLEANUP && v->op != XR_LIR_MAP_LITERAL_NEW &&
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&

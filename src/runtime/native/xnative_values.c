@@ -1008,6 +1008,16 @@ XRAY_API void xrt_native_class_array_field_push_row(const XrtNativeClassField *f
         status = xrt_class_array_field_push_row(&access, frame, workspace, binding, item);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
+
+XRAY_API void xrt_native_class_array_field_set_i64(const XrtNativeClassField *field,
+    XrtManagedFrame *frame, size_t workspace, int64_t index, int64_t item, uint32_t source) {
+    XrtClassFieldAccess access = native_class_field(field, source);
+    const XrtBackingTypes *types = NULL;
+    XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source), &types);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_class_array_field_set_i64(&access, frame, workspace, types, index, item);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
 static NativeEnvironmentType *find_environment_type(NativeEnvironmentType *type, const XrtValuePlan *plan) {
     while (type && type->plan != plan) type = type->next;
     return type;
