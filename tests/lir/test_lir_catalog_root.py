@@ -674,7 +674,8 @@ def run_cold_json_record_parse(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     consumers = set()
     for name, evidence in (("public_record_parse", "public-json-record-parse-cold"),
-                           ("public_nested_record_parse", "public-json-nested-record-parse-cold")):
+                           ("public_nested_record_parse", "public-json-nested-record-parse-cold"),
+                           ("public_numeric_arrays", "public-json-numeric-arrays-cold")):
         fixture = fixtures / f"{name}.xr"
         consumer = namespace / fixture.name
         shutil.copyfile(fixture, consumer)
@@ -789,6 +790,7 @@ def run_json_warm_controls(args, work):
                           b"[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange")
     run_json_public_controls(args, work / "public-json-controls")
     run_public_json_document(args, work / "public-json-string-array", "public_string_array")
+    run_public_json_document(args, work / "public-json-numeric-arrays", "public_numeric_arrays")
 
 
 def run_json_warm_write_controls(args, work):

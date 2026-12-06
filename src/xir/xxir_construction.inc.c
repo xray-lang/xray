@@ -240,16 +240,15 @@ XR_FUNC const XrXirBorrowReturns *xr_xir_compile_construction_borrow_returns(con
     return construction?&construction->borrow_returns:NULL;
 }
 static bool construction_json_reader_ids(const XrXirJsonCodecSite *site) {
-    if (site->string_array_reader) {
-        uint32_t array = site->string_array_reader - 1;
-        if (array == site->caller || array == site->integer_reader || array == site->float_reader ||
-            array == site->bool_reader || array == site->string_reader) return false;
-    }
-    return site->caller != site->integer_reader && site->caller != site->float_reader &&
-        site->caller != site->bool_reader && site->caller != site->string_reader &&
-        site->integer_reader != site->float_reader && site->integer_reader != site->bool_reader &&
-        site->integer_reader != site->string_reader && site->float_reader != site->bool_reader &&
-        site->float_reader != site->string_reader && site->bool_reader != site->string_reader;
+    uint32_t ids[5 + XR_XIR_JSON_ARRAY_READER_COUNT] = {
+        site->caller, site->integer_reader, site->float_reader, site->bool_reader, site->string_reader};
+    size_t count = 5;
+    for (uint32_t i = 0; i < XR_XIR_JSON_ARRAY_READER_COUNT; ++i)
+        if (site->array_readers[i]) ids[count++] = site->array_readers[i] - 1;
+    for (size_t i = 0; i < count; ++i)
+        for (size_t prev = 0; prev < i; ++prev)
+            if (ids[i] == ids[prev]) return false;
+    return true;
 }
 
 XR_FUNC XrXirStatus xir_construction_shape(const XrXirCompileContext *context,
@@ -273,9 +272,11 @@ XR_FUNC XrXirStatus xir_construction_shape(const XrXirCompileContext *context,
     const XrXirJsonCodecSite *site = &construction->json_parse;
     if (construction->has_json_parse) {
         if (!construction_json_reader_ids(site)) return XR_XIR_BAD_STRUCTURE;
-    } else if (site->caller || site->instruction || site->integer_reader || site->float_reader ||
-        site->bool_reader || site->string_reader || site->string_array_reader) {
-        return XR_XIR_BAD_STRUCTURE;
+    } else {
+        if (site->caller || site->instruction || site->integer_reader || site->float_reader ||
+            site->bool_reader || site->string_reader) return XR_XIR_BAD_STRUCTURE;
+        for (uint32_t i = 0; i < XR_XIR_JSON_ARRAY_READER_COUNT; ++i)
+            if (site->array_readers[i]) return XR_XIR_BAD_STRUCTURE;
     }
     return construction_slots_shape(context,&construction->slots,control);
 }
@@ -316,7 +317,7 @@ static XrXirStatus construction_compare_bindings(
         if (a->caller != b->caller || a->instruction != b->instruction ||
             a->integer_reader != b->integer_reader || a->float_reader != b->float_reader ||
             a->bool_reader != b->bool_reader || a->string_reader != b->string_reader ||
-            a->string_array_reader != b->string_array_reader) {
+            memcmp(a->array_readers, b->array_readers, sizeof(a->array_readers))) {
             *same = false;
             return XR_XIR_OK;
         }

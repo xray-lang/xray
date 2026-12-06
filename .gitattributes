@@ -81,6 +81,7 @@ tests/fixtures/lir_cli/json_scalar/recursive_map_local.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_dynamic_parse.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_dynamic_stringify.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_string_array.out text eol=lf
+tests/fixtures/lir_cli/json_scalar/public_numeric_arrays.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/decode_exact.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/invoke_owned_input.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/borrow_register_pressure.out text eol=lf

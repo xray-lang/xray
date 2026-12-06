@@ -684,11 +684,14 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
         row.native_callable=checked_u32(c,row.native_callable);
         if (c->reading) borrowed[i]=row;
     }
-    /* Scalar-only packets keep their original receiver contract. */
+    /* Preserve the scalar-only and string-array packet layouts. Numeric
+     * array packets carry all three optional ordinals in canonical order. */
+    const uint32_t *arrays = owner->json_parse.array_readers;
     uint32_t parse = checked_u32(c, c->reading || !owner->has_json_parse ? 0 :
-        owner->json_parse.string_array_reader ? 2 : 1);
+        arrays[XR_XIR_JSON_ARRAY_READER_I64] || arrays[XR_XIR_JSON_ARRAY_READER_F64] ? 3 :
+        arrays[XR_XIR_JSON_ARRAY_READER_STRING] ? 2 : 1);
     if (c->status != XR_XIR_OK) return;
-    if (parse > 2) { c->status = XR_XIR_BAD_STRUCTURE; return; }
+    if (parse > 3) { c->status = XR_XIR_BAD_STRUCTURE; return; }
     if (parse) {
         XrXirJsonCodecSite site = c->reading ? (XrXirJsonCodecSite){0} : owner->json_parse;
         site.caller = checked_u32(c, site.caller);
@@ -697,9 +700,17 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
         site.float_reader = checked_u32(c, site.float_reader);
         site.bool_reader = checked_u32(c, site.bool_reader);
         site.string_reader = checked_u32(c, site.string_reader);
-        if (parse == 2) {
-            site.string_array_reader = checked_u32(c, site.string_array_reader);
-            if (!site.string_array_reader) c->status = XR_XIR_BAD_STRUCTURE;
+        if (parse >= 2) {
+            uint32_t *string = &site.array_readers[XR_XIR_JSON_ARRAY_READER_STRING];
+            *string = checked_u32(c, *string);
+            if (parse == 2 && !*string) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse == 3) {
+            uint32_t *integer = &site.array_readers[XR_XIR_JSON_ARRAY_READER_I64];
+            uint32_t *floating = &site.array_readers[XR_XIR_JSON_ARRAY_READER_F64];
+            *integer = checked_u32(c, *integer);
+            *floating = checked_u32(c, *floating);
+            if (!*integer && !*floating) c->status = XR_XIR_BAD_STRUCTURE;
         }
         if (c->reading && c->status == XR_XIR_OK) {
             owner->json_parse = site;

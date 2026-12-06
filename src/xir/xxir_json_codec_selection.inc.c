@@ -62,6 +62,16 @@ static bool json_codec_reader(const XrXirModule *module, uint32_t function, uint
         body->result == result && body->error_type == error && !generic->parameter_count;
 }
 
+static const struct {
+    XrXirType element;
+    const char *declaration;
+} json_array_readers[] = {
+#define XR_XIR_JSON_ARRAY_READER(name, element, declaration) \
+    [XR_XIR_JSON_ARRAY_READER_##name] = {element, declaration},
+    XR_XIR_JSON_ARRAY_READERS(XR_XIR_JSON_ARRAY_READER)
+#undef XR_XIR_JSON_ARRAY_READER
+};
+
 XR_FUNC XrXirStatus xir_json_codec_site_signature(const XrXirModule *module,
     const XrXirJsonCodecSite *site) {
     static const char scalar_document[] =
@@ -98,12 +108,13 @@ XR_FUNC XrXirStatus xir_json_codec_site_signature(const XrXirModule *module,
         !json_codec_reader(module, site->string_reader, owner, XR_XIR_STRING,
             body->error_type, "jsonParseStringDocument"))
         return XR_XIR_BAD_TYPE;
-    if (site->string_array_reader) {
-        uint32_t index = site->string_array_reader - 1;
+    for (uint32_t i = 0; i < XR_XIR_JSON_ARRAY_READER_COUNT; ++i) {
+        if (!site->array_readers[i]) continue;
+        uint32_t index = site->array_readers[i] - 1;
         if (index >= module->function_count) return XR_XIR_BAD_TYPE;
         XrXirType result = module->functions[index].result;
-        if (xr_xir_array_element(module->types, result) != XR_XIR_STRING ||
-            !json_codec_reader(module, index, owner, result, body->error_type, "jsonParseStringArrayDocument"))
+        if (xr_xir_array_element(module->types, result) != json_array_readers[i].element ||
+            !json_codec_reader(module, index, owner, result, body->error_type, json_array_readers[i].declaration))
             return XR_XIR_BAD_TYPE;
     }
     return XR_XIR_OK;
@@ -125,13 +136,15 @@ XR_FUNC XrXirStatus xir_json_codec_select_reader(const XrXirTypes *types, const 
     case XR_XIR_STRING:
         *selected = site->string_reader;
         return XR_XIR_OK;
-    default:
-        if (site->string_array_reader && xr_xir_array_element(types, result) == XR_XIR_STRING) {
-            *selected = site->string_array_reader - 1;
-            return XR_XIR_OK;
-        }
-        return XR_XIR_UNSUPPORTED;
+    default: break;
     }
+    const XrXirType element = xr_xir_array_element(types, result);
+    for (uint32_t i = 0; i < XR_XIR_JSON_ARRAY_READER_COUNT; ++i) {
+        if (!site->array_readers[i] || element != json_array_readers[i].element) continue;
+        *selected = site->array_readers[i] - 1;
+        return XR_XIR_OK;
+    }
+    return XR_XIR_UNSUPPORTED;
 }
 
 XR_FUNC XrXirStatus xir_json_codec_site_default(const XrXirCompileContext *context,

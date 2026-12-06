@@ -744,8 +744,7 @@ static bool source_library_json_parse(SourceContext *ctx, const SourceLibraryMap
     if (!site) return true;
     if (site->caller >= map->function_count || site->integer_reader >= map->function_count ||
         site->float_reader >= map->function_count || site->bool_reader >= map->function_count ||
-        site->string_reader >= map->function_count || site->string_array_reader > map->function_count ||
-        unit->has_json_parse)
+        site->string_reader >= map->function_count || unit->has_json_parse)
         return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON scalar identity is invalid");
     uint32_t caller = map->functions[site->caller];
     if (caller == UINT32_MAX) return true;
@@ -753,13 +752,22 @@ static bool source_library_json_parse(SourceContext *ctx, const SourceLibraryMap
     uint32_t float_reader = map->functions[site->float_reader];
     uint32_t bool_reader = map->functions[site->bool_reader];
     uint32_t string_reader = map->functions[site->string_reader];
-    uint32_t string_array = site->string_array_reader ? map->functions[site->string_array_reader - 1] : 0;
     if (integer_reader == UINT32_MAX || float_reader == UINT32_MAX || bool_reader == UINT32_MAX ||
-        string_reader == UINT32_MAX || string_array == UINT32_MAX)
+        string_reader == UINT32_MAX)
         return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON readers are outside the selected closure");
-    unit->json_parse = (XrXirJsonCodecSite){
-        caller, site->instruction, integer_reader, float_reader, bool_reader, string_reader,
-        site->string_array_reader ? string_array + 1 : 0};
+    XrXirJsonCodecSite mapped = {.caller=caller,.instruction=site->instruction,.integer_reader=integer_reader,
+        .float_reader=float_reader,.bool_reader=bool_reader,.string_reader=string_reader};
+    for (uint32_t i = 0; i < XR_XIR_JSON_ARRAY_READER_COUNT; ++i) {
+        uint32_t reader = site->array_readers[i];
+        if (!reader) continue;
+        if (reader > map->function_count)
+            return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON array reader identity is invalid");
+        uint32_t local = map->functions[reader - 1];
+        if (local == UINT32_MAX)
+            return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON array reader is outside the selected closure");
+        mapped.array_readers[i] = local + 1;
+    }
+    unit->json_parse = mapped;
     unit->has_json_parse = true;
     return true;
 }

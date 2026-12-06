@@ -1083,16 +1083,19 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
             build->status = XR_XIR_BAD_STRUCTURE;
             return false;
         }
-        XrXirType array = XR_XIR_UNIT;
-        if (site->string_array_reader) {
-            if (site->string_array_reader > build->module->function_count) {
+        XrXirType results[4 + XR_XIR_JSON_ARRAY_READER_COUNT] = {
+            XR_XIR_I64, XR_XIR_F64, XR_XIR_BOOL, XR_XIR_STRING};
+        size_t count = 4;
+        for (uint32_t i = 0; i < XR_XIR_JSON_ARRAY_READER_COUNT; ++i) {
+            uint32_t reader = site->array_readers[i];
+            if (!reader) continue;
+            if (reader > build->module->function_count) {
                 build->status = XR_XIR_BAD_STRUCTURE;
                 return false;
             }
-            array = build->module->functions[site->string_array_reader - 1].result;
+            results[count++] = build->module->functions[reader - 1].result;
         }
-        const XrXirType results[] = {XR_XIR_I64, XR_XIR_F64, XR_XIR_BOOL, XR_XIR_STRING, array};
-        for (size_t r = 0; r < sizeof(results) / sizeof(*results) && results[r] != XR_XIR_UNIT; ++r) {
+        for (size_t r = 0; r < count; ++r) {
             uint32_t target;
             build->status = xir_json_codec_select_reader(build->module->types, site, results[r], &target);
             if (build->status != XR_XIR_OK ||
