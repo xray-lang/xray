@@ -1204,6 +1204,7 @@ struct XrtTestSession {
     const XrtNativeTestFile *native_file;
     XrtLocationOwner *locations;
     XrtMetadataCloser close_metadata;
+    uint32_t deadline_action, deadline_milliseconds;
     bool active, initialized, initialization_failed;
 };
 
@@ -1307,9 +1308,12 @@ static XrtExecutionStatus native_test_step(void *context, XrtModuleLayout *layou
     if (state) xrt_native_values_use_state(root, state, file->state->values);
     XrtStateInvocation invocation = {
         initialize ? file->initializer : file->actions[action->action], NULL, state};
+    XrtTestActionBudget budget = {0};
+    if (!initialize && session->deadline_action == action->action + 1)
+        budget.milliseconds = session->deadline_milliseconds;
     return xrt_run_embedded_test_action(session->locations, action->failure, state_root_invoke,
         &invocation, root, session->close_metadata, initialize ? NULL : action->hook,
-        initialize ? NULL : action->control, (XrtTestActionBudget){0});
+        initialize ? NULL : action->control, budget);
 }
 
 XR_FUNC XrtManagedStatus xrt_test_session_create_native_with_metadata_close(const XrtNativeTestFile *file,
@@ -1335,6 +1339,18 @@ XR_FUNC XrtManagedStatus xrt_test_session_create_native_with_metadata_close(cons
 XR_FUNC XrtManagedStatus xrt_test_session_create_native(const XrtNativeTestFile *file,
     XrtTestSession **output) {
     return xrt_test_session_create_native_with_metadata_close(file, xr_os_io_file_metadata_close, output);
+}
+
+XR_FUNC XrtManagedStatus xrt_test_session_create_native_with_deadline(const XrtNativeTestFile *file,
+    uint32_t action, XrtSynchronousStateRoot invoke, uint32_t milliseconds, XrtTestSession **output) {
+    if (!milliseconds || milliseconds > INT32_MAX || !file || !file->actions || action >= file->action_count ||
+        !invoke || invoke != file->actions[action]) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status = xrt_test_session_create_native(file, output);
+    if (status == XRT_MANAGED_OK) {
+        (*output)->deadline_action = action + 1;
+        (*output)->deadline_milliseconds = milliseconds;
+    }
+    return status;
 }
 
 XR_FUNC XrtLocationOwner *xrt_test_session_locations(const XrtTestSession *session) {

@@ -1913,11 +1913,15 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND) {
-        c_format(c, "    v%" PRIu32 " = xrt_native_task_begin_cancel_unwind(%" PRIu32 ");\n", v->result,site);
+        const char *probe = c_test_deadline_guard(c, v->op)
+            ? "xrt_test_action_deadline_begin_unwind" : "xrt_native_task_begin_cancel_unwind";
+        c_format(c, "    v%" PRIu32 " = %s(%" PRIu32 ");\n", v->result, probe, site);
         return;
     }
     if (v->op == XR_LIR_TASK_RAISE_CANCEL) {
-        c_format(c, "    xrt_native_task_raise_cancel(%" PRIu32 ");\n",site);
+        if (c_test_deadline_guard(c, v->op))
+            c_text(c, "    xrt_test_action_deadline_raise();\n");
+        else c_format(c, "    xrt_native_task_raise_cancel(%" PRIu32 ");\n", site);
         return;
     }
     if (v->op == XR_LIR_TASK_CHECK_CANCELLED) {

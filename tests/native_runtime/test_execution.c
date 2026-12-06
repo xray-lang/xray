@@ -418,6 +418,9 @@ static void managed_test_session_close_only(void) {
     XrtSourceMap sources = {xrt_locations_get(where, 1), xrt_locations_count(where), NULL, 0};
     XrtSynchronousStateRoot actions[] = {session_metadata_failure, session_after_metadata};
     XrtNativeTestFile file = {&sources, NULL, session_initialize, actions, 2, 0};
+    XrtTestSession *invalid = NULL;
+    CHECK(xrt_test_session_create_native_with_deadline(&file, 0, actions[1], 50, &invalid) ==
+        XRT_MANAGED_ARGUMENT && !invalid);
     for (unsigned retire = 0; retire < 2; ++retire) {
         MetadataRetirement call = {.fail_guest=true};
         metadata_retirement = &call;

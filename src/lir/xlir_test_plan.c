@@ -8,6 +8,7 @@
  * xlir_test_plan.c - Read-only consumers of the owned test plan
  */
 #include "xlir_test_plan_internal.h"
+#include "xlir_internal.h"
 
 XR_FUNC bool xr_lir_test_plan_catalog(const XrLirTestPlan *plan, XrLirTestCatalogView *output) {
     if (!plan || !plan->catalog || !output) return false;
@@ -44,4 +45,52 @@ XR_FUNC XrLirStatus xr_lir_test_plan_check_role(const XrLirTestPlan *plan, uint3
         function.module != role.function.module || function.id != role.function.id)
         return XR_LIR_INVALID_ARGUMENT;
     return XR_LIR_OK;
+}
+
+XR_FUNC const char *xr_lir_test_plan_select_deadline(const XrLirTestPlan *plan, uint32_t ordinal,
+    const XrLirFunction *actions, uint32_t count, uint32_t milliseconds, XrLirTestDeadline *output) {
+    XrLirTestPlanRole role;
+    XrLirFunction initializer = xr_lir_test_plan_initializer(plan);
+    if (!milliseconds || milliseconds > INT32_MAX || !output || !actions || !count || !initializer.module ||
+        count > xr_lir_function_count(initializer.module) ||
+        xr_lir_test_plan_role_at(plan, ordinal, &role) != XR_LIR_OK || role.role != XR_XIR_TEST_ROLE_TEST ||
+        !role.synchronous || !role.function.id)
+        return "deadline requires an exact synchronous test role";
+    uint32_t action = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (actions[i].module != role.function.module || actions[i].id != role.function.id) continue;
+        if (action) return "deadline action appears twice";
+        action = i + 1;
+    }
+    if (!action) return "deadline action is not selected";
+    *output = (XrLirTestDeadline){.action=action, .function=role.function.id, .milliseconds=milliseconds};
+    return NULL;
+}
+
+/* A deadline projection may replace only a verified cleanup guard in an
+ * action that cannot also be called, bound or started by guest code. */
+XR_FUNC bool xr_lir_test_deadline_root_guarded(const XrLirModule *input, uint32_t deadline) {
+    if (!input || !deadline || deadline > input->function_count) return false;
+    bool guarded = false;
+    for (uint32_t f = 0; f < input->function_count; ++f) {
+        const XrLirFunctionData *function = &input->functions[f];
+        bool body = f + 1 == deadline, cleanup = function->cleanup_owner == deadline;
+        for (uint32_t b = 0; b < function->block_count; ++b) {
+            const XrLirBlockData *block = &function->blocks[b];
+            for (uint32_t n = 0; n < block->instruction_count; ++n) {
+                const XrLirInstructionView *v = &block->instructions[n].view;
+                if (v->callee == deadline) return false;
+                if (!body && !cleanup) continue;
+                if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO ||
+                    v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) return false;
+                if (v->callee) {
+                    if (v->callee > input->function_count) return false;
+                    const XrLirFunctionData *callee = &input->functions[v->callee - 1];
+                    if (callee->kind != XR_LIR_FUNCTION_EXTERNAL && callee->cleanup_owner != deadline) return false;
+                }
+                guarded |= body && v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND;
+            }
+        }
+    }
+    return guarded;
 }

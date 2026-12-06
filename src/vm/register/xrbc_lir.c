@@ -2873,33 +2873,6 @@ typedef struct RbcLirCompileSelection {
     uint32_t deadline_function;
 } RbcLirCompileSelection;
 
-/* A deadline projection may replace only a verified cleanup guard in an
- * action that cannot also be called, bound or started by guest code. */
-static bool rbc_lir_deadline_root(const XrLirModule *input, uint32_t deadline) {
-    bool guarded = false;
-    for (uint32_t f = 0; f < input->function_count; ++f) {
-        const XrLirFunctionData *function = &input->functions[f];
-        bool body = f + 1 == deadline, cleanup = function->cleanup_owner == deadline;
-        for (uint32_t b = 0; b < function->block_count; ++b) {
-            const XrLirBlockData *block = &function->blocks[b];
-            for (uint32_t n = 0; n < block->instruction_count; ++n) {
-                const XrLirInstructionView *v = &block->instructions[n].view;
-                if (v->callee == deadline) return false;
-                if (!body && !cleanup) continue;
-                if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO ||
-                    v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) return false;
-                if (v->callee) {
-                    if (v->callee > input->function_count) return false;
-                    const XrLirFunctionData *callee = &input->functions[v->callee - 1];
-                    if (callee->kind != XR_LIR_FUNCTION_EXTERNAL && callee->cleanup_owner != deadline) return false;
-                }
-                guarded |= body && v->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND;
-            }
-        }
-    }
-    return guarded;
-}
-
 static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunction entry,
     RbcLirCompileSelection selection,
     XrRbcProgram **output, XrRbcCompileDiagnostic *d) {
@@ -2928,7 +2901,7 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
                 XR_RBC_COMPILE_OUT_OF_MEMORY : XR_RBC_COMPILE_INVALID, invalid.message, invalid.source);
         }
     }
-    if (selection.deadline_function && !rbc_lir_deadline_root(input, selection.deadline_function))
+    if (selection.deadline_function && !xr_lir_test_deadline_root_guarded(input, selection.deadline_function))
         return rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED, "deadline requires a guarded test-only root", (XrLirSource){0});
     XrLirFunction startup;
     uint32_t startup_modules;
@@ -3235,24 +3208,12 @@ XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile_with_deadline(const XrLir
     XrRbcCompileDiagnostic local = {0};
     if (!diagnostic) diagnostic = &local;
     *diagnostic = (XrRbcCompileDiagnostic){0};
-    XrLirTestPlanRole role;
+    XrLirTestDeadline deadline;
+    const char *error = xr_lir_test_plan_select_deadline(plan, ordinal, actions, count, milliseconds, &deadline);
+    if (error) return rbc_lir_error(diagnostic, XR_RBC_COMPILE_INVALID, error, (XrLirSource){0});
     XrLirFunction initializer = xr_lir_test_plan_initializer(plan);
-    if (!milliseconds || milliseconds > INT32_MAX || !actions || !count || !initializer.module ||
-        count > xr_lir_function_count(initializer.module) ||
-        xr_lir_test_plan_role_at(plan, ordinal, &role) != XR_LIR_OK || role.role != XR_XIR_TEST_ROLE_TEST ||
-        !role.synchronous || !role.function.id)
-        return rbc_lir_error(diagnostic, XR_RBC_COMPILE_INVALID, "deadline requires an exact synchronous test role", (XrLirSource){0});
-    uint32_t deadline_action = 0;
-    for (uint32_t i = 0; i < count; ++i) {
-        if (xr_lir_test_plan_check_role(plan, ordinal, actions[i]) != XR_LIR_OK) continue;
-        if (deadline_action)
-            return rbc_lir_error(diagnostic, XR_RBC_COMPILE_INVALID, "deadline action appears twice", (XrLirSource){0});
-        deadline_action = i + 1;
-    }
-    if (!deadline_action)
-        return rbc_lir_error(diagnostic, XR_RBC_COMPILE_INVALID, "deadline action is not selected", (XrLirSource){0});
     return rbc_test_session_compile(initializer.module, initializer, actions, count, xr_os_io_file_metadata_close,
-        deadline_action, milliseconds, output, diagnostic);
+        deadline.action, deadline.milliseconds, output, diagnostic);
 }
 
 typedef struct RbcTestAction {

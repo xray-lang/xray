@@ -59,6 +59,15 @@ XR_FUNC XrLirStatus xr_lir_test_plan_role_at(const XrLirTestPlan *, uint32_t ord
 /* Exact role and owner check for future callers receiving a function handle. */
 XR_FUNC XrLirStatus xr_lir_test_plan_check_role(const XrLirTestPlan *, uint32_t ordinal,
     XrLirFunction);
+typedef struct XrLirTestDeadline {
+    uint32_t action; /* One-based action position in the caller's selected table. */
+    uint32_t function, milliseconds;
+} XrLirTestDeadline;
+/* Returns a diagnostic on refusal, leaving the selection untouched. */
+XR_FUNC const char *xr_lir_test_plan_select_deadline(const XrLirTestPlan *, uint32_t ordinal,
+    const XrLirFunction *actions, uint32_t count, uint32_t milliseconds, XrLirTestDeadline *);
+/* Called only after complete LIR verification of the selected plan's module. */
+XR_FUNC bool xr_lir_test_deadline_root_guarded(const XrLirModule *, uint32_t function);
 XR_FUNC void xr_lir_test_plan_free(XrLirTestPlan *);
 
 #endif // XLIR_TEST_PLAN_H

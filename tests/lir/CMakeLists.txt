@@ -71,7 +71,7 @@ target_link_libraries(lir_c_run PRIVATE xray_lir_c xray_lir_lower)
 add_executable(lir_test_suite_vm lir_test_suite_vm.c)
 target_link_libraries(lir_test_suite_vm PRIVATE xray_lir_c xray_lir_lower xray_lir_bytecode xray_native_runtime)
 add_executable(test_lir_test_deadline test_lir_test_deadline.c)
-target_link_libraries(test_lir_test_deadline PRIVATE xray_lir_lower xray_lir_bytecode xray_native_runtime)
+target_link_libraries(test_lir_test_deadline PRIVATE xray_lir_c xray_lir_lower xray_lir_bytecode xray_native_runtime)
 add_executable(lir_pipeline_eval lir_pipeline_eval.c)
 target_link_libraries(lir_pipeline_eval PRIVATE xray_lir_c xray_lir_lower xray_lir_bytecode xray_native_runtime)
 add_executable(lir_catalog_root_driver lir_catalog_root_driver.c)
@@ -292,9 +292,10 @@ add_test(NAME test_lir_test_suite_catalog COMMAND ${XRAY_PYTHON} -X utf8
     --vm-driver $<TARGET_FILE:lir_test_suite_vm>
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/test-suite" ${lir_test_suite_args})
 set_tests_properties(test_lir_test_suite_catalog PROPERTIES LABELS "unit;lir;vm;native;test-role" TIMEOUT 120)
-add_test(NAME test_lir_test_deadline COMMAND test_lir_test_deadline
-    "${CMAKE_CURRENT_SOURCE_DIR}/programs/test-role-deadline-controlled.xr" "${PROJECT_SOURCE_DIR}/stdlib")
-set_tests_properties(test_lir_test_deadline PROPERTIES LABELS "unit;lir;vm;test-role" TIMEOUT 30)
+add_test(NAME test_lir_test_deadline COMMAND ${XRAY_PYTHON} -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_test_deadline.py" --driver $<TARGET_FILE:test_lir_test_deadline>
+    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/test-deadline" ${lir_test_suite_args})
+set_tests_properties(test_lir_test_deadline PROPERTIES LABELS "unit;lir;vm;native;test-role" TIMEOUT 120)
 foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_f64_map json_read json_read_require json_read_required_classes
         json_f64_matrix_path json_bool_matrix_path json_string_matrix
         json_lexical_record_map json_parse json_parse_with_rest json_throwing_callbacks

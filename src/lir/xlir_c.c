@@ -63,6 +63,7 @@ typedef struct LirC {
     const XrLirCRequest *request;
     const XrLirFunction *test_actions;
     uint32_t test_action_count;
+    const XrLirTestDeadline *test_deadline;
     const XrLirFunction *json_host_reader;
     const char *export_symbol;
     XrLirCDiagnostic *diagnostic;
@@ -681,6 +682,11 @@ static const char *c_step_owner_kind(const LirC *c, XrLirType type, XrLirType el
     return c_task_owner_kind(type);
 }
 #include "../xir/xxir_prelude_identity.h"
+static bool c_test_deadline_guard(const LirC *c, XrLirOp operation) {
+    return c->test_deadline && c->function.id == c->test_deadline->function &&
+        (operation == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || operation == XR_LIR_TASK_RAISE_CANCEL);
+}
+
 #include "xlir_c_tasks.inc.c"
 static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
@@ -1005,7 +1011,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c->channels = true;
                 c->seen[c->function.id - 1] |= LIR_C_CHANNEL_WAIT | LIR_C_TASK_BODY;
             }
-            c->runtime = c->tasks = true;
+            c->runtime = true;
+            c->tasks |= !c_test_deadline_guard(c, v->op);
             if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
                 c_visit(c, v->callee);
                 c->seen[v->callee - 1] |= (v->bits & XR_LIR_GO_MAY_SUSPEND) ? LIR_C_STEP_WORKER : LIR_C_TASK_WORKER;
@@ -2820,7 +2827,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
     if (c->json_host_result)
         c_text(c, "#include \"runtime/native/xnative_json_host.h\"\n");
     if (c->channels) c_text(c, "#include \"xray_native_channel.h\"\n");
-    if (c->tasks) c_text(c, "#include \"xray_native_task.h\"\n");
+    if (c->tasks || c->test_deadline) c_text(c, "#include \"xray_native_task.h\"\n");
     if (c->direct_step_results)
         c_text(c, "typedef struct { int64_t value; bool present, ok, ready; } XrlDirectStepResult;\n");
     if (c->resolver) c_text(c, "#include \"xray_native_resolve.h\"\n");
@@ -3052,11 +3059,12 @@ typedef enum LirCRootKind { LIR_C_ENTRY, LIR_C_STANDALONE, LIR_C_HOSTED, LIR_C_J
 
 static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *output,
     XrLirCDiagnostic *diagnostic, LirCRootKind root_kind, const XrLirFunction *actions, uint32_t action_count,
-    const char *export_symbol, const XrLirFunction *json_host_reader) {
+    const char *export_symbol, const XrLirFunction *json_host_reader, const XrLirTestDeadline *deadline) {
     if (diagnostic)
         *diagnostic = (XrLirCDiagnostic) {0};
     LirC c = {.request = request, .diagnostic = diagnostic, .test_actions = actions,
-        .test_action_count = action_count, .export_symbol = export_symbol, .json_host_reader = json_host_reader,
+        .test_action_count = action_count, .test_deadline = deadline, .export_symbol = export_symbol,
+        .json_host_reader = json_host_reader,
         .runtime = root_kind == LIR_C_HOSTED || root_kind == LIR_C_JSON_HOST_RESULT,
         .json_host_result = root_kind == LIR_C_JSON_HOST_RESULT};
     if (export_symbol && !c_export_symbol_valid(export_symbol)) {
@@ -3151,19 +3159,27 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
         c_error(&c, XR_LIR_C_UNSUPPORTED, "standalone callable results require an external outcome owner");
         return c.status;
     }
+    bool verify = deadline != NULL;
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
-    XrLirDiagnostic invalid;
-    XrLirStatus status = xr_lir_verify(request->module, &invalid);
-    if (status != XR_LIR_OK) {
-        c.function.id = invalid.function;
-        c.block = invalid.block;
-        c.instruction = invalid.instruction;
-        c.source = invalid.source;
-        c_error(&c, status == XR_LIR_OUT_OF_MEMORY ? XR_LIR_C_OUT_OF_MEMORY : XR_LIR_C_INVALID_LIR,
-                invalid.message);
+    verify = true;
+#endif
+    if (verify) {
+        XrLirDiagnostic invalid;
+        XrLirStatus status = xr_lir_verify(request->module, &invalid);
+        if (status != XR_LIR_OK) {
+            c.function.id = invalid.function;
+            c.block = invalid.block;
+            c.instruction = invalid.instruction;
+            c.source = invalid.source;
+            c_error(&c, status == XR_LIR_OUT_OF_MEMORY ? XR_LIR_C_OUT_OF_MEMORY : XR_LIR_C_INVALID_LIR,
+                    invalid.message);
+            return c.status;
+        }
+    }
+    if (deadline && !xr_lir_test_deadline_root_guarded(request->module, deadline->function)) {
+        c_error(&c, XR_LIR_C_UNSUPPORTED, "deadline requires a guarded test-only root");
         return c.status;
     }
-#endif
     if (!c_request_poll(&c))
         return c.status;
     c_prepare_types(&c);
@@ -3279,22 +3295,22 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
 
 XR_FUNC XrLirCStatus xr_lir_emit_c(const XrLirCRequest *request, XrLirCOutput *output,
     XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, NULL, 0, NULL, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, NULL, 0, NULL, NULL, NULL);
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_standalone(const XrLirCRequest *request, XrLirCOutput *output,
     XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, LIR_C_STANDALONE, NULL, 0, NULL, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_STANDALONE, NULL, 0, NULL, NULL, NULL);
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_hosted(const XrLirCRequest *request, XrLirCOutput *output,
     XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, LIR_C_HOSTED, NULL, 0, NULL, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_HOSTED, NULL, 0, NULL, NULL, NULL);
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_json_host(const XrLirCRequest *request, XrLirFunction reader,
     XrLirCOutput *output, XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, LIR_C_JSON_HOST_RESULT, NULL, 0, NULL, &reader);
+    return c_emit_output(request, output, diagnostic, LIR_C_JSON_HOST_RESULT, NULL, 0, NULL, &reader, NULL);
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_test_session(const XrLirCRequest *request,
@@ -3305,10 +3321,27 @@ XR_FUNC XrLirCStatus xr_lir_emit_c_test_session(const XrLirCRequest *request,
         c_error(&c, XR_LIR_C_BAD_ARGUMENT, "test session requires an action");
         return c.status;
     }
-    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, actions, count, NULL, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, actions, count, NULL, NULL, NULL);
+}
+
+XR_FUNC XrLirCStatus xr_lir_emit_c_test_session_with_deadline(const XrLirCRequest *request, const XrLirTestPlan *plan,
+    uint32_t role, const XrLirFunction *actions, uint32_t count, uint32_t milliseconds,
+    XrLirCOutput *output, XrLirCDiagnostic *diagnostic) {
+    XrLirTestDeadline deadline;
+    const char *error = xr_lir_test_plan_select_deadline(plan, role, actions, count, milliseconds, &deadline);
+    XrLirFunction initializer = xr_lir_test_plan_initializer(plan);
+    if (!error && (!request || request->module != initializer.module || request->entry.module != initializer.module ||
+        request->entry.id != initializer.id)) error = "deadline requires the selected test plan initializer";
+    if (error) {
+        LirC c = {.request=request,.diagnostic=diagnostic};
+        if (diagnostic) *diagnostic = (XrLirCDiagnostic){0};
+        c_error(&c, XR_LIR_C_BAD_ARGUMENT, error);
+        return c.status;
+    }
+    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, actions, count, NULL, NULL, &deadline);
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_scalar_export(const XrLirCRequest *request,
     const char *symbol, XrLirCOutput *output, XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, NULL, 0, symbol ? symbol : "", NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, NULL, 0, symbol ? symbol : "", NULL, NULL);
 }

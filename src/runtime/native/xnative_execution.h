@@ -210,7 +210,6 @@ XR_FUNC const XrtHostExecutionControl *xrt_execution_host_control(void);
 XR_FUNC XrtExecutionStatus xrt_run_embedded_owned_with_metadata_close(const XrtLocationOwner *, XrtExecutionFailure *,
     XrtSynchronousRoot, void *context, XrtValueRoot *, XrtMetadataCloser);
 
-typedef struct XrtTestSession XrtTestSession;
 typedef XrtExecutionStatus (*XrtTestSessionStep)(void *, XrtModuleLayout *, XrtModuleState *, bool);
 /* The backend keeps its immutable code and borrowed image alive through owner
  * retirement. Each step owns a fresh execution scope. An initialization
@@ -248,10 +247,6 @@ typedef struct XrtTestActionBudget {
 XR_FUNC XrtExecutionStatus xrt_run_embedded_test_action(const XrtLocationOwner *, XrtExecutionFailure *,
     XrtSynchronousRoot, void *context, XrtValueRoot *, XrtMetadataCloser,
     const XrtTestRetirementHook *, const XrtHostExecutionControl *, XrtTestActionBudget);
-/* A verified safe point latches the current root's timeout or clock failure.
- * Its failure edge runs lexical cleanup before publishing the latched cause. */
-XR_FUNC bool xrt_test_action_deadline_begin_unwind(uint32_t source_id);
-XR_FUNC XR_NORET void xrt_test_action_deadline_raise(void);
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native_with_retirement_hook(XrtTestSession *, uint32_t,
     const XrtTestRetirementHook *, XrtExecutionFailure *);
 /* The initialized receiver is separate from ordinary failure storage. It must

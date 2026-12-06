@@ -264,7 +264,13 @@ static void c_test_session_roots(LirC *c) {
     for (uint32_t i = 0; i < c->test_action_count && c_request_poll(c); ++i)
         c_format(c, "    xrl_test_root_%" PRIu32 ",\n", i + 1);
     c_text(c, "};\n\n");
-    c_format(c, "const XrtNativeTestFile xrl_test_file = {\n"
+    c_format(c, "%sconst XrtNativeTestFile xrl_test_file = {\n"
         "    &xrt_standalone_source_map, %s, xrl_test_root_0, xrl_test_actions, %" PRIu32 ", %s\n};\n",
-        c->state ? "&xrl_state_spec" : "NULL", c->test_action_count, c_execution_flags(c));
+        c->test_deadline ? "static " : "", c->state ? "&xrl_state_spec" : "NULL",
+        c->test_action_count, c_execution_flags(c));
+    if (c->test_deadline)
+        c_format(c, "XrtManagedStatus xrl_create_timed_test_session(XrtTestSession **output) {\n"
+            "    return xrt_test_session_create_native_with_deadline(&xrl_test_file, UINT32_C(%" PRIu32 "), "
+            "xrl_test_root_%" PRIu32 ", UINT32_C(%" PRIu32 "), output);\n}\n",
+            c->test_deadline->action - 1, c->test_deadline->action, c->test_deadline->milliseconds);
 }
