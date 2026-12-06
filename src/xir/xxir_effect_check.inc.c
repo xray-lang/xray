@@ -1086,8 +1086,8 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
         XrXirType results[4 + XR_XIR_JSON_SPECIAL_READER_COUNT] = {
             XR_XIR_I64, XR_XIR_F64, XR_XIR_BOOL, XR_XIR_STRING};
         size_t count = 4;
-        for (uint32_t i = 0; i < XR_XIR_JSON_SPECIAL_READER_COUNT; ++i) {
-            uint32_t reader = site->special_readers[i];
+        for (uint32_t slot = 0; slot < XR_XIR_JSON_SPECIAL_READER_COUNT; ++slot) {
+            uint32_t reader = site->special_readers[slot];
             if (!reader) continue;
             if (reader > build->module->function_count) {
                 build->status = XR_XIR_BAD_STRUCTURE;
