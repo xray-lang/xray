@@ -84,6 +84,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
         for (uint32_t n = 0; n < view.instruction_count; ++n) {
             XrLirInstructionView instruction; xr_lir_instruction_view(c->input,block,n,&instruction);
             if (rbc_lir_owned_spawn(c, &instruction) || instruction.op == XR_LIR_HOST_PROCESS_EXIT ||
+                instruction.op == XR_LIR_UNICODE_HAS_PROPERTY ||
                 instruction.op == XR_LIR_HOST_DIRECTORY || instruction.op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE ||
                 instruction.op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
                 (instruction.op >= XR_LIR_HOST_DIRECTORY_FRAME && instruction.op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
@@ -763,6 +764,12 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_NET_RESOLVE:
         access.operation = XR_RBC_VALUE_NET_RESOLVE;
         access.index = (uint32_t)i->bits;
+        break;
+    case XR_LIR_UNICODE_PROPERTY_ID:
+        access.operation = XR_RBC_VALUE_UNICODE_PROPERTY_ID;
+        break;
+    case XR_LIR_UNICODE_HAS_PROPERTY:
+        access.operation = XR_RBC_VALUE_UNICODE_HAS_PROPERTY;
         break;
     case XR_LIR_HOST_PATH_BOOL:
         access.operation = XR_RBC_VALUE_HOST_PATH_BOOL;

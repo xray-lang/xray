@@ -403,6 +403,12 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_STRING_TEST:
         return rbc_value_flow_read(state,code,access.source,&incoming) && rbc_value_flow_read(state,code,access.other,&incoming) &&
             rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
+    case XR_RBC_VALUE_UNICODE_PROPERTY_ID:
+        return rbc_value_flow_read(state, code, access.source, &incoming) &&
+            rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
+    case XR_RBC_VALUE_UNICODE_HAS_PROPERTY:
+        return rbc_value_flow_bits(state, code, access.source) && rbc_value_flow_bits(state, code, access.other) &&
+            rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_HOST_FILE_OPEN_WRITE: case XR_RBC_VALUE_HOST_FILE_READ:
         return rbc_value_flow_read(state,code,access.source,&incoming) && rbc_value_flow_bits(state,code,access.other);
     case XR_RBC_VALUE_HOST_PATH_CLASS: case XR_RBC_VALUE_HOST_ENV_GET:

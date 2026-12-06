@@ -324,3 +324,5 @@ XR_LIR_OP(RUNE_ORDINAL, "rune_ordinal", 1)
 /* A single back-reference edit of a mutable Array<u8> Class field. */
 XR_LIR_OP(CLASS_ARRAY_REPEAT_BYTES, "class_array_repeat_bytes", 3)
 XR_LIR_OP(NET_RESOLVE, "net_resolve", 1)
+XR_LIR_OP(UNICODE_PROPERTY_ID, "unicode_property_id", 1)
+XR_LIR_OP(UNICODE_HAS_PROPERTY, "unicode_has_property", 2)

@@ -14,14 +14,13 @@
 #ifndef XXIR_UNICODE_INTERNAL_H
 #define XXIR_UNICODE_INTERNAL_H
 #include "xxir_value.h"
-#include "../base/xunicode.h"
+#include "shared/xr_unicode_property.h"
 
 static inline XrXirValueStatus xir_unicode_property_id(const XrXirValue *input,XrXirValue *output) {
     if (!output || output->type || output->reserved || output->payload) return XR_XIR_VALUE_BAD_ARGUMENT;
     const char *bytes=NULL;size_t length=0;
     if (!xr_xir_string_view(input,&bytes,&length)) return XR_XIR_VALUE_BAD_ARGUMENT;
-    XrUnicodeProperty property=xr_unicode_property_lookup(bytes,length);
-    *output=(XrXirValue){XR_XIR_I64,0,property==XR_UP_INVALID ? -1 : (int64_t)property};
+    *output=(XrXirValue){XR_XIR_I64,0,xr_unicode_property_id(bytes,length)};
     return XR_XIR_VALUE_OK;
 }
 static inline XrXirValueStatus xir_unicode_has_property(const XrXirValue *codepoint,
@@ -29,9 +28,7 @@ static inline XrXirValueStatus xir_unicode_has_property(const XrXirValue *codepo
     if (!codepoint || !property || codepoint->type!=XR_XIR_I64 || property->type!=XR_XIR_I64 ||
         codepoint->reserved || property->reserved || !output || output->type || output->reserved || output->payload)
         return XR_XIR_VALUE_BAD_ARGUMENT;
-    int64_t cp=codepoint->payload,prop=property->payload;
-    bool matches=cp>=0 && (uint64_t)cp<=UINT32_MAX && prop>=0 && prop<XR_UP_COUNT &&
-        xr_unicode_is_property((uint32_t)cp,(XrUnicodeProperty)prop);
-    *output=(XrXirValue){XR_XIR_BOOL,0,matches};return XR_XIR_VALUE_OK;
+    *output=(XrXirValue){XR_XIR_BOOL,0,xr_unicode_has_property(codepoint->payload,property->payload)};
+    return XR_XIR_VALUE_OK;
 }
 #endif // XXIR_UNICODE_INTERNAL_H

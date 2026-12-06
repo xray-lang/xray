@@ -1,0 +1,23 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * https://www.xray-lang.org
+ *
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ *
+ * xnative_unicode.c - Read-only runtime adapters for Regex Unicode queries
+ */
+#include "xnative_backing_types.h"
+#include "xray_native_runtime.h"
+#include "xray_native_values.h"
+#include "shared/xr_unicode_property.h"
+
+XRAY_API int64_t xrt_native_unicode_property_id(const XrtStringBacking *name, uint32_t source_id) {
+    if (!xrt_backing_string_matches(name ? &name->managed : NULL))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_id);
+    return xr_unicode_property_id(name->bytes, name->length);
+}
+
+XRAY_API bool xrt_native_unicode_has_property(int64_t codepoint, int64_t property) {
+    return xr_unicode_has_property(codepoint, property);
+}

@@ -565,6 +565,13 @@ add_test(NAME test_lir_cli_process_exit
 set_tests_properties(test_lir_cli_process_exit PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 
+add_test(NAME test_lir_cli_regex_unicode
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_regex_unicode.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --compiler "${CMAKE_C_COMPILER}" --output ${PROJECT_BINARY_DIR}/lir-cli-regex-unicode)
+set_tests_properties(test_lir_cli_regex_unicode PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;stdlib")
+
 add_test(NAME test_lir_cli_enum_managed_payload
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}

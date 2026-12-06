@@ -3176,6 +3176,24 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         break;
     }
+    case XR_RBC_VALUE_UNICODE_PROPERTY_ID: {
+        const XrtStringBacking *name = NULL;
+        status = rbc_value_string_borrow(activation, access.source, &name);
+        if (status == XRT_MANAGED_OK) {
+            XrRbcRegister *output = rbc_value_register(stack, activation, access.result);
+            if (!output) status = XRT_MANAGED_ARGUMENT;
+            else output->bits = (uint64_t)xrt_native_unicode_property_id(name, source);
+        }
+        break;
+    }
+    case XR_RBC_VALUE_UNICODE_HAS_PROPERTY: {
+        const XrRbcRegister *codepoint = rbc_value_register(stack, activation, access.source);
+        const XrRbcRegister *property = rbc_value_register(stack, activation, access.other);
+        XrRbcRegister *output = rbc_value_register(stack, activation, access.result);
+        if (!codepoint || !property || !output) status = XRT_MANAGED_ARGUMENT;
+        else output->bits = xrt_native_unicode_has_property(xr_rbc_signed(codepoint->bits), xr_rbc_signed(property->bits));
+        break;
+    }
     case XR_RBC_VALUE_STRING_EQUAL:
     case XR_RBC_VALUE_STRING_NOT_EQUAL: {
         const XrtStringBacking *left=NULL,*right=NULL;

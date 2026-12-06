@@ -44,6 +44,10 @@ typedef struct XrtSourceMap {
     size_t function_count;
 } XrtSourceMap;
 typedef struct XrtStringBacking XrtStringBacking;
+/* Read-only queries over the same Unicode data as the compiler. The name's
+ * owning String remains live for this synchronous borrow. */
+XRAY_API int64_t xrt_native_unicode_property_id(const XrtStringBacking *name, uint32_t source_id);
+XRAY_API bool xrt_native_unicode_has_property(int64_t codepoint, int64_t property);
 /* Arguments have already been evaluated, including the message on success.
  * Failure retains its own exact String before execution-owned values drain. */
 XRAY_API void xrt_assert_condition(uint8_t condition, const XrtStringBacking *message, uint32_t source_id);

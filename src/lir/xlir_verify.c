@@ -630,6 +630,10 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_STRING_TEST:
             return v->type == XR_LIR_I1 && v->operand_count == 2 && a == XR_LIR_STRING &&
                 b == XR_LIR_STRING && v->bits <= 2;
+        case XR_LIR_UNICODE_PROPERTY_ID:
+            return a == XR_LIR_STRING && v->type == XR_LIR_I64;
+        case XR_LIR_UNICODE_HAS_PROPERTY:
+            return a == XR_LIR_I64 && b == XR_LIR_I64 && v->type == XR_LIR_I1;
         case XR_LIR_ASSERT_CONDITION:
             return v->type == XR_LIR_UNIT && a == XR_LIR_I1 && b == XR_LIR_STRING;
         case XR_LIR_STRING_RETAIN:

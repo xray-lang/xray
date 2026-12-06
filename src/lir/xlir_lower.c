@@ -2817,6 +2817,14 @@ static bool lower_net_resolve(const Lower *c, uint32_t function) {
         xir_native_callable_verify(source, function) == XR_XIR_OK;
 }
 
+static XrLirOp lower_unicode_operation(const Lower *c, uint32_t function) {
+    const XrXirModule *source = c->source;
+    uint32_t id = source->declarations->functions[function].native_callable;
+    if (!xir_unicode_native_id(id) || xir_native_callable_verify(source, function) != XR_XIR_OK)
+        return XR_LIR_OP_INVALID;
+    return id == XR_NATIVE_CALLABLE_UNICODE_PROPERTY_ID ? XR_LIR_UNICODE_PROPERTY_ID : XR_LIR_UNICODE_HAS_PROPERTY;
+}
+
 static bool lower_timeout_error_types(Lower *, const XrXirFunction *);
 
 static bool lower_admit_function(Lower *c, uint32_t function) {
@@ -2903,6 +2911,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         uint32_t fields[2];
         return lower_package_c_i64(c, function) || lower_crypto_random_bytes(c, function) ||
             lower_net_resolve(c, function) ||
+            lower_unicode_operation(c, function) != XR_LIR_OP_INVALID ||
             lower_math_native_id(c, function) ||
             lower_os_query(c, function) ||
             lower_host_abi(c, function, fields) != XR_NATIVE_HOST_NONE ||
@@ -6201,6 +6210,23 @@ static bool lower_net_resolve_body(Lower *c, uint32_t index) {
         lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
 
+static bool lower_unicode_body(Lower *c, uint32_t index, XrLirOp operation) {
+    XrLirFunction function = c->functions[index];
+    XrLirBlock block = {0};
+    XrLirValue operands[2] = {{0}}, result = {0};
+    bool lookup = operation == XR_LIR_UNICODE_PROPERTY_ID;
+    XrLirInstruction query = {.op=operation, .type=lookup ? XR_LIR_I64 : XR_LIR_I1,
+        .operands=operands, .operand_count=lookup ? 1u : 2u};
+    XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&result, .operand_count=1};
+    return lower_build(c, xr_lir_define_function(c->module, function)) &&
+        lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) &&
+        lower_build(c, xr_lir_set_entry(c->module, function, block)) &&
+        lower_build(c, xr_lir_function_parameter(c->module, function, 0, &operands[0])) &&
+        (lookup || lower_build(c, xr_lir_function_parameter(c->module, function, 1, &operands[1]))) &&
+        lower_build(c, xr_lir_emit_value(c->module, block, &query, &result)) &&
+        lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
+}
+
 static bool lower_host_function(Lower *c, uint32_t index) {
     if (lower_net_resolve(c, index)) return lower_net_resolve_body(c, index);
     if (lower_crypto_timing_equal(c,index)) return lower_crypto_timing_equal_body(c,c->functions[index]);
@@ -6209,6 +6235,9 @@ static bool lower_host_function(Lower *c, uint32_t index) {
     uint32_t os_query = lower_os_query(c, index);
     if (os_query == XR_NATIVE_CALLABLE_OS_CPU_COUNT) return true;
     if (os_query) return lower_os_target_body(c, c->functions[index], os_query);
+
+    XrLirOp unicode = lower_unicode_operation(c, index);
+    if (unicode != XR_LIR_OP_INVALID) return lower_unicode_body(c, index, unicode);
     uint32_t math = lower_math_native_id(c, index);
     XrLirExternKind math_external = lower_math_external_kind(math);
     if (math_external) return lower_math_external_body(c, c->functions[index], math_external);

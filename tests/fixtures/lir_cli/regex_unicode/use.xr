@@ -1,0 +1,26 @@
+import regex
+
+fn __unicodeHasProp(cp: i64, property: i64) -> bool {
+    return cp == property
+}
+
+var name = "h"
+name += "aN"
+var han = regex.unicodeId(name)
+assert(han >= 0 && regex.unicodeCtfeAgrees(han))
+assert(regex.unicodeMatch(20013, han))
+assert(!regex.unicodeMatch(65, han))
+assert(!regex.unicodeMatch(-1, han))
+assert(!regex.unicodeMatch(4294987309, han))
+assert(!regex.unicodeMatch(20013, -1))
+assert(!regex.unicodeMatch(20013, 9223372036854775807))
+assert(!regex.unicodeMatch(0, 0))
+assert(regex.unicodeId("") == -1)
+assert(regex.unicodeId("Han\0") == -1)
+assert(regex.unicodeId("未知") == -1)
+assert(regex.unicodeId("Uppercase_Letter") == regex.unicodeId("Lu"))
+assert(regex.unicodeMatch(65, regex.unicodeId("lu")))
+assert(!regex.unicodeMatch(97, regex.unicodeId("lu")))
+assert(__unicodeHasProp(12, 12))
+print(name)
+print("Unicode property controls passed")

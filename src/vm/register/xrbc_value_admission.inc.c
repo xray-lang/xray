@@ -1403,6 +1403,12 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return a.index <= 2 && !a.first && !a.count && !a.window &&
             rbc_value_string(module,code,a.source,false) && rbc_value_string(module,code,a.other,false) &&
             rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
+    case XR_RBC_VALUE_UNICODE_PROPERTY_ID:
+        return owned && !a.other && !a.index &&
+            rbc_value_string(module, code, a.source, false) && rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
+    case XR_RBC_VALUE_UNICODE_HAS_PROPERTY:
+        return owned && !a.index && rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
+            rbc_value_scalar(code, function, a.other, XR_RBC_BITS) && rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
     case XR_RBC_VALUE_HOST_PATH_BOOL: {
         uint32_t paths = xr_native_blocking_path_count(a.index);
         return paths == (a.other ? 2u : 1u) && rbc_value_string(module,code,a.source,false) &&

@@ -143,6 +143,18 @@ static inline bool xir_native_callable_identity(const XrXirFunctionIdentity *id)
         id->promises==((xir_sys_pipe_can_suspend(id->native_callable) ||
             id->native_callable==XR_NATIVE_CALLABLE_NET_RESOLVE_ALL)?0:XR_XIR_FUNCTION_NO_SUSPEND);
 }
+static inline bool xir_unicode_native_id(uint32_t id) {
+    return id == XR_NATIVE_CALLABLE_UNICODE_PROPERTY_ID || id == XR_NATIVE_CALLABLE_UNICODE_HAS_PROPERTY;
+}
+
+static inline bool xir_unicode_native_scope(const XrXirDeclarations *declarations, uint32_t owner) {
+    static const char identity[] = "stdlib-module-v1:module=5:regex:path=14:regex/regex.xr";
+    if (!declarations->modules || owner >= declarations->module_count) return false;
+    const XrXirSourceModule *module = &declarations->modules[owner];
+    return module->name && module->name_length == sizeof(identity) - 1 && !module->lexical_scope &&
+        !memcmp(module->name, identity, sizeof(identity) - 1);
+}
+
 static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,uint32_t index) {
     if (!module || !module->declarations || !module->declarations->functions ||
         index>=module->function_count || !module->functions) return XR_XIR_BAD_STRUCTURE;
@@ -156,6 +168,8 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
         if(!owner->name || owner->name_length!=sizeof(net)-1 || owner->lexical_scope ||
             memcmp(owner->name,net,sizeof(net)-1))return XR_XIR_BAD_TYPE;
     }
+    if (xir_unicode_native_id(id->native_callable) && !xir_unicode_native_scope(module->declarations, id->module))
+        return XR_XIR_BAD_TYPE;
     const XrXirFunction *function=&module->functions[index];
     if(xir_path_native_id(id->native_callable)&&
         !xir_path_native_scope(module->declarations,index,module->function_count))return XR_XIR_BAD_TYPE;

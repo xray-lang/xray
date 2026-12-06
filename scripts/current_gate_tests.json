@@ -171,6 +171,7 @@
     "os_directory_owned",
     "test_lir_cli_host_environment",
     "test_lir_cli_process_exit",
+    "test_lir_cli_regex_unicode",
     "test_lir_host_stat_control",
     "test_lir_host_remove_control",
     "test_lir_host_loop",

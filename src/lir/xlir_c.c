@@ -531,7 +531,7 @@ static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
         v->op == XR_LIR_I64_TRY_PARSE || v->op == XR_LIR_F64_TRY_PARSE || v->op == XR_LIR_BOOL_TRY_PARSE ||
         v->op == XR_LIR_STRING_EQUAL || v->op == XR_LIR_STRING_INDEX_OF || v->op == XR_LIR_STRING_TEST ||
         v->op == XR_LIR_STRING_ORDER ||
-        v->op == XR_LIR_STRING_LAST_INDEX_OF ||
+        v->op == XR_LIR_STRING_LAST_INDEX_OF || v->op == XR_LIR_UNICODE_PROPERTY_ID ||
         v->op == XR_LIR_ASSERT_CONDITION ||
         v->op == XR_LIR_HOST_PATH_BOOL || v->op == XR_LIR_HOST_STRING_QUERY ||
         v->op == XR_LIR_STRING_DROP) return true;
@@ -805,6 +805,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_STRING_DROP: case XR_LIR_STRING_CELL_DROP: case XR_LIR_STRING_PRINT:
         case XR_LIR_STRING_LEN: case XR_LIR_STRING_BYTE_LEN: case XR_LIR_STRING_EQUAL:
         case XR_LIR_STRING_INDEX_OF: case XR_LIR_STRING_LAST_INDEX_OF: case XR_LIR_STRING_TEST:
+        case XR_LIR_UNICODE_PROPERTY_ID:
         case XR_LIR_STRING_ORDER:
         case XR_LIR_I64_TRY_PARSE: case XR_LIR_F64_TRY_PARSE: case XR_LIR_BOOL_TRY_PARSE:
         case XR_LIR_ASSERT_CONDITION:
@@ -868,6 +869,9 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_HOST_PROCESS_EXIT:
             c->runtime = true;
+            break;
+        case XR_LIR_UNICODE_HAS_PROPERTY:
+            c->runtime_header = true;
             break;
         case XR_LIR_ARITHMETIC_PANIC:
             c->runtime = true;
@@ -2379,6 +2383,13 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_HOST_PROCESS_EXIT:
             c_text(c, "    xrt_native_process_exit(");
             c_value(c, v->operands[0]);
+            c_text(c, ");\n");
+            break;
+        case XR_LIR_UNICODE_HAS_PROPERTY:
+            c_format(c, "    v%" PRIu32 " = xrt_native_unicode_has_property(", v->result);
+            c_value(c, v->operands[0]);
+            c_text(c, ", ");
+            c_value(c, v->operands[1]);
             c_text(c, ");\n");
             break;
         case XR_LIR_FADD: case XR_LIR_FSUB: case XR_LIR_FMUL: case XR_LIR_FDIV: case XR_LIR_FCMP:
