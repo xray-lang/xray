@@ -376,6 +376,9 @@ XR_FUNC uint32_t xr_lir_internal_array_family(XrLirType);
 static inline bool xr_lir_internal_array_type(XrLirType type) {
     return type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF;
 }
+static inline bool xr_lir_internal_array_carrier(const XrLirModule *m, XrLirType type, XrLirType element) {
+    return xr_lir_internal_array_element(m, element) && (type != XR_LIR_ARRAY_REF || element != XR_LIR_I1);
+}
 XR_FUNC bool xr_lir_internal_array_intrinsic_valid(const XrLirModule *, const XrLirIntrinsic *,
     const XrLirArrayIntrinsic *);
 XR_FUNC const XrLirArrayIntrinsic *xr_lir_internal_array_intrinsic(const XrLirModule *, uint32_t);

@@ -92,13 +92,14 @@ XR_FUNC XrLirStatus xr_lir_set_array_shape(XrLirModule *m, XrLirValue value,
     const XrLirArrayShape *shape) {
     XrLirStatus status = lir_writable(m);
     if (status != XR_LIR_OK) return status;
-    if (!shape || !xr_lir_internal_array_element(m, shape->element) || value.module != m ||
+    if (!shape || value.module != m ||
         !value.function || value.function > m->function_count)
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     XrLirFunctionData *f = &m->functions[value.function - 1];
     if (!value.id || value.id > f->value_count) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     XrLirValueData *v = &f->values[value.id - 1];
     if (!v->parameter || !xr_lir_internal_array_type(v->type) || v->array_element ||
+        !xr_lir_internal_array_carrier(m, v->type, shape->element) ||
         (v->type != XR_LIR_ARRAY && xr_lir_inline_array_ordinal(m, shape->element)))
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     v->array_element = shape->element;

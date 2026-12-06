@@ -122,6 +122,7 @@ def main() -> None:
         "reject_array_move_observed_source": b"Array move requires a local Cell without observed identity",
         "reject_array_move_observed_target": b"Array move requires a local Cell without observed identity",
         "reject_bool": b"module slot payload type is not supported",
+        "reject_bool_ref_replace": b"ref Array<bool> parameter is not supported by LIR lowering yet",
         "reject_nested": b"module slot payload type is not supported",
         "reject_function_reassign": b"owned mutable function binding extent",
         "reject_function_alias": b"FUNCTION_REF captured physical binding transport",

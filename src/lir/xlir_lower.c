@@ -2748,7 +2748,15 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
             }
             parameters[p] = XR_LIR_I64_REF;
         }
-        if (parameters[p] == XR_LIR_ARRAY_CELL) parameters[p] = XR_LIR_ARRAY_REF;
+        if (parameters[p] == XR_LIR_ARRAY_CELL) {
+            XrLirType element = lower_array_element(c, xr_xir_cell_element(c->source->types, f->parameters[p]));
+            if (!xr_lir_internal_array_carrier(c->module, XR_LIR_ARRAY_REF, element)) {
+                xr_free(name);
+                xr_free(parameters);
+                return lower_unsupported(c, "ref Array<bool> parameter");
+            }
+            parameters[p] = XR_LIR_ARRAY_REF;
+        }
         if (parameters[p] == XR_LIR_SET_I64_CELL) parameters[p] = XR_LIR_SET_I64_REF;
         if (parameters[p] == XR_LIR_MAP_STRING_I64_CELL) parameters[p] = XR_LIR_MAP_STRING_I64_REF;
         if (parameters[p] == XR_LIR_STRING_CELL) { parameters[p] = XR_LIR_STRING_REF; c->string_appends = true; }
