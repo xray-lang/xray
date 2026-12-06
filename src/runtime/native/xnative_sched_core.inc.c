@@ -212,6 +212,9 @@ struct XrtSchedCore {
     xr_cond_t spare, returning, monitor, report, joined;
     xr_thread_t monitor_thread;
     uint64_t monitor_sleep_ns;
+    /* Resolver registrations that can deliver an external wake. */
+    unsigned resolver_pending;
+    struct XrtResolveService *resolver;
     /* proc_count base processors, then as many overflow ones while there
      * are two or more. proc_quota base processors circulate, all of them
      * unless the count follows a CPU limit that allows fewer. An overflow

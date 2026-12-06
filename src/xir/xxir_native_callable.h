@@ -38,6 +38,19 @@ static inline bool xir_native_error_type(const XrXirTypes *types,XrXirType type,
 static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types,
     const XrXirType *parameters,uint32_t count,XrXirType result,XrXirType error) {
     const XrNativeCallableDeclaration *canonical=xr_native_callable_by_id(id);
+    if(id==XR_NATIVE_CALLABLE_NET_RESOLVE_ALL)
+        return canonical && !canonical->owner && !canonical->error_e_type && !canonical->ctfe &&
+            canonical->namespace_id && !strcmp(canonical->namespace_id,"net") &&
+            canonical->source_path && !strcmp(canonical->source_path,"stdlib/defs/core.def") &&
+            canonical->member && !strcmp(canonical->member->name,"__resolveAll") &&
+            !canonical->member->is_public && !canonical->member->is_method && !canonical->member->is_static &&
+            canonical->member->parameter_count==1 && canonical->member->parameters &&
+            canonical->member->parameters[0].type==XR_NATIVE_TERM_STRING &&
+            !canonical->member->parameters[0].optional && !canonical->member->parameters[0].variadic &&
+            canonical->member->result==XR_NATIVE_TERM_ARRAY_STRING &&
+            canonical->member->ownership==XR_NATIVE_RESULT_OWNERSHIP_OWNED &&
+            count==1 && parameters && parameters[0]==XR_XIR_STRING && error==XR_XIR_NEVER &&
+            xr_xir_type_is_array(types,result) && xr_xir_array_element(types,result)==XR_XIR_STRING;
     if(xir_path_native_id(id))return xir_path_native_signature(id,parameters,count,result,error);
     if(xir_sys_native_id(id))return xir_sys_native_signature(id,types,parameters,count,result,error);
     if(xir_io_native_id(id))return xir_io_native_signature(id,types,parameters,count,result,error);
@@ -127,13 +140,22 @@ static inline XrXirType xir_native_callable_error(const XrXirTypes *types,uint32
 static inline bool xir_native_callable_identity(const XrXirFunctionIdentity *id) {
     return id && id->native_callable && !id->exported && !id->nominal_owner && !id->member_access &&
         !id->cleanup_owner && !id->method_kind && !id->test_role && !id->test_timeout_milliseconds &&
-        id->promises==(xir_sys_pipe_can_suspend(id->native_callable)?0:XR_XIR_FUNCTION_NO_SUSPEND);
+        id->promises==((xir_sys_pipe_can_suspend(id->native_callable) ||
+            id->native_callable==XR_NATIVE_CALLABLE_NET_RESOLVE_ALL)?0:XR_XIR_FUNCTION_NO_SUSPEND);
 }
 static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,uint32_t index) {
     if (!module || !module->declarations || !module->declarations->functions ||
         index>=module->function_count || !module->functions) return XR_XIR_BAD_STRUCTURE;
     const XrXirFunctionIdentity *id=&module->declarations->functions[index];
     if (!id->native_callable) return XR_XIR_OK;
+    if(id->native_callable==XR_NATIVE_CALLABLE_NET_RESOLVE_ALL) {
+        static const char net[]="stdlib-module-v1:module=3:net:path=10:net/net.xr";
+        const XrXirDeclarations *declarations=module->declarations;
+        if(!declarations->modules || id->module>=declarations->module_count)return XR_XIR_BAD_TYPE;
+        const XrXirSourceModule *owner=declarations->modules+id->module;
+        if(!owner->name || owner->name_length!=sizeof(net)-1 || owner->lexical_scope ||
+            memcmp(owner->name,net,sizeof(net)-1))return XR_XIR_BAD_TYPE;
+    }
     const XrXirFunction *function=&module->functions[index];
     if(xir_path_native_id(id->native_callable)&&
         !xir_path_native_scope(module->declarations,index,module->function_count))return XR_XIR_BAD_TYPE;

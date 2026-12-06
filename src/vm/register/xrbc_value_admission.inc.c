@@ -1419,6 +1419,10 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return !a.other && storage && type && type->kind == XRT_VALUE_CLASS && type->class_storage == storage &&
             rbc_value_string(module, code, a.source, false);
     }
+    case XR_RBC_VALUE_NET_RESOLVE:
+        return !a.other && a.index == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL && xr_rbc_module_code_owner(module) &&
+            rbc_value_string(module,code,a.source,false) && rbc_value_array(module,code,a.result,true) &&
+            rbc_value_kind(module,code,a.result) == XRT_VALUE_ARRAY_STRING;
     case XR_RBC_VALUE_HOST_FILE_READ:
         return xr_native_host_shape(a.index) == XR_NATIVE_HOST_FILE_READ &&
             rbc_value_file_storage(module, code, a.source, false) && rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&

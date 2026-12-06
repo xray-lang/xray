@@ -1519,7 +1519,7 @@ endif()
 # Direct generated-C clients and the CLI use the same runtime archive.
 set(XRAY_NATIVE_RUNTIME_LINK_INPUTS "$<TARGET_FILE:${_native_link_target}>")
 if(WIN32)
-    list(APPEND XRAY_NATIVE_RUNTIME_LINK_INPUTS advapi32.lib userenv.lib)
+    list(APPEND XRAY_NATIVE_RUNTIME_LINK_INPUTS advapi32.lib userenv.lib ws2_32.lib)
 endif()
 set(_native_crt_name "$<TARGET_GENEX_EVAL:xray_native_runtime_objects,$<TARGET_PROPERTY:xray_native_runtime_objects,MSVC_RUNTIME_LIBRARY>>")
 set(_native_crt "$<IF:$<STREQUAL:${_native_crt_name},MultiThreaded>,0,$<IF:$<STREQUAL:${_native_crt_name},MultiThreadedDebug>,1,$<IF:$<STREQUAL:${_native_crt_name},MultiThreadedDebugDLL>,3,2>>>")
@@ -1547,7 +1547,7 @@ install(FILES include/xray_native_runtime.h include/xray_native_state.h include/
     include/xray_native_managed.h include/xray_native_managed_root.h include/xray_native_place.h
     include/xray_native_value_image.h include/xray_native_values.h include/xray_native_string_value.h
     include/xray_native_function.h include/xray_native_task.h include/xray_native_task_array.h include/xray_native_channel.h
-    include/xray_native_iterator.h
+    include/xray_native_iterator.h include/xray_native_resolve.h
     DESTINATION lib/xray/native/include COMPONENT XrayRuntime)
 
 if(BUILD_TESTS)

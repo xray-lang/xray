@@ -1376,7 +1376,7 @@ static SchedQuiescence sched_quiescence(XrtScheduler *s, const XrtRunner *self) 
         atomic_load_explicit(&m->free_count, memory_order_seq_cst) - idle;
     SchedQuiescence state = SCHED_ACTIVE;
     if (held == mine && !atomic_load_explicit(&m->wanted, memory_order_seq_cst) && !m->calls_out &&
-        !s->main_first && !m->pinned_ready && sched_queues_empty(s))
+        !m->resolver_pending && !s->main_first && !m->pinned_ready && sched_queues_empty(s))
         state = xrt_sched_timer_pending(s) ? SCHED_TIMED : SCHED_STILL;
     xr_mutex_unlock(&m->idle_lock);
     return state;
@@ -1669,6 +1669,7 @@ static void sched_retire(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
     atomic_store_explicit(&m->closing, true, memory_order_seq_cst);
+    resolve_service_close(m);
     sched_signal(m, &m->spare, true);
     sched_signal(m, &m->returning, true);
     sched_signal(m, &m->monitor, false);
@@ -1695,6 +1696,7 @@ static void sched_retire(XrtScheduler *s) {
         xr_cond_destroy(&worker->wake);
         xrt_managed_metadata_free(s->billing, worker, sizeof(*worker));
     }
+    resolve_service_join(s);
     XR_CHECK(!m->host, "the foreign host loop uninstalls before execution retirement");
     xrt_execution_failure_drop(&m->failure);
     if (!m->hold.solo) {

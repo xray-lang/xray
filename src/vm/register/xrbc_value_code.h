@@ -138,7 +138,8 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_HOST_PROCESS_EXIT,
     XR_RBC_VALUE_STRING_RUNES,
     /* source is the Class, other the distance, and first/count names the count operand. */
-    XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES
+    XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES,
+    XR_RBC_VALUE_NET_RESOLVE
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

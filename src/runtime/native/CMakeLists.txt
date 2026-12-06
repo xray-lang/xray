@@ -14,6 +14,7 @@ add_library(xray_native_runtime_objects OBJECT xnative_output.c xnative_location
     xnative_class_array.c xnative_host_path.c xnative_host_file.c xnative_host_file_publish.c
     xnative_host_nullable.c xnative_host_environment.c xnative_host_stat.c
     xnative_host_temp.c xnative_host_links.c xnative_host_directory.c
+    "${PROJECT_SOURCE_DIR}/src/os/os_net_resolve.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/thread_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/stack_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/file_mutation_${native_filesystem_platform}.c"
@@ -49,7 +50,7 @@ add_library(xray_native_runtime STATIC $<TARGET_OBJECTS:xray_native_runtime_obje
 target_include_directories(xray_native_runtime PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_compile_features(xray_native_runtime PUBLIC c_std_11)
 if(WIN32)
-    target_link_libraries(xray_native_runtime PRIVATE advapi32 userenv)
+    target_link_libraries(xray_native_runtime PRIVATE advapi32 userenv ws2_32)
 else()
     find_package(Threads REQUIRED)
     target_link_libraries(xray_native_runtime PRIVATE Threads::Threads m)

@@ -2967,6 +2967,27 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_HOST_FILE_READ:
         status = rbc_value_host_file(module, stack, activation, access, source);
         break;
+    case XR_RBC_VALUE_NET_RESOLVE: {
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+        rbc_cancel_point(module, stack, source);
+        if (stack->resolver.ready) {
+            status = xrt_native_resolve_finish(&stack->resolver, activation->frame, home->temporary_first_owner);
+        } else {
+            const XrtStringBacking *hostname = NULL;
+            status = rbc_value_string_borrow(activation, access.source, &hostname);
+            if (status == XRT_MANAGED_OK)
+                status = xrt_native_resolve_begin(hostname, &stack->resolver, activation->frame, home->temporary_first_owner);
+            if (status == XRT_MANAGED_OK && stack->resolver.ready) {
+                stack->scheduler = xrt_execution_tasks();
+                stack->task_wait = stack->resolver.ready;
+                stack->task_wait_source = source;
+                stack->frames[stack->depth-1].pc = pc - 1u;
+                return XR_RBC_OK;
+            }
+        }
+        if (status == XRT_MANAGED_OK) status = rbc_value_publish_leaf(activation, access.result);
+        break;
+    }
     case XR_RBC_VALUE_HOST_ENV_GET:
         status = rbc_value_host_environment_get(activation, access, source);
         break;

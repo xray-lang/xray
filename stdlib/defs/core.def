@@ -1946,7 +1946,7 @@ module net {
 
   fn __resolveAll {
     signature: "(host: string): Array<string>"
-    doc: "Resolve every address for a host, RFC 8305 interleaved; empty on failure"
+    doc: "Resolve host addresses in provider order, up to eight per family; empty on failure"
     vm: "net_resolve_all_yieldable"
     vm_binding: "yieldable"
     argc: 1

@@ -75,7 +75,7 @@ typedef struct LirC {
     size_t task_row_bytes;
     /* Leaf waits of this task body detach its managed frame instead of
      * leaving it, so every owner stays in place across the suspension. */
-    bool task_parks_frame, task_parks_aggregates;
+    bool task_parks_frame, task_parks_aggregates, resolver;
     bool tasks, channels, atomics, explicit_checkpoint, guarded_await, task_arrays, iterators;
     /* The entry reaches go(main) or a foreign function that must run on the
      * main thread, so its root stays on the entry thread. */
@@ -664,6 +664,10 @@ static const char *c_task_owner_kind(XrLirType type) {
     if (type == XR_LIR_ARRAY) return "XRT_TASK_ARRAY_I64";
     return type == XR_LIR_STRING ? "XRT_TASK_STRING" : NULL;
 }
+static const char *c_step_owner_kind(XrLirType type, XrLirType element) {
+    if (type == XR_LIR_ARRAY && element == XR_LIR_STRING) return "XRT_TASK_ARRAY_STRING";
+    return c_task_owner_kind(type);
+}
 #include "../xir/xxir_prelude_identity.h"
 #include "xlir_c_tasks.inc.c"
 static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
@@ -944,6 +948,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
         case XR_LIR_SLEEP_GUARD: case XR_LIR_SLEEP_RAISE: case XR_LIR_SCOPE_DRAIN_SLEEP: case XR_LIR_SCOPE_RAISE_DRAINED:
         case XR_LIR_CHANNEL_SEND_GUARD: case XR_LIR_CHANNEL_RECV_DISCARD_GUARD: case XR_LIR_CHANNEL_SEND_RAISE:
+        case XR_LIR_NET_RESOLVE:
         case XR_LIR_SLEEP: case XR_LIR_TASK_YIELD: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
         case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_JOIN:
         case XR_LIR_SCOPE_JOIN_CHECK: case XR_LIR_SCOPE_FINISH_OK:
@@ -959,6 +964,10 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c->explicit_checkpoint = true;
             if (v->op == XR_LIR_CHANNEL_SELECT) {
                 c->channels = true;
+                c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
+            }
+            if (v->op == XR_LIR_NET_RESOLVE) {
+                c->resolver = c->arrays = true;
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             }
             if (v->op == XR_LIR_SLEEP_GUARD) c->seen[c->function.id - 1] |= LIR_C_GUARDED_SLEEP;
@@ -2087,7 +2096,9 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         const XrLirBlockData *call_block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
         bool parks_sleep_failure = cleanup &&
             call_block->instructions[call_block->instruction_count - 1].view.op == XR_LIR_SLEEP_RAISE;
-        const char *owner_kind = forward ? NULL : c_task_owner_kind(v->type);
+        const XrLirFunctionData *caller = &c->request->module->functions[c->function.id - 1];
+        XrLirType element = v->result ? caller->values[v->result - 1].array_element : XR_LIR_TYPE_INVALID;
+        const char *owner_kind = forward ? NULL : c_step_owner_kind(v->type, element);
         if (owner_kind) c_values_ensure(c, site);
         bool indirect = v->op == XR_LIR_CALL_INDIRECT;
         bool compact = c_compact_task(c, c->function.id);
@@ -2217,12 +2228,14 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_RET && c_task_step(c, c->function.id)) {
         if (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) return;
-        if (c_task_owner_kind(c->view.result)) {
+        const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
+        const char *owner_kind = c_step_owner_kind(c->view.result, body->array_result);
+        if (owner_kind) {
             c_text(c, "    { XrtManagedHeader *value = "); c_value(c, v->operands[0]);
             c_format(c, ";\n      if (!xrt_managed_retain(value)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, %" PRIu32 ");\n",
                 step_return);
             c_values_leave(c, 0);
-            c_format(c, "      return (XrtTaskStep){.result={.kind=%s,.managed=value}}; }\n", c_task_owner_kind(c->view.result));
+            c_format(c, "      return (XrtTaskStep){.result={.kind=%s,.managed=value}}; }\n", owner_kind);
             return;
         }
         c_values_leave(c, 0);
@@ -2611,6 +2624,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c_text(c, "#include \"runtime/native/xnative_test_session.h\"\n");
     if (c->channels) c_text(c, "#include \"xray_native_channel.h\"\n");
     if (c->tasks) c_text(c, "#include \"xray_native_task.h\"\n");
+    if (c->resolver) c_text(c, "#include \"xray_native_resolve.h\"\n");
     if (c->iterators) {
         c_text(c, "#include \"xray_native_iterator.h\"\n"
             "struct XrtStringBacking;\n"

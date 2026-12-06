@@ -1308,6 +1308,33 @@ def render_sys_thread_tokens(declarations):
     return lines, rows
 
 
+def render_net_resolver(declarations):
+    candidates = [row for row in declarations if row.module == 'net' and row.name == '__resolveAll']
+    if len(candidates) != 1:
+        raise ValueError('Net resolver requires its sole governed declaration')
+    row = candidates[0]
+    signature = '(host: string): Array<string>'
+    if (row.signature, row.argc, row.arg_spec, row.visibility, row.return_ownership,
+        row.layer, row.vm, row.vm_binding, row.aot, row.aot_direct, row.caps, row.effect,
+        row.allocation, row.suspension_kind, row.link_object, row.aot_kind, row.vm_ifdef,
+        row.ret, row.semantic_intrinsic, row.provider_declaration) != (
+            signature, '1', 's', 'internal', 'fresh', 'runtime', 'net_resolve_all_yieldable',
+            'yieldable', 'xrt_net_resolve_all', True, ('coro', 'netpoll'), '',
+            '', '', '', 'method', '', 'value', False, None):
+        raise ValueError('Net resolver differs from its governed yieldable declaration')
+    return [
+        'static const XrNativeParameter xr_native_net_resolve_parameters[] = {',
+        '    {"host", "string", XR_NATIVE_TERM_STRING, false, false, false},',
+        '};',
+        'static const XrNativeMemberDeclaration xr_native_net_resolve = {',
+        '    1, "__resolveAll", ' + c_string(signature) + ', "Array<string>", 0, 0, XR_NATIVE_RECEIVER_READ,',
+        '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
+        '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_resolve_parameters, 1, XR_NATIVE_TERM_ARRAY_STRING',
+        '};',
+    ], ['    {XR_NATIVE_CALLABLE_NET_RESOLVE_ALL, NULL, &xr_native_net_resolve, NULL, false, "net", '
+        '"stdlib/defs/core.def", FINGERPRINT}']
+
+
 def render_sys_pipes(declarations):
     contracts = (
         ('__pipeOpen', '(): (i64, i64)?', 'SYS_PIPE_OPEN', 'NULLABLE_I64_PAIR', '(i64, i64)?', (), 'sys_pipe_open'),
@@ -2139,6 +2166,9 @@ def render_unicode_callable(root, decoder, lossy, declarations):
     thread_lines, thread_rows = render_sys_thread_tokens(declarations)
     buffer_lines += thread_lines
     buffer_rows += thread_rows
+    net_lines, net_rows = render_net_resolver(declarations)
+    buffer_lines += net_lines
+    buffer_rows += net_rows
     pipe_lines, pipe_rows = render_sys_pipes(declarations)
     buffer_lines += pipe_lines
     buffer_rows += pipe_rows

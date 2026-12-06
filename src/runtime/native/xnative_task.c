@@ -14,7 +14,11 @@
 #include "xnative_execution.h"
 #include "xnative_blocking.h"
 #include "xnative_stack.h"
+#include "xnative_values.h"
+#include "xnative_array_backing.h"
+#include "xray_native_resolve.h"
 #include "xray_native_values.h"
+#include "os/os_net_resolve.h"
 #include "os/os_process_exit.h"
 #include "os/os_signal.h"
 #include "os/os_thread.h"
@@ -915,7 +919,7 @@ XR_FUNC void xrt_sched_close_wait(XrtScheduler *s,XrtTaskHandle id) {
     xrt_sched_unlock(s);
 }
 static XrtManagedStatus promise_copy_result(XrtTask *t, XrtTaskResult *result) {
-    if ((unsigned)result->kind > XRT_TASK_ARRAY_I64 ||
+    if ((unsigned)result->kind > XRT_TASK_ARRAY_STRING ||
         (xrt_task_managed_kind(result->kind) && (!result->managed || result->failure))) return XRT_MANAGED_ARGUMENT;
     if (result->failure) {
         if (!xrt_execution_failure_copy(result->failure,&t->failure)) return XRT_MANAGED_REFCOUNT;
@@ -1057,6 +1061,8 @@ XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskHandle id, 
         case XRT_TASK_VALUE:
             if (success_kind != XRT_VALUE_I64) return XRT_MANAGED_ARGUMENT;
             break;
+        case XRT_TASK_ARRAY_STRING:
+            return XRT_MANAGED_ARGUMENT;
         case XRT_TASK_STRING: case XRT_TASK_ARRAY_I64:
             if (success_kind != (result.kind == XRT_TASK_STRING ? XRT_VALUE_STRING : XRT_VALUE_ARRAY_I64) ||
                 !result.managed) return XRT_MANAGED_ARGUMENT;
@@ -1221,7 +1227,7 @@ static void step_end(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
     }
     else if (parks) {}
     else if (next->wait_for) fault=dependency_park(s,t,&ready);
-    else if (next->resume || next->frame || next->drop_frame || (unsigned)next->result.kind>XRT_TASK_ARRAY_I64 ||
+    else if (next->resume || next->frame || next->drop_frame || (unsigned)next->result.kind>XRT_TASK_ARRAY_STRING ||
         (xrt_task_managed_kind(next->result.kind) && (!next->result.managed || next->result.failure)))
         fault=XRT_MANAGED_ARGUMENT;
     /* Each drop takes whatever lock its frame needs: a start context and a
@@ -1330,6 +1336,7 @@ static bool task_caught(XrtScheduler *s,XrtExecutionFailure *failure) {
     return true;
 }
 #include "xnative_sched_core.inc.c"
+#include "xnative_resolve.inc.c"
 #include "xnative_sched_queue.inc.c"
 #include "xnative_sched_runner.inc.c"
 #include "xnative_sched_records.inc.c"
@@ -1867,7 +1874,9 @@ XRAY_API void xrt_native_task_check_result(XrtTaskResult result,uint32_t source)
 }
 XRAY_API void xrt_native_task_take_managed(XrtTaskResult result, XrtTaskResultKind expected, XrtManagedFrame *frame, size_t slot, uint32_t source) {
     if (!xrt_task_managed_kind(expected) || result.kind != expected || !result.managed) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    XrtManagedStatus status = xrt_managed_slot_replace(frame, slot, &result.managed);
+    XrtManagedStatus status = expected == XRT_TASK_ARRAY_STRING &&
+        !xrt_backing_array_matches(result.managed, XRT_BACKING_ARRAY_STRING) ? XRT_MANAGED_ARGUMENT :
+        xrt_managed_slot_replace(frame, slot, &result.managed);
     if (status != XRT_MANAGED_OK) {
         xrt_managed_drop(result.managed);
         xrt_native_managed_failure(status, source);

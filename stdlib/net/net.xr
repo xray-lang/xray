@@ -128,15 +128,42 @@ export final class UdpFrom {
 
 // ========== Resolution ==========
 
+// Keep each family's provider order while selecting alternating addresses.
+fn _orderResolvedAddresses(raw: Array<string>) -> Array<string> {
+    const count = len(raw)
+    if (count < 2) { return raw }
+    var nextV6 = 0
+    var nextV4 = 0
+    var ordered: Array<string> = []
+    while (len(ordered) < 8 && (nextV6 < count || nextV4 < count)) {
+        while (nextV6 < count && raw[nextV6].indexOf(":") < 0) { nextV6 = nextV6 + 1 }
+        if (nextV6 < count) {
+            ordered.push(raw[nextV6])
+            nextV6 = nextV6 + 1
+        }
+        if (len(ordered) == 8) { break }
+        while (nextV4 < count && raw[nextV4].indexOf(":") >= 0) { nextV4 = nextV4 + 1 }
+        if (nextV4 < count) {
+            ordered.push(raw[nextV4])
+            nextV4 = nextV4 + 1
+        }
+    }
+    return ordered
+}
+
+fn _resolveAddresses(host: string) -> Array<string> {
+    return _orderResolvedAddresses(__resolveAll(host))
+}
+
 export fn lookup(hostname: string) -> Array<IpAddress> {
-    var raw = __resolveAll(hostname)
+    var raw = _resolveAddresses(hostname)
     var out: Array<IpAddress> = []
     for (var i = 0; i < len(raw); i++) { out.push(IpAddress(raw[i])) }
     return out
 }
 
 export fn resolve(hostname: string) -> IpAddress? {
-    var raw = __resolveAll(hostname)
+    var raw = _resolveAddresses(hostname)
     if (len(raw) == 0) { return null }
     return IpAddress(raw[0])
 }
@@ -147,7 +174,7 @@ export fn resolve(hostname: string) -> IpAddress? {
 // deadline. The last per-address failure code decides the thrown error so a
 // refused loopback dial surfaces Refused, not a generic Io.
 fn _dialTcp(host: string, port: i64, deadline: i64) -> NetConn {
-    var addrs = __resolveAll(host)
+    var addrs = _resolveAddresses(host)
     if (len(addrs) == 0) { throw NetError.Dns }
     var lastCode = _CODE_IO
     for (var i = 0; i < len(addrs); i++) {
@@ -506,7 +533,7 @@ fn _deadlineFromTimeout(timeoutMs: i64) -> i64 {
 export fn sendTo(handle: NetConn, data: Array<u8>, host: string, port: i64,
                  timeoutMs: i64 = _DEFAULT_TIMEOUT_MS) -> i64 {
     if (port < 0 || port > 65535) { throw NetError.Invalid }
-    var addrs = __resolveAll(host)
+    var addrs = _resolveAddresses(host)
     if (len(addrs) == 0) { throw NetError.Dns }
     return __udpSendTo(handle, data, addrs[0], port, _deadlineFromTimeout(timeoutMs))
 }
