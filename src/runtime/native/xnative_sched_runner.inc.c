@@ -1628,6 +1628,24 @@ XR_FUNC uint64_t xrt_sched_monitor_rounds(const XrtScheduler *s) {
     return s && s->core ? atomic_load_explicit(&s->core->monitor_rounds, memory_order_relaxed) : 0;
 }
 
+XR_FUNC bool xrt_sched_monitor_parked_rounds(const XrtScheduler *s, uint64_t *rounds) {
+    XrtSchedCore *m = s ? s->core : NULL;
+    const unsigned parked = SCHED_MONITOR_PARKED | SCHED_MONITOR_DEEP;
+    /* The monitor publishes these bits only after the core leaves solo mode. */
+    if (!m || !rounds || (atomic_load_explicit(&m->monitor_sleep, memory_order_seq_cst) & parked) != parked)
+        return false;
+    xrt_core_lock(m);
+    /* The park path holds events across the core unlock and releases it in
+     * the untimed wait. Taking both locks excludes a speculative park. */
+    xr_mutex_lock(&m->events);
+    bool waiting = (atomic_load_explicit(&m->monitor_sleep, memory_order_seq_cst) & parked) == parked &&
+        !atomic_load_explicit(&m->closing, memory_order_seq_cst);
+    if (waiting) *rounds = atomic_load_explicit(&m->monitor_rounds, memory_order_relaxed);
+    xr_mutex_unlock(&m->events);
+    xrt_core_unlock(m);
+    return waiting;
+}
+
 /* A task that waits only for its timer keeps a finished root's execution
  * alive: every started task runs to its terminal state. */
 static bool sched_has_runnable(XrtScheduler *s) {
