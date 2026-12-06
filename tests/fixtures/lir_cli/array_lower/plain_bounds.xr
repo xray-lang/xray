@@ -1,0 +1,62 @@
+// A read of an Array parameter needs no bounds check when its index starts
+// at a non-negative constant, grows by one and is compared below the same
+// Array's length on the way to the read. A call between the comparison and
+// the read keeps that proof, since the parameter cannot change while it is
+// live: a callee that shrinks the module binding it came from shrinks a copy.
+// Every other index keeps its check.
+var shared: Array<i64> = [1, 2, 3, 4, 5, 6]
+
+fn scan(data: Array<u64>, f: fn(u64) -> u64) -> u64 {
+    var sum: u64 = 0
+    for (x in data) {
+        if ((x & 3) == 0) { sum += f(x) }
+        sum += x
+    }
+    return sum
+}
+
+fn indexed(data: Array<i64>) -> i64 {
+    var total = 0
+    var i = 0
+    while (i < len(data)) { total = total + data[i] * (i + 1); i = i + 1 }
+    return total
+}
+
+fn unproven(data: Array<i64>, start: i64) -> i64 {
+    var total = 0
+    var i = start
+    while (i < len(data)) { total = total + data[i]; i = i + 1 }
+    i = 0
+    while (i <= len(data) - 1) { total = total + data[i]; i = i + 1 }
+    return total
+}
+
+fn shrink(x: i64) -> i64 {
+    shared.pop()
+    return x
+}
+
+fn reread(data: Array<i64>) -> i64 {
+    var total = 0
+    var i = 0
+    while (i < len(data)) {
+        total = total + shrink(data[i])
+        total = total + data[i] * 10
+        i = i + 1
+    }
+    return total
+}
+
+fn offset(bias: u64) -> fn(u64) -> u64 {
+    return fn(x: u64) -> u64 { return x + bias }
+}
+
+fn main() {
+    const data: Array<u64> = [4, 1, 8, 2]
+    print(scan(data, offset(100)))
+    print(indexed([3, 5, 7]))
+    print(unproven([1, 2, 3, 4], 2))
+    print(reread(shared))
+    print(len(shared))
+}
+main()

@@ -37,9 +37,12 @@ def run(argv, timeout=120):
 
 
 def functions(emitted):
-    """Map each top-level function definition's name to its body."""
+    """Map each top-level function definition's name to its body. A step
+    body inlined behind its resume and fresh entries is spelled
+    XRL_STEP_BODY instead of static."""
     found = {}
-    for match in re.finditer(r'^static\s[^;{}]*?\b(\w+)\s*\([^;{}]*\)\s*\{\n(.*?)^\}\n', emitted, re.DOTALL | re.MULTILINE):
+    for match in re.finditer(r'^(?:static|XRL_STEP_BODY)\s[^;{}]*?\b(\w+)\s*\([^;{}]*\)\s*\{\n(.*?)^\}\n', emitted,
+                             re.DOTALL | re.MULTILINE):
         found[match.group(1)] = match.group(2)
     return found
 

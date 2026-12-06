@@ -231,7 +231,10 @@ def run_case(args, name, answer, work, run):
         reads = re.findall(r'const size_t extent = array && array->length <= array->capacity && '
                            r'array->length <= INT64_MAX \? array->length : 0;\s+if '
                            r'\(\(uint64_t\)index < extent\) \{(.*?)\n    \} else \{', text, re.DOTALL)
-        assert reads and all('xrt_' not in body for body in reads), name
+        # The element base comes from the inline xrt_array_elements; nothing
+        # else in an admitted read calls into the runtime.
+        assert reads and all('xrt_array_elements(array)' in body and
+                             'xrt_' not in body.replace('xrt_array_elements(', '') for body in reads), name
     if name in ('string', 'phi-string'):
         assert 'xrt_native_array_string_read_copy(' in text, name
     if name == 'array-spills-string':

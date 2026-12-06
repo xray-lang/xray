@@ -13,10 +13,14 @@
 /* Facts about the held Arrays of one function, each optional for a backend
  * to use.
  *
- * In bounds: a held element read or write whose index is proven
- * non-negative and below a length of the same view that a branch on the way
- * to it compared against that index. A held view's length never shrinks, so
- * a length read earlier still bounds the index.
+ * In bounds: a held element read or write, or an element read of a plain
+ * Array value, whose index is proven non-negative and below a length of the
+ * same view or value that a branch on the way to it compared against that
+ * index. A held view's length never shrinks, so a length read earlier still
+ * bounds the index. A plain Array value never changes while it is live: an
+ * instruction result owns a reference and a parameter borrows its caller's
+ * live one, while a Cell or module binding writes in place only through the
+ * one reference left. Calls between the length and the read cannot change it.
  *
  * Unshared on loop entry: a natural loop whose only exit is the branch in
  * its header, whose header computes nothing but integers, comparisons and
