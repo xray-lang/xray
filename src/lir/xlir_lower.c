@@ -798,7 +798,7 @@ static XrLirOp lower_terminator_op(XrXirOp op) {
         case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_CLOSE:
             return XR_LIR_BR;
         case XR_XIR_BRANCH: case XR_XIR_TASK_TIMEOUT: return XR_LIR_CONDBR;
-        case XR_XIR_INVOKE: return XR_LIR_INVOKE;
+        case XR_XIR_INVOKE: case XR_XIR_INVOKE_INDIRECT: return XR_LIR_INVOKE;
         case XR_XIR_TASK_AWAIT: return XR_LIR_TASK_AWAIT;
         case XR_XIR_TASK_AWAIT_RESULT: return XR_LIR_TASK_WAIT_RESULT;
         case XR_XIR_SCOPE_JOIN: return XR_LIR_SCOPE_JOIN;
@@ -1504,7 +1504,8 @@ static uint32_t lower_edge_count(const Lower *c, const XrXirFunction *f, const X
         case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_BR: return 1;
         case XR_LIR_CONDBR: return 2;
         case XR_LIR_INVOKE:
-            return lower_empty_error(c->source->functions[term->immediate].error_type) ? 1 : 2;
+            return term->op == XR_XIR_INVOKE &&
+                lower_empty_error(c->source->functions[term->immediate].error_type) ? 1 : 2;
         default: return 0;
     }
 }
@@ -1719,18 +1720,18 @@ static bool lower_invoke_byte_array_ref(const Lower *c, XrXirType type) {
 }
 
 static bool lower_invoke_borrows_formal(const Lower *c, const XrXirFunction *caller,
-    const XrXirInstruction *call, uint32_t ordinal) {
-    const XrXirFunction *callee = &c->source->functions[call->immediate];
-    return caller->operands[call->args[0] + ordinal] < caller->parameter_count &&
-        lower_invoke_owner_parameter(c, callee->parameters[ordinal]);
+    XrXirType type, uint32_t operand) {
+    return operand < caller->parameter_count && lower_invoke_owner_parameter(c, type);
 }
 
 static bool lower_invoke_local_owner(const Lower *c, const XrXirFunction *f,
     const XrXirInstruction *call) {
-    const XrXirFunction *callee = &c->source->functions[call->immediate];
+    LowerInvokeSite site;
+    if (!lower_invoke_site(c, f, call, &site)) return false;
+    const XrXirFunction *callee = &c->source->functions[site.callee];
     for (uint32_t a = 0; a < callee->parameter_count; ++a)
         if (lower_invoke_owner_parameter(c, callee->parameters[a]) &&
-            f->operands[call->args[0] + a] >= f->parameter_count) return true;
+            lower_invoke_argument(f, call, &site, a) >= f->parameter_count) return true;
     return false;
 }
 
@@ -1745,28 +1746,28 @@ static bool lower_invoke_payloadless_enum(const Lower *c, XrXirType type) {
 
 /* Closed XIR verifies each marker's unique predecessor and recoverable error. */
 static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirInstruction *call) {
-    if (call->immediate < 0 || (uint64_t)call->immediate >= c->source->function_count ||
-        call->targets[0] == call->targets[1]) return false;
-    const XrXirFunction *callee = &c->source->functions[call->immediate];
+    LowerInvokeSite site;
+    if (!lower_invoke_site(c, f, call, &site) || call->targets[0] == call->targets[1]) return false;
+    const XrXirFunction *callee = &c->source->functions[site.callee];
     XrLirType result = lower_type(c,call->type);
     /* An empty error bound uses the ordinary CALL result path. This includes
      * declaration defaults and function calls evaluated inside the arguments. */
     bool enum_result = lower_empty_error(callee->error_type) &&
         lower_invoke_payloadless_enum(c, call->type);
-    if ((!callee->block_count && !xir_strict_utf8_callable(c->source, (uint32_t)call->immediate)) ||
+    if ((!callee->block_count && !xir_strict_utf8_callable(c->source, site.callee)) ||
         (!enum_result && !xr_lir_internal_invoke_result_type(c->module,result)) ||
-        call->type != callee->result || call->args[1] != callee->parameter_count ||
+        call->type != callee->result || (uint64_t)call->args[1] + (site.method != NULL) != callee->parameter_count ||
         call->args[0] > f->operand_count || call->args[1] > f->operand_count - call->args[0])
         return false;
     for (uint32_t a = 0; a < callee->parameter_count; ++a) {
         XrXirType type = callee->parameters[a];
         if (lir_pod_scalar(lower_type(c,type)) < XR_POD_SCALAR_COUNT) continue;
+        uint32_t argument = lower_invoke_argument(f,call,&site,a);
         if (lower_invoke_byte_array_ref(c, type)) {
-            if (xr_xir_operand_type(f, f->operands[call->args[0] + a]) != type) return false;
+            if (xr_xir_operand_type(f, argument) != type) return false;
             continue;
         }
         if (lower_invoke_owner_parameter(c, type)) {
-            uint32_t argument = f->operands[call->args[0] + a];
             const XrXirTypes *types = c->source->types;
             if (xr_xir_operand_type(f, argument) != type ||
                 xr_xir_declared_parameter_mode(types,type,callee->consume_parameters,
@@ -1776,7 +1777,6 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
             continue;
         }
         if (lower_invoke_payloadless_enum(c, type)) {
-            uint32_t argument = f->operands[call->args[0] + a];
             if (xr_xir_operand_type(f, argument) != type ||
                 xr_xir_declared_parameter_mode(c->source->types, type, callee->consume_parameters,
                     callee->consume_parameter_count, a) != XR_PARAM_READ) return false;
@@ -1811,7 +1811,7 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
              (exit->op==XR_XIR_JUMP && lower_is_scalar_error_enum(c,callee->error_type)));
         return failure->frontier == normal->frontier && !normal->panic && (propagated || asserted || caught) &&
             (call->type == XR_XIR_UNIT || lower_cleanup_scalar(call->type)) &&
-            lower_is_plain_error_enum(c, callee->error_type) && lower_cleanup_direct_leaf(c, (uint32_t)call->immediate);
+            lower_is_plain_error_enum(c, callee->error_type) && lower_cleanup_direct_leaf(c, site.callee);
     }
     if (exit->op==XR_XIR_JUMP)
         return lower_invoke_failure_predecessor(c,f,call->targets[1]) != 0;
@@ -1826,9 +1826,8 @@ static XrXirType lower_origin_error(const Lower *c, const XrXirFunction *f, cons
         XrXirType error = lower_task_error(c, xr_xir_operand_type(f, origin->args[0]));
         return error == XR_XIR_NEVER ? XR_XIR_UNIT : error;
     }
-    if (origin->op != XR_XIR_INVOKE || origin->immediate < 0 ||
-        (uint64_t)origin->immediate >= c->source->function_count) return XR_XIR_UNIT;
-    return c->source->functions[origin->immediate].error_type;
+    LowerInvokeSite site;
+    return lower_invoke_site(c, f, origin, &site) ? c->source->functions[site.callee].error_type : XR_XIR_UNIT;
 }
 static bool lower_timeout_typed(const Lower *c, const XrXirFunction *f, const XrXirInstruction *term) {
     return lower_task_error(c, xr_xir_operand_type(f, term->args[0])) != XR_XIR_NEVER;
@@ -1874,7 +1873,7 @@ static const XrXirInstruction *lower_invoke_origin(Lower *c, const XrXirFunction
     if (lower_iterator_pull(call->op))
         return !error && call->targets[0] == block && marker == &f->instructions[f->blocks[block].first] &&
             lower_iterator_type(c, xr_xir_operand_type(f, call->args[0])) == XR_LIR_ITERATOR_I64 ? call : NULL;
-    return call->op == XR_XIR_INVOKE && call->targets[error ? 1 : 0] == block &&
+    return lower_xir_invoke(call->op) && call->targets[error ? 1 : 0] == block &&
         marker == &f->instructions[f->blocks[block].first] && lower_invoke_contract(c,f,call) ? call : NULL;
 }
 
@@ -2072,12 +2071,19 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
          * imported by the module that defines the base class. */
         const LowerClassCall *method = lower_class_call(c,c->function,c->instruction + 1);
         if (!method) return lower_unsupported(c,xr_xir_op_name(op->op));
+        bool invoke = op[1].op == XR_XIR_INVOKE_INDIRECT;
         if (!lower_receive_type(c,xr_xir_operand_type(f,method->receiver)) ||
-            !lower_call_target_valid(c,method->callee - 1,false,true) || !lower_mark(c,method->callee - 1)) return false;
+            !lower_call_target_valid(c,method->callee - 1,invoke,true) || !lower_mark(c,method->callee - 1)) return false;
         for (uint32_t j = 0; j < method->override_count; ++j)
             if (!lower_call_target_valid(c,method->overrides[j],false,true) || !lower_mark(c,method->overrides[j]))
                 return false;
         return true;
+    }
+    if (op->op == XR_XIR_INVOKE_INDIRECT) {
+        if (!lower_receive_type(c, op->type)) return false;
+        for (uint32_t a = 0; a < op->args[1]; ++a)
+            if (!lower_receive_type(c, xr_xir_operand_type(f, f->operands[op->args[0] + a]))) return false;
+        return lower_invoke_contract(c,f,op) || lower_unsupported(c,xr_xir_op_name(op->op));
     }
     if (op->op == XR_XIR_CLEANUP_REGISTER) return lower_cleanup_admit(c, f, op);
     if (op->op == XR_XIR_CLEANUP_LEAVE) return true;
@@ -4993,19 +4999,23 @@ static bool lower_invoke_forward(LowerFunction *f, uint32_t from, uint32_t targe
 
 static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstruction *term) {
     Lower *c=f->owner;
-    uint32_t callee=(uint32_t)term->immediate, hidden=lower_hidden_state(c,callee);
-    if (term->args[1] > UINT32_MAX-hidden) return lower_unsupported(c,"invoke parameter count");
-    uint32_t count=term->args[1]+hidden;
+    LowerInvokeSite site;
+    if (!lower_invoke_site(c,f->source,term,&site)) return lower_unsupported(c,xr_xir_op_name(term->op));
+    uint32_t callee=site.callee, hidden=lower_hidden_state(c,callee);
+    const XrXirFunction *target = &c->source->functions[callee];
+    if (target->parameter_count > UINT32_MAX-hidden) return lower_unsupported(c,"invoke parameter count");
+    uint32_t count=target->parameter_count+hidden;
     XrLirValue *arguments=lower_alloc(c,count,sizeof(*arguments));
     if (count && !arguments) return false;
     bool good=true;
-    for (uint32_t a = 0; a < term->args[1] && good; ++a) {
-        uint32_t argument = f->source->operands[term->args[0] + a];
-        if (lower_invoke_byte_array_ref(c, c->source->functions[callee].parameters[a])) {
+    for (uint32_t a = 0; a < target->parameter_count && good; ++a) {
+        uint32_t argument = lower_invoke_argument(f->source,term,&site,a);
+        XrXirType type = target->parameters[a];
+        if (lower_invoke_byte_array_ref(c, type)) {
             good = lower_value(f, argument, &arguments[a]) && lower_array_borrow(f, b, &arguments[a]);
-        } else if (lower_invoke_borrows_formal(c, f->source, term, a)) {
+        } else if (lower_invoke_borrows_formal(c, f->source, type, argument)) {
             good = lower_build(c, xr_lir_function_parameter(c->module, f->function, argument, &arguments[a]));
-        } else if (lower_invoke_owner_parameter(c, c->source->functions[callee].parameters[a])) {
+        } else if (lower_invoke_owner_parameter(c, type)) {
             good = lower_value(f, argument, &arguments[a]);
         } else {
             good = lower_slice_source(f,argument,&arguments[a]);
@@ -5464,7 +5474,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         for (uint32_t e = 0; e < await.edge_count; ++e) xr_free((void *)await.edges[e].arguments);
         return good;
     }
-    if (term->op == XR_XIR_INVOKE) return lower_invoke_terminator(f,b,term);
+    if (lower_xir_invoke(term->op)) return lower_invoke_terminator(f,b,term);
     if (term->op == XR_XIR_TASK_TIMEOUT) return lower_timeout_terminator(f,b,term);
     XrLirOp op = lower_checked_terminator_op(c, term->op);
     if (op == XR_LIR_OP_INVALID) return false;

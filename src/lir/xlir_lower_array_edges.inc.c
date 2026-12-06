@@ -55,7 +55,7 @@ static bool lower_selected_edge(LowerFunction *f, uint32_t from, uint32_t ordina
     const XrXirInstruction *call = invoke || await ? lower_term(c, f->source, from) : NULL;
     uint32_t target = invoke ? call->targets[ordinal] : 0;
     XrLirType produced = invoke ?
-        (ordinal ? lower_type(c,c->source->functions[call->immediate].error_type) : term->type) :
+        (ordinal ? lower_type(c,lower_origin_error(c,f->source,call)) : term->type) :
         await ? (ordinal ? lower_type(c,lower_task_error(c,xr_xir_operand_type(f->source,call->args[0]))) : term->type) :
         XR_LIR_UNIT;
     uint32_t offset = produced != XR_LIR_UNIT;
