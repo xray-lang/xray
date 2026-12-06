@@ -134,7 +134,7 @@ static bool source_json_record_field_reader(SourceContext *ctx, AstNode *node,
 typedef struct SourceJsonFieldDecoder {
     XrXirType type, payload, map_element;
     uint32_t reader, index;
-    bool has_default, nested_array;
+    bool has_default, nested_array, record_map_fields;
 } SourceJsonFieldDecoder;
 
 static bool source_json_parse_record_value(SourceContext *, AstNode *, const SourceJsonRecordDecoder *,
@@ -162,7 +162,8 @@ static bool source_json_parse_field_value(SourceContext *ctx, AstNode *node, con
         return source_json_record_call(ctx, node, field->reader, decoder->indexed ? arguments : &token,
             decoder->indexed ? 3u : 1u, value, NULL);
     }
-    const SourceJsonRecordInput input = {.type=field->payload,.token=token,.depth=depth,.deferred=deferred};
+    const SourceJsonRecordInput input = {.type=field->payload,.token=token,.depth=depth,.deferred=deferred,
+        .record_map_fields=field->record_map_fields};
     return source_json_parse_record_value(ctx, node, decoder, &input, value);
 }
 
@@ -343,7 +344,9 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
         if (xr_xir_type_is_nullable(&ctx->types, field.type)) payload = xr_xir_nullable_element(&ctx->types, field.type);
         XrXirType map = input->record_map_fields ? xir_json_record_map_element(&ctx->types, payload) : XR_XIR_UNIT;
         members[i] = (SourceJsonFieldDecoder){.type=field.type,.payload=payload,.map_element=map,
-            .reader=UINT32_MAX,.index=i,.has_default=defaults.fields[i] != 0};
+            .reader=UINT32_MAX,.index=i,.has_default=defaults.fields[i] != 0,
+            .record_map_fields=input->record_map_fields && !decoder->indexed &&
+                xr_xir_type_is_struct(&ctx->types, payload)};
         if (decoder->nested_arrays && !class_plan && xr_xir_nested_i64_array_element(&ctx->types, payload)) {
             if (decoder->indexed) {
                 members[i].reader = decoder->array_entries_reader;
@@ -501,7 +504,7 @@ static bool source_json_read_record(SourceContext *ctx, AstNode *node, const Sou
         !source_array_element_type(ctx, XR_XIR_I64, &flags) || !source_native_array_declaration(ctx)) return false;
     const SourceName *reader = source_json_record_reader(ctx, node, strings, flags, call->values[1].type);
     bool nested_maps = false;
-    if (!reader || !source_json_has_record_map_field(ctx, node, call->result, true, &nested_maps)) return false;
+    if (!reader || !source_json_has_nested_record_map_field(ctx, node, call->result, &nested_maps)) return false;
     stage_structs |= nested_maps;
     SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.scanner=reader->index,
         .unknown=call->values[1],.classes=classes,.defer_structs=stage_structs,

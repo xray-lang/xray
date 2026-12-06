@@ -1,4 +1,4 @@
-import {defaults, report} from "./generic-forward"
+import {defaults, envelope, report} from "./generic-forward"
 
 fn reject(text: string) {
     try {
@@ -42,3 +42,22 @@ fn verify() {
     print(defaults())
 }
 verify()
+
+fn verifyEnvelope() {
+    const before = defaults()
+    try {
+        const invalid = try envelope("{\"details\":{\"entries\":{\"early\":{\"count\":1}},\"tail\":2},\"sequence\":false}")
+        print(invalid.sequence)
+        assertEqual(0, 1)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.TypeMismatch)
+    }
+    assertEqual(defaults(), before)
+    const present = try! envelope("{\"details\":{\"maybe\":{\"湾\":{\"count\":3}},\"entries\":{},\"preferred\":null,\"tail\":1},\"sequence\":4}")
+    print(present.details!.maybe!["湾"].label)
+    print(present.sequence)
+    const absent = try! envelope("{\"details\":null,\"sequence\":9}")
+    print(absent.details == null)
+    print(defaults() - before)
+}
+verifyEnvelope()
