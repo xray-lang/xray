@@ -297,7 +297,8 @@ fn _observeLinebreak(state: _CsvState, value: string) {
 
 fn _newlineText(current: rune, width: i64) -> string {
     if (width == 2) { return "\r\n" }
-    return current.toString()
+    if (current == '\r') { return "\r" }
+    return "\n"
 }
 
 fn _startsWith(s: string, prefix: string) -> bool {
@@ -401,51 +402,28 @@ fn _parseImpl(data: string, options: _CsvParseConfig) throws(CsvError) -> CsvPar
             continue
         }
         state.byteOffset = bytePos
-        var consumedWidth = 0
+        var consumedWidth = _utf8Width(c)
         var newlineWidth = 1
-        if (_isNewline(c) && iter.hasNext()) {
+        const newline = _isNewline(c)
+        if (newline && iter.hasNext()) {
             var next = iter.next()
             if (c == '\r' && next == '\n') {
                 newlineWidth = 2
-                consumedWidth = _utf8Width(next)
+                consumedWidth = consumedWidth + 1
             } else {
                 pending = next
                 hasPending = true
             }
         }
 
-        if (parserState == STATE_FIELD_START) {
-            if (c == options.quoteChar) {
-                if (state.currentColumn == 0) { state.firstFieldQuoted = true }
-                parserState = STATE_QUOTED
-            } else if (c == delimiter) {
-                try _finishField(state, options, ref field)
-            } else if (_isNewline(c)) {
-                try _finishField(state, options, ref field)
-                _observeLinebreak(state, _newlineText(c, newlineWidth))
-                if (_consumeRow(state, options)) { break }
-            } else {
-                try _appendRune(ref field, c, options.maxFieldBytes)
-                parserState = STATE_UNQUOTED
-            }
-        } else if (parserState == STATE_UNQUOTED) {
-            if (c == delimiter) {
-                try _finishField(state, options, ref field)
-                parserState = STATE_FIELD_START
-            } else if (_isNewline(c)) {
-                try _finishField(state, options, ref field)
-                _observeLinebreak(state, _newlineText(c, newlineWidth))
-                if (_consumeRow(state, options)) { break }
-                parserState = STATE_FIELD_START
-            } else {
-                try _appendRune(ref field, c, options.maxFieldBytes)
-            }
-        } else if (parserState == STATE_QUOTED) {
+        var appendRune = false
+        if (parserState == STATE_QUOTED) {
             if (c == options.escapeChar && iter.hasNext()) {
                 var next = iter.next()
                 if (next == options.quoteChar || next == options.escapeChar) {
-                    try _appendRune(ref field, next, options.maxFieldBytes)
-                    consumedWidth = _utf8Width(next)
+                    c = next
+                    consumedWidth = consumedWidth + _utf8Width(next)
+                    appendRune = true
                 } else {
                     pending = next
                     hasPending = true
@@ -453,35 +431,38 @@ fn _parseImpl(data: string, options: _CsvParseConfig) throws(CsvError) -> CsvPar
                         parserState = STATE_QUOTE_END
                     } else {
                         _addDiagnostic(state, CsvErrorKind.InvalidEscape, "Invalid escape in quoted field")
-                        try _appendRune(ref field, c, options.maxFieldBytes)
+                        appendRune = true
                     }
                 }
             } else if (c == options.quoteChar) {
                 parserState = STATE_QUOTE_END
-            } else if (_isNewline(c)) {
-                var newline = _newlineText(c, newlineWidth)
-                try _appendText(ref field, newline, options.maxFieldBytes)
-                _observeLinebreak(state, newline)
+            } else if (newline) {
+                const linebreak = _newlineText(c, newlineWidth)
+                try _appendText(ref field, linebreak, options.maxFieldBytes)
+                _observeLinebreak(state, linebreak)
             } else {
-                try _appendRune(ref field, c, options.maxFieldBytes)
+                appendRune = true
             }
-        } else {
-            if (c == delimiter) {
-                try _finishField(state, options, ref field)
-                parserState = STATE_FIELD_START
-            } else if (_isNewline(c)) {
-                try _finishField(state, options, ref field)
+        } else if (parserState == STATE_FIELD_START && c == options.quoteChar) {
+            if (state.currentColumn == 0) { state.firstFieldQuoted = true }
+            parserState = STATE_QUOTED
+        } else if (c == delimiter || newline) {
+            try _finishField(state, options, ref field)
+            if (newline && c != delimiter) {
                 _observeLinebreak(state, _newlineText(c, newlineWidth))
                 if (_consumeRow(state, options)) { break }
-                parserState = STATE_FIELD_START
-            } else {
+            }
+            parserState = STATE_FIELD_START
+        } else {
+            if (parserState == STATE_QUOTE_END) {
                 _addDiagnostic(state, CsvErrorKind.InvalidEscape,
                                "Unexpected character after closing quote")
-                try _appendRune(ref field, c, options.maxFieldBytes)
-                parserState = STATE_UNQUOTED
             }
+            appendRune = true
+            parserState = STATE_UNQUOTED
         }
-        bytePos = bytePos + _utf8Width(c) + consumedWidth
+        if (appendRune) { try _appendRune(ref field, c, options.maxFieldBytes) }
+        bytePos = bytePos + consumedWidth
     }
 
     state.byteOffset = len(data.bytes())
