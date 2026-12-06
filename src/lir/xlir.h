@@ -206,6 +206,15 @@ typedef enum XrLirOp {
 static inline bool xr_lir_channel_stream(XrLirOp op) {
     return op == XR_LIR_CHANNEL_PRODUCE || op == XR_LIR_CHANNEL_MERGE;
 }
+/* A Class RMW stores the field above the low word and its order below
+ * this dispatch bit. An ordinary Atomic operation keeps its existing bits. */
+#define XR_LIR_CLASS_RMW_SUBTRACT (UINT32_C(1) << 31)
+static inline bool xr_lir_class_rmw_subtract(uint64_t bits) {
+    return ((uint32_t)bits & XR_LIR_CLASS_RMW_SUBTRACT) != 0;
+}
+static inline uint32_t xr_lir_class_rmw_order(uint64_t bits) {
+    return (uint32_t)bits & ~XR_LIR_CLASS_RMW_SUBTRACT;
+}
 static inline bool xr_lir_atomic_op(XrLirOp op) {
     return op >= XR_LIR_ATOMIC_NEW && op <= XR_LIR_ATOMIC_COMPARE_EXCHANGE;
 }

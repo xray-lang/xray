@@ -166,9 +166,9 @@ static const XrLirValueHome *rbc_class_read_receiver(const XrRbcModule *module,
     return home->parameter == 1 && home->first_owner == SIZE_MAX ? home : NULL;
 }
 
-static bool rbc_value_class_fetch_add_valid(const XrRbcModule *module, const XrRbcValueCode *code,
+static bool rbc_value_class_atomic_rmw_valid(const XrRbcModule *module, const XrRbcValueCode *code,
     const XrRbcFunction *function, XrRbcValueAccess access) {
-    if (!xr_atomic_i64_lock_free() || access.first > XR_ORDER_SEQ_CST || access.count || access.window ||
+    if (!xr_atomic_i64_lock_free() || access.first > XR_ORDER_SEQ_CST || access.count > 1 || access.window ||
         !rbc_value_scalar(code, function, access.other, XR_RBC_BITS) ||
         !rbc_value_scalar(code, function, access.result, XR_RBC_BITS)) return false;
     const XrLirValueHome *receiver = rbc_class_read_receiver(module, code, access.source);

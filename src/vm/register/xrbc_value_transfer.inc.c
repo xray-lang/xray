@@ -657,7 +657,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             rbc_value_flow_bits(state,code,access.other) &&
             rbc_value_flow_bits(state,code,code->arguments[access.first]);
     case XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS:
-    case XR_RBC_VALUE_CLASS_ATOMIC_I64_FETCH_ADD:
+    case XR_RBC_VALUE_CLASS_ATOMIC_I64_RMW:
         return rbc_value_flow_read(state, code, access.source, &incoming) &&
             rbc_value_flow_bits(state, code, access.other) &&
             rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});

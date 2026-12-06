@@ -1026,10 +1026,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_RECORD_FIELD: case XR_LIR_CLASS_FIELD:
         access.operation=i->op==XR_LIR_CLASS_FIELD ? XR_RBC_VALUE_CLASS_FIELD : XR_RBC_VALUE_RECORD_FIELD;
         access.index=(uint32_t)i->bits; break;
-    case XR_LIR_CLASS_ATOMIC_I64_FETCH_ADD:
-        access.operation = XR_RBC_VALUE_CLASS_ATOMIC_I64_FETCH_ADD;
+    case XR_LIR_CLASS_ATOMIC_I64_RMW:
+        access.operation = XR_RBC_VALUE_CLASS_ATOMIC_I64_RMW;
         access.index = (uint32_t)(i->bits >> 32);
-        access.first = (uint32_t)i->bits;
+        access.first = xr_lir_class_rmw_order(i->bits);
+        access.count = xr_lir_class_rmw_subtract(i->bits);
         break;
     case XR_LIR_CLEANUP_CLASS_BOOL_CLEAR:
         access.operation=XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR;

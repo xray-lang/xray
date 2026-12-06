@@ -115,7 +115,7 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_THREAD_DONE:
         /* These operations allocate, borrow or schedule without running a guest callback. */
         return true;
-    case XR_LIR_CLASS_ATOMIC_I64_FETCH_ADD:
+    case XR_LIR_CLASS_ATOMIC_I64_RMW:
         /* The ordinary verifier already bound the exact readonly Class formal
          * and the Atomic<i64> slot to a legal read-modify-write order. */
         return !f->cleanup_owner;

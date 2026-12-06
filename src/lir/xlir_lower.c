@@ -1681,6 +1681,10 @@ static bool lower_mark(Lower *c, uint32_t function) {
     return true;
 }
 
+static bool lower_atomic_fetch_rmw(const XrXirInstruction *op) {
+    return op->op == XR_XIR_ATOMIC_FETCH_ADD || op->op == XR_XIR_ATOMIC_FETCH_SUB;
+}
+
 /* Certain instructions can consume the producer in place. A unique
  * same-block use is recorded only for the matching consuming operation. */
 static void lower_local_use(const XrXirFunction *f, const XrXirInstruction *user,
@@ -1690,7 +1694,7 @@ static void lower_local_use(const XrXirFunction *f, const XrXirInstruction *user
     XrXirOp producer = f->instructions[index].op;
     bool direct;
     if (producer == XR_XIR_CONST_STRING) direct = user->op == XR_XIR_PRINT && user->args[1] == 1;
-    else if (producer == XR_XIR_CLASS_GET) direct = user->op == XR_XIR_ATOMIC_FETCH_ADD && !ordinal;
+    else if (producer == XR_XIR_CLASS_GET) direct = lower_atomic_fetch_rmw(user) && !ordinal;
     else return;
     uses[index] = direct && local && !uses[index] ? 1 : 2;
 }
@@ -2234,17 +2238,30 @@ static bool lower_class_i64_atomic_field(const Lower *c, const XrXirFunction *f,
         lower_cleanup_class_receiver(c, f);
 }
 
-/* The fixed field is observed at the operation. Allow only a unique direct
- * use in one block, with no intervening communication or mutation. */
-static const XrXirInstruction *lower_class_fetch_add_site(const Lower *c, const XrXirFunction *f, uint32_t b,
+static bool lower_cleanup_class_shift_result(const Lower *, const XrXirFunction *,
+    uint32_t, const XrXirInstruction *);
+
+/* Resolve the immutable field at its unique RMW. Reading and checking the
+ * operand may fail, but neither action can rebind the field or issue the RMW. */
+static const XrXirInstruction *lower_class_atomic_rmw_site(const Lower *c, const XrXirFunction *f, uint32_t b,
     const XrXirInstruction *field, const uint8_t *uses) {
     uint32_t i = (uint32_t)(field - f->instructions);
     const XrXirBlock *block = &f->blocks[b];
     if (!uses || uses[i] != 1 || i < block->first || i >= block->first + block->count) return NULL;
-    for (uint32_t next = i + 1; next < block->first + block->count; ++next) {
+    uint32_t unwrap_value = UINT32_MAX, end = block->first + block->count;
+    for (uint32_t next = i + 1; next < end; ++next) {
         const XrXirInstruction *op = &f->instructions[next];
-        if (op->op == XR_XIR_ATOMIC_FETCH_ADD && op->args[1] && op->args[0] < f->operand_count &&
-            f->operands[op->args[0]] == f->parameter_count + i) return op;
+        if (lower_atomic_fetch_rmw(op) && op->args[1] >= 2 && f->operand_count >= 2 &&
+            op->args[0] <= f->operand_count - 2 && f->operands[op->args[0]] == f->parameter_count + i)
+            return unwrap_value == UINT32_MAX || f->operands[op->args[0] + 1] == unwrap_value ? op : NULL;
+        if (unwrap_value == UINT32_MAX && op->op == XR_XIR_CELL_READ && next + 1 < end &&
+            op[1].op == XR_XIR_NULLABLE_UNWRAP && op[1].args[0] == f->parameter_count + next &&
+            lower_cleanup_class_shift_result(c, f, block->frontier, op)) continue;
+        if (unwrap_value == UINT32_MAX && op->op == XR_XIR_NULLABLE_UNWRAP &&
+            lower_cleanup_class_shift_result(c, f, block->frontier, op)) {
+            unwrap_value = f->parameter_count + next;
+            continue;
+        }
         if (op->op == XR_XIR_CONST_INT) continue;
         if (op->op == XR_XIR_ENUM_NEW && !op->args[1] &&
             xr_xir_nominal_native_ordering(c->source->types, op->type)) continue;
@@ -2256,11 +2273,11 @@ static const XrXirInstruction *lower_class_fetch_add_site(const Lower *c, const 
     return NULL;
 }
 
-static const XrXirInstruction *lower_class_fetch_add_field(const Lower *c, const XrXirFunction *f,
+static const XrXirInstruction *lower_class_atomic_rmw_field(const Lower *c, const XrXirFunction *f,
     uint32_t b, const XrXirInstruction *op, const uint8_t *uses) {
-    if (op->op != XR_XIR_ATOMIC_FETCH_ADD || !op->args[1] || op->args[0] >= f->operand_count) return NULL;
+    if (!lower_atomic_fetch_rmw(op) || !op->args[1] || op->args[0] >= f->operand_count) return NULL;
     const XrXirInstruction *field = lower_place_definition(f, f->operands[op->args[0]]);
-    if (!lower_class_i64_atomic_field(c, f, field) || lower_class_fetch_add_site(c, f, b, field, uses) != op)
+    if (!lower_class_i64_atomic_field(c, f, field) || lower_class_atomic_rmw_site(c, f, b, field, uses) != op)
         return NULL;
     return field;
 }
@@ -2435,10 +2452,10 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
             lower_cleanup_class_i64_field(c, f, op) || lower_cleanup_class_shift_result(c, f, frontier, op))
             return true;
         bool atomic_field = lower_class_i64_atomic_field(c, f, op);
-        if (atomic_field || op->op == XR_XIR_ATOMIC_FETCH_ADD) {
+        if (atomic_field || lower_atomic_fetch_rmw(op)) {
             if (!*local_uses) *local_uses = lower_local_uses(c, f);
-            if (atomic_field ? lower_class_fetch_add_site(c, f, block, op, *local_uses) != NULL :
-                lower_class_fetch_add_field(c, f, block, op, *local_uses) != NULL) return true;
+            if (atomic_field ? lower_class_atomic_rmw_site(c, f, block, op, *local_uses) != NULL :
+                lower_class_atomic_rmw_field(c, f, block, op, *local_uses) != NULL) return true;
         }
         if (op->op == XR_XIR_CHANNEL_NEW || lower_cleanup_channel_field(c, f, op)) return true;
         if (op->op == XR_XIR_CHANNEL_CLOSE &&
@@ -4221,12 +4238,13 @@ static bool lower_atomic(LowerFunction *f, uint32_t block, uint32_t instruction,
     }
     XrLirValue args[3];
     const XrXirInstruction *field = f->source->blocks[block].frontier ?
-        lower_class_fetch_add_field(c, f->source, block, op, f->local_uses) : NULL;
+        lower_class_atomic_rmw_field(c, f->source, block, op, f->local_uses) : NULL;
     uint64_t bits = (uint32_t)order;
     if (field) {
         if (!lower_build(c, xr_lir_function_parameter(c->module, f->function, 0, &args[0]))) return false;
-        physical = XR_LIR_CLASS_ATOMIC_I64_FETCH_ADD;
+        physical = XR_LIR_CLASS_ATOMIC_I64_RMW;
         bits |= (uint64_t)field->immediate << 32;
+        if (op->op == XR_XIR_ATOMIC_FETCH_SUB) bits |= XR_LIR_CLASS_RMW_SUBTRACT;
     }
     for (uint32_t a = field ? 1u : 0u; a < count; ++a)
         if (!lower_value(f, operands[a], &args[a])) return false;
@@ -4490,7 +4508,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     bool class_new = op->op == XR_XIR_CLASS_NEW;
     bool class_field = op->op == XR_XIR_CLASS_GET;
     if (class_field && f->source->blocks[b].frontier && lower_class_i64_atomic_field(c, f->source, op) &&
-        lower_class_fetch_add_site(c, f->source, b, op, f->local_uses)) return true;
+        lower_class_atomic_rmw_site(c, f->source, b, op, f->local_uses)) return true;
     bool aggregate_new = class_new || op->op == XR_XIR_STRUCT_NEW || op->op == XR_XIR_TUPLE_NEW;
     if (aggregate_new || class_field || op->op == XR_XIR_STRUCT_GET || op->op == XR_XIR_TUPLE_FIELD) {
         uint32_t count = aggregate_new ? op->args[1] : 1;

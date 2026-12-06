@@ -145,7 +145,7 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH, XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR,
     XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64,
     XR_RBC_VALUE_NET_CONNECT, XR_RBC_VALUE_NET_CONN_CODE,
-    XR_RBC_VALUE_CLASS_ATOMIC_I64_FETCH_ADD,
+    XR_RBC_VALUE_CLASS_ATOMIC_I64_RMW,
     XR_RBC_VALUE_CHECKED_DIRECT_CALL, XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS,
     XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP
 } XrRbcValueOperation;
@@ -208,7 +208,7 @@ typedef struct XrRbcValueAccess {
      * common checked receivers use index to name their producing access. */
     /* CHECKED_TASK_AGGREGATE uses first/source for the complete item span and
      * index for the aggregate role. count stays the selected-edge flag. */
-    /* CLASS_ATOMIC_I64_FETCH_ADD uses index for the field and first for order. */
+    /* CLASS_ATOMIC_I64_RMW names the field in index, order in first, and subtraction in count. */
     /* CHECKED_CLASS_ARRAY_PUSH uses first for the item's SSA ID and its
      * replacement workspace, in that order. SHIFT uses only the workspace.
      * window is the status register for both operations. */

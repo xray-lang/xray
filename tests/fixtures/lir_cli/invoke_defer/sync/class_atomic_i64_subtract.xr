@@ -1,0 +1,31 @@
+final class Counter {
+    private const _held: Atomic<bool>
+    private const _pending: Atomic<i64>
+    private _items: Array<i64>
+
+    init() {
+        this._held = Atomic<bool>(false)
+        this._pending = Atomic<i64>(-9223372036854775808)
+        this._items = [1, -9223372036854775808]
+    }
+
+    held() -> bool { return this._held.load(Ordering.Acquire) }
+    pending() -> i64 { return this._pending.load(Ordering.Acquire) }
+
+    private lock() { this._held.store(true, Ordering.Release) }
+
+    complete() -> i64 {
+        this.lock()
+        defer { this._held.store(false, Ordering.Release) }
+        var item = this._items.shift()
+        return this._pending.fetchSub(item!, Ordering.AcquireRelease)
+    }
+}
+
+const counter = Counter()
+print(counter.complete())
+print(counter.pending())
+print(counter.held())
+print(counter.complete())
+print(counter.pending())
+print(counter.held())

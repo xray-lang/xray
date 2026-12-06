@@ -2729,7 +2729,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         /* A Class clear is emitted into its owner's live activation. The
          * unwind operation must never try to create an activation itself. */
         if (operation.operation == XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR ||
-            operation.operation == XR_RBC_VALUE_CLASS_ATOMIC_I64_FETCH_ADD ||
+            operation.operation == XR_RBC_VALUE_CLASS_ATOMIC_I64_RMW ||
             operation.operation == XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP) return XR_RBC_INVALID;
         /* Only this failure chain can run with no typed activation. Its
          * original status and all cleanup operands fit the scalar banks. */
@@ -3132,7 +3132,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = (uint64_t)checked;
         break;
     }
-    case XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR: case XR_RBC_VALUE_CLASS_ATOMIC_I64_FETCH_ADD: {
+    case XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR: case XR_RBC_VALUE_CLASS_ATOMIC_I64_RMW: {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
         const XrtManagedHeader *owner = NULL;
         XrtBoundClass binding = {0};
@@ -3150,7 +3150,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             if (!input || !result) return XR_RBC_INVALID;
             int64_t operand, previous;
             memcpy(&operand, &input->bits, sizeof(operand));
-            status = xrt_class_atomic_i64_fetch_add(owner, binding.plan, access.index, operand, access.first, source, &previous);
+            status = xrt_class_atomic_i64_rmw(owner, binding.plan, access.index, operand,
+                access.count != 0, access.first, source, &previous);
             if (status == XRT_MANAGED_OK) memcpy(&result->bits, &previous, sizeof(previous));
         }
         break;

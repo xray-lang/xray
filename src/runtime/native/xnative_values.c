@@ -974,12 +974,13 @@ static XrtManagedStatus class_atomic_cell(const XrtManagedHeader *owner, const X
     return XRT_MANAGED_OK;
 }
 
-XR_FUNC XrtManagedStatus xrt_class_atomic_i64_fetch_add(const XrtManagedHeader *owner,
-    const XrtValuePlan *plan, uint32_t field, int64_t operand, uint32_t order, uint32_t source, int64_t *previous) {
+XR_FUNC XrtManagedStatus xrt_class_atomic_i64_rmw(const XrtManagedHeader *owner,
+    const XrtValuePlan *plan, uint32_t field, int64_t operand, bool subtract, uint32_t order, uint32_t source, int64_t *previous) {
     if (!previous || order > XR_ORDER_SEQ_CST) return XRT_MANAGED_ARGUMENT;
     XrtManagedHeader *cell = NULL;
     XrtManagedStatus status = class_atomic_cell(owner, plan, field, XRT_VALUE_ATOMIC_I64, &cell);
-    if (status == XRT_MANAGED_OK) *previous = xrt_native_atomic_i64_rmw(cell, operand, XRT_ATOMIC_I64_ADD, order, source);
+    if (status == XRT_MANAGED_OK)
+        *previous = xrt_native_atomic_i64_rmw(cell, operand, subtract ? XRT_ATOMIC_I64_SUB : XRT_ATOMIC_I64_ADD, order, source);
     return status;
 }
 
@@ -1247,12 +1248,12 @@ static XrtClassFieldAccess native_class_field(const XrtNativeClassField *field, 
     XrtBoundClass binding = native_class_bound(field->image, field->type, source);
     return (XrtClassFieldAccess){field->instance,binding.plan,field->field};
 }
-XRAY_API int64_t xrt_native_class_atomic_i64_fetch_add(const XrtNativeClassField *field,
-    int64_t operand, uint32_t order, uint32_t source) {
+XRAY_API int64_t xrt_native_class_atomic_i64_rmw(const XrtNativeClassField *field,
+    int64_t operand, bool subtract, uint32_t order, uint32_t source) {
     XrtClassFieldAccess access = native_class_field(field, source);
     int64_t previous = 0;
-    XrtManagedStatus status = xrt_class_atomic_i64_fetch_add(access.instance, access.plan,
-        field->field, operand, order, source, &previous);
+    XrtManagedStatus status = xrt_class_atomic_i64_rmw(access.instance, access.plan,
+        field->field, operand, subtract, order, source, &previous);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     return previous;
 }
