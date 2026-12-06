@@ -31,6 +31,7 @@ typedef struct Probe {
     XrtBoundClass binding;
     struct Probe *batch_gate;
     unsigned submitted;
+    uint8_t batch_index;
     ConnectMode mode;
     uint16_t port;
     uint64_t deadline;
@@ -100,6 +101,30 @@ static xr_socket_t listener(uint16_t *port) {
     return fd;
 }
 
+/* Each peer sees its alias marker followed by the original client's FIN.
+ * The provider may already have reused the client's descriptor number. */
+static void check_batch_peers(xr_socket_t listener_fd) {
+    uint32_t seen = 0;
+    for (unsigned i = 0; i < CONNECT_BATCH; ++i) {
+        xr_socket_t peer = accept(listener_fd, NULL, NULL);
+        CHECK(peer != XR_INVALID_SOCKET);
+#ifdef XR_OS_WINDOWS
+        const DWORD timeout = 3000;
+#else
+        const struct timeval timeout = {.tv_sec=3};
+#endif
+        CHECK(setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, (const char *)&timeout,
+            (SocketLength)sizeof(timeout)) == 0);
+        uint8_t marker;
+        CHECK(xr_socket_recv(peer, &marker, sizeof(marker)) == 1 && marker < CONNECT_BATCH);
+        const uint32_t bit = UINT32_C(1) << marker;
+        CHECK(!(seen & bit));
+        seen |= bit;
+        CHECK(xr_socket_recv(peer, &marker, sizeof(marker)) == 0);
+        CHECK(xr_closesocket(peer) == 0);
+    }
+}
+
 static XrtTaskStep cancel_connect(void *context, uint32_t role, const int64_t *args, uint32_t count) {
     (void)role; (void)args;
     Probe *probe = context;
@@ -156,11 +181,20 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
         CHECK(xrt_managed_retain(owner));
         XrtManagedHeader *alias = owner;
         CHECK(xrt_managed_slot_adopt(probe->frame, 2, &alias) == XRT_MANAGED_OK && !alias);
-        CHECK(xrt_managed_slot_drop(probe->frame, 1) == XRT_MANAGED_OK && socket_is_open(fd));
-        if (!probe->batch_gate) CHECK(xrt_billing_finalizer_count(billing) == 1);
+        CHECK(xrt_managed_slot_drop(probe->frame, 1) == XRT_MANAGED_OK);
+        if (probe->batch_gate) {
+            CHECK(xrt_managed_slot_borrow(probe->frame, 2, &alias) == XRT_MANAGED_OK &&
+                xrt_connect_socket_borrow(alias, probe->binding.plan, &fd));
+            CHECK(xr_socket_send(fd, &probe->batch_index, sizeof(probe->batch_index)) == 1);
+        } else {
+            CHECK(socket_is_open(fd));
+            CHECK(xrt_billing_finalizer_count(billing) == 1);
+        }
         CHECK(xrt_managed_slot_drop(probe->frame, 2) == XRT_MANAGED_OK);
-        CHECK(!socket_is_open(fd));
-        if (!probe->batch_gate) CHECK(!xrt_billing_finalizer_count(billing));
+        if (!probe->batch_gate) {
+            CHECK(!socket_is_open(fd));
+            CHECK(!xrt_billing_finalizer_count(billing));
+        }
     } else {
         CHECK(!xrt_billing_finalizer_count(billing));
         xr_socket_t fd = XR_INVALID_SOCKET;
@@ -272,6 +306,8 @@ static void connect_batch(void *context) {
         CHECK(xrt_sched_release(s, probe->child) == XRT_MANAGED_OK);
     }
     CHECK(probes[0].batch_gate->submitted == CONNECT_BATCH);
+    CHECK(!xrt_billing_finalizer_count(s->billing));
+    check_batch_peers(probes[0].batch_gate->listener);
     xrt_value_image_drop(&plans);
 }
 
@@ -316,7 +352,7 @@ int main(void) {
     xr_mutex_init(&gate.lock);
     xr_cond_init(&gate.changed);
     for (size_t i = 0; i < CONNECT_BATCH; ++i)
-        probes[i] = (Probe){.batch_gate=&gate,.listener=gate.listener,.port=gate.port};
+        probes[i] = (Probe){.batch_gate=&gate,.batch_index=(uint8_t)i,.port=gate.port};
     atomic_store_explicit(&gated, &gate, memory_order_release);
     XrtValueRoot values = {0};
     XrtExecutionFailure failure = {0};
