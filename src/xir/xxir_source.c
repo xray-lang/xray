@@ -2592,6 +2592,21 @@ static bool source_conditional_plan(SourceContext *ctx,AstNode *node,XrXirType y
         !source_conversion_plan(ctx,node,no,(SourceExpectedType){true,common, false, !hint.present || hint.inferred},&recipe.no)) return false;
     *output=recipe;return true;
 }
+/* A bare null has no type. A known value in the other arm supplies its
+ * Nullable context without running or rewriting either arm. */
+static bool source_conditional_nullable_hint(SourceContext *ctx, SourceExpressionPlan *plan,
+    SourceExpectedType *expected) {
+    if (expected->present) return true;
+    bool yes_null = source_null_literal(ctx, plan->left);
+    bool no_null = source_null_literal(ctx, plan->right);
+    if (yes_null == no_null) return ctx->diagnostic.status == XR_XIR_OK;
+    const SourceExpressionPlan *present = yes_null ? plan->right : plan->left;
+    if (!present->type_ready) return true;
+    XrXirType type = present->ground_type;
+    if (!xr_xir_type_is_nullable(&ctx->types, type) && !source_nullable_type(ctx, type, &type)) return false;
+    *expected = (SourceExpectedType){.present=true,.type=type,.inferred=true};
+    return true;
+}
 static bool source_conditional(SourceContext *ctx, AstNode *node, SourceExpectedType expected, SourceValue *value) {
     SourceValue condition, yes, no;
     SourceExpressionPlan *plan=ctx->active_expression;
@@ -2599,6 +2614,7 @@ static bool source_conditional(SourceContext *ctx, AstNode *node, SourceExpected
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"conditional has no collected operands");
     if (!source_plan_binary_prepare(ctx,plan,expected,true)) return false;
     if (!plan->conditional) {
+        if (!source_conditional_nullable_hint(ctx, plan, &expected)) return false;
         if (!plan->left->type_ready) plan->left->expected=expected;
         if (!plan->right->type_ready) plan->right->expected=expected;
     }
