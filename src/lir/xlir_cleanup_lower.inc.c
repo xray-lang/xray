@@ -129,6 +129,10 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
 static bool lower_cleanup_direct_call(Lower *c,uint32_t target,bool masked,uint32_t depth,uint32_t *work) {
     if(depth==64 || target>=c->source->function_count || !*work) return false;
     const XrXirFunction *f=&c->source->functions[target];
+    if (!f->block_count) {
+        uint32_t fields[2];
+        return lower_host_abi(c, target, fields) == XR_NATIVE_HOST_PROCESS_EXIT;
+    }
     if(f->block_count!=1 || !f->instruction_count || f->instruction_count>*work ||
         f->instructions[f->instruction_count-1].op!=XR_XIR_RETURN) return false;
     *work-=f->instruction_count;

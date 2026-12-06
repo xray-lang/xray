@@ -552,6 +552,15 @@ XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure failure) {
 XR_FUNC XR_NORET void xrt_value_failure(XrXirValueStatus status, uint32_t source_id) {
     xrt_value_failure_publish((XrtValueFailure){.status=status,.source_id=source_id});
 }
+XRAY_API_NORET void xrt_native_process_exit(int64_t code) {
+    const XrtExecutionBinding *binding = current_execution;
+    if (!binding || !binding->tasks || !binding->tasks->owns_process)
+        xrt_value_failure(XR_XIR_VALUE_UNSUPPORTED, 0);
+    _Static_assert(INT_MAX == INT32_MAX && INT_MIN == INT32_MIN, "C process status is signed 32-bit");
+    uint32_t low = (uint32_t)(uint64_t)code;
+    int64_t status = low <= INT32_MAX ? (int64_t)low : (int64_t)low - INT64_C(4294967296);
+    exit((int)status);
+}
 static XR_NORET void native_failure_exit(const XrtSourceMap *map, XrtExecutionFailure *failure);
 XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *source, XrtExecutionFailure *empty) {
     if (!source || !empty || empty == source) return false;
