@@ -33,7 +33,7 @@ struct XrtValuePlan {
     _Atomic(int32_t) references;
     bool checked_leaf_owners;
     bool class_payload_only;
-    bool collection_string_union;
+    bool collection_union;
     /* Nesting of dynamic sums and nullable gates, including this plan. */
     uint32_t owner_depth;
     XrtBillingOwner *billing;
@@ -471,7 +471,7 @@ static bool sum_valid(const XrtValuePlanSpec *spec) {
             if (!slot->type || slot->type->class_payload_only || slot->name || slot->name_length || slot->flags) return false;
             const XrtValuePlanSpec *child = &slot->type->view;
             if (!child->size || !child->alignment || (slot->type->checked_leaf_owners &&
-                !(xrt_value_json_union_map_kind(child->kind) && xrt_value_plan_collection_string_union(spec))) ||
+                !(xrt_value_json_union_map_kind(child->kind) && xrt_value_plan_collection_union(spec))) ||
                 (child->kind == XRT_VALUE_JSON_CONTAINER && !spec->json_scalar)) return false;
             if (!xrt_value_spec_owner_free(child)) dynamic = true;
             if (child->alignment > alignment) alignment = child->alignment;
@@ -645,7 +645,7 @@ XR_FUNCDEF XrtManagedStatus xrt_value_plan_new(XrtBillingOwner *billing, const X
     XrtValuePlan *plan = memory;
     atomic_init(&plan->references, -1);
     plan->checked_leaf_owners = plan_has_checked_leaf_owners(spec);
-    plan->collection_string_union = xrt_value_plan_collection_string_union(spec);
+    plan->collection_union = xrt_value_plan_collection_union(spec);
     /* Class construction checks these tags before publishing the payload. The
      * bare row cannot be embedded through a transport that omits that check. */
     plan->class_payload_only = plan_has_class_only_fields(spec);
@@ -1297,10 +1297,12 @@ static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payl
     }
     uint32_t tag = xrt_value_sum_tag(view, payload);
     if (tag >= view->sum.variant_count) return false;
-    if (live && plan->collection_string_union) {
+    if (live && plan->collection_union) {
         const XrtValueSlotSpec *field = &view->fields[tag];
+        XrtValueKind kind = field->type->view.kind;
+        if (kind == XRT_VALUE_I64) return true;
         XrtManagedHeader *owner = payload_child(payload, field->offset);
-        return tag == 0 ? xrt_backing_string_matches(owner) : class_leaf_matches(field->type, owner);
+        return kind == XRT_VALUE_STRING ? xrt_backing_string_matches(owner) : class_leaf_matches(field->type, owner);
     }
     XrtValueSumVariantSpec variant = view->sum.variants[tag];
     for (size_t f = 0; f < variant.field_count; ++f) {

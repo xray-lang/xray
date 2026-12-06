@@ -1069,8 +1069,8 @@ static void json_arrays_keep_their_element_plan(void) {
     MANAGED(xrt_value_image_get(receiving, optional_id, &optional_plan));
     LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[2], &unused, &mixed_id));
     LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[3], &unused, &unrelated_id));
-    CHECK(xrt_value_image_collection_string_union(view, mixed_id - 1));
-    CHECK(!xrt_value_image_collection_string_union(view, unrelated_id - 1));
+    CHECK(xrt_value_image_collection_union(view, mixed_id - 1));
+    CHECK(!xrt_value_image_collection_union(view, unrelated_id - 1));
     MANAGED(xrt_value_image_get(receiving, mixed_id, &mixed_plan));
     LAYOUT(xr_lir_value_layouts_lookup(layouts, json_type, &unused, &json_id));
     MANAGED(xrt_value_image_get(receiving, record_id, &plan));
@@ -1140,13 +1140,15 @@ static void json_arrays_keep_their_element_plan(void) {
 
 static void collection_unions_hold_exact_family(void) {
     typedef struct TaggedOwner { uint8_t tag; XrtManagedHeader *payload; } TaggedOwner;
+    typedef union ScalarOrOwner { int64_t integer; XrtManagedHeader *owner; } ScalarOrOwner;
+    typedef struct TaggedScalar { uint8_t tag; ScalarOrOwner payload; } TaggedScalar;
     enum { array_count = 4, bool_index = array_count, f64_index, i64_index, string_index, collection_count };
     const XrLirType elements[array_count] = {XR_LIR_I64, XR_LIR_STRING, XR_LIR_I1, XR_LIR_F64};
     const XrtBackingArrayKind families[array_count] = {
         XRT_BACKING_ARRAY_I64, XRT_BACKING_ARRAY_STRING, XRT_BACKING_ARRAY_BOOL, XRT_BACKING_ARRAY_F64};
     const XrLirSumVariant variants[] = {{.field_count=1}, {.field_begin=1,.field_count=1}};
     XrLirModule *module = NULL;
-    XrLirValueLayoutKey roots[collection_count] = {{0}};
+    XrLirValueLayoutKey roots[collection_count + 1] = {{0}};
     LIR(xr_lir_module_create(NULL, &module));
     for (uint32_t i = 0; i < array_count; ++i) {
         const XrLirRecordField fields[] = {{.type=XR_LIR_STRING}, {.type=XR_LIR_ARRAY,.array_element=elements[i]}};
@@ -1158,15 +1160,17 @@ static void collection_unions_hold_exact_family(void) {
         const XrLirRecordField fields[] = {{.type=XR_LIR_STRING}, {.type=maps[i - bool_index]}};
         LIR(xr_lir_sum_type(module, fields, 2, variants, 2, &roots[i].type));
     }
-    for (uint32_t i = 0; i < collection_count; ++i)
-        CHECK(xr_lir_invoke_collection_string_union(module, roots[i].type));
+    const XrLirRecordField numeric_fields[] = {{.type=XR_LIR_I64}, {.type=XR_LIR_ARRAY,.array_element=XR_LIR_F64}};
+    LIR(xr_lir_sum_type(module, numeric_fields, 2, variants, 2, &roots[collection_count].type));
+    for (uint32_t i = 0; i <= collection_count; ++i)
+        CHECK(xr_lir_invoke_collection_union(module, roots[i].type));
     LIR(xr_lir_module_finish(module, NULL));
 
     Owner owner;
     owner_new(&owner, SIZE_MAX);
     XrLirValueLayouts *layouts = NULL;
     XrLirValueImage *image = NULL;
-    LAYOUT(xr_lir_value_layouts_create(module, roots, collection_count, owner.billing, &layouts));
+    LAYOUT(xr_lir_value_layouts_create(module, roots, sizeof(roots) / sizeof(*roots), owner.billing, &layouts));
     LAYOUT(xr_lir_value_image_create(layouts, owner.billing, &image));
     const XrtValueImage *view = xr_lir_value_image_view(image);
     XrtValueImagePlans *receiving = NULL;
@@ -1201,7 +1205,7 @@ static void collection_unions_hold_exact_family(void) {
         uint32_t id = 0;
         const XrtValuePlan *unused = NULL, *plan = NULL;
         LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[i], &unused, &id));
-        CHECK(xrt_value_image_collection_string_union(view, id - 1));
+        CHECK(xrt_value_image_collection_union(view, id - 1));
         MANAGED(xrt_value_image_get(receiving, id, &plan));
         XrtManagedHeader *foreign = i < array_count ? owners[(i + 1) % array_count] :
             owners[foreign_maps[i - bool_index]];
@@ -1219,6 +1223,26 @@ static void collection_unions_hold_exact_family(void) {
         xrt_value_drop(plan, &moved);
         CHECK(xr_signed_rc_read(&owners[i]->references) == 1);
     }
+    const XrtValuePlan *unused = NULL, *numeric_plan = NULL;
+    uint32_t numeric_id;
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[collection_count], &unused, &numeric_id));
+    CHECK(xrt_value_image_collection_union(view, numeric_id - 1));
+    MANAGED(xrt_value_image_get(receiving, numeric_id, &numeric_plan));
+    TaggedScalar integer = {.payload.integer=INT64_MIN}, copy = {0};
+    MANAGED(xrt_value_copy_empty(numeric_plan, &integer, &copy));
+    CHECK(copy.tag == 0 && copy.payload.integer == INT64_MIN);
+    MANAGED(xrt_value_publish(numeric_plan, &copy, owner.billing));
+    xrt_value_drop(numeric_plan, &copy);
+    CHECK(!copy.tag && !copy.payload.owner);
+    TaggedScalar wrong_array = {.tag=1,.payload.owner=owners[0]};
+    CHECK(xrt_value_copy_empty(numeric_plan, &wrong_array, &copy) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_value_move_empty(numeric_plan, &wrong_array, &copy) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_value_publish(numeric_plan, &wrong_array, owner.billing) == XRT_MANAGED_ARGUMENT);
+    CHECK(!copy.tag && !copy.payload.owner && wrong_array.tag == 1 && wrong_array.payload.owner == owners[0]);
+    TaggedScalar valid_array = {.tag=1,.payload.owner=owners[3]};
+    MANAGED(xrt_value_copy_empty(numeric_plan, &valid_array, &copy));
+    CHECK(copy.tag == 1 && copy.payload.owner == owners[3] && xr_signed_rc_read(&owners[3]->references) == 2);
+    xrt_value_drop(numeric_plan, &copy);
     for (uint32_t i = 0; i < collection_count; ++i) xrt_managed_drop(owners[i]);
     xrt_managed_ops_drop(bool_map);
     xrt_managed_ops_drop(f64_map);
@@ -1263,7 +1287,7 @@ static void wrapped_json_object_keeps_its_value_plan(void) {
     uint32_t optional_id, mixed_id;
     LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[0], &layout, &optional_id));
     LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[1], &layout, &mixed_id));
-    CHECK(xrt_value_image_collection_string_union(view, mixed_id - 1));
+    CHECK(xrt_value_image_collection_union(view, mixed_id - 1));
     MANAGED(xrt_value_image_get(bound, optional_id, &plan));
     MANAGED(xrt_value_image_get(bound, mixed_id, &mixed_plan));
     uint32_t object_id = view->types[optional_id - 1].nullable_element;

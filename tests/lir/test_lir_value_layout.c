@@ -849,7 +849,7 @@ static void record_map_layouts(void) {
     CHECK(wrapper->field_count == 2 && wrapper->owned_count == 1 &&
         rows->slots[wrapper->first_field + 1].type == nullable_ids[0]);
     LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[4], &plan, &union_id));
-    CHECK(xrt_value_image_collection_string_union(rows, union_id - 1));
+    CHECK(xrt_value_image_collection_union(rows, union_id - 1));
     xr_lir_value_layouts_destroy(layouts);
     xr_lir_module_destroy(module);
     XrtValueImagePlans *bound = NULL;

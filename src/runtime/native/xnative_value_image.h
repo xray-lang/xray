@@ -121,7 +121,7 @@ static inline bool xrt_value_image_scalar_union(const XrtValueImage *image, uint
     return true;
 }
 
-static inline bool xrt_value_image_collection_string_union(const XrtValueImage *image, uint32_t index) {
+static inline bool xrt_value_image_collection_union(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
     const size_t alignment = _Alignof(XrtManagedHeader *);
@@ -142,6 +142,8 @@ static inline bool xrt_value_image_collection_string_union(const XrtValueImage *
         children[i] = &image->types[field->type - 1];
     }
     const XrtValueImageType *collection = children[1];
+    if (children[0]->kind == XRT_VALUE_I64)
+        return collection->kind == XRT_VALUE_ARRAY_F64 && !collection->element;
     if (children[0]->kind != XRT_VALUE_STRING) return false;
     if (xrt_value_json_union_map_kind(collection->kind) || xrt_value_json_scalar_array_kind(collection->kind))
         return !collection->element;
