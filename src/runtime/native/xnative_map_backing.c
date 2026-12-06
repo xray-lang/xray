@@ -521,8 +521,8 @@ XR_FUNCDEF XrtManagedStatus xrt_map_string_get(XrtManagedFrame *frame, size_t sl
     return status;
 }
 #include "xnative_map_json.inc.c"
-#include "xnative_map_literal.inc.c"
 #include "xnative_map_record.inc.c"
+#include "xnative_map_literal.inc.c"
 XR_FUNCDEF XrtManagedStatus xrt_map_backing_get(const XrtMapBacking *map,
     const XrtStringBacking *key, int64_t *value, bool *found) {
     if (!map_scalar_shape(map) || !key || !value || !found) return XRT_MANAGED_ARGUMENT;

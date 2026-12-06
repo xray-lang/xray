@@ -18,6 +18,24 @@ static bool map_record_box_matches(const XrtManagedHeader *box, const XrtValuePl
     return xrt_managed_producer_borrow(box, map_record_box_plan_retain, map_record_box_plan_drop, &spec) ==
         XRT_MANAGED_OK && map_record_box_shape(spec, plan);
 }
+static const XrtRuntimeTypeSpec *map_record_box_ops(const XrtManagedOps *ops, const XrtValuePlan *plan) {
+    const XrtRuntimeTypeSpec *spec = NULL;
+    return xrt_managed_ops_producer_borrow(ops, map_record_box_plan_retain, map_record_box_plan_drop, &spec) ==
+        XRT_MANAGED_OK && map_record_box_shape(spec, plan) ? spec : NULL;
+}
+/* The literal constructor already pins the complete record before preparing
+ * its private box. The unpublished Map owns the resulting box only on success. */
+static XrtManagedStatus map_record_box_copy(XrtManagedOps *ops, const XrtValuePlan *plan,
+    const void *row, XrtManagedHeader **empty) {
+    const XrtRuntimeTypeSpec *spec = map_record_box_ops(ops, plan);
+    if (!spec) return XRT_MANAGED_ARGUMENT;
+    XrtManagedPending pending = {0};
+    XrtManagedStatus status = xrt_managed_prepare(ops, spec->fixed_size, &pending);
+    if (status == XRT_MANAGED_OK) status = xrt_value_copy_empty(plan, row, pending.value + 1);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending, empty);
+    xrt_managed_abort(&pending);
+    return status;
+}
 
 XR_FUNCDEF XrtManagedStatus xrt_map_record_box_bind(XrtBillingOwner *billing,
     const XrtValuePlan *plan, XrtManagedOps **output) {

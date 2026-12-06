@@ -19,6 +19,7 @@
 
 typedef struct XrtValuePlan XrtValuePlan;
 typedef struct XrtBoundJsonMap XrtBoundJsonMap;
+typedef struct XrtBoundRecordMap XrtBoundRecordMap;
 typedef struct XrtBoundInlineArray XrtBoundInlineArray;
 
 /* Keys are admitted live String borrows. Equal bytes replace the value while
@@ -108,6 +109,15 @@ typedef struct XrtMapRecordInput {
  * before any allocation callback, including on partial construction. */
 XR_FUNC XrtManagedStatus xrt_map_record_create(XrtManagedFrame *, size_t, XrtManagedOps *,
     const XrtMapRecordInput *, size_t);
+typedef struct XrtMapRecordValueInput {
+    XrtMapLiteralSource source;
+    const void *row;
+} XrtMapRecordValueInput;
+/* Row addresses name fully initialized typed values. The caller's scratch
+ * array and row bytes stay stable through callbacks; this call holds the
+ * selected owners independently through construction and cleanup. */
+XR_FUNC XrtManagedStatus xrt_map_record_literal_values_create(XrtManagedFrame *, size_t,
+    const XrtBoundRecordMap *, const XrtMapLiteral *, const XrtMapRecordValueInput *, XrtMapLiteralDuplicate *);
 /* A miss preserves the empty output. On a hit the caller owns the copied row. */
 XR_FUNC XrtManagedStatus xrt_map_record_get(const XrtMapBacking *, const XrtValuePlan *,
     const XrtStringBacking *, void *output, bool *);

@@ -1425,6 +1425,7 @@ static void string_map_callback_lifetimes(void) {
 int main(void) {
     record_map_order_and_replacement();
     record_map_box_snapshots_before_allocator();
+    record_map_literal_holds_foreign_inputs();
     json_map_literals_and_lifetimes();
     json_map_record_owners();
     json_array_string_inputs_stay_live();

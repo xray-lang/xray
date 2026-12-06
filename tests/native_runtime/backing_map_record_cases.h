@@ -105,6 +105,24 @@ static void record_map_order_and_replacement(void) {
         CHECK(key == expected[i]);
     }
 
+    const XrtMapLiteralOrigin origins[] = {{1, 1, 2}, {0, 1, 8}, {0, 1, 15}};
+    XrtMapLiteral literal = {.items=origins, .count=3};
+    const MapRecordRow previous_row = {&old->managed, 9007199254740993LL};
+    const XrtMapRecordValueInput overlay[] = {
+        {.source.spread=changed}, {.source.key=first, .row=&previous_row}, {.source.key=first, .row=&row}
+    };
+    const XrtBoundRecordMap binding = {plan, map_ops, boxes};
+    XrtMapLiteralDuplicate duplicate = {0};
+    CHECK(xrt_map_record_literal_values_create(fixture.frame, 12, &binding, &literal,
+        overlay, &duplicate) == XRT_MANAGED_DUPLICATE_KEY);
+    CHECK(duplicate.first == 1 && duplicate.second == 2 && !borrow(&fixture, 12));
+    literal.count = 2;
+    OK(xrt_map_record_literal_values_create(fixture.frame, 12, &binding, &literal, overlay, &duplicate));
+    const XrtMapBacking *overlaid = (const XrtMapBacking *)borrow(&fixture, 12);
+    CHECK(overlaid->length == 3 && overlaid->rows[0].key == first && overlaid->rows[1].key == second);
+    record_map_read(overlaid, plan, first, "old", 9007199254740993LL);
+    record_map_read(changed, plan, first, "next", -7);
+
     xrt_managed_ops_drop(sibling_boxes);
     xrt_managed_ops_drop(boxes);
     xrt_managed_ops_drop(map_ops);
@@ -133,6 +151,45 @@ static void record_map_box_snapshots_before_allocator(void) {
     target.audit.observe = NULL;
     CHECK(watch.callbacks == 1 && !scratch.label && xr_signed_rc_read(&input.label->references) == 1);
     xrt_managed_ops_drop(boxes);
+    xrt_value_plan_drop(plan);
+    fixture_retire(&source);
+    CHECK(!atomic_load(&source.audit.finalized));
+    fixture_done(&target);
+    CHECK(atomic_load(&source.audit.finalized) == 1 && !atomic_load(&source.audit.bytes));
+}
+
+static void record_map_literal_holds_foreign_inputs(void) {
+    Fixture source, target;
+    fixture_init(&source, SIZE_MAX);
+    fixture_init(&target, SIZE_MAX);
+    XrtValuePlan *plan = map_record_row_plan(target.billing, "label");
+    XrtBoundRecordMap binding = {.element=plan};
+    OK(xrt_map_record_value_ops(target.billing, plan, &binding.ops));
+    OK(xrt_map_record_box_bind(target.billing, plan, &binding.boxes));
+    const XrtMapLiteralOrigin origins[] = {{0, 1, 1}};
+    const XrtMapLiteral literal = {.items=origins, .count=1};
+    XrtStringBacking *key = map_key(&source, 0, "key", 3);
+    const MapRecordRow row = {&map_key(&source, 1, "value", 5)->managed, 17};
+    const XrtMapRecordValueInput entry = {.source.key=key, .row=&row};
+    XrtMapLiteralDuplicate duplicate = {0};
+    OK(xrt_map_record_create(target.frame, 0, binding.ops, NULL, 0));
+    XrtManagedHeader *old = borrow(&target, 0);
+    XrtBillingStats before = xrt_billing_owner_stats(target.billing);
+    xrt_billing_owner_fail_after(target.billing, 1);
+    CHECK(xrt_map_record_literal_values_create(target.frame, 0, &binding, &literal,
+        &entry, &duplicate) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(target.billing, SIZE_MAX);
+    CHECK(borrow(&target, 0) == old && xr_signed_rc_read(&row.label->references) == 1);
+    same_bill(target.billing, before);
+    JsonArrayAllocation watch = {source.root, target.root, 0};
+    target.audit.observer = &watch;
+    target.audit.observe = json_array_allocation;
+    OK(xrt_map_record_literal_values_create(target.frame, 0, &binding, &literal, &entry, &duplicate));
+    target.audit.observe = NULL;
+    CHECK(watch.callbacks == 2 && xr_signed_rc_read(&row.label->references) == 1);
+    record_map_read((const XrtMapBacking *)borrow(&target, 0), plan, key, "value", 17);
+    xrt_managed_ops_drop(binding.boxes);
+    xrt_managed_ops_drop(binding.ops);
     xrt_value_plan_drop(plan);
     fixture_retire(&source);
     CHECK(!atomic_load(&source.audit.finalized));
