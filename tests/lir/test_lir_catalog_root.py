@@ -968,7 +968,7 @@ def run_json_parse_controls(args, work):
     run_cold_json_record_parse(args, work)
 
 
-def run_cold_generic_nominal(args, work, fixture, forwarder, *, path=False):
+def run_cold_generic_json(args, work, fixture, forwarder, *, path=False):
     root = work / "stdlib"
     owners = ("json", "prelude")
     for owner in owners:
@@ -1003,13 +1003,20 @@ def run_json_generic_decode_controls(args, work):
                               require_path=True)
     fixture = "public_generic_nominal_object_decode"
     run_public_json_document(args, work / "public-json-generic-nominal-object", fixture)
-    run_cold_generic_nominal(args, work / "cold-json-generic-nominal-object", fixture, "generic_nominal_object_reader")
+    run_cold_generic_json(args, work / "cold-json-generic-nominal-object", fixture, "generic_nominal_object_reader")
     fixture = "public_generic_nominal_path"
     run_public_json_document(args, work / "public-json-generic-nominal-path", fixture)
-    run_cold_generic_nominal(args, work / "cold-json-generic-nominal-path", fixture, "generic_nominal_path_reader", path=True)
+    run_cold_generic_json(args, work / "cold-json-generic-nominal-path", fixture, "generic_nominal_path_reader", path=True)
     fixture = "public_generic_json_binder_uses"
     run_public_json_document(args, work / "public-json-generic-binder-uses", fixture)
-    run_cold_generic_nominal(args, work / "cold-json-generic-binder-uses", fixture, "generic_json_binder_reader", path=True)
+    run_cold_generic_json(args, work / "cold-json-generic-binder-uses", fixture, "generic_json_binder_reader", path=True)
+
+
+def run_json_generic_collection_controls(args, work):
+    fixture = "public_generic_materialized_collections"
+    run_public_json_document(args, work / "public-json-generic-materialized-collections", fixture)
+    run_cold_generic_json(args, work / "cold-json-generic-materialized-collections", fixture,
+                          "generic_collection_reader", path=True)
 
 
 def run_json_throwing_callback_controls(args, work):
@@ -1315,6 +1322,7 @@ def main():
         "json_parse_with_rest": run_cold_json_parse_with_rest,
         "json_throwing_callbacks": run_json_throwing_callback_controls,
         "json_generic_decode": run_json_generic_decode_controls,
+        "json_generic_collections": run_json_generic_collection_controls,
         "json_write": run_json_write_controls,
         "json_encode": run_json_encode_controls,
         "json_generic_encode": run_json_generic_encode_controls,

@@ -223,8 +223,8 @@ typedef struct EffectCheckedRoots {
     uint32_t json_record_reader_count, json_record_arguments[2];
     EffectCheckJsonReader *json_materialized_readers;
     uint32_t json_materialized_reader_count;
-    uint32_t json_scalar_providers[XR_XIR_JSON_DECODE_SCALAR_COUNT];
-    bool json_materialized_readers_ready, json_scalar_providers_ready;
+    uint32_t json_value_providers[XR_XIR_JSON_DECODE_VALUE_COUNT];
+    bool json_materialized_readers_ready, json_value_providers_ready;
     EffectCheckFunction *function;
     EffectCheckNode *node;
     EffectCheckDependency *dependency;
@@ -682,11 +682,11 @@ static bool effect_check_materialized_readers(EffectCheckBuild *build, uint32_t 
     build->status = xir_json_decode_policy(build->module, build->construction, caller, &policy);
     if (build->status != XR_XIR_OK) return false;
     EffectCheckedRoots *roots = build->roots;
-    if (mode == XR_XIR_JSON_DECODE_VALUE && !roots->json_scalar_providers_ready) {
-        build->status = xir_json_decode_scalar_providers(build->module, build->construction, caller, true,
-            roots->json_scalar_providers, build->control);
+    if (mode == XR_XIR_JSON_DECODE_VALUE && !roots->json_value_providers_ready) {
+        build->status = xir_json_decode_value_providers(build->module, build->construction, caller, true,
+            roots->json_value_providers, build->control);
         if (build->status != XR_XIR_OK) return false;
-        roots->json_scalar_providers_ready = true;
+        roots->json_value_providers_ready = true;
     }
     if (roots->json_materialized_readers_ready) return true;
     uint32_t count;
@@ -1124,8 +1124,8 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
         return op->immediate >= 0 && (uint64_t)op->immediate < build->roots->functions &&
             effect_check_call(build, value, (uint32_t)op->immediate, op, i, EFFECT_CHECK_OUTPUT_ROOT);
     case XR_XIR_JSON_DECODE_SCALAR: {
-        uint32_t providers[XR_XIR_JSON_DECODE_SCALAR_COUNT];
-        build->status = xir_json_decode_scalar_providers(build->module, build->construction, f, false, providers, build->control);
+        uint32_t providers[XR_XIR_JSON_DECODE_VALUE_COUNT];
+        build->status = xir_json_decode_value_providers(build->module, build->construction, f, false, providers, build->control);
         if (build->status != XR_XIR_OK) return false;
         for (uint32_t slot = 0; slot < XR_XIR_JSON_DECODE_SCALAR_COUNT; ++slot)
             if (!effect_check_call(build, row.root, providers[slot], op, i, EFFECT_CHECK_OUTPUT_ROOT)) return false;
@@ -1667,14 +1667,8 @@ static bool effect_check_materialized_reader_call(EffectCheckBuild *build, const
         }
         target = row->function;
     }
-    if (target == UINT32_MAX && mode == XR_XIR_JSON_DECODE_VALUE && roots->json_scalar_providers_ready) {
-        for (uint32_t slot = 0; slot < XR_XIR_JSON_DECODE_SCALAR_COUNT; ++slot) {
-            uint32_t scalar = roots->json_scalar_providers[slot];
-            if (xr_xir_nullable_element(types, build->module->functions[scalar].result) != payload) continue;
-            target = scalar;
-            break;
-        }
-    }
+    if (target == UINT32_MAX && mode == XR_XIR_JSON_DECODE_VALUE && roots->json_value_providers_ready)
+        target = xir_json_decode_value_provider(types, pending->result_type, true, roots->json_value_providers);
     if (target == UINT32_MAX) {
         build->status = XR_XIR_UNSUPPORTED;
         return false;

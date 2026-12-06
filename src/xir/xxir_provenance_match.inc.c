@@ -357,7 +357,7 @@ static XrXirStatus provenance_functions_match(ProvenanceMatch *c) {
                 XrXirStatus status = xr_xir_op_json_materialized_decode(a->op) ?
                     xir_json_materialized_dispatch(c->source, c->destination->types,
                         owner->construction, origin->function, a->op, b->type, &target, c->control) :
-                    xir_json_decode_scalar_dispatch(c->source, c->destination->types,
+                    xir_json_decode_value_dispatch(c->source, c->destination->types,
                         owner->construction, origin->function, b->type, false, &target, c->control);
                 if (status != XR_XIR_OK) return status;
                 invocation = *a;

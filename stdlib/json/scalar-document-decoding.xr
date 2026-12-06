@@ -43,6 +43,30 @@ export fn jsonDecodeStringValueWithPolicy(value: JSON.Value, unknown: JSON.Unkno
     return JSON.decode<string>(value, unknown)
 }
 
+export fn jsonDecodeIntegerArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<i64>? {
+    return JSON.decode<Array<i64>>(value, unknown)
+}
+
+export fn jsonDecodeFloatArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<f64>? {
+    return JSON.decode<Array<f64>>(value, unknown)
+}
+
+export fn jsonDecodeBoolArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<bool>? {
+    return JSON.decode<Array<bool>>(value, unknown)
+}
+
+export fn jsonDecodeStringArrayValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Array<string>? {
+    return JSON.decode<Array<string>>(value, unknown)
+}
+
+export fn jsonDecodeIntegerMapValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Map<string, i64>? {
+    return JSON.decode<Map<string, i64>>(value, unknown)
+}
+
+export fn jsonDecodeStringMapValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Map<string, string>? {
+    return JSON.decode<Map<string, string>>(value, unknown)
+}
+
 export fn jsonParseValueDocument(text: string) throws(JSON.ParseError) -> JSON.Value {
     return try jsonParseDynamicValue(text)
 }
