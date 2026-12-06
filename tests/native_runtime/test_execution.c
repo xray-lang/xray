@@ -52,6 +52,10 @@ typedef struct Context {
 } Context;
 
 static void normal_root(void *data) { ++((Context *)data)->visits; }
+static void process_exit_root(void *data) {
+    ++((Context *)data)->visits;
+    xrt_native_process_exit(17);
+}
 static void output_root(void *data) {
     Context *context = data;
     ++context->visits;
@@ -1837,6 +1841,12 @@ int main(void) {
     CHECK(!outer->visits && !memcmp(prior, &outer->failure, sizeof(prior)));
     CHECK(xrt_run_embedded(outer->owner, &outer->failure, normal_root, outer) == XRT_EXECUTION_COMPLETED);
     CHECK(outer->visits == 1 && !memcmp(prior, &outer->failure, sizeof(prior)));
+    Context exit_request = {0};
+    CHECK(xrt_run_embedded(outer->owner, &exit_request.failure, process_exit_root, &exit_request)
+        == XRT_EXECUTION_FAILURE);
+    CHECK(exit_request.visits == 1 && exit_request.failure.kind == XRT_FAILURE_VALUE &&
+        exit_request.failure.detail.value.status == XR_XIR_VALUE_UNSUPPORTED);
+    xrt_execution_failure_drop(&exit_request.failure);
     for (unsigned failure = 0; failure < 2; ++failure) {
         outer->after = inner->after = 0;
         outer->fail_inner = failure != 0;
