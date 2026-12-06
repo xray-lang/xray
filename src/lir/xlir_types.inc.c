@@ -224,7 +224,7 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
             XrLirStatus st = xr_lir_type_layout(m, field.type, &child);
             /* Builtin managed fields are the block owners: no Ref, Cell or State. */
             if (st != XR_LIR_OK || (child.managed && field.type != XR_LIR_JSON_CONTAINER &&
-                !xr_lir_block_owner_type(m, field.type))) return false;
+                field.type != XR_LIR_SUM_SELF_ARRAY && !xr_lir_block_owner_type(m, field.type))) return false;
         }
         /* A tuple's extent belongs to its receiving plan, so a sum carrying one
          * defers its own extent there too and keeps only its ownership here. */
@@ -455,7 +455,7 @@ static bool lir_sum_names_valid(const XrLirModule *m, XrLirTypeView shape, const
         for (uint32_t n = 0; n < variant.field_count; ++n) {
             XrLirRecordField field = fields[variant.field_begin + n];
             /* Field types are the shape's concern; a nominal enum only adds names. */
-            if (field.type == XR_LIR_JSON_CONTAINER ||
+            if (field.type == XR_LIR_JSON_CONTAINER || (nominal && field.type == XR_LIR_SUM_SELF_ARRAY) ||
                 (nominal ? !lir_record_text_valid(field.name, field.name_length) :
                 field.name || field.name_length)) return false;
         }
@@ -987,7 +987,8 @@ XR_FUNC XrLirStatus xr_lir_type_view(const XrLirModule *m, XrLirType type,
 
 XR_FUNC XrLirStatus xr_lir_type_layout(const XrLirModule *m, XrLirType type,
     XrLirTypeLayout *output) {
-    if (m && output && m->failure == XR_LIR_OK && type == XR_LIR_JSON_CONTAINER) {
+    if (m && output && m->failure == XR_LIR_OK &&
+        (type == XR_LIR_JSON_CONTAINER || type == XR_LIR_SUM_SELF_ARRAY)) {
         *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 1, true};
         return XR_LIR_OK;
     }

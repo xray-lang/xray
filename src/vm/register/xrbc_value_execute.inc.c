@@ -1626,7 +1626,7 @@ static XrtManagedStatus rbc_value_task_error_exact(const XrRbcModule *module,XrR
     rbc_task_error_tag(output.address,error->sum_tag_size,ordinal);
     return XRT_MANAGED_OK;
 }
-static uint32_t rbc_task_error_ordinal(const uint8_t *address,size_t width) {
+static uint32_t rbc_sum_tag_read(const uint8_t *address,size_t width) {
     if (width==1) return *address;
     if (width==2) {
         uint16_t tag;
@@ -1647,7 +1647,7 @@ static XrRbcStatus rbc_worker_error_return(const XrRbcModule *module,XrRbcStack 
     XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.source),&payload);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
     if (!payload.address || payload.lanes || payload.size!=error->size) return XR_RBC_INVALID;
-    uint32_t ordinal=rbc_task_error_ordinal(payload.address,error->sum_tag_size);
+    uint32_t ordinal=rbc_sum_tag_read(payload.address,error->sum_tag_size);
     if (ordinal>=error->variant_count) return XR_RBC_INVALID;
     stack->worker_error_ordinal=ordinal;
     stack->worker_failed=true;

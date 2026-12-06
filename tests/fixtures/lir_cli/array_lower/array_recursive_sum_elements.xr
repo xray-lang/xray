@@ -1,0 +1,58 @@
+enum Tree {
+    Leaf { text: string },
+    Branch { children: Array<Tree> }
+}
+
+fn plant(text: string) -> Tree {
+    const leaf = Tree.Leaf { text: text }
+    const branch = Tree.Branch { children: [leaf, leaf] }
+    return Tree.Branch { children: [branch, Tree.Branch { children: [] }] }
+}
+
+fn children(tree: Tree) -> Array<Tree> {
+    match (tree) {
+        Tree.Branch { children } => { return children },
+        _ => { return [] },
+    }
+    return []
+}
+
+fn selected() -> Tree {
+    const tree = plant("alive ${42}")
+    const outer = children(tree)
+    const inner = children(outer[0])
+    return inner[0]
+}
+
+fn countLeaves(tree: Tree) -> i64 {
+    match (tree) {
+        Tree.Leaf { text } => { return 1 },
+        Tree.Branch { children } => {
+            var count = 0
+            for (var index = 0; index < len(children); index++) {
+                count = count + countLeaves(children[index])
+            }
+            return count
+        },
+    }
+    return 0
+}
+
+fn at(tree: Tree, index: i64) -> Tree? {
+    const values = children(tree)
+    if (index < 0 || index >= len(values)) { return null }
+    return values[index]
+}
+
+fn exercise() {
+    const leaf = selected()
+    print(match (leaf) { Tree.Leaf { text } => text, _ => "missing" })
+    const tree = plant("other")
+    print(countLeaves(tree))
+    print(len(children(children(tree)[1])))
+    const found = at(children(tree)[0], 1)
+    print(match (found!) { Tree.Leaf { text } => text, _ => "missing" })
+    print(at(tree, 2) == null)
+}
+
+exercise()

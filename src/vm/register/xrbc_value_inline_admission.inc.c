@@ -11,7 +11,7 @@ static bool rbc_value_inline_operand(const XrRbcModule *module,const XrRbcValueC
     const XrtValueImage *image=xr_rbc_module_value_image(module);
     if (!type || !image || !image->types || type>image->type_count) return false;
     const XrtValueImageType *row=&image->types[type-1];
-    if (row->kind==XRT_VALUE_JSON_CONTAINER) return false;
+    if (row->kind==XRT_VALUE_JSON_CONTAINER || row->kind==XRT_VALUE_SUM_SELF_ARRAY) return false;
     const XrLirValueHome *home=rbc_value_home(code,value);
     if (home && home->type) {
         if (home->type!=type) return false;
@@ -87,7 +87,7 @@ static bool rbc_value_field_borrow(const XrRbcModule *module,const XrRbcValueCod
     const XrtValueImage *image=xr_rbc_module_value_image(module);
     if (!rbc_value_id(code,value) || !home || !type || type>image->type_count) return false;
     const XrtValueImageType *row=&image->types[type-1];
-    if (row->kind==XRT_VALUE_JSON_CONTAINER) return false;
+    if (row->kind==XRT_VALUE_JSON_CONTAINER || row->kind==XRT_VALUE_SUM_SELF_ARRAY) return false;
     XrRbcValueLocation location=code->locations[value];
     bool pointer=row->size==sizeof(XrtManagedHeader *) && row->owned_count==1 && !row->dynamic_owners &&
         image->owned_offsets && row->first_owned<image->owned_count && !image->owned_offsets[row->first_owned];
@@ -174,7 +174,13 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
                 uint32_t field = image->slots[at].type;
                 uint32_t operand = code->arguments[a.first+p];
                 if (!field || field > image->type_count) return false;
-                if (image->types[field-1].kind == XRT_VALUE_JSON_CONTAINER) {
+                if (image->types[field-1].kind == XRT_VALUE_SUM_SELF_ARRAY) {
+                    const XrLirValueHome *input = rbc_value_home(code, operand);
+                    if (!input || !input->type || input->type > image->type_count) return false;
+                    const XrtValueImageType *array = &image->types[input->type-1];
+                    if (array->kind != XRT_VALUE_ARRAY_INLINE || array->element != home->type) return false;
+                    field = input->type;
+                } else if (image->types[field-1].kind == XRT_VALUE_JSON_CONTAINER) {
                     const XrLirValueHome *input = rbc_value_home(code, operand);
                     if (!xrt_value_image_json_scalar_shape(image, home->type-1) ||
                         !input || !input->type || input->type > image->type_count) return false;
@@ -196,6 +202,12 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
             type->field_count>image->slot_count-type->first_field) return false;
         uint32_t field=image->slots[type->first_field+a.index].type;
         const XrLirValueHome *got=rbc_value_home(code,a.result);
+        if (field && field <= image->type_count && image->types[field-1].kind == XRT_VALUE_SUM_SELF_ARRAY) {
+            if (sum_take || !got || !got->type || got->type > image->type_count) return false;
+            const XrtValueImageType *array = &image->types[got->type-1];
+            return array->kind == XRT_VALUE_ARRAY_INLINE && array->element == home->type &&
+                rbc_value_field_borrow(module,code,function,a.result,a.source,got->type);
+        }
         if (field && field <= image->type_count && image->types[field-1].kind == XRT_VALUE_JSON_CONTAINER) {
             if (sum_take || !xrt_value_image_json_scalar_shape(image, home->type-1) ||
                 !got || !got->type || got->type > image->type_count) return false;

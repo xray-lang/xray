@@ -12,6 +12,7 @@
  */
 #include "runtime/native/xnative_value_plan.h"
 #include "runtime/native/xnative_value_image.h"
+#include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "xray_native_function.h"
 #include "base/xmalloc.h"
@@ -830,6 +831,47 @@ static void dynamic_sum_values(void) {
     xrt_value_plan_drop(choice); xrt_value_plan_drop(number); xrt_value_plan_drop(text); fixture_done(&f);
     puts("dynamic sum tag-selected owners, scratch variants and out-of-range tags passed");
 }
+static void recursive_array_sum(void) {
+    Fixture f; fixture_init(&f, SIZE_MAX, true);
+    const XrtBillingStats before = xrt_billing_owner_stats(f.billing);
+    XrtValuePlan *slot = reference(&f, XRT_VALUE_SUM_SELF_ARRAY);
+    XrtValueSlotSpec field = {slot, 8, NULL, 0, 0};
+    XrtValueSumVariantSpec variants[] = {{0,0},{0,1}};
+    XrtValuePlan *sum = sum_plan(&f, 1, 8, 16, &field, 1, variants, 2, true);
+    XrtValuePlan *other = sum_plan(&f, 1, 8, 16, &field, 1, variants, 2, true);
+    CHECK(sum && other);
+    XrtManagedOps *children = NULL, *unrelated = NULL;
+    OK(xrt_array_backing_inline_bind(f.billing, sum, &children));
+    OK(xrt_array_backing_inline_bind(f.billing, other, &unrelated));
+    alignas(8) unsigned char value[16] = {0}, copy[16] = {0};
+    OK(xrt_array_backing_inline_create(f.frame, 0, children, value, 1, 1));
+    OK(xrt_array_backing_inline_create(f.frame, 1, unrelated, value, 1, 1));
+    XrtManagedHeader *array = NULL, *wrong = NULL;
+    OK(xrt_managed_slot_take(f.frame, 0, &array));
+    OK(xrt_managed_slot_take(f.frame, 1, &wrong));
+    value[0] = 1;
+    put_owner(value, 8, wrong);
+    STATUS(xrt_value_copy_empty(sum, value, copy), XRT_MANAGED_ARGUMENT);
+    CHECK(all_zero(copy, sizeof(copy)) && xr_signed_rc_read(&wrong->references) == 1);
+    put_owner(value, 8, array);
+    OK(xrt_value_copy_empty(sum, value, copy));
+    OK(xrt_array_backing_inline_create(f.frame, 0, children, copy, 1, 1));
+    xrt_value_drop(sum, copy);
+    xrt_value_drop(sum, value);
+    CHECK(xr_signed_rc_read(&array->references) == 1);
+    XrtManagedHeader *nested = NULL;
+    OK(xrt_managed_slot_take(f.frame, 0, &nested));
+    xrt_managed_drop(nested);
+    xrt_managed_drop(wrong);
+    xrt_managed_ops_drop(unrelated);
+    xrt_managed_ops_drop(children);
+    xrt_value_plan_drop(other);
+    xrt_value_plan_drop(sum);
+    xrt_value_plan_drop(slot);
+    same_bill(&f, before);
+    fixture_done(&f);
+    puts("recursive Array sum fields require the exact element plan and retire all nested owners");
+}
 static void optional_dynamic_sum(void) {
     Fixture f; fixture_init(&f, SIZE_MAX, true);
     XrtValuePlan *text = reference(&f, XRT_VALUE_STRING), *number = scalar(&f, XRT_VALUE_I64, 8, 8);
@@ -997,7 +1039,8 @@ int main(void) {
     inline_frame_replacement();
     inline_owners(); retain_failure_and_alias(); nullable_values(); typed_metadata_and_code(); function_shape_admission();
     failures_and_admission(); deep_metadata();
-    dynamic_sum_admission(); dynamic_sum_values(); optional_dynamic_sum(); nested_dynamic_sums(); dynamic_sum_image();
+    dynamic_sum_admission(); dynamic_sum_values(); recursive_array_sum(); optional_dynamic_sum();
+    nested_dynamic_sums(); dynamic_sum_image();
     json_scalar_image();
     puts("immutable ValuePlan and inline ownership kernel passed");
     return 0;

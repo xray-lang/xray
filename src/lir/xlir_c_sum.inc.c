@@ -171,10 +171,16 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v) {
         for (size_t variant = 0; variant < spec->sum.variant_count; ++variant) {
             XrtValueSumVariantSpec row = spec->sum.variants[variant];
             if (at < row.field_begin || at >= row.field_begin + row.field_count) continue;
-            if (spec->json_scalar) {
+            XrtValuePlanSpec field;
+            if (xrt_value_plan_view(spec->fields[at].type, &field) != XRT_MANAGED_OK) {
+                c_error(c, XR_LIR_C_INVALID_LIR, "tagged sum projection lost its field plan");
+                return;
+            }
+            if (spec->sum.tag_size && (spec->json_scalar || field.kind == XRT_VALUE_SUM_SELF_ARRAY)) {
                 c_text(c, "    if (");
                 c_value(c, v->operands[0]);
-                c_format(c, ".tag != UINT8_C(%zu)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);\n", variant);
+                c_format(c, ".tag != UINT%u_C(%zu)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);\n",
+                    (unsigned)(spec->sum.tag_size * 8), variant);
             }
             if (v->op == XR_LIR_SUM_TAKE) { c_sum_take(c, v, variant); return; }
             c_format(c, "    v%" PRIu32 " = ", v->result);

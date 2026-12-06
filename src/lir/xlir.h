@@ -80,6 +80,7 @@ enum XrLirBuiltinType {
     XR_LIR_RUNE,
     XR_LIR_ITERATOR_RUNE,
     XR_LIR_JSON_CONTAINER, /* Physical JSON arm, never an SSA value type. */
+    XR_LIR_SUM_SELF_ARRAY, /* An owning payload slot for Array of the containing sum. */
     XR_LIR_TYPE_COUNT
 };
 

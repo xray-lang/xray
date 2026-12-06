@@ -89,7 +89,7 @@ static XrtManagedStatus plan_extent(const XrtValuePlanSpec *spec, size_t *bytes,
     return XRT_MANAGED_OK;
 }
 static bool pointer_kind(XrtValueKind kind) {
-    return kind == XRT_VALUE_JSON_CONTAINER || xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_PANIC_INFO || kind == XRT_VALUE_ERASED_ERROR ||
+    return kind == XRT_VALUE_JSON_CONTAINER || kind == XRT_VALUE_SUM_SELF_ARRAY || xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_PANIC_INFO || kind == XRT_VALUE_ERASED_ERROR ||
         xrt_value_kind_is_iterator(kind) || kind == XRT_VALUE_STRING || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
         kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_CELL || kind == XRT_VALUE_SET_I64 || kind == XRT_VALUE_CLASS;
 }
@@ -255,7 +255,8 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
         end <= SIZE_MAX - (required - 1) && spec->size == ((end + required - 1) & ~(required - 1));
 }
 static bool signature_payload_valid(const XrtValuePlan *plan) {
-    if (!plan || plan->class_payload_only || plan->view.kind == XRT_VALUE_JSON_CONTAINER) return false;
+    if (!plan || plan->class_payload_only || plan->view.kind == XRT_VALUE_JSON_CONTAINER ||
+        plan->view.kind == XRT_VALUE_SUM_SELF_ARRAY) return false;
     while (plan->view.dynamic_owners && plan->view.kind == XRT_VALUE_NULLABLE)
         plan = plan->view.nullable.element;
     return !plan->view.dynamic_owners || plan->view.json_scalar || xrt_value_kind_has_fields(plan->view.kind);
@@ -1150,6 +1151,10 @@ static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payl
     XrtValueSumVariantSpec variant = view->sum.variants[tag];
     for (size_t f = 0; f < variant.field_count; ++f) {
         const XrtValueSlotSpec *field = &view->fields[variant.field_begin + f];
+        /* The slot owns an Array reference. The Array retains this plan as
+         * its element, so the field plan carries no reverse metadata lease. */
+        if (live && field->type->view.kind == XRT_VALUE_SUM_SELF_ARRAY &&
+            !xrt_array_backing_inline_matches(payload_child(payload, field->offset), plan)) return false;
         if (!owner_tags_valid(field->type, payload + field->offset, live)) return false;
     }
     return true;

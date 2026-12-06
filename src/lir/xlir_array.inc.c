@@ -533,7 +533,8 @@ XR_FUNC XrLirType xr_lir_internal_array_result(const XrLirModule *m,
         const XrLirSumVariant *variants = NULL; uint32_t variant_count = 0;
         if (!xr_lir_sum_variants(m, input->type, &fields, &field_count, &variants, &variant_count) ||
             v->bits >= field_count) return XR_LIR_TYPE_INVALID;
-        if (fields[v->bits].type == XR_LIR_JSON_CONTAINER && xr_lir_json_scalar_type(m, input->type))
+        if (fields[v->bits].type == XR_LIR_SUM_SELF_ARRAY ||
+            (fields[v->bits].type == XR_LIR_JSON_CONTAINER && xr_lir_json_scalar_type(m, input->type)))
             return input->type;
         return fields[v->bits].array_element;
     }

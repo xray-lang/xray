@@ -182,12 +182,9 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             XrtManagedStatus status=rbc_value_payload(module,stack,
                 rbc_value_origin(activation,access.source),&input);
             if (status!=XRT_MANAGED_OK) return status;
-            uint32_t tag=0;
-            if (type->sum_tag_size) {
-                if (type->sum_tag>type->size || type->sum_tag_size>type->size-type->sum_tag)
-                    return XRT_MANAGED_ARGUMENT;
-                memcpy(&tag,input.address+type->sum_tag,type->sum_tag_size);
-            }
+            if (type->sum_tag>type->size || type->sum_tag_size>type->size-type->sum_tag)
+                return XRT_MANAGED_ARGUMENT;
+            uint32_t tag=rbc_sum_tag_read(input.address+type->sum_tag,type->sum_tag_size);
             if (tag>=type->variant_count) return XRT_MANAGED_ARGUMENT;
             XrRbcRegister *output=rbc_value_register(stack,activation,access.result);
             if (!output) return XRT_MANAGED_ARGUMENT;
@@ -209,6 +206,15 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             if (xrt_value_image_json_scalar(type) &&
                 input.address[type->sum_tag] != access.index + XR_XIR_JSON_BOOL_ARM)
                 return XRT_MANAGED_ARGUMENT;
+            if (field->kind == XRT_VALUE_SUM_SELF_ARRAY) {
+                if (type->sum_tag>type->size || type->sum_tag_size>type->size-type->sum_tag)
+                    return XRT_MANAGED_ARGUMENT;
+                uint32_t tag=rbc_sum_tag_read(input.address+type->sum_tag,type->sum_tag_size);
+                if (tag >= type->variant_count) return XRT_MANAGED_ARGUMENT;
+                const XrtValueImageVariant *active = &activation->image->variants[type->first_variant+tag];
+                if (access.index < active->first_field || access.index-active->first_field >= active->field_count)
+                    return XRT_MANAGED_ARGUMENT;
+            }
             size_t field_size=field->size;
             if (slot.offset>type->size || field_size>type->size-slot.offset)
                 return XRT_MANAGED_ARGUMENT;

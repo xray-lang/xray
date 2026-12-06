@@ -43,7 +43,8 @@ typedef enum XrtValueKind {
     XRT_VALUE_PANIC_INFO, XRT_VALUE_ERASED_ERROR,
     XRT_VALUE_ITERATOR_I64, XRT_VALUE_ITERATOR_RUNE,
     XRT_VALUE_MAP_STRING_JSON_SCALAR,
-    XRT_VALUE_JSON_CONTAINER /* An owning reference used only in the JSON sum. */
+    XRT_VALUE_JSON_CONTAINER, /* An owning reference used only in the JSON sum. */
+    XRT_VALUE_SUM_SELF_ARRAY /* An owning pointer to an Array whose element is the containing sum. */
 } XrtValueKind;
 static inline int xrt_value_task_key_leaf(XrtValueKind kind) {
     return kind>=XRT_VALUE_BOOL && kind<=XRT_VALUE_STRING;

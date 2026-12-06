@@ -667,6 +667,7 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
     bool observation = xr_xir_task_result_type_info(c->source->types, type, &task_result);
     bool error = c->error_types && c->error_types[index]==LOWER_ERROR_PLAIN;
     bool named = error || (!field_count && !description.instance->argument_count);
+    bool self_array = false;
     LowerSumFrame frame = {c->sum_frames, type};
     c->sum_frames = &frame;
     bool good = true;
@@ -684,7 +685,12 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
             XrLirType carrier = XR_LIR_TYPE_INVALID, element = XR_LIR_TYPE_INVALID;
             if (observation && member.type == XR_XIR_ERROR) carrier = XR_LIR_ERASED_ERROR;
             else if (observation && member.type == XR_XIR_PANIC_INFO) carrier = XR_LIR_PANIC_INFO;
-            else if (!lower_sum_payload_carrier(c, member.type, &carrier, &element)) { good = false; break; }
+            /* The enclosing sum supplies the Array element identity. The
+             * layout receives the owning pointer before it needs that identity. */
+            else if (xr_xir_array_element(c->source->types, member.type) == type) {
+                carrier = XR_LIR_SUM_SELF_ARRAY;
+                self_array = true;
+            } else if (!lower_sum_payload_carrier(c, member.type, &carrier, &element)) { good = false; break; }
             if (error && carrier != XR_LIR_STRING && lir_pod_scalar(carrier) >= XR_POD_SCALAR_COUNT) {
                 good = lower_unsupported(c,"error enum field other than a scalar or String"); break;
             }
@@ -703,6 +709,10 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
     } else if (good) {
         good = lower_build(c,xr_lir_sum_type(c->module,fields,field_count,variants,
             description.variant_count,&c->constructed_types[index]));
+    }
+    if (good && self_array) {
+        c->arrays = true;
+        good = lower_build(c, xr_lir_require_inline_array_element(c->module, c->constructed_types[index]));
     }
     c->sum_frames = frame.parent;
     xr_free(fields); xr_free(variants);
@@ -3836,7 +3846,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         uint64_t at = (uint64_t)variant->field_begin + (uint64_t)op->args[1];
         XrLirValue input = {0};
         if (!lower_value(f, op->args[0], &input)) return false;
-        XrLirType field = fields[at].type == XR_LIR_JSON_CONTAINER ? lower_type(c, op->type) : fields[at].type;
+        XrLirType field = fields[at].type == XR_LIR_JSON_CONTAINER || fields[at].type == XR_LIR_SUM_SELF_ARRAY
+            ? lower_type(c, op->type) : fields[at].type;
         XrLirInstruction get = {.op=XR_LIR_SUM_GET, .type=field, .bits=at,
             .operands=&input, .operand_count=1, .source=lower_source(c)};
         if (!lower_managed_type(c, field))
