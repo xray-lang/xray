@@ -1953,6 +1953,7 @@ static bool source_json_require_call(SourceContext *ctx, AstNode *node,
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
     XrXirType array_element = xr_xir_array_element(&ctx->types, target);
     const char *array_reader = array_element == XR_XIR_I64 ? "jsonRequirePathI64Array" :
+        array_element == XR_XIR_F64 ? "jsonRequirePathF64Array" :
         array_element == XR_XIR_STRING ? "jsonRequirePathStringArray" : NULL;
     const bool schema = !array_reader && source_json_schema_decoding(&ctx->types, target);
     const char *name = array_reader ? array_reader :

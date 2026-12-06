@@ -48,6 +48,13 @@ export fn jsonRequirePathI64Array(root: JSON.Value, path: JSON.Path) throws(JSON
     return result!
 }
 
+export fn jsonRequirePathF64Array(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Array<f64> {
+    const value = try jsonRequirePathValue(root, path)
+    const result = JSON.decode<Array<f64>>(value)
+    if (result == null) { throw JSON.PathError.TypeMismatch }
+    return result!
+}
+
 export fn jsonRequirePathStringArray(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Array<string> {
     const value = try jsonRequirePathValue(root, path)
     const result = JSON.decode<Array<string>>(value)
