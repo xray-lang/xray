@@ -929,9 +929,6 @@ def run_json_warm_record_controls(args, work):
     run_public_json_document(args, work / "public-json-nullable-class-decode", "public_nullable_class_decode")
     run_public_json_document(args, work / "public-json-nullable-class-parse", "public_nullable_class_parse")
     run_public_json_document(args, work / "public-json-nullable-class-rest", "public_nullable_class_parse_rest")
-    run_public_json_document(args, work / "public-json-nullable-class-default-decode", "public_nullable_class_default_decode")
-    run_public_json_document(args, work / "public-json-nullable-class-default-parse", "public_nullable_class_default_parse")
-    run_public_json_document(args, work / "public-json-nullable-class-default-rest", "public_nullable_class_default_rest")
     run_public_json_document(args, work / "public-json-nullable-record", "public_nullable_record_decode")
     run_public_json_document(args, work / "public-json-inline-field", "public_inline_json_record")
     run_public_json_document(args, work / "public-json-record-defaults", "public_record_defaults_decode")
@@ -952,6 +949,12 @@ def run_json_warm_record_controls(args, work):
                           b"[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange")
     run_json_public_panic(args, work / "public-json-nullable-class-rest-range", "parse_with_rest_nullable_class_range_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange")
+
+
+def run_json_warm_class_default_controls(args, work):
+    run_public_json_document(args, work / "public-json-nullable-class-default-decode", "public_nullable_class_default_decode")
+    run_public_json_document(args, work / "public-json-nullable-class-default-parse", "public_nullable_class_default_parse")
+    run_public_json_document(args, work / "public-json-nullable-class-default-rest", "public_nullable_class_default_rest")
     run_json_public_panic(args, work / "public-json-nullable-class-default-rest-range",
                           "parse_with_rest_nullable_class_default_range_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange")
@@ -992,6 +995,7 @@ def main():
         "json_class": run_cold_json_derived_class,
         "json_public": run_json_warm_controls,
         "json_public_records": run_json_warm_record_controls,
+        "json_public_class_defaults": run_json_warm_class_default_controls,
         "json_public_encode": run_json_warm_encode_controls,
         "json_public_write": run_json_warm_write_controls,
     }

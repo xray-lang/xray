@@ -288,7 +288,7 @@ add_test(NAME test_lir_test_suite_catalog COMMAND ${XRAY_PYTHON} -X utf8
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/test-suite" ${lir_c_native_options})
 set_tests_properties(test_lir_test_suite_catalog PROPERTIES LABELS "unit;lir;vm;native;test-role" TIMEOUT 120)
 foreach(catalog_group IN ITEMS root json_read json_parse json_write json_encode json_merge json_class
-        json_public json_public_records json_public_encode json_public_write)
+        json_public json_public_records json_public_class_defaults json_public_encode json_public_write)
     add_test(NAME test_lir_catalog_${catalog_group} COMMAND ${XRAY_PYTHON} -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_catalog_root.py"
         --driver $<TARGET_FILE:lir_catalog_root_driver> --binary $<TARGET_FILE:xray>
