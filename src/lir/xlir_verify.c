@@ -2215,7 +2215,8 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
         const XrLirInstructionView *origin = g->offsets[b + 1] - g->offsets[b] == 1 ?
             lir_terminator(f,g->predecessors[g->offsets[b]]) : NULL;
         bool managed_task_failure = origin && (origin->op == XR_LIR_CHECKED_TASK_AGGREGATE ||
-            origin->op == XR_LIR_CHECKED_DIRECT_CALL) && origin->edges[1].target == b + 1;
+            origin->op == XR_LIR_CHECKED_DIRECT_CALL || origin->op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP) &&
+            origin->edges[1].target == b + 1;
         XR_DCHECK(incoming[0], "each reachable block has a preceding path in reverse postorder");
         memcpy(live, incoming + 1, bytes);
         uint8_t occupied[(XR_LIR_TASK_OWNER_MAX + 7) / 8] = {0};
