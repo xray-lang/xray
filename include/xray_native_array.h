@@ -41,6 +41,10 @@ typedef union XrtNativeScalarMapper {
 XRAY_API void xrt_native_parallel_map_scalar(XrtManagedFrame *, size_t destination,
     XrtBackingArrayKind, int64_t start, int64_t count, int64_t workers, XrtNativeScalarMapper,
     uintptr_t environment, uint32_t source_id);
+/* Reuses or replaces the Array only after every lane has succeeded. */
+XRAY_API void xrt_native_parallel_map_into_scalar(const XrtPlace *output,
+    XrtManagedFrame *, size_t temporary, XrtBackingArrayKind, int64_t start, int64_t count,
+    int64_t workers, XrtNativeScalarMapper, uintptr_t environment, uint32_t source_id);
 typedef struct XrtArrayItem {
     XrtBackingArrayKind kind;
     union { int64_t i64; XrtStringBacking *string; uint8_t u8; uint64_t u64; double f64; } value;

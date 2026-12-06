@@ -354,7 +354,7 @@ static void test_map_into_unique(XrtManagedFrame *frame, const XrtBackingTypes *
 
     const size_t allocated = xrt_billing_owner_stats(billing).allocations;
     xrt_billing_owner_fail_after(billing, 0);
-    CHECK(xrt_parallel_map_into_i64(binding, frame, 1, types, &request, &failure) == XRT_MANAGED_OK);
+    CHECK(xrt_parallel_map_into_scalar(binding, frame, 1, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OK);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     CHECK(!failure.kind && xrt_billing_owner_stats(billing).allocations == allocated);
     CHECK(atomic_load(&probe->arrived) == 2 && map_into_slot(frame, 0) == original);
@@ -366,7 +366,7 @@ static void test_map_into_unique(XrtManagedFrame *frame, const XrtBackingTypes *
     probe->fail = true;
     request.start = 500;
     request.count = 2;
-    CHECK(xrt_parallel_map_into_i64(binding, frame, 1, types, &request, &failure) == XRT_MANAGED_OK);
+    CHECK(xrt_parallel_map_into_scalar(binding, frame, 1, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OK);
     CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421);
     xrt_execution_failure_drop(&failure);
     CHECK(map_into_slot(frame, 0) == original && !map_into_slot(frame, 1));
@@ -375,14 +375,14 @@ static void test_map_into_unique(XrtManagedFrame *frame, const XrtBackingTypes *
     request.count = 1024;
     /* There is space for the result but not for a full tail stage. A failed
      * overlapping write must not overwrite any still-live scalar. */
-    CHECK(xrt_parallel_map_into_i64(binding, frame, 1, types, &request, &failure) == XRT_MANAGED_OK);
+    CHECK(xrt_parallel_map_into_scalar(binding, frame, 1, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OK);
     CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421);
     xrt_execution_failure_drop(&failure);
     CHECK(map_into_slot(frame, 0) == original && !map_into_slot(frame, 1));
     CHECK(original->length == 1024 && map_into_at(original, 0) == 40 && map_into_at(original, 1023) == 1063);
 
     probe->fail = false;
-    CHECK(xrt_parallel_map_into_i64(binding, frame, 1, types, &request, &failure) == XRT_MANAGED_OK);
+    CHECK(xrt_parallel_map_into_scalar(binding, frame, 1, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OK);
     CHECK(!failure.kind && map_into_slot(frame, 0) == original);
     CHECK(original->length == 1024 && map_into_at(original, 0) == 500 && map_into_at(original, 1023) == 1523);
 }
@@ -395,12 +395,12 @@ static void test_map_into_shared(XrtManagedFrame *frame, const XrtBackingTypes *
     CHECK(xrt_backing_slot_copy(frame, 2, &original->managed) == XRT_MANAGED_OK);
     const unsigned arrived = atomic_load(&probe->arrived);
     xrt_billing_owner_fail_after(billing, 0);
-    CHECK(xrt_parallel_map_into_i64(binding, frame, 1, types, &request, &failure) == XRT_MANAGED_OOM);
+    CHECK(xrt_parallel_map_into_scalar(binding, frame, 1, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     CHECK(atomic_load(&probe->arrived) == arrived && map_into_slot(frame, 0) == original);
     CHECK(!failure.kind && !map_into_slot(frame, 1));
 
-    CHECK(xrt_parallel_map_into_i64(binding, frame, 1, types, &request, &failure) == XRT_MANAGED_OK);
+    CHECK(xrt_parallel_map_into_scalar(binding, frame, 1, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OK);
     const XrtArrayBacking *next = map_into_slot(frame, 0);
     CHECK(!failure.kind && next && next != original && map_into_slot(frame, 2) == original);
     CHECK(original->length == 1024 && map_into_at(original, 0) == 500 && map_into_at(original, 1023) == 1523);
@@ -411,14 +411,14 @@ static void test_map_into_shared(XrtManagedFrame *frame, const XrtBackingTypes *
     probe->original_length = next->length;
     request.count = 2048;
     const uintptr_t old_address = (uintptr_t)next;
-    CHECK(xrt_parallel_map_into_i64(binding, frame, 1, types, &request, &failure) == XRT_MANAGED_OK);
+    CHECK(xrt_parallel_map_into_scalar(binding, frame, 1, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OK);
     next = map_into_slot(frame, 0);
     CHECK(!failure.kind && (uintptr_t)next != old_address && next->capacity >= 2048);
     CHECK(next->length == 2048 && map_into_at(next, 0) == 90 && map_into_at(next, 2047) == 2137);
 
     request.callback = invalid_map_lane;
     request.count = 0;
-    CHECK(xrt_parallel_map_into_i64(binding, frame, 1, types, &request, &failure) == XRT_MANAGED_OK);
+    CHECK(xrt_parallel_map_into_scalar(binding, frame, 1, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OK);
     CHECK(!failure.kind && map_into_slot(frame, 0) == next && !next->length && next->capacity >= 2048);
 }
 
@@ -450,7 +450,8 @@ static void parallel_map_into(void *context) {
     test_map_into_shared(frame, types, billing, &binding, &probe);
 
     MapProbe native = {0};
-    xrt_native_parallel_map_into_i64(&binding, frame, 1, 5, 1, 1, map_range_index, (uintptr_t)&native, 1);
+    xrt_native_parallel_map_into_scalar(&binding, frame, 1, XRT_BACKING_ARRAY_I64, 5, 1, 1,
+        (XrtNativeScalarMapper){.i64=map_range_index}, (uintptr_t)&native, 1);
     const XrtArrayBacking *before_alias = map_into_slot(frame, 0);
     CHECK(map_into_at(before_alias, 0) == 22);
     probe.array = before_alias;
@@ -458,7 +459,7 @@ static void parallel_map_into(void *context) {
     probe.retain_alias = true;
     const XrtParallelMapRequest request = {9, 1024, 2, map_into_lane, &probe};
     XrtExecutionFailure failure = {0};
-    CHECK(xrt_parallel_map_into_i64(&binding, frame, 1, types, &request, &failure) == XRT_MANAGED_OK);
+    CHECK(xrt_parallel_map_into_scalar(&binding, frame, 1, types, XRT_BACKING_ARRAY_I64, &request, &failure) == XRT_MANAGED_OK);
     CHECK(!failure.kind && map_into_slot(frame, 0) != before_alias);
     CHECK(before_alias->length == 1 && map_into_at(before_alias, 0) == 22);
     xrt_managed_drop((XrtManagedHeader *)&before_alias->managed);

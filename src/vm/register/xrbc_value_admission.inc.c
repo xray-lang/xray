@@ -1256,14 +1256,16 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             !event->block || !event->instruction || event->forwarding_mode || event->forwarding_drop ||
             !rbc_value_binding_valid(module, code, function, output) ||
             rbc_value_binding(code, output)->kind != XR_LIR_HOME_BINDING_PARAMETER ||
-            rbc_value_kind(module, code, output) != XRT_VALUE_ARRAY_I64 ||
             !rbc_value_binding_workspace(code, a, event, output, args[callback])) return false;
+        XrtValueKind kind = rbc_value_kind(module, code, output);
+        if (plan && kind != XRT_VALUE_ARRAY_I64) return false;
+        XrPodScalar scalar = rbc_parallel_map_result(xrt_backing_array_kind_from_value(kind));
         XrLirHomeEvent plain = *event;
         plain.operation = 0;
         if (!rbc_value_binding_forwarding_event_plain(&plain)) return false;
         for (uint32_t p = plan ? 1u : 0u; p < callback; ++p)
             if (!rbc_value_scalar(code, function, args[p], XR_RBC_BITS)) return false;
-        return rbc_parallel_signature(module, rbc_value_signature(module, code, args[callback]), plan ? 2 : 1, XR_POD_I64);
+        return rbc_parallel_signature(module, rbc_value_signature(module, code, args[callback]), plan ? 2 : 1, scalar);
     }
     case XR_RBC_VALUE_PARALLEL_RANGE: case XR_RBC_VALUE_PARALLEL_MAP: case XR_RBC_VALUE_PARALLEL_REDUCE: {
         bool map = a.operation == XR_RBC_VALUE_PARALLEL_MAP;

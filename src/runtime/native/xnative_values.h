@@ -65,8 +65,8 @@ struct XrtPlace;
 /* The caller reserves output and its scratch before dispatch. Each lane
  * writes only its interval of unpublished scalar storage. On a failure,
  * both the old initialized prefix and the binding remain unchanged. */
-XR_FUNC XrtManagedStatus xrt_parallel_map_into_i64(const struct XrtPlace *, XrtManagedFrame *,
-    size_t temporary, const XrtBackingTypes *, const XrtParallelMapRequest *,
+XR_FUNC XrtManagedStatus xrt_parallel_map_into_scalar(const struct XrtPlace *, XrtManagedFrame *,
+    size_t temporary, const XrtBackingTypes *, XrtBackingArrayKind, const XrtParallelMapRequest *,
     struct XrtExecutionFailure *empty_failure);
 XR_FUNC XrtManagedStatus xrt_parallel_plan_map_into_i64(const struct XrtPlace *, XrtManagedFrame *,
     size_t temporary, const XrtBackingTypes *, const struct XrtPlanI64Dispatch *, int64_t start,

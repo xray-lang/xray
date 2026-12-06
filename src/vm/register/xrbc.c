@@ -1684,9 +1684,11 @@ static XrtManagedStatus rbc_parallel_map_into(const XrRbcModule *module, XrRbcSt
     if (status != XRT_MANAGED_OK) return status;
 
     int64_t start = bounds[0], count = bounds[1], workers = bounds[2];
+    XrtBackingArrayKind kind = xrt_backing_array_kind_from_value(rbc_value_kind(module, activation->code, args[4]));
     RbcParallelRange range = {0};
     if (count) {
-        status = rbc_parallel_receive(module, stack, activation, args[3], 1, XR_POD_I64, start, source, &range);
+        status = rbc_parallel_receive(module, stack, activation, args[3], 1,
+            rbc_parallel_map_result(kind), start, source, &range);
         if (status != XRT_MANAGED_OK) return status;
     }
     const XrtParallelMapRequest request = {
@@ -1694,7 +1696,8 @@ static XrtManagedStatus rbc_parallel_map_into(const XrRbcModule *module, XrRbcSt
     };
     const XrLirHomeWorkspace *staging = &activation->code->homes->workspaces[workspace];
     XrtExecutionFailure failure = {0};
-    status = xrt_parallel_map_into_i64(&output, activation->frame, staging->first_owner, types, &request, &failure);
+    status = xrt_parallel_map_into_scalar(&output, activation->frame, staging->first_owner, types, kind,
+        &request, &failure);
     rbc_parallel_release(&range);
     if (failure.kind) xrt_execution_rethrow_take(&failure);
     return status;

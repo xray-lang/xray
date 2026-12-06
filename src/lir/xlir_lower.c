@@ -5871,7 +5871,7 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
     if (xir_parallel_declaration(c->source, index, parallel_map_into, sizeof(parallel_map_into) - 1, false)) {
         const XrXirFunction *body = &c->source->functions[index];
         if (body->parameter_count != 5 ||
-            lower_array_element(c, xr_xir_cell_element(c->source->types, body->parameters[4])) != XR_LIR_I64)
+            !xr_lir_array_holdable(lower_array_element(c, xr_xir_cell_element(c->source->types, body->parameters[4]))))
             return lower_unsupported(c, "parallel.mapInto result element type");
         return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_MAP_INTO);
     }

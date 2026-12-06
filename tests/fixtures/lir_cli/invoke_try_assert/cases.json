@@ -160,6 +160,12 @@
     "stderr": "",
     "set_env": {"XRAY_WORKERS": "2"}
   },
+  "parallel_map_into_scalars": {
+    "exit": 0,
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
   "parallel_map_small": {
     "exit": 0,
     "stdout": "7\n11\n2\n11\n0\n",

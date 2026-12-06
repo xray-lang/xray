@@ -1128,11 +1128,12 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         for (uint32_t p = 0; p < first; ++p)
             if (f->values[v->operands[p] - 1].type != XR_LIR_I64) goto invalid;
         XrLirType callback_result = map ? xr_lir_internal_array_result(m, f, v) :
-            reduce || into ? XR_LIR_I64 : XR_LIR_UNIT;
+            reduce ? XR_LIR_I64 : XR_LIR_UNIT;
         if (map && !xr_lir_array_holdable(callback_result)) goto invalid;
         if (into) {
             const XrLirValueData *output = &f->values[v->operands[4] - 1];
-            if (output->type != XR_LIR_ARRAY_REF || output->array_element != XR_LIR_I64) goto invalid;
+            if (output->type != XR_LIR_ARRAY_REF || !xr_lir_array_holdable(output->array_element)) goto invalid;
+            callback_result = output->array_element;
         }
         if (!lir_parallel_callback(m, f->values[v->operands[first] - 1].type, 1, callback_result) ||
             (reduce && !lir_parallel_callback(m, f->values[v->operands[5] - 1].type, 2, XR_LIR_I64)) ||

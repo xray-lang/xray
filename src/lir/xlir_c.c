@@ -903,7 +903,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_PARALLEL_PLAN_RANGE: case XR_LIR_PARALLEL_PLAN_LIMIT: case XR_LIR_PARALLEL_PLAN_REDUCE:
         case XR_LIR_PARALLEL_PLAN_MAP: case XR_LIR_PARALLEL_PLAN_MAP_INTO:
             c->runtime = c->tasks = true;
-            c->arrays |= v->op == XR_LIR_PARALLEL_MAP;
+            c->arrays |= v->op == XR_LIR_PARALLEL_MAP || v->op == XR_LIR_PARALLEL_MAP_INTO;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_OVERFLOW, "parallel source map overflow");
                 else ++c->location_count;
@@ -2050,31 +2050,33 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         bool map = v->op == XR_LIR_PARALLEL_MAP || plan_map;
         bool plan_reduce = v->op == XR_LIR_PARALLEL_PLAN_REDUCE;
         bool plan = v->op == XR_LIR_PARALLEL_PLAN_RANGE || plan_reduce || plan_map || plan_into;
-        const char *mapper_member = NULL;
+        const char *mapper_member = NULL, *mapper_kind = NULL;
+        if (v->op == XR_LIR_PARALLEL_MAP || v->op == XR_LIR_PARALLEL_MAP_INTO) {
+            XrLirArrayShape shape;
+            uint32_t array = into ? v->operands[v->operand_count - 1] : v->result;
+            if (xr_lir_array_shape_view(c->request->module,
+                (XrLirValue){c->request->module, c->function.id, array}, &shape) != XR_LIR_OK ||
+                !xr_lir_array_holdable(shape.element)) {
+                c_error(c, XR_LIR_C_INVALID_LIR, "parallel map lost its exact scalar Array");
+                return;
+            }
+            mapper_member = c_array_member(shape.element);
+            mapper_kind = c_array_kind(shape.element);
+        }
         if (map) {
             c_values_ensure(c, source);
             size_t pending = c->homes->values[v->result].temporary_first_owner;
             if (plan_map) c_format(c, "    xrt_native_parallel_plan_map_i64(xrl_frame, %zu, ", pending);
-            else {
-                XrLirArrayShape shape;
-                if (xr_lir_array_shape_view(c->request->module,
-                    (XrLirValue){c->request->module, c->function.id, v->result}, &shape) != XR_LIR_OK ||
-                    !xr_lir_array_holdable(shape.element)) {
-                    c_error(c, XR_LIR_C_INVALID_LIR, "parallel map lost its exact scalar result Array");
-                    return;
-                }
-                mapper_member = c_array_member(shape.element);
-                c_format(c, "    xrt_native_parallel_map_scalar(xrl_frame, %zu, %s, ",
-                    pending, c_array_kind(shape.element));
-            }
+            else c_format(c, "    xrt_native_parallel_map_scalar(xrl_frame, %zu, %s, ", pending, mapper_kind);
         } else if (into) {
             const XrLirHomeWorkspace *workspace = c_array_workspace(c);
             if (!workspace) return;
             c_values_ensure(c, source);
             c_text(c, plan_into ?
-                "    xrt_native_parallel_plan_map_into_i64(&" : "    xrt_native_parallel_map_into_i64(&");
+                "    xrt_native_parallel_plan_map_into_i64(&" : "    xrt_native_parallel_map_into_scalar(&");
             c_value(c, v->operands[v->operand_count - 1]);
             c_format(c, ", xrl_frame, %zu, ", workspace->first_owner);
+            if (!plan_into) c_format(c, "%s, ", mapper_kind);
         } else if (plan || reduce) {
             c_text(c, "    ");
             c_value(c, v->result);
