@@ -693,7 +693,7 @@ XR_FUNC XrXirStatus xir_json_materialized_dispatch(const XrXirModule *module, co
     XrXirType schema = nullable ? nullable : payload;
     if (!xr_xir_type_is_struct(actual_types, schema))
         return xir_json_decode_exact_dispatch(module, actual_types, construction, caller, result, kind, selected, control);
-    if (xr_xir_type_node(actual_types, schema)->nominal.argument_count) return XR_XIR_UNSUPPORTED;
+    if (xr_xir_type_span(actual_types, schema)) return XR_XIR_UNSUPPORTED;
     uint32_t count, progress = 0;
     const XrXirJsonRecordReader *rows = xir_json_record_readers(construction, &count);
     uint32_t found = UINT32_MAX;

@@ -1,4 +1,4 @@
-import {Sample, decode, fromObject, find, demand} from "./generic-forward"
+import {Sample, Cell, decode, fromObject, find, demand} from "./generic-forward"
 
 fn verify() {
     const input = try! JSON.parseValue("{\"ok\":{\"value\":9007199254740993,\"caption\":\"云\"},\"empty\":null,\"bad\":{\"value\":true,\"caption\":\"损\"},\"extra\":{\"value\":-1,\"caption\":\"川\",\"tail\":7}}")
@@ -26,5 +26,13 @@ fn verify() {
     print(fromObject<Sample?>(extra, JSON.UnknownFields.Reject) == null)
     print(fromObject<Sample?>(extra, JSON.UnknownFields.Ignore)!!.caption)
     print(kept.caption)
+
+    const cells = try! JSON.parseValue("{\"left\":{\"item\":-9007199254740993,\"caption\":\"整数\"},\"right\":{\"item\":\"文字\",\"caption\":\"文本\"}}")
+    const left = try! JSON.require<JSON.Value>(cells, ["left"])
+    const right = JSON.asObject(try! JSON.require<JSON.Value>(cells, ["right"]))!
+    print(decode<Cell<i64>?>(left)!!.item)
+    print(fromObject<Cell<string>?>(right, JSON.UnknownFields.Reject)!!.item)
+    print(decode<Cell<i64>?>(JSON.value(right)) == null)
+    print((try! demand<Cell<i64>>(cells, ["left"])).caption)
 }
 verify()
