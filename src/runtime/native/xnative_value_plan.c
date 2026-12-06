@@ -421,11 +421,12 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
     for (size_t i = 0; i < payload->field_count; ++i) {
         const XrtValueSlotSpec *field = &payload->fields[i];
         const XrtValuePlanSpec *member = &field->type->view;
+        const XrtValueKind leaf = nullable_leaf(field->type)->view.kind;
         if (record_nested_array(member) || member->kind == XRT_VALUE_MAP_STRING_RECORD ||
             optional_record_map_field(member) ||
-            (nullable_leaf(field->type)->view.kind == XRT_VALUE_MAP_STRING_F64 &&
-                ((member->kind != XRT_VALUE_MAP_STRING_F64 && !optional_readonly_class_map(member)) ||
-                    field->flags))) return false;
+            (readonly_class_map_kind(leaf) && field->flags) ||
+            (leaf == XRT_VALUE_MAP_STRING_F64 && member->kind != XRT_VALUE_MAP_STRING_F64 &&
+                !optional_readonly_class_map(member))) return false;
     }
     if (!spec->class_parent) return true;
     const XrtValuePlanSpec *parent = &spec->class_parent->view;

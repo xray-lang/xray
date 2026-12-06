@@ -13,6 +13,7 @@
 #include "runtime/native/xnative_value_plan.h"
 #include "runtime/native/xnative_value_image.h"
 #include "runtime/native/xnative_array_backing.h"
+#include "runtime/native/xnative_map_backing.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "xray_native_function.h"
 #include "base/xmalloc.h"
@@ -1040,20 +1041,79 @@ static void path_segment_array_image(void) {
 }
 
 static void bool_map_named_record_fields(void) {
+    typedef struct OptionalMap { uint8_t tag; XrtManagedHeader *owner; } OptionalMap;
+    typedef struct NestedMap { uint8_t tag; OptionalMap payload; } NestedMap;
+    typedef struct Fields { XrtManagedHeader *flags; NestedMap selected; } Fields;
     Fixture fixture;
-    fixture_init(&fixture, SIZE_MAX, false);
+    fixture_init(&fixture, SIZE_MAX, true);
     const size_t owner_at = 0;
+    const size_t optional_owner_at = offsetof(OptionalMap, owner);
+    const size_t nested_owner_at = offsetof(NestedMap, payload) + offsetof(OptionalMap, owner);
     XrtValuePlan *map = reference(&fixture, XRT_VALUE_MAP_STRING_BOOL);
-    const XrtValueSlotSpec field = {.type=map,.name="flags",.name_length=5};
-    XrtValuePlan *record = new_plan(&fixture, (XrtValuePlanSpec){
-        .kind=XRT_VALUE_RECORD,.size=sizeof(void *),.alignment=alignof(void *),
-        .owned_offsets=&owner_at,.owned_count=1,.fields=&field,.field_count=1});
-    XrtValuePlan *class_plan = NULL;
-    const XrtValuePlanSpec class_spec = {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),
+    XrtValuePlan *optional = new_plan(&fixture, (XrtValuePlanSpec){
+        .kind=XRT_VALUE_NULLABLE,.size=sizeof(OptionalMap),.alignment=alignof(OptionalMap),
+        .owned_offsets=&optional_owner_at,.owned_count=1,
+        .nullable={offsetof(OptionalMap, tag),offsetof(OptionalMap, owner),map}});
+    XrtValuePlan *nested = new_plan(&fixture, (XrtValuePlanSpec){
+        .kind=XRT_VALUE_NULLABLE,.size=sizeof(NestedMap),.alignment=alignof(NestedMap),
+        .owned_offsets=&nested_owner_at,.owned_count=1,
+        .nullable={offsetof(NestedMap, tag),offsetof(NestedMap, payload),optional}});
+    const size_t owners[] = {offsetof(Fields, flags), offsetof(Fields, selected) + nested_owner_at};
+    XrtValueSlotSpec fields[] = {{.type=map,.name="flags",.name_length=5},
+        {.type=nested,.offset=offsetof(Fields, selected),.name="selected",.name_length=8}};
+    const XrtValuePlanSpec record_spec = {.kind=XRT_VALUE_RECORD,.size=sizeof(Fields),.alignment=alignof(Fields),
+        .owned_offsets=owners,.owned_count=2,.fields=fields,.field_count=2};
+    XrtValuePlan *record = new_plan(&fixture, record_spec);
+    XrtValuePlanSpec class_spec = {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),
         .alignment=alignof(void *),.owned_offsets=&owner_at,.owned_count=1,.element=record};
-    STATUS(xrt_value_plan_new(fixture.billing, &class_spec, &class_plan), XRT_MANAGED_ARGUMENT);
-    CHECK(!class_plan);
+    XrtValuePlan *class_plan = new_plan(&fixture, class_spec), *rejected = NULL;
+    XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
+    for (size_t i = 0; i < 2; ++i) {
+        fields[i].flags = XRT_VALUE_FIELD_MUTABLE;
+        STATUS(xrt_value_plan_new(fixture.billing, &record_spec, &rejected), XRT_MANAGED_ARGUMENT);
+        CHECK(!rejected);
+        fields[i].flags = 0;
+    }
+    class_spec.element = map;
+    STATUS(xrt_value_plan_new(fixture.billing, &class_spec, &rejected), XRT_MANAGED_ARGUMENT);
+    CHECK(!rejected);
+    same_bill(&fixture, baseline);
+
+    XrtManagedOps *map_ops = NULL, *class_ops = NULL;
+    OK(xrt_map_bool_value_ops(fixture.billing, &map_ops));
+    OK(xrt_class_backing_bind(fixture.billing, class_plan, &class_ops));
+    XrtMapLiteralDuplicate duplicate = {0};
+    const XrtMapLiteral empty_map = {0};
+    OK(xrt_map_bool_literal_create(fixture.frame, 0, map_ops, &empty_map, NULL, &duplicate));
+    Fields input = {.selected={1,{0,NULL}}};
+    OK(xrt_managed_slot_borrow(fixture.frame, 0, &input.flags));
+    OK(xrt_class_create(fixture.frame, 1, class_ops, &input));
+    XrtManagedHeader *instance = NULL;
+    OK(xrt_managed_slot_borrow(fixture.frame, 1, &instance));
+    OK(xrt_map_backing_create(fixture.frame, 2, &fixture.types, NULL, NULL, 0));
+    Fields mismatch = input;
+    mismatch.flags = NULL;
+    OK(xrt_managed_slot_borrow(fixture.frame, 2, &mismatch.flags));
+    STATUS(xrt_class_create(fixture.frame, 1, class_ops, &mismatch), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_class_scalar_field_write(instance, class_plan, 0, &input.flags, sizeof(input.flags)), XRT_MANAGED_ARGUMENT);
+    XrtManagedHeader *current = NULL;
+    OK(xrt_managed_slot_borrow(fixture.frame, 1, &current));
+    CHECK(current == instance);
+    const XrtValuePlan *read_type = NULL;
+    const void *read_value = NULL;
+    OK(xrt_class_field_borrow(instance, class_plan, 0, &read_type, &read_value));
+    CHECK(read_type == map && *(XrtManagedHeader *const *)read_value == input.flags);
+    read_type = NULL; read_value = NULL;
+    OK(xrt_class_field_borrow(instance, class_plan, 1, &read_type, &read_value));
+    const NestedMap *selected = read_value;
+    CHECK(read_type == nested && selected->tag == 1 && selected->payload.tag == 0 && !selected->payload.owner);
+
+    xrt_managed_ops_drop(class_ops);
+    xrt_managed_ops_drop(map_ops);
+    xrt_value_plan_drop(class_plan);
     xrt_value_plan_drop(record);
+    xrt_value_plan_drop(nested);
+    xrt_value_plan_drop(optional);
     xrt_value_plan_drop(map);
     fixture_done(&fixture);
 }
