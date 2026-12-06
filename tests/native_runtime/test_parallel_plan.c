@@ -145,6 +145,59 @@ static void check_rejected_plan(XrtNativeClassField field) {
     xrt_execution_failure_drop(&failure);
 }
 
+typedef struct PlanReduceProbe {
+    PlanProbe *plan;
+    unsigned merged;
+    bool fail_merge;
+} PlanReduceProbe;
+
+static const int64_t reduce_initial = INT64_C(4294967296);
+
+static int64_t plan_reduce_item(uintptr_t environment, int64_t state, int64_t index) {
+    plan_index(environment, state, index);
+    return state + index;
+}
+
+static int64_t plan_reduce_add(uintptr_t environment, int64_t left, int64_t right) {
+    PlanReduceProbe *probe = (PlanReduceProbe *)environment;
+    if (left < reduce_initial) return left + right;
+    CHECK(xr_thread_current_id() == probe->plan->submitter);
+    CHECK(xrt_native_parallel_plan_i64(&probe->plan->lifecycle, 1, 3, 0, 0, 0, plan_forbidden, 0, 1) == 2);
+    const int64_t partials[] = {59776, 151168};
+    CHECK(probe->merged < 2 && right == partials[probe->merged++]);
+    if (probe->fail_merge) xrt_arithmetic_panic(422, 1);
+    return left + right;
+}
+
+static void exercise_plan_reduce(void *context) {
+    PlanReduceProbe *probe = context;
+    CHECK(xrt_native_parallel_plan_reduce_i64(&probe->plan->lifecycle, 1, 3, 5, 512, 0, reduce_initial,
+        plan_reduce_item, (uintptr_t)probe->plan, plan_reduce_add, (uintptr_t)probe, 1) == reduce_initial + 210944);
+}
+
+static void check_plan_reduce(PlanProbe *plan) {
+    PlanReduceProbe empty = {.plan=plan};
+    CHECK(xrt_native_parallel_plan_reduce_i64(&plan->lifecycle, 1, 3, INT64_MAX, 0, 0, reduce_initial,
+        plan_reduce_item, (uintptr_t)plan, plan_reduce_add, (uintptr_t)&empty, 1) == reduce_initial);
+    CHECK(!empty.merged && !atomic_load(&plan->visits));
+    for (unsigned run = 0; run < 4; ++run) {
+        PlanReduceProbe probe = {.plan=plan, .fail_merge=run == 2};
+        atomic_store(&plan->arrived, 0);
+        atomic_store(&plan->visits, 0);
+        plan->fail = run == 1;
+        XrtExecutionFailure failure = {0};
+        CHECK(xrt_execution_task_guard(exercise_plan_reduce, &probe, &failure) == (!plan->fail && !probe.fail_merge));
+        CHECK(atomic_load(&plan->arrived) == 2 && plan_lifecycle(plan) == 0);
+        if (plan->fail || probe.fail_merge) {
+            CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420 + run);
+            CHECK(probe.merged == run - 1);
+            xrt_execution_failure_drop(&failure);
+        } else {
+            CHECK(!failure.kind && atomic_load(&plan->visits) == 512 && probe.merged == 2);
+        }
+    }
+}
+
 static void parallel_plan(void *context) {
     (void)context;
     XrtScheduler *scheduler = xrt_execution_tasks();
@@ -189,6 +242,7 @@ static void parallel_plan(void *context) {
     CHECK(xrt_native_parallel_plan_i64(&probe.lifecycle, 1, 3, 7, 256, 1,
         plan_single_lane, (uintptr_t)&single_visits, 1) == 0);
     CHECK(atomic_load(&single_visits) == 256);
+    check_plan_reduce(&probe);
 
     PlanMapProbe mapped = {&probe, frame};
     probe.fail = true;
