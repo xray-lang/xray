@@ -1553,7 +1553,11 @@ static XrRbcStatus rbc_value_call(const XrRbcModule *module, XrRbcStack *stack,
             if (binding && !rbc_value_binding_state_cap(receiving,to)) {
                 const XrLirHomeBinding *actual=rbc_value_binding(caller->code,from);
                 if (!actual || actual->type!=binding->type || binding->parameter!=parameter+1) return XR_RBC_INVALID;
-                child->parameters[parameter]=rbc_value_origin(caller,from); continue;
+                RbcValueOrigin origin = rbc_value_origin(caller, from);
+                if (invoke && caller->image->types[binding->type - 1].kind == XRT_VALUE_STRING &&
+                    (origin.activation != caller || origin.value != actual->source)) return XR_RBC_INVALID;
+                child->parameters[parameter] = origin;
+                continue;
             }
             if (formal && formal->type) {
                 if (!rbc_value_formal_accepts(module,receiving,to,caller->code,from) ||

@@ -1963,6 +1963,7 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
             (indirect ? signature->parameter_count : callee->parameter_count) ||
         call->args[0] > f->operand_count || call->args[1] > f->operand_count - call->args[0])
         return false;
+    bool string_reference = false;
     uint32_t count = indirect ? signature->parameter_count : callee->parameter_count;
     for (uint32_t a = 0; a < count; ++a) {
         uint32_t argument = lower_invoke_argument(f, call, method, a);
@@ -1970,6 +1971,17 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         if (indirect && (signature->parameters[a].mode != XR_PARAM_READ ||
             xr_xir_operand_type(f, argument) != type)) return false;
         XrLirType carrier = lower_type(c, type);
+        if (carrier == XR_LIR_STRING_CELL) {
+            const XrXirInstruction *cell = lower_place_definition(f, argument);
+            XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+            if (indirect || method || string_reference || lower_empty_error(error) || call->type != XR_XIR_UNIT ||
+                !cell || cell->op != XR_XIR_CELL_NEW || cell->type != type ||
+                lower_module_cell(c, (uint32_t)(f - c->source->functions), argument) != UINT32_MAX ||
+                xr_xir_compile_specialization_suspend(c->request->closed, (uint32_t)call->immediate,
+                    &suspend) != XR_XIR_OK || suspend != XR_XIR_EFFECT_NONE) return false;
+            string_reference = true;
+            continue;
+        }
         if (lir_pod_scalar(carrier) < XR_POD_SCALAR_COUNT) continue;
         /* Rune already has exact scalar call transport on both backends.
          * It is distinct from every scalar in the module POD catalog. */
@@ -5407,6 +5419,8 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
             c->source->functions[callee].parameters[a];
         if (lower_invoke_borrows_formal(c, f->source, argument, parameter)) {
             good = lower_build(c, xr_lir_function_parameter(c->module, f->function, argument, output));
+        } else if (!indirect && lower_type(c, parameter) == XR_LIR_STRING_CELL) {
+            good = lower_value(f, argument, output) && lower_string_borrow(f, b, output);
         } else if (lower_invoke_owner_parameter(c, parameter)) {
             good = lower_value(f, argument, output);
         } else {

@@ -1,0 +1,16 @@
+enum Fault { Rejected }
+fn append(value: ref string, divisor: i64) throws(Fault) {
+    value += "!"
+    print(value)
+    print(8 / divisor)
+    throw Fault.Rejected
+}
+fn exercise() {
+    var text = "old"
+    try {
+        append(ref text, 0)
+    } catch (Fault.Rejected) {
+        print("caught")
+    }
+}
+exercise()

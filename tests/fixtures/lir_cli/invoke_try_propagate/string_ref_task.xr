@@ -1,0 +1,8 @@
+enum Fault { Rejected }
+fn edit(value: ref string) throws(Fault) { value += "!" }
+fn exercise() {
+    var text = "old"
+    const task = go edit(ref text)
+    await task
+}
+exercise()
