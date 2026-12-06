@@ -435,6 +435,64 @@ static bool source_json_has_record_map_field(SourceContext *ctx, AstNode *node, 
     return true;
 }
 
+typedef struct SourceJsonRecordMapSearch {
+    uint8_t *seen;
+    size_t capacity;
+} SourceJsonRecordMapSearch;
+
+static bool source_json_mark_record_map_search(SourceContext *ctx, AstNode *node,
+    SourceJsonRecordMapSearch *search, size_t index) {
+    if (index >= search->capacity) {
+        /* Resolving a generic nominal field can extend the Source type table. */
+        size_t capacity = ctx->types.count;
+        if (search->capacity <= SIZE_MAX / 2 && capacity < search->capacity * 2)
+            capacity = search->capacity * 2;
+        uint8_t *seen = source_alloc(ctx, capacity, sizeof(*seen));
+        if (!seen) return false;
+        if (!source_copy_bytes(ctx, node, seen, search->seen, search->capacity)) {
+            source_release_private(seen);
+            return false;
+        }
+        if (search->seen) source_release_private(search->seen);
+        *search = (SourceJsonRecordMapSearch){seen,capacity};
+    }
+    search->seen[index] = 1;
+    return true;
+}
+
+static bool source_json_find_nested_record_map(SourceContext *ctx, AstNode *node, XrXirType type,
+    unsigned depth, SourceJsonRecordMapSearch *search, bool *found) {
+    if (!xr_xir_type_is_struct(&ctx->types, type)) return true;
+    size_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
+    if (index < search->capacity && search->seen[index]) return true;
+    if (!depth) return source_fail(ctx, node, XR_XIR_BUDGET, "JSON record decoding schema depth exhausted");
+    XrHirNominalShape shape = {0};
+    XrHirNominalInfo info = {0};
+    if (!source_json_mark_record_map_search(ctx, node, search, index) ||
+        !source_hir_nominal_shape(ctx, node, type, &shape, &info)) return false;
+    for (uint32_t i = 0; i < info.count && !*found; ++i) {
+        XrHirNominalField field;
+        if (!source_request_poll(ctx, node) || !source_hir_nominal_field(ctx, node, shape, i, &field)) return false;
+        if (xir_json_record_map_payload(&ctx->types, field.type)) {
+            *found = true;
+            break;
+        }
+        XrXirType payload = xr_xir_nullable_element(&ctx->types, field.type);
+        if (!source_json_find_nested_record_map(ctx, node, payload ? payload : field.type, depth - 1, search, found))
+            return false;
+    }
+    return true;
+}
+
+static bool source_json_has_nested_record_map_field(SourceContext *ctx, AstNode *node, XrXirType type, bool *found) {
+    /* Map rows and class schemas have their own construction boundaries. */
+    SourceJsonRecordMapSearch search = {0};
+    *found = false;
+    bool ok = source_json_find_nested_record_map(ctx, node, type, 128, &search, found);
+    if (search.seen) source_release_private(search.seen);
+    return ok;
+}
+
 static bool source_json_read_record(SourceContext *ctx, AstNode *node, const SourceDirectArguments *call,
     const SourceJsonClassSchema *classes, bool stage_structs, SourceValue *value) {
     if (call->count != 2) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record reader lost its arguments");
