@@ -62,12 +62,15 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
         data = inventory.build_inventory(ROOT)
         private = [row for row in data["items"] if row.get("internal")]
         expected = {"crypto": 2, "io": 37, "math": 28, "mem": 19,
-                    "net": 33, "os": 23, "path": 3, "regex": 2, "runtime": 5,
+                    "net": 32, "os": 23, "path": 3, "regex": 2, "runtime": 5,
                     "sys": 16, "time": 5}
         self.assertEqual(sum(expected.values()), len(private))
         self.assertEqual(expected, {module: sum(row["namespace"] == module for row in private)
                                     for module in sorted(expected)})
         lines = (ROOT / "stdlib/defs/core.def").read_text(encoding="utf-8").splitlines()
+        net_symbols = {row["qualified"] for row in private if row["namespace"] == "net"}
+        self.assertIn("net.__connLastCode", net_symbols)
+        self.assertNotIn("net.__lastConnectCode", net_symbols)
         standard, = [row for row in private if row["qualified"] == "io.__fileStandard"]
         self.assertEqual("fn __fileStandard {", lines[standard["line"] - 1].strip())
         for row in private:
