@@ -37,3 +37,27 @@ fn verify() {
     print(policyCount())
 }
 verify()
+
+var localConstructions = 0
+
+@derive(JSON)
+class LocalShipment {
+    const label: string
+
+    init(label: string) {
+        this.label = label + "!"
+        localConstructions += 1
+    }
+}
+
+fn verifyLocal() {
+    const ordinary = try! read<Array<LocalShipment>>("[{\"label\":\"本地\"}]")
+    const explicit = try! read<Array<LocalShipment>>(policy: JSON.UnknownFields.Ignore,
+        text: "[{\"extra\":0,\"label\":\"独立\"}]")
+    print(ordinary[0].label)
+    print(explicit[0].label)
+    print(localConstructions)
+    print(constructionCount())
+    print(policyCount())
+}
+verifyLocal()

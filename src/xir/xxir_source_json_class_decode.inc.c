@@ -161,7 +161,11 @@ static XrXirStatus source_json_class_argument(SourceContext *ctx, AstNode *node,
         ((rest && !xir_json_rest_forwarder_body(proof->module, forwarder)) ||
             (materialized && !xir_json_class_materialized_forwarder(proof->module, forwarder)))) return XR_XIR_UNSUPPORTED;
     const XrXirJsonRecordReader owner = {ctx->identities[forwarder].module, 0, schema};
-    if (!xir_json_record_reader_owns_result(proof->module, &owner)) return XR_XIR_UNSUPPORTED;
+    const XrXirJsonRecordReader local_owner = {ctx->module, 0, schema};
+    const bool local_array = schema != type && !materialized &&
+        xir_json_record_reader_owns_result(proof->module, &local_owner);
+    if (!local_array && !xir_json_record_reader_owns_result(proof->module, &owner))
+        return XR_XIR_UNSUPPORTED;
     /* Imported class arrays can prepare a reader from their public declaration
      * and exact forwarding proof. A standalone class uses its bound reader. */
     if (schema == type && owner.module != ctx->module && ctx->bodies[forwarder].checked_library) {

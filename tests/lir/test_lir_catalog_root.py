@@ -1100,7 +1100,7 @@ def run_json_generic_class_array(args, work):
     consumer = fixtures / "class-array-generic-consumer.xr"
     run_json_class_forwarder_case(args, work / "class-array", fixtures / "class-array-generic-provider.xr",
                                  consumer, consumer.with_suffix(".out").read_bytes(),
-                                 unowned=fixtures / "class-array-generic-other-owner.xr",
+                                 unowned=fixtures / "class-array-generic-underived-lookalike.xr",
                                  extra_denials=(
                                      ("private-constructor", fixtures / "class-array-generic-private-constructor.xr",
                                       b"JSON class decoding requires an accessible public explicit constructor"),

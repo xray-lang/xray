@@ -17,10 +17,11 @@ static bool source_json_namespace_available(SourceContext *ctx) {
 static SourceName *source_json_declaration(SourceContext *ctx, uint32_t module, const char *name) {
     if (!module) return NULL;
     uint32_t owner = module - 1;
-    const XrModuleSpec *consumer = &ctx->graph->specs[ctx->module];
-    for (int i = 0; i < consumer->dep_count; ++i) {
+    /* The declaration graph includes dependencies of synthesized readers. */
+    const XrXirSourceModule *consumer = &ctx->modules[ctx->module];
+    for (uint32_t i = 0; i < consumer->dependency_count; ++i) {
         if (!source_request_poll(ctx, NULL)) return NULL;
-        if (consumer->dep_indices[i] == (int)owner)
+        if (consumer->dependencies[i] == owner)
             return find_name(ctx, ctx->names[owner], name);
     }
     return NULL;

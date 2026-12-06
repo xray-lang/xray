@@ -1,6 +1,5 @@
 import {read} from "./generic-forward"
 
-@derive(JSON)
 class Shipment {
     const origin: string
     const label: string

@@ -474,7 +474,7 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                     !source_json_binder_reads(ctx, &declarations, &materialized,
                         (SourceJsonBinderUse){target,slot}, &modes)) return false;
                 if (returned == result && derived && call.op == XR_XIR_INVOKE &&
-                    ((owns && target_identity->module == module_id) || (array && same_public_provider)) &&
+                    (array ? owns || same_public_provider : owns && target_identity->module == module_id) &&
                     xir_json_class_forwarder_result_parameter(&module, target) == slot) {
                     XrXirStatus proof = xir_json_class_forwarder_prove(&ctx->compile, &module,
                         &ctx->json_parse, target, ctx->request);
