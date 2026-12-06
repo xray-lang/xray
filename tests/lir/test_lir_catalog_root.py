@@ -720,7 +720,8 @@ def run_cold_json_parse_with_rest(args, work):
                            ("public_integer_array_record", "public-json-integer-array-record-cold"),
                            ("public_string_array_record", "public-json-string-array-record-cold"),
                            ("public_integer_map_record", "public-json-integer-map-record-cold"),
-                           ("public_bool_float_array_record", "public-json-bool-float-array-record-cold")):
+                           ("public_bool_float_array_record", "public-json-bool-float-array-record-cold"),
+                           ("public_value_array_record", "public-json-value-array-record-cold")):
         fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar" / f"{name}.xr"
         consumer = namespace / fixture.name
         shutil.copyfile(fixture, consumer)

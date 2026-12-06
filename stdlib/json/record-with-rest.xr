@@ -1,5 +1,5 @@
 import {jsonIndexedValue, jsonStrictTokenIndex} from "./dynamic-document"
-import {jsonIntegerMapFromIndex, jsonParseFloatDocument, jsonParseIntegerDocument} from "./scalar-document-decoding"
+import {jsonIntegerMapFromIndex, jsonParseFloatDocument, jsonParseIntegerDocument, jsonValueArrayFromIndex} from "./scalar-document-decoding"
 import {jsonFloatOutOfRange} from "./float-decoding"
 import {jsonUnquote} from "./string-decoding"
 
@@ -156,6 +156,10 @@ fn floatArrayField(bytes: Array<u8>, index: Array<i64>, at: i64)
 
 export fn jsonParseRestFloatArray(bytes: Array<u8>, index: Array<i64>, at: i64) -> Array<f64> {
     return try! floatArrayField(bytes, index, at)
+}
+
+export fn jsonParseRestValueArray(bytes: Array<u8>, index: Array<i64>, at: i64) -> Array<JSON.Value> {
+    return try! jsonValueArrayFromIndex(bytes, index, at)
 }
 
 export fn jsonParseRestIntegerMap(bytes: Array<u8>, index: Array<i64>, at: i64) -> Map<string, i64> {

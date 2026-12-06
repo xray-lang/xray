@@ -171,11 +171,16 @@ export fn jsonParseNullableIntegerMapDocument(text: string) throws(JSON.ParseErr
 export fn jsonParseValueArrayDocument(text: string) throws(JSON.ParseError) -> Array<JSON.Value> {
     const bytes = text.copyBytes()
     const index = try jsonStrictTokenIndex(bytes)
-    if (bytes[index[0]] != 91) { throw JSON.ParseError.TypeMismatch }
+    return try jsonValueArrayFromIndex(bytes, index, 0)
+}
+
+export fn jsonValueArrayFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
+    throws(JSON.ParseError) -> Array<JSON.Value> {
+    if (bytes[index[root]] != 91) { throw JSON.ParseError.TypeMismatch }
 
     var result: Array<JSON.Value> = []
-    const end = index[2]
-    var entry = 3
+    const end = index[root + 2]
+    var entry = root + 3
     while (entry < end) {
         const value = jsonIndexedValue(bytes, index, entry)
         if (value == null) { throw JSON.ParseError.OutOfRange }
