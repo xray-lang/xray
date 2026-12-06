@@ -22,3 +22,9 @@ optional mismatch
 optional missing
 -17
 雪！
+true
+true
+optional float mismatch
+optional float missing
+[1.25, -0.0, 4.5]
+true
