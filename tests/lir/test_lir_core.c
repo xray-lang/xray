@@ -1927,6 +1927,22 @@ static void owned_inputs_and_growth(void) {
     xr_lir_module_destroy(m);
 }
 
+static void rune_constant_domain(void) {
+    const uint64_t invalid[] = {UINT64_C(0xd800), UINT64_C(0xdfff),
+        UINT64_C(0x110000), UINT64_C(0x100000041), UINT64_MAX};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirFunction f = test_function(m, "rune", NULL, 0, XR_LIR_RUNE);
+        XrLirBlock entry = test_block(m, f, NULL, 0);
+        OK(xr_lir_set_entry(m, f, entry));
+        XrLirValue value = {0};
+        XrLirInstruction literal = {.op=XR_LIR_CONST,.type=XR_LIR_RUNE,.bits=invalid[i]};
+        CHECK(xr_lir_emit_value(m, entry, &literal, &value) == XR_LIR_VERIFY_ERROR && !value.id);
+        xr_lir_module_destroy(m);
+    }
+}
+
 static void constants_and_swap(void) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
@@ -2714,6 +2730,7 @@ int main(void) {
     graph_edges();
     owned_inputs_and_growth();
     constants_and_swap();
+    rune_constant_domain();
     intrinsic_and_float();
     intrinsic_query_and_transfer();
     first_failure_diagnostic();

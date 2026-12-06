@@ -205,6 +205,7 @@ static XrLirValueLayoutStatus scalar_spec(XrLirValueLayoutKey key, XrtValuePlanS
     case XR_LIR_U16: kind = XRT_VALUE_U16; size = alignment = 2; break;
     case XR_LIR_I32: kind = XRT_VALUE_I32; size = alignment = 4; break;
     case XR_LIR_U32: kind = XRT_VALUE_U32; size = alignment = 4; break;
+    case XR_LIR_RUNE: kind = XRT_VALUE_RUNE; size = alignment = 8; break;
     case XR_LIR_F32: kind = XRT_VALUE_F32; size = alignment = 4; break;
     case XR_LIR_I64: kind = XRT_VALUE_I64; size = alignment = 8; break;
     case XR_LIR_U64: kind = XRT_VALUE_U64; size = alignment = 8; break;

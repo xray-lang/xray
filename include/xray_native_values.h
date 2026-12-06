@@ -210,6 +210,8 @@ XRAY_API void xrt_native_string_i64_create(XrtManagedFrame *, size_t slot,
     int64_t value, uint32_t source_id);
 /* Format the exact binary64 payload with the shared integer-only decimal
  * kernel. No floating-point arithmetic or host formatting is performed. */
+XRAY_API void xrt_native_string_rune_create(XrtManagedFrame *, size_t slot,
+    uint64_t value, uint32_t source_id);
 XRAY_API void xrt_native_string_f64_create(XrtManagedFrame *, size_t slot,
     uint64_t bits, uint32_t source_id);
 /* Parse the complete UTF-8 byte span of a live admitted String borrow.

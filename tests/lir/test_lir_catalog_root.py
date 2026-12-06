@@ -323,6 +323,18 @@ def run_json_public_panic(args, work, fixture_name, message):
             (vm, native, work))
 
 
+def run_json_rune_range(args, work):
+    work.mkdir()
+    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar/rune_range_reject.xr"
+    binary = work / ("rune-range.exe" if os.name == "nt" else "rune-range")
+    vm = invoke(work, "vm", [args.binary, "run", fixture])
+    build_public_json_document(args, work, fixture, binary)
+    native = invoke(work, "native", [binary])
+    message = b"[Uncaught Panic] E0422: numeric conversion is out of range"
+    require(vm == native and vm[:2] == (1, b"") and vm[2].splitlines()[0] == message,
+            (vm, native, work))
+
+
 def run_json_public_controls(args, work):
     work.mkdir()
     cases = {
@@ -333,6 +345,8 @@ def run_json_public_controls(args, work):
                            b"value mutation requires a mutable named root"),
         "temporary": (b'try! JSON.remove(JSON.value<JSON.Object>({"a": 1}), ["a"])\n',
                       b"JSON path editing requires a mutable root binding"),
+        "decode-rune": (b'const value = JSON.decode<rune>(JSON.value("A"))\n',
+                        b"JSON decoding target has no admitted decoder"),
         "decode-explicit-init": (b'struct R { x: i64; init(x: i64) { this.x = x + 10 } }\n'
                                  b'const value = JSON.decodeObject<R>({"x": 3})\n',
                                  b"JSON record does not satisfy JSON.Decodable"),
@@ -666,6 +680,7 @@ def run_cold_json_encoding(args, work):
         ("public_record_stringify", "public-json-record-encode-cold"),
         ("public_typed_array_encode", "public-json-typed-array-encode-cold"),
         ("public_tuple_encode", "public-json-tuple-encode-cold"),
+        ("public_rune_encode", "public-json-rune-encode-cold"),
     ):
         fixture = fixtures / f"{fixture_stem}.xr"
         consumer = namespace / fixture.name
@@ -720,6 +735,8 @@ def run_json_warm_controls(args, work):
     run_public_json_document(args, work / "public-json-record-encode", "public_record_stringify")
     run_public_json_document(args, work / "public-json-typed-array-encode", "public_typed_array_encode")
     run_public_json_document(args, work / "public-json-tuple-encode", "public_tuple_encode")
+    run_public_json_document(args, work / "public-json-rune-encode", "public_rune_encode")
+    run_json_rune_range(args, work / "public-json-rune-range")
     run_public_json_document(args, work / "public-json-path", "public_contains_path")
     run_public_json_document(args, work / "public-json-get-path", "public_get_path")
     run_public_json_document(args, work / "public-json-record-decode", "public_record_decode")

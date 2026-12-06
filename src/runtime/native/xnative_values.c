@@ -1251,6 +1251,14 @@ XRAY_API void xrt_native_string_i64_create(XrtManagedFrame *frame, size_t slot,
     if (status==XRT_MANAGED_OK) status=xrt_string_backing_i64_create(frame,slot,types,value);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
 }
+XRAY_API void xrt_native_string_rune_create(XrtManagedFrame *frame, size_t slot,
+    uint64_t value, uint32_t source_id) {
+    const XrtBackingTypes *types = NULL;
+    XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
+    if (status == XRT_MANAGED_OK) status = value <= UINT32_MAX ?
+        xrt_string_backing_rune_create(frame, slot, types, (uint32_t)value) : XRT_MANAGED_ARGUMENT;
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
+}
 XRAY_API void xrt_native_string_f64_create(XrtManagedFrame *frame, size_t slot,
     uint64_t bits, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;

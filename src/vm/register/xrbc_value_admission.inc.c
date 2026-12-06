@@ -1148,7 +1148,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             return xr_rbc_module_code_owner(module) && rbc_value_literal_index(code,a.result) == a.index + 1 &&
                 rbc_value_string_shape(module,code,a.result,false);
         return rbc_value_string_destination(module,code,a.result);
-    case XR_RBC_VALUE_STRING_I64: case XR_RBC_VALUE_STRING_F64:
+    case XR_RBC_VALUE_STRING_I64: case XR_RBC_VALUE_STRING_F64: case XR_RBC_VALUE_STRING_RUNE:
         return !a.other && rbc_value_string(module,code,a.result,true) && rbc_value_scalar(code,function,a.source,XR_RBC_BITS);
     case XR_RBC_VALUE_STRING_CONCAT:
         return rbc_value_string(module,code,a.result,true) && rbc_value_string(module,code,a.source,false) &&

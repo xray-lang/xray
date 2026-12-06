@@ -31,6 +31,7 @@
 #include "shared/xr_value_format_core.h"
 #include "shared/xr_float_to_decimal.h"
 #include "shared/xr_range_core.h"
+#include "shared/xr_text_kernel.h"
 #include <limits.h>
 #include <setjmp.h>
 #include <stdlib.h>
@@ -1385,6 +1386,12 @@ XRAY_API_NORET void xrt_typed_panic(uint32_t code, uint32_t source_id) {
 XRAY_API_NORET void xrt_arithmetic_panic(uint32_t code, uint32_t source_id) {
     XR_CHECK(code == 420 || code == 421 || code == 422, "arithmetic operations use their admitted panic codes");
     xrt_typed_panic(code, source_id);
+}
+
+XRAY_API uint32_t xrt_native_rune_from_i64(int64_t value, uint32_t source_id) {
+    if (value < 0 || value > UINT32_MAX || !xr_text_rune_is_scalar((uint32_t)value))
+        xrt_arithmetic_panic(422, source_id);
+    return (uint32_t)value;
 }
 
 static XR_NORET void clock_failure(uint32_t kind, uint32_t source_id, XrtHostClockReason reason) {

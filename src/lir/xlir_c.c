@@ -262,6 +262,7 @@ static const char *c_builtin_type(XrLirType type) {
     if (type == XR_LIR_I64_CELL) return "int64_t *";
     if (type == XR_LIR_I64_REF) return "XrlI64Ref";
     if (type == XR_LIR_FUNCTION_SCOPE) return "uint32_t";
+    if (type == XR_LIR_RUNE) return "uint64_t";
     if (type == XR_LIR_ARRAY || xr_lir_map_element(type) || type == XR_LIR_SET_I64) return "XrtManagedHeader *";
     if (type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF ||
         type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF ||
@@ -513,7 +514,8 @@ static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
         c_value_type(c, v->edges[0].arguments[0]) == XR_LIR_STRING)
         return true;
     if (v->op == XR_LIR_STRING_LITERAL || v->op == XR_LIR_STRING_I64 || v->op == XR_LIR_STRING_F64 ||
-        v->op == XR_LIR_STRING_CONCAT || v->op == XR_LIR_STRING_SLICE || v->op == XR_LIR_STRING_REPLACE ||
+        v->op == XR_LIR_STRING_RUNE || v->op == XR_LIR_STRING_CONCAT ||
+        v->op == XR_LIR_STRING_SLICE || v->op == XR_LIR_STRING_REPLACE ||
         v->op == XR_LIR_STRING_RETAIN ||
         v->op == XR_LIR_STRING_PRINT || v->op == XR_LIR_STRING_LEN || v->op == XR_LIR_STRING_BYTE_LEN ||
         v->op == XR_LIR_I64_TRY_PARSE || v->op == XR_LIR_F64_TRY_PARSE || v->op == XR_LIR_BOOL_TRY_PARSE ||
@@ -626,7 +628,7 @@ static void c_prepare_divisors(LirC *c) {
     }
 }
 static bool c_arithmetic_point(const LirC *c, const XrLirInstructionView *v) {
-    return v->op == XR_LIR_ARITHMETIC_PANIC || v->op == XR_LIR_FTOI ||
+    return v->op == XR_LIR_ARITHMETIC_PANIC || v->op == XR_LIR_FTOI || v->op == XR_LIR_RUNE_FROM_I64 ||
         ((v->op == XR_LIR_DIV || v->op == XR_LIR_REM) &&
         c->fixed_divisors && !c->fixed_divisors[v->operands[1]]);
 }
@@ -769,7 +771,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             c->state = true;
             break;
         case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE:
-        case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_CONCAT: case XR_LIR_STRING_SLICE:
+        case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT: case XR_LIR_STRING_SLICE:
         case XR_LIR_STRING_REPLACE:
         case XR_LIR_STRING_RETAIN:
         case XR_LIR_STRING_DROP: case XR_LIR_STRING_CELL_DROP: case XR_LIR_STRING_PRINT:
@@ -822,6 +824,15 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 if (c->location_count==UINT32_MAX)
                     c_error(c,XR_LIR_C_OVERFLOW,"C source inventory overflows");
                 else ++c->location_count;
+            }
+            break;
+        case XR_LIR_RUNE_FROM_I64:
+            c->runtime = true;
+            if (c_located(&v->source)) {
+                if (c->location_count == UINT32_MAX)
+                    c_error(c, XR_LIR_C_OVERFLOW, "source location count exceeds 32 bits");
+                else
+                    ++c->location_count;
             }
             break;
         case XR_LIR_ARITHMETIC_PANIC:
@@ -2225,7 +2236,9 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_format(c, "    v%" PRIu32 " = xrl_literal%" PRIu64 ";\n", v->result, v->bits);
             break;
         case XR_LIR_CONST:
-            if (v->type == XR_LIR_PTR)
+            if (v->type == XR_LIR_RUNE)
+                c_format(c, "    v%" PRIu32 " = UINT64_C(%" PRIu64 ");\n", v->result, v->bits);
+            else if (v->type == XR_LIR_PTR)
                 c_format(c, "    v%" PRIu32 " = 0;\n", v->result);
             else if (v->type == XR_LIR_F64 || v->type == XR_LIR_F32) {
                 /* Floats reconstruct from their exact bits. Never route them
@@ -2253,6 +2266,13 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_ITOF: case XR_LIR_FTOI:
             c_float_conversion(c, v);
             break;
+        case XR_LIR_RUNE_FROM_I64: {
+            uint32_t location = c_located(&v->source) ? ++c->location_cursor : 0;
+            c_format(c, "    v%" PRIu32 " = xrt_native_rune_from_i64(", v->result);
+            c_value(c, v->operands[0]);
+            c_format(c, ", UINT32_C(%" PRIu32 "));\n", location);
+            break;
+        }
         case XR_LIR_FADD: case XR_LIR_FSUB: case XR_LIR_FMUL: case XR_LIR_FDIV: case XR_LIR_FCMP:
             c_float_operation(c,v);
             break;

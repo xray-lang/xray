@@ -273,6 +273,11 @@ XR_RBC_CASE(ITOF) {
     XR_RBC_REG(XR_RBC_A()) = xrt_i64_to_f64(source);
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(RUNE_FROM_I64) {
+    int64_t value = xr_rbc_signed(XR_RBC_REG(XR_RBC_B()));
+    XR_RBC_REG(XR_RBC_A()) = xrt_native_rune_from_i64(value, XR_RBC_SOURCE());
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(FTOI) {
     uint64_t source = XR_RBC_REG(XR_RBC_B());
     int64_t result = xrt_f64_to_i64(source, function->source_ids ? function->source_ids[pc - 1] : 0);

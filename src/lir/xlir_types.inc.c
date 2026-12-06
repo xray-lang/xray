@@ -162,7 +162,8 @@ XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLir
     XrLirTypeView shape;
     bool optional_i64 = xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
-    return !array_element && (type == XR_LIR_I64 || type == XR_LIR_I1 || type == XR_LIR_F64 || xr_lir_json_scalar_type(m, type) ||
+    return !array_element && (type == XR_LIR_I64 || type == XR_LIR_I1 || type == XR_LIR_F64 ||
+        type == XR_LIR_RUNE || xr_lir_json_scalar_type(m, type) ||
         type == XR_LIR_STRING || optional_i64 || xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(m, type) || xr_lir_timeout_union(m,type,NULL) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)));
 }
@@ -355,7 +356,8 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
             field.type >= XR_LIR_TYPE_COUNT + earlier ||
             (field.type == XR_LIR_ARRAY ? !xr_lir_class_array_element_supported(field.array_element) :
                 field.array_element || !(field.type == XR_LIR_STRING || field.type == XR_LIR_I64 ||
-                    field.type == XR_LIR_I1 || field.type == XR_LIR_F64 || xr_lir_channel_endpoint(field.type) ||
+                    field.type == XR_LIR_I1 || field.type == XR_LIR_F64 || field.type == XR_LIR_RUNE ||
+                    xr_lir_channel_endpoint(field.type) ||
                     (!allow_class_fields && (xr_lir_map_value_type(m, field.type) ||
                         xr_lir_record_scalar_optional(m, field.type))) ||
                     xr_lir_inline_aggregate_type(m, field.type) || xr_lir_class_payload(m, field.type, NULL) ||
@@ -1012,7 +1014,7 @@ XR_FUNC XrLirStatus xr_lir_type_layout(const XrLirModule *m, XrLirType type,
         case XR_LIR_I16: case XR_LIR_U16: layout.size = 2; layout.alignment = 2; break;
         case XR_LIR_I32: case XR_LIR_U32: case XR_LIR_F32:
             layout.size = 4; layout.alignment = 4; break;
-        case XR_LIR_I64: case XR_LIR_U64: case XR_LIR_F64: case XR_LIR_PTR:
+        case XR_LIR_I64: case XR_LIR_U64: case XR_LIR_F64: case XR_LIR_RUNE: case XR_LIR_PTR:
             layout.size = 8; layout.alignment = 8; break;
         case XR_LIR_PANIC_INFO: case XR_LIR_ERASED_ERROR:
         case XR_LIR_SENDER_STRING: case XR_LIR_RECEIVER_STRING:

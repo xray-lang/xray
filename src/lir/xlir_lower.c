@@ -345,6 +345,8 @@ static XrLirType lower_type(const Lower *c, XrXirType type) {
         xr_xir_cell_element(c->source->types, type) == XR_XIR_I64) return XR_LIR_I64_CELL;
     if (type == XR_XIR_UNIT)
         return XR_LIR_UNIT;
+    if (type == XR_XIR_RUNE)
+        return XR_LIR_RUNE;
     if (type == XR_XIR_I64)
         return XR_LIR_I64;
     if (type == XR_XIR_U8)
@@ -881,6 +883,8 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CONST_BOOL:
         case XR_XIR_CONST_INT:
         case XR_XIR_CONST_FLOAT:
+        case XR_XIR_CONST_RUNE:
+        case XR_XIR_INTEGER_TO_RUNE:
         case XR_XIR_COPY:
         case XR_XIR_TO_STRING:
         case XR_XIR_CONCAT_STRING:
@@ -2231,9 +2235,10 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (op->op == XR_XIR_TO_STRING &&
         !xr_lir_display_type(c->module, lower_type(c, xr_xir_operand_type(f, op->args[0]))) && xr_xir_operand_type(f, op->args[0]) != XR_XIR_I64 &&
         xr_xir_operand_type(f, op->args[0]) != XR_XIR_F64 &&
+        xr_xir_operand_type(f, op->args[0]) != XR_XIR_RUNE &&
         xr_xir_operand_type(f, op->args[0]) != XR_XIR_STRING &&
         !lower_array_element(c, xr_xir_operand_type(f, op->args[0])))
-        return lower_unsupported(c, "String conversion other than i64, f64 or String");
+        return lower_unsupported(c, "String conversion for this operand type");
     if (op->op == XR_XIR_CONVERT_NUMBER) {
         XrLirType from = lower_type(c, xr_xir_operand_type(f, op->args[0]));
         XrLirType to = lower_type(c, op->type);
@@ -3236,7 +3241,10 @@ static XrLirOp lower_operation(const LowerFunction *f, const XrXirInstruction *o
         case XR_XIR_CONST_BOOL:
         case XR_XIR_CONST_INT:
         case XR_XIR_CONST_FLOAT:
+        case XR_XIR_CONST_RUNE:
             return XR_LIR_CONST;
+        case XR_XIR_INTEGER_TO_RUNE:
+            return XR_LIR_RUNE_FROM_I64;
         case XR_XIR_ADD_INT:
             return XR_LIR_ADD;
         case XR_XIR_SUB_INT:
@@ -3889,8 +3897,9 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrLirInstruction owned = {.op = op->op == XR_XIR_COPY ?
             (ancestor_view ? XR_LIR_CLASS_ADOPT : lower_retain_operation(output)) :
             op->op == XR_XIR_CONCAT_STRING ? XR_LIR_STRING_CONCAT :
-            xr_xir_operand_type(f->source, op->args[0]) == XR_XIR_I64 ? XR_LIR_STRING_I64 :
-            xr_xir_operand_type(f->source, op->args[0]) == XR_XIR_F64 ? XR_LIR_STRING_F64 : XR_LIR_STRING_RETAIN,
+            physical_input == XR_XIR_I64 ? XR_LIR_STRING_I64 :
+            physical_input == XR_XIR_F64 ? XR_LIR_STRING_F64 :
+            physical_input == XR_XIR_RUNE ? XR_LIR_STRING_RUNE : XR_LIR_STRING_RETAIN,
             .type=lower_type(c, op->type), .operands=args, .operand_count=count, .source=lower_source(c)};
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &owned, &f->values[result]));
     }
@@ -3909,7 +3918,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         }
     } else {
         instruction.operand_count =
-            op->op == XR_XIR_NEG_FLOAT || op->op == XR_XIR_CONVERT_NUMBER ? 1u : 2u;
+            op->op == XR_XIR_NEG_FLOAT || op->op == XR_XIR_CONVERT_NUMBER ||
+            op->op == XR_XIR_INTEGER_TO_RUNE ? 1u : 2u;
         for (uint32_t a = 0; a < instruction.operand_count; ++a)
             if (!lower_value(f, op->args[a], &operands[a]))
                 return false;

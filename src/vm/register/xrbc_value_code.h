@@ -119,7 +119,8 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_TASK_ERROR,
     /* The exact fieldless error a TaskResult Error field holds erased. */
     XR_RBC_VALUE_TASK_ERROR_EXACT,
-    XR_RBC_VALUE_SCOPE_ERROR
+    XR_RBC_VALUE_SCOPE_ERROR,
+    XR_RBC_VALUE_STRING_RUNE
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

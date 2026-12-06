@@ -68,7 +68,7 @@ static bool c_value_mark(LirC *c, uint8_t *needed, size_t count, XrLirType type)
     /* Arrays are keyed by their admitted element shape in the separate family
      * bitmap; the bare Array tag cannot name a receiving value layout. */
     if (type==XR_LIR_SET_I64_CELL || type==XR_LIR_SET_I64_REF) type=XR_LIR_SET_I64;
-    if ((type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type==XR_LIR_STRING || xr_lir_atomic_handle(type) ||
+    if ((type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type == XR_LIR_RUNE || type==XR_LIR_STRING || xr_lir_atomic_handle(type) ||
         xr_lir_map_element(type) || type==XR_LIR_SET_I64 || type >= XR_LIR_TYPE_COUNT)
         needed[type] = 1;
     return true;
@@ -769,9 +769,11 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return true;
     }
     if (xr_lir_function_exit(v->op)) c_values_leave(c, source);
-    if (v->op == XR_LIR_STRING_I64) {
+    if (v->op == XR_LIR_STRING_I64 || v->op == XR_LIR_STRING_RUNE) {
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_string_i64_create(xrl_frame, %zu, ",c->homes->values[v->result].temporary_first_owner);
+        const char *helper = v->op == XR_LIR_STRING_RUNE ? "xrt_native_string_rune_create" :
+            "xrt_native_string_i64_create";
+        c_format(c, "    %s(xrl_frame, %zu, ", helper, c->homes->values[v->result].temporary_first_owner);
         c_value(c,v->operands[0]); c_format(c, ", UINT32_C(%" PRIu32 "));\n",source);
         c_values_publish_leaf(c,v->result,source);
         return true;

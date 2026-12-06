@@ -73,7 +73,7 @@ static const char *c_value_scalar_type(XrtValueKind kind) {
     switch (kind) {
     case XRT_VALUE_UNIT: return "void";
     case XRT_VALUE_BOOL: return "_Bool";
-    case XRT_VALUE_RUNE: return "uint32_t";
+    case XRT_VALUE_RUNE: return "uint64_t";
     case XRT_VALUE_I8: return "int8_t";
     case XRT_VALUE_I16: return "int16_t";
     case XRT_VALUE_I32: return "int32_t";

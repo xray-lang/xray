@@ -1221,6 +1221,10 @@ static XrtManagedStatus rbc_value_factory(const XrRbcModule *module, XrRbcStack 
         if (access.operation==XR_RBC_VALUE_STRING_I64) {
             int64_t integer; memcpy(&integer,&input->bits,sizeof(integer));
             status=xrt_string_backing_i64_create(activation->frame,home->temporary_first_owner,types,integer);
+        } else if (access.operation == XR_RBC_VALUE_STRING_RUNE) {
+            if (input->bits > UINT32_MAX) return XRT_MANAGED_ARGUMENT;
+            status = xrt_string_backing_rune_create(activation->frame, home->temporary_first_owner,
+                types, (uint32_t)input->bits);
         } else status=xrt_string_backing_f64_create(activation->frame,home->temporary_first_owner,types,input->bits);
     }
     if (status!=XRT_MANAGED_OK) return status;
@@ -2729,6 +2733,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_STRING_LITERAL:
     case XR_RBC_VALUE_STRING_I64:
     case XR_RBC_VALUE_STRING_F64:
+    case XR_RBC_VALUE_STRING_RUNE:
     case XR_RBC_VALUE_STRING_CONCAT:
         status=rbc_value_factory(module,stack,activation,access,source);
         break;

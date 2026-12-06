@@ -65,7 +65,7 @@ static bool lir_home_append(LirHomeBuilder *b, LirHomeVector *vector, const void
 }
 static bool lir_home_key(const XrLirModule *module, XrLirFunction function,
     uint32_t value, XrLirType type, XrLirValueLayoutKey *key) {
-    bool plain = type >= XR_LIR_UNIT && type <= XR_LIR_F64;
+    bool plain = (type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
     if (type >= XR_LIR_TYPE_COUNT) {
         XrLirTypeView shape;
         if (xr_lir_type_view(module, type, &shape) != XR_LIR_OK) return false;
@@ -656,7 +656,7 @@ static bool lir_home_chain_producer(const XrLirFunctionData *f, uint32_t id) {
     if (!definition || definition->type != XR_LIR_STRING) return false;
     switch (definition->op) {
     case XR_LIR_STRING_LITERAL: case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_I64:
-    case XR_LIR_STRING_F64: case XR_LIR_STRING_CONCAT: case XR_LIR_STRING_SLICE:
+    case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT: case XR_LIR_STRING_SLICE:
     case XR_LIR_STRING_REPLACE:
     /* A held segment split from its owner chain starts at hold or unhold. */
     case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD:

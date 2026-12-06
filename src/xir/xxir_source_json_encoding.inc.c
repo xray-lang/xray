@@ -1,6 +1,9 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Nominal fields are projected through ordinary HIR into the canonical JSON carrier. */
 static bool source_json_carrier(SourceContext *ctx, AstNode *site, SourceValue *input) {
+    if (input->type == XR_XIR_RUNE &&
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_TO_STRING,
+            .type=XR_XIR_STRING,.args={input->id}}, input)) return false;
     XrHirConversion conversion;
     const SourceExpectedType expected = {.present=true,.type=XR_XIR_JSON_VALUE};
     const char *reason = NULL;

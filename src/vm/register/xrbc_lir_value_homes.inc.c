@@ -19,7 +19,7 @@ static bool rbc_home_key(const XrLirModule *module, XrLirFunction function,
     if (type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF) type = XR_LIR_ARRAY;
     if (type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF) type = XR_LIR_SET_I64;
     if (type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_STRING_I64_REF) type = XR_LIR_MAP_STRING_I64;
-    bool plain = type >= XR_LIR_UNIT && type <= XR_LIR_F64;
+    bool plain = (type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
     if (type >= XR_LIR_TYPE_COUNT) {
         XrLirTypeView shape;
         if (xr_lir_type_view(module,type,&shape) != XR_LIR_OK) return false;
@@ -45,7 +45,7 @@ static bool rbc_home_needed(const XrLirModule *input, const uint32_t *ids, uint3
         for (size_t index = 0; index <= view.value_count; ++index) {
             XrLirType type = view.result; XrLirValueLayoutKey key;
             if (index) xr_lir_value_type(input,(XrLirValue){input,function.id,(uint32_t)index},&type);
-            if (type > XR_LIR_F64 && rbc_home_key(input,function,(uint32_t)index,type,&key)) return true;
+            if (type > XR_LIR_F64 && type != XR_LIR_RUNE && rbc_home_key(input,function,(uint32_t)index,type,&key)) return true;
         }
     }
     return false;

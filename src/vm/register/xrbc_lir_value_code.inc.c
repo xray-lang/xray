@@ -637,6 +637,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_CHANNEL_CLOSE: access.operation=XR_RBC_VALUE_CHANNEL_CLOSE; break;
     case XR_LIR_STRING_I64: access.operation = XR_RBC_VALUE_STRING_I64; break;
     case XR_LIR_STRING_F64: access.operation = XR_RBC_VALUE_STRING_F64; break;
+    case XR_LIR_STRING_RUNE: access.operation = XR_RBC_VALUE_STRING_RUNE; break;
     case XR_LIR_STRING_CONCAT: access.operation = XR_RBC_VALUE_STRING_CONCAT; break;
     case XR_LIR_STRING_REPLACE:
         access.operation = XR_RBC_VALUE_STRING_REPLACE;

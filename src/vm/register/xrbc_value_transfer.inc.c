@@ -353,7 +353,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             return rbc_value_flow_read(state, code, access.source, &incoming);
         return rbc_value_flow_bits(state,code,access.source);
     }
-    case XR_RBC_VALUE_STRING_I64: case XR_RBC_VALUE_STRING_F64:
+    case XR_RBC_VALUE_STRING_I64: case XR_RBC_VALUE_STRING_F64: case XR_RBC_VALUE_STRING_RUNE:
         return rbc_value_flow_bits(state,code,access.source);
     case XR_RBC_VALUE_STRING_EQUAL: case XR_RBC_VALUE_STRING_NOT_EQUAL:
         return rbc_value_flow_bits(state,code,access.source) &&
