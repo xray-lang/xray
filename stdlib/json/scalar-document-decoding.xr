@@ -640,6 +640,26 @@ export fn jsonParseBoolArrayDocument(text: string) throws(JSON.ParseError) -> Ar
     return output
 }
 
+export fn jsonParseNullableStringArrayDocument(text: string) throws(JSON.ParseError) -> Array<string>? {
+    if (jsonIsNullDocument(text)) { return null }
+    return try jsonParseStringArrayDocument(text)
+}
+
+export fn jsonParseNullableIntegerArrayDocument(text: string) throws(JSON.ParseError) -> Array<i64>? {
+    if (jsonIsNullDocument(text)) { return null }
+    return try jsonParseIntegerArrayDocument(text)
+}
+
+export fn jsonParseNullableBoolArrayDocument(text: string) throws(JSON.ParseError) -> Array<bool>? {
+    if (jsonIsNullDocument(text)) { return null }
+    return try jsonParseBoolArrayDocument(text)
+}
+
+export fn jsonParseNullableFloatArrayDocument(text: string) throws(JSON.ParseError) -> Array<f64>? {
+    if (jsonIsNullDocument(text)) { return null }
+    return try jsonParseFloatArrayDocument(text)
+}
+
 export fn jsonParseRecordTokens(text: string, fields: Array<string>, omission: Array<i64>, unknown: JSON.UnknownFields)
     throws(JSON.ParseError) -> Array<string> {
     var tokens: Array<string> = []

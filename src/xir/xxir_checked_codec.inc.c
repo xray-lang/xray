@@ -686,12 +686,17 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
         if (c->reading) borrowed[i]=row;
     }
     /* Tag 12 wraps one scalar selector and its closed record readers.
-     * Tags 13 through 19 append the nullable Value array and the String, Bool and F64 Map readers. */
-    const uint32_t record_readers_tag = 12, last_scalar_tag = 19;
+     * Tags 13 through 19 append the nullable Value array and the String, Bool and F64 Map readers.
+     * Tag 20 appends the four nullable scalar array readers as one group. */
+    const uint32_t record_readers_tag = 12, nullable_arrays_tag = 20;
     uint32_t parse = 0;
     if (!c->reading && owner->has_json_parse) {
         const uint32_t *readers = owner->json_parse.special_readers;
-        if (readers[XR_XIR_JSON_SPECIAL_READER_F64_MAP_NULLABLE]) parse = 19;
+        if (readers[XR_XIR_JSON_SPECIAL_READER_STRING_ARRAY_NULLABLE] ||
+            readers[XR_XIR_JSON_SPECIAL_READER_I64_ARRAY_NULLABLE] ||
+            readers[XR_XIR_JSON_SPECIAL_READER_BOOL_ARRAY_NULLABLE] ||
+            readers[XR_XIR_JSON_SPECIAL_READER_F64_ARRAY_NULLABLE]) parse = nullable_arrays_tag;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_F64_MAP_NULLABLE]) parse = 19;
         else if (readers[XR_XIR_JSON_SPECIAL_READER_F64_MAP]) parse = 18;
         else if (readers[XR_XIR_JSON_SPECIAL_READER_BOOL_MAP_NULLABLE]) parse = 17;
         else if (readers[XR_XIR_JSON_SPECIAL_READER_BOOL_MAP]) parse = 16;
@@ -717,7 +722,7 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
     const bool record_readers = tag == record_readers_tag;
     parse = record_readers ? checked_u32(c, parse) : tag;
     if (c->status != XR_XIR_OK) return;
-    if (parse > last_scalar_tag || parse == record_readers_tag || (record_readers && !parse)) {
+    if (parse > nullable_arrays_tag || parse == record_readers_tag || (record_readers && !parse)) {
         c->status = XR_XIR_BAD_STRUCTURE;
         return;
     }
@@ -817,10 +822,20 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
             *map = checked_u32(c, *map);
             if (parse == 18 && !*map) c->status = XR_XIR_BAD_STRUCTURE;
         }
-        if (parse == 19) {
+        if (parse >= 19) {
             uint32_t *map = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_F64_MAP_NULLABLE];
             *map = checked_u32(c, *map);
-            if (!*map) c->status = XR_XIR_BAD_STRUCTURE;
+            if (parse == 19 && !*map) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse == nullable_arrays_tag) {
+            bool nullable = false;
+            for (uint32_t i = XR_XIR_JSON_SPECIAL_READER_STRING_ARRAY_NULLABLE;
+                i <= XR_XIR_JSON_SPECIAL_READER_F64_ARRAY_NULLABLE; ++i) {
+                uint32_t *reader = &site.special_readers[i];
+                *reader = checked_u32(c, *reader);
+                nullable |= *reader != 0;
+            }
+            if (!nullable) c->status = XR_XIR_BAD_STRUCTURE;
         }
         if (record_readers && c->status == XR_XIR_OK) {
             uint32_t readers = checked_u32(c, c->reading ? 0 : owner->json_record_reader_count);
