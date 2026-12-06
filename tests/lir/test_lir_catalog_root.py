@@ -1206,6 +1206,7 @@ def run_json_generic_encode_controls(args, work):
     run_public_json_document(args, work / "warm-json-array-union", "public_generic_json_array_union_encode")
     run_public_json_document(args, work / "warm-typed-array-unions", "public_generic_typed_array_union_encode")
     run_public_json_document(args, work / "warm-array-value", "public_generic_array_value")
+    run_public_json_document(args, work / "warm-nested-i64-arrays", "public_generic_nested_i64_array_encode")
     value_only = work / "value-only.xr"
     value_only.write_bytes(
         b"fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
@@ -1282,6 +1283,13 @@ def run_json_generic_encode_controls(args, work):
     run_cold_pair(args, work / "cold-typed-array-unions", "cold-generic-encode", root, packet, digest, consumer,
                   fixture.with_suffix(".out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
+    consumer.rename(work / fixture.name)
+    fixture = fixtures / "public_generic_nested_i64_array_encode.xr"
+    consumer = root / "json" / fixture.name
+    shutil.copyfile(fixture, consumer)
+    run_cold_pair(args, work / "cold-nested-i64-arrays", "cold-generic-encode", root, packet, digest, consumer,
+                  fixture.with_suffix(".out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer}, root)
 
     shutil.copyfile(fixtures / provider.name, work / provider.name)
     unsupported = {
@@ -1331,9 +1339,9 @@ def run_json_generic_encode_controls(args, work):
         require(warm[:2] == (1, b"") and warm[2].rstrip().endswith(message), warm)
     denied = work / "composite.xr"
     denied.write_bytes(
-        b"struct Report { rows: Array<Array<i64>> }\n"
+        b"struct Report { rows: Array<Array<string>> }\n"
         b"fn invalid<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
-        b"const row: Array<i64> = [21]\nprint(invalid(Report{rows: [row]}))\n")
+        b'const row: Array<string> = ["closed"]\nprint(invalid(Report{rows: [row]}))\n')
     rejected = invoke(work, "composite", [args.binary, "run", denied])
     require(rejected[:2] == (1, b"") and b"source specialization failed (11)" in rejected[2], rejected)
     run_json_generic_record_encoding(args, work / "named-records", fixtures)

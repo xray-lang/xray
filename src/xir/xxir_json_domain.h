@@ -46,9 +46,10 @@ static inline XrXirType xr_xir_json_scalar_array_element(const XrXirTypes *types
     XrXirType element=xir_json_array_element(types,type);
     return xr_xir_json_implicit_scalar(element) ? element : XR_XIR_UNIT;
 }
-static inline XrXirType xir_json_record_array_element(const XrXirTypes *types, XrXirType type) {
+static inline XrXirType xir_json_composite_array_element(const XrXirTypes *types, XrXirType type) {
     XrXirType element = xir_json_array_element(types, type);
-    return xr_xir_type_is_struct(types, element) ? element : XR_XIR_UNIT;
+    if (xr_xir_type_is_struct(types, element)) return element;
+    return element == xr_xir_nested_i64_array_element(types, type) ? element : XR_XIR_UNIT;
 }
 /* Common injection authenticates an exact governed member. This relation does
  * not grant Source implicit conversion of composite values or codec authority. */

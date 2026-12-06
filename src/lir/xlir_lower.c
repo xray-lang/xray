@@ -2183,7 +2183,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (op->op == XR_XIR_JSON_VALUE_INJECT) {
         XrXirType input = xr_xir_operand_type(f, op->args[0]);
         if (xr_xir_json_scalar_array_element(c->source->types, input) != XR_XIR_UNIT ||
-            xir_json_record_array_element(c->source->types, input) != XR_XIR_UNIT ||
+            xir_json_composite_array_element(c->source->types, input) != XR_XIR_UNIT ||
             xr_xir_json_scalar_map_element(c->source->types, input) != XR_XIR_UNIT ||
             xir_json_nominal_record(c->source->types, input) || xr_xir_type_is_nullable(c->source->types, input) ||
             xr_xir_tuple_signature(c->source->types, input) || xir_json_encoding_union(c->source->types, input))
@@ -3893,7 +3893,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         if (entry != XR_XIR_JSON_ARM_COUNT)
             return lower_emit_json_scalar_map(f, b, entry, payload, &f->values[result]);
         if (xr_xir_type_is_nullable(c->source->types, type) || xir_json_encoding_union(c->source->types, type) ||
-            xir_json_record_array_element(c->source->types, type) != XR_XIR_UNIT)
+            xir_json_composite_array_element(c->source->types, type) != XR_XIR_UNIT)
             return lower_emit_json_branch_encoder(f, b, type, payload, &f->values[result]);
         if (xir_json_nominal_record(c->source->types, type))
             return lower_emit_json_record(f, b, type, payload, XIR_JSON_ENCODING_DEPTH, false, &f->values[result]);

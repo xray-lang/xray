@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlir_lower_json_scalar_array.inc.c - Closed scalar and record Array encoding
+ * xlir_lower_json_scalar_array.inc.c - Closed scalar and composite Array encoding
  */
 
 static XrXirJsonArm lower_json_scalar_array_arm(const Lower *c, XrXirType input) {
@@ -26,8 +26,8 @@ static bool lower_declare_json_array_encoder(Lower *c, const char *name, size_t 
 
 /* Borrow this exact Array and retire each indexed row after conversion.
  * The local accumulator publishes only a complete canonical Array. */
-static bool lower_json_array_body(Lower *c, XrLirFunction function, XrXirType member) {
-    const XrLirType element = lower_type(c, member), index_type = XR_LIR_I64;
+static bool lower_json_array_body(Lower *c, XrLirFunction function, XrXirType member, XrLirType element) {
+    const XrLirType index_type = XR_LIR_I64;
     XrLirBlock entry = {0}, check = {0}, append = {0}, finish = {0};
     XrLirValue input = {0}, index = {0};
     uint32_t construct_id = 0, length_id = 0, get_id = 0, push_id = 0;
@@ -68,7 +68,7 @@ static bool lower_json_array_body(Lower *c, XrLirFunction function, XrXirType me
         .operands=compare, .operand_count=2};
     const XrLirInstruction branch = {.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT, .operands=&active, .operand_count=1,
         .edge_count=2, .edges={{.target=append},{.target=finish}}};
-    const XrLirInstruction get = {.op=XR_LIR_CALL_INTRINSIC, .type=element, .intrinsic=get_id,
+    const XrLirInstruction get = {.op=XR_LIR_CALL_INTRINSIC, .type=lower_type(c, member), .intrinsic=get_id,
         .operands=receiver, .operand_count=2};
     const XrLirInstruction drop_item = {.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT, .operands=&json, .operand_count=1};
     const XrLirInstruction add = {.op=XR_LIR_ADD, .type=XR_LIR_I64, .operands=increment, .operand_count=2};
@@ -110,7 +110,7 @@ static bool lower_define_json_scalar_array(Lower *c, XrXirType member, XrXirJson
     c->function = UINT32_MAX;
     XrLirFunction function = {0};
     bool good = lower_declare_json_array_encoder(c, name, (size_t)length, element, &function) &&
-        lower_json_array_body(c, function, member);
+        lower_json_array_body(c, function, member, element);
     c->function = previous;
     if (good) c->json_scalar_array[arm] = function;
     return good;
