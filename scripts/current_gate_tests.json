@@ -119,6 +119,8 @@
     "test_lir_cli_inline_class_array_push",
     "lir_value_layout",
     "lir_value_image",
+    "lir_payloadless_enum_tuple",
+    "lir_payloaded_enum_tuple_reject",
     "lir_binding_homes",
     "lir_callable_facts",
     "lir_callable_bytecode",

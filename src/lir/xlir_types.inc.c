@@ -157,6 +157,11 @@ static bool lir_type_element_valid(const XrLirModule *m, XrLirTypeView shape, Xr
     return element == XR_LIR_TYPE_INVALID;
 }
 
+static bool lir_payloadless_nominal_enum(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
+    return data && data->shape.kind == XR_LIR_TYPE_SUM && data->record.name && !data->fields;
+}
+
 XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLirType array_element) {
     if (type == XR_LIR_ARRAY) return array_element == XR_LIR_I64;
     XrLirTypeView shape;
@@ -164,7 +169,8 @@ XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLir
         shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
     return !array_element && (type == XR_LIR_I64 || type == XR_LIR_I1 || type == XR_LIR_F64 ||
         type == XR_LIR_RUNE || xr_lir_json_scalar_type(m, type) || xr_lir_json_map_element(m, type) ||
-        type == XR_LIR_STRING || optional_i64 || xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(m, type) || xr_lir_timeout_union(m,type,NULL) ||
+        type == XR_LIR_STRING || optional_i64 || xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(m, type) ||
+        lir_payloadless_nominal_enum(m, type) || xr_lir_timeout_union(m,type,NULL) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)));
 }
 
@@ -969,13 +975,8 @@ XR_FUNC bool xr_lir_inline_aggregate_type(const XrLirModule *m, XrLirType type) 
         if (data.shape.kind == XR_LIR_TYPE_TUPLE) return true;
         if (data.shape.kind != XR_LIR_TYPE_NULLABLE || data.shape.element >= type) return false;
         if (data.layout.managed) return true;
-        if (data.shape.element >= XR_LIR_TYPE_COUNT) {
-            const XrLirTypeData *element = &m->types[data.shape.element - XR_LIR_TYPE_COUNT];
-            /* The same payloadless enum also uses a named error sum when
-             * it appears in a checked error bound. Both layouts are inline. */
-            if (element->shape.kind == XR_LIR_TYPE_SUM && element->record.name && !element->fields)
-                return true;
-        }
+        /* A payloadless enum may also be a named error sum. Both layouts are inline. */
+        if (lir_payloadless_nominal_enum(m, data.shape.element)) return true;
         type = data.shape.element;
     }
     return false;

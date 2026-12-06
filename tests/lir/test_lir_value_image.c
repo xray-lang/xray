@@ -1326,6 +1326,97 @@ static void class_optional_i64_fields_keep_their_inline_layout(void) {
     CHECK(some.tag == 1 && some.payload == 0 && none.tag == 0);
     xrt_value_image_drop(&bound); owner_drop(&owner); CHECK(owner.audit.final == 1);
 }
+static void payloadless_enums_keep_their_tuple_field_identity(void) {
+    typedef struct EnumTuple {
+        uint8_t first, flag;
+        XrtManagedHeader *text;
+        uint8_t second;
+        int64_t number;
+    } EnumTuple;
+    XrLirModule *module = NULL;
+    LIR(xr_lir_module_create(NULL, &module));
+    const XrLirSumVariant variants[] = {{.name="Normal",.name_length=6},{.name="Urgent",.name_length=6}};
+    XrLirType first, second, anonymous, with_payload, tuple;
+    const XrLirRecordIdentity left = {.module="left",.module_length=4,.name="Level",.name_length=5};
+    const XrLirRecordIdentity right = {.module="right",.module_length=5,.name="Level",.name_length=5};
+    LIR(xr_lir_internal_payloadless_enum_type(module, &left, variants, 2, &first));
+    LIR(xr_lir_internal_payloadless_enum_type(module, &right, variants, 2, &second));
+    CHECK(first != second);
+    const XrLirSumVariant no_names[] = {{0},{0}};
+    LIR(xr_lir_sum_type(module, NULL, 0, no_names, 2, &anonymous));
+    const XrLirRecordIdentity payload_type = {.module="left",.module_length=4,.name="Payload",.name_length=7};
+    const XrLirRecordField payload_field = {.name="text",.name_length=4,.type=XR_LIR_STRING};
+    const XrLirSumVariant payload_variant = {.name="Present",.name_length=7,.field_count=1};
+    LIR(xr_lir_error_sum_type(module, &payload_type, &payload_field, 1, &payload_variant, 1, &with_payload));
+    CHECK(!xr_lir_tuple_field_type(module, anonymous, 0) && !xr_lir_tuple_field_type(module, with_payload, 0));
+    const XrLirRecordField fields[] = {{.type=first},{.type=XR_LIR_I1},{.type=XR_LIR_STRING},
+        {.type=second},{.type=XR_LIR_I64}};
+    LIR(xr_lir_tuple_type(module, fields, 5, &tuple));
+    LIR(xr_lir_module_finish(module, NULL));
+
+    Owner owner; owner_new(&owner, SIZE_MAX);
+    XrLirValueLayouts *layouts = NULL;
+    XrLirValueImage *image = NULL;
+    const XrLirValueLayoutKey roots[] = {{tuple,0,0}};
+    LAYOUT(xr_lir_value_layouts_create(module, roots, 1, owner.billing, &layouts));
+    LAYOUT(xr_lir_value_image_create(layouts, owner.billing, &image));
+    const XrtValuePlan *plan = NULL;
+    uint32_t tuple_id, first_id, second_id;
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[0], &plan, &tuple_id));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){first,0,0}, &plan, &first_id));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){second,0,0}, &plan, &second_id));
+    const XrtValueImage *view = xr_lir_value_image_view(image);
+    const XrtValueImageType *row = &view->types[tuple_id - 1];
+    CHECK(row->kind == XRT_VALUE_TUPLE && row->field_count == 5 && row->size == sizeof(EnumTuple));
+    CHECK(row->alignment == _Alignof(EnumTuple) && row->owned_count == 1 && !row->dynamic_owners);
+    CHECK(view->owned_offsets[row->first_owned] == offsetof(EnumTuple, text));
+    CHECK(first_id != second_id && view->slots[row->first_field].type == first_id &&
+          view->slots[row->first_field + 3].type == second_id);
+    CHECK(view->slots[row->first_field + 3].offset == offsetof(EnumTuple, second));
+
+    XrtValueImageSlot slots[8];
+    CHECK(view->slot_count <= sizeof(slots) / sizeof(*slots));
+    memcpy(slots, view->slots, view->slot_count * sizeof(*slots));
+    XrtValueImage malformed = *view;
+    malformed.slots = slots;
+    --slots[row->first_field + 2].offset;
+    XrtValueImagePlans *bound = NULL;
+    CHECK(xrt_value_image_bind(owner.billing, &malformed, (XrtManagedLease){0}, &bound) == XRT_MANAGED_ARGUMENT && !bound);
+    MANAGED(xrt_value_image_bind(owner.billing, view, (XrtManagedLease){0}, &bound));
+    const XrtValuePlan *left_plan = NULL, *right_plan = NULL;
+    MANAGED(xrt_value_image_get(bound, first_id, &left_plan));
+    MANAGED(xrt_value_image_get(bound, second_id, &right_plan));
+    plan = NULL;
+    MANAGED(xrt_value_image_get(bound, tuple_id, &plan));
+    xr_lir_value_image_destroy(image);
+    xr_lir_value_layouts_destroy(layouts);
+    xr_lir_module_destroy(module);
+    XrtValuePlanSpec closed;
+    MANAGED(xrt_value_plan_view(plan, &closed));
+    CHECK(left_plan != right_plan && closed.fields[0].type == left_plan && closed.fields[3].type == right_plan);
+
+    XrtBackingTypes types = {0}; XrtManagedRoot *managed_root = NULL; XrtManagedFrame *frame = NULL;
+    MANAGED(xrt_backing_types_init(owner.billing, &types));
+    MANAGED(xrt_managed_root_new(owner.billing, &managed_root));
+    MANAGED(xrt_managed_frame_enter(managed_root, 1, &frame));
+    MANAGED(xrt_string_backing_create(frame, 0, &types, "owner", 5, 0));
+    XrtManagedHeader *header = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 0, &header));
+    CHECK(xrt_managed_retain(header));
+    EnumTuple source = {1, 1, header, 0, 17}, copy = {0};
+    MANAGED(xrt_value_copy_empty(plan, &source, &copy));
+    MANAGED(xrt_managed_root_destroy(&managed_root));
+    CHECK(xr_signed_rc_read(&header->references) == 2);
+    xrt_value_drop(plan, &source);
+    CHECK(xr_signed_rc_read(&header->references) == 1 && copy.text == header &&
+          copy.first == 1 && copy.flag == 1 && copy.second == 0 && copy.number == 17);
+    xrt_value_drop(plan, &copy);
+    xrt_backing_types_drop(&types);
+    xrt_value_image_drop(&bound);
+    owner_drop(&owner);
+    CHECK(owner.audit.final == 1);
+}
+
 static void inline_json_fields_keep_class_payloads_separate(void) {
     XrLirModule *module = NULL;
     XrLirType json, scalar, row, optional, class_type;
@@ -1564,6 +1655,7 @@ int main(void) {
     class_array_elements_keep_their_exact_backing();
     imported_nullable_array_elements_are_remapped();
     class_optional_i64_fields_keep_their_inline_layout();
+    payloadless_enums_keep_their_tuple_field_identity();
     inline_json_fields_keep_class_payloads_separate();
     copied_names_and_real_values(); failures_and_empty(); deep_single_inventory(); rejects_forged_display_closure();
     class_values_follow_their_exact_owner();
