@@ -1,0 +1,16 @@
+var values: [u8; 3] = [1, 2, 3]
+var order: i64 = 0
+fn selectIndex() -> i64 {
+    order = order * 10 + 1
+    return 1
+}
+fn replacement() -> u8 {
+    order = order * 10 + 2
+    values = [4, 5, 6]
+    return 99
+}
+values[selectIndex()] = replacement()
+print(order)
+print(values[0])
+print(values[1])
+print(values[2])

@@ -153,7 +153,7 @@ static bool rbc_aggregate_transfer(RbcStringAdmission *s, uint32_t index) {
         return true;
     }
     if (!s->aggregates[access.source]) return false;
-    if (access.operation == XR_RBC_AGGREGATE_COPY) {
+    if (access.operation == XR_RBC_AGGREGATE_COPY || access.operation == XR_RBC_AGGREGATE_UPDATE) {
         s->aggregates[access.destination] = 1;
     } else if (access.result.spill) {
         s->spills[access.result.index] = (RbcSpillState){0, RBC_BITS};

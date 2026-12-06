@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * lir_fixed_array_op_cases.h - Exact construction and trapping byte extraction
+ * lir_fixed_array_op_cases.h - Exact construction and trapping element access
  */
 #include "lir/xlir_owner_elide.h"
 
@@ -26,11 +26,14 @@ static XrLirModule *fixed_ops_module(uint32_t count, bool negative_index) {
         .operands = operands, .operand_count = count};
     OK(xr_lir_emit_value(m, block, &instruction, &value));
     if (negative_index) index = test_constant(m, block, XR_LIR_I64, UINT64_MAX);
-    XrLirValue arguments[] = {value, index};
+    XrLirValue arguments[] = {value, index, byte};
     char path[] = "fixed-get.xr";
     instruction = (XrLirInstruction){.op = XR_LIR_FIXED_ARRAY_GET, .type = XR_LIR_U8,
         .operands = arguments, .operand_count = 2,
         .source = {path, sizeof(path) - 1, 37, 4, 37, 12}};
+    OK(xr_lir_emit_value(m, block, &instruction, &ignored));
+    instruction = (XrLirInstruction){.op = XR_LIR_FIXED_ARRAY_UPDATE, .type = fixed,
+        .operands = arguments, .operand_count = 3};
     OK(xr_lir_emit_value(m, block, &instruction, &ignored));
     memset(path, 'x', sizeof(path) - 1);
     test_return(m, block, test_constant(m, block, XR_LIR_I64, count));
@@ -39,7 +42,7 @@ static XrLirModule *fixed_ops_module(uint32_t count, bool negative_index) {
 }
 
 static void fixed_ops_preserved(const XrLirModule *m, uint32_t count) {
-    uint32_t created = 0, extracted = 0;
+    uint32_t created = 0, extracted = 0, updated = 0;
     for (uint32_t f = 0; f < xr_lir_function_count(m); ++f) {
         XrLirFunction function = {0};
         XrLirFunctionView view;
@@ -65,10 +68,16 @@ static void fixed_ops_preserved(const XrLirModule *m, uint32_t count) {
                         !memcmp(instruction.source.path, "fixed-get.xr", 12));
                     ++extracted;
                 }
+                if (instruction.op == XR_LIR_FIXED_ARRAY_UPDATE) {
+                    XrLirTypeView shape;
+                    OK(xr_lir_type_view(m, instruction.type, &shape));
+                    CHECK(shape.count == count && instruction.operand_count == 3);
+                    ++updated;
+                }
             }
         }
     }
-    CHECK(created == 1 && extracted == 1);
+    CHECK(created == 1 && extracted == 1 && updated == 1);
 }
 
 static void fixed_array_operations(void) {
@@ -89,7 +98,7 @@ static void fixed_array_operations(void) {
 }
 
 static void fixed_array_operation_rejections(void) {
-    for (unsigned scenario = 0; scenario < 6; ++scenario) {
+    for (unsigned scenario = 0; scenario < 10; ++scenario) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
         XrLirType fixed = 0;
@@ -110,10 +119,13 @@ static void fixed_array_operation_rejections(void) {
         if (scenario < 2) CHECK(status != XR_LIR_OK && !value.id);
         else {
             OK(status);
-            XrLirValue arguments[] = {scenario == 2 ? byte : value, scenario == 3 ? wide : index};
-            instruction = (XrLirInstruction){.op = XR_LIR_FIXED_ARRAY_GET,
-                .type = scenario == 4 ? XR_LIR_I64 : XR_LIR_U8, .operands = arguments,
-                .operand_count = 2, .bits = scenario == 5 ? 1u : 0u};
+            bool update = scenario >= 6;
+            XrLirValue arguments[] = {scenario == 2 ? byte : value,
+                scenario == 3 || scenario == 6 ? wide : index, scenario == 7 ? wide : byte};
+            instruction = (XrLirInstruction){.op = update ? XR_LIR_FIXED_ARRAY_UPDATE : XR_LIR_FIXED_ARRAY_GET,
+                .type = scenario == 4 || scenario == 8 ? XR_LIR_I64 : update ? fixed : XR_LIR_U8,
+                .operands = arguments, .operand_count = update && scenario != 9 ? 3 : 2,
+                .bits = scenario == 5 ? 1u : 0u};
             XrLirValue output = {0};
             CHECK(xr_lir_emit_value(m, block, &instruction, &output) != XR_LIR_OK && !output.id);
         }

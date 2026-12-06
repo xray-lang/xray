@@ -1,0 +1,5 @@
+fn overwrite(index: i64) {
+    var values: [u8; 4] = [0; 4]
+    values[index] = 31
+}
+overwrite(-1)
