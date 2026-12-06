@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
- * Concrete struct decoders use ordinary field construction after checked token readers. */
+ * Concrete nominal decoders construct through ordinary HIR after checked token readers. */
 static SourceName *source_json_record_reader(SourceContext *ctx, AstNode *node, XrXirType strings,
     XrXirType flags, XrXirType unknown) {
     SourceName *target = source_json_declaration(ctx, ctx->json_parse_module, "jsonParseRecordTokens");
@@ -50,6 +50,7 @@ typedef struct SourceJsonRecordInput {
     unsigned depth;
     XrHirBodySignature bound;
     SourceValue *rest;
+    const SourceJsonDecodeClass *class_plan;
 } SourceJsonRecordInput;
 
 static bool source_json_record_field_reader(SourceContext *ctx, AstNode *node,
@@ -254,11 +255,13 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
         if (!source_json_record_call(ctx, node, decoder->rest_materializer, materialize, 4, input->rest, NULL))
             return false;
     }
+    if (input->class_plan)
+        return source_json_decode_class_call(ctx, node, *input->class_plan, fields, info.count, value);
     return source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){type,0,fields,info.count}, value);
 }
 
 static bool source_json_parse_record(SourceContext *ctx, AstNode *node,
-    const SourceDirectArguments *call, SourceValue *value) {
+    const SourceDirectArguments *call, const SourceJsonDecodeClass *class_plan, SourceValue *value) {
     if (call->count != 2) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record reader lost its arguments");
     XrXirType strings, flags;
     if (!source_array_element_type(ctx, XR_XIR_STRING, &strings) ||
@@ -268,6 +271,7 @@ static bool source_json_parse_record(SourceContext *ctx, AstNode *node,
     SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.scanner=reader->index,.unknown=call->values[1],
         .string_reader=ctx->json_parse.string_reader,.int_reader=ctx->json_parse.integer_reader,
         .float_reader=ctx->json_parse.float_reader,.bool_reader=ctx->json_parse.bool_reader};
-    const SourceJsonRecordInput input = {.type=call->result,.token=call->values[0],.depth=128,.bound=call->signature};
+    const SourceJsonRecordInput input = {.type=call->result,.token=call->values[0],.depth=128,
+        .bound=call->signature,.class_plan=class_plan};
     return source_json_parse_record_value(ctx, node, &decoder, &input, value);
 }

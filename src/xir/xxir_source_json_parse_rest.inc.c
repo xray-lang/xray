@@ -101,10 +101,15 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
     XrXirDeclarations declarations;
     XrXirModule module = source_module_view(ctx, &declarations);
     XrXirProofContext proof = {&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
-    XrXirStatus eligible = xr_xir_compile_type_markers_prove(&ctx->compile, &proof, record, XR_XIR_CONSTRAINT_JSON_DECODABLE);
-    if (eligible != XR_XIR_OK || !xr_xir_type_is_struct(&ctx->types, record))
-        return source_fail(ctx, node, eligible == XR_XIR_OK ? XR_XIR_BAD_TYPE : eligible,
-            "JSON.parseWithRest requires a JSON.Decodable struct");
+    SourceJsonDecodeClass class_plan = {0};
+    if (xr_xir_type_is_class(&ctx->types, record)) {
+        if (!source_json_decode_class_plan(ctx, node, record, &proof, &class_plan)) return false;
+    } else {
+        XrXirStatus eligible = xr_xir_compile_type_markers_prove(&ctx->compile, &proof, record, XR_XIR_CONSTRAINT_JSON_DECODABLE);
+        if (eligible != XR_XIR_OK || !xr_xir_type_is_struct(&ctx->types, record))
+            return source_fail(ctx, node, eligible == XR_XIR_OK ? XR_XIR_BAD_TYPE : eligible,
+                "JSON.parseWithRest requires a JSON.Decodable struct");
+    }
 
     SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.indexed=true};
     uint32_t index_reader;
@@ -132,7 +137,8 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &root))
         return false;
     decoder.unknown = arguments[1];
-    const SourceJsonRecordInput input = {.type=record,.token=root,.depth=128,.rest=&fields[1]};
+    const SourceJsonRecordInput input = {.type=record,.token=root,.depth=128,.rest=&fields[1],
+        .class_plan=class_plan.constructor ? &class_plan : NULL};
     return source_json_parse_record_value(ctx, node, &decoder, &input, &fields[0]) &&
         source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){result,0,fields,2}, value);
 }

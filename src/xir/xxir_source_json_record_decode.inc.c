@@ -1,7 +1,5 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Match exact JSON arms and construct concrete records through ordinary HIR. */
-#include "xxir_source_json_class_decode.inc.c"
-
 typedef struct SourceJsonDecodeEdge {
     struct SourceJsonDecodeEdge *next;
     uint32_t branch;

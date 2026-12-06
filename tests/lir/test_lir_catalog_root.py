@@ -396,6 +396,16 @@ def run_json_public_controls(args, work):
         "decode-class-default-parameter": (b'@derive(JSON)\nclass R { x: i64; init(x: i64 = 1) { this.x = x } }\n'
                                              b'const value = JSON.decodeObject<R>({"x": 3})\n',
                                              b"JSON class constructor requires exact public fields without declaration defaults"),
+        "parse-class-private-init": (b'@derive(JSON)\nclass R { x: i64; private init(x: i64) { this.x = x } }\n'
+                                      b'const value = try! JSON.parse<R>("{\\"x\\":3}")\n',
+                                      b"JSON class decoding requires an accessible public explicit constructor"),
+        "parse-rest-class-private-init": (b'@derive(JSON)\nclass R { x: i64; private init(x: i64) { this.x = x } }\n'
+                                           b'const value = JSON.parseWithRest<R>("{\\"x\\":3}")\n',
+                                           b"JSON class decoding requires an accessible public explicit constructor"),
+        "parse-class-ordinary-generic-call": (b'import {jsonParseScalarDocument} from "std/json/scalar-document-decoding"\n'
+                                               b'@derive(JSON)\nclass R { x: i64; init(x: i64) { this.x = x } }\n'
+                                               b'const value = try! jsonParseScalarDocument<R>("{\\"x\\":3}")\n',
+                                               b"type argument does not prove the declared constraint"),
         "encode-absent-private-field": (b'struct R { private x: i64 }\n'
                                          b'const value: R? = null\n'
                                          b'print(try! JSON.stringify(value))\n',
@@ -677,7 +687,8 @@ def run_cold_json_parse_with_rest(args, work):
     namespace.mkdir()
     consumers = set()
     for name, evidence in (("public_parse_with_rest", "public-json-parse-with-rest-cold"),
-                           ("public_json_field_defaults", "public-json-field-defaults-cold")):
+                           ("public_json_field_defaults", "public-json-field-defaults-cold"),
+                           ("public_derived_class_parse_rest", "public-json-derived-class-rest-cold")):
         fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar" / f"{name}.xr"
         consumer = namespace / fixture.name
         shutil.copyfile(fixture, consumer)
@@ -705,6 +716,7 @@ def run_cold_json_record_parse(args, work):
     consumers = set()
     for name, evidence in (("public_record_parse", "public-json-record-parse-cold"),
                            ("public_nested_record_parse", "public-json-nested-record-parse-cold"),
+                           ("public_derived_class_parse", "public-json-derived-class-parse-cold"),
                            ("public_numeric_arrays", "public-json-numeric-arrays-cold"),
                            ("public_nullable_scalars_parse", "public-json-nullable-scalars-parse-cold"),
                            ("public_dynamic_generic_parse", "public-json-dynamic-generic-parse-cold")):
@@ -795,7 +807,7 @@ def run_cold_json_derived_class(args, work):
     provider.parent.mkdir()
     shutil.copyfile(fixtures / "provider.xr", provider)
     consumer = fixtures / "consumer/main.xr"
-    expected = "猫\n25\ntrue\n1\n".encode("utf-8")
+    expected = '猫\n25\ntrue\n湖\n30\n雪\n19\n{"extra": 4}\n3\n'.encode("utf-8")
     run_warm_ctfe_pair(args, case / "warm", root, provider, consumer, expected)
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
     packet, digest = produce_cold_packet(args, case, root, provider, env=env)
@@ -846,6 +858,8 @@ def run_json_warm_controls(args, work):
 def run_json_warm_record_controls(args, work):
     run_public_json_document(args, work / "public-json-record-decode", "public_record_decode")
     run_public_json_document(args, work / "public-json-derived-class-decode", "public_derived_class_decode")
+    run_public_json_document(args, work / "public-json-derived-class-parse", "public_derived_class_parse")
+    run_public_json_document(args, work / "public-json-derived-class-rest", "public_derived_class_parse_rest")
     run_public_json_document(args, work / "public-json-nullable-record", "public_nullable_record_decode")
     run_public_json_document(args, work / "public-json-inline-field", "public_inline_json_record")
     run_public_json_document(args, work / "public-json-record-defaults", "public_record_defaults_decode")
@@ -859,6 +873,8 @@ def run_json_warm_record_controls(args, work):
     run_json_public_panic(args, work / "public-json-rest-duplicate", "parse_with_rest_duplicate_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.DuplicateField")
     run_json_public_panic(args, work / "public-json-rest-range", "parse_with_rest_range_reject",
+                          b"[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange")
+    run_json_public_panic(args, work / "public-json-derived-class-rest-range", "parse_with_rest_derived_class_range_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange")
 
 

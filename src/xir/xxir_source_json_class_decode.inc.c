@@ -1,15 +1,45 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Bind direct JSON class decoding to an ordinary explicit constructor. */
-typedef struct SourceJsonDecodeClass {
+struct SourceJsonDecodeClass {
     XrXirType type;
     uint32_t constructor;
     const uint32_t *parameters;
-} SourceJsonDecodeClass;
+};
+
+static bool source_initialization_prepare(SourceContext *, uint32_t);
+
+/* A closed class has no ordinary generic Decodable witness. Its source parse
+ * expansion can share the real scalar default only when the verified body is
+ * the context-independent public UnknownFields.Reject value. */
+static bool source_json_class_parse_default(SourceContext *ctx, AstNode *node, uint32_t parser) {
+    const XrXirDefaultBinding *binding = NULL;
+    if (!source_default_binding_get(ctx, node, parser, 1, &binding)) return false;
+    if (!binding || binding->function >= ctx->function_count)
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON class parser lost its policy default");
+    uint32_t helper = binding->function;
+    if (!ctx->bodies[helper].checked_library && !source_initialization_prepare(ctx, helper)) return false;
+    const XrXirFunction *declaration = &ctx->functions[parser];
+    const XrXirFunction *function = &ctx->functions[helper];
+    if (function->parameter_count || declaration->parameter_count != 2 ||
+        function->result != declaration->parameters[1] || function->block_count != 1 ||
+        !function->blocks || function->blocks[0].first || function->blocks[0].count != 2 ||
+        function->instruction_count != 2 || !function->instructions || function->operand_count)
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON class parser requires its constant Reject default");
+    const XrXirInstruction *code = function->instructions;
+    if (code[0].op != XR_XIR_ENUM_NEW || code[0].type != function->result || code[0].immediate ||
+        code[0].args[0] || code[0].args[1] || code[1].op != XR_XIR_RETURN ||
+        code[1].type != XR_XIR_UNIT || code[1].args[0] || code[1].args[1])
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON class parser requires its constant Reject default");
+    return true;
+}
 
 static bool source_json_decode_class_plan(SourceContext *ctx, AstNode *node, XrXirType type,
     const XrXirProofContext *proof, SourceJsonDecodeClass *plan) {
     XrHirNominalShape shape = {0};
     XrHirNominalInfo info = {0};
+    XrXirStatus visibility = xr_xir_compile_type_access(&ctx->compile, proof->module, ctx->function, type);
+    if (visibility != XR_XIR_OK)
+        return source_fail(ctx, node, visibility, "JSON class decoding requires an accessible nominal type");
     if (!source_hir_nominal_shape(ctx, node, type, &shape, &info)) return false;
     const XrXirNominalDeclaration *declaration = &ctx->nominals.declarations[info.declaration];
     if (!(info.flags & XR_XIR_NOMINAL_DERIVE_JSON) || info.kind != XR_XIR_NOMINAL_CLASS ||

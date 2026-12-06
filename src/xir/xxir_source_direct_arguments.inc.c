@@ -11,6 +11,11 @@
  *   only after explicit value evidence and complete declaration proof.
  */
 #include "xxir_type_inference.h"
+typedef struct SourceJsonDecodeClass SourceJsonDecodeClass;
+static bool source_json_decode_class_plan(SourceContext *, AstNode *, XrXirType,
+    const XrXirProofContext *, SourceJsonDecodeClass *);
+static bool source_json_class_parse_default(SourceContext *, AstNode *, uint32_t);
+
 typedef struct SourceDirectRequest {
     uint32_t function;
     SourceSubstitution prefix;
@@ -20,6 +25,7 @@ typedef struct SourceDirectRequest {
     /* The place syntax of a ref receiver, NULL for a value receiver. */
     AstNode *reference_receiver;
     bool json_encoding, json_path_root, json_path_projection;
+    SourceJsonDecodeClass *json_parse_class;
     SourceJsonEditRoot *json_edit_root;
 } SourceDirectRequest;
 typedef struct SourceDirectArguments {
@@ -83,6 +89,8 @@ static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
     if (offset) values[0]=*request->receiver;
     bool ok = false;
     SourceSubstitution substitution = {types,count};
+    SourceSubstitution default_types = substitution;
+    const XrXirType scalar_default_type = XR_XIR_STRING;
     SourceCallPlan plan = {.family=SOURCE_CALL_FUNCTION,.prefix=request->prefix,.substitution=substitution,.function_parameters=function.parameters,.requirement_parameters=NULL,
         .result=function.result,.expected_result=request->expected_result,.values=values,.parameter_offset=offset,.value_offset=offset,.parameter_kinds=ctx->generics[index].parameter_kinds,.argument_contexts=NULL,
         .fixed_arguments=request->fixed_generic_values, .json_encoding=request->json_encoding,
@@ -109,16 +117,38 @@ static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
         if(!plan.values)return false;
     }
     if ((!plan.named_arguments && !source_argument_arity(ctx,node,index,supplied)) || !source_call_plan_arguments(ctx,node,&plan,&syntax,own_constraints)) return false;
-    if (!source_instantiation_prove(ctx,node,(XrXirDeclarationContext){XR_XIR_CONTEXT_FUNCTION,index,0},substitution)) goto done;
+    if (request->json_parse_class && count == 1 && xr_xir_type_is_class(&ctx->types, types[0])) {
+        /* Only the governed source expansion can discharge this bound by
+         * constructing from an authentic schema. No generic call is emitted. */
+        if (!ctx->json_parse_module || index != ctx->json_parse.caller || prefix ||
+            function.result != (XrXirType)XR_XIR_TYPE_PARAMETER_BASE ||
+            xr_xir_binder_kind(&ctx->generics[index], 0) != XR_XIR_BINDER_TYPE ||
+            constraints[0].markers != XR_XIR_CONSTRAINT_JSON_DECODABLE || constraints[0].interface_count)
+            return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON class parser declaration has no exact Decodable bound");
+        XrXirDeclarations declarations;
+        XrXirModule module = source_module_view(ctx, &declarations);
+        XrXirProofContext proof = {&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
+        if (!source_json_decode_class_plan(ctx, node, types[0], &proof, request->json_parse_class)) goto done;
+        if (source_call_default_needed(&plan, 1, supplied)) {
+            if (!source_json_class_parse_default(ctx, node, index)) goto done;
+            /* The verified Reject initializer does not use the result binder. */
+            default_types = (SourceSubstitution){&scalar_default_type,1};
+            if (!source_instantiation_prove(ctx, node, (XrXirDeclarationContext){XR_XIR_CONTEXT_FUNCTION,index,0},
+                    default_types)) goto done;
+        }
+    } else if (!source_instantiation_prove(ctx,node,(XrXirDeclarationContext){XR_XIR_CONTEXT_FUNCTION,index,0},substitution)) goto done;
     if(plan.rest_count&&!source_call_rest_pack(ctx,node,&plan,&syntax,values))goto done;
     for (uint32_t p=offset;p<function.parameter_count-(plan.rest_count?1u:0u);++p)
         if (source_call_default_needed(&plan,p,supplied) &&
-            !source_argument_default(ctx,node,index,p,&substitution,&values[p])) goto done;
+            !source_argument_default(ctx,node,index,p,&default_types,&values[p])) goto done;
     SourceCallConversions conversions={SOURCE_CALL_FUNCTION,substitution,function.parameters,NULL,
         values,function.parameter_count,0,request->fixed_generic_values};
     if (!source_call_conversions(ctx,node,&conversions)) goto done;
     XrXirType result;
     if (!source_substitute(ctx,&substitution,function.result,0,&result)) goto done;
+    /* The scanner binds text and policy, both independent of the result
+     * binder. Preserve the actual default-call specialization in HIR. */
+    plan.substitution = default_types;
     if(!source_hir_call_commit(ctx,node,&plan,values,function.parameter_count,supplied))goto done;
     *output=(SourceDirectArguments){substitution,values,function.parameter_count,result,offset,plan.signature,
         plan.display_argument_formals,plan.display_argument_count,plan.display_argument_binding_known}; ok=true;

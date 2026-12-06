@@ -7,6 +7,13 @@ fn verify() {
     print(ticket.id)
     const bad = JSON.get<model.Ticket>(root, ["bad"])
     print(bad == null)
+    const lexical = try! JSON.parse<model.Ticket>("{\"title\":\"湖\",\"id\":29}")
+    print(lexical.title)
+    print(lexical.id)
+    const parts = JSON.parseWithRest<model.Ticket>("{\"title\":\"雪\",\"id\":18,\"extra\":4}")
+    print(parts.value.title)
+    print(parts.value.id)
+    print(JSON.value(parts.rest))
     print(model.constructionCount())
 }
 verify()
