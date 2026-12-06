@@ -11,6 +11,7 @@
  *   Callee growth therefore cannot overwrite a caller's live SSA values.
  */
 #include "shared/xr_integer_conversion_core.h"
+#include "shared/xr_text_kernel.h"
 #include "xrbc_lir.h"
 #include "xrbc_internal.h"
 #include "runtime/native/xnative_execution.h"
@@ -3204,9 +3205,13 @@ XR_FUNC XrRbcStatus xr_rbc_program_prepare(const XrRbcProgram *p, const uint64_t
     size_t count, XrRbcExecution **output) {
     if (!output || *output || !p || count != p->parameter_count || (count && !arguments))
         return XR_RBC_INVALID;
-    for (size_t i = 0; i < count; ++i)
-        if (p->parameters[i] == XR_LIR_I1 && arguments[i] > 1) return XR_RBC_INVALID;
-        else if (p->parameters[i] == XR_LIR_U8 && arguments[i] > UINT8_MAX) return XR_RBC_INVALID;
+    for (size_t i = 0; i < count; ++i) {
+        XrLirType type = p->parameters[i];
+        uint64_t bits = arguments[i];
+        if ((type == XR_LIR_I1 && bits > 1) || (type == XR_LIR_U8 && bits > UINT8_MAX) ||
+            (type == XR_LIR_RUNE && (bits > UINT32_MAX || !xr_text_rune_is_scalar((uint32_t)bits))))
+            return XR_RBC_INVALID;
+    }
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     XrRbcStatus status = xr_rbc_module_admit(&p->module, p->locations);
     if (status != XR_RBC_OK) return status;

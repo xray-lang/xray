@@ -1877,6 +1877,32 @@ static void test_function_refusal_location(void) {
         diagnostic.column == 5 && diagnostic.function == f.id && diagnostic.instruction == 2);
 }
 
+static void test_rune_host_arguments(void) {
+    XrLirModule *m = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    XrLirType type = XR_LIR_RUNE;
+    XrLirFunction f = test_function(m, "rune_identity", &type, 1, type);
+    XrLirBlock b = test_block(m, f, NULL, 0);
+    OK(xr_lir_set_entry(m, f, b));
+    test_return(m, b, parameter(m, f, 0));
+    OK(xr_lir_module_finish(m, NULL));
+    XrRbcProgram *program = compile(m, f);
+
+    const uint64_t valid[] = {0, UINT64_C(0x1f600), UINT64_C(0x10ffff)};
+    for (size_t i = 0; i < sizeof(valid) / sizeof(valid[0]); ++i)
+        CHECK(run(program, &valid[i], 1) == valid[i]);
+
+    const uint64_t invalid[] = {UINT64_C(0xd800), UINT64_C(0x110000),
+        UINT64_C(0x100000041), UINT64_MAX};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        XrRbcExecution *execution = NULL;
+        CHECK(xr_rbc_program_prepare(program, &invalid[i], 1, &execution) == XR_RBC_INVALID);
+        CHECK(!execution);
+    }
+    xr_rbc_program_destroy(program);
+    xr_lir_module_destroy(m);
+}
+
 static XrRbcProgram *panic_program(XrLirOp op, bool unknown, const char *path, unsigned located) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
@@ -2738,6 +2764,7 @@ int main(void) {
     test_unused_and_invalid();
     test_owned_diagnostic_and_rejection();
     test_function_refusal_location();
+    test_rune_host_arguments();
     test_i64_to_f64_admission();
     test_f64_constants_and_refusals();
     puts("lir_bytecode: passed");
