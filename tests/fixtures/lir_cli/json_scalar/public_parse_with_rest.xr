@@ -2,6 +2,7 @@ struct Child<T> { code: T }
 struct Person { name: string; points: f64; child: Child<bool> }
 struct Contact { name: string; age: i64?; note: string?; child: Child<bool>? }
 struct Webhook { data: Map<string, JSON.Value>; prior: JSON.Object? }
+struct Envelope { content: JSON.Value; prior: JSON.Value? }
 
 fn document() -> string {
     print("text")
@@ -43,6 +44,19 @@ fn verifyObjectFields() {
     print(JSON.value(next.value.prior!))
 }
 
+fn verifyValueFields() {
+    const first = JSON.parseWithRest<Envelope>("{\"content\":null,\"prior\":null,\"remaining\":8}")
+    print(JSON.isNull(first.value.content))
+    print(first.value.prior != null)
+    print(JSON.isNull(first.value.prior!))
+    print(JSON.value(first.rest))
+    const next = JSON.parseWithRest<Envelope>("{\"content\":[{\"x\":\"雪\"},null]}")
+    print(next.value.prior == null)
+    print(next.value.content)
+    print(JSON.value(next.rest))
+}
+
 verify()
 verifyNullable()
 verifyObjectFields()
+verifyValueFields()

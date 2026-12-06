@@ -119,6 +119,7 @@ static bool source_json_parse_rest_call(SourceContext *ctx, AstNode *node, Sourc
         {"jsonParseRestFloat",{bytes,flags,XR_XIR_I64},3,XR_XIR_F64,&decoder.float_reader},
         {"jsonParseRestBool",{bytes,flags,XR_XIR_I64},3,XR_XIR_BOOL,&decoder.bool_reader},
         {"jsonParseRestObject",{bytes,flags,XR_XIR_I64},3,object,&decoder.object_reader},
+        {"jsonParseRestValue",{bytes,flags,XR_XIR_I64},3,XR_XIR_JSON_VALUE,&decoder.value_reader},
     };
     for (size_t i = 0; i < sizeof(readers) / sizeof(*readers); ++i)
         if (!source_json_rest_reader(ctx, node, &readers[i])) return false;

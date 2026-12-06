@@ -39,7 +39,7 @@ static bool source_json_record_call(SourceContext *ctx, AstNode *node, uint32_t 
 typedef struct SourceJsonRecordDecoder {
     XrXirType strings, flags;
     uint32_t scanner, rest_scanner, rest_materializer;
-    uint32_t string_reader, int_reader, float_reader, bool_reader, object_reader, null_reader;
+    uint32_t string_reader, int_reader, float_reader, bool_reader, object_reader, value_reader, null_reader;
     SourceValue unknown, bytes, index;
     bool indexed;
 } SourceJsonRecordDecoder;
@@ -54,6 +54,10 @@ typedef struct SourceJsonRecordInput {
 
 static bool source_json_record_field_reader(SourceContext *ctx, AstNode *node,
     const SourceJsonRecordDecoder *decoder, XrXirType type, uint32_t *reader) {
+    if (decoder->indexed && type == XR_XIR_JSON_VALUE) {
+        *reader = decoder->value_reader;
+        return true;
+    }
     if (decoder->indexed && xr_xir_json_object_type(&ctx->types, type)) {
         *reader = decoder->object_reader;
         return true;
@@ -93,7 +97,13 @@ static bool source_json_parse_field(SourceContext *ctx, AstNode *node, const Sou
     if (field->type == field->payload) return source_json_parse_field_value(ctx, node, decoder, field, token, depth, value);
 
     SourceValue is_null, empty, decoded, present;
-    if (decoder->indexed) {
+    if (decoder->indexed && field->payload == XR_XIR_JSON_VALUE) {
+        /* JSON null is a present payload. Only the missing index means None. */
+        SourceValue zero;
+        if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &zero) ||
+            !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_LT_INT,.type=XR_XIR_BOOL,
+                .args={token.id,zero.id}}, &is_null)) return false;
+    } else if (decoder->indexed) {
         SourceValue arguments[] = {decoder->bytes, decoder->index, token};
         if (!source_json_record_call(ctx, node, decoder->null_reader, arguments, 3, &is_null, NULL))
             return false;
