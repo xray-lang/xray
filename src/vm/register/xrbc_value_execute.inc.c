@@ -1358,6 +1358,45 @@ static XrRbcStatus rbc_value_enter(const XrRbcModule *module, XrRbcStack *stack,
         return XR_RBC_OUT_OF_MEMORY;
     return xr_rbc_values_begin(module, stack, function, source);
 }
+/* The checked callee borrows one Class and returns into the caller's
+ * status register. Its disjoint register window is reserved before its
+ * activation or borrowed formal is published. */
+static XrRbcStatus rbc_value_checked_direct_call(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *caller, XrRbcValueAccess access, size_t pc, uint32_t source) {
+    size_t parent = stack->depth - 1;
+    const XrRbcFunction *owner = &module->functions[stack->frames[parent].function];
+    const XrRbcFunction *callee = &module->functions[access.index];
+    size_t caller_base = stack->frames[parent].base;
+    RbcValueOrigin receiver = rbc_value_origin(caller, access.source);
+    XrtManagedStatus preparation = XRT_MANAGED_OOM;
+    XrRbcStatus result = XR_RBC_OK;
+    if (caller_base <= SIZE_MAX - owner->register_count) {
+        size_t base = caller_base + owner->register_count;
+        if (base <= SIZE_MAX - callee->register_count && stack->depth < SIZE_MAX &&
+            !rbc_stack_fits(base + callee->register_count, stack->depth + 1))
+            preparation = XRT_MANAGED_LIMIT;
+        else if (xr_rbc_call_reserve(module, stack, base, callee)) {
+            /* Admission excludes cell, spill, environment and aggregate
+             * storage from this callee. Failure leaves each bank unchanged. */
+            stack->frames[stack->depth++] = (XrRbcFrame){access.index, 0, base, access.window,
+                stack->cell_count, 0, stack->spill_count, 0};
+            xr_rbc_entry_clear(stack->slots + base, &stack->entries[access.index]);
+            preparation = XRT_MANAGED_OK;
+            result = rbc_values_prepare(module, stack, access.index, source, &preparation);
+            if (result == XR_RBC_OK && preparation == XRT_MANAGED_OK) {
+                stack->values->top->parameters[0] = receiver;
+                stack->frames[parent].pc = pc;
+                return XR_RBC_OK;
+            }
+            stack->frames[--stack->depth] = (XrRbcFrame){0};
+        }
+    }
+    if (result != XR_RBC_OK) return result;
+    stack->slots[caller_base + access.window].bits = xrt_native_managed_call_status(preparation, 0);
+    stack->frames[parent].pc = pc;
+    return XR_RBC_OK;
+}
+
 /* An owner call whose callee has a retired activation enters it without the
  * generic preparation: the register frame is pushed, the activation keeps its
  * layout and part addresses, and only per-call state and formals restart.
@@ -1978,7 +2017,13 @@ static XrRbcStatus rbc_value_report_managed_failure(XrRbcStack *stack, const XrR
     const XrRbcValueCode *code, XrRbcValueAccess access, uint32_t source) {
     const XrRbcRegister *fault = rbc_value_scalar_place(stack,frame,code,access.source);
     if (!fault || !fault->bits) return XR_RBC_INVALID;
-    if (access.index && fault->bits == XRT_ARRAY_I64_SHIFT_CANCELLED) xrt_native_task_raise_cancel(source);
+    if (access.index == XR_LIR_MANAGED_DIRECT) {
+        uint32_t status = (uint32_t)fault->bits;
+        if (!status || status > XRT_MANAGED_DEADLOCK) return XR_RBC_INVALID;
+        xrt_native_managed_call_failure(fault->bits, source);
+    }
+    if (access.index == XR_LIR_MANAGED_SHIFT && fault->bits == XRT_ARRAY_I64_SHIFT_CANCELLED)
+        xrt_native_task_raise_cancel(source);
     if (fault->bits > XRT_MANAGED_DUPLICATE_KEY) return XR_RBC_INVALID;
     if (access.other) {
         const XrRbcRegister *close = rbc_value_scalar_place(stack,frame,code,access.other);
@@ -3103,6 +3148,18 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             status = xrt_class_atomic_i64_fetch_add(owner, binding.plan, access.index, operand, access.first, source, &previous);
             if (status == XRT_MANAGED_OK) memcpy(&result->bits, &previous, sizeof(previous));
         }
+        break;
+    }
+    case XR_RBC_VALUE_CHECKED_DIRECT_CALL:
+        return rbc_value_checked_direct_call(module, stack, activation, access, pc, source);
+    case XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS: {
+        XrRbcRegister *output = rbc_value_register(stack, activation, access.result);
+        if (!output) return XR_RBC_INVALID;
+        XrRbcValueAccess edit = access;
+        edit.operation = XR_RBC_VALUE_CLASS_ARRAY_PUSH;
+        edit.result = 0;
+        XrtManagedStatus checked = rbc_value_inline_step(module, stack, activation, edit, source, NULL);
+        output->bits = xrt_native_managed_call_status(checked, source);
         break;
     }
     case XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH: case XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64: {

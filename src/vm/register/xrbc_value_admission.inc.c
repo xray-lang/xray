@@ -1104,9 +1104,10 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     bool aggregate = a.operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE ||
         (receiver && a.index < code->access_count && code->accesses[a.index].operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE);
     bool checked = rbc_value_checked_primitive(a.operation);
-    bool requires_frame = directory || ((receiver || checked) && !aggregate) ||
+    bool push_status = a.operation == XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS;
+    bool requires_frame = directory || push_status || ((receiver || checked) && !aggregate) ||
         (a.operation == XR_RBC_VALUE_MANAGED_FAILURE && a.other);
-    if ((directory || receiver || checked || a.operation == XR_RBC_VALUE_MANAGED_FAILURE) &&
+    if ((directory || receiver || checked || push_status || a.operation == XR_RBC_VALUE_MANAGED_FAILURE) &&
         (!xr_rbc_module_code_owner(module) || (directory && !code->directory_frame_source) ||
          (requires_frame && (!code->homes || !code->homes->owned_frame_needed)) || !function->source_ids ||
          function->source_id_count != function->code_count || !function->source_ids[pc])) return false;
@@ -1122,6 +1123,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_HOST_FILE_WRITE && a.operation!=XR_RBC_VALUE_NET_CONNECT &&
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_PUSH && a.operation!=XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES &&
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_SET && a.operation!=XR_RBC_VALUE_STRING_REPLACE &&
+        a.operation!=XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS &&
         a.operation!=XR_RBC_VALUE_CLASS_ATOMIC_I64_FETCH_ADD &&
         a.operation!=XR_RBC_VALUE_ARRAY_HOLD && a.operation!=XR_RBC_VALUE_ARRAY_UNHOLD &&
         a.operation!=XR_RBC_VALUE_ARRAY_HELD_WRITE && a.operation!=XR_RBC_VALUE_CHANNEL_SELECT &&
@@ -1509,6 +1511,46 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_channel_access_valid(module,code,function,(XrRbcValueAccess){
                 .operation=XR_RBC_VALUE_CHANNEL_NEW,.source=a.source,.result=a.result}) &&
             rbc_checked_receivers(module,function,code,pc,(uint32_t)index,a);
+    case XR_RBC_VALUE_CHECKED_DIRECT_CALL: {
+        const XrLirValueHome *receiver = rbc_class_read_receiver(module, code, a.source);
+        if (!receiver || rbc_value_kind(module, code, a.source) != XRT_VALUE_CLASS ||
+            a.result || a.first || a.count > 1 || a.index >= module->function_count ||
+            a.window >= function->register_count || rbc_register_kind(function, a.window) != XR_RBC_CALL_WINDOW ||
+            !rbc_value_scalar(code, function, a.other, XR_RBC_BITS)) return false;
+        const XrRbcFunction *target = &module->functions[a.index];
+        const XrRbcValueCode *body = xr_rbc_module_value_code(module, a.index);
+        if (!body || !body->homes || !body->homes->owned_frame_needed ||
+            body->parameter_count != 1 || !body->parameters || target->parameter_count != 1 ||
+            target->aggregate_size || target->environment_size || target->cell_count || target->spill_count ||
+            target->aggregate_parameter_count || target->aggregate_result_type || target->generator ||
+            target->callable || target->unit_result || target->result_kind != XR_RBC_BITS || body->string_binding_setup || body->directory_frame_source ||
+            target->code_count != 3 || !target->code || body->access_count != 3 || !body->accesses ||
+            !target->source_ids || target->source_id_count != target->code_count || !target->source_ids[1]) return false;
+        const XrLirValueHome *formal = rbc_class_read_receiver(module, body, body->parameters[0]);
+        if (!formal || formal->type != receiver->type) return false;
+        for (uint32_t n = 0; n < 3; ++n) {
+            XrRbcOp op = xr_rbc_word_op(target->code[n]);
+            if ((n < 2 ? op != XR_RBC_VALUE_ACCESS : (op != XR_RBC_VALUE_ACCESS && op != XR_RBC_OWNER_RETURN)) ||
+                target->code[n] >> 16 != n) return false;
+        }
+        const XrRbcValueAccess *read = &body->accesses[0], *push = &body->accesses[1], *ret = &body->accesses[2];
+        return read->operation == XR_RBC_VALUE_CLASS_FIELD && read->source == body->parameters[0] &&
+            push->operation == XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS && push->source == body->parameters[0] &&
+            push->other == read->result && ret->operation == XR_RBC_VALUE_RETURN && ret->source == push->result &&
+            rbc_checked_receivers(module, function, code, pc, (uint32_t)index, a);
+    }
+    case XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS: {
+        XrRbcValueAccess edit = a;
+        edit.operation = XR_RBC_VALUE_CLASS_ARRAY_PUSH;
+        edit.result = 0;
+        if (a.count || a.first || !rbc_class_read_receiver(module, code, a.source) ||
+            !rbc_value_scalar(code, function, a.result, XR_RBC_BITS) ||
+            !rbc_value_scalar(code, function, a.other, XR_RBC_BITS) ||
+            !rbc_value_inline_access_valid(module, code, function, edit)) return false;
+        const XrLirHomeWorkspace *workspace = &code->homes->workspaces[edit.window - 1];
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        return image->types[workspace->type - 1].kind == XRT_VALUE_ARRAY_I64;
+    }
     case XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH: case XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64: {
         bool shift = a.operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64;
         XrRbcValueAccess edit;
@@ -1574,7 +1616,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_kind(module,code,receiver) == XRT_VALUE_ARRAY_STRING;
     }
     case XR_RBC_VALUE_MANAGED_FAILURE: {
-        if (a.result || a.index > 1 || (a.index && a.other) ||
+        if (a.result || a.index > XR_LIR_MANAGED_DIRECT || (a.index && a.other) ||
             !rbc_value_scalar(code,function,a.source,XR_RBC_BITS)) return false;
         if (!a.other) return true;
         if (!code->directory_frame_source || !pc || !rbc_value_scalar(code,function,a.other,XR_RBC_BITS))

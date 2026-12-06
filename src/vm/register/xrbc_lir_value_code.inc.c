@@ -838,6 +838,16 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             XR_RBC_VALUE_CHECKED_CHANNEL_NEW;
         access.index = (uint32_t)i->bits;
         return rbc_lir_checked_primitive(c,i,access);
+    case XR_LIR_CHECKED_DIRECT_CALL:
+        *handled = true;
+        access.operation = XR_RBC_VALUE_CHECKED_DIRECT_CALL;
+        access.index = c->functions[i->callee - 1] - 1;
+        return rbc_lir_checked_primitive(c, i, access);
+    case XR_LIR_CLASS_ARRAY_PUSH_STATUS:
+        access.operation = XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS;
+        access.index = (uint32_t)i->bits;
+        if (!rbc_lir_class_array_workspace(c, &access.window)) return false;
+        break;
     case XR_LIR_CHECKED_CLASS_ARRAY_PUSH: case XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64: {
         *handled = true;
         bool shift = i->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64;

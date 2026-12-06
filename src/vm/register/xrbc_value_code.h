@@ -145,7 +145,8 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH, XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR,
     XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64,
     XR_RBC_VALUE_NET_CONNECT, XR_RBC_VALUE_NET_CONN_CODE,
-    XR_RBC_VALUE_CLASS_ATOMIC_I64_FETCH_ADD
+    XR_RBC_VALUE_CLASS_ATOMIC_I64_FETCH_ADD,
+    XR_RBC_VALUE_CHECKED_DIRECT_CALL, XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {
@@ -210,6 +211,8 @@ typedef struct XrRbcValueAccess {
     /* CHECKED_CLASS_ARRAY_PUSH uses first for the item's SSA ID and its
      * replacement workspace, in that order. SHIFT uses only the workspace.
      * window is the status register for both operations. */
+    /* CHECKED_DIRECT_CALL names its exact callee in index. PUSH_STATUS
+     * uses the ordinary Class Array push fields and an owner-free result. */
     uint32_t index, first, count, window;
 } XrRbcValueAccess;
 XR_STATIC_ASSERT(sizeof(XrRbcValueAccess)==32,"ordinary typed access rows occupy thirty-two bytes");
@@ -222,7 +225,7 @@ static inline bool rbc_value_checked_channel(XrRbcValueOperation operation) {
 static inline bool rbc_value_checked_managed(XrRbcValueOperation operation) {
     return operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY || rbc_value_checked_channel(operation) ||
         operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE || operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH ||
-        operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64;
+        operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64 || operation == XR_RBC_VALUE_CHECKED_DIRECT_CALL;
 }
 static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
     return operation == XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED || rbc_value_checked_managed(operation);

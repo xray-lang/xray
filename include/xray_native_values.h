@@ -40,6 +40,16 @@ XRAY_API XrtManagedStatus xrt_native_managed_root_checked(XrtManagedRoot **empty
 #else
 _Noreturn XRAY_API void xrt_native_managed_failure(XrtManagedStatus, uint32_t source_id);
 #endif
+/* Private synchronous call result: zero is success. A preparation failure
+ * has source zero and is attributed to the caller's actual call site. */
+static inline uint64_t xrt_native_managed_call_status(XrtManagedStatus status, uint32_t source) {
+    return status == XRT_MANAGED_OK ? 0 : ((uint64_t)source << 32) | (uint32_t)status;
+}
+#ifdef __cplusplus
+[[noreturn]] XRAY_API void xrt_native_managed_call_failure(uint64_t, uint32_t call_site);
+#else
+_Noreturn XRAY_API void xrt_native_managed_call_failure(uint64_t, uint32_t call_site);
+#endif
 /* Generated callers supply an exact type id from their own receiving image.
  * The constructor row is complete and borrowed until the call returns. A
  * field read is a synchronous borrow under the caller's live class owner. */

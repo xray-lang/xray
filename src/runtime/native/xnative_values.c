@@ -116,6 +116,13 @@ XRAY_API_NORET void xrt_native_managed_failure(XrtManagedStatus status, uint32_t
     xrt_value_failure(xrt_managed_value_status(status), source_id);
 }
 
+XRAY_API_NORET void xrt_native_managed_call_failure(uint64_t fault, uint32_t call_site) {
+    uint32_t status = (uint32_t)fault, site = (uint32_t)(fault >> 32);
+    XR_CHECK(status > XRT_MANAGED_OK && status <= XRT_MANAGED_DEADLOCK && site <= value_binding.sources,
+        "the checked call reports a valid managed status and source id");
+    xrt_native_managed_failure((XrtManagedStatus)status, site ? site : call_site);
+}
+
 static bool native_values_accepts_work(const XrtValueRoot *owner) {
     return xrt_value_root_storage_empty(owner) &&
         (!owner->managed || (!owner->managed->retired && !owner->managed->metadata.handle &&

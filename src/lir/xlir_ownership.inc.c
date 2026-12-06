@@ -450,7 +450,7 @@ static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *pl
                     XR_LIR_OWNERSHIP_RESULT_OWNER,function,b + 1,i + 1,v->result,0)) return XR_LIR_OUT_OF_MEMORY;
                 if (v->op == XR_LIR_CLASS_ARRAY_PUSH || v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES ||
                     v->op == XR_LIR_CLASS_ARRAY_SET || v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH ||
-                    v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64) {
+                    v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 || v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS) {
                     XrLirType payload;
                     const XrLirRecordField *fields;
                     uint32_t count;

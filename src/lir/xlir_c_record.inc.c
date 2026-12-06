@@ -23,6 +23,7 @@ static bool c_record_point(const XrLirInstructionView *v) {
         v->op == XR_LIR_CLASS_ARRAY_WRITE || v->op == XR_LIR_CLASS_ARRAY_PUSH ||
         v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES || v->op == XR_LIR_CLASS_ARRAY_SET ||
         v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
+        v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS ||
         v->op == XR_LIR_CLEANUP_CLASS_BOOL_CLEAR || v->op == XR_LIR_CLASS_ATOMIC_I64_FETCH_ADD ||
         v->op == XR_LIR_VALUE_RETAIN || v->op == XR_LIR_VALUE_DROP;
 }
@@ -91,7 +92,7 @@ static void c_host_file_instruction(LirC *c, const XrLirInstructionView *v, uint
 }
 static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     bool read = v->op == XR_LIR_CLASS_FIELD;
-    bool checked = v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH;
+    bool checked = v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS;
     bool push = v->op == XR_LIR_CLASS_ARRAY_PUSH || checked;
     bool repeat = v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES;
     bool set = v->op == XR_LIR_CLASS_ARRAY_SET;

@@ -340,3 +340,6 @@ XR_LIR_OP(NET_CONN_CODE, "net_conn_code", 1)
 /* Borrow the first Class formal for an i64 read-modify-write. The high
  * bits name its atomic field and the low bits name the memory order. */
 XR_LIR_OP(CLASS_ATOMIC_I64_FETCH_ADD, "class_atomic_i64_fetch_add", 2)
+/* A borrowed synchronous direct call whose private result carries managed failure. */
+XR_LIR_OP(CHECKED_DIRECT_CALL, "checked_direct_call", 1)
+XR_LIR_OP(CLASS_ARRAY_PUSH_STATUS, "class_array_push_status", 2)

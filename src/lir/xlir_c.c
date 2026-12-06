@@ -1033,6 +1033,15 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else ++c->location_count;
             }
             break;
+        case XR_LIR_CHECKED_DIRECT_CALL:
+            c_visit(c, v->callee);
+            c->runtime = true;
+            if (c_located(&v->source)) {
+                if (c->location_count == UINT32_MAX)
+                    c_error(c, XR_LIR_C_OVERFLOW, "checked direct call source map overflow");
+                else ++c->location_count;
+            }
+            break;
         case XR_LIR_CALL: case XR_LIR_INVOKE:
             c_visit(c, v->callee);
             if (c_runtime_call(c, v) && c_located(&v->source)) {
@@ -1851,6 +1860,35 @@ static void c_checked_channel(LirC *c, const XrLirInstructionView *v) {
     c_text(c, "      }\n    }\n");
 }
 
+static void c_class_array_push_status(LirC *c, const XrLirInstructionView *v) {
+    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    c_checked_managed_frame(c);
+    c_text(c, "      {\n");
+    c_class_array_field(c, v, source);
+    c_text(c, "        ");
+    c_value(c, v->result);
+    c_format(c, " = xrt_native_managed_call_status(xrl_checked_status, UINT32_C(%" PRIu32 "));\n"
+        "      } else { ", source);
+    c_value(c, v->result);
+    c_text(c, " = xrt_native_managed_call_status(xrl_checked_status, 0); }\n    }\n");
+}
+
+static void c_checked_direct_call(LirC *c, const XrLirInstructionView *v) {
+    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    const XrLirModule *module = c->request->module;
+    XrLirBlockView failure;
+    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[1].target}, &failure);
+    c_text(c, "    { uint64_t xrl_fault = ");
+    c_function_name(c, v->callee);
+    c_text(c, "(");
+    c_value(c, v->operands[0]);
+    c_text(c, ");\n      if (!xrl_fault) {\n");
+    c_edge(c, &v->edges[0], 1, source, 0);
+    c_format(c, "      } else { v%u = xrl_fault;\n", failure.parameters[0]);
+    c_edge(c, &v->edges[1], 2, source, 1);
+    c_text(c, "      }\n    }\n");
+}
+
 static void c_checked_class_array_edit(LirC *c, const XrLirInstructionView *v) {
     bool shift = v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64;
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
@@ -2196,6 +2234,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_atomic_op(v->op)) { c_atomic_instruction(c, v); return; }
     if (xr_lir_checked_channel(v->op)) { c_checked_channel(c, v); return; }
     if (v->op == XR_LIR_CHECKED_TASK_AGGREGATE) { c_checked_task_aggregate(c, v); return; }
+    if (v->op == XR_LIR_CHECKED_DIRECT_CALL) { c_checked_direct_call(c, v); return; }
+    if (v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS) { c_class_array_push_status(c, v); return; }
     if (v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64) {
         c_checked_class_array_edit(c, v); return;
     }

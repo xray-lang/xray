@@ -1016,7 +1016,8 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             continue;
         }
         if (xr_lir_checked_managed(term->op)) {
-            if ((term->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || term->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64) &&
+            if ((term->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || term->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
+                 term->op == XR_LIR_CHECKED_DIRECT_CALL) &&
                 !lir_class_bool_cleanup_chain(m, owner, from))
                 return false;
             if (!from || remaining != from ||
@@ -1040,7 +1041,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             if (!lir_cleanup_one_predecessor(g, b)) return false;
             const XrLirInstructionView *origin = lir_terminator(f, g->predecessors[g->offsets[b]]);
             if (origin->edge_count != 2 || origin->edges[1].target != b + 1 ||
-                term->bits != (origin->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64)) return false;
+                term->bits != xr_lir_managed_failure_mode(origin->op)) return false;
             if (xr_lir_checked_managed(origin->op)) {
                 if (!from || remaining || term->operand_count != 1 || term->operands[0] != block->parameters[0] ||
                     !lir_cleanup_same_source(&origin->source, &term->source)) return false;

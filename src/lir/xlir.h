@@ -388,9 +388,18 @@ static inline bool xr_lir_task_timeout(XrLirOp op) {
 static inline bool xr_lir_checked_channel(XrLirOp op) {
     return op == XR_LIR_CHECKED_CHANNEL_NEW || op == XR_LIR_CHECKED_CHANNEL_FIELD;
 }
+/* MANAGED_FAILURE interpretations, derived from its checked predecessor. */
+enum { XR_LIR_MANAGED_STATUS = 0, XR_LIR_MANAGED_SHIFT = 1, XR_LIR_MANAGED_DIRECT = 2 };
+
+static inline uint32_t xr_lir_managed_failure_mode(XrLirOp op) {
+    if (op == XR_LIR_CHECKED_DIRECT_CALL) return XR_LIR_MANAGED_DIRECT;
+    return op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ? XR_LIR_MANAGED_SHIFT : XR_LIR_MANAGED_STATUS;
+}
+
 static inline bool xr_lir_checked_managed(XrLirOp op) {
     return xr_lir_checked_channel(op) || op == XR_LIR_CHECKED_TASK_AGGREGATE ||
-        op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64;
+        op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
+        op == XR_LIR_CHECKED_DIRECT_CALL;
 }
 static inline bool xr_lir_channel_wait_guard(XrLirOp op) {
     return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_RECV_DISCARD_GUARD;

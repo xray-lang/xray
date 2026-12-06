@@ -142,6 +142,7 @@ typedef struct Lower {
     XrLirType *initializer_errors;
     uint8_t *active_modules;
     uint32_t initialization_count;
+    XrLirFunction *checked_append_targets;
     XrLirStateLayout state_layout;
     uint32_t *state_slots, **module_cells, *script_locals;
     uint8_t *state_required, *worker_modes;
@@ -2312,6 +2313,45 @@ static bool lower_cleanup_class_shift_result(const Lower *c, const XrXirFunction
     return lower_cleanup_class_receiver(c, f) && lower_class_bool_cleanup_chain(c, f, frontier);
 }
 
+typedef struct LowerManagedAppend {
+    uint32_t target;
+    const XrXirInstruction *read, *field, *append;
+} LowerManagedAppend;
+
+/* Recognize the complete synchronous callee. Its borrowed receiver is the
+ * same formal kept live by the caller's authenticated lexical cleanup. */
+static LowerManagedAppend lower_managed_append_call(const Lower *c, const XrXirFunction *caller,
+    const XrXirInstruction *op, uint32_t frontier) {
+    LowerManagedAppend none = {0};
+    if ((op->op != XR_XIR_CALL && op->op != XR_XIR_CALL_INDIRECT) ||
+        op->type != XR_XIR_UNIT || !lower_cleanup_class_receiver(c, caller) ||
+        !lower_class_bool_cleanup_chain(c, caller, frontier)) return none;
+    const LowerClassCall *method = lower_class_call(c, c->function, (uint32_t)(op - caller->instructions));
+    uint32_t target;
+    if (method) {
+        if (method->override_count || method->receiver || op->args[1]) return none;
+        target = method->callee - 1;
+    } else {
+        if (op->op != XR_XIR_CALL || op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count ||
+            op->args[1] != 1 || op->args[0] >= caller->operand_count || caller->operands[op->args[0]]) return none;
+        target = (uint32_t)op->immediate;
+    }
+    const XrXirFunction *callee = &c->source->functions[target];
+    const XrXirFunctionIdentity *identity = &c->source->declarations->functions[target];
+    if (identity->cleanup_owner || identity->capture_owner || identity->native_callable ||
+        !lower_cleanup_class_receiver(c, callee) || callee->parameter_count != 1 ||
+        callee->parameters[0] != caller->parameters[0] || callee->result != XR_XIR_UNIT ||
+        !lower_empty_error(callee->error_type) || callee->block_count != 1 ||
+        callee->blocks[0].frontier || callee->blocks[0].panic || callee->instruction_count != 5) return none;
+    const XrXirInstruction *append = &callee->instructions[3], *ret = append + 1;
+    if (append->op != XR_XIR_ARRAY_PUSH || ret->op != XR_XIR_RETURN) return none;
+    const XrXirInstruction *field = lower_place_definition(callee, append->args[0]);
+    const XrXirInstruction *read = lower_place_definition(callee, append->args[1]);
+    if (!read || read->op != XR_XIR_CLASS_GET || read->args[0] || read->type != XR_XIR_I64 ||
+        !lower_cleanup_class_array_place(c, callee, field)) return none;
+    return (LowerManagedAppend){target, read, field, append};
+}
+
 static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t block,
     const XrXirInstruction *op, bool cleanup_body, uint8_t **local_uses) {
     if (op->op == XR_XIR_TASK_CHECK_CANCELLED) return true;
@@ -2348,6 +2388,8 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
                 (xr_lir_channel_endpoint(lower_type(c,op->type)) || xr_lir_atomic_handle(lower_type(c,op->type))))) return true;
     }
     if (lexical_defer) {
+        if ((op->op == XR_XIR_CALL || op->op == XR_XIR_CALL_INDIRECT) &&
+            lower_managed_append_call(c, f, op, frontier).append) return true;
         /* The object and field place instructions describe the receiver and
          * field ordinal. Only the subsequent mutation opens the guard. */
         if (op->op == XR_XIR_OBJECT_PLACE && !op->args[0] && lower_cleanup_class_receiver(c, f)) return true;
@@ -4673,6 +4715,67 @@ static bool lower_literal_thunk(const Lower *c, uint32_t callee, uint32_t *liter
     return true;
 }
 
+static bool lower_managed_append_worker(Lower *c, LowerManagedAppend recipe, XrLirFunction *out) {
+    if (!c->checked_append_targets)
+        c->checked_append_targets = lower_alloc(c, c->source->function_count, sizeof(*c->checked_append_targets));
+    if (!c->checked_append_targets) return false;
+    XrLirFunction *cached = &c->checked_append_targets[recipe.target];
+    if (cached->id) {
+        *out = *cached;
+        return true;
+    }
+    const XrXirFunction *callee = &c->source->functions[recipe.target];
+    uint32_t caller = c->function, point = c->instruction;
+    c->function = recipe.target;
+    c->instruction = (uint32_t)(recipe.read - callee->instructions);
+    XrLirSource read_site = lower_source(c);
+    c->instruction = (uint32_t)(recipe.append - callee->instructions);
+    XrLirSource append_site = lower_source(c);
+    c->function = caller;
+    c->instruction = point;
+    char name[48];
+    int n = snprintf(name, sizeof(name), "f%u_checked_class_append", recipe.target);
+    XrLirType parameter = lower_type(c, callee->parameters[0]);
+    XrLirFunctionSpec spec = {.name=name,.name_length=(size_t)n,.parameters=&parameter,
+        .parameter_count=1,.result=XR_LIR_U64};
+    XrLirFunction function;
+    XrLirBlock body;
+    XrLirValue args[2], status;
+    if (n < 0 || (size_t)n >= sizeof(name) ||
+        !lower_build(c, xr_lir_declare_function(c->module, &spec, &function)) ||
+        !lower_build(c, xr_lir_define_function(c->module, function)) ||
+        !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &body)) ||
+        !lower_build(c, xr_lir_set_entry(c->module, function, body)) ||
+        !lower_build(c, xr_lir_function_parameter(c->module, function, 0, &args[0]))) return false;
+    XrLirInstruction read = {.op=XR_LIR_CLASS_FIELD,.type=XR_LIR_I64,.bits=(uint64_t)recipe.read->immediate,
+        .operand_count=1,.operands=args,.source=read_site};
+    XrLirInstruction append = {.op=XR_LIR_CLASS_ARRAY_PUSH_STATUS,.type=XR_LIR_U64,
+        .bits=(uint64_t)recipe.field->immediate,.operand_count=2,.operands=args,.source=append_site};
+    XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operand_count=1,.operands=&status};
+    if (!lower_build(c, xr_lir_emit_value(c->module, body, &read, &args[1])) ||
+        !lower_build(c, xr_lir_emit_value(c->module, body, &append, &status)) ||
+        !lower_build(c, xr_lir_set_terminator(c->module, body, &ret))) return false;
+    *out = *cached = function;
+    return true;
+}
+
+static bool lower_checked_append_call(LowerFunction *f, uint32_t block, LowerManagedAppend recipe) {
+    Lower *c = f->owner;
+    XrLirFunction target;
+    XrLirValue receiver;
+    if (!lower_managed_append_worker(c, recipe, &target) ||
+        !lower_build(c, xr_lir_function_parameter(c->module, f->function, 0, &receiver))) return false;
+    LowerGuardOwners owners = {.class_receiver=f->values[0].id,.class_parameter_type=lower_type(c, f->source->parameters[0])};
+    XrLirInstruction check = {.op=XR_LIR_CHECKED_DIRECT_CALL,.type=XR_LIR_UNIT,.callee=target,
+        .operands=&receiver,.operand_count=1,.source=lower_call_point(c)};
+    bool good = lower_guard_owners(f, f->blocks[block], &owners) &&
+        lower_checked_managed(f, block, 0, check, &owners);
+    xr_free(owners.types);
+    xr_free(owners.values);
+    xr_free(owners.forward);
+    return good;
+}
+
 static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
@@ -4744,6 +4847,11 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                 .operand_count=2, .callee=c->print_string, .source=lower_source(c)};
             return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &call));
         }
+    }
+    uint32_t frontier = f->source->blocks[b].frontier;
+    if (lower_lexical_defer_frontier(f->source, frontier)) {
+        LowerManagedAppend recipe = lower_managed_append_call(c, f->source, op, frontier);
+        if (recipe.append) return lower_checked_append_call(f, b, recipe);
     }
     const LowerClassCall *method = lower_class_call(c,c->function,i);
     uint32_t thunk = 0;
@@ -7208,6 +7316,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     xr_lir_module_destroy(c.module);
     xr_free(c.functions);
     xr_free(c.json_branch_encoders);
+    xr_free(c.checked_append_targets);
     if (c.consumed) {
         for (uint32_t f = 0; f < source->function_count; ++f) xr_free(c.consumed[f]);
         xr_free(c.consumed);
