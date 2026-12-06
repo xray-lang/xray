@@ -74,23 +74,16 @@ static void c_array_copy_end(LirC *c, uint32_t value, uint32_t source) {
     const XrLirValueHome *home=&c->homes->values[value];
     c_text(c, ";\n");
     c_format(c, "    if (!xrt_managed_retain(owner)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, UINT32_C(%" PRIu32 "));\n",source);
-    c_format(c, "    XrtManagedStatus status=xrt_managed_slot_replace(xrl_frame, %zu, &owner);\n",home->first_owner);
-    c_text(c, "    if (status != XRT_MANAGED_OK) { xrt_managed_drop(owner);\n"); c_array_require(c,source);
-    c_text(c, "    } }\n");
+    c_text(c, "    xrt_managed_home_store("); c_frame_owner(c, home->first_owner); c_text(c, ", owner); }\n");
 }
 /* The adopted formal already carries the caller's reference. Adoption is
  * the entry block's first event, so the home's slot is still empty and takes
- * the reference directly. A failure releases it and every formal still
- * waiting for its own adopt; string bindings deferred until then prepare
- * after the last one. */
+ * the reference directly. String bindings deferred until then prepare after
+ * the last one. */
 static void c_array_adopt_end(LirC *c, uint32_t value, uint32_t source) {
     const XrLirValueHome *home=&c->homes->values[value];
     c_text(c, ";\n");
-    c_format(c, "    XrtManagedStatus status=xrt_managed_slot_adopt(xrl_frame, %zu, &owner);\n",home->first_owner);
-    c_text(c, "    if (status != XRT_MANAGED_OK) { xrt_managed_drop(owner);");
-    c_values_unadopted(c, c->instruction, true);
-    c_text(c, "\n"); c_array_require(c,source);
-    c_text(c, "    } }\n");
+    c_text(c, "    *"); c_frame_owner(c, home->first_owner); c_text(c, " = owner; }\n");
     if (c->binding_prepare_deferred && !c_values_unadopted(c, c->instruction, false)) {
         c_format(c, "    xrt_native_string_binding_prepare(UINT32_C(%" PRIu32 "));\n", source);
         c->binding_prepare_deferred = false;
@@ -436,7 +429,7 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         c_text(c,"    { XrtManagedHeader *owner = "); c_value(c,v->operands[0]); c_array_adopt_end(c,v->result,source);
     } else if (v->op==XR_LIR_ARRAY_DROP || v->op==XR_LIR_ARRAY_CELL_DROP) {
         size_t slot=v->op==XR_LIR_ARRAY_DROP ? c->homes->values[v->operands[0]].first_owner : c->homes->bindings[v->operands[0]].first_owner;
-        c_format(c,"    { XrtManagedStatus status=xrt_managed_slot_drop(xrl_frame, %zu);\n",slot); c_array_require(c,source); c_text(c,"    }\n");
+        c_frame_owner_clear(c,"    ",slot);
     } else {
         bool read=v->op==XR_LIR_CELL_READ || v->op==XR_LIR_ARRAY_REF_READ;
         const XrLirValueHome *home=&c->homes->values[read ? v->result : v->operands[v->operand_count-1]];

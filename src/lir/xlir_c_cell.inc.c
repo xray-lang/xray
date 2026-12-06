@@ -74,7 +74,7 @@ static const XrLirHomeEvent *c_cell_operation(LirC *c, const XrLirInstructionVie
     }
     c_error(c,XR_LIR_C_INVALID_LIR,"Cell operation lost its exact producer position"); return NULL;
 }
-static void c_cell_scope_release(LirC *c, uint32_t source) {
+static void c_cell_scope_release(LirC *c) {
     if (!c->cell_events) return;
     while (c->cell_scope_cursor < c->homes->event_count) {
         const XrLirHomeEvent *event = &c->homes->events[c->cell_scope_cursor++];
@@ -86,8 +86,7 @@ static void c_cell_scope_release(LirC *c, uint32_t source) {
             if (!home || home->cell_transport != XR_LIR_CELL_TRANSPORT_OWNED || release->cell_scope != event->cell_scope) {
                 c_error(c,XR_LIR_C_INVALID_LIR,"Cell scope release lost its real owner"); return;
             }
-            c_format(c,"    if (xrl_frame) { XrtManagedStatus status = xrt_managed_slot_drop(xrl_frame, %zu);\n",home->first_owner);
-            c_array_require(c,source); c_text(c,"    }\n"); ++c->cell_scope_cursor;
+            c_text(c,"    if (xrl_frame) "); c_frame_owner_clear(c,"",home->first_owner); ++c->cell_scope_cursor;
         }
         return;
     }
@@ -117,7 +116,7 @@ static void c_cell_alias(LirC *c, const XrLirInstructionView *v, uint32_t source
 static void c_cell_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->op == XR_LIR_FUNCTION_BIND || v->op == XR_LIR_FUNCTION_SCOPE_LEAVE || v->op == XR_LIR_VALUE_RETAIN) {
         c_cell_alias(c,v,source);
-        if (v->op == XR_LIR_FUNCTION_SCOPE_LEAVE) { c_callable_scope_release(c); c_cell_scope_release(c,source); }
+        if (v->op == XR_LIR_FUNCTION_SCOPE_LEAVE) { c_callable_scope_release(c); c_cell_scope_release(c); }
         return;
     }
     if (v->op == XR_LIR_VALUE_DROP) {
@@ -125,8 +124,7 @@ static void c_cell_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         if (!home || home->cell_transport != XR_LIR_CELL_TRANSPORT_OWNED) {
             c_error(c,XR_LIR_C_INVALID_LIR,"borrowed Cell cannot be explicitly dropped"); return;
         }
-        c_format(c,"    { XrtManagedStatus status = xrt_managed_slot_drop(xrl_frame, %zu);\n",home->first_owner);
-        c_array_require(c,source); c_text(c,"    }\n"); return;
+        c_frame_owner_clear(c,"    ",home->first_owner); return;
     }
     const XrLirHomeEvent *event = c_cell_operation(c,v);
     if (!event) return;

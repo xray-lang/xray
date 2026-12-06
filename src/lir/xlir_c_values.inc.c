@@ -302,20 +302,26 @@ static bool c_values_unadopted(LirC *c, uint32_t from, bool drop) {
     }
     return waiting;
 }
+/* The owner field of one slot of this activation's Frame. Generated code
+ * reads and writes it in place: the verified plan names the slot, and only
+ * this activation's executor reaches it. */
+static void c_frame_owner(LirC *c, size_t slot) {
+    XR_CHECK(c->homes && c->homes->frame.owned_offsets && slot < c->homes->frame.slot_count,
+        "an owner slot belongs to the receiving frame");
+    c_format(c, "(XrtManagedHeader **)(void *)((unsigned char *)xrl_payload + %zu)", c->homes->frame.owned_offsets[slot]);
+}
 /* Opens a store of a producer's returned owner into one owner slot of the
  * receiving Frame; the caller emits the producer call and closes with ");". */
 static void c_frame_home_store(LirC *c, size_t slot) {
-    XR_CHECK(c->homes && c->homes->frame.owned_offsets && slot < c->homes->frame.slot_count,
-        "a returned owner lands in an owner slot of the receiving frame");
-    c_format(c, "    xrt_managed_home_store((XrtManagedHeader **)(void *)((unsigned char *)xrl_payload + %zu), ",
-        c->homes->frame.owned_offsets[slot]);
+    c_text(c, "    xrt_managed_home_store("); c_frame_owner(c, slot); c_text(c, ", ");
 }
 /* The same for a Nullable home, which takes NULL as None. */
 static void c_frame_home_replace(LirC *c, size_t slot) {
-    XR_CHECK(c->homes && c->homes->frame.owned_offsets && slot < c->homes->frame.slot_count,
-        "a returned owner lands in an owner slot of the receiving frame");
-    c_format(c, "    xrt_managed_home_replace((XrtManagedHeader **)(void *)((unsigned char *)xrl_payload + %zu), ",
-        c->homes->frame.owned_offsets[slot]);
+    c_text(c, "    xrt_managed_home_replace("); c_frame_owner(c, slot); c_text(c, ", ");
+}
+/* Retires the owner in one slot and leaves the slot empty. */
+static void c_frame_owner_clear(LirC *c, const char *indent, size_t slot) {
+    c_text(c, indent); c_text(c, "xrt_managed_home_clear("); c_frame_owner(c, slot); c_text(c, ");\n");
 }
 /* A producer of a one-owner Nullable returns its owner, or NULL for None.
  * Open precedes the emitted producer call; close stores the owner and tag. */
@@ -630,18 +636,18 @@ static void c_values_root(LirC *c) {
     c_root_unpin(c);
     c_text(c,
         "    xrt_standalone_guard_result((XrtManagedHeader **)context);\n"
+        "    static const size_t offsets[] = {0};\n"
+        "    static const XrtManagedFrameSpec spec = {.slot_count=1, .payload_size=sizeof(XrtManagedHeader *),"
+        " .payload_alignment=_Alignof(XrtManagedHeader *), .owned_offsets=offsets};\n"
         "    XrtManagedRoot *root = xrt_native_managed_root(0);\n"
-        "    XrtManagedFrame *landing = NULL;\n"
-        "    XrtManagedStatus status = xrt_managed_frame_enter(root, 1, &landing);\n"
+        "    XrtManagedFrame *landing = NULL; void *storage = NULL;\n"
+        "    XrtManagedStatus status = xrt_managed_frame_enter_payload(root, &spec, &landing, &storage);\n"
         "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n"
-        "    XrtManagedSlotLocation destination;\n"
-        "    status = xrt_managed_slot_location(landing, 0, &destination);\n"
-        "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n    ");
+        "    XrtManagedHeader **destination = storage;\n    ");
     c_function_name(c, entry);
-    c_format(c, "((XrlLanding_%" PRIu32 "){landing, 0, destination.owner}%s);\n", entry,
+    c_format(c, "((XrlLanding_%" PRIu32 "){landing, 0, destination}%s);\n", entry,
         c->state ? ", state" : "");
-    c_text(c, "    status = xrt_managed_slot_take(landing, 0, (XrtManagedHeader **)context);\n"
-        "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n"
+    c_text(c, "    *(XrtManagedHeader **)context = xrt_managed_home_take(destination);\n"
         "    status = xrt_managed_frame_leave(root, landing);\n"
         "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n}\n"
         "XrtManagedHeader *xray_lir_entry(void) {\n    XrtManagedHeader *result = NULL;\n");
@@ -851,10 +857,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c_text(c, "    xrt_managed_drop("); c_value(c, v->operands[0]); c_text(c, ");\n");
             return true;
         }
-        c_format(c, "    { XrtManagedStatus status = xrt_managed_slot_drop(xrl_frame, %zu);\n", c->homes->values[v->operands[0]].first_owner);
-        uint32_t group = c_current_group(c);
-        if (group) c_format(c, "      if (!xrt_native_scope_status(v%u, status, %u)) goto xrl_scope_abort%u; }\n",group,source,group);
-        else c_format(c, "      if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, UINT32_C(%" PRIu32 ")); }\n", source);
+        c_frame_owner_clear(c, "    ", c->homes->values[v->operands[0]].first_owner);
         return true;
     }
     if (v->op == XR_LIR_HOST_PATH_BOOL) {

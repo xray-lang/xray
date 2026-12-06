@@ -165,14 +165,15 @@ static void aliases_and_return(void) {
     OK(xrt_managed_slot_adopt(caller, 1, &alias));
     OK(xrt_managed_slot_drop(caller, 0));
     CHECK(!fixture.audit.count);
-    BAD(xrt_managed_slot_move(caller, 1, caller, 1));
     OK(xrt_managed_slot_drop(caller, 1));
     CHECK(fixture.audit.count == 1 && fixture.audit.events[0] == 1);
     OK(xrt_managed_frame_enter(root, 2, &callee));
     BAD(xrt_managed_frame_leave(root, caller));
     owned = make_value(&fixture, 2);
     OK(xrt_managed_slot_adopt(callee, 0, &owned));
-    OK(xrt_managed_slot_move(caller, 0, callee, 0));
+    XrtManagedHeader *moved = NULL;
+    OK(xrt_managed_slot_take(callee, 0, &moved));
+    OK(xrt_managed_slot_adopt(caller, 0, &moved));
     XrtManagedHeader *borrowed = NULL;
     OK(xrt_managed_slot_borrow(callee, 0, &borrowed));
     CHECK(!borrowed);
@@ -517,7 +518,9 @@ static void inline_payload_homes(void) {
     OK(publish_value(&staged, frame, 0));
     CHECK(fixture.audit.published && homes->first == &replacement->header);
     fixture.audit.watch = NULL;
-    OK(xrt_managed_slot_move(frame, 1, frame, 0));
+    XrtManagedHeader *moved = NULL;
+    OK(xrt_managed_slot_take(frame, 0, &moved));
+    OK(xrt_managed_slot_adopt(frame, 1, &moved));
     CHECK(!homes->first && homes->second == &replacement->header);
     XrtBillingStats with_frame = xrt_billing_owner_stats(fixture.billing);
     xrt_billing_owner_fail_after(fixture.billing, 0);
@@ -529,7 +532,8 @@ static void inline_payload_homes(void) {
     CHECK(homes->tag == 17 && homes->scalar == 1.25 && homes->second == &replacement->header);
     xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
     OK(xrt_managed_frame_enter_layout(root, &child_spec, &child));
-    OK(xrt_managed_slot_move(child, 0, frame, 1));
+    OK(xrt_managed_slot_take(frame, 1, &moved));
+    OK(xrt_managed_slot_adopt(child, 0, &moved));
     CHECK(!homes->second);
     OK(xrt_managed_frame_leave(root, child));
     CHECK(fixture.audit.count == 2);

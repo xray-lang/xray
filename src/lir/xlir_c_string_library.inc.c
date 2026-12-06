@@ -172,8 +172,7 @@ static void c_string_binding_copy(LirC *c, uint32_t binding_value, uint32_t stri
     if (stage) {
         c_text(c,"    { XrtManagedHeader *owner = "); c_value(c,string_value); c_text(c,";\n");
         c_format(c,"      if (!xrt_managed_retain(owner)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, UINT32_C(%" PRIu32 "));\n",source);
-        c_format(c,"      XrtManagedStatus status = xrt_managed_slot_replace(xrl_frame, %zu, &owner);\n",stage->first_owner);
-        c_text(c,"      if (status != XRT_MANAGED_OK) { xrt_managed_drop(owner);\n"); c_array_require(c,source); c_text(c,"      } }\n");
+        c_text(c,"      xrt_managed_home_store("); c_frame_owner(c,stage->first_owner); c_text(c,", owner); }\n");
     }
     c_text(c,stage ? "    { XrtManagedStatus status = xrt_place_move_replace(" :
         "    { XrtManagedStatus status = xrt_place_copy_replace(");
@@ -209,8 +208,7 @@ static void c_string_binding_instruction(LirC *c, const XrLirInstructionView *v,
     }
     if (release) {
         if (binding->kind != XR_LIR_HOME_BINDING_LOCAL) { c_error(c,XR_LIR_C_INVALID_LIR,"String release requires its real local binding"); return; }
-        c_format(c,"    { XrtManagedStatus status = xrt_managed_slot_drop(xrl_frame, %zu);\n",binding->first_owner);
-        c_array_require(c,source); c_text(c,"    }\n"); return;
+        c_frame_owner_clear(c,"    ",binding->first_owner); return;
     }
     if (!append) { c_string_binding_copy(c,binding_value,target,read,source); return; }
     const XrLirValueHome *right = c_string_home(c,target,true);

@@ -87,8 +87,7 @@ static void c_callable_scope_release(LirC *c) {
             }
             c_text(c,"    if (xrl_frame) {\n      "); c_value(c,release->source); c_text(c,".entry = NULL;\n      ");
             c_value(c,release->source); c_text(c,".environment = 0;\n");
-            c_format(c,"      XrtManagedStatus status = xrt_managed_slot_drop(xrl_frame, %zu);\n",home->first_owner);
-            c_text(c,"      if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n    }\n"); ++at;
+            c_frame_owner_clear(c,"      ",home->first_owner); c_text(c,"    }\n"); ++at;
         }
         c->callable_scope_event = at; return;
     }

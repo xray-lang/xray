@@ -13,7 +13,7 @@
  */
 #ifndef XRAY_TEST_SLOT_SUPPORT_H
 #define XRAY_TEST_SLOT_SUPPORT_H
-#include "xray_native_managed_root.h"
+#include "runtime/native/xnative_managed_root.h"
 #include <stdlib.h>
 
 static _Thread_local XrtManagedHeader *slot_out;

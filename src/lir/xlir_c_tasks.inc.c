@@ -612,9 +612,7 @@ static void c_task_worker(LirC *c, bool may_suspend) {
     if (has_state) c_text(c, count ? ", xrt_native_worker_state()" : "xrt_native_worker_state()");
     bool step = may_suspend || owned || mixed;
     if (owner_kind) {
-        c_text(c, ");\n    XrtManagedHeader *value = NULL;\n"
-            "    status = xrt_managed_slot_take(landing, 0, &value);\n"
-            "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n"
+        c_text(c, ");\n    XrtManagedHeader *value = xrt_managed_home_take(slots);\n"
             "    status = xrt_managed_frame_leave(root, landing);\n"
             "    if (status != XRT_MANAGED_OK) { xrt_managed_drop(value); xrt_native_managed_failure(status, 0); }\n");
         c_format(c, step ? "    return (XrtTaskStep){.result={.kind=%s, .managed=value}};\n}\n" :
@@ -701,9 +699,8 @@ static void c_task_save(LirC *c, uint32_t site) {
                 c_text(c, ".f1;\n");
             }
             for (uint32_t end = 0; end < owners; ++end) {
-                c_format(c, "        { XrtManagedStatus status = xrt_managed_slot_take(xrl_frame, %zu, &frame->v%" PRIu32 ".f%u);\n"
-                    "          if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, %" PRIu32 "); }\n",
-                    c->homes->values[id].first_owner + end, id, end, site);
+                c_format(c, "        frame->v%" PRIu32 ".f%u = xrt_managed_home_take(", id, end);
+                c_frame_owner(c, c->homes->values[id].first_owner + end); c_text(c, ");\n");
             }
         } else if (c_task_callable_parameter(c, id)) {
             c_task_save_callable(c, id, site);
@@ -715,9 +712,8 @@ static void c_task_save(LirC *c, uint32_t site) {
             c_value(c, id);
             c_text(c, ";\n        }\n");
         } else if (c_task_owned_leaf(c, id)) {
-            c_format(c, "        { XrtManagedStatus status = xrt_managed_slot_take(xrl_frame, %zu, &frame->v%" PRIu32 ");\n"
-                "          if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, %" PRIu32 "); }\n",
-                c->homes->values[id].first_owner, id, site);
+            c_format(c, "        frame->v%" PRIu32 " = xrt_managed_home_take(", id);
+            c_frame_owner(c, c->homes->values[id].first_owner); c_text(c, ");\n");
         } else {
             c_format(c, "        frame->v%" PRIu32 " = ", id);
             c_value(c, id);
@@ -746,10 +742,10 @@ static void c_task_restore_values(LirC *c, uint32_t site) {
                 c_format(c, ".f1 = frame->v%" PRIu32 ".f1;\n", id);
             }
             for (uint32_t end = 0; end < (owners ? owners : 1u); ++end) {
-                c_format(c, "    { XrtManagedStatus status = xrt_managed_slot_adopt(xrl_frame, %zu, &frame->v%" PRIu32,
-                    c->homes->values[id].first_owner + end, id);
+                c_text(c, "    *"); c_frame_owner(c, c->homes->values[id].first_owner + end);
+                c_format(c, " = xrt_managed_home_take(&frame->v%" PRIu32, id);
                 if (owners) c_format(c, ".f%u", end);
-                c_format(c, ");\n      if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, %" PRIu32 "); }\n", site);
+                c_text(c, ");\n");
             }
         } else {
             c_text(c, "    ");
@@ -1104,7 +1100,7 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     ++c->task_pc;
     c_format(c,"    goto xrl_scope_leave%u;\nxrl_scope_abort%u: ;\n",group,group);
     for (uint32_t id = c->task_live[group].next_drop; id; id = c->task_live[id].next_drop)
-        c_format(c,"    if (xrl_frame) (void)xrt_managed_slot_drop(xrl_frame, %zu);\n",c->homes->values[id].first_owner);
+        { c_text(c,"    if (xrl_frame) "); c_frame_owner_clear(c,"",c->homes->values[id].first_owner); }
     c_format(c,"    { void *storage = frame; XrtTaskHandle join = xrt_native_scope_poll(v%u,&storage,&dependency,%u);\n"
         "      if (join) { frame = storage; frame->group = v%u; frame->departing = true;\n",group,site,group);
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];

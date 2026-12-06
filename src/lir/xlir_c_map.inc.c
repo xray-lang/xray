@@ -263,15 +263,13 @@ static void c_collection_binding_stage_copy(LirC *c,uint32_t receiver,uint32_t i
     }
     c_text(c,"    { XrtManagedHeader *owner = "); c_value(c,input); c_text(c,";\n");
     c_format(c,"      if (!xrt_managed_retain(owner)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, UINT32_C(%" PRIu32 "));\n",source);
-    c_format(c,"      XrtManagedStatus status = xrt_managed_slot_adopt(xrl_frame, %zu, &owner);\n",stage->first_owner);
-    c_text(c,"      if (status != XRT_MANAGED_OK) { xrt_managed_drop(owner);\n"); c_array_require(c,source); c_text(c,"      }\n");
-    c_text(c,"      status = xrt_place_move_replace(");
+    c_text(c,"      *"); c_frame_owner(c,stage->first_owner); c_text(c," = owner;\n");
+    c_text(c,"      XrtManagedStatus status = xrt_place_move_replace(");
     if (c_value_type(c,receiver)==XR_LIR_STATE_REF)
         c_format(c,"(XrtPlace){.external=&xrl_array_binding%" PRIu32 ",.nulls=XRT_PLACE_NONNULL}",receiver);
     else c_value(c,receiver);
     c_format(c,", (XrtPlace){.frame=xrl_frame,.slot=%zu,.nulls=XRT_PLACE_NONNULL}, NULL);\n",stage->first_owner);
-    c_format(c,"      XrtManagedStatus cleanup = xrt_managed_slot_drop(xrl_frame, %zu);\n",stage->first_owner);
-    c_text(c,"      if (status == XRT_MANAGED_OK) status = cleanup;\n"); c_array_require(c,source); c_text(c,"    }\n");
+    c_frame_owner_clear(c,"      ",stage->first_owner); c_array_require(c,source); c_text(c,"    }\n");
 }
 /* A landing Map's Cell is the caller's landing: binding the adopted owner,
  * releasing it, reading the Cell for the return and releasing the Cell all
@@ -359,7 +357,7 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
         c_text(c, "    { XrtManagedHeader *owner = "); c_value(c, v->operands[0]); c_array_copy_end(c, v->result, source);
     } else if (v->op == XR_LIR_MAP_DROP || v->op == XR_LIR_MAP_CELL_DROP) {
         size_t slot = v->op == XR_LIR_MAP_DROP ? c->homes->values[v->operands[0]].first_owner : c->homes->bindings[v->operands[0]].first_owner;
-        c_format(c, "    { XrtManagedStatus status = xrt_managed_slot_drop(xrl_frame, %zu);\n", slot); c_array_require(c, source); c_text(c, "    }\n");
+        c_frame_owner_clear(c, "    ", slot);
     } else {
         bool read = v->op == XR_LIR_CELL_READ || v->op == XR_LIR_MAP_REF_READ;
         const XrLirValueHome *home = &c->homes->values[read ? v->result : v->operands[v->operand_count - 1]];

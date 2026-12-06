@@ -21,7 +21,7 @@ import sys
 
 FORBIDDEN_ANYWHERE = ('xrt_native_value_drop', 'xrt_native_value_copy', 'xrt_native_frame_enter_values')
 FORBIDDEN_IN_EDGES = ('busy', 'pending', 'locations', 'xrt_place_edge_transfer')
-FORBIDDEN_PER_MESSAGE = ('xrt_managed_retain', 'xrt_managed_slot_replace', 'xrt_place_copy_replace')
+FORBIDDEN_PER_MESSAGE = ('xrt_managed_retain', 'xrt_place_copy_replace')
 RECEIVE = 'xrt_native_channel_string_recv_begin'
 TEXT_BYTES = 4096
 

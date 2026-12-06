@@ -69,8 +69,7 @@ static void c_sum_publish(LirC *c, const XrLirInstructionView *v) {
                     c_value(c, v->operands[f]);
                     c_format(c, ") + %zu))\n", shape->owned_offsets[leaf]);
                 }
-                c_format(c, "      { XrtManagedHeader *moved = NULL; XrtManagedStatus status = xrt_managed_slot_take(xrl_frame, %zu, &moved);\n"
-                    "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0); }\n", operand->first_owner + leaf);
+                c_text(c, "        *"); c_frame_owner(c, operand->first_owner + leaf); c_text(c, " = NULL;\n");
             }
         } else {
             c_error(c, XR_LIR_C_INVALID_LIR, "sum payload moved an owner without its own home"); return;
@@ -142,9 +141,7 @@ static void c_sum_take(LirC *c, const XrLirInstructionView *v, size_t variant) {
     c_format(c, ".payload.variant%zu.f%" PRIu64 ";\n      ", variant, v->bits);
     c_value(c, v->operands[0]);
     c_format(c, ".payload.variant%zu.f%" PRIu64 " = NULL;\n", variant, v->bits);
-    c_format(c, "      XrtManagedStatus status = xrt_managed_slot_replace(xrl_frame, %zu, &owner);\n", home->first_owner);
-    c_text(c, "      if (status != XRT_MANAGED_OK) {\n          xrt_managed_drop(owner);\n"
-        "          xrt_native_managed_failure(status, 0);\n      }\n    }\n");
+    c_text(c, "      xrt_managed_home_store("); c_frame_owner(c, home->first_owner); c_text(c, ", owner);\n    }\n");
 }
 static void c_sum_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t subject = v->op == XR_LIR_SUM_NEW || v->op == XR_LIR_SUM_WIDEN ? v->result : v->operands[0];

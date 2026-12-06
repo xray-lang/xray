@@ -175,6 +175,16 @@ static inline void xrt_managed_home_replace(XrtManagedHeader **home, XrtManagedH
     *home = owned;
     xrt_managed_drop(old);
 }
+/* Moves the owner out of a home and leaves the home empty. */
+static inline XrtManagedHeader *xrt_managed_home_take(XrtManagedHeader **home) {
+    XrtManagedHeader *owned = *home;
+    *home = NULL;
+    return owned;
+}
+/* Retires the owner of a home and leaves the home empty. */
+static inline void xrt_managed_home_clear(XrtManagedHeader **home) {
+    xrt_managed_drop(xrt_managed_home_take(home));
+}
 #ifdef __cplusplus
 }
 #endif

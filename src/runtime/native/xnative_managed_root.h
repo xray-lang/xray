@@ -14,6 +14,41 @@
 #include "xnative_managed.h"
 #include "xray_native_managed_root.h"
 
+/* Runtime and bytecode-VM access to Frame slots by index. Generated code
+ * reads and writes the owner fields of its own Frame payload in place and
+ * calls none of these. Indices identify storage, not aliasing, borrow or
+ * coalescing permissions. A Frame never moves or grows. Distinct slots holding
+ * the same pointer require distinct real references. Adopt requires an empty
+ * target and only owned inputs may be adopted. Borrowed outputs are not
+ * additional owners. */
+XR_FUNC XrtManagedStatus xrt_managed_slot_adopt(XrtManagedFrame *, size_t,
+    XrtManagedHeader **owned);
+/* Publish an independently owned reference before dropping the old committed
+ * owner. No allocation occurs. Equal pointers still represent two real references. */
+XR_FUNC XrtManagedStatus xrt_managed_slot_replace(XrtManagedFrame *, size_t,
+    XrtManagedHeader **owned);
+/* Move one real committed reference to an empty external owner. The value may
+ * have other owners. No allocation or reference-count change occurs. */
+XR_FUNC XrtManagedStatus xrt_managed_slot_take(XrtManagedFrame *, size_t,
+    XrtManagedHeader **empty_owned);
+XR_FUNC XrtManagedStatus xrt_managed_slot_borrow(XrtManagedFrame *, size_t,
+    XrtManagedHeader **borrowed);
+XR_FUNC XrtManagedStatus xrt_managed_slot_drop(XrtManagedFrame *, size_t);
+
+/* Internal location resolution for a bounded ownership transaction. The caller
+ * borrows an active frame, acquires the returned domain before inspecting
+ * owner state, and releases it only after retirement callbacks finish.
+ * A location selects at most one bool busy or actual Cell Header domain. A
+ * Frame slot selects neither: only the Root's single executor reaches it.
+ * These addresses never grant guest borrowing or mutation permissions. */
+typedef struct XrtManagedSlotLocation {
+    XrtManagedHeader **owner;
+    bool *busy;
+    XrtManagedHeader *cell_domain;
+} XrtManagedSlotLocation;
+XR_FUNC XrtManagedStatus xrt_managed_slot_location(XrtManagedFrame *, size_t,
+    XrtManagedSlotLocation *);
+
 /* The scheduler moves an entire stopped C stack's frame chain at a raw
  * host-call boundary. The zero-initialized token stays at its registered
  * address until reattachment or discard. Its frames remain owned and all

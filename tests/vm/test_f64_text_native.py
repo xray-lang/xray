@@ -36,7 +36,7 @@ def adapter(public=False, cpp=False):
                  '_Static_assert(_Generic(&xrt_native_string_f64_create,XrtManagedHeader *(*)(uint64_t,uint32_t):1,default:0),"public text ABI");\n')
         text += 'const XrtSourceMap xrt_standalone_source_map={NULL,0};\n'
     else:
-        text += ('typedef void (*Text)(XrtManagedFrame *,uint64_t);\nextern Text f64_text_get(void);\n'
+        text += ('typedef void (*Text)(XrtManagedFrame *,XrtManagedHeader **,uint64_t);\nextern Text f64_text_get(void);\n'
                  'extern const XrtSourceMap *f64_text_source_map(void);\n')
     text += r'''
 #if defined(_M_X64) || defined(__x86_64__)
@@ -44,6 +44,11 @@ def adapter(public=False, cpp=False):
 #define CONTROL_CASES 4u
 #else
 #define CONTROL_CASES 1u
+#endif
+#ifdef __cplusplus
+#define HOME_ALIGNMENT alignof(XrtManagedHeader *)
+#else
+#define HOME_ALIGNMENT _Alignof(XrtManagedHeader *)
 #endif
 #if defined(__clang__)
 #pragma STDC FENV_ACCESS ON
@@ -65,20 +70,23 @@ static int environment_matches(int round,unsigned control){
 }
 static void invoke(void *data){
  const Witness *row=(const Witness *)data;
- XrtManagedRoot *root=xrt_native_managed_root(0);XrtManagedFrame *frame=NULL;
- if(xrt_managed_frame_enter(root,2,&frame)!=XRT_MANAGED_OK)abort();
+ static const size_t offsets[1]={0};
+ XrtManagedFrameSpec spec;memset(&spec,0,sizeof(spec));
+ spec.slot_count=1;spec.payload_size=sizeof(XrtManagedHeader *);
+ spec.payload_alignment=HOME_ALIGNMENT;spec.owned_offsets=offsets;
+ XrtManagedRoot *root=xrt_native_managed_root(0);XrtManagedFrame *frame=NULL;void *payload=NULL;
+ if(xrt_managed_frame_enter_payload(root,&spec,&frame,&payload)!=XRT_MANAGED_OK)abort();
+ XrtManagedHeader **home=(XrtManagedHeader **)payload;
 '''
     if public:
         text += (' { XrtManagedHeader *made=xrt_native_string_f64_create(row->bits,0);\n'
-                 '   if(!made || xrt_managed_slot_replace(frame,0,&made)!=XRT_MANAGED_OK)abort(); }\n')
+                 '   if(!made)abort(); xrt_managed_home_store(home,made); }\n')
     else:
-        text += ' f64_text_get()(frame,row->bits);\n'
-    text += (' XrtManagedHeader *value=NULL,*empty=NULL;\n'
-             ' if(xrt_managed_slot_borrow(frame,0,&value)!=XRT_MANAGED_OK || !value ||\n'
-             f'    !f64_text_matches(value,row->text,{0 if public else 1}))abort();\n'
-             ' if(xrt_managed_slot_drop(frame,0)!=XRT_MANAGED_OK ||\n'
-             '    xrt_managed_slot_borrow(frame,0,&empty)!=XRT_MANAGED_OK || empty ||\n'
-             '    xrt_managed_frame_leave(root,frame)!=XRT_MANAGED_OK)abort();\n}\n')
+        text += ' f64_text_get()(frame,home,row->bits);\n'
+    text += (' XrtManagedHeader *value=*home;\n'
+             f' if(!value || !f64_text_matches(value,row->text,{0 if public else 1}))abort();\n'
+             ' xrt_managed_home_clear(home);\n'
+             ' if(*home || xrt_managed_frame_leave(root,frame)!=XRT_MANAGED_OK)abort();\n}\n')
     text += r'''
 int main(void){
  const int rounds[]={FE_TONEAREST};
@@ -147,14 +155,13 @@ def main():
     expected = b'v=3.5\n-0.0\ninf -inf nan\n'
     (work / 'vectors.h').write_text(vectors(args.source_root), encoding='ascii')
     (work / 'gateway.c').write_text('#include <stdlib.h>\n#include <string.h>\n#include "whole.c"\n'
-        'typedef void (*Text)(XrtManagedFrame *,uint64_t);\n'
+        'typedef void (*Text)(XrtManagedFrame *,XrtManagedHeader **,uint64_t);\n'
         f'typedef void (*Worker)(XrlLanding_{observation["callee"]},double);\n'
         f'_Static_assert(_Generic(&xrl_f{observation["callee"]},Worker:1,default:0),"Source text ABI");\n'
-        'static void into_frame(XrtManagedFrame *frame,uint64_t bits){\n'
-        ' XrtManagedSlotLocation value={0};double input;memcpy(&input,&bits,sizeof(input));\n'
-        ' if(xrt_managed_slot_location(frame,0,&value)!=XRT_MANAGED_OK)abort();\n'
+        'static void into_frame(XrtManagedFrame *frame,XrtManagedHeader **home,uint64_t bits){\n'
+        ' double input;memcpy(&input,&bits,sizeof(input));\n'
         f' xrl_f{observation["callee"]}((XrlLanding_{observation["callee"]})'
-        '{frame,0,value.owner},input);}\n'
+        '{frame,0,home},input);}\n'
         'Text f64_text_get(void){return into_frame;}\n'
         'const XrtSourceMap *f64_text_source_map(void){return &xrt_standalone_source_map;}\n', encoding='ascii')
     (work / 'adapter.c').write_text(adapter(), encoding='ascii')

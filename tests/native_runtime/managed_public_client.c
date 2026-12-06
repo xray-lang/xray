@@ -56,11 +56,11 @@ int main(void) {
     OK(xrt_managed_prepare(ops, sizeof(Node), &pending));
     CHECK(!((Node *)pending.value)->child); ((Node *)pending.value)->generation = 2;
     OK(xrt_managed_commit(&pending, &prepared));
-    OK(xrt_managed_slot_adopt(frame, 0, &prepared));
+    audit->slab->left = prepared; prepared = NULL;
     OK(xrt_managed_prepare(ops, sizeof(Node), &pending));
     ((Node *)pending.value)->generation = 1;
     OK(xrt_managed_commit(&pending, &prepared));
-    OK(xrt_managed_slot_adopt(frame, 1, &prepared));
+    audit->slab->right = prepared; prepared = NULL;
     XrtPlace source = {frame, 0, NULL, XRT_PLACE_NONNULL};
     XrtPlace destination = {frame, 1, NULL, XRT_PLACE_NULLABLE};
     XrtPlacePublication publication = {publish, audit->slab};

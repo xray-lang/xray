@@ -14,7 +14,7 @@
 static uintptr_t frame_base;
 static size_t frame_size;
 static XrtManagedHeader *spilled;
-static unsigned allocations, frees, takes, adopts, drops;
+static unsigned allocations, frees, spills, restores, drops;
 static bool wrong_owner;
 
 static void *probe_allocate(size_t size, uint32_t source) {
@@ -34,21 +34,20 @@ static bool in_frame(XrtManagedHeader **owner) {
     uintptr_t address = (uintptr_t)owner;
     return address >= frame_base && address - frame_base < frame_size;
 }
-static XrtManagedStatus probe_take(XrtManagedFrame *frame, size_t slot, XrtManagedHeader **output) {
-    XrtManagedStatus status = xrt_managed_slot_take(frame, slot, output);
-    if (status == XRT_MANAGED_OK && in_frame(output)) {
-        wrong_owner |= !*output || (spilled && spilled != *output);
-        spilled = *output;
-        ++takes;
+/* Generated code spills a live owner from its Frame into the continuation and
+ * restores it with a home take: a take from the continuation is a restore,
+ * any other take in this program is a spill. */
+static XrtManagedHeader *probe_home_take(XrtManagedHeader **home) {
+    XrtManagedHeader *owned = xrt_managed_home_take(home);
+    if (in_frame(home)) {
+        wrong_owner |= !spilled || owned != spilled;
+        ++restores;
+    } else {
+        wrong_owner |= !owned || (spilled && spilled != owned);
+        spilled = owned;
+        ++spills;
     }
-    return status;
-}
-static XrtManagedStatus probe_adopt(XrtManagedFrame *frame, size_t slot, XrtManagedHeader **owner) {
-    bool restoring = in_frame(owner);
-    if (restoring) wrong_owner |= !spilled || *owner != spilled;
-    XrtManagedStatus status = xrt_managed_slot_adopt(frame, slot, owner);
-    if (status == XRT_MANAGED_OK && restoring) ++adopts;
-    return status;
+    return owned;
 }
 static void probe_drop(XrtManagedHeader *owner) {
     wrong_owner |= !spilled || owner != spilled;
@@ -58,8 +57,7 @@ static void probe_drop(XrtManagedHeader *owner) {
 
 #define xrt_native_task_frame_allocate probe_allocate
 #define xrt_native_task_frame_free probe_free
-#define xrt_managed_slot_take probe_take
-#define xrt_managed_slot_adopt probe_adopt
+#define xrt_managed_home_take probe_home_take
 #define xrt_managed_drop probe_drop
 #define main task_program_main
 #include "task_program.inc"
@@ -67,13 +65,13 @@ static void probe_drop(XrtManagedHeader *owner) {
 
 static void check_counters(void) {
 #ifdef XR_TASK_EXPECT_UNWIND
-    bool good = takes == 1 && adopts == 0 && drops == 1;
+    bool good = spills == 1 && restores == 0 && drops == 1;
 #else
-    bool good = takes == 2 && adopts == 2 && drops == 0;
+    bool good = spills == 2 && restores == 2 && drops == 0;
 #endif
     if (good && allocations == 1 && frees == 1 && !wrong_owner) return;
-    fprintf(stderr, "frames=%u frees=%u takes=%u adopts=%u drops=%u wrong_owner=%d\n",
-        allocations, frees, takes, adopts, drops, wrong_owner);
+    fprintf(stderr, "frames=%u frees=%u spills=%u restores=%u drops=%u wrong_owner=%d\n",
+        allocations, frees, spills, restores, drops, wrong_owner);
     _Exit(93);
 }
 

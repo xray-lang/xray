@@ -11,6 +11,7 @@
 #include "xray_native_managed_root.h"
 XRAY_API XrtManagedStatus lir_c_transfer_strings_init(XrtBillingOwner *);
 XRAY_API void lir_c_transfer_strings_drop(void);
-XRAY_API XrtManagedStatus lir_c_transfer_string_make(XrtManagedFrame *, size_t, int, XrtManagedHeader **);
+/* Returns a new owned one-byte String, or NULL when the factory refuses. */
+XRAY_API XrtManagedHeader *lir_c_transfer_string_make(int identifier);
 XRAY_API bool lir_c_transfer_string_matches(const XrtManagedHeader *, int);
 #endif // LIR_C_TRANSFER_STRINGS_H

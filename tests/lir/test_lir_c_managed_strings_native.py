@@ -259,12 +259,11 @@ def main():
         assert 'XrtModuleTypeSpec' not in emitted
         if name == 'managed-state-consumed':
             # The caller has already taken each consumed argument from its
-            # slot, so a failure before the last adopt releases every formal
-            # not yet adopted: both of them when the frame cannot be entered,
-            # the second when the first adopt fails.
+            # slot, so a frame that cannot be entered releases both formals.
+            # Adoption itself stores into an empty home and cannot fail.
             assert re.search(r'if \(status != XRT_MANAGED_OK\) \{ xrt_managed_drop\(p0\); '
                              r'xrt_managed_drop\(p1\); xrt_native_managed_failure\(', emitted)
-            assert 'if (status != XRT_MANAGED_OK) { xrt_managed_drop(owner); xrt_managed_drop(p1);' in emitted
+            assert 'xrt_managed_drop(owner); xrt_managed_drop(p1);' not in emitted
         if scalar:
             assert 'xrt_native_managed_root(' not in emitted and 'xrt_managed_frame_enter' not in emitted
         else:

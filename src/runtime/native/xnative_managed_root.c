@@ -464,7 +464,7 @@ XRAY_API XrtManagedStatus xrt_managed_frame_leave(XrtManagedRoot *root, XrtManag
     } else xrt_managed_drop(&frame->header);
     return XRT_MANAGED_OK;
 }
-XRAY_API XrtManagedStatus xrt_managed_slot_adopt(XrtManagedFrame *frame, size_t index,
+XR_FUNCDEF XrtManagedStatus xrt_managed_slot_adopt(XrtManagedFrame *frame, size_t index,
     XrtManagedHeader **owned) {
     if (!owned || !*owned) return XRT_MANAGED_ARGUMENT;
     XrtManagedSlot *slot = slot_begin(frame, index);
@@ -473,14 +473,14 @@ XRAY_API XrtManagedStatus xrt_managed_slot_adopt(XrtManagedFrame *frame, size_t 
     if (status == XRT_MANAGED_OK) { *frame_owner(frame, slot) = *owned; *owned = NULL; }
     return status;
 }
-XRAY_API XrtManagedStatus xrt_managed_slot_borrow(XrtManagedFrame *frame, size_t index,
+XR_FUNCDEF XrtManagedStatus xrt_managed_slot_borrow(XrtManagedFrame *frame, size_t index,
     XrtManagedHeader **output) {
     if (!output || *output) return XRT_MANAGED_ARGUMENT;
     if (!frame || !frame->root || index >= frame->slot_count) return XRT_MANAGED_ARGUMENT;
     *output = *frame_owner(frame, &xrt_managed_frame_slots(frame)[index]);
     return XRT_MANAGED_OK;
 }
-XRAY_API XrtManagedStatus xrt_managed_slot_replace(XrtManagedFrame *frame, size_t index,
+XR_FUNCDEF XrtManagedStatus xrt_managed_slot_replace(XrtManagedFrame *frame, size_t index,
     XrtManagedHeader **owned) {
     if (!owned || !*owned) return XRT_MANAGED_ARGUMENT;
     XrtManagedSlot *slot = slot_begin(frame, index);
@@ -491,7 +491,7 @@ XRAY_API XrtManagedStatus xrt_managed_slot_replace(XrtManagedFrame *frame, size_
     xrt_managed_drop(old);
     return XRT_MANAGED_OK;
 }
-XRAY_API XrtManagedStatus xrt_managed_slot_take(XrtManagedFrame *frame, size_t index,
+XR_FUNCDEF XrtManagedStatus xrt_managed_slot_take(XrtManagedFrame *frame, size_t index,
     XrtManagedHeader **output) {
     if (!output || *output) return XRT_MANAGED_ARGUMENT;
     XrtManagedSlot *slot = slot_begin(frame, index);
@@ -503,19 +503,7 @@ XRAY_API XrtManagedStatus xrt_managed_slot_take(XrtManagedFrame *frame, size_t i
     }
     return status;
 }
-XRAY_API XrtManagedStatus xrt_managed_slot_move(XrtManagedFrame *destination, size_t to,
-    XrtManagedFrame *source, size_t from) {
-    if (!source || !destination || !source->root || source->root != destination->root ||
-        from >= source->slot_count || to >= destination->slot_count) return XRT_MANAGED_ARGUMENT;
-    XrtManagedSlot *target = slot_begin(destination, to);
-    if (!target) return XRT_MANAGED_ARGUMENT;
-    XrtManagedSlot *input = &xrt_managed_frame_slots(source)[from];
-    XrtManagedStatus status = !slot_empty(destination, target) || !*frame_owner(source, input) ?
-        XRT_MANAGED_ARGUMENT : XRT_MANAGED_OK;
-    if (status == XRT_MANAGED_OK) { *frame_owner(destination, target) = *frame_owner(source, input); *frame_owner(source, input) = NULL; }
-    return status;
-}
-XRAY_API XrtManagedStatus xrt_managed_slot_drop(XrtManagedFrame *frame, size_t index) {
+XR_FUNCDEF XrtManagedStatus xrt_managed_slot_drop(XrtManagedFrame *frame, size_t index) {
     XrtManagedSlot *slot = slot_begin(frame, index);
     if (!slot) return XRT_MANAGED_ARGUMENT;
     XrtManagedHeader *owned = *frame_owner(frame, slot);
@@ -537,7 +525,7 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_construct(XrtManagedOps *ops, size_t byt
     construction->finish(construction->context);
     return status;
 }
-XRAY_API XrtManagedStatus xrt_managed_slot_location(XrtManagedFrame *frame, size_t index,
+XR_FUNCDEF XrtManagedStatus xrt_managed_slot_location(XrtManagedFrame *frame, size_t index,
     XrtManagedSlotLocation *output) {
     if (!output || !frame || !frame->root || index >= frame->slot_count) return XRT_MANAGED_ARGUMENT;
     XrtManagedSlot *slot = &xrt_managed_frame_slots(frame)[index];

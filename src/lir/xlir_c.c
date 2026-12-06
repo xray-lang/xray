@@ -158,6 +158,8 @@ static void c_values_root(LirC *);
 static void c_root_unpin(LirC *);
 static bool c_values_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static void c_values_ensure(LirC *, uint32_t);
+static void c_frame_owner(LirC *, size_t);
+static void c_frame_owner_clear(LirC *, const char *, size_t);
 static void c_frame_home_store(LirC *, size_t);
 static void c_frame_home_replace(LirC *, size_t);
 static void c_nullable_home_open(LirC *);
@@ -173,7 +175,7 @@ static void c_values_call_landing(LirC *, uint32_t, uint32_t);
 static void c_values_replace_begin(LirC *, uint32_t, uint32_t);
 static void c_values_replace_end(LirC *, uint32_t);
 static bool c_values_owned_type(LirC *, XrLirType);
-static void c_cell_scope_release(LirC *, uint32_t);
+static void c_cell_scope_release(LirC *);
 static void c_cell_events_prepare(LirC *);
 static void c_cell_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_collection_binding_stage_copy(LirC *, uint32_t, uint32_t, uint32_t);
@@ -376,10 +378,8 @@ static void c_consumed_arguments_begin(LirC *c, const XrLirFunctionView *callee,
             c_error(c, XR_LIR_C_INVALID_LIR, "consumed argument has no single owner home");
             return;
         }
-        c_format(c, "    XrtManagedHeader *xrl_moved%" PRIu32 " = NULL;\n", a);
-        c_format(c, "    { XrtManagedStatus status = xrt_managed_slot_take(xrl_frame, %zu, &xrl_moved%" PRIu32 ");\n"
-            "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, UINT32_C(0)); }\n",
-            home->first_owner, a);
+        c_format(c, "    XrtManagedHeader *xrl_moved%" PRIu32 " = xrt_managed_home_take(", a);
+        c_frame_owner(c, home->first_owner); c_text(c, ");\n");
     }
 }
 static void c_consumed_argument(LirC *c, const XrLirFunctionView *callee, const XrLirInstructionView *v, uint32_t a) {

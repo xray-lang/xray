@@ -9,6 +9,7 @@
 #include "lir/xlir_verify.h"
 #include "vm/register/xrbc_lir.h"
 #include "runtime/native/xnative_execution.h"
+#include "runtime/native/xnative_managed_root.h"
 #include "xray_native_values.h"
 #include <fenv.h>
 #include <stdio.h>

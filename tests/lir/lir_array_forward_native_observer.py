@@ -30,7 +30,7 @@ def array_forward_observer_source(generated):
         fragment = emitted[match.start():position]
         if re.search(r"\b(?:v|p)\d+\b|xrl_root|enter_(?:payload|locations)", fragment):
             raise ValueError("forwarding fragment depends on other values or inserts Frame setup")
-        if fragment.count("xrt_place_copy_replace(") != 1 or fragment.count("xrt_managed_slot_drop(") != 1:
+        if fragment.count("xrt_place_copy_replace(") != 1 or fragment.count("xrt_managed_home_clear(") != 1:
             raise ValueError("original COPY and original DROP must both remain")
         kinds = re.findall(r"\.nulls=(XRT_PLACE_\w+)", fragment)
         if len(kinds) != 2 or kinds[1] != "XRT_PLACE_NONNULL":
@@ -38,8 +38,8 @@ def array_forward_observer_source(generated):
         kind = "READ" if kinds[0] == "XRT_PLACE_NULLABLE" else "NEW"
         source_ids = re.findall(r"xrt_native_managed_failure\(status, UINT32_C\((\d+)\)\)", fragment)
         factories = re.findall(r"enter_locations\(xrl_root, &xrl_frame_(\d+), &xrl_frame_locations\)", emitted[:match.start()])
-        if len(source_ids) != 2 or not factories:
-            raise ValueError("fragment lost original diagnostics or actual factory locations")
+        if len(source_ids) != 1 or not factories:
+            raise ValueError("fragment lost the original COPY diagnostic or actual factory locations")
         function = factories[-1]
         owner_vector = re.search(rf"xrl_owners_{function}\[\] = \{{(.*?)\}};", emitted, re.DOTALL)
         if not owner_vector:

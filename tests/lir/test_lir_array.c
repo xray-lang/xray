@@ -982,7 +982,7 @@ static void array_c_output(const char *name, const char *path) {
         while ((cursor=strstr(cursor,pin))!=NULL) {if (!first) first=cursor;++count;cursor+=strlen(pin);}
         CHECK(count==(!strcmp(name,"set-header-duplicate")?2u:1u));
         CHECK(first && strstr(output.bytes,"(borrowed_0 ? *borrowed_0 : NULL)"));
-        CHECK(!strstr(output.bytes,"xrt_place_edge_transfer(") && !strstr(output.bytes,"xrt_managed_slot_adopt(frame,"));
+        CHECK(!strstr(output.bytes,"xrt_place_edge_transfer("));
         if (count==2) CHECK(strstr(first,"if (xrl_copy_0) xrt_managed_drop(xrl_copy_0); return XRT_MANAGED_REFCOUNT; }"));
     }
     if (!strcmp(name, "state-layout")) {
@@ -1007,7 +1007,7 @@ static void array_c_output(const char *name, const char *path) {
     if (!strncmp(name,"map-formal-",11)) {
         CHECK(!strstr(output.bytes,"xrt_native_string_binding_prepare("));
         if (strcmp(name,"map-formal-construct") && strcmp(name,"map-formal-initialize"))
-            CHECK(strstr(output.bytes,"xrt_managed_slot_adopt(") && strstr(output.bytes,"xrt_place_move_replace("));
+            CHECK(strstr(output.bytes," = owner;\n      XrtManagedStatus status = xrt_place_move_replace("));
     }
     if (!strncmp(name,"slice-boundary-",15)) {
         slice_c_reader_has_no_owners(output.bytes);

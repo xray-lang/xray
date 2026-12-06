@@ -244,8 +244,7 @@ static void c_checked_directory(LirC *c, const XrLirInstructionView *v, uint32_t
         if (v->operand_count == 2 && c->homes->bindings &&
             c->homes->bindings[v->operands[0]].kind == XR_LIR_HOME_BINDING_LOCAL) {
             size_t owner = c->homes->bindings[v->operands[0]].first_owner;
-            c_format(c, "            XrtManagedStatus status=xrt_managed_slot_drop(xrl_frame, %zu);\n", owner);
-            c_array_require(c, source);
+            c_frame_owner_clear(c, "            ", owner);
         } else if (v->operand_count == 2) {
             c_values_replace_begin(c, v->operands[0], source);
             c_text(c, "NULL");

@@ -81,8 +81,7 @@ static void c_set_instruction(LirC *c,const XrLirInstructionView *v,uint32_t sou
     } else if (v->op==XR_LIR_SET_DROP || v->op==XR_LIR_SET_CELL_DROP) {
         size_t slot=v->op==XR_LIR_SET_DROP?c->homes->values[v->operands[0]].first_owner:
             c->homes->bindings[v->operands[0]].first_owner;
-        c_format(c,"    { XrtManagedStatus status = xrt_managed_slot_drop(xrl_frame, %zu);\n",slot);
-        c_array_require(c,source);c_text(c,"    }\n");
+        c_frame_owner_clear(c,"    ",slot);
     } else {
         bool read=v->op==XR_LIR_CELL_READ || v->op==XR_LIR_SET_REF_READ;
         const XrLirValueHome *home=&c->homes->values[read?v->result:v->operands[v->operand_count-1]];

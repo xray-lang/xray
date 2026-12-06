@@ -124,40 +124,6 @@ XRAY_API XrtManagedStatus xrt_managed_frame_payload(XrtManagedFrame *, void **em
  * Leaving and draining abort partial values before dropping committed owners. */
 XRAY_API XrtManagedStatus xrt_managed_frame_leave(XrtManagedRoot *, XrtManagedFrame *);
 
-/* Indices identify storage, not aliasing, borrow or coalescing permissions. A
- * Frame never moves or grows. Distinct slots holding the same pointer require
- * distinct real references. Adopt and move require an entirely empty target;
- * move is within one Root and clears its source. Only owned inputs may be
- * adopted. Borrowed outputs are not additional owners. */
-XRAY_API XrtManagedStatus xrt_managed_slot_adopt(XrtManagedFrame *, size_t,
-    XrtManagedHeader **owned);
-/* Publish an independently owned reference before dropping the old committed
- * owner. No allocation occurs. Equal pointers still represent two real references. */
-XRAY_API XrtManagedStatus xrt_managed_slot_replace(XrtManagedFrame *, size_t,
-    XrtManagedHeader **owned);
-/* Move one real committed reference to an empty external owner. The value may
- * have other owners. No allocation or reference-count change occurs. */
-XRAY_API XrtManagedStatus xrt_managed_slot_take(XrtManagedFrame *, size_t,
-    XrtManagedHeader **empty_owned);
-XRAY_API XrtManagedStatus xrt_managed_slot_borrow(XrtManagedFrame *, size_t,
-    XrtManagedHeader **borrowed);
-XRAY_API XrtManagedStatus xrt_managed_slot_move(XrtManagedFrame *destination, size_t,
-    XrtManagedFrame *source, size_t);
-XRAY_API XrtManagedStatus xrt_managed_slot_drop(XrtManagedFrame *, size_t);
-
-/* Internal location resolution for a bounded ownership transaction. The caller
- * borrows an active frame, acquires the returned domain before inspecting
- * owner state, and releases it only after retirement callbacks finish.
- * A location selects at most one bool busy or actual Cell Header domain. A
- * Frame slot selects neither: only the Root's single executor reaches it.
- * These addresses never grant guest borrowing or mutation permissions. */
-typedef struct XrtManagedSlotLocation {
-    XrtManagedHeader **owner;
-    bool *busy;
-    XrtManagedHeader *cell_domain;
-} XrtManagedSlotLocation;
-XRAY_API XrtManagedStatus xrt_managed_slot_location(XrtManagedFrame *, size_t,
-    XrtManagedSlotLocation *);
 #ifndef __cplusplus
 typedef struct XrtManagedFrameForward {
     size_t source_slot, source_offset, destination_slot, destination_offset;
@@ -197,7 +163,7 @@ static inline bool xrt_managed_frame_try_forward(XrtManagedFrame *frame, void *p
 }
 
 /* Bounded ownership transactions on slots of the active Frame this view was
- * returned for. They are exactly xrt_managed_slot_drop, xrt_place_copy_replace,
+ * returned for. They are exactly a slot drop, xrt_place_copy_replace,
  * xrt_place_move_replace and adopt-then-replace for two NONNULL payload slots
  * of one Frame, without resolving Places: retirement callbacks never reenter
  * the Root, and a rejected transaction changes no owner. Trusted execution code proves that

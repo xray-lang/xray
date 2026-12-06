@@ -35,25 +35,24 @@ static void publish_scalars(void *context) {
     phi_left = values->right; phi_right = values->left; ++scalar_publications;
 }
 static void retired(XrtManagedHeader *node, void *context) { (void)node; (void)context; ++retirements; }
-static XrtManagedHeader *make_node(XrtManagedFrame *frame, size_t slot, XrtManagedOps *ops, int id) {
+/* A made owner lands in its home field, the way generated code publishes. */
+static XrtManagedHeader *make_node(XrtManagedHeader **home, XrtManagedOps *ops, int id) {
     XrtManagedHeader *node = NULL;
-    if (REAL_STRINGS) {
-        OK(lir_c_transfer_string_make(frame, slot, id, &node));
-        return node;
+    if (REAL_STRINGS) node = lir_c_transfer_string_make(id);
+    else {
+        XrtManagedPending pending = {0};
+        OK(xrt_managed_prepare(ops, sizeof(Node), &pending));
+        ((Node *)pending.value)->identifier = id;
+        OK(xrt_managed_commit(&pending, &node));
     }
-    XrtManagedPending pending = {0};
-    OK(xrt_managed_prepare(ops, sizeof(Node), &pending));
-    ((Node *)pending.value)->identifier = id;
-    OK(xrt_managed_commit(&pending, &node));
-    XrtManagedHeader *made = node;
-    OK(xrt_managed_slot_replace(frame, slot, &made));
-    xrt_managed_drop(made);
+    CHECK(node);
+    xrt_managed_home_store(home, node);
     return node;
 }
 static Value *at(void *payload, size_t offset) { return (void *)((unsigned char *)payload + offset); }
-static void fill(XrtManagedFrame *frame, Value *value, size_t first, XrtManagedOps *ops, int id) {
-    (void)make_node(frame, first, ops, id);
-    (void)make_node(frame, first + 1, ops, id + 1);
+static void fill(Value *value, XrtManagedOps *ops, int id) {
+    (void)make_node(&value->f0.payload, ops, id);
+    (void)make_node(&value->f2.payload, ops, id + 1);
     value->f0.tag = value->f2.tag = 1; value->f1 = id;
 }
 static void check_empty(const Value *value) {
@@ -80,8 +79,8 @@ int main(void) {
         XrtManagedFrame *callee = NULL; void *payload = NULL;
         OK(xrt_managed_frame_enter_payload(root, &xrl_frame_1, &callee, &payload));
         Value *copy0 = at(payload, COPY0_OFFSET), *copy1 = at(payload, COPY1_OFFSET);
-        fill(callee, copy0, COPY0_FIRST, ops, 1 + (int)iteration * 10);
-        fill(callee, copy1, COPY1_FIRST, ops, 3 + (int)iteration * 10);
+        fill(copy0, ops, 1 + (int)iteration * 10);
+        fill(copy1, ops, 3 + (int)iteration * 10);
         OK(xrl_edge_1_1_1(callee, payload, NULL, &pod_loop, &pod_input)); CHECK(pod_loop.f0 == pod_expected);
         Value *left = at(payload, LOOP0_OFFSET), *right = at(payload, LOOP1_OFFSET);
         int64_t left_score = left->f1, right_score = right->f1;
@@ -93,7 +92,7 @@ int main(void) {
         CHECK(left->f0.payload == left_owner && right->f0.payload == right_owner);
         if (!iteration) {
             /* An empty nullable leaf moves as an empty leaf. */
-            OK(xrt_managed_slot_drop(callee, LOOP1_FIRST + 1)); right->f2.tag = 0;
+            xrt_managed_home_clear(&right->f2.payload); right->f2.tag = 0;
             OK(xrl_edge_1_2_1(callee, payload, NULL, &pod_loop, &pod_loop)); CHECK(!left->f2.tag && !left->f2.payload);
             OK(xrl_edge_1_2_1(callee, payload, NULL, &pod_loop, &pod_loop)); CHECK(!right->f2.tag && !right->f2.payload);
         }
@@ -108,9 +107,9 @@ int main(void) {
         CHECK(!memcmp(exit0, &expected_left, sizeof(Value)) && !memcmp(exit1, &expected_right, sizeof(Value)));
         check_empty(left); check_empty(right);
         CHECK(retirements == retired_before);
-        OK(xrt_managed_slot_drop(callee, EXIT1_FIRST)); OK(xrt_managed_slot_drop(callee, EXIT1_FIRST + 1));
+        xrt_managed_home_clear(&exit1->f0.payload); xrt_managed_home_clear(&exit1->f2.payload);
         /* The caller's landing is empty before each call. */
-        if (iteration) { OK(xrt_managed_slot_drop(caller, COPY0_FIRST)); OK(xrt_managed_slot_drop(caller, COPY0_FIRST + 1)); }
+        if (iteration) { xrt_managed_home_clear(&landing_value->f0.payload); xrt_managed_home_clear(&landing_value->f2.payload); }
         *landing_value = (Value){0};
         Value result = *exit0;
         retired_before = retirements;

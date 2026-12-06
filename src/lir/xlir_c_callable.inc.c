@@ -576,6 +576,6 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
     }
     if (v->op == XR_LIR_FUNCTION_SCOPE_LEAVE) {
         c_callable_scope_release(c);
-        c_cell_scope_release(c,source);
+        c_cell_scope_release(c);
     }
 }
