@@ -10,10 +10,10 @@ on a standard library whose meaning lives almost entirely outside Xray.
 These gates answer the ownership question instead, one named gate per property
 that has to hold before the standard library is written in Xray. Six of them
 are derived from the per-symbol inventory, which reads source rather than
-policy labels. Two of them need evidence a static reader cannot produce -- what
-the backends actually accepted, and whether generated C rebuilds byte for byte
--- and report `UNRUN` when that evidence is absent, because an unobserved
-property is not a satisfied one. The ninth aggregates the other eight.
+policy labels. The execution gates check the hosted module contracts, whether
+one program can import the fixed set, and whether generated C rebuilds byte
+for byte. Missing execution evidence is `UNRUN`. The final gate aggregates
+the other results.
 
 Every gate that fails names the modules or symbols responsible, so a failure
 states the remaining work rather than only its size.
@@ -32,6 +32,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from probe_stdlib_backends import SCHEMA as PROBE_SCHEMA, identity_errors  # noqa: E402
 from stdlib_symbol_inventory import (  # noqa: E402
     LEAF_CLASSES,
     ModuleRow,
@@ -45,18 +46,8 @@ from stdlib_symbol_inventory import (  # noqa: E402
 )
 
 
-SCHEMA = 3
-
-CURRENT_PLAN_SCHEMAS = {
-    "psc_schema": 9,
-    "semantic_schema": 49,
-    "target_schema": 60,
-    "xtp_schema": 60,
-}
-
-HEX_32_RE = re.compile(r"^[0-9a-f]{32}$")
-HEX_40_RE = re.compile(r"^[0-9a-f]{40}$")
-HEX_64_RE = re.compile(r"^[0-9a-f]{64}$")
+SCHEMA = 4
+SHA256 = re.compile(r"[0-9a-f]{64}")
 
 PASS = "PASS"
 FAIL = "FAIL"
@@ -99,45 +90,6 @@ UNRUN_BANNER = (
 # have approved every misspelling instead.
 
 
-# Probe fields are one exact schema shared with the producer. Missing explicit
-# verdicts degrade to "no verdict" rather than being inferred from process data.
-TRUE_WORDS = {
-    "pass", "passed", "ok", "true", "yes", "success", "succeeded", "green",
-    "1", "complete", "reproducible", "identical", "match", "matched", "same",
-    "unified", "accepted", "supported",
-}
-FALSE_WORDS = {
-    "fail", "failed", "error", "no", "false", "red", "0", "refused", "refusal",
-    "mismatch", "mismatched", "differ", "different", "unsupported", "rejected",
-    "skipped", "missing",
-}
-
-MODULE_NAME_KEY = "module"
-MODULE_LIST_KEY = "modules"
-VM_KEY = "vm"
-AOT_KEY = "aot"
-STATUS_KEY = "ok"
-REFUSAL_KEYS = (
-    "first_refusal", "first_refusal_message", "first_refusal_reason", "refusal",
-    "refusal_message", "diagnostic", "reason", "message", "error",
-)
-REFUSAL_DETAIL_KEYS = ("code", "stage", "diagnostic")
-HASH_LIST_KEYS = (
-    "generated_c_sha256", "generated_c_sha256s", "generated_c_hashes",
-    "c_sha256", "sha256", "sha256s", "hashes", "digests",
-)
-HASH_PAIR_KEYS = (
-    ("generated_c_first_sha256", "generated_c_second_sha256"),
-    ("sha256_first", "sha256_second"),
-    ("first_sha256", "second_sha256"),
-    ("first", "second"),
-    ("a", "b"),
-)
-GENERATED_C_KEYS = ("generated_c", "generated_c_reproducibility", "codegen", "c_output")
-REPRODUCIBLE_KEYS = (
-    "generated_c_reproducible", "reproducible", "identical", "deterministic",
-    "c_reproducible", "reproducibility", "stable",
-)
 @dataclass
 class GateResult:
     """One named gate: its verdict, its size and the offenders behind it."""
@@ -155,414 +107,149 @@ class GateResult:
         return len(self.evidence)
 
 
-@dataclass(frozen=True)
-class PlanIdentity:
-    """Complete identity of one verified canonical program TargetPlan/XTP."""
-
-    psc_schema: int
-    semantic_schema: int
-    target_schema: int
-    xtp_schema: int
-    module_count: int
-    dependency_count: int
-    program_fingerprint: str
-    module_set_fingerprint: str
-    generation_closure_id: str
-    semantic_fingerprint: str
-    target_fingerprint: str
-    xtp_sha256: str
-    xtp_verified: bool
-
-    @classmethod
-    def parse(cls, value: Any) -> tuple[PlanIdentity | None, list[str]]:
-        if value is None:
-            return None, []
-        if not isinstance(value, dict):
-            return None, ["plan identity is not an object"]
-        fields = {
-            "psc_schema": value.get("psc_schema"),
-            "semantic_schema": value.get("semantic_schema"),
-            "target_schema": value.get("target_schema"),
-            "xtp_schema": value.get("xtp_schema"),
-            "module_count": value.get("module_count"),
-            "dependency_count": value.get("dependency_count"),
-            "program_fingerprint": value.get("program_fingerprint"),
-            "module_set_fingerprint": value.get("module_set_fingerprint"),
-            "generation_closure_id": value.get("generation_closure_id"),
-            "semantic_fingerprint": value.get("semantic_fingerprint"),
-            "target_fingerprint": value.get("target_fingerprint"),
-            "xtp_sha256": value.get("xtp_sha256"),
-            "xtp_verified": value.get("xtp_verified"),
-        }
-        errors: list[str] = []
-        for name in (*CURRENT_PLAN_SCHEMAS, "module_count", "dependency_count"):
-            if not isinstance(fields[name], int) or isinstance(fields[name], bool):
-                errors.append(f"{name} is not an integer")
-                fields[name] = 0
-        for name in (
-            "program_fingerprint",
-            "module_set_fingerprint",
-            "generation_closure_id",
-            "semantic_fingerprint",
-            "target_fingerprint",
-            "xtp_sha256",
-        ):
-            if not isinstance(fields[name], str):
-                errors.append(f"{name} is not a string")
-                fields[name] = ""
-        if fields["xtp_verified"] is not True:
-            errors.append("XTP identity was not independently verified")
-            fields["xtp_verified"] = False
-        identity = cls(**fields)
-        errors.extend(identity.validation_errors())
-        return identity, list(dict.fromkeys(errors))
-
-    def validation_errors(self) -> list[str]:
-        errors: list[str] = []
-        for name, expected in CURRENT_PLAN_SCHEMAS.items():
-            if getattr(self, name) != expected:
-                errors.append(f"{name}={getattr(self, name)}, expected {expected}")
-        if self.module_count < 1:
-            errors.append("module_count must be positive")
-        max_dependencies = self.module_count * (self.module_count - 1) // 2
-        if self.dependency_count < 0 or self.dependency_count > max_dependencies:
-            errors.append("dependency_count is impossible for an acyclic module graph")
-        for name in (
-            "program_fingerprint",
-            "module_set_fingerprint",
-            "semantic_fingerprint",
-            "target_fingerprint",
-            "xtp_sha256",
-        ):
-            value = getattr(self, name)
-            if not HEX_64_RE.fullmatch(value) or value == "0" * 64:
-                errors.append(f"{name} is not a nonzero 256-bit identity")
-        if (
-            not HEX_32_RE.fullmatch(self.generation_closure_id)
-            or self.generation_closure_id == "0" * 32
-        ):
-            errors.append("generation_closure_id is not a nonzero GCI")
-        return errors
-
-
 @dataclass
 class ProbeModuleEvidence:
-    """What the backend probe observed for one module."""
-
     name: str
+    check_ok: bool | None = None
     vm_ok: bool | None = None
+    native_build_ok: bool | None = None
     aot_ok: bool | None = None
+    parity: bool | None = None
     first_refusal: str = ""
     generated_c_hashes: list[str] = field(default_factory=list)
     generated_c_reproducible: bool | None = None
-    vm_plan: PlanIdentity | None = None
-    aot_plan: PlanIdentity | None = None
-    vm_plan_errors: list[str] = field(default_factory=list)
-    aot_plan_errors: list[str] = field(default_factory=list)
 
-    def reproducibility_verdict(self) -> bool | None:
-        """Report whether generated C rebuilt identically, if that is knowable.
-
-        Two or more recorded digests settle the question by themselves; an
-        explicit flag settles it when the probe reports the comparison instead
-        of the digests. Anything else leaves the question open.
-        """
-        digests = [h for h in self.generated_c_hashes if h]
-        if len(digests) >= 2:
-            return len(set(digests)) == 1
-        return self.generated_c_reproducible
-
-    def plan_verdict(self) -> tuple[bool | None, str]:
-        """Report whether both backends consumed one plan, with the reason.
-
-        A successful exit code is never a plan identity.  PASS requires two
-        complete, independently verified PSC9/Semantic49/Target60/GCI/XTP60
-        identities that are byte-for-byte equal across every canonical field.
-        """
-        if self.vm_ok is None or self.aot_ok is None:
-            return None, "probe records no vm/aot verdict"
-        if self.vm_ok and not self.aot_ok:
-            refusal = self.first_refusal or "no refusal recorded"
-            return False, f"VM accepts the module, AOT refuses: {refusal}"
-        if not self.vm_ok and not self.aot_ok:
-            refusal = self.first_refusal or "no refusal recorded"
-            return False, f"neither backend accepts the module: {refusal}"
-        if not self.vm_ok and self.aot_ok:
-            return False, "AOT accepts a module the VM refuses"
-        malformed = [
-            *(f"VM: {item}" for item in self.vm_plan_errors),
-            *(f"AOT: {item}" for item in self.aot_plan_errors),
-        ]
-        if malformed:
-            return False, "; ".join(malformed)
-        if self.vm_plan is None or self.aot_plan is None:
-            missing = []
-            if self.vm_plan is None:
-                missing.append("VM")
-            if self.aot_plan is None:
-                missing.append("AOT")
-            return None, f"{' and '.join(missing)} carry no complete verified plan identity"
-        if self.vm_plan != self.aot_plan:
-            return False, "VM and AOT canonical plan identity tuples differ"
-        return True, "VM and AOT carry the same complete verified plan identity"
+    def execution_verdict(self) -> tuple[bool | None, str]:
+        steps = {
+            "check": self.check_ok, "VM": self.vm_ok,
+            "native build": self.native_build_ok, "native run": self.aot_ok,
+        }
+        for stage, verdict in steps.items():
+            if verdict is False:
+                return False, self.first_refusal or f"{stage} failed"
+        if self.parity is False:
+            return False, "VM and native output bytes differ"
+        if self.parity is None or any(value is None for value in steps.values()):
+            return None, "missing product execution or byte comparison"
+        return True, "VM and native satisfy the contract and emit the same bytes"
 
 
 @dataclass
 class ProbeEvidence:
-    """The backend probe file, normalised, or the reason there is none."""
-
     available: bool = False
     source: str = ""
     error: str = NO_PROBE_EVIDENCE
     modules: dict[str, ProbeModuleEvidence] = field(default_factory=dict)
+    all_import: ProbeModuleEvidence | None = None
     authority: dict[str, Any] = field(default_factory=dict)
 
 
-def pick(mapping: Any, keys: tuple[str, ...]) -> Any:
-    """Return the first present, non-null value among the candidate keys."""
-    if not isinstance(mapping, dict):
+def command_ok(receipt: Any, *, semantic: bool = False) -> bool | None:
+    if not isinstance(receipt, dict) or type(receipt.get("ok")) is not bool:
         return None
-    for key in keys:
-        if key in mapping and mapping[key] is not None:
-            return mapping[key]
-    return None
+    if not receipt["ok"]:
+        return False
+    if receipt.get("returncode") != 0 or receipt.get("timed_out") is not False:
+        return False
+    if semantic:
+        verdict = receipt.get("semantic")
+        if not isinstance(verdict, dict) or type(verdict.get("ok")) is not bool:
+            return None
+        return verdict["ok"] and receipt.get("stderr_bytes") == 0
+    return True
 
 
-def as_bool(value: Any) -> bool | None:
-    """Coerce a recorded verdict to a boolean, or to "no verdict"."""
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return bool(value)
-    if isinstance(value, str):
-        word = value.strip().lower()
-        if word in TRUE_WORDS:
-            return True
-        if word in FALSE_WORDS:
-            return False
+def output_identity(receipt: Any) -> tuple[tuple[str, int], tuple[str, int]] | None:
+    if not isinstance(receipt, dict):
         return None
-    if isinstance(value, dict):
-        return as_bool(value.get(STATUS_KEY))
-    return None
+    identities = []
+    for stream in ("stdout", "stderr"):
+        digest, length = receipt.get(f"{stream}_sha256"), receipt.get(f"{stream}_bytes")
+        if not isinstance(digest, str) or not SHA256.fullmatch(digest) or type(length) is not int or length < 0:
+            return None
+        identities.append((digest, length))
+    return identities[0], identities[1]
 
 
-def as_text(value: Any) -> str:
-    if isinstance(value, str):
-        return value.strip()
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return str(value)
-    return ""
-
-
-def refusal_text(value: Any) -> str:
-    """Render a recorded refusal, whether it is a string or a structured record."""
-    if isinstance(value, dict):
-        parts = [as_text(value.get(key)) for key in REFUSAL_DETAIL_KEYS]
-        parts = [part for part in parts if part]
-        if parts:
-            return " | ".join(parts)
-        return as_text(pick(value, REFUSAL_KEYS))
-    return as_text(value)
-
-
-def backend_verdict(
-    entry: dict[str, Any], key: str, require_semantic: bool = False
-) -> tuple[bool | None, str]:
-    """Read only the producer's explicit backend verdict."""
-    value = entry.get(key)
-    if not isinstance(value, dict):
-        return None, ""
-    refusal = refusal_text(pick(value, REFUSAL_KEYS))
-    semantic = value.get("semantic")
-    if not refusal and isinstance(semantic, dict):
-        semantic_errors = semantic.get("errors")
-        if isinstance(semantic_errors, list):
-            refusal = "; ".join(item for item in semantic_errors if isinstance(item, str))
-    verdict = value.get(STATUS_KEY)
-    if not isinstance(verdict, bool):
-        return None, refusal
-    if require_semantic:
-        if not isinstance(semantic, dict) or not isinstance(semantic.get("ok"), bool):
-            return None, refusal
-        semantic_verdict = semantic["ok"]
-        if verdict != semantic_verdict:
-            return False, refusal or "backend and semantic verdicts disagree"
-        verdict = semantic_verdict
-    return verdict, refusal
-
-
-def generated_c_records(entry: dict[str, Any]) -> tuple[list[dict[str, Any]], Any]:
-    """Return the objects that may carry generated-C facts, most specific first.
-
-    A dedicated generated-C record outranks the module record, whose own digest
-    describes a single generation and therefore cannot settle reproducibility.
-    """
-    nested = pick(entry, GENERATED_C_KEYS)
-    records: list[dict[str, Any]] = []
-    if isinstance(nested, dict):
-        records.append(nested)
-    records.append(entry)
-    return records, nested
-
-
-def generated_c_hashes(entry: dict[str, Any]) -> list[str]:
-    """Collect the digests recorded for a module's generated C."""
-    records, nested = generated_c_records(entry)
-    if isinstance(nested, list):
-        return [as_text(item) for item in nested if as_text(item)]
-    for record in records:
-        for first_key, second_key in HASH_PAIR_KEYS:
-            first = as_text(record.get(first_key))
-            second = as_text(record.get(second_key))
-            if first and second:
-                return [first, second]
-        value = pick(record, HASH_LIST_KEYS)
-        if isinstance(value, list):
-            digests = [as_text(item) for item in value if as_text(item)]
-            if digests:
-                return digests
-        elif as_text(value):
-            return [as_text(value)]
-    return []
-
-
-def generated_c_reproducible(entry: dict[str, Any]) -> bool | None:
-    """Read the recorded reproducibility verdict, if the probe states one."""
-    for record in generated_c_records(entry)[0]:
-        verdict = as_bool(pick(record, REPRODUCIBLE_KEYS))
-        if verdict is not None:
-            return verdict
-    return None
-
-
-def probe_module_records(payload: Any) -> list[dict[str, Any]]:
-    """Read module records from the exact current probe schema."""
-    if not isinstance(payload, dict):
-        return []
-    records = payload.get(MODULE_LIST_KEY)
-    if not isinstance(records, list):
-        return []
-    return [
-        record
-        for record in records
-        if isinstance(record, dict) and as_text(record.get(MODULE_NAME_KEY))
-    ]
+def read_module(record: dict[str, Any], name: str) -> ProbeModuleEvidence:
+    vm, aot = record.get("vm"), record.get("aot")
+    vm_output, aot_output = output_identity(vm), output_identity(aot)
+    parity = None
+    if type(record.get("parity")) is bool and vm_output is not None and aot_output is not None:
+        parity = record["parity"] and vm_output == aot_output
+    refusal = record.get("first_refusal")
+    diagnostic = refusal.get("diagnostic") if isinstance(refusal, dict) else None
+    generated = record.get("generated_c")
+    hashes, reproducible = [], None
+    if isinstance(generated, dict):
+        hashes = [generated.get("first_sha256"), generated.get("second_sha256")]
+        if all(isinstance(item, str) and SHA256.fullmatch(item) for item in hashes):
+            if type(generated.get("identical")) is bool:
+                if command_ok(generated.get("first")) and command_ok(generated.get("second")):
+                    reproducible = generated["identical"] and hashes[0] == hashes[1]
+        else:
+            hashes = []
+    return ProbeModuleEvidence(
+        name=name, check_ok=command_ok(record.get("check")), vm_ok=command_ok(vm, semantic=True),
+        native_build_ok=command_ok(record.get("native_build")), aot_ok=command_ok(aot, semantic=True),
+        parity=parity, first_refusal=diagnostic if isinstance(diagnostic, str) else "",
+        generated_c_hashes=hashes, generated_c_reproducible=reproducible,
+    )
 
 
 def current_source_commit(root: Path) -> str:
     completed = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=str(root),
-        capture_output=True,
-        text=True,
-        check=False,
+        ["git", "rev-parse", "HEAD"], cwd=str(root), capture_output=True, text=True, check=False
     )
     return completed.stdout.strip() if completed.returncode == 0 else ""
 
 
 def probe_authority_errors(payload: dict[str, Any], expected_commit: str) -> list[str]:
-    """Reject stale schemas, mismatched binaries and non-current source evidence."""
-    errors: list[str] = []
-    if payload.get("schema") != SCHEMA:
-        errors.append(f"probe schema {payload.get('schema')!r} is not current schema {SCHEMA}")
+    if payload.get("schema") != PROBE_SCHEMA:
+        return [f"probe schema {payload.get('schema')!r} is not current schema {PROBE_SCHEMA}"]
     authority = payload.get("authority")
     if not isinstance(authority, dict):
-        return [*errors, "probe carries no authority record"]
-    schemas = authority.get("schemas")
-    if schemas != CURRENT_PLAN_SCHEMAS:
-        errors.append(
-            f"probe schemas {schemas!r} do not equal current "
-            "PSC9/Semantic49/Target60/XTP60"
-        )
-    if authority.get("schema_errors") not in ([], None):
-        errors.append("probe reports source schema errors")
-    source = authority.get("source")
-    compiler = authority.get("compiler")
+        return ["probe carries no authority record"]
+    source, compiler = authority.get("source"), authority.get("compiler")
     if not isinstance(source, dict) or not isinstance(compiler, dict):
-        return [*errors, "probe carries no exact source/compiler identity"]
-    source_commit = source.get("commit")
-    source_tree = source.get("tree")
-    compiler_commit = compiler.get("commit")
-    if not isinstance(source_commit, str) or not HEX_40_RE.fullmatch(source_commit):
-        errors.append("probe source commit is not a full Git identity")
-    if not isinstance(source_tree, str) or not HEX_40_RE.fullmatch(source_tree):
-        errors.append("probe source tree is not a full Git tree identity")
-    if source_commit != compiler_commit:
-        errors.append("probe source and compiler commits differ")
-    if expected_commit and source_commit != expected_commit:
-        errors.append(
-            f"probe source commit {source_commit!r} != current source commit {expected_commit}"
-        )
-    if source.get("dirty") is not False or compiler.get("dirty") is not False:
-        errors.append("probe source or compiler identity is dirty")
-    features = compiler.get("features")
-    if not isinstance(features, list) or not {"vm", "aot"}.issubset(set(features)):
-        errors.append("probe compiler does not identify both vm and aot")
+        return ["probe carries no exact source/compiler identity"]
+    errors = identity_errors(source, compiler)
+    if expected_commit and source.get("commit") != expected_commit:
+        errors.append("probe source commit differs from the current source commit")
+    baseline = payload.get("baseline")
+    if not isinstance(baseline, dict) or read_module(baseline, "baseline").execution_verdict()[0] is not True:
+        errors.append("probe has no passing import-free control")
     return errors
 
 
 def load_probe_evidence(path_text: str, expected_commit: str = "") -> ProbeEvidence:
-    """Read only the current strict probe schema; old evidence is UNRUN."""
     if not path_text:
         return ProbeEvidence(error=NO_PROBE_EVIDENCE)
     path = Path(path_text)
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except OSError as error:
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
         return ProbeEvidence(source=str(path), error=f"cannot read probe evidence {path}: {error}")
-    except (UnicodeError, json.JSONDecodeError) as error:
-        return ProbeEvidence(source=str(path), error=f"probe evidence {path} is not readable JSON: {error}")
-
     if not isinstance(payload, dict):
         return ProbeEvidence(source=str(path), error=f"probe evidence {path} is not an object")
-    authority_errors = probe_authority_errors(payload, expected_commit)
-    if authority_errors:
-        return ProbeEvidence(
-            source=str(path),
-            error=f"probe evidence {path} has invalid authority: {'; '.join(authority_errors)}",
-        )
+    errors = probe_authority_errors(payload, expected_commit)
+    if errors:
+        return ProbeEvidence(source=str(path), error=f"probe evidence {path}: {'; '.join(errors)}")
     records = payload.get("modules")
     if not isinstance(records, list) or not records:
-        return ProbeEvidence(
-            source=str(path),
-            error=f"probe evidence {path} carries no current module records",
-        )
-
+        return ProbeEvidence(source=str(path), error=f"probe evidence {path} carries no module records")
     modules: dict[str, ProbeModuleEvidence] = {}
     for record in records:
-        if not isinstance(record, dict):
+        name = record.get("module") if isinstance(record, dict) else None
+        if not isinstance(name, str) or not name or name in modules:
             return ProbeEvidence(
-                source=str(path), error=f"probe evidence {path} has a non-object module record"
+                source=str(path), error=f"probe evidence {path} has a missing or duplicate module name {name!r}"
             )
-        name = as_text(record.get("module"))
-        if not name or name in modules:
-            return ProbeEvidence(
-                source=str(path),
-                error=f"probe evidence {path} has a missing or duplicate module name {name!r}",
-            )
-        vm_ok, vm_refusal = backend_verdict(record, VM_KEY, require_semantic=True)
-        aot_ok, aot_refusal = backend_verdict(record, AOT_KEY)
-        refusal = refusal_text(pick(record, REFUSAL_KEYS)) or aot_refusal or vm_refusal
-        vm_plan, vm_plan_errors = PlanIdentity.parse(record.get("vm_plan"))
-        aot_plan, aot_plan_errors = PlanIdentity.parse(record.get("aot_plan"))
-        modules[name] = ProbeModuleEvidence(
-            name=name,
-            vm_ok=vm_ok,
-            aot_ok=aot_ok,
-            first_refusal=refusal,
-            generated_c_hashes=generated_c_hashes(record),
-            generated_c_reproducible=generated_c_reproducible(record),
-            vm_plan=vm_plan,
-            aot_plan=aot_plan,
-            vm_plan_errors=vm_plan_errors,
-            aot_plan_errors=aot_plan_errors,
-        )
-    return ProbeEvidence(
-        available=True,
-        source=str(path),
-        modules=modules,
-        authority=dict(payload.get("authority") or {}),
-    )
+        modules[name] = read_module(record, name)
+    combined = payload.get("all_import")
+    all_import = read_module(combined, "all-import") if isinstance(combined, dict) else None
+    return ProbeEvidence(available=True, source=str(path), modules=modules, all_import=all_import,
+                         authority=payload["authority"])
 
 
 def counted_gate(
@@ -901,7 +588,7 @@ def gate_generated_c_reproducibility(
     uncovered: list[str] = []
     for module_name in production:
         record = probe.modules.get(module_name)
-        verdict = record.reproducibility_verdict() if record else None
+        verdict = record.generated_c_reproducible if record else None
         if verdict is None:
             uncovered.append(module_name)
         elif not verdict:
@@ -945,25 +632,11 @@ def gate_generated_c_reproducibility(
     )
 
 
-def gate_unified_target_plan_coverage(
-    modules: list[ModuleRow], probe: ProbeEvidence
-) -> GateResult:
-    """The VM and AOT have to consume one verified program plan per module.
-
-    Two backends that accept different programs mean the standard library has
-    two meanings, and the one an Xray body is proven against is whichever
-    backend ran. A VM that accepts a module its AOT lowering refuses is that
-    split observed directly. A static reader cannot observe it, so absent probe
-    evidence the gate is unrun.
-    """
-    name = "stdlib_unified_target_plan_coverage"
+def gate_host_backend_parity(modules: list[ModuleRow], probe: ProbeEvidence) -> GateResult:
+    """Require both real product executions and an exact stdout/stderr comparison."""
+    name = "stdlib_host_backend_parity"
     if not probe.available:
-        return GateResult(
-            name=name,
-            status=UNRUN,
-            message=probe.error,
-            notes=[UNRUN_WARNING],
-        )
+        return GateResult(name=name, status=UNRUN, message=probe.error, notes=[UNRUN_WARNING])
 
     production = [m.name for m in modules if m.audience == "production"]
     divergent: list[str] = []
@@ -973,7 +646,7 @@ def gate_unified_target_plan_coverage(
         if record is None:
             uncovered.append(module_name)
             continue
-        verdict, reason = record.plan_verdict()
+        verdict, reason = record.execution_verdict()
         if verdict is None:
             uncovered.append(module_name)
         elif not verdict:
@@ -981,42 +654,35 @@ def gate_unified_target_plan_coverage(
 
     if divergent:
         result = counted_gate(
-            name,
-            "modules where the VM and AOT do not consume one verified plan",
-            divergent,
-            singular="module where the VM and AOT do not consume one verified plan",
+            name, "modules that fail the VM and native product contract", divergent,
+            singular="module that fails the VM and native product contract",
         )
         if uncovered:
-            result.notes.append(
-                f"{len(uncovered)} production "
-                f"{'module carries' if len(uncovered) == 1 else 'modules carry'} no "
-                f"complete verified VM/AOT plan identity: {', '.join(uncovered)}"
-            )
+            result.notes.append(f"missing execution evidence for {', '.join(uncovered)}")
         return result
-
     if uncovered:
         return GateResult(
-            name=name,
-            status=UNRUN,
-            message=(
-                f"probe evidence covers {len(production) - len(uncovered)} of {len(production)} "
-                f"production modules; the rest carry no complete verified "
-                f"PSC9/Semantic49/Target60/GCI/XTP60 identity"
-            ),
-            observed=len(uncovered),
-            evidence=[
-                f"{module_name}: no complete verified VM/AOT plan identity"
-                for module_name in uncovered
-            ],
-            notes=[UNRUN_WARNING, f"probe evidence: {probe.source}"],
+            name=name, status=UNRUN,
+            message=f"{len(uncovered)} production modules lack completed product comparisons",
+            observed=len(uncovered), evidence=uncovered, notes=[UNRUN_WARNING, f"probe evidence: {probe.source}"],
         )
-
     return GateResult(
-        name=name,
-        status=PASS,
-        message=f"VM and AOT consume one verified plan for all {len(production)} production modules",
+        name=name, status=PASS,
+        message=f"VM and native satisfy the contract and emit identical bytes for all {len(production)} production modules",
         notes=[f"probe evidence: {probe.source}"],
     )
+
+
+def gate_all_stdlib_imports(probe: ProbeEvidence) -> GateResult:
+    name = "stdlib_all_imports_one_program"
+    if not probe.available:
+        return GateResult(name=name, status=UNRUN, message=probe.error, notes=[UNRUN_WARNING])
+    if probe.all_import is None:
+        return GateResult(name=name, status=UNRUN, message="missing combined import observation",
+                          notes=[UNRUN_WARNING])
+    verdict, reason = probe.all_import.execution_verdict()
+    status = UNRUN if verdict is None else PASS if verdict else FAIL
+    return GateResult(name=name, status=status, message=reason)
 
 
 def gate_completion(components: list[GateResult]) -> GateResult:
@@ -1114,7 +780,8 @@ def main(argv: list[str]) -> int:
         gate_no_handwritten_c_semantic_owner(modules, rows, counts),
         gate_no_module_specific_c_loader(modules, rows, counts),
         gate_generated_c_reproducibility(modules, probe),
-        gate_unified_target_plan_coverage(modules, probe),
+        gate_host_backend_parity(modules, probe),
+        gate_all_stdlib_imports(probe),
     ]
     results = components + [gate_completion(components)]
     code = exit_code(results)

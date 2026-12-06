@@ -1204,13 +1204,17 @@ def attach_probe_results(modules: list[ModuleRow], path: Path) -> None:
     derived here. A module the report does not mention keeps an empty record,
     which reads as unmeasured rather than as passing.
     """
+    from probe_stdlib_backends import SCHEMA as PROBE_SCHEMA
+
     try:
         report = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return
-    entries = report.get("modules") or report.get("results") or []
-    if isinstance(entries, dict):
-        entries = list(entries.values())
+    if not isinstance(report, dict) or report.get("schema") != PROBE_SCHEMA:
+        return
+    entries = report.get("modules")
+    if not isinstance(entries, list):
+        return
     measured: dict[str, dict[str, Any]] = {}
     for entry in entries:
         if not isinstance(entry, dict):
@@ -1220,11 +1224,16 @@ def attach_probe_results(modules: list[ModuleRow], path: Path) -> None:
             continue
         vm = entry.get("vm") or {}
         aot = entry.get("aot") or {}
+        build = entry.get("native_build") or {}
         refusal = entry.get("first_refusal") or {}
         generated = entry.get("generated_c") or {}
         measured[name] = {
             "vm_returncode": vm.get("returncode"),
             "aot_returncode": aot.get("returncode"),
+            "vm_ok": vm.get("ok"),
+            "aot_ok": aot.get("ok"),
+            "native_build_ok": build.get("ok"),
+            "parity": entry.get("parity"),
             "first_refusal_code": refusal.get("code") or "",
             "first_refusal_stage": refusal.get("stage") or "",
             "generated_c_reproducible": generated.get("identical"),
@@ -1325,24 +1334,28 @@ def markdown(modules: list[ModuleRow], rows: list[SymbolRow], base: str) -> str:
     out.append("## Modules")
     out.append("")
     out.append(
-        "| module | layer | policy | audience | symbols | xray body | handwritten C | native leaf | C functions | vm | aot | queue |"
+        "| module | layer | policy | audience | symbols | xray body | handwritten C | native leaf | C functions | vm | aot | parity | queue |"
     )
-    out.append("|---|---|---|---|---:|---:|---:|---:|---:|---|---|---|")
+    out.append("|---|---|---|---|---:|---:|---:|---:|---:|---|---|---|---|")
     for m in sorted(modules, key=lambda x: x.name):
-        vm = m.probe.get("vm_returncode")
-        aot = m.probe.get("aot_returncode")
+        vm = m.probe.get("vm_ok")
+        aot = m.probe.get("aot_ok")
+        parity = m.probe.get("parity")
         code = m.probe.get("first_refusal_code") or ""
-        vm_cell = "-" if vm is None else ("ok" if vm == 0 else "fail")
-        if aot is None:
+        vm_cell = "-" if vm is None else ("ok" if vm else "fail")
+        if m.probe.get("native_build_ok") is False:
+            aot_cell = "build failed"
+        elif aot is None:
             aot_cell = "-"
-        elif aot == 0:
+        elif aot:
             aot_cell = "ok"
         else:
             aot_cell = code or "fail"
         out.append(
             f"| {m.name} | {m.layer} | {m.policy} | {m.audience} | {m.symbol_count} | "
             f"{m.xray_body_symbols} | {m.handwritten_c_symbols} | {m.native_leaf_symbols} | "
-            f"{m.c_function_count} | {vm_cell} | {aot_cell} | {m.queue} |"
+            f"{m.c_function_count} | {vm_cell} | {aot_cell} | "
+            f"{'-' if parity is None else 'match' if parity else 'differ'} | {m.queue} |"
         )
     out.append("")
     out.append("## Queue")

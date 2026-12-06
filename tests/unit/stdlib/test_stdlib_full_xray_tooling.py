@@ -3,11 +3,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import tempfile
 import unittest
-from dataclasses import asdict, replace
+from unittest.mock import patch
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -25,244 +26,138 @@ COMMIT = "a" * 40
 
 def valid_authority() -> dict[str, object]:
     return {
-        "schemas": dict(completion.CURRENT_PLAN_SCHEMAS),
-        "schema_errors": [],
         "source": {"commit": COMMIT, "tree": "b" * 40, "dirty": False},
         "compiler": {
             "schema": 1,
+            "product": "xray-lang",
             "commit": COMMIT,
             "dirty": False,
+            "target": "macos-arm64",
+            "buildProfile": "Release",
             "features": ["vm", "aot"],
         },
     }
 
 
-def valid_plan() -> completion.PlanIdentity:
-    identity, errors = completion.PlanIdentity.parse(
-        {
-            "psc_schema": 9,
-            "semantic_schema": 49,
-            "target_schema": 60,
-            "xtp_schema": 60,
-            "module_count": 3,
-            "dependency_count": 2,
-            "program_fingerprint": "1" * 64,
-            "module_set_fingerprint": "2" * 64,
-            "generation_closure_id": "3" * 32,
-            "semantic_fingerprint": "4" * 64,
-            "target_fingerprint": "5" * 64,
-            "xtp_sha256": "6" * 64,
-            "xtp_verified": True,
-        }
-    )
-    if identity is None or errors:
-        raise AssertionError(errors)
-    return identity
+READY = b'{"case":"ready","outcome":"value","value":true,"error":null,"effects":{}}\n'
 
 
-class SchemaAndPlanEvidenceTest(unittest.TestCase):
-    def test_live_source_uses_current_authority_schemas(self) -> None:
-        schemas, errors = probe.source_schema_authority(ROOT)
-        self.assertEqual([], errors)
-        self.assertEqual(
-            (9, 49, 60, 60),
-            (
-                schemas.psc_schema,
-                schemas.semantic_schema,
-                schemas.target_schema,
-                schemas.xtp_schema,
-            ),
-        )
+def valid_command(stdout: bytes = READY) -> dict[str, object]:
+    return {
+        "ok": True, "returncode": 0, "timed_out": False,
+        "stdout_sha256": hashlib.sha256(stdout).hexdigest(), "stdout_bytes": len(stdout),
+        "stderr_sha256": hashlib.sha256(b"").hexdigest(), "stderr_bytes": 0,
+        "semantic": {"ok": True, "errors": []},
+    }
 
-    def test_aot_observation_does_not_invent_an_xtp(self) -> None:
-        target = "5" * 64
-        semantic = "4" * 64
-        stdout = "\n".join(
-            [
-                f"[module-summary] modules=3 graph={'2' * 64} xsm-hits=0",
-                (
-                    f"[program-closure] modules=3 dependencies=2 "
-                    f"psc={'1' * 64} gci={'3' * 32}"
-                ),
-                *(
-                    f"target-plan module={index} schema=60 fingerprint={target} "
-                    f"semantic={semantic} profile={'7' * 64}"
-                    for index in range(3)
-                ),
-            ]
-        )
-        observation = probe.parse_aot_plan_observation(
-            stdout, probe.SchemaAuthority(9, 49, 60, 60)
-        )
-        self.assertEqual(3, observation.module_count)
-        self.assertEqual(2, observation.dependency_count)
-        self.assertEqual(target, observation.target_fingerprint)
-        self.assertFalse(observation.xtp_verified)
-        self.assertFalse(observation.complete)
-        self.assertTrue(any("no exact verified XTP" in item for item in observation.errors))
 
-    def test_both_backends_accepting_without_identity_is_unrun(self) -> None:
-        verdict, reason = completion.ProbeModuleEvidence(
-            name="time", vm_ok=True, aot_ok=True
-        ).plan_verdict()
-        self.assertIsNone(verdict)
-        self.assertIn("no complete verified plan identity", reason)
+def valid_module(module: str) -> dict[str, object]:
+    return {"module": module, "check": valid_command(b""), "vm": valid_command(),
+            "native_build": valid_command(b"Built"), "aot": valid_command(), "parity": True}
 
-    def test_exact_identity_tuple_can_pass(self) -> None:
-        identity = valid_plan()
-        verdict, _ = completion.ProbeModuleEvidence(
-            name="csv", vm_ok=True, aot_ok=True, vm_plan=identity, aot_plan=identity
-        ).plan_verdict()
-        self.assertTrue(verdict)
 
-    def test_gci_or_xtp_difference_fails(self) -> None:
-        identity = valid_plan()
-        different = replace(identity, generation_closure_id="7" * 32)
-        verdict, reason = completion.ProbeModuleEvidence(
-            name="csv", vm_ok=True, aot_ok=True, vm_plan=identity, aot_plan=different
-        ).plan_verdict()
-        self.assertFalse(verdict)
-        self.assertIn("tuples differ", reason)
+class ProductProbeTest(unittest.TestCase):
+    def products(self, native_stdout: bytes, *, executable: bool = True) -> probe.ModuleResult:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "fixture.xr"
+            source.touch()
+            commands = []
 
-    def test_completion_gate_keeps_missing_identity_unrun(self) -> None:
-        module = inventory.ModuleRow(
-            name="time",
-            layer="L1",
-            policy="xray_semantic",
-            audience="production",
-            semantic_source="stdlib/time/time.xr",
-        )
-        evidence = completion.ProbeEvidence(
-            available=True,
-            source="fixture",
-            modules={
-                "time": completion.ProbeModuleEvidence(
-                    name="time", vm_ok=True, aot_ok=True
+            def run(argv, cwd, env, timeout):
+                commands.append(tuple(argv))
+                if argv[0] == root / "xray":
+                    action = argv[1]
+                    if action == "build":
+                        if executable:
+                            Path(argv[-1]).touch()
+                        stdout = b"Built"
+                    else:
+                        stdout = READY if action == "run" else b""
+                else:
+                    self.assertTrue(Path(argv[0]).is_file())
+                    stdout = native_stdout
+                return probe.proc.ProcResult(tuple(argv), 0, stdout, b"", False)
+
+            with patch.object(probe.proc, "run", side_effect=run):
+                result = probe.measure_products(
+                    "csv", root, root / "xray", root / "scratch", source, 30, {"ready"}, []
                 )
-            },
-        )
-        result = completion.gate_unified_target_plan_coverage([module], evidence)
-        self.assertEqual(completion.UNRUN, result.status)
+            self.assertEqual(("check", "run", "build"), tuple(call[1] for call in commands[:3]))
+            self.assertIn("--native", commands[2])
+            self.assertEqual(4 if executable else 3, len(commands))
+            return result
 
-    def test_completion_gate_rejects_different_identity(self) -> None:
-        module = inventory.ModuleRow(
-            name="csv",
-            layer="L4",
-            policy="xray_semantic",
-            audience="production",
-            semantic_source="stdlib/csv/csv.xr",
-        )
-        identity = valid_plan()
-        evidence = completion.ProbeEvidence(
-            available=True,
-            source="fixture",
-            modules={
-                "csv": completion.ProbeModuleEvidence(
-                    name="csv",
-                    vm_ok=True,
-                    aot_ok=True,
-                    vm_plan=identity,
-                    aot_plan=replace(identity, xtp_sha256="7" * 64),
-                )
-            },
-        )
-        result = completion.gate_unified_target_plan_coverage([module], evidence)
-        self.assertEqual(completion.FAIL, result.status)
+    def test_exact_native_output_passes(self) -> None:
+        self.assertTrue(self.products(READY).passed)
 
-    def test_old_or_unverified_plan_identity_is_invalid(self) -> None:
-        payload = asdict(valid_plan())
-        payload["psc_schema"] = 7
-        payload["xtp_verified"] = False
-        _identity, errors = completion.PlanIdentity.parse(payload)
-        self.assertTrue(any("expected 9" in item for item in errors))
-        self.assertTrue(any("not independently verified" in item for item in errors))
+    def test_equal_json_with_different_line_endings_fails(self) -> None:
+        result = self.products(READY.replace(b"\n", b"\r\n"))
+        self.assertTrue(result.vm.semantic.ok)
+        self.assertTrue(result.aot.semantic.ok)
+        self.assertFalse(result.parity)
+        self.assertFalse(result.passed)
+
+    def test_successful_build_without_an_executable_fails(self) -> None:
+        result = self.products(READY, executable=False)
+        self.assertIsNone(result.aot)
+        self.assertFalse(result.native_build.ok)
+        self.assertEqual("successful build produced no executable", result.first_refusal.diagnostic)
+        self.assertFalse(result.passed)
+
+    def test_fixed_29_modules_come_from_the_original_manifest(self) -> None:
+        manifest = {str(row["name"]) for row in probe.load_manifest(ROOT).modules}
+        fixed = probe.fixed_modules(ROOT, manifest)
+        self.assertEqual(29, len(fixed))
+        self.assertEqual({"_probe", "codegen", "test_yield"}, manifest - set(fixed))
+        self.assertTrue(all((ROOT / probe.PROBE_ROOT / name / probe.PROBE_RELATIVE).is_file()
+                            for name in fixed))
 
 
 class ProbeSemanticVerdictTest(unittest.TestCase):
     def test_well_formed_true_observation_passes(self) -> None:
-        verdict = probe.probe_semantic_verdict(
-            '{"case":"ready","outcome":"value","value":true,"error":null,"effects":{}}\n',
-            {"ready"},
-            "fixture.xr",
-        )
-
+        verdict = probe.probe_semantic_verdict(READY, {"ready"}, "fixture.xr")
         self.assertTrue(verdict.ok)
         self.assertEqual(1, verdict.observations)
         self.assertEqual(["ready"], verdict.required_observations)
         self.assertEqual([], verdict.errors)
 
     def test_value_false_fails_even_with_successful_json(self) -> None:
-        verdict = probe.probe_semantic_verdict(
-            '{"case":"ready","outcome":"value","value":false,"error":null,"effects":{}}\n',
-            {"ready"},
-            "fixture.xr",
-        )
-
+        verdict = probe.probe_semantic_verdict(READY.replace(b'true', b'false'), {"ready"}, "fixture.xr")
         self.assertFalse(verdict.ok)
         self.assertTrue(any("reported value false" in error for error in verdict.errors))
 
-        command = probe.CommandResult(
-            argv=["xray", "run", "fixture.xr"],
-            ok=verdict.ok,
-            returncode=0,
-            timed_out=False,
-            stdout="",
-            stderr="",
-            stdout_truncated=False,
-            stderr_truncated=False,
-            semantic=verdict,
-        )
-        recorded = asdict(command)
-        self.assertFalse(recorded["ok"])
-        self.assertFalse(recorded["semantic"]["ok"])
-
     def test_probe_summary_uses_explicit_verdict_not_returncode(self) -> None:
         result = SimpleNamespace(
-            probe_present=True,
+            probe_present=True, passed=False,
             vm=SimpleNamespace(ok=False, returncode=0),
             aot=SimpleNamespace(ok=True, returncode=0),
             generated_c=None,
         )
-
         counts = probe.summarize([result])
-
         self.assertEqual(0, counts["vm_ok"])
-        self.assertEqual(1, counts["vm_failed"])
         self.assertEqual(1, counts["aot_ok"])
+        self.assertEqual(0, counts["passed"])
 
     def test_malformed_observation_fails(self) -> None:
         verdict = probe.probe_semantic_verdict(
-            '{"case":"ready","outcome":"value"}\n',
-            {"ready"},
-            "fixture.xr",
+            b'{"case":"ready","outcome":"value"}\n', {"ready"}, "fixture.xr"
         )
-
         self.assertFalse(verdict.ok)
         self.assertTrue(any("missing fields" in error for error in verdict.errors))
 
     def test_non_utf8_observation_fails(self) -> None:
-        verdict = probe.probe_semantic_verdict(
-            b'\xff\n'.decode("utf-8", errors="surrogateescape"),
-            {"ready"},
-            "fixture.xr",
-        )
-
+        verdict = probe.probe_semantic_verdict(b'\xff\n', {"ready"}, "fixture.xr")
         self.assertFalse(verdict.ok)
-        self.assertTrue(any("surrogates not allowed" in error for error in verdict.errors))
+        self.assertTrue(any("not UTF-8 JSONL" in error for error in verdict.errors))
 
     def test_missing_required_observation_fails(self) -> None:
-        verdict = probe.probe_semantic_verdict(
-            '{"case":"other","outcome":"value","value":true,"error":null,"effects":{}}\n',
-            {"ready"},
-            "fixture.xr",
-        )
-
+        verdict = probe.probe_semantic_verdict(READY.replace(b"ready", b"other"), {"ready"}, "fixture.xr")
         self.assertFalse(verdict.ok)
         self.assertTrue(any("required observation 'ready'" in error for error in verdict.errors))
 
     def test_repository_contract_drives_required_observations(self) -> None:
         required, errors = probe.required_observation_ids(ROOT, "ws")
-
         self.assertEqual([], errors)
         self.assertIn("rfc6455-accept-key", required)
         self.assertIn("connection-layer-pure-xray", required)
@@ -270,125 +165,87 @@ class ProbeSemanticVerdictTest(unittest.TestCase):
 
 
 class StrictProbeReaderTest(unittest.TestCase):
-    def load(self, payload: dict[str, object]) -> completion.ProbeEvidence:
+    def load(self, record, **changes) -> completion.ProbeEvidence:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         path = Path(temporary.name) / "probe.json"
-        path.write_text(json.dumps(payload), encoding="utf-8")
+        payload = {"schema": probe.SCHEMA, "authority": valid_authority(),
+                   "baseline": valid_module("baseline"), "modules": [record]}
+        path.write_text(json.dumps({**payload, **changes}), encoding="utf-8")
         return completion.load_probe_evidence(str(path), COMMIT)
 
     def test_returncode_without_explicit_verdict_cannot_create_a_pass(self) -> None:
-        evidence = self.load(
-            {
-                "schema": 3,
-                "authority": valid_authority(),
-                "modules": [
-                    {
-                        "module": "time",
-                        "vm": {"returncode": 0, "timed_out": False},
-                        "aot": {"returncode": 0, "timed_out": False},
-                        "plan_unified": True,
-                        "vm_plan": None,
-                        "aot_plan": None,
-                    }
-                ],
-            }
-        )
+        record = valid_module("time")
+        record["aot"] = {"returncode": 0, "timed_out": False}
+        evidence = self.load(record)
         self.assertTrue(evidence.available)
-        verdict, _ = evidence.modules["time"].plan_verdict()
-        self.assertIsNone(verdict)
+        self.assertEqual(None, evidence.modules["time"].execution_verdict()[0])
 
-    def test_vm_backend_verdict_requires_explicit_semantic_verdict(self) -> None:
-        evidence = self.load(
-            {
-                "schema": 3,
-                "authority": valid_authority(),
-                "modules": [
-                    {
-                        "module": "time",
-                        "vm": {"ok": True, "returncode": 0, "timed_out": False},
-                        "aot": {"ok": True, "returncode": 0, "timed_out": False},
-                    }
-                ],
-            }
-        )
-
+    def test_both_products_require_explicit_semantic_verdict(self) -> None:
+        record = valid_module("time")
+        del record["aot"]["semantic"]
+        evidence = self.load(record)
         self.assertTrue(evidence.available)
-        self.assertIsNone(evidence.modules["time"].vm_ok)
-        self.assertTrue(evidence.modules["time"].aot_ok)
+        self.assertTrue(evidence.modules["time"].vm_ok)
+        self.assertIsNone(evidence.modules["time"].aot_ok)
 
-    def test_current_complete_plan_identity_survives_strict_reader(self) -> None:
-        identity = asdict(valid_plan())
-        evidence = self.load(
-            {
-                "schema": 3,
-                "authority": valid_authority(),
-                "modules": [
-                    {
-                        "module": "csv",
-                        "vm": {
-                            "ok": True,
-                            "returncode": 0,
-                            "timed_out": False,
-                            "semantic": {"ok": True, "errors": []},
-                        },
-                        "aot": {"ok": True, "returncode": 0, "timed_out": False},
-                        "vm_plan": identity,
-                        "aot_plan": identity,
-                    }
-                ],
-            }
-        )
+    def test_current_byte_comparison_survives_strict_reader(self) -> None:
+        evidence = self.load(valid_module("csv"))
         self.assertTrue(evidence.available)
-        verdict, _ = evidence.modules["csv"].plan_verdict()
-        self.assertTrue(verdict)
+        self.assertTrue(evidence.modules["csv"].execution_verdict()[0])
+
+    def test_byte_comparison_cannot_disagree_with_recorded_hashes(self) -> None:
+        record = valid_module("csv")
+        record["aot"] = valid_command(READY.replace(b"ready", b"other"))
+        evidence = self.load(record)
+        self.assertTrue(evidence.available)
+        self.assertFalse(evidence.modules["csv"].execution_verdict()[0])
 
     def test_old_probe_schema_is_unavailable(self) -> None:
-        evidence = self.load(
-            {"schema": 2, "authority": valid_authority(), "modules": [{"module": "time"}]}
-        )
+        evidence = self.load(valid_module("time"), schema=3)
         self.assertFalse(evidence.available)
-        self.assertIn("not current schema 3", evidence.error)
+        self.assertIn("not current schema 4", evidence.error)
 
     def test_mismatched_compiler_commit_is_unavailable(self) -> None:
         authority = valid_authority()
-        compiler = dict(authority["compiler"])
-        compiler["commit"] = "c" * 40
-        authority["compiler"] = compiler
-        evidence = self.load(
-            {"schema": 3, "authority": authority, "modules": [{"module": "time"}]}
-        )
+        authority["compiler"]["commit"] = "c" * 40
+        evidence = self.load(valid_module("time"), authority=authority)
         self.assertFalse(evidence.available)
         self.assertIn("source and compiler commits differ", evidence.error)
 
-    def test_explicit_semantic_failure_overrides_zero_returncode(self) -> None:
-        evidence = self.load(
-            {
-                "schema": 3,
-                "authority": valid_authority(),
-                "modules": [
-                    {
-                        "module": "ws",
-                        "vm": {
-                            "ok": False,
-                            "returncode": 0,
-                            "timed_out": False,
-                            "semantic": {
-                                "ok": False,
-                                "errors": ["observation 'upgrade-handshake' reported value false"],
-                            },
-                        },
-                        "aot": {"ok": True, "returncode": 0, "timed_out": False},
-                    }
-                ],
-            }
-        )
+    def test_import_free_control_failure_invalidates_receipt(self) -> None:
+        evidence = self.load(valid_module("time"), baseline=None)
+        self.assertFalse(evidence.available)
+        self.assertIn("no passing import-free control", evidence.error)
 
+    def test_individual_module_success_does_not_supply_combined_import_evidence(self) -> None:
+        result = completion.gate_all_stdlib_imports(self.load(valid_module("time")))
+        self.assertEqual(completion.UNRUN, result.status)
+        combined = valid_module("all-import")
+        combined["native_build"]["ok"] = False
+        result = completion.gate_all_stdlib_imports(self.load(valid_module("time"), all_import=combined))
+        self.assertEqual(completion.FAIL, result.status)
+
+    def test_c_reproducibility_requires_both_generations(self) -> None:
+        record = valid_module("csv")
+        digest = "f" * 64
+        generated = {"identical": True, "first_sha256": digest, "second_sha256": digest,
+                     "first": valid_command(), "second": None}
+        record["generated_c"] = generated
+        self.assertIsNone(self.load(record).modules["csv"].generated_c_reproducible)
+        generated["second"] = valid_command()
+        self.assertTrue(self.load(record).modules["csv"].generated_c_reproducible)
+
+    def test_explicit_semantic_failure_overrides_zero_returncode(self) -> None:
+        record = valid_module("ws")
+        record["vm"]["ok"] = False
+        record["vm"]["semantic"] = {"ok": False, "errors": ["reported value false"]}
+        record["first_refusal"] = {"stage": "vm", "diagnostic": "reported value false"}
+        evidence = self.load(record)
         self.assertTrue(evidence.available)
-        module = evidence.modules["ws"]
-        self.assertFalse(module.vm_ok)
-        self.assertTrue(module.aot_ok)
-        self.assertIn("reported value false", module.first_refusal)
+        self.assertFalse(evidence.modules["ws"].vm_ok)
+        self.assertTrue(evidence.modules["ws"].aot_ok)
+        self.assertIn("reported value false", evidence.modules["ws"].first_refusal)
 
 
 class InventoryTraceTest(unittest.TestCase):
