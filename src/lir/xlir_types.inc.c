@@ -185,7 +185,8 @@ static bool lir_tuple_shape(const XrLirModule *m, XrLirTypeView shape, const XrL
             field.array_element >= XR_LIR_TYPE_COUNT + ordinal)
             return false;
         if (!xr_lir_tuple_field_type(m, field.type, field.array_element)) return false;
-        managed |= xr_lir_channel_endpoint(field.type) || field.type == XR_LIR_STRING || field.type == XR_LIR_ARRAY || xr_lir_boxed_type(m, field.type);
+        managed |= xr_lir_channel_endpoint(field.type) || field.type == XR_LIR_STRING ||
+            field.type == XR_LIR_ARRAY || xr_lir_map_element(field.type) || xr_lir_boxed_type(m, field.type);
     }
     /* Offsets and extent belong to the common inline plan. Ownership is also
      * needed before that plan exists to construct valid LIR edges. */

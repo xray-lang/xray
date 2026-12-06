@@ -47,12 +47,12 @@ fn run() {
     print(encoded.keys()[0])
     print(JSON.decode<bool>(encoded["z"])!)
 
-    const pair = ("switches", flags)
+    const pair = (flags, 517)
     flags.set("z", true)
     print(try! JSON.stringify(pair))
     print(try! forward(pair))
     print(try! write(box(pair)))
-    print(pair.1["z"])
+    print(pair.0["z"])
     print(flags["z"])
 }
 
