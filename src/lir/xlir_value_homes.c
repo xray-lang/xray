@@ -315,12 +315,12 @@ static bool lir_home_binding_fact(LirHomeBuilder *b, XrLirOwnershipFact fact) {
     return true;
 }
 static bool lir_home_workspace(LirHomeBuilder *b, XrLirOwnershipFact fact) {
-    if (fact.kind == XR_LIR_OWNERSHIP_CLASS_ARRAY_PUSH) {
+    if (fact.kind == XR_LIR_OWNERSHIP_CLASS_ARRAY_EDIT) {
         XrtValuePlanSpec spec;
         uint32_t ordinal;
         if (!lir_home_spec(b,(XrLirValueLayoutKey){fact.type,fact.array_element,0},&spec,&ordinal)) return false;
         XrLirHomeWorkspace workspace = {.block=fact.block,.instruction=fact.instruction,.type=ordinal+1,
-            .kind=XR_LIR_HOME_WORKSPACE_CLASS_ARRAY_PUSH,.value=fact.value};
+            .kind=XR_LIR_HOME_WORKSPACE_CLASS_ARRAY_EDIT,.value=fact.value};
         return lir_home_reserve(b,&spec,&workspace.offset,&workspace.first_owner) &&
             lir_home_append(b,&b->workspaces,&workspace);
     }

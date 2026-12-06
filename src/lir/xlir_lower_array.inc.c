@@ -28,6 +28,44 @@ static bool lower_array_read(LowerFunction *f, uint32_t b, XrLirValue receiver,
     return lower_build(f->owner, xr_lir_emit_value(f->owner->module, f->blocks[b], &read, output));
 }
 
+/* Elide the snapshots only when the read and repeated value are private
+ * to this uninterrupted write-back. The exact Class field is the binding. */
+static bool lower_class_byte_repeat(LowerFunction *f, uint32_t b, uint32_t first, bool *handled) {
+    const XrXirFunction *body = f->source;
+    const XrXirBlock *block = &body->blocks[b];
+    const XrXirInstruction *read = &body->instructions[first];
+    *handled = false;
+    if (read->op != XR_XIR_PLACE_READ || block->frontier ||
+        block->first + block->count - first <= 3) return true;
+    const XrXirInstruction *repeat = read + 1, *write = repeat + 1;
+    if (repeat->op != XR_XIR_BYTE_ARRAY_REPEAT || write->op != XR_XIR_PLACE_WRITE ||
+        write->args[0] != read->args[0] || write->args[1] != body->parameter_count + first + 1 ||
+        repeat->args[1] != 3 || body->operands[repeat->args[0]] != body->parameter_count + first) return true;
+    const XrXirInstruction *intermediate = NULL;
+    const XrXirInstruction *root = lower_class_place_root(body, read->args[0], &intermediate);
+    if (!root || intermediate) return true;
+    for (uint32_t i = first; i <= first + 2; ++i) {
+        if (f->lexical.count && ((i != first && f->lexical.before[i] != UINT32_MAX) ||
+            f->lexical.after[i] != UINT32_MAX)) return true;
+        if (f->array_task_release && f->array_task_release[i]) return true;
+        if (f->array_values && f->array_values[body->parameter_count + i] != UINT32_MAX) return true;
+    }
+    if (!lower_scope_reference_uses(f->owner, body, &f->scope_reference_uses)) return false;
+    if (f->scope_reference_uses[first] != 1 || f->scope_reference_uses[first + 1] != 1) return true;
+
+    Lower *c = f->owner;
+    const XrXirInstruction *field = lower_place_definition(body, read->args[0]);
+    const uint32_t *inputs = body->operands + repeat->args[0];
+    XrLirValue operands[3];
+    c->instruction = first + 1;
+    if (!lower_value(f, root->args[0], &operands[0]) ||
+        !lower_value(f, inputs[1], &operands[1]) || !lower_value(f, inputs[2], &operands[2])) return false;
+    XrLirInstruction effect = {.op=XR_LIR_CLASS_ARRAY_REPEAT_BYTES,.type=XR_LIR_UNIT,
+        .operands=operands,.operand_count=3,.bits=(uint64_t)field->immediate,.source=lower_source(c)};
+    *handled = true;
+    return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &effect));
+}
+
 static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t i, bool *handled) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];

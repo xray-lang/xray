@@ -5083,6 +5083,11 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             continue;
         }
         bool handled;
+        if (!lower_class_byte_repeat(f, b, i, &handled)) return false;
+        if (handled) {
+            i += 2;
+            continue;
+        }
         if (!lower_string_append(f, b, i, &handled)) return false;
         if (!handled && !lower_view_instruction(f, b, i, &handled)) return false;
         if (!handled && !lower_module_operation(f, b, i, &handled)) return false;
