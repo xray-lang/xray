@@ -1759,9 +1759,9 @@ static bool lower_invoke_owner_parameter(const Lower *c, XrXirType type) {
     return type == XR_XIR_STRING || xr_lir_invoke_edge_owner_type(c->module, carrier);
 }
 
-static bool lower_invoke_byte_array_ref(const Lower *c, XrXirType type) {
+static bool lower_invoke_array_ref(const Lower *c, XrXirType type) {
     return lower_type(c, type) == XR_LIR_ARRAY_CELL &&
-        lower_array_element(c, xr_xir_cell_element(c->source->types, type)) == XR_LIR_U8;
+        xr_lir_invoke_array_ref_element(lower_array_element(c, xr_xir_cell_element(c->source->types, type)));
 }
 
 static const XrXirTypeNode *lower_invoke_callable(const Lower *c, const XrXirFunction *f,
@@ -1838,7 +1838,7 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
             exact &&
             xr_xir_declared_parameter_mode(c->source->types, type, callee->consume_parameters,
                 callee->consume_parameter_count, a) == XR_PARAM_READ) continue;
-        if (!indirect && lower_invoke_byte_array_ref(c, type)) {
+        if (!indirect && lower_invoke_array_ref(c, type)) {
             if (!exact) return false;
             continue;
         }
@@ -5187,7 +5187,7 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
         uint32_t argument = lower_invoke_argument(f->source, term, &site, a);
         XrLirValue *output = &arguments[a + indirect];
         XrXirType parameter = indirect ? xr_xir_operand_type(f->source, argument) : target->parameters[a];
-        if (!indirect && lower_invoke_byte_array_ref(c, parameter)) {
+        if (!indirect && lower_invoke_array_ref(c, parameter)) {
             good = lower_value(f, argument, output) && lower_array_borrow(f, b, output);
         } else if (lower_invoke_borrows_formal(c, f->source, argument)) {
             good = lower_build(c, xr_lir_function_parameter(c->module, f->function, argument, output));

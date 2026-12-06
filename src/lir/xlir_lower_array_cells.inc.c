@@ -26,7 +26,7 @@ static void lower_array_cells_invoke_use(LowerFunction *f, uint32_t b, uint32_t 
     if (lower_empty_error(callee->error_type)) return;
     LowerArrayCells *cells = &f->array_cells;
     for (uint32_t a = 0; a < callee->parameter_count; ++a) {
-        if (!lower_invoke_byte_array_ref(c, callee->parameters[a])) continue;
+        if (!lower_invoke_array_ref(c, callee->parameters[a])) continue;
         XrLirValue binding = f->values[lower_invoke_argument(caller,term,&site,a)];
         if (!binding.id || binding.id > value_count) continue;
         uint32_t owner = cells->indices[binding.id - 1];

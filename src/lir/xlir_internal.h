@@ -503,6 +503,10 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
         xr_lir_json_scalar_type(m, element) || xr_lir_json_map_element(m, element) ||
         xr_lir_invoke_nominal_payload_type(m, element);
 }
+
+static inline bool xr_lir_invoke_array_ref_element(XrLirType type) {
+    return type == XR_LIR_U8 || type == XR_LIR_I64;
+}
 /* Cold backend collection immediately follows successful verification of this
  * exact unchanged finished module. Public plan_create still revalidates all IR.
  * This internal entry copies events only; it grants no admission or trust flag.
