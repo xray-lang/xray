@@ -520,7 +520,8 @@ XR_FUNC XrXirStatus xr_hir_body_json_record_arguments(XrHirBody *body, XrHirBody
     if (nested_array) {
         static const char array_scanner[] = "jsonParseRecordArrayTokens";
         const XrXirFunctionIdentity *identity = &identities[expansion];
-        if (!xr_xir_nested_i64_array_element(body->types, expected_result) ||
+        if ((!xr_xir_nested_i64_array_element(body->types, expected_result) &&
+                !xir_json_float_matrix(body->types, expected_result)) ||
             identity->module != identities[original].module || !identity->exported || identity->nominal_owner ||
             identity->native_callable || identity->capture_owner || identity->cleanup_owner || identity->promises ||
             target->name_length != sizeof(array_scanner) - 1 ||
@@ -560,7 +561,7 @@ XR_FUNC XrXirStatus xr_hir_body_json_record_arguments(XrHirBody *body, XrHirBody
         emitted = actual->next_argument;
     }
     /* UnknownFields was evaluated and bound by the public call. No object
-     * fields are read when parsing nested arrays of integers. */
+     * fields are read when parsing nested numeric arrays. */
     if (nested_array) {
         if (source >= body->count) return XR_XIR_BAD_STRUCTURE;
         source = body->uses[source].next_argument;

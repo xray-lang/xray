@@ -34,9 +34,9 @@ typedef struct SourceJsonClassReceiver {
 
 static bool source_initialization_prepare(SourceContext *, uint32_t);
 
-/* A closed class has no ordinary generic Decodable witness. Its source parse
- * expansion can share the real scalar default only when the verified body is
- * the context-independent public UnknownFields.Reject value. */
+/* Concrete parse expansions without a generic Decodable witness can share
+ * the scalar default once the verified body proves the independent public
+ * UnknownFields.Reject value. */
 static bool source_json_class_parse_default(SourceContext *ctx, AstNode *node, uint32_t parser) {
     const XrXirDefaultBinding *binding = NULL;
     if (!source_default_binding_get(ctx, node, parser, 1, &binding)) return false;

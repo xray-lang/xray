@@ -1584,7 +1584,8 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
     XrXirType optional_payload = lexical_parse ? xr_xir_nullable_element(&ctx->types, prepared.result) : XR_XIR_UNIT;
     XrXirType record_map = lexical_parse ?
         xir_json_record_map_element(&ctx->types, optional_payload ? optional_payload : prepared.result) : XR_XIR_UNIT;
-    bool nested_array = lexical_parse && xr_xir_nested_i64_array_element(&ctx->types, prepared.result);
+    bool nested_array = lexical_parse && (xr_xir_nested_i64_array_element(&ctx->types, prepared.result) ||
+        xir_json_float_matrix(&ctx->types, prepared.result));
     if (lexical_parse && (xr_xir_type_is_struct(&ctx->types, prepared.result) || classes || optional_record ||
             record_element || record_map || nested_array)) {
         if (!source_query_reference(ctx,reference,binding,target,XR_XIR_SOURCE_CALL) ||

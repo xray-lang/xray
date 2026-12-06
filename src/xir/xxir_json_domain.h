@@ -74,6 +74,10 @@ static inline XrXirType xir_json_integer_tree_payload(const XrXirTypes *types, X
     XrXirType array = payload ? payload : type;
     return xr_xir_nested_i64_array_element(types, array) ? array : XR_XIR_UNIT;
 }
+/* The concrete lexical reader accepts exactly two Array levels. */
+static inline bool xir_json_float_matrix(const XrXirTypes *types, XrXirType type) {
+    return xir_json_array_element(types, xir_json_array_element(types, type)) == XR_XIR_F64;
+}
 /* Common injection authenticates an exact governed member. This relation does
  * not grant Source implicit conversion of composite values or codec authority. */
 static inline XrXirJsonArm xr_xir_json_inject_arm(const XrXirTypes *types,XrXirType type) {

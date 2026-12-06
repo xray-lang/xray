@@ -124,7 +124,9 @@ static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
          source_json_optional_record_payload(ctx, types[0]) != XR_XIR_UNIT ||
          record_element != XR_XIR_UNIT ||
          xr_xir_nested_i64_array_element(&ctx->types, types[0]) != XR_XIR_UNIT);
-    if (lexical_record) {
+    const bool lexical_float_matrix = request->json_parse_classes && count == 1 &&
+        xir_json_float_matrix(&ctx->types, types[0]);
+    if (lexical_record || lexical_float_matrix) {
         /* Only the governed source expansion can discharge this bound by
          * constructing from an authentic schema. No generic call is emitted. */
         if (!ctx->json_parse_module || index != ctx->json_parse.caller || prefix ||
@@ -138,13 +140,15 @@ static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
         XrXirStatus visibility = xr_xir_compile_type_access(&ctx->compile, &module, ctx->function, types[0]);
         if (visibility != XR_XIR_OK)
             return source_fail(ctx, node, visibility, "JSON parser requires an accessible nominal type");
-        if (!source_json_concrete_schema(ctx, node, types[0], &proof, request->json_parse_classes)) goto done;
+        if (!lexical_float_matrix &&
+            !source_json_concrete_schema(ctx, node, types[0], &proof, request->json_parse_classes)) goto done;
         if (*request->json_parse_classes && record_element && !xr_xir_type_is_class(&ctx->types, record_element))
             return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON record arrays require struct fields without class constructors");
-        if (!*request->json_parse_classes &&
+        const bool concrete_expansion = *request->json_parse_classes || lexical_float_matrix;
+        if (!concrete_expansion &&
             !source_instantiation_prove(ctx, node, (XrXirDeclarationContext){XR_XIR_CONTEXT_FUNCTION,index,0},
                 substitution)) goto done;
-        if (*request->json_parse_classes && source_call_default_needed(&plan, 1, supplied)) {
+        if (concrete_expansion && source_call_default_needed(&plan, 1, supplied)) {
             if (!source_json_class_parse_default(ctx, node, index)) goto done;
             /* The verified Reject initializer does not use the result binder. */
             default_types = (SourceSubstitution){&scalar_default_type,1};
