@@ -313,8 +313,9 @@ static bool lir_home_workspace(LirHomeBuilder *b, XrLirOwnershipFact fact) {
         return lir_home_reserve(b,&spec,&workspace.offset,&workspace.first_owner) &&
             lir_home_append(b,&b->workspaces,&workspace);
     }
-    bool array = fact.kind == XR_LIR_OWNERSHIP_ARRAY_OPERATION &&
-        xr_lir_array_binding_update(fact.array_operation);
+    bool array_operation = fact.kind == XR_LIR_OWNERSHIP_ARRAY_OPERATION;
+    bool batch = array_operation && fact.array_operation == XR_LIR_ARRAY_OP_REPLACE_BATCH;
+    bool array = array_operation && xr_lir_array_binding_update(fact.array_operation);
     bool random_bytes = array && fact.array_operation == XR_LIR_ARRAY_OP_RANDOM_BYTES;
     bool map = fact.kind == XR_LIR_OWNERSHIP_MAP_OPERATION &&
         (fact.map_operation == XR_LIR_MAP_OP_SET || fact.map_operation == XR_LIR_MAP_OP_REMOVE || fact.map_operation == XR_LIR_MAP_OP_CLEAR);
@@ -323,7 +324,7 @@ static bool lir_home_workspace(LirHomeBuilder *b, XrLirOwnershipFact fact) {
     bool string = fact.kind == XR_LIR_OWNERSHIP_STRING_OPERATION;
     bool borrowed_copy = (fact.kind == XR_LIR_OWNERSHIP_BINDING_NEW || fact.kind == XR_LIR_OWNERSHIP_BINDING_WRITE) &&
         fact.target_value && fact.target_value <= b->homes->value_count && b->homes->values[fact.target_value].parameter;
-    if (!array && !map && !set && !string && !borrowed_copy) return true;
+    if (!array && !batch && !map && !set && !string && !borrowed_copy) return true;
     if (!fact.value || fact.value > b->homes->value_count || !b->homes->bindings || !b->homes->bindings[fact.value].type)
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"mutator has no actual binding payload");
     uint32_t type = b->homes->bindings[fact.value].type;
@@ -338,7 +339,7 @@ static bool lir_home_workspace(LirHomeBuilder *b, XrLirOwnershipFact fact) {
     }
     if (borrowed_copy && spec.kind != XRT_VALUE_STRING && spec.kind != XRT_VALUE_MAP_STRING_I64 && spec.kind != XRT_VALUE_MAP_STRING_STRING &&
         spec.kind != XRT_VALUE_SET_I64 && !xrt_value_kind_is_array(spec.kind)) return true;
-    bool bound_workspace = string || borrowed_copy || random_bytes;
+    bool bound_workspace = string || borrowed_copy || random_bytes || batch;
     XrLirHomeWorkspace workspace = {.block=fact.block,.instruction=fact.instruction,
         .type=type,.value=bound_workspace ? fact.value : 0};
     if (bound_workspace) workspace.temporary_offset = workspace.temporary_first_owner = SIZE_MAX;

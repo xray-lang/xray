@@ -5779,7 +5779,7 @@ static bool lower_parallel_range_body(Lower *c, XrLirFunction function, XrLirOp 
     XrLirValue arguments[6], result;
     bool reduce = operation == XR_LIR_PARALLEL_REDUCE;
     XrLirType type = reduce ? XR_LIR_I64 : operation == XR_LIR_PARALLEL_MAP ? XR_LIR_ARRAY : XR_LIR_UNIT;
-    uint32_t count = reduce ? 6 : 4;
+    uint32_t count = reduce ? 6 : operation == XR_LIR_PARALLEL_MAP_INTO ? 5 : 4;
     XrLirBlock block;
     if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
         !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
@@ -5805,6 +5805,7 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
     if (lower_package_c_i64(c, index)) return true;
     static const char parallel_range[] = "_runRangeBatch";
     static const char parallel_map[] = "_runMapBatch";
+    static const char parallel_map_into[] = "_runMapIntoBatch";
     static const char parallel_reduce[] = "_runReduceBatch";
     if (xir_parallel_declaration(c->source, index, parallel_range, sizeof(parallel_range) - 1, false))
         return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_RANGE);
@@ -5812,6 +5813,13 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
         if (lower_array_element(c, c->source->functions[index].result) != XR_LIR_I64)
             return lower_unsupported(c, "parallel.map result element type");
         return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_MAP);
+    }
+    if (xir_parallel_declaration(c->source, index, parallel_map_into, sizeof(parallel_map_into) - 1, false)) {
+        const XrXirFunction *body = &c->source->functions[index];
+        if (body->parameter_count != 5 ||
+            lower_array_element(c, xr_xir_cell_element(c->source->types, body->parameters[4])) != XR_LIR_I64)
+            return lower_unsupported(c, "parallel.mapInto result element type");
+        return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_MAP_INTO);
     }
     if (xir_parallel_declaration(c->source, index, parallel_reduce, sizeof(parallel_reduce) - 1, false)) {
         if (lower_type(c, c->source->functions[index].result) != XR_LIR_I64)
