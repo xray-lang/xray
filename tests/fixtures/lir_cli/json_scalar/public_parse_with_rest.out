@@ -10,3 +10,7 @@ true
 null
 false
 {"trace": 4}
+{"list": [1, null], "name": "雪"}
+true
+{"remaining": false}
+{"key": true}

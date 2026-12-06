@@ -39,7 +39,7 @@ static bool source_json_record_call(SourceContext *ctx, AstNode *node, uint32_t 
 typedef struct SourceJsonRecordDecoder {
     XrXirType strings, flags;
     uint32_t scanner, rest_scanner, rest_materializer;
-    uint32_t string_reader, int_reader, float_reader, bool_reader, null_reader;
+    uint32_t string_reader, int_reader, float_reader, bool_reader, object_reader, null_reader;
     SourceValue unknown, bytes, index;
     bool indexed;
 } SourceJsonRecordDecoder;
@@ -54,6 +54,10 @@ typedef struct SourceJsonRecordInput {
 
 static bool source_json_record_field_reader(SourceContext *ctx, AstNode *node,
     const SourceJsonRecordDecoder *decoder, XrXirType type, uint32_t *reader) {
+    if (decoder->indexed && xr_xir_json_object_type(&ctx->types, type)) {
+        *reader = decoder->object_reader;
+        return true;
+    }
     switch (type) {
     case XR_XIR_STRING: *reader = decoder->string_reader; return true;
     case XR_XIR_I64: *reader = decoder->int_reader; return true;

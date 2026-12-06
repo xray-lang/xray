@@ -89,6 +89,17 @@ export fn jsonParseRestBool(bytes: Array<u8>, index: Array<i64>, at: i64) -> boo
     return try! boolField(bytes, index, at)
 }
 
+fn objectField(bytes: Array<u8>, index: Array<i64>, at: i64) throws(JSON.ParseError) -> JSON.Object {
+    if (bytes[index[at]] != 123) { throw JSON.ParseError.TypeMismatch }
+    const value = jsonIndexedValue(bytes, index, at)
+    if (value == null) { throw JSON.ParseError.OutOfRange }
+    return JSON.asObject(value!)!
+}
+
+export fn jsonParseRestObject(bytes: Array<u8>, index: Array<i64>, at: i64) -> JSON.Object {
+    return try! objectField(bytes, index, at)
+}
+
 fn materializeRest(bytes: Array<u8>, index: Array<i64>, selected: Array<i64>, first: i64) -> JSON.Object? {
     var rest: JSON.Object = {}
     for (var i = first; i < len(selected); i++) {
