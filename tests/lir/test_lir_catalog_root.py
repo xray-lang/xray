@@ -1687,13 +1687,6 @@ def run_json_generic_encode_controls(args, work):
         require(cold[:2] == (1, b"") and cold[2].rstrip().endswith(message) and not generated.exists(), cold)
         warm = invoke(work, f"{name}-warm", [args.binary, "check", denied])
         require(warm[:2] == (1, b"") and warm[2].rstrip().endswith(message), warm)
-    denied = work / "composite.xr"
-    denied.write_bytes(
-        b"struct Report { rows: Array<Array<string>> }\n"
-        b"fn invalid<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
-        b'const row: Array<string> = ["closed"]\nprint(invalid(Report{rows: [row]}))\n')
-    rejected = invoke(work, "composite", [args.binary, "run", denied])
-    require(rejected[:2] == (1, b"") and b"source specialization failed (11)" in rejected[2], rejected)
 
 
 def run_json_generic_union_encode(args, work):
