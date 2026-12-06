@@ -486,16 +486,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             .other=rbc_lir_callable_event(c,XR_LIR_OWNERSHIP_SET_OPERATION,i->op!=XR_LIR_SET_NEW && i->operand_count ? i->operands[0] : 0)};
         if (!access.other) return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Set operation lost its exact common event");
         if (!rbc_lir_value_arguments(c,i->operands,i->operand_count,&access.first)) return false;
-        if (i->op==XR_LIR_SET_ADD || i->op==XR_LIR_SET_REMOVE || i->op==XR_LIR_SET_CLEAR) {
-            for (size_t w=0;w<c->homes->workspace_count;++w) {
-                const XrLirHomeWorkspace *workspace=&c->homes->workspaces[w];
-                if (workspace->block!=c->diagnostic->block || workspace->instruction!=c->diagnostic->instruction ||
-                    workspace->kind!=XR_LIR_HOME_WORKSPACE_VALUE || workspace->value) continue;
-                if (w>=UINT32_MAX) return rbc_lir_fail(c,XR_RBC_COMPILE_LIMIT,"Set workspace ordinal exceeds typed code");
-                access.window=(uint32_t)w; break;
-            }
-            if (access.window==UINT32_MAX) return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Set mutator lost its actual pending workspace");
-        }
         break;
     case XR_LIR_MAP_LITERAL_NEW:
         if (!i->bits || i->bits > c->literals->program->module.map_literal_count)
@@ -812,14 +802,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         if (!rbc_lir_value_arguments(c,i->operands,i->operand_count,&access.first)) return false;
         if (map ? map==XR_LIR_MAP_OP_SET || map==XR_LIR_MAP_OP_REMOVE || map==XR_LIR_MAP_OP_CLEAR :
             xr_lir_array_binding_update(shape.operation)) {
-            for (size_t w=0;w<c->homes->workspace_count;++w) {
-                const XrLirHomeWorkspace *workspace=&c->homes->workspaces[w];
-                if (workspace->block==c->diagnostic->block && workspace->instruction==c->diagnostic->instruction) {
-                    if (w>UINT32_MAX) return rbc_lir_fail(c,XR_RBC_COMPILE_LIMIT,"pending workspace index exceeds bytecode description");
-                    access.window=(uint32_t)w; break;
-                }
-            }
-            if (access.window==UINT32_MAX) return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"container mutator lost its common pending workspace");
             if (!map && shape.operation==XR_LIR_ARRAY_OP_RANDOM_BYTES) {
                 access.other=rbc_lir_callable_event(c,XR_LIR_OWNERSHIP_ARRAY_OPERATION,i->operands[0]);
                 if (!access.other) return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"random byte fill lost its common operation");
@@ -893,16 +875,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_CLASS_ARRAY_WRITE: case XR_LIR_CLASS_ARRAY_PUSH:
         access.operation=i->op==XR_LIR_CLASS_ARRAY_WRITE ? XR_RBC_VALUE_CLASS_ARRAY_WRITE : XR_RBC_VALUE_CLASS_ARRAY_PUSH;
         access.index=(uint32_t)i->bits;
-        if (i->op==XR_LIR_CLASS_ARRAY_PUSH) {
-            for (size_t w=0;w<c->homes->workspace_count;++w) {
-                const XrLirHomeWorkspace *workspace=&c->homes->workspaces[w];
-                if (workspace->block==c->diagnostic->block && workspace->instruction==c->diagnostic->instruction) {
-                    if (w>=UINT32_MAX) return rbc_lir_fail(c,XR_RBC_COMPILE_LIMIT,"Class Array workspace index is too large");
-                    access.window=(uint32_t)w+1; break;
-                }
-            }
-            if (!access.window) return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Class Array push lost its pending workspace");
-        }
         break;
     case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
     case XR_LIR_NULLABLE_IS_SOME: case XR_LIR_NULLABLE_UNWRAP: {

@@ -430,12 +430,10 @@ static void check_projection(const XrLirValueHomes *homes,XrtBillingOwner *billi
         const XrLirHomeEvent *event=&homes->events[i];
         if (event->kind==XR_LIR_OWNERSHIP_ARRAY_OPERATION) {
             CHECK(event->operation && event->operation<=XR_LIR_ARRAY_OP_DISPLAY); array_roles|=1u<<event->operation;
-            expected+=event->operation==XR_LIR_ARRAY_OP_SET || event->operation==XR_LIR_ARRAY_OP_PUSH;
         }
         if (event->kind==XR_LIR_OWNERSHIP_MAP_OPERATION) {
             CHECK(event->operation>=XR_LIR_MAP_OP_NEW && event->operation<=XR_LIR_MAP_OP_CLEAR);
             map_roles|=1u<<(event->operation-XR_LIR_MAP_OP_NEW);
-            expected+=event->operation==XR_LIR_MAP_OP_SET || event->operation==XR_LIR_MAP_OP_REMOVE || event->operation==XR_LIR_MAP_OP_CLEAR;
         }
         if (event->operation>=XR_LIR_STRING_OP_APPEND_OWNED && event->operation<XR_LIR_STRING_OP_END)
             string_roles|=1u<<(event->operation-XR_LIR_STRING_OP_APPEND_OWNED);
@@ -474,6 +472,8 @@ static void check_projection(const XrLirValueHomes *homes,XrtBillingOwner *billi
         CHECK(row.first_owner<homes->frame.slot_count && homes->frame.owned_offsets[row.first_owner]==row.offset);
         for (size_t j=0;j<i;++j) CHECK(row.offset!=homes->workspaces[j].offset);
     }
+    /* A function whose bindings only mutate in place owns no frame slot. */
+    if (!homes->owned_frame_needed) { CHECK(!homes->workspace_count && !homes->frame.slot_count); return; }
     XrtManagedRoot *root=NULL; XrtManagedFrame *frame=NULL;
     MANAGED(xrt_managed_root_new(billing,&root)); MANAGED(xrt_managed_frame_enter_layout(root,&homes->frame,&frame));
     void *payload=NULL; size_t bytes=0; MANAGED(xrt_managed_frame_payload(frame,&payload,&bytes)); CHECK(bytes==homes->frame.payload_size);

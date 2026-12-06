@@ -27,19 +27,9 @@ static bool rbc_value_set_access_valid(const XrRbcModule *module,const XrRbcValu
     if (mutate) {
         uint32_t count=a.index==XR_LIR_SET_CLEAR ? 1u : 2u;
         if (a.count!=count || rbc_value_kind(module,code,args[0])!=XRT_VALUE_SET_I64 ||
-            !rbc_value_binding_valid(module,code,function,args[0]) || !code->homes->workspaces ||
-            a.window>=code->homes->workspace_count ||
+            !rbc_value_binding_valid(module,code,function,args[0]) || a.window!=UINT32_MAX ||
             (a.index==XR_LIR_SET_REMOVE ? !rbc_value_scalar(code,function,a.result,XR_RBC_BITS) : !!a.result)) return false;
-        const XrLirHomeBinding *binding=rbc_value_binding(code,args[0]);
-        const XrLirHomeWorkspace *workspace=&code->homes->workspaces[a.window];
-        const XrtManagedFrameSpec *frame=&code->homes->frame;
-        return workspace->kind==XR_LIR_HOME_WORKSPACE_VALUE && !workspace->value &&
-            workspace->block==event->block && workspace->instruction==event->instruction &&
-            workspace->type==binding->type && workspace->first_owner<frame->slot_count && frame->owned_offsets &&
-            workspace->first_owner!=binding->first_owner && workspace->offset%_Alignof(XrtManagedHeader *)==0 &&
-            workspace->offset<=frame->payload_size && sizeof(XrtManagedHeader *)<=frame->payload_size-workspace->offset &&
-            frame->owned_offsets[workspace->first_owner]==workspace->offset &&
-            (count==1 || rbc_value_scalar(code,function,args[1],XR_RBC_BITS));
+        return count==1 || rbc_value_scalar(code,function,args[1],XR_RBC_BITS);
     }
     if (a.window!=UINT32_MAX || !a.count || !rbc_value_set(module,code,args[0],false)) return false;
     if (a.index==XR_LIR_SET_DISPLAY) return a.count==1 && rbc_value_string(module,code,a.result,true);

@@ -88,7 +88,7 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
     bool read = v->op == XR_LIR_CLASS_FIELD;
     bool push = v->op == XR_LIR_CLASS_ARRAY_PUSH;
     const XrLirValueHome *object = &c->homes->values[v->operands[0]];
-    if (read || push) c_values_ensure(c,source);
+    if (read || (push && c->homes->owned_frame_needed)) c_values_ensure(c,source);
     const char *operation = "replace";
     if (read) operation = "copy";
     bool string_item = push && c_value_type(c, v->operands[1]) == XR_LIR_STRING;

@@ -71,20 +71,13 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
     if (mutate) {
         uint32_t count=a.index==XR_LIR_MAP_OP_SET ? 3u : a.index==XR_LIR_MAP_OP_REMOVE ? 2u : 1u;
         if (a.count!=count || rbc_value_kind(module,code,args[0])!=XRT_VALUE_MAP_STRING_I64 ||
-            !rbc_value_binding_valid(module,code,function,args[0]) || a.window>=code->homes->workspace_count ||
+            !rbc_value_binding_valid(module,code,function,args[0]) || a.window!=UINT32_MAX ||
             (a.index==XR_LIR_MAP_OP_REMOVE ? !rbc_value_scalar(code,function,a.result,XR_RBC_BITS) : !!a.result)) return false;
-        const XrLirHomeBinding *binding=rbc_value_binding(code,args[0]);
-        const XrLirHomeWorkspace *workspace=&code->homes->workspaces[a.window];
         uint32_t slot = keyed_edit && xr_rbc_module_code_owner(module) ?
             rbc_local_map_binding_slot(code->homes, args[0]) : 0;
         if (a.source != slot || a.other != (slot ? rbc_local_borrow_operand(code, args[1]) : 0))
             return false;
-        bool landing=binding->kind==XR_LIR_HOME_BINDING_LANDING;
-        if (landing != (workspace->kind==XR_LIR_HOME_WORKSPACE_LANDING)) return false;
-        return workspace->type==binding->type && (landing ? workspace->first_owner==SIZE_MAX :
-            workspace->first_owner<code->homes->frame.slot_count &&
-            code->homes->frame.owned_offsets && code->homes->frame.owned_offsets[workspace->first_owner]==workspace->offset) &&
-            (count==1 || rbc_value_string_borrow_operand(module,code,args[1])) &&
+        return (count==1 || rbc_value_string_borrow_operand(module,code,args[1])) &&
             (count!=3 || rbc_value_scalar(code,function,args[2],XR_RBC_BITS));
     }
     bool read = xr_lir_map_reads_key(a.index);

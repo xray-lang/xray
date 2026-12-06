@@ -290,52 +290,32 @@ static bool lir_home_binding_fact(LirHomeBuilder *b, XrLirOwnershipFact fact) {
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"binding read or replacement lost its snapshot");
     return true;
 }
+/* A container or Class Array mutator builds its replacement in its own
+ * pending backing and needs no frame row. Only a binding that copies a
+ * borrowed formal stages the retained owner in a row of its own. */
 static bool lir_home_workspace(LirHomeBuilder *b, XrLirOwnershipFact fact) {
-    if (fact.kind == XR_LIR_OWNERSHIP_CLASS_ARRAY_PUSH) {
-        XrtValuePlanSpec spec;
-        uint32_t ordinal;
-        if (!lir_home_spec(b,(XrLirValueLayoutKey){fact.type,fact.array_element,0},&spec,&ordinal)) return false;
-        XrLirHomeWorkspace workspace = {.block=fact.block,.instruction=fact.instruction,.type=ordinal+1,
-            .kind=XR_LIR_HOME_WORKSPACE_CLASS_ARRAY_PUSH,.value=fact.value};
-        return lir_home_reserve(b,&spec,&workspace.offset,&workspace.first_owner) &&
-            lir_home_append(b,&b->workspaces,&workspace);
-    }
-    bool array = fact.kind == XR_LIR_OWNERSHIP_ARRAY_OPERATION &&
-        xr_lir_array_binding_update(fact.array_operation);
-    bool random_bytes = array && fact.array_operation == XR_LIR_ARRAY_OP_RANDOM_BYTES;
-    bool map = fact.kind == XR_LIR_OWNERSHIP_MAP_OPERATION &&
-        (fact.map_operation == XR_LIR_MAP_OP_SET || fact.map_operation == XR_LIR_MAP_OP_REMOVE || fact.map_operation == XR_LIR_MAP_OP_CLEAR);
-    bool set = fact.kind == XR_LIR_OWNERSHIP_SET_OPERATION &&
-        (fact.set_operation == XR_LIR_SET_ADD || fact.set_operation == XR_LIR_SET_REMOVE || fact.set_operation == XR_LIR_SET_CLEAR);
     bool string = fact.kind == XR_LIR_OWNERSHIP_STRING_OPERATION;
     bool borrowed_copy = (fact.kind == XR_LIR_OWNERSHIP_BINDING_NEW || fact.kind == XR_LIR_OWNERSHIP_BINDING_WRITE) &&
         fact.target_value && fact.target_value <= b->homes->value_count && b->homes->values[fact.target_value].parameter;
-    if (!array && !map && !set && !string && !borrowed_copy) return true;
+    if (!string && !borrowed_copy) return true;
     if (!fact.value || fact.value > b->homes->value_count || !b->homes->bindings || !b->homes->bindings[fact.value].type)
-        return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"mutator has no actual binding payload");
+        return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"binding update has no actual binding payload");
     uint32_t type = b->homes->bindings[fact.value].type;
+    if (string) {
+        if (fact.transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_BORROW ||
+            (fact.string_operation != XR_LIR_STRING_OP_APPEND_CELL && fact.string_operation != XR_LIR_STRING_OP_APPEND_STATE &&
+             fact.string_operation != XR_LIR_STRING_OP_APPEND_REF) || !fact.target_value ||
+            fact.target_value > b->homes->value_count || b->homes->values[fact.target_value].type != type)
+            return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"String append lost its borrowed binding or suffix");
+        return true;
+    }
     XrtValuePlanSpec spec;
     if (!lir_home_binding_spec(b,type,&spec)) return false;
-    /* A landing Map Cell stages its mutations in the caller's landing. */
-    if (map && fact.value == b->landing_cell) {
-        XrLirHomeWorkspace workspace = {.block=fact.block,.instruction=fact.instruction,.type=type,
-            .offset=SIZE_MAX,.first_owner=SIZE_MAX,.kind=XR_LIR_HOME_WORKSPACE_LANDING,.value=fact.value};
-        return lir_home_append(b,&b->workspaces,&workspace);
-    }
-    if (borrowed_copy && spec.kind != XRT_VALUE_STRING && spec.kind != XRT_VALUE_MAP_STRING_I64 && spec.kind != XRT_VALUE_MAP_STRING_STRING &&
+    if (spec.kind != XRT_VALUE_STRING && spec.kind != XRT_VALUE_MAP_STRING_I64 && spec.kind != XRT_VALUE_MAP_STRING_STRING &&
         spec.kind != XRT_VALUE_SET_I64 && !xrt_value_kind_is_array(spec.kind)) return true;
-    if (string && (fact.transfer_mode != XR_LIR_OWNERSHIP_TRANSFER_BORROW ||
-        (fact.string_operation != XR_LIR_STRING_OP_APPEND_CELL && fact.string_operation != XR_LIR_STRING_OP_APPEND_STATE &&
-         fact.string_operation != XR_LIR_STRING_OP_APPEND_REF) || !fact.target_value ||
-        fact.target_value > b->homes->value_count || b->homes->values[fact.target_value].type != type))
-        return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"String append lost its borrowed binding or suffix");
-    /* A binding append builds its replacement in its own pending backing. */
-    if (string) return true;
-    bool bound_workspace = borrowed_copy || random_bytes;
-    XrLirHomeWorkspace workspace = {.block=fact.block,.instruction=fact.instruction,
-        .type=type,.value=bound_workspace ? fact.value : 0};
-    if (borrowed_copy && (b->homes->values[fact.target_value].type != workspace.type ||
-        b->homes->values[fact.target_value].offset != SIZE_MAX || b->homes->values[fact.target_value].first_owner != SIZE_MAX))
+    XrLirHomeWorkspace workspace = {.block=fact.block,.instruction=fact.instruction,.type=type,.value=fact.value};
+    if (b->homes->values[fact.target_value].type != workspace.type ||
+        b->homes->values[fact.target_value].offset != SIZE_MAX || b->homes->values[fact.target_value].first_owner != SIZE_MAX)
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"borrowed binding copy lost its incoming formal");
     if (!lir_home_reserve(b,&spec,&workspace.offset,&workspace.first_owner)) return false;
     return lir_home_append(b,&b->workspaces,&workspace);

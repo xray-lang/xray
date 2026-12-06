@@ -51,7 +51,8 @@ static void c_set_operation(LirC *c,const XrLirInstructionView *v,uint32_t sourc
         c_format(c,", UINT32_C(%" PRIu32 ")));\n",source);
         return;
     }
-    c_values_ensure(c,source);c_text(c,"    { bool removed = false;\n    xrt_native_set_update_place(");
+    if (c->homes->owned_frame_needed) c_values_ensure(c,source);
+    c_text(c,"    { bool removed = false;\n    xrt_native_set_update_place(");
     c_value(c,v->operands[0]);c_format(c,", &(XrtSetUpdate){%s, ",
         v->op==XR_LIR_SET_ADD?"XRT_SET_UPDATE_ADD":v->op==XR_LIR_SET_REMOVE?"XRT_SET_UPDATE_REMOVE":"XRT_SET_UPDATE_CLEAR");
     if (v->op==XR_LIR_SET_CLEAR) c_text(c,"INT64_C(0)");else c_value(c,v->operands[1]);

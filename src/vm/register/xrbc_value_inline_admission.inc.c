@@ -206,16 +206,9 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
             rbc_class_string_operand(module,code,a.other,field->type,member->kind,false);
         if (!rbc_writable_class_array(member->kind)) return false;
         if (class_write) return !a.window && rbc_value_inline_operand(module,code,function,a.other,field->type,false);
-        if (!a.window || a.window>code->homes->workspace_count || !code->homes->workspaces) return false;
-        if (member->kind==XRT_VALUE_ARRAY_STRING) {
-            if (!rbc_value_string_borrow_operand(module,code,a.other)) return false;
-        } else if (!rbc_value_scalar(code,function,a.other,XR_RBC_BITS)) return false;
-        const XrLirHomeWorkspace *workspace=&code->homes->workspaces[a.window-1];
-        const XrtManagedFrameSpec *frame=&code->homes->frame;
-        return workspace->kind==XR_LIR_HOME_WORKSPACE_CLASS_ARRAY_PUSH && workspace->type==field->type &&
-            workspace->value==a.source && workspace->block && workspace->instruction &&
-            frame->owned_offsets && workspace->first_owner<frame->slot_count &&
-            frame->owned_offsets[workspace->first_owner]==workspace->offset;
+        if (a.window) return false;
+        return member->kind==XRT_VALUE_ARRAY_STRING ? rbc_value_string_borrow_operand(module,code,a.other) :
+            rbc_value_scalar(code,function,a.other,XR_RBC_BITS);
     }
     if (class_new || a.operation==XR_RBC_VALUE_RECORD_NEW) {
         if (a.source || a.other || a.window || !xrt_value_kind_has_fields(type->kind) || a.count!=type->field_count ||

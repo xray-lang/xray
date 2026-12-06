@@ -188,9 +188,11 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
     if (!binding->type) {
         c_error(c, XR_LIR_C_INVALID_LIR, "Map mutation lost its binding type"); return;
     }
-    /* A landing Map changes in the caller's landing. */
+    /* A landing Map changes in the caller's landing. The update builds its
+     * replacement in its own pending backing, so it needs this activation's
+     * Frame only when the binding lives there. */
     bool landing = binding->kind == XR_LIR_HOME_BINDING_LANDING;
-    if (!landing) c_values_ensure(c, source);
+    if (!landing && c->homes->owned_frame_needed) c_values_ensure(c, source);
     c_text(c, "    { bool removed = false;\n    ");
     if (binding->kind == XR_LIR_HOME_BINDING_CELL_PAYLOAD_BORROW) {
         c_text(c,"xrt_native_cell_map_update("); c_value(c,binding->source);

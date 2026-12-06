@@ -197,9 +197,7 @@ static void set_homes(void) {
                 CHECK(homes->bindings && homes->bindings[1].kind==XR_LIR_HOME_BINDING_PARAMETER &&
                     homes->bindings[1].parameter==1 && homes->bindings[1].type==set_id &&
                     homes->bindings[1].offset==SIZE_MAX && homes->bindings[1].first_owner==SIZE_MAX);
-                CHECK(homes->workspace_count==1 && homes->workspaces[0].type==set_id &&
-                    homes->workspaces[0].kind==XR_LIR_HOME_WORKSPACE_VALUE &&
-                    homes->workspaces[0].first_owner<homes->frame.slot_count);
+                CHECK(!homes->workspace_count && !homes->owned_frame_needed && !homes->frame.slot_count);
                 bool actual=false;
                 for (size_t e=0;e<homes->event_count;++e) {
                     const XrLirHomeEvent *event=&homes->events[e];

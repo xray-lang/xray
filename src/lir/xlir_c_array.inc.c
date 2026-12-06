@@ -240,8 +240,11 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         c_format(c,"    v%" PRIu32 " = xrt_native_array_capacity(",v->result); c_value(c,v->operands[0]);
         c_format(c,", %s, UINT32_C(%" PRIu32 "));\n",kind,source); return;
     }
-    if (shape->operation != XR_LIR_ARRAY_OP_GET || element == XR_LIR_STRING) c_values_ensure(c,source);
     const XrLirValueHome *home=v->result ? &c->homes->values[v->result] : NULL;
+    /* A binding update builds its replacement in its own pending backing and
+     * needs the Frame only when its binding lives there. */
+    if ((shape->operation != XR_LIR_ARRAY_OP_GET || element == XR_LIR_STRING) &&
+        ((home && home->owner_count) || c->homes->owned_frame_needed)) c_values_ensure(c,source);
     if (shape->operation == XR_LIR_ARRAY_OP_WITH_CAPACITY) {
         c_frame_home_store(c,home->first_owner);
         c_format(c,"xrt_native_array_with_capacity(%s, ",kind);

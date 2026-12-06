@@ -125,11 +125,7 @@ typedef enum XrLirHomeWorkspaceKind {
     XR_LIR_HOME_WORKSPACE_VIEW_BORROW_STAGE,
     /* A READ Set formal has natural Header bytes and no owning Place. Its
      * selected-edge COPY pins one Header here before the complete edge MOVE. */
-    XR_LIR_HOME_WORKSPACE_HEADER_BORROW_STAGE,
-    XR_LIR_HOME_WORKSPACE_CLASS_ARRAY_PUSH,
-    /* A mutation of a landing Map Cell changes the caller's landing; it has
-     * no offset or slot here. */
-    XR_LIR_HOME_WORKSPACE_LANDING
+    XR_LIR_HOME_WORKSPACE_HEADER_BORROW_STAGE
 } XrLirHomeWorkspaceKind;
 typedef struct XrLirHomeWorkspace {
     uint32_t block, instruction, type;
@@ -144,7 +140,7 @@ typedef struct XrLirHomeWorkspace {
      * supplies a borrowed String/Array/Map/Set formal copied into this true-empty stage. Its
      * registered owner is distinct from the actual destination; a single
      * replacement MOVEs it after retain/adopt without fabricating a formal
-     * source Place. CLASS_ARRAY_PUSH names the actual Class receiver here. */
+     * source Place. */
     uint32_t value;
 } XrLirHomeWorkspace;
 
