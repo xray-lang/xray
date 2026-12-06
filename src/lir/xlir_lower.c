@@ -2122,6 +2122,17 @@ static bool lower_direct_call_valid(Lower *c, uint32_t callee, bool invoke) {
     return lower_call_target_valid(c, callee, invoke, false);
 }
 
+static bool lower_capture_owns_atomic(const Lower *c, const XrXirInstruction *reference) {
+    if (reference->immediate < 0 || (uint64_t)reference->immediate >= c->source->function_count) return false;
+    const XrXirFunction *target = &c->source->functions[reference->immediate];
+    if (reference->args[1] > target->parameter_count) return false;
+    /* A managed environment keeps the Atomic alive when the original
+     * binding's last use is the closure constructor. */
+    for (uint32_t p = 0; p < reference->args[1]; ++p)
+        if (lower_type(c, target->parameters[p]) == XR_LIR_ATOMIC_I64) return true;
+    return false;
+}
+
 static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     if (op->op == XR_XIR_GENERATOR_NEW || op->op == XR_XIR_GENERATOR_YIELD || lower_iterator_pull(op->op)) return lower_generator_admit(c, f, op);
     if (op->op == XR_XIR_CLASS_METHOD_REF) {
@@ -2404,16 +2415,17 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (op->args[0] > f->operand_count || op->args[1] > f->operand_count - op->args[0])
             return lower_unsupported(c, "function capture operand range");
         const XrXirFunction *target = &c->source->functions[callee];
+        bool owned = placement == XIR_CLOSURE_OWNED || lower_capture_owns_atomic(c, op);
         for (uint32_t p = 0; p < op->args[1]; ++p) {
             XrLirType type = lower_type(c, target->parameters[p]);
             XrLirCallableType captured;
-            if (placement == XIR_CLOSURE_OWNED && xr_lir_callable_type_view(c->module, type, &captured) == XR_LIR_OK)
+            if (owned && xr_lir_callable_type_view(c->module, type, &captured) == XR_LIR_OK)
                 continue;
             if (type == XR_LIR_I64_CELL || type == XR_LIR_MAP_STRING_I64_CELL) c->scalar_bindings = true;
             if (type != XR_LIR_I1 && type != XR_LIR_I64 && type != XR_LIR_U8 &&
                 type != XR_LIR_U64 && type != XR_LIR_F64 && type != XR_LIR_I64_CELL &&
                 type != XR_LIR_MAP_STRING_I64_CELL &&
-                !(placement == XIR_CLOSURE_OWNED && type == XR_LIR_MAP_STRING_I64))
+                !(owned && (type == XR_LIR_MAP_STRING_I64 || type == XR_LIR_ATOMIC_I64)))
                 return lower_unsupported(c, "FUNCTION_REF captured physical binding transport");
         }
         XrLirType type = lower_type(c, op->type);
@@ -4037,7 +4049,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XirClosureStorage placement = XIR_CLOSURE_UNRESOLVED;
         if (good && xr_xir_compile_closure_placement(c->request->closed, c->function, result, &placement) != XR_XIR_OK)
             good = lower_unsupported(c, "function environment placement disappeared during emission");
-        if (good && placement == XIR_CLOSURE_OWNED) reference.bits = XR_LIR_CLOSURE_OWNED;
+        if (good && (placement == XIR_CLOSURE_OWNED || lower_capture_owns_atomic(c, op)))
+            reference.bits = XR_LIR_CLOSURE_OWNED;
         if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &reference, &f->values[result]));
         xr_free(captures);
         return good;

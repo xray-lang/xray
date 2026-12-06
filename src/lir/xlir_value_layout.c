@@ -267,7 +267,8 @@ static XrLirValueLayoutStatus environment_spec(const XrLirModule *module, const 
             return XR_LIR_VALUE_LAYOUT_ARGUMENT;
         if (child.kind != XRT_VALUE_BOOL && child.kind != XRT_VALUE_I64 && child.kind != XRT_VALUE_U8 &&
             child.kind != XRT_VALUE_U64 && child.kind != XRT_VALUE_F64 && child.kind != XRT_VALUE_FUNCTION &&
-            child.kind != XRT_VALUE_MAP_STRING_I64 && child.kind != XRT_VALUE_CELL) return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
+            child.kind != XRT_VALUE_MAP_STRING_I64 && child.kind != XRT_VALUE_CELL &&
+            child.kind != XRT_VALUE_ATOMIC_I64) return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
         if (child.alignment > spec->alignment) spec->alignment = child.alignment;
         if (!align_size(&spec->size,child.alignment) || !extent_add(&spec->size,child.size,1) ||
             !extent_add(&spec->owned_count,child.owned_count,1)) return XR_LIR_VALUE_LAYOUT_OVERFLOW;

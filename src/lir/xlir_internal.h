@@ -411,8 +411,8 @@ static inline bool xr_lir_invoke_aggregate_type(const XrLirModule *m, XrLirType 
         (data->shape.kind == XR_LIR_TYPE_SUM && data->fields));
 }
 static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType type) {
-    return type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_json_scalar_type(m, type) ||
-        xr_lir_iterator_handle(type) ||
+    return type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_ATOMIC_I64 ||
+        xr_lir_json_scalar_type(m, type) || xr_lir_iterator_handle(type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)) ||
         (xr_lir_invoke_aggregate_type(m, type) && xr_lir_block_owner_type(m, type));
 }

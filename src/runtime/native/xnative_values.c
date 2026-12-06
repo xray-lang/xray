@@ -1394,6 +1394,17 @@ XRAY_API XrtFunction xrt_native_environment_create(XrtManagedFrame *frame, size_
     XrtEnvironmentBorrow view = {0};
     if (status == XRT_MANAGED_OK) status = xrt_environment_borrow(type,owner,&view);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
+    for (size_t p = 0; p < shape.capture_count; ++p) {
+        XrtValueSlotSpec capture = shape.captures[p];
+        XrtValuePlanSpec child;
+        XR_CHECK(xrt_value_plan_view(capture.type, &child) == XRT_MANAGED_OK,
+            "the owned environment has typed captures");
+        if (child.kind == XRT_VALUE_ATOMIC_I64) {
+            XrtManagedHeader *atomic = NULL;
+            memcpy(&atomic, (const unsigned char *)view.payload + capture.offset, sizeof(atomic));
+            xrt_native_atomic_i64_publish(atomic);
+        }
+    }
     return (XrtFunction){input->entry,(uintptr_t)view.payload,owner};
 }
 XRAY_API void xrt_native_cell_create(XrtManagedFrame *frame, size_t slot,

@@ -211,7 +211,7 @@ static bool capture_type(const XrtValuePlan *plan) {
     XrtValueKind kind = plan->view.kind;
     return kind == XRT_VALUE_BOOL || kind == XRT_VALUE_I64 || kind == XRT_VALUE_U8 ||
         kind == XRT_VALUE_U64 || kind == XRT_VALUE_F64 || kind == XRT_VALUE_FUNCTION ||
-        kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_CELL;
+        kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_CELL || kind == XRT_VALUE_ATOMIC_I64;
 }
 static bool zero_bytes_are_null(void);
 static uint32_t field_owner_depth(const XrtValuePlanSpec *spec);

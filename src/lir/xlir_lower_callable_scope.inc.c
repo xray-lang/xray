@@ -42,8 +42,9 @@ static bool lower_lexical_needed(LowerFunction *f) {
             return true;
         if (op->op == XR_XIR_FUNCTION_REF) {
             XirClosureStorage placement;
-            if (xr_xir_compile_closure_placement(f->owner->request->closed, f->owner->function,
-                    f->source->parameter_count + i, &placement) == XR_XIR_OK && placement == XIR_CLOSURE_OWNED)
+            if (lower_capture_owns_atomic(f->owner, op) ||
+                (xr_xir_compile_closure_placement(f->owner->request->closed, f->owner->function,
+                    f->source->parameter_count + i, &placement) == XR_XIR_OK && placement == XIR_CLOSURE_OWNED))
                 return true;
         }
     }
@@ -76,6 +77,17 @@ static bool lower_lexical_storage(LowerFunction *f) {
     for (uint32_t s = 1; s <= lexical->count; ++s) lexical->parents[s] = UINT32_MAX;
     return true;
 }
+static bool lower_lexical_abort_edge(const LowerFunction *f, const XirLexicalEvent *event) {
+    if (event->position != XIR_LEXICAL_ERROR_EDGE || event->ordinal != 1 || event->frontier ||
+        event->target_frontier) return false;
+    const XrXirInstruction *call = &f->source->instructions[event->instruction];
+    if (call->op != XR_XIR_INVOKE && call->op != XR_XIR_INVOKE_INDIRECT) return false;
+    const XrXirBlock *failure = &f->source->blocks[call->targets[1]];
+    const XrXirInstruction *exit = lower_invoke_landing_exit(f->source, failure);
+    /* The asserted business error immediately starts the frame's panic
+     * unwind, which retires every owner still in its temporary scopes. */
+    return exit && exit->op == XR_XIR_PANIC_ERROR;
+}
 static bool lower_lexical_index(LowerFunction *f) {
     LowerLexical *lexical = &f->lexical;
     const XirLexicalFunction *source = &lexical->source;
@@ -89,6 +101,7 @@ static bool lower_lexical_index(LowerFunction *f) {
         else if (event->position == XIR_LEXICAL_BEFORE) head = &lexical->before[event->instruction];
         else if (event->position == XIR_LEXICAL_AFTER) head = &lexical->after[event->instruction];
         else if (event->kind == XIR_LEXICAL_PANIC && event->target == UINT32_MAX) continue;
+        else if (lower_lexical_abort_edge(f, event)) continue;
         else return lower_unsupported(f->owner, "owned function extent on an unsupported outcome");
         lexical->next[n - 1] = *head;
         *head = n - 1;
