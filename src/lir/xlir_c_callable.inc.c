@@ -343,9 +343,9 @@ static bool c_callable_scalar_path(LirC *c, const XrLirFunctionData *f, uint32_t
             }
             if (v->op == XR_LIR_RET) {
                 if (c) {
-                    c_text(c,"    return (XrlStepValue){xrt_task_scalar_from_u64((uint64_t)");
+                    c_text(c,"    return XRL_STEP_READY(xrt_task_scalar_from_u64((uint64_t)");
                     c_callable_scalar_operand(c,f,v->operands[0],captures);
-                    c_text(c,"), 0};\n");
+                    c_text(c,"));\n");
                 }
                 return true;
             }
@@ -407,7 +407,7 @@ static void c_callable_step_thunk(LirC *c, XrLirFunction function, XrLirFunction
         c_text(c,"}");
     }
     c_text(c,");\n    if (step.wait_for || step.result.kind != XRT_TASK_VALUE || step.result.failure) {\n"
-        "        cold->step = step; return (XrlStepValue){0, 1};\n    }\n    return (XrlStepValue){step.result.value, 0};\n");
+        "        cold->step = step; return XRL_STEP_PENDING(cold);\n    }\n    return XRL_STEP_READY(step.result.value);\n");
     if (scalar && !outlined) c_text(c,"#endif\n");
     c_text(c,"}\n");
     if (outlined) c_text(c,"#endif\n");
@@ -469,12 +469,12 @@ static void c_callable_entries(LirC *c) {
         if (step_type) {
             c_format(c, "static XrlStepValue xrl_step_thunk_%" PRIu32 "(uintptr_t context", function.id);
             c_callable_parameters(c, signature, true); c_text(c, ", XrlColdStep *cold) {\n    (void)cold;\n    ");
-            if (signature.result == XR_LIR_U64) c_text(c, "return (XrlStepValue){xrt_task_scalar_from_u64(");
-            else if (signature.result != XR_LIR_UNIT) c_text(c, "return (XrlStepValue){(int64_t)");
+            if (signature.result == XR_LIR_U64) c_text(c, "return XRL_STEP_READY(xrt_task_scalar_from_u64(");
+            else if (signature.result != XR_LIR_UNIT) c_text(c, "return XRL_STEP_READY((int64_t)");
             c_format(c, "xrl_thunk_%" PRIu32 "(context", function.id);
             for (uint32_t p = 0; p < signature.parameter_count; ++p) c_format(c,", a%" PRIu32,p);
-            c_text(c, signature.result == XR_LIR_U64 ? ")), 0};\n" : signature.result == XR_LIR_UNIT ? ");\n" : "), 0};\n");
-            if (signature.result == XR_LIR_UNIT) c_text(c, "    return (XrlStepValue){0, 0};\n");
+            c_text(c, signature.result == XR_LIR_U64 ? ")));\n" : signature.result == XR_LIR_UNIT ? ");\n" : "));\n");
+            if (signature.result == XR_LIR_UNIT) c_text(c, "    return XRL_STEP_READY(0);\n");
             c_text(c, "}\n");
         }
         c_format(c,"static const XrlFnEntry xrl_entry_%" PRIu32 " = {.s%" PRIu32 "=xrl_thunk_%" PRIu32,
