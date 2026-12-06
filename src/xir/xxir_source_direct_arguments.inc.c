@@ -118,7 +118,8 @@ static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
     }
     if ((!plan.named_arguments && !source_argument_arity(ctx,node,index,supplied)) || !source_call_plan_arguments(ctx,node,&plan,&syntax,own_constraints)) return false;
     const bool lexical_record = request->json_parse_classes && count == 1 &&
-        (xr_xir_type_is_class(&ctx->types, types[0]) || xr_xir_type_is_struct(&ctx->types, types[0]));
+        (xr_xir_type_is_class(&ctx->types, types[0]) || xr_xir_type_is_struct(&ctx->types, types[0]) ||
+         source_json_optional_record_payload(ctx, types[0]) != XR_XIR_UNIT);
     if (lexical_record) {
         /* Only the governed source expansion can discharge this bound by
          * constructing from an authentic schema. No generic call is emitted. */

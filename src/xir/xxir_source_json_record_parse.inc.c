@@ -373,3 +373,38 @@ static bool source_json_parse_record(SourceContext *ctx, AstNode *node,
     return source_json_parse_record_value(ctx, node, &decoder, &input, value) &&
         (!pending || source_json_finish_record(ctx, node, pending, value));
 }
+
+static bool source_json_parse_optional_record(SourceContext *ctx, AstNode *node,
+    const SourceDirectArguments *call, const SourceJsonClassSchema *classes, XrXirType payload,
+    SourceValue *value) {
+    if (call->count != 2 || !call->values)
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON nullable record reader lost its arguments");
+    const SourceName *predicate = source_json_declaration(ctx, ctx->json_parse_module, "jsonIsNullDocument");
+    if (!predicate || predicate->kind != SOURCE_FUNCTION || !source_declaration_exported(ctx, predicate))
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.parse requires its exported null document probe");
+    const XrXirFunction *function = &ctx->functions[predicate->index];
+    const XrXirFunctionIdentity *identity = &ctx->identities[predicate->index];
+    if (identity->module + 1 != ctx->json_parse_module || identity->nominal_owner ||
+        identity->native_callable || identity->capture_owner || identity->cleanup_owner ||
+        (identity->promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST)) ||
+        ctx->generics[predicate->index].parameter_count || function->parameter_count != 1 ||
+        !function->parameters || function->parameters[0] != XR_XIR_STRING || function->result != XR_XIR_BOOL ||
+        function->error_type != XR_XIR_NEVER || function->consume_parameter_count || function->escaping_parameter_count)
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.parse requires its exact null document probe");
+
+    SourceValue is_null, absent, decoded, present;
+    if (!source_json_record_call(ctx, node, predicate->index, call->values, 1, &is_null, NULL) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_NONE,.type=call->result}, &absent))
+        return false;
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    uint32_t omitted = body->current_block.identity;
+    SourceGuard guard;
+    SourceDirectArguments inner = *call;
+    inner.result = payload;
+    if (!source_guard_open(ctx, is_null, true, &guard) ||
+        !source_json_parse_record(ctx, node, &inner, classes, &decoded) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=call->result,
+            .args={decoded.id}}, &present)) return false;
+    uint32_t supplied = body->current_block.identity;
+    return source_guard_close(ctx, &guard) && source_json_decode_phi(ctx, omitted, absent, supplied, present, value);
+}

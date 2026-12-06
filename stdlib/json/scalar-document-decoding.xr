@@ -259,7 +259,7 @@ export fn jsonParseStringDocument(text: string) throws(JSON.ParseError) -> strin
 }
 
 // Probe only the null token. Each non-null document is parsed by its typed reader.
-fn jsonIsNullDocument(text: string) -> bool {
+export fn jsonIsNullDocument(text: string) -> bool {
     const bytes = text.copyBytes()
     const start = jsonWhitespaceEnd(bytes, 0)
     if (start >= len(bytes) || bytes[start] != 110) { return false }

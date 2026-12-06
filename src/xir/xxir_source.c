@@ -1524,6 +1524,8 @@ static bool source_scalar_text(SourceContext *ctx,AstNode *node,SourceValue inpu
 #include "xxir_source_json_class_decode.inc.c"
 static bool source_json_parse_record(SourceContext *, AstNode *, const SourceDirectArguments *,
     const SourceJsonClassSchema *, SourceValue *);
+static bool source_json_parse_optional_record(SourceContext *, AstNode *, const SourceDirectArguments *,
+    const SourceJsonClassSchema *, XrXirType, SourceValue *);
 static bool source_json_parse_closed_record(SourceContext *, AstNode *, const SourceDirectArguments *, SourceValue *);
 static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *binding,
     SourceName *target,SourceExpectedType result_context,SourceValue *value) {
@@ -1567,9 +1569,12 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
     XrXirInstruction call_op={kind,prepared.result,{0},{0},target->index,{0}};
     AstNode *reference=node->type==AST_CALL_EXPR?node->as.call_expr.callee:node;
     uint32_t reference_before=ctx->query.reference_count;
-    if (lexical_parse && (xr_xir_type_is_struct(&ctx->types, prepared.result) || classes)) {
+    XrXirType optional_record = lexical_parse ? source_json_optional_record_payload(ctx, prepared.result) : XR_XIR_UNIT;
+    if (lexical_parse && (xr_xir_type_is_struct(&ctx->types, prepared.result) || classes || optional_record)) {
         if (!source_query_reference(ctx,reference,binding,target,XR_XIR_SOURCE_CALL) ||
             !source_direct_call_signature(ctx,node,target->index,&prepared,reference_before)) return false;
+        if (optional_record)
+            return source_json_parse_optional_record(ctx, node, &prepared, classes, optional_record, value);
         if (!classes && !ctx->comptime_capacity && !ctx->literal_definition &&
             !ctx->identities[ctx->function].nominal_owner && !xr_xir_type_span(&ctx->types, prepared.result))
             return source_json_parse_closed_record(ctx, node, &prepared, value);

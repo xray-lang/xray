@@ -865,7 +865,8 @@ def run_json_read_controls(args, work):
     run_cold_json_require_path(args, work)
 
 
-def run_json_class_forwarder_case(args, work, provider_source, consumer_source, expected, *, unowned=None):
+def run_json_class_forwarder_case(args, work, provider_source, consumer_source, expected, *,
+                                  unowned=None, denial=b"type argument does not prove the declared constraint"):
     warm = work / "warm"
     warm.mkdir(parents=True)
     shutil.copyfile(provider_source, warm / "generic-forward.xr")
@@ -904,7 +905,7 @@ def run_json_class_forwarder_case(args, work, provider_source, consumer_source, 
         denied = invoke(cold, "unowned", [args.driver, "cold-class-forwarder", root, packet, digest,
                         namespace, denied_source, generated, "both"], env=env)
         require(denied[:2] == (1, b"") and
-                denied[2].rstrip().endswith(b"type argument does not prove the declared constraint") and
+                denied[2].rstrip().endswith(denial) and
                 not generated.exists(), (denied, cold))
 
 
@@ -936,6 +937,13 @@ def run_json_lexical_reader_authority(args, work):
     run_json_class_forwarder_case(args, work / "initializer", fixtures / "initializer-provider.xr",
                                  fixtures / "initializer-consumer.xr", initializer_output,
                                  unowned=fixtures / "initializer-private.xr")
+    optional_output = ("true\n1\n0\n雪!\n10\n1\nabsent\nParseError.InvalidSyntax\nParseError.TypeMismatch\n"
+                       "ParseError.UnknownField\nParseError.DuplicateField\nParseError.MissingField\n1\n"
+                       "true\n0\ntrue\n湖\n1\nParseError.OutOfRange\n1\n").encode("utf-8")
+    run_json_class_forwarder_case(args, work / "optional-root", fixtures / "optional-root-provider.xr",
+                                 fixtures / "optional-root-consumer.xr", optional_output,
+                                 unowned=fixtures / "optional-root-private.xr",
+                                 denial=b"JSON class decoding requires an accessible public explicit constructor")
 
 
 def run_cold_json_derived_class(args, work):

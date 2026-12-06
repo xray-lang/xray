@@ -25,6 +25,12 @@ static SourceName *source_json_declaration(SourceContext *ctx, uint32_t module, 
     }
     return NULL;
 }
+static XrXirType source_json_optional_record_payload(const SourceContext *ctx, XrXirType type) {
+    XrXirType payload = xr_xir_nullable_element(&ctx->types, type);
+    return xr_xir_type_is_struct(&ctx->types, payload) || xr_xir_type_is_class(&ctx->types, payload) ?
+        payload : XR_XIR_UNIT;
+}
+
 static bool source_json_enum_name(SourceContext *ctx, const char *name) {
     for (size_t i = 0; i < sizeof(xir_json_enums) / sizeof(*xir_json_enums); ++i) {
         if (source_text_same(ctx, NULL, name, xir_json_enums[i].name)) return true;
