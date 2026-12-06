@@ -1241,7 +1241,7 @@ XRAY_API int64_t xrt_native_parallel_plan_reduce_i64(const XrtNativeClassField *
     const XrtClassFieldAccess field = native_class_field(lifecycle, source);
     XrtNativePlanI64Reduce native = {start, body, combine, body_environment, combine_environment};
     const XrtPlanI64Reduce request = {
-        .dispatch={.instance=field.instance, .plan=field.plan, .lifecycle_field=field.index,
+        .dispatch={.instance=field.instance, .plan=field.plan, .lifecycle_field=lifecycle->field,
             .lanes_field=lanes_field, .empty_field=empty_field, .count=count, .workers=workers},
         .initial=initial, .lane=native_plan_reduce_lane, .combine=native_plan_reduce_combine, .context=&native};
     XrtExecutionFailure failure = {0};
@@ -1261,7 +1261,7 @@ XRAY_API void xrt_native_parallel_plan_map_into_i64(const XrtPlace *binding, Xrt
     if (!owner || !body) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     const XrtClassFieldAccess field = native_class_field(lifecycle, source);
     const XrtPlanI64Dispatch plan = {.instance=field.instance, .plan=field.plan,
-        .lifecycle_field=field.index, .lanes_field=lanes_field, .empty_field=empty_field,
+        .lifecycle_field=lifecycle->field, .lanes_field=lanes_field, .empty_field=empty_field,
         .count=count, .workers=workers};
     const XrtBackingTypes *types = NULL;
     XrtExecutionFailure failure = {0};
