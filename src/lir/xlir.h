@@ -83,6 +83,7 @@ enum XrLirBuiltinType {
     XR_LIR_MAP_STRING_BOOL,
     XR_LIR_MAP_STRING_F64,
     XR_LIR_ITERATOR_RUNE,
+    XR_LIR_SENDER_ARRAY_U8, XR_LIR_RECEIVER_ARRAY_U8,
     XR_LIR_TYPE_COUNT
 };
 
@@ -134,9 +135,21 @@ static inline uint32_t xr_lir_worker_arguments(uint32_t count, const XrLirType *
     return count - (count && types && types[count - 1] == XR_LIR_STATE);
 }
 
+/* XR_LIR_ARRAY denotes the admitted Array<u8> payload. The operation also
+ * verifies the Array operand or result field's exact element. */
+static inline XrLirType xr_lir_channel_element(XrLirType type, bool sending) {
+    if (type == (sending ? XR_LIR_SENDER_I64 : XR_LIR_RECEIVER_I64)) return XR_LIR_I64;
+    if (type == (sending ? XR_LIR_SENDER_STRING : XR_LIR_RECEIVER_STRING)) return XR_LIR_STRING;
+    if (type == (sending ? XR_LIR_SENDER_ARRAY_U8 : XR_LIR_RECEIVER_ARRAY_U8)) return XR_LIR_ARRAY;
+    return XR_LIR_TYPE_INVALID;
+}
+
 static inline bool xr_lir_channel_endpoint(XrLirType type) {
-    return type == XR_LIR_SENDER_I64 || type == XR_LIR_RECEIVER_I64 ||
-        type == XR_LIR_SENDER_STRING || type == XR_LIR_RECEIVER_STRING;
+    return xr_lir_channel_element(type, true) || xr_lir_channel_element(type, false);
+}
+
+static inline bool xr_lir_channel_byte_array_endpoint(XrLirType type) {
+    return xr_lir_channel_element(type, true) == XR_LIR_ARRAY || xr_lir_channel_element(type, false) == XR_LIR_ARRAY;
 }
 
 /* An owned payload with no identity and no finalizer: Strings, String-keyed

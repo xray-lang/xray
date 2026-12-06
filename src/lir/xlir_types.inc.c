@@ -565,6 +565,25 @@ static bool lir_class_parent_valid(const XrLirModule *m, XrLirTypeView shape, Xr
         inherited->shape.count <= payload->shape.count &&
         lir_record_schema_equal(inherited->fields, payload->fields, inherited->shape.count, true);
 }
+static bool lir_local_channel_shape(const XrLirModule *m, XrLirTypeView shape,
+    XrLirType array_element, const XrLirRecordField *fields, const XrLirSumVariant *variants) {
+    /* Callable result types describe what an invocation may construct, not
+     * which values the callable owns. Captures have their own storage proof. */
+    if (shape.kind == XR_LIR_TYPE_CALLABLE) return false;
+    if (xr_lir_internal_local_channel_type(m, shape.element) || xr_lir_internal_local_channel_type(m, array_element))
+        return true;
+    if (!fields) return false;
+    uint32_t count = shape.count;
+    if (variants) {
+        XrLirSumVariant last = variants[shape.count - 1];
+        count = last.field_begin + last.field_count;
+    }
+    for (uint32_t f = 0; f < count; ++f)
+        if (xr_lir_internal_local_channel_type(m, fields[f].type) ||
+            xr_lir_internal_local_channel_type(m, fields[f].array_element)) return true;
+    return false;
+}
+
 XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *m) {
     if (m->type_count > m->type_capacity || m->type_count > UINT32_MAX - XR_LIR_TYPE_COUNT ||
         (m->type_capacity && !m->types) || (m->type_index_capacity && !m->type_index) ||
@@ -604,6 +623,8 @@ XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *m) {
                 (type.variants || type.variant_count)) ||
             class_payload_only != type.class_payload_only ||
             !lir_type_element_valid(m, type.shape, type.cell_element, n) ||
+            type.local_channel != lir_local_channel_shape(m, type.shape, type.cell_element, type.fields, type.variants) ||
+            (type.local_channel && (type.shape.kind == XR_LIR_TYPE_CLASS || type.shape.kind == XR_LIR_TYPE_CELL)) ||
             m->type_index[lir_type_slot(m, type.shape, &type.callable, type.cell_element, type.fields,
                 &type.record, type.variants)] != n + 1) return false;
     }
@@ -667,6 +688,9 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
             return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     } else if (record || variants || (fields && shape.kind != XR_LIR_TYPE_TUPLE))
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+    bool local_channel = lir_local_channel_shape(m, shape, cell_element, fields, variants);
+    if (local_channel && (shape.kind == XR_LIR_TYPE_CLASS || shape.kind == XR_LIR_TYPE_CELL))
+        return lir_fail(m, XR_LIR_UNSUPPORTED);
     if (!m->type_index_capacity || m->type_count >= m->type_index_capacity / 2)
         if (!lir_type_index_grow(m)) return m->failure;
     uint32_t slot = lir_type_slot(m, shape, callable, cell_element, fields, record, variants);
@@ -744,7 +768,8 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
             .variants=owned_variants, .variant_count=shape.kind==XR_LIR_TYPE_SUM ? shape.count : 0,
             .record=owned_record,
             .record_names=names,.record_name_capacity=name_capacity,
-            .inline_display=lir_inline_display_shape(m,shape,owned_fields), .class_payload_only=class_payload_only};
+            .inline_display=lir_inline_display_shape(m,shape,owned_fields),
+            .class_payload_only=class_payload_only,.local_channel=local_channel};
         m->type_index[slot] = ++m->type_count;
         *output = XR_LIR_TYPE_COUNT + m->type_index[slot] - 1;
         return XR_LIR_OK;
@@ -1175,6 +1200,7 @@ XR_FUNC XrLirStatus xr_lir_type_layout(const XrLirModule *m, XrLirType type,
             layout.size = 8; layout.alignment = 8; break;
         case XR_LIR_PANIC_INFO: case XR_LIR_ERASED_ERROR:
         case XR_LIR_SENDER_STRING: case XR_LIR_RECEIVER_STRING:
+        case XR_LIR_SENDER_ARRAY_U8: case XR_LIR_RECEIVER_ARRAY_U8:
         case XR_LIR_ATOMIC_F64: case XR_LIR_ATOMIC_BOOL: case XR_LIR_ATOMIC_I64:
         case XR_LIR_SENDER_I64: case XR_LIR_RECEIVER_I64: case XR_LIR_ITERATOR_I64: case XR_LIR_ITERATOR_RUNE:
         case XR_LIR_STRING: case XR_LIR_ARRAY: case XR_LIR_MAP_STRING_I64: case XR_LIR_MAP_STRING_STRING: case XR_LIR_MAP_STRING_BOOL:

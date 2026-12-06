@@ -136,6 +136,7 @@ typedef struct XrLirTypeData {
     uint32_t inline_array_operations[XR_LIR_ARRAY_OP_PUSH];
     bool inline_display;
     bool class_payload_only; /* A row with fields admitted only in class payloads. */
+    bool local_channel; /* An owned path reaches a channel with local-only endpoints. */
 } XrLirTypeData;
 struct XrLirModule {
     XrLirTypeData *types;
@@ -348,6 +349,10 @@ static inline const XrLirTypeData *xr_lir_internal_constructed_data(const XrLirM
     if (!m || type < XR_LIR_TYPE_COUNT || !m->types || m->type_count > m->type_capacity ||
         type - XR_LIR_TYPE_COUNT >= m->type_count) return NULL;
     return &m->types[type - XR_LIR_TYPE_COUNT];
+}
+static inline bool xr_lir_internal_local_channel_type(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
+    return data ? data->local_channel : xr_lir_channel_byte_array_endpoint(type);
 }
 XR_FUNC bool xr_lir_internal_type_valid(const XrLirModule *, XrLirType type, bool unit);
 XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *);

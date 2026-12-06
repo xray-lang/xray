@@ -108,7 +108,7 @@ static XrtManagedStatus module_layout_slots(XrtModuleLayout *layout) {
             (slot->flags & ~XRT_MODULE_SLOT_MUTABLE)) return XRT_MANAGED_ARGUMENT;
         const ModuleType *type = &layout->types[slot->type - 1];
         /* The direct slot ABI admits only its supported binding families. */
-        if (!type->supported || type->spec.kind == XRT_VALUE_MAP_STRING_STRING ||
+        if (!type->supported || xrt_value_plan_has_local_channel(type->plan) || type->spec.kind == XRT_VALUE_MAP_STRING_STRING ||
             type->spec.kind == XRT_VALUE_ARRAY_BOOL || type->spec.kind == XRT_VALUE_ARRAY_RUNE ||
             slot->size != type->spec.size || slot->alignment != type->spec.alignment ||
             slot->alignment > layout->view.payload_alignment || !module_align(&end, slot->alignment) ||

@@ -251,7 +251,8 @@ static bool rbc_task_argument(const XrRbcModule *module, const XrRbcValueCode *c
     if (kind==XRT_VALUE_ARRAY_I64) return rbc_value_array(module,code,value,false);
     if (kind==XRT_VALUE_CLASS)
         return rbc_value_inline(module,code,value,false) && xrt_value_image_task_key_shape(xr_rbc_module_value_image(module),rbc_value_home(code,value)->type);
-    return (kind == XRT_VALUE_ATOMIC_I64 || kind == XRT_VALUE_ATOMIC_BOOL || xrt_value_kind_is_channel_endpoint(kind)) &&
+    return (kind == XRT_VALUE_ATOMIC_I64 || kind == XRT_VALUE_ATOMIC_BOOL ||
+        (xrt_value_kind_is_channel_endpoint(kind) && !xrt_value_kind_is_local_channel(kind))) &&
         rbc_value_inline(module,code,value,false);
 }
 
@@ -1136,8 +1137,8 @@ static bool rbc_channel_pair_home(const XrRbcModule *module, const XrRbcValueCod
     const XrtValueImageSlot *fields = image->slots + pair->first_field;
     XrtValueKind sender = image->types[fields[0].type - 1].kind;
     XrtValueKind receiver = image->types[fields[1].type - 1].kind;
-    return (sender == XRT_VALUE_SENDER_I64 && receiver == XRT_VALUE_RECEIVER_I64) ||
-        (sender == XRT_VALUE_SENDER_STRING && receiver == XRT_VALUE_RECEIVER_STRING);
+    XrtValueKind element = xrt_value_channel_element(sender, true);
+    return element != XRT_VALUE_KIND_COUNT && element == xrt_value_channel_element(receiver, false);
 }
 static bool rbc_channel_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *fn,XrRbcValueAccess a) {
@@ -1162,25 +1163,29 @@ static bool rbc_channel_access_valid(const XrRbcModule *module,const XrRbcValueC
         return kind==(a.operation==XR_RBC_VALUE_CHANNEL_RECV_OR ? XRT_VALUE_RECEIVER_I64 : XRT_VALUE_SENDER_I64) && rbc_value_scalar(code,fn,a.other,XR_RBC_BITS) &&
             rbc_value_scalar(code,fn,a.result,XR_RBC_BITS);
     bool receive=timed_recv || a.operation==XR_RBC_VALUE_CHANNEL_TRY_RECV || a.operation==XR_RBC_VALUE_CHANNEL_RECV;
-    bool text=kind==XRT_VALUE_SENDER_STRING || kind==XRT_VALUE_RECEIVER_STRING;
+    XrtValueKind element = xrt_value_channel_element(kind, !receive);
+    if (element == XRT_VALUE_KIND_COUNT || (element == XRT_VALUE_ARRAY_U8 &&
+        a.operation != XR_RBC_VALUE_CHANNEL_TRY_SEND && a.operation != XR_RBC_VALUE_CHANNEL_TRY_RECV)) return false;
     if (receive) {
-        XrtValueKind receiver = text ? XRT_VALUE_RECEIVER_STRING : XRT_VALUE_RECEIVER_I64;
-        if (kind != receiver || (timed_recv ? !rbc_value_scalar(code,fn,a.other,XR_RBC_BITS) : a.other != 0)) return false;
-    } else if (text) {
-        if (kind != XRT_VALUE_SENDER_STRING || (!timed_send && a.operation != XR_RBC_VALUE_CHANNEL_TRY_SEND) ||
+        if (timed_recv ? !rbc_value_scalar(code,fn,a.other,XR_RBC_BITS) : a.other != 0) return false;
+    } else if (element == XRT_VALUE_ARRAY_U8) {
+        if (rbc_value_kind(module, code, a.other) != element || !rbc_value_array(module, code, a.other, false)) return false;
+    } else if (element == XRT_VALUE_STRING) {
+        if ((!timed_send && a.operation != XR_RBC_VALUE_CHANNEL_TRY_SEND) ||
             !rbc_value_string_borrow_operand(module,code,a.other)) return false;
-    } else if (kind != XRT_VALUE_SENDER_I64 || !rbc_value_scalar(code,fn,a.other,XR_RBC_BITS)) return false;
+    } else if (!rbc_value_scalar(code,fn,a.other,XR_RBC_BITS)) return false;
     if (!rbc_value_inline(module,code,a.result,true)) return false;
     const XrtValueImageType *sum=&image->types[rbc_value_home(code,a.result)->type-1];
-    if (sum->kind!=XRT_VALUE_SUM || (text && receive ? !sum->dynamic_owners : !xrt_value_image_type_owner_free(sum)) ||
+    bool managed = element != XRT_VALUE_I64;
+    if (sum->kind!=XRT_VALUE_SUM || (managed && receive ? !sum->dynamic_owners : !xrt_value_image_type_owner_free(sum)) ||
         sum->variant_count!=4 ||
         sum->sum_tag_size!=1 || sum->sum_tag>=sum->size || sum->field_count!=(receive ? 1u : 0u)) return false;
     for (uint32_t v=0;v<4;++v)
         if (image->variants[sum->first_variant+v].field_count!=(receive && !v ? 1u : 0u)) return false;
     if (!receive) return true;
     const XrtValueImageSlot field=image->slots[sum->first_field];
-    return image->types[field.type-1].kind==(text ? XRT_VALUE_STRING : XRT_VALUE_I64) &&
-        field.offset<=sum->size && (text ? sizeof(XrtManagedHeader *) : sizeof(int64_t))<=sum->size-field.offset;
+    return image->types[field.type-1].kind == element &&
+        field.offset<=sum->size && (managed ? sizeof(XrtManagedHeader *) : sizeof(int64_t))<=sum->size-field.offset;
 }
 
 XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,

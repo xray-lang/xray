@@ -373,6 +373,8 @@ static XrLirType lower_type(const Lower *c, XrXirType type) {
         XrXirType element = xr_xir_channel_element(c->source->types, type);
         if (element == XR_XIR_I64) return sender ? XR_LIR_SENDER_I64 : XR_LIR_RECEIVER_I64;
         if (element == XR_XIR_STRING) return sender ? XR_LIR_SENDER_STRING : XR_LIR_RECEIVER_STRING;
+        if (lower_array_element(c, element) == XR_LIR_U8)
+            return sender ? XR_LIR_SENDER_ARRAY_U8 : XR_LIR_RECEIVER_ARRAY_U8;
     }
     if (type == XR_XIR_JSON_VALUE) return c->json_scalar;
     XrLirType owned = lower_constructed_type(c, type);
@@ -1293,6 +1295,7 @@ static bool lower_state_layout(Lower *c) {
         if (physical.payload == XR_LIR_U32 || physical.array_element == XR_LIR_I1 ||
             physical.array_element == XR_LIR_RUNE ||
             xr_lir_array_inner_element(c->module, physical.array_element) ||
+            xr_lir_internal_local_channel_type(c->module, physical.array_element) ||
             !xr_lir_internal_state_payload(c->module, physical.payload, &physical.size, &physical.alignment)) {
             XrLirSource source = lower_slot_source(c, s);
             lower_error_source(c, XR_LIR_UNSUPPORTED,
@@ -2674,6 +2677,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             if (worker->parameters[a] == XR_XIR_I64) continue;
             uint32_t value = f->operands[first + a];
             XrLirType formal = lower_type(c, worker->parameters[a]);
+            if (xr_lir_channel_byte_array_endpoint(formal))
+                return lower_unsupported(c, "go byte-array channel endpoint argument");
             /* A Task argument gives the worker an owner of its own. Only the
              * go that produced a handle names its worker's business error. */
             bool task = xr_lir_task_handle(formal) && lower_task_error(c, worker->parameters[a]) == XR_XIR_NEVER;
@@ -4410,6 +4415,10 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             return lower_unsupported(c, "channel endpoint element type");
         if (endpoint == XR_LIR_RECEIVER_STRING && channel == XR_LIR_CHANNEL_RECV_OR)
             return lower_unsupported(c, "default-valued string channel receive");
+        if (xr_lir_channel_byte_array_endpoint(endpoint) &&
+            (channel == XR_LIR_CHANNEL_SEND || channel == XR_LIR_CHANNEL_RECV || channel == XR_LIR_CHANNEL_RECV_OR ||
+                channel == XR_LIR_CHANNEL_SEND_TIMEOUT || channel == XR_LIR_CHANNEL_RECV_TIMEOUT))
+            return lower_unsupported(c, "blocking byte-array channel operation");
         XrLirInstruction call = {.op=channel, .type=lower_type(c, op->type),
             .operands=args, .operand_count=count, .source=lower_source(c)};
         if (channel == XR_LIR_CHANNEL_CLOSE)

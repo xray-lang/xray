@@ -36,6 +36,7 @@ struct XrtValuePlan {
     bool checked_leaf_owners;
     bool class_payload_only;
     bool collection_union;
+    bool local_channel;
     /* Nesting of dynamic sums and nullable gates, including this plan. */
     uint32_t owner_depth;
     XrtBillingOwner *billing;
@@ -190,6 +191,18 @@ static bool record_map_kind(XrtValueKind kind) {
 static bool optional_record_map_field(const XrtValuePlanSpec *spec) {
     return spec->kind == XRT_VALUE_NULLABLE &&
         spec->nullable.element->view.kind == XRT_VALUE_MAP_STRING_RECORD;
+}
+
+XR_FUNCDEF bool xrt_value_plan_has_local_channel(const XrtValuePlan *plan) {
+    return plan && plan->local_channel;
+}
+
+static bool plan_local_channel(const XrtValuePlanSpec *spec) {
+    if (xrt_value_kind_is_local_channel(spec->kind) || xrt_value_plan_has_local_channel(spec->element) ||
+        xrt_value_plan_has_local_channel(spec->nullable.element)) return true;
+    for (size_t f = 0; f < spec->field_count; ++f)
+        if (xrt_value_plan_has_local_channel(spec->fields[f].type)) return true;
+    return false;
 }
 
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
@@ -458,7 +471,7 @@ XR_FUNC bool xrt_host_stat_row_matches(const XrtValuePlanSpec *spec) {
 }
 
 static bool class_payload_valid(const XrtValuePlanSpec *spec) {
-    if (!spec->element || spec->element->view.kind != XRT_VALUE_RECORD ||
+    if (!spec->element || spec->element->view.kind != XRT_VALUE_RECORD || spec->element->local_channel ||
         spec->element->view.record_scalar_optionals || spec->element->view.record_json_fields)
         return false;
     if (spec->class_storage == XR_NATIVE_DECLARATION_FILE_STAT)
@@ -700,6 +713,7 @@ XR_FUNCDEF XrtManagedStatus xrt_value_plan_new(XrtBillingOwner *billing, const X
     atomic_init(&plan->references, -1);
     plan->checked_leaf_owners = plan_has_checked_leaf_owners(spec);
     plan->collection_union = xrt_value_plan_collection_union(spec);
+    plan->local_channel = plan_local_channel(spec);
     /* Class construction checks these tags before publishing the payload. The
      * bare row cannot be embedded through a transport that omits that check. */
     plan->class_payload_only = plan_has_class_only_fields(spec);

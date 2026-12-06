@@ -35,6 +35,7 @@ XR_FUNC void xrt_channel_types_drop(XrtChannelTypes *);
 XR_FUNC XrtManagedStatus xrt_channel_new(const XrtChannelTypes *, XrtValuePlan *element,
     int64_t capacity, uint32_t origin, XrtChannelPair *empty);
 /* Borrow the queue's actual payload plan while the endpoint is owned. */
+XR_FUNC const XrtValuePlan *xrt_channel_endpoint_plan(const XrtManagedHeader *, XrtValueKind);
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_string_plan(const XrtManagedHeader *, XrtValueKind);
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_i64_plan(const XrtManagedHeader *, XrtValueKind);
 XR_FUNC bool xrt_channel_endpoint_matches(const XrtManagedHeader *, XrtValueKind);

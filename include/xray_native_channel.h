@@ -7,6 +7,7 @@
 #define XRAY_NATIVE_CHANNEL_H
 #include "xray_native_managed_root.h"
 #include "xray_native_task.h"
+#include "xray_native_value_image.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -15,12 +16,13 @@ extern "C" {
 /* The two destinations are managed owners in the current activation. An
  * allocation failure preserves both prior values. */
 XRAY_API XrtManagedStatus xrt_native_channel_new_checked(XrtManagedFrame *, size_t first_owner,
-    int64_t capacity, bool string, uint32_t source);
-XRAY_API void xrt_native_channel_string_new(XrtManagedFrame *, size_t first_owner, int64_t capacity, uint32_t source);
+    int64_t capacity, XrtValueKind element, uint32_t source);
+XRAY_API void xrt_native_channel_new(XrtManagedFrame *, size_t first_owner,
+    int64_t capacity, XrtValueKind element, uint32_t source);
 XRAY_API uint32_t xrt_native_channel_string_try_send(XrtManagedHeader *, XrtManagedHeader *value, uint32_t source);
 XRAY_API uint32_t xrt_native_channel_string_try_recv(XrtManagedHeader *, XrtManagedHeader **value, uint32_t source);
-XRAY_API void xrt_native_channel_i64_new(XrtManagedFrame *, size_t first_owner,
-    int64_t capacity, uint32_t source_id);
+XRAY_API uint32_t xrt_native_channel_array_u8_try_send(XrtManagedHeader *, XrtManagedHeader *value, uint32_t source);
+XRAY_API uint32_t xrt_native_channel_array_u8_try_recv(XrtManagedHeader *, XrtManagedHeader **value, uint32_t source);
 XRAY_API uint32_t xrt_native_channel_i64_try_send(XrtManagedHeader *, int64_t value, uint32_t source_id);
 XRAY_API uint32_t xrt_native_channel_i64_try_recv(XrtManagedHeader *, int64_t *value, uint32_t source_id);
 typedef struct XrtChannelI64Wait {

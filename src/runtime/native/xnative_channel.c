@@ -239,26 +239,25 @@ XR_FUNC void xrt_channel_stream_end(XrtManagedHeader *receiver, uint32_t source)
     if (end && !end->sender && end->queue) channel_stream_end(end->queue, source);
 }
 
+XR_FUNC const XrtValuePlan *xrt_channel_endpoint_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
+    if (!xrt_managed_layout_matches_static(owner, &channel_end_spec)) return NULL;
+    const ChannelEndpoint *end = (const ChannelEndpoint *)owner;
+    XrtValueKind element = xrt_value_channel_element(kind, end->sender);
+    return end->queue && end->queue->element_kind == element ? end->queue->element : NULL;
+}
+
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_i64_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
-    if ((kind != XRT_VALUE_SENDER_I64 && kind != XRT_VALUE_RECEIVER_I64) || !xrt_managed_layout_matches_static(owner,&channel_end_spec)) return NULL;
-    const ChannelEndpoint *end=(const ChannelEndpoint *)owner;
-    return end->sender==(kind==XRT_VALUE_SENDER_I64) && end->queue &&
-        end->queue->element_kind == XRT_VALUE_I64 ? end->queue->element : NULL;
+    return kind == XRT_VALUE_SENDER_I64 || kind == XRT_VALUE_RECEIVER_I64 ?
+        xrt_channel_endpoint_plan(owner, kind) : NULL;
 }
 
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_string_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
-    if ((kind != XRT_VALUE_SENDER_STRING && kind != XRT_VALUE_RECEIVER_STRING) ||
-        !xrt_managed_layout_matches_static(owner, &channel_end_spec)) return NULL;
-    const ChannelEndpoint *end = (const ChannelEndpoint *)owner;
-    if (end->sender != (kind == XRT_VALUE_SENDER_STRING) || !end->queue ||
-        end->queue->element_kind != XRT_VALUE_STRING) return NULL;
-    return end->queue->element;
+    return kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_RECEIVER_STRING ?
+        xrt_channel_endpoint_plan(owner, kind) : NULL;
 }
 
 XR_FUNC bool xrt_channel_endpoint_matches(const XrtManagedHeader *owner, XrtValueKind kind) {
-    if (kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_RECEIVER_STRING)
-        return xrt_channel_endpoint_string_plan(owner,kind) != NULL;
-    return xrt_channel_endpoint_i64_plan(owner,kind)!=NULL;
+    return xrt_channel_endpoint_plan(owner, kind) != NULL;
 }
 
 XR_FUNC XrtManagedStatus xrt_channel_types_init(XrtBillingOwner *owner, XrtChannelTypes *empty) {

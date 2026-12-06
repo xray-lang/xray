@@ -11,6 +11,7 @@
  *   Reference shapes belong to SSA values inside the same module owner.
  */
 XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *m, XrLirType type, uint32_t *size, uint32_t *alignment) {
+    if (xr_lir_internal_local_channel_type(m, type)) return false;
     switch (type) {
     case XR_LIR_UNIT: *size = 0; *alignment = 1; return true;
     case XR_LIR_I1: case XR_LIR_I8: case XR_LIR_U8: *size = 1; *alignment = 1; return true;
@@ -89,6 +90,7 @@ static bool lir_state_layout_shape(const XrLirModule *m, const XrLirStateLayout 
                 slot->array_element == XR_LIR_RUNE ||
                 !xr_lir_internal_array_element(m, slot->array_element)) :
                 slot->array_element != XR_LIR_TYPE_INVALID) ||
+            xr_lir_internal_local_channel_type(m, slot->array_element) ||
             !xr_lir_internal_state_payload(m, slot->payload, &size, &alignment) ||
             slot->size != size || slot->alignment != alignment ||
             alignment > layout->payload_alignment || slot->offset % alignment ||
@@ -148,6 +150,7 @@ XR_FUNC XrLirStatus xr_lir_set_state_reference(XrLirModule *m, XrLirValue value,
             shape->array_element == XR_LIR_RUNE ||
             !xr_lir_internal_array_element(m, shape->array_element)) :
             shape->array_element != XR_LIR_TYPE_INVALID) ||
+        xr_lir_internal_local_channel_type(m, shape->array_element) ||
         !xr_lir_internal_state_payload(m, shape->payload, &size, &alignment))
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     XrLirValueData *v = &f->values[value.id - 1];

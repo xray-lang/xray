@@ -174,7 +174,7 @@ static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     if (v->op == XR_LIR_STATE_GROUP_INITIALIZE) {
         XrLirType type = c_value_type(c, v->operands[1]);
         uint32_t count = c->constructed_types[type - XR_LIR_TYPE_COUNT].shape.count;
-        bool pair = xr_lir_channel_pair(c->request->module, type);
+        bool pair = xr_lir_state_channel_pair(c->request->module, type);
         c_text(c, pair ? "    xrt_module_require(xrt_module_initialize_channel_pair(" :
             "    xrt_module_require(xrt_module_initialize_scalar_group(");
         c_value(c, v->operands[0]);

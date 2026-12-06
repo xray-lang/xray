@@ -2375,15 +2375,14 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
         memcpy(&capacity,&rbc_value_register(stack,activation,access.source)->bits,sizeof(capacity));
         const XrtValueImageType *pair=&activation->image->types[result->type-1];
         uint32_t sender=activation->image->slots[pair->first_field].type;
+        XrtValueKind element = xrt_value_channel_element(activation->image->types[sender - 1].kind, true);
         if (access.operation == XR_RBC_VALUE_CHECKED_CHANNEL_NEW) {
             XrtManagedStatus status = xrt_native_channel_new_checked(activation->frame, result->first_owner,
-                capacity, activation->image->types[sender - 1].kind == XRT_VALUE_SENDER_STRING, source);
+                capacity, element, source);
             stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = (uint64_t)status;
             return XRT_MANAGED_OK;
         }
-        if (activation->image->types[sender-1].kind==XRT_VALUE_SENDER_STRING)
-            xrt_native_channel_string_new(activation->frame,result->first_owner,capacity,source);
-        else xrt_native_channel_i64_new(activation->frame,result->first_owner,capacity,source);
+        xrt_native_channel_new(activation->frame, result->first_owner, capacity, element, source);
         return XRT_MANAGED_OK;
     }
     RbcValueOrigin origin=rbc_value_origin(activation,access.source);
@@ -2471,13 +2470,24 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
     status=rbc_value_payload(module,stack,(RbcValueOrigin){activation,access.result},&out);
     if (status!=XRT_MANAGED_OK) return status;
     int64_t number=0;
-    XrtManagedHeader *string_value=NULL;
+    XrtManagedHeader *managed_value=NULL;
     uint32_t tag;
     bool receive=access.operation==XR_RBC_VALUE_CHANNEL_RECV || access.operation==XR_RBC_VALUE_CHANNEL_TRY_RECV ||
         access.operation==XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT;
     bool timed=access.operation==XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT || access.operation==XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT;
-    bool text=kind==XRT_VALUE_SENDER_STRING || kind==XRT_VALUE_RECEIVER_STRING;
-    if (timed) {
+    XrtValueKind element = xrt_value_channel_element(kind, !receive);
+    bool text = element == XRT_VALUE_STRING;
+    if (element == XRT_VALUE_ARRAY_U8) {
+        if (receive) tag = xrt_native_channel_array_u8_try_recv(endpoint, &managed_value, source);
+        else {
+            RbcValueOrigin message = rbc_value_origin(activation, access.other);
+            const XrtManagedHeader *value = NULL;
+            if (!message.activation) return XRT_MANAGED_ARGUMENT;
+            status = rbc_value_borrow_header(message, rbc_value_home(message.activation->code, message.value), &value);
+            if (status != XRT_MANAGED_OK) return status;
+            tag = xrt_native_channel_array_u8_try_send(endpoint, (XrtManagedHeader *)value, source);
+        }
+    } else if (timed) {
         int64_t ms;
         memcpy(&ms,&rbc_value_register(stack,activation,receive ? access.other : access.index)->bits,sizeof(ms));
         if (text) {
@@ -2491,7 +2501,7 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
                 answer=xrt_native_channel_string_send_timeout_begin(endpoint,(XrtManagedHeader *)message,ms,&stack->channel_wait,source);
             }
             tag=answer.tag;
-            string_value=answer.value;
+            managed_value=answer.value;
         } else {
             XrtChannelI64Result answer;
             if (stack->channel_wait.ready) answer=xrt_native_channel_i64_timed_finish(&stack->channel_wait,source);
@@ -2516,7 +2526,7 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
             if (!rbc_channel_string_block(stack,endpoint,false,NULL,&answer,source)) return XRT_MANAGED_OK;
         } else answer.tag=xrt_native_channel_string_try_recv(endpoint,&answer.value,source);
         tag=answer.tag;
-        string_value=answer.value;
+        managed_value=answer.value;
     } else if (kind==XRT_VALUE_SENDER_STRING) {
         const XrtStringBacking *message=NULL;
         status=rbc_value_string_borrow(activation,access.other,&message);
@@ -2537,7 +2547,7 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
     out.address[sum->sum_tag]=(uint8_t)tag;
     if (receive && !tag) {
         uint8_t *payload=out.address+activation->image->slots[sum->first_field].offset;
-        if (text) memcpy(payload,&string_value,sizeof(string_value));
+        if (text || element == XRT_VALUE_ARRAY_U8) memcpy(payload,&managed_value,sizeof(managed_value));
         else memcpy(payload,&number,sizeof(number));
     }
     return XRT_MANAGED_OK;

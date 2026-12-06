@@ -1842,6 +1842,15 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
     c_text(c, "    }\n");
 }
 
+static const char *c_channel_element(XrLirType type) {
+    switch (type) {
+    case XR_LIR_I64: return "XRT_VALUE_I64";
+    case XR_LIR_STRING: return "XRT_VALUE_STRING";
+    case XR_LIR_ARRAY: return "XRT_VALUE_ARRAY_U8";
+    default: return NULL;
+    }
+}
+
 static void c_checked_channel(LirC *c, const XrLirInstructionView *v) {
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
     const XrLirModule *module = c->request->module;
@@ -1862,10 +1871,11 @@ static void c_checked_channel(LirC *c, const XrLirInstructionView *v) {
         c_value(c, v->operands[0]);
         c_format(c, ".f%" PRIu64 ");\n", v->bits);
     } else {
+        const char *element = c_channel_element(xr_lir_channel_pair_element(module, v->type));
+        if (!element) { c_error(c, XR_LIR_C_INVALID_LIR, "missing Channel payload for checked construction"); return; }
         c_format(c, "        xrl_checked_status = xrt_native_channel_new_checked(xrl_frame, %zu, ", home->first_owner);
         c_value(c, v->operands[0]);
-        c_format(c, ", %s, UINT32_C(%" PRIu32 "));\n", xr_lir_channel_pair_element(module, v->type) == XR_LIR_STRING ? "true" : "false",
-            source);
+        c_format(c, ", %s, UINT32_C(%" PRIu32 "));\n", element, source);
     }
     c_text(c, "      if (xrl_checked_status == XRT_MANAGED_OK) {\n");
     c_edge(c, &v->edges[0], 1, source, 1);
@@ -2000,19 +2010,24 @@ static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
             c_error(c, XR_LIR_C_INVALID_LIR, "channel construction requires two managed endpoint homes");
             return;
         }
+        const char *element = c_channel_element(xr_lir_channel_pair_element(c->request->module, v->type));
+        if (!element) { c_error(c, XR_LIR_C_INVALID_LIR, "missing Channel payload for construction"); return; }
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_channel_%s_new(xrl_frame, %zu, ",
-            xr_lir_channel_pair_element(c->request->module, v->type) == XR_LIR_STRING ? "string" : "i64", home->first_owner);
+        c_format(c, "    xrt_native_channel_new(xrl_frame, %zu, ", home->first_owner);
+        c_value(c, v->operands[0]);
+        c_format(c, ", %s, %" PRIu32 ");\n", element, source);
+        return;
     } else if (v->op == XR_LIR_CHANNEL_TRY_RECV || v->op == XR_LIR_CHANNEL_TRY_SEND) {
         bool send = v->op == XR_LIR_CHANNEL_TRY_SEND;
-        XrLirType endpoint = c_value_type(c, v->operands[0]);
-        bool text = endpoint == XR_LIR_SENDER_STRING || endpoint == XR_LIR_RECEIVER_STRING;
-        if (text && !send) c_values_ensure(c, source);
+        XrLirType element = xr_lir_channel_element(c_value_type(c, v->operands[0]), send);
+        if (!element) { c_error(c, XR_LIR_C_INVALID_LIR, "missing Channel payload for operation"); return; }
+        const char *family = element == XR_LIR_ARRAY ? "array_u8" : element == XR_LIR_STRING ? "string" : "i64";
+        if (element != XR_LIR_I64 && !send) c_values_ensure(c, source);
         c_text(c, "    ");
         c_value(c, v->result);
         c_format(c, " = (%s){0};\n    ", c_type(c, v->type));
         c_value(c, v->result);
-        c_format(c, ".tag = (uint8_t)xrt_native_channel_%s_try_%s(", text ? "string" : "i64", send ? "send" : "recv");
+        c_format(c, ".tag = (uint8_t)xrt_native_channel_%s_try_%s(", family, send ? "send" : "recv");
     } else {
         c_text(c, "    ");
         if (v->result) c_format(c, "v%" PRIu32 " = ", v->result);

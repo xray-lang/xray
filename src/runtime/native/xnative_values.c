@@ -2210,8 +2210,8 @@ XR_FUNC XrtManagedStatus xrt_native_values_share(XrtValueRoot *owner) {
     const XrtChannelTypes *channels = NULL, *string_channels = NULL;
     XrtValuePlan *element = NULL, *string_element = NULL;
     XrtManagedStatus status = xrt_native_values_backings(owner, &backings);
-    if (status == XRT_MANAGED_OK) status = native_values_channel(owner, false, &channels, &element);
-    if (status == XRT_MANAGED_OK) status = native_values_channel(owner, true, &string_channels, &string_element);
+    if (status == XRT_MANAGED_OK) status = native_values_channel(owner, XRT_VALUE_I64, &channels, &element);
+    if (status == XRT_MANAGED_OK) status = native_values_channel(owner, XRT_VALUE_STRING, &string_channels, &string_element);
     if (status == XRT_MANAGED_OK) status = native_atomic_cell_ops(owner->managed);
     if (status == XRT_MANAGED_OK) status = native_iterator_ops(owner->managed);
     return status;

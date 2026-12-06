@@ -1,0 +1,18 @@
+struct Sending {
+    sender: Sender<Array<u8>>
+}
+
+fn create() -> Sending {
+    const (sender, receiver) = Channel<Array<u8>>(1)
+    receiver.close()
+    return Sending{sender: sender}
+}
+
+const bundle = create()
+
+fn worker() -> i64 {
+    return bundle.sender.capacity
+}
+
+const task = go worker()
+print(await task)

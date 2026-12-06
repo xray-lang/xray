@@ -239,9 +239,8 @@ static inline XrLirChannelArm xr_lir_channel_select_arm(const XrLirModule *modul
 }
 
 static inline XrLirType xr_lir_channel_element_for_pair(XrLirType sender, XrLirType receiver) {
-    if (sender == XR_LIR_SENDER_I64 && receiver == XR_LIR_RECEIVER_I64) return XR_LIR_I64;
-    if (sender == XR_LIR_SENDER_STRING && receiver == XR_LIR_RECEIVER_STRING) return XR_LIR_STRING;
-    return XR_LIR_TYPE_INVALID;
+    XrLirType element = xr_lir_channel_element(sender, true);
+    return element == xr_lir_channel_element(receiver, false) ? element : XR_LIR_TYPE_INVALID;
 }
 static inline XrLirType xr_lir_channel_pair_element(const XrLirModule *module, XrLirType type) {
     const XrLirRecordField *fields = NULL;
@@ -254,6 +253,10 @@ static inline XrLirType xr_lir_channel_pair_element(const XrLirModule *module, X
 }
 static inline bool xr_lir_channel_pair(const XrLirModule *module, XrLirType type) {
     return xr_lir_channel_pair_element(module, type) != XR_LIR_TYPE_INVALID;
+}
+static inline bool xr_lir_state_channel_pair(const XrLirModule *module, XrLirType type) {
+    XrLirType element = xr_lir_channel_pair_element(module, type);
+    return element == XR_LIR_I64 || element == XR_LIR_STRING;
 }
 XR_FUNC XrLirStatus xr_lir_type_layout(const XrLirModule *, XrLirType, XrLirTypeLayout *);
 XR_FUNC XrLirStatus xr_lir_type_scalar(const XrLirModule *, XrLirType, uint32_t ordinal,

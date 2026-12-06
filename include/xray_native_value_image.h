@@ -52,6 +52,7 @@ typedef enum XrtValueKind {
     XRT_VALUE_ARRAY_RUNE,
     XRT_VALUE_MUTABLE_WINDOW_U8, XRT_VALUE_SLICE_U64, XRT_VALUE_MUTABLE_WINDOW_U64,
     XRT_VALUE_ARRAY_U32, XRT_VALUE_SLICE_U32, XRT_VALUE_MUTABLE_WINDOW_U32,
+    XRT_VALUE_SENDER_ARRAY_U8, XRT_VALUE_RECEIVER_ARRAY_U8,
     XRT_VALUE_KIND_COUNT
 } XrtValueKind;
 static inline int xrt_value_kind_is_iterator(XrtValueKind kind) {
@@ -71,9 +72,19 @@ static inline int xrt_value_task_key_leaf(XrtValueKind kind) {
 static inline int xrt_value_kind_is_atomic(XrtValueKind kind) {
     return kind == XRT_VALUE_ATOMIC_I64 || kind == XRT_VALUE_ATOMIC_BOOL || kind == XRT_VALUE_ATOMIC_F64;
 }
+static inline XrtValueKind xrt_value_channel_element(XrtValueKind kind, int sending) {
+    if (kind == (sending ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64)) return XRT_VALUE_I64;
+    if (kind == (sending ? XRT_VALUE_SENDER_STRING : XRT_VALUE_RECEIVER_STRING)) return XRT_VALUE_STRING;
+    if (kind == (sending ? XRT_VALUE_SENDER_ARRAY_U8 : XRT_VALUE_RECEIVER_ARRAY_U8)) return XRT_VALUE_ARRAY_U8;
+    return XRT_VALUE_KIND_COUNT;
+}
 static inline int xrt_value_kind_is_channel_endpoint(XrtValueKind kind) {
-    return kind == XRT_VALUE_SENDER_I64 || kind == XRT_VALUE_RECEIVER_I64 ||
-        kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_RECEIVER_STRING;
+    return xrt_value_channel_element(kind, 1) != XRT_VALUE_KIND_COUNT ||
+        xrt_value_channel_element(kind, 0) != XRT_VALUE_KIND_COUNT;
+}
+static inline int xrt_value_kind_is_local_channel(XrtValueKind kind) {
+    return xrt_value_channel_element(kind, 1) == XRT_VALUE_ARRAY_U8 ||
+        xrt_value_channel_element(kind, 0) == XRT_VALUE_ARRAY_U8;
 }
 /* Mutability received from the Checked field for the admitted Class Array
  * path. A flag describes the field and leaves access to the checked operation. */
