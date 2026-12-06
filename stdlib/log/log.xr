@@ -74,10 +74,6 @@ fn _jsonEscape(s: string) -> string {
     return out
 }
 
-fn _jsonValue(value: JSON.Value) -> string {
-    return JSON.stringify(value)
-}
-
 fn _needsQuote(s: string) -> bool {
     for (var i = 0; i < len(s); i++) {
         var c = s.runes().nth(i)
@@ -104,16 +100,16 @@ fn _appendTextAttrs(out: ref string, fields: JSON.Object) {
     }
 }
 
-fn _appendJsonAttrs(out: ref string, fields: JSON.Object) {
+fn _appendJsonAttrs(out: ref string, fields: JSON.Object) throws(JSON.EncodeError) {
     for (key, value in fields) {
         out += ","
         out += _jsonEscape(key)
         out += ":"
-        out += _jsonValue(value)
+        out += try JSON.stringify(value)
     }
 }
 
-fn _formatLine(logger: Logger, level: LogLevel, message: string, fields: JSON.Object) -> string {
+fn _formatLine(logger: Logger, level: LogLevel, message: string, fields: JSON.Object) throws(JSON.EncodeError) -> string {
     if (logger.format == LogFormat.JSON) {
         var out = ""
         out += "{\"level\":"
@@ -125,7 +121,7 @@ fn _formatLine(logger: Logger, level: LogLevel, message: string, fields: JSON.Ob
             out += ","
             out += logger.jsonContext
         }
-        _appendJsonAttrs(ref out, fields)
+        try _appendJsonAttrs(ref out, fields)
         out += "}"
         return out
     }
@@ -169,9 +165,24 @@ fn _emit(logger: Logger, line: string) {
     }
 }
 
-fn _logAt(logger: Logger, level: LogLevel, message: string, fields: JSON.Object) {
+fn _logAt(logger: Logger, level: LogLevel, message: string, fields: JSON.Object) throws(JSON.EncodeError) {
     if (_levelValue(level) < _levelValue(logger.level)) { return }
-    _emit(logger, _formatLine(logger, level, message, fields))
+    var line = try _formatLine(logger, level, message, fields)
+    _emit(logger, line)
+}
+
+fn _fatalAt(logger: Logger, message: string, fields: JSON.Object) {
+    var encodeFailed = false
+    try {
+        _logAt(logger, LogLevel.Fatal, message, fields)
+    } catch (error: JSON.EncodeError) {
+        encodeFailed = true
+    }
+    flush()
+    if (encodeFailed) {
+        _writeRaw(logger.output, "FATAL log JSON encoding failed: NonFiniteNumber")
+    }
+    os.exit(1)
 }
 
 fn _rootLogger() -> Logger {
@@ -186,9 +197,9 @@ fn _contextText(fields: JSON.Object) -> string {
     return s
 }
 
-fn _contextJson(fields: JSON.Object) -> string {
+fn _contextJson(fields: JSON.Object) throws(JSON.EncodeError) -> string {
     var out = ""
-    _appendJsonAttrs(ref out, fields)
+    try _appendJsonAttrs(ref out, fields)
     var s = out
     if (len(s) > 0 && s.runes().nth(0) == ',') { return s.slice(1) }
     return s
@@ -200,14 +211,15 @@ fn _joinContext(parent: string, child: string, sep: string) -> string {
     return parent + sep + child
 }
 
-fn _makeChild(parent: Logger, fields: JSON.Object) -> Logger {
+fn _makeChild(parent: Logger, fields: JSON.Object) throws(JSON.EncodeError) -> Logger {
+    var context = try _contextJson(fields)
     return Logger(
         parent.level,
         parent.format,
         parent.output,
         parent.source,
         parent.asyncMode,
-        _joinContext(parent.jsonContext, _contextJson(fields), ","),
+        _joinContext(parent.jsonContext, context, ","),
         _joinContext(parent.textContext, _contextText(fields), " ")
     )
 }
@@ -239,53 +251,49 @@ export class Logger {
         this.textContext = textContext
     }
 
-    debug(message: string, fields: JSON.Object = {}) {
-        _logAt(this, LogLevel.Debug, message, fields)
+    debug(message: string, fields: JSON.Object = {}) throws(JSON.EncodeError) {
+        try _logAt(this, LogLevel.Debug, message, fields)
     }
 
-    info(message: string, fields: JSON.Object = {}) {
-        _logAt(this, LogLevel.Info, message, fields)
+    info(message: string, fields: JSON.Object = {}) throws(JSON.EncodeError) {
+        try _logAt(this, LogLevel.Info, message, fields)
     }
 
-    warn(message: string, fields: JSON.Object = {}) {
-        _logAt(this, LogLevel.Warn, message, fields)
+    warn(message: string, fields: JSON.Object = {}) throws(JSON.EncodeError) {
+        try _logAt(this, LogLevel.Warn, message, fields)
     }
 
-    error(message: string, fields: JSON.Object = {}) {
-        _logAt(this, LogLevel.Error, message, fields)
+    error(message: string, fields: JSON.Object = {}) throws(JSON.EncodeError) {
+        try _logAt(this, LogLevel.Error, message, fields)
     }
 
     fatal(message: string, fields: JSON.Object = {}) {
-        _logAt(this, LogLevel.Fatal, message, fields)
-        flush()
-        os.exit(1)
+        _fatalAt(this, message, fields)
     }
 
-    child(fields: JSON.Object) -> Logger {
-        return _makeChild(this, fields)
+    child(fields: JSON.Object) throws(JSON.EncodeError) -> Logger {
+        return try _makeChild(this, fields)
     }
 }
 
-export fn debug(message: string, fields: JSON.Object = {}) {
-    _logAt(_rootLogger(), LogLevel.Debug, message, fields)
+export fn debug(message: string, fields: JSON.Object = {}) throws(JSON.EncodeError) {
+    try _logAt(_rootLogger(), LogLevel.Debug, message, fields)
 }
 
-export fn info(message: string, fields: JSON.Object = {}) {
-    _logAt(_rootLogger(), LogLevel.Info, message, fields)
+export fn info(message: string, fields: JSON.Object = {}) throws(JSON.EncodeError) {
+    try _logAt(_rootLogger(), LogLevel.Info, message, fields)
 }
 
-export fn warn(message: string, fields: JSON.Object = {}) {
-    _logAt(_rootLogger(), LogLevel.Warn, message, fields)
+export fn warn(message: string, fields: JSON.Object = {}) throws(JSON.EncodeError) {
+    try _logAt(_rootLogger(), LogLevel.Warn, message, fields)
 }
 
-export fn error(message: string, fields: JSON.Object = {}) {
-    _logAt(_rootLogger(), LogLevel.Error, message, fields)
+export fn error(message: string, fields: JSON.Object = {}) throws(JSON.EncodeError) {
+    try _logAt(_rootLogger(), LogLevel.Error, message, fields)
 }
 
 export fn fatal(message: string, fields: JSON.Object = {}) {
-    _logAt(_rootLogger(), LogLevel.Fatal, message, fields)
-    flush()
-    os.exit(1)
+    _fatalAt(_rootLogger(), message, fields)
 }
 
 export fn setLevel(level: LogLevel) {
@@ -325,6 +333,6 @@ export fn flush() {
     }
 }
 
-export fn child(fields: JSON.Object) -> Logger {
-    return _makeChild(_rootLogger(), fields)
+export fn child(fields: JSON.Object) throws(JSON.EncodeError) -> Logger {
+    return try _makeChild(_rootLogger(), fields)
 }
