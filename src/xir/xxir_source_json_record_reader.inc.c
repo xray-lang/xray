@@ -59,7 +59,7 @@ static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, ui
         nullable ? source_json_parse_optional_record(ctx, site, &input, classes, nullable, &result) :
         element ? source_json_parse_record_collection(ctx, site, &input, element, false, &result) :
         integer_tree ? (integer_tree == declaration->result ? source_json_parse_nested_array(ctx, site, &input, &result) :
-            source_json_parse_optional_integer_tree(ctx, site, &input, integer_tree, &result)) :
+            source_json_parse_optional_collection(ctx, site, &input, integer_tree, XR_XIR_UNIT, &result)) :
             source_json_parse_record(ctx, site, &input, classes, &result);
     bool ok = decoded &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_RETURN,.type=XR_XIR_UNIT,

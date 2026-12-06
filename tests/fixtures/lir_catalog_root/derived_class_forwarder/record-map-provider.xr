@@ -16,3 +16,8 @@ export fn readEntries(text: string, unknown: JSON.UnknownFields = JSON.UnknownFi
     throws(JSON.ParseError) -> Map<string, Entry> {
     return try JSON.parse<Map<string, Entry>>(text, unknown)
 }
+
+export fn readOptionalEntries(text: string, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject)
+    throws(JSON.ParseError) -> Map<string, Entry>? {
+    return try JSON.parse<Map<string, Entry>?>(text, unknown)
+}

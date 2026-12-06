@@ -248,21 +248,23 @@ static bool source_json_parse_nested_array(SourceContext *ctx, AstNode *node, co
         call->signature, 128, value);
 }
 
-static bool source_json_parse_optional_integer_tree(SourceContext *ctx, AstNode *node, const SourceDirectArguments *call,
-    XrXirType payload, SourceValue *value) {
+static bool source_json_parse_optional_collection(SourceContext *ctx, AstNode *node, const SourceDirectArguments *call,
+    XrXirType payload, XrXirType record_map, SourceValue *value) {
     const SourceName *probe = source_json_array_document_reader(ctx, "jsonIsNullDocument", XR_XIR_BOOL, XR_XIR_NEVER);
     if (!probe || call->count != 2 || !call->values)
-        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON nullable integer array requires its exact null document probe");
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON nullable collection requires its exact null document probe");
     SourceValue is_null, absent, decoded, present;
     if (!source_json_record_call(ctx, node, probe->index, call->values, 1, &is_null, NULL) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_NONE,.type=call->result}, &absent)) return false;
     SourceFunction *body = &ctx->bodies[ctx->function];
     uint32_t omitted = body->current_block.identity;
     SourceGuard guard;
-    SourceDirectArguments inner = {.values=call->values,.count=call->count,.result=payload};
-    if (!source_guard_open(ctx, is_null, true, &guard) || !source_json_parse_nested_array(ctx, node, &inner, &decoded) ||
-        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=call->result,.args={decoded.id}}, &present))
-        return false;
+    SourceDirectArguments inner = {.values=call->values,.count=call->count,.result=payload,.signature=call->signature};
+    if (!source_guard_open(ctx, is_null, true, &guard)) return false;
+    bool parsed = record_map ? source_json_parse_record_collection(ctx, node, &inner, record_map, true, &decoded) :
+        source_json_parse_nested_array(ctx, node, &inner, &decoded);
+    if (!parsed || !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=call->result,.args={decoded.id}},
+        &present)) return false;
     uint32_t supplied = body->current_block.identity;
     return source_guard_close(ctx, &guard) && source_json_decode_phi(ctx, omitted, absent, supplied, present, value);
 }

@@ -1,4 +1,4 @@
-import {defaults, readEntries} from "./generic-forward"
+import {defaults, readEntries, readOptionalEntries} from "./generic-forward"
 
 fn reject(text: string, expected: JSON.ParseError) {
     try {
@@ -31,3 +31,27 @@ fn verify() {
     print(defaults())
 }
 verify()
+
+fn verifyOptional() {
+    const absent = try! readOptionalEntries(" \n null \t")
+    const empty = try! readOptionalEntries("{}")
+    assertEqual(absent == null, true)
+    assertEqual(empty == null, false)
+    print(len(empty!))
+
+    const before = defaults()
+    try {
+        const invalid = try readOptionalEntries("{\"early\":{\"count\":1},\"late\":{\"count\":false}}")
+        print(len(invalid!))
+        assertEqual(0, 1)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.TypeMismatch)
+    }
+    assertEqual(defaults(), before)
+
+    const present = try! readOptionalEntries("{\"海\":{\"count\":42,\"extra\":true}}", JSON.UnknownFields.Ignore)
+    print(present!["海"].count)
+    print(present!["海"].name)
+    print(defaults() - before)
+}
+verifyOptional()
