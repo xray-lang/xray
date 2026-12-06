@@ -451,14 +451,14 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
 }
 
 static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirType type, SourceValue input,
-    const SourceValue *policy, bool float_matrix, SourceValue *output) {
+    const SourceValue *policy, bool direct_matrix, SourceValue *output) {
     XrXirDeclarations declarations;
     XrXirModule module = source_module_view(ctx, &declarations);
     XrXirProofContext proof = {&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
     SourceJsonDecodeRecord decode = {0};
-    if (float_matrix) {
-        if (input.type != XR_XIR_JSON_VALUE || !xir_json_float_matrix(&ctx->types, type))
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON float matrix decoding requires a Value and exact target");
+    if (direct_matrix) {
+        if (input.type != XR_XIR_JSON_VALUE || !xir_json_direct_matrix_leaf(&ctx->types, type))
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON matrix decoding requires a Value and exact target");
     } else if (!source_json_concrete_schema(ctx, node, type, &proof, &decode.classes)) return false;
     XrXirType optional;
     if (!source_json_object_type(ctx, &decode.object) || !source_nullable_type(ctx, type, &optional)) return false;
@@ -474,7 +474,7 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     bool direct_map = input.type == decode.object &&
         (decode.record_map || xr_xir_json_scalar_map_element(&ctx->types, root));
     if (!direct_record && !direct_map && !source_json_carrier(ctx, node, &input)) return false;
-    if (policy && !float_matrix) {
+    if (policy && !direct_matrix) {
         /* The governed UnknownFields enum assigns Reject ordinal zero. */
         SourceValue tag, reject;
         decode.explicit_policy = true;
@@ -488,8 +488,8 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     SourceJsonPendingRecord *pending = NULL;
     SourceJsonPendingRecord **deferred = decode.classes || decode.nested_maps ? &pending : NULL;
     bool matched;
-    /* Each private row is decoded through the existing exact Float value arm. */
-    if (float_matrix)
+    /* Each private row is decoded through its exact scalar value arm. */
+    if (direct_matrix)
         matched = source_json_decode_array(ctx, node, &decode, type, xr_xir_array_element(&ctx->types, type),
             input, 128, &decoded);
     else if (direct_record)

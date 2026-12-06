@@ -1929,12 +1929,12 @@ static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
     }
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
     const bool schema = source_json_schema_decoding(&ctx->types, target, !from_object);
-    const bool float_matrix = !from_object && xir_json_float_matrix(&ctx->types, target);
+    const bool direct_matrix = !from_object && xir_json_direct_matrix_leaf(&ctx->types, target) != XR_XIR_UNIT;
     bool deferred = false;
     if (!source_json_deferred_decode(ctx, node, target, from_object ?
             "JSON.decodeObject requires a JSON.Decodable type parameter" :
             "JSON.decode requires a JSON.Decodable type parameter", &deferred)) return false;
-    if (!deferred && !schema && !float_matrix && target != XR_XIR_JSON_VALUE && arm == XR_XIR_JSON_ARM_COUNT)
+    if (!deferred && !schema && !direct_matrix && target != XR_XIR_JSON_VALUE && arm == XR_XIR_JSON_ARM_COUNT)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON decoding target has no admitted decoder");
 
     XrXirType input_type = XR_XIR_JSON_VALUE;
@@ -1981,9 +1981,9 @@ static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
     if (!bound[0]) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON decoding requires its value argument");
 
     if (deferred) return source_json_deferred_projection(ctx, node, target, input, bound[1] ? &policy_value : NULL, value);
-    if (schema || float_matrix)
+    if (schema || direct_matrix)
         return source_json_decode_checked(ctx, node, target, input, bound[1] ? &policy_value : NULL,
-            float_matrix, value);
+            direct_matrix, value);
 
     /* Exact decoder targets have no schema fields for the policy to filter. */
     if (!from_object && target != XR_XIR_JSON_VALUE)

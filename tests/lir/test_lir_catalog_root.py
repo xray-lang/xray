@@ -1432,8 +1432,11 @@ def run_json_materialized_nested_array_controls(args, work):
     run_cold_generic_json(args, work / "cold-json-materialized-nested-array", fixture,
                           "materialized_nested_array_reader", path=True)
     floating = "public_materialized_nested_f64_array"
+    boolean = "public_materialized_nested_bool_array"
     run_public_json_document(args, work / "public-json-materialized-nested-f64-array", floating)
-    run_cold_json_parse_cases(args, work, ((floating, "cold-json-materialized-nested-f64-array"),))
+    run_public_json_document(args, work / "public-json-materialized-nested-bool-array", boolean)
+    run_cold_json_parse_cases(args, work, ((floating, "cold-json-materialized-nested-f64-array"),
+                                          (boolean, "cold-json-materialized-nested-bool-array")))
 
 
 def run_json_materialized_nested_array_field_controls(args, work):
