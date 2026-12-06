@@ -259,11 +259,11 @@ static void parallel_reduce(void *context) {
     for (unsigned attempt = 0; attempt < 3; ++attempt) {
         ReductionProbe probe = {.caller=caller, .rendezvous=attempt==0,
             .fail_lane=attempt==1, .fail_merge=attempt==2};
-        const XrtBatchI64Reduce request = {.count=17, .grain=4, .requested=0, .initial=103,
+        const XrtBatchWordReduce request = {.count=17, .grain=4, .requested=0, .initial=103,
             .lane=reduction_lane, .combine=reduction_combine, .context=&probe};
         XrtExecutionFailure failure = {0};
         int64_t result = -1;
-        CHECK(xrt_sched_reduce_i64(scheduler, &request, &result, &failure) == XRT_MANAGED_OK);
+        CHECK(xrt_sched_reduce_word(scheduler, &request, &result, &failure) == XRT_MANAGED_OK);
         if (!attempt) {
             CHECK(!failure.kind && result == 134);
             CHECK(atomic_load(&probe.lanes) == 4 && probe.merge_count == 4);
@@ -277,14 +277,14 @@ static void parallel_reduce(void *context) {
     }
 
     ReductionProbe untouched = {.caller=caller};
-    XrtBatchI64Reduce empty = {.grain=4, .requested=4, .initial=103,
+    XrtBatchWordReduce empty = {.grain=4, .requested=4, .initial=103,
         .lane=reduction_lane, .combine=reduction_combine, .context=&untouched};
     XrtExecutionFailure failure = {0};
     int64_t result = -1;
     empty.requested = -1;
-    CHECK(xrt_sched_reduce_i64(scheduler, &empty, &result, &failure) == XRT_MANAGED_ARGUMENT && result == -1);
+    CHECK(xrt_sched_reduce_word(scheduler, &empty, &result, &failure) == XRT_MANAGED_ARGUMENT && result == -1);
     empty.requested = 4;
-    CHECK(xrt_sched_reduce_i64(scheduler, &empty, &result, &failure) == XRT_MANAGED_OK && result == 103);
+    CHECK(xrt_sched_reduce_word(scheduler, &empty, &result, &failure) == XRT_MANAGED_OK && result == 103);
     CHECK(!failure.kind && !atomic_load(&untouched.lanes) && !untouched.merge_count);
 
     int64_t bias = 3;

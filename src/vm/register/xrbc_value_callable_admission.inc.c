@@ -21,15 +21,21 @@ static XrPodScalar rbc_parallel_map_result(XrtBackingArrayKind kind) {
     }
 }
 
-static bool rbc_parallel_signature(const XrRbcModule *module, uint32_t index, uint32_t arity, XrPodScalar result) {
-    if (!index || index > module->callable_type_count || result >= XR_POD_SCALAR_COUNT) return false;
+static bool rbc_parallel_reduce_type(uint32_t scalar) {
+    return scalar == XR_POD_I64 || scalar == XR_POD_U8 || scalar == XR_POD_U64 || scalar == XR_POD_F64;
+}
+
+static bool rbc_parallel_signature(const XrRbcModule *module, uint32_t index, uint32_t arity,
+    XrPodScalar argument, XrPodScalar result) {
+    if (!index || index > module->callable_type_count || argument >= XR_POD_SCALAR_COUNT ||
+        result >= XR_POD_SCALAR_COUNT) return false;
     const XrRbcCallableType *type = &module->callable_types[index - 1];
     if (type->flags != XRT_VALUE_NO_SUSPEND || type->parameter_count != arity || !type->parameters ||
         type->result.kind != XR_RBC_CALLABLE_SCALAR || type->result.type != result)
         return false;
     for (uint32_t p = 0; p < arity; ++p) {
         const XrRbcCallableParameter *parameter = &type->parameters[p];
-        if (parameter->value.kind != XR_RBC_CALLABLE_SCALAR || parameter->value.type != XR_POD_I64 ||
+        if (parameter->value.kind != XR_RBC_CALLABLE_SCALAR || parameter->value.type != argument ||
             parameter->mode || parameter->escaping) return false;
     }
     return true;

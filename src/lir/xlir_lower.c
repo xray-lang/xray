@@ -5827,9 +5827,7 @@ static bool lower_math_lerp_callable(Lower *c, XrLirFunction function) {
 
 static bool lower_parallel_range_body(Lower *c, XrLirFunction function, XrLirOp operation) {
     XrLirValue arguments[7], result;
-    bool unit = operation == XR_LIR_PARALLEL_RANGE || xr_lir_parallel_map_into(operation);
-    bool map = operation == XR_LIR_PARALLEL_MAP || operation == XR_LIR_PARALLEL_PLAN_MAP;
-    XrLirType type = unit ? XR_LIR_UNIT : map ? XR_LIR_ARRAY : XR_LIR_I64;
+    XrLirType type = c->module->functions[function.id - 1].result;
     uint32_t count = c->module->functions[function.id - 1].parameter_count;
     if (count > sizeof(arguments) / sizeof(arguments[0]))
         return lower_unsupported(c, "parallel batch physical parameters");
@@ -5876,7 +5874,7 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
         return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_MAP_INTO);
     }
     if (xir_parallel_declaration(c->source, index, parallel_reduce, sizeof(parallel_reduce) - 1, false)) {
-        if (lower_type(c, c->source->functions[index].result) != XR_LIR_I64)
+        if (!xr_lir_parallel_reduce_type(lower_type(c, c->source->functions[index].result)))
             return lower_unsupported(c, "parallel.reduce accumulator type");
         return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_REDUCE);
     }

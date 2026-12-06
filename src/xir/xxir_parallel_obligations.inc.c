@@ -41,7 +41,7 @@ static const XrXirInstruction *xir_parallel_reference(const XrXirFunction *f, ui
     return NULL;
 }
 
-/* Integer partials must not observe another lane's effects. Check the exact
+/* Private partials must not observe another lane's effects. Check the exact
  * combine body, including otherwise-unused side effects and rootless I/O. */
 static bool xir_parallel_pure_scalar(const XrXirFunction *function, const XrXirInstruction *op) {
     switch (op->op) {
@@ -50,7 +50,12 @@ static bool xir_parallel_pure_scalar(const XrXirFunction *function, const XrXirI
         XrXirType type = xr_xir_operand_type(function, op->args[0]);
         return type == XR_XIR_BOOL || type == XR_XIR_RUNE || xr_xir_type_is_number(type);
     }
-    case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT: case XR_XIR_COPY: case XR_XIR_SCALAR_COPY:
+    case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT: case XR_XIR_CONST_FLOAT:
+    case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_CONVERT_NUMBER:
+    case XR_XIR_NEG_FLOAT:
+    case XR_XIR_ADD_FLOAT: case XR_XIR_SUB_FLOAT: case XR_XIR_MUL_FLOAT: case XR_XIR_DIV_FLOAT:
+    case XR_XIR_EQ_FLOAT: case XR_XIR_NE_FLOAT: case XR_XIR_LT_FLOAT: case XR_XIR_LE_FLOAT:
+    case XR_XIR_GT_FLOAT: case XR_XIR_GE_FLOAT:
     case XR_XIR_ADD_INT: case XR_XIR_SUB_INT: case XR_XIR_MUL_INT:
     case XR_XIR_DIV_INT: case XR_XIR_REM_INT:
     case XR_XIR_EQ_INT: case XR_XIR_NE_INT: case XR_XIR_LT_INT: case XR_XIR_LE_INT:

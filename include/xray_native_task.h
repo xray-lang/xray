@@ -304,6 +304,15 @@ XRAY_API void xrt_native_parallel_range(int64_t start, int64_t count, int64_t wo
 XRAY_API int64_t xrt_native_parallel_reduce_i64(int64_t start, int64_t count, int64_t workers,
     int64_t initial, int64_t (*body)(uintptr_t, int64_t), uintptr_t body_environment,
     int64_t (*combine)(uintptr_t, int64_t, int64_t), uintptr_t combine_environment, uint32_t source_id);
+XRAY_API uint8_t xrt_native_parallel_reduce_u8(int64_t start, int64_t count, int64_t workers,
+    uint8_t initial, uint8_t (*body)(uintptr_t, int64_t), uintptr_t body_environment,
+    uint8_t (*combine)(uintptr_t, uint8_t, uint8_t), uintptr_t combine_environment, uint32_t source_id);
+XRAY_API uint64_t xrt_native_parallel_reduce_u64(int64_t start, int64_t count, int64_t workers,
+    uint64_t initial, uint64_t (*body)(uintptr_t, int64_t), uintptr_t body_environment,
+    uint64_t (*combine)(uintptr_t, uint64_t, uint64_t), uintptr_t combine_environment, uint32_t source_id);
+XRAY_API double xrt_native_parallel_reduce_f64(int64_t start, int64_t count, int64_t workers,
+    double initial, double (*body)(uintptr_t, int64_t), uintptr_t body_environment,
+    double (*combine)(uintptr_t, double, double), uintptr_t combine_environment, uint32_t source_id);
 /* Caps a Plan constructor's lane request to the execution's active quota. */
 XRAY_API int64_t xrt_native_parallel_workers(int64_t requested, uint32_t source_id);
 /* Called by a program root whose entry reaches no go(main) and no function

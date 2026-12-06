@@ -162,10 +162,10 @@ static XrtManagedStatus plan_reduce(XrtScheduler *scheduler, XrtPlanI64Run *plan
     void *context, XrtExecutionFailure *failure) {
     XrtPlanReduceRun *run = context;
     run->plan = plan;
-    const XrtBatchI64Reduce batch = {.count=(uint64_t)plan->request->count, .grain=128,
+    const XrtBatchWordReduce batch = {.count=(uint64_t)plan->request->count, .grain=128,
         .requested=workers, .initial=run->request->initial, .lane=plan_reduce_lane,
         .combine=plan_reduce_combine, .context=run};
-    return xrt_sched_reduce_i64(scheduler, &batch, &run->result, failure);
+    return xrt_sched_reduce_word(scheduler, &batch, &run->result, failure);
 }
 
 XR_FUNC XrtManagedStatus xrt_sched_plan_reduce_i64(XrtScheduler *scheduler, const XrtPlanI64Reduce *request,
