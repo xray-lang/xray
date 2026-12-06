@@ -14,7 +14,6 @@ static void set_order(const XrtSetBacking *set, const int64_t *values, size_t co
         OK(xrt_set_backing_at(set,n,&value)); CHECK(value==values[n]);
         OK(xrt_set_backing_contains(set,value,&found)); CHECK(found);
     }
-    int64_t unchanged=77; BAD(xrt_set_backing_at(set,count,&unchanged)); CHECK(unchanged==77);
 }
 static void set_values_and_transactions(void) {
     Fixture f; fixture_init(&f,SIZE_MAX);

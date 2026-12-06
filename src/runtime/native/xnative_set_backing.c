@@ -12,6 +12,7 @@
  */
 #include "xnative_set_backing.h"
 #include "xnative_string_backing.h"
+#include "xnative_status.h"
 #include "base/xchecks.h"
 #include "base/xhash.h"
 #include <string.h>
@@ -24,7 +25,7 @@ typedef struct SetDestination {
     XrtManagedHeader **empty;
     XrtManagedPending pending;
 } SetDestination;
-static bool set_shape(const XrtSetBacking *set) {
+XR_UNUSED static bool set_shape(const XrtSetBacking *set) {
     return set && ((!set->capacity && !set->length && !set->order_count) ||
         (set->capacity >= 8 && !(set->capacity & (set->capacity-1)) &&
          set->length <= set->capacity/2 && set->length <= set->order_count && set->order_count <= set->capacity));
@@ -46,16 +47,19 @@ static XrtManagedStatus set_probe(const XrtSetBacking *set, int64_t key, SetProb
     SetProbe probe={.hash=xr_hash_int(key)};
     if (!set->capacity) { *output=probe; return XRT_MANAGED_OK; }
     size_t mask=set->capacity-1; probe.bucket=(size_t)probe.hash&mask;
-    for (size_t n=0;n<set->capacity;++n,probe.bucket=(probe.bucket+1)&mask) {
+    size_t n=0;
+    for (;n<set->capacity;++n,probe.bucket=(probe.bucket+1)&mask) {
         size_t index=set->rows[probe.bucket].bucket;
-        if (!index) { *output=probe; return XRT_MANAGED_OK; }
-        if (index>set->length) return XRT_MANAGED_ARGUMENT;
+        if (!index) break;
+        XRT_PROVEN(index<=set->length,"a bucket names a live entry");
         probe.entry=index-1;
         if (set->rows[probe.entry].hash==probe.hash && set->rows[probe.entry].key==key) {
-            probe.found=true; *output=probe; return XRT_MANAGED_OK;
+            probe.found=true; break;
         }
     }
-    return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(n<set->capacity,"half load leaves an empty bucket on every probe path");
+    *output=probe;
+    return XRT_MANAGED_OK;
 }
 static void set_order_rebuild_ranks(XrtSetBacking *set) {
     for (size_t p=0;p<set->capacity;++p) set->rows[p].rank=p<set->length;
@@ -86,26 +90,23 @@ static void set_publish(XrtSetBacking *set, int64_t key, uint64_t hash, size_t b
     for (size_t p=position;p<set->capacity;p|=p+1) ++set->rows[p].rank;
     ++set->length;
 }
-static XrtManagedStatus set_append(XrtSetBacking *set, int64_t key, uint64_t hash) {
-    size_t mask=set->capacity-1,bucket=(size_t)hash&mask;
-    for (size_t n=0;n<set->capacity;++n,bucket=(bucket+1)&mask) {
-        if (set->rows[bucket].bucket) continue;
-        /* Private construction is compact. Rebuild all ranks once before
-         * commit instead of paying a Fenwick update for every copied key. */
-        size_t entry=set->length;
-        XR_CHECK(entry<set->capacity/2 && set->order_count==entry,"private Set copies have dense insertion order");
-        set->rows[entry].key=key; set->rows[entry].hash=hash; set->rows[entry].entry_order=entry;
-        set->rows[bucket].bucket=entry+1; set->rows[entry].order=entry+1;
-        ++set->length; ++set->order_count;
-        return XRT_MANAGED_OK;
-    }
-    return XRT_MANAGED_ARGUMENT;
+static void set_append(XrtSetBacking *set, int64_t key, uint64_t hash) {
+    size_t mask=set->capacity-1,bucket=(size_t)hash&mask,n=0;
+    for (;n<set->capacity && set->rows[bucket].bucket;++n) bucket=(bucket+1)&mask;
+    XRT_PROVEN(n<set->capacity,"half load leaves a free bucket on every probe path");
+    /* Private construction is compact. Rebuild all ranks once before
+     * commit instead of paying a Fenwick update for every copied key. */
+    size_t entry=set->length;
+    XR_CHECK(entry<set->capacity/2 && set->order_count==entry,"private Set copies have dense insertion order");
+    set->rows[entry].key=key; set->rows[entry].hash=hash; set->rows[entry].entry_order=entry;
+    set->rows[bucket].bucket=entry+1; set->rows[entry].order=entry+1;
+    ++set->length; ++set->order_count;
 }
 static XrtManagedStatus set_prepare(SetDestination *to, size_t capacity, XrtSetBacking **output) {
-    if (!to->types || !to->types->set) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(to->types && to->types->set && to->empty && !*to->empty,
+        "a Set candidate names its family and a true-empty output");
     size_t bytes=sizeof(XrtSetBacking)+capacity*sizeof(XrtSetBackingRow);
-    XrtManagedStatus status=to->empty && !*to->empty ? xrt_managed_prepare(to->types->set,bytes,&to->pending) :
-        XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status=xrt_managed_prepare(to->types->set,bytes,&to->pending);
     if (status==XRT_MANAGED_OK) *output=(XrtSetBacking *)to->pending.value;
     return status;
 }
@@ -115,11 +116,13 @@ static XrtManagedStatus set_finish(SetDestination *to, XrtManagedStatus status) 
     return status;
 }
 static XrtManagedStatus set_edit(const XrtSetBacking *set, const XrtSetUpdate *update, SetEdit *output) {
-    if (!set_shape(set) || !update) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(set_shape(set) && update && (update->operation==XRT_SET_UPDATE_CLEAR ||
+        update->operation==XRT_SET_UPDATE_ADD || update->operation==XRT_SET_UPDATE_REMOVE),
+        "an edit names a whole Set and an add, a remove or a clear");
     SetEdit edit={.length=set->length,.capacity=set->capacity};
     if (update->operation==XRT_SET_UPDATE_CLEAR) {
         edit.noop=!set->length; edit.length=edit.capacity=0;
-    } else if (update->operation==XRT_SET_UPDATE_ADD || update->operation==XRT_SET_UPDATE_REMOVE) {
+    } else {
         XrtManagedStatus status=set_probe(set,update->key,&edit.probe);
         if (status!=XRT_MANAGED_OK) return status;
         if (update->operation==XRT_SET_UPDATE_ADD) {
@@ -131,30 +134,38 @@ static XrtManagedStatus set_edit(const XrtSetBacking *set, const XrtSetUpdate *u
             edit.noop=!edit.probe.found;
             if (edit.probe.found) --edit.length;
         }
-    } else return XRT_MANAGED_ARGUMENT;
+    }
     *output=edit; return XRT_MANAGED_OK;
 }
-static XrtManagedStatus set_delete_preflight(const XrtSetBacking *set, SetProbe probe, SetDelete *output) {
-    SetDelete plan={0}; size_t last=set->length-1,mask=set->capacity-1;
-    size_t position=set->rows[probe.entry].entry_order;
-    if (position>=set->order_count || set->rows[position].order!=probe.entry+1) return XRT_MANAGED_ARGUMENT;
+/* The entry's order slot names it, and every rank on its Fenwick path counts it. */
+XR_UNUSED static bool set_order_path_valid(const XrtSetBacking *set, size_t entry) {
+    size_t position=set->rows[entry].entry_order;
+    if (position>=set->order_count || set->rows[position].order!=entry+1) return false;
     for (size_t p=position;p<set->capacity;p|=p+1)
-        if (!set->rows[p].rank || set->rows[p].rank>set->length) return XRT_MANAGED_ARGUMENT;
+        if (!set->rows[p].rank || set->rows[p].rank>set->length) return false;
+    return true;
+}
+static void set_delete_preflight(const XrtSetBacking *set, SetProbe probe, SetDelete *output) {
+    SetDelete plan={0}; size_t last=set->length-1,mask=set->capacity-1;
+    XRT_PROVEN(set_order_path_valid(set,probe.entry),"a live entry holds its order position");
     if (probe.entry!=last) {
-        size_t bucket=(size_t)set->rows[last].hash&mask; bool found=false;
-        for (size_t n=0;n<set->capacity;++n,bucket=(bucket+1)&mask) {
-            size_t entry=set->rows[bucket].bucket;
-            if (!entry || entry>set->length) return XRT_MANAGED_ARGUMENT;
-            if (entry==last+1) { plan.last_bucket=bucket; found=true; break; }
+        size_t bucket=(size_t)set->rows[last].hash&mask,n=0;
+        for (;n<set->capacity && set->rows[bucket].bucket!=last+1;++n) {
+            XRT_PROVEN(set->rows[bucket].bucket && set->rows[bucket].bucket<=set->length,
+                "a probe path holds live entries up to its key");
+            bucket=(bucket+1)&mask;
         }
-        if (!found) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(n<set->capacity,"the last entry lies on its own probe path");
+        plan.last_bucket=bucket;
     }
-    size_t bucket=(probe.bucket+1)&mask;
-    for (size_t n=0;n<set->capacity;++n,bucket=(bucket+1)&mask) {
-        if (!set->rows[bucket].bucket) { plan.end=bucket; *output=plan; return XRT_MANAGED_OK; }
-        if (set->rows[bucket].bucket>set->length) return XRT_MANAGED_ARGUMENT;
+    size_t bucket=(probe.bucket+1)&mask,n=0;
+    for (;n<set->capacity && set->rows[bucket].bucket;++n) {
+        XRT_PROVEN(set->rows[bucket].bucket<=set->length,"a bucket names a live entry");
+        bucket=(bucket+1)&mask;
     }
-    return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(n<set->capacity,"half load leaves an empty bucket after every probe path");
+    plan.end=bucket;
+    *output=plan;
 }
 static void set_delete_publish(XrtSetBacking *set, SetProbe probe, SetDelete plan) {
     size_t last=set->length-1,mask=set->capacity-1,hole=probe.bucket;
@@ -181,21 +192,20 @@ static void set_delete_publish(XrtSetBacking *set, SetProbe probe, SetDelete pla
 }
 XR_FUNCDEF XrtManagedStatus xrt_set_backing_create(
     const XrtBackingTypes *types, const int64_t *values, size_t count, XrtManagedHeader **empty) {
-    if (count && !values) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(!count || values, "a Set construction names its values");
     size_t capacity=0; XrtManagedStatus status=set_capacity(0,count,&capacity);
     if (status!=XRT_MANAGED_OK) return status;
     XrtSetBacking *set=NULL; SetDestination to={.types=types,.empty=empty};
     status=set_prepare(&to,capacity,&set); if (status!=XRT_MANAGED_OK) return status;
     for (size_t n=0;n<count;++n) {
-        SetProbe probe={0}; status=set_probe(set,values[n],&probe);
-        if (status==XRT_MANAGED_OK && !probe.found) status=set_append(set,values[n],probe.hash);
-        if (status!=XRT_MANAGED_OK) break;
+        SetProbe probe={0}; (void)set_probe(set,values[n],&probe);
+        if (!probe.found) set_append(set,values[n],probe.hash);
     }
-    if (status==XRT_MANAGED_OK) set_order_rebuild_ranks(set);
-    return set_finish(&to,status);
+    set_order_rebuild_ranks(set);
+    return set_finish(&to,XRT_MANAGED_OK);
 }
 XR_FUNCDEF XrtManagedStatus xrt_set_backing_contains(const XrtSetBacking *set, int64_t key, bool *found) {
-    if (!set_shape(set) || !found) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(set_shape(set) && found, "a membership test names a whole Set");
     SetProbe probe={0}; XrtManagedStatus status=set_probe(set,key,&probe);
     if (status==XRT_MANAGED_OK) *found=probe.found;
     return status;
@@ -215,9 +225,9 @@ static const XrtSetBackingRow *set_order_row(const XrtSetBacking *set, size_t or
     return &set->rows[entry-1];
 }
 XR_FUNCDEF XrtManagedStatus xrt_set_backing_at(const XrtSetBacking *set, size_t ordinal, int64_t *value) {
-    if (!set_shape(set) || !value) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(set_shape(set) && value, "an ordinal read names a whole Set");
     const XrtSetBackingRow *row=set_order_row(set,ordinal);
-    if (!row) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(row, "an ordinal below the length names a live entry");
     *value=row->key;
     return XRT_MANAGED_OK;
 }
@@ -242,24 +252,21 @@ static int set_format_child(const void *context, XrValueFormatNode node, uint32_
 }
 XR_FUNCDEF XrtManagedStatus xrt_set_backing_display_held(
     const XrtBackingTypes *types, const XrtSetBacking *set, XrtManagedHeader **empty) {
-    if (!set_shape(set)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(set_shape(set), "a display names a whole Set");
     if (set->length>INT64_MAX) return XRT_MANAGED_OVERFLOW;
     XrValueFormatReader reader={set,set_format_read,set_format_child};
     return xrt_string_backing_format_create(types,reader,(XrValueFormatNode){set,SET_FORMAT_ROOT}, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_set_backing_try_update(XrtSetBacking *set,
     const XrtSetUpdate *update, bool *applied, bool *removed) {
-    if (!applied || !removed) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(applied && removed, "an update names its outputs");
     *applied=false; SetEdit edit={0}; XrtManagedStatus status=set_edit(set,update,&edit);
     if (status!=XRT_MANAGED_OK) return status;
     if (edit.noop) { *applied=true; *removed=false; return XRT_MANAGED_OK; }
     int32_t references=xr_signed_rc_read(&set->managed.references);
     if (edit.capacity>set->capacity || (references!=1 && references!=-1)) return XRT_MANAGED_OK;
     SetDelete deletion={0};
-    if (update->operation==XRT_SET_UPDATE_REMOVE) {
-        status=set_delete_preflight(set,edit.probe,&deletion);
-        if (status!=XRT_MANAGED_OK) return status;
-    }
+    if (update->operation==XRT_SET_UPDATE_REMOVE) set_delete_preflight(set,edit.probe,&deletion);
     if (!xr_signed_rc_unique(&set->managed.references)) return XRT_MANAGED_OK;
     if (update->operation==XRT_SET_UPDATE_ADD) set_publish(set,update->key,edit.probe.hash,edit.probe.bucket);
     else if (update->operation==XRT_SET_UPDATE_REMOVE) set_delete_publish(set,edit.probe,deletion);
@@ -268,25 +275,25 @@ XR_FUNCDEF XrtManagedStatus xrt_set_backing_try_update(XrtSetBacking *set,
 }
 static XrtManagedStatus set_update_create(SetDestination *to, const XrtSetBacking *source,
     const XrtSetUpdate *update, bool *removed) {
-    if (!removed) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(removed, "a replacement names its removed flag");
     SetEdit edit={0}; XrtManagedStatus status=set_edit(source,update,&edit);
     if (status!=XRT_MANAGED_OK) return status;
     XrtSetBacking *set=NULL; status=set_prepare(to,edit.capacity,&set);
     if (status!=XRT_MANAGED_OK) return status;
     if (update->operation!=XRT_SET_UPDATE_CLEAR) {
-        size_t copied=0;
+        XR_UNUSED size_t copied=0;
         for (size_t p=0;p<source->order_count;++p) {
             size_t entry=source->rows[p].order;
             if (!entry) continue;
-            if (entry>source->length || source->rows[entry-1].entry_order!=p) { status=XRT_MANAGED_ARGUMENT; break; }
+            XRT_PROVEN(entry<=source->length && source->rows[entry-1].entry_order==p,
+                "the order column names each live entry once");
             ++copied;
             if (update->operation==XRT_SET_UPDATE_REMOVE && edit.probe.found && entry-1==edit.probe.entry) continue;
-            status=set_append(set,source->rows[entry-1].key,source->rows[entry-1].hash);
-            if (status!=XRT_MANAGED_OK) break;
+            set_append(set,source->rows[entry-1].key,source->rows[entry-1].hash);
         }
-        if (status==XRT_MANAGED_OK && copied!=source->length) status=XRT_MANAGED_ARGUMENT;
-        if (status==XRT_MANAGED_OK && update->operation==XRT_SET_UPDATE_ADD && !edit.probe.found)
-            status=set_append(set,update->key,edit.probe.hash);
+        XRT_PROVEN(copied==source->length, "the order column names every live entry");
+        if (update->operation==XRT_SET_UPDATE_ADD && !edit.probe.found)
+            set_append(set,update->key,edit.probe.hash);
     }
     bool did_remove=update->operation==XRT_SET_UPDATE_REMOVE && edit.probe.found;
     if (status==XRT_MANAGED_OK) set_order_rebuild_ranks(set);
@@ -300,7 +307,7 @@ XR_FUNCDEF XrtManagedStatus xrt_set_backing_update_create(
 }
 XR_FUNCDEF XrtManagedStatus xrt_set_update_place(XrtPlace binding,
     const XrtBackingTypes *types, const XrtSetUpdate *update, bool *removed) {
-    if (!types || !types->set || !update || !removed) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(types && types->set && update && removed, "a place update names the Set family and its outputs");
     XrtPlaceUpdate place={0}; XrtManagedStatus status=xrt_place_update_begin(binding,&place);
     if (status!=XRT_MANAGED_OK) return status;
     XrtSetBacking *source=(XrtSetBacking *)xrt_place_update_owner(&place);

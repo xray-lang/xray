@@ -28,7 +28,6 @@ static void map_literal_root(void *context) {
     }
     if (call->mode == 3) { literal.path = call->path; literal.path_length = sizeof(call->path); }
     if (call->mode == 4) { literal.path = NULL; literal.path_length = 0; }
-    if (call->mode == 5) origins[1].kind = 2;
     slot_keep(frame, 3, xrt_native_map_literal_create(&literal, inputs, 1));
     XrtManagedHeader *result = NULL;
     managed_require(xrt_managed_slot_borrow(frame, 3, &result));
@@ -60,7 +59,7 @@ static size_t map_literal_expected(const MapLiteralCall *call, char *bytes) {
 }
 static void managed_map_literals(void) {
     XrtLocationOwner *map = locations("map-literal-wrapper.xr");
-    for (unsigned mode = 0; mode < 6; ++mode) {
+    for (unsigned mode = 0; mode < 5; ++mode) {
         for (size_t allowance = 0; allowance < 64; ++allowance) {
             XrtValueRoot owner = {0}; XrtBillingOwner *billing = NULL; XrtExecutionFailure failure = {0};
             MapLiteralCall call = {.mode=mode};
@@ -79,7 +78,7 @@ static void managed_map_literals(void) {
                 failure.detail.value.status == XR_XIR_VALUE_OOM;
             if (!injected) {
                 if (mode < 2) CHECK(status == XRT_EXECUTION_COMPLETED && call.completed);
-                else if (mode < 5) {
+                else {
                     CHECK(status == XRT_EXECUTION_FAILURE && !call.completed &&
                         failure.kind == XRT_FAILURE_MESSAGE_PANIC && failure.detail.message.code == 434 &&
                         failure.detail.message.source_id == 1 && failure.detail.message.message);
@@ -88,8 +87,7 @@ static void managed_map_literals(void) {
                     memset(call.key, 0xa5, sizeof(call.key)); memset(call.path, 0xa5, sizeof(call.path));
                     const XrtStringBacking *message = (const XrtStringBacking *)failure.detail.message.message;
                     CHECK(message->length == length && !memcmp(message->bytes, expected, length));
-                } else CHECK(status == XRT_EXECUTION_FAILURE && !call.completed && failure.kind == XRT_FAILURE_VALUE &&
-                    failure.detail.value.status == XR_XIR_VALUE_BAD_ARGUMENT);
+                }
             } else CHECK(!call.completed);
             xrt_execution_failure_drop(&failure);
             CHECK(xrt_billing_owner_stats(billing).blocks == 1);

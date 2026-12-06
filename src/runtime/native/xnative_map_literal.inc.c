@@ -2,10 +2,10 @@
  * Literal provenance is temporary scalar construction data, not Map ownership. */
 #include "shared/xr_utf8_core.h"
 
-static bool map_literal_key(const XrtStringBacking *key) {
+XR_UNUSED static bool map_literal_key(const XrtStringBacking *key) {
     return xrt_backing_string_matches((const XrtManagedHeader *)key);
 }
-static bool map_literal_spread(const XrtMapBacking *map, bool strings) {
+XR_UNUSED static bool map_literal_spread(const XrtMapBacking *map, bool strings) {
     const size_t child = 0;
     const XrtRuntimeTypeSpec spec = {.fixed_size=sizeof(XrtMapBacking), .alignment=_Alignof(XrtMapBacking),
         .capacity_offset=offsetof(XrtMapBacking, capacity), .stride=sizeof(XrtMapBackingRow),
@@ -51,30 +51,38 @@ static bool map_literal_span(const void *base, size_t count, size_t stride) {
     size_t bytes = count * stride;
     return (uintptr_t)base <= UINTPTR_MAX - bytes;
 }
+/* Literal metadata is emitted beside the call: one origin per item with a
+ * real source position, a strict UTF-8 path, and live sources of its kind. */
+XR_UNUSED static bool map_literal_items_valid(const XrtMapLiteral *literal, MapLiteralInputs inputs) {
+    if (literal->path_length &&
+        (memchr(literal->path, 0, literal->path_length) ||
+         xr_utf8_core_scan_strict((const uint8_t *)literal->path, literal->path_length).error != XR_UTF8_OK))
+        return false;
+    for (size_t n = 0; n < literal->count; ++n) {
+        const XrtMapLiteralOrigin *origin = &literal->items[n];
+        XrtMapLiteralSource source = map_literal_source(inputs, n);
+        if (origin->kind > 1 || !origin->line || !origin->column) return false;
+        if (origin->kind ? !map_literal_spread(source.spread, inputs.uses_strings) :
+            (!map_literal_key(source.key) || (inputs.uses_strings && !map_literal_key(inputs.strings[n].value))))
+            return false;
+    }
+    return true;
+}
 static XrtManagedStatus map_literal_inputs_pin(const XrtMapLiteral *literal,
     MapLiteralInputs inputs, size_t *capacity) {
     const void *base = inputs.uses_strings ? (const void *)inputs.strings : (const void *)inputs.scalar;
     size_t stride = inputs.uses_strings ? sizeof(*inputs.strings) : sizeof(*inputs.scalar);
-    if (!literal || !capacity || (literal->path_length != 0) != (literal->path != NULL) ||
-        literal->path_length == SIZE_MAX || (literal->count && (!literal->items || !base))) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(literal && capacity && (literal->path_length != 0) == (literal->path != NULL) &&
+        literal->path_length != SIZE_MAX && (!literal->count || (literal->items && base)),
+        "a Map literal names its items, inputs and path");
     if (!map_literal_span(literal->items, literal->count, sizeof(*literal->items)) ||
         !map_literal_span(base, literal->count, stride) ||
         !map_literal_span(literal->path, literal->path_length, 1)) return XRT_MANAGED_OVERFLOW;
-    if (literal->path_length &&
-        (memchr(literal->path, 0, literal->path_length) ||
-         xr_utf8_core_scan_strict((const uint8_t *)literal->path, literal->path_length).error != XR_UTF8_OK))
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(map_literal_items_valid(literal, inputs), "Map literal items are live sources of their kinds");
     size_t entries = 0, reserved = 0;
     for (size_t n = 0; n < literal->count; ++n) {
-        const XrtMapLiteralOrigin *origin = &literal->items[n];
-        if (origin->kind > 1 || !origin->line || !origin->column) return XRT_MANAGED_ARGUMENT;
-        size_t count = 1;
         XrtMapLiteralSource source = map_literal_source(inputs, n);
-        if (origin->kind) {
-            if (!map_literal_spread(source.spread, inputs.uses_strings)) return XRT_MANAGED_ARGUMENT;
-            count = source.spread->length;
-        } else if (!map_literal_key(source.key) ||
-            (inputs.uses_strings && !map_literal_key(inputs.strings[n].value))) return XRT_MANAGED_ARGUMENT;
+        size_t count = literal->items[n].kind ? source.spread->length : 1;
         if (count > SIZE_MAX - entries) return XRT_MANAGED_OVERFLOW;
         entries += count;
     }
@@ -153,7 +161,7 @@ static XrtManagedStatus map_literal_initialize(XrtManagedHeader *value, void *co
             const XrtMapBacking *source = original.spread;
             for (size_t ordinal = 0; ordinal < source->length; ++ordinal) {
                 size_t entry = map_order_entry(source, ordinal);
-                if (entry == SIZE_MAX) return XRT_MANAGED_ARGUMENT;
+                XRT_PROVEN(entry != SIZE_MAX, "every ordinal below the length names a live entry");
                 const XrtMapBackingRow *row = &source->rows[entry];
                 XrtManagedStatus status = map_literal_entry(map, row->key,
                     inputs.uses_strings ? 0 : row->value, inputs.uses_strings ? row->string_value : NULL,
@@ -174,7 +182,7 @@ static void map_literal_finish(void *context) {
 static XrtManagedStatus map_literal_create(
     XrtManagedOps *ops, const XrtMapLiteral *literal, MapLiteralInputs inputs,
     XrtMapLiteralDuplicate *duplicate, XrtManagedHeader **empty) {
-    if (!ops || !duplicate) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(ops && duplicate, "a Map literal names its family and duplicate output");
     size_t capacity = 0;
     XrtManagedStatus status = map_literal_inputs_pin(literal, inputs, &capacity);
     if (status != XRT_MANAGED_OK) return status;
@@ -192,14 +200,14 @@ static XrtManagedStatus map_literal_create(
 XR_FUNCDEF XrtManagedStatus xrt_map_backing_literal_create(
     const XrtBackingTypes *types, const XrtMapLiteral *literal, const XrtMapLiteralInput *inputs,
     XrtMapLiteralDuplicate *duplicate, XrtManagedHeader **empty) {
-    if (!types || xrt_map_string_ops_match(types->map)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(types && !xrt_map_string_ops_match(types->map), "a scalar Map literal names the scalar family");
     return map_literal_create(types->map, literal,
         (MapLiteralInputs){.scalar=inputs}, duplicate, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_string_literal_create(
     XrtManagedOps *ops, const XrtMapLiteral *literal, const XrtMapStringLiteralInput *inputs,
     XrtMapLiteralDuplicate *duplicate, XrtManagedHeader **empty) {
-    if (!xrt_map_string_ops_match(ops)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_map_string_ops_match(ops), "a String Map literal names a String Map family");
     return map_literal_create(ops, literal,
         (MapLiteralInputs){.strings=inputs,.uses_strings=true}, duplicate, empty);
 }

@@ -72,26 +72,14 @@ static void map_literal_rejections(void) {
         CHECK(duplicate.first == 19 && duplicate.second == 23); same_bill(f.billing, before);
         atomic_store(&b->managed.references, b_refs);
     }
-    origins[0].kind = 2;
-    BAD(SLOT_INTO(f.frame, 2, xrt_map_backing_literal_create(&f.types, &literal, inputs, &duplicate, &slot_out)));
-    origins[0].kind = 0; origins[1].line = 0;
-    BAD(SLOT_INTO(f.frame, 2, xrt_map_backing_literal_create(&f.types, &literal, inputs, &duplicate, &slot_out)));
-    origins[1].line = 2; literal.path = "x";
-    BAD(SLOT_INTO(f.frame, 2, xrt_map_backing_literal_create(&f.types, &literal, inputs, &duplicate, &slot_out)));
-    literal.path_length = 1; literal.count = SIZE_MAX / sizeof(*inputs) + 1;
+    literal.path = "x"; literal.path_length = 1; literal.count = SIZE_MAX / sizeof(*inputs) + 1;
     CHECK(SLOT_INTO(f.frame, 2, xrt_map_backing_literal_create(&f.types, &literal, inputs, &duplicate, &slot_out)) == XRT_MANAGED_OVERFLOW);
     literal.count = SIZE_MAX / sizeof(*origins) + 1;
     CHECK(SLOT_INTO(f.frame, 2, xrt_map_backing_literal_create(&f.types, &literal, inputs, &duplicate, &slot_out)) == XRT_MANAGED_OVERFLOW);
     literal.count = SIZE_MAX / sizeof(*inputs);
     CHECK(SLOT_INTO(f.frame, 2, xrt_map_backing_literal_create(&f.types, &literal, inputs, &duplicate, &slot_out)) == XRT_MANAGED_OVERFLOW);
     literal.count = 2;
-    OK(SLOT_INTO(f.frame, 3, xrt_array_backing_u8_create(&f.types, NULL, 0, 0, &slot_out)));
-    origins[0].kind = 1; inputs[0].source.spread = (const XrtMapBacking *)borrow(&f, 3);
-    BAD(SLOT_INTO(f.frame, 2, xrt_map_backing_literal_create(&f.types, &literal, inputs, &duplicate, &slot_out)));
-    origins[0].kind = 0; inputs[0].source.key = (const XrtStringBacking *)borrow(&f, 3);
-    BAD(SLOT_INTO(f.frame, 2, xrt_map_backing_literal_create(&f.types, &literal, inputs, &duplicate, &slot_out)));
     CHECK(duplicate.first == 19 && duplicate.second == 23);
-    origins[0].kind = 0; inputs[0].source.key = a;
     xrt_billing_owner_close(f.billing);
     CHECK(SLOT_INTO(f.frame, 2, xrt_map_backing_literal_create(&f.types, &literal, inputs, &duplicate, &slot_out)) == XRT_MANAGED_CLOSED);
     CHECK(borrow(&f, 2) == old && duplicate.first == 19 && duplicate.second == 23);
