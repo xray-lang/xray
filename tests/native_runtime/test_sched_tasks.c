@@ -463,6 +463,45 @@ static void discard_queue(void *context) {
 #include "sched_task_scope_cases.h"
 #include "sched_yield_cases.h"
 
+typedef struct RootDeadlockProbe {
+    XrtTaskPark park;
+    bool revoked, dropped;
+} RootDeadlockProbe;
+
+static bool deadlocked_root_revoke(void *context) {
+    RootDeadlockProbe *probe = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    CHECK(s->root_adopted && !probe->revoked && !probe->dropped);
+    probe->revoked = true;
+    xrt_sched_unpark(s, probe->park);
+    return true;
+}
+
+static XrtTaskStep deadlocked_root_resume(void *context, XrtTaskResult dependency) {
+    (void)context;
+    (void)dependency;
+    CHECK(0);
+    return (XrtTaskStep){0};
+}
+
+static void deadlocked_root_drop(void *context) {
+    RootDeadlockProbe *probe = context;
+    CHECK(probe->revoked && !probe->dropped && !xrt_execution_tasks()->root_adopted);
+    probe->dropped = true;
+    xrt_sched_unpark(xrt_execution_tasks(), probe->park);
+}
+
+static void deadlocked_root(void *context) {
+    RootDeadlockProbe *probe = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    CHECK(xrt_sched_park(s, deadlocked_root_revoke, probe, &probe->park) == XRT_MANAGED_OK);
+    xrt_native_task_root_unpin();
+    XrtTaskStep step = {.wait_for=XRT_TASK_PARKED,.resume=deadlocked_root_resume,.frame=probe,
+        .drop_frame=deadlocked_root_drop,.wait_source=1};
+    (void)xrt_native_task_drive_step(step, 1);
+    CHECK(0);
+}
+
 static void deny_alloc(void *context) {
     (void)context;
     int64_t arg=0;
@@ -1581,6 +1620,12 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,scope_kernel,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,direct_calls,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,yield_idle_root,NULL)==XRT_EXECUTION_COMPLETED);
+    RootDeadlockProbe deadlock = {0};
+    XrtValueRoot deadlock_root = {0};
+    CHECK(xrt_run_embedded_owned(locations,&failure,deadlocked_root,&deadlock,&deadlock_root)==XRT_EXECUTION_FAILURE);
+    CHECK(failure.kind == XRT_FAILURE_DEADLOCK && deadlock.revoked && deadlock.dropped);
+    CHECK(xrt_value_root_empty(&deadlock_root));
+    xrt_execution_failure_drop(&failure);
     CHECK(xrt_run_embedded(locations,&failure,yield_queued_root,NULL)==XRT_EXECUTION_COMPLETED);
     XrtValueRoot yielding_root = {0};
     CHECK(xrt_run_embedded_owned(locations,&failure,yield_queued_root,&failure,&yielding_root)==XRT_EXECUTION_COMPLETED);

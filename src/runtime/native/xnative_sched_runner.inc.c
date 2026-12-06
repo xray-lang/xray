@@ -1565,9 +1565,19 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
         if (yielding) break;
         if (sched_claimable(s) && xrt_sched_timer_run(s)) continue;
         if (sched_entry_sleep(s, self)) {
-            /* Still: a wait of the entry's own that is not done never will be. */
-            stuck = (until || root) && !drive_done(s, until, root);
-            if (stuck) deadlock_take(s, until, root, false);
+            if ((!until && !root) || drive_done(s, until, root)) break;
+            bool adopted = until && until->root_continuation;
+            /* Sleep releases the lock. Before reporting a deadlock for a
+             * roaming root, recheck and take its frame back under the lock.
+             * Dropping its wait on the entry thread can itself wake it. */
+            if (adopted && sched_quiescence(s, self) != SCHED_STILL) continue;
+            deadlock_take(s, until, root, false);
+            if (adopted && !root_reclaim(s, until)) {
+                xr_free(s->deadlock);
+                s->deadlock = NULL;
+                continue;
+            }
+            stuck = true;
             break;
         }
     }
