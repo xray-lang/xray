@@ -3222,7 +3222,7 @@ XR_FUNC XrRbcStatus xr_rbc_program_prepare(const XrRbcProgram *p, const uint64_t
         XrLirType type = p->parameters[i];
         uint64_t bits = arguments[i];
         if ((type == XR_LIR_I1 && bits > 1) || (type == XR_LIR_U8 && bits > UINT8_MAX) ||
-            (type == XR_LIR_RUNE && (bits > UINT32_MAX || !xr_text_rune_is_scalar((uint32_t)bits))))
+            (type == XR_LIR_RUNE && !xr_text_rune_is_scalar(bits)))
             return XR_RBC_INVALID;
     }
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID

@@ -85,7 +85,7 @@ typedef struct XrTextDisplayOperand {
 } XrTextDisplayOperand;
 
 /* A scalar value is any code point outside the UTF-16 surrogate range. */
-XR_TEXT_KERNEL_FUNCTION int xr_text_rune_is_scalar(uint32_t value) {
+XR_TEXT_KERNEL_FUNCTION int xr_text_rune_is_scalar(uint64_t value) {
     return value <= XR_TEXT_RUNE_MAX && (value < UINT32_C(0xD800) || value > UINT32_C(0xDFFF));
 }
 
