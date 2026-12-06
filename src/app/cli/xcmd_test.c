@@ -227,7 +227,7 @@ static void test_report_outcome(TestFile *file, XrRbcStatus status, XrRbcOutcome
     } else if (xr_rbc_outcome_message_panic(outcome, &code, &message, &length, &source, &locations)) {
         if (xrt_message_panic_format(code, message, length, xrt_locations_get(locations, source), &sink)) return;
     } else if (xr_rbc_outcome_arithmetic_panic(outcome, &panic, &locations)) {
-        if (xr_value_format_panic(sink, panic.code, 0, 0, 0, 0, NULL, 0, 0)) return;
+        if (xrt_typed_panic_format(&panic, &sink)) return;
     } else if (xr_rbc_outcome_null_unwrap(outcome, &source, &locations)) {
         const XrtSourceLocation *site = xrt_locations_get(locations, source);
         if (file->diagnostics) (void)xrt_null_unwrap_format(site, &sink);
@@ -268,7 +268,7 @@ static bool test_report_action_message(TestReportBytes *out, XrRbcStatus status,
     if (xr_rbc_outcome_message_panic(outcome, &code, &message, &length, &source, &locations))
         return xr_value_format_panic(sink, code, 0, 0, 0, 1, (const uint8_t *)message, length, 0);
     if (xr_rbc_outcome_arithmetic_panic(outcome, &panic, &locations))
-        return xr_value_format_panic(sink, panic.code, 0, 0, 0, 0, NULL, 0, 0);
+        return xrt_typed_panic_format(&panic, &sink);
     if (xr_rbc_outcome_null_unwrap(outcome, &source, &locations))
         return test_report_text(out, "[Uncaught Panic] E0413: null value unwrapped");
     if (xr_rbc_outcome_value_failure(outcome, &value, &source, &locations)) {

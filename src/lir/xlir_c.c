@@ -962,7 +962,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             break;
         case XR_LIR_GENERATOR_NEW: case XR_LIR_GENERATOR_YIELD:
-        case XR_LIR_ITERATOR_HAS_NEXT: case XR_LIR_ITERATOR_NEXT: case XR_LIR_ITERATOR_CLOSE:
+        case XR_LIR_ITERATOR_HAS_NEXT: case XR_LIR_ITERATOR_NEXT: case XR_LIR_ITERATOR_NTH: case XR_LIR_ITERATOR_CLOSE:
             /* A generator body is a step function its Iterator drives; each
              * yield is a continuation boundary of that body. */
             c->runtime = c->iterators = true;
@@ -1175,7 +1175,7 @@ static void c_locations(LirC *c) {
             for (uint32_t i = 0; i < view.instruction_count && c->status == XR_LIR_C_OK; ++i) {
                 XrLirInstructionView v;
                 xr_lir_instruction_view(c->request->module, block, i, &v);
-                if ((!xr_lir_atomic_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_channel_stream(v.op) && !xr_lir_checked_managed(v.op) && !c_task_points(v.op) && !c_generator_point(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
+                if ((!xr_lir_atomic_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_channel_stream(v.op) && !xr_lir_checked_managed(v.op) && !c_task_points(v.op) && !xr_lir_generator_op(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
                      !c_nullable_managed_point(c, &v) &&
                      !c_arithmetic_point(c, &v) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_NULLABLE_UNWRAP &&
@@ -2053,7 +2053,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op >= XR_LIR_CHANNEL_NEW && v->op <= XR_LIR_CHANNEL_CLOSE) { c_channel_instruction(c, v); return; }
     if (xr_lir_channel_stream(v->op)) { c_channel_stream(c, v); return; }
     if (c_task_points(v->op)) { c_task_instruction(c, v); return; }
-    if (c_generator_point(v->op)) { c_generator_instruction(c, v); return; }
+    if (xr_lir_generator_op(v->op)) { c_generator_instruction(c, v); return; }
     if (v->op == XR_LIR_INVOKE && c_task_call_site(c, v)) { c_task_invoke(c, v); return; }
     if (c_task_call_site(c, v)) {
         bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;

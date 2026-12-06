@@ -901,7 +901,9 @@ XRAY_API void xrt_native_panic_info_message(const XrtManagedHeader *owner, XrtMa
         status = xrt_native_values_backings(xrt_value_root_current(source), &types);
         if (status == XRT_MANAGED_OK) status = xrt_try_assert_message_create(frame, slot, types, result->failure->detail.assertion);
     } else {
-        const char *message = result->value == XR_ERR_NULL_UNWRAP ? "cannot unwrap a null value" :
+        const char *message = result->failure && result->failure->kind == XRT_FAILURE_TYPED_PANIC ?
+            result->failure->detail.panic.static_message : NULL;
+        if (!message) message = result->value == XR_ERR_NULL_UNWRAP ? "cannot unwrap a null value" :
             result->value == XR_ERR_KEY_NOT_FOUND ? "map key not found" : xr_value_format_panic_message((uint32_t)result->value);
         xrt_native_string_create(frame, slot, message, strlen(message), source);
     }

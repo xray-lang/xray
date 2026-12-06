@@ -33,7 +33,8 @@ static bool lower_generator_body(const Lower *c, uint32_t function) {
 }
 
 static bool lower_iterator_pull(XrXirOp op) {
-    return op == XR_XIR_ITERATOR_HAS_NEXT || op == XR_XIR_ITERATOR_NEXT || op == XR_XIR_ITERATOR_CLOSE;
+    return op == XR_XIR_ITERATOR_HAS_NEXT || op == XR_XIR_ITERATOR_NEXT ||
+        op == XR_XIR_ITERATOR_NTH || op == XR_XIR_ITERATOR_CLOSE;
 }
 
 /* The for-in cleanup helper: close its single Iterator parameter and return. */
@@ -160,11 +161,9 @@ static bool lower_generator_admit(Lower *c, const XrXirFunction *f, const XrXirI
         if (!lower_generator_body(c, c->function) || xr_xir_operand_type(f, op->args[0]) != XR_XIR_I64)
             return lower_unsupported(c, "generator element type");
         return true;
-    case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_CLOSE:
+    case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH: case XR_XIR_ITERATOR_CLOSE:
         return lower_iterator_type(c, xr_xir_operand_type(f, op->args[0])) == XR_LIR_ITERATOR_I64 ||
             lower_unsupported(c, "Iterator element or error type");
-    case XR_XIR_ITERATOR_NTH:
-        return lower_unsupported(c, "Iterator.nth");
     default:
         return lower_unsupported(c, xr_xir_op_name(op->op));
     }
@@ -268,12 +267,18 @@ static bool lower_generator_yield(LowerFunction *f, uint32_t b, const XrXirInstr
 static bool lower_iterator_terminator(LowerFunction *f, uint32_t b, const XrXirInstruction *term,
     XrLirInstruction *branch) {
     Lower *c = f->owner;
-    XrLirValue iterator = {0}, produced = {0};
-    if (!lower_value(f, term->args[0], &iterator)) return false;
-    XrLirInstruction pull = {.op=term->op == XR_XIR_ITERATOR_HAS_NEXT ? XR_LIR_ITERATOR_HAS_NEXT :
-            term->op == XR_XIR_ITERATOR_NEXT ? XR_LIR_ITERATOR_NEXT : XR_LIR_ITERATOR_CLOSE,
-        .type=term->op == XR_XIR_ITERATOR_HAS_NEXT ? XR_LIR_I1 : term->op == XR_XIR_ITERATOR_NEXT ? XR_LIR_I64 : XR_LIR_UNIT,
-        .operands=&iterator, .operand_count=1, .source=lower_call_point(c)};
+    XrLirValue args[2] = {{0}}, produced = {0};
+    bool nth = term->op == XR_XIR_ITERATOR_NTH;
+    if (!lower_value(f, term->args[0], &args[0]) || (nth && !lower_value(f, term->args[1], &args[1])))
+        return false;
+    XrLirInstruction pull = {.operands=args, .operand_count=nth ? 2 : 1, .source=lower_call_point(c)};
+    switch (term->op) {
+    case XR_XIR_ITERATOR_HAS_NEXT: pull.op = XR_LIR_ITERATOR_HAS_NEXT; pull.type = XR_LIR_I1; break;
+    case XR_XIR_ITERATOR_NEXT: pull.op = XR_LIR_ITERATOR_NEXT; pull.type = XR_LIR_I64; break;
+    case XR_XIR_ITERATOR_NTH: pull.op = XR_LIR_ITERATOR_NTH; pull.type = XR_LIR_I64; break;
+    case XR_XIR_ITERATOR_CLOSE: pull.op = XR_LIR_ITERATOR_CLOSE; pull.type = XR_LIR_UNIT; break;
+    default: return lower_unsupported(c, "unknown Iterator pull");
+    }
     bool good = lower_build(c, pull.type == XR_LIR_UNIT ? xr_lir_emit_effect(c->module, f->blocks[b], &pull) :
         xr_lir_emit_value(c->module, f->blocks[b], &pull, &produced));
     branch->edge_count = 1;

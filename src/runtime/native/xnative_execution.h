@@ -30,6 +30,7 @@ typedef struct XrtOutputFailure {
 
 typedef struct XrtArithmeticPanic {
     uint32_t code, source_id;
+    const char *static_message; /* Process-lifetime text, or the default for code. */
 } XrtArithmeticPanic;
 
 typedef enum XrtHostClockReason {
@@ -155,6 +156,8 @@ typedef bool (*XrtExecutionCaught)(void *context, XrtExecutionFailure *failure);
 XR_FUNC void xrt_execution_loop(XrtSynchronousRoot body, XrtExecutionCaught caught, void *context,
     XrtExecutionFailure *failure);
 XR_FUNC bool xrt_temp_failure_take(XrtTempFailure *received, XrtTempFailure *empty);
+/* Report a typed panic with optional process-lifetime text, without allocation. */
+XR_FUNC XR_NORET void xrt_static_panic(uint32_t code, const char *message, uint32_t source_id);
 /* Consume an independently owned fixed String, publish it to preowned failure
  * storage, then leave the active execution. Duplicate-key code 434 and
  * assertion code 445 are admitted. Transfer allocates and looks up no owner. */
@@ -317,6 +320,7 @@ XR_FUNC XrtManagedStatus xrt_try_assert_message_create(XrtManagedFrame *, size_t
     const XrtTryAssertFailure *);
 XR_FUNC bool xrt_try_assert_format(const XrtTryAssertFailure *, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_uncaught_error_format(const XrtErrorSnapshot *, const struct XrValueFormatSink *);
+XR_FUNC bool xrt_typed_panic_format(const XrtArithmeticPanic *, const struct XrValueFormatSink *);
 XR_FUNC bool xrt_message_panic_format(uint32_t code, const char *, size_t, const XrtSourceLocation *,
     const struct XrValueFormatSink *);
 XR_FUNC bool xrt_value_failure_format(XrXirValueStatus, const XrtSourceLocation *primary,

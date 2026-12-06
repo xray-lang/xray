@@ -238,7 +238,7 @@ static bool sleep_guard(GuardedSleep *call,XrtSleepFailure *out) {
     } else if (failure.kind==XRT_FAILURE_HOST_CLOCK) {
         const XrtHostClockFailure *clock=&failure.detail.clock;
         *out=(XrtSleepFailure){.kind=failure.kind,.source=clock->source_id,.code=clock->reason,.clock=clock->kind};
-    } else if (failure.kind==XRT_FAILURE_TYPED_PANIC) {
+    } else if (failure.kind==XRT_FAILURE_TYPED_PANIC && !failure.detail.panic.static_message) {
         *out=(XrtSleepFailure){.kind=failure.kind,.source=failure.detail.panic.source_id,.code=failure.detail.panic.code};
     } else xrt_execution_rethrow_take(&failure);
     return true;
@@ -298,7 +298,7 @@ _Noreturn XRAY_API void xrt_native_sleep_raise(XrtSleepFailure saved) {
     else if (failure.kind==XRT_FAILURE_HOST_CLOCK)
         failure.detail.clock=(XrtHostClockFailure){saved.clock,saved.source,(XrtHostClockReason)saved.code};
     else if (failure.kind==XRT_FAILURE_TYPED_PANIC)
-        failure.detail.panic=(XrtArithmeticPanic){saved.code,saved.source};
+        failure.detail.panic=(XrtArithmeticPanic){.code=saved.code,.source_id=saved.source};
     else xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,saved.source);
     xrt_execution_rethrow_take(&failure);
 }

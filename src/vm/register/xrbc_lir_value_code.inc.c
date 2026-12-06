@@ -640,6 +640,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_GENERATOR_YIELD: access.operation=XR_RBC_VALUE_GENERATOR_YIELD; break;
     case XR_LIR_ITERATOR_HAS_NEXT: access.operation=XR_RBC_VALUE_ITERATOR_HAS_NEXT; break;
     case XR_LIR_ITERATOR_NEXT: access.operation=XR_RBC_VALUE_ITERATOR_NEXT; break;
+    case XR_LIR_ITERATOR_NTH: access.operation=XR_RBC_VALUE_ITERATOR_NTH; break;
     case XR_LIR_ITERATOR_CLOSE: access.operation=XR_RBC_VALUE_ITERATOR_CLOSE; break;
     case XR_LIR_CHANNEL_PRODUCE: access.operation=XR_RBC_VALUE_CHANNEL_PRODUCE; break;
     case XR_LIR_CHANNEL_MERGE:

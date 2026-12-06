@@ -130,6 +130,8 @@ typedef enum XrRbcValueOperation {
     /* Streams make result's Receiver. PRODUCE reads source's capacity and
      * borrows other's Iterator; MERGE borrows the receivers first/count. */
     XR_RBC_VALUE_CHANNEL_PRODUCE, XR_RBC_VALUE_CHANNEL_MERGE,
+    /* NTH reads the signed skip count from other. */
+    XR_RBC_VALUE_ITERATOR_NTH,
     XR_RBC_VALUE_STRING_RUNE,
     XR_RBC_VALUE_INVOKE_INDIRECT
 } XrRbcValueOperation;

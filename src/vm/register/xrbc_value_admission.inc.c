@@ -1246,6 +1246,10 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return !a.index && !a.other && !a.window && rbc_value_kind(module,code,a.source) == XRT_VALUE_ITERATOR_I64 &&
             rbc_value_inline(module,code,a.source,false) &&
             (a.operation == XR_RBC_VALUE_ITERATOR_CLOSE ? !a.result : rbc_value_scalar(code,function,a.result,XR_RBC_BITS));
+    case XR_RBC_VALUE_ITERATOR_NTH:
+        return !a.index && rbc_value_kind(module,code,a.source) == XRT_VALUE_ITERATOR_I64 &&
+            rbc_value_inline(module,code,a.source,false) && rbc_value_scalar(code,function,a.other,XR_RBC_BITS) &&
+            rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
     case XR_RBC_VALUE_ARRAY_HOLD: case XR_RBC_VALUE_ARRAY_UNHOLD: case XR_RBC_VALUE_ARRAY_HELD_WRITE:
         return rbc_value_held_access_valid(module,code,function,a);
     case XR_RBC_VALUE_CELL: return rbc_value_cell_access_valid(module,code,function,a);

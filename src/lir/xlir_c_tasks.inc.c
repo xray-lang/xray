@@ -64,9 +64,6 @@ static bool c_task_points(XrLirOp op) {
         op == XR_LIR_SCOPE_SUBMIT_FAILED || op == XR_LIR_SCOPE_DRAIN_SUBMIT;
 }
 
-static bool c_generator_point(XrLirOp op) {
-    return op >= XR_LIR_GENERATOR_NEW && op <= XR_LIR_ITERATOR_CLOSE;
-}
 
 static bool c_task_tail_call(const XrLirBlockData *block, uint32_t i) {
     if (i + 2 != block->instruction_count) return false;
@@ -1010,10 +1007,14 @@ static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
         c_task_restore(c, site);
         c_format(c, "    v%" PRIu32 " = false;\n", v->result);
         return;
-    case XR_LIR_ITERATOR_HAS_NEXT: case XR_LIR_ITERATOR_NEXT:
+    case XR_LIR_ITERATOR_HAS_NEXT: case XR_LIR_ITERATOR_NEXT: case XR_LIR_ITERATOR_NTH:
         c_format(c, "    v%" PRIu32 " = xrt_native_iterator_i64_%s(", v->result,
-            v->op == XR_LIR_ITERATOR_NEXT ? "next" : "has_next");
+            v->op == XR_LIR_ITERATOR_NEXT ? "next" : v->op == XR_LIR_ITERATOR_NTH ? "nth" : "has_next");
         c_value(c, v->operands[0]);
+        if (v->op == XR_LIR_ITERATOR_NTH) {
+            c_text(c, ", ");
+            c_value(c, v->operands[1]);
+        }
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", site);
         return;
     default:

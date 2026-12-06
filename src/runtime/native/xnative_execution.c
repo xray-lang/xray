@@ -1284,6 +1284,12 @@ XR_FUNC bool xrt_message_panic_format(uint32_t code, const char *message, size_t
         xr_value_format_write(*sink, "    at ", 7) && xr_value_format_write(*sink, source->path, source->path_length) &&
         xr_value_format_write(*sink, position, (size_t)written);
 }
+XR_FUNC bool xrt_typed_panic_format(const XrtArithmeticPanic *panic, const XrValueFormatSink *sink) {
+    const char *message = panic->static_message;
+    return xr_value_format_panic(*sink, panic->code, 0, 0, 0, message != NULL,
+        (const uint8_t *)message, message ? strlen(message) : 0, 0);
+}
+
 XR_FUNC bool xrt_message_panic_report(uint32_t code, const char *message, size_t length,
     const XrtSourceLocation *source) {
     return xrt_message_panic_format(code, message, length, source, &(XrValueFormatSink){NULL, panic_write});
@@ -1348,7 +1354,7 @@ static XR_NORET void native_failure_exit(const XrtSourceMap *map, XrtExecutionFa
         _Exit(1);
     }
     XR_CHECK(failure->kind == XRT_FAILURE_TYPED_PANIC, "Native failure has a known physical carrier");
-    if (!xr_value_format_panic(sink, failure->detail.panic.code, 0, 0, 0, 0, NULL, 0, 0)) {
+    if (!xrt_typed_panic_format(&failure->detail.panic, &sink)) {
         static const char fallback[] = "XR_RUN_6005: cannot render uncaught typed panic\n";
         (void)xrt_io_write(2, fallback, sizeof(fallback) - 1);
     }
@@ -1360,7 +1366,7 @@ XRAY_API_NORET void xrt_null_unwrap(uint32_t source_id) {
     XR_CHECK(binding && binding->target && source_id <= binding->map.count,
         "Null unwrap uses the active execution and its actual source point");
     binding->failure->kind = XRT_FAILURE_NULL_UNWRAP;
-    binding->failure->detail.panic = (XrtArithmeticPanic){413, source_id};
+    binding->failure->detail.panic = (XrtArithmeticPanic){.code=413, .source_id=source_id};
     XRT_LONGJMP(*binding->target);
 }
 
@@ -1368,22 +1374,28 @@ XRAY_API void xrt_range_check(int64_t start, int64_t end, int64_t length, uint32
     if (!xr_range_valid(start, end, length)) xrt_value_failure(XR_XIR_VALUE_BOUNDS, source_id);
 }
 
-XRAY_API_NORET void xrt_typed_panic(uint32_t code, uint32_t source_id) {
+XR_FUNC XR_NORET void xrt_static_panic(uint32_t code, const char *message, uint32_t source_id) {
     const XrtExecutionBinding *binding = current_execution;
-    XR_CHECK(binding && (code == 420 || code == 421 || code == 422 || code == 431 || code == XR_ERR_ITERATOR_EXHAUSTED ||
-        code == XR_ERR_STRING_SLICE_RANGE || code == XR_ERR_CORO_CHANNEL_CLOSED || code == XR_ERR_CORO_DEADLOCK) && source_id <= binding->map.count,
+    XR_CHECK(binding && source_id <= binding->map.count &&
+        (code == 420 || code == 421 || code == 422 || code == 431 || code == XR_ERR_ITERATOR_EXHAUSTED ||
+         code == XR_ERR_STRING_SLICE_RANGE || code == XR_ERR_CORO_CHANNEL_CLOSED || code == XR_ERR_CORO_DEADLOCK ||
+         (code == XR_ERR_INDEX_OUT_OF_BOUNDS && message)),
         "Typed panic requires an active execution, admitted code and source id");
+    XrtArithmeticPanic panic = {.code=code, .source_id=source_id, .static_message=message};
     if (binding->target) {
         binding->failure->kind = XRT_FAILURE_TYPED_PANIC;
-        binding->failure->detail.panic = (XrtArithmeticPanic) {code, source_id};
+        binding->failure->detail.panic = panic;
         XRT_LONGJMP(*binding->target);
     }
     XrValueFormatSink sink = {NULL, panic_write};
-    if (!xr_value_format_panic(sink, code, 0, 0, 0, 0, NULL, 0, 0)) {
+    if (!xrt_typed_panic_format(&panic, &sink)) {
         static const char fallback[] = "XR_RUN_6005: cannot render uncaught typed panic\n";
         (void)xrt_io_write(2, fallback, sizeof(fallback) - 1);
     }
     _Exit(1);
+}
+XRAY_API_NORET void xrt_typed_panic(uint32_t code, uint32_t source_id) {
+    xrt_static_panic(code, NULL, source_id);
 }
 XRAY_API_NORET void xrt_arithmetic_panic(uint32_t code, uint32_t source_id) {
     XR_CHECK(code == 420 || code == 421 || code == 422, "arithmetic operations use their admitted panic codes");

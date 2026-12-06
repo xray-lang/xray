@@ -973,6 +973,9 @@ static bool lir_generator_instruction(const XrLirModule *m, const XrLirFunctionD
     case XR_LIR_GENERATOR_YIELD: return f->generator && a == f->generator && v->type == XR_LIR_I1;
     case XR_LIR_ITERATOR_HAS_NEXT: return a == XR_LIR_ITERATOR_I64 && v->type == XR_LIR_I1;
     case XR_LIR_ITERATOR_NEXT: return a == XR_LIR_ITERATOR_I64 && v->type == XR_LIR_I64;
+    case XR_LIR_ITERATOR_NTH:
+        return a == XR_LIR_ITERATOR_I64 && f->values[v->operands[1] - 1].type == XR_LIR_I64 &&
+            v->type == XR_LIR_I64;
     case XR_LIR_ITERATOR_CLOSE: return a == XR_LIR_ITERATOR_I64 && v->type == XR_LIR_UNIT;
     default: return false;
     }
@@ -1080,7 +1083,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (v->type != XR_LIR_UNIT || v->edge_count || v->result || !target) goto invalid;
         return XR_LIR_OK;
     }
-    if (v->op >= XR_LIR_GENERATOR_NEW && v->op <= XR_LIR_ITERATOR_CLOSE) {
+    if (xr_lir_generator_op(v->op)) {
         if (v->edge_count || !lir_generator_instruction(m, f, v)) goto invalid;
         return XR_LIR_OK;
     }

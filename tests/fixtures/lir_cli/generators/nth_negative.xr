@@ -1,0 +1,6 @@
+fn single() -> Iterator<i64> {
+    print(1)
+    yield 4
+}
+
+print(single().nth(-9223372036854775808))

@@ -306,6 +306,7 @@ XR_LIR_OP(CHANNEL_MERGE, "channel_merge", -1)
  * panic; it may run again. THREAD_DONE reports whether the body returned. */
 XR_LIR_OP(THREAD_JOIN, "thread_join", 1)
 XR_LIR_OP(THREAD_DONE, "thread_done", 1)
+XR_LIR_OP(ITERATOR_NTH, "iterator_nth", 2)
 XR_LIR_OP(RUNE_FROM_I64, "rune_from_i64", 1)
 XR_LIR_OP(STRING_RUNE, "string_rune", 1)
 /* Borrows the callable followed by its arguments. Only the selected
