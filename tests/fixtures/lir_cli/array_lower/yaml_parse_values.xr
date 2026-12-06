@@ -1,0 +1,45 @@
+import io
+import path
+import yaml
+import { YamlError } from yaml
+
+fn exercise() {
+    const parsed = try! yaml.parse("item: 1\nother: true\nitem: 4")
+    print(yaml.keys(parsed).join(","))
+    print(yaml.asInt(yaml.get(parsed, "item")!)!)
+
+    const target = path.Path("yaml-api-roundtrip.tmp")
+    print(yaml.writeFile(target, parsed))
+    const roundTrip = try! yaml.parseFile(target, strict: true)
+    print(yaml.asInt(yaml.get(roundTrip, "item")!)!)
+    print(io.remove(target))
+    try {
+        yaml.parseFile(target)
+    } catch (error: YamlError) {
+        print(match (error) { YamlError.Io { message } => len(message) > 0, _ => false })
+    }
+
+    try {
+        yaml.parseStrict("items: [!unsupported item]")
+    } catch (error: YamlError) {
+        print(match (error) { YamlError.UnsupportedTag { message } => len(message) > 0, _ => false })
+    }
+    const report = yaml.parseReport("items: [!unsupported item]")
+    print(len(report.diagnostics))
+    print(yaml.length(report.data))
+
+    var nested = "item: "
+    for (var i = 0; i < 258; i++) { nested += "[" }
+    nested += "1"
+    for (var i = 0; i < 258; i++) { nested += "]" }
+    try {
+        yaml.parse(nested)
+    } catch (error: YamlError) {
+        print(match (error) {
+            YamlError.MaxDepthExceeded { message } => len(message) > 0,
+            _ => false,
+        })
+    }
+}
+
+exercise()

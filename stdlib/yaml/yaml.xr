@@ -728,17 +728,23 @@ class YamlFlowParser {
         return _parsePlainScalar(slice)
     }
 
-    parseValue() -> YamlValue {
+    parseValue(depth: i64) -> YamlValue {
+        if (depth > YAML_MAX_DEPTH) {
+            this.errors.push(YamlDiagnostic(YamlErrorKind.MaxDepthExceeded, 0, this.pos + 1,
+                                            "maximum nesting depth exceeded"))
+            this.pos = len(this.src)
+            return YamlValue.Null
+        }
         this.skipWs()
         if (this.atEnd()) { return YamlValue.Null }
         var c = this.peek()
-        if (c == "[") { return this.parseSequence() }
-        if (c == "{") { return this.parseMapping() }
+        if (c == "[") { return this.parseSequence(depth) }
+        if (c == "{") { return this.parseMapping(depth) }
         if (c == "\"" || c == "'") { return YamlValue.String { value: this.parseQuoted() } }
         return this.parsePlain()
     }
 
-    parseSequence() -> YamlValue {
+    parseSequence(depth: i64) -> YamlValue {
         var arr: Array<YamlValue> = []
         this.advance()
         this.skipWs()
@@ -747,7 +753,7 @@ class YamlFlowParser {
             return YamlValue.Sequence { items: arr }
         }
         while (!this.atEnd()) {
-            var value = this.parseValue()
+            var value = this.parseValue(depth + 1)
             arr.push(value)
             this.skipWs()
             if (this.peek() == "]") {
@@ -763,7 +769,7 @@ class YamlFlowParser {
         return YamlValue.Sequence { items: arr }
     }
 
-    parseMapping() -> YamlValue {
+    parseMapping(depth: i64) -> YamlValue {
         var mapping = YamlMappingBuilder()
         this.advance()
         this.skipWs()
@@ -776,7 +782,7 @@ class YamlFlowParser {
             this.skipWs()
             if (this.peek() == ":") { this.advance() }
             this.skipWs()
-            var value = this.parseValue()
+            var value = this.parseValue(depth + 1)
             mapping.set(key, value)
             this.skipWs()
             if (this.peek() == "}") {
@@ -844,7 +850,11 @@ class YamlParser {
         return -1
     }
 
-    parseValueText(text: string) -> YamlValue {
+    parseValueText(text: string, depth: i64) -> YamlValue {
+        if (depth > YAML_MAX_DEPTH) {
+            this.addError(YamlErrorKind.MaxDepthExceeded, "maximum nesting depth exceeded")
+            return YamlValue.Null
+        }
         var raw = textutil.trim(_stripInlineComment(text))
         if (len(raw) == 0) { return YamlValue.Null }
         if (_isTag(raw)) {
@@ -857,7 +867,7 @@ class YamlParser {
             var name = raw.slice(1, i)
             var rest = textutil.trim(raw.slice(i, len(raw)))
             var value: YamlValue = YamlValue.Null
-            if (len(rest) > 0) { value = this.parseValueText(rest) }
+            if (len(rest) > 0) { value = this.parseValueText(rest, depth + 1) }
             this.anchors.set(name, value)
             return value
         }
@@ -870,8 +880,10 @@ class YamlParser {
             return found!
         }
         if (raw.startsWith("[") || raw.startsWith("{")) {
-            var fp = YamlFlowParser(raw, this.errors)
-            return fp.parseValue()
+            const fp = YamlFlowParser(raw, this.errors)
+            const value = fp.parseValue(depth)
+            this.errors = copy fp.errors
+            return value
         }
         return _parsePlainScalar(raw)
     }
@@ -948,7 +960,7 @@ class YamlParser {
                 mapping.set(key, nullVal)
             }
         } else {
-            var value = this.parseValueText(rest)
+            var value = this.parseValueText(rest, depth + 1)
             mapping.set(key, value)
         }
     }
@@ -995,7 +1007,7 @@ class YamlParser {
                     mapping.set(key, nullVal)
                 }
             } else {
-                var value = this.parseValueText(rest)
+                var value = this.parseValueText(rest, depth + 1)
                 mapping.set(key, value)
             }
         }
@@ -1047,7 +1059,7 @@ class YamlParser {
                 var item = this.parseSequenceInlineMapping(afterDash, indent, depth)
                 arr.push(item)
             } else {
-                var value = this.parseValueText(afterDash)
+                var value = this.parseValueText(afterDash, depth + 1)
                 arr.push(value)
                 this.index = this.index + 1
             }
@@ -1280,34 +1292,28 @@ export fn parseReport(data: string) -> YamlParseReport {
     return YamlParseReport(root, parser.errors, parser.anchors.size())
 }
 
-fn _splitDocuments(data: string) -> Array<string> {
-    var documents: Array<string> = []
-    const lines = _lines(data)
-    var current: Array<string> = []
-    for (var i = 0; i < len(lines); i++) {
-        const line = textutil.trim(_lineClean(lines[i]))
-        if (line == "---" || line == "...") {
-            if (len(current) > 0 || line == "...") {
-                documents.push(current.join("\n"))
-                current = []
-            }
-        } else {
-            current.push(lines[i])
-        }
-    }
-    if (len(current) > 0) { documents.push(current.join("\n")) }
-    return documents
-}
-
 export fn parseAll(data: string) throws(YamlError) -> Array<YamlValue> {
-    const documents = _splitDocuments(data)
+    const lines = _lines(data)
     var values: Array<YamlValue> = []
-    for (var i = 0; i < len(documents); i++) {
-        const parser = YamlParser(documents[i])
+    var current: Array<string> = []
+    for (var i = 0; i <= len(lines); i++) {
+        if (i < len(lines)) {
+            const line = textutil.trim(_lineClean(lines[i]))
+            if (line == "---") {
+                if (len(current) == 0) { continue }
+            } else if (line != "...") {
+                current.push(lines[i])
+                continue
+            }
+        } else if (len(current) == 0) {
+            break
+        }
+        const parser = YamlParser(current.join("\n"))
         const value = parser.parseDocument()
         const diagnostic = _firstError(parser, false)
         if (diagnostic != null) { throw _parseError(diagnostic!) }
         values.push(value)
+        current = []
     }
     return values
 }
