@@ -1093,7 +1093,7 @@ static void json_arrays_keep_their_element_plan(void) {
 
 static void collection_unions_hold_exact_family(void) {
     typedef struct TaggedOwner { uint8_t tag; XrtManagedHeader *payload; } TaggedOwner;
-    enum { array_count = 4, collection_count = array_count + 1 };
+    enum { array_count = 4, bool_index = array_count, f64_index, collection_count };
     const XrLirType elements[array_count] = {XR_LIR_I64, XR_LIR_STRING, XR_LIR_I1, XR_LIR_F64};
     const XrtBackingArrayKind families[array_count] = {
         XRT_BACKING_ARRAY_I64, XRT_BACKING_ARRAY_STRING, XRT_BACKING_ARRAY_BOOL, XRT_BACKING_ARRAY_F64};
@@ -1105,8 +1105,10 @@ static void collection_unions_hold_exact_family(void) {
         const XrLirRecordField fields[] = {{.type=XR_LIR_STRING}, {.type=XR_LIR_ARRAY,.array_element=elements[i]}};
         LIR(xr_lir_sum_type(module, fields, 2, variants, 2, &roots[i].type));
     }
-    const XrLirRecordField map_fields[] = {{.type=XR_LIR_STRING}, {.type=XR_LIR_MAP_STRING_BOOL}};
-    LIR(xr_lir_sum_type(module, map_fields, 2, variants, 2, &roots[array_count].type));
+    const XrLirRecordField bool_fields[] = {{.type=XR_LIR_STRING}, {.type=XR_LIR_MAP_STRING_BOOL}};
+    LIR(xr_lir_sum_type(module, bool_fields, 2, variants, 2, &roots[bool_index].type));
+    const XrLirRecordField f64_fields[] = {{.type=XR_LIR_STRING}, {.type=XR_LIR_MAP_STRING_F64}};
+    LIR(xr_lir_sum_type(module, f64_fields, 2, variants, 2, &roots[f64_index].type));
     for (uint32_t i = 0; i < collection_count; ++i)
         CHECK(xr_lir_invoke_collection_string_union(module, roots[i].type));
     LIR(xr_lir_module_finish(module, NULL));
@@ -1131,13 +1133,16 @@ static void collection_unions_hold_exact_family(void) {
         MANAGED(xrt_array_backing_with_capacity_create(frame, 0, &backings, families[i], 0));
         MANAGED(xrt_managed_slot_take(frame, 0, &owners[i]));
     }
-    XrtManagedOps *bool_map = NULL;
+    XrtManagedOps *bool_map = NULL, *f64_map = NULL;
     XrtManagedHeader *integer_map = NULL;
     const XrtMapLiteral empty = {0};
     XrtMapLiteralDuplicate duplicate = {0};
     MANAGED(xrt_map_bool_value_ops(owner.billing, &bool_map));
     MANAGED(xrt_map_bool_literal_create(frame, 0, bool_map, &empty, NULL, &duplicate));
-    MANAGED(xrt_managed_slot_take(frame, 0, &owners[array_count]));
+    MANAGED(xrt_managed_slot_take(frame, 0, &owners[bool_index]));
+    MANAGED(xrt_map_f64_value_ops(owner.billing, &f64_map));
+    MANAGED(xrt_map_f64_literal_create(frame, 0, f64_map, &empty, NULL, &duplicate));
+    MANAGED(xrt_managed_slot_take(frame, 0, &owners[f64_index]));
     MANAGED(xrt_map_backing_create(frame, 0, &backings, NULL, NULL, 0));
     MANAGED(xrt_managed_slot_take(frame, 0, &integer_map));
     for (uint32_t i = 0; i < collection_count; ++i) {
@@ -1146,7 +1151,8 @@ static void collection_unions_hold_exact_family(void) {
         LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[i], &unused, &id));
         CHECK(xrt_value_image_collection_string_union(view, id - 1));
         MANAGED(xrt_value_image_get(receiving, id, &plan));
-        XrtManagedHeader *foreign = i == array_count ? integer_map : owners[(i + 1) % array_count];
+        XrtManagedHeader *foreign = i < array_count ? owners[(i + 1) % array_count] :
+            (i == bool_index ? integer_map : owners[bool_index]);
         TaggedOwner wrong = {1, foreign}, copied = {0}, moved = {0};
         CHECK(xrt_value_copy_empty(plan, &wrong, &copied) == XRT_MANAGED_ARGUMENT);
         CHECK(xrt_value_move_empty(plan, &wrong, &copied) == XRT_MANAGED_ARGUMENT);
@@ -1164,6 +1170,7 @@ static void collection_unions_hold_exact_family(void) {
     for (uint32_t i = 0; i < collection_count; ++i) xrt_managed_drop(owners[i]);
     xrt_managed_drop(integer_map);
     xrt_managed_ops_drop(bool_map);
+    xrt_managed_ops_drop(f64_map);
     MANAGED(xrt_managed_root_destroy(&root));
     xrt_backing_types_drop(&backings);
     xrt_value_image_drop(&receiving);

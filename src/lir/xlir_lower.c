@@ -658,14 +658,14 @@ static bool lower_receive_data_union_sum(Lower *c, XrXirType type) {
     XrLirRecordField *fields = lower_alloc(c, count, sizeof(*fields));
     XrLirSumVariant *variants = lower_alloc(c, count, sizeof(*variants));
     if (!fields || !variants) { xr_free(fields); xr_free(variants); return false; }
-    bool bool_map = count == 2 && node->parameters[0].type == XR_XIR_STRING &&
-        xr_xir_json_string_map_type(c->source->types, node->parameters[1].type, XR_XIR_BOOL);
+    XrLirType collection = count == 2 && node->parameters[0].type == XR_XIR_STRING ?
+        lower_type(c, node->parameters[1].type) : XR_LIR_TYPE_INVALID;
     bool good = true;
     for (uint32_t p = 0; p < count && good; ++p) {
         XrLirType carrier = XR_LIR_TYPE_INVALID, element = XR_LIR_TYPE_INVALID;
         XrXirType member = node->parameters[p].type;
         if (member == XR_XIR_RUNE) carrier = XR_LIR_RUNE;
-        else if (bool_map && p == 1) carrier = XR_LIR_MAP_STRING_BOOL;
+        else if (p == 1 && xr_lir_collection_union_map_type(collection)) carrier = collection;
         else if (!lower_sum_payload_carrier(c, member, &carrier, &element)) { good = false; break; }
         fields[p] = (XrLirRecordField){.type = carrier, .array_element = element};
         variants[p] = (XrLirSumVariant){.field_begin=p,.field_count=1};

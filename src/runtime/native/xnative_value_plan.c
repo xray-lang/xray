@@ -465,7 +465,7 @@ static bool sum_valid(const XrtValuePlanSpec *spec) {
             if (!slot->type || slot->type->class_payload_only || slot->name || slot->name_length || slot->flags) return false;
             const XrtValuePlanSpec *child = &slot->type->view;
             if (!child->size || !child->alignment || (slot->type->checked_leaf_owners &&
-                !(child->kind == XRT_VALUE_MAP_STRING_BOOL && xrt_value_plan_collection_string_union(spec))) ||
+                !(xrt_value_json_union_map_kind(child->kind) && xrt_value_plan_collection_string_union(spec))) ||
                 (child->kind == XRT_VALUE_JSON_CONTAINER && !spec->json_scalar)) return false;
             if (!xrt_value_spec_owner_free(child)) dynamic = true;
             if (child->alignment > alignment) alignment = child->alignment;

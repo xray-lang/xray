@@ -185,6 +185,10 @@ static inline bool xrt_value_json_scalar_array_kind(XrtValueKind kind) {
         kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64;
 }
 
+static inline bool xrt_value_json_union_map_kind(XrtValueKind kind) {
+    return kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64;
+}
+
 static inline bool xrt_value_plan_collection_string_union(const XrtValuePlanSpec *shape) {
     const size_t alignment = _Alignof(XrtManagedHeader *);
     if (shape->kind != XRT_VALUE_SUM || shape->json_scalar || !shape->dynamic_owners || shape->owned_count ||
@@ -200,7 +204,7 @@ static inline bool xrt_value_plan_collection_string_union(const XrtValuePlanSpec
             xrt_value_plan_view(field->type, &children[i]) != XRT_MANAGED_OK) return false;
     }
     if (children[0].kind != XRT_VALUE_STRING) return false;
-    if (children[1].kind == XRT_VALUE_MAP_STRING_BOOL || xrt_value_json_scalar_array_kind(children[1].kind))
+    if (xrt_value_json_union_map_kind(children[1].kind) || xrt_value_json_scalar_array_kind(children[1].kind))
         return !children[1].element;
     return children[1].kind == XRT_VALUE_ARRAY_INLINE &&
         xrt_value_plan_view(children[1].element, &item) == XRT_MANAGED_OK && item.json_scalar &&

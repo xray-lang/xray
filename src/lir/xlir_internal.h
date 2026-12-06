@@ -478,11 +478,15 @@ static inline bool xr_lir_invoke_scalar_union(const XrLirModule *m, XrLirType ty
     return true;
 }
 
+static inline bool xr_lir_collection_union_map_type(XrLirType type) {
+    return type == XR_LIR_MAP_STRING_BOOL || type == XR_LIR_MAP_STRING_F64;
+}
+
 static inline bool xr_lir_invoke_collection_string_union(const XrLirModule *m, XrLirType type) {
     const XrLirRecordField *fields = NULL;
     if (xr_lir_invoke_union_fields(m, type, &fields) != 2 ||
         fields[0].type != XR_LIR_STRING || fields[0].array_element) return false;
-    if (fields[1].type == XR_LIR_MAP_STRING_BOOL) return !fields[1].array_element;
+    if (xr_lir_collection_union_map_type(fields[1].type)) return !fields[1].array_element;
     if (fields[1].type != XR_LIR_ARRAY) return false;
     XrLirType element = fields[1].array_element;
     return element == XR_LIR_I64 || element == XR_LIR_STRING || element == XR_LIR_I1 || element == XR_LIR_F64 ||

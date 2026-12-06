@@ -1550,6 +1550,9 @@ def run_json_generic_encode_controls(args, work):
         "union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
                               b'print(decoded<string | i64>("typed"))\n',
                               b"type argument does not prove the declared constraint"),
+        "float-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
+                                        b'print(decoded<string | Map<string, f64>>("typed"))\n',
+                                        b"type argument does not prove the declared constraint"),
         "bool-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
                                        b'print(decoded<string | Map<string, bool>>("typed"))\n',
                                        b"type argument does not prove the declared constraint"),
@@ -1583,6 +1586,11 @@ def run_json_generic_union_encode(args, work):
         ("-bool-map-union", "public_generic_bool_map_union_encode"),
     )
     run_json_generic_value_fixtures(args, work, fixtures, cases)
+
+
+def run_json_generic_float_map_union_encode(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    run_json_generic_value_fixtures(args, work, fixtures, (("-float-map-union", "public_generic_float_map_union_encode"),))
 
 
 def stage_json_encoding_providers(args, work, fixtures, providers, mode):
@@ -1948,6 +1956,7 @@ def main():
         "json_encode": run_json_encode_controls,
         "json_generic_encode": run_json_generic_encode_controls,
         "json_generic_union_encode": run_json_generic_union_encode,
+        "json_generic_float_map_union_encode": run_json_generic_float_map_union_encode,
         "json_generic_record_encode": run_json_generic_record_encoding,
         "json_generic_class_encode": run_json_generic_class_encoding,
         "json_merge": run_json_merge_controls,
