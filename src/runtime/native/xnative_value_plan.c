@@ -375,10 +375,19 @@ static bool signature_fieldless(const XrtValuePlan *plan) {
     return plan && plan->view.kind == XRT_VALUE_SUM && !plan->view.field_count &&
         !plan->view.owned_count && !plan->view.dynamic_owners;
 }
+static bool signature_error_valid(const XrtValueSignatureSpec *signature, const XrtValuePlan *error) {
+    if (signature->flags & XRT_VALUE_C_ABI) return false;
+    if (signature->result->view.kind != XRT_VALUE_UNIT)
+        return signature->result->view.kind == XRT_VALUE_RECORD && signature_fieldless(error);
+    if (signature->parameter_count || error->view.kind != XRT_VALUE_SUM || !error->view.sum.variant_count)
+        return false;
+    for (size_t i = 0; i < error->view.field_count; ++i)
+        if (!xrt_value_plain_error_field(error->view.fields[i].type->view.kind)) return false;
+    return true;
+}
 static bool signature_valid(const XrtValueSignatureSpec *signature, const XrtValuePlan *error) {
     if (!signature_payload_valid(signature->result) || signature->throws != (error != NULL) ||
-        (error && (!signature_fieldless(error) || signature->result->view.kind != XRT_VALUE_RECORD ||
-            (signature->flags & XRT_VALUE_C_ABI))) ||
+        (error && !signature_error_valid(signature, error)) ||
         (signature->flags & ~(XRT_VALUE_NO_SUSPEND | XRT_VALUE_C_ABI)) ||
         ((signature->flags & XRT_VALUE_C_ABI) && !(signature->flags & XRT_VALUE_NO_SUSPEND))) return false;
     for (size_t i = 0; i < signature->parameter_count; ++i) {

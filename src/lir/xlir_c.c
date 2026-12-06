@@ -749,7 +749,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             }
         }
     }
-    if (c_callable_point(c,v) || v->op == XR_LIR_INVOKE_INDIRECT) {
+    if (c_callable_point(c,v)) {
         if (c_located(&v->source)) {
             if (c->location_count == UINT32_MAX) c_error(c,XR_LIR_C_OVERFLOW,"C source inventory overflows");
             else ++c->location_count;
@@ -2462,7 +2462,9 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (c_callable_point(c,v)) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-        c_callable_instruction(c,v,source); return;
+        if (v->op == XR_LIR_INVOKE_INDIRECT) c_invoke(c,v,source);
+        else c_callable_instruction(c,v,source);
+        return;
     }
     if (v->op >= XR_LIR_NULLABLE_NONE && v->op <= XR_LIR_NULLABLE_UNWRAP) {
         c_nullable_instruction(c, v);
@@ -2647,7 +2649,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_BR:
             c_edge(c, &v->edges[0], 1, string_source, 0);
             break;
-        case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT:
+        case XR_LIR_INVOKE:
             c_invoke(c,v,string_source);
             break;
         case XR_LIR_ARITHMETIC_PANIC:

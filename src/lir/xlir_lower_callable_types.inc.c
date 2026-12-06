@@ -16,8 +16,10 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
     bool throws = node->element != XR_XIR_NEVER;
     if (throws && (node->flags & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI)))
         return lower_unsupported(c, "throwing callable requires the fixed Xray ABI");
-    if (throws && (!lower_receive_type(c, node->element) ||
-        !xr_lir_fieldless_error(c->module, lower_type(c, node->element), NULL)))
+    if (throws && (!lower_receive_type(c, node->element) || !lower_type(c, node->element)))
+        return lower_unsupported(c, "throwing callable requires a concrete error carrier");
+    if (throws && node->result != XR_XIR_UNIT &&
+        !xr_lir_fieldless_error(c->module, lower_type(c, node->element), NULL))
         return lower_unsupported(c, "throwing callable requires a fieldless nominal error");
     const XrXirTypeNode *result = xr_xir_type_node(c->source->types, node->result);
     if (result && result->kind == XR_XIR_TYPE_CALLABLE)
@@ -73,7 +75,7 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
     if (good && (!shape.result || shape.result == XR_LIR_U32 || shape.result_element == XR_LIR_RUNE))
         good = lower_unsupported(c, "callable result physical type");
     if (good && throws && !xr_lir_internal_throwing_callable_abi(c->module, &shape))
-        good = lower_unsupported(c, "throwing callable parameter or success carrier");
+        good = lower_unsupported(c, "throwing callable parameter, success or error carrier");
     if (good) good = lower_build(c, xr_lir_callable_type(c->module, &shape, &c->constructed_types[index]));
     xr_free(parameters);
     return good;

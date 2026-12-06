@@ -4,6 +4,8 @@
   "a08_direct_throw_mixed": {"exit": 0, "stdout": "business\n", "stderr": ""},
   "direct_throw_scalar_payload": {"exit": 0, "stdout": "37\n", "stderr": ""},
   "record_result": {"exit": 0, "stdout": "9\n9\ntrue\ntrue\n10\n10\n", "stderr": ""},
+  "indirect_unit_owned_error": {"exit": 0, "stdout": "10\n20\ncafé!\n", "stderr": ""},
+  "indirect_unit_panic": {"exit": 1, "stdout": "started\n", "stderr": "[Uncaught Panic] E0445: unexpected panic\n    at {raw_source}:5:5\n"},
   "closed_send": {"exit": 1, "stdout": "send-cleanup\n", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
   "a03_panic_only_pure": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "await_never_aggregates": {"exit": 0, "stdout": "42\n42\n42\n", "stderr": ""},

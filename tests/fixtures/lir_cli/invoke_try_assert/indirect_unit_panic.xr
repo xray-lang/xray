@@ -1,0 +1,14 @@
+enum Failure { Named { message: string } }
+
+fn stop() throws(Failure) {
+    print("started")
+    assert(false, "unexpected panic")
+}
+
+fn exercise(action: fn() throws(Failure)) {
+    try { action() }
+    catch (error: Failure) { print("typed error") }
+}
+
+exercise(stop)
+print("after")

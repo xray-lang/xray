@@ -108,6 +108,11 @@ static inline bool xrt_value_spec_owner_free(const XrtValuePlanSpec *spec) {
     return !spec->owned_count && !spec->dynamic_owners;
 }
 XR_FUNC bool xrt_value_spec_optional_i64(const XrtValuePlanSpec *);
+/* Fields supported by the ordinary typed business-error landing. */
+static inline bool xrt_value_plain_error_field(XrtValueKind kind) {
+    return kind >= XRT_VALUE_BOOL && kind <= XRT_VALUE_STRING && kind != XRT_VALUE_RUNE;
+}
+
 static inline bool xrt_value_spec_payloadless_sum(const XrtValuePlanSpec *spec) {
     return spec->kind == XRT_VALUE_SUM && !spec->field_count && xrt_value_spec_owner_free(spec) &&
         !spec->sum.tag_offset && spec->sum.payload_offset == spec->sum.tag_size &&

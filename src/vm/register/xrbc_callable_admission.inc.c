@@ -172,6 +172,29 @@ static bool rbc_throwing_callable_parameter(const XrtValueImage *image, XrRbcCal
     return value.kind == XR_RBC_CALLABLE_HOME && value.type && value.type <= image->type_count &&
         rbc_callable_payloadless_sum_signature(&image->types[value.type - 1]);
 }
+static bool rbc_callable_unit_result(const XrRbcCallableType *type) {
+    return type->result.kind == XR_RBC_CALLABLE_SCALAR && type->result.type == XR_POD_UNIT;
+}
+
+static bool rbc_throwing_callable_signature(const XrtValueImage *image, XrRbcCallableType type) {
+    if (!image || !image->types || type.error_type > image->type_count) return false;
+    const XrtValueImageType *error = &image->types[type.error_type - 1];
+    if (!rbc_callable_unit_result(&type))
+        return type.result.kind == XR_RBC_CALLABLE_HOME &&
+            image->types[type.result.type - 1].kind == XRT_VALUE_RECORD &&
+            rbc_callable_payloadless_sum_signature(error);
+
+    if (type.parameter_count || error->kind != XRT_VALUE_SUM || !error->variant_count ||
+        error->first_field > image->slot_count || error->field_count > image->slot_count - error->first_field ||
+        (error->field_count && !image->slots)) return false;
+    for (uint32_t field = 0; field < error->field_count; ++field) {
+        uint32_t slot_type = image->slots[error->first_field + field].type;
+        if (!slot_type || slot_type > image->type_count ||
+            !xrt_value_plain_error_field(image->types[slot_type - 1].kind)) return false;
+    }
+    return true;
+}
+
 static bool rbc_callable_signatures_valid(const XrRbcModule *m) {
     if (m->callable_type_count>UINT32_MAX || (!m->callable_types && m->callable_type_count)) return false;
     if (m->callable_results ? m->callable_result_count!=m->function_count : m->callable_result_count!=0) return false;
@@ -185,10 +208,8 @@ static bool rbc_callable_signatures_valid(const XrRbcModule *m) {
             (type.flags & ~3u) || ((type.flags & 2u) && !(type.flags & 1u)) ||
             ((type.flags & 2u) && rbc_callable_needs_homes(type)) ||
             !rbc_callable_value_valid(m, type.result, t)) return false;
-        if (type.error_type && (!image || !image->types || type.error_type > image->type_count ||
-            (type.flags & 2u) || type.result.kind != XR_RBC_CALLABLE_HOME ||
-            image->types[type.result.type - 1].kind != XRT_VALUE_RECORD ||
-            !rbc_callable_payloadless_sum_signature(&image->types[type.error_type - 1]))) return false;
+        if (type.error_type && ((type.flags & 2u) || !rbc_throwing_callable_signature(image, type)))
+            return false;
         for (uint32_t p = 0; p < type.parameter_count; ++p) {
             XrRbcCallableParameter parameter = type.parameters[p];
             if (parameter.mode > 2u || !rbc_callable_value_valid(m, parameter.value, t) ||
@@ -325,10 +346,13 @@ static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
         if (f->state_capture && (!m->state_spec || f->parameter_count == f->capture_count ||
             rbc_register_kind(f, f->parameter_count - 1) != XR_RBC_STATE)) return false;
         const XrRbcValueCode *typed=xr_rbc_module_value_code(m,(uint32_t)n);
+        /* A Unit target whose body only returns can have no homes. An actual
+         * RETURN_ERROR still requires the exact error home at that opcode. */
+        bool unit = rbc_callable_unit_result(&type);
         if ((typed ? typed->error_type : 0) != type.error_type ||
             (type.error_type && (f->capture_count || f->state_capture || f->generator ||
-                typed->error_unit || f->aggregate_result_type || !typed->homes ||
-                typed->homes->landing_parameter))) return false;
+                typed->error_unit != unit || f->unit_result != unit || f->aggregate_result_type ||
+                (typed->homes ? typed->homes->landing_parameter != 0 : !unit)))) return false;
         if (type.parameter_count != f->parameter_count - f->capture_count - f->state_capture || f->aggregate_parameter_count ||
             type.result.kind == XR_RBC_CALLABLE_AGGREGATE ||
             ((type.result.kind==XR_RBC_CALLABLE_FUNCTION || type.result.kind==XR_RBC_CALLABLE_HOME) && (!typed || !typed->homes ||

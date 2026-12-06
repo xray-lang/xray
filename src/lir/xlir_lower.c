@@ -2055,7 +2055,8 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
     if (!lower_term(c,f,call->targets[0]) || !lower_term(c,f,call->targets[1])) return false;
     const XrXirBlock *normal = &f->blocks[call->targets[0]], *failure = &f->blocks[call->targets[1]];
     if (indirect && (normal->frontier || failure->frontier || normal->panic ||
-        !xr_lir_fieldless_error(c->module, lower_type(c, error), NULL))) return false;
+        !(call->type == XR_XIR_UNIT ? lower_is_plain_error_enum(c, error) :
+            xr_lir_fieldless_error(c->module, lower_type(c, error), NULL)))) return false;
     if (lower_invoke_local_owner(c, f, call) &&
         (lower_empty_error(error) || normal->frontier || failure->frontier || normal->panic)) return false;
     uint32_t origin = (uint32_t)(call - f->instructions);

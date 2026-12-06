@@ -1820,9 +1820,10 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         for (uint32_t p=0;p<signature->parameter_count;++p)
             if (!rbc_value_callable_argument(module,code,function,code->arguments[a.first+p+1],
                 signature->parameters[p].value)) return false;
-        return a.result!=a.other && signature->result.kind==XR_RBC_CALLABLE_HOME &&
-            rbc_value_exact_home(module,code,a.result,signature->result.type,true) &&
-            rbc_error_home(module,code,a.other,signature->error_type,true) &&
+        bool result = rbc_callable_unit_result(signature) ?
+            !a.result : signature->result.kind == XR_RBC_CALLABLE_HOME &&
+                rbc_value_exact_home(module, code, a.result, signature->result.type, true);
+        return a.result!=a.other && result && rbc_error_home(module,code,a.other,signature->error_type,true) &&
             rbc_checked_receivers(module,function,code,pc,(uint32_t)index,a);
     }
     case XR_RBC_VALUE_CALL: case XR_RBC_VALUE_INVOKE: {
