@@ -73,9 +73,13 @@ struct _CsvWriteConfig {
     linebreak: string
 }
 
+export struct CsvRow {
+    fields: Array<string>
+}
+
 export class CsvDocument {
     headers: Array<string>
-    rows: Array<Array<string>>
+    rows: Array<CsvRow>
 
     init() {
         this.headers = []
@@ -118,7 +122,6 @@ class _CsvState {
     byteOffset: i64
     expectedColumns: i64
     firstFieldQuoted: bool
-    currentFieldBytes: i64
 
     init(delimiter: rune) {
         this.document = CsvDocument()
@@ -133,7 +136,6 @@ class _CsvState {
         this.byteOffset = 0
         this.expectedColumns = -1
         this.firstFieldQuoted = false
-        this.currentFieldBytes = 0
     }
 }
 
@@ -158,7 +160,6 @@ fn _isNewline(c: rune) -> bool {
 }
 
 fn _detectDelimiter(data: string, quoteChar: rune, escapeChar: rune) -> rune {
-    var candidates: Array<rune> = [',', '\t', ';', '|']
     var counts: Array<i64> = [0, 0, 0, 0]
     var quoted = false
     var iter = data.runes()
@@ -166,39 +167,45 @@ fn _detectDelimiter(data: string, quoteChar: rune, escapeChar: rune) -> rune {
     var pending = '\u{0}'
     var examined = 0
 
-    while ((hasPending || iter.hasNext()) && examined < 4096) {
+    while (hasPending || (iter.hasNext() && examined < 4096)) {
         var c = pending
         if (hasPending) {
             hasPending = false
         } else {
             c = iter.next()
+            examined = examined + 1
         }
-        examined = examined + 1
         if (quoted && c == escapeChar && iter.hasNext() && examined < 4096) {
             var next = iter.next()
             examined = examined + 1
-            if (next == quoteChar) { continue }
+            if (next == quoteChar || next == escapeChar) { continue }
             pending = next
             hasPending = true
         }
         if (c == quoteChar) {
             quoted = !quoted
         } else if (!quoted && !_isNewline(c)) {
-            for (var j = 0; j < len(candidates); j++) {
-                if (c == candidates[j]) { counts[j] = counts[j] + 1 }
+            const slot = match (c) {
+                ',' => 0,
+                '\t' => 1,
+                ';' => 2,
+                '|' => 3,
+                _ => -1,
             }
+            if (slot >= 0) { counts[slot] = counts[slot] + 1 }
         }
     }
 
-    var best = ','
-    var bestCount = 0
-    for (var j = 0; j < len(candidates); j++) {
-        if (counts[j] > bestCount) {
-            best = candidates[j]
-            bestCount = counts[j]
-        }
+    var best = 0
+    for (var j = 1; j < len(counts); j++) {
+        if (counts[j] > counts[best]) { best = j }
     }
-    return best
+    return match (best) {
+        1 => '\t',
+        2 => ';',
+        3 => '|',
+        _ => ',',
+    }
 }
 
 fn _resolveDelimiter(data: string, options: _CsvParseConfig) throws(CsvError) -> rune {
@@ -220,7 +227,7 @@ fn _explicitHeaders(header: CsvHeader) -> Array<string> {
     }
 }
 
-fn _addDiagnostic(state: ref _CsvState, kind: CsvErrorKind, message: string) {
+fn _addDiagnostic(state: _CsvState, kind: CsvErrorKind, message: string) {
     state.diagnostics.push(CsvDiagnostic(
         kind,
         state.byteOffset,
@@ -231,7 +238,7 @@ fn _addDiagnostic(state: ref _CsvState, kind: CsvErrorKind, message: string) {
     ))
 }
 
-fn _addRecordDiagnostic(state: ref _CsvState, kind: CsvErrorKind, record: i64, message: string) {
+fn _addRecordDiagnostic(state: _CsvState, kind: CsvErrorKind, record: i64, message: string) {
     state.diagnostics.push(CsvDiagnostic(
         kind,
         state.byteOffset,
@@ -242,9 +249,9 @@ fn _addRecordDiagnostic(state: ref _CsvState, kind: CsvErrorKind, record: i64, m
     ))
 }
 
-fn _checkFieldLimit(state: _CsvState, options: _CsvParseConfig) throws(CsvError) {
-    if (options.maxFieldBytes > 0 && state.currentFieldBytes > options.maxFieldBytes) {
-        throw CsvError.FieldLimitExceeded { limit: options.maxFieldBytes }
+fn _checkFieldLimit(size: i64, additional: i64, limit: i64) throws(CsvError) {
+    if (limit > 0 && additional > limit - size) {
+        throw CsvError.FieldLimitExceeded { limit: limit }
     }
 }
 
@@ -256,34 +263,30 @@ fn _utf8Width(value: rune) -> i64 {
     return 4
 }
 
-fn _appendRune(state: ref _CsvState, field: ref string, value: rune,
-               options: _CsvParseConfig) throws(CsvError) {
-    field += "${value}"
-    state.currentFieldBytes = state.currentFieldBytes + _utf8Width(value)
-    try _checkFieldLimit(state, options)
+fn _appendRune(field: ref Array<u8>, value: rune, limit: i64) throws(CsvError) {
+    try _checkFieldLimit(len(field), _utf8Width(value), limit)
+    _appendRuneBytes(ref field, value)
 }
 
-fn _appendText(state: ref _CsvState, field: ref string, value: string,
-               options: _CsvParseConfig) throws(CsvError) {
-    field += value
-    state.currentFieldBytes = state.currentFieldBytes + len(value.bytes())
-    try _checkFieldLimit(state, options)
+fn _appendText(field: ref Array<u8>, value: string, limit: i64) throws(CsvError) {
+    const bytes = value.bytes()
+    try _checkFieldLimit(len(field), len(bytes), limit)
+    field.appendFrom(bytes)
 }
 
-fn _finishField(state: ref _CsvState, options: _CsvParseConfig, field: ref string) throws(CsvError) {
+fn _finishField(state: _CsvState, options: _CsvParseConfig, field: ref Array<u8>) throws(CsvError) {
     if (options.maxColumns > 0 && state.currentColumn + 1 > options.maxColumns) {
         throw CsvError.ColumnLimitExceeded { limit: options.maxColumns }
     }
-    // Copy the current value before the next field resets the accumulator.
-    var value = field
+    // Only valid source runes and complete newline sequences enter the buffer.
+    var value = try! string.fromUtf8(field[:])
     if (options.trimFields) { value = text.trim(value) }
     state.currentRow.push(value)
     state.currentColumn = state.currentColumn + 1
-    field = ""
-    state.currentFieldBytes = 0
+    field = []
 }
 
-fn _observeLinebreak(state: ref _CsvState, value: string) {
+fn _observeLinebreak(state: _CsvState, value: string) {
     if (len(state.linebreak) == 0) {
         state.linebreak = value
     } else if (state.linebreak != value) {
@@ -301,7 +304,7 @@ fn _startsWith(s: string, prefix: string) -> bool {
     return len(prefix) > 0 && len(s) >= len(prefix) && s.slice(0, len(prefix)) == prefix
 }
 
-fn _clearRow(state: ref _CsvState) {
+fn _clearRow(state: _CsvState) {
     state.currentRow = []
     state.currentColumn = 0
     state.firstFieldQuoted = false
@@ -311,36 +314,37 @@ fn _isEmptyRow(row: Array<string>) -> bool {
     return len(row) == 0 || (len(row) == 1 && len(row[0]) == 0)
 }
 
-fn _consumeRow(state: ref _CsvState, options: _CsvParseConfig) -> bool {
+fn _consumeRow(state: _CsvState, options: _CsvParseConfig) -> bool {
+    const document = state.document
     var row = state.currentRow
     var record = state.currentRecord
     state.currentRecord = state.currentRecord + 1
 
     // A quoted empty field ("") is a record of one empty value, not a blank line.
     if (options.skipEmptyLines && !state.firstFieldQuoted && _isEmptyRow(row)) {
-        _clearRow(ref state)
+        _clearRow(state)
         return false
     }
 
     if (!state.firstFieldQuoted && len(row) > 0 &&
         _startsWith(row[0], options.commentPrefix)) {
-        _clearRow(ref state)
+        _clearRow(state)
         return false
     }
 
     if (record < options.skipRecords) {
-        _clearRow(ref state)
+        _clearRow(state)
         return false
     }
 
     var headerConsumed = match (options.header) {
-        CsvHeader.FirstRow => len(state.document.headers) == 0,
+        CsvHeader.FirstRow => len(document.headers) == 0,
         _                  => false,
     }
     if (headerConsumed) {
-        state.document.headers = copy row
+        document.headers = copy row
         state.expectedColumns = len(row)
-        _clearRow(ref state)
+        _clearRow(state)
         return false
     }
 
@@ -348,16 +352,16 @@ fn _consumeRow(state: ref _CsvState, options: _CsvParseConfig) -> bool {
         state.expectedColumns = len(row)
     } else if (len(row) != state.expectedColumns) {
         _addRecordDiagnostic(
-            ref state,
+            state,
             CsvErrorKind.FieldCountMismatch,
             record,
             "Expected " + string(state.expectedColumns) + " fields, got " + string(len(row))
         )
     }
 
-    state.document.rows.push(copy row)
-    _clearRow(ref state)
-    if (options.maxRecords > 0 && len(state.document.rows) >= options.maxRecords) {
+    document.rows.push(CsvRow{ fields: row })
+    _clearRow(state)
+    if (options.maxRecords > 0 && len(document.rows) >= options.maxRecords) {
         state.truncated = true
         return true
     }
@@ -372,13 +376,13 @@ fn _parseImpl(data: string, options: _CsvParseConfig) throws(CsvError) -> CsvPar
 
     var delimiter = try _resolveDelimiter(data, options)
     var state = _CsvState(delimiter)
-    var explicitHeaders = _explicitHeaders(options.header)
-    for (name in explicitHeaders) { state.document.headers.push(name) }
-    if (len(state.document.headers) > 0) {
-        state.expectedColumns = len(state.document.headers)
+    const document = state.document
+    document.headers = _explicitHeaders(options.header)
+    if (len(document.headers) > 0) {
+        state.expectedColumns = len(document.headers)
     }
 
-    var field = ""
+    var field: Array<u8> = []
     var parserState = STATE_FIELD_START
     var iter = data.runes()
     var hasPending = false
@@ -415,60 +419,65 @@ fn _parseImpl(data: string, options: _CsvParseConfig) throws(CsvError) -> CsvPar
                 if (state.currentColumn == 0) { state.firstFieldQuoted = true }
                 parserState = STATE_QUOTED
             } else if (c == delimiter) {
-                try _finishField(ref state, options, ref field)
+                try _finishField(state, options, ref field)
             } else if (_isNewline(c)) {
-                try _finishField(ref state, options, ref field)
-                _observeLinebreak(ref state, _newlineText(c, newlineWidth))
-                if (_consumeRow(ref state, options)) { break }
+                try _finishField(state, options, ref field)
+                _observeLinebreak(state, _newlineText(c, newlineWidth))
+                if (_consumeRow(state, options)) { break }
             } else {
-                try _appendRune(ref state, ref field, c, options)
+                try _appendRune(ref field, c, options.maxFieldBytes)
                 parserState = STATE_UNQUOTED
             }
         } else if (parserState == STATE_UNQUOTED) {
             if (c == delimiter) {
-                try _finishField(ref state, options, ref field)
+                try _finishField(state, options, ref field)
                 parserState = STATE_FIELD_START
             } else if (_isNewline(c)) {
-                try _finishField(ref state, options, ref field)
-                _observeLinebreak(ref state, _newlineText(c, newlineWidth))
-                if (_consumeRow(ref state, options)) { break }
+                try _finishField(state, options, ref field)
+                _observeLinebreak(state, _newlineText(c, newlineWidth))
+                if (_consumeRow(state, options)) { break }
                 parserState = STATE_FIELD_START
             } else {
-                try _appendRune(ref state, ref field, c, options)
+                try _appendRune(ref field, c, options.maxFieldBytes)
             }
         } else if (parserState == STATE_QUOTED) {
             if (c == options.escapeChar && iter.hasNext()) {
                 var next = iter.next()
-                if (next == options.quoteChar) {
-                    try _appendRune(ref state, ref field, options.quoteChar, options)
+                if (next == options.quoteChar || next == options.escapeChar) {
+                    try _appendRune(ref field, next, options.maxFieldBytes)
                     consumedWidth = _utf8Width(next)
                 } else {
                     pending = next
                     hasPending = true
-                    parserState = STATE_QUOTE_END
+                    if (c == options.quoteChar) {
+                        parserState = STATE_QUOTE_END
+                    } else {
+                        _addDiagnostic(state, CsvErrorKind.InvalidEscape, "Invalid escape in quoted field")
+                        try _appendRune(ref field, c, options.maxFieldBytes)
+                    }
                 }
             } else if (c == options.quoteChar) {
                 parserState = STATE_QUOTE_END
             } else if (_isNewline(c)) {
                 var newline = _newlineText(c, newlineWidth)
-                try _appendText(ref state, ref field, newline, options)
-                _observeLinebreak(ref state, newline)
+                try _appendText(ref field, newline, options.maxFieldBytes)
+                _observeLinebreak(state, newline)
             } else {
-                try _appendRune(ref state, ref field, c, options)
+                try _appendRune(ref field, c, options.maxFieldBytes)
             }
         } else {
             if (c == delimiter) {
-                try _finishField(ref state, options, ref field)
+                try _finishField(state, options, ref field)
                 parserState = STATE_FIELD_START
             } else if (_isNewline(c)) {
-                try _finishField(ref state, options, ref field)
-                _observeLinebreak(ref state, _newlineText(c, newlineWidth))
-                if (_consumeRow(ref state, options)) { break }
+                try _finishField(state, options, ref field)
+                _observeLinebreak(state, _newlineText(c, newlineWidth))
+                if (_consumeRow(state, options)) { break }
                 parserState = STATE_FIELD_START
             } else {
-                _addDiagnostic(ref state, CsvErrorKind.InvalidEscape,
+                _addDiagnostic(state, CsvErrorKind.InvalidEscape,
                                "Unexpected character after closing quote")
-                try _appendRune(ref state, ref field, c, options)
+                try _appendRune(ref field, c, options.maxFieldBytes)
                 parserState = STATE_UNQUOTED
             }
         }
@@ -477,14 +486,14 @@ fn _parseImpl(data: string, options: _CsvParseConfig) throws(CsvError) -> CsvPar
 
     state.byteOffset = len(data.bytes())
     if (parserState == STATE_QUOTED) {
-        _addDiagnostic(ref state, CsvErrorKind.UnterminatedQuote, "Unterminated quoted field")
+        _addDiagnostic(state, CsvErrorKind.UnterminatedQuote, "Unterminated quoted field")
     }
     if (len(field) > 0 || state.currentColumn > 0 || len(state.currentRow) > 0 ||
         parserState == STATE_QUOTED || parserState == STATE_QUOTE_END) {
-        try _finishField(ref state, options, ref field)
+        try _finishField(state, options, ref field)
     }
     if (len(state.currentRow) > 0 && !state.truncated) {
-        _consumeRow(ref state, options)
+        _consumeRow(state, options)
     }
     if (len(state.linebreak) == 0) { state.linebreak = "" }
 
@@ -586,39 +595,58 @@ fn _needsQuoting(value: string, options: _CsvWriteConfig) -> bool {
     return previous == ' ' || previous == '\t'
 }
 
-fn _writeField(out: ref string, value: string, options: _CsvWriteConfig) {
+fn _appendRuneBytes(out: ref Array<u8>, value: rune) {
+    const scalar = value.toUInt32() as i64
+    if (scalar <= 0x7F) {
+        out.push(scalar as u8)
+    } else if (scalar <= 0x7FF) {
+        out.push((0xC0 | (scalar >> 6)) as u8)
+        out.push((0x80 | (scalar & 0x3F)) as u8)
+    } else if (scalar <= 0xFFFF) {
+        out.push((0xE0 | (scalar >> 12)) as u8)
+        out.push((0x80 | ((scalar >> 6) & 0x3F)) as u8)
+        out.push((0x80 | (scalar & 0x3F)) as u8)
+    } else {
+        out.push((0xF0 | (scalar >> 18)) as u8)
+        out.push((0x80 | ((scalar >> 12) & 0x3F)) as u8)
+        out.push((0x80 | ((scalar >> 6) & 0x3F)) as u8)
+        out.push((0x80 | (scalar & 0x3F)) as u8)
+    }
+}
+
+fn _writeField(out: ref Array<u8>, value: string, options: _CsvWriteConfig) {
     if (!_needsQuoting(value, options)) {
-        out += value
+        out.appendFrom(value.bytes())
         return
     }
-    out += "${options.quoteChar}"
+    _appendRuneBytes(ref out, options.quoteChar)
     var prefixMode = options.escapeChar != options.quoteChar
     var iter = value.runes()
     while (iter.hasNext()) {
         var c = iter.next()
         if (c == options.quoteChar || (prefixMode && c == options.escapeChar)) {
-            out += "${options.escapeChar}"
-            out += "${c}"
-        } else {
-            out += "${c}"
+            _appendRuneBytes(ref out, options.escapeChar)
         }
+        _appendRuneBytes(ref out, c)
     }
-    out += "${options.quoteChar}"
+    _appendRuneBytes(ref out, options.quoteChar)
 }
 
-fn _writeRow(out: ref string, row: Array<string>, options: _CsvWriteConfig) {
+fn _writeRow(out: ref Array<u8>, row: Array<string>, options: _CsvWriteConfig) {
     // A record of one empty field would otherwise be a blank line, which a
     // reader skips; quoting it keeps the record.
+    const linebreak = options.linebreak
     if (len(row) == 1 && len(row[0]) == 0) {
-        out += "${options.quoteChar}${options.quoteChar}"
-        out += options.linebreak
+        _appendRuneBytes(ref out, options.quoteChar)
+        _appendRuneBytes(ref out, options.quoteChar)
+        out.appendFrom(linebreak.bytes())
         return
     }
     for (var i = 0; i < len(row); i++) {
-        if (i > 0) { out += "${options.delimiter}" }
+        if (i > 0) { _appendRuneBytes(ref out, options.delimiter) }
         _writeField(ref out, row[i], options)
     }
-    out += options.linebreak
+    out.appendFrom(linebreak.bytes())
 }
 
 // stringify accepts only CsvDocument and never guesses how arbitrary values
@@ -634,12 +662,12 @@ export fn stringify(document: CsvDocument, delimiter: rune = ',',
         linebreak: linebreak
     }
     try _validateWriteOptions(resolved)
-    var out = ""
+    var out: Array<u8> = []
     if (len(document.headers) > 0) {
         _writeRow(ref out, document.headers, resolved)
     }
     for (row in document.rows) {
-        _writeRow(ref out, row, resolved)
+        _writeRow(ref out, row.fields, resolved)
     }
-    return out
+    return try! string.fromUtf8(out[:])
 }
