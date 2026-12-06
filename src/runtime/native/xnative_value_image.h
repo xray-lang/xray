@@ -311,6 +311,12 @@ typedef struct XrtBoundClass {
  * allocation and leaves *empty NULL. A live set is move-only. */
 XR_FUNC XrtManagedStatus xrt_value_image_bind(XrtBillingOwner *, const XrtValueImage *,
     XrtManagedLease code, XrtValueImagePlans **empty);
+/* The caller authenticates the closure's code/image and its capture slot.
+ * Retain its exact JSON plan so newly bound array and map Ops receive the
+ * retained recursive backing. Every other image row is bound normally. */
+XR_FUNC XrtManagedStatus xrt_value_image_bind_json_capture(XrtBillingOwner *,
+    const XrtValueImage *, XrtManagedLease, uint32_t type, const XrtValuePlan *capture,
+    XrtValueImagePlans **empty);
 XR_FUNC void xrt_value_image_drop(XrtValueImagePlans **owned);
 XR_FUNC uint32_t xrt_value_image_count(const XrtValueImagePlans *);
 /* A returned plan borrows the live set. Retain it before retiring that set.

@@ -11,6 +11,8 @@ typedef struct RbcOwnedFunction {
     XrtEnvironmentBorrow environment;
     uint32_t function;
     const XrRbcCallableEntry *entry;
+    uint32_t json_type;
+    const XrtValuePlan *json_plan;
 } RbcOwnedFunction;
 
 /* A raw dependency always precedes its parent. One receiving plan per raw id
@@ -149,7 +151,18 @@ static XrtManagedStatus rbc_owned_function_borrow(const XrtFunction *binding, Rb
             entry->physical_function!=UINT32_MAX || !entry->callable) return XRT_MANAGED_ARGUMENT;
         status=rbc_owned_plan_matches(code,environment.plan,entry->environment_type);
         if (status!=XRT_MANAGED_OK) return status;
-        *output=(RbcOwnedFunction){code,environment,entry->physical_function,entry};
+        uint32_t json_type = 0;
+        const XrtValuePlan *json_plan = NULL;
+        const XrtValueImageType *row = &code->values->types[entry->environment_type - 1];
+        for (uint32_t i = 0; i < row->capture_count; ++i) {
+            uint32_t type = code->values->slots[row->first_capture + i].type;
+            if (!rbc_json_capture_slot(code->values, entry->environment_type, i, type)) continue;
+            if (json_type && (json_type != type || json_plan != shape.captures[i].type))
+                return XRT_MANAGED_ARGUMENT;
+            json_type = type;
+            json_plan = shape.captures[i].type;
+        }
+        *output=(RbcOwnedFunction){code,environment,entry->physical_function,entry,json_type,json_plan};
         return XRT_MANAGED_OK;
     }
     return XRT_MANAGED_ARGUMENT;

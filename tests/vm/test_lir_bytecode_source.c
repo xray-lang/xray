@@ -107,6 +107,102 @@ static XrRbcProgram *callable(const char *text) {
     return callable_lowered(lower(text, true));
 }
 
+static XrtFunction take_json_reader(const char *stdlib) {
+    SourceFixture source = source_fixture_stdlib(
+        "fn makeDocumentReader() -> fn(i64) -> i64 {\n"
+        "    const initial = try! JSON.parseValue(\"{\\\"items\\\":[{\\\"n\\\":7},null]}\")\n"
+        "    return fn(replacement: i64) -> i64 {\n"
+        "        var edit = initial\n"
+        "        try! JSON.set(edit, [\"items\", 0, \"n\"], replacement)\n"
+        "        const before = try! JSON.require<i64>(initial, [\"items\", 0, \"n\"])\n"
+        "        const after = try! JSON.require<i64>(edit, [\"items\", 0, \"n\"])\n"
+        "        return before * 100 + after\n"
+        "    }\n"
+        "}\n"
+        "makeDocumentReader()\n", stdlib);
+    XrLirLowerRequest request = {source.closed, source.source.snapshot, false, false};
+    XrLirLowered lowered = {0};
+    XrLirLowerFailure failure = {0};
+    XrLirStatus status = xr_lir_lower_program_checked(&request, &lowered, &failure);
+    if (status != XR_LIR_OK) fprintf(stderr, "lower: %s\n", failure.diagnostic.message);
+    CHECK(status == XR_LIR_OK);
+    xr_lir_lower_failure_free(&failure);
+    source_fixture_free(&source);
+    const char factory[] = "makeDocumentReader";
+    lowered.entry = (XrLirFunction){0};
+    for (uint32_t i = 0; i < xr_lir_function_count(lowered.module); ++i) {
+        XrLirFunction function = {0};
+        XrLirFunctionView view = {0};
+        OK(xr_lir_function_at(lowered.module, i, &function));
+        OK(xr_lir_function_view(lowered.module, function, &view));
+        const char *name = NULL;
+        size_t length = 0;
+        bool internal = false;
+        xr_lir_function_display_name(&view, &name, &length, &internal);
+        if (internal || length != sizeof(factory) - 1 || memcmp(name, factory, length)) continue;
+        CHECK(!lowered.entry.module);
+        lowered.entry = function;
+    }
+    CHECK(lowered.entry.module);
+    XrRbcProgram *program = callable_lowered(lowered);
+
+    XrRbcExecution *producer = NULL;
+    XrRbcModule unleased = *xr_rbc_program_view(program);
+    CHECK(!unleased.state_spec);
+    unleased.code_lease = (XrRbcCodeLease){0};
+    CHECK(xr_rbc_module_prepare(&unleased, 0, NULL, 0, xr_rbc_program_locations(program),
+        &producer) == XR_RBC_INVALID && !producer);
+    CHECK(xr_rbc_program_prepare(program, NULL, 0, &producer) == XR_RBC_OK);
+    xr_rbc_program_destroy(program);
+    XrRbcOutcome *outcome = xr_rbc_execution_run(producer);
+    xr_rbc_execution_free(&producer);
+    XrtFunction callable = {0};
+    CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OK &&
+        xr_rbc_outcome_take_function(outcome, &callable) && callable.owner);
+    xr_rbc_outcome_free(&outcome);
+    return callable;
+}
+
+static void json_owned_capture_lifetime(const char *stdlib) {
+    const XrtFunction reader = take_json_reader(stdlib);
+    const XrtFunction foreign = take_json_reader(stdlib);
+    const uint64_t arguments[] = {19, 23};
+    XrRbcExecution *consumers[2] = {0};
+    XrtFunction unowned = reader;
+    unowned.owner = NULL;
+    CHECK(xr_rbc_owned_function_prepare(&unowned, arguments, 1, &consumers[0]) ==
+        XR_RBC_INVALID && !consumers[0]);
+    XrtFunction wrong_entry = reader;
+    wrong_entry.entry = foreign.entry;
+    CHECK(wrong_entry.entry != reader.entry &&
+        xr_rbc_owned_function_prepare(&wrong_entry, arguments, 1, &consumers[0]) ==
+        XR_RBC_INVALID && !consumers[0]);
+    xrt_managed_drop(foreign.owner);
+
+    for (size_t i = 0; i < 2; ++i)
+        CHECK(xr_rbc_owned_function_prepare(&reader, &arguments[i], 1, &consumers[i]) == XR_RBC_OK);
+    XrRbcExecution *unused = NULL;
+    CHECK(xr_rbc_owned_function_prepare(&reader, arguments, 1, &unused) == XR_RBC_OK);
+    xrt_managed_drop(reader.owner);
+    CHECK(xr_rbc_execution_free(&unused) == XR_OS_IO_OK && !unused);
+    for (size_t i = 0; i < 2; ++i) {
+        XrRbcOutcome *outcome = xr_rbc_execution_run(consumers[i]);
+        xr_rbc_execution_free(&consumers[i]);
+        uint64_t result = 0;
+        if (xr_rbc_outcome_status(outcome) != XR_RBC_OK) {
+            XrXirValueStatus failure = 0;
+            uint32_t source = 0;
+            const XrtLocationOwner *locations = NULL;
+            xr_rbc_outcome_value_failure(outcome, &failure, &source, &locations);
+            fprintf(stderr, "consumer %zu: status %u value %u at source %u\n", i,
+                (unsigned)xr_rbc_outcome_status(outcome), (unsigned)failure, source);
+        }
+        CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_OK &&
+            xr_rbc_outcome_bits(outcome, &result) && result == 700 + arguments[i]);
+        xr_rbc_outcome_free(&outcome);
+    }
+}
+
 /* The product request: small direct calls expand into their callers. */
 static XrRbcProgram *callable_inlined(const char *text) {
     return callable_lowered(lower_with(text, true, true));
@@ -1805,6 +1901,10 @@ static void constant_string_branch(const char *directory) {
 #include "f64_text_source_cases.h"
 #include "isolated_scalar_task_cases.h"
 int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1], "--json-owned-capture")) {
+        json_owned_capture_lifetime(argv[2]);
+        return 0;
+    }
     if (argc==2 && !strcmp(argv[1],"--scalar-task-lifetime")) { scalar_execution_lifetime(); return 0; }
     if(argc==2&&!strcmp(argv[1],"--f64-vectors-rbc")) {
         f64_transport();f64_negation();f64_family();

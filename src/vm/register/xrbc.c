@@ -1084,6 +1084,8 @@ typedef struct RbcPrepareRequest {
     size_t argument_count;
     XrtLocationOwner *locations;
     XrtFunction *owned_function;
+    uint32_t json_capture_type;
+    const XrtValuePlan *json_capture_plan;
     XrtModuleLayout *shared_layout;
     XrtModuleState *shared_state;
     /* A task makes its literals in the registry of the execution that runs
@@ -1104,6 +1106,9 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     if (function->cleanup_only) return XR_RBC_INVALID;
     bool owned=request->owned_function!=NULL;
     size_t captures=owned ? function->capture_count : 0;
+    /* A State layout binds its own plans. Only an independent image can
+     * receive the retained JSON plan through this owned host-entry route. */
+    if (request->json_capture_type && (!owned || module->state_spec)) return XR_RBC_INVALID;
     if (!!request->shared_layout != !!request->shared_state ||
         (request->shared_state && (owned || !module->state_spec))) return XR_RBC_INVALID;
     bool session_state = request->shared_state && function->parameter_count &&
@@ -1183,6 +1188,19 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     execution->module = sealed ? sealed->module : &execution->module_snapshot;
     module = execution->module;
 
+    if (request->json_capture_type) {
+        XrtBillingOwner *billing = NULL;
+        XrtManagedStatus status = xrt_native_values_prepare(&execution->values, &billing);
+        if (status == XRT_MANAGED_OK)
+            status = xrt_value_image_bind_json_capture(billing, image,
+                (XrtManagedLease){execution->code_lease.owner, execution->code_lease.retain,
+                    execution->code_lease.release}, request->json_capture_type,
+                request->json_capture_plan, &execution->stack.plans);
+        if (status != XRT_MANAGED_OK) {
+            xr_rbc_execution_free(&execution);
+            return status == XRT_MANAGED_OOM ? XR_RBC_OUT_OF_MEMORY : XR_RBC_VALUE_FAILURE;
+        }
+    }
     execution->pending = xr_calloc(1, sizeof(*execution->pending));
     if (module->function_count > SIZE_MAX / sizeof(*execution->entries)) {
         xr_rbc_execution_free(&execution);
@@ -1300,7 +1318,8 @@ XR_FUNC XrRbcStatus xr_rbc_owned_function_prepare(const XrtFunction *borrowed,
         if (status==XR_RBC_OK) {
             RbcPrepareRequest request={.module=received.code->module,.entry=received.function,
                 .arguments=arguments,.argument_count=argument_count,
-                .locations=received.code->locations,.owned_function=&owned};
+                .locations=received.code->locations,.owned_function=&owned,
+                .json_capture_type=received.json_type,.json_capture_plan=received.json_plan};
             status=rbc_prepare(&request,empty);
         }
     }
