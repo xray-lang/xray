@@ -9,6 +9,7 @@
 #include "lir/xlir_value_layout.h"
 #include "lir/xlir_value_image.h"
 #include "runtime/native/xnative_value_image.h"
+#include "runtime/native/xnative_map_backing.h"
 #include "lir/xlir_internal.h"
 #include "lir/xlir_builtin_admission.h"
 #include "shared/xr_value_format_core.h"
@@ -680,7 +681,77 @@ static void throwing_callable_layouts(void) {
     CHECK(atomic_load(&owner.audit.final) == 1);
 }
 
+static void record_map_layouts(void) {
+    XrLirModule *module = NULL;
+    LIR(xr_lir_module_create(NULL, &module));
+    const XrLirRecordField field = {.name="text", .name_length=4, .type=XR_LIR_STRING};
+    XrLirRecordIdentity identity = {.module="fixture", .module_length=7, .name_length=4};
+    XrLirType records[2] = {0}, maps[2] = {0};
+    const char *names[] = {"Left", "Peer"};
+    XrLirValueLayoutKey roots[2] = {{0}};
+    for (size_t i = 0; i < 2; ++i) {
+        identity.name = names[i];
+        LIR(xr_lir_record_type(module, &identity, &field, 1, &records[i]));
+        LIR(xr_lir_record_map_type(module, records[i], &maps[i]));
+        CHECK(xr_lir_record_map_element(module, maps[i]) == records[i]);
+        roots[i].type = maps[i];
+    }
+    CHECK(maps[0] != maps[1] && records[0] != records[1]);
+    LIR(xr_lir_module_finish(module, NULL));
+
+    Owner owner;
+    owner_new(&owner, SIZE_MAX);
+    XrLirValueLayouts *layouts = NULL;
+    XrLirValueImage *image = NULL;
+    LAYOUT(xr_lir_value_layouts_create(module, roots, 2, owner.billing, &layouts));
+    LAYOUT(xr_lir_value_image_create(layouts, owner.billing, &image));
+    const XrtValueImage *rows = xr_lir_value_image_view(image);
+    uint32_t record_ids[2] = {0}, map_ids[2] = {0};
+    const XrtValuePlan *plan = NULL;
+    for (size_t i = 0; i < 2; ++i) {
+        LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){records[i], 0, 0}, &plan, &record_ids[i]));
+        LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[i], &plan, &map_ids[i]));
+        CHECK(xrt_value_image_record_map_shape(rows, map_ids[i] - 1));
+        CHECK(rows->types[map_ids[i] - 1].element == record_ids[i]);
+    }
+    xr_lir_value_layouts_destroy(layouts);
+    xr_lir_module_destroy(module);
+    XrtValueImagePlans *bound = NULL;
+    XrtBillingStats before = xrt_billing_owner_stats(owner.billing);
+    MANAGED(xrt_value_image_bind(owner.billing, rows, (XrtManagedLease){0}, &bound));
+    size_t allocations = xrt_billing_owner_stats(owner.billing).allocations - before.allocations;
+    XrtBoundRecordMap bindings[2] = {{0}};
+    for (size_t i = 0; i < 2; ++i) {
+        const XrtValuePlan *map = NULL, *element = NULL;
+        MANAGED(xrt_value_image_get(bound, map_ids[i], &map));
+        MANAGED(xrt_value_image_get(bound, record_ids[i], &element));
+        MANAGED(xrt_value_image_record_map(bound, map_ids[i], &bindings[i]));
+        CHECK(element == bindings[i].element && view(map).element == element &&
+            xrt_map_record_ops_plan(bindings[i].ops) == element && bindings[i].boxes);
+        XrtValuePlanSpec invalid = view(map);
+        XrtValuePlanSpec record = view(element);
+        XrtValuePlan *none = NULL;
+        invalid.element = record.fields[0].type;
+        CHECK(xrt_value_plan_new(owner.billing, &invalid, &none) == XRT_MANAGED_ARGUMENT && !none);
+        CHECK(xrt_value_image_record_map(bound, record_ids[i], &(XrtBoundRecordMap){0}) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_value_image_json_map(bound, map_ids[i], &(XrtBoundJsonMap){0}) == XRT_MANAGED_ARGUMENT);
+    }
+    CHECK(bindings[0].element != bindings[1].element);
+    xrt_value_image_drop(&bound);
+    for (size_t allowed = 0; allowed < allocations; ++allowed) {
+        xrt_billing_owner_fail_after(owner.billing, allowed);
+        CHECK(xrt_value_image_bind(owner.billing, rows, (XrtManagedLease){0}, &bound) == XRT_MANAGED_OOM && !bound);
+        XrtBillingStats after = xrt_billing_owner_stats(owner.billing);
+        CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
+    }
+    xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
+    xr_lir_value_image_destroy(image);
+    owner_drop(&owner);
+    CHECK(atomic_load(&owner.audit.final) == 1);
+}
+
 int main(void) {
+    record_map_layouts();
     natural_layouts(); creator_retirement(); failures_and_boundaries(); inline_overflow(); callable_layouts();
     slice_layouts(); cell_layouts(); inline_array_layouts(); error_metadata_rewrite(); throwing_callable_layouts();
     puts("Admitted LIR value layouts: natural offsets, independent plans, billed rollback and real inline owners passed");

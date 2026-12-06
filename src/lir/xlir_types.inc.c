@@ -307,6 +307,15 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
         return true;
     }
+    if (shape.kind == XR_LIR_TYPE_RECORD_MAP) {
+        if (shape.count || shape.element < XR_LIR_TYPE_COUNT || shape.element >= XR_LIR_TYPE_COUNT + ordinal)
+            return false;
+        const XrLirTypeData *row = &m->types[shape.element - XR_LIR_TYPE_COUNT];
+        if (row->shape.kind != XR_LIR_TYPE_RECORD || !row->record.name || row->record.native_id ||
+            row->class_payload_only) return false;
+        *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
+        return true;
+    }
     if (shape.kind == XR_LIR_TYPE_CALLABLE) {
         *output = (XrLirTypeLayout){0, 1, 0, true};
         return true;
@@ -941,6 +950,11 @@ XR_FUNC bool xr_lir_boxed_type(const XrLirModule *m, XrLirType type) {
 
 XR_FUNC XrLirStatus xr_lir_json_map_type(XrLirModule *m, XrLirType element, XrLirType *output) {
     return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_JSON_SCALAR_MAP, element, 0}, NULL, 0, 0,
+        NULL, (LirNominalType){0}, NULL, output);
+}
+
+XR_FUNC XrLirStatus xr_lir_record_map_type(XrLirModule *m, XrLirType element, XrLirType *output) {
+    return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_RECORD_MAP, element, 0}, NULL, 0, 0,
         NULL, (LirNominalType){0}, NULL, output);
 }
 

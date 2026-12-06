@@ -32,7 +32,8 @@ typedef enum XrLirTypeKind {
     XR_LIR_TYPE_JSON_SCALAR_MAP,
     /* An element identity for Array<Array<T>>. Values still use XR_LIR_ARRAY
      * and carry the token in their Array shape, never as a value type. */
-    XR_LIR_TYPE_ARRAY_ELEMENT
+    XR_LIR_TYPE_ARRAY_ELEMENT,
+    XR_LIR_TYPE_RECORD_MAP
 } XrLirTypeKind;
 
 typedef struct XrLirTypeView {

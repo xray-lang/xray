@@ -85,6 +85,18 @@ static inline bool xrt_value_image_json_scalar_map_shape(const XrtValueImage *im
         xrt_value_image_json_scalar_shape(image,row->element-1);
 }
 
+static inline bool xrt_value_image_record_map_shape(const XrtValueImage *image, uint32_t index) {
+    if (!image || !image->types || index >= image->type_count) return false;
+    const XrtValueImageType *row = &image->types[index];
+    if (row->kind != XRT_VALUE_MAP_STRING_RECORD || row->flags || row->dynamic_owners ||
+        row->size != sizeof(XrtManagedHeader *) || row->alignment != _Alignof(XrtManagedHeader *) ||
+        row->owned_count != 1 || row->first_owned >= image->owned_count || !image->owned_offsets ||
+        image->owned_offsets[row->first_owned] || !row->element || row->element > index) return false;
+    const XrtValueImageType *element = &image->types[row->element - 1];
+    return element->kind == XRT_VALUE_RECORD && !element->dynamic_owners && element->alignment &&
+        sizeof(XrtManagedHeader) % element->alignment == 0;
+}
+
 /* The image has been validated. Reidentify the closed scalar variant shape
  * independently of the bytecode access before using its active ordinal. */
 static inline bool xrt_value_image_scalar_union(const XrtValueImage *image, uint32_t index) {
@@ -224,6 +236,11 @@ typedef struct XrtBoundJsonMap {
     XrtManagedOps *ops, *boxes;
 } XrtBoundJsonMap;
 XR_FUNC XrtManagedStatus xrt_value_image_json_map(const XrtValueImagePlans *, uint32_t id, XrtBoundJsonMap *);
+typedef struct XrtBoundRecordMap {
+    const XrtValuePlan *element;
+    XrtManagedOps *ops, *boxes;
+} XrtBoundRecordMap;
+XR_FUNC XrtManagedStatus xrt_value_image_record_map(const XrtValueImagePlans *, uint32_t id, XrtBoundRecordMap *);
 typedef struct XrtBoundClass {
     const XrtValuePlan *plan;
     XrtManagedOps *ops;
