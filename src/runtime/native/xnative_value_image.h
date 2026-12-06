@@ -109,6 +109,32 @@ static inline bool xrt_value_image_scalar_union(const XrtValueImage *image, uint
     return true;
 }
 
+static inline bool xrt_value_image_json_array_string_union(const XrtValueImage *image, uint32_t index) {
+    if (!image || !image->types || index >= image->type_count) return false;
+    const XrtValueImageType *row = &image->types[index];
+    const size_t alignment = _Alignof(XrtManagedHeader *);
+    if (row->kind != XRT_VALUE_SUM || row->flags || row->field_count != 2 || row->variant_count != 2 ||
+        row->sum_tag || row->sum_tag_size != 1 || row->sum_payload != alignment ||
+        row->alignment != alignment ||
+        row->size != xrt_value_sum_size(alignment + sizeof(XrtManagedHeader *), alignment) ||
+        row->owned_count || row->dynamic_owners != 1 || !image->slots || !image->variants ||
+        row->first_field > image->slot_count || 2 > image->slot_count - row->first_field ||
+        row->first_variant > image->variant_count || 2 > image->variant_count - row->first_variant) return false;
+    const XrtValueImageType *children[2];
+    for (uint32_t i = 0; i < 2; ++i) {
+        const XrtValueImageSlot *field = &image->slots[row->first_field + i];
+        const XrtValueImageVariant *variant = &image->variants[row->first_variant + i];
+        if (variant->first_field != i || variant->field_count != 1 || field->offset != alignment ||
+            !field->type || field->type > index || field->name_offset || field->name_length || field->flags)
+            return false;
+        children[i] = &image->types[field->type - 1];
+    }
+    const XrtValueImageType *array = children[1];
+    return children[0]->kind == XRT_VALUE_STRING && array->kind == XRT_VALUE_ARRAY_INLINE &&
+        array->element && array->element <= (size_t)(array - image->types) &&
+        xrt_value_image_json_scalar_shape(image, array->element - 1);
+}
+
 static inline bool xrt_value_image_path_segment(const XrtValueImage *image, uint32_t index) {
     const XrtValueImageType *row = &image->types[index];
     const size_t alignment = _Alignof(int64_t) > _Alignof(XrtManagedHeader *) ?

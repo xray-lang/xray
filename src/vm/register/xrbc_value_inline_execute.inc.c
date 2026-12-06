@@ -208,7 +208,8 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             if (xrt_value_image_json_scalar(type)) {
                 if (input.address[type->sum_tag] != access.index + XR_XIR_JSON_BOOL_ARM)
                     return XRT_MANAGED_ARGUMENT;
-            } else if (xrt_value_image_scalar_union(activation->image, home->type - 1)) {
+            } else if (xrt_value_image_scalar_union(activation->image, home->type - 1) ||
+                xrt_value_image_json_array_string_union(activation->image, home->type - 1)) {
                 if (input.address[type->sum_tag] != access.index)
                     return XRT_MANAGED_ARGUMENT;
             }

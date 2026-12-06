@@ -178,6 +178,25 @@ static inline bool xrt_value_plan_scalar_union(const XrtValuePlanSpec *shape) {
     return true;
 }
 
+static inline bool xrt_value_plan_json_array_string_union(const XrtValuePlanSpec *shape) {
+    const size_t alignment = _Alignof(XrtManagedHeader *);
+    if (shape->kind != XRT_VALUE_SUM || shape->json_scalar || !shape->dynamic_owners || shape->owned_count ||
+        shape->field_count != 2 || !shape->fields || shape->sum.variant_count != 2 || !shape->sum.variants ||
+        shape->sum.tag_offset || shape->sum.tag_size != 1 || shape->sum.payload_offset != alignment ||
+        shape->alignment != alignment ||
+        shape->size != xrt_value_sum_size(alignment + sizeof(XrtManagedHeader *), alignment)) return false;
+    XrtValuePlanSpec children[2], item;
+    for (size_t i = 0; i < 2; ++i) {
+        const XrtValueSlotSpec *field = &shape->fields[i];
+        if (shape->sum.variants[i].field_begin != i || shape->sum.variants[i].field_count != 1 ||
+            field->name || field->name_length || field->flags || field->offset != alignment ||
+            xrt_value_plan_view(field->type, &children[i]) != XRT_MANAGED_OK) return false;
+    }
+    return children[0].kind == XRT_VALUE_STRING && children[1].kind == XRT_VALUE_ARRAY_INLINE &&
+        xrt_value_plan_view(children[1].element, &item) == XRT_MANAGED_OK && item.json_scalar &&
+        item.sum.variant_count == XR_XIR_JSON_ARM_COUNT;
+}
+
 static inline bool xrt_value_plan_path_segment(const XrtValuePlanSpec *shape) {
     if (shape->kind != XRT_VALUE_SUM || shape->field_count != 2 || !shape->fields || shape->sum.variant_count != 2 ||
         !shape->sum.variants || shape->sum.tag_offset || shape->sum.tag_size != 1) return false;

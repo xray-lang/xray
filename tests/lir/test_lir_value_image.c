@@ -714,7 +714,7 @@ static void record_arrays_keep_their_exact_backing(void) {
 static void json_arrays_keep_their_element_plan(void) {
     typedef struct OptionalArray { uint8_t tag; XrtManagedHeader *payload; } OptionalArray;
     XrLirModule *module = NULL;
-    XrLirType json, record, optional, other_optional;
+    XrLirType json, record, optional, other_optional, mixed, unrelated;
     const XrLirRecordIdentity identity = {.module="tests.lir.value_image",
         .module_length=sizeof("tests.lir.value_image")-1,.name="Events",.name_length=6};
     LIR(xr_lir_module_create(NULL, &module));
@@ -723,6 +723,13 @@ static void json_arrays_keep_their_element_plan(void) {
     const XrLirRecordField field = {"events", 6, XR_LIR_ARRAY, 0, json};
     LIR(xr_lir_record_type(module, &identity, &field, 1, &record));
     LIR(xr_lir_nullable_array_type(module, json, &optional));
+    const XrLirSumVariant variants[] = {{.field_count=1}, {.field_begin=1,.field_count=1}};
+    const XrLirRecordField members[] = {{.type=XR_LIR_STRING}, {.type=XR_LIR_ARRAY,.array_element=json}};
+    const XrLirRecordField other_members[] = {{.type=XR_LIR_STRING}, {.type=XR_LIR_ARRAY,.array_element=XR_LIR_STRING}};
+    LIR(xr_lir_sum_type(module, members, 2, variants, 2, &mixed));
+    LIR(xr_lir_sum_type(module, other_members, 2, variants, 2, &unrelated));
+    CHECK(xr_lir_invoke_edge_owner_type(module, mixed));
+    CHECK(!xr_lir_invoke_edge_owner_type(module, unrelated));
     CHECK(xr_lir_internal_invoke_result_type(module, optional));
     const XrLirType invoke_elements[] = {XR_LIR_I1, XR_LIR_I64, XR_LIR_F64, XR_LIR_STRING};
     for (size_t i = 0; i < sizeof(invoke_elements) / sizeof(*invoke_elements); ++i) {
@@ -738,7 +745,7 @@ static void json_arrays_keep_their_element_plan(void) {
     owner_new(&owner, SIZE_MAX);
     XrLirValueLayouts *layouts = NULL;
     XrLirValueImage *image = NULL;
-    const XrLirValueLayoutKey roots[] = {{record, 0, 0}, {optional, 0, 0}};
+    const XrLirValueLayoutKey roots[] = {{record, 0, 0}, {optional, 0, 0}, {mixed, 0, 0}, {unrelated, 0, 0}};
     const XrLirValueLayoutKey json_type = {json, 0, 0};
     LAYOUT(xr_lir_value_layouts_create(module, roots, sizeof(roots) / sizeof(*roots), owner.billing, &layouts));
     LAYOUT(xr_lir_value_image_create(layouts, owner.billing, &image));
@@ -746,12 +753,17 @@ static void json_arrays_keep_their_element_plan(void) {
     XrtValueImagePlans *receiving = NULL, *other = NULL;
     MANAGED(xrt_value_image_bind(owner.billing, view, (XrtManagedLease){0}, &receiving));
     MANAGED(xrt_value_image_bind(owner.billing, view, (XrtManagedLease){0}, &other));
-    uint32_t record_id, json_id, optional_id;
-    const XrtValuePlan *unused = NULL, *plan = NULL, *optional_plan = NULL;
+    uint32_t record_id, json_id, optional_id, mixed_id, unrelated_id;
+    const XrtValuePlan *unused = NULL, *plan = NULL, *optional_plan = NULL, *mixed_plan = NULL;
     const XrtValuePlan *element = NULL, *wrong_element = NULL;
     LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[0], &unused, &record_id));
     LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[1], &unused, &optional_id));
     MANAGED(xrt_value_image_get(receiving, optional_id, &optional_plan));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[2], &unused, &mixed_id));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[3], &unused, &unrelated_id));
+    CHECK(xrt_value_image_json_array_string_union(view, mixed_id - 1));
+    CHECK(!xrt_value_image_json_array_string_union(view, unrelated_id - 1));
+    MANAGED(xrt_value_image_get(receiving, mixed_id, &mixed_plan));
     LAYOUT(xr_lir_value_layouts_lookup(layouts, json_type, &unused, &json_id));
     MANAGED(xrt_value_image_get(receiving, record_id, &plan));
     MANAGED(xrt_value_image_get(receiving, json_id, &element));
@@ -793,6 +805,18 @@ static void json_arrays_keep_their_element_plan(void) {
     MANAGED(xrt_value_copy_empty(optional_plan, &present, &copied));
     CHECK(copied.tag == 1 && copied.payload == valid && xr_signed_rc_read(&valid->references) == 2);
     xrt_value_drop(optional_plan, &copied);
+
+    OptionalArray same_shape_other_plan = {1, wrong}, wrong_active_type = {0, valid};
+    CHECK(xrt_value_copy_empty(mixed_plan, &same_shape_other_plan, &copied) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_value_move_empty(mixed_plan, &same_shape_other_plan, &copied) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_value_publish(mixed_plan, &same_shape_other_plan, owner.billing) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_value_copy_empty(mixed_plan, &wrong_active_type, &copied) == XRT_MANAGED_ARGUMENT);
+    CHECK(!copied.tag && !copied.payload && same_shape_other_plan.tag == 1 &&
+        same_shape_other_plan.payload == wrong && xr_signed_rc_read(&wrong->references) == 1);
+    CHECK(xr_signed_rc_read(&valid->references) == 1);
+    MANAGED(xrt_value_copy_empty(mixed_plan, &present, &copied));
+    CHECK(copied.tag == 1 && copied.payload == valid && xr_signed_rc_read(&valid->references) == 2);
+    xrt_value_drop(mixed_plan, &copied);
     xrt_value_drop(plan, &valid);
     MANAGED(xrt_managed_root_destroy(&root));
     xrt_managed_ops_drop(wrong_ops);
