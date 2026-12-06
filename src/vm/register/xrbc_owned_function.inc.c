@@ -49,7 +49,7 @@ static XrtManagedStatus rbc_owned_plan_matches(const XrRbcCodeOwner *code,
             valid=view.signature.parameter_count==row->parameter_count && view.signature.flags==row->flags &&
                 view.signature.throws==(row->throws!=0) &&
                 rbc_owned_dependency(plans,row->result,view.signature.result,current) &&
-                rbc_owned_dependency(plans,row->element,view.element,current);
+                (row->element ? rbc_owned_dependency(plans,row->element,view.element,current) : !view.element);
             for (uint32_t n=0;valid && n<row->parameter_count;++n) {
                 XrtValueImageParameter parameter=image->parameters[row->first_parameter+n];
                 XrtValueParameterSpec actual=view.signature.parameters[n];
