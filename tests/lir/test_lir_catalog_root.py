@@ -1295,6 +1295,9 @@ def run_json_materialized_record_map(args, work):
     consumer = fixtures / "public_materialized_record_map.xr"
     run_json_class_forwarder_case(args, work / "record-map", fixtures / "materialized_record_map_reader.xr",
                                  consumer, consumer.with_suffix(".out").read_bytes(), reader="path-forwarder")
+    field = fixtures / "public_materialized_record_map_field.xr"
+    run_json_class_forwarder_case(args, work / "record-map-field", fixtures / "materialized_record_map_field_reader.xr",
+                                 field, field.with_suffix(".out").read_bytes(), reader="path-forwarder")
 
 
 def run_json_generic_materialized_record_map(args, work):

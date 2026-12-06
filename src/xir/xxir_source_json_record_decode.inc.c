@@ -8,7 +8,7 @@ typedef struct SourceJsonDecodeEdge {
 typedef struct SourceJsonDecodeRecord {
     XrXirType object, record_array, record_map;
     SourceValue reject;
-    bool explicit_policy;
+    bool explicit_policy, nested_maps;
     SourceJsonDecodeEdge *failures;
     SourceJsonClassSchema *classes;
 } SourceJsonDecodeRecord;
@@ -311,17 +311,22 @@ static bool source_json_decode_map_keys(SourceContext *ctx, SourceJsonDecodeReco
 
 /* Snapshot key order, then validate every row before applying any default. */
 static bool source_json_decode_record_map(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
-    XrXirType type, XrXirType element, SourceValue input, unsigned depth, SourceValue *output) {
+    XrXirType type, XrXirType element, SourceValue input, unsigned depth, SourceValue *output,
+    SourceJsonPendingRecord **deferred) {
     XrXirType key_array;
     SourceValue object, keys, key, row;
     SourceJsonArrayStage stage = {.layout={.classes=decode->classes}};
     SourceJsonPendingRecord *pending = NULL;
-    return source_json_decode_map_keys(ctx, decode, input, &key_array, &object, &keys) &&
+    bool nested_maps = decode->nested_maps;
+    decode->nested_maps = false;
+    bool matched = source_json_decode_map_keys(ctx, decode, input, &key_array, &object, &keys) &&
         source_json_array_stage_open(ctx, node, &stage, element, keys, depth) &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=XR_XIR_STRING,
             .args={keys.id,stage.prepare.index.id}}, &key) &&
-        source_json_decode_member(ctx, node, decode, element, object, key, depth, &row, &pending) &&
-        source_json_record_stage_publish(ctx, node, &stage, type, keys, pending, output);
+        source_json_decode_member(ctx, node, decode, element, object, key, depth, &row, &pending);
+    decode->nested_maps = nested_maps;
+    return matched && (deferred ? source_json_stage_pending_map(ctx, node, &stage, type, keys, pending, deferred) :
+        source_json_record_stage_publish(ctx, node, &stage, type, keys, pending, output));
 }
 
 /* Walk the source Object's ordered keys and build into a private mutable
@@ -425,12 +430,14 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
         return source_json_decode_i64_map(ctx, node, decode, type, input, depth, output);
     if (element == XR_XIR_STRING)
         return source_json_decode_string_map(ctx, node, decode, type, input, depth, output);
+    element = xir_json_record_map_element(&ctx->types, type);
     if (decode->record_map && type == decode->record_map) {
         /* Only the root Map may publish defaults after its whole input matches. */
         decode->record_map = XR_XIR_UNIT;
-        return source_json_decode_record_map(ctx, node, decode, type,
-            xir_json_record_map_element(&ctx->types, type), input, depth - 1, output);
+        return source_json_decode_record_map(ctx, node, decode, type, element, input, depth - 1, output, NULL);
     }
+    if (element && decode->nested_maps && deferred)
+        return source_json_decode_record_map(ctx, node, decode, type, element, input, depth - 1, output, deferred);
     const bool record = xr_xir_type_is_struct(&ctx->types, type) || xr_xir_type_is_class(&ctx->types, type);
     const XrXirType payload = record ? decode->object : type;
     const XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, payload);
@@ -458,6 +465,7 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     bool direct_record = input.type == decode.object && xr_xir_type_is_struct(&ctx->types, type);
     XrXirType payload = xr_xir_nullable_element(&ctx->types, type);
     const XrXirType root = payload ? payload : type;
+    if (!source_json_has_record_map_field(ctx, node, root, &decode.nested_maps)) return false;
     if (xr_xir_type_is_struct(&ctx->types, xr_xir_array_element(&ctx->types, root)))
         decode.record_array = root;
     if (xir_json_record_map_element(&ctx->types, root)) decode.record_map = root;
@@ -476,9 +484,9 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     }
     SourceValue decoded, present, missing;
     SourceJsonPendingRecord *pending = NULL;
+    SourceJsonPendingRecord **deferred = decode.classes || decode.nested_maps ? &pending : NULL;
     bool matched = direct_record ? source_json_decode_fields(ctx, node, &decode, type, input, 128, &decoded,
-        decode.classes ? &pending : NULL) : source_json_decode_value(ctx, node, &decode, type, input, 128, &decoded,
-        decode.classes ? &pending : NULL);
+        deferred) : source_json_decode_value(ctx, node, &decode, type, input, 128, &decoded, deferred);
     if (!matched ||
         (pending && !source_json_finish_record(ctx, node, pending, &decoded)) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=optional,
