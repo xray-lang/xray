@@ -1,0 +1,5 @@
+@test(timeout: 2147483647)
+fn time_limit() {}
+
+@test(timeout: 0)
+fn untimed() {}

@@ -20,6 +20,8 @@ typedef struct XrLirTestPlanRole {
     const char *name;
     size_t name_length;
     XrLirFunction function;
+    /* Checked declaration metadata. Only a valid function permits a start. */
+    uint32_t timeout_milliseconds;
 } XrLirTestPlanRole;
 
 typedef struct XrLirTestCatalogEntry {

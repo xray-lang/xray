@@ -39,6 +39,7 @@ typedef struct XrLirTestBinding {
     uint32_t function;
     const char *name;
     size_t name_length;
+    uint32_t timeout_milliseconds;
 } XrLirTestBinding;
 
 /* Output and optional failure must initially be empty. The snapshot must

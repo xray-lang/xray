@@ -136,9 +136,10 @@ static XrLirTestPlan *source_test_plan(const XrXirArtifact *checked, XrCompileRe
         memcpy(name, function->name, length);
         name[length] = 0;
         const XrXirFunctionIdentity *identity = &declarations->functions[f];
-        plan->roles[row] = (XrLirTestBinding){(XrXirTestRole)identity->test_role, f, name, length};
-        if (plan->catalog) plan->catalog[row] = (XrLirTestCatalogEntry){UINT32_MAX,
-            identity->test_timeout_milliseconds};
+        plan->roles[row] = (XrLirTestBinding){.role = (XrXirTestRole)identity->test_role, .function = f,
+            .name = name, .name_length = length, .timeout_milliseconds = identity->test_timeout_milliseconds};
+        if (plan->catalog) plan->catalog[row] = (XrLirTestCatalogEntry){.closed_function = UINT32_MAX,
+            .timeout_milliseconds = plan->roles[row].timeout_milliseconds};
         ++row;
         name += length + 1;
     }
@@ -147,25 +148,23 @@ static XrLirTestPlan *source_test_plan(const XrXirArtifact *checked, XrCompileRe
 
 static XrXirStatus source_receive_test_plan(void *context, const XrXirSpecializationMapView *map) {
     XrLirTestPlan *plan = context;
-    const XrXirModule *closed = plan->catalog ? xr_xir_compile_artifact_module(map->closed) : NULL;
-    if (plan->catalog && (!closed || !closed->declarations || !closed->declarations->functions))
+    const XrXirModule *closed = xr_xir_compile_artifact_module(map->closed);
+    if (!closed || !closed->declarations || !closed->declarations->functions)
         return XR_XIR_BAD_STRUCTURE;
     for (uint32_t i = 0; i < plan->role_count; ++i) {
         XrLirTestBinding *role = &plan->roles[i];
         if (role->function == UINT32_MAX) continue;
         XrXirStatus status = source_map_function(map, role->function, &role->function);
         if (status != XR_XIR_OK) return status;
-        if (plan->catalog) {
-            if (role->function >= closed->function_count) return XR_XIR_BAD_STRUCTURE;
-            const XrXirFunctionIdentity *identity = &closed->declarations->functions[role->function];
-            const XrXirFunction *function = &closed->functions[role->function];
-            if (identity->module != closed->declarations->root_module ||
-                (XrXirTestRole)identity->test_role != role->role ||
-                identity->test_timeout_milliseconds != plan->catalog[i].timeout_milliseconds ||
-                function->name_length != role->name_length ||
-                memcmp(function->name, role->name, role->name_length)) return XR_XIR_BAD_STRUCTURE;
-            plan->catalog[i].closed_function = role->function;
-        }
+        if (role->function >= closed->function_count) return XR_XIR_BAD_STRUCTURE;
+        const XrXirFunctionIdentity *identity = &closed->declarations->functions[role->function];
+        const XrXirFunction *function = &closed->functions[role->function];
+        if (identity->module != closed->declarations->root_module ||
+            (XrXirTestRole)identity->test_role != role->role ||
+            identity->test_timeout_milliseconds != role->timeout_milliseconds ||
+            function->name_length != role->name_length ||
+            memcmp(function->name, role->name, role->name_length)) return XR_XIR_BAD_STRUCTURE;
+        if (plan->catalog) plan->catalog[i].closed_function = role->function;
     }
     return XR_XIR_OK;
 }
@@ -489,7 +488,8 @@ XR_FUNC XrLirStatus xr_lir_test_plan_role_at(const XrLirTestPlan *plan, uint32_t
     XrLirTestPlanRole *output) {
     if (!plan || ordinal >= plan->role_count || !output) return XR_LIR_INVALID_ARGUMENT;
     const XrLirTestBinding *role = &plan->roles[ordinal];
-    XrLirTestPlanRole view = {role->role, role->name, role->name_length, {0}};
+    XrLirTestPlanRole view = {.role = role->role, .name = role->name, .name_length = role->name_length,
+        .timeout_milliseconds = role->timeout_milliseconds};
     if (role->function != UINT32_MAX && role->role != XR_XIR_TEST_ROLE_SKIP) {
         XrLirStatus status = xr_lir_function_at(plan->lowered.module, role->function, &view.function);
         if (status != XR_LIR_OK) return status;
