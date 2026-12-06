@@ -37,8 +37,14 @@ export class YamlTag {
     }
 }
 
-// Insertion-ordered string-keyed mapping. Keys and values are kept in parallel
-// arrays so iteration order matches the source document.
+fn _latestMappingEntries(keys: Array<string>) -> Map<string, i64> {
+    var latest: Map<string, i64> = {}
+    for (var i = 0; i < len(keys); i++) { latest.set(keys[i], i) }
+    return latest
+}
+
+// Collect entries in one pass, then freeze an ordered snapshot. The last
+// value wins and the first occurrence determines a key's position.
 class YamlMappingBuilder {
     private keys: Array<string>
     private values: Array<YamlValue>
@@ -49,36 +55,37 @@ class YamlMappingBuilder {
     }
 
     set(key: string, value: YamlValue) {
-        for (var i = 0; i < len(this.keys); i++) {
-            if (this.keys[i] == key) {
-                this.values[i] = value
-                return
-            }
-        }
         this.keys.push(key)
         this.values.push(value)
     }
 
     get(key: string) -> YamlValue? {
-        for (var i = 0; i < len(this.keys); i++) {
+        for (var i = len(this.keys) - 1; i >= 0; i--) {
             if (this.keys[i] == key) { return this.values[i] }
         }
         return null
     }
 
-    containsKey(key: string) -> bool {
-        for (var i = 0; i < len(this.keys); i++) {
-            if (this.keys[i] == key) { return true }
-        }
-        return false
-    }
-
     size() -> i64 {
-        return len(this.keys)
+        return len(_latestMappingEntries(this.keys))
     }
 
     finish() -> YamlValue {
-        return YamlValue.Mapping { keys: copy this.keys, values: copy this.values }
+        const keys = copy this.keys
+        const values = copy this.values
+        const latest = _latestMappingEntries(keys)
+        if (len(latest) == len(keys)) { return YamlValue.Mapping { keys: keys, values: values } }
+        var emitted: Map<string, i64> = {}
+        var distinctKeys: Array<string> = []
+        var distinctValues: Array<YamlValue> = []
+        for (var i = 0; i < len(keys); i++) {
+            const key = keys[i]
+            if (emitted.containsKey(key)) { continue }
+            emitted.set(key, i)
+            distinctKeys.push(key)
+            distinctValues.push(values[latest.get(key)!])
+        }
+        return YamlValue.Mapping { keys: distinctKeys, values: distinctValues }
     }
 }
 
@@ -139,9 +146,9 @@ fn _parseError(diagnostic: YamlDiagnostic) -> YamlError {
 }
 
 export class YamlParseReport {
-    data: YamlValue
-    diagnostics: Array<YamlDiagnostic>
-    anchors: i64
+    const data: YamlValue
+    const diagnostics: Array<YamlDiagnostic>
+    const anchors: i64
 
     init(data: YamlValue, diagnostics: Array<YamlDiagnostic>, anchors: i64) {
         this.data = data
@@ -916,7 +923,7 @@ class YamlParser {
         return out
     }
 
-    parseMappingLineInto(mapping: ref YamlMappingBuilder, content: string, indent: i64) {
+    parseMappingLineInto(mapping: YamlMappingBuilder, content: string, indent: i64, depth: i64) {
         var colon = _findTopColon(content)
         if (colon < 0) {
             this.addError(YamlErrorKind.InvalidMapping, "expected ':' in mapping entry")
@@ -934,7 +941,7 @@ class YamlParser {
         if (len(rest) == 0) {
             var ni = this.nextIndent()
             if (ni > indent) {
-                var nested = this.parseBlock(ni, 0)
+                var nested = this.parseBlock(ni, depth + 1)
                 mapping.set(key, nested)
             } else {
                 var nullVal: YamlValue = YamlValue.Null
@@ -959,7 +966,7 @@ class YamlParser {
             if (lineIndent > indent) { break }
             var content = clean.slice(indent, len(clean))
             if (content.startsWith("-")) { break }
-            this.parseMappingLineInto(ref mapping, content, indent)
+            this.parseMappingLineInto(mapping, content, indent, depth)
         }
         return mapping.finish()
     }
@@ -1004,7 +1011,7 @@ class YamlParser {
             if (lineIndent != tailIndent) { break }
             var content = clean.slice(tailIndent, len(clean))
             if (content.startsWith("-")) { break }
-            this.parseMappingLineInto(ref mapping, content, tailIndent)
+            this.parseMappingLineInto(mapping, content, tailIndent, depth)
         }
         return mapping.finish()
     }
@@ -1273,35 +1280,40 @@ export fn parseReport(data: string) -> YamlParseReport {
     return YamlParseReport(root, parser.errors, parser.anchors.size())
 }
 
-export fn parseAll(data: string) throws(YamlError) -> Array<YamlValue> {
-    var docs: Array<YamlValue> = []
-    var lines = _lines(data)
+fn _splitDocuments(data: string) -> Array<string> {
+    var documents: Array<string> = []
+    const lines = _lines(data)
     var current: Array<string> = []
     for (var i = 0; i < len(lines); i++) {
-        var t = textutil.trim(_lineClean(lines[i]))
-        if (t == "---") {
-            if (len(current) > 0) {
-                var doc = try parse(current.join("\n"))
-                docs.push(doc)
+        const line = textutil.trim(_lineClean(lines[i]))
+        if (line == "---" || line == "...") {
+            if (len(current) > 0 || line == "...") {
+                documents.push(current.join("\n"))
                 current = []
             }
-        } else if (t == "...") {
-            var doc = try parse(current.join("\n"))
-            docs.push(doc)
-            current = []
         } else {
             current.push(lines[i])
         }
     }
-    if (len(current) > 0) {
-        var doc = try parse(current.join("\n"))
-        docs.push(doc)
+    if (len(current) > 0) { documents.push(current.join("\n")) }
+    return documents
+}
+
+export fn parseAll(data: string) throws(YamlError) -> Array<YamlValue> {
+    const documents = _splitDocuments(data)
+    var values: Array<YamlValue> = []
+    for (var i = 0; i < len(documents); i++) {
+        const parser = YamlParser(documents[i])
+        const value = parser.parseDocument()
+        const diagnostic = _firstError(parser, false)
+        if (diagnostic != null) { throw _parseError(diagnostic!) }
+        values.push(value)
     }
-    return docs
+    return values
 }
 
 export fn parseFile(path: Path, strict: bool = false) throws(YamlError) -> YamlValue {
-    var content = io.readFile(path)
+    const content = io.readFile(path)
     if (content == null) {
         throw YamlError.Io { message: "Failed to read file" }
     }
