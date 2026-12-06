@@ -239,7 +239,7 @@ static bool source_json_parse_record_array(SourceContext *ctx, AstNode *node, co
 
     SourceJsonPendingRecord *pending = NULL;
     const SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.scanner=reader->index,
-        .unknown=call->values[1],.defer_structs=true};
+        .unknown=call->values[1],.defer_structs=true,.nested_arrays=true};
     const SourceJsonRecordInput input = {.type=element,.token=token,.depth=max_depth,.bound=call->signature,
         .deferred=&pending,.array_scanner=array_signature};
     return source_json_parse_record_value(ctx, node, &decoder, &input, &row) &&

@@ -980,6 +980,13 @@ def run_json_generic_record_array(args, work):
                                  unowned=fixtures / "array-generic-private.xr")
 
 
+def run_json_lexical_nested_record_array(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
+    run_json_class_forwarder_case(args, work / "nested-matrix-array", fixtures / "nested-matrix-array-provider.xr",
+                                 fixtures / "nested-matrix-array-consumer.xr",
+                                 (fixtures / "nested-matrix-array-consumer.out").read_bytes())
+
+
 def run_json_generic_rest(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
     provider = fixtures / "rest-generic-provider.xr"
@@ -1667,6 +1674,7 @@ def main():
         "json_generic_rest": run_json_generic_rest,
         "json_generic_nullable_lexical": run_json_generic_nullable_lexical,
         "json_generic_record_array": run_json_generic_record_array,
+        "json_lexical_nested_record_array": run_json_lexical_nested_record_array,
         "json_public": run_json_warm_controls,
         "json_public_parse": run_json_warm_parse_controls,
         "json_public_records": run_json_warm_record_controls,
