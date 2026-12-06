@@ -1,0 +1,15 @@
+import { Box, Failure } from "./support/stateful_box"
+
+fn exercise() {
+    const a = try! Box<string>(2, n => string(n))
+    print(a.value)
+    try {
+        Box<string>(-1, n => "unexpected")
+    } catch (Failure.Negative) {
+        print("negative")
+    }
+    const b = try! Box<string>(2, n => string(n))
+    print(b.value)
+}
+
+exercise()

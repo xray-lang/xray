@@ -1012,8 +1012,12 @@ static bool lower_storage_call(const Lower *c, const XrXirFunction *f,
         op->args[1] != count || count > to->parameter_count || (to->parameter_count && !to->parameters)) return false;
     for (uint32_t a = 0; a < op->args[1]; ++a) {
         uint32_t value = f->operands[op->args[0] + a];
-        if ((uint64_t)value >= (uint64_t)f->parameter_count + f->instruction_count ||
-            xr_xir_operand_type(f, value) != to->parameters[a]) return false;
+        if ((uint64_t)value >= (uint64_t)f->parameter_count + f->instruction_count) return false;
+        XrXirType actual = xr_xir_operand_type(f, value), formal = to->parameters[a];
+        /* Contextual callback effects can produce different IDs on a verified call.
+         * That weakening does not change which declaration needs module state. */
+        if (actual != formal && xr_xir_compile_callable_weakening(xr_xir_compile_artifact_context(c->request->closed),
+                c->source->types, actual, formal) != XR_XIR_OK) return false;
     }
     *target = callee;
     return true;
@@ -5103,6 +5107,8 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
     LowerInvokeSite site;
     if (!lower_invoke_site(c,f->source,term,&site)) return lower_unsupported(c,xr_xir_op_name(term->op));
     uint32_t callee=site.callee, hidden=lower_hidden_state(c,callee);
+    if (hidden && !f->state.id)
+        return lower_error(c, XR_LIR_VERIFY_ERROR, "stateful invoke lacks its execution capability");
     const XrXirFunction *target = &c->source->functions[callee];
     if (target->parameter_count > UINT32_MAX-hidden) return lower_unsupported(c,"invoke parameter count");
     uint32_t count=target->parameter_count+hidden;

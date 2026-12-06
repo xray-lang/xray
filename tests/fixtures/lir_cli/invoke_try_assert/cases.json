@@ -3,6 +3,7 @@
   "uncaught_error_with_live_task": {"exit": 1, "stdout": "", "stderr": "[Uncaught Error] Problem.Missing\n", "set_env": {"XRAY_WORKERS": "1"}},
   "a08_direct_throw_mixed": {"exit": 0, "stdout": "business\n", "stderr": ""},
   "scoped_callback": {"exit": 0, "stdout": "42\n-18\n2\n", "stderr": ""},
+  "checked_generic_callback_state": {"exit": 0, "stdout": "42\nnegative\n44\n", "stderr": ""},
   "callback_escaping": {"lowering_error": ":14:5: INVOKE is not supported by LIR lowering yet"},
   "callback_suspend": {"lowering_error": ":14:5: INVOKE is not supported by LIR lowering yet"},
   "parallel_module_mutable": {"source_error": ":9:5: error: parallel callback must run on an ordinary worker without suspending, throwing or creating tasks"},
