@@ -64,6 +64,15 @@
   "immutable-set": {
     "source_error": ":4:5: error: value mutation requires a mutable named root"
   },
+  "empty-constructor": {
+    "exit": 0,
+    "stdout": "0\n0\n0\nz\nz\n雪山\n9007199254740993\n月\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_map_record_literal_create(": 3,
+      "xrt_native_map_record_set(": 3
+    }
+  },
   "delete": {
     "lowering_error": ":4:5: record Map mutation other than set is not supported by LIR lowering yet"
   },

@@ -114,6 +114,16 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
         (family == XR_LIR_MAP_STRING_STRING && operation != XR_LIR_MAP_OP_GET &&
          operation != XR_LIR_MAP_OP_LEN && operation != XR_LIR_MAP_OP_KEYS && !(construct && count == 2)))
         return lower_unsupported(c, "Map operation requires an admitted physical family");
+    if (construct && xr_lir_record_map_element(c->module, family)) {
+        if (count) return lower_unsupported(c, "ordered record Map constructor requires zero arguments");
+        /* The empty literal publisher already binds the exact row plan. */
+        const XrLirMapLiteral empty = {0};
+        uint32_t literal = 0;
+        if (!lower_build(c, xr_lir_map_literal_add(c->module, &empty, &literal))) return false;
+        const XrLirInstruction value = {.op=XR_LIR_MAP_LITERAL_NEW,.type=family,
+            .bits=literal,.source=lower_source(c)};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &value, &f->values[result]));
+    }
     XrLirValue *args = lower_alloc(c, count, sizeof(*args));
     if (count && !args) return false;
     uint32_t cell = !construct && f->array_places ? f->array_places[source] : UINT32_MAX;
