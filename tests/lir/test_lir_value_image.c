@@ -577,7 +577,8 @@ static void nested_class_owners_are_checked_before_publication(void) {
 typedef struct OptionalMap { uint8_t tag; XrtManagedHeader *payload; } OptionalMap;
 typedef struct F64MapRecord { XrtManagedHeader *required; OptionalMap selected; } F64MapRecord;
 
-static void reject_f64_map_class_and_tuple(XrtBillingOwner *billing, const XrtValuePlan *field) {
+static void verify_f64_map_composite_boundaries(XrtBillingOwner *billing, const XrtValuePlan *field,
+    XrtManagedHeader *actual, XrtManagedHeader *wrong) {
     XrtValuePlanSpec layout;
     MANAGED(xrt_value_plan_view(field, &layout));
     XrtValueSlotSpec slot = {.type=field,.name="rates",.name_length=5};
@@ -592,7 +593,25 @@ static void reject_f64_map_class_and_tuple(XrtBillingOwner *billing, const XrtVa
     record_spec.kind = XRT_VALUE_TUPLE;
     slot.name = NULL;
     slot.name_length = 0;
-    CHECK(xrt_value_plan_new(billing, &record_spec, &rejected) == XRT_MANAGED_ARGUMENT && !rejected);
+    if (layout.kind == XRT_VALUE_NULLABLE) {
+        CHECK(xrt_value_plan_new(billing, &record_spec, &rejected) == XRT_MANAGED_ARGUMENT && !rejected);
+    } else {
+        XrtValuePlan *tuple = NULL;
+        MANAGED(xrt_value_plan_new(billing, &record_spec, &tuple));
+        XrtManagedHeader *wrong_source = wrong, *target = NULL;
+        CHECK(xrt_value_copy_empty(tuple, &wrong_source, &target) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_value_move_empty(tuple, &wrong_source, &target) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_value_publish(tuple, &wrong_source, billing) == XRT_MANAGED_ARGUMENT);
+        CHECK(wrong_source == wrong && !target && xr_signed_rc_read(&wrong->references) == 1);
+        XrtManagedHeader *moved = NULL;
+        MANAGED(xrt_value_copy_empty(tuple, &actual, &target));
+        MANAGED(xrt_value_move_empty(tuple, &target, &moved));
+        MANAGED(xrt_value_publish(tuple, &moved, billing));
+        CHECK(!target && moved == actual && xr_signed_rc_read(&actual->references) == -2);
+        xrt_value_drop(tuple, &moved);
+        CHECK(xr_signed_rc_read(&actual->references) == -1);
+        xrt_value_plan_drop(tuple);
+    }
     xrt_value_plan_drop(record);
 }
 
@@ -630,8 +649,8 @@ static void verify_f64_map_record_owners(XrtBillingOwner *billing, const XrtValu
         moved.selected.tag == 1 && moved.selected.payload == actual && xr_signed_rc_read(&actual->references) == -3);
     xrt_value_drop(record, &moved);
     CHECK(xr_signed_rc_read(&actual->references) == -1);
-    reject_f64_map_class_and_tuple(billing, maybe.nullable.element);
-    reject_f64_map_class_and_tuple(billing, optional);
+    verify_f64_map_composite_boundaries(billing, maybe.nullable.element, actual, wrong);
+    verify_f64_map_composite_boundaries(billing, optional, actual, wrong);
 }
 
 static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind expected) {

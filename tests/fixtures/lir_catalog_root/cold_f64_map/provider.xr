@@ -50,3 +50,7 @@ export struct RateSet {
 export fn rateSet(label: string, required: Map<string, f64>, selected: Map<string, f64>?) -> RateSet {
     return RateSet{label: label, required: required, selected: selected}
 }
+
+export fn packedRates(rates: Map<string, f64>, generation: i64) -> (Map<string, f64>, i64) {
+    return (rates, generation)
+}

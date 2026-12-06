@@ -1,4 +1,4 @@
-import {orderedRate, emptyRate, lookup, projected, checkedRate, numericKey, collectRates, selectedRate, rateSet, Fault} from "std/time/plain_map"
+import {orderedRate, emptyRate, lookup, projected, checkedRate, numericKey, collectRates, selectedRate, rateSet, packedRates, Fault} from "std/time/plain_map"
 
 fn run() {
     const infinity = f64.tryParse("1e400")!
@@ -74,5 +74,18 @@ fn run() {
     print(missing.selected == null)
     print(live.required.keys()[0])
     print(table["有限"])
+    var measured = Map<string, f64>()
+    measured.set("initial", -0.0)
+    measured.set("reading", 2.25)
+    const snapshot = packedRates(measured, 18)
+    measured.set("initial", 0.0)
+    measured.set("extra", 3.5)
+    const (saved, generation) = snapshot
+    print(generation)
+    print(saved.keys()[0])
+    print(saved["reading"])
+    print(1.0 / saved["initial"] == -infinity)
+    print(1.0 / measured["initial"] == infinity)
+    print(saved.containsKey("extra"))
 }
 run()
