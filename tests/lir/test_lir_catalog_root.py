@@ -273,8 +273,8 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected, *,
     binary = work / ("consumer.exe" if os.name == "nt" else "consumer")
     vm = invoke(work, "vm-and-emit", [args.driver, mode, root, packet, digest, consumer.parent,
                 consumer, generated, "both"], env=env)
-    document_modes = ("cold-dynamic", "cold-encode", "cold-generic-encode", "cold-parse",
-                      "cold-require", "cold-generic-path", "cold-class-forwarder",
+    document_modes = ("cold-dynamic", "cold-encode", "cold-generic-encode", "cold-generic-record-encode",
+                      "cold-parse", "cold-require", "cold-generic-path", "cold-class-forwarder",
                       "cold-edit", "cold-merge", "cold-rest-parse")
     check_native_pair(args, work, generated, binary, vm, expected,
                       document_reader=document_reader or mode in document_modes)
@@ -1078,9 +1078,9 @@ def run_json_generic_encode_controls(args, work):
         require(warm[:2] == (1, b"") and warm[2].rstrip().endswith(message), warm)
     denied = work / "composite.xr"
     denied.write_bytes(
-        b"struct Report { code: i64? }\n"
+        b"struct Report { rows: Array<Array<i64>> }\n"
         b"fn invalid<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
-        b"print(invalid(Report{code: null}))\n")
+        b"const row: Array<i64> = [21]\nprint(invalid(Report{rows: [row]}))\n")
     rejected = invoke(work, "composite", [args.binary, "run", denied])
     require(rejected[:2] == (1, b"") and b"source specialization failed (11)" in rejected[2], rejected)
     run_json_generic_record_encoding(args, work / "named-records", fixtures)
@@ -1089,7 +1089,9 @@ def run_json_generic_encode_controls(args, work):
 def run_json_generic_record_encoding(args, work, fixtures):
     work.mkdir()
     name = "public_generic_record_encode"
+    nullable = "public_generic_nullable_encode"
     run_public_json_document(args, work / "warm", name)
+    run_public_json_document(args, work / "warm-nullable", nullable)
     root = work / "stdlib"
     owners = ("json", "prelude")
     for owner in owners:
@@ -1107,6 +1109,12 @@ def run_json_generic_record_encoding(args, work, fixtures):
     shutil.copyfile(fixtures / consumer.name, consumer)
     run_cold_pair(args, work / "cold", "cold-generic-record-encode", root, packet, digest, consumer,
                   (fixtures / f"{name}.out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer}, root)
+    consumer.rename(work / consumer.name)
+    consumer = root / "json" / f"{nullable}.xr"
+    shutil.copyfile(fixtures / consumer.name, consumer)
+    run_cold_pair(args, work / "cold-nullable", "cold-generic-record-encode", root, packet, digest, consumer,
+                  (fixtures / f"{nullable}.out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
 
     denied_cases = {

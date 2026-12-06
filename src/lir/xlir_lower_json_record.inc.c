@@ -23,6 +23,16 @@ static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth) {
         return lower_receive_type(c, XR_XIR_JSON_VALUE) &&
             lower_build(c, xr_lir_require_inline_array_element(c->module, c->json_scalar));
     }
+    XrXirType payload = xr_xir_nullable_element(types, type);
+    if (payload != XR_XIR_UNIT) {
+        if (!depth) return lower_unsupported(c, "JSON nullable schema depth");
+        if (!c->json_nullable) c->json_nullable = lower_alloc(c, types->count, sizeof(*c->json_nullable));
+        if (!c->json_nullable) return false;
+        LowerJsonNullable *encoder = &c->json_nullable[type - XR_XIR_CONSTRUCTED_TYPE_BASE];
+        if (encoder->required) return true;
+        encoder->required = true;
+        return lower_receive_type(c, XR_XIR_JSON_VALUE) && lower_admit_json_encoder(c, payload, depth - 1);
+    }
     if (!xr_xir_type_is_struct(types, type)) {
         c->arrays |= xr_xir_json_array_type(types, type);
         return true;
@@ -42,6 +52,7 @@ static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth) {
 }
 
 static bool lower_emit_json_record(LowerFunction *, uint32_t, XrXirType, XrLirValue, unsigned, XrLirValue *);
+static bool lower_emit_json_nullable(LowerFunction *, uint32_t, XrXirType, XrLirValue, XrLirValue *);
 
 static bool lower_json_field_drop(LowerFunction *f, uint32_t block, XrLirType type, XrLirValue value) {
     XrLirInstruction drop = {.op=lower_drop_operation(type), .type=XR_LIR_UNIT, .operands=&value,
@@ -49,9 +60,9 @@ static bool lower_json_field_drop(LowerFunction *f, uint32_t block, XrLirType ty
     return lower_build(f->owner, xr_lir_emit_effect(f->owner->module, f->blocks[block], &drop));
 }
 
-/* A field projection supplies an owner. For an ordinary JSON arm the sum
- * takes it. Array and nested record encoders borrow it until the new row exists. */
-static bool lower_emit_json_record_field(LowerFunction *f, uint32_t block, XrXirType type,
+/* A projection supplies an owner. A canonical arm takes it. Composite
+ * encoders borrow it until the new row exists. */
+static bool lower_emit_json_owned(LowerFunction *f, uint32_t block, XrXirType type,
     XrLirValue value, unsigned depth, XrLirValue *output) {
     Lower *c = f->owner;
     if (type == XR_XIR_JSON_VALUE) {
@@ -65,8 +76,10 @@ static bool lower_emit_json_record_field(LowerFunction *f, uint32_t block, XrXir
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &wrap, output));
     }
     XrXirJsonArm array = lower_json_scalar_array_arm(c, type);
-    bool good = array != XR_XIR_JSON_ARM_COUNT ? lower_emit_json_scalar_array(f, block, array, value, output) :
-        lower_emit_json_record(f, block, type, value, depth, output);
+    bool good;
+    if (array != XR_XIR_JSON_ARM_COUNT) good = lower_emit_json_scalar_array(f, block, array, value, output);
+    else if (xr_xir_type_is_nullable(c->source->types, type)) good = lower_emit_json_nullable(f, block, type, value, output);
+    else good = lower_emit_json_record(f, block, type, value, depth, output);
     XrLirType physical = lower_type(c, type);
     return good && (!lower_managed_type(c, physical) || lower_json_field_drop(f, block, physical, value));
 }
@@ -117,7 +130,7 @@ static bool lower_emit_json_record(LowerFunction *f, uint32_t block, XrXirType t
             .bits=i, .operands=&input, .operand_count=1, .source=source};
         if (!lower_json_record_key(f, block, field.name, &operands[1]) ||
             !lower_build(c, xr_lir_emit_value(c->module, target, &project, &field_value)) ||
-            !lower_emit_json_record_field(f, block, field.type, field_value, depth - 1, &operands[2]) ||
+            !lower_emit_json_owned(f, block, field.type, field_value, depth - 1, &operands[2]) ||
             !lower_build(c, xr_lir_emit_effect(c->module, target, &set)) ||
             !lower_json_field_drop(f, block, XR_LIR_STRING, operands[1]) ||
             !lower_json_field_drop(f, block, c->json_scalar, operands[2])) return false;
