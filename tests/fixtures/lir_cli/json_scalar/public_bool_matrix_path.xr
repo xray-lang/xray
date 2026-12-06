@@ -1,0 +1,25 @@
+fn verify() {
+    const root = try! JSON.parseValue("{\"routes\":[{\"flags\":[[],[false,true]],\"bad\":[[true],[1]],\"nil\":null}]}")
+    const saved = JSON.get<Array<Array<bool>>>(root, ["routes", 0, "flags"])
+    print(JSON.get<Array<Array<bool>>>(root, ["routes", 0, "bad"]) == null)
+    print(JSON.get<Array<Array<bool>>>(root, ["routes", 0, "nil"]) == null)
+    try {
+        JSON.require<Array<Array<bool>>>(root, ["routes", -1])
+    } catch (error: JSON.PathError) {
+        print(error)
+    }
+    try {
+        JSON.require<Array<Array<bool>>>(root, ["routes", 0, "bad"])
+    } catch (error: JSON.PathError) {
+        print(error)
+    }
+    const required = try! JSON.require<Array<Array<bool>>>(root, ["routes", 0, "flags"])
+    var row = required[1]
+    row[0] = true
+    print(len(saved![0]))
+    print(saved![1][0])
+    print(row[0])
+    print(required[1][0])
+    print(saved![1][1])
+}
+verify()

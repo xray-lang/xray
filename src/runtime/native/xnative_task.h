@@ -249,6 +249,8 @@ XR_FUNC unsigned xrt_sched_threads(const XrtScheduler *);
 /* How many rounds the monitor has looked at the runners: zero until it
  * starts, for tests. */
 XR_FUNC uint64_t xrt_sched_monitor_rounds(const XrtScheduler *);
+/* For tests: sample the round count only in the monitor's untimed wait. */
+XR_FUNC bool xrt_sched_monitor_parked_rounds(const XrtScheduler *, uint64_t *rounds);
 /* Long computations: steps the monitor found running past its threshold,
  * and the overflow processors circulating now and at most so far. */
 typedef struct XrtSchedLongStats {

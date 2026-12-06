@@ -20,6 +20,8 @@
 #include "../xir/xxir_prelude_identity.h"
 #include "../base/xchecks.h"
 #include "shared/xr_atomic_order.h"
+#include "shared/xr_json_arms.h"
+#include "shared/xr_text_kernel.h"
 #include "../base/xmalloc.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -81,7 +83,7 @@ XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *m, const XrLirFunctio
 static const char *const lir_type_names[] = {"invalid", "unit", "i1",  "i8",  "i16", "i32", "i64",
                                              "u8", "u16", "u32", "u64", "f32", "f64", "ptr", "i64_cell",
                                              "string", "string_cell", "state", "state_ref", "array", "array_cell", "array_ref", "view_frame", "view_cell", "slice_i64", "string_ref", "function_scope",
-                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit", "task_group", "sender_string", "receiver_string", "atomic_i64", "atomic_bool", "task_string", "atomic_f64", "panic_info", "erased_error", "task_array_i64", "iterator_i64"};
+                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit", "task_group", "sender_string", "receiver_string", "atomic_i64", "atomic_bool", "task_string", "atomic_f64", "panic_info", "erased_error", "task_array_i64", "iterator_i64", "json_container", "map_json_cell", "rune"};
 static const char *const lir_op_names[] = {
     "invalid",
 #define XR_LIR_OP(name, text, arity) text,
@@ -104,13 +106,16 @@ XR_FUNC const char *xr_lir_op_name(XrLirOp op) {
 }
 XR_FUNC bool xr_lir_internal_type_valid(const XrLirModule *m, XrLirType type, bool unit) {
     if (type < XR_LIR_TYPE_COUNT) return type > XR_LIR_TYPE_INVALID && (unit || type != XR_LIR_UNIT) &&
-        type != XR_LIR_VIEW_FRAME && type != XR_LIR_VIEW_CELL && type != XR_LIR_SLICE_I64;
+        type != XR_LIR_VIEW_FRAME && type != XR_LIR_VIEW_CELL && type != XR_LIR_SLICE_I64 &&
+        type != XR_LIR_JSON_CONTAINER;
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
-    return data && !data->class_payload_only;
+    return data && !data->class_payload_only && data->shape.kind != XR_LIR_TYPE_ARRAY_ELEMENT &&
+        (data->shape.kind != XR_LIR_TYPE_CALLABLE || !data->callable.throws ||
+            xr_lir_internal_throwing_callable_abi(m, &data->callable));
 }
 XR_FUNC bool xr_lir_internal_terminal(XrLirOp op) {
     return op == XR_LIR_BR || op == XR_LIR_CONDBR || op == XR_LIR_RET ||
-        op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_SCOPE_JOIN || op == XR_LIR_INVOKE || op == XR_LIR_RETURN_ERROR || op == XR_LIR_PANIC_ERROR ||
+        op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_SCOPE_JOIN || xr_lir_typed_invoke(op) || op == XR_LIR_RETURN_ERROR || op == XR_LIR_PANIC_ERROR ||
         op == XR_LIR_UNCAUGHT_ERROR || op == XR_LIR_ARITHMETIC_PANIC || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_CHANNEL_SEND_RAISE || op == XR_LIR_TASK_RAISE_CANCEL ||
         op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || op == XR_LIR_HOST_DIRECTORY_FAIL ||
         xr_lir_checked_managed(op) || op == XR_LIR_CHECKED_EMPTY_ARRAY || op == XR_LIR_MANAGED_FAILURE || op == XR_LIR_TASK_AWAIT_RAISE ||
@@ -173,6 +178,8 @@ static bool lir_constant_valid(XrLirType type, uint64_t bits) {
         return bits <= 1;
     if (type == XR_LIR_PTR)
         return bits == 0;
+    if (type == XR_LIR_RUNE)
+        return bits <= UINT32_MAX && xr_text_rune_is_scalar((uint32_t)bits);
     if (lir_integer(type)) {
         unsigned ordinal =
             type <= XR_LIR_I64 ? (unsigned) (type - XR_LIR_I8) : (unsigned) (type - XR_LIR_U8);
@@ -245,7 +252,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
     XrLirType b = v->operand_count > 1 ? f->values[v->operands[1] - 1].type : XR_LIR_TYPE_INVALID;
     switch (v->op) {
         case XR_LIR_MAP_LITERAL_NEW: {
-            XrLirType element = xr_lir_map_element(v->type);
+            XrLirType element = xr_lir_map_value_type(m, v->type);
             if (!element || !v->bits || v->bits > m->map_literal_count) return false;
             const XrLirMapLiteral *literal=&m->map_literals[v->bits-1];uint32_t operand=0;
             for(uint32_t n=0;n<literal->count;++n) {
@@ -412,10 +419,10 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             const XrLirRecordField *field = &fields[v->bits];
             if (!(field->flags & XR_LIR_RECORD_MUTABLE)) return false;
             if (v->op == XR_LIR_CLASS_SCALAR_WRITE)
-                return field->type == b && xr_lir_class_scalar_field_supported(m, b);
+                return field->type == b && (xr_lir_class_scalar_field_supported(m, b) || xr_lir_json_map_element(m, b));
             if (v->op == XR_LIR_CLASS_STRING_WRITE)
                 return field->type == b && xr_lir_class_string_field_supported(m, b);
-            return field->type == XR_LIR_ARRAY && xr_lir_class_array_element_supported(field->array_element) &&
+            return field->type == XR_LIR_ARRAY && xr_lir_writable_class_array_element_supported(field->array_element) &&
                 (v->op == XR_LIR_CLASS_ARRAY_PUSH ? b == field->array_element :
                     b == XR_LIR_ARRAY && f->values[v->operands[1]-1].array_element == field->array_element);
         }
@@ -460,14 +467,20 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             for (uint32_t n = 0; n < variant->field_count; ++n) {
                 const XrLirValueData *input = &f->values[v->operands[n] - 1];
                 XrLirRecordField field = fields[variant->field_begin + n];
-                if (input->type != field.type || input->array_element != field.array_element) return false;
+                if (field.type == XR_LIR_JSON_CONTAINER) {
+                    if (!xr_lir_json_scalar_type(m, v->type)) return false;
+                    if (v->bits == XR_XIR_JSON_ARRAY_ARM) {
+                        if (input->type != XR_LIR_ARRAY || input->array_element != v->type) return false;
+                    } else if (v->bits != XR_XIR_JSON_OBJECT_ARM || input->array_element ||
+                        xr_lir_json_map_element(m, input->type) != v->type) return false;
+                } else if (input->type != field.type || input->array_element != field.array_element) return false;
             }
             return true;
         }
         case XR_LIR_SUM_WIDEN: {
             /* A member enters its variant; a smaller union maps every variant. */
             uint32_t variant = 0;
-            if (v->operand_count != 1 || v->bits || a == v->type ||
+            if (v->operand_count != 1 || v->bits || a == v->type || xr_lir_json_scalar_type(m, v->type) ||
                 f->values[v->operands[0] - 1].array_element) return false;
             if (!xr_lir_error_union(m, a)) return xr_lir_sum_widen_variant(m, a, v->type, 0, &variant);
             const XrLirRecordField *fields = NULL; uint32_t field_count = 0;
@@ -486,9 +499,13 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_SUM_GET: case XR_LIR_SUM_TAKE: {
             const XrLirRecordField *fields = NULL; uint32_t field_count = 0;
             const XrLirSumVariant *variants = NULL; uint32_t variant_count = 0;
-            return v->operand_count == 1 && (v->op == XR_LIR_SUM_GET || v->type == XR_LIR_STRING) &&
-                xr_lir_sum_variants(m, a, &fields, &field_count, &variants, &variant_count) &&
-                v->bits < field_count && fields[v->bits].type == v->type;
+            if (v->operand_count != 1 || (v->op == XR_LIR_SUM_TAKE && v->type != XR_LIR_STRING) ||
+                !xr_lir_sum_variants(m, a, &fields, &field_count, &variants, &variant_count) ||
+                v->bits >= field_count) return false;
+            if (fields[v->bits].type != XR_LIR_JSON_CONTAINER) return fields[v->bits].type == v->type;
+            if (!xr_lir_json_scalar_type(m, a) || v->op != XR_LIR_SUM_GET) return false;
+            return v->bits == XR_XIR_JSON_ARRAY_ARM - 1 ? v->type == XR_LIR_ARRAY :
+                v->bits == XR_XIR_JSON_OBJECT_ARM - 1 && xr_lir_json_map_element(m, v->type) == a;
         }
         case XR_LIR_CONST:
             return lir_constant_valid(v->type, v->bits);
@@ -515,6 +532,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return (v->type == XR_LIR_I64_CELL && a == XR_LIR_I64) ||
                 (v->type == XR_LIR_STRING_CELL && a == XR_LIR_STRING) ||
                 (v->type == XR_LIR_MAP_STRING_I64_CELL && a == XR_LIR_MAP_STRING_I64) ||
+                (v->type == XR_LIR_MAP_JSON_CELL && xr_lir_json_map_element(m, a)) ||
+                xr_lir_local_map_binding_payload(m, v->type) == a ||
                 (v->type == XR_LIR_SET_I64_CELL && a == XR_LIR_SET_I64) ||
                 (v->type == XR_LIR_ARRAY_CELL && a == XR_LIR_ARRAY);
         }
@@ -525,6 +544,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return (v->type == XR_LIR_I64 && (a == XR_LIR_I64_CELL || a == XR_LIR_I64_REF)) ||
                 (v->type == XR_LIR_STRING && a == XR_LIR_STRING_CELL) ||
                 (v->type == XR_LIR_MAP_STRING_I64 && a == XR_LIR_MAP_STRING_I64_CELL) ||
+                (a == XR_LIR_MAP_JSON_CELL && xr_lir_json_map_element(m, v->type)) ||
+                xr_lir_local_map_binding_payload(m, a) == v->type ||
                 (v->type == XR_LIR_SET_I64 && a == XR_LIR_SET_I64_CELL) ||
                 (v->type == XR_LIR_ARRAY && a == XR_LIR_ARRAY_CELL);
         }
@@ -536,6 +557,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return v->type == XR_LIR_UNIT && (((a == XR_LIR_I64_CELL || a == XR_LIR_I64_REF) && b == XR_LIR_I64) ||
                 (a == XR_LIR_STRING_CELL && b == XR_LIR_STRING) ||
                 (a == XR_LIR_MAP_STRING_I64_CELL && b == XR_LIR_MAP_STRING_I64) ||
+                (a == XR_LIR_MAP_JSON_CELL && xr_lir_json_map_element(m, b)) ||
+                xr_lir_local_map_binding_payload(m, a) == b ||
                 (a == XR_LIR_SET_I64_CELL && b == XR_LIR_SET_I64) ||
                 (a == XR_LIR_ARRAY_CELL && b == XR_LIR_ARRAY));
         }
@@ -556,7 +579,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_SET_REF_WRITE:return v->type==XR_LIR_UNIT && a==XR_LIR_SET_I64_REF && b==XR_LIR_SET_I64;
         case XR_LIR_MAP_RETAIN: return v->type == a && xr_lir_map_element(a);
         case XR_LIR_MAP_DROP: return v->type == XR_LIR_UNIT && xr_lir_map_element(a);
-        case XR_LIR_MAP_CELL_DROP: return v->type == XR_LIR_UNIT && a == XR_LIR_MAP_STRING_I64_CELL;
+        case XR_LIR_MAP_CELL_DROP: return v->type == XR_LIR_UNIT && xr_lir_map_local_cell(m, a);
         case XR_LIR_MAP_BORROW: {
             XrLirCellType cell;
             return v->type == XR_LIR_MAP_STRING_I64_REF && (a == XR_LIR_MAP_STRING_I64_CELL ||
@@ -581,6 +604,10 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return v->type == XR_LIR_STRING && a == XR_LIR_I64;
         case XR_LIR_STRING_F64:
             return v->type == XR_LIR_STRING && a == XR_LIR_F64;
+        case XR_LIR_STRING_RUNE:
+            return v->type == XR_LIR_STRING && a == XR_LIR_RUNE;
+        case XR_LIR_RUNE_FROM_I64:
+            return v->type == XR_LIR_RUNE && a == XR_LIR_I64;
         case XR_LIR_STRING_CONCAT:
             return v->type == XR_LIR_STRING && a == XR_LIR_STRING && b == XR_LIR_STRING;
         case XR_LIR_STRING_REPLACE:
@@ -772,7 +799,12 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
 static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, const XrLirInstructionView *v) {
     const XrLirFunctionData *callee = v->op == XR_LIR_INVOKE && v->callee && v->callee <= m->function_count ?
         &m->functions[v->callee - 1] : NULL;
-    if (v->op == XR_LIR_INVOKE && (!callee || !callee->error || v->edges[0].target == v->edges[1].target))
+    XrLirCallableType indirect = {0};
+    if (v->op == XR_LIR_INVOKE_INDIRECT && (!v->operand_count ||
+        xr_lir_callable_type_view(m, f->values[v->operands[0] - 1].type, &indirect) != XR_LIR_OK ||
+        !indirect.throws)) return false;
+    XrLirType invoke_error = callee ? callee->error : indirect.error_type;
+    if (xr_lir_typed_invoke(v->op) && (!invoke_error || v->edges[0].target == v->edges[1].target))
         return false;
     bool directory = v->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED;
     bool allocation = v->op == XR_LIR_CHECKED_EMPTY_ARRAY;
@@ -824,8 +856,8 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
             }
             continue;
         }
-        if (callee) {
-            XrLirType produced = e ? callee->error : callee->result;
+        if (invoke_error) {
+            XrLirType produced = e ? invoke_error : callee ? callee->result : indirect.result;
             uint32_t parameter = target->parameter_count && target->parameters ? target->parameters[0] : 0;
             uint32_t offset = xr_lir_edge_parameter_offset(v, e);
             if (target->parameter_count < offset ||
@@ -833,7 +865,7 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
                 (offset && (!parameter || parameter > f->value_count ||
                     f->values[parameter - 1].type != produced))) return false;
             if (produced == XR_LIR_ARRAY &&
-                f->values[parameter - 1].array_element != callee->array_result) return false;
+                f->values[parameter - 1].array_element != (callee ? callee->array_result : indirect.result_element)) return false;
             for (uint32_t a = 0; a < edge->argument_count; ++a) {
                 uint32_t actual = edge->arguments[a], formal = target->parameters[a + offset];
                 if (!actual || actual > f->value_count || !formal || formal > f->value_count ||
@@ -964,6 +996,31 @@ static bool lir_stream_instruction(const XrLirFunctionData *f, const XrLirInstru
     return true;
 }
 
+static bool lir_invoke_forwarded(const XrLirModule *m, const XrLirFunctionData *f,
+    const XrLirInstructionView *v) {
+    uint32_t forwarded_count = v->edges[0].argument_count;
+    if (forwarded_count != v->edges[1].argument_count || (forwarded_count &&
+        memcmp(v->edges[0].arguments, v->edges[1].arguments,
+            (size_t)forwarded_count * sizeof(*v->edges[0].arguments)))) return false;
+    for (uint32_t a = 0; a < v->operand_count; ++a) {
+        uint32_t id = v->operands[a];
+        const XrLirValueData *actual = &f->values[id - 1];
+        if (!xr_lir_invoke_edge_owner_type(m, actual->type) || (actual->parameter && !actual->block)) continue;
+        bool forwarded = false;
+        for (uint32_t p = 0; p < forwarded_count; ++p)
+            forwarded |= v->edges[0].arguments[p] == id;
+        if (!forwarded) return false;
+    }
+    for (uint32_t p=0; p<forwarded_count; ++p) {
+        uint32_t forwarded = v->edges[0].arguments[p];
+        if (!forwarded || forwarded > f->value_count) return false;
+        const XrLirValueData *owner = &f->values[forwarded - 1];
+        if (!xr_lir_invoke_edge_owner_type(m, owner->type) || (owner->parameter && !owner->block))
+            return false;
+    }
+    return true;
+}
+
 XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint32_t function,
                                                       const XrLirInstructionView *v,
                                                       XrLirDiagnostic *d) {
@@ -1036,7 +1093,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (v->edge_count || !lir_stream_instruction(f, v)) goto invalid;
         return XR_LIR_OK;
     }
-    bool branching = v->op == XR_LIR_CONDBR || v->op == XR_LIR_INVOKE ||
+    bool branching = v->op == XR_LIR_CONDBR || xr_lir_typed_invoke(v->op) ||
         v->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || xr_lir_checked_managed(v->op) || v->op == XR_LIR_CHECKED_EMPTY_ARRAY;
     uint32_t edges = (v->op == XR_LIR_BR || v->op == XR_LIR_TASK_WAIT_RESULT) ? 1 : branching ? 2 : 0;
     /* An await of a worker that may throw also leaves on its business error,
@@ -1094,7 +1151,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (v->type != XR_LIR_STRING || !v->bits || v->bits > m->literal_count) goto invalid;
         return XR_LIR_OK;
     }
-    if (v->op == XR_LIR_FUNCTION_REF || v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_FUNCTION_WEAKEN) {
+    if (v->op == XR_LIR_FUNCTION_REF || v->op == XR_LIR_CALL_INDIRECT ||
+        v->op == XR_LIR_INVOKE_INDIRECT || v->op == XR_LIR_FUNCTION_WEAKEN) {
         if (v->op == XR_LIR_FUNCTION_REF) {
             if (!v->callee || v->callee > m->function_count || v->callee == m->startup_entry)
                 goto invalid;
@@ -1104,7 +1162,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             if (target->cleanup_owner || target->test_error_boundary || target->consumed_parameter_count ||
                 target->generator) goto invalid;
         }
-        if (!xr_lir_internal_callable_instruction(m, f, v)) goto invalid;
+        if (!xr_lir_internal_callable_instruction(m, f, v) ||
+            (v->op == XR_LIR_INVOKE_INDIRECT && !lir_invoke_forwarded(m, f, v))) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_ARITHMETIC_PANIC) {
@@ -1262,47 +1321,42 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (!lir_signature_matches(m, f, v, callee->parameter_types, callee->parameter_count,
                                    callee->result))
             goto invalid;
-        if (v->op == XR_LIR_INVOKE) {
-            uint32_t forwarded_count = v->edges[0].argument_count;
-            if (forwarded_count != v->edges[1].argument_count || (forwarded_count &&
-                memcmp(v->edges[0].arguments, v->edges[1].arguments,
-                    (size_t)forwarded_count * sizeof(*v->edges[0].arguments)))) goto invalid;
-            for (uint32_t a = 0; a < v->operand_count; ++a) {
-                uint32_t id = v->operands[a];
-                const XrLirValueData *actual = &f->values[id - 1];
-                if (!xr_lir_invoke_edge_owner_type(m, actual->type) || (actual->parameter && !actual->block)) continue;
-                bool forwarded = false;
-                for (uint32_t p = 0; p < forwarded_count; ++p)
-                    forwarded |= v->edges[0].arguments[p] == id;
-                if (!forwarded) goto invalid;
-            }
-            for (uint32_t p=0; p<forwarded_count; ++p) {
-                uint32_t forwarded = v->edges[0].arguments[p];
-                if (!forwarded || forwarded > f->value_count) goto invalid;
-                const XrLirValueData *owner = &f->values[forwarded - 1];
-                if (!xr_lir_invoke_edge_owner_type(m, owner->type) || (owner->parameter && !owner->block))
-                    goto invalid;
-            }
-        }
+        if (v->op == XR_LIR_INVOKE && !lir_invoke_forwarded(m, f, v)) goto invalid;
         if (callee->kind == XR_LIR_FUNCTION_EXTERNAL && callee->extern_kind == XR_LIR_EXTERN_PRINT_STRING &&
             !lir_literal_call(m, f, v)) goto invalid;
         if (!xr_lir_internal_array_instruction(m, f, v)) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_CALL_INTRINSIC) {
+
         for (uint32_t i = 0; i < m->intrinsic_count; ++i) {
             const XrLirIntrinsic *entry = &m->intrinsics[i];
             if (entry->id != v->intrinsic)
                 continue;
             if (xr_lir_map_intrinsic_valid(m, entry)) {
                 if (entry->operation == XR_LIR_MAP_OP_NEW) {
-                    if (v->type != XR_LIR_MAP_STRING_I64 || v->operand_count % 2) goto invalid;
-                    for (uint32_t p = 0; p < v->operand_count; ++p) {
+                    if (entry->result != v->type || v->operand_count % 2 ||
+                        (xr_lir_json_map_element(m,v->type) && v->operand_count)) goto invalid;
+                    if (v->type == XR_LIR_MAP_STRING_STRING || v->type == XR_LIR_MAP_STRING_BOOL ||
+                        v->type == XR_LIR_MAP_STRING_F64) {
+                        if (v->operand_count != 2) goto invalid;
+                        const XrLirValueData *keys = &f->values[v->operands[0] - 1];
+                        const XrLirValueData *values = &f->values[v->operands[1] - 1];
+                        if (keys->type != XR_LIR_ARRAY || keys->array_element != XR_LIR_STRING ||
+                            values->type != XR_LIR_ARRAY || values->array_element != xr_lir_map_element(v->type))
+                            goto invalid;
+                    } else for (uint32_t p = 0; p < v->operand_count; ++p) {
                         XrLirType expected = p % 2 ? XR_LIR_I64 : XR_LIR_STRING;
                         if (f->values[v->operands[p] - 1].type != expected) goto invalid;
                     }
                 } else if (!lir_signature_matches(m, f, v, entry->parameters, entry->parameter_count, entry->result) ||
                     !xr_lir_internal_array_instruction(m, f, v)) goto invalid;
+                if (entry->parameter_count && entry->parameters[0] == XR_LIR_STATE_REF) {
+                    XrLirStateReference shape = f->values[v->operands[0] - 1].state_reference;
+                    XrLirType element = xr_lir_json_map_element(m,shape.payload);
+                    if (!shape.mutable || !element ||
+                        (entry->operation == XR_LIR_MAP_OP_SET && entry->parameters[2] != element)) goto invalid;
+                }
                 return XR_LIR_OK;
             }
             if (xr_lir_range_intrinsic_valid(entry)) {
@@ -1412,6 +1466,8 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
             uint32_t id = block->parameters[p];
             if (!id || id > f->value_count ||
                 f->values[id - 1].type == XR_LIR_FUNCTION_SCOPE || f->values[id - 1].type == XR_LIR_I64_REF ||
+                f->values[id - 1].type == XR_LIR_MAP_JSON_CELL ||
+                xr_lir_local_map_binding_payload(m, f->values[id - 1].type) ||
                 !xr_lir_internal_type_valid(m, f->values[id - 1].type, false) ||
                 !lir_definition(f, seen, id, f->values[id - 1].type, b + 1, p, true))
                 return xr_lir_internal_error(d, "block parameter definition is inconsistent",
@@ -1424,7 +1480,7 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
                 v->op == XR_LIR_FUNCTION_BIND || xr_lir_cell_value_type(m,v->type,NULL);
             scope_count += v->op == XR_LIR_FUNCTION_SCOPE_ENTER;
             if (v->op == XR_LIR_CELL_NEW && b + 1 != f->entry && v->type != XR_LIR_I64_CELL && v->type != XR_LIR_ARRAY_CELL &&
-                v->type != XR_LIR_MAP_STRING_I64_CELL && v->type != XR_LIR_SET_I64_CELL &&
+                !xr_lir_map_local_cell(m, v->type) && v->type != XR_LIR_SET_I64_CELL &&
                 !xr_lir_cell_value_type(m,v->type,NULL))
                 return xr_lir_internal_error(d, "Cell storage requires the activation entry block",
                                              index + 1, b + 1, i + 1, &v->source);
@@ -1674,16 +1730,27 @@ static bool lir_catch_receives_error(const XrLirBlockData *failed,
 }
 
 /* The selected edge publishes the original error and moves its owners.
- * Only owners received here may be retired before forwarding the error. */
+ * An unscoped landing can also retire a dominating local JSON container Cell. */
 static bool lir_invoke_owned_landing(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirBlockData *block, const XrLirInstructionView *branch) {
     if (block->parameter_count < 2 || branch->op != XR_LIR_BR ||
         !branch->edges[0].argument_count || branch->edges[0].arguments[0] != block->parameters[0]) return false;
+    const bool unscoped = !block->cleanup || !block->cleanup->frontier;
     for (uint32_t i = 0; i + 1 < block->instruction_count; ++i) {
         const XrLirInstructionView *v = &block->instructions[i].view;
-        if (v->op != XR_LIR_STRING_DROP && v->op != XR_LIR_VALUE_DROP) return false;
+        if ((v->op == XR_LIR_MAP_CELL_DROP || v->op == XR_LIR_ARRAY_CELL_DROP) && unscoped) {
+            if (v->operand_count != 1 || !v->operands || !v->operands[0] || v->operands[0] > f->value_count)
+                return false;
+            const XrLirInstructionView *cell = xr_lir_internal_value_definition(f, v->operands[0]);
+            if (!cell || cell->op != XR_LIR_CELL_NEW ||
+                !xr_lir_invoke_landing_cell(m, &f->values[v->operands[0] - 1])) return false;
+            continue;
+        }
+        if (v->op != XR_LIR_STRING_DROP && v->op != XR_LIR_ARRAY_DROP &&
+            v->op != XR_LIR_MAP_DROP && v->op != XR_LIR_VALUE_DROP) return false;
         XrLirType type = f->values[v->operands[0]-1].type;
-        if (!xr_lir_invoke_edge_owner_type(m, type)) return false;
+        if ((v->op == XR_LIR_MAP_DROP && !xr_lir_map_element(type)) ||
+            !xr_lir_invoke_edge_owner_type(m, type)) return false;
         bool received = false;
         for (uint32_t p = 1; p < block->parameter_count; ++p) received |= v->operands[0] == block->parameters[p];
         if (!received) return false;
@@ -1709,7 +1776,11 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
         const XrLirInstructionView *term = lir_terminator(f,b);
         if (startup && term->op!=XR_LIR_INVOKE && term->op!=XR_LIR_UNCAUGHT_ERROR && term->op!=XR_LIR_RET)
             return false;
-        if (term->op == XR_LIR_INVOKE) {
+        if (xr_lir_typed_invoke(term->op)) {
+            const XrLirCleanupBlock *cleanup = f->blocks[b].cleanup;
+            const uint32_t frontier = cleanup ? cleanup->frontier : 0;
+            if (term->op == XR_LIR_INVOKE_INDIRECT && (f->cleanup_owner || frontier))
+                return false;
             for (uint32_t e = 0; e < 2; ++e) {
                 uint32_t target = term->edges[e].target - 1;
                 if (g->offsets[target + 1] - g->offsets[target] != 1) return false;
@@ -1720,14 +1791,12 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
             if (term->edges[1].argument_count) {
                 /* Inside an active cleanup scope the landing stays in that
                  * scope and reaches a handler there by an ordinary branch. */
-                const XrLirCleanupBlock *cleanup = f->blocks[b].cleanup;
-                uint32_t scope = cleanup ? cleanup->frontier : 0;
                 if (startup || f->test_error_boundary || !lir_invoke_owned_landing(m,f,failed,exit))
                     return false;
-                if (scope) {
+                if (frontier) {
                     const XrLirCleanupBlock *handler = f->blocks[exit->edges[0].target - 1].cleanup;
-                    if (!failed->cleanup || failed->cleanup->frontier != scope ||
-                        !handler || handler->frontier != scope) return false;
+                    if (!failed->cleanup || failed->cleanup->frontier != frontier ||
+                        !handler || handler->frontier != frontier) return false;
                 }
                 continue;
             }
@@ -1776,7 +1845,7 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
             landing = predecessor;
             source = lir_terminator(f,g->predecessors[g->offsets[predecessor]]);
         }
-        if (source->op != XR_LIR_INVOKE || source->edges[1].target != landing + 1 ||
+        if (!xr_lir_typed_invoke(source->op) || source->edges[1].target != landing + 1 ||
             (landing != b && !source->edges[1].argument_count)) return false;
     }
     return !optional || lir_discarded_errors_unused(f,discarded);
@@ -2073,8 +2142,8 @@ static XrLirStatus lir_frame_cell_constructors(const XrLirFunctionData *f,uint32
 #include "xlir_scope_verify.inc.c"
 
 static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f) {
-    if (f->result == XR_LIR_FUNCTION_SCOPE || f->result == XR_LIR_MAP_STRING_STRING ||
-        f->result == XR_LIR_MAP_STRING_I64_CELL ||
+    if (f->result == XR_LIR_FUNCTION_SCOPE ||
+        xr_lir_map_local_cell(m, f->result) ||
         f->result == XR_LIR_MAP_STRING_I64_REF || f->result == XR_LIR_SET_I64_CELL || f->result == XR_LIR_SET_I64_REF) return false;
     if (!f->name || !f->name_length || !xr_lir_internal_type_valid(m, f->result, true) ||
         f->result == XR_LIR_I64_CELL || f->result == XR_LIR_I64_REF || f->result == XR_LIR_STRING_REF || f->result == XR_LIR_STRING_CELL ||
@@ -2123,7 +2192,8 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
         f->consumed_parameter_count)) return false;
     for (uint32_t p = 0; p < f->parameter_count; ++p)
         if (!xr_lir_internal_type_valid(m, f->parameter_types[p], false) ||
-            f->parameter_types[p] == XR_LIR_FUNCTION_SCOPE ||
+            f->parameter_types[p] == XR_LIR_FUNCTION_SCOPE || f->parameter_types[p] == XR_LIR_MAP_JSON_CELL ||
+            xr_lir_local_map_binding_payload(m, f->parameter_types[p]) ||
             (f->parameter_types[p] == XR_LIR_I64_REF && (f->kind != XR_LIR_FUNCTION_DEFINITION || f->closure.callable)))
             return false;
     if ((f->package_main_only || f->package_pinned || f->package_blocks) &&
@@ -2184,17 +2254,18 @@ static XrLirStatus lir_literal_consumers(const XrLirFunctionData *f, uint32_t fu
     return XR_LIR_OK;
 }
 
-static bool lir_managed_cell(XrLirType type) {
-    return type == XR_LIR_STRING_CELL || type == XR_LIR_ARRAY_CELL || type == XR_LIR_MAP_STRING_I64_CELL || type==XR_LIR_SET_I64_CELL;
+static bool lir_cfg_cell(const XrLirModule *m, XrLirType type);
+static bool lir_managed_cell(const XrLirModule *m, XrLirType type) {
+    return type == XR_LIR_STRING_CELL || lir_cfg_cell(m, type);
 }
 static bool lir_borrowed_set_formal(const XrLirFunctionData *f, uint32_t value) {
     const XrLirValueData *row = &f->values[value - 1];
     return row->type == XR_LIR_SET_I64 && row->parameter && !row->block;
 }
 
-static bool lir_frame_cell_owner(const XrLirFunctionData *f, uint32_t id) {
+static bool lir_frame_cell_owner(const XrLirModule *m, const XrLirFunctionData *f, uint32_t id) {
     const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
-    return definition && definition->op == XR_LIR_CELL_NEW && lir_managed_cell(definition->type);
+    return definition && definition->op == XR_LIR_CELL_NEW && lir_managed_cell(m, definition->type);
 }
 
 /* String Cells retain their entry-frame lifetime. Array Cells use the actual
@@ -2204,7 +2275,7 @@ static XrLirStatus lir_frame_cells(const XrLirModule *m, const XrLirFunctionData
     for (uint32_t id = 1; id <= f->value_count; ++id) {
         const XrLirValueData *value = &f->values[id - 1];
         if (value->type != XR_LIR_STRING_CELL) continue;
-        if (!lir_frame_cell_owner(f, id) && (!value->parameter || value->block))
+        if (!lir_frame_cell_owner(m, f, id) && (!value->parameter || value->block))
             return xr_lir_internal_error(d, "Managed Cell requires an entry owner or incoming borrow",
                 function, value->block, 0, NULL);
     }
@@ -2232,7 +2303,7 @@ static XrLirStatus lir_frame_cells(const XrLirModule *m, const XrLirFunctionData
             }
             if (v->op == XR_LIR_STRING_CELL_DROP) {
                 uint32_t id = v->operands[0];
-                if (!lir_frame_cell_owner(f, id))
+                if (!lir_frame_cell_owner(m, f, id))
                     return xr_lir_internal_error(d, "incoming Managed Cell borrow cannot be released",
                         function, b+1, i+1, &v->source);
                 if (f->block_count != 1 && !xr_lir_function_exit(term->op))
@@ -2249,7 +2320,7 @@ static XrLirStatus lir_frame_cells(const XrLirModule *m, const XrLirFunctionData
         if (xr_lir_function_exit(term->op))
             for (uint32_t id = 1; id <= f->value_count; ++id)
                 if (f->values[id - 1].type == XR_LIR_STRING_CELL &&
-                    lir_frame_cell_owner(f, id) && !released[id - 1])
+                    lir_frame_cell_owner(m, f, id) && !released[id - 1])
                     return xr_lir_internal_error(d, "frame Managed Cell requires release on every normal return",
                         function, b+1, 0, &term->source);
     }
@@ -2335,11 +2406,9 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
     const LirGraph *g, uint8_t *owned, uint32_t *borrowed, uint8_t *region, XrLirDiagnostic *d) {
     bool managed = false, cells = false, array_cells = false, string_references = false;
     for (uint32_t i = 0; i < f->value_count; ++i) {
-        managed |= xr_lir_block_owner_type(m, f->values[i].type) || lir_managed_cell(f->values[i].type);
+        managed |= xr_lir_block_owner_type(m, f->values[i].type) || lir_managed_cell(m, f->values[i].type);
         cells |= f->values[i].type == XR_LIR_STRING_CELL;
-        array_cells |= f->values[i].type == XR_LIR_ARRAY_CELL || f->values[i].type == XR_LIR_ARRAY_REF ||
-            f->values[i].type == XR_LIR_MAP_STRING_I64_CELL || f->values[i].type == XR_LIR_MAP_STRING_I64_REF ||
-            f->values[i].type == XR_LIR_SET_I64_CELL || f->values[i].type == XR_LIR_SET_I64_REF;
+        array_cells |= lir_cfg_cell(m, f->values[i].type) || lir_cfg_reference(f->values[i].type);
         string_references |= f->values[i].type == XR_LIR_STRING_REF;
     }
     if (string_references) {
@@ -2356,7 +2425,7 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
         if (status != XR_LIR_OK) return status;
     }
     if (array_cells) {
-        XrLirStatus status = lir_array_cells(f, function, g, d);
+        XrLirStatus status = lir_array_cells(m, f, function, g, d);
         if (status != XR_LIR_OK) return status;
     }
     for (uint32_t b = 0; b < f->block_count; ++b) {
@@ -2365,7 +2434,7 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
             if (g->rank[term->edges[e].target - 1] <= g->rank[b]) {
                 for (uint32_t a = 0; a < term->edges[e].argument_count; ++a) {
                     XrLirType type = f->values[term->edges[e].arguments[a] - 1].type;
-                    if (lir_managed_cell(type))
+                    if (lir_managed_cell(m, type))
                         return xr_lir_internal_error(d, "loop-carried managed transfer is not supported", function, b + 1, 0, &term->source);
                 }
             }
@@ -2727,8 +2796,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
             !xr_lir_internal_array_intrinsic_valid(m, entry, shape))))
             return lir_status_error(d, XR_LIR_VERIFY_ERROR, "Array intrinsic shape is invalid");
         if (!empty) {
-            XrLirType element = entry->result == XR_LIR_ARRAY ?
-                shape->result_element : shape->parameter_elements[0];
+            XrLirType element = xr_lir_array_intrinsic_element(shape);
             uint32_t family = xr_lir_internal_array_family(element);
             if (family == UINT32_MAX) {
                 if (m->types[element - XR_LIR_TYPE_COUNT].inline_array_operations[shape->operation - 1] != i + 1)
@@ -2763,7 +2831,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
                     return lir_status_error(d, XR_LIR_VERIFY_ERROR, "inline Array operation is missing");
                 const XrLirArrayIntrinsic *shape = &m->array_intrinsics[index - 1];
                 if ((uint32_t)shape->operation != op + 1 ||
-                    (shape->result_element ? shape->result_element : shape->parameter_elements[0]) != XR_LIR_TYPE_COUNT + t)
+                    xr_lir_array_intrinsic_element(shape) != XR_LIR_TYPE_COUNT + t)
                     return lir_status_error(d, XR_LIR_VERIFY_ERROR, "inline Array operation disagrees with its element");
             }
         }

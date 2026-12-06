@@ -210,6 +210,31 @@ static void facade_channel_timeout(Fixture *f) {
     pair_drop(f);
 }
 
+static void facade_positive_wait_budget(Fixture *f) {
+    pair_new(f, 1);
+    XrtChannelI64Select token = {0};
+    XrtChannelI64SelectArm arm = {.kind=XRT_SELECT_I64_RECEIVE, .endpoint=f->pair.receiver};
+    unsigned reads = f->reads, sleeps = f->sleeps;
+
+    expect_try_send(f, 19, XRT_CHANNEL_SENT);
+    XrtChannelI64SelectResult outcome = xrt_native_channel_i64_select_begin(&arm, 1, XRT_SELECT_I64_AFTER, 1, &token, 1);
+    CHECK(outcome.received && outcome.arm == 0 && outcome.value == 19);
+    CHECK(!token.selection && !token.ready && !xrt_sched_timer_pending(f->scheduler));
+    CHECK(f->reads == reads && f->sleeps == sleeps);
+
+    /* Positive delays retain fractional start time, even near a tick. */
+    f->now = (f->now / MS + 1) * MS - 1;
+    uint64_t start = f->now;
+    (void)xrt_native_channel_i64_select_begin(&arm, 1, XRT_SELECT_I64_AFTER, 1, &token, 1);
+    CHECK(token.ready && xrt_sched_timer_pending(f->scheduler));
+    f->now += MS - 1;
+    CHECK(!xrt_sched_timer_run(f->scheduler) && xrt_sched_timer_pending(f->scheduler));
+    wait_ready(f, token.ready);
+    outcome = xrt_native_channel_i64_select_resume(&token, 1);
+    CHECK(!outcome.received && outcome.arm == 1 && !token.ready && !xrt_sched_timer_pending(f->scheduler));
+    CHECK(f->now - start == MS + 1);
+    pair_drop(f);
+}
 static void facade_wakeup_retry(Fixture *f) {
     pair_new(f, 1);
     uint64_t start = f->now;
@@ -286,7 +311,8 @@ static void virtual_cases(void *context) {
     Fixture *f = context;
     f->scheduler = xrt_execution_tasks(); f->now = 10 * MS;
     OK(xrt_sched_timer_clock(f->scheduler, (XrtTimerClock){simulated_now, simulated_sleep, f}));
-    test_operations(f); facade_channel_timeout(f); test_select(f); facade_wakeup_retry(f); test_clock_failure(f); test_reuse_and_shutdown(f);
+    test_operations(f); facade_channel_timeout(f); test_select(f); facade_positive_wait_budget(f);
+    facade_wakeup_retry(f); test_clock_failure(f); test_reuse_and_shutdown(f);
 }
 typedef struct TimedFrame {
     Fixture *fixture;

@@ -169,8 +169,9 @@ XR_FUNC XrtManagedStatus xrt_channel_select_watch(XrtChannelSelection *, XrtChan
     XrtChannelSelectWatch **empty);
 XR_FUNC void xrt_channel_select_watch_drop(XrtChannelSelectWatch *);
 
-/* A select's deadline: one timer, armed without the scheduler lock when the
- * select starts and kept across every wait of that select. Its notification
+/* A select's deadline: one timer, armed without the scheduler lock and kept
+ * across every wait of that select. The public facade arms positive delays
+ * only when the initial readiness probe cannot commit an arm. Its notification
  * records the outcome and wakes the watch waiting at that moment. Polling
  * through it refreshes the timer first, and a decided poll stops it. */
 typedef struct XrtChannelDeadline XrtChannelDeadline;

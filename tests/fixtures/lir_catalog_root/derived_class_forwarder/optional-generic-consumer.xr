@@ -1,0 +1,49 @@
+import {Reading, Tiny, read, readDefault, observedDefaults} from "./generic-forward"
+
+fn policy() -> JSON.UnknownFields {
+    print("policy")
+    return JSON.UnknownFields.Ignore
+}
+
+fn nullText() -> string {
+    print("text")
+    return " \r\n\tnull "
+}
+
+fn verify() {
+    const empty = try! read<Reading?>(policy: policy(), text: nullText())
+    print(empty == null)
+    print(observedDefaults())
+
+    const reading: Reading? = try! read("{\"amount\":1e100,\"extra\":true}", JSON.UnknownFields.Ignore)
+    print((reading?.amount ?? 0.0) == 1e100)
+    print(reading?.note ?? "none")
+    const explicit = try! readDefault<Reading?>("{\"amount\":3,\"note\":null}")
+    print(explicit != null && explicit?.note == null)
+    print(observedDefaults())
+
+    const tiny = try! readDefault<Tiny?>("{\"id\":9}")
+    print(tiny?.id ?? 0)
+    print((try! readDefault<Tiny?>("null")) == null)
+
+    try { readDefault<Reading?>("{\"amount\":false}") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { readDefault<Reading?>("null true") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { readDefault<Reading?>("\"null\"") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { readDefault<Reading?>("{\"amount\":1,\"\\u0061mount\":2}") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { readDefault<Reading?>("{\"amount\":1,\"extra\":2}") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { readDefault<Reading?>("{\"note\":null}") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { readDefault<Reading?>("{\"amount\":1e309}") }
+    catch (error: JSON.ParseError) { print(error) }
+
+    print(observedDefaults())
+    print(reading?.note ?? "missing")
+    const plain = try! readDefault<Reading>("{\"amount\":8,\"note\":\"树\"}")
+    print(plain.note ?? "missing")
+}
+verify()

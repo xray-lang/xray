@@ -1,0 +1,39 @@
+// Build the IEEE test values at runtime so strict native compilers can
+// compile this case without a literal divide-by-zero diagnostic.
+fn infinity() -> f64 { return f64.tryParse("1e400")! }
+
+fn rejected(value: JSON.Value) -> bool {
+    try { JSON.stringify(value) }
+    catch (error: JSON.EncodeError) { return error == JSON.EncodeError.NonFiniteNumber }
+    return false
+}
+fn describeIndent() -> i64 { print("indent"); return 2 }
+fn describeValue() -> i64 { print("value"); return 7 }
+fn wrap(value: JSON.Value) -> JSON.Value {
+    const items: Array<JSON.Value> = [value]
+    return JSON.value(items)
+}
+const fields: JSON.Object = {"empty": JSON.value<Array<JSON.Value>>([]), "one": 1e15}
+const array: Array<JSON.Value> = [1, 1.0, -0.0, null, true, "雪\n"]
+const doc: JSON.Object = {"z": JSON.value(array), "a": JSON.value(fields)}
+print(try! JSON.stringify(doc))
+print(try! JSON.stringify(indent: 2, value: doc))
+print(try! JSON.stringify<i64>(indent: describeIndent(), value: describeValue()))
+print(try! JSON.stringify<JSON.Object>({"a": 12}))
+print(try! JSON.stringify<Array<JSON.Value>>([false, 7]))
+print(try! JSON.stringify(null))
+const positiveInfinity = infinity()
+print(rejected(positiveInfinity - positiveInfinity))
+print(rejected(positiveInfinity))
+print(rejected(-positiveInfinity))
+const badItems: Array<JSON.Value> = [7, positiveInfinity]
+print(rejected(JSON.value(badItems)))
+const badObject: JSON.Object = {"ok": true, "nested": JSON.value(badItems)}
+print(rejected(JSON.value(badObject)))
+print(try! JSON.stringify("recovered"))
+var deep: JSON.Value = 7
+for (var i = 0; i < 1024; i++) { deep = wrap(deep) }
+print(len(try! JSON.stringify(deep)))
+print(try! JSON.stringify({"error": "no"}))
+print(try! JSON.stringify([1, 2, 3]))
+print(try! JSON.stringify(JSON.value(null)))

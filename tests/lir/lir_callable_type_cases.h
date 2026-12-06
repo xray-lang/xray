@@ -98,6 +98,95 @@ static void callable_type_owners(void) {
     xr_lir_module_destroy(copy);
 }
 
+static XrLirType callable_fieldless_error(XrLirModule *m, const char *name) {
+    XrLirRecordIdentity identity = {.module="fixture", .module_length=7,
+        .name=name, .name_length=(uint32_t)strlen(name)};
+    const XrLirSumVariant variants[] = {{.name="Missing", .name_length=7}, {.name="Bad", .name_length=3}};
+    XrLirType error = 0;
+    OK(xr_lir_error_sum_type(m, &identity, NULL, 0, variants, 2, &error));
+    return error;
+}
+
+static void throwing_callable_type_identity(void) {
+    XrLirModule *source = NULL, *target = NULL, *copy = NULL;
+    OK(xr_lir_module_create(NULL, &source));
+    OK(xr_lir_module_create(NULL, &target));
+    OK(xr_lir_module_create(NULL, &copy));
+    XrLirType parse_error = callable_fieldless_error(source, "ParseError");
+    XrLirType other_error = callable_fieldless_error(source, "OtherError");
+    XrLirRecordIdentity record = {.module="fixture", .module_length=7, .name="Item", .name_length=4};
+    const XrLirRecordField field = {.name="text", .name_length=4, .type=XR_LIR_STRING};
+    XrLirType item = 0;
+    OK(xr_lir_record_type(source, &record, &field, 1, &item));
+    XrLirCallableParameter text = {.type=XR_LIR_STRING, .mode=XR_PARAM_READ};
+    XrLirCallableType signature = {.parameters=&text, .parameter_count=1, .result=item,
+        .throws=true, .error_type=parse_error};
+    XrLirType reader = 0, again = 0, quiet = 0, other = 0, plain = 0;
+    OK(xr_lir_callable_type(source, &signature, &reader));
+    OK(xr_lir_callable_type(source, &signature, &again));
+    CHECK(reader == again);
+    signature.flags = XR_LIR_CALLABLE_NO_SUSPEND;
+    OK(xr_lir_callable_type(source, &signature, &quiet));
+    CHECK(xr_lir_callable_accepts(source, reader, quiet));
+    CHECK(!xr_lir_callable_accepts(source, quiet, reader));
+    signature.error_type = other_error;
+    OK(xr_lir_callable_type(source, &signature, &other));
+    CHECK(other != quiet && !xr_lir_callable_accepts(source, quiet, other));
+    signature.throws = false;
+    signature.error_type = 0;
+    OK(xr_lir_callable_type(source, &signature, &plain));
+    CHECK(!xr_lir_callable_accepts(source, reader, plain) && !xr_lir_callable_accepts(source, plain, reader));
+
+    /* Put a different, same-shaped Error at the source's ordinal in the receiver. */
+    XrLirType unrelated = callable_fieldless_error(target, "UnrelatedError");
+    CHECK(unrelated == parse_error);
+    XrLirType imported = 0;
+    OK(xr_lir_import_type(target, source, quiet, &imported));
+    XrLirFunction f = test_function(source, "entry", NULL, 0, XR_LIR_UNIT);
+    XrLirBlock body = test_block(source, f, NULL, 0);
+    OK(xr_lir_set_entry(source, f, body));
+    test_return(source, body, (XrLirValue){0});
+    OK(xr_lir_module_finish(source, NULL));
+    OK(xr_lir_copy_types(copy, source));
+    xr_lir_module_destroy(source);
+
+    OK(xr_lir_callable_type_view(copy, reader, &signature));
+    CHECK(signature.throws && signature.result == item && signature.error_type == parse_error);
+    OK(xr_lir_callable_type_view(target, imported, &signature));
+    CHECK(signature.throws && signature.error_type != unrelated && signature.parameters[0].type == XR_LIR_STRING);
+    XrLirRecordIdentity identity = {0};
+    CHECK(xr_lir_error_sum_identity(target, signature.error_type, &identity));
+    CHECK(identity.name_length == 10 && !memcmp(identity.name, "ParseError", 10));
+    CHECK(xr_lir_record_identity(target, signature.result, &identity) == XR_LIR_OK);
+    CHECK(identity.name_length == 4 && !memcmp(identity.name, "Item", 4));
+    CHECK(xr_lir_internal_type_valid(target, imported, false));
+    xr_lir_module_destroy(copy);
+    xr_lir_module_destroy(target);
+}
+
+static void throwing_callable_type_rejections(void) {
+    for (unsigned attempt = 0; attempt < 5; ++attempt) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirType error = callable_fieldless_error(m, "ParseError");
+        XrLirCallableType signature = {.result=XR_LIR_I64, .throws=true, .error_type=error};
+        switch (attempt) {
+        case 0: signature.throws = false; break;
+        case 1: signature.error_type = XR_LIR_I64; break;
+        case 2: signature.error_type = try_error_type(m, "PayloadError"); break;
+        case 3: signature.flags = XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_NO_SUSPEND; break;
+        default: {
+            const XrLirType members[] = {error, callable_fieldless_error(m, "OtherError")};
+            OK(xr_lir_error_union_type(m, members, 2, &signature.error_type));
+            break;
+        }
+        }
+        XrLirType output = 0;
+        CHECK(xr_lir_callable_type(m, &signature, &output) == XR_LIR_INVALID_ARGUMENT && !output);
+        xr_lir_module_destroy(m);
+    }
+}
+
 static void callable_type_rejections(void) {
     for (unsigned attempt = 0; attempt < 9; ++attempt) {
         XrLirModule *m = NULL;

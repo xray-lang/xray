@@ -1,0 +1,35 @@
+fn decodeAs<T: JSON.Decodable>(input: JSON.Value) -> T? {
+    return JSON.decode<T>(input)
+}
+
+fn inferred<T: JSON.Decodable>(input: JSON.Value) -> T? {
+    return JSON.decode(input)
+}
+
+fn policy() -> JSON.UnknownFields {
+    print("policy")
+    return JSON.UnknownFields.Reject
+}
+
+fn decodeNamed<T: JSON.Decodable>(input: JSON.Value) -> T? {
+    return JSON.decode<T>(unknown: policy(), value: input)
+}
+
+fn packet(text: string) {
+    const raw: JSON.Value = text
+    const retained = decodeAs<string>(raw)
+    print(decodeAs<i64>(JSON.value(42))!)
+    print(decodeAs<bool>(JSON.value(true))!)
+    print(decodeAs<f64>(JSON.value(3.5))!)
+    print(decodeAs<i64>(JSON.value(3.5)) == null)
+    print(decodeAs<bool>(raw) == null)
+    print(decodeAs<string>(JSON.value(false)) == null)
+    const absent: JSON.Value = null
+    print(decodeAs<i64>(absent) == null)
+    const inferredNumber: i64? = inferred(JSON.value(9007199254740993))
+    print(inferredNumber!)
+    print(decodeNamed<string>(raw)!)
+    print(retained!)
+}
+
+packet("界🦀")

@@ -1,0 +1,56 @@
+import {Parcel, constructions, decode} from "./generic-forward"
+
+fn parcel(name: string, parts: string = "[4,8]", labels: string = "[\"海\",\"风\"]",
+    flags: string = "[true,false]", samples: string = "[1.0,2.5]", weight: string = "1.5",
+    extra: string = "") -> string {
+    return "{\"name\":\"" + name + "\",\"parts\":" + parts + ",\"labels\":" + labels +
+        ",\"flags\":" + flags + ",\"samples\":" + samples +
+        ",\"ready\":true,\"weight\":" + weight + ",\"sequence\":2" + extra + "}"
+}
+
+fn readRows(text: string, policy: JSON.UnknownFields) -> Array<Parcel>? {
+    return decode<Array<Parcel>>(try! JSON.parseValue(text), policy)
+}
+
+fn rejectLate(first: string, bad: string) {
+    const before = constructions()
+    print(readRows("[" + first + "," + bad + "]", JSON.UnknownFields.Ignore) == null)
+    assertEqual(constructions(), before)
+}
+
+fn verify() {
+    const first = parcel("箱")
+    const current = readRows("[" + first + "]", JSON.UnknownFields.Reject)
+    print(current![0].name)
+    print(current![0].parts[1])
+    var edited = current![0].parts
+    edited[0] = 99
+    assertEqual(edited[0], 99)
+    assertEqual(current![0].parts[0], 4)
+
+    const keptLabel = current![0].labels[0]
+    var labels = current![0].labels
+    labels[0] = "changed"
+    assertEqual(labels[0], "changed")
+    assertEqual(current![0].labels[0], "海")
+    print(keptLabel)
+    print(current![0].labels[1])
+    print(current![0].flags[1])
+    print(current![0].samples[1])
+    print(current![0].ready)
+    print(current![0].weight)
+    print(current![0].sequence)
+
+    rejectLate(first, parcel("bad-weight", weight: "1"))
+    rejectLate(first, parcel("bad-part", parts: "[4,8.0]"))
+    rejectLate(first, parcel("bad-label", labels: "[\"kept\",false]"))
+    rejectLate(first, parcel("bad-flag", flags: "[true,0]"))
+    rejectLate(first, parcel("bad-sample", samples: "[1.0,2]"))
+    const extra = "[" + parcel("bag", extra: ",\"extra\":true") + "]"
+    print(readRows(extra, JSON.UnknownFields.Reject) == null)
+    print(constructions())
+    print(len(readRows("[]", JSON.UnknownFields.Reject)!))
+    print(readRows(extra, JSON.UnknownFields.Ignore)![0].name)
+    print(constructions())
+}
+verify()

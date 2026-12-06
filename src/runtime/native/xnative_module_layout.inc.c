@@ -85,11 +85,13 @@ static XrtManagedStatus module_layout_types(XrtModuleLayout *layout, const XrtVa
         if (status != XRT_MANAGED_OK) return status;
         type->depth = 1;
         type->supported = type->spec.kind <= XRT_VALUE_NULLABLE || type->spec.kind == XRT_VALUE_FUNCTION ||
+            type->spec.kind == XRT_VALUE_MAP_STRING_STRING || type->spec.kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
             type->spec.kind == XRT_VALUE_SET_I64 || xrt_value_kind_is_array(type->spec.kind) ||
             xrt_value_kind_is_atomic(type->spec.kind) || xrt_value_kind_is_channel_endpoint(type->spec.kind) || type->spec.kind == XRT_VALUE_CLASS ||
             type->spec.kind == XRT_VALUE_SUM || type->spec.kind == XRT_VALUE_PANIC_INFO || type->spec.kind == XRT_VALUE_ERASED_ERROR;
         const XrtValueImageType *raw = &image->types[i];
-        if (xrt_value_kind_has_fields(type->spec.kind) || type->spec.kind == XRT_VALUE_SUM) {
+        if (xrt_value_kind_has_fields(type->spec.kind) ||
+            (type->spec.kind == XRT_VALUE_SUM && !type->spec.json_scalar)) {
             for (uint32_t f = 0; f < raw->field_count; ++f)
                 module_type_child(type, &layout->types[image->slots[raw->first_field + f].type - 1]);
         } else if (type->spec.kind == XRT_VALUE_NULLABLE)
@@ -104,7 +106,10 @@ static XrtManagedStatus module_layout_slots(XrtModuleLayout *layout) {
         if (!slot->type || slot->type > layout->view.type_count || slot->module >= layout->view.module_count ||
             (slot->flags & ~XRT_MODULE_SLOT_MUTABLE)) return XRT_MANAGED_ARGUMENT;
         const ModuleType *type = &layout->types[slot->type - 1];
-        if (!type->supported || slot->size != type->spec.size || slot->alignment != type->spec.alignment ||
+        /* The direct slot ABI admits only its supported binding families. */
+        if (!type->supported || type->spec.kind == XRT_VALUE_MAP_STRING_STRING ||
+            type->spec.kind == XRT_VALUE_ARRAY_BOOL ||
+            slot->size != type->spec.size || slot->alignment != type->spec.alignment ||
             slot->alignment > layout->view.payload_alignment || !module_align(&end, slot->alignment) ||
             slot->offset != end || slot->offset > layout->view.payload_size ||
             slot->size > layout->view.payload_size - slot->offset) return XRT_MANAGED_ARGUMENT;
@@ -186,6 +191,14 @@ XR_FUNCDEF XrtManagedStatus xrt_module_layout_plan(const XrtModuleLayout *layout
     if (!layout || !empty || *empty || !type || type > layout->view.type_count) return XRT_MANAGED_ARGUMENT;
     *empty = layout->types[type - 1].plan;
     return XRT_MANAGED_OK;
+}
+XR_FUNCDEF XrtManagedStatus xrt_module_layout_json_map(const XrtModuleLayout *layout,
+    uint32_t type, XrtBoundJsonMap *empty) {
+    return xrt_value_image_json_map(layout ? layout->plans : NULL, type, empty);
+}
+XR_FUNCDEF XrtManagedStatus xrt_module_layout_record_map(const XrtModuleLayout *layout,
+    uint32_t type, XrtBoundRecordMap *empty) {
+    return xrt_value_image_record_map(layout ? layout->plans : NULL, type, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_module_layout_inline_array(const XrtModuleLayout *layout,
     uint32_t type, XrtBoundInlineArray *empty) {

@@ -203,8 +203,18 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
                 type->field_count>activation->image->slot_count-type->first_field)
                 return XRT_MANAGED_ARGUMENT;
             XrtValueImageSlot slot=activation->image->slots[type->first_field+access.index];
-            if (slot.type>activation->image->type_count) return XRT_MANAGED_ARGUMENT;
-            size_t field_size=activation->image->types[slot.type-1].size;
+            if (!slot.type || slot.type>activation->image->type_count) return XRT_MANAGED_ARGUMENT;
+            const XrtValueImageType *field=&activation->image->types[slot.type-1];
+            if (xrt_value_image_json_scalar(type)) {
+                if (input.address[type->sum_tag] != access.index + XR_XIR_JSON_BOOL_ARM)
+                    return XRT_MANAGED_ARGUMENT;
+            } else if (xrt_value_image_scalar_union(activation->image, home->type - 1) ||
+                xrt_value_image_collection_union(activation->image, home->type - 1) ||
+                xrt_value_image_record_union(activation->image, home->type - 1)) {
+                if (input.address[type->sum_tag] != access.index)
+                    return XRT_MANAGED_ARGUMENT;
+            }
+            size_t field_size=field->size;
             if (slot.offset>type->size || field_size>type->size-slot.offset)
                 return XRT_MANAGED_ARGUMENT;
             const XrLirValueHome *result=rbc_value_home(activation->code,access.result);

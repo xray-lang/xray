@@ -42,6 +42,8 @@ typedef struct XrHirConversionInput {
     XrHirConversionOrigin origin;
     XrXirType actual,expected;
     bool has_expected,infer_result,inferred,argument_bound;
+    /* Only an authenticated prelude JSON.value call may select a container. */
+    bool explicit_json_value;
 } XrHirConversionInput;
 /* Interning uses the caller's existing pool and allocation owner. The callback
  * may grow its node table; no pointer into that table survives the call. */

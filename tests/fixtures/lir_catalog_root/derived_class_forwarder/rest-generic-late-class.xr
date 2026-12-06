@@ -1,0 +1,5 @@
+import {Report, Parcel, relay, relayDefault} from "./generic-forward"
+fn verify() {
+    relayDefault<Parcel>("{\"id\":4,\"details\":{\"code\":7},\"late\":1e400}")
+}
+verify()

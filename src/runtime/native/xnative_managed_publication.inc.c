@@ -65,21 +65,26 @@ static XrtManagedStatus publication_enqueue(XrtManagedPublication *publication, 
     return publication_insert(publication, owner);
 }
 
+static XrtManagedStatus publication_enqueue_slot(void *context, XrtManagedHeader **slot) {
+    XrtManagedHeader *owner = NULL;
+    memcpy(&owner, slot, sizeof(owner));
+    return publication_enqueue(context, owner);
+}
+
 static XrtManagedStatus publication_expand(XrtManagedPublication *publication, XrtManagedHeader *owner) {
     const XrtRuntimeTypePlan *plan = owner->ops->plan;
     if (plan->synchronized) return XRT_MANAGED_OK;
     /* An unclassified destructor may own additional, undisclosed edges. */
-    if (plan->spec.drop_payload) return XRT_MANAGED_ARGUMENT;
+    if (plan->spec.drop_payload && !plan->payload_owners) return XRT_MANAGED_ARGUMENT;
     size_t bytes, children;
     if (!allocation_extent(plan, owner, &bytes) || !allocation_owned_children(owner, bytes, &children))
         return XRT_MANAGED_ARGUMENT;
     for (size_t index = 0; index < children; ++index) {
-        XrtManagedHeader *child;
-        memcpy(&child, child_field(owner, index), sizeof(child));
-        XrtManagedStatus status = publication_enqueue(publication, child);
+        XrtManagedStatus status = publication_enqueue(publication, child_read(owner, index));
         if (status != XRT_MANAGED_OK) return status;
     }
-    return XRT_MANAGED_OK;
+    return plan->payload_owners ? plan->payload_owners(owner, plan->spec.code.context,
+        publication_enqueue_slot, publication) : XRT_MANAGED_OK;
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_managed_publication_add(XrtManagedPublication *publication, XrtManagedHeader *owner) {

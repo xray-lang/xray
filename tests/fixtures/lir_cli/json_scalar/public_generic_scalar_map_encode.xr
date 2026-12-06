@@ -1,0 +1,108 @@
+import {box, forward, write} from "./public_generic_encode_provider"
+
+struct Catalog {
+    counts: Map<string, i64>
+    words: Map<string, string>
+}
+
+fn label(start: string) -> string { return start + "海" }
+
+struct Update { before: JSON.Value; after: Map<string, i64> }
+
+fn update() -> Update {
+    var counts: Map<string, i64> = {"z": 1, "雪": 9007199254740993, "a": -2}
+    const before = box(counts)
+    counts.set("z", 4)
+    counts.set("新", 8)
+    return Update{before: before, after: counts}
+}
+
+fn run() {
+    const changed = update()
+    const counts = changed.after
+    print(try! write(changed.before))
+    print(try! forward(counts))
+    print(counts.keys()[0])
+    print(counts["z"])
+
+    const words: Map<string, string> = {"雪": label("山"), "empty": "", "q\"": "a\nb"}
+    print(try! forward(words))
+    const object = JSON.asObject(box<Map<string, string>>(words))!
+    print(object.keys()[0])
+    print(words.get("雪")!)
+
+    const countPair = (counts, 71)
+    const wordsPair = (words, 73)
+    const countText = try! JSON.stringify(countPair)
+    const wordsText = try! JSON.stringify(wordsPair)
+    assertEqual(try! forward(countPair), countText)
+    assertEqual(try! write(box(wordsPair)), wordsText)
+    print(countText)
+    print(wordsText)
+
+    const packet = Catalog{counts: counts, words: words}
+    print(try! write(packet))
+    const present: Map<string, string>? = words
+    const absent: Map<string, string>? = null
+    print(try! write(present))
+    print(try! write(absent))
+    const empty: Map<string, i64> = {}
+    print(try! write(empty))
+
+    var flags: Map<string, bool> = {"z": false, "雪": true}
+    print(try! JSON.stringify(flags))
+    print(try! forward(flags))
+    const encoded = JSON.asObject(box(flags))!
+    print(encoded.keys()[0])
+    print(JSON.decode<bool>(encoded["z"])!)
+
+    const pair = (flags, 517)
+    flags.set("z", true)
+    print(try! JSON.stringify(pair))
+    print(try! forward(pair))
+    print(try! write(box(pair)))
+    print(pair.0["z"])
+    print(flags["z"])
+}
+
+fn encodeNumbers() {
+    const numbers: Map<string, f64> = {"零": -0.0, "rank": 1.0, "mean": 1.25}
+    const encoded = try! JSON.stringify(numbers)
+    print(encoded)
+    assertEqual(try! forward(numbers), encoded)
+    const object = JSON.asObject(box(numbers))!
+    assertEqual(try! JSON.stringify(object), encoded)
+    assert(JSON.isFloat(object["rank"]))
+    assertEqual(numbers.keys()[0], "零")
+    const infinity = f64.tryParse("1e400")!
+    expectNonFinite(infinity)
+    expectNonFinite(-infinity)
+    expectNonFinite(infinity - infinity)
+    print(try! write(Map<string, f64>()))
+
+    var rates: Map<string, f64> = {"zero": -0.0, "other": 3.5}
+    const packet = (rates, 81)
+    rates.set("zero", 9.0)
+    const tupleJSON = try! JSON.stringify(packet)
+    print(tupleJSON)
+    assertEqual(try! forward(packet), tupleJSON)
+    assertEqual(try! write(box(packet)), tupleJSON)
+    assert(packet.0["zero"] == 0.0 && 1.0 / packet.0["zero"] < 0.0)
+    assertEqual(rates["zero"], 9.0)
+}
+
+fn expectNonFinite(value: f64) {
+    const invalid: Map<string, f64> = {"first": 2.5, "bad": value}
+    var caught = false
+    try {
+        forward(invalid)
+    } catch (error: JSON.EncodeError) {
+        assertEqual(error, JSON.EncodeError.NonFiniteNumber)
+        caught = true
+    }
+    assert(caught)
+    assertEqual(invalid["first"], 2.5)
+}
+
+run()
+encodeNumbers()

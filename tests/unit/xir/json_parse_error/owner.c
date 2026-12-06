@@ -56,6 +56,32 @@ static void check_encode_identity(const XrXirSourceRequest *request) {
         XR_XIR_BAD_TYPE, "name does not resolve to an admitted nominal type");
 }
 
+static const char with_rest_use[] =
+    "fn value(parts: JSON.WithRest<i64>) -> i64 { return parts.value }\n"
+    "fn remaining<T>(parts: JSON.WithRest<T>) -> JSON.Object { return parts.rest }\n"
+    "fn across(parts: JSON.WithRest<string>) -> JSON.Object { return remaining(parts) }\n";
+
+static void check_with_rest_identity(const XrXirSourceRequest *request) {
+    check_borrowed(request, with_rest_use, NULL, XR_XIR_OK);
+    check_borrowed(request,
+        "const remaining: JSON.Object = {\"extra\": 7}\n"
+        "const constructed = JSON.WithRest<i64>{value: 4, rest: remaining}\n"
+        "const known: i64 = constructed.value\n", NULL, XR_XIR_OK);
+    check_borrowed_reason(request,
+        "class JSON {}\nconst wrong = JSON.WithRest<i64>{value: 4, rest: {}}\n",
+        NULL, XR_XIR_BAD_TYPE, "struct literal requires an admitted nominal declaration");
+    check_borrowed_reason(request, "fn wrong(parts: JSON.WithRest<i64, string>) {}\n", NULL,
+        XR_XIR_BAD_TYPE, "nominal type requires its exact explicit arguments");
+    check_borrowed_reason(request, "fn wrong(parts: JSON.WithRest) {}\n", NULL,
+        XR_XIR_BAD_TYPE, "nominal type requires explicit arguments");
+    check_borrowed_reason(request,
+        "struct WithRest<T> { value: T }\n"
+        "fn wrong(parts: JSON.WithRest<i64>) -> WithRest<i64> { return parts }\n",
+        NULL, XR_XIR_BAD_TYPE, NULL);
+    check_borrowed_reason(request, "class JSON {}\nfn wrong(parts: JSON.WithRest<i64>) {}\n",
+        NULL, XR_XIR_BAD_TYPE, "name does not resolve to an admitted nominal type");
+}
+
 static void check_generation(XrXirSourceGenerations *history, const char *source, XrXirStatus expected) {
     XrXirSourceText text = {NULL, source, strlen(source)};
     XrXirSourceDiagnostic diagnostic = {0};
@@ -141,6 +167,7 @@ int main(void) {
     const char use[] = "fn error() -> JSON.ParseError { return JSON.ParseError.TypeMismatch }\n";
     const char policy[] = "fn ignore() -> JSON.UnknownFields { return JSON.UnknownFields.Ignore }\n";
     check_encode_identity(&consumer);
+    check_with_rest_identity(&consumer);
     check_borrowed(&consumer, use, NULL, XR_XIR_OK);
     check_borrowed(&consumer, policy, NULL, XR_XIR_OK);
     const char validator[] = "fn accepts(text: string) -> bool { return JSON.isValid(text) }\n";
@@ -148,6 +175,7 @@ int main(void) {
     consumer.stdlib_path = XR_JSON_STDLIB_ROOT;
     consumer.libraries = catalog;
     check_encode_identity(&consumer);
+    check_with_rest_identity(&consumer);
     check_borrowed(&consumer, use, NULL, XR_XIR_OK);
     check_borrowed(&consumer, policy, NULL, XR_XIR_OK);
     check_borrowed(&consumer, validator, NULL, XR_XIR_OK);
@@ -160,16 +188,23 @@ int main(void) {
     check_borrowed(&provider,
         "export enum ParseError { InvalidSyntax, TypeMismatch, OutOfRange, MissingField, UnknownField, DuplicateField }\n"
         "export enum UnknownFields { Ignore, Reject }\n"
-        "export enum EncodeError { NonFiniteNumber }\n", "json/types.xr", XR_XIR_BAD_STRUCTURE);
+        "export enum EncodeError { NonFiniteNumber }\n"
+        "export struct WithRest<T> { value: T\n rest: JSON.Object }\n", "json/types.xr", XR_XIR_BAD_STRUCTURE);
     check_borrowed(&provider,
         "export enum ParseError { InvalidSyntax, TypeMismatch, OutOfRange, MissingField, UnknownField, DuplicateField }\n"
         "export enum UnknownFields { Reject, Ignore }\n"
-        "export enum EncodeError { OutOfRange }\n", "json/types.xr", XR_XIR_BAD_STRUCTURE);
+        "export enum EncodeError { OutOfRange }\n"
+        "export struct WithRest<T> { value: T\n rest: JSON.Object }\n", "json/types.xr", XR_XIR_BAD_STRUCTURE);
+    check_borrowed(&provider,
+        "export enum ParseError { InvalidSyntax, TypeMismatch, OutOfRange, MissingField, UnknownField, DuplicateField }\n"
+        "export enum UnknownFields { Reject, Ignore }\n"
+        "export enum EncodeError { NonFiniteNumber }\n"
+        "export struct WithRest<T> { value: T\n rest: Map<string, i64> }\n", "json/types.xr", XR_XIR_BAD_STRUCTURE);
 
     XrXirSourceGenerationConfig config = {.context=context, .namespace_id="json-history"};
     XrXirSourceGenerations *history = NULL;
     CHECK(xr_xir_compile_source_generations_new(&config, &history) == XR_XIR_OK);
-    const char *const snippets[] = {use, validator, "fn unrelated() -> i64 { return 42 }\n", policy,
+    const char *const snippets[] = {use, validator, with_rest_use, "fn unrelated() -> i64 { return 42 }\n", policy,
         "fn keep(policy: JSON.UnknownFields) -> JSON.UnknownFields { return policy }\n",
         "fn next() -> JSON.ParseError { return JSON.ParseError.OutOfRange }\n",
         "fn again(text: string) -> bool { return accepts(text) && JSON.isValid(text) }\n",

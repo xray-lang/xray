@@ -1,0 +1,49 @@
+struct Event {
+    name: string
+    payload: JSON.Value
+    stamp: i64
+    revision: i64?
+}
+
+fn manual(text: string) -> Event {
+    const nested = JSON.value<Array<JSON.Value>>([text + "!", null, true])
+    const data: JSON.Object = {"items": nested}
+    return Event{name: "manual " + text, payload: JSON.value(data), stamp: 1, revision: 3}
+}
+
+fn read() -> Event {
+    const root = try! JSON.parseValue("{\"event\":{\"name\":\"retained\",\"payload\":{\"nested\":[\"雪\",null,{}]},\"stamp\":2}}")
+    return try! JSON.require<Event>(root, ["event"])
+}
+
+fn failWithOwnedMembers(text: string) {
+    const payload = JSON.value<Array<JSON.Value>>([text + " body", JSON.value<JSON.Object>({"nested": text + "!"})])
+    const invalid: JSON.Object = {"name": text + " name", "payload": payload, "stamp": false}
+    assert(JSON.decodeObject<Event>(invalid) == null)
+}
+
+fn verify() {
+    const standalone = manual("owned")
+    print(standalone.name)
+    print(standalone.payload)
+    print(standalone.revision!)
+
+    const selected = read()
+    print(selected.name)
+    print(selected.payload)
+    assert(selected.revision == null)
+
+    const nullable = try! JSON.parseValue("{\"name\":\"nullable\",\"payload\":null,\"stamp\":3}")
+    const decoded = JSON.decode<Event>(nullable)!
+    print(decoded.name)
+    print(JSON.isNull(decoded.payload))
+    const missing = try! JSON.parseObject("{\"event\":{\"name\":\"missing\",\"stamp\":4}}")
+    assert(JSON.get<Event>(missing, ["event"]) == null)
+
+    for (var i = 0; i < 12; i++) {
+        failWithOwnedMembers("雪")
+    }
+    print("rejected")
+}
+
+verify()

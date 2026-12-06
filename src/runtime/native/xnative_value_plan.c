@@ -19,6 +19,7 @@
 #include "shared/xnative_declaration.h"
 #include "xnative_managed_root.h"
 #include "xnative_backing_types.h"
+#include "xnative_map_backing.h"
 #include "xnative_array_backing.h"
 #include "xnative_class_array.h"
 #include "xray_native_array_slice.h"
@@ -32,6 +33,7 @@ struct XrtValuePlan {
     _Atomic(int32_t) references;
     bool checked_leaf_owners;
     bool class_payload_only;
+    bool collection_union;
     /* Nesting of dynamic sums and nullable gates, including this plan. */
     uint32_t owner_depth;
     XrtBillingOwner *billing;
@@ -88,9 +90,11 @@ static XrtManagedStatus plan_extent(const XrtValuePlanSpec *spec, size_t *bytes,
     return XRT_MANAGED_OK;
 }
 static bool pointer_kind(XrtValueKind kind) {
-    return xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_PANIC_INFO || kind == XRT_VALUE_ERASED_ERROR ||
+    return kind == XRT_VALUE_JSON_CONTAINER || xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_PANIC_INFO || kind == XRT_VALUE_ERASED_ERROR ||
         kind == XRT_VALUE_ITERATOR_I64 || kind == XRT_VALUE_STRING || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
-        kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_CELL || kind == XRT_VALUE_SET_I64 || kind == XRT_VALUE_CLASS;
+        kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
+        kind == XRT_VALUE_MAP_STRING_RECORD || kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
+        kind == XRT_VALUE_CELL || kind == XRT_VALUE_SET_I64 || kind == XRT_VALUE_CLASS;
 }
 static bool scalar_layout(XrtValueKind kind, size_t *size, size_t *alignment) {
     switch (kind) {
@@ -109,6 +113,7 @@ static XrtBackingArrayKind array_backing_kind(XrtValueKind kind) {
     case XRT_VALUE_ARRAY_STRING: return XRT_BACKING_ARRAY_STRING;
     case XRT_VALUE_ARRAY_U8: return XRT_BACKING_ARRAY_U8;
     case XRT_VALUE_ARRAY_F64: return XRT_BACKING_ARRAY_F64;
+    case XRT_VALUE_ARRAY_BOOL: return XRT_BACKING_ARRAY_BOOL;
     default: return XRT_BACKING_ARRAY_COUNT;
     }
 }
@@ -121,32 +126,96 @@ static bool nullable_array_kind(XrtValueKind kind) {
     return kind == XRT_VALUE_ARRAY_INLINE || array_backing_kind(kind) != XRT_BACKING_ARRAY_COUNT;
 }
 
-static bool managed_nullable(const XrtValuePlan *plan) {
+static bool nullable_map_kind(XrtValueKind kind) {
+    return kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
+        kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
+        kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_MAP_STRING_RECORD;
+}
+
+static const XrtValuePlan *nullable_leaf(const XrtValuePlan *plan) {
     while (plan->view.kind == XRT_VALUE_NULLABLE) plan = plan->view.nullable.element;
+    return plan;
+}
+
+static bool readonly_class_map_kind(XrtValueKind kind) {
+    return kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64;
+}
+
+static bool optional_readonly_class_map(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_NULLABLE &&
+        readonly_class_map_kind(spec->nullable.element->view.kind);
+}
+
+static bool managed_nullable(const XrtValuePlan *plan, bool named) {
+    plan = nullable_leaf(plan);
     XrtValueKind kind = plan->view.kind;
     return kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
-        nullable_array_kind(kind);
+        nullable_array_kind(kind) || (named && (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
+            kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_MAP_STRING_BOOL ||
+            kind == XRT_VALUE_MAP_STRING_F64 || plan->view.json_scalar));
 }
+static bool record_nested_array(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element &&
+        xrt_value_plan_nested_array_element(&spec->element->view);
+}
+
+static bool record_checked_array(const XrtValuePlanSpec *spec) {
+    if (spec->kind == XRT_VALUE_ARRAY_BOOL || spec->kind == XRT_VALUE_ARRAY_F64 ||
+        spec->kind == XRT_VALUE_ARRAY_STRING) return true;
+    return record_nested_array(spec) || (spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element &&
+        spec->element->view.json_scalar && spec->element->view.sum.variant_count == XR_XIR_JSON_ARM_COUNT);
+}
+
+static bool record_map_kind(XrtValueKind kind) {
+    return kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
+        readonly_class_map_kind(kind) || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
+        kind == XRT_VALUE_MAP_STRING_RECORD;
+}
+
+static bool optional_record_map_field(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_NULLABLE &&
+        spec->nullable.element->view.kind == XRT_VALUE_MAP_STRING_RECORD;
+}
+
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
-    if (xrt_value_kind_is_atomic(spec->kind) || xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
+    if (spec->kind == XRT_VALUE_MAP_STRING_BOOL || spec->kind == XRT_VALUE_MAP_STRING_F64 ||
+        spec->kind == XRT_VALUE_MAP_STRING_I64 ||
+        (spec->kind == XRT_VALUE_ARRAY_INLINE && xrt_value_kind_is_matrix_row(spec->element->view.kind)) ||
+        xrt_value_kind_is_atomic(spec->kind) ||
+        xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
     if (spec->kind == XRT_VALUE_NULLABLE) {
         const XrtValuePlan *element = spec->nullable.element;
-        return element->checked_leaf_owners || nullable_array_kind(element->view.kind);
+        return element->checked_leaf_owners || nullable_array_kind(element->view.kind) ||
+            nullable_map_kind(element->view.kind);
     }
     if (xrt_value_kind_has_fields(spec->kind)) {
         for (size_t i = 0; i < spec->field_count; ++i)
-            if (spec->fields[i].type->checked_leaf_owners) return true;
+            if (spec->fields[i].type->checked_leaf_owners ||
+                record_map_kind(spec->fields[i].type->view.kind) ||
+                record_checked_array(&spec->fields[i].type->view)) return true;
     }
     return false;
 }
 static bool optional_i64(const XrtValuePlanSpec *spec) {
     return spec->kind == XRT_VALUE_NULLABLE && spec->nullable.element->view.kind == XRT_VALUE_I64;
 }
+
+static bool scalar_optional(const XrtValuePlan *plan) {
+    do {
+        plan = plan->view.nullable.element;
+    } while (plan->view.kind == XRT_VALUE_NULLABLE);
+    return plan->view.kind == XRT_VALUE_I64 || plan->view.kind == XRT_VALUE_BOOL ||
+        plan->view.kind == XRT_VALUE_F64;
+}
+
 static bool class_only_field(const XrtValuePlanSpec *spec) {
-    return optional_i64(spec) || xrt_value_spec_payloadless_sum(spec);
+    return optional_i64(spec) || xrt_value_spec_payloadless_sum(spec) || spec->json_scalar;
 }
 static bool writable_class_scalar(const XrtValuePlanSpec *spec) {
     return xrt_class_scalar_field_supported(spec->kind) || class_only_field(spec);
+}
+static bool writable_class_map(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR;
 }
 static bool writable_class_string(const XrtValuePlanSpec *spec) {
     return spec->kind == XRT_VALUE_STRING || (spec->kind == XRT_VALUE_NULLABLE &&
@@ -156,21 +225,32 @@ static bool class_string_value_valid(const XrtManagedHeader *owner, uint8_t pres
     return present == 1 ? xrt_backing_string_matches(owner) : !present && !owner;
 }
 static bool plan_has_class_only_fields(const XrtValuePlanSpec *spec) {
-    if (spec->kind != XRT_VALUE_RECORD) return false;
-    for (size_t i = 0; i < spec->field_count; ++i)
-        if (class_only_field(&spec->fields[i].type->view)) return true;
+    if (spec->kind != XRT_VALUE_RECORD || spec->record_scalar_optionals || spec->record_json_fields) return false;
+    for (size_t i = 0; i < spec->field_count; ++i) {
+        const XrtValueSlotSpec *field = &spec->fields[i];
+        if (class_only_field(&field->type->view) ||
+            ((field->flags & XRT_VALUE_FIELD_MUTABLE) && writable_class_map(&field->type->view))) return true;
+    }
     return false;
 }
-static bool record_field(const XrtValuePlan *plan, bool named) {
-    if (plan->class_payload_only || plan->view.dynamic_owners) return false;
+static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optionals) {
+    if (plan->class_payload_only) return false;
     XrtValueKind kind = plan->view.kind;
-    return kind == XRT_VALUE_I64 || kind == XRT_VALUE_BOOL || kind == XRT_VALUE_F64 ||
-        (!named && (kind == XRT_VALUE_U8 || xrt_value_spec_payloadless_sum(&plan->view))) ||
+    return kind == XRT_VALUE_I64 || kind == XRT_VALUE_BOOL || kind == XRT_VALUE_F64 || kind == XRT_VALUE_RUNE ||
+        plan->view.json_scalar || (!named && (kind == XRT_VALUE_U8 || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
+            kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
+            readonly_class_map_kind(kind) || kind == XRT_VALUE_MAP_STRING_RECORD ||
+            optional_readonly_class_map(&plan->view) ||
+            kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING ||
+            record_nested_array(&plan->view) ||
+            xrt_value_spec_payloadless_sum(&plan->view))) ||
         kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||
         (named && (kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_STRING || kind == XRT_VALUE_FIXED_INT ||
-            class_only_field(&plan->view))) ||
-        (kind == XRT_VALUE_NULLABLE && (managed_nullable(plan) || optional_i64(&plan->view)));
+            record_map_kind(kind) || record_checked_array(&plan->view) || class_only_field(&plan->view))) ||
+        (kind == XRT_VALUE_NULLABLE && ((named && optional_record_map_field(&plan->view)) ||
+            managed_nullable(plan, named) ||
+            (scalar_optionals ? scalar_optional(plan) : optional_i64(&plan->view))));
 }
 /* The task timeout carrier pairs its owner-free error union with a flag.
  * Both arms contain fieldless enums and can be copied as ordinary bytes. */
@@ -191,25 +271,42 @@ static bool capture_type(const XrtValuePlan *plan) {
         kind == XRT_VALUE_U64 || kind == XRT_VALUE_F64 || kind == XRT_VALUE_FUNCTION ||
         kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_CELL;
 }
+static bool zero_bytes_are_null(void);
+static uint32_t field_owner_depth(const XrtValuePlanSpec *spec);
+
 static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *slots, size_t count, bool record) {
+    const bool extended_record_fields = spec->record_scalar_optionals || spec->record_json_fields;
+    if (extended_record_fields && !count) return false;
     /* Portable C has no empty structure. Its one private padding byte carries
      * no language field and is shared with bytecode's physical home. A declared
      * align(N) pads that home and raises the record's alignment. */
     if (record && !count)
-        return spec->kind == XRT_VALUE_RECORD && !spec->owned_count && spec->alignment &&
+        return spec->kind == XRT_VALUE_RECORD && !spec->owned_count && !spec->dynamic_owners && spec->alignment &&
             (spec->alignment & (spec->alignment - 1)) == 0 && spec->size == spec->alignment;
     bool named = spec->kind == XRT_VALUE_RECORD;
     bool timeout_union = record && timeout_tuple_union(spec,slots);
+    bool dynamic = false, scalar_optional_field = false, json_field = false;
     size_t end = 0, alignment = 1, owned = 0;
     for (size_t i = 0; i < count; ++i) {
         XrtValueSlotSpec field = slots[i];
-        if (!field.type || (record ? (!record_field(field.type,named) && !(timeout_union && !i)) ||
+        if (!field.type || (record ? (!record_field(field.type,named,spec->record_scalar_optionals) && !(timeout_union && !i)) ||
             named != (field.name_length != 0) :
             !capture_type(field.type))) return false;
         const XrtValuePlanSpec *type = &field.type->view;
+        if (extended_record_fields) {
+            /* A value-record extension authorizes only the exact fields
+             * certified by its own flag. Class-only rows remain separate. */
+            if ((type->json_scalar && !spec->record_json_fields) ||
+                (optional_i64(type) && !spec->record_scalar_optionals) ||
+                xrt_value_spec_payloadless_sum(type) ||
+                (field.flags && writable_class_map(type))) return false;
+            scalar_optional_field |= type->kind == XRT_VALUE_NULLABLE && scalar_optional(field.type);
+            json_field |= type->json_scalar;
+        }
+        dynamic |= type->dynamic_owners;
         if (field.flags && (!named || field.flags != XRT_VALUE_FIELD_MUTABLE ||
             (writable_class_array_kind(type->kind) == XRT_BACKING_ARRAY_COUNT &&
-                !writable_class_scalar(type) && !writable_class_string(type))))
+                !writable_class_scalar(type) && !writable_class_string(type) && !writable_class_map(type))))
             return false;
         if (type->alignment > alignment) alignment = type->alignment;
         if (end > SIZE_MAX - (type->alignment - 1)) return false;
@@ -224,17 +321,35 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
      * offsets stay natural, so only the total extent is padded to that promise. */
     size_t required = named && spec->alignment > alignment ? spec->alignment : alignment;
     if (!required || (required & (required - 1))) return false;
-    return owned == spec->owned_count && required == spec->alignment &&
+    return (!spec->record_scalar_optionals || scalar_optional_field) &&
+        (!spec->record_json_fields || json_field) && dynamic == spec->dynamic_owners &&
+        (!dynamic || (record && zero_bytes_are_null() && field_owner_depth(spec) <= XRT_VALUE_OWNER_DEPTH_LIMIT)) &&
+        owned == spec->owned_count && required == spec->alignment &&
         end <= SIZE_MAX - (required - 1) && spec->size == ((end + required - 1) & ~(required - 1));
 }
-static bool signature_valid(const XrtValueSignatureSpec *signature) {
-    if (!signature->result || signature->result->class_payload_only || signature->result->view.dynamic_owners ||
-        signature->throws ||
+static bool signature_payload_valid(const XrtValuePlan *plan) {
+    if (!plan || plan->class_payload_only || plan->view.kind == XRT_VALUE_JSON_CONTAINER) return false;
+    while (plan->view.kind == XRT_VALUE_NULLABLE)
+        plan = plan->view.nullable.element;
+    return plan->view.kind != XRT_VALUE_MAP_STRING_RECORD &&
+        (!plan->view.dynamic_owners || plan->view.json_scalar || xrt_value_kind_has_fields(plan->view.kind));
+}
+static bool signature_fieldless(const XrtValuePlan *plan) {
+    return plan && plan->view.kind == XRT_VALUE_SUM && !plan->view.field_count &&
+        !plan->view.owned_count && !plan->view.dynamic_owners;
+}
+static bool signature_valid(const XrtValueSignatureSpec *signature, const XrtValuePlan *error) {
+    if (!signature_payload_valid(signature->result) || signature->throws != (error != NULL) ||
+        (error && (!signature_fieldless(error) || signature->result->view.kind != XRT_VALUE_RECORD ||
+            (signature->flags & XRT_VALUE_C_ABI))) ||
         (signature->flags & ~(XRT_VALUE_NO_SUSPEND | XRT_VALUE_C_ABI)) ||
         ((signature->flags & XRT_VALUE_C_ABI) && !(signature->flags & XRT_VALUE_NO_SUSPEND))) return false;
     for (size_t i = 0; i < signature->parameter_count; ++i) {
         XrtValueParameterSpec parameter = signature->parameters[i];
-        if (!parameter.type || parameter.type->class_payload_only || parameter.type->view.dynamic_owners ||
+        if (!signature_payload_valid(parameter.type) ||
+            (error && (parameter.mode != XR_PARAM_READ || parameter.escaping ||
+                (parameter.type->view.kind != XRT_VALUE_STRING && parameter.type->view.kind != XRT_VALUE_BOOL &&
+                 parameter.type->view.kind != XRT_VALUE_I64 && !signature_fieldless(parameter.type)))) ||
             !xr_param_mode_is_valid(parameter.mode) ||
             (parameter.escaping && parameter.type->view.kind != XRT_VALUE_FUNCTION) ||
             ((parameter.mode == XR_PARAM_REF) != (parameter.type->view.kind == XRT_VALUE_CELL))) return false;
@@ -251,7 +366,8 @@ static bool nullable_valid(const XrtValuePlanSpec *spec) {
     size_t scalar_size, scalar_alignment;
     if (!scalar_layout(kind, &scalar_size, &scalar_alignment) && kind != XRT_VALUE_STRING && !xrt_value_kind_has_fields(kind) &&
         kind != XRT_VALUE_CLASS && kind != XRT_VALUE_NULLABLE && kind != XRT_VALUE_FIXED_INT && kind != XRT_VALUE_SUM &&
-        kind != XRT_VALUE_PANIC_INFO && !nullable_array_kind(kind) && !xrt_value_kind_is_channel_endpoint(kind)) return false;
+        kind != XRT_VALUE_PANIC_INFO && !nullable_map_kind(kind) &&
+        !nullable_array_kind(kind) && !xrt_value_kind_is_channel_endpoint(kind)) return false;
     size_t end = spec->nullable.payload_offset + element->view.size;
     if (end > SIZE_MAX - (spec->alignment - 1) ||
         spec->size != ((end + spec->alignment - 1) & ~(spec->alignment - 1)) ||
@@ -296,15 +412,25 @@ XR_FUNC bool xrt_host_stat_row_matches(const XrtValuePlanSpec *spec) {
 }
 
 static bool class_payload_valid(const XrtValuePlanSpec *spec) {
-    if (!spec->element || spec->element->view.kind != XRT_VALUE_RECORD) return false;
+    if (!spec->element || spec->element->view.kind != XRT_VALUE_RECORD ||
+        spec->element->view.record_scalar_optionals || spec->element->view.record_json_fields)
+        return false;
     if (spec->class_storage == XR_NATIVE_DECLARATION_FILE_STAT)
         return !spec->class_parent && xrt_host_stat_row_matches(&spec->element->view);
     if (spec->class_storage)
         return spec->class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE && !spec->class_parent &&
             !spec->element->view.field_count;
     const XrtValuePlanSpec *payload = &spec->element->view;
-    for (size_t i = 0; i < payload->field_count; ++i)
-        if (payload->fields[i].type->view.kind == XRT_VALUE_FIXED_INT) return false;
+    for (size_t i = 0; i < payload->field_count; ++i) {
+        const XrtValueSlotSpec *field = &payload->fields[i];
+        const XrtValuePlanSpec *member = &field->type->view;
+        const XrtValueKind leaf = nullable_leaf(field->type)->view.kind;
+        if (member->kind == XRT_VALUE_FIXED_INT || record_nested_array(member) || member->kind == XRT_VALUE_MAP_STRING_RECORD ||
+            optional_record_map_field(member) ||
+            (readonly_class_map_kind(leaf) && field->flags) ||
+            (leaf == XRT_VALUE_MAP_STRING_F64 && member->kind != XRT_VALUE_MAP_STRING_F64 &&
+                !optional_readonly_class_map(member))) return false;
+    }
     if (!spec->class_parent) return true;
     const XrtValuePlanSpec *parent = &spec->class_parent->view;
     if (parent->kind != XRT_VALUE_CLASS || parent->class_storage || parent->element == spec->element) return false;
@@ -324,7 +450,7 @@ static bool zero_bytes_are_null(void) {
     memcpy(&owner, zero, sizeof(owner));
     return owner == NULL;
 }
-static uint32_t sum_owner_depth(const XrtValuePlanSpec *spec) {
+static uint32_t field_owner_depth(const XrtValuePlanSpec *spec) {
     uint32_t deepest = 0;
     for (size_t f = 0; f < spec->field_count; ++f)
         if (spec->fields[f].type->owner_depth > deepest) deepest = spec->fields[f].type->owner_depth;
@@ -346,7 +472,9 @@ static bool sum_valid(const XrtValuePlanSpec *spec) {
             const XrtValueSlotSpec *slot = &spec->fields[fields + f];
             if (!slot->type || slot->type->class_payload_only || slot->name || slot->name_length || slot->flags) return false;
             const XrtValuePlanSpec *child = &slot->type->view;
-            if (!child->size || !child->alignment || slot->type->checked_leaf_owners) return false;
+            if (!child->size || !child->alignment || (slot->type->checked_leaf_owners &&
+                child->kind != XRT_VALUE_RECORD && !xrt_value_plan_collection_union(spec)) ||
+                (child->kind == XRT_VALUE_JSON_CONTAINER && !spec->json_scalar)) return false;
             if (!xrt_value_spec_owner_free(child)) dynamic = true;
             if (child->alignment > alignment) alignment = child->alignment;
             if (end > SIZE_MAX - (child->alignment - 1)) return false;
@@ -368,7 +496,7 @@ static bool sum_valid(const XrtValuePlanSpec *spec) {
      * all-zero bytes: tag zero selects variant zero, whose fields are empty
      * when zero by the same rule, down to owner slots that read as NULL. */
     if (spec->owned_count || spec->dynamic_owners != dynamic) return false;
-    return !dynamic || (zero_bytes_are_null() && sum_owner_depth(spec) <= XRT_VALUE_OWNER_DEPTH_LIMIT);
+    return !dynamic || (zero_bytes_are_null() && field_owner_depth(spec) <= XRT_VALUE_OWNER_DEPTH_LIMIT);
 }
 /* Fixed storage repeats one unsigned scalar element. Its extent and alignment
  * are the element's, so a wider element never restates a second layout rule. */
@@ -390,10 +518,12 @@ static bool task_key_class_valid(const XrtValuePlanSpec *spec) {
 }
 static bool json_scalar_sum_valid(const XrtValuePlanSpec *spec) {
     const XrtValueSumSpec *sum = &spec->sum;
-    if (sum->variant_count != XR_XIR_JSON_F64_ARM + 1u || sum->tag_size != 1 ||
-        spec->field_count != XR_XIR_JSON_F64_ARM || !xrt_value_spec_owner_free(spec) ||
+    const size_t last_arm = sum->variant_count == XR_XIR_JSON_ARM_COUNT ? XR_XIR_JSON_OBJECT_ARM :
+        sum->variant_count == XR_XIR_JSON_STRING_ARM + 1u ? XR_XIR_JSON_STRING_ARM : XR_XIR_JSON_F64_ARM;
+    if (sum->variant_count != last_arm + 1u || sum->tag_size != 1 ||
+        spec->field_count != last_arm || spec->owned_count || spec->dynamic_owners != (last_arm >= XR_XIR_JSON_STRING_ARM) ||
         sum->variants[XR_XIR_JSON_NULL_ARM].field_count) return false;
-    for (size_t arm = XR_XIR_JSON_BOOL_ARM; arm <= XR_XIR_JSON_F64_ARM; ++arm) {
+    for (size_t arm = XR_XIR_JSON_BOOL_ARM; arm <= last_arm; ++arm) {
         size_t field = arm - XR_XIR_JSON_BOOL_ARM;
         if (sum->variants[arm].field_begin != field || sum->variants[arm].field_count != 1 ||
             spec->fields[field].type->view.kind != xrt_value_json_scalar_arm_kind((XrXirJsonArm)arm))
@@ -405,8 +535,10 @@ static bool json_scalar_sum_valid(const XrtValuePlanSpec *spec) {
 static bool spec_valid(const XrtValuePlanSpec *spec) {
     if (!spec->alignment || spec->alignment > XR_ALIGNMENT_LIMIT || (spec->alignment & (spec->alignment - 1)) ||
         spec->size % spec->alignment || !lease_valid(spec->code) ||
-        (spec->dynamic_owners && spec->kind != XRT_VALUE_SUM && spec->kind != XRT_VALUE_NULLABLE) ||
+        (spec->dynamic_owners && spec->kind != XRT_VALUE_SUM && spec->kind != XRT_VALUE_NULLABLE &&
+            !xrt_value_kind_has_fields(spec->kind)) ||
         (spec->json_scalar && spec->kind != XRT_VALUE_SUM) ||
+        ((spec->record_scalar_optionals || spec->record_json_fields) && spec->kind != XRT_VALUE_RECORD) ||
         (spec->task_local_key && !task_key_class_valid(spec)) ||
         (!xrt_value_kind_has_fields(spec->kind) && spec->kind != XRT_VALUE_SUM && spec->field_count) ||
         (spec->kind != XRT_VALUE_ENVIRONMENT && (spec->capture_count || spec->entry.signature || spec->entry.ordinal)) ||
@@ -415,7 +547,9 @@ static bool spec_valid(const XrtValuePlanSpec *spec) {
         (spec->kind != XRT_VALUE_SUM && (spec->sum.variants || spec->sum.variant_count ||
             spec->sum.tag_offset || spec->sum.tag_size || spec->sum.payload_offset)) ||
         (spec->kind != XRT_VALUE_CELL && spec->kind != XRT_VALUE_ARRAY_INLINE &&
-            spec->kind != XRT_VALUE_CLASS && spec->kind != XRT_VALUE_FIXED_INT && spec->element) ||
+            spec->kind != XRT_VALUE_CLASS && spec->kind != XRT_VALUE_FIXED_INT &&
+            spec->kind != XRT_VALUE_MAP_STRING_JSON_SCALAR && spec->kind != XRT_VALUE_MAP_STRING_RECORD &&
+            spec->kind != XRT_VALUE_FUNCTION && spec->element) ||
         (spec->kind != XRT_VALUE_CLASS && (spec->class_parent || spec->class_storage)) ||
         (spec->kind != XRT_VALUE_FIXED_INT && spec->count)) return false;
     for (size_t i = 0; i < spec->owned_count; ++i) {
@@ -426,8 +560,13 @@ static bool spec_valid(const XrtValuePlanSpec *spec) {
             (i && offset < spec->owned_offsets[i - 1])) return false;
     }
     if (spec->kind == XRT_VALUE_ARRAY_INLINE && (!spec->element || spec->element->class_payload_only ||
-        !spec->element->view.size ||
-        !xrt_value_inline_array_element_supported(spec->element->view.kind, spec->element->view.class_storage))) return false;
+        !spec->element->view.size || !xrt_value_plan_inline_array_element(&spec->element->view))) return false;
+    if (spec->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR &&
+        (!spec->element || !spec->element->view.json_scalar)) return false;
+    if (spec->kind == XRT_VALUE_MAP_STRING_RECORD) {
+        XrtValuePlanSpec element;
+        if (!xrt_value_plan_fixed_record(spec->element, &element)) return false;
+    }
     if (spec->kind == XRT_VALUE_CLASS && !class_payload_valid(spec)) return false;
     if (spec->kind == XRT_VALUE_SUM)
         return sum_valid(spec) && (!spec->json_scalar || json_scalar_sum_valid(spec));
@@ -438,12 +577,13 @@ static bool spec_valid(const XrtValuePlanSpec *spec) {
                 (spec->element->view.kind == XRT_VALUE_I64 || spec->element->view.kind == XRT_VALUE_MAP_STRING_I64)));
     if (spec->kind == XRT_VALUE_FUNCTION) return spec->size == sizeof(XrtFunction) &&
         spec->alignment == alignof(XrtFunction) && spec->owned_count == 1 &&
-        spec->owned_offsets[0] == offsetof(XrtFunction, owner) && signature_valid(&spec->signature);
+        spec->owned_offsets[0] == offsetof(XrtFunction, owner) && signature_valid(&spec->signature, spec->element);
     if (xrt_value_kind_has_fields(spec->kind)) return layout_slots(spec, spec->fields, spec->field_count, true);
     if (spec->kind == XRT_VALUE_NULLABLE) return nullable_valid(spec);
     if (spec->kind == XRT_VALUE_ENVIRONMENT) return spec->entry.signature &&
         spec->entry.signature->view.kind == XRT_VALUE_FUNCTION &&
-        (!(spec->entry.signature->view.signature.flags & XRT_VALUE_C_ABI) || !spec->capture_count) &&
+        ((!(spec->entry.signature->view.signature.flags & XRT_VALUE_C_ABI) &&
+            !spec->entry.signature->view.signature.throws) || !spec->capture_count) &&
         layout_slots(spec, spec->captures, spec->capture_count, false);
     if (spec->owned_count) return false;
     if (spec->kind == XRT_VALUE_SLICE_I64 || spec->kind == XRT_VALUE_SLICE_U8)
@@ -507,11 +647,12 @@ XR_FUNCDEF XrtManagedStatus xrt_value_plan_new(XrtBillingOwner *billing, const X
     XrtValuePlan *plan = memory;
     atomic_init(&plan->references, -1);
     plan->checked_leaf_owners = plan_has_checked_leaf_owners(spec);
+    plan->collection_union = xrt_value_plan_collection_union(spec);
     /* Class construction checks these tags before publishing the payload. The
      * bare row cannot be embedded through a transport that omits that check. */
     plan->class_payload_only = plan_has_class_only_fields(spec);
     plan->owner_depth = !spec->dynamic_owners ? 0 : spec->kind == XRT_VALUE_NULLABLE ?
-        spec->nullable.element->owner_depth + 1 : sum_owner_depth(spec);
+        spec->nullable.element->owner_depth + 1 : field_owner_depth(spec);
     plan->billing = billing;
     plan->allocation_bytes = bytes;
     plan->dependency_count = 0;
@@ -575,6 +716,11 @@ XR_FUNCDEF XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *plan, XrtVal
     *view = plan->view;
     return XRT_MANAGED_OK;
 }
+XR_FUNCDEF bool xrt_value_plan_fixed_record(const XrtValuePlan *plan, XrtValuePlanSpec *view) {
+    return xrt_value_plan_view(plan, view) == XRT_MANAGED_OK && view->kind == XRT_VALUE_RECORD &&
+        !plan->class_payload_only && !view->dynamic_owners && view->alignment &&
+        sizeof(XrtManagedHeader) % view->alignment == 0 && view->size <= SIZE_MAX - sizeof(XrtManagedHeader);
+}
 static bool plan_lease_retain(void *plan) { return xrt_value_plan_retain(plan); }
 static void plan_lease_drop(void *plan) { xrt_value_plan_drop(plan); }
 XR_FUNCDEF XrtManagedLease xrt_value_plan_lease(XrtValuePlan *plan) {
@@ -583,6 +729,9 @@ XR_FUNCDEF XrtManagedLease xrt_value_plan_lease(XrtValuePlan *plan) {
 static size_t class_payload_offset(const XrtValuePlanSpec *row) {
     return (sizeof(XrtManagedHeader) + row->alignment - 1) & ~(row->alignment - 1);
 }
+static void class_dynamic_drop(XrtManagedHeader *box, void *context);
+static XrtManagedStatus class_dynamic_owners(XrtManagedHeader *box, void *context,
+    XrtManagedOwnerVisitor visit, void *visitor_context);
 static XrtManagedStatus inline_payload_backing_bind(XrtBillingOwner *billing,
     const XrtValuePlanSpec *payload, size_t trailing, size_t *shifted_offsets, XrtManagedLease code, XrtManagedOps **empty) {
     if (!billing || !payload || !empty || *empty || !payload->alignment ||
@@ -598,14 +747,21 @@ static XrtManagedStatus inline_payload_backing_bind(XrtBillingOwner *billing,
         .capacity_offset=SIZE_MAX, .child_offsets=payload->owned_count ? shifted_offsets : NULL,
         .child_count=payload->owned_count, .code=code};
     XrtRuntimeTypePlan *received = NULL;
-    XrtManagedStatus status = xrt_runtime_type_plan_new(billing, &physical, &received);
+    XrtManagedStatus status;
+    if (payload->dynamic_owners) {
+        physical.drop_payload = class_dynamic_drop;
+        status = xrt_runtime_type_plan_new_dynamic(billing, &physical, class_dynamic_owners, &received);
+    } else {
+        status = xrt_runtime_type_plan_new(billing, &physical, &received);
+    }
     if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, received, empty);
     xrt_runtime_type_plan_drop(received);
     return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_inline_payload_backing_bind(XrtBillingOwner *billing,
     const XrtValuePlanSpec *payload, size_t *shifted_offsets, XrtManagedLease code, XrtManagedOps **empty) {
-    if (!payload || !payload->alignment || sizeof(XrtManagedHeader) % payload->alignment) return XRT_MANAGED_ARGUMENT;
+    if (!payload || payload->dynamic_owners || !payload->alignment ||
+        sizeof(XrtManagedHeader) % payload->alignment) return XRT_MANAGED_ARGUMENT;
     return inline_payload_backing_bind(billing, payload, 0, shifted_offsets, code, empty);
 }
 static XrtManagedHeader *payload_child(const void *payload, size_t offset);
@@ -619,6 +775,16 @@ static bool class_has_guards(const XrtValuePlanSpec *payload) {
         if (payload->fields[i].flags & XRT_VALUE_FIELD_MUTABLE) return true;
     return false;
 }
+static void class_dynamic_drop(XrtManagedHeader *box, void *context) {
+    const XrtValuePlan *payload = ((const XrtValuePlan *)context)->view.element;
+    xrt_value_drop(payload, (unsigned char *)box + class_payload_offset(&payload->view));
+}
+static XrtManagedStatus class_dynamic_owners(XrtManagedHeader *box, void *context,
+    XrtManagedOwnerVisitor visit, void *visitor_context) {
+    const XrtValuePlan *payload = ((const XrtValuePlan *)context)->view.element;
+    return xrt_value_additional_owners_traverse(payload, (unsigned char *)box + class_payload_offset(&payload->view),
+        visit, visitor_context);
+}
 XR_FUNCDEF XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *billing,
     const XrtValuePlan *class_plan, XrtManagedOps **empty) {
     if (!class_plan || class_plan->view.kind != XRT_VALUE_CLASS) return XRT_MANAGED_ARGUMENT;
@@ -626,6 +792,9 @@ XR_FUNCDEF XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *billing,
     if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE)
         return xrt_host_file_bind(billing, identity, empty);
     const XrtValuePlanSpec *payload = &class_plan->view.element->view;
+    size_t guards = 0;
+    if (class_has_guards(payload) && !extent_add(&guards, payload->field_count, sizeof(bool)))
+        return XRT_MANAGED_OVERFLOW;
     size_t local_offsets[8], *offsets = local_offsets;
     size_t bytes = 0;
     XrtManagedStatus status = XRT_MANAGED_OK;
@@ -636,30 +805,34 @@ XR_FUNCDEF XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *billing,
         if (status != XRT_MANAGED_OK) return status;
         offsets = memory;
     }
-    size_t guards = 0;
-    if (class_has_guards(payload) && !extent_add(&guards, payload->field_count, sizeof(bool)))
-        status = XRT_MANAGED_OVERFLOW;
-    if (status == XRT_MANAGED_OK) status = inline_payload_backing_bind(billing, payload, guards, offsets, identity, empty);
+    status = inline_payload_backing_bind(billing, payload, guards, offsets, identity, empty);
     if (bytes) xrt_managed_metadata_free(billing, offsets, bytes);
     return status;
 }
 typedef struct ClassConstruction {
     const XrtValuePlan *payload;
     const void *row;
+    size_t pinned;
 } ClassConstruction;
 static XrtManagedStatus class_initialize(XrtManagedHeader *pending, void *context) {
-    const ClassConstruction *construction = context;
+    ClassConstruction *construction = context;
     const XrtValuePlanSpec *payload = &construction->payload->view;
     unsigned char *row = (unsigned char *)pending + class_payload_offset(payload);
     if (class_has_guards(payload)) {
         bool *guards = (bool *)(row + payload->size);
         for (size_t i = 0; i < payload->field_count; ++i) guards[i] = false;
     }
+    if (payload->dynamic_owners) {
+        memcpy(row, construction->row, payload->size);
+        construction->pinned = 0;
+        return XRT_MANAGED_OK;
+    }
     return xrt_value_copy_empty(construction->payload, construction->row, row);
 }
 static void class_finish(void *context) {
-    /* Inputs borrow existing owners and need no retirement. */
-    (void)context;
+    ClassConstruction *construction = context;
+    xrt_value_unpin_prefix(construction->payload, construction->row, &construction->pinned);
+    XR_CHECK(!construction->pinned, "class input pins retire exactly once");
 }
 static bool class_leaf_matches(const XrtValuePlan *plan, const XrtManagedHeader *owner) {
     XrtValueKind kind = plan->view.kind;
@@ -669,6 +842,11 @@ static bool class_leaf_matches(const XrtValuePlan *plan, const XrtManagedHeader 
     if (kind == XRT_VALUE_STRING) return owner != NULL;
     if (kind == XRT_VALUE_CLASS) return xrt_class_backing_assignable(owner, plan);
     if (kind == XRT_VALUE_ARRAY_INLINE) return xrt_array_backing_inline_matches(owner, plan->view.element);
+    if (kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64)
+        return xrt_backing_collection_matches(owner, kind);
+    if (kind == XRT_VALUE_MAP_STRING_STRING) return xrt_map_string_value_matches(owner);
+    if (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR) return xrt_map_json_value_matches(owner, plan->view.element);
+    if (kind == XRT_VALUE_MAP_STRING_RECORD) return xrt_map_record_value_plan(owner) == plan->view.element;
     XrtBackingArrayKind array_kind = array_backing_kind(kind);
     return array_kind != XRT_BACKING_ARRAY_COUNT && xrt_backing_array_matches(owner, array_kind);
 }
@@ -684,8 +862,8 @@ static const XrtValueSlotSpec *class_payload_field_at(const XrtValuePlanSpec *pl
 /* The plan's leaves are already ordered in physical address order. Follow
  * each leaf's containing fields without walking or stacking owner-free
  * subtrees. An inactive Nullable consumes its entire null-owner range.
- * Class construction validates all owners; inline transfers validate the
- * nullable Array backings and the direction and payload of channel endpoints. */
+ * Class construction validates all owners; inline transfers validate selected
+ * Array backings, Map fields and typed channel endpoints. */
 static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char *row, bool class_field) {
     const XrtValuePlanSpec *plan = &type->view;
     for (size_t leaf = 0; leaf < plan->owned_count;) {
@@ -716,7 +894,9 @@ static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char
                 if (payload_child(bytes, shape->owned_offsets[i])) return false;
             leaf += shape->owned_count;
         } else {
-            if ((check_leaf || xrt_value_kind_is_channel_endpoint(shape->kind) || xrt_value_kind_is_task_array(shape->kind)) &&
+            if ((check_leaf || record_map_kind(shape->kind) || record_checked_array(shape) ||
+                xrt_value_kind_is_channel_endpoint(shape->kind) ||
+                xrt_value_kind_is_task_array(shape->kind)) &&
                 (offset || !class_leaf_matches(part, payload_child(bytes, 0)))) return false;
             ++leaf;
         }
@@ -740,6 +920,28 @@ XR_FUNCDEF bool xrt_payloadless_sum_tag_valid(const XrtValuePlanSpec *member, co
     return tag < member->sum.variant_count;
 }
 
+XR_FUNCDEF bool xrt_value_json_input_valid(const XrtValuePlan *plan, const void *input) {
+    if (!input || (plan && !plan->view.json_scalar)) return false;
+    const unsigned char *bytes = input;
+    const uint32_t tag = bytes[0];
+    const size_t payload = _Alignof(uint64_t);
+    if (tag >= (plan ? plan->view.sum.variant_count : XR_XIR_JSON_ARM_COUNT)) return false;
+    if (tag == XR_XIR_JSON_BOOL_ARM) return bytes[payload] <= 1;
+    if (!xrt_value_json_owns(tag)) return true;
+    XrtManagedHeader *owner = payload_child(bytes, payload);
+    if (tag == XR_XIR_JSON_STRING_ARM) return xrt_backing_string_matches(owner);
+    const XrtValuePlan *element = tag == XR_XIR_JSON_ARRAY_ARM ?
+        xrt_array_backing_inline_element(owner) : xrt_map_json_value_plan(owner);
+    return plan ? element == plan : element && element->view.json_scalar &&
+        element->view.sum.variant_count == XR_XIR_JSON_ARM_COUNT;
+}
+
+static bool class_sum_value_valid(const XrtValuePlan *plan, const unsigned char *bytes) {
+    const XrtValuePlanSpec *type = &plan->view;
+    if (type->json_scalar) return xrt_value_json_input_valid(plan, bytes);
+    return !xrt_value_spec_payloadless_sum(type) || xrt_payloadless_sum_tag_valid(type, bytes);
+}
+
 static XrtManagedStatus class_create(XrtManagedFrame *frame, size_t slot,
     XrtManagedOps *ops, const void *row, uint32_t storage, const XrtValuePlan *expected) {
     const XrtRuntimeTypeSpec *physical = NULL;
@@ -761,16 +963,20 @@ static XrtManagedStatus class_create(XrtManagedFrame *frame, size_t slot,
         }
         if (!member->owned_count) {
             if (optional_i64(member) && bytes[member->nullable.tag_offset] > 1) return XRT_MANAGED_ARGUMENT;
-            if (xrt_value_spec_payloadless_sum(member) && !xrt_payloadless_sum_tag_valid(member, bytes)) return XRT_MANAGED_ARGUMENT;
+            if (!class_sum_value_valid(field->type, bytes)) return XRT_MANAGED_ARGUMENT;
             continue;
         }
         bool matched = pointer_kind(member->kind) ? class_leaf_matches(field->type, payload_child(bytes, 0)) :
             aggregate_owners_match(field->type, bytes, true);
         if (!matched) return XRT_MANAGED_ARGUMENT;
     }
-    ClassConstruction context = {payload,row};
+    ClassConstruction context = {.payload=payload,.row=row};
+    if (payload->view.dynamic_owners)
+        status = xrt_value_pin_owners(payload, row, &context.pinned);
     const XrtManagedSlotConstruction construction = {class_initialize,class_finish,&context};
-    return xrt_managed_slot_construct(frame, slot, ops, physical->fixed_size, &construction);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_construct(frame, slot, ops, physical->fixed_size, &construction);
+    class_finish(&context);
+    return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_class_create(XrtManagedFrame *frame, size_t slot,
     XrtManagedOps *ops, const void *row) {
@@ -822,15 +1028,46 @@ XR_FUNCDEF XrtManagedStatus xrt_class_field_borrow(const XrtManagedHeader *owner
     const XrtValuePlanSpec *row;
     XrtManagedStatus status = class_field_slot(owner, expected, index, &slot, &row);
     if (status != XRT_MANAGED_OK) return status;
-    if ((slot->flags & XRT_VALUE_FIELD_MUTABLE) && !writable_class_scalar(&slot->type->view))
+    const XrtValuePlanSpec *type = &slot->type->view;
+    const unsigned char *fields = (const unsigned char *)owner + class_payload_offset(row);
+    const void *payload = fields + slot->offset;
+    if (writable_class_map(type)) {
+        if (((slot->flags & XRT_VALUE_FIELD_MUTABLE) && ((const bool *)(fields + row->size))[index]) ||
+            !class_leaf_matches(slot->type, payload_child(payload, 0))) return XRT_MANAGED_ARGUMENT;
+    } else if (((slot->flags & XRT_VALUE_FIELD_MUTABLE) && !writable_class_scalar(type)) ||
+        !class_sum_value_valid(slot->type, payload)) {
         return XRT_MANAGED_ARGUMENT;
-    const void *payload = (const unsigned char *)owner + class_payload_offset(row) + slot->offset;
-    if (xrt_value_spec_payloadless_sum(&slot->type->view) && !xrt_payloadless_sum_tag_valid(&slot->type->view, payload))
-        return XRT_MANAGED_ARGUMENT;
+    }
     *empty_type = slot->type;
     *empty_payload = payload;
     return XRT_MANAGED_OK;
 }
+
+typedef struct ClassMapSlot {
+    const XrtValuePlan *type;
+    XrtManagedHeader **owner;
+} ClassMapSlot;
+
+static XrtManagedStatus class_map_slot_preflight(void *context, XrtPlaceAction action) {
+    const ClassMapSlot *slot = context;
+    if (action != XRT_PLACE_COPY_FROM && action != XRT_PLACE_REPLACE) return XRT_MANAGED_ARGUMENT;
+    return class_leaf_matches(slot->type, *slot->owner) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+}
+
+static XrtManagedStatus class_map_field_replace(const XrtValueSlotSpec *slot, unsigned char *destination,
+    bool *field_busy, const void *input) {
+    XrtManagedHeader *incoming = payload_child(input, 0);
+    bool incoming_busy = false;
+    ClassMapSlot target = {slot->type, (XrtManagedHeader **)destination};
+    ClassMapSlot source = {slot->type, &incoming};
+    const XrtExternalOwner field = {.owner=target.owner,.busy=field_busy,
+        .preflight=class_map_slot_preflight,.context=&target};
+    const XrtExternalOwner replacement = {.owner=source.owner,.busy=&incoming_busy,
+        .preflight=class_map_slot_preflight,.context=&source};
+    return xrt_place_copy_replace((XrtPlace){.external=&field,.nulls=XRT_PLACE_NONNULL},
+        (XrtPlace){.external=&replacement,.nulls=XRT_PLACE_NONNULL}, NULL);
+}
+
 XR_FUNCDEF XrtManagedStatus xrt_class_scalar_field_write(XrtManagedHeader *owner,
     const XrtValuePlan *expected, size_t index, const void *bytes, size_t size) {
     const XrtValueSlotSpec *slot;
@@ -838,13 +1075,26 @@ XR_FUNCDEF XrtManagedStatus xrt_class_scalar_field_write(XrtManagedHeader *owner
     XrtManagedStatus status = class_field_slot(owner, expected, index, &slot, &row);
     if (status != XRT_MANAGED_OK) return status;
     const XrtValuePlanSpec *type = &slot->type->view;
-    if (!(slot->flags & XRT_VALUE_FIELD_MUTABLE) || !writable_class_scalar(type) ||
+    if (!(slot->flags & XRT_VALUE_FIELD_MUTABLE) || (!writable_class_scalar(type) && !writable_class_map(type)) ||
         !bytes || size != type->size || (type->kind == XRT_VALUE_BOOL && *(const uint8_t *)bytes > 1))
         return XRT_MANAGED_ARGUMENT;
-    if (xrt_value_spec_payloadless_sum(type) && !xrt_payloadless_sum_tag_valid(type, bytes)) return XRT_MANAGED_ARGUMENT;
-    /* These values have no owners and the class is executor-confined. */
-    unsigned char *destination = (unsigned char *)owner + class_payload_offset(row) + slot->offset;
-    if (optional_i64(type)) {
+    unsigned char *fields = (unsigned char *)owner + class_payload_offset(row);
+    unsigned char *destination = fields + slot->offset;
+    if (writable_class_map(type))
+        return class_map_field_replace(slot, destination, &((bool *)(fields + row->size))[index], bytes);
+    if (!class_sum_value_valid(slot->type, bytes)) return XRT_MANAGED_ARGUMENT;
+    /* The class is executor-confined. Retain the replacement before
+     * publishing it and retiring the old active arm. */
+    if (type->dynamic_owners) {
+        uint64_t replacement[2] = {0};
+        uint64_t retired[2];
+        if (!type->json_scalar || size != sizeof(replacement)) return XRT_MANAGED_ARGUMENT;
+        status = xrt_value_copy_empty(slot->type, bytes, replacement);
+        if (status != XRT_MANAGED_OK) return status;
+        memcpy(retired, destination, size);
+        memcpy(destination, replacement, size);
+        xrt_value_drop(slot->type, retired);
+    } else if (optional_i64(type)) {
         const unsigned char *input = bytes;
         uint8_t present = input[type->nullable.tag_offset];
         if (present > 1) return XRT_MANAGED_ARGUMENT;
@@ -1019,19 +1269,52 @@ XR_FUNCDEF uint32_t xrt_value_sum_tag(const XrtValuePlanSpec *view, const unsign
 }
 /* Plan validation caps dynamic nesting at XRT_VALUE_OWNER_DEPTH_LIMIT, which
  * bounds both recursions below. */
-static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payload) {
+static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payload, bool live) {
     const XrtValuePlanSpec *view = &plan->view;
+    if (live && view->json_scalar) return xrt_value_json_input_valid(plan, payload);
     if (!view->dynamic_owners) return true;
     if (view->kind == XRT_VALUE_NULLABLE) {
         uint8_t present = payload[view->nullable.tag_offset];
-        return !present || (present == 1 && owner_tags_valid(view->nullable.element, payload + view->nullable.payload_offset));
+        const XrtValuePlan *element = view->nullable.element;
+        const unsigned char *inner = payload + view->nullable.payload_offset;
+        if (element->view.json_scalar && element->view.sum.variant_count == XR_XIR_JSON_ARM_COUNT) {
+            const uint8_t tag = inner[element->view.sum.tag_offset];
+            /* Absence has no inner arm. An explicit JSON null has no owner. */
+            if ((!present && tag != XR_XIR_JSON_NULL_ARM) ||
+                (tag == XR_XIR_JSON_NULL_ARM && payload_child(inner, element->view.sum.payload_offset)))
+                return false;
+        }
+        if (present)
+            return present == 1 && owner_tags_valid(element, inner, live);
+        for (size_t i = 0; i < view->owned_count; ++i)
+            if (payload_child(payload, view->owned_offsets[i])) return false;
+        return true;
+    }
+    if (xrt_value_kind_has_fields(view->kind)) {
+        for (size_t f = 0; f < view->field_count; ++f) {
+            const XrtValueSlotSpec *field = &view->fields[f];
+            if (!owner_tags_valid(field->type, payload + field->offset, live)) return false;
+        }
+        return true;
     }
     uint32_t tag = xrt_value_sum_tag(view, payload);
     if (tag >= view->sum.variant_count) return false;
+    if (live && plan->collection_union) {
+        const XrtValueSlotSpec *field = &view->fields[tag];
+        XrtValueKind kind = field->type->view.kind;
+        if (kind == XRT_VALUE_I64) return true;
+        XrtManagedHeader *owner = payload_child(payload, field->offset);
+        return kind == XRT_VALUE_STRING ? xrt_backing_string_matches(owner) : class_leaf_matches(field->type, owner);
+    }
     XrtValueSumVariantSpec variant = view->sum.variants[tag];
     for (size_t f = 0; f < variant.field_count; ++f) {
         const XrtValueSlotSpec *field = &view->fields[variant.field_begin + f];
-        if (!owner_tags_valid(field->type, payload + field->offset)) return false;
+        const XrtValuePlan *child = field->type;
+        const unsigned char *inner = payload + field->offset;
+        if (!owner_tags_valid(child, inner, live)) return false;
+        /* Records retain their checked leaf backings in the selected sum arm. */
+        if (live && child->view.kind == XRT_VALUE_RECORD && child->checked_leaf_owners &&
+            !aggregate_owners_match(child, inner, false)) return false;
     }
     return true;
 }
@@ -1049,6 +1332,13 @@ static bool owner_walk(const XrtValuePlan *plan, unsigned char *payload, XrtValu
     if (view->kind == XRT_VALUE_NULLABLE)
         return !payload[view->nullable.tag_offset] ||
             owner_walk(view->nullable.element, payload + view->nullable.payload_offset, visit, context);
+    if (xrt_value_kind_has_fields(view->kind)) {
+        for (size_t f = 0; f < view->field_count; ++f) {
+            const XrtValueSlotSpec *field = &view->fields[f];
+            if (!owner_walk(field->type, payload + field->offset, visit, context)) return false;
+        }
+        return true;
+    }
     XrtValueSumVariantSpec variant = view->sum.variants[xrt_value_sum_tag(view, payload)];
     for (size_t f = 0; f < variant.field_count; ++f) {
         const XrtValueSlotSpec *field = &view->fields[variant.field_begin + f];
@@ -1059,15 +1349,57 @@ static bool owner_walk(const XrtValuePlan *plan, unsigned char *payload, XrtValu
 XR_FUNCDEF XrtManagedStatus xrt_value_owners_visit(const XrtValuePlan *plan, void *payload,
     XrtValueOwnerVisit visit, void *context) {
     if (!payload_valid(plan, payload) || !visit) return XRT_MANAGED_ARGUMENT;
-    if (!owner_tags_valid(plan, payload)) return XRT_MANAGED_ARGUMENT;
+    if (!owner_tags_valid(plan, payload, false)) return XRT_MANAGED_ARGUMENT;
     owner_walk(plan, payload, visit, context);
     return XRT_MANAGED_OK;
+}
+typedef struct ManagedOwnerTraverse {
+    XrtManagedOwnerVisitor visit;
+    void *context;
+    XrtManagedStatus status;
+} ManagedOwnerTraverse;
+static bool managed_owner_traverse(void *context, XrtManagedHeader **owner) {
+    ManagedOwnerTraverse *walk = context;
+    walk->status = walk->visit(walk->context, owner);
+    return walk->status == XRT_MANAGED_OK;
+}
+XR_FUNCDEF XrtManagedStatus xrt_value_owners_traverse(const XrtValuePlan *plan, void *payload,
+    XrtManagedOwnerVisitor visit, void *context) {
+    if (!visit || !payload_valid(plan, payload) || !owner_tags_valid(plan, payload, true))
+        return XRT_MANAGED_ARGUMENT;
+    ManagedOwnerTraverse walk = {visit, context, XRT_MANAGED_OK};
+    owner_walk(plan, payload, managed_owner_traverse, &walk);
+    return walk.status;
+}
+static bool additional_owners_walk(const XrtValuePlan *plan, unsigned char *payload,
+    XrtValueOwnerVisit visit, void *context) {
+    const XrtValuePlanSpec *spec = &plan->view;
+    if (!spec->dynamic_owners) return true;
+    if (spec->kind == XRT_VALUE_NULLABLE)
+        return !payload[spec->nullable.tag_offset] ||
+            additional_owners_walk(spec->nullable.element, payload + spec->nullable.payload_offset, visit, context);
+    if (!xrt_value_kind_has_fields(spec->kind)) return owner_walk(plan, payload, visit, context);
+    for (size_t i = 0; i < spec->field_count; ++i) {
+        const XrtValueSlotSpec *field = &spec->fields[i];
+        if (!additional_owners_walk(field->type, payload + field->offset, visit, context)) return false;
+    }
+    return true;
+}
+XR_FUNCDEF XrtManagedStatus xrt_value_additional_owners_traverse(const XrtValuePlan *plan, void *payload,
+    XrtManagedOwnerVisitor visit, void *context) {
+    if (!visit || !payload_valid(plan, payload) || !owner_tags_valid(plan, payload, true))
+        return XRT_MANAGED_ARGUMENT;
+    ManagedOwnerTraverse walk = {visit, context, XRT_MANAGED_OK};
+    additional_owners_walk(plan, payload, managed_owner_traverse, &walk);
+    return walk.status;
 }
 static bool add_publication_owner(void *context, XrtManagedHeader **owner) {
     return xrt_managed_publication_add(context, payload_child(owner, 0)) == XRT_MANAGED_OK;
 }
 static bool publication_payload_valid(const XrtValuePlan *plan, const void *payload) {
-    return payload_valid(plan, payload) && owner_tags_valid(plan, payload) &&
+    return payload_valid(plan, payload) && owner_tags_valid(plan, payload, true) &&
+        (plan->view.kind != XRT_VALUE_MAP_STRING_RECORD ||
+            xrt_map_record_value_plan(payload_child(payload, 0)) == plan->view.element) &&
         (!plan->checked_leaf_owners || aggregate_owners_match(plan, payload, false));
 }
 XR_FUNCDEF XrtManagedStatus xrt_value_prepare_publication(const XrtValuePlan *plan, const void *payload,
@@ -1133,6 +1465,21 @@ static bool owner_release_retained(void *context, XrtManagedHeader **owner) {
     xrt_managed_drop(payload_child(owner, 0));
     return ++count->done < count->limit;
 }
+XR_FUNCDEF XrtManagedStatus xrt_value_pin_owners(const XrtValuePlan *plan, const void *payload,
+    size_t *pinned) {
+    if (!pinned || !publication_payload_valid(plan, payload)) return XRT_MANAGED_ARGUMENT;
+    OwnerCount count = {*pinned, SIZE_MAX};
+    bool complete = owner_walk(plan, (unsigned char *)(uintptr_t)payload, owner_retain, &count);
+    *pinned = count.done;
+    return complete ? XRT_MANAGED_OK : XRT_MANAGED_REFCOUNT;
+}
+
+XR_FUNCDEF void xrt_value_unpin_prefix(const XrtValuePlan *plan, const void *payload, size_t *pinned) {
+    if (!*pinned) return;
+    OwnerCount count = {0, *pinned};
+    owner_walk(plan, (unsigned char *)(uintptr_t)payload, owner_release_retained, &count);
+    *pinned -= count.done;
+}
 static bool owner_retire(void *context, XrtManagedHeader **owner) {
     (void)context;
     XrtManagedHeader *child = payload_child(owner, 0);
@@ -1143,7 +1490,7 @@ static bool owner_retire(void *context, XrtManagedHeader **owner) {
 /* A dynamic payload is empty when the walk finds no owner; an out-of-range
  * tag makes it not empty. */
 static bool dynamic_empty(const XrtValuePlan *plan, void *payload) {
-    return owner_tags_valid(plan, payload) && owner_walk(plan, payload, owner_found, NULL);
+    return owner_tags_valid(plan, payload, false) && owner_walk(plan, payload, owner_found, NULL);
 }
 XR_FUNCDEF XrtManagedStatus xrt_value_zero(const XrtValuePlan *plan, void *payload) {
     if (!payload_valid(plan, payload)) return XRT_MANAGED_ARGUMENT;
@@ -1157,9 +1504,13 @@ static bool transfer_valid(const XrtValuePlan *plan, const void *source, void *e
     if (!payload_valid(plan, source) || !payload_valid(plan, empty)) return false;
     uintptr_t left = (uintptr_t)source, right = (uintptr_t)empty;
     if (plan->view.size && (left < right ? right - left : left - right) < plan->view.size) return false;
-    if (plan->view.dynamic_owners) return owner_tags_valid(plan, source) && dynamic_empty(plan, empty);
+    if (plan->view.dynamic_owners)
+        return publication_payload_valid(plan, source) && dynamic_empty(plan, empty);
+    if (plan->view.json_scalar) return xrt_value_json_input_valid(plan, source);
     for (size_t i = 0; i < plan->view.owned_count; ++i)
         if (payload_child(empty, plan->view.owned_offsets[i])) return false;
+    if (plan->view.kind == XRT_VALUE_MAP_STRING_RECORD)
+        return xrt_map_record_value_plan(payload_child(source, 0)) == plan->view.element;
     return !plan->checked_leaf_owners || aggregate_owners_match(plan, source, false);
 }
 XR_FUNCDEF XrtManagedStatus xrt_value_copy_empty(const XrtValuePlan *plan, const void *source, void *empty) {
@@ -1203,7 +1554,7 @@ XR_FUNCDEF void xrt_value_home_drop(const void *plan, void *home) {
 XR_FUNCDEF void xrt_value_drop(const XrtValuePlan *plan, void *payload) {
     XR_CHECK(payload_valid(plan, payload), "inline retirement borrows a live plan and matching payload");
     if (plan->view.dynamic_owners) {
-        XR_CHECK(owner_tags_valid(plan, payload), "a live dynamic value selects real variants");
+        XR_CHECK(owner_tags_valid(plan, payload, false), "a live dynamic value selects real variants");
         owner_walk(plan, payload, owner_retire, NULL);
         XR_CHECK(xrt_value_zero(plan, payload) == XRT_MANAGED_OK, "retired inline values have no hidden owners");
         return;

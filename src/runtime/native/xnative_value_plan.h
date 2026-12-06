@@ -90,13 +90,15 @@ typedef struct XrtValuePlanSpec {
     size_t capture_count;
     XrtValueSignatureSpec signature;
     XrtValueEntrySpec entry;
-    const XrtValuePlan *element; /* Cell or class payload, or the exact inline Array row. */
+    const XrtValuePlan *element; /* Cell/class payload, inline Array row or Function error. */
     const XrtValuePlan *class_parent;
     uint32_t class_storage;
     XrtManagedLease code;
-    /* Only the compiler-authorized owner-free JSON scalar sum sets this bit. */
+    /* Only the compiler-authorized JSON scalar sum sets this bit. */
     bool json_scalar;
     bool task_local_key; /* Sealed canonical key with a verified immutable leaf. */
+    bool record_scalar_optionals; /* Inline value row with at least one scalar optional field. */
+    bool record_json_fields; /* Inline value row with at least one authenticated JSON.Value field. */
 } XrtValuePlanSpec;
 
 static inline XrtValueKind xrt_value_json_scalar_arm_kind(XrXirJsonArm arm) {
@@ -104,9 +106,24 @@ static inline XrtValueKind xrt_value_json_scalar_arm_kind(XrXirJsonArm arm) {
     case XR_XIR_JSON_BOOL_ARM: return XRT_VALUE_BOOL;
     case XR_XIR_JSON_I64_ARM: return XRT_VALUE_I64;
     case XR_XIR_JSON_F64_ARM: return XRT_VALUE_F64;
+    case XR_XIR_JSON_STRING_ARM: return XRT_VALUE_STRING;
+    case XR_XIR_JSON_ARRAY_ARM: case XR_XIR_JSON_OBJECT_ARM: return XRT_VALUE_JSON_CONTAINER;
     default: return XRT_VALUE_UNIT;
     }
 }
+
+static inline bool xrt_value_json_owns(uint32_t tag) {
+    return tag >= XR_XIR_JSON_STRING_ARM && tag < XR_XIR_JSON_ARM_COUNT;
+}
+/* The authenticated JSON payload lane is one aligned word after its tag. */
+static inline bool xrt_value_json_owned_lane(const XrtManagedHeader *owner, size_t offset) {
+    const unsigned char *bytes = (const unsigned char *)owner;
+    return xrt_value_json_owns(bytes[offset - _Alignof(uint64_t)]);
+}
+
+/* With a plan, check the exact receiving container identity. Cold callers
+ * can check the producer before taking the pin that survives plan binding. */
+XR_FUNC bool xrt_value_json_input_valid(const XrtValuePlan *, const void *);
 
 /* Earlier plans are independent immutable runtime owners, never compiler pool
  * rows. The constructor copies all vectors and name bytes, retains every plan
@@ -125,6 +142,120 @@ XR_FUNC bool xrt_value_plan_retain(XrtValuePlan *);
 XR_FUNC void xrt_value_plan_drop(XrtValuePlan *);
 /* All returned slices and dependency pointers borrow the retained plan. */
 XR_FUNC XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *, XrtValuePlanSpec *);
+/* Ordinary record plans with fixed ownership may back an immutable row box. */
+XR_FUNC bool xrt_value_plan_fixed_record(const XrtValuePlan *, XrtValuePlanSpec *);
+
+static inline bool xrt_value_path_segment_kinds(XrtValueKind first, XrtValueKind second) {
+    return first == XRT_VALUE_I64 && second == XRT_VALUE_STRING;
+}
+
+/* These payloads use fixed scalar homes or a single String owner. */
+static inline unsigned xrt_value_scalar_union_member(XrtValueKind kind) {
+    switch (kind) {
+    case XRT_VALUE_BOOL: return 1;
+    case XRT_VALUE_I64: return 2;
+    case XRT_VALUE_F64: return 4;
+    case XRT_VALUE_STRING: return 8;
+    case XRT_VALUE_RUNE: return 16;
+    default: return 0;
+    }
+}
+
+static inline bool xrt_value_plan_scalar_union(const XrtValuePlanSpec *shape) {
+    size_t count = shape->sum.variant_count;
+    if (shape->kind != XRT_VALUE_SUM || shape->json_scalar || count < 2 || count > 5 ||
+        shape->field_count != count || !shape->fields || !shape->sum.variants ||
+        shape->sum.tag_offset || shape->sum.tag_size != 1) return false;
+    unsigned seen = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const XrtValueSlotSpec *field = &shape->fields[i];
+        XrtValuePlanSpec child;
+        if (shape->sum.variants[i].field_begin != i || shape->sum.variants[i].field_count != 1 ||
+            field->name_length || field->flags || field->offset != shape->sum.payload_offset ||
+            xrt_value_plan_view(field->type, &child) != XRT_MANAGED_OK) return false;
+        unsigned member = xrt_value_scalar_union_member(child.kind);
+        if (!member || (seen & member)) return false;
+        seen |= member;
+    }
+    return true;
+}
+
+static inline bool xrt_value_json_scalar_array_kind(XrtValueKind kind) {
+    return kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_STRING ||
+        kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64;
+}
+
+static inline bool xrt_value_json_union_map_kind(XrtValueKind kind) {
+    return kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
+        kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING;
+}
+
+/* Bool, F64 and String rows are admitted only in a two-level Array. */
+static inline bool xrt_value_kind_is_matrix_row(XrtValueKind kind) {
+    return kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING;
+}
+
+static inline bool xrt_value_plan_nested_array_element(const XrtValuePlanSpec *shape) {
+    const XrtValuePlanSpec *element = shape;
+    XrtValuePlanSpec inner;
+    for (;;) {
+        if (shape->size != sizeof(XrtManagedHeader *) || shape->alignment != _Alignof(XrtManagedHeader *) ||
+            shape->owned_count != 1 || !shape->owned_offsets || shape->owned_offsets[0]) return false;
+        if (shape->kind == XRT_VALUE_ARRAY_I64) return !shape->element;
+        if (xrt_value_kind_is_matrix_row(shape->kind)) return shape == element && !shape->element;
+        if (shape->kind != XRT_VALUE_ARRAY_INLINE || !shape->element ||
+            xrt_value_plan_view(shape->element, &inner) != XRT_MANAGED_OK) return false;
+        shape = &inner;
+    }
+}
+
+static inline bool xrt_value_plan_collection_union(const XrtValuePlanSpec *shape) {
+    const size_t alignment = _Alignof(XrtManagedHeader *);
+    if (shape->kind != XRT_VALUE_SUM || shape->json_scalar || !shape->dynamic_owners || shape->owned_count ||
+        shape->field_count != 2 || !shape->fields || shape->sum.variant_count != 2 || !shape->sum.variants ||
+        shape->sum.tag_offset || shape->sum.tag_size != 1 || shape->sum.payload_offset != alignment ||
+        shape->alignment != alignment ||
+        shape->size != xrt_value_sum_size(alignment + sizeof(XrtManagedHeader *), alignment)) return false;
+    XrtValuePlanSpec children[2], item;
+    for (size_t i = 0; i < 2; ++i) {
+        const XrtValueSlotSpec *field = &shape->fields[i];
+        if (shape->sum.variants[i].field_begin != i || shape->sum.variants[i].field_count != 1 ||
+            field->name || field->name_length || field->flags || field->offset != alignment ||
+            xrt_value_plan_view(field->type, &children[i]) != XRT_MANAGED_OK) return false;
+    }
+    if (children[0].kind == XRT_VALUE_I64)
+        return children[1].kind == XRT_VALUE_ARRAY_F64 && !children[1].element;
+    if (children[0].kind != XRT_VALUE_STRING) return false;
+    if (xrt_value_json_union_map_kind(children[1].kind) || xrt_value_json_scalar_array_kind(children[1].kind))
+        return !children[1].element;
+    if (children[1].kind == XRT_VALUE_MAP_STRING_RECORD)
+        return xrt_value_plan_fixed_record(children[1].element, &item);
+    if (children[1].kind != XRT_VALUE_ARRAY_INLINE && children[1].kind != XRT_VALUE_MAP_STRING_JSON_SCALAR)
+        return false;
+    if (xrt_value_plan_view(children[1].element, &item) != XRT_MANAGED_OK) return false;
+    return (item.json_scalar && item.sum.variant_count == XR_XIR_JSON_ARM_COUNT) ||
+        (children[1].kind == XRT_VALUE_ARRAY_INLINE && xrt_value_plan_nested_array_element(&item));
+}
+
+static inline bool xrt_value_plan_path_segment(const XrtValuePlanSpec *shape) {
+    if (shape->kind != XRT_VALUE_SUM || shape->field_count != 2 || !shape->fields || shape->sum.variant_count != 2 ||
+        !shape->sum.variants || shape->sum.tag_offset || shape->sum.tag_size != 1) return false;
+    XrtValuePlanSpec types[2];
+    for (size_t i = 0; i < 2; ++i) {
+        const XrtValueSlotSpec *field = &shape->fields[i];
+        if (shape->sum.variants[i].field_begin != i || shape->sum.variants[i].field_count != 1 ||
+            field->name_length || field->flags || xrt_value_plan_view(field->type, &types[i]) != XRT_MANAGED_OK)
+            return false;
+    }
+    return xrt_value_path_segment_kinds(types[0].kind, types[1].kind);
+}
+
+/* The admitted sums have an exact active-arm owner plan. */
+static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *shape) {
+    return xrt_value_inline_array_element_supported(shape->kind, shape->class_storage) ||
+        (shape->kind == XRT_VALUE_SUM && (shape->json_scalar || xrt_value_plan_path_segment(shape))) ||
+        xrt_value_plan_nested_array_element(shape);
+}
 /* This describes, but does not acquire, a reference. RuntimeTypePlan takes its
  * own reference when it receives the lease; ValuePlan never owns that plan. */
 XR_FUNC XrtManagedLease xrt_value_plan_lease(XrtValuePlan *);
@@ -135,8 +266,9 @@ XR_FUNC XrtManagedStatus xrt_inline_payload_backing_bind(XrtBillingOwner *,
     const XrtValuePlanSpec *, size_t *shifted_offsets, XrtManagedLease, XrtManagedOps **empty);
 XR_FUNC XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *,
     const XrtValuePlan *class_plan, XrtManagedOps **empty);
-/* The row is complete and borrows its input owners. The destination is a real
- * empty Frame slot and remains empty on failure. */
+/* The complete row borrows its input owners and its storage stays live and
+ * unchanged through synchronous allocator callbacks. Failure preserves the
+ * destination Frame slot. */
 XR_FUNC XrtManagedStatus xrt_class_create(XrtManagedFrame *, size_t slot,
     XrtManagedOps *, const void *row);
 XR_FUNC bool xrt_class_task_key_backing(const XrtManagedHeader *);
@@ -185,6 +317,11 @@ typedef bool (*XrtValueOwnerVisit)(void *context, XrtManagedHeader **owner);
  * without visiting anything. All-zero bytes own nothing at any depth. */
 XR_FUNC XrtManagedStatus xrt_value_owners_visit(const XrtValuePlan *, void *payload,
     XrtValueOwnerVisit, void *context);
+XR_FUNC XrtManagedStatus xrt_value_owners_traverse(const XrtValuePlan *, void *payload,
+    XrtManagedOwnerVisitor, void *context);
+/* Excludes the invariant slots already described by owned_offsets. */
+XR_FUNC XrtManagedStatus xrt_value_additional_owners_traverse(const XrtValuePlan *, void *payload,
+    XrtManagedOwnerVisitor, void *context);
 XR_FUNC XrtManagedStatus xrt_value_prepare_publication(const XrtValuePlan *, const void *,
     XrtManagedPublication *);
 XR_FUNC XrtManagedStatus xrt_value_publish(const XrtValuePlan *, const void *, XrtBillingOwner *);
@@ -192,6 +329,12 @@ XR_FUNC XrtManagedStatus xrt_value_publish(const XrtValuePlan *, const void *, X
 XR_FUNC XrtManagedStatus xrt_value_prepare_immortal(const XrtValuePlan *, const void *, XrtManagedImmortal *);
 /* A value about to outlive its execution: see xrt_managed_thaw. */
 XR_FUNC XrtManagedStatus xrt_value_thaw(const XrtValuePlan *, void *);
+
+/* Accumulate pins from complete, stable input rows. On failure the count
+ * also includes any retained prefix of the failing row. Release in row order
+ * until the count reaches zero, or transfer the pins with a byte copy. */
+XR_FUNC XrtManagedStatus xrt_value_pin_owners(const XrtValuePlan *, const void *, size_t *pinned);
+XR_FUNC void xrt_value_unpin_prefix(const XrtValuePlan *, const void *, size_t *pinned);
 
 /* Payload memory has the plan's size/alignment and a real active lifetime.
  * Zero is only for storage without live owners; it initializes every owned

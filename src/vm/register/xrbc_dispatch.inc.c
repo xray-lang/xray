@@ -30,7 +30,9 @@
 #define XR_RBC_BINARY(expression) (XR_RBC_REG(XR_RBC_A()) = (expression))
 #define XR_RBC_AGGREGATE_EXECUTE() do { \
     uint32_t aggregate_index = instruction >> 16; \
-    bool aggregate_control = function->aggregate_accesses[aggregate_index].operation >= XR_RBC_AGGREGATE_CALL; \
+    XrRbcAggregateOperation aggregate_operation = function->aggregate_accesses[aggregate_index].operation; \
+    bool aggregate_control = aggregate_operation >= XR_RBC_AGGREGATE_CALL && \
+        aggregate_operation <= XR_RBC_BOXED_STATE_INITIALIZE; \
     XrRbcStatus aggregate_status = aggregate_control ? \
         xr_rbc_aggregate_control(module, stack, function, aggregate_index, XR_RBC_SOURCE(), pc) : \
         xr_rbc_aggregate_step(module, stack, frame, function, aggregate_index, XR_RBC_SOURCE()); \
@@ -271,6 +273,11 @@ XR_RBC_CASE(FGE) {
 XR_RBC_CASE(ITOF) {
     int64_t source = xr_rbc_signed(XR_RBC_REG(XR_RBC_B()));
     XR_RBC_REG(XR_RBC_A()) = xrt_i64_to_f64(source);
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(RUNE_FROM_I64) {
+    int64_t value = xr_rbc_signed(XR_RBC_REG(XR_RBC_B()));
+    XR_RBC_REG(XR_RBC_A()) = xrt_native_rune_from_i64(value, XR_RBC_SOURCE());
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(FTOI) {

@@ -293,6 +293,12 @@ XR_XIR_OP(CHANNEL_MERGE,7,OWNED,0,0,0)
  * thread has ended. */
 XR_XIR_OP(THREAD_JOIN,7,VALUE,1,0,0)
 XR_XIR_OP(THREAD_DONE,7,BOOL,1,0,0)
-
+/* The checked generic projection selects a genuine scalar decoder when the
+ * declaration's Decodable parameter becomes concrete. */
+XR_XIR_OP(JSON_DECODE_SCALAR,3,VALUE,0,0,0)
+XR_XIR_OP(JSON_DECODE_OBJECT,3,VALUE,0,0,0)
+XR_XIR_OP(JSON_DECODE_VALUE,3,VALUE,0,0,0)
+/* The indexed lexical reader keeps an exact nominal result and its rest. */
+XR_XIR_OP(JSON_PARSE_WITH_REST,3,VALUE,0,0,0)
 /* Read a fixed value, an i64 index and an exact element from the operand table. */
 XR_XIR_OP(FIXED_ARRAY_UPDATE,7,OWNED,0,0,0)

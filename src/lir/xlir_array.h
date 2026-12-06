@@ -43,6 +43,11 @@ typedef struct XrLirArrayIntrinsic {
     XrLirArrayOperation operation;
 } XrLirArrayIntrinsic;
 
+static inline XrLirType xr_lir_array_intrinsic_element(const XrLirArrayIntrinsic *shape) {
+    return shape->result_element && shape->operation != XR_LIR_ARRAY_OP_GET ?
+        shape->result_element : shape->parameter_elements[0];
+}
+
 /* Creation owns the closed element catalog and copies any extra registry.
  * Operation IDs are module-local. Query them before emitting calls instead of
  * assigning numeric meanings in a lowering or backend. Output must be empty. */
@@ -52,7 +57,10 @@ XR_FUNC XrLirStatus xr_lir_array_module_create(const XrLirRegistry *, XrLirModul
 XR_FUNC XrLirStatus xr_lir_array_catalog_install(XrLirModule *);
 /* A nonzero index names a required exact inline element in this module. */
 XR_FUNC uint32_t xr_lir_inline_array_ordinal(const XrLirModule *, XrLirType element);
-XR_FUNC bool xr_lir_class_array_push_element(const XrLirModule *, XrLirType element);
+XR_FUNC bool xr_lir_inline_array_push_element(const XrLirModule *, XrLirType element);
+XR_FUNC bool xr_lir_inline_array_aggregate_element(const XrLirModule *, XrLirType element);
+XR_FUNC bool xr_lir_inline_array_row_append(const XrLirModule *, XrLirType element);
+XR_FUNC bool xr_lir_inline_array_mutation_element(const XrLirModule *, XrLirType, XrLirArrayOperation);
 XR_FUNC XrLirStatus xr_lir_array_operation(const XrLirModule *, XrLirType element,
     XrLirArrayOperation, uint32_t *id);
 /* SET and PUSH have exact ARRAY_CELL and ARRAY_REF receiver signatures.

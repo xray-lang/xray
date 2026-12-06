@@ -171,18 +171,45 @@ static bool source_scoped_type_scan(AstNode *node,void *pointer) {
         const MemberAccessNode *member = &node->as.member_access;
         if (member->object && member->object->type == AST_VARIABLE &&
             source_text_same(scan->ctx, node, member->object->as.variable.name, "JSON")) {
-            if (source_json_enum_name(scan->ctx, member->name)) scan->json_owners |= SOURCE_JSON_TYPES;
+            if (source_json_nominal_name(scan->ctx, member->name)) scan->json_owners |= SOURCE_JSON_TYPES;
             if (source_text_same(scan->ctx, node, member->name, "isValid")) scan->json_owners |= SOURCE_JSON_SYNTAX;
             if (source_text_same(scan->ctx, node, member->name, "parse")) scan->json_owners |= SOURCE_JSON_PARSE | SOURCE_JSON_TYPES;
+            if (source_text_same(scan->ctx, node, member->name, "decode") ||
+                source_text_same(scan->ctx, node, member->name, "decodeObject")) {
+                scan->json_owners |= SOURCE_JSON_TYPES;
+                if (scan->json_decodable_scope) scan->json_owners |= SOURCE_JSON_PARSE;
+            }
+            if (source_json_dynamic_declaration(scan->ctx, member->name) ||
+                source_text_same(scan->ctx, node, member->name, "containsPath"))
+                scan->json_owners |= SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES;
+            if (source_text_same(scan->ctx, node, member->name, "get")) {
+                scan->json_owners |= SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES;
+                if (scan->json_decodable_scope) scan->json_owners |= SOURCE_JSON_PARSE;
+            }
+            if (source_text_same(scan->ctx, node, member->name, "require")) {
+                scan->json_owners |= SOURCE_JSON_REQUIRE | SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES;
+                if (scan->json_decodable_scope) scan->json_owners |= SOURCE_JSON_PARSE;
+            }
+            if (source_text_same(scan->ctx, node, member->name, "set") ||
+                source_text_same(scan->ctx, node, member->name, "remove"))
+                scan->json_owners |= SOURCE_JSON_EDIT | SOURCE_JSON_TYPES;
+            if (source_text_same(scan->ctx, node, member->name, "parseWithRest"))
+                scan->json_owners |= SOURCE_JSON_REST | SOURCE_JSON_PARSE | SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES;
+            if (source_text_same(scan->ctx, node, member->name, "merge"))
+                scan->json_owners |= SOURCE_JSON_MERGE | SOURCE_JSON_TYPES;
+            if (source_text_same(scan->ctx, node, member->name, "stringify"))
+                scan->json_owners |= SOURCE_JSON_ENCODE | SOURCE_JSON_TYPES;
             if (source_json_inspector(scan->ctx, member->name)) scan->json_owners |= SOURCE_JSON_INSPECTION;
             scan->needed = scan->json_owners == SOURCE_JSON_OWNERS;
         }
     }
+    const bool decodable = scan->json_decodable_scope;
     if(!source_prelude_signature(scan,node))return false;
     if (scan->needed) return true;
     ++scan->depth;
     bool valid = scan->kind == SOURCE_DISCOVER_JSON ? source_json_scoped_children(scan, node) :
         xr_ast_for_each_child(node, source_scoped_type_scan, scan);
+    scan->json_decodable_scope = decodable;
     --scan->depth;
     return valid||source_fail(scan->ctx,node,XR_XIR_BAD_STRUCTURE,"namespace or type discovery syntax is unknown");
 }

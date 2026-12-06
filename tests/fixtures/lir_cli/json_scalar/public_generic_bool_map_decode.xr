@@ -1,0 +1,47 @@
+import {decodeMap, findMap, objectMap, requireMap} from "./generic-forward"
+
+fn rejected<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
+    try {
+        const discarded = requireMap<T>(root, path)
+        assert(false)
+    } catch (error: JSON.PathError) {
+        assertEqual(error, expected)
+        print(error)
+    }
+}
+
+fn verify(root: JSON.Object) {
+    const value = JSON.value(root)
+    const decoded = decodeMap<Map<string, bool>>(root["data"])!
+    const keys = decoded.keys()
+    print(keys[0])
+    print(keys[1])
+    print(keys[2] == "")
+    print(decoded["雪"])
+    print(decoded["a"])
+    const converted = objectMap<Map<string, bool>>(JSON.asObject(root["data"])!, JSON.UnknownFields.Ignore)!
+    print(converted[""])
+    print(len(findMap<Map<string, bool>>(value, ["empty"])!))
+
+    print(decodeMap<Map<string, bool>>(root["wrong"]) == null)
+    print(objectMap<Map<string, bool>>(JSON.asObject(root["wrong"])!, JSON.UnknownFields.Ignore) == null)
+    print(findMap<Map<string, bool>>(value, ["absent"]) == null)
+    const owned = try! requireMap<Map<string, bool>>(value, ["data"])
+    rejected<Map<string, bool>>(value, ["wrong"], JSON.PathError.TypeMismatch)
+    rejected<Map<string, bool>>(value, ["nil"], JSON.PathError.TypeMismatch)
+    rejected<Map<string, bool>>(value, ["absent"], JSON.PathError.NotFound)
+    print(owned["a"])
+    print(decoded["雪"])
+
+    const presentNull = findMap<Map<string, bool>?>(value, ["nil"])
+    print(presentNull != null)
+    print(presentNull! == null)
+    print(findMap<Map<string, bool>?>(value, ["absent"]) == null)
+    const optional = try! requireMap<Map<string, bool>?>(value, ["data"])
+    print(optional!["a"])
+    const absent = try! requireMap<Map<string, bool>?>(value, ["nil"])
+    print(absent == null)
+    rejected<Map<string, bool>?>(value, ["wrong"], JSON.PathError.TypeMismatch)
+}
+
+verify(try! JSON.parseObject("{\"data\":{\"雪\":true,\"a\":false,\"\":true},\"wrong\":{\"early\":false,\"late\":1},\"empty\":{},\"nil\":null}"))

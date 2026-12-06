@@ -1,0 +1,19 @@
+import {Subscription, constructions, readSubscription, readDefault} from "./generic-forward"
+
+fn verify() {
+    const first = readSubscription("{\"first\":1,\"enabled\":{\"停\":false,\"go\":true},\"detail\":{\"permissions\":{\"view\":true},\"nestedExtra\":0},\"name\":\"早\",\"last\":null}", JSON.UnknownFields.Ignore)
+    print(first.value.enabled.keys()[0])
+    print(first.value.enabled["停"])
+    print(first.value.enabled["go"])
+    print(first.value.overrides == null)
+    print(first.value.detail.permissions["view"])
+    print(first.rest.keys()[0])
+    print(first.rest.keys()[1])
+    print(constructions())
+    const next = readDefault<Subscription>("{\"enabled\":{},\"overrides\":{\"shared\":false},\"detail\":{\"permissions\":{}},\"name\":\"晚\",\"addon\":42}")
+    print(len(next.value.enabled))
+    print(next.value.overrides!["shared"])
+    print(next.rest.keys()[0])
+    print(constructions())
+}
+verify()

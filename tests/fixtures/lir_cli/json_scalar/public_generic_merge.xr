@@ -1,0 +1,48 @@
+import {compose, recompose, forwarded} from "./generic_merge_reader"
+
+struct Item { label: string; rank: i64? }
+
+@derive(JSON)
+final class Parcel {
+    title: string
+    private secret: string
+    init(title: string, secret: string) {
+        this.title = title
+        this.secret = secret
+    }
+    reveal() -> string { return this.secret }
+}
+
+var inputs = 0
+
+fn makeParts(rest: JSON.Object) -> JSON.WithRest<Item> {
+    inputs += 1
+    return JSON.WithRest<Item>{value: Item{label: "雪"}, rest: rest}
+}
+
+fn verify() {
+    var rest: JSON.Object = {"trail": true, "city": "湖"}
+    const record = compose<bool, Item>(true, makeParts(rest))
+    print(JSON.value(record))
+    print(inputs)
+    const item = Item{label: "first", rank: 21}
+    const parts = JSON.WithRest<Item>{value: item, rest: rest}
+    print(JSON.value(recompose(parts)))
+    rest.set("city", "new")
+    print(JSON.value(record))
+
+    const parcel = Parcel("包", "hidden")
+    const classParts = JSON.WithRest<Parcel>{value: parcel, rest: rest}
+    print(JSON.value(forwarded(classParts, false)))
+    print(parcel.reveal())
+
+    var dynamic: JSON.Object = {"first": 7}
+    const objectParts = JSON.WithRest<JSON.Object>{value: dynamic, rest: rest}
+    var result = recompose(objectParts)
+    result.set("first", 9)
+    print(JSON.value(result))
+    print(JSON.value(dynamic))
+    print(JSON.value(rest))
+}
+
+verify()

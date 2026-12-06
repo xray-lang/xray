@@ -1,0 +1,28 @@
+struct Child { name: string = "雪"; count: i64 = 12 }
+struct Config { id: i64; mode: string = "live"; label: string? = "unknown"; child: Child }
+
+fn verify() {
+    const profile = try! JSON.parse<Config>("{\"id\":7,\"child\":{}}")
+    print(profile.mode)
+    print(profile.label!)
+    print(profile.child.name)
+    print(profile.child.count)
+
+    const parts = JSON.parseWithRest<Config>("{\"id\":4,\"label\":null,\"child\":{\"count\":2},\"meta\":1}")
+    print(parts.value.label == null)
+    print(parts.value.mode)
+    print(parts.value.child.name)
+    print(parts.value.child.count)
+    print(JSON.value(parts.rest))
+
+    try { JSON.parse<Config>("{\"child\":{}}") } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.MissingField)
+        print("missing")
+    }
+    try { JSON.parse<Config>("{\"id\":2,\"mode\":null,\"child\":{}}") } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.TypeMismatch)
+        print("mismatch")
+    }
+}
+
+verify()

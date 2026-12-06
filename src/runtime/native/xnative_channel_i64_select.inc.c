@@ -11,15 +11,23 @@ XRAY_API void xrt_native_channel_i64_select_drop(XrtChannelI64Select *token) {
     *token = (XrtChannelI64Select){0};
 }
 
-static XrtChannelI64SelectResult channel_i64_select_poll(XrtChannelI64Select *token, uint32_t source) {
+static XrtChannelI64SelectResult channel_i64_select_poll(XrtChannelI64Select *token, int64_t delay, uint32_t source) {
     XrtChannelWinner winner = {0};
     XrtManagedStatus status;
-    do {
+    for (;;) {
         uint64_t entropy;
         xr_random_bytes((unsigned char *)&entropy, sizeof(entropy));
         status = token->deadline ? xrt_channel_select_poll_until(token->selection, token->deadline, entropy, &winner) :
             xrt_channel_select_poll(token->selection, entropy, false, &winner);
-    } while (status == XRT_MANAGED_OK && winner.choice == XRT_CHANNEL_REROLL);
+        if (status != XRT_MANAGED_OK) break;
+        if (winner.choice == XRT_CHANNEL_REROLL) continue;
+        if (winner.choice != XRT_CHANNEL_PENDING || !delay) break;
+        /* A positive wait budget starts only after the first pending probe.
+         * Once armed, the same deadline participates in all later probes. */
+        status = xrt_channel_deadline_new(xrt_execution_tasks(), delay, &token->deadline);
+        if (status != XRT_MANAGED_OK) break;
+        delay = 0;
+    }
     if (status == XRT_MANAGED_OK && winner.choice == XRT_CHANNEL_PENDING) {
         status = xrt_channel_select_park(xrt_execution_tasks(), token->selection, token->deadline, &token->watch);
         if (status == XRT_MANAGED_OK) {
@@ -77,7 +85,7 @@ XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_resume(XrtChann
         xrt_native_channel_i64_select_drop(token);
         xrt_native_task_check_result(cancelled, source);
     }
-    return channel_i64_select_poll(token, source);
+    return channel_i64_select_poll(token, 0, source);
 }
 
 XRAY_API XrtChannelI64SelectArm *xrt_native_channel_i64_select_arms_new(uint32_t count, uint32_t source) {
@@ -136,14 +144,16 @@ static XrtChannelI64SelectResult channel_i64_select_begin(const XrtChannelI64Sel
     }
     xrt_native_channel_i64_select_arms_drop(owned, count);
     if (storage) xrt_managed_metadata_free(scheduler->billing, storage, bytes);
-    if (status == XRT_MANAGED_OK && fallback == XRT_SELECT_I64_AFTER)
-        status = xrt_channel_deadline_new(scheduler, ms, &empty->deadline);
+    if (status == XRT_MANAGED_OK && fallback == XRT_SELECT_I64_AFTER) {
+        if (ms < 0 || ms > XRT_TIMER_MAX_DELAY_MS) status = XRT_MANAGED_BOUNDS;
+        else if (!ms) status = xrt_channel_deadline_new(scheduler, 0, &empty->deadline);
+    }
     if (status != XRT_MANAGED_OK) {
         xrt_native_channel_i64_select_drop(empty);
         xrt_native_managed_failure(status, source);
     }
     empty->count = count;
-    return channel_i64_select_poll(empty, source);
+    return channel_i64_select_poll(empty, fallback == XRT_SELECT_I64_AFTER ? ms : 0, source);
 }
 
 XRAY_API XrtChannelI64SelectResult xrt_native_channel_i64_select_begin(const XrtChannelI64SelectArm *arms,

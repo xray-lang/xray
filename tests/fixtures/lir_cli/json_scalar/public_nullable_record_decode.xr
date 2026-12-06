@@ -1,0 +1,81 @@
+struct Child { code: i64; note: string? }
+
+struct Profile {
+    id: i64
+    age: i64?
+    score: f64?
+    enabled: bool?
+    label: string?
+    child: Child?
+    level: i64??
+    raw: JSON.Value?
+    details: JSON.Object?
+}
+
+fn decode(text: string, policy: JSON.UnknownFields) -> Profile? {
+    return JSON.decode<Profile>(try! JSON.parseValue(text), policy)
+}
+
+fn decodeObject(text: string) -> Profile? {
+    return JSON.decodeObject<Profile>(try! JSON.parseObject(text))
+}
+
+fn expectPathError(root: JSON.Value, path: JSON.Path, wanted: JSON.PathError) {
+    var caught = false
+    try {
+        JSON.require<Profile>(root, path)
+    } catch (error: JSON.PathError) {
+        assertEqual(error, wanted)
+        print(error)
+        caught = true
+    }
+    assert(caught)
+}
+
+fn verify() {
+    const absent = decodeObject("{\"id\":1}")!
+    print(absent.id)
+    assert(absent.age == null && absent.score == null && absent.enabled == null)
+    assert(absent.label == null && absent.child == null && absent.level == null)
+    assert(absent.raw == null && absent.details == null)
+    print("omitted")
+
+    const empty = decodeObject("{\"id\":2,\"age\":null,\"label\":null,\"child\":null,\"level\":null,\"raw\":null,\"details\":null}")!
+    assert(empty.age == null && empty.label == null && empty.child == null && empty.level == null)
+    assert(empty.raw != null && JSON.isNull(empty.raw!) && empty.details == null)
+    print("explicit null")
+
+    const full = decodeObject("{\"id\":3,\"age\":9,\"score\":2.5,\"enabled\":true,\"label\":\"雪\",\"child\":{\"code\":4},\"level\":6,\"raw\":[\"retained\"],\"details\":{\"a\":7}}")!
+    print(full.age!)
+    print(full.score!)
+    print(full.enabled!)
+    print(full.label!)
+    print(full.child!.code)
+    assert(full.child!.note == null)
+    print((full.level!)!)
+    print(JSON.asArray(full.raw!)![0])
+    print(full.details!["a"])
+
+    assert(decode("{\"id\":1,\"unexpected\":0}", JSON.UnknownFields.Reject) == null)
+    const extra = "{\"id\":4,\"child\":{\"code\":9,\"extra\":1},\"extra\":2}"
+    assert(decode(extra, JSON.UnknownFields.Reject) == null)
+    assert(decodeObject("{\"id\":4,\"child\":{\"code\":9,\"extra\":1}}") == null)
+    print(decode(extra, JSON.UnknownFields.Ignore)!.child!.code)
+    assert(decode("{\"label\":\"missing id\"}", JSON.UnknownFields.Ignore) == null)
+    assert(decode("{\"id\":5,\"age\":\"wrong\"}", JSON.UnknownFields.Ignore) == null)
+    assert(decode("{\"id\":5,\"child\":{\"note\":null}}", JSON.UnknownFields.Ignore) == null)
+    print("rejection")
+
+    const root = try! JSON.parseValue("{\"records\":[{\"id\":6},{\"id\":7,\"age\":false},null]}")
+    print(JSON.get<Profile>(root, ["records", 0])!.id)
+    assert(JSON.get<Profile>(root, ["records", 1]) == null)
+    assert(JSON.get<Profile>(root, ["records", 2]) == null)
+    assert(JSON.get<Profile>(root, ["records", 3]) == null)
+    const required = try! JSON.require<Profile>(root, ["records", 0])
+    assert(required.label == null)
+    print(required.id)
+    expectPathError(root, ["records", 1], JSON.PathError.TypeMismatch)
+    expectPathError(root, ["records", 3], JSON.PathError.NotFound)
+}
+
+verify()

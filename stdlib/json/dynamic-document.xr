@@ -3,9 +3,12 @@ import {jsonUnquote} from "./string-decoding"
 import {jsonInteger} from "./number-decoding"
 import {jsonFloat} from "./float-decoding"
 
+fn tokenText(bytes: Array<u8>, start: i64, end: i64) -> string {
+    return try! string.fromUtf8(bytes[start:end])
+}
+
 fn decodedKey(bytes: Array<u8>, start: i64, end: i64) -> string {
-    const token = try! string.fromUtf8(bytes[start:end])
-    return jsonUnquote(token)!
+    return jsonUnquote(tokenText(bytes, start, end))!
 }
 
 fn recordKey(key: string, level: i64, latest: ref Map<string, i64>,
@@ -45,8 +48,7 @@ fn numberInRange(bytes: Array<u8>, start: i64, end: i64) -> bool {
     return jsonInteger(try! string.fromUtf8(bytes[start:end])) != null
 }
 
-fn checkDocument(text: string) -> DynamicRoot {
-    const bytes = text.copyBytes()
+fn checkDocument(bytes: Array<u8>) -> DynamicRoot {
     var frames: Array<i64> = [0]
     var latest = Map<string, i64>()
     var marks: Array<i64> = []
@@ -100,10 +102,264 @@ fn checkDocument(text: string) -> DynamicRoot {
     return DynamicRoot.Invalid
 }
 
+// Call only when the scanner rejects a document.
+fn documentError(result: DynamicRoot) -> JSON.ParseError {
+    if (result == DynamicRoot.Duplicate) { return JSON.ParseError.DuplicateField }
+    if (result == DynamicRoot.OutOfRange) { return JSON.ParseError.OutOfRange }
+    return JSON.ParseError.InvalidSyntax
+}
+
 export fn jsonCheckDynamicDocument(text: string) throws(JSON.ParseError) -> bool {
-    const result = checkDocument(text)
-    if (result == DynamicRoot.Invalid) { throw JSON.ParseError.InvalidSyntax }
-    if (result == DynamicRoot.Duplicate) { throw JSON.ParseError.DuplicateField }
-    if (result == DynamicRoot.OutOfRange) { throw JSON.ParseError.OutOfRange }
+    const result = checkDocument(text.copyBytes())
+    if (result != DynamicRoot.Object && result != DynamicRoot.Other) { throw documentError(result) }
     return result == DynamicRoot.Object
+}
+
+fn decodedScalar(bytes: Array<u8>, start: i64, end: i64) -> JSON.Value {
+    const first = bytes[start]
+    if (first == 110) { return JSON.value<JSON.Value>(null) }
+    if (first == 116 || first == 102) { return JSON.value(first == 116) }
+    const token = tokenText(bytes, start, end)
+    if (first == 34) { return JSON.value(jsonUnquote(token)!) }
+    for (var i = start; i < end; i++) {
+        const byte = bytes[i]
+        if (byte == 46 || byte == 69 || byte == 101) { return JSON.value(jsonFloat(token)!) }
+    }
+    return JSON.value(jsonInteger(token)!)
+}
+
+fn decodedArray(values: Array<JSON.Value>, links: Array<i64>, mark: i64) -> JSON.Value {
+    var result: Array<JSON.Value> = []
+    for (var i = mark; i < len(links); i++) {
+        result.push(values[links[i]])
+    }
+    return JSON.value(result)
+}
+
+fn decodedObject(values: Array<JSON.Value>, links: Array<i64>, names: Array<string>,
+              linkKeys: Array<i64>, mark: i64) -> JSON.Value {
+    var result = Map<string, JSON.Value>()
+    for (var i = mark; i < len(links); i++) {
+        result.set(names[linkKeys[i]], values[links[i]])
+    }
+    return JSON.value(result)
+}
+
+// The grammar was checked before construction. Links index the already owned
+// values, and each container takes only the children above its frame mark.
+fn materializeDocument(bytes: Array<u8>) -> JSON.Value {
+    var states: Array<i64> = [0]
+    var frameKeys: Array<i64> = [-1]
+    var marks: Array<i64> = [0]
+    var links: Array<i64> = []
+    var linkKeys: Array<i64> = []
+    var keys: Array<string> = []
+    var values: Array<JSON.Value> = []
+    var pendingKey = -1
+    var end: i64 = 0
+    while (len(states) > 0) {
+        const top = len(states) - 1
+        const state = states[top]
+        const start = jsonWhitespaceEnd(bytes, end)
+        const step = jsonFrameStep(bytes, start, state)
+        const command = step.1
+        end = step.0
+        if (command == -2) { break }
+        const first = bytes[start]
+        if (command == -1) {
+            const mark = marks.pop()!
+            const key = frameKeys.pop()!
+            states.pop()
+            const node = first == 125 ? decodedObject(values, links, keys, linkKeys, mark) :
+                decodedArray(values, links, mark)
+            while (len(links) > mark) {
+                links.pop()
+                linkKeys.pop()
+            }
+            links.push(len(values))
+            linkKeys.push(key)
+            values.push(node)
+        } else if (command >= 16) {
+            states[top] = command >> 4
+            states.push(command & 15)
+            frameKeys.push(pendingKey)
+            marks.push(len(links))
+            pendingKey = -1
+        } else {
+            states[top] = command
+            if (jsonKeyCompleted(command)) {
+                pendingKey = len(keys)
+                keys.push(decodedKey(bytes, start, end))
+            } else if (state == 0 || state == 2 || state == 4 || state == 7) {
+                links.push(len(values))
+                linkKeys.push(pendingKey)
+                values.push(decodedScalar(bytes, start, end))
+                pendingKey = -1
+            }
+        }
+    }
+    return values[links[0]]
+}
+
+export fn jsonParseDynamicValue(text: string) throws(JSON.ParseError) -> JSON.Value {
+    const bytes = text.copyBytes()
+    const result = checkDocument(bytes)
+    if (result != DynamicRoot.Object && result != DynamicRoot.Other) { throw documentError(result) }
+    return materializeDocument(bytes)
+}
+
+export fn jsonParseDynamicObject(text: string) throws(JSON.ParseError) -> JSON.Object {
+    const bytes = text.copyBytes()
+    const result = checkDocument(bytes)
+    if (result == DynamicRoot.Other) { throw JSON.ParseError.TypeMismatch }
+    if (result != DynamicRoot.Object) { throw documentError(result) }
+    return JSON.asObject(materializeDocument(bytes))!
+}
+
+// Each index entry is (byte start, byte end, next sibling entry). The
+// exclusive sibling offset skips a whole subtree without rereading it.
+export fn jsonStrictTokenIndex(bytes: Array<u8>) throws(JSON.ParseError) -> Array<i64> {
+    var frames: Array<i64> = [0]
+    var opened: Array<i64> = []
+    var entries: Array<i64> = []
+    var latest = Map<string, i64>()
+    var marks: Array<i64> = []
+    var keys: Array<string> = []
+    var previous: Array<i64> = []
+    var end: i64 = 0
+    var duplicate = false
+    while (len(frames) > 0) {
+        const start = jsonWhitespaceEnd(bytes, end)
+        const top = len(frames) - 1
+        const state = frames[top]
+        const step = jsonFrameStep(bytes, start, state)
+        if (step.0 < 0) { throw JSON.ParseError.InvalidSyntax }
+        end = step.0
+        const command = step.1
+        if (command == -2) { break }
+        if (command == -1) {
+            const first = opened.pop()!
+            entries[first + 1] = end
+            entries[first + 2] = len(entries)
+            if (bytes[start] == 125) {
+                restoreKeys(ref marks, ref latest, ref keys, ref previous)
+            }
+            frames.pop()
+        } else if (command >= 16) {
+            if (bytes[start] == 123) { marks.push(len(keys)) }
+            frames[top] = command >> 4
+            frames.push(command & 15)
+            opened.push(len(entries))
+            entries.push(start)
+            entries.push(end)
+            entries.push(0)
+        } else {
+            frames[top] = command
+            const member = jsonKeyCompleted(command)
+            if (member) {
+                const key = decodedKey(bytes, start, end)
+                if (!recordKey(key, len(marks), ref latest, ref keys, ref previous)) { duplicate = true }
+            }
+            if (member || state == 0 || state == 2 || state == 4 || state == 7) {
+                const next = len(entries) + 3
+                entries.push(start)
+                entries.push(end)
+                entries.push(next)
+            }
+        }
+    }
+    if (duplicate) { throw JSON.ParseError.DuplicateField }
+    return entries
+}
+
+fn indexedScalar(bytes: Array<u8>, start: i64, end: i64) -> JSON.Value? {
+    const first = bytes[start]
+    if (first == 110 || first == 116 || first == 102 || first == 34) {
+        return decodedScalar(bytes, start, end)
+    }
+    const token = tokenText(bytes, start, end)
+    for (var i = start; i < end; i++) {
+        const byte = bytes[i]
+        if (byte == 46 || byte == 69 || byte == 101) {
+            const number = jsonFloat(token)
+            if (number == null) { return null }
+            return JSON.value(number!)
+        }
+    }
+    const number = jsonInteger(token)
+    if (number == null) { return null }
+    return JSON.value(number!)
+}
+
+// Construct only the requested subtree. Each frame consumes its direct
+// children from the pending link suffix, using the validated entry offsets.
+export fn jsonIndexedValue(bytes: Array<u8>, index: Array<i64>, first: i64) -> JSON.Value? {
+    var starts: Array<i64> = []
+    var frameKeys: Array<i64> = []
+    var marks: Array<i64> = []
+    var links: Array<i64> = []
+    var linkKeys: Array<i64> = []
+    var keys: Array<string> = []
+    var values: Array<JSON.Value> = []
+    var event = first
+    const end = index[first + 2]
+    while (event < end || len(starts) > 0) {
+        if (len(starts) > 0 && event == index[starts[len(starts) - 1] + 2]) {
+            const opened = starts.pop()!
+            const mark = marks.pop()!
+            const key = frameKeys.pop()!
+            const value = bytes[index[opened]] == 123 ? decodedObject(values, links, keys, linkKeys, mark) :
+                decodedArray(values, links, mark)
+            while (len(links) > mark) {
+                links.pop()
+                linkKeys.pop()
+            }
+            links.push(len(values))
+            linkKeys.push(key)
+            values.push(value)
+        } else {
+            var key: i64 = -1
+            if (len(starts) > 0 && bytes[index[starts[len(starts) - 1]]] == 123) {
+                key = len(keys)
+                keys.push(decodedKey(bytes, index[event], index[event + 1]))
+                event += 3
+            }
+            const start = index[event]
+            const kind = bytes[start]
+            if (kind == 91 || kind == 123) {
+                starts.push(event)
+                marks.push(len(links))
+                frameKeys.push(key)
+            } else {
+                const value = indexedScalar(bytes, start, index[event + 1])
+                if (value == null) { return null }
+                links.push(len(values))
+                linkKeys.push(key)
+                values.push(value!)
+            }
+            event += 3
+        }
+    }
+    return values[links[0]]
+}
+
+export fn jsonLocatePath(root: JSON.Value, path: JSON.Path) -> JSON.Value? {
+    var current = root
+    for (var step = 0; step < len(path); step++) {
+        const segment = path[step]
+        if (segment is string) {
+            const object = JSON.asObject(current)
+            if (object == null || !object!.containsKey(segment)) { return null }
+            current = object![segment]
+        } else {
+            const array = JSON.asArray(current)
+            if (array == null || segment < 0 || segment >= len(array!)) { return null }
+            current = array![segment]
+        }
+    }
+    return current
+}
+
+export fn jsonContainsPath(root: JSON.Value, path: JSON.Path) -> bool {
+    return jsonLocatePath(root, path) != null
 }
