@@ -2687,6 +2687,36 @@ static void managed_host_pipe(void) {
     CHECK(xrt_value_root_drain(&peer) == XR_OS_IO_OK && xrt_value_root_empty(&peer));
 }
 
+typedef struct PipeOpenRequest {
+    unsigned polls, cancel_at;
+} PipeOpenRequest;
+
+static bool pipe_open_current(void *context) {
+    PipeOpenRequest *request = context;
+    return ++request->polls < request->cancel_at;
+}
+
+static void controlled_pipe_open(void *context) {
+    int64_t read = -13, write = -17;
+    CHECK(!xrt_native_pipe_open(&read, &write, 0) && read == -13 && write == -17);
+    CHECK(((PipeOpenRequest *)context)->polls == ((PipeOpenRequest *)context)->cancel_at);
+}
+
+static void managed_host_pipe_cancelled(void) {
+    XrtLocationOwner *owner = locations("pipe-open.xr");
+    const unsigned stages[] = {1, 4};
+    for (size_t stage = 0; stage < sizeof(stages) / sizeof(*stages); ++stage) {
+        PipeOpenRequest request = {.cancel_at=stages[stage]};
+        XrtHostExecutionControl control = {.context=&request, .current=pipe_open_current};
+        XrtValueRoot root = {0};
+        XrtExecutionFailure failure = {0};
+        CHECK(xrt_run_embedded_owned_controlled(owner, &failure, controlled_pipe_open,
+            &request, &root, &control) == XRT_EXECUTION_COMPLETED);
+        CHECK(xrt_value_root_empty(&root));
+    }
+    xrt_locations_release(owner);
+}
+
 int main(void) {
     test_action_deadline();
     managed_scopes();
@@ -2709,6 +2739,7 @@ int main(void) {
     posix_environment_mutation();
 #endif
     managed_host_pipe();
+    managed_host_pipe_cancelled();
     managed_message_owner();
     managed_assertion_owner();
     managed_map_literals();
