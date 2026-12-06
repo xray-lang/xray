@@ -68,25 +68,15 @@ static const char *c_array_member(XrLirType element) {
 static void c_array_require(LirC *c, uint32_t source) {
     c_format(c, "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, UINT32_C(%" PRIu32 "));\n", source);
 }
-static void c_values_publish_leaf(LirC *c, uint32_t value, uint32_t source) {
-    const XrLirValueHome *home=&c->homes->values[value];
-    XR_CHECK(c->homes->owned_frame_needed && home->owner_count==1 && !home->parameter &&
-        home->first_owner<c->homes->frame.slot_count && home->temporary_first_owner<c->homes->frame.slot_count &&
-        home->first_owner!=home->temporary_first_owner,
-        "leaf publication uses distinct real owner slots in its one stable Frame");
-    c_format(c, "    { XrtManagedStatus status = xrt_place_frame_move_replace(xrl_frame, %zu, %zu);\n",
-        home->first_owner,home->temporary_first_owner);
-    c_array_require(c,source); c_text(c, "    }\n");
-}
 /* Borrowed input stays protected by its actual caller or source home. Retain
  * and adoption return normally before a failure can leave the C activation. */
 static void c_array_copy_end(LirC *c, uint32_t value, uint32_t source) {
     const XrLirValueHome *home=&c->homes->values[value];
     c_text(c, ";\n");
     c_format(c, "    if (!xrt_managed_retain(owner)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, UINT32_C(%" PRIu32 "));\n",source);
-    c_format(c, "    XrtManagedStatus status=xrt_managed_slot_replace(xrl_frame, %zu, &owner);\n",home->temporary_first_owner);
+    c_format(c, "    XrtManagedStatus status=xrt_managed_slot_replace(xrl_frame, %zu, &owner);\n",home->first_owner);
     c_text(c, "    if (status != XRT_MANAGED_OK) { xrt_managed_drop(owner);\n"); c_array_require(c,source);
-    c_text(c, "    } }\n"); c_values_publish_leaf(c,value,source);
+    c_text(c, "    } }\n");
 }
 /* The adopted formal already carries the caller's reference. Adoption is
  * the entry block's first event, so the home's slot is still empty and takes
@@ -139,7 +129,7 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
     c_values_ensure(c,source);
     if (shape->operation == XR_LIR_ARRAY_OP_NEW) {
         const XrLirValueHome *home = &c->homes->values[v->result];
-        c_frame_home_store(c,home->temporary_first_owner);
+        c_frame_home_store(c,home->first_owner);
         c_format(c,"xrt_native_array_inline_create(&xrl_value_image, UINT32_C(%" PRIu32 "), ",home->type);
         if (!v->operand_count) c_text(c,"NULL");
         else {
@@ -151,7 +141,6 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
             c_text(c,"}");
         }
         c_format(c,", UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")));\n",v->operand_count,source);
-        c_values_publish_leaf(c,v->result,source);
         return;
     }
     if (shape->operation == XR_LIR_ARRAY_OP_PUSH) {
@@ -186,7 +175,7 @@ static void c_task_array_call(LirC *c, const XrLirInstructionView *v,
     XrLirType element, XrLirArrayOperation op, uint32_t source) {
     if (op == XR_LIR_ARRAY_OP_NEW) {
         c_values_ensure(c, source);
-        c_frame_home_store(c, c->homes->values[v->result].temporary_first_owner);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_format(c, "xrt_native_task_array_create(%s, ",
             element == XR_LIR_TASK_STRING ? "XRT_VALUE_ARRAY_TASK_STRING" :
             element == XR_LIR_TASK_I64 ? "XRT_VALUE_ARRAY_TASK_I64" : "XRT_VALUE_ARRAY_TASK_UNIT");
@@ -199,7 +188,6 @@ static void c_task_array_call(LirC *c, const XrLirInstructionView *v,
             c_text(c, "}");
         } else c_text(c, "NULL");
         c_format(c, ", %u, %u));\n", v->operand_count, source);
-        c_values_publish_leaf(c, v->result, source);
         if (c->status == XR_LIR_C_OK) c->array_frame_block = c->block;
     } else if (op == XR_LIR_ARRAY_OP_PUSH) {
         c_values_ensure(c, source);
@@ -255,17 +243,16 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
     if (shape->operation != XR_LIR_ARRAY_OP_GET || element == XR_LIR_STRING) c_values_ensure(c,source);
     const XrLirValueHome *home=v->result ? &c->homes->values[v->result] : NULL;
     if (shape->operation == XR_LIR_ARRAY_OP_WITH_CAPACITY) {
-        c_frame_home_store(c,home->temporary_first_owner);
+        c_frame_home_store(c,home->first_owner);
         c_format(c,"xrt_native_array_with_capacity(%s, ",kind);
         c_value(c,v->operands[0]);
         c_format(c,", UINT32_C(%" PRIu32 ")));\n",source);
-        c_values_publish_leaf(c,v->result,source);
         if (c->status == XR_LIR_C_OK) c->array_frame_block = c->block;
         return;
     }
     switch (shape->operation) {
     case XR_LIR_ARRAY_OP_NEW:
-        c_frame_home_store(c,home->temporary_first_owner);
+        c_frame_home_store(c,home->first_owner);
         c_format(c,"xrt_native_array_create(&(XrtArrayInput){%s, ",kind);
         if (!v->operand_count) c_text(c,"NULL");
         else {
@@ -278,7 +265,6 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
             c_text(c,"}");
         }
         c_format(c,", %" PRIu32 "}, UINT32_C(%" PRIu32 ")));\n",v->operand_count,source);
-        c_values_publish_leaf(c,v->result,source);
         /* Both setup and publication must succeed before later instructions
          * run. This function's Frame cannot leave until a terminating return.
          * Merely emitting an ensure inside conditional C proves nothing. */
@@ -286,11 +272,10 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         return;
     case XR_LIR_ARRAY_OP_GET:
         if (element != XR_LIR_STRING) { c_array_scalar_get(c,v,source); return; }
-        c_frame_home_store(c,c->homes->values[v->result].temporary_first_owner);
+        c_frame_home_store(c,c->homes->values[v->result].first_owner);
         c_text(c,"xrt_native_array_string_read_copy(");
         c_value(c,v->operands[0]); c_text(c,", "); c_value(c,v->operands[1]);
         c_format(c,", UINT32_C(%" PRIu32 ")));\n",source);
-        c_values_publish_leaf(c,v->result,source);
         return;
     case XR_LIR_ARRAY_OP_RANDOM_BYTES: {
         const XrLirHomeBinding *binding = &c->homes->bindings[v->operands[0]];
@@ -319,20 +304,20 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         return;
     }
     case XR_LIR_ARRAY_OP_REPEAT:
-        c_frame_home_store(c,home->temporary_first_owner); c_text(c,"xrt_native_array_repeat(&(XrtArrayItem)");
+        c_frame_home_store(c,home->first_owner); c_text(c,"xrt_native_array_repeat(&(XrtArrayItem)");
         c_array_item(c,element,v->operands[1]); c_text(c,", "); c_value(c,v->operands[0]);
-        c_format(c,", UINT32_C(%" PRIu32 ")));\n",source); c_values_publish_leaf(c,v->result,source); return;
+        c_format(c,", UINT32_C(%" PRIu32 ")));\n",source); return;
     case XR_LIR_ARRAY_OP_RESERVE:
-        c_frame_home_store(c,home->temporary_first_owner); c_text(c,"xrt_native_array_reserve(");
+        c_frame_home_store(c,home->first_owner); c_text(c,"xrt_native_array_reserve(");
         c_value(c,v->operands[0]); c_format(c,", %s, ",kind); c_value(c,v->operands[1]);
-        c_format(c,", UINT32_C(%" PRIu32 ")));\n",source); c_values_publish_leaf(c,v->result,source); return;
+        c_format(c,", UINT32_C(%" PRIu32 ")));\n",source); return;
     case XR_LIR_ARRAY_OP_COPY_STRING_BYTES:
-        c_frame_home_store(c,home->temporary_first_owner); c_text(c,"xrt_native_string_copy_bytes((const XrtStringBacking *)");
+        c_frame_home_store(c,home->first_owner); c_text(c,"xrt_native_string_copy_bytes((const XrtStringBacking *)");
         c_value(c,v->operands[0]); c_format(c,", UINT32_C(%" PRIu32 ")));\n",source);
-        c_values_publish_leaf(c,v->result,source); return;
+        return;
     case XR_LIR_ARRAY_OP_DISPLAY:
-        c_frame_home_store(c,home->temporary_first_owner); c_text(c,"xrt_native_array_display("); c_value(c,v->operands[0]);
-        c_format(c,", %s, UINT32_C(%" PRIu32 ")));\n",kind,source); c_values_publish_leaf(c,v->result,source); return;
+        c_frame_home_store(c,home->first_owner); c_text(c,"xrt_native_array_display("); c_value(c,v->operands[0]);
+        c_format(c,", %s, UINT32_C(%" PRIu32 ")));\n",kind,source); return;
     default: c_error(c,XR_LIR_C_UNSUPPORTED,"Array operation has no target receiver"); return;
     }
 }

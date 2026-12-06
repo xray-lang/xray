@@ -50,8 +50,7 @@ static XrtManagedStatus rbc_value_map_literal(const XrRbcModule *module, XrRbcSt
     if (!home) return XRT_MANAGED_ARGUMENT;
     XrtManagedHeader *made=strings ? xrt_native_map_string_literal_create(literal,string_inputs,source) :
         xrt_native_map_literal_create(literal,inputs,source);
-    XrtManagedStatus status=rbc_value_store_owner(activation,home->temporary_first_owner,XRT_MANAGED_OK,made);
-    return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
+    return rbc_value_store_owner(activation,home->first_owner,XRT_MANAGED_OK,made);
 }
 static XrtManagedStatus rbc_value_map_new(XrRbcStack *stack,RbcValueActivation *activation,
     XrRbcValueAccess access,const XrtBackingTypes *types) {
@@ -71,8 +70,7 @@ static XrtManagedStatus rbc_value_map_new(XrRbcStack *stack,RbcValueActivation *
     const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
     XrtManagedHeader *made=NULL;
     XrtManagedStatus status=xrt_map_backing_create(types,keys,values,count,&made);
-    status=rbc_value_store_owner(activation,home->temporary_first_owner,status,made);
-    return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
+    return rbc_value_store_owner(activation,home->first_owner,status,made);
 }
 static inline const XrtManagedHeader *rbc_map_borrow_local_slot(
     const XrtManagedFrameLocations *locations, uint32_t index) {
@@ -159,8 +157,7 @@ static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack 
         XrtMapProjection projection=access.index==XR_LIR_MAP_OP_DISPLAY ? XRT_MAP_DISPLAY :
             access.index==XR_LIR_MAP_OP_KEYS ? XRT_MAP_KEYS : XRT_MAP_VALUES;
         XrtManagedHeader *made=xrt_native_map_project(&map->managed,projection,source);
-        XrtManagedStatus status=rbc_value_store_owner(activation,home->temporary_first_owner,XRT_MANAGED_OK,made);
-        return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
+        return rbc_value_store_owner(activation,home->first_owner,XRT_MANAGED_OK,made);
     }
     return XRT_MANAGED_ARGUMENT;
 }

@@ -46,7 +46,7 @@ static XrtManagedStatus rbc_value_cell_step(const XrRbcModule *module,XrRbcStack
         if (create) {
             XrtManagedHeader *made=NULL;
             status=xrt_i64_cell_create(stack->values->environments[home->type-1],bits,&made);
-            status=rbc_value_store_owner(activation,home->temporary_first_owner,status,made);
+            status=rbc_value_store_owner(activation,home->first_owner,status,made);
         }
         else if (read) {
             status=xrt_i64_cell_read((const XrtI64Cell *)cell,&bits);
@@ -56,19 +56,17 @@ static XrtManagedStatus rbc_value_cell_step(const XrRbcModule *module,XrRbcStack
         const XrLirValueHome *result=rbc_value_home(activation->code,payload);
         XrtManagedHeader *made=NULL;
         status=xrt_map_cell_read_copy((const XrtMapCell *)cell,&made);
-        status=rbc_value_store_owner(activation,result->temporary_first_owner,status,made);
+        status=rbc_value_store_owner(activation,result->first_owner,status,made);
     } else {
         XrtPlace place; const XrtManagedHeader *map=NULL;
-        status=rbc_value_place(rbc_value_origin(activation,payload),false,0,&place);
+        status=rbc_value_place(rbc_value_origin(activation,payload),0,&place);
         if (status==XRT_MANAGED_OK) status=xrt_place_borrow(place,&map);
         if (status==XRT_MANAGED_OK && create) {
             XrtManagedHeader *made=NULL;
             status=xrt_map_cell_create(stack->values->environments[home->type-1],(const XrtMapBacking *)map,&made);
-            status=rbc_value_store_owner(activation,home->temporary_first_owner,status,made);
+            status=rbc_value_store_owner(activation,home->first_owner,status,made);
         } else if (status==XRT_MANAGED_OK)
             status=xrt_map_cell_write_exclusive((XrtMapCell *)cell,(const XrtMapBacking *)map);
     }
-    if (status==XRT_MANAGED_OK && (create || (!integer && read)))
-        status=rbc_value_publish_leaf(activation,create ? access.result : payload);
     return status;
 }

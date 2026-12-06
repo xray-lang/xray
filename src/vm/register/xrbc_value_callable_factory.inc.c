@@ -6,19 +6,29 @@
  *
  * xrbc_value_callable_factory.inc.c - Real Env factories and borrowed Frame caches
  */
+/* Publishes an owned binding over a callable home: its entry and environment
+ * bytes and its owner field change before the replaced Env retires. The
+ * binding's owner reference is consumed, also when the home is rejected. */
 static XrtManagedStatus rbc_value_function_publish(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,uint32_t value,const XrtFunction *binding) {
-    RbcValueOrigin destination={activation,value};
+    const XrLirValueHome *home=rbc_value_home(activation->code,value);
     RbcValuePayload payload;
-    XrtManagedStatus status=rbc_value_payload(module,stack,destination,&payload);
-    if (status!=XRT_MANAGED_OK) return status;
-    activation->publication_count=1;
-    activation->publications[0]=(RbcValuePublication){.destination=payload,.snapshot=(const uint8_t *)binding};
-    XrtPlace to,temporary;
-    status=rbc_value_place(destination,false,0,&to);
-    if (status==XRT_MANAGED_OK) status=rbc_value_place(destination,true,0,&temporary);
-    const XrtPlacePublication publication={rbc_value_publication,activation};
-    return status==XRT_MANAGED_OK ? xrt_place_move_replace(to,temporary,&publication) : status;
+    XrtManagedStatus status=rbc_value_payload(module,stack,(RbcValueOrigin){activation,value},&payload);
+    XrtManagedHeader **owner=status==XRT_MANAGED_OK && home && home->owner_count==1 ?
+        xrt_managed_frame_local_owner(&activation->frame_locations,home->first_owner) : NULL;
+    if (status==XRT_MANAGED_OK && (!owner || payload.lanes || payload.size!=sizeof(*binding)))
+        status=XRT_MANAGED_ARGUMENT;
+    if (status!=XRT_MANAGED_OK) {
+        xrt_managed_drop(binding->owner);
+        return status;
+    }
+    for (size_t b=0;b<payload.span_count;++b)
+        memcpy(payload.address+payload.spans[b].offset,(const uint8_t *)binding+payload.spans[b].offset,
+            payload.spans[b].size);
+    XrtManagedHeader *old=*owner;
+    *owner=binding->owner;
+    xrt_managed_drop(old);
+    return XRT_MANAGED_OK;
 }
 static XrtManagedStatus rbc_value_function_new(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access) {
@@ -86,15 +96,10 @@ static XrtManagedStatus rbc_value_function_new(const XrRbcModule *module,XrRbcSt
     XrtManagedHeader *owner=NULL;
     status=xrt_environment_create(stack->values->environments[home->environment_type-1],
         environment->size ? activation->snapshots : NULL,&owner);
-    status=rbc_value_store_owner(activation,home->temporary_first_owner,status,owner);
-    if (status!=XRT_MANAGED_OK) return status;
-    if (status==XRT_MANAGED_OK) {
-        binding.owner=owner; binding.environment=(uintptr_t)(owner+1);
-        status=rbc_value_function_publish(module,stack,activation,access.result,&binding);
-    }
     if (status!=XRT_MANAGED_OK) {
-        XrtManagedStatus cleanup=xrt_managed_slot_drop(activation->frame,home->temporary_first_owner);
-        XR_CHECK(cleanup==XRT_MANAGED_OK,"a failed callable publication retires only its prepared temporary");
+        xrt_managed_drop(owner);
+        return status;
     }
-    return status;
+    binding.owner=owner; binding.environment=(uintptr_t)(owner+1);
+    return rbc_value_function_publish(module,stack,activation,access.result,&binding);
 }

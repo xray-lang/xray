@@ -1469,7 +1469,7 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
                 status = rbc_value_string_borrow(activation, values[p], &text);
                 header = (const XrtManagedHeader *)text;
             } else {
-                status = rbc_value_place(rbc_value_origin(activation, values[p]), false, 0, &place);
+                status = rbc_value_place(rbc_value_origin(activation, values[p]), 0, &place);
                 if (status == XRT_MANAGED_OK) status = xrt_place_borrow(place, &header);
             }
             if (status == XRT_MANAGED_OK && (!header ||

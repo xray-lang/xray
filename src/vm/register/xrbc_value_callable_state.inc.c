@@ -38,24 +38,21 @@ static XrtManagedStatus rbc_value_function_state(const XrRbcModule *module,XrRbc
         if (status!=XRT_MANAGED_OK) return status;
         memcpy(&binding,borrow,sizeof(binding));
         XrtExternalOwner external;
-        XrtPlace temporary;
         status=xrt_module_external_owner(operand->state_ref->reference,0,&external);
-        if (status==XRT_MANAGED_OK) status=rbc_value_place((RbcValueOrigin){activation,value},true,0,&temporary);
         /* No allocator or user callback intervenes between the checked borrow
-         * and retaining its true owner leaf into the already empty temp. */
-        if (status==XRT_MANAGED_OK) status=xrt_place_copy_replace(temporary,
-            (XrtPlace){.external=&external,.nulls=XRT_PLACE_NONNULL},NULL);
-        if (status!=XRT_MANAGED_OK) return status;
+         * and retaining its true owner leaf. */
         const XrtManagedHeader *retained=NULL;
-        status=xrt_place_borrow(temporary,&retained);
-        if (status==XRT_MANAGED_OK && retained!=binding.owner) status=XRT_MANAGED_ARGUMENT;
-        if (status==XRT_MANAGED_OK) status=rbc_value_function_receive(module,&binding,home->type);
-        if (status==XRT_MANAGED_OK) status=rbc_value_function_publish(module,stack,activation,value,&binding);
+        if (status==XRT_MANAGED_OK)
+            status=xrt_place_borrow((XrtPlace){.external=&external,.nulls=XRT_PLACE_NONNULL},&retained);
+        if (status==XRT_MANAGED_OK && (!retained || retained!=binding.owner)) status=XRT_MANAGED_ARGUMENT;
+        if (status==XRT_MANAGED_OK && !xrt_managed_retain(binding.owner)) status=XRT_MANAGED_REFCOUNT;
+        if (status!=XRT_MANAGED_OK) return status;
+        status=rbc_value_function_receive(module,&binding,home->type);
         if (status!=XRT_MANAGED_OK) {
-            XrtManagedStatus cleanup=xrt_managed_slot_drop(activation->frame,home->temporary_first_owner);
-            XR_CHECK(cleanup==XRT_MANAGED_OK,"a rejected State snapshot retires only its retained temporary");
+            xrt_managed_drop(binding.owner);
+            return status;
         }
-        return status;
+        return rbc_value_function_publish(module,stack,activation,value,&binding);
     }
     status=rbc_value_function_read(module,stack,activation,value,&binding);
     if (status==XRT_MANAGED_OK) status=rbc_value_function_receive(module,&binding,home->type);

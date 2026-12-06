@@ -20,7 +20,6 @@ typedef struct XrRbcHomeLocation {
     const XrLirValueHomes *homes;
     XrtManagedFrame *frame;
     uint32_t value;
-    bool temporary;
 } XrRbcHomeLocation;
 
 /* Only the receiving compiler creates and destroys these immutable code assets.

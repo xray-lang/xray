@@ -86,8 +86,7 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
         const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
         XrtManagedHeader *made=NULL;
         status=xrt_window_lossy_utf8(&slice,source,&made);
-        status=rbc_value_store_owner(activation,home->temporary_first_owner,status,made);
-        return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
+        return rbc_value_store_owner(activation,home->first_owner,status,made);
     }
     if (access.index==XR_LIR_SLICE_OP_COPY) {
         const XrtBackingTypes *types=NULL;
@@ -95,8 +94,7 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
         const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
         XrtManagedHeader *made=NULL;
         if (status==XRT_MANAGED_OK) status=xrt_window_copy_create(types,kind,&slice,&made);
-        status=rbc_value_store_owner(activation,home->temporary_first_owner,status,made);
-        return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
+        return rbc_value_store_owner(activation,home->first_owner,status,made);
     }
     XrRbcRegister *output=rbc_value_register(stack,activation,access.result);
     if (!output) return XRT_MANAGED_ARGUMENT;

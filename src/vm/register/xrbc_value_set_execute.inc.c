@@ -20,8 +20,7 @@ static XrtManagedStatus rbc_value_set_step(const XrRbcModule *module,XrRbcStack 
         const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
         XrtManagedHeader *made=NULL;
         XrtManagedStatus status=xrt_set_backing_create(types,NULL,0,&made);
-        status=rbc_value_store_owner(activation,home->temporary_first_owner,status,made);
-        return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
+        return rbc_value_store_owner(activation,home->first_owner,status,made);
     }
     if (mutate) {
         XrtExternalOwner external; XrtPlace binding;
@@ -49,8 +48,7 @@ static XrtManagedStatus rbc_value_set_step(const XrRbcModule *module,XrRbcStack 
     if (access.index==XR_LIR_SET_DISPLAY) {
         const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
         XrtManagedHeader *made=xrt_native_set_display(&set->managed,source);
-        status=rbc_value_store_owner(activation,home->temporary_first_owner,XRT_MANAGED_OK,made);
-        return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
+        return rbc_value_store_owner(activation,home->first_owner,XRT_MANAGED_OK,made);
     }
     XrRbcRegister *result=rbc_value_register(stack,activation,access.result);
     if (!result) return XRT_MANAGED_ARGUMENT;

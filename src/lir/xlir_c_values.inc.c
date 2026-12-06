@@ -662,7 +662,7 @@ static void c_values_string_literal_at(LirC *c, const XrLirInstructionView *v, u
         c_error(c, XR_LIR_C_INVALID_LIR, "String literal has no common activation homes"); return;
     }
     const XrLirValueHome *home = c_string_home(c, v->result, c->homes->values[v->result].literal_borrow);
-    if (!home || (!home->literal_borrow && !c_string_owner_slot(c, home, true))) return;
+    if (!home || (!home->literal_borrow && !c_string_owner_slot(c, home))) return;
     XrLirLiteral literal = {c->request->module, (uint32_t)v->bits};
     const uint8_t *bytes = NULL; size_t length = 0;
     if (xr_lir_literal_view(c->request->module, literal, &bytes, &length) != XR_LIR_OK) {
@@ -790,18 +790,17 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     if (xr_lir_function_exit(v->op)) c_values_leave(c, source);
     if (v->op == XR_LIR_STRING_I64) {
         c_values_ensure(c, source);
-        c_frame_home_store(c, c->homes->values[v->result].temporary_first_owner);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_text(c, "xrt_native_string_i64_create("); c_value(c,v->operands[0]);
         c_format(c, ", UINT32_C(%" PRIu32 ")));\n",source);
-        c_values_publish_leaf(c,v->result,source);
         return true;
     }
     if (v->op == XR_LIR_STRING_F64) {
         c_values_ensure(c, source);
         c_text(c, "    { uint64_t bits; memcpy(&bits, &"); c_value(c, v->operands[0]); c_text(c, ", sizeof(bits));\n");
-        c_frame_home_store(c, c->homes->values[v->result].temporary_first_owner);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_format(c, "xrt_native_string_f64_create(bits, UINT32_C(%" PRIu32 "))); }\n", source);
-        c_values_publish_leaf(c, v->result, source); return true;
+        return true;
     }
     if (v->op == XR_LIR_STRING_LITERAL) {
         c_values_string_literal(c, v, source);
@@ -825,7 +824,7 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     }
     if (v->op == XR_LIR_STRING_REPLACE) {
         c_values_ensure(c, source);
-        c_frame_home_store(c, c->homes->values[v->result].temporary_first_owner);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_text(c, "xrt_native_string_replace_create(");
         for (uint32_t a = 0; a < 3; ++a) {
             c_text(c, a ? ", (const XrtStringBacking *)" : "(const XrtStringBacking *)");
@@ -833,19 +832,17 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         }
         c_text(c, v->bits ? ", true" : ", false");
         c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
-        c_values_publish_leaf(c, v->result, source);
         return true;
     }
     if (v->op == XR_LIR_STRING_SLICE) {
         c_values_ensure(c, source);
-        c_frame_home_store(c, c->homes->values[v->result].temporary_first_owner);
+        c_frame_home_store(c, c->homes->values[v->result].first_owner);
         c_text(c, "xrt_native_string_slice_create(");
         for (uint32_t a = 0; a < 3; ++a) {
             if (a) c_text(c, ", ");
             c_value(c, v->operands[a]);
         }
         c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
-        c_values_publish_leaf(c, v->result, source);
         return true;
     }
     if (v->op == XR_LIR_STRING_DROP) {

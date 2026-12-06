@@ -93,7 +93,7 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
     if (read) operation = "copy";
     bool string_item = push && c_value_type(c, v->operands[1]) == XR_LIR_STRING;
     if (push) operation = string_item ? "push_string" : "push";
-    if (read) c_frame_home_store(c, c->homes->values[v->result].temporary_first_owner);
+    if (read) c_frame_home_store(c, c->homes->values[v->result].first_owner);
     else c_text(c, "    ");
     c_format(c, "xrt_native_class_array_field_%s(&(XrtNativeClassField){", operation);
     c_value(c,v->operands[0]);
@@ -103,7 +103,6 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
         c_value(c, v->operands[1]);
     }
     c_format(c,read ? ", UINT32_C(%" PRIu32 ")));\n" : ", UINT32_C(%" PRIu32 "));\n",source);
-    if (read) c_values_publish_leaf(c,v->result,source);
 }
 static void c_class_string_field(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     bool read = v->op == XR_LIR_CLASS_FIELD;
@@ -355,10 +354,9 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         if (class_new) {
             c_values_ensure(c, source);
             const XrLirValueHome *home = &c->homes->values[destination];
-            c_frame_home_store(c, home->temporary_first_owner);
+            c_frame_home_store(c, home->first_owner);
             c_format(c, "xrt_native_class_create(&xrl_value_image, UINT32_C(%" PRIu32
                 "), &input, UINT32_C(%" PRIu32 ")));\n", home->type, source);
-            c_values_publish_leaf(c, destination, source);
         } else if (owned) {
             c_values_replace_begin(c, destination, source); c_text(c, "&input"); c_values_replace_end(c, source);
         } else c_format(c, "    v%" PRIu32 " = input;\n", destination);

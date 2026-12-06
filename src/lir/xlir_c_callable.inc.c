@@ -556,7 +556,7 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         if (event->transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_COPY) {
             c_values_replace_begin(c,v->result,source); c_text(c,"&"); c_value(c,value); c_values_replace_end(c,source);
         } else if (event->transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_MOVE) {
-            c_values_ensure(c,source); c_text(c,"    {\n"); c_callable_move(c,v->result,value,source,false); c_text(c,"    }\n");
+            c_values_ensure(c,source); c_text(c,"    {\n"); c_callable_move(c,v->result,value,source); c_text(c,"    }\n");
         } else if (event->transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_BORROW) {
             c_text(c,"    "); c_value(c,v->result); c_text(c," = "); c_value(c,value); c_text(c,";\n");
         } else c_error(c,XR_LIR_C_INVALID_LIR,"callable alias has no final transfer mode");

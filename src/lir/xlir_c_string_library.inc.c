@@ -6,10 +6,9 @@
  *
  * xlir_c_string_library.inc.c - Owned append through common stable String homes
  */
-static bool c_string_owner_slot(LirC *c, const XrLirValueHome *home, bool temporary) {
+static bool c_string_owner_slot(LirC *c, const XrLirValueHome *home) {
     const XrtManagedFrameSpec *frame = &c->homes->frame;
-    size_t slot = temporary ? home->temporary_first_owner : home->first_owner;
-    size_t offset = temporary ? home->temporary_offset : home->offset;
+    size_t slot = home->first_owner, offset = home->offset;
     if (home->parameter || !frame->owned_offsets || slot >= frame->slot_count ||
         frame->payload_alignment < _Alignof(XrtManagedHeader *) ||
         offset % _Alignof(XrtManagedHeader *) || offset > frame->payload_size ||
@@ -49,7 +48,7 @@ static const XrLirValueHome *c_string_home(LirC *c, uint32_t value, bool borrowe
             c_error(c, XR_LIR_C_INVALID_LIR, "String append cannot consume a borrowed literal");
             return NULL;
         }
-    } else if (!c_string_owner_slot(c, home, false)) return NULL;
+    } else if (!c_string_owner_slot(c, home)) return NULL;
     return home;
 }
 static bool c_string_append_events(LirC *c, const XrLirInstructionView *v) {
@@ -136,7 +135,6 @@ static const XrLirHomeWorkspace *c_string_binding_workspace(LirC *c, uint32_t va
         const XrLirHomeWorkspace *workspace = &c->homes->workspaces[c->string_workspace_cursor++];
         if (workspace->kind != XR_LIR_HOME_WORKSPACE_VALUE || workspace->type != type) continue;
         if (workspace->block == c->block && workspace->instruction == c->instruction && workspace->value == value &&
-            workspace->temporary_offset == SIZE_MAX && workspace->temporary_first_owner == SIZE_MAX &&
             c_string_slot(c,workspace->first_owner,workspace->offset)) return workspace;
         break;
     }
@@ -237,7 +235,7 @@ static void c_string_library(LirC *c, const XrLirInstructionView *v, uint32_t so
     const XrLirValueHome *result = c_string_home(c, v->result, false);
     if (!left || !right || !result) return;
     if (left->type != result->type || right->type != result->type ||
-        !c_string_owner_slot(c, result, true) || left->first_owner == result->first_owner) {
+        !c_string_owner_slot(c, result) || left->first_owner == result->first_owner) {
         c_error(c, XR_LIR_C_INVALID_LIR, "String append requires two distinct common owner slots");
         return;
     }

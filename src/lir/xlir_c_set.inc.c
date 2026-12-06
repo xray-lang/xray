@@ -30,9 +30,9 @@ static void c_set_operation(LirC *c,const XrLirInstructionView *v,uint32_t sourc
     if (v->op==XR_LIR_SET_NEW) {
         const XrLirValueHome *home=&c->homes->values[v->result];
         c_values_ensure(c,source);
-        c_frame_home_store(c,home->temporary_first_owner);
+        c_frame_home_store(c,home->first_owner);
         c_format(c,"xrt_native_set_create(&(XrtSetInput){NULL, 0}, UINT32_C(%" PRIu32 ")));\n",source);
-        c_values_publish_leaf(c,v->result,source);return;
+        return;
     }
     if (v->op==XR_LIR_SET_LEN) {
         c_format(c,"    v%" PRIu32 " = (int64_t)((const XrtSetBacking *)",v->result);
@@ -45,11 +45,11 @@ static void c_set_operation(LirC *c,const XrLirInstructionView *v,uint32_t sourc
     }
     if (v->op==XR_LIR_SET_DISPLAY) {
         c_values_ensure(c,source);
-        c_frame_home_store(c,c->homes->values[v->result].temporary_first_owner);
+        c_frame_home_store(c,c->homes->values[v->result].first_owner);
         c_text(c,"xrt_native_set_display(");
         c_value(c,v->operands[0]);
         c_format(c,", UINT32_C(%" PRIu32 ")));\n",source);
-        c_values_publish_leaf(c,v->result,source);return;
+        return;
     }
     c_values_ensure(c,source);c_text(c,"    { bool removed = false;\n    xrt_native_set_update_place(");
     c_value(c,v->operands[0]);c_format(c,", &(XrtSetUpdate){%s, ",

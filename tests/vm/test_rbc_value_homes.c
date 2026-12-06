@@ -139,7 +139,7 @@ static void real_compiler_and_root(void) {
     XrtBackingTypes types = {0}; MANAGED(xrt_billing_owner_new(NULL, SIZE_MAX, &billing));
     MANAGED(xrt_backing_types_init(billing, &types)); MANAGED(xrt_managed_root_new(billing, &root));
     MANAGED(xr_rbc_value_homes_enter(homes, root, &frame));
-    XrRbcHomeLocation location = {homes, frame, record, false}; void *address = NULL;
+    XrRbcHomeLocation location = {homes, frame, record}; void *address = NULL;
     MANAGED(xr_rbc_value_home_address(location, &address)); Record *value = address;
     XrtPlace place; MANAGED(xr_rbc_value_home_place(location, 0, XRT_PLACE_NONNULL, &place));
     XrtManagedSlotLocation slot; MANAGED(xrt_managed_slot_location(frame, place.slot, &slot));
@@ -160,7 +160,7 @@ static void real_compiler_and_root(void) {
     CHECK(covered + sizeof(XrtManagedHeader *) == sizeof(Record));
     XrtManagedFrame *child = NULL; MANAGED(xr_rbc_value_homes_enter(callee, root, &child));
     address = NULL;
-    CHECK(xr_rbc_value_home_address((XrRbcHomeLocation){callee, child, formal, false}, &address) == XRT_MANAGED_ARGUMENT && !address);
+    CHECK(xr_rbc_value_home_address((XrRbcHomeLocation){callee, child, formal}, &address) == XRT_MANAGED_ARGUMENT && !address);
     CHECK(xr_signed_rc_read(&borrowed->references) == 1);
     MANAGED(xrt_managed_frame_leave(root, child)); MANAGED(xrt_managed_root_destroy(&root));
     xrt_backing_types_drop(&types); CHECK(xrt_billing_owner_stats(billing).blocks == 1); xrt_billing_owner_drop(billing);
@@ -249,8 +249,8 @@ static void selected_edge_sources(void) {
         XrLirHomeTransfer transfer = homes->transfers[second.first + i];
         CHECK(transfer.transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_MOVE);
         edge[i].transfer = XRT_PLACE_TRANSFER_MOVE;
-        MANAGED(xr_rbc_value_home_place((XrRbcHomeLocation){homes, frame, transfer.source, false}, 0, XRT_PLACE_NONNULL, &edge[i].source));
-        MANAGED(xr_rbc_value_home_place((XrRbcHomeLocation){homes, frame, transfer.target, false}, 0, XRT_PLACE_NONNULL, &edge[i].destination));
+        MANAGED(xr_rbc_value_home_place((XrRbcHomeLocation){homes, frame, transfer.source}, 0, XRT_PLACE_NONNULL, &edge[i].source));
+        MANAGED(xr_rbc_value_home_place((XrRbcHomeLocation){homes, frame, transfer.target}, 0, XRT_PLACE_NONNULL, &edge[i].destination));
         CHECK(homes->values[transfer.target].byte_count == 0);
         MANAGED(SLOT_INTO(frame, edge[i].source.slot, xrt_string_backing_create(&types, "ab", i + 1, 0, &slot_out)));
     }
@@ -340,14 +340,14 @@ static void return_free(void *context, void *memory, size_t bytes) {
 typedef struct ReturnPublication {
     const XrLirValueHomes *homes;
     const XrLirValueHome *home;
-    unsigned char *source, *temporary, *destination;
+    unsigned char *source, *snapshot, *destination;
     size_t published;
 } ReturnPublication;
 static void return_publish(void *context) {
     ReturnPublication *publication = context;
     for (size_t i = 0; i < publication->home->byte_count; ++i) {
         XrLirHomeBytes span = publication->homes->bytes[publication->home->first_bytes + i];
-        memcpy(publication->destination + span.offset, publication->temporary + span.offset, span.size);
+        memcpy(publication->destination + span.offset, publication->snapshot + span.offset, span.size);
         memset(publication->source + span.offset, 0, span.size);
     }
     ++publication->published;
@@ -395,18 +395,17 @@ static void complete_multi_leaf_return(void) {
     for (size_t i = 0; i < callee->event_count; ++i)
         if (callee->events[i].kind == XR_LIR_OWNERSHIP_RETURN_TRANSFER) returned = callee->events[i].source;
     CHECK(returned && caller->values[result].owner_count == 2 && callee->values[returned].owner_count == 2);
-    CHECK(caller->values[result].temporary_offset != SIZE_MAX && callee->values[returned].temporary_offset != SIZE_MAX);
     ReturnWatch watch = {.leases=1};
     XrtManagedAllocator provider = {&watch, return_allocate, return_free, {&watch, return_retain, return_drop}};
     XrtBillingOwner *billing = NULL; XrtManagedRoot *root = NULL; XrtManagedFrame *destination = NULL, *source = NULL;
     XrtBackingTypes types = {0}; MANAGED(xrt_billing_owner_new(&provider, SIZE_MAX, &billing));
     MANAGED(xrt_backing_types_init(billing, &types)); MANAGED(xrt_managed_root_new(billing, &root));
     MANAGED(xr_rbc_value_homes_enter(caller, root, &destination)); MANAGED(xr_rbc_value_homes_enter(callee, root, &source));
-    XrRbcHomeLocation incoming = {callee, source, returned, false}, landing = {caller, destination, result, false};
-    XrRbcHomeLocation staging = {callee, source, returned, true};
-    void *source_bytes = NULL, *destination_bytes = NULL, *temporary_bytes = NULL;
+    XrRbcHomeLocation incoming = {callee, source, returned}, landing = {caller, destination, result};
+    void *source_bytes = NULL, *destination_bytes = NULL;
+    _Alignas(max_align_t) unsigned char snapshot[256];
+    CHECK(callee->values[returned].size <= sizeof(snapshot));
     MANAGED(xr_rbc_value_home_address(incoming, &source_bytes)); MANAGED(xr_rbc_value_home_address(landing, &destination_bytes));
-    MANAGED(xr_rbc_value_home_address(staging, &temporary_bytes));
     watch.source = source_bytes; watch.destination = destination_bytes;
     XrtPlaceEdge edge[2];
     for (size_t i = 0; i < 2; ++i) {
@@ -416,7 +415,7 @@ static void complete_multi_leaf_return(void) {
         MANAGED(SLOT_INTO(destination, edge[i].destination.slot, xrt_string_backing_create(&types, "old", 3, 0, &slot_out)));
     }
     watch.destination->first.tag = watch.destination->second.tag = 1; watch.destination->score = -1;
-    ReturnPublication publication = {callee, &callee->values[returned], source_bytes, temporary_bytes, destination_bytes, 0};
+    ReturnPublication publication = {callee, &callee->values[returned], source_bytes, snapshot, destination_bytes, 0};
     XrtPlacePublication hook = {return_publish, &publication};
     for (unsigned iteration = 0; iteration < 2; ++iteration) {
         for (size_t i = 0; i < 2; ++i) {
@@ -427,7 +426,7 @@ static void complete_multi_leaf_return(void) {
         watch.source->first.tag = watch.source->second.tag = 1; watch.source->score = watch.score = 900 + iteration;
         for (size_t i = 0; i < publication.home->byte_count; ++i) {
             XrLirHomeBytes span = callee->bytes[publication.home->first_bytes + i];
-            memcpy(publication.temporary + span.offset, publication.source + span.offset, span.size);
+            memcpy(publication.snapshot + span.offset, publication.source + span.offset, span.size);
         }
         watch.active = true; size_t observed = watch.observed;
         xrt_billing_owner_fail_after(billing, 0);
