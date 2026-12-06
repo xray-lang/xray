@@ -658,8 +658,12 @@ static bool lower_receive_data_union_sum(Lower *c, XrXirType type) {
     XrLirRecordField *fields = lower_alloc(c, count, sizeof(*fields));
     XrLirSumVariant *variants = lower_alloc(c, count, sizeof(*variants));
     if (!fields || !variants) { xr_free(fields); xr_free(variants); return false; }
-    XrLirType collection = count == 2 && node->parameters[0].type == XR_XIR_STRING ?
-        lower_type(c, node->parameters[1].type) : XR_LIR_TYPE_INVALID;
+    XrLirType collection = XR_LIR_TYPE_INVALID;
+    if (count == 2 && node->parameters[0].type == XR_XIR_STRING) {
+        XrXirType member = node->parameters[1].type;
+        if (xir_json_encodable_scalar_map_element(c->source->types, member) != XR_XIR_UNIT)
+            collection = lower_type(c, member);
+    }
     bool good = true;
     for (uint32_t p = 0; p < count && good; ++p) {
         XrLirType carrier = XR_LIR_TYPE_INVALID, element = XR_LIR_TYPE_INVALID;

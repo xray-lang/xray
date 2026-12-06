@@ -479,7 +479,8 @@ static inline bool xr_lir_invoke_scalar_union(const XrLirModule *m, XrLirType ty
 }
 
 static inline bool xr_lir_collection_union_map_type(XrLirType type) {
-    return type == XR_LIR_MAP_STRING_BOOL || type == XR_LIR_MAP_STRING_F64;
+    return type == XR_LIR_MAP_STRING_BOOL || type == XR_LIR_MAP_STRING_F64 ||
+        type == XR_LIR_MAP_STRING_I64 || type == XR_LIR_MAP_STRING_STRING;
 }
 
 static inline bool xr_lir_invoke_collection_string_union(const XrLirModule *m, XrLirType type) {

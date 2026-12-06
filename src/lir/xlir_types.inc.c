@@ -506,7 +506,8 @@ static bool lir_sum_names_valid(const XrLirModule *m, XrLirTypeView shape, const
             variant.name || variant.name_length) return false;
         for (uint32_t n = 0; n < variant.field_count; ++n) {
             XrLirRecordField field = fields[variant.field_begin + n];
-            if (xr_lir_collection_union_map_type(field.type) && (nominal || shape.count != 2 || v != 1 ||
+            bool requires_collection_union = field.type == XR_LIR_MAP_STRING_BOOL || field.type == XR_LIR_MAP_STRING_F64;
+            if (requires_collection_union && (nominal || shape.count != 2 || v != 1 ||
                 variants[0].field_count != 1 || variant.field_count != 1 || fields[0].type != XR_LIR_STRING))
                 return false;
             /* Field types are the shape's concern; a nominal enum only adds names. */

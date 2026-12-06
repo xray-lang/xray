@@ -186,7 +186,8 @@ static inline bool xrt_value_json_scalar_array_kind(XrtValueKind kind) {
 }
 
 static inline bool xrt_value_json_union_map_kind(XrtValueKind kind) {
-    return kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64;
+    return kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
+        kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING;
 }
 
 static inline bool xrt_value_plan_collection_string_union(const XrtValuePlanSpec *shape) {
