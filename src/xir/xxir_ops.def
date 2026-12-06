@@ -293,3 +293,6 @@ XR_XIR_OP(CHANNEL_MERGE,7,OWNED,0,0,0)
  * thread has ended. */
 XR_XIR_OP(THREAD_JOIN,7,VALUE,1,0,0)
 XR_XIR_OP(THREAD_DONE,7,BOOL,1,0,0)
+/* The checked generic projection selects a genuine scalar decoder when the
+ * declaration's Decodable parameter becomes concrete. */
+XR_XIR_OP(JSON_DECODE_SCALAR,3,VALUE,0,0,0)

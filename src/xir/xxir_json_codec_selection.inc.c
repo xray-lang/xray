@@ -380,6 +380,63 @@ XR_FUNC XrXirStatus xir_json_class_reader_prove(const XrXirCompileContext *conte
     return XR_XIR_UNSUPPORTED;
 }
 
+XR_FUNC XrXirStatus xir_json_decode_scalar_providers(const XrXirModule *module,
+    const XrXirConstruction *construction, uint32_t caller, uint32_t providers[XR_XIR_JSON_DECODE_SCALAR_COUNT],
+    XrCompileRequestControl *control) {
+    static const struct { XrXirType payload; const char *name; } expected[XR_XIR_JSON_DECODE_SCALAR_COUNT] = {
+        {XR_XIR_I64, "jsonDecodeIntegerValue"}, {XR_XIR_F64, "jsonDecodeFloatValue"},
+        {XR_XIR_BOOL, "jsonDecodeBoolValue"}, {XR_XIR_STRING, "jsonDecodeStringValue"}
+    };
+    const XrXirJsonCodecSite *site = xir_json_codec_site(construction);
+    if (!module || !providers || !site || caller >= module->function_count ||
+        !module->functions || !module->generics || !module->types ||
+        !module->declarations || !module->declarations->functions ||
+        site->caller >= module->function_count) return XR_XIR_BAD_STRUCTURE;
+    const XrXirDeclarations *declarations = module->declarations;
+    const uint32_t owner = declarations->functions[site->caller].module;
+    if (!xr_xir_module_imports(declarations, declarations->functions[caller].module, owner))
+        return XR_XIR_BAD_TYPE;
+
+    for (uint32_t slot = 0; slot < XR_XIR_JSON_DECODE_SCALAR_COUNT; ++slot) providers[slot] = UINT32_MAX;
+    uint32_t progress = 0, count = 0;
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        XrXirStatus status = xir_receive_step(control, &progress);
+        if (status != XR_XIR_OK) return status;
+        if (declarations->functions[f].module != owner) continue;
+        const XrXirFunction *body = &module->functions[f];
+        const XrXirLiteral name = {body->name, body->name_length};
+        for (uint32_t slot = 0; slot < XR_XIR_JSON_DECODE_SCALAR_COUNT; ++slot) {
+            if (!json_codec_text(name, expected[slot].name)) continue;
+            if (providers[slot] != UINT32_MAX || !json_codec_function(module, f, owner, expected[slot].name) ||
+                body->parameter_count != 1 || !body->parameters || body->parameters[0] != XR_XIR_JSON_VALUE ||
+                body->error_type != XR_XIR_NEVER || module->generics[f].parameter_count ||
+                xr_xir_nullable_element(module->types, body->result) != expected[slot].payload)
+                return XR_XIR_BAD_TYPE;
+            providers[slot] = f;
+            ++count;
+            break;
+        }
+    }
+    return count == XR_XIR_JSON_DECODE_SCALAR_COUNT ? XR_XIR_OK : XR_XIR_UNSUPPORTED;
+}
+
+XR_FUNC XrXirStatus xir_json_decode_scalar_dispatch(const XrXirModule *module, const XrXirTypes *actual_types,
+    const XrXirConstruction *construction, uint32_t caller, XrXirType result, uint32_t *selected,
+    XrCompileRequestControl *control) {
+    uint32_t providers[XR_XIR_JSON_DECODE_SCALAR_COUNT];
+    XrXirStatus status = xir_json_decode_scalar_providers(module, construction, caller, providers, control);
+    if (status != XR_XIR_OK) return status;
+    XrXirType actual = xr_xir_nullable_element(actual_types, result);
+    for (uint32_t slot = 0; slot < XR_XIR_JSON_DECODE_SCALAR_COUNT; ++slot) {
+        uint32_t target = providers[slot];
+        XrXirType expected = xr_xir_nullable_element(module->types, module->functions[target].result);
+        if (actual != expected) continue;
+        *selected = target;
+        return XR_XIR_OK;
+    }
+    return XR_XIR_UNSUPPORTED;
+}
+
 XR_FUNC bool xir_json_record_reader_owns_result(const XrXirModule *module, const XrXirJsonRecordReader *reader) {
     if (reader->module >= module->declarations->module_count ||
         (!xr_xir_type_is_struct(module->types, reader->result) && !xr_xir_type_is_class(module->types, reader->result)))

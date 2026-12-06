@@ -11,6 +11,22 @@ export fn jsonParseScalarDocument<T: JSON.Decodable>(
     return try __jsonReadScalar<T>(text, unknown)
 }
 
+export fn jsonDecodeIntegerValue(value: JSON.Value) -> i64? {
+    return JSON.decode<i64>(value)
+}
+
+export fn jsonDecodeFloatValue(value: JSON.Value) -> f64? {
+    return JSON.decode<f64>(value)
+}
+
+export fn jsonDecodeBoolValue(value: JSON.Value) -> bool? {
+    return JSON.decode<bool>(value)
+}
+
+export fn jsonDecodeStringValue(value: JSON.Value) -> string? {
+    return JSON.decode<string>(value)
+}
+
 export fn jsonParseValueDocument(text: string) throws(JSON.ParseError) -> JSON.Value {
     return try jsonParseDynamicValue(text)
 }

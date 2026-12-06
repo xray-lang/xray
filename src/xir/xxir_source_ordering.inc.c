@@ -36,6 +36,7 @@ typedef struct SourcePreludeScan {
     bool needed;
     SourceDiscoveryKind kind;
     unsigned json_owners;
+    bool json_decodable_scope;
     /* The module declares its own top-level produce or merge, so the word
      * names that declaration rather than the stream built-in. */
     bool produce_shadowed, merge_shadowed;
@@ -47,8 +48,10 @@ static bool source_prelude_class_name(SourceContext *ctx,AstNode *node,const cha
 static bool source_prelude_word(SourcePreludeScan *scan,const char *name) {
     if (!name) return true;
     if (scan->kind == SOURCE_DISCOVER_JSON) {
-        if (!strncmp(name, "JSON.", 5) && source_json_nominal_name(scan->ctx, name + 5))
-            scan->json_owners |= SOURCE_JSON_TYPES;
+        if (!strncmp(name, "JSON.", 5)) {
+            if (source_json_nominal_name(scan->ctx, name + 5)) scan->json_owners |= SOURCE_JSON_TYPES;
+            if (source_text_same(scan->ctx, NULL, name + 5, "Decodable")) scan->json_decodable_scope = true;
+        }
         scan->needed = scan->json_owners == SOURCE_JSON_OWNERS;
         return scan->ctx->diagnostic.status==XR_XIR_OK;
     }

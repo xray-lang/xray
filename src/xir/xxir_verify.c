@@ -407,6 +407,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
     if (op->op==XR_XIR_PANIC_REPLACED_ERROR &&
         (!xr_xir_type_is_nullable(module->types,op->type) || xr_xir_nullable_element(module->types,op->type)!=XR_XIR_ERROR))
         return XR_XIR_BAD_TYPE;
+    if (op->op == XR_XIR_JSON_DECODE_SCALAR && op->args[1] != 1) return XR_XIR_BAD_STRUCTURE;
     if (op->op == XR_XIR_PHI && (!op->args[1] || op->args[1] % 2)) return XR_XIR_BAD_STRUCTURE;
     if ((op->op == XR_XIR_MAP_SET || op->op == XR_XIR_ARRAY_SET || op->op == XR_XIR_STRING_INDEX_OF || op->op == XR_XIR_STRING_REPLACE || op->op == XR_XIR_BYTE_ARRAY_REPEAT || op->op == XR_XIR_RANGE_CHECK) && op->args[1] != 3) return XR_XIR_BAD_STRUCTURE;
     if (op->op==XR_XIR_STRING_COPY_BYTES || op->op==XR_XIR_STRING_REPLACE) {
@@ -1306,6 +1307,17 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
             (op->op==XR_XIR_THREAD_JOIN && op->type!=xr_xir_task_element(context->module->types,expected)))
             return XR_XIR_BAD_TYPE;
     }
+    if (op->op == XR_XIR_JSON_DECODE_SCALAR) {
+        XrXirType target = xr_xir_nullable_element(context->module->types, op->type);
+        if (target < XR_XIR_TYPE_PARAMETER_BASE || target >= XR_XIR_TYPE_PARAMETER_LIMIT ||
+            !context->module->generics) return XR_XIR_BAD_TYPE;
+        const XrXirGeneric *generic = &context->module->generics[context->location.function];
+        uint32_t parameter = (uint32_t)target - XR_XIR_TYPE_PARAMETER_BASE;
+        if (parameter >= generic->parameter_count || xr_xir_binder_kind(generic, parameter) != XR_XIR_BINDER_TYPE ||
+            !generic->constraints || !(generic->constraints[parameter].markers & XR_XIR_CONSTRAINT_JSON_DECODABLE))
+            return XR_XIR_BAD_TYPE;
+        expected = XR_XIR_JSON_VALUE;
+    }
     if(op->op==XR_XIR_JSON_NULL && op->type!=XR_XIR_JSON_VALUE)return XR_XIR_BAD_TYPE;
     if(op->op==XR_XIR_JSON_VALUE_INJECT) {
         expected=xr_xir_operand_type(function,op->args[0]);
@@ -1514,7 +1526,7 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
             uint32_t id = xr_xir_op_references_function(op->op) || op->op == XR_XIR_CALL_INTRINSIC ||
                 op->op == XR_XIR_CALL_REQUIREMENT || op->op == XR_XIR_CALL_INDIRECT ||
                 op->op == XR_XIR_INVOKE_INDIRECT || op->op == XR_XIR_INVOKE_JSON_PARSE ||
-                op->op == XR_XIR_PRINT || op->op == XR_XIR_STRING_INDEX_OF ||
+                op->op == XR_XIR_JSON_DECODE_SCALAR || op->op == XR_XIR_PRINT || op->op == XR_XIR_STRING_INDEX_OF ||
                 op->op == XR_XIR_STRING_REPLACE || op->op == XR_XIR_BYTE_ARRAY_REPEAT || op->op == XR_XIR_RANGE_CHECK ?
                 function->operands[op->args[0] + a] : op->args[a];
             XrXirStatus status = local_operand(context->module->types, function, op, id, a);

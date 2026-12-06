@@ -902,6 +902,12 @@ def run_json_parse_controls(args, work):
     run_cold_json_record_parse(args, work)
 
 
+def run_json_generic_decode_controls(args, work):
+    fixture = "public_generic_scalar_decode"
+    run_public_json_document(args, work / "public-json-generic-scalar-decode", fixture)
+    run_cold_json_parse_cases(args, work, ((fixture, "public-json-generic-scalar-decode-cold"),))
+
+
 def run_json_throwing_callback_controls(args, work):
     fixture = "public_throwing_json_callback"
     run_public_json_document(args, work / "public-json-throwing-callback", fixture)
@@ -1035,6 +1041,7 @@ def main():
         "json_parse": run_json_parse_controls,
         "json_parse_with_rest": run_cold_json_parse_with_rest,
         "json_throwing_callbacks": run_json_throwing_callback_controls,
+        "json_generic_decode": run_json_generic_decode_controls,
         "json_write": run_json_write_controls,
         "json_encode": run_json_encode_controls,
         "json_merge": run_json_merge_controls,

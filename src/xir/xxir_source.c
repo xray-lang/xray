@@ -1868,7 +1868,14 @@ static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
     }
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
     bool schema = source_json_schema_decoding(&ctx->types, target);
-    if (!schema && target != XR_XIR_JSON_VALUE && arm == XR_XIR_JSON_ARM_COUNT)
+    bool deferred = !from_object && target >= XR_XIR_TYPE_PARAMETER_BASE && target < XR_XIR_TYPE_PARAMETER_LIMIT;
+    if (deferred) {
+        const XrXirGeneric *generic = &ctx->generics[ctx->function];
+        uint32_t parameter = (uint32_t)target - XR_XIR_TYPE_PARAMETER_BASE;
+        if (parameter >= generic->parameter_count || xr_xir_binder_kind(generic, parameter) != XR_XIR_BINDER_TYPE ||
+            !generic->constraints || !(generic->constraints[parameter].markers & XR_XIR_CONSTRAINT_JSON_DECODABLE))
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.decode requires a JSON.Decodable type parameter");
+    } else if (!schema && target != XR_XIR_JSON_VALUE && arm == XR_XIR_JSON_ARM_COUNT)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON decoding target has no admitted decoder");
 
     XrXirType input_type = XR_XIR_JSON_VALUE;
@@ -1914,6 +1921,12 @@ static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
     }
     if (!bound[0]) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON decoding requires its value argument");
 
+    if (deferred) {
+        XrXirType optional;
+        return source_nullable_type(ctx, target, &optional) &&
+            source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_JSON_DECODE_SCALAR,.type=optional},
+                &input, 1, value);
+    }
     if (schema)
         return source_json_decode_checked(ctx, node, target, input, bound[1] ? &policy_value : NULL, value);
 

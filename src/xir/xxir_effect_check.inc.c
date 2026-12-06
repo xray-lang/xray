@@ -1085,6 +1085,14 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
     case XR_XIR_FUNCTION_REF:
         return op->immediate >= 0 && (uint64_t)op->immediate < build->roots->functions &&
             effect_check_call(build, value, (uint32_t)op->immediate, op, i, EFFECT_CHECK_OUTPUT_ROOT);
+    case XR_XIR_JSON_DECODE_SCALAR: {
+        uint32_t providers[XR_XIR_JSON_DECODE_SCALAR_COUNT];
+        build->status = xir_json_decode_scalar_providers(build->module, build->construction, f, providers, build->control);
+        if (build->status != XR_XIR_OK) return false;
+        for (uint32_t slot = 0; slot < XR_XIR_JSON_DECODE_SCALAR_COUNT; ++slot)
+            if (!effect_check_call(build, row.root, providers[slot], op, i, EFFECT_CHECK_OUTPUT_ROOT)) return false;
+        return effect_check_copy(build, f, value, function->operands[op->args[0]]);
+    }
     case XR_XIR_INVOKE_JSON_PARSE: {
         const XrXirJsonCodecSite *site = xir_json_codec_site_at(build->construction, f, i);
         if (!site) {

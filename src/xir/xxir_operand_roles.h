@@ -90,7 +90,8 @@ static inline XrXirPlaceKind xr_xir_place_kind(const XrXirFunction *function, ui
 static inline XrXirOperandRole xr_xir_operand_role(XrXirOp op, uint32_t ordinal) {
     if (!ordinal && (op == XR_XIR_MAP_GET || op == XR_XIR_MAP_INDEX || op == XR_XIR_HASH_KEYS ||
         op == XR_XIR_HASH_VALUES || op == XR_XIR_MAP_ENTRIES || op == XR_XIR_HASH_CONTAINS || op == XR_XIR_HASH_LEN ||
-        op == XR_XIR_INVOKE_JSON_PARSE || (op >= XR_XIR_SET_UNION && op <= XR_XIR_MAP_VALUE_AT)))
+        op == XR_XIR_INVOKE_JSON_PARSE || op == XR_XIR_JSON_DECODE_SCALAR ||
+        (op >= XR_XIR_SET_UNION && op <= XR_XIR_MAP_VALUE_AT)))
         return XR_XIR_OPERAND_READ;
     if (!ordinal && (op == XR_XIR_MAP_SET || op == XR_XIR_SET_ADD ||
         op == XR_XIR_HASH_DELETE || op == XR_XIR_HASH_CLEAR)) return XR_XIR_OPERAND_WRITE;
@@ -182,7 +183,7 @@ XR_FUNC uint32_t xir_instruction_operand_count(const XrXirFunction *, const XrXi
 
 static inline bool xr_xir_op_uses_operand_table(XrXirOp op) {
     if (op==XR_XIR_PTR_STORE || op==XR_XIR_PTR_COPY || op==XR_XIR_BYTE_ARRAY_REPEAT) return true;
-    if (op == XR_XIR_CALL_INTRINSIC || op == XR_XIR_INVOKE_JSON_PARSE) return true;
+    if (op == XR_XIR_CALL_INTRINSIC || op == XR_XIR_INVOKE_JSON_PARSE || op == XR_XIR_JSON_DECODE_SCALAR) return true;
     return xr_xir_op_references_function(op) || op == XR_XIR_CALL_REQUIREMENT || op == XR_XIR_CALL_INDIRECT || op == XR_XIR_INVOKE_INDIRECT ||
         op == XR_XIR_PRINT || op == XR_XIR_PHI || op == XR_XIR_CHANNEL_SELECT || op == XR_XIR_FIXED_ARRAY_NEW || op == XR_XIR_ARRAY_NEW || op == XR_XIR_ARRAY_SET ||
         op == XR_XIR_STRUCT_NEW || op == XR_XIR_ENUM_NEW || op == XR_XIR_CLASS_NEW || op == XR_XIR_STRING_INDEX_OF || op == XR_XIR_STRING_REPLACE ||

@@ -487,6 +487,14 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
         op->immediate = reader;
         op->args[1] = argument_count;
     }
+    if (op->op == XR_XIR_JSON_DECODE_SCALAR) {
+        uint32_t target;
+        c->diagnostic.status = xir_json_decode_scalar_dispatch(c->source, &c->types, c->source_artifact->construction,
+            instance.declaration, op->type, &target, c->control);
+        if (c->diagnostic.status != XR_XIR_OK) return false;
+        op->op = XR_XIR_CALL;
+        op->immediate = target;
+    }
     if (!xr_xir_op_uses_type_arguments(op->op)) return true;
     uint32_t count = op->type_arguments[1];
     XrXirType *types = spec_alloc(c, count, sizeof(*types));

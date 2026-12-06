@@ -98,6 +98,13 @@ XR_FUNC XrXirStatus xir_json_codec_site_default(const XrXirCompileContext *conte
 /* Selection retains the verified operands and both ordinary invoke edges. */
 XR_FUNC XrXirStatus xir_json_codec_select_reader(const XrXirTypes *types, const XrXirJsonCodecSite *site,
     XrXirType result, uint32_t *selected);
+enum { XR_XIR_JSON_DECODE_SCALAR_COUNT = 4 };
+/* A materialized projection can use only the canonical scalar owner's exact
+ * ordinary providers. The binder and call graph remain checked separately. */
+XR_FUNC XrXirStatus xir_json_decode_scalar_providers(const XrXirModule *, const XrXirConstruction *,
+    uint32_t caller, uint32_t providers[XR_XIR_JSON_DECODE_SCALAR_COUNT], XrCompileRequestControl *);
+XR_FUNC XrXirStatus xir_json_decode_scalar_dispatch(const XrXirModule *, const XrXirTypes *actual_types,
+    const XrXirConstruction *, uint32_t caller, XrXirType result, uint32_t *selected, XrCompileRequestControl *);
 /* An exact record can select its declaration module's checked reader. */
 XR_FUNC bool xir_json_record_reader_owns_result(const XrXirModule *module, const XrXirJsonRecordReader *reader);
 XR_FUNC XrXirStatus xir_json_codec_dispatch(const XrXirModule *module, const XrXirTypes *actual_types,
