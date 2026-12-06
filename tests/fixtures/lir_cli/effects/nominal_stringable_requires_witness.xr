@@ -1,0 +1,14 @@
+interface Unrelated {
+    toString() -> string
+}
+
+final class Token implements Unrelated {
+    init() {}
+    toString() -> string { return "token" }
+}
+
+fn hasCanonicalWitness<T: Stringable>(value: T) -> string {
+    return value.toString()
+}
+
+print(string(Token()))

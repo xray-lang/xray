@@ -1,0 +1,43 @@
+import time
+
+final class Token implements Stringable {
+    const wire: string
+    init(wire: string) { this.wire = wire }
+    toString() -> string {
+        print("display")
+        return this.wire
+    }
+}
+
+fn make(wire: string) -> Token {
+    print("make")
+    return Token(wire)
+}
+
+class Base implements Stringable {
+    init() {}
+    toString() -> string { return "base" }
+}
+
+class Child extends Base {
+    init() { super() }
+    override toString() -> string { return "child" }
+}
+
+fn throughBase(value: Base) {
+    print(string(value))
+    print("<${value}>")
+}
+
+final class DelayedToken implements Stringable {
+    init() {}
+    toString() -> string {
+        time.sleep(1)
+        return "resumed"
+    }
+}
+
+print(string(make("PATCH")))
+print("before ${make("X-VENDOR")} after")
+throughBase(Child())
+print(string(DelayedToken()))

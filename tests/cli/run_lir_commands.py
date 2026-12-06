@@ -183,19 +183,26 @@ def main() -> None:
                 assert not refused.stdout and diagnostic in refused.stderr, (name, command)
                 assert destination.read_bytes() == sentinel, name
 
-        source = effects / "generic_stringable.xr"
-        vm = run("generic-stringable-vm", [binary, "run", source], 0)
-        executable = work / ("generic-stringable.exe" if os.name == "nt" else "generic-stringable")
-        run("generic-stringable-build", [binary, "build", source, "-o", executable], 0)
-        native = run("generic-stringable-native", [executable], 0)
-        assert vm.stdout == b"42\nhello\n" and not vm.stderr
-        assert (native.stdout, native.stderr) == (vm.stdout, vm.stderr)
+        stringable = (
+            ("generic_stringable", b"42\nhello\n"),
+            ("nominal_stringable", b"make\ndisplay\nPATCH\nmake\ndisplay\nbefore X-VENDOR after\nchild\n<child>\nresumed\n"),
+        )
+        for name, expected in stringable:
+            source = effects / (name + ".xr")
+            vm = run(name + "-vm", [binary, "run", source], 0)
+            executable = work / (name + (".exe" if os.name == "nt" else ""))
+            run(name + "-build", [binary, "build", source, "-o", executable], 0)
+            native = run(name + "-native", [executable], 0)
+            assert vm.stdout == expected and not vm.stderr
+            assert (native.stdout, native.stderr) == (vm.stdout, vm.stderr)
 
         checked = run("root-rest-captures-check",
                       [binary, "check", root / "tests/unit/xir/rest_values/values.xr"], 0)
         assert not checked.stdout and not checked.stderr, "root-rest-captures"
 
         rejected_effects = (
+            ("nominal_stringable_requires_witness", b"value has no admitted builtin display"),
+            ("nominal_stringable_no_suspend", b"declared no_suspend function may suspend"),
             ("cfn_reject_argument", b"CFn requires one function type"),
             ("cfn_reject_rest", b"variadic C callback type"),
             ("cfn_reject_throwing_type", b"CFn callbacks must not throw business errors"),
