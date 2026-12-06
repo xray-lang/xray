@@ -1,0 +1,15 @@
+import { CsvHeader } from csv
+
+struct Config {
+    header: CsvHeader
+}
+
+fn exercise() {
+    const value = Config{ header: CsvHeader.Explicit { names: ["name"] } }
+    print(match (value.header) {
+        CsvHeader.Explicit { names } => len(names),
+        _ => 0
+    })
+}
+
+exercise()

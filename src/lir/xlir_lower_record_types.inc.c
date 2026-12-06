@@ -112,6 +112,7 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
             (!class_type && (xr_lir_map_value_type(c->module, field) ||
                 xr_lir_record_scalar_optional(c->module, field) || xr_lir_json_scalar_type(c->module, field) ||
                 owned_class || xr_lir_internal_fixed_array_type(c->module, field) ||
+                (xr_xir_type_is_enum(c->source->types, member.type) && xr_lir_record_rune_enum(c->module, field)) ||
                 (field == XR_LIR_ARRAY && xr_lir_record_array_element_supported(c->module, element)))) ||
             (class_type && ((field == XR_LIR_ARRAY &&
                 (xr_lir_class_array_field_supported(element, (member.flags & XR_XIR_FIELD_MUTABLE) != 0) ||
