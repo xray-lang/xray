@@ -16,10 +16,10 @@ from xraytest.artifacts import complete_native_artifacts
 REJECTED = b"no matching root-module @test declaration"
 
 
-def invoke(root, name, command, *, env=None):
+def invoke(root, name, command, *, env=None, timeout=30):
     argv = [str(value) for value in command]
     (root / (name + ".command.json")).write_text(json.dumps(argv, indent=2) + "\n", encoding="utf-8")
-    completed = subprocess.run(argv, cwd=root, env=env, capture_output=True, timeout=30)
+    completed = subprocess.run(argv, cwd=root, env=env, capture_output=True, timeout=timeout)
     (root / (name + ".stdout")).write_bytes(completed.stdout)
     (root / (name + ".stderr")).write_bytes(completed.stderr)
     (root / (name + ".exit")).write_text(str(completed.returncode) + "\n", encoding="ascii")

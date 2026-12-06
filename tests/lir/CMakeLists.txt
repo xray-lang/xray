@@ -317,13 +317,19 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
         json_public json_public_parse json_public_records json_public_classes json_public_class_defaults
         json_public_encode
         json_public_aggregate_encode json_public_write)
+    set(catalog_native_build_options)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$" AND
+            catalog_group MATCHES "^json_(read_require|read_required_classes|materialized_record_(array|map)|public_(records|classes|class_defaults))$")
+        # Hosted ARM GCC needs additional time for these optimized JSON translation units.
+        set(catalog_native_build_options --native-build-timeout 60)
+    endif()
     add_test(NAME test_lir_catalog_${catalog_group} COMMAND ${XRAY_PYTHON} -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_catalog_root.py"
         --driver $<TARGET_FILE:lir_catalog_root_driver> --binary $<TARGET_FILE:xray>
         --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
         --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
         --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
-        --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/catalog-root" --group "${catalog_group}" ${lir_c_native_options})
+        --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/catalog-root" --group "${catalog_group}" ${lir_c_native_options} ${catalog_native_build_options})
     # The JSON groups run several optimized VM/native pairs sequentially.
     # Keep the per-command watchdog and give the aggregate MSVC group longer.
     set(catalog_timeout 120)
@@ -341,6 +347,10 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND catalog_group STREQUAL "json_public_class_defaults")
         # Each class-default native fixture compiles a large generated C source.
         set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
+    endif()
+    if(catalog_native_build_options)
+        set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
+        set(catalog_timeout 240)
     endif()
     if(WIN32 AND (catalog_group STREQUAL "json_read" OR catalog_group STREQUAL "json_public_classes"))
         # Cold typed readers and derived classes build large MSVC translation units.
