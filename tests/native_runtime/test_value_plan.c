@@ -1039,7 +1039,7 @@ static void path_segment_array_image(void) {
     fixture_done(&fixture);
 }
 
-static void nested_array_record_field(void) {
+static void nested_array_aggregate_fields(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX, true);
     const size_t owner_at = 0;
@@ -1051,6 +1051,10 @@ static void nested_array_record_field(void) {
     XrtValuePlan *record = new_plan(&fixture, (XrtValuePlanSpec){
         .kind=XRT_VALUE_RECORD,.size=sizeof(void *),.alignment=alignof(void *),
         .owned_offsets=&owner_at,.owned_count=1,.fields=&field,.field_count=1});
+    const XrtValueSlotSpec position = {.type=array};
+    XrtValuePlan *tuple = new_plan(&fixture, (XrtValuePlanSpec){
+        .kind=XRT_VALUE_TUPLE,.size=sizeof(void *),.alignment=alignof(void *),
+        .owned_offsets=&owner_at,.owned_count=1,.fields=&position,.field_count=1});
     const XrtValuePlanSpec class_spec = {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),
         .alignment=alignof(void *),.owned_offsets=&owner_at,.owned_count=1,.element=record};
     XrtValuePlan *class_plan = NULL;
@@ -1063,6 +1067,7 @@ static void nested_array_record_field(void) {
     OK(xrt_array_backing_i64_create(fixture.frame, 0, &fixture.types, &value, 1, 1));
     OK(xrt_managed_slot_borrow(fixture.frame, 0, &inner));
     STATUS(xrt_value_copy_empty(record, &inner, &copied), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_value_copy_empty(tuple, &inner, &copied), XRT_MANAGED_ARGUMENT);
     CHECK(!copied);
     OK(xrt_array_backing_inline_bind(fixture.billing, element, &ops));
     OK(xrt_array_backing_inline_create(fixture.frame, 1, ops, &inner, 1, 1));
@@ -1070,7 +1075,12 @@ static void nested_array_record_field(void) {
     OK(xrt_value_copy_empty(record, &outer, &copied));
     CHECK(copied == outer);
     xrt_value_drop(record, &copied);
+    OK(xrt_value_copy_empty(tuple, &outer, &copied));
+    CHECK(copied == outer);
+    xrt_value_drop(tuple, &copied);
+    CHECK(!copied);
     xrt_managed_ops_drop(ops);
+    xrt_value_plan_drop(tuple);
     xrt_value_plan_drop(record);
     xrt_value_plan_drop(array);
     xrt_value_plan_drop(element);
@@ -1084,7 +1094,7 @@ int main(void) {
     inline_owners(); retain_failure_and_alias(); nullable_values(); typed_metadata_and_code(); function_shape_admission();
     failures_and_admission(); deep_metadata();
     dynamic_sum_admission(); dynamic_sum_values(); optional_dynamic_sum(); nested_dynamic_sums(); dynamic_sum_image();
-    json_scalar_image(); path_segment_array_image(); nested_array_record_field();
+    json_scalar_image(); path_segment_array_image(); nested_array_aggregate_fields();
     puts("immutable ValuePlan and inline ownership kernel passed");
     return 0;
 }

@@ -163,7 +163,7 @@ static bool lir_payloadless_nominal_enum(const XrLirModule *m, XrLirType type) {
 }
 
 XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLirType array_element) {
-    if (type == XR_LIR_ARRAY) return array_element == XR_LIR_I64;
+    if (type == XR_LIR_ARRAY) return array_element == XR_LIR_I64 || xr_lir_nested_array_backing(m, array_element);
     XrLirTypeView shape;
     bool optional_i64 = xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
@@ -180,7 +180,8 @@ static bool lir_tuple_shape(const XrLirModule *m, XrLirTypeView shape, const XrL
     bool managed = false;
     for (uint32_t f = 0; f < shape.count; ++f) {
         XrLirRecordField field = fields[f];
-        if (field.name || field.name_length || field.flags || field.type >= XR_LIR_TYPE_COUNT + ordinal)
+        if (field.name || field.name_length || field.flags || field.type >= XR_LIR_TYPE_COUNT + ordinal ||
+            field.array_element >= XR_LIR_TYPE_COUNT + ordinal)
             return false;
         if (!xr_lir_tuple_field_type(m, field.type, field.array_element)) return false;
         managed |= xr_lir_channel_endpoint(field.type) || field.type == XR_LIR_STRING || field.type == XR_LIR_ARRAY || xr_lir_boxed_type(m, field.type);

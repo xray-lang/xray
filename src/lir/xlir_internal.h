@@ -374,10 +374,13 @@ static inline XrLirType xr_lir_array_inner_element(const XrLirModule *m, XrLirTy
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
     return row && row->shape.kind == XR_LIR_TYPE_ARRAY_ELEMENT ? row->shape.element : XR_LIR_TYPE_INVALID;
 }
+static inline bool xr_lir_nested_array_backing(const XrLirModule *m, XrLirType element) {
+    return xr_lir_array_inner_element(m, element) && xr_lir_inline_array_ordinal(m, element);
+}
 static inline bool xr_lir_record_array_element_supported(const XrLirModule *module, XrLirType element) {
     return element == XR_LIR_I64 || element == XR_LIR_STRING || element == XR_LIR_I1 || element == XR_LIR_F64 ||
         xr_lir_json_scalar_type(module, element) ||
-        (xr_lir_array_inner_element(module, element) && xr_lir_inline_array_ordinal(module, element));
+        xr_lir_nested_array_backing(module, element);
 }
 /* The caller consumes Checked's allocation-cycle result before admitting this shape. */
 XR_FUNC XrLirStatus xr_lir_internal_class_type(XrLirModule *, XrLirType payload, XrLirType parent, XrLirType *);

@@ -233,7 +233,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 good = lower_receive_type(c, dependency);
                 continue;
             }
-            if (((record && !class_type) || node->kind == XR_XIR_TYPE_NULLABLE) &&
+            if (((record && !class_type) || tuple || node->kind == XR_XIR_TYPE_NULLABLE) &&
                 xr_xir_nested_i64_array_element(c->source->types, dependency)) {
                 c->arrays = true;
                 good = lower_receive_type(c, dependency);
