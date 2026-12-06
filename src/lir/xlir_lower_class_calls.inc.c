@@ -66,7 +66,8 @@ static void lower_class_lexical_uses(const XrXirFunction *body, const XirLexical
 
 static bool lower_class_immediate_call(const XrXirFunction *body, uint32_t producer) {
     const XrXirInstruction *call = &body->instructions[producer + 1];
-    return body->instructions[producer].op == XR_XIR_CLASS_METHOD_REF && call->op == XR_XIR_CALL_INDIRECT &&
+    return body->instructions[producer].op == XR_XIR_CLASS_METHOD_REF &&
+        (call->op == XR_XIR_CALL_INDIRECT || call->op == XR_XIR_INVOKE_INDIRECT) &&
         call->immediate == (int64_t)body->parameter_count + producer;
 }
 
@@ -115,7 +116,9 @@ static bool lower_class_target_fits(const Lower *c, const XrXirFunction *body,
     const XrXirInstruction *call = ref + 1;
     const XrXirFunction *callee = &c->source->functions[target->function];
     const XrXirTypeNode *signature = xr_xir_callable_signature(c->source->types, ref->type);
-    if (!signature || !lower_empty_error(signature->element) || !lower_empty_error(callee->error_type) ||
+    if (!signature || (call->op == XR_XIR_INVOKE_INDIRECT ?
+        (lower_empty_error(callee->error_type) || signature->element != callee->error_type) :
+        (!lower_empty_error(signature->element) || !lower_empty_error(callee->error_type))) ||
         signature->parameter_count != call->args[1] || signature->parameter_count == UINT32_MAX ||
         callee->parameter_count != signature->parameter_count + 1 ||
         callee->parameters[0] != target->receiver_type || call->type != callee->result ||
@@ -197,6 +200,7 @@ static XrXirStatus lower_class_call_site(Lower *c, const XrXirArtifact *closed,
             *output = (LowerClassCall){.callee=exact.function + 1,.receiver=ref->args[0]};
         return XR_XIR_OK;
     }
+    if (status == XR_XIR_UNRESOLVED && ref[1].op == XR_XIR_INVOKE_INDIRECT) return XR_XIR_OK;
     if (status != XR_XIR_UNRESOLVED)
         return status == XR_XIR_BAD_TYPE || status == XR_XIR_BAD_STRUCTURE ? XR_XIR_OK : status;
     /* The index authenticated this site before returning UNRESOLVED. A method
@@ -220,6 +224,22 @@ static XrXirStatus lower_class_call_site(Lower *c, const XrXirArtifact *closed,
     *output = *call;
     output->receiver = ref->args[0];
     return XR_XIR_OK;
+}
+
+static const LowerClassCall *lower_invoke_method(const Lower *c, const XrXirFunction *caller,
+    const XrXirInstruction *call) {
+    if (call->op != XR_XIR_INVOKE_INDIRECT) return NULL;
+    return lower_class_call(c, (uint32_t)(caller - c->source->functions),
+        (uint32_t)(call - caller->instructions));
+}
+
+static uint32_t lower_invoke_argument(const XrXirFunction *caller, const XrXirInstruction *call,
+    const LowerClassCall *method, uint32_t argument) {
+    if (method) {
+        if (!argument) return method->receiver;
+        --argument;
+    }
+    return caller->operands[call->args[0] + argument];
 }
 
 static bool lower_class_calls_plan(Lower *c, uint32_t function) {
