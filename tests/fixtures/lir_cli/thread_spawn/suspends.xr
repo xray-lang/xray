@@ -1,0 +1,10 @@
+import sys
+import time
+
+fn nap() -> i64 {
+    time.sleep(1)
+    return 1
+}
+
+const t = sys.Thread.spawn(nap())
+print(t.join())

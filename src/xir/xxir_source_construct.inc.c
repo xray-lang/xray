@@ -615,6 +615,8 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         "GO target lacks proof for worker execution" :
         location.reason == XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED ?
         "GO target needs a pinned thread; start the task with go(pinned)" :
+        location.reason == XR_XIR_DIAGNOSTIC_THREAD_SUSPEND ?
+        "sys.Thread.spawn body may suspend; a thread runs its body to the end without suspending" :
         location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND ?
         "function body's root execution effect exceeds its declared callable bound" :
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH ?
@@ -655,6 +657,7 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
     bool callable_location = location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED ||
         location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED ||
         location.reason == XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED ||
+        location.reason == XR_XIR_DIAGNOSTIC_THREAD_SUSPEND ||
         location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND ||
         location.reason == XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND ||
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH;

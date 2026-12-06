@@ -554,6 +554,20 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         } else if (function->register_kinds[b] != XR_RBC_TASK_I64 || c ||
             (function->register_kinds[a] != XR_RBC_BITS && function->register_kinds[a] != XR_RBC_CALL_WINDOW)) return false;
         break;
+    case XR_RBC_THREAD_JOIN:
+        /* As TASK_AWAIT, but the caller blocks instead of suspending. */
+        if (a >= registers || b >= registers || !function->register_kinds) return false;
+        if (function->register_kinds[b] == XR_RBC_TASK_UNIT) {
+            if (a || c != XR_RBC_AWAIT_UNIT) return false;
+        } else if (function->register_kinds[b] == XR_RBC_TASK_STRING || function->register_kinds[b] == XR_RBC_TASK_ARRAY_I64) {
+            if (a || c != XR_RBC_AWAIT_MANAGED || !xr_rbc_module_code_owner(module)) return false;
+        } else if (function->register_kinds[b] != XR_RBC_TASK_I64 || c ||
+            (function->register_kinds[a] != XR_RBC_BITS && function->register_kinds[a] != XR_RBC_CALL_WINDOW)) return false;
+        break;
+    case XR_RBC_THREAD_DONE:
+        if (a >= registers || b >= registers || c || !function->register_kinds ||
+            rbc_register_kind(function, a) != XR_RBC_BITS || !xr_rbc_task_kind(rbc_register_kind(function, b))) return false;
+        break;
     case XR_RBC_TASK_TIMEOUT_UNIT:
         return xr_rbc_module_code_owner(module) && !function->cleanup_only && a < registers && b < registers && c < registers &&
             rbc_register_kind(function,a) == XR_RBC_BITS && rbc_register_kind(function,b) == XR_RBC_TASK_UNIT &&
@@ -1066,7 +1080,7 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     XrtValueKind result_kind = rbc_image_value_kind(image, result_type);
     if (function->result_kind == XR_RBC_SLICE_I64 || function->result_kind == XR_RBC_BOXED ||
         rbc_callable_home_type(image, result_type) || result_kind==XRT_VALUE_CLASS ||
-        (!owned && function->capture_count) || function->state_capture ||
+        (!owned && !request->task_arguments && function->capture_count) || function->state_capture ||
         function->aggregate_parameter_count || (inject_state && !function->parameter_count) ||
         (inline_result && (function->aggregate_result_type || function->result_kind != XR_RBC_BITS ||
             !xr_rbc_module_code_owner(module))) ||
@@ -1684,7 +1698,8 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
     const char *name = callee->task_name_length ? callee->task_name : NULL;
     /* The scheduler reads a background or pinned spawn's marks from its source. */
     uint32_t site = source | ((access.window & XR_RBC_SPAWN_BACKGROUND) ? XRT_TASK_SITE_BACKGROUND : 0u) |
-        ((access.window & XR_RBC_SPAWN_PINNED) ? XRT_TASK_SITE_PINNED : 0u);
+        ((access.window & XR_RBC_SPAWN_PINNED) ? XRT_TASK_SITE_PINNED : 0u) |
+        ((access.window & XR_RBC_SPAWN_THREAD) ? XRT_TASK_SITE_THREAD : 0u);
     return (access.window & XR_RBC_SPAWN_MAIN) ? xrt_sched_spawn_main_owned(stack->scheduler, rbc_start_owned_worker,
         args, rbc_task_args_drop, access.index, site, name, callee->task_name_length, scope, empty) :
         xrt_sched_spawn_owned(stack->scheduler, rbc_start_owned_worker, args, rbc_task_args_drop,

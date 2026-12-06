@@ -692,6 +692,16 @@ add_test(NAME test_lir_cli_task_pinned
 set_tests_properties(test_lir_cli_task_pinned PROPERTIES TIMEOUT 180 COST 40 PROCESSORS 2
     LABELS "cli;lir;native;coroutine;concurrency")
 
+# OS threads: sys.Thread.spawn bodies run to their end on a thread of their
+# own; join blocks instead of suspending, even inside a defer.
+add_test(NAME test_lir_cli_thread_spawn
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/thread_spawn --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-thread-spawn)
+set_tests_properties(test_lir_cli_thread_spawn PROPERTIES TIMEOUT 240 COST 60 PROCESSORS 2
+    LABELS "cli;lir;native;coroutine;concurrency")
+
 # The thread identity fixture is a C function built on POSIX thread keys.
 if(NOT WIN32)
     add_test(NAME test_lir_cli_pinned_threads

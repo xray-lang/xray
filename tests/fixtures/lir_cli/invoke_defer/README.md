@@ -24,7 +24,7 @@ Clean Windows Release `f24409284` stops at `CLEANUP_REGISTER` after Source check
 
 ## Suspending cleanup
 
-The seven programs in `suspending/` replace the former concurrency rejection cases. Their stdout oracles cover resumption after yielding, a channel rendezvous, late-bound callable capture, task creation and an actual OS thread followed by a join. Use the profile with the VM/native runner once suspending exit lowering is available. The Source CLI suite checks the six cases supported by the current source frontend. The seventh uses `sys.Thread.spawn`, which still requires its Source binding.
+The seven programs in `suspending/` replace the former concurrency rejection cases. Their stdout oracles cover resumption after yielding, a channel rendezvous, late-bound callable capture, task creation and an actual OS thread followed by a join. Use the profile with the VM/native runner once suspending exit lowering is available. The Source CLI suite checks all seven. The `thread_spawn` case starts a thread inside a cleanup, which needs a panic landing in the cleanup that LIR lowering does not have yet.
 
 The `source/` profile checks E0392 for direct suspension and nested task creation in a generator cleanup, the inferred prohibition for a contextual `nosuspend` function literal, and the existing restrictions on business errors and returns.
 

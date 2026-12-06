@@ -928,6 +928,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_PANIC_CODE: case XR_XIR_PANIC_MESSAGE:
         case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP:
         case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_CHECK_CANCELLED: case XR_XIR_TASK_IS_MAIN:
+        case XR_XIR_THREAD_JOIN: case XR_XIR_THREAD_DONE:
         case XR_XIR_TIMER_AFTER_MS:
         case XR_XIR_CHANNEL_CAPACITY: case XR_XIR_CHANNEL_IS_CLOSED: case XR_XIR_CHANNEL_CLOSE:
         case XR_XIR_CHANNEL_PRODUCE: case XR_XIR_CHANNEL_MERGE:
@@ -1953,6 +1954,8 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
     }
     bool direct_spawn = xr_xir_op_is_spawn(op->op) && !xr_xir_op_is_scoped_spawn(op->op);
     if (!cleanup_body && direct_spawn) return true;
+    /* done never raises. */
+    if (op->op == XR_XIR_THREAD_DONE) return true;
     uint32_t frontier = f->blocks[block].frontier;
     bool lexical_defer = !cleanup_body && lower_lexical_defer_frontier(f, frontier);
     if (lexical_defer && (op->op == XR_XIR_CELL_NEW || op->op == XR_XIR_CELL_READ)) {
@@ -1985,7 +1988,9 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
         (op->op==XR_XIR_TIMER_AFTER_MS || xr_lir_checked_sleep_wrapper(c->source,op))) return true;
     if (cleanup_body) {
         if (f->blocks[block].frontier) return false;
-        if (direct_spawn || op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_AWAIT_RESULT) return true;
+        /* A join raises its body's panic as an await raises its task's. */
+        if (direct_spawn || op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_AWAIT_RESULT ||
+            op->op == XR_XIR_THREAD_JOIN) return true;
         if (op->op == XR_XIR_INVOKE_RESULT)
             return lower_invoke_origin(c, f, block, op, false) != NULL;
         return false;
@@ -2120,6 +2125,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
                 suspend == XR_XIR_EFFECT_UNKNOWN) return lower_unsupported(c, "unresolved go worker suspension effect");
             c->worker_modes[target] = 1 + (suspend == XR_XIR_EFFECT_MAY ? XR_LIR_GO_MAY_SUSPEND : XR_LIR_GO_SYNC);
         }
+        if (xr_xir_type_is_thread(c->source->types, op->type) && c->worker_modes[target] != 1 + XR_LIR_GO_SYNC)
+            return lower_unsupported(c, "sys.Thread.spawn body that may suspend");
         for (uint32_t a = 0; a < worker->parameter_count; ++a) {
             if (worker->parameters[a] == XR_XIR_I64) continue;
             uint32_t value = f->operands[first + a];
@@ -2144,6 +2151,10 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         return xr_lir_task_handle(task) ||
             lower_unsupported(c, "await Task result or error type");
     }
+    if (op->op == XR_XIR_THREAD_JOIN || op->op == XR_XIR_THREAD_DONE)
+        return (xr_lir_task_handle(lower_type(c, xr_xir_operand_type(f, op->args[0]))) &&
+            (op->op == XR_XIR_THREAD_DONE || lower_receive_type(c, op->type))) ||
+            lower_unsupported(c, "Thread result type");
     if (op->op == XR_XIR_TASK_TIMEOUT)
         return (lower_timeout_task(c, f, op) && lower_receive_type(c, op->type)) ||
             lower_unsupported(c, "Task.timeout suspension");
@@ -4203,7 +4214,8 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         .bits = spawn ? (uint64_t)(c->worker_modes[callee_index] - 1) |
             (xr_xir_op_is_main_spawn(op->op) ? XR_LIR_GO_MAIN : 0) |
             (xr_xir_op_is_background_spawn(op->op) ? XR_LIR_GO_BACKGROUND : 0) |
-            (xr_xir_op_is_pinned_spawn(op->op) ? XR_LIR_GO_PINNED : 0) : 0,
+            (xr_xir_op_is_pinned_spawn(op->op) ? XR_LIR_GO_PINNED : 0) |
+            (xr_xir_type_is_thread(c->source->types, op->type) ? XR_LIR_GO_THREAD : 0) : 0,
         .type = lower_type(c, op->type),
         .operands = arguments,
         .operand_count = count,
@@ -4482,6 +4494,7 @@ static bool lower_array_task_release(LowerFunction *f, uint32_t b, uint32_t defi
 #include "xlir_lower_array.inc.c"
 #include "xlir_lower_map.inc.c"
 #include "xlir_lower_set.inc.c"
+#include "xlir_lower_thread.inc.c"
 
 static bool lower_body_cell(LowerFunction *f,uint32_t block,uint32_t cell,uint32_t *position) {
     Lower *c=f->owner;
@@ -4637,7 +4650,10 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
         if (!handled && !lower_class_field_instruction(f,b,i,&handled)) return false;
         if (!handled && !lower_map_instruction(f, b, i, &handled)) return false;
         if (!handled && !lower_array_instruction(f, b, i, &handled)) return false;
-        if (f->array_task_release && !lower_array_task_release(f, b, f->array_task_release[i])) return false;
+        /* A Thread read retires its Array-read owner itself, after the read. */
+        if (!handled && !lower_thread_instruction(f, b, i, &handled)) return false;
+        if (f->array_task_release && op->op != XR_XIR_THREAD_JOIN && op->op != XR_XIR_THREAD_DONE &&
+            !lower_array_task_release(f, b, f->array_task_release[i])) return false;
         if (!handled && lower_binding_storage(f, op)) {
             XrLirValue arguments[2] = {{0}};
             bool create = op->op == XR_XIR_CELL_NEW, read = op->op == XR_XIR_CELL_READ;
@@ -5178,7 +5194,8 @@ static bool lower_array_task_lifetimes(LowerFunction *f) {
         const XrXirBlock *block = &body->blocks[b];
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             const XrXirInstruction *op = &body->instructions[i];
-            if (op->op != XR_XIR_ARRAY_PUSH && op->op != XR_XIR_TASK_AWAIT) continue;
+            bool thread = op->op == XR_XIR_THREAD_JOIN || op->op == XR_XIR_THREAD_DONE;
+            if (op->op != XR_XIR_ARRAY_PUSH && op->op != XR_XIR_TASK_AWAIT && !thread) continue;
             uint32_t v = op->op == XR_XIR_ARRAY_PUSH ? op->args[1] : op->args[0];
             if (v < body->parameter_count) continue;
             uint32_t def = v - body->parameter_count;
@@ -5186,6 +5203,10 @@ static bool lower_array_task_lifetimes(LowerFunction *f) {
             if (op->op == XR_XIR_ARRAY_PUSH) {
                 XrXirOp constructor = body->instructions[def].op;
                 if (!xr_xir_op_is_spawn(constructor) || xr_xir_op_is_scoped_spawn(constructor)) continue;
+                f->array_task_release[i] = def + 1;
+            } else if (thread) {
+                /* A Thread read borrows its handle; retire the read owner after it. */
+                if (!lower_array_task_owner(f, &body->instructions[def])) continue;
                 f->array_task_release[i] = def + 1;
             } else {
                 if (!lower_array_task_owner(f, &body->instructions[def]) || incoming[op->targets[0]] != 1) continue;

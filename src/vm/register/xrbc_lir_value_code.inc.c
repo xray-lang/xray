@@ -241,6 +241,19 @@ static bool rbc_lir_value_invoke(RbcLirCompiler *c,const XrLirInstructionView *i
         (!forwards || rbc_lir_value_edge(c,i->edges[0],1,xr_lir_edge_parameter_offset(i,0),false)) &&
         rbc_lir_jump(c,i->edges[0].target);
 }
+/* A Thread handle is read without suspending. A String or Array result
+ * reaches its home through the same value step as an awaited one. */
+static bool rbc_lir_thread(RbcLirCompiler *c, const XrLirInstructionView *i, uint32_t result) {
+    uint32_t handle = c->slots[i->operands[0]];
+    if (i->op == XR_LIR_THREAD_DONE) return rbc_lir_emit(c, XR_RBC_THREAD_DONE, result, handle, 0, 0);
+    if (i->type == XR_LIR_UNIT) return rbc_lir_emit(c, XR_RBC_THREAD_JOIN, 0, handle, XR_RBC_AWAIT_UNIT, 0);
+    if (i->type != XR_LIR_STRING && i->type != XR_LIR_ARRAY)
+        return rbc_lir_emit(c, XR_RBC_THREAD_JOIN, result, handle, 0, 0);
+    XrRbcValueAccess take = {.operation=i->type == XR_LIR_ARRAY ? XR_RBC_VALUE_TASK_ARRAY_RESULT :
+        XR_RBC_VALUE_TASK_STRING_RESULT, .result=i->result};
+    return rbc_lir_emit(c, XR_RBC_THREAD_JOIN, 0, handle, XR_RBC_AWAIT_MANAGED, 0) && rbc_lir_value_append(c, take);
+}
+
 /* A worker that may return its business error is awaited to completion
  * first. Its error, when it returned one, takes the second edge; the value
  * path that follows finds the task done. */

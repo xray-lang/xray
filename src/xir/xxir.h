@@ -197,6 +197,10 @@ static inline bool xr_xir_function_parameter_escaping(const XrXirFunction *funct
 #define XR_XIR_CALLABLE_ROOT_MASK 78u
 /* The facts a body publishes, without the explicit NONE marker. */
 #define XR_XIR_CALLABLE_ROOT_FACTS 76u
+/* A Task node with this flag is Thread<T>, the handle of an OS thread: the
+ * same runtime record as a task, observed with join, done and detach instead
+ * of the Task members. Its error type is always Never. */
+#define XR_XIR_TASK_THREAD 1u
 typedef enum XrXirTypeKind {
     XR_XIR_TYPE_CALLABLE = 1,
     XR_XIR_TYPE_ARRAY = 2,
@@ -303,7 +307,8 @@ typedef enum XrXirDiagnosticReason {
     XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH,
     XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND,
     XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND,
-    XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED
+    XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED,
+    XR_XIR_DIAGNOSTIC_THREAD_SUSPEND
 } XrXirDiagnosticReason;
 
 typedef struct XrXirDiagnostic {

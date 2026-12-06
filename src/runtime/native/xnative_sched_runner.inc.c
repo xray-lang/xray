@@ -735,6 +735,7 @@ static XrtManagedStatus core_create(XrtScheduler *s) {
     xr_cond_init(&m->returning);
     xr_cond_init(&m->monitor);
     xr_cond_init(&m->report);
+    xr_cond_init(&m->joined);
     runner_self_set(&m->entry);
     s->core = m;
     return XRT_MANAGED_OK;
@@ -1675,6 +1676,7 @@ static void core_free(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
     XR_CHECK(m->hold.solo && !m->hold.depth, "a scheduler frees its core outside the scheduler lock");
     xr_cond_destroy(&m->entry.wake);
+    xr_cond_destroy(&m->joined);
     xr_cond_destroy(&m->report);
     xr_cond_destroy(&m->monitor);
     xr_cond_destroy(&m->returning);

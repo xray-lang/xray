@@ -12,12 +12,6 @@
  *   the governed OS-thread operations.
  */
 #include "xxir_sys_native.h"
-static bool source_sys_module(SourceContext *ctx,uint32_t module) {
-    const XrModuleSpec *spec=&ctx->graph->specs[module];
-    return spec->authority.kind==XR_MODULE_IDENTITY_STDLIB && spec->authority.namespace_id &&
-        source_text_same(ctx,NULL,spec->authority.namespace_id,"sys") && spec->logical_path &&
-        source_text_same(ctx,NULL,spec->logical_path,"sys/sys.xr");
-}
 static bool source_sys_declare(SourceContext *ctx) {
     uint32_t saved_module=ctx->module,saved_function=ctx->function;
     for(uint32_t m=0;m<ctx->module_count;++m) {

@@ -1,0 +1,8 @@
+import sys
+
+fn one() -> i64 {
+    return 1
+}
+
+const t = sys.Thread.spawn(one())
+t.cancel()

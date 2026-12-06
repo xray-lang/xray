@@ -722,6 +722,7 @@ static bool source_hir_tuple_type(SourceContext *ctx,const XrXirCallableParamete
 #include "xxir_source_hash_type.inc.c"
 #include "xxir_source_atomic.inc.c"
 #include "xxir_source_task_type.inc.c"
+static bool source_native_thread_type(SourceContext *, XrTypeRef *, XrXirType *);
 #include "xxir_source_channel_type.inc.c"
 #include "xxir_source_iterator_type.inc.c"
 #include "xxir_source_view_type.inc.c"
@@ -992,6 +993,8 @@ static bool source_type_ref(SourceContext *ctx, XrTypeRef *ref, XrXirType *type)
             return source_native_atomic_type(ctx,ref,type);
         if (ref->name && source_text_same(ctx,NULL,ref->name,"Task"))
             return source_native_task_type(ctx,ref,type);
+        if (ref->name && source_text_same(ctx,NULL,ref->name,"Thread"))
+            return source_native_thread_type(ctx,ref,type);
         if (ref->name && (source_text_same(ctx,NULL,ref->name,"Channel") ||
             source_text_same(ctx,NULL,ref->name,"Sender") || source_text_same(ctx,NULL,ref->name,"Receiver")))
             return source_native_channel_type(ctx,ref,type);
@@ -1118,6 +1121,7 @@ static bool source_root_join_record(SourceContext *ctx, SourceValue *value) {
 }
 static bool expression(SourceContext *ctx, AstNode *node, SourceValue *value);
 static bool source_plan_expression(SourceContext *ctx, AstNode *node, SourceExpectedType context, SourceValue *value);
+static bool source_thread_member(SourceContext *, AstNode *, SourceValue, bool, SourceValue *);
 static bool source_function_generates(SourceContext *ctx, uint32_t index);
 static SourceExpressionPlan *source_plan_collect(SourceContext *ctx, AstNode *node, SourceExpectedType context);
 static bool source_plan_complete(SourceContext *ctx, SourceExpressionPlan *plan, SourceValue *value);
@@ -1540,6 +1544,7 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
         source_hir_call_group(ctx,prepared.signature,call_op,prepared.values,value);
 }
 #include "xxir_source_task_call.inc.c"
+#include "xxir_source_thread.inc.c"
 #include "xxir_source_iterator_call.inc.c"
 #include "xxir_source_from_utf8.inc.c"
 #include "xxir_source_from_utf8_lossy.inc.c"
@@ -1732,6 +1737,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
                 return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Coro.yield accepts no value or type arguments");
             return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_SUSPEND, XR_XIR_UNIT, {0}, {0}, 0, {0}}, value);
         }
+        if (source_thread_spawn_callee(ctx, callee)) return source_thread_spawn(ctx, node, result_context, value);
         if (!source_static_select(ctx, callee, &selected)) return false;
         if (selected.method) {
             binding = target = selected.method;
@@ -1755,7 +1761,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             if (xr_xir_type_is_map(&ctx->types, path_type) || xr_xir_type_is_set(&ctx->types, path_type))
                 return source_hash_call(ctx, node, NULL, path_type, value);
             const XrXirTypeNode *task_path=xr_xir_type_node(&ctx->types,path_type);
-            if (task_path && task_path->kind==XR_XIR_TYPE_TASK)
+            if (task_path && task_path->kind==XR_XIR_TYPE_TASK && !xr_xir_type_is_thread(&ctx->types,path_type))
                 return source_task_member_call(ctx,node,value);
             if (xr_xir_type_is_array(&ctx->types,path_type)) {
                 const XrNativeMemberDeclaration *native_member = source_array_member(ctx, callee, member->name);
@@ -1775,6 +1781,8 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
                 }
             }
             if (!expression(ctx, member->object, &receiver)) return false;
+            if (xr_xir_type_is_thread(&ctx->types,receiver.type))
+                return source_thread_member(ctx,node,receiver,true,value);
             const XrXirTypeNode *iterator=xr_xir_type_node(&ctx->types,receiver.type);
             if (iterator && iterator->kind==XR_XIR_TYPE_ITERATOR)
                 return source_iterator_call(ctx,node,receiver,value);
@@ -1832,6 +1840,12 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             source_hir_call_group(ctx,prepared.signature,call_op,prepared.values,value);
     }
     if (!print && !stream && !host_time && (!target || target->kind != SOURCE_FUNCTION)) {
+        /* Task and Thread are started by their constructs, never constructed. */
+        bool named = call->type_arg_count && callee->type == AST_VARIABLE;
+        if (named && source_text_same(ctx, callee, callee->as.variable.name, "Thread"))
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a Thread has no constructor; start one with sys.Thread.spawn");
+        if (named && source_text_same(ctx, callee, callee->as.variable.name, "Task"))
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a Task has no constructor; start one with go");
         if (call->type_arg_count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "indirect call has no generic declaration parameters");
         if (!indirect_ready && !expression(ctx, callee, &indirect)) return false;
         return source_indirect_call(ctx,node,indirect,value);

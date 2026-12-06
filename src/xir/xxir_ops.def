@@ -288,3 +288,8 @@ XR_XIR_OP(GO_PINNED_BACKGROUND,7,OWNED,0,0,0)
  * its operand table into one unbuffered stream. */
 XR_XIR_OP(CHANNEL_PRODUCE,7,OWNED,2,0,0)
 XR_XIR_OP(CHANNEL_MERGE,7,OWNED,0,0,0)
+/* A Thread<T> handle's observers. JOIN waits for the thread without
+ * suspending, then gives its T or raises its panic; DONE says whether the
+ * thread has ended. */
+XR_XIR_OP(THREAD_JOIN,7,VALUE,1,0,0)
+XR_XIR_OP(THREAD_DONE,7,BOOL,1,0,0)

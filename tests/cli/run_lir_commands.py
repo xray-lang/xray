@@ -79,7 +79,7 @@ def main() -> None:
         # their cases.json. Exercise Source admission before exit lowering.
         defer_root = fixtures / "invoke_defer" / "suspending"
         for name in ("suspend", "suspend_indirect", "dynamic_call", "indirect_callable",
-                     "task_spawn", "task_spawn_indirect"):
+                     "task_spawn", "task_spawn_indirect", "thread_spawn"):
             checked = run("suspending-defer-" + name, [binary, "check", defer_root / (name + ".xr")], 0)
             assert not checked.stdout and not checked.stderr, name
         checked = run("nonescape-functional-demo", [binary, "check", root / "demos/04-functional/functional.xr"], 0)

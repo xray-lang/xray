@@ -301,3 +301,8 @@ XR_LIR_OP(ITERATOR_CLOSE, "iterator_close", 1)
  * pump takes a reference of its own; MERGE borrows its source receivers. */
 XR_LIR_OP(CHANNEL_PRODUCE, "channel_produce", 2)
 XR_LIR_OP(CHANNEL_MERGE, "channel_merge", -1)
+/* THREAD_JOIN blocks the calling thread without suspending until the body of
+ * a Thread handle returns, then yields a copy of its result or raises its
+ * panic; it may run again. THREAD_DONE reports whether the body returned. */
+XR_LIR_OP(THREAD_JOIN, "thread_join", 1)
+XR_LIR_OP(THREAD_DONE, "thread_done", 1)

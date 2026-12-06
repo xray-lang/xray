@@ -233,6 +233,7 @@ AstNode *xr_parse_await_expr(Parser *parser) {
         return NULL;
     }
     int line = parser->previous.line;  // await keyword already consumed
+    int column = parser->previous.column;
 
     // Check if has timeout parameter await(timeout: N)
     AstNode *timeout = NULL;
@@ -372,8 +373,10 @@ AstNode *xr_parse_await_expr(Parser *parser) {
         }
     }
 
-    return xr_ast_await_expr(parser->compiler_session, expr, timeout, into, is_any, is_all,
-                             is_any_success, line);
+    AstNode *node = xr_ast_await_expr(parser->compiler_session, expr, timeout, into, is_any, is_all,
+                                      is_any_success, line);
+    if (node) node->column = column;
+    return node;
 }
 
 /*

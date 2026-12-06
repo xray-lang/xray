@@ -171,12 +171,16 @@ _Noreturn XRAY_API void xrt_native_scope_raise_drained(XrtTaskScope *, uint32_t 
  * background task, which the end of the program cancels instead of waiting
  * for, and so is every task it starts. The source_id of an ordinary spawn,
  * scoped or not, may carry XRT_TASK_SITE_PINNED: the task runs every step on
- * one thread of its own, which ends with it. */
+ * one thread of its own, which ends with it. An unscoped pinned spawn that
+ * is not background may also carry XRT_TASK_SITE_THREAD: the task is the
+ * body of a Thread, which never suspends, starts with no TaskLocal binding
+ * and is read only through xrt_native_thread_join and xrt_native_thread_done. */
 #define XRT_TASK_SITE_BACKGROUND 0x80000000u
 #define XRT_TASK_SITE_PINNED 0x40000000u
-#define XRT_TASK_SITE_MARKS (XRT_TASK_SITE_BACKGROUND | XRT_TASK_SITE_PINNED)
+#define XRT_TASK_SITE_THREAD 0x20000000u
+#define XRT_TASK_SITE_MARKS (XRT_TASK_SITE_BACKGROUND | XRT_TASK_SITE_PINNED | XRT_TASK_SITE_THREAD)
 /* Every source ID is below the marks, so a location table holds fewer. */
-#define XRT_TASK_SITE_LIMIT 0x40000000u
+#define XRT_TASK_SITE_LIMIT 0x20000000u
 XRAY_API XrtTaskHandle xrt_native_task_spawn(XrtNativeTaskWorker, const int64_t *, uint32_t count, uint32_t source_id,
     const char *name, uint32_t name_length);
 /* Compiler-certified leaf: only copied scalar inputs and modular arithmetic.
@@ -266,6 +270,13 @@ XRAY_API void xrt_native_task_frame_free(void *frame);
 XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t frame_size,
     XrtTaskResume resume, XrtTaskFrameDrop drop, void **saved, uint32_t source_id);
 XRAY_API bool xrt_native_task_is_ready(XrtTaskHandle, uint32_t source_id);
+/* Blocks the calling thread, without suspending its task, until the body of
+ * a Thread returns; the caller's processor serves other tasks meanwhile. It
+ * raises the body's panic, or returns its result, which the handle keeps
+ * owning. It may be called again. done reports whether the body returned
+ * and, unlike a join, leaves a panic unobserved. */
+XRAY_API XrtTaskResult xrt_native_thread_join(XrtTaskHandle, uint32_t source_id);
+XRAY_API bool xrt_native_thread_done(XrtTaskHandle, uint32_t source_id);
 XRAY_API bool xrt_native_task_try_ready(XrtTaskHandle, XrtTaskResult *output, uint32_t source_id);
 /* A ready outcome borrows the producer's failure while the caller owns the
  * Task. A cancelled waiter has its own outcome even if the child is pending. */

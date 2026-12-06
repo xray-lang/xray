@@ -664,6 +664,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_TASK_LOCAL_LOOKUP || i->op == XR_LIR_TASK_LOCAL_PUSH || i->op == XR_LIR_TASK_LOCAL_POP ||
         i->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || i->op == XR_LIR_TASK_AWAIT_RAISE || xr_lir_task_timeout(i->op) ||
         i->op == XR_LIR_TASK_WAIT_RESULT || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_POLL || i->op == XR_LIR_TASK_CANCEL || i->op == XR_LIR_TASK_CHECK_CANCELLED || i->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || i->op == XR_LIR_TASK_RAISE_CANCEL || i->op == XR_LIR_TASK_RELEASE || i->op == XR_LIR_TASK_IS_MAIN ||
+        i->op == XR_LIR_THREAD_JOIN || i->op == XR_LIR_THREAD_DONE ||
         i->op == XR_LIR_TASK_UNWIND_RELEASE || i->op == XR_LIR_MANAGED_FAILURE) return true;
     if (i->type == XR_LIR_U32 && i->op != XR_LIR_CONST &&
         i->op != XR_LIR_FIXED_ARRAY_NEW && i->op != XR_LIR_FIXED_ARRAY_GET) return false;
@@ -1087,8 +1088,9 @@ static uint32_t rbc_lir_window_arguments(uint32_t physical) {
  * argument list needs no contiguous register window or spill temporaries. */
 static bool rbc_lir_owned_spawn(RbcLirCompiler *c, const XrLirInstructionView *i) {
     if (i->op != XR_LIR_GO && i->op != XR_LIR_SCOPED_GO) return false;
-    /* A worker that may throw reports its error through its typed code. */
-    if (i->type == XR_LIR_TASK_STRING || i->type == XR_LIR_TASK_ARRAY_I64 ||
+    /* A worker that may throw reports its error through its typed code. Only
+     * the access row carries the mark that starts a Thread. */
+    if (i->type == XR_LIR_TASK_STRING || i->type == XR_LIR_TASK_ARRAY_I64 || (i->bits & XR_LIR_GO_THREAD) ||
         c->input->functions[i->callee - 1].error) return true;
     for (uint32_t p = i->op == XR_LIR_SCOPED_GO; p < i->operand_count; ++p) {
         XrLirType type = rbc_lir_value_type(c, i->operands[p]);
@@ -1610,7 +1612,7 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
             XrRbcValueAccess access = {.operation=XR_RBC_VALUE_TASK_OWNER_SPAWN, .count=i->operand_count,
                 .result=i->result, .index=c->functions[i->callee-1]-1,
                 .window=(main ? XR_RBC_SPAWN_MAIN : 0u) | (background ? XR_RBC_SPAWN_BACKGROUND : 0u) |
-                    (pinned ? XR_RBC_SPAWN_PINNED : 0u)};
+                    (pinned ? XR_RBC_SPAWN_PINNED : 0u) | ((i->bits & XR_LIR_GO_THREAD) ? XR_RBC_SPAWN_THREAD : 0u)};
             return rbc_lir_value_arguments(c, i->operands, access.count, &access.first) && rbc_lir_value_append(c, access);
         }
         if (i->operand_count > XR_RBC_REGISTER_PARAMETER_MAX || i->operand_count >= c->register_count)
@@ -1641,6 +1643,8 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, XR_RBC_TASK_CHECK_CANCELLED, 0, 0, 0, 0);
     case XR_LIR_TASK_IS_MAIN:
         return rbc_lir_emit(c, XR_RBC_TASK_IS_MAIN, result, 0, 0, 0);
+    case XR_LIR_THREAD_DONE: case XR_LIR_THREAD_JOIN:
+        return rbc_lir_thread(c, i, result);
     case XR_LIR_TASK_CANCEL:
         return rbc_lir_emit(c, XR_RBC_TASK_CANCEL, c->slots[i->operands[0]], 0, 0, 0);
     case XR_LIR_TASK_RELEASE:

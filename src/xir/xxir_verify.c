@@ -253,6 +253,8 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
         if (generic_status != XR_XIR_OK) return generic_status;
         result = xr_xir_task_element(module->types, op->type);
         const XrXirTypeNode *task=xr_xir_type_node(module->types,op->type);
+        /* A thread is an unscoped pinned spawn that is never cancelled. */
+        if (xr_xir_type_is_thread(module->types,op->type) && op->op!=XR_XIR_GO_PINNED) return XR_XIR_BAD_TYPE;
         generic_status=xr_xir_compile_call_type_matches(remaining,module,caller_id,op,callee->error_type,task->result);
         if (generic_status!=XR_XIR_OK) return generic_status;
     }
@@ -465,7 +467,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
             !xr_xir_type_is_set(module->types, op->type)) || !xr_xir_type_in_context(module, caller_id, op->type))) ||
         (rule->result == RULE_NOMINAL && !xr_xir_type_is_nominal(module->types, op->type)) ||
         (rule->result == RULE_ERROR_BOUND && !xr_xir_error_bound_accepts(module->types, op->type, XR_XIR_ERROR)) ||
-        (rule->result == RULE_VALUE && !((op->op == XR_XIR_SLOT_LOAD || op->op == XR_XIR_TUPLE_FIELD || op->op == XR_XIR_CELL_READ || op->op == XR_XIR_ENUM_GET || op->op==XR_XIR_CHANNEL_RECV_OR || op->op==XR_XIR_NULLABLE_UNWRAP) && op->type == XR_XIR_UNIT) &&
+        (rule->result == RULE_VALUE && !((op->op == XR_XIR_SLOT_LOAD || op->op == XR_XIR_TUPLE_FIELD || op->op == XR_XIR_CELL_READ || op->op == XR_XIR_ENUM_GET || op->op==XR_XIR_CHANNEL_RECV_OR || op->op==XR_XIR_NULLABLE_UNWRAP || op->op==XR_XIR_THREAD_JOIN) && op->type == XR_XIR_UNIT) &&
             !xr_xir_type_in_context(module, caller_id, op->type)) ||
         (rule->result == RULE_SCALAR && !scalar(op->type)))
         return XR_XIR_BAD_TYPE;
@@ -1229,7 +1231,8 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         op->op == XR_XIR_ITERATOR_NTH || op->op == XR_XIR_ITERATOR_CLOSE) {
         expected = xr_xir_operand_type(function, op->args[0]);
         const XrXirTypeNode *receiver = xr_xir_type_node(context->module->types, expected);
-        if (!receiver || receiver->kind != (uint32_t)(task_wait ? XR_XIR_TYPE_TASK : XR_XIR_TYPE_ITERATOR))
+        if (!receiver || receiver->kind != (uint32_t)(task_wait ? XR_XIR_TYPE_TASK : XR_XIR_TYPE_ITERATOR) ||
+            (task_wait && xr_xir_type_is_thread(context->module->types, expected)))
             return XR_XIR_BAD_TYPE;
         if (op->op == XR_XIR_TASK_TIMEOUT && (receiver->parameter_span ||
             !xir_task_timeout_error(context->module->types, receiver->result, op->type))) return XR_XIR_BAD_TYPE;
@@ -1239,12 +1242,19 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
     if (op->op==XR_XIR_TASK_CANCEL || op->op==XR_XIR_TASK_POLL || op->op==XR_XIR_TASK_AWAIT_RESULT) {
         expected=xr_xir_operand_type(function,op->args[0]);
         const XrXirTypeNode *task=xr_xir_type_node(context->module->types,expected);
-        if (!task || task->kind!=XR_XIR_TYPE_TASK) return XR_XIR_BAD_TYPE;
+        if (!task || task->kind!=XR_XIR_TYPE_TASK || xr_xir_type_is_thread(context->module->types,expected))
+            return XR_XIR_BAD_TYPE;
         if (op->op==XR_XIR_TASK_POLL) {
             if (!xr_xir_type_is_nullable(context->module->types,op->type) ||
                 !xr_xir_task_result_matches_task(context->module->types,
                     xr_xir_nullable_element(context->module->types,op->type),expected)) return XR_XIR_BAD_TYPE;
         }
+    }
+    if (op->op==XR_XIR_THREAD_JOIN || op->op==XR_XIR_THREAD_DONE) {
+        expected=xr_xir_operand_type(function,op->args[0]);
+        if (!xr_xir_type_is_thread(context->module->types,expected) ||
+            (op->op==XR_XIR_THREAD_JOIN && op->type!=xr_xir_task_element(context->module->types,expected)))
+            return XR_XIR_BAD_TYPE;
     }
     if(op->op==XR_XIR_JSON_NULL && op->type!=XR_XIR_JSON_VALUE)return XR_XIR_BAD_TYPE;
     if(op->op==XR_XIR_JSON_VALUE_INJECT) {

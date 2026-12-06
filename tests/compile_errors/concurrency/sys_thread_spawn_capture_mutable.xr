@@ -1,9 +1,0 @@
-import sys
-
-fn main() {
-    var x = 1
-    var t = sys.Thread.spawn(fn() -> i64 {
-        return x
-    })
-    print(t)
-}

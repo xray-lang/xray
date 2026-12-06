@@ -1,0 +1,19 @@
+// A task may start a thread and join it; the join blocks the task's thread
+// while other tasks keep running.
+import sys
+import time
+
+fn inner(n: i64) -> i64 {
+    return n + 1
+}
+
+fn worker(n: i64) -> i64 {
+    const t = sys.Thread.spawn(inner(n))
+    time.sleep(1)
+    return t.join() * 2
+}
+
+const a = go worker(4)
+const b = go worker(10)
+print(await a)
+print(await b)

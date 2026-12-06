@@ -329,6 +329,7 @@ add_custom_command(
             ${CMAKE_SOURCE_DIR}/stdlib/types/f64.xr
             ${CMAKE_SOURCE_DIR}/stdlib/types/bool.xr
             ${CMAKE_SOURCE_DIR}/stdlib/types/rune.xr
+            ${CMAKE_SOURCE_DIR}/stdlib/types/thread.xr
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/builtin_symbols.def
             ${CMAKE_SOURCE_DIR}/stdlib/json/types.xr
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/task_local.xr
@@ -1796,19 +1797,6 @@ if(BUILD_TESTS)
         LABELS "vm;bytecode;build;bundle;stdio;regression"
         PROCESSORS 1
         TIMEOUT 60
-    )
-
-    add_test(
-        NAME sys_thread_vm
-        COMMAND ${XRAY_PYTHON}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/run_sys_thread_vm_tests.py
-                $<TARGET_FILE:xray>
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    set_tests_properties(sys_thread_vm PROPERTIES
-        LABELS "vm;thread;regression"
-        PROCESSORS 1
-        TIMEOUT 30
     )
 
     add_test(

@@ -49,6 +49,7 @@ const XrNativeTypeDeclaration *xr_native_declaration_by_id(uint32_t id) {
         id == xr_native_atomic.id ? &xr_native_atomic :
         id == xr_native_ordering.id ? &xr_native_ordering :
         id == xr_native_task.id ? &xr_native_task :
+        id == xr_native_thread.id ? &xr_native_thread :
         id == xr_native_channel.id ? &xr_native_channel :
         id == xr_native_sender.id ? &xr_native_sender :
         id == xr_native_receiver.id ? &xr_native_receiver :
@@ -76,7 +77,7 @@ static bool native_text_equal(const char *left, const char *right) {
 XR_FUNC const XrNativeTypeDeclaration *xr_native_declaration_by_name(const char *name) {
     if (!name) return NULL;
     const XrNativeTypeDeclaration *const declarations[] = {&xr_native_array,
-        &xr_native_string, &xr_native_atomic, &xr_native_ordering, &xr_native_task,
+        &xr_native_string, &xr_native_atomic, &xr_native_ordering, &xr_native_task, &xr_native_thread,
         &xr_native_channel, &xr_native_sender, &xr_native_receiver, &xr_native_recv, &xr_native_send_result, &xr_native_iterator,
         &xr_native_map, &xr_native_set, &xr_native_i64, &xr_native_f64,
         &xr_native_bool, &xr_native_rune, &xr_native_utf8_error, &xr_native_cancelled,

@@ -162,8 +162,18 @@ static inline bool xr_lir_identity_free_cell(XrLirType cell, XrLirType element) 
 /* GO publishes independent Checked suspension, affinity and lifetime facts
  * in bits. XR_LIR_GO_BACKGROUND marks an unscoped spawn that the program's
  * end cancels instead of waiting for. XR_LIR_GO_PINNED runs the task on a
- * thread of its own for its whole life; it excludes XR_LIR_GO_MAIN. */
-enum { XR_LIR_GO_SYNC = 0, XR_LIR_GO_MAY_SUSPEND = 1, XR_LIR_GO_MAIN = 2, XR_LIR_GO_BACKGROUND = 4, XR_LIR_GO_PINNED = 8 };
+ * thread of its own for its whole life; it excludes XR_LIR_GO_MAIN.
+ * XR_LIR_GO_THREAD makes the result a Thread handle: the spawn is pinned,
+ * never suspends, never runs in the background and reads TaskLocal defaults.
+ * Only THREAD_JOIN and THREAD_DONE read such a handle. */
+enum {
+    XR_LIR_GO_SYNC = 0,
+    XR_LIR_GO_MAY_SUSPEND = 1,
+    XR_LIR_GO_MAIN = 2,
+    XR_LIR_GO_BACKGROUND = 4,
+    XR_LIR_GO_PINNED = 8,
+    XR_LIR_GO_THREAD = 16
+};
 enum { XR_LIR_SCOPE_CHECKED = 1 };
 /* TASK_AWAIT_RAISE on a borrowed task parameter leaves the handle with its owner. */
 enum { XR_LIR_AWAIT_BORROWED = 1 };

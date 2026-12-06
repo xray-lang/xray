@@ -1,4 +1,0 @@
-fn main() {
-    var t = Thread<i64>()
-    print(t)
-}

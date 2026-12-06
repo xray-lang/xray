@@ -9,14 +9,13 @@
  * KEY CONCEPT:
  *   Creation prepares ordinary arguments once; awaiting never executes a synchronous call.
  */
-static bool source_go_target(SourceContext *ctx, AstNode *node, SourceName **binding, SourceName **target) {
-    GoExprNode *go = &node->as.go_expr;
-    AstNode *call = go->expr;
-    if (go->name || go->link_mode || go->spawn_kind != XR_SPAWN_COROUTINE || !call || call->type != AST_CALL_EXPR)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "go requires an ordinary direct function call");
+/* The declaration a spawned call names directly, or none when its callee is a
+ * value. */
+static bool source_spawn_target(SourceContext *ctx, AstNode *report, AstNode *call, SourceName **binding,
+    SourceName **target) {
     AstNode *callee = call->as.call_expr.callee;
     for (uint32_t depth = 0; callee && callee->type == AST_GROUPING; ++depth) {
-        if (depth >= 128) return source_fail(ctx, node, XR_XIR_BUDGET, "go declaration path depth exhausted");
+        if (depth >= 128) return source_fail(ctx, report, XR_XIR_BUDGET, "go declaration path depth exhausted");
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         callee = callee->as.grouping;
     }
@@ -34,33 +33,43 @@ static bool source_go_target(SourceContext *ctx, AstNode *node, SourceName **bin
     if (*target && (*target)->kind != SOURCE_FUNCTION) *target = NULL;
     return true;
 }
+static bool source_go_target(SourceContext *ctx, AstNode *node, SourceName **binding, SourceName **target) {
+    GoExprNode *go = &node->as.go_expr;
+    AstNode *call = go->expr;
+    if (go->name || go->link_mode || go->spawn_kind != XR_SPAWN_COROUTINE || !call || call->type != AST_CALL_EXPR)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "go requires an ordinary direct function call");
+    return source_spawn_target(ctx, node, call, binding, target);
+}
 /* Resolve the evaluated value, never a callable type or a declaration name.
- * Copy its physical environment before argument evaluation grows recipe pools. */
-static bool source_go_value_arguments(SourceContext *ctx, AstNode *call, uint32_t *target,
-    SourceDirectArguments *output) {
+ * Copy its physical environment before argument evaluation grows recipe pools.
+ * Without a call the value runs with no arguments: a thread's body. */
+static bool source_go_value_arguments(SourceContext *ctx, AstNode *site, AstNode *callee_node, AstNode *call,
+    uint32_t *target, SourceDirectArguments *output) {
     SourceValue callee;
-    if (call->as.call_expr.type_arg_count || !expression(ctx,call->as.call_expr.callee,&callee))
-        return source_fail(ctx,call,XR_XIR_BAD_TYPE,"go value requires an instantiated function reference");
+    if ((call && call->as.call_expr.type_arg_count) || !expression(ctx,callee_node,&callee))
+        return source_fail(ctx,site,XR_XIR_BAD_TYPE,"go value requires an instantiated function reference");
+    if (!xr_xir_callable_signature(&ctx->types,callee.type))
+        return source_fail(ctx,site,XR_XIR_BAD_TYPE,"a spawned body is a function value with no parameters or a direct call");
     uint32_t id=callee.id;
     const SourceFunction *body=&ctx->bodies[ctx->function];
     uint32_t parameters=ctx->functions[ctx->function].parameter_count;
     XrXirInstruction producer={0};
     for (uint32_t depth=0;;++depth) {
-        if (!(depth%64u) && !source_request_poll(ctx,call)) return false;
+        if (!(depth%64u) && !source_request_poll(ctx,site)) return false;
         if (id<parameters || id-parameters>=body->count)
-            return source_fail(ctx,call,XR_XIR_BAD_TYPE,"go value has no statically owned function reference");
+            return source_fail(ctx,site,XR_XIR_BAD_TYPE,"go value has no statically owned function reference");
         producer=body->recipes[id-parameters].instruction;
         if (producer.op!=XR_XIR_COPY && producer.op!=XR_XIR_OWNED_RETAIN && producer.op!=XR_XIR_FUNCTION_WEAKEN) break;
         if (producer.args[0]>=id)
-            return source_fail(ctx,call,XR_XIR_BAD_STRUCTURE,"go reference alias is not an earlier value");
+            return source_fail(ctx,site,XR_XIR_BAD_STRUCTURE,"go reference alias is not an earlier value");
         id=producer.args[0];
     }
     if (producer.op!=XR_XIR_FUNCTION_REF || producer.immediate<0 || (uint64_t)producer.immediate>=ctx->function_count)
-        return source_fail(ctx,call,XR_XIR_BAD_TYPE,"go value requires its actual function reference producer");
+        return source_fail(ctx,site,XR_XIR_BAD_TYPE,"go value requires its actual function reference producer");
     *target=(uint32_t)producer.immediate;
     XrXirFunction function=ctx->functions[*target];
     const XrXirTypeNode *found=xr_xir_callable_signature(&ctx->types,callee.type);
-    if (!found) return source_fail(ctx,call,XR_XIR_BAD_TYPE,"go reference requires a callable signature");
+    if (!found) return source_fail(ctx,site,XR_XIR_BAD_TYPE,"go reference requires a callable signature");
     XrXirTypeNode signature=*found;
     uint32_t captures=producer.args[1],count=function.parameter_count;
     XrXirGeneric generic=ctx->generics[ctx->function];
@@ -69,25 +78,25 @@ static bool source_go_value_arguments(SourceContext *ctx, AstNode *call, uint32_
         producer.type_arguments[0]>generic.argument_count ||
         producer.type_arguments[1]>generic.argument_count-producer.type_arguments[0] ||
         producer.type_arguments[1]!=ctx->generics[*target].parameter_count)
-        return source_fail(ctx,call,XR_XIR_BAD_STRUCTURE,"go reference environment disagrees with its declaration");
+        return source_fail(ctx,site,XR_XIR_BAD_STRUCTURE,"go reference environment disagrees with its declaration");
     if (signature.flags&XR_XIR_CALLABLE_REST)
-        return source_fail(ctx,call,XR_XIR_UNSUPPORTED,"go rest function values are not yet admitted");
+        return source_fail(ctx,site,XR_XIR_UNSUPPORTED,"go rest function values are not yet admitted");
     SourceCallStorage storage={0};
     if (!source_call_storage(ctx,producer.type_arguments[1],count,&storage)) return false;
     SourceSubstitution substitution={storage.types,producer.type_arguments[1]};
-    if (substitution.count && !source_copy_bytes(ctx,call,storage.types,generic.arguments+producer.type_arguments[0],
+    if (substitution.count && !source_copy_bytes(ctx,site,storage.types,generic.arguments+producer.type_arguments[0],
         substitution.count*sizeof(*storage.types))) return false;
     for (uint32_t p=0;p<count;++p) {
-        if (!(p%64u) && !source_request_poll(ctx,call)) return false;
+        if (!(p%64u) && !source_request_poll(ctx,site)) return false;
         XrXirType type;
         if (!source_substitute(ctx,&substitution,function.parameters[p],0,&type)) return false;
         if (p<captures) {
             uint32_t capture=body->operands[producer.args[0]+p];
             if (capture>=parameters && capture-parameters>=body->count)
-                return source_fail(ctx,call,XR_XIR_BAD_STRUCTURE,"go capture has no actual producer");
+                return source_fail(ctx,site,XR_XIR_BAD_STRUCTURE,"go capture has no actual producer");
             XrXirType actual=capture<parameters ? ctx->functions[ctx->function].parameters[capture] :
                 body->recipes[capture-parameters].instruction.type;
-            if (actual!=type) return source_fail(ctx,call,XR_XIR_BAD_TYPE,"go capture type disagrees with its declaration");
+            if (actual!=type) return source_fail(ctx,site,XR_XIR_BAD_TYPE,"go capture type disagrees with its declaration");
             storage.values[p]=(SourceValue){.id=capture,.type=actual};
         }
         else {
@@ -95,42 +104,80 @@ static bool source_go_value_arguments(SourceContext *ctx, AstNode *call, uint32_
                 function.consume_parameter_count,p);
             if(mode==XR_PARAM_REF || signature.parameters[p-captures].type!=type ||
                 signature.parameters[p-captures].mode!=mode)
-                return source_fail(ctx,call,XR_XIR_BAD_TYPE,"go callable tail disagrees with its physical declaration");
+                return source_fail(ctx,site,XR_XIR_BAD_TYPE,"go callable tail disagrees with its physical declaration");
         }
     }
     XrXirType result,error;
     if (!source_substitute(ctx,&substitution,function.result,0,&result) ||
         !source_substitute(ctx,&substitution,function.error_type,0,&error)) return false;
     if (result!=signature.result || error!=signature.element)
-        return source_fail(ctx,call,XR_XIR_BAD_TYPE,"go callable result disagrees with its declaration");
+        return source_fail(ctx,site,XR_XIR_BAD_TYPE,"go callable result disagrees with its declaration");
     SourceCallSyntax syntax;
     SourceCallPlan plan={.family=SOURCE_CALL_FUNCTION,.prefix=substitution,.substitution=substitution,
         .function_parameters=function.parameters,.result=function.result,.values=storage.values,
         .parameter_offset=captures,.fixed_arguments=true};
     plan.declaration.function=*target;plan.declaration.callable=callee.type;plan.declaration.callee_value=callee.id;
-    if (!source_hir_call_prepare(ctx,call,&plan,count)) return false;
+    if (!source_hir_call_prepare(ctx,site,&plan,count)) return false;
     plan.value_offset=captures;
-    if (!source_call_syntax(ctx,call,&syntax) || !source_call_expand(ctx,call,&syntax,&plan,count-captures)) return false;
-    if ((uint32_t)syntax.arg_count!=count-captures)
-        return source_fail(ctx,call,XR_XIR_BAD_TYPE,"go value requires its exact exposed arguments");
-    if (!source_call_plan_arguments(ctx,call,&plan,&syntax,NULL) ||
-        !source_instantiation_prove(ctx,call,(XrXirDeclarationContext){XR_XIR_CONTEXT_FUNCTION,*target,0},substitution)) return false;
+    if (call) {
+        if (!source_call_syntax(ctx,call,&syntax) || !source_call_expand(ctx,call,&syntax,&plan,count-captures)) return false;
+        if ((uint32_t)syntax.arg_count!=count-captures)
+            return source_fail(ctx,site,XR_XIR_BAD_TYPE,"go value requires its exact exposed arguments");
+        if (!source_call_plan_arguments(ctx,call,&plan,&syntax,NULL)) return false;
+    } else if (count!=captures)
+        return source_fail(ctx,site,XR_XIR_BAD_TYPE,"sys.Thread.spawn body takes no parameters");
+    if (!source_instantiation_prove(ctx,site,(XrXirDeclarationContext){XR_XIR_CONTEXT_FUNCTION,*target,0},substitution))
+        return false;
     SourceCallConversions conversions={SOURCE_CALL_FUNCTION,substitution,function.parameters,NULL,storage.values,count,0,true};
-    if (!source_call_conversions(ctx,call,&conversions) || !source_hir_call_commit(ctx,call,&plan,storage.values,count,count)) return false;
+    if (!source_call_conversions(ctx,site,&conversions) || !source_hir_call_commit(ctx,site,&plan,storage.values,count,count))
+        return false;
     *output=(SourceDirectArguments){substitution,storage.values,count,result,0,plan.signature,
         plan.display_argument_formals,plan.display_argument_count,plan.display_argument_binding_known};return true;
 }
-static bool source_go_call(SourceContext *ctx, AstNode *node, SourceExpectedType context, SourceValue *value) {
-    SourceName *binding, *target;
-    if (!source_go_target(ctx, node, &binding, &target)) return false;
-    AstNode *call = node->as.go_expr.expr;
+/* Prepares a spawned call's arguments once: a named declaration's direct
+ * arguments, or a statically owned function value's captures and arguments. */
+static bool source_spawn_arguments(SourceContext *ctx, AstNode *node, AstNode *call, SourceName *target,
+    SourceExpectedType child, const char *access, uint32_t *function, SourceDirectArguments *prepared) {
     SourceCallSyntax syntax;
     if (!source_call_syntax(ctx, call, &syntax)) return false;
     for (int a = 0; a < syntax.arg_count; ++a) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (syntax.arg_accesses && syntax.arg_accesses[a]!=XR_CALL_ARG_PLAIN && syntax.arg_accesses[a]!=XR_CALL_ARG_MOVE)
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "go argument access mode is not admitted");
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, access);
     }
+    *function=target ? target->index : UINT32_MAX;
+    if (target && (ctx->identities[*function].promises & XR_XIR_FUNCTION_PACKAGE_C))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign declaration requires a direct call");
+    if (target) {
+        SourceDirectRequest direct = {*function, {0}, NULL, child, true, NULL};
+        return source_direct_arguments(ctx, call, &direct, prepared);
+    }
+    return source_go_value_arguments(ctx,call,call->as.call_expr.callee,call,function,prepared);
+}
+/* The worker's declared error and its instantiated result cross to the
+ * observer, so both must be Sendable. Proving the result here locates the
+ * failure at the spawn instead of the type pool. */
+static bool source_spawn_prove(SourceContext *ctx, AstNode *call, uint32_t function,
+    const SourceDirectArguments *prepared, bool thread, XrXirType *error) {
+    if (!source_substitute(ctx,&prepared->substitution,ctx->functions[function].error_type,0,error)) return false;
+    XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
+    XrXirProofContext proof={&module,{XR_XIR_CONTEXT_FUNCTION,function,0}};
+    XrXirStatus status=xr_xir_compile_type_markers_prove(&ctx->compile,&proof,
+        ctx->functions[function].error_type,XR_XIR_CONSTRAINT_SENDABLE);
+    if (status!=XR_XIR_OK)
+        return source_fail(ctx,call,status,"Task worker declared error type must satisfy Sendable");
+    XrXirProofContext caller={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
+    status=xr_xir_compile_type_markers_prove(&ctx->compile,&caller,prepared->result,XR_XIR_CONSTRAINT_SENDABLE);
+    if (status!=XR_XIR_OK)
+        return source_fail(ctx,call,status,status!=XR_XIR_BAD_TYPE ?
+            (thread ? "Thread result Sendable proof did not complete" : "Task result Sendable proof did not complete") :
+            thread ? "Thread result type must satisfy Sendable" : "Task result type must satisfy Sendable");
+    return true;
+}
+static bool source_go_call(SourceContext *ctx, AstNode *node, SourceExpectedType context, SourceValue *value) {
+    SourceName *binding, *target;
+    if (!source_go_target(ctx, node, &binding, &target)) return false;
+    AstNode *call = node->as.go_expr.expr;
     SourceExpectedType child = ctx->active_expression->task_element_context;
     XrXirType expected = context.type;
     for (uint32_t depth = 0; context.present && xr_xir_type_is_nullable(&ctx->types, expected); ++depth) {
@@ -142,28 +189,10 @@ static bool source_go_call(SourceContext *ctx, AstNode *node, SourceExpectedType
     if (task_context && task_context->kind == XR_XIR_TYPE_TASK)
         child = (SourceExpectedType) {true, task_context->element, context.infer_result, false};
     SourceDirectArguments prepared = {0};
-    uint32_t function=target ? target->index : UINT32_MAX;
-    if (target && (ctx->identities[function].promises & XR_XIR_FUNCTION_PACKAGE_C))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign declaration requires a direct call");
-    if (target) {
-        SourceDirectRequest direct = {function, {0}, NULL, child, true, NULL};
-        if (!source_direct_arguments(ctx, call, &direct, &prepared)) return false;
-    } else if (!source_go_value_arguments(ctx,call,&function,&prepared)) return false;
+    uint32_t function;
     XrXirType error;
-    if (!source_substitute(ctx,&prepared.substitution,ctx->functions[function].error_type,0,&error)) return false;
-    XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
-    XrXirProofContext proof={&module,{XR_XIR_CONTEXT_FUNCTION,function,0}};
-    XrXirStatus status=xr_xir_compile_type_markers_prove(&ctx->compile,&proof,
-        ctx->functions[function].error_type,XR_XIR_CONSTRAINT_SENDABLE);
-    if (status!=XR_XIR_OK)
-        return source_fail(ctx,call,status,"Task worker declared error type must satisfy Sendable");
-    /* The published Task<T> needs the same proof for its instantiated result;
-     * proving it here locates the failure at the spawn instead of the type pool. */
-    XrXirProofContext caller={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
-    status=xr_xir_compile_type_markers_prove(&ctx->compile,&caller,prepared.result,XR_XIR_CONSTRAINT_SENDABLE);
-    if (status!=XR_XIR_OK)
-        return source_fail(ctx,call,status,status==XR_XIR_BAD_TYPE ?
-            "Task result type must satisfy Sendable" : "Task result Sendable proof did not complete");
+    if (!source_spawn_arguments(ctx,node,call,target,child,"go argument access mode is not admitted",&function,&prepared) ||
+        !source_spawn_prove(ctx,call,function,&prepared,false,&error)) return false;
     bool main_domain = node->as.go_expr.main_domain;
     bool background = node->as.go_expr.background;
     bool pinned = node->as.go_expr.pinned;
@@ -245,6 +274,8 @@ static bool source_task_await_emit(SourceContext *ctx, AstNode *node, SourceValu
     const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, task.type);
     if (!type || type->kind != XR_XIR_TYPE_TASK)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "await requires an admitted Task value");
+    if (xr_xir_type_is_thread(&ctx->types, task.type))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a Thread is waited for with join(), not await");
     if (type->result==XR_XIR_UNIT)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task error declaration is not yet supported");
     XrXirInstruction op = {.op=XR_XIR_TASK_AWAIT,.type=XR_XIR_UNIT,.args={task.id}};

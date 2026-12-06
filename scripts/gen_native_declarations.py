@@ -787,6 +787,45 @@ def render_task_identity(root):
 
 
 
+def render_thread_identity(root):
+    """Bind the governed OS-thread handle and its two admitted members."""
+    path = 'stdlib/types/thread.xr'
+    source = (root / path).read_text(encoding='utf-8').replace('\r\n', '\n')
+    prelude = (root / 'stdlib/prelude/builtin_symbols.def').read_text(encoding='utf-8')
+    if len(re.findall(r'XR_BUILTIN_[A-Z_]+\(\s*"Thread"', prelude)) != 1:
+        raise ValueError('Thread registry needs one exact prelude binding')
+    rows = [(number, raw) for number, raw in enumerate(source.splitlines(), 1)
+            if raw.strip() and not raw.strip().startswith('//')]
+    expected = ['class Thread<T: Sendable> {', 'done: bool', 'join() -> T', '}']
+    if [raw.strip() for _, raw in rows] != expected:
+        raise ValueError('Thread source differs from its complete governed declaration')
+    # name: (receiver, method, result text, operation, allocation, failures, ownership, term)
+    facts = {
+        'done': ('READ', False, 'bool', 'THREAD_DONE', 'NO_HEAP', 'Never', 'OWNED', 'BOOL'),
+        'join': ('READ', True, 'T', 'THREAD_JOIN', 'MAY_HEAP', 'allocation,retain,limit', 'OWNED', 'ELEMENT'),
+    }
+    output = ['static const XrNativeMemberDeclaration xr_native_thread_members[] = {']
+    for index, (number, raw) in enumerate(rows[1:-1]):
+        text = raw.strip()
+        name = IDENT.match(text).group()
+        receiver, method, result, operation, allocation, failures, ownership, term = facts[name]
+        signature = text[len(name):]
+        output.append('    {' + ', '.join([str(index + 1), c_string(name), c_string(signature),
+            c_string(result), str(number), str(len(raw[:raw.index(name)].encode('utf-8')) + 1),
+            'XR_NATIVE_RECEIVER_' + receiver, 'false', str(method).lower(), 'true', 'true',
+            'XR_NATIVE_OPERATION_' + operation, 'XR_NATIVE_ALLOCATION_' + allocation, c_string(failures),
+            'XR_NATIVE_RESULT_OWNERSHIP_' + ownership, 'NULL', '0', 'XR_NATIVE_TERM_' + term]) + '},')
+    number, raw = rows[0]
+    digest = hashlib.sha256(source.encode('utf-8')).digest()
+    output += ['};', 'static const char *const xr_native_thread_type_parameters[] = {"T"};',
+        'static const XrNativeTypeDeclaration xr_native_thread = {',
+        '    27, XR_NATIVE_DECLARATION_IDENTITY, "Thread", xr_native_thread_type_parameters, 1,',
+        f'    "{path}", "xray-native:prelude/Thread", {{{{' +
+        ', '.join(str(byte) for byte in digest) + '}},',
+        f'    {number}, {len(raw[:raw.index("Thread")].encode("utf-8")) + 1}, xr_native_thread_members, 2', '};']
+    return output
+
+
 def render_iterator_identity(root):
     """Bind the complete declaration and its compiler-owned pull recipes."""
     source = (root / 'stdlib/types/iterator.xr').read_text(encoding='utf-8').replace('\r\n', '\n')
@@ -2171,7 +2210,7 @@ def render(root):
     for stem in ('f64', 'bool', 'rune'):
         generated, _, _ = render_type(root, stem)
         scalar_lines += generated
-    lines += array_lines + string_lines + integer_lines + scalar_lines + render_atomic_identities(root) + render_task_identity(root) + render_channel_identity(root) + render_channel_result_identities(root) + render_iterator_identity(root) + render_type(root, 'map')[0] + render_type(root, 'set')[0]
+    lines += array_lines + string_lines + integer_lines + scalar_lines + render_atomic_identities(root) + render_task_identity(root) + render_thread_identity(root) + render_channel_identity(root) + render_channel_result_identities(root) + render_iterator_identity(root) + render_type(root, 'map')[0] + render_type(root, 'set')[0]
     lines += render_file_stat_identity(root, stat_fields)
     lines += render_net_storage_identities(root)
     lines += render_file_storage_identity(root)

@@ -120,6 +120,10 @@ XR_FUNC XrXirType xr_xir_task_element(const XrXirTypes *types, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(types, type);
     return node && node->kind == XR_XIR_TYPE_TASK ? node->element : XR_XIR_UNIT;
 }
+XR_FUNC bool xr_xir_type_is_thread(const XrXirTypes *types, XrXirType type) {
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    return node && node->kind == XR_XIR_TYPE_TASK && (node->flags & XR_XIR_TASK_THREAD);
+}
 XR_FUNC bool xr_xir_task_parameter_supported(const XrXirTypes *types, XrXirType type) {
     /* Copyable arguments use the same closed executable carriers as results.
      * The actual worker certificate still proves the complete Sendable graph,
@@ -387,7 +391,9 @@ static XrXirStatus type_payload(const XrXirTypes *types, uint32_t index, XrXirCo
         if ((node->kind==XR_XIR_TYPE_PTR || node->kind==XR_XIR_TYPE_MUT_PTR) &&
             node->element!=XR_XIR_U8) return XR_XIR_BAD_TYPE;
         bool latent=node->kind==XR_XIR_TYPE_TASK || node->kind==XR_XIR_TYPE_ITERATOR;
-        if (node->parameters || node->parameter_count || (!latent && node->result != XR_XIR_UNIT) || node->flags)
+        bool thread=node->kind==XR_XIR_TYPE_TASK && node->flags==XR_XIR_TASK_THREAD;
+        if (node->parameters || node->parameter_count || (!latent && node->result != XR_XIR_UNIT) ||
+            (node->flags && !thread) || (thread && node->result != XR_XIR_NEVER))
             return XR_XIR_BAD_STRUCTURE;
         if (latent && !type_error_component(types,node->result,index)) return XR_XIR_BAD_TYPE;
         const XrXirTypeNode *element = xr_xir_type_node(types, node->element);

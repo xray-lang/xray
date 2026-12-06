@@ -53,6 +53,7 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
      * control obligations and the copied function preserves its effects. */
     case XR_XIR_SUSPEND:
     case XR_XIR_TASK_AWAIT: case XR_XIR_TASK_AWAIT_RESULT: case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_TIMEOUT:
+    case XR_XIR_THREAD_JOIN: case XR_XIR_THREAD_DONE:
     case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH: case XR_XIR_ITERATOR_CLOSE:
     case XR_XIR_GENERATOR_YIELD:
     case XR_XIR_INVOKE_RESULT:

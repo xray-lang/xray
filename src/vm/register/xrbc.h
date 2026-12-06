@@ -171,7 +171,9 @@
     X(TASK_SPAWN_BACKGROUND, ABX) \
     X(TASK_SPAWN_MAIN_BACKGROUND, ABX) \
     X(TASK_SPAWN_PINNED, ABX) \
-    X(TASK_SPAWN_PINNED_BACKGROUND, ABX)
+    X(TASK_SPAWN_PINNED_BACKGROUND, ABX) \
+    X(THREAD_JOIN, ABC) \
+    X(THREAD_DONE, AB)
 
 typedef enum {
 #define XR_RBC_ENUM(name, format) XR_RBC_##name,
@@ -312,7 +314,8 @@ typedef struct {
     int64_t immediate;
 } XrRbcOperands;
 
-/* The C operand of TASK_AWAIT identifies what the continuation consumes. */
+/* The C operand of TASK_AWAIT and THREAD_JOIN identifies what the
+ * continuation consumes. THREAD_JOIN never takes XR_RBC_AWAIT_COMPLETION. */
 typedef enum XrRbcAwaitMode {
     XR_RBC_AWAIT_I64, XR_RBC_AWAIT_UNIT, XR_RBC_AWAIT_MANAGED, XR_RBC_AWAIT_COMPLETION
 } XrRbcAwaitMode;

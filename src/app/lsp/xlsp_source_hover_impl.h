@@ -102,7 +102,8 @@ static void hover_type_named(LspHoverBuilder *b,const XrXirSourceView *v,XrXirSo
                     const XrXirTypeNode *child=hover_node(v,n->element);
                     if(child&&(child->kind==XR_XIR_TYPE_CALLABLE||child->kind==XR_XIR_TYPE_NULLABLE))hover_text(b,"(");
                 } else hover_text(b,n->kind==XR_XIR_TYPE_ARRAY?"Array<":n->kind==XR_XIR_TYPE_CELL?"Cell<":
-                    n->kind==XR_XIR_TYPE_ATOMIC?"Atomic<":n->kind==XR_XIR_TYPE_TASK?"Task<":"Nullable<");
+                    n->kind==XR_XIR_TYPE_ATOMIC?"Atomic<":n->kind==XR_XIR_TYPE_TASK?
+                    ((n->flags&XR_XIR_TASK_THREAD)?"Thread<":"Task<"):"Nullable<");
                 f->stage=1;next=n->element;push=true;
             } else {
                 if(n->kind==XR_XIR_TYPE_NULLABLE) {
