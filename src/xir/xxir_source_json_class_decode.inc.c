@@ -174,17 +174,18 @@ static XrXirStatus source_json_class_argument(SourceContext *ctx, AstNode *node,
             ctx->functions[forwarder].error_type != ctx->functions[ctx->json_parse.caller].error_type)) ||
         !xir_json_class_forwarder_access(proof->module, ctx->function, forwarder))
         return XR_XIR_UNSUPPORTED;
+    bool exact_rest = rest && xir_json_rest_forwarder_body(proof->module, forwarder);
     if (ctx->functions[forwarder].block_count &&
-        ((rest && !xir_json_rest_forwarder_body(proof->module, forwarder)) ||
+        ((rest && !exact_rest) ||
             (materialized && !xir_json_class_materialized_forwarder(proof->module, forwarder)))) return XR_XIR_UNSUPPORTED;
     const XrXirJsonRecordReader owner = {ctx->identities[forwarder].module, 0, schema};
     if (schema != type) {
         if (source_json_public_nominal_owner(ctx, proof->module, schema, ctx->module) == UINT32_MAX)
             return XR_XIR_UNSUPPORTED;
     } else if (!xir_json_record_reader_owns_result(proof->module, &owner)) return XR_XIR_UNSUPPORTED;
-    /* Imported class arrays can prepare a reader from their public declaration
-     * and exact forwarding proof. A standalone class uses its bound reader. */
-    if (schema == type && owner.module != ctx->module && ctx->bodies[forwarder].checked_library) {
+    /* The retained rest operation can prepare its declaration-owned reader on
+     * first use. Standalone lexical class reads require an existing reader. */
+    if (!exact_rest && schema == type && owner.module != ctx->module && ctx->bodies[forwarder].checked_library) {
         const SourceJsonRecordReader *reader = ctx->json_record_readers;
         for (; reader; reader = reader->next) {
             if (!source_request_poll(ctx, node)) return ctx->diagnostic.status;

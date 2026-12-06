@@ -1450,15 +1450,17 @@ static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, c
         status = json_rest_reader_token(module, body, arguments, owner, array, input[2], i, &budget, control);
         if (status != XR_XIR_OK) return status;
     }
-    if (!derived) {
-        if (value->op != XR_XIR_STRUCT_NEW) return XR_XIR_BAD_TYPE;
-        JsonRestMatrixProof output_proof = {module,construction,body,arguments,owner,budget,0,control};
-        return json_rest_matrix_fields(&output_proof, value, NULL, 128);
-    }
+    JsonRestMatrixProof output_proof = {module,construction,body,arguments,owner,budget,0,control};
+    if (!derived) return json_rest_matrix_fields(&output_proof, value, NULL, NULL, 128);
     if (value->op != XR_XIR_CALL || !json_class_reader_constructor(module, value) || value_id + 1 != result + body->parameter_count)
         return XR_XIR_BAD_TYPE;
-    XrXirStatus status = xir_json_class_constructor_prove(context, proof, construction, schema,
-        (uint32_t)value->immediate, control);
+    const uint32_t fields = module->types->nominals->declarations[record->nominal.declaration].field_count;
+    XrXirStatus status = XR_XIR_OK;
+    uint32_t *parameters = fields ? xir_compile_calloc(context, fields, sizeof(*parameters), &status) : NULL;
+    if (status == XR_XIR_OK)
+        status = json_class_constructor_prove(context, proof, construction, schema, (uint32_t)value->immediate, parameters, control);
+    if (status == XR_XIR_OK) status = json_rest_matrix_fields(&output_proof, value, NULL, parameters, 128);
+    xr_compile_resources_free(parameters);
     JsonClassReaderSchema exact = {.root=schema};
     return status == XR_XIR_OK ?
         xir_compile_json_constructor_schema(context, proof, schema, json_class_reader_schema, &exact, control) : status;

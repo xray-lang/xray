@@ -1452,6 +1452,11 @@ def run_json_indexed_scalar_matrix_field(args, work):
                                  fixtures / "indexed_scalar_matrix_field_reader.xr", consumer,
                                  consumer.with_suffix(".out").read_bytes(), reader="rest-forwarder")
 
+    class_consumer = fixtures / "public_indexed_scalar_matrix_class.xr"
+    run_json_class_forwarder_case(args, work / "class-matrix-fields",
+                                 fixtures / "indexed_scalar_matrix_class_reader.xr", class_consumer,
+                                 class_consumer.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+
     run_json_public_panic(args, work / "wrong-arm", "indexed_scalar_matrix_field_wrong_arm",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
 

@@ -154,22 +154,26 @@ static const XrXirInstruction *json_rest_matrix_supplied(const XrXirFunction *bo
 }
 
 static XrXirStatus json_rest_matrix_fields(JsonRestMatrixProof *proof, const XrXirInstruction *record,
-    const JsonRestMatrixField *parent, unsigned depth) {
+    const JsonRestMatrixField *parent, const uint32_t *parameters, unsigned depth) {
     XrXirStatus status = json_rest_matrix_step(proof);
     if (status != XR_XIR_OK) return status;
     const XrXirTypes *types = proof->module->types;
     const XrXirFunction *body = proof->body;
-    if (!depth || record->op != XR_XIR_STRUCT_NEW || !xr_xir_type_is_struct(types, record->type)) return XR_XIR_BAD_TYPE;
+    bool derived = xr_xir_type_is_class(types, record->type);
+    if (!depth || record->op != (derived ? XR_XIR_CALL : XR_XIR_STRUCT_NEW) ||
+        (!derived && !xr_xir_type_is_struct(types, record->type))) return XR_XIR_BAD_TYPE;
     const XrXirTypeNode *node = xr_xir_type_node(types, record->type);
     if (!node) return XR_XIR_BAD_TYPE;
     const XrXirConstructionRow *row = xr_xir_compile_construction_row(proof->construction, node->nominal.declaration);
-    if (!row || (row->field_count && !row->field_initializers) ||
+    if (!row || (row->field_count && (!row->field_initializers || (derived && !parameters))) ||
         !json_array_reader_arguments(body, record, row->field_count)) return XR_XIR_BAD_TYPE;
     uint32_t before = (uint32_t)(record - body->instructions);
     for (uint32_t ordinal = 0; ordinal < row->field_count; ++ordinal) {
         status = json_rest_matrix_step(proof);
         if (status != XR_XIR_OK) return status;
-        const XrXirInstruction *value = json_class_reader_value(body, body->operands[record->args[0] + ordinal], before);
+        uint32_t operand = parameters ? parameters[ordinal] : ordinal;
+        if (operand >= row->field_count) return XR_XIR_BAD_TYPE;
+        const XrXirInstruction *value = json_class_reader_value(body, body->operands[record->args[0] + operand], before);
         if (!value) return XR_XIR_BAD_TYPE;
         XrXirType type = xr_xir_nullable_element(types, value->type);
         if (!type) type = value->type;
@@ -179,7 +183,7 @@ static XrXirStatus json_rest_matrix_fields(JsonRestMatrixProof *proof, const XrX
         if (!value || value->type != type) return XR_XIR_BAD_TYPE;
         JsonRestMatrixField field = {parent, record->type, ordinal};
         if (!matrix) {
-            status = json_rest_matrix_fields(proof, value, &field, depth - 1);
+            status = json_rest_matrix_fields(proof, value, &field, NULL, depth - 1);
             if (status != XR_XIR_OK) return status;
             continue;
         }
