@@ -179,10 +179,11 @@ static const XlspSymbolInfo g_xlsp_stdlib_csv_symbols[] = {
     {"CsvErrorKind", XLSP_SYM_CLASS, "type CsvErrorKind", "Enum type", NULL, 0},
     {"CsvDiagnostic", XLSP_SYM_CLASS, "type CsvDiagnostic", "Class type", NULL, 0},
     {"CsvError", XLSP_SYM_CLASS, "type CsvError", "Enum type", NULL, 0},
+    {"CsvRow", XLSP_SYM_CLASS, "type CsvRow", "Class type", NULL, 0},
     {"CsvDocument", XLSP_SYM_CLASS, "type CsvDocument", "Class type", NULL, 0},
     {"CsvParseReport", XLSP_SYM_CLASS, "type CsvParseReport", "Class type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_CSV_SYMBOL_COUNT 8
+#define GEN_XLSP_STDLIB_CSV_SYMBOL_COUNT 9
 
 // datetime module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_datetime_symbols[] = {
@@ -525,10 +526,10 @@ static const XlspSymbolInfo g_xlsp_stdlib_os_symbols[] = {
 
 // parallel module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_parallel_symbols[] = {
-    {"forEach", XLSP_SYM_FUNCTION, "fn(range: Range, body: fn(i64), options?: Options) throws(ParallelError): ()", "", NULL, 0},
-    {"map", XLSP_SYM_FUNCTION, "fn(range: Range, body: fn(i64) -> T, options?: Options) throws(ParallelError): Array<T>", "", NULL, 0},
-    {"mapInto", XLSP_SYM_FUNCTION, "fn(range: Range, output: ref Array<T>, body: fn(i64) -> T, options?: Options) throws(ParallelError): ()", "", NULL, 0},
-    {"reduce", XLSP_SYM_FUNCTION, "fn(range: Range, initial: A, body: fn(i64) -> A, combine: fn(A, A) -> A, options?: Options) throws(ParallelError): A", "", NULL, 0},
+    {"forEach", XLSP_SYM_FUNCTION, "fn(range: Range, body: nosuspend fn(i64), options?: Options) throws(ParallelError): ()", "", NULL, 0},
+    {"map", XLSP_SYM_FUNCTION, "fn(range: Range, body: nosuspend fn(i64) -> T, options?: Options) throws(ParallelError): Array<T>", "", NULL, 0},
+    {"mapInto", XLSP_SYM_FUNCTION, "fn(range: Range, output: ref Array<T>, body: nosuspend fn(i64) -> T, options?: Options) throws(ParallelError): ()", "", NULL, 0},
+    {"reduce", XLSP_SYM_FUNCTION, "fn(range: Range, initial: A, body: nosuspend fn(i64) -> A, combine: nosuspend fn(A, A) -> A, options?: Options) throws(ParallelError): A", "", NULL, 0},
     {"ParallelError", XLSP_SYM_CLASS, "type ParallelError", "Enum type", NULL, 0},
     {"Options", XLSP_SYM_CLASS, "type Options", "Class type", NULL, 0},
     {"Plan", XLSP_SYM_CLASS, "type Plan", "Class type", NULL, 0},
@@ -803,8 +804,11 @@ static const XlspSymbolInfo g_xlsp_stdlib_yaml_symbols[] = {
     {"asInt", XLSP_SYM_FUNCTION, "fn(value: YamlValue): i64?", "", NULL, 0},
     {"asFloat", XLSP_SYM_FUNCTION, "fn(value: YamlValue): f64?", "", NULL, 0},
     {"asString", XLSP_SYM_FUNCTION, "fn(value: YamlValue): string?", "", NULL, 0},
+    {"asBinary", XLSP_SYM_FUNCTION, "fn(value: YamlValue): Array<u8>?", "", NULL, 0},
     {"asSequence", XLSP_SYM_FUNCTION, "fn(value: YamlValue): Array<YamlValue>?", "", NULL, 0},
-    {"asMapping", XLSP_SYM_FUNCTION, "fn(value: YamlValue): YamlMapping?", "", NULL, 0},
+    {"asTag", XLSP_SYM_FUNCTION, "fn(value: YamlValue): YamlTag?", "", NULL, 0},
+    {"taggedContent", XLSP_SYM_FUNCTION, "fn(value: YamlValue): YamlValue?", "", NULL, 0},
+    {"asAlias", XLSP_SYM_FUNCTION, "fn(value: YamlValue): YamlAnchor?", "", NULL, 0},
     {"get", XLSP_SYM_FUNCTION, "fn(value: YamlValue, key: string): YamlValue?", "", NULL, 0},
     {"at", XLSP_SYM_FUNCTION, "fn(value: YamlValue, index: i64): YamlValue?", "", NULL, 0},
     {"length", XLSP_SYM_FUNCTION, "fn(value: YamlValue): i64", "", NULL, 0},
@@ -816,11 +820,9 @@ static const XlspSymbolInfo g_xlsp_stdlib_yaml_symbols[] = {
     {"stringValue", XLSP_SYM_FUNCTION, "fn(value: string): YamlValue", "", NULL, 0},
     {"binaryValue", XLSP_SYM_FUNCTION, "fn(value: Array<u8>): YamlValue", "", NULL, 0},
     {"sequenceValue", XLSP_SYM_FUNCTION, "fn(items: Array<YamlValue>): YamlValue", "", NULL, 0},
-    {"mappingValue", XLSP_SYM_FUNCTION, "fn(mapping: YamlMapping): YamlValue", "", NULL, 0},
+    {"mappingValue", XLSP_SYM_FUNCTION, "fn(keys: Array<string>, values: Array<YamlValue>): YamlValue?", "", NULL, 0},
     {"taggedValue", XLSP_SYM_FUNCTION, "fn(tag: YamlTag, value: YamlValue): YamlValue", "", NULL, 0},
     {"aliasValue", XLSP_SYM_FUNCTION, "fn(name: string): YamlValue", "", NULL, 0},
-    {"newMapping", XLSP_SYM_FUNCTION, "fn(): YamlMapping", "", NULL, 0},
-    {"mappingSet", XLSP_SYM_FUNCTION, "fn(mapping: ref YamlMapping, key: string, value: YamlValue): ()", "", NULL, 0},
     {"parse", XLSP_SYM_FUNCTION, "fn(data: string, strict?: bool) throws(YamlError): YamlValue", "", NULL, 0},
     {"parseStrict", XLSP_SYM_FUNCTION, "fn(data: string) throws(YamlError): YamlValue", "", NULL, 0},
     {"parseReport", XLSP_SYM_FUNCTION, "fn(data: string): YamlParseReport", "", NULL, 0},
@@ -830,15 +832,13 @@ static const XlspSymbolInfo g_xlsp_stdlib_yaml_symbols[] = {
     {"writeFile", XLSP_SYM_FUNCTION, "fn(path: Path, value: YamlValue): bool", "", NULL, 0},
     {"YamlAnchor", XLSP_SYM_CLASS, "type YamlAnchor", "Class type", NULL, 0},
     {"YamlTag", XLSP_SYM_CLASS, "type YamlTag", "Class type", NULL, 0},
-    {"YamlMapping", XLSP_SYM_CLASS, "type YamlMapping", "Class type", NULL, 0},
-    {"YamlTagged", XLSP_SYM_CLASS, "type YamlTagged", "Class type", NULL, 0},
     {"YamlValue", XLSP_SYM_CLASS, "type YamlValue", "Enum type", NULL, 0},
     {"YamlErrorKind", XLSP_SYM_CLASS, "type YamlErrorKind", "Enum type", NULL, 0},
     {"YamlDiagnostic", XLSP_SYM_CLASS, "type YamlDiagnostic", "Class type", NULL, 0},
     {"YamlError", XLSP_SYM_CLASS, "type YamlError", "Enum type", NULL, 0},
     {"YamlParseReport", XLSP_SYM_CLASS, "type YamlParseReport", "Class type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_YAML_SYMBOL_COUNT 39
+#define GEN_XLSP_STDLIB_YAML_SYMBOL_COUNT 38
 
 static const XlspModuleInfo g_xlsp_stdlib_modules[] = {
     {"Coro", "Coro standard library module", g_xlsp_stdlib_coro_symbols, GEN_XLSP_STDLIB_CORO_SYMBOL_COUNT},
