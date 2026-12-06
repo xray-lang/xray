@@ -13,7 +13,7 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
     XrLirIntrinsic local[string_count + 4 + LIR_SLICE_CATALOG_COUNT] = {{0}};
     XrLirIntrinsic *entries = local;
     if (flags & LIR_LIBRARY_MAP) {
-        entries = xr_malloc((sizeof(local) / sizeof(*local) + LIR_MAP_CATALOG_COUNT + 13) * sizeof(*entries));
+        entries = xr_malloc((sizeof(local) / sizeof(*local) + LIR_MAP_CATALOG_COUNT + LIR_MAP_JSON_CATALOG_COUNT) * sizeof(*entries));
         if (!entries) return lir_fail(m, XR_LIR_OUT_OF_MEMORY);
     }
     uint32_t count = 0;
@@ -87,7 +87,10 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
                 status = xr_lir_nullable_type(m, shape->result, &result);
                 if (status != XR_LIR_OK) { xr_free(entries); return status; }
             }
-            entries[count++] = (XrLirIntrinsic){first + n, shape->parameters, shape->count,
+            uint32_t id = first + n;
+            /* Keep the existing JSON map intrinsic range stable. */
+            if (n >= LIR_MAP_JSON_CATALOG_OFFSET) id += LIR_MAP_JSON_CATALOG_COUNT;
+            entries[count++] = (XrLirIntrinsic){id, shape->parameters, shape->count,
                 result, true, (uint32_t)shape->operation};
         }
         for (uint32_t t = 0; t < m->type_count; ++t) {
@@ -97,7 +100,7 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
             XrLirType optional = 0;
             status = xr_lir_nullable_type(m,element,&optional);
             if (status != XR_LIR_OK) { xr_free(entries); return status; }
-            uint32_t id = first + LIR_MAP_CATALOG_COUNT;
+            uint32_t id = first + LIR_MAP_JSON_CATALOG_OFFSET;
             json_map_parameters[0] = type;
             entries[count++] = (XrLirIntrinsic){id++, NULL, 0, type, true, XR_LIR_MAP_OP_NEW};
             entries[count++] = (XrLirIntrinsic){id++, json_map_parameters, 1, XR_LIR_I64, true, XR_LIR_MAP_OP_LEN};

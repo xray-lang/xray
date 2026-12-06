@@ -67,9 +67,11 @@ static XrtManagedStatus map_snapshot_fill(XrtArrayBacking *array, const XrtMapBa
 XR_FUNCDEF XrtManagedStatus xrt_map_backing_snapshot_held(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types, const XrtMapBacking *map, bool keys) {
     XrtBackingArrayKind kind = keys ? XRT_BACKING_ARRAY_STRING : XRT_BACKING_ARRAY_I64;
+    const XrtManagedHeader *owner = (const XrtManagedHeader *)map;
     if (!types || !types->arrays[kind] ||
-        !(xrt_backing_collection_matches((const XrtManagedHeader *)map,XRT_VALUE_MAP_STRING_I64) ||
-            (keys && xrt_map_json_value_plan((const XrtManagedHeader *)map))) || !map_shape(map))
+        !(xrt_backing_collection_matches(owner, XRT_VALUE_MAP_STRING_I64) ||
+          (keys && (xrt_map_string_value_matches(owner) || xrt_map_json_value_plan(owner)))) ||
+        !map_shape(map))
         return XRT_MANAGED_ARGUMENT;
     size_t stride = xrt_backing_array_stride(kind);
     if (map->length > (SIZE_MAX - sizeof(XrtArrayBacking)) / stride) return XRT_MANAGED_OVERFLOW;

@@ -61,14 +61,15 @@ static bool source_json_encode_array(SourceContext *ctx, AstNode *site, SourceVa
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=array,.args={store.id}}, output);
 }
 
-static bool source_json_encode_integer_map(SourceContext *ctx, AstNode *site, SourceValue input,
-    SourceValue *output) {
-    XrXirType object, cell, key_array;
+static bool source_json_encode_scalar_map(SourceContext *ctx, AstNode *site, SourceValue input,
+    XrXirType element, SourceValue *output) {
+    XrXirType object, cell, key_array, optional = XR_XIR_UNIT;
     uint32_t declaration;
     const XrNativeTypeDeclaration *native = source_hash_native(ctx, input.type);
     if (!native || !source_native_hash_declaration(ctx, native, &declaration) ||
         !source_json_object_type(ctx, &object) || !source_cell_type(ctx, object, &cell) ||
-        !source_array_element_type(ctx, XR_XIR_STRING, &key_array) || !source_native_array_declaration(ctx)) return false;
+        !source_array_element_type(ctx, XR_XIR_STRING, &key_array) || !source_native_array_declaration(ctx) ||
+        (element == XR_XIR_STRING && !source_nullable_type(ctx, element, &optional))) return false;
 
     /* The ordered snapshot and lookups read the same still-owned Map value. */
     SourceValue keys, zero, length, seed, store, place;
@@ -81,12 +82,19 @@ static bool source_json_encode_integer_map(SourceContext *ctx, AstNode *site, So
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &zero) ||
         !source_counter_open(ctx, zero, length, false, &counter)) return false;
 
-    SourceValue key, integer;
+    SourceValue key, value;
     if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=XR_XIR_STRING,
-            .args={keys.id,counter.index.id}}, &key) ||
-        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_MAP_INDEX,.type=XR_XIR_I64,
-            .args={input.id,key.id}}, &integer) || !source_json_carrier(ctx, site, &integer)) return false;
-    SourceValue entry[] = {place, key, integer};
+            .args={keys.id,counter.index.id}}, &key)) return false;
+    if (element == XR_XIR_STRING) {
+        SourceValue found;
+        if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_MAP_GET,.type=optional,
+                .args={input.id,key.id}}, &found) ||
+            !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_UNWRAP,.type=element,
+                .args={found.id}}, &value)) return false;
+    } else if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_MAP_INDEX,.type=element,
+            .args={input.id,key.id}}, &value)) return false;
+    if (!source_json_carrier(ctx, site, &value)) return false;
+    SourceValue entry[] = {place, key, value};
     return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_MAP_SET,.type=XR_XIR_UNIT}, entry, 3, NULL) &&
         source_counter_close(ctx, &counter) &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=object,.args={store.id}}, output);
@@ -214,8 +222,9 @@ static bool source_json_encode_payload(SourceContext *ctx, AstNode *site, unsign
     const XrXirTypeNode *shape = xr_xir_type_node(&ctx->types, input->type);
     if (shape && shape->kind == XR_XIR_TYPE_DATA_UNION)
         return source_json_encode_union(ctx, site, *input, budget, input);
-    if (shape && shape->kind == XR_XIR_TYPE_MAP && shape->element == XR_XIR_STRING && shape->result == XR_XIR_I64 &&
-        !source_json_encode_integer_map(ctx, site, *input, input)) return false;
+    if (shape && shape->kind == XR_XIR_TYPE_MAP && shape->element == XR_XIR_STRING &&
+        (shape->result == XR_XIR_I64 || shape->result == XR_XIR_STRING) &&
+        !source_json_encode_scalar_map(ctx, site, *input, shape->result, input)) return false;
     if ((xr_xir_type_is_struct(&ctx->types, input->type) || xr_xir_type_is_class(&ctx->types, input->type)) &&
         !source_json_encode_record(ctx, site, *input, budget, input)) return false;
     if (xr_xir_type_is_array(&ctx->types, input->type) &&

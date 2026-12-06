@@ -112,7 +112,7 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
     bool strings = kind == XRT_VALUE_MAP_STRING_STRING;
     bool json = kind == XRT_VALUE_MAP_STRING_JSON_SCALAR;
     if (json && !read && !xr_lir_map_is_snapshot(a.index)) return false;
-    if (strings && a.index != XR_LIR_MAP_OP_GET) return false;
+    if (strings && a.index != XR_LIR_MAP_OP_GET && a.index != XR_LIR_MAP_OP_KEYS) return false;
     if (a.index==XR_LIR_MAP_OP_DISPLAY) return a.count==1 && rbc_value_string(module,code,a.result,true);
     if (xr_lir_map_is_snapshot(a.index)) {
         XrtValueKind result = rbc_value_kind(module,code,a.result);

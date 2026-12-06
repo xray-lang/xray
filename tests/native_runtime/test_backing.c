@@ -1301,11 +1301,27 @@ static void string_map_lifetimes(void) {
     CHECK(!found);
     OK(xrt_map_string_get(fixture.frame, 8, map, empty, &found));
     CHECK(found && borrow(&fixture, 8) == &empty->managed);
+    XrtBillingStats before_snapshot = xrt_billing_owner_stats(fixture.billing);
+    int32_t empty_refs = xr_signed_rc_read(&empty->managed.references);
+    atomic_store(&empty->managed.references, INT32_MAX);
+    CHECK(xrt_map_backing_snapshot_held(fixture.frame, 10, &fixture.types, map, true) == XRT_MANAGED_REFCOUNT);
+    atomic_store(&empty->managed.references, empty_refs);
+    CHECK(xr_signed_rc_read(&key->managed.references) == 2);
+    same_bill(fixture.billing, before_snapshot);
+    OK(xrt_map_backing_snapshot_held(fixture.frame, 10, &fixture.types, map, true));
     for (size_t i = 0; i < 7; ++i) OK(xrt_managed_slot_drop(fixture.frame, i));
     const XrtStringBacking *out = (XrtStringBacking *)borrow(&fixture, 7);
     CHECK(out->length == value_length && !memcmp(out->bytes, value, value_length));
     CHECK(xr_signed_rc_read(&out->managed.references) == 1);
     CHECK(((XrtStringBacking *)borrow(&fixture, 8))->length == 0);
+    const XrtArrayBacking *snapshot = (const XrtArrayBacking *)borrow(&fixture, 10);
+    const XrtStringBacking *item = NULL;
+    CHECK(snapshot->length == 2);
+    OK(xrt_array_backing_string_at(snapshot, 0, &item));
+    CHECK(item == key && xr_signed_rc_read(&item->managed.references) == 1);
+    item = NULL;
+    OK(xrt_array_backing_string_at(snapshot, 1, &item));
+    CHECK(item == empty && item->length == 0);
     xrt_managed_ops_drop(ops);
     fixture_done(&fixture);
 }
