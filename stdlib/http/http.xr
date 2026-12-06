@@ -488,13 +488,12 @@ fn _guessMimeType(filename: string) -> string {
 
 fn _headerParam(s: string) -> string {
     var out = ""
-    for (var i = 0; i < len(s); i++) {
-        var c = s.runes().nth(i)
-        if (c == "\"") {
+    for (c in s.runes()) {
+        if (c == '"') {
             out += "\\\""
-        } else if (c == "\\") {
+        } else if (c == '\\') {
             out += "\\\\"
-        } else if (c == "\r" || c == "\n") {
+        } else if (c == '\r' || c == '\n') {
             out += "_"
         } else {
             out += "${c}"
@@ -776,21 +775,23 @@ fn _serverTargetPath(requestTarget: string) -> string {
     return requestTarget
 }
 
-fn _serverQuery(requestTarget: string) -> QueryParams {
+fn _serverQuery(requestTarget: string) -> QueryParams? {
     var q = requestTarget.indexOf("?")
     if (q < 0) { return QueryParams() }
 
     var end = len(requestTarget)
     var hash = _findCharBefore(requestTarget, '#', q + 1, end)
     if (hash >= 0) { end = hash }
-    return parseQuery(requestTarget.slice(q + 1, end))
+    return try? parseQuery(requestTarget.slice(q + 1, end))
 }
 
-fn _serverRequest(msg: _HttpRequestBytes, params: Map<string, string>) -> HttpRequest {
+fn _serverRequest(msg: _HttpRequestBytes, params: Map<string, string>) -> HttpRequest? {
+    var query = _serverQuery(msg.head.requestTarget)
+    if (query == null) { return null }
     return HttpRequest(
         HttpMethod(msg.head.method),
         _serverTargetPath(msg.head.requestTarget),
-        _serverQuery(msg.head.requestTarget),
+        query!,
         msg.head.headers,
         _copyByteArray(msg.body),
         msg.head.contentLength,
@@ -806,12 +807,12 @@ fn _serverStatusResponse(status: i64, body: string, keepAlive: bool = false) -> 
 
 fn _serverHeadersFrom(value: JSON.Value) -> Headers? {
     var headers = Headers()
-    if (value == null) { return headers }
+    if (JSON.isNull(value)) { return headers }
     var object: JSON.Object? = JSON.asObject(value)
     if (object == null) { return null }
     var fields: JSON.Object = object!
     for (name, rawValue in fields) {
-        if (rawValue != null) { headers.add(name, string(rawValue)) }
+        if (!JSON.isNull(rawValue)) { headers.add(name, string(rawValue)) }
     }
     return headers
 }
@@ -825,7 +826,7 @@ fn _serverArrayResponse(value: JSON.Value, keepAlive: bool) -> string {
 
     if (len(arr) >= 1 && typeName(arr[0]) == "i64") { status = (arr[0] as i64) }
     if (len(arr) >= 2 && typeName(arr[1]) == "string") { contentType = string(arr[1]) }
-    if (len(arr) >= 3 && arr[2] != null) { body = string(arr[2]) }
+    if (len(arr) >= 3 && !JSON.isNull(arr[2])) { body = string(arr[2]) }
     if (len(arr) >= 4) {
         var parsedHeaders = _serverHeadersFrom(arr[3])
         if (parsedHeaders == null) {
@@ -921,8 +922,12 @@ fn _serverDispatch(router: _ServerRouter, conn: NetConn, msg: _HttpRequestBytes)
     if (found!.hasHandler) {
         try {
             var req = _serverRequest(msg, found!.params)
+            if (req == null) {
+                _serverWriteAll(conn, _serverStatusResponse(400, "Bad Request", false))
+                return false
+            }
             var handler = found!.handler
-            return _serverWriteHttpResponse(conn, handler(req), msg.head.keepAlive)
+            return _serverWriteHttpResponse(conn, handler(req!), msg.head.keepAlive)
         } catch (e) {
             var body = "Internal Server Error: " + string(e)
             _serverWriteAll(conn, _serverStatusResponse(500, body, false))
