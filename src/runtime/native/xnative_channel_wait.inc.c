@@ -8,6 +8,16 @@
 static size_t wait_alignment(const ChannelQueue *q) {
     return q->alignment > alignof(XrtChannelWait) ? q->alignment : alignof(XrtChannelWait);
 }
+/* A timed operation's deadline, armed without the scheduler lock once the
+ * waiter is linked. The waiter's first timed operation makes it and the
+ * waiter keeps it, so a parker that never times an operation does not carry
+ * it. Its notification times the waiter out and then stores done, its last
+ * touch of the waiter. */
+typedef struct ChannelHeldTimer {
+    XrtTimerEntry entry;
+    uint64_t generation;
+    _Atomic(bool) done;
+} ChannelHeldTimer;
 /* A held waiter is the blocking one-word operation, an i64 or a String
  * reference, of one parked task or root. Each parker makes its own with its
  * first blocking operation and keeps it, so it is charged once and never per
@@ -23,13 +33,9 @@ typedef struct ChannelHeld {
     XrtTaskPark park;
     int64_t scalar;
     bool sending;
-    /* A timed operation's deadline, armed without the scheduler lock once
-     * the waiter is linked. Its notification times the waiter out and then
-     * stores timer_done, its last touch of the waiter. */
+    /* The current operation armed its deadline. */
     bool timed;
-    _Atomic(bool) timer_done;
-    uint64_t timer_generation;
-    XrtTimerEntry timer;
+    ChannelHeldTimer *timer;
 } ChannelHeld;
 /* The parker's own held waiter: the running task's, or the root's. */
 static XR_AINLINE ChannelHeld *held_of(XrtScheduler *s, XrtTask *t) {
@@ -43,14 +49,25 @@ static XrtManagedStatus held_make(XrtScheduler *s, XrtTask *t) {
     if (status != XRT_MANAGED_OK) return status;
     ChannelHeld *h = block;
     *h = (ChannelHeld){.wait={.value=&h->scalar, .held=true}, .scheduler=s};
-    atomic_init(&h->timer_done, false);
     if (t) t->held = h;
     else s->root_held = h;
+    return XRT_MANAGED_OK;
+}
+/* Outside every channel lock; the root holds the scheduler lock. */
+static XrtManagedStatus held_timer_make(XrtScheduler *s, ChannelHeld *h) {
+    void *block = NULL;
+    XrtManagedStatus status = xrt_managed_metadata_allocate(s->billing, sizeof(ChannelHeldTimer), &block);
+    if (status != XRT_MANAGED_OK) return status;
+    ChannelHeldTimer *timer = block;
+    *timer = (ChannelHeldTimer){0};
+    atomic_init(&timer->done, false);
+    h->timer = timer;
     return XRT_MANAGED_OK;
 }
 XR_FUNC void xrt_channel_held_free(XrtScheduler *s, void *held) {
     ChannelHeld *h = held;
     XR_CHECK(!h->wait.endpoint, "a held waiter is freed only between operations");
+    if (h->timer) xrt_managed_metadata_free(s->billing, h->timer, sizeof(*h->timer));
     xrt_managed_metadata_free(s->billing, h, sizeof(*h));
 }
 static void held_drop_word(ChannelHeld *h) {
@@ -63,8 +80,8 @@ static void held_drop_word(ChannelHeld *h) {
  * notification that took it is done with the waiter. */
 static XR_NOINLINE void held_timer_stop(ChannelHeld *h) {
     h->timed = false;
-    if (xrt_sched_timer_cancel(&h->timer, h->timer_generation)) return;
-    while (!atomic_load_explicit(&h->timer_done, memory_order_acquire)) XR_CPU_PAUSE();
+    if (xrt_sched_timer_cancel(&h->timer->entry, h->timer->generation)) return;
+    while (!atomic_load_explicit(&h->timer->done, memory_order_acquire)) XR_CPU_PAUSE();
 }
 /* The operation is over: the parker may use its waiter again. */
 static XR_AINLINE void held_recycle(XrtChannelWait *w) {
@@ -201,7 +218,7 @@ static void held_timeout(void *context, XrtTimerEvent event) {
     if (!h->scheduler->disposing)
         (void)xrt_channel_wait_finish(&h->wait, event == XRT_TIMER_DUE ? XRT_CHANNEL_TIMED_OUT :
             event == XRT_TIMER_CLOCK_FAILED ? XRT_CHANNEL_BAD_CLOCK : XRT_CHANNEL_CANCELLED);
-    atomic_store_explicit(&h->timer_done, true, memory_order_release);
+    atomic_store_explicit(&h->timer->done, true, memory_order_release);
 }
 static bool channel_i64_blocked(XrtManagedStatus status, XrtChannelResult result) {
     return status == XRT_MANAGED_OK && (result == XRT_CHANNEL_FULL || result == XRT_CHANNEL_EMPTY);
@@ -704,7 +721,7 @@ static XrtManagedStatus channel_word_timed(XrtScheduler *s, ChannelEndpoint *end
         ChannelHeld *h = held_of(s, t);
         channel_lock(q);
         status = channel_word_locked(q, sending, word, outcome, &notify, &consumed);
-        if (channel_i64_blocked(status, *outcome) && h) {
+        if (channel_i64_blocked(status, *outcome) && h && h->timer) {
             parked = channel_i64_park_link(s, h, end, sending, *word, &status);
             if (parked) {
                 consumed = sending;
@@ -716,9 +733,9 @@ static XrtManagedStatus channel_word_timed(XrtScheduler *s, ChannelEndpoint *end
         if (consumed) *word = 0;
         if (parked) {
             *empty = (XrtChannelI64Wait){.operation=parked, .ready=XRT_TASK_PARKED, .masked=xrt_sched_cancel_masked(s)};
-            atomic_store_explicit(&h->timer_done, false, memory_order_relaxed);
+            atomic_store_explicit(&h->timer->done, false, memory_order_relaxed);
             h->timed = true;
-            status = xrt_sched_timer_arm_wake(s, &h->timer, ms, held_timeout, h, &h->timer_generation);
+            status = xrt_sched_timer_arm_wake(s, &h->timer->entry, ms, held_timeout, h, &h->timer->generation);
             if (status != XRT_MANAGED_OK) {
                 /* Never armed: withdrawn, its owner woken, its word dropped. */
                 h->timed = false;
@@ -728,7 +745,7 @@ static XrtManagedStatus channel_word_timed(XrtScheduler *s, ChannelEndpoint *end
             break;
         }
         if (!channel_i64_blocked(status, *outcome)) break;
-        status = held_make(s, t);
+        status = h ? held_timer_make(s, h) : held_make(s, t);
         if (status != XRT_MANAGED_OK) break;
     }
     if (!t) xrt_sched_unlock(s);

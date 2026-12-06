@@ -135,8 +135,12 @@ struct XrtTask {
 /* Every record has the same size, so any free record serves any task. */
 #define XRT_TASK_RECORD_BYTES (sizeof(XrtTask) + XRT_TASK_INLINE_ARGUMENTS * sizeof(int64_t))
 /* Records are made a slab at a time and released with the scheduler. A
- * slab is parked memory: each record is charged while a task uses it. */
-#define XRT_TASK_SLAB_RECORDS 32u
+ * slab is parked memory: each record is charged while a task uses it. A
+ * slab holds as many records as fit in 16 KiB, a size class of common
+ * allocators, so rounding the block up never adds most of a record per
+ * task. */
+#define XRT_TASK_SLAB_ALLOCATION 16384u
+#define XRT_TASK_SLAB_RECORDS ((uint32_t)((XRT_TASK_SLAB_ALLOCATION - sizeof(XrtTaskSlab)) / XRT_TASK_RECORD_BYTES))
 #if defined(_MSC_VER)
 #pragma warning(push)
 #pragma warning(disable : 4200) /* C11 flexible array member */
@@ -149,6 +153,8 @@ typedef struct XrtTaskSlab {
 #pragma warning(pop)
 #endif
 #define XRT_TASK_SLAB_BYTES (sizeof(XrtTaskSlab) + XRT_TASK_SLAB_RECORDS * XRT_TASK_RECORD_BYTES)
+_Static_assert(XRT_TASK_SLAB_BYTES <= XRT_TASK_SLAB_ALLOCATION && XRT_TASK_SLAB_RECORDS >= 16u,
+    "a task slab fits its allocation and holds enough records to amortize it");
 static inline XrtTask *xrt_task_slab_record(XrtTaskSlab *slab, uint32_t at) {
     return (XrtTask *)((char *)slab->records + (size_t)at * XRT_TASK_RECORD_BYTES);
 }
