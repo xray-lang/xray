@@ -925,6 +925,20 @@ static void host_environment_value(const XrtManagedHeader *owner, const char *ex
     CHECK(value->length == strlen(expected) && !memcmp(value->bytes, expected, value->length));
 }
 
+/* Store a lookup the way generated code does: owner and tag after return. */
+static void host_environment_store(XrtHostNullableOwner *result, XrtManagedHeader *made) {
+    xrt_managed_home_replace(&result->owner, made);
+    result->present = made != NULL;
+}
+static XrtHostEnvironmentGet host_environment_into(XrtManagedFrame *frame, size_t slot, XrtBillingOwner *billing,
+    const XrtBackingTypes *types, const XrtManagedHeader *name) {
+    XrtManagedHeader *made = NULL;
+    XrtHostEnvironmentGet got = xrt_host_environment_get(billing, types, name, &made);
+    CHECK(got.present == (made != NULL));
+    slot_keep(frame, slot, made);
+    return got;
+}
+
 static void host_environment_publication(void *context) {
     const char *key = context;
     enum { RESULT, STAGE, NAME, SLOT_COUNT };
@@ -945,34 +959,32 @@ static void host_environment_publication(void *context) {
     managed_require(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload));
     slot_keep(frame, NAME, xrt_native_string_create(key, strlen(key), 1));
     const XrtManagedHeader *name = host_environment_slot(frame, NAME);
-    uint8_t *tag = payload;
-    const XrtNativeEnvironmentGet call = {frame, RESULT, STAGE, 0, offsets[STAGE], &image, 2, name};
+    XrtHostNullableOwner *result = payload;
+    uint8_t *tag = &result->present;
+    const XrtNativeEnvironmentGet call = {&image, 2, name};
 
     host_environment_fixture_set(key, "present");
-    xrt_native_host_environment_get(XR_NATIVE_CALLABLE_OS_GETENV, &call, 1);
+    host_environment_store(result, xrt_native_host_environment_get(XR_NATIVE_CALLABLE_OS_GETENV, &call, 1));
     const XrtManagedHeader *prior = host_environment_slot(frame, RESULT);
     CHECK(*tag == 1 && !host_environment_slot(frame, STAGE));
     host_environment_value(prior, "present");
-    const XrtHostNullableSlots wrong_stage = {frame, RESULT, STAGE, 0, offsets[RESULT]};
-    XrtHostEnvironmentGet rejected = xrt_host_environment_get_publish(&wrong_stage, name, 1);
-    CHECK(rejected.managed == XRT_MANAGED_ARGUMENT && *tag == 1 && host_environment_slot(frame, RESULT) == prior);
     XrtBillingOwner *billing = NULL;
     managed_require(xrt_native_values_prepare(xrt_value_root_current(1), &billing));
-    const XrtHostNullableSlots slots = {frame, RESULT, STAGE, 0, offsets[STAGE]};
     XrtBillingStats before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 0);
-    rejected = xrt_host_environment_get_publish(&slots, name, 1);
+    XrtManagedHeader *made = NULL;
+    XrtHostEnvironmentGet rejected = xrt_host_environment_lookup(name, 1, &made);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     XrtBillingStats after = xrt_billing_owner_stats(billing);
-    CHECK(rejected.host == XR_OS_IO_OUT_OF_MEMORY && *tag == 1 && host_environment_slot(frame, RESULT) == prior);
+    CHECK(rejected.host == XR_OS_IO_OUT_OF_MEMORY && !made && *tag == 1 && host_environment_slot(frame, RESULT) == prior);
     CHECK(after.bytes == before.bytes && after.blocks == before.blocks && !host_environment_slot(frame, STAGE));
 
     host_environment_fixture_set(key, "");
-    xrt_native_host_environment_get(XR_NATIVE_CALLABLE_OS_GETENV, &call, 1);
+    host_environment_store(result, xrt_native_host_environment_get(XR_NATIVE_CALLABLE_OS_GETENV, &call, 1));
     CHECK(*tag == 1 && !host_environment_slot(frame, STAGE));
     host_environment_value(host_environment_slot(frame, RESULT), "");
     host_environment_fixture_set(key, NULL);
-    xrt_native_host_environment_get(XR_NATIVE_CALLABLE_OS_GETENV, &call, 1);
+    host_environment_store(result, xrt_native_host_environment_get(XR_NATIVE_CALLABLE_OS_GETENV, &call, 1));
     CHECK(*tag == 0 && !host_environment_slot(frame, RESULT) && !host_environment_slot(frame, STAGE));
     managed_require(xrt_managed_frame_leave(root, frame));
 }
@@ -1001,15 +1013,15 @@ static void managed_host_environment(void) {
     CHECK(SLOT_INTO(frame, NONSTRING, xrt_array_backing_u8_create(&backings, NULL, 0, 0, &slot_out)) == XRT_MANAGED_OK);
     const XrtManagedHeader *name = host_environment_slot(frame, NAME);
     const XrtManagedHeader *prior = host_environment_slot(frame, RESULT);
-    XrtHostEnvironmentGet got = xrt_host_environment_get(frame, RESULT, billing, &backings, name);
+    XrtHostEnvironmentGet got = host_environment_into(frame, RESULT, billing, &backings, name);
     CHECK(got.managed == XRT_MANAGED_OK && got.host == XR_OS_IO_OK && !got.present);
     CHECK(host_environment_slot(frame, RESULT) == prior);
-    got = xrt_host_environment_get(frame, RESULT, billing, &backings, host_environment_slot(frame, NONSTRING));
+    got = host_environment_into(frame, RESULT, billing, &backings, host_environment_slot(frame, NONSTRING));
     CHECK(got.managed == XRT_MANAGED_ARGUMENT && !got.present && host_environment_slot(frame, RESULT) == prior);
 
     host_environment_fixture_set(key, sample);
     XrtBillingStats before = xrt_billing_owner_stats(billing);
-    got = xrt_host_environment_get(frame, RESULT, billing, &backings, name);
+    got = host_environment_into(frame, RESULT, billing, &backings, name);
     CHECK(got.managed == XRT_MANAGED_OK && got.host == XR_OS_IO_OK && got.present);
     prior = host_environment_slot(frame, RESULT);
     host_environment_value(prior, sample);
@@ -1018,7 +1030,7 @@ static void managed_host_environment(void) {
     CHECK(allocations > 1);
     for (size_t allowed = 0; allowed < allocations; ++allowed) {
         xrt_billing_owner_fail_after(billing, allowed);
-        got = xrt_host_environment_get(frame, RESULT, billing, &backings, name);
+        got = host_environment_into(frame, RESULT, billing, &backings, name);
         CHECK(!got.present);
         if (allowed + 1 == allocations) {
             CHECK(got.managed == XRT_MANAGED_OOM && got.host == XR_OS_IO_OK);
@@ -1038,24 +1050,24 @@ static void managed_host_environment(void) {
     memcpy(prefix + prefix_length, suffix, sizeof(suffix) - 1);
     CHECK(SLOT_INTO(frame, PREFIX, xrt_string_backing_create(&backings, prefix,
         prefix_length + sizeof(suffix) - 1, 0, &slot_out)) == XRT_MANAGED_OK);
-    got = xrt_host_environment_get(frame, RESULT, billing, &backings, host_environment_slot(frame, PREFIX));
+    got = host_environment_into(frame, RESULT, billing, &backings, host_environment_slot(frame, PREFIX));
     CHECK(got.managed == XRT_MANAGED_OK && got.host == XR_OS_IO_OK && got.present);
     prior = host_environment_slot(frame, RESULT);
     host_environment_fixture_set(key, "");
     host_environment_value(prior, sample);
-    got = xrt_host_environment_get(frame, RESULT, billing, &backings, name);
+    got = host_environment_into(frame, RESULT, billing, &backings, name);
     CHECK(got.managed == XRT_MANAGED_OK && got.host == XR_OS_IO_OK && got.present);
     prior = host_environment_slot(frame, RESULT);
     host_environment_value(prior, "");
     host_environment_fixture_set(key, NULL);
-    got = xrt_host_environment_get(frame, RESULT, billing, &backings, name);
+    got = host_environment_into(frame, RESULT, billing, &backings, name);
     CHECK(got.managed == XRT_MANAGED_OK && got.host == XR_OS_IO_OK && !got.present);
     CHECK(host_environment_slot(frame, RESULT) == prior);
 
     const char *invalid[] = {"", "invalid=name"};
     for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
         CHECK(SLOT_INTO(frame, INVALID, xrt_string_backing_create(&backings, invalid[i], strlen(invalid[i]), 0, &slot_out)) == XRT_MANAGED_OK);
-        got = xrt_host_environment_get(frame, RESULT, billing, &backings, host_environment_slot(frame, INVALID));
+        got = host_environment_into(frame, RESULT, billing, &backings, host_environment_slot(frame, INVALID));
         CHECK(got.managed == XRT_MANAGED_OK && got.host == XR_OS_IO_OK && !got.present);
         CHECK(host_environment_slot(frame, RESULT) == prior);
     }

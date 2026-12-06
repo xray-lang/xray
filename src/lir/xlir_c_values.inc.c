@@ -317,6 +317,17 @@ static void c_frame_home_replace(LirC *c, size_t slot) {
     c_format(c, "    xrt_managed_home_replace((XrtManagedHeader **)(void *)((unsigned char *)xrl_payload + %zu), ",
         c->homes->frame.owned_offsets[slot]);
 }
+/* A producer of a one-owner Nullable returns its owner, or NULL for None.
+ * Open precedes the emitted producer call; close stores the owner and tag. */
+static void c_nullable_home_open(LirC *c) {
+    c_text(c, "    { XrtManagedHeader *xrl_made = ");
+}
+static void c_nullable_home_close(LirC *c, uint32_t value) {
+    c_frame_home_replace(c, c->homes->values[value].first_owner);
+    c_text(c, "xrl_made);\n      ");
+    c_value(c, value);
+    c_text(c, ".tag = xrl_made != NULL;\n    }\n");
+}
 static void c_values_ensure(LirC *c, uint32_t source) {
     XR_CHECK(c->homes && c->homes->owned_frame_needed, "owned production has a stable receiving frame");
     if (c->array_frame_block && c->array_frame_block == c->block) return;

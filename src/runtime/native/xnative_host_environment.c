@@ -15,9 +15,9 @@
 #include "os/os_proc.h"
 #include <string.h>
 
-XR_FUNC XrtHostEnvironmentGet xrt_host_environment_get(XrtManagedFrame *frame, size_t slot,
-    XrtBillingOwner *billing, const XrtBackingTypes *types, const XrtManagedHeader *name) {
-    if (!billing || !types || !types->string || !xrt_backing_string_matches(name))
+XR_FUNC XrtHostEnvironmentGet xrt_host_environment_get(XrtBillingOwner *billing, const XrtBackingTypes *types,
+    const XrtManagedHeader *name, XrtManagedHeader **empty) {
+    if (!empty || *empty || !billing || !types || !types->string || !xrt_backing_string_matches(name))
         return (XrtHostEnvironmentGet){.managed=XRT_MANAGED_ARGUMENT};
     /* getenv observes the terminated prefix even when a String contains an
      * embedded NUL. Keep that host lookup contract. */
@@ -32,33 +32,19 @@ XR_FUNC XrtHostEnvironmentGet xrt_host_environment_get(XrtManagedFrame *frame, s
         return result;
     }
     XR_CHECK(scratch, "a successful host lookup owns its terminated UTF-8 result");
-    XrtManagedHeader *made = NULL;
-    result.managed = xrt_string_backing_create(types, scratch, strlen(scratch), 0, &made);
-    result.managed = xrt_managed_slot_deliver(frame, slot, result.managed, made);
+    result.managed = xrt_string_backing_create(types, scratch, strlen(scratch), 0, empty);
     policy.free(policy.context, scratch);
     result.present = result.managed == XRT_MANAGED_OK;
     return result;
 }
 
-XR_FUNC XrtHostEnvironmentGet xrt_host_environment_get_publish(const XrtHostNullableSlots *output,
-    const XrtManagedHeader *name, uint32_t source_id) {
-    if (!xrt_backing_string_matches(name)) return (XrtHostEnvironmentGet){.managed=XRT_MANAGED_ARGUMENT};
-    XrtHostNullablePlaces places;
-    XrtManagedStatus status = xrt_host_nullable_prepare(output, xrt_native_managed_root(source_id), &places);
-    if (status != XRT_MANAGED_OK) return (XrtHostEnvironmentGet){.managed=status};
-    if (places.current && !xrt_backing_string_matches(places.current))
-        return (XrtHostEnvironmentGet){.managed=XRT_MANAGED_ARGUMENT};
-
+XR_FUNC XrtHostEnvironmentGet xrt_host_environment_lookup(const XrtManagedHeader *name, uint32_t source_id,
+    XrtManagedHeader **empty) {
     XrtValueRoot *execution = xrt_value_root_current(source_id);
     XrtBillingOwner *billing = NULL;
     const XrtBackingTypes *types = NULL;
-    status = xrt_native_values_prepare(execution, &billing);
+    XrtManagedStatus status = xrt_native_values_prepare(execution, &billing);
     if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(execution, &types);
     if (status != XRT_MANAGED_OK) return (XrtHostEnvironmentGet){.managed=status};
-    XrtHostEnvironmentGet result = xrt_host_environment_get(places.temporary.frame, places.temporary.slot,
-        billing, types, name);
-    if (result.managed == XRT_MANAGED_OK && result.host == XR_OS_IO_OK)
-        XR_CHECK(xrt_host_nullable_publish(&places, result.present) == XRT_MANAGED_OK,
-            "environment lookup keeps its preflighted nullable home");
-    return result;
+    return xrt_host_environment_get(billing, types, name, empty);
 }

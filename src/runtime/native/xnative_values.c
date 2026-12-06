@@ -529,7 +529,8 @@ XRAY_API void xrt_native_host_file_read(uint32_t callable, const XrtNativeFileRe
     if (read.host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(read.host), source);
 }
 
-XRAY_API void xrt_native_host_environment_get(uint32_t callable, const XrtNativeEnvironmentGet *call, uint32_t source) {
+XRAY_API XrtManagedHeader *xrt_native_host_environment_get(uint32_t callable, const XrtNativeEnvironmentGet *call,
+    uint32_t source) {
     XRT_PROVEN(call && xr_native_host_shape(callable) == XR_NATIVE_HOST_ENV_GET &&
         xrt_backing_string_matches(call->name), "the compiler pairs an environment read with its String name");
     XrtExec *exec = xrt_exec_current();
@@ -541,11 +542,11 @@ XRAY_API void xrt_native_host_environment_get(uint32_t callable, const XrtNative
         "an environment read yields an optional String");
 #endif
     (void)optional;
-    const XrtHostNullableSlots output = {call->frame, call->destination, call->temporary, call->offset,
-        call->temporary_owner_offset};
-    XrtHostEnvironmentGet result = xrt_host_environment_get_publish(&output, call->name, source);
+    XrtManagedHeader *made = NULL;
+    XrtHostEnvironmentGet result = xrt_host_environment_lookup(call->name, source, &made);
     if (result.managed != XRT_MANAGED_OK) xrt_native_managed_failure(result.managed, source);
     if (result.host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(result.host), source);
+    return made;
 }
 
 XRAY_API void xrt_native_host_text_result(uint32_t callable, const XrtNativeHostTextResult *call,

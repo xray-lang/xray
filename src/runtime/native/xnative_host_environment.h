@@ -18,10 +18,11 @@ typedef struct XrtHostEnvironmentGet {
     bool present;
 } XrtHostEnvironmentGet;
 
-/* A found value replaces the staging slot with an owned String, including for
- * empty values. Absence and failures preserve the slot. */
-XR_FUNC XrtHostEnvironmentGet xrt_host_environment_get(XrtManagedFrame *, size_t slot,
-    XrtBillingOwner *, const XrtBackingTypes *, const XrtManagedHeader *name);
-XR_FUNC XrtHostEnvironmentGet xrt_host_environment_get_publish(const XrtHostNullableSlots *,
-    const XrtManagedHeader *name, uint32_t source_id);
+/* A found value puts an owned String, including an empty one, in the
+ * true-empty output. Absence and failures leave the output empty. */
+XR_FUNC XrtHostEnvironmentGet xrt_host_environment_get(XrtBillingOwner *, const XrtBackingTypes *,
+    const XrtManagedHeader *name, XrtManagedHeader **empty);
+/* The same lookup billed to the active execution. */
+XR_FUNC XrtHostEnvironmentGet xrt_host_environment_lookup(const XrtManagedHeader *name, uint32_t source_id,
+    XrtManagedHeader **empty);
 #endif // XNATIVE_HOST_ENVIRONMENT_H

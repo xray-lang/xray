@@ -99,6 +99,23 @@ static XrtManagedStatus rbc_value_store_owner(RbcValueActivation *activation, si
     xrt_managed_home_store(home, made);
     return XRT_MANAGED_OK;
 }
+/* Store a one-owner Nullable producer's result, where NULL is None, into the
+ * value's canonical Nullable home: its tag and its owner field. */
+static XrtManagedStatus rbc_value_store_nullable(RbcValueActivation *activation, const XrLirValueHome *home,
+    XrtManagedStatus status, XrtManagedHeader *made) {
+    XrtManagedHeader **owner = status == XRT_MANAGED_OK ?
+        xrt_managed_frame_local_owner(&activation->frame_locations, home->first_owner) : NULL;
+    XrtHostNullableOwner *value = owner ? (XrtHostNullableOwner *)(void *)
+        ((unsigned char *)activation->frame_locations.payload + home->offset) : NULL;
+    if (status == XRT_MANAGED_OK && (!value || &value->owner != owner)) status = XRT_MANAGED_ARGUMENT;
+    if (status != XRT_MANAGED_OK) {
+        xrt_managed_drop(made);
+        return status;
+    }
+    xrt_managed_home_replace(owner, made);
+    value->present = made != NULL;
+    return XRT_MANAGED_OK;
+}
 /* An activation's metadata layout depends only on its immutable value code,
  * value image and code owner, so an execution computes it once per function. */
 typedef struct RbcValueLayout {
@@ -1734,12 +1751,11 @@ static XrtManagedStatus rbc_value_host_environment_get(RbcValueActivation *activ
     XrtManagedStatus status = rbc_value_string_borrow(activation, access.source, &name);
     if (status != XRT_MANAGED_OK) return status;
     const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
-    const XrtHostNullableSlots output = {activation->frame, home->first_owner, home->temporary_first_owner,
-        home->offset, home->temporary_offset + offsetof(XrtHostNullableOwner, owner)};
-    XrtHostEnvironmentGet result = xrt_host_environment_get_publish(&output, (const XrtManagedHeader *)name, source);
+    XrtManagedHeader *made = NULL;
+    XrtHostEnvironmentGet result = xrt_host_environment_lookup((const XrtManagedHeader *)name, source, &made);
     if (result.managed == XRT_MANAGED_OK && result.host != XR_OS_IO_OK)
         xrt_value_failure(xrt_host_io_failure(result.host), source);
-    return result.managed;
+    return rbc_value_store_nullable(activation, home, result.managed, made);
 }
 
 static XrtManagedStatus rbc_value_host_text_result(RbcValueActivation *activation, XrRbcValueAccess access,

@@ -129,14 +129,14 @@ typedef struct XrtNativeFileWrite {
  * and a short transfer returns its actual byte count. */
 XRAY_API int64_t xrt_native_host_file_write(uint32_t callable, const XrtNativeFileWrite *, uint32_t source_id);
 typedef struct XrtNativeEnvironmentGet {
-    XrtManagedFrame *frame;
-    size_t destination, temporary, offset, temporary_owner_offset;
     const XrtValueImage *image;
     uint32_t result_type;
     const XrtManagedHeader *name;
 } XrtNativeEnvironmentGet;
-/* A lookup publishes an owned String, including an empty value, or None. */
-XRAY_API void xrt_native_host_environment_get(uint32_t callable, const XrtNativeEnvironmentGet *, uint32_t source_id);
+/* A lookup returns an owned String, including an empty value, or NULL for
+ * None. The caller stores it in its Nullable home. */
+XRAY_API XrtManagedHeader *xrt_native_host_environment_get(uint32_t callable, const XrtNativeEnvironmentGet *,
+    uint32_t source_id);
 typedef struct XrtNativeHostTextResult {
     XrtManagedFrame *frame;
     size_t destination, temporary, offset, temporary_owner_offset;
