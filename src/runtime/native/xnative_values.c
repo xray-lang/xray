@@ -24,6 +24,7 @@
 #include "xnative_managed_root.h"
 #include "xnative_host_environment.h"
 #include "xnative_host_directory.h"
+#include "xnative_host_pipe.h"
 #include "xnative_host_file.h"
 #include "xnative_host_stat.h"
 #include "xnative_host_io.h"
@@ -82,6 +83,7 @@ struct XrtNativeValues {
     const XrtValueImage *state_image;
     XrOsFileMetadataOwner metadata;
     XrtHostDirectories directories;
+    XrtHostPipes pipes;
     /* Handles that runners other than the entry thread left retained. */
     struct MetadataSpill *spilled;
     xr_lock_t spill_lock;
@@ -193,13 +195,18 @@ XR_FUNC bool xrt_native_values_prepared(const XrtValueRoot *owner) {
         (!owner->managed || (!owner->managed->root && !owner->managed->backings.string &&
             !atomic_load_explicit(&owner->managed->images, memory_order_acquire) &&
             !atomic_load_explicit(&owner->managed->environments, memory_order_acquire) &&
-            !owner->managed->directories.first &&
+            !owner->managed->directories.first && !owner->managed->pipes.first &&
             !atomic_load_explicit(&owner->managed->literals.tables, memory_order_acquire)));
 }
 XR_FUNC XrtHostDirectories *xrt_native_values_directories(XrtValueRoot *owner, XrtBillingOwner **billing) {
     if (!native_values_accepts_work(owner) || owner->implicit || !owner->managed) return NULL;
     if (billing) *billing = owner->managed->billing;
     return &owner->managed->directories;
+}
+XR_FUNC XrtHostPipes *xrt_native_values_pipes(XrtValueRoot *owner, XrtBillingOwner **billing) {
+    if (!native_values_accepts_work(owner) || owner->implicit || !owner->managed) return NULL;
+    if (billing) *billing = owner->managed->billing;
+    return &owner->managed->pipes;
 }
 XR_FUNC XrtManagedStatus xrt_native_values_backings(XrtValueRoot *owner, const XrtBackingTypes **output) {
     if (!native_values_accepts_work(owner) || !output || *output) return XRT_MANAGED_ARGUMENT;
@@ -1818,15 +1825,17 @@ XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *owner, XrtMetadataC
     }
     XrtBillingOwner *billing = values->billing;
     XrOsIoStatus directory_status = xrt_host_directory_drain(&values->directories, billing);
-    if (values->directories.first) {
+    XrOsIoStatus pipe_status = xrt_host_pipes_drain(&values->pipes, billing);
+    XrOsIoStatus status = directory_status != XR_OS_IO_OK ? directory_status : pipe_status;
+    if (values->directories.first || values->pipes.first) {
         owner->draining = false;
-        return directory_status;
+        return status;
     }
     owner->managed = NULL;
     xrt_managed_metadata_free(billing, values, sizeof(*values));
     xrt_billing_owner_drop(billing);
     owner->draining = false;
-    return directory_status;
+    return status;
 }
 
 XR_FUNC XrOsIoStatus xrt_value_root_drain(XrtValueRoot *owner) {

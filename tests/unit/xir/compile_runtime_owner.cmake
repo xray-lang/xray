@@ -54,6 +54,7 @@ else()
         "${XIR_OWNER_ROOT}/src/os/unix/thread_token_unix.c"
         "${XIR_OWNER_ROOT}/src/os/unix/directory_owned_unix.c"
         "${XIR_OWNER_ROOT}/src/os/unix/pipe_owned_unix.c"
+        "${XIR_OWNER_ROOT}/src/os/unix/pipe_unix.c"
         "${XIR_OWNER_ROOT}/src/os/unix/process_owned_unix.c"
         "${XIR_OWNER_ROOT}/src/os/unix/dylib_owned_unix.c"
         "${XIR_OWNER_ROOT}/src/os/unix/signal_unix.c")

@@ -134,7 +134,7 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES,
     /* NTH reads other's signed remaining skip count. */
     XR_RBC_VALUE_ITERATOR_NTH, XR_RBC_VALUE_RUNE_CHECK, XR_RBC_VALUE_RUNE_WHITESPACE,
-    XR_RBC_VALUE_HOST_STRING_QUERY
+    XR_RBC_VALUE_HOST_STRING_QUERY, XR_RBC_VALUE_HOST_PIPE_OPEN, XR_RBC_VALUE_HOST_PIPE_CLOSE
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

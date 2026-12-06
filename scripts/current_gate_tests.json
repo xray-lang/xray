@@ -80,6 +80,7 @@
     "test_lir_cli_host_file_write",
     "test_lir_cli_target_platform",
     "test_lir_cli_host_directory",
+    "test_lir_cli_host_pipe",
     "native_host_directory",
     "os_directory_owned",
     "test_lir_cli_host_environment",

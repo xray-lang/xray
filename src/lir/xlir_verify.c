@@ -633,6 +633,18 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_HOST_STRING_QUERY:
             return v->type == XR_LIR_STRING && v->bits <= UINT32_MAX &&
                 xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_OWNED_STRING_QUERY;
+        case XR_LIR_HOST_PIPE_OPEN: {
+            XrLirTypeView optional, pair;
+            const XrLirRecordField *fields = NULL;
+            uint32_t count = 0;
+            return v->bits == XR_NATIVE_CALLABLE_SYS_PIPE_OPEN &&
+                xr_lir_type_view(m, v->type, &optional) == XR_LIR_OK && optional.kind == XR_LIR_TYPE_NULLABLE &&
+                xr_lir_type_view(m, optional.element, &pair) == XR_LIR_OK && pair.kind == XR_LIR_TYPE_TUPLE &&
+                xr_lir_aggregate_fields(m, optional.element, &fields, &count) == XR_LIR_OK &&
+                count == 2 && fields[0].type == XR_LIR_I64 && fields[1].type == XR_LIR_I64;
+        }
+        case XR_LIR_HOST_PIPE_CLOSE:
+            return v->bits == XR_NATIVE_CALLABLE_SYS_PIPE_CLOSE && a == XR_LIR_I64 && v->type == XR_LIR_I1;
         case XR_LIR_HOST_ENV_GET: {
             XrLirTypeView shape;
             return a == XR_LIR_STRING && v->bits <= UINT32_MAX &&
@@ -1032,6 +1044,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_HOST_FILE_OPEN_WRITE && v->op != XR_LIR_HOST_FILE_CLOSE && v->op != XR_LIR_HOST_FILE_WRITE &&
         v->op != XR_LIR_HOST_PATH_CLASS && v->op != XR_LIR_HOST_FILE_READ && v->op != XR_LIR_HOST_ENV_GET &&
         v->op != XR_LIR_HOST_TEXT_RESULT && v->op != XR_LIR_HOST_STRING_QUERY && v->op != XR_LIR_HOST_DIRECTORY &&
+        v->op != XR_LIR_HOST_PIPE_OPEN && v->op != XR_LIR_HOST_PIPE_CLOSE &&
         v->op != XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED && v->op != XR_LIR_CHECKED_EMPTY_ARRAY &&
         v->op != XR_LIR_CLASS_SCALAR_WRITE && v->op != XR_LIR_CLASS_STRING_WRITE &&
         v->op != XR_LIR_CLASS_ARRAY_WRITE && v->op != XR_LIR_CLASS_ARRAY_PUSH && v->op != XR_LIR_CLASS_ARRAY_REPEAT_BYTES &&

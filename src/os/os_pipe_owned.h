@@ -36,8 +36,8 @@ typedef struct XrOsPipeProgress {
  * No worker calls the allocator, query or any guest code.
  *
  * Failed creation or begin may retain an owner with cleanup duties; always
- * dispose it. Ordinary outputs change only on OK. Unsupported Unix entry
- * points preserve every output and perform no operation. */
+ * dispose it. Ordinary outputs change only on OK. Unix supports opening,
+ * synchronous borrowing and closing. Its worker entry points are unsupported. */
 XR_FUNC XrOsIoStatus xr_os_io_pipe_open(const XrOsIoPolicy *memory,
     const XrOsPipeQuery *query,XrOsPipeOwner *owner,bool *opened);
 /* Read requires bytes==NULL. Write copies the entire selected chunk before
