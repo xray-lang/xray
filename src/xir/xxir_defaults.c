@@ -10,6 +10,7 @@
  *   Only an authenticated owner and ordinal authorize a private default helper.
  */
 #include "xxir_defaults_internal.h"
+#include "xxir_json_codec_selection.h"
 #include "xxir_metadata_domain_internal.h"
 #include "xxir_compile_memory.h"
 #include "xxir_declarations.h"
@@ -151,7 +152,8 @@ XR_FUNC XrXirStatus xr_xir_compile_defaults_verify(const XrXirCompileContext *co
     }
     return XR_XIR_OK;
 }
-XR_FUNC XrXirStatus xr_xir_compile_default_call_verify(const XrXirCompileContext *compile_context, const XrXirModule *m, uint32_t caller, const XrXirInstruction *op) {
+XR_FUNC XrXirStatus xir_compile_default_call_verify(const XrXirCompileContext *compile_context,
+    const XrXirModule *m, const XrXirConstruction *construction, uint32_t caller, const XrXirInstruction *op) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext compile_state = *compile_context;
     XrXirCompileContext *b = &compile_state;
@@ -172,6 +174,14 @@ XR_FUNC XrXirStatus xr_xir_compile_default_call_verify(const XrXirCompileContext
         return XR_XIR_BAD_STRUCTURE;
     XrXirInstruction call=*op; call.immediate=a->owner;
     s=xr_xir_compile_generic_call(b, m, caller, &call);
+    if (s == XR_XIR_UNSUPPORTED && construction && call.type_arguments[1] == 1 &&
+        c->module == f->module) {
+        /* Generic call verification has already checked the type argument
+         * coordinates. The declaration owns both the helper and the reader. */
+        XrXirType argument = m->generics[caller].arguments[call.type_arguments[0]];
+        if (xir_json_class_reader_bound(m, construction, argument, a->owner))
+            s = xr_xir_compile_type_access(b, m, caller, argument);
+    }
     if (s==XR_XIR_OK) s=xr_xir_compile_call_type_matches(b, m, caller, &call, m->functions[a->owner].parameters[a->ordinal], op->type);
     return s;
 }
@@ -241,7 +251,7 @@ XR_FUNC XrXirStatus xir_compile_default_call_origin(const XrXirCompileContext *c
     const XrXirFunctionIdentity *owner=&before->functions[binding->owner];
     if (owner->module>=before->module_count ||
         before->functions[to->function].module!=owner->module) return XR_XIR_BAD_STRUCTURE;
-    status=xr_xir_compile_default_call_verify(context,source,from->function,op);
+    status=xir_compile_default_call_verify(context,source,p->source->construction,from->function,op);
     if (status!=XR_XIR_OK) return status;
     XrXirTypeMatchScratch scratch={context->resources,NULL};
     if (sizeof(scratch)>context->limits.frame_bytes) return XR_XIR_BUDGET;

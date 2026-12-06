@@ -498,8 +498,11 @@ static void checked_class_constructor(void) {
         "@derive(JSON) class WithDefault { value:i64; init(value:i64=1) {this.value=value} }\n"
         "@derive(JSON) class WithFieldDefault { value:i64=0; init(value:i64) {this.value=value} }\n"
         "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T{ return try JSON.parse<T>(text) }\n"
+        "fn readPolicy<T:JSON.Decodable>(text:string, unknown:JSON.UnknownFields=JSON.UnknownFields.Reject)"
+        " throws(JSON.ParseError)->T{ return try JSON.parse<T>(text,unknown) }\n"
         "const record = try! read<Parcel>(\"{\\\"title\\\":\\\"passed\\\",\\\"id\\\":2}\")\n"
-        "print(record.title)\n";
+        "print(record.title)\n"
+        "print((try! readPolicy<Parcel>(\"{\\\"title\\\":\\\"also passed\\\",\\\"id\\\":9}\")).title)\n";
     XrXirSourceResult source = {0};
     CHECK(check_text(text, sizeof(text) - 1, NULL, &source) == XR_XIR_OK);
     class_constructor_facts(source.checked);
@@ -526,7 +529,7 @@ static void nongoverned_class_forwarder(void) {
     const char text[] =
         "@derive(JSON) class Report {code:i64; init(code:i64) {this.code=code} }\n"
         "fn actual<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T { return try JSON.parse<T>(text) }\n"
-        "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T {\n"
+        "fn read<T:JSON.Decodable>(text:string, unknown:JSON.UnknownFields=JSON.UnknownFields.Reject) throws(JSON.ParseError)->T {\n"
         "throw JSON.ParseError.InvalidSyntax\n}\n"
         "print((try! actual<Report>(\"{\\\"code\\\":1}\")).code)\n"
         "print((try! read<Report>(\"{\\\"code\\\":2}\")).code)\n";

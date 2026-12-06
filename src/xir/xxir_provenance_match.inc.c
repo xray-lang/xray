@@ -73,7 +73,9 @@ static XrXirStatus provenance_default_match(ProvenanceMatch *c,const XrXirOrigin
         if(to->op!=XR_XIR_CALL || to->targets[0] || to->targets[1]) return XR_XIR_BAD_STRUCTURE;
     } else if(from->op!=XR_XIR_INVOKE_DEFAULT || to->op!=XR_XIR_INVOKE ||
         from->targets[0]!=to->targets[0] || from->targets[1]!=to->targets[1]) return XR_XIR_BAD_STRUCTURE;
-    XrXirStatus status=xr_xir_compile_default_call_verify(c->remaining, c->source, origin->function, from);
+    const XrXirArtifact *owner = c->instance->source;
+    XrXirStatus status=xir_compile_default_call_verify(c->remaining, c->source,
+        owner ? owner->construction : NULL, origin->function, from);
     if(status!=XR_XIR_OK) return status;
     const XrXirDefaultBinding *binding=NULL;
     const uint32_t *identity=xr_xir_default_identity(from);
@@ -213,17 +215,21 @@ static XrXirStatus provenance_json_class_reader(ProvenanceMatch *c, const XrXirO
     XrXirType type = origin->arguments[0];
     if (xir_json_class_reader_bound(c->source, construction, type, origin->function)) return XR_XIR_OK;
 
-    /* The omitted policy specializes its ordinary constant helper with the
-     * same type argument as the selected parser. Recheck that exact binding
-     * and constant body before admitting the helper's closed origin. */
     const XrXirJsonCodecSite *site = xir_json_codec_site(construction);
-    if (!site || !xir_json_class_reader_bound(c->source, construction, type, site->caller))
-        return XR_XIR_UNSUPPORTED;
-    const XrXirDefaultBinding *binding = NULL;
-    XrXirStatus status = xr_xir_compile_default_lookup(c->remaining, c->source, site->caller, 1, &binding);
-    if (status != XR_XIR_OK) return status;
-    if (!binding || binding->function != origin->function) return XR_XIR_UNSUPPORTED;
-    return xir_json_codec_site_default(c->remaining, c->source, site);
+    const XrXirDefaultTable *defaults = c->source->defaults;
+    for (uint32_t b = 0; site && defaults && b < defaults->count; ++b) {
+        XrXirStatus poll = xir_receive_poll(c->control);
+        if (poll != XR_XIR_OK) return poll;
+        const XrXirDefaultBinding *binding = &defaults->records[b];
+        if (binding->function != origin->function ||
+            !xir_json_class_reader_bound(c->source, construction, type, binding->owner)) continue;
+        /* The canonical parser's own default has the authentic constant body.
+         * A user forwarder's default uses the normal Checked helper contract. */
+        if (binding->owner != site->caller) return XR_XIR_OK;
+        if (binding->ordinal != 1) return XR_XIR_UNSUPPORTED;
+        return xir_json_codec_site_default(c->remaining, c->source, site);
+    }
+    return XR_XIR_UNSUPPORTED;
 }
 
 static XrXirStatus provenance_functions_match(ProvenanceMatch *c) {

@@ -422,7 +422,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         !xir_json_codec_site_at(construction, caller_id, instruction_index))
         return XR_XIR_BAD_STRUCTURE;
     if (op->op == XR_XIR_CALL_DEFAULT || op->op == XR_XIR_INVOKE_DEFAULT) {
-        XrXirStatus status = xr_xir_compile_default_call_verify(remaining, module, caller_id, op);
+        XrXirStatus status = xir_compile_default_call_verify(remaining, module, construction, caller_id, op);
         if (status != XR_XIR_OK) return status;
     }
     if (op->op == XR_XIR_CALL_REQUIREMENT) {
@@ -566,7 +566,7 @@ static XrXirStatus instruction_type_use_context(VerifyContext *context, const Xr
             return status;
     }
 
-    status = xr_xir_compile_default_call_verify(&context->remaining, module, function, call);
+    status = xir_compile_default_call_verify(&context->remaining, module, context->construction, function, call);
     if (status != XR_XIR_OK) return status;
     const uint32_t *identity = xr_xir_default_identity(call);
     if (module->functions[identity[0]].parameters[identity[1]] != op->type) return XR_XIR_BAD_TYPE;
