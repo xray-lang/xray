@@ -190,6 +190,23 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
         return;
     }
+    if (role == XR_LIR_MAP_OP_INDEX &&
+        xr_lir_record_map_element(c->request->module, c_value_type(c, v->operands[0]))) {
+        const XrLirValueHome *result = &c->homes->values[v->result];
+        if (result->owner_count) c_values_ensure(c, source);
+        c_format(c, "    { const void *row = xrt_native_map_record_index(&xrl_value_image, UINT32_C(%" PRIu32 "), ",
+            c->homes->values[v->operands[0]].type);
+        c_value(c, v->operands[0]); c_text(c, ", (const XrtStringBacking *)");
+        c_value(c, v->operands[1]); c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        if (result->owner_count) {
+            c_values_replace_begin(c, v->result, source); c_text(c, "row"); c_values_replace_end(c, source);
+        } else {
+            c_text(c, "    memcpy(&"); c_value(c, v->result); c_text(c, ", row, sizeof(");
+            c_value(c, v->result); c_text(c, "));\n");
+        }
+        c_text(c, "    }\n");
+        return;
+    }
     if (xr_lir_map_reads_key(role) &&
         xr_lir_json_map_element(c->request->module,c_value_type(c,v->operands[0]))) {
         const XrLirValueHome *result = &c->homes->values[v->result];
@@ -416,10 +433,11 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
         uint32_t type_id = 0;
         bool strings = v->type == XR_LIR_MAP_STRING_STRING;
         bool json = xr_lir_json_map_element(c->request->module, v->type) != XR_LIR_TYPE_INVALID;
+        bool records = xr_lir_record_map_element(c->request->module, v->type) != XR_LIR_TYPE_INVALID;
         bool typed = xr_lir_value_layouts_lookup(c->value_layouts,
             (XrLirValueLayoutKey){v->type,0,0},&plan,&type_id) == XR_LIR_VALUE_LAYOUT_OK &&
             xrt_value_plan_view(plan,&shape) == XRT_MANAGED_OK &&
-            shape.kind == (json ? XRT_VALUE_MAP_STRING_JSON_SCALAR :
+            shape.kind == (records ? XRT_VALUE_MAP_STRING_RECORD : json ? XRT_VALUE_MAP_STRING_JSON_SCALAR :
                 strings ? XRT_VALUE_MAP_STRING_STRING : XRT_VALUE_MAP_STRING_I64);
         const XrtManagedFrameSpec *frame = &c->homes->frame;
         if (!typed || !home->type || type_id != home->type ||
@@ -433,21 +451,23 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
         c_values_ensure(c, source);
         if (json && literal.count) c_json_map_literal_inputs(c,v,literal);
         c_format(c, "    xrt_native_map_%sliteral_create(xrl_frame, %zu, ",
-            json ? "json_" : strings ? "string_" : "", home->temporary_first_owner);
-        if (json) c_format(c, "&xrl_value_image, UINT32_C(%" PRIu32 "), ", type_id);
+            records ? "record_" : json ? "json_" : strings ? "string_" : "", home->temporary_first_owner);
+        if (json || records) c_format(c, "&xrl_value_image, UINT32_C(%" PRIu32 "), ", type_id);
         c_format(c, "&xrl_map_literal_%" PRIu64 ", ", v->bits);
         if (!literal.count) c_text(c, "NULL");
         else if (json) c_format(c,"xrl_map_inputs%" PRIu32,v->result);
         else {
-            c_text(c, strings ? "(const XrtMapStringLiteralInput[]){" : "(const XrtMapLiteralInput[]){");
+            c_text(c, records ? "(const XrtMapRecordValueInput[]){" :
+                strings ? "(const XrtMapStringLiteralInput[]){" : "(const XrtMapLiteralInput[]){");
             uint32_t operand = 0;
             for (uint32_t n = 0; n < literal.count && c_request_poll(c); ++n) {
                 bool spread = literal.items[n].kind != 0;
                 c_format(c, "%s{.source={.%s=(const %s *)", n ? ", " : "", spread ? "spread" : "key",
                     spread ? "XrtMapBacking" : "XrtStringBacking");
-                c_value(c, v->operands[operand++]); c_text(c, "}, .value=");
-                if (spread) c_text(c, strings ? "NULL" : "INT64_C(0)");
+                c_value(c, v->operands[operand++]); c_text(c, records ? "}, .row=" : "}, .value=");
+                if (spread) c_text(c, strings || records ? "NULL" : "INT64_C(0)");
                 else {
+                    if (records) c_text(c, "&");
                     if (strings) c_text(c, "(XrtStringBacking *)");
                     c_value(c, v->operands[operand++]);
                 }

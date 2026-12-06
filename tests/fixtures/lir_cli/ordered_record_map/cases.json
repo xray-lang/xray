@@ -1,0 +1,27 @@
+{
+  "ordered": {
+    "exit": 0,
+    "stdout": "山雪\n9007199254740993\n新雪\n-1\nz\na\nm\n0\n別雪\n5\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_map_record_literal_create(": 4,
+      "xrt_native_map_record_index(": 3
+    }
+  },
+  "missing": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0431: uncaught panic\n"
+  },
+  "duplicate": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0434: duplicate key \"p雪\" in Map literal (entries at {source}:4:39 and {source}:4:66)\n"
+  },
+  "map-parameter": {
+    "lowering_error": ":2:4: ordered record Map function parameter is not supported by LIR lowering yet"
+  },
+  "wrong-nominal": {
+    "source_error": ":4:47: error: expression cannot satisfy its declared type"
+  }
+}

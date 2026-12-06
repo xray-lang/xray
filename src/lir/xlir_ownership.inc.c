@@ -41,7 +41,7 @@ static bool lir_plan_constructed_value(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *value = lir_plan_constructed_type(m, type);
     return value && (value->shape.kind == XR_LIR_TYPE_RECORD || value->shape.kind == XR_LIR_TYPE_TUPLE ||
         value->shape.kind == XR_LIR_TYPE_NULLABLE || value->shape.kind == XR_LIR_TYPE_CLASS ||
-        value->shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP);
+        value->shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP || value->shape.kind == XR_LIR_TYPE_RECORD_MAP);
 }
 static uint32_t lir_plan_unmodeled(const XrLirModule *m, const XrLirOwnershipPlan *plan, XrLirType type) {
     switch (type) {
@@ -565,6 +565,7 @@ static XrLirStatus lir_plan_receive(const XrLirOwnershipRequest *request,
         if (xr_lir_type_view(m, request->types[i].type, &view) != XR_LIR_OK ||
             (view.kind != XR_LIR_TYPE_RECORD && view.kind != XR_LIR_TYPE_TUPLE && view.kind != XR_LIR_TYPE_NULLABLE &&
                 view.kind != XR_LIR_TYPE_CLASS && view.kind != XR_LIR_TYPE_SUM && view.kind != XR_LIR_TYPE_JSON_SCALAR_MAP &&
+                view.kind != XR_LIR_TYPE_RECORD_MAP &&
                 !xr_lir_cell_value_type(m,request->types[i].type,NULL)) ||
             ((view.kind == XR_LIR_TYPE_CELL || view.kind == XR_LIR_TYPE_CLASS) && !request->types[i].has_owned) ||
             (i && request->types[i - 1].type >= request->types[i].type))

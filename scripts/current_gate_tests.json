@@ -140,6 +140,7 @@
     "test_lir_cli_array_native",
     "test_lir_cli_inline_class_array_push",
     "test_lir_cli_nested_array",
+    "test_lir_cli_ordered_record_map",
     "lir_value_layout",
     "lir_value_image",
     "lir_payloadless_enum_tuple",

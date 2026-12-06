@@ -943,7 +943,7 @@ XR_FUNC bool xr_lir_boxed_type(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
     if (!data || data->class_payload_only) return false;
     return data->shape.kind == XR_LIR_TYPE_RECORD || data->shape.kind == XR_LIR_TYPE_CLASS ||
-        data->shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP ||
+        data->shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP || data->shape.kind == XR_LIR_TYPE_RECORD_MAP ||
         ((data->shape.kind == XR_LIR_TYPE_NULLABLE || data->shape.kind == XR_LIR_TYPE_TUPLE ||
             data->shape.kind == XR_LIR_TYPE_SUM) && data->layout.managed);
 }

@@ -276,6 +276,7 @@ static bool rbc_value_capacities(const XrRbcValueCode *code, const XrtValueImage
             size_t stride = sizeof(XrtMapStringLiteralInput) > sizeof(XrtMapLiteralInput) ?
                 sizeof(XrtMapStringLiteralInput) : sizeof(XrtMapLiteralInput);
             if (sizeof(XrtMapJsonValueInput) > stride) stride = sizeof(XrtMapJsonValueInput);
+            if (sizeof(XrtMapRecordValueInput) > stride) stride = sizeof(XrtMapRecordValueInput);
             if (count > SIZE_MAX / stride) return false;
             size_t bytes = count * stride;
             if (bytes > *snapshots) *snapshots = bytes;

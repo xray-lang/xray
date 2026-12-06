@@ -76,6 +76,16 @@ static bool lir_json_map_intrinsic(const XrLirModule *m, const XrLirIntrinsic *e
 XR_FUNC bool xr_lir_map_intrinsic_valid(const XrLirModule *m, const XrLirIntrinsic *entry) {
     if (!m || !entry || !entry->scalar_sync || (entry->parameter_count && !entry->parameters)) return false;
     if (lir_json_map_intrinsic(m, entry)) return true;
+    XrLirType record = entry->parameter_count ? xr_lir_record_map_element(m, entry->parameters[0]) : 0;
+    if (record) {
+        switch (entry->operation) {
+        case XR_LIR_MAP_OP_LEN: return entry->parameter_count == 1 && entry->result == XR_LIR_I64;
+        case XR_LIR_MAP_OP_KEYS: return entry->parameter_count == 1 && entry->result == XR_LIR_ARRAY;
+        case XR_LIR_MAP_OP_INDEX: return entry->parameter_count == 2 && entry->parameters[1] == XR_LIR_STRING &&
+            entry->result == record;
+        default: return false;
+        }
+    }
     for (uint32_t n = 0; n < LIR_MAP_CATALOG_COUNT; ++n) {
         const LirMapSignature *shape = &lir_map_signatures[n];
         if (entry->operation != (uint32_t)shape->operation || entry->parameter_count != shape->count) continue;

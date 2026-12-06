@@ -62,6 +62,12 @@ typedef struct XrtMapJsonValueInput {
     XrtMapLiteralSource source;
     uint64_t value[2];
 } XrtMapJsonValueInput;
+/* Address of an exact typed record in the active receiving Root on direct
+ * backend calls. The bytes remain stable throughout the synchronous call. */
+typedef struct XrtMapRecordValueInput {
+    XrtMapLiteralSource source;
+    const void *row;
+} XrtMapRecordValueInput;
 typedef struct XrtNativeMapJsonUpdate {
     const XrtValueImage *image;
     uint32_t type;
@@ -117,6 +123,10 @@ XRAY_API void xrt_native_map_json_literal_create(XrtManagedFrame *, size_t slot,
     const XrtValueImage *, uint32_t type, const XrtMapLiteral *, const XrtMapJsonValueInput *, uint32_t source_id);
 XRAY_API bool xrt_native_map_json_lookup(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, const XrtStringBacking *, void *value, uint32_t source_id);
+XRAY_API void xrt_native_map_record_literal_create(XrtManagedFrame *, size_t slot,
+    const XrtValueImage *, uint32_t type, const XrtMapLiteral *, const XrtMapRecordValueInput *, uint32_t source_id);
+XRAY_API const void *xrt_native_map_record_index(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, const XrtStringBacking *, uint32_t source_id);
 XRAY_API void xrt_native_map_json_update_place(XrtPlace, XrtManagedFrame *, size_t workspace,
     const XrtNativeMapJsonUpdate *, bool *removed, uint32_t source_id);
 XRAY_API void xrt_native_map_json_values(XrtManagedFrame *, size_t slot,

@@ -12,9 +12,19 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
     enum { string_count = sizeof(lir_string_signatures) / sizeof(*lir_string_signatures), library_id_base = 512 };
     XrLirIntrinsic local[string_count + 4 + LIR_SLICE_CATALOG_COUNT] = {{0}};
     XrLirIntrinsic *entries = local;
+    XrLirType *record_parameters = NULL;
     if (flags & LIR_LIBRARY_MAP) {
-        entries = xr_malloc((sizeof(local) / sizeof(*local) + LIR_MAP_CATALOG_COUNT + LIR_MAP_JSON_CATALOG_COUNT) * sizeof(*entries));
+        size_t fixed = sizeof(local) / sizeof(*local) + LIR_MAP_CATALOG_COUNT + LIR_MAP_JSON_CATALOG_COUNT;
+        size_t records = 0;
+        for (uint32_t t = 0; t < m->type_count; ++t)
+            if (m->types[t].shape.kind == XR_LIR_TYPE_RECORD_MAP) ++records;
+        if (records > (UINT32_MAX - fixed - library_id_base) / 3 ||
+            records > (SIZE_MAX - fixed * sizeof(*entries)) / (3 * sizeof(*entries) + 2 * sizeof(*record_parameters)))
+            return lir_fail(m, XR_LIR_UNSUPPORTED);
+        size_t capacity = fixed + 3 * records;
+        entries = xr_malloc(capacity * sizeof(*entries) + 2 * records * sizeof(*record_parameters));
         if (!entries) return lir_fail(m, XR_LIR_OUT_OF_MEMORY);
+        record_parameters = (XrLirType *)(entries + capacity);
     }
     uint32_t count = 0;
     XrLirType slice_parameters[LIR_SLICE_CATALOG_COUNT][4] = {{0}};
@@ -119,6 +129,18 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
             entries[count++] = (XrLirIntrinsic){id, json_map_cell_parameters, 1, XR_LIR_UNIT, true, XR_LIR_MAP_OP_CLEAR};
             /* Only the uniquely marked JSON scalar shape can form this Map. */
             break;
+        }
+        uint32_t id = first + LIR_MAP_CATALOG_COUNT + LIR_MAP_JSON_CATALOG_COUNT;
+        for (uint32_t t = 0; t < m->type_count; ++t) {
+            XrLirType type = XR_LIR_TYPE_COUNT + t;
+            XrLirType record = xr_lir_record_map_element(m, type);
+            if (!record) continue;
+            record_parameters[0] = type;
+            record_parameters[1] = XR_LIR_STRING;
+            entries[count++] = (XrLirIntrinsic){id++, record_parameters, 1, XR_LIR_I64, true, XR_LIR_MAP_OP_LEN};
+            entries[count++] = (XrLirIntrinsic){id++, record_parameters, 2, record, true, XR_LIR_MAP_OP_INDEX};
+            entries[count++] = (XrLirIntrinsic){id++, record_parameters, 1, XR_LIR_ARRAY, true, XR_LIR_MAP_OP_KEYS};
+            record_parameters += 2;
         }
     }
     XrLirRegistry registry = {entries, count};

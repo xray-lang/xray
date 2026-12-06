@@ -154,17 +154,25 @@ XR_FUNCDEF XrtManagedStatus xrt_map_record_create(XrtManagedFrame *frame, size_t
     return status;
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_map_record_get(const XrtMapBacking *map, const XrtValuePlan *plan,
-    const XrtStringBacking *key, void *output, bool *found) {
+XR_FUNCDEF XrtManagedStatus xrt_map_record_at(const XrtMapBacking *map, const XrtValuePlan *plan,
+    const XrtStringBacking *key, const void **empty) {
     if (!plan || xrt_map_record_value_plan((const XrtManagedHeader *)map) != plan || !map_shape(map) ||
-        !xrt_backing_string_matches((const XrtManagedHeader *)key) || !found) return XRT_MANAGED_ARGUMENT;
+        !xrt_backing_string_matches((const XrtManagedHeader *)key) || !empty || *empty) return XRT_MANAGED_ARGUMENT;
     const XrtMapBackingRow *match = NULL;
     XrtManagedStatus status = map_find(map, key, NULL, &match);
     if (status == XRT_MANAGED_OK && match) {
         if (!map_record_box_matches(match->value_owner, plan)) return XRT_MANAGED_ARGUMENT;
-        if (output) status = xrt_value_copy_empty(plan, match->value_owner + 1, output);
+        *empty = match->value_owner + 1;
     }
-    if (status == XRT_MANAGED_OK) *found = match != NULL;
+    return status;
+}
+XR_FUNCDEF XrtManagedStatus xrt_map_record_get(const XrtMapBacking *map, const XrtValuePlan *plan,
+    const XrtStringBacking *key, void *output, bool *found) {
+    if (!found) return XRT_MANAGED_ARGUMENT;
+    const void *row = NULL;
+    XrtManagedStatus status = xrt_map_record_at(map, plan, key, &row);
+    if (status == XRT_MANAGED_OK && row && output) status = xrt_value_copy_empty(plan, row, output);
+    if (status == XRT_MANAGED_OK) *found = row != NULL;
     return status;
 }
 

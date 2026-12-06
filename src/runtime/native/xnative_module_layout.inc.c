@@ -196,6 +196,10 @@ XR_FUNCDEF XrtManagedStatus xrt_module_layout_json_map(const XrtModuleLayout *la
     uint32_t type, XrtBoundJsonMap *empty) {
     return xrt_value_image_json_map(layout ? layout->plans : NULL, type, empty);
 }
+XR_FUNCDEF XrtManagedStatus xrt_module_layout_record_map(const XrtModuleLayout *layout,
+    uint32_t type, XrtBoundRecordMap *empty) {
+    return xrt_value_image_record_map(layout ? layout->plans : NULL, type, empty);
+}
 XR_FUNCDEF XrtManagedStatus xrt_module_layout_inline_array(const XrtModuleLayout *layout,
     uint32_t type, XrtBoundInlineArray *empty) {
     return xrt_value_image_inline_array(layout ? layout->plans : NULL, type, empty);

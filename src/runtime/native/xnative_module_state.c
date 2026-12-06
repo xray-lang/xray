@@ -104,6 +104,10 @@ XR_FUNCDEF XrtManagedStatus xrt_module_state_json_map(const XrtModuleState *stat
     uint32_t type, XrtBoundJsonMap *empty) {
     return xrt_module_layout_json_map(state ? state->layout : NULL, type, empty);
 }
+XR_FUNCDEF XrtManagedStatus xrt_module_state_record_map(const XrtModuleState *state,
+    uint32_t type, XrtBoundRecordMap *empty) {
+    return xrt_module_layout_record_map(state ? state->layout : NULL, type, empty);
+}
 XR_FUNCDEF XrtManagedStatus xrt_module_state_inline_array(const XrtModuleState *state,
     uint32_t type, XrtBoundInlineArray *empty) {
     return xrt_module_layout_inline_array(state ? state->layout : NULL, type, empty);

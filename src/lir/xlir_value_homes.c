@@ -73,6 +73,7 @@ static bool lir_home_key(const XrLirModule *module, XrLirFunction function,
             shape.kind == XR_LIR_TYPE_FIXED_ARRAY || shape.kind == XR_LIR_TYPE_TUPLE ||
             shape.kind == XR_LIR_TYPE_CALLABLE || shape.kind == XR_LIR_TYPE_SLICE || shape.kind == XR_LIR_TYPE_CLASS ||
             shape.kind == XR_LIR_TYPE_SUM || shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP ||
+            shape.kind == XR_LIR_TYPE_RECORD_MAP ||
             xr_lir_cell_value_type(module,type,NULL);
     }
     if (!plain && !xr_lir_channel_endpoint(type) && !xr_lir_failure_snapshot(type) && !xr_lir_atomic_handle(type) &&

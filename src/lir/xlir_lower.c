@@ -328,6 +328,12 @@ static bool lower_json_map_type(const Lower *c, XrXirType type) {
         xr_xir_map_key(c->source->types, type) == XR_XIR_STRING &&
         xr_xir_map_element(c->source->types, type) == XR_XIR_JSON_VALUE;
 }
+static XrXirType lower_record_map_row(const Lower *c, XrXirType type) {
+    const XrXirTypes *types = c->source->types;
+    if (!xr_xir_type_is_map(types, type) || xr_xir_map_key(types, type) != XR_XIR_STRING) return XR_XIR_UNIT;
+    XrXirType row = xr_xir_map_element(types, type);
+    return xr_xir_type_is_struct(types, row) ? row : XR_XIR_UNIT;
+}
 static bool lower_set_type(const Lower *c,XrXirType type) {
     const XrXirTypeNode *node=xr_xir_type_node(c->source->types,type);
     return node && node->kind==XR_XIR_TYPE_SET && node->element==XR_XIR_I64 && node->result==XR_XIR_UNIT;
@@ -766,6 +772,15 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     if (lower_json_map_type(c, type)) return lower_receive_json_map(c);
     XrXirType nested = xr_xir_nested_i64_array_element(c->source->types, type);
     if (nested) return lower_receive_nested_array(c, nested);
+    XrXirType map_row = lower_record_map_row(c, type);
+    if (map_row != XR_XIR_UNIT) {
+        c->maps = true;
+        if (lower_constructed_type(c, type)) return true;
+        if (!lower_receive_type(c, map_row) || !c->constructed_types)
+            return lower_unsupported(c, "ordered Map requires its exact named record layout");
+        return lower_build(c, xr_lir_record_map_type(c->module, lower_type(c, map_row),
+            &c->constructed_types[type - XR_XIR_CONSTRUCTED_TYPE_BASE]));
+    }
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
     if (node && node->kind == XR_XIR_TYPE_UNION) return lower_receive_error_union(c, type, node);
     if (node && node->kind == XR_XIR_TYPE_DATA_UNION) {
@@ -2644,6 +2659,8 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         if (!xr_lir_error_sum_identity(c->module,lower_type(c,error),&identity))
             return lower_unsupported(c,"typed function error boundary");
     }
+    if (lower_record_map_row(c, f->result) != XR_XIR_UNIT)
+        return lower_unsupported(c, "ordered record Map function result");
     if (!lower_type(c, f->result) || lower_type(c, f->result) == XR_LIR_I64_CELL ||
         lower_type(c, f->result) == XR_LIR_ARRAY_CELL ||
         lower_type(c, f->result) == XR_LIR_MAP_STRING_I64_CELL)
@@ -2653,6 +2670,8 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     c->arrays |= lower_array_element(c, f->result) != XR_LIR_TYPE_INVALID;
     c->maps |= xr_lir_map_value_type(c->module, lower_type(c, f->result)) != XR_LIR_TYPE_INVALID;
     for (uint32_t p = 0; p < f->parameter_count; ++p) {
+        if (lower_record_map_row(c, f->parameters[p]) != XR_XIR_UNIT)
+            return lower_unsupported(c, "ordered record Map function parameter");
         if (!lower_receive_type(c, f->parameters[p])) return false;
         bool slice_parameter = xr_lir_internal_slice_type(c->module, lower_type(c, f->parameters[p]));
         c->views |= slice_parameter;

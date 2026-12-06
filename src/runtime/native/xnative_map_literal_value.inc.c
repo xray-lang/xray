@@ -281,3 +281,77 @@ XRAY_API void xrt_native_map_json_update_place(XrtPlace place, XrtManagedFrame *
     XrtManagedStatus status = xrt_map_json_update_place(place,frame,workspace,&update,removed);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
+
+typedef struct NativeRecordMap {
+    const XrtValueImage *image;
+    uint32_t type;
+} NativeRecordMap;
+
+static XrtManagedStatus native_record_map_binding(const NativeRecordMap *address, bool cold, XrtBoundRecordMap *binding) {
+    XrtValueRoot *owner = xrt_value_root_active();
+    struct XrtNativeValues *values = owner ? owner->managed : NULL;
+    if (!values || !address->image) return XRT_MANAGED_ARGUMENT;
+    if (values->state && values->state_image == address->image)
+        return xrt_module_state_record_map(values->state, address->type, binding);
+    const XrtValueImagePlans *plans = NULL;
+    XrtManagedLease code = {0};
+    if (cold) {
+        XrtManagedStatus status = native_image_plans(values, address->image, code, &plans);
+        if (status != XRT_MANAGED_OK) return status;
+    } else {
+        NativeEnvironmentImage *ready = find_environment_image(
+            atomic_load_explicit(&values->images, memory_order_acquire), address->image, code);
+        if (!ready) return XRT_MANAGED_ARGUMENT;
+        plans = ready->plans;
+    }
+    return xrt_value_image_record_map(plans, address->type, binding);
+}
+static XrtManagedStatus native_record_map_resolve(void *context, XrtBoundRecordMap *binding) {
+    return native_record_map_binding(context, true, binding);
+}
+
+XR_FUNCDEF void xrt_map_record_literal_values_publish(XrtManagedFrame *frame, size_t slot,
+    const XrtMapLiteral *literal, const XrtMapRecordValueInput *inputs, XrtMapRecordResolve resolve,
+    void *context, uint32_t source) {
+    XrtValueRoot *owner = xrt_value_root_current(source);
+    XrtManagedRoot *root = xrt_native_values_existing_root(owner);
+    if (!root || xrt_managed_frame_root(frame) != root || !resolve)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtManagedSlotLocation guard = {0};
+    XrtManagedStatus status = xrt_managed_slot_location(frame, slot, &guard);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(guard);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    /* The adopted input homes belong to the guarded active Root. */
+    XrtBoundRecordMap binding = {0};
+    status = resolve(context, &binding);
+    const XrtBackingTypes *types = NULL;
+    if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(owner, &types);
+    xrt_managed_domain_leave(guard);
+    XrtMapLiteralDuplicate duplicate = {0};
+    if (status == XRT_MANAGED_OK)
+        status = xrt_map_record_literal_values_create(frame, slot, &binding, literal, inputs, &duplicate);
+    XrtManagedHeader *message = NULL;
+    if (status == XRT_MANAGED_DUPLICATE_KEY)
+        status = map_literal_message_create(frame, types, literal, inputs[duplicate.second].source.key, duplicate, &message);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    if (message) xrt_message_panic_take(&message, 434, source);
+}
+
+XRAY_API void xrt_native_map_record_literal_create(XrtManagedFrame *frame, size_t slot,
+    const XrtValueImage *image, uint32_t type, const XrtMapLiteral *literal,
+    const XrtMapRecordValueInput *inputs, uint32_t source) {
+    NativeRecordMap address = {image, type};
+    xrt_map_record_literal_values_publish(frame, slot, literal, inputs, native_record_map_resolve, &address, source);
+}
+
+XRAY_API const void *xrt_native_map_record_index(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *map, const XrtStringBacking *key, uint32_t source) {
+    NativeRecordMap address = {image, type};
+    XrtBoundRecordMap binding = {0};
+    XrtManagedStatus status = native_record_map_binding(&address, false, &binding);
+    const void *row = NULL;
+    if (status == XRT_MANAGED_OK) status = xrt_map_record_at((const XrtMapBacking *)map, binding.element, key, &row);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    if (!row) xrt_typed_panic(431, source);
+    return row;
+}

@@ -109,18 +109,20 @@ typedef struct XrtMapRecordInput {
  * before any allocation callback, including on partial construction. */
 XR_FUNC XrtManagedStatus xrt_map_record_create(XrtManagedFrame *, size_t, XrtManagedOps *,
     const XrtMapRecordInput *, size_t);
-typedef struct XrtMapRecordValueInput {
-    XrtMapLiteralSource source;
-    const void *row;
-} XrtMapRecordValueInput;
 /* Row addresses name fully initialized typed values. The caller's scratch
  * array and row bytes stay stable through callbacks; this call holds the
  * selected owners independently through construction and cleanup. */
 XR_FUNC XrtManagedStatus xrt_map_record_literal_values_create(XrtManagedFrame *, size_t,
     const XrtBoundRecordMap *, const XrtMapLiteral *, const XrtMapRecordValueInput *, XrtMapLiteralDuplicate *);
+typedef XrtManagedStatus (*XrtMapRecordResolve)(void *, XrtBoundRecordMap *);
+XR_FUNC void xrt_map_record_literal_values_publish(XrtManagedFrame *, size_t,
+    const XrtMapLiteral *, const XrtMapRecordValueInput *, XrtMapRecordResolve, void *, uint32_t);
 /* A miss preserves the empty output. On a hit the caller owns the copied row. */
 XR_FUNC XrtManagedStatus xrt_map_record_get(const XrtMapBacking *, const XrtValuePlan *,
     const XrtStringBacking *, void *output, bool *);
+/* The caller holds the Map borrow until finished with this borrowed row. */
+XR_FUNC XrtManagedStatus xrt_map_record_at(const XrtMapBacking *, const XrtValuePlan *,
+    const XrtStringBacking *, const void **empty);
 /* The caller supplies a writable binding, a distinct workspace, and the
  * already bound descriptor for this record type. */
 XR_FUNC XrtManagedStatus xrt_map_record_set_place(XrtPlace, XrtManagedFrame *, size_t workspace,

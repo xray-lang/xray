@@ -1,0 +1,7 @@
+struct Entry { text: string }
+struct Peer { text: string }
+fn read() {
+    const entries: Map<string, Entry> = {"x": Peer{text: "foreign"}}
+    print(len(entries))
+}
+read()

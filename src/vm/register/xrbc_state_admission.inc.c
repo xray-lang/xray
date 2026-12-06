@@ -46,7 +46,7 @@ static bool rbc_state_image_shape(const XrtValueImage *image) {
         !rbc_state_vector(image->names,image->name_bytes,1)) return false;
     for (uint32_t i = 0; i < image->type_count; ++i) {
         const XrtValueImageType *type = &image->types[i];
-        if ((uint32_t)type->kind > XRT_VALUE_ARRAY_BOOL || !rbc_state_alignment(type->alignment) ||
+        if ((uint32_t)type->kind > XRT_VALUE_MAP_STRING_RECORD || !rbc_state_alignment(type->alignment) ||
             type->size % type->alignment ||
             !rbc_state_span(type->first_owned,type->owned_count,image->owned_count) ||
             !rbc_state_span(type->first_field,type->field_count,image->slot_count) ||
@@ -60,6 +60,8 @@ static bool rbc_state_image_shape(const XrtValueImage *image) {
             (!type->element || !xrt_value_image_inline_array_element(image, type->element - 1))) return false;
         if (type->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR &&
             !xrt_value_image_json_scalar_map_shape(image,i)) return false;
+        if (type->kind == XRT_VALUE_MAP_STRING_RECORD &&
+            !xrt_value_image_record_map_shape(image, i)) return false;
         if ((type->kind == XRT_VALUE_MAP_STRING_STRING || type->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || xrt_value_kind_is_atomic(type->kind) || xrt_value_kind_is_channel_endpoint(type->kind) ||
              type->kind == XRT_VALUE_ITERATOR_I64 || xrt_value_kind_is_task_array(type->kind)) &&
             (type->size != sizeof(XrtManagedHeader *) || type->alignment != _Alignof(XrtManagedHeader *) ||

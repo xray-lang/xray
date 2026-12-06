@@ -52,7 +52,9 @@ static inline XrLirType xr_lir_record_map_element(const XrLirModule *module, XrL
 }
 static inline XrLirType xr_lir_map_value_type(const XrLirModule *module, XrLirType type) {
     XrLirType builtin = xr_lir_map_element(type);
-    return builtin ? builtin : xr_lir_json_map_element(module, type);
+    if (builtin) return builtin;
+    XrLirType json = xr_lir_json_map_element(module, type);
+    return json ? json : xr_lir_record_map_element(module, type);
 }
 static inline bool xr_lir_map_reads_key(uint32_t operation) {
     return operation == XR_LIR_MAP_OP_GET || operation == XR_LIR_MAP_OP_INDEX || operation == XR_LIR_MAP_OP_CONTAINS;
