@@ -5420,13 +5420,7 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
         if (lower_invoke_borrows_formal(c, f->source, argument, parameter)) {
             good = lower_build(c, xr_lir_function_parameter(c->module, f->function, argument, output));
         } else if (!indirect && lower_type(c, parameter) == XR_LIR_STRING_CELL) {
-            good = lower_value(f, argument, output);
-            if (good) {
-                const XrLirFunctionData *caller = &c->module->functions[f->function.id - 1];
-                if (xr_lir_late_string_cell(caller, &caller->values[output->id - 1]))
-                    good = lower_unsupported(c, "late String Cell borrow in a recoverable call");
-                else good = lower_string_borrow(f, b, output);
-            }
+            good = lower_value(f, argument, output) && lower_string_borrow(f, b, output);
         } else if (lower_invoke_owner_parameter(c, parameter)) {
             good = lower_value(f, argument, output);
         } else {

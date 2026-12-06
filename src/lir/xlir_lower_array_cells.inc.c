@@ -32,6 +32,31 @@ static void lower_array_cells_scan_body(LowerArrayCells *cells, uint32_t b, cons
     }
 }
 
+/* INVOKE emits its String borrow after the physical body scan. Its exact
+ * local Cell must stay alive through the call into either unique landing.
+ * The receiver can then retire it without forwarding the borrowed handle. */
+static bool lower_string_cell_invoke_uses(LowerFunction *f, const XrLirFunctionData *function,
+    uint32_t block, const XrXirInstruction *call) {
+    Lower *c = f->owner;
+    if (call->op != XR_XIR_INVOKE) return true;
+    const XrXirFunction *callee = &c->source->functions[call->immediate];
+    if (lower_empty_error(callee->error_type)) return true;
+    LowerArrayCells *cells = &f->array_cells;
+    for (uint32_t a = 0; a < call->args[1]; ++a) {
+        if (lower_type(c, callee->parameters[a]) != XR_LIR_STRING_CELL) continue;
+        uint32_t argument = f->source->operands[call->args[0] + a];
+        XrLirValue cell = f->values[argument];
+        if (!cell.id || !xr_lir_late_string_cell(function, &function->values[cell.id - 1])) continue;
+        uint32_t owner = cells->indices[cell.id - 1];
+        if (!owner) return lower_unsupported(c, "recoverable String borrow without a physical Cell lifetime");
+        size_t at = (size_t)block * cells->count + owner - 1;
+        if (!cells->define[at]) cells->use[at] = 1;
+        for (uint32_t e = 0; e < 2; ++e)
+            cells->use[(size_t)call->targets[e] * cells->count + owner - 1] = 1;
+    }
+    return true;
+}
+
 static bool lower_array_cells_inventory(LowerFunction *f) {
     Lower *c = f->owner;
     const XrLirFunctionData *function = &c->module->functions[f->function.id - 1];
@@ -74,6 +99,8 @@ static bool lower_array_cells_inventory(LowerFunction *f) {
             if (term->op == XR_LIR_CHECKED_EMPTY_ARRAY)
                 lower_array_cells_scan_body(cells, b, &function->blocks[term->edges[0].target - 1]);
         }
+        const XrXirInstruction *call = lower_term(c, f->source, b);
+        if (!call || !lower_string_cell_invoke_uses(f, function, b, call)) return false;
     }
     if (!lower_view_cell_uses(f)) return false;
     bool changed = true;

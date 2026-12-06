@@ -1708,10 +1708,26 @@ static bool lir_landing_forwards(const XrLirBlockData *failed, const XrLirInstru
     }
     return widen && widen->operands[0] == received;
 }
-static bool lir_invoke_landing_view_cleanup(const XrLirBlockData *failed) {
+static bool lir_invoke_releases_string_cell(const XrLirModule *m, const XrLirFunctionData *f,
+    const XrLirInstructionView *invoke, const XrLirInstructionView *release) {
+    if (invoke->op != XR_LIR_INVOKE || release->op != XR_LIR_STRING_CELL_DROP ||
+        release->operand_count != 1 || !release->operands) return false;
+    uint32_t cell = release->operands[0];
+    if (!cell || cell > f->value_count || !xr_lir_late_string_cell(f, &f->values[cell - 1])) return false;
+    for (uint32_t a = 0; a < invoke->operand_count; ++a) {
+        const XrLirInstructionView *borrow = xr_lir_internal_value_definition(f, invoke->operands[a]);
+        if (xr_lir_string_role(m, borrow) == XR_LIR_STRING_OP_BORROW_CELL && borrow->operands[0] == cell)
+            return true;
+    }
+    return false;
+}
+
+static bool lir_invoke_landing_cleanup(const XrLirModule *m, const XrLirFunctionData *f,
+    const XrLirInstructionView *invoke, const XrLirBlockData *failed) {
     for (uint32_t i = 0; i + 1 < failed->instruction_count; ++i) {
-        XrLirOp op = failed->instructions[i].view.op;
-        if (op != XR_LIR_SLICE_CLEANUP && op != XR_LIR_SLICE_FORMAL_CLEANUP) return false;
+        const XrLirInstructionView *v = &failed->instructions[i].view;
+        if (v->op != XR_LIR_SLICE_CLEANUP && v->op != XR_LIR_SLICE_FORMAL_CLEANUP &&
+            !lir_invoke_releases_string_cell(m, f, invoke, v)) return false;
     }
     return true;
 }
@@ -1834,11 +1850,11 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
                     return false;
             } else if (exit->op==XR_LIR_BR) {
                 /* A catch receives this exact edge result as its first parameter.
-                 * The landing may first retire temporary Slice loans, or run a
-                 * proved cleanup suffix that shares the call's frontier. */
+                 * The landing may retire temporary loans and their late Cell,
+                 * or run a proved cleanup suffix under the same frontier. */
                 if (lir_catch_receives_error(failed, exit)) {
                     if (failed->instruction_count == 1) continue;
-                    if (lir_invoke_landing_view_cleanup(failed)) continue;
+                    if (lir_invoke_landing_cleanup(m, f, term, failed)) continue;
                     const XrLirCleanupBlock *source = f->blocks[b].cleanup;
                     if (f->has_cleanups && source && source->frontier && failed->cleanup &&
                         failed->cleanup->frontier == source->frontier) continue;

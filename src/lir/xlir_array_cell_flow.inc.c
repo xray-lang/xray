@@ -56,7 +56,7 @@ static bool lir_cfg_string_use(const XrLirModule *m, const XrLirInstructionView 
     uint32_t argument, XrLirType type) {
     XrLirStringOperation role = xr_lir_string_role(m, v);
     if (type == XR_LIR_STRING_REF)
-        return v->op == XR_LIR_CALL || role == XR_LIR_STRING_OP_READ_REF ||
+        return v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE || role == XR_LIR_STRING_OP_READ_REF ||
             role == XR_LIR_STRING_OP_WRITE_REF || role == XR_LIR_STRING_OP_APPEND_REF;
     if (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CALL ||
         v->op == XR_LIR_STRING_CELL_DROP || role == XR_LIR_STRING_OP_APPEND_CELL || role == XR_LIR_STRING_OP_BORROW_CELL)

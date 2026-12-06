@@ -1,0 +1,14 @@
+enum Failure { Rejected }
+
+fn finish(value: ref string) throws(Failure) {
+    value += "!"
+    print(value)
+    throw Failure.Rejected
+}
+
+fn work(early: bool) {
+    if (early) { return }
+    var field = "last"
+    try! finish(ref field)
+}
+work(false)

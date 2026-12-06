@@ -4,6 +4,16 @@
     "stdout": "before cell\nearly\nstart\nstart!\nlate\nstart\nstart!\n",
     "stderr": ""
   },
+  "late_string_cell_invoke": {
+    "exit": 0,
+    "stdout": "caught\nold\nold!\nold!!\npropagated\ncaught last use\ncompleted\n",
+    "stderr": ""
+  },
+  "late_string_cell_invoke_panic": {
+    "exit": 1,
+    "stdout": "last!\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Rejected\n"
+  },
   "late_string_cell_loop": {
     "exit": 0,
     "stdout": "again!\nagain!\n",
