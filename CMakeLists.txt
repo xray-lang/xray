@@ -276,6 +276,7 @@ configure_file(
     "${CMAKE_SOURCE_DIR}/include/xray_version.h.in"
     "${CMAKE_SOURCE_DIR}/include/xray_version.h"
     @ONLY
+    NEWLINE_STYLE LF
 )
 
 # ============================================================================
