@@ -833,6 +833,7 @@ def run_json_warm_write_controls(args, work):
     run_public_json_document(args, work / "public-json-path-edit", "public_path_edit")
     run_public_json_document(args, work / "public-json-array-path-edit", "public_array_path_edit")
     run_public_json_document(args, work / "public-json-class-path-edit", "public_class_path_edit")
+    run_public_json_document(args, work / "public-json-class-object-path-edit", "public_class_object_path_edit")
     run_public_json_document(args, work / "public-json-struct-path-edit", "public_struct_path_edit")
 
 

@@ -163,7 +163,7 @@ XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLir
     bool optional_i64 = xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
     return !array_element && (type == XR_LIR_I64 || type == XR_LIR_I1 || type == XR_LIR_F64 ||
-        type == XR_LIR_RUNE || xr_lir_json_scalar_type(m, type) ||
+        type == XR_LIR_RUNE || xr_lir_json_scalar_type(m, type) || xr_lir_json_map_element(m, type) ||
         type == XR_LIR_STRING || optional_i64 || xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(m, type) || xr_lir_timeout_union(m,type,NULL) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)));
 }
@@ -349,7 +349,8 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
     if ((count != 0) != (fields != NULL)) return false;
     for (uint32_t f = 0; f < count; ++f) {
         XrLirRecordField field = fields[f];
-        bool class_field = allow_class_fields && xr_lir_internal_class_only_field(m, field.type);
+        bool class_field = allow_class_fields && (xr_lir_internal_class_only_field(m, field.type) ||
+            xr_lir_json_map_element(m, field.type));
         if (!lir_record_text_valid(field.name,field.name_length) ||
             (field.flags & ~(XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED|XR_LIR_RECORD_MUTABLE)) ||
             ((field.flags & (XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED)) == (XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED)) ||

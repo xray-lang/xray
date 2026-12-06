@@ -113,7 +113,7 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
                 owned_class)) ||
             (class_type && ((field == XR_LIR_ARRAY && xr_lir_class_array_element_supported(element)) ||
                 xr_lir_class_payload(c->module, field, NULL) ||
-                xr_lir_internal_class_only_field(c->module, field))) ||
+                xr_lir_internal_class_only_field(c->module, field) || xr_lir_json_map_element(c->module, field))) ||
             xr_lir_inline_aggregate_type(c->module, field))) good = lower_unsupported(c, "record field has no canonical physical carrier");
         fields[n] = (XrLirRecordField){member.name.bytes, member.name.length, field, member.flags, element};
     }
@@ -219,7 +219,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 if (array_element) dependency = array_element;
             }
             ++frame->next;
-            if (((record && !class_type) || node->kind == XR_XIR_TYPE_NULLABLE) &&
+            if ((record || tuple || node->kind == XR_XIR_TYPE_NULLABLE) &&
                 lower_json_map_type(c, dependency)) {
                 good = lower_receive_type(c, dependency);
                 continue;

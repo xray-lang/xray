@@ -403,6 +403,8 @@ def main() -> None:
             (json_fixtures / "bad_mode_ref.xr", b"JSON.value requires one READ value and at most one type argument"),
             (json_fixtures / "public_inspection_ref_reject.xr", b"direct call arguments must use the declared READ contract"),
             (json_fixtures / "class_field_immutable.xr", b"field access is not permitted"),
+            (json_fixtures / "class_object_path_readonly.xr", b"field access is not permitted"),
+            (json_fixtures / "class_object_path_private.xr", b"field access is not permitted"),
             (json_fixtures / "map_state_immutable.xr", b"value mutation requires a mutable named root"),
             (json_fixtures / "map_record_type_reject.xr", b"expression cannot satisfy its declared type"),
             (json_fixtures / "invoke_record_type_reject.xr", b"expression cannot satisfy its declared type"),

@@ -507,6 +507,7 @@ static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *s
     const XrLirRecordField *fields = NULL; uint32_t count = 0;
     XR_CHECK(xr_lir_aggregate_fields(module, type, &fields, &count) == XR_LIR_OK, "finished record fields stay borrowed during projection");
     if (!count) return;
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(module, type);
     XrtValueSlotSpec *slots = scratch;
     owned = (size_t *)(slots + count);
     spec->fields = slots; spec->owned_offsets = spec->owned_count ? owned : NULL;
@@ -518,6 +519,7 @@ static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *s
             "record offsets were checked before scratch allocation");
         bool writable = xr_lir_class_scalar_field_supported(module, fields[f].type) ||
             xr_lir_class_string_field_supported(module, fields[f].type) ||
+            (row->class_payload_only && xr_lir_json_map_element(module, fields[f].type)) ||
             (fields[f].type == XR_LIR_ARRAY && xr_lir_class_array_element_supported(fields[f].array_element));
         uint32_t flags = writable && (fields[f].flags & XR_LIR_RECORD_MUTABLE) ? XRT_VALUE_FIELD_MUTABLE : 0;
         slots[f] = (XrtValueSlotSpec){plan, offset, fields[f].name, fields[f].name_length, flags};
