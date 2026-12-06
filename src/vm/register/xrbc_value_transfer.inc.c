@@ -369,7 +369,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             return rbc_value_flow_read(state, code, access.source, &incoming);
         return rbc_value_flow_bits(state,code,access.source);
     }
-    case XR_RBC_VALUE_STRING_I64: case XR_RBC_VALUE_STRING_F64:
+    case XR_RBC_VALUE_STRING_I64: case XR_RBC_VALUE_STRING_F64: case XR_RBC_VALUE_STRING_RUNE:
         return rbc_value_flow_bits(state,code,access.source);
     case XR_RBC_VALUE_STRING_EQUAL: case XR_RBC_VALUE_STRING_NOT_EQUAL:
         return rbc_value_flow_bits(state,code,access.source) &&
@@ -507,8 +507,9 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             return false;
         return access.operation==XR_RBC_VALUE_STATE_INITIALIZE || rbc_value_flow_write(state,code,access.result,
             (RbcValueEdgeState){.value={xr_rbc_state_shape(state->module,access.index),RBC_STATE_REFERENCE}});
-    case XR_RBC_VALUE_CALL: case XR_RBC_VALUE_INVOKE: {
-        const XrRbcValueCode *callee=xr_rbc_module_value_code(state->module,access.index);
+    case XR_RBC_VALUE_CALL: case XR_RBC_VALUE_INVOKE: case XR_RBC_VALUE_INVOKE_INDIRECT: {
+        bool indirect=access.operation==XR_RBC_VALUE_INVOKE_INDIRECT;
+        const XrRbcValueCode *callee=indirect ? NULL : xr_rbc_module_value_code(state->module,access.index);
         for (uint32_t p=0;p<access.count;++p) {
             uint32_t actual=code->arguments[access.first+p];
             if (!rbc_value_flow_read(state,code,actual,&incoming)) return false;
@@ -516,7 +517,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
                 !rbc_value_i64_ref(state->module,code,actual) && incoming.value.state!=RBC_CELL_BORROWED &&
                 !rbc_value_flow_reference(state,code,actual,XRT_VALUE_I64,true)) return false;
         }
-        if (access.operation==XR_RBC_VALUE_INVOKE) {
+        if (access.operation==XR_RBC_VALUE_INVOKE || indirect) {
             if (access.window>=state->function->register_count ||
                 !rbc_bits_destination(state,access.window)) return false;
             state->state[access.window]=RBC_BITS;

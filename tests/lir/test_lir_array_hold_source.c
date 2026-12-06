@@ -118,6 +118,29 @@ static void call_alias_in_loop(void) {
     free(total); free(work); free(printed.bytes);
 }
 
+/* The failed invoke may drop the iterator before reaching the error handler.
+ * Its dedicated landing needs an ordinary owner. An unrelated local Array
+ * still uses the held representation. */
+static void invoke_landing_iterator_unheld(void) {
+    Text printed = held_program(
+        "enum Stopped { Halt }\n"
+        "fn visit(i: i64) throws(Stopped) { if (i == 9) { throw Stopped.Halt } }\n"
+        "fn work() -> i64 {\n"
+        "    var total = 0\n"
+        "    { const side: Array<i64> = [8, 9]; total = side[0] }\n"
+        "    for (i in [1, 2, 3]) {\n"
+        "        try! visit(i)\n"
+        "        total += i\n"
+        "    }\n"
+        "    return total\n"
+        "}\nprint(work())\n");
+    char *work = function_text(&printed, "func @f2_work");
+    CHECK(strstr(work, "invoke ") && strstr(work, "array_drop "));
+    CHECK(occurrences(work, "array_hold ") == 1 && occurrences(work, "array_unhold ") == 1);
+    CHECK(occurrences(work, "array_held_get ") == 1 && !strstr(work, "array_held_len "));
+    free(work); free(printed.bytes);
+}
+
 /* Lowering can release a round trip's copied owner after the read-back when
  * the element written reads at another index. The owner has no other use, so
  * the round trip is still one held set. */
@@ -353,6 +376,7 @@ int main(void) {
     inlined_managed_calls();
     whole_function_chain();
     call_alias_in_loop();
+    invoke_landing_iterator_unheld();
     string_elements_unheld();
     late_release_round_trip();
     puts("lowered local Arrays: String and Map formals consumed, whole-function chains held, call aliases unheld and held again, String elements "

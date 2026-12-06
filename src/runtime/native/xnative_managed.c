@@ -23,6 +23,8 @@ struct XrtRuntimeTypePlan {
     _Atomic(int32_t) references;
     XrtBillingOwner *billing;
     XrtRuntimeTypeSpec spec;
+    XrtManagedPayloadOwners payload_owners;
+    XrtManagedChildActive child_active;
     size_t owned_tail_length_offset;
     bool synchronized;
     /* Objects of a value plan change only through a unique owner, so one that
@@ -431,7 +433,8 @@ static bool prefix_count_offset_valid(const XrtRuntimeTypeSpec *spec, size_t off
     return true;
 }
 static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtRuntimeTypeSpec *spec,
-    size_t owned_tail_length_offset, bool synchronized, bool value, XrtRuntimeTypePlan **output) {
+    size_t owned_tail_length_offset, bool synchronized, bool value,
+    XrtManagedPayloadOwners payload_owners, XrtManagedChildActive child_active, XrtRuntimeTypePlan **output) {
     if (!owner || !output || *output || !type_spec_valid(spec)) return XRT_MANAGED_ARGUMENT;
     if (!prefix_count_offset_valid(spec, owned_tail_length_offset)) return XRT_MANAGED_ARGUMENT;
     if (!xrt_billing_owner_retain(owner)) return XRT_MANAGED_REFCOUNT;
@@ -443,6 +446,8 @@ static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtR
     XrtRuntimeTypePlan *plan = memory;
     atomic_init(&plan->references, -1);
     plan->billing = owner; plan->spec = *spec;
+    plan->payload_owners = payload_owners;
+    plan->child_active = child_active;
     plan->owned_tail_length_offset = owned_tail_length_offset;
     plan->synchronized = synchronized;
     plan->value = value;
@@ -457,23 +462,34 @@ static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtR
 }
 XRAY_API XrtManagedStatus xrt_runtime_type_plan_new(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, XrtRuntimeTypePlan **output) {
-    return runtime_type_plan_new(owner, spec, SIZE_MAX, false, false, output);
+    return runtime_type_plan_new(owner, spec, SIZE_MAX, false, false, NULL, NULL, output);
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_owned_prefix(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, size_t length_offset, XrtRuntimeTypePlan **output) {
     if (length_offset == SIZE_MAX) return XRT_MANAGED_ARGUMENT;
-    return runtime_type_plan_new(owner, spec, length_offset, false, false, output);
+    return runtime_type_plan_new(owner, spec, length_offset, false, false, NULL, NULL, output);
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_value(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, size_t length_offset, XrtRuntimeTypePlan **output) {
     /* Bulk release frees the storage directly: no destructor may own more. */
     if (!spec || spec->drop_payload) return XRT_MANAGED_ARGUMENT;
-    return runtime_type_plan_new(owner, spec, length_offset, false, true, output);
+    return runtime_type_plan_new(owner, spec, length_offset, false, true, NULL, NULL, output);
+}
+XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_dynamic(XrtBillingOwner *owner,
+    const XrtRuntimeTypeSpec *spec, XrtManagedPayloadOwners payload_owners, XrtRuntimeTypePlan **output) {
+    if (!spec || !spec->drop_payload || spec->thaw_payload || !payload_owners) return XRT_MANAGED_ARGUMENT;
+    return runtime_type_plan_new(owner, spec, SIZE_MAX, false, false, payload_owners, NULL, output);
+}
+XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_tagged(XrtBillingOwner *owner,
+    const XrtRuntimeTypeSpec *spec, XrtManagedChildActive child_active, XrtRuntimeTypePlan **output) {
+    if (!spec || !child_active || (!spec->child_count && !spec->tail_child_count) ||
+        spec->drop_payload || spec->thaw_payload) return XRT_MANAGED_ARGUMENT;
+    return runtime_type_plan_new(owner, spec, SIZE_MAX, false, false, NULL, child_active, output);
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_synchronized(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, XrtRuntimeTypePlan **output) {
     if (!spec || spec->child_count || spec->tail_child_count) return XRT_MANAGED_ARGUMENT;
-    return runtime_type_plan_new(owner, spec, SIZE_MAX, true, false, output);
+    return runtime_type_plan_new(owner, spec, SIZE_MAX, true, false, NULL, NULL, output);
 }
 XRAY_API bool xrt_runtime_type_plan_retain(XrtRuntimeTypePlan *plan) {
     return plan && xr_signed_rc_retain(&plan->references);
@@ -654,7 +670,7 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_ops_producer_borrow(const XrtManagedOps 
 XR_FUNCDEF bool xrt_managed_layout_matches(const XrtManagedHeader *owner, const XrtRuntimeTypeSpec *expected) {
     if (!owner || !owner->ops || !expected || (expected->child_count && !expected->child_offsets) ||
         (expected->tail_child_count && !expected->tail_child_offsets) ||
-        owner->ops->plan->owned_tail_length_offset != SIZE_MAX) return false;
+        owner->ops->plan->owned_tail_length_offset != SIZE_MAX || owner->ops->plan->child_active) return false;
     const XrtRuntimeTypeSpec *actual = &owner->ops->plan->spec;
     return actual->fixed_size == expected->fixed_size && actual->alignment == expected->alignment &&
         actual->capacity_offset == expected->capacity_offset && actual->stride == expected->stride &&
@@ -757,7 +773,7 @@ _Static_assert(sizeof(size_t) <= sizeof(XrtManagedHeader *), "a dead child slot 
 
 /* The logical inventory concatenates the fixed fields with its owned rows.
  * Its first two slots provide the same continuation regardless of region. */
-static void *child_field(XrtManagedHeader *value, size_t index) {
+static size_t child_offset(const XrtManagedHeader *value, size_t index) {
     const XrtRuntimeTypeSpec *spec = &value->ops->plan->spec;
     size_t offset;
     if (index < spec->child_count) offset = spec->child_offsets[index];
@@ -766,18 +782,38 @@ static void *child_field(XrtManagedHeader *value, size_t index) {
         offset = spec->fixed_size + index / spec->tail_child_count * spec->stride +
             spec->tail_child_offsets[index % spec->tail_child_count];
     }
-    return (unsigned char *)value + offset;
+    return offset;
+}
+static void *child_field(XrtManagedHeader *value, size_t index) {
+    return (unsigned char *)value + child_offset(value, index);
+}
+static void *live_child_field(XrtManagedHeader *value, size_t index) {
+    size_t offset = child_offset(value, index);
+    XrtManagedChildActive active = value->ops->plan->child_active;
+    return !active || active(value, offset) ? (unsigned char *)value + offset : NULL;
+}
+static XrtManagedHeader *child_read(XrtManagedHeader *value, size_t index) {
+    const void *field = live_child_field(value, index);
+    XrtManagedHeader *child = NULL;
+    if (field) memcpy(&child, field, sizeof(child));
+    return child;
 }
 #include "xnative_managed_publication.inc.c"
 
 static void child_store(XrtManagedHeader *value, size_t index, XrtManagedHeader *child) {
     memcpy(child_field(value, index), &child, sizeof(child));
 }
-static XrtManagedHeader *child_take(XrtManagedHeader *value, size_t index) {
-    XrtManagedHeader *child;
-    memcpy(&child, child_field(value, index), sizeof(child));
-    child_store(value, index, NULL);
+static XrtManagedHeader *child_take_field(void *field) {
+    XrtManagedHeader *child = NULL;
+    if (field) {
+        XrtManagedHeader *empty = NULL;
+        memcpy(&child, field, sizeof(child));
+        memcpy(field, &empty, sizeof(empty));
+    }
     return child;
+}
+static XrtManagedHeader *child_take(XrtManagedHeader *value, size_t index) {
+    return child_take_field(live_child_field(value, index));
 }
 static void cursor_store(XrtManagedHeader *value, size_t index) {
     memcpy(child_field(value, 1), &index, sizeof(index));
@@ -823,7 +859,7 @@ static XrtManagedHeader *retirement_finish(XrtManagedHeader *value, XrtManagedHe
     XrtManagedOps *ops = (XrtManagedOps *)value->ops;
     XrtBillingOwner *owner = ops->billing;
     const XrtRuntimeTypePlan *plan = ops->plan;
-    if (children) parent = child_take(value, 0);
+    if (children) parent = child_take_field(child_field(value, 0));
     if (children > 1) child_store(value, 1, NULL);
     atomic_fetch_and_explicit(&value->flags, ~retirement_cursor, memory_order_relaxed);
     if (plan->spec.stride) {

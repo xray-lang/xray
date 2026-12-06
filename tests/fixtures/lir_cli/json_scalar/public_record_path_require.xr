@@ -1,0 +1,30 @@
+struct Person { name: string; id: i64 }
+fn describe(p: Person) { print(p.name); print(p.id) }
+
+fn reject(root: JSON.Value, path: JSON.Path, want: JSON.PathError) {
+    var caught = false
+    try {
+        const p: Person = JSON.require(path: path, root: root)
+        describe(p)
+    } catch (error: JSON.PathError) {
+        assertEqual(error, want)
+        print(error)
+        caught = true
+    }
+    assert(caught)
+}
+
+fn verify() {
+    const root = try! JSON.parseValue("{\"items\":[{\"name\":\"雪\",\"id\":7},{\"name\":\"bad\",\"id\":false},null]}")
+    describe(try! JSON.require<Person>(root, ["items", 0]))
+    reject(root, ["items", 9], JSON.PathError.NotFound)
+    reject(root, ["items", 1], JSON.PathError.TypeMismatch)
+    reject(root, ["items", 2], JSON.PathError.TypeMismatch)
+    const absent = try? JSON.require<Person>(root, ["items", 9])
+    const wrong = try? JSON.require<Person>(root, ["items", 1])
+    const found = try? JSON.require<Person>(root, ["items", 0])
+    print(absent == null)
+    print(wrong == null)
+    describe(found!)
+}
+verify()

@@ -1,0 +1,22 @@
+struct Item { count: i64; label: string }
+struct Report { entries: Map<string, Item>; tail: i64 }
+
+fn take(entries: Map<string, Item>) -> Report {
+    return Report{entries: entries, tail: 2}
+}
+fn handoff(report: Report) -> Report { return report }
+
+fn run(text: string) {
+    const rows: Map<string, Item> = {"z": Item{count: 40, label: text + "枝"}, "a": Item{count: 18, label: "月"}}
+    const report = handoff(take(rows))
+    print(report.entries["z"].count + report.tail)
+    print(report.entries["z"].label)
+    print(report.entries.keys()[0])
+    var changed = report.entries
+    changed.set("z", Item{count: -1, label: "新" + "叶"})
+    print(changed["z"].label)
+    print(report.entries["z"].label)
+    const empty: Map<string, Item> = {}
+    print(len(handoff(take(empty)).entries.keys()))
+}
+run("树")

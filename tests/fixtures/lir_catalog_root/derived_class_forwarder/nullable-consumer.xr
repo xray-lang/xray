@@ -1,0 +1,23 @@
+import {OptionalBatch, readNested, recordText, observedTrace} from "./generic-forward"
+
+fn verify() {
+    const absent = try! readNested<OptionalBatch>(recordText("{\"last\":{\"id\":1,\"title\":\"r\"},\"seal\":4,\"second\":null}"))
+    print(absent.first == null)
+    print(absent.second == null)
+    print(absent.last.title)
+    print(observedTrace())
+    const text = "{\"seal\":5,\"last\":{\"title\":\"R\",\"id\":4},\"second\":{\"id\":3,\"title\":\"b\"},\"first\":{\"title\":\"a\",\"id\":2,\"extra\":true}}"
+    const present = try! readNested<OptionalBatch>(text: recordText(text))
+    print(present.first != null)
+    print(present.second != null)
+    print(present.seal)
+    print(observedTrace())
+    const wrong = "{\"first\":{\"title\":\"c\",\"id\":5},\"second\":{\"title\":\"d\",\"id\":6},\"last\":{\"title\":\"e\",\"id\":false},\"seal\":7}"
+    try { readNested<OptionalBatch>(recordText(wrong)) }
+    catch (error: JSON.ParseError) { print(error) }
+    print(observedTrace())
+    try { readNested<OptionalBatch>(unknown: JSON.UnknownFields.Reject, text: recordText(text)) }
+    catch (error: JSON.ParseError) { print(error) }
+    print(observedTrace())
+}
+verify()

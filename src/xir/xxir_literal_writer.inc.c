@@ -57,6 +57,11 @@ static bool literal_construction(SourceContext *ctx,const XrXirConstruction *ori
         xr_xir_compile_construction_slots(original),&owned,ctx->request);
     const XrXirJsonCodecSite *number = xir_json_codec_site(original);
     if (status == XR_XIR_OK && number) status = xir_json_codec_site_attach(owned, *number);
+    if (status == XR_XIR_OK) {
+        uint32_t reader_count;
+        const XrXirJsonRecordReader *readers = xir_json_record_readers(original, &reader_count);
+        status = xir_json_record_readers_attach(owned, readers, reader_count, ctx->request);
+    }
     if (status == XR_XIR_OK) ctx->construction = owned;
     else xr_xir_compile_construction_free(owned);
     return status==XR_XIR_OK || source_fail(ctx,NULL,status,"literal construction receiving failed");

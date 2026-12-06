@@ -1,0 +1,28 @@
+var settings: Map<string, JSON.Value> = {"old": 1}
+
+fn replacementKey() -> string {
+    settings = {"fresh": 17}
+    return "after"
+}
+
+const old: JSON.Object = settings
+settings.set(replacementKey(), 9007199254740993)
+print(settings["fresh"])
+print(settings["after"])
+print(settings.containsKey("old"))
+print(old["old"])
+
+const prior = settings
+settings["端口"] = null
+const present = settings.get("端口")
+print(present != null)
+print(JSON.isNull(present!))
+print(prior.containsKey("端口"))
+
+const filled = settings
+print(settings.delete("端口"))
+print(settings.delete("端口"))
+print(filled.containsKey("端口"))
+settings.clear()
+print(len(settings))
+print(filled["after"])

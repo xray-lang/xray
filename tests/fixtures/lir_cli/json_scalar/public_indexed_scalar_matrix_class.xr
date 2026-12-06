@@ -1,0 +1,9 @@
+import {Report, read} from "./generic-forward"
+
+fn verify() {
+    const result = read<Report>("{\"caption\":\"rows\",\"rows\":{\"first\":[[true]],\"second\":[[false]]}}")
+    print(result.value.caption)
+    print(result.value.rows.first[0][0])
+    print(result.value.rows.second[0][0])
+}
+verify()

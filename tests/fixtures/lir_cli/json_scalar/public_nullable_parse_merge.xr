@@ -1,0 +1,17 @@
+struct Detail { code: i64; note: string? }
+struct Profile { id: i64; age: i64?; detail: Detail? }
+
+fn verify() {
+    const missing = JSON.parseWithRest<Profile>("{\"a\":4,\"id\":1}")
+    assert(missing.value.age == null && missing.value.detail == null)
+    print(try! JSON.stringify(missing.value))
+    print(try! JSON.stringify(JSON.merge(missing)))
+    print(try! JSON.stringify(missing.rest))
+
+    const present = JSON.parseWithRest<Profile>("{\"z\":true,\"detail\":{\"code\":3,\"discard\":9},\"age\":null,\"id\":2,\"a\":false}",
+        JSON.UnknownFields.Ignore)
+    print(try! JSON.stringify(JSON.merge(present)))
+    print(try! JSON.stringify(present.rest))
+}
+
+verify()

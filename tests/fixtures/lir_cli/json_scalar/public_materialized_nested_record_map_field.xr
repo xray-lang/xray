@@ -1,0 +1,41 @@
+import {defaultsRun, findReport, readObject, readReport, requireReport} from "./generic-forward"
+
+fn reject(root: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
+    try {
+        const unexpected = requireReport(root, path)
+        print(unexpected.sequence)
+        assert(false)
+    } catch (error: JSON.PathError) {
+        print(error == expected)
+    }
+}
+
+fn verify(doc: JSON.Object) {
+    const root = JSON.value(doc)
+    print(readReport(doc["lateSibling"]) == null)
+    print(readReport(doc["lateRow"]) == null)
+    print(readObject(JSON.asObject(doc["extra"])!) == null)
+    print(findReport(root, ["absent"]) == null)
+    reject(root, ["lateRow"], JSON.PathError.TypeMismatch)
+    reject(root, ["absent"], JSON.PathError.NotFound)
+    reject(root, ["nil"], JSON.PathError.TypeMismatch)
+    print(defaultsRun())
+
+    const retained = readReport(doc["valid"])!
+    const keys = retained.first.entries.keys()
+    print(keys[0])
+    print(keys[1])
+    print(retained.first.entries["z"].title)
+    print(retained.first.entries["a"].rank)
+
+    const found = findReport(root, ["valid"])!
+    const demanded = try! requireReport(root, ["valid"])
+    print(found.first.entries["z"].rank)
+    print(demanded.second.entries["right"].rank)
+    print(retained.first.entries["z"].rank)
+    const ignored = readObject(JSON.asObject(doc["extra"])!, JSON.UnknownFields.Ignore)!
+    print(ignored.first.entries["z"].rank)
+    print(defaultsRun())
+}
+
+verify(try! JSON.parseObject("{\"lateSibling\":{\"first\":{\"entries\":{\"z\":{\"title\":\"枝\"}}},\"second\":{\"entries\":{}},\"sequence\":false},\"lateRow\":{\"first\":{\"entries\":{\"z\":{\"title\":\"枝\"}}},\"second\":{\"entries\":{\"before\":{\"title\":\"先\"},\"after\":{\"title\":false}}},\"sequence\":8},\"extra\":{\"first\":{\"entries\":{\"z\":{\"title\":\"枝\",\"surplus\":true}}},\"second\":{\"entries\":{}},\"sequence\":8},\"valid\":{\"first\":{\"entries\":{\"z\":{\"title\":\"海\"},\"a\":{\"title\":\"松\",\"rank\":9007199254740993}}},\"second\":{\"entries\":{\"right\":{\"title\":\"雪\"}}},\"sequence\":8},\"nil\":null}"))

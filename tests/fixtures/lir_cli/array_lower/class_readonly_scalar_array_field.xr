@@ -1,0 +1,23 @@
+class Reading {
+    const flags: Array<bool>
+    const rates: Array<f64>
+    init(rates: Array<f64>, flags: Array<bool>) {
+        this.flags = flags
+        this.rates = rates
+    }
+}
+
+fn example() {
+    var flags: Array<bool> = [true, false]
+    var rates: Array<f64> = [1.0, 2.5]
+    const reading = Reading(rates, flags)
+    flags[0] = false
+    rates[1] = 9.5
+    print(reading.flags[0])
+    print(reading.rates[1])
+    var projected = reading.rates
+    projected[1] = 17.25
+    print(projected[1])
+    print(reading.rates[1])
+}
+example()

@@ -17,3 +17,7 @@ export fn boolean(text: string) throws(JSON.ParseError) -> bool {
 export fn stringDocument(text: string) throws(JSON.ParseError) -> string {
     return try JSON.parse<string>(text, unknown: JSON.UnknownFields.Ignore)
 }
+
+export fn stringArray(text: string) throws(JSON.ParseError) -> Array<string> {
+    return try JSON.parse<Array<string>>(text)
+}

@@ -1,0 +1,15 @@
+import {closedRead} from "./generic-forward"
+
+@derive(JSON)
+class LocalParcel {
+    id: i64
+    title: string
+
+    init(title: string, id: i64) {
+        this.id = id
+        this.title = title
+    }
+}
+
+const item = try! closedRead<LocalParcel>("{\"id\":1,\"title\":\"雪\"}")
+print(item.title)

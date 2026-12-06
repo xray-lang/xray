@@ -56,11 +56,14 @@ static void c_sum_publish(LirC *c, const XrLirInstructionView *v) {
     for (uint32_t f = 0; f < v->operand_count && c_request_poll(c); ++f) {
         const XrLirValueHome *operand = &c->homes->values[v->operands[f]];
         if (!xr_lir_block_owner_type(c->request->module, c_value_type(c, v->operands[f]))) continue;
+        const XrtValuePlanSpec *shape = operand->type && operand->type <= c->value_types->count ?
+            &c->value_types->rows[operand->type - 1].spec : NULL;
+        /* Ordinary records use logical owner operations even when every field
+         * is plain bytes. The copied row has no physical owner to retire. */
+        if (shape && xrt_value_spec_owner_free(shape)) continue;
         if (operand->value_home)
             c_format(c, "      memset((unsigned char *)xrl_payload + %zu, 0, %zu);\n", operand->offset, operand->size);
         else if (operand->owner_count && !operand->parameter && !operand->literal_borrow && operand->first_owner != SIZE_MAX) {
-            const XrtValuePlanSpec *shape = operand->type && operand->type <= c->value_types->count ?
-                &c->value_types->rows[operand->type - 1].spec : NULL;
             for (size_t leaf = 0; leaf < operand->owner_count && c_request_poll(c); ++leaf) {
                 /* A leaf inside an absent Optional is NULL and owns nothing to
                  * take; every other leaf must hold the owner it moves. */
@@ -171,6 +174,12 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v) {
         for (size_t variant = 0; variant < spec->sum.variant_count; ++variant) {
             XrtValueSumVariantSpec row = spec->sum.variants[variant];
             if (at < row.field_begin || at >= row.field_begin + row.field_count) continue;
+            if (spec->json_scalar || xrt_value_plan_scalar_union(spec) || xrt_value_plan_collection_union(spec) ||
+                xr_lir_invoke_record_union(c->request->module, c_value_type(c, v->operands[0]))) {
+                c_text(c, "    if (");
+                c_value(c, v->operands[0]);
+                c_format(c, ".tag != UINT8_C(%zu)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);\n", variant);
+            }
             if (v->op == XR_LIR_SUM_TAKE) { c_sum_take(c, v, variant); return; }
             c_format(c, "    v%" PRIu32 " = ", v->result);
             c_value(c, v->operands[0]);

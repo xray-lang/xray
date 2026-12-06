@@ -7,8 +7,8 @@ fn jsonTokenText(bytes: Array<u8>, start: i64, end: i64) -> string? {
 
 // Collect full field tokens in schema order. Only publish the result once the
 // complete object and its fields have been checked.
-export fn jsonObjectFieldTokens(text: string, keys: Array<string>, unknown: JSON.UnknownFields,
-                               output: ref Array<string>) -> JSON.ParseError? {
+fn jsonCollectFieldTokens(text: string, keys: Array<string>, omission: Array<i64>, unknown: JSON.UnknownFields,
+                          output: ref Array<string>) -> JSON.ParseError? {
     const bytes = text.copyBytes()
     const size = len(bytes)
     var pos = jsonWhitespaceEnd(bytes, 0)
@@ -30,7 +30,6 @@ export fn jsonObjectFieldTokens(text: string, keys: Array<string>, unknown: JSON
     var frames: Array<i64> = []
     var error: JSON.ParseError? = null
     pos = jsonWhitespaceEnd(bytes, pos + 1)
-    var count = 0
     while (pos < size && bytes[pos] != 125) {
         if (bytes[pos] != 34) { return JSON.ParseError.InvalidSyntax }
         const keyEnd = jsonScalarEnd(bytes, pos)
@@ -47,14 +46,15 @@ export fn jsonObjectFieldTokens(text: string, keys: Array<string>, unknown: JSON
         const slot = slots.get(key)
         if (slot == null) {
             slots.set(key, -1)
-            if (error == null && unknown == JSON.UnknownFields.Reject) { error = JSON.ParseError.UnknownField }
+            if (error == null && unknown == JSON.UnknownFields.Reject) {
+                error = JSON.ParseError.UnknownField
+            }
         } else if (slot! < 0 || values[slot!] != "") {
             if (error == null) { error = JSON.ParseError.DuplicateField }
         } else {
             const value = jsonTokenText(bytes, pos, end)
             if (value == null) { return JSON.ParseError.InvalidSyntax }
             values[slot!] = value!
-            count++
         }
 
         pos = jsonWhitespaceEnd(bytes, end)
@@ -65,7 +65,23 @@ export fn jsonObjectFieldTokens(text: string, keys: Array<string>, unknown: JSON
     }
     if (pos == size || jsonWhitespaceEnd(bytes, pos + 1) != size) { return JSON.ParseError.InvalidSyntax }
     if (error != null) { return error }
-    if (count != len(keys)) { return JSON.ParseError.MissingField }
+    for (var i = 0; i < len(keys); i++) {
+        if (values[i] == "") {
+            if (i >= len(omission) || omission[i] == 0) { return JSON.ParseError.MissingField }
+            // A nullable field without a default uses the ordinary null token.
+            if (omission[i] == 1) { values[i] = "null" }
+        }
+    }
     output = values
     return null
+}
+
+export fn jsonObjectFieldTokens(text: string, keys: Array<string>, unknown: JSON.UnknownFields,
+                               output: ref Array<string>) -> JSON.ParseError? {
+    return jsonCollectFieldTokens(text, keys, [], unknown, ref output)
+}
+
+export fn jsonObjectSelectedFieldTokens(text: string, keys: Array<string>, omission: Array<i64>,
+                                       unknown: JSON.UnknownFields, output: ref Array<string>) -> JSON.ParseError? {
+    return jsonCollectFieldTokens(text, keys, omission, unknown, ref output)
 }

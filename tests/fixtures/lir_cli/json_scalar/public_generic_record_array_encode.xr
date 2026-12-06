@@ -1,0 +1,44 @@
+import {box, forward, write} from "./public_generic_encode_provider"
+import {Entry, Report, makeReport} from "./public_generic_record_encode_provider"
+
+struct Sibling { caption: string; code: i64 }
+struct Measurement { label: string; reading: f64 }
+
+fn grow(old: Array<Entry<i64>>) -> Array<Entry<i64>> {
+    var rows = old
+    rows.push(Entry<i64>{title: "新" + "雪", value: -7})
+    return rows
+}
+
+fn verify() {
+    const original: Array<Entry<i64>> = [Entry<i64>{title: "保" + "留", value: 9007199254740993}]
+    const snapshot = box<Array<Entry<i64>>>(original)
+    const grown = grow(original)
+    const encoded = try! forward(grown)
+    assert(encoded == (try! JSON.stringify(grown)))
+    print(try! write(snapshot))
+    print(encoded)
+    print(len(original))
+    print(grown[1].title)
+
+    const infinity = f64.tryParse("1e400")!
+    const reports: Array<Report> = [makeReport("雪", 5, infinity)]
+    const derived = try! write(reports)
+    assert(derived == (try! JSON.stringify(JSON.value(reports))))
+    print(derived)
+
+    const siblings: Array<Sibling> = [Sibling{caption: "同" + "形", code: 5}]
+    print(try! forward(siblings))
+    const empty: Array<Entry<i64>> = []
+    print(try! write(box(empty)))
+
+    const invalid: Array<Measurement> = [
+        Measurement{label: "finite", reading: 0.25},
+        Measurement{label: "bad", reading: infinity}]
+    try { write(invalid) }
+    catch (error: JSON.EncodeError) { print(error == JSON.EncodeError.NonFiniteNumber) }
+    print(invalid[0].label)
+    print(try! write(grown))
+}
+
+verify()

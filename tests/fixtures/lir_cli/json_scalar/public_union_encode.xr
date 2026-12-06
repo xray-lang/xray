@@ -1,0 +1,35 @@
+struct Row { name: string; count: i64 }
+
+@derive(JSON)
+class Label {
+    text: string
+    init(text: string) { this.text = text }
+}
+
+@derive(JSON)
+class Version {
+    number: i64
+    init(number: i64) { this.number = number }
+}
+
+fn scalar(value: i64 | string | bool) {
+    const encoded = JSON.value(value)
+    const direct = try! JSON.stringify(value)
+    assertEqual(direct, try! JSON.stringify(encoded))
+    print(direct)
+}
+
+fn record(value: i64 | Row) { print(try! JSON.stringify(value)) }
+fn instance(value: Label | Version) { print(try! JSON.stringify(value)) }
+
+fn verify() {
+    scalar(17)
+    scalar("雪\n")
+    scalar(false)
+    record(Row{name: "row", count: 2})
+    record(0)
+    instance(Label("label"))
+    instance(Version(4))
+}
+
+verify()

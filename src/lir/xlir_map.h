@@ -28,12 +28,47 @@ typedef enum XrLirMapOperation {
     XR_LIR_MAP_OP_DISPLAY,
     XR_LIR_MAP_OP_SET,
     XR_LIR_MAP_OP_REMOVE,
-    XR_LIR_MAP_OP_CLEAR
+    XR_LIR_MAP_OP_CLEAR,
+    XR_LIR_MAP_OP_KEY_AT,
+    XR_LIR_MAP_OP_VALUE_AT
 } XrLirMapOperation;
 static inline XrLirType xr_lir_map_element(XrLirType type) {
     if (type == XR_LIR_MAP_STRING_I64) return XR_LIR_I64;
     if (type == XR_LIR_MAP_STRING_STRING) return XR_LIR_STRING;
+    if (type == XR_LIR_MAP_STRING_BOOL) return XR_LIR_I1;
+    if (type == XR_LIR_MAP_STRING_F64) return XR_LIR_F64;
     return XR_LIR_TYPE_INVALID;
+}
+static inline bool xr_lir_readonly_class_map(XrLirType type) {
+    return type == XR_LIR_MAP_STRING_BOOL || type == XR_LIR_MAP_STRING_F64;
+}
+XR_FUNC XrLirStatus xr_lir_json_map_type(XrLirModule *, XrLirType element, XrLirType *);
+XR_FUNC XrLirStatus xr_lir_record_map_type(XrLirModule *, XrLirType element, XrLirType *);
+XR_FUNC XrLirStatus xr_lir_local_map_binding_type(XrLirModule *, XrLirType map, XrLirType *);
+static inline XrLirType xr_lir_json_map_element(const XrLirModule *module, XrLirType type) {
+    XrLirTypeView shape;
+    return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, type, &shape) == XR_LIR_OK &&
+        shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP ? shape.element : XR_LIR_TYPE_INVALID;
+}
+static inline XrLirType xr_lir_record_map_element(const XrLirModule *module, XrLirType type) {
+    XrLirTypeView shape;
+    return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, type, &shape) == XR_LIR_OK &&
+        shape.kind == XR_LIR_TYPE_RECORD_MAP ? shape.element : XR_LIR_TYPE_INVALID;
+}
+static inline XrLirType xr_lir_local_map_binding_payload(const XrLirModule *module, XrLirType type) {
+    XrLirTypeView shape;
+    return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, type, &shape) == XR_LIR_OK &&
+        shape.kind == XR_LIR_TYPE_LOCAL_MAP_BINDING ? shape.element : XR_LIR_TYPE_INVALID;
+}
+static inline bool xr_lir_map_local_cell(const XrLirModule *module, XrLirType type) {
+    return type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_JSON_CELL ||
+        xr_lir_local_map_binding_payload(module, type);
+}
+static inline XrLirType xr_lir_map_value_type(const XrLirModule *module, XrLirType type) {
+    XrLirType builtin = xr_lir_map_element(type);
+    if (builtin) return builtin;
+    XrLirType json = xr_lir_json_map_element(module, type);
+    return json ? json : xr_lir_record_map_element(module, type);
 }
 static inline bool xr_lir_map_reads_key(uint32_t operation) {
     return operation == XR_LIR_MAP_OP_GET || operation == XR_LIR_MAP_OP_INDEX || operation == XR_LIR_MAP_OP_CONTAINS;
@@ -42,10 +77,11 @@ static inline bool xr_lir_map_reads_key(uint32_t operation) {
 static inline bool xr_lir_map_borrows_key(uint32_t operation) {
     return xr_lir_map_reads_key(operation) || operation == XR_LIR_MAP_OP_SET || operation == XR_LIR_MAP_OP_REMOVE;
 }
-static inline XrLirType xr_lir_map_snapshot_element(uint32_t operation) {
-    if (operation == XR_LIR_MAP_OP_KEYS) return XR_LIR_STRING;
-    if (operation == XR_LIR_MAP_OP_VALUES) return XR_LIR_I64;
-    return XR_LIR_TYPE_INVALID;
+static inline bool xr_lir_map_reads_position(uint32_t operation) {
+    return operation == XR_LIR_MAP_OP_KEY_AT || operation == XR_LIR_MAP_OP_VALUE_AT;
+}
+static inline bool xr_lir_map_is_snapshot(uint32_t operation) {
+    return operation == XR_LIR_MAP_OP_KEYS || operation == XR_LIR_MAP_OP_VALUES;
 }
 typedef struct XrLirMapLiteralOrigin { uint32_t kind,line,column; } XrLirMapLiteralOrigin;
 typedef struct XrLirMapLiteral {

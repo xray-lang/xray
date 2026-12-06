@@ -58,6 +58,7 @@ static XrLirStatus lir_import_dependencies(XrLirModule *target, const XrLirModul
             if (total > largest_sum) largest_sum = total;
         }
         if (data->shape.kind != XR_LIR_TYPE_CALLABLE) continue;
+        lir_import_dependency(needed, data->callable.error_type);
         if (data->callable.parameter_count > largest) largest = data->callable.parameter_count;
         for (uint32_t p = 0; p < data->callable.parameter_count; ++p)
             lir_import_dependency(needed, data->callable.parameters[p].type);
@@ -91,6 +92,7 @@ static XrLirStatus lir_import_dependencies(XrLirModule *target, const XrLirModul
         }
         if (shape.kind == XR_LIR_TYPE_CALLABLE) {
             callable.result = shape.element;
+            callable.error_type = lir_imported_dependency(mapping, callable.error_type);
             callable.parameters = callable.parameter_count ? parameters : NULL;
             for (uint32_t p = 0; p < callable.parameter_count; ++p) {
                 parameters[p] = data->callable.parameters[p];

@@ -1,0 +1,44 @@
+var constructors = 0
+
+@derive(JSON)
+class Item {
+    const title: string
+    const enabled: bool
+
+    init(enabled: bool, title: string) {
+        constructors += 1
+        print(title)
+        this.title = title
+        this.enabled = enabled
+    }
+}
+
+fn policy() -> JSON.UnknownFields {
+    print("policy")
+    return JSON.UnknownFields.Ignore
+}
+
+fn input(value: JSON.Value) -> JSON.Value {
+    print("value")
+    return value
+}
+
+fn verify(root: JSON.Value) {
+    const documents = JSON.decode<JSON.Object>(root)!
+    const decoded: Array<Item>? = JSON.decode(unknown: policy(), value: input(documents["good"]))
+    const retained = decoded!
+    print(len(retained))
+    print(retained[1].enabled)
+    print(constructors)
+    print(len(JSON.decode<Array<Item>>(documents["empty"])!))
+    print(JSON.decode<Array<Item>>(documents["lateType"]) == null)
+    print(JSON.decode<Array<Item>>(documents["lateMissing"]) == null)
+    print(JSON.decode<Array<Item>>(documents["good"]) == null)
+    print(JSON.decode<Array<Item>>(documents["emptyRow"]) == null)
+    print(JSON.decode<Array<Item>>(documents["notArray"]) == null)
+    print(retained[0].title)
+    print(constructors)
+    assertEqual(constructors, 2)
+}
+
+verify(try! JSON.parseValue("{\"good\":[{\"title\":\"晨\",\"enabled\":true},{\"title\":\"晚\",\"enabled\":false,\"extra\":0}],\"empty\":[],\"lateType\":[{\"title\":\"first\",\"enabled\":false},{\"title\":\"late\",\"enabled\":0}],\"lateMissing\":[{\"title\":\"first\",\"enabled\":false},{\"title\":\"late\"}],\"emptyRow\":[{\"title\":\"first\",\"enabled\":false},null],\"notArray\":null}"))

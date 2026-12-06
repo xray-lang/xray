@@ -194,7 +194,7 @@ static bool source_history_install(SourceContext *ctx,uint32_t module,uint32_t *
     if (ok) {*next_function=map.next_function;*next_slot=map.next_slot;ok=source_history_bindings(ctx,false);}
     source_library_map_free(&map);return ok;
 }
-static bool source_history_module_dependency(SourceContext *ctx,uint32_t from,uint32_t to) {
+static bool source_module_dependency(SourceContext *ctx,uint32_t from,uint32_t to) {
     XrXirSourceModule *module=&ctx->modules[from];
     if (!module->name) return true;
     for (uint32_t i=0;i<module->dependency_count;++i) {
@@ -202,7 +202,7 @@ static bool source_history_module_dependency(SourceContext *ctx,uint32_t from,ui
         if (module->dependencies[i]==to) return true;
     }
     if (module->dependency_count==UINT32_MAX)
-        return source_fail(ctx,NULL,XR_XIR_BUDGET,"history dependency count exhausted");
+        return source_fail(ctx,NULL,XR_XIR_BUDGET,"module dependency count exhausted");
     uint32_t *dependencies=source_alloc(ctx,(size_t)module->dependency_count+1,sizeof(*dependencies));
     if (!dependencies || !source_copy_bytes(ctx,NULL,dependencies,module->dependencies,module->dependency_count*sizeof(*dependencies))) return false;
     dependencies[module->dependency_count++]=to;module->dependencies=dependencies;return true;
@@ -229,7 +229,7 @@ static bool source_history_dependencies(SourceContext *ctx) {
     }
     for (uint32_t i=0;ctx->history && i<ctx->history->edge_count;++i) {
         SourceHistoryEdge edge=ctx->history->edges[i];
-        if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_history_module_dependency(ctx,edge.from,edge.to)) return false;
+        if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_module_dependency(ctx,edge.from,edge.to)) return false;
     }
     return true;
 }
@@ -249,7 +249,7 @@ static SourceName *source_history_select(SourceContext *ctx,SourceName *binding)
             &ctx->history->edge_capacity,sizeof(*edges));
         if (!edges) return NULL;
         ctx->history->edges=edges;edges[ctx->history->edge_count-1]=(SourceHistoryEdge){ctx->module,target};
-        if (!source_history_module_dependency(ctx,ctx->module,target)) return NULL;
+        if (!source_module_dependency(ctx,ctx->module,target)) return NULL;
     }
     return binding;
 }

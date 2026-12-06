@@ -19,6 +19,7 @@
 #include "xxir_source_replay_internal.h"
 #include "xxir_defaults_internal.h"
 #include "xxir_json_codec_selection.h"
+#include "xxir_json_domain.h"
 #include "xxir_implementation_verify.h"
 #include "xxir_constraint_proof_internal.h"
 #include "xxir_hashable_internal.h"
@@ -460,6 +461,8 @@ static uint32_t spec_intern(SpecContext *c, uint32_t declaration, const XrXirTyp
     if (!spec_index_place(c, c->instance_index, c->index_capacity, (SpecIndexEntry){index + 1, hash})) return UINT32_MAX;
     return index;
 }
+static XrXirStatus spec_nominal_fields(SpecContext *c);
+
 static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
     const SpecInstance instance = c->instances[index];
     const XrXirGeneric *generic = c->source->generics ? &c->source->generics[instance.declaration] : NULL;
@@ -476,14 +479,51 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
          * prefix. The complete closed table rederives dynamic candidates. */
         op->immediate=c->ordinary[op->immediate];return true;
     }
-    if (op->op == XR_XIR_INVOKE_JSON_PARSE) {
-        const XrXirJsonCodecSite *site = xir_json_codec_site_at(
-            c->source_artifact->construction, instance.declaration, i);
-        uint32_t reader;
-        c->diagnostic.status = xir_json_codec_select_reader(site, op->type, &reader);
+    if (op->op == XR_XIR_JSON_VALUE_INJECT && instance.count) {
+        XrXirType input = xr_xir_operand_type(&function, op->args[0]);
+        if (xir_json_nominal_record(&c->types, input) || xr_xir_type_is_nullable(&c->types, input) ||
+            xr_xir_tuple_signature(&c->types, input) || xir_json_encoding_union(&c->types, input) ||
+            xir_json_composite_array_element(&c->types, input) != XR_XIR_UNIT ||
+            xir_json_record_map_element(&c->types, input) != XR_XIR_UNIT)
+            c->diagnostic.status = spec_nominal_fields(c);
+        if (c->diagnostic.status == XR_XIR_OK)
+            c->diagnostic.status = xir_json_encoding_closed(&c->remaining, &c->types, input, op->type, c->control);
         if (c->diagnostic.status != XR_XIR_OK) return false;
+    }
+    if (op->op == XR_XIR_INVOKE_JSON_PARSE) {
+        uint32_t reader, argument_count;
+        c->diagnostic.status = xir_json_codec_dispatch(c->source, &c->types, c->source_artifact->construction,
+            instance.declaration, i, op->type, &reader, &argument_count);
+        if (c->diagnostic.status != XR_XIR_OK) return false;
+        /* A policy-aware selector is its function's entire operand table. */
+        if (op->args[1] == 2 && argument_count == 1) c->functions[index].operand_count = 1;
         op->op = XR_XIR_INVOKE;
         op->immediate = reader;
+        op->args[1] = argument_count;
+    }
+    if (op->op == XR_XIR_JSON_DECODE_SCALAR) {
+        uint32_t target;
+        c->diagnostic.status = xir_json_decode_exact_dispatch(c->source, &c->types, c->source_artifact->construction,
+            instance.declaration, op->type, XR_XIR_JSON_DECODE_SCALAR, &target, c->control);
+        if (c->diagnostic.status != XR_XIR_OK) return false;
+        op->op = XR_XIR_CALL;
+        op->immediate = target;
+    }
+    if (xr_xir_op_json_materialized_decode(op->op)) {
+        uint32_t target;
+        c->diagnostic.status = xir_json_materialized_dispatch(c->source, &c->types, c->source_artifact->construction,
+            instance.declaration, op->op, op->type, &target, c->control);
+        if (c->diagnostic.status != XR_XIR_OK) return false;
+        op->op = XR_XIR_CALL;
+        op->immediate = target;
+    }
+    if (op->op == XR_XIR_JSON_PARSE_WITH_REST) {
+        uint32_t target;
+        c->diagnostic.status = xir_json_rest_dispatch(c->source, &c->types, c->source_artifact->construction,
+            instance.declaration, op->type, &target, c->control);
+        if (c->diagnostic.status != XR_XIR_OK) return false;
+        op->op = XR_XIR_CALL;
+        op->immediate = target;
     }
     if (!xr_xir_op_uses_type_arguments(op->op)) return true;
     uint32_t count = op->type_arguments[1];

@@ -578,8 +578,9 @@ typedef struct IdleMonitorProbe {
 } IdleMonitorProbe;
 
 typedef struct IdleMonitorObserver {
-    const XrtScheduler *scheduler;
+    XrtScheduler *scheduler;
     IdleMonitorProbe *probe;
+    XrtTaskHandle task;
     uint64_t window;
 } IdleMonitorObserver;
 
@@ -599,46 +600,69 @@ static XrtTaskStep idle_monitor_start(void *context, uint32_t role, const int64_
         .frame=probe,.drop_frame=keep_main_probe};
 }
 
-/* Counts monitor rounds in a window well inside the sleep: from 40 ms after
- * it starts, once the threads have settled, to 240 ms, long before the
- * timer wakes a runner. */
+static XrtTaskStep idle_monitor_cancelled(void *context, XrtTaskResult result) {
+    (void)context;
+    CHECK(result.kind == XRT_TASK_CANCELLED && result.source_id == 1);
+    return (XrtTaskStep){.result=result};
+}
+
+static void idle_monitor_drop(void *context) {
+    IdleMonitorProbe *probe = context;
+    CHECK(probe->sleep.operation && probe->sleep.ready == XRT_TASK_PARKED);
+    xrt_native_sleep_drop(&probe->sleep);
+}
+
+static XrtTaskStep idle_monitor_park_start(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    CHECK(!count);
+    IdleMonitorProbe *probe = context;
+    xrt_native_sleep_park_begin(probe->ms,&probe->sleep,1);
+    CHECK(probe->sleep.ready == XRT_TASK_PARKED);
+    atomic_store_explicit(&probe->sleeping, true, memory_order_release);
+    return (XrtTaskStep){.wait_for=probe->sleep.ready,.resume=idle_monitor_cancelled,
+        .frame=probe,.drop_frame=idle_monitor_drop};
+}
+
 static void *idle_monitor_observe(void *context) {
     IdleMonitorObserver *observer = context;
-    while (!atomic_load_explicit(&observer->probe->sleeping, memory_order_acquire)) xr_thread_yield();
-    xr_thread_sleep_ms(40);
-    uint64_t first = xrt_sched_monitor_rounds(observer->scheduler);
+    uint64_t first, last;
+    while (!atomic_load_explicit(&observer->probe->sleeping, memory_order_acquire) ||
+            !xrt_sched_monitor_parked_rounds(observer->scheduler, &first)) xr_thread_sleep_ms(1);
+    CHECK(first && xrt_sched_timer_pending(observer->scheduler));
     xr_thread_sleep_ms(200);
-    observer->window = xrt_sched_monitor_rounds(observer->scheduler) - first;
+    CHECK(xrt_sched_monitor_parked_rounds(observer->scheduler, &last));
+    observer->window = last - first;
+    CHECK(xrt_sched_timer_pending(observer->scheduler));
+    CHECK(xrt_sched_cancel(observer->scheduler,observer->task,1) == XRT_MANAGED_OK);
     return NULL;
 }
 
-/* While the root waits and its only task sleeps, no running thread holds a
- * processor. The monitor parks instead of looking every 10 ms, and the
- * runner the timer wakes wakes it. A parked monitor takes no round in the
- * quiet window; one that kept looking would take about twenty. The window
- * leaves out the settling after the sleep starts and the wake at its end,
- * where a loaded host can stretch the monitor's quick backoff rounds. */
+/* With both runners idle and a real timer pending, count rounds only after
+ * the monitor reaches its untimed wait. The timer outlasts the test watchdog,
+ * so only the observer's cancellation can make the task runnable. */
 static void idle_monitor_parks(void *unused) {
     (void)unused;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
-    IdleMonitorProbe probe = {.ms=400};
+    IdleMonitorProbe probe = {.ms=60000};
     atomic_init(&probe.sleeping, false);
-    IdleMonitorObserver observer = {.scheduler=s, .probe=&probe};
+    XrtTaskHandle id = 0;
+    CHECK(xrt_sched_spawn(s,idle_monitor_park_start,&probe,0,NULL,0,&id) == XRT_MANAGED_OK);
+    IdleMonitorObserver observer = {.scheduler=s, .probe=&probe, .task=id};
     xr_thread_t thread;
     CHECK(xr_thread_create(&thread, idle_monitor_observe, &observer));
-    XrtTaskHandle id = 0;
-    CHECK(xrt_sched_spawn(s,idle_monitor_start,&probe,0,NULL,0,&id) == XRT_MANAGED_OK);
-    CHECK(xrt_native_task_await(id,1).value == 1);
+    XrtTaskResult result = {0};
+    CHECK(xrt_sched_await(s,id,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_CANCELLED && result.source_id == 1);
     CHECK(xr_thread_join(thread, NULL) == 0);
-    CHECK(xrt_sched_monitor_rounds(s) > 0);
     if (observer.window > 2u)
         fprintf(stderr, "monitor took %llu rounds in the quiet window, %llu in all\n",
             (unsigned long long)observer.window, (unsigned long long)xrt_sched_monitor_rounds(s));
     CHECK(observer.window <= 2u);
     xrt_native_task_release(id,1);
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
+    CHECK(!probe.sleep.operation && !probe.sleep.ready && !xrt_sched_timer_pending(s));
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
 }
 
 /* A short step: a few hundred multiply-adds, far below the long-step

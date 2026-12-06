@@ -29,10 +29,12 @@ static bool rbc_lir_map_point(RbcLirCompiler *c, const XrLirInstructionView *i) 
             type == XR_LIR_MAP_STRING_I64;
     }
     if (i->op >= XR_LIR_MAP_RETAIN && i->op <= XR_LIR_MAP_REF_WRITE) return true;
-    if (i->op == XR_LIR_CELL_NEW) return i->type == XR_LIR_MAP_STRING_I64_CELL;
-    if (i->op == XR_LIR_CELL_READ) return i->type == XR_LIR_MAP_STRING_I64;
+    if (i->op == XR_LIR_CELL_NEW) return xr_lir_map_local_cell(c->input, i->type);
+    if (i->op == XR_LIR_CELL_READ)
+        return i->type == XR_LIR_MAP_STRING_I64 || xr_lir_json_map_element(c->input, i->type) ||
+            xr_lir_record_map_element(c->input, i->type);
     XrLirType type = XR_LIR_TYPE_INVALID;
     return i->op == XR_LIR_CELL_WRITE && xr_lir_value_type(c->input,
         (XrLirValue){c->input, c->function.id, i->operands[0]}, &type) == XR_LIR_OK &&
-        type == XR_LIR_MAP_STRING_I64_CELL;
+        xr_lir_map_local_cell(c->input, type);
 }

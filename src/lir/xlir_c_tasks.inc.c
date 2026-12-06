@@ -215,6 +215,10 @@ static void c_task_calls(LirC *c) {
             const XrLirBlockData *block = &f->blocks[b];
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
                 const XrLirInstructionView *v = &block->instructions[i].view;
+                if (v->op == XR_LIR_INVOKE_INDIRECT && c_task_step(c, id)) {
+                    c_error(c, XR_LIR_C_UNSUPPORTED, "throwing callable requires a synchronous native caller");
+                    return;
+                }
                 if ((v->op != XR_LIR_CALL && !c_step_invoke(c, id, v)) || !c_task_step(c, v->callee) ||
                     !c_located(&v->source)) continue;
                 if (c->location_count == UINT32_MAX) {

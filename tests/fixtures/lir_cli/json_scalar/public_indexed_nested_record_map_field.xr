@@ -1,0 +1,29 @@
+import {Envelope, defaultsRun, read, readEnvelope, readKnownEnvelope} from "./generic-forward"
+
+fn verify() {
+    const text = "{\"before\":true,\"section\":{\"bucket\":{\"entries\":{\"港\":{\"id\":9007199254740997,\"ignored\":[]},\"a\":{\"id\":-3,\"label\":\"海\"}}}},\"tail\":4,\"after\":null}"
+    const direct = readEnvelope(text, JSON.UnknownFields.Ignore)
+    const keys = direct.value.section.bucket.entries.keys()
+    print(keys[0])
+    print(keys[1])
+    print(direct.value.section.bucket.entries["港"].id)
+    print(direct.value.section.bucket.entries["港"].label)
+    print(direct.value.section.bucket.entries["a"].label)
+    print(direct.value.backup == null)
+    print(direct.rest.keys()[0])
+    print(direct.rest.keys()[1])
+
+    const valid = "{\"section\":{\"bucket\":{\"entries\":{\"z\":{\"id\":8}}}},\"backup\":{\"bucket\":{\"entries\":{\"r\":{\"id\":-9}}}},\"tail\":13,\"尾\":false}"
+    const generic = read<Envelope>(valid, JSON.UnknownFields.Reject)
+    print(generic.value.section.bucket.entries["z"].id)
+    print(generic.value.backup!.bucket.entries["r"].id)
+    print(generic.value.tail)
+    print(generic.rest.keys()[0])
+
+    const known = readKnownEnvelope("{\"section\":{\"bucket\":{\"entries\":{}}},\"backup\":null,\"tail\":0}", JSON.UnknownFields.Reject)
+    print(len(known.value.section.bucket.entries))
+    print(known.value.backup == null)
+    print(len(known.rest))
+    print(defaultsRun())
+}
+verify()

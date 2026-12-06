@@ -1,0 +1,8 @@
+fn consume(values: move Array<string>) throws(JSON.ParseError) -> i64 {
+    return len(values)
+}
+fn show() {
+    var values = ["name"]
+    print(try! consume(move values))
+}
+show()

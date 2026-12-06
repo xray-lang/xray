@@ -266,10 +266,11 @@ static const char *c_builtin_type(XrLirType type) {
     if (type == XR_LIR_I64_CELL) return "int64_t *";
     if (type == XR_LIR_I64_REF) return "XrlI64Ref";
     if (type == XR_LIR_FUNCTION_SCOPE) return "uint32_t";
+    if (type == XR_LIR_RUNE) return "uint64_t";
     if (type == XR_LIR_ARRAY || xr_lir_map_element(type) || type == XR_LIR_SET_I64) return "XrtManagedHeader *";
     if (type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF ||
         type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF ||
-        type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_STRING_I64_REF ||
+        type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_JSON_CELL || type == XR_LIR_MAP_STRING_I64_REF ||
         type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF) return "XrtPlace";
     static const char *const types[] = {NULL, "void", "_Bool", "int8_t", "int16_t",
         "int32_t", "int64_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t",
@@ -455,7 +456,7 @@ static bool c_scalar(LirC *c, XrLirType type) {
     c->string_values |= type == XR_LIR_STRING || type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF;
     c->state |= type == XR_LIR_STATE || type == XR_LIR_STATE_REF;
     c->arrays |= type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF;
-    c->maps |= xr_lir_map_element(type) || type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_STRING_I64_REF;
+    c->maps |= xr_lir_map_value_type(c->request->module,type) || type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_STRING_I64_REF;
     c->sets |= type == XR_LIR_SET_I64 || type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF;
     c->views |= c_slice_type(c, type);
     c->i64_refs |= type == XR_LIR_I64_REF;
@@ -497,18 +498,31 @@ static bool c_string_binding_point(LirC *c, const XrLirInstructionView *v) {
         xr_lir_string_binding(c->request->module,
             (XrLirValue){c->request->module, c->function.id, v->operands[0]});
 }
+static bool c_status_result_point(LirC *c, XrLirType type) {
+    /* Admission runs before the value plan supplies the constructed layout.
+     * The admitted status types below reserve source IDs in either pass. */
+    XrLirTypeView shape;
+    return (type >= XR_LIR_TYPE_COUNT &&
+            xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
+            (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP ||
+                xr_lir_record_map_element(c->request->module, type) ||
+                (shape.kind == XR_LIR_TYPE_NULLABLE &&
+                    xr_lir_invoke_nominal_payload_type(c->request->module, shape.element)) ||
+                xr_lir_json_scalar_type(c->request->module, type))) || c_values_owned_type(c, type);
+}
 static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
     if (c_string_binding_point(c, v) || c_display_point(c, v) || xr_lir_string_role(c->request->module, v) ||
         xr_lir_range_point(c->request->module, v)) return true;
-    if (v->op == XR_LIR_INVOKE) return c_values_owned_type(c, v->type);
+    if (xr_lir_typed_invoke(v->op)) return c_status_result_point(c, v->type);
     if ((v->op == XR_LIR_RET || v->op == XR_LIR_RETURN_ERROR) && c->view.error &&
-        c_values_owned_type(c, c->view.result))
+        c_status_result_point(c, c->view.result))
         return true;
     if (v->op == XR_LIR_BR && v->edges[0].argument_count &&
         c_value_type(c, v->edges[0].arguments[0]) == XR_LIR_STRING)
         return true;
     if (v->op == XR_LIR_STRING_LITERAL || v->op == XR_LIR_STRING_I64 || v->op == XR_LIR_STRING_F64 ||
-        v->op == XR_LIR_STRING_CONCAT || v->op == XR_LIR_STRING_SLICE || v->op == XR_LIR_STRING_REPLACE ||
+        v->op == XR_LIR_STRING_RUNE || v->op == XR_LIR_STRING_CONCAT ||
+        v->op == XR_LIR_STRING_SLICE || v->op == XR_LIR_STRING_REPLACE ||
         v->op == XR_LIR_STRING_RETAIN ||
         v->op == XR_LIR_STRING_PRINT || v->op == XR_LIR_STRING_LEN || v->op == XR_LIR_STRING_BYTE_LEN ||
         v->op == XR_LIR_I64_TRY_PARSE || v->op == XR_LIR_F64_TRY_PARSE || v->op == XR_LIR_BOOL_TRY_PARSE ||
@@ -621,7 +635,7 @@ static void c_prepare_divisors(LirC *c) {
     }
 }
 static bool c_arithmetic_point(const LirC *c, const XrLirInstructionView *v) {
-    return v->op == XR_LIR_ARITHMETIC_PANIC || v->op == XR_LIR_FTOI ||
+    return v->op == XR_LIR_ARITHMETIC_PANIC || v->op == XR_LIR_FTOI || v->op == XR_LIR_RUNE_FROM_I64 ||
         ((v->op == XR_LIR_DIV || v->op == XR_LIR_REM) &&
         c->fixed_divisors && !c->fixed_divisors[v->operands[1]]);
 }
@@ -702,7 +716,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             }
         }
     }
-    if (c_callable_point(c,v)) {
+    if (c_callable_point(c,v) || v->op == XR_LIR_INVOKE_INDIRECT) {
         if (c_located(&v->source)) {
             if (c->location_count == UINT32_MAX) c_error(c,XR_LIR_C_OVERFLOW,"C source inventory overflows");
             else ++c->location_count;
@@ -764,7 +778,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             c->state = true;
             break;
         case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE:
-        case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_CONCAT: case XR_LIR_STRING_SLICE:
+        case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT: case XR_LIR_STRING_SLICE:
         case XR_LIR_STRING_REPLACE:
         case XR_LIR_STRING_RETAIN:
         case XR_LIR_STRING_DROP: case XR_LIR_STRING_CELL_DROP: case XR_LIR_STRING_PRINT:
@@ -818,6 +832,15 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 if (c->location_count==UINT32_MAX)
                     c_error(c,XR_LIR_C_OVERFLOW,"C source inventory overflows");
                 else ++c->location_count;
+            }
+            break;
+        case XR_LIR_RUNE_FROM_I64:
+            c->runtime = true;
+            if (c_located(&v->source)) {
+                if (c->location_count == UINT32_MAX)
+                    c_error(c, XR_LIR_C_OVERFLOW, "source location count exceeds 32 bits");
+                else
+                    ++c->location_count;
             }
             break;
         case XR_LIR_ARITHMETIC_PANIC:
@@ -1658,8 +1681,15 @@ static void c_division(LirC *c, const XrLirInstructionView *v) {
     c_text(c, guarded ? "; }\n" : ";\n");
 }
 static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
-    XrLirFunctionView callee;
-    xr_lir_function_view(c->request->module,(XrLirFunction){c->request->module,v->callee},&callee);
+    bool indirect = v->op == XR_LIR_INVOKE_INDIRECT;
+    XrLirFunctionView callee = {0};
+    XrLirCallableType signature = {0};
+    if (indirect) {
+        XR_CHECK(c_callable_type(c, c_value_type(c, v->operands[0]), &signature) && signature.throws,
+            "verified indirect Invoke has its exact throwing signature");
+        callee.result = signature.result;
+        callee.error = signature.error_type;
+    } else xr_lir_function_view(c->request->module,(XrLirFunction){c->request->module,v->callee},&callee);
     XrLirBlockView normal,failure;
     xr_lir_block_view(c->request->module,(XrLirBlock){c->request->module,c->function.id,v->edges[0].target},&normal);
     xr_lir_block_view(c->request->module,(XrLirBlock){c->request->module,c->function.id,v->edges[1].target},&failure);
@@ -1668,7 +1698,8 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
      * is empty until the callee moves the thrown bytes in. */
     bool error_home=c->homes && c->homes->values[failure.parameters[0]].value_home;
     if (owned || error_home) c_values_ensure(c,source);
-    if ((c->seen[v->callee - 1] & LIR_C_TIMEOUT_ROOT_STEP) && c_timeout_root_invoke(c,c->function.id,v->callee)) {
+    if (!indirect && (c->seen[v->callee - 1] & LIR_C_TIMEOUT_ROOT_STEP) &&
+        c_timeout_root_invoke(c,c->function.id,v->callee)) {
         c_text(c,"    "); c_value(c,failure.parameters[0]);
         c_format(c," = (%s){0};\n",c_type(c,callee.error));
         c_text(c,"    { volatile int64_t xrl_status = xrt_native_task_drive_step("); c_fresh_step_call(c,v->callee);
@@ -1689,20 +1720,27 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
     /* Like a guarded division, keep both verified guest continuations
      * visible even when MSVC inlines a call with a constant argument. */
     c_text(c,"    { volatile uint8_t xrl_status = ");
-    c_function_name(c,v->callee);
-    c_text(c,"(");
-    if (owned) {
-        c_values_call_landing(c,v->callee,normal.parameters[0]);
-        c_text(c,", ");
+    if (indirect) {
+        c_callable_entry(c, v->operands[0], false);
+        if (owned) c_callable_landing(c, normal.parameters[0]);
+        c_text(c, ", ");
+    } else {
+        c_function_name(c,v->callee);
+        c_text(c,"(");
+        if (owned) {
+            c_values_call_landing(c,v->callee,normal.parameters[0]);
+            c_text(c,", ");
+        }
     }
-    for (uint32_t a=0;a<v->operand_count;++a) {
-        c_call_argument(c,callee.parameter_types[a],v->operands[a]);
+    for (uint32_t a = indirect; a < v->operand_count; ++a) {
+        XrLirType type = indirect ? signature.parameters[a - 1].type : callee.parameter_types[a];
+        c_call_argument(c, type, v->operands[a]);
         c_text(c,", ");
     }
     if (callee.result != XR_LIR_UNIT && !owned) c_format(c,"&v%" PRIu32 ", ",normal.parameters[0]);
     c_text(c,"&");
     c_value(c,failure.parameters[0]);
-    if (c_strict_utf8_function(c, v->callee)) c_format(c, ", UINT32_C(%" PRIu32 ")", source);
+    if (!indirect && c_strict_utf8_function(c, v->callee)) c_format(c, ", UINT32_C(%" PRIu32 ")", source);
     if (!v->edges[0].argument_count) {
         c_format(c, ");\n"
             "        if (xrl_status == UINT8_C(0)) goto bb%" PRIu32 ";\n"
@@ -2257,7 +2295,9 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_format(c, "    v%" PRIu32 " = xrl_literal%" PRIu64 ";\n", v->result, v->bits);
             break;
         case XR_LIR_CONST:
-            if (v->type == XR_LIR_PTR)
+            if (v->type == XR_LIR_RUNE)
+                c_format(c, "    v%" PRIu32 " = UINT64_C(%" PRIu64 ");\n", v->result, v->bits);
+            else if (v->type == XR_LIR_PTR)
                 c_format(c, "    v%" PRIu32 " = 0;\n", v->result);
             else if (v->type == XR_LIR_F64 || v->type == XR_LIR_F32) {
                 /* Floats reconstruct from their exact bits. Never route them
@@ -2285,6 +2325,13 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_ITOF: case XR_LIR_FTOI:
             c_float_conversion(c, v);
             break;
+        case XR_LIR_RUNE_FROM_I64: {
+            uint32_t location = c_located(&v->source) ? ++c->location_cursor : 0;
+            c_format(c, "    v%" PRIu32 " = xrt_native_rune_from_i64(", v->result);
+            c_value(c, v->operands[0]);
+            c_format(c, ", UINT32_C(%" PRIu32 "));\n", location);
+            break;
+        }
         case XR_LIR_FADD: case XR_LIR_FSUB: case XR_LIR_FMUL: case XR_LIR_FDIV: case XR_LIR_FCMP:
             c_float_operation(c,v);
             break;
@@ -2343,7 +2390,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_BR:
             c_edge(c, &v->edges[0], 1, string_source, 0);
             break;
-        case XR_LIR_INVOKE:
+        case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT:
             c_invoke(c,v,string_source);
             break;
         case XR_LIR_ARITHMETIC_PANIC:

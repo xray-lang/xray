@@ -19,6 +19,7 @@
 #include "xxir_type_copy_control.h"
 #include "xxir_class_hierarchy_internal.h"
 #include "xxir_receive_control.h"
+#include "xxir_json_domain.h"
 
 XR_FUNC XrXirCompileLimits xr_xir_compile_default_limits(void) {
     return (XrXirCompileLimits){
@@ -275,6 +276,17 @@ XrXirType xr_xir_cell_element(const XrXirTypes *types, XrXirType type) {
 }
 XrXirType xr_xir_array_element(const XrXirTypes *types, XrXirType type) {
     return type_element(types, type, XR_XIR_TYPE_ARRAY);
+}
+XR_FUNC XrXirType xr_xir_nested_i64_array_element(const XrXirTypes *types, XrXirType type) {
+    XrXirType element = xr_xir_array_element(types, type);
+    if (!xr_xir_type_is_array(types, element)) return XR_XIR_UNIT;
+    XrXirType inner = element;
+    for (uint32_t depth = 0; depth < 128; ++depth) {
+        inner = xr_xir_array_element(types, inner);
+        if (inner == XR_XIR_I64) return element;
+        if (!xr_xir_type_is_array(types, inner)) break;
+    }
+    return XR_XIR_UNIT;
 }
 XR_FUNC XrXirType xr_xir_nullable_element(const XrXirTypes *types, XrXirType type) {
     return type_element(types, type, XR_XIR_TYPE_NULLABLE);
@@ -614,6 +626,7 @@ XrXirType xr_xir_operand_type(const XrXirFunction *function, uint32_t value) {
 #include "xxir_nominal_native.inc.c"
 #include "xxir_nominal.inc.c"
 #include "xxir_type_description.inc.c"
+#include "xxir_json_encoding_shape.inc.c"
 #include "xxir_nominal_identity.inc.c"
 #include "xxir_class_hierarchy.inc.c"
 #include "xxir_nominal_layout.inc.c"

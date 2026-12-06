@@ -8,6 +8,66 @@
  */
 #include "lir_array_ref_fixture.h"
 
+static void array_bool_formal_rejected(bool finish_plan) {
+    XrLirModule *m = NULL;
+    OK(xr_lir_array_module_create(NULL, &m));
+    XrLirType ref = XR_LIR_ARRAY_REF;
+    XrLirFunction function = {0};
+    XrLirFunctionSpec spec = {.name="formal", .name_length=6, .parameters=&ref,
+        .parameter_count=1, .result=XR_LIR_UNIT};
+    OK(xr_lir_declare_function(m, &spec, &function));
+    XrLirValue input = {0};
+    OK(xr_lir_function_parameter(m, function, 0, &input));
+    if (finish_plan) {
+        OK(xr_lir_set_array_shape(m, input, &(XrLirArrayShape){XR_LIR_U8}));
+        OK(xr_lir_define_function(m, function));
+        XrLirBlock block = {0};
+        OK(xr_lir_add_block(m, function, NULL, 0, &block));
+        OK(xr_lir_set_entry(m, function, block));
+        OK(xr_lir_set_terminator(m, block, &(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT}));
+        /* The finished-module receiver also checks the type of an unused formal. */
+        m->functions[function.id - 1].values[input.id - 1].array_element = XR_LIR_I1;
+        CHECK(xr_lir_module_finish(m, NULL) == XR_LIR_VERIFY_ERROR);
+        CHECK(!xr_lir_module_is_readable(m));
+        XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
+        XrCompileResources *resources = NULL;
+        CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
+        XrLirCRequest request = {.module=m,.entry=function,.resources=resources,.translation_unit="bool-formal.c"};
+        XrLirCOutput native = {0};
+        CHECK(xr_lir_emit_c(&request, &native, NULL) != XR_LIR_C_OK && !native.bytes);
+        xr_compile_resources_release(resources);
+        XrRbcProgram *program = NULL;
+        CHECK(xr_rbc_compile(m, function, &program, NULL) == XR_RBC_COMPILE_INVALID && !program);
+    } else {
+        CHECK(xr_lir_set_array_shape(m, input, &(XrLirArrayShape){XR_LIR_I1}) == XR_LIR_INVALID_ARGUMENT);
+    }
+    xr_lir_module_destroy(m);
+}
+
+static void array_bool_borrow_rejected(void) {
+    XrLirModule *m = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    m->needs_bool_array = true;
+    OK(xr_lir_array_catalog_install(m));
+    uint32_t create;
+    OK(xr_lir_array_operation(m, XR_LIR_I1, XR_LIR_ARRAY_OP_NEW, &create));
+    XrLirFunction function = {0};
+    const XrLirFunctionSpec spec = {.name="borrow",.name_length=6,.result=XR_LIR_UNIT};
+    OK(xr_lir_declare_function(m, &spec, &function));
+    OK(xr_lir_define_function(m, function));
+    XrLirBlock block = {0};
+    OK(xr_lir_add_block(m, function, NULL, 0, &block));
+    OK(xr_lir_set_entry(m, function, block));
+    XrLirValue array = {0}, binding = {0}, borrow = {0};
+    OK(xr_lir_emit_value(m, block, &(XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_ARRAY,
+        .intrinsic=create}, &array));
+    OK(xr_lir_emit_value(m, block, &(XrLirInstruction){.op=XR_LIR_CELL_NEW,.type=XR_LIR_ARRAY_CELL,
+        .operands=&array,.operand_count=1}, &binding));
+    CHECK(xr_lir_emit_value(m, block, &(XrLirInstruction){.op=XR_LIR_ARRAY_BORROW,.type=XR_LIR_ARRAY_REF,
+        .operands=&binding,.operand_count=1}, &borrow) == XR_LIR_VERIFY_ERROR && !borrow.id);
+    xr_lir_module_destroy(m);
+}
+
 static void array_reference_readonly(void) {
     XrLirModule *m = NULL;
     OK(xr_lir_array_module_create(NULL, &m));
@@ -41,6 +101,9 @@ static void array_reference_readonly(void) {
 
 static void array_reference_owners(void) {
     array_reference_readonly();
+    array_bool_formal_rejected(false);
+    array_bool_formal_rejected(true);
+    array_bool_borrow_rejected();
     const XrLirType elements[] = {XR_LIR_I64, XR_LIR_STRING, XR_LIR_U8, XR_LIR_U64};
     for (size_t i = 0; i < sizeof(elements) / sizeof(*elements); ++i) {
         XrLirModule *input = NULL, *copy = NULL, *inlined = NULL;
