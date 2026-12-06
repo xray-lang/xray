@@ -255,3 +255,4 @@ tests/fixtures/lir_catalog_root/derived_class_forwarder/struct-array-consumer.ou
 tests/fixtures/lir_cli/json_scalar/public_generic_json_array_union_encode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_materialized_nullable_class.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_generic_merge.out text eol=lf
+tests/fixtures/lir_cli/json_scalar/public_generic_typed_array_union_encode.out text eol=lf

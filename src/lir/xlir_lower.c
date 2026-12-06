@@ -1752,7 +1752,7 @@ static bool lower_scope_timer(const LowerFunction *, uint32_t frontier);
  * which the selected edges move or retire. */
 static bool lower_invoke_owner_parameter(const Lower *c, XrXirType type) {
     XrLirType carrier = lower_type(c, type);
-    if ((xr_lir_invoke_scalar_union(c->module, carrier) || xr_lir_invoke_json_array_string_union(c->module, carrier)) &&
+    if ((xr_lir_invoke_scalar_union(c->module, carrier) || xr_lir_invoke_array_string_union(c->module, carrier)) &&
         !xir_json_encoding_union(c->source->types, type)) return false;
     return type == XR_XIR_STRING || xr_lir_invoke_edge_owner_type(c->module, carrier);
 }

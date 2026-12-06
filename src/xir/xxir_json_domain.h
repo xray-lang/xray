@@ -65,8 +65,11 @@ static inline const XrXirTypeNode *xir_json_encoding_union(const XrXirTypes *typ
     const XrXirTypeNode *node = xr_xir_type_node(types, type);
     if (!node || node->kind != XR_XIR_TYPE_DATA_UNION || node->parameter_count > XIR_JSON_UNION_MEMBER_LIMIT ||
         !xr_xir_data_union_shape(types, type)) return NULL;
-    if (node->parameter_count == 2 && node->parameters[0].type == XR_XIR_STRING &&
-        xr_xir_json_array_type(types, node->parameters[1].type)) return node;
+    if (node->parameter_count == 2 && node->parameters[0].type == XR_XIR_STRING) {
+        XrXirType array = node->parameters[1].type;
+        if (xr_xir_json_array_type(types, array) || xr_xir_json_scalar_array_element(types, array) != XR_XIR_UNIT)
+            return node;
+    }
     bool classes = xr_xir_type_is_class(types, node->parameters[0].type);
     for (uint32_t i = 0; i < node->parameter_count; ++i) {
         XrXirType member = node->parameters[i].type;

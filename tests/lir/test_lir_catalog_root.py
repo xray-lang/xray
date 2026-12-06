@@ -1104,6 +1104,7 @@ def run_json_generic_encode_controls(args, work):
     run_public_json_document(args, work / "warm-scalar-unions", "public_generic_scalar_union_encode")
     run_public_json_document(args, work / "warm-rune-unions", "public_generic_rune_union_encode")
     run_public_json_document(args, work / "warm-json-array-union", "public_generic_json_array_union_encode")
+    run_public_json_document(args, work / "warm-typed-array-unions", "public_generic_typed_array_union_encode")
     run_public_json_document(args, work / "warm-array-value", "public_generic_array_value")
     value_only = work / "value-only.xr"
     value_only.write_bytes(
@@ -1174,6 +1175,13 @@ def run_json_generic_encode_controls(args, work):
     run_cold_pair(args, work / "cold-json-array-union", "cold-generic-encode", root, packet, digest, consumer,
                   fixture.with_suffix(".out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
+    consumer.rename(work / fixture.name)
+    fixture = fixtures / "public_generic_typed_array_union_encode.xr"
+    consumer = root / "json" / fixture.name
+    shutil.copyfile(fixture, consumer)
+    run_cold_pair(args, work / "cold-typed-array-unions", "cold-generic-encode", root, packet, digest, consumer,
+                  fixture.with_suffix(".out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer}, root)
 
     shutil.copyfile(fixtures / provider.name, work / provider.name)
     unsupported = {
@@ -1181,8 +1189,9 @@ def run_json_generic_encode_controls(args, work):
         "tuple-field": b"print(box(('x', values)))\n",
         "union-arm": (b"fn attempt(value: string | Map<string, bool>) { print(box(value)) }\n"
                       b"attempt(values)\n"),
-        "different-union-array": (b"fn attempt(value: string | Array<i64>) { print(box(value)) }\n"
-                                  b"const items: Array<i64> = [7]; attempt(items)\n"),
+        "nested-union-array": (b"fn attempt(value: string | Array<Array<i64>>) { print(box(value)) }\n"
+                               b"const row: Array<i64> = [7]\n"
+                               b"const items: Array<Array<i64>> = [row]; attempt(items)\n"),
     }
     for shape, use in unsupported.items():
         source = (b'import {box} from "./public_generic_encode_provider"\n'

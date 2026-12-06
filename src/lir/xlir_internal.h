@@ -465,11 +465,13 @@ static inline bool xr_lir_invoke_scalar_union(const XrLirModule *m, XrLirType ty
     return true;
 }
 
-static inline bool xr_lir_invoke_json_array_string_union(const XrLirModule *m, XrLirType type) {
+static inline bool xr_lir_invoke_array_string_union(const XrLirModule *m, XrLirType type) {
     const XrLirRecordField *fields = NULL;
-    return xr_lir_invoke_union_fields(m, type, &fields) == 2 &&
-        fields[0].type == XR_LIR_STRING && !fields[0].array_element &&
-        fields[1].type == XR_LIR_ARRAY && xr_lir_json_scalar_type(m, fields[1].array_element);
+    if (xr_lir_invoke_union_fields(m, type, &fields) != 2 ||
+        fields[0].type != XR_LIR_STRING || fields[0].array_element || fields[1].type != XR_LIR_ARRAY) return false;
+    XrLirType element = fields[1].array_element;
+    return element == XR_LIR_I64 || element == XR_LIR_STRING || element == XR_LIR_I1 || element == XR_LIR_F64 ||
+        xr_lir_json_scalar_type(m, element);
 }
 
 static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType type) {
@@ -478,7 +480,7 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
         type == XR_LIR_MAP_STRING_STRING || xr_lir_json_scalar_type(m, type) || xr_lir_json_map_element(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)) ||
         (xr_lir_boxed_type(m, type) &&
-            (xr_lir_invoke_scalar_union(m, type) || xr_lir_invoke_json_array_string_union(m, type)))) return true;
+            (xr_lir_invoke_scalar_union(m, type) || xr_lir_invoke_array_string_union(m, type)))) return true;
     if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(m, type, &shape) != XR_LIR_OK ||
         !xr_lir_inline_aggregate_type(m, type)) return false;
     if (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_TUPLE) return true;
