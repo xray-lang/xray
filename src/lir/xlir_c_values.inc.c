@@ -261,7 +261,7 @@ static bool c_values_owned_type(LirC *c, XrLirType type) {
     if (type >= XR_LIR_TYPE_COUNT &&
         xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE &&
-        (shape.element == XR_LIR_STRING || shape.element == XR_LIR_MAP_STRING_I64)) {
+        xr_lir_invoke_managed_nullable_element(c->request->module, shape.element)) {
         /* This result also reserves source IDs before the value homes exist. */
         XrLirTypeLayout layout = {0};
         return xr_lir_type_layout(c->request->module, type, &layout) == XR_LIR_OK && layout.managed;

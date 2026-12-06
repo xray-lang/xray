@@ -103,6 +103,11 @@ fn jsonIsNullDocument(text: string) -> bool {
     return end > start && jsonWhitespaceEnd(bytes, end) == len(bytes)
 }
 
+export fn jsonParseNullableObjectDocument(text: string) throws(JSON.ParseError) -> JSON.Object? {
+    if (jsonIsNullDocument(text)) { return null }
+    return try jsonParseDynamicObject(text)
+}
+
 export fn jsonParseNullableIntegerDocument(text: string) throws(JSON.ParseError) -> i64? {
     if (jsonIsNullDocument(text)) { return null }
     return try jsonParseIntegerDocument(text)

@@ -396,6 +396,9 @@ XR_FUNC bool xr_lir_internal_state_layout_valid(const XrLirModule *, const XrLir
 XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *, XrLirType, uint32_t *, uint32_t *);
 XR_FUNC bool xr_lir_internal_terminal(XrLirOp op);
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *, XrLirType);
+static inline bool xr_lir_invoke_managed_nullable_element(const XrLirModule *m, XrLirType element) {
+    return element == XR_LIR_STRING || element == XR_LIR_MAP_STRING_I64 || xr_lir_json_map_element(m, element);
+}
 static inline bool xr_lir_invoke_landing_cell(const XrLirModule *m, const XrLirValueData *value) {
     return value->type == XR_LIR_MAP_JSON_CELL ||
         (value->type == XR_LIR_ARRAY_CELL && xr_lir_json_scalar_type(m, value->array_element));
