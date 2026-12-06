@@ -1376,6 +1376,8 @@ static XrXirStatus json_rest_reader_token(const XrXirModule *module, const XrXir
     }
 }
 
+#include "xxir_json_rest_matrix_verify.inc.c"
+
 static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, const XrXirProofContext *proof,
     const XrXirConstruction *construction, XrXirType schema, uint32_t result, uint32_t owner,
     XrCompileRequestControl *control) {
@@ -1448,7 +1450,11 @@ static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, c
         status = json_rest_reader_token(module, body, arguments, owner, array, input[2], i, &budget, control);
         if (status != XR_XIR_OK) return status;
     }
-    if (!derived) return value->op == XR_XIR_STRUCT_NEW ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+    if (!derived) {
+        if (value->op != XR_XIR_STRUCT_NEW) return XR_XIR_BAD_TYPE;
+        JsonRestMatrixProof output_proof = {module,construction,body,arguments,owner,budget,0,control};
+        return json_rest_matrix_fields(&output_proof, value, NULL, 128);
+    }
     if (value->op != XR_XIR_CALL || !json_class_reader_constructor(module, value) || value_id + 1 != result + body->parameter_count)
         return XR_XIR_BAD_TYPE;
     XrXirStatus status = xir_json_class_constructor_prove(context, proof, construction, schema,
