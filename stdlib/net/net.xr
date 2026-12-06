@@ -173,7 +173,7 @@ export fn resolve(hostname: string) -> IpAddress? {
 // Try each resolved address in RFC 8305 interleaved order under one overall
 // deadline. The last per-address failure code decides the thrown error so a
 // refused loopback dial surfaces Refused, not a generic Io.
-fn _dialTcp(host: string, port: i64, deadline: i64) -> NetConn {
+fn _dialTcp(host: string, port: i64, deadline: i64) throws(NetError) -> NetConn {
     var addrs = _resolveAddresses(host)
     if (len(addrs) == 0) { throw NetError.Dns }
     var lastCode = _CODE_IO
@@ -191,8 +191,8 @@ fn _dialTcp(host: string, port: i64, deadline: i64) -> NetConn {
 // The TLS arm hands the fresh TCP conn straight into the handshake
 // primitive, which returns the same handle on success and closes it on
 // failure.
-fn _dialTls(host: string, port: i64, deadline: i64, alpnWire: Array<u8>) -> NetConn {
-    var conn = _dialTcp(host, port, deadline)
+fn _dialTls(host: string, port: i64, deadline: i64, alpnWire: Array<u8>) throws(NetError) -> NetConn {
+    var conn = try _dialTcp(host, port, deadline)
     var code = __tlsHandshake(conn, host, deadline, alpnWire)
     if (code != 0) { throw _classify(code) }
     return conn
