@@ -302,10 +302,10 @@ static bool capture_type(const XrtValuePlan *plan) {
     XrtValueKind kind = plan->view.kind;
     return kind == XRT_VALUE_BOOL || kind == XRT_VALUE_I64 || kind == XRT_VALUE_U8 ||
         kind == XRT_VALUE_U64 || kind == XRT_VALUE_F64 || kind == XRT_VALUE_FUNCTION ||
-        kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_CELL;
+        kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_CELL || xrt_value_plan_json_capture(&plan->view);
 }
 static bool zero_bytes_are_null(void);
-static uint32_t field_owner_depth(const XrtValuePlanSpec *spec);
+static uint32_t slot_owner_depth(const XrtValueSlotSpec *, size_t count);
 
 static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *slots, size_t count, bool record) {
     const bool extended_record_fields = spec->record_scalar_optionals || spec->record_json_fields;
@@ -358,7 +358,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
     if (!required || (required & (required - 1))) return false;
     return (!spec->record_scalar_optionals || scalar_optional_field) &&
         (!spec->record_json_fields || json_field) && dynamic == spec->dynamic_owners &&
-        (!dynamic || (record && zero_bytes_are_null() && field_owner_depth(spec) <= XRT_VALUE_OWNER_DEPTH_LIMIT)) &&
+        (!dynamic || (zero_bytes_are_null() && slot_owner_depth(slots, count) <= XRT_VALUE_OWNER_DEPTH_LIMIT)) &&
         owned == spec->owned_count && required == spec->alignment &&
         end <= SIZE_MAX - (required - 1) && spec->size == ((end + required - 1) & ~(required - 1));
 }
@@ -487,10 +487,10 @@ static bool zero_bytes_are_null(void) {
     memcpy(&owner, zero, sizeof(owner));
     return owner == NULL;
 }
-static uint32_t field_owner_depth(const XrtValuePlanSpec *spec) {
+static uint32_t slot_owner_depth(const XrtValueSlotSpec *slots, size_t count) {
     uint32_t deepest = 0;
-    for (size_t f = 0; f < spec->field_count; ++f)
-        if (spec->fields[f].type->owner_depth > deepest) deepest = spec->fields[f].type->owner_depth;
+    for (size_t i = 0; i < count; ++i)
+        if (slots[i].type->owner_depth > deepest) deepest = slots[i].type->owner_depth;
     return deepest + 1;
 }
 static bool sum_valid(const XrtValuePlanSpec *spec) {
@@ -533,7 +533,8 @@ static bool sum_valid(const XrtValuePlanSpec *spec) {
      * all-zero bytes: tag zero selects variant zero, whose fields are empty
      * when zero by the same rule, down to owner slots that read as NULL. */
     if (spec->owned_count || spec->dynamic_owners != dynamic) return false;
-    return !dynamic || (zero_bytes_are_null() && field_owner_depth(spec) <= XRT_VALUE_OWNER_DEPTH_LIMIT);
+    return !dynamic || (zero_bytes_are_null() &&
+        slot_owner_depth(spec->fields, spec->field_count) <= XRT_VALUE_OWNER_DEPTH_LIMIT);
 }
 /* Fixed storage repeats one unsigned scalar element. Its extent and alignment
  * are the element's, so a wider element never restates a second layout rule. */
@@ -573,6 +574,7 @@ static bool spec_valid(const XrtValuePlanSpec *spec) {
     if (!spec->alignment || spec->alignment > XR_ALIGNMENT_LIMIT || (spec->alignment & (spec->alignment - 1)) ||
         spec->size % spec->alignment || !lease_valid(spec->code) ||
         (spec->dynamic_owners && spec->kind != XRT_VALUE_SUM && spec->kind != XRT_VALUE_NULLABLE &&
+            spec->kind != XRT_VALUE_ENVIRONMENT &&
             !xrt_value_kind_has_fields(spec->kind)) ||
         (spec->json_scalar && spec->kind != XRT_VALUE_SUM) ||
         ((spec->record_scalar_optionals || spec->record_json_fields) && spec->kind != XRT_VALUE_RECORD) ||
@@ -689,7 +691,8 @@ XR_FUNCDEF XrtManagedStatus xrt_value_plan_new(XrtBillingOwner *billing, const X
      * bare row cannot be embedded through a transport that omits that check. */
     plan->class_payload_only = plan_has_class_only_fields(spec);
     plan->owner_depth = !spec->dynamic_owners ? 0 : spec->kind == XRT_VALUE_NULLABLE ?
-        spec->nullable.element->owner_depth + 1 : field_owner_depth(spec);
+        spec->nullable.element->owner_depth + 1 : spec->kind == XRT_VALUE_ENVIRONMENT ?
+        slot_owner_depth(spec->captures, spec->capture_count) : slot_owner_depth(spec->fields, spec->field_count);
     plan->billing = billing;
     plan->allocation_bytes = bytes;
     plan->dependency_count = 0;
@@ -1328,6 +1331,14 @@ XR_FUNCDEF uint32_t xrt_value_sum_tag(const XrtValuePlanSpec *view, const unsign
     default: return 0;
     }
 }
+static const XrtValueSlotSpec *dynamic_owner_slots(const XrtValuePlanSpec *view, size_t *count) {
+    if (view->kind == XRT_VALUE_ENVIRONMENT) {
+        *count = view->capture_count;
+        return view->captures;
+    }
+    *count = view->field_count;
+    return xrt_value_kind_has_fields(view->kind) ? view->fields : NULL;
+}
 /* Plan validation caps dynamic nesting at XRT_VALUE_OWNER_DEPTH_LIMIT, which
  * bounds both recursions below. */
 static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payload, bool live) {
@@ -1351,9 +1362,11 @@ static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payl
             if (payload_child(payload, view->owned_offsets[i])) return false;
         return true;
     }
-    if (xrt_value_kind_has_fields(view->kind)) {
-        for (size_t f = 0; f < view->field_count; ++f) {
-            const XrtValueSlotSpec *field = &view->fields[f];
+    size_t count;
+    const XrtValueSlotSpec *slots = dynamic_owner_slots(view, &count);
+    if (slots) {
+        for (size_t f = 0; f < count; ++f) {
+            const XrtValueSlotSpec *field = &slots[f];
             if (!owner_tags_valid(field->type, payload + field->offset, live)) return false;
         }
         return true;
@@ -1395,9 +1408,11 @@ static bool owner_walk(const XrtValuePlan *plan, unsigned char *payload, XrtValu
     if (view->kind == XRT_VALUE_NULLABLE)
         return !payload[view->nullable.tag_offset] ||
             owner_walk(view->nullable.element, payload + view->nullable.payload_offset, visit, context);
-    if (xrt_value_kind_has_fields(view->kind)) {
-        for (size_t f = 0; f < view->field_count; ++f) {
-            const XrtValueSlotSpec *field = &view->fields[f];
+    size_t count;
+    const XrtValueSlotSpec *slots = dynamic_owner_slots(view, &count);
+    if (slots) {
+        for (size_t f = 0; f < count; ++f) {
+            const XrtValueSlotSpec *field = &slots[f];
             if (!owner_walk(field->type, payload + field->offset, visit, context)) return false;
         }
         return true;
@@ -1441,9 +1456,11 @@ static bool additional_owners_walk(const XrtValuePlan *plan, unsigned char *payl
     if (spec->kind == XRT_VALUE_NULLABLE)
         return !payload[spec->nullable.tag_offset] ||
             additional_owners_walk(spec->nullable.element, payload + spec->nullable.payload_offset, visit, context);
-    if (!xrt_value_kind_has_fields(spec->kind)) return owner_walk(plan, payload, visit, context);
-    for (size_t i = 0; i < spec->field_count; ++i) {
-        const XrtValueSlotSpec *field = &spec->fields[i];
+    size_t count;
+    const XrtValueSlotSpec *slots = dynamic_owner_slots(spec, &count);
+    if (!slots) return owner_walk(plan, payload, visit, context);
+    for (size_t i = 0; i < count; ++i) {
+        const XrtValueSlotSpec *field = &slots[i];
         if (!additional_owners_walk(field->type, payload + field->offset, visit, context)) return false;
     }
     return true;

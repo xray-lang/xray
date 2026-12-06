@@ -268,6 +268,10 @@ static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *s
         (shape->kind == XRT_VALUE_SUM && (shape->json_scalar || xrt_value_plan_path_segment(shape))) ||
         xrt_value_spec_payloadless_sum(shape) || xrt_value_plan_nested_array_element(shape);
 }
+static inline bool xrt_value_plan_json_capture(const XrtValuePlanSpec *shape) {
+    return shape->kind == XRT_VALUE_SUM && shape->json_scalar && shape->dynamic_owners &&
+        shape->sum.variant_count == XR_XIR_JSON_ARM_COUNT;
+}
 /* This describes, but does not acquire, a reference. RuntimeTypePlan takes its
  * own reference when it receives the lease; ValuePlan never owns that plan. */
 XR_FUNC XrtManagedLease xrt_value_plan_lease(XrtValuePlan *);
