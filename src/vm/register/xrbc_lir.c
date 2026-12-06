@@ -2916,7 +2916,14 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
     bool inline_array_result = root.result == XR_LIR_ARRAY &&
         xr_lir_array_result_view(input, entry, &root_array) == XR_LIR_OK &&
         xr_lir_inline_array_ordinal(input, root_array.element);
-    if (inline_array_result || (rbc_lir_inline_type(input,root.result) && xr_lir_boxed_type(input,root.result)) ||
+    const XrLirRecordField *json_fields = NULL;
+    const XrLirSumVariant *json_variants = NULL;
+    uint32_t field_count = 0, variant_count = 0;
+    bool json_result = xr_lir_json_scalar_type(input, root.result) &&
+        xr_lir_sum_variants(input, root.result, &json_fields, &field_count, &json_variants, &variant_count) &&
+        variant_count == XR_XIR_JSON_ARM_COUNT;
+    if (inline_array_result || (!json_result && rbc_lir_inline_type(input,root.result) &&
+        xr_lir_boxed_type(input,root.result)) ||
         rbc_lir_slice_type(input,root.result))
         return rbc_lir_error(d,XR_RBC_COMPILE_UNSUPPORTED,"inline value results require an internal typed caller",(XrLirSource){0});
     uint32_t *ids = xr_malloc(all * sizeof(*ids));

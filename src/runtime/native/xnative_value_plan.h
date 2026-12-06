@@ -337,6 +337,7 @@ XR_FUNC XrtManagedStatus xrt_value_publish(const XrtValuePlan *, const void *, X
 XR_FUNC XrtManagedStatus xrt_value_prepare_immortal(const XrtValuePlan *, const void *, XrtManagedImmortal *);
 /* A value about to outlive its execution: see xrt_managed_thaw. */
 XR_FUNC XrtManagedStatus xrt_value_thaw(const XrtValuePlan *, void *);
+XR_FUNC XrtManagedStatus xrt_value_thaw_json_result(const XrtValuePlan *, void *);
 
 /* Accumulate pins from complete, stable input rows. On failure the count
  * also includes any retained prefix of the failing row. Release in row order

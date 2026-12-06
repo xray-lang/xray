@@ -1688,6 +1688,29 @@ static XrRbcStatus rbc_worker_error_return(const XrRbcModule *module,XrRbcStack 
     return XR_RBC_OK;
 }
 
+static XrtManagedStatus rbc_value_json_outcome(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, uint32_t value) {
+    XrRbcOwnedJson *result = stack->json_result;
+    const XrLirValueHome *home = rbc_value_home(activation->code, value);
+    if (!home || result->plan || home->type != result->type ||
+        result->type != activation->code->homes->result_type || home->landing)
+        return XRT_MANAGED_ARGUMENT;
+    RbcValuePayload payload;
+    XrtManagedStatus status = rbc_value_payload(module, stack, rbc_value_origin(activation, value), &payload);
+    if (status != XRT_MANAGED_OK) return status;
+    const XrtValuePlan *plan = NULL;
+    status = rbc_value_image_plan(module, stack, result->type, &plan);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!xrt_value_plan_retain((XrtValuePlan *)plan)) return XRT_MANAGED_REFCOUNT;
+    status = xrt_value_copy_empty(plan, payload.address, result->value);
+    if (status != XRT_MANAGED_OK) xrt_value_plan_drop((XrtValuePlan *)plan);
+    else {
+        result->plan = (XrtValuePlan *)plan;
+        stack->slots[0] = (XrRbcRegister){0};
+    }
+    return status;
+}
+
 static XrRbcStatus rbc_value_return(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
     size_t depth=stack->depth;
@@ -1701,7 +1724,9 @@ static XrRbcStatus rbc_value_return(const XrRbcModule *module, XrRbcStack *stack
     if (worker_error) return rbc_worker_error_return(module,stack,activation,access,&frame,source);
     const XrLirValueHome *home=rbc_value_home(activation->code,access.source);
     XrtManagedStatus status=XRT_MANAGED_OK;
-    if (rbc_value_slice(module,activation->code,access.source)) {
+    if (depth == 1 && stack->json_result) {
+        status = rbc_value_json_outcome(module, stack, activation, access.source);
+    } else if (rbc_value_slice(module,activation->code,access.source)) {
         status=rbc_value_slice_return(module,stack,activation,access);
     } else if (rbc_value_function(module,activation->code,access.source,false)) {
         status=rbc_value_function_return(module,stack,activation,access);

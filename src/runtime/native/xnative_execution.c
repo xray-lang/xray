@@ -50,6 +50,8 @@
 
 typedef struct XrtRootResultGuard {
     XrtManagedHeader **owner;
+    XrtValuePlan **json_plan;
+    void *json_value;
     /* A caller-owned value the root may have written into; it outlives the run. */
     XrtManagedHeader **input;
 } XrtRootResultGuard;
@@ -147,9 +149,19 @@ XRAY_API XrtTaskHandle xrt_native_task_local_owner_take(XrtTaskLocalOwners owner
 XRAY_API void xrt_standalone_guard_result(XrtManagedHeader **empty) {
     const XrtExecutionBinding *binding = current_execution;
     XR_CHECK(binding && binding->root_driver && binding->tasks && !xrt_task_current(binding->tasks) &&
-        binding->result_guard && !binding->result_guard->owner && empty && !*empty,
+        binding->result_guard && !binding->result_guard->owner && !binding->result_guard->json_plan &&
+        empty && !*empty,
         "a root may guard one empty result slot in the runner's caller");
     binding->result_guard->owner = empty;
+}
+
+XR_FUNCDEF void xrt_execution_guard_json_result(XrtValuePlan **plan, void *value) {
+    const XrtExecutionBinding *binding = current_execution;
+    XR_CHECK(binding && binding->root_driver && binding->tasks && !xrt_task_current(binding->tasks) &&
+        binding->result_guard && !binding->result_guard->owner && !binding->result_guard->json_plan &&
+        plan && !*plan && value, "a root may guard one empty result in the runner's caller");
+    binding->result_guard->json_plan = plan;
+    binding->result_guard->json_value = value;
 }
 
 XR_FUNCDEF void xrt_execution_guard_input(XrtManagedHeader **owned) {
@@ -785,11 +797,18 @@ typedef struct XrtExecutionHooks {
 } XrtExecutionHooks;
 
 static void drop_guarded_result(const XrtExecutionHooks *hooks) {
-    if (!hooks->result_guard || !hooks->result_guard->owner) return;
-    XrtManagedHeader **owner = hooks->result_guard->owner;
-    XrtManagedHeader *owned = *owner;
-    *owner = NULL;
-    xrt_managed_drop(owned);
+    const XrtRootResultGuard *guard = hooks->result_guard;
+    if (!guard) return;
+    if (guard->owner) {
+        XrtManagedHeader *owned = *guard->owner;
+        *guard->owner = NULL;
+        xrt_managed_drop(owned);
+    } else if (guard->json_plan && *guard->json_plan) {
+        XrtValuePlan *plan = *guard->json_plan;
+        *guard->json_plan = NULL;
+        xrt_value_drop(plan, guard->json_value);
+        xrt_value_plan_drop(plan);
+    }
 }
 /* Mutable managed-value state belongs to the caller of this setjmp function. */
 static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionFailure *failure,
@@ -833,6 +852,10 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     if (hooks.result_guard && hooks.result_guard->owner) {
         thawed = xrt_managed_thaw(hooks.result_guard->owner);
         if (thawed != XRT_MANAGED_OK) drop_guarded_result(&hooks);
+    } else if (hooks.result_guard && hooks.result_guard->json_plan && *hooks.result_guard->json_plan) {
+        if (result == XRT_EXECUTION_COMPLETED)
+            thawed = xrt_value_thaw_json_result(*hooks.result_guard->json_plan, hooks.result_guard->json_value);
+        if (result != XRT_EXECUTION_COMPLETED || thawed != XRT_MANAGED_OK) drop_guarded_result(&hooks);
     }
     if (thawed == XRT_MANAGED_OK && result == XRT_EXECUTION_FAILURE && failure->kind == XRT_FAILURE_MESSAGE_PANIC)
         thawed = xrt_managed_thaw(&failure->detail.message.message);

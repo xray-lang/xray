@@ -117,6 +117,9 @@ add_test(NAME lir_bytecode_source COMMAND test_lir_bytecode_source)
 add_test(NAME lir_vm_json_owned_capture COMMAND test_lir_bytecode_source --json-owned-capture
     ${CMAKE_CURRENT_SOURCE_DIR}/stdlib)
 set_tests_properties(lir_vm_json_owned_capture PROPERTIES TIMEOUT 30 LABELS "unit;vm;lir;ownership")
+add_test(NAME lir_vm_json_taken COMMAND test_lir_bytecode_source --json-taken
+    ${CMAKE_CURRENT_SOURCE_DIR}/stdlib)
+set_tests_properties(lir_vm_json_taken PROPERTIES TIMEOUT 30 LABELS "unit;vm;lir;ownership")
 add_test(NAME lir_vm_source COMMAND ${XRAY_PYTHON} -X utf8
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/vm/test_lir_vm_run.py
     --driver $<TARGET_FILE:lir_vm_run> --scratch ${CMAKE_CURRENT_BINARY_DIR}/lir-vm-source)
