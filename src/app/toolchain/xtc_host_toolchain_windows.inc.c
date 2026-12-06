@@ -176,16 +176,18 @@ static bool local_paths(XtcHostToolchain *owner, const char *const *values, cons
         {"lib/x64/msvcrt.lib", "lib/x64/vcruntime.lib", "ucrt/x64/ucrt.lib"},
         {"lib/x64/msvcrtd.lib", "lib/x64/vcruntimed.lib", "ucrt/x64/ucrtd.lib"}
     };
-    const char *const names[8] = {
+    const char *const names[] = {
         crt_names[owner->crt][0], "lib/x64/oldnames.lib", crt_names[owner->crt][1],
         crt_names[owner->crt][2], "um/x64/kernel32.Lib", "um/x64/bcrypt.lib",
-        "um/x64/advapi32.lib", "um/x64/userenv.lib"
+        "um/x64/advapi32.lib", "um/x64/userenv.lib", "um/x64/ws2_32.lib"
     };
-    for (unsigned i = 0; okay && i < 8; ++i) {
+    const uint32_t count = (uint32_t)(sizeof(names) / sizeof(names[0]));
+    _Static_assert(sizeof(names) == sizeof(owner->view.libraries), "all Windows system libraries fit the host view");
+    for (uint32_t i = 0; okay && i < count; ++i) {
         okay = local_join_path(owner, i < 3 ? vc : libraries, names[i], false, &owner->view.libraries[i]);
 
     }
-    if (okay) owner->view.library_count = 8;
+    if (okay) owner->view.library_count = count;
     else okay = false;
     xr_compile_resources_free(version); xr_compile_resources_free(include);
     xr_compile_resources_free(libraries); xr_compile_resources_free(joined); return okay;

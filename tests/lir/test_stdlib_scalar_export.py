@@ -399,7 +399,7 @@ int main(void) {
                "MultiThreadedDLL": "/MD", "MultiThreadedDebugDLL": "/MDd"}
         command = [args.compiler, "/nologo", "/std:c11", "/W4", "/WX",
                    crt[args.msvc_runtime], "/I" + str(public_include),
-                   consumer, args.archive, "advapi32.lib", "userenv.lib", "/Fe:" + str(binary)]
+                   consumer, args.archive, "advapi32.lib", "userenv.lib", "ws2_32.lib", "/Fe:" + str(binary)]
         if args.interface:
             command += ["/DXRAY_TEST_MATH_INTERFACE", "/D_CRT_SECURE_NO_WARNINGS",
                         "/I" + str(args.internal_include)]
@@ -412,7 +412,7 @@ int main(void) {
     else:
         command = [args.compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
                    "-I" + str(public_include), consumer, args.archive, "-o", binary]
-        command += ["-ladvapi32", "-luserenv"] if os.name == "nt" else ["-lm", "-pthread"]
+        command += ["-ladvapi32", "-luserenv", "-lws2_32"] if os.name == "nt" else ["-lm", "-pthread"]
         if args.interface:
             command += ["-DXRAY_TEST_MATH_INTERFACE", "-I" + str(args.internal_include)]
         if args.asan:

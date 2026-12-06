@@ -810,14 +810,15 @@ class StringBaselineTests(unittest.TestCase):
         crt_table = re.search(r"crt_names\[4\]\[3\] = \{(.*?)\};", host, re.DOTALL).group(1)
         self.assertEqual([tuple(pathlib.PurePosixPath(name).name.lower() for name in re.findall(r'"([^"]+)"', row))
                           for row in re.findall(r"\{([^{}]*)\}", crt_table)], list(BASELINE.WINDOWS_CRT_LIBRARIES))
-        names = re.search(r"const char \*const names\[8\] = \{(.*?)\};", host, re.DOTALL).group(1)
+        names = re.search(r"const char \*const names\[\] = \{(.*?)\};", host, re.DOTALL).group(1)
         listed = [pathlib.PurePosixPath(name).name.lower() for name in re.findall(r'"([^"]+)"', names)]
         self.assertEqual(listed, ["oldnames.lib", *BASELINE.WINDOWS_SYSTEM_LIBRARIES])
         toolchain = dict(posix, msvc=True, linker="link.exe")
         _, link_command = BASELINE.string_native_commands(toolchain, source, product)
         crt = BASELINE.WINDOWS_CRT_LIBRARIES[0]
-        self.assertEqual(link_command[-9:], ["librt.a", crt[0], "oldnames.lib", crt[1], crt[2],
-                                             *BASELINE.WINDOWS_SYSTEM_LIBRARIES])
+        expected_libraries = ["librt.a", crt[0], "oldnames.lib", crt[1], crt[2],
+                              *BASELINE.WINDOWS_SYSTEM_LIBRARIES]
+        self.assertEqual(link_command[-len(expected_libraries):], expected_libraries)
 
     def test_padded_products_build_and_run_on_the_host(self):
         compiler, xray = host_toolchain(self)

@@ -50,7 +50,7 @@ def supported_parallel_setup(args):
         for entry in os.environ.get(setting, '').split(';'):
             if entry and not Path(entry.strip()).is_absolute():
                 return False
-    if any(not path.is_absolute() and path not in (Path('advapi32.lib'), Path('userenv.lib'))
+    if any(not path.is_absolute() and path not in (Path('advapi32.lib'), Path('userenv.lib'), Path('ws2_32.lib'))
            for path in args.library):
         return False
     parents = args.driver.resolve().parents

@@ -149,7 +149,7 @@ int main(int argc, char **argv) {{
         if Path(cc).stem.lower() == "cl":
             common += ["/experimental:c11atomics", "/wd4723"]
     includes = [("/I" if msvc else "-I") + str(p) for p in (REPO / "include", ROOT)]
-    libraries = [*archives, *(["kernel32.lib", "bcrypt.lib", "advapi32.lib", "userenv.lib"]
+    libraries = [*archives, *(["kernel32.lib", "bcrypt.lib", "advapi32.lib", "userenv.lib", "ws2_32.lib"]
                                if msvc else ["-lm", "-pthread"])]
     go_bin = tmp / ("go-control" + SUFFIX)
     checked([go, "build", "-o", go_bin, ROOT / "reference.go"], tmp)

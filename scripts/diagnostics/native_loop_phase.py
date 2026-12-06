@@ -193,7 +193,7 @@ def link(name, objects, native):
     command = [args.cc, '/MT', *objects] if msvc else [args.cc, *objects]
     if native:
         command += libraries if msvc else libraries + libraries
-        command += ['advapi32.lib', 'userenv.lib'] if msvc else ([] if sys.platform == 'darwin' else ['-lm', '-lpthread', '-ldl'])
+        command += ['advapi32.lib', 'userenv.lib', 'ws2_32.lib'] if msvc else ([] if sys.platform == 'darwin' else ['-lm', '-lpthread', '-ldl'])
     command += ['/Fe' + str(binary), '/link', '/INCREMENTAL:NO', '/OPT:REF'] if msvc else ['-o', binary, '-Wl,-dead_strip']
     run('link-' + name, command)
     return binary

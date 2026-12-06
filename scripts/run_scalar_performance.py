@@ -153,7 +153,7 @@ def main() -> None:
                     command = [args.cc, "/MT", obj] if msvc else [args.cc, obj]
                     if engine == "native":
                         command += libraries if msvc else libraries + libraries
-                        command += ["advapi32.lib", "userenv.lib"] if msvc else (
+                        command += ["advapi32.lib", "userenv.lib", "ws2_32.lib"] if msvc else (
                             [] if platform.system() == "Darwin" else ["-lm", "-lpthread", "-ldl"])
                     command += ["/Fe" + str(executable), "/link", "/INCREMENTAL:NO", "/OPT:REF"] if msvc else ["-o", executable]
                     if platform.system() == "Darwin":
