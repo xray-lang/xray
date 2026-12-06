@@ -104,8 +104,11 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
     bool checked = lower_cleanup_class_array_edit(c, f->source, f->source->blocks[b].frontier, op);
     if (shift && !checked)
         return lower_unsupported(c, "Class Array shift without its exact owning receiver and no-allocation cleanup");
-    if (!lower_value(f,root ? root->args[0] : op->args[0],&args[0]) ||
-        (!read && !shift && !lower_value(f,op->args[1],&args[1]))) return false;
+    bool borrow_receiver = whole && f->source->blocks[b].frontier &&
+        lower_cleanup_class_i64_field(c, f->source, op);
+    bool receiver = borrow_receiver ? lower_build(c, xr_lir_function_parameter(c->module, f->function, 0, &args[0])) :
+        lower_value(f, root ? root->args[0] : op->args[0], &args[0]);
+    if (!receiver || (!read && !shift && !lower_value(f, op->args[1], &args[1]))) return false;
     /* Bind the object root once. Resolve the current child only at the
      * consumer, after the Checked RHS and before the guarded leaf operation. */
     XrLirValue child = {0};

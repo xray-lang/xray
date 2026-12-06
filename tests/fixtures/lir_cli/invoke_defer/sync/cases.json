@@ -73,6 +73,11 @@
     "stdout": "8\ntrue\nfalse\n13\ntrue\n21\ntrue\nnull\nfalse\nfalse\n0\n3\n8\n13\n21\n",
     "stderr": ""
   },
+  "class_i64_fields": {
+    "exit": 0,
+    "stdout": "false\ntrue\n21\n2\nfalse\n",
+    "stderr": ""
+  },
   "class_nested_atomic_cleanup": {
     "exit": 0,
     "stdout": "false\n0\n1\n",

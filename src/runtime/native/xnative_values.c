@@ -530,6 +530,26 @@ static XrtBoundClass native_class(const XrtValueImage *image, uint32_t type, uin
     return binding;
 }
 
+/* A live Class already belongs to its receiving image. Accesses use that
+ * bound plan without reopening either the value root or the image cache. */
+static XrtBoundClass native_class_bound(const XrtValueImage *image, uint32_t type, uint32_t source) {
+    XrtValueRoot *root = xrt_value_root_active();
+    XrtBoundClass binding = {0};
+    XrtManagedStatus status = XRT_MANAGED_ARGUMENT;
+    if (native_values_accepts_work(root) && root->managed) {
+        const struct XrtNativeValues *values = root->managed;
+        if (values->state && values->state_image == image)
+            status = xrt_module_state_class(values->state, type, &binding);
+        else {
+            NativeEnvironmentImage *head = atomic_load_explicit(&values->images, memory_order_acquire);
+            const NativeEnvironmentImage *bound = find_environment_image(head, image, (XrtManagedLease){0});
+            if (bound) status = xrt_value_image_class(bound->plans, type, &binding);
+        }
+    }
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return binding;
+}
+
 XRAY_API XrtManagedStatus xrt_native_net_connect_begin(XrtConnectWait *wait,
     const XrtNativeConnectCall *call, uint32_t source) {
     if (!call) return XRT_MANAGED_ARGUMENT;
@@ -873,7 +893,7 @@ XRAY_API void xrt_native_class_create(XrtManagedFrame *frame, size_t slot, const
 }
 XRAY_API const void *xrt_native_class_field(const XrtManagedHeader *owner, const XrtValueImage *image,
     uint32_t type, uint32_t field, uint32_t source) {
-    XrtBoundClass binding = native_class(image,type,source);
+    XrtBoundClass binding = native_class_bound(image, type, source);
     const XrtValuePlan *field_type = NULL;
     const void *bytes = NULL;
     XrtManagedStatus status = xrt_class_field_borrow(owner,binding.plan,field,&field_type,&bytes);
@@ -909,21 +929,8 @@ XR_FUNC XrtManagedStatus xrt_class_atomic_bool_release_clear(const XrtManagedHea
 }
 XRAY_API void xrt_native_cleanup_class_bool_clear(const XrtManagedHeader *owner, const XrtValueImage *image,
     uint32_t type, uint32_t nested, uint32_t field, uint32_t source) {
-    XrtValueRoot *root = xrt_value_root_active();
-    XrtBoundClass binding = {0};
-    XrtManagedStatus status = XRT_MANAGED_ARGUMENT;
-    if (native_values_accepts_work(root) && root->managed) {
-        struct XrtNativeValues *values = root->managed;
-        if (values->state && values->state_image == image)
-            status = xrt_module_state_class(values->state, type, &binding);
-        else {
-            NativeEnvironmentImage *head = atomic_load_explicit(&values->images, memory_order_acquire);
-            const NativeEnvironmentImage *bound = find_environment_image(head, image, (XrtManagedLease){0});
-            if (bound) status = xrt_value_image_class(bound->plans, type, &binding);
-        }
-    }
-    if (status == XRT_MANAGED_OK)
-        status = xrt_class_atomic_bool_release_clear(owner, binding.plan, nested, field, source);
+    XrtBoundClass binding = native_class_bound(image, type, source);
+    XrtManagedStatus status = xrt_class_atomic_bool_release_clear(owner, binding.plan, nested, field, source);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 /* A Class-identity union has no stored tag. The live instance header keeps its
@@ -1154,7 +1161,7 @@ XRAY_API void xrt_native_task_poll_into(XrtTaskHandle task, const XrtValueImage 
 }
 static XrtClassFieldAccess native_class_field(const XrtNativeClassField *field, uint32_t source) {
     if (!field) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
-    XrtBoundClass binding=native_class(field->image,field->type,source);
+    XrtBoundClass binding = native_class_bound(field->image, field->type, source);
     return (XrtClassFieldAccess){field->instance,binding.plan,field->field};
 }
 XRAY_API void xrt_native_class_scalar_field_write(const XrtNativeClassField *field,

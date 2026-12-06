@@ -2216,6 +2216,15 @@ static bool lower_checked_task_aggregate(LowerFunction *f, uint32_t block, uint3
     return ok;
 }
 
+/* Checked field operations already prove the nominal and field ordinal.
+ * A plain i64 changes no owner and can borrow the live formal directly. */
+static bool lower_cleanup_class_i64_field(const Lower *c, const XrXirFunction *f,
+    const XrXirInstruction *op) {
+    bool i64 = (op->op == XR_XIR_CLASS_GET && op->type == XR_XIR_I64) ||
+        (op->op == XR_XIR_CLASS_SET && xr_xir_operand_type(f, op->args[1]) == XR_XIR_I64);
+    return i64 && !op->args[0] && lower_cleanup_class_receiver(c, f);
+}
+
 static bool lower_cleanup_class_array_place(const Lower *c, const XrXirFunction *f,
     const XrXirInstruction *field) {
     if (!field || field->op != XR_XIR_FIELD_PLACE || !lower_cleanup_class_receiver(c, f) ||
@@ -2305,7 +2314,7 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
          * field ordinal. Only the subsequent mutation opens the guard. */
         if (op->op == XR_XIR_OBJECT_PLACE && !op->args[0] && lower_cleanup_class_receiver(c, f)) return true;
         if (lower_cleanup_class_array_place(c, f, op) || lower_cleanup_class_array_edit(c, f, frontier, op) ||
-            lower_cleanup_class_shift_result(c, f, frontier, op))
+            lower_cleanup_class_i64_field(c, f, op) || lower_cleanup_class_shift_result(c, f, frontier, op))
             return true;
         if (op->op == XR_XIR_CHANNEL_NEW || lower_cleanup_channel_field(c, f, op)) return true;
         if (op->op == XR_XIR_CHANNEL_CLOSE &&
@@ -4340,7 +4349,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         bool good = true;
         bool borrow_receiver = class_field && (f->source->blocks[b].frontier ||
             c->source->declarations->functions[c->function].cleanup_owner) &&
-            lower_cleanup_boolean_field(c, f->source, op);
+            (lower_cleanup_boolean_field(c, f->source, op) || lower_cleanup_class_i64_field(c, f->source, op));
         for (uint32_t n = 0; n < count && good; ++n)
             good = borrow_receiver ? lower_build(c, xr_lir_function_parameter(c->module, f->function, 0,
                 &arguments[n])) : lower_value(f, aggregate_new ? f->source->operands[op->args[0] + n] : op->args[0], &arguments[n]);
