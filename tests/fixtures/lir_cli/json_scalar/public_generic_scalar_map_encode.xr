@@ -70,6 +70,16 @@ fn encodeNumbers() {
     expectNonFinite(-infinity)
     expectNonFinite(infinity - infinity)
     print(try! write(Map<string, f64>()))
+
+    var rates: Map<string, f64> = {"zero": -0.0, "other": 3.5}
+    const packet = (rates, 81)
+    rates.set("zero", 9.0)
+    const tupleJSON = try! JSON.stringify(packet)
+    print(tupleJSON)
+    assertEqual(try! forward(packet), tupleJSON)
+    assertEqual(try! write(box(packet)), tupleJSON)
+    assert(packet.0["zero"] == 0.0 && 1.0 / packet.0["zero"] < 0.0)
+    assertEqual(rates["zero"], 9.0)
 }
 
 fn expectNonFinite(value: f64) {
