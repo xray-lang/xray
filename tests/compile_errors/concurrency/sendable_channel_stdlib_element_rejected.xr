@@ -1,0 +1,6 @@
+// A module constant holding a channel of a library class that is not
+// Sendable is reported at the constant, naming the class by its module.
+import mem
+
+const (tx, rx) = Channel<mem.Buffer>(1)
+print(1)

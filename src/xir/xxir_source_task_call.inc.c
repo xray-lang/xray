@@ -164,14 +164,22 @@ static bool source_spawn_prove(SourceContext *ctx, AstNode *call, uint32_t funct
     XrXirProofContext proof={&module,{XR_XIR_CONTEXT_FUNCTION,function,0}};
     XrXirStatus status=xr_xir_compile_type_markers_prove(&ctx->compile,&proof,
         ctx->functions[function].error_type,XR_XIR_CONSTRAINT_SENDABLE);
+    char message[sizeof(ctx->diagnostic.message)];
+    if (status==XR_XIR_BAD_TYPE && source_obligation_message(ctx,&proof,ctx->functions[function].error_type,
+            XR_XIR_CONSTRAINT_SENDABLE,thread ? "a Thread error must be Sendable" : "a Task error must be Sendable",
+            message,sizeof(message)))
+        return source_fail(ctx,call,status,message);
     if (status!=XR_XIR_OK)
         return source_fail(ctx,call,status,"Task worker declared error type must satisfy Sendable");
     XrXirProofContext caller={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
     status=xr_xir_compile_type_markers_prove(&ctx->compile,&caller,prepared->result,XR_XIR_CONSTRAINT_SENDABLE);
+    const char *lead=thread ? "a Thread result must be Sendable" : "a Task result must be Sendable";
+    if (status==XR_XIR_BAD_TYPE && source_obligation_message(ctx,&caller,prepared->result,XR_XIR_CONSTRAINT_SENDABLE,
+            lead,message,sizeof(message)))
+        return source_fail(ctx,call,status,message);
     if (status!=XR_XIR_OK)
         return source_fail(ctx,call,status,status!=XR_XIR_BAD_TYPE ?
-            (thread ? "Thread result Sendable proof did not complete" : "Task result Sendable proof did not complete") :
-            thread ? "Thread result type must satisfy Sendable" : "Task result type must satisfy Sendable");
+            (thread ? "Thread result Sendable proof did not complete" : "Task result Sendable proof did not complete") : lead);
     return true;
 }
 static bool source_go_call(SourceContext *ctx, AstNode *node, SourceExpectedType context, SourceValue *value) {

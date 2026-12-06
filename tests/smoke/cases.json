@@ -346,7 +346,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "error: declaration type obligations failed"
+        "first_diagnostic": "stdlib/cluster/cluster.xr:179:5: error: `Sender<mem.Buffer>` needs a Sendable element: class `mem.Buffer` does not implement Sendable"
       }
     },
     {
@@ -942,7 +942,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "error: declaration type obligations failed"
+        "first_diagnostic": "stdlib/cluster/cluster.xr:179:5: error: `Sender<mem.Buffer>` needs a Sendable element: class `mem.Buffer` does not implement Sendable"
       }
     },
     {

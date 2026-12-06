@@ -1,0 +1,2 @@
+--> 10:13
+`Sender<Holder>` needs a Sendable element: in field `items` of `Holder`, class `Box` does not implement Sendable

@@ -73,8 +73,8 @@ static void local_initializer_contracts(XrXirSourceProduct *product,
     XrXirFunction *functions=xr_malloc((size_t)module->function_count*sizeof(*functions));CHECK(functions);
     memcpy(functions,module->functions,(size_t)module->function_count*sizeof(*functions));
     XrXirModule pending=*module;pending.functions=functions;functions[negative].error_type=XR_XIR_UNIT;
-    CHECK(xr_xir_compile_declaration_value_constraints_verify(context,&pending)==XR_XIR_OK);
-    CHECK(xr_xir_compile_declaration_constraints_verify(context,&pending)==XR_XIR_BAD_TYPE);
+    CHECK(xr_xir_compile_declaration_value_constraints_verify(context,&pending,NULL)==XR_XIR_OK);
+    CHECK(xr_xir_compile_declaration_constraints_verify(context,&pending,NULL)==XR_XIR_BAD_TYPE);
     CHECK(xr_xir_compile_module_constraints_verify(context,&pending)==XR_XIR_BAD_TYPE);
     xr_free(functions);xr_xir_compile_artifact_free(checked);
 }

@@ -1,0 +1,10 @@
+// A class that implements Sendable may only hold Sendable fields.
+class Box {
+    n: i64
+}
+
+class Shared implements Sendable {
+    const inner: Box
+}
+
+print(1)

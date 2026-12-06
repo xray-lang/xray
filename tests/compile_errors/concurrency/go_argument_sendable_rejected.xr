@@ -1,0 +1,15 @@
+// A go call's arguments move to the new task, so each must be Sendable.
+class Box {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+
+fn take(box: Box) {
+    print(box.n)
+}
+
+fn run() {
+    go take(Box(1))
+}
+
+run()

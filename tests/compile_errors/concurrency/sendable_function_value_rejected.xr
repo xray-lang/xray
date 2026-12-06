@@ -1,0 +1,6 @@
+// Function values are not Sendable, so they cannot travel on a channel.
+fn feed(tx: Sender<fn() -> i64>) {
+    print(1)
+}
+
+print(2)

@@ -6,6 +6,8 @@
  *
  * xxir_source_local_errors.inc.c - Declaration-based function-local error checks
  */
+static bool source_declaration_failure(SourceContext *ctx, const XrXirModule *module,
+    const XrXirConstraintSite *site, XrXirStatus status, const char *fallback);
 static bool source_parameter_constraints(SourceContext *ctx, AstNode *node,
     const XrGenericParam *parameter, XrXirConstraint *output);
 static bool source_error_prove(SourceContext *ctx,XrXirType type) {
@@ -468,8 +470,9 @@ static bool source_local_errors_finish(SourceContext *ctx) {
         }
     }
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
-    XrXirStatus status=xr_xir_compile_declaration_constraints_verify(&ctx->compile,&module);
-    if (status!=XR_XIR_OK) {source_fail(ctx,NULL,status,"ready declaration type obligations failed");goto done;}
+    XrXirConstraintSite site={0};
+    XrXirStatus status=xr_xir_compile_declaration_constraints_verify(&ctx->compile,&module,&site);
+    if (status!=XR_XIR_OK) {source_declaration_failure(ctx,&module,&site,status,"ready declaration type obligations failed");goto done;}
     ok=true;
 done:
     ctx->function=saved_function;ctx->module=saved_module;return ok;
