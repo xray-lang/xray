@@ -359,7 +359,7 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
                     field.type == XR_LIR_I1 || field.type == XR_LIR_F64 || field.type == XR_LIR_RUNE ||
                     xr_lir_channel_endpoint(field.type) ||
                     (!allow_class_fields && (xr_lir_map_value_type(m, field.type) ||
-                        xr_lir_record_scalar_optional(m, field.type))) ||
+                        xr_lir_record_scalar_optional(m, field.type) || xr_lir_json_scalar_type(m, field.type))) ||
                     xr_lir_inline_aggregate_type(m, field.type) || xr_lir_class_payload(m, field.type, NULL) ||
                     class_field))) return false;
         *class_payload_only |= class_field;

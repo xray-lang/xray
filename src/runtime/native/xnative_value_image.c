@@ -123,7 +123,8 @@ static bool image_shape(const XrtValueImage *image, bool *has_backings) {
             if (image->parameters[type->first_parameter + n].type > i) return false;
         if ((type->flags & XRT_VALUE_TASK_LOCAL_KEY) && !xrt_value_image_task_key_shape(image, i+1))
             return false;
-        if ((type->flags & XRT_VALUE_RECORD_SCALAR_OPTIONALS) && type->flags != XRT_VALUE_RECORD_SCALAR_OPTIONALS)
+        uint32_t record_flags = type->flags & (XRT_VALUE_RECORD_SCALAR_OPTIONALS | XRT_VALUE_RECORD_JSON_FIELDS);
+        if (record_flags && (type->kind != XRT_VALUE_RECORD || type->flags != record_flags))
             return false;
         if ((type->flags & XRT_VALUE_INLINE_DISPLAY) && !xrt_value_image_inline_display_shape(image, i))
             return false;
@@ -190,11 +191,13 @@ static XrtValuePlanSpec image_plan(XrtValueImagePlans *set, const XrtValueImage 
             type->variant_count ? scratch->variants : NULL, type->variant_count},
         .signature={type->parameter_count ? scratch->parameters : NULL, type->parameter_count,
             image_dependency(set, type->result), type->flags & ~(uint32_t)(XRT_VALUE_INLINE_DISPLAY |
-                XRT_VALUE_TASK_LOCAL_KEY | XRT_VALUE_RECORD_SCALAR_OPTIONALS), type->throws != 0},
+                XRT_VALUE_TASK_LOCAL_KEY | XRT_VALUE_RECORD_SCALAR_OPTIONALS | XRT_VALUE_RECORD_JSON_FIELDS),
+            type->throws != 0},
         .entry={type->entry_ordinal, image_dependency(set, type->entry_signature)},
         .element=image_dependency(set, type->element), .class_parent=image_dependency(set, type->class_parent),
         .class_storage=type->class_storage, .task_local_key=(type->flags & XRT_VALUE_TASK_LOCAL_KEY)!=0,
         .record_scalar_optionals=(type->flags & XRT_VALUE_RECORD_SCALAR_OPTIONALS)!=0,
+        .record_json_fields=(type->flags & XRT_VALUE_RECORD_JSON_FIELDS)!=0,
         .json_scalar=xrt_value_image_json_scalar(type)};
     if (type->kind == XRT_VALUE_FUNCTION || type->kind == XRT_VALUE_ENVIRONMENT) spec.code = code;
     return spec;

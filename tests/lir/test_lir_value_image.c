@@ -948,6 +948,64 @@ static void class_optional_i64_fields_keep_their_inline_layout(void) {
     CHECK(some.tag == 1 && some.payload == 0 && none.tag == 0);
     xrt_value_image_drop(&bound); owner_drop(&owner); CHECK(owner.audit.final == 1);
 }
+static void inline_json_fields_keep_class_payloads_separate(void) {
+    XrLirModule *module = NULL;
+    XrLirType json, scalar, row, optional, class_type;
+    LIR(xr_lir_module_create(NULL, &module));
+    LIR(xr_lir_internal_json_scalar_type(module, &json));
+    LIR(xr_lir_nullable_type(module, XR_LIR_I64, &scalar));
+    const XrLirRecordField fields[] = {{"data",4,json,0,0},{"count",5,scalar,0,0}};
+    const XrLirRecordIdentity record = {.module="tests.lir.value_image",.module_length=sizeof("tests.lir.value_image")-1,
+        .name="JsonRecord",.name_length=sizeof("JsonRecord")-1};
+    XrLirRecordIdentity class_row = record;
+    class_row.name = "JsonClass";
+    class_row.name_length = sizeof("JsonClass") - 1;
+    LIR(xr_lir_record_type(module, &record, fields, 2, &row));
+    LIR(xr_lir_nullable_type(module, row, &optional));
+    LIR(xr_lir_internal_named_class_type(module, &class_row, fields, 1, XR_LIR_TYPE_INVALID, &class_type));
+    LIR(xr_lir_module_finish(module, NULL));
+    XrLirType restricted;
+    CHECK(xr_lir_class_payload(module, class_type, &restricted));
+    CHECK(xr_lir_inline_aggregate_type(module, row) && !xr_lir_inline_aggregate_type(module, restricted));
+
+    Owner owner; owner_new(&owner, SIZE_MAX);
+    XrLirValueLayouts *layouts = NULL;
+    XrLirValueImage *image = NULL;
+    const XrLirValueLayoutKey roots[] = {{optional,0,0},{class_type,0,0}};
+    LAYOUT(xr_lir_value_layouts_create(module, roots, 2, owner.billing, &layouts));
+    LAYOUT(xr_lir_value_image_create(layouts, owner.billing, &image));
+    const XrtValuePlan *plan = NULL;
+    uint32_t optional_id, class_id;
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[0], &plan, &optional_id));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[1], &plan, &class_id));
+    const XrtValueImage *view = xr_lir_value_image_view(image);
+    uint32_t inline_row = view->types[optional_id - 1].nullable_element - 1;
+    uint32_t class_payload = view->types[class_id - 1].element - 1;
+    CHECK(view->types[inline_row].flags == (XRT_VALUE_RECORD_SCALAR_OPTIONALS | XRT_VALUE_RECORD_JSON_FIELDS));
+    CHECK(view->types[inline_row].dynamic_owners && !view->types[class_payload].flags);
+
+    XrtValueImagePlans *bound = NULL;
+    MANAGED(xrt_value_image_bind(owner.billing, view, (XrtManagedLease){0}, &bound));
+    xrt_value_image_drop(&bound);
+    XrtValueImageType forged_types[32];
+    CHECK(view->type_count <= sizeof(forged_types) / sizeof(*forged_types));
+    memcpy(forged_types, view->types, sizeof(*forged_types) * view->type_count);
+    XrtValueImage forged = *view;
+    forged.types = forged_types;
+    forged_types[class_payload].flags = XRT_VALUE_RECORD_JSON_FIELDS;
+    CHECK(xrt_value_image_bind(owner.billing, &forged, (XrtManagedLease){0}, &bound) == XRT_MANAGED_ARGUMENT && !bound);
+    forged_types[class_payload] = view->types[class_payload];
+    forged_types[inline_row].flags = XRT_VALUE_RECORD_SCALAR_OPTIONALS;
+    CHECK(xrt_value_image_bind(owner.billing, &forged, (XrtManagedLease){0}, &bound) == XRT_MANAGED_ARGUMENT && !bound);
+    forged_types[inline_row].flags = 0;
+    CHECK(xrt_value_image_bind(owner.billing, &forged, (XrtManagedLease){0}, &bound) == XRT_MANAGED_ARGUMENT && !bound);
+
+    xr_lir_value_image_destroy(image);
+    xr_lir_value_layouts_destroy(layouts);
+    xr_lir_module_destroy(module);
+    owner_drop(&owner);
+}
+
 static void string_map_image_carries_independent_owner(void) {
     Owner owner;
     owner_new(&owner, SIZE_MAX);
@@ -1123,6 +1181,7 @@ int main(void) {
     class_array_elements_keep_their_exact_backing();
     imported_nullable_array_elements_are_remapped();
     class_optional_i64_fields_keep_their_inline_layout();
+    inline_json_fields_keep_class_payloads_separate();
     copied_names_and_real_values(); failures_and_empty(); deep_single_inventory(); rejects_forged_display_closure();
     class_values_follow_their_exact_owner();
     puts("raw value images: billed ownership, copied names, exact ids, creator retirement and real inline values passed");

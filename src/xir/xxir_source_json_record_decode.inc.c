@@ -208,12 +208,16 @@ static bool source_json_decode_array(SourceContext *ctx, AstNode *node, SourceJs
 static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, SourceValue input, unsigned depth, SourceValue *output) {
     if (!depth) return source_fail(ctx, node, XR_XIR_BUDGET, "JSON record decoding schema depth exhausted");
+    if (type == XR_XIR_JSON_VALUE) {
+        *output = input;
+        return true;
+    }
     XrXirType element = xr_xir_nullable_element(&ctx->types, type);
     if (element) return source_json_decode_optional_value(ctx, node, decode, type, element, input, depth, output);
     element = xr_xir_array_element(&ctx->types, type);
     if (source_json_typed_array_element(element))
         return source_json_decode_array(ctx, node, decode, type, element, input, output);
-    if (type == XR_XIR_JSON_VALUE || xr_xir_type_is_array(&ctx->types, type))
+    if (xr_xir_type_is_array(&ctx->types, type))
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON record field has no admitted value decoder");
     const bool record = xr_xir_type_is_struct(&ctx->types, type);
     const XrXirType payload = record ? decode->object : type;

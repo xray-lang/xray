@@ -79,7 +79,12 @@ static inline int xrt_value_kind_is_array(XrtValueKind kind) {
 }
 enum { XRT_VALUE_NO_SUSPEND = 1u, XRT_VALUE_C_ABI = 2u };
 /* Tuple and Nullable rows may carry a verified display closure. */
-enum { XRT_VALUE_INLINE_DISPLAY = 4u, XRT_VALUE_TASK_LOCAL_KEY = 8u, XRT_VALUE_RECORD_SCALAR_OPTIONALS = 16u };
+enum {
+    XRT_VALUE_INLINE_DISPLAY = 4u,
+    XRT_VALUE_TASK_LOCAL_KEY = 8u,
+    XRT_VALUE_RECORD_SCALAR_OPTIONALS = 16u,
+    XRT_VALUE_RECORD_JSON_FIELDS = 32u
+};
 
 static inline int xrt_value_kind_is_display_leaf(XrtValueKind kind) {
     return kind == XRT_VALUE_BOOL || kind == XRT_VALUE_I64 ||

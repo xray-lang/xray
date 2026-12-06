@@ -98,6 +98,7 @@ typedef struct XrtValuePlanSpec {
     bool json_scalar;
     bool task_local_key; /* Sealed canonical key with a verified immutable leaf. */
     bool record_scalar_optionals; /* Inline value row with at least one scalar optional field. */
+    bool record_json_fields; /* Inline value row with at least one authenticated JSON.Value field. */
 } XrtValuePlanSpec;
 
 static inline XrtValueKind xrt_value_json_scalar_arm_kind(XrXirJsonArm arm) {
