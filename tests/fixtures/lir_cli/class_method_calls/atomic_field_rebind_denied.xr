@@ -1,0 +1,7 @@
+final class Counter {
+    private _n: Atomic<i64>
+    init(n: Atomic<i64>) { this._n = n }
+    replace(n: Atomic<i64>) { this._n = n }
+}
+var counter = Counter(Atomic<i64>(4))
+counter.replace(Atomic<i64>(6))

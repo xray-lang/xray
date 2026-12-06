@@ -246,7 +246,7 @@ static bool plan_has_class_only_fields(const XrtValuePlanSpec *spec) {
     for (size_t i = 0; i < spec->field_count; ++i) {
         const XrtValueSlotSpec *field = &spec->fields[i];
         const XrtValuePlanSpec *member = &field->type->view;
-        if (class_only_field(member) || class_reference_array(member) ||
+        if (xrt_value_kind_is_atomic(member->kind) || class_only_field(member) || class_reference_array(member) ||
             ((field->flags & XRT_VALUE_FIELD_MUTABLE) &&
                 (writable_class_map(member) || class_string_matrix(member) ||
                     writable_class_reference(member)))) return true;
@@ -277,6 +277,7 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
         kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||
         (named && (kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_STRING || kind == XRT_VALUE_FIXED_INT ||
+            xrt_value_kind_is_atomic(kind) ||
             record_map_kind(kind) || record_checked_array(&plan->view) || class_only_field(&plan->view) ||
             class_reference_array(&plan->view) || record_single_payload_enum(&plan->view))) ||
         (kind == XRT_VALUE_NULLABLE && ((named && optional_record_map_field(&plan->view)) ||
@@ -329,7 +330,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
              * certified by its own flag. Class-only rows remain separate. */
             if ((type->json_scalar && !spec->record_json_fields) ||
                 (optional_i64(type) && !spec->record_scalar_optionals) ||
-                xrt_value_spec_payloadless_sum(type) || class_reference_array(type) ||
+                xrt_value_kind_is_atomic(type->kind) || xrt_value_spec_payloadless_sum(type) || class_reference_array(type) ||
                 (field.flags && (writable_class_map(type) || class_string_matrix(type) ||
                     writable_class_reference(type)))) return false;
             scalar_optional_field |= type->kind == XRT_VALUE_NULLABLE && scalar_optional(field.type);

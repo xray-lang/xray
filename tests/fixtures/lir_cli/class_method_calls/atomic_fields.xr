@@ -1,0 +1,47 @@
+final class Counters {
+    private _n: Atomic<i64>
+    private _ready: Atomic<bool>
+    private _ratio: Atomic<f64>
+    init(n: Atomic<i64>, ready: Atomic<bool>, ratio: Atomic<f64>) {
+        this._n = n
+        this._ready = ready
+        this._ratio = ratio
+    }
+    count() -> Atomic<i64> { return this._n }
+    ready() -> Atomic<bool> { return this._ready }
+    ratio() -> Atomic<f64> { return this._ratio }
+    advance(delta: i64) {
+        this._n.fetchAdd(delta, Ordering.AcquireRelease)
+        this._ready.store(true, Ordering.Release)
+        this._ratio.store(2.5, Ordering.Release)
+    }
+}
+
+fn checkOwner() {
+    const n = Atomic<i64>(7)
+    const ready = Atomic<bool>(false)
+    const ratio = Atomic<f64>(1.5)
+    const owner = Counters(n, ready, ratio)
+    const copy = owner
+    const count = owner.count()
+    const flag = owner.ready()
+    const savedRatio = owner.ratio()
+    print(count.load(Ordering.Acquire))
+    print(flag.load(Ordering.Acquire))
+    print(savedRatio.load(Ordering.Acquire))
+    copy.advance(4)
+    print(n.load(Ordering.Acquire))
+    print(ready.load(Ordering.Acquire))
+    print(ratio.load(Ordering.Acquire))
+}
+checkOwner()
+
+fn keepCounter() -> Atomic<i64> {
+    const owner = Counters(Atomic<i64>(30), Atomic<bool>(false), Atomic<f64>(0.5))
+    owner.advance(2)
+    return owner.count()
+}
+const retained = keepCounter()
+print(retained.load(Ordering.Acquire))
+retained.fetchAdd(5, Ordering.AcquireRelease)
+print(retained.load(Ordering.Acquire))

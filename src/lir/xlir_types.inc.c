@@ -407,7 +407,8 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
         bool references = field.type == XR_LIR_ARRAY && xr_lir_class_reference_array_element(m, field.array_element);
         bool guarded_reference = (field.flags & XR_LIR_RECORD_MUTABLE) &&
             xr_lir_class_reference_field_type(m, field.type);
-        bool class_field = allow_class_fields && (xr_lir_internal_class_only_field(m, field.type) ||
+        bool class_field = allow_class_fields && (xr_lir_atomic_handle(field.type) ||
+            xr_lir_internal_class_only_field(m, field.type) ||
             xr_lir_json_map_element(m, field.type) || references ||
             (matrix && (field.flags & XR_LIR_RECORD_MUTABLE)) || guarded_reference);
         if (!lir_record_text_valid(field.name,field.name_length) ||

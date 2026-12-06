@@ -227,6 +227,7 @@ static bool rbc_value_inline(const XrRbcModule *module,const XrRbcValueCode *cod
     const XrtValueImage *image=xr_rbc_module_value_image(module);
     if (!home || !home->type || !image || !image->types || home->type>image->type_count) return false;
     const XrtValueImageType *type=&image->types[home->type-1];
+    if (xrt_value_image_record_has_atomic_field(image, type)) return false;
     /* A value with fields, a Nullable or a sum borrowed from its sum is read
      * in place through its address; it can never be a destination. */
     if (home->borrow_source && (type->dynamic_owners || xrt_value_kind_has_fields(type->kind) ||

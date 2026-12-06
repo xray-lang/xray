@@ -16,6 +16,21 @@
 
 #include <string.h>
 
+/* An Atomic field is admitted in a class payload, never in an ordinary
+ * record value. The payload may have a row in a shared value image. */
+static inline bool xrt_value_image_record_has_atomic_field(const XrtValueImage *image,
+    const XrtValueImageType *record) {
+    if (record->kind != XRT_VALUE_RECORD || !image->slots ||
+        record->first_field > image->slot_count || record->field_count > image->slot_count - record->first_field)
+        return false;
+    for (uint32_t i = 0; i < record->field_count; ++i) {
+        uint32_t field = image->slots[record->first_field + i].type;
+        if (field && field <= image->type_count && xrt_value_kind_is_atomic(image->types[field - 1].kind))
+            return true;
+    }
+    return false;
+}
+
 /* Standalone bytecode retains the exact physical class row, with an immutable
  * scalar or string field. Language-level key identity is checked before emission. */
 static inline bool xrt_value_image_task_key_shape(const XrtValueImage *image,uint32_t type) {
