@@ -438,11 +438,12 @@ static SourceName *source_json_record_match_reader(SourceContext *ctx, AstNode *
 }
 
 static bool source_json_require_checked(SourceContext *ctx, AstNode *node, XrXirType target, XrXirType error,
-    SourceName *reader, SourceValue *value) {
+    SourceName *reader, bool deferred, SourceValue *value) {
     SourceName *check = source_json_record_match_reader(ctx, node, error);
     SourceValue raw, decoded, matched, result;
     if (!check || !source_function_call(ctx, node, reader, reader, (SourceExpectedType){0}, &raw) ||
-        !source_json_decode_checked(ctx, node, target, raw, NULL, &decoded) ||
+        !(deferred ? source_json_deferred_projection(ctx, target, raw, &decoded) :
+            source_json_decode_checked(ctx, node, target, raw, NULL, &decoded)) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_IS_SOME,.type=XR_XIR_BOOL,
             .args={decoded.id}}, &matched) ||
         !source_json_record_call(ctx, node, check->index, &matched, 1, &result, NULL)) return false;

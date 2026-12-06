@@ -273,7 +273,7 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected, *,
     binary = work / ("consumer.exe" if os.name == "nt" else "consumer")
     vm = invoke(work, "vm-and-emit", [args.driver, mode, root, packet, digest, consumer.parent,
                 consumer, generated, "both"], env=env)
-    document_modes = ("cold-dynamic", "cold-encode", "cold-parse", "cold-require",
+    document_modes = ("cold-dynamic", "cold-encode", "cold-parse", "cold-require", "cold-generic-path",
                       "cold-edit", "cold-merge", "cold-rest-parse")
     check_native_pair(args, work, generated, binary, vm, expected,
                       document_reader=document_reader or mode in document_modes)
@@ -736,15 +736,19 @@ def run_cold_json_parse_with_rest(args, work):
     require(set(root.rglob("*.xr")) == consumers and not (root / "prelude").exists(), root)
 
 
-def run_cold_json_parse_cases(args, work, cases):
+def run_cold_json_parse_cases(args, work, cases, *, require_path=False):
     case = work / "cold-json-record-parse"
     root = case / "stdlib"
     owners = ("json", "prelude")
     for name in owners:
         shutil.copytree(args.source_root / "stdlib" / name, root / name)
     provider = root / "json" / "scalar-document-decoding.xr"
+    produce_mode, consume_mode = "cold-produce-parse", "cold-parse"
+    if require_path:
+        provider.write_bytes(b'import {jsonRequirePathValue} from "./path-require"\n' + provider.read_bytes())
+        produce_mode, consume_mode = "cold-produce-generic-path", "cold-generic-path"
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
-    packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-parse", env=env)
+    packet, digest = produce_cold_packet(args, case, root, provider, mode=produce_mode, env=env)
     for name in owners:
         (root / name).rename(case / f"removed-{name}")
 
@@ -757,7 +761,7 @@ def run_cold_json_parse_cases(args, work, cases):
         consumer = namespace / fixture.name
         shutil.copyfile(fixture, consumer)
         consumers.add(consumer)
-        run_cold_pair(args, work / evidence, "cold-parse", root,
+        run_cold_pair(args, work / evidence, consume_mode, root,
                       packet, digest, consumer, fixture.with_suffix(".out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == consumers and not (root / "prelude").exists(), root)
 
@@ -906,6 +910,10 @@ def run_json_generic_decode_controls(args, work):
     fixture = "public_generic_scalar_decode"
     run_public_json_document(args, work / "public-json-generic-scalar-decode", fixture)
     run_cold_json_parse_cases(args, work, ((fixture, "public-json-generic-scalar-decode-cold"),))
+    fixture = "public_generic_scalar_path"
+    run_public_json_document(args, work / "public-json-generic-scalar-path", fixture)
+    run_cold_json_parse_cases(args, work / "path", ((fixture, "public-json-generic-scalar-path-cold"),),
+                              require_path=True)
 
 
 def run_json_throwing_callback_controls(args, work):

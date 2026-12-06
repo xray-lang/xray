@@ -180,11 +180,16 @@ static bool source_scoped_type_scan(AstNode *node,void *pointer) {
             } else if (source_text_same(scan->ctx, node, member->name, "decodeObject"))
                 scan->json_owners |= SOURCE_JSON_TYPES;
             if (source_json_dynamic_declaration(scan->ctx, member->name) ||
-                source_text_same(scan->ctx, node, member->name, "containsPath") ||
-                source_text_same(scan->ctx, node, member->name, "get"))
+                source_text_same(scan->ctx, node, member->name, "containsPath"))
                 scan->json_owners |= SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES;
-            if (source_text_same(scan->ctx, node, member->name, "require"))
+            if (source_text_same(scan->ctx, node, member->name, "get")) {
+                scan->json_owners |= SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES;
+                if (scan->json_decodable_scope) scan->json_owners |= SOURCE_JSON_PARSE;
+            }
+            if (source_text_same(scan->ctx, node, member->name, "require")) {
                 scan->json_owners |= SOURCE_JSON_REQUIRE | SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES;
+                if (scan->json_decodable_scope) scan->json_owners |= SOURCE_JSON_PARSE;
+            }
             if (source_text_same(scan->ctx, node, member->name, "set") ||
                 source_text_same(scan->ctx, node, member->name, "remove"))
                 scan->json_owners |= SOURCE_JSON_EDIT | SOURCE_JSON_TYPES;
