@@ -1,5 +1,36 @@
 import csv
 
-var doc = try! csv.parse("name,age\nAlice,30")
-var ok = len(doc.rows) == 2 && doc.rows[0][0] == "name" && doc.rows[1][0] == "Alice"
-print("{\"case\":\"dynamic-typing\",\"outcome\":\"value\",\"value\":" + string(ok) + ",\"error\":null,\"effects\":{}}")
+fn emit(name: string, ok: bool) {
+    print("{\"case\":\"" + name + "\",\"outcome\":\"value\",\"value\":" + string(ok) + ",\"error\":null,\"effects\":{}}")
+}
+
+fn runContract() {
+    const doc = try! csv.parse("name,age\nAlice,30")
+    emit("dynamic-typing", len(doc.rows) == 2 && doc.rows[0].fields[0] == "name" &&
+        doc.rows[1].fields[0] == "Alice" && doc.rows[1].fields[1] == "30")
+
+    const report = try! csv.parseReport("a,b\r\n1")
+    const diagnostic = report.diagnostics[0]
+    var rejected = false
+    try {
+        try csv.parse("a,b\r\n1")
+    } catch (error: csv.CsvError) {
+        rejected = match (error) {
+            csv.CsvError.FieldCountMismatch { line, record } => line == diagnostic.line && record == diagnostic.record,
+            _ => false,
+        }
+    }
+    emit("typed-parse-diagnostics", rejected && len(report.diagnostics) == 1 &&
+        diagnostic.kind == csv.CsvErrorKind.FieldCountMismatch && len(report.document.rows) == 2)
+
+    const field = "雪；「§🙂"
+    const table = csv.CsvDocument()
+    table.rows.push(csv.CsvRow{ fields: [field, "tail"] })
+    const output = try! csv.stringify(table, delimiter: '；', quoteChar: '「', escapeChar: '§', linebreak: "\r\n")
+    const round = try! csv.parseReport(output, delimiter: csv.CsvDelimiter.Exact { delimiter: '；' },
+                                       quoteChar: '「', escapeChar: '§')
+    emit("stringify-roundtrip", len(round.diagnostics) == 0 && round.linebreak == "\r\n" &&
+        round.document.rows[0].fields[0] == field && round.document.rows[0].fields[1] == "tail")
+}
+
+runContract()
