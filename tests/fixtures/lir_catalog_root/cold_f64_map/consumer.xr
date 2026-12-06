@@ -1,4 +1,4 @@
-import {orderedRate, emptyRate, lookup, projected, checkedRate, numericKey, collectRates, selectedRate, Fault} from "std/time/plain_map"
+import {orderedRate, emptyRate, lookup, projected, checkedRate, numericKey, collectRates, selectedRate, rateSet, Fault} from "std/time/plain_map"
 
 fn run() {
     const table = orderedRate(12.25)
@@ -64,5 +64,13 @@ fn run() {
         print(error == Fault.Stop)
     }
     print(1.0 / present!["chosen"] == -1.0 / 0.0)
+    const live = rateSet("字段", table, present)
+    const missing = rateSet("空", table, null)
+    print(live.label)
+    print(live.required["有限"])
+    print(1.0 / live.selected!["chosen"] == -1.0 / 0.0)
+    print(missing.selected == null)
+    print(live.required.keys()[0])
+    print(table["有限"])
 }
 run()

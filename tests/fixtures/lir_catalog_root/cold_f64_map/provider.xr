@@ -38,3 +38,13 @@ export fn selectedRate(value: f64, selected: bool, stop: bool) throws(Fault) -> 
     const rates: Map<string, f64> = {"chosen": value}
     return rates
 }
+
+export struct RateSet {
+    label: string
+    required: Map<string, f64>
+    selected: Map<string, f64>?
+}
+
+export fn rateSet(label: string, required: Map<string, f64>, selected: Map<string, f64>?) -> RateSet {
+    return RateSet{label: label, required: required, selected: selected}
+}
