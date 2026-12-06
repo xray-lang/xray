@@ -48,7 +48,7 @@ typedef struct SourceJsonRecordDecoder {
     uint32_t int_map_reader, string_map_reader;
     SourceValue unknown, bytes, index;
     const SourceJsonClassSchema *classes;
-    bool indexed;
+    bool indexed, defer_structs;
 } SourceJsonRecordDecoder;
 
 typedef struct SourceJsonRecordInput {
@@ -58,7 +58,13 @@ typedef struct SourceJsonRecordInput {
     XrHirBodySignature bound;
     SourceValue *rest;
     SourceJsonPendingRecord **deferred;
+    XrHirBodySignature array_scanner;
 } SourceJsonRecordInput;
+
+static bool source_json_stage_child(const SourceContext *ctx, const SourceJsonRecordDecoder *decoder, XrXirType type) {
+    return source_json_find_class(decoder->classes, type) ||
+        (decoder->defer_structs && xr_xir_type_is_struct(&ctx->types, type));
+}
 
 static bool source_json_record_field_reader(SourceContext *ctx, AstNode *node,
     const SourceJsonRecordDecoder *decoder, XrXirType type, uint32_t *reader) {
@@ -161,7 +167,7 @@ static bool source_json_parse_field(SourceContext *ctx, AstNode *node, const Sou
     }
 
     SourceValue decoded;
-    if (deferred && source_json_find_class(decoder->classes, field->payload)) {
+    if (deferred && source_json_stage_child(ctx, decoder, field->payload)) {
         SourceGuard guard;
         return source_guard_open(ctx, is_null, true, &guard) &&
             source_json_parse_field_value(ctx, node, decoder, field, token, depth, &decoded, deferred) &&
@@ -205,7 +211,17 @@ static bool source_json_parse_defaulted_field(SourceContext *ctx, AstNode *node,
             .args={token.id,marker.id}}, &missing)) return false;
 
     SourceFunction *body = &ctx->bodies[ctx->function];
-    if (deferred && field->type != field->payload && source_json_find_class(decoder->classes, field->payload)) {
+    if (deferred && decoder->defer_structs && field->type == field->payload &&
+        xr_xir_type_is_struct(&ctx->types, field->payload)) {
+        XrXirType guarded;
+        SourceGuard guard;
+        if (!source_nullable_type(ctx, field->type, &guarded) || !source_guard_open(ctx, missing, true, &guard) ||
+            !source_json_parse_field_value(ctx, node, decoder, field, token, record->depth - 1, &provided, deferred) ||
+            !source_json_stage_optional(ctx, node, guard, guarded, missing, *deferred)) return false;
+        (*deferred)->required_default = true;
+        return true;
+    }
+    if (deferred && field->type != field->payload && source_json_stage_child(ctx, decoder, field->payload)) {
         /* The scanner preserves an omitted key for default selection. Normalize it
          * only for the nullable payload reader, which skips a JSON null. */
         if (!decoder->indexed) {
@@ -263,8 +279,9 @@ static bool source_json_scan_fields(SourceContext *ctx, AstNode *node, const Sou
     XrHirBodySignature signature = {0};
     if (!source_json_record_call(ctx, node, decoder->scanner, args, 4, tokens, &signature)) return false;
     if (!input->bound.owner) return true;
-    XrXirStatus status = xr_hir_body_json_record_arguments(ctx->typed_body, input->bound, signature,
-        input->type, ctx->request);
+    XrXirStatus status = input->array_scanner.owner ? xr_hir_body_json_record_array_arguments(ctx->typed_body,
+        input->bound, input->array_scanner, signature, ctx->request) :
+        xr_hir_body_json_record_arguments(ctx->typed_body, input->bound, signature, input->type, ctx->request);
     return status == XR_XIR_OK || source_fail(ctx, node, status, "JSON record scanner lost its bound arguments");
 }
 

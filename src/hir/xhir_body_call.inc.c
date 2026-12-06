@@ -554,3 +554,55 @@ XR_FUNC XrXirStatus xr_hir_body_json_record_arguments(XrHirBody *body, XrHirBody
     if (status == XR_XIR_OK) public->finished = true;
     return status;
 }
+
+XR_FUNC XrXirStatus xr_hir_body_json_record_array_arguments(XrHirBody *body, XrHirBodySignature parse,
+    XrHirBodySignature array_scanner, XrHirBodySignature record_scanner, XrCompileRequestControl *control) {
+    if (!body || body->ended || parse.owner != body || array_scanner.owner != body || record_scanner.owner != body ||
+        parse.index >= body->signatures.count || array_scanner.index >= body->signatures.count ||
+        record_scanner.index >= body->signatures.count) return XR_XIR_BAD_STRUCTURE;
+    HirBodySignature *rows = body->signatures.items;
+    HirBodySignature *public = &rows[parse.index];
+    const HirBodySignature *outer = &rows[array_scanner.index], *inner = &rows[record_scanner.index];
+    if (public->finished || (public->binding_open && !public->binding_sealed) || !outer->finished || !inner->finished ||
+        public->declaration.family != XR_HIR_CALL_FUNCTION || outer->declaration.family != XR_HIR_CALL_FUNCTION ||
+        inner->declaration.family != XR_HIR_CALL_FUNCTION || public->argument_count != 2 || outer->argument_count != 1 ||
+        inner->argument_count != 4 || public->declaration.count != 2 || outer->declaration.count != 1 ||
+        inner->declaration.count != 4 || public->group.type != XR_XIR_UNIT || outer->group.type != XR_XIR_UNIT ||
+        inner->group.type != XR_XIR_UNIT || public->declaration.origin.function != outer->declaration.origin.function ||
+        public->declaration.origin.function != inner->declaration.origin.function ||
+        public->declaration.origin.module != outer->declaration.origin.module ||
+        public->declaration.origin.module != inner->declaration.origin.module) return XR_XIR_BAD_STRUCTURE;
+
+    const XrXirFunction *functions = *body->declarations.functions;
+    const XrXirFunctionIdentity *identities = *body->declarations.identities;
+    const char *names[] = {"jsonParseScalarDocument", "jsonParseRecordArrayTokens", "jsonParseRecordTokens"};
+    uint32_t targets[] = {public->declaration.function, outer->declaration.function, inner->declaration.function};
+    for (size_t i = 0; i < sizeof(targets) / sizeof(*targets); ++i) {
+        const XrXirFunction *target = &functions[targets[i]];
+        const XrXirFunctionIdentity *identity = &identities[targets[i]];
+        if (!target->name || target->name_length != strlen(names[i]) ||
+            memcmp(target->name, names[i], target->name_length) || target->error_type != functions[targets[0]].error_type ||
+            identity->module != identities[targets[0]].module || !identity->exported || identity->nominal_owner ||
+            identity->native_callable || identity->capture_owner || identity->cleanup_owner) return XR_XIR_BAD_STRUCTURE;
+    }
+
+    uint32_t bound = public->first_argument, actual = outer->first_argument;
+    const HirBodyUse *uses = body->uses;
+    for (uint32_t p = 0; p < 2; ++p) {
+        if (p) {
+            actual = inner->first_argument;
+            for (uint32_t arg = 0; arg < 3; ++arg) {
+                if (actual >= body->count) return XR_XIR_BAD_STRUCTURE;
+                actual = uses[actual].next_argument;
+            }
+        }
+        if (bound >= body->count || actual >= body->count || uses[actual].next_argument != UINT32_MAX ||
+            uses[bound].source_value != uses[actual].source_value || uses[bound].action.target != uses[actual].action.target)
+            return XR_XIR_BAD_STRUCTURE;
+        bound = uses[bound].next_argument;
+    }
+    if (bound != UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
+    XrXirStatus status = body_poll(control);
+    if (status == XR_XIR_OK) public->finished = true;
+    return status;
+}

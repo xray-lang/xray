@@ -239,6 +239,8 @@ XR_FUNC XrXirStatus xr_hir_body_call_finish(XrHirBody *,XrHirBodySignature,
 /* Match the public parser operands to its scanner or generated record reader. */
 XR_FUNC XrXirStatus xr_hir_body_json_record_arguments(XrHirBody *, XrHirBodySignature,
     XrHirBodySignature, XrXirType, XrCompileRequestControl *);
+XR_FUNC XrXirStatus xr_hir_body_json_record_array_arguments(XrHirBody *, XrHirBodySignature,
+    XrHirBodySignature, XrHirBodySignature, XrCompileRequestControl *);
 XR_FUNC XrXirStatus xr_hir_body_call_argument(XrHirBody *,XrHirBodySignature,
     const XrHirCallUseInput *,XrCompileRequestControl *,XrHirBodyUse *,XrHirBodyAction *);
 XR_FUNC XrXirStatus xr_hir_body_callback_context(const XrHirBody *,XrHirBodySignature,XrXirType,uint32_t,XrHirNativeCallbackShape *);

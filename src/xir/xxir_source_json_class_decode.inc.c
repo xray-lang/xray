@@ -21,6 +21,7 @@ typedef struct SourceJsonPendingRecord {
     XrXirType nullable;
     SourceValue is_null, missing;
     bool *lifted;
+    bool required_default;
 } SourceJsonPendingRecord;
 
 typedef struct SourceJsonClassReceiver {
@@ -248,9 +249,9 @@ static bool source_json_pending_fields(SourceContext *ctx, AstNode *node, Source
 
 static bool source_json_stage_optional(SourceContext *ctx, AstNode *node, SourceGuard guard,
     XrXirType type, SourceValue is_null, SourceJsonPendingRecord *record) {
-    if (!record || !record->class_plan || record->nullable ||
+    if (!record || (!record->class_plan && !xr_xir_type_is_struct(&ctx->types, record->type)) || record->nullable ||
         xr_xir_nullable_element(&ctx->types, type) != record->type)
-        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "nullable JSON class lost its staged constructor");
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "nullable JSON nominal value lost its staged fields");
     SourceJsonPendingJoin *joins = NULL;
     if (!source_json_pending_fields(ctx, node, record, &joins)) return false;
     SourceFunction *body = &ctx->bodies[ctx->function];
@@ -277,6 +278,28 @@ static bool source_json_stage_optional(SourceContext *ctx, AstNode *node, Source
 }
 
 static bool source_json_finish_record(SourceContext *, AstNode *, const SourceJsonPendingRecord *, SourceValue *);
+static bool source_json_finish_fields(SourceContext *, AstNode *, const SourceJsonPendingRecord *, SourceValue *);
+
+static bool source_json_finish_required_default(SourceContext *ctx, AstNode *node, XrXirType owner,
+    uint32_t field, const SourceJsonPendingRecord *record, SourceValue *output) {
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    uint32_t branch = body->count, absent = body->block_count;
+    SourceValue fallback, provided;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_BRANCH,.type=XR_XIR_UNIT,
+            .args={record->is_null.id},.targets={absent,0}}, NULL) || !begin_block(ctx) ||
+        !source_hir_nominal_helper(ctx, node, owner, field, &fallback, NULL)) return false;
+    uint32_t absent_block = body->current_block.identity, absent_jump = body->count;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT}, NULL)) return false;
+    uint32_t present = body->block_count;
+    if (!begin_block(ctx) || !source_json_finish_fields(ctx, node, record, &provided)) return false;
+    uint32_t present_block = body->current_block.identity, present_jump = body->count, join = body->block_count;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT}, NULL) || !begin_block(ctx))
+        return false;
+    body->recipes[branch].instruction.targets[1] = present;
+    body->recipes[absent_jump].instruction.targets[0] = join;
+    body->recipes[present_jump].instruction.targets[0] = join;
+    return source_json_decode_phi(ctx, absent_block, fallback, present_block, provided, output);
+}
 
 static bool source_json_finish_child_default(SourceContext *ctx, AstNode *node, XrXirType type,
     uint32_t field, SourceValue missing, SourceValue *slot) {
@@ -298,7 +321,8 @@ static bool source_json_finish_fields(SourceContext *ctx, AstNode *node,
         if (!source_request_poll(ctx, node)) return false;
         SourceValue *slot = &record->fields[f];
         if (record->children[f]) {
-            if (!source_json_finish_record(ctx, node, record->children[f], slot)) return false;
+            if (!record->children[f]->required_default && !source_json_finish_record(ctx, node, record->children[f], slot))
+                return false;
         } else if (record->lifted && record->lifted[f] &&
             !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_UNWRAP,
                 .type=xr_xir_nullable_element(&ctx->types, slot->type),.args={slot->id}}, slot)) return false;
@@ -308,7 +332,9 @@ static bool source_json_finish_fields(SourceContext *ctx, AstNode *node,
         if (!record->defaults[f]) continue;
         const SourceJsonPendingRecord *child = record->children[f];
         SourceValue *slot = &record->fields[f];
-        if (child) {
+        if (child && child->required_default) {
+            if (!source_json_finish_required_default(ctx, node, record->type, f, child, slot)) return false;
+        } else if (child) {
             if (!source_json_finish_child_default(ctx, node, record->type, f, child->missing, slot)) return false;
         } else if (!source_json_decode_default_member(ctx, node, record->type, f, slot)) return false;
     }

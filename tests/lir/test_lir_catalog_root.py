@@ -947,6 +947,12 @@ def run_json_lexical_reader_authority(args, work):
                                  denial=b"JSON class decoding requires an accessible public explicit constructor")
 
 
+def run_json_named_struct_array(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
+    run_json_class_forwarder_case(args, work / "struct-array", fixtures / "optional-root-provider.xr",
+                                 fixtures / "struct-array-consumer.xr", (fixtures / "struct-array-consumer.out").read_bytes())
+
+
 def run_cold_json_derived_class(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class"
     case = work / "cold-json-derived-class"
@@ -1474,6 +1480,7 @@ def main():
         "json_class": run_cold_json_derived_class,
         "json_class_forwarder": run_json_class_forwarder,
         "json_lexical_reader_authority": run_json_lexical_reader_authority,
+        "json_named_struct_array": run_json_named_struct_array,
         "json_public": run_json_warm_controls,
         "json_public_parse": run_json_warm_parse_controls,
         "json_public_records": run_json_warm_record_controls,

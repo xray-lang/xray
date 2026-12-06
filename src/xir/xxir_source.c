@@ -1526,6 +1526,8 @@ static bool source_json_parse_record(SourceContext *, AstNode *, const SourceDir
     const SourceJsonClassSchema *, SourceValue *);
 static bool source_json_parse_optional_record(SourceContext *, AstNode *, const SourceDirectArguments *,
     const SourceJsonClassSchema *, XrXirType, SourceValue *);
+static bool source_json_parse_record_array(SourceContext *, AstNode *, const SourceDirectArguments *,
+    XrXirType, SourceValue *);
 static bool source_json_parse_closed_record(SourceContext *, AstNode *, const SourceDirectArguments *, SourceValue *);
 static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *binding,
     SourceName *target,SourceExpectedType result_context,SourceValue *value) {
@@ -1570,11 +1572,14 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
     AstNode *reference=node->type==AST_CALL_EXPR?node->as.call_expr.callee:node;
     uint32_t reference_before=ctx->query.reference_count;
     XrXirType optional_record = lexical_parse ? source_json_optional_record_payload(ctx, prepared.result) : XR_XIR_UNIT;
-    if (lexical_parse && (xr_xir_type_is_struct(&ctx->types, prepared.result) || classes || optional_record)) {
+    XrXirType record_element = lexical_parse ? source_json_record_array_element(ctx, prepared.result) : XR_XIR_UNIT;
+    if (lexical_parse && (xr_xir_type_is_struct(&ctx->types, prepared.result) || classes || optional_record || record_element)) {
         if (!source_query_reference(ctx,reference,binding,target,XR_XIR_SOURCE_CALL) ||
             !source_direct_call_signature(ctx,node,target->index,&prepared,reference_before)) return false;
         if (optional_record)
             return source_json_parse_optional_record(ctx, node, &prepared, classes, optional_record, value);
+        if (record_element)
+            return source_json_parse_record_array(ctx, node, &prepared, record_element, value);
         if (!classes && !ctx->comptime_capacity && !ctx->literal_definition &&
             !ctx->identities[ctx->function].nominal_owner && !xr_xir_type_span(&ctx->types, prepared.result))
             return source_json_parse_closed_record(ctx, node, &prepared, value);
@@ -3208,6 +3213,7 @@ static bool source_loop_exit(SourceContext *ctx, AstNode *node) {
         XR_XIR_UNIT, {0}, {0}, leaving ? target : 0, {0}}, NULL);
 }
 #include "xxir_source_iteration.inc.c"
+#include "xxir_source_json_record_array.inc.c"
 #include "xxir_source_json_record_decode.inc.c"
 #include "xxir_source_json_encoding.inc.c"
 #include "xxir_source_catch.inc.c"

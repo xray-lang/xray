@@ -119,7 +119,8 @@ static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
     if ((!plan.named_arguments && !source_argument_arity(ctx,node,index,supplied)) || !source_call_plan_arguments(ctx,node,&plan,&syntax,own_constraints)) return false;
     const bool lexical_record = request->json_parse_classes && count == 1 &&
         (xr_xir_type_is_class(&ctx->types, types[0]) || xr_xir_type_is_struct(&ctx->types, types[0]) ||
-         source_json_optional_record_payload(ctx, types[0]) != XR_XIR_UNIT);
+         source_json_optional_record_payload(ctx, types[0]) != XR_XIR_UNIT ||
+         source_json_record_array_element(ctx, types[0]) != XR_XIR_UNIT);
     if (lexical_record) {
         /* Only the governed source expansion can discharge this bound by
          * constructing from an authentic schema. No generic call is emitted. */
@@ -135,6 +136,8 @@ static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
         if (visibility != XR_XIR_OK)
             return source_fail(ctx, node, visibility, "JSON parser requires an accessible nominal type");
         if (!source_json_concrete_schema(ctx, node, types[0], &proof, request->json_parse_classes)) goto done;
+        if (*request->json_parse_classes && source_json_record_array_element(ctx, types[0]))
+            return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON record arrays require struct fields without class constructors");
         if (!*request->json_parse_classes &&
             !source_instantiation_prove(ctx, node, (XrXirDeclarationContext){XR_XIR_CONTEXT_FUNCTION,index,0},
                 substitution)) goto done;

@@ -552,3 +552,16 @@ export fn jsonParseRecordTokens(text: string, fields: Array<string>, omission: A
     if (error != null) { throw error! }
     return tokens
 }
+
+export fn jsonParseRecordArrayTokens(text: string) throws(JSON.ParseError) -> Array<string> {
+    const bytes = text.copyBytes()
+    const index = try jsonStrictTokenIndex(bytes)
+    if (bytes[index[0]] != 91) { throw JSON.ParseError.TypeMismatch }
+    var tokens: Array<string> = []
+    var row = 3
+    while (row < index[2]) {
+        tokens.push(jsonScalarToken(bytes, index[row], index[row + 1]))
+        row = index[row + 2]
+    }
+    return tokens
+}
