@@ -43,11 +43,14 @@ static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, ui
     SourceValue result;
     XrXirType nullable = mode == XR_XIR_INVOKE_JSON_PARSE ?
         xir_json_nullable_record_payload(&ctx->types, declaration->result) : XR_XIR_UNIT;
+    XrXirType element = mode == XR_XIR_INVOKE_JSON_PARSE ?
+        xir_json_record_array_element(&ctx->types, declaration->result) : XR_XIR_UNIT;
     bool decoded = xr_xir_op_json_materialized_decode(mode) ? source_json_decode_checked(ctx, site,
         xr_xir_nullable_element(&ctx->types, declaration->result), formals[0], &formals[1], &result) :
         mode == XR_XIR_JSON_PARSE_WITH_REST ? source_json_parse_rest_value(ctx, site,
             xir_json_with_rest_payload(&ctx->types, declaration->result), declaration->result, formals, classes, &result) :
         nullable ? source_json_parse_optional_record(ctx, site, &input, classes, nullable, &result) :
+        element ? source_json_parse_record_array(ctx, site, &input, element, &result) :
             source_json_parse_record(ctx, site, &input, classes, &result);
     bool ok = decoded &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_RETURN,.type=XR_XIR_UNIT,
@@ -70,7 +73,8 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
     const bool rest = mode == XR_XIR_JSON_PARSE_WITH_REST;
     XrXirType nullable = (mode == XR_XIR_INVOKE_JSON_PARSE || materialized) ?
         xir_json_nullable_record_payload(&ctx->types, result) : XR_XIR_UNIT;
-    XrXirType schema = nullable ? nullable : result;
+    XrXirType element = mode == XR_XIR_INVOKE_JSON_PARSE ? xir_json_record_array_element(&ctx->types, result) : XR_XIR_UNIT;
+    XrXirType schema = nullable ? nullable : element ? element : result;
     const bool derived = xr_xir_type_is_class(&ctx->types, schema);
     if (((!derived || materialized) && !xr_xir_type_is_struct(&ctx->types, schema)) ||
         xr_xir_type_span(&ctx->types, result) ||
@@ -114,6 +118,9 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
             XR_XIR_CONSTRAINT_JSON_DECODABLE);
         if (eligible != XR_XIR_OK)
             return source_fail(ctx, site, eligible, "JSON record reader requires an eligible Decodable struct");
+        if (element && !source_json_concrete_schema(ctx, site, result, &proof, &classes)) return false;
+        if (element && classes)
+            return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON record arrays require struct fields without class constructors");
     }
     if (ctx->function_count >= ctx->function_capacity)
         return source_fail(ctx, site, XR_XIR_BUDGET, "JSON record reader function budget exhausted");
@@ -371,28 +378,29 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                 if (!source_json_decodable_binder(generic, slot)) continue;
                 XrXirType result = arguments[slot];
                 XrXirType nullable = xir_json_nullable_record_payload(&ctx->types, result);
-                XrXirType schema = nullable ? nullable : result;
+                XrXirType element = xir_json_record_array_element(&ctx->types, result);
+                XrXirType schema = nullable ? nullable : element ? element : result;
                 bool derived = xr_xir_type_is_class(&ctx->types, result);
                 if ((!derived && !xr_xir_type_is_struct(&ctx->types, schema)) || xr_xir_type_span(&ctx->types, result)) continue;
                 XrXirJsonRecordReader candidate = {module_id,0,result};
                 XrXirJsonRecordReader owner = {module_id,0,schema};
                 XrXirDeclarations declarations;
                 XrXirModule module = source_module_view(ctx, &declarations);
-                bool rest = !nullable && xir_json_with_rest_payload(&ctx->types, returned) == result &&
+                bool rest = !nullable && !element && xir_json_with_rest_payload(&ctx->types, returned) == result &&
                     xir_json_rest_forwarder_parameter(&module, target) == slot && xir_json_rest_forwarder_body(&module, target);
-                bool nullable_lexical = nullable && returned == result &&
+                bool lexical_container = (nullable || element) && returned == result &&
                     xir_json_forwarder_result_parameter(&module, target) == slot &&
                     source_json_record_forwarder(ctx, &module, &lexical, target);
                 bool owns = xir_json_record_reader_owns_result(&module, &owner);
                 bool target_checked = ctx->bodies[target].checked_library;
                 unsigned modes = 0;
-                if (!derived && target != ctx->json_parse.caller && (owns || (nullable && !target_checked)) &&
+                if (!derived && !element && target != ctx->json_parse.caller && (owns || (nullable && !target_checked)) &&
                     !source_json_binder_reads(ctx, &declarations, &materialized,
                         (SourceJsonBinderUse){target,slot}, &modes)) return false;
                 if (!owns) {
                     if (target_checked) continue;
                     if (rest) modes |= SOURCE_JSON_REST_READ;
-                    if (nullable_lexical) modes |= SOURCE_JSON_LEXICAL_READ;
+                    if (lexical_container) modes |= SOURCE_JSON_LEXICAL_READ;
                     if (!modes) continue;
                     owner.module = candidate.module = ctx->identities[target].module;
                     if (xir_json_record_reader_owns_result(&module, &owner) &&
@@ -410,7 +418,7 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                     if (proof == XR_XIR_OK) modes |= SOURCE_JSON_LEXICAL_READ;
                     else if (proof != XR_XIR_UNSUPPORTED)
                         return source_fail(ctx, site, proof, "cannot verify generic JSON class forwarding");
-                } else if (nullable_lexical || (!nullable && returned == result && !derived &&
+                } else if (lexical_container || (!nullable && !element && returned == result && !derived &&
                     xir_json_forwarder_result_parameter(&module, target) == slot &&
                     source_json_record_forwarder(ctx, &module, &lexical, target))) {
                     modes |= SOURCE_JSON_LEXICAL_READ;

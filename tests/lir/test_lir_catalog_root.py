@@ -962,6 +962,14 @@ def run_json_generic_nullable_lexical(args, work):
                                  unowned=fixtures / "optional-generic-private.xr")
 
 
+def run_json_generic_record_array(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
+    run_json_class_forwarder_case(args, work / "array-lexical", fixtures / "array-generic-provider.xr",
+                                 fixtures / "array-generic-consumer.xr",
+                                 (fixtures / "array-generic-consumer.out").read_bytes(),
+                                 unowned=fixtures / "array-generic-private.xr")
+
+
 def run_json_generic_rest(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
     provider = fixtures / "rest-generic-provider.xr"
@@ -1626,6 +1634,7 @@ def main():
         "json_named_struct_array": run_json_named_struct_array,
         "json_generic_rest": run_json_generic_rest,
         "json_generic_nullable_lexical": run_json_generic_nullable_lexical,
+        "json_generic_record_array": run_json_generic_record_array,
         "json_public": run_json_warm_controls,
         "json_public_parse": run_json_warm_parse_controls,
         "json_public_records": run_json_warm_record_controls,
