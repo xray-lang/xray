@@ -40,7 +40,7 @@ XR_FUNC XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *, XrtOwnerKind, con
  * runtime's immortal Root/Frame descriptors. Each scalar is an atomic read. */
 typedef struct XrtManagedLiveValues { size_t bytes, objects; } XrtManagedLiveValues;
 XR_FUNC void xrt_billing_track_live_values(XrtBillingOwner *);
-XR_FUNC XrtManagedLiveValues xrt_billing_live_values(const XrtBillingOwner *);
+XR_FUNC bool xrt_billing_live_values(const XrtBillingOwner *, XrtManagedLiveValues *);
 
 /* Billing credit: held bytes taken ahead of the blocks that use them. A
  * batch is granted only while no injected failure is armed and the owner

@@ -34,6 +34,9 @@ XR_FUNC void xrt_literal_registry_dispose(XrtLiteralRegistry *);
 XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *, XrtBillingOwner **empty);
 /* Open a private value context billed to the submitting execution. */
 XR_FUNC XrtManagedStatus xrt_native_values_prepare_shared_billing(XrtValueRoot *, XrtBillingOwner *);
+/* Reads the real owning domain, including a worker borrowing the same bill.
+ * A missing or untracked owner leaves the output untouched. */
+XR_FUNC bool xrt_native_values_live_counters(const XrtValueRoot *, XrtManagedLiveValues *);
 /* Borrow the same pair of descriptors for native and bytecode operations in this root. */
 XR_FUNC XrtManagedStatus xrt_native_values_channel_i64(XrtValueRoot *, const XrtChannelTypes **, XrtValuePlan **);
 /* The execution has already created any frame presented for publication. */

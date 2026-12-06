@@ -156,10 +156,12 @@ XR_FUNCDEF void xrt_billing_track_live_values(XrtBillingOwner *owner) {
         "tracking is selected before the billing owner starts allocating");
     owner->track_live_values = true;
 }
-XR_FUNCDEF XrtManagedLiveValues xrt_billing_live_values(const XrtBillingOwner *owner) {
-    XR_CHECK(owner && owner->track_live_values, "live value counters belong to a tracked billing owner");
-    return (XrtManagedLiveValues){atomic_load_explicit(&owner->live_value_bytes, memory_order_relaxed),
+XR_FUNCDEF bool xrt_billing_live_values(const XrtBillingOwner *owner, XrtManagedLiveValues *output) {
+    if (!owner || !owner->track_live_values || !output) return false;
+    *output = (XrtManagedLiveValues){
+        atomic_load_explicit(&owner->live_value_bytes, memory_order_relaxed),
         atomic_load_explicit(&owner->live_value_objects, memory_order_relaxed)};
+    return true;
 }
 static bool tracks_live_value(const XrtManagedOps *ops) {
     return ops->billing->track_live_values && !xr_signed_rc_immortal(&ops->references);

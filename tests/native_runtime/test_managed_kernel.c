@@ -980,7 +980,8 @@ static void managed_graph_publication(void) {
 }
 
 static void check_live_values(const XrtBillingOwner *owner, size_t bytes, size_t objects) {
-    XrtManagedLiveValues live = xrt_billing_live_values(owner);
+    XrtManagedLiveValues live = {0};
+    CHECK(xrt_billing_live_values(owner, &live));
     CHECK(live.bytes == bytes && live.objects == objects);
 }
 
