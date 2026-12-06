@@ -346,6 +346,12 @@ def run_json_public_controls(args, work):
         "readonly-array-index": (b'const roots: Array<JSON.Value> = [JSON.value<JSON.Object>({"x": 1})]\n'
                                  b'try! JSON.set(roots[0], ["x"], 2)\n',
                                  b"value mutation requires a mutable named root"),
+        "readonly-class-field": (b'class Box { const root: JSON.Value; init(root: JSON.Value) { this.root = root } }\n'
+                                 b'const box = Box(JSON.value(1))\ntry! JSON.set(box.root, ["x"], 2)\n',
+                                 b"field access is not permitted"),
+        "private-class-field": (b'class Box { private root: JSON.Value; init(root: JSON.Value) { this.root = root } }\n'
+                                b'const box = Box(JSON.value(1))\ntry! JSON.remove(box.root, ["x"])\n',
+                                b"field access is not permitted"),
         "temporary": (b'try! JSON.remove(JSON.value<JSON.Object>({"a": 1}), ["a"])\n',
                       b"JSON path editing requires a mutable root binding"),
         "decode-rune": (b'const value = JSON.decode<rune>(JSON.value("A"))\n',
@@ -591,7 +597,8 @@ def run_cold_json_edit_path(args, work):
 
     consumers = set()
     for name, evidence in (("public_path_edit", "public-json-path-edit-cold"),
-                           ("public_array_path_edit", "public-json-array-path-edit-cold")):
+                           ("public_array_path_edit", "public-json-array-path-edit-cold"),
+                           ("public_class_path_edit", "public-json-class-path-edit-cold")):
         fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar" / f"{name}.xr"
         consumer = root / "json" / fixture.name
         consumer.parent.mkdir(exist_ok=True)
@@ -781,6 +788,7 @@ def run_json_warm_write_controls(args, work):
     run_json_rune_range(args, work / "public-json-rune-range")
     run_public_json_document(args, work / "public-json-path-edit", "public_path_edit")
     run_public_json_document(args, work / "public-json-array-path-edit", "public_array_path_edit")
+    run_public_json_document(args, work / "public-json-class-path-edit", "public_class_path_edit")
     run_public_json_document(args, work / "public-json-merge", "public_merge_rest")
     run_json_public_panic(args, work / "public-json-merge-conflict", "merge_rest_conflict",
                           b"[Uncaught Panic] E0445: JSON.merge: rest conflicts with a declared top-level field")

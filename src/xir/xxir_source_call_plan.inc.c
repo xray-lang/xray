@@ -80,10 +80,22 @@ typedef struct SourceCallDisplayBinding {
     bool argument_binding_known;
 } SourceCallDisplayBinding;
 /* The private editor reads the root only after the other explicit arguments. */
+typedef struct SourceMemberPlace {
+    SourceValue place;
+    XrHirBodyPlace typed;
+    XrXirType type;
+    uint32_t field;
+    bool constructor;
+} SourceMemberPlace;
+static bool source_member_place(SourceContext *, AstNode *, AstNode *, const char *, unsigned, SourceMemberPlace *);
+static bool source_member_read(SourceContext *, const SourceMemberPlace *, SourceValue *);
+static bool source_member_store(SourceContext *, const SourceMemberPlace *, SourceValue, const char *);
+
 typedef struct SourceJsonEditRoot {
     AstNode *syntax;
     SourceName *binding;
     SourceValue container, key;
+    SourceMemberPlace member;
     uint32_t argument;
 } SourceJsonEditRoot;
 static bool source_json_edit_capture(SourceContext *, AstNode *, const SourceReferencePlan *, SourceJsonEditRoot *);
