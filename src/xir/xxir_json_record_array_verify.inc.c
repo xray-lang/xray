@@ -419,7 +419,7 @@ static bool json_collection_reader_nullable_return(const XrXirFunction *body, Xr
         incoming[3] == json_array_reader_id(body, wrap + 1);
 }
 
-/* An exact scalar reader consumes this field ordinal from the current row's
+/* An exact document reader consumes the field ordinal from the current row's
  * checked scanner. The collection proof has already validated both edges. */
 static bool json_class_array_capture_field(const XrXirFunction *body, const XrXirInstruction *scan,
     const XrXirInstruction *capture, uint32_t field, XrXirType type, uint32_t block) {
@@ -428,7 +428,7 @@ static bool json_class_array_capture_field(const XrXirFunction *body, const XrXi
     if (!value || value->type != type || value->op != XR_XIR_INVOKE_RESULT || value->immediate < 0 ||
         (uint64_t)value->immediate >= (uint32_t)(value - body->instructions)) return false;
     const XrXirInstruction *read = &body->instructions[value->immediate];
-    if (read != json_class_reader_end(body, block) || read->op != XR_XIR_INVOKE ||
+    if (read != json_class_reader_end(body, block) || read->op != XR_XIR_INVOKE || read->type != type ||
         read->targets[0] != block + 2 || read->targets[1] != block + 1 ||
         !json_array_reader_arguments(body, read, 1)) return false;
     const XrXirInstruction *get = json_class_reader_value(body, body->operands[read->args[0]], (uint32_t)value->immediate);
@@ -492,8 +492,8 @@ static XrXirStatus json_class_array_reader_verify(const XrXirCompileContext *con
         XrXirStatus status = xir_receive_step(control, &progress);
         if (status != XR_XIR_OK) return status;
         XrXirType type = nominal->fields[f].type;
-        if (!xr_xir_json_implicit_scalar(type) || !json_class_array_capture_field(body, scan, capture, f, type, block))
-            return XR_XIR_BAD_TYPE;
+        if ((!xr_xir_json_implicit_scalar(type) && !xr_xir_json_scalar_array_element(module->types, type)) ||
+            !json_class_array_capture_field(body, scan, capture, f, type, block)) return XR_XIR_BAD_TYPE;
     }
     return json_class_array_constructor_fields(context, proof, construction, body, schema, row, nominal, control);
 }

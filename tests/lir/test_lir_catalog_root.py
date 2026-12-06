@@ -1115,6 +1115,20 @@ def run_json_generic_class_array(args, work):
                                  ))
 
 
+def run_json_generic_lexical_class_array_fields(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
+    consumer = fixtures / "lexical-class-array-fields-consumer.xr"
+    private = fixtures / "lexical-class-array-fields-private.xr"
+    denial = b"JSON class decoding requires an accessible public explicit constructor"
+    run_json_class_forwarder_case(args, work / "class-array-fields", fixtures / "lexical-class-array-fields-provider.xr",
+                                 consumer, consumer.with_suffix(".out").read_bytes(), unowned=private, denial=denial)
+    warm = work / "class-array-fields" / "warm"
+    denied = warm / "inaccessible.xr"
+    shutil.copyfile(private, denied)
+    result = invoke(warm, "inaccessible", [args.binary, "run", denied])
+    require(result[:2] == (1, b"") and result[2].rstrip().endswith(denial), result)
+
+
 def run_json_generic_class_array_third_module(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
     consumer = fixtures / "class-array-third-module-consumer.xr"
@@ -2263,6 +2277,7 @@ def main():
         "json_generic_nullable_lexical": run_json_generic_nullable_lexical,
         "json_generic_record_array": run_json_generic_record_array,
         "json_generic_class_array": run_json_generic_class_array,
+        "json_generic_lexical_class_array_fields": run_json_generic_lexical_class_array_fields,
         "json_generic_class_array_third_module": run_json_generic_class_array_third_module,
         "json_generic_class_array_materialized": run_json_generic_class_array_materialized,
         "json_generic_class_array_materialized_third_module": run_json_generic_class_array_materialized_third_module,

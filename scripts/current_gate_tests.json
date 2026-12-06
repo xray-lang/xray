@@ -51,6 +51,7 @@
     "test_lir_catalog_json_class_array_decode",
     "test_lir_catalog_json_class_array_path",
     "test_lir_catalog_json_generic_class_array",
+    "test_lir_catalog_json_generic_lexical_class_array_fields",
     "test_lir_catalog_json_generic_class_array_third_module",
     "test_lir_catalog_json_generic_class_array_materialized",
     "test_lir_catalog_json_generic_class_array_materialized_third_module",
