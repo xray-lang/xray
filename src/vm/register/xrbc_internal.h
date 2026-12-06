@@ -25,7 +25,7 @@ typedef struct XrRbcOwnedJson XrRbcOwnedJson;
 XR_FUNC bool xr_rbc_outcome_take_json(XrRbcOutcome *, XrRbcOwnedJson **empty);
 XR_FUNC void xr_rbc_owned_json_drop(XrRbcOwnedJson **owned);
 XR_FUNC XrRbcStatus xr_rbc_owned_json_prepare(XrRbcOwnedJson *, XrRbcCodeLease receiver,
-    uint32_t entry, const uint64_t *, size_t, XrRbcExecution **empty);
+    uint32_t entry, XrRbcExecution **empty);
 
 /* Only functions with a guarded sleep reserve these trailing scalar spills.
  * A nested cleanup call has its own spill base and cannot overwrite a failure. */

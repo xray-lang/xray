@@ -1702,7 +1702,7 @@ static XrtManagedStatus rbc_value_json_outcome(const XrRbcModule *module, XrRbcS
     status = rbc_value_image_plan(module, stack, result->type, &plan);
     if (status != XRT_MANAGED_OK) return status;
     if (!xrt_value_plan_retain((XrtValuePlan *)plan)) return XRT_MANAGED_REFCOUNT;
-    status = xrt_value_copy_empty(plan, payload.address, result->value);
+    status = xrt_value_copy_empty(plan, payload.address, rbc_owned_json_bytes(result));
     if (status != XRT_MANAGED_OK) xrt_value_plan_drop((XrtValuePlan *)plan);
     else {
         result->plan = (XrtValuePlan *)plan;

@@ -208,7 +208,7 @@ static void json_owned_capture_lifetime(const char *stdlib) {
     }
 }
 
-static XrRbcProgram *json_value_program(const char *stdlib, uint32_t *receive) {
+static XrRbcProgram *json_value_program(const char *stdlib, uint32_t receivers[2]) {
     SourceFixture source = source_fixture_stdlib(
         "fn acceptTaken(initial: JSON.Value, replacement: i64) -> i64 {\n"
         "    var edit = initial\n"
@@ -219,10 +219,12 @@ static XrRbcProgram *json_value_program(const char *stdlib, uint32_t *receive) {
         "    const after = try! JSON.require<i64>(edit, [\"items\", 0, \"n\"])\n"
         "    return before * 100 + after\n"
         "}\n"
+        "fn acceptTaken19(initial: JSON.Value) -> i64 { return acceptTaken(initial, 19) }\n"
+        "fn acceptTaken23(initial: JSON.Value) -> i64 { return acceptTaken(initial, 23) }\n"
         "fn produceTaken(checkFailure: bool) -> JSON.Value {\n"
         "    var initial = try! JSON.parseValue(\"{\\\"items\\\":[{\\\"n\\\":7,\\\"label\\\":null},null]}\")\n"
         "    try! JSON.set(initial, [\"items\", 0, \"label\"], \"persistent literal\")\n"
-        "    if (checkFailure && acceptTaken(initial, 11) == 711) {\n"
+        "    if (checkFailure && acceptTaken19(initial) == 719 && acceptTaken23(initial) == 723) {\n"
         "        return try! JSON.parseValue(\"{\")\n"
         "    }\n"
         "    return initial\n"
@@ -236,37 +238,55 @@ static XrRbcProgram *json_value_program(const char *stdlib, uint32_t *receive) {
     CHECK(status == XR_LIR_OK);
     xr_lir_lower_failure_free(&failure);
     source_fixture_free(&source);
-    XrLirFunction consumer = source_named_function(lowered.module, "acceptTaken");
+    const uint32_t consumers[] = {
+        source_named_function(lowered.module, "acceptTaken19").id,
+        source_named_function(lowered.module, "acceptTaken23").id,
+    };
     lowered.entry = source_named_function(lowered.module, "produceTaken");
     XrRbcProgram *program = callable_lowered(lowered);
     const XrRbcModule *module = xr_rbc_program_view(program);
-    *receive = UINT32_MAX;
+    receivers[0] = receivers[1] = UINT32_MAX;
     CHECK(!module->state_spec);
     for (uint32_t i = 0; i < module->function_count; ++i) {
         const XrRbcValueCode *code = xr_rbc_module_value_code(module, i);
-        if (!code || !code->homes || code->homes->source_function != consumer.id) continue;
-        CHECK(*receive == UINT32_MAX);
-        *receive = i;
+        if (!code || !code->homes) continue;
+        for (size_t target = 0; target < 2; ++target) {
+            if (code->homes->source_function != consumers[target]) continue;
+            CHECK(receivers[target] == UINT32_MAX);
+            receivers[target] = i;
+        }
     }
-    CHECK(*receive != UINT32_MAX);
+    CHECK(receivers[0] != UINT32_MAX && receivers[1] != UINT32_MAX);
     return program;
 }
 
+static void json_host_idle(void *context) { (void)context; }
+static void json_host_deny_final_allocation(void *context) {
+    XrtBillingOwner **owner = context;
+    CHECK(!*owner && xrt_native_values_prepare(xrt_value_root_current(0), owner) == XRT_MANAGED_OK);
+    CHECK(xrt_billing_owner_retain(*owner));
+    /* Hosted runs the callback after the guest result was staged, while its
+     * literal owners still live. The only new allocation is in retirement. */
+    xrt_billing_owner_fail_after(*owner, 0);
+}
+
 static void json_taken_lifetime(const char *stdlib) {
-    uint32_t receiver = 0, foreign_receiver = 0;
-    XrRbcProgram *program = json_value_program(stdlib, &receiver);
-    XrRbcProgram *foreign = json_value_program(stdlib, &foreign_receiver);
+    uint32_t receivers[2], foreign_receivers[2];
+    XrRbcProgram *program = json_value_program(stdlib, receivers);
+    XrRbcProgram *foreign = json_value_program(stdlib, foreign_receivers);
     const XrRbcCodeLease code = xr_rbc_program_view(program)->code_lease;
     const XrRbcCodeLease foreign_code = xr_rbc_program_view(foreign)->code_lease;
     XrRbcExecution *producer = NULL;
     XrRbcExecution *panicking = NULL;
+    XrRbcExecution *rollback = NULL;
     const uint64_t healthy = 0;
     const uint64_t bad_json = 1;
-    const uint64_t untyped_arguments[] = {0, 19};
-    CHECK(xr_rbc_module_prepare(xr_rbc_program_view(program), receiver, untyped_arguments, 2,
+    const uint64_t untyped_argument = 0;
+    CHECK(xr_rbc_module_prepare(xr_rbc_program_view(program), receivers[0], &untyped_argument, 1,
         xr_rbc_program_locations(program), &producer) == XR_RBC_INVALID && !producer);
     CHECK(xr_rbc_program_prepare(program, &healthy, 1, &producer) == XR_RBC_OK);
     CHECK(xr_rbc_program_prepare(program, &bad_json, 1, &panicking) == XR_RBC_OK);
+    CHECK(xr_rbc_program_prepare(program, &healthy, 1, &rollback) == XR_RBC_OK);
     xr_rbc_program_destroy(program);
     XrRbcOutcome *outcome = xr_rbc_execution_run(producer);
     CHECK(xr_rbc_execution_root_retired(producer));
@@ -282,19 +302,35 @@ static void json_taken_lifetime(const char *stdlib) {
     CHECK(xr_rbc_execution_free(&panicking) == XR_OS_IO_OK && !panicking);
     CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_TRY_ASSERT && xr_rbc_outcome_try_assert(outcome));
     CHECK(!xr_rbc_outcome_take_json(outcome, &again) && !again && xr_rbc_outcome_free(&outcome));
+    XrtBillingOwner *billing = NULL;
+    XrtHostLoop loop = {.post=json_host_idle, .quit=json_host_idle, .ctx=NULL};
+    outcome = xr_rbc_execution_run_hosted(rollback, &loop, json_host_deny_final_allocation, &billing, false);
+    CHECK(billing && xr_rbc_execution_root_retired(rollback));
+    XrXirValueStatus failure;
+    uint32_t source;
+    const XrtLocationOwner *locations = NULL;
+    CHECK(xr_rbc_outcome_value_failure(outcome, &failure, &source, &locations) && failure == XR_XIR_VALUE_OOM);
+    CHECK(!xr_rbc_outcome_take_json(outcome, &again) && !again && xr_rbc_outcome_free(&outcome));
+    CHECK(xr_rbc_execution_free(&rollback) == XR_OS_IO_OK && !rollback);
+    XrtBillingOwner *empty_billing = NULL;
+    CHECK(xrt_billing_owner_new(NULL, SIZE_MAX, &empty_billing) == XRT_MANAGED_OK);
+    XrtBillingStats empty = xrt_billing_owner_stats(empty_billing);
+    xrt_billing_owner_drop(empty_billing);
+    XrtBillingStats retired = xrt_billing_owner_stats(billing);
+    CHECK(retired.bytes == empty.bytes && retired.blocks == empty.blocks);
+    xrt_billing_owner_drop(billing);
 
     XrRbcExecution *first = NULL, *second = NULL;
-    const uint64_t a = 19, b = 23;
-    CHECK(xr_rbc_owned_json_prepare(taken, foreign_code, foreign_receiver, &a, 1, &first) ==
+    CHECK(xr_rbc_owned_json_prepare(taken, foreign_code, foreign_receivers[0], &first) ==
         XR_RBC_INVALID && !first);
-    CHECK(xr_rbc_owned_json_prepare(taken, (XrRbcCodeLease){0}, receiver, &a, 1, &first) ==
+    CHECK(xr_rbc_owned_json_prepare(taken, (XrRbcCodeLease){0}, receivers[0], &first) ==
         XR_RBC_INVALID && !first);
-    CHECK(xr_rbc_owned_json_prepare(taken, code, 0, &a, 1, &first) == XR_RBC_INVALID && !first);
+    CHECK(xr_rbc_owned_json_prepare(taken, code, 0, &first) == XR_RBC_INVALID && !first);
     xr_rbc_program_destroy(foreign);
-    CHECK(xr_rbc_owned_json_prepare(taken, code, receiver, &a, 1, &first) == XR_RBC_OK);
-    CHECK(xr_rbc_owned_json_prepare(taken, code, receiver, &b, 1, &second) == XR_RBC_OK);
+    CHECK(xr_rbc_owned_json_prepare(taken, code, receivers[0], &first) == XR_RBC_OK);
+    CHECK(xr_rbc_owned_json_prepare(taken, code, receivers[1], &second) == XR_RBC_OK);
     xr_rbc_owned_json_drop(&taken);
-    CHECK(!taken && xr_rbc_owned_json_prepare(taken, code, receiver, &a, 1, &producer) ==
+    CHECK(!taken && xr_rbc_owned_json_prepare(taken, code, receivers[0], &producer) ==
         XR_RBC_INVALID && !producer);
     outcome = xr_rbc_execution_run(first);
     CHECK(xr_rbc_execution_free(&first) == XR_OS_IO_OK && !first);
