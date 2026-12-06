@@ -12,6 +12,10 @@ fn verify() {
     print(try! JSON.stringify(box(base)))
     print(try! forward(changed))
     print(base["雪"].zeta.value)
+    const tuple = (changed, 719)
+    const tupleText = try! forward(tuple)
+    assertEqual(try! JSON.stringify(tuple), tupleText)
+    print(tupleText)
     const invalid: Map<string, Reading> = {"x": Reading{label: "∞", rate: f64.tryParse("-1e400")!}}
     try {
         const discarded = try forward(invalid)

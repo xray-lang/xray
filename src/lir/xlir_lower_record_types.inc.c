@@ -261,7 +261,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             if (c->constructed_types[(uint32_t)dependency - XR_XIR_CONSTRUCTED_TYPE_BASE]) continue;
             if (child->kind == XR_XIR_TYPE_NULLABLE || child->kind == XR_XIR_TYPE_NOMINAL ||
                 child->kind == XR_XIR_TYPE_CALLABLE || child->kind == XR_XIR_TYPE_TUPLE ||
-                (((record && !class_type) || node->kind == XR_XIR_TYPE_NULLABLE) &&
+                (((record && !class_type) || tuple || node->kind == XR_XIR_TYPE_NULLABLE) &&
                     lower_record_map_row(c, dependency) != XR_XIR_UNIT)) {
                 if (depth == capacity) { good = lower_unsupported(c, "cyclic canonical record dependency"); break; }
                 frames[depth++] = (LowerRecordFrame){dependency, 0};

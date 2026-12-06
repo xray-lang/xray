@@ -169,7 +169,7 @@ XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLir
         shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
     return !array_element && (type == XR_LIR_I64 || type == XR_LIR_I1 || type == XR_LIR_F64 ||
         type == XR_LIR_RUNE || xr_lir_map_element(type) ||
-        xr_lir_json_scalar_type(m, type) || xr_lir_json_map_element(m, type) ||
+        xr_lir_json_scalar_type(m, type) || xr_lir_json_map_element(m, type) || xr_lir_record_map_element(m, type) ||
         type == XR_LIR_STRING || optional_i64 || xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(m, type) ||
         lir_payloadless_nominal_enum(m, type) || xr_lir_timeout_union(m,type,NULL) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)));
