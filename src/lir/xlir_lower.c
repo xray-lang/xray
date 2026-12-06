@@ -2204,18 +2204,26 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         const XrXirInstruction *take = op;
         if (op->op == XR_XIR_CELL_NEW_TAKE) {
             uint32_t input = op->args[0];
-            if (input < f->parameter_count && lower_local_array_move_type(c, f->parameters[input]) &&
+            if (input < f->parameter_count &&
                 f->parameters[input] == xr_xir_cell_element(c->source->types, op->type) &&
                 xr_xir_declared_parameter_mode(c->source->types, f->parameters[input], f->consume_parameters,
                     f->consume_parameter_count, input) == XR_PARAM_MOVE) {
-                c->arrays = true;
-                return true;
+                XrXirType type = f->parameters[input];
+                if (xr_xir_type_is_class(c->source->types, type)) return lower_receive_type(c, type);
+                if (lower_local_array_move_type(c, type)) {
+                    c->arrays = true;
+                    return true;
+                }
             }
             take = lower_place_definition(f, input);
             if (!take || take->type != xr_xir_cell_element(c->source->types, op->type))
                 return lower_unsupported(c, xr_xir_op_name(op->op));
         }
-        if (take->op != XR_XIR_CELL_TAKE || !lower_local_array_move_type(c, take->type))
+        if (take->op != XR_XIR_CELL_TAKE)
+            return lower_unsupported(c, xr_xir_op_name(op->op));
+        if (xr_xir_type_is_class(c->source->types, take->type))
+            return lower_receive_type(c, take->type);
+        if (!lower_local_array_move_type(c, take->type))
             return lower_unsupported(c, xr_xir_op_name(op->op));
         c->arrays = true;
         return true;
@@ -3157,7 +3165,11 @@ static bool lower_cell_inventory(LowerFunction *f) {
                         (f->frame_bindings && f->frame_bindings[binding])) {
                         c->block = b;
                         c->instruction = i;
-                        return lower_unsupported(c, "Array move requires a local Cell without observed identity");
+                        XrXirType type = op->op == XR_XIR_CELL_TAKE ? op->type :
+                            xr_xir_cell_element(c->source->types, op->type);
+                        return lower_unsupported(c, xr_xir_type_is_class(c->source->types, type) ?
+                            "Class move requires a local Cell without observed identity" :
+                            "Array move requires a local Cell without observed identity");
                     }
                 }
                 if (lower_state_new(op->op) && !lower_directory_projected_value(tail, f->directory_loop, op) &&
