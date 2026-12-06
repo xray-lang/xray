@@ -773,8 +773,11 @@ def run_json_write_controls(args, work):
 
 
 def run_json_encode_controls(args, work):
-    run_cold_json_merge_rest(args, work)
     run_cold_json_encoding(args, work)
+
+
+def run_json_merge_controls(args, work):
+    run_cold_json_merge_rest(args, work)
 
 
 def run_json_warm_controls(args, work):
@@ -783,14 +786,20 @@ def run_json_warm_controls(args, work):
     run_public_json_document(args, work / "public-json-float-array-decode", "public_float_array_decode")
     run_public_json_document(args, work / "public-json-path", "public_contains_path")
     run_public_json_document(args, work / "public-json-get-path", "public_get_path")
+    run_public_json_document(args, work / "public-json-require-path", "public_require_path")
+    run_public_json_document(args, work / "public-json-nullable-targets", "public_nullable_path_targets")
+    run_json_public_controls(args, work / "public-json-controls")
+    run_public_json_document(args, work / "public-json-string-array", "public_string_array")
+    run_public_json_document(args, work / "public-json-numeric-arrays", "public_numeric_arrays")
+
+
+def run_json_warm_record_controls(args, work):
     run_public_json_document(args, work / "public-json-record-decode", "public_record_decode")
     run_public_json_document(args, work / "public-json-nullable-record", "public_nullable_record_decode")
     run_public_json_document(args, work / "public-json-record-defaults", "public_record_defaults_decode")
     run_public_json_document(args, work / "public-json-record-path", "public_record_path_get")
     run_public_json_document(args, work / "invoke-live-nullable-record", "invoke_live_nullable_record")
-    run_public_json_document(args, work / "public-json-require-path", "public_require_path")
     run_public_json_document(args, work / "public-json-require-record", "public_record_path_require")
-    run_public_json_document(args, work / "public-json-nullable-targets", "public_nullable_path_targets")
     run_public_json_document(args, work / "public-json-parse-with-rest", "public_parse_with_rest")
     run_public_json_document(args, work / "public-json-field-defaults", "public_json_field_defaults")
     run_json_public_panic(args, work / "public-json-parse-with-rest-reject", "parse_with_rest_nested_reject",
@@ -799,12 +808,9 @@ def run_json_warm_controls(args, work):
                           b"[Uncaught Panic] E0446: try! failed: ParseError.DuplicateField")
     run_json_public_panic(args, work / "public-json-rest-range", "parse_with_rest_range_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange")
-    run_json_public_controls(args, work / "public-json-controls")
-    run_public_json_document(args, work / "public-json-string-array", "public_string_array")
-    run_public_json_document(args, work / "public-json-numeric-arrays", "public_numeric_arrays")
 
 
-def run_json_warm_write_controls(args, work):
+def run_json_warm_encode_controls(args, work):
     run_public_json_document(args, work / "public-json-encode", "public_dynamic_stringify")
     run_public_json_document(args, work / "public-json-record-encode", "public_record_stringify")
     run_public_json_document(args, work / "public-json-nullable-record-encode", "public_nullable_record_encode")
@@ -814,13 +820,16 @@ def run_json_warm_write_controls(args, work):
     run_public_json_document(args, work / "public-json-rune-encode", "public_rune_encode")
     run_public_json_document(args, work / "public-json-union-encode", "public_union_encode")
     run_json_rune_range(args, work / "public-json-rune-range")
+    run_public_json_document(args, work / "public-json-merge", "public_merge_rest")
+    run_json_public_panic(args, work / "public-json-merge-conflict", "merge_rest_conflict",
+                          b"[Uncaught Panic] E0445: JSON.merge: rest conflicts with a declared top-level field")
+
+
+def run_json_warm_write_controls(args, work):
     run_public_json_document(args, work / "public-json-path-edit", "public_path_edit")
     run_public_json_document(args, work / "public-json-array-path-edit", "public_array_path_edit")
     run_public_json_document(args, work / "public-json-class-path-edit", "public_class_path_edit")
     run_public_json_document(args, work / "public-json-struct-path-edit", "public_struct_path_edit")
-    run_public_json_document(args, work / "public-json-merge", "public_merge_rest")
-    run_json_public_panic(args, work / "public-json-merge-conflict", "merge_rest_conflict",
-                          b"[Uncaught Panic] E0445: JSON.merge: rest conflicts with a declared top-level field")
 
 
 def main():
@@ -830,7 +839,10 @@ def main():
         "json_parse": run_json_parse_controls,
         "json_write": run_json_write_controls,
         "json_encode": run_json_encode_controls,
+        "json_merge": run_json_merge_controls,
         "json_public": run_json_warm_controls,
+        "json_public_records": run_json_warm_record_controls,
+        "json_public_encode": run_json_warm_encode_controls,
         "json_public_write": run_json_warm_write_controls,
     }
     parser = argparse.ArgumentParser(description=__doc__)
