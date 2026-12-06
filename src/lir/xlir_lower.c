@@ -1811,6 +1811,10 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         if (indirect && (signature->parameters[a].mode != XR_PARAM_READ ||
             xr_xir_operand_type(f, f->operands[call->args[0] + a]) != type)) return false;
         if (lir_pod_scalar(lower_type(c,type)) < XR_POD_SCALAR_COUNT) continue;
+        /* Rune already has exact scalar call transport on both backends.
+         * It is distinct from every scalar in the module POD catalog. */
+        if (!indirect && type == XR_XIR_RUNE &&
+            xr_xir_operand_type(f, f->operands[call->args[0] + a]) == type) continue;
         if (lower_invoke_owner_parameter(c, type)) {
             uint32_t argument = f->operands[call->args[0] + a];
             const XrXirTypes *types = c->source->types;
@@ -2141,7 +2145,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         XrXirType input = xr_xir_operand_type(f, op->args[0]);
         if (xr_xir_json_scalar_array_element(c->source->types, input) != XR_XIR_UNIT ||
             xr_xir_json_scalar_map_element(c->source->types, input) != XR_XIR_UNIT ||
-            xir_json_nominal_record(c->source->types, input) || xr_xir_type_is_nullable(c->source->types, input))
+            xir_json_nominal_record(c->source->types, input) || xr_xir_type_is_nullable(c->source->types, input) ||
+            xr_xir_tuple_signature(c->source->types, input))
             return lower_admit_json_encoder(c, input, XIR_JSON_ENCODING_DEPTH);
     }
     if (op->op == XR_XIR_GENERATOR_NEW || op->op == XR_XIR_GENERATOR_YIELD || lower_iterator_pull(op->op) ||
@@ -3806,6 +3811,11 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrXirType type = inject ? xr_xir_operand_type(f->source, op->args[0]) : XR_XIR_UNIT;
         if (type == XR_XIR_JSON_VALUE)
             return lower_managed_copy(f, b, payload, &f->values[result]);
+        if (type == XR_XIR_RUNE)
+            return lower_emit_json_owned(f, b, type, payload, XIR_JSON_ENCODING_DEPTH, &f->values[result]);
+        const XrXirTypeNode *tuple = xr_xir_tuple_signature(c->source->types, type);
+        if (tuple)
+            return lower_emit_json_tuple(f, b, tuple, payload, XIR_JSON_ENCODING_DEPTH, &f->values[result]);
         XrXirJsonArm item = lower_json_scalar_array_arm(c, type);
         if (item != XR_XIR_JSON_ARM_COUNT)
             return lower_emit_json_scalar_array(f, b, item, payload, &f->values[result]);

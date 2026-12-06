@@ -1,5 +1,5 @@
 import {box, forward, write} from "./public_generic_encode_provider"
-import {Entry, Report, Vault, makeReport, writeReport} from "./public_generic_record_encode_provider"
+import {Entry, Report, Vault, RuneEntry, makeReport, writeReport, writeRuneEntry} from "./public_generic_record_encode_provider"
 
 struct Series {
     title: string
@@ -32,6 +32,11 @@ fn probe() {
     try { write(Measurement{label: "公开", reading: infinite}) }
     catch (error: JSON.EncodeError) { print(error == JSON.EncodeError.NonFiniteNumber) }
     print(try! write(original))
+
+    const book = RuneEntry{mark: '𐐷', pair: (report.zeta.title, '"')}
+    const result = try! writeRuneEntry(book)
+    assert(result == (try! JSON.stringify(box(book))))
+    print(result)
 }
 
 probe()

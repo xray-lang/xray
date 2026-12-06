@@ -37,7 +37,8 @@ typedef struct JsonEncodingCheck {
 } JsonEncodingCheck;
 
 static XrXirStatus json_encoding_closed_type(JsonEncodingCheck *check, XrXirType type, unsigned depth) {
-    if (type == XR_XIR_JSON_VALUE || xr_xir_json_inject_arm(check->types, type) != XR_XIR_JSON_ARM_COUNT ||
+    if (type == XR_XIR_JSON_VALUE || type == XR_XIR_RUNE ||
+        xr_xir_json_inject_arm(check->types, type) != XR_XIR_JSON_ARM_COUNT ||
         xr_xir_json_scalar_array_element(check->types, type) != XR_XIR_UNIT ||
         xr_xir_json_scalar_map_element(check->types, type) != XR_XIR_UNIT) return XR_XIR_OK;
     if (!depth || !check->remaining) return XR_XIR_BUDGET;
@@ -46,6 +47,19 @@ static XrXirStatus json_encoding_closed_type(JsonEncodingCheck *check, XrXirType
         --check->remaining;
         XrXirStatus status = xir_receive_step(check->control, &check->rows);
         return status == XR_XIR_OK ? json_encoding_closed_type(check, payload, depth - 1) : status;
+    }
+    const XrXirTypeNode *tuple = xr_xir_tuple_signature(check->types, type);
+    if (tuple) {
+        if (tuple->parameter_span || !tuple->parameters || !tuple->parameter_count) return XR_XIR_UNSUPPORTED;
+        if (tuple->parameter_count >= check->remaining) return XR_XIR_BUDGET;
+        check->remaining -= 1 + tuple->parameter_count;
+        for (uint32_t i = 0; i < tuple->parameter_count; ++i) {
+            XrXirStatus status = xir_receive_step(check->control, &check->rows);
+            if (status != XR_XIR_OK) return status;
+            status = json_encoding_closed_type(check, tuple->parameters[i].type, depth - 1);
+            if (status != XR_XIR_OK) return status;
+        }
+        return XR_XIR_OK;
     }
     XrXirTypeDescription record;
     uint32_t flags;
