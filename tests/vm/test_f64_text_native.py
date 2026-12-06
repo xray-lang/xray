@@ -151,11 +151,10 @@ def main():
         f'typedef void (*Worker)(XrlLanding_{observation["callee"]},double);\n'
         f'_Static_assert(_Generic(&xrl_f{observation["callee"]},Worker:1,default:0),"Source text ABI");\n'
         'static void into_frame(XrtManagedFrame *frame,uint64_t bits){\n'
-        ' XrtManagedSlotLocation value={0},temporary={0};double input;memcpy(&input,&bits,sizeof(input));\n'
-        ' if(xrt_managed_slot_location(frame,0,&value)!=XRT_MANAGED_OK ||\n'
-        '    xrt_managed_slot_location(frame,1,&temporary)!=XRT_MANAGED_OK)abort();\n'
+        ' XrtManagedSlotLocation value={0};double input;memcpy(&input,&bits,sizeof(input));\n'
+        ' if(xrt_managed_slot_location(frame,0,&value)!=XRT_MANAGED_OK)abort();\n'
         f' xrl_f{observation["callee"]}((XrlLanding_{observation["callee"]})'
-        '{frame,0,1,value.owner,temporary.owner},input);}\n'
+        '{frame,0,value.owner},input);}\n'
         'Text f64_text_get(void){return into_frame;}\n'
         'const XrtSourceMap *f64_text_source_map(void){return &xrt_standalone_source_map;}\n', encoding='ascii')
     (work / 'adapter.c').write_text(adapter(), encoding='ascii')

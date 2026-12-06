@@ -11,8 +11,7 @@ static XrtManagedStatus rbc_value_slice_storage(RbcValueActivation *activation,
     const XrLirHomeWorkspace *workspace=rbc_value_slice_workspace(activation->code,ordinal);
     if (!workspace || !activation->frame || !activation->payload) return XRT_MANAGED_ARGUMENT;
     *output=(XrtInlineValueHome){.frame=activation->frame,.value=activation->payload+workspace->offset,
-        .temporary=activation->payload+workspace->temporary_offset,.first_owner=workspace->first_owner,
-        .temporary_first_owner=workspace->temporary_first_owner};
+        .first_owner=workspace->first_owner};
     return XRT_MANAGED_OK;
 }
 

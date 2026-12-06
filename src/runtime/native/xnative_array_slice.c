@@ -196,9 +196,8 @@ XRAY_API XrtManagedStatus xrt_array_slice_range_reborrow(const XrtInlineValueHom
     XrtManagedStatus status = slice_range_reborrow(&source, kind, start, limit, open, &window);
     return status == XRT_MANAGED_OK ? array_publish(home, window) : status;
 }
-XRAY_API XrtManagedStatus xrt_array_slice_clear(XrtManagedFrame *frame, void *value, void *temporary,
-    size_t first_owner, size_t temporary_first_owner) {
-    const XrtInlineValueHome home = {frame, value, temporary, first_owner, temporary_first_owner};
+XRAY_API XrtManagedStatus xrt_array_slice_clear(XrtManagedFrame *frame, void *value, size_t first_owner) {
+    const XrtInlineValueHome home = {frame, value, first_owner};
     return slice_publish(&home, NULL);
 }
 XRAY_API XrtManagedStatus xrt_array_slice_length(const XrtReadonlyArraySlice *slice, int64_t *output) {

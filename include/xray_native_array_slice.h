@@ -19,8 +19,8 @@ typedef struct XrtReadonlyArraySlice {
     size_t start, count;
 } XrtReadonlyArraySlice;
 /* Private Frame storage: only hold is a real owner. The natural Slice plan has
- * no owned leaf. A distinct same-shaped temporary belongs to the same Frame;
- * the common producer supplies both offsets and both actual slot ordinals. */
+ * no owned leaf. The common producer supplies the offset and actual slot
+ * ordinal of the hold. */
 typedef struct XrtArraySliceBundle {
     XrtReadonlyArraySlice value;
     XrtManagedHeader *hold;
@@ -41,8 +41,8 @@ extern "C" {
 XRAY_API XrtInlineValueSpec xrt_array_slice_bundle_spec(void);
 /* The caller has already checked the real source binding and loan permission.
  * It keeps that borrow live without an allocating callback until this call
- * retains into the preallocated true temporary. Full publication precedes old
- * keeper retirement. Rejections preserve the old bundle and empty staging. */
+ * retains the new keeper. Full publication precedes old keeper retirement.
+ * Rejections preserve the old bundle. */
 XRAY_API XrtManagedStatus xrt_array_slice_bind(const XrtInlineValueHome *,
     XrtBackingArrayKind, const XrtArrayBacking *, size_t start, size_t count);
 XRAY_API XrtManagedStatus xrt_array_slice_reborrow(const XrtInlineValueHome *,
@@ -59,12 +59,11 @@ XRAY_API XrtManagedStatus xrt_array_slice_range_reborrow(const XrtInlineValueHom
  * binding/reborrow has checked the backing extent and element geometry. Normal
  * readers check only the dynamic index, never revalidate that cold geometry.
  * They do not query a compiler pool or acquire RC. */
-/* Supply the same five real receiving-home fields as bind/reborrow. The callee
+/* Supply the same real receiving-home fields as bind/reborrow. The callee
  * assembles its synchronous descriptor without exposing a caller-stack object;
  * the shared replacement kernel still validates every field and retires the
  * old keeper before returning. These borrowed parts grant no loan permission. */
-XRAY_API XrtManagedStatus xrt_array_slice_clear(XrtManagedFrame *, void *value, void *temporary,
-    size_t first_owner, size_t temporary_first_owner);
+XRAY_API XrtManagedStatus xrt_array_slice_clear(XrtManagedFrame *, void *value, size_t first_owner);
 XRAY_API XrtManagedStatus xrt_array_slice_length(const XrtReadonlyArraySlice *, int64_t *);
 XRAY_API XrtManagedStatus xrt_array_slice_read_bits(const XrtReadonlyArraySlice *,
     XrtBackingArrayKind, int64_t index, uint64_t *);

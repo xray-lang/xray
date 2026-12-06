@@ -500,9 +500,8 @@ static void c_callable_invocation(LirC *c, const XrLirInstructionView *v, uint32
     c_value(c,v->operands[0]); c_text(c,".environment");
     if (owned) {
         const XrLirValueHome *home = &c->homes->values[v->result];
-        c_format(c,", (XrlLandingValue_%" PRIu32 "){xrl_frame, %zu, %zu,\n",home->type,home->first_owner,home->temporary_first_owner);
-        c_format(c,"        (void *)((unsigned char *)xrl_payload + %zu), (void *)((unsigned char *)xrl_payload + %zu)}",
-            home->offset,home->temporary_offset);
+        c_format(c,", (XrlLandingValue_%" PRIu32 "){xrl_frame, %zu,\n",home->type,home->first_owner);
+        c_format(c,"        (void *)((unsigned char *)xrl_payload + %zu)}",home->offset);
     }
     for (uint32_t p = 1; p < v->operand_count; ++p) {
         c_text(c, ", ");

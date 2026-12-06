@@ -356,12 +356,10 @@ static void c_values_ensure(LirC *c, uint32_t source) {
 }
 static void c_values_replace_arguments(LirC *c, uint32_t value) {
     const XrLirValueHome *home = &c->homes->values[value];
-    XR_CHECK(home->owner_count && !home->parameter && home->temporary_offset != SIZE_MAX,
-        "an inline replacement has its own real value and staging owner homes");
+    XR_CHECK(home->owner_count && !home->parameter, "an inline replacement has its own real value owner homes");
     const XrtValuePlanSpec *spec = &c->value_types->rows[home->type - 1].spec;
     c_text(c, "&(XrtInlineValueHome){xrl_frame, ");
-    c_format(c, "(void *)((unsigned char *)xrl_payload + %zu), (void *)((unsigned char *)xrl_payload + %zu), %zu, %zu},\n",
-        home->offset, home->temporary_offset, home->first_owner, home->temporary_first_owner);
+    c_format(c, "(void *)((unsigned char *)xrl_payload + %zu), %zu},\n", home->offset, home->first_owner);
     c_format(c, "        &(XrtInlineValueSpec){%zu, %zu, (const size_t[]){", spec->size, spec->alignment);
     for (size_t i = 0; i < spec->owned_count && c_request_poll(c); ++i) {
         if (i) c_text(c, ", ");
@@ -617,12 +615,12 @@ static void c_values_call_landing(LirC *c, uint32_t callee, uint32_t destination
     const XrLirValueHome *home = &c->homes->values[destination];
     /* A value-home result has no owner slots: its landing names only bytes. */
     if (home->value_home) {
-        c_format(c, "(XrlLanding_%" PRIu32 "){xrl_frame, SIZE_MAX, SIZE_MAX, (void *)((unsigned char *)xrl_payload + %zu), (void *)((unsigned char *)xrl_payload + %zu)}",
-            callee, home->offset, home->temporary_offset);
+        c_format(c, "(XrlLanding_%" PRIu32 "){xrl_frame, SIZE_MAX, (void *)((unsigned char *)xrl_payload + %zu)}",
+            callee, home->offset);
         return;
     }
-    c_format(c, "(XrlLanding_%" PRIu32 "){xrl_frame, %zu, %zu, (void *)((unsigned char *)xrl_payload + %zu), (void *)((unsigned char *)xrl_payload + %zu)}",
-        callee, home->first_owner, home->temporary_first_owner, home->offset, home->temporary_offset);
+    c_format(c, "(XrlLanding_%" PRIu32 "){xrl_frame, %zu, (void *)((unsigned char *)xrl_payload + %zu)}",
+        callee, home->first_owner, home->offset);
 }
 static void c_values_root(LirC *c) {
     uint32_t entry = c->request->entry.id;
@@ -634,15 +632,13 @@ static void c_values_root(LirC *c) {
         "    xrt_standalone_guard_result((XrtManagedHeader **)context);\n"
         "    XrtManagedRoot *root = xrt_native_managed_root(0);\n"
         "    XrtManagedFrame *landing = NULL;\n"
-        "    XrtManagedStatus status = xrt_managed_frame_enter(root, 2, &landing);\n"
+        "    XrtManagedStatus status = xrt_managed_frame_enter(root, 1, &landing);\n"
         "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n"
-        "    XrtManagedSlotLocation destination, temporary;\n"
+        "    XrtManagedSlotLocation destination;\n"
         "    status = xrt_managed_slot_location(landing, 0, &destination);\n"
-        "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n"
-        "    status = xrt_managed_slot_location(landing, 1, &temporary);\n"
         "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n    ");
     c_function_name(c, entry);
-    c_format(c, "((XrlLanding_%" PRIu32 "){landing, 0, 1, destination.owner, temporary.owner}%s);\n", entry,
+    c_format(c, "((XrlLanding_%" PRIu32 "){landing, 0, destination.owner}%s);\n", entry,
         c->state ? ", state" : "");
     c_text(c, "    status = xrt_managed_slot_take(landing, 0, (XrtManagedHeader **)context);\n"
         "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n"

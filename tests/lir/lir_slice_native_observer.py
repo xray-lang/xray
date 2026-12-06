@@ -120,8 +120,7 @@ static XrtManagedStatus observed_replace(const XrtInlineValueHome *home,
         XrtManagedStatus status=xrt_inline_value_replace(home,spec,source);
         atomic_store(&incoming->hold->references,references);
         REQUIRE(status==XRT_MANAGED_REFCOUNT);
-        XrtReadonlyWindowBundle empty={0};
-        REQUIRE(!memcmp(&saved,home->value,sizeof(saved)) && !memcmp(&empty,home->temporary,sizeof(empty)));
+        REQUIRE(!memcmp(&saved,home->value,sizeof(saved)));
         no_allocation(before); ++probe.injected; ++probe.checked; return status;
     }
     /* Landing/BIND transport is allocation-free. A real zero-allocation

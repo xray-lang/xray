@@ -19,10 +19,6 @@ typedef struct SliceFaultObservation {
     XrtBillingStats before_edge;
 } SliceFaultObservation;
 static SliceFaultObservation slice_fault;
-static bool slice_zero_bundle(const void *bytes) {
-    const unsigned char zero[sizeof(XrtReadonlyWindowBundle)]={0};
-    return memcmp(bytes,zero,sizeof(zero))==0;
-}
 static XrtManagedStatus slice_observe_inline(const XrtInlineValueHome *home,const XrtInlineValueSpec *spec,const void *source) {
     if (!slice_running_execution || !source || spec->size!=sizeof(XrtReadonlyWindowBundle) ||
         spec->owned_count!=1 || spec->owned_offsets[0]!=offsetof(XrtReadonlyWindowBundle,hold))
@@ -41,8 +37,7 @@ static XrtManagedStatus slice_observe_inline(const XrtInlineValueHome *home,cons
     atomic_store(&slice_fault.backing->references,-INT32_MAX);
     XrtManagedStatus status=xrt_inline_value_replace(home,spec,source);
     atomic_store(&slice_fault.backing->references,slice_fault.references);
-    CHECK(status==XRT_MANAGED_REFCOUNT && memcmp(home->value,&slice_fault.old_landing,sizeof(slice_fault.old_landing))==0 &&
-        slice_zero_bundle(home->temporary));
+    CHECK(status==XRT_MANAGED_REFCOUNT && memcmp(home->value,&slice_fault.old_landing,sizeof(slice_fault.old_landing))==0);
     XrtBillingStats after=xrt_billing_owner_stats(billing);
     CHECK(before.allocations==after.allocations && before.blocks==after.blocks && before.bytes==after.bytes);
     slice_fault.pending_return=true; return status;
@@ -89,7 +84,6 @@ static _Noreturn void slice_observe_failure(XrtManagedStatus status,uint32_t sou
     if (slice_running_execution && slice_fault.pending_return) {
         CHECK(status==XRT_MANAGED_REFCOUNT &&
             memcmp(slice_fault.landing.value,&slice_fault.old_landing,sizeof(slice_fault.old_landing))==0 &&
-            slice_zero_bundle(slice_fault.landing.temporary) &&
             atomic_load(&slice_fault.backing->references)==slice_fault.references);
         slice_fault.checked=true;
     }
@@ -103,8 +97,7 @@ static _Noreturn void slice_observe_failure(XrtManagedStatus status,uint32_t sou
             XrtManagedHeader *owner=NULL; CHECK(stage &&
                 xrt_managed_slot_borrow(activation->frame,stage->first_owner,&owner)==XRT_MANAGED_OK && !owner);
             XrtInlineValueHome target={0}; CHECK(rbc_value_slice_storage(activation,transfer.target_workspace,&target)==XRT_MANAGED_OK &&
-                memcmp(target.value,&slice_fault.old_edge[n],sizeof(slice_fault.old_edge[n]))==0 &&
-                slice_zero_bundle(target.temporary));
+                memcmp(target.value,&slice_fault.old_edge[n],sizeof(slice_fault.old_edge[n]))==0);
         }
         XrtBillingStats after=xrt_billing_owner_stats(slice_running_execution->stack.values->billing);
         CHECK(after.allocations==slice_fault.before_edge.allocations && after.blocks==slice_fault.before_edge.blocks &&

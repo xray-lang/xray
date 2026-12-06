@@ -74,7 +74,7 @@ int main(void) {
     OK(xrt_managed_root_new(billing, &root));
     OK(xrt_managed_frame_enter_payload(root, &xrl_frame_1, &caller, &caller_payload));
     Value *landing_value = at(caller_payload, COPY0_OFFSET);
-    XrlLanding_1 landing = {caller, COPY0_FIRST, COPY0_TEMP_FIRST, landing_value, at(caller_payload, COPY0_TEMP)};
+    XrlLanding_1 landing = {caller, COPY0_FIRST, landing_value};
     for (unsigned iteration = 0; iteration < 2; ++iteration) {
         pod_input.f0 = pod_expected = 5 + iteration; pod_loop.f0 = 0; pod_exit.f0 = 37;
         XrtManagedFrame *callee = NULL; void *payload = NULL;

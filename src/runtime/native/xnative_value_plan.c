@@ -25,6 +25,7 @@
 #include "xray_native_function.h"
 #include "base/xchecks.h"
 #include "base/xmax_align.h"
+#include "base/xmalloc.h"
 #include <stdalign.h>
 #include <string.h>
 
@@ -1197,45 +1198,28 @@ static bool inline_spec_valid(const XrtInlineValueSpec *spec) {
     }
     return true;
 }
-static bool inline_overlaps(const void *left, const void *right, size_t size) {
-    uintptr_t a = (uintptr_t)left, b = (uintptr_t)right;
-    return size && (a < b ? b - a : a - b) < size;
-}
 static bool inline_within(const void *payload, size_t extent, const void *value, size_t size) {
     uintptr_t begin = (uintptr_t)payload, address = (uintptr_t)value;
     return address >= begin && address - begin <= extent && size <= extent - (address - begin);
-}
-static void inline_nonowners(const XrtInlineValueSpec *spec, void *to, const void *from) {
-    size_t previous = 0;
-    for (size_t i = 0; i <= spec->owned_count; ++i) {
-        size_t end = i == spec->owned_count ? spec->size : spec->owned_offsets[i];
-        if (end > previous) {
-            if (from) memcpy((unsigned char *)to + previous, (const unsigned char *)from + previous, end - previous);
-            else memset((unsigned char *)to + previous, 0, end - previous);
-        }
-        if (i < spec->owned_count) previous = end + sizeof(XrtManagedHeader *);
-    }
 }
 static XrtManagedStatus inline_home_check(const XrtInlineValueHome *home, const XrtInlineValueSpec *spec) {
     void *payload = NULL; size_t extent = 0;
     XrtManagedStatus status = xrt_managed_frame_payload(home->frame, &payload, &extent);
     if (status != XRT_MANAGED_OK || !inline_within(payload, extent, home->value, spec->size) ||
-        !inline_within(payload, extent, home->temporary, spec->size) ||
-        home->first_owner > SIZE_MAX - spec->owned_count || home->temporary_first_owner > SIZE_MAX - spec->owned_count)
+        home->first_owner > SIZE_MAX - spec->owned_count)
         return XRT_MANAGED_ARGUMENT;
     for (size_t i = 0; i < spec->owned_count; ++i) {
-        XrtManagedSlotLocation value = {0}, temporary = {0};
+        XrtManagedSlotLocation value = {0};
         status = xrt_managed_slot_location(home->frame, home->first_owner + i, &value);
-        if (status == XRT_MANAGED_OK)
-            status = xrt_managed_slot_location(home->frame, home->temporary_first_owner + i, &temporary);
         if (status != XRT_MANAGED_OK ||
-            (const void *)value.owner != (const unsigned char *)home->value + spec->owned_offsets[i] ||
-            (const void *)temporary.owner != (const unsigned char *)home->temporary + spec->owned_offsets[i] ||
-            *temporary.owner)
+            (const void *)value.owner != (const unsigned char *)home->value + spec->owned_offsets[i])
             return XRT_MANAGED_ARGUMENT;
     }
     return XRT_MANAGED_OK;
 }
+/* Usual inline values have few owned leaves; their replaced owners are held
+ * on the stack. Wider values allocate one table. */
+#define INLINE_STACK_OWNERS 16u
 XRAY_API XrtManagedStatus xrt_inline_value_replace(const XrtInlineValueHome *home,
     const XrtInlineValueSpec *spec, const void *source) {
     if (!home || !inline_spec_valid(spec) || (spec->size && (!home->value ||
@@ -1247,35 +1231,29 @@ XRAY_API XrtManagedStatus xrt_inline_value_replace(const XrtInlineValueHome *hom
         }
         return XRT_MANAGED_OK;
     }
-    if (!home->temporary || (uintptr_t)home->temporary % spec->alignment ||
-        inline_overlaps(home->value, home->temporary, spec->size) ||
-        (source && inline_overlaps(source, home->temporary, spec->size))) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status = inline_home_check(home, spec);
-    size_t retained = 0;
-    if (status == XRT_MANAGED_OK) {
-        inline_nonowners(spec, home->temporary, source);
-        for (; retained < spec->owned_count; ++retained) {
-            size_t offset = spec->owned_offsets[retained];
-            XrtManagedHeader *child = source ? payload_child(source, offset) : NULL;
-            if (child && !xrt_managed_retain(child)) { status = XRT_MANAGED_REFCOUNT; break; }
-            memcpy((unsigned char *)home->temporary + offset, &child, sizeof(child));
-        }
-        if (status == XRT_MANAGED_OK) {
-            for (size_t i = 0; i < spec->owned_count; ++i) {
-                size_t offset = spec->owned_offsets[i];
-                XrtManagedHeader *next = payload_child(home->temporary, offset), *old = payload_child(home->value, offset);
-                memcpy((unsigned char *)home->value + offset, &next, sizeof(next));
-                memcpy((unsigned char *)home->temporary + offset, &old, sizeof(old));
-            }
-            inline_nonowners(spec, home->value, home->temporary);
-        }
-        inline_nonowners(spec, home->temporary, NULL);
-        for (size_t i = 0; i < retained; ++i) {
-            size_t offset = spec->owned_offsets[i];
-            XrtManagedHeader *discard = payload_child(home->temporary, offset);
-            payload_clear(home->temporary, offset);
-            xrt_managed_drop(discard);
-        }
+    if (status != XRT_MANAGED_OK) return status;
+    XrtManagedHeader *table[INLINE_STACK_OWNERS], **old = table;
+    if (spec->owned_count > INLINE_STACK_OWNERS) {
+        if (spec->owned_count > SIZE_MAX / sizeof(*old)) return XRT_MANAGED_OVERFLOW;
+        old = xr_malloc(spec->owned_count * sizeof(*old));
+        if (!old) return XRT_MANAGED_OOM;
     }
+    /* Every incoming leaf is retained before any destination byte changes. */
+    size_t retained = 0;
+    for (; source && retained < spec->owned_count; ++retained) {
+        XrtManagedHeader *child = payload_child(source, spec->owned_offsets[retained]);
+        if (child && !xrt_managed_retain(child)) break;
+    }
+    if (source && retained < spec->owned_count) {
+        while (retained) xrt_managed_drop(payload_child(source, spec->owned_offsets[--retained]));
+        status = XRT_MANAGED_REFCOUNT;
+    } else {
+        for (size_t i = 0; i < spec->owned_count; ++i) old[i] = payload_child(home->value, spec->owned_offsets[i]);
+        if (source) memmove(home->value, source, spec->size);
+        else memset(home->value, 0, spec->size);
+        for (size_t i = 0; i < spec->owned_count; ++i) xrt_managed_drop(old[i]);
+    }
+    if (old != table) xr_free(old);
     return status;
 }

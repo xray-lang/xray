@@ -427,8 +427,8 @@ static void c_value_landing_type(LirC *c, LirCValueTypes *types, uint32_t type) 
     if (types->rows[type - 1].landing_declared) return;
     types->rows[type - 1].landing_declared = true;
     c_format(c, "typedef struct XrlLandingValue_%" PRIu32 " {\n", type);
-    c_text(c, "    XrtManagedFrame *frame;\n    size_t first_owner, temporary_first_owner;\n");
-    c_format(c, "    XrlValue_%" PRIu32 " *destination, *temporary;\n} XrlLandingValue_%" PRIu32 ";\n", type, type);
+    c_text(c, "    XrtManagedFrame *frame;\n    size_t first_owner;\n");
+    c_format(c, "    XrlValue_%" PRIu32 " *destination;\n} XrlLandingValue_%" PRIu32 ";\n", type, type);
 }
 static void c_value_landing(LirC *c, const XrLirValueHomes *homes) {
     c_value_landing_type(c,c->value_types,homes->result_type);
@@ -458,11 +458,11 @@ static void c_value_returns(LirC *c, const XrLirValueHomes *homes) {
             c_format(c, "(XrtManagedRoot *root, XrtManagedFrame *frame, const void *source, XrlLanding_%" PRIu32 " landing) {\n",
                 homes->source_function);
             c_text(c, "    const XrtReadonlyWindow *value = source;\n"
-                "    if (!value || !value->owner || !landing.frame || !landing.destination || !landing.temporary || (frame && !root))\n"
+                "    if (!value || !value->owner || !landing.frame || !landing.destination || (frame && !root))\n"
                 "        return XRT_MANAGED_ARGUMENT;\n"
                 "    XrtReadonlyWindowBundle incoming = {*value, (XrtManagedHeader *)value->owner};\n"
                 "    XrtInlineValueSpec spec = xrt_array_slice_bundle_spec();\n"
-                "    XrtManagedStatus status = xrt_inline_value_replace(&(XrtInlineValueHome){landing.frame, landing.destination, landing.temporary, landing.first_owner, landing.temporary_first_owner}, &spec, &incoming);\n"
+                "    XrtManagedStatus status = xrt_inline_value_replace(&(XrtInlineValueHome){landing.frame, landing.destination, landing.first_owner}, &spec, &incoming);\n"
                 "    if (status != XRT_MANAGED_OK) return status;\n"
                 "    return frame ? xrt_managed_frame_leave(root, frame) : XRT_MANAGED_OK;\n}\n");
             continue;
@@ -487,8 +487,8 @@ static void c_value_returns(LirC *c, const XrLirValueHomes *homes) {
             c_format(c,"static XrtManagedStatus xrl_return_%" PRIu32 "_%" PRIu32 "_%" PRIu32,
                 homes->source_function,event->block,event->instruction);
             c_format(c,"(XrtManagedRoot *root, XrtManagedFrame *frame, void *source, XrlLanding_%" PRIu32 " landing) {\n",homes->source_function);
-            c_text(c,"    if (!source || !landing.frame || !landing.destination || !landing.temporary || (frame && !root)) return XRT_MANAGED_ARGUMENT;\n");
-            c_text(c,"    XrtManagedStatus status = xrt_inline_value_replace(&(XrtInlineValueHome){landing.frame, landing.destination, landing.temporary, landing.first_owner, landing.temporary_first_owner},\n");
+            c_text(c,"    if (!source || !landing.frame || !landing.destination || (frame && !root)) return XRT_MANAGED_ARGUMENT;\n");
+            c_text(c,"    XrtManagedStatus status = xrt_inline_value_replace(&(XrtInlineValueHome){landing.frame, landing.destination, landing.first_owner},\n");
             c_format(c,"        &(XrtInlineValueSpec){%zu, %zu, (const size_t[]){%zu}, 1}, source);\n",spec->size,spec->alignment,spec->owned_offsets[0]);
             c_text(c,"    if (status != XRT_MANAGED_OK) return status;\n    return frame ? xrt_managed_frame_leave(root,frame) : XRT_MANAGED_OK;\n}\n");
             continue;

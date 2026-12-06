@@ -589,9 +589,8 @@ typedef struct InlineWatch {
 static void inline_observe(void *context, void *memory) {
     InlineWatch *watch = context;
     if (memory != watch->old[0] && memory != watch->old[1]) return;
-    const Record *value = watch->home.value, *temporary = watch->home.temporary;
+    const Record *value = watch->home.value;
     CHECK(value->left == watch->expected.left && value->right == watch->expected.right && value->number == watch->expected.number);
-    CHECK(!temporary->number);
     ++watch->retired;
 }
 static void inline_frame_replacement(void) {
@@ -604,7 +603,8 @@ static void inline_frame_replacement(void) {
     XrtManagedFrame *frame = NULL; OK(xrt_managed_frame_enter_layout(f.root, &frame_spec, &frame));
     void *bytes = NULL; size_t extent = 0; OK(xrt_managed_frame_payload(frame, &bytes, &extent));
     CHECK(extent == sizeof(Record) * 2);
-    XrtInlineValueHome home = {frame, bytes, (unsigned char *)bytes + sizeof(Record), 0, 2};
+    XrtInlineValueHome home = {frame, bytes, 0};
+    void *other = (unsigned char *)bytes + sizeof(Record);
     XrtInlineValueSpec spec = {sizeof(Record), alignof(Record), leaves, 2};
     Record initial = {owned_string(&f, "old-left"), owned_string(&f, "old-right"), 7};
     OK(xrt_inline_value_replace(&home, &spec, &initial));
@@ -616,8 +616,7 @@ static void inline_frame_replacement(void) {
     atomic_store(&next.right->references, INT32_MAX);
     STATUS(xrt_inline_value_replace(&home, &spec, &next), XRT_MANAGED_REFCOUNT);
     atomic_store(&next.right->references, references);
-    CHECK(!memcmp(home.value, &initial, sizeof(initial)) && !((Record *)home.temporary)->left &&
-        !((Record *)home.temporary)->right && !((Record *)home.temporary)->number);
+    CHECK(!memcmp(home.value, &initial, sizeof(initial)));
     CHECK(xr_signed_rc_read(&next.left->references) == 1); same_bill(&f, baseline);
     InlineWatch watch = {home, spec, next, {initial.left, initial.right}, 0};
     f.audit.observe = inline_observe; f.audit.observer = &watch;
@@ -631,11 +630,14 @@ static void inline_frame_replacement(void) {
     OK(xrt_inline_value_replace(&home, &spec, home.value));
     CHECK(!memcmp(home.value, &next, sizeof(next)) && xr_signed_rc_read(&next.left->references) == 1 &&
         xr_signed_rc_read(&next.right->references) == 1);
-    XrtInlineValueHome invalid = home; invalid.temporary = home.value;
+    XrtInlineValueHome invalid = home; ++invalid.first_owner;
     STATUS(xrt_inline_value_replace(&invalid, &spec, &next), XRT_MANAGED_ARGUMENT);
-    invalid = home; ++invalid.temporary_first_owner;
+    invalid = home; invalid.first_owner = 2;
     STATUS(xrt_inline_value_replace(&invalid, &spec, &next), XRT_MANAGED_ARGUMENT);
-    STATUS(xrt_inline_value_replace(&home, &spec, home.temporary), XRT_MANAGED_ARGUMENT);
+    invalid = (XrtInlineValueHome){frame, other, 2};
+    OK(xrt_inline_value_replace(&invalid, &spec, home.value));
+    CHECK(!memcmp(other, &next, sizeof(next)) && xr_signed_rc_read(&next.left->references) == 2);
+    OK(xrt_inline_value_replace(&invalid, &spec, NULL)); CHECK(xr_signed_rc_read(&next.left->references) == 1);
     atomic_store(&f.audit.remaining, SIZE_MAX);
     watch = (InlineWatch){home, spec, {0}, {next.left, next.right}, 0};
     f.audit.observe = inline_observe; f.audit.observer = &watch;

@@ -591,8 +591,8 @@ static void c_task_worker(LirC *c, bool may_suspend) {
     }
     const char *owner_kind = c_task_owner_kind(c->view.result);
     if (owner_kind) {
-        c_text(c, "    static const size_t offsets[] = {0, sizeof(XrtManagedHeader *)};\n"
-            "    static const XrtManagedFrameSpec spec = {.slot_count=2, .payload_size=2 * sizeof(XrtManagedHeader *),"
+        c_text(c, "    static const size_t offsets[] = {0};\n"
+            "    static const XrtManagedFrameSpec spec = {.slot_count=1, .payload_size=sizeof(XrtManagedHeader *),"
             " .payload_alignment=_Alignof(XrtManagedHeader *), .owned_offsets=offsets};\n"
             "    XrtManagedRoot *root = xrt_native_managed_root(0); XrtManagedFrame *landing = NULL; void *storage = NULL;\n"
             "    XrtManagedStatus status = xrt_managed_frame_enter_payload(root, &spec, &landing, &storage);\n"
@@ -601,7 +601,7 @@ static void c_task_worker(LirC *c, bool may_suspend) {
     } else c_text(c, c->view.result == XR_LIR_UNIT ? "    " : "    int64_t value = ");
     c_function_name(c, c->function.id);
     c_text(c, "(");
-    if (owner_kind) c_format(c, "(XrlLanding_%u){landing, 0, 1, slots, slots + 1}%s", c->function.id,
+    if (owner_kind) c_format(c, "(XrlLanding_%u){landing, 0, slots}%s", c->function.id,
         count || has_state ? ", " : "");
     if (owned) c_text(c, "context");
     else for (uint32_t a = 0; a < count; ++a) {

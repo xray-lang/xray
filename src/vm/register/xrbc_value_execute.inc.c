@@ -1142,9 +1142,8 @@ static XrtManagedStatus rbc_value_inline_replace(const XrRbcModule *module,XrRbc
     XrtInlineValueSpec spec={type->size,type->alignment,home->owner_count ? activation->image->owned_offsets+type->first_owned : NULL,home->owner_count};
     XrtInlineValueHome storage={.value=payload.address};
     if (home->owner_count) {
-        if (!activation->payload || home->temporary_offset==SIZE_MAX) return XRT_MANAGED_ARGUMENT;
-        storage.frame=activation->frame; storage.temporary=activation->payload+home->temporary_offset;
-        storage.first_owner=home->first_owner; storage.temporary_first_owner=home->temporary_first_owner;
+        if (!activation->payload) return XRT_MANAGED_ARGUMENT;
+        storage.frame=activation->frame; storage.first_owner=home->first_owner;
     }
     return xrt_inline_value_replace(&storage,&spec,borrowed_source);
 }

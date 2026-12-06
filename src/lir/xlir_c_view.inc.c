@@ -111,9 +111,7 @@ static const XrLirHomeWorkspace *c_view_borrow_stage(LirC *c, const XrLirValueHo
     return stage;
 }
 static void c_view_home_parts(LirC *c, const XrLirHomeWorkspace *workspace) {
-    c_format(c, "xrl_frame, (unsigned char *)xrl_payload + %zu,\n", workspace->offset);
-    c_format(c, "        (unsigned char *)xrl_payload + %zu, %zu, %zu",
-        workspace->temporary_offset, workspace->first_owner, workspace->temporary_first_owner);
+    c_format(c, "xrl_frame, (unsigned char *)xrl_payload + %zu, %zu", workspace->offset, workspace->first_owner);
 }
 static void c_view_home(LirC *c, const XrLirHomeWorkspace *workspace) {
     c_text(c,"&(XrtInlineValueHome){"); c_view_home_parts(c,workspace); c_text(c,"}");
@@ -190,7 +188,7 @@ static void c_view_bind(LirC *c, const XrLirInstructionView *v,
         }
     }
     /* All allocating setup precedes the checked binding borrow. The receiver
-     * then retains into a true temporary without an allocating callback. */
+     * then retains the new keeper without an allocating callback. */
     c_values_ensure(c, source);
     c_text(c, "    { XrtManagedStatus status;\n");
     if (shape->operation == XR_LIR_SLICE_OP_NEW) {
@@ -339,10 +337,8 @@ static void c_view_call_instruction(LirC *c, const XrLirInstructionView *v, uint
     c_text(c, "    "); c_function_name(c, v->callee);
     XrLirFunctionView signature;
     xr_lir_function_view(c->request->module,(XrLirFunction){c->request->module,v->callee},&signature);
-    c_format(c, "((XrlLanding_%" PRIu32 "){xrl_frame, %zu, %zu, ",
-        v->callee, workspace->first_owner, workspace->temporary_first_owner);
-    c_format(c, "(void *)((unsigned char *)xrl_payload + %zu), (void *)((unsigned char *)xrl_payload + %zu)}",
-        workspace->offset, workspace->temporary_offset);
+    c_format(c, "((XrlLanding_%" PRIu32 "){xrl_frame, %zu, ", v->callee, workspace->first_owner);
+    c_format(c, "(void *)((unsigned char *)xrl_payload + %zu)}", workspace->offset);
     for (uint32_t a = 0; a < v->operand_count && c_request_poll(c); ++a) {
         c_text(c, ", "); c_call_argument(c, signature.parameter_types[a], v->operands[a]);
     }

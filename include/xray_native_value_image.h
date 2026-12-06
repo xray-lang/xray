@@ -146,14 +146,13 @@ typedef struct XrtInlineValueSpec {
     size_t owned_count;
 } XrtInlineValueSpec;
 
-/* Both byte spans and their owner slots are real homes in the same stable
- * Frame. The distinct temporary has true NULL leaves on entry and return.
+/* The byte span and its owner slots are a real home in one stable Frame.
  * Metadata and source bytes stay borrowed and immutable throughout the call.
  * These addresses supply storage, never mutation authority. */
 typedef struct XrtInlineValueHome {
     XrtManagedFrame *frame;
-    void *value, *temporary;
-    size_t first_owner, temporary_first_owner;
+    void *value;
+    size_t first_owner;
 } XrtInlineValueHome;
 
 #ifdef __cplusplus
@@ -162,11 +161,10 @@ extern "C" {
 /* Copy a caller-admitted complete natural value, including self-assignment.
  * NULL selects only a producer-confirmed cleanup or Nullable NONE, not a new
  * readable empty value of an otherwise nonnullable type. Every incoming leaf
- * is retained into real staging storage
- * before any destination changes. All leaves and scalar/tag bytes publish
- * before old owners retire. Failure
- * preserves the destination and empties staging before returning normally.
- * No allocation occurs. Owner-free POD spans need no Frame or temporary. */
+ * is retained before any destination byte changes. All leaves and scalar/tag
+ * bytes publish before old owners retire. Failure preserves the destination.
+ * Values with more than sixteen owned leaves allocate one table for the
+ * replaced owners. Owner-free POD spans need no Frame. */
 XRAY_API XrtManagedStatus xrt_inline_value_replace(const XrtInlineValueHome *,
     const XrtInlineValueSpec *, const void *source);
 #ifdef __cplusplus
