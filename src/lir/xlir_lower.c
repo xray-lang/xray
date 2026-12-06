@@ -851,15 +851,18 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
         if (!received) return false;
         return lower_build(c, xr_lir_require_inline_array_element(c->module, lower_type(c, inline_element)));
     }
-    if (node && node->kind == XR_XIR_TYPE_SLICE) {
+    if (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE)) {
         XrLirType element = lower_type(c, node->element);
-        if (element != XR_LIR_I64 && element != XR_LIR_U8) return lower_unsupported(c, "readonly Array Slice element type");
+        bool exclusive = node->kind == XR_XIR_TYPE_MUT_SLICE;
+        if (exclusive ? element != XR_LIR_U8 : element != XR_LIR_I64 && element != XR_LIR_U8)
+            return lower_unsupported(c, "Array view element type");
         if (!c->constructed_types)
             c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
         if (!c->constructed_types) return false;
         uint32_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
         return c->constructed_types[index] || lower_build(c,
-            xr_lir_slice_type(c->module, element, &c->constructed_types[index]));
+            exclusive ? xr_lir_mutable_byte_window_type(c->module, &c->constructed_types[index]) :
+                xr_lir_slice_type(c->module, element, &c->constructed_types[index]));
     }
     if (node && node->kind == XR_XIR_TYPE_CALLABLE) {
         if (lower_string_map_type(c, node->result))
@@ -954,7 +957,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_TUPLE_NEW: case XR_XIR_TUPLE_FIELD: case XR_XIR_SLOT_GROUP_INIT:
         case XR_XIR_CLOCK_NANOS: case XR_XIR_UTC_OFFSET_AT:
         case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW: case XR_XIR_VIEW_LEN:
-        case XR_XIR_VIEW_GET: case XR_XIR_VIEW_COPY: case XR_XIR_VIEW_END: case XR_XIR_VIEW_CLEANUP:
+        case XR_XIR_VIEW_GET: case XR_XIR_VIEW_SET: case XR_XIR_VIEW_COPY: case XR_XIR_VIEW_END: case XR_XIR_VIEW_CLEANUP:
         case XR_XIR_NULLABLE_NONE: case XR_XIR_NULLABLE_SOME:
         case XR_XIR_NULLABLE_IS_SOME: case XR_XIR_NULLABLE_UNWRAP:
         case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT:
@@ -2717,7 +2720,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         (lower_narrow_scalar(op->type) || lower_narrow_scalar(xr_xir_operand_type(f, op->args[0]))))
         return lower_unsupported(c, "numeric conversion involving a narrow scalar");
     const XrXirTypeNode *view = xr_xir_type_node(c->source->types, op->type);
-    if (view && view->kind == XR_XIR_TYPE_SLICE) c->views = c->arrays = true;
+    if (view && (view->kind == XR_XIR_TYPE_SLICE || view->kind == XR_XIR_TYPE_MUT_SLICE))
+        c->views = c->arrays = true;
     if (op->op == XR_XIR_VIEW_CLEANUP)
         for (uint32_t p = 0; p < op->args[1]; ++p)
             if (!lower_byte_length_elided_view(byte_lengths, f, f->operands[op->args[0] + p]))

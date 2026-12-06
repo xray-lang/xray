@@ -86,6 +86,7 @@ static const char *c_value_scalar_type(XrtValueKind kind) {
     case XRT_VALUE_F64: return "double";
     case XRT_VALUE_FUNCTION: return "XrtFunction";
     case XRT_VALUE_SLICE_I64: case XRT_VALUE_SLICE_U8: return "XrtReadonlyWindow";
+    case XRT_VALUE_MUTABLE_BYTE_WINDOW: return "XrtMutableByteWindow";
     case XRT_VALUE_PANIC_INFO: case XRT_VALUE_ERASED_ERROR: case XRT_VALUE_ITERATOR_I64: case XRT_VALUE_ITERATOR_RUNE:
     case XRT_VALUE_SENDER_STRING: case XRT_VALUE_RECEIVER_STRING:
     case XRT_VALUE_ATOMIC_F64: case XRT_VALUE_ATOMIC_BOOL: case XRT_VALUE_ATOMIC_I64: case XRT_VALUE_SENDER_I64: case XRT_VALUE_RECEIVER_I64:
@@ -237,7 +238,7 @@ XR_FUNC XrLirCStatus xr_lir_emit_c_value_types(const XrLirCValueTypesRequest *re
             break;
         }
     for (size_t i = 0; i < types.count && c_request_poll(&c); ++i)
-        if (types.rows[i].spec.kind == XRT_VALUE_SLICE_I64 || types.rows[i].spec.kind == XRT_VALUE_SLICE_U8) {
+        if (xrt_value_kind_is_window(types.rows[i].spec.kind)) {
             c_text(&c, "#include \"xray_native_window.h\"\n");
             break;
         }

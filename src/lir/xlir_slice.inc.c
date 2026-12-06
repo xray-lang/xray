@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlir_slice.inc.c - One typed catalog for natural readonly windows
+ * xlir_slice.inc.c - One typed catalog for natural borrowed windows
  */
 enum { LIR_SLICE_OPERATION_BASE = 65536, LIR_SLICE_ID_BASE = 1024, LIR_SLICE_CATALOG_COUNT = 21,
     LIR_SLICE_ROLE_STRIDE = XR_LIR_SLICE_OP_CLEANUP,
@@ -12,7 +12,9 @@ enum { LIR_SLICE_OPERATION_BASE = 65536, LIR_SLICE_ID_BASE = 1024, LIR_SLICE_CAT
     LIR_SLICE_STRING_BYTES = LIR_SLICE_STRICT_UTF8 + 1,
     LIR_SLICE_LOSSY_UTF8 = LIR_SLICE_STRING_BYTES + 1,
     LIR_SLICE_STRING_VALUE_BYTES = LIR_SLICE_LOSSY_UTF8 + 1,
-    LIR_SLICE_STATE_STRING_BYTES = LIR_SLICE_STRING_VALUE_BYTES + 1 };
+    LIR_SLICE_STATE_STRING_BYTES = LIR_SLICE_STRING_VALUE_BYTES + 1,
+    LIR_MUTABLE_SLICE_BASE = LIR_SLICE_STATE_STRING_BYTES + 1,
+    LIR_MUTABLE_SLICE_COUNT = XR_LIR_SLICE_OP_MUT_END - XR_LIR_SLICE_OP_MUT_NEW + 1 };
 XR_FUNC bool xr_lir_internal_slice_type(const XrLirModule *m, XrLirType type) {
     return m && type >= XR_LIR_TYPE_COUNT && type - XR_LIR_TYPE_COUNT < m->type_count &&
         m->types[type - XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_SLICE;
@@ -20,6 +22,12 @@ XR_FUNC bool xr_lir_internal_slice_type(const XrLirModule *m, XrLirType type) {
 static bool lir_slice_decode(uint32_t operation, XrLirSliceIntrinsic *output) {
     if (operation < LIR_SLICE_OPERATION_BASE) return false;
     uint32_t encoded = operation - LIR_SLICE_OPERATION_BASE;
+    if (encoded >= LIR_MUTABLE_SLICE_BASE && encoded < LIR_MUTABLE_SLICE_BASE + LIR_MUTABLE_SLICE_COUNT) {
+        XrLirSliceOperation role = XR_LIR_SLICE_OP_MUT_NEW + encoded - LIR_MUTABLE_SLICE_BASE;
+        *output = (XrLirSliceIntrinsic){.operation=role, .element=XR_LIR_U8,
+            .binding_type=role == XR_LIR_SLICE_OP_MUT_NEW ? XR_LIR_ARRAY_CELL : XR_LIR_TYPE_INVALID};
+        return true;
+    }
     if (encoded == LIR_SLICE_STRICT_UTF8) {
         *output = (XrLirSliceIntrinsic){.operation=XR_LIR_SLICE_OP_STRICT_UTF8, .element=XR_LIR_U8};
         return true;
@@ -51,9 +59,10 @@ static bool lir_slice_decode(uint32_t operation, XrLirSliceIntrinsic *output) {
             (family & 1u) ? XR_LIR_ARRAY_REF : XR_LIR_ARRAY_CELL};
     return true;
 }
-static XrLirType lir_slice_find_type(const XrLirModule *m, XrLirType element) {
+static XrLirType lir_slice_find_type(const XrLirModule *m, XrLirType element, bool exclusive) {
     for (uint32_t n = 0; m && n < m->type_count; ++n)
-        if (m->types[n].shape.kind == XR_LIR_TYPE_SLICE && m->types[n].shape.element == element)
+        if (m->types[n].shape.kind == XR_LIR_TYPE_SLICE && m->types[n].shape.element == element &&
+            m->types[n].shape.count == (uint32_t)exclusive)
             return XR_LIR_TYPE_COUNT + n;
     return XR_LIR_TYPE_INVALID;
 }
@@ -61,6 +70,7 @@ static uint32_t lir_slice_signature(XrLirSliceIntrinsic shape, XrLirType slice,
     XrLirType parameters[4], XrLirType *result) {
     parameters[0] = slice; *result = slice;
     switch (shape.operation) {
+    case XR_LIR_SLICE_OP_MUT_NEW:
     case XR_LIR_SLICE_OP_NEW:
         parameters[0] = shape.binding_type;
         if (shape.binding_type == XR_LIR_STRING_CELL || shape.binding_type == XR_LIR_STRING ||
@@ -69,18 +79,20 @@ static uint32_t lir_slice_signature(XrLirSliceIntrinsic shape, XrLirType slice,
     case XR_LIR_SLICE_OP_REBORROW:
         parameters[1] = parameters[2] = XR_LIR_I64; parameters[3] = XR_LIR_I1; return 4;
     case XR_LIR_SLICE_OP_BIND: return 1;
-    case XR_LIR_SLICE_OP_LEN: *result = XR_LIR_I64; return 1;
-    case XR_LIR_SLICE_OP_GET: *result = shape.element; parameters[1] = XR_LIR_I64; return 2;
+    case XR_LIR_SLICE_OP_MUT_LEN: case XR_LIR_SLICE_OP_LEN: *result = XR_LIR_I64; return 1;
+    case XR_LIR_SLICE_OP_MUT_GET: case XR_LIR_SLICE_OP_GET: *result = shape.element; parameters[1] = XR_LIR_I64; return 2;
+    case XR_LIR_SLICE_OP_MUT_SET:
+        *result = XR_LIR_UNIT; parameters[1] = XR_LIR_I64; parameters[2] = XR_LIR_U8; return 3;
     case XR_LIR_SLICE_OP_COPY: *result = XR_LIR_ARRAY; return 1;
     case XR_LIR_SLICE_OP_LOSSY_UTF8: *result = XR_LIR_STRING; return 1;
-    case XR_LIR_SLICE_OP_END: *result = XR_LIR_UNIT; return 1;
+    case XR_LIR_SLICE_OP_MUT_END: case XR_LIR_SLICE_OP_END: *result = XR_LIR_UNIT; return 1;
     default: return 0;
     }
 }
 XR_FUNC bool xr_lir_internal_slice_intrinsic_valid(const XrLirModule *m, const XrLirIntrinsic *entry) {
     XrLirSliceIntrinsic shape; XrLirType parameters[4] = {0}, result;
     if (!entry || !entry->scalar_sync || !lir_slice_decode(entry->operation, &shape)) return false;
-    XrLirType type = lir_slice_find_type(m, shape.element);
+    XrLirType type = lir_slice_find_type(m, shape.element, shape.operation >= XR_LIR_SLICE_OP_MUT_NEW);
     if (shape.operation == XR_LIR_SLICE_OP_STRICT_UTF8) {
         XrLirTypeView optional;
         return type && entry->parameters && entry->parameter_count == 1 && entry->parameters[0] == type &&

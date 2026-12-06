@@ -313,7 +313,7 @@ static bool lir_slice_cleanup_target(const XrLirModule *m, const XrLirFunctionDa
             fact.available && fact.result_parameter < definition->operand_count;
     }
     return definition->op == XR_LIR_CALL_INTRINSIC && xr_lir_slice_intrinsic_view(m, definition->intrinsic, &role) == XR_LIR_OK &&
-        (role.operation == XR_LIR_SLICE_OP_NEW || role.operation == XR_LIR_SLICE_OP_BIND || role.operation == XR_LIR_SLICE_OP_REBORROW);
+        xr_lir_slice_role_creates(role.operation);
 }
 static bool lir_slice_formal_cleanup_target(const XrLirModule *m, const XrLirFunctionData *f, uint64_t id) {
     if (!id || id > f->value_count || !xr_lir_internal_slice_type(m, f->values[id - 1].type)) return false;

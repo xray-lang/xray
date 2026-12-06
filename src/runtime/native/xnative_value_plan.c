@@ -629,7 +629,7 @@ static bool spec_valid(const XrtValuePlanSpec *spec) {
             !spec->entry.signature->view.signature.throws) || !spec->capture_count) &&
         layout_slots(spec, spec->captures, spec->capture_count, false);
     if (spec->owned_count) return false;
-    if (spec->kind == XRT_VALUE_SLICE_I64 || spec->kind == XRT_VALUE_SLICE_U8)
+    if (xrt_value_kind_is_window(spec->kind))
         return spec->size == sizeof(XrtReadonlyArraySlice) && spec->alignment == alignof(XrtReadonlyArraySlice);
     if (spec->kind == XRT_VALUE_FIXED_INT) return fixed_int_valid(spec);
     size_t size = 0, alignment = 0;

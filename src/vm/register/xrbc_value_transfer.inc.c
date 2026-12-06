@@ -309,7 +309,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_SLICE: {
         if (access.index==XR_LIR_SLICE_OP_CLEANUP) return true;
         const uint32_t *args=rbc_value_arguments(code,access);
-        if (access.index==XR_LIR_SLICE_OP_NEW) {
+        if (access.index==XR_LIR_SLICE_OP_NEW || access.index==XR_LIR_SLICE_OP_MUT_NEW) {
             bool string=rbc_value_slice_string(access);
             bool binding;
             if (access.source==XR_LIR_STATE_REF) {
@@ -325,8 +325,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             if (!rbc_value_flow_read(state,code,args[0],&incoming) || incoming.value.state!=RBC_SLICE_BORROWED) return false;
             for (uint32_t p=1;p<access.count;++p) if (!rbc_value_flow_bits(state,code,args[p])) return false;
         }
-        if (access.index==XR_LIR_SLICE_OP_END) return true;
-        bool construct=access.index==XR_LIR_SLICE_OP_NEW || access.index==XR_LIR_SLICE_OP_REBORROW || access.index==XR_LIR_SLICE_OP_BIND;
+        if (xr_lir_slice_role_ends(access.index) || access.index==XR_LIR_SLICE_OP_MUT_SET) return true;
+        bool construct=xr_lir_slice_role_creates(access.index);
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){
             .value={0,construct ? RBC_SLICE_BORROWED : RBC_BITS}});
     }

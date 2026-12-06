@@ -1,0 +1,30 @@
+fn verify() {
+    var bytes: Array<u8> = [3, 7, 11, 15]
+    const snapshot = copy bytes
+    const saved: Slice<u8> = snapshot[:]
+    {
+        var view: MutSlice<u8> = bytes[1:3]
+        print(len(view))
+        print(view[0])
+        var i = 0
+        while (i < len(view)) {
+            view[i] = view[i] + 10
+            i += 1
+        }
+        print(view[1])
+    }
+    print(bytes[0])
+    print(bytes[1])
+    print(bytes[2])
+    print(bytes[3])
+    print(snapshot[1])
+    print(snapshot[2])
+    print(saved[1])
+    {
+        var again: MutSlice<u8> = bytes[0:1]
+        again[0] = 42
+    }
+    print(bytes[0])
+    print(snapshot[0])
+}
+verify()

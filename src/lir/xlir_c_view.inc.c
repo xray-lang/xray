@@ -121,7 +121,7 @@ static void c_view_home(LirC *c, const XrLirHomeWorkspace *workspace) {
 static const XrLirHomeEvent *c_view_event(LirC *c, const XrLirInstructionView *v, XrLirSliceOperation operation,
     uint32_t value, uint32_t workspace, uint32_t target) {
     (void)v;
-    bool ending = operation == XR_LIR_SLICE_OP_END || operation == XR_LIR_SLICE_OP_CLEANUP ||
+    bool ending = xr_lir_slice_role_ends(operation) || operation == XR_LIR_SLICE_OP_CLEANUP ||
         operation == XR_LIR_SLICE_OP_FORMAL_CLEANUP;
     while (c->view_event_cursor < c->homes->event_count && c_request_poll(c)) {
         const XrLirHomeEvent *event = &c->homes->events[c->view_event_cursor];
@@ -195,7 +195,11 @@ static void c_view_bind(LirC *c, const XrLirInstructionView *v,
      * then retains into a true temporary without an allocating callback. */
     c_values_ensure(c, source);
     c_text(c, "    { XrtManagedStatus status;\n");
-    if (shape->operation == XR_LIR_SLICE_OP_NEW) {
+    if (shape->operation == XR_LIR_SLICE_OP_MUT_NEW) {
+        c_text(c, "    status = xrt_mutable_byte_window_bind("); c_view_home(c, workspace);
+        for (uint32_t a = 0; a < v->operand_count; ++a) { c_text(c, ", "); c_value(c, v->operands[a]); }
+        c_text(c, ", "); c_owned_source(c, source);
+    } else if (shape->operation == XR_LIR_SLICE_OP_NEW) {
         c_text(c, "    const XrtManagedHeader *owner = NULL;\n");
         if (state) {
             c_text(c, "    const void *borrowed = NULL;\n    xrt_module_require(xrt_module_borrow(");
@@ -237,19 +241,28 @@ static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
     if (!c_view_intrinsic(c, v, &shape) || (shape.element != XR_LIR_I64 && shape.element != XR_LIR_U8) || !c->homes) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "Slice role has no common native loan receiver"); return;
     }
-    bool binding = shape.operation == XR_LIR_SLICE_OP_NEW || shape.operation == XR_LIR_SLICE_OP_REBORROW ||
-        shape.operation == XR_LIR_SLICE_OP_BIND;
+    bool binding = xr_lir_slice_role_creates(shape.operation);
     uint32_t value = binding ? v->result : v->operands[0];
     if (!c_view_value_valid(c, c->homes, value)) return;
     const XrLirValueHome *home = &c->homes->values[value];
     const XrLirHomeWorkspace *workspace = home->view_workspace ?
         c_view_workspace(c, c->homes, home->view_workspace) : NULL;
-    if (binding || shape.operation == XR_LIR_SLICE_OP_END) {
+    if (binding || xr_lir_slice_role_ends(shape.operation)) {
         if (!c_view_event(c, v, shape.operation, value, c->homes->values[value].view_workspace,
             binding ? v->operands[0] : 0)) return;
         if (binding) { c_view_bind(c, v, &shape, workspace, source); return; }
         if (home->view_storage == XR_LIR_SLICE_STORAGE_BORROWED_FORMAL) return;
         c_text(c, "    { XrtManagedStatus status = xrt_array_slice_clear("); c_view_home_parts(c, workspace);
+        c_text(c, ");\n"); c_array_require(c, source); c_text(c, "    }\n"); return;
+    }
+    if (shape.operation == XR_LIR_SLICE_OP_MUT_LEN || shape.operation == XR_LIR_SLICE_OP_MUT_GET ||
+        shape.operation == XR_LIR_SLICE_OP_MUT_SET) {
+        const char *operation = shape.operation == XR_LIR_SLICE_OP_MUT_LEN ? "length" :
+            shape.operation == XR_LIR_SLICE_OP_MUT_GET ? "read" : "write";
+        c_format(c, "    { XrtManagedStatus status = xrt_mutable_byte_window_%s(&", operation);
+        c_value(c, value);
+        for (uint32_t a = 1; a < v->operand_count; ++a) { c_text(c, ", "); c_value(c, v->operands[a]); }
+        if (v->result) c_format(c, ", &v%" PRIu32, v->result);
         c_text(c, ");\n"); c_array_require(c, source); c_text(c, "    }\n"); return;
     }
     if (shape.operation == XR_LIR_SLICE_OP_STRICT_UTF8) {

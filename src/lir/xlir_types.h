@@ -40,6 +40,7 @@ typedef enum XrLirTypeKind {
 typedef struct XrLirTypeView {
     XrLirTypeKind kind;
     XrLirType element;
+    /* Slice uses zero for shared access and one for exclusive access. */
     uint32_t count;
 } XrLirTypeView;
 
@@ -186,6 +187,7 @@ XR_FUNC bool xr_lir_record_scalar_optional(const XrLirModule *, XrLirType);
 /* The readonly natural family admits exact I64 and U8 Array windows. Its bytes
  * have no owned leaves; loan validity and private keepers are separate facts. */
 XR_FUNC XrLirStatus xr_lir_slice_type(XrLirModule *, XrLirType element, XrLirType *output);
+XR_FUNC XrLirStatus xr_lir_mutable_byte_window_type(XrLirModule *, XrLirType *output);
 /* POD queries accept a live, unfailed construction or a finished module.
  * They preserve output on failure. Capabilities retain their dedicated ABI
  * and have no ordinary storage layout or scalar-leaf projection here. */

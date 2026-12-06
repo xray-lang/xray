@@ -478,9 +478,8 @@ static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *pl
                 if (v->op == XR_LIR_CALL_INTRINSIC) {
                     XrLirSliceIntrinsic slice;
                     if (xr_lir_slice_intrinsic_view(m, v->intrinsic, &slice) == XR_LIR_OK &&
-                        (slice.operation == XR_LIR_SLICE_OP_NEW || slice.operation == XR_LIR_SLICE_OP_REBORROW ||
-                         slice.operation == XR_LIR_SLICE_OP_BIND || slice.operation == XR_LIR_SLICE_OP_END)) {
-                        bool end = slice.operation == XR_LIR_SLICE_OP_END;
+                        (xr_lir_slice_role_creates(slice.operation) || xr_lir_slice_role_ends(slice.operation))) {
+                        bool end = xr_lir_slice_role_ends(slice.operation);
                         uint32_t value = end ? v->operands[0] : v->result;
                         if (!lir_plan_add(plan,(XrLirOwnershipFact){.kind=end ? XR_LIR_OWNERSHIP_VIEW_END : XR_LIR_OWNERSHIP_VIEW_VALUE,
                             .function=function,.block=b + 1,.instruction=i + 1,.value=value,

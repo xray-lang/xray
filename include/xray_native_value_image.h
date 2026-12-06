@@ -49,10 +49,14 @@ typedef enum XrtValueKind {
     XRT_VALUE_MAP_STRING_BOOL,
     XRT_VALUE_MAP_STRING_F64,
     XRT_VALUE_ITERATOR_RUNE,
-    XRT_VALUE_ARRAY_RUNE
+    XRT_VALUE_ARRAY_RUNE,
+    XRT_VALUE_MUTABLE_BYTE_WINDOW
 } XrtValueKind;
 static inline int xrt_value_kind_is_iterator(XrtValueKind kind) {
     return kind == XRT_VALUE_ITERATOR_I64 || kind == XRT_VALUE_ITERATOR_RUNE;
+}
+static inline int xrt_value_kind_is_window(XrtValueKind kind) {
+    return kind == XRT_VALUE_SLICE_I64 || kind == XRT_VALUE_SLICE_U8 || kind == XRT_VALUE_MUTABLE_BYTE_WINDOW;
 }
 static inline int xrt_value_task_key_leaf(XrtValueKind kind) {
     return kind>=XRT_VALUE_BOOL && kind<=XRT_VALUE_STRING;

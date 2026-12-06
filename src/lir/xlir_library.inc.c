@@ -10,7 +10,7 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
     XrLirStatus status = lir_writable(m);
     if (status != XR_LIR_OK) return status;
     enum { string_count = sizeof(lir_string_signatures) / sizeof(*lir_string_signatures), library_id_base = 512 };
-    XrLirIntrinsic local[string_count + 4 + LIR_SLICE_CATALOG_COUNT] = {{0}};
+    XrLirIntrinsic local[string_count + 4 + LIR_SLICE_CATALOG_COUNT + LIR_MUTABLE_SLICE_COUNT] = {{0}};
     XrLirIntrinsic *entries = local;
     XrLirType *record_parameters = NULL;
     if (flags & LIR_LIBRARY_MAP) {
@@ -32,6 +32,7 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
     }
     uint32_t count = 0;
     XrLirType slice_parameters[LIR_SLICE_CATALOG_COUNT][4] = {{0}};
+    XrLirType mutable_parameters[LIR_MUTABLE_SLICE_COUNT][4] = {{0}};
     if (flags & LIR_LIBRARY_SLICE) {
         uint32_t added = 0;
         for (uint32_t family = 0; family < 6; ++family) {
@@ -64,6 +65,17 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
         slice_parameters[added][0] = XR_LIR_STATE_REF;
         entries[count++] = (XrLirIntrinsic){LIR_SLICE_ID_BASE + LIR_SLICE_STATE_STRING_BYTES,
             slice_parameters[added], 1, slice, true, LIR_SLICE_OPERATION_BASE + LIR_SLICE_STATE_STRING_BYTES};
+        XrLirType mutable = lir_slice_find_type(m, XR_LIR_U8, true);
+        for (uint32_t n = 0; mutable && n < LIR_MUTABLE_SLICE_COUNT; ++n) {
+            uint32_t encoded = LIR_MUTABLE_SLICE_BASE + n;
+            XrLirSliceIntrinsic shape;
+            bool decoded = lir_slice_decode(LIR_SLICE_OPERATION_BASE + encoded, &shape);
+            XR_CHECK(decoded, "exact mutable window role");
+            XrLirType result;
+            uint32_t arity = lir_slice_signature(shape, mutable, mutable_parameters[n], &result);
+            entries[count++] = (XrLirIntrinsic){LIR_SLICE_ID_BASE + encoded,
+                mutable_parameters[n], arity, result, true, LIR_SLICE_OPERATION_BASE + encoded};
+        }
     }
     XrLirType bytes = XR_LIR_TYPE_INVALID;
     if (flags & LIR_LIBRARY_STRICT_UTF8) {

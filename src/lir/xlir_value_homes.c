@@ -1037,7 +1037,7 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         if (!lir_home_spec(b, key, &spec, &ordinal)) return false;
         if (!spec.owned_count && !xrt_value_kind_has_fields(spec.kind) && spec.kind != XRT_VALUE_NULLABLE &&
             spec.kind != XRT_VALUE_FIXED_INT && spec.kind != XRT_VALUE_SUM &&
-            spec.kind != XRT_VALUE_SLICE_I64 && spec.kind != XRT_VALUE_SLICE_U8) continue;
+            !xrt_value_kind_is_window(spec.kind)) continue;
         XrLirValueHome *home = &values[v];
         home->type = ordinal + 1; home->size = spec.size; home->owner_count = spec.owned_count;
         if (home->module_array_slot) {
@@ -1077,7 +1077,7 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         if (borrowed) { home->owner_count = 0; spec.owned_count = 0; spec.owned_offsets = NULL; }
         for (uint32_t p = 0; p < c->view.parameter_count; ++p)
             if (c->view.parameters[p] == v) home->parameter = p + 1;
-        bool slice = spec.kind == XRT_VALUE_SLICE_I64 || spec.kind == XRT_VALUE_SLICE_U8;
+        bool slice = xrt_value_kind_is_window(spec.kind);
         if (home->landing && (slice || spec.owned_count != 1 || spec.size != sizeof(XrtManagedHeader *) ||
             (!xrt_value_kind_is_array(spec.kind) && spec.kind != XRT_VALUE_STRING && spec.kind != XRT_VALUE_MAP_STRING_I64)))
             return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "landing chain lost its single owner Header");
@@ -1118,7 +1118,7 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         uint32_t ordinal;
         if (!lir_home_spec(b, key, &result, &ordinal)) return false;
         b->homes->result_type = ordinal + 1;
-        if (result.kind == XRT_VALUE_SLICE_I64 || result.kind == XRT_VALUE_SLICE_U8) {
+        if (xrt_value_kind_is_window(result.kind)) {
             XrLirSliceFunctionFact fact;
             if (xr_lir_slice_function_fact(c->input,c->function.id,&fact) != XR_LIR_OK ||
                 !fact.available || fact.result_parameter >= c->view.parameter_count)
