@@ -7,8 +7,9 @@
  * xlir_c_nullable.inc.c - Inline typed presence and payload operations
  */
 static bool c_nullable_managed_point(LirC *c, const XrLirInstructionView *v) {
-    return (v->op == XR_LIR_NULLABLE_NONE || v->op == XR_LIR_NULLABLE_SOME) &&
-        xr_lir_boxed_type(c->request->module, v->type);
+    return v->op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP ||
+        ((v->op == XR_LIR_NULLABLE_NONE || v->op == XR_LIR_NULLABLE_SOME) &&
+         xr_lir_boxed_type(c->request->module, v->type));
 }
 static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_NULLABLE_NONE || v->op == XR_LIR_NULLABLE_SOME) {

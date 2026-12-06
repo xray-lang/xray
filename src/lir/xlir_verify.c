@@ -859,8 +859,10 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 target->parameter_types[0] == a && target->result == XR_LIR_U64 &&
                 xr_lir_class_payload(m, a, NULL);
         }
+        case XR_LIR_CHECKED_NULLABLE_I64_UNWRAP:
+            return v->type == XR_LIR_I64 && xr_lir_internal_optional_i64_field(m, a);
         case XR_LIR_MANAGED_FAILURE:
-            return v->type == XR_LIR_UNIT && a == XR_LIR_U64 && v->bits <= XR_LIR_MANAGED_DIRECT &&
+            return v->type == XR_LIR_UNIT && a == XR_LIR_U64 && v->bits <= XR_LIR_MANAGED_NULL_UNWRAP &&
                 (v->operand_count == 1 || (!v->bits && v->operand_count == 2 && b == XR_LIR_U64));
         case XR_LIR_HOST_DIRECTORY_FRAME: return v->type == XR_LIR_UNIT;
         case XR_LIR_HOST_DIRECTORY_NEXT_CHECKED:

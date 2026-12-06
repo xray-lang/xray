@@ -2299,7 +2299,7 @@ static bool lower_cleanup_class_shift_result(const Lower *c, const XrXirFunction
     case XR_XIR_NULLABLE_NONE:
         if (!lower_cleanup_optional_i64(c, type)) return false;
         break;
-    case XR_XIR_NULLABLE_IS_SOME:
+    case XR_XIR_NULLABLE_IS_SOME: case XR_XIR_NULLABLE_UNWRAP:
         if (!lower_cleanup_optional_i64(c, xr_xir_operand_type(f, op->args[0]))) return false;
         break;
     case XR_XIR_TUPLE_NEW: case XR_XIR_RETURN: {
@@ -4072,6 +4072,21 @@ static bool lower_nullable_instruction(LowerFunction *f, uint32_t b, uint32_t i)
     bool operand = op->op != XR_XIR_NULLABLE_NONE && !(op->op == XR_XIR_NULLABLE_SOME &&
         xr_xir_nullable_element(c->source->types, op->type) == XR_XIR_UNIT);
     if (operand && !lower_value(f, op->args[0], &input)) return false;
+    uint32_t frontier = f->source->blocks[b].frontier;
+    if (code == XR_LIR_NULLABLE_UNWRAP && lower_lexical_defer_frontier(f->source, frontier) &&
+        lower_cleanup_class_shift_result(c, f->source, frontier, op)) {
+        if (f->local_tasks) return lower_unsupported(c, "guarded Nullable unwrap with Task owners");
+        LowerGuardOwners owners = {.class_receiver=f->values[0].id,
+            .class_parameter_type=lower_type(c, f->source->parameters[0])};
+        XrLirInstruction check = {.op=XR_LIR_CHECKED_NULLABLE_I64_UNWRAP,.type=XR_LIR_I64,
+            .operands=&input,.operand_count=1,.source=lower_source(c)};
+        bool checked = lower_guard_owners(f, f->blocks[b], &owners) &&
+            lower_checked_managed(f, b, f->source->parameter_count + i, check, &owners);
+        xr_free(owners.types);
+        xr_free(owners.values);
+        xr_free(owners.forward);
+        return checked;
+    }
     XrLirInstruction instruction = {.op=code, .type=lower_type(c, op->type),
         .operands=operand ? &input : NULL, .operand_count=operand, .source=lower_source(c)};
     bool good = lower_build(c, instruction.type == XR_LIR_UNIT ?

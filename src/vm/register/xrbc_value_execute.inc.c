@@ -2017,6 +2017,10 @@ static XrRbcStatus rbc_value_report_managed_failure(XrRbcStack *stack, const XrR
     const XrRbcValueCode *code, XrRbcValueAccess access, uint32_t source) {
     const XrRbcRegister *fault = rbc_value_scalar_place(stack,frame,code,access.source);
     if (!fault || !fault->bits) return XR_RBC_INVALID;
+    if (access.index == XR_LIR_MANAGED_NULL_UNWRAP) {
+        if (fault->bits != 1) return XR_RBC_INVALID;
+        xrt_null_unwrap(source);
+    }
     if (access.index == XR_LIR_MANAGED_DIRECT) {
         uint32_t status = (uint32_t)fault->bits;
         if (!status || status > XRT_MANAGED_DEADLOCK) return XR_RBC_INVALID;
@@ -2725,7 +2729,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         /* A Class clear is emitted into its owner's live activation. The
          * unwind operation must never try to create an activation itself. */
         if (operation.operation == XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR ||
-            operation.operation == XR_RBC_VALUE_CLASS_ATOMIC_I64_FETCH_ADD) return XR_RBC_INVALID;
+            operation.operation == XR_RBC_VALUE_CLASS_ATOMIC_I64_FETCH_ADD ||
+            operation.operation == XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP) return XR_RBC_INVALID;
         /* Only this failure chain can run with no typed activation. Its
          * original status and all cleanup operands fit the scalar banks. */
         if (operation.operation == XR_RBC_VALUE_CHECKED_ERROR &&
@@ -3150,6 +3155,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         break;
     }
+    case XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP:
+        status = rbc_value_inline_step(module, stack, activation, access, source, NULL);
+        break;
     case XR_RBC_VALUE_CHECKED_DIRECT_CALL:
         return rbc_value_checked_direct_call(module, stack, activation, access, pc, source);
     case XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS: {

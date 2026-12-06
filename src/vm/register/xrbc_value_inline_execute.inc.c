@@ -447,7 +447,11 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
         if (!output) return XRT_MANAGED_ARGUMENT;
         output->bits=tag; return XRT_MANAGED_OK;
     }
-    if (!tag) xrt_null_unwrap(source);
+    if (access.operation == XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP) {
+        const XrRbcFrame *frame = &stack->frames[activation->depth - 1];
+        stack->slots[frame->base + access.window].bits = !tag;
+        if (!tag) return XRT_MANAGED_OK;
+    } else if (!tag) xrt_null_unwrap(source);
     return rbc_value_inline_extract(module,stack,activation,access.result,type->nullable_element,input.address+type->nullable_payload);
 }
 

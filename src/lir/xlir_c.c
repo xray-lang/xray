@@ -848,6 +848,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
         case XR_LIR_NULLABLE_IS_SOME: case XR_LIR_NULLABLE_UNWRAP:
+        case XR_LIR_CHECKED_NULLABLE_I64_UNWRAP:
         case XR_LIR_FIXED_ARRAY_NEW: case XR_LIR_FIXED_ARRAY_GET:
         case XR_LIR_FIXED_ARRAY_UPDATE:
         case XR_LIR_CLASS_IS:
@@ -1873,6 +1874,23 @@ static void c_class_array_push_status(LirC *c, const XrLirInstructionView *v) {
     c_text(c, " = xrt_native_managed_call_status(xrl_checked_status, 0); }\n    }\n");
 }
 
+static void c_checked_nullable_i64_unwrap(LirC *c, const XrLirInstructionView *v) {
+    uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    const XrLirModule *module = c->request->module;
+    XrLirBlockView normal, failure;
+    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[0].target}, &normal);
+    xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[1].target}, &failure);
+    c_text(c, "    if (");
+    c_value(c, v->operands[0]);
+    c_format(c, ".tag) {\n      v%u = ", normal.parameters[0]);
+    c_value(c, v->operands[0]);
+    c_text(c, ".payload;\n");
+    c_edge(c, &v->edges[0], 1, source, 1);
+    c_format(c, "    } else { v%u = 1;\n", failure.parameters[0]);
+    c_edge(c, &v->edges[1], 2, source, 1);
+    c_text(c, "    }\n");
+}
+
 static void c_checked_direct_call(LirC *c, const XrLirInstructionView *v) {
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
     const XrLirModule *module = c->request->module;
@@ -2235,6 +2253,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_checked_channel(v->op)) { c_checked_channel(c, v); return; }
     if (v->op == XR_LIR_CHECKED_TASK_AGGREGATE) { c_checked_task_aggregate(c, v); return; }
     if (v->op == XR_LIR_CHECKED_DIRECT_CALL) { c_checked_direct_call(c, v); return; }
+    if (v->op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP) { c_checked_nullable_i64_unwrap(c, v); return; }
     if (v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS) { c_class_array_push_status(c, v); return; }
     if (v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64) {
         c_checked_class_array_edit(c, v); return;

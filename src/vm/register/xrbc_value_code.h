@@ -146,7 +146,8 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64,
     XR_RBC_VALUE_NET_CONNECT, XR_RBC_VALUE_NET_CONN_CODE,
     XR_RBC_VALUE_CLASS_ATOMIC_I64_FETCH_ADD,
-    XR_RBC_VALUE_CHECKED_DIRECT_CALL, XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS
+    XR_RBC_VALUE_CHECKED_DIRECT_CALL, XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS,
+    XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {
@@ -225,7 +226,8 @@ static inline bool rbc_value_checked_channel(XrRbcValueOperation operation) {
 static inline bool rbc_value_checked_managed(XrRbcValueOperation operation) {
     return operation == XR_RBC_VALUE_CHECKED_EMPTY_ARRAY || rbc_value_checked_channel(operation) ||
         operation == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE || operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH ||
-        operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64 || operation == XR_RBC_VALUE_CHECKED_DIRECT_CALL;
+        operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64 || operation == XR_RBC_VALUE_CHECKED_DIRECT_CALL ||
+        operation == XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP;
 }
 static inline bool rbc_value_checked_primitive(XrRbcValueOperation operation) {
     return operation == XR_RBC_VALUE_HOST_DIRECTORY_NEXT_CHECKED || rbc_value_checked_managed(operation);

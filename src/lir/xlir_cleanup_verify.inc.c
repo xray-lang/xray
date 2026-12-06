@@ -1018,7 +1018,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
         }
         if (xr_lir_checked_managed(term->op)) {
             if ((term->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || term->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
-                 term->op == XR_LIR_CHECKED_DIRECT_CALL) &&
+                 term->op == XR_LIR_CHECKED_DIRECT_CALL || term->op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP) &&
                 !lir_class_bool_cleanup_chain(m, owner, from))
                 return false;
             if (!from || remaining != from ||
