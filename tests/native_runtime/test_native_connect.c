@@ -109,6 +109,8 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
     CHECK(xrt_native_connect_finish(&probe->wait, &status) == XRT_MANAGED_OK);
     if (!probe->batch_gate) xrt_billing_owner_fail_after(billing, SIZE_MAX);
     CHECK(xrt_managed_slot_borrow(probe->frame, 1, &owner) == XRT_MANAGED_OK);
+    XrOsConnectStatus observed;
+    CHECK(xrt_connect_socket_status(owner, probe->binding.plan, &observed) && observed == status);
     if (probe->mode == ACCEPT) {
         xr_socket_t fd = XR_INVALID_SOCKET;
         CHECK(status == XR_OS_CONNECT_OK && xrt_connect_socket_borrow(owner, probe->binding.plan, &fd));
@@ -131,7 +133,9 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
         CHECK(xrt_managed_slot_drop(probe->frame, 2) == XRT_MANAGED_OK);
         CHECK(fcntl(fd, F_GETFD) == -1 && errno == EBADF);
     } else {
-        CHECK(!owner && status == (probe->mode == REFUSE ? XR_OS_CONNECT_REFUSED : XR_OS_CONNECT_TIMEOUT));
+        xr_socket_t fd = XR_INVALID_SOCKET;
+        CHECK(!xrt_connect_socket_borrow(owner, probe->binding.plan, &fd) &&
+            status == (probe->mode == REFUSE ? XR_OS_CONNECT_REFUSED : XR_OS_CONNECT_TIMEOUT));
     }
     return (XrtTaskStep){0};
 }

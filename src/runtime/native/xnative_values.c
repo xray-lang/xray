@@ -507,12 +507,48 @@ static XrtManagedStatus native_class_lookup(struct XrtNativeValues *values, cons
     return status == XRT_MANAGED_OK ? xrt_value_image_class(plans, type, binding) : status;
 }
 
+#ifdef XR_OS_POSIX
+#include "xnative_connect.h"
+#endif
+
 static XrtBoundClass native_class(const XrtValueImage *image, uint32_t type, uint32_t source) {
     XrtBoundClass binding = {0};
     XrtManagedStatus status = native_class_lookup(native_values(source), image, type, &binding);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     return binding;
 }
+
+#ifdef XR_OS_POSIX
+XRAY_API XrtManagedStatus xrt_native_net_connect_begin(XrtConnectWait *wait,
+    const XrtNativeConnectCall *call, uint32_t source) {
+    if (!call) return XRT_MANAGED_ARGUMENT;
+    XrtBoundClass binding = native_class(call->image, call->type, source);
+    XrOsConnectStatus status;
+    return xrt_native_connect_begin(call->address, call->port, call->deadline, binding, wait,
+        call->frame, call->slot, &status);
+}
+
+XRAY_API XrtManagedStatus xrt_native_net_connect_finish(XrtConnectWait *wait) {
+    XrOsConnectStatus status;
+    return xrt_native_connect_finish(wait, &status);
+}
+
+XRAY_API int64_t xrt_native_net_conn_last_code(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *owner, uint32_t source) {
+    XrtBoundClass binding = native_class(image, type, source);
+    XrOsConnectStatus status;
+    if (!xrt_connect_socket_status(owner, binding.plan, &status))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    switch (status) {
+    case XR_OS_CONNECT_OK: return 0;
+    case XR_OS_CONNECT_TIMEOUT: return 1;
+    case XR_OS_CONNECT_RESET: return 3;
+    case XR_OS_CONNECT_REFUSED: return 4;
+    case XR_OS_CONNECT_INVALID: return 8;
+    default: return 7;
+    }
+}
+#endif
 
 XRAY_API void xrt_native_host_file_open_write(uint32_t callable, const XrtNativeFileOpen *call, uint32_t source) {
     if (!call || xr_native_host_shape(callable) != XR_NATIVE_HOST_FILE_OPEN_WRITE)

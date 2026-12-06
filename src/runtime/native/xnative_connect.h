@@ -8,28 +8,17 @@
 
 #include "os/os_net_connect.h"
 #include "xnative_value_image.h"
-#include "xray_native_managed_root.h"
-#include "xray_native_task.h"
+#include "xray_native_connect.h"
 
-struct XrtConnectRequest;
-struct XrtStringBacking;
-typedef struct XrtConnectWait {
-    struct XrtConnectRequest *request;
-    XrtTaskHandle ready;
-    XrtManagedFrame *frame;
-    size_t slot;
-    XrtManagedHeader *payload;
-} XrtConnectWait;
-
-/* A pending wait exclusively owns one prepared but unpublished receiver slot.
- * The frame outlives the wait. Finish requires the active receiving root,
- * and drop consumes the slot. The provider owns the socket until transfer. */
+/* A pending wait owns the preallocated result independently of its frame.
+ * Finish publishes into the active receiver. Drop releases the unused result.
+ * The provider owns the socket until completion transfers it. */
 XR_FUNC XrtManagedStatus xrt_native_connect_begin(const struct XrtStringBacking *, int64_t port,
     int64_t deadline_ms, XrtBoundClass, XrtConnectWait *, XrtManagedFrame *, size_t slot, XrOsConnectStatus *);
 XR_FUNC XrtManagedStatus xrt_native_connect_finish(XrtConnectWait *, XrOsConnectStatus *);
-XR_FUNC void xrt_native_connect_drop(XrtConnectWait *);
 /* A native use of a held socket owner may borrow its descriptor synchronously. */
 XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *, const XrtValuePlan *, xr_socket_t *descriptor);
+XR_FUNC bool xrt_connect_socket_status(const XrtManagedHeader *, const XrtValuePlan *, XrOsConnectStatus *);
 XR_FUNC XrtManagedStatus xrt_host_connect_bind(XrtBillingOwner *, XrtManagedLease, XrtManagedOps **);
 
 #endif

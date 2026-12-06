@@ -71,7 +71,7 @@ typedef enum XrNativeTypeTerm {
     XR_NATIVE_TERM_NULLABLE_I64_PAIR, XR_NATIVE_TERM_NULLABLE_ARRAY_U8,
     XR_NATIVE_TERM_NULLABLE_ARRAY_STRING, XR_NATIVE_TERM_NULLABLE_PTR_U8,
     XR_NATIVE_TERM_NULLABLE_ARRAY_F64, XR_NATIVE_TERM_FILE_STORAGE, XR_NATIVE_TERM_NULLABLE_FILE_STORAGE,
-    XR_NATIVE_TERM_NULLABLE_BOOL
+    XR_NATIVE_TERM_NULLABLE_BOOL, XR_NATIVE_TERM_NET_CONN_STORAGE
 } XrNativeTypeTerm;
 /* RESULT_VARIABLE and the callback terms require an admitted recipe's exact
  * signature. They never grant authority to an arbitrary unparsed signature. */
@@ -370,7 +370,9 @@ typedef enum XrNativeCallableId {
     XR_NATIVE_CALLABLE_IO_FILE_CLOSE = 124,
     XR_NATIVE_CALLABLE_STRING_FROM_UTF8_LOSSY = 125,
     XR_NATIVE_CALLABLE_IO_FILE_STANDARD = 126,
-    XR_NATIVE_CALLABLE_NET_RESOLVE_ALL = 127
+    XR_NATIVE_CALLABLE_NET_RESOLVE_ALL = 127,
+    XR_NATIVE_CALLABLE_NET_CONNECT_FD = 128,
+    XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE = 129
 } XrNativeCallableId;
 
 /* Callable IDs authenticate ordinary function bodies, independently of inline intrinsics. */

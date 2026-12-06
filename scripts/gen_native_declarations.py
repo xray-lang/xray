@@ -1335,6 +1335,46 @@ def render_net_resolver(declarations):
         '"stdlib/defs/core.def", FINGERPRINT}']
 
 
+def render_net_connect(declarations):
+    contracts = (
+        ('__connectFd', 'NET_CONNECT_FD', '__NetConnStorage', 'NET_CONN_STORAGE',
+         (('addr', 'string', 'STRING'), ('port', 'i64', 'I64'), ('deadlineMs', 'i64', 'I64')),
+         'fresh', 'net_connect_fd_yieldable', 'xrt_net_connect_fd', 'yieldable', ('coro', 'netpoll')),
+        ('__connLastCode', 'NET_CONN_LAST_CODE', 'i64', 'I64',
+         (('storage', '__NetConnStorage', 'NET_CONN_STORAGE'),),
+         '', 'net_last_code', 'xrt_net_last_code', 'normal', ()),
+    )
+    lines, rows = [], []
+    for name, identity, result, result_term, params, owner, vm, aot, binding, caps in contracts:
+        matches = [row for row in declarations if row.module == 'net' and row.name == name]
+        signature = '(' + ', '.join(p + ': ' + typ for p, typ, _ in params) + '): ' + result
+        if len(matches) != 1:
+            raise ValueError('Net connect requires its sole governed declaration: ' + name)
+        row = matches[0]
+        if (row.signature, row.argc, row.arg_spec, row.visibility, row.return_ownership,
+            row.layer, row.vm, row.vm_binding, row.aot, row.aot_direct, row.caps, row.effect,
+            row.allocation, row.suspension_kind, row.link_object, row.aot_kind, row.vm_ifdef,
+            row.ret, row.semantic_intrinsic, row.provider_declaration) != (
+                signature, str(len(params)), 'v' * len(params), 'internal', owner, 'runtime',
+                vm, binding, aot, True, caps, '', '', '', '', 'method', '', 'value', False, None):
+            raise ValueError('Net connect differs from its governed declaration: ' + name)
+        symbol = 'xr_native_' + identity.lower()
+        lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {']
+        lines += [f'    {{{c_string(p)}, {c_string(typ)}, XR_NATIVE_TERM_{term}, false, false, false}},'
+                  for p, typ, term in params]
+        lines += [
+            '};',
+            'static const XrNativeMemberDeclaration ' + symbol + ' = {',
+            f'    1, {c_string(name)}, {c_string(signature)}, {c_string(result)}, 0, 0, XR_NATIVE_RECEIVER_READ,',
+            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
+            f'    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, {symbol}_parameters, {len(params)}, XR_NATIVE_TERM_{result_term}',
+            '};',
+        ]
+        rows.append(f'    {{XR_NATIVE_CALLABLE_{identity}, NULL, &{symbol}, NULL, false, '
+                    '"net", "stdlib/defs/core.def", FINGERPRINT}')
+    return lines, rows
+
+
 def render_sys_pipes(declarations):
     contracts = (
         ('__pipeOpen', '(): (i64, i64)?', 'SYS_PIPE_OPEN', 'NULLABLE_I64_PAIR', '(i64, i64)?', (), 'sys_pipe_open'),
@@ -2169,6 +2209,9 @@ def render_unicode_callable(root, decoder, lossy, declarations):
     net_lines, net_rows = render_net_resolver(declarations)
     buffer_lines += net_lines
     buffer_rows += net_rows
+    connect_lines, connect_rows = render_net_connect(declarations)
+    buffer_lines += connect_lines
+    buffer_rows += connect_rows
     pipe_lines, pipe_rows = render_sys_pipes(declarations)
     buffer_lines += pipe_lines
     buffer_rows += pipe_rows

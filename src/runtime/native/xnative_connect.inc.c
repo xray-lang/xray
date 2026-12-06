@@ -40,6 +40,7 @@ typedef struct ConnectPoll {
 typedef struct XrtConnectSocket {
     XrtManagedHeader header;
     xr_socket_t descriptor;
+    XrOsConnectStatus status;
     bool owned;
 } XrtConnectSocket;
 
@@ -72,6 +73,13 @@ XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *header, const Xrt
     const XrtConnectSocket *socket = (const XrtConnectSocket *)header;
     if (!socket->owned) return false;
     *descriptor = socket->descriptor;
+    return true;
+}
+
+XR_FUNC bool xrt_connect_socket_status(const XrtManagedHeader *header, const XrtValuePlan *plan,
+    XrOsConnectStatus *status) {
+    if (!status || !connect_storage(plan) || !xrt_class_backing_matches(header, plan)) return false;
+    *status = ((const XrtConnectSocket *)header)->status;
     return true;
 }
 
@@ -332,27 +340,36 @@ XR_FUNC XrtManagedStatus xrt_native_connect_begin(const XrtStringBacking *litera
         !xrt_backing_string_matches((const XrtManagedHeader *)literal) ||
         xrt_managed_frame_root(frame) != xrt_native_values_existing_root(values) ||
         xrt_managed_slot_borrow(frame, slot, &dest) != XRT_MANAGED_OK || dest) return XRT_MANAGED_ARGUMENT;
-    if (port < 0 || port > UINT16_MAX || !literal->length || literal->length >= XR_OS_RESOLVE_ADDRESS_TEXT ||
-        memchr(literal->bytes, 0, literal->length)) {
-        *out = XR_OS_CONNECT_INVALID;
-        return XRT_MANAGED_OK;
+    XrtManagedPending pending = {0};
+    XrtManagedHeader *payload = NULL;
+    XrtManagedStatus status = xrt_managed_prepare(binding.ops, sizeof(XrtConnectSocket), &pending);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending, &payload);
+    xrt_managed_abort(&pending);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!xrt_class_backing_matches(payload, binding.plan)) {
+        xrt_managed_drop(payload);
+        return XRT_MANAGED_ARGUMENT;
     }
-    if (deadline_ms <= 0 || (uint64_t)deadline_ms <= xr_time_monotonic_ms()) {
-        *out = XR_OS_CONNECT_TIMEOUT;
-        return XRT_MANAGED_OK;
+    XrOsConnectStatus immediate = XR_OS_CONNECT_PENDING;
+    if (port < 0 || port > UINT16_MAX || !literal->length || literal->length >= XR_OS_RESOLVE_ADDRESS_TEXT ||
+        memchr(literal->bytes, 0, literal->length))
+        immediate = XR_OS_CONNECT_INVALID;
+    else if (deadline_ms <= 0 || (uint64_t)deadline_ms <= xr_time_monotonic_ms())
+        immediate = XR_OS_CONNECT_TIMEOUT;
+    if (immediate != XR_OS_CONNECT_PENDING) {
+        ((XrtConnectSocket *)payload)->status = immediate;
+        status = xrt_managed_slot_adopt(frame, slot, &payload);
+        if (status == XRT_MANAGED_OK) *out = immediate;
+        xrt_managed_drop(payload);
+        return status;
     }
     xrt_sched_lock(s);
-    XrtManagedStatus status = XRT_MANAGED_CLOSED;
+    status = XRT_MANAGED_CLOSED;
     XrtConnectService *service = NULL;
     if (!s->disposing && !atomic_load_explicit(&s->core->closing, memory_order_relaxed)) {
         status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(values, &s->billing);
         if (status == XRT_MANAGED_OK) status = connect_service_get(s, &service);
     }
-    XrtManagedHeader *payload = NULL;
-    if (status == XRT_MANAGED_OK)
-        status = xrt_managed_slot_prepare(frame, slot, binding.ops, sizeof(XrtConnectSocket), &payload);
-    if (status == XRT_MANAGED_OK && !xrt_class_backing_matches(payload, binding.plan))
-        status = XRT_MANAGED_ARGUMENT;
     if (status == XRT_MANAGED_OK) {
         status = connect_submit(service, literal, (uint16_t)port, (uint64_t)deadline_ms, wait, payload);
         if (status == XRT_MANAGED_OK) {
@@ -362,8 +379,7 @@ XR_FUNC XrtManagedStatus xrt_native_connect_begin(const XrtStringBacking *litera
         }
     }
     xrt_sched_unlock(s);
-    if (status != XRT_MANAGED_OK && payload)
-        XR_CHECK(xrt_managed_slot_abort(frame, slot) == XRT_MANAGED_OK, "failed connect owns its prepared receiver");
+    if (status != XRT_MANAGED_OK) xrt_managed_drop(payload);
     return status;
 }
 
@@ -381,30 +397,31 @@ XR_FUNC XrtManagedStatus xrt_native_connect_finish(XrtConnectWait *wait, XrOsCon
     }
     XrtManagedStatus managed = request->managed;
     XrOsConnectStatus status = request->status;
-    if (managed == XRT_MANAGED_OK && status == XR_OS_CONNECT_OK) {
+    if (managed == XRT_MANAGED_OK) {
         XrtConnectSocket *payload = (XrtConnectSocket *)wait->payload;
-        payload->descriptor = request->descriptor;
-        payload->owned = true;
-        request->descriptor = XR_INVALID_SOCKET;
+        payload->status = status;
+        if (status == XR_OS_CONNECT_OK) {
+            payload->descriptor = request->descriptor;
+            payload->owned = true;
+            request->descriptor = XR_INVALID_SOCKET;
+        }
     }
     xrt_sched_unlock(request->scheduler);
+    if (managed == XRT_MANAGED_OK) managed = xrt_managed_slot_adopt(wait->frame, wait->slot, &wait->payload);
     if (managed == XRT_MANAGED_OK) *out = status;
-    if (managed == XRT_MANAGED_OK && status == XR_OS_CONNECT_OK)
-        managed = xrt_managed_slot_commit(wait->frame, wait->slot);
-    if (managed != XRT_MANAGED_OK || status != XR_OS_CONNECT_OK)
-        XR_CHECK(xrt_managed_slot_abort(wait->frame, wait->slot) == XRT_MANAGED_OK, "connect owns its unpublished receiver");
+    xrt_managed_drop(wait->payload);
     *wait = (XrtConnectWait){0};
     connect_request_drop(request);
     return managed;
 }
 
-XR_FUNC void xrt_native_connect_drop(XrtConnectWait *wait) {
+XRAY_API void xrt_native_connect_drop(XrtConnectWait *wait) {
     if (!wait || !wait->request) return;
     XrtConnectRequest *request = wait->request;
     xrt_sched_lock(request->scheduler);
     if (request->state == CONNECT_PENDING) (void)connect_revoke(request);
     xrt_sched_unlock(request->scheduler);
-    XR_CHECK(xrt_managed_slot_abort(wait->frame, wait->slot) == XRT_MANAGED_OK, "dropped connect owns its unpublished receiver");
+    xrt_managed_drop(wait->payload);
     *wait = (XrtConnectWait){0};
     connect_request_drop(request);
 }

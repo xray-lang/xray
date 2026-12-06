@@ -1062,6 +1062,10 @@ XR_FUNCDEF bool xrt_class_task_key_backing(const XrtManagedHeader *owner) {
 XR_FUNCDEF bool xrt_class_backing_matches(const XrtManagedHeader *owner, const XrtValuePlan *expected) {
     return expected && class_backing_plan(owner) == expected;
 }
+XR_FUNCDEF bool xrt_class_backing_storage(const XrtManagedHeader *owner, uint32_t native_id) {
+    const XrtValuePlan *plan = class_backing_plan(owner);
+    return plan && native_id && plan->view.class_storage == native_id;
+}
 XR_FUNCDEF bool xrt_class_backing_assignable(const XrtManagedHeader *owner, const XrtValuePlan *expected) {
     return class_backing_view(owner, expected) != NULL;
 }

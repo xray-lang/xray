@@ -2870,18 +2870,18 @@ static bool lower_crypto_timing_equal(const Lower *c, uint32_t function) {
         xir_native_callable_verify(source, function) == XR_XIR_OK;
 }
 
-static bool lower_net_resolve(const Lower *c, uint32_t function) {
-    const XrXirModule *source = c->source;
-    return source->declarations->functions[function].native_callable == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL &&
-        xir_native_callable_verify(source, function) == XR_XIR_OK;
-}
-
 static XrLirOp lower_unicode_operation(const Lower *c, uint32_t function) {
     const XrXirModule *source = c->source;
     uint32_t id = source->declarations->functions[function].native_callable;
     if (!xir_unicode_native_id(id) || xir_native_callable_verify(source, function) != XR_XIR_OK)
         return XR_LIR_OP_INVALID;
     return id == XR_NATIVE_CALLABLE_UNICODE_PROPERTY_ID ? XR_LIR_UNICODE_PROPERTY_ID : XR_LIR_UNICODE_HAS_PROPERTY;
+}
+
+static uint32_t lower_net_native(const Lower *c, uint32_t function) {
+    const XrXirModule *source = c->source;
+    uint32_t id = source->declarations->functions[function].native_callable;
+    return xir_net_native_id(id) && xir_native_callable_verify(source, function) == XR_XIR_OK ? id : 0;
 }
 
 static bool lower_timeout_error_types(Lower *, const XrXirFunction *);
@@ -2971,8 +2971,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         }
         uint32_t fields[2];
         return lower_package_c_i64(c, function) || lower_crypto_random_bytes(c, function) ||
-            lower_net_resolve(c, function) ||
-            lower_unicode_operation(c, function) != XR_LIR_OP_INVALID ||
+            lower_net_native(c, function) || lower_unicode_operation(c, function) != XR_LIR_OP_INVALID ||
             lower_math_native_id(c, function) ||
             lower_os_query(c, function) ||
             lower_host_abi(c, function, fields) != XR_NATIVE_HOST_NONE ||
@@ -6256,21 +6255,6 @@ static bool lower_crypto_timing_equal_body(Lower *c, XrLirFunction function) {
         lower_build(c, xr_lir_set_terminator(c->module,block,&ret));
 }
 
-static bool lower_net_resolve_body(Lower *c, uint32_t index) {
-    XrLirFunction function = c->functions[index];
-    XrLirBlock block = {0};
-    XrLirValue host = {0}, result = {0};
-    XrLirInstruction resolve = {.op=XR_LIR_NET_RESOLVE, .type=XR_LIR_ARRAY,
-        .operands=&host, .operand_count=1, .bits=XR_NATIVE_CALLABLE_NET_RESOLVE_ALL};
-    XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operands=&result, .operand_count=1};
-    return lower_build(c, xr_lir_define_function(c->module, function)) &&
-        lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) &&
-        lower_build(c, xr_lir_set_entry(c->module, function, block)) &&
-        lower_build(c, xr_lir_function_parameter(c->module, function, 0, &host)) &&
-        lower_build(c, xr_lir_emit_value(c->module, block, &resolve, &result)) &&
-        lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
-}
-
 static bool lower_unicode_body(Lower *c, uint32_t index, XrLirOp operation) {
     XrLirFunction function = c->functions[index];
     XrLirBlock block = {0};
@@ -6288,8 +6272,28 @@ static bool lower_unicode_body(Lower *c, uint32_t index, XrLirOp operation) {
         lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
 
+static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
+    XrLirFunction function = c->functions[index];
+    XrLirBlock block = {0};
+    XrLirValue operands[3] = {{0}}, result = {0};
+    const XrXirFunction *body = &c->source->functions[index];
+    XrLirOp op = id == XR_NATIVE_CALLABLE_NET_CONNECT_FD ? XR_LIR_NET_CONNECT :
+        id == XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE ? XR_LIR_NET_CONN_CODE : XR_LIR_NET_RESOLVE;
+    XrLirInstruction call = {.op=op,.type=lower_type(c,body->result),
+        .operands=operands,.operand_count=body->parameter_count,.bits=id};
+    XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operands=&result,.operand_count=1};
+    if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
+        !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
+        !lower_build(c, xr_lir_set_entry(c->module, function, block))) return false;
+    for (uint32_t i = 0; i < body->parameter_count; ++i)
+        if (!lower_build(c, xr_lir_function_parameter(c->module, function, i, &operands[i]))) return false;
+    return lower_build(c, xr_lir_emit_value(c->module, block, &call, &result)) &&
+        lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
+}
+
 static bool lower_host_function(Lower *c, uint32_t index) {
-    if (lower_net_resolve(c, index)) return lower_net_resolve_body(c, index);
+    uint32_t net = lower_net_native(c, index);
+    if (net) return lower_net_body(c, index, net);
     if (lower_crypto_timing_equal(c,index)) return lower_crypto_timing_equal_body(c,c->functions[index]);
     if (lower_crypto_random_bytes(c, index)) return lower_crypto_random_bytes_body(c, c->functions[index]);
     if (xir_strict_utf8_callable(c->source, index)) return lower_strict_utf8_body(c, index);

@@ -8,6 +8,7 @@
 #include "xxir_class_cycles.h"
 #include "xxir_file_stat_native.h"
 #include "xxir_internal.h"
+#include "xxir_native_callable.h"
 #include "xxir_nominal.h"
 #include "xxir_receive_control.h"
 #include "xxir_types.h"
@@ -76,8 +77,11 @@ static uint32_t class_cycle_edge_count(const XrXirTypes *types, uint32_t index, 
         const XrXirNominalIdentity *identity = definition ? NULL : &table->identities[declaration];
         uint32_t fields = definition ? definition->field_count : identity->field_count;
         uint32_t native = definition ? definition->native.native_id : identity->native.native_id;
-        /* File storage owns a host descriptor and has no guest reference edges. */
+        /* File and socket storage own host descriptors without guest reference edges. */
         if (native == XR_NATIVE_DECLARATION_FILE_STORAGE && !fields && !node->nominal.field_count) return 0;
+        uint32_t parent = definition ? definition->parent : identity->parent;
+        if (native == XR_NATIVE_DECLARATION_NET_CONN_STORAGE && !parent && !fields && !node->nominal.field_count &&
+            xir_native_nominal_identity(types, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + index), native)) return 0;
         if (native == XR_NATIVE_DECLARATION_FILE_STAT &&
             xir_file_stat_type(types, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + index))) return fields;
         if (!native && node->nominal.field_count == fields && (!fields || node->nominal.fields)) return fields;

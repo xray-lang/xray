@@ -3015,6 +3015,43 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status == XRT_MANAGED_OK) status = rbc_value_publish_leaf(activation, access.result);
         break;
     }
+#ifdef XR_OS_POSIX
+    case XR_RBC_VALUE_NET_CONNECT: {
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+        rbc_cancel_point(module, stack, source);
+        if (stack->connector.ready) {
+            status = xrt_native_net_connect_finish(&stack->connector);
+        } else {
+            const XrtStringBacking *host = NULL;
+            status = rbc_value_string_borrow(activation, access.source, &host);
+            if (status == XRT_MANAGED_OK) {
+                XrtNativeConnectCall call = {.image=activation->image,.type=home->type,
+                    .frame=activation->frame,.slot=home->temporary_first_owner,.address=host};
+                memcpy(&call.port, &rbc_value_register(stack,activation,access.other)->bits, sizeof(call.port));
+                memcpy(&call.deadline, &rbc_value_register(stack,activation,access.window)->bits, sizeof(call.deadline));
+                status = xrt_native_net_connect_begin(&stack->connector, &call, source);
+            }
+            if (status == XRT_MANAGED_OK && stack->connector.ready) {
+                stack->scheduler = xrt_execution_tasks();
+                stack->task_wait = stack->connector.ready;
+                stack->task_wait_source = source;
+                stack->frames[stack->depth-1].pc = pc - 1u;
+                return XR_RBC_OK;
+            }
+        }
+        if (status == XRT_MANAGED_OK) status = rbc_value_publish_leaf(activation, access.result);
+        break;
+    }
+    case XR_RBC_VALUE_NET_CONN_CODE: {
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
+        const XrtManagedHeader *owner = NULL;
+        status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), home, &owner);
+        if (status == XRT_MANAGED_OK)
+            rbc_value_register(stack,activation,access.result)->bits = (uint64_t)
+                xrt_native_net_conn_last_code(activation->image, home->type, owner, source);
+        break;
+    }
+#endif
     case XR_RBC_VALUE_HOST_ENV_GET:
         status = rbc_value_host_environment_get(activation, access, source);
         break;

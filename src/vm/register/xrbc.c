@@ -30,6 +30,8 @@
 #include "xray_native_channel.h"
 #include "xray_native_iterator.h"
 #include "xray_native_resolve.h"
+#include "xray_native_connect.h"
+#include "base/xplatform.h"
 #include "runtime/native/xnative_channel.h"
 #include "runtime/native/xnative_capture_backing.h"
 #include "runtime/native/xnative_array_slice.h"
@@ -139,6 +141,7 @@ typedef struct {
     XrtChannelI64Select selection;
     XrtSleepWait sleep;
     XrtResolveWait resolver;
+    XrtConnectWait connector;
     RbcTaskGroup *group;
     bool group_wait;
     bool resuming_wait;
@@ -897,6 +900,9 @@ static void rbc_drop_waits(XrRbcStack *stack) {
     xrt_native_sleep_drop(&stack->sleep);
     xrt_native_resolve_drop(&stack->resolver);
     xrt_sched_local_owners_drop(stack->scheduler, stack->task_owners);
+#ifdef XR_OS_POSIX
+    xrt_native_connect_drop(&stack->connector);
+#endif
     if (stack->timeout_wait) {
         (void)xrt_sched_unwind_release(stack->scheduler,stack->timeout_wait);
         stack->timeout_wait = 0;

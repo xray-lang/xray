@@ -924,7 +924,7 @@ XR_FUNC void xrt_sched_close_wait(XrtScheduler *s,XrtTaskHandle id) {
     xrt_sched_unlock(s);
 }
 static XrtManagedStatus promise_copy_result(XrtTask *t, XrtTaskResult *result) {
-    if ((unsigned)result->kind > XRT_TASK_ARRAY_STRING ||
+    if ((unsigned)result->kind > XRT_TASK_NET_SOCKET ||
         (xrt_task_managed_kind(result->kind) && (!result->managed || result->failure))) return XRT_MANAGED_ARGUMENT;
     if (result->failure) {
         if (!xrt_execution_failure_copy(result->failure,&t->failure)) return XRT_MANAGED_REFCOUNT;
@@ -1066,7 +1066,7 @@ XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskHandle id, 
         case XRT_TASK_VALUE:
             if (success_kind != XRT_VALUE_I64) return XRT_MANAGED_ARGUMENT;
             break;
-        case XRT_TASK_ARRAY_STRING:
+        case XRT_TASK_ARRAY_STRING: case XRT_TASK_NET_SOCKET:
             return XRT_MANAGED_ARGUMENT;
         case XRT_TASK_STRING: case XRT_TASK_ARRAY_I64:
             if (success_kind != (result.kind == XRT_TASK_STRING ? XRT_VALUE_STRING : XRT_VALUE_ARRAY_I64) ||
@@ -1232,7 +1232,7 @@ static void step_end(XrtScheduler *s,XrtTask *t,const XrtTaskStep *next) {
     }
     else if (parks) {}
     else if (next->wait_for) fault=dependency_park(s,t,&ready);
-    else if (next->resume || next->frame || next->drop_frame || (unsigned)next->result.kind>XRT_TASK_ARRAY_STRING ||
+    else if (next->resume || next->frame || next->drop_frame || (unsigned)next->result.kind>XRT_TASK_NET_SOCKET ||
         (xrt_task_managed_kind(next->result.kind) && (!next->result.managed || next->result.failure)))
         fault=XRT_MANAGED_ARGUMENT;
     /* Each drop takes whatever lock its frame needs: a start context and a
@@ -1882,9 +1882,11 @@ XRAY_API void xrt_native_task_check_result(XrtTaskResult result,uint32_t source)
 }
 XRAY_API void xrt_native_task_take_managed(XrtTaskResult result, XrtTaskResultKind expected, XrtManagedFrame *frame, size_t slot, uint32_t source) {
     if (!xrt_task_managed_kind(expected) || result.kind != expected || !result.managed) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    XrtManagedStatus status = expected == XRT_TASK_ARRAY_STRING &&
-        !xrt_backing_array_matches(result.managed, XRT_BACKING_ARRAY_STRING) ? XRT_MANAGED_ARGUMENT :
-        xrt_managed_slot_replace(frame, slot, &result.managed);
+    bool backing = expected != XRT_TASK_ARRAY_STRING ||
+        xrt_backing_array_matches(result.managed, XRT_BACKING_ARRAY_STRING);
+    if (expected == XRT_TASK_NET_SOCKET)
+        backing = xrt_class_backing_storage(result.managed, XR_NATIVE_DECLARATION_NET_CONN_STORAGE);
+    XrtManagedStatus status = backing ? xrt_managed_slot_replace(frame, slot, &result.managed) : XRT_MANAGED_ARGUMENT;
     if (status != XRT_MANAGED_OK) {
         xrt_managed_drop(result.managed);
         xrt_native_managed_failure(status, source);
