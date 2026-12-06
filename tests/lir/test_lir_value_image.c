@@ -589,11 +589,11 @@ static void verify_f64_map_composite_boundaries(XrtBillingOwner *billing, const 
     const size_t zero = 0;
     const XrtValuePlanSpec class_spec = {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=_Alignof(void *),
         .owned_count=1,.owned_offsets=&zero,.element=record};
-    CHECK(xrt_value_plan_new(billing, &class_spec, &rejected) == XRT_MANAGED_ARGUMENT && !rejected);
     record_spec.kind = XRT_VALUE_TUPLE;
     slot.name = NULL;
     slot.name_length = 0;
     if (layout.kind == XRT_VALUE_NULLABLE) {
+        CHECK(xrt_value_plan_new(billing, &class_spec, &rejected) == XRT_MANAGED_ARGUMENT && !rejected);
         CHECK(xrt_value_plan_new(billing, &record_spec, &rejected) == XRT_MANAGED_ARGUMENT && !rejected);
     } else {
         XrtValuePlan *tuple = NULL;
@@ -613,6 +613,67 @@ static void verify_f64_map_composite_boundaries(XrtBillingOwner *billing, const 
         xrt_value_plan_drop(tuple);
     }
     xrt_value_plan_drop(record);
+}
+
+static void verify_f64_map_class_owner(XrtBillingOwner *billing, XrtManagedHeader *actual, XrtManagedHeader *wrong) {
+    XrLirModule *module = NULL;
+    XrLirType row, rejected = XR_LIR_TYPE_INVALID;
+    const XrLirRecordField mutable_map = {"rates", 5, XR_LIR_MAP_STRING_F64, XR_LIR_RECORD_MUTABLE, 0};
+    const XrLirRecordIdentity identity = {.module="tests.lir.value_image",
+        .module_length=sizeof("tests.lir.value_image")-1,.name="WritableRateTable",.name_length=17};
+    LIR(xr_lir_module_create(NULL, &module));
+    LIR(xr_lir_record_type(module, &identity, &mutable_map, 1, &row));
+    CHECK(xr_lir_internal_class_type(module, row, XR_LIR_TYPE_INVALID, &rejected) == XR_LIR_INVALID_ARGUMENT);
+    CHECK(rejected == XR_LIR_TYPE_INVALID);
+    xr_lir_module_destroy(module);
+
+    const size_t offset = 0;
+    XrtValueImageSlot slot = {.type=1,.name_length=5};
+    const XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_MAP_STRING_F64,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1},
+        {.kind=XRT_VALUE_RECORD,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1,.field_count=1},
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1,.element=2}
+    };
+    const XrtValueImage image = {.types=types,.type_count=3,.slots=&slot,.slot_count=1,
+        .owned_offsets=&offset,.owned_count=1,.names="rates",.name_bytes=5};
+    XrtValueImagePlans *bound = NULL;
+    slot.flags = XRT_VALUE_FIELD_MUTABLE;
+    CHECK(xrt_value_image_bind(billing, &image, (XrtManagedLease){0}, &bound) == XRT_MANAGED_ARGUMENT && !bound);
+    slot.flags = 0;
+    MANAGED(xrt_value_image_bind(billing, &image, (XrtManagedLease){0}, &bound));
+    XrtBoundClass type = {0};
+    MANAGED(xrt_value_image_class(bound, 3, &type));
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    MANAGED(xrt_managed_root_new(billing, &root));
+    MANAGED(xrt_managed_frame_enter(root, 1, &frame));
+    MANAGED(xrt_class_create(frame, 0, type.ops, &actual));
+    XrtManagedHeader *instance = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 0, &instance));
+    CHECK(instance && xr_signed_rc_read(&actual->references) == -2);
+
+    XrtBillingStats before = xrt_billing_owner_stats(billing);
+    XrtManagedHeader *wrong_source = wrong;
+    CHECK(xrt_class_create(frame, 0, type.ops, &wrong_source) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_class_scalar_field_write(instance, type.plan, 0, &actual, sizeof(actual)) == XRT_MANAGED_ARGUMENT);
+    xrt_billing_owner_fail_after(billing, 0);
+    CHECK(xrt_class_create(frame, 0, type.ops, &actual) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    XrtBillingStats after = xrt_billing_owner_stats(billing);
+    XrtManagedHeader *current = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 0, &current));
+    CHECK(current == instance && wrong_source == wrong && xr_signed_rc_read(&wrong->references) == 1);
+    CHECK(before.blocks == after.blocks && before.bytes == after.bytes);
+    const XrtValuePlan *field = NULL;
+    const void *bytes = NULL;
+    MANAGED(xrt_class_field_borrow(current, type.plan, 0, &field, &bytes));
+    XrtValuePlanSpec shape = {0};
+    MANAGED(xrt_value_plan_view(field, &shape));
+    CHECK(shape.kind == XRT_VALUE_MAP_STRING_F64 && *(XrtManagedHeader *const *)bytes == actual &&
+        xr_signed_rc_read(&actual->references) == -2);
+    MANAGED(xrt_managed_root_destroy(&root));
+    CHECK(xr_signed_rc_read(&actual->references) == -1);
+    xrt_value_image_drop(&bound);
 }
 
 static void verify_f64_map_record_owners(XrtBillingOwner *billing, const XrtValuePlan *record,
@@ -651,6 +712,7 @@ static void verify_f64_map_record_owners(XrtBillingOwner *billing, const XrtValu
     CHECK(xr_signed_rc_read(&actual->references) == -1);
     verify_f64_map_composite_boundaries(billing, maybe.nullable.element, actual, wrong);
     verify_f64_map_composite_boundaries(billing, optional, actual, wrong);
+    verify_f64_map_class_owner(billing, actual, wrong);
 }
 
 static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind expected) {

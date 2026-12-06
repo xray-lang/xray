@@ -54,3 +54,15 @@ export fn rateSet(label: string, required: Map<string, f64>, selected: Map<strin
 export fn packedRates(rates: Map<string, f64>, generation: i64) -> (Map<string, f64>, i64) {
     return (rates, generation)
 }
+
+export class RateTable {
+    const rates: Map<string, f64>
+
+    init(rates: Map<string, f64>) {
+        this.rates = rates
+    }
+}
+
+export fn rateTable(rates: Map<string, f64>) -> RateTable {
+    return RateTable(rates)
+}

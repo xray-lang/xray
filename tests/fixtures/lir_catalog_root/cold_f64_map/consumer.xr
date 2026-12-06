@@ -1,4 +1,4 @@
-import {orderedRate, emptyRate, lookup, projected, checkedRate, numericKey, collectRates, selectedRate, rateSet, packedRates, Fault} from "std/time/plain_map"
+import {orderedRate, emptyRate, lookup, projected, checkedRate, numericKey, collectRates, selectedRate, rateSet, packedRates, RateTable, rateTable, Fault} from "std/time/plain_map"
 
 fn run() {
     const infinity = f64.tryParse("1e400")!
@@ -87,5 +87,12 @@ fn run() {
     print(1.0 / saved["initial"] == -infinity)
     print(1.0 / measured["initial"] == infinity)
     print(saved.containsKey("extra"))
+    const object = rateTable(measured)
+    var copy = object.rates
+    copy.set("reading", nan)
+    print(object.rates.keys()[0])
+    print(object.rates["reading"])
+    print(copy["reading"] != copy["reading"])
+    print(len(RateTable(empty).rates))
 }
 run()
