@@ -54,7 +54,8 @@ enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TA
     LIR_C_TASK_BODY = 8u, LIR_C_TASK_FORWARD = 16u, LIR_C_STEP_WORKER = 32u, LIR_C_TASK_CALLER = 64u, LIR_C_CHANNEL_WAIT = 128u,
     LIR_C_CALLED_FROM_ROOT = 256u, LIR_C_NONROOT_USE = 512u, LIR_C_GUARDED_SEND = 1024u, LIR_C_GUARDED_SLEEP = 2048u,
     LIR_C_COMPACT_STEP = 4096u, LIR_C_COMPACT_READY_LEAF = 8192u, LIR_C_GUARDED_AWAIT = 16384u,
-    LIR_C_TIMEOUT_ROOT_STEP = 32768u, LIR_C_TASK_SPLIT = 65536u };
+    LIR_C_TIMEOUT_ROOT_STEP = 32768u, LIR_C_TASK_SPLIT = 65536u,
+    LIR_C_DIRECT_TUPLE_TARGET = 131072u, LIR_C_DIRECT_TUPLE_PENDING = 262144u };
 
 /* What a literal is used as; one literal can be both. */
 enum { C_LITERAL_BYTES = 1, C_LITERAL_ERROR_METADATA = 2 };
@@ -89,7 +90,7 @@ typedef struct LirC {
     bool error_metadata;
     uint32_t *literal_locals; /* literal ordinal - 1 -> function whose local for it is declared */
     LirCConstructedType *constructed_types;
-    bool step_callables, compact_steps, task_splits;
+    bool step_callables, compact_steps, task_splits, direct_step_tuples;
     uint32_t constructed_count, pod_count;
     XrLirFunction function;
     XrLirFunctionView view;
@@ -1320,6 +1321,8 @@ static void c_signature(LirC *c, bool definition) {
                 c_text(c, "typedef struct {");
                 for (uint32_t p = 0; p < count; ++p)
                     c_format(c, " %s p%" PRIu32 ";", c_type(c,c->view.parameter_types[p]), p);
+                if (c_direct_step_tuple_method(c, c->function.id))
+                    c_text(c, " XrlDirectStepTuple *tuple_out; XrlDirectStepTuple ***tuple_pending;");
                 c_format(c, " } XrlStepArgs%" PRIu32 ";\n", c->function.id);
             }
             snprintf(typed_arguments, sizeof(typed_arguments), ", const XrlStepArgs%" PRIu32 " *args", c->function.id);
@@ -2066,7 +2069,7 @@ static void c_atomic_instruction(LirC *c, const XrLirInstructionView *v) {
 }
 
 /* The arguments of a direct call into a step body, in its scheduler ABI. */
-static void c_step_call_arguments(LirC *c, const XrLirInstructionView *v) {
+static void c_step_call_arguments(LirC *c, const XrLirInstructionView *v, bool tuple) {
     if (!v->operand_count) return;
     c_text(c, ", ");
     const XrLirFunctionData *callee = &c->request->module->functions[v->callee - 1];
@@ -2078,6 +2081,7 @@ static void c_step_call_arguments(LirC *c, const XrLirInstructionView *v) {
             if (p) c_text(c, ", ");
             c_value(c, v->operands[p]);
         }
+        if (tuple) c_text(c, ", .tuple_out=&xrl_immediate, .tuple_pending=&xrl_pending");
         c_text(c, "}");
     } else if (xr_lir_task_mixed_parameters(c->request->module, user.operand_count, callee->parameter_types))
         c_task_mixed_arguments(c, &user, callee->parameter_types);
@@ -2088,6 +2092,20 @@ static void c_step_call_arguments(LirC *c, const XrLirInstructionView *v) {
         if (user.operand_count) c_text(c, ", ");
         c_value(c, v->operands[user.operand_count]);
     }
+}
+
+/* Link the existing caller chain before spilling any live captures. */
+static void c_spill_step_caller(LirC *c, uint32_t site) {
+    c_text(c, "        void *next = NULL;\n");
+    c_format(c, "        child = xrt_native_task_spill_caller(child, sizeof(*frame), %s%" PRIu32
+        ", xrl_task_drop%" PRIu32 ", &next, %" PRIu32 ");\n",
+        c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, site);
+    const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
+    for (uint32_t id = 1; id <= body->value_count; ++id)
+        if (c_task_spilled(c, id, c->task_pc) && xr_lir_task_handle(body->values[id - 1].type) &&
+            !xr_lir_internal_task_borrowed(&body->values[id - 1]))
+            c_format(c, "        if (frame) frame->v%" PRIu32 " = 0;\n", id);
+    c_text(c, "        frame = next;\n");
 }
 
 /* A typed direct call into a step body. A pending child spills this caller as
@@ -2101,17 +2119,9 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
     if (c->task_live) {
         ++c->task_pc;
         c_text(c, "    { XrtTaskStep child = "); c_fresh_step_call(c, v->callee);
-        c_step_call_arguments(c, v);
-        c_text(c, ");\n      if (child.wait_for) {\n        void *next = NULL;\n");
-        c_format(c, "        child = xrt_native_task_spill_caller(child, sizeof(*frame), %s%" PRIu32
-            ", xrl_task_drop%" PRIu32 ", &next, %" PRIu32 ");\n",
-            c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, site);
-        const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
-        for (uint32_t id = 1; id <= body->value_count; ++id)
-            if (c_task_spilled(c, id, c->task_pc) && xr_lir_task_handle(body->values[id - 1].type) &&
-                !xr_lir_internal_task_borrowed(&body->values[id - 1]))
-                c_format(c, "        if (frame) frame->v%" PRIu32 " = 0;\n", id);
-        c_text(c, "        frame = next;\n");
+        c_step_call_arguments(c, v, false);
+        c_text(c, ");\n      if (child.wait_for) {\n");
+        c_spill_step_caller(c, site);
         c_task_save(c, site);
         c_text(c, "        return child;\n      }\n      dependency = child.result;\n    }\n");
         c_format(c, "    if (dependency.kind != XRT_TASK_ERROR && (dependency.kind != XRT_TASK_VALUE || dependency.failure))\n"
@@ -2121,7 +2131,7 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
         c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
     } else {
         c_text(c, "    { XrtTaskResult xrl_invoked = xrt_native_task_drive_step("); c_fresh_step_call(c, v->callee);
-        c_step_call_arguments(c, v);
+        c_step_call_arguments(c, v, false);
         c_format(c, "), %" PRIu32 ");\n", site);
     }
     c_task_error_edge(c, &v->edges[1], result, site);
@@ -2133,6 +2143,43 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
     }
     c_edge(c, &v->edges[0], 1, site, produced);
     if (!c->task_live) c_text(c, "    }\n");
+}
+
+static void c_direct_step_tuple_receive(LirC *c, uint32_t value, const char *slot, uint32_t source) {
+    c_format(c, "        if (!%s.ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, %" PRIu32 ");\n", slot, source);
+    if (!value) return;
+    c_text(c, "        "); c_value(c, value);
+    c_format(c, ".f0.payload = %s.value;\n        ", slot);
+    c_value(c, value); c_format(c, ".f0.tag = %s.present;\n        ", slot);
+    c_value(c, value); c_format(c, ".f1 = %s.ok;\n", slot);
+}
+
+static void c_direct_step_tuple_call_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
+    c_text(c, "    { XrlDirectStepTuple xrl_immediate = {0}; XrlDirectStepTuple **xrl_pending = NULL;\n"
+        "      XrtTaskStep child = ");
+    c_fresh_step_call(c, v->callee);
+    c_step_call_arguments(c, v, true);
+    c_text(c, ");\n      if (child.wait_for) {\n"
+        "        if (!xrl_pending) { if (child.drop_frame) child.drop_frame(child.frame); "
+        "xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, ");
+    c_format(c, "%" PRIu32 "); }\n", site);
+    if (!c->task_live) {
+        c_text(c, "        *xrl_pending = &xrl_immediate;\n      }\n");
+        c_format(c, "      (void)xrt_native_task_drive_step(child, %" PRIu32 ");\n", site);
+        c_direct_step_tuple_receive(c, v->result, "xrl_immediate", site);
+        c_text(c, "    }\n");
+        return;
+    }
+    ++c->task_pc;
+    c_spill_step_caller(c, site);
+    c_task_save(c, site);
+    c_text(c, "        *xrl_pending = &frame->tuple_returned;\n        return child;\n      }\n");
+    c_format(c, "      xrt_native_task_check_result(child.result, %" PRIu32 ");\n", site);
+    c_direct_step_tuple_receive(c, v->result, "xrl_immediate", site);
+    c_format(c, "    }\n    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
+    c_task_restore(c, site);
+    c_direct_step_tuple_receive(c, v->result, "frame->tuple_returned", site);
+    c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
 }
 
 static void c_instruction(LirC *c, const XrLirInstructionView *v) {
@@ -2152,6 +2199,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (c_task_call_site(c, v)) {
         bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;
         uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
+        if (c_direct_step_tuple_call(c, v)) { c_direct_step_tuple_call_instruction(c, v, site); return; }
         bool cleanup = v->op == XR_LIR_CALL && c->request->module->functions[v->callee - 1].cleanup_owner != 0;
         const XrLirBlockData *call_block = &c->request->module->functions[c->function.id - 1].blocks[c->block - 1];
         bool parks_sleep_failure = cleanup &&
@@ -2212,7 +2260,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             if (cleanup) c_text(c, "xrt_native_task_end_cleanup_call(");
             c_fresh_step_call(c, v->callee);
-            c_step_call_arguments(c, v);
+            c_step_call_arguments(c, v, false);
             if (cleanup) c_text(c, "), xrl_parent_mask");
             if (!c->task_live) {
                 if (forward) c_text(c, ");\n");
@@ -2224,16 +2272,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             c_text(c, ");\n");
         }
-        c_text(c, "      if (child.wait_for) {\n        void *next = NULL;\n");
-        c_format(c, "        child = xrt_native_task_spill_caller(child, sizeof(*frame), %s%" PRIu32
-            ", xrl_task_drop%" PRIu32 ", &next, %" PRIu32 ");\n",
-            c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, site);
-        const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
-        for (uint32_t id = 1; id <= body->value_count; ++id)
-            if (c_task_spilled(c, id, c->task_pc) && xr_lir_task_handle(body->values[id - 1].type) &&
-                !xr_lir_internal_task_borrowed(&body->values[id - 1]))
-                c_format(c, "        if (frame) frame->v%" PRIu32 " = 0;\n", id);
-        c_text(c, "        frame = next;\n");
+        c_text(c, "      if (child.wait_for) {\n");
+        c_spill_step_caller(c, site);
         if (parks_sleep_failure) c_text(c, "        frame->sleep_failure = xrl_sleep_failure;\n");
         c_task_save(c, site);
         c_text(c, compact ? "        out->step = child;\n        out->slow = true;\n        return 0;\n" :
@@ -2288,6 +2328,17 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_RET && c_task_step(c, c->function.id)) {
         if (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) return;
+        if (c_direct_step_tuple_method(c, c->function.id)) {
+            c_text(c, "    { XrlDirectStepTuple xrl_returned = { .value=");
+            c_value(c, v->operands[0]); c_text(c, ".f0.payload, .present=");
+            c_value(c, v->operands[0]); c_text(c, ".f0.tag, .ok=");
+            c_value(c, v->operands[0]); c_text(c, ".f1, .ready=true};\n");
+            c_values_leave(c, 0);
+            c_text(c, "      if (!xrl_tuple_out) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);\n"
+                "      *xrl_tuple_out = xrl_returned;\n"
+                "      return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE}}; }\n");
+            return;
+        }
         const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
         const char *owner_kind = c_step_owner_kind(c, c->view.result, body->array_result);
         if (owner_kind) {
@@ -2693,6 +2744,8 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c_text(c, "#include \"runtime/native/xnative_json_host.h\"\n");
     if (c->channels) c_text(c, "#include \"xray_native_channel.h\"\n");
     if (c->tasks) c_text(c, "#include \"xray_native_task.h\"\n");
+    if (c->direct_step_tuples)
+        c_text(c, "typedef struct { int64_t value; bool present, ok, ready; } XrlDirectStepTuple;\n");
     if (c->resolver) c_text(c, "#include \"xray_native_resolve.h\"\n");
     if (c->connector) c_text(c, "#include \"xray_native_connect.h\"\n");
     if (c->iterators) {
