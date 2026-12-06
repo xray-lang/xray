@@ -21,7 +21,7 @@ def require(condition, evidence):
 def check_native_pair(args, work, generated, binary, vm, expected, *, document_reader=False):
     require(vm == (0, expected, b"") and generated.is_file() and not binary.exists(), (vm, work))
     command = dynamic_compile_command if document_reader else compile_command
-    build = invoke(work, "native-build", command(args, generated, binary), timeout=args.native_build_timeout)
+    build = invoke(work, "native-build", command(args, generated, binary), timeout=args.host_c_compile_timeout or 30)
     require(build[0] == 0 and binary.is_file(), (build, work))
     native = invoke(work, "native", [binary])
     require(native == vm, (vm, native, work))
@@ -290,14 +290,15 @@ def dynamic_compile_command(args, generated, binary):
 
 
 def build_public_json_document(args, work, fixture, binary, *, env=None):
-    if args.asan:
+    if args.asan or args.host_c_compile_timeout is not None:
+        # Keep the Xray command at 30 seconds even when the host C toolchain needs longer.
         source = work / "public-json.c"
         emit = invoke(work, "emit", [args.binary, "build", "--c-only", fixture, "-o", source], env=env)
         require(emit[0] == 0 and source.is_file(), (emit, work))
         command = dynamic_compile_command(args, source, binary)
     else:
         command = [args.binary, "build", "--native", fixture, "-o", binary]
-    build = invoke(work, "build", command, env=env, timeout=args.native_build_timeout)
+    build = invoke(work, "build", command, env=env, timeout=args.host_c_compile_timeout or 30)
     require(build[0] == 0 and binary.is_file(), (build, work))
 
 
@@ -2140,7 +2141,7 @@ def main():
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--asan", action="store_true")
     parser.add_argument("--group", choices=("all", *groups), default="all")
-    parser.add_argument("--native-build-timeout", type=int, default=30)
+    parser.add_argument("--host-c-compile-timeout", type=int)
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=f"catalog-root-{args.group}-", dir=args.work)).resolve()

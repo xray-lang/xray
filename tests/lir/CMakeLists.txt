@@ -321,7 +321,7 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$" AND
             catalog_group MATCHES "^json_(read_require|read_required_classes|materialized_record_(array|map)|public_(records|classes|class_defaults))$")
         # Hosted ARM GCC needs additional time for these optimized JSON translation units.
-        set(catalog_native_build_options --native-build-timeout 60)
+        set(catalog_native_build_options --host-c-compile-timeout 60)
     endif()
     add_test(NAME test_lir_catalog_${catalog_group} COMMAND ${XRAY_PYTHON} -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_catalog_root.py"
