@@ -543,8 +543,8 @@ def run_cold_maps(args, work, fixtures):
         require(not provider.exists(), provider)
 
 
-def run_cold_record_map_calls(args, work, fixtures):
-    fixtures /= "cold_record_map_calls"
+def run_cold_record_map_calls(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/cold_record_map_calls"
     case = work / "cold-record-map-calls"
     root = case / "stdlib"
     provider = root / "time/plain_map.xr"
@@ -856,7 +856,6 @@ def run_root_controls(args, work):
     run_ctfe_reachable_frames(args, work, fixtures)
     run_generic_ctfe_reachable_frames(args, work, fixtures)
     run_cold_maps(args, work, fixtures)
-    run_cold_record_map_calls(args, work, fixtures)
 
 
 def run_json_read_controls(args, work):
@@ -1714,6 +1713,7 @@ def run_json_warm_write_controls(args, work):
 def main():
     groups = {
         "root": run_root_controls,
+        "record_map_calls": run_cold_record_map_calls,
         "json_read": run_json_read_controls,
         "json_read_require": run_json_read_require,
         "json_read_required_classes": run_json_read_required_classes,

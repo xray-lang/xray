@@ -287,7 +287,7 @@ add_test(NAME test_lir_test_suite_catalog COMMAND ${XRAY_PYTHON} -X utf8
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/test-suite" ${lir_c_native_options})
 set_tests_properties(test_lir_test_suite_catalog PROPERTIES LABELS "unit;lir;vm;native;test-role" TIMEOUT 120)
-foreach(catalog_group IN ITEMS root json_read json_read_require json_read_required_classes
+foreach(catalog_group IN ITEMS root record_map_calls json_read json_read_require json_read_required_classes
         json_parse json_parse_with_rest json_throwing_callbacks
         json_nested_array_parse json_lexical_nested_array_field json_indexed_nested_array_field
         json_generic_decode json_generic_collections json_generic_nullable_materialized
