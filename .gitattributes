@@ -28,6 +28,10 @@ tests/benchmarks/target-machine/source_run/helper.edited.txt text eol=lf
 bench/array-access/* text eol=lf
 bench/managed-value-layout/* text eol=lf
 
+# CMake rewrites this tracked version header with the same bytes on every host.
+include/xray_version.h text eol=lf
+include/xray_version.h.in text eol=lf
+
 # Native declaration identities hash canonical UTF-8 text. Keep their governed
 # source inputs and generated projections LF-only across checkout settings.
 stdlib/defs/*.def text eol=lf
@@ -66,6 +70,7 @@ tests/unit/ir/test_xi_lowering_gen.c text eol=lf
 tests/unit/xir/test_declarations_owner/old_program27.c text eol=lf
 
 # Public output oracles bind LF bytes independently of the checkout host.
+tests/smoke/all_stdlib_imports.xr text eol=lf
 tests/fixtures/public_source_program/root.out text eol=lf
 tests/fixtures/lir_cli/module_state_channel_pair.out text eol=lf
 tests/fixtures/lir_cli/module_state_mixed.out text eol=lf
