@@ -1179,6 +1179,16 @@ def run_json_generic_readonly_f64_map_class_rest(args, work):
                           b"[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange")
 
 
+def run_json_generic_readonly_bool_map_class_rest(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    consumer = fixtures / "public_readonly_bool_map_class_generic_rest.xr"
+    run_json_class_forwarder_case(args, work / "readonly-bool-map-class",
+                                 fixtures / "readonly_bool_map_class_generic_rest_reader.xr",
+                                 consumer, consumer.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+    run_json_public_panic(args, work / "late-map-member", "readonly_bool_map_class_generic_rest_type_reject",
+                          b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
+
+
 def run_cold_json_derived_class(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class"
     case = work / "cold-json-derived-class"
@@ -2021,6 +2031,7 @@ def main():
         "json_named_struct_array": run_json_named_struct_array,
         "json_generic_rest": run_json_generic_rest,
         "json_generic_readonly_f64_map_class_rest": run_json_generic_readonly_f64_map_class_rest,
+        "json_generic_readonly_bool_map_class_rest": run_json_generic_readonly_bool_map_class_rest,
         "json_generic_nullable_lexical": run_json_generic_nullable_lexical,
         "json_generic_record_array": run_json_generic_record_array,
         "json_lexical_nested_record_array": run_json_lexical_nested_record_array,
