@@ -197,6 +197,7 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
         return true;
     }
     case XR_LIR_NULLABLE_SOME: case XR_LIR_NULLABLE_NONE: {
+        if (op->op == XR_LIR_NULLABLE_NONE && xr_lir_internal_optional_i64_field(m, op->type)) return true;
         XrLirTypeView optional, member;
         const XrLirRecordField *fields;
         const XrLirSumVariant *variants;

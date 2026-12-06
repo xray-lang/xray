@@ -2296,6 +2296,9 @@ static bool lower_cleanup_class_shift_result(const Lower *c, const XrXirFunction
         if (!lower_cleanup_optional_i64(c, xr_xir_cell_element(types, cell))) return false;
         break;
     }
+    case XR_XIR_NULLABLE_NONE:
+        if (!lower_cleanup_optional_i64(c, type)) return false;
+        break;
     case XR_XIR_NULLABLE_IS_SOME:
         if (!lower_cleanup_optional_i64(c, xr_xir_operand_type(f, op->args[0]))) return false;
         break;
