@@ -242,7 +242,7 @@ static bool source_json_pending_fields(SourceContext *ctx, AstNode *node, Source
     }
     for (uint32_t f = 0; f < record->count; ++f) {
         if (!source_request_poll(ctx, node)) return false;
-        if (record->children && record->children[f]) {
+        if (record->children[f]) {
             if (!source_json_pending_fields(ctx, node, record->children[f], joins)) return false;
             continue;
         }
@@ -255,7 +255,7 @@ static bool source_json_pending_fields(SourceContext *ctx, AstNode *node, Source
 
 static bool source_json_stage_optional(SourceContext *ctx, AstNode *node, SourceGuard guard,
     XrXirType type, SourceValue is_null, SourceJsonPendingRecord *record) {
-    if (!record || (!record->class_plan && !record->map && !xr_xir_type_is_struct(&ctx->types, record->type)) || record->nullable ||
+    if (!record || (!record->class_plan && !xr_xir_type_is_struct(&ctx->types, record->type)) || record->nullable ||
         xr_xir_nullable_element(&ctx->types, type) != record->type)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "nullable JSON nominal value lost its staged fields");
     SourceJsonPendingJoin *joins = NULL;

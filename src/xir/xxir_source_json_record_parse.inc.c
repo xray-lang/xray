@@ -59,7 +59,7 @@ typedef struct SourceJsonRecordDecoder {
     uint32_t int_map_reader, string_map_reader;
     SourceValue unknown, bytes, index;
     const SourceJsonClassSchema *classes;
-    bool indexed, defer_structs, nested_arrays, nested_maps;
+    bool indexed, defer_structs, nested_arrays;
 } SourceJsonRecordDecoder;
 
 typedef struct SourceJsonRecordInput {
@@ -70,12 +70,12 @@ typedef struct SourceJsonRecordInput {
     SourceValue *rest;
     SourceJsonPendingRecord **deferred;
     XrHirBodySignature collection_scanner;
+    bool record_map_fields;
 } SourceJsonRecordInput;
 
 static bool source_json_stage_child(const SourceContext *ctx, const SourceJsonRecordDecoder *decoder, XrXirType type) {
     return source_json_find_class(decoder->classes, type) ||
-        (decoder->defer_structs && xr_xir_type_is_struct(&ctx->types, type)) ||
-        (decoder->nested_maps && xir_json_record_map_element(&ctx->types, type));
+        (decoder->defer_structs && xr_xir_type_is_struct(&ctx->types, type));
 }
 
 static bool source_json_record_field_reader(SourceContext *ctx, AstNode *node,
@@ -234,8 +234,8 @@ static bool source_json_parse_defaulted_field(SourceContext *ctx, AstNode *node,
             .args={token.id,marker.id}}, &missing)) return false;
 
     SourceFunction *body = &ctx->bodies[ctx->function];
-    if (deferred && field->type == field->payload && (field->map_element ||
-        (decoder->defer_structs && xr_xir_type_is_struct(&ctx->types, field->payload)))) {
+    if (deferred && decoder->defer_structs && field->type == field->payload &&
+        xr_xir_type_is_struct(&ctx->types, field->payload)) {
         XrXirType guarded;
         SourceGuard guard;
         if (!source_nullable_type(ctx, field->type, &guarded) || !source_guard_open(ctx, missing, true, &guard) ||
@@ -337,7 +337,8 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
         if (!source_request_poll(ctx, node) || !source_hir_nominal_field(ctx, node, shape, i, &field)) return false;
         XrXirType payload = field.type;
         if (xr_xir_type_is_nullable(&ctx->types, field.type)) payload = xr_xir_nullable_element(&ctx->types, field.type);
-        XrXirType map = decoder->nested_maps ? xir_json_record_map_element(&ctx->types, payload) : XR_XIR_UNIT;
+        XrXirType map = input->record_map_fields && !defaults.fields[i] ?
+            xir_json_record_map_element(&ctx->types, field.type) : XR_XIR_UNIT;
         members[i] = (SourceJsonFieldDecoder){.type=field.type,.payload=payload,.map_element=map,
             .reader=UINT32_MAX,.index=i,.has_default=defaults.fields[i] != 0};
         if (decoder->nested_arrays && !class_plan && xr_xir_nested_i64_array_element(&ctx->types, payload)) {
@@ -412,11 +413,14 @@ static bool source_json_has_record_map_field(SourceContext *ctx, AstNode *node, 
     XrHirNominalShape shape = {0};
     XrHirNominalInfo info = {0};
     if (!source_hir_nominal_shape(ctx, node, type, &shape, &info)) return false;
+    XrHirNominalDefaults defaults = source_hir_nominal_defaults(ctx, info.declaration);
+    if (ctx->diagnostic.status != XR_XIR_OK) return false;
+    if (defaults.count != info.count || (info.count && !defaults.fields))
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record lost its field defaults");
     for (uint32_t i = 0; i < info.count; ++i) {
         XrHirNominalField field;
         if (!source_request_poll(ctx, node) || !source_hir_nominal_field(ctx, node, shape, i, &field)) return false;
-        XrXirType payload = xr_xir_nullable_element(&ctx->types, field.type);
-        if (xir_json_record_map_element(&ctx->types, payload ? payload : field.type)) {
+        if (!defaults.fields[i] && xir_json_record_map_element(&ctx->types, field.type)) {
             *found = true;
             return true;
         }
@@ -435,11 +439,11 @@ static bool source_json_read_record(SourceContext *ctx, AstNode *node, const Sou
     if (!reader || !source_json_has_record_map_field(ctx, node, call->result, &nested_maps)) return false;
     stage_structs |= nested_maps;
     SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.scanner=reader->index,
-        .unknown=call->values[1],.classes=classes,.defer_structs=stage_structs,.nested_maps=nested_maps,
+        .unknown=call->values[1],.classes=classes,.defer_structs=stage_structs,
         .nested_arrays=xr_xir_type_is_struct(&ctx->types, call->result)};
     SourceJsonPendingRecord *pending = NULL;
     const SourceJsonRecordInput input = {.type=call->result,.token=call->values[0],.depth=128,
-        .bound=call->signature,.deferred=(classes || stage_structs) ? &pending : NULL};
+        .bound=call->signature,.deferred=(classes || stage_structs) ? &pending : NULL,.record_map_fields=nested_maps};
     return source_json_parse_record_value(ctx, node, &decoder, &input, value) &&
         (!pending || source_json_finish_record(ctx, node, pending, value));
 }

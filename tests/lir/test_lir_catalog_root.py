@@ -883,6 +883,14 @@ def run_json_generic_lexical_nullable_record_map(args, work):
                                  consumer.with_suffix(".out").read_bytes())
 
 
+def run_json_nested_lexical_record_map(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
+    consumer = fixtures / "record-map-nested-lexical-consumer.xr"
+    run_json_class_forwarder_case(args, work / "nested-lexical-record-map",
+                                 fixtures / "record-map-nested-lexical-provider.xr", consumer,
+                                 consumer.with_suffix(".out").read_bytes())
+
+
 def run_json_read_controls(args, work):
     run_cold_json_dynamic_document(args, work)
 
@@ -1789,6 +1797,7 @@ def main():
         "json_lexical_record_map": run_json_lexical_record_map,
         "json_generic_lexical_record_map": run_json_generic_lexical_record_map,
         "json_generic_lexical_nullable_record_map": run_json_generic_lexical_nullable_record_map,
+        "json_nested_lexical_record_map": run_json_nested_lexical_record_map,
         "json_parse": run_json_parse_controls,
         "json_parse_with_rest": run_cold_json_parse_with_rest,
         "json_nested_array_parse": run_json_nested_array_parse,
