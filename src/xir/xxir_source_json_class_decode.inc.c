@@ -145,6 +145,23 @@ static bool source_json_concrete_schema(SourceContext *ctx, AstNode *node, XrXir
     return true;
 }
 
+/* Resolve the class by its exact declaration ordinal. The caller alone
+ * supplies visibility and the forwarder supplies no constructor authority. */
+static uint32_t source_json_lexical_class_owner(const SourceContext *ctx, const XrXirModule *module,
+    XrXirType schema, uint32_t caller) {
+    const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, schema);
+    if (!type || type->kind != XR_XIR_TYPE_NOMINAL || type->nominal.declaration >= ctx->nominals.count)
+        return UINT32_MAX;
+    uint32_t declaration = type->nominal.declaration;
+    const SourceName *name = ctx->nominal_sources[declaration];
+    if (!name || (name->module != caller && !ctx->nominals.declarations[declaration].exported))
+        return UINT32_MAX;
+    const XrXirJsonRecordReader owner = {name->module, 0, schema};
+    if (!xir_json_record_reader_owns_result(module, &owner) ||
+        !xr_xir_module_imports(module->declarations, caller, owner.module)) return UINT32_MAX;
+    return owner.module;
+}
+
 static XrXirStatus source_json_class_argument(SourceContext *ctx, AstNode *node,
     const XrXirProofContext *proof, uint32_t forwarder, uint32_t parameter, XrXirType type) {
     bool rest = xir_json_rest_forwarder_parameter(proof->module, forwarder) == parameter;
@@ -161,11 +178,10 @@ static XrXirStatus source_json_class_argument(SourceContext *ctx, AstNode *node,
         ((rest && !xir_json_rest_forwarder_body(proof->module, forwarder)) ||
             (materialized && !xir_json_class_materialized_forwarder(proof->module, forwarder)))) return XR_XIR_UNSUPPORTED;
     const XrXirJsonRecordReader owner = {ctx->identities[forwarder].module, 0, schema};
-    const XrXirJsonRecordReader local_owner = {ctx->module, 0, schema};
-    const bool local_array = schema != type && !materialized &&
-        xir_json_record_reader_owns_result(proof->module, &local_owner);
-    if (!local_array && !xir_json_record_reader_owns_result(proof->module, &owner))
-        return XR_XIR_UNSUPPORTED;
+    if (schema != type && !materialized) {
+        if (source_json_lexical_class_owner(ctx, proof->module, schema, ctx->module) == UINT32_MAX)
+            return XR_XIR_UNSUPPORTED;
+    } else if (!xir_json_record_reader_owns_result(proof->module, &owner)) return XR_XIR_UNSUPPORTED;
     /* Imported class arrays can prepare a reader from their public declaration
      * and exact forwarding proof. A standalone class uses its bound reader. */
     if (schema == type && owner.module != ctx->module && ctx->bodies[forwarder].checked_library) {

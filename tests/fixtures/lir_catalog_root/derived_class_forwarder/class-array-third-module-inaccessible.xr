@@ -1,0 +1,4 @@
+import {read} from "./generic-forward"
+import {HiddenParcel} from "./class-array-models"
+
+print(len(try! read<Array<HiddenParcel>>("[]")))

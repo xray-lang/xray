@@ -275,7 +275,7 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected, *,
                 consumer, generated, "both"], env=env)
     document_modes = ("cold-dynamic", "cold-encode", "cold-generic-encode", "cold-generic-record-encode",
                       "cold-generic-class-encode", "cold-parse", "cold-require", "cold-generic-path",
-                      "cold-class-forwarder", "cold-rest-forwarder", "cold-path-forwarder",
+                      "cold-class-forwarder", "cold-class-model-forwarder", "cold-rest-forwarder", "cold-path-forwarder",
                       "cold-edit", "cold-merge", "cold-rest-parse")
     check_native_pair(args, work, generated, binary, vm, expected,
                       document_reader=document_reader or mode in document_modes)
@@ -958,10 +958,13 @@ def run_json_read_required_classes(args, work):
 
 def run_json_class_forwarder_case(args, work, provider_source, consumer_source, expected, *,
                                   unowned=None, denial=b"type argument does not prove the declared constraint",
-                                  reader="class-forwarder", extra_provider=None, extra_denials=()):
+                                  reader="class-forwarder", extra_provider=None, extra_denials=(),
+                                  catalog_sources=(), catalog_entry="generic-forward.xr"):
     warm = work / "warm"
     warm.mkdir(parents=True)
     shutil.copyfile(provider_source, warm / "generic-forward.xr")
+    for source in catalog_sources:
+        shutil.copyfile(source, warm / source.name)
     consumer = warm / "consumer.xr"
     shutil.copyfile(consumer_source, consumer)
     binary = warm / ("forwarder.exe" if os.name == "nt" else "forwarder")
@@ -979,10 +982,13 @@ def run_json_class_forwarder_case(args, work, provider_source, consumer_source, 
         logical, source = extra_provider
         with (root / logical).open("ab") as stream:
             stream.write(b"\n" + source.read_bytes())
-    provider = root / "json/generic-forward.xr"
-    shutil.copyfile(provider_source, provider)
+    provider_directory = root / "json"
+    shutil.copyfile(provider_source, provider_directory / "generic-forward.xr")
+    for source in catalog_sources:
+        shutil.copyfile(source, provider_directory / source.name)
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
-    packet, digest = produce_cold_packet(args, cold, root, provider, mode=f"cold-produce-{reader}", env=env)
+    packet, digest = produce_cold_packet(args, cold, root, provider_directory / catalog_entry,
+                                         mode=f"cold-produce-{reader}", env=env)
     for name in owners:
         (root / name).rename(cold / f"removed-{name}")
     namespace = root / "json"
@@ -1107,6 +1113,19 @@ def run_json_generic_class_array(args, work):
                                      ("unrelated-constraint", fixtures / "class-array-generic-unrelated.xr",
                                       b"constructed XIR failed checking at function 0 block 0 instruction 1 (status 11)"),
                                  ))
+
+
+def run_json_generic_class_array_third_module(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
+    consumer = fixtures / "class-array-third-module-consumer.xr"
+    models = fixtures / "class-array-models.xr"
+    package = fixtures / "class-array-package.xr"
+    run_json_class_forwarder_case(args, work / "three-modules", fixtures / "class-array-generic-provider.xr",
+                                 consumer, consumer.with_suffix(".out").read_bytes(),
+                                 reader="class-model-forwarder", catalog_sources=(models, package),
+                                 catalog_entry=package.name,
+                                 unowned=fixtures / "class-array-third-module-inaccessible.xr",
+                                 denial=b"JSON class decoding requires an accessible public explicit constructor")
 
 
 def run_json_generic_class_array_materialized(args, work):
@@ -2172,6 +2191,7 @@ def main():
         "json_generic_nullable_lexical": run_json_generic_nullable_lexical,
         "json_generic_record_array": run_json_generic_record_array,
         "json_generic_class_array": run_json_generic_class_array,
+        "json_generic_class_array_third_module": run_json_generic_class_array_third_module,
         "json_generic_class_array_materialized": run_json_generic_class_array_materialized,
         "json_lexical_nested_record_array": run_json_lexical_nested_record_array,
         "json_generic_nested_integer_array": run_json_generic_nested_integer_array,
