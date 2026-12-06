@@ -419,7 +419,16 @@ set_tests_properties(native_clock_standalone PROPERTIES LABELS "unit;native-runt
 add_test(NAME native_offset_scope COMMAND test_native_clock offset)
 set_tests_properties(native_offset_scope PROPERTIES LABELS "unit;native-runtime;fast" TIMEOUT 30)
 
-add_executable(test_native_sched_tasks test_sched_tasks.c)
+# Supply the scheduler test's gated hostname entry point and the real OS
+# implementation in the test executable. Production keeps its original symbol.
+set(sched_resolver_provider "${PROJECT_SOURCE_DIR}/src/os/os_net_resolve.c")
+set_property(SOURCE "${sched_resolver_provider}" PROPERTY COMPILE_DEFINITIONS
+    xr_os_resolve_hostname=xr_test_os_resolve_hostname)
+if(NOT WIN32)
+    set_property(SOURCE "${sched_resolver_provider}" APPEND PROPERTY COMPILE_DEFINITIONS
+        _POSIX_C_SOURCE=200809L)
+endif()
+add_executable(test_native_sched_tasks test_sched_tasks.c test_sched_resolver.c "${sched_resolver_provider}")
 target_link_libraries(test_native_sched_tasks PRIVATE xray_native_runtime)
 target_include_directories(test_native_sched_tasks PRIVATE "${PROJECT_SOURCE_DIR}/src")
 set_target_properties(test_native_sched_tasks PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
@@ -430,6 +439,8 @@ else()
 endif()
 add_test(NAME native_sched_tasks COMMAND test_native_sched_tasks)
 set_tests_properties(native_sched_tasks PROPERTIES TIMEOUT 30 LABELS "unit;native-runtime;concurrency")
+add_test(NAME native_sched_resolver COMMAND test_native_sched_tasks --resolver)
+set_tests_properties(native_sched_resolver PROPERTIES TIMEOUT 30 LABELS "unit;native-runtime;concurrency")
 # The thread limit scaled down to 64, growing by 64 up to 256: one call past
 # the first limit stalls until the limit grows, without thousands of threads.
 add_test(NAME native_sched_blocking_scaled COMMAND test_native_sched_tasks --blocking-scaled-growth)

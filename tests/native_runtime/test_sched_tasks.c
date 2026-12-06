@@ -1462,12 +1462,18 @@ static void default_workers(void) {
     CHECK(xrt_sched_default_workers(256u, 200u) == XR_MAX_WORKERS);
 }
 
+void test_sched_resolver(const XrtSourceLocation *);
+
 int main(int argc,char **argv) {
     CHECK(!xrt_native_task_is_main());
     default_workers();
     XrtLocationOwner *locations=NULL;
     XrtSourceLocation loc={.path="task.xr",.path_length=7,.line=4,.column=2};
     if (argc==2) {
+        if (!strcmp(argv[1],"--resolver")) {
+            test_sched_resolver(&loc);
+            return 0;
+        }
         XrtSourceMap map={.locations=&loc,.count=1};
         if (!strcmp(argv[1],"--main-callback-wrong-thread")) {
             xrt_run_standalone(&map,main_callback_cross_thread,NULL);

@@ -940,7 +940,7 @@ jobs:
       - name: Run thread kernels
         run: |
           ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^(test_lir_cli_(channel_blocking|host_blocking|main_affinity|time_sleep)|test_lir_host_loop)$'
-          ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^os_thread_token$|^native_sched_tasks$|^lir_vm_scalar_task_lifetime$|^test_lir_cli_atomic_task_workers$'
+          ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^os_thread_token$|^native_sched_(tasks|resolver)$|^lir_vm_scalar_task_lifetime$|^test_lir_cli_atomic_task_workers$'
           ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^test_xir_values$'
           ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^test_xir_signed_object_rc$'
           ctest --test-dir build-tsan --output-on-failure --no-tests=error -R '^native_managed_kernel$'
