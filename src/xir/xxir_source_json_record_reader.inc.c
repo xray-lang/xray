@@ -88,7 +88,8 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
     const bool rest = mode == XR_XIR_JSON_PARSE_WITH_REST;
     XrXirType nullable = (mode == XR_XIR_INVOKE_JSON_PARSE || materialized) ?
         xir_json_nullable_record_payload(&ctx->types, result) : XR_XIR_UNIT;
-    XrXirType element = mode == XR_XIR_INVOKE_JSON_PARSE ? xir_json_lexical_record_array_element(&ctx->types, result) : XR_XIR_UNIT;
+    XrXirType element = mode == XR_XIR_INVOKE_JSON_PARSE ? xir_json_lexical_record_array_element(&ctx->types, result) :
+        mode == XR_XIR_JSON_DECODE_VALUE ? xir_json_class_array_element(&ctx->types, result) : XR_XIR_UNIT;
     XrXirType map_type = (mode == XR_XIR_INVOKE_JSON_PARSE || materialized) ?
         xir_json_record_map_payload(&ctx->types, result) : XR_XIR_UNIT;
     XrXirType map = xir_json_record_map_element(&ctx->types, map_type);
@@ -97,7 +98,7 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
     const bool derived = xr_xir_type_is_class(&ctx->types, schema);
     const bool integer_tree = (mode == XR_XIR_INVOKE_JSON_PARSE || materialized) && ctx->module + 1 == ctx->json_parse_module &&
         xir_json_integer_tree_payload(&ctx->types, result);
-    if ((!integer_tree && (!derived || materialized) && !xr_xir_type_is_struct(&ctx->types, schema)) ||
+    if ((!integer_tree && (!derived || (materialized && !element)) && !xr_xir_type_is_struct(&ctx->types, schema)) ||
         xr_xir_type_span(&ctx->types, result) ||
         ctx->identities[ctx->function].nominal_owner)
         return source_fail(ctx, site, XR_XIR_BAD_TYPE, "JSON reader requires a closed nominal type in module scope");
@@ -481,6 +482,10 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                     else if (proof != XR_XIR_UNSUPPORTED)
                         return source_fail(ctx, site, proof, "cannot verify generic JSON class forwarding");
                 }
+                if (derived && array && (owns || same_public_provider) &&
+                    xir_json_class_materialized_parameter(&module, target) == slot &&
+                    xir_json_class_materialized_forwarder(&module, target))
+                    modes |= SOURCE_JSON_VALUE_READ;
                 if (!owns) {
                     if (!target_checked) {
                         if (rest) modes |= SOURCE_JSON_REST_READ;

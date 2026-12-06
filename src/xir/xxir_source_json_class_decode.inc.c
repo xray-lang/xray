@@ -149,20 +149,21 @@ static XrXirStatus source_json_class_argument(SourceContext *ctx, AstNode *node,
     const XrXirProofContext *proof, uint32_t forwarder, uint32_t parameter, XrXirType type) {
     bool rest = xir_json_rest_forwarder_parameter(proof->module, forwarder) == parameter;
     XrXirType schema = xir_json_constructor_reader_schema(&ctx->types, type);
+    bool materialized = schema && schema != type &&
+        xir_json_class_materialized_parameter(proof->module, forwarder) == parameter;
     if (!ctx->json_parse_module || forwarder == ctx->json_parse.caller ||
         !schema || (rest && schema != type) || ctx->identities[ctx->function].nominal_owner ||
-        (!rest && (xir_json_class_forwarder_result_parameter(proof->module, forwarder) != parameter ||
+        (!rest && !materialized && (xir_json_class_forwarder_result_parameter(proof->module, forwarder) != parameter ||
             ctx->functions[forwarder].error_type != ctx->functions[ctx->json_parse.caller].error_type)) ||
         !xir_json_class_forwarder_access(proof->module, ctx->function, forwarder))
         return XR_XIR_UNSUPPORTED;
-    if (rest && ctx->functions[forwarder].block_count && !xir_json_rest_forwarder_body(proof->module, forwarder))
-        return XR_XIR_UNSUPPORTED;
+    if (ctx->functions[forwarder].block_count &&
+        ((rest && !xir_json_rest_forwarder_body(proof->module, forwarder)) ||
+            (materialized && !xir_json_class_materialized_forwarder(proof->module, forwarder)))) return XR_XIR_UNSUPPORTED;
     const XrXirJsonRecordReader owner = {ctx->identities[forwarder].module, 0, schema};
     if (!xir_json_record_reader_owns_result(proof->module, &owner)) return XR_XIR_UNSUPPORTED;
-    /* Source can check eligibility before the forwarder's body is complete.
-     * An imported class array can use the reader synthesized from its public
-     * declaration and exact forwarding proof. Other imported class shapes
-     * require their declaration-owned reader during binding. */
+    /* Imported class arrays can prepare a reader from their public declaration
+     * and exact forwarding proof. A standalone class uses its bound reader. */
     if (schema == type && owner.module != ctx->module && ctx->bodies[forwarder].checked_library) {
         const SourceJsonRecordReader *reader = ctx->json_record_readers;
         for (; reader; reader = reader->next) {

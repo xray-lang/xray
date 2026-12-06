@@ -215,7 +215,9 @@ static XrXirStatus provenance_json_class_reader(ProvenanceMatch *c, const XrXirO
     XrXirType type = origin->arguments[parameter];
     XrXirStatus status = XR_XIR_UNSUPPORTED;
     if (xir_json_class_forwarder_result_parameter(c->source, origin->function) == parameter ||
-        xir_json_rest_forwarder_parameter(c->source, origin->function) == parameter) {
+        xir_json_rest_forwarder_parameter(c->source, origin->function) == parameter ||
+        (xir_json_class_array_element(c->source->types, type) &&
+            xir_json_class_materialized_parameter(c->source, origin->function) == parameter)) {
         status = xir_json_class_reader_prove(c->remaining, c->source, construction,
             type, origin->function, c->control);
         if (status != XR_XIR_UNSUPPORTED) return status;

@@ -1109,6 +1109,20 @@ def run_json_generic_class_array(args, work):
                                  ))
 
 
+def run_json_generic_class_array_materialized(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
+    consumer = fixtures / "materialized-class-array-consumer.xr"
+    private = fixtures / "materialized-class-array-inaccessible.xr"
+    denial = b"JSON class decoding requires an accessible public explicit constructor"
+    run_json_class_forwarder_case(args, work / "class-array", fixtures / "materialized-class-array-provider.xr",
+                                 consumer, consumer.with_suffix(".out").read_bytes(), unowned=private, denial=denial)
+    warm = work / "class-array" / "warm"
+    rejected_source = warm / "inaccessible.xr"
+    shutil.copyfile(private, rejected_source)
+    result = invoke(warm, "inaccessible", [args.binary, "run", rejected_source])
+    require(result[:2] == (1, b"") and result[2].rstrip().endswith(denial), result)
+
+
 def run_json_lexical_nested_record_array(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
     run_json_class_forwarder_case(args, work / "nested-matrix-array", fixtures / "nested-matrix-array-provider.xr",
@@ -2144,6 +2158,7 @@ def main():
         "json_generic_nullable_lexical": run_json_generic_nullable_lexical,
         "json_generic_record_array": run_json_generic_record_array,
         "json_generic_class_array": run_json_generic_class_array,
+        "json_generic_class_array_materialized": run_json_generic_class_array_materialized,
         "json_lexical_nested_record_array": run_json_lexical_nested_record_array,
         "json_generic_nested_integer_array": run_json_generic_nested_integer_array,
         "json_generic_nullable_nested_integer_array": run_json_generic_nullable_nested_integer_array,

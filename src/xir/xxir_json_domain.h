@@ -67,10 +67,12 @@ static inline XrXirType xir_json_lexical_record_array_element(const XrXirTypes *
     XrXirType element = xir_json_array_element(types, type);
     return xr_xir_type_is_struct(types, element) || xr_xir_type_is_class(types, element) ? element : XR_XIR_UNIT;
 }
-static inline XrXirType xir_json_constructor_reader_schema(const XrXirTypes *types, XrXirType type) {
-    if (xr_xir_type_is_class(types, type)) return type;
+static inline XrXirType xir_json_class_array_element(const XrXirTypes *types, XrXirType type) {
     XrXirType element = xir_json_array_element(types, type);
     return xr_xir_type_is_class(types, element) ? element : XR_XIR_UNIT;
+}
+static inline XrXirType xir_json_constructor_reader_schema(const XrXirTypes *types, XrXirType type) {
+    return xr_xir_type_is_class(types, type) ? type : xir_json_class_array_element(types, type);
 }
 /* Bool, F64 and String readers admit exactly two Array levels. */
 static inline XrXirType xir_json_direct_matrix_leaf(const XrXirTypes *types, XrXirType type) {

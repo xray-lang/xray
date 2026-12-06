@@ -11,6 +11,7 @@
  */
 #include "xxir_generic.h"
 #include "xxir_json_codec_selection.h"
+#include "xxir_json_domain.h"
 #include "xxir_metadata_domain_internal.h"
 #include "xxir_compile_memory.h"
 #include "xxir_receive_control.h"
@@ -208,7 +209,11 @@ XR_FUNC XrXirStatus xir_compile_generic_call_with_reader(const XrXirCompileConte
                 xir_json_class_forwarder_result_parameter(module, target) == a;
             bool rest = call->op == XR_XIR_CALL && xir_json_with_rest_payload(module->types, call->type) == argument &&
                 xir_json_rest_forwarder_parameter(module, target) == a;
-            if (lexical_json || rest) {
+            bool materialized = call->op == XR_XIR_CALL &&
+                xr_xir_nullable_element(module->types, call->type) == argument &&
+                xir_json_class_array_element(module->types, argument) &&
+                xir_json_class_materialized_parameter(module, target) == a;
+            if (lexical_json || rest || materialized) {
                 status = xir_json_class_reader_prove(remaining, module, construction, argument, target, control);
                 if (status == XR_XIR_OK) status = xr_xir_compile_type_access(remaining, module, caller, argument);
             }

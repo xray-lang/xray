@@ -1,0 +1,28 @@
+var constructors = 0
+
+@derive(JSON)
+export class Parcel {
+    const name: string
+    const ready: bool
+    const weight: f64
+    const sequence: i64
+    init(weight: f64, sequence: i64, name: string, ready: bool) {
+        constructors += 1
+        this.name = name
+        this.ready = ready
+        this.weight = weight
+        this.sequence = sequence
+    }
+}
+
+@derive(JSON)
+export class Sealed {
+    const name: string
+    private init(name: string) { this.name = name }
+}
+
+export fn decode<T: JSON.Decodable>(value: JSON.Value, policy: JSON.UnknownFields) -> T? {
+    return JSON.decode<T>(unknown: policy, value: value)
+}
+
+export fn constructions() -> i64 { return constructors }

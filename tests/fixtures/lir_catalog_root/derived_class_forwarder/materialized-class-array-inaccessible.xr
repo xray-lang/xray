@@ -1,0 +1,4 @@
+import {Sealed, decode} from "./generic-forward"
+
+const result = decode<Array<Sealed>>(try! JSON.parseValue("[]"), JSON.UnknownFields.Reject)
+print(result == null)

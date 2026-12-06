@@ -1,0 +1,19 @@
+import {Parcel, constructions, decode} from "./generic-forward"
+
+fn verify() {
+    const first = try! JSON.parseValue("[{\"name\":\"箱\",\"ready\":true,\"weight\":1.5,\"sequence\":2}]")
+    const current = decode<Array<Parcel>>(first, JSON.UnknownFields.Reject)
+    print(current![0].name)
+    print(current![0].ready)
+    print(current![0].weight)
+    print(current![0].sequence)
+    const bad = try! JSON.parseValue("[{\"name\":\"good\",\"ready\":true,\"weight\":1.5,\"sequence\":2},{\"name\":\"bad\",\"ready\":false,\"weight\":1,\"sequence\":3}]")
+    print(decode<Array<Parcel>>(bad, JSON.UnknownFields.Ignore) == null)
+    const extra = try! JSON.parseValue("[{\"name\":\"bag\",\"ready\":true,\"weight\":1.5,\"sequence\":2,\"extra\":true}]")
+    print(decode<Array<Parcel>>(extra, JSON.UnknownFields.Reject) == null)
+    print(constructions())
+    print(len(decode<Array<Parcel>>(try! JSON.parseValue("[]"), JSON.UnknownFields.Reject)!))
+    print(decode<Array<Parcel>>(extra, JSON.UnknownFields.Ignore)![0].name)
+    print(constructions())
+}
+verify()

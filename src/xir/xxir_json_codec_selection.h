@@ -84,6 +84,8 @@ XR_FUNC XrXirStatus xir_json_class_constructor_prove(const XrXirCompileContext *
  * declaration module's verified reader. */
 XR_FUNC uint32_t xir_json_forwarder_result_parameter(const XrXirModule *module, uint32_t forwarder);
 XR_FUNC uint32_t xir_json_class_forwarder_result_parameter(const XrXirModule *module, uint32_t forwarder);
+XR_FUNC uint32_t xir_json_class_materialized_parameter(const XrXirModule *module, uint32_t forwarder);
+XR_FUNC bool xir_json_class_materialized_forwarder(const XrXirModule *module, uint32_t forwarder);
 XR_FUNC bool xir_json_forwarder_argument(const XrXirModule *module, uint32_t caller,
     const XrXirInstruction *call, uint32_t parameter, XrXirType *argument);
 XR_FUNC bool xir_json_class_forwarder_access(const XrXirModule *module, uint32_t caller,

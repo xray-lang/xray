@@ -90,8 +90,7 @@ static bool json_materialized_array_wrap(const XrXirFunction *body, const XrXirI
         ops[2].op == XR_XIR_JUMP && ops[2].targets[0] == target;
 }
 
-static XrXirStatus json_integer_array_decode_verify(const XrXirTypes *types, const XrXirFunction *body,
-    XrXirOp kind, XrXirType target, XrCompileRequestControl *control) {
+static XrXirStatus json_materialized_array_blocks(const XrXirFunction *body, XrCompileRequestControl *control) {
     uint32_t progress = 0, next = 0;
     for (uint32_t b = 0; b < body->block_count; ++b) {
         XrXirStatus status = xir_receive_step(control, &progress);
@@ -102,6 +101,14 @@ static XrXirStatus json_integer_array_decode_verify(const XrXirTypes *types, con
         next += block->count;
     }
     if (next != body->instruction_count) return XR_XIR_BAD_STRUCTURE;
+    return XR_XIR_OK;
+}
+
+static XrXirStatus json_integer_array_decode_verify(const XrXirTypes *types, const XrXirFunction *body,
+    XrXirOp kind, XrXirType target, XrCompileRequestControl *control) {
+    XrXirStatus checked = json_materialized_array_blocks(body, control);
+    if (checked != XR_XIR_OK) return checked;
+    uint32_t progress = 0;
     if (kind == XR_XIR_JSON_DECODE_OBJECT) {
         const XrXirInstruction *none = json_array_reader_block(body, 0, 2);
         return body->block_count == 1 && none && none[0].op == XR_XIR_NULLABLE_NONE && none[0].type == body->result &&
