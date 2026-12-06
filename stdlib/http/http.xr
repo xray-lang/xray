@@ -1546,11 +1546,9 @@ fn _byteCrlfIndex(raw: string, start: i64) -> i64 {
 }
 
 fn _byteSlice(raw: string, start: i64, end: i64) -> string? {
-    var bytes = raw.copyBytes()
+    const bytes = raw.bytes()
     if (start < 0 || end < start || end > len(bytes)) { return null }
-    var out = Array<u8>()
-    for (var i = start; i < end; i++) { out.push(bytes[i]) }
-    return string.fromUtf8(out[:])
+    return try? string.fromUtf8(bytes[start:end])
 }
 
 fn _byteCrlfAt(raw: string, pos: i64) -> bool {
