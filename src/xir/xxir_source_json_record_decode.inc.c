@@ -462,7 +462,9 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     XrXirType payload = xr_xir_nullable_element(&ctx->types, type);
     const XrXirType root = payload ? payload : type;
     if (!source_json_has_nested_record_map_field(ctx, node, root, &decode.nested_maps)) return false;
-    if (xr_xir_type_is_struct(&ctx->types, xr_xir_array_element(&ctx->types, root)))
+    XrXirType record_element = xr_xir_array_element(&ctx->types, root);
+    if (xr_xir_type_is_struct(&ctx->types, record_element) ||
+        (root == type && source_json_find_class(decode.classes, record_element)))
         decode.record_array = root;
     if (xir_json_record_map_element(&ctx->types, root)) decode.record_map = root;
     bool direct_map = input.type == decode.object &&

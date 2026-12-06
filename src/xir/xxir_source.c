@@ -1928,7 +1928,8 @@ static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
         target = xr_xir_nullable_element(&ctx->types, result_context.type);
     }
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
-    bool schema = source_json_schema_decoding(&ctx->types, target);
+    const bool schema = source_json_schema_decoding(&ctx->types, target) ||
+        (!from_object && xr_xir_type_is_class(&ctx->types, xr_xir_array_element(&ctx->types, target)));
     bool deferred = false;
     if (!source_json_deferred_decode(ctx, node, target, from_object ?
             "JSON.decodeObject requires a JSON.Decodable type parameter" :

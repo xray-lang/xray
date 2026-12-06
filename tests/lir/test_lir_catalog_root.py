@@ -588,8 +588,7 @@ def run_cold_json_objects(args, work):
         require(not provider.exists() and not nested.exists(), namespace)
 
 
-def run_cold_json_dynamic_document(args, work):
-    case = work / "cold-json-dynamic-document"
+def prepare_cold_json_dynamic_document(args, case):
     root = case / "stdlib"
     owners = ("json", "prelude")
     for name in owners:
@@ -600,7 +599,12 @@ def run_cold_json_dynamic_document(args, work):
     for name in owners:
         (root / name).rename(case / f"removed-{name}")
     require(all(not (root / name).exists() for name in owners), root)
+    return root, packet, digest, env
 
+
+def run_cold_json_dynamic_document(args, work):
+    case = work / "cold-json-dynamic-document"
+    root, packet, digest, env = prepare_cold_json_dynamic_document(args, case)
     namespace = root / "json"
     namespace.mkdir()
     fixtures = args.source_root / "tests/unit/xir/json_dynamic_document"
@@ -626,7 +630,7 @@ def run_cold_json_dynamic_document(args, work):
         shutil.copyfile(fixture, consumer)
         expected = fixture.with_suffix(".out").read_bytes()
         run_cold_pair(args, evidence, "cold-dynamic", root, packet, digest, consumer, expected, env=env)
-    require(not provider.exists() and not (root / "prelude").exists(), root)
+    require(not (namespace / "dynamic-document.xr").exists() and not (root / "prelude").exists(), root)
 
 
 def run_cold_json_require_path(args, work, fixtures_to_run):
@@ -1353,6 +1357,19 @@ def run_json_class_array_parse(args, work):
     run_cold_json_parse_cases(args, work, ((fixture, "cold-class-array-parse"),))
 
 
+def run_json_class_array_decode(args, work):
+    fixture = "public_class_array_decode"
+    run_public_json_document(args, work / "warm-class-array-decode", fixture)
+    root, packet, digest, env = prepare_cold_json_dynamic_document(args, work / "packet")
+    source = args.source_root / "tests/fixtures/lir_cli/json_scalar" / f"{fixture}.xr"
+    consumer = root / "json" / source.name
+    consumer.parent.mkdir()
+    shutil.copyfile(source, consumer)
+    run_cold_pair(args, work / "cold-class-array-decode", "cold-dynamic", root, packet, digest,
+                  consumer, source.with_suffix(".out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer}, root)
+
+
 def run_json_nullable_scalar_array_parse(args, work):
     fixture = "public_nullable_scalar_array_parse"
     run_public_json_document(args, work / "warm-nullable-scalar-array-parse", fixture)
@@ -2017,6 +2034,7 @@ def main():
         "json_float_map_parse": run_json_float_map_parse,
         "json_nullable_scalar_array_parse": run_json_nullable_scalar_array_parse,
         "json_class_array_parse": run_json_class_array_parse,
+        "json_class_array_decode": run_json_class_array_decode,
         "json_generic_nullable_materialized": run_json_generic_nullable_materialized_controls,
         "json_generic_optional_record_materialized": run_json_generic_optional_record_materialized,
         "json_generic_imported_record_materialized": run_json_generic_imported_record_materialized,
