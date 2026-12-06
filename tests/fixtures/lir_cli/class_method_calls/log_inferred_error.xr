@@ -1,0 +1,8 @@
+import log
+
+fn report() {
+    const child = try! log.child({"module": "http"})
+    try! child.warn("slow response", {"ms": 42})
+}
+
+report()

@@ -8,6 +8,30 @@
  * xxir_nominal_access.inc.c - Declaration-bound field and construction authority
  */
 #include "xxir_path_prelude.h"
+
+/* A callable can carry a JSON prelude enum even when the consumer never
+ * spells JSON. This grants type visibility only, after ordinary declaration
+ * admission has established a unique owner and canonical ordinal table. */
+static bool json_prelude_enum_type(const XrXirNominalIdentity *identity) {
+    if (identity->kind != XR_XIR_NOMINAL_ENUM || identity->exported != 1 || identity->arity ||
+        identity->field_count || identity->flags || identity->parent || identity->native.native_id ||
+        !identity->variants || !xir_path_prelude_literal(identity->module, xir_json_types_canonical))
+        return false;
+
+    for (size_t index = 0; index < sizeof(xir_json_enums) / sizeof(*xir_json_enums); ++index) {
+        const XirPreludeEnum *schema = &xir_json_enums[index];
+        if (!xir_path_prelude_literal(identity->name, schema->name)) continue;
+        if (identity->variant_count != schema->variant_count) return false;
+        for (uint32_t variant = 0; variant < identity->variant_count; ++variant) {
+            const XrXirNominalVariant *row = &identity->variants[variant];
+            if (row->field_count || !xir_path_prelude_literal(row->name, schema->variants[variant]))
+                return false;
+        }
+        return true;
+    }
+    return false;
+}
+
 XR_FUNC XrXirStatus xr_xir_compile_nominal_access(const XrXirCompileContext *compile_context, const XrXirModule *module, uint32_t function, XrXirType type, uint32_t field, XrXirNominalAccess access) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
 
@@ -39,7 +63,8 @@ XR_FUNC XrXirStatus xr_xir_compile_nominal_access(const XrXirCompileContext *com
         if (!identity.exported && !xr_xir_module_same_scope(scope, caller->module, declaring_module)) return XR_XIR_BAD_TYPE;
 
         if (!xr_xir_module_imports(scope, caller->module, declaring_module) &&
-            !(access==XR_XIR_NOMINAL_TYPE&&xir_path_prelude_type(scope,table,declaration))) return XR_XIR_BAD_TYPE;
+            !(access == XR_XIR_NOMINAL_TYPE && (json_prelude_enum_type(&identity) ||
+                xir_path_prelude_type(scope, table, declaration)))) return XR_XIR_BAD_TYPE;
     }
     if (access == XR_XIR_NOMINAL_TYPE) return XR_XIR_OK;
     if(xir_native_opaque_nominal(identity.native.native_id) && access!=XR_XIR_NOMINAL_READ)
