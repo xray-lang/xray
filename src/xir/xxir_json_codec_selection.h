@@ -100,15 +100,19 @@ XR_FUNC XrXirStatus xir_json_codec_site_default(const XrXirCompileContext *conte
 /* Selection retains the verified operands and both ordinary invoke edges. */
 XR_FUNC XrXirStatus xir_json_codec_select_reader(const XrXirTypes *types, const XrXirJsonCodecSite *site,
     XrXirType result, uint32_t *selected);
-enum { XR_XIR_JSON_DECODE_SCALAR_COUNT = 4, XR_XIR_JSON_DECODE_VALUE_COUNT = 10 };
-/* A materialized projection selects an exact ordinary provider from the
- * canonical reader module. Collection providers require a policy operand. */
-XR_FUNC XrXirStatus xir_json_decode_value_providers(const XrXirModule *, const XrXirConstruction *,
-    uint32_t caller, bool with_policy, uint32_t providers[XR_XIR_JSON_DECODE_VALUE_COUNT], XrCompileRequestControl *);
-XR_FUNC uint32_t xir_json_decode_value_provider(const XrXirTypes *, XrXirType result, bool with_policy,
-    const uint32_t providers[XR_XIR_JSON_DECODE_VALUE_COUNT]);
-XR_FUNC XrXirStatus xir_json_decode_value_dispatch(const XrXirModule *, const XrXirTypes *actual_types,
-    const XrXirConstruction *, uint32_t caller, XrXirType result, bool with_policy, uint32_t *selected,
+enum { XR_XIR_JSON_DECODE_SCALAR_COUNT = 4, XR_XIR_JSON_DECODE_EXACT_COUNT = 13 };
+typedef struct XrXirJsonDecodeProviders {
+    uint32_t exact[XR_XIR_JSON_DECODE_EXACT_COUNT];
+    uint32_t nullable[XR_XIR_JSON_DECODE_EXACT_COUNT];
+} XrXirJsonDecodeProviders;
+/* Each provider is scoped to the canonical reader module, input carrier and
+ * exact result. Nullable targets retain both layers of the optional result. */
+XR_FUNC XrXirStatus xir_json_decode_exact_providers(const XrXirModule *, const XrXirConstruction *,
+    uint32_t caller, XrXirOp mode, XrXirJsonDecodeProviders *, XrCompileRequestControl *);
+XR_FUNC uint32_t xir_json_decode_exact_provider(const XrXirTypes *, XrXirType result, XrXirOp mode,
+    const XrXirJsonDecodeProviders *);
+XR_FUNC XrXirStatus xir_json_decode_exact_dispatch(const XrXirModule *, const XrXirTypes *actual_types,
+    const XrXirConstruction *, uint32_t caller, XrXirType result, XrXirOp mode, uint32_t *selected,
     XrCompileRequestControl *);
 XR_FUNC XrXirStatus xir_json_decode_policy(const XrXirModule *, const XrXirConstruction *,
     uint32_t caller, XrXirType *policy);

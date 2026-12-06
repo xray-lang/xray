@@ -500,8 +500,8 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
     }
     if (op->op == XR_XIR_JSON_DECODE_SCALAR) {
         uint32_t target;
-        c->diagnostic.status = xir_json_decode_value_dispatch(c->source, &c->types, c->source_artifact->construction,
-            instance.declaration, op->type, false, &target, c->control);
+        c->diagnostic.status = xir_json_decode_exact_dispatch(c->source, &c->types, c->source_artifact->construction,
+            instance.declaration, op->type, XR_XIR_JSON_DECODE_SCALAR, &target, c->control);
         if (c->diagnostic.status != XR_XIR_OK) return false;
         op->op = XR_XIR_CALL;
         op->immediate = target;

@@ -260,14 +260,17 @@ static bool source_json_decode_array(SourceContext *ctx, AstNode *node, SourceJs
 
 static bool source_json_decode_map_keys(SourceContext *ctx, SourceJsonDecodeRecord *decode,
     SourceValue input, XrXirType *array, SourceValue *object, SourceValue *keys) {
-    SourceValue matches;
-    return source_native_array_declaration(ctx) && source_array_element_type(ctx, XR_XIR_STRING, array) &&
-        source_json_test_arm(ctx, input, XR_XIR_JSON_OBJECT_ARM, &matches) &&
-        source_json_decode_test(ctx, matches, decode) &&
-        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ENUM_GET,.type=decode->object,
-            .args={input.id},.immediate=XR_XIR_JSON_OBJECT_ARM}, object) &&
-        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_HASH_KEYS,.type=*array,
-            .args={object->id}}, keys);
+    if (!source_native_array_declaration(ctx) || !source_array_element_type(ctx, XR_XIR_STRING, array)) return false;
+    if (input.type == decode->object) *object = input;
+    else {
+        SourceValue matches;
+        if (!source_json_test_arm(ctx, input, XR_XIR_JSON_OBJECT_ARM, &matches) ||
+            !source_json_decode_test(ctx, matches, decode) ||
+            !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ENUM_GET,.type=decode->object,
+                .args={input.id},.immediate=XR_XIR_JSON_OBJECT_ARM}, object)) return false;
+    }
+    return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_HASH_KEYS,.type=*array,
+        .args={object->id}}, keys);
 }
 
 /* Walk the source Object's ordered keys and build into a private mutable
@@ -342,7 +345,15 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
         return true;
     }
     XrXirType element = xr_xir_nullable_element(&ctx->types, type);
-    if (element) return source_json_decode_optional_value(ctx, node, decode, type, element, input, depth, output);
+    if (element) {
+        if (input.type != decode->object)
+            return source_json_decode_optional_value(ctx, node, decode, type, element, input, depth, output);
+        /* A borrowed Object is present. Publish the nullable Map only after its entries match. */
+        SourceValue value;
+        return source_json_decode_value(ctx, node, decode, element, input, depth - 1, &value, NULL) &&
+            source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=type,
+                .args={value.id}}, output);
+    }
     element = xr_xir_array_element(&ctx->types, type);
     if (source_json_typed_array_element(element))
         return source_json_decode_array(ctx, node, decode, type, element, input, output);
@@ -377,8 +388,10 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     if (!source_json_concrete_schema(ctx, node, type, &proof, &decode.classes)) return false;
     XrXirType optional;
     if (!source_json_object_type(ctx, &decode.object) || !source_nullable_type(ctx, type, &optional)) return false;
-    bool direct_object = input.type == decode.object && xr_xir_type_is_struct(&ctx->types, type);
-    if (!direct_object && !source_json_carrier(ctx, node, &input)) return false;
+    bool direct_record = input.type == decode.object && xr_xir_type_is_struct(&ctx->types, type);
+    XrXirType map = xr_xir_nullable_element(&ctx->types, type);
+    bool direct_map = input.type == decode.object && source_json_typed_map_element(&ctx->types, map ? map : type);
+    if (!direct_record && !direct_map && !source_json_carrier(ctx, node, &input)) return false;
     if (policy) {
         /* The governed UnknownFields enum assigns Reject ordinal zero. */
         SourceValue tag, reject;
@@ -391,7 +404,7 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     }
     SourceValue decoded, present, missing;
     SourceJsonPendingRecord *pending = NULL;
-    bool matched = direct_object ? source_json_decode_fields(ctx, node, &decode, type, input, 128, &decoded,
+    bool matched = direct_record ? source_json_decode_fields(ctx, node, &decode, type, input, 128, &decoded,
         decode.classes ? &pending : NULL) : source_json_decode_value(ctx, node, &decode, type, input, 128, &decoded,
         decode.classes ? &pending : NULL);
     if (!matched ||

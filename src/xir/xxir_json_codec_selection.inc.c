@@ -405,37 +405,55 @@ XR_FUNC XrXirStatus xir_json_class_reader_prove(const XrXirCompileContext *conte
 static const struct {
     XrXirType scalar;
     uint32_t collection;
-    const char *plain, *policy;
-} json_value_providers[XR_XIR_JSON_DECODE_VALUE_COUNT] = {
-    {XR_XIR_I64, 0, "jsonDecodeIntegerValue", "jsonDecodeIntegerValueWithPolicy"},
-    {XR_XIR_F64, 0, "jsonDecodeFloatValue", "jsonDecodeFloatValueWithPolicy"},
-    {XR_XIR_BOOL, 0, "jsonDecodeBoolValue", "jsonDecodeBoolValueWithPolicy"},
-    {XR_XIR_STRING, 0, "jsonDecodeStringValue", "jsonDecodeStringValueWithPolicy"},
-    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_I64_ARRAY, NULL, "jsonDecodeIntegerArrayValue"},
-    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_F64_ARRAY, NULL, "jsonDecodeFloatArrayValue"},
-    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_BOOL_ARRAY, NULL, "jsonDecodeBoolArrayValue"},
-    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_STRING_ARRAY, NULL, "jsonDecodeStringArrayValue"},
-    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_I64_MAP, NULL, "jsonDecodeIntegerMapValue"},
-    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_STRING_MAP, NULL, "jsonDecodeStringMapValue"},
+    const char *plain, *value, *object, *nullable_object;
+} json_exact_providers[XR_XIR_JSON_DECODE_EXACT_COUNT] = {
+    {XR_XIR_I64, 0, "jsonDecodeIntegerValue", "jsonDecodeIntegerValueWithPolicy",
+        "jsonDecodeIntegerObject", "jsonDecodeNullableIntegerObject"},
+    {XR_XIR_F64, 0, "jsonDecodeFloatValue", "jsonDecodeFloatValueWithPolicy",
+        "jsonDecodeFloatObject", "jsonDecodeNullableFloatObject"},
+    {XR_XIR_BOOL, 0, "jsonDecodeBoolValue", "jsonDecodeBoolValueWithPolicy",
+        "jsonDecodeBoolObject", "jsonDecodeNullableBoolObject"},
+    {XR_XIR_STRING, 0, "jsonDecodeStringValue", "jsonDecodeStringValueWithPolicy",
+        "jsonDecodeStringObject", "jsonDecodeNullableStringObject"},
+    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_I64_ARRAY, NULL, "jsonDecodeIntegerArrayValue",
+        "jsonDecodeIntegerArrayObject", "jsonDecodeNullableIntegerArrayObject"},
+    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_F64_ARRAY, NULL, "jsonDecodeFloatArrayValue",
+        "jsonDecodeFloatArrayObject", "jsonDecodeNullableFloatArrayObject"},
+    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_BOOL_ARRAY, NULL, "jsonDecodeBoolArrayValue",
+        "jsonDecodeBoolArrayObject", "jsonDecodeNullableBoolArrayObject"},
+    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_STRING_ARRAY, NULL, "jsonDecodeStringArrayValue",
+        "jsonDecodeStringArrayObject", "jsonDecodeNullableStringArrayObject"},
+    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_I64_MAP, NULL, "jsonDecodeIntegerMapValue",
+        "jsonDecodeIntegerMapObject", "jsonDecodeNullableIntegerMapObject"},
+    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_STRING_MAP, NULL, "jsonDecodeStringMapValue",
+        "jsonDecodeStringMapObject", "jsonDecodeNullableStringMapObject"},
+    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_VALUE, NULL, NULL,
+        "jsonDecodeValueObject", "jsonDecodeNullableValueObject"},
+    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_OBJECT, NULL, NULL,
+        "jsonDecodeObjectIdentity", "jsonDecodeNullableObjectIdentity"},
+    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_VALUE_ARRAY, NULL, NULL,
+        "jsonDecodeValueArrayObject", "jsonDecodeNullableValueArrayObject"},
 };
 
-static bool json_value_provider_matches(const XrXirTypes *types, uint32_t slot, XrXirType payload) {
-    if (slot < XR_XIR_JSON_DECODE_SCALAR_COUNT) return payload == json_value_providers[slot].scalar;
-    return json_special_result_matches(types, json_value_providers[slot].collection, payload);
+static bool json_exact_provider_matches(const XrXirTypes *types, uint32_t slot, XrXirType payload) {
+    if (slot < XR_XIR_JSON_DECODE_SCALAR_COUNT) return payload == json_exact_providers[slot].scalar;
+    return json_special_result_matches(types, json_exact_providers[slot].collection, payload);
 }
 
-XR_FUNC XrXirStatus xir_json_decode_value_providers(const XrXirModule *module,
-    const XrXirConstruction *construction, uint32_t caller, bool with_policy,
-    uint32_t providers[XR_XIR_JSON_DECODE_VALUE_COUNT], XrCompileRequestControl *control) {
+XR_FUNC XrXirStatus xir_json_decode_exact_providers(const XrXirModule *module,
+    const XrXirConstruction *construction, uint32_t caller, XrXirOp mode,
+    XrXirJsonDecodeProviders *providers, XrCompileRequestControl *control) {
     const XrXirJsonCodecSite *site = xir_json_codec_site(construction);
     if (!module || !providers || !site || caller >= module->function_count ||
         !module->functions || !module->generics || !module->types ||
-        !module->declarations || !module->declarations->functions ||
-        site->caller >= module->function_count) return XR_XIR_BAD_STRUCTURE;
+        !module->declarations || !module->declarations->functions || site->caller >= module->function_count ||
+        (mode != XR_XIR_JSON_DECODE_SCALAR && !xr_xir_op_json_materialized_decode(mode))) return XR_XIR_BAD_STRUCTURE;
     const XrXirDeclarations *declarations = module->declarations;
     const uint32_t owner = declarations->functions[site->caller].module;
     if (!xr_xir_module_imports(declarations, declarations->functions[caller].module, owner))
         return XR_XIR_BAD_TYPE;
+    bool with_policy = mode != XR_XIR_JSON_DECODE_SCALAR;
+    bool from_object = mode == XR_XIR_JSON_DECODE_OBJECT;
     XrXirType policy = XR_XIR_UNIT;
     uint32_t arity = with_policy ? 2 : 1;
     if (with_policy) {
@@ -443,8 +461,11 @@ XR_FUNC XrXirStatus xir_json_decode_value_providers(const XrXirModule *module,
         if (status != XR_XIR_OK) return status;
     }
 
-    for (uint32_t slot = 0; slot < XR_XIR_JSON_DECODE_VALUE_COUNT; ++slot) providers[slot] = UINT32_MAX;
-    uint32_t limit = with_policy ? XR_XIR_JSON_DECODE_VALUE_COUNT : XR_XIR_JSON_DECODE_SCALAR_COUNT;
+    for (uint32_t slot = 0; slot < XR_XIR_JSON_DECODE_EXACT_COUNT; ++slot) {
+        providers->exact[slot] = UINT32_MAX;
+        providers->nullable[slot] = UINT32_MAX;
+    }
+    uint32_t limit = with_policy ? XR_XIR_JSON_DECODE_EXACT_COUNT : XR_XIR_JSON_DECODE_SCALAR_COUNT;
     uint32_t progress = 0;
     for (uint32_t f = 0; f < module->function_count; ++f) {
         XrXirStatus status = xir_receive_step(control, &progress);
@@ -453,40 +474,53 @@ XR_FUNC XrXirStatus xir_json_decode_value_providers(const XrXirModule *module,
         const XrXirFunction *body = &module->functions[f];
         const XrXirLiteral name = {body->name, body->name_length};
         for (uint32_t slot = 0; slot < limit; ++slot) {
-            const char *choice = with_policy ? json_value_providers[slot].policy : json_value_providers[slot].plain;
-            if (!json_codec_text(name, choice)) continue;
-            if (providers[slot] != UINT32_MAX || !json_codec_function(module, f, owner, choice) ||
-                body->parameter_count != arity || !body->parameters || body->parameters[0] != XR_XIR_JSON_VALUE ||
+            const char *choice = from_object ? json_exact_providers[slot].object :
+                with_policy ? json_exact_providers[slot].value : json_exact_providers[slot].plain;
+            const char *nullable = from_object ? json_exact_providers[slot].nullable_object : NULL;
+            bool nested = nullable && json_codec_text(name, nullable);
+            if (!nested && (!choice || !json_codec_text(name, choice))) continue;
+            uint32_t *selected = nested ? &providers->nullable[slot] : &providers->exact[slot];
+            if (*selected != UINT32_MAX || !json_codec_function(module, f, owner, nested ? nullable : choice) ||
+                body->parameter_count != arity || !body->parameters ||
                 (with_policy && body->parameters[1] != policy) ||
-                body->error_type != XR_XIR_NEVER || module->generics[f].parameter_count ||
-                !json_value_provider_matches(module->types, slot, xr_xir_nullable_element(module->types, body->result)))
+                body->error_type != XR_XIR_NEVER || module->generics[f].parameter_count) return XR_XIR_BAD_TYPE;
+            XrXirType input = body->parameters[0];
+            if (from_object ? !xr_xir_json_object_type(module->types, input) : input != XR_XIR_JSON_VALUE)
                 return XR_XIR_BAD_TYPE;
-            providers[slot] = f;
+            XrXirType payload = xr_xir_nullable_element(module->types, body->result);
+            if (nested) payload = xr_xir_nullable_element(module->types, payload);
+            if (!json_exact_provider_matches(module->types, slot, payload)) return XR_XIR_BAD_TYPE;
+            *selected = f;
             break;
         }
     }
-    /* Existing catalog packets carry the scalar adapters only. */
-    for (uint32_t slot = 0; slot < XR_XIR_JSON_DECODE_SCALAR_COUNT; ++slot)
-        if (providers[slot] == UINT32_MAX) return XR_XIR_UNSUPPORTED;
+    /* Catalogs produced before Object adapters still supply nominal readers. */
+    if (!from_object) {
+        for (uint32_t slot = 0; slot < XR_XIR_JSON_DECODE_SCALAR_COUNT; ++slot)
+            if (providers->exact[slot] == UINT32_MAX) return XR_XIR_UNSUPPORTED;
+    }
     return XR_XIR_OK;
 }
 
-XR_FUNC uint32_t xir_json_decode_value_provider(const XrXirTypes *types, XrXirType result, bool with_policy,
-    const uint32_t providers[XR_XIR_JSON_DECODE_VALUE_COUNT]) {
+XR_FUNC uint32_t xir_json_decode_exact_provider(const XrXirTypes *types, XrXirType result, XrXirOp mode,
+    const XrXirJsonDecodeProviders *providers) {
     XrXirType payload = xr_xir_nullable_element(types, result);
-    uint32_t limit = with_policy ? XR_XIR_JSON_DECODE_VALUE_COUNT : XR_XIR_JSON_DECODE_SCALAR_COUNT;
+    XrXirType inner = mode == XR_XIR_JSON_DECODE_OBJECT ? xr_xir_nullable_element(types, payload) : XR_XIR_UNIT;
+    const uint32_t *candidates = inner ? providers->nullable : providers->exact;
+    if (inner) payload = inner;
+    uint32_t limit = mode == XR_XIR_JSON_DECODE_SCALAR ? XR_XIR_JSON_DECODE_SCALAR_COUNT : XR_XIR_JSON_DECODE_EXACT_COUNT;
     for (uint32_t slot = 0; slot < limit; ++slot)
-        if (providers[slot] != UINT32_MAX && json_value_provider_matches(types, slot, payload)) return providers[slot];
+        if (candidates[slot] != UINT32_MAX && json_exact_provider_matches(types, slot, payload)) return candidates[slot];
     return UINT32_MAX;
 }
 
-XR_FUNC XrXirStatus xir_json_decode_value_dispatch(const XrXirModule *module, const XrXirTypes *actual_types,
-    const XrXirConstruction *construction, uint32_t caller, XrXirType result, bool with_policy, uint32_t *selected,
+XR_FUNC XrXirStatus xir_json_decode_exact_dispatch(const XrXirModule *module, const XrXirTypes *actual_types,
+    const XrXirConstruction *construction, uint32_t caller, XrXirType result, XrXirOp mode, uint32_t *selected,
     XrCompileRequestControl *control) {
-    uint32_t providers[XR_XIR_JSON_DECODE_VALUE_COUNT];
-    XrXirStatus status = xir_json_decode_value_providers(module, construction, caller, with_policy, providers, control);
+    XrXirJsonDecodeProviders providers;
+    XrXirStatus status = xir_json_decode_exact_providers(module, construction, caller, mode, &providers, control);
     if (status != XR_XIR_OK) return status;
-    *selected = xir_json_decode_value_provider(actual_types, result, with_policy, providers);
+    *selected = xir_json_decode_exact_provider(actual_types, result, mode, &providers);
     return *selected == UINT32_MAX ? XR_XIR_UNSUPPORTED : XR_XIR_OK;
 }
 
@@ -535,8 +569,7 @@ XR_FUNC XrXirStatus xir_json_materialized_dispatch(const XrXirModule *module, co
     if (status != XR_XIR_OK) return status;
     XrXirType payload = xr_xir_nullable_element(actual_types, result);
     if (!xr_xir_type_is_struct(actual_types, payload))
-        return kind == XR_XIR_JSON_DECODE_VALUE ? xir_json_decode_value_dispatch(module, actual_types,
-            construction, caller, result, true, selected, control) : XR_XIR_UNSUPPORTED;
+        return xir_json_decode_exact_dispatch(module, actual_types, construction, caller, result, kind, selected, control);
     if (xr_xir_type_node(actual_types, payload)->nominal.argument_count) return XR_XIR_UNSUPPORTED;
     uint32_t count, progress = 0;
     const XrXirJsonRecordReader *rows = xir_json_record_readers(construction, &count);

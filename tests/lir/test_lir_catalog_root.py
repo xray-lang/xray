@@ -1019,6 +1019,12 @@ def run_json_generic_collection_controls(args, work):
                           "generic_collection_reader", path=True)
 
 
+def run_json_generic_object_target_controls(args, work):
+    fixture = "public_generic_decode_object_targets"
+    run_public_json_document(args, work / "public-json-generic-object-targets", fixture)
+    run_cold_generic_json(args, work / "cold-json-generic-object-targets", fixture, "generic_object_target_reader")
+
+
 def run_json_throwing_callback_controls(args, work):
     fixture = "public_throwing_json_callback"
     run_public_json_document(args, work / "public-json-throwing-callback", fixture)
@@ -1326,6 +1332,7 @@ def main():
         "json_throwing_callbacks": run_json_throwing_callback_controls,
         "json_generic_decode": run_json_generic_decode_controls,
         "json_generic_collections": run_json_generic_collection_controls,
+        "json_generic_object_targets": run_json_generic_object_target_controls,
         "json_write": run_json_write_controls,
         "json_encode": run_json_encode_controls,
         "json_generic_encode": run_json_generic_encode_controls,
