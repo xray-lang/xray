@@ -133,3 +133,35 @@ static bool source_json_decode_record(SourceContext *ctx, AstNode *node, XrXirTy
         {.type=XR_XIR_UNIT,.id=missing_block}, missing};
     return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_PHI,.type=optional}, inputs, 4, output);
 }
+
+static SourceName *source_json_record_match_reader(SourceContext *ctx, AstNode *node, XrXirType error) {
+    SourceName *check = source_json_declaration(ctx, ctx->json_require_module, "jsonRequireRecordMatch");
+    if (check && check->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, check)) {
+        const uint32_t index = check->index;
+        const XrXirFunction *function = &ctx->functions[index];
+        const XrXirDefaultBinding *defaulted = NULL;
+        if (function->parameter_count == 1 && function->parameters[0] == XR_XIR_BOOL &&
+            function->result == XR_XIR_UNIT && function->error_type == error &&
+            !function->consume_parameter_count && !function->escaping_parameter_count &&
+            !ctx->generics[index].parameter_count &&
+            !(ctx->identities[index].promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST))) {
+            if (!source_default_binding_get(ctx, node, index, 0, &defaulted)) return NULL;
+            if (!defaulted) return check;
+        }
+    }
+    source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.require needs its exported record match check");
+    return NULL;
+}
+
+static bool source_json_require_record(SourceContext *ctx, AstNode *node, XrXirType target, XrXirType error,
+    SourceName *reader, SourceValue *value) {
+    SourceName *check = source_json_record_match_reader(ctx, node, error);
+    SourceValue raw, decoded, matched, result;
+    if (!check || !source_function_call(ctx, node, reader, reader, (SourceExpectedType){0}, &raw) ||
+        !source_json_decode_record(ctx, node, target, raw, NULL, &decoded) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_IS_SOME,.type=XR_XIR_BOOL,
+            .args={decoded.id}}, &matched) ||
+        !source_json_record_call(ctx, node, check->index, &matched, 1, &result, NULL)) return false;
+    return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_UNWRAP,.type=target,
+        .args={decoded.id}}, value);
+}

@@ -528,6 +528,7 @@ def run_cold_json_require_path(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     consumers = set()
     for name, evidence in (("public_require_path", "public-json-require-path-cold"),
+                           ("public_record_path_require", "public-json-require-record-cold"),
                            ("invoke_live_json_object", "public-json-live-object-cold")):
         fixture = fixtures / f"{name}.xr"
         consumer = namespace / fixture.name
@@ -674,6 +675,7 @@ def main():
     run_public_json_document(args, work / "public-json-record-path", "public_record_path_get")
     run_public_json_document(args, work / "invoke-live-nullable-record", "invoke_live_nullable_record")
     run_public_json_document(args, work / "public-json-require-path", "public_require_path")
+    run_public_json_document(args, work / "public-json-require-record", "public_record_path_require")
     run_public_json_document(args, work / "public-json-path-edit", "public_path_edit")
     run_json_public_controls(args, work / "public-json-controls")
     run_public_json_document(args, work / "public-json-string-array", "public_string_array")

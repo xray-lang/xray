@@ -1942,14 +1942,17 @@ static bool source_json_require_call(SourceContext *ctx, AstNode *node,
         [XR_XIR_JSON_OBJECT_ARM] = "jsonRequirePathObject",
     };
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
-    const char *name = target == XR_XIR_JSON_VALUE ? "jsonRequirePathValue" :
+    const bool record = xr_xir_type_is_struct(&ctx->types, target);
+    const char *name = (target == XR_XIR_JSON_VALUE || record) ? "jsonRequirePathValue" :
         arm < XR_XIR_JSON_ARM_COUNT ? readers[arm] : NULL;
     if (!name) return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON path target has no admitted decoder");
     SourceName *error = source_json_nominal(ctx, "JSON", "PathError");
     if (!error) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.require needs its PathError declaration");
     SourceName *reader = source_json_path_declaration(ctx, call->callee, ctx->json_require_module, name,
-        target, error->type);
-    return reader && source_function_call(ctx, node, reader, reader, (SourceExpectedType){0}, value);
+        record ? XR_XIR_JSON_VALUE : target, error->type);
+    if (!reader) return false;
+    if (!record) return source_function_call(ctx, node, reader, reader, (SourceExpectedType){0}, value);
+    return source_json_require_record(ctx, node, target, error->type, reader, value);
 }
 
 #include "xxir_source_json_edit.inc.c"
