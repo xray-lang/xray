@@ -19,6 +19,7 @@ CRYPTO_SOURCES = (
     "tests/regression/10_stdlib/1403_crypto_sha512.xr",
     "tests/regression/10_stdlib/1404_crypto_aes.xr",
     "tests/regression/10_stdlib/1405_crypto_utils.xr",
+    "tests/regression/10_stdlib/1406_crypto_aead.xr",
 )
 HELPER = b'''export fn initialValue() -> i64 {
     return 41
