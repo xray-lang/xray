@@ -1511,8 +1511,8 @@ def run_json_generic_encode_controls(args, work):
         "tuple-field": (b"fn verify() {\n"
                         b'    const values: Map<string, i64> = {"key": 1}\n'
                         b"    print(box(('x', values)))\n}\nverify()\n"),
-        "union-arm": (b'const values: Map<string, bool> = {"key": true}\n'
-                      b"fn attempt(value: string | Map<string, bool>) { print(box(value)) }\n"
+        "union-arm": (b'const values: Map<string, i64> = {"key": 1}\n'
+                      b"fn attempt(value: string | Map<string, i64>) { print(box(value)) }\n"
                       b"attempt(values)\n"),
         "nested-union-array": (b"fn attempt(value: string | Array<Array<i64>>) { print(box(value)) }\n"
                                b"const row: Array<i64> = [7]\n"
@@ -1549,6 +1549,9 @@ def run_json_generic_encode_controls(args, work):
         "union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
                               b'print(decoded<string | i64>("typed"))\n',
                               b"type argument does not prove the declared constraint"),
+        "bool-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
+                                       b'print(decoded<string | Map<string, bool>>("typed"))\n',
+                                       b"type argument does not prove the declared constraint"),
     }
     for name, (source, message) in sources.items():
         denied = consumer_directory / f"{name}.xr"
@@ -1576,6 +1579,7 @@ def run_json_generic_union_encode(args, work):
         ("-rune-unions", "public_generic_rune_union_encode"),
         ("-json-array-union", "public_generic_json_array_union_encode"),
         ("-typed-array-unions", "public_generic_typed_array_union_encode"),
+        ("-bool-map-union", "public_generic_bool_map_union_encode"),
     )
     run_json_generic_value_fixtures(args, work, fixtures, cases)
 

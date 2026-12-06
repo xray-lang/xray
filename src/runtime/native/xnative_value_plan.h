@@ -185,7 +185,7 @@ static inline bool xrt_value_json_scalar_array_kind(XrtValueKind kind) {
         kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64;
 }
 
-static inline bool xrt_value_plan_array_string_union(const XrtValuePlanSpec *shape) {
+static inline bool xrt_value_plan_collection_string_union(const XrtValuePlanSpec *shape) {
     const size_t alignment = _Alignof(XrtManagedHeader *);
     if (shape->kind != XRT_VALUE_SUM || shape->json_scalar || !shape->dynamic_owners || shape->owned_count ||
         shape->field_count != 2 || !shape->fields || shape->sum.variant_count != 2 || !shape->sum.variants ||
@@ -200,7 +200,8 @@ static inline bool xrt_value_plan_array_string_union(const XrtValuePlanSpec *sha
             xrt_value_plan_view(field->type, &children[i]) != XRT_MANAGED_OK) return false;
     }
     if (children[0].kind != XRT_VALUE_STRING) return false;
-    if (xrt_value_json_scalar_array_kind(children[1].kind)) return !children[1].element;
+    if (children[1].kind == XRT_VALUE_MAP_STRING_BOOL || xrt_value_json_scalar_array_kind(children[1].kind))
+        return !children[1].element;
     return children[1].kind == XRT_VALUE_ARRAY_INLINE &&
         xrt_value_plan_view(children[1].element, &item) == XRT_MANAGED_OK && item.json_scalar &&
         item.sum.variant_count == XR_XIR_JSON_ARM_COUNT;

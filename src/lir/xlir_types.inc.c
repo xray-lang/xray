@@ -498,6 +498,9 @@ static bool lir_sum_names_valid(const XrLirModule *m, XrLirTypeView shape, const
             variant.name || variant.name_length) return false;
         for (uint32_t n = 0; n < variant.field_count; ++n) {
             XrLirRecordField field = fields[variant.field_begin + n];
+            if (field.type == XR_LIR_MAP_STRING_BOOL && (nominal || shape.count != 2 || v != 1 ||
+                variants[0].field_count != 1 || variant.field_count != 1 || fields[0].type != XR_LIR_STRING))
+                return false;
             /* Field types are the shape's concern; a nominal enum only adds names. */
             if (field.type == XR_LIR_JSON_CONTAINER ||
                 (nominal ? !lir_record_text_valid(field.name, field.name_length) :

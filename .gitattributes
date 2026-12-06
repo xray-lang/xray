@@ -280,3 +280,4 @@ tests/fixtures/lir_cli/json_scalar/public_generic_json_array_union_encode.out te
 tests/fixtures/lir_cli/json_scalar/public_materialized_nullable_class.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_generic_merge.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_generic_typed_array_union_encode.out text eol=lf
+tests/fixtures/lir_cli/json_scalar/public_generic_bool_map_union_encode.out text eol=lf

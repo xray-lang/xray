@@ -912,8 +912,8 @@ static void json_arrays_keep_their_element_plan(void) {
     MANAGED(xrt_value_image_get(receiving, optional_id, &optional_plan));
     LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[2], &unused, &mixed_id));
     LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[3], &unused, &unrelated_id));
-    CHECK(xrt_value_image_array_string_union(view, mixed_id - 1));
-    CHECK(!xrt_value_image_array_string_union(view, unrelated_id - 1));
+    CHECK(xrt_value_image_collection_string_union(view, mixed_id - 1));
+    CHECK(!xrt_value_image_collection_string_union(view, unrelated_id - 1));
     MANAGED(xrt_value_image_get(receiving, mixed_id, &mixed_plan));
     LAYOUT(xr_lir_value_layouts_lookup(layouts, json_type, &unused, &json_id));
     MANAGED(xrt_value_image_get(receiving, record_id, &plan));
@@ -981,28 +981,31 @@ static void json_arrays_keep_their_element_plan(void) {
     CHECK(owner.audit.final == 1);
 }
 
-static void typed_array_unions_hold_exact_family(void) {
+static void collection_unions_hold_exact_family(void) {
     typedef struct TaggedOwner { uint8_t tag; XrtManagedHeader *payload; } TaggedOwner;
-    enum { family_count = 4 };
-    const XrLirType elements[family_count] = {XR_LIR_I64, XR_LIR_STRING, XR_LIR_I1, XR_LIR_F64};
-    const XrtBackingArrayKind families[family_count] = {
+    enum { array_count = 4, collection_count = array_count + 1 };
+    const XrLirType elements[array_count] = {XR_LIR_I64, XR_LIR_STRING, XR_LIR_I1, XR_LIR_F64};
+    const XrtBackingArrayKind families[array_count] = {
         XRT_BACKING_ARRAY_I64, XRT_BACKING_ARRAY_STRING, XRT_BACKING_ARRAY_BOOL, XRT_BACKING_ARRAY_F64};
     const XrLirSumVariant variants[] = {{.field_count=1}, {.field_begin=1,.field_count=1}};
     XrLirModule *module = NULL;
-    XrLirValueLayoutKey roots[family_count] = {{0}};
+    XrLirValueLayoutKey roots[collection_count] = {{0}};
     LIR(xr_lir_module_create(NULL, &module));
-    for (uint32_t i = 0; i < family_count; ++i) {
+    for (uint32_t i = 0; i < array_count; ++i) {
         const XrLirRecordField fields[] = {{.type=XR_LIR_STRING}, {.type=XR_LIR_ARRAY,.array_element=elements[i]}};
         LIR(xr_lir_sum_type(module, fields, 2, variants, 2, &roots[i].type));
-        CHECK(xr_lir_invoke_array_string_union(module, roots[i].type));
     }
+    const XrLirRecordField map_fields[] = {{.type=XR_LIR_STRING}, {.type=XR_LIR_MAP_STRING_BOOL}};
+    LIR(xr_lir_sum_type(module, map_fields, 2, variants, 2, &roots[array_count].type));
+    for (uint32_t i = 0; i < collection_count; ++i)
+        CHECK(xr_lir_invoke_collection_string_union(module, roots[i].type));
     LIR(xr_lir_module_finish(module, NULL));
 
     Owner owner;
     owner_new(&owner, SIZE_MAX);
     XrLirValueLayouts *layouts = NULL;
     XrLirValueImage *image = NULL;
-    LAYOUT(xr_lir_value_layouts_create(module, roots, family_count, owner.billing, &layouts));
+    LAYOUT(xr_lir_value_layouts_create(module, roots, collection_count, owner.billing, &layouts));
     LAYOUT(xr_lir_value_image_create(layouts, owner.billing, &image));
     const XrtValueImage *view = xr_lir_value_image_view(image);
     XrtValueImagePlans *receiving = NULL;
@@ -1013,18 +1016,27 @@ static void typed_array_unions_hold_exact_family(void) {
     MANAGED(xrt_backing_types_init(owner.billing, &backings));
     MANAGED(xrt_managed_root_new(owner.billing, &root));
     MANAGED(xrt_managed_frame_enter(root, 1, &frame));
-    XrtManagedHeader *owners[family_count] = {0};
-    for (uint32_t i = 0; i < family_count; ++i) {
+    XrtManagedHeader *owners[collection_count] = {0};
+    for (uint32_t i = 0; i < array_count; ++i) {
         MANAGED(xrt_array_backing_with_capacity_create(frame, 0, &backings, families[i], 0));
         MANAGED(xrt_managed_slot_take(frame, 0, &owners[i]));
     }
-    for (uint32_t i = 0; i < family_count; ++i) {
+    XrtManagedOps *bool_map = NULL;
+    XrtManagedHeader *integer_map = NULL;
+    const XrtMapLiteral empty = {0};
+    XrtMapLiteralDuplicate duplicate = {0};
+    MANAGED(xrt_map_bool_value_ops(owner.billing, &bool_map));
+    MANAGED(xrt_map_bool_literal_create(frame, 0, bool_map, &empty, NULL, &duplicate));
+    MANAGED(xrt_managed_slot_take(frame, 0, &owners[array_count]));
+    MANAGED(xrt_map_backing_create(frame, 0, &backings, NULL, NULL, 0));
+    MANAGED(xrt_managed_slot_take(frame, 0, &integer_map));
+    for (uint32_t i = 0; i < collection_count; ++i) {
         uint32_t id = 0;
         const XrtValuePlan *unused = NULL, *plan = NULL;
         LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[i], &unused, &id));
-        CHECK(xrt_value_image_array_string_union(view, id - 1));
+        CHECK(xrt_value_image_collection_string_union(view, id - 1));
         MANAGED(xrt_value_image_get(receiving, id, &plan));
-        XrtManagedHeader *foreign = owners[(i + 1) % family_count];
+        XrtManagedHeader *foreign = i == array_count ? integer_map : owners[(i + 1) % array_count];
         TaggedOwner wrong = {1, foreign}, copied = {0}, moved = {0};
         CHECK(xrt_value_copy_empty(plan, &wrong, &copied) == XRT_MANAGED_ARGUMENT);
         CHECK(xrt_value_move_empty(plan, &wrong, &copied) == XRT_MANAGED_ARGUMENT);
@@ -1039,7 +1051,9 @@ static void typed_array_unions_hold_exact_family(void) {
         xrt_value_drop(plan, &moved);
         CHECK(xr_signed_rc_read(&owners[i]->references) == 1);
     }
-    for (uint32_t i = 0; i < family_count; ++i) xrt_managed_drop(owners[i]);
+    for (uint32_t i = 0; i < collection_count; ++i) xrt_managed_drop(owners[i]);
+    xrt_managed_drop(integer_map);
+    xrt_managed_ops_drop(bool_map);
     MANAGED(xrt_managed_root_destroy(&root));
     xrt_backing_types_drop(&backings);
     xrt_value_image_drop(&receiving);
@@ -1924,7 +1938,7 @@ int main(void) {
     record_arrays_keep_their_exact_backing();
     nullable_json_value_checks_its_selected_arm();
     json_arrays_keep_their_element_plan();
-    typed_array_unions_hold_exact_family();
+    collection_unions_hold_exact_family();
     class_array_elements_keep_their_exact_backing();
     imported_nullable_array_elements_are_remapped();
     class_optional_i64_fields_keep_their_inline_layout();
