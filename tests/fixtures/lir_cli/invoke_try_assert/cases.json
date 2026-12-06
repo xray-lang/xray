@@ -15,6 +15,7 @@
   "parallel_foreach_limits": {"exit": 0, "stdout": "0\nbad workers\n0\n7\n0\n", "stderr": ""},
   "parallel_foreach_nested": {"exit": 0, "stdout": "2\n1571840\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}},
   "parallel_reduce_effectful": {"source_error": ":8:1: error: parallel.reduce combine requires a side-effect-free scalar function"},
+  "parallel_reduce_branch_combine": {"exit": 0, "stdout": "1\n17\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}},
   "parallel_plan_capture": {"source_error": ":6:5: error: parallel callback captures must be immutable and Sendable"},
   "parallel_plan_reduce_effectful": {"source_error": ":5:7: error: parallel.reduce combine requires a side-effect-free scalar function"},
   "direct_throw_scalar_payload": {"exit": 0, "stdout": "37\n", "stderr": ""},

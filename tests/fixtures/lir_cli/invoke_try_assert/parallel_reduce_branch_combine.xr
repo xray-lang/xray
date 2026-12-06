@@ -1,0 +1,12 @@
+import parallel
+
+nosuspend fn firstNonzero(left: i64, right: i64) -> i64 {
+    if (left != 0) {
+        return left
+    }
+    return right
+}
+
+const options = parallel.Options(2)
+print(try! parallel.reduce(0..1024, 0, i => i + 1, firstNonzero, options))
+print(try! parallel.reduce(0..1024, 17, i => i + 1, firstNonzero, options))
