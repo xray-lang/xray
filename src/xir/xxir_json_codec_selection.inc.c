@@ -1312,6 +1312,37 @@ static bool json_nullable_record_reader_return(const XrXirModule *module, const 
 #include "xxir_json_class_array_decode_verify.inc.c"
 #include "xxir_json_record_map_decode_verify.inc.c"
 
+static bool json_rest_reader_array_cursor(const XrXirTypes *types, const XrXirFunction *body,
+    const XrXirInstruction *selected, uint32_t vector) {
+    uint32_t point = (uint32_t)(selected - body->instructions);
+    uint32_t row = json_class_reader_block(body, point);
+    if (!row || row >= body->block_count || body->blocks[row].first != point) return false;
+    const XrXirInstruction *guard = json_array_reader_block(body, row - 1, 3);
+    if (!guard) return false;
+    uint32_t head = (uint32_t)(guard - body->instructions);
+    const XrXirInstruction *length = json_class_reader_value(body, guard[1].args[1], head);
+    const XrXirInstruction *store = json_class_reader_value(body, guard[0].args[0], head);
+    if (!length || length->op != XR_XIR_ARRAY_LEN || length->type != XR_XIR_I64 || length->args[0] != vector ||
+        !store || store->op != XR_XIR_CELL_NEW) return false;
+    const XrXirInstruction *first = json_class_reader_value(body, store->args[0], (uint32_t)(store - body->instructions));
+    JsonRecordArrayLoop loop;
+    return first && first->op == XR_XIR_CONST_INT && first->type == XR_XIR_I64 && first->immediate == 0 &&
+        json_array_reader_cell(types, body, store, first) &&
+        json_array_reader_loop(body, row - 1, guard[0].args[0], guard[1].args[1], &loop) &&
+        selected->args[1] == loop.index;
+}
+
+static bool json_rest_reader_field_ordinal(const XrXirTypes *types, const XrXirFunction *body,
+    const XrXirInstruction *selected, const XrXirInstruction *scanner, unsigned key_argument) {
+    uint32_t point = (uint32_t)(selected - body->instructions);
+    const XrXirInstruction *ordinal = json_class_reader_value(body, selected->args[1], point);
+    const XrXirInstruction *keys = json_class_reader_value(body, body->operands[scanner->args[0] + key_argument],
+        (uint32_t)(scanner - body->instructions));
+    return ordinal && ordinal->op == XR_XIR_CONST_INT && ordinal->type == XR_XIR_I64 && ordinal->immediate >= 0 &&
+        keys && keys->op == XR_XIR_ARRAY_NEW && xir_json_array_element(types, keys->type) == XR_XIR_STRING &&
+        (uint64_t)ordinal->immediate < keys->args[1];
+}
+
 /* Trace selected tokens back to the original document and index. Array readers
  * may select child entries. Nested record selection retains its original policy. */
 static XrXirStatus json_rest_reader_token(const XrXirModule *module, const XrXirFunction *body,
@@ -1327,14 +1358,16 @@ static XrXirStatus json_rest_reader_token(const XrXirModule *module, const XrXir
         if (!selected || selected->op != XR_XIR_ARRAY_GET || selected->type != XR_XIR_I64)
             return XR_XIR_BAD_TYPE;
         uint32_t vector = selected->args[0];
-        if (vector >= token) return XR_XIR_BAD_TYPE;
-        if (vector == document[2]) return XR_XIR_OK;
+        if (vector < document[2] || vector >= token) return XR_XIR_BAD_TYPE;
         const XrXirInstruction *nested = json_class_reader_value(body, vector, token - body->parameter_count);
-        if (vector < document[2] || !nested || nested->type != body->instructions[1].type)
-            return XR_XIR_BAD_TYPE;
+        if (!nested || nested->type != body->instructions[1].type) return XR_XIR_BAD_TYPE;
+        if (vector == document[2])
+            return json_rest_reader_field_ordinal(module->types, body, selected, nested, 2) ? XR_XIR_OK : XR_XIR_BAD_TYPE;
         bool entries = array && json_rest_reader_call(module, body, nested, owner, "jsonParseRestArrayEntries", 3);
-        if (!entries && !json_rest_reader_call(module, body, nested, owner, "jsonParseRestNestedTokens", 6))
-            return XR_XIR_BAD_TYPE;
+        if (entries) {
+            if (!json_rest_reader_array_cursor(module->types, body, selected, vector)) return XR_XIR_BAD_TYPE;
+        } else if (!json_rest_reader_call(module, body, nested, owner, "jsonParseRestNestedTokens", 6) ||
+            !json_rest_reader_field_ordinal(module->types, body, selected, nested, 3)) return XR_XIR_BAD_TYPE;
         const uint32_t *arguments = body->operands + nested->args[0];
         if (arguments[0] != document[0] || arguments[1] != document[1] || (!entries && arguments[5] != 1))
             return XR_XIR_BAD_TYPE;
@@ -1364,6 +1397,14 @@ static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, c
         entries->type != body->instructions[1].type ||
         !json_rest_reader_call(module, body, entries, owner, "jsonParseWithRestTokens", 4) ||
         body->operands[entries->args[0]] != arguments[0] || body->operands[entries->args[0] + 1] != arguments[1])
+        return XR_XIR_BAD_TYPE;
+
+    XrXirStatus field_status = json_array_reader_fields(module, construction, body, entries, 2, schema, control);
+    if (field_status != XR_XIR_OK) return field_status;
+    const XrXirTypeNode *record = xr_xir_type_node(module->types, schema);
+    const XrXirInstruction *count = json_class_reader_value(body, arguments[3], rest_id - body->parameter_count);
+    if (!count || count->op != XR_XIR_CONST_INT || count->type != XR_XIR_I64 ||
+        count->immediate != module->types->nominals->declarations[record->nominal.declaration].field_count)
         return XR_XIR_BAD_TYPE;
 
     bool derived = xr_xir_type_is_class(module->types, schema);
