@@ -43,6 +43,7 @@
     "test_lir_catalog_json_generic_collections",
     "test_lir_catalog_json_float_map_parse",
     "test_lir_catalog_json_nullable_scalar_array_parse",
+    "test_lir_catalog_json_class_array_parse",
     "test_lir_catalog_json_generic_nullable_materialized",
     "test_lir_catalog_json_generic_optional_record_materialized",
     "test_lir_catalog_json_generic_imported_record_materialized",

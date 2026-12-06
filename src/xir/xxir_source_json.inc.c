@@ -32,7 +32,8 @@ static XrXirType source_json_optional_record_payload(const SourceContext *ctx, X
 }
 static XrXirType source_json_record_array_element(const SourceContext *ctx, XrXirType type) {
     XrXirType element = xr_xir_array_element(&ctx->types, type);
-    return xr_xir_type_is_struct(&ctx->types, element) ? element : XR_XIR_UNIT;
+    return xr_xir_type_is_struct(&ctx->types, element) || xr_xir_type_is_class(&ctx->types, element) ?
+        element : XR_XIR_UNIT;
 }
 
 static bool source_json_enum_name(SourceContext *ctx, const char *name) {

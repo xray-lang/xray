@@ -1344,6 +1344,12 @@ def run_json_generic_collection_controls(args, work):
     run_cold_json_parse_cases(args, work, ((boolean_map, "cold-bool-map-parse"),))
 
 
+def run_json_class_array_parse(args, work):
+    fixture = "public_class_array_parse"
+    run_public_json_document(args, work / "warm-class-array-parse", fixture)
+    run_cold_json_parse_cases(args, work, ((fixture, "cold-class-array-parse"),))
+
+
 def run_json_nullable_scalar_array_parse(args, work):
     fixture = "public_nullable_scalar_array_parse"
     run_public_json_document(args, work / "warm-nullable-scalar-array-parse", fixture)
@@ -1998,6 +2004,7 @@ def main():
         "json_generic_collections": run_json_generic_collection_controls,
         "json_float_map_parse": run_json_float_map_parse,
         "json_nullable_scalar_array_parse": run_json_nullable_scalar_array_parse,
+        "json_class_array_parse": run_json_class_array_parse,
         "json_generic_nullable_materialized": run_json_generic_nullable_materialized_controls,
         "json_generic_optional_record_materialized": run_json_generic_optional_record_materialized,
         "json_generic_imported_record_materialized": run_json_generic_imported_record_materialized,

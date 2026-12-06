@@ -1527,7 +1527,7 @@ static bool source_json_parse_record(SourceContext *, AstNode *, const SourceDir
 static bool source_json_parse_optional_record(SourceContext *, AstNode *, const SourceDirectArguments *,
     const SourceJsonClassSchema *, XrXirType, SourceValue *);
 static bool source_json_parse_record_collection(SourceContext *, AstNode *, const SourceDirectArguments *,
-    XrXirType, bool, SourceValue *);
+    XrXirType, bool, const SourceJsonClassSchema *, SourceValue *);
 static bool source_json_parse_optional_collection(SourceContext *, AstNode *, const SourceDirectArguments *,
     XrXirType, XrXirType, SourceValue *);
 static bool source_json_parse_nested_array(SourceContext *, AstNode *, const SourceDirectArguments *, SourceValue *);
@@ -1592,11 +1592,11 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
         if (optional_record)
             return source_json_parse_optional_record(ctx, node, &prepared, classes, optional_record, value);
         if (record_element)
-            return source_json_parse_record_collection(ctx, node, &prepared, record_element, false, value);
+            return source_json_parse_record_collection(ctx, node, &prepared, record_element, false, classes, value);
         if (record_map && optional_payload)
             return source_json_parse_optional_collection(ctx, node, &prepared, optional_payload, record_map, value);
         if (record_map)
-            return source_json_parse_record_collection(ctx, node, &prepared, record_map, true, value);
+            return source_json_parse_record_collection(ctx, node, &prepared, record_map, true, NULL, value);
         if (nested_array)
             return source_json_parse_nested_array(ctx, node, &prepared, value);
         if (!classes && !ctx->comptime_capacity && !ctx->literal_definition &&

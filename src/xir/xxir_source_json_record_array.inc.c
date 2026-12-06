@@ -305,7 +305,7 @@ static bool source_json_parse_optional_collection(SourceContext *ctx, AstNode *n
     SourceGuard guard;
     SourceDirectArguments inner = {.values=call->values,.count=call->count,.result=payload,.signature=call->signature};
     if (!source_guard_open(ctx, is_null, true, &guard)) return false;
-    bool parsed = record_map ? source_json_parse_record_collection(ctx, node, &inner, record_map, true, &decoded) :
+    bool parsed = record_map ? source_json_parse_record_collection(ctx, node, &inner, record_map, true, NULL, &decoded) :
         source_json_parse_nested_array(ctx, node, &inner, &decoded);
     if (!parsed || !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=call->result,.args={decoded.id}},
         &present)) return false;
@@ -342,15 +342,15 @@ static bool source_json_prepare_record_collection(SourceContext *ctx, AstNode *n
     if (map && !source_tuple_projection(ctx, node, item, 1, &token)) return false;
 
     const SourceJsonRecordDecoder decoder = {.strings=strings,.flags=flags,.scanner=reader->index,
-        .unknown=call->values[1],.defer_structs=true,.nested_arrays=true};
+        .unknown=call->values[1],.classes=stage->layout.classes,.defer_structs=true,.nested_arrays=true};
     const SourceJsonRecordInput input = {.type=element,.token=token,.depth=depth,.bound=call->signature,
         .deferred=pending,.collection_scanner=collection_signature};
     return source_json_parse_record_value(ctx, node, &decoder, &input, &row);
 }
 
 static bool source_json_parse_record_collection(SourceContext *ctx, AstNode *node, const SourceDirectArguments *call,
-    XrXirType element, bool map, SourceValue *value) {
-    SourceJsonArrayStage stage = {0};
+    XrXirType element, bool map, const SourceJsonClassSchema *classes, SourceValue *value) {
+    SourceJsonArrayStage stage = {.layout={.classes=classes}};
     SourceValue scanned;
     SourceJsonPendingRecord *pending = NULL;
     return source_json_prepare_record_collection(ctx, node, call, element, map, 128, &stage, &scanned, &pending) &&
