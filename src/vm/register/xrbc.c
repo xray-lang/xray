@@ -1657,6 +1657,66 @@ static XrtManagedStatus rbc_parallel_map_into(const XrRbcModule *module, XrRbcSt
     return status;
 }
 
+typedef struct RbcParallelPlanWork {
+    const RbcParallelRange *range;
+    XrRbcExecution *execution;
+    int64_t state;
+    uint64_t begin, end;
+} RbcParallelPlanWork;
+
+static void rbc_parallel_plan_dispatch(void *context) {
+    RbcParallelPlanWork *work = context;
+    for (uint64_t offset = work->begin; offset < work->end; ++offset) {
+        int64_t arguments[] = {work->state, work->range->start + (int64_t)offset};
+        (void)rbc_parallel_invoke(work->execution, work->range, arguments, 2);
+    }
+}
+
+static void rbc_parallel_plan_lane(void *context, uint32_t lane, int64_t state,
+    uint64_t begin, uint64_t end) {
+    (void)lane;
+    const RbcParallelRange *range = context;
+    XrRbcExecution *execution = rbc_parallel_prepare(range, 2, NULL);
+    RbcParallelPlanWork work = {range, execution, state, begin, end};
+    XrtExecutionFailure failure = {0};
+    bool complete = xrt_execution_task_step(&execution->values, rbc_parallel_plan_dispatch, &work, &failure);
+    rbc_task_drop(execution);
+    if (!complete) xrt_execution_rethrow_take(&failure);
+}
+
+static XrtManagedStatus rbc_parallel_plan_range(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, const uint32_t *args, uint32_t result, uint32_t source) {
+    int64_t bounds[3];
+    XrtManagedStatus status = rbc_parallel_bounds(stack, activation, args + 1, bounds);
+    if (status != XRT_MANAGED_OK) return status;
+
+    const XrLirValueHome *home = rbc_value_home(activation->code, args[0]);
+    const XrtManagedHeader *instance = NULL;
+    const XrtValuePlan *plan = NULL;
+    status = rbc_value_borrow_header(rbc_value_origin(activation, args[0]), home, &instance);
+    if (status == XRT_MANAGED_OK) status = rbc_value_image_plan(module, stack, home->type, &plan);
+    if (status != XRT_MANAGED_OK) return status;
+
+    int64_t start = bounds[0], count = bounds[1], workers = bounds[2];
+    RbcParallelRange range = {0};
+    if (count) {
+        status = rbc_parallel_receive(module, stack, activation, args[4], 2, false, start, source, &range);
+        if (status != XRT_MANAGED_OK) return status;
+    }
+    const XrtPlanI64Dispatch dispatch = {
+        .instance=(XrtManagedHeader *)instance, .plan=plan, .lifecycle_field=2, .lanes_field=1, .empty_field=3,
+        .count=count, .workers=workers, .callback=rbc_parallel_plan_lane, .context=&range
+    };
+    int64_t outcome;
+    XrtExecutionFailure failure = {0};
+    status = xrt_sched_plan_i64(xrt_execution_tasks(), &dispatch, &outcome, &failure);
+    if (range.captures) xrt_native_task_frame_free(range.captures);
+    if (failure.kind) xrt_execution_rethrow_take(&failure);
+    if (status == XRT_MANAGED_OK)
+        memcpy(&rbc_value_register(stack, activation, result)->bits, &outcome, sizeof(outcome));
+    return status;
+}
+
 typedef struct RbcParallelReduce {
     RbcParallelRange body, combine;
     XrRbcExecution *merge;

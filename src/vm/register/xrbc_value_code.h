@@ -139,7 +139,10 @@ typedef enum XrRbcValueOperation {
     /* Reduce adds its initial i64 before the body and binary merge callable. */
     XR_RBC_VALUE_PARALLEL_REDUCE,
     /* MapInto adds a borrowed Array ref; index and window name its replacement event and staging home. */
-    XR_RBC_VALUE_PARALLEL_MAP_INTO
+    XR_RBC_VALUE_PARALLEL_MAP_INTO,
+    XR_RBC_VALUE_PARALLEL_PLAN_LIMIT,
+    /* first/count carries Plan, start, count, requested workers, and the lane callback. */
+    XR_RBC_VALUE_PARALLEL_PLAN_RANGE
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

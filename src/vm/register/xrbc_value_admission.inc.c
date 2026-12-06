@@ -1048,6 +1048,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_FUNCTION_NEW && a.operation!=XR_RBC_VALUE_FUNCTION_CALL &&
         a.operation!=XR_RBC_VALUE_PARALLEL_RANGE && a.operation!=XR_RBC_VALUE_PARALLEL_MAP &&
         a.operation!=XR_RBC_VALUE_PARALLEL_REDUCE && a.operation!=XR_RBC_VALUE_PARALLEL_MAP_INTO &&
+        a.operation!=XR_RBC_VALUE_PARALLEL_PLAN_RANGE &&
         a.operation!=XR_RBC_VALUE_FUNCTION_ALIAS && a.operation!=XR_RBC_VALUE_SLICE &&
         a.operation!=XR_RBC_VALUE_SUM_NEW && a.operation!=XR_RBC_VALUE_SUM_WIDEN &&
         a.operation!=XR_RBC_VALUE_HOST_FILE_WRITE &&
@@ -1213,6 +1214,21 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_RUNE_CHECK: case XR_RBC_VALUE_RUNE_WHITESPACE:
         return !a.index && !a.other && rbc_value_scalar(code,function,a.source,XR_RBC_BITS) &&
             rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
+    case XR_RBC_VALUE_PARALLEL_PLAN_LIMIT:
+        return owned && !a.other && !a.index &&
+            rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
+            rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
+    case XR_RBC_VALUE_PARALLEL_PLAN_RANGE: {
+        if (!owned || a.source || a.other || a.index || a.window || a.count != 5 ||
+            a.first > code->argument_count || a.count > code->argument_count - a.first || !code->arguments ||
+            !rbc_value_scalar(code, function, a.result, XR_RBC_BITS)) return false;
+        const uint32_t *args = code->arguments + a.first;
+        if (!rbc_value_inline(module, code, args[0], false) ||
+            rbc_value_kind(module, code, args[0]) != XRT_VALUE_CLASS) return false;
+        for (uint32_t p = 1; p < 4; ++p)
+            if (!rbc_value_scalar(code, function, args[p], XR_RBC_BITS)) return false;
+        return rbc_parallel_signature(module, rbc_value_signature(module, code, args[4]), 2, false);
+    }
     case XR_RBC_VALUE_PARALLEL_MAP_INTO: {
         const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(module);
         const XrLirValueHomes *homes = code->homes;
