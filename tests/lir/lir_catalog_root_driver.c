@@ -9,6 +9,7 @@
 #include "lir_catalog_execution.h"
 #include "runtime/native/xnative_execution.h"
 #include "shared/xr_value_format_core.h"
+#include "xir/xxir_core_source_identity.h"
 
 typedef struct CatalogPath {
     const char *namespace_id;
@@ -32,8 +33,10 @@ static void bind_catalog_paths(const XrXirCompileContext *context, const XrXirMo
     const CatalogPath *paths, size_t count, const char *physical, const char *bound,
     XrXirLibraryModuleInput *bindings) {
     for (size_t i = 0; i < count; ++i) {
-        XrModuleIdentityAuthority origin = {XR_MODULE_IDENTITY_STDLIB, paths[i].namespace_id, physical};
-        XrModuleIdentityAuthority binding = {XR_MODULE_IDENTITY_STDLIB, paths[i].namespace_id, bound};
+        const bool file = paths[i].logical != NULL;
+        XrModuleIdentityKind kind = file ? XR_MODULE_IDENTITY_STDLIB : XR_MODULE_IDENTITY_MEMORY;
+        XrModuleIdentityAuthority origin = {kind, paths[i].namespace_id, file ? physical : NULL};
+        XrModuleIdentityAuthority binding = {kind, paths[i].namespace_id, file ? bound : NULL};
         char *canonical = NULL;
         CHECK(xr_compile_module_identity_from_logical(context->resources, &origin, paths[i].logical,
             &canonical) == XR_MODULE_OK);
@@ -45,7 +48,13 @@ static void bind_catalog_paths(const XrXirCompileContext *context, const XrXirMo
         }
         xr_compile_resources_free(canonical);
     }
-    for (size_t i = 0; i < count; ++i) CHECK(bindings[i].logical_path);
+    for (size_t i = 0; i < count; ++i) {
+        if (!bindings[i].authority.namespace_id) {
+            const XrXirSourceModule *actual = &module->declarations->modules[i];
+            fprintf(stderr, "No Catalog binding for %.*s\n", (int)actual->name_length, actual->name);
+        }
+        CHECK(bindings[i].authority.namespace_id);
+    }
 }
 
 static XrXirLibraryCatalog *provider_catalog(const XrXirCompileContext *context,
@@ -119,6 +128,35 @@ static const CatalogPath cold_dynamic_paths[] = {
     {"prelude", "prelude/builtin_symbols.def"},
     {"json", "json/path-require.xr"},
 };
+
+static const CatalogPath cold_merge_provider = {"json", "json/merge-rest.xr"};
+
+/* The producer installs a copy of the core assertion source under the
+ * receiving module identity. Bind that exact dependency in the cold packet. */
+static void cold_merge_core_namespace(const XrXirCompileContext *context, const char *physical,
+    char *name, size_t capacity) {
+    const CatalogPath *provider = &cold_merge_provider;
+    XrModuleIdentityAuthority file = {XR_MODULE_IDENTITY_STDLIB, provider->namespace_id, physical};
+    XrModuleIdentityAuthority core = {XR_MODULE_IDENTITY_MEMORY, XIR_CORE_SOURCE_NAMESPACE, NULL};
+    char *identities[2] = {NULL, NULL};
+    CHECK(xr_compile_module_identity_from_logical(context->resources, &file, provider->logical,
+        &identities[0]) == XR_MODULE_OK);
+    CHECK(xr_compile_module_identity_from_logical(context->resources, &core, NULL, &identities[1]) == XR_MODULE_OK);
+    static const char prefix[] = "xray-core-copy-v1.";
+    static const char hex[] = "0123456789abcdef";
+    CHECK(sizeof(prefix) + 1 + 2 * (strlen(identities[0]) + strlen(identities[1])) <= capacity);
+    memcpy(name, prefix, sizeof(prefix) - 1);
+    size_t at = sizeof(prefix) - 1;
+    for (size_t part = 0; part < 2; ++part) {
+        if (part) name[at++] = '.';
+        for (const unsigned char *byte = (const unsigned char *)identities[part]; *byte; ++byte) {
+            name[at++] = hex[*byte >> 4];
+            name[at++] = hex[*byte & 15];
+        }
+        xr_compile_resources_free(identities[part]);
+    }
+    name[at] = '\0';
+}
 
 static const CatalogPath cold_edit_paths[] = {
     {"json", "json/path-editing.xr"},
@@ -233,7 +271,8 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const bool produce_parse = !strcmp(argv[1], "cold-produce-parse");
     const bool produce_require = !strcmp(argv[1], "cold-produce-require");
     const bool produce_edit = !strcmp(argv[1], "cold-produce-edit");
-    const bool produce = produce_object || produce_dynamic || produce_encode || produce_parse || produce_require || produce_edit ||
+    const bool produce_merge = !strcmp(argv[1], "cold-produce-merge");
+    const bool produce = produce_object || produce_dynamic || produce_encode || produce_parse || produce_require || produce_edit || produce_merge ||
         !strcmp(argv[1], "cold-produce");
     const bool format = !strcmp(argv[1], "cold-format");
     const bool object = !strcmp(argv[1], "cold-object");
@@ -244,20 +283,23 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const bool required_reader = require_path || produce_require;
     const bool edit_path = !strcmp(argv[1], "cold-edit");
     const bool path_editor = edit_path || produce_edit;
-    const bool json = object || dynamic || encode || parse || path_editor || require_path || produce_object || produce_dynamic ||
+    const bool merge_rest = !strcmp(argv[1], "cold-merge");
+    const bool json_merge = merge_rest || produce_merge;
+    const bool json = object || dynamic || encode || parse || path_editor || json_merge || require_path || produce_object || produce_dynamic ||
         produce_encode || produce_parse || produce_require;
     /* The cold parse packet contains only the JSON provider and its dependencies. */
     const CatalogPath *paths = path_editor ? cold_edit_paths : object || produce_object ? cold_object_paths :
         encode || produce_encode ? cold_encode_paths : parse || produce_parse ? parse_paths + 1 : cold_dynamic_paths;
     const size_t dynamic_count = sizeof(cold_dynamic_paths) / sizeof(*cold_dynamic_paths);
-    const size_t module_count = path_editor ? sizeof(cold_edit_paths) / sizeof(*cold_edit_paths) :
+    const size_t module_count = json_merge ? 2 :
+        path_editor ? sizeof(cold_edit_paths) / sizeof(*cold_edit_paths) :
         object || produce_object ? sizeof(cold_object_paths) / sizeof(*cold_object_paths) :
         encode || produce_encode ? sizeof(cold_encode_paths) / sizeof(*cold_encode_paths) :
         parse || produce_parse ? sizeof(parse_paths) / sizeof(*parse_paths) - 1 :
         json ? (required_reader ? dynamic_count : dynamic_count - 1) : 1;
     const bool map = !strcmp(argv[1], "cold-map");
     const bool reject_map = !strcmp(argv[1], "cold-reject-map");
-    const bool plain = format || object || dynamic || encode || parse || require_path || edit_path || map;
+    const bool plain = format || object || dynamic || encode || parse || require_path || edit_path || merge_rest || map;
     const bool execute = plain || !strcmp(argv[1], "cold-execute");
     const bool reject = !strcmp(argv[1], "cold-reject");
     const bool reject_digest = !strcmp(argv[1], "cold-reject-digest");
@@ -283,10 +325,18 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const char *logical = format ? "time/plain_scalar_format.xr" : (map || reject_map) ?
         "time/plain_map.xr" : assertion_module;
     XrXirLibraryModuleInput bindings[sizeof(parse_paths) / sizeof(*parse_paths)] = {0};
+    char core_namespace[256];
     if (json) {
         CHECK(module_count <= sizeof(bindings) / sizeof(*bindings));
         const XrXirModule *module = xr_xir_compile_artifact_module(checked);
         CHECK(module && module->declarations && module->declarations->module_count == module_count);
+        CatalogPath merge_paths[2];
+        if (json_merge) {
+            cold_merge_core_namespace(context, physical, core_namespace, sizeof(core_namespace));
+            merge_paths[0] = cold_merge_provider;
+            merge_paths[1] = (CatalogPath){core_namespace, NULL};
+            paths = merge_paths;
+        }
         bind_catalog_paths(context, module, paths, module_count, physical, physical, bindings);
     } else {
         bindings[0] = (XrXirLibraryModuleInput){{XR_MODULE_IDENTITY_STDLIB, "time", physical}, logical};
@@ -317,8 +367,14 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const XrModuleResourceBinding *rows = xr_xir_compile_library_catalog_resources_v2(catalog, &count);
     CHECK(count == module_count && rows);
     for (size_t i = 0; i < count; ++i) {
-        CHECK(rows[i].checked && !strcmp(rows[i].logical_path, bindings[i].logical_path));
-        CHECK(!strcmp(rows[i].authority.physical_root, physical));
+        CHECK(rows[i].checked && rows[i].authority.kind == bindings[i].authority.kind);
+        if (bindings[i].authority.kind == XR_MODULE_IDENTITY_MEMORY) {
+            CHECK(!rows[i].logical_path && !rows[i].authority.physical_root);
+            CHECK(!strcmp(rows[i].authority.namespace_id, bindings[i].authority.namespace_id));
+        } else {
+            CHECK(!strcmp(rows[i].logical_path, bindings[i].logical_path));
+            CHECK(!strcmp(rows[i].authority.physical_root, physical));
+        }
     }
     char *consumer = NULL;
     CHECK(xr_realpath_owned(&policy, argv[5], &consumer) == XR_OS_IO_OK);

@@ -272,7 +272,7 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected, *,
     vm = invoke(work, "vm-and-emit", [args.driver, mode, root, packet, digest, consumer.parent,
                 consumer, generated, "both"], env=env)
     require(vm == (0, expected, b"") and generated.is_file() and not binary.exists(), (vm, work))
-    command = (dynamic_compile_command(args, generated, binary) if mode in ("cold-dynamic", "cold-encode", "cold-parse", "cold-require", "cold-edit")
+    command = (dynamic_compile_command(args, generated, binary) if mode in ("cold-dynamic", "cold-encode", "cold-parse", "cold-require", "cold-edit", "cold-merge")
                else compile_command(args, generated, binary))
     build = invoke(work, "native-build", command)
     require(build[0] == 0 and binary.is_file(), (build, work))
@@ -288,13 +288,7 @@ def dynamic_compile_command(args, generated, binary):
     return command
 
 
-def run_public_json_document(args, work, fixture_name):
-    work.mkdir()
-    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar" / (fixture_name + ".xr")
-    expected = fixture.with_suffix(".out").read_bytes()
-    binary = work / ("public-json.exe" if os.name == "nt" else "public-json")
-    vm = invoke(work, "vm", [args.binary, "run", fixture])
-    require(vm == (0, expected, b""), (vm, work))
+def build_public_json_document(args, work, fixture, binary):
     if args.asan:
         source = work / "public-json.c"
         emit = invoke(work, "emit", [args.binary, "build", "--c-only", fixture, "-o", source])
@@ -304,8 +298,30 @@ def run_public_json_document(args, work, fixture_name):
         command = [args.binary, "build", "--native", fixture, "-o", binary]
     build = invoke(work, "build", command)
     require(build[0] == 0 and binary.is_file(), (build, work))
+
+
+def run_public_json_document(args, work, fixture_name):
+    work.mkdir()
+    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar" / (fixture_name + ".xr")
+    expected = fixture.with_suffix(".out").read_bytes()
+    binary = work / ("public-json.exe" if os.name == "nt" else "public-json")
+    vm = invoke(work, "vm", [args.binary, "run", fixture])
+    require(vm == (0, expected, b""), (vm, work))
+    build_public_json_document(args, work, fixture, binary)
     native = invoke(work, "native", [binary])
     require(native == vm, (vm, native, work))
+
+
+def run_json_merge_conflict(args, work):
+    work.mkdir()
+    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar/merge_rest_conflict.xr"
+    binary = work / ("merge-conflict.exe" if os.name == "nt" else "merge-conflict")
+    vm = invoke(work, "vm", [args.binary, "run", fixture])
+    build_public_json_document(args, work, fixture, binary)
+    native = invoke(work, "native", [binary])
+    message = b"[Uncaught Panic] E0445: JSON.merge: rest conflicts with a declared top-level field"
+    require(vm == native and vm[:2] == (1, b"") and vm[2].splitlines()[0] == message,
+            (vm, native, work))
 
 
 def run_json_public_controls(args, work):
@@ -560,6 +576,24 @@ def run_cold_json_edit_path(args, work):
     require(set(root.rglob("*.xr")) == {consumer} and not (root / "prelude").exists(), root)
 
 
+def run_cold_json_merge_rest(args, work):
+    case = work / "cold-json-merge"
+    root = case / "stdlib"
+    namespace = root / "json"
+    namespace.mkdir(parents=True)
+    provider = namespace / "merge-rest.xr"
+    shutil.copyfile(args.source_root / "stdlib/json/merge-rest.xr", provider)
+    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
+    packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-merge", env=env)
+    provider.rename(case / "removed-provider.xr")
+    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar/public_merge_rest.xr"
+    consumer = namespace / fixture.name
+    shutil.copyfile(fixture, consumer)
+    run_cold_pair(args, work / "public-json-merge-cold", "cold-merge", root,
+                  packet, digest, consumer, fixture.with_suffix(".out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer}, root)
+
+
 def run_cold_json_record_parse(args, work):
     case = work / "cold-json-record-parse"
     root = case / "stdlib"
@@ -655,6 +689,7 @@ def run_json_read_controls(args, work):
 
 def run_json_write_controls(args, work):
     run_cold_json_edit_path(args, work)
+    run_cold_json_merge_rest(args, work)
     run_cold_json_encoding(args, work)
 
 
@@ -672,6 +707,8 @@ def run_json_warm_controls(args, work):
     run_public_json_document(args, work / "public-json-require-path", "public_require_path")
     run_public_json_document(args, work / "public-json-require-record", "public_record_path_require")
     run_public_json_document(args, work / "public-json-path-edit", "public_path_edit")
+    run_public_json_document(args, work / "public-json-merge", "public_merge_rest")
+    run_json_merge_conflict(args, work / "public-json-merge-conflict")
     run_json_public_controls(args, work / "public-json-controls")
     run_public_json_document(args, work / "public-json-string-array", "public_string_array")
 

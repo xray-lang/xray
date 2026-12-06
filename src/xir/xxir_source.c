@@ -1364,6 +1364,7 @@ static bool source_instantiation(SourceContext *ctx, AstNode *node, XrXirDeclara
 #include "xxir_source_inference_result.inc.c"
 #include "xxir_source_tuple.inc.c"
 static bool source_json_encoding_operand(SourceContext *, AstNode *, SourceValue *);
+static bool source_json_encode_record(SourceContext *, AstNode *, SourceValue, unsigned, SourceValue *);
 static bool source_json_carrier(SourceContext *, AstNode *, SourceValue *);
 #include "xxir_source_call_plan.inc.c"
 #include "xxir_source_rest_arguments.inc.c"
@@ -1956,6 +1957,7 @@ static bool source_json_require_call(SourceContext *ctx, AstNode *node,
 }
 
 #include "xxir_source_json_edit.inc.c"
+#include "xxir_source_json_merge.inc.c"
 static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType result_context, SourceValue *value) {
     CallExprNode *call = &node->as.call_expr;
     if (call->arg_count < 0 || call->arg_count > 65536 || call->type_arg_count < 0 ||
@@ -2041,6 +2043,8 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             return source_json_edit_call(ctx, node, false, value);
         if (source_json_member(ctx, callee, "remove"))
             return source_json_edit_call(ctx, node, true, value);
+        if (source_json_member(ctx, callee, "merge"))
+            return source_json_merge_call(ctx, node, value);
         if (source_json_member(ctx, callee, "decode"))
             return source_json_decode_call(ctx, node, result_context, false, value);
         if (source_json_member(ctx, callee, "decodeObject"))

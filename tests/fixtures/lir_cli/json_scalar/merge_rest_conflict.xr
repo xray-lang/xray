@@ -1,0 +1,9 @@
+struct Person { name: string }
+fn conflict() {
+    const rest: JSON.Object = {"other": true, "name": "wrong"}
+    const parts = JSON.WithRest<Person>{value: Person{name: "Ada"}, rest: rest}
+    const merged = JSON.merge(parts)
+    print(JSON.value(merged))
+}
+
+conflict()
