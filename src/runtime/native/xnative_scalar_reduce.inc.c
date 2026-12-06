@@ -36,8 +36,10 @@ static int64_t native_plan_reduce_words(const XrtPlanWordReduce *request, uint32
 #define XRT_REDUCE_PARTIAL(tag, scalar, item) \
     uint64_t index = begin; \
     scalar result = (item); \
-    for (++index; index < end; ++index) \
-        result = reduce->combine(reduce->combine_environment, result, (item)); \
+    for (++index; index < end; ++index) { \
+        const scalar value = (item); \
+        result = reduce->combine(reduce->combine_environment, result, value); \
+    } \
     return native_reduce_pack_##tag(result)
 
 #define XRT_DEFINE_SCALAR_REDUCE(tag, scalar) \
