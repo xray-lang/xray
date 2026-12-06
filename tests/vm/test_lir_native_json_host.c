@@ -59,6 +59,22 @@ int main(void) {
     CHECK(number == -1 && xrt_value_root_empty(&limited) && failure.kind == XRT_FAILURE_VALUE &&
         failure.detail.value.status == XR_XIR_VALUE_MEMORY_LIMIT);
     xrt_execution_failure_drop(&failure);
+
+    XrtValueRoot exhausted = {0};
+    XrtBillingOwner *exhausted_billing = NULL;
+    CHECK(xrt_native_values_prepare(&exhausted, &exhausted_billing) == XRT_MANAGED_OK &&
+        xrt_billing_owner_retain(exhausted_billing));
+    xrt_billing_owner_fail_after(exhausted_billing, 0);
+    CHECK(xray_lir_receive_json(&exhausted, &failure, value, &number) == XRT_EXECUTION_FAILURE);
+    CHECK(number == -1 && xrt_value_root_empty(&exhausted) && failure.kind == XRT_FAILURE_VALUE &&
+        failure.detail.value.status == XR_XIR_VALUE_OOM);
+    xrt_execution_failure_drop(&failure);
+    XrtBillingStats exhausted_retired = xrt_billing_owner_stats(exhausted_billing);
+    CHECK(exhausted_retired.bytes == baseline.bytes && exhausted_retired.blocks == baseline.blocks);
+    xrt_billing_owner_drop(exhausted_billing);
+    XrtBillingStats still_held = xrt_billing_owner_stats(billing);
+    CHECK(still_held.bytes == held.bytes && still_held.blocks == held.blocks);
+
     for (size_t i = 0; i < 2; ++i) {
         number = -1;
         CHECK(xray_lir_receive_json(&consumer, &failure, value, &number) == XRT_EXECUTION_COMPLETED);
