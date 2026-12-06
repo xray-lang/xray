@@ -26,6 +26,7 @@ typedef struct OwnedPipeOp {
     uint8_t *buffer;
     size_t length;
     XrOsPipeProgress result;
+    XrOsPipeCompletion completion;
     atomic_bool complete;
     bool started;
 #if defined(XR_OS_MACOS)
@@ -103,10 +104,16 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_open(const XrOsIoPolicy *memory, const XrOsPi
     return status;
 }
 
+static void owned_pipe_publish(OwnedPipeOp *operation) {
+    const XrOsPipeCompletion completion = operation->completion;
+    atomic_store_explicit(&operation->complete, true, memory_order_release);
+    if (completion.notify) completion.notify(completion.context);
+}
+
 static void owned_pipe_cancelled(void *context) {
     OwnedPipeOp *operation = context;
     operation->result.status = XR_OS_IO_CANCELLED;
-    atomic_store_explicit(&operation->complete, true, memory_order_release);
+    owned_pipe_publish(operation);
 }
 
 #if defined(XR_OS_MACOS)
@@ -179,7 +186,9 @@ static void *owned_pipe_worker(void *context) {
         }
     }
     pthread_cleanup_pop(0);
-    atomic_store_explicit(&operation->complete, true, memory_order_release);
+    /* The syscall's result has won. Cancellation cannot interrupt its delivery. */
+    (void)pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
+    owned_pipe_publish(operation);
     return NULL;
 }
 
@@ -208,7 +217,7 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_begin(XrOsPipeOwner *owner, const XrOsPipeReq
     if (status == XR_OS_IO_OK) {
         OwnedPipeOp *state = storage;
         *state = (OwnedPipeOp){.anchor=operation, .pipe=pipe, .descriptor=pipe->ends[request->end],
-            .length=request->length, .end=request->end};
+            .length=request->length, .end=request->end, .completion=request->completion};
         atomic_init(&state->complete, false);
         operation->state = state;
         state->next = pipe->operations;
@@ -239,7 +248,7 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_begin(XrOsPipeOwner *owner, const XrOsPipeReq
         }
         if (!state->started) {
             state->result.status = status;
-            atomic_store_explicit(&state->complete, true, memory_order_release);
+            owned_pipe_publish(state);
         } else if (query && !query->current(query->context)) {
             status = owned_pipe_cancel(state);
             if (status == XR_OS_IO_OK) status = XR_OS_IO_CANCELLED;

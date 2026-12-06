@@ -27,6 +27,7 @@ typedef struct OwnedPipeOp {
     _Atomic(bool) cancelled,complete;
     bool terminal;
     XrOsPipeProgress result;
+    XrOsPipeCompletion completion;
 } OwnedPipeOp;
 struct OwnedPipeState {
     XrOsPipeOwner *anchor;
@@ -56,6 +57,11 @@ static XrOsIoStatus owned_pipe_allocate(const XrOsIoPolicy *memory,size_t bytes,
     if((uintptr_t)allocated%alignment){memory->free(memory->context,allocated);return XR_OS_IO_BAD_ARGUMENT;}
     memset(allocated,0,bytes);*output=allocated;return XR_OS_IO_OK;
 }
+static void owned_pipe_publish(OwnedPipeOp *op) {
+    const XrOsPipeCompletion completion = op->completion;
+    atomic_store_explicit(&op->complete, true, memory_order_release);
+    if (completion.notify) completion.notify(completion.context);
+}
 static DWORD WINAPI owned_pipe_worker(void *context){
     OwnedPipeOp *op=context;DWORD count=0,error=ERROR_SUCCESS;BOOL okay=FALSE;
     if(atomic_load_explicit(&op->cancelled,memory_order_acquire)){
@@ -73,11 +79,13 @@ static DWORD WINAPI owned_pipe_worker(void *context){
         else if(op->end==XR_OS_PIPE_WRITE&&(error==ERROR_BROKEN_PIPE||error==ERROR_NO_DATA||error==ERROR_PIPE_NOT_CONNECTED))op->result.status=XR_OS_IO_END;
         else op->result.status=owned_pipe_error(error);
     }
-    atomic_store_explicit(&op->complete,true,memory_order_release);return 0;
+    owned_pipe_publish(op);
+    return 0;
 }
 static XrOsIoStatus owned_pipe_request_cancel(OwnedPipeOp *op){
     atomic_store_explicit(&op->cancelled,true,memory_order_release);
-    if(!op->thread||op->terminal)return XR_OS_IO_OK;
+    if(!op->thread||op->terminal||atomic_load_explicit(&op->complete,memory_order_acquire))
+        return XR_OS_IO_OK;
     DWORD wait=WaitForSingleObject(op->thread,0);
     if(wait==WAIT_OBJECT_0)return XR_OS_IO_OK;
     if(wait!=WAIT_TIMEOUT)return XR_OS_IO_IO;
@@ -123,6 +131,7 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_begin(XrOsPipeOwner *owner,const XrOsPipeRequ
     if(status==XR_OS_IO_OK){
         op->anchor=operation;op->pipe=pipe;op->next=pipe->operations;pipe->operations=op;operation->state=op;
         op->end=request->end;op->requested=request->length>MAXDWORD?MAXDWORD:(DWORD)request->length;
+        op->completion=request->completion;
         atomic_init(&op->cancelled,false);atomic_init(&op->complete,false);
         if(op->requested)status=owned_pipe_allocate(&pipe->memory,op->requested,_Alignof(uint8_t),(void **)&op->buffer);
         if(status==XR_OS_IO_OK&&op->end==XR_OS_PIPE_WRITE){
@@ -139,7 +148,11 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_begin(XrOsPipeOwner *owner,const XrOsPipeRequ
             else if(!owned_pipe_current(query))status=XR_OS_IO_CANCELLED;
             else if(!(op->thread=CreateThread(NULL,0,owned_pipe_worker,op,0,NULL)))status=owned_pipe_error(GetLastError());
         }
-        if(!op->thread){op->terminal=true;op->result.status=status;atomic_store_explicit(&op->complete,true,memory_order_release);}
+        if (!op->thread) {
+            op->terminal = true;
+            op->result.status = status;
+            owned_pipe_publish(op);
+        }
         else if(!owned_pipe_current(query)){status=XR_OS_IO_CANCELLED;XrOsIoStatus cancelled=owned_pipe_request_cancel(op);if(cancelled!=XR_OS_IO_OK)status=cancelled;}
     }
     owner->busy=operation->busy=false;return status;
