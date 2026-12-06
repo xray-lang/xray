@@ -14,6 +14,7 @@ import text as textutil
 // Anchors resolve inline during parsing; tag syntax raises a typed YamlError.
 
 import io
+import math
 
 const YAML_MAX_DEPTH = 256
 
@@ -504,7 +505,8 @@ fn _putUtf8(out: ref Array<u8>, oi: i64, cp: i64) -> i64 {
 }
 
 fn _codepointString(cp: i64) -> string {
-    if (cp <= 0 || cp > 0x10FFFF) { return "" }
+    if (cp == 0) { return "\0" }
+    if (cp < 0 || cp > 0x10FFFF) { return "" }
     var out = Array<u8>(_utf8Len(cp))
     _putUtf8(ref out, 0, cp)
     return (try? string.fromUtf8(out[:]))!
@@ -1124,6 +1126,7 @@ fn _quoteString(s: string) -> string {
         var c = s.slice(i, (i) + 1)
         if (c == "\"") { out += "\\\"" }
         else if (c == "\\") { out += "\\\\" }
+        else if (c == "\0") { out += "\\u0000" }
         else if (c == "\n") { out += "\\n" }
         else if (c == "\r") { out += "\\r" }
         else if (c == "\t") { out += "\\t" }
@@ -1184,6 +1187,15 @@ fn _boolText(b: bool) -> string {
     return "false"
 }
 
+fn _floatText(value: f64) -> string {
+    if (math.isNaN(value)) { return ".nan" }
+    if (!math.isFinite(value)) {
+        if (value < 0.0) { return "-.inf" }
+        return ".inf"
+    }
+    return string(value)
+}
+
 fn _aliasText(anchor: YamlAnchor) -> string {
     return "*" + anchor.name
 }
@@ -1197,7 +1209,7 @@ fn _scalarText(value: YamlValue) -> string {
         YamlValue.Null          => "null",
         YamlValue.Boolean { value: b }    => _boolText(b),
         YamlValue.Integer { value: n }    => string(n),
-        YamlValue.Float { value: f }      => string(f),
+        YamlValue.Float { value: f }      => _floatText(f),
         YamlValue.String { value: s }     => _quoteString(s),
         YamlValue.Binary { bytes } => _binaryText(bytes),
         YamlValue.Sequence { items: xs }  => "[]",

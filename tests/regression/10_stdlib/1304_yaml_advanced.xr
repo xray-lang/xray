@@ -188,6 +188,19 @@ fn test_nan() throws(YamlError) {
     assert(v != v)
 }
 
+@test
+fn test_nonfinite_float_roundtrip() throws(YamlError) {
+    const source = try yaml.parse("pos: .inf\nneg: -.inf\ninvalid: .nan\nfinite: 1.0")
+    const encoded = yaml.stringify(source)
+    assertEqual(encoded, "pos: .inf\nneg: -.inf\ninvalid: .nan\nfinite: 1.0\n")
+    const decoded = try yaml.parse(encoded)
+    assert(getFloat(decoded, "pos") == 1.0 / 0.0)
+    assert(getFloat(decoded, "neg") == -1.0 / 0.0)
+    const nan = getFloat(decoded, "invalid")
+    assert(nan != nan)
+    assertEqual(getFloat(decoded, "finite"), 1.0)
+}
+
 // ===== Tilde as null =====
 
 @test
@@ -207,6 +220,18 @@ fn test_empty_value() throws(YamlError) {
 }
 
 // ===== Unicode escape in double-quoted strings =====
+
+@test
+fn test_nul_escape_roundtrip() throws(YamlError) {
+    const values = try yaml.parse("block: \"x\\u0000y\"\nflow: [\"x\\U00000000y\"]")
+    const value = "x\0y"
+    assertEqual(getStr(values, "block"), value)
+    assertEqual(yaml.asString(yaml.at(getV(values, "flow"), 0)!)!, value)
+    const encoded = yaml.stringify(yaml.stringValue(value))
+    assertEqual(encoded, "\"x\\u0000y\"")
+    const decoded = try yaml.parse("round: " + encoded)
+    assertEqual(getStr(decoded, "round"), value)
+}
 
 @test
 fn test_unicode_escape() throws(YamlError) {
