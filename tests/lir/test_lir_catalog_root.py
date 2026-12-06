@@ -275,7 +275,8 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected, *,
                 consumer, generated, "both"], env=env)
     document_modes = ("cold-dynamic", "cold-encode", "cold-generic-encode", "cold-generic-record-encode",
                       "cold-generic-class-encode", "cold-parse", "cold-require", "cold-generic-path",
-                      "cold-class-forwarder", "cold-rest-forwarder", "cold-edit", "cold-merge", "cold-rest-parse")
+                      "cold-class-forwarder", "cold-rest-forwarder", "cold-path-forwarder",
+                      "cold-edit", "cold-merge", "cold-rest-parse")
     check_native_pair(args, work, generated, binary, vm, expected,
                       document_reader=document_reader or mode in document_modes)
 
@@ -1116,6 +1117,14 @@ def run_json_generic_nullable_materialized_controls(args, work):
                           "generic_nullable_materialized_reader", path=True)
 
 
+def run_json_generic_optional_record_materialized(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
+    expected = (fixtures / "materialized-optional-consumer.out").read_bytes()
+    run_json_class_forwarder_case(args, work / "optional-record", fixtures / "materialized-optional-provider.xr",
+                                 fixtures / "materialized-optional-consumer.xr", expected,
+                                 unowned=fixtures / "materialized-optional-private.xr", reader="path-forwarder")
+
+
 def run_json_generic_object_target_controls(args, work):
     fixture = "public_generic_decode_object_targets"
     run_public_json_document(args, work / "public-json-generic-object-targets", fixture)
@@ -1586,6 +1595,7 @@ def main():
         "json_generic_decode": run_json_generic_decode_controls,
         "json_generic_collections": run_json_generic_collection_controls,
         "json_generic_nullable_materialized": run_json_generic_nullable_materialized_controls,
+        "json_generic_optional_record_materialized": run_json_generic_optional_record_materialized,
         "json_nullable_nominal_invoke": run_json_nullable_nominal_invoke_controls,
         "json_materialized_record_array": run_json_materialized_record_array_controls,
         "json_generic_object_targets": run_json_generic_object_target_controls,

@@ -28,6 +28,7 @@
     "test_lir_catalog_json_generic_decode",
     "test_lir_catalog_json_generic_collections",
     "test_lir_catalog_json_generic_nullable_materialized",
+    "test_lir_catalog_json_generic_optional_record_materialized",
     "test_lir_catalog_json_generic_object_targets",
     "test_lir_catalog_json_nullable_nominal_invoke",
     "test_lir_catalog_json_materialized_record_array",

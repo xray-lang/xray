@@ -254,6 +254,7 @@ tests/fixtures/lir_catalog_root/derived_class_forwarder/nested-consumer.out text
 tests/fixtures/lir_catalog_root/derived_class_forwarder/struct-array-consumer.out text eol=lf
 tests/fixtures/lir_catalog_root/derived_class_forwarder/rest-generic-consumer.out text eol=lf
 tests/fixtures/lir_catalog_root/derived_class_forwarder/optional-generic-consumer.out text eol=lf
+tests/fixtures/lir_catalog_root/derived_class_forwarder/materialized-optional-consumer.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_generic_json_array_union_encode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_materialized_nullable_class.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_generic_merge.out text eol=lf

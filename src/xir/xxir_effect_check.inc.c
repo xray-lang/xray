@@ -702,8 +702,10 @@ static bool effect_check_bound_readers(EffectCheckBuild *build, uint32_t caller,
         XrXirOp reader_mode = xir_json_record_reader_kind(build->module, &rows[i]);
         if (reader_mode == XR_XIR_OP_COUNT ||
             !xir_json_record_reader_owns_result(build->module, &rows[i])) continue;
+        XrXirType result = reader_mode == XR_XIR_JSON_PARSE_WITH_REST ? rows[i].result :
+            build->module->functions[rows[i].function].result;
         roots->json_bound_readers[roots->json_bound_reader_count++] =
-            (EffectCheckJsonReader){rows[i].result, rows[i].function, reader_mode};
+            (EffectCheckJsonReader){result, rows[i].function, reader_mode};
     }
     roots->json_bound_readers_ready = true;
     return true;
@@ -1661,15 +1663,14 @@ static bool effect_check_bound_reader_call(EffectCheckBuild *build, const Effect
     EffectCheckedRoots *roots = build->roots;
     const XrXirTypes *types = effect_check_types_read(build);
     bool rest = pending->kind == EFFECT_CHECK_JSON_PARSE_WITH_REST;
-    XrXirType payload = rest ? xir_json_with_rest_payload(types, pending->result_type) :
-        xr_xir_nullable_element(types, pending->result_type);
+    XrXirType result = rest ? xir_json_with_rest_payload(types, pending->result_type) : pending->result_type;
     XrXirOp mode = rest ? XR_XIR_JSON_PARSE_WITH_REST : pending->kind == EFFECT_CHECK_JSON_DECODE_OBJECT ?
         XR_XIR_JSON_DECODE_OBJECT : XR_XIR_JSON_DECODE_VALUE;
     uint32_t target = UINT32_MAX;
     for (uint32_t i = 0; i < roots->json_bound_reader_count; ++i) {
         if (!effect_check_poll(build)) return false;
         const EffectCheckJsonReader *row = &roots->json_bound_readers[i];
-        if (row->result != payload || row->mode != mode) continue;
+        if (row->result != result || row->mode != mode) continue;
         if (target != UINT32_MAX || row->function >= roots->templates ||
             roots->function[row->function].parameters != pending->argument_count) {
             build->status = XR_XIR_BAD_STRUCTURE;

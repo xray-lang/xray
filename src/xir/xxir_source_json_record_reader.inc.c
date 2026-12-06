@@ -68,7 +68,8 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
     XrXirOp mode, uint32_t *output) {
     const bool materialized = xr_xir_op_json_materialized_decode(mode);
     const bool rest = mode == XR_XIR_JSON_PARSE_WITH_REST;
-    XrXirType nullable = mode == XR_XIR_INVOKE_JSON_PARSE ? xir_json_nullable_record_payload(&ctx->types, result) : XR_XIR_UNIT;
+    XrXirType nullable = (mode == XR_XIR_INVOKE_JSON_PARSE || materialized) ?
+        xir_json_nullable_record_payload(&ctx->types, result) : XR_XIR_UNIT;
     XrXirType schema = nullable ? nullable : result;
     const bool derived = xr_xir_type_is_class(&ctx->types, schema);
     if (((!derived || materialized) && !xr_xir_type_is_struct(&ctx->types, schema)) ||
@@ -382,19 +383,24 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                 bool nullable_lexical = nullable && returned == result &&
                     xir_json_forwarder_result_parameter(&module, target) == slot &&
                     source_json_record_forwarder(ctx, &module, &lexical, target);
-                if (!xir_json_record_reader_owns_result(&module, &owner)) {
-                    if ((!rest && !nullable_lexical) || ctx->bodies[target].checked_library) continue;
+                bool owns = xir_json_record_reader_owns_result(&module, &owner);
+                bool target_checked = ctx->bodies[target].checked_library;
+                unsigned modes = 0;
+                if (!derived && target != ctx->json_parse.caller && (owns || (nullable && !target_checked)) &&
+                    !source_json_binder_reads(ctx, &declarations, &materialized,
+                        (SourceJsonBinderUse){target,slot}, &modes)) return false;
+                if (!owns) {
+                    if (target_checked) continue;
+                    if (rest) modes |= SOURCE_JSON_REST_READ;
+                    if (nullable_lexical) modes |= SOURCE_JSON_LEXICAL_READ;
+                    if (!modes) continue;
                     owner.module = candidate.module = ctx->identities[target].module;
-                    unsigned mode = rest ? SOURCE_JSON_REST_READ : SOURCE_JSON_LEXICAL_READ;
                     if (xir_json_record_reader_owns_result(&module, &owner) &&
-                        !source_json_prepare_reader(ctx, &declarations, site, f, target, &candidate, mode))
+                        !source_json_prepare_reader(ctx, &declarations, site, f, target, &candidate, modes))
                         return false;
                     continue;
                 }
 
-                unsigned modes = 0;
-                if (!nullable && !derived && target != ctx->json_parse.caller && !source_json_binder_reads(ctx, &declarations,
-                        &materialized, (SourceJsonBinderUse){target,slot}, &modes)) return false;
                 if (rest) modes |= SOURCE_JSON_REST_READ;
                 if (returned == result && derived && call.op == XR_XIR_INVOKE &&
                     ctx->identities[target].module == module_id &&

@@ -291,7 +291,8 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const bool produce_encode = produce_generic_encode || !strcmp(argv[1], "cold-produce-encode");
     const bool produce_parse = !strcmp(argv[1], "cold-produce-parse");
     const bool produce_generic_path = !strcmp(argv[1], "cold-produce-generic-path");
-    const bool produce_class_forwarder = !strcmp(argv[1], "cold-produce-class-forwarder");
+    const bool produce_path_forwarder = !strcmp(argv[1], "cold-produce-path-forwarder");
+    const bool produce_class_forwarder = !strcmp(argv[1], "cold-produce-class-forwarder") || produce_path_forwarder;
     const bool produce_rest_forwarder = !strcmp(argv[1], "cold-produce-rest-forwarder");
     const bool produce_require = !strcmp(argv[1], "cold-produce-require");
     const bool produce_edit = !strcmp(argv[1], "cold-produce-edit");
@@ -311,7 +312,8 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const bool parse = !strcmp(argv[1], "cold-parse");
     const bool generic_path = !strcmp(argv[1], "cold-generic-path");
     const bool parse_family = parse || produce_parse || generic_path || produce_generic_path;
-    const bool class_forwarder = !strcmp(argv[1], "cold-class-forwarder") || produce_class_forwarder;
+    const bool path_forwarder = !strcmp(argv[1], "cold-path-forwarder") || produce_path_forwarder;
+    const bool class_forwarder = !strcmp(argv[1], "cold-class-forwarder") || produce_class_forwarder || path_forwarder;
     const bool rest_forwarder = !strcmp(argv[1], "cold-rest-forwarder") || produce_rest_forwarder;
     const bool require_path = !strcmp(argv[1], "cold-require");
     const bool required_reader = require_path || produce_require;
@@ -337,9 +339,9 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
             !(generic_encode || produce_generic_encode) - !(record_encode || produce_record_encode) :
         parse_family ? parse_path_count - 1 + (generic_path || produce_generic_path) :
         json ? (required_reader ? dynamic_count : dynamic_count - 1) : 1;
-    CatalogPath forwarder_paths[parse_path_count];
+    CatalogPath forwarder_paths[parse_path_count + 1];
     if (class_forwarder) {
-        module_count = sizeof(forwarder_paths) / sizeof(*forwarder_paths);
+        module_count = parse_path_count + path_forwarder;
         memcpy(forwarder_paths, parse_paths + 1, (module_count - 1) * sizeof(*forwarder_paths));
         forwarder_paths[module_count - 1] = (CatalogPath){"json", "json/generic-forward.xr"};
         paths = forwarder_paths;
