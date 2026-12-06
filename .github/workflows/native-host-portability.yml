@@ -458,8 +458,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/xray-msvc-ccache-objects
           key: ${{ steps.windows-cache-restore.outputs.cache-primary-key }}
-      - name: Verify Unix pipe closure with unread bytes
-        if: runner.os != 'Windows'
+      - name: Verify owned pipe transfers and endpoint closure
         run: >-
           python scripts/ci_build_log.py --log current-evidence/pipe-probe.log --
           ctest --test-dir build --output-on-failure --no-tests=error -R '^os_pipe_owned$'
