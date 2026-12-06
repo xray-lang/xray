@@ -227,7 +227,7 @@ static XrtProc *meta_proc(XrtScheduler *s) {
 XR_FUNC XrtManagedStatus xrt_sched_meta_allocate(XrtScheduler *s, size_t size, void **empty) {
     unsigned c = meta_class(size);
     if (c == SCHED_META_CLASSES) return xrt_managed_metadata_allocate(s->billing, size, empty);
-    if (!empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(empty && !*empty, "scheduler metadata is allocated into an empty output");
     size_t bytes = ((size_t)c + 1u) * SCHED_META_CLASS_BYTES;
     XrtProc *p = meta_proc(s);
     if (p && p->meta[c]) {

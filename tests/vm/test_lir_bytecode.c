@@ -216,13 +216,14 @@ static void native_error_reenter(void *context) { ++*(unsigned *)context; }
 static void test_native_error_snapshot(const XrtValueImage *image, const XrRbcLiteral *metadata, bool uncaught) {
     const XrtSourceLocation location={"native-try.xr",13,15,12,15,23};
     size_t baseline=0;
-    for (unsigned mode=0;mode<3;++mode) {
+    /* Mode 1 fails the snapshot allocation; mode 2 records it. */
+    for (unsigned mode=1;mode<3;++mode) {
         XrtValueRoot root={0};
         XrtBillingOwner *billing=NULL;
         CHECK(xrt_native_values_prepare(&root,&billing)==XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
         XrtLocationOwner *map=NULL;
         CHECK(xrt_locations_create(&location,1,&map)==XRT_LOCATION_OK);
-        NativeError error={.image=image,.metadata=metadata,.value={(uint8_t)(mode==0 ? 2u : 1u),23},.uncaught=uncaught};
+        NativeError error={.image=image,.metadata=metadata,.value={1u,23},.uncaught=uncaught};
         if (mode==1) xrt_billing_owner_fail_after(billing,0);
         XrtExecutionFailure failure={0};
         CHECK(xrt_run_embedded_owned(map,&failure,native_error_root,&error,&root)==XRT_EXECUTION_FAILURE);
@@ -231,11 +232,11 @@ static void test_native_error_snapshot(const XrtValueImage *image, const XrRbcLi
         XrtExecutionFailure unused={0};
         CHECK(xrt_run_embedded(map,&unused,native_error_reenter,&again)==XRT_EXECUTION_COMPLETED && again==1);
         xrt_locations_release(map);
-        if (mode<2) {
+        if (mode==1) {
             CHECK(failure.kind==XRT_FAILURE_VALUE && failure.detail.value.source_id==(uncaught ? 0u : 1u) &&
-                failure.detail.value.status==(mode==0 ? XR_XIR_VALUE_BAD_ARGUMENT : XR_XIR_VALUE_OOM));
+                failure.detail.value.status==XR_XIR_VALUE_OOM);
             CHECK(xrt_billing_owner_stats(billing).blocks==1);
-            if (mode==0) baseline=xrt_billing_owner_stats(billing).bytes;
+            baseline=xrt_billing_owner_stats(billing).bytes;
         } else {
             XrtExecutionFailureKind kind=uncaught ? XRT_FAILURE_UNCAUGHT_ERROR : XRT_FAILURE_TRY_ASSERT;
             CHECK(failure.kind==kind && xrt_billing_owner_stats(billing).blocks==2);

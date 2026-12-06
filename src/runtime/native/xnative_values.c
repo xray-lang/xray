@@ -599,6 +599,7 @@ XRAY_API XrtManagedHeader *xrt_native_host_text_result(uint32_t callable, const 
         XrtHostLinkResult link = xrt_execution_link_result(call->operand,
             callable == XR_NATIVE_CALLABLE_IO_REALPATH, source, &made);
         if (link.managed != XRT_MANAGED_OK) xrt_native_managed_failure(link.managed, source);
+        if (link.host == XR_OS_IO_UNSUPPORTED) xrt_value_failure(XR_XIR_VALUE_UNSUPPORTED, source);
         if (link.host == XR_OS_IO_OUT_OF_MEMORY || link.host == XR_OS_IO_MEMORY_LIMIT)
             xrt_value_failure(xrt_host_io_failure(link.host), source);
         return made;

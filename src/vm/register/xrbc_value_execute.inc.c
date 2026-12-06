@@ -1737,6 +1737,8 @@ static XrtManagedStatus rbc_value_host_text_result(RbcValueActivation *activatio
     if (access.index == XR_NATIVE_CALLABLE_IO_READLINK || access.index == XR_NATIVE_CALLABLE_IO_REALPATH) {
         XrtHostLinkResult link = xrt_execution_link_result((const XrtManagedHeader *)operand,
             access.index == XR_NATIVE_CALLABLE_IO_REALPATH, source, &made);
+        if (link.managed == XRT_MANAGED_OK && link.host == XR_OS_IO_UNSUPPORTED)
+            xrt_value_failure(XR_XIR_VALUE_UNSUPPORTED, source);
         if (link.managed == XRT_MANAGED_OK &&
             (link.host == XR_OS_IO_OUT_OF_MEMORY || link.host == XR_OS_IO_MEMORY_LIMIT))
             xrt_value_failure(xrt_host_io_failure(link.host), source);
@@ -1755,7 +1757,7 @@ static XrtManagedStatus rbc_value_host_text_result(RbcValueActivation *activatio
      * binding. A transport that could not allocate cannot promise null either,
      * so only an ordinary host refusal is the null result. */
     if (result.managed == XRT_MANAGED_OK && result.host == XR_OS_IO_UNSUPPORTED)
-        return XRT_MANAGED_ARGUMENT;
+        xrt_value_failure(XR_XIR_VALUE_UNSUPPORTED, source);
     if (result.managed == XRT_MANAGED_OK &&
         (result.host == XR_OS_IO_OUT_OF_MEMORY || result.host == XR_OS_IO_MEMORY_LIMIT))
         xrt_value_failure(xrt_host_io_failure(result.host), source);

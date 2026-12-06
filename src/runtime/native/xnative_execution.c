@@ -532,8 +532,10 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
     XrtErrorSnapshot **output) {
     XrtErrorCursor cursor={metadata,metadata_size};
     XrtErrorEnum chosen={0};
-    if (!image || !metadata || !value || !error_record(&cursor,image,value,value_size,&chosen) || cursor.remaining)
-        return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(image && metadata && value, "an error snapshot reads compiled metadata and a value");
+    bool parsed=error_record(&cursor,image,value,value_size,&chosen);
+    XRT_PROVEN(parsed && !cursor.remaining, "compiled error metadata describes exactly one error value");
+    (void)parsed;
     const char *name=chosen.name,*variant=chosen.variant;
     uint32_t name_size=chosen.name_size,variant_size=chosen.variant_size,selected=chosen.selected;
     uint32_t active_fields=chosen.fields;
@@ -545,10 +547,12 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
     for (uint32_t f=0;f<active_fields;++f) {
         XrPodScalar scalar;
         uint32_t offset;
-        if (!error_field(&scan,image,value_size,&scalar,&offset)) return XRT_MANAGED_ARGUMENT;
+        bool field=error_field(&scan,image,value_size,&scalar,&offset);
+        XRT_PROVEN(field, "compiled error metadata describes each active field");
+        (void)field;
         if (scalar!=XR_POD_SCALAR_COUNT) continue;
         const XrtStringBacking *string=error_string(value,offset);
-        if (!string) return XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(string, "a String error field holds a String");
         if (string->length>SIZE_MAX-text_size) return XRT_MANAGED_OVERFLOW;
         text_size+=string->length;
     }
@@ -599,11 +603,7 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
             good=good && (scalar!=XR_POD_BOOL || bits<=1);
             values[f]=(XrtErrorField){.bits=bits,.type=scalar};
         }
-        if (!good) {
-            xrt_managed_metadata_free(billing,failure,allocation);
-            xrt_billing_owner_drop(billing);
-            return XRT_MANAGED_ARGUMENT;
-        }
+        XRT_PROVEN(good, "a scalar error field holds a value of its declared type");
     }
     *output=failure;
     return XRT_MANAGED_OK;
@@ -708,8 +708,10 @@ static bool temp_receiver_taken(const XrtExecutionBinding *binding) {
 XR_FUNC XrtHostTempResult xrt_execution_receiving_admission(uint32_t source_id) {
     const XrtExecutionBinding *binding = current_execution;
     if (!binding || !binding->temp) return (XrtHostTempResult){.host=XR_OS_IO_UNSUPPORTED};
-    if (source_id > binding->map.count || temp_receiver_taken(binding))
-        return (XrtHostTempResult){.managed=XRT_MANAGED_ARGUMENT};
+    XRT_PROVEN(source_id <= binding->map.count, "a receiving operation names a source of its execution");
+    /* A rollback failure on another runner has already claimed the receiver:
+     * the execution is ending and nothing more is received. */
+    if (temp_receiver_taken(binding)) return (XrtHostTempResult){.managed=XRT_MANAGED_CLOSED};
     return (XrtHostTempResult){0};
 }
 XR_FUNC XrtHostLinkResult xrt_execution_link_result(const XrtManagedHeader *path, bool follow,
@@ -718,10 +720,9 @@ XR_FUNC XrtHostLinkResult xrt_execution_link_result(const XrtManagedHeader *path
     if (admitted.managed != XRT_MANAGED_OK)
         return (XrtHostLinkResult){.managed=admitted.managed};
     /* An absent receiving binding has no place to publish a present answer,
-     * so the query must not run at all: treat it as an argument failure rather
-     * than as the host's empty optional. */
-    if (admitted.host != XR_OS_IO_OK)
-        return (XrtHostLinkResult){.managed=XRT_MANAGED_ARGUMENT};
+     * so the query must not run at all. The caller reports the missing
+     * binding rather than the host's empty optional. */
+    if (admitted.host != XR_OS_IO_OK) return (XrtHostLinkResult){.host=admitted.host};
     return xrt_host_link_text_publish(path, follow, source_id, empty);
 }
 
@@ -1122,7 +1123,7 @@ struct XrtTestSession {
 
 XR_FUNC XrtManagedStatus xrt_test_session_create(const XrtModuleLayoutSpec *spec, XrtManagedLease code,
     XrtTestSession **output) {
-    if (!output || *output) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(output && !*output, "a test session is created into an empty output");
     XrtTestSession *session = xr_calloc(1, sizeof(*session));
     if (!session) return XRT_MANAGED_OOM;
     XrtManagedStatus status = XRT_MANAGED_OK;
@@ -1217,8 +1218,8 @@ static XrtExecutionStatus native_test_step(void *context, XrtModuleLayout *layou
 
 XR_FUNC XrtManagedStatus xrt_test_session_create_native_with_metadata_close(const XrtNativeTestFile *file,
     XrtMetadataCloser close_metadata, XrtTestSession **output) {
-    if (!file || !file->sources || !file->initializer || !file->actions || !file->action_count ||
-        !close_metadata || !output || *output) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(file && file->sources && file->initializer && file->actions && file->action_count &&
+        close_metadata && output && !*output, "a compiled test file has sources, an initializer and actions");
     XrtTestSession *session = NULL;
     XrtManagedStatus status = xrt_test_session_create(file->state, (XrtManagedLease){0}, &session);
     if (status != XRT_MANAGED_OK) return status;
@@ -1226,7 +1227,8 @@ XR_FUNC XrtManagedStatus xrt_test_session_create_native_with_metadata_close(cons
         &session->locations);
     if (located != XRT_LOCATION_OK) {
         xrt_test_session_free(&session);
-        return located == XRT_LOCATION_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT;
+        XRT_PROVEN(located != XRT_LOCATION_INVALID, "a compiled test file carries valid source locations");
+        return located == XRT_LOCATION_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_LIMIT;
     }
     session->native_file = file;
     session->close_metadata = close_metadata;

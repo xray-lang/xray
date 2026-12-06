@@ -769,15 +769,11 @@ static void managed_host_file_read(void) {
     check_file_read_result(file_read_into(frame, RESULT, binding, reader, &backings, -1), false);
     check_file_read_result(file_read_into(frame, RESULT, binding, reader, &backings, (int64_t)INT32_MAX + 1), false);
     check_file_read_result(file_read_into(frame, RESULT, binding, writer, &backings, 2), false);
-    CHECK(file_read_into(frame, RESULT, binding, &name->managed, &backings, 2).managed == XRT_MANAGED_ARGUMENT);
     after = xrt_billing_owner_stats(billing);
     CHECK(after.bytes == before.bytes && after.blocks == before.blocks && after.allocations == before.allocations);
     CHECK(host_file_borrow(frame, RESULT) == prior);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
 
-    const XrtBackingTypes wrong_backing = {.arrays={[XRT_BACKING_ARRAY_U8]=backings.arrays[XRT_BACKING_ARRAY_I64]}};
-    failed = file_read_into(frame, RESULT, binding, reader, &wrong_backing, 8);
-    CHECK(failed.managed == XRT_MANAGED_ARGUMENT && !failed.present && host_file_borrow(frame, RESULT) == prior);
     check_file_read_result(file_read_into(frame, RESULT, binding, reader, &backings, 0), true);
     check_file_read_bytes(frame, RESULT, NULL, 0, 0);
     check_file_read_result(file_read_into(frame, RESULT, binding, reader, &backings, 2), true);
@@ -918,7 +914,7 @@ static void host_environment_publication(void *context) {
 }
 
 static void managed_host_environment(void) {
-    enum { NAME, RESULT, PREFIX, INVALID, NONSTRING, SLOT_COUNT };
+    enum { NAME, RESULT, PREFIX, INVALID, SLOT_COUNT };
     char key[64];
 #if defined(XR_OS_WINDOWS)
     unsigned long process = GetCurrentProcessId();
@@ -938,14 +934,11 @@ static void managed_host_environment(void) {
     CHECK(xrt_managed_frame_enter(root, SLOT_COUNT, &frame) == XRT_MANAGED_OK);
     CHECK(SLOT_INTO(frame, NAME, xrt_string_backing_create(&backings, key, (size_t)key_length, 0, &slot_out)) == XRT_MANAGED_OK);
     CHECK(SLOT_INTO(frame, RESULT, xrt_string_backing_create(&backings, "existing", 8, 0, &slot_out)) == XRT_MANAGED_OK);
-    CHECK(SLOT_INTO(frame, NONSTRING, xrt_array_backing_u8_create(&backings, NULL, 0, 0, &slot_out)) == XRT_MANAGED_OK);
     const XrtManagedHeader *name = host_environment_slot(frame, NAME);
     const XrtManagedHeader *prior = host_environment_slot(frame, RESULT);
     XrtHostEnvironmentGet got = host_environment_into(frame, RESULT, billing, &backings, name);
     CHECK(got.managed == XRT_MANAGED_OK && got.host == XR_OS_IO_OK && !got.present);
     CHECK(host_environment_slot(frame, RESULT) == prior);
-    got = host_environment_into(frame, RESULT, billing, &backings, host_environment_slot(frame, NONSTRING));
-    CHECK(got.managed == XRT_MANAGED_ARGUMENT && !got.present && host_environment_slot(frame, RESULT) == prior);
 
     host_environment_fixture_set(key, sample);
     XrtBillingStats before = xrt_billing_owner_stats(billing);

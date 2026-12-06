@@ -540,7 +540,7 @@ XR_FUNC uint64_t xrt_sched_suspensions(const XrtScheduler *s) {
  * creating it charges nothing to the guest's managed budget. The thread
  * that creates it is runner 0 and holds processor 0. */
 static XrtManagedStatus core_create(XrtScheduler *s) {
-    if (!s->values || s->disposing) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(s->values && !s->disposing, "a scheduler core is created for a live execution");
     if (s->fault != XRT_MANAGED_OK) return s->fault;
     unsigned count = s->requested_workers ? s->requested_workers : 1u;
     if (count >= 2) {
@@ -625,7 +625,7 @@ static bool sched_pristine(XrtScheduler *s) {
 }
 
 XR_FUNC XrtManagedStatus xrt_sched_init(XrtScheduler *s) {
-    if (!s) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(s, "a scheduler is initialized in place");
     XrtSchedCore *m = s->core;
     if (!m) return core_create(s);
     unsigned count = s->requested_workers ? s->requested_workers : 1u;

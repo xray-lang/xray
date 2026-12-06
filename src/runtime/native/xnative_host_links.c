@@ -9,6 +9,7 @@
 #include "xnative_host_links.h"
 #include "xnative_execution.h"
 #include "xnative_host_io.h"
+#include "xnative_status.h"
 #include "xnative_string_backing.h"
 #include "xnative_values.h"
 #include "base/xchecks.h"
@@ -16,8 +17,7 @@
 
 XR_FUNC XrtHostLinkResult xrt_host_link_text_publish(const XrtManagedHeader *path, bool follow,
     uint32_t source_id, XrtManagedHeader **empty) {
-    if (!empty || *empty || !xrt_backing_string_matches(path))
-        return (XrtHostLinkResult){.managed=XRT_MANAGED_ARGUMENT};
+    XRT_PROVEN(empty && !*empty && xrt_backing_string_matches(path), "a link query reads a String path");
     XrtValueRoot *execution = xrt_value_root_current(source_id);
     XrtHostLinkResult result = {0};
     XrtBillingOwner *billing = NULL;

@@ -72,10 +72,12 @@ XR_FUNC void xrt_host_stat_row(const XrOsFileMetadata *metadata, XrtHostStatRow 
 
 XR_FUNC XrtHostStatResult xrt_host_stat_result(XrtBoundClass binding, const XrtManagedHeader *path,
     uint32_t source_id, XrtManagedHeader **empty) {
+#if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     XrtValuePlanSpec type;
-    if (!empty || *empty || !binding.ops || xrt_value_plan_view(binding.plan, &type) != XRT_MANAGED_OK ||
-        type.kind != XRT_VALUE_CLASS || type.class_storage != XR_NATIVE_DECLARATION_FILE_STAT ||
-        !xrt_backing_string_matches(path)) return (XrtHostStatResult){.managed=XRT_MANAGED_ARGUMENT};
+    XR_CHECK(empty && !*empty && binding.ops && xrt_value_plan_view(binding.plan, &type) == XRT_MANAGED_OK &&
+        type.kind == XRT_VALUE_CLASS && type.class_storage == XR_NATIVE_DECLARATION_FILE_STAT &&
+        xrt_backing_string_matches(path), "a stat query reads a String path through the FileStat binding");
+#endif
     XrtHostStatResult result = {0};
     XrtHostStatQuery query = {0};
     result.managed = xrt_native_values_stat_prepare(xrt_value_root_current(source_id), &query.billing, &query.owner);

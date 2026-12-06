@@ -8,6 +8,7 @@
  */
 #include "xnative_host_environment.h"
 #include "xnative_host_io.h"
+#include "xnative_status.h"
 #include "xnative_string_backing.h"
 #include "xnative_values.h"
 #include "xray_native_values.h"
@@ -17,8 +18,8 @@
 
 XR_FUNC XrtHostEnvironmentGet xrt_host_environment_get(XrtBillingOwner *billing, const XrtBackingTypes *types,
     const XrtManagedHeader *name, XrtManagedHeader **empty) {
-    if (!empty || *empty || !billing || !types || !types->string || !xrt_backing_string_matches(name))
-        return (XrtHostEnvironmentGet){.managed=XRT_MANAGED_ARGUMENT};
+    XRT_PROVEN(empty && !*empty && billing && types && types->string && xrt_backing_string_matches(name),
+        "an environment lookup reads a String name into an empty output");
     /* getenv observes the terminated prefix even when a String contains an
      * embedded NUL. Keep that host lookup contract. */
     const char *key = ((const XrtStringBacking *)name)->bytes;

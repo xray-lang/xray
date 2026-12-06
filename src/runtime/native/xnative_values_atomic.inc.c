@@ -52,8 +52,10 @@ static XrtManagedStatus atomic_cell_initialize(XrtManagedHeader *owner, void *co
     const AtomicInitial *initial = context;
     cell->kind = initial->kind;
     atomic_init(&cell->bits, initial->bits);
-    /* Providers may guarantee lock freedom only for particular addresses. */
-    return atomic_is_lock_free(&cell->bits) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+    /* Providers may guarantee lock freedom only for particular addresses;
+     * every supported host gives it for an aligned 64-bit cell. */
+    XRT_PROVEN(atomic_is_lock_free(&cell->bits), "atomic cells are lock free on supported hosts");
+    return XRT_MANAGED_OK;
 }
 
 static XrtManagedStatus native_atomic_cell_ops(struct XrtNativeValues *values) {

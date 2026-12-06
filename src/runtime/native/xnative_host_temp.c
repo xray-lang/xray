@@ -9,6 +9,7 @@
 #include "xnative_host_temp.h"
 #include "xnative_execution.h"
 #include "xnative_host_io.h"
+#include "xnative_status.h"
 #include "xnative_string_backing.h"
 #include "xnative_values.h"
 #include "base/xchecks.h"
@@ -81,8 +82,8 @@ XR_FUNC void xrt_host_temp_chain(XrtHostTempRetry **head, XrtHostTempRetry *more
 XR_FUNC XrtHostTempResult xrt_host_temp_publish(const XrtManagedHeader *root, bool directory,
     bool (*current)(void *), void *context, uint32_t source_id, XrtHostTempRetry **retained,
     XrtManagedHeader **empty) {
-    if (!retained || *retained || !empty || *empty || !xrt_backing_string_matches(root))
-        return (XrtHostTempResult){.managed=XRT_MANAGED_ARGUMENT};
+    XRT_PROVEN(retained && !*retained && empty && !*empty && xrt_backing_string_matches(root),
+        "a temporary path is made under a String root into empty outputs");
     if (!xr_os_io_temp_available()) return (XrtHostTempResult){.host=XR_OS_IO_UNSUPPORTED};
     if (current && !current(context)) return (XrtHostTempResult){.host=XR_OS_IO_CANCELLED};
 
