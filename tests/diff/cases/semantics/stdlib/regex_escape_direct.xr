@@ -24,7 +24,7 @@ print(regex.findGroup(wordnum, "abc123 xyz", 1))
 print(regex.findGroup(wordnum, "abc123 xyz", 2))
 print(regex.findGroup(wordnum, "abc123 xyz", 3) == null)
 print(regex.findGroup(wordnum, "abc123 xyz", 4294967296) == null)
-var first = regex.find(wordnum, "abc123 xyz")
+const first = regex.find(wordnum, "abc123 xyz")
 if (first != null) {
     print(first.text)
     print(first.start)
@@ -36,7 +36,7 @@ if (first != null) {
 }
 print(regex.find(wordnum, "abc123 xyz", 4) == null)
 print(regex.find(wordnum, "abc123 xyz", 4294967296) == null)
-var exact = regex.fullFind(wordnum, "abc123")
+const exact = regex.fullFind(wordnum, "abc123")
 if (exact != null) {
     print(exact.text)
     print(exact.start)

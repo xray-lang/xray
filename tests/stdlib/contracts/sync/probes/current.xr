@@ -27,6 +27,6 @@ print("{\"case\":\"primitive-classes\",\"outcome\":\"value\",\"value\":true,\"er
 assert(typeName(semaphore) == "Semaphore")
 assert(typeName(latch) == "CountdownLatch")
 assert(typeName(event) == "EventCount")
-assert(typeName(queue) == "WorkQueue")
+assert(typeName(queue) == "WorkQueue<i64>")
 assert(typeName(results) == "ResultGroup")
 print("{\"case\":\"explicit-import\",\"outcome\":\"value\",\"value\":true,\"error\":null,\"effects\":{}}")
