@@ -398,10 +398,11 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
         return spec->class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE && !spec->class_parent &&
             !spec->element->view.field_count;
     const XrtValuePlanSpec *payload = &spec->element->view;
-    for (size_t i = 0; i < payload->field_count; ++i)
-        if (record_nested_array(&payload->fields[i].type->view) ||
-            payload->fields[i].type->view.kind == XRT_VALUE_MAP_STRING_RECORD ||
-            optional_record_map_field(&payload->fields[i].type->view)) return false;
+    for (size_t i = 0; i < payload->field_count; ++i) {
+        const XrtValuePlanSpec *field = &payload->fields[i].type->view;
+        if (record_nested_array(field) || field->kind == XRT_VALUE_MAP_STRING_RECORD ||
+            field->kind == XRT_VALUE_MAP_STRING_BOOL || optional_record_map_field(field)) return false;
+    }
     if (!spec->class_parent) return true;
     const XrtValuePlanSpec *parent = &spec->class_parent->view;
     if (parent->kind != XRT_VALUE_CLASS || parent->class_storage || parent->element == spec->element) return false;

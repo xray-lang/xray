@@ -1039,6 +1039,25 @@ static void path_segment_array_image(void) {
     fixture_done(&fixture);
 }
 
+static void bool_map_named_record_fields(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX, false);
+    const size_t owner_at = 0;
+    XrtValuePlan *map = reference(&fixture, XRT_VALUE_MAP_STRING_BOOL);
+    const XrtValueSlotSpec field = {.type=map,.name="flags",.name_length=5};
+    XrtValuePlan *record = new_plan(&fixture, (XrtValuePlanSpec){
+        .kind=XRT_VALUE_RECORD,.size=sizeof(void *),.alignment=alignof(void *),
+        .owned_offsets=&owner_at,.owned_count=1,.fields=&field,.field_count=1});
+    XrtValuePlan *class_plan = NULL;
+    const XrtValuePlanSpec class_spec = {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),
+        .alignment=alignof(void *),.owned_offsets=&owner_at,.owned_count=1,.element=record};
+    STATUS(xrt_value_plan_new(fixture.billing, &class_spec, &class_plan), XRT_MANAGED_ARGUMENT);
+    CHECK(!class_plan);
+    xrt_value_plan_drop(record);
+    xrt_value_plan_drop(map);
+    fixture_done(&fixture);
+}
+
 static void nested_array_aggregate_fields(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX, true);
@@ -1095,6 +1114,7 @@ int main(void) {
     failures_and_admission(); deep_metadata();
     dynamic_sum_admission(); dynamic_sum_values(); optional_dynamic_sum(); nested_dynamic_sums(); dynamic_sum_image();
     json_scalar_image(); path_segment_array_image(); nested_array_aggregate_fields();
+    bool_map_named_record_fields();
     puts("immutable ValuePlan and inline ownership kernel passed");
     return 0;
 }
