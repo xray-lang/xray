@@ -190,6 +190,25 @@ static inline bool xrt_value_json_union_map_kind(XrtValueKind kind) {
         kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING;
 }
 
+/* Bool, F64 and String rows are admitted only in a two-level Array. */
+static inline bool xrt_value_kind_is_matrix_row(XrtValueKind kind) {
+    return kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING;
+}
+
+static inline bool xrt_value_plan_nested_array_element(const XrtValuePlanSpec *shape) {
+    const XrtValuePlanSpec *element = shape;
+    XrtValuePlanSpec inner;
+    for (;;) {
+        if (shape->size != sizeof(XrtManagedHeader *) || shape->alignment != _Alignof(XrtManagedHeader *) ||
+            shape->owned_count != 1 || !shape->owned_offsets || shape->owned_offsets[0]) return false;
+        if (shape->kind == XRT_VALUE_ARRAY_I64) return !shape->element;
+        if (xrt_value_kind_is_matrix_row(shape->kind)) return shape == element && !shape->element;
+        if (shape->kind != XRT_VALUE_ARRAY_INLINE || !shape->element ||
+            xrt_value_plan_view(shape->element, &inner) != XRT_MANAGED_OK) return false;
+        shape = &inner;
+    }
+}
+
 static inline bool xrt_value_plan_collection_union(const XrtValuePlanSpec *shape) {
     const size_t alignment = _Alignof(XrtManagedHeader *);
     if (shape->kind != XRT_VALUE_SUM || shape->json_scalar || !shape->dynamic_owners || shape->owned_count ||
@@ -211,9 +230,11 @@ static inline bool xrt_value_plan_collection_union(const XrtValuePlanSpec *shape
         return !children[1].element;
     if (children[1].kind == XRT_VALUE_MAP_STRING_RECORD)
         return xrt_value_plan_fixed_record(children[1].element, &item);
-    return (children[1].kind == XRT_VALUE_ARRAY_INLINE || children[1].kind == XRT_VALUE_MAP_STRING_JSON_SCALAR) &&
-        xrt_value_plan_view(children[1].element, &item) == XRT_MANAGED_OK && item.json_scalar &&
-        item.sum.variant_count == XR_XIR_JSON_ARM_COUNT;
+    if (children[1].kind != XRT_VALUE_ARRAY_INLINE && children[1].kind != XRT_VALUE_MAP_STRING_JSON_SCALAR)
+        return false;
+    if (xrt_value_plan_view(children[1].element, &item) != XRT_MANAGED_OK) return false;
+    return (item.json_scalar && item.sum.variant_count == XR_XIR_JSON_ARM_COUNT) ||
+        (children[1].kind == XRT_VALUE_ARRAY_INLINE && xrt_value_plan_nested_array_element(&item));
 }
 
 static inline bool xrt_value_plan_path_segment(const XrtValuePlanSpec *shape) {
@@ -227,25 +248,6 @@ static inline bool xrt_value_plan_path_segment(const XrtValuePlanSpec *shape) {
             return false;
     }
     return xrt_value_path_segment_kinds(types[0].kind, types[1].kind);
-}
-
-/* Bool, F64 and String rows are admitted only in a two-level Array. */
-static inline bool xrt_value_kind_is_matrix_row(XrtValueKind kind) {
-    return kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING;
-}
-
-static inline bool xrt_value_plan_nested_array_element(const XrtValuePlanSpec *shape) {
-    const XrtValuePlanSpec *element = shape;
-    XrtValuePlanSpec inner;
-    for (;;) {
-        if (shape->size != sizeof(XrtManagedHeader *) || shape->alignment != _Alignof(XrtManagedHeader *) ||
-            shape->owned_count != 1 || !shape->owned_offsets || shape->owned_offsets[0]) return false;
-        if (shape->kind == XRT_VALUE_ARRAY_I64) return !shape->element;
-        if (xrt_value_kind_is_matrix_row(shape->kind)) return shape == element && !shape->element;
-        if (shape->kind != XRT_VALUE_ARRAY_INLINE || !shape->element ||
-            xrt_value_plan_view(shape->element, &inner) != XRT_MANAGED_OK) return false;
-        shape = &inner;
-    }
 }
 
 /* The admitted sums have an exact active-arm owner plan. */

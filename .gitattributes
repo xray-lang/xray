@@ -290,4 +290,6 @@ tests/fixtures/lir_cli/json_scalar/public_generic_float_map_union_encode.out tex
 tests/fixtures/lir_cli/json_scalar/public_generic_text_integer_map_union_encode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_generic_named_record_map_union_encode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_generic_named_record_union_encode.out text eol=lf
+tests/fixtures/lir_cli/json_scalar/public_generic_nested_i64_union_encode.out text eol=lf
+tests/fixtures/lir_cli/json_scalar/public_generic_matrix_union_encode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_readonly_f64_map_class_generic_rest.out text eol=lf

@@ -121,6 +121,21 @@ static inline bool xrt_value_image_scalar_union(const XrtValueImage *image, uint
     return true;
 }
 
+static inline bool xrt_value_image_nested_array_element(const XrtValueImage *image, uint32_t index) {
+    if (!image || !image->types || index >= image->type_count) return false;
+    const uint32_t element = index;
+    for (;;) {
+        const XrtValueImageType *row = &image->types[index];
+        if (row->size != sizeof(XrtManagedHeader *) || row->alignment != _Alignof(XrtManagedHeader *) ||
+            row->dynamic_owners || row->owned_count != 1 || !image->owned_offsets ||
+            row->first_owned >= image->owned_count || image->owned_offsets[row->first_owned]) return false;
+        if (row->kind == XRT_VALUE_ARRAY_I64) return !row->element;
+        if (xrt_value_kind_is_matrix_row(row->kind)) return index == element && !row->element;
+        if (row->kind != XRT_VALUE_ARRAY_INLINE || !row->element || row->element > index) return false;
+        index = row->element - 1;
+    }
+}
+
 static inline bool xrt_value_image_collection_union(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
@@ -154,7 +169,8 @@ static inline bool xrt_value_image_collection_union(const XrtValueImage *image, 
             image->types[collection->element - 1].variant_count == XR_XIR_JSON_ARM_COUNT;
     return collection->kind == XRT_VALUE_ARRAY_INLINE &&
         collection->element && collection->element <= (size_t)(collection - image->types) &&
-        xrt_value_image_json_scalar_shape(image, collection->element - 1);
+        (xrt_value_image_json_scalar_shape(image, collection->element - 1) ||
+            xrt_value_image_nested_array_element(image, collection->element - 1));
 }
 
 /* Reidentify the two active projection lanes in an admitted image. The
@@ -206,21 +222,6 @@ static inline bool xrt_value_image_path_segment(const XrtValueImage *image, uint
         string->size == sizeof(XrtManagedHeader *) && string->alignment == _Alignof(XrtManagedHeader *) &&
         !string->dynamic_owners && string->owned_count == 1 && image->owned_offsets &&
         string->first_owned < image->owned_count && !image->owned_offsets[string->first_owned];
-}
-
-static inline bool xrt_value_image_nested_array_element(const XrtValueImage *image, uint32_t index) {
-    if (!image || !image->types || index >= image->type_count) return false;
-    const uint32_t element = index;
-    for (;;) {
-        const XrtValueImageType *row = &image->types[index];
-        if (row->size != sizeof(XrtManagedHeader *) || row->alignment != _Alignof(XrtManagedHeader *) ||
-            row->dynamic_owners || row->owned_count != 1 || !image->owned_offsets ||
-            row->first_owned >= image->owned_count || image->owned_offsets[row->first_owned]) return false;
-        if (row->kind == XRT_VALUE_ARRAY_I64) return !row->element;
-        if (xrt_value_kind_is_matrix_row(row->kind)) return index == element && !row->element;
-        if (row->kind != XRT_VALUE_ARRAY_INLINE || !row->element || row->element > index) return false;
-        index = row->element - 1;
-    }
 }
 
 static inline bool xrt_value_image_inline_array_element(const XrtValueImage *image, uint32_t index) {

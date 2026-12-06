@@ -1019,20 +1019,21 @@ static void record_arrays_keep_their_exact_backing(void) {
     CHECK(owner.audit.final == 1);
 }
 
-static void json_arrays_keep_their_element_plan(void) {
+static void inline_arrays_keep_their_element_plan(XrLirType leaf) {
     typedef struct OptionalArray { uint8_t tag; XrtManagedHeader *payload; } OptionalArray;
     XrLirModule *module = NULL;
-    XrLirType json, record, optional, other_optional, mixed, unrelated;
+    XrLirType row, record, optional, other_optional, mixed, unrelated;
     const XrLirRecordIdentity identity = {.module="tests.lir.value_image",
         .module_length=sizeof("tests.lir.value_image")-1,.name="Events",.name_length=6};
     LIR(xr_lir_module_create(NULL, &module));
-    LIR(xr_lir_internal_json_scalar_type(module, &json));
-    LIR(xr_lir_require_inline_array_element(module, json));
-    const XrLirRecordField field = {"events", 6, XR_LIR_ARRAY, 0, json};
+    if (leaf) LIR(xr_lir_intern_array_element(module, leaf, &row));
+    else LIR(xr_lir_internal_json_scalar_type(module, &row));
+    LIR(xr_lir_require_inline_array_element(module, row));
+    const XrLirRecordField field = {"events", 6, XR_LIR_ARRAY, 0, row};
     LIR(xr_lir_record_type(module, &identity, &field, 1, &record));
-    LIR(xr_lir_nullable_array_type(module, json, &optional));
+    LIR(xr_lir_nullable_array_type(module, row, &optional));
     const XrLirSumVariant variants[] = {{.field_count=1}, {.field_begin=1,.field_count=1}};
-    const XrLirRecordField members[] = {{.type=XR_LIR_STRING}, {.type=XR_LIR_ARRAY,.array_element=json}};
+    const XrLirRecordField members[] = {{.type=XR_LIR_STRING}, {.type=XR_LIR_ARRAY,.array_element=row}};
     const XrLirRecordField other_members[] = {{.type=XR_LIR_STRING}, {.type=XR_LIR_ARRAY,.array_element=XR_LIR_U8}};
     LIR(xr_lir_sum_type(module, members, 2, variants, 2, &mixed));
     LIR(xr_lir_sum_type(module, other_members, 2, variants, 2, &unrelated));
@@ -1054,14 +1055,15 @@ static void json_arrays_keep_their_element_plan(void) {
     XrLirValueLayouts *layouts = NULL;
     XrLirValueImage *image = NULL;
     const XrLirValueLayoutKey roots[] = {{record, 0, 0}, {optional, 0, 0}, {mixed, 0, 0}, {unrelated, 0, 0}};
-    const XrLirValueLayoutKey json_type = {json, 0, 0};
+    const XrLirValueLayoutKey row_type = leaf ? (XrLirValueLayoutKey){XR_LIR_ARRAY, leaf, 0} :
+        (XrLirValueLayoutKey){row, 0, 0};
     LAYOUT(xr_lir_value_layouts_create(module, roots, sizeof(roots) / sizeof(*roots), owner.billing, &layouts));
     LAYOUT(xr_lir_value_image_create(layouts, owner.billing, &image));
     const XrtValueImage *view = xr_lir_value_image_view(image);
     XrtValueImagePlans *receiving = NULL, *other = NULL;
     MANAGED(xrt_value_image_bind(owner.billing, view, (XrtManagedLease){0}, &receiving));
     MANAGED(xrt_value_image_bind(owner.billing, view, (XrtManagedLease){0}, &other));
-    uint32_t record_id, json_id, optional_id, mixed_id, unrelated_id;
+    uint32_t record_id, row_id, optional_id, mixed_id, unrelated_id;
     const XrtValuePlan *unused = NULL, *plan = NULL, *optional_plan = NULL, *mixed_plan = NULL;
     const XrtValuePlan *element = NULL, *wrong_element = NULL;
     LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[0], &unused, &record_id));
@@ -1072,10 +1074,10 @@ static void json_arrays_keep_their_element_plan(void) {
     CHECK(xrt_value_image_collection_union(view, mixed_id - 1));
     CHECK(!xrt_value_image_collection_union(view, unrelated_id - 1));
     MANAGED(xrt_value_image_get(receiving, mixed_id, &mixed_plan));
-    LAYOUT(xr_lir_value_layouts_lookup(layouts, json_type, &unused, &json_id));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, row_type, &unused, &row_id));
     MANAGED(xrt_value_image_get(receiving, record_id, &plan));
-    MANAGED(xrt_value_image_get(receiving, json_id, &element));
-    MANAGED(xrt_value_image_get(other, json_id, &wrong_element));
+    MANAGED(xrt_value_image_get(receiving, row_id, &element));
+    MANAGED(xrt_value_image_get(other, row_id, &wrong_element));
     CHECK(element != wrong_element);
 
     XrtManagedOps *ops = NULL, *wrong_ops = NULL;
@@ -2143,7 +2145,11 @@ int main(void) {
     wrapped_json_object_keeps_its_value_plan();
     record_arrays_keep_their_exact_backing();
     nullable_json_value_checks_its_selected_arm();
-    json_arrays_keep_their_element_plan();
+    inline_arrays_keep_their_element_plan(XR_LIR_TYPE_INVALID);
+    inline_arrays_keep_their_element_plan(XR_LIR_I64);
+    inline_arrays_keep_their_element_plan(XR_LIR_I1);
+    inline_arrays_keep_their_element_plan(XR_LIR_F64);
+    inline_arrays_keep_their_element_plan(XR_LIR_STRING);
     collection_unions_hold_exact_family();
     class_array_elements_keep_their_exact_backing();
     imported_nullable_array_elements_are_remapped();

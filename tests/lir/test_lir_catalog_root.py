@@ -1620,27 +1620,6 @@ def run_json_generic_encode_controls(args, work):
     require(inspected == (0, b"true\n", b""), inspected)
 
     consumer_directory = root / "json"
-    provider = "public_generic_encode_provider.xr"
-    shutil.copyfile(fixtures / provider, work / provider)
-    unsupported = {
-        "nested-union-array": (b"fn attempt(value: string | Array<Array<i64>>) { print(box(value)) }\n"
-                               b"const row: Array<i64> = [7]\n"
-                               b"const items: Array<Array<i64>> = [row]; attempt(items)\n"),
-    }
-    for shape, use in unsupported.items():
-        source = b'import {box} from "./public_generic_encode_provider"\n' + use
-        name = f"unsupported-{shape}"
-        warm_source = work / f"{name}.xr"
-        warm_source.write_bytes(source)
-        warm = invoke(work, f"{name}-warm", [args.binary, "run", warm_source])
-        require(warm[:2] == (1, b"") and b"source specialization failed (11)" in warm[2], warm)
-        cold_source = consumer_directory / warm_source.name
-        cold_source.write_bytes(source)
-        generated = work / f"{name}.c"
-        cold = invoke(work, f"{name}-cold", [args.driver, "cold-generic-encode", root, packet, digest,
-                      cold_source.parent, cold_source, generated, "both"], env=env)
-        require(cold[:2] == (2, b"") and b"specialize: 11\n" in cold[2] and not generated.exists(), cold)
-
     sources = {
         "unbounded": (b"fn invalid<T>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
                       b"print(invalid(21))\n", b"generic JSON encoding requires a declared JSON.Encodable bound"),
@@ -1652,6 +1631,9 @@ def run_json_generic_encode_controls(args, work):
         "union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
                               b'print(decoded<string | i64>("typed"))\n',
                               b"type argument does not prove the declared constraint"),
+        "nested-array-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
+                                           b'print(decoded<string | Array<Array<i64>>>("typed"))\n',
+                                           b"type argument does not prove the declared constraint"),
         "numeric-array-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
                                             b"print(decoded<i64 | Array<f64>>(3))\n",
                                             b"type argument does not prove the declared constraint"),
@@ -1740,6 +1722,15 @@ def run_json_generic_object_union_encode(args, work):
 def run_json_generic_numeric_array_union_encode(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     cases = (("-numeric-array-union", "public_generic_numeric_array_union_encode"),)
+    run_json_generic_value_fixtures(args, work, fixtures, cases)
+
+
+def run_json_generic_nested_array_union_encode(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    cases = (
+        ("-nested-i64-unions", "public_generic_nested_i64_union_encode"),
+        ("-matrix-unions", "public_generic_matrix_union_encode"),
+    )
     run_json_generic_value_fixtures(args, work, fixtures, cases)
 
 
@@ -2136,6 +2127,7 @@ def main():
         "json_generic_named_record_union_encode": run_json_generic_named_record_union_encode,
         "json_generic_object_union_encode": run_json_generic_object_union_encode,
         "json_generic_numeric_array_union_encode": run_json_generic_numeric_array_union_encode,
+        "json_generic_nested_array_union_encode": run_json_generic_nested_array_union_encode,
         "json_generic_nested_float_array_encode": run_json_generic_nested_float_array_encode,
         "json_generic_nested_bool_array_encode": run_json_generic_nested_bool_array_encode,
         "json_generic_record_encode": run_json_generic_record_encoding,
