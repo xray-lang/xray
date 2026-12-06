@@ -319,8 +319,13 @@ typedef struct {
 /* The C operand of TASK_AWAIT and THREAD_JOIN identifies what the
  * continuation consumes. THREAD_JOIN never takes XR_RBC_AWAIT_COMPLETION. */
 typedef enum XrRbcAwaitMode {
-    XR_RBC_AWAIT_I64, XR_RBC_AWAIT_UNIT, XR_RBC_AWAIT_MANAGED, XR_RBC_AWAIT_COMPLETION
+    XR_RBC_AWAIT_I64, XR_RBC_AWAIT_UNIT, XR_RBC_AWAIT_MANAGED, XR_RBC_AWAIT_COMPLETION,
+    XR_RBC_AWAIT_OWNED_I64, XR_RBC_AWAIT_OWNED_UNIT
 } XrRbcAwaitMode;
+
+static inline bool xr_rbc_consuming_await(uint32_t mode) {
+    return mode == XR_RBC_AWAIT_OWNED_I64 || mode == XR_RBC_AWAIT_OWNED_UNIT;
+}
 
 typedef enum XrRbcRegisterKind {
     XR_RBC_BITS, XR_RBC_STRING, XR_RBC_STRING_CELL, XR_RBC_CALL_WINDOW,

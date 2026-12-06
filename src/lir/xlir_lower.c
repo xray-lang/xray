@@ -197,7 +197,7 @@ typedef struct LowerFunction {
     XrLirFunction function;
     bool local_tasks;
     uint32_t *array_task_release, *array_task_resume;
-    uint8_t *array_task_temporary;
+    uint8_t *task_lifetimes;
     LowerTaskPredecessor *task_predecessors;
     bool consuming; /* the body is the twin that adopts its consumed formals */
     XrLirBlock *blocks, *exits;
@@ -3112,7 +3112,7 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->frame_bindings);
     xr_free(f->array_task_resume);
     xr_free(f->array_task_release);
-    xr_free(f->array_task_temporary);
+    xr_free(f->task_lifetimes);
     xr_free(f->task_predecessors);
     xr_free(f->array_cells.owners);
     xr_free(f->array_cells.indices);
@@ -5503,23 +5503,54 @@ static bool lower_array_task_owner(const LowerFunction *f, const XrXirInstructio
     return (op->op == XR_XIR_ARRAY_GET || lower_task_aggregate(f->owner,op)) && lower_task_type(f->owner,op->type);
 }
 
+enum { LOWER_TASK_TEMPORARY = 1, LOWER_TASK_CONSUMING_AWAIT };
+
+/* A single, immediately observed owning local may be consumed by its
+ * await. The intervening Cell operations only name that same owner. */
+static bool lower_observed_local_task(const LowerFunction *f, const XrXirBlock *block, uint32_t at,
+    const uint32_t *uses, const XirLexicalFunction *lexical) {
+    const XrXirFunction *body = f->source;
+    if (at - block->first < 3 || block->frontier || block->panic) return false;
+    const XrXirInstruction *spawn = &body->instructions[at - 3];
+    const XrXirInstruction *binding = &body->instructions[at - 2];
+    const XrXirInstruction *read = &body->instructions[at - 1];
+    const XrXirInstruction *await = &body->instructions[at];
+    uint32_t owner = body->parameter_count + at - 3;
+    if (spawn->op != XR_XIR_GO || binding->op != XR_XIR_CELL_NEW || read->op != XR_XIR_CELL_READ ||
+        binding->args[0] != owner || read->args[0] != owner + 1 || await->args[0] != owner + 2 ||
+        uses[at - 3] != 1 || uses[at - 2] != 1 || uses[at - 1] != 1 ||
+        lower_edge_count(f->owner, body, await) != 1) return false;
+    XrLirType task = lower_type(f->owner, spawn->type);
+    if (task != XR_LIR_TASK_UNIT && task != XR_LIR_TASK_I64) return false;
+    for (uint32_t n = 0; n < lexical->binding_count; ++n) {
+        const XirLexicalBinding *local = &lexical->bindings[n];
+        if (local->value == owner + 1 && local->role == XIR_LEXICAL_LOCAL &&
+            local->logical == spawn->type && local->physical == binding->type) return true;
+    }
+    return false;
+}
+
 /* A push retains its element. An array read or race produces an owner, which a completed
  * await has already observed. Retire direct expression temporaries at those
  * points, before the surrounding loop can re-enter their defining block. */
-static bool lower_array_task_lifetimes(LowerFunction *f) {
+static bool lower_task_lifetimes(LowerFunction *f) {
     const XrXirFunction *body = f->source;
     bool relevant = false;
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         const XrXirInstruction *op = &body->instructions[i];
         relevant |= lower_array_task_owner(f, op) || (op->op == XR_XIR_ARRAY_PUSH &&
-            lower_task_type(f->owner, xr_xir_operand_type(body, op->args[1])));
+            lower_task_type(f->owner, xr_xir_operand_type(body, op->args[1]))) ||
+            (op->op == XR_XIR_TASK_AWAIT && i >= 3 && body->instructions[i - 3].op == XR_XIR_GO);
     }
     if (!relevant) return true;
     uint32_t *uses = lower_alloc(f->owner, body->instruction_count, sizeof(*uses));
     f->array_task_release = lower_alloc(f->owner, body->instruction_count, sizeof(*uses));
     f->array_task_resume = lower_alloc(f->owner, body->block_count, sizeof(*uses));
-    f->array_task_temporary = lower_alloc(f->owner, body->instruction_count, 1);
-    if (!uses || !f->array_task_release || !f->array_task_resume || !f->array_task_temporary) { xr_free(uses); return false; }
+    f->task_lifetimes = lower_alloc(f->owner, body->instruction_count, 1);
+    if (!uses || !f->array_task_release || !f->array_task_resume || !f->task_lifetimes) {
+        xr_free(uses);
+        return false;
+    }
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         const XrXirInstruction *op = &body->instructions[i];
         uint32_t count = xir_instruction_operand_count(body, op, f->owner->source);
@@ -5552,10 +5583,18 @@ static bool lower_array_task_lifetimes(LowerFunction *f) {
         for (uint32_t e = 0; e < lower_edge_count(f->owner, f->source, term); ++e)
             if (incoming[term->targets[e]] < 2) ++incoming[term->targets[e]];
     }
+    uint32_t task_owners = 0, consumed = 0;
     for (uint32_t b = 0; b < body->block_count; ++b) {
         const XrXirBlock *block = &body->blocks[b];
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             const XrXirInstruction *op = &body->instructions[i];
+            if ((xr_xir_op_is_spawn(op->op) && !xr_xir_op_is_scoped_spawn(op->op)) || lower_array_task_owner(f, op))
+                ++task_owners;
+            if (op->op == XR_XIR_TASK_AWAIT && lower_observed_local_task(f, block, i, uses, &lexical)) {
+                f->task_lifetimes[i] = LOWER_TASK_CONSUMING_AWAIT;
+                ++consumed;
+                continue;
+            }
             bool thread = op->op == XR_XIR_THREAD_JOIN || op->op == XR_XIR_THREAD_DONE;
             if (op->op != XR_XIR_ARRAY_PUSH && op->op != XR_XIR_TASK_AWAIT && !thread) continue;
             uint32_t v = op->op == XR_XIR_ARRAY_PUSH ? op->args[1] : op->args[0];
@@ -5574,8 +5613,15 @@ static bool lower_array_task_lifetimes(LowerFunction *f) {
                 if (!lower_array_task_owner(f, &body->instructions[def]) || incoming[op->targets[0]] != 1) continue;
                 f->array_task_resume[op->targets[0]] = def + 1;
             }
-            f->array_task_temporary[def] = 1;
+            f->task_lifetimes[def] = LOWER_TASK_TEMPORARY;
         }
+    }
+    /* An implicit failure can abandon this activation. Only introduce the
+     * consuming path when all its ordinary local Task owners are protected. */
+    for (uint32_t i = 0; consumed && i < body->instruction_count; ++i) {
+        if (f->task_lifetimes[i] != LOWER_TASK_CONSUMING_AWAIT) continue;
+        if (consumed == task_owners) f->task_lifetimes[i - 3] = LOWER_TASK_TEMPORARY;
+        else f->task_lifetimes[i] = 0;
     }
     xr_free(incoming);
     xr_free(uses);
@@ -5583,7 +5629,7 @@ static bool lower_array_task_lifetimes(LowerFunction *f) {
 }
 static bool lower_persistent_task(const LowerFunction *f, uint32_t instruction) {
     const XrXirInstruction *op = &f->source->instructions[instruction];
-    return (!f->array_task_temporary || !f->array_task_temporary[instruction]) &&
+    return (!f->task_lifetimes || f->task_lifetimes[instruction] != LOWER_TASK_TEMPORARY) &&
         ((xr_xir_op_is_spawn(op->op) && !xr_xir_op_is_scoped_spawn(op->op)) || lower_array_task_owner(f, op));
 }
 
@@ -5594,7 +5640,7 @@ static bool lower_persistent_task(const LowerFunction *f, uint32_t instruction) 
  * constructors preserves its input. */
 static bool lower_local_task_owners(LowerFunction *f) {
     const XrXirFunction *body = f->source;
-    if (!lower_array_task_lifetimes(f)) return false;
+    if (!lower_task_lifetimes(f)) return false;
     for (uint32_t i = 0; i < body->instruction_count && !f->local_tasks; ++i)
         f->local_tasks = lower_persistent_task(f, i);
     if (!f->local_tasks) return true;
@@ -5787,6 +5833,8 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         XrLirInstruction await = {.op = lower_terminator_op(term->op),
             .type = joining || term->op == XR_XIR_TASK_AWAIT_RESULT ? XR_LIR_UNIT : lower_type(c, xr_xir_task_element(c->source->types, handle)), .source = lower_source(c),
             .operands = &task, .operand_count = 1, .edge_count = lower_edge_count(c, f->source, term)};
+        if (f->task_lifetimes && f->task_lifetimes[term - f->source->instructions] == LOWER_TASK_CONSUMING_AWAIT)
+            await.bits = XR_LIR_AWAIT_CONSUME;
         bool good = lower_value(f, term->args[0], &task);
         for (uint32_t e = 0; e < await.edge_count && good; ++e)
             good = lower_edge(f, b, term->targets[e], &await.edges[e]);

@@ -1069,7 +1069,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_STATE_GROUP_INITIALIZE && v->op != XR_LIR_SLICE_CLEANUP &&
         v->op != XR_LIR_SLICE_FORMAL_CLEANUP && v->op != XR_LIR_MAP_LITERAL_NEW &&
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
-        v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->op != XR_LIR_TASK_AWAIT_RAISE && v->bits)
+        v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->op != XR_LIR_TASK_AWAIT_RAISE &&
+        v->op != XR_LIR_TASK_AWAIT && v->bits)
         goto invalid;
     if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO &&
          v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_GENERATOR_NEW && v->callee) ||
@@ -1199,6 +1200,10 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     if (v->op == XR_LIR_TASK_AWAIT) {
         XrLirType task = f->values[v->operands[0] - 1].type;
         if (!xr_lir_task_handle(task) || v->type != xr_lir_task_payload(task)) goto invalid;
+        if (v->bits && (v->bits != XR_LIR_AWAIT_CONSUME ||
+            (task != XR_LIR_TASK_I64 && task != XR_LIR_TASK_UNIT) ||
+            v->edge_count != 1 || xr_lir_internal_task_borrowed(&f->values[v->operands[0] - 1])))
+            goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_THREAD_JOIN || v->op == XR_LIR_THREAD_DONE) {
@@ -1946,6 +1951,13 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
         for (uint32_t i = 0; i < block->instruction_count; ++i) {
             const XrLirInstructionView *v = &block->instructions[i].view;
             const char *error = NULL;
+            bool consumes = v->op == XR_LIR_TASK_AWAIT && v->bits == XR_LIR_AWAIT_CONSUME;
+            if (consumes) {
+                const XrLirInstructionView *spawn = i ? &block->instructions[i - 1].view : NULL;
+                if (group || block->cleanup || !spawn || spawn->op != XR_LIR_GO ||
+                    spawn->result != v->operands[0] || (spawn->bits & XR_LIR_GO_THREAD))
+                    error = "consuming await requires an immediately preceding ordinary spawn";
+            }
             bool yield = v->op == XR_LIR_TASK_YIELD ||
                 (yielding && (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) && yielding[v->callee - 1]);
             if (yield)
@@ -2033,7 +2045,7 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                 uint32_t bit = bits[id];
                 uint8_t mask = (uint8_t)(1u << (bit % 8));
                 bool release = v->op == XR_LIR_TASK_RELEASE || v->op == XR_LIR_TASK_UNWIND_RELEASE ||
-                    v->op == XR_LIR_TASK_AWAIT_RAISE;
+                    v->op == XR_LIR_TASK_AWAIT_RAISE || consumes;
                 /* A worker's business error is observed only where the
                  * receiver is checked against the worker's signature. */
                 bool typed = xr_lir_internal_task_error(m, f, id + 1) != 0;
@@ -2050,6 +2062,9 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                     error = "task read requires its live local owner";
                 if (release) live[bit / 8] &= (uint8_t)~mask;
             }
+            if (consumes && !error)
+                for (size_t k = 0; k < bytes; ++k)
+                    if (live[k]) { error = "consuming await leaves another task owner live on failure"; break; }
             for (uint32_t e = 0; !error && e < v->edge_count; ++e) {
                 const XrLirEdgeView *edge = &v->edges[e];
                 for (uint32_t a = 0; a < edge->argument_count; ++a)

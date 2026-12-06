@@ -101,7 +101,7 @@ typedef struct {
 typedef struct {
     XrRbcExecution *task_owner;
     XrtScheduler *scheduler;
-    XrtTaskHandle task_wait, timeout_wait;
+    XrtTaskHandle task_wait, timeout_wait, awaited_owner;
     uint32_t task_wait_source;
     bool await_result;
     bool worker_failed;
@@ -339,6 +339,26 @@ static bool xr_rbc_typed_container_function_valid(const XrRbcModule *module,cons
     return xr_rbc_function_valid(&shape);
 }
 
+static bool rbc_immediate_spawn(const XrRbcModule *module, const XrRbcFunction *function,
+    size_t pc, uint32_t slot, bool scoped) {
+    if (!pc) return false;
+    uint32_t prior = function->code[pc - 1];
+    XrRbcOp spawn = xr_rbc_word_op(prior);
+    if (spawn == XR_RBC_TASK_SPAWN || spawn == XR_RBC_TASK_SPAWN_MAIN || spawn == XR_RBC_TASK_SPAWN_PINNED ||
+        (!scoped && (spawn == XR_RBC_TASK_SPAWN_BACKGROUND || spawn == XR_RBC_TASK_SPAWN_MAIN_BACKGROUND ||
+            spawn == XR_RBC_TASK_SPAWN_PINNED_BACKGROUND)))
+        return ((prior >> 8) & 255u) == slot;
+    if (spawn != XR_RBC_VALUE_ACCESS) return false;
+    const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)(function - module->functions));
+    uint32_t site = prior >> 16;
+    if (!code || site >= code->access_count || !code->accesses) return false;
+    XrRbcValueAccess access = code->accesses[site];
+    return access.operation == XR_RBC_VALUE_TASK_OWNER_SPAWN &&
+        !(access.window & (scoped ? XR_RBC_SPAWN_BACKGROUND : XR_RBC_SPAWN_THREAD)) &&
+        rbc_value_id(code, access.result) && code->locations[access.result].kind == XR_RBC_VALUE_REGISTER &&
+        code->locations[access.result].index == slot;
+}
+
 static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     const XrRbcFunction *function, size_t pc) {
     uint32_t word = function->code[pc], op = xr_rbc_word_op(word);
@@ -499,20 +519,9 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
             return false;
         if (op == XR_RBC_SCOPE_BEGIN) return !b || (b == 1 && xr_rbc_module_code_owner(module));
         if (op != XR_RBC_SCOPE_MEMBER) return !b;
-        if (!pc || b >= registers || !xr_rbc_task_kind(rbc_register_kind(function, b))) return false;
-        uint32_t prior = function->code[pc - 1];
-        XrRbcOp spawn = xr_rbc_word_op(prior);
         /* A scope member is never spelled background. */
-        if (spawn == XR_RBC_TASK_SPAWN || spawn == XR_RBC_TASK_SPAWN_MAIN || spawn == XR_RBC_TASK_SPAWN_PINNED)
-            return ((prior >> 8) & 255u) == b;
-        if (xr_rbc_word_op(prior) != XR_RBC_VALUE_ACCESS) return false;
-        const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)(function - module->functions));
-        uint32_t site = prior >> 16;
-        if (!code || site >= code->access_count || !code->accesses) return false;
-        XrRbcValueAccess access = code->accesses[site];
-        return access.operation == XR_RBC_VALUE_TASK_OWNER_SPAWN && !(access.window & XR_RBC_SPAWN_BACKGROUND) &&
-            rbc_value_id(code, access.result) &&
-            code->locations[access.result].kind == XR_RBC_VALUE_REGISTER && code->locations[access.result].index == b;
+        return b < registers && xr_rbc_task_kind(rbc_register_kind(function, b)) &&
+            rbc_immediate_spawn(module, function, pc, b, true);
     }
     case XR_RBC_TASK_SPAWN: case XR_RBC_TASK_SPAWN_MAIN:
     case XR_RBC_TASK_SPAWN_BACKGROUND: case XR_RBC_TASK_SPAWN_MAIN_BACKGROUND:
@@ -545,6 +554,13 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     }
     case XR_RBC_TASK_AWAIT:
         if (a >= registers || b >= registers || !function->register_kinds) return false;
+        if (xr_rbc_consuming_await(c)) {
+            if (remaining <= 1 || function->cleanup_only || !rbc_immediate_spawn(module, function, pc, b, false))
+                return false;
+            if (c == XR_RBC_AWAIT_OWNED_UNIT) return !a && function->register_kinds[b] == XR_RBC_TASK_UNIT;
+            return function->register_kinds[b] == XR_RBC_TASK_I64 &&
+                (function->register_kinds[a] == XR_RBC_BITS || function->register_kinds[a] == XR_RBC_CALL_WINDOW);
+        }
         if (c == XR_RBC_AWAIT_COMPLETION) {
             if (a || !xr_rbc_task_kind(function->register_kinds[b])) return false;
         } else if (function->register_kinds[b] == XR_RBC_TASK_UNIT) {
@@ -814,10 +830,18 @@ static bool rbc_task_cancel_masked(const XrRbcModule *module, const XrRbcStack *
         if (module->functions[stack->frames[depth - 1].function].cleanup_only) return true;
     return false;
 }
+static XrtTaskHandle rbc_take_awaited_owner(XrRbcStack *stack) {
+    XrtTaskHandle owner = stack->awaited_owner;
+    stack->awaited_owner = NULL;
+    return owner;
+}
+
 static void rbc_drop_waits(XrRbcStack *stack) {
     xrt_native_channel_i64_wait_drop(&stack->channel_wait);
     xrt_native_channel_i64_select_drop(&stack->selection);
     xrt_native_sleep_drop(&stack->sleep);
+    if (stack->awaited_owner)
+        (void)xrt_sched_unwind_release(stack->scheduler, rbc_take_awaited_owner(stack));
     if (stack->timeout_wait) {
         (void)xrt_sched_unwind_release(stack->scheduler,stack->timeout_wait);
         stack->timeout_wait = 0;
@@ -1325,8 +1349,10 @@ static void rbc_root_dispatch(void *context) {
     RbcRootResume *resume = context;
     XrRbcExecution *execution = resume->execution;
     if (execution->stack.guarded_wait) execution->stack.guarded_dependency = resume->dependency;
-    else if (execution->stack.task_wait == XRT_TASK_YIELD && resume->dependency.kind == XRT_TASK_CANCELLED)
+    else if ((execution->stack.task_wait == XRT_TASK_YIELD || execution->stack.awaited_owner) &&
+        resume->dependency.kind == XRT_TASK_CANCELLED)
         rbc_deliver_cancel(&execution->stack,resume->dependency,execution->stack.task_wait_source);
+    if (execution->stack.awaited_owner) execution->stack.resuming_wait = true;
     xr_rbc_dispatch_task(execution);
 }
 

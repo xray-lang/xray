@@ -1316,6 +1316,50 @@ static void root_mask_landing(void *context) {
     xrt_task_dispatch = previous;
 }
 
+static void fail_while_saving_owned_await(void *context) {
+    xrt_native_task_await_hold(*(XrtTaskHandle *)context);
+    (void)xrt_native_task_frame_allocate(sizeof(Frame),1);
+    CHECK(false);
+}
+
+static void complete_owned_await(void *context) {
+    XrtTaskHandle task = *(XrtTaskHandle *)context;
+    XrtTaskResult result = {0};
+    xrt_native_task_await_hold(task);
+    CHECK(xrt_native_task_await_probe(task,&result,1));
+    xrt_native_task_await_complete_owned(xrt_native_task_await_take(),result,1);
+}
+
+static void owned_await_retirement(void *context) {
+    (void)context;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 1;
+    XrtExecutionFailure failure = {0};
+    XrtTaskHandle task = NULL;
+    CHECK(xrt_sched_promise(s,&task) == XRT_MANAGED_OK);
+    xrt_billing_owner_fail_after(s->billing,0);
+    CHECK(!xrt_execution_task_guard(fail_while_saving_owned_await,&task,&failure));
+    xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+    xrt_execution_failure_drop(&failure);
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
+
+    task = xrt_native_task_spawn(fail,NULL,0,1,NULL,0);
+    XrtTaskResult result = {0};
+    CHECK(xrt_sched_await(s,task,&result) == XRT_MANAGED_OK && result.failure);
+    CHECK(!xrt_execution_task_guard(complete_owned_await,&task,&failure));
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420 &&
+        failure.detail.panic.source_id == 1);
+    xrt_execution_failure_drop(&failure);
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
+
+    task = NULL;
+    CHECK(xrt_sched_promise(s,&task) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_resolve(s,task,(XrtTaskResult){.value=42}) == XRT_MANAGED_OK);
+    CHECK(xrt_execution_task_guard(complete_owned_await,&task,&failure));
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
+}
+
 /* Without a configured count the processors follow the CPUs the process may
  * use: at least two unless one CPU is all there is, capped at the limit. */
 static void default_workers(void) {
@@ -1356,6 +1400,7 @@ int main(int argc,char **argv) {
     XrtExecutionFailure failure={0};
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,root_mask_landing,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,owned_await_retirement,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_resume,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,idle_monitor_parks,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,single_runner_threads,NULL)==XRT_EXECUTION_COMPLETED);

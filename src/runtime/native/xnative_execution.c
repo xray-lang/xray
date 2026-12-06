@@ -69,7 +69,29 @@ typedef struct XrtExecutionBinding {
 } XrtExecutionBinding;
 
 static XR_THREAD_LOCAL const XrtExecutionBinding *current_execution;
+/* This owner belongs to the innermost generated await while it builds its
+ * continuation. It never stays bound to the thread across a suspension. */
+static XR_THREAD_LOCAL struct {
+    const XrtExecutionBinding *binding;
+    XrtTaskHandle task;
+} await_transit;
 XR_DATADEF XR_THREAD_LOCAL XrtScheduler *xrt_bound_tasks;
+
+XRAY_API void xrt_native_task_await_hold(XrtTaskHandle task) {
+    XR_CHECK(task && current_execution && current_execution->tasks && !await_transit.task,
+        "a consuming await protects one incoming task owner");
+    await_transit.binding = current_execution;
+    await_transit.task = task;
+}
+
+XRAY_API XrtTaskHandle xrt_native_task_await_take(void) {
+    XR_CHECK(await_transit.task && await_transit.binding == current_execution,
+        "the awaiting activation transfers its own task owner");
+    XrtTaskHandle task = await_transit.task;
+    await_transit.task = NULL;
+    await_transit.binding = NULL;
+    return task;
+}
 
 XRAY_API void xrt_standalone_guard_result(XrtManagedHeader **empty) {
     const XrtExecutionBinding *binding = current_execution;
@@ -110,7 +132,13 @@ static uint32_t landing_depth(const XrtScheduler *tasks) {
 }
 
 static void landing_restore(XrtScheduler *tasks, uint32_t depth) {
-    if (tasks) xrt_sched_lock_unwind(tasks, depth);
+    if (!tasks) return;
+    xrt_sched_lock_unwind(tasks, depth);
+    if (await_transit.task && await_transit.binding == current_execution) {
+        XrtTaskHandle task = xrt_native_task_await_take();
+        XR_CHECK(xrt_sched_unwind_release(tasks, task) == XRT_MANAGED_OK,
+            "an aborted consuming await retires its incoming owner");
+    }
 }
 
 XR_FUNC XrtExecutionLoan xrt_execution_loan_capture(void) {

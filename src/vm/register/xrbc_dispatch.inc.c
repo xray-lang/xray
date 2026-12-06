@@ -560,11 +560,22 @@ XR_RBC_CASE(TASK_SPAWN_PINNED_BACKGROUND) {
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(TASK_AWAIT) {
-    rbc_cancel_point(module, stack, XR_RBC_SOURCE());
+    bool owned = xr_rbc_consuming_await(XR_RBC_C());
     XrtTaskHandle id = xr_rbc_task(XR_RBC_REG(XR_RBC_B()));
+    if (owned) {
+        if (stack->awaited_owner) id = stack->awaited_owner;
+        else {
+            stack->awaited_owner = id;
+            XR_RBC_REG(XR_RBC_B()) = 0;
+        }
+    }
+    rbc_cancel_point(module, stack, XR_RBC_SOURCE());
     XrtTaskResult value = {0};
     bool ready = false;
-    rbc_task_status(xrt_sched_poll(stack->scheduler, id, &ready, &value), XR_RBC_SOURCE());
+    XrtManagedStatus status = xrt_sched_poll(stack->scheduler, id, &ready, &value);
+    if (status != XRT_MANAGED_OK && owned)
+        (void)xrt_sched_unwind_release(stack->scheduler, rbc_take_awaited_owner(stack));
+    rbc_task_status(status, XR_RBC_SOURCE());
     if (!ready) {
         stack->task_wait = id;
         stack->await_result = XR_RBC_C() == XR_RBC_AWAIT_COMPLETION;
@@ -573,6 +584,12 @@ XR_RBC_CASE(TASK_AWAIT) {
         return XR_RBC_OK;
     }
     if (XR_RBC_C() == XR_RBC_AWAIT_COMPLETION) XR_RBC_NEXT();
+    if (owned) {
+        xrt_native_task_await_complete_owned(rbc_take_awaited_owner(stack), value, XR_RBC_SOURCE());
+        if (XR_RBC_C() == XR_RBC_AWAIT_OWNED_I64)
+            memcpy(&XR_RBC_REG(XR_RBC_A()), &value.value, sizeof(value.value));
+        XR_RBC_NEXT();
+    }
     xrt_native_task_check_result(value, XR_RBC_SOURCE());
     if (XR_RBC_C() == XR_RBC_AWAIT_MANAGED) {
         XrtTaskResultKind expected = function->register_kinds[XR_RBC_B()] == XR_RBC_TASK_STRING ? XRT_TASK_STRING : XRT_TASK_ARRAY_I64;

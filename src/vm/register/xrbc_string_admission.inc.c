@@ -374,10 +374,19 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
         case XR_RBC_SLEEP:
             if (s->state[v.a] != RBC_BITS) return false;
             break;
-        case XR_RBC_TASK_AWAIT:
-            if (!rbc_task_state(s->state[v.b]) || (!v.c && !rbc_bits_destination(s,v.a))) return false;
-            if (!v.c) s->state[v.a] = RBC_BITS;
+        case XR_RBC_TASK_AWAIT: {
+            bool owned = xr_rbc_consuming_await(v.c);
+            bool result = !v.c || v.c == XR_RBC_AWAIT_OWNED_I64;
+            if (!rbc_task_state(s->state[v.b]) || (result && !rbc_bits_destination(s,v.a))) return false;
+            if (owned) {
+                if (s->state[v.b] != RBC_TASK_OWNED || s->origin[v.b] || rbc_group_live(s)) return false;
+                s->state[v.b] = RBC_EMPTY;
+                for (uint32_t r = 0; r < f->register_count; ++r)
+                    if (s->state[r] == RBC_TASK_OWNED) return false;
+            }
+            if (result) s->state[v.a] = RBC_BITS;
             break;
+        }
         case XR_RBC_THREAD_JOIN:
             if (!rbc_task_state(s->state[v.b]) || (!v.c && !rbc_bits_destination(s,v.a))) return false;
             if (!v.c) s->state[v.a] = RBC_BITS;
@@ -745,9 +754,12 @@ static XrRbcStatus rbc_string_graph_build(RbcStringGraph *g) {
     }
     for (size_t pc = 0; pc < f->code_count; ++pc)
         if (g->indices[pc] != UINT32_MAX) {
-            /* Membership belongs to the spawn immediately before it. A jump
-             * or comparison cannot substitute a different task for that spawn. */
-            if (xr_rbc_word_op(f->code[pc]) == XR_RBC_SCOPE_MEMBER) return XR_RBC_INVALID;
+            /* Membership and consuming await take the preceding spawn's
+             * owner. Control cannot enter either operation on its own. */
+            uint32_t word = f->code[pc];
+            XrRbcOp op = xr_rbc_word_op(word);
+            if (op == XR_RBC_SCOPE_MEMBER || (op == XR_RBC_TASK_AWAIT && xr_rbc_consuming_await(word >> 24)))
+                return XR_RBC_INVALID;
             if (g->count == UINT32_MAX) return XR_RBC_INVALID;
             g->indices[pc] = (uint32_t)g->count++;
         }

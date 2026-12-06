@@ -109,6 +109,7 @@
   "nested": {"exit": 0, "stdout": "1\n42\n42\n", "stderr": ""},
   "nested_panic": {"exit": 1, "stdout": "7\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
   "unit_wait": {"exit": 0, "stdout": "5\n3\n9\n", "stderr": ""},
+  "loop_local_task_await": {"exit": 0, "stdout": "2080\n", "stderr": ""},
   "unit_discard": {"exit": 0, "stdout": "3\n5\n", "stderr": ""},
   "unit_send": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "unit_sync_owned": {"exit": 0, "stdout": "9\n", "stderr": ""},

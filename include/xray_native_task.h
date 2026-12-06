@@ -285,6 +285,11 @@ XRAY_API bool xrt_native_task_try_ready(XrtTaskHandle, XrtTaskResult *output, ui
  * Task. A cancelled waiter has its own outcome even if the child is pending. */
 XRAY_API bool xrt_native_task_await_probe(XrtTaskHandle, XrtTaskResult *output, uint32_t source_id);
 _Noreturn XRAY_API void xrt_native_task_await_raise(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
+/* Protect the incoming owner until the await completes or its continuation
+ * has been saved. Taking the owner leaves the landing with nothing to drop. */
+XRAY_API void xrt_native_task_await_hold(XrtTaskHandle);
+XRAY_API XrtTaskHandle xrt_native_task_await_take(void);
+XRAY_API void xrt_native_task_await_complete_owned(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
 /* Raise an awaited failure through a borrowed handle, which stays with its owner. */
 _Noreturn XRAY_API void xrt_native_task_await_raise_borrowed(XrtTaskResult, uint32_t source_id);
 /* Consume a pending request at a language cancellation checkpoint. */

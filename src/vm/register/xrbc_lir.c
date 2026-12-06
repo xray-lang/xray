@@ -1687,8 +1687,10 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     case XR_LIR_TASK_AWAIT: {
         if (i->edge_count == 2 && !rbc_lir_task_error_edge(c, i)) return false;
         XrLirEdgeView edge = i->edges[0];
+        bool owned = i->bits == XR_LIR_AWAIT_CONSUME;
         if (i->type == XR_LIR_UNIT)
-            return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_UNIT, 0) &&
+            return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]],
+                owned ? XR_RBC_AWAIT_OWNED_UNIT : XR_RBC_AWAIT_UNIT, 0) &&
                 rbc_lir_edge(c, edge, 1);
         XrLirBlockView target;
         xr_lir_block_view(c->input, (XrLirBlock){c->input,c->function.id,edge.target}, &target);
@@ -1705,7 +1707,8 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         bool scratch = false;
         /* Forward the existing owners before publishing the new scalar. The
          * outgoing window cannot alias any of the live incoming registers. */
-        if (!rbc_lir_emit(c, XR_RBC_TASK_AWAIT, result_slot, c->slots[i->operands[0]], 0, 0) ||
+        if (!rbc_lir_emit(c, XR_RBC_TASK_AWAIT, result_slot, c->slots[i->operands[0]],
+                owned ? XR_RBC_AWAIT_OWNED_I64 : XR_RBC_AWAIT_I64, 0) ||
             (edge.argument_count && !rbc_lir_copies(c, edge, 1, 1, true, &scratch))) return false;
         if (home == UINT32_MAX) {
             if (c->spill_home[formal] == UINT32_MAX ||

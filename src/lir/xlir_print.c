@@ -173,7 +173,7 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
         lir_print_values(p, v->operands, v->operand_count);
         lir_print_text(p, ")");
     } else if (v->op == XR_LIR_TASK_WAIT_RESULT || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_SCOPE_JOIN) {
-        lir_print_text(p, " ");
+        lir_print_text(p, v->op == XR_LIR_TASK_AWAIT && v->bits == XR_LIR_AWAIT_CONSUME ? " consume " : " ");
         lir_print_value(p, v->operands[0]);
         lir_print_text(p, " resume ");
         lir_print_edge(p, &v->edges[0]);
