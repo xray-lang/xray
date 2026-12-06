@@ -1,0 +1,50 @@
+struct Destination {
+    notifications: Sender<Array<u8>>
+}
+
+fn offer(destination: Sender<Array<u8>>, envelope: Array<u8>) -> SendResult {
+    return destination.trySend(copy envelope)
+}
+
+fn receive(receiver: Receiver<Array<u8>>) -> Array<u8> {
+    return match (receiver.tryRecv()) {
+        Recv.Value { value } => value,
+        _                    => Array<u8>([]),
+    }
+}
+
+fn verify() {
+    const (first, firstInbox) = Channel<Array<u8>>(2)
+    const (second, secondInbox) = Channel<Array<u8>>(2)
+    const targets: Array<Destination> = [Destination{notifications: first}, Destination{notifications: second}]
+    var bytes = Array<u8>([0, 255, 128])
+    for (var i = 0; i < len(targets); i++) {
+        assert(offer(targets[i].notifications, bytes) == SendResult.Sent)
+    }
+    bytes[1] = 37
+    for (var i = 0; i < len(targets); i++) {
+        assert(offer(targets[i].notifications, bytes) == SendResult.Sent)
+        assert(offer(targets[i].notifications, bytes) == SendResult.Full)
+    }
+    var firstMessage = receive(firstInbox)
+    assert(len(firstMessage) == 3)
+    assert(firstMessage[0] == 0 && firstMessage[1] == 255 && firstMessage[2] == 128)
+    firstMessage[2] = 99
+    const secondMessage = receive(secondInbox)
+    assert(len(secondMessage) == 3)
+    assert(secondMessage[0] == 0 && secondMessage[1] == 255 && secondMessage[2] == 128)
+    assert(firstMessage[2] == 99 && bytes[2] == 128)
+    first.close()
+    assert(offer(first, bytes) == SendResult.Closed)
+    const firstQueued = receive(firstInbox)
+    const secondQueued = receive(secondInbox)
+    assert(len(firstQueued) == 3 && firstQueued[1] == 37 && firstQueued[2] == 128)
+    assert(len(secondQueued) == 3 && secondQueued[1] == 37 && secondQueued[2] == 128)
+    assert(offer(second, bytes) == SendResult.Sent)
+    second.close()
+    const last = receive(secondInbox)
+    assert(len(last) == 3 && last[1] == 37 && last[2] == 128)
+    print("byte array fanout")
+}
+
+verify()
