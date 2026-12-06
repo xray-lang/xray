@@ -65,6 +65,7 @@ static bool json_codec_reader(const XrXirModule *module, uint32_t function, uint
 
 typedef enum JsonReaderResult {
     JSON_READER_ARRAY,
+    JSON_READER_ARRAY_NULLABLE,
     JSON_READER_NULLABLE,
     JSON_READER_EXACT,
     JSON_READER_STRING_MAP,
@@ -86,6 +87,8 @@ static bool json_special_result_matches(const XrXirTypes *types, uint32_t reader
     const XrXirType element = json_special_readers[reader].element;
     switch (json_special_readers[reader].result) {
     case JSON_READER_ARRAY: return xr_xir_array_element(types, result) == element;
+    case JSON_READER_ARRAY_NULLABLE:
+        return xr_xir_array_element(types, xr_xir_nullable_element(types, result)) == element;
     case JSON_READER_NULLABLE: return xr_xir_nullable_element(types, result) == element;
     case JSON_READER_EXACT: return result == element;
     case JSON_READER_STRING_MAP: return xr_xir_json_string_map_type(types, result, element);

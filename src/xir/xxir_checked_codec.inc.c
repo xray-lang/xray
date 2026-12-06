@@ -687,11 +687,13 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
     }
     /* Earlier tags keep their exact layouts. Tag 5 appends the dynamic document
      * readers. Tags 6 through 11 add Bool array, i64 Map, nullable i64 Map,
-     * Value array, nullable Object and nullable Value. */
+     * Value array, nullable Object and nullable Value. Tag 13 appends the
+     * nullable Value array; tag 12 belongs to the record reader wrapper. */
     uint32_t parse = 0;
     if (!c->reading && owner->has_json_parse) {
         const uint32_t *readers = owner->json_parse.special_readers;
-        if (readers[XR_XIR_JSON_SPECIAL_READER_VALUE_NULLABLE]) parse = 11;
+        if (readers[XR_XIR_JSON_SPECIAL_READER_VALUE_ARRAY_NULLABLE]) parse = 13;
+        else if (readers[XR_XIR_JSON_SPECIAL_READER_VALUE_NULLABLE]) parse = 11;
         else if (readers[XR_XIR_JSON_SPECIAL_READER_OBJECT_NULLABLE]) parse = 10;
         else if (readers[XR_XIR_JSON_SPECIAL_READER_VALUE_ARRAY]) parse = 9;
         else if (readers[XR_XIR_JSON_SPECIAL_READER_I64_MAP_NULLABLE]) parse = 8;
@@ -708,7 +710,7 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
     }
     parse = checked_u32(c, parse);
     if (c->status != XR_XIR_OK) return;
-    if (parse > 11) { c->status = XR_XIR_BAD_STRUCTURE; return; }
+    if (parse == 12 || parse > 13) { c->status = XR_XIR_BAD_STRUCTURE; return; }
     if (parse) {
         XrXirJsonCodecSite site = c->reading ? (XrXirJsonCodecSite){0} : owner->json_parse;
         site.caller = checked_u32(c, site.caller);
@@ -773,7 +775,12 @@ static void checked_construction(CheckedCursor *c, XrXirModule *module,
         if (parse >= 11) {
             uint32_t *value = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_VALUE_NULLABLE];
             *value = checked_u32(c, *value);
-            if (!*value) c->status = XR_XIR_BAD_STRUCTURE;
+            if (parse == 11 && !*value) c->status = XR_XIR_BAD_STRUCTURE;
+        }
+        if (parse == 13) {
+            uint32_t *array = &site.special_readers[XR_XIR_JSON_SPECIAL_READER_VALUE_ARRAY_NULLABLE];
+            *array = checked_u32(c, *array);
+            if (!*array) c->status = XR_XIR_BAD_STRUCTURE;
         }
         if (c->reading && c->status == XR_XIR_OK) {
             owner->json_parse = site;

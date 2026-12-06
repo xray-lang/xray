@@ -762,6 +762,7 @@ def run_cold_json_record_parse(args, work):
                            ("public_nullable_integer_map_parse", "public-json-nullable-integer-map-parse-cold"),
                            ("public_nullable_object_parse", "public-json-nullable-object-parse-cold"),
                            ("public_nullable_value_parse", "public-json-nullable-value-parse-cold"),
+                           ("public_nullable_value_array_parse", "public-json-nullable-value-array-parse-cold"),
                            ("public_nullable_scalars_parse", "public-json-nullable-scalars-parse-cold"),
                            ("public_dynamic_generic_parse", "public-json-dynamic-generic-parse-cold"),
                            ("public_value_array_parse", "public-json-value-array-parse-cold"),
@@ -916,6 +917,7 @@ def run_json_warm_controls(args, work):
     run_public_json_document(args, work / "public-json-nullable-integer-map-parse", "public_nullable_integer_map_parse")
     run_public_json_document(args, work / "public-json-nullable-object-parse", "public_nullable_object_parse")
     run_public_json_document(args, work / "public-json-nullable-value-parse", "public_nullable_value_parse")
+    run_public_json_document(args, work / "public-json-nullable-value-array-parse", "public_nullable_value_array_parse")
     run_public_json_document(args, work / "public-json-nullable-scalars-parse", "public_nullable_scalars_parse")
     run_public_json_document(args, work / "public-json-dynamic-generic-parse", "public_dynamic_generic_parse")
     run_public_json_document(args, work / "public-json-value-array-parse", "public_value_array_parse")

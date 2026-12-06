@@ -885,9 +885,10 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
         if (type->owned_count!=1) return false;
         const XrtValueImageType *element=&image->types[type->nullable_element-1];
         const uint32_t json=element->element;
-        const bool object=element->kind==XRT_VALUE_MAP_STRING_JSON_SCALAR &&
-            json<type->nullable_element && rbc_full_json_value_shape(image,json);
-        return (element->kind==XRT_VALUE_STRING || element->kind==XRT_VALUE_MAP_STRING_I64 || object) &&
+        const bool json_collection=(element->kind==XRT_VALUE_MAP_STRING_JSON_SCALAR ||
+            element->kind==XRT_VALUE_ARRAY_INLINE) && json<type->nullable_element &&
+            rbc_full_json_value_shape(image,json);
+        return (element->kind==XRT_VALUE_STRING || element->kind==XRT_VALUE_MAP_STRING_I64 || json_collection) &&
             rbc_value_inline(module,code,result,true);
     }
     if (!aggregate) return rbc_value_scalar(code,caller,result,XR_RBC_BITS);
