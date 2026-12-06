@@ -1,0 +1,13 @@
+import parallel
+
+nosuspend fn fail(i: i64) {
+    if (i == 0) {
+        var z = i
+        print(9 / z)
+    }
+}
+fn runBoth() {
+    try! parallel.forEach(0..1024, fail, parallel.Options(2))
+    print("unreachable")
+}
+runBoth()

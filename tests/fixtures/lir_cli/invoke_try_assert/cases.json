@@ -48,15 +48,27 @@
     "stderr": "[Uncaught Panic] E0446: try! failed: ProbeErr.Bad(23)\n",
     "trace": [[15, 12], [19, 12], [23, 7]]
   },
+  "xml_strict_diagnostic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: XmlError.MismatchedTag(2, 15, \"Mismatched closing tag\")\n"
+  },
   "unit_failure": {
     "exit": 1,
     "stdout": "entered\nunit\n",
     "stderr": "[Uncaught Panic] E0446: try! failed: ProbeErr.Empty\n"
   },
-  "xml_strict_diagnostic": {
+  "parallel_foreach_capture": {
+    "exit": 0,
+    "stdout": "2\n530944\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_foreach_panic": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0446: try! failed: XmlError.MismatchedTag(2, 15, \"Mismatched closing tag\")\n"
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {"XRAY_WORKERS": "2"}
   },
   "ordinary_panic": {
     "exit": 1,

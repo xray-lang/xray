@@ -1,0 +1,18 @@
+import parallel
+
+const entered = Atomic<i64>(0)
+const total = Atomic<i64>(0)
+
+fn exercise(bias: i64) {
+    try! parallel.forEach(0..1024, fn(i: i64) {
+        if (i == 0 || i == 512) {
+            entered.add(1, Ordering.Relaxed)
+            while (entered.load(Ordering.Relaxed) < 2) {}
+        }
+        total.add(i + bias, Ordering.Relaxed)
+    }, parallel.Options(2))
+}
+
+exercise(7)
+print(entered.load(Ordering.Relaxed))
+print(total.load(Ordering.Relaxed))
