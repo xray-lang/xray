@@ -60,7 +60,8 @@ PrimaryType ::= FFIPointerType | CFunctionType | NamedType | FunctionType | Tupl
 FFIPointerType ::= ('Ptr' | 'MutPtr') '<' Type '>'
 CFunctionType ::= 'CFn' '<' FunctionType '>'
 NamedType   ::= QualifiedIdent TypeArgs?
-FunctionType ::= 'nosuspend'? 'fn' '(' FunctionTypeParams? ')' ThrowsClause? ReturnType?
+FunctionType ::= ('nosuspend' | 'pinned')* 'fn' '(' FunctionTypeParams? ')' ThrowsClause? ReturnType?
+             // Each prefix is written at most once, in either order.
 FunctionTypeParams ::= ParamType (',' ParamType)* ','?
                      | (ParamType ',')* '...' Type ','?
 TupleType   ::= '(' Type (',' Type)+ ')'
@@ -212,6 +213,7 @@ Statement ::= ExprStmt
            |  ScopeStmt
            |  TryScopeStmt
            |  SelectStmt
+           |  ProvideStmt
            |  ReturnStmt
            |  BreakStmt
            |  ContinueStmt
@@ -262,6 +264,9 @@ ClosedArm  ::= 'closed' Expression '=>' Block
 TimeoutArm ::= 'after' Expression '=>' Block
 DefaultArm ::= '_' '=>' Block
 YieldStmt ::= 'yield' Expression
+ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
+             // provide is recognized only at the start of a statement, before a name and '='.
+ProvideBinding ::= Identifier '=' Expression
 ```
 <!-- /xr-source -->
 
@@ -279,7 +284,7 @@ DeclarationPattern ::= Identifier
 FnDecl ::= AttrList? Visibility? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
            // The nosuspend modifier is allowed on module-level declarations.
 ExternBlock ::= 'extern' '"C"' '{' ExternFnDecl+ '}'
-ExternFnDecl ::= Visibility? 'fn' Identifier '(' ParamList? ')' ReturnType? ';'?
+ExternFnDecl ::= Visibility? 'pinned'? 'fn' Identifier '(' ParamList? ')' ReturnType? ';'?
 ParamList ::= Param (',' Param)* ','?
 Param     ::= Identifier ':' ParamType ('=' Expression)?
            |  '...' Identifier ':' Type
@@ -399,7 +404,8 @@ PrimaryType ::= FFIPointerType | CFunctionType | NamedType | FunctionType | Tupl
 FFIPointerType ::= ('Ptr' | 'MutPtr') '<' Type '>'
 CFunctionType ::= 'CFn' '<' FunctionType '>'
 NamedType   ::= QualifiedIdent TypeArgs?
-FunctionType ::= 'nosuspend'? 'fn' '(' FunctionTypeParams? ')' ThrowsClause? ReturnType?
+FunctionType ::= ('nosuspend' | 'pinned')* 'fn' '(' FunctionTypeParams? ')' ThrowsClause? ReturnType?
+             // Each prefix is written at most once, in either order.
 FunctionTypeParams ::= ParamType (',' ParamType)* ','?
                      | (ParamType ',')* '...' Type ','?
 TupleType   ::= '(' Type (',' Type)+ ')'
@@ -551,6 +557,7 @@ Statement ::= ExprStmt
            |  ScopeStmt
            |  TryScopeStmt
            |  SelectStmt
+           |  ProvideStmt
            |  ReturnStmt
            |  BreakStmt
            |  ContinueStmt
@@ -601,6 +608,9 @@ ClosedArm  ::= 'closed' Expression '=>' Block
 TimeoutArm ::= 'after' Expression '=>' Block
 DefaultArm ::= '_' '=>' Block
 YieldStmt ::= 'yield' Expression
+ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
+             // provide is recognized only at the start of a statement, before a name and '='.
+ProvideBinding ::= Identifier '=' Expression
 ```
 <!-- /xr-source -->
 
@@ -618,7 +628,7 @@ DeclarationPattern ::= Identifier
 FnDecl ::= AttrList? Visibility? 'nosuspend'? 'fn' Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
            // The nosuspend modifier is allowed on module-level declarations.
 ExternBlock ::= 'extern' '"C"' '{' ExternFnDecl+ '}'
-ExternFnDecl ::= Visibility? 'fn' Identifier '(' ParamList? ')' ReturnType? ';'?
+ExternFnDecl ::= Visibility? 'pinned'? 'fn' Identifier '(' ParamList? ')' ReturnType? ';'?
 ParamList ::= Param (',' Param)* ','?
 Param     ::= Identifier ':' ParamType ('=' Expression)?
            |  '...' Identifier ':' Type

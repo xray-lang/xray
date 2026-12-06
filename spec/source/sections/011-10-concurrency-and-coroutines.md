@@ -19,7 +19,7 @@ xray 的并发是**协程 (goroutine 风格) + Channel + 强静态约束**。设
 | 并行 | 协程可能在多个 OS 线程上并行运行（M:N），也可能在两个挂起点之间换到另一个线程；程序不得依赖单线程执行顺序 |
 | 栈模型 | 无栈：只有可能挂起的函数保存跨挂起点存活的状态，其余函数按普通调用执行；不能跨 C 回调挂起，`CFn` 回调必须是 `nosuspend`（§2.8） |
 
-未加 `nosuspend` 前缀的函数类型默认可能挂起（§2.8）。不含挂起点的长循环不会把 CPU 让给同一线程上的其他协程，也不响应取消；需要时调用 `Task.yieldNow()` 或检查 `Task.isCancelled()`（§10.4、§10.10）。worker 线程数、帧布局和创建开销属于实现，本规范不作承诺。
+未加 `nosuspend` 前缀的函数类型默认可能挂起（§2.8）。不含挂起点的长循环不会把 CPU 让给同一线程上的其他协程，也不响应取消；需要时调用 `Task.yieldNow()` 或检查 `Task.isCancelled()`（§10.4、§10.10）。多个 worker 时，一个长计算占住 worker 而其它任务在等待，运行时可以另开线程运行它们（§16.4），程序不得依赖这一点。worker 线程数、帧布局和创建开销属于实现，本规范不作承诺。
 
 经接口值或可覆写方法的调用使用执行模型的候选集推导挂起。没有 `nosuspend fn` 源码承诺而候选不闭合时，按可能挂起处理。接口要求或 class 方法声明承诺时，见证和覆写都在自己的定义处证明不挂起，经承诺的调用不挂起。若实现可能来自声明所在包之外，`nosuspend` 上下文只能经带此承诺的要求或方法派发。[执行模型 §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2)
 
@@ -86,6 +86,35 @@ var task = go fn(x: i64) -> i64 {
 - 协程内**未捕获**异常存在 `Task` 中，由 `await` 时重抛。
 - 参数、拥有式捕获和结果均按真实类型检查 Sendable；普通泛型在定义处按约束检查，Checked 特化后复验。可复制值按声明保留逻辑副本，复制在 class 与同步身份边界停止；Array 的资格由全部元素决定，const、COW、引用计数或单 worker 不额外授予 Sendable。借用 ref、Slice/MutSlice、Cell 与非 Sendable 值不能跨此边界。不可复制且 Sendable 的资源仅可按消费参数转移，不进入普通可复制捕获或 Task 结果。
 - 普通外层 `var` 禁止被 `go` 闭包捕获，读和写都一样；这条规则不依赖协程数量或调度时序。多个协程的共享可变状态必须通过 `Channel`、`Atomic` 或 `sync` 的受审计句柄传递，直接捕获修改时报编译错误。
+
+**没有观察者的失败**：作为语句的 `go f()` 丢弃句柄。`E` 不是 `Never` 时这是编译错误 `E0705`，因为业务错误没有观察者；应绑定句柄后等待、在 `scope` 中启动，或写 `_ = go f()` 显式放弃。观察指 `await`、`awaitResult()`，或 `poll()` 返回了终态；取消不是失败，不报告。
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-015 -->
+```xray @error=E0705
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn main() {
+    go fail()    // error: E0705
+}
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-016 -->
+```xray @check
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn main() throws(Failure) {
+    const task = go fail()
+    try await task
+    try scope { go fail() }
+    _ = go fail()
+}
+```
+<!-- /xr-source -->
+
+- 句柄已释放、从未被观察的任务以业务错误结束时，运行时在标准错误上报告 `[Unobserved Error]` 与任务的启动位置，程序照常继续。
+- 句柄已释放、也不是 `scope` 成员的任务以 panic 结束时，运行时报告 `[Unobserved Panic]` 与 panic 位置，并像根任务里未捕获的 panic 一样以失败状态结束程序（§8.2.4）。
 
 ### 10.3 `await` — 等待结果
 
@@ -486,6 +515,43 @@ for (i in 0..1000) {
 runtime capability 只从 executable entry、manifest C export 等最终 artifact roots 传播。不可达的 `go` / `await` / Channel helper 不会迫使产物链接 scheduler、timer、netpoll 或 hosted runtime。
 
 Hosted target 按 verified entry plan 选择 NONE / SINGLE / MULTI scheduler。Freestanding target 若可达代码只需要 core，则保持零 coroutine runtime；若需要 task、frame、submit、park/wake、timer、interrupt completion 或 executor pump，target manifest 必须提供版本化 provider ABI 及所需 hooks，缺失能力在生成或链接前硬失败。provider 是 target/build 契约，不引入 `async main`、`static main` 或 freestanding 专用源语言关键字。
+### 10.13 `TaskLocal` — 任务局部值
+
+请求 ID、追踪 span、日志字段这类值要穿过整条调用链和派生的子任务，又不宜加在每个函数的参数上。`TaskLocal<T>` 跟着任务走：
+
+<!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-08 -->
+```ebnf
+ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
+             // provide is recognized only at the start of a statement, before a name and '='.
+ProvideBinding ::= Identifier '=' Expression
+```
+<!-- /xr-source -->
+
+- **声明**：`TaskLocal<T>(默认值)` 以 `const` 命名，`T` 须是 Sendable。
+- **绑定**：`provide k = v, k2 = v2 { … }` 是唯一写法。`provide` 是上下文关键字，只在语句开头、后跟名字与 `=` 时识别；左边必须是 `TaskLocal<T>` 的 `const` 绑定，右边类型为 `T`。块内的调用与块内启动的任务读到这些值；离开块（包括展开）时恢复外层的值，嵌套的 `provide` 只影响内层块。
+- **读取**：`k.get()`，没有绑定时得到默认值。绑定不可修改，没有 `set`；按请求累计的可变状态，绑定一个可变的 Sendable 对象。
+- **继承**：`go`（含各选项）与 `scope` 成员在启动时复制当前绑定；之后父任务重新绑定不影响已经启动的子任务。
+- `sys.ThreadLocal` 跟着线程走，用于 `sys.Thread` 与运行时组件；跟着任务走的上下文用 `TaskLocal`。
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
+```xray @run
+const trace = TaskLocal<i64>(7)
+fn report(out: Sender<i64>) { out.send(trace.get()) }
+fn main() {
+    const (tx, rx) = Channel<i64>(1)
+    provide trace = 10 {
+        go report(tx)
+    }
+    print(trace.get())
+    print(match (rx.recv()) { Recv.Value { value: n } => n, _ => -1 })
+}
+main()
+```
+```output
+7
+10
+```
+<!-- /xr-source -->
 <!-- /xr-spec:cn -->
 
 <!-- xr-spec:en -->
@@ -504,7 +570,7 @@ xray's concurrency model is **goroutine-style coroutines + channels + strong sta
 | Parallelism | Coroutines may run in parallel on several OS threads (M:N) and may move to another thread between two suspension points; programs must not rely on single-threaded ordering |
 | Stack model | Stackless: only functions that may suspend keep state that lives across a suspension point; every other function runs as an ordinary call. Suspension cannot cross a C callback, so `CFn` callbacks must be `nosuspend` (§2.8) |
 
-A function type without the `nosuspend` prefix may suspend (§2.8). A long loop without a suspension point neither yields the CPU to other coroutines on the same thread nor observes cancellation; call `Task.yieldNow()` or check `Task.isCancelled()` where needed (§10.4, §10.10). Worker thread counts, frame layout and creation cost are implementation properties that this specification does not promise.
+A function type without the `nosuspend` prefix may suspend (§2.8). A long loop without a suspension point neither yields the CPU to other coroutines on the same thread nor observes cancellation; call `Task.yieldNow()` or check `Task.isCancelled()` where needed (§10.4, §10.10). With several workers, when a long computation holds a worker while other tasks wait, the runtime may run them on an extra thread (§16.4); programs must not rely on this. Worker thread counts, frame layout and creation cost are implementation properties that this specification does not promise.
 
 Calls through interface values and overridable methods infer suspension from the execution model's candidate set. An open set without a source `nosuspend fn` promise may suspend. A promised interface requirement or class method requires each witness or override to prove non-suspension at its own definition. Calls through that promise do not suspend. When implementations may come from outside the declaring package, a `nosuspend` context can dispatch only through a requirement or method with that promise. [Execution model §3.2](spec/source/accepted/335-coroutine-execution-and-scheduler-cn.md#32-动态派发的挂起推导c2)
 
@@ -571,6 +637,35 @@ var task = go fn(x: i64) -> i64 {
 - Uncaught exceptions are stored in the `Task` and rethrown when `await` is called.
 - Arguments, owned captures and results must satisfy Sendable by their actual types. Ordinary generics are checked by constraints at the definition and reverified after Checked specialization. Copyable values retain declared logical copies, stopping at class and synchronization identities. Array qualification depends on every element; const, COW, reference counts and a single worker grant no additional Sendable authority. Ref, Slice/MutSlice, Cell and non-Sendable values cannot cross this boundary. Noncopyable Sendable resources transfer only through consuming parameters and do not enter ordinary copyable captures or Task results.
 - An ordinary outer `var` may never be captured by a `go` closure, for either reads or writes. This rule does not depend on coroutine count or scheduling. Mutable state shared across coroutines must flow through audited `Channel`, `Atomic`, or `sync` handles; direct captured mutation is a compile error.
+
+**Failures with no observer**: `go f()` written as a statement drops its handle. When `E` is not `Never` this is compile error `E0705`, because the business error would have no observer; bind the handle and await it, start the task in a `scope`, or write `_ = go f()` to abandon it explicitly. Observing means `await`, `awaitResult()`, or a `poll()` that returned a terminal state; cancellation is not a failure and is not reported.
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-015 -->
+```xray @error=E0705
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn main() {
+    go fail()    // error: E0705
+}
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-016 -->
+```xray @check
+enum Failure { Bad }
+fn fail() throws(Failure) { throw Failure.Bad }
+fn main() throws(Failure) {
+    const task = go fail()
+    try await task
+    try scope { go fail() }
+    _ = go fail()
+}
+```
+<!-- /xr-source -->
+
+- When a task whose handle was released without being observed ends with a business error, the runtime reports `[Unobserved Error]` and the task's start location on standard error, and the program continues.
+- When a task whose handle was released and that is not a `scope` member ends with a panic, the runtime reports `[Unobserved Panic]` and the panic location, and ends the program with a failure status as an uncaught panic in the root task does (§8.2.4).
 
 ### 10.3 `await` — wait for a result
 
@@ -971,4 +1066,41 @@ A program has one logical root task: the top-level code of its entry module. A f
 Runtime capabilities propagate only from final artifact roots such as the executable entry and manifest-selected C exports. An unreachable helper containing `go`, `await`, or Channel operations does not force the artifact to link a scheduler, timer, netpoll, or hosted runtime.
 
 A hosted target selects a NONE / SINGLE / MULTI scheduler from the verified entry plan. A freestanding target remains coroutine-runtime-free when reachable code needs only core. If reachable code needs task/frame allocation, submit, park/wake, timer, interrupt completion, or an executor pump, the target manifest must provide a versioned provider ABI and the required hooks; missing capabilities fail before generation or linking. The provider is a target/build contract and introduces no `async main`, `static main`, or freestanding-only source-language keyword.
+### 10.13 `TaskLocal` — task-local values
+
+Values such as a request ID, a tracing span or log fields must reach through a whole call chain and the tasks it starts, without becoming a parameter of every function. A `TaskLocal<T>` travels with the task:
+
+<!-- xr-source:grammar 011-10-concurrency-and-coroutines-grammar-08 -->
+```ebnf
+ProvideStmt ::= 'provide' ProvideBinding (',' ProvideBinding)* Block
+             // provide is recognized only at the start of a statement, before a name and '='.
+ProvideBinding ::= Identifier '=' Expression
+```
+<!-- /xr-source -->
+
+- **Declaration**: `TaskLocal<T>(default)` is named by a `const`; `T` must be Sendable.
+- **Binding**: `provide k = v, k2 = v2 { … }` is the only form. `provide` is a contextual keyword recognized only at the start of a statement, before a name and `=`; the left side must be a `const` binding of a `TaskLocal<T>`, and the right side has type `T`. Calls inside the block and tasks started inside it read these values; leaving the block, including by unwinding, restores the outer values, and a nested `provide` affects only its inner block.
+- **Reading**: `k.get()` gives the default when no binding is in effect. Bindings cannot be modified and there is no `set`; for mutable per-request state, bind a mutable Sendable object.
+- **Inheritance**: `go` (with any options) and `scope` members copy the current bindings when they start; a later rebinding in the parent does not affect children already started.
+- `sys.ThreadLocal` travels with the thread and serves `sys.Thread` and runtime components; context that travels with the task uses `TaskLocal`.
+
+<!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
+```xray @run
+const trace = TaskLocal<i64>(7)
+fn report(out: Sender<i64>) { out.send(trace.get()) }
+fn main() {
+    const (tx, rx) = Channel<i64>(1)
+    provide trace = 10 {
+        go report(tx)
+    }
+    print(trace.get())
+    print(match (rx.recv()) { Recv.Value { value: n } => n, _ => -1 })
+}
+main()
+```
+```output
+7
+10
+```
+<!-- /xr-source -->
 <!-- /xr-spec:en -->
