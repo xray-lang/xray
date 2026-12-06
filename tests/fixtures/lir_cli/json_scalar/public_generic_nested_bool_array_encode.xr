@@ -7,7 +7,7 @@ fn verify() {
     print(try! forward(matrix))
     const boxed = box(matrix)
     print(try! JSON.stringify(boxed))
-    print(try! JSON.require<bool>(boxed, [1, 0]))
+    print(JSON.kindOf(boxed))
     print(matrix[1][0])
     print(row[0])
     const empty: Array<Array<bool>> = []
