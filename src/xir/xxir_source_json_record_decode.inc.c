@@ -49,7 +49,7 @@ static bool source_json_decode_member(SourceContext *ctx, AstNode *node, SourceJ
         source_json_decode_value(ctx, node, decode, type, member, depth, output, deferred);
 }
 
-static bool source_json_decode_nullable_class(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
+static bool source_json_decode_nullable_record(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, SourceValue input, unsigned depth, SourceJsonPendingRecord **deferred) {
     if (!depth) return source_fail(ctx, node, XR_XIR_BUDGET, "JSON record decoding schema depth exhausted");
     SourceValue is_null, payload;
@@ -59,6 +59,11 @@ static bool source_json_decode_nullable_class(SourceContext *ctx, AstNode *node,
         source_json_decode_value(ctx, node, decode, xr_xir_nullable_element(&ctx->types, type), input,
             depth - 1, &payload, deferred) &&
         source_json_stage_optional(ctx, node, guard, type, is_null, *deferred);
+}
+
+static bool source_json_decode_can_stage(SourceContext *ctx, const SourceJsonDecodeRecord *decode,
+    XrXirType type) {
+    return xr_xir_type_is_struct(&ctx->types, type) || source_json_find_class(decode->classes, type);
 }
 
 static bool source_json_decode_optional_member(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
@@ -71,7 +76,7 @@ static bool source_json_decode_optional_member(SourceContext *ctx, AstNode *node
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_SUB_INT,.type=XR_XIR_I64,
             .args={expected->id,one.id}}, &fewer)) return false;
 
-    if (deferred && source_json_find_class(decode->classes, xr_xir_nullable_element(&ctx->types, type))) {
+    if (deferred && source_json_decode_can_stage(ctx, decode, xr_xir_nullable_element(&ctx->types, type))) {
         SourceValue null, member, input;
         if (!source_json_null(ctx, node, &null)) return false;
         uint32_t absent = body->current_block.identity;
@@ -82,7 +87,7 @@ static bool source_json_decode_optional_member(SourceContext *ctx, AstNode *node
         if (!source_guard_close(ctx, &guard) ||
             !source_json_decode_phi(ctx, absent, null, found, member, &input) ||
             !source_json_decode_phi(ctx, absent, fewer, found, *expected, expected) ||
-            !source_json_decode_nullable_class(ctx, node, decode, type, input, depth, deferred)) return false;
+            !source_json_decode_nullable_record(ctx, node, decode, type, input, depth, deferred)) return false;
         if (!defaulted) return true;
         SourceValue no;
         return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_BOOL,.type=XR_XIR_BOOL}, &no) &&
@@ -346,8 +351,8 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
     }
     XrXirType element = xr_xir_nullable_element(&ctx->types, type);
     if (element) {
-        if (deferred && source_json_find_class(decode->classes, element))
-            return source_json_decode_nullable_class(ctx, node, decode, type, input, depth, deferred);
+        if (deferred && source_json_decode_can_stage(ctx, decode, element))
+            return source_json_decode_nullable_record(ctx, node, decode, type, input, depth, deferred);
         if (input.type != decode->object)
             return source_json_decode_optional_value(ctx, node, decode, type, element, input, depth, output);
         /* A borrowed Object is present. Publish the nullable Map only after its entries match. */
