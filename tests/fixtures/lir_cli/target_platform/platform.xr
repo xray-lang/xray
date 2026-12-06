@@ -8,3 +8,13 @@ print(platform())
 print(__platform())
 print(os.sep() == "\\")
 print(os.eol() == "\r\n")
+
+fn arch() -> string { return "user arch" }
+fn __arch() -> string { return "user __arch" }
+fn __cpuCount() -> i64 { return -7 }
+
+print(os.arch())
+print(arch())
+print(__arch())
+print(os.cpuCount())
+print(__cpuCount())

@@ -1450,6 +1450,13 @@ XRAY_API int64_t xrt_clock_process_cpu_nanos(uint32_t source_id) {
 XRAY_API int64_t xrt_clock_monotonic_nanos(uint32_t source_id) {
     return clock_read(3, source_id);
 }
+XRAY_API int64_t xrt_os_cpu_count(uint32_t source_id) {
+    const XrtExecutionBinding *binding = current_execution;
+    XR_CHECK(binding && source_id <= binding->map.count,
+        "CPU count queries require an active execution and registered source id");
+    return (int64_t)xr_os_cpu_count();
+}
+
 XRAY_API int64_t xrt_clock_utc_offset_at(int64_t seconds, uint32_t source_id) {
     const XrtExecutionBinding *binding = current_execution;
     XR_CHECK(binding && source_id <= binding->map.count,

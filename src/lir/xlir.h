@@ -235,7 +235,8 @@ typedef enum XrLirExternKind {
 #undef XR_MATH_LIR_EXTERN
     XR_LIR_EXTERN_MATH_RANDOM,
     XR_LIR_EXTERN_MATH_RANDOM_INT,
-    XR_LIR_EXTERN_PACKAGE_C_I64
+    XR_LIR_EXTERN_PACKAGE_C_I64,
+    XR_LIR_EXTERN_OS_CPU_COUNT
 } XrLirExternKind;
 
 typedef struct XrLirMathExternal {
@@ -245,6 +246,7 @@ typedef struct XrLirMathExternal {
     XrLirType result_type;
 } XrLirMathExternal;
 
+XR_FUNC const char *xr_lir_i64_host_external_name(XrLirExternKind kind);
 XR_FUNC XrLirMathExternal xr_lir_math_external(XrLirExternKind kind);
 XR_FUNC bool xr_lir_math_external_signature(XrLirMathExternal, const char *, size_t,
     const XrLirType *, uint32_t, XrLirType);
