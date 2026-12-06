@@ -171,12 +171,13 @@ static bool plan_has_class_only_fields(const XrtValuePlanSpec *spec) {
 static bool record_field(const XrtValuePlan *plan, bool named) {
     if (plan->class_payload_only) return false;
     XrtValueKind kind = plan->view.kind;
-    return kind == XRT_VALUE_I64 || kind == XRT_VALUE_BOOL || kind == XRT_VALUE_F64 || plan->view.json_scalar ||
+    return kind == XRT_VALUE_I64 || kind == XRT_VALUE_BOOL || kind == XRT_VALUE_F64 ||
+        (named && kind == XRT_VALUE_RUNE) || plan->view.json_scalar ||
         (!named && (kind == XRT_VALUE_U8 || xrt_value_spec_payloadless_sum(&plan->view))) ||
         kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_U8 ||
         xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||
-        (named && (kind == XRT_VALUE_ARRAY_STRING ||
+        (named && (kind == XRT_VALUE_ARRAY_STRING || (kind == XRT_VALUE_SUM && plan->view.field_count) ||
             record_map_kind(kind) || class_only_field(&plan->view))) ||
         (kind == XRT_VALUE_NULLABLE && (managed_nullable(plan) || optional_i64(&plan->view)));
 }

@@ -9,6 +9,11 @@
   "stdout": "nothing\nleft+right\nnumbers:2\nbox:boxed\nnested:deep:4\nnested:deep:4\nleft+right\nbox:boxed\nnested:deep:4\n",
   "stderr": ""
  },
+ "record_options": {
+  "exit": 0,
+  "stdout": "「\n；\nfirst:second\n\"\nauto\nnone\n",
+  "stderr": ""
+ },
  "optional": {
   "exit": 0,
   "stdout": "none\nempty\n2\nitem-3\nitem-4\nitem-4\n",

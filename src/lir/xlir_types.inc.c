@@ -348,8 +348,10 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
             field.type >= XR_LIR_TYPE_COUNT + earlier ||
             (field.type == XR_LIR_ARRAY ? !xr_lir_class_array_element_supported(field.array_element) :
                 field.array_element || !(field.type == XR_LIR_STRING || field.type == XR_LIR_I64 ||
-                    field.type == XR_LIR_I1 || field.type == XR_LIR_F64 || xr_lir_channel_endpoint(field.type) ||
-                    (!allow_class_fields && xr_lir_map_value_type(m, field.type)) ||
+                    field.type == XR_LIR_I1 || field.type == XR_LIR_F64 || field.type == XR_LIR_RUNE ||
+                    xr_lir_channel_endpoint(field.type) ||
+                    (!allow_class_fields && (xr_lir_map_value_type(m, field.type) ||
+                        xr_lir_record_sum_field(m, field.type))) ||
                     xr_lir_inline_aggregate_type(m, field.type) || xr_lir_class_payload(m, field.type, NULL) ||
                     class_field))) return false;
         *class_payload_only |= class_field;

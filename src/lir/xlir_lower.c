@@ -564,14 +564,9 @@ static bool lower_receive_enum_sum(Lower *, XrXirType);
 #include "xlir_lower_callable_types.inc.c"
 #include "xlir_lower_record_types.inc.c"
 
-/* Only owner-free scalar payload fields are admitted in this phase. The tag
- * selects a variant field range; no payload leaf owns a reference yet. The
- * admitted carriers are the scalars ordinary instructions carry and every
- * value with a receiving plan: String, an Array with its exact element, Map,
- * Set and the inline aggregates, including another sum. A field that owns
- * anything makes the sum an owner; construction moves each such field in and
- * a read borrows it, so a payload is never admitted here and then fails on
- * its first constant or read. */
+/* A payload uses its normal scalar or value plan. Construction acquires the
+ * selected variant's owners, and reads borrow from that variant. Arrays keep
+ * their exact element shape through both operations. */
 static bool lower_sum_payload_carrier(Lower *c, XrXirType type, XrLirType *output, XrLirType *element) {
     if (!lower_receive_type(c, type)) return false;
     XrLirType carrier = lower_type(c, type);
@@ -591,7 +586,7 @@ static bool lower_sum_payload_carrier(Lower *c, XrXirType type, XrLirType *outpu
     switch (carrier) {
     case XR_LIR_I1: case XR_LIR_I8: case XR_LIR_I16: case XR_LIR_I32: case XR_LIR_I64:
     case XR_LIR_U8: case XR_LIR_U16: case XR_LIR_U32: case XR_LIR_U64:
-    case XR_LIR_F32: case XR_LIR_F64:
+    case XR_LIR_F32: case XR_LIR_F64: case XR_LIR_RUNE:
     case XR_LIR_STRING: case XR_LIR_MAP_STRING_I64: case XR_LIR_MAP_STRING_STRING: case XR_LIR_SET_I64:
         *output = carrier; return true;
     case XR_LIR_ARRAY:

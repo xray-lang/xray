@@ -338,6 +338,10 @@ static inline bool xr_lir_internal_class_only_field(const XrLirModule *m, XrLirT
         (data && data->shape.kind == XR_LIR_TYPE_SUM && data->record.name &&
             !data->record.argument_count && !data->fields);
 }
+static inline bool xr_lir_record_sum_field(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
+    return data && data->shape.kind == XR_LIR_TYPE_SUM && data->fields;
+}
 static inline bool xr_lir_class_scalar_field_supported(const XrLirModule *m, XrLirType type) {
     return type == XR_LIR_I1 || type == XR_LIR_I64 || type == XR_LIR_F64 ||
         xr_lir_internal_class_only_field(m, type);

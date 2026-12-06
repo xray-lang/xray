@@ -1,0 +1,45 @@
+enum Delimiter {
+    Character { value: rune },
+    Auto,
+}
+
+enum Header {
+    Names { values: Array<string> },
+    None,
+}
+
+struct Options {
+    delimiter: Delimiter
+    quote: rune
+    header: Header
+}
+
+fn options(names: Array<string>) -> Options {
+    return Options{
+        delimiter: Delimiter.Character { value: '；' },
+        quote: '「',
+        header: Header.Names { values: names },
+    }
+}
+
+fn show(config: Options) {
+    print(config.quote)
+    match (config.delimiter) {
+        Delimiter.Character { value } => { print(value) },
+        Delimiter.Auto => { print("auto") },
+    }
+    match (config.header) {
+        Header.Names { values } => { print(values[0] + ":" + values[1]) },
+        Header.None => { print("none") },
+    }
+}
+
+fn run() {
+    var labels = ["first", "second"]
+    const saved = options(labels)
+    labels[0] = "new"
+    show(saved)
+    show(Options{ delimiter: Delimiter.Auto, quote: '"', header: Header.None })
+}
+
+run()
