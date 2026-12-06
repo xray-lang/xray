@@ -302,6 +302,13 @@ foreach(catalog_group IN ITEMS root json_read json_parse json_write json_encode 
     if(WIN32 AND NOT catalog_group STREQUAL "root")
         set(catalog_timeout 240)
     endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
+            (catalog_group STREQUAL "json_read" OR catalog_group STREQUAL "json_public_records"))
+        # Each group compiles several large C translation units. On two-slot
+        # Linux runners, leave both slots available and budget the full group.
+        set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
+        set(catalog_timeout 240)
+    endif()
     set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES
         LABELS "unit;lir;vm;native;module" TIMEOUT ${catalog_timeout})
 endforeach()
