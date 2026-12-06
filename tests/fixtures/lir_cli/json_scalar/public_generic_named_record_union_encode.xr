@@ -35,6 +35,25 @@ fn counter(value: string | Counter) {
     print(try! forward(value))
 }
 
+fn numbered(value: i64 | Report) {
+    const direct = try! JSON.stringify(value)
+    assertEqual(direct, try! forward(value))
+    assertEqual(direct, try! write(box(value)))
+    print(direct)
+}
+
+fn mixed(value: bool | Report | Array<i64>) {
+    const direct = try! JSON.stringify(value)
+    assertEqual(direct, try! forward(value))
+    assertEqual(direct, try! write(box(value)))
+    print(direct)
+}
+
+fn plain(value: i64 | Counter) {
+    assertEqual(try! forward(value), try! JSON.stringify(value))
+    print(try! write(box(value)))
+}
+
 fn verify() {
     const original: string | Report = Report{label: "山" + "雪", owner: "北" + "城", rate: -0.0}
     compare(original)
@@ -44,5 +63,14 @@ fn verify() {
     peer("另一个")
     counter(Counter{count: 4})
     counter("计数")
+    const report = Report{label: "章" + "号", owner: "南" + "门", rate: 0.5}
+    numbered(report)
+    numbered(-77)
+    mixed(report)
+    mixed(false)
+    const rows: Array<i64> = [4, -9]
+    mixed(rows)
+    plain(Counter{count: 12})
+    plain(17)
 }
 verify()

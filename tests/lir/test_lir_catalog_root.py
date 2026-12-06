@@ -1758,6 +1758,11 @@ def run_json_generic_encode_controls(args, work):
             b"struct Report { label: string; rate: f64 }\n"
             b'print(decoded<string | Report>("typed"))\n',
             b"type argument does not prove the declared constraint"),
+        "mixed-record-union-decode-mark": (
+            b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
+            b"struct Report { label: string }\n"
+            b"print(decoded<bool | Report | Array<i64>>(false))\n",
+            b"type argument does not prove the declared constraint"),
         "named-record-union-private": (
             b"fn encodable<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
             b"struct Hidden { private label: string }\n"

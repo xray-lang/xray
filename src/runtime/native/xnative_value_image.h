@@ -173,24 +173,28 @@ static inline bool xrt_value_image_collection_union(const XrtValueImage *image, 
             xrt_value_image_nested_array_element(image, collection->element - 1));
 }
 
-/* Reidentify the two active projection lanes in an admitted image. The
- * record keeps its own inline plan and can have several independent owners. */
+/* Each ordinal of this union carries a fixed scalar, an array owner, or a
+ * record with its own inline ownership plan. */
 static inline bool xrt_value_image_record_union(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
-    if (row->kind != XRT_VALUE_SUM || row->flags || row->field_count != 2 ||
-        row->variant_count != 2 || row->sum_tag || row->sum_tag_size != 1 ||
-        !image->slots || !image->variants || row->first_field > image->slot_count ||
-        2 > image->slot_count - row->first_field || row->first_variant > image->variant_count ||
-        2 > image->variant_count - row->first_variant) return false;
-    for (uint32_t arm = 0; arm < 2; ++arm) {
+    uint32_t count = row->variant_count;
+    if (row->kind != XRT_VALUE_SUM || row->flags || count < 2 || count > 5 || row->field_count != count ||
+        row->sum_tag || row->sum_tag_size != 1 || !image->slots || !image->variants ||
+        row->first_field > image->slot_count || count > image->slot_count - row->first_field ||
+        row->first_variant > image->variant_count || count > image->variant_count - row->first_variant) return false;
+    bool scalar = false, record = false;
+    for (uint32_t arm = 0; arm < count; ++arm) {
         const XrtValueImageSlot *field = &image->slots[row->first_field + arm];
         const XrtValueImageVariant *variant = &image->variants[row->first_variant + arm];
         if (variant->first_field != arm || variant->field_count != 1 || field->offset != row->sum_payload ||
-            !field->type || field->type > index || field->name_offset || field->name_length || field->flags ||
-            image->types[field->type - 1].kind != (arm ? XRT_VALUE_RECORD : XRT_VALUE_STRING)) return false;
+            !field->type || field->type > index || field->name_offset || field->name_length || field->flags) return false;
+        const XrtValueImageType *child = &image->types[field->type - 1];
+        if (child->kind == XRT_VALUE_RECORD) record = true;
+        else if (xrt_value_scalar_union_member(child->kind)) scalar = true;
+        else if (!xrt_value_json_scalar_array_kind(child->kind) || child->element) return false;
     }
-    return true;
+    return scalar && record;
 }
 
 static inline bool xrt_value_image_path_segment(const XrtValueImage *image, uint32_t index) {

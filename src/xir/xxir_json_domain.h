@@ -123,17 +123,25 @@ static inline const XrXirTypeNode *xir_json_encoding_union(const XrXirTypes *typ
         if (xr_xir_json_array_type(types, member) || xr_xir_json_object_type(types, member) ||
             xr_xir_json_scalar_array_element(types, member) != XR_XIR_UNIT ||
             xir_json_nested_scalar_array_element(types, member) != XR_XIR_UNIT ||
-            map_element != XR_XIR_UNIT || xir_json_record_map_element(types, member) != XR_XIR_UNIT ||
-            xr_xir_type_is_struct(types, member))
+            map_element != XR_XIR_UNIT || xir_json_record_map_element(types, member) != XR_XIR_UNIT)
             return node;
     }
     bool classes = xr_xir_type_is_class(types, node->parameters[0].type);
+    bool scalar = false, record = false, array = false;
     for (uint32_t i = 0; i < node->parameter_count; ++i) {
         XrXirType member = node->parameters[i].type;
-        bool admitted = classes ? xr_xir_type_is_class(types, member) :
-            (member == XR_XIR_RUNE || xr_xir_json_implicit_scalar(member));
-        if (!admitted) return NULL;
+        if (classes) {
+            if (!xr_xir_type_is_class(types, member)) return NULL;
+        } else if (xr_xir_type_is_struct(types, member)) {
+            record = true;
+        } else if (xr_xir_json_scalar_array_element(types, member)) {
+            array = true;
+        } else if (member == XR_XIR_RUNE || xr_xir_json_implicit_scalar(member)) {
+            scalar = true;
+        } else return NULL;
     }
+    /* The checked record carrier has up to five single-payload ordinals. */
+    if ((record && (!scalar || node->parameter_count > 5)) || (array && !record)) return NULL;
     return node;
 }
 

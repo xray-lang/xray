@@ -10,3 +10,10 @@ true
 "另一个"
 {"count":4}
 "计数"
+{"label":"章号","owner":"南门","rate":0.5}
+-77
+{"label":"章号","owner":"南门","rate":0.5}
+false
+[4,-9]
+{"count":12}
+17

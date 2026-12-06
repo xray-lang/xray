@@ -504,15 +504,33 @@ static inline bool xr_lir_invoke_collection_union(const XrLirModule *m, XrLirTyp
     return fields[1].type == XR_LIR_ARRAY && xr_lir_record_array_element_supported(m, fields[1].array_element);
 }
 
-/* The String arm and an inline nominal record carry independently exact
- * owner layouts. The checked call borrows the tagged value as a whole. */
+/* The checked call borrows the tagged value. Each ordinal has its own exact
+ * scalar, array or nominal record payload layout. */
 static inline bool xr_lir_invoke_record_union(const XrLirModule *m, XrLirType type) {
     const XrLirRecordField *fields = NULL;
-    if (xr_lir_invoke_union_fields(m, type, &fields) != 2 || fields[0].type != XR_LIR_STRING ||
-        fields[0].array_element || fields[1].array_element) return false;
-    XrLirRecordIdentity identity;
-    return xr_lir_inline_aggregate_type(m, fields[1].type) &&
-        xr_lir_record_identity(m, fields[1].type, &identity) == XR_LIR_OK && identity.name_length;
+    uint32_t count = xr_lir_invoke_union_fields(m, type, &fields);
+    bool scalar = false, record = false;
+    for (uint32_t i = 0; i < count; ++i) {
+        const XrLirRecordField *field = &fields[i];
+        if (field->type == XR_LIR_ARRAY) {
+            XrLirType element = field->array_element;
+            if (element != XR_LIR_I1 && element != XR_LIR_I64 && element != XR_LIR_F64 && element != XR_LIR_STRING)
+                return false;
+            continue;
+        }
+        if (field->array_element) return false;
+        switch (field->type) {
+        case XR_LIR_I1: case XR_LIR_I64: case XR_LIR_F64: case XR_LIR_STRING: case XR_LIR_RUNE:
+            scalar = true;
+            continue;
+        default: break;
+        }
+        XrLirRecordIdentity identity;
+        if (!xr_lir_inline_aggregate_type(m, field->type) ||
+            xr_lir_record_identity(m, field->type, &identity) != XR_LIR_OK || !identity.name_length) return false;
+        record = true;
+    }
+    return scalar && record;
 }
 
 static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType type) {
