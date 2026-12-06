@@ -303,8 +303,11 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         if (row->record.native_id == XR_NATIVE_DECLARATION_FILE_STORAGE && row->shape.count) return false;
         for (uint32_t f = 0; f < row->shape.count; ++f) {
             const XrLirRecordField *field = &row->fields[f];
+            const XrLirTypeData *member = xr_lir_internal_constructed_data(m, field->type);
+            const bool f64_map = field->type == XR_LIR_MAP_STRING_F64 ||
+                (member && member->shape.kind == XR_LIR_TYPE_NULLABLE && member->shape.element == XR_LIR_MAP_STRING_F64);
             if ((field->type == XR_LIR_ARRAY && xr_lir_array_inner_element(m, field->array_element)) ||
-                (field->type == XR_LIR_MAP_STRING_F64 && (field->flags & XR_LIR_RECORD_MUTABLE)))
+                (f64_map && (field->flags & XR_LIR_RECORD_MUTABLE)))
                 return false;
         }
         *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};

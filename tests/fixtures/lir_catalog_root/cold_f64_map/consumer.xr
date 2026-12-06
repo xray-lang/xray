@@ -1,4 +1,4 @@
-import {orderedRate, emptyRate, lookup, projected, checkedRate, numericKey, collectRates, selectedRate, rateSet, packedRates, RateTable, rateTable, Fault} from "std/time/plain_map"
+import {orderedRate, emptyRate, lookup, projected, checkedRate, numericKey, collectRates, selectedRate, rateSet, packedRates, RateTable, rateTable, RateSelection, projectedRates, Fault} from "std/time/plain_map"
 
 fn run() {
     const infinity = f64.tryParse("1e400")!
@@ -94,5 +94,13 @@ fn run() {
     print(object.rates["reading"])
     print(copy["reading"] != copy["reading"])
     print(len(RateTable(empty).rates))
+    print(RateSelection(null).rates == null)
+    const selected = RateSelection(measured)
+    const kept = projectedRates(measured)
+    measured.set("reading", 11.5)
+    print(selected.rates!["reading"])
+    print(kept!["reading"])
+    print(measured["reading"])
+    print(len(projectedRates(empty)!))
 }
 run()

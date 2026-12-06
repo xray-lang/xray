@@ -66,3 +66,15 @@ export class RateTable {
 export fn rateTable(rates: Map<string, f64>) -> RateTable {
     return RateTable(rates)
 }
+
+export class RateSelection {
+    const rates: Map<string, f64>?
+
+    init(rates: Map<string, f64>?) {
+        this.rates = rates
+    }
+}
+
+export fn projectedRates(rates: Map<string, f64>?) -> Map<string, f64>? {
+    return RateSelection(rates).rates
+}

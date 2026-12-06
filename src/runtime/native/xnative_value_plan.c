@@ -137,6 +137,11 @@ static const XrtValuePlan *nullable_leaf(const XrtValuePlan *plan) {
     return plan;
 }
 
+static bool optional_f64_map(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_NULLABLE &&
+        spec->nullable.element->view.kind == XRT_VALUE_MAP_STRING_F64;
+}
+
 static bool managed_nullable(const XrtValuePlan *plan, bool named) {
     plan = nullable_leaf(plan);
     XrtValueKind kind = plan->view.kind;
@@ -230,7 +235,8 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
         plan->view.json_scalar || (!named && (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
             kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
             kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
-            kind == XRT_VALUE_MAP_STRING_RECORD || record_nested_array(&plan->view) ||
+            kind == XRT_VALUE_MAP_STRING_RECORD || optional_f64_map(&plan->view) ||
+            record_nested_array(&plan->view) ||
             xrt_value_spec_payloadless_sum(&plan->view))) ||
         kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||
@@ -415,7 +421,7 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
         if (record_nested_array(field) || field->kind == XRT_VALUE_MAP_STRING_RECORD ||
             field->kind == XRT_VALUE_MAP_STRING_BOOL || optional_record_map_field(field) ||
             (nullable_leaf(slot->type)->view.kind == XRT_VALUE_MAP_STRING_F64 &&
-                (field->kind != XRT_VALUE_MAP_STRING_F64 || slot->flags))) return false;
+                ((field->kind != XRT_VALUE_MAP_STRING_F64 && !optional_f64_map(field)) || slot->flags))) return false;
     }
     if (!spec->class_parent) return true;
     const XrtValuePlanSpec *parent = &spec->class_parent->view;
