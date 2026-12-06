@@ -25,7 +25,8 @@ static bool lower_map_literals(Lower *c) {
     }
     return true;
 }
-static bool lower_map_read(LowerFunction *f, uint32_t block, XrLirValue receiver, XrLirValue *output) {
+static bool lower_map_read(LowerFunction *f, uint32_t block, XrLirValue receiver,
+    XrLirType payload, XrLirValue *output) {
     XrLirType type = lower_value_type(f, receiver);
     if (xr_lir_map_value_type(f->owner->module, type)) { *output = receiver; return true; }
     XrLirCellType cell;
@@ -35,7 +36,7 @@ static bool lower_map_read(LowerFunction *f, uint32_t block, XrLirValue receiver
         return lower_unsupported(f->owner, "Map receiver without a typed binding");
     XrLirInstruction read = {.op=xr_lir_map_local_cell(type) || captured ? XR_LIR_CELL_READ :
         type == XR_LIR_MAP_STRING_I64_REF ? XR_LIR_MAP_REF_READ : XR_LIR_STATE_READ,
-        .type=type == XR_LIR_MAP_JSON_CELL ? f->owner->json_map : XR_LIR_MAP_STRING_I64,
+        .type=payload,
         .operands=&receiver, .operand_count=1, .source=lower_source(f->owner)};
     return lower_build(f->owner, xr_lir_emit_value(f->owner->module, f->blocks[block], &read, output));
 }
@@ -73,7 +74,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
         }
         XrLirValue args[2] = {{0}};
         if (!lower_value(f, op->args[0], &args[0])) return false;
-        if (op->op == XR_XIR_PLACE_READ) return lower_map_read(f, block, args[0], &f->values[result]);
+        if (op->op == XR_XIR_PLACE_READ) return lower_map_read(f, block, args[0], lower_type(c, type), &f->values[result]);
         if (!lower_value(f, op->args[1], &args[1])) return false;
         XrLirType receiver = lower_value_type(f, args[0]);
         XrLirInstruction write = {.op=receiver == XR_LIR_STATE_REF ? XR_LIR_STATE_WRITE :
@@ -124,7 +125,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
         XrLirCellType captured;
         bool captured_cell = xr_lir_cell_type_view(c->module, receiver, &captured) == XR_LIR_OK &&
             captured.payload == XR_LIR_MAP_STRING_I64;
-        if (!mutation) good = lower_map_read(f, block, args[0], &args[0]);
+        if (!mutation) good = lower_map_read(f, block, args[0], family, &args[0]);
         else if (json) {
             if (receiver != XR_LIR_STATE_REF && receiver != XR_LIR_MAP_JSON_CELL)
                 good = lower_unsupported(c, "JSON Map mutation requires an admitted mutable binding");

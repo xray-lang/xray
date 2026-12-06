@@ -313,6 +313,9 @@ def run_json_edit_controls(args, work):
     cases = {
         "readonly": (b'const root: JSON.Object = {"a": 1}\ntry! JSON.set(root, ["a"], 2)\n',
                      b"JSON path editing requires a mutable root binding"),
+        "readonly-index": (b'const root: JSON.Object = {"entry": JSON.value<JSON.Object>({"x": 1})}\n'
+                           b'try! JSON.set(root["entry"], ["x"], 2)\n',
+                           b"value mutation requires a mutable named root"),
         "temporary": (b'try! JSON.remove(JSON.value<JSON.Object>({"a": 1}), ["a"])\n',
                       b"JSON path editing requires a mutable root binding"),
         "unhandled": (b'var root: JSON.Object = {"a": 1}\nJSON.remove(root, ["a"])\n',

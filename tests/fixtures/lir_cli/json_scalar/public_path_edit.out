@@ -17,3 +17,14 @@ true
 true
 [false]
 {"keep": "rebound", "added": 2}
+selector
+rebind path
+{"entry": {"old": 1}, "other": true}
+{"entry": {"fresh": 2, "new": 3}, "other": false}
+selector
+missing parent
+selector
+false
+{"entry": {"fresh": 2, "new": 3}, "other": false}
+true
+{"entry": {"new": 3}, "other": false}

@@ -80,3 +80,29 @@ fn rebindPath() -> JSON.Path {
 }
 try! JSON.set(currentRoot, rebindPath(), 2)
 print(JSON.value(currentRoot))
+
+var indexedRoot: JSON.Object = {"entry": JSON.value<JSON.Object>({"old": 1}), "other": true}
+fn editSelector() -> string {
+    print("selector")
+    return "entry"
+}
+fn rebindIndexPath() -> JSON.Path {
+    print("rebind path")
+    indexedRoot = {"entry": JSON.value<JSON.Object>({"fresh": 2}), "other": false}
+    return ["new"]
+}
+fn verifyIndexRoot() {
+    const beforeIndexEdit = indexedRoot
+    try! JSON.set(indexedRoot[editSelector()], rebindIndexPath(), 3)
+    print(JSON.value(beforeIndexEdit))
+    print(JSON.value(indexedRoot))
+    try { JSON.remove(indexedRoot[editSelector()], ["missing", "child"]) } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        print("missing parent")
+    }
+    print(try! JSON.remove(indexedRoot[editSelector()], ["missing"]))
+    print(JSON.value(indexedRoot))
+    print(try! JSON.remove(indexedRoot["entry"], ["fresh"]))
+    print(JSON.value(indexedRoot))
+}
+verifyIndexRoot()
