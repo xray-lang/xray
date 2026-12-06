@@ -347,7 +347,7 @@ def main() -> None:
                      "invoke_owned_record", "invoke_dynamic_result", "decode_exact", "invoke_owned_input",
                      "borrow_register_pressure", "optional_business_error", "invoke_borrowed_array",
                      "json_path_carrier", "public_record_parse", "invoke_live_record", "public_nested_record_parse",
-                     "invoke_live_json_object"):
+                     "invoke_live_json_object", "public_loop_path_edit"):
             source = json_fixtures / (name + ".xr")
             json_cases.append((source, source.with_suffix(".out")))
         state = fixtures / "json_state" / "module_state.xr"
@@ -412,6 +412,8 @@ def main() -> None:
             (json_fixtures / "json_path_other_union_reject.xr", b"ARRAY_NEW is not supported by LIR lowering yet"),
             (json_fixtures / "contains_path_wrong_root.xr", b"JSON path requires a JSON.Value or JSON.Object root"),
             (json_fixtures / "get_path_type_reject.xr", b"JSON path target has no admitted decoder"),
+            (json_fixtures / "loop_path_edit_active_cleanup_reject.xr",
+             b"operation needs a panic landing with active cleanup is not supported by LIR lowering yet"),
             (fixtures / "json_state" / "immutable_rejected.xr", b"assignment requires a mutable binding"),
         ):
             name = "json-" + source.stem
