@@ -47,8 +47,13 @@ static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, ui
         xir_json_record_array_element(&ctx->types, declaration->result) : XR_XIR_UNIT;
     XrXirType integer_tree = mode == XR_XIR_INVOKE_JSON_PARSE ?
         xir_json_integer_tree_payload(&ctx->types, declaration->result) : XR_XIR_UNIT;
-    bool decoded = xr_xir_op_json_materialized_decode(mode) ? source_json_decode_checked(ctx, site,
-        xr_xir_nullable_element(&ctx->types, declaration->result), formals[0], &formals[1], &result) :
+    XrXirType target = xr_xir_op_json_materialized_decode(mode) ?
+        xr_xir_nullable_element(&ctx->types, declaration->result) : XR_XIR_UNIT;
+    /* Arrays have no object-field policy. The ordinary call still evaluates its arguments. */
+    bool integer_value = target && xir_json_integer_tree_payload(&ctx->types, target);
+    bool decoded = integer_value && mode == XR_XIR_JSON_DECODE_OBJECT ?
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_NONE,.type=declaration->result}, &result) :
+        target ? source_json_decode_checked(ctx, site, target, formals[0], integer_value ? NULL : &formals[1], &result) :
         mode == XR_XIR_JSON_PARSE_WITH_REST ? source_json_parse_rest_value(ctx, site,
             xir_json_with_rest_payload(&ctx->types, declaration->result), declaration->result, formals, classes, &result) :
         nullable ? source_json_parse_optional_record(ctx, site, &input, classes, nullable, &result) :
@@ -80,7 +85,7 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
     XrXirType element = mode == XR_XIR_INVOKE_JSON_PARSE ? xir_json_record_array_element(&ctx->types, result) : XR_XIR_UNIT;
     XrXirType schema = nullable ? nullable : element ? element : result;
     const bool derived = xr_xir_type_is_class(&ctx->types, schema);
-    const bool integer_tree = mode == XR_XIR_INVOKE_JSON_PARSE && ctx->module + 1 == ctx->json_parse_module &&
+    const bool integer_tree = (mode == XR_XIR_INVOKE_JSON_PARSE || materialized) && ctx->module + 1 == ctx->json_parse_module &&
         xir_json_integer_tree_payload(&ctx->types, result);
     if ((!integer_tree && (!derived || materialized) && !xr_xir_type_is_struct(&ctx->types, schema)) ||
         xr_xir_type_span(&ctx->types, result) ||
@@ -357,14 +362,17 @@ static bool source_json_prepare_reader(SourceContext *ctx, const XrXirDeclaratio
     return ok;
 }
 
-/* A collection has no nominal owner. Its purely lexical worker belongs to
- * the canonical parser and uses only that module's checked readers. */
-static bool source_json_prepare_integer_tree(SourceContext *ctx, AstNode *site, uint32_t caller, XrXirType result) {
+/* A collection has no nominal owner. Its exact worker belongs to the
+ * canonical JSON parser's module. */
+static bool source_json_prepare_integer_tree(SourceContext *ctx, AstNode *site, uint32_t caller, XrXirType result,
+    unsigned modes) {
     SourceComptimeScope saved = source_comptime_scope(ctx);
     ctx->function = caller;
     ctx->module = ctx->json_parse_module - 1;
     uint32_t reader;
-    bool ok = source_json_record_reader_for(ctx, site, result, XR_XIR_INVOKE_JSON_PARSE, &reader);
+    bool ok = (!(modes & SOURCE_JSON_LEXICAL_READ) || source_json_record_reader_for(ctx, site, result, XR_XIR_INVOKE_JSON_PARSE, &reader)) &&
+        (!(modes & SOURCE_JSON_OBJECT_READ) || source_json_record_reader_for(ctx, site, result, XR_XIR_JSON_DECODE_OBJECT, &reader)) &&
+        (!(modes & SOURCE_JSON_VALUE_READ) || source_json_record_reader_for(ctx, site, result, XR_XIR_JSON_DECODE_VALUE, &reader));
     source_comptime_restore(ctx, &saved);
     return ok;
 }
@@ -399,10 +407,14 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                 if (xir_json_integer_tree_payload(&ctx->types, result)) {
                     XrXirDeclarations declarations;
                     XrXirModule module = source_module_view(ctx, &declarations);
-                    if (returned == result && xr_xir_module_imports(&declarations, module_id, ctx->identities[target].module) &&
+                    if (!xr_xir_module_imports(&declarations, module_id, ctx->identities[target].module)) continue;
+                    unsigned modes = 0;
+                    if (!source_json_binder_reads(ctx, &declarations, &materialized,
+                            (SourceJsonBinderUse){target,slot}, &modes)) return false;
+                    if (returned == result &&
                         xir_json_forwarder_result_parameter(&module, target) == slot &&
-                        source_json_record_forwarder(ctx, &module, &lexical, target) &&
-                        !source_json_prepare_integer_tree(ctx, site, f, result)) return false;
+                        source_json_record_forwarder(ctx, &module, &lexical, target)) modes |= SOURCE_JSON_LEXICAL_READ;
+                    if (modes && !source_json_prepare_integer_tree(ctx, site, f, result, modes)) return false;
                     continue;
                 }
                 XrXirType nullable = xir_json_nullable_record_payload(&ctx->types, result);

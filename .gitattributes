@@ -258,6 +258,7 @@ tests/fixtures/lir_catalog_root/derived_class_forwarder/array-generic-consumer.o
 tests/fixtures/lir_catalog_root/derived_class_forwarder/nested-matrix-array-consumer.out text eol=lf
 tests/fixtures/lir_catalog_root/derived_class_forwarder/nested-integer-generic-consumer.out text eol=lf
 tests/fixtures/lir_catalog_root/derived_class_forwarder/nested-integer-optional-consumer.out text eol=lf
+tests/fixtures/lir_catalog_root/derived_class_forwarder/nested-integer-materialized-consumer.out text eol=lf
 tests/fixtures/lir_catalog_root/derived_class_forwarder/materialized-optional-consumer.out text eol=lf
 tests/fixtures/lir_catalog_root/derived_class_forwarder/materialized-imported-consumer.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_generic_json_array_union_encode.out text eol=lf

@@ -629,6 +629,13 @@ XR_FUNC bool xir_json_integer_array_reader_owns_result(const XrXirModule *module
         xir_json_integer_tree_payload(module->types, reader->result);
 }
 
+XR_FUNC bool xir_json_integer_array_decoder_owns_result(const XrXirModule *module,
+    const XrXirJsonCodecSite *site, const XrXirJsonRecordReader *reader) {
+    return reader->module == module->declarations->functions[site->caller].module &&
+        reader->function < module->function_count && xir_json_integer_tree_payload(module->types, reader->result) &&
+        xr_xir_nullable_element(module->types, module->functions[reader->function].result) == reader->result;
+}
+
 XR_FUNC XrXirType xir_json_nullable_record_payload(const XrXirTypes *types, XrXirType result) {
     XrXirType payload = xr_xir_nullable_element(types, result);
     return xr_xir_type_is_struct(types, payload) ? payload : XR_XIR_UNIT;
@@ -698,18 +705,21 @@ XR_FUNC XrXirStatus xir_json_materialized_dispatch(const XrXirModule *module, co
     XrXirType payload = xr_xir_nullable_element(actual_types, result);
     XrXirType nullable = xir_json_nullable_record_payload(actual_types, payload);
     XrXirType schema = nullable ? nullable : payload;
-    if (!xr_xir_type_is_struct(actual_types, schema))
+    bool integer_array = xir_json_integer_tree_payload(actual_types, payload) != XR_XIR_UNIT;
+    if (!integer_array && !xr_xir_type_is_struct(actual_types, schema))
         return xir_json_decode_exact_dispatch(module, actual_types, construction, caller, result, kind, selected, control);
     if (xr_xir_type_span(actual_types, schema)) return XR_XIR_UNSUPPORTED;
     uint32_t count, progress = 0;
     const XrXirJsonRecordReader *rows = xir_json_record_readers(construction, &count);
+    const XrXirJsonCodecSite *site = xir_json_codec_site(construction);
     uint32_t found = UINT32_MAX;
     for (uint32_t i = 0; i < count; ++i) {
         status = xir_receive_step(control, &progress);
         if (status != XR_XIR_OK) return status;
         const XrXirJsonRecordReader *row = &rows[i];
         if (row->result != schema || xir_json_record_reader_kind(module, row) != kind ||
-            !xir_json_record_reader_owns_result(module, row)) continue;
+            !(integer_array ? xir_json_integer_array_decoder_owns_result(module, site, row) :
+                xir_json_record_reader_owns_result(module, row))) continue;
         const XrXirFunction *body = &module->functions[row->function];
         if (xr_xir_nullable_element(module->types, body->result) != payload) continue;
         if (found != UINT32_MAX || body->parameters[1] != policy || body->error_type != XR_XIR_NEVER)
@@ -1244,6 +1254,7 @@ static bool json_nullable_record_reader_return(const XrXirModule *module, const 
 
 #include "xxir_json_record_array_verify.inc.c"
 #include "xxir_json_integer_array_verify.inc.c"
+#include "xxir_json_integer_array_decode_verify.inc.c"
 
 static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, const XrXirProofContext *proof,
     const XrXirConstruction *construction, XrXirType schema, uint32_t result, uint32_t owner,
@@ -1311,9 +1322,16 @@ XR_FUNC XrXirStatus xir_json_record_readers_verify(const XrXirCompileContext *co
             !body->parameters || body->parameters[1] != parser->parameters[1] ||
             !body->blocks || !body->block_count || !body->instructions || !body->instruction_count) return XR_XIR_BAD_TYPE;
         if (xir_json_integer_tree_payload(module->types, row->result)) {
-            if (kind != XR_XIR_OP_COUNT || body->parameters[0] != XR_XIR_STRING || body->error_type != parser->error_type ||
-                !xir_json_integer_array_reader_owns_result(module, site, row)) return XR_XIR_BAD_TYPE;
-            XrXirStatus status = json_integer_array_reader_verify(module, site, row->module, body, control);
+            XrXirStatus status;
+            if (materialized) {
+                if (body->error_type != XR_XIR_NEVER || !xir_json_integer_array_decoder_owns_result(module, site, row))
+                    return XR_XIR_BAD_TYPE;
+                status = json_integer_array_decode_verify(module->types, body, kind, row->result, control);
+            } else {
+                if (kind != XR_XIR_OP_COUNT || body->parameters[0] != XR_XIR_STRING || body->error_type != parser->error_type ||
+                    !xir_json_integer_array_reader_owns_result(module, site, row)) return XR_XIR_BAD_TYPE;
+                status = json_integer_array_reader_verify(module, site, row->module, body, control);
+            }
             if (status != XR_XIR_OK) return status;
             continue;
         }

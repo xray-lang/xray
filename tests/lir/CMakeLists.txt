@@ -299,6 +299,7 @@ foreach(catalog_group IN ITEMS root record_map_calls json_read json_read_require
         json_class json_class_forwarder json_lexical_reader_authority json_named_struct_array json_generic_rest
         json_generic_nullable_lexical json_generic_record_array json_lexical_nested_record_array
         json_generic_nested_integer_array json_generic_nullable_nested_integer_array
+        json_generic_materialized_nested_integer_array
         json_public json_public_parse json_public_records json_public_classes json_public_class_defaults
         json_public_encode
         json_public_aggregate_encode json_public_write)
