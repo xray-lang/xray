@@ -836,7 +836,9 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
                 uint32_t actual = edge->arguments[a], formal = target->parameters[a + offset];
                 if (!actual || actual > f->value_count || !formal || formal > f->value_count ||
                     !xr_lir_invoke_edge_owner_type(m, f->values[actual - 1].type) ||
-                    f->values[actual - 1].type != f->values[formal - 1].type) return false;
+                    f->values[actual - 1].type != f->values[formal - 1].type ||
+                    (f->values[actual - 1].type == XR_LIR_ARRAY &&
+                     f->values[actual - 1].array_element != f->values[formal - 1].array_element)) return false;
             }
             continue;
         }
@@ -1674,14 +1676,14 @@ static bool lir_invoke_cell_drop(const XrLirFunctionData *f, const XrLirInstruct
     for (uint32_t a = 0; a < invoke->operand_count; ++a) {
         uint32_t argument = invoke->operands[a];
         const XrLirValueData *value = &f->values[argument - 1];
-        if (value->type != XR_LIR_ARRAY_REF || value->array_element != XR_LIR_U8) continue;
+        if (value->type != XR_LIR_ARRAY_REF || !xr_lir_invoke_array_ref_element(value->array_element)) continue;
         const XrLirInstructionView *borrow = xr_lir_internal_value_definition(f, argument);
         if (borrow && borrow->op == XR_LIR_ARRAY_BORROW && borrow->operands[0] == drop->operands[0]) return true;
     }
     return false;
 }
 
-/* The selected edge can retire the owners it receives and any local byte
+/* The selected edge can retire the owners it receives and any local
  * Array Cell just borrowed by its invoke before forwarding the original error. */
 static bool lir_invoke_owned_landing(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirBlockData *block, const XrLirInstructionView *branch, const XrLirInstructionView *invoke) {
@@ -1694,11 +1696,20 @@ static bool lir_invoke_owned_landing(const XrLirModule *m, const XrLirFunctionDa
             retires_cell = true;
             continue;
         }
-        if (v->op != XR_LIR_STRING_DROP && v->op != XR_LIR_VALUE_DROP) return false;
-        XrLirType type = f->values[v->operands[0]-1].type;
-        if (!xr_lir_invoke_edge_owner_type(m, type)) return false;
+        if (v->op == XR_LIR_ARRAY_UNHOLD || v->op == XR_LIR_STRING_UNHOLD) {
+            // A held incoming owner may be retired here. Only its immediate
+            // matching drop may consume the unheld result before forwarding.
+            if (i + 2 >= block->instruction_count) return false;
+            const XrLirInstructionView *drop = &block->instructions[++i].view;
+            XrLirOp expected = v->op == XR_LIR_ARRAY_UNHOLD ? XR_LIR_ARRAY_DROP : XR_LIR_STRING_DROP;
+            if (drop->op != expected || drop->operands[0] != v->result) return false;
+        } else if (v->op != XR_LIR_STRING_DROP && v->op != XR_LIR_VALUE_DROP && v->op != XR_LIR_ARRAY_DROP) {
+            return false;
+        }
+        uint32_t owner = v->operands[0];
+        if (!xr_lir_invoke_edge_owner_type(m, f->values[owner - 1].type)) return false;
         bool received = false;
-        for (uint32_t p = 1; p < block->parameter_count; ++p) received |= v->operands[0] == block->parameters[p];
+        for (uint32_t p = 1; p < block->parameter_count; ++p) received |= owner == block->parameters[p];
         if (!received) return false;
     }
     return block->parameter_count > 1 || retires_cell;

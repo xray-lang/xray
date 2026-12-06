@@ -46,7 +46,7 @@ typedef struct {
     uint8_t *role;        /* flat instruction roles */
     uint32_t *source;     /* flat: the chain owner a round-trip instruction stands for */
     uint32_t *parent;     /* union-find over values; zero marks a non-chain value */
-    uint8_t *borrowed;    /* incoming parameters and immutable module reads */
+    uint8_t *plain;       /* owners that must keep their ordinary representation */
     uint8_t *uses;        /* per root: held operations or round trips exist */
     uint8_t *mutated;     /* per root: a round trip mutates the chain */
     uint8_t *implicit;    /* block parameters an edge fills itself, like an invoke result */
@@ -65,7 +65,7 @@ static void *hold_storage(uint64_t count, size_t size) {
 static void hold_end(void *context) {
     Hold *c = context;
     xr_free(c->first); xr_free(c->role); xr_free(c->source); xr_free(c->parent);
-    xr_free(c->borrowed); xr_free(c->uses); xr_free(c->mutated); xr_free(c->unheld);
+    xr_free(c->plain); xr_free(c->uses); xr_free(c->mutated); xr_free(c->unheld);
     xr_free(c->adopted); xr_free(c->implicit); xr_free(c->explicit); xr_free(c->text);
     *c = (Hold){0};
 }
@@ -83,13 +83,13 @@ static void hold_union(Hold *c, uint32_t a, uint32_t b) {
     a = hold_find(c, a); b = hold_find(c, b);
     if (a == b) return;
     c->parent[b] = a;
-    c->uses[a] |= c->uses[b]; c->mutated[a] |= c->mutated[b]; c->borrowed[a] |= c->borrowed[b];
+    c->uses[a] |= c->uses[b]; c->mutated[a] |= c->mutated[b]; c->plain[a] |= c->plain[b];
 }
 /* Whether a root's chain is held. */
 static bool hold_chain(Hold *c, uint32_t value) {
     if (!value || value > c->view.value_count || !c->parent[value]) return false;
     uint32_t root = hold_find(c, value);
-    return c->uses[root] && !c->borrowed[root];
+    return c->uses[root] && !c->plain[root];
 }
 static int hold_array_operation(const Hold *c, const XrLirInstructionView *v) {
     if (v->op != XR_LIR_CALL_INTRINSIC) return 0;
@@ -102,7 +102,7 @@ static XrLirStatus hold_allocate(Hold *c) {
     uint64_t values = (uint64_t)c->view.value_count + 1;
     c->first = hold_storage((uint64_t)c->view.block_count + 1, sizeof(*c->first));
     c->parent = hold_storage(values, sizeof(*c->parent));
-    c->borrowed = hold_storage(values, sizeof(*c->borrowed));
+    c->plain = hold_storage(values, sizeof(*c->plain));
     c->uses = hold_storage(values, sizeof(*c->uses));
     c->mutated = hold_storage(values, sizeof(*c->mutated));
     c->unheld = hold_storage(values, sizeof(*c->unheld));
@@ -110,7 +110,7 @@ static XrLirStatus hold_allocate(Hold *c) {
     c->implicit = hold_storage(values, sizeof(*c->implicit));
     c->explicit = hold_storage(values, sizeof(*c->explicit));
     c->text = hold_storage(values, sizeof(*c->text));
-    if (!c->first || !c->parent || !c->borrowed || !c->uses || !c->mutated || !c->unheld || !c->adopted ||
+    if (!c->first || !c->parent || !c->plain || !c->uses || !c->mutated || !c->unheld || !c->adopted ||
         !c->implicit || !c->explicit || !c->text) return XR_LIR_OUT_OF_MEMORY;
     uint64_t total = 0;
     for (uint32_t b = 1; b <= c->view.block_count; ++b) {
@@ -132,11 +132,11 @@ static XrLirStatus hold_allocate(Hold *c) {
             xr_lir_array_holdable(shape.element)) {
             c->parent[v] = v;
             const XrLirFunctionData *function = &c->input->functions[c->function.id - 1];
-            c->borrowed[v] = xr_lir_internal_module_array_slot(c->input, c->function.id,
+            c->plain[v] = xr_lir_internal_module_array_slot(c->input, c->function.id,
                 xr_lir_internal_value_definition(function, v)) != 0;
         }
     }
-    for (uint32_t p = 0; p < c->view.parameter_count; ++p) c->borrowed[c->view.parameters[p]] = 1;
+    for (uint32_t p = 0; p < c->view.parameter_count; ++p) c->plain[c->view.parameters[p]] = 1;
     return XR_LIR_OK;
 }
 
@@ -229,8 +229,17 @@ static void hold_block(Hold *c, uint32_t block) {
             uint32_t offset = xr_lir_edge_parameter_offset(&v, e);
             for (uint32_t p = 0; p < offset; ++p) c->implicit[target.parameters[p]] = 1;
             for (uint32_t a = 0; a < v.edges[e].argument_count; ++a) {
+                uint32_t value = v.edges[e].arguments[a];
                 c->explicit[target.parameters[offset + a]] = 1;
-                hold_union(c, v.edges[e].arguments[a], target.parameters[offset + a]);
+                hold_union(c, value, target.parameters[offset + a]);
+                if (v.op != XR_LIR_INVOKE || !c->parent[value]) continue;
+                // A checked call needs a plain operand, and there is no instruction after it
+                // to restore a hold before this same owner reaches the continuation.
+                for (uint32_t operand = 0; operand < v.operand_count; ++operand) {
+                    if (v.operands[operand] != value) continue;
+                    c->plain[hold_find(c, value)] = 1;
+                    break;
+                }
             }
         }
     }
@@ -248,7 +257,7 @@ static XrLirStatus hold_begin(void *context, const XrLirModule *input, XrLirFunc
     /* A parameter an edge fills itself starts a fresh owner and is held at
      * block entry. One that other edges also pass to would need both forms. */
     for (uint32_t v = 1; v <= c->view.value_count; ++v)
-        if (c->implicit[v] && c->explicit[v] && c->parent[v]) c->borrowed[hold_find(c, v)] = 1;
+        if (c->implicit[v] && c->explicit[v] && c->parent[v]) c->plain[hold_find(c, v)] = 1;
     /* A suffix on a held chain is an alias of that chain, so its append runs
      * on unheld owners instead. */
     for (uint32_t b = 1; b <= c->view.block_count; ++b) {

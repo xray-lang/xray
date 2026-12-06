@@ -1708,15 +1708,15 @@ static XrLirPredicate lower_predicate(const XrXirInstruction *op);
 #include "xlir_sleep_lower.inc.c"
 static bool lower_scope_timer(const LowerFunction *, uint32_t frontier);
 
-/* String and reference-class operands are borrowed by a checked call and
+/* String, Array and reference-class operands are borrowed by a checked call and
  * keep their caller owner, which the selected edges move or retire. */
 static bool lower_invoke_owner_parameter(const Lower *c, XrXirType type) {
     return type == XR_XIR_STRING || xr_lir_invoke_edge_owner_type(c->module, lower_type(c, type));
 }
 
-static bool lower_invoke_byte_array_ref(const Lower *c, XrXirType type) {
+static bool lower_invoke_array_ref(const Lower *c, XrXirType type) {
     return lower_type(c, type) == XR_LIR_ARRAY_CELL &&
-        lower_array_element(c, xr_xir_cell_element(c->source->types, type)) == XR_LIR_U8;
+        xr_lir_invoke_array_ref_element(lower_array_element(c, xr_xir_cell_element(c->source->types, type)));
 }
 
 static bool lower_invoke_borrows_formal(const Lower *c, const XrXirFunction *caller,
@@ -1763,7 +1763,7 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         XrXirType type = callee->parameters[a];
         if (lir_pod_scalar(lower_type(c,type)) < XR_POD_SCALAR_COUNT) continue;
         uint32_t argument = lower_invoke_argument(f,call,&site,a);
-        if (lower_invoke_byte_array_ref(c, type)) {
+        if (lower_invoke_array_ref(c, type)) {
             if (xr_xir_operand_type(f, argument) != type) return false;
             continue;
         }
@@ -5011,7 +5011,7 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
     for (uint32_t a = 0; a < target->parameter_count && good; ++a) {
         uint32_t argument = lower_invoke_argument(f->source,term,&site,a);
         XrXirType type = target->parameters[a];
-        if (lower_invoke_byte_array_ref(c, type)) {
+        if (lower_invoke_array_ref(c, type)) {
             good = lower_value(f, argument, &arguments[a]) && lower_array_borrow(f, b, &arguments[a]);
         } else if (lower_invoke_borrows_formal(c, f->source, type, argument)) {
             good = lower_build(c, xr_lir_function_parameter(c->module, f->function, argument, &arguments[a]));
