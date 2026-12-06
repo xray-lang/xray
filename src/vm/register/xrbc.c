@@ -30,6 +30,8 @@
 #include "xray_native_channel.h"
 #include "xray_native_iterator.h"
 #include "xray_native_resolve.h"
+#include "xray_native_connect.h"
+#include "base/xplatform.h"
 #include "runtime/native/xnative_channel.h"
 #include "runtime/native/xnative_capture_backing.h"
 #include "runtime/native/xnative_array_slice.h"
@@ -139,6 +141,7 @@ typedef struct {
     XrtChannelI64Select selection;
     XrtSleepWait sleep;
     XrtResolveWait resolver;
+    XrtConnectWait connector;
     RbcTaskGroup *group;
     bool group_wait;
     bool resuming_wait;
@@ -897,6 +900,7 @@ static void rbc_drop_waits(XrRbcStack *stack) {
     xrt_native_sleep_drop(&stack->sleep);
     xrt_native_resolve_drop(&stack->resolver);
     xrt_sched_local_owners_drop(stack->scheduler, stack->task_owners);
+    xrt_native_connect_drop(&stack->connector);
     if (stack->timeout_wait) {
         (void)xrt_sched_unwind_release(stack->scheduler,stack->timeout_wait);
         stack->timeout_wait = 0;
@@ -1107,6 +1111,7 @@ static XrRbcStatus xr_rbc_prepare_state(XrRbcExecution *execution, bool inject,
 }
 
 typedef struct RbcPrepareRequest {
+    const XrtValueRoot *monitoring_parent;
     const XrRbcModule *module;
     uint32_t entry;
     const uint64_t *arguments;
@@ -1226,6 +1231,22 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     execution->module_snapshot = *module;
     execution->module = sealed ? sealed->module : &execution->module_snapshot;
     module = execution->module;
+    XrtManagedStatus monitor = XRT_MANAGED_OK;
+    if (request->monitoring_parent) {
+        monitor = xrt_native_values_prepare_child(&execution->values, request->monitoring_parent);
+    } else {
+        for (size_t n = 0; n < module->native_count; ++n) {
+            if (!xr_rbc_native_tracks_values(module->natives[n])) continue;
+            execution->values.track_live_values = true;
+            XrtBillingOwner *billing = NULL;
+            monitor = xrt_native_values_prepare(&execution->values, &billing);
+            break;
+        }
+    }
+    if (monitor != XRT_MANAGED_OK) {
+        xr_rbc_execution_free(&execution);
+        return monitor == XRT_MANAGED_OOM ? XR_RBC_OUT_OF_MEMORY : XR_RBC_VALUE_FAILURE;
+    }
     if (json_input) {
         if (!xr_signed_rc_retain(&request->json_input->references)) {
             xr_rbc_execution_free(&execution);
@@ -1681,7 +1702,7 @@ static XrtTaskStep xr_rbc_task_start(void *context, uint32_t worker, const int64
         .argument_count=count, .locations=owner->pending->locations,
         .shared_layout=owner->task_state ? owner->layout : NULL,
         .shared_state=xrt_native_task_is_main() ? owner->task_state : xrt_module_worker_view(owner->task_state),
-        .literals=xrt_native_values_literals(scheduler->values)};
+        .literals=xrt_native_values_literals(scheduler->values), .monitoring_parent=scheduler->values};
     XrRbcStatus prepared = rbc_prepare(&request, &child);
     if (prepared != XR_RBC_OK)
         xrt_native_managed_failure(prepared == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT, 0);
@@ -1729,7 +1750,7 @@ static bool rbc_generator_resume(void *state, int64_t *element) {
             .argument_count=generator->count, .locations=owner->pending->locations,
             .shared_layout=owner->task_state ? owner->layout : NULL,
             .shared_state=xrt_native_task_is_main() ? owner->task_state : xrt_module_worker_view(owner->task_state),
-            .literals=xrt_native_values_literals(scheduler->values)};
+            .literals=xrt_native_values_literals(scheduler->values), .monitoring_parent=scheduler->values};
         XrRbcStatus prepared = rbc_prepare(&request, &generator->body);
         if (prepared != XR_RBC_OK)
             xrt_native_managed_failure(prepared == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT,
@@ -1792,7 +1813,7 @@ static XrtTaskStep rbc_start_owned_worker(void *context) {
     RbcPrepareRequest request = {.module=root->module, .entry=args->worker, .argument_count=args->count,
         .task_arguments=args, .locations=root->pending->locations, .shared_layout=root->task_state ? root->layout : NULL,
         .shared_state=xrt_native_task_is_main() ? root->task_state : xrt_module_worker_view(root->task_state),
-        .literals=xrt_native_values_literals(scheduler->values)};
+        .literals=xrt_native_values_literals(scheduler->values), .monitoring_parent=scheduler->values};
     XrRbcStatus status = rbc_prepare(&request, &child);
     if (status != XR_RBC_OK)
         xrt_native_managed_failure(status == XR_RBC_OUT_OF_MEMORY ? XRT_MANAGED_OOM : XRT_MANAGED_ARGUMENT, args->source);

@@ -9,6 +9,7 @@
 #include "xnative_host_directory.h"
 #include "xnative_execution.h"
 #include "xnative_host_io.h"
+#include "xnative_managed.h"
 #include "xnative_values.h"
 #include "base/xchecks.h"
 #include "base/xplatform.h"
@@ -65,15 +66,18 @@ typedef struct DirectoryClose {
 } DirectoryClose;
 
 static DirectoryClose directory_close_owned(XrtHostDirectories *list, XrtHostDirectory *entry,
-    const XrOsIoPolicy *policy) {
+    XrtBillingOwner *billing, const XrOsIoPolicy *policy) {
     XR_CHECK(entry->busy, "a directory close owns the cursor until the provider returns");
     void *state = entry->owner.state;
+    bool registered = state != NULL;
     XrOsIoStatus status = xr_os_io_directory_close(&entry->owner);
     bool consumed = entry->owner.state == NULL;
     XR_CHECK(consumed || (status != XR_OS_IO_OK && entry->owner.state == state),
         "a retained cursor requires a close error and its original owner");
-    if (consumed) directory_dispose(list, entry, policy);
-    else directory_release(list, entry);
+    if (consumed) {
+        if (registered) xrt_billing_finalizer_unregister(billing);
+        directory_dispose(list, entry, policy);
+    } else directory_release(list, entry);
     return (DirectoryClose){status, consumed};
 }
 
@@ -133,6 +137,7 @@ XR_FUNC XrOsIoStatus xrt_host_directory_open(XrOsPathSpan path, int64_t *token) 
         .context=control ? control->context : NULL, .current=control ? control->current : NULL};
     bool opened = false;
     status = xr_os_io_directory_open(&request, &entry->owner, &opened);
+    if (entry->owner.state) xrt_billing_finalizer_register(billing);
     XR_CHECK(status != XR_OS_IO_OK || opened == (entry->owner.state != NULL),
         "an ordinary open result agrees with its owned cursor");
     if (status == XR_OS_IO_OK && control && !control->current(control->context)) status = XR_OS_IO_CANCELLED;
@@ -167,7 +172,7 @@ static XrOsIoStatus directory_close(int64_t token, bool *closed, const XrtHostEx
         return XR_OS_IO_CANCELLED;
     }
     XrOsIoPolicy policy = xrt_host_io_policy(billing);
-    DirectoryClose result = directory_close_owned(list, entry, &policy);
+    DirectoryClose result = directory_close_owned(list, entry, billing, &policy);
     if (control && !control->current(control->context)) return XR_OS_IO_CANCELLED;
     *closed = result.status == XR_OS_IO_OK;
     return XR_OS_IO_OK;
@@ -231,7 +236,7 @@ XR_FUNC XrOsIoStatus xrt_host_directory_drain(XrtHostDirectories *list, XrtBilli
         XrtHostDirectory *entry = list->first;
         if (entry->busy) return status == XR_OS_IO_OK ? XR_OS_IO_BAD_ARGUMENT : status;
         entry->busy = true;
-        DirectoryClose result = directory_close_owned(list, entry, &policy);
+        DirectoryClose result = directory_close_owned(list, entry, billing, &policy);
         if (status == XR_OS_IO_OK) status = result.status;
         if (!result.consumed) break;
     }

@@ -158,13 +158,30 @@ static uint32_t rbc_immutable_class_field(const XrtValueImage *image, uint32_t t
     return field->flags & XRT_VALUE_FIELD_MUTABLE ? 0 : field->type;
 }
 
+static const XrLirValueHome *rbc_class_read_receiver(const XrRbcModule *module,
+    const XrRbcValueCode *code, uint32_t value) {
+    if (!xr_rbc_module_code_owner(module) || !code->parameter_count || !code->parameters ||
+        code->parameters[0] != value || !rbc_value_inline(module, code, value, false)) return NULL;
+    const XrLirValueHome *home = rbc_value_home(code, value);
+    return home->parameter == 1 && home->first_owner == SIZE_MAX ? home : NULL;
+}
+
+static bool rbc_value_class_fetch_add_valid(const XrRbcModule *module, const XrRbcValueCode *code,
+    const XrRbcFunction *function, XrRbcValueAccess access) {
+    if (!xr_atomic_i64_lock_free() || access.first > XR_ORDER_SEQ_CST || access.count || access.window ||
+        !rbc_value_scalar(code, function, access.other, XR_RBC_BITS) ||
+        !rbc_value_scalar(code, function, access.result, XR_RBC_BITS)) return false;
+    const XrLirValueHome *receiver = rbc_class_read_receiver(module, code, access.source);
+    const XrtValueImage *image = xr_rbc_module_value_image(module);
+    uint32_t field = receiver ? rbc_immutable_class_field(image, receiver->type, access.index) : 0;
+    return field && field <= image->type_count && image->types[field - 1].kind == XRT_VALUE_ATOMIC_I64;
+}
+
 static bool rbc_value_class_bool_clear_valid(const XrRbcModule *module, const XrRbcValueCode *code,
     XrRbcValueAccess access) {
-    if (!xr_rbc_module_code_owner(module) || access.result ||
-        !code->parameter_count || !code->parameters || code->parameters[0] != access.source ||
-        !rbc_value_inline(module, code, access.source, false)) return false;
-    const XrLirValueHome *receiver = rbc_value_home(code, access.source);
-    if (receiver->parameter != 1 || receiver->first_owner != SIZE_MAX) return false;
+    if (access.result) return false;
+    const XrLirValueHome *receiver = rbc_class_read_receiver(module, code, access.source);
+    if (!receiver) return false;
     const XrtValueImage *image = xr_rbc_module_value_image(module);
     uint32_t type = access.other ? rbc_immutable_class_field(image, receiver->type, access.other - 1) : receiver->type;
     uint32_t field = rbc_immutable_class_field(image, type, access.index);

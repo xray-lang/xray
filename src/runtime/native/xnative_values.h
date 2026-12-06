@@ -32,8 +32,14 @@ XR_FUNC void xrt_literal_registry_dispose(XrtLiteralRegistry *);
  * no managed frame, backing setup or guest value is created. Failure leaves
  * *empty unchanged. The caller drains this root if later setup fails. */
 XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *, XrtBillingOwner **empty);
+/* A monitored child opens a fresh budget but contributes to the same domain.
+ * An unmonitored parent leaves the child's budget on its usual lazy path. */
+XR_FUNC XrtManagedStatus xrt_native_values_prepare_child(XrtValueRoot *, const XrtValueRoot *parent);
 /* Open a private value context billed to the submitting execution. */
 XR_FUNC XrtManagedStatus xrt_native_values_prepare_shared_billing(XrtValueRoot *, XrtBillingOwner *);
+/* Reads the real owning domain, including a worker borrowing the same bill.
+ * A missing or untracked owner leaves the output untouched. */
+XR_FUNC bool xrt_native_values_live_counters(const XrtValueRoot *, XrtManagedLiveValues *);
 /* Borrow the same pair of descriptors for native and bytecode operations in this root. */
 XR_FUNC XrtManagedStatus xrt_native_values_channel_i64(XrtValueRoot *, const XrtChannelTypes **, XrtValuePlan **);
 /* The execution has already created any frame presented for publication. */
@@ -97,6 +103,8 @@ XR_FUNC void xrt_native_json_scalar_display_create(XrtManagedFrame *, size_t slo
     const XrtValueImage *, uint32_t type, const void *bytes, uint32_t source_id);
 /* The caller keeps the outer owner live. Both selected fields are immutable
  * class locations and no backing, owner slot or activation is allocated. */
+XR_FUNC XrtManagedStatus xrt_class_atomic_i64_fetch_add(const XrtManagedHeader *, const XrtValuePlan *,
+    uint32_t field, int64_t operand, uint32_t order, uint32_t source, int64_t *previous);
 XR_FUNC XrtManagedStatus xrt_class_atomic_bool_release_clear(const XrtManagedHeader *,
     const XrtValuePlan *, uint32_t nested, uint32_t field, uint32_t source);
 XR_FUNC bool xrt_native_atomic_matches(const XrtManagedHeader *, XrtValueKind);

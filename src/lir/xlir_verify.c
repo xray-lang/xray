@@ -374,6 +374,14 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_SLEEP: return a == XR_LIR_I64 && v->type == XR_LIR_UNIT;
         case XR_LIR_NET_RESOLVE: return a == XR_LIR_STRING && v->type == XR_LIR_ARRAY &&
             v->bits == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL;
+        case XR_LIR_NET_CONNECT:
+            return a == XR_LIR_STRING && b == XR_LIR_I64 &&
+                f->values[v->operands[2] - 1].type == XR_LIR_I64 &&
+                xr_lir_class_storage(m, v->type) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
+                v->bits == XR_NATIVE_CALLABLE_NET_CONNECT_FD;
+        case XR_LIR_NET_CONN_CODE:
+            return v->type == XR_LIR_I64 && v->bits == XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE &&
+                xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
         case XR_LIR_CHANNEL_CLOSE: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_UNIT;
         case XR_LIR_CHANNEL_CAPACITY: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_I64;
         case XR_LIR_CHANNEL_IS_CLOSED: return xr_lir_channel_endpoint(a) && v->type == XR_LIR_I1;
@@ -421,6 +429,17 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             uint32_t count;
             return xr_lir_aggregate_fields(m, a, &fields, &count) == XR_LIR_OK &&
                 v->bits < count && fields[v->bits].type == v->type;
+        }
+        case XR_LIR_CLASS_ATOMIC_I64_FETCH_ADD: {
+            XrLirType payload;
+            const XrLirRecordField *fields;
+            uint32_t count;
+            uint32_t field = (uint32_t)(v->bits >> 32);
+            return v->type == XR_LIR_I64 && b == XR_LIR_I64 && (uint32_t)v->bits <= XR_ORDER_SEQ_CST &&
+                !f->cleanup_owner && f->parameter_count && f->parameters[0] == v->operands[0] &&
+                !lir_consumed_formal(f, v->operands[0]) && xr_lir_class_payload(m, a, &payload) &&
+                !xr_lir_class_storage(m, a) && xr_lir_aggregate_fields(m, payload, &fields, &count) == XR_LIR_OK &&
+                field < count && fields[field].type == XR_LIR_ATOMIC_I64;
         }
         case XR_LIR_CLEANUP_CLASS_BOOL_CLEAR:
             return v->type == XR_LIR_UNIT && f->cleanup_owner && f->parameter_count == 1 &&
@@ -1123,14 +1142,14 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_HOST_FILE_OPEN_WRITE && v->op != XR_LIR_HOST_FILE_CLOSE && v->op != XR_LIR_HOST_FILE_WRITE &&
         v->op != XR_LIR_HOST_PATH_CLASS && v->op != XR_LIR_HOST_FILE_READ && v->op != XR_LIR_HOST_ENV_GET &&
         v->op != XR_LIR_HOST_TEXT_RESULT && v->op != XR_LIR_HOST_STRING_QUERY && v->op != XR_LIR_HOST_DIRECTORY &&
-        v->op != XR_LIR_NET_RESOLVE &&
+        v->op != XR_LIR_NET_RESOLVE && v->op != XR_LIR_NET_CONNECT && v->op != XR_LIR_NET_CONN_CODE &&
         v->op != XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED && v->op != XR_LIR_CHECKED_EMPTY_ARRAY &&
         v->op != XR_LIR_CLASS_SCALAR_WRITE && v->op != XR_LIR_CLASS_STRING_WRITE &&
         v->op != XR_LIR_CLASS_ARRAY_WRITE && v->op != XR_LIR_CLASS_ARRAY_PUSH && v->op != XR_LIR_CLASS_ARRAY_REPEAT_BYTES &&
         v->op != XR_LIR_CLASS_ARRAY_SET &&
         v->op != XR_LIR_CHECKED_CLASS_ARRAY_PUSH && v->op != XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 &&
         v->op != XR_LIR_MANAGED_FAILURE &&
-        v->op != XR_LIR_CLEANUP_CLASS_BOOL_CLEAR &&
+        v->op != XR_LIR_CLEANUP_CLASS_BOOL_CLEAR && v->op != XR_LIR_CLASS_ATOMIC_I64_FETCH_ADD &&
         v->op != XR_LIR_STATE_GROUP_INITIALIZE && v->op != XR_LIR_SLICE_CLEANUP &&
         v->op != XR_LIR_SLICE_FORMAL_CLEANUP && v->op != XR_LIR_MAP_LITERAL_NEW &&
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&

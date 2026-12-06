@@ -636,7 +636,7 @@ def main():
         ' if(value->length!=5 || memcmp(value->bytes,"\\303\\251\\000" "73",5))abort();\n'
         ' old=retained;retained=NULL;xrt_managed_drop(old);}\n'
         'int main(void){const XrtSourceMap map={NULL,0,NULL,0};\n'
-        ' xrt_run_standalone(&map,consume,NULL);xrt_run_standalone(&map,consume,NULL);return 0;}\n',encoding='ascii')
+        ' xrt_run_standalone(&map,consume,NULL,0);xrt_run_standalone(&map,consume,NULL,0);return 0;}\n',encoding='ascii')
     for optimization in ('Od','O1','O2','Ox'):
         compile_run(folder,generated,main,optimization,b'')
     folder = root / 'frame-cell-result'
@@ -675,8 +675,8 @@ def main():
         ' const XrtStringBacking *value=(const XrtStringBacking *)s;(void)context;\n'
         ' if(!value || value->length!=4||memcmp(value->bytes,"kept",4))abort();\n'
         ' XrtManagedHeader *old=s;s=NULL;xrt_managed_drop(old);}\n'
-        'int main(void){const XrtSourceMap map={NULL,0,NULL,0};xrt_run_standalone(&map,consume,NULL);\n'
-        ' xrt_run_standalone(&map,consume,NULL);return 0;}\n', encoding='ascii')
+        'int main(void){const XrtSourceMap map={NULL,0,NULL,0};xrt_run_standalone(&map,consume,NULL,0);\n'
+        ' xrt_run_standalone(&map,consume,NULL,0);return 0;}\n', encoding='ascii')
     for variant in ('raw', 'sccp'):
         child = folder / variant
         child.mkdir()

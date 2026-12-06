@@ -280,6 +280,8 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
     }
     XrtBoundClass binding={0};
     if (class_new || class_field || class_push || class_repeat || class_set || class_write || scalar_write || string_write || shift) {
+        /* A live Class authenticates against its already bound execution plans. */
+        if (!class_new && !stack->layout && !rbc_value_plan_owner(stack)->plans) return XRT_MANAGED_ARGUMENT;
         XrtManagedStatus status=rbc_value_plan_set(module,stack);
         if (status==XRT_MANAGED_OK) status=stack->layout ? xrt_module_layout_class(stack->layout,home->type,&binding) :
             xrt_value_image_class(rbc_value_plan_owner(stack)->plans,home->type,&binding);

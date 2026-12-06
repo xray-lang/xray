@@ -1370,7 +1370,7 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
         build->roots->function[f].throws = error == XR_XIR_NEVER ? XR_XIR_EFFECT_NONE : XR_XIR_EFFECT_MAY;
         row.default_callback = build->roots->function[f].default_callback;
         if (identity && identity->functions && (xir_sys_pipe_can_suspend(identity->functions[f].native_callable) ||
-            identity->functions[f].native_callable==XR_NATIVE_CALLABLE_NET_RESOLVE_ALL))
+            xir_net_native_suspends(identity->functions[f].native_callable)))
             effect_check_suspend_seed(build->roots, row.root, 2, UINT32_MAX);
         for (uint32_t p = 0; p < body->parameter_count; ++p) {
             EffectCheckNode *parameter_node = &build->roots->node[row.first + p];

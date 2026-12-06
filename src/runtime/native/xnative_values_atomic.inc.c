@@ -21,8 +21,9 @@ _Static_assert(_Alignof(NativeAtomicCell) >= _Alignof(_Atomic(uint64_t)) &&
 /* The distinct lifecycle function identifies this scalar object layout when
  * a value crosses an untyped managed frame or module slot. */
 static void atomic_cell_drop(XrtManagedHeader *owner, void *context) {
-    (void)owner;
     (void)context;
+    NativeAtomicCell *cell = (NativeAtomicCell *)owner;
+    if (xrt_value_kind_is_atomic(cell->kind)) xrt_runtime_shared_sync_remove(sizeof(*cell));
 }
 static void atomic_cell_finish(void *context) {
     (void)context;
@@ -50,10 +51,13 @@ typedef struct AtomicInitial {
 static XrtManagedStatus atomic_cell_initialize(XrtManagedHeader *owner, void *context) {
     NativeAtomicCell *cell = (NativeAtomicCell *)owner;
     const AtomicInitial *initial = context;
-    cell->kind = initial->kind;
     atomic_init(&cell->bits, initial->bits);
-    /* Providers may guarantee lock freedom only for particular addresses. */
-    return atomic_is_lock_free(&cell->bits) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+    /* A pending cell has kind zero until the provider permits publication.
+     * Its destructor uses the initialized kind to balance this allocation. */
+    if (!atomic_is_lock_free(&cell->bits)) return XRT_MANAGED_ARGUMENT;
+    cell->kind = initial->kind;
+    xrt_runtime_shared_sync_add(sizeof(*cell));
+    return XRT_MANAGED_OK;
 }
 
 static XrtManagedStatus native_atomic_cell_ops(struct XrtNativeValues *values) {

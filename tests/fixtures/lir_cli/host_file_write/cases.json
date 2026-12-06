@@ -10,6 +10,12 @@
     "final_hex": {"read.bin": "000d0a80ff", "writer.bin": "aa7a"},
     "absent": ["missing.bin"]
   },
+  "file_finalizer_count": {
+    "stdout_utf8": "0\ntrue\n0\n1\ntrue\n0\n1\ntrue\n0\n",
+    "seed_hex": {"actual.txt": "73746f7265642062797465730a"},
+    "final_hex": {"actual.txt": "73746f7265642062797465730a"},
+    "absent": ["does-not-exist"]
+  },
   "io_read_file_bytes": {
     "stdout_utf8": "5\n0\n13\n10\n128\n255\n0\n-1\n",
     "seed_hex": {"read.bin": "000d0a80ff", "empty.bin": ""},

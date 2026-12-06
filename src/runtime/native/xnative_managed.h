@@ -15,6 +15,12 @@
 #include "base/xsigned_rc.h"
 #include "xray_native_managed.h"
 
+/* Process-wide live storage from synchronization objects. Only their exact
+ * producers and retirement paths record requested object or backing bytes. */
+XR_FUNC uint64_t xrt_runtime_shared_sync_bytes(void);
+XR_FUNC void xrt_runtime_shared_sync_add(size_t bytes);
+XR_FUNC void xrt_runtime_shared_sync_remove(size_t bytes);
+
 /* The caller holds a real owner throughout this immutable metadata borrow.
  * Both callbacks identify the exact producer before its private context can be
  * interpreted. The result borrows the owner's Ops and grants no invocation or
@@ -35,6 +41,15 @@ typedef enum XrtOwnerKind {
  * lookup or count. Every user passes the same spec with static storage
  * duration, which may have no children and no code lease. */
 XR_FUNC XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *, XrtOwnerKind, const XrtRuntimeTypeSpec *);
+/* The execution chooses tracking before its first allocation. The counters
+ * describe committed managed backings and exclude allocator metadata and the
+ * runtime's immortal Root/Frame descriptors. Each scalar is an atomic read. */
+typedef struct XrtManagedLiveValues { size_t bytes, objects; } XrtManagedLiveValues;
+/* An optional monitored parent lends the domain without lending its budget. */
+XR_FUNC XrtManagedStatus xrt_billing_track_live_values(XrtBillingOwner *, const XrtBillingOwner *parent);
+XR_FUNC bool xrt_billing_tracks_live_values(const XrtBillingOwner *);
+XR_FUNC bool xrt_billing_live_values(const XrtBillingOwner *, XrtManagedLiveValues *);
+
 /* Billing credit: held bytes taken ahead of the blocks that use them. A
  * batch is granted only while no injected failure is armed and the owner
  * has room for many; otherwise exactly bytes. Blocks allocated from credit
@@ -75,6 +90,12 @@ XR_FUNC XrtBillingLedger **xrt_billing_ledger_source(XrtBillingLedger **);
  * credit, adds the counts and gives back the descriptor references. The
  * ledger stays bound. */
 XR_FUNC void xrt_billing_ledger_settle(XrtBillingLedger *);
+/* A provider registers when the execution takes a host resource with a
+ * finalization obligation, and unregisters when its final close consumes it.
+ * Ownership transfers within the execution leave the count untouched. */
+XR_FUNC void xrt_billing_finalizer_register(XrtBillingOwner *);
+XR_FUNC void xrt_billing_finalizer_unregister(XrtBillingOwner *);
+XR_FUNC size_t xrt_billing_finalizer_count(const XrtBillingOwner *);
 XR_FUNC bool xrt_managed_layout_matches(const XrtManagedHeader *, const XrtRuntimeTypeSpec *);
 /* The same check for an expected layout with static storage duration. */
 XR_FUNC bool xrt_managed_layout_matches_static(const XrtManagedHeader *, const XrtRuntimeTypeSpec *);

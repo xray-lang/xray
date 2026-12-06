@@ -107,7 +107,7 @@ static int run_client(int argc, char **argv) {
         if (atexit(exit_callback)) return 92;
         if (strcmp(argv[1], "panic-nested") == 0) {
             const XrtSourceMap empty = {NULL, 0, NULL, 0};
-            xrt_run_standalone(&empty, empty_root, NULL);
+            xrt_run_standalone(&empty, empty_root, NULL, 0);
         }
         if (strcmp(argv[1], "panic-sink-error") == 0) {
 #if defined(XR_OS_WINDOWS)
@@ -171,6 +171,6 @@ int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "unbound-panic") == 0)
         xrt_arithmetic_panic(420, 0);
     ClientInput input = {argc, 90, argv};
-    xrt_run_standalone(&xrt_standalone_source_map, invoke_client, &input);
+    xrt_run_standalone(&xrt_standalone_source_map, invoke_client, &input, 0);
     return input.result;
 }

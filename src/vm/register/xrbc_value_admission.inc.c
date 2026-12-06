@@ -1119,10 +1119,10 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_FUNCTION_NEW && a.operation!=XR_RBC_VALUE_FUNCTION_CALL &&
         a.operation!=XR_RBC_VALUE_FUNCTION_ALIAS && a.operation!=XR_RBC_VALUE_SLICE &&
         a.operation!=XR_RBC_VALUE_SUM_NEW && a.operation!=XR_RBC_VALUE_SUM_WIDEN &&
-        a.operation!=XR_RBC_VALUE_HOST_FILE_WRITE &&
+        a.operation!=XR_RBC_VALUE_HOST_FILE_WRITE && a.operation!=XR_RBC_VALUE_NET_CONNECT &&
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_PUSH && a.operation!=XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES &&
-        a.operation!=XR_RBC_VALUE_CLASS_ARRAY_SET &&
-        a.operation!=XR_RBC_VALUE_STRING_REPLACE &&
+        a.operation!=XR_RBC_VALUE_CLASS_ARRAY_SET && a.operation!=XR_RBC_VALUE_STRING_REPLACE &&
+        a.operation!=XR_RBC_VALUE_CLASS_ATOMIC_I64_FETCH_ADD &&
         a.operation!=XR_RBC_VALUE_ARRAY_HOLD && a.operation!=XR_RBC_VALUE_ARRAY_UNHOLD &&
         a.operation!=XR_RBC_VALUE_ARRAY_HELD_WRITE && a.operation!=XR_RBC_VALUE_CHANNEL_SELECT &&
         a.operation!=XR_RBC_VALUE_TASK_OWNER_SPAWN && a.operation!=XR_RBC_VALUE_ATOMIC_COMPARE_EXCHANGE &&
@@ -1434,6 +1434,22 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return !a.other && a.index == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL && xr_rbc_module_code_owner(module) &&
             rbc_value_string(module,code,a.source,false) && rbc_value_array(module,code,a.result,true) &&
             rbc_value_kind(module,code,a.result) == XRT_VALUE_ARRAY_STRING;
+    case XR_RBC_VALUE_NET_CONNECT: case XR_RBC_VALUE_NET_CONN_CODE: {
+        bool connect = a.operation == XR_RBC_VALUE_NET_CONNECT;
+        uint32_t object = connect ? a.result : a.source;
+        if (!xr_rbc_module_code_owner(module) || !rbc_value_inline(module, code, object, connect))
+            return false;
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        const XrtValueImageType *type = &image->types[rbc_value_home(code, object)->type - 1];
+        if (type->kind != XRT_VALUE_CLASS || type->class_storage != XR_NATIVE_DECLARATION_NET_CONN_STORAGE)
+            return false;
+        return connect ? !a.first && !a.count && a.index == XR_NATIVE_CALLABLE_NET_CONNECT_FD &&
+            rbc_value_string(module, code, a.source, false) &&
+            rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
+            rbc_value_scalar(code, function, a.window, XR_RBC_BITS) :
+            a.index == XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE && !a.other &&
+            rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
+    }
     case XR_RBC_VALUE_HOST_FILE_READ:
         return xr_native_host_shape(a.index) == XR_NATIVE_HOST_FILE_READ &&
             rbc_value_file_storage(module, code, a.source, false) && rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
@@ -1778,6 +1794,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             xr_error_metadata_u32(bytes+XR_ERROR_METADATA_HEADER_BYTES)==a.other &&
             xr_error_metadata_u32(bytes+XR_ERROR_METADATA_HEADER_BYTES+4)==image->types[home->type-1].size;
     }
+    case XR_RBC_VALUE_CLASS_ATOMIC_I64_FETCH_ADD:
+        return rbc_value_class_fetch_add_valid(module, code, function, a);
     case XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR:
         return rbc_value_class_bool_clear_valid(module, code, a);
     case XR_RBC_VALUE_RECORD_NEW: case XR_RBC_VALUE_RECORD_FIELD: case XR_RBC_VALUE_CLASS_NEW: case XR_RBC_VALUE_CLASS_FIELD:

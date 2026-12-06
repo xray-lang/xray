@@ -149,12 +149,12 @@ typedef void (*XrtSynchronousStateRoot)(void *context, XrtModuleState *state);
  * Both setup failures and guest failures retire all owners before reporting.
  * The callback synchronously borrows state; retaining a capability is invalid. */
 XRAY_API void xrt_run_standalone_state(const XrtSourceMap *, XrtSynchronousStateRoot,
-    void *context, const XrtModuleLayoutSpec *);
+    void *context, const XrtModuleLayoutSpec *, uint32_t flags);
 /* A program whose admitted code contains a nullable-text host leaf runs under
  * this entry: the process owns the receiving binding that leaf publishes into
  * and reports an unresolved rollback instead of returning it. */
 XRAY_API void xrt_run_standalone_state_receiving_temp(const XrtSourceMap *, XrtSynchronousStateRoot,
-    void *context, const XrtModuleLayoutSpec *);
+    void *context, const XrtModuleLayoutSpec *, uint32_t flags);
 
 #ifdef __cplusplus
 }

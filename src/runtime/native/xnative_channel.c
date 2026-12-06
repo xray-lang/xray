@@ -117,6 +117,7 @@ static void channel_end_close(ChannelEndpoint *end) {
         while (xr_channel_buffer_pop(&retired, &slot))
             xrt_value_drop(q->element, channel_slot(rows, q->stride, slot));
         xrt_managed_metadata_free_aligned(q->billing, rows, q->bytes, q->alignment);
+        xrt_runtime_shared_sync_remove(q->bytes);
     }
 }
 
@@ -126,6 +127,7 @@ static void channel_end_drop(XrtManagedHeader *header, void *unused) {
     ChannelQueue *q = end->queue;
     if (!q) return;
     channel_end_close(end);
+    xrt_runtime_shared_sync_remove(sizeof(*end));
     if (atomic_fetch_sub_explicit(&q->ends, 1, memory_order_acq_rel) == 1) {
         XrtBillingOwner *billing = q->billing;
         xrt_execution_failure_drop(&q->failure);
@@ -133,6 +135,7 @@ static void channel_end_drop(XrtManagedHeader *header, void *unused) {
         if (q->pumps) xrt_managed_metadata_free(billing, q->pumps, (size_t)q->pump_count * sizeof(*q->pumps));
         xrt_value_plan_drop(q->element);
         xrt_managed_metadata_free(billing, q, sizeof(*q));
+        xrt_runtime_shared_sync_remove(sizeof(*q));
         xrt_billing_owner_drop(billing);
     }
 }
@@ -331,6 +334,9 @@ XR_FUNC XrtManagedStatus xrt_channel_new(const XrtChannelTypes *types, XrtValueP
     ChannelEndpoint *rx = (ChannelEndpoint *)pair.receiver;
     tx->queue = q; tx->sender = true;
     rx->queue = q;
+    /* A complete channel owns two endpoints, one queue and its row buffer.
+     * Messages and waiter or scheduler storage have independent owners. */
+    xrt_runtime_shared_sync_add(sizeof(*tx) + sizeof(*rx) + sizeof(*q) + bytes);
     *empty = pair;
     return XRT_MANAGED_OK;
 }

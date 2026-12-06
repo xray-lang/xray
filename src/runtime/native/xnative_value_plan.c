@@ -15,6 +15,8 @@
 #include "xnative_values.h"
 #include "xnative_channel.h"
 #include "xnative_host_file.h"
+#include "base/xplatform.h"
+#include "xnative_connect.h"
 #include "xnative_host_stat.h"
 #include "shared/xnative_declaration.h"
 #include "xnative_managed_root.h"
@@ -452,9 +454,11 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
         return false;
     if (spec->class_storage == XR_NATIVE_DECLARATION_FILE_STAT)
         return !spec->class_parent && xrt_host_stat_row_matches(&spec->element->view);
-    if (spec->class_storage)
-        return spec->class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE && !spec->class_parent &&
-            !spec->element->view.field_count;
+    if (spec->class_storage) {
+        bool storage = spec->class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE ||
+            spec->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
+        return storage && !spec->class_parent && !spec->element->view.field_count;
+    }
     const XrtValuePlanSpec *payload = &spec->element->view;
     for (size_t i = 0; i < payload->field_count; ++i) {
         const XrtValueSlotSpec *field = &payload->fields[i];
@@ -831,6 +835,8 @@ XR_FUNCDEF XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *billing,
     XrtManagedLease identity = {(void *)class_plan, class_plan_retain, class_plan_drop};
     if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE)
         return xrt_host_file_bind(billing, identity, empty);
+    if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE)
+        return xrt_host_connect_bind(billing, identity, empty);
     const XrtValuePlanSpec *payload = &class_plan->view.element->view;
     size_t guards = 0;
     if (class_has_guards(payload) && !extent_add(&guards, payload->field_count, sizeof(bool)))
@@ -1049,6 +1055,10 @@ XR_FUNCDEF bool xrt_class_task_key_backing(const XrtManagedHeader *owner) {
 }
 XR_FUNCDEF bool xrt_class_backing_matches(const XrtManagedHeader *owner, const XrtValuePlan *expected) {
     return expected && class_backing_plan(owner) == expected;
+}
+XR_FUNCDEF bool xrt_class_backing_storage(const XrtManagedHeader *owner, uint32_t native_id) {
+    const XrtValuePlan *plan = class_backing_plan(owner);
+    return plan && native_id && plan->view.class_storage == native_id;
 }
 XR_FUNCDEF bool xrt_class_backing_assignable(const XrtManagedHeader *owner, const XrtValuePlan *expected) {
     return class_backing_view(owner, expected) != NULL;

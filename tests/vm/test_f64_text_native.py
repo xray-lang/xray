@@ -96,10 +96,10 @@ int main(void){
 '''
     if public:
         text += ('   Witness row=rows[i];\n'
-                 '   xrt_run_standalone(&xrt_standalone_source_map,invoke,&row);\n')
+                 '   xrt_run_standalone(&xrt_standalone_source_map,invoke,&row,0);\n')
     else:
         text += ('   Witness row=rows[i];\n'
-                 '   xrt_run_standalone(f64_text_source_map(),invoke,&row);\n')
+                 '   xrt_run_standalone(f64_text_source_map(),invoke,&row,0);\n')
     text += r'''
    if(!environment_matches(rounds[round],control))return 5;
   }

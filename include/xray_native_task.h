@@ -53,10 +53,12 @@ XRAY_API void *xrt_native_sleep_spill(size_t frame_size, XrtSleepWait *, uint32_
 
 typedef enum XrtTaskResultKind {
     XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_PANIC, XRT_TASK_CANCELLED, XRT_TASK_STRING, XRT_TASK_ARRAY_I64,
-    XRT_TASK_ARRAY_STRING /* Internal resumable call result, not a public Task handle family. */
+    /* Internal resumable call results, not public Task handle families. */
+    XRT_TASK_ARRAY_STRING, XRT_TASK_NET_SOCKET
 } XrtTaskResultKind;
 static inline bool xrt_task_managed_kind(XrtTaskResultKind kind) {
-    return kind == XRT_TASK_STRING || kind == XRT_TASK_ARRAY_I64 || kind == XRT_TASK_ARRAY_STRING;
+    return kind == XRT_TASK_STRING || kind == XRT_TASK_ARRAY_I64 ||
+        kind == XRT_TASK_ARRAY_STRING || kind == XRT_TASK_NET_SOCKET;
 }
 struct XrtExecutionFailure;
 typedef struct XrtTaskResult {

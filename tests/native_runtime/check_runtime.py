@@ -25,9 +25,9 @@ def header_clients(build, logs, libraries):
     msvc = os.name == 'nt' and Path(compiler).name.lower() in ('cl', 'cl.exe', 'clang-cl', 'clang-cl.exe')
     system_libraries = []
     if os.name == 'nt':
-        assert tuple(str(p) for p in libraries[-2:]) == ('advapi32.lib', 'userenv.lib'), libraries
-        system_libraries = [str(p) for p in libraries[-2:]]
-        libraries = libraries[:-2]
+        system_libraries = [str(p) for p in libraries[-3:]]
+        assert system_libraries == ['ws2_32.lib', 'advapi32.lib', 'userenv.lib'], libraries
+        libraries = libraries[:-3]
     assert len(libraries) == 1 and all(p.is_absolute() and p.is_file() and p.name in ("xray_native_runtime.lib", "libxray_native_runtime.a") for p in libraries), libraries
     prefix = Path(tempfile.mkdtemp(prefix='native install with spaces-', dir=logs))
     runtime = install_native_runtime(build, prefix, logs)
@@ -128,7 +128,7 @@ int xray_header_values(void) {
             ' if (!xray_header_values()) return;\n'
             ' text("header", 6, 0); leaf(*(uint32_t *)context, 0); }\n'
             'int main(void) { uint32_t code = 421;\n'
-            'xrt_run_standalone(&xrt_standalone_source_map, invoke, &code); return 77; }\n')
+            'xrt_run_standalone(&xrt_standalone_source_map, invoke, &code, 0); return 77; }\n')
     records = []
     for language in ('c11', 'c++17'):
         client = logs / ('header-client.' + ('c' if language == 'c11' else 'cpp'))

@@ -1117,7 +1117,7 @@ static void array_vm_fixture(const char *name,int64_t expected) {
             .element=strstr(name,"u64")?XR_LIR_U64:strstr(name,"u8")?XR_LIR_U8:XR_LIR_I64};
         CHECK(xr_rbc_outcome_take_array(outcome,&result.array));
         xr_rbc_outcome_free(&outcome);
-        XrtSourceMap map={0};xrt_run_standalone(&map,array_vm_result,&result);
+        XrtSourceMap map={0};xrt_run_standalone(&map,array_vm_result,&result,0);
         CHECK(result.value==expected);xrt_managed_drop(result.array);
     } else {
         uint64_t result=0;

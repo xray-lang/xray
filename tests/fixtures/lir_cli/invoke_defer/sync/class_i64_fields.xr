@@ -1,0 +1,40 @@
+class Lock {
+    private const _held: Atomic<bool>
+    init() { this._held = Atomic<bool>(false) }
+    lock() { this._held.store(true, Ordering.Release) }
+    unlock() { this._held.store(false, Ordering.Release) }
+    held() -> bool { return this._held.load(Ordering.Acquire) }
+}
+
+final class Batch {
+    private const _lock: Lock
+    private _batchSize: i64
+    private _sum: i64
+    private _count: i64
+
+    init(batchSize: i64) {
+        this._lock = Lock()
+        this._batchSize = batchSize
+        this._sum = 0
+        this._count = 0
+    }
+
+    add(value: i64) -> bool {
+        this._lock.lock()
+        defer { this._lock.unlock() }
+        this._sum = this._sum + value
+        this._count = this._count + 1
+        return this._count >= this._batchSize
+    }
+
+    sum() -> i64 { return this._sum }
+    count() -> i64 { return this._count }
+    locked() -> bool { return this._lock.held() }
+}
+
+const batch = Batch(2)
+print(batch.add(8))
+print(batch.add(13))
+print(batch.sum())
+print(batch.count())
+print(batch.locked())

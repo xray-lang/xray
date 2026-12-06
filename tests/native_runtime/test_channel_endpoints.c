@@ -48,6 +48,30 @@ static XrtChannelResult receive(Fixture *f, XrtManagedHeader *rx, int64_t *outpu
     return result;
 }
 
+static void shared_storage(Fixture *f) {
+    uint64_t before = xrt_runtime_shared_sync_bytes();
+    XrtBillingStats initial = xrt_billing_owner_stats(f->billing);
+    XrtChannelPair pair = make_pair(f, f->i64, 3);
+    uint64_t open = xrt_runtime_shared_sync_bytes();
+    XrtBillingStats buffered = xrt_billing_owner_stats(f->billing);
+    CHECK(open > before && open - before == buffered.bytes - initial.bytes);
+    CHECK(xrt_managed_retain(pair.receiver));
+    xrt_managed_drop(pair.receiver);
+    CHECK(xrt_runtime_shared_sync_bytes() == open);
+    OK(xrt_channel_close(pair.receiver));
+    CHECK(xrt_runtime_shared_sync_bytes() == open - 3 * sizeof(int64_t));
+    OK(xrt_channel_close(pair.receiver));
+    CHECK(xrt_runtime_shared_sync_bytes() == open - 3 * sizeof(int64_t));
+    xrt_managed_drop(pair.receiver);
+    uint64_t remaining = xrt_runtime_shared_sync_bytes();
+    XrtBillingStats half = xrt_billing_owner_stats(f->billing);
+    CHECK(remaining > before && remaining < open - 3 * sizeof(int64_t));
+    CHECK(remaining - before == half.bytes - initial.bytes);
+    xrt_managed_drop(pair.sender);
+    CHECK(xrt_runtime_shared_sync_bytes() == before);
+    check_usage(f, initial);
+}
+
 static void endpoints(Fixture *f) {
     XrtChannelPair pair = make_pair(f, f->i64, 2);
     int64_t value = 0, capacity = 0;
@@ -402,6 +426,7 @@ static void checked_channel_constructor(bool string) {
         CHECK(original[end]);
     }
     XrtBillingStats baseline = xrt_billing_owner_stats(billing);
+    uint64_t shared = xrt_runtime_shared_sync_bytes();
     /* Each endpoint, the queue, and the rows have independent allocations. */
     for (size_t fail = 0; fail < 4; ++fail) {
         xrt_billing_owner_fail_after(billing, fail);
@@ -414,6 +439,7 @@ static void checked_channel_constructor(bool string) {
         }
         XrtBillingStats after = xrt_billing_owner_stats(billing);
         CHECK(after.bytes == baseline.bytes && after.blocks == baseline.blocks);
+        CHECK(xrt_runtime_shared_sync_bytes() == shared);
     }
     CHECK(xrt_native_channel_new_checked(frame, 1, 3, string, 1) == XRT_MANAGED_ARGUMENT);
     CHECK(xrt_native_channel_new_checked(frame, 0, -1, string, 1) == XRT_MANAGED_BOUNDS);
@@ -447,6 +473,8 @@ int main(void) {
     channel_timeout_cases(&f.types, f.i64); check_usage(&f, before);
     channel_scheduler_cases(&f.types, f.i64); check_usage(&f, before);
     channel_wait_cases(&f.types, f.i64); check_usage(&f, before);
+    uint64_t shared = xrt_runtime_shared_sync_bytes();
+    shared_storage(&f);
     endpoints(&f); check_usage(&f, before);
     select_aliases(&f); check_usage(&f, before);
     select_closed(&f); check_usage(&f, before);
@@ -455,6 +483,7 @@ int main(void) {
     full_channel_skips_publication(&f); check_usage(&f, before);
     typed_pair_transfer(&f); check_usage(&f, before);
     unit_and_failures(&f); check_usage(&f, before);
+    CHECK(xrt_runtime_shared_sync_bytes() == shared && shared == 0);
     xrt_value_plan_drop(f.unit); xrt_value_plan_drop(f.i64);
     xrt_channel_types_drop(&f.types);
     check_usage(&f, initial);

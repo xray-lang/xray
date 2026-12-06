@@ -24,12 +24,12 @@ typedef int64_t (*XrtNativeJsonHostRead)(const void *value);
  * translation unit remains loaded through the result's last owner. */
 XR_FUNC XrtExecutionStatus xrt_native_json_host_take(const XrtSourceMap *, const XrtValueImage *,
     uint32_t type, XrtNativeJsonHostProduce, XrtValueRoot *, XrtExecutionFailure *,
-    XrtNativeJsonHostValue **empty);
+    XrtNativeJsonHostValue **empty, uint32_t flags);
 /* The host keeps the input alive through the synchronous receiving root.
  * The result is published only after that root completes and retires. */
 XR_FUNC XrtExecutionStatus xrt_native_json_host_receive(const XrtSourceMap *, const XrtValueImage *,
     uint32_t type, XrtNativeJsonHostRead, XrtValueRoot *, XrtExecutionFailure *,
-    const XrtNativeJsonHostValue *, int64_t *output);
+    const XrtNativeJsonHostValue *, int64_t *output, uint32_t flags);
 XR_FUNC void xrt_native_json_host_drop(XrtNativeJsonHostValue **owned);
 
 #endif // XNATIVE_JSON_HOST_H

@@ -180,9 +180,9 @@ fn _dialTcp(host: string, port: i64, deadline: i64) throws(NetError) -> NetConn 
     for (var i = 0; i < len(addrs); i++) {
         var remaining = deadline - time.monotonic()
         if (remaining <= 0) { throw NetError.Timeout }
-        var storage = __connectFd(addrs[i], port, deadline)
-        if (storage != null) { return NetConn(storage!) }
-        lastCode = __lastConnectCode()
+        const storage = __connectFd(addrs[i], port, deadline)
+        lastCode = __connLastCode(storage)
+        if (lastCode == 0) { return NetConn(storage) }
         if (lastCode == _CODE_TIMEOUT || lastCode == _CODE_CANCELLED) { throw _classify(lastCode) }
     }
     throw _classify(lastCode)
@@ -409,7 +409,7 @@ export fn setAcceptDeadline(listener: NetListener, deadline: i64) -> bool {
 export fn lastError(handle: NetConn | NetListener) -> NetError? {
     var code = 0
     if (handle is NetConn) {
-        code = __connLastCode(handle as NetConn)
+        code = __connLastCode((handle as NetConn)._storage)
     } else {
         code = __listenerLastCode(handle as NetListener)
     }
