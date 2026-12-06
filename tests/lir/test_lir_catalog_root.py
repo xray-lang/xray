@@ -917,6 +917,9 @@ def run_json_warm_controls(args, work):
     run_public_json_document(args, work / "public-json-require-path", "public_require_path")
     run_public_json_document(args, work / "public-json-nullable-targets", "public_nullable_path_targets")
     run_json_public_controls(args, work / "public-json-controls")
+
+
+def run_json_warm_parse_controls(args, work):
     run_public_json_document(args, work / "public-json-string-array", "public_string_array")
     run_public_json_document(args, work / "public-json-numeric-arrays", "public_numeric_arrays")
     run_public_json_document(args, work / "public-json-bool-array-parse", "public_bool_array_parse")
@@ -1019,6 +1022,7 @@ def main():
         "json_merge": run_json_merge_controls,
         "json_class": run_cold_json_derived_class,
         "json_public": run_json_warm_controls,
+        "json_public_parse": run_json_warm_parse_controls,
         "json_public_records": run_json_warm_record_controls,
         "json_public_class_defaults": run_json_warm_class_default_controls,
         "json_public_encode": run_json_warm_encode_controls,

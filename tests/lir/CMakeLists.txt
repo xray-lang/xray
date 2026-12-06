@@ -289,7 +289,7 @@ add_test(NAME test_lir_test_suite_catalog COMMAND ${XRAY_PYTHON} -X utf8
 set_tests_properties(test_lir_test_suite_catalog PROPERTIES LABELS "unit;lir;vm;native;test-role" TIMEOUT 120)
 foreach(catalog_group IN ITEMS root json_read json_parse json_parse_with_rest
         json_write json_encode json_merge json_class
-        json_public json_public_records json_public_class_defaults json_public_encode
+        json_public json_public_parse json_public_records json_public_class_defaults json_public_encode
         json_public_aggregate_encode json_public_write)
     add_test(NAME test_lir_catalog_${catalog_group} COMMAND ${XRAY_PYTHON} -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_catalog_root.py"
@@ -310,6 +310,10 @@ foreach(catalog_group IN ITEMS root json_read json_parse json_parse_with_rest
         # Linux runners, leave both slots available and budget the full group.
         set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
         set(catalog_timeout 240)
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND catalog_group STREQUAL "json_public_class_defaults")
+        # Each class-default native fixture compiles a large generated C source.
+        set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
     endif()
     if(WIN32 AND catalog_group STREQUAL "json_read")
         # A cold typed array builds a large MSVC translation unit.
