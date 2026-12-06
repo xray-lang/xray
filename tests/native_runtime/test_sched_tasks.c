@@ -194,6 +194,91 @@ static void parallel_map(void *context) {
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
 }
 
+typedef struct StringMapProbe {
+    XrtManagedFrame *destination;
+    atomic_uint arrived;
+    XrtManagedHeader *observed[256];
+    bool fail;
+} StringMapProbe;
+
+static void string_map_lane(const XrtFunction *body, XrtManagedFrame *frame, XrtManagedHeader **slots,
+    int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source) {
+    StringMapProbe *probe = (StringMapProbe *)body->environment;
+    for (uint64_t index = begin; index < end; ++index) {
+        CHECK(!slots[0] && !slots[1]);
+        char label = (char)('A' + (start + (int64_t)index) % 26);
+        xrt_native_string_create(frame, 0, &label, sizeof(label), source);
+        if (probe->fail) {
+            CHECK(xrt_managed_retain(slots[0]));
+            probe->observed[index] = slots[0];
+            if (index == 1) xrt_arithmetic_panic(421, source);
+        }
+        XrtManagedHeader *value = NULL;
+        CHECK(xrt_managed_slot_take(frame, 0, &value) == XRT_MANAGED_OK);
+        memcpy(output + (size_t)index * sizeof(value), &value, sizeof(value));
+        if (index == begin) {
+            atomic_fetch_add_explicit(&probe->arrived, 1, memory_order_release);
+            uint64_t entered = xr_time_monotonic_ns();
+            while (atomic_load_explicit(&probe->arrived, memory_order_acquire) != 2) {
+                CHECK(xr_time_monotonic_ns() - entered < UINT64_C(5000000000));
+                xr_thread_yield();
+            }
+        }
+    }
+}
+
+static void exercise_string_map(void *context) {
+    StringMapProbe *probe = context;
+    const XrtFunction body = {.entry=probe, .environment=(uintptr_t)probe};
+    xrt_native_parallel_map_string(probe->destination, 0, 3, 256, 2, body, string_map_lane, 1);
+}
+
+static void parallel_map_string(void *context) {
+    (void)context;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = 2;
+    scheduler->cpu_limit = NULL;
+    CHECK(xrt_sched_init(scheduler) == XRT_MANAGED_OK);
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
+    StringMapProbe probe = {.destination=frame};
+
+    exercise_string_map(&probe);
+    XrtManagedHeader *owner = NULL;
+    CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && owner);
+    const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
+    CHECK(array->length == 256 && array->capacity == 256);
+    for (size_t i = 0; i < array->length; ++i) {
+        const XrtStringBacking *item = NULL;
+        CHECK(xrt_array_backing_string_at(array, i, &item) == XRT_MANAGED_OK);
+        CHECK(item->length == 1 && item->bytes[0] == (char)('A' + (3 + i) % 26));
+    }
+    CHECK(xrt_managed_slot_drop(frame, 0) == XRT_MANAGED_OK);
+    atomic_store(&probe.arrived, 0);
+    probe.fail = true;
+    XrtExecutionFailure failure = {0};
+    CHECK(!xrt_execution_task_guard(exercise_string_map, &probe, &failure));
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421);
+    xrt_execution_failure_drop(&failure);
+    owner = NULL;
+    CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && !owner);
+    CHECK(probe.observed[0] && probe.observed[1] && probe.observed[128]);
+    for (size_t i = 0; i < sizeof(probe.observed) / sizeof(probe.observed[0]); ++i) {
+        XrtManagedHeader *item = probe.observed[i];
+        if (item) {
+            CHECK(xr_signed_rc_unique(&item->references));
+            xrt_managed_drop(item);
+        }
+    }
+
+    atomic_store(&probe.arrived, 0);
+    probe.fail = false;
+    exercise_string_map(&probe);
+    CHECK(xrt_managed_slot_borrow(frame, 0, &owner) == XRT_MANAGED_OK && owner);
+    CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
+}
+
 typedef struct ReductionProbe {
     atomic_uint lanes;
     uint64_t caller;
@@ -1741,6 +1826,10 @@ int main(int argc,char **argv) {
         }
         if (!strcmp(argv[1],"--parallel-reduce")) {
             xrt_run_standalone(&map,parallel_reduce,NULL);
+            return 0;
+        }
+        if (!strcmp(argv[1],"--parallel-map-string")) {
+            xrt_run_standalone(&map,parallel_map_string,NULL);
             return 0;
         }
         if (!strcmp(argv[1],"--parallel-map-into")) {

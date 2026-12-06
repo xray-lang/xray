@@ -1,0 +1,9 @@
+import parallel
+
+nosuspend fn mapper(index: i64) -> string {
+    const prefix = "prepared-" + (index as string)
+    return prefix + ((12 / (index - 7)) as string)
+}
+
+const output = try! parallel.map(0..256, mapper, parallel.Options(2))
+print(output[0])

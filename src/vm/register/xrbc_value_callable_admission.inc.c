@@ -25,13 +25,12 @@ static bool rbc_parallel_reduce_type(uint32_t scalar) {
     return scalar == XR_POD_I64 || scalar == XR_POD_U8 || scalar == XR_POD_U64 || scalar == XR_POD_F64;
 }
 
-static bool rbc_parallel_signature(const XrRbcModule *module, uint32_t index, uint32_t arity,
-    XrPodScalar argument, XrPodScalar result) {
-    if (!index || index > module->callable_type_count || argument >= XR_POD_SCALAR_COUNT ||
-        result >= XR_POD_SCALAR_COUNT) return false;
+static bool rbc_parallel_result_signature(const XrRbcModule *module, uint32_t index, uint32_t arity,
+    XrPodScalar argument, XrRbcCallableValue result) {
+    if (!index || index > module->callable_type_count || argument >= XR_POD_SCALAR_COUNT) return false;
     const XrRbcCallableType *type = &module->callable_types[index - 1];
     if (type->flags != XRT_VALUE_NO_SUSPEND || type->parameter_count != arity || !type->parameters ||
-        type->result.kind != XR_RBC_CALLABLE_SCALAR || type->result.type != result)
+        type->result.kind != result.kind || type->result.type != result.type)
         return false;
     for (uint32_t p = 0; p < arity; ++p) {
         const XrRbcCallableParameter *parameter = &type->parameters[p];
@@ -39,6 +38,17 @@ static bool rbc_parallel_signature(const XrRbcModule *module, uint32_t index, ui
             parameter->mode || parameter->escaping) return false;
     }
     return true;
+}
+
+static bool rbc_parallel_signature(const XrRbcModule *module, uint32_t index, uint32_t arity,
+    XrPodScalar argument, XrPodScalar result) {
+    return result < XR_POD_SCALAR_COUNT && rbc_parallel_result_signature(module, index, arity, argument,
+        (XrRbcCallableValue){XR_RBC_CALLABLE_SCALAR, result});
+}
+
+static bool rbc_parallel_string_signature(const XrRbcModule *module, uint32_t index) {
+    return rbc_parallel_result_signature(module, index, 1, XR_POD_I64,
+        (XrRbcCallableValue){XR_RBC_CALLABLE_REFERENCE, XR_RBC_STRING});
 }
 
 static bool rbc_value_formal_accepts(const XrRbcModule *module,const XrRbcValueCode *receiving,

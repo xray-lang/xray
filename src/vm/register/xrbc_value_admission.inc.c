@@ -1284,7 +1284,10 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             reduce ? (XrPodScalar)a.index : XR_POD_UNIT;
         for (uint32_t p = 0; p < words; ++p)
             if (!rbc_value_scalar(code, function, args[p], XR_RBC_BITS)) return false;
-        return rbc_parallel_signature(module, rbc_value_signature(module, code, args[words]), 1, XR_POD_I64, result) &&
+        uint32_t signature = rbc_value_signature(module, code, args[words]);
+        if (map && rbc_value_kind(module, code, a.result) == XRT_VALUE_ARRAY_STRING)
+            return rbc_parallel_string_signature(module, signature);
+        return rbc_parallel_signature(module, signature, 1, XR_POD_I64, result) &&
             (!reduce || rbc_parallel_signature(module, rbc_value_signature(module, code, args[5]), 2, result, result));
     }
     case XR_RBC_VALUE_ARRAY_HOLD: case XR_RBC_VALUE_ARRAY_UNHOLD: case XR_RBC_VALUE_ARRAY_HELD_WRITE:

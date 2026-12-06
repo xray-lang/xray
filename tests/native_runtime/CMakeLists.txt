@@ -432,6 +432,8 @@ add_test(NAME native_sched_tasks COMMAND test_native_sched_tasks)
 set_tests_properties(native_sched_tasks PROPERTIES TIMEOUT 30 LABELS "unit;native-runtime;concurrency")
 add_test(NAME native_sched_parallel_reduce COMMAND test_native_sched_tasks --parallel-reduce)
 set_tests_properties(native_sched_parallel_reduce PROPERTIES TIMEOUT 30 LABELS "unit;native-runtime;concurrency")
+add_test(NAME native_sched_parallel_map_string COMMAND test_native_sched_tasks --parallel-map-string)
+set_tests_properties(native_sched_parallel_map_string PROPERTIES TIMEOUT 30 LABELS "unit;native-runtime;concurrency;ownership")
 add_test(NAME native_sched_parallel_map_into COMMAND test_native_sched_tasks --parallel-map-into)
 set_tests_properties(native_sched_parallel_map_into PROPERTIES TIMEOUT 30 LABELS "unit;native-runtime;concurrency;ownership")
 # The thread limit scaled down to 64, growing by 64 up to 256: one call past

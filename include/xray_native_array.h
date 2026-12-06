@@ -15,6 +15,7 @@
 #include "xray_native_string_value.h"
 #include "xray_native_place.h"
 #include "xray_native_value_image.h"
+#include "xray_native_function.h"
 
 typedef enum XrtBackingArrayKind {
     XRT_BACKING_ARRAY_I64, XRT_BACKING_ARRAY_STRING,
@@ -41,6 +42,12 @@ typedef union XrtNativeScalarMapper {
 XRAY_API void xrt_native_parallel_map_scalar(XrtManagedFrame *, size_t destination,
     XrtBackingArrayKind, int64_t start, int64_t count, int64_t workers, XrtNativeScalarMapper,
     uintptr_t environment, uint32_t source_id);
+/* Each generated adapter owns its lane's writes and uses a real two-slot
+ * String landing. The active worker frame owns any untransferred result. */
+typedef void (*XrtNativeStringMapLane)(const XrtFunction *, XrtManagedFrame *, XrtManagedHeader **,
+    int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source_id);
+XRAY_API void xrt_native_parallel_map_string(XrtManagedFrame *, size_t destination, int64_t start,
+    int64_t count, int64_t workers, XrtFunction, XrtNativeStringMapLane, uint32_t source_id);
 /* Reuses or replaces the Array only after every lane has succeeded. */
 XRAY_API void xrt_native_parallel_map_into_scalar(const XrtPlace *output,
     XrtManagedFrame *, size_t temporary, XrtBackingArrayKind, int64_t start, int64_t count,

@@ -39,7 +39,7 @@
 typedef struct LirCConstructedType {
     XrLirTypeView shape;
     XrLirTypeLayout layout;
-    bool step_callable;
+    bool step_callable, string_map_callable;
     uint32_t pod_index;
     char name[32];
 } LirCConstructedType;
@@ -905,6 +905,19 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             c->runtime = c->tasks = true;
             c->arrays |= v->op == XR_LIR_PARALLEL_MAP || v->op == XR_LIR_PARALLEL_PLAN_MAP ||
                 xr_lir_parallel_map_into(v->op);
+            if (v->op == XR_LIR_PARALLEL_MAP) {
+                XrLirArrayShape array;
+                XrLirType callable = c_value_type(c, v->operands[3]);
+                if (xr_lir_array_shape_view(c->request->module,
+                    (XrLirValue){c->request->module, c->function.id, v->result}, &array) == XR_LIR_OK &&
+                    array.element == XR_LIR_STRING) {
+                    if (callable < XR_LIR_TYPE_COUNT || callable - XR_LIR_TYPE_COUNT >= c->constructed_count) {
+                        c_error(c, XR_LIR_C_INVALID_LIR, "parallel String map lost its callable type");
+                        return;
+                    }
+                    c->constructed_types[callable - XR_LIR_TYPE_COUNT].string_map_callable = true;
+                }
+            }
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_OVERFLOW, "parallel source map overflow");
                 else ++c->location_count;
@@ -2052,22 +2065,28 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         bool plan_reduce = v->op == XR_LIR_PARALLEL_PLAN_REDUCE;
         bool plan = v->op == XR_LIR_PARALLEL_PLAN_RANGE || plan_reduce || plan_map || plan_into;
         const char *mapper_member = NULL, *mapper_kind = NULL;
+        bool string_map = false;
         if (map || into) {
             XrLirArrayShape shape;
             uint32_t array = into ? v->operands[v->operand_count - 1] : v->result;
             if (xr_lir_array_shape_view(c->request->module,
                 (XrLirValue){c->request->module, c->function.id, array}, &shape) != XR_LIR_OK ||
-                !xr_lir_array_holdable(shape.element)) {
+                (!xr_lir_array_holdable(shape.element) &&
+                    !(v->op == XR_LIR_PARALLEL_MAP && shape.element == XR_LIR_STRING))) {
                 c_error(c, XR_LIR_C_INVALID_LIR, "parallel map lost its exact scalar Array");
                 return;
             }
-            mapper_member = c_array_member(shape.element);
-            mapper_kind = c_array_kind(shape.element);
+            string_map = shape.element == XR_LIR_STRING;
+            if (!string_map) {
+                mapper_member = c_array_member(shape.element);
+                mapper_kind = c_array_kind(shape.element);
+            }
         }
         if (map) {
             c_values_ensure(c, source);
             size_t pending = c->homes->values[v->result].temporary_first_owner;
-            c_format(c, "    %s(xrl_frame, %zu, %s, ",
+            if (string_map) c_format(c, "    xrt_native_parallel_map_string(xrl_frame, %zu, ", pending);
+            else c_format(c, "    %s(xrl_frame, %zu, %s, ",
                 plan_map ? "xrt_native_parallel_plan_map_scalar" : "xrt_native_parallel_map_scalar", pending, mapper_kind);
         } else if (into) {
             const XrLirHomeWorkspace *workspace = c_array_workspace(c);
@@ -2099,6 +2118,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         uint32_t callbacks_end = v->operand_count - (into ? 1u : 0u);
         for (uint32_t p = first; p < callbacks_end; ++p) {
             uint32_t callback = v->operands[p];
+            if (string_map) {
+                c_value(c, callback);
+                c_format(c, ", xrl_string_map_lane_%" PRIu32 ", ", c_value_type(c, callback));
+                continue;
+            }
             if (mapper_member)
                 c_format(c, "(%s){.%s = ", plan ? "XrtNativePlanScalarMapper" : "XrtNativeScalarMapper", mapper_member);
             c_text(c, "((const XrlFnEntry *)");

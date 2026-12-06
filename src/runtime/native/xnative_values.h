@@ -51,6 +51,10 @@ typedef void (*XrtParallelMapLane)(void *context, uint32_t lane, int64_t start,
 XR_FUNC XrtManagedStatus xrt_parallel_map_scalar(XrtManagedFrame *, size_t, const XrtBackingTypes *,
     XrtBackingArrayKind, int64_t start, int64_t count, int64_t workers, XrtParallelMapLane, void *context,
     struct XrtExecutionFailure *empty_failure);
+/* Workers move owned Strings into disjoint, initially empty pending rows. */
+XR_FUNC XrtManagedStatus xrt_parallel_map_string(XrtManagedFrame *, size_t, const XrtBackingTypes *,
+    int64_t start, int64_t count, int64_t workers, XrtParallelMapLane, void *context,
+    struct XrtExecutionFailure *empty_failure);
 typedef void (*XrtParallelPlanMapLane)(void *context, uint32_t lane, int64_t state,
     int64_t start, uint64_t begin, uint64_t end, unsigned char *output);
 XR_FUNC XrtManagedStatus xrt_parallel_plan_map_scalar(XrtManagedFrame *, size_t, const XrtBackingTypes *,
