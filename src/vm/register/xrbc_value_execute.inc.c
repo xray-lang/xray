@@ -3015,7 +3015,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status == XRT_MANAGED_OK) status = rbc_value_publish_leaf(activation, access.result);
         break;
     }
-#ifdef XR_OS_POSIX
     case XR_RBC_VALUE_NET_CONNECT: {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
         rbc_cancel_point(module, stack, source);
@@ -3051,7 +3050,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
                 xrt_native_net_conn_last_code(activation->image, home->type, owner, source);
         break;
     }
-#endif
     case XR_RBC_VALUE_HOST_ENV_GET:
         status = rbc_value_host_environment_get(activation, access, source);
         break;

@@ -395,7 +395,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:183:23: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:196:16: error: name is not an initialized value"
       }
     },
     {
@@ -407,7 +407,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:183:23: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:196:16: error: name is not an initialized value"
       }
     },
     {
@@ -451,7 +451,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:183:23: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:196:16: error: name is not an initialized value"
       }
     },
     {
@@ -595,7 +595,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:183:23: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:196:16: error: name is not an initialized value"
       }
     },
     {
@@ -928,7 +928,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:183:23: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:196:16: error: name is not an initialized value"
       }
     },
     {
@@ -940,7 +940,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:183:23: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:196:16: error: name is not an initialized value"
       }
     },
     {
@@ -968,7 +968,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:183:23: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:196:16: error: name is not an initialized value"
       }
     },
     {
@@ -1016,7 +1016,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:183:23: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:196:16: error: name is not an initialized value"
       }
     },
     {

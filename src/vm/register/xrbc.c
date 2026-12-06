@@ -900,9 +900,7 @@ static void rbc_drop_waits(XrRbcStack *stack) {
     xrt_native_sleep_drop(&stack->sleep);
     xrt_native_resolve_drop(&stack->resolver);
     xrt_sched_local_owners_drop(stack->scheduler, stack->task_owners);
-#ifdef XR_OS_POSIX
     xrt_native_connect_drop(&stack->connector);
-#endif
     if (stack->timeout_wait) {
         (void)xrt_sched_unwind_release(stack->scheduler,stack->timeout_wait);
         stack->timeout_wait = 0;

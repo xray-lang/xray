@@ -1670,9 +1670,7 @@ static void sched_retire(XrtScheduler *s) {
     xrt_core_lock(m);
     atomic_store_explicit(&m->closing, true, memory_order_seq_cst);
     resolve_service_close(m);
-#ifdef XR_OS_POSIX
     connect_service_close(m);
-#endif
     sched_signal(m, &m->spare, true);
     sched_signal(m, &m->returning, true);
     sched_signal(m, &m->monitor, false);
@@ -1700,9 +1698,7 @@ static void sched_retire(XrtScheduler *s) {
         xrt_managed_metadata_free(s->billing, worker, sizeof(*worker));
     }
     resolve_service_join(s);
-#ifdef XR_OS_POSIX
     connect_service_join(s);
-#endif
     XR_CHECK(!m->external_waits, "host registrations retire before their core");
     XR_CHECK(!m->host, "the foreign host loop uninstalls before execution retirement");
     xrt_execution_failure_drop(&m->failure);

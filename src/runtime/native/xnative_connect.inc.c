@@ -19,23 +19,24 @@ typedef struct XrtConnectRequest {
     xr_socket_t descriptor;
     uint16_t port;
     char literal[XR_OS_RESOLVE_ADDRESS_TEXT];
+#ifdef XR_OS_WINDOWS
+    XrOsConnectOperation operation;
+    xr_socket_t pending_descriptor;
+    struct XrtConnectRequest *active_next, **active_link;
+#endif
 } XrtConnectRequest;
 
 typedef struct XrtConnectService {
     XrtScheduler *scheduler;
     xr_thread_t worker;
     XrtConnectRequest *first, *last;
+#ifdef XR_OS_WINDOWS
+    HANDLE port;
+#else
     int interrupt[2];
+#endif
     bool closing;
 } XrtConnectService;
-
-/* Only the provider thread changes its poll table and owns the watched fds.
- * Entry zero is the interrupt pipe, and other entries have one job reference. */
-typedef struct ConnectPoll {
-    struct pollfd *fds;
-    XrtConnectRequest **requests;
-    size_t count, capacity;
-} ConnectPoll;
 
 typedef struct XrtConnectSocket {
     XrtManagedHeader header;
@@ -98,11 +99,19 @@ static void connect_terminal(XrtConnectRequest *request, ConnectState state, boo
     external_wait_end(s, &request->park, wake);
 }
 
+static bool connect_signal(XrtConnectService *service) {
+#ifdef XR_OS_WINDOWS
+    return xr_os_connect_port_wake(service->port);
+#else
+    return xr_os_connect_interrupt(service->interrupt[1]);
+#endif
+}
+
 static bool connect_revoke(void *context) {
     XrtConnectRequest *request = context;
     if (request->state != CONNECT_PENDING) return false;
     connect_terminal(request, CONNECT_REVOKED, true);
-    XR_CHECK(xr_os_connect_interrupt(request->scheduler->core->connect->interrupt[1]),
+    XR_CHECK(connect_signal(request->scheduler->core->connect),
         "withdrawing a connect interrupts its provider");
     return true;
 }
@@ -117,7 +126,7 @@ static bool connect_live(XrtConnectService *service, const XrtConnectRequest *re
 
 /* Publication and withdrawal race on exactly one registration. A losing
  * completion still owns the fd and closes it before releasing the job. */
-static void connect_complete(XrtConnectService *service, XrtConnectRequest *request,
+static void connect_publish(XrtConnectService *service, XrtConnectRequest *request,
     XrtManagedStatus managed, XrOsConnectStatus status, xr_socket_t descriptor) {
     if (managed != XRT_MANAGED_OK || status != XR_OS_CONNECT_OK) xr_os_connect_close(&descriptor);
     XrtScheduler *s = service->scheduler;
@@ -134,8 +143,34 @@ static void connect_complete(XrtConnectService *service, XrtConnectRequest *requ
     }
     xrt_sched_unlock(s);
     xr_os_connect_close(&descriptor);
+}
+
+static void connect_complete(XrtConnectService *service, XrtConnectRequest *request,
+    XrtManagedStatus managed, XrOsConnectStatus status, xr_socket_t descriptor) {
+    connect_publish(service, request, managed, status, descriptor);
     connect_request_drop(request);
 }
+
+static XrtConnectRequest *connect_take_requests(XrtConnectService *service, bool *closing) {
+    XrtScheduler *s = service->scheduler;
+    xrt_sched_lock(s);
+    XrtConnectRequest *requests = service->first;
+    service->first = service->last = NULL;
+    *closing = service->closing;
+    xrt_sched_unlock(s);
+    return requests;
+}
+
+#ifdef XR_OS_WINDOWS
+#include "xnative_connect_win.inc.c"
+#else
+/* Only the provider thread changes its poll table and owns the watched fds.
+ * Entry zero is the interrupt pipe, and other entries have one job reference. */
+typedef struct ConnectPoll {
+    struct pollfd *fds;
+    XrtConnectRequest **requests;
+    size_t count, capacity;
+} ConnectPoll;
 
 static void connect_poll_free(XrtBillingOwner *billing, ConnectPoll *table) {
     if (!table->capacity) return;
@@ -231,11 +266,8 @@ static void *connect_worker(void *context) {
         /* Retire old registrations before accepting more work. In particular
          * a failure from poll cannot be applied to newly admitted sockets. */
         (void)connect_collect(service, &table, poll_failed);
-        xrt_sched_lock(s);
-        XrtConnectRequest *requests = service->first;
-        service->first = service->last = NULL;
-        bool closing = service->closing;
-        xrt_sched_unlock(s);
+        bool closing = false;
+        XrtConnectRequest *requests = connect_take_requests(service, &closing);
         while (requests) {
             XrtConnectRequest *next = requests->next;
             connect_start(service, &table, requests);
@@ -253,10 +285,15 @@ static void *connect_worker(void *context) {
     connect_poll_free(s->billing, &table);
     return NULL;
 }
+#endif
 
 static void connect_service_drop(XrtBillingOwner *billing, XrtConnectService *service) {
+#ifdef XR_OS_WINDOWS
+    xr_os_connect_port_close(service->port);
+#else
     xr_os_connect_close(&service->interrupt[0]);
     xr_os_connect_close(&service->interrupt[1]);
+#endif
     xrt_managed_metadata_free(billing, service, sizeof(*service));
 }
 
@@ -266,8 +303,13 @@ static XrtManagedStatus connect_service_get(XrtScheduler *s, XrtConnectService *
         XrtManagedStatus status = xrt_managed_metadata_allocate(s->billing, sizeof(XrtConnectService), &memory);
         if (status != XRT_MANAGED_OK) return status;
         XrtConnectService *service = memory;
-        *service = (XrtConnectService){.scheduler=s,.interrupt={-1,-1}};
+        *service = (XrtConnectService){.scheduler=s};
+#ifdef XR_OS_WINDOWS
+        if (!xr_os_connect_port_open(&service->port)) status = XRT_MANAGED_OOM;
+#else
+        service->interrupt[0] = service->interrupt[1] = -1;
         if (!xr_os_connect_interrupt_open(service->interrupt)) status = XRT_MANAGED_OOM;
+#endif
         if (status == XRT_MANAGED_OK) {
             sched_leave_solo(s->core);
             if (!xr_thread_create(&service->worker, connect_worker, service)) status = XRT_MANAGED_OOM;
@@ -286,7 +328,7 @@ static void connect_service_close(XrtSchedCore *core) {
     XrtConnectService *service = core->connect;
     if (!service) return;
     service->closing = true;
-    XR_CHECK(xr_os_connect_interrupt(service->interrupt[1]), "connect retirement interrupts its provider");
+    XR_CHECK(connect_signal(service), "connect retirement interrupts its provider");
 }
 
 static void connect_service_join(XrtScheduler *s) {
@@ -325,7 +367,7 @@ static XrtManagedStatus connect_submit(XrtConnectService *service, const XrtStri
     if (service->last) service->last->next = request;
     else service->first = request;
     service->last = request;
-    XR_CHECK(xr_os_connect_interrupt(service->interrupt[1]), "a registered connect reaches its provider");
+    XR_CHECK(connect_signal(service), "a registered connect reaches its provider");
     return XRT_MANAGED_OK;
 }
 

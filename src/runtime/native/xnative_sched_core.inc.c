@@ -215,9 +215,7 @@ struct XrtSchedCore {
     /* Hosted registrations that can still deliver an external wake. */
     size_t external_waits;
     struct XrtResolveService *resolver;
-#ifdef XR_OS_POSIX
     struct XrtConnectService *connect;
-#endif
     /* proc_count base processors, then as many overflow ones while there
      * are two or more. proc_quota base processors circulate, all of them
      * unless the count follows a CPU limit that allows fewer. An overflow

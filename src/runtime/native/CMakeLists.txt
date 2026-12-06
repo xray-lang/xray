@@ -52,6 +52,7 @@ target_include_directories(xray_native_runtime PUBLIC "${PROJECT_SOURCE_DIR}/inc
 target_compile_features(xray_native_runtime PUBLIC c_std_11)
 if(WIN32)
     target_link_libraries(xray_native_runtime PRIVATE advapi32 userenv ws2_32)
+    target_sources(xray_native_runtime_objects PRIVATE "${PROJECT_SOURCE_DIR}/src/os/win/net_connect_win.c")
 else()
     find_package(Threads REQUIRED)
     target_link_libraries(xray_native_runtime PRIVATE Threads::Threads m)

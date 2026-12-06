@@ -51,7 +51,6 @@ static bool source_net_declare(SourceContext *ctx) {
         const XrXirType host[] = {XR_XIR_STRING};
         if (!source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_STRING}, &result) ||
             !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_RESOLVE_ALL, host, 1, result)) return false;
-#ifdef XR_OS_POSIX
         SourceName *storage = find_name(ctx, ctx->names[m], "__NetConnStorage");
         if (!storage || storage->kind != SOURCE_NOMINAL ||
             !xir_native_nominal_identity(&ctx->types, storage->type, XR_NATIVE_DECLARATION_NET_CONN_STORAGE))
@@ -59,7 +58,6 @@ static bool source_net_declare(SourceContext *ctx) {
         const XrXirType connect[] = {XR_XIR_STRING, XR_XIR_I64, XR_XIR_I64}, connected[] = {storage->type};
         if (!source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONNECT_FD, connect, 3, storage->type) ||
             !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE, connected, 1, XR_XIR_I64)) return false;
-#endif
     }
     ctx->module = saved_module;
     ctx->function = saved_function;

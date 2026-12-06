@@ -33,18 +33,22 @@ typedef struct Probe {
     ConnectMode mode;
     uint16_t port;
     uint64_t deadline;
-    int listener, provider_fd;
+    xr_socket_t listener, provider_fd;
     bool entered, released, retired;
 } Probe;
 
 static _Atomic(Probe *) gated;
+#ifdef XR_OS_WINDOWS
+typedef int SocketLength;
+XR_FUNC XrOsConnectStatus xr_test_os_connect_open(HANDLE, const char *, uint16_t, XrOsConnectOperation *, xr_socket_t *);
+#else
+typedef socklen_t SocketLength;
 XR_FUNC XrOsConnectStatus xr_test_os_connect_open(const char *, uint16_t, xr_socket_t *);
+#endif
 
-/* Only delay the genuine OS call. The runtime owns the request, cancellation,
- * polling, and final closure, including when connect has already returned. */
-XR_FUNC XrOsConnectStatus xr_os_connect_open(const char *literal, uint16_t port, xr_socket_t *descriptor) {
-    Probe *probe = atomic_load_explicit(&gated, memory_order_acquire);
-    if (!probe) return xr_test_os_connect_open(literal, port, descriptor);
+/* Hold the provider while the runtime arms, withdraws or times out a real
+ * operation. On Windows the overlapped request already has a packet due. */
+static void wait_for_probe(Probe *probe) {
     CHECK(!xrt_execution_tasks());
     if (probe->mode != DEADLINE) {
         xr_mutex_lock(&probe->lock);
@@ -57,19 +61,39 @@ XR_FUNC XrOsConnectStatus xr_os_connect_open(const char *literal, uint16_t port,
         CHECK(probe->mode == DEADLINE);
         while (xr_time_monotonic_ms() < probe->deadline) xr_thread_sleep_ms(1);
     }
+}
+
+#ifdef XR_OS_WINDOWS
+XR_FUNC XrOsConnectStatus xr_os_connect_open(HANDLE wait_port, const char *literal, uint16_t port,
+    XrOsConnectOperation *operation, xr_socket_t *descriptor) {
+    Probe *probe = atomic_load_explicit(&gated, memory_order_acquire);
+    XrOsConnectStatus status = xr_test_os_connect_open(wait_port, literal, port, operation, descriptor);
+    if (probe) wait_for_probe(probe);
+#else
+XR_FUNC XrOsConnectStatus xr_os_connect_open(const char *literal, uint16_t port, xr_socket_t *descriptor) {
+    Probe *probe = atomic_load_explicit(&gated, memory_order_acquire);
+    if (probe) wait_for_probe(probe);
     XrOsConnectStatus status = xr_test_os_connect_open(literal, port, descriptor);
+#endif
+    if (!probe) return status;
     CHECK(status == XR_OS_CONNECT_OK || status == XR_OS_CONNECT_PENDING);
     if (probe->mode != ACCEPT) probe->provider_fd = *descriptor;
     return status;
 }
 
-static int listener(uint16_t *port) {
-    int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    CHECK(fd >= 0);
+static bool socket_is_open(xr_socket_t fd) {
+    int kind = 0;
+    SocketLength size = (SocketLength)sizeof(kind);
+    return getsockopt(fd, SOL_SOCKET, SO_TYPE, (char *)&kind, &size) == 0 && kind == SOCK_STREAM;
+}
+
+static xr_socket_t listener(uint16_t *port) {
+    xr_socket_t fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    CHECK(fd != XR_INVALID_SOCKET);
     struct sockaddr_in address = {.sin_family=AF_INET,.sin_addr.s_addr=htonl(INADDR_LOOPBACK)};
-    CHECK(bind(fd, (const struct sockaddr *)&address, sizeof(address)) == 0);
+    CHECK(bind(fd, (const struct sockaddr *)&address, (SocketLength)sizeof(address)) == 0);
     CHECK(listen(fd, CONNECT_BATCH) == 0);
-    socklen_t size = sizeof(address);
+    SocketLength size = (SocketLength)sizeof(address);
     CHECK(getsockname(fd, (struct sockaddr *)&address, &size) == 0);
     *port = ntohs(address.sin_port);
     return fd;
@@ -116,22 +140,22 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
         CHECK(status == XR_OS_CONNECT_OK && xrt_connect_socket_borrow(owner, probe->binding.plan, &fd));
         if (probe->batch_gate) {
             struct sockaddr_in address = {0};
-            socklen_t size = sizeof(address);
+            SocketLength size = (SocketLength)sizeof(address);
             CHECK(getpeername(fd, (struct sockaddr *)&address, &size) == 0 &&
                 address.sin_family == AF_INET && ntohs(address.sin_port) == probe->port);
         } else {
-            int peer = accept(probe->listener, NULL, NULL);
-            CHECK(peer >= 0 && send(fd, "c", 1, 0) == 1);
+            xr_socket_t peer = accept(probe->listener, NULL, NULL);
+            CHECK(peer != XR_INVALID_SOCKET && send(fd, "c", 1, 0) == 1);
             char byte = 0;
             CHECK(recv(peer, &byte, 1, 0) == 1 && byte == 'c');
-            xr_os_connect_close(&peer);
+            CHECK(xr_closesocket(peer) == 0);
         }
         CHECK(xrt_managed_retain(owner));
         XrtManagedHeader *alias = owner;
         CHECK(xrt_managed_slot_adopt(probe->frame, 2, &alias) == XRT_MANAGED_OK && !alias);
-        CHECK(xrt_managed_slot_drop(probe->frame, 1) == XRT_MANAGED_OK && fcntl(fd, F_GETFD) >= 0);
+        CHECK(xrt_managed_slot_drop(probe->frame, 1) == XRT_MANAGED_OK && socket_is_open(fd));
         CHECK(xrt_managed_slot_drop(probe->frame, 2) == XRT_MANAGED_OK);
-        CHECK(fcntl(fd, F_GETFD) == -1 && errno == EBADF);
+        CHECK(!socket_is_open(fd));
     } else {
         xr_socket_t fd = XR_INVALID_SOCKET;
         CHECK(!xrt_connect_socket_borrow(owner, probe->binding.plan, &fd) &&
@@ -249,19 +273,23 @@ static void connect_retired(void *context) {
     Probe *probe = context;
     CHECK(!xrt_execution_tasks()->core);
     if (probe->mode == CANCEL || probe->mode == DEADLINE)
-        CHECK(probe->provider_fd >= 0 && fcntl(probe->provider_fd, F_GETFD) == -1 && errno == EBADF);
+        CHECK(probe->provider_fd != XR_INVALID_SOCKET && !socket_is_open(probe->provider_fd));
     probe->retired = true;
 }
 
 int main(void) {
+    CHECK(xr_winsock_init() == 0);
     XrtSourceLocation source={.path="connect",.path_length=7,.line=1,.column=1};
     XrtLocationOwner *locations = NULL;
     CHECK(xrt_locations_create(&source, 1, &locations) == XRT_LOCATION_OK);
     const ConnectMode modes[] = {ACCEPT, REFUSE, DEADLINE, CANCEL};
     for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
-        Probe probe = {.mode=modes[i],.provider_fd=-1};
+        Probe probe = {.mode=modes[i],.provider_fd=XR_INVALID_SOCKET};
         probe.listener = listener(&probe.port);
-        if (probe.mode == REFUSE) xr_os_connect_close(&probe.listener);
+        if (probe.mode == REFUSE) {
+            CHECK(xr_closesocket(probe.listener) == 0);
+            probe.listener = XR_INVALID_SOCKET;
+        }
         xr_mutex_init(&probe.lock);
         xr_cond_init(&probe.changed);
         if (probe.mode == CANCEL || probe.mode == DEADLINE)
@@ -275,7 +303,7 @@ int main(void) {
         atomic_store_explicit(&gated, NULL, memory_order_release);
         xr_cond_destroy(&probe.changed);
         xr_mutex_destroy(&probe.lock);
-        xr_os_connect_close(&probe.listener);
+        if (probe.listener != XR_INVALID_SOCKET) CHECK(xr_closesocket(probe.listener) == 0);
     }
     Probe gate = {0}, probes[CONNECT_BATCH] = {0};
     gate.listener = listener(&gate.port);
@@ -291,6 +319,7 @@ int main(void) {
     atomic_store_explicit(&gated, NULL, memory_order_release);
     xr_cond_destroy(&gate.changed);
     xr_mutex_destroy(&gate.lock);
-    xr_os_connect_close(&gate.listener);
+    CHECK(xr_closesocket(gate.listener) == 0);
     xrt_locations_release(locations);
+    xr_winsock_cleanup();
 }

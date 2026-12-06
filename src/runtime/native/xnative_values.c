@@ -507,9 +507,7 @@ static XrtManagedStatus native_class_lookup(struct XrtNativeValues *values, cons
     return status == XRT_MANAGED_OK ? xrt_value_image_class(plans, type, binding) : status;
 }
 
-#ifdef XR_OS_POSIX
 #include "xnative_connect.h"
-#endif
 
 static XrtBoundClass native_class(const XrtValueImage *image, uint32_t type, uint32_t source) {
     XrtBoundClass binding = {0};
@@ -518,7 +516,6 @@ static XrtBoundClass native_class(const XrtValueImage *image, uint32_t type, uin
     return binding;
 }
 
-#ifdef XR_OS_POSIX
 XRAY_API XrtManagedStatus xrt_native_net_connect_begin(XrtConnectWait *wait,
     const XrtNativeConnectCall *call, uint32_t source) {
     if (!call) return XRT_MANAGED_ARGUMENT;
@@ -548,7 +545,6 @@ XRAY_API int64_t xrt_native_net_conn_last_code(const XrtValueImage *image, uint3
     default: return 7;
     }
 }
-#endif
 
 XRAY_API void xrt_native_host_file_open_write(uint32_t callable, const XrtNativeFileOpen *call, uint32_t source) {
     if (!call || xr_native_host_shape(callable) != XR_NATIVE_HOST_FILE_OPEN_WRITE)

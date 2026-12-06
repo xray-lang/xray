@@ -30,10 +30,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef XR_OS_POSIX
 #include "xnative_connect.h"
 #include <limits.h>
-#endif
 
 _Static_assert((XRT_TASK_SITE_MARKS & (XRT_TASK_SITE_LIMIT - 1u)) == 0 &&
     (XRT_TASK_SITE_MARKS & XRT_TASK_SITE_LIMIT) != 0, "Task site marks sit just above every source ID");
@@ -1342,9 +1340,7 @@ static bool task_caught(XrtScheduler *s,XrtExecutionFailure *failure) {
 }
 #include "xnative_sched_core.inc.c"
 #include "xnative_resolve.inc.c"
-#ifdef XR_OS_POSIX
 #include "xnative_connect.inc.c"
-#endif
 #include "xnative_sched_queue.inc.c"
 #include "xnative_sched_runner.inc.c"
 #include "xnative_sched_records.inc.c"

@@ -1,0 +1,68 @@
+"""Exercise the canonical private connect operation through both product CLIs."""
+import os
+from pathlib import Path
+import shutil
+import socket
+import sys
+from tempfile import TemporaryDirectory
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest import proc
+
+
+def disconnected(listener):
+    connection, _ = listener.accept()
+    with connection:
+        connection.settimeout(5)
+        assert connection.recv(1) == b"", "scope exit must release the socket"
+
+
+def main():
+    xray, root = (Path(arg).resolve() for arg in sys.argv[1:])
+    with TemporaryDirectory(prefix="xray-net-connect-") as temp, socket.socket() as listener:
+        workspace = Path(temp)
+        stdlib = workspace / "stdlib"
+        shutil.copytree(root / "stdlib", stdlib)
+        # Preserve the canonical owner and generated declarations. The public
+        # Net module still uses operations beyond the connect slice.
+        (stdlib / "net/net.xr").write_text(
+            "export fn attempt(addr: string, port: i64, deadline: i64) -> i64 {\n"
+            "    const socket = __connectFd(addr, port, deadline)\n"
+            "    return __connLastCode(socket)\n"
+            "}\n", encoding="utf-8", newline="\n")
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(5)
+        port = listener.getsockname()[1]
+        with socket.socket() as closed:
+            closed.bind(("127.0.0.1", 0))
+            closed.listen()
+            refused = closed.getsockname()[1]
+        source = workspace / "main.xr"
+        source.write_text(
+            "import net\nimport time\n"
+            f'print(net.attempt("127.0.0.1", {port}, time.monotonic() + 2000))\n'
+            f'print(net.attempt("127.0.0.1", {refused}, time.monotonic() + 2000))\n'
+            f'print(net.attempt("localhost", {port}, time.monotonic() + 2000))\n'
+            f'print(net.attempt("127.0.0.1", {port}, time.monotonic()))\n', encoding="utf-8", newline="\n")
+        env = dict(os.environ, XRAY_STDLIB_PATH=str(stdlib), NO_COLOR="1")
+        register = proc.run([xray, "run", source], cwd=workspace, env=env, timeout=30, check=True)
+        disconnected(listener)
+        executable = workspace / ("connect.exe" if os.name == "nt" else "connect")
+        proc.run([xray, "build", source, "-o", executable], cwd=workspace, env=env, timeout=30, check=True)
+        with executable.open("rb") as stream:
+            magic = stream.read(4)
+        if os.name == "nt":
+            assert magic.startswith(b"MZ"), magic
+        elif sys.platform == "darwin":
+            assert magic == b"\xcf\xfa\xed\xfe", magic
+        else:
+            assert magic == b"\x7fELF", magic
+        native = proc.run([executable], cwd=workspace, env=env, timeout=30, check=True)
+        disconnected(listener)
+        assert register.stderr == native.stderr == b"", (register.stderr, native.stderr)
+        assert register.stdout == native.stdout == b"0\n4\n8\n1\n", (register.stdout, native.stdout)
+
+
+if __name__ == "__main__":
+    main()
