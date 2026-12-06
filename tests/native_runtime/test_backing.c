@@ -1199,6 +1199,7 @@ static void map_retirement_and_lifetimes(void) {
 #include "backing_map_literal_cases.h"
 #include "backing_array_inline_cases.h"
 #include "backing_map_json_cases.h"
+#include "backing_map_record_cases.h"
 #include "backing_set_cases.h"
 static void string_map_lifetimes(void) {
     Fixture fixture;
@@ -1422,6 +1423,8 @@ static void string_map_callback_lifetimes(void) {
 }
 
 int main(void) {
+    record_map_order_and_replacement();
+    record_map_box_snapshots_before_allocator();
     json_map_literals_and_lifetimes();
     json_map_record_owners();
     json_array_string_inputs_stay_live();

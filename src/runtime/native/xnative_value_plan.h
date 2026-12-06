@@ -142,6 +142,8 @@ XR_FUNC bool xrt_value_plan_retain(XrtValuePlan *);
 XR_FUNC void xrt_value_plan_drop(XrtValuePlan *);
 /* All returned slices and dependency pointers borrow the retained plan. */
 XR_FUNC XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *, XrtValuePlanSpec *);
+/* Ordinary record plans with fixed ownership may back an immutable row box. */
+XR_FUNC bool xrt_value_plan_fixed_record(const XrtValuePlan *, XrtValuePlanSpec *);
 
 static inline bool xrt_value_path_segment_kinds(XrtValueKind first, XrtValueKind second) {
     return first == XRT_VALUE_I64 && second == XRT_VALUE_STRING;

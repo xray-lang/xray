@@ -658,6 +658,11 @@ XR_FUNCDEF XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *plan, XrtVal
     *view = plan->view;
     return XRT_MANAGED_OK;
 }
+XR_FUNCDEF bool xrt_value_plan_fixed_record(const XrtValuePlan *plan, XrtValuePlanSpec *view) {
+    return xrt_value_plan_view(plan, view) == XRT_MANAGED_OK && view->kind == XRT_VALUE_RECORD &&
+        !plan->class_payload_only && !view->dynamic_owners && view->alignment &&
+        sizeof(XrtManagedHeader) % view->alignment == 0 && view->size <= SIZE_MAX - sizeof(XrtManagedHeader);
+}
 static bool plan_lease_retain(void *plan) { return xrt_value_plan_retain(plan); }
 static void plan_lease_drop(void *plan) { xrt_value_plan_drop(plan); }
 XR_FUNCDEF XrtManagedLease xrt_value_plan_lease(XrtValuePlan *plan) {

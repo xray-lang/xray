@@ -90,6 +90,31 @@ XR_FUNC XrtManagedStatus xrt_map_string_from_arrays_held(XrtManagedFrame *, size
     const XrtManagedHeader *keys, const XrtManagedHeader *values);
 XR_FUNC XrtManagedStatus xrt_map_string_get(XrtManagedFrame *, size_t,
     const XrtMapBacking *, const XrtStringBacking *, bool *);
+/* A record Map and each immutable value box hold the same exact record plan.
+ * The first carrier admits records with fixed owner offsets. */
+XR_FUNC XrtManagedStatus xrt_map_record_value_ops(XrtBillingOwner *, const XrtValuePlan *, XrtManagedOps **);
+XR_FUNC const XrtValuePlan *xrt_map_record_ops_plan(const XrtManagedOps *);
+XR_FUNC const XrtValuePlan *xrt_map_record_value_plan(const XrtManagedHeader *);
+XR_FUNC XrtManagedStatus xrt_map_record_box_bind(XrtBillingOwner *, const XrtValuePlan *, XrtManagedOps **);
+/* Scratch is an independent, empty payload home for the same plan. It is
+ * emptied on return. Snapshot the row before the allocation can call out. */
+XR_FUNC XrtManagedStatus xrt_map_record_box_create(XrtManagedFrame *, size_t,
+    XrtManagedOps *, const void *row, void *scratch);
+typedef struct XrtMapRecordInput {
+    XrtStringBacking *key;
+    XrtManagedHeader *box;
+} XrtMapRecordInput;
+/* Entries are stable through the call. Their key and box owners are pinned
+ * before any allocation callback, including on partial construction. */
+XR_FUNC XrtManagedStatus xrt_map_record_create(XrtManagedFrame *, size_t, XrtManagedOps *,
+    const XrtMapRecordInput *, size_t);
+/* A miss preserves the empty output. On a hit the caller owns the copied row. */
+XR_FUNC XrtManagedStatus xrt_map_record_get(const XrtMapBacking *, const XrtValuePlan *,
+    const XrtStringBacking *, void *output, bool *);
+/* The caller supplies a writable binding, a distinct workspace, and the
+ * already bound descriptor for this record type. */
+XR_FUNC XrtManagedStatus xrt_map_record_set_place(XrtPlace, XrtManagedFrame *, size_t workspace,
+    XrtManagedOps *, const XrtMapRecordInput *);
 /* JSON scalar Map rows hold an immutable box bound to the same exact value
  * plan as the Map. Both descriptors own independent leases on that plan. */
 typedef struct XrtMapJsonLiteralInput {

@@ -70,7 +70,8 @@ XR_FUNCDEF XrtManagedStatus xrt_map_backing_snapshot_held(XrtManagedFrame *frame
     const XrtManagedHeader *owner = (const XrtManagedHeader *)map;
     if (!types || !types->arrays[kind] ||
         !(xrt_backing_collection_matches(owner, XRT_VALUE_MAP_STRING_I64) ||
-          (keys && (xrt_map_string_value_matches(owner) || xrt_map_json_value_plan(owner)))) ||
+          (keys && (xrt_map_string_value_matches(owner) || xrt_map_json_value_plan(owner) ||
+              xrt_map_record_value_plan(owner)))) ||
         !map_shape(map))
         return XRT_MANAGED_ARGUMENT;
     size_t stride = xrt_backing_array_stride(kind);
@@ -521,6 +522,7 @@ XR_FUNCDEF XrtManagedStatus xrt_map_string_get(XrtManagedFrame *frame, size_t sl
 }
 #include "xnative_map_json.inc.c"
 #include "xnative_map_literal.inc.c"
+#include "xnative_map_record.inc.c"
 XR_FUNCDEF XrtManagedStatus xrt_map_backing_get(const XrtMapBacking *map,
     const XrtStringBacking *key, int64_t *value, bool *found) {
     if (!map_scalar_shape(map) || !key || !value || !found) return XRT_MANAGED_ARGUMENT;

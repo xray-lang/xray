@@ -111,7 +111,7 @@ static bool map_json_plan_retain(void *plan) {
 }
 static void map_json_plan_drop(void *plan) { xrt_value_plan_drop(plan); }
 
-static bool map_json_tail(const XrtRuntimeTypeSpec *spec) {
+static bool map_owned_tail(const XrtRuntimeTypeSpec *spec) {
     return spec->fixed_size == sizeof(XrtMapBacking) && spec->stride == sizeof(XrtMapBackingRow) &&
         spec->capacity_offset == offsetof(XrtMapBacking, capacity) && spec->tail_child_count == 2;
 }
@@ -127,16 +127,43 @@ XR_FUNCDEF XrtManagedStatus xrt_map_json_value_ops(XrtBillingOwner *billing,
 XR_FUNCDEF const XrtValuePlan *xrt_map_json_ops_plan(const XrtManagedOps *ops) {
     const XrtRuntimeTypeSpec *spec = NULL;
     if (xrt_managed_ops_producer_borrow(ops, map_json_plan_retain, map_json_plan_drop, &spec) != XRT_MANAGED_OK ||
-        !map_json_tail(spec)) return NULL;
+        !map_owned_tail(spec)) return NULL;
     return spec->code.context;
 }
 XR_FUNCDEF const XrtValuePlan *xrt_map_json_value_plan(const XrtManagedHeader *owner) {
     const XrtRuntimeTypeSpec *spec = NULL;
     return xrt_managed_producer_borrow(owner,map_json_plan_retain,map_json_plan_drop,&spec) ==
-        XRT_MANAGED_OK && map_json_tail(spec) ? spec->code.context : NULL;
+        XRT_MANAGED_OK && map_owned_tail(spec) ? spec->code.context : NULL;
 }
 XR_FUNCDEF bool xrt_map_json_value_matches(const XrtManagedHeader *owner, const XrtValuePlan *value) {
     return value && xrt_map_json_value_plan(owner) == value;
+}
+
+static bool map_record_plan_retain(void *plan) {
+    XrtValuePlanSpec shape;
+    return xrt_value_plan_fixed_record(plan, &shape) && xrt_value_plan_retain(plan);
+}
+static void map_record_plan_drop(void *plan) { xrt_value_plan_drop(plan); }
+
+XR_FUNCDEF XrtManagedStatus xrt_map_record_value_ops(XrtBillingOwner *billing,
+    const XrtValuePlan *value, XrtManagedOps **output) {
+    XrtValuePlanSpec shape;
+    if (!xrt_value_plan_fixed_record(value, &shape)) return XRT_MANAGED_ARGUMENT;
+    if (!xrt_value_plan_retain((XrtValuePlan *)value)) return XRT_MANAGED_REFCOUNT;
+    XrtManagedLease identity = {(void *)value, map_record_plan_retain, map_record_plan_drop};
+    XrtManagedStatus status = map_owned_ops(billing, identity, output);
+    map_record_plan_drop((void *)value);
+    return status;
+}
+XR_FUNCDEF const XrtValuePlan *xrt_map_record_ops_plan(const XrtManagedOps *ops) {
+    const XrtRuntimeTypeSpec *spec = NULL;
+    return xrt_managed_ops_producer_borrow(ops, map_record_plan_retain, map_record_plan_drop, &spec) ==
+        XRT_MANAGED_OK && map_owned_tail(spec) ? spec->code.context : NULL;
+}
+XR_FUNCDEF const XrtValuePlan *xrt_map_record_value_plan(const XrtManagedHeader *owner) {
+    const XrtRuntimeTypeSpec *spec = NULL;
+    return xrt_managed_producer_borrow(owner, map_record_plan_retain, map_record_plan_drop, &spec) ==
+        XRT_MANAGED_OK && map_owned_tail(spec) ? spec->code.context : NULL;
 }
 
 XR_FUNCDEF void xrt_backing_types_drop(XrtBackingTypes *types) {
