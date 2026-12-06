@@ -15,6 +15,7 @@
 #include "base/xchecks.h"
 #include "os/os_random.h"
 #include "shared/xr_byte_compare_core.h"
+#include "shared/xr_byte_array_repeat_core.h"
 #include "shared/xr_float_to_decimal.h"
 #include <string.h>
 
@@ -42,6 +43,17 @@ static XrtManagedStatus array_update_check(const XrtArrayBacking *array,
     const XrtArrayUpdate *update, size_t *length) {
     if (!array || !update || !xrt_backing_array_matches(&array->managed, update->item.kind))
         return XRT_MANAGED_ARGUMENT;
+    if (update->operation == XRT_ARRAY_UPDATE_REPEAT_BYTES) {
+        if (update->item.kind != XRT_BACKING_ARRAY_U8 || array->length > array->capacity)
+            return XRT_MANAGED_ARGUMENT;
+        int64_t count = update->item.value.i64;
+        if (update->index <= 0 || (uint64_t)update->index > array->length || count < 0)
+            return XRT_MANAGED_BOUNDS;
+        if (count > INT32_MAX || array->length > (size_t)(INT32_MAX - count))
+            return XRT_MANAGED_OVERFLOW;
+        *length = array->length + (size_t)count;
+        return XRT_MANAGED_OK;
+    }
     if (update->operation == XRT_ARRAY_UPDATE_RANDOM_BYTES) {
         if (update->item.kind != XRT_BACKING_ARRAY_U8 || update->index != 0 ||
             array->length > array->capacity)
@@ -85,6 +97,12 @@ static void array_store_scalar(unsigned char *destination, const XrtArrayItem *i
     default: XR_CHECK(false, "only an admitted scalar item reaches scalar storage"); break;
     }
 }
+static void array_repeat_bytes(XrtArrayBacking *array, size_t prefix, const XrtArrayUpdate *update) {
+    XrByteArrayRepeatView view = {array->elements, (int64_t)prefix, (int64_t)array->capacity, XR_ELEM_U8, true};
+    XrByteArrayRepeatResult result = xr_byte_array_repeat_tail_core(&view,
+        update->index, update->item.value.i64, NULL, NULL);
+    XR_CHECK(result.status == XR_BYTE_ARRAY_REPEAT_OK, "checked repeat range fits the backing");
+}
 static XrtManagedStatus array_finish(XrtManagedFrame *frame, size_t slot, XrtManagedStatus status) {
     if (status == XRT_MANAGED_OK) status = xrt_managed_slot_commit(frame, slot);
     if (status != XRT_MANAGED_OK)
@@ -107,6 +125,18 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_try_update(XrtArrayBacking *array,
             *applied = true;
         } else if (xr_signed_rc_unique(&array->managed.references)) {
             xr_random_bytes(array->elements, length);
+            *applied = true;
+        }
+        return XRT_MANAGED_OK;
+    }
+    if (update->operation == XRT_ARRAY_UPDATE_REPEAT_BYTES) {
+        if (length == array->length) {
+            *applied = true;
+            return XRT_MANAGED_OK;
+        }
+        if (length <= array->capacity && xr_signed_rc_unique(&array->managed.references)) {
+            array_repeat_bytes(array, array->length, update);
+            array->length = length;
             *applied = true;
         }
         return XRT_MANAGED_OK;
@@ -161,7 +191,8 @@ static XrtManagedStatus array_update_create(XrtManagedFrame *frame, size_t slot,
         /* Both extents were bounded above. Only initialized scalar elements
          * cross to the still-private replacement. */
         memcpy(array->elements, source->elements, source->length * stride);
-        if (changed != SIZE_MAX) array_store_scalar(array->elements + changed * stride, &update->item);
+        if (update->operation == XRT_ARRAY_UPDATE_REPEAT_BYTES) array_repeat_bytes(array, source->length, update);
+        else if (changed != SIZE_MAX) array_store_scalar(array->elements + changed * stride, &update->item);
     }
     if (status == XRT_MANAGED_OK) array->length = length;
     if (!reservation) return array_finish(frame,slot,status);
@@ -174,6 +205,18 @@ static XrtManagedStatus array_update_create(XrtManagedFrame *frame, size_t slot,
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_update_create(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types, const XrtArrayBacking *source, const XrtArrayUpdate *update) {
     return array_update_create(frame,slot,types,source,update,NULL);
+}
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_repeat_bytes_create(XrtManagedFrame *frame, size_t slot,
+    const XrtBackingTypes *types, const XrtManagedHeader *source, int64_t distance, int64_t count) {
+    if (!types || !types->arrays[XRT_BACKING_ARRAY_U8] ||
+        !xrt_backing_array_matches(source, XRT_BACKING_ARRAY_U8)) return XRT_MANAGED_ARGUMENT;
+    const XrtArrayBacking *array = (const XrtArrayBacking *)source;
+    const XrtArrayUpdate update = {.operation=XRT_ARRAY_UPDATE_REPEAT_BYTES, .index=distance,
+        .item={.kind=XRT_BACKING_ARRAY_U8, .value.i64=count}};
+    if (count) return xrt_array_backing_update_create(frame, slot, types, array, &update);
+    size_t length = 0;
+    XrtManagedStatus status = array_update_check(array, &update, &length);
+    return status == XRT_MANAGED_OK ? xrt_backing_slot_copy(frame, slot, source) : status;
 }
 typedef struct ArrayBindingUpdate {
     const XrtArrayUpdate *update;

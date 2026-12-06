@@ -45,7 +45,10 @@ typedef enum XrtArrayUpdateKind {
     XRT_ARRAY_UPDATE_RANDOM_BYTES,
     /* Leave the binding's backing unshared with its elements unchanged. Use
      * index zero and the Array's item kind. The item value is unused. */
-    XRT_ARRAY_UPDATE_UNSHARE
+    XRT_ARRAY_UPDATE_UNSHARE,
+    /* Append count bytes from distance behind the tail, with overlap. Use
+     * index for distance, item.kind U8 and item.value.i64 for count. */
+    XRT_ARRAY_UPDATE_REPEAT_BYTES
 } XrtArrayUpdateKind;
 typedef struct XrtArrayUpdate {
     XrtArrayUpdateKind operation;

@@ -131,7 +131,9 @@ typedef enum XrRbcValueOperation {
      * borrows other's Iterator; MERGE borrows the receivers first/count. */
     XR_RBC_VALUE_CHANNEL_PRODUCE, XR_RBC_VALUE_CHANNEL_MERGE,
     XR_RBC_VALUE_STRING_RUNE,
-    XR_RBC_VALUE_INVOKE_INDIRECT
+    XR_RBC_VALUE_INVOKE_INDIRECT,
+    /* source is the Class, other the distance, and first/count names the count operand. */
+    XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

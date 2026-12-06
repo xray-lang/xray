@@ -311,3 +311,5 @@ XR_LIR_OP(STRING_RUNE, "string_rune", 1)
 /* Borrows the callable followed by its arguments. Only the selected
  * successor receives the exact signature result or Error. */
 XR_LIR_OP(INVOKE_INDIRECT, "invoke_indirect", -1)
+/* A single back-reference edit of a mutable Array<u8> Class field. */
+XR_LIR_OP(CLASS_ARRAY_REPEAT_BYTES, "class_array_repeat_bytes", 3)

@@ -60,6 +60,19 @@ XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push(const XrtClassFieldAccess
         kind, frame, workspace, types, &update);
 }
 
+XR_FUNCDEF XrtManagedStatus xrt_class_array_field_repeat_bytes(const XrtClassFieldAccess *access,
+    XrtManagedFrame *frame, size_t workspace, const XrtBackingTypes *types, int64_t distance, int64_t count) {
+    XrtExternalOwner field;
+    XrtBackingArrayKind kind;
+    XrtManagedStatus status = xrt_class_array_binding(access, &field, &kind);
+    if (status != XRT_MANAGED_OK) return status;
+    if (kind != XRT_BACKING_ARRAY_U8) return XRT_MANAGED_ARGUMENT;
+    const XrtArrayUpdate update = {.operation=XRT_ARRAY_UPDATE_REPEAT_BYTES, .index=distance,
+        .item={.kind=kind, .value.i64=count}};
+    return xrt_array_update_place((XrtPlace){.external=&field,.nulls=XRT_PLACE_NONNULL},
+        kind, frame, workspace, types, &update);
+}
+
 XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push_string(const XrtClassFieldAccess *access,
     XrtManagedFrame *frame, size_t workspace, const XrtBackingTypes *types, const XrtStringBacking *item) {
     XrtExternalOwner field;
