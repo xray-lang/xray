@@ -758,6 +758,7 @@ def run_cold_json_encoding(args, work):
         ("public_record_stringify", "public-json-record-encode-cold"),
         ("public_nullable_record_encode", "public-json-nullable-record-encode-cold"),
         ("public_typed_array_encode", "public-json-typed-array-encode-cold"),
+        ("public_typed_integer_map_encode", "public-json-typed-integer-map-encode-cold"),
         ("public_tuple_encode", "public-json-tuple-encode-cold"),
         ("public_rune_encode", "public-json-rune-encode-cold"),
         ("public_union_encode", "public-json-union-encode-cold"),
@@ -901,6 +902,7 @@ def run_json_warm_encode_controls(args, work):
     run_public_json_document(args, work / "public-json-nullable-record-encode", "public_nullable_record_encode")
     run_public_json_document(args, work / "public-json-nullable-parse-merge", "public_nullable_parse_merge")
     run_public_json_document(args, work / "public-json-typed-array-encode", "public_typed_array_encode")
+    run_public_json_document(args, work / "public-json-typed-integer-map-encode", "public_typed_integer_map_encode")
     run_public_json_document(args, work / "public-json-tuple-encode", "public_tuple_encode")
     run_public_json_document(args, work / "public-json-rune-encode", "public_rune_encode")
     run_public_json_document(args, work / "public-json-union-encode", "public_union_encode")
