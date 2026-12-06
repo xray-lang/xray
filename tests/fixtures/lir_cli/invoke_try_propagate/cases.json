@@ -70,6 +70,11 @@
     "stdout": "request\ndefault\n\ud83d\ude42\nexplicit\n\udbff\udfff\nrequest\ndefault\n\ud83d\ude42\ncaught\n",
     "stderr": ""
   },
+  "csv_state_identity": {
+    "exit": 0,
+    "stdout": "1\n0\nhead\n1\n9\nnext\n0\n",
+    "stderr": ""
+  },
   "rune_throwing_result": {
     "exit": 0,
     "stdout": "\ud83d\ude42\nfieldless\n\udbff\udfff\nreported\nname\n\udbff\udfff\n",

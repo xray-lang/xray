@@ -1,0 +1,47 @@
+import { CsvError } from csv
+
+class ParserState {
+    row: Array<string>
+    column: i64
+    fieldBytes: i64
+
+    init() {
+        this.row = []
+        this.column = 0
+        this.fieldBytes = 4
+    }
+}
+
+fn finish(state: ParserState, value: string, limit: i64) throws(CsvError) {
+    if (limit > 0 && state.column + 1 > limit) {
+        throw CsvError.ColumnLimitExceeded { limit: limit }
+    }
+    state.row.push(value)
+    state.column = state.column + 1
+    state.fieldBytes = 0
+}
+
+fn exercise() {
+    const state = ParserState()
+    const alias = state
+    const before = alias.row
+    try! finish(state, "head", 1)
+    state.fieldBytes = 9
+    try {
+        finish(alias, "discarded", 1)
+    } catch (error: CsvError) {
+        print(match (error) {
+            CsvError.ColumnLimitExceeded { limit } => limit,
+            _ => -1
+        })
+    }
+    print(len(before))
+    print(alias.row[0])
+    print(state.column)
+    print(alias.fieldBytes)
+    try! finish(alias, "next", 2)
+    print(state.row[1])
+    print(alias.fieldBytes)
+}
+
+exercise()
