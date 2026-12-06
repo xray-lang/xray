@@ -498,13 +498,25 @@ static inline bool xr_lir_invoke_collection_union(const XrLirModule *m, XrLirTyp
         xr_lir_json_scalar_type(m, element);
 }
 
+/* The String arm and an inline nominal record carry independently exact
+ * owner layouts. The checked call borrows the tagged value as a whole. */
+static inline bool xr_lir_invoke_record_union(const XrLirModule *m, XrLirType type) {
+    const XrLirRecordField *fields = NULL;
+    if (xr_lir_invoke_union_fields(m, type, &fields) != 2 || fields[0].type != XR_LIR_STRING ||
+        fields[0].array_element || fields[1].array_element) return false;
+    XrLirRecordIdentity identity;
+    return xr_lir_inline_aggregate_type(m, fields[1].type) &&
+        xr_lir_record_identity(m, fields[1].type, &identity) == XR_LIR_OK && identity.name_length;
+}
+
 static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType type) {
     XrLirTypeView shape = {0};
     if (type == XR_LIR_STRING || type == XR_LIR_ARRAY ||
         xr_lir_json_scalar_type(m, type) || xr_lir_map_value_type(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)) ||
         (xr_lir_boxed_type(m, type) &&
-            (xr_lir_invoke_scalar_union(m, type) || xr_lir_invoke_collection_union(m, type)))) return true;
+            (xr_lir_invoke_scalar_union(m, type) || xr_lir_invoke_collection_union(m, type) ||
+                xr_lir_invoke_record_union(m, type)))) return true;
     if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(m, type, &shape) != XR_LIR_OK ||
         !xr_lir_inline_aggregate_type(m, type)) return false;
     if (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_TUPLE) return true;

@@ -157,6 +157,26 @@ static inline bool xrt_value_image_collection_union(const XrtValueImage *image, 
         xrt_value_image_json_scalar_shape(image, collection->element - 1);
 }
 
+/* Reidentify the two active projection lanes in an admitted image. The
+ * record keeps its own inline plan and can have several independent owners. */
+static inline bool xrt_value_image_record_union(const XrtValueImage *image, uint32_t index) {
+    if (!image || !image->types || index >= image->type_count) return false;
+    const XrtValueImageType *row = &image->types[index];
+    if (row->kind != XRT_VALUE_SUM || row->flags || row->field_count != 2 ||
+        row->variant_count != 2 || row->sum_tag || row->sum_tag_size != 1 ||
+        !image->slots || !image->variants || row->first_field > image->slot_count ||
+        2 > image->slot_count - row->first_field || row->first_variant > image->variant_count ||
+        2 > image->variant_count - row->first_variant) return false;
+    for (uint32_t arm = 0; arm < 2; ++arm) {
+        const XrtValueImageSlot *field = &image->slots[row->first_field + arm];
+        const XrtValueImageVariant *variant = &image->variants[row->first_variant + arm];
+        if (variant->first_field != arm || variant->field_count != 1 || field->offset != row->sum_payload ||
+            !field->type || field->type > index || field->name_offset || field->name_length || field->flags ||
+            image->types[field->type - 1].kind != (arm ? XRT_VALUE_RECORD : XRT_VALUE_STRING)) return false;
+    }
+    return true;
+}
+
 static inline bool xrt_value_image_path_segment(const XrtValueImage *image, uint32_t index) {
     const XrtValueImageType *row = &image->types[index];
     const size_t alignment = _Alignof(int64_t) > _Alignof(XrtManagedHeader *) ?

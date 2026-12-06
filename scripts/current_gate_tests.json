@@ -67,6 +67,7 @@
     "test_lir_catalog_json_generic_float_map_union_encode",
     "test_lir_catalog_json_generic_text_integer_map_union_encode",
     "test_lir_catalog_json_generic_named_record_map_union_encode",
+    "test_lir_catalog_json_generic_named_record_union_encode",
     "test_lir_catalog_json_generic_object_union_encode",
     "test_lir_catalog_json_generic_numeric_array_union_encode",
     "test_lir_catalog_json_generic_nested_float_array_encode",
