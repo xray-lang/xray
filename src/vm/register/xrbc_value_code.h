@@ -135,7 +135,9 @@ typedef enum XrRbcValueOperation {
     /* NTH reads other's signed remaining skip count. */
     XR_RBC_VALUE_ITERATOR_NTH, XR_RBC_VALUE_RUNE_CHECK, XR_RBC_VALUE_RUNE_WHITESPACE,
     /* first/count carries start, count, requested workers and a NoSuspend Fn. */
-    XR_RBC_VALUE_PARALLEL_RANGE, XR_RBC_VALUE_PARALLEL_MAP
+    XR_RBC_VALUE_PARALLEL_RANGE, XR_RBC_VALUE_PARALLEL_MAP,
+    /* Reduce adds its initial i64 before the body and binary merge callable. */
+    XR_RBC_VALUE_PARALLEL_REDUCE
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

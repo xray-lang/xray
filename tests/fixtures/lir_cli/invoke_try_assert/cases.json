@@ -67,6 +67,24 @@
     "stderr": "",
     "set_env": {"XRAY_WORKERS": "2"}
   },
+  "parallel_reduce_sum": {
+    "exit": 0,
+    "stdout": "2\n530961\n17\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_reduce_body_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_reduce_combine_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
   "parallel_map_order": {
     "exit": 0,
     "stdout": "2\n1024\n0\n261121\n262144\n1046529\n",
