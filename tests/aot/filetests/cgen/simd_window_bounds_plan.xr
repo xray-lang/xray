@@ -1,12 +1,13 @@
 import { U64x2 } from simd
 
-fn mutateWindow(values: Slice<u64>, start: i64) -> u64 {
-    var window = values.window(start, 2)
+fn mutateWindow(values: MutSlice<u64>, start: i64) -> u64 {
+    var window: MutSlice<u64> = values[start:start + 2]
     var loaded = U64x2.load(window, 0)
     var next = loaded.add(U64x2.splat(7))
-    next.store(ref window, 0)
+    next.store(window, 0)
     return next.reduceAdd()
 }
 
 var values: [u64; 4] = [11, 13, 17, 19]
-print(mutateWindow(values[:], 1))
+var valuesView: MutSlice<u64> = values[:]
+print(mutateWindow(valuesView, 1))

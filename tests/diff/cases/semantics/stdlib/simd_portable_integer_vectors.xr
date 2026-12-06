@@ -56,8 +56,10 @@ fn run() {
         assertEqual(roundTrip64.extract(i), b.extract(i))
     }
     var out = Array<u64>(4)
-    var outView: Slice<u64> = out[:]
-    a64.store(ref outView, 1)
+    {
+        var writable: MutSlice<u64> = out[:]
+        a64.store(writable, 1)
+    }
     assertEqual(out[1], lanes64[0])
     assertEqual(out[2], lanes64[1])
     var wideWords: [u32; 8] = [1, 2, 3, 4, 5, 6, 7, 8]
@@ -75,14 +77,19 @@ fn run() {
     combined = combined.add(products)
     assertEqual(combined.reduceAdd(), 300)
     var wideOut = Array<u64>(4)
-    var wideOutView: Slice<u64> = wideOut[:]
-    combined.store(ref wideOutView)
+    {
+        var writable: MutSlice<u64> = wideOut[:]
+        combined.store(writable)
+    }
     assertEqual(wideOut[0], 32)
     assertEqual(wideOut[1], 42)
     assertEqual(wideOut[2], 100)
     assertEqual(wideOut[3], 126)
     var xbytes = U8x32.load(byteView).bitXor(U8x32.load(byteView))
-    xbytes.reinterpretU64().store(ref wideOutView)
+    {
+        var writable: MutSlice<u64> = wideOut[:]
+        xbytes.reinterpretU64().store(writable)
+    }
     assertEqual(wideOut[0], 0)
     var bytes512 = Array<u8>(64)
     for (i in 0..64) {
@@ -90,7 +97,10 @@ fn run() {
     }
     var bytes512View: Slice<u8> = bytes512[:]
     var zero512 = U8x64.load(bytes512View).bitXor(U8x64.load(bytes512View))
-    zero512.store(ref bytes512View)
+    {
+        var writable: MutSlice<u8> = bytes512[:]
+        zero512.store(writable)
+    }
     assertEqual(bytes512[0], 0)
     assertEqual(bytes512[63], 0)
     var words512: [u32; 16] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
@@ -99,12 +109,17 @@ fn run() {
     var combined512 = U64x8.fromLanes(lanes512).swapAdjacent().add(products512)
     combined512 = combined512.bitXor(combined512.shiftRight(47)).add(U32x16.splat(3).widenMulOdd(U32x16.fromLanes(words512)).shiftLeft(32))
     var out512 = Array<u64>(8)
-    var out512View: Slice<u64> = out512[:]
-    combined512.store(ref out512View)
+    {
+        var writable: MutSlice<u64> = out512[:]
+        combined512.store(writable)
+    }
     assertEqual(out512[0], (22 + (6 << 32)) as u64)
     assertEqual(out512[7], (310 + (48 << 32)) as u64)
     var roundTrip512 = U64x8.fromLanes(lanes512).reinterpretU32().widenMulEven(U32x16.splat(1))
-    roundTrip512.store(ref out512View)
+    {
+        var writable: MutSlice<u64> = out512[:]
+        roundTrip512.store(writable)
+    }
     assertEqual(out512[0], 10)
     assertEqual(out512[7], 80)
     var nativeBytes = Array<u8>(64)
@@ -118,8 +133,10 @@ fn run() {
     var nativeResult = nativeProducts.bitXor(nativeProducts).add(U64xNative.splat(5)).mul(U64xNative.splat(3)).shiftRight(1).swapAdjacent()
     nativeResult = nativeResult.add(nativeData.bitXor(nativeData).reinterpretU64())
     var nativeOut = Array<u64>(8, 99)
-    var nativeOutView: Slice<u64> = nativeOut[:]
-    nativeResult.store(ref nativeOutView)
+    {
+        var writable: MutSlice<u64> = nativeOut[:]
+        nativeResult.store(writable)
+    }
     for (i in 0..(Capabilities.nativeBytes() / 8)) {
         assertEqual(nativeOut[i], 7)
     }

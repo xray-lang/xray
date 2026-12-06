@@ -4,5 +4,6 @@ print(runPolicy(8))
 var acc: [u64; 8] = [0; 8]
 var input: [u8; 64] = [0; 64]
 var secret: [u8; 64] = [0; 64]
-runVectorPolicy(acc[:], input[:], secret[:])
+var accView: MutSlice<u64> = acc[:]
+runVectorPolicy(accView, input[:], secret[:])
 print(runSmallStackPolicy(3))
