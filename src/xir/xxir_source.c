@@ -1323,7 +1323,7 @@ static bool source_reference_effects(SourceContext *ctx, AstNode *node, SourceRe
 static bool source_reference_disjoint(SourceContext *ctx, AstNode *earlier, AstNode *later);
 #include "xxir_source_flow.inc.c"
 static XrXirStatus source_json_class_argument(SourceContext *, AstNode *, const XrXirProofContext *,
-    uint32_t forwarder, XrXirType);
+    uint32_t forwarder, uint32_t parameter, XrXirType);
 static bool source_instantiation_prove(SourceContext *ctx, AstNode *node,
     XrXirDeclarationContext callee, SourceSubstitution substitution) {
     XrXirDeclarations declarations;
@@ -1336,9 +1336,9 @@ static bool source_instantiation_prove(SourceContext *ctx, AstNode *node,
             xr_xir_binder_kind(&ctx->generics[callee.declaration],i) == XR_XIR_BINDER_RESULT_VARIABLE;
         XrXirStatus status = result ? xr_xir_compile_result_argument(&ctx->compile, &view, ctx->function, substitution.types[i]) : XR_XIR_OK;
         if (status == XR_XIR_OK) status = xir_compile_constraints_prove_controlled(&ctx->compile, &context, &use,ctx->request);
-        if (status == XR_XIR_UNSUPPORTED && substitution.count == 1 &&
+        if (status == XR_XIR_UNSUPPORTED &&
             callee.kind == XR_XIR_CONTEXT_FUNCTION && xr_xir_type_is_class(&ctx->types, substitution.types[i]))
-            status = source_json_class_argument(ctx, node, &context, callee.declaration, substitution.types[i]);
+            status = source_json_class_argument(ctx, node, &context, callee.declaration, i, substitution.types[i]);
         if (status == XR_XIR_OK)
             status = xr_xir_compile_type_access(&ctx->compile, &view, ctx->function, substitution.types[i]);
         if (status != XR_XIR_OK)

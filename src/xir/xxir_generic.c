@@ -188,6 +188,8 @@ XR_FUNC XrXirStatus xir_compile_generic_call_with_reader(const XrXirCompileConte
     uint32_t first = call->type_arguments[0], count = call->type_arguments[1];
     if (count != to->parameter_count || first > from->argument_count ||
         count > from->argument_count - first || (!count && first)) return XR_XIR_BAD_STRUCTURE;
+    const bool default_site = call->op == XR_XIR_CALL_DEFAULT || call->op == XR_XIR_INVOKE_DEFAULT;
+    uint32_t target = (uint32_t)call->immediate;
     for (uint32_t a = 0; a < count; ++a) {
         XrXirType argument = from->arguments[first+a];
         XrXirStatus status = xr_xir_binder_kind(to,a) == XR_XIR_BINDER_RESULT_VARIABLE ?
@@ -200,11 +202,12 @@ XR_FUNC XrXirStatus xir_compile_generic_call_with_reader(const XrXirCompileConte
         XrXirConstraintUse use = {module,{XR_XIR_CONTEXT_FUNCTION,(uint32_t)call->immediate,0}, a,
             from->arguments + first, count};
         status = xr_xir_compile_constraints_prove(remaining, &context, &use);
-        if (status == XR_XIR_UNSUPPORTED && construction && count == 1 && call->op == XR_XIR_INVOKE &&
-            call->type == argument &&
-            xir_json_class_forwarder_access(module, caller, (uint32_t)call->immediate)) {
+        if (status == XR_XIR_UNSUPPORTED && construction &&
+            (default_site || (call->op == XR_XIR_INVOKE && call->type == argument)) &&
+            xir_json_class_forwarder_result_parameter(module, target) == a &&
+            xir_json_class_forwarder_access(module, caller, target)) {
             status = xir_json_class_reader_prove(remaining, module, construction, argument,
-                (uint32_t)call->immediate, control);
+                target, control);
             if (status == XR_XIR_OK) status = xr_xir_compile_type_access(remaining, module, caller, argument);
         }
         if (status != XR_XIR_OK) return status;

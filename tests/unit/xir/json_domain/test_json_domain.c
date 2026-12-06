@@ -2,6 +2,7 @@
 #include "xir/xxir_json_value.h"
 #include "xir/xxir_json_codec_selection.h"
 #include "xir/xxir_generic.h"
+#include "xir/xxir_defaults_internal.h"
 #include "xir/xxir_array.h"
 #include "xir/xxir_map.h"
 #include "xir/xxir_compile_domain.h"
@@ -757,6 +758,84 @@ static void checked_composed_constructor(void) {
     checked_constructor_roundtrip(text, sizeof(text) - 1, composed_constructor_lift);
 }
 
+static void forwarded_result_binding_facts(const XrXirArtifact *artifact) {
+    const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
+    const XrXirCompileContext *context = xr_xir_compile_artifact_context(artifact);
+    const XrXirConstruction *construction = xr_xir_compile_artifact_construction(artifact);
+    uint32_t count;
+    const XrXirJsonRecordReader *rows = xir_json_record_readers(construction, &count);
+    const XrXirJsonCodecSite *codec = xir_json_codec_site(construction);
+    CHECK(count == 1 && codec && rows[0].result == module->functions[constructor_for(module, "Parcel")].result);
+    uint32_t via = UINT32_MAX, caller = UINT32_MAX;
+    const XrXirInstruction *invoke = NULL, *policy = NULL, *lexical = NULL;
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        const XrXirFunction *function = &module->functions[f];
+        if (function->name_length == 3 && !memcmp(function->name, "via", 3)) via = f;
+    }
+    CHECK(via != UINT32_MAX && xir_json_class_forwarder_result_parameter(module, via) == 1);
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        const XrXirFunction *function = &module->functions[f];
+        for (uint32_t i = 0; i < function->instruction_count; ++i) {
+            const XrXirInstruction *op = &function->instructions[i];
+            if (f == via && op->op == XR_XIR_INVOKE && op->immediate == codec->caller) lexical = op;
+            if (op->op == XR_XIR_INVOKE && op->immediate == via) { invoke = op; caller = f; }
+            if ((op->op == XR_XIR_CALL_DEFAULT || op->op == XR_XIR_INVOKE_DEFAULT) &&
+                xr_xir_default_identity(op)[0] == via) policy = op;
+        }
+    }
+    CHECK(invoke && caller < module->function_count);
+    CHECK(policy);
+    CHECK(lexical);
+    XrXirType result;
+    CHECK(xir_json_forwarder_argument(module, caller, invoke, 1, &result) && result == rows[0].result);
+    CHECK(xir_compile_generic_call_with_reader(context, module, construction, caller, invoke, NULL) == XR_XIR_OK);
+    CHECK(xir_compile_default_call_verify(context, module, construction, caller, policy, NULL) == XR_XIR_OK);
+
+    XrXirStatus status = XR_XIR_OK;
+    XrXirGeneric *generics = xir_compile_copy(context, module->generics,
+        module->function_count * sizeof(*generics), &status);
+    XrXirType *arguments = xir_compile_copy(context, module->generics[caller].arguments,
+        module->generics[caller].argument_count * sizeof(*arguments), &status);
+    XrXirType *forwarded = xir_compile_copy(context, module->generics[via].arguments,
+        module->generics[via].argument_count * sizeof(*forwarded), &status);
+    CHECK(status == XR_XIR_OK && generics && arguments && forwarded);
+    XrXirModule copied = *module;
+    copied.generics = generics;
+    generics[caller].arguments = arguments;
+    generics[via].arguments = forwarded;
+    CHECK(invoke->type_arguments[0] < generics[caller].argument_count &&
+        policy->type_arguments[0] < generics[caller].argument_count &&
+        lexical->type_arguments[0] < generics[via].argument_count);
+    CHECK(arguments[invoke->type_arguments[0]] == XR_XIR_I64 && arguments[policy->type_arguments[0]] == XR_XIR_I64);
+    arguments[invoke->type_arguments[0]] = result;
+    CHECK(xir_compile_generic_call_with_reader(context, &copied, construction, caller, invoke, NULL) == XR_XIR_UNSUPPORTED);
+    arguments[invoke->type_arguments[0]] = XR_XIR_I64;
+    arguments[policy->type_arguments[0]] = result;
+    CHECK(xir_compile_default_call_verify(context, &copied, construction, caller, policy, NULL) == XR_XIR_UNSUPPORTED);
+    arguments[policy->type_arguments[0]] = XR_XIR_I64;
+
+    CHECK(forwarded[lexical->type_arguments[0]] == XR_XIR_TYPE_PARAMETER_BASE + 1);
+    forwarded[lexical->type_arguments[0]] = XR_XIR_TYPE_PARAMETER_BASE;
+    CHECK(xir_json_class_forwarder_prove(context, &copied, codec, via, NULL) == XR_XIR_UNSUPPORTED);
+    xr_compile_resources_free(forwarded);
+    xr_compile_resources_free(arguments);
+    xr_compile_resources_free(generics);
+    XrXirArtifact *instance = NULL;
+    CHECK(xr_xir_compile_specialize(artifact, &instance, NULL, NULL) == XR_XIR_OK);
+    xr_xir_compile_artifact_free(instance);
+}
+
+static void checked_forwarded_result_binding(void) {
+    const char text[] =
+        "@derive(JSON) class Parcel { id:i64; init(id:i64) {this.id=id} }\n"
+        "fn policy() -> JSON.UnknownFields { print(\"default\"); return JSON.UnknownFields.Reject }\n"
+        "fn via<W:JSON.Decodable,T:JSON.Decodable>(text:string,unknown:JSON.UnknownFields=policy())"
+        " throws(JSON.ParseError)->T{ return try JSON.parse<T>(text,unknown) }\n"
+        "fn run() { const value=try! via<i64,Parcel>(\"{\\\"id\\\":1}\"); print(value.id) }\n"
+        "run()\n";
+    checked_constructor_roundtrip(text, sizeof(text) - 1, forwarded_result_binding_facts);
+}
+
 static void nongoverned_class_forwarder(void) {
     const char text[] =
         "@derive(JSON) class Report {code:i64; init(code:i64) {this.code=code} }\n"
@@ -794,6 +873,7 @@ int main(void) {
     checked_nested_constructor();
     checked_nullable_constructor();
     checked_composed_constructor();
+    checked_forwarded_result_binding();
     nongoverned_class_forwarder();
     nongoverned_record_selector();
     puts("JSON owner phase: active value tags and retirement");fflush(stdout);owned_tags();

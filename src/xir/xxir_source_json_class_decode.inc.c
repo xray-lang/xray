@@ -144,10 +144,10 @@ static bool source_json_concrete_schema(SourceContext *ctx, AstNode *node, XrXir
 }
 
 static XrXirStatus source_json_class_argument(SourceContext *ctx, AstNode *node,
-    const XrXirProofContext *proof, uint32_t forwarder, XrXirType type) {
+    const XrXirProofContext *proof, uint32_t forwarder, uint32_t parameter, XrXirType type) {
     if (!ctx->json_parse_module || forwarder == ctx->json_parse.caller ||
         !xr_xir_type_is_class(&ctx->types, type) || ctx->identities[ctx->function].nominal_owner ||
-        !xir_json_class_forwarder_signature(proof->module, forwarder) ||
+        xir_json_class_forwarder_result_parameter(proof->module, forwarder) != parameter ||
         ctx->functions[forwarder].error_type != ctx->functions[ctx->json_parse.caller].error_type ||
         !xir_json_class_forwarder_access(proof->module, ctx->function, forwarder))
         return XR_XIR_UNSUPPORTED;

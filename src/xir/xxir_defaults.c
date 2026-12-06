@@ -10,7 +10,6 @@
  *   Only an authenticated owner and ordinal authorize a private default helper.
  */
 #include "xxir_defaults_internal.h"
-#include "xxir_json_codec_selection.h"
 #include "xxir_metadata_domain_internal.h"
 #include "xxir_compile_memory.h"
 #include "xxir_declarations.h"
@@ -174,15 +173,7 @@ XR_FUNC XrXirStatus xir_compile_default_call_verify(const XrXirCompileContext *c
         !xr_xir_module_imports(d,c->module,f->module) || (!xr_xir_module_same_scope(d,c->module,f->module) && !f->exported))
         return XR_XIR_BAD_STRUCTURE;
     XrXirInstruction call=*op; call.immediate=a->owner;
-    s=xr_xir_compile_generic_call(b, m, caller, &call);
-    if (s == XR_XIR_UNSUPPORTED && construction && call.type_arguments[1] == 1 &&
-        xir_json_class_forwarder_access(m, caller, a->owner)) {
-        /* Generic call verification has already checked the type argument
-         * coordinates. The declaration owns both the helper and the reader. */
-        XrXirType argument = m->generics[caller].arguments[call.type_arguments[0]];
-        s = xir_json_class_reader_prove(b, m, construction, argument, a->owner, control);
-        if (s == XR_XIR_OK) s = xr_xir_compile_type_access(b, m, caller, argument);
-    }
+    s=xir_compile_generic_call_with_reader(b, m, construction, caller, &call, control);
     if (s==XR_XIR_OK) s=xr_xir_compile_call_type_matches(b, m, caller, &call, m->functions[a->owner].parameters[a->ordinal], op->type);
     return s;
 }

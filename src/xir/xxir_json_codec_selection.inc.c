@@ -290,18 +290,41 @@ XR_FUNC XrXirStatus xir_json_class_constructor_prove(const XrXirCompileContext *
     return json_class_constructor_prove(context, proof, construction, type, constructor, NULL, control);
 }
 
-XR_FUNC bool xir_json_class_forwarder_signature(const XrXirModule *module, uint32_t forwarder) {
-    if (!module || !module->functions || !module->generics || forwarder >= module->function_count || !module->declarations ||
-        !module->declarations->functions) return false;
-    const XrXirFunction *function = &module->functions[forwarder];
+XR_FUNC uint32_t xir_json_forwarder_result_parameter(const XrXirModule *module, uint32_t forwarder) {
+    if (!module || !module->functions || !module->generics || forwarder >= module->function_count)
+        return UINT32_MAX;
     const XrXirGeneric *generic = &module->generics[forwarder];
+    uint32_t result = (uint32_t)module->functions[forwarder].result;
+    if (result < XR_XIR_TYPE_PARAMETER_BASE || result >= XR_XIR_TYPE_PARAMETER_LIMIT) return UINT32_MAX;
+    uint32_t slot = result - XR_XIR_TYPE_PARAMETER_BASE;
+    if (slot >= generic->parameter_count || xr_xir_binder_kind(generic, slot) != XR_XIR_BINDER_TYPE ||
+        !generic->constraints || !(generic->constraints[slot].markers & XR_XIR_CONSTRAINT_JSON_DECODABLE))
+        return UINT32_MAX;
+    return slot;
+}
+
+XR_FUNC uint32_t xir_json_class_forwarder_result_parameter(const XrXirModule *module, uint32_t forwarder) {
+    uint32_t slot = xir_json_forwarder_result_parameter(module, forwarder);
+    if (slot == UINT32_MAX || !module->declarations || !module->declarations->functions) return UINT32_MAX;
+    const XrXirConstraint *constraint = &module->generics[forwarder].constraints[slot];
     const XrXirFunctionIdentity *identity = &module->declarations->functions[forwarder];
-    return function->result == XR_XIR_TYPE_PARAMETER_BASE && generic->parameter_count == 1 &&
-        xr_xir_binder_kind(generic, 0) == XR_XIR_BINDER_TYPE && generic->constraints &&
-        generic->constraints[0].markers == XR_XIR_CONSTRAINT_JSON_DECODABLE &&
-        !generic->constraints[0].interface_count && !identity->nominal_owner &&
-        !identity->capture_owner && !identity->cleanup_owner && !identity->native_callable &&
-        !(identity->promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST));
+    if (constraint->markers != XR_XIR_CONSTRAINT_JSON_DECODABLE || constraint->interface_count ||
+        identity->nominal_owner || identity->capture_owner || identity->cleanup_owner || identity->native_callable ||
+        (identity->promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST))) return UINT32_MAX;
+    return slot;
+}
+
+XR_FUNC bool xir_json_forwarder_argument(const XrXirModule *module, uint32_t caller,
+    const XrXirInstruction *call, uint32_t parameter, XrXirType *argument) {
+    if (!module || !module->generics || caller >= module->function_count || !call || !argument ||
+        call->immediate < 0 || (uint64_t)call->immediate >= module->function_count) return false;
+    const XrXirGeneric *generic = &module->generics[caller];
+    uint32_t first = call->type_arguments[0], count = call->type_arguments[1];
+    if (parameter >= count || count != module->generics[call->immediate].parameter_count ||
+        first > generic->argument_count || count > generic->argument_count - first || !generic->arguments)
+        return false;
+    *argument = generic->arguments[first + parameter];
+    return true;
 }
 
 XR_FUNC bool xir_json_class_forwarder_access(const XrXirModule *module, uint32_t caller,
@@ -318,8 +341,8 @@ XR_FUNC bool xir_json_class_forwarder_access(const XrXirModule *module, uint32_t
         xr_xir_module_imports(declarations, requester, target->module));
 }
 
-/* Every queued function carries the same open type binder, error type and
- * declaration module. Visit cycles once and consume the normal compile budget. */
+/* Follow the callee's result parameter through the actual argument vector.
+ * Each function keeps its own ordinal and the owner's ParseError contract. */
 XR_FUNC XrXirStatus xir_json_class_forwarder_prove(const XrXirCompileContext *context,
     const XrXirModule *module, const XrXirJsonCodecSite *site, uint32_t forwarder,
     XrCompileRequestControl *control) {
@@ -327,7 +350,7 @@ XR_FUNC XrXirStatus xir_json_class_forwarder_prove(const XrXirCompileContext *co
     XrXirStatus status = xir_receive_poll(control);
     if (status != XR_XIR_OK) return status;
     if (!module || !site || site->caller >= module->function_count || forwarder == site->caller ||
-        !xir_json_class_forwarder_signature(module, forwarder)) return XR_XIR_UNSUPPORTED;
+        xir_json_class_forwarder_result_parameter(module, forwarder) == UINT32_MAX) return XR_XIR_UNSUPPORTED;
     if (module->function_count > context->limits.functions) return XR_XIR_BUDGET;
     const XrXirDeclarations *declarations = module->declarations;
     uint32_t owner = declarations->functions[forwarder].module;
@@ -352,23 +375,23 @@ XR_FUNC XrXirStatus xir_json_class_forwarder_prove(const XrXirCompileContext *co
     for (uint32_t f = 0; status == XR_XIR_OK && !found && f < count; ++f) {
         uint32_t current = queue[f];
         const XrXirFunction *function = &module->functions[current];
-        const XrXirGeneric *generic = &module->generics[current];
-        if (!function->instructions || !generic->arguments) continue;
+        if (!function->instructions) continue;
         for (uint32_t i = 0; i < function->instruction_count; ++i) {
             status = xir_receive_step(control, &progress);
             if (status != XR_XIR_OK) break;
             if (!work) { status = XR_XIR_BUDGET; break; }
             --work;
             const XrXirInstruction *op = &function->instructions[i];
-            if (op->op != XR_XIR_INVOKE || op->type != XR_XIR_TYPE_PARAMETER_BASE ||
-                op->immediate < 0 || (uint64_t)op->immediate >= module->function_count ||
-                op->type_arguments[1] != 1 || op->type_arguments[0] >= generic->argument_count ||
-                generic->arguments[op->type_arguments[0]] != XR_XIR_TYPE_PARAMETER_BASE) continue;
+            if (op->op != XR_XIR_INVOKE || op->type != function->result ||
+                op->immediate < 0 || (uint64_t)op->immediate >= module->function_count) continue;
             uint32_t target = (uint32_t)op->immediate;
+            uint32_t slot = xir_json_class_forwarder_result_parameter(module, target);
+            XrXirType argument;
+            if (!xir_json_forwarder_argument(module, current, op, slot, &argument) ||
+                argument != function->result) continue;
             if (target == site->caller) { found = true; break; }
             if (seen[target] || declarations->functions[target].module != owner ||
-                module->functions[target].error_type != error_type ||
-                !xir_json_class_forwarder_signature(module, target)) continue;
+                module->functions[target].error_type != error_type) continue;
             seen[target] = 1;
             queue[count++] = target;
         }

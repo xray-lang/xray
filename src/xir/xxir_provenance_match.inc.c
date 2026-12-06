@@ -208,14 +208,17 @@ static XrXirOp provenance_lowered_op(const XrXirTypes *types, const XrXirFunctio
     return source;
 }
 
-static XrXirStatus provenance_json_class_reader(ProvenanceMatch *c, const XrXirOrigin *origin) {
-    if (origin->argument_count != 1 || !c->instance->source ||
-        !xr_xir_type_is_class(c->source->types, origin->arguments[0])) return XR_XIR_UNSUPPORTED;
+static XrXirStatus provenance_json_class_reader(ProvenanceMatch *c, const XrXirOrigin *origin, uint32_t parameter) {
+    if (!c->instance->source || parameter >= origin->argument_count || !origin->arguments ||
+        !xr_xir_type_is_class(c->source->types, origin->arguments[parameter])) return XR_XIR_UNSUPPORTED;
     const XrXirConstruction *construction = c->instance->source->construction;
-    XrXirType type = origin->arguments[0];
-    XrXirStatus status = xir_json_class_reader_prove(c->remaining, c->source, construction,
-        type, origin->function, c->control);
-    if (status != XR_XIR_UNSUPPORTED) return status;
+    XrXirType type = origin->arguments[parameter];
+    XrXirStatus status = XR_XIR_UNSUPPORTED;
+    if (xir_json_class_forwarder_result_parameter(c->source, origin->function) == parameter) {
+        status = xir_json_class_reader_prove(c->remaining, c->source, construction,
+            type, origin->function, c->control);
+        if (status != XR_XIR_UNSUPPORTED) return status;
+    }
 
     const XrXirJsonCodecSite *site = xir_json_codec_site(construction);
     const XrXirDefaultTable *defaults = c->source->defaults;
@@ -223,7 +226,9 @@ static XrXirStatus provenance_json_class_reader(ProvenanceMatch *c, const XrXirO
         XrXirStatus poll = xir_receive_poll(c->control);
         if (poll != XR_XIR_OK) return poll;
         const XrXirDefaultBinding *binding = &defaults->records[b];
-        if (binding->function != origin->function) continue;
+        /* The checked helper keeps the declaration's binder order. */
+        if (binding->function != origin->function ||
+            xir_json_class_forwarder_result_parameter(c->source, binding->owner) != parameter) continue;
         status = xir_json_class_reader_prove(c->remaining, c->source, construction, type, binding->owner, c->control);
         if (status == XR_XIR_UNSUPPORTED) continue;
         if (status != XR_XIR_OK) return status;
@@ -255,7 +260,7 @@ static XrXirStatus provenance_functions_match(ProvenanceMatch *c) {
                 xr_xir_compile_type_constraints(c->remaining, c->destination, f, origin->arguments[a],
                     (XrXirConstraint){.markers=markers});
             if (status == XR_XIR_OK) status = xr_xir_compile_constraints_prove(c->remaining, &environment, &use);
-            if (status == XR_XIR_UNSUPPORTED) status = provenance_json_class_reader(c, origin);
+            if (status == XR_XIR_UNSUPPORTED) status = provenance_json_class_reader(c, origin, a);
             if (status != XR_XIR_OK) return status;
         }
         const XrXirFunction *from = &c->source->functions[origin->function], *to = &c->destination->functions[f];
