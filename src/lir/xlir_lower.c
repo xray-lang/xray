@@ -1758,6 +1758,11 @@ static bool lower_invoke_owner_parameter(const Lower *c, XrXirType type) {
     return type == XR_XIR_STRING || xr_lir_invoke_edge_owner_type(c->module, carrier);
 }
 
+static bool lower_invoke_byte_array_ref(const Lower *c, XrXirType type) {
+    return lower_type(c, type) == XR_LIR_ARRAY_CELL &&
+        lower_array_element(c, xr_xir_cell_element(c->source->types, type)) == XR_LIR_U8;
+}
+
 static const XrXirTypeNode *lower_invoke_callable(const Lower *c, const XrXirFunction *f,
     const XrXirInstruction *call) {
     if (call->op != XR_XIR_INVOKE_INDIRECT || call->immediate < 0 ||
@@ -1831,6 +1836,10 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
             xr_xir_operand_type(f, f->operands[call->args[0] + a]) == type &&
             xr_xir_declared_parameter_mode(c->source->types, type, callee->consume_parameters,
                 callee->consume_parameter_count, a) == XR_PARAM_READ) continue;
+        if (!indirect && lower_invoke_byte_array_ref(c, type)) {
+            if (xr_xir_operand_type(f, f->operands[call->args[0] + a]) != type) return false;
+            continue;
+        }
         if (lower_invoke_owner_parameter(c, type)) {
             uint32_t argument = f->operands[call->args[0] + a];
             const XrXirTypes *types = c->source->types;
@@ -5172,7 +5181,9 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
         XrLirValue *output = &arguments[a + indirect];
         const XrXirType parameter = indirect ? xr_xir_operand_type(f->source, argument) :
             c->source->functions[callee].parameters[a];
-        if (lower_invoke_borrows_formal(c, f->source, argument)) {
+        if (!indirect && lower_invoke_byte_array_ref(c, parameter)) {
+            good = lower_value(f, argument, output) && lower_array_borrow(f, b, output);
+        } else if (lower_invoke_borrows_formal(c, f->source, argument)) {
             good = lower_build(c, xr_lir_function_parameter(c->module, f->function, argument, output));
         } else if (lower_invoke_owner_parameter(c, parameter)) {
             good = lower_value(f, argument, output);
@@ -5190,7 +5201,7 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
     bool typed = indirect || !lower_empty_error(c->source->functions[callee].error_type);
     XrLirOp invoke_op = indirect ? XR_LIR_INVOKE_INDIRECT : XR_LIR_INVOKE;
     bool owned_result=lower_managed_type(c,result);
-    if (good && typed && lower_invoke_owner_edges(f,term)) {
+    if (good && typed && (lower_invoke_owner_edges(f,term) || lower_array_cells_invoke_retirement(f,b,term))) {
         /* The synchronous call borrows its operands. A receiver for each
          * possible return then transfers still-live owners or retires them. */
         call.op=invoke_op;

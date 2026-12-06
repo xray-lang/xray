@@ -1,0 +1,66 @@
+enum Refusal { Failed }
+
+fn add(output: ref Array<u8>, data: Slice<u8>, fail: bool) throws(Refusal) -> i64 {
+    output.appendFrom(data)
+    if (fail) { throw Refusal.Failed }
+    return len(output)
+}
+
+fn forward(output: ref Array<u8>, data: Slice<u8>, fail: bool) throws(Refusal) -> i64 {
+    return try add(ref output, data, fail)
+}
+
+fn exercise(fail: bool) {
+    const data = "Z"
+    var output: Array<u8> = [1]
+    try { print(try forward(ref output, data.bytes(), fail)) }
+    catch (e: Refusal) { print("expected") }
+    print(output[0] as i64)
+    print(output[1] as i64)
+}
+
+var shared: Array<u8> = [2]
+fn exerciseShared() {
+    const data = "Q"
+    try { print(try add(ref shared, data.bytes(), true)) }
+    catch (e: Refusal) { print("shared-expected") }
+    print(shared[0] as i64)
+    print(shared[1] as i64)
+}
+
+fn lastUse(call: bool, fail: bool) {
+    const data = "Z"
+    var output: Array<u8> = [1]
+    if (call) {
+        try { print(try forward(ref output, data.bytes(), fail)) }
+        catch (e: Refusal) { print("last-expected") }
+    }
+    print("done")
+}
+
+fn onSuccess(fail: bool) {
+    const data = "Z"
+    var output: Array<u8> = [1]
+    try {
+        print(try forward(ref output, data.bytes(), fail))
+        print(output[1] as i64)
+    } catch (e: Refusal) { print("success-expected") }
+}
+
+fn onFailure(fail: bool) {
+    const data = "Z"
+    var output: Array<u8> = [1]
+    try { print(try forward(ref output, data.bytes(), fail)) }
+    catch (e: Refusal) { print(output[1] as i64) }
+}
+
+exercise(false)
+exercise(true)
+exerciseShared()
+lastUse(false, false)
+lastUse(true, false)
+lastUse(true, true)
+onSuccess(false)
+onSuccess(true)
+onFailure(false)
+onFailure(true)
