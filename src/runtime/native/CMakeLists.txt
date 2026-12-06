@@ -1,10 +1,12 @@
 set(native_clock_platform "${PROJECT_SOURCE_DIR}/src/os/unix/time_unix.c")
 set(native_output_platform "${PROJECT_SOURCE_DIR}/src/os/native_output/native_output_unix.c")
 set(native_filesystem_platform unix)
+set(native_pipe_dependencies "${PROJECT_SOURCE_DIR}/src/os/unix/pipe_unix.c")
 if(WIN32)
     set(native_clock_platform "${PROJECT_SOURCE_DIR}/src/os/win/time_win.c")
     set(native_output_platform "${PROJECT_SOURCE_DIR}/src/os/native_output/native_output_win.c")
     set(native_filesystem_platform win)
+    set(native_pipe_dependencies "")
 endif()
 add_library(xray_native_runtime_objects OBJECT xnative_output.c xnative_locations.c xnative_status.c xnative_stack.c
     xnative_execution.c xnative_task.c xnative_float.c xnative_module_state.c
@@ -13,7 +15,8 @@ add_library(xray_native_runtime_objects OBJECT xnative_output.c xnative_location
     xnative_array_backing.c xnative_array_ops.c xnative_array_slice.c xnative_map_backing.c xnative_set_backing.c xnative_value_plan.c xnative_value_image.c xnative_capture_backing.c
     xnative_class_array.c xnative_host_path.c xnative_host_file.c xnative_host_file_publish.c
     xnative_host_nullable.c xnative_host_environment.c xnative_host_stat.c
-    xnative_host_temp.c xnative_host_links.c xnative_host_directory.c xnative_net_listener.c xnative_buffer_storage.c xnative_unicode.c
+    xnative_host_temp.c xnative_host_links.c xnative_host_directory.c xnative_host_pipe.c
+    xnative_net_listener.c xnative_buffer_storage.c xnative_unicode.c
     "${PROJECT_SOURCE_DIR}/src/base/xunicode.c"
     "${PROJECT_SOURCE_DIR}/src/os/os_net_resolve.c"
     "${PROJECT_SOURCE_DIR}/src/os/os_net_listener.c"
@@ -27,6 +30,8 @@ add_library(xray_native_runtime_objects OBJECT xnative_output.c xnative_location
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/file_owned_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/file_temp_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/directory_owned_${native_filesystem_platform}.c"
+    "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/pipe_owned_${native_filesystem_platform}.c"
+    ${native_pipe_dependencies}
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/proc_self_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/system_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/random_${native_filesystem_platform}.c"

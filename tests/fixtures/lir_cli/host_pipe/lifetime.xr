@@ -1,0 +1,25 @@
+import sys
+
+fn run() {
+    const pipe = sys.Pipe.open()!
+    const read = pipe.readEnd()
+    const write = pipe.writeEnd()
+    assert(read > 0 && write > 0 && read != write)
+    var stale = sys.Pipe(read, -1)
+    assert(pipe.closeRead())
+    assert(pipe.readEnd() == -1 && pipe.writeEnd() == write)
+    assert(pipe.closeRead())
+    assert(!stale.closeRead())
+
+    const second = sys.Pipe.open()!
+    assert(second.readEnd() != read)
+    assert(!stale.closeRead())
+    assert(second.close())
+    assert(pipe.closeWrite())
+    assert(pipe.close())
+    var invalid = sys.Pipe(0, -1)
+    assert(!invalid.closeRead())
+    print("pipe lifetime")
+}
+
+run()

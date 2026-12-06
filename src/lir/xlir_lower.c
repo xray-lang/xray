@@ -3070,7 +3070,8 @@ static XrNativeHostShape lower_host_abi(const Lower *c, uint32_t function, uint3
     if (body->block_count || shape == XR_NATIVE_HOST_NONE) return XR_NATIVE_HOST_NONE;
     if (shape == XR_NATIVE_HOST_PROCESS_EXIT || shape == XR_NATIVE_HOST_IDENTITY_QUERY ||
         shape == XR_NATIVE_HOST_LOAD_AVERAGE || shape == XR_NATIVE_HOST_PROCESS_SIGNAL ||
-        shape == XR_NATIVE_HOST_ENVIRONMENT_EDIT || shape == XR_NATIVE_HOST_ENVIRONMENT_SNAPSHOT)
+        shape == XR_NATIVE_HOST_ENVIRONMENT_EDIT || shape == XR_NATIVE_HOST_ENVIRONMENT_SNAPSHOT ||
+        shape == XR_NATIVE_HOST_PIPE_OPEN || shape == XR_NATIVE_HOST_PIPE_CLOSE)
         return xir_native_callable_verify(source, function) == XR_XIR_OK ? shape : XR_NATIVE_HOST_NONE;
     if (shape == XR_NATIVE_HOST_OPTIONAL_STRING_QUERY || shape == XR_NATIVE_HOST_OWNED_STRING_QUERY) {
         bool qualified = xir_os_native_signature(id, source->types, body->parameters, body->parameter_count,
@@ -6900,6 +6901,8 @@ static bool lower_host_function(Lower *c, uint32_t index) {
     case XR_NATIVE_HOST_ENVIRONMENT_EDIT: operation = XR_LIR_HOST_ENVIRONMENT_EDIT; break;
     case XR_NATIVE_HOST_ENVIRONMENT_SNAPSHOT: operation = XR_LIR_HOST_ENVIRONMENT_SNAPSHOT; break;
     case XR_NATIVE_HOST_CWD_CHANGE: operation = XR_LIR_HOST_CHDIR; break;
+    case XR_NATIVE_HOST_PIPE_OPEN: operation = XR_LIR_HOST_PIPE_OPEN; break;
+    case XR_NATIVE_HOST_PIPE_CLOSE: operation = XR_LIR_HOST_PIPE_CLOSE; break;
     case XR_NATIVE_HOST_TEXT_RESULT: operation = XR_LIR_HOST_TEXT_RESULT; break;
     case XR_NATIVE_HOST_DIRECTORY: operation = XR_LIR_HOST_DIRECTORY; break;
     case XR_NATIVE_HOST_FILE_CLOSE: operation = XR_LIR_HOST_FILE_CLOSE; break;

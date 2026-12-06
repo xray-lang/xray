@@ -238,9 +238,13 @@ export class Pipe {
     }
 
     static open() -> Pipe? {
+        // Allocate the result before acquiring the two host endpoints.
+        var pipe = Pipe(-1, -1)
         var ends = __pipeOpen()
         if (ends == null) { return null }
-        return Pipe(ends!.0, ends!.1)
+        pipe._readHandle = ends!.0
+        pipe._writeHandle = ends!.1
+        return pipe
     }
 }
 
