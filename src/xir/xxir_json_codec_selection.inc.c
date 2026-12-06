@@ -704,7 +704,8 @@ XR_FUNC XrXirStatus xir_json_materialized_dispatch(const XrXirModule *module, co
     if (status != XR_XIR_OK) return status;
     XrXirType payload = xr_xir_nullable_element(actual_types, result);
     XrXirType nullable = xir_json_nullable_record_payload(actual_types, payload);
-    XrXirType schema = nullable ? nullable : payload;
+    XrXirType map_element = xir_json_record_map_element(actual_types, payload);
+    XrXirType schema = nullable ? nullable : map_element ? map_element : payload;
     bool integer_array = xir_json_integer_tree_payload(actual_types, payload) != XR_XIR_UNIT;
     if (!integer_array && !xr_xir_type_is_struct(actual_types, schema))
         return xir_json_decode_exact_dispatch(module, actual_types, construction, caller, result, kind, selected, control);
@@ -1256,6 +1257,7 @@ static bool json_nullable_record_reader_return(const XrXirModule *module, const 
 #include "xxir_json_record_array_verify.inc.c"
 #include "xxir_json_integer_array_verify.inc.c"
 #include "xxir_json_integer_array_decode_verify.inc.c"
+#include "xxir_json_record_map_decode_verify.inc.c"
 
 static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, const XrXirProofContext *proof,
     const XrXirConstruction *construction, XrXirType schema, uint32_t result, uint32_t owner,
@@ -1343,11 +1345,11 @@ XR_FUNC XrXirStatus xir_json_record_readers_verify(const XrXirCompileContext *co
             if (rest_owner == UINT32_MAX || !xir_json_record_reader_owns_result(module, row) ||
                 !json_rest_reader_scan(module, body, rest_owner)) return XR_XIR_BAD_TYPE;
         } else if (materialized) {
+            XrXirType target = xr_xir_nullable_element(module->types, body->result);
             if (!xr_xir_type_is_struct(module->types, row->result) ||
                 !xir_json_record_reader_owns_result(module, row) || body->error_type != XR_XIR_NEVER ||
-                (xr_xir_nullable_element(module->types, body->result) != row->result &&
-                 xir_json_nullable_record_payload(module->types,
-                    xr_xir_nullable_element(module->types, body->result)) != row->result)) return XR_XIR_BAD_TYPE;
+                (target != row->result && xir_json_nullable_record_payload(module->types, target) != row->result &&
+                 xir_json_record_map_element(module->types, target) != row->result)) return XR_XIR_BAD_TYPE;
         } else if (body->parameters[0] != XR_XIR_STRING || body->error_type != parser->error_type ||
             (nullable || array || map ? !xir_json_record_reader_owns_result(module, row) :
                 body->result != row->result || !json_record_reader_scan(module, site, body, 0))) return XR_XIR_BAD_TYPE;
@@ -1372,7 +1374,11 @@ XR_FUNC XrXirStatus xir_json_record_readers_verify(const XrXirCompileContext *co
                 status = json_rest_reader_return(context, &proof, construction, row->result, result, rest_owner, control);
                 if (status != XR_XIR_OK) return status;
             } else if (materialized) {
-                if (!json_object_reader_return(module->types, body, result, row->result)) return XR_XIR_BAD_TYPE;
+                XrXirType target = xr_xir_nullable_element(module->types, body->result);
+                if (xir_json_record_map_element(module->types, target) == row->result) {
+                    status = json_object_map_reader_return(module->types, body, result, target, row->result, control);
+                    if (status != XR_XIR_OK) return status;
+                } else if (!json_object_reader_return(module->types, body, result, row->result)) return XR_XIR_BAD_TYPE;
             } else if (nullable) {
                 if (result + 1 != i || !json_nullable_record_reader_return(module, site, body, result, row->result))
                     return XR_XIR_BAD_TYPE;

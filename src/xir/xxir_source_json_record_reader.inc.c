@@ -85,7 +85,8 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
     XrXirType nullable = (mode == XR_XIR_INVOKE_JSON_PARSE || materialized) ?
         xir_json_nullable_record_payload(&ctx->types, result) : XR_XIR_UNIT;
     XrXirType element = mode == XR_XIR_INVOKE_JSON_PARSE ? xir_json_record_array_element(&ctx->types, result) : XR_XIR_UNIT;
-    XrXirType map = mode == XR_XIR_INVOKE_JSON_PARSE ? xir_json_record_map_element(&ctx->types, result) : XR_XIR_UNIT;
+    XrXirType map = (mode == XR_XIR_INVOKE_JSON_PARSE || materialized) ?
+        xir_json_record_map_element(&ctx->types, result) : XR_XIR_UNIT;
     XrXirType collection = element ? element : map;
     XrXirType schema = nullable ? nullable : collection ? collection : result;
     const bool derived = xr_xir_type_is_class(&ctx->types, schema);
@@ -133,8 +134,8 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
             XR_XIR_CONSTRAINT_JSON_DECODABLE);
         if (eligible != XR_XIR_OK)
             return source_fail(ctx, site, eligible, "JSON record reader requires an eligible Decodable struct");
-        if (collection && !source_json_concrete_schema(ctx, site, result, &proof, &classes)) return false;
-        if (collection && classes)
+        if (!materialized && collection && !source_json_concrete_schema(ctx, site, result, &proof, &classes)) return false;
+        if (!materialized && collection && classes)
             return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON record collections require struct fields without class constructors");
     }
     if (ctx->function_count >= ctx->function_capacity)
@@ -422,8 +423,8 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                     continue;
                 }
                 XrXirType nullable = xir_json_nullable_record_payload(&ctx->types, result);
-                XrXirType collection = xir_json_record_array_element(&ctx->types, result);
-                if (!collection) collection = xir_json_record_map_element(&ctx->types, result);
+                XrXirType array = xir_json_record_array_element(&ctx->types, result);
+                XrXirType collection = array ? array : xir_json_record_map_element(&ctx->types, result);
                 XrXirType schema = nullable ? nullable : collection ? collection : result;
                 bool derived = xr_xir_type_is_class(&ctx->types, result);
                 if ((!derived && !xr_xir_type_is_struct(&ctx->types, schema)) || xr_xir_type_span(&ctx->types, result)) continue;
@@ -448,7 +449,7 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                     xir_json_record_reader_owns_result(&module, &provider) &&
                     ctx->types.nominals->declarations[nominal->nominal.declaration].exported;
                 unsigned modes = 0;
-                if (!derived && !collection && target != ctx->json_parse.caller &&
+                if (!derived && !array && target != ctx->json_parse.caller &&
                     (owns || same_public_provider || (nullable && !target_checked)) &&
                     !source_json_binder_reads(ctx, &declarations, &materialized,
                         (SourceJsonBinderUse){target,slot}, &modes)) return false;
