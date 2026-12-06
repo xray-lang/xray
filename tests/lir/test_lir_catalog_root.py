@@ -366,6 +366,9 @@ def run_json_public_controls(args, work):
         "decode-private-field": (b'struct R { private x: i64 }\n'
                                   b'const value = JSON.decodeObject<R>({"x": 3})\n',
                                   b"JSON record does not satisfy JSON.Decodable"),
+        "decode-private-default": (b'struct R { private x: i64 = 1 }\n'
+                                    b'const value = JSON.decodeObject<R>({})\n',
+                                    b"JSON record does not satisfy JSON.Decodable"),
         "encode-absent-private-field": (b'struct R { private x: i64 }\n'
                                          b'const value: R? = null\n'
                                          b'print(try! JSON.stringify(value))\n',
@@ -574,6 +577,7 @@ def run_cold_json_require_path(args, work):
                            ("public_typed_array_decode", "public-json-typed-array-decode-cold"),
                            ("public_nullable_path_targets", "public-json-nullable-targets-cold"),
                            ("public_nullable_record_decode", "public-json-nullable-record-cold"),
+                           ("public_record_defaults_decode", "public-json-record-defaults-cold"),
                            ("invoke_live_json_object", "public-json-live-object-cold")):
         fixture = fixtures / f"{name}.xr"
         consumer = namespace / fixture.name
@@ -768,6 +772,7 @@ def run_json_warm_controls(args, work):
     run_public_json_document(args, work / "public-json-get-path", "public_get_path")
     run_public_json_document(args, work / "public-json-record-decode", "public_record_decode")
     run_public_json_document(args, work / "public-json-nullable-record", "public_nullable_record_decode")
+    run_public_json_document(args, work / "public-json-record-defaults", "public_record_defaults_decode")
     run_public_json_document(args, work / "public-json-record-path", "public_record_path_get")
     run_public_json_document(args, work / "invoke-live-nullable-record", "invoke_live_nullable_record")
     run_public_json_document(args, work / "public-json-require-path", "public_require_path")

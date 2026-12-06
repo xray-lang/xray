@@ -194,6 +194,7 @@ tests/fixtures/lir_cli/json_scalar/public_class_path_edit.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/invoke_live_json_object.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_record_parse.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_record_decode.out text eol=lf
+tests/fixtures/lir_cli/json_scalar/public_record_defaults_decode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_nullable_record_decode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_record_path_get.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_record_path_require.out text eol=lf

@@ -54,23 +54,54 @@ static bool source_json_decode_member(SourceContext *ctx, AstNode *node, SourceJ
 }
 
 static bool source_json_decode_optional_member(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
-    XrXirType type, SourceValue object, SourceValue key, SourceValue present, unsigned depth,
+    XrXirType type, bool defaulted, SourceValue object, SourceValue key, SourceValue present, unsigned depth,
     SourceValue *expected, SourceValue *output) {
     SourceFunction *body = &ctx->bodies[ctx->function];
     SourceValue none, one, fewer, value;
     SourceGuard guard;
-    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_NONE,.type=type}, &none) ||
+    XrXirType staged = type;
+    if ((defaulted && !source_nullable_type(ctx, type, &staged)) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_NONE,.type=staged}, &none) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=1}, &one) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_SUB_INT,.type=XR_XIR_I64,
             .args={expected->id,one.id}}, &fewer)) return false;
     uint32_t absent = body->current_block.identity;
     if (!source_guard_open(ctx, present, false, &guard) ||
         !source_json_decode_member(ctx, node, decode, type, object, key, depth, &value)) return false;
+    /* A staged Some(None) is an explicitly supplied null, not an omission. */
+    if (defaulted && !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_SOME,.type=staged,
+            .args={value.id}}, &value)) return false;
     uint32_t found = body->current_block.identity;
     /* An explicit null has a key and counts as a declared field. */
     return source_guard_close(ctx, &guard) &&
         source_json_decode_phi(ctx, absent, none, found, value, output) &&
         source_json_decode_phi(ctx, absent, fewer, found, *expected, expected);
+}
+
+static bool source_json_decode_default_member(SourceContext *ctx, AstNode *node, XrXirType record,
+    uint32_t field, SourceValue *staged) {
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    XrXirType type = xr_xir_nullable_element(&ctx->types, staged->type);
+    SourceValue present, fallback, supplied;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_IS_SOME,.type=XR_XIR_BOOL,
+            .args={staged->id}}, &present)) return false;
+    uint32_t choose = body->count, omitted = body->block_count;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_BRANCH,.type=XR_XIR_UNIT,
+            .args={present.id},.targets={0,omitted}}, NULL) ||
+        !begin_block(ctx) ||
+        !source_hir_nominal_helper(ctx, node, record, field, &fallback, NULL)) return false;
+    uint32_t omitted_end = body->current_block.identity, omitted_jump = body->count;
+    uint32_t found = body->block_count;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT}, NULL) ||
+        !begin_block(ctx) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_UNWRAP,.type=type,
+            .args={staged->id}}, &supplied)) return false;
+    uint32_t join = body->block_count;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT,.targets={join,0}}, NULL) ||
+        !begin_block(ctx)) return false;
+    body->recipes[choose].instruction.targets[0] = found;
+    body->recipes[omitted_jump].instruction.targets[0] = join;
+    return source_json_decode_phi(ctx, omitted_end, fallback, found, supplied, staged);
 }
 
 static bool source_json_decode_fields(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
@@ -81,6 +112,10 @@ static bool source_json_decode_fields(SourceContext *ctx, AstNode *node, SourceJ
     if (!source_hir_nominal_shape(ctx, node, type, &shape, &info) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,
             .immediate=info.count}, &expected)) return false;
+    const XrHirNominalDefaults defaults = source_hir_nominal_defaults(ctx, info.declaration);
+    if (ctx->diagnostic.status != XR_XIR_OK) return false;
+    if (defaults.count != info.count || (info.count && !defaults.fields))
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON record lost its field defaults");
     SourceValue *fields = info.count ? source_alloc(ctx, info.count, sizeof(*fields)) : NULL;
     if (info.count && !fields) return false;
     for (uint32_t i = 0; i < info.count; ++i) {
@@ -92,15 +127,21 @@ static bool source_json_decode_fields(SourceContext *ctx, AstNode *node, SourceJ
             !source_string_literal(ctx, node, name.string.bytes, name.string.length, &key) ||
             !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_HASH_CONTAINS,.type=XR_XIR_BOOL,
                 .args={object.id,key.id}}, &present)) return false;
-        if (xr_xir_type_is_nullable(&ctx->types, field.type)) {
-            if (!source_json_decode_optional_member(ctx, node, decode, field.type, object, key, present,
+        bool defaulted = defaults.fields[i] != 0;
+        if (defaulted || xr_xir_type_is_nullable(&ctx->types, field.type)) {
+            if (!source_json_decode_optional_member(ctx, node, decode, field.type, defaulted, object, key, present,
                 depth - 1, &expected, &fields[i])) return false;
         } else if (!source_json_decode_test(ctx, present, decode) ||
             !source_json_decode_member(ctx, node, decode, field.type, object, key, depth - 1, &fields[i]))
             return false;
     }
-    return source_json_decode_count(ctx, decode, object, expected) &&
-        source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){type,0,fields,info.count}, output);
+    if (!source_json_decode_count(ctx, decode, object, expected)) return false;
+    /* Omitted default expressions run after the supplied fields, in declaration order. */
+    for (uint32_t i = 0; i < info.count; ++i) {
+        if (!source_request_poll(ctx, node) ||
+            (defaults.fields[i] && !source_json_decode_default_member(ctx, node, type, i, &fields[i]))) return false;
+    }
+    return source_hir_nominal_construct(ctx, node, &(SourceNominalEmission){type,0,fields,info.count}, output);
 }
 
 static bool source_json_decode_optional_value(SourceContext *ctx, AstNode *node, SourceJsonDecodeRecord *decode,
