@@ -1508,8 +1508,9 @@ def run_json_generic_encode_controls(args, work):
     provider = "public_generic_encode_provider.xr"
     shutil.copyfile(fixtures / provider, work / provider)
     unsupported = {
-        "tuple-field": (b"fn verify() {\n"
-                        b'    const values: Map<string, i64> = {"key": 1}\n'
+        "tuple-field": (b"struct Item { value: i64 }\n"
+                        b"fn verify() {\n"
+                        b'    const values: Map<string, Item> = {"key": Item{value: 1}}\n'
                         b"    print(box(('x', values)))\n}\nverify()\n"),
         "union-arm": (b'const values: Map<string, i64> = {"key": 1}\n'
                       b"fn attempt(value: string | Map<string, i64>) { print(box(value)) }\n"

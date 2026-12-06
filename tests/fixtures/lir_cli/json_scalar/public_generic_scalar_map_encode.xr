@@ -31,6 +31,15 @@ fn run() {
     print(object.keys()[0])
     print(words.get("雪")!)
 
+    const countPair = (counts, 71)
+    const wordsPair = (words, 73)
+    const countText = try! JSON.stringify(countPair)
+    const wordsText = try! JSON.stringify(wordsPair)
+    assertEqual(try! forward(countPair), countText)
+    assertEqual(try! write(box(wordsPair)), wordsText)
+    print(countText)
+    print(wordsText)
+
     const packet = Catalog{counts: counts, words: words}
     print(try! write(packet))
     const present: Map<string, string>? = words
