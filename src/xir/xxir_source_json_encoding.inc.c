@@ -15,6 +15,26 @@ static bool source_json_carrier(SourceContext *ctx, AstNode *site, SourceValue *
 
 static bool source_json_encode_payload(SourceContext *, AstNode *, unsigned, SourceValue *);
 
+static bool source_json_encode_optional(SourceContext *ctx, AstNode *site, SourceValue input,
+    unsigned budget, SourceValue *output) {
+    XrXirType element = xr_xir_nullable_element(&ctx->types, input.type);
+    SourceValue present, null, payload;
+    SourceGuard guard;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_IS_SOME,.type=XR_XIR_BOOL,
+            .args={input.id}}, &present) ||
+        !source_json_null(ctx, site, &null)) return false;
+    uint32_t absent_block = ctx->bodies[ctx->function].current_block.identity;
+    if (!source_guard_open(ctx, present, false, &guard) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_UNWRAP,.type=element,
+            .args={input.id}}, &payload) ||
+        !source_json_encode_payload(ctx, site, budget - 1, &payload)) return false;
+    uint32_t present_block = ctx->bodies[ctx->function].current_block.identity;
+    if (!source_guard_close(ctx, &guard)) return false;
+    SourceValue inputs[] = {{.type=XR_XIR_UNIT,.id=absent_block}, null,
+        {.type=XR_XIR_UNIT,.id=present_block}, payload};
+    return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_PHI,.type=XR_XIR_JSON_VALUE}, inputs, 4, output);
+}
+
 static bool source_json_encode_array(SourceContext *ctx, AstNode *site, SourceValue input,
     unsigned budget, SourceValue *output) {
     XrXirType array, cell;
@@ -118,6 +138,8 @@ static bool source_json_encode_record(SourceContext *ctx, AstNode *site, SourceV
 static bool source_json_encode_payload(SourceContext *ctx, AstNode *site, unsigned budget, SourceValue *input) {
     if (!budget)
         return source_fail(ctx, site, XR_XIR_BUDGET, "JSON encoding schema depth exhausted");
+    if (xr_xir_type_is_nullable(&ctx->types, input->type))
+        return source_json_encode_optional(ctx, site, *input, budget, input);
     if (xr_xir_type_is_struct(&ctx->types, input->type) &&
         !source_json_encode_record(ctx, site, *input, budget, input)) return false;
     if (xr_xir_type_is_array(&ctx->types, input->type) &&

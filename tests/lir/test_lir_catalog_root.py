@@ -360,6 +360,10 @@ def run_json_public_controls(args, work):
         "decode-private-field": (b'struct R { private x: i64 }\n'
                                   b'const value = JSON.decodeObject<R>({"x": 3})\n',
                                   b"JSON record does not satisfy JSON.Decodable"),
+        "encode-absent-private-field": (b'struct R { private x: i64 }\n'
+                                         b'const value: R? = null\n'
+                                         b'print(try! JSON.stringify(value))\n',
+                                         b"JSON encoding requires an accessible field"),
         "decode-inline-json-array": (b'struct R { items: Array<JSON.Value> }\n'
                                       b'const input: JSON.Object = {"items": JSON.value<Array<JSON.Value>>([1])}\n'
                                       b'const value = JSON.decodeObject<R>(input)\n',
@@ -686,6 +690,7 @@ def run_cold_json_encoding(args, work):
     for fixture_stem, evidence_name in (
         ("public_dynamic_stringify", "public-json-encode-cold"),
         ("public_record_stringify", "public-json-record-encode-cold"),
+        ("public_nullable_record_encode", "public-json-nullable-record-encode-cold"),
         ("public_typed_array_encode", "public-json-typed-array-encode-cold"),
         ("public_tuple_encode", "public-json-tuple-encode-cold"),
         ("public_rune_encode", "public-json-rune-encode-cold"),
@@ -741,6 +746,8 @@ def run_json_warm_controls(args, work):
     run_public_json_document(args, work / "public-json", "public_dynamic_parse")
     run_public_json_document(args, work / "public-json-encode", "public_dynamic_stringify")
     run_public_json_document(args, work / "public-json-record-encode", "public_record_stringify")
+    run_public_json_document(args, work / "public-json-nullable-record-encode", "public_nullable_record_encode")
+    run_public_json_document(args, work / "public-json-nullable-parse-merge", "public_nullable_parse_merge")
     run_public_json_document(args, work / "public-json-typed-array-encode", "public_typed_array_encode")
     run_public_json_document(args, work / "public-json-tuple-encode", "public_tuple_encode")
     run_public_json_document(args, work / "public-json-rune-encode", "public_rune_encode")
