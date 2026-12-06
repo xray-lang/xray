@@ -285,7 +285,9 @@ static XrXirStatus json_array_reader_rows(const XrXirModule *module, const XrXir
             if (end - first < (ptrdiff_t)tail || end->op != XR_XIR_JUMP || end->targets[0] != loop.step)
                 return XR_XIR_BAD_TYPE;
             stop = end - tail;
-            if (stop->type != element || stop->op != (publish ? XR_XIR_STRUCT_NEW : XR_XIR_TUPLE_NEW))
+            XrXirOp result = !publish ? XR_XIR_TUPLE_NEW :
+                xr_xir_type_is_class(module->types, element) ? XR_XIR_CALL : XR_XIR_STRUCT_NEW;
+            if (stop->type != element || stop->op != result)
                 return XR_XIR_BAD_TYPE;
             if (tail == 4) {
                 if (!json_map_reader_publish(module->types, body, stop, map_entries, loop.index, place))
@@ -381,8 +383,71 @@ static bool json_collection_reader_nullable_return(const XrXirFunction *body, Xr
         incoming[3] == json_array_reader_id(body, wrap + 1);
 }
 
-static XrXirStatus json_record_collection_reader_verify(const XrXirModule *module, const XrXirConstruction *construction,
+/* An exact scalar reader consumes this field ordinal from the current row's
+ * checked scanner. The collection proof has already validated both edges. */
+static bool json_class_array_capture_field(const XrXirFunction *body, const XrXirInstruction *scan,
+    const XrXirInstruction *capture, uint32_t field, XrXirType type, uint32_t block) {
+    uint32_t before = (uint32_t)(capture - body->instructions);
+    const XrXirInstruction *value = json_class_reader_value(body, body->operands[capture->args[0] + field], before);
+    if (!value || value->type != type || value->op != XR_XIR_INVOKE_RESULT || value->immediate < 0 ||
+        (uint64_t)value->immediate >= (uint32_t)(value - body->instructions)) return false;
+    const XrXirInstruction *read = &body->instructions[value->immediate];
+    if (read != json_class_reader_end(body, block) || read->op != XR_XIR_INVOKE ||
+        read->targets[0] != block + 2 || read->targets[1] != block + 1 ||
+        !json_array_reader_arguments(body, read, 1)) return false;
+    const XrXirInstruction *get = json_class_reader_value(body, body->operands[read->args[0]], (uint32_t)value->immediate);
+    if (!get || get->op != XR_XIR_ARRAY_GET || get->type != XR_XIR_STRING) return false;
+    before = (uint32_t)(get - body->instructions);
+    const XrXirInstruction *tokens = json_class_reader_value(body, get->args[0], before);
+    const XrXirInstruction *ordinal = json_class_reader_value(body, get->args[1], before);
+    return tokens && tokens->op == XR_XIR_INVOKE_RESULT && tokens->immediate == scan - body->instructions &&
+        ordinal && ordinal->op == XR_XIR_CONST_INT && ordinal->type == XR_XIR_I64 && ordinal->immediate == field;
+}
+
+static XrXirStatus json_class_array_reader_verify(const XrXirCompileContext *context, const XrXirProofContext *proof,
+    const XrXirConstruction *construction, const XrXirFunction *body, XrXirType schema,
+    JsonRecordArrayLoop prepare, JsonRecordArrayLoop publish, XrCompileRequestControl *control) {
+    const XrXirModule *module = proof->module;
+    const XrXirTypeNode *node = xr_xir_type_node(module->types, schema);
+    const XrXirNominalDeclaration *nominal = &module->types->nominals->declarations[node->nominal.declaration];
+    uint32_t fields = nominal->field_count;
+    if (fields > UINT32_MAX - 4 || (fields && !nominal->fields)) return XR_XIR_BAD_TYPE;
+    const XrXirInstruction *row = json_array_reader_block(body, publish.row, fields + 4);
+    if (!row || publish.step != publish.row + 1) return XR_XIR_BAD_TYPE;
+    const XrXirInstruction *call = row + fields + 1;
+    if (call->op != XR_XIR_CALL || call->type != schema || !json_class_reader_constructor(module, call) ||
+        !json_array_reader_arguments(body, call, fields)) return XR_XIR_BAD_TYPE;
+    const XrXirInstruction *capture = json_class_reader_end(body, prepare.step - 1) - 2;
+    const XrXirInstruction *scan = json_class_reader_end(body, prepare.row);
+    if (scan->targets[0] != prepare.row + 2 || scan->targets[1] != prepare.row + 1 ||
+        scan->targets[0] >= prepare.step ||
+        prepare.step - scan->targets[0] - 1 != (uint64_t)fields * 2 ||
+        capture->op != XR_XIR_TUPLE_NEW || !json_array_reader_arguments(body, capture, fields ? fields : 1))
+        return XR_XIR_BAD_TYPE;
+    XrXirStatus status = XR_XIR_OK;
+    uint32_t *parameters = fields ? xir_compile_calloc(context, fields, sizeof(*parameters), &status) : NULL;
+    if (status != XR_XIR_OK) return status;
+    status = json_class_constructor_prove(context, proof, construction, schema, (uint32_t)call->immediate,
+        parameters, control);
+    uint32_t progress = 0;
+    for (uint32_t f = 0, block = scan->targets[0]; status == XR_XIR_OK && f < fields; ++f, block += 2) {
+        status = xir_receive_step(control, &progress);
+        if (status != XR_XIR_OK) break;
+        XrXirType type = nominal->fields[f].type;
+        const XrXirInstruction *field = row + f + 1;
+        if (!xr_xir_json_implicit_scalar(type) || !json_class_array_capture_field(body, scan, capture, f, type, block) ||
+            field->op != XR_XIR_TUPLE_FIELD || field->type != type || field->immediate != f ||
+            field->args[0] != json_array_reader_id(body, row) || parameters[f] >= fields ||
+            body->operands[call->args[0] + parameters[f]] != json_array_reader_id(body, field)) status = XR_XIR_BAD_TYPE;
+    }
+    xr_compile_resources_free(parameters);
+    return status;
+}
+
+static XrXirStatus json_record_collection_reader_verify(const XrXirCompileContext *context,
+    const XrXirProofContext *proof, const XrXirConstruction *construction,
     const XrXirJsonCodecSite *site, const XrXirFunction *body, XrXirType schema, bool map, XrCompileRequestControl *control) {
+    const XrXirModule *module = proof->module;
     const XrXirTypes *types = module->types;
     const uint32_t owner = module->declarations->functions[site->caller].module;
     uint32_t progress = 0;
@@ -440,6 +505,8 @@ static XrXirStatus json_record_collection_reader_verify(const XrXirModule *modul
         finish[0].args[0] != json_array_reader_id(body, output + 2)) return XR_XIR_BAD_TYPE;
     if (optional ? !json_collection_reader_nullable_return(body, payload, publish.done, join) :
         (finish[1].op != XR_XIR_RETURN || finish[1].args[0] != json_array_reader_id(body, finish))) return XR_XIR_BAD_TYPE;
-    return json_array_reader_rows(module, construction, site, body, publish, array_scanner, map_entries,
+    status = json_array_reader_rows(module, construction, site, body, publish, array_scanner, map_entries,
         json_array_reader_id(body, output), json_array_reader_id(body, output + 3), tuple, schema, true, control);
+    if (status != XR_XIR_OK || !xr_xir_type_is_class(types, schema)) return status;
+    return json_class_array_reader_verify(context, proof, construction, body, schema, prepare, publish, control);
 }

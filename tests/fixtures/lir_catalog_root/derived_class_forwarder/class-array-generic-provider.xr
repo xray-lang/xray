@@ -1,0 +1,58 @@
+var constructors = 0
+var defaults = 0
+
+@derive(JSON)
+export class Shipment {
+    const origin: string
+    const label: string
+    const rank: i64
+    const weight: f64
+    const ready: bool
+
+    init(label: string, ready: bool, rank: i64, origin: string, weight: f64) {
+        constructors += 1
+        this.origin = origin
+        this.label = label
+        this.rank = rank
+        this.weight = weight
+        this.ready = ready
+    }
+}
+
+@derive(JSON)
+export class Unregistered {
+    const origin: string
+    const label: string
+    const rank: i64
+    const weight: f64
+    const ready: bool
+
+    init(label: string, ready: bool, rank: i64, origin: string, weight: f64) {
+        this.origin = origin
+        this.label = label
+        this.rank = rank
+        this.weight = weight
+        this.ready = ready
+    }
+}
+
+fn defaultPolicy() -> JSON.UnknownFields {
+    defaults += 1
+    return JSON.UnknownFields.Reject
+}
+
+fn leaf<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) throws(JSON.ParseError) -> T {
+    return try JSON.parse<T>(unknown: policy, text: text)
+}
+
+export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = defaultPolicy())
+    throws(JSON.ParseError) -> T {
+    return try leaf<T>(text, policy)
+}
+
+export fn closed(text: string) throws(JSON.ParseError) -> Array<Shipment> {
+    return try read<Array<Shipment>>(text)
+}
+
+export fn constructionCount() -> i64 { return constructors }
+export fn policyCount() -> i64 { return defaults }

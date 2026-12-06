@@ -1337,7 +1337,8 @@ static bool source_instantiation_prove(SourceContext *ctx, AstNode *node,
         XrXirStatus status = result ? xr_xir_compile_result_argument(&ctx->compile, &view, ctx->function, substitution.types[i]) : XR_XIR_OK;
         if (status == XR_XIR_OK) status = xir_compile_constraints_prove_controlled(&ctx->compile, &context, &use,ctx->request);
         if (status == XR_XIR_UNSUPPORTED &&
-            callee.kind == XR_XIR_CONTEXT_FUNCTION && xr_xir_type_is_class(&ctx->types, substitution.types[i]))
+            callee.kind == XR_XIR_CONTEXT_FUNCTION &&
+            xir_json_constructor_reader_schema(&ctx->types, substitution.types[i]))
             status = source_json_class_argument(ctx, node, &context, callee.declaration, i, substitution.types[i]);
         if (status == XR_XIR_OK)
             status = xr_xir_compile_type_access(&ctx->compile, &view, ctx->function, substitution.types[i]);
@@ -1580,7 +1581,7 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
     AstNode *reference=node->type==AST_CALL_EXPR?node->as.call_expr.callee:node;
     uint32_t reference_before=ctx->query.reference_count;
     XrXirType optional_record = lexical_parse ? source_json_optional_record_payload(ctx, prepared.result) : XR_XIR_UNIT;
-    XrXirType record_element = lexical_parse ? source_json_record_array_element(ctx, prepared.result) : XR_XIR_UNIT;
+    XrXirType record_element = lexical_parse ? xir_json_lexical_record_array_element(&ctx->types, prepared.result) : XR_XIR_UNIT;
     XrXirType optional_payload = lexical_parse ? xr_xir_nullable_element(&ctx->types, prepared.result) : XR_XIR_UNIT;
     XrXirType record_map = lexical_parse ?
         xir_json_record_map_element(&ctx->types, optional_payload ? optional_payload : prepared.result) : XR_XIR_UNIT;

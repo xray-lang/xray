@@ -210,7 +210,7 @@ static XrXirOp provenance_lowered_op(const XrXirTypes *types, const XrXirFunctio
 
 static XrXirStatus provenance_json_class_reader(ProvenanceMatch *c, const XrXirOrigin *origin, uint32_t parameter) {
     if (!c->instance->source || parameter >= origin->argument_count || !origin->arguments ||
-        !xr_xir_type_is_class(c->source->types, origin->arguments[parameter])) return XR_XIR_UNSUPPORTED;
+        !xir_json_constructor_reader_schema(c->source->types, origin->arguments[parameter])) return XR_XIR_UNSUPPORTED;
     const XrXirConstruction *construction = c->instance->source->construction;
     XrXirType type = origin->arguments[parameter];
     XrXirStatus status = XR_XIR_UNSUPPORTED;

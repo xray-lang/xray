@@ -1,0 +1,4 @@
+import {Unregistered, read} from "./generic-forward"
+
+const entries = try! read<Array<Unregistered>>("[]")
+print(len(entries))
