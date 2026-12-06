@@ -294,7 +294,7 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
         json_nested_lexical_record_map
         json_nested_array_parse json_lexical_nested_array_field json_indexed_nested_array_field
         json_indexed_record_map_field
-        json_generic_decode json_generic_collections json_generic_nullable_materialized
+        json_generic_decode json_generic_collections json_float_map_parse json_generic_nullable_materialized
         json_generic_optional_record_materialized json_generic_imported_record_materialized
         json_generic_object_targets json_nullable_nominal_invoke json_materialized_record_array json_materialized_record_map
         json_materialized_bool_map json_materialized_f64_map

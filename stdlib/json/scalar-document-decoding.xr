@@ -469,6 +469,39 @@ export fn jsonBoolMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
     return result
 }
 
+export fn jsonParseFloatMapDocument(text: string) throws(JSON.ParseError) -> Map<string, f64> {
+    const bytes = text.copyBytes()
+    const index = try jsonStrictTokenIndex(bytes)
+    return try jsonFloatMapFromIndex(bytes, index, 0)
+}
+
+export fn jsonParseNullableFloatMapDocument(text: string) throws(JSON.ParseError) -> Map<string, f64>? {
+    const bytes = text.copyBytes()
+    const index = try jsonStrictTokenIndex(bytes)
+    if (bytes[index[0]] == 110) { return null }
+    return try jsonFloatMapFromIndex(bytes, index, 0)
+}
+
+fn jsonFloatMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
+    throws(JSON.ParseError) -> Map<string, f64> {
+    if (bytes[index[root]] != 123) { throw JSON.ParseError.TypeMismatch }
+    var result: Map<string, f64> = {}
+    const end = index[root + 2]
+    var entry = root + 3
+    while (entry < end) {
+        const value = entry + 3
+        const marker = bytes[index[value]]
+        if (marker != 45 && (marker < 48 || marker > 57)) { throw JSON.ParseError.TypeMismatch }
+        const number = f64.tryParse(jsonScalarToken(bytes, index[value], index[value + 1]))
+        if (number == null) { throw JSON.ParseError.InvalidSyntax }
+        if (jsonFloatOutOfRange(number!)) { throw JSON.ParseError.OutOfRange }
+        const key = jsonUnquote(jsonScalarToken(bytes, index[entry], index[entry + 1]))!
+        result.set(key, number!)
+        entry = index[value + 2]
+    }
+    return result
+}
+
 export fn jsonParseValueArrayDocument(text: string) throws(JSON.ParseError) -> Array<JSON.Value> {
     const bytes = text.copyBytes()
     const index = try jsonStrictTokenIndex(bytes)

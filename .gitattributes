@@ -90,6 +90,7 @@ tests/fixtures/lir_cli/json_scalar/public_string_array.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_numeric_arrays.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_bool_array_parse.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_bool_map_parse.out text eol=lf
+tests/fixtures/lir_cli/json_scalar/public_float_map_parse.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_generic_bool_map_decode.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_integer_map_parse.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_integer_map_record.out text eol=lf

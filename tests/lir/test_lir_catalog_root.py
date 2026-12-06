@@ -1305,6 +1305,12 @@ def run_json_generic_collection_controls(args, work):
     run_cold_json_parse_cases(args, work, ((boolean_map, "cold-bool-map-parse"),))
 
 
+def run_json_float_map_parse(args, work):
+    fixture = "public_float_map_parse"
+    run_public_json_document(args, work / "warm-float-map-parse", fixture)
+    run_cold_json_parse_cases(args, work, ((fixture, "cold-float-map-parse"),))
+
+
 def run_json_nullable_nominal_invoke_controls(args, work):
     fixture = "public_nullable_nominal_invoke"
     run_public_json_document(args, work / "public-json-nullable-nominal-invoke", fixture)
@@ -1905,6 +1911,7 @@ def main():
         "json_throwing_callbacks": run_json_throwing_callback_controls,
         "json_generic_decode": run_json_generic_decode_controls,
         "json_generic_collections": run_json_generic_collection_controls,
+        "json_float_map_parse": run_json_float_map_parse,
         "json_generic_nullable_materialized": run_json_generic_nullable_materialized_controls,
         "json_generic_optional_record_materialized": run_json_generic_optional_record_materialized,
         "json_generic_imported_record_materialized": run_json_generic_imported_record_materialized,
