@@ -1,4 +1,4 @@
-import {Report, defaultsUsed, parseReport, read} from "./generic-forward"
+import {Matrix, Report, defaultsUsed, parseReport, read} from "./generic-forward"
 
 fn reject(text: string, expected: JSON.ParseError) {
     try {
@@ -65,6 +65,11 @@ fn checkCollection() {
     print(reports["雪"].labels[0][0])
     print(reports["雪"].backup![0][0])
     print(defaultsUsed())
+
+    const words = try! read<Array<Matrix<string>>>("[{\"rows\":[[\"松\"]]}]")
+    print(words[0].rows[0][0])
+    const numbers = try! read<Map<string, Matrix<i64>>>("{\"first\":{\"rows\":[[30]]}}")
+    print(numbers["first"].rows[0][0])
 }
 
 checkRecord()

@@ -17,6 +17,10 @@ export struct Hidden {
     private labels: Array<Array<string>>
 }
 
+export struct Matrix<T> {
+    const rows: Array<Array<T>>
+}
+
 export fn defaultsUsed() -> i64 { return defaults }
 
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)
