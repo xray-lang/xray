@@ -66,6 +66,7 @@ tests/unit/ir/test_xi_lowering_gen.c text eol=lf
 tests/unit/xir/test_declarations_owner/old_program27.c text eol=lf
 
 # Public output oracles bind LF bytes independently of the checkout host.
+tests/smoke/all_stdlib_imports.xr text eol=lf
 tests/fixtures/public_source_program/root.out text eol=lf
 tests/fixtures/lir_cli/module_state_channel_pair.out text eol=lf
 tests/fixtures/lir_cli/module_state_mixed.out text eol=lf

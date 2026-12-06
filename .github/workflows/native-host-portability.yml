@@ -17,6 +17,10 @@ on:
         description: Include focused macOS native sanitizer checks
         type: boolean
         default: false
+      stdlib_receipts:
+        description: Capture original standard library product outputs on Windows and macOS
+        type: boolean
+        default: false
       scheduler_stress:
         description: Run every concurrency fixture for 1000 random schedules
         type: boolean
@@ -67,6 +71,13 @@ jobs:
       VSLANG: '1033'
     steps:
       - uses: actions/checkout@v4
+        if: ${{ !inputs.stdlib_receipts }}
+      - uses: actions/checkout@v4
+        if: inputs.stdlib_receipts
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -348,6 +359,21 @@ jobs:
               raise RuntimeError('Missing explicit compiler identity in the fresh build')
           with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
               output.write('NATIVE_CC=' + compiler[1].strip() + '\n')
+      - name: Capture original standard library product outputs
+        if: inputs.stdlib_receipts && (runner.os == 'Windows' || runner.os == 'macOS')
+        timeout-minutes: 15
+        run: >-
+          python scripts/stdlib_product_receipts.py capture --checkout .
+          --binary ${{ runner.os == 'Windows' && 'build/xray.exe' || 'build/xray' }}
+          --commit ${{ github.sha }} --all29 tests/smoke/all_stdlib_imports.xr
+          --output build/stdlib-products --jobs 2 --allow-base64-canonical-correction
+      - name: Upload standard library product receipts
+        if: ${{ !cancelled() && inputs.stdlib_receipts && steps.native-cc.outcome == 'success' && (runner.os == 'Windows' || runner.os == 'macOS') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: stdlib-products-${{ runner.os }}-${{ github.sha }}
+          path: build/stdlib-products/
+          if-no-files-found: error
       - name: Verify Windows current gates
         if: runner.os == 'Windows'
         shell: cmd
