@@ -839,6 +839,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else ++c->location_count;
             }
             break;
+        case XR_LIR_RUNE_ORDINAL:
+            break;
         case XR_LIR_RUNE_FROM_I64:
             c->runtime = true;
             if (c_located(&v->source)) {
@@ -2334,6 +2336,12 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_ITOF: case XR_LIR_FTOI:
             c_float_conversion(c, v);
+            break;
+        case XR_LIR_RUNE_ORDINAL:
+            c_format(c, "    v%" PRIu32 " = (%s)", v->result,
+                v->type == XR_LIR_U32 ? "uint32_t" : "int64_t");
+            c_value(c, v->operands[0]);
+            c_text(c, ";\n");
             break;
         case XR_LIR_RUNE_FROM_I64: {
             uint32_t location = c_located(&v->source) ? ++c->location_cursor : 0;

@@ -320,3 +320,4 @@ XR_LIR_OP(STRING_RUNES, "string_runes", 1)
 /* Give up one scheduler turn, with no dependency or guest result. */
 XR_LIR_OP(TASK_YIELD, "task_yield", 0)
 XR_LIR_OP(TASK_TRACK, "task_track", 1)
+XR_LIR_OP(RUNE_ORDINAL, "rune_ordinal", 1)

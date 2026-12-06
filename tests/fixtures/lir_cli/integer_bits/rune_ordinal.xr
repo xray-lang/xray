@@ -1,0 +1,44 @@
+enum Fault { Rejected }
+
+fn ordinal(value: rune) -> u32 {
+    return value.toUInt32()
+}
+
+fn matches(actual: u32, expected: u32) -> bool {
+    return actual == expected
+}
+
+fn above(actual: u32, floor: u32) -> bool {
+    return actual > floor
+}
+
+fn checkedOrdinal(value: rune, reject: bool) throws(Fault) -> u32 {
+    if (reject) { throw Fault.Rejected }
+    return ordinal(value)
+}
+
+fn exercise() {
+    print(matches(ordinal('\u{0}'), 0))
+    print(matches(ordinal('\u{7f}'), 127))
+    print(matches(ordinal('\u{7ff}'), 2047))
+    print(matches(ordinal('\u{d7ff}'), 55295))
+    print(matches(ordinal('\u{e000}'), 57344))
+    print(matches(ordinal('\u{10ffff}'), 1114111))
+    print(i64('🙂') == 128578)
+    print(above(4294967295, 2147483647))
+
+    const input = "é中🙂".runes()
+    print(matches(ordinal(input.next()), 233))
+    print(matches(ordinal(input.next()), 20013))
+    print(matches(ordinal(input.next()), 128578))
+
+    try {
+        print(matches(checkedOrdinal('\u{10ffff}', true), 1114111))
+    } catch (Fault.Rejected) {
+        print("caught")
+    }
+    const value = try! checkedOrdinal('\u{10ffff}', false)
+    print(matches(value, 1114111))
+}
+
+exercise()

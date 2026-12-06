@@ -270,7 +270,7 @@ static bool rbc_lir_scalar(XrLirType type) {
     // Slot transport carries the exact scalar bits. Operation admission remains separate.
     return type == XR_LIR_I64 || type == XR_LIR_U8 || type == XR_LIR_U64 || type == XR_LIR_I1 ||
         type == XR_LIR_F64 || type == XR_LIR_I8 || type == XR_LIR_I16 || type == XR_LIR_I32 ||
-        type == XR_LIR_F32 || type == XR_LIR_RUNE;
+        type == XR_LIR_F32 || type == XR_LIR_RUNE || type == XR_LIR_U32;
 }
 
 static bool rbc_lir_callable_type(const XrLirModule *module, XrLirType type) {
@@ -567,7 +567,8 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
     XrLirClosureTarget closure = {0};
     if (xr_lir_closure_target_view(input, f, &closure) == XR_LIR_OK)
         for (uint32_t p = 0; p < closure.capture_count; ++p)
-            if (!rbc_lir_scalar(v->parameter_types[p]) && v->parameter_types[p] != XR_LIR_I64_CELL &&
+            if ((!rbc_lir_scalar(v->parameter_types[p]) || v->parameter_types[p] == XR_LIR_U32) &&
+                v->parameter_types[p] != XR_LIR_I64_CELL &&
                 v->parameter_types[p] != XR_LIR_MAP_STRING_I64 &&
                 !rbc_lir_captured_cell(input, v->parameter_types[p]) && !rbc_lir_callable_type(input, v->parameter_types[p])) {
                 rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
@@ -583,12 +584,6 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
             rbc_lir_value_source(input, f, v, 0, d));
         return false;
     }
-    for (uint32_t p = 0; p < v->parameter_count; ++p)
-        if (v->parameter_types[p] == XR_LIR_U32) {
-            rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
-                "U32 is admitted only for closed view slot constants", (XrLirSource){0});
-            return false;
-        }
     if (!rbc_lir_output_values(input, f, v, output,d)) return false;
     if (v->result==XR_LIR_STRING_CELL || v->result==XR_LIR_STRING_REF) {
         rbc_lir_error(d,XR_RBC_COMPILE_UNSUPPORTED,"String bindings have no escaping result receiver",(XrLirSource){0});
@@ -607,7 +602,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
         XrLirType type;
         if (xr_lir_value_type(input, (XrLirValue) {input, f.id, value}, &type) != XR_LIR_OK ||
             (!rbc_lir_scalar(type) && !xr_lir_channel_endpoint(type) && !xr_lir_failure_snapshot(type) && !xr_lir_atomic_handle(type) && !xr_lir_iterator_handle(type) && !xr_lir_task_handle(type) && type != XR_LIR_TASK_GROUP && type != XR_LIR_I64_CELL && type != XR_LIR_I64_REF && type != XR_LIR_STRING && type != XR_LIR_STRING_CELL &&
-             type != XR_LIR_STATE && type != XR_LIR_STATE_REF && type != XR_LIR_U32 &&
+             type != XR_LIR_STATE && type != XR_LIR_STATE_REF &&
              type != XR_LIR_VIEW_FRAME && type != XR_LIR_VIEW_CELL && type != XR_LIR_SLICE_I64 && type != XR_LIR_FUNCTION_SCOPE &&
              !xr_lir_map_value_type(input,type) && !xr_lir_map_local_cell(input, type) && type != XR_LIR_MAP_STRING_I64_REF &&
              type != XR_LIR_SET_I64 && type != XR_LIR_SET_I64_CELL && type != XR_LIR_SET_I64_REF &&
@@ -624,7 +619,8 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
             XrLirStateReference shape = {0};
             if (xr_lir_state_reference_view(input, (XrLirValue){input, f.id, value}, &shape) != XR_LIR_OK ||
                 (!xr_lir_channel_endpoint(shape.payload) && !xr_lir_atomic_handle(shape.payload) && shape.payload != XR_LIR_STRING && shape.payload != XR_LIR_ARRAY &&
-                 shape.payload != XR_LIR_MAP_STRING_I64 && shape.payload != XR_LIR_SET_I64 && !rbc_lir_scalar(shape.payload) && shape.payload != XR_LIR_UNIT &&
+                 shape.payload != XR_LIR_MAP_STRING_I64 && shape.payload != XR_LIR_SET_I64 &&
+                 (!rbc_lir_scalar(shape.payload) || shape.payload == XR_LIR_U32) && shape.payload != XR_LIR_UNIT &&
                  !rbc_lir_aggregate_type(input,shape.payload) && !rbc_lir_inline_type(input,shape.payload) &&
                  !rbc_lir_callable_type(input,shape.payload))) {
                 rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED, "module reference has no bytecode element implementation", (XrLirSource){0});
@@ -672,8 +668,8 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_TASK_WAIT_RESULT || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_TRACK || i->op == XR_LIR_TASK_POLL || i->op == XR_LIR_TASK_CANCEL || i->op == XR_LIR_TASK_CHECK_CANCELLED || i->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || i->op == XR_LIR_TASK_RAISE_CANCEL || i->op == XR_LIR_TASK_RELEASE || i->op == XR_LIR_TASK_IS_MAIN ||
         i->op == XR_LIR_THREAD_JOIN || i->op == XR_LIR_THREAD_DONE ||
         i->op == XR_LIR_TASK_UNWIND_RELEASE || i->op == XR_LIR_MANAGED_FAILURE) return true;
-    if (i->type == XR_LIR_U32 && i->op != XR_LIR_CONST &&
-        i->op != XR_LIR_FIXED_ARRAY_NEW && i->op != XR_LIR_FIXED_ARRAY_GET) return false;
+    if (i->type == XR_LIR_U32 && i->op != XR_LIR_CONST && i->op != XR_LIR_RUNE_ORDINAL &&
+        i->op != XR_LIR_CALL && i->op != XR_LIR_FIXED_ARRAY_NEW && i->op != XR_LIR_FIXED_ARRAY_GET) return false;
     if (rbc_lir_captured_cell_point(input, function, i)) return true;
     if (i->op==XR_LIR_MAP_BORROW && i->operand_count) {
         XrLirType type=XR_LIR_TYPE_INVALID;
@@ -737,7 +733,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
             !xr_lir_callable_accepts(input, i->type, target.callable)) return false;
         if (i->bits==XR_LIR_CLOSURE_OWNED && target.state_capture) return false;
         for (uint32_t p = 0; p < target.capture_count; ++p)
-            if (!rbc_lir_scalar(callee.parameter_types[p]) &&
+            if ((!rbc_lir_scalar(callee.parameter_types[p]) || callee.parameter_types[p] == XR_LIR_U32) &&
                 !rbc_lir_captured_cell(input,callee.parameter_types[p]) &&
                 !rbc_lir_callable_type(input,callee.parameter_types[p]) &&
                 !(i->bits == XR_LIR_CLOSURE_OWNED && callee.parameter_types[p] == XR_LIR_MAP_STRING_I64) &&
@@ -773,7 +769,8 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_FIXED_ARRAY_NEW: case XR_LIR_FIXED_ARRAY_GET:
     case XR_LIR_FIXED_ARRAY_UPDATE:
     case XR_LIR_LITERAL_ADDR:
-    case XR_LIR_CONST: case XR_LIR_RUNE_FROM_I64: case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL:
+    case XR_LIR_RUNE_FROM_I64: case XR_LIR_RUNE_ORDINAL:
+    case XR_LIR_CONST: case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL:
     case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR:
     case XR_LIR_SHL: case XR_LIR_SHR:
     case XR_LIR_NEG: case XR_LIR_DIV: case XR_LIR_REM: case XR_LIR_ICMP:
@@ -1748,6 +1745,8 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_normalize(c, i->type, result, c->slots[i->operands[0]]);
     case XR_LIR_RUNE_FROM_I64:
         return rbc_lir_emit(c, XR_RBC_RUNE_FROM_I64, result, c->slots[i->operands[0]], 0, 0);
+    case XR_LIR_RUNE_ORDINAL:
+        return rbc_lir_emit(c, XR_RBC_MOV, result, c->slots[i->operands[0]], 0, 0);
     case XR_LIR_ITOF: case XR_LIR_FTOI:
         return rbc_lir_emit(c, i->op == XR_LIR_ITOF ? XR_RBC_ITOF : XR_RBC_FTOI,
             result, c->slots[i->operands[0]], 0, 0);
@@ -2875,7 +2874,10 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
         return rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
             "constructed physical types have no bytecode implementation", (XrLirSource) {0});
     for (uint32_t i = 0; i < root.parameter_count; ++i)
-        if (root.parameter_types[i] >= XR_LIR_TYPE_COUNT ||
+        if (root.parameter_types[i] == XR_LIR_U32)
+            return rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
+                "execution entry cannot receive a raw U32 argument", (XrLirSource) {0});
+        else if (root.parameter_types[i] >= XR_LIR_TYPE_COUNT ||
             root.parameter_types[i] == XR_LIR_I64_CELL || root.parameter_types[i] == XR_LIR_I64_REF || root.parameter_types[i] == XR_LIR_STRING_CELL ||
             root.parameter_types[i] == XR_LIR_SET_I64 || root.parameter_types[i] == XR_LIR_SET_I64_CELL || root.parameter_types[i] == XR_LIR_SET_I64_REF ||
             root.parameter_types[i] == XR_LIR_MAP_STRING_I64 || root.parameter_types[i] == XR_LIR_MAP_STRING_I64_CELL || root.parameter_types[i] == XR_LIR_MAP_STRING_I64_REF || root.parameter_types[i] == XR_LIR_STRING || root.parameter_types[i]==XR_LIR_ARRAY ||

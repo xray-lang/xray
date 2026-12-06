@@ -396,6 +396,8 @@ static XrLirType lower_type(const Lower *c, XrXirType type) {
         return XR_LIR_I64;
     if (type == XR_XIR_U8)
         return XR_LIR_U8;
+    if (type == XR_XIR_U32)
+        return XR_LIR_U32;
     if (type == XR_XIR_U64)
         return XR_LIR_U64;
     /* Narrow scalars and their bit operations preserve the exact width.
@@ -979,6 +981,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CONST_FLOAT:
         case XR_XIR_CONST_RUNE:
         case XR_XIR_INTEGER_TO_RUNE:
+        case XR_XIR_RUNE_TO_INTEGER:
         case XR_XIR_COPY:
         case XR_XIR_TO_STRING:
         case XR_XIR_CONCAT_STRING:
@@ -1269,7 +1272,8 @@ static bool lower_state_layout(Lower *c) {
          * would lose the go that names its worker's business error. */
         if (xr_lir_task_handle(physical.payload) && lower_task_error(c, type) != XR_XIR_NEVER)
             return lower_unsupported(c, "module slot holding a task whose worker may throw");
-        if (physical.array_element == XR_LIR_I1 || xr_lir_array_inner_element(c->module, physical.array_element) ||
+        if (physical.payload == XR_LIR_U32 || physical.array_element == XR_LIR_I1 ||
+            xr_lir_array_inner_element(c->module, physical.array_element) ||
             !xr_lir_internal_state_payload(c->module, physical.payload, &physical.size, &physical.alignment)) {
             XrLirSource source = lower_slot_source(c, s);
             lower_error_source(c, XR_LIR_UNSUPPORTED,
@@ -2432,6 +2436,10 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     }
     if (lower_width_arithmetic(op->op) && lower_narrow_scalar(op->type))
         return lower_unsupported(c, "arithmetic on a narrow scalar");
+    if (op->type == XR_XIR_U32 &&
+        (op->op == XR_XIR_AND_INT || op->op == XR_XIR_OR_INT || op->op == XR_XIR_XOR_INT ||
+         op->op == XR_XIR_SHL_INT || op->op == XR_XIR_SHR_INT))
+        return lower_unsupported(c, "bit operation on u32");
     if (lower_float_width_operation(op->op)) {
         XrXirType left = xr_xir_operand_type(f, op->args[0]);
         XrXirType right = op->op == XR_XIR_NEG_FLOAT ? XR_XIR_UNIT : xr_xir_operand_type(f, op->args[1]);
@@ -2986,6 +2994,11 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
         parameters[p] = lower_type(c, f->parameters[p]);
         if (c->owned_bindings && c->owned_bindings[index] && c->owned_bindings[index][p])
             parameters[p] = lower_owned_cell_type(c, f->parameters[p]);
+        if (parameters[p] == XR_LIR_U32 && p < identity->capture_count) {
+            xr_free(name);
+            xr_free(parameters);
+            return lower_unsupported(c, "captured u32 parameter");
+        }
         if (parameters[p] == XR_LIR_I64_CELL && (identity->cleanup_owner || p >= identity->capture_count)) {
             if (c->closure_types && c->closure_types[index]) {
                 xr_free(name);
@@ -3621,6 +3634,8 @@ static XrLirOp lower_operation(const LowerFunction *f, const XrXirInstruction *o
             return XR_LIR_CONST;
         case XR_XIR_INTEGER_TO_RUNE:
             return XR_LIR_RUNE_FROM_I64;
+        case XR_XIR_RUNE_TO_INTEGER:
+            return XR_LIR_RUNE_ORDINAL;
         case XR_XIR_ADD_INT:
             return XR_LIR_ADD;
         case XR_XIR_SUB_INT:
@@ -4362,7 +4377,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     } else {
         instruction.operand_count =
             op->op == XR_XIR_NEG_FLOAT || op->op == XR_XIR_CONVERT_NUMBER ||
-            op->op == XR_XIR_INTEGER_TO_RUNE ? 1u : 2u;
+            op->op == XR_XIR_INTEGER_TO_RUNE || op->op == XR_XIR_RUNE_TO_INTEGER ? 1u : 2u;
         for (uint32_t a = 0; a < instruction.operand_count; ++a)
             if (!lower_value(f, op->args[a], &operands[a]))
                 return false;
