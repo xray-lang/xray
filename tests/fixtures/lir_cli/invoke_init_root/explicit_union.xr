@@ -1,0 +1,12 @@
+enum MissingStartupError { Missing { item: i64 } }
+enum InvalidStartupError { Invalid }
+
+fn load(mode: i64) throws(MissingStartupError | InvalidStartupError) -> i64 {
+    if (mode == 1) { throw MissingStartupError.Missing { item: 27 } }
+    if (mode == 2) { throw InvalidStartupError.Invalid }
+    return 42
+}
+
+print(try load(0))
+print(try load(1))
+print("unreachable")

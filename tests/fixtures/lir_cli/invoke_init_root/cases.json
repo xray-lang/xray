@@ -41,5 +41,12 @@
     "exit": 1,
     "stdout_utf8": "slotless:enter\n",
     "stderr_utf8": "[Uncaught Error] SlotlessStartupError.Refused(91)\n"
+  },
+  "explicit_union": {
+    "source": "explicit_union.xr",
+    "set_env": {},
+    "exit": 1,
+    "stdout_utf8": "42\n",
+    "stderr_utf8": "[Uncaught Error] MissingStartupError.Missing(27)\n"
   }
 }
