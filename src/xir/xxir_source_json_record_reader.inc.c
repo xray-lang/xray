@@ -56,7 +56,8 @@ static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, ui
     bool integer_value = target && xir_json_integer_tree_payload(&ctx->types, target);
     bool decoded = integer_value && mode == XR_XIR_JSON_DECODE_OBJECT ?
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_NONE,.type=declaration->result}, &result) :
-        target ? source_json_decode_checked(ctx, site, target, formals[0], integer_value ? NULL : &formals[1], &result) :
+        target ? source_json_decode_checked(ctx, site, target, formals[0], integer_value ? NULL : &formals[1],
+            false, &result) :
         mode == XR_XIR_JSON_PARSE_WITH_REST ? source_json_parse_rest_value(ctx, site,
             xir_json_with_rest_payload(&ctx->types, declaration->result), declaration->result, formals, classes, &result) :
         nullable ? source_json_parse_optional_record(ctx, site, &input, classes, nullable, &result) :
