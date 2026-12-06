@@ -42,8 +42,10 @@
 #include <string.h>
 #include <stdatomic.h>
 
-_Static_assert((int)XR_LIR_TASK_OWNER_MAX == (int)XRT_TASK_LOCAL_OWNER_MAX,
-    "LIR and register continuations agree on local Task owner slots");
+_Static_assert(XR_LIR_TASK_OWNER_MAX == UINT8_MAX + 1u,
+    "LIR local Task owners fit the encoded slot width");
+_Static_assert(XRT_TASK_LOCAL_OWNER_MAX == UINT8_MAX + 1u,
+    "Register local Task owners fit the encoded slot width");
 
 /* A generator call carries its arguments in the runtime's fixed producer record. */
 XR_STATIC_ASSERT(XR_LIR_GENERATOR_ARGUMENTS == XRT_GENERATOR_ARGUMENTS, "LIR and runtime agree on generator arguments");
