@@ -117,8 +117,11 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
         return true;
     case XR_LIR_CHANNEL_CLOSE:
         return xr_lir_channel_endpoint(f->values[op->operands[0] - 1].type);
+    case XR_LIR_ATOMIC_LOAD: case XR_LIR_ATOMIC_STORE:
+        return f->values[op->operands[0] - 1].type == XR_LIR_ATOMIC_BOOL;
     case XR_LIR_VALUE_DROP:
         return xr_lir_class_payload(m, f->values[op->operands[0] - 1].type, NULL) ||
+            f->values[op->operands[0] - 1].type == XR_LIR_ATOMIC_BOOL ||
             xr_lir_channel_endpoint(f->values[op->operands[0] - 1].type) ||
             xr_lir_channel_pair(m, f->values[op->operands[0] - 1].type);
     case XR_LIR_STATE_REFERENCE: return true;
@@ -176,6 +179,16 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
             if (lir_pod_scalar(fields[i].type) >= XR_POD_SCALAR_COUNT) return false;
         return true;
     }
+    case XR_LIR_NULLABLE_SOME: case XR_LIR_NULLABLE_NONE: {
+        XrLirTypeView optional, member;
+        const XrLirRecordField *fields;
+        const XrLirSumVariant *variants;
+        uint32_t field_count, variant_count;
+        return !xr_lir_boxed_type(m, op->type) &&
+            xr_lir_type_view(m, op->type, &optional) == XR_LIR_OK && optional.kind == XR_LIR_TYPE_NULLABLE &&
+            xr_lir_type_view(m, optional.element, &member) == XR_LIR_OK && member.kind == XR_LIR_TYPE_SUM &&
+            xr_lir_sum_variants(m, optional.element, &fields, &field_count, &variants, &variant_count) && !field_count;
+    }
     case XR_LIR_SUM_TAG: case XR_LIR_SUM_GET:
         /* An inline sum's tag or scalar field is read in place. */
         return lir_cleanup_scalar(op->type) && !xr_lir_boxed_type(m, f->values[op->operands[0] - 1].type);
@@ -190,7 +203,7 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     }
 }
 
-static bool lir_cleanup_captures(const XrLirFunctionData *f, const LirGraph *g,
+static bool lir_cleanup_captures(const XrLirModule *m, const XrLirFunctionData *f, const LirGraph *g,
     uint32_t block, const XrLirCleanupBlock *registration, const XrLirFunctionData *target) {
     if (registration->capture_count != target->parameter_count ||
         (registration->capture_count && (!registration->captures || !target->parameter_types))) return false;
@@ -202,6 +215,10 @@ static bool lir_cleanup_captures(const XrLirFunctionData *f, const LirGraph *g,
         XrLirType actual = f->values[value - 1].type, expected = target->parameter_types[a];
         if (actual != expected && !(expected == XR_LIR_I64_REF && actual == XR_LIR_I64_CELL))
             return false;
+        if (xr_lir_class_payload(m, actual, NULL) &&
+            (xr_lir_class_storage(m, actual) || registration->capture_count != 1 ||
+                target->consumed_parameter_count || !f->parameter_count ||
+                f->parameters[0] != value || lir_consumed_formal(f, value))) return false;
     }
     return true;
 }
@@ -943,7 +960,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             uint32_t target = meta->registration;
             if (lir_cleanup_registration(m, owner, target) != meta || target == from ||
                 remaining != from || term->op != XR_LIR_BR ||
-                !lir_cleanup_captures(f, g, b, meta, &m->functions[target - 1])) return false;
+                !lir_cleanup_captures(m, f, g, b, meta, &m->functions[target - 1])) return false;
             remaining = target;
         }
         if (term->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED) {

@@ -1,0 +1,23 @@
+enum Refusal { Failed { code: i64 } }
+
+fn interrupt() throws(Refusal) -> i64 {
+    throw Refusal.Failed { code: 29 }
+}
+
+final class Gate {
+    private _busy: Atomic<bool>
+    init() { this._busy = Atomic<bool>(false) }
+
+    run() {
+        this._busy.store(true, Ordering.Release)
+        defer {
+            this._busy.store(false, Ordering.Release)
+            if (!this._busy.load(Ordering.Acquire)) { print(41) }
+        }
+        print(try! interrupt())
+        print(-42)
+    }
+}
+
+const gate = Gate()
+gate.run()

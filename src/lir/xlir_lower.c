@@ -4244,8 +4244,12 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrLirValue *arguments = count ? lower_alloc(c, count, sizeof(*arguments)) : NULL;
         if (count && !arguments) return false;
         bool good = true;
+        bool borrow_receiver = class_field && (f->source->blocks[b].frontier ||
+            c->source->declarations->functions[c->function].cleanup_owner) &&
+            lower_cleanup_boolean_field(c, f->source, op);
         for (uint32_t n = 0; n < count && good; ++n)
-            good = lower_value(f, aggregate_new ? f->source->operands[op->args[0] + n] : op->args[0], &arguments[n]);
+            good = borrow_receiver ? lower_build(c, xr_lir_function_parameter(c->module, f->function, 0,
+                &arguments[n])) : lower_value(f, aggregate_new ? f->source->operands[op->args[0] + n] : op->args[0], &arguments[n]);
         XrLirInstruction value = {.op=class_new ? XR_LIR_CLASS_NEW : class_field ? XR_LIR_CLASS_FIELD :
             aggregate_new ? XR_LIR_RECORD_NEW : XR_LIR_RECORD_FIELD,
             .type=lower_type(c, op->type), .operands=arguments, .operand_count=count,

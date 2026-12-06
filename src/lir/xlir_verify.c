@@ -2306,6 +2306,8 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
             if (xr_lir_iterator_handle(type) && lir_iterator_closer(m, function)) continue;
             /* A borrowed handle its owner's scope keeps alive, for a join. */
             if (xr_lir_task_handle(type)) continue;
+            if (f->parameter_count == 1 && !f->consumed_parameter_count &&
+                xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)) continue;
             if (type != XR_LIR_I64 && type != XR_LIR_I1 && type != XR_LIR_I64_REF) return false;
         }
     } else if (f->cleanup_registration) return false;

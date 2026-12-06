@@ -39,5 +39,11 @@
     "exit": 0,
     "stdout": "3\n4\n9\n",
     "stderr": ""
+  },
+  "class_receiver": {
+    "exit": 1,
+    "stdout": "true\n41\n",
+    "stderr": "[Uncaught Cancellation] at {source}:36:1-36:1\n",
+    "set_env": {"XRAY_WORKERS": "2"}
   }
 }

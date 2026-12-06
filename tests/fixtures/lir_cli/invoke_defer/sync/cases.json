@@ -57,5 +57,13 @@
     "exit": 0,
     "stdout": "99\n22\n",
     "stderr": ""
+  },
+  "class_receiver": {
+    "exit": 0,
+    "stdout": "false\n7\nfalse\n13\nfalse\n",
+    "stderr": ""
+  },
+  "other_class_receiver_refused": {
+    "lowering_error": ":5:9: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet"
   }
 }

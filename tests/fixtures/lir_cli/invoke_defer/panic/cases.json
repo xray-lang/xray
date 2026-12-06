@@ -60,5 +60,10 @@
     "exit": 1,
     "stdout": "2\n1\n",
     "stderr": "[Uncaught Panic] E0421: modulo by zero\n"
+  },
+  "class_receiver": {
+    "exit": 1,
+    "stdout": "41\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Refusal.Failed(29)\n"
   }
 }

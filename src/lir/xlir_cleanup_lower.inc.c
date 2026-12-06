@@ -16,6 +16,40 @@ static bool lower_cleanup_cell(const Lower *c, XrXirType type) {
     return xr_xir_cell_element(c->source->types, type) == XR_XIR_I64;
 }
 
+/* A registered helper may read its owning method's existing class receiver.
+ * The method's caller keeps that receiver live through each cleanup edge. */
+static bool lower_cleanup_class_receiver(const Lower *c, const XrXirFunction *f) {
+    const XrXirFunctionIdentity *identities = c->source->declarations->functions;
+    const XrXirFunctionIdentity *identity = &identities[f - c->source->functions];
+    const XrXirFunctionIdentity *method = identity;
+    if (identity->cleanup_owner) {
+        method = &identities[identity->cleanup_owner - 1];
+        if (identity->method_kind != XR_XIR_MEMBER_HELPER || f->parameter_count != 1 ||
+            method->nominal_owner != identity->nominal_owner) return false;
+    }
+    if (method->method_kind != XR_XIR_READ_METHOD || !f->parameter_count) return false;
+    XrXirType type = f->parameters[0];
+    if (!xr_xir_type_is_class(c->source->types, type) ||
+        xr_xir_declared_parameter_mode(c->source->types, type, f->consume_parameters,
+            f->consume_parameter_count, 0) != XR_PARAM_READ) return false;
+    const XrXirTypeNode *receiver = xr_xir_type_node(c->source->types, type);
+    return receiver->nominal.declaration + 1 == method->nominal_owner;
+}
+
+static bool lower_cleanup_receiver_capture(const Lower *c, const XrXirFunction *owner,
+    const XrXirInstruction *registration) {
+    const XrXirFunction *target = &c->source->functions[registration->immediate];
+    return registration->args[1] == 1 && !owner->operands[registration->args[0]] &&
+        lower_cleanup_class_receiver(c, target) && lower_cleanup_class_receiver(c, owner) &&
+        owner->parameters[0] == target->parameters[0];
+}
+
+static bool lower_cleanup_boolean_field(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    return op && op->op == XR_XIR_CLASS_GET && !op->args[0] &&
+        xr_xir_atomic_element(c->source->types, op->type) == XR_XIR_BOOL &&
+        lower_cleanup_class_receiver(c, f);
+}
+
 /* A captured binding is read in the callback, after all intervening stores. */
 static const XrXirInstruction *lower_directory_cleanup_call(const Lower *c, uint32_t function) {
     const XrXirFunctionIdentity *ids = c->source->declarations->functions;
@@ -63,7 +97,11 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
     case XR_XIR_SLOT_LOAD: case XR_XIR_CLASS_NEW:
         return xir_task_local_key_type(c->source->types,op->type);
     case XR_XIR_CLASS_GET:
-        return xir_task_local_key_type(c->source->types,xr_xir_operand_type(f,op->args[0]));
+        return xir_task_local_key_type(c->source->types,xr_xir_operand_type(f,op->args[0])) ||
+            lower_cleanup_boolean_field(c, f, op);
+    case XR_XIR_ATOMIC_LOAD: case XR_XIR_ATOMIC_STORE:
+        return op->args[1] && op->args[0] < f->operand_count &&
+            lower_cleanup_boolean_field(c, f, lower_place_definition(f, f->operands[op->args[0]]));
     case XR_XIR_LOCAL_READ: case XR_XIR_LOCAL_WRITE: case XR_XIR_LOCAL_UNINIT:
         /* Verified slot initialization and reads never invoke guest code. */
         return true;
@@ -104,7 +142,11 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
     case XR_XIR_LT_INT: case XR_XIR_LE_INT: case XR_XIR_GT_INT: case XR_XIR_GE_INT:
         return lower_cleanup_scalar(xr_xir_operand_type(f, op->args[0]));
     case XR_XIR_ENUM_NEW:
-        return lower_exact_error_bound(c, function, op->type) && lower_is_plain_error_enum(c, op->type);
+        return (lower_exact_error_bound(c, function, op->type) && lower_is_plain_error_enum(c, op->type)) ||
+            (xr_xir_nominal_native_ordering(c->source->types, op->type) && lower_cleanup_class_receiver(c, f));
+    case XR_XIR_NULLABLE_SOME: case XR_XIR_NULLABLE_NONE:
+        return xr_xir_nominal_native_ordering(c->source->types, xr_xir_nullable_element(c->source->types, op->type)) &&
+            lower_cleanup_class_receiver(c, f);
     case XR_XIR_PRINT: {
         if (op->args[1] != 1 || op->args[0] >= f->operand_count) return false;
         uint32_t value = f->operands[op->args[0]];
@@ -242,11 +284,12 @@ static bool lower_cleanup_admit(Lower *c, const XrXirFunction *f, const XrXirIns
         target->parameter_count != op->args[1] || !target->block_count)
         return lower_unsupported(c, "invalid cleanup body role");
     if (lower_iterator_cleanup_helper(c, index)) return lower_mark(c, index);
+    bool receiver = lower_cleanup_receiver_capture(c, f, op);
     for (uint32_t p = 0; p < target->parameter_count; ++p) {
         const XrXirType type = target->parameters[p];
         bool binding = lower_cleanup_cell(c, type);
         /* A defer may join a Thread: the body borrows the handle its scope owns. */
-        if (!binding && !lower_cleanup_scalar(type) && !xr_xir_type_is_thread(c->source->types, type))
+        if (!binding && !receiver && !lower_cleanup_scalar(type) && !xr_xir_type_is_thread(c->source->types, type))
             return lower_unsupported(c, "cleanup capture is not a scalar or live scalar binding");
         c->scalar_bindings |= binding;
     }
@@ -263,9 +306,12 @@ static bool lower_cleanup_arguments(LowerFunction *f, const XrXirInstruction *re
     if (!*physical_count) return true;
     XrLirValue *arguments = lower_alloc(f->owner, *physical_count, sizeof(*arguments));
     if (!arguments) return false;
+    bool receiver = lower_cleanup_receiver_capture(f->owner, f->source, registration);
     for (uint32_t a = 0; a < count; ++a) {
         uint32_t value = f->source->operands[registration->args[0] + a];
-        if (!lower_value(f, value, &arguments[a])) { xr_free(arguments); return false; }
+        bool good = receiver ? lower_build(f->owner, xr_lir_function_parameter(
+            f->owner->module, f->function, 0, &arguments[a])) : lower_value(f, value, &arguments[a]);
+        if (!good) { xr_free(arguments); return false; }
     }
     if(hidden) arguments[count]=f->state;
     *output = arguments;
