@@ -204,7 +204,8 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     }
 }
 static bool library_catalog_builtin(XrXirType type) {
-    return type == XR_XIR_JSON_VALUE || type == XR_XIR_I64 || type == XR_XIR_BOOL || type == XR_XIR_STRING || type == XR_XIR_F32 || type == XR_XIR_F64;
+    return type == XR_XIR_JSON_VALUE || type == XR_XIR_I64 || type == XR_XIR_BOOL ||
+        type == XR_XIR_STRING || type == XR_XIR_F32 || type == XR_XIR_F64 || type == XR_XIR_RUNE;
 }
 /* Common verification validates access, ownership and every recursive type first.
  * Import admits only the ordinary value families whose full type and body
@@ -212,8 +213,8 @@ static bool library_catalog_builtin(XrXirType type) {
  * direct Cell state stays closed. Task boundaries retain their common proof. */
 static bool library_catalog_state_type(const XrXirTypes *types,XrXirType type) {
     if (xr_xir_type_is_cell(types,type)) type=xr_xir_cell_element(types,type);
-    /* Floating bodies do not extend the admitted module-state surface. */
-    if (type==XR_XIR_F32 || type==XR_XIR_F64) return false;
+    /* Value types admitted in bodies do not extend module state. */
+    if (type == XR_XIR_F32 || type == XR_XIR_F64 || type == XR_XIR_RUNE) return false;
     if (type==XR_XIR_UNIT || library_catalog_builtin(type)) return true;
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
     if (!node) return false;
@@ -329,7 +330,7 @@ static XrXirStatus library_catalog_generic(const XrXirModule *module, const XrXi
     for (uint32_t a = 0; a < generic->argument_count; ++a) {
 
         XrXirType type=generic->arguments[a];
-        if (!library_catalog_type(module,generic,type) && !xr_xir_type_is_number(type) && type!=XR_XIR_RUNE)
+        if (!library_catalog_type(module,generic,type) && !xr_xir_type_is_number(type))
             return XR_XIR_BAD_STAGE;
     }
     return XR_XIR_OK;
