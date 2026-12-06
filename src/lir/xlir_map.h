@@ -37,6 +37,9 @@ static inline XrLirType xr_lir_map_element(XrLirType type) {
     if (type == XR_LIR_MAP_STRING_F64) return XR_LIR_F64;
     return XR_LIR_TYPE_INVALID;
 }
+static inline bool xr_lir_readonly_class_map(XrLirType type) {
+    return type == XR_LIR_MAP_STRING_BOOL || type == XR_LIR_MAP_STRING_F64;
+}
 XR_FUNC XrLirStatus xr_lir_json_map_type(XrLirModule *, XrLirType element, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_record_map_type(XrLirModule *, XrLirType element, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_local_map_binding_type(XrLirModule *, XrLirType map, XrLirType *);

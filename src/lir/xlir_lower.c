@@ -5920,10 +5920,44 @@ static bool lower_math_lerp_callable(Lower *c, XrLirFunction function) {
         lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
 
+static bool lower_constructor_fields_supported(Lower *c, uint32_t index) {
+    const XrXirDeclarations *declarations = c->source->declarations;
+    if (!declarations || !declarations->functions) return true;
+    const XrXirFunctionIdentity *identity = &declarations->functions[index];
+    if (identity->method_kind != XR_XIR_CONSTRUCTOR_FIELDS) return true;
+    const XrXirTypes *types = c->source->types;
+    const XrXirNominalTable *nominals = types ? types->nominals : NULL;
+    const XrXirTypeNode *tuple = xr_xir_type_node(types, c->source->functions[index].result);
+    if (!nominals || !identity->nominal_owner || identity->nominal_owner > nominals->count ||
+        !tuple || tuple->kind != XR_XIR_TYPE_TUPLE || (tuple->parameter_count && !tuple->parameters)) {
+        lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked class constructor field signature");
+        return false;
+    }
+    const uint32_t owner = identity->nominal_owner - 1;
+    const XrXirNominalIdentity *projected = nominals->identities ? &nominals->identities[owner] : NULL;
+    const XrXirNominalDeclaration *declared = nominals->declarations ? &nominals->declarations[owner] : NULL;
+    if (projected ? projected->field_count != tuple->parameter_count || (tuple->parameter_count && !projected->fields) :
+        !declared || declared->field_count != tuple->parameter_count || (tuple->parameter_count && !declared->fields)) {
+        lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked class constructor field owner");
+        return false;
+    }
+    /* Implicit construction already admits readonly projections of legacy
+     * nullable Bool Map slots. The new staged constructor requires const. */
+    for (uint32_t field = 0; field < tuple->parameter_count; ++field) {
+        const uint32_t flags = projected ? projected->fields[field].flags : declared->fields[field].flags;
+        const XrXirTypeNode *type = xr_xir_type_node(types, tuple->parameters[field].type);
+        if ((flags & XR_XIR_FIELD_MUTABLE) && type && type->kind == XR_XIR_TYPE_NULLABLE &&
+            xr_xir_map_key(types, type->element) == XR_XIR_STRING && xr_xir_map_element(types, type->element) == XR_XIR_BOOL)
+            return lower_unsupported(c, "constructor staging for a writable optional Bool Map field");
+    }
+    return true;
+}
+
 static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
     c->function = index;
     c->block = 0;
     c->instruction = UINT32_MAX;
+    if (!lower_constructor_fields_supported(c, index)) return false;
     if (c->math_lerp.id && index + 1 == c->math_lerp_source)
         return lower_math_lerp_callable(c, c->functions[index]);
     if (lower_package_c_i64(c, index)) return true;

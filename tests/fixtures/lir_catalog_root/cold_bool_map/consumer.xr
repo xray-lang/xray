@@ -1,4 +1,4 @@
-import {flags, hasFlag, emptyFlags, selectFlags, sameOptional, checkedFlags, flagSet, flagKey, collectFlags, Fault} from "std/time/plain_map"
+import {flags, hasFlag, emptyFlags, selectFlags, sameOptional, checkedFlags, flagSet, flagKey, collectFlags, FlagBox, retainedFlags, DefaultFlags, Fault} from "std/time/plain_map"
 
 fn run() {
     const ordered = flags("末")
@@ -66,5 +66,18 @@ fn run() {
     print(collected.keys()[0])
     print(collected["二"])
     print(collected["一"])
+    const box = FlagBox(local, local)
+    const retained = retainedFlags(local)!
+    local.set("先", false)
+    print(box.required.keys()[0])
+    print(box.required["先"])
+    print(box.selected!["先"])
+    print(retained["先"])
+    print(local["先"])
+    print(FlagBox(empty, null).selected == null)
+    print(len(retainedFlags(empty)!))
+    const defaults = DefaultFlags()
+    print(defaults.selected == null)
+    print(defaults.twice == null)
 }
 run()

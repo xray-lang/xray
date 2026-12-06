@@ -48,3 +48,22 @@ export fn collectFlags(keys: Array<string>) throws(Fault) -> Map<string, bool> {
     }
     return flags
 }
+
+export class FlagBox {
+    const required: Map<string, bool>
+    const selected: Map<string, bool>?
+
+    init(required: Map<string, bool>, selected: Map<string, bool>?) {
+        this.required = required
+        this.selected = selected
+    }
+}
+
+export fn retainedFlags(selected: Map<string, bool>?) -> Map<string, bool>? {
+    return FlagBox(emptyFlags(), selected).selected
+}
+
+export class DefaultFlags {
+    selected: Map<string, bool>? = null
+    const twice: Map<string, bool>? ? = null
+}

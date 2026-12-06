@@ -137,9 +137,13 @@ static const XrtValuePlan *nullable_leaf(const XrtValuePlan *plan) {
     return plan;
 }
 
-static bool optional_f64_map(const XrtValuePlanSpec *spec) {
+static bool readonly_class_map_kind(XrtValueKind kind) {
+    return kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64;
+}
+
+static bool optional_readonly_class_map(const XrtValuePlanSpec *spec) {
     return spec->kind == XRT_VALUE_NULLABLE &&
-        spec->nullable.element->view.kind == XRT_VALUE_MAP_STRING_F64;
+        readonly_class_map_kind(spec->nullable.element->view.kind);
 }
 
 static bool managed_nullable(const XrtValuePlan *plan, bool named) {
@@ -163,8 +167,7 @@ static bool record_checked_array(const XrtValuePlanSpec *spec) {
 
 static bool record_map_kind(XrtValueKind kind) {
     return kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
-        kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
-        kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
+        readonly_class_map_kind(kind) || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
         kind == XRT_VALUE_MAP_STRING_RECORD;
 }
 
@@ -234,8 +237,8 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
     return kind == XRT_VALUE_I64 || kind == XRT_VALUE_BOOL || kind == XRT_VALUE_F64 || kind == XRT_VALUE_RUNE ||
         plan->view.json_scalar || (!named && (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
             kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
-            kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
-            kind == XRT_VALUE_MAP_STRING_RECORD || optional_f64_map(&plan->view) ||
+            readonly_class_map_kind(kind) || kind == XRT_VALUE_MAP_STRING_RECORD ||
+            optional_readonly_class_map(&plan->view) ||
             record_nested_array(&plan->view) ||
             xrt_value_spec_payloadless_sum(&plan->view))) ||
         kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
@@ -416,12 +419,13 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
             !spec->element->view.field_count;
     const XrtValuePlanSpec *payload = &spec->element->view;
     for (size_t i = 0; i < payload->field_count; ++i) {
-        const XrtValueSlotSpec *slot = &payload->fields[i];
-        const XrtValuePlanSpec *field = &slot->type->view;
-        if (record_nested_array(field) || field->kind == XRT_VALUE_MAP_STRING_RECORD ||
-            field->kind == XRT_VALUE_MAP_STRING_BOOL || optional_record_map_field(field) ||
-            (nullable_leaf(slot->type)->view.kind == XRT_VALUE_MAP_STRING_F64 &&
-                ((field->kind != XRT_VALUE_MAP_STRING_F64 && !optional_f64_map(field)) || slot->flags))) return false;
+        const XrtValueSlotSpec *field = &payload->fields[i];
+        const XrtValuePlanSpec *member = &field->type->view;
+        if (record_nested_array(member) || member->kind == XRT_VALUE_MAP_STRING_RECORD ||
+            optional_record_map_field(member) ||
+            (nullable_leaf(field->type)->view.kind == XRT_VALUE_MAP_STRING_F64 &&
+                ((member->kind != XRT_VALUE_MAP_STRING_F64 && !optional_readonly_class_map(member)) ||
+                    field->flags))) return false;
     }
     if (!spec->class_parent) return true;
     const XrtValuePlanSpec *parent = &spec->class_parent->view;
@@ -886,8 +890,7 @@ static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char
                 if (payload_child(bytes, shape->owned_offsets[i])) return false;
             leaf += shape->owned_count;
         } else {
-            if ((check_leaf ||
-                record_map_kind(shape->kind) || record_checked_array(shape) ||
+            if ((check_leaf || record_map_kind(shape->kind) || record_checked_array(shape) ||
                 xrt_value_kind_is_channel_endpoint(shape->kind) ||
                 xrt_value_kind_is_task_array(shape->kind)) &&
                 (offset || !class_leaf_matches(part, payload_child(bytes, 0)))) return false;
