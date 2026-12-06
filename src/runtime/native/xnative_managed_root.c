@@ -705,16 +705,12 @@ XR_FUNCDEF uint8_t *xrt_managed_frame_scalar_byte(XrtManagedFrame *frame, size_t
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_managed_slot_edit_local(XrtManagedFrame *frame, size_t binding,
-    size_t workspace, XrtManagedPayloadEdit edit, void *context) {
+    XrtManagedPayloadEdit edit, void *context) {
     if (!edit) return XRT_MANAGED_ARGUMENT;
-    if (!frame || !frame->root || frame->root->busy ||
-        binding >= frame->slot_count || workspace >= frame->slot_count || binding == workspace)
+    if (!frame || !frame->root || frame->root->busy || binding >= frame->slot_count) return XRT_MANAGED_OK;
+    XrtManagedSlot *slot = &xrt_managed_frame_slots(frame)[binding];
+    if (slot->owner_offset == SIZE_MAX || slot->pending.value || slot->pending.allocation_bytes)
         return XRT_MANAGED_OK;
-    XrtManagedSlot *slots = xrt_managed_frame_slots(frame);
-    XrtManagedSlot *slot = &slots[binding], *stage = &slots[workspace];
-    if (slot->owner_offset == SIZE_MAX || stage->owner_offset == SIZE_MAX ||
-        slot->owner_offset == stage->owner_offset || slot->pending.value || slot->pending.allocation_bytes ||
-        !slot_empty(frame, stage)) return XRT_MANAGED_OK;
     XrtManagedHeader *owner = *frame_owner(frame, slot);
     if (!owner) return XRT_MANAGED_OK;
     XrtManagedRoot *root = frame->root;

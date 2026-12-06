@@ -29,6 +29,6 @@ XR_FUNC XrtManagedStatus xrt_set_backing_try_update(XrtSetBacking *,
     const XrtSetUpdate *, bool *applied, bool *removed);
 XR_FUNC XrtManagedStatus xrt_set_backing_update_create(
     const XrtBackingTypes *, const XrtSetBacking *, const XrtSetUpdate *, bool *removed, XrtManagedHeader **empty);
-XR_FUNC XrtManagedStatus xrt_set_update_place(XrtPlace, XrtManagedFrame *, size_t workspace,
+XR_FUNC XrtManagedStatus xrt_set_update_place(XrtPlace,
     const XrtBackingTypes *, const XrtSetUpdate *, bool *removed);
 #endif // XNATIVE_SET_BACKING_H

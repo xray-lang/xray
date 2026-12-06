@@ -50,10 +50,10 @@ extern "C" {
 XRAY_API XrtManagedHeader *xrt_native_set_create(const XrtSetInput *, uint32_t source_id);
 XRAY_API bool xrt_native_set_contains(const XrtManagedHeader *, int64_t key, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_set_display(const XrtManagedHeader *, uint32_t source_id);
-/* The real binding and independent empty workspace enter one replacement
- * transaction. A failure preserves the binding and removed. References decide
- * only whether COW is necessary; they never grant mutation authority. */
-XRAY_API void xrt_native_set_update_place(XrtPlace, XrtManagedFrame *, size_t workspace,
+/* The real binding's domain is held for the whole update. A failure
+ * preserves the binding and removed. References decide only whether COW is
+ * necessary; they never grant mutation authority. */
+XRAY_API void xrt_native_set_update_place(XrtPlace,
     const XrtSetUpdate *, bool *removed, uint32_t source_id);
 #ifdef __cplusplus
 }

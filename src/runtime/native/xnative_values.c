@@ -1029,12 +1029,12 @@ XRAY_API void xrt_native_cell_map_write(XrtManagedHeader *cell, const XrtManaged
     XrtManagedStatus status = xrt_map_cell_write_exclusive((XrtMapCell *)cell,(const XrtMapBacking *)map);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
 }
-XRAY_API void xrt_native_cell_map_update(XrtManagedHeader *cell, XrtManagedFrame *frame, size_t workspace,
+XRAY_API void xrt_native_cell_map_update(XrtManagedHeader *cell,
     const XrtMapUpdate *update, bool *removed, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id),&types);
     if (status == XRT_MANAGED_OK)
-        status = xrt_map_cell_update_exclusive((XrtMapCell *)cell,frame,workspace,types,update,removed);
+        status = xrt_map_cell_update_exclusive((XrtMapCell *)cell,types,update,removed);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
 }
 XRAY_API XrtExternalOwner xrt_native_cell_map_binding(XrtManagedHeader *cell, uint32_t source_id) {
@@ -1514,17 +1514,16 @@ XRAY_API int64_t xrt_native_map_index(const XrtManagedHeader *map, const XrtStri
     if (!xrt_native_map_get(map, key, &value, source_id)) xrt_typed_panic(431, source_id);
     return value;
 }
-XRAY_API void xrt_native_map_update_place(XrtPlace binding, XrtManagedFrame *frame, size_t workspace,
+XRAY_API void xrt_native_map_update_place(XrtPlace binding,
     const XrtMapUpdate *update, bool *removed, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
     bool applied = false;
-    /* One real Frame already protects both slots during key retirement. */
-    if (status == XRT_MANAGED_OK && frame && binding.frame == frame && !binding.external &&
-        binding.nulls == XRT_PLACE_NONNULL)
-        status = xrt_map_try_update_local(frame, binding.slot, workspace, update, &applied, removed);
+    /* The binding's real Frame protects it during key retirement. */
+    if (status == XRT_MANAGED_OK && binding.frame && !binding.external && binding.nulls == XRT_PLACE_NONNULL)
+        status = xrt_map_try_update_local(binding.frame, binding.slot, update, &applied, removed);
     if (status == XRT_MANAGED_OK && !applied)
-        status = xrt_map_update_place(binding, frame, workspace, types, update, removed);
+        status = xrt_map_update_place(binding, types, update, removed);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 XRAY_API XrtManagedHeader *xrt_native_set_create(const XrtSetInput *input, uint32_t source_id) {
@@ -1542,11 +1541,11 @@ XRAY_API bool xrt_native_set_contains(const XrtManagedHeader *set, int64_t key, 
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
     return found;
 }
-XRAY_API void xrt_native_set_update_place(XrtPlace binding, XrtManagedFrame *frame, size_t workspace,
+XRAY_API void xrt_native_set_update_place(XrtPlace binding,
     const XrtSetUpdate *update, bool *removed, uint32_t source_id) {
     const XrtBackingTypes *types=NULL;
     XrtManagedStatus status=xrt_native_values_backings(xrt_value_root_current(source_id),&types);
-    if (status==XRT_MANAGED_OK) status=xrt_set_update_place(binding,frame,workspace,types,update,removed);
+    if (status==XRT_MANAGED_OK) status=xrt_set_update_place(binding,types,update,removed);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
 }
 XRAY_API XrtManagedHeader *xrt_native_pod_display_create(const XrtPodDisplay *description, const void *bytes,

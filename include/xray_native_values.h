@@ -294,7 +294,7 @@ XRAY_API void xrt_native_cell_i64_write(XrtManagedHeader *, int64_t, uint32_t so
 /* Returns a new reference to the Cell's current Map for the caller to store. */
 XRAY_API XrtManagedHeader *xrt_native_cell_map_read_copy(const XrtManagedHeader *, uint32_t source_id);
 XRAY_API void xrt_native_cell_map_write(XrtManagedHeader *, const XrtManagedHeader *, uint32_t source_id);
-XRAY_API void xrt_native_cell_map_update(XrtManagedHeader *, XrtManagedFrame *, size_t workspace,
+XRAY_API void xrt_native_cell_map_update(XrtManagedHeader *,
     const XrtMapUpdate *, bool *removed, uint32_t source_id);
 /* The returned binding borrows its actual Cell guard and child field. Keep the
  * real Cell/Env owner alive for the complete descriptor lifetime. */

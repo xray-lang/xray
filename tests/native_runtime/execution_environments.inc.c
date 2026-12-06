@@ -177,12 +177,12 @@ static void cell_factory_root(void *context) {
     slot_keep(frame, 2, xrt_native_string_create("key",3,1));
     XrtManagedHeader *key = NULL; managed_require(xrt_managed_slot_borrow(frame,2,&key));
     XrtMapUpdate update = {XRT_MAP_UPDATE_SET,(const XrtStringBacking *)key,42}; bool removed = true;
-    xrt_native_cell_map_update(cell,frame,5,&update,&removed,1); CHECK(!removed);
+    xrt_native_cell_map_update(cell,&update,&removed,1); CHECK(!removed);
     XrtExternalOwner binding = xrt_native_cell_map_binding(cell,1);
     const XrtManagedHeader *current = NULL;
     managed_require(xrt_place_borrow((XrtPlace){.external=&binding,.nulls=XRT_PLACE_NONNULL},&current));
     CHECK(binding.cell_domain == cell && !binding.busy && xrt_native_map_index(current,(const XrtStringBacking *)key,1) == 42);
-    xrt_native_cell_map_write(cell,empty,1); xrt_native_cell_map_update(cell,frame,5,&update,&removed,1);
+    xrt_native_cell_map_write(cell,empty,1); xrt_native_cell_map_update(cell,&update,&removed,1);
     slot_keep(frame,6,xrt_native_cell_map_read_copy(cell,1));
     XrtManagedHeader *snapshot = NULL; managed_require(xrt_managed_slot_borrow(frame,4,&snapshot));
     CHECK(!((const XrtMapBacking *)snapshot)->length && xrt_native_cell_i64_read(integer,1) == 42);
@@ -198,7 +198,7 @@ static void cell_receiver_root(void *context) {
     xrt_native_cell_i64_write(call->escaped[0],43,1);
     slot_keep(frame,0,xrt_native_cell_map_read_copy(call->escaped[1],1));
     XrtMapUpdate update = {.operation=XRT_MAP_UPDATE_CLEAR}; bool removed = true;
-    xrt_native_cell_map_update(call->escaped[1],frame,1,&update,&removed,1); CHECK(!removed);
+    xrt_native_cell_map_update(call->escaped[1],&update,&removed,1); CHECK(!removed);
     XrtManagedHeader *snapshot = NULL; managed_require(xrt_managed_slot_borrow(frame,0,&snapshot));
     CHECK(((const XrtMapBacking *)snapshot)->length == 1);
     slot_keep(frame,2,xrt_native_cell_map_read_copy(call->escaped[1],1));

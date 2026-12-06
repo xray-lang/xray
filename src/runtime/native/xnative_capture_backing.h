@@ -92,6 +92,6 @@ XR_FUNC XrtManagedStatus xrt_map_cell_write_exclusive(XrtMapCell *, const XrtMap
  * keeps a real Cell/Env owner for its complete lifetime. MOVE_FROM is rejected:
  * a complete Map Cell never loses its non-NULL child to a consuming read. */
 XR_FUNC XrtManagedStatus xrt_map_cell_external(XrtMapCell *, XrtExternalOwner *empty);
-XR_FUNC XrtManagedStatus xrt_map_cell_update_exclusive(XrtMapCell *, XrtManagedFrame *,
-    size_t workspace, const XrtBackingTypes *, const XrtMapUpdate *, bool *removed);
+XR_FUNC XrtManagedStatus xrt_map_cell_update_exclusive(XrtMapCell *,
+    const XrtBackingTypes *, const XrtMapUpdate *, bool *removed);
 #endif // XNATIVE_CAPTURE_BACKING_H

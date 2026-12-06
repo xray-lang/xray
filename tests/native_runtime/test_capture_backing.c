@@ -28,7 +28,6 @@ typedef struct Audit {
     const XrtMapBacking *published;
     size_t observed;
     XrtMapCell *guard_cell;
-    XrtManagedRoot *guard_root;
     XrtManagedFrame *other_frame;
     const XrtBackingTypes *guard_types;
     const XrtMapBacking *guard_map;
@@ -56,7 +55,6 @@ static void provider_drop(void *context) {
 }
 static void cell_probe(Audit *audit, bool retiring) {
     if (!(retiring ? audit->probe_free : audit->probe_allocate)) return;
-    STATUS(xrt_managed_root_drain(audit->guard_root),XRT_MANAGED_ARGUMENT);
     const XrtMapBacking *borrowed = NULL;
     STATUS(xrt_map_cell_borrow(audit->guard_cell,&borrowed),XRT_MANAGED_ARGUMENT); CHECK(!borrowed);
     STATUS(xrt_map_cell_write_exclusive(audit->guard_cell,audit->guard_map),XRT_MANAGED_ARGUMENT);
@@ -66,7 +64,7 @@ static void cell_probe(Audit *audit, bool retiring) {
     STATUS(xrt_place_borrow((XrtPlace){.external=&external,.nulls=XRT_PLACE_NONNULL},&header),XRT_MANAGED_ARGUMENT);
     CHECK(!header);
     XrtMapUpdate clear = {.operation=XRT_MAP_UPDATE_CLEAR}; bool removed = true;
-    STATUS(xrt_map_cell_update_exclusive(audit->guard_cell,audit->other_frame,1,audit->guard_types,&clear,&removed),
+    STATUS(xrt_map_cell_update_exclusive(audit->guard_cell,audit->guard_types,&clear,&removed),
         XRT_MANAGED_ARGUMENT); CHECK(removed);
     CHECK(atomic_load(&audit->guard_cell->managed.flags) & 1u);
     XrtManagedHeader *snapshot = NULL; OK(xrt_managed_slot_borrow(audit->other_frame,0,&snapshot));
@@ -239,12 +237,12 @@ static void cross_root_cell_guard(void) {
     XrtStringBacking *key = (XrtStringBacking *)borrow(&f,4);
     XrtMapUpdate update = {XRT_MAP_UPDATE_SET,key,42}; bool removed = true;
     atomic_store(&cell->managed.flags,UINT32_C(0x1000));
-    f.audit.guard_cell=cell; f.audit.guard_root=f.root; f.audit.other_frame=other_frame;
+    f.audit.guard_cell=cell; f.audit.other_frame=other_frame;
     f.audit.guard_types=&f.types; f.audit.guard_map=second; f.audit.guard_retiring=first;
     f.audit.probe_allocate=f.audit.probe_free=true;
     XrtBillingStats before = xrt_billing_owner_stats(f.billing);
     atomic_store(&f.audit.remaining,0);
-    STATUS(xrt_map_cell_update_exclusive(cell,f.frame,6,&f.types,&update,&removed),XRT_MANAGED_OOM);
+    STATUS(xrt_map_cell_update_exclusive(cell,&f.types,&update,&removed),XRT_MANAGED_OOM);
     CHECK(cell->value==&first->managed && removed && !borrow(&f,6)); same_bill(&f,before);
     CHECK(atomic_load(&cell->managed.flags)==UINT32_C(0x1000) && xr_signed_rc_read(&cell->managed.references)==2);
     atomic_store(&f.audit.remaining,SIZE_MAX);
@@ -252,11 +250,11 @@ static void cross_root_cell_guard(void) {
     for (size_t n=0;n<first->capacity;++n) if (first->rows[n].key) old_key=(XrtStringBacking *)first->rows[n].key;
     CHECK(old_key && xr_signed_rc_read(&old_key->managed.references)==1);
     atomic_store(&old_key->managed.references,INT32_MAX);
-    STATUS(xrt_map_cell_update_exclusive(cell,f.frame,6,&f.types,&update,&removed),XRT_MANAGED_REFCOUNT);
+    STATUS(xrt_map_cell_update_exclusive(cell,&f.types,&update,&removed),XRT_MANAGED_REFCOUNT);
     atomic_store(&old_key->managed.references,1);
     CHECK(cell->value==&first->managed && removed && !borrow(&f,6)); same_bill(&f,before);
     f.audit.drop_snapshot=true;
-    OK(xrt_map_cell_update_exclusive(cell,f.frame,6,&f.types,&update,&removed));
+    OK(xrt_map_cell_update_exclusive(cell,&f.types,&update,&removed));
     f.audit.probe_allocate=f.audit.probe_free=false;
     f.audit.guard_retiring=NULL;
     CHECK(!removed && !borrow(&f,6) && f.audit.allocation_probes>=3 && f.audit.retirement_probes>=2 && f.audit.guard_publications==1);
@@ -294,7 +292,7 @@ static void cross_root_cell_guard(void) {
     atomic_store(&cell->managed.references,-2);
     current=NULL; OK(xrt_map_cell_borrow(cell,&current));
     STATUS(xrt_map_cell_write_exclusive(cell,second),XRT_MANAGED_ARGUMENT);
-    removed=true; STATUS(xrt_map_cell_update_exclusive(cell,f.frame,6,&f.types,&update,&removed),XRT_MANAGED_ARGUMENT);
+    removed=true; STATUS(xrt_map_cell_update_exclusive(cell,&f.types,&update,&removed),XRT_MANAGED_ARGUMENT);
     CHECK(removed && !borrow(&f,6)); atomic_store(&cell->managed.references,INT32_MAX);
     current=NULL; STATUS(xrt_map_cell_borrow(cell,&current),XRT_MANAGED_REFCOUNT); CHECK(!current);
     atomic_store(&cell->managed.references,2);

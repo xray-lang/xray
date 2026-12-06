@@ -91,7 +91,7 @@ int xray_header_values(void) {
     XrtPlace binding = {frame, 5, NULL, XRT_PLACE_NONNULL};
     const XrtMapUpdate update = {XRT_MAP_UPDATE_SET, key_value, 42};
     bool removed = false;
-    xrt_native_map_update_place(binding, frame, 7, &update, &removed, 0);
+    xrt_native_map_update_place(binding, &update, &removed, 0);
     REQUIRE(xrt_managed_slot_borrow(frame, 5, &map));
     int64_t value = 0;
     if (removed || ((const XrtMapBacking *)map)->length != 1 ||

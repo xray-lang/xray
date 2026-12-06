@@ -143,10 +143,10 @@ static inline bool xrt_map_lookup_i64(const XrtManagedHeader *owner, const XrtSt
     return false;
 }
 #endif
-/* REPLACE checks the actual binding's readiness and existing authority. The
- * distinct workspace is true-empty; failures leave the transaction before
- * entering nonlocal recovery, and removed changes only after success. */
-XRAY_API void xrt_native_map_update_place(XrtPlace, XrtManagedFrame *, size_t workspace,
+/* REPLACE checks the actual binding's readiness and existing authority.
+ * Failures release the binding before entering nonlocal recovery, and removed
+ * changes only after success. */
+XRAY_API void xrt_native_map_update_place(XrtPlace,
     const XrtMapUpdate *, bool *removed, uint32_t source_id);
 #ifdef __cplusplus
 }

@@ -49,11 +49,11 @@ XR_FUNC XrtManagedStatus xrt_map_backing_display_held(
  * Removed is published only when the operation actually completes. */
 XR_FUNC XrtManagedStatus xrt_map_backing_try_update(XrtMapBacking *,
     const XrtMapUpdate *, bool *applied, bool *removed);
-/* The caller supplies an admitted local binding and its distinct workspace
- * from the real private Frame. Both share one protected domain through key
- * retirement. With OK and applied=false a normal replacement is still needed. */
+/* The caller supplies an admitted local binding of the real private Frame,
+ * whose domain stays held through key retirement. With OK and applied=false
+ * a normal replacement is still needed. */
 XR_FUNC XrtManagedStatus xrt_map_try_update_local(XrtManagedFrame *,
-    size_t binding, size_t workspace, const XrtMapUpdate *, bool *applied, bool *removed);
+    size_t binding, const XrtMapUpdate *, bool *applied, bool *removed);
 /* All candidate key owners are installed before one commit. Source and RHS
  * borrows remain live through that commit; failure preserves the old binding
  * and retires only this call's pending candidate. Call try_update first to avoid
@@ -61,11 +61,11 @@ XR_FUNC XrtManagedStatus xrt_map_try_update_local(XrtManagedFrame *,
 XR_FUNC XrtManagedStatus xrt_map_backing_update_create(
     const XrtBackingTypes *, const XrtMapBacking *, const XrtMapUpdate *, bool *removed, XrtManagedHeader **empty);
 /* The caller already owns mutation authority for this exact String/I64 Map
- * binding. REPLACE and a distinct empty workspace are reserved together; no
- * extra source retain forces COW. Publication precedes old-owner retirement,
- * and failure preserves the binding and removed while emptying this workspace.
- * Both storage domains reject reentry through allocation and retirement. */
-XR_FUNC XrtManagedStatus xrt_map_update_place(XrtPlace, XrtManagedFrame *, size_t workspace,
+ * binding. REPLACE is consumed at begin; no extra source retain forces COW.
+ * Publication precedes old-owner retirement, and failure preserves the binding
+ * and removed. The binding's domain rejects reentry through allocation and
+ * retirement. */
+XR_FUNC XrtManagedStatus xrt_map_update_place(XrtPlace,
     const XrtBackingTypes *, const XrtMapUpdate *, bool *removed);
 /* String-valued maps retain both row owners. Lookup keeps misses distinct
  * from an owned empty String and only publishes a result owner on a hit. */

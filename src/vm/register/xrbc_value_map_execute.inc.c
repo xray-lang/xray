@@ -105,10 +105,9 @@ static XrtManagedStatus rbc_value_map_edit_local(XrRbcStack *stack, RbcValueActi
     }
     if (!update.key) return XRT_MANAGED_ARGUMENT;
     if (!remove) memcpy(&update.value, &item->bits, sizeof(update.value));
-    const XrLirHomeWorkspace *stage = &activation->code->homes->workspaces[access.window];
     bool removed = false;
     XrtManagedStatus status = xrt_map_try_update_local(activation->frame, access.source - 1,
-        stage->first_owner, &update, applied, &removed);
+        &update, applied, &removed);
     if (*applied && remove) item->bits = removed;
     return status;
 }
@@ -136,18 +135,8 @@ static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack 
             if (!value) return XRT_MANAGED_ARGUMENT;
             memcpy(&update.value,&value->bits,8);
         }
-        const XrLirHomeWorkspace *workspace=&activation->code->homes->workspaces[access.window];
-        XrtManagedFrame *staging=activation->frame;
-        size_t staged=workspace->first_owner;
-        /* A landing Cell stages in its caller's landing temporary. */
-        if (workspace->kind==XR_LIR_HOME_WORKSPACE_LANDING) {
-            RbcValueOrigin owner=rbc_value_origin(activation,rbc_value_binding(activation->code,args[0])->source);
-            if (!owner.activation) return XRT_MANAGED_ARGUMENT;
-            staging=owner.activation->frame;
-            staged=rbc_value_home(owner.activation->code,owner.value)->temporary_first_owner;
-        }
         bool removed=false;
-        status=xrt_map_update_place(binding,staging,staged,types,&update,&removed);
+        status=xrt_map_update_place(binding,types,&update,&removed);
         if (status==XRT_MANAGED_OK && access.result) {
             XrRbcRegister *result=rbc_value_register(stack,activation,access.result);
             if (!result) return XRT_MANAGED_ARGUMENT;

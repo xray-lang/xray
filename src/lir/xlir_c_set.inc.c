@@ -25,26 +25,6 @@ static bool c_set_operation_event(LirC *c,const XrLirInstructionView *v) {
     }
     c_error(c,XR_LIR_C_INVALID_LIR,"Set operation has no matching common ownership event");return false;
 }
-static const XrLirHomeWorkspace *c_set_workspace(LirC *c,uint32_t receiver) {
-    if (!c->homes || !c->homes->bindings || receiver>c->homes->value_count) return NULL;
-    const XrLirHomeBinding *binding=&c->homes->bindings[receiver];
-    const XrtValuePlan *plan=NULL;
-    uint32_t set_type=0;
-    if (xr_lir_value_layouts_lookup(c->value_layouts,(XrLirValueLayoutKey){XR_LIR_SET_I64,0,0},&plan,&set_type)!=
-        XR_LIR_VALUE_LAYOUT_OK || binding->type!=set_type) return NULL;
-    for (size_t n=0;n<c->homes->workspace_count && c_request_poll(c);++n) {
-        const XrLirHomeWorkspace *work=&c->homes->workspaces[n];
-        const XrtManagedFrameSpec *frame=&c->homes->frame;
-        if (work->block!=c->block || work->instruction!=c->instruction) continue;
-        if (work->kind!=XR_LIR_HOME_WORKSPACE_VALUE || work->value || work->type!=binding->type ||
-            !c->homes->owned_frame_needed || !frame->owned_offsets || work->first_owner>=frame->slot_count ||
-            work->first_owner==binding->first_owner || work->offset%_Alignof(XrtManagedHeader *) ||
-            work->offset>frame->payload_size || sizeof(XrtManagedHeader *)>frame->payload_size-work->offset ||
-            frame->owned_offsets[work->first_owner]!=work->offset) return NULL;
-        return work;
-    }
-    return NULL;
-}
 static void c_set_operation(LirC *c,const XrLirInstructionView *v,uint32_t source) {
     if (!c_set_operation_event(c,v)) return;
     if (v->op==XR_LIR_SET_NEW) {
@@ -71,10 +51,8 @@ static void c_set_operation(LirC *c,const XrLirInstructionView *v,uint32_t sourc
         c_format(c,", UINT32_C(%" PRIu32 ")));\n",source);
         c_values_publish_leaf(c,v->result,source);return;
     }
-    const XrLirHomeWorkspace *workspace=c_set_workspace(c,v->operands[0]);
-    if (!workspace) {c_error(c,XR_LIR_C_INVALID_LIR,"Set mutation lost its actual common binding workspace");return;}
     c_values_ensure(c,source);c_text(c,"    { bool removed = false;\n    xrt_native_set_update_place(");
-    c_value(c,v->operands[0]);c_format(c,", xrl_frame, %zu, &(XrtSetUpdate){%s, ",workspace->first_owner,
+    c_value(c,v->operands[0]);c_format(c,", &(XrtSetUpdate){%s, ",
         v->op==XR_LIR_SET_ADD?"XRT_SET_UPDATE_ADD":v->op==XR_LIR_SET_REMOVE?"XRT_SET_UPDATE_REMOVE":"XRT_SET_UPDATE_CLEAR");
     if (v->op==XR_LIR_SET_CLEAR) c_text(c,"INT64_C(0)");else c_value(c,v->operands[1]);
     c_format(c,"}, &removed, UINT32_C(%" PRIu32 "));\n",source);

@@ -230,10 +230,10 @@ XR_FUNCDEF XrtManagedStatus xrt_map_cell_external(XrtMapCell *cell, XrtExternalO
         .context=cell, .cell_domain=&cell->managed};
     return XRT_MANAGED_OK;
 }
-XR_FUNCDEF XrtManagedStatus xrt_map_cell_update_exclusive(XrtMapCell *cell, XrtManagedFrame *frame,
-    size_t workspace, const XrtBackingTypes *types, const XrtMapUpdate *update, bool *removed) {
+XR_FUNCDEF XrtManagedStatus xrt_map_cell_update_exclusive(XrtMapCell *cell,
+    const XrtBackingTypes *types, const XrtMapUpdate *update, bool *removed) {
     XrtExternalOwner binding = {0};
     XrtManagedStatus status = xrt_map_cell_external(cell, &binding);
     return status == XRT_MANAGED_OK ? xrt_map_update_place(
-        (XrtPlace){.external=&binding, .nulls=XRT_PLACE_NONNULL}, frame, workspace, types, update, removed) : status;
+        (XrtPlace){.external=&binding, .nulls=XRT_PLACE_NONNULL}, types, update, removed) : status;
 }

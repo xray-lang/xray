@@ -29,11 +29,9 @@ typedef struct MapEdit {
 typedef struct MapDelete {
     size_t end, last_bucket;
 } MapDelete;
-/* A Map candidate is either a frameless pending token published into a
- * true-empty output, or the pending body of a registered place replacement. */
+/* A Map candidate is a pending token committed into a true-empty output. */
 typedef struct MapDestination {
     const XrtBackingTypes *types;
-    const XrtManagedSlotReservation *reservation;
     XrtManagedHeader **empty;
     XrtManagedPending pending;
 } MapDestination;
@@ -242,30 +240,15 @@ static XrtManagedStatus map_append(XrtMapBacking *map, const XrtStringBacking *k
 static XrtManagedStatus map_prepare(MapDestination *destination, size_t capacity, XrtMapBacking **output) {
     const XrtBackingTypes *types = destination->types;
     if (!types || !types->map) return XRT_MANAGED_ARGUMENT;
-    XrtManagedHeader *payload = NULL;
     size_t bytes = sizeof(XrtMapBacking) + capacity * sizeof(XrtMapBackingRow);
-    XrtManagedStatus status;
-    if (destination->reservation) {
-        status = xrt_managed_slot_reserved_prepare(destination->reservation, types->map, bytes, &payload);
-    } else {
-        status = destination->empty && !*destination->empty ?
-            xrt_managed_prepare(types->map, bytes, &destination->pending) : XRT_MANAGED_ARGUMENT;
-        payload = destination->pending.value;
-    }
-    if (status == XRT_MANAGED_OK) *output = (XrtMapBacking *)payload;
+    XrtManagedStatus status = destination->empty && !*destination->empty ?
+        xrt_managed_prepare(types->map, bytes, &destination->pending) : XRT_MANAGED_ARGUMENT;
+    if (status == XRT_MANAGED_OK) *output = (XrtMapBacking *)destination->pending.value;
     return status;
 }
 static XrtManagedStatus map_finish(MapDestination *destination, XrtManagedStatus status) {
-    const XrtManagedSlotReservation *reservation = destination->reservation;
-    if (!reservation) {
-        if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&destination->pending, destination->empty);
-        if (status != XRT_MANAGED_OK) xrt_managed_abort(&destination->pending);
-        return status;
-    }
-    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_reserved_commit(reservation);
-    if (status != XRT_MANAGED_OK)
-        XR_CHECK(xrt_managed_slot_reserved_abort(reservation) == XRT_MANAGED_OK,
-            "only this call's prepared Map is aborted");
+    if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&destination->pending, destination->empty);
+    if (status != XRT_MANAGED_OK) xrt_managed_abort(&destination->pending);
     return status;
 }
 /* Construct the final plan in its consumer. Keeping the common lookup and
@@ -534,11 +517,11 @@ static XrtManagedStatus map_binding_try(XrtManagedHeader *value, void *context) 
     return xrt_map_backing_try_update(binding->source, binding->update, &binding->applied, &binding->removed);
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_try_update_local(XrtManagedFrame *frame,
-    size_t binding, size_t workspace, const XrtMapUpdate *update, bool *applied, bool *removed) {
+    size_t binding, const XrtMapUpdate *update, bool *applied, bool *removed) {
     if (!update || !applied || !removed) return XRT_MANAGED_ARGUMENT;
     *applied = false;
     MapBindingUpdate edit = {.update=update};
-    XrtManagedStatus status = xrt_managed_slot_edit_local(frame, binding, workspace, map_binding_try, &edit);
+    XrtManagedStatus status = xrt_managed_slot_edit_local(frame, binding, map_binding_try, &edit);
     if (status == XRT_MANAGED_OK && edit.applied) {
         *removed = edit.removed;
         *applied = true;
@@ -580,22 +563,22 @@ XR_FUNCDEF XrtManagedStatus xrt_map_backing_update_create(
     MapDestination destination = {.types=types, .empty=empty};
     return map_update_create(&destination, source, update, removed);
 }
-XR_FUNCDEF XrtManagedStatus xrt_map_update_place(XrtPlace binding, XrtManagedFrame *frame, size_t workspace,
+XR_FUNCDEF XrtManagedStatus xrt_map_update_place(XrtPlace binding,
     const XrtBackingTypes *types, const XrtMapUpdate *update, bool *removed) {
     if (!types || !types->map || xrt_map_string_ops_match(types->map) || !update || !removed)
         return XRT_MANAGED_ARGUMENT;
-    XrtPlaceReplacement replacement = {0};
-    XrtManagedStatus status = xrt_place_replacement_begin(binding, frame, workspace, &replacement);
+    XrtPlaceUpdate place = {0};
+    XrtManagedStatus status = xrt_place_update_begin(binding, &place);
     if (status != XRT_MANAGED_OK) return status;
     MapBindingUpdate edit = {.update=update};
-    status = xrt_managed_slot_reserved_apply(&replacement, map_binding_try, &edit);
+    status = map_binding_try(xrt_place_update_owner(&place), &edit);
     if (status == XRT_MANAGED_OK && !edit.applied) {
-        MapDestination destination = {.types=types, .reservation=&replacement};
+        XrtManagedHeader *made = NULL;
+        MapDestination destination = {.types=types, .empty=&made};
         status = map_update_create(&destination, edit.source, update, &edit.removed);
-        if (status == XRT_MANAGED_OK) status = xrt_place_replacement_publish(&replacement);
+        if (status == XRT_MANAGED_OK) xrt_place_update_publish(&place, made);
     }
-    XR_CHECK(xrt_place_replacement_end(&replacement) == XRT_MANAGED_OK,
-        "every registered Map update releases its actual domains after cleanup");
+    xrt_place_update_end(&place);
     if (status == XRT_MANAGED_OK) *removed = edit.removed;
     return status;
 }

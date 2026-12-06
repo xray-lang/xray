@@ -186,26 +186,17 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         else c_format(c, ", &v%" PRIu32 ")) xrt_typed_panic(431, UINT32_C(%" PRIu32 "));\n", v->result, source);
         return;
     }
-    const XrLirHomeWorkspace *workspace = NULL;
-    for (size_t i = 0; i < c->homes->workspace_count; ++i)
-        if (c->homes->workspaces[i].block == c->block && c->homes->workspaces[i].instruction == c->instruction)
-            workspace = &c->homes->workspaces[i];
     const XrLirHomeBinding *binding = &c->homes->bindings[v->operands[0]];
-    if (!workspace || !binding->type || workspace->type != binding->type) {
-        c_error(c, XR_LIR_C_INVALID_LIR, "Map mutation lost its common binding workspace"); return;
+    if (!binding->type) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "Map mutation lost its binding type"); return;
     }
-    /* A landing Cell changes in the caller's landing and stages in its temporary. */
+    /* A landing Map changes in the caller's landing. */
     bool landing = binding->kind == XR_LIR_HOME_BINDING_LANDING;
-    if (landing != (workspace->kind == XR_LIR_HOME_WORKSPACE_LANDING)) {
-        c_error(c, XR_LIR_C_INVALID_LIR, "Map mutation lost its landing workspace"); return;
-    }
     if (!landing) c_values_ensure(c, source);
     c_text(c, "    { bool removed = false;\n    ");
     if (binding->kind == XR_LIR_HOME_BINDING_CELL_PAYLOAD_BORROW) {
         c_text(c,"xrt_native_cell_map_update("); c_value(c,binding->source);
     } else { c_text(c,"xrt_native_map_update_place("); c_value(c,v->operands[0]); }
-    if (landing) c_text(c, ", xrl_result.frame, xrl_result.temporary_first_owner");
-    else c_format(c, ", xrl_frame, %zu", workspace->first_owner);
     c_format(c, ", &(XrtMapUpdate){%s, ",
         role == XR_LIR_MAP_OP_SET ? "XRT_MAP_UPDATE_SET" : role == XR_LIR_MAP_OP_REMOVE ? "XRT_MAP_UPDATE_REMOVE" : "XRT_MAP_UPDATE_CLEAR");
     if (role == XR_LIR_MAP_OP_CLEAR) c_text(c, "NULL");

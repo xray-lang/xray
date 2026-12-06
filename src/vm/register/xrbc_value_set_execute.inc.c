@@ -34,9 +34,8 @@ static XrtManagedStatus rbc_value_set_step(const XrRbcModule *module,XrRbcStack 
             if (!input) return XRT_MANAGED_ARGUMENT;
             memcpy(&update.key,&input->bits,sizeof(update.key));
         }
-        const XrLirHomeWorkspace *workspace=&activation->code->homes->workspaces[access.window];
         bool removed=false;
-        status=xrt_set_update_place(binding,activation->frame,workspace->first_owner,types,&update,&removed);
+        status=xrt_set_update_place(binding,types,&update,&removed);
         if (status==XRT_MANAGED_OK && access.result) {
             XrRbcRegister *result=rbc_value_register(stack,activation,access.result);
             if (!result) return XRT_MANAGED_ARGUMENT;

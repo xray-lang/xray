@@ -90,13 +90,12 @@ typedef bool (*XrtManagedTryEdit)(XrtManagedHeader *, const void *);
 XR_FUNC bool xrt_managed_slot_try_edit_move(XrtManagedFrame *, size_t source,
     size_t result, size_t workspace, XrtManagedTryEdit, const void *);
 typedef XrtManagedStatus (*XrtManagedPayloadEdit)(XrtManagedHeader *, void *);
-/* Edit the live payload of an admitted local binding with its distinct
- * Frame workspace empty. A miss leaves the context and slots untouched.
- * The caller supplies the write authority and retains the allocation path.
- * The callback returns normally under the Root guard and cannot replace
- * owners or mutate the Root or any Place. */
+/* Edit the live payload of an admitted local binding. A miss leaves the
+ * context and slots untouched. The caller supplies the write authority and
+ * retains the allocation path. The callback returns normally under the Root
+ * guard and cannot replace owners or mutate the Root or any Place. */
 XR_FUNC XrtManagedStatus xrt_managed_slot_edit_local(XrtManagedFrame *, size_t binding,
-    size_t workspace, XrtManagedPayloadEdit, void *);
+    XrtManagedPayloadEdit, void *);
 XR_FUNC XrtManagedStatus xrt_managed_slot_reserved_begin(XrtManagedFrame *, size_t,
     XrtManagedSlotLocation binding, XrtManagedSlotReservation *empty);
 /* Apply lends the current owner for an admitted allocation-free payload edit.
