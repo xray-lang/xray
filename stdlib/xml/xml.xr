@@ -143,9 +143,12 @@ export fn textContent(node: XmlNode) -> string {
 
 export enum XmlErrorKind {
     InvalidTag,
+    MultipleRoots,
+    UnexpectedDocumentText,
     MismatchedTag,
     UnclosedTag,
     InvalidAttr,
+    DuplicateAttr,
     UnterminatedAttr,
     UnterminatedComment,
     UnterminatedCData,
@@ -171,9 +174,12 @@ export class XmlDiagnostic {
 
 export enum XmlError {
     InvalidTag { line: i64, column: i64, message: string },
+    MultipleRoots { line: i64, column: i64, message: string },
+    UnexpectedDocumentText { line: i64, column: i64, message: string },
     MismatchedTag { line: i64, column: i64, message: string },
     UnclosedTag { line: i64, column: i64, message: string },
     InvalidAttr { line: i64, column: i64, message: string },
+    DuplicateAttr { line: i64, column: i64, message: string },
     UnterminatedAttr { line: i64, column: i64, message: string },
     UnterminatedComment { line: i64, column: i64, message: string },
     UnterminatedCData { line: i64, column: i64, message: string },
@@ -190,9 +196,12 @@ fn _strictError(diagnostic: XmlDiagnostic) -> XmlError {
     var message = diagnostic.message
     return match (diagnostic.kind) {
         XmlErrorKind.InvalidTag => XmlError.InvalidTag { line: line, column: column, message: message },
+        XmlErrorKind.MultipleRoots => XmlError.MultipleRoots { line: line, column: column, message: message },
+        XmlErrorKind.UnexpectedDocumentText => XmlError.UnexpectedDocumentText { line: line, column: column, message: message },
         XmlErrorKind.MismatchedTag => XmlError.MismatchedTag { line: line, column: column, message: message },
         XmlErrorKind.UnclosedTag => XmlError.UnclosedTag { line: line, column: column, message: message },
         XmlErrorKind.InvalidAttr => XmlError.InvalidAttr { line: line, column: column, message: message },
+        XmlErrorKind.DuplicateAttr => XmlError.DuplicateAttr { line: line, column: column, message: message },
         XmlErrorKind.UnterminatedAttr => XmlError.UnterminatedAttr { line: line, column: column, message: message },
         XmlErrorKind.UnterminatedComment => XmlError.UnterminatedComment { line: line, column: column, message: message },
         XmlErrorKind.UnterminatedCData => XmlError.UnterminatedCData { line: line, column: column, message: message },
@@ -326,7 +335,9 @@ fn _putUtf8(out: ref Array<u8>, oi: i64, cp: i64) -> i64 {
 }
 
 fn _codepointString(cp: i64) -> string? {
-    if (cp <= 0 || cp > 0x10FFFF) { return null }
+    if (!(cp == 0x9 || cp == 0xA || cp == 0xD ||
+        (cp >= 0x20 && cp <= 0xD7FF) || (cp >= 0xE000 && cp <= 0xFFFD) ||
+        (cp >= 0x10000 && cp <= 0x10FFFF))) { return null }
     var out = Array<u8>(_utf8Len(cp))
     _putUtf8(ref out, 0, cp)
     return try? string.fromUtf8(out[:])
@@ -338,31 +349,6 @@ fn _namedEntity(name: string) -> string? {
     if (name == "amp") { return "&" }
     if (name == "quot") { return "\"" }
     if (name == "apos") { return "'" }
-    if (name == "nbsp") { return _codepointString(0x00A0) }
-    if (name == "copy") { return _codepointString(0x00A9) }
-    if (name == "reg") { return _codepointString(0x00AE) }
-    if (name == "trade") { return _codepointString(0x2122) }
-    if (name == "hellip") { return _codepointString(0x2026) }
-    if (name == "ndash") { return _codepointString(0x2013) }
-    if (name == "mdash") { return _codepointString(0x2014) }
-    if (name == "lsquo") { return _codepointString(0x2018) }
-    if (name == "rsquo") { return _codepointString(0x2019) }
-    if (name == "ldquo") { return _codepointString(0x201C) }
-    if (name == "rdquo") { return _codepointString(0x201D) }
-    if (name == "laquo") { return _codepointString(0x00AB) }
-    if (name == "raquo") { return _codepointString(0x00BB) }
-    if (name == "middot") { return _codepointString(0x00B7) }
-    if (name == "bull") { return _codepointString(0x2022) }
-    if (name == "sect") { return _codepointString(0x00A7) }
-    if (name == "para") { return _codepointString(0x00B6) }
-    if (name == "deg") { return _codepointString(0x00B0) }
-    if (name == "plusmn") { return _codepointString(0x00B1) }
-    if (name == "times") { return _codepointString(0x00D7) }
-    if (name == "divide") { return _codepointString(0x00F7) }
-    if (name == "euro") { return _codepointString(0x20AC) }
-    if (name == "pound") { return _codepointString(0x00A3) }
-    if (name == "yen") { return _codepointString(0x00A5) }
-    if (name == "cent") { return _codepointString(0x00A2) }
     return null
 }
 
@@ -370,7 +356,7 @@ fn _numericEntity(name: string) -> string? {
     if (!name.startsWith("#")) { return null }
     var base = 10
     var pos = 1
-    if (len(name) >= 3 && (name.slice(1, (1) + 1) == "x" || name.slice(1, (1) + 1) == "X")) {
+    if (len(name) >= 3 && name.slice(1, 2) == "x") {
         base = 16
         pos = 2
     }
@@ -501,6 +487,7 @@ class XmlParser {
     preserveComments: bool
     preserveCData: bool
     validateEntities: bool
+    depthExceeded: bool
     errors: Array<XmlDiagnostic>
 
     init(data: string, options: _XmlParseConfig) {
@@ -512,11 +499,12 @@ class XmlParser {
         this.preserveComments = options.preserveComments
         this.preserveCData = options.preserveCData
         this.validateEntities = options.validateEntities
+        this.depthExceeded = false
         this.errors = []
     }
 
     atEnd() -> bool {
-        return this.pos >= len(this.data)
+        return this.depthExceeded || this.pos >= len(this.data)
     }
 
     peek() -> string {
@@ -541,13 +529,13 @@ class XmlParser {
     advance() -> string {
         var c = this.peek()
         if (len(c) == 0) { return c }
-        this.pos = this.pos + 1
-        if (c == "\n") {
+        if (c == "\r" || (c == "\n" && this.peekAt(-1) != "\r")) {
             this.line = this.line + 1
             this.column = 1
-        } else {
+        } else if (c != "\n") {
             this.column = this.column + 1
         }
+        this.pos = this.pos + 1
         return c
     }
 
@@ -571,38 +559,51 @@ class XmlParser {
         return this.data.slice(start, this.pos)
     }
 
-    decodeEntity(name: string) -> string {
-        var named = _namedEntity(name)
-        if (named != null) { return named! }
-        var numeric = _numericEntity(name)
-        if (numeric != null) { return numeric! }
-        if (this.validateEntities) {
-            this.addError(XmlErrorKind.InvalidEntity, "Unknown entity reference '&" + name + ";'")
-        }
-        return "&" + name + ";"
-    }
-
-    decodeEntities(value: string) -> string {
+    decodeEntities(value: string, startLine: i64, startColumn: i64) -> string {
         var out = ""
+        var start = 0
         var i = 0
+        var line = startLine
+        var column = startColumn
         while (i < len(value)) {
             var c = value.slice(i, (i) + 1)
             if (c == "&") {
                 var j = i + 1
-                while (j < len(value) && value.slice(j, (j) + 1) != ";" && j - i < 12) {
+                if (j < len(value) && value.slice(j, j + 1) == "#") { j = j + 1 }
+                while (j < len(value) && _isNameChar(value.slice(j, j + 1))) {
                     j = j + 1
                 }
-                if (j < len(value) && value.slice(j, (j) + 1) == ";") {
+                if (j < len(value) && value.slice(j, j + 1) == ";") {
                     var name = value.slice(i + 1, j)
-                    out += this.decodeEntity(name)
+                    var decoded = _namedEntity(name)
+                    if (decoded == null) { decoded = _numericEntity(name) }
+                    if (decoded != null) {
+                        out += value.slice(start, i)
+                        out += decoded!
+                        start = j + 1
+                    } else if (this.validateEntities) {
+                        this.errors.push(XmlDiagnostic(XmlErrorKind.InvalidEntity, line, column,
+                            "Invalid entity reference '&" + name + ";'"))
+                    }
+                    column = column + j + 1 - i
                     i = j + 1
                     continue
                 }
+                if (this.validateEntities) {
+                    this.errors.push(XmlDiagnostic(XmlErrorKind.InvalidEntity, line, column,
+                        "Entity reference must end with ';'"))
+                }
             }
-            out += c
+            if (c == "\r" || (c == "\n" && (i == 0 || value.slice(i - 1, i) != "\r"))) {
+                line = line + 1
+                column = 1
+            } else if (c != "\n") {
+                column = column + 1
+            }
             i = i + 1
         }
-        return out
+        if (start == 0) { return value }
+        return out + value.slice(start, len(value))
     }
 
     skipProcessingInstruction() {
@@ -697,11 +698,13 @@ class XmlParser {
 
     parseTextNode() -> XmlNode? {
         var start = this.pos
+        var startLine = this.line
+        var startColumn = this.column
         while (!this.atEnd() && this.peek() != "<") {
             this.advance()
         }
         if (this.pos == start) { return null }
-        var value = this.decodeEntities(this.data.slice(start, this.pos))
+        var value = this.decodeEntities(this.data.slice(start, this.pos), startLine, startColumn)
         if (!this.preserveWhitespace && _allWhitespace(value)) { return null }
         return XmlNode.Text { content: value }
     }
@@ -714,6 +717,8 @@ class XmlParser {
         }
         this.advance()
         var start = this.pos
+        var startLine = this.line
+        var startColumn = this.column
         while (!this.atEnd() && this.peek() != quote) {
             this.advance()
         }
@@ -723,12 +728,13 @@ class XmlParser {
         } else {
             this.addError(XmlErrorKind.UnterminatedAttr, "Unterminated attribute value")
         }
-        return this.decodeEntities(raw)
+        return this.decodeEntities(raw, startLine, startColumn)
     }
 
     parseElement(depth: i64) -> XmlNode? {
         if (depth > XML_MAX_DEPTH) {
             this.addError(XmlErrorKind.MaxDepthExceeded, "Maximum nesting depth exceeded")
+            this.depthExceeded = true
             return null
         }
         if (this.peek() != "<") { return null }
@@ -739,6 +745,7 @@ class XmlParser {
             return null
         }
         var attrs: Array<XmlAttribute> = []
+        var attrNames: Map<string, i64> = {}
         var children: Array<XmlNode> = []
 
         while (!this.atEnd()) {
@@ -752,6 +759,8 @@ class XmlParser {
                 this.advance()
                 break
             }
+            var attrLine = this.line
+            var attrColumn = this.column
             var attrName = this.parseName()
             if (len(attrName) == 0) {
                 this.addError(XmlErrorKind.InvalidAttr, "Invalid attribute")
@@ -760,16 +769,23 @@ class XmlParser {
                 }
                 continue
             }
+            var duplicate = attrNames.get(attrName) != null
+            if (duplicate) {
+                this.errors.push(XmlDiagnostic(XmlErrorKind.DuplicateAttr, attrLine, attrColumn,
+                    "Duplicate attribute '" + attrName + "'"))
+            } else {
+                attrNames[attrName] = 1
+            }
             this.skipWhitespace()
             if (this.peek() != "=") {
                 this.addError(XmlErrorKind.InvalidAttr, "Expected = after attribute name")
-                attrs.push(XmlAttribute(_splitName(attrName), ""))
+                if (!duplicate) { attrs.push(XmlAttribute(_splitName(attrName), "")) }
                 continue
             }
             this.advance()
             this.skipWhitespace()
             var attrValue = this.parseAttributeValue()
-            attrs.push(XmlAttribute(_splitName(attrName), attrValue))
+            if (!duplicate) { attrs.push(XmlAttribute(_splitName(attrName), attrValue)) }
         }
 
         while (!this.atEnd()) {
@@ -809,6 +825,7 @@ class XmlParser {
             }
 
             if (this.startsWithIgnoreCase("<!DOCTYPE")) {
+                this.addError(XmlErrorKind.InvalidTag, "DOCTYPE is only allowed before the root element")
                 this.skipDoctype()
                 continue
             }
@@ -823,11 +840,14 @@ class XmlParser {
             if (textNode != null) { children.push(textNode!) }
         }
 
-        this.addError(XmlErrorKind.UnclosedTag, "Unclosed tag")
+        if (!this.depthExceeded) { this.addError(XmlErrorKind.UnclosedTag, "Unclosed tag") }
         return XmlNode.Element { name: _splitName(rawTag), attributes: attrs, children: children }
     }
 
     parseDocument() -> XmlNode? {
+        var root: XmlNode? = null
+        var hasDoctype = false
+        if (this.peek() == "\u{FEFF}") { this.pos = 1 }
         while (!this.atEnd()) {
             this.skipWhitespace()
             if (this.atEnd()) { break }
@@ -841,15 +861,39 @@ class XmlParser {
                 continue
             }
             if (this.startsWithIgnoreCase("<!DOCTYPE")) {
+                if (root != null || hasDoctype) {
+                    this.addError(XmlErrorKind.InvalidTag, "DOCTYPE is only allowed once before the root element")
+                }
+                hasDoctype = true
                 this.skipDoctype()
                 continue
             }
             if (this.peek() == "<") {
-                return this.parseElement(0)
+                if (root != null) {
+                    if (_isNameStart(this.peekAt(1))) {
+                        this.addError(XmlErrorKind.MultipleRoots, "Document has more than one root element")
+                    } else {
+                        this.addError(XmlErrorKind.InvalidTag, "Unexpected markup after the root element")
+                    }
+                    return root
+                }
+                root = this.parseElement(1)
+                continue
             }
-            this.advance()
+            var textLine = this.line
+            var textColumn = this.column
+            while (!this.atEnd() && this.peek() != "<") {
+                this.advance()
+            }
+            if (root != null || !this.atEnd()) {
+                this.errors.push(XmlDiagnostic(XmlErrorKind.UnexpectedDocumentText, textLine, textColumn,
+                    "Only whitespace is allowed outside the root element"))
+            }
         }
-        return null
+        if (root == null && len(this.errors) == 0) {
+            this.addError(XmlErrorKind.InvalidTag, "No root element")
+        }
+        return root
     }
 }
 
@@ -976,9 +1020,6 @@ export fn parse(data: string, preserveWhitespace: bool = false,
     var doc = parser.parseDocument()
     if (len(parser.errors) > 0) {
         throw _strictError(parser.errors[0])
-    }
-    if (doc == null) {
-        throw XmlError.InvalidTag { line: parser.line, column: parser.column, message: "No root element" }
     }
     return doc!
 }
