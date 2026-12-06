@@ -5777,9 +5777,11 @@ static bool lower_math_lerp_callable(Lower *c, XrLirFunction function) {
 
 static bool lower_parallel_range_body(Lower *c, XrLirFunction function, XrLirOp operation) {
     XrLirValue arguments[6], result;
-    bool reduce = operation == XR_LIR_PARALLEL_REDUCE;
-    XrLirType type = reduce ? XR_LIR_I64 : operation == XR_LIR_PARALLEL_MAP ? XR_LIR_ARRAY : XR_LIR_UNIT;
-    uint32_t count = reduce ? 6 : operation == XR_LIR_PARALLEL_MAP_INTO ? 5 : 4;
+    bool unit = operation == XR_LIR_PARALLEL_RANGE || operation == XR_LIR_PARALLEL_MAP_INTO;
+    XrLirType type = unit ? XR_LIR_UNIT : operation == XR_LIR_PARALLEL_MAP ? XR_LIR_ARRAY : XR_LIR_I64;
+    uint32_t count = operation == XR_LIR_PARALLEL_REDUCE ? 6 :
+        (operation == XR_LIR_PARALLEL_PLAN_RANGE || operation == XR_LIR_PARALLEL_MAP_INTO) ? 5 :
+        operation == XR_LIR_PARALLEL_PLAN_LIMIT ? 1 : 4;
     XrLirBlock block;
     if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
         !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
@@ -5807,6 +5809,8 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
     static const char parallel_map[] = "_runMapBatch";
     static const char parallel_map_into[] = "_runMapIntoBatch";
     static const char parallel_reduce[] = "_runReduceBatch";
+    static const char plan_limit[] = "_planLaneCount";
+    static const char plan_range[] = "_runPlanForEach";
     if (xir_parallel_declaration(c->source, index, parallel_range, sizeof(parallel_range) - 1, false))
         return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_RANGE);
     if (xir_parallel_declaration(c->source, index, parallel_map, sizeof(parallel_map) - 1, false)) {
@@ -5826,6 +5830,10 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
             return lower_unsupported(c, "parallel.reduce accumulator type");
         return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_REDUCE);
     }
+    if (xir_parallel_declaration(c->source, index, plan_limit, sizeof(plan_limit) - 1, false))
+        return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_PLAN_LIMIT);
+    if (xir_parallel_declaration(c->source, index, plan_range, sizeof(plan_range) - 1, false))
+        return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_PLAN_RANGE);
     if (!c->source->functions[index].block_count) return lower_host_function(c, index);
     LowerFunction f = {.owner = c, .source = &c->source->functions[index],
         .function = consuming ? c->consuming[index] : c->functions[index], .consuming = consuming};

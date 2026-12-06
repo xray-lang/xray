@@ -19,12 +19,9 @@ fn _checkOptions(options: Options) throws(ParallelError) {
     }
 }
 
-fn _referenceLaneCount(options: Options) throws(ParallelError) -> i64 {
-    try _checkOptions(options)
-    if (options.workers > 0) {
-        return options.workers
-    }
-    return 1
+fn _planLaneCount(requested: i64) -> i64 {
+    assert(false, "parallel plan lane count requires its compiler binding")
+    return 0
 }
 export fn forEach(range: Range, body: nosuspend fn(i64), options: Options = Options()) throws(ParallelError) {
     try _checkOptions(options)
@@ -64,41 +61,46 @@ fn _runReduceBatch<A: Sendable>(start: i64, count: i64, workers: i64, initial: A
     return initial
 }
 
-export class Plan<S> {
-    options: Options
+const PLAN_READY = 0
+const PLAN_ACTIVE = 1
+const PLAN_CLOSING = 2
+const PLAN_CLOSED = 3
+
+export final class Plan<S> {
+    const options: Options
     private _states: Array<S>
-    private _closed: bool
-    private _active: bool
-    private _releasePending: bool
+    private _lifecycle: i64
+    private const _empty: Array<S>
 
     init(options: Options, init: nosuspend fn(i64) -> S) throws(ParallelError) {
-        var laneCount = try _referenceLaneCount(options)
+        try _checkOptions(options)
+        const laneCount = _planLaneCount(options.workers)
         var states: Array<S> = []
         for (lane in 0..laneCount) {
             states.push(init(lane))
         }
         this.options = options
         this._states = states
-        this._closed = false
-        this._active = false
-        this._releasePending = false
+        this._lifecycle = PLAN_READY
+        this._empty = []
     }
 
     private _begin() throws(ParallelError) {
-        if (this._closed) {
+        if (this._lifecycle >= PLAN_CLOSING) {
             throw ParallelError.ClosedPlan
         }
-        if (this._active) {
+        if (this._lifecycle == PLAN_ACTIVE) {
             throw ParallelError.ConcurrentDispatch
         }
-        this._active = true
+        this._lifecycle = PLAN_ACTIVE
     }
 
     private _end() {
-        this._active = false
-        if (this._releasePending) {
-            this._states.clear()
-            this._releasePending = false
+        if (this._lifecycle == PLAN_CLOSING) {
+            this._states = this._empty
+            this._lifecycle = PLAN_CLOSED
+        } else {
+            this._lifecycle = PLAN_READY
         }
     }
 
@@ -107,13 +109,14 @@ export class Plan<S> {
         var lane = offset % laneCount
         return this._states[lane]
     }
-    forEach(range: Range, body: fn(S, i64)) throws(ParallelError) {
-        try this._begin()
-        defer {
-            this._end()
+    forEach(range: Range, body: nosuspend fn(S, i64)) throws(ParallelError) {
+        try _checkOptions(this.options)
+        const status = _runPlanForEach<S>(this, range.start, range.count(), this.options.workers, body)
+        if (status == 1) {
+            throw ParallelError.ClosedPlan
         }
-        for (offset in 0..len(range)) {
-            body(this._stateFor(offset), range[offset])
+        if (status == 2) {
+            throw ParallelError.ConcurrentDispatch
         }
     }
     map<T>(range: Range, body: fn(S, i64) -> T) throws(ParallelError) -> Array<T> {
@@ -150,13 +153,16 @@ export class Plan<S> {
     }
 
     close() {
-        if (!this._closed) {
-            this._closed = true
-            if (this._active) {
-                this._releasePending = true
-            } else {
-                this._states.clear()
-            }
+        if (this._lifecycle == PLAN_ACTIVE) {
+            this._lifecycle = PLAN_CLOSING
+        } else if (this._lifecycle == PLAN_READY) {
+            this._states = this._empty
+            this._lifecycle = PLAN_CLOSED
         }
     }
+}
+
+fn _runPlanForEach<S>(plan: Plan<S>, start: i64, count: i64, workers: i64, body: nosuspend fn(S, i64)) -> i64 {
+    assert(false, "parallel plan batch requires its compiler binding")
+    return 0
 }

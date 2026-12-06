@@ -225,6 +225,20 @@ static bool lir_parallel_callback(const XrLirModule *m, XrLirType type, uint32_t
     return true;
 }
 
+static bool lir_parallel_plan_i64(const XrLirModule *m, XrLirType type) {
+    /* The runtime enters the exact Class guard for the lifecycle field. */
+    XrLirType payload;
+    const XrLirRecordField *fields;
+    uint32_t count;
+    if (!xr_lir_class_payload(m, type, &payload) ||
+        xr_lir_aggregate_fields(m, payload, &fields, &count) != XR_LIR_OK || count != 4) return false;
+    return fields[1].type == XR_LIR_ARRAY && fields[1].array_element == XR_LIR_I64 &&
+        fields[1].flags == (XR_LIR_RECORD_PRIVATE | XR_LIR_RECORD_MUTABLE) &&
+        fields[2].type == XR_LIR_I64 && fields[2].flags == (XR_LIR_RECORD_PRIVATE | XR_LIR_RECORD_MUTABLE) &&
+        fields[3].type == XR_LIR_ARRAY && fields[3].array_element == XR_LIR_I64 &&
+        fields[3].flags == XR_LIR_RECORD_PRIVATE;
+}
+
 static const XrLirInstructionView *lir_terminator(const XrLirFunctionData *, uint32_t);
 #include "xlir_state_verify.inc.c"
 #include "xlir_array_verify.inc.c"
@@ -1074,6 +1088,19 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     }
     if (xr_lir_generator_op(v->op)) {
         if (v->edge_count || !lir_generator_instruction(m, f, v)) goto invalid;
+        return XR_LIR_OK;
+    }
+    if (v->op == XR_LIR_PARALLEL_PLAN_LIMIT) {
+        if (v->type != XR_LIR_I64 || v->edge_count || f->values[v->operands[0] - 1].type != XR_LIR_I64)
+            goto invalid;
+        return XR_LIR_OK;
+    }
+    if (v->op == XR_LIR_PARALLEL_PLAN_RANGE) {
+        if (v->type != XR_LIR_I64 || v->edge_count ||
+            !lir_parallel_plan_i64(m, f->values[v->operands[0] - 1].type) ||
+            !lir_parallel_callback(m, f->values[v->operands[4] - 1].type, 2, XR_LIR_UNIT)) goto invalid;
+        for (uint32_t p = 1; p < 4; ++p)
+            if (f->values[v->operands[p] - 1].type != XR_LIR_I64) goto invalid;
         return XR_LIR_OK;
     }
     if (xr_lir_parallel_op(v->op)) {

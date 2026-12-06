@@ -900,6 +900,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_PARALLEL_RANGE: case XR_LIR_PARALLEL_MAP: case XR_LIR_PARALLEL_REDUCE:
         case XR_LIR_PARALLEL_MAP_INTO:
+        case XR_LIR_PARALLEL_PLAN_RANGE: case XR_LIR_PARALLEL_PLAN_LIMIT:
             c->runtime = c->tasks = true;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_OVERFLOW, "parallel source map overflow");
@@ -2029,10 +2030,20 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
 static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
         return;
+    if (v->op == XR_LIR_PARALLEL_PLAN_LIMIT) {
+        uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+        c_text(c, "    ");
+        c_value(c, v->result);
+        c_text(c, " = xrt_native_parallel_workers(");
+        c_value(c, v->operands[0]);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        return;
+    }
     if (xr_lir_parallel_op(v->op)) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
         bool reduce = v->op == XR_LIR_PARALLEL_REDUCE;
         bool into = v->op == XR_LIR_PARALLEL_MAP_INTO;
+        bool plan = v->op == XR_LIR_PARALLEL_PLAN_RANGE;
         if (v->op == XR_LIR_PARALLEL_MAP) {
             c_values_ensure(c, source);
             c_format(c, "    xrt_native_parallel_map_i64(xrl_frame, %zu, ",
@@ -2044,13 +2055,21 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, "    xrt_native_parallel_map_into_i64(&");
             c_value(c, v->operands[4]);
             c_format(c, ", xrl_frame, %zu, ", workspace->first_owner);
+        } else if (plan) {
+            uint32_t receiver = v->operands[0];
+            c_text(c, "    ");
+            c_value(c, v->result);
+            c_text(c, " = xrt_native_parallel_plan_i64(&(XrtNativeClassField){");
+            c_value(c, receiver);
+            c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), 2}, 1, 3, ",
+                c->homes->values[receiver].type);
         } else if (reduce) {
             c_text(c, "    ");
             c_value(c, v->result);
             c_text(c, " = xrt_native_parallel_reduce_i64(");
         } else c_text(c, "    xrt_native_parallel_range(");
-        uint32_t first = reduce ? 4 : 3;
-        for (uint32_t p = 0; p < first; ++p) {
+        uint32_t first = reduce || plan ? 4 : 3;
+        for (uint32_t p = plan ? 1u : 0u; p < first; ++p) {
             c_value(c, v->operands[p]);
             c_text(c, ", ");
         }
