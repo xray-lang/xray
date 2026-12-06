@@ -45,7 +45,7 @@ def main() -> None:
              "array_repeated_affine_fallback", "panic_array_repeated_affine_bounds",
              "panic_region_get", "panic_region_set",
              "ref_borrow", "ref_cfg", "ref_mixed", "ref_global_alias", "repeat_values", "repeat_strings", "panic_repeat_negative",
-             "panic_repeat_string_negative", "unsigned_values", "unsigned_large_byte", "unsigned_large_word",
+             "panic_repeat_string_negative", "unsigned_values", "unsigned_large_byte", "unsigned_large_word", "unsigned_u32_arithmetic",
              "panic_bounds", "panic_get_i64_negative", "panic_get_u8_length", "panic_get_u64_huge", "panic_get_inline_length",
              "panic_unpublished", "panic_len_unpublished_inline", "fixed_values", "fixed_flow", "fixed_length_effects", "fixed_repeat_count",
              "fixed_large", "fixed_unused", "panic_fixed_bounds", "panic_fixed_negative", "panic_fixed_unpublished_length",

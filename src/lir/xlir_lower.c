@@ -1804,15 +1804,17 @@ static bool lower_writable_class_field(Lower *c, XrXirType type, uint64_t index,
                 (!whole && xr_lir_class_inline_array_element(c->module, field->array_element)))));
 }
 
-/* Narrow scalars have exact physical widths. U32 also uses the ordinary
- * integer conversion route. Arithmetic on these widths remains separate. */
+/* Narrow scalars have exact physical widths. U32 has the ordinary integer
+ * conversion and wrapping addition, subtraction, and multiplication paths. */
 static bool lower_narrow_scalar(XrXirType type) {
     return type == XR_XIR_I8 || type == XR_XIR_I16 || type == XR_XIR_I32 ||
         type == XR_XIR_U16 || type == XR_XIR_U32 || type == XR_XIR_F32;
 }
-static bool lower_width_arithmetic(XrXirOp op) {
+static bool lower_unsupported_narrow_arithmetic(XrXirOp op, XrXirType type) {
+    if (!lower_narrow_scalar(type)) return false;
     switch (op) {
     case XR_XIR_ADD_INT: case XR_XIR_SUB_INT: case XR_XIR_MUL_INT:
+        return type != XR_XIR_U32;
     case XR_XIR_DIV_INT: case XR_XIR_REM_INT:
         return true;
     default:
@@ -2709,7 +2711,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         return (marker->op==XR_XIR_INVOKE_ERROR && lower_invoke_origin(c,f,c->block,marker,true)) ||
             lower_unsupported(c,xr_xir_op_name(op->op));
     }
-    if (lower_width_arithmetic(op->op) && lower_narrow_scalar(op->type))
+    if (lower_unsupported_narrow_arithmetic(op->op, op->type))
         return lower_unsupported(c, "arithmetic on a narrow scalar");
     if (op->type == XR_XIR_U32 &&
         (op->op == XR_XIR_AND_INT || op->op == XR_XIR_OR_INT || op->op == XR_XIR_XOR_INT ||

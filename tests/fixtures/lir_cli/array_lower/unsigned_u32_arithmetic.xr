@@ -1,0 +1,17 @@
+fn add(left: u32, right: u32) -> u32 { return left + right }
+fn subtract(left: u32, right: u32) -> u32 { return left - right }
+fn multiply(left: u32, right: u32) -> u32 { return left * right }
+
+fn verify() {
+    const maximum: u32 = 4294967295
+    const highBit: u32 = 2147483648
+    print(add(maximum, 1) as i64)
+    print(add(highBit, 1) as i64)
+    print(subtract(0, 1) as i64)
+    print(multiply(maximum, maximum) as i64)
+    print(multiply(highBit, 2) as i64)
+    const constantResult = (4294967295 as u32) + (2 as u32)
+    print(constantResult as i64)
+}
+
+verify()

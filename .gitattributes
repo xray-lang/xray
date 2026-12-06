@@ -84,6 +84,7 @@ tests/fixtures/lir_cli/array_lower/mutable_byte_view.out text eol=lf
 tests/fixtures/lir_cli/array_lower/mutable_byte_view_formal.out text eol=lf
 tests/fixtures/lir_cli/array_lower/mutable_u32_view.out text eol=lf
 tests/fixtures/lir_cli/array_lower/mutable_u64_view.out text eol=lf
+tests/fixtures/lir_cli/array_lower/unsigned_u32_arithmetic.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/scalar_contract.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/scalar_array.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/scalar_callable.out text eol=lf
