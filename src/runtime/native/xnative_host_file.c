@@ -56,46 +56,41 @@ static XrOsBlockingObserver host_file_observer(XrtBlockingCall *call) {
     return (XrOsBlockingObserver){.context=call,.begin=host_file_begin,.end=xrt_blocking_leave};
 }
 
-static XrtHostFileOpen host_file_open(XrtHostFileTarget target, XrtBoundClass binding,
-    const XrOsIoPolicy *policy, const XrtStringBacking *text, XrOsFileAction action, bool append) {
-    if (!text || !host_file_storage(binding)) return (XrtHostFileOpen){.managed=XRT_MANAGED_ARGUMENT};
-    XrtManagedHeader *pending = NULL;
-    XrtHostFileOpen result = {.managed=xrt_managed_slot_prepare(
-        target.frame, target.slot, binding.ops, sizeof(XrtHostFile), &pending)};
+static XrtHostFileOpen host_file_open(XrtBoundClass binding, const XrOsIoPolicy *policy,
+    const XrtStringBacking *text, XrOsFileAction action, bool append, uint32_t source_id, XrtManagedHeader **empty) {
+    if (!text || !empty || *empty || !host_file_storage(binding)) return (XrtHostFileOpen){.managed=XRT_MANAGED_ARGUMENT};
+    XrtManagedPending pending = {0};
+    XrtHostFileOpen result = {.managed=xrt_managed_prepare(binding.ops, sizeof(XrtHostFile), &pending)};
     if (result.managed != XRT_MANAGED_OK) return result;
-    if (!xrt_class_backing_matches(pending, binding.plan)) {
-        XR_CHECK(xrt_managed_slot_abort(target.frame, target.slot) == XRT_MANAGED_OK,
-            "file open owns its unpublished backing");
+    if (!xrt_class_backing_matches(pending.value, binding.plan)) {
+        xrt_managed_abort(&pending);
         return (XrtHostFileOpen){.managed=XRT_MANAGED_ARGUMENT};
     }
-    XrtHostFile *file = (XrtHostFile *)pending;
+    XrtHostFile *file = (XrtHostFile *)pending.value;
     XrOsPathSpan path = {text->bytes, text->length};
     XrtBlockingCall call = {
-        .operation=action == XR_OS_FILE_OPEN_READ ? "__fileOpen" : "__fileOpenWrite",.source_id=target.source_id};
+        .operation=action == XR_OS_FILE_OPEN_READ ? "__fileOpen" : "__fileOpenWrite",.source_id=source_id};
     const XrOsBlockingObserver observer = host_file_observer(&call);
     result.host = xr_os_io_file_open_observed(policy,path,action,append,&file->owner,&result.opened,&observer);
-    if (result.host == XR_OS_IO_OK && result.opened)
-        result.managed = xrt_managed_slot_commit(target.frame, target.slot);
-    if (result.managed != XRT_MANAGED_OK || !result.opened) {
-        XrtManagedStatus aborted = xrt_managed_slot_abort(target.frame, target.slot);
-        if (result.managed == XRT_MANAGED_OK && result.host == XR_OS_IO_OK) result.managed = aborted;
-    }
+    if (result.host == XR_OS_IO_OK && result.opened) result.managed = xrt_managed_commit(&pending, empty);
+    xrt_managed_abort(&pending);
+    result.opened = *empty != NULL;
     return result;
 }
 
-XR_FUNC XrtHostFileOpen xrt_host_file_open_read(XrtHostFileTarget target, XrtBoundClass binding,
-    const XrOsIoPolicy *policy, const XrtStringBacking *text) {
-    return host_file_open(target, binding, policy, text, XR_OS_FILE_OPEN_READ, false);
+XR_FUNC XrtHostFileOpen xrt_host_file_open_read(XrtBoundClass binding, const XrOsIoPolicy *policy,
+    const XrtStringBacking *text, uint32_t source_id, XrtManagedHeader **empty) {
+    return host_file_open(binding, policy, text, XR_OS_FILE_OPEN_READ, false, source_id, empty);
 }
 
-XR_FUNC XrtHostFileOpen xrt_host_file_open_write(XrtHostFileTarget target, XrtBoundClass binding,
-    const XrOsIoPolicy *policy, const XrtStringBacking *text, bool append) {
-    return host_file_open(target, binding, policy, text, XR_OS_FILE_OPEN_WRITE, append);
+XR_FUNC XrtHostFileOpen xrt_host_file_open_write(XrtBoundClass binding, const XrOsIoPolicy *policy,
+    const XrtStringBacking *text, bool append, uint32_t source_id, XrtManagedHeader **empty) {
+    return host_file_open(binding, policy, text, XR_OS_FILE_OPEN_WRITE, append, source_id, empty);
 }
 
-XR_FUNC XrtHostFileRead xrt_host_file_read(XrtHostFileTarget target, XrtBoundClass binding,
-    const XrtManagedHeader *value, const XrtBackingTypes *types, int64_t max_bytes) {
-    if (!types || !types->arrays[XRT_BACKING_ARRAY_U8] || !host_file_storage(binding) ||
+XR_FUNC XrtHostFileRead xrt_host_file_read(XrtBoundClass binding, const XrtManagedHeader *value,
+    const XrtBackingTypes *types, int64_t max_bytes, uint32_t source_id, XrtManagedHeader **empty) {
+    if (!empty || *empty || !types || !types->arrays[XRT_BACKING_ARRAY_U8] || !host_file_storage(binding) ||
         !xrt_class_backing_matches(value, binding.plan))
         return (XrtHostFileRead){.managed=XRT_MANAGED_ARGUMENT};
     XrtHostFile *file = (XrtHostFile *)value;
@@ -106,30 +101,28 @@ XR_FUNC XrtHostFileRead xrt_host_file_read(XrtHostFileTarget target, XrtBoundCla
     if ((uint64_t)max_bytes > SIZE_MAX - sizeof(XrtArrayBacking))
         return (XrtHostFileRead){.managed=XRT_MANAGED_OVERFLOW};
     size_t capacity = (size_t)max_bytes;
-    XrtManagedHeader *pending = NULL;
-    XrtHostFileRead result = {.managed=xrt_managed_slot_prepare(target.frame, target.slot,
-        types->arrays[XRT_BACKING_ARRAY_U8], sizeof(XrtArrayBacking) + capacity, &pending)};
+    XrtManagedPending pending = {0};
+    XrtHostFileRead result = {.managed=xrt_managed_prepare(types->arrays[XRT_BACKING_ARRAY_U8],
+        sizeof(XrtArrayBacking) + capacity, &pending)};
     if (result.managed != XRT_MANAGED_OK) return result;
-    XrtArrayBacking *array = (XrtArrayBacking *)pending;
-    if (!xrt_backing_array_matches(pending, XRT_BACKING_ARRAY_U8) || array->capacity != capacity) {
+    XrtArrayBacking *array = (XrtArrayBacking *)pending.value;
+    if (!xrt_backing_array_matches(pending.value, XRT_BACKING_ARRAY_U8) || array->capacity != capacity) {
         result.managed = XRT_MANAGED_ARGUMENT;
     } else {
         size_t received = 0;
-        XrtBlockingCall call = {.operation="__fileRead",.source_id=target.source_id};
+        XrtBlockingCall call = {.operation="__fileRead",.source_id=source_id};
         const XrOsBlockingObserver observer = host_file_observer(&call);
         result.host = xr_os_io_file_read_observed(&file->owner,array->elements,capacity,&received,&observer);
         if (result.host == XR_OS_IO_OK) {
             XR_CHECK(received <= capacity, "read must fit the actual pending byte Array");
             array->length = received;
-            result.managed = xrt_managed_slot_commit(target.frame, target.slot);
+            result.managed = xrt_managed_commit(&pending, empty);
             result.present = result.managed == XRT_MANAGED_OK;
         } else if (result.host == XR_OS_IO_IO) {
             result.host = XR_OS_IO_OK;
         }
     }
-    if (!result.present)
-        XR_CHECK(xrt_managed_slot_abort(target.frame, target.slot) == XRT_MANAGED_OK,
-            "file read owns the pending byte Array");
+    xrt_managed_abort(&pending);
     return result;
 }
 

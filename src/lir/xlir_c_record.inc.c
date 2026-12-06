@@ -29,23 +29,21 @@ static void c_host_file_read_instruction(LirC *c, const XrLirInstructionView *v,
     const XrLirValueHome *home = &c->homes->values[v->result];
     const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
     const XrtValueImageType *optional = &image->types[home->type - 1];
-    XR_CHECK(optional->kind == XRT_VALUE_NULLABLE && home->temporary_offset != SIZE_MAX &&
-        optional->nullable_payload <= SIZE_MAX - home->temporary_offset,
-        "verified file result has a stable nullable owner offset");
+    XR_CHECK(optional->kind == XRT_VALUE_NULLABLE, "verified file result is a Nullable");
     uint32_t class_type = path_class ? optional->nullable_element : c->homes->values[v->operands[0]].type;
     c_values_ensure(c, source);
-    c_format(c, "    xrt_native_host_file_%s(UINT32_C(%" PRIu64 "), &(XrtNativeFile%s){"
-        ".output={xrl_frame, %zu, %zu, %zu}, .temporary_owner_offset=%zu, "
+    c_nullable_home_open(c);
+    c_format(c, "xrt_native_host_file_%s(UINT32_C(%" PRIu64 "), &(XrtNativeFile%s){"
         ".image=&xrl_value_image, .type=UINT32_C(%" PRIu32 "), .result_type=UINT32_C(%" PRIu32 "), "
         ".%s=(const XrtManagedHeader *)", path_class ? "open_read" : "read", v->bits, path_class ? "OpenRead" : "Read",
-        home->first_owner, home->temporary_first_owner, home->offset,
-        home->temporary_offset + optional->nullable_payload, class_type, home->type, path_class ? "path" : "file");
+        class_type, home->type, path_class ? "path" : "file");
     c_value(c, v->operands[0]);
     if (!path_class) {
         c_text(c, ", .max_bytes=");
         c_value(c, v->operands[1]);
     }
     c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
+    c_nullable_home_close(c, v->result);
 }
 static void c_host_file_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ) {
@@ -77,14 +75,14 @@ static void c_host_file_instruction(LirC *c, const XrLirInstructionView *v, uint
     const XrLirValueHome *home = &c->homes->values[v->result];
     const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
     const XrtValueImageType *nullable = &image->types[home->type - 1];
-    c_format(c, "    xrt_native_host_file_open_write(UINT32_C(%" PRIu64 "), &(XrtNativeFileOpen){"
-        ".output={xrl_frame, %zu, %zu, %zu}, "
+    c_nullable_home_open(c);
+    c_format(c, "xrt_native_host_file_open_write(UINT32_C(%" PRIu64 "), &(XrtNativeFileOpen){"
         ".image=&xrl_value_image, .type=UINT32_C(%" PRIu32 "), .path=(const XrtStringBacking *)",
-        v->bits, home->first_owner, home->temporary_first_owner, home->offset,
-        nullable->nullable_element);
+        v->bits, nullable->nullable_element);
     c_value(c, v->operands[0]);
     c_text(c, ", .append="); c_value(c, v->operands[1]);
     c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
+    c_nullable_home_close(c, v->result);
 }
 static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     bool read = v->op == XR_LIR_CLASS_FIELD;

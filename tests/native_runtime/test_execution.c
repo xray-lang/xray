@@ -18,6 +18,7 @@
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_host_environment.h"
 #include "runtime/native/xnative_host_file.h"
+#include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_host_io.h"
 #include "runtime/native/xnative_host_stat.h"
 #include "runtime/native/xnative_managed_root.h"
@@ -415,7 +416,7 @@ static void managed_host_stat_control(void) {
 }
 
 typedef enum HostFileMode {
-    HOST_FILE_VALID, HOST_FILE_INVALID_HOME, HOST_FILE_WRONG_BACKING, HOST_FILE_INVALID_LENGTH,
+    HOST_FILE_VALID, HOST_FILE_WRONG_BACKING, HOST_FILE_INVALID_LENGTH,
 } HostFileMode;
 typedef struct HostFileCall {
     const char *path;
@@ -433,10 +434,10 @@ static const XrtValueImage host_file_image = {.types=host_file_image_types,.type
 
 static void host_file_root(void *context) {
     const HostFileCall *call = context;
-    const size_t owner_offset = offsetof(XrtHostFileOptional, owner);
+    const size_t owner_offset = offsetof(XrtHostNullableOwner, owner);
     const size_t frame_offsets[] = {owner_offset, SIZE_MAX, SIZE_MAX, SIZE_MAX};
-    const XrtManagedFrameSpec spec = {.slot_count=4,.payload_size=sizeof(XrtHostFileOptional),
-        .payload_alignment=_Alignof(XrtHostFileOptional),.owned_offsets=frame_offsets};
+    const XrtManagedFrameSpec spec = {.slot_count=4,.payload_size=sizeof(XrtHostNullableOwner),
+        .payload_alignment=_Alignof(XrtHostNullableOwner),.owned_offsets=frame_offsets};
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtManagedFrame *frame = NULL;
     void *payload = NULL;
@@ -446,11 +447,11 @@ static void host_file_root(void *context) {
     managed_require(xrt_managed_slot_borrow(frame, 2, &text));
     bool invalid_data = call->mode == HOST_FILE_WRONG_BACKING || call->mode == HOST_FILE_INVALID_LENGTH;
     const XrtNativeFileOpen open = {
-        .output={frame,0,1,call->mode == HOST_FILE_INVALID_HOME ? owner_offset : 0},
         .image=&host_file_image,.type=2,.path=(const XrtStringBacking *)text,.append=invalid_data,
     };
-    xrt_native_host_file_open_write(XR_NATIVE_CALLABLE_IO_FILE_OPEN_WRITE, &open, 1);
-    CHECK(call->mode != HOST_FILE_INVALID_HOME && *(const uint8_t *)payload == 1);
+    XrtManagedHeader *opened = xrt_native_host_file_open_write(XR_NATIVE_CALLABLE_IO_FILE_OPEN_WRITE, &open, 1);
+    CHECK(opened && payload);
+    slot_keep(frame, 0, opened);
     if (invalid_data) {
         XrtManagedHeader *file = NULL;
         managed_require(xrt_managed_slot_borrow(frame, 0, &file));
@@ -496,7 +497,7 @@ static void managed_host_file(void) {
     FILE *seed = fopen(path, "wbx");
     CHECK(seed && fputs("keep", seed) >= 0 && fclose(seed) == 0);
     XrtValueRoot root = {0};
-    const HostFileMode invalid[] = {HOST_FILE_INVALID_HOME, HOST_FILE_WRONG_BACKING, HOST_FILE_INVALID_LENGTH};
+    const HostFileMode invalid[] = {HOST_FILE_WRONG_BACKING, HOST_FILE_INVALID_LENGTH};
     for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
         HostFileCall call = {path,invalid[i]};
         XrtExecutionFailure failure = {0};
@@ -525,6 +526,27 @@ static void check_file_read_result(XrtHostFileRead read, bool present) {
     CHECK(read.managed == XRT_MANAGED_OK && read.host == XR_OS_IO_OK && read.present == present);
 }
 
+/* Each leaf returns its owner; like generated code, keep it in one slot. A
+ * refusal or failure returns none and leaves the slot alone. */
+static XrtHostFileOpen file_open_into(XrtManagedFrame *frame, size_t slot, XrtBoundClass binding,
+    const XrOsIoPolicy *policy, const XrtStringBacking *name, bool write) {
+    XrtManagedHeader *made = NULL;
+    XrtHostFileOpen opened = write ? xrt_host_file_open_write(binding, policy, name, true, 0, &made) :
+        xrt_host_file_open_read(binding, policy, name, 0, &made);
+    CHECK(opened.opened == (made != NULL));
+    slot_keep(frame, slot, made);
+    return opened;
+}
+
+static XrtHostFileRead file_read_into(XrtManagedFrame *frame, size_t slot, XrtBoundClass binding,
+    const XrtManagedHeader *file, const XrtBackingTypes *types, int64_t max_bytes) {
+    XrtManagedHeader *made = NULL;
+    XrtHostFileRead read = xrt_host_file_read(binding, file, types, max_bytes, 0, &made);
+    CHECK(read.present == (made != NULL));
+    slot_keep(frame, slot, made);
+    return read;
+}
+
 static void check_file_read_bytes(XrtManagedFrame *frame, size_t slot, const uint8_t *bytes,
     size_t length, size_t capacity) {
     const XrtManagedHeader *owner = host_file_borrow(frame, slot);
@@ -542,14 +564,7 @@ typedef struct HostFileReadPublicationCall {
 
 static void host_file_read_publication(void *context) {
     const HostFileReadPublicationCall *call = context;
-    enum { READER, OPEN_STAGE, RESULT, READ_STAGE, PATH, MISSING, SLOT_COUNT };
-    const size_t owner_offset = offsetof(XrtHostFileOptional, owner);
-    const size_t homes[] = {0, sizeof(XrtHostFileOptional), 2 * sizeof(XrtHostFileOptional),
-        3 * sizeof(XrtHostFileOptional)};
-    const size_t offsets[] = {homes[0] + owner_offset, homes[1] + owner_offset, homes[2] + owner_offset,
-        homes[3] + owner_offset, SIZE_MAX, SIZE_MAX};
-    const XrtManagedFrameSpec spec = {.slot_count=SLOT_COUNT, .payload_size=4 * sizeof(XrtHostFileOptional),
-        .payload_alignment=_Alignof(XrtHostFileOptional), .owned_offsets=offsets};
+    enum { READER, RESULT, PATH, MISSING, SLOT_COUNT };
     XrtManagedRoot *root = xrt_native_managed_root(1);
     XrtValueRoot *execution = xrt_value_root_current(1);
     XrtBillingOwner *billing = NULL;
@@ -561,83 +576,30 @@ static void host_file_read_publication(void *context) {
     managed_require(xrt_value_image_bind(billing, &host_file_image, (XrtManagedLease){0}, &plans));
     managed_require(xrt_value_image_class(plans, 2, &binding));
     XrtManagedFrame *frame = NULL;
-    void *payload = NULL;
-    managed_require(xrt_managed_frame_enter_payload(root, &spec, &frame, &payload));
-    uint8_t *open_tag = (uint8_t *)payload + homes[0], *tag = (uint8_t *)payload + homes[2];
+    managed_require(xrt_managed_frame_enter(root, SLOT_COUNT, &frame));
     managed_require(SLOT_INTO(frame, PATH, xrt_string_backing_create(backings, call->path, strlen(call->path), 0, &slot_out)));
     const XrtStringBacking *path = (const XrtStringBacking *)host_file_borrow(frame, PATH);
-    const XrtHostFileStagedResult opened_home = {{frame, READER, OPEN_STAGE, homes[0]}, offsets[OPEN_STAGE]};
-    const XrtHostFileStagedResult read_home = {{frame, RESULT, READ_STAGE, homes[2]}, offsets[READ_STAGE]};
-    XrtHostFileOpen opened = xrt_host_file_open_read_publish(&opened_home, binding, path, 1);
-    CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OK && opened.opened && *open_tag == 1);
+    XrtManagedHeader *made = NULL;
+    XrtHostFileOpen opened = xrt_host_file_open_current(binding, path, false, false, 1, &made);
+    CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OK && opened.opened && made);
+    slot_keep(frame, READER, made);
     const XrtManagedHeader *reader = host_file_borrow(frame, READER);
-    CHECK(reader && !host_file_borrow(frame, OPEN_STAGE));
 
-    managed_require(SLOT_INTO(frame, RESULT, xrt_array_backing_i64_create(backings, NULL, 0, 0, &slot_out)));
-    const XrtManagedHeader *wrong_family = host_file_borrow(frame, RESULT);
-    *tag = 1;
-    XrtBillingStats before = xrt_billing_owner_stats(billing);
-    XrtHostFileRead rejected = xrt_host_file_read_publish(&read_home, binding, reader, backings, 1, 1);
-    CHECK(rejected.managed == XRT_MANAGED_ARGUMENT && *tag == 1 && host_file_borrow(frame, RESULT) == wrong_family);
-    CHECK(xrt_billing_owner_stats(billing).allocations == before.allocations);
-    managed_require(xrt_managed_slot_drop(frame, RESULT));
-    rejected = xrt_host_file_read_publish(&read_home, binding, reader, backings, 1, 1);
-    CHECK(rejected.managed == XRT_MANAGED_ARGUMENT && *tag == 1 && !host_file_borrow(frame, RESULT));
-    *tag = 2;
-    rejected = xrt_host_file_read_publish(&read_home, binding, reader, backings, 1, 1);
-    CHECK(rejected.managed == XRT_MANAGED_ARGUMENT && *tag == 2);
-    *tag = 0;
-
-    const XrtHostFileStagedResult owner_as_tag = {{frame, RESULT, READ_STAGE, offsets[RESULT]}, offsets[READ_STAGE]};
-    rejected = xrt_host_file_read_publish(&owner_as_tag, binding, reader, backings, 1, 1);
-    CHECK(rejected.managed == XRT_MANAGED_ARGUMENT);
-    const XrtHostFileStagedResult wrong_stage = {read_home.location, offsets[OPEN_STAGE]};
-    rejected = xrt_host_file_read_publish(&wrong_stage, binding, reader, backings, 1, 1);
-    CHECK(rejected.managed == XRT_MANAGED_ARGUMENT);
-    const XrtHostFileStagedResult aliased_home = {{frame, RESULT, RESULT, homes[2]}, offsets[RESULT]};
-    rejected = xrt_host_file_read_publish(&aliased_home, binding, reader, backings, 1, 1);
-    CHECK(rejected.managed == XRT_MANAGED_ARGUMENT);
-
-    XrtManagedRoot *other_root = NULL;
-    XrtManagedFrame *other_frame = NULL;
-    managed_require(xrt_managed_root_new(billing, &other_root));
-    managed_require(xrt_managed_frame_enter_layout(other_root, &spec, &other_frame));
-    const XrtHostFileStagedResult foreign_home = {{other_frame, RESULT, READ_STAGE, homes[2]}, offsets[READ_STAGE]};
-    rejected = xrt_host_file_read_publish(&foreign_home, binding, reader, backings, 1, 1);
-    CHECK(rejected.managed == XRT_MANAGED_ARGUMENT);
-    managed_require(xrt_managed_frame_leave(other_root, other_frame));
-    managed_require(xrt_managed_root_destroy(&other_root));
-
-    managed_require(SLOT_INTO(frame, READ_STAGE, xrt_array_backing_u8_create(backings, NULL, 0, 0, &slot_out)));
-    const XrtManagedHeader *occupied = host_file_borrow(frame, READ_STAGE);
-    rejected = xrt_host_file_read_publish(&read_home, binding, reader, backings, 1, 1);
-    CHECK(rejected.managed == XRT_MANAGED_ARGUMENT && *tag == 0 && host_file_borrow(frame, READ_STAGE) == occupied);
-    managed_require(xrt_managed_slot_drop(frame, READ_STAGE));
-    XrtManagedHeader *pending = NULL;
-    managed_require(xrt_managed_slot_prepare(frame, READ_STAGE, backings->arrays[XRT_BACKING_ARRAY_U8],
-        sizeof(XrtArrayBacking), &pending));
-    rejected = xrt_host_file_read_publish(&read_home, binding, reader, backings, 1, 1);
-    CHECK(rejected.managed == XRT_MANAGED_ARGUMENT && *tag == 0);
-    managed_require(xrt_managed_slot_abort(frame, READ_STAGE));
-
-    /* All rejected homes left the real file at its original offset. */
-    check_file_read_result(xrt_host_file_read_publish(&read_home, binding, reader, backings, 2, 1), true);
-    CHECK(*tag == 1 && !host_file_borrow(frame, READ_STAGE));
-    check_file_read_bytes(frame, RESULT, call->bytes, 2, 2);
-    const XrtManagedHeader *prior = host_file_borrow(frame, RESULT);
+    /* Typed failures return no owner and leave the real file at its offset. */
     xrt_billing_owner_fail_after(billing, 0);
-    rejected = xrt_host_file_read_publish(&read_home, binding, reader, backings, 8, 1);
-    CHECK(rejected.managed == XRT_MANAGED_OOM && *tag == 1 && host_file_borrow(frame, RESULT) == prior);
-    opened = xrt_host_file_open_read_publish(&opened_home, binding, path, 1);
-    CHECK(opened.managed == XRT_MANAGED_OOM && *open_tag == 1 && host_file_borrow(frame, READER) == reader);
+    made = NULL;
+    XrtHostFileRead read = xrt_host_file_read(binding, reader, backings, 8, 1, &made);
+    CHECK(read.managed == XRT_MANAGED_OOM && read.host == XR_OS_IO_OK && !read.present && !made);
+    opened = xrt_host_file_open_current(binding, path, false, false, 1, &made);
+    CHECK(opened.managed == XRT_MANAGED_OOM && !opened.opened && !made);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
-    check_file_read_result(xrt_host_file_read_publish(&read_home, binding, reader, backings, 8, 1), true);
-    CHECK(*tag == 1 && !host_file_borrow(frame, READ_STAGE));
+
+    check_file_read_result(file_read_into(frame, RESULT, binding, reader, backings, 2), true);
+    check_file_read_bytes(frame, RESULT, call->bytes, 2, 2);
+    check_file_read_result(file_read_into(frame, RESULT, binding, reader, backings, 8), true);
     check_file_read_bytes(frame, RESULT, call->bytes + 2, call->length - 2, 8);
-    check_file_read_result(xrt_host_file_read_publish(&read_home, binding, reader, backings, -1, 1), false);
-    CHECK(*tag == 0 && !host_file_borrow(frame, RESULT) && !host_file_borrow(frame, READ_STAGE));
-    check_file_read_result(xrt_host_file_read_publish(&read_home, binding, reader, backings, 8, 1), true);
-    CHECK(*tag == 1 && !host_file_borrow(frame, READ_STAGE));
+    check_file_read_result(file_read_into(frame, RESULT, binding, reader, backings, -1), false);
+    check_file_read_result(file_read_into(frame, RESULT, binding, reader, backings, 8), true);
     check_file_read_bytes(frame, RESULT, NULL, 0, 8);
 
     char missing[96];
@@ -645,9 +607,8 @@ static void host_file_read_publication(void *context) {
     CHECK(length > 0 && (size_t)length < sizeof(missing));
     managed_require(SLOT_INTO(frame, MISSING, xrt_string_backing_create(backings, missing, (size_t)length, 0, &slot_out)));
     const XrtStringBacking *missing_path = (const XrtStringBacking *)host_file_borrow(frame, MISSING);
-    opened = xrt_host_file_open_read_publish(&opened_home, binding, missing_path, 1);
-    CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OK && !opened.opened && *open_tag == 0);
-    CHECK(!host_file_borrow(frame, READER) && !host_file_borrow(frame, OPEN_STAGE));
+    opened = xrt_host_file_open_current(binding, missing_path, false, false, 1, &made);
+    CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OK && !opened.opened && !made);
     managed_require(xrt_managed_frame_leave(root, frame));
     xrt_value_image_drop(&plans);
 }
@@ -656,67 +617,55 @@ enum {
     READ_ABI_RECORD = 1, READ_ABI_FILE, READ_ABI_OTHER_FILE, READ_ABI_NULL_FILE, READ_ABI_NULL_OTHER,
     READ_ABI_BYTES, READ_ABI_NULL_BYTES, READ_ABI_INTS, READ_ABI_NULL_INTS,
 };
-static const size_t file_read_abi_owned[] = {0, offsetof(XrtHostFileOptional, owner)};
+static const size_t file_read_abi_owned[] = {0, offsetof(XrtHostNullableOwner, owner)};
 static const XrtValueImageType file_read_abi_types[] = {
     {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1},
     {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1,.element=READ_ABI_RECORD,
         .class_storage=XR_NATIVE_DECLARATION_FILE_STORAGE},
     {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1,.element=READ_ABI_RECORD,
         .class_storage=XR_NATIVE_DECLARATION_FILE_STORAGE},
-    {.kind=XRT_VALUE_NULLABLE,.size=sizeof(XrtHostFileOptional),.alignment=_Alignof(XrtHostFileOptional),
-        .first_owned=1,.owned_count=1,.nullable_element=READ_ABI_FILE,.nullable_payload=offsetof(XrtHostFileOptional, owner)},
-    {.kind=XRT_VALUE_NULLABLE,.size=sizeof(XrtHostFileOptional),.alignment=_Alignof(XrtHostFileOptional),
-        .first_owned=1,.owned_count=1,.nullable_element=READ_ABI_OTHER_FILE,.nullable_payload=offsetof(XrtHostFileOptional, owner)},
+    {.kind=XRT_VALUE_NULLABLE,.size=sizeof(XrtHostNullableOwner),.alignment=_Alignof(XrtHostNullableOwner),
+        .first_owned=1,.owned_count=1,.nullable_element=READ_ABI_FILE,.nullable_payload=offsetof(XrtHostNullableOwner, owner)},
+    {.kind=XRT_VALUE_NULLABLE,.size=sizeof(XrtHostNullableOwner),.alignment=_Alignof(XrtHostNullableOwner),
+        .first_owned=1,.owned_count=1,.nullable_element=READ_ABI_OTHER_FILE,.nullable_payload=offsetof(XrtHostNullableOwner, owner)},
     {.kind=XRT_VALUE_ARRAY_U8,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1},
-    {.kind=XRT_VALUE_NULLABLE,.size=sizeof(XrtHostFileOptional),.alignment=_Alignof(XrtHostFileOptional),
-        .first_owned=1,.owned_count=1,.nullable_element=READ_ABI_BYTES,.nullable_payload=offsetof(XrtHostFileOptional, owner)},
+    {.kind=XRT_VALUE_NULLABLE,.size=sizeof(XrtHostNullableOwner),.alignment=_Alignof(XrtHostNullableOwner),
+        .first_owned=1,.owned_count=1,.nullable_element=READ_ABI_BYTES,.nullable_payload=offsetof(XrtHostNullableOwner, owner)},
     {.kind=XRT_VALUE_ARRAY_I64,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1},
-    {.kind=XRT_VALUE_NULLABLE,.size=sizeof(XrtHostFileOptional),.alignment=_Alignof(XrtHostFileOptional),
-        .first_owned=1,.owned_count=1,.nullable_element=READ_ABI_INTS,.nullable_payload=offsetof(XrtHostFileOptional, owner)},
+    {.kind=XRT_VALUE_NULLABLE,.size=sizeof(XrtHostNullableOwner),.alignment=_Alignof(XrtHostNullableOwner),
+        .first_owned=1,.owned_count=1,.nullable_element=READ_ABI_INTS,.nullable_payload=offsetof(XrtHostNullableOwner, owner)},
 };
 static const XrtValueImage file_read_abi_image = {.types=file_read_abi_types,.type_count=READ_ABI_NULL_INTS,
     .owned_offsets=file_read_abi_owned,.owned_count=2};
-enum { FILE_ABI_RESULT, FILE_ABI_STAGE, FILE_ABI_PATH, FILE_ABI_SLOTS };
-static const size_t file_read_abi_offsets[] = {offsetof(XrtHostFileOptional, owner),
-    sizeof(XrtHostFileOptional) + offsetof(XrtHostFileOptional, owner), SIZE_MAX};
+enum { FILE_ABI_RESULT, FILE_ABI_PATH, FILE_ABI_SLOTS };
+static const size_t file_read_abi_offsets[] = {offsetof(XrtHostNullableOwner, owner), SIZE_MAX};
 static const XrtManagedFrameSpec file_read_abi_frame = {
-    .slot_count=FILE_ABI_SLOTS, .payload_size=2 * sizeof(XrtHostFileOptional),
-        .payload_alignment=_Alignof(XrtHostFileOptional), .owned_offsets=file_read_abi_offsets};
+    .slot_count=FILE_ABI_SLOTS, .payload_size=sizeof(XrtHostNullableOwner),
+        .payload_alignment=_Alignof(XrtHostNullableOwner), .owned_offsets=file_read_abi_offsets};
 
 /* Callable ids, class types and String operands are the compiler's proof
  * obligations, checked only by paranoid builds; a release run reports only
  * the failures a correct program can meet. */
-typedef enum HostFileReadAbiFault {
-    READ_ABI_READ_STAGE, READ_ABI_READ_OOM,
-} HostFileReadAbiFault;
 typedef struct HostFileReadAbiCall {
     XrtModuleState *state;
-    const XrtManagedHeader *reader, *path;
-    HostFileReadAbiFault fault;
+    const XrtManagedHeader *reader;
 } HostFileReadAbiCall;
 
 static void host_file_read_abi_fault(void *context) {
     const HostFileReadAbiCall *call = context;
-    XrtManagedRoot *root = xrt_native_managed_root(1);
+    CHECK(xrt_native_managed_root(1));
     XrtValueRoot *execution = xrt_value_root_current(1);
     xrt_native_values_use_state(execution, call->state, &file_read_abi_image);
-    XrtManagedFrame *frame = NULL;
-    managed_require(xrt_managed_frame_enter_layout(root, &file_read_abi_frame, &frame));
-    XrtNativeFileResult output = {frame, FILE_ABI_RESULT, FILE_ABI_STAGE, 0};
-    size_t temporary = file_read_abi_offsets[FILE_ABI_STAGE];
-    if (call->fault == READ_ABI_READ_OOM) {
-        XrtBillingOwner *billing = NULL;
-        const XrtBackingTypes *types = NULL;
-        managed_require(xrt_native_values_prepare(execution, &billing));
-        managed_require(xrt_native_values_backings(execution, &types));
-        xrt_billing_owner_fail_after(billing, 0);
-    }
+    XrtBillingOwner *billing = NULL;
+    const XrtBackingTypes *types = NULL;
+    managed_require(xrt_native_values_prepare(execution, &billing));
+    managed_require(xrt_native_values_backings(execution, &types));
+    xrt_billing_owner_fail_after(billing, 0);
     const XrtNativeFileRead read = {
-        .output=output,.temporary_owner_offset=call->fault == READ_ABI_READ_STAGE ? 0 : temporary,
         .image=&file_read_abi_image,.type=READ_ABI_FILE,.result_type=READ_ABI_NULL_BYTES,
         .file=call->reader,.max_bytes=1,
     };
-    xrt_native_host_file_read(XR_NATIVE_CALLABLE_IO_FILE_READ, &read, 1);
+    (void)xrt_native_host_file_read(XR_NATIVE_CALLABLE_IO_FILE_READ, &read, 1);
     CHECK(false);
 }
 
@@ -742,44 +691,37 @@ static void host_file_read_native_abi(void *context) {
     managed_require(xrt_managed_frame_enter_payload(root, &file_read_abi_frame, &file_frame, &file_payload));
     slot_keep(file_frame, FILE_ABI_PATH, xrt_native_string_create(call->path, strlen(call->path), 1));
     const XrtManagedHeader *path = host_file_borrow(file_frame, FILE_ABI_PATH);
-    size_t temporary = file_read_abi_offsets[FILE_ABI_STAGE];
-    const XrtNativeFileOpenRead open = {.output={file_frame, FILE_ABI_RESULT, FILE_ABI_STAGE, 0},
-        .temporary_owner_offset=temporary,.image=&file_read_abi_image,.type=READ_ABI_FILE,
+    const XrtNativeFileOpenRead open = {.image=&file_read_abi_image,.type=READ_ABI_FILE,
         .result_type=READ_ABI_NULL_FILE,.path=path};
-    xrt_native_host_file_open_read(XR_NATIVE_CALLABLE_IO_FILE_OPEN, &open, 1);
+    slot_keep(file_frame, FILE_ABI_RESULT, xrt_native_host_file_open_read(XR_NATIVE_CALLABLE_IO_FILE_OPEN, &open, 1));
     const XrtManagedHeader *reader = host_file_borrow(file_frame, FILE_ABI_RESULT);
-    CHECK(*(uint8_t *)file_payload == 1 && reader && !host_file_borrow(file_frame, FILE_ABI_STAGE));
+    CHECK(file_payload && reader);
 
     XrtLocationOwner *location = locations("file-read-abi-fault.xr");
-    for (HostFileReadAbiFault fault = READ_ABI_READ_STAGE; fault <= READ_ABI_READ_OOM; ++fault) {
-        HostFileReadAbiCall rejected = {state, reader, path, fault};
-        XrtExecutionFailure failure = {0};
-        XrtValueRoot inner = {0};
-        CHECK(xrt_run_embedded_owned(location, &failure, host_file_read_abi_fault, &rejected, &inner) ==
-            XRT_EXECUTION_FAILURE);
-        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.source_id == 1 &&
-            failure.detail.value.status == (fault == READ_ABI_READ_OOM ? XR_XIR_VALUE_OOM : XR_XIR_VALUE_BAD_ARGUMENT));
-        CHECK(xrt_value_root_empty(&inner));
-    }
+    HostFileReadAbiCall rejected = {state, reader};
+    XrtExecutionFailure failure = {0};
+    XrtValueRoot inner = {0};
+    CHECK(xrt_run_embedded_owned(location, &failure, host_file_read_abi_fault, &rejected, &inner) ==
+        XRT_EXECUTION_FAILURE);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.source_id == 1 &&
+        failure.detail.value.status == XR_XIR_VALUE_OOM);
+    CHECK(xrt_value_root_empty(&inner));
     xrt_locations_release(location);
 
-    /* The nested failures borrow this same live reader and leave its cursor in place. */
+    /* The nested failure borrowed this same live reader and left its cursor in place. */
     managed_require(xrt_managed_frame_enter_payload(root, &file_read_abi_frame, &read_frame, &read_payload));
-    XrtNativeFileRead read = {.output={read_frame, FILE_ABI_RESULT, FILE_ABI_STAGE, 0},
-        .temporary_owner_offset=temporary,.image=&file_read_abi_image,.type=READ_ABI_FILE,
+    XrtNativeFileRead read = {.image=&file_read_abi_image,.type=READ_ABI_FILE,
         .result_type=READ_ABI_NULL_BYTES,.file=reader,.max_bytes=2};
-    xrt_native_host_file_read(XR_NATIVE_CALLABLE_IO_FILE_READ, &read, 1);
-    CHECK(*(uint8_t *)read_payload == 1 && !host_file_borrow(read_frame, FILE_ABI_STAGE));
+    slot_keep(read_frame, FILE_ABI_RESULT, xrt_native_host_file_read(XR_NATIVE_CALLABLE_IO_FILE_READ, &read, 1));
+    CHECK(read_payload);
     check_file_read_bytes(read_frame, FILE_ABI_RESULT, call->bytes, 2, 2);
     read.max_bytes = 8;
-    xrt_native_host_file_read(XR_NATIVE_CALLABLE_IO_FILE_READ, &read, 1);
+    slot_keep(read_frame, FILE_ABI_RESULT, xrt_native_host_file_read(XR_NATIVE_CALLABLE_IO_FILE_READ, &read, 1));
     check_file_read_bytes(read_frame, FILE_ABI_RESULT, call->bytes + 2, call->length - 2, 8);
-    xrt_native_host_file_read(XR_NATIVE_CALLABLE_IO_FILE_READ, &read, 1);
-    CHECK(*(uint8_t *)read_payload == 1);
+    slot_keep(read_frame, FILE_ABI_RESULT, xrt_native_host_file_read(XR_NATIVE_CALLABLE_IO_FILE_READ, &read, 1));
     check_file_read_bytes(read_frame, FILE_ABI_RESULT, NULL, 0, 8);
     CHECK(xrt_native_host_file_close(XR_NATIVE_CALLABLE_IO_FILE_CLOSE, &file_read_abi_image, READ_ABI_FILE, reader, 1));
-    xrt_native_host_file_read(XR_NATIVE_CALLABLE_IO_FILE_READ, &read, 1);
-    CHECK(*(uint8_t *)read_payload == 0 && !host_file_borrow(read_frame, FILE_ABI_RESULT));
+    CHECK(!xrt_native_host_file_read(XR_NATIVE_CALLABLE_IO_FILE_READ, &read, 1));
 
     managed_require(xrt_managed_frame_leave(root, read_frame));
     managed_require(xrt_managed_frame_leave(root, file_frame));
@@ -815,67 +757,65 @@ static void managed_host_file_read(void) {
     CHECK(SLOT_INTO(frame, PATH, xrt_string_backing_create(&backings, path, (size_t)length, 0, &slot_out)) == XRT_MANAGED_OK);
     const XrtStringBacking *name = (const XrtStringBacking *)host_file_borrow(frame, PATH);
     XrOsIoPolicy policy = xrt_host_io_policy(billing);
-    const XrtHostFileTarget reader_target = {frame, READER, 0}, writer_target = {frame, WRITER, 0};
-    const XrtHostFileTarget read_target = {frame, RESULT, 0}, directory_target = {frame, DIRECTORY, 0};
-    XrtHostFileOpen opened = xrt_host_file_open_read(reader_target, binding, &policy, name);
+    XrtHostFileOpen opened = file_open_into(frame, READER, binding, &policy, name, false);
     CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OK && opened.opened);
-    opened = xrt_host_file_open_write(writer_target, binding, &policy, name, true);
+    opened = file_open_into(frame, WRITER, binding, &policy, name, true);
     CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OK && opened.opened);
     XrtManagedHeader *reader = host_file_borrow(frame, READER), *writer = host_file_borrow(frame, WRITER);
     XrtBillingStats before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 1);
-    opened = xrt_host_file_open_read(reader_target, binding, &policy, name);
+    opened = file_open_into(frame, READER, binding, &policy, name, false);
     CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OUT_OF_MEMORY && !opened.opened);
     XrtBillingStats after = xrt_billing_owner_stats(billing);
     CHECK(after.bytes == before.bytes && after.blocks == before.blocks && after.allocations == before.allocations + 1);
     CHECK(host_file_borrow(frame, READER) == reader);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
 
-    check_file_read_result(xrt_host_file_read(read_target, binding, writer, &backings, 0), true);
+    check_file_read_result(file_read_into(frame, RESULT, binding, writer, &backings, 0), true);
     check_file_read_bytes(frame, RESULT, NULL, 0, 0);
     XrtManagedHeader *prior = host_file_borrow(frame, RESULT);
     before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 0);
-    XrtHostFileRead failed = xrt_host_file_read(read_target, binding, reader, &backings, 2);
+    XrtHostFileRead failed = file_read_into(frame, RESULT, binding, reader, &backings, 2);
     CHECK(failed.managed == XRT_MANAGED_OOM && failed.host == XR_OS_IO_OK && !failed.present);
-    check_file_read_result(xrt_host_file_read(read_target, binding, reader, &backings, -1), false);
-    check_file_read_result(xrt_host_file_read(read_target, binding, reader, &backings, (int64_t)INT32_MAX + 1), false);
-    check_file_read_result(xrt_host_file_read(read_target, binding, writer, &backings, 2), false);
-    CHECK(xrt_host_file_read(read_target, binding, &name->managed, &backings, 2).managed == XRT_MANAGED_ARGUMENT);
+    check_file_read_result(file_read_into(frame, RESULT, binding, reader, &backings, -1), false);
+    check_file_read_result(file_read_into(frame, RESULT, binding, reader, &backings, (int64_t)INT32_MAX + 1), false);
+    check_file_read_result(file_read_into(frame, RESULT, binding, writer, &backings, 2), false);
+    CHECK(file_read_into(frame, RESULT, binding, &name->managed, &backings, 2).managed == XRT_MANAGED_ARGUMENT);
     after = xrt_billing_owner_stats(billing);
     CHECK(after.bytes == before.bytes && after.blocks == before.blocks && after.allocations == before.allocations);
     CHECK(host_file_borrow(frame, RESULT) == prior);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
 
     const XrtBackingTypes wrong_backing = {.arrays={[XRT_BACKING_ARRAY_U8]=backings.arrays[XRT_BACKING_ARRAY_I64]}};
-    failed = xrt_host_file_read(read_target, binding, reader, &wrong_backing, 8);
+    failed = file_read_into(frame, RESULT, binding, reader, &wrong_backing, 8);
     CHECK(failed.managed == XRT_MANAGED_ARGUMENT && !failed.present && host_file_borrow(frame, RESULT) == prior);
-    check_file_read_result(xrt_host_file_read(read_target, binding, reader, &backings, 0), true);
+    check_file_read_result(file_read_into(frame, RESULT, binding, reader, &backings, 0), true);
     check_file_read_bytes(frame, RESULT, NULL, 0, 0);
-    check_file_read_result(xrt_host_file_read(read_target, binding, reader, &backings, 2), true);
+    check_file_read_result(file_read_into(frame, RESULT, binding, reader, &backings, 2), true);
     check_file_read_bytes(frame, RESULT, bytes, 2, 2);
-    check_file_read_result(xrt_host_file_read(read_target, binding, reader, &backings, 8), true);
+    check_file_read_result(file_read_into(frame, RESULT, binding, reader, &backings, 8), true);
     check_file_read_bytes(frame, RESULT, bytes + 2, sizeof(bytes) - 2, 8);
-    check_file_read_result(xrt_host_file_read(read_target, binding, reader, &backings, 8), true);
+    check_file_read_result(file_read_into(frame, RESULT, binding, reader, &backings, 8), true);
     check_file_read_bytes(frame, RESULT, NULL, 0, 8);
 
     bool closed = false;
     CHECK(xrt_host_file_close(binding, reader, &closed) == XRT_MANAGED_OK && closed);
     prior = host_file_borrow(frame, RESULT);
-    check_file_read_result(xrt_host_file_read(read_target, binding, reader, &backings, 0), false);
-    check_file_read_result(xrt_host_file_read(read_target, binding, reader, &backings, 1), false);
+    check_file_read_result(file_read_into(frame, RESULT, binding, reader, &backings, 0), false);
+    check_file_read_result(file_read_into(frame, RESULT, binding, reader, &backings, 1), false);
     CHECK(host_file_borrow(frame, RESULT) == prior);
 
     CHECK(SLOT_INTO(frame, DIRECTORY_PATH, xrt_string_backing_create(&backings, ".", 1, 0, &slot_out)) == XRT_MANAGED_OK);
     const XrtStringBacking *directory = (const XrtStringBacking *)host_file_borrow(frame, DIRECTORY_PATH);
-    opened = xrt_host_file_open_read(directory_target, binding, &policy, directory);
+    opened = file_open_into(frame, DIRECTORY, binding, &policy, directory, false);
     CHECK(opened.managed == XRT_MANAGED_OK && opened.host == XR_OS_IO_OK);
 #if defined(XR_OS_WINDOWS)
     CHECK(!opened.opened);
 #else
     CHECK(opened.opened);
     before = xrt_billing_owner_stats(billing);
-    check_file_read_result(xrt_host_file_read(read_target, binding, host_file_borrow(frame, DIRECTORY), &backings, 1), false);
+    check_file_read_result(file_read_into(frame, RESULT, binding, host_file_borrow(frame, DIRECTORY), &backings, 1), false);
     after = xrt_billing_owner_stats(billing);
     CHECK(after.bytes == before.bytes && after.blocks == before.blocks && after.allocations == before.allocations + 1);
     CHECK(host_file_borrow(frame, RESULT) == prior);

@@ -1957,13 +1957,6 @@ static XrtManagedStatus rbc_value_checked_directory(const XrRbcModule *module, X
     }
 }
 
-static XrtHostFileStagedResult rbc_value_file_destination(RbcValueActivation *activation, uint32_t value) {
-    const XrLirValueHome *home = rbc_value_home(activation->code, value);
-    return (XrtHostFileStagedResult){
-        {activation->frame, home->first_owner, home->temporary_first_owner, home->offset},
-        home->temporary_offset + offsetof(XrtHostFileOptional, owner)};
-}
-
 static XrtManagedStatus rbc_value_host_file_read(XrRbcStack *stack, RbcValueActivation *activation,
     XrRbcValueAccess access, XrtBoundClass binding, const XrtManagedHeader *file, uint32_t source) {
     XrRbcRegister *maximum = rbc_value_register(stack, activation, access.other);
@@ -1973,11 +1966,11 @@ static XrtManagedStatus rbc_value_host_file_read(XrRbcStack *stack, RbcValueActi
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source), &types);
     if (status != XRT_MANAGED_OK) return status;
-    XrtHostFileStagedResult output = rbc_value_file_destination(activation, access.result);
-    XrtHostFileRead read = xrt_host_file_read_publish(&output, binding, file, types, max_bytes, source);
+    XrtManagedHeader *made = NULL;
+    XrtHostFileRead read = xrt_host_file_read(binding, file, types, max_bytes, source, &made);
     if (read.managed == XRT_MANAGED_OK && read.host != XR_OS_IO_OK)
         xrt_value_failure(xrt_host_io_failure(read.host), source);
-    return read.managed;
+    return rbc_value_store_nullable(activation, rbc_value_home(activation->code, access.result), read.managed, made);
 }
 
 static XrtManagedStatus rbc_value_string_replace(RbcValueActivation *activation,
@@ -2028,27 +2021,26 @@ static XrtManagedStatus rbc_value_host_file(const XrRbcModule *module, XrRbcStac
         if (path_class) {
             if (status != XRT_MANAGED_OK) return status;
             if (!xrt_backing_string_matches((const XrtManagedHeader *)path)) return XRT_MANAGED_ARGUMENT;
-            XrtHostFileStagedResult output = rbc_value_file_destination(activation, access.result);
+            XrtManagedHeader *made = NULL;
             if (xr_native_host_shape(access.index) == XR_NATIVE_HOST_FILE_STAT) {
-                const XrtHostNullableSlots slots = {output.location.frame, output.location.destination,
-                    output.location.temporary, output.location.offset, output.temporary_owner_offset};
-                XrtHostStatResult stat = xrt_host_stat_publish(&slots, binding, (const XrtManagedHeader *)path, source);
+                XrtHostStatResult stat = xrt_host_stat_result(binding, (const XrtManagedHeader *)path, source, &made);
                 /* Leave the guest with the query failure before close-only drain can run. */
                 if (stat.host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(stat.host), source);
-                return stat.managed;
+                return rbc_value_store_nullable(activation, home, stat.managed, made);
             }
-            XrtHostFileOpen result = xrt_host_file_open_read_publish(&output, binding, path, source);
+            XrtHostFileOpen result = xrt_host_file_open_current(binding, path, false, false, source, &made);
             if (result.managed == XRT_MANAGED_OK && result.host != XR_OS_IO_OK)
                 xrt_value_failure(xrt_host_io_failure(result.host), source);
-            return result.managed;
+            return rbc_value_store_nullable(activation, home, result.managed, made);
         }
         XrRbcRegister *append = rbc_value_register(stack, activation, access.other);
         if (!append || append->bits > 1) return XRT_MANAGED_ARGUMENT;
         if (status == XRT_MANAGED_OK) {
-            XrtNativeFileResult output = {activation->frame, home->first_owner, home->temporary_first_owner, home->offset};
-            XrtExec *exec = xrt_exec_current();
-            (void)xrt_host_file_open_publish(exec, &output, binding, path, append->bits != 0, source);
-            xrt_exec_bridge(exec);
+            XrtManagedHeader *made = NULL;
+            XrtHostFileOpen result = xrt_host_file_open_current(binding, path, true, append->bits != 0, source, &made);
+            if (result.managed == XRT_MANAGED_OK && result.host != XR_OS_IO_OK)
+                xrt_value_failure(xrt_host_io_failure(result.host), source);
+            status = rbc_value_store_nullable(activation, home, result.managed, made);
         }
     } else {
         const XrtManagedHeader *file = NULL;

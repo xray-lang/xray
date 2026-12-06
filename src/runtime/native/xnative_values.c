@@ -432,14 +432,22 @@ static XrtBoundClass native_class(XrtExec *exec, const XrtValueImage *image, uin
     return binding;
 }
 
-XRAY_API void xrt_native_host_file_open_write(uint32_t callable, const XrtNativeFileOpen *call, uint32_t source) {
+static XrtManagedHeader *native_host_file_opened(XrtHostFileOpen opened, XrtManagedHeader *made, uint32_t source) {
+    if (opened.managed != XRT_MANAGED_OK) xrt_native_managed_failure(opened.managed, source);
+    if (opened.host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(opened.host), source);
+    return made;
+}
+
+XRAY_API XrtManagedHeader *xrt_native_host_file_open_write(uint32_t callable, const XrtNativeFileOpen *call,
+    uint32_t source) {
     XRT_PROVEN(call && xr_native_host_shape(callable) == XR_NATIVE_HOST_FILE_OPEN_WRITE,
         "the compiler pairs a file open with its callable");
     XrtExec *exec = xrt_exec_current();
     XrtBoundClass binding = native_class(exec, call->image, call->type, source);
     xrt_exec_bridge(exec);
-    (void)xrt_host_file_open_publish(exec, &call->output, binding, call->path, call->append, source);
-    xrt_exec_bridge(exec);
+    XrtManagedHeader *made = NULL;
+    XrtHostFileOpen opened = xrt_host_file_open_current(binding, call->path, true, call->append, source, &made);
+    return native_host_file_opened(opened, made, source);
 }
 
 static XrtBoundClass native_file_class(XrtExec *exec, const XrtValueImage *image, uint32_t type, uint32_t source) {
@@ -479,7 +487,8 @@ static const XrtValuePlan *native_host_optional_element(XrtExec *exec, const Xrt
     return element;
 }
 
-XRAY_API void xrt_native_host_file_open_read(uint32_t callable, const XrtNativeFileOpenRead *call, uint32_t source) {
+XRAY_API XrtManagedHeader *xrt_native_host_file_open_read(uint32_t callable, const XrtNativeFileOpenRead *call,
+    uint32_t source) {
     uint32_t native_class_id = xr_native_host_path_result_class(callable);
     XRT_PROVEN(call && native_class_id && xrt_backing_string_matches(call->path),
         "the compiler pairs a path query with its callable and a String path");
@@ -491,21 +500,20 @@ XRAY_API void xrt_native_host_file_open_read(uint32_t callable, const XrtNativeF
     xrt_exec_bridge(exec);
     XRT_PROVEN(element == binding.plan, "the optional result holds the queried class");
     (void)element;
+    XrtManagedHeader *made = NULL;
     if (native_class_id == XR_NATIVE_DECLARATION_FILE_STAT) {
-        const XrtHostNullableSlots output = {call->output.frame, call->output.destination, call->output.temporary,
-            call->output.offset, call->temporary_owner_offset};
-        XrtHostStatResult stat = xrt_host_stat_publish(&output, binding, call->path, source);
+        XrtHostStatResult stat = xrt_host_stat_result(binding, call->path, source, &made);
         if (stat.host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(stat.host), source);
         if (stat.managed != XRT_MANAGED_OK) xrt_native_managed_failure(stat.managed, source);
-        return;
+        return made;
     }
-    const XrtHostFileStagedResult output = {call->output, call->temporary_owner_offset};
-    XrtHostFileOpen opened = xrt_host_file_open_read_publish(&output, binding, (const XrtStringBacking *)call->path, source);
-    if (opened.managed != XRT_MANAGED_OK) xrt_native_managed_failure(opened.managed, source);
-    if (opened.host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(opened.host), source);
+    XrtHostFileOpen opened = xrt_host_file_open_current(binding, (const XrtStringBacking *)call->path,
+        false, false, source, &made);
+    return native_host_file_opened(opened, made, source);
 }
 
-XRAY_API void xrt_native_host_file_read(uint32_t callable, const XrtNativeFileRead *call, uint32_t source) {
+XRAY_API XrtManagedHeader *xrt_native_host_file_read(uint32_t callable, const XrtNativeFileRead *call,
+    uint32_t source) {
     XRT_PROVEN(call && xr_native_host_shape(callable) == XR_NATIVE_HOST_FILE_READ,
         "the compiler pairs a file read with its callable");
     XrtExec *exec = xrt_exec_current();
@@ -523,10 +531,11 @@ XRAY_API void xrt_native_host_file_read(uint32_t callable, const XrtNativeFileRe
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source), &types);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    const XrtHostFileStagedResult output = {call->output, call->temporary_owner_offset};
-    XrtHostFileRead read = xrt_host_file_read_publish(&output, binding, call->file, types, call->max_bytes, source);
+    XrtManagedHeader *made = NULL;
+    XrtHostFileRead read = xrt_host_file_read(binding, call->file, types, call->max_bytes, source, &made);
     if (read.managed != XRT_MANAGED_OK) xrt_native_managed_failure(read.managed, source);
     if (read.host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(read.host), source);
+    return made;
 }
 
 XRAY_API XrtManagedHeader *xrt_native_host_environment_get(uint32_t callable, const XrtNativeEnvironmentGet *call,

@@ -8,7 +8,6 @@
  */
 #ifndef XNATIVE_HOST_STAT_H
 #define XNATIVE_HOST_STAT_H
-#include "xnative_host_nullable.h"
 #include "xnative_value_image.h"
 #include "os/os_file_metadata.h"
 
@@ -49,6 +48,8 @@ typedef struct XrtHostStatResult {
     XrtManagedStatus managed;
     XrOsIoStatus host;
 } XrtHostStatResult;
-XR_FUNC XrtHostStatResult xrt_host_stat_publish(const XrtHostNullableSlots *, XrtBoundClass,
-    const XrtManagedHeader *path, uint32_t source_id);
+/* Stores the metadata object in *empty when the path exists. A missing path
+ * leaves *empty NULL with both statuses OK; so does every failure. */
+XR_FUNC XrtHostStatResult xrt_host_stat_result(XrtBoundClass, const XrtManagedHeader *path,
+    uint32_t source_id, XrtManagedHeader **empty);
 #endif // XNATIVE_HOST_STAT_H

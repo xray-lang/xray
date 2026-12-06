@@ -11,7 +11,6 @@
 #include "os/os_file_owned.h"
 #include "shared/xnative_host_leaf.h"
 #include "xnative_backing_types.h"
-#include "xnative_host_nullable.h"
 #include "xnative_value_image.h"
 #include "xray_native_values.h"
 
@@ -25,40 +24,26 @@ typedef struct XrtHostFileRead {
     XrOsIoStatus host;
     bool present;
 } XrtHostFileRead;
-typedef XrtHostNullableOwner XrtHostFileOptional;
-typedef struct XrtHostFileStagedResult {
-    XrtNativeFileResult location;
-    size_t temporary_owner_offset;
-} XrtHostFileStagedResult;
-typedef struct XrtHostFileTarget {
-    XrtManagedFrame *frame;
-    size_t slot;
-    uint32_t source_id;
-} XrtHostFileTarget;
 typedef struct XrtHostFileWriteInput {
     const XrtManagedHeader *file, *data;
     int64_t offset;
 } XrtHostFileWriteInput;
 
 XR_FUNC XrtManagedStatus xrt_host_file_bind(XrtBillingOwner *, XrtManagedLease identity, XrtManagedOps **);
-XR_FUNC XrtHostFileOpen xrt_host_file_open_read(XrtHostFileTarget, XrtBoundClass,
-    const XrOsIoPolicy *, const XrtStringBacking *);
-XR_FUNC XrtHostFileOpen xrt_host_file_open_write(XrtHostFileTarget, XrtBoundClass,
-    const XrOsIoPolicy *, const XrtStringBacking *, bool append);
-/* Publish an exact byte Array to the slot only after one successful read.
- * EOF and valid zero-length requests publish an empty Array. Ordinary
- * refusals leave the slot and its current owner unchanged. */
-XR_FUNC XrtHostFileRead xrt_host_file_read(XrtHostFileTarget, XrtBoundClass,
-    const XrtManagedHeader *file, const XrtBackingTypes *, int64_t max_bytes);
-XR_FUNC XrtStatus xrt_host_file_open_publish(XrtExec *, const XrtNativeFileResult *, XrtBoundClass,
-    const XrtStringBacking *, bool append, uint32_t source_id);
-/* The caller admits the nominal image type. The bridge preflights the current
- * frame and the exact staged owner byte offset before touching the host.
- * Some and None replace the old outcome. Typed failures preserve it. */
-XR_FUNC XrtHostFileOpen xrt_host_file_open_read_publish(const XrtHostFileStagedResult *, XrtBoundClass,
-    const XrtStringBacking *, uint32_t source_id);
-XR_FUNC XrtHostFileRead xrt_host_file_read_publish(const XrtHostFileStagedResult *,
-    XrtBoundClass, const XrtManagedHeader *file, const XrtBackingTypes *, int64_t max_bytes, uint32_t source_id);
+/* An open stores the new File in *empty only when the host opened it; a
+ * refusal leaves *empty NULL with both statuses OK. */
+XR_FUNC XrtHostFileOpen xrt_host_file_open_read(XrtBoundClass, const XrOsIoPolicy *,
+    const XrtStringBacking *, uint32_t source_id, XrtManagedHeader **empty);
+XR_FUNC XrtHostFileOpen xrt_host_file_open_write(XrtBoundClass, const XrOsIoPolicy *,
+    const XrtStringBacking *, bool append, uint32_t source_id, XrtManagedHeader **empty);
+/* The same open under the current execution's billing and I/O policy. */
+XR_FUNC XrtHostFileOpen xrt_host_file_open_current(XrtBoundClass, const XrtStringBacking *,
+    bool write, bool append, uint32_t source_id, XrtManagedHeader **empty);
+/* Stores an exact byte Array in *empty only after one successful read. EOF
+ * and valid zero-length requests yield an empty Array. Ordinary refusals
+ * leave *empty NULL with both statuses OK. */
+XR_FUNC XrtHostFileRead xrt_host_file_read(XrtBoundClass, const XrtManagedHeader *file,
+    const XrtBackingTypes *, int64_t max_bytes, uint32_t source_id, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_host_file_close(XrtBoundClass, const XrtManagedHeader *, bool *closed);
 XR_FUNC XrOsIoStatus xrt_host_file_write(XrtBoundClass, XrNativeHostShape, XrtHostFileWriteInput,
     int64_t *result, uint32_t source_id);
