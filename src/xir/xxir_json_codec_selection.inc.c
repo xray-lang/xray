@@ -325,6 +325,11 @@ static XrXirStatus json_class_constructor_prove(const XrXirCompileContext *conte
         const XrXirNominalField *field = &nominal->fields[f];
         if (row->field_initializers[f] || (field->flags & (XR_XIR_FIELD_PRIVATE | XR_XIR_FIELD_PROTECTED)) ||
             !field->name.bytes || !field->name.length) return XR_XIR_BAD_TYPE;
+        if (field->flags & XR_XIR_FIELD_MUTABLE) {
+            XrXirType element = xr_xir_nullable_element(module->types, field->type);
+            if (xr_xir_json_string_map_type(module->types, element ? element : field->type, XR_XIR_F64))
+                return XR_XIR_BAD_TYPE;
+        }
         bool matched = false;
         for (uint32_t p = 0; p < names->count; ++p) {
             status = xir_receive_step(control, &visited);
@@ -1332,7 +1337,8 @@ static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, c
             reader = "jsonParseRestFloatMap";
             element = XR_XIR_F64;
         } else if (!json_codec_function(module, helper, owner, reader)) continue;
-        if ((element != XR_XIR_UNIT && (derived || !xr_xir_json_string_map_type(module->types, op->type, element))) ||
+        if ((element != XR_XIR_UNIT && ((derived && element != XR_XIR_F64) ||
+                !xr_xir_json_string_map_type(module->types, op->type, element))) ||
             !json_rest_reader_call(module, body, op, owner, reader, 3)) return XR_XIR_BAD_TYPE;
         const uint32_t *input = body->operands + op->args[0];
         if (input[0] != arguments[0] || input[1] != arguments[1]) return XR_XIR_BAD_TYPE;

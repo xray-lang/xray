@@ -1,0 +1,35 @@
+var constructed = 0
+
+export struct Detail { factors: Map<string, f64> }
+
+@derive(JSON)
+export class Report {
+    const rates: Map<string, f64>
+    const extra: Map<string, f64>?
+    const detail: Detail
+    const label: string
+
+    init(rates: Map<string, f64>, extra: Map<string, f64>?, detail: Detail, label: string) {
+        constructed += 1
+        this.rates = rates
+        this.extra = extra
+        this.detail = detail
+        this.label = label
+    }
+}
+
+export fn constructorsRun() -> i64 { return constructed }
+
+export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(nestedUnknownFields: policy, text: text)
+}
+
+export fn readDefault<T: JSON.Decodable>(text: string) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(text)
+}
+
+export fn readReport(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<Report> {
+    return read<Report>(text, policy)
+}
+
+export fn readDefaultReport(text: string) -> JSON.WithRest<Report> { return readDefault<Report>(text) }

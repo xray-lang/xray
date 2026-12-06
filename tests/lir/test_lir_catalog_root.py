@@ -1163,6 +1163,22 @@ def run_json_generic_rest(args, work):
                 (vm, native, case))
 
 
+def run_json_generic_readonly_f64_map_class_rest(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    consumer = fixtures / "public_readonly_f64_map_class_generic_rest.xr"
+    mutable = fixtures / "mutable_f64_map_class_generic_rest_reject.xr"
+    denial = b"constructed XIR failed checking without a recorded position (status 3)"
+    warm = invoke(work, "mutable-map-class", [args.binary, "run", mutable])
+    require(warm[:2] == (1, b"") and warm[2].rstrip().endswith(denial), warm)
+    run_json_class_forwarder_case(args, work / "readonly-f64-map-class",
+                                 fixtures / "readonly_f64_map_class_generic_rest_reader.xr",
+                                 consumer, consumer.with_suffix(".out").read_bytes(),
+                                 unowned=mutable, denial=b"library nominal declaration is outside selected module closure",
+                                 reader="rest-forwarder")
+    run_json_public_panic(args, work / "late-map-member", "readonly_f64_map_class_generic_rest_range_reject",
+                          b"[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange")
+
+
 def run_cold_json_derived_class(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class"
     case = work / "cold-json-derived-class"
@@ -1997,6 +2013,7 @@ def main():
         "json_lexical_reader_authority": run_json_lexical_reader_authority,
         "json_named_struct_array": run_json_named_struct_array,
         "json_generic_rest": run_json_generic_rest,
+        "json_generic_readonly_f64_map_class_rest": run_json_generic_readonly_f64_map_class_rest,
         "json_generic_nullable_lexical": run_json_generic_nullable_lexical,
         "json_generic_record_array": run_json_generic_record_array,
         "json_lexical_nested_record_array": run_json_lexical_nested_record_array,
