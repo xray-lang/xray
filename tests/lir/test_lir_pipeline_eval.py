@@ -13,7 +13,7 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.toolchain import archive_link_arguments, native_c11_options
+from xraytest.native_suite import compile_command
 
 MODES = ('raw', 'sccp', 'inline', 'sccp-inline-inline-sccp')
 
@@ -108,33 +108,6 @@ int main(int argc, char **argv) {
 }
 '''
     path.write_text(source.replace('GENERATED', generated.name).replace('COUNT', str(count)), encoding='ascii')
-
-
-def compile_command(args, source, executable):
-    if args.kind == 'msvc':
-        crt = {'MultiThreaded': '/MT', 'MultiThreadedDebug': '/MTd',
-               'MultiThreadedDLL': '/MD', 'MultiThreadedDebugDLL': '/MDd'}[args.msvc_runtime]
-        command = [args.compiler, '/nologo', *native_c11_options(args.compiler, driver=args.kind), '/W4', '/WX', '/O2', '/utf-8', crt,
-                   '/I' + str(args.include), '/I' + str(args.source_root / 'src'),
-                   source, '/Fe:' + str(executable),
-                   '/Fo' + str(executable.with_suffix('.obj'))]
-        command += ['/clang:-fno-lto'] if 'clang' in args.compiler.name.lower() else ['/GL-']
-        if args.asan:
-            command += ['/fsanitize=address', '/Zi']
-            if 'clang' in args.compiler.name.lower():
-                command += ['/clang:-fsanitize=undefined']
-        command += ['/link', *archive_link_arguments(args.library, driver=args.kind)]
-        if args.asan:
-            command += ['/INCREMENTAL:NO']
-    else:
-        command = [args.compiler, '-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic',
-                   '-O2', '-fno-lto', '-I' + str(args.include),
-                   '-I' + str(args.source_root / 'src'), source, *archive_link_arguments(args.library, driver=args.kind),
-                       ('-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections'),
-                       '-pthread', '-o', executable]
-        if args.asan:
-            command += ['-fsanitize=address,undefined', '-g']
-    return command
 
 
 def check_receipt(receipt, mode, expected_runs, failure=False):
