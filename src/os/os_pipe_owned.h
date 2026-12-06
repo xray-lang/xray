@@ -36,8 +36,7 @@ typedef struct XrOsPipeProgress {
  * No worker calls the allocator, query or any guest code.
  *
  * Failed creation or begin may retain an owner with cleanup duties; always
- * dispose it. Ordinary outputs change only on OK. Unix supports opening,
- * synchronous borrowing and closing. Its worker entry points are unsupported. */
+ * dispose it. Ordinary outputs change only on OK. */
 XR_FUNC XrOsIoStatus xr_os_io_pipe_open(const XrOsIoPolicy *memory,
     const XrOsPipeQuery *query,XrOsPipeOwner *owner,bool *opened);
 /* Read requires bytes==NULL. Write copies the entire selected chunk before
@@ -47,7 +46,7 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_open(const XrOsIoPolicy *memory,
 XR_FUNC XrOsIoStatus xr_os_io_pipe_begin(XrOsPipeOwner *owner,
     const XrOsPipeRequest *request,const XrOsPipeQuery *query,XrOsPipeOperation *operation);
 /* Each poll is nonblocking. CANCELLED is a real pre-syscall cancellation or an
- * acknowledged ERROR_OPERATION_ABORTED; an OK cancel request alone is neither.
+ * acknowledged worker interruption; an OK cancel request alone is neither.
  * END means a closed write peer. Read EOF is OK with count zero. Read bytes
  * remain owned by the operation until operation_close succeeds. */
 XR_FUNC XrOsIoStatus xr_os_io_pipe_poll(XrOsPipeOperation *operation,XrOsPipeProgress *output);
@@ -64,6 +63,7 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_close_end(XrOsPipeOwner *owner,XrOsPipeEnd en
 XR_FUNC XrOsIoStatus xr_os_io_pipe_dispose(XrOsPipeOwner *owner,bool *closed);
 /* C-only synchronous borrow for immediate child redirection/duplication.
  * The borrower must not close or retain this handle. No script token is a raw
- * HANDLE, and this function establishes no Root or Source authority. */
+ * HANDLE, and this function establishes no Root or Source authority. Darwin
+ * requires its write operations to retire before borrowing the write end. */
 XR_FUNC XrOsIoStatus xr_os_io_pipe_borrow(XrOsPipeOwner *owner,XrOsPipeEnd end,intptr_t *output);
 #endif // XR_OS_PIPE_OWNED_H
