@@ -1,4 +1,4 @@
-import {flags, hasFlag, emptyFlags, selectFlags, sameOptional, checkedFlags, flagSet, flagKey, collectFlags, FlagBox, retainedFlags, DefaultFlags, flagPacket, relayFlags, Fault} from "std/time/plain_map"
+import {flags, hasFlag, emptyFlags, selectFlags, sameOptional, checkedFlags, flagSet, flagKey, collectFlags, FlagBox, retainedFlags, DefaultFlags, flagPacket, relayFlags, Fault, forwardFlagRows} from "std/time/plain_map"
 
 fn run() {
     const ordered = flags("末")
@@ -89,5 +89,23 @@ fn run() {
     const (emptySnapshot, finalGeneration) = relayFlags(flagPacket(Array<bool>(), 89))
     print(len(emptySnapshot))
     print(finalGeneration)
+
+    var firstRow = [true, false]
+    var flagRows: Array<Array<bool>> = [firstRow, []]
+    const savedRows = forwardFlagRows(flagRows)
+    flagRows.push([false, true])
+    firstRow[0] = false
+    var selectedRow = flagRows[0]
+    selectedRow[1] = true
+    print(len(savedRows))
+    print(len(flagRows))
+    print(savedRows[0][0])
+    print(firstRow[0])
+    print(flagRows[0][1])
+    print(selectedRow[1])
+    print(len(savedRows[1]))
+    print(flagRows[2][1])
+    const emptyRows: Array<Array<bool>> = []
+    print(len(forwardFlagRows(emptyRows)))
 }
 run()

@@ -197,7 +197,7 @@ static inline bool xrt_value_image_nested_array_element(const XrtValueImage *ima
             row->dynamic_owners || row->owned_count != 1 || !image->owned_offsets ||
             row->first_owned >= image->owned_count || image->owned_offsets[row->first_owned]) return false;
         if (row->kind == XRT_VALUE_ARRAY_I64) return !row->element;
-        if (row->kind == XRT_VALUE_ARRAY_F64) return index == element && !row->element;
+        if (xrt_value_kind_is_matrix_row(row->kind)) return index == element && !row->element;
         if (row->kind != XRT_VALUE_ARRAY_INLINE || !row->element || row->element > index) return false;
         index = row->element - 1;
     }

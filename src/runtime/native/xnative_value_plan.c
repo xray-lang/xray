@@ -179,7 +179,7 @@ static bool optional_record_map_field(const XrtValuePlanSpec *spec) {
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
     if (spec->kind == XRT_VALUE_MAP_STRING_BOOL || spec->kind == XRT_VALUE_MAP_STRING_F64 ||
         spec->kind == XRT_VALUE_MAP_STRING_I64 ||
-        (spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element->view.kind == XRT_VALUE_ARRAY_F64) ||
+        (spec->kind == XRT_VALUE_ARRAY_INLINE && xrt_value_kind_is_matrix_row(spec->element->view.kind)) ||
         xrt_value_kind_is_atomic(spec->kind) ||
         xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
     if (spec->kind == XRT_VALUE_NULLABLE) {

@@ -75,3 +75,7 @@ export fn flagPacket(values: Array<bool>, generation: i64) -> (Array<bool>, i64)
 export fn relayFlags(packet: (Array<bool>, i64)) -> (Array<bool>, i64) {
     return packet
 }
+
+export fn forwardFlagRows(rows: Array<Array<bool>>) -> Array<Array<bool>> {
+    return rows
+}
