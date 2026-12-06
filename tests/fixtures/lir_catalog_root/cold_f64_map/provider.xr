@@ -1,6 +1,8 @@
 export fn orderedRate(value: f64) -> Map<string, f64> {
-    const special: Map<string, f64> = {"负零": -0.0, "正无穷": 1.0 / 0.0}
-    return {"有限": value, ...special, "负无穷": -1.0 / 0.0, "非数": 0.0 / 0.0}
+    const infinity = f64.tryParse("1e400")!
+    const nan = infinity - infinity
+    const special: Map<string, f64> = {"负零": -0.0, "正无穷": infinity}
+    return {"有限": value, ...special, "负无穷": -infinity, "非数": nan}
 }
 
 export fn emptyRate() -> Map<string, f64> { return Map<string, f64>() }
