@@ -233,9 +233,14 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
             }
         }
     if (good && invoke && !count && !cells) good = lower_unsupported(c,"invoke has no local owner");
+    bool array_retirement = term->op == XR_LIR_INVOKE && cells &&
+        lower_array_cells_invoke_retires(f, b, lower_term(c, f->source, b));
     LowerEdgeOwners map = {owners, positions, count};
+    /* The invoke receives its result and owners. Existing scalar state
+     * reaches the original normal successor on the ordinary branch. */
     for (uint32_t e = 0; e < term->edge_count && good; ++e)
-        if ((managed && (!invoke || count)) || lower_array_cells_edge(f, b, e))
+        if ((managed && (!invoke || count)) || lower_array_cells_edge(f, b, e) ||
+            (!e && array_retirement && term->edges[e].argument_count))
             good = lower_selected_edge(f, b, e, &map, term);
     xr_free(positions); xr_free(owners);
     return good;
