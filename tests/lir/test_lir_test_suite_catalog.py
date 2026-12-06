@@ -159,6 +159,34 @@ fn compare_nullable_strings() {
     assert vm_report.read_bytes() == native_report.read_bytes(), work
 
 
+def check_string_map_return(args, work):
+    work.mkdir()
+    source = "string-map-return.xr"
+    raw = b'''fn makeTable(key: string, value: string) -> Map<string, string> {
+    return {key: value + "!"}
+}
+
+@test
+fn tableReturn() {
+    const first = makeTable("a", "b")
+    const second = makeTable("a", "another")
+    assertEqual(len(first), 1)
+    assertEqual(first.get("a")!, "b!")
+    assertEqual(second.get("a")!, "another!")
+}
+'''
+    (work / source).write_bytes(raw)
+    vm, generated, vm_report = vm_products(args, work, work, source)
+    assert vm == (0, b"VM tableReturn PASS\noriginal catalog: 1 PASS, 0 SKIP\n", b""), vm
+    result = catalog(vm_report, source, raw, (1, 0, 0))
+    assert [row["name"] for row in result["entries"]] == ["tableReturn"], result
+    executable = native_executable(args, work, generated, "string-map-return")
+    native_report = work / "native.json"
+    native = invoke(work, "suite-native", [executable, native_report])
+    assert native == (0, b"native tableReturn PASS\noriginal catalog: 1 PASS, 0 SKIP\n", b""), native
+    assert vm_report.read_bytes() == native_report.read_bytes(), work
+
+
 def check_invoke_string_owners(args, work):
     work.mkdir()
     source = "invoke-string-owners.xr"
@@ -314,12 +342,7 @@ def main():
 
     check_nullable_string_comparisons(args, root / "nullable-string-comparisons")
     check_invoke_string_owners(args, root / "invoke-string-owners")
-    check_rejected(args, root / "string-map-return", b'''fn makeTable() -> Map<string, string> {
-    return {"a": "b"}
-}
-@test
-fn tableReturn() { assert(len(makeTable()) == 1) }
-''', b"String Map function result")
+    check_string_map_return(args, root / "string-map-return")
     check_rejected(args, root / "string-map-indirect", b'''fn tableSize(table: Map<string, string>) -> i64 { return len(table) }
 fn invokeSize(size: fn(Map<string, string>) -> i64) -> i64 { return size({"a": "b"}) }
 @test
