@@ -191,7 +191,7 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
             (map->result == XR_XIR_I64 ||
              (xr_xir_json_object_type(module->types, receiver) &&
               (op->op == XR_XIR_MAP_NEW || op->op == XR_XIR_MAP_SET ||
-               (op->op == XR_XIR_HASH_CONTAINS && op->type == XR_XIR_BOOL))) ||
+               ((op->op == XR_XIR_HASH_CONTAINS || op->op == XR_XIR_HASH_DELETE) && op->type == XR_XIR_BOOL))) ||
              (map->result == XR_XIR_STRING && op->op == XR_XIR_MAP_GET));
     }
     default: return false;

@@ -24,8 +24,9 @@ enum {
     SOURCE_JSON_DYNAMIC = 16,
     SOURCE_JSON_ENCODE = 32,
     SOURCE_JSON_REQUIRE = 64,
+    SOURCE_JSON_EDIT = 128,
     SOURCE_JSON_OWNERS = SOURCE_JSON_TYPES | SOURCE_JSON_SYNTAX | SOURCE_JSON_INSPECTION |
-        SOURCE_JSON_PARSE | SOURCE_JSON_DYNAMIC | SOURCE_JSON_ENCODE | SOURCE_JSON_REQUIRE,
+        SOURCE_JSON_PARSE | SOURCE_JSON_DYNAMIC | SOURCE_JSON_ENCODE | SOURCE_JSON_REQUIRE | SOURCE_JSON_EDIT,
 };
 typedef struct SourcePreludeScan {
     SourceContext *ctx;
@@ -348,6 +349,8 @@ static bool source_json_discover(SourceContext *ctx) {
             SOURCE_JSON_ENCODE, "json/dynamic-encoding.xr", &ctx->json_encode_module)) return false;
     if ((used & SOURCE_JSON_REQUIRE) && !source_attach_json_file_owner(ctx, consumers, count,
             SOURCE_JSON_REQUIRE, "json/path-require.xr", &ctx->json_require_module)) return false;
+    if ((used & SOURCE_JSON_EDIT) && !source_attach_json_file_owner(ctx, consumers, count,
+            SOURCE_JSON_EDIT, "json/path-editing.xr", &ctx->json_edit_module)) return false;
     if ((used & SOURCE_JSON_TYPES) && !source_attach_json_owner(ctx, consumers, count, SOURCE_JSON_TYPES, index,
             xir_json_types_logical, xir_json_types_canonical, xir_json_types_source, &ctx->json_types_module)) return false;
     if (ctx->json_parse_module) {
@@ -381,6 +384,12 @@ static bool source_json_discover(SourceContext *ctx) {
             (int)(ctx->json_require_module - 1), (int)(ctx->json_types_module - 1));
         if (status != XR_MODULE_OK)
             return source_module_fail(ctx, NULL, status, "JSON required reader needs its PathError declaration");
+    }
+    if (ctx->json_edit_module) {
+        XrModuleStatus status = xr_compile_module_graph_add_dependency(ctx->graph,
+            (int)(ctx->json_edit_module - 1), (int)(ctx->json_types_module - 1));
+        if (status != XR_MODULE_OK)
+            return source_module_fail(ctx, NULL, status, "JSON path editor needs its PathError declaration");
     }
     if ((used & SOURCE_JSON_SYNTAX) && !source_attach_json_file_owner(ctx, consumers, count,
             SOURCE_JSON_SYNTAX, "json/syntax.xr", &ctx->json_syntax_module)) return false;

@@ -272,7 +272,7 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected, *,
     vm = invoke(work, "vm-and-emit", [args.driver, mode, root, packet, digest, consumer.parent,
                 consumer, generated, "both"], env=env)
     require(vm == (0, expected, b"") and generated.is_file() and not binary.exists(), (vm, work))
-    command = (dynamic_compile_command(args, generated, binary) if mode in ("cold-dynamic", "cold-encode", "cold-parse", "cold-require")
+    command = (dynamic_compile_command(args, generated, binary) if mode in ("cold-dynamic", "cold-encode", "cold-parse", "cold-require", "cold-edit")
                else compile_command(args, generated, binary))
     build = invoke(work, "native-build", command)
     require(build[0] == 0 and binary.is_file(), (build, work))
@@ -306,6 +306,29 @@ def run_public_json_document(args, work, fixture_name):
     require(build[0] == 0 and binary.is_file(), (build, work))
     native = invoke(work, "native", [binary])
     require(native == vm, (vm, native, work))
+
+
+def run_json_edit_controls(args, work):
+    work.mkdir()
+    cases = {
+        "readonly": (b'const root: JSON.Object = {"a": 1}\ntry! JSON.set(root, ["a"], 2)\n',
+                     b"JSON path editing requires a mutable root binding"),
+        "temporary": (b'try! JSON.remove(JSON.value<JSON.Object>({"a": 1}), ["a"])\n',
+                      b"JSON path editing requires a mutable root binding"),
+        "unhandled": (b'var root: JSON.Object = {"a": 1}\nJSON.remove(root, ["a"])\n',
+                      b"E0330: throwing call requires try or a try body"),
+    }
+    for name, (code, message) in cases.items():
+        source = work / (name + ".xr")
+        source.write_bytes(code)
+        generated = work / (name + ".c")
+        for mode, command in (
+            ("vm", [args.binary, "run", source]),
+            ("c", [args.binary, "build", "--c-only", source, "-o", generated]),
+        ):
+            code, output, diagnostic = invoke(work, f"{name}-{mode}", command)
+            require(code == 1 and output == b"" and diagnostic.rstrip().endswith(message) and
+                    not generated.exists(), (code, output, diagnostic, work))
 
 
 def run_warm_ctfe_pair(args, warm, root, provider, consumer, expected):
@@ -495,6 +518,27 @@ def run_cold_json_require_path(args, work):
     require(set(root.rglob("*.xr")) == consumers and not (root / "prelude").exists(), root)
 
 
+def run_cold_json_edit_path(args, work):
+    case = work / "cold-json-edit"
+    root = case / "stdlib"
+    paths = ("json/path-editing.xr", "json/types.xr")
+    for name in paths:
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(args.source_root / "stdlib" / name, target)
+    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
+    packet, digest = produce_cold_packet(args, case, root, root / paths[0], mode="cold-produce-edit", env=env)
+    (root / "json").rename(case / "removed-json")
+
+    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar/public_path_edit.xr"
+    consumer = root / "json" / fixture.name
+    consumer.parent.mkdir()
+    shutil.copyfile(fixture, consumer)
+    run_cold_pair(args, work / "public-json-path-edit-cold", "cold-edit", root,
+                  packet, digest, consumer, fixture.with_suffix(".out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer} and not (root / "prelude").exists(), root)
+
+
 def run_cold_json_record_parse(args, work):
     case = work / "cold-json-record-parse"
     root = case / "stdlib"
@@ -596,6 +640,7 @@ def main():
     run_cold_json_objects(args, work)
     run_cold_json_dynamic_document(args, work)
     run_cold_json_require_path(args, work)
+    run_cold_json_edit_path(args, work)
     run_cold_json_record_parse(args, work)
     run_cold_json_encoding(args, work)
     run_public_json_document(args, work / "public-json", "public_dynamic_parse")
@@ -606,6 +651,8 @@ def main():
     run_public_json_document(args, work / "public-json-path", "public_contains_path")
     run_public_json_document(args, work / "public-json-get-path", "public_get_path")
     run_public_json_document(args, work / "public-json-require-path", "public_require_path")
+    run_public_json_document(args, work / "public-json-path-edit", "public_path_edit")
+    run_json_edit_controls(args, work / "public-json-path-edit-controls")
     run_public_json_document(args, work / "public-json-string-array", "public_string_array")
     print(f"Catalog root execution controls passed in {work}")
 

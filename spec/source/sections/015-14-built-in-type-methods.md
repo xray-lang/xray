@@ -282,7 +282,7 @@ Array 没有 `slice()` / `splice()` / `flat()` / `copyWithin()` 方法。`arr[st
 | `JSON.asObject(value)` / `JSON.asArray(value)` | 返回共享底层存储的可空 object/array 视图，不复制 |
 | `JSON.get<T>(root, path)` / `JSON.require<T>(root, path)` | 按 `JSON.Path` 读取并解码。`get` 失败时返回 `null`。`require` 在路径无法到达节点时抛 `JSON.PathError.NotFound`，在节点存在但无法解码为 `T` 时抛 `JSON.PathError.TypeMismatch` |
 | `JSON.containsPath(root, path)` | 判断完整路径是否存在 |
-| `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | 修改或删除路径；路径可穿过 object key 与 array index |
+| `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | 从可写根值修改或删除路径。两者均抛 `JSON.PathError.NotFound` 表示无效路径。末段对象键缺失或数组索引越界时 `remove` 返回 `false` |
 | `JSON.merge(parts)` | 将 `JSON.WithRest<T>` 的 typed 部分和顶层 rest 重新组成 `JSON.Object` |
 
 显式解码为 `i64` 时，有效数字须为整数词形，含小数点或指数时抛 `JSON.ParseError.TypeMismatch`。显式解码为 `f64` 时，所有合法 JSON 数字词形均按 binary64 最近值舍入，中点取偶数，下溢到零时保留符号。超出目标范围时抛 `JSON.ParseError.OutOfRange`。
@@ -294,13 +294,13 @@ Array 没有 `slice()` / `splice()` / `flat()` / `copyWithin()` 方法。`arr[st
 struct Request { action: string; userId: i64 }
 var body = "{\"action\":\"create\",\"userId\":7}"
 
-var request = JSON.parse<Request>(body)       // 未知字段默认拒绝
+var request = try! JSON.parse<Request>(body)       // 未知字段默认拒绝
 var payload = try! JSON.parseObject(body)     // JSON.Object，即 Map
 payload["traceId"] = "req-42"               // 标量隐式 widening
 
 var path: JSON.Path = ["user", "profile", "name"]
 var name = JSON.get<string>(payload, path)
-JSON.set(payload, path, "Ada", true)
+try! JSON.set(payload, path, "Ada", true)
 ```
 <!-- /xr-source -->
 
@@ -686,7 +686,7 @@ A `Receiver<i64?>` distinguishes a received `Recv.Value { value: null }` from `R
 | `JSON.asObject(value)` / `JSON.asArray(value)` | returns a nullable view sharing the underlying object/array storage, without copying |
 | `JSON.get<T>(root, path)` / `JSON.require<T>(root, path)` | Reads and decodes at a `JSON.Path`. `get` returns `null` on failure. `require` throws `JSON.PathError.NotFound` when the path cannot reach a node and `JSON.PathError.TypeMismatch` when the node exists but cannot decode as `T`. |
 | `JSON.containsPath(root, path)` | tests whether the complete path exists |
-| `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | mutates or removes a path through object keys and array indices |
+| `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | Edits a path from a writable root. Invalid paths throw `JSON.PathError.NotFound`. When the final key is missing or the final array index is out of bounds, `remove` returns `false`. |
 | `JSON.merge(parts)` | recombines the typed and top-level rest parts of `JSON.WithRest<T>` as a `JSON.Object` |
 
 Explicit `i64` decoding accepts integer tokens. A valid number with a decimal point or exponent throws `JSON.ParseError.TypeMismatch`. Explicit `f64` decoding rounds any valid JSON number to the nearest binary64 value with ties to even and preserves the sign of an underflow to zero. A number outside the target range throws `JSON.ParseError.OutOfRange`.
@@ -698,13 +698,13 @@ Explicit `i64` decoding accepts integer tokens. A valid number with a decimal po
 struct Request { action: string; userId: i64 }
 var body = "{\"action\":\"create\",\"userId\":7}"
 
-var request = JSON.parse<Request>(body)       // unknown fields reject by default
+var request = try! JSON.parse<Request>(body)       // unknown fields reject by default
 var payload = try! JSON.parseObject(body)          // JSON.Object, therefore a Map
 payload["traceId"] = "req-42"               // scalar widening is implicit
 
 var path: JSON.Path = ["user", "profile", "name"]
 var name = JSON.get<string>(payload, path)
-JSON.set(payload, path, "Ada", true)
+try! JSON.set(payload, path, "Ada", true)
 ```
 <!-- /xr-source -->
 

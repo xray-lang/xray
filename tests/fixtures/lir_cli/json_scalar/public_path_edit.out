@@ -1,0 +1,19 @@
+6
+{"items": [1, "雪", 3], "name": "old"}
+value
+path
+true
+false
+false
+{"items": [1, "雪", 3], "name": "old"}
+{"items": ["new", 3], "name": "old", "new": {"key": 7}}
+{"a.b": null}
+false
+true
+{"a.b": 1}
+{}
+true
+[false]
+true
+[false]
+{"keep": "rebound", "added": 2}

@@ -79,6 +79,12 @@ typedef struct SourceCallDisplayBinding {
     uint32_t argument_count;
     bool argument_binding_known;
 } SourceCallDisplayBinding;
+/* The private editor reads the root only after the other explicit arguments. */
+typedef struct SourceJsonEditRoot {
+    AstNode *syntax;
+    SourceName *binding;
+    uint32_t argument;
+} SourceJsonEditRoot;
 typedef struct SourceCallPlan {
     SourceCallFamily family;
     SourceSubstitution prefix, substitution;
@@ -97,6 +103,7 @@ typedef struct SourceCallPlan {
     bool fixed_arguments;
     bool named_arguments, json_encoding, json_path_root;
     SourceExpectedType json_input;
+    SourceJsonEditRoot *json_edit_root;
     SourceValue *ordered_values;
     XrHirCallBinding binding;
     /* Synchronous borrow of the active argument worker, never published. */
@@ -306,6 +313,7 @@ static bool source_call_collect_arguments(SourceContext *ctx,const SourceCallPla
         if(!source_call_rest_argument(plan,a)&&!source_hir_call_use(ctx,NULL,plan,(XrHirCallUseInput){.kind=XR_HIR_CALL_PLAN,.formal=parameter},NULL,&parameter_action)){ok=false;break;}
         references[a]=parameter_action.reference;
         arguments[a].value=NULL;
+        if (plan->json_edit_root && parameter == 0) continue;
         if (references[a]) {
             /* The place recipe completes these same selector plans once. */
             ok=source_reference_effects(ctx,call->arguments[a],&arguments[a].reference);
@@ -371,6 +379,20 @@ static bool source_call_complete_argument(SourceContext *ctx,AstNode *node,
         if (inferred && !source_call_observe(ctx,node,state,formal,reference->type,requirement)) return false;
         return source_hir_call_use(ctx,source_call_argument_syntax(call,a),plan,(XrHirCallUseInput){.kind=XR_HIR_CALL_VALUE,
             .formal=parameter,.argument=a,.failure="indirect argument type mismatch"},reference,NULL);
+    }
+    if (plan->json_edit_root && parameter == 0) {
+        AstNode *root = source_call_argument_syntax(call, a);
+        SourceName *binding = source_ref_binding(ctx, root);
+        if (source_ref_root_syntax(ctx, root) != root)
+            return source_fail(ctx, root, XR_XIR_BAD_TYPE, "JSON path editing requires a mutable root binding");
+        if (!source_hir_reference(ctx, root, binding, false, "JSON path editing requires a mutable root binding"))
+            return false;
+        if (binding->type != XR_XIR_JSON_VALUE && !xr_xir_json_object_type(&ctx->types, binding->type))
+            return source_fail(ctx, root, XR_XIR_BAD_TYPE, "JSON path editing requires a JSON.Value or JSON.Object root");
+        if (!source_query_reference(ctx, root, binding, binding, XR_XIR_SOURCE_READ_WRITE) ||
+            !source_query_expression(ctx, root, binding->type)) return false;
+        *plan->json_edit_root = (SourceJsonEditRoot){root, binding, a};
+        return true;
     }
     SourceExpressionPlan *argument=arguments[a].value;
     bool escaping = plan->family==SOURCE_CALL_FUNCTION &&
@@ -558,6 +580,18 @@ static bool source_call_plan_arguments(SourceContext *ctx, AstNode *node,
     for (uint32_t a=0;a<argument_count;++a)
         if (!source_call_complete_argument(ctx,node,&completion,a)) goto done;
     if (!source_call_spread_events(ctx,node,call,plan,state,argument_count)) goto done;
+    if (plan->json_edit_root) {
+        const SourceJsonEditRoot *root = plan->json_edit_root;
+        if (!root->binding) {
+            source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON path editor lost its root binding");
+            goto done;
+        }
+        SourceValue *root_value = &plan->values[root->argument];
+        if (!source_binding_read(ctx, root->binding, root_value) ||
+            !source_json_carrier(ctx, root->syntax, root_value) ||
+            !source_hir_call_use(ctx, root->syntax, plan, (XrHirCallUseInput){.kind=XR_HIR_CALL_VALUE,
+                .formal=0,.argument=root->argument}, root_value, NULL)) goto done;
+    }
     if (inferred) {
         XrXirStatus status=xr_xir_compile_inference_finalize(state, &ctx->types, types, count);
         if (status!=XR_XIR_OK) { source_fail(ctx,node,status,requirement ?

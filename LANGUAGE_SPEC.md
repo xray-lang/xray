@@ -7100,7 +7100,7 @@ A `Receiver<i64?>` distinguishes a received `Recv.Value { value: null }` from `R
 | `JSON.asObject(value)` / `JSON.asArray(value)` | returns a nullable view sharing the underlying object/array storage, without copying |
 | `JSON.get<T>(root, path)` / `JSON.require<T>(root, path)` | Reads and decodes at a `JSON.Path`. `get` returns `null` on failure. `require` throws `JSON.PathError.NotFound` when the path cannot reach a node and `JSON.PathError.TypeMismatch` when the node exists but cannot decode as `T`. |
 | `JSON.containsPath(root, path)` | tests whether the complete path exists |
-| `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | mutates or removes a path through object keys and array indices |
+| `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | Edits a path from a writable root. Invalid paths throw `JSON.PathError.NotFound`. When the final key is missing or the final array index is out of bounds, `remove` returns `false`. |
 | `JSON.merge(parts)` | recombines the typed and top-level rest parts of `JSON.WithRest<T>` as a `JSON.Object` |
 
 Explicit `i64` decoding accepts integer tokens. A valid number with a decimal point or exponent throws `JSON.ParseError.TypeMismatch`. Explicit `f64` decoding rounds any valid JSON number to the nearest binary64 value with ties to even and preserves the sign of an underflow to zero. A number outside the target range throws `JSON.ParseError.OutOfRange`.
@@ -7112,13 +7112,13 @@ Explicit `i64` decoding accepts integer tokens. A valid number with a decimal po
 struct Request { action: string; userId: i64 }
 var body = "{\"action\":\"create\",\"userId\":7}"
 
-var request = JSON.parse<Request>(body)       // unknown fields reject by default
+var request = try! JSON.parse<Request>(body)       // unknown fields reject by default
 var payload = try! JSON.parseObject(body)          // JSON.Object, therefore a Map
 payload["traceId"] = "req-42"               // scalar widening is implicit
 
 var path: JSON.Path = ["user", "profile", "name"]
 var name = JSON.get<string>(payload, path)
-JSON.set(payload, path, "Ada", true)
+try! JSON.set(payload, path, "Ada", true)
 ```
 <!-- /xr-source -->
 

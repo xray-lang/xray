@@ -120,6 +120,11 @@ static const CatalogPath cold_dynamic_paths[] = {
     {"json", "json/path-require.xr"},
 };
 
+static const CatalogPath cold_edit_paths[] = {
+    {"json", "json/path-editing.xr"},
+    {"json", "json/types.xr"},
+};
+
 static const CatalogPath cold_encode_paths[] = {
     {"json", "json/dynamic-encoding.xr"},
     {"json", "json/types.xr"},
@@ -152,6 +157,8 @@ static void cold_produce(const XrXirCompileContext *context, const char *root,
     CHECK(source_check(context, &authority, entry, root, XR_XIR_LIBRARY, NULL, NULL, &source) == XR_XIR_OK);
     const XrXirModule *module = xr_xir_compile_artifact_module(source.checked);
     CHECK(module && module->declarations);
+    if (module->declarations->module_count != count)
+        fprintf(stderr, "Cold module count is %u, expected %zu\n", module->declarations->module_count, count);
     CHECK(module->declarations->module_count == count);
     /* Emit the independent opcode coordinates so a packet test can remove a
      * required panic point even when other instructions share its source span. */
@@ -225,7 +232,8 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const bool produce_encode = !strcmp(argv[1], "cold-produce-encode");
     const bool produce_parse = !strcmp(argv[1], "cold-produce-parse");
     const bool produce_require = !strcmp(argv[1], "cold-produce-require");
-    const bool produce = produce_object || produce_dynamic || produce_encode || produce_parse || produce_require ||
+    const bool produce_edit = !strcmp(argv[1], "cold-produce-edit");
+    const bool produce = produce_object || produce_dynamic || produce_encode || produce_parse || produce_require || produce_edit ||
         !strcmp(argv[1], "cold-produce");
     const bool format = !strcmp(argv[1], "cold-format");
     const bool object = !strcmp(argv[1], "cold-object");
@@ -234,19 +242,22 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const bool parse = !strcmp(argv[1], "cold-parse");
     const bool require_path = !strcmp(argv[1], "cold-require");
     const bool required_reader = require_path || produce_require;
-    const bool json = object || dynamic || encode || parse || require_path || produce_object || produce_dynamic ||
+    const bool edit_path = !strcmp(argv[1], "cold-edit");
+    const bool path_editor = edit_path || produce_edit;
+    const bool json = object || dynamic || encode || parse || path_editor || require_path || produce_object || produce_dynamic ||
         produce_encode || produce_parse || produce_require;
     /* The cold parse packet contains only the JSON provider and its dependencies. */
-    const CatalogPath *paths = object || produce_object ? cold_object_paths :
+    const CatalogPath *paths = path_editor ? cold_edit_paths : object || produce_object ? cold_object_paths :
         encode || produce_encode ? cold_encode_paths : parse || produce_parse ? parse_paths + 1 : cold_dynamic_paths;
     const size_t dynamic_count = sizeof(cold_dynamic_paths) / sizeof(*cold_dynamic_paths);
-    const size_t module_count = object || produce_object ? sizeof(cold_object_paths) / sizeof(*cold_object_paths) :
+    const size_t module_count = path_editor ? sizeof(cold_edit_paths) / sizeof(*cold_edit_paths) :
+        object || produce_object ? sizeof(cold_object_paths) / sizeof(*cold_object_paths) :
         encode || produce_encode ? sizeof(cold_encode_paths) / sizeof(*cold_encode_paths) :
         parse || produce_parse ? sizeof(parse_paths) / sizeof(*parse_paths) - 1 :
         json ? (required_reader ? dynamic_count : dynamic_count - 1) : 1;
     const bool map = !strcmp(argv[1], "cold-map");
     const bool reject_map = !strcmp(argv[1], "cold-reject-map");
-    const bool plain = format || object || dynamic || encode || parse || require_path || map;
+    const bool plain = format || object || dynamic || encode || parse || require_path || edit_path || map;
     const bool execute = plain || !strcmp(argv[1], "cold-execute");
     const bool reject = !strcmp(argv[1], "cold-reject");
     const bool reject_digest = !strcmp(argv[1], "cold-reject-digest");

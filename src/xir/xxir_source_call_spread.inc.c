@@ -282,6 +282,13 @@ append_entry:;
             if(source_call_rest_argument(formal,count-1)&&access!=XR_CALL_ARG_PLAIN) {
                 source_fail(ctx,input,XR_XIR_BAD_TYPE,"rest arguments require READ values");goto done;
             }
+            if (formal->json_edit_root && parameter == 0) {
+                if (spread || array_plan) {
+                    source_fail(ctx,input,XR_XIR_BAD_TYPE,"a spread cannot supply the writable JSON root");
+                    goto done;
+                }
+                continue;
+            }
             if(array_plan) {entry->plan.value=array_plan;if(!source_planned_effects(ctx,array_plan,0))goto done;}
             else if (spread) {
                 SourceCallProjection *projection=source_recipe_storage(ctx,1,sizeof(*projection));

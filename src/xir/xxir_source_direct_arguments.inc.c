@@ -20,6 +20,7 @@ typedef struct SourceDirectRequest {
     /* The place syntax of a ref receiver, NULL for a value receiver. */
     AstNode *reference_receiver;
     bool json_encoding, json_path_root, json_path_projection;
+    SourceJsonEditRoot *json_edit_root;
 } SourceDirectRequest;
 typedef struct SourceDirectArguments {
     SourceSubstitution substitution;
@@ -85,7 +86,7 @@ static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
     SourceCallPlan plan = {.family=SOURCE_CALL_FUNCTION,.prefix=request->prefix,.substitution=substitution,.function_parameters=function.parameters,.requirement_parameters=NULL,
         .result=function.result,.expected_result=request->expected_result,.values=values,.parameter_offset=offset,.value_offset=offset,.parameter_kinds=ctx->generics[index].parameter_kinds,.argument_contexts=NULL,
         .fixed_arguments=request->fixed_generic_values, .json_encoding=request->json_encoding,
-        .json_path_root=request->json_path_root,
+        .json_path_root=request->json_path_root,.json_edit_root=request->json_edit_root,
         .json_input=json_input};
     plan.declaration.function=index;
     if(identity->promises&XR_XIR_FUNCTION_REST) {

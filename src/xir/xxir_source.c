@@ -1943,6 +1943,7 @@ static bool source_json_require_call(SourceContext *ctx, AstNode *node,
     return reader && source_function_call(ctx, node, reader, reader, (SourceExpectedType){0}, value);
 }
 
+#include "xxir_source_json_edit.inc.c"
 static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType result_context, SourceValue *value) {
     CallExprNode *call = &node->as.call_expr;
     if (call->arg_count < 0 || call->arg_count > 65536 || call->type_arg_count < 0 ||
@@ -2024,6 +2025,10 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             return source_json_get_call(ctx, node, result_context, value);
         if (source_json_member(ctx, callee, "require"))
             return source_json_require_call(ctx, node, result_context, value);
+        if (source_json_member(ctx, callee, "set"))
+            return source_json_edit_call(ctx, node, false, value);
+        if (source_json_member(ctx, callee, "remove"))
+            return source_json_edit_call(ctx, node, true, value);
         if (source_json_member(ctx, callee, "decode"))
             return source_json_decode_call(ctx, node, result_context, false, value);
         if (source_json_member(ctx, callee, "decodeObject"))

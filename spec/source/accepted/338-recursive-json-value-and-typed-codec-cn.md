@@ -30,6 +30,8 @@
 
 `JSON.require<T>(root, path) throws(JSON.PathError) -> T` 在路径无法走到目标节点时抛 `NotFound`。目标节点存在但无法解码为 `T` 时抛 `TypeMismatch`。存在的 JSON null 可作为 `JSON.Value` 返回。
 
+`JSON.set` 和 `JSON.remove` 从可写根值修改路径，均声明 `throws(JSON.PathError)`。空路径、不可达父路径、容器与段类型不匹配时抛 `NotFound`。`set` 遇到越界索引也抛 `NotFound`。只有最后一步找不到对象键或数组索引越界时，`remove` 返回 `false`。业务失败和 `false` 保留根值。`createParents: true` 可补建缺失的对象父节点。下一段必须是对象键，数组长度不会由此增加。
+
 ### JSON 编解码资格
 
 `@derive(JSON)` 编码只选公开字段，省略未授权的私有字段。每个选中的字段都须满足 `JSON.Encodable`。解码使用现有合法构造路径，按构造和字段访问规则验证所需权限。
