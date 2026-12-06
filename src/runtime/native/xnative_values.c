@@ -157,7 +157,13 @@ XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *owner, XrtBilli
         }
         XrtManagedStatus status = xrt_billing_owner_new(NULL, limit, &billing);
         if (status != XRT_MANAGED_OK) return status;
-        if (owner->track_live_values) xrt_billing_track_live_values(billing);
+        if (owner->track_live_values) {
+            status = xrt_billing_track_live_values(billing, NULL);
+            if (status != XRT_MANAGED_OK) {
+                xrt_billing_owner_drop(billing);
+                return status;
+            }
+        }
         status = native_values_initialize(owner,billing);
         if (status != XRT_MANAGED_OK) return status;
     }

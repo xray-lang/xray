@@ -45,7 +45,8 @@ XR_FUNC XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *, XrtOwnerKind, con
  * describe committed managed backings and exclude allocator metadata and the
  * runtime's immortal Root/Frame descriptors. Each scalar is an atomic read. */
 typedef struct XrtManagedLiveValues { size_t bytes, objects; } XrtManagedLiveValues;
-XR_FUNC void xrt_billing_track_live_values(XrtBillingOwner *);
+/* An optional monitored parent lends the domain without lending its budget. */
+XR_FUNC XrtManagedStatus xrt_billing_track_live_values(XrtBillingOwner *, const XrtBillingOwner *parent);
 XR_FUNC bool xrt_billing_live_values(const XrtBillingOwner *, XrtManagedLiveValues *);
 
 /* Billing credit: held bytes taken ahead of the blocks that use them. A
