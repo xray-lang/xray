@@ -973,9 +973,6 @@ def run_json_warm_class_default_controls(args, work):
 
 def run_json_warm_encode_controls(args, work):
     run_public_json_document(args, work / "public-json-encode", "public_dynamic_stringify")
-    run_public_json_document(args, work / "public-json-record-encode", "public_record_stringify")
-    run_public_json_document(args, work / "public-json-nullable-record-encode", "public_nullable_record_encode")
-    run_public_json_document(args, work / "public-json-nullable-parse-merge", "public_nullable_parse_merge")
     run_public_json_document(args, work / "public-json-typed-array-encode", "public_typed_array_encode")
     run_public_json_document(args, work / "public-json-typed-integer-map-encode", "public_typed_integer_map_encode")
     run_public_json_document(args, work / "public-json-typed-string-map-encode", "public_typed_string_map_encode")
@@ -983,6 +980,12 @@ def run_json_warm_encode_controls(args, work):
     run_public_json_document(args, work / "public-json-rune-encode", "public_rune_encode")
     run_public_json_document(args, work / "public-json-union-encode", "public_union_encode")
     run_json_rune_range(args, work / "public-json-rune-range")
+
+
+def run_json_warm_aggregate_encode_controls(args, work):
+    run_public_json_document(args, work / "public-json-record-encode", "public_record_stringify")
+    run_public_json_document(args, work / "public-json-nullable-record-encode", "public_nullable_record_encode")
+    run_public_json_document(args, work / "public-json-nullable-parse-merge", "public_nullable_parse_merge")
     run_public_json_document(args, work / "public-json-merge", "public_merge_rest")
     run_json_public_panic(args, work / "public-json-merge-conflict", "merge_rest_conflict",
                           b"[Uncaught Panic] E0445: JSON.merge: rest conflicts with a declared top-level field")
@@ -1009,6 +1012,7 @@ def main():
         "json_public_records": run_json_warm_record_controls,
         "json_public_class_defaults": run_json_warm_class_default_controls,
         "json_public_encode": run_json_warm_encode_controls,
+        "json_public_aggregate_encode": run_json_warm_aggregate_encode_controls,
         "json_public_write": run_json_warm_write_controls,
     }
     parser = argparse.ArgumentParser(description=__doc__)

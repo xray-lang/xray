@@ -31,6 +31,7 @@
     "test_lir_catalog_json_public_records",
     "test_lir_catalog_json_public_class_defaults",
     "test_lir_catalog_json_public_encode",
+    "test_lir_catalog_json_public_aggregate_encode",
     "test_lir_catalog_json_public_write",
     "test_cli_test_jobs",
     "skeleton_diff",
