@@ -1263,7 +1263,7 @@ export enum HttpVersion {
 
 // HttpMethod is an open HTTP token value. The standard methods are exposed as
 // constructors instead of a closed enum so extension methods remain valid.
-export class HttpMethod {
+export class HttpMethod implements Stringable {
     token: string
 
     init(token: string) {
