@@ -26,6 +26,7 @@
     "test_lir_catalog_ordinary_f64_map",
     "test_lir_catalog_json_read",
     "test_lir_catalog_json_read_require",
+    "test_lir_catalog_json_f64_matrix_path",
     "test_lir_catalog_json_read_required_classes",
     "test_lir_catalog_json_lexical_record_map",
     "test_lir_catalog_json_generic_lexical_record_map",

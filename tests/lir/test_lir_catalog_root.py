@@ -923,6 +923,12 @@ def run_json_read_require(args, work):
     ))
 
 
+def run_json_f64_matrix_path(args, work):
+    fixture = "public_f64_matrix_path"
+    run_public_json_document(args, work / "warm-f64-matrix-path", fixture)
+    run_cold_json_require_path(args, work, ((fixture, "cold-f64-matrix-path"),))
+
+
 def run_json_read_required_classes(args, work):
     run_cold_json_require_path(args, work, (
         ("public_nested_class_decode", "public-json-nested-class-decode-cold"),
@@ -2025,6 +2031,7 @@ def main():
         "ordinary_f64_map": lambda args, work: run_ordinary_scalar_map(args, work, "f64"),
         "json_read": run_json_read_controls,
         "json_read_require": run_json_read_require,
+        "json_f64_matrix_path": run_json_f64_matrix_path,
         "json_read_required_classes": run_json_read_required_classes,
         "json_lexical_record_map": run_json_lexical_record_map,
         "json_generic_lexical_record_map": run_json_generic_lexical_record_map,
