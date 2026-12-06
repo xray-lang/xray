@@ -1055,6 +1055,7 @@ def run_json_generic_encode_controls(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     run_public_json_document(args, work / "warm", "public_generic_encode")
     run_public_json_document(args, work / "warm-scalar-arrays", "public_generic_array_encode")
+    run_public_json_document(args, work / "warm-scalar-maps", "public_generic_scalar_map_encode")
     run_public_json_document(args, work / "warm-array-value", "public_generic_array_value")
     value_only = work / "value-only.xr"
     value_only.write_bytes(
@@ -1090,6 +1091,28 @@ def run_json_generic_encode_controls(args, work):
     run_cold_pair(args, work / "cold-scalar-arrays", "cold-generic-encode", root, packet, digest, consumer,
                   fixture.with_suffix(".out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
+    consumer.rename(work / fixture.name)
+    fixture = fixtures / "public_generic_scalar_map_encode.xr"
+    consumer = root / "json" / fixture.name
+    shutil.copyfile(fixture, consumer)
+    run_cold_pair(args, work / "cold-scalar-maps", "cold-generic-encode", root, packet, digest, consumer,
+                  fixture.with_suffix(".out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer}, root)
+
+    unsupported_map = (
+        b'import {box} from "./public_generic_encode_provider"\n'
+        b'const values: Map<string, bool> = {"key": true}\nprint(box(values))\n')
+    warm_map = work / "unsupported-map.xr"
+    warm_map.write_bytes(unsupported_map)
+    shutil.copyfile(fixtures / provider.name, work / provider.name)
+    warm = invoke(work, "unsupported-map-warm", [args.binary, "run", warm_map])
+    require(warm[:2] == (1, b"") and b"source specialization failed (11)" in warm[2], warm)
+    cold_map = consumer.parent / warm_map.name
+    cold_map.write_bytes(unsupported_map)
+    generated_map = work / "unsupported-map.c"
+    cold = invoke(work, "unsupported-map-cold", [args.driver, "cold-generic-encode", root, packet, digest,
+                  cold_map.parent, cold_map, generated_map, "both"], env=env)
+    require(cold[:2] == (2, b"") and b"specialize: 11\n" in cold[2] and not generated_map.exists(), cold)
 
     sources = {
         "unbounded": (b"fn invalid<T>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
