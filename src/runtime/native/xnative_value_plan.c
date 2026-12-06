@@ -1325,6 +1325,8 @@ static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payl
         const XrtValuePlan *child = field->type;
         const unsigned char *inner = payload + field->offset;
         if (!owner_tags_valid(child, inner, live)) return false;
+        if (live && child->view.kind == XRT_VALUE_ARRAY_STRING &&
+            !xrt_backing_array_matches(payload_child(inner, 0), XRT_BACKING_ARRAY_STRING)) return false;
         /* Records retain their checked leaf backings in the selected sum arm. */
         if (live && child->view.kind == XRT_VALUE_RECORD && child->checked_leaf_owners &&
             !aggregate_owners_match(child, inner, false)) return false;

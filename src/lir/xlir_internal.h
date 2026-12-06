@@ -560,11 +560,25 @@ static inline bool xr_lir_invoke_record_union(const XrLirModule *m, XrLirType ty
     return scalar && record;
 }
 
+/* Ordinary tagged value with one Array<String> owner and fieldless alternatives. */
+static inline bool xr_lir_invoke_string_array_enum(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    if (!row || row->record.name || row->record.flags || !row->layout.size || !row->layout.managed)
+        return false;
+    const XrLirRecordField *fields = NULL;
+    const XrLirSumVariant *variants = NULL;
+    uint32_t field_count = 0, variant_count = 0;
+    return xr_lir_sum_variants(m, type, &fields, &field_count, &variants, &variant_count) &&
+        variant_count > 1 && field_count == 1 &&
+        fields[0].type == XR_LIR_ARRAY && fields[0].array_element == XR_LIR_STRING;
+}
+
 static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType type) {
     XrLirTypeView shape = {0};
     if (type == XR_LIR_STRING || type == XR_LIR_ARRAY ||
         xr_lir_json_scalar_type(m, type) || xr_lir_map_value_type(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)) ||
+        xr_lir_invoke_string_array_enum(m, type) ||
         (xr_lir_boxed_type(m, type) &&
             (xr_lir_invoke_scalar_union(m, type) || xr_lir_invoke_collection_union(m, type) ||
                 xr_lir_invoke_record_union(m, type)))) return true;

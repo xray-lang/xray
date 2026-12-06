@@ -193,7 +193,9 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
             XrtValueSumVariantSpec row = spec->sum.variants[variant];
             if (at < row.field_begin || at >= row.field_begin + row.field_count) continue;
             bool rune = v->op == XR_LIR_SUM_GET && v->type == XR_LIR_RUNE;
-            if ((rune && spec->sum.tag_size) || spec->json_scalar || xrt_value_plan_scalar_union(spec) ||
+            bool checked_field = rune || xr_lir_invoke_string_array_enum(c->request->module,
+                c_value_type(c, v->operands[0]));
+            if ((checked_field && spec->sum.tag_size) || spec->json_scalar || xrt_value_plan_scalar_union(spec) ||
                 xrt_value_plan_collection_union(spec) ||
                 xr_lir_invoke_record_union(c->request->module, c_value_type(c, v->operands[0]))) {
                 c_text(c, "    if (");

@@ -39,7 +39,12 @@
     "stderr": ""
   },
   "enum_owned_argument": {
-    "lowering_error": ":12:1: INVOKE is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "local\nlocal\n3\none\none\noutside\ndefault\n",
+    "stderr": ""
+  },
+  "enum_owned_multi_payload": {
+    "lowering_error": ":15:1: INVOKE is not supported by LIR lowering yet"
   },
   "enum_indirect_argument": {
     "lowering_error": ":19:1: throwing callable parameter or success carrier is not supported by LIR lowering yet"

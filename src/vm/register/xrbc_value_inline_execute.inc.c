@@ -205,7 +205,7 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             XrtValueImageSlot slot=activation->image->slots[type->first_field+access.index];
             if (!slot.type || slot.type>activation->image->type_count) return XRT_MANAGED_ARGUMENT;
             const XrtValueImageType *field=&activation->image->types[slot.type-1];
-            if (field->kind == XRT_VALUE_RUNE) {
+            if (field->kind == XRT_VALUE_RUNE || field->kind == XRT_VALUE_ARRAY_STRING) {
                 const XrtValueImage *image = activation->image;
                 if (!input.address || type->sum_tag > input.size || type->sum_tag_size > input.size - type->sum_tag ||
                     !image->variants || type->first_variant > image->variant_count ||
