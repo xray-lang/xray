@@ -1,12 +1,4 @@
-import {SelectionError, Document, Parcel, counter, labels, parcel, requireValue, constructionCount} from "./nullable_nominal_invoke_provider"
-
-fn findDocument(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Document? {
-    return try JSON.require<Document?>(root, path)
-}
-
-fn findParcel(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> Parcel? {
-    return try JSON.require<Parcel>(root, path)
-}
+import {SelectionError, counter, labels, parcel, requireValue, findDocument, findParcel, constructionCount} from "./nullable_nominal_invoke_provider"
 
 fn verifyOrdinary() {
     const number = try! counter(17)
@@ -48,6 +40,8 @@ fn verifyJSON(root: JSON.Value) {
     const draft = try! findParcel(root, ["parcel"])
     assert(JSON.isNull(try! requireValue(root, ["nil"])))
     assert((try! findDocument(root, ["nil"])) == null)
+    assert((try? findDocument(root, ["extraDoc"])) == null)
+    assert((try? findParcel(root, ["extraParcel"])) == null)
     try {
         const discarded = try findParcel(root, ["bad"])
         print(discarded != null)
@@ -70,4 +64,4 @@ fn verifyJSON(root: JSON.Value) {
 }
 
 verifyOrdinary()
-verifyJSON(try! JSON.parseValue("{\"nil\":null,\"doc\":{\"label\":\"湖\",\"payload\":{\"keep\":[\"待\"]}},\"parcel\":{\"label\":\"包\",\"index\":43},\"bad\":{\"label\":\"wrong\",\"index\":false}}"))
+verifyJSON(try! JSON.parseValue("{\"nil\":null,\"doc\":{\"label\":\"湖\",\"payload\":{\"keep\":[\"待\"]}},\"parcel\":{\"label\":\"包\",\"index\":43},\"bad\":{\"label\":\"wrong\",\"index\":false},\"extraDoc\":{\"label\":\"owned\",\"payload\":{},\"unknown\":0},\"extraParcel\":{\"label\":\"owned\",\"index\":19,\"unknown\":0}}"))

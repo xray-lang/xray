@@ -1045,6 +1045,17 @@ def run_json_nullable_nominal_invoke_controls(args, work):
     run_public_json_document(args, work / "public-json-nullable-nominal-invoke", fixture)
     run_cold_generic_json(args, work / "cold-json-nullable-nominal-invoke", fixture,
                           "nullable_nominal_invoke_provider", path=True)
+    for name, carrier in (("integer-map", "Map<string, i64>"), ("string-map", "Map<string, string>"),
+                          ("integer-set", "Set<i64>")):
+        case = work / name
+        root = case / "stdlib"
+        provider = root / "time/plain_map.xr"
+        provider.parent.mkdir(parents=True)
+        provider.write_text(f"export fn count(values: {carrier}) -> i64 {{ return len(values) }}\n", encoding="utf-8")
+        packet, digest = produce_cold_packet(args, case, root, provider)
+        provider.rename(case / "removed-provider.xr")
+        result = invoke(case, "checked-read-and-reject", [args.driver, "cold-reject-map", root, packet, digest])
+        require(result == (0, b"", b"") and not provider.exists(), (result, case))
 
 
 def run_json_generic_nullable_materialized_controls(args, work):
