@@ -1,0 +1,22 @@
+class Attribute {
+    value: string
+
+    init(value: string) {
+        this.value = value
+    }
+}
+
+enum Value {
+    Text { content: string },
+    Attributes { items: Array<Attribute> },
+}
+
+fn exercise() {
+    const value = Value.Text { content: "alpha" }
+    match (value) {
+        Value.Text { content } => print(content),
+        _ => print("attributes"),
+    }
+}
+
+exercise()

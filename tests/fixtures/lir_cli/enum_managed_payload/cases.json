@@ -4,6 +4,11 @@
   "stdout": "text:hello\nempty\ncount\n",
   "stderr": ""
  },
+ "unused_array_arm": {
+  "exit": 0,
+  "stdout": "alpha\n",
+  "stderr": ""
+ },
  "payload_shapes": {
   "exit": 0,
   "stdout": "nothing\nleft+right\nnumbers:2\nbox:boxed\nnested:deep:4\nnested:deep:4\nleft+right\nbox:boxed\nnested:deep:4\n",

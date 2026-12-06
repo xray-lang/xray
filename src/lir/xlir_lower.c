@@ -763,6 +763,7 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
         bool received = inline_element == XR_XIR_JSON_VALUE ? lower_receive_type(c, inline_element) :
             lower_receive_record_shapes(c, inline_element);
         if (!received) return false;
+        c->arrays = true;
         return lower_build(c, xr_lir_require_inline_array_element(c->module, lower_type(c, inline_element)));
     }
     if (node && node->kind == XR_XIR_TYPE_SLICE) {
