@@ -137,6 +137,16 @@ Xray compiler to every round. `--workers 1` and `--workers 8` let both runtimes
 run with the same explicit capacity. The default leaves worker counts to the
 runtimes.
 
+## Allocation-heavy work in the product
+
+After a Release build, run `python3 bench/native/coro/scheduler_baseline/product_alloc.py --output product-alloc.json`.
+Xray and Go run the `alloc` workload above: 32 workers allocate 131,072
+16 KiB buffers in total, write each page and keep their last 32 buffers. The
+driver checks the VM and the native program against the same checksum, takes
+the nearest-rank p99 of every sample in each process and compares the median
+p99 of native Xray and Go over alternating rounds. Xray's samples come from
+`time.nanos`, whose resolution is the host monotonic clock's.
+
 ## Independent CPU tasks in the product
 
 Run `python3 bench/native/coro/scheduler_baseline/product_compute.py --output product-compute.json`
