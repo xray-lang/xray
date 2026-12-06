@@ -3139,6 +3139,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_CLASS_STRING_WRITE:
     case XR_RBC_VALUE_CLASS_ARRAY_WRITE:
     case XR_RBC_VALUE_CLASS_ARRAY_PUSH:
+    case XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES:
         status=rbc_value_inline_step(module,stack,activation,access,source);
         break;
     case XR_RBC_VALUE_DISPLAY:

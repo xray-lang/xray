@@ -951,10 +951,15 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_CLASS_STRING_WRITE:
         access.operation=XR_RBC_VALUE_CLASS_STRING_WRITE;
         access.index=(uint32_t)i->bits; break;
-    case XR_LIR_CLASS_ARRAY_WRITE: case XR_LIR_CLASS_ARRAY_PUSH:
-        access.operation=i->op==XR_LIR_CLASS_ARRAY_WRITE ? XR_RBC_VALUE_CLASS_ARRAY_WRITE : XR_RBC_VALUE_CLASS_ARRAY_PUSH;
+    case XR_LIR_CLASS_ARRAY_WRITE: case XR_LIR_CLASS_ARRAY_PUSH: case XR_LIR_CLASS_ARRAY_REPEAT_BYTES:
+        access.operation=i->op==XR_LIR_CLASS_ARRAY_WRITE ? XR_RBC_VALUE_CLASS_ARRAY_WRITE :
+            i->op==XR_LIR_CLASS_ARRAY_PUSH ? XR_RBC_VALUE_CLASS_ARRAY_PUSH : XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES;
         access.index=(uint32_t)i->bits;
-        if (i->op==XR_LIR_CLASS_ARRAY_PUSH) {
+        if (i->op==XR_LIR_CLASS_ARRAY_REPEAT_BYTES) {
+            access.count=1;
+            if (!rbc_lir_value_arguments(c,i->operands+2,1,&access.first)) return false;
+        }
+        if (i->op!=XR_LIR_CLASS_ARRAY_WRITE) {
             for (size_t w=0;w<c->homes->workspace_count;++w) {
                 const XrLirHomeWorkspace *workspace=&c->homes->workspaces[w];
                 if (workspace->block==c->diagnostic->block && workspace->instruction==c->diagnostic->instruction) {
@@ -962,7 +967,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
                     access.window=(uint32_t)w+1; break;
                 }
             }
-            if (!access.window) return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Class Array push lost its pending workspace");
+            if (!access.window) return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Class Array edit lost its pending workspace");
         }
         break;
     case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
