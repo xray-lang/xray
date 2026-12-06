@@ -61,8 +61,8 @@ static bool source_json_encode_array(SourceContext *ctx, AstNode *site, SourceVa
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=array,.args={store.id}}, output);
 }
 
-static bool source_json_encode_scalar_map(SourceContext *ctx, AstNode *site, SourceValue input,
-    XrXirType element, SourceValue *output) {
+static bool source_json_encode_map(SourceContext *ctx, AstNode *site, SourceValue input,
+    XrXirType element, unsigned budget, SourceValue *output) {
     XrXirType object, cell, key_array, optional = XR_XIR_UNIT;
     uint32_t declaration;
     const XrNativeTypeDeclaration *native = source_hash_native(ctx, input.type);
@@ -93,7 +93,9 @@ static bool source_json_encode_scalar_map(SourceContext *ctx, AstNode *site, Sou
                 .args={found.id}}, &value)) return false;
     } else if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_MAP_INDEX,.type=element,
             .args={input.id,key.id}}, &value)) return false;
-    if (!source_json_carrier(ctx, site, &value)) return false;
+    if (element == XR_XIR_STRING || element == XR_XIR_I64) {
+        if (!source_json_carrier(ctx, site, &value)) return false;
+    } else if (!source_json_encode_payload(ctx, site, budget - 1, &value)) return false;
     SourceValue entry[] = {place, key, value};
     return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_MAP_SET,.type=XR_XIR_UNIT}, entry, 3, NULL) &&
         source_counter_close(ctx, &counter) &&
@@ -222,9 +224,12 @@ static bool source_json_encode_payload(SourceContext *ctx, AstNode *site, unsign
     const XrXirTypeNode *shape = xr_xir_type_node(&ctx->types, input->type);
     if (shape && shape->kind == XR_XIR_TYPE_DATA_UNION)
         return source_json_encode_union(ctx, site, *input, budget, input);
-    XrXirType map_element = xr_xir_json_scalar_map_element(&ctx->types, input->type);
-    if (map_element != XR_XIR_UNIT && !source_json_encode_scalar_map(ctx, site, *input, map_element, input))
-        return false;
+    XrXirType map_element = xr_xir_map_element(&ctx->types, input->type);
+    if (xr_xir_json_string_map_type(&ctx->types, input->type, map_element) &&
+        (map_element == XR_XIR_STRING || map_element == XR_XIR_I64 ||
+         (xr_xir_type_is_struct(&ctx->types, map_element) && !xr_xir_type_span(&ctx->types, map_element))))
+        return source_json_encode_map(ctx, site, *input, map_element, budget, input) &&
+            source_json_carrier(ctx, site, input);
     if ((xr_xir_type_is_struct(&ctx->types, input->type) || xr_xir_type_is_class(&ctx->types, input->type)) &&
         !source_json_encode_record(ctx, site, *input, budget, input)) return false;
     if (xr_xir_type_is_array(&ctx->types, input->type) &&

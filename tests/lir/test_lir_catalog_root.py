@@ -1337,9 +1337,11 @@ def run_json_generic_record_encoding(args, work, fixtures):
     name = "public_generic_record_encode"
     nullable = "public_generic_nullable_encode"
     array = "public_generic_record_array_encode"
+    record_map = "public_record_map_encode"
     run_public_json_document(args, work / "warm", name)
     run_public_json_document(args, work / "warm-nullable", nullable)
     run_public_json_document(args, work / "warm-array", array)
+    run_public_json_document(args, work / "warm-map", record_map)
     providers = ("public_generic_encode_provider.xr", "public_generic_record_encode_provider.xr")
     root, packet, digest, env = stage_json_encoding_providers(args, work, fixtures, providers,
                                                              "cold-produce-generic-record-encode")
@@ -1360,6 +1362,12 @@ def run_json_generic_record_encoding(args, work, fixtures):
     shutil.copyfile(fixtures / consumer.name, consumer)
     run_cold_pair(args, work / "cold-array", "cold-generic-record-encode", root, packet, digest, consumer,
                   (fixtures / f"{array}.out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer}, root)
+    consumer.rename(work / consumer.name)
+    consumer = root / "json" / f"{record_map}.xr"
+    shutil.copyfile(fixtures / consumer.name, consumer)
+    run_cold_pair(args, work / "cold-map", "cold-generic-record-encode", root, packet, digest, consumer,
+                  (fixtures / f"{record_map}.out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
 
     denied_cases = {
