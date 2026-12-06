@@ -966,7 +966,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else ++c->location_count;
             }
             break;
-        case XR_LIR_GENERATOR_NEW: case XR_LIR_GENERATOR_YIELD:
+        case XR_LIR_STRING_RUNES: case XR_LIR_GENERATOR_NEW: case XR_LIR_GENERATOR_YIELD:
         case XR_LIR_ITERATOR_HAS_NEXT: case XR_LIR_ITERATOR_NEXT: case XR_LIR_ITERATOR_NTH: case XR_LIR_ITERATOR_CLOSE:
             /* A generator body is a step function its Iterator drives; each
              * yield is a continuation boundary of that body. */
@@ -2584,7 +2584,15 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c_text(c, "#include \"runtime/native/xnative_test_session.h\"\n");
     if (c->channels) c_text(c, "#include \"xray_native_channel.h\"\n");
     if (c->tasks) c_text(c, "#include \"xray_native_task.h\"\n");
-    if (c->iterators) c_text(c, "#include \"xray_native_iterator.h\"\n");
+    if (c->iterators) {
+        c_text(c, "#include \"xray_native_iterator.h\"\n"
+            "struct XrtStringBacking;\n"
+            "XRAY_API void xrt_native_iterator_rune_new(struct XrtManagedFrame *, size_t, const struct XrtStringBacking *, uint32_t);\n"
+            "XRAY_API bool xrt_native_iterator_rune_has_next(XrtManagedHeader *, uint32_t);\n"
+            "XRAY_API uint64_t xrt_native_iterator_rune_next(XrtManagedHeader *, uint32_t);\n"
+            "XRAY_API uint64_t xrt_native_iterator_rune_nth(XrtManagedHeader *, int64_t, uint32_t);\n"
+            "XRAY_API void xrt_native_iterator_rune_close(XrtManagedHeader *, uint32_t);\n");
+    }
     if (c->callables) c_text(c,"#include \"xray_native_function.h\"\n");
     if (c->runtime || c->runtime_header)
         c_text(c, "#include \"xray_native_runtime.h\"\n\n");

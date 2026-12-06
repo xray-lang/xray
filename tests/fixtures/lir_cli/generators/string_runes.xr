@@ -1,0 +1,32 @@
+fn cursor() -> Iterator<rune> {
+    const left = "Aé"
+    const right = "中🙂\u{0}"
+    return (left + right).runes()
+}
+
+fn exercise() {
+    var values = cursor()
+    const alias = values
+    print(values.hasNext())
+    print(alias.hasNext())
+    print(string(values.next()))
+    print(string(alias.nth(1)))
+    print(string(values.next()))
+    print(string(values.next()))
+    print(alias.hasNext())
+    print(values.hasNext())
+
+    const empty = "".runes()
+    print(empty.hasNext())
+    const upper = "\u{10ffff}".runes()
+    print(string(upper.next()))
+
+    for (point in "EF".runes()) {
+        print(string(point))
+        break
+    }
+    const remaining = "GH".runes()
+    print(remaining.hasNext())
+}
+
+exercise()

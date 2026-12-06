@@ -981,7 +981,15 @@ static void c_task_restore(LirC *c, uint32_t site) {
  * asked to close, because releasing an Iterator runs none of its code. */
 static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
+    const char *lane = v->operand_count && c_value_type(c, v->operands[0]) == XR_LIR_ITERATOR_RUNE ? "rune" : "i64";
     switch (v->op) {
+    case XR_LIR_STRING_RUNES:
+        c_values_ensure(c, site);
+        c_format(c, "    xrt_native_iterator_rune_new(xrl_frame, %zu, (const struct XrtStringBacking *)",
+            c->homes->values[v->result].first_owner);
+        c_value(c, v->operands[0]);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", site);
+        return;
     case XR_LIR_GENERATOR_NEW:
         c_values_ensure(c, site);
         c_format(c, "    xrt_native_generator_i64_new(xrl_frame, %zu, xrl_start%" PRIu32 ", ",
@@ -1008,7 +1016,7 @@ static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c, "    v%" PRIu32 " = false;\n", v->result);
         return;
     case XR_LIR_ITERATOR_HAS_NEXT: case XR_LIR_ITERATOR_NEXT: case XR_LIR_ITERATOR_NTH:
-        c_format(c, "    v%" PRIu32 " = xrt_native_iterator_i64_%s(", v->result,
+        c_format(c, "    v%" PRIu32 " = xrt_native_iterator_%s_%s(", v->result, lane,
             v->op == XR_LIR_ITERATOR_NEXT ? "next" : v->op == XR_LIR_ITERATOR_NTH ? "nth" : "has_next");
         c_value(c, v->operands[0]);
         if (v->op == XR_LIR_ITERATOR_NTH) {
@@ -1018,7 +1026,7 @@ static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", site);
         return;
     default:
-        c_text(c, "    xrt_native_iterator_i64_close(");
+        c_format(c, "    xrt_native_iterator_%s_close(", lane);
         c_value(c, v->operands[0]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", site);
         return;

@@ -637,6 +637,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             .index=c->functions[i->callee-1]-1, .count=i->operand_count};
         if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
         break;
+    case XR_LIR_STRING_RUNES: access.operation=XR_RBC_VALUE_STRING_RUNES; break;
     case XR_LIR_GENERATOR_YIELD: access.operation=XR_RBC_VALUE_GENERATOR_YIELD; break;
     case XR_LIR_ITERATOR_HAS_NEXT: access.operation=XR_RBC_VALUE_ITERATOR_HAS_NEXT; break;
     case XR_LIR_ITERATOR_NEXT: access.operation=XR_RBC_VALUE_ITERATOR_NEXT; break;

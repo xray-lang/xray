@@ -1321,10 +1321,10 @@ static bool lower_state_layout(Lower *c) {
  * SSA owner only if the Closed program cannot observe the storage's identity
  * or a later write. Check every physical slot reference, including references
  * from unselected functions. */
-static bool lower_script_local_iterator(const Lower *c, uint32_t slot) {
+static XrLirType lower_script_local_iterator(const Lower *c, uint32_t slot) {
     const XrXirSlot *declared = &c->source->declarations->slots[slot];
     XrXirType payload = declared->mutable ? xr_xir_cell_element(c->source->types, declared->type) : declared->type;
-    return xr_lir_iterator_handle(lower_type(c, payload));
+    return lower_iterator_type(c, payload);
 }
 static bool lower_script_local_uses(Lower *c) {
     if (!c->script_locals) return true;
@@ -1376,7 +1376,7 @@ static bool lower_script_local_producer(const Lower *c, const XrXirFunction *fun
     uint32_t before) {
     if (value < function->parameter_count || value - function->parameter_count >= before) return false;
     const XrXirInstruction *producer = &function->instructions[value - function->parameter_count];
-    if (producer->op == XR_XIR_GENERATOR_NEW || producer->op == XR_XIR_CALL)
+    if (producer->op == XR_XIR_GENERATOR_NEW || producer->op == XR_XIR_STRING_RUNES || producer->op == XR_XIR_CALL)
         return xr_lir_iterator_handle(lower_type(c, producer->type));
     return xr_xir_op_is_spawn(producer->op) && !xr_xir_op_is_scoped_spawn(producer->op);
 }
@@ -2059,7 +2059,7 @@ static const XrXirInstruction *lower_invoke_origin(Lower *c, const XrXirFunction
     /* An Iterator<T, Never> pull leaves only on its normal edge. */
     if (lower_iterator_pull(call->op))
         return !error && call->targets[0] == block && marker == &f->instructions[f->blocks[block].first] &&
-            lower_iterator_type(c, xr_xir_operand_type(f, call->args[0])) == XR_LIR_ITERATOR_I64 ? call : NULL;
+            lower_iterator_type(c, xr_xir_operand_type(f, call->args[0])) ? call : NULL;
     return (call->op == XR_XIR_INVOKE || call->op == XR_XIR_INVOKE_INDIRECT) &&
         call->targets[error ? 1 : 0] == block &&
         marker == &f->instructions[f->blocks[block].first] && lower_invoke_contract(c,f,call) ? call : NULL;
@@ -2270,6 +2270,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             xr_xir_tuple_signature(c->source->types, input) || xir_json_encoding_union(c->source->types, input))
             return lower_admit_json_encoder(c, input, XIR_JSON_ENCODING_DEPTH);
     }
+    if (op->op == XR_XIR_STRING_RUNES) return lower_iterator_type(c, op->type) == XR_LIR_ITERATOR_RUNE;
     if (op->op == XR_XIR_GENERATOR_NEW || op->op == XR_XIR_GENERATOR_YIELD || lower_iterator_pull(op->op)) return lower_generator_admit(c, f, op);
     if (op->op == XR_XIR_CLASS_METHOD_REF) {
         /* Checked authorized the static slot. A selected override need not be
@@ -3238,7 +3239,9 @@ static bool lower_script_local_cells(LowerFunction *f) {
     const XrXirDeclarations *d = c->source->declarations;
     if (!c->script_locals || d->modules[d->root_module].initializer != c->function) return true;
     for (uint32_t s = 0; s < d->slot_count; ++s) {
-        if (!c->script_locals[s] || !lower_script_local_iterator(c, s)) continue;
+        if (!c->script_locals[s]) continue;
+        XrLirType iterator = lower_script_local_iterator(c, s);
+        if (!iterator) continue;
         if (!f->slot_cells) {
             f->slot_cells = lower_alloc(c, d->slot_count, sizeof(*f->slot_cells));
             if (!f->slot_cells) return false;
@@ -3247,7 +3250,7 @@ static bool lower_script_local_cells(LowerFunction *f) {
         if (f->cell_count >= f->value_count) return lower_unsupported(c, "script-local Iterator cell inventory");
         f->slot_cells[s] = f->cell_count;
         f->cell_elements[f->cell_count] = XR_LIR_TYPE_INVALID;
-        f->cell_types[f->cell_count++] = XR_LIR_ITERATOR_I64;
+        f->cell_types[f->cell_count++] = iterator;
     }
     return true;
 }
@@ -4184,6 +4187,13 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     if (op->op == XR_XIR_NULLABLE_NONE || op->op == XR_XIR_NULLABLE_SOME ||
         op->op == XR_XIR_NULLABLE_IS_SOME || op->op == XR_XIR_NULLABLE_UNWRAP)
         return lower_nullable_instruction(f, b, i);
+    if (op->op == XR_XIR_STRING_RUNES) {
+        XrLirValue text = {0};
+        if (!lower_value(f, op->args[0], &text)) return false;
+        const XrLirInstruction cursor = {.op=XR_LIR_STRING_RUNES,.type=XR_LIR_ITERATOR_RUNE,
+            .operands=&text,.operand_count=1,.source=lower_source(c)};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &cursor, &f->values[result]));
+    }
     if (op->op == XR_XIR_FIXED_ARRAY_NEW || op->op == XR_XIR_FIXED_ARRAY_GET ||
         op->op == XR_XIR_FIXED_ARRAY_LEN || op->op == XR_XIR_FIXED_ARRAY_UPDATE)
         return lower_fixed_instruction(f, b, i);

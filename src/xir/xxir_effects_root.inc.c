@@ -179,7 +179,7 @@ static bool effect_root_seed_local(XrXirOp opcode) {
     case XR_XIR_RUNE_IS_WHITESPACE: case XR_XIR_RUNE_TO_INTEGER: case XR_XIR_INTEGER_TO_RUNE: case XR_XIR_LT_STRING:
     case XR_XIR_LE_STRING: case XR_XIR_GT_STRING: case XR_XIR_GE_STRING:
     case XR_XIR_FIXED_ARRAY_NEW: case XR_XIR_FIXED_ARRAY_GET: case XR_XIR_FIXED_ARRAY_LEN:
-    case XR_XIR_FIXED_ARRAY_UPDATE:
+    case XR_XIR_FIXED_ARRAY_UPDATE: case XR_XIR_STRING_RUNES:
     case XR_XIR_SCOPE_BEGIN: case XR_XIR_SCOPE_JOIN: case XR_XIR_TUPLE_NEW: case XR_XIR_TUPLE_FIELD: case XR_XIR_GO: case XR_XIR_SCOPED_GO: case XR_XIR_GO_BACKGROUND: case XR_XIR_GENERATOR_NEW:
     /* Any task may start a pinned one; the runtime creates its thread. */
     case XR_XIR_GO_PINNED: case XR_XIR_SCOPED_GO_PINNED: case XR_XIR_GO_PINNED_BACKGROUND:

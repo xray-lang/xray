@@ -239,7 +239,7 @@ static bool rbc_value_inline(const XrRbcModule *module,const XrRbcValueCode *cod
     if (type->dynamic_owners) return rbc_value_dynamic(code,home,type,destination);
     return (xrt_value_kind_has_fields(type->kind) || type->kind==XRT_VALUE_NULLABLE ||
         xrt_value_kind_is_atomic(type->kind) || type->kind==XRT_VALUE_PANIC_INFO || type->kind==XRT_VALUE_ERASED_ERROR ||
-        type->kind==XRT_VALUE_ITERATOR_I64 || type->kind==XRT_VALUE_CLASS || type->kind==XRT_VALUE_MAP_STRING_JSON_SCALAR ||
+        xrt_value_kind_is_iterator(type->kind) || type->kind==XRT_VALUE_CLASS || type->kind==XRT_VALUE_MAP_STRING_JSON_SCALAR ||
         type->kind==XRT_VALUE_MAP_STRING_RECORD || xrt_value_kind_is_channel_endpoint(type->kind) || type->kind==XRT_VALUE_SUM) && home->size==type->size &&
         !type->dynamic_owners && home->owner_count==type->owned_count && (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
             (!home->owner_count || (home->temporary_offset!=SIZE_MAX && home->temporary_first_owner<code->homes->frame.slot_count))));
@@ -1235,6 +1235,11 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         rbc_value_kind(module, code, a.result) == XRT_VALUE_ARRAY_I64;
     case XR_RBC_VALUE_TASK_STRING_RESULT: return !a.source && !a.other && rbc_value_string(module, code, a.result, true);
     case XR_RBC_VALUE_TASK_OWNER_SPAWN: return rbc_task_spawn_valid(module, code, function, a);
+    case XR_RBC_VALUE_STRING_RUNES:
+        return !a.index && !a.other && !a.window && !a.first && !a.count &&
+            rbc_value_string_borrow_operand(module, code, a.source) &&
+            rbc_value_kind(module, code, a.result) == XRT_VALUE_ITERATOR_RUNE &&
+            rbc_value_inline(module, code, a.result, true);
     case XR_RBC_VALUE_GENERATOR_NEW: return rbc_generator_new_valid(module, code, function, a);
     case XR_RBC_VALUE_CHANNEL_PRODUCE: case XR_RBC_VALUE_CHANNEL_MERGE:
         return rbc_stream_valid(module, code, function, a);
@@ -1243,11 +1248,13 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return function->generator && !a.index && !a.other && !a.window &&
             rbc_value_scalar(code,function,a.source,XR_RBC_BITS) && rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
     case XR_RBC_VALUE_ITERATOR_HAS_NEXT: case XR_RBC_VALUE_ITERATOR_NEXT: case XR_RBC_VALUE_ITERATOR_CLOSE:
-        return !a.index && !a.other && !a.window && rbc_value_kind(module,code,a.source) == XRT_VALUE_ITERATOR_I64 &&
+        return !a.index && !a.other && !a.window && !a.first && !a.count &&
+            xrt_value_kind_is_iterator(rbc_value_kind(module,code,a.source)) &&
             rbc_value_inline(module,code,a.source,false) &&
             (a.operation == XR_RBC_VALUE_ITERATOR_CLOSE ? !a.result : rbc_value_scalar(code,function,a.result,XR_RBC_BITS));
     case XR_RBC_VALUE_ITERATOR_NTH:
-        return !a.index && rbc_value_kind(module,code,a.source) == XRT_VALUE_ITERATOR_I64 &&
+        return !a.index && !a.window && !a.first && !a.count &&
+            xrt_value_kind_is_iterator(rbc_value_kind(module,code,a.source)) &&
             rbc_value_inline(module,code,a.source,false) && rbc_value_scalar(code,function,a.other,XR_RBC_BITS) &&
             rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
     case XR_RBC_VALUE_ARRAY_HOLD: case XR_RBC_VALUE_ARRAY_UNHOLD: case XR_RBC_VALUE_ARRAY_HELD_WRITE:

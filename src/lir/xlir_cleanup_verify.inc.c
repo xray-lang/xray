@@ -33,7 +33,7 @@ static bool lir_iterator_closer(const XrLirModule *m, uint32_t function) {
     if (!function || function > m->function_count) return false;
     const XrLirFunctionData *f = &m->functions[function - 1];
     if (!f->cleanup_owner || f->has_cleanups || f->parameter_count != 1 || !f->parameter_types ||
-        !f->parameters || f->parameter_types[0] != XR_LIR_ITERATOR_I64 || f->result != XR_LIR_UNIT ||
+        !f->parameters || !xr_lir_iterator_handle(f->parameter_types[0]) || f->result != XR_LIR_UNIT ||
         f->error || !f->blocks) return false;
     for (uint32_t b = 0; b < f->block_count; ++b)
         for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {

@@ -42,6 +42,13 @@ XR_FUNC XrtManagedRoot *xrt_native_values_existing_root(const XrtValueRoot *);
  * their own Ops leases; the context remains the caller's actual outer owner.
  * Failure preserves output and no frame or guest value is created here. */
 XR_FUNC XrtManagedStatus xrt_native_values_backings(XrtValueRoot *, const XrtBackingTypes **empty);
+/* Private generated-C and register entry points for a never-throwing String cursor. */
+struct XrtStringBacking;
+XRAY_API void xrt_native_iterator_rune_new(XrtManagedFrame *, size_t, const struct XrtStringBacking *, uint32_t);
+XRAY_API bool xrt_native_iterator_rune_has_next(XrtManagedHeader *, uint32_t);
+XRAY_API uint64_t xrt_native_iterator_rune_next(XrtManagedHeader *, uint32_t);
+XRAY_API uint64_t xrt_native_iterator_rune_nth(XrtManagedHeader *, int64_t, uint32_t);
+XRAY_API void xrt_native_iterator_rune_close(XrtManagedHeader *, uint32_t);
 /* Builds the descriptor families every runner reads before a second runner starts. */
 XR_FUNC XrtManagedStatus xrt_native_values_share(XrtValueRoot *);
 /* Lend the metadata handle slot of this thread's runner, which is the

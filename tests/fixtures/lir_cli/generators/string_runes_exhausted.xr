@@ -1,0 +1,1 @@
+print(string("\u{0}".runes().nth(1)))
