@@ -1244,6 +1244,11 @@ def run_json_indexed_record_map_field(args, work):
                                  nested.with_suffix(".out").read_bytes(), reader="rest-forwarder")
     run_json_public_panic(args, work / "late-nested-field", "indexed_nested_record_map_field_late_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
+    boolean = fixtures / "public_indexed_bool_map_field.xr"
+    run_json_class_forwarder_case(args, work / "bool-map-field", fixtures / "indexed_bool_map_field_reader.xr",
+                                 boolean, boolean.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+    run_json_public_panic(args, work / "late-bool-member", "indexed_bool_map_field_late_reject",
+                          b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
 
 
 def run_cold_generic_json(args, work, fixture, forwarder, *, path=False):

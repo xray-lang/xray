@@ -56,7 +56,7 @@ typedef struct SourceJsonRecordDecoder {
     uint32_t string_reader, int_reader, float_reader, bool_reader, object_reader, value_reader, null_reader;
     uint32_t array_entries_reader, int_array_reader, string_array_reader, bool_array_reader;
     uint32_t float_array_reader, value_array_reader;
-    uint32_t int_map_reader, string_map_reader, record_map_entries_reader;
+    uint32_t int_map_reader, string_map_reader, bool_map_reader, record_map_entries_reader;
     SourceValue unknown, bytes, index;
     const SourceJsonClassSchema *classes;
     bool indexed, defer_structs, nested_arrays;
@@ -119,6 +119,10 @@ static bool source_json_record_field_reader(SourceContext *ctx, AstNode *node,
     }
     if (xr_xir_json_string_map_type(&ctx->types, type, XR_XIR_STRING) && decoder->string_map_reader != UINT32_MAX) {
         *reader = decoder->string_map_reader;
+        return true;
+    }
+    if (xr_xir_json_string_map_type(&ctx->types, type, XR_XIR_BOOL) && decoder->bool_map_reader != UINT32_MAX) {
+        *reader = decoder->bool_map_reader;
         return true;
     }
     switch (type) {
@@ -323,6 +327,12 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON class lost its constructor plan");
     if (class_plan && !input->deferred)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON class decoding requires a staged field without a declaration default");
+    SourceJsonRecordDecoder class_fields;
+    if (class_plan && decoder->indexed && decoder->bool_map_reader != UINT32_MAX) {
+        class_fields = *decoder;
+        class_fields.bool_map_reader = UINT32_MAX;
+        decoder = &class_fields;
+    }
     XrHirNominalShape shape = {0};
     XrHirNominalInfo info = {0};
     if (!source_hir_nominal_shape(ctx, node, type, &shape, &info)) return false;

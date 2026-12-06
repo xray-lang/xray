@@ -452,7 +452,7 @@ export fn jsonParseNullableBoolMapDocument(text: string) throws(JSON.ParseError)
     return try jsonBoolMapFromIndex(bytes, index, 0)
 }
 
-fn jsonBoolMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
+export fn jsonBoolMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
     throws(JSON.ParseError) -> Map<string, bool> {
     if (bytes[index[root]] != 123) { throw JSON.ParseError.TypeMismatch }
     var result: Map<string, bool> = {}

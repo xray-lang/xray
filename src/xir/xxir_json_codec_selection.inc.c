@@ -1319,15 +1319,17 @@ static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, c
         if (status != XR_XIR_OK) return status;
         const XrXirInstruction *op = &body->instructions[i];
         if (json_class_reader_constructor(module, op) && (!derived || op != value)) return XR_XIR_BAD_TYPE;
-        if (op->op == XR_XIR_CALL && op->immediate >= 0 && (uint64_t)op->immediate < module->function_count &&
-            json_codec_function(module, (uint32_t)op->immediate, owner, "jsonParseRestRecordMapEntries")) {
-            if (!json_rest_reader_call(module, body, op, owner, "jsonParseRestRecordMapEntries", 3))
-                return XR_XIR_BAD_TYPE;
-            const uint32_t *input = body->operands + op->args[0];
-            if (input[0] != arguments[0] || input[1] != arguments[1]) return XR_XIR_BAD_TYPE;
-            status = json_rest_reader_map_token(module, body, arguments, owner, input[2], i, &budget, control);
-            if (status != XR_XIR_OK) return status;
-        }
+        if (op->op != XR_XIR_CALL || op->immediate < 0 || (uint64_t)op->immediate >= module->function_count) continue;
+        uint32_t helper = (uint32_t)op->immediate;
+        bool bool_map = json_codec_function(module, helper, owner, "jsonParseRestBoolMap");
+        const char *reader = bool_map ? "jsonParseRestBoolMap" : "jsonParseRestRecordMapEntries";
+        if (!bool_map && !json_codec_function(module, helper, owner, reader)) continue;
+        if ((bool_map && (derived || !xr_xir_json_string_map_type(module->types, op->type, XR_XIR_BOOL))) ||
+            !json_rest_reader_call(module, body, op, owner, reader, 3)) return XR_XIR_BAD_TYPE;
+        const uint32_t *input = body->operands + op->args[0];
+        if (input[0] != arguments[0] || input[1] != arguments[1]) return XR_XIR_BAD_TYPE;
+        status = json_rest_reader_map_token(module, body, arguments, owner, input[2], i, &budget, control);
+        if (status != XR_XIR_OK) return status;
     }
     if (!derived) return value->op == XR_XIR_STRUCT_NEW ? XR_XIR_OK : XR_XIR_BAD_TYPE;
     if (value->op != XR_XIR_CALL || !json_class_reader_constructor(module, value) || value_id + 1 != result + body->parameter_count)
