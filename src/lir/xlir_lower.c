@@ -37,6 +37,7 @@
 #include "../xir/xxir_class_hierarchy_internal.h"
 #include "../xir/xxir_map.h"
 #include "../xir/xxir_operand_roles.h"
+#include "../xir/xxir_parallel_auth.h"
 #include "shared/xr_atomic_order.h"
 #include "../xir/xxir_closure_placement.h"
 #include "../xir/xxir_lexical.h"
@@ -5774,6 +5775,21 @@ static bool lower_math_lerp_callable(Lower *c, XrLirFunction function) {
         lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
 
+static bool lower_parallel_range_body(Lower *c, XrLirFunction function) {
+    XrLirValue arguments[4];
+    XrLirBlock block;
+    if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
+        !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
+        !lower_build(c, xr_lir_set_entry(c->module, function, block))) return false;
+    for (uint32_t p = 0; p < 4; ++p)
+        if (!lower_build(c, xr_lir_function_parameter(c->module, function, p, &arguments[p]))) return false;
+    XrLirInstruction batch = {.op=XR_LIR_PARALLEL_RANGE, .type=XR_LIR_UNIT,
+        .operands=arguments, .operand_count=4};
+    XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT};
+    return lower_build(c, xr_lir_emit_effect(c->module, block, &batch)) &&
+        lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
+}
+
 static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
     c->function = index;
     c->block = 0;
@@ -5781,6 +5797,9 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
     if (c->math_lerp.id && index + 1 == c->math_lerp_source)
         return lower_math_lerp_callable(c, c->functions[index]);
     if (lower_package_c_i64(c, index)) return true;
+    static const char parallel_range[] = "_runRangeBatch";
+    if (xir_parallel_declaration(c->source, index, parallel_range, sizeof(parallel_range) - 1, false))
+        return lower_parallel_range_body(c, c->functions[index]);
     if (!c->source->functions[index].block_count) return lower_host_function(c, index);
     LowerFunction f = {.owner = c, .source = &c->source->functions[index],
         .function = consuming ? c->consuming[index] : c->functions[index], .consuming = consuming};

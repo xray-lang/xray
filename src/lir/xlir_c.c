@@ -898,6 +898,9 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else ++c->location_count;
             }
             break;
+        case XR_LIR_PARALLEL_RANGE:
+            c->runtime = c->tasks = true;
+            break;
         case XR_LIR_CHECKED_CHANNEL_NEW: case XR_LIR_CHECKED_CHANNEL_FIELD: case XR_LIR_CHANNEL_NEW: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV:
         case XR_LIR_CHANNEL_CAPACITY: case XR_LIR_CHANNEL_IS_CLOSED: case XR_LIR_CHANNEL_CLOSE:
         case XR_LIR_CHANNEL_PRODUCE: case XR_LIR_CHANNEL_MERGE:
@@ -2021,6 +2024,20 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
 static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
         return;
+    if (v->op == XR_LIR_PARALLEL_RANGE) {
+        c_text(c, "    xrt_native_parallel_range(");
+        for (uint32_t p = 0; p < 3; ++p) {
+            c_value(c, v->operands[p]);
+            c_text(c, ", ");
+        }
+        uint32_t callback = v->operands[3];
+        c_text(c, "((const XrlFnEntry *)");
+        c_value(c, callback);
+        c_format(c, ".entry)->s%" PRIu32 ", ", c_value_type(c, callback));
+        c_value(c, callback);
+        c_text(c, ".environment, 0);\n");
+        return;
+    }
     if (xr_lir_atomic_op(v->op)) { c_atomic_instruction(c, v); return; }
     if (xr_lir_checked_channel(v->op)) { c_checked_channel(c, v); return; }
     if (v->op == XR_LIR_CHECKED_TASK_AGGREGATE) { c_checked_task_aggregate(c, v); return; }

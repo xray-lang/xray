@@ -134,3 +134,28 @@ XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *s, uint64_t count, uint64
     *failure = batch.failure;
     return XRT_MANAGED_OK;
 }
+
+typedef struct XrtParallelRange {
+    int64_t start;
+    void (*body)(uintptr_t, int64_t);
+    uintptr_t environment;
+} XrtParallelRange;
+
+static void parallel_range_lane(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
+    (void)lane;
+    const XrtParallelRange *range = context;
+    for (uint64_t offset = begin; offset < end; ++offset)
+        range->body(range->environment, range->start + (int64_t)offset);
+}
+
+XRAY_API void xrt_native_parallel_range(int64_t start, int64_t count, int64_t workers,
+    void (*body)(uintptr_t, int64_t), uintptr_t environment, uint32_t source) {
+    if (!body || count < 0 || (count && start > INT64_MAX - (count - 1)))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtParallelRange range = {start, body, environment};
+    XrtExecutionFailure failure = {0};
+    XrtManagedStatus status = xrt_sched_batch(xrt_execution_tasks(), (uint64_t)count, 128, workers,
+        parallel_range_lane, &range, &failure);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    if (failure.kind) xrt_execution_rethrow_take(&failure);
+}

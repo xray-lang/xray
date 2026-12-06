@@ -33,8 +33,12 @@ fn _referenceLaneCount(options: Options) throws(ParallelError) -> i64 {
 }
 export fn forEach(range: Range, body: nosuspend fn(i64), options: Options = Options()) throws(ParallelError) {
     try _checkOptions(options)
-    for (offset in 0..range.count()) {
-        body(range[offset])
+    _runRangeBatch(range.start, range.count(), options.workers, body)
+}
+
+fn _runRangeBatch(start: i64, count: i64, workers: i64, body: nosuspend fn(i64)) {
+    for (offset in 0..count) {
+        body(start + offset)
     }
 }
 export fn map<T>(range: Range, body: fn(i64) -> T, options: Options = Options()) throws(ParallelError) -> Array<T> {

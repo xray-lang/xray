@@ -314,3 +314,6 @@ XR_LIR_OP(ITERATOR_NTH, "iterator_nth", 2)
 XR_LIR_OP(RUNE_CHECK, "rune_check", 1)
 XR_LIR_OP(RUNE_ORDINAL, "rune_ordinal", 1)
 XR_LIR_OP(RUNE_WHITESPACE, "rune_whitespace", 1)
+
+/* Borrow one verified worker callback for a bounded count of consecutive indices. */
+XR_LIR_OP(PARALLEL_RANGE, "parallel_range", 4)

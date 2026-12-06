@@ -5,21 +5,12 @@
  *
  * Parallel lanes execute the same closed callback on independent workers.
  */
+#include "xxir_parallel_auth.h"
 static bool xir_parallel_for_each(const XrXirModule *module, const XrXirInstruction *call) {
-    static const char authority[] = "stdlib-module-v1:module=8:parallel:path=20:parallel/parallel.xr";
     static const char name[] = "forEach";
     if ((call->op != XR_XIR_CALL && call->op != XR_XIR_INVOKE && call->op != XR_XIR_FUNCTION_REF) ||
         call->immediate < 0 || (uint64_t)call->immediate >= module->function_count) return false;
-    const uint32_t function = (uint32_t)call->immediate;
-    const XrXirFunction *body = &module->functions[function];
-    if (!body->name || body->name_length != sizeof(name) - 1 || memcmp(body->name, name, sizeof(name) - 1))
-        return false;
-    const XrXirFunctionIdentity *identity = &module->declarations->functions[function];
-    if (!identity->exported || identity->nominal_owner || identity->capture_owner ||
-        identity->module >= module->declarations->module_count) return false;
-    const XrXirSourceModule *owner = &module->declarations->modules[identity->module];
-    return !owner->lexical_scope && owner->name && owner->name_length == sizeof(authority) - 1 &&
-        !memcmp(owner->name, authority, sizeof(authority) - 1);
+    return xir_parallel_declaration(module, (uint32_t)call->immediate, name, sizeof(name) - 1, true);
 }
 
 static const XrXirInstruction *xir_parallel_reference(const XrXirFunction *f, uint32_t value) {
