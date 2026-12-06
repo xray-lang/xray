@@ -182,6 +182,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
     while (depth && good) {
         LowerRecordFrame *frame = &frames[depth - 1];
         const XrXirTypeNode *node = xr_xir_type_node(c->source->types, frame->type);
+        XrXirType map_row = lower_record_map_row(c, frame->type);
         XrXirTypeDescription description = {0};
         XrXirType base = 0;
         bool class_type = node && node->kind == XR_XIR_TYPE_NOMINAL && xr_xir_type_is_class(c->source->types, frame->type);
@@ -195,13 +196,14 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
         }
         bool callable = node && node->kind == XR_XIR_TYPE_CALLABLE;
         bool tuple = node && node->kind == XR_XIR_TYPE_TUPLE;
-        if (!node || (!record && !enumeration && !callable && !tuple && node->kind != XR_XIR_TYPE_NULLABLE)) {
+        if (!node || (!record && !enumeration && !callable && !tuple && map_row == XR_XIR_UNIT &&
+            node->kind != XR_XIR_TYPE_NULLABLE)) {
             good = lower_unsupported(c, "Nullable payload has no inline POD layout"); break;
         }
         uint32_t count = record ? description.field_count + description.instance->argument_count + (base != 0) :
             enumeration ? description.field_count : callable ? node->parameter_count + 1u : tuple ? node->parameter_count : 1u;
         if (frame->next < count) {
-            XrXirType dependency = node->element;
+            XrXirType dependency = map_row != XR_XIR_UNIT ? map_row : node->element;
             bool class_field = class_type && frame->next < description.field_count;
             if (record || enumeration) {
                 if (frame->next < description.field_count) {
@@ -258,7 +260,8 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             }
             if (c->constructed_types[(uint32_t)dependency - XR_XIR_CONSTRUCTED_TYPE_BASE]) continue;
             if (child->kind == XR_XIR_TYPE_NULLABLE || child->kind == XR_XIR_TYPE_NOMINAL ||
-                child->kind == XR_XIR_TYPE_CALLABLE || child->kind == XR_XIR_TYPE_TUPLE) {
+                child->kind == XR_XIR_TYPE_CALLABLE || child->kind == XR_XIR_TYPE_TUPLE ||
+                (node->kind == XR_XIR_TYPE_NULLABLE && lower_record_map_row(c, dependency) != XR_XIR_UNIT)) {
                 if (depth == capacity) { good = lower_unsupported(c, "cyclic canonical record dependency"); break; }
                 frames[depth++] = (LowerRecordFrame){dependency, 0};
             } else if (child->kind == XR_XIR_TYPE_FIXED_ARRAY)
@@ -269,7 +272,11 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
         else if (enumeration) good = lower_receive_enum_sum(c, frame->type);
         else if (callable) good = lower_receive_callable(c, frame->type, node);
         else if (tuple) good = lower_tuple_finish(c, frame->type, node);
-        else {
+        else if (map_row != XR_XIR_UNIT) {
+            c->maps = true;
+            good = lower_build(c, xr_lir_record_map_type(c->module, lower_type(c, map_row),
+                &c->constructed_types[frame->type - XR_XIR_CONSTRUCTED_TYPE_BASE]));
+        } else {
             XrXirType inline_element = lower_inline_array_source_element(c, node->element);
             if (inline_element) {
                 good = lower_build(c, xr_lir_require_inline_array_element(c->module, lower_type(c, inline_element)));

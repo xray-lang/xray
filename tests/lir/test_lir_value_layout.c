@@ -8,6 +8,7 @@
  */
 #include "lir/xlir_value_layout.h"
 #include "lir/xlir_value_image.h"
+#include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_value_image.h"
 #include "runtime/native/xnative_map_backing.h"
 #include "lir/xlir_internal.h"
@@ -681,12 +682,47 @@ static void throwing_callable_layouts(void) {
     CHECK(atomic_load(&owner.audit.final) == 1);
 }
 
+static void nullable_record_map_owners(Owner *owner, const XrtValuePlan *plan,
+    const XrtBoundRecordMap bindings[2]) {
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    XrtManagedHeader *maps[2] = {0};
+    MANAGED(xrt_managed_root_new(owner->billing, &root));
+    MANAGED(xrt_managed_frame_enter(root, 2, &frame));
+    for (size_t i = 0; i < 2; ++i) {
+        MANAGED(xrt_map_record_create(frame, i, bindings[i].ops, NULL, 0));
+        MANAGED(xrt_managed_slot_borrow(frame, i, &maps[i]));
+    }
+    const XrtHostNullableOwner none = {0}, some = {1, maps[0]};
+    XrtHostNullableOwner copy = {0}, moved = {0};
+    MANAGED(xrt_value_copy_empty(plan, &none, &copy));
+    CHECK(!copy.present && !copy.owner);
+    MANAGED(xrt_value_copy_empty(plan, &some, &copy));
+    CHECK(copy.present == 1 && copy.owner == maps[0] && xr_signed_rc_read(&maps[0]->references) == 2);
+    MANAGED(xrt_value_move_empty(plan, &copy, &moved));
+    CHECK(!copy.present && !copy.owner && moved.present == 1 && moved.owner == maps[0]);
+    MANAGED(xrt_value_publish(plan, &moved, owner->billing));
+    CHECK(xr_signed_rc_read(&maps[0]->references) == -2);
+    xrt_value_drop(plan, &moved);
+    const XrtHostNullableOwner invalid[] = {{1, maps[1]}, {0, maps[0]}, {1, NULL}, {2, maps[0]}};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
+        XrtHostNullableOwner input = invalid[i];
+        CHECK(xrt_value_copy_empty(plan, &input, &copy) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_value_move_empty(plan, &input, &copy) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_value_publish(plan, &input, owner->billing) == XRT_MANAGED_ARGUMENT);
+        CHECK(input.present == invalid[i].present && input.owner == invalid[i].owner);
+        CHECK(!copy.present && !copy.owner);
+    }
+    CHECK(xr_signed_rc_read(&maps[0]->references) == -1 && xr_signed_rc_read(&maps[1]->references) == 1);
+    MANAGED(xrt_managed_root_destroy(&root));
+}
+
 static void record_map_layouts(void) {
     XrLirModule *module = NULL;
     LIR(xr_lir_module_create(NULL, &module));
     const XrLirRecordField field = {.name="text", .name_length=4, .type=XR_LIR_STRING};
     XrLirRecordIdentity identity = {.module="fixture", .module_length=7, .name_length=4};
-    XrLirType records[2] = {0}, maps[2] = {0}, cells[2] = {0};
+    XrLirType records[2] = {0}, maps[2] = {0}, cells[2] = {0}, types[2] = {0};
     const char *names[] = {"Left", "Peer"};
     XrLirValueLayoutKey roots[2] = {{0}};
     for (size_t i = 0; i < 2; ++i) {
@@ -694,9 +730,10 @@ static void record_map_layouts(void) {
         LIR(xr_lir_record_type(module, &identity, &field, 1, &records[i]));
         LIR(xr_lir_record_map_type(module, records[i], &maps[i]));
         LIR(xr_lir_record_map_binding_type(module, maps[i], &cells[i]));
+        LIR(xr_lir_nullable_type(module, maps[i], &types[i]));
         CHECK(xr_lir_record_map_element(module, maps[i]) == records[i]);
         CHECK(xr_lir_record_map_binding_payload(module, cells[i]) == maps[i]);
-        roots[i].type = maps[i];
+        roots[i].type = types[i];
     }
     CHECK(maps[0] != maps[1] && records[0] != records[1]);
     LIR(xr_lir_map_catalog_install(module, false, false, false, false, false));
@@ -719,13 +756,15 @@ static void record_map_layouts(void) {
     LAYOUT(xr_lir_value_layouts_create(module, roots, 2, owner.billing, &layouts));
     LAYOUT(xr_lir_value_image_create(layouts, owner.billing, &image));
     const XrtValueImage *rows = xr_lir_value_image_view(image);
-    uint32_t record_ids[2] = {0}, map_ids[2] = {0};
+    uint32_t record_ids[2] = {0}, map_ids[2] = {0}, nullable_ids[2] = {0};
     const XrtValuePlan *plan = NULL;
     for (size_t i = 0; i < 2; ++i) {
         LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){records[i], 0, 0}, &plan, &record_ids[i]));
-        LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[i], &plan, &map_ids[i]));
+        LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){maps[i], 0, 0}, &plan, &map_ids[i]));
+        LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[i], &plan, &nullable_ids[i]));
         CHECK(xrt_value_image_record_map_shape(rows, map_ids[i] - 1));
         CHECK(rows->types[map_ids[i] - 1].element == record_ids[i]);
+        CHECK(rows->types[nullable_ids[i] - 1].nullable_element == map_ids[i]);
     }
     xr_lir_value_layouts_destroy(layouts);
     xr_lir_module_destroy(module);
@@ -750,6 +789,12 @@ static void record_map_layouts(void) {
         CHECK(xrt_value_image_json_map(bound, map_ids[i], &(XrtBoundJsonMap){0}) == XRT_MANAGED_ARGUMENT);
     }
     CHECK(bindings[0].element != bindings[1].element);
+    const XrtValuePlan *nullable = NULL;
+    MANAGED(xrt_value_image_get(bound, nullable_ids[0], &nullable));
+    XrtValuePlanSpec layout = view(nullable);
+    CHECK(layout.size == sizeof(XrtHostNullableOwner) && layout.owned_count == 1 &&
+        layout.owned_offsets[0] == offsetof(XrtHostNullableOwner, owner));
+    nullable_record_map_owners(&owner, nullable, bindings);
     xrt_value_image_drop(&bound);
     for (size_t allowed = 0; allowed < allocations; ++allowed) {
         xrt_billing_owner_fail_after(owner.billing, allowed);

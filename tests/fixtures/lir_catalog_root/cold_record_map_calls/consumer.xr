@@ -1,4 +1,4 @@
-import {Entry, ownMap, sameMap, Fault, checkedMap} from "std/time/plain_map"
+import {Entry, ownMap, sameMap, Fault, checkedMap, chooseMap, sameOptional} from "std/time/plain_map"
 
 fn run() {
     const old = ownMap("既", 9007199254740993)
@@ -10,6 +10,9 @@ fn run() {
         print(old["z"].count)
     }
     const checked = try! checkedMap(old, false)
+    const failed = try? chooseMap(old, 0)
+    const absent = try! chooseMap(old, 1)
+    const kept = sameOptional(try! chooseMap(checked, 2))
     var copied = sameMap(checked)
     copied.set("z", Entry{title: "新" + "雪", count: -3})
     copied.set("a", Entry{title: "尾", count: 2})
@@ -19,5 +22,8 @@ fn run() {
     print(copied["z"].count)
     print(copied.keys()[0])
     print(copied.keys()[1])
+    print(failed == null)
+    print(absent == null)
+    print(kept!["z"].title)
 }
 run()

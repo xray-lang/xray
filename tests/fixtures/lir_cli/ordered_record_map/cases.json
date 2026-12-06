@@ -33,6 +33,17 @@
     "stdout": "新\n9007199254740993\n尾\n-9\n",
     "stderr": ""
   },
+  "nullable-call": {
+    "exit": 0,
+    "stdout": "true\ntrue\n木本\ntrue\n木本\n4\ntrue\n",
+    "stderr": ""
+  },
+  "nullable-ref": {
+    "lowering_error": ":2:4: function parameter type is not supported by LIR lowering yet"
+  },
+  "nullable-state": {
+    "lowering_error": ":2:7: module slot payload type is not supported by LIR lowering yet"
+  },
   "ref-parameter": {
     "lowering_error": ":2:4: ordered record Map function parameter is not supported by LIR lowering yet"
   },

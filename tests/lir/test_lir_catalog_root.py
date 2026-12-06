@@ -553,7 +553,8 @@ def run_cold_record_map_calls(args, work):
     packet, digest = produce_cold_packet(args, case, root, provider)
     provider.rename(case / "removed-provider.xr")
     require(not provider.exists(), provider)
-    expected = "true\n9007199254740993\n既雪\n9007199254740993\n新雪\n-3\nz\na\n".encode("utf-8")
+    expected = ("true\n9007199254740993\n既雪\n9007199254740993\n新雪\n-3\nz\na\n"
+                "true\ntrue\n既雪\n").encode("utf-8")
     run_cold_pair(args, case / "execute", "cold-map", root, packet, digest,
                   fixtures / "consumer.xr", expected)
     require(not provider.exists(), provider)

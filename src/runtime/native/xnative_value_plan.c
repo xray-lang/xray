@@ -127,7 +127,7 @@ static bool nullable_array_kind(XrtValueKind kind) {
 
 static bool nullable_map_kind(XrtValueKind kind) {
     return kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
-        kind == XRT_VALUE_MAP_STRING_JSON_SCALAR;
+        kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_MAP_STRING_RECORD;
 }
 
 static bool managed_nullable(const XrtValuePlan *plan, bool named) {
@@ -294,11 +294,11 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
         end <= SIZE_MAX - (required - 1) && spec->size == ((end + required - 1) & ~(required - 1));
 }
 static bool signature_payload_valid(const XrtValuePlan *plan) {
-    if (!plan || plan->class_payload_only || plan->view.kind == XRT_VALUE_JSON_CONTAINER ||
-        plan->view.kind == XRT_VALUE_MAP_STRING_RECORD) return false;
-    while (plan->view.dynamic_owners && plan->view.kind == XRT_VALUE_NULLABLE)
+    if (!plan || plan->class_payload_only || plan->view.kind == XRT_VALUE_JSON_CONTAINER) return false;
+    while (plan->view.kind == XRT_VALUE_NULLABLE)
         plan = plan->view.nullable.element;
-    return !plan->view.dynamic_owners || plan->view.json_scalar || xrt_value_kind_has_fields(plan->view.kind);
+    return plan->view.kind != XRT_VALUE_MAP_STRING_RECORD &&
+        (!plan->view.dynamic_owners || plan->view.json_scalar || xrt_value_kind_has_fields(plan->view.kind));
 }
 static bool signature_fieldless(const XrtValuePlan *plan) {
     return plan && plan->view.kind == XRT_VALUE_SUM && !plan->view.field_count &&
@@ -802,6 +802,7 @@ static bool class_leaf_matches(const XrtValuePlan *plan, const XrtManagedHeader 
     if (kind == XRT_VALUE_MAP_STRING_I64) return xrt_backing_collection_matches(owner, kind);
     if (kind == XRT_VALUE_MAP_STRING_STRING) return xrt_map_string_value_matches(owner);
     if (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR) return xrt_map_json_value_matches(owner, plan->view.element);
+    if (kind == XRT_VALUE_MAP_STRING_RECORD) return xrt_map_record_value_plan(owner) == plan->view.element;
     XrtBackingArrayKind array_kind = array_backing_kind(kind);
     return array_kind != XRT_BACKING_ARRAY_COUNT && xrt_backing_array_matches(owner, array_kind);
 }
@@ -838,7 +839,7 @@ static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char
                 if (!tag) break;
                 offset -= shape->nullable.payload_offset; bytes += shape->nullable.payload_offset;
                 part = shape->nullable.element;
-                check_leaf |= nullable_array_kind(part->view.kind);
+                check_leaf |= nullable_array_kind(part->view.kind) || part->view.kind == XRT_VALUE_MAP_STRING_RECORD;
             } else break;
         }
         const XrtValuePlanSpec *shape = &part->view;

@@ -17,3 +17,13 @@ export fn checkedMap(rows: Map<string, Entry>, fail: bool) throws(Fault) -> Map<
     if (fail) { throw Fault.Empty }
     return rows
 }
+
+export fn chooseMap(rows: Map<string, Entry>, state: i64) throws(Fault) -> Map<string, Entry>? {
+    if (state == 0) { throw Fault.Empty }
+    if (state == 1) { return null }
+    return rows
+}
+
+export fn sameOptional(rows: Map<string, Entry>?) -> Map<string, Entry>? {
+    return rows
+}
