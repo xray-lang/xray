@@ -292,14 +292,22 @@ static bool signature_payload_valid(const XrtValuePlan *plan) {
         plan = plan->view.nullable.element;
     return !plan->view.dynamic_owners || plan->view.json_scalar || xrt_value_kind_has_fields(plan->view.kind);
 }
-static bool signature_valid(const XrtValueSignatureSpec *signature) {
-    if (!signature_payload_valid(signature->result) ||
-        signature->throws ||
+static bool signature_fieldless(const XrtValuePlan *plan) {
+    return plan && plan->view.kind == XRT_VALUE_SUM && !plan->view.field_count &&
+        !plan->view.owned_count && !plan->view.dynamic_owners;
+}
+static bool signature_valid(const XrtValueSignatureSpec *signature, const XrtValuePlan *error) {
+    if (!signature_payload_valid(signature->result) || signature->throws != (error != NULL) ||
+        (error && (!signature_fieldless(error) || signature->result->view.kind != XRT_VALUE_RECORD ||
+            (signature->flags & XRT_VALUE_C_ABI))) ||
         (signature->flags & ~(XRT_VALUE_NO_SUSPEND | XRT_VALUE_C_ABI)) ||
         ((signature->flags & XRT_VALUE_C_ABI) && !(signature->flags & XRT_VALUE_NO_SUSPEND))) return false;
     for (size_t i = 0; i < signature->parameter_count; ++i) {
         XrtValueParameterSpec parameter = signature->parameters[i];
         if (!signature_payload_valid(parameter.type) ||
+            (error && (parameter.mode != XR_PARAM_READ || parameter.escaping ||
+                (parameter.type->view.kind != XRT_VALUE_STRING && parameter.type->view.kind != XRT_VALUE_BOOL &&
+                 parameter.type->view.kind != XRT_VALUE_I64 && !signature_fieldless(parameter.type)))) ||
             !xr_param_mode_is_valid(parameter.mode) ||
             (parameter.escaping && parameter.type->view.kind != XRT_VALUE_FUNCTION) ||
             ((parameter.mode == XR_PARAM_REF) != (parameter.type->view.kind == XRT_VALUE_CELL))) return false;
@@ -486,7 +494,7 @@ static bool spec_valid(const XrtValuePlanSpec *spec) {
             spec->sum.tag_offset || spec->sum.tag_size || spec->sum.payload_offset)) ||
         (spec->kind != XRT_VALUE_CELL && spec->kind != XRT_VALUE_ARRAY_INLINE &&
             spec->kind != XRT_VALUE_CLASS && spec->kind != XRT_VALUE_FIXED_INT &&
-            spec->kind != XRT_VALUE_MAP_STRING_JSON_SCALAR && spec->element) ||
+            spec->kind != XRT_VALUE_MAP_STRING_JSON_SCALAR && spec->kind != XRT_VALUE_FUNCTION && spec->element) ||
         (spec->kind != XRT_VALUE_CLASS && (spec->class_parent || spec->class_storage)) ||
         (spec->kind != XRT_VALUE_FIXED_INT && spec->count)) return false;
     for (size_t i = 0; i < spec->owned_count; ++i) {
@@ -510,12 +518,13 @@ static bool spec_valid(const XrtValuePlanSpec *spec) {
                 (spec->element->view.kind == XRT_VALUE_I64 || spec->element->view.kind == XRT_VALUE_MAP_STRING_I64)));
     if (spec->kind == XRT_VALUE_FUNCTION) return spec->size == sizeof(XrtFunction) &&
         spec->alignment == alignof(XrtFunction) && spec->owned_count == 1 &&
-        spec->owned_offsets[0] == offsetof(XrtFunction, owner) && signature_valid(&spec->signature);
+        spec->owned_offsets[0] == offsetof(XrtFunction, owner) && signature_valid(&spec->signature, spec->element);
     if (xrt_value_kind_has_fields(spec->kind)) return layout_slots(spec, spec->fields, spec->field_count, true);
     if (spec->kind == XRT_VALUE_NULLABLE) return nullable_valid(spec);
     if (spec->kind == XRT_VALUE_ENVIRONMENT) return spec->entry.signature &&
         spec->entry.signature->view.kind == XRT_VALUE_FUNCTION &&
-        (!(spec->entry.signature->view.signature.flags & XRT_VALUE_C_ABI) || !spec->capture_count) &&
+        ((!(spec->entry.signature->view.signature.flags & XRT_VALUE_C_ABI) &&
+            !spec->entry.signature->view.signature.throws) || !spec->capture_count) &&
         layout_slots(spec, spec->captures, spec->capture_count, false);
     if (spec->owned_count) return false;
     if (spec->kind == XRT_VALUE_SLICE_I64 || spec->kind == XRT_VALUE_SLICE_U8)

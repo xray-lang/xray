@@ -509,7 +509,7 @@ static bool c_status_result_point(LirC *c, XrLirType type) {
 static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
     if (c_string_binding_point(c, v) || c_display_point(c, v) || xr_lir_string_role(c->request->module, v) ||
         xr_lir_range_point(c->request->module, v)) return true;
-    if (v->op == XR_LIR_INVOKE) return c_status_result_point(c, v->type);
+    if (xr_lir_typed_invoke(v->op)) return c_status_result_point(c, v->type);
     if ((v->op == XR_LIR_RET || v->op == XR_LIR_RETURN_ERROR) && c->view.error &&
         c_status_result_point(c, c->view.result))
         return true;
@@ -712,7 +712,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             }
         }
     }
-    if (c_callable_point(c,v)) {
+    if (c_callable_point(c,v) || v->op == XR_LIR_INVOKE_INDIRECT) {
         if (c_located(&v->source)) {
             if (c->location_count == UINT32_MAX) c_error(c,XR_LIR_C_OVERFLOW,"C source inventory overflows");
             else ++c->location_count;
@@ -1685,8 +1685,15 @@ static void c_division(LirC *c, const XrLirInstructionView *v) {
     c_text(c, guarded ? "; }\n" : ";\n");
 }
 static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
-    XrLirFunctionView callee;
-    xr_lir_function_view(c->request->module,(XrLirFunction){c->request->module,v->callee},&callee);
+    bool indirect = v->op == XR_LIR_INVOKE_INDIRECT;
+    XrLirFunctionView callee = {0};
+    XrLirCallableType signature = {0};
+    if (indirect) {
+        XR_CHECK(c_callable_type(c, c_value_type(c, v->operands[0]), &signature) && signature.throws,
+            "verified indirect Invoke has its exact throwing signature");
+        callee.result = signature.result;
+        callee.error = signature.error_type;
+    } else xr_lir_function_view(c->request->module,(XrLirFunction){c->request->module,v->callee},&callee);
     XrLirBlockView normal,failure;
     xr_lir_block_view(c->request->module,(XrLirBlock){c->request->module,c->function.id,v->edges[0].target},&normal);
     xr_lir_block_view(c->request->module,(XrLirBlock){c->request->module,c->function.id,v->edges[1].target},&failure);
@@ -1695,7 +1702,8 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
      * is empty until the callee moves the thrown bytes in. */
     bool error_home=c->homes && c->homes->values[failure.parameters[0]].value_home;
     if (owned || error_home) c_values_ensure(c,source);
-    if ((c->seen[v->callee - 1] & LIR_C_TIMEOUT_ROOT_STEP) && c_timeout_root_invoke(c,c->function.id,v->callee)) {
+    if (!indirect && (c->seen[v->callee - 1] & LIR_C_TIMEOUT_ROOT_STEP) &&
+        c_timeout_root_invoke(c,c->function.id,v->callee)) {
         c_text(c,"    "); c_value(c,failure.parameters[0]);
         c_format(c," = (%s){0};\n",c_type(c,callee.error));
         c_format(c,"    { volatile int64_t xrl_status = xrt_native_task_drive_step(xrl_f%u(NULL, (XrtTaskResult){0}",v->callee);
@@ -1716,20 +1724,27 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
     /* Like a guarded division, keep both verified guest continuations
      * visible even when MSVC inlines a call with a constant argument. */
     c_text(c,"    { volatile uint8_t xrl_status = ");
-    c_function_name(c,v->callee);
-    c_text(c,"(");
-    if (owned) {
-        c_values_call_landing(c,v->callee,normal.parameters[0]);
-        c_text(c,", ");
+    if (indirect) {
+        c_callable_entry(c, v->operands[0], false);
+        if (owned) c_callable_landing(c, normal.parameters[0]);
+        c_text(c, ", ");
+    } else {
+        c_function_name(c,v->callee);
+        c_text(c,"(");
+        if (owned) {
+            c_values_call_landing(c,v->callee,normal.parameters[0]);
+            c_text(c,", ");
+        }
     }
-    for (uint32_t a=0;a<v->operand_count;++a) {
-        c_call_argument(c,callee.parameter_types[a],v->operands[a]);
+    for (uint32_t a = indirect; a < v->operand_count; ++a) {
+        XrLirType type = indirect ? signature.parameters[a - 1].type : callee.parameter_types[a];
+        c_call_argument(c, type, v->operands[a]);
         c_text(c,", ");
     }
     if (callee.result != XR_LIR_UNIT && !owned) c_format(c,"&v%" PRIu32 ", ",normal.parameters[0]);
     c_text(c,"&");
     c_value(c,failure.parameters[0]);
-    if (c_strict_utf8_function(c, v->callee)) c_format(c, ", UINT32_C(%" PRIu32 ")", source);
+    if (!indirect && c_strict_utf8_function(c, v->callee)) c_format(c, ", UINT32_C(%" PRIu32 ")", source);
     if (!v->edges[0].argument_count) {
         c_format(c, ");\n"
             "        if (xrl_status == UINT8_C(0)) goto bb%" PRIu32 ";\n"
@@ -2378,7 +2393,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_BR:
             c_edge(c, &v->edges[0], 1, string_source, 0);
             break;
-        case XR_LIR_INVOKE:
+        case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT:
             c_invoke(c,v,string_source);
             break;
         case XR_LIR_ARITHMETIC_PANIC:

@@ -90,7 +90,7 @@ typedef struct XrtValuePlanSpec {
     size_t capture_count;
     XrtValueSignatureSpec signature;
     XrtValueEntrySpec entry;
-    const XrtValuePlan *element; /* Cell or class payload, or the exact inline Array row. */
+    const XrtValuePlan *element; /* Cell/class payload, inline Array row or Function error. */
     const XrtValuePlan *class_parent;
     uint32_t class_storage;
     XrtManagedLease code;

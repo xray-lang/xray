@@ -116,7 +116,7 @@ typedef struct XrtValueImageType {
     uint32_t first_parameter, parameter_count;
     uint32_t nullable_element, result, flags, throws;
     size_t nullable_tag, nullable_payload;
-    uint32_t entry_ordinal, entry_signature, element;
+    uint32_t entry_ordinal, entry_signature, element; /* Function elements name their typed error. */
     uint32_t class_parent; /* Earlier concrete class row, zero for a root. */
     uint32_t class_storage; /* Governed host storage identity, zero for an ordinary class. */
     /* Tagged sum: tag bytes precede one overlapping variant payload. Variant

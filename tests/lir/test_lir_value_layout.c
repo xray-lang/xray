@@ -7,6 +7,8 @@
  * test_lir_value_layout.c - Natural C layouts and independent metered receiving plans
  */
 #include "lir/xlir_value_layout.h"
+#include "lir/xlir_value_image.h"
+#include "runtime/native/xnative_value_image.h"
 #include "lir/xlir_internal.h"
 #include "lir/xlir_builtin_admission.h"
 #include "shared/xr_value_format_core.h"
@@ -621,9 +623,66 @@ static void error_metadata_rewrite(void) {
     xr_lir_module_destroy(m); owner_drop(&owner);
     puts("error metadata: LIR keys rewrite to image ids and fail closed outside the set passed");
 }
+static void throwing_callable_layouts(void) {
+    XrLirModule *module = NULL;
+    LIR(xr_lir_module_create(NULL, &module));
+    XrLirRecordIdentity identity = {.module="fixture", .module_length=7, .name="Report", .name_length=6};
+    const XrLirRecordField field = {.name="text", .name_length=4, .type=XR_LIR_STRING};
+    XrLirType record = 0;
+    LIR(xr_lir_record_type(module, &identity, &field, 1, &record));
+    const XrLirSumVariant variants[] = {{.name="Missing", .name_length=7}, {.name="Bad", .name_length=3}};
+    XrLirType errors[2] = {0}, callables[2] = {0};
+    const char *names[] = {"ParseError", "OtherError"};
+    for (size_t i = 0; i < 2; ++i) {
+        identity.name = names[i];
+        identity.name_length = 10;
+        LIR(xr_lir_error_sum_type(module, &identity, NULL, 0, variants, 2, &errors[i]));
+        LIR(xr_lir_callable_type(module, &(XrLirCallableType){.result=record,
+            .throws=true, .error_type=errors[i]}, &callables[i]));
+    }
+    LIR(xr_lir_module_finish(module, NULL));
+    Owner owner;
+    owner_new(&owner, SIZE_MAX);
+    const XrLirValueLayoutKey roots[] = {{callables[0],0,0},{callables[1],0,0}};
+    XrLirValueLayouts *set = NULL;
+    XrLirValueImage *image = NULL;
+    LAYOUT(xr_lir_value_layouts_create(module, roots, 2, owner.billing, &set));
+    LAYOUT(xr_lir_value_image_create(set, owner.billing, &image));
+    const XrtValueImage *rows = xr_lir_value_image_view(image);
+    uint32_t error_ids[2] = {0}, callable_ids[2] = {0};
+    const XrtValuePlan *plan = NULL;
+    for (size_t i = 0; i < 2; ++i) {
+        LAYOUT(xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){errors[i],0,0}, &plan, &error_ids[i]));
+        LAYOUT(xr_lir_value_layouts_lookup(set, roots[i], &plan, &callable_ids[i]));
+        CHECK(rows->types[callable_ids[i] - 1].element == error_ids[i]);
+    }
+    CHECK(error_ids[0] != error_ids[1]);
+    xr_lir_value_layouts_destroy(set);
+    xr_lir_module_destroy(module);
+    XrtValueImagePlans *bound = NULL;
+    MANAGED(xrt_value_image_bind(owner.billing, rows, (XrtManagedLease){0}, &bound));
+    for (size_t i = 0; i < 2; ++i) {
+        const XrtValuePlan *callable = NULL, *error = NULL;
+        MANAGED(xrt_value_image_get(bound, callable_ids[i], &callable));
+        MANAGED(xrt_value_image_get(bound, error_ids[i], &error));
+        const XrtValuePlanSpec signature = view(callable);
+        CHECK(signature.signature.throws && signature.element == error);
+        XrtValuePlanSpec invalid = signature;
+        XrtValuePlan *none = NULL;
+        invalid.element = NULL;
+        CHECK(xrt_value_plan_new(owner.billing, &invalid, &none) == XRT_MANAGED_ARGUMENT && !none);
+        invalid.element = signature.signature.result;
+        CHECK(xrt_value_plan_new(owner.billing, &invalid, &none) == XRT_MANAGED_ARGUMENT && !none);
+    }
+    xrt_value_image_drop(&bound);
+    xr_lir_value_image_destroy(image);
+    owner_drop(&owner);
+    CHECK(atomic_load(&owner.audit.final) == 1);
+}
+
 int main(void) {
     natural_layouts(); creator_retirement(); failures_and_boundaries(); inline_overflow(); callable_layouts();
-    slice_layouts(); cell_layouts(); inline_array_layouts(); error_metadata_rewrite();
+    slice_layouts(); cell_layouts(); inline_array_layouts(); error_metadata_rewrite(); throwing_callable_layouts();
     puts("Admitted LIR value layouts: natural offsets, independent plans, billed rollback and real inline owners passed");
     return 0;
 }

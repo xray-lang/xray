@@ -178,8 +178,11 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
         } else if (shape.kind == XR_LIR_TYPE_CALLABLE) {
             XrLirCallableType signature;
             if (xr_lir_callable_type_view(module, type, &signature) != XR_LIR_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
-            if (signature.throws) return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
+            if (signature.throws && !xr_lir_internal_throwing_callable_abi(module, &signature))
+                return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
             XrLirValueLayoutStatus status = need_shaped_type(set, signature.result, signature.result_element, type);
+            if (status == XR_LIR_VALUE_LAYOUT_OK && signature.throws)
+                status = need_type(set, signature.error_type, type);
             for (uint32_t p = 0; p < signature.parameter_count && status == XR_LIR_VALUE_LAYOUT_OK; ++p)
                 status = need_shaped_type(set, signature.parameters[p].type, signature.parameters[p].array_element, type);
             if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
@@ -327,6 +330,7 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
         if (xr_lir_callable_type_view(module, type, &signature) != XR_LIR_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
         spec->kind = XRT_VALUE_FUNCTION; spec->size = sizeof(XrtFunction); spec->alignment = alignof(XrtFunction);
         spec->owned_count = 1;
+        if (signature.throws) spec->element = dependency(set, signature.error_type);
         spec->signature = (XrtValueSignatureSpec){.parameter_count=signature.parameter_count,
             .result=shaped_dependency(set, signature.result, signature.result_element),
             .flags=((signature.flags & XR_LIR_CALLABLE_NO_SUSPEND) ? XRT_VALUE_NO_SUSPEND : 0u) |
