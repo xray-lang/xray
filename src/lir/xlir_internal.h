@@ -402,6 +402,12 @@ static inline bool xr_lir_invoke_array_owner_element(const XrLirModule *m, XrLir
     return element == XR_LIR_I1 || element == XR_LIR_I64 || element == XR_LIR_F64 ||
         element == XR_LIR_STRING || xr_lir_json_scalar_type(m, element);
 }
+static inline bool xr_lir_invoke_nominal_payload_type(const XrLirModule *m, XrLirType type) {
+    XrLirTypeView shape = {0};
+    return xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
+        ((shape.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(m, type)) ||
+            (shape.kind == XR_LIR_TYPE_CLASS && !xr_lir_class_storage(m, type)));
+}
 static inline bool xr_lir_invoke_managed_nullable(const XrLirModule *m,
     XrLirType type, XrLirType element) {
     return element == XR_LIR_STRING || element == XR_LIR_MAP_STRING_I64 ||
@@ -470,8 +476,7 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
         return xr_lir_invoke_array_owner_element(m, xr_lir_nullable_array_element(m, wrapper));
     return element == XR_LIR_STRING || element == XR_LIR_MAP_STRING_I64 || element == XR_LIR_MAP_STRING_STRING ||
         xr_lir_json_scalar_type(m, element) || xr_lir_json_map_element(m, element) ||
-        (payload.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(m, element)) ||
-        (payload.kind == XR_LIR_TYPE_CLASS && !xr_lir_class_storage(m, element));
+        xr_lir_invoke_nominal_payload_type(m, element);
 }
 /* Cold backend collection immediately follows successful verification of this
  * exact unchanged finished module. Public plan_create still revalidates all IR.

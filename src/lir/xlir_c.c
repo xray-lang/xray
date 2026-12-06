@@ -505,6 +505,8 @@ static bool c_status_result_point(LirC *c, XrLirType type) {
     return (type >= XR_LIR_TYPE_COUNT &&
             xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
             (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP ||
+                (shape.kind == XR_LIR_TYPE_NULLABLE &&
+                    xr_lir_invoke_nominal_payload_type(c->request->module, shape.element)) ||
                 xr_lir_json_scalar_type(c->request->module, type))) || c_values_owned_type(c, type);
 }
 static bool c_string_point(LirC *c, const XrLirInstructionView *v) {

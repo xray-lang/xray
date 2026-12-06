@@ -879,11 +879,18 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
             home->type!=rbc_result_value_type(callee)) return false;
         const XrtValueImageType *type=&image->types[home->type-1];
         if (!type->nullable_element || type->nullable_element>=home->type) return false;
+        const XrtValueImageType *element=&image->types[type->nullable_element-1];
+        if (element->kind==XRT_VALUE_CLASS)
+            return !element->class_storage && rbc_value_host_nullable_backing(module,code,result,XRT_VALUE_CLASS);
+        if (element->kind==XRT_VALUE_RECORD)
+            return !type->nullable_tag && type->nullable_payload==element->alignment &&
+                type->alignment==element->alignment && type->size>=element->size &&
+                type->size-element->size==type->nullable_payload && type->owned_count==element->owned_count &&
+                type->dynamic_owners==element->dynamic_owners && rbc_value_inline(module,code,result,true);
         if (type->dynamic_owners)
             return !type->owned_count && rbc_full_json_value_shape(image,type->nullable_element) &&
                 rbc_value_dynamic_home(module,code,result,true);
         if (type->owned_count!=1) return false;
-        const XrtValueImageType *element=&image->types[type->nullable_element-1];
         /* These exact backings use the same tag and distinct landing owners as host results. */
         if (element->kind==XRT_VALUE_ARRAY_BOOL || element->kind==XRT_VALUE_ARRAY_I64 ||
             element->kind==XRT_VALUE_ARRAY_F64 || element->kind==XRT_VALUE_ARRAY_STRING)

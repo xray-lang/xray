@@ -36,3 +36,11 @@ export fn readTitle(text: string) throws(JSON.ParseError) -> string {
     const value = try JSON.parse<Parcel?>(text)
     return value?.title ?? "absent"
 }
+
+export fn readParcel(text: string) throws(JSON.ParseError) -> Parcel? {
+    return try JSON.parse<Parcel?>(text)
+}
+
+export fn readNotice(text: string) throws(JSON.ParseError) -> Notice? {
+    return try JSON.parse<Notice?>(text)
+}

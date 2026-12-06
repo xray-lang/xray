@@ -1,4 +1,4 @@
-import {Parcel, Notice, observedConstructors, observedDefaults, readTitle} from "./generic-forward"
+import {Parcel, Notice, observedConstructors, observedDefaults, readTitle, readParcel, readNotice} from "./generic-forward"
 
 var policyCalls = 0
 fn policy() -> JSON.UnknownFields {
@@ -37,6 +37,19 @@ fn verify() {
     print(observedDefaults())
     try { JSON.parse<Notice?>("{\"amount\":1e309}") }
     catch (error: JSON.ParseError) { print(error) }
+    print(observedDefaults())
+
+    const kept = try! readParcel("{\"id\":4,\"title\":\"湾\"}")
+    assert((try! readParcel("null")) == null)
+    assert((try! readNotice("null")) == null)
+    const ownedNotice = try! readNotice("{\"amount\":2.0,\"note\":\"树\"}")
+    try { readParcel("{\"id\":true,\"title\":\"ignored\"}") }
+    catch (error: JSON.ParseError) { print(error) }
+    try { readNotice("{\"note\":\"ignored\"}") }
+    catch (error: JSON.ParseError) { print(error) }
+    print(kept!.title)
+    print(ownedNotice!.note!)
+    print(observedConstructors())
     print(observedDefaults())
 }
 verify()

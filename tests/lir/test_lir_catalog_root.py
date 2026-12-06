@@ -939,7 +939,8 @@ def run_json_lexical_reader_authority(args, work):
                                  unowned=fixtures / "initializer-private.xr")
     optional_output = ("true\n1\n0\n雪!\n10\n1\nabsent\nParseError.InvalidSyntax\nParseError.TypeMismatch\n"
                        "ParseError.UnknownField\nParseError.DuplicateField\nParseError.MissingField\n1\n"
-                       "true\n0\ntrue\n湖\n1\nParseError.OutOfRange\n1\n").encode("utf-8")
+                       "true\n0\ntrue\n湖\n1\nParseError.OutOfRange\n1\n"
+                       "ParseError.TypeMismatch\nParseError.MissingField\n湾!\n树\n2\n1\n").encode("utf-8")
     run_json_class_forwarder_case(args, work / "optional-root", fixtures / "optional-root-provider.xr",
                                  fixtures / "optional-root-consumer.xr", optional_output,
                                  unowned=fixtures / "optional-root-private.xr",
@@ -1037,6 +1038,13 @@ def run_json_generic_collection_controls(args, work):
     run_public_json_document(args, work / "public-json-generic-materialized-collections", fixture)
     run_cold_generic_json(args, work / "cold-json-generic-materialized-collections", fixture,
                           "generic_collection_reader", path=True)
+
+
+def run_json_nullable_nominal_invoke_controls(args, work):
+    fixture = "public_nullable_nominal_invoke"
+    run_public_json_document(args, work / "public-json-nullable-nominal-invoke", fixture)
+    run_cold_generic_json(args, work / "cold-json-nullable-nominal-invoke", fixture,
+                          "nullable_nominal_invoke_provider", path=True)
 
 
 def run_json_generic_nullable_materialized_controls(args, work):
@@ -1423,6 +1431,7 @@ def main():
         "json_generic_decode": run_json_generic_decode_controls,
         "json_generic_collections": run_json_generic_collection_controls,
         "json_generic_nullable_materialized": run_json_generic_nullable_materialized_controls,
+        "json_nullable_nominal_invoke": run_json_nullable_nominal_invoke_controls,
         "json_generic_object_targets": run_json_generic_object_target_controls,
         "json_write": run_json_write_controls,
         "json_encode": run_json_encode_controls,

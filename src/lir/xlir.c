@@ -388,7 +388,8 @@ XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *m, XrLirType 
             shape.element >= type || xr_lir_type_layout(m, type, &layout) != XR_LIR_OK ||
             !layout.size)
             return false;
-        if (layout.managed) return xr_lir_invoke_managed_nullable(m, type, shape.element);
+        if (layout.managed) return xr_lir_invoke_managed_nullable(m, type, shape.element) ||
+            xr_lir_invoke_nominal_payload_type(m, shape.element);
         type = shape.element;
     }
     return true;
