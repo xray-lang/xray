@@ -4,8 +4,16 @@
 /* The materialized Map worker publishes into its own empty binding. Its SET
  * receives the named row and one key from the input's ordered key snapshot. */
 static XrXirStatus json_object_map_reader_return(const XrXirTypes *types, const XrXirFunction *body,
-    uint32_t result, XrXirType map, XrXirType schema, XrCompileRequestControl *control) {
+    uint32_t result, XrXirType target, XrXirType map, XrXirType schema, XrCompileRequestControl *control) {
     const XrXirInstruction *read = json_object_reader_present(body, result, body->result);
+    if (target != map && read) {
+        uint32_t inner = (uint32_t)(read - body->instructions);
+        if (body->parameters[0] == XR_XIR_JSON_VALUE)
+            read = json_object_reader_present(body, inner, target);
+        else if (read->op == XR_XIR_NULLABLE_SOME && read->type == target)
+            read = json_class_reader_value(body, read->args[0], inner);
+        else return XR_XIR_BAD_TYPE;
+    }
     if (!read || read->op != XR_XIR_CELL_READ || read->type != map) return XR_XIR_BAD_TYPE;
     uint32_t read_point = (uint32_t)(read - body->instructions);
     uint32_t binding = read->args[0];

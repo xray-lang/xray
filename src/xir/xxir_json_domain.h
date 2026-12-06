@@ -31,8 +31,9 @@ static inline XrXirType xir_json_record_map_element(const XrXirTypes *types, XrX
     return xr_xir_json_string_map_type(types, type, element) && xr_xir_type_is_struct(types, element) &&
         !xr_xir_type_span(types, element) ? element : XR_XIR_UNIT;
 }
-static inline XrXirType xir_json_optional_record_map(const XrXirTypes *types, XrXirType type) {
-    XrXirType map = xr_xir_nullable_element(types, type);
+static inline XrXirType xir_json_record_map_payload(const XrXirTypes *types, XrXirType target) {
+    XrXirType inner = xr_xir_nullable_element(types, target);
+    XrXirType map = inner ? inner : target;
     return xir_json_record_map_element(types, map) ? map : XR_XIR_UNIT;
 }
 static inline XrXirType xir_json_array_element(const XrXirTypes *types,XrXirType type) {

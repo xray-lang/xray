@@ -1296,6 +1296,10 @@ def run_json_generic_materialized_record_map(args, work):
                                  fixtures / "generic_materialized_record_map_reader.xr", consumer,
                                  consumer.with_suffix(".out").read_bytes(), reader="path-forwarder",
                                  unowned=fixtures / "generic_materialized_record_map_wrong_key.xr")
+    optional = fixtures / "public_generic_materialized_optional_record_map.xr"
+    run_json_class_forwarder_case(args, work / "generic-optional-record-map",
+                                 fixtures / "generic_materialized_record_map_reader.xr", optional,
+                                 optional.with_suffix(".out").read_bytes(), reader="path-forwarder")
 
 
 def run_json_generic_nullable_materialized_controls(args, work):
