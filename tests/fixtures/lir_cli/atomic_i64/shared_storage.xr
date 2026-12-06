@@ -1,0 +1,26 @@
+import runtime
+
+fn exerciseChannel(atomicBytes: i64) {
+    const (sender, receiver) = Channel<i64>(16)
+    const openBytes = runtime.sharedBytes()
+    print(openBytes > atomicBytes)
+    sender.close()
+    receiver.close()
+    const closedBytes = runtime.sharedBytes()
+    print(closedBytes < openBytes && closedBytes > atomicBytes)
+    print(sender.isClosed() && receiver.isClosed())
+}
+
+fn exerciseSharedStorage() {
+    const baseline = runtime.sharedBytes()
+    const cell = Atomic(19)
+    const atomicBytes = runtime.sharedBytes()
+    print(atomicBytes > baseline)
+    exerciseChannel(atomicBytes)
+    print(runtime.sharedBytes() == atomicBytes)
+    print(cell.load())
+}
+
+const baseline = runtime.sharedBytes()
+exerciseSharedStorage()
+print(runtime.sharedBytes() == baseline)

@@ -222,6 +222,13 @@ XRAY_API int64_t xrt_runtime_live_objects(uint32_t source_id) {
     return (int64_t)objects;
 }
 
+XRAY_API int64_t xrt_runtime_shared_bytes(uint32_t source_id) {
+    (void)xrt_value_root_current(source_id);
+    uint64_t bytes = xrt_runtime_shared_sync_bytes();
+    XR_CHECK(bytes <= INT64_MAX, "live synchronization storage fits the language counter");
+    return (int64_t)bytes;
+}
+
 XR_FUNC XrtManagedStatus xrt_native_values_stat_prepare(XrtValueRoot *owner, XrtBillingOwner **billing,
     XrOsFileMetadataOwner **output) {
     if (!owner || owner->implicit || !output || *output) return XRT_MANAGED_ARGUMENT;

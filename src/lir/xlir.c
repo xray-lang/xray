@@ -373,6 +373,7 @@ XR_FUNC const char *xr_lir_i64_host_external_name(XrLirExternKind kind) {
     case XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT: return "xrt_runtime_finalizer_count";
     case XR_LIR_EXTERN_RUNTIME_LIVE_BYTES: return "xrt_runtime_live_bytes";
     case XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS: return "xrt_runtime_live_objects";
+    case XR_LIR_EXTERN_RUNTIME_SHARED_BYTES: return "xrt_runtime_shared_bytes";
     default: return NULL;
     }
 }
