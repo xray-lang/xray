@@ -1,0 +1,33 @@
+struct Row {
+    fields: Array<string>
+    label: string
+}
+
+class Table {
+    rows: Array<Row>
+
+    init() {
+        this.rows = []
+    }
+}
+
+fn run() {
+    const table = Table()
+    var fields = ["first"]
+    const label = "each" + " row"
+    table.rows.push(Row{ fields: fields, label: label })
+    fields[0] = "second"
+    table.rows.push(Row{ fields: fields, label: label })
+    const snapshot = table.rows
+    fields[0] = "third"
+    table.rows.push(Row{ fields: fields, label: label })
+    print(len(snapshot))
+    print(table.rows[2].fields[0])
+    print(table.rows[2].label)
+    table.rows = [Row{ fields: ["replacement"], label: label }]
+    print(table.rows[0].fields[0])
+    print(snapshot[0].fields[0])
+    print(snapshot[1].fields[0])
+}
+
+run()

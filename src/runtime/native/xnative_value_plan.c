@@ -134,7 +134,9 @@ static bool record_map_kind(XrtValueKind kind) {
 }
 
 static bool class_inline_array(const XrtValuePlanSpec *spec) {
-    return spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element && spec->element->view.kind == XRT_VALUE_CLASS;
+    if (spec->kind != XRT_VALUE_ARRAY_INLINE || !spec->element || spec->element->class_payload_only) return false;
+    XrtValueKind kind = spec->element->view.kind;
+    return kind == XRT_VALUE_CLASS || kind == XRT_VALUE_RECORD;
 }
 
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {

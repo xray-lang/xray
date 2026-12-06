@@ -434,8 +434,8 @@ XRAY_API void xrt_native_array_inline_class_append(XrtPlace place, size_t tempor
     if (!root || xrt_managed_frame_root(place.frame) != root)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     XrtBoundInlineArray binding = native_inline_array(image, type, source);
-    XrtManagedStatus status = xrt_array_backing_inline_class_append(place, place.frame, temporary,
-        binding.ops, binding.element, item);
+    XrtManagedStatus status = xrt_array_backing_inline_append(place, place.frame, temporary,
+        binding.ops, binding.element, &item);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 XRAY_API void xrt_native_array_json_append(XrtPlace place, size_t temporary,
@@ -954,11 +954,11 @@ XRAY_API void xrt_native_class_array_field_repeat_bytes(const XrtNativeClassFiel
         status = xrt_class_array_field_repeat_bytes(&access, frame, workspace, types, distance, count);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
-XRAY_API void xrt_native_class_array_field_push_class(const XrtNativeClassField *field,
-    XrtManagedFrame *frame, size_t workspace, uint32_t array_type, XrtManagedHeader *item, uint32_t source) {
+XRAY_API void xrt_native_class_array_field_push_inline(const XrtNativeClassField *field,
+    XrtManagedFrame *frame, size_t workspace, uint32_t array_type, const void *row, uint32_t source) {
     XrtClassFieldAccess access = native_class_field(field, source);
     XrtBoundInlineArray array = native_inline_array(field->image, array_type, source);
-    XrtManagedStatus status = xrt_class_array_field_push_class(&access, frame, workspace, array, item);
+    XrtManagedStatus status = xrt_class_array_field_push_inline(&access, frame, workspace, array, row);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 XRAY_API void xrt_native_class_array_field_push_string(const XrtNativeClassField *field,

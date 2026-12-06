@@ -276,16 +276,24 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
                 XrtValueImageSlot field = activation->image->slots[type->first_field + access.index];
                 XrtValueKind kind = activation->image->types[field.type - 1].kind;
                 if (kind == XRT_VALUE_ARRAY_INLINE) {
+                    uint32_t element = activation->image->types[field.type - 1].element;
                     RbcValueOrigin origin = rbc_value_origin(activation, access.other);
-                    const XrLirValueHome *home = origin.activation ? rbc_value_home(origin.activation->code, origin.value) : NULL;
                     const XrtManagedHeader *item = NULL;
-                    status = rbc_value_borrow_header(origin, home, &item);
+                    const void *row = &item;
+                    if (activation->image->types[element - 1].kind == XRT_VALUE_CLASS) {
+                        const XrLirValueHome *home = origin.activation ? rbc_value_home(origin.activation->code, origin.value) : NULL;
+                        status = rbc_value_borrow_header(origin, home, &item);
+                    } else {
+                        RbcValuePayload payload;
+                        status = rbc_value_payload(module, stack, origin, &payload);
+                        if (status == XRT_MANAGED_OK) row = payload.address;
+                    }
                     XrtBoundInlineArray array = {0};
                     if (status == XRT_MANAGED_OK)
                         status = stack->layout ? xrt_module_layout_inline_array(stack->layout, field.type, &array) :
                             xrt_value_image_inline_array(rbc_value_plan_owner(stack)->plans, field.type, &array);
-                    return status == XRT_MANAGED_OK ? xrt_class_array_field_push_class(&field_access,
-                        activation->frame, workspace->first_owner, array, (XrtManagedHeader *)item) : status;
+                    return status == XRT_MANAGED_OK ? xrt_class_array_field_push_inline(&field_access,
+                        activation->frame, workspace->first_owner, array, row) : status;
                 }
                 const XrtBackingTypes *types = NULL;
                 status = xrt_native_values_backings(xrt_value_root_current(source), &types);

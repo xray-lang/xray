@@ -106,8 +106,8 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
             field == XR_LIR_F64 || field == XR_LIR_RUNE ||
             xr_lir_channel_endpoint(field) || (!class_type && (xr_lir_map_value_type(c->module, field) ||
                 xr_lir_record_sum_field(c->module, field))) ||
-            (field == XR_LIR_ARRAY && (class_type ? xr_lir_class_array_element_supported(c->module, element) :
-                element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_STRING)) ||
+            (field == XR_LIR_ARRAY && (xr_lir_scalar_class_array_element(element) ||
+                (class_type && xr_lir_class_inline_array_element(c->module, element)))) ||
             (class_type && (xr_lir_class_payload(c->module, field, NULL) ||
                 xr_lir_internal_class_only_field(c->module, field))) ||
             xr_lir_inline_aggregate_type(c->module, field))) good = lower_unsupported(c, "record field has no canonical physical carrier");
@@ -217,7 +217,9 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             ++frame->next;
             if (class_field || tuple) {
                 XrXirType element = lower_inline_array_source_element(c, dependency);
-                if (element && xr_xir_type_is_class(c->source->types, element)) {
+                XrXirTypeDescription row = {0};
+                if (element && (xr_xir_type_is_class(c->source->types, element) ||
+                    lower_record_description(c, element, &row))) {
                     XrLirType physical = lower_constructed_type(c, element);
                     if (physical) {
                         good = lower_build(c, xr_lir_require_inline_array_element(c->module, physical));

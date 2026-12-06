@@ -39,7 +39,11 @@ static inline bool xr_lir_scalar_class_array_element(XrLirType element) {
 }
 
 static inline bool xr_lir_class_inline_array_element(const XrLirModule *module, XrLirType element) {
-    return xr_lir_inline_array_ordinal(module, element) && xr_lir_class_payload(module, element, NULL);
+    XrLirTypeView shape;
+    return xr_lir_inline_array_ordinal(module, element) &&
+        xr_lir_type_view(module, element, &shape) == XR_LIR_OK &&
+        (shape.kind == XR_LIR_TYPE_CLASS ||
+            (shape.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(module, element)));
 }
 
 static inline bool xr_lir_class_array_element_supported(const XrLirModule *module, XrLirType element) {

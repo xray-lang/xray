@@ -89,12 +89,12 @@ XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push_string(const XrtClassFiel
         kind, frame, workspace, types, &update);
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push_class(const XrtClassFieldAccess *access,
-    XrtManagedFrame *frame, size_t workspace, XrtBoundInlineArray array, XrtManagedHeader *item) {
+XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push_inline(const XrtClassFieldAccess *access,
+    XrtManagedFrame *frame, size_t workspace, XrtBoundInlineArray array, const void *row) {
     XrtClassArrayBinding field;
     XrtManagedStatus status = xrt_class_array_binding(access, &field);
     if (status != XRT_MANAGED_OK) return status;
     if (!field.element || field.element != array.element) return XRT_MANAGED_ARGUMENT;
     XrtPlace place = {.external=&field.owner, .nulls=XRT_PLACE_NONNULL};
-    return xrt_array_backing_inline_class_append(place, frame, workspace, array.ops, field.element, item);
+    return xrt_array_backing_inline_append(place, frame, workspace, array.ops, field.element, row);
 }

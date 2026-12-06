@@ -22,5 +22,10 @@
     "exit": 0,
     "stdout": "2\nthird\nreplacement\nsecond\n",
     "stderr": ""
+  },
+  "record_field": {
+    "exit": 0,
+    "stdout": "2\nthird\neach row\nreplacement\nfirst\nsecond\n",
+    "stderr": ""
   }
 }

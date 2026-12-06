@@ -34,9 +34,11 @@ static bool rbc_writable_class_scalar(const XrtValueImage *image, const XrtValue
 }
 static bool rbc_writable_class_array(const XrtValueImage *image, const XrtValueImageType *array) {
     XrtValueKind kind = array->kind;
-    if (kind == XRT_VALUE_ARRAY_INLINE)
-        return array->element && array->element <= image->type_count &&
-            image->types[array->element - 1].kind == XRT_VALUE_CLASS;
+    if (kind == XRT_VALUE_ARRAY_INLINE) {
+        if (!array->element || array->element > image->type_count) return false;
+        XrtValueKind element = image->types[array->element - 1].kind;
+        return element == XRT_VALUE_CLASS || element == XRT_VALUE_RECORD;
+    }
     return kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_STRING;
 }
 static bool rbc_writable_class_string(const XrtValueImage *image, const XrtValueImageType *type) {

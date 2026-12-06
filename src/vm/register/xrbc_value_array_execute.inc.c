@@ -204,8 +204,8 @@ static XrtManagedStatus rbc_value_inline_push(const XrRbcModule *module, XrRbcSt
     status = rbc_value_borrow_header(origin, home, &item);
     if (status != XRT_MANAGED_OK) return status;
 
-    return xrt_array_backing_inline_class_append(binding, activation->frame, workspace->first_owner, array.ops,
-        array.element, (XrtManagedHeader *)item);
+    return xrt_array_backing_inline_append(binding, activation->frame, workspace->first_owner, array.ops,
+        array.element, &item);
 }
 
 static XrtManagedStatus rbc_value_array_inline(const XrRbcModule *module,XrRbcStack *stack,
