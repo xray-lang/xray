@@ -33,6 +33,7 @@ static XrXirType lower_inline_array_source_element(Lower *c, XrXirType type) {
     XrXirTypeDescription description = {0};
     if (row && (row->kind == XR_XIR_TYPE_TUPLE ||
         (row->kind == XR_XIR_TYPE_NOMINAL && (xr_xir_type_is_class(c->source->types, array->element) ||
+            xr_xir_type_is_enum(c->source->types, array->element) ||
             lower_record_description(c, array->element, &description))))) return array->element;
     return 0;
 }

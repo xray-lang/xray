@@ -65,7 +65,8 @@ static inline int xrt_value_kind_has_fields(XrtValueKind kind) {
     return kind == XRT_VALUE_RECORD || kind == XRT_VALUE_TUPLE;
 }
 static inline int xrt_value_inline_array_element_supported(XrtValueKind kind, uint32_t class_storage) {
-    return xrt_value_kind_has_fields(kind) || (kind == XRT_VALUE_CLASS && !class_storage);
+    return xrt_value_kind_has_fields(kind) || kind == XRT_VALUE_SUM ||
+        (kind == XRT_VALUE_CLASS && !class_storage);
 }
 /* Fixed storage repeats one unsigned scalar of exactly these widths. */
 static inline int xrt_value_kind_is_fixed_element(XrtValueKind kind) {

@@ -1,0 +1,29 @@
+enum Reading {
+    Missing,
+    Value { label: string, score: i64 }
+}
+
+fn makeReadings(label: string) -> Array<Reading> {
+    const reading = Reading.Value { label: label, score: 14 }
+    return [Reading.Missing, reading, reading]
+}
+
+fn read(values: Array<Reading>, index: i64) -> Reading {
+    return values[index]
+}
+
+fn retain() -> Reading {
+    const values = makeReadings("kept ${11}")
+    return read(values, 1)
+}
+
+fn exercise() {
+    const value = retain()
+    print(match (value) { Reading.Value { label } => label, _ => "missing" })
+    print(match (value) { Reading.Value { score } => score, _ => 0 })
+    const values = makeReadings("other")
+    print(len(values))
+    print(match (read(values, 0)) { Reading.Missing => true, _ => false })
+}
+
+exercise()

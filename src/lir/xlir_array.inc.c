@@ -40,7 +40,7 @@ static bool lir_inline_array_element_supported(const XrLirModule *m, XrLirType t
     const XrLirTypeData *data = &m->types[type - XR_LIR_TYPE_COUNT];
     XrLirTypeKind kind = data->shape.kind;
     return (kind == XR_LIR_TYPE_RECORD && !data->class_payload_only) || kind == XR_LIR_TYPE_TUPLE ||
-        (kind == XR_LIR_TYPE_CLASS && !xr_lir_class_storage(m, type)) || xr_lir_json_scalar_type(m, type);
+        kind == XR_LIR_TYPE_SUM || (kind == XR_LIR_TYPE_CLASS && !xr_lir_class_storage(m, type));
 }
 XR_FUNC bool xr_lir_internal_array_element(const XrLirModule *m, XrLirType type) {
     return xr_lir_internal_array_family(type) != UINT32_MAX ||

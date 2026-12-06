@@ -94,6 +94,11 @@ typedef enum LowerErrorKind {
     LOWER_ERROR_UNKNOWN, LOWER_ERROR_PLAIN, LOWER_ERROR_OTHER, LOWER_ERROR_FIELD, LOWER_ERROR_UNION,
 } LowerErrorKind;
 
+typedef struct LowerSumFrame {
+    const struct LowerSumFrame *parent;
+    XrXirType type;
+} LowerSumFrame;
+
 typedef struct Lower {
     const XrLirLowerRequest *request;
     const XrXirModule *source;
@@ -101,6 +106,7 @@ typedef struct Lower {
     XrLirType *constructed_types;
     uint8_t *error_types; /* LowerErrorKind per constructed type */
     LowerRecordFrame *constructed_frames;
+    const LowerSumFrame *sum_frames;
     XrXirClassCycles *class_cycles;
     XirClassMethodIndex *class_method_index;
     LowerClassCallPlan *class_calls;
@@ -644,6 +650,9 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
     if (!c->constructed_types) return false;
     uint32_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
     if (c->constructed_types[index]) return true;
+    for (const LowerSumFrame *frame = c->sum_frames; frame; frame = frame->parent)
+        if (frame->type == type)
+            return lower_unsupported(c, "recursive enum payload requires an indirect value plan");
     XrXirTypeDescription description = {0};
     if (xr_xir_compile_type_description(xr_xir_compile_artifact_context(c->request->closed),
         c->source->types, type, &description) != XR_XIR_OK ||
@@ -658,6 +667,8 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
     bool observation = xr_xir_task_result_type_info(c->source->types, type, &task_result);
     bool error = c->error_types && c->error_types[index]==LOWER_ERROR_PLAIN;
     bool named = error || (!field_count && !description.instance->argument_count);
+    LowerSumFrame frame = {c->sum_frames, type};
+    c->sum_frames = &frame;
     bool good = true;
     for (uint32_t v = 0; v < description.variant_count && good; ++v) {
         XrXirNominalVariant variant = description.variants[v];
@@ -693,6 +704,7 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
         good = lower_build(c,xr_lir_sum_type(c->module,fields,field_count,variants,
             description.variant_count,&c->constructed_types[index]));
     }
+    c->sum_frames = frame.parent;
     xr_free(fields); xr_free(variants);
     return good;
 }
@@ -760,7 +772,9 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
         return lower_receive_enum_sum(c, type);
     XrXirType inline_element = lower_inline_array_source_element(c, type);
     if (inline_element) {
-        bool received = inline_element == XR_XIR_JSON_VALUE ? lower_receive_type(c, inline_element) :
+        bool receive_directly = inline_element == XR_XIR_JSON_VALUE ||
+            xr_xir_type_is_enum(c->source->types, inline_element);
+        bool received = receive_directly ? lower_receive_type(c, inline_element) :
             lower_receive_record_shapes(c, inline_element);
         if (!received) return false;
         c->arrays = true;

@@ -1,0 +1,6 @@
+enum V { Int { value: i64 }, Children { items: Array<V> } }
+fn main() {
+    const v = V.Children { items: [V.Int { value: 7 }] }
+    print(match (v) { V.Children { items } => len(items), _ => 0 })
+}
+main()
