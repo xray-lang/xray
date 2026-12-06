@@ -46,7 +46,7 @@ static bool map_shape(const XrtMapBacking *map) {
 static bool map_scalar_shape(const XrtMapBacking *map) {
     return xrt_backing_collection_matches((const XrtManagedHeader *)map, XRT_VALUE_MAP_STRING_I64) && map_shape(map);
 }
-static XrtManagedStatus map_snapshot_fill(XrtArrayBacking *array, const XrtMapBacking *map, bool keys) {
+static XrtManagedStatus map_snapshot_fill(XrtArrayBacking *array, const XrtMapBacking *map, XrtBackingArrayKind kind) {
     size_t count = 0;
     for (size_t i = 0; i < map->order_count; ++i) {
         size_t ordinal = map->rows[i].order;
@@ -54,10 +54,13 @@ static XrtManagedStatus map_snapshot_fill(XrtArrayBacking *array, const XrtMapBa
         if (ordinal > map->length || count == array->capacity) return XRT_MANAGED_ARGUMENT;
         const XrtMapBackingRow *entry = &map->rows[ordinal - 1];
         if (!entry->key || entry->entry_order != i) return XRT_MANAGED_ARGUMENT;
-        if (keys) {
+        if (kind == XRT_BACKING_ARRAY_STRING) {
             XrtManagedHeader *key = &entry->key->managed;
             if (!xrt_managed_retain(key)) return XRT_MANAGED_REFCOUNT;
             memcpy(array->elements + count * sizeof(key), &key, sizeof(key));
+        } else if (kind == XRT_BACKING_ARRAY_BOOL) {
+            if ((uint64_t)entry->value > 1) return XRT_MANAGED_ARGUMENT;
+            array->elements[count] = (uint8_t)entry->value;
         } else memcpy(array->elements + count * sizeof(entry->value), &entry->value, sizeof(entry->value));
         array->length = ++count;
     }
@@ -66,10 +69,12 @@ static XrtManagedStatus map_snapshot_fill(XrtArrayBacking *array, const XrtMapBa
 }
 XR_FUNCDEF XrtManagedStatus xrt_map_backing_snapshot_held(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types, const XrtMapBacking *map, bool keys) {
-    XrtBackingArrayKind kind = keys ? XRT_BACKING_ARRAY_STRING : XRT_BACKING_ARRAY_I64;
     const XrtManagedHeader *owner = (const XrtManagedHeader *)map;
+    bool boolean = xrt_backing_collection_matches(owner, XRT_VALUE_MAP_STRING_BOOL);
+    XrtBackingArrayKind kind = keys ? XRT_BACKING_ARRAY_STRING :
+        boolean ? XRT_BACKING_ARRAY_BOOL : XRT_BACKING_ARRAY_I64;
     if (!types || !types->arrays[kind] ||
-        !(xrt_backing_collection_matches(owner, XRT_VALUE_MAP_STRING_I64) ||
+        !(boolean || xrt_backing_collection_matches(owner, XRT_VALUE_MAP_STRING_I64) ||
           (keys && (xrt_map_string_value_matches(owner) || xrt_map_json_value_plan(owner) ||
               xrt_map_record_value_plan(owner)))) ||
         !map_shape(map))
@@ -80,7 +85,7 @@ XR_FUNCDEF XrtManagedStatus xrt_map_backing_snapshot_held(XrtManagedFrame *frame
     size_t bytes = sizeof(XrtArrayBacking) + map->length * stride;
     XrtManagedStatus status = xrt_managed_slot_prepare(frame, slot, types->arrays[kind], bytes, &pending);
     if (status == XRT_MANAGED_OK) {
-        status = map_snapshot_fill((XrtArrayBacking *)pending, map, keys);
+        status = map_snapshot_fill((XrtArrayBacking *)pending, map, kind);
         if (status == XRT_MANAGED_OK) status = xrt_managed_slot_commit(frame, slot);
         if (status != XRT_MANAGED_OK)
             XR_CHECK(xrt_managed_slot_abort(frame, slot) == XRT_MANAGED_OK,
@@ -539,6 +544,19 @@ XR_FUNCDEF XrtManagedStatus xrt_map_backing_get(const XrtMapBacking *map,
         if (status != XRT_MANAGED_OK) return status;
     }
     *value = match ? match->value : 0;
+    *found = match != NULL;
+    return XRT_MANAGED_OK;
+}
+XR_FUNCDEF XrtManagedStatus xrt_map_bool_get(const XrtMapBacking *map,
+    const XrtStringBacking *key, bool *value, bool *found) {
+    if (!xrt_backing_collection_matches((const XrtManagedHeader *)map, XRT_VALUE_MAP_STRING_BOOL) ||
+        !map_shape(map) || !xrt_backing_string_matches((const XrtManagedHeader *)key) || !value || !found)
+        return XRT_MANAGED_ARGUMENT;
+    const XrtMapBackingRow *match = NULL;
+    XrtManagedStatus status = map_find(map, key, NULL, &match);
+    if (status != XRT_MANAGED_OK) return status;
+    if (match && (uint64_t)match->value > 1) return XRT_MANAGED_ARGUMENT;
+    *value = match && match->value;
     *found = match != NULL;
     return XRT_MANAGED_OK;
 }

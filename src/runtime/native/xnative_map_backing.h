@@ -77,6 +77,14 @@ XR_FUNC XrtManagedStatus xrt_map_update_place(XrtPlace, XrtManagedFrame *, size_
 XR_FUNC XrtManagedStatus xrt_map_string_value_ops(XrtBillingOwner *, XrtManagedOps **);
 XR_FUNC bool xrt_map_string_value_matches(const XrtManagedHeader *);
 XR_FUNC bool xrt_map_scalar_ops_match(const XrtManagedOps *);
+/* Bool uses the ordered scalar row with a distinct owner and values 0 or 1. */
+XR_FUNC XrtManagedStatus xrt_map_bool_value_ops(XrtBillingOwner *, XrtManagedOps **);
+XR_FUNC bool xrt_map_bool_ops_match(const XrtManagedOps *);
+XR_FUNC XrtManagedStatus xrt_map_bool_literal_inputs_retain(const XrtMapLiteral *,
+    const XrtMapLiteralInput *, size_t *);
+XR_FUNC XrtManagedStatus xrt_map_bool_literal_create(XrtManagedFrame *, size_t, XrtManagedOps *,
+    const XrtMapLiteral *, const XrtMapLiteralInput *, XrtMapLiteralDuplicate *);
+XR_FUNC XrtManagedStatus xrt_map_bool_get(const XrtMapBacking *, const XrtStringBacking *, bool *, bool *);
 XR_FUNC bool xrt_map_string_ops_match(const XrtManagedOps *);
 /* Both input arrays remain live and unchanged through the synchronous call. */
 XR_FUNC XrtManagedStatus xrt_map_string_create(XrtManagedFrame *, size_t, XrtManagedOps *,

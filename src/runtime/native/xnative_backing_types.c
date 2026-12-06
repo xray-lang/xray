@@ -27,6 +27,7 @@ _Static_assert(sizeof(array_plan_families) / sizeof(*array_plan_families) == XRT
 static const uint8_t string_producer = 0;
 static const uint8_t map_string_producer = 1;
 static const uint8_t map_scalar_producer = 2;
+static const uint8_t map_bool_producer = 3;
 static bool backing_producer_retain(void *producer) { return producer != NULL; }
 static void backing_producer_drop(void *producer) { (void)producer; }
 static const void *backing_producer(const XrtManagedHeader *owner) {
@@ -58,6 +59,7 @@ static const XrtRuntimeTypeSpec set_i64_spec = {
 };
 XR_FUNCDEF bool xrt_backing_collection_matches(const XrtManagedHeader *owner, XrtValueKind kind) {
     if (kind == XRT_VALUE_MAP_STRING_I64) return xrt_managed_layout_matches_static(owner,&map_i64_spec);
+    if (kind == XRT_VALUE_MAP_STRING_BOOL) return backing_producer(owner) == &map_bool_producer;
     if (kind == XRT_VALUE_SET_I64) return xrt_managed_layout_matches_static(owner,&set_i64_spec);
     return xrt_backing_array_matches(owner,xrt_backing_array_kind_from_value(kind));
 }
@@ -83,6 +85,17 @@ XR_FUNCDEF bool xrt_map_scalar_ops_match(const XrtManagedOps *ops) {
     const XrtRuntimeTypeSpec *spec = NULL;
     return xrt_managed_ops_producer_borrow(ops, backing_producer_retain, backing_producer_drop, &spec)
         == XRT_MANAGED_OK && spec->code.context == &map_scalar_producer;
+}
+XR_FUNCDEF XrtManagedStatus xrt_map_bool_value_ops(XrtBillingOwner *billing, XrtManagedOps **output) {
+    if (!billing || !output || *output) return XRT_MANAGED_ARGUMENT;
+    XrtRuntimeTypeSpec spec = map_i64_spec;
+    spec.code.context = (void *)&map_bool_producer;
+    return backing_bind(billing, spec, SIZE_MAX, output);
+}
+XR_FUNCDEF bool xrt_map_bool_ops_match(const XrtManagedOps *ops) {
+    const XrtRuntimeTypeSpec *spec = NULL;
+    return xrt_managed_ops_producer_borrow(ops, backing_producer_retain, backing_producer_drop, &spec)
+        == XRT_MANAGED_OK && spec->code.context == &map_bool_producer;
 }
 XR_FUNCDEF bool xrt_map_string_ops_match(const XrtManagedOps *ops) {
     const XrtRuntimeTypeSpec *spec = NULL;
