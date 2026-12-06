@@ -68,7 +68,7 @@ static bool rbc_value_map_literal_valid(const XrRbcModule *module, const XrRbcVa
 static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess a) {
     if (a.first>code->argument_count || a.count>code->argument_count-a.first ||
-        (a.count && !code->arguments) || a.index<XR_LIR_MAP_OP_NEW || a.index>XR_LIR_MAP_OP_CLEAR) return false;
+        (a.count && !code->arguments) || a.index<XR_LIR_MAP_OP_NEW || a.index>XR_LIR_MAP_OP_VALUE_AT) return false;
     bool keyed_edit = a.index == XR_LIR_MAP_OP_SET || a.index == XR_LIR_MAP_OP_REMOVE;
     if ((a.source || a.other) && (!xr_rbc_module_code_owner(module) ||
         (!xr_lir_map_reads_key(a.index) && !keyed_edit))) return false;
@@ -136,6 +136,13 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
     bool floating = kind == XRT_VALUE_MAP_STRING_F64;
     bool json = kind == XRT_VALUE_MAP_STRING_JSON_SCALAR;
     bool records = kind == XRT_VALUE_MAP_STRING_RECORD;
+    if (xr_lir_map_reads_position(a.index)) {
+        if (!json || a.count != 2 || !rbc_value_scalar(code,function,args[1],XR_RBC_BITS)) return false;
+        if (a.index == XR_LIR_MAP_OP_KEY_AT) return rbc_value_string(module,code,a.result,true);
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        return rbc_value_inline(module,code,a.result,true) &&
+            rbc_value_home(code,a.result)->type == image->types[rbc_value_home(code,args[0])->type - 1].element;
+    }
     if (records && a.index != XR_LIR_MAP_OP_INDEX && a.index != XR_LIR_MAP_OP_KEYS) return false;
     if ((json || boolean || floating) && !read && !xr_lir_map_is_snapshot(a.index)) return false;
     if (strings && a.index != XR_LIR_MAP_OP_GET && a.index != XR_LIR_MAP_OP_KEYS) return false;

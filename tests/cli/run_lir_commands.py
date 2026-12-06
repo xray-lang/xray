@@ -344,6 +344,7 @@ def main() -> None:
                      "scalar_array", "scalar_callable", "class_field", "class_field_inherited",
                      "owned_string_aggregate", "record_i64_array", "record_string_array",
                      "recursive_container", "recursive_array_append", "recursive_map_local",
+                     "object_iteration_snapshot",
                      "map_reads", "map_state_and_call", "map_state_edits", "map_snapshots", "map_records",
                      "invoke_owned_record", "invoke_dynamic_result", "decode_exact", "invoke_owned_input",
                      "borrow_register_pressure", "optional_business_error", "invoke_borrowed_array",

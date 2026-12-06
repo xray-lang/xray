@@ -181,6 +181,9 @@ XR_FUNC XrtManagedStatus xrt_map_json_literal_values_create(XrtManagedFrame *, s
  * receiver and key are synchronous, live borrows. */
 XR_FUNC XrtManagedStatus xrt_map_json_get(const XrtMapBacking *, const XrtValuePlan *,
     const XrtStringBacking *, void *output, bool *found);
+/* Exactly one result is requested. A successful key read transfers ownership. */
+XR_FUNC XrtManagedStatus xrt_map_json_at(const XrtMapBacking *, const XrtValuePlan *,
+    int64_t ordinal, XrtManagedHeader **key, void *value);
 XR_FUNC XrtManagedStatus xrt_map_json_values_held(XrtManagedFrame *, size_t,
     const XrtMapBacking *, const XrtBoundInlineArray *);
 typedef struct XrtMapValuesResolver {

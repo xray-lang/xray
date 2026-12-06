@@ -320,6 +320,32 @@ XRAY_API bool xrt_native_map_json_lookup(const XrtValueImage *image, uint32_t ty
     return found;
 }
 
+static XrtManagedStatus native_json_map_at(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *map, int64_t ordinal, XrtManagedHeader **key, void *value) {
+    XrtBoundJsonMap binding = {0};
+    XrtValueRoot *owner = xrt_value_root_active();
+    XrtManagedStatus status = native_json_map_binding(owner ? owner->managed : NULL, image, type, false, &binding);
+    if (status != XRT_MANAGED_OK) return status;
+    return xrt_map_json_at((const XrtMapBacking *)map, binding.element, ordinal, key, value);
+}
+
+XRAY_API void xrt_native_map_json_key_at(XrtManagedFrame *frame, size_t slot, const XrtValueImage *image,
+    uint32_t type, const XrtManagedHeader *map, int64_t ordinal, uint32_t source) {
+    XrtManagedHeader *key = NULL;
+    XrtManagedStatus status = native_json_map_at(image, type, map, ordinal, &key, NULL);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_replace(frame, slot, &key);
+    if (status != XRT_MANAGED_OK) {
+        xrt_managed_drop(key);
+        xrt_native_managed_failure(status, source);
+    }
+}
+
+XRAY_API void xrt_native_map_json_value_at(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *map, int64_t ordinal, void *value, uint32_t source) {
+    XrtManagedStatus status = native_json_map_at(image, type, map, ordinal, NULL, value);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
 XRAY_API void xrt_native_map_json_update_place(XrtPlace place, XrtManagedFrame *frame, size_t workspace,
     const XrtNativeMapJsonUpdate *input, bool *removed, uint32_t source) {
     if (!input) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);

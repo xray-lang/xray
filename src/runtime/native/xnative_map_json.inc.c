@@ -141,6 +141,23 @@ XR_FUNCDEF XrtManagedStatus xrt_map_json_get(const XrtMapBacking *map, const Xrt
     return status;
 }
 
+XR_FUNCDEF XrtManagedStatus xrt_map_json_at(const XrtMapBacking *map, const XrtValuePlan *plan,
+    int64_t ordinal, XrtManagedHeader **key, void *value) {
+    if (!xrt_map_json_value_matches((const XrtManagedHeader *)map, plan) || !map_shape(map) ||
+        (!!key == !!value)) return XRT_MANAGED_ARGUMENT;
+    if (ordinal < 0 || (uint64_t)ordinal >= map->length) return XRT_MANAGED_BOUNDS;
+    size_t index = map_order_entry(map, (size_t)ordinal);
+    if (index == SIZE_MAX) return XRT_MANAGED_ARGUMENT;
+    const XrtMapBackingRow *entry = &map->rows[index];
+    if (!entry->key || !xrt_backing_string_matches(&entry->key->managed) ||
+        !map_json_box_matches(entry->value_owner, plan)) return XRT_MANAGED_ARGUMENT;
+    if (value) return xrt_value_copy_empty(plan, entry->value_owner + 1, value);
+    XrtManagedHeader *owner = &entry->key->managed;
+    if (!xrt_managed_retain(owner)) return XRT_MANAGED_REFCOUNT;
+    *key = owner;
+    return XRT_MANAGED_OK;
+}
+
 typedef struct MapJsonValues {
     const XrtMapBacking *map;
     const XrtValuePlan *element;

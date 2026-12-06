@@ -28,7 +28,9 @@ typedef enum XrLirMapOperation {
     XR_LIR_MAP_OP_DISPLAY,
     XR_LIR_MAP_OP_SET,
     XR_LIR_MAP_OP_REMOVE,
-    XR_LIR_MAP_OP_CLEAR
+    XR_LIR_MAP_OP_CLEAR,
+    XR_LIR_MAP_OP_KEY_AT,
+    XR_LIR_MAP_OP_VALUE_AT
 } XrLirMapOperation;
 static inline XrLirType xr_lir_map_element(XrLirType type) {
     if (type == XR_LIR_MAP_STRING_I64) return XR_LIR_I64;
@@ -74,6 +76,9 @@ static inline bool xr_lir_map_reads_key(uint32_t operation) {
 /* These operations take one borrowed key in argument 1. */
 static inline bool xr_lir_map_borrows_key(uint32_t operation) {
     return xr_lir_map_reads_key(operation) || operation == XR_LIR_MAP_OP_SET || operation == XR_LIR_MAP_OP_REMOVE;
+}
+static inline bool xr_lir_map_reads_position(uint32_t operation) {
+    return operation == XR_LIR_MAP_OP_KEY_AT || operation == XR_LIR_MAP_OP_VALUE_AT;
 }
 static inline bool xr_lir_map_is_snapshot(uint32_t operation) {
     return operation == XR_LIR_MAP_OP_KEYS || operation == XR_LIR_MAP_OP_VALUES;

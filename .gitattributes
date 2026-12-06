@@ -84,6 +84,7 @@ tests/fixtures/lir_cli/json_scalar/record_string_array.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/recursive_container.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/recursive_array_append.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/recursive_map_local.out text eol=lf
+tests/fixtures/lir_cli/json_scalar/object_iteration_snapshot.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_dynamic_parse.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_dynamic_stringify.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_string_array.out text eol=lf
@@ -198,6 +199,7 @@ src/xir/xxir_emit_literal_tables.inc.c text eol=lf
 # The original quoted literal oracle binds exact LF bytes.
 tests/smoke/expected/quoted_literals.txt text eol=lf
 tests/smoke/expected/classes.txt text eol=lf
+tests/smoke/expected/json_processing.txt text eol=lf
 
 # Class output is compared with the independent six-line byte oracle.
 tests/fixtures/xir_class_inheritance/classes.expected.txt text eol=lf

@@ -382,6 +382,32 @@ static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack 
         if (map->length>INT64_MAX) return XRT_MANAGED_OVERFLOW;
         result->bits=map->length; return XRT_MANAGED_OK;
     }
+    if (xr_lir_map_reads_position(access.index)) {
+        const XrLirValueHome *receiver = rbc_value_home(activation->code, args[0]);
+        XrRbcRegister *ordinal = rbc_value_register(stack, activation, args[1]);
+        XrtBoundJsonMap binding = {0};
+        if (!ordinal) return XRT_MANAGED_ARGUMENT;
+        status = rbc_value_json_map_binding(stack, receiver->type, &binding);
+        if (status != XRT_MANAGED_OK) return status;
+        int64_t position;
+        memcpy(&position, &ordinal->bits, sizeof(position));
+        if (access.index == XR_LIR_MAP_OP_VALUE_AT) {
+            RbcValuePayload payload;
+            status = rbc_value_payload(module, stack, (RbcValueOrigin){activation, access.result}, &payload);
+            return status == XRT_MANAGED_OK ?
+                xrt_map_json_at(map, binding.element, position, NULL, payload.address) : status;
+        }
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+        XrtManagedHeader *key = NULL;
+        status = xrt_map_json_at(map, binding.element, position, &key, NULL);
+        if (status == XRT_MANAGED_OK)
+            status = xrt_managed_slot_replace(activation->frame, home->temporary_first_owner, &key);
+        if (status != XRT_MANAGED_OK) {
+            xrt_managed_drop(key);
+            return status;
+        }
+        return rbc_value_publish_leaf(activation, access.result);
+    }
     if (access.index==XR_LIR_MAP_OP_VALUES &&
         rbc_value_kind(module,activation->code,args[0]) == XRT_VALUE_MAP_STRING_JSON_SCALAR) {
         const XrLirValueHome *home = rbc_value_home(activation->code,access.result);

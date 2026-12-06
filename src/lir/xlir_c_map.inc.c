@@ -149,6 +149,29 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         c_format(c, "    v%" PRIu32 " = (int64_t)((const XrtMapBacking *)", v->result);
         c_value(c, v->operands[0]); c_text(c, ")->length;\n"); return;
     }
+    if (xr_lir_map_reads_position(role)) {
+        const XrLirValueHome *result = &c->homes->values[v->result];
+        uint32_t receiver = c->homes->values[v->operands[0]].type;
+        bool key = role == XR_LIR_MAP_OP_KEY_AT;
+        if (key || result->value_home) c_values_ensure(c, source);
+        if (key) {
+            c_format(c, "    xrt_native_map_json_key_at(xrl_frame, %zu, ", result->temporary_first_owner);
+        } else {
+            if (result->value_home) c_value_drop_home(c, result->type, "xrl_payload", result->offset);
+            c_text(c, "    xrt_native_map_json_value_at(");
+        }
+        c_format(c, "&xrl_value_image, UINT32_C(%" PRIu32 "), ", receiver);
+        c_value(c, v->operands[0]);
+        c_text(c, ", ");
+        c_value(c, v->operands[1]);
+        if (!key) {
+            c_text(c, ", &");
+            c_value(c, v->result);
+        }
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        if (key) c_values_publish_leaf(c, v->result, source);
+        return;
+    }
     if (role == XR_LIR_MAP_OP_VALUES &&
         xr_lir_json_map_element(c->request->module,c_value_type(c,v->operands[0]))) {
         c_values_ensure(c,source);

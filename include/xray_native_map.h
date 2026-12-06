@@ -140,6 +140,10 @@ XRAY_API void xrt_native_map_json_literal_create(XrtManagedFrame *, size_t slot,
     const XrtValueImage *, uint32_t type, const XrtMapLiteral *, const XrtMapJsonValueInput *, uint32_t source_id);
 XRAY_API bool xrt_native_map_json_lookup(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, const XrtStringBacking *, void *value, uint32_t source_id);
+XRAY_API void xrt_native_map_json_key_at(XrtManagedFrame *, size_t slot, const XrtValueImage *,
+    uint32_t type, const XrtManagedHeader *, int64_t ordinal, uint32_t source_id);
+XRAY_API void xrt_native_map_json_value_at(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, int64_t ordinal, void *value, uint32_t source_id);
 XRAY_API void xrt_native_map_record_literal_create(XrtManagedFrame *, size_t slot,
     const XrtValueImage *, uint32_t type, const XrtMapLiteral *, const XrtMapRecordValueInput *, uint32_t source_id);
 XRAY_API const void *xrt_native_map_record_index(const XrtValueImage *, uint32_t type,

@@ -11,7 +11,7 @@
  *   Constructors, observations and mutations share the receiving registry.
  *   Nullable lookup results retain their declared map element type.
  */
-enum { LIR_MAP_JSON_CATALOG_OFFSET = 16, LIR_MAP_JSON_CATALOG_COUNT = 13, LIR_MAP_BOOL_CATALOG_OFFSET = 17 };
+enum { LIR_MAP_JSON_CATALOG_OFFSET = 16, LIR_MAP_JSON_CATALOG_COUNT = 15, LIR_MAP_BOOL_CATALOG_OFFSET = 17 };
 typedef struct LirMapSignature {
     XrLirMapOperation operation;
     XrLirType result;
@@ -74,6 +74,9 @@ static bool lir_json_map_intrinsic(const XrLirModule *m, const XrLirIntrinsic *e
         return entry->parameter_count == 1 && entry->result == XR_LIR_I64;
     if (xr_lir_map_is_snapshot(entry->operation))
         return entry->parameter_count == 1 && entry->result == XR_LIR_ARRAY;
+    if (xr_lir_map_reads_position(entry->operation))
+        return entry->parameter_count == 2 && entry->parameters[1] == XR_LIR_I64 &&
+            entry->result == (entry->operation == XR_LIR_MAP_OP_KEY_AT ? XR_LIR_STRING : element);
     if (entry->parameter_count != 2 || entry->parameters[1] != XR_LIR_STRING) return false;
     switch (entry->operation) {
     case XR_LIR_MAP_OP_CONTAINS: return entry->result == XR_LIR_I1;
