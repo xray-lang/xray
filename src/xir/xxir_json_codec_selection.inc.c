@@ -1312,10 +1312,10 @@ static bool json_nullable_record_reader_return(const XrXirModule *module, const 
 #include "xxir_json_class_array_decode_verify.inc.c"
 #include "xxir_json_record_map_decode_verify.inc.c"
 
-/* Every selected token comes from the root field selection or an earlier
- * field selection using the same document, strict index and nested policy. */
-static XrXirStatus json_rest_reader_map_token(const XrXirModule *module, const XrXirFunction *body,
-    const uint32_t *document, uint32_t owner, uint32_t token, uint32_t before, uint32_t *budget,
+/* Trace selected tokens back to the original document and index. Array readers
+ * may select child entries. Nested record selection retains its original policy. */
+static XrXirStatus json_rest_reader_token(const XrXirModule *module, const XrXirFunction *body,
+    const uint32_t *document, uint32_t owner, bool array, uint32_t token, uint32_t before, uint32_t *budget,
     XrCompileRequestControl *control) {
     uint32_t progress = 0;
     for (;;) {
@@ -1330,10 +1330,13 @@ static XrXirStatus json_rest_reader_map_token(const XrXirModule *module, const X
         if (vector >= token) return XR_XIR_BAD_TYPE;
         if (vector == document[2]) return XR_XIR_OK;
         const XrXirInstruction *nested = json_class_reader_value(body, vector, token - body->parameter_count);
-        if (vector < document[2] || !nested || nested->type != body->instructions[1].type ||
-            !json_rest_reader_call(module, body, nested, owner, "jsonParseRestNestedTokens", 6)) return XR_XIR_BAD_TYPE;
+        if (vector < document[2] || !nested || nested->type != body->instructions[1].type)
+            return XR_XIR_BAD_TYPE;
+        bool entries = array && json_rest_reader_call(module, body, nested, owner, "jsonParseRestArrayEntries", 3);
+        if (!entries && !json_rest_reader_call(module, body, nested, owner, "jsonParseRestNestedTokens", 6))
+            return XR_XIR_BAD_TYPE;
         const uint32_t *arguments = body->operands + nested->args[0];
-        if (arguments[0] != document[0] || arguments[1] != document[1] || arguments[5] != 1)
+        if (arguments[0] != document[0] || arguments[1] != document[1] || (!entries && arguments[5] != 1))
             return XR_XIR_BAD_TYPE;
         token = arguments[2];
         before = vector - body->parameter_count;
@@ -1373,19 +1376,35 @@ static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, c
         if (op->op != XR_XIR_CALL || op->immediate < 0 || (uint64_t)op->immediate >= module->function_count) continue;
         uint32_t helper = (uint32_t)op->immediate;
         XrXirType element = XR_XIR_UNIT;
+        bool array = false;
         const char *reader = "jsonParseRestRecordMapEntries";
-        if (json_codec_function(module, helper, owner, "jsonParseRestBoolMap")) {
-            reader = "jsonParseRestBoolMap";
-            element = XR_XIR_BOOL;
-        } else if (json_codec_function(module, helper, owner, "jsonParseRestFloatMap")) {
-            reader = "jsonParseRestFloatMap";
-            element = XR_XIR_F64;
-        } else if (!json_codec_function(module, helper, owner, reader)) continue;
-        if ((element != XR_XIR_UNIT && !xr_xir_json_string_map_type(module->types, op->type, element)) ||
-            !json_rest_reader_call(module, body, op, owner, reader, 3)) return XR_XIR_BAD_TYPE;
+        static const struct { const char *name; XrXirType leaf; } array_readers[] = {
+            {"jsonParseRestArrayEntries", XR_XIR_I64}, {"jsonParseRestIntArray", XR_XIR_I64},
+            {"jsonParseRestStringArray", XR_XIR_STRING}, {"jsonParseRestBoolArray", XR_XIR_BOOL},
+            {"jsonParseRestFloatArray", XR_XIR_F64},
+        };
+        for (size_t a = 0; a < sizeof(array_readers) / sizeof(*array_readers); ++a) {
+            if (!json_codec_function(module, helper, owner, array_readers[a].name)) continue;
+            array = true;
+            reader = array_readers[a].name;
+            element = array_readers[a].leaf;
+            break;
+        }
+        if (!array) {
+            if (json_codec_function(module, helper, owner, "jsonParseRestBoolMap")) {
+                reader = "jsonParseRestBoolMap";
+                element = XR_XIR_BOOL;
+            } else if (json_codec_function(module, helper, owner, "jsonParseRestFloatMap")) {
+                reader = "jsonParseRestFloatMap";
+                element = XR_XIR_F64;
+            } else if (!json_codec_function(module, helper, owner, reader)) continue;
+        }
+        bool exact = array ? xr_xir_array_element(module->types, op->type) == element :
+            element == XR_XIR_UNIT || xr_xir_json_string_map_type(module->types, op->type, element);
+        if (!exact || !json_rest_reader_call(module, body, op, owner, reader, 3)) return XR_XIR_BAD_TYPE;
         const uint32_t *input = body->operands + op->args[0];
         if (input[0] != arguments[0] || input[1] != arguments[1]) return XR_XIR_BAD_TYPE;
-        status = json_rest_reader_map_token(module, body, arguments, owner, input[2], i, &budget, control);
+        status = json_rest_reader_token(module, body, arguments, owner, array, input[2], i, &budget, control);
         if (status != XR_XIR_OK) return status;
     }
     if (!derived) return value->op == XR_XIR_STRUCT_NEW ? XR_XIR_OK : XR_XIR_BAD_TYPE;

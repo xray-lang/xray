@@ -142,7 +142,7 @@ static bool source_json_parse_rest_value(SourceContext *ctx, AstNode *node, XrXi
     for (size_t i = 0; i < sizeof(optional_readers) / sizeof(*optional_readers); ++i)
         if (source_json_declaration(ctx, ctx->json_rest_module, optional_readers[i].name) &&
             !source_json_rest_reader(ctx, node, &optional_readers[i])) return false;
-    decoder.nested_arrays = decoder.array_entries_reader != UINT32_MAX && decoder.int_array_reader != UINT32_MAX;
+    decoder.nested_arrays = decoder.array_entries_reader != UINT32_MAX;
     bool record_maps = false;
     if (source_json_declaration(ctx, ctx->json_rest_module, "jsonParseRestRecordMapEntries") &&
         !source_json_has_nested_record_map_field(ctx, node, record, &record_maps)) return false;

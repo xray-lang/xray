@@ -109,12 +109,17 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
         if ((mode == XR_XIR_JSON_DECODE_OBJECT && !source_json_object_type(ctx, &input)) ||
             !source_nullable_type(ctx, result, &output_type)) return false;
     } else if (rest) {
-        SourceName *wrapper = source_json_nominal(ctx, "JSON", "WithRest");
+        /* The generated reader binds the canonical declaration, not source syntax. */
+        SourceName *wrapper = source_json_declaration(ctx, ctx->json_types_module, "WithRest");
+        if (!wrapper || wrapper->kind != SOURCE_NOMINAL)
+            return source_fail(ctx, site, XR_XIR_BAD_STRUCTURE, "JSON reader requires its WithRest declaration");
         XrXirType *argument = source_alloc(ctx, 1, sizeof(*argument));
-        if (!wrapper || !argument) return false;
+        if (!argument) return false;
         *argument = result;
         if (!source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NOMINAL,
                 .nominal={.declaration=wrapper->index,.arguments=argument,.argument_count=1}}, &output_type)) return false;
+        if (xir_json_with_rest_payload(&ctx->types, output_type) != result)
+            return source_fail(ctx, site, XR_XIR_BAD_STRUCTURE, "JSON reader requires its exact WithRest layout");
     }
     for (const SourceJsonRecordReader *known = ctx->json_record_readers; known; known = known->next) {
         if (!source_request_poll(ctx, site)) return false;
@@ -506,7 +511,7 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                     }
                 }
                 if (!owns) {
-                    if (!target_checked && rest) modes |= SOURCE_JSON_REST_READ;
+                    if (rest && (!target_checked || same_public_provider)) modes |= SOURCE_JSON_REST_READ;
                     if (lexical_container && (!target_checked || (collection && same_public_provider)))
                         modes |= SOURCE_JSON_LEXICAL_READ;
                     if (!modes) continue;

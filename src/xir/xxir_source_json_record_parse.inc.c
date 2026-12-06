@@ -362,7 +362,7 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
                 xr_xir_type_is_struct(&ctx->types, payload)};
         XrXirType nested_scalar = decoder->nested_arrays && !class_plan ?
             xir_json_scalar_tree_leaf(&ctx->types, payload) : XR_XIR_UNIT;
-        if (nested_scalar && (!decoder->indexed || nested_scalar == XR_XIR_I64)) {
+        if (nested_scalar) {
             if (decoder->indexed) {
                 members[i].reader = decoder->array_entries_reader;
             } else {

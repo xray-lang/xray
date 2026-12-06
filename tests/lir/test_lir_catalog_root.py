@@ -1407,6 +1407,17 @@ def run_json_indexed_record_map_field(args, work):
                           b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
 
 
+def run_json_indexed_scalar_matrix_field(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    consumer = fixtures / "public_indexed_scalar_matrix_field.xr"
+    run_json_class_forwarder_case(args, work / "scalar-matrix-fields",
+                                 fixtures / "indexed_scalar_matrix_field_reader.xr", consumer,
+                                 consumer.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+
+    run_json_public_panic(args, work / "wrong-arm", "indexed_scalar_matrix_field_wrong_arm",
+                          b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
+
+
 def run_json_indexed_float_map_field(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     consumer = fixtures / "public_indexed_float_map_field.xr"
@@ -2175,6 +2186,7 @@ def main():
         "json_indexed_nested_array_field": run_json_indexed_nested_array_field,
         "json_indexed_record_map_field": run_json_indexed_record_map_field,
         "json_indexed_float_map_field": run_json_indexed_float_map_field,
+        "json_indexed_scalar_matrix_field": run_json_indexed_scalar_matrix_field,
         "json_throwing_callbacks": run_json_throwing_callback_controls,
         "json_generic_decode": run_json_generic_decode_controls,
         "json_generic_collections": run_json_generic_collection_controls,
