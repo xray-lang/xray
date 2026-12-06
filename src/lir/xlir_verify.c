@@ -1765,8 +1765,9 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
         if (startup && term->op!=XR_LIR_INVOKE && term->op!=XR_LIR_UNCAUGHT_ERROR && term->op!=XR_LIR_RET)
             return false;
         if (xr_lir_typed_invoke(term->op)) {
-            const XrLirCleanupBlock *scope = f->blocks[b].cleanup;
-            if (term->op == XR_LIR_INVOKE_INDIRECT && (f->cleanup_owner || (scope && scope->frontier)))
+            const XrLirCleanupBlock *cleanup = f->blocks[b].cleanup;
+            const uint32_t frontier = cleanup ? cleanup->frontier : 0;
+            if (term->op == XR_LIR_INVOKE_INDIRECT && (f->cleanup_owner || frontier))
                 return false;
             for (uint32_t e = 0; e < 2; ++e) {
                 uint32_t target = term->edges[e].target - 1;
@@ -1778,14 +1779,12 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
             if (term->edges[1].argument_count) {
                 /* Inside an active cleanup scope the landing stays in that
                  * scope and reaches a handler there by an ordinary branch. */
-                const XrLirCleanupBlock *cleanup = f->blocks[b].cleanup;
-                uint32_t scope = cleanup ? cleanup->frontier : 0;
                 if (startup || f->test_error_boundary || !lir_invoke_owned_landing(m,f,failed,exit))
                     return false;
-                if (scope) {
+                if (frontier) {
                     const XrLirCleanupBlock *handler = f->blocks[exit->edges[0].target - 1].cleanup;
-                    if (!failed->cleanup || failed->cleanup->frontier != scope ||
-                        !handler || handler->frontier != scope) return false;
+                    if (!failed->cleanup || failed->cleanup->frontier != frontier ||
+                        !handler || handler->frontier != frontier) return false;
                 }
                 continue;
             }
