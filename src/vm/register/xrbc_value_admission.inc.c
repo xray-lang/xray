@@ -421,6 +421,20 @@ static const XrtValueImageType *rbc_value_host_nullable_element(const XrRbcModul
     if (offsets[0] < offsets[1] + type->size && offsets[1] < offsets[0] + type->size) return NULL;
     return &image->types[type->nullable_element - 1];
 }
+static bool rbc_value_pipe_open_home(const XrRbcModule *module, const XrRbcValueCode *code, uint32_t value) {
+    if (!rbc_value_inline(module, code, value, true)) return false;
+    const XrtValueImage *image = xr_rbc_module_value_image(module);
+    const XrLirValueHome *home = rbc_value_home(code, value);
+    const XrtValueImageType *type = &image->types[home->type - 1];
+    if (type->kind != XRT_VALUE_NULLABLE || !xrt_value_image_type_owner_free(type) ||
+        !type->nullable_element || type->nullable_element >= home->type) return false;
+    const XrtValueImageType *pair = &image->types[type->nullable_element - 1];
+    if (pair->kind != XRT_VALUE_TUPLE || pair->field_count != 2 ||
+        pair->first_field > image->slot_count || image->slot_count - pair->first_field < 2) return false;
+    const XrtValueImageSlot *fields = image->slots + pair->first_field;
+    return rbc_image_value_kind(image, fields[0].type) == XRT_VALUE_I64 &&
+        rbc_image_value_kind(image, fields[1].type) == XRT_VALUE_I64;
+}
 static bool rbc_value_file_storage(const XrRbcModule *module, const XrRbcValueCode *code, uint32_t value, bool optional) {
     const XrtValueImageType *type;
     if (optional) type = rbc_value_host_nullable_element(module, code, value);
@@ -1676,6 +1690,15 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_HOST_PROCESS_EXIT:
         return owned && !a.other && !a.result && !a.index &&
             rbc_value_scalar(code, function, a.source, XR_RBC_BITS);
+    case XR_RBC_VALUE_HOST_PIPE_OPEN:
+        return owned && !function->cleanup_only && !a.source && !a.other && !a.first && !a.count && !a.window &&
+            a.index == XR_NATIVE_CALLABLE_SYS_PIPE_OPEN && xr_rbc_module_code_owner(module) &&
+            rbc_value_pipe_open_home(module, code, a.result);
+    case XR_RBC_VALUE_HOST_PIPE_CLOSE:
+        return owned && !function->cleanup_only && !a.other && !a.first && !a.count && !a.window &&
+            a.index == XR_NATIVE_CALLABLE_SYS_PIPE_CLOSE && xr_rbc_module_code_owner(module) &&
+            rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
+            rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
     case XR_RBC_VALUE_HOST_TEXT_RESULT:
         if (a.index == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR) {
             const XrtValueImageType *path = rbc_value_host_nullable_element(module, code, a.result);

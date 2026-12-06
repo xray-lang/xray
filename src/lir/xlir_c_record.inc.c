@@ -49,6 +49,7 @@ static bool c_record_point(const XrLirInstructionView *v) {
         v->op == XR_LIR_HOST_TEXT_RESULT || v->op == XR_LIR_HOST_LOAD_AVERAGE || v->op == XR_LIR_HOST_DIRECTORY ||
         v->op == XR_LIR_HOST_PROCESS_SIGNAL || v->op == XR_LIR_HOST_ENVIRONMENT_EDIT ||
         v->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT || v->op == XR_LIR_HOST_CHDIR ||
+        v->op == XR_LIR_HOST_PIPE_OPEN || v->op == XR_LIR_HOST_PIPE_CLOSE ||
         v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE || v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
         (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
         v->op == XR_LIR_CLASS_SCALAR_WRITE || v->op == XR_LIR_CLASS_STRING_WRITE ||
@@ -343,6 +344,26 @@ static void c_record_value_copy_end(LirC *c, const XrLirValueHome *home, uint32_
 }
 
 static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    if (v->op == XR_LIR_HOST_PIPE_OPEN) {
+        c_text(c, "    ");
+        c_value(c, v->result);
+        c_format(c, " = (%s){0};\n    ", c_type(c, v->type));
+        c_value(c, v->result);
+        c_text(c, ".tag = xrt_native_pipe_open(&");
+        c_value(c, v->result);
+        c_text(c, ".payload.f0, &");
+        c_value(c, v->result);
+        c_format(c, ".payload.f1, UINT32_C(%" PRIu32 "));\n", source);
+        return;
+    }
+    if (v->op == XR_LIR_HOST_PIPE_CLOSE) {
+        c_text(c, "    ");
+        c_value(c, v->result);
+        c_text(c, " = xrt_native_pipe_close(");
+        c_value(c, v->operands[0]);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        return;
+    }
     if (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL) {
         c_checked_directory(c, v, source);
         return;

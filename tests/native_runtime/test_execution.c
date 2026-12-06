@@ -2668,6 +2668,25 @@ static void managed_directory_allocation_cleanup(void) {
     xrt_locations_release(owner);
 }
 
+static void managed_host_pipe(void) {
+    XrtValueRoot first = {0}, peer = {0}, limited = {.byte_limit=1};
+    XrtValueBinding caller = xrt_value_root_bind((XrtValueBinding){.root=&limited});
+    int64_t read = -7, write = -9;
+    CHECK(!xrt_native_pipe_open(&read, &write, 0) && read == -7 && write == -9);
+    (void)xrt_value_root_bind((XrtValueBinding){.root=&first});
+    CHECK(xrt_value_root_drain(&limited) == XR_OS_IO_OK && xrt_value_root_empty(&limited));
+    CHECK(xrt_native_pipe_open(&read, &write, 0) && read > 0 && write > 0 && read != write);
+    CHECK(xrt_native_pipe_close(read, 0) && !xrt_native_pipe_close(read, 0));
+
+    (void)xrt_value_root_bind((XrtValueBinding){.root=&peer});
+    int64_t peer_read = 0, peer_write = 0;
+    CHECK(xrt_native_pipe_open(&peer_read, &peer_write, 0));
+    CHECK(!xrt_native_pipe_close(write, 0));
+    (void)xrt_value_root_bind(caller);
+    CHECK(xrt_value_root_drain(&first) == XR_OS_IO_OK && xrt_value_root_empty(&first));
+    CHECK(xrt_value_root_drain(&peer) == XR_OS_IO_OK && xrt_value_root_empty(&peer));
+}
+
 int main(void) {
     test_action_deadline();
     managed_scopes();
@@ -2689,6 +2708,7 @@ int main(void) {
 #if !defined(XR_OS_WINDOWS)
     posix_environment_mutation();
 #endif
+    managed_host_pipe();
     managed_message_owner();
     managed_assertion_owner();
     managed_map_literals();

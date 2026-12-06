@@ -207,6 +207,63 @@ static void child_stdio(bool writer){
 #else
 #include "os/unix/pipe_owned_unix.c"
 #include "pipe_probe_posix_cases.h"
+
+typedef struct PipeTestBudget {
+    size_t live;
+    bool refuse;
+} PipeTestBudget;
+
+static XrOsIoStatus pipe_test_alloc(void *context, size_t bytes, void **out) {
+    PipeTestBudget *budget = context;
+    if (budget->refuse) return XR_OS_IO_OUT_OF_MEMORY;
+    *out = xr_malloc(bytes);
+    if (!*out) return XR_OS_IO_OUT_OF_MEMORY;
+    ++budget->live;
+    return XR_OS_IO_OK;
+}
+
+static void pipe_test_free(void *context, void *memory) {
+    PipeTestBudget *budget = context;
+    CHECK(budget->live && memory);
+    --budget->live;
+    xr_free(memory);
+}
+
+static bool pipe_test_current(void *context) {
+    unsigned *checks = context;
+    return ++*checks < 3;
+}
+
+static void pipe_owned_posix(void) {
+    PipeTestBudget budget = {.refuse=true};
+    XrOsIoPolicy memory = {&budget, pipe_test_alloc, pipe_test_free};
+    XrOsPipeOwner owner = {0};
+    bool opened = false, closed = false;
+    CHECK(xr_os_io_pipe_open(&memory, NULL, &owner, &opened) == XR_OS_IO_OUT_OF_MEMORY);
+    CHECK(!owner.state && !opened && !budget.live);
+    budget.refuse = false;
+    unsigned checks = 0;
+    const XrOsPipeQuery query = {&checks, pipe_test_current};
+    CHECK(xr_os_io_pipe_open(&memory, &query, &owner, &opened) == XR_OS_IO_CANCELLED);
+    CHECK(owner.state && !opened && budget.live == 1);
+    CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed && !budget.live);
+
+    CHECK(xr_os_io_pipe_open(&memory, NULL, &owner, &opened) == XR_OS_IO_OK && opened);
+    intptr_t reader = -1, writer = -1;
+    CHECK(xr_os_io_pipe_borrow(&owner, XR_OS_PIPE_READ, &reader) == XR_OS_IO_OK);
+    CHECK(xr_os_io_pipe_borrow(&owner, XR_OS_PIPE_WRITE, &writer) == XR_OS_IO_OK);
+    XrOsPipeOwner clone = owner;
+    CHECK(xr_os_io_pipe_borrow(&clone, XR_OS_PIPE_READ, &reader) == XR_OS_IO_BAD_ARGUMENT);
+    const uint8_t bytes[] = {0, 42, 255};
+    uint8_t result[sizeof(bytes)] = {0};
+    CHECK(xr_pipe_write(writer, bytes, sizeof(bytes)) == (int64_t)sizeof(bytes));
+    CHECK(xr_os_io_pipe_close_end(&owner, XR_OS_PIPE_WRITE, &closed) == XR_OS_IO_OK && closed);
+    CHECK(xr_os_io_pipe_borrow(&owner, XR_OS_PIPE_WRITE, &writer) == XR_OS_IO_BAD_ARGUMENT);
+    CHECK(xr_pipe_read(reader, result, sizeof(result)) == (int64_t)sizeof(bytes));
+    CHECK(!memcmp(result, bytes, sizeof(bytes)) && xr_pipe_read(reader, result, sizeof(result)) == 0);
+    CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed && !budget.live);
+    CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed);
+}
 #endif
 
 int main(int argc,char **argv){
@@ -219,8 +276,7 @@ int main(int argc,char **argv){
  failed_preparation();byte_operations(false);byte_operations(true);cancellation_and_close();child_stdio(true);child_stdio(false);
  CHECK(GetProcessHandleCount(GetCurrentProcess(),&after)&&after==before&&!live_blocks);
 #else
- (void)argc;(void)argv;XrOsPipeOwner owner={0};bool opened=true;
- CHECK(xr_os_io_pipe_open(NULL,NULL,&owner,&opened)==XR_OS_IO_UNSUPPORTED&&opened&&!owner.state);
+ (void)argc;(void)argv;pipe_owned_posix();
  pipe_probe_closed_tail();
 #endif
  puts("42");return 0;

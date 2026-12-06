@@ -2016,6 +2016,28 @@ static XrtManagedStatus rbc_value_host_directory(XrRbcStack *stack,
     return XRT_MANAGED_OK;
 }
 
+static XrtManagedStatus rbc_value_host_pipe_open(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, uint32_t value, uint32_t source) {
+    RbcValuePayload output;
+    XrtManagedStatus status = rbc_value_payload(module, stack, rbc_value_origin(activation, value), &output);
+    if (status != XRT_MANAGED_OK) return status;
+    const XrLirValueHome *home = rbc_value_home(activation->code, value);
+    const XrtValueImage *image = activation->image;
+    const XrtValueImageType *optional = &image->types[home->type - 1];
+    const XrtValueImageType *pair = &image->types[optional->nullable_element - 1];
+    const XrtValueImageSlot *fields = image->slots + pair->first_field;
+    int64_t ends[2] = {0};
+    bool opened = xrt_native_pipe_open(&ends[0], &ends[1], source);
+    memset(output.address, 0, output.size);
+    if (opened) {
+        uint8_t *payload = output.address + optional->nullable_payload;
+        memcpy(payload + fields[0].offset, &ends[0], sizeof(ends[0]));
+        memcpy(payload + fields[1].offset, &ends[1], sizeof(ends[1]));
+        output.address[optional->nullable_tag] = 1;
+    }
+    return XRT_MANAGED_OK;
+}
+
 static XrtManagedStatus rbc_value_checked_receive(XrRbcStack *stack, const XrRbcFrame *frame,
     const XrRbcValueCode *code, XrRbcValueAccess access) {
     XrRbcValueAccess origin = code->accesses[access.index];
@@ -3352,6 +3374,18 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         const XrRbcRegister *code = rbc_value_register(stack, activation, access.source);
         if (!code) return XR_RBC_INVALID;
         xrt_native_process_exit(xr_rbc_signed(code->bits));
+    }
+    case XR_RBC_VALUE_HOST_PIPE_OPEN:
+        status = rbc_value_host_pipe_open(module, stack, activation, access.result, source);
+        break;
+    case XR_RBC_VALUE_HOST_PIPE_CLOSE: {
+        const XrRbcRegister *input = rbc_value_register(stack, activation, access.source);
+        XrRbcRegister *output = rbc_value_register(stack, activation, access.result);
+        if (!input || !output) return XR_RBC_INVALID;
+        int64_t token;
+        memcpy(&token, &input->bits, sizeof(token));
+        output->bits = xrt_native_pipe_close(token, source);
+        break;
     }
     case XR_RBC_VALUE_HOST_TEXT_RESULT:
         status = rbc_value_host_text_result(module, stack, activation, access, source);

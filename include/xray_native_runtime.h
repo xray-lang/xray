@@ -200,6 +200,11 @@ XRAY_API int64_t xrt_runtime_live_objects(uint32_t source_id);
 /* Read process-wide live backing bytes owned by shared synchronization objects. */
 XRAY_API int64_t xrt_runtime_shared_bytes(uint32_t source_id);
 
+/* Open both endpoints together. The active root owns their OS handles.
+ * A false result leaves the two distinct token fields untouched. */
+XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, uint32_t source_id);
+XRAY_API bool xrt_native_pipe_close(int64_t token, uint32_t source_id);
+
 // End the active synchronous execution with division (420) or modulo (421)
 // by zero, or numeric conversion out of range (422). The source id must be zero
 // or in the active image map. Invalid
