@@ -144,7 +144,8 @@ XR_FUNC XrtManagedStatus xrt_native_values_prepare_shared_billing(XrtValueRoot *
     return native_values_initialize(owner,billing);
 }
 
-XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *owner, XrtBillingOwner **output) {
+static XrtManagedStatus native_values_prepare(XrtValueRoot *owner, XrtBillingOwner **output,
+    const XrtBillingOwner *monitoring_parent) {
     if (!native_values_accepts_work(owner) || !output || *output) return XRT_MANAGED_ARGUMENT;
     if (!owner->managed) {
         XrtBillingOwner *billing = NULL;
@@ -157,8 +158,8 @@ XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *owner, XrtBilli
         }
         XrtManagedStatus status = xrt_billing_owner_new(NULL, limit, &billing);
         if (status != XRT_MANAGED_OK) return status;
-        if (owner->track_live_values) {
-            status = xrt_billing_track_live_values(billing, NULL);
+        if (owner->track_live_values || monitoring_parent) {
+            status = xrt_billing_track_live_values(billing, monitoring_parent);
             if (status != XRT_MANAGED_OK) {
                 xrt_billing_owner_drop(billing);
                 return status;
@@ -169,6 +170,19 @@ XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *owner, XrtBilli
     }
     *output = owner->managed->billing;
     return XRT_MANAGED_OK;
+}
+
+XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *owner, XrtBillingOwner **output) {
+    return native_values_prepare(owner, output, NULL);
+}
+
+XR_FUNC XrtManagedStatus xrt_native_values_prepare_child(XrtValueRoot *child, const XrtValueRoot *parent) {
+    if (!xrt_value_root_empty(child) || !native_values_accepts_work(parent) || child == parent)
+        return XRT_MANAGED_ARGUMENT;
+    const XrtBillingOwner *monitoring_parent = parent->managed ? parent->managed->billing : NULL;
+    if (!xrt_billing_tracks_live_values(monitoring_parent)) return XRT_MANAGED_OK;
+    XrtBillingOwner *billing = NULL;
+    return native_values_prepare(child, &billing, monitoring_parent);
 }
 
 XRAY_API int64_t xrt_runtime_finalizer_count(uint32_t source_id) {

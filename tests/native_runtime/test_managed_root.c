@@ -841,15 +841,21 @@ static void execution_live_value_domain(void) {
     OK(xrt_native_values_prepare(&local, &billing));
     CHECK(xrt_native_values_live_counters(&local, &counts) && !counts.bytes && !counts.objects);
     XrtValueRoot worker = {0};
-    OK(xrt_native_values_prepare_shared_billing(&worker, billing));
+    OK(xrt_native_values_prepare_child(&worker, &local));
+    XrtBillingOwner *worker_billing = NULL;
+    OK(xrt_native_values_prepare(&worker, &worker_billing));
+    CHECK(worker_billing != billing);
 
     XrtBillingOwner *other_billing = NULL;
     XrtValueRoot other = {0};
     OK(xrt_native_values_prepare(&other, &other_billing));
     CHECK(!xrt_native_values_live_counters(&other, &counts));
+    XrtValueRoot idle = {0};
+    OK(xrt_native_values_prepare_child(&idle, &other));
+    CHECK(xrt_value_root_empty(&idle));
 
     XrtManagedRoot *root = NULL;
-    OK(xrt_managed_root_new(billing, &root));
+    OK(xrt_managed_root_new(worker_billing, &root));
     XrtManagedFrame *frame = NULL;
     OK(xrt_managed_frame_enter(root, 1, &frame));
     const XrtBackingTypes *types = NULL;

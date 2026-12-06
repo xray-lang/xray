@@ -209,8 +209,11 @@ XR_FUNCDEF XrtManagedStatus xrt_billing_track_live_values(XrtBillingOwner *owner
     owner->live_values = live;
     return XRT_MANAGED_OK;
 }
+XR_FUNCDEF bool xrt_billing_tracks_live_values(const XrtBillingOwner *owner) {
+    return owner && owner->live_values;
+}
 XR_FUNCDEF bool xrt_billing_live_values(const XrtBillingOwner *owner, XrtManagedLiveValues *output) {
-    if (!owner || !owner->live_values || !output) return false;
+    if (!output || !xrt_billing_tracks_live_values(owner)) return false;
     const XrtLiveValueDomain *live = owner->live_values;
     *output = (XrtManagedLiveValues){
         atomic_load_explicit(&live->bytes, memory_order_relaxed),

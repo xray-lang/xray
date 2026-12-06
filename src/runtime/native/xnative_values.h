@@ -32,6 +32,9 @@ XR_FUNC void xrt_literal_registry_dispose(XrtLiteralRegistry *);
  * no managed frame, backing setup or guest value is created. Failure leaves
  * *empty unchanged. The caller drains this root if later setup fails. */
 XR_FUNC XrtManagedStatus xrt_native_values_prepare(XrtValueRoot *, XrtBillingOwner **empty);
+/* A monitored child opens a fresh budget but contributes to the same domain.
+ * An unmonitored parent leaves the child's budget on its usual lazy path. */
+XR_FUNC XrtManagedStatus xrt_native_values_prepare_child(XrtValueRoot *, const XrtValueRoot *parent);
 /* Open a private value context billed to the submitting execution. */
 XR_FUNC XrtManagedStatus xrt_native_values_prepare_shared_billing(XrtValueRoot *, XrtBillingOwner *);
 /* Reads the real owning domain, including a worker borrowing the same bill.
