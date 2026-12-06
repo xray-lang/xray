@@ -1048,6 +1048,14 @@ def run_json_nested_array_parse(args, work):
     run_cold_json_parse_cases(args, work, ((fixture, "cold-nested-array"),))
 
 
+def run_json_lexical_nested_array_field(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    consumer = fixtures / "public_lexical_nested_array_field.xr"
+    run_json_class_forwarder_case(args, work / "nested-array-field",
+                                 fixtures / "lexical_nested_array_field_reader.xr", consumer,
+                                 consumer.with_suffix(".out").read_bytes())
+
+
 def run_cold_generic_json(args, work, fixture, forwarder, *, path=False):
     root = work / "stdlib"
     owners = ("json", "prelude")
@@ -1642,6 +1650,7 @@ def main():
         "json_parse": run_json_parse_controls,
         "json_parse_with_rest": run_cold_json_parse_with_rest,
         "json_nested_array_parse": run_json_nested_array_parse,
+        "json_lexical_nested_array_field": run_json_lexical_nested_array_field,
         "json_throwing_callbacks": run_json_throwing_callback_controls,
         "json_generic_decode": run_json_generic_decode_controls,
         "json_generic_collections": run_json_generic_collection_controls,
