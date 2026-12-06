@@ -14,5 +14,15 @@
     "exit": 0,
     "stdout": "ok\n",
     "stderr": ""
+  },
+  "rune_payload": {
+    "exit": 0,
+    "stdout": "雪\nauto\n雪\n7􏿿\nnone\n😀\n",
+    "stderr": ""
+  },
+  "rune_payload_range": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
   }
 }

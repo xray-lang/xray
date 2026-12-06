@@ -569,7 +569,8 @@ static void c_integer(LirC *c, const XrLirInstructionView *v);
 #include "xlir_c_set.inc.c"
 #include "xlir_c_record.inc.c"
 static bool c_sum_point(const XrLirInstructionView *);
-static void c_sum_instruction(LirC *, const XrLirInstructionView *);
+static bool c_sum_rune_point(LirC *, const XrLirInstructionView *);
+static void c_sum_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 static bool c_owner_locals(LirC *);
 static bool c_strict_utf8_function(const LirC *c, uint32_t id) {
     return c->request->module->functions[id - 1].strict_utf8;
@@ -765,7 +766,18 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL);
         return;
     }
-    if (c_sum_point(v)) return;
+    if (c_sum_point(v)) {
+        if (c_sum_rune_point(c, v)) {
+            c->runtime = true;
+            if (c_located(&v->source)) {
+                if (c->location_count == UINT32_MAX)
+                    c_error(c, XR_LIR_C_OVERFLOW, "source location count exceeds 32 bits");
+                else
+                    ++c->location_count;
+            }
+        }
+        return;
+    }
     if (c_map_point(c, v)) {
         c->maps = true;
         if (v->op == XR_LIR_MAP_LITERAL_NEW) (void)c_map_literal_admit(c, v);
@@ -1189,7 +1201,7 @@ static void c_locations(LirC *c) {
                 xr_lir_instruction_view(c->request->module, block, i, &v);
                 if ((!xr_lir_atomic_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_channel_stream(v.op) && !xr_lir_checked_managed(v.op) && !c_task_points(v.op) && !xr_lir_generator_op(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
                      !c_nullable_managed_point(c, &v) &&
-                     !c_arithmetic_point(c, &v) &&
+                     !c_arithmetic_point(c, &v) && !c_sum_rune_point(c, &v) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_FIXED_ARRAY_UPDATE && v.op != XR_LIR_NULLABLE_UNWRAP &&
                      v.op != XR_LIR_PANIC_ERROR) || !c_located(&v.source))
                     continue;
@@ -2248,7 +2260,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     if (c_sum_point(v)) {
-        c_sum_instruction(c, v);
+        uint32_t source = c_sum_rune_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
+        c_sum_instruction(c, v, source);
         return;
     }
     if (v->op == XR_LIR_FIXED_ARRAY_NEW || v->op == XR_LIR_FIXED_ARRAY_GET || v->op == XR_LIR_FIXED_ARRAY_UPDATE) {

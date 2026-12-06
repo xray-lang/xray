@@ -1,0 +1,14 @@
+import { CsvDelimiter } from csv
+
+fn delimiter(value: i64) -> CsvDelimiter {
+    return CsvDelimiter.Exact { delimiter: rune(value) }
+}
+
+fn exercise(value: i64) {
+    print(match (delimiter(value)) {
+        CsvDelimiter.Exact { delimiter: point } => string(point),
+        CsvDelimiter.Auto => "auto"
+    })
+}
+
+exercise(0x100000041)

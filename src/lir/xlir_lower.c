@@ -625,7 +625,7 @@ static bool lower_sum_payload_carrier(Lower *c, XrXirType type, XrLirType *outpu
     switch (carrier) {
     case XR_LIR_I1: case XR_LIR_I8: case XR_LIR_I16: case XR_LIR_I32: case XR_LIR_I64:
     case XR_LIR_U8: case XR_LIR_U16: case XR_LIR_U32: case XR_LIR_U64:
-    case XR_LIR_F32: case XR_LIR_F64:
+    case XR_LIR_F32: case XR_LIR_F64: case XR_LIR_RUNE:
     case XR_LIR_STRING: case XR_LIR_MAP_STRING_I64: case XR_LIR_MAP_STRING_STRING: case XR_LIR_SET_I64:
         *output = carrier; return true;
     case XR_LIR_ARRAY:

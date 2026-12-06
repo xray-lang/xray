@@ -13,6 +13,7 @@
  */
 
 #include "xrbc_internal.h"
+#include "shared/xr_text_kernel.h"
 #include "xrbc_process.h"
 #include "xrbc_ctfe.h"
 #include "xrbc_value_code.h"

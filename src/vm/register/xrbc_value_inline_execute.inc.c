@@ -205,7 +205,18 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             XrtValueImageSlot slot=activation->image->slots[type->first_field+access.index];
             if (!slot.type || slot.type>activation->image->type_count) return XRT_MANAGED_ARGUMENT;
             const XrtValueImageType *field=&activation->image->types[slot.type-1];
-            if (xrt_value_image_json_scalar(type)) {
+            if (field->kind == XRT_VALUE_RUNE) {
+                const XrtValueImage *image = activation->image;
+                if (!input.address || type->sum_tag > input.size || type->sum_tag_size > input.size - type->sum_tag ||
+                    !image->variants || type->first_variant > image->variant_count ||
+                    type->variant_count > image->variant_count - type->first_variant)
+                    return XRT_MANAGED_ARGUMENT;
+                uint32_t tag = rbc_value_sum_ordinal(input.address + type->sum_tag, type->sum_tag_size);
+                if (tag >= type->variant_count) return XRT_MANAGED_ARGUMENT;
+                XrtValueImageVariant variant = image->variants[type->first_variant + tag];
+                if (access.index < variant.first_field ||
+                    access.index - variant.first_field >= variant.field_count) return XRT_MANAGED_ARGUMENT;
+            } else if (xrt_value_image_json_scalar(type)) {
                 if (input.address[type->sum_tag] != access.index + XR_XIR_JSON_BOOL_ARM)
                     return XRT_MANAGED_ARGUMENT;
             } else if (xrt_value_image_scalar_union(activation->image, home->type - 1) ||
