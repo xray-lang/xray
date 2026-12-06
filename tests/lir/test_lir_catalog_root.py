@@ -501,6 +501,7 @@ def run_cold_json_dynamic_document(args, work):
         ("public_get_path", work / "public-json-get-path-cold"),
         ("public_record_decode", work / "public-json-record-decode-cold"),
         ("public_record_path_get", work / "public-json-record-path-cold"),
+        ("invoke_live_nullable_record", work / "invoke-live-nullable-record-cold"),
     ):
         fixture = fixtures / f"{fixture_stem}.xr"
         consumer = namespace / fixture.name
@@ -671,6 +672,7 @@ def main():
     run_public_json_document(args, work / "public-json-get-path", "public_get_path")
     run_public_json_document(args, work / "public-json-record-decode", "public_record_decode")
     run_public_json_document(args, work / "public-json-record-path", "public_record_path_get")
+    run_public_json_document(args, work / "invoke-live-nullable-record", "invoke_live_nullable_record")
     run_public_json_document(args, work / "public-json-require-path", "public_require_path")
     run_public_json_document(args, work / "public-json-path-edit", "public_path_edit")
     run_json_public_controls(args, work / "public-json-controls")

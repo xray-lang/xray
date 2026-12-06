@@ -389,12 +389,18 @@ XR_FUNC bool xr_lir_internal_terminal(XrLirOp op);
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *, XrLirType);
 static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType type) {
     XrLirTypeView shape = {0};
-    return type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_json_scalar_type(m, type) ||
+    if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_json_scalar_type(m, type) ||
         xr_lir_json_map_element(m, type) ||
-        (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)) ||
-        (type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
-            (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_TUPLE) &&
-            xr_lir_inline_aggregate_type(m, type));
+        (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type))) return true;
+    if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(m, type, &shape) != XR_LIR_OK ||
+        !xr_lir_inline_aggregate_type(m, type)) return false;
+    if (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_TUPLE) return true;
+    if (shape.kind != XR_LIR_TYPE_NULLABLE || shape.element >= type) return false;
+    XrLirTypeLayout layout = {0};
+    XrLirTypeView payload = {0};
+    return xr_lir_type_layout(m, type, &layout) == XR_LIR_OK && layout.managed &&
+        xr_lir_type_view(m, shape.element, &payload) == XR_LIR_OK &&
+        payload.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(m, shape.element);
 }
 /* Cold backend collection immediately follows successful verification of this
  * exact unchanged finished module. Public plan_create still revalidates all IR.
