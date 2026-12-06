@@ -430,6 +430,17 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return xr_lir_aggregate_fields(m, a, &fields, &count) == XR_LIR_OK &&
                 v->bits < count && fields[v->bits].type == v->type;
         }
+        case XR_LIR_CLASS_ATOMIC_I64_FETCH_ADD: {
+            XrLirType payload;
+            const XrLirRecordField *fields;
+            uint32_t count;
+            uint32_t field = (uint32_t)(v->bits >> 32);
+            return v->type == XR_LIR_I64 && b == XR_LIR_I64 && (uint32_t)v->bits <= XR_ORDER_SEQ_CST &&
+                !f->cleanup_owner && f->parameter_count && f->parameters[0] == v->operands[0] &&
+                !lir_consumed_formal(f, v->operands[0]) && xr_lir_class_payload(m, a, &payload) &&
+                !xr_lir_class_storage(m, a) && xr_lir_aggregate_fields(m, payload, &fields, &count) == XR_LIR_OK &&
+                field < count && fields[field].type == XR_LIR_ATOMIC_I64;
+        }
         case XR_LIR_CLEANUP_CLASS_BOOL_CLEAR:
             return v->type == XR_LIR_UNIT && f->cleanup_owner && f->parameter_count == 1 &&
                 v->operands[0] == f->parameters[0] && !lir_consumed_formal(f, v->operands[0]) &&
@@ -1138,7 +1149,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_CLASS_ARRAY_SET &&
         v->op != XR_LIR_CHECKED_CLASS_ARRAY_PUSH && v->op != XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 &&
         v->op != XR_LIR_MANAGED_FAILURE &&
-        v->op != XR_LIR_CLEANUP_CLASS_BOOL_CLEAR &&
+        v->op != XR_LIR_CLEANUP_CLASS_BOOL_CLEAR && v->op != XR_LIR_CLASS_ATOMIC_I64_FETCH_ADD &&
         v->op != XR_LIR_STATE_GROUP_INITIALIZE && v->op != XR_LIR_SLICE_CLEANUP &&
         v->op != XR_LIR_SLICE_FORMAL_CLEANUP && v->op != XR_LIR_MAP_LITERAL_NEW &&
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&

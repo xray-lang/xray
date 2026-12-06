@@ -140,7 +140,7 @@ static const XrXirInstruction *lower_directory_cleanup_call(const Lower *c, uint
 static bool lower_cleanup_literal(Lower *c, const XrXirFunction *f,
     const XrXirInstruction *literal, uint8_t **uses) {
     if (!literal || literal->op != XR_XIR_CONST_STRING) return false;
-    if (!*uses) *uses = lower_literal_uses(c, f);
+    if (!*uses) *uses = lower_local_uses(c, f);
     uint32_t index = (uint32_t)(literal - f->instructions);
     return *uses && (*uses)[index] == 1 && lower_literal_valid(c, f, index);
 }
@@ -151,7 +151,7 @@ static bool lower_cleanup_literal(Lower *c, const XrXirFunction *f,
  * String owner; other String values are owners the ordinary ownership pass
  * retires on every exit. */
 static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInstruction *op,
-    uint8_t **literal_uses) {
+    uint8_t **local_uses) {
     uint32_t function = (uint32_t)(f - c->source->functions);
     switch (op->op) {
     case XR_XIR_TASK_LOCAL_LOOKUP: case XR_XIR_TASK_LOCAL_PUSH: case XR_XIR_TASK_LOCAL_POP: case XR_XIR_TASK_IS_MAIN:
@@ -171,7 +171,7 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
     case XR_XIR_ADD_INT: case XR_XIR_SUB_INT: case XR_XIR_MUL_INT:
         return lower_cleanup_scalar(op->type);
     case XR_XIR_CONST_STRING:
-        return lower_cleanup_literal(c, f, op, literal_uses) || op->type == XR_XIR_STRING;
+        return lower_cleanup_literal(c, f, op, local_uses) || op->type == XR_XIR_STRING;
     case XR_XIR_TO_STRING: {
         XrXirType from = xr_xir_operand_type(f, op->args[0]);
         return op->type == XR_XIR_STRING && (from == XR_XIR_I64 || from == XR_XIR_F64);
@@ -213,7 +213,7 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
         if (op->args[1] != 1 || op->args[0] >= f->operand_count) return false;
         uint32_t value = f->operands[op->args[0]];
         return xr_xir_operand_type(f, value) == XR_XIR_I64 || xr_xir_operand_type(f, value) == XR_XIR_STRING ||
-            lower_cleanup_literal(c, f, lower_place_definition(f, value), literal_uses);
+            lower_cleanup_literal(c, f, lower_place_definition(f, value), local_uses);
     }
     case XR_XIR_RETURN:
         return f->result == XR_XIR_UNIT || lower_cleanup_scalar(f->result);
@@ -314,7 +314,7 @@ static bool lower_cleanup_direct_leaf(Lower *c, uint32_t function) {
     uint8_t *proof = &c->cleanup_leaves[function];
     if (*proof != UNKNOWN) return *proof == SAFE;
     const XrXirFunction *f = &c->source->functions[function];
-    uint8_t *literal_uses = NULL;
+    uint8_t *local_uses = NULL;
     bool safe = true;
     for (uint32_t b = 0; b < f->block_count && safe; ++b) {
         const XrXirBlock *block = &f->blocks[b];
@@ -324,12 +324,12 @@ static bool lower_cleanup_direct_leaf(Lower *c, uint32_t function) {
             /* A division whose divisor is proved nonzero cannot fault. */
             bool division = (op->op == XR_XIR_DIV_INT || op->op == XR_XIR_REM_INT) && op->type == XR_XIR_I64 &&
                 lower_cleanup_nonzero(c, f, b, op->args[1]);
-            safe = (division || lower_cleanup_safe(c, f, op, &literal_uses)) &&
+            safe = (division || lower_cleanup_safe(c, f, op, &local_uses)) &&
                 !(op->op == XR_XIR_CLEANUP_REGISTER &&
                   lower_directory_cleanup_call(c, (uint32_t)op->immediate));
         }
     }
-    xr_free(literal_uses);
+    xr_free(local_uses);
     *proof = safe ? SAFE : UNSAFE;
     return safe;
 }

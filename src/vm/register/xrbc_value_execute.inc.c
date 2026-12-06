@@ -2679,7 +2679,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             return rbc_value_report_managed_failure(stack,frame,code,operation,source);
         /* A Class clear is emitted into its owner's live activation. The
          * unwind operation must never try to create an activation itself. */
-        if (operation.operation == XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR) return XR_RBC_INVALID;
+        if (operation.operation == XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR ||
+            operation.operation == XR_RBC_VALUE_CLASS_ATOMIC_I64_FETCH_ADD) return XR_RBC_INVALID;
         /* Only this failure chain can run with no typed activation. Its
          * original status and all cleanup operands fit the scalar banks. */
         if (operation.operation == XR_RBC_VALUE_CHECKED_ERROR &&
@@ -3081,7 +3082,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = (uint64_t)checked;
         break;
     }
-    case XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR: {
+    case XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR: case XR_RBC_VALUE_CLASS_ATOMIC_I64_FETCH_ADD: {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
         const XrtManagedHeader *owner = NULL;
         XrtBoundClass binding = {0};
@@ -3090,8 +3091,18 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status == XRT_MANAGED_OK)
             status = stack->layout ? xrt_module_layout_class(stack->layout, home->type, &binding) :
                 xrt_value_image_class(rbc_value_plan_owner(stack)->plans, home->type, &binding);
-        if (status == XRT_MANAGED_OK)
+        if (status != XRT_MANAGED_OK) break;
+        if (access.operation == XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR) {
             status = xrt_class_atomic_bool_release_clear(owner, binding.plan, access.other, access.index, source);
+        } else {
+            const XrRbcRegister *input = rbc_value_register(stack, activation, access.other);
+            XrRbcRegister *result = rbc_value_register(stack, activation, access.result);
+            if (!input || !result) return XR_RBC_INVALID;
+            int64_t operand, previous;
+            memcpy(&operand, &input->bits, sizeof(operand));
+            status = xrt_class_atomic_i64_fetch_add(owner, binding.plan, access.index, operand, access.first, source, &previous);
+            if (status == XRT_MANAGED_OK) memcpy(&result->bits, &previous, sizeof(previous));
+        }
         break;
     }
     case XR_RBC_VALUE_CHECKED_CLASS_ARRAY_PUSH: case XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64: {

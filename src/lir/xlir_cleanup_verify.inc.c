@@ -115,6 +115,10 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
     case XR_LIR_THREAD_DONE:
         /* These operations allocate, borrow or schedule without running a guest callback. */
         return true;
+    case XR_LIR_CLASS_ATOMIC_I64_FETCH_ADD:
+        /* The ordinary verifier already bound the exact readonly Class formal
+         * and the Atomic<i64> slot to a legal read-modify-write order. */
+        return !f->cleanup_owner;
     case XR_LIR_CLASS_SCALAR_WRITE:
         return !f->cleanup_owner && f->parameter_count && f->parameters[0] == op->operands[0] &&
             !lir_consumed_formal(f, op->operands[0]) && f->values[op->operands[1] - 1].type == XR_LIR_I64;

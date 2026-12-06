@@ -23,7 +23,7 @@ static bool c_record_point(const XrLirInstructionView *v) {
         v->op == XR_LIR_CLASS_ARRAY_WRITE || v->op == XR_LIR_CLASS_ARRAY_PUSH ||
         v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES || v->op == XR_LIR_CLASS_ARRAY_SET ||
         v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
-        v->op == XR_LIR_CLEANUP_CLASS_BOOL_CLEAR ||
+        v->op == XR_LIR_CLEANUP_CLASS_BOOL_CLEAR || v->op == XR_LIR_CLASS_ATOMIC_I64_FETCH_ADD ||
         v->op == XR_LIR_VALUE_RETAIN || v->op == XR_LIR_VALUE_DROP;
 }
 static void c_host_file_read_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
@@ -324,6 +324,17 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     if (v->op == XR_LIR_HOST_FILE_OPEN_WRITE || v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_WRITE ||
         v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ) {
         c_host_file_instruction(c, v, source);
+        return;
+    }
+    if (v->op == XR_LIR_CLASS_ATOMIC_I64_FETCH_ADD) {
+        const XrLirValueHome *home = &c->homes->values[v->operands[0]];
+        c_text(c, "    "); c_value(c, v->result);
+        c_text(c, " = xrt_native_class_atomic_i64_fetch_add(&(XrtNativeClassField){");
+        c_value(c, v->operands[0]);
+        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")}, ",
+            home->type, (uint32_t)(v->bits >> 32));
+        c_value(c, v->operands[1]);
+        c_format(c, ", UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "));\n", (uint32_t)v->bits, source);
         return;
     }
     if (v->op == XR_LIR_CLEANUP_CLASS_BOOL_CLEAR) {

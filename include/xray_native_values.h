@@ -61,6 +61,8 @@ typedef struct XrtNativeClassField {
     const XrtValueImage *image;
     uint32_t type, field;
 } XrtNativeClassField;
+XRAY_API int64_t xrt_native_class_atomic_i64_fetch_add(const XrtNativeClassField *,
+    int64_t operand, uint32_t order, uint32_t source);
 XRAY_API void xrt_native_class_scalar_field_write(const XrtNativeClassField *,
     const void *bytes, size_t size, uint32_t source_id);
 /* Copies an independently owned field snapshot into a slot in the active

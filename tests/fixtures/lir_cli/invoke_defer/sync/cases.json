@@ -78,6 +78,11 @@
     "stdout": "false\ntrue\n21\n2\nfalse\n",
     "stderr": ""
   },
+  "class_atomic_i64": {
+    "exit": 0,
+    "stdout": "9223372036854775807\n-9223372036854775808\nfalse\n-9223372036854775808\n9223372036854775807\nfalse\n-9223372036854775800\nfalse\n",
+    "stderr": ""
+  },
   "class_nested_atomic_cleanup": {
     "exit": 0,
     "stdout": "false\n0\n1\n",

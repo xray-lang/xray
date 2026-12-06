@@ -900,12 +900,37 @@ XRAY_API const void *xrt_native_class_field(const XrtManagedHeader *owner, const
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
     return bytes;
 }
+static XrtManagedStatus class_atomic_cell(const XrtManagedHeader *owner, const XrtValuePlan *plan,
+    uint32_t field, XrtValueKind kind, XrtManagedHeader **output) {
+    const XrtValuePlan *selected = NULL;
+    const void *location = NULL;
+    XrtManagedStatus status = xrt_class_field_borrow(owner, plan, field, &selected, &location);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtValuePlanSpec shape;
+    if (xrt_value_plan_view(selected, &shape) != XRT_MANAGED_OK || shape.kind != kind ||
+        shape.size != sizeof(XrtManagedHeader *)) return XRT_MANAGED_ARGUMENT;
+    XrtManagedHeader *cell = NULL;
+    memcpy(&cell, location, sizeof(cell));
+    if (!xrt_native_atomic_matches(cell, kind)) return XRT_MANAGED_ARGUMENT;
+    *output = cell;
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNC XrtManagedStatus xrt_class_atomic_i64_fetch_add(const XrtManagedHeader *owner,
+    const XrtValuePlan *plan, uint32_t field, int64_t operand, uint32_t order, uint32_t source, int64_t *previous) {
+    if (!previous || order > XR_ORDER_SEQ_CST) return XRT_MANAGED_ARGUMENT;
+    XrtManagedHeader *cell = NULL;
+    XrtManagedStatus status = class_atomic_cell(owner, plan, field, XRT_VALUE_ATOMIC_I64, &cell);
+    if (status == XRT_MANAGED_OK) *previous = xrt_native_atomic_i64_rmw(cell, operand, XRT_ATOMIC_I64_ADD, order, source);
+    return status;
+}
+
 XR_FUNC XrtManagedStatus xrt_class_atomic_bool_release_clear(const XrtManagedHeader *owner,
     const XrtValuePlan *plan, uint32_t nested, uint32_t field, uint32_t source) {
     if (!owner || !plan) return XRT_MANAGED_ARGUMENT;
-    const void *location = NULL;
-    const XrtValuePlan *selected = NULL;
     if (nested) {
+        const void *location = NULL;
+        const XrtValuePlan *selected = NULL;
         XrtManagedStatus status = xrt_class_field_borrow(owner, plan, nested - 1, &selected, &location);
         XrtValuePlanSpec shape;
         if (status != XRT_MANAGED_OK) return status;
@@ -913,19 +938,11 @@ XR_FUNC XrtManagedStatus xrt_class_atomic_bool_release_clear(const XrtManagedHea
             shape.class_storage || shape.size != sizeof(owner)) return XRT_MANAGED_ARGUMENT;
         memcpy(&owner, location, sizeof(owner));
         plan = selected;
-        selected = NULL;
-        location = NULL;
     }
-    XrtManagedStatus status = xrt_class_field_borrow(owner, plan, field, &selected, &location);
-    if (status != XRT_MANAGED_OK) return status;
-    XrtValuePlanSpec shape;
-    if (xrt_value_plan_view(selected, &shape) != XRT_MANAGED_OK || shape.kind != XRT_VALUE_ATOMIC_BOOL ||
-        shape.size != sizeof(XrtManagedHeader *)) return XRT_MANAGED_ARGUMENT;
     XrtManagedHeader *cell = NULL;
-    memcpy(&cell, location, sizeof(cell));
-    if (!xrt_native_atomic_matches(cell, XRT_VALUE_ATOMIC_BOOL)) return XRT_MANAGED_ARGUMENT;
-    xrt_native_atomic_bool_store(cell, false, XR_ORDER_RELEASE, source);
-    return XRT_MANAGED_OK;
+    XrtManagedStatus status = class_atomic_cell(owner, plan, field, XRT_VALUE_ATOMIC_BOOL, &cell);
+    if (status == XRT_MANAGED_OK) xrt_native_atomic_bool_store(cell, false, XR_ORDER_RELEASE, source);
+    return status;
 }
 XRAY_API void xrt_native_cleanup_class_bool_clear(const XrtManagedHeader *owner, const XrtValueImage *image,
     uint32_t type, uint32_t nested, uint32_t field, uint32_t source) {
@@ -1163,6 +1180,15 @@ static XrtClassFieldAccess native_class_field(const XrtNativeClassField *field, 
     if (!field) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT,source);
     XrtBoundClass binding = native_class_bound(field->image, field->type, source);
     return (XrtClassFieldAccess){field->instance,binding.plan,field->field};
+}
+XRAY_API int64_t xrt_native_class_atomic_i64_fetch_add(const XrtNativeClassField *field,
+    int64_t operand, uint32_t order, uint32_t source) {
+    XrtClassFieldAccess access = native_class_field(field, source);
+    int64_t previous = 0;
+    XrtManagedStatus status = xrt_class_atomic_i64_fetch_add(access.instance, access.plan,
+        access.index, operand, order, source, &previous);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return previous;
 }
 XRAY_API void xrt_native_class_scalar_field_write(const XrtNativeClassField *field,
     const void *bytes, size_t size, uint32_t source) {

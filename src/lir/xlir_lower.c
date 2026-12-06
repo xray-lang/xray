@@ -215,7 +215,7 @@ typedef struct LowerFunction {
      * Iterator across blocks, UINT32_MAX for any other slot. */
     uint32_t *slot_cells;
     uint8_t *reachable, *use, *define, *live;
-    uint8_t *literal_uses, *string_updates, *scope_reference_uses;
+    uint8_t *local_uses, *string_updates, *scope_reference_uses;
     uint32_t value_count, cell_count, ordered, frame_cell_count, retired_value_count;
     LowerArrayCells array_cells;
     LowerLexical lexical;
@@ -1679,15 +1679,20 @@ static bool lower_mark(Lower *c, uint32_t function) {
     return true;
 }
 
-static void lower_literal_use(const XrXirFunction *f, uint32_t value, bool direct,
-    uint8_t *uses) {
-    if (value < f->parameter_count || value - f->parameter_count >= f->instruction_count)
-        return;
+/* Certain instructions can consume the producer in place. A unique
+ * same-block use is recorded only for the matching consuming operation. */
+static void lower_local_use(const XrXirFunction *f, const XrXirInstruction *user,
+    uint32_t ordinal, uint32_t value, bool local, uint8_t *uses) {
+    if (value < f->parameter_count || value - f->parameter_count >= f->instruction_count) return;
     uint32_t index = value - f->parameter_count;
-    if (f->instructions[index].op == XR_XIR_CONST_STRING)
-        uses[index] = direct && !uses[index] ? 1 : 2;
+    XrXirOp producer = f->instructions[index].op;
+    bool direct;
+    if (producer == XR_XIR_CONST_STRING) direct = user->op == XR_XIR_PRINT && user->args[1] == 1;
+    else if (producer == XR_XIR_CLASS_GET) direct = user->op == XR_XIR_ATOMIC_FETCH_ADD && !ordinal;
+    else return;
+    uses[index] = direct && local && !uses[index] ? 1 : 2;
 }
-static uint8_t *lower_literal_uses(Lower *c, const XrXirFunction *f) {
+static uint8_t *lower_local_uses(Lower *c, const XrXirFunction *f) {
     uint8_t *uses = lower_alloc(c, f->instruction_count, 1);
     if (!uses) return NULL;
     static const uint8_t arity[] = {0,
@@ -1700,29 +1705,24 @@ static uint8_t *lower_literal_uses(Lower *c, const XrXirFunction *f) {
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             const XrXirInstruction *op = &f->instructions[i];
             if (!lower_known(op)) continue;
-            /* The cleanup instruction's table names the owners of dead loans, not
-             * values it reads, so it never counts a language-level literal use. */
-            if (op->op != XR_XIR_VIEW_CLEANUP && xr_xir_op_uses_operand_table(op->op)) {
+            /* Owner-slot tables describe retired loans. */
+            if (!xr_xir_op_uses_owner_slots(op->op) && xr_xir_op_uses_operand_table(op->op)) {
                 if (op->args[0] > f->operand_count || op->args[1] > f->operand_count - op->args[0]) {
-                    lower_unsupported(c, "literal use range");
+                    lower_unsupported(c, "local operand range");
                     xr_free(uses);
                     return NULL;
                 }
                 uint32_t first = op->op == XR_XIR_PHI ? 1u : 0u;
                 uint32_t step = op->op == XR_XIR_PHI ? 2u : 1u;
-                bool direct = op->op == XR_XIR_PRINT && op->args[1] == 1;
                 for (uint32_t a = first; a < op->args[1]; a += step) {
                     uint32_t value = f->operands[op->args[0] + a];
-                    /* A raw literal address is a direct print argument only.
-                     * An intervening edge transports the language String. */
                     bool local = value >= f->parameter_count && value - f->parameter_count >= block->first &&
-                        value - f->parameter_count <= i;
-                    lower_literal_use(f, value, direct && local, uses);
+                        value - f->parameter_count < i;
+                    lower_local_use(f, op, a, value, local, uses);
                 }
             } else {
                 uint32_t count = op->op == XR_XIR_RETURN ? f->result != XR_XIR_UNIT : arity[op->op];
-                for (uint32_t a = 0; a < count; ++a)
-                    lower_literal_use(f, op->args[a], false, uses);
+                for (uint32_t a = 0; a < count; ++a) lower_local_use(f, op, a, op->args[a], false, uses);
             }
         }
     }
@@ -2225,6 +2225,44 @@ static bool lower_cleanup_class_i64_field(const Lower *c, const XrXirFunction *f
     return i64 && !op->args[0] && lower_cleanup_class_receiver(c, f);
 }
 
+static bool lower_class_i64_atomic_field(const Lower *c, const XrXirFunction *f,
+    const XrXirInstruction *field) {
+    return field && field->op == XR_XIR_CLASS_GET && !field->args[0] &&
+        xr_xir_atomic_element(c->source->types, field->type) == XR_XIR_I64 &&
+        lower_cleanup_class_receiver(c, f);
+}
+
+/* The fixed field is observed at the operation. Allow only a unique direct
+ * use in one block, with no intervening communication or mutation. */
+static const XrXirInstruction *lower_class_fetch_add_site(const Lower *c, const XrXirFunction *f, uint32_t b,
+    const XrXirInstruction *field, const uint8_t *uses) {
+    uint32_t i = (uint32_t)(field - f->instructions);
+    const XrXirBlock *block = &f->blocks[b];
+    if (!uses || uses[i] != 1 || i < block->first || i >= block->first + block->count) return NULL;
+    for (uint32_t next = i + 1; next < block->first + block->count; ++next) {
+        const XrXirInstruction *op = &f->instructions[next];
+        if (op->op == XR_XIR_ATOMIC_FETCH_ADD && op->args[1] && op->args[0] < f->operand_count &&
+            f->operands[op->args[0]] == f->parameter_count + i) return op;
+        if (op->op == XR_XIR_CONST_INT) continue;
+        if (op->op == XR_XIR_ENUM_NEW && !op->args[1] &&
+            xr_xir_nominal_native_ordering(c->source->types, op->type)) continue;
+        if (op->op == XR_XIR_NULLABLE_SOME &&
+            xr_xir_nominal_native_ordering(c->source->types, xr_xir_nullable_element(c->source->types, op->type)))
+            continue;
+        break;
+    }
+    return NULL;
+}
+
+static const XrXirInstruction *lower_class_fetch_add_field(const Lower *c, const XrXirFunction *f,
+    uint32_t b, const XrXirInstruction *op, const uint8_t *uses) {
+    if (op->op != XR_XIR_ATOMIC_FETCH_ADD || !op->args[1] || op->args[0] >= f->operand_count) return NULL;
+    const XrXirInstruction *field = lower_place_definition(f, f->operands[op->args[0]]);
+    if (!lower_class_i64_atomic_field(c, f, field) || lower_class_fetch_add_site(c, f, b, field, uses) != op)
+        return NULL;
+    return field;
+}
+
 static bool lower_cleanup_class_array_place(const Lower *c, const XrXirFunction *f,
     const XrXirInstruction *field) {
     if (!field || field->op != XR_XIR_FIELD_PLACE || !lower_cleanup_class_receiver(c, f) ||
@@ -2275,7 +2313,7 @@ static bool lower_cleanup_class_shift_result(const Lower *c, const XrXirFunction
 }
 
 static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t block,
-    const XrXirInstruction *op, bool cleanup_body, uint8_t **literal_uses) {
+    const XrXirInstruction *op, bool cleanup_body, uint8_t **local_uses) {
     if (op->op == XR_XIR_TASK_CHECK_CANCELLED) return true;
     if (cleanup_body ? lower_iterator_cleanup_helper(c, c->function) :
         lower_iterator_frontier(c, f, f->blocks[block].frontier)) return true;
@@ -2301,7 +2339,7 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
         }
         if (owner && xr_xir_op_is_spawn(owner->op) && !xr_xir_op_is_scoped_spawn(owner->op)) return true;
     }
-    if (lower_cleanup_safe(c, f, op, literal_uses)) return true;
+    if (lower_cleanup_safe(c, f, op, local_uses)) return true;
     if (!cleanup_body && frontier && frontier < f->instruction_count &&
         f->instructions[frontier].op == XR_XIR_SCOPE_BEGIN) {
         if (xr_xir_op_is_scoped_spawn(op->op) || op->op == XR_XIR_SCOPE_JOIN || op->op == XR_XIR_CHANNEL_SEND ||
@@ -2316,6 +2354,12 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
         if (lower_cleanup_class_array_place(c, f, op) || lower_cleanup_class_array_edit(c, f, frontier, op) ||
             lower_cleanup_class_i64_field(c, f, op) || lower_cleanup_class_shift_result(c, f, frontier, op))
             return true;
+        bool atomic_field = lower_class_i64_atomic_field(c, f, op);
+        if (atomic_field || op->op == XR_XIR_ATOMIC_FETCH_ADD) {
+            if (!*local_uses) *local_uses = lower_local_uses(c, f);
+            if (atomic_field ? lower_class_fetch_add_site(c, f, block, op, *local_uses) != NULL :
+                lower_class_fetch_add_field(c, f, block, op, *local_uses) != NULL) return true;
+        }
         if (op->op == XR_XIR_CHANNEL_NEW || lower_cleanup_channel_field(c, f, op)) return true;
         if (op->op == XR_XIR_CHANNEL_CLOSE &&
             xr_lir_channel_endpoint(lower_type(c, xr_xir_operand_type(f, op->args[0])))) return true;
@@ -3004,7 +3048,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     uint32_t count = 1;
     queue[0] = 0;
     seen[0] = 1;
-    uint8_t *literal_uses = NULL, *scope_reference_uses = NULL;
+    uint8_t *local_uses = NULL, *scope_reference_uses = NULL;
     bool good = true;
     bool cleanup_body = c->source->declarations->functions[function].cleanup_owner != 0;
     const XrXirInstruction *directory_close = lower_directory_cleanup_call(c, function);
@@ -3076,7 +3120,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
                 arithmetic = lower_cleanup_scalar_frame(c, f) ? ARITHMETIC_ALLOWED : ARITHMETIC_REFUSED;
             if ((block->frontier || cleanup_body) && !directory_operation && !discarded_receive && !discarded_await && !checked_aggregate &&
                 !(guarded_arithmetic && arithmetic == ARITHMETIC_ALLOWED) &&
-                !lower_cleanup_instruction(c, f, b, instruction, cleanup_body, &literal_uses)) {
+                !lower_cleanup_instruction(c, f, b, instruction, cleanup_body, &local_uses)) {
                 good = lower_unsupported(c, "operation needs a panic landing with active cleanup");
                 break;
             }
@@ -3104,7 +3148,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     }
     xr_free(seen);
     xr_free(queue);
-    xr_free(literal_uses);
+    xr_free(local_uses);
     xr_free(scope_reference_uses);
     return good;
 }
@@ -3297,7 +3341,7 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->array_cells.use);
     xr_free(f->array_cells.define);
     xr_free(f->array_cells.live);
-    xr_free(f->literal_uses);
+    xr_free(f->local_uses);
     xr_free(f->scope_reference_uses);
     xr_free(f->string_updates);
     xr_free(f->frame_cells);
@@ -4075,10 +4119,18 @@ static bool lower_atomic(LowerFunction *f, uint32_t block, uint32_t instruction,
             order < 0) return lower_unsupported(c, "dynamic atomic memory order");
     }
     XrLirValue args[3];
-    for (uint32_t a = 0; a < count; ++a)
+    const XrXirInstruction *field = f->source->blocks[block].frontier ?
+        lower_class_fetch_add_field(c, f->source, block, op, f->local_uses) : NULL;
+    uint64_t bits = (uint32_t)order;
+    if (field) {
+        if (!lower_build(c, xr_lir_function_parameter(c->module, f->function, 0, &args[0]))) return false;
+        physical = XR_LIR_CLASS_ATOMIC_I64_FETCH_ADD;
+        bits |= (uint64_t)field->immediate << 32;
+    }
+    for (uint32_t a = field ? 1u : 0u; a < count; ++a)
         if (!lower_value(f, operands[a], &args[a])) return false;
     XrLirInstruction call = {.op=physical, .type=lower_type(c,op->type), .operands=args,
-        .operand_count=count, .bits=(uint32_t)order, .source=lower_source(c)};
+        .operand_count=count, .bits=bits, .source=lower_source(c)};
     if (call.type == XR_LIR_UNIT) return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[block], &call));
     return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &call,
         &f->values[f->source->parameter_count + instruction]));
@@ -4336,6 +4388,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     bool class_new = op->op == XR_XIR_CLASS_NEW;
     bool class_field = op->op == XR_XIR_CLASS_GET;
+    if (class_field && f->source->blocks[b].frontier && lower_class_i64_atomic_field(c, f->source, op) &&
+        lower_class_fetch_add_site(c, f->source, b, op, f->local_uses)) return true;
     bool aggregate_new = class_new || op->op == XR_XIR_STRUCT_NEW || op->op == XR_XIR_TUPLE_NEW;
     if (aggregate_new || class_field || op->op == XR_XIR_STRUCT_GET || op->op == XR_XIR_TUPLE_FIELD) {
         uint32_t count = aggregate_new ? op->args[1] : 1;
@@ -4399,7 +4453,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         const XrXirLiteral *input = &c->source->declarations->literals[op->immediate];
         XrLirLiteral literal = {0};
         if (!lower_build(c, xr_lir_add_literal(c->module, input->bytes, input->length, &literal))) return false;
-        if (f->literal_uses[i] == 1)
+        if (f->local_uses[i] == 1)
             return lower_build(c, xr_lir_literal_address(c->module, f->blocks[b], literal, &f->values[result]));
         XrLirInstruction owned = {.op=XR_LIR_STRING_LITERAL, .type=XR_LIR_STRING,
             .bits=literal.id, .source=lower_source(c)};
@@ -4668,7 +4722,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
             if (!lower_value(f, value, &argument)) return false;
             bool literal = value >= f->source->parameter_count &&
                 f->source->instructions[value - f->source->parameter_count].op == XR_XIR_CONST_STRING &&
-                f->literal_uses[value - f->source->parameter_count] == 1;
+                f->local_uses[value - f->source->parameter_count] == 1;
             if (!literal) {
                 XrLirInstruction print = {.op=XR_LIR_STRING_PRINT, .type=XR_LIR_UNIT,
                     .operands=&argument, .operand_count=1, .source=lower_source(c)};
@@ -6456,8 +6510,8 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
     const XrXirInstruction *directory_source = f.directory_first_tail ? f.directory_first_tail : f.directory_loop.call;
     if (f.directory_loop.allocation) f.checked_empty_array = f.directory_loop.allocation;
     else if (!directory_source) f.checked_empty_array = lower_empty_array_site(c, f.source);
-    f.literal_uses = lower_literal_uses(c, f.source);
-    bool good = f.literal_uses && (!f.directory_loop.unwrap || lower_receive_type(c, f.directory_loop.call->type)) &&
+    f.local_uses = lower_local_uses(c, f.source);
+    bool good = f.local_uses && (!f.directory_loop.unwrap || lower_receive_type(c, f.directory_loop.call->type)) &&
                 lower_build(c, xr_lir_define_function(c->module, f.function)) && lower_order(&f) && lower_local_task_owners(&f) &&
                 lower_cell_inventory(&f) && lower_lexical_inventory(&f) && lower_string_updates(&f) &&
                 lower_liveness(&f) && lower_blocks(&f);
