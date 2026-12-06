@@ -417,7 +417,7 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
         (xr_lir_invoke_aggregate_type(m, type) && xr_lir_block_owner_type(m, type));
 }
 static inline bool xr_lir_invoke_array_ref_element(XrLirType type) {
-    return type == XR_LIR_U8 || type == XR_LIR_I64;
+    return xr_lir_internal_array_family(type) < XR_LIR_ARRAY_VALUE_FAMILIES;
 }
 /* Cold backend collection immediately follows successful verification of this
  * exact unchanged finished module. Public plan_create still revalidates all IR.

@@ -1,0 +1,35 @@
+enum Problem { Rejected }
+
+fn append<T>(output: ref Array<T>, item: T, fail: bool) throws(Problem) {
+    output.push(item)
+    if (fail) {
+        throw Problem.Rejected
+    }
+}
+
+fn exercise() {
+    var words: Array<string> = ["old"]
+    const snapshot = words
+    try! append(ref words, "new", false)
+    try {
+        append(ref words, "caught", true)
+    } catch (error: Problem) {
+        assert(error == Problem.Rejected)
+        print("rejected")
+    }
+    print(len(words))
+    print(words[1])
+    print(words[2])
+    print(len(snapshot))
+    print(snapshot[0])
+
+    var floats: Array<f64> = []
+    try! append(ref floats, 2.5, false)
+    print(floats[0])
+
+    var counts: Array<u64> = []
+    try! append(ref counts, 17 as u64, false)
+    print(counts[0])
+}
+
+exercise()
