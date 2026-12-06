@@ -18,9 +18,10 @@ def require(condition, evidence):
         raise RuntimeError(evidence)
 
 
-def check_native_pair(args, work, generated, binary, vm, expected):
+def check_native_pair(args, work, generated, binary, vm, expected, *, document_reader=False):
     require(vm == (0, expected, b"") and generated.is_file() and not binary.exists(), (vm, work))
-    build = invoke(work, "native-build", compile_command(args, generated, binary))
+    command = dynamic_compile_command if document_reader else compile_command
+    build = invoke(work, "native-build", command(args, generated, binary))
     require(build[0] == 0 and binary.is_file(), (build, work))
     native = invoke(work, "native", [binary])
     require(native == vm, (vm, native, work))
@@ -265,19 +266,16 @@ def produce_cold_packet(args, work, root, provider, *, mode="cold-produce", env=
     return packet, digest
 
 
-def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected, *, env=None):
+def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected, *, env=None, document_reader=False):
     work.mkdir()
     generated = work / "consumer.c"
     binary = work / ("consumer.exe" if os.name == "nt" else "consumer")
     vm = invoke(work, "vm-and-emit", [args.driver, mode, root, packet, digest, consumer.parent,
                 consumer, generated, "both"], env=env)
-    require(vm == (0, expected, b"") and generated.is_file() and not binary.exists(), (vm, work))
-    command = (dynamic_compile_command(args, generated, binary) if mode in ("cold-dynamic", "cold-encode", "cold-parse", "cold-require", "cold-edit", "cold-merge", "cold-rest-parse")
-               else compile_command(args, generated, binary))
-    build = invoke(work, "native-build", command)
-    require(build[0] == 0 and binary.is_file(), (build, work))
-    native = invoke(work, "native", [binary])
-    require(native == vm, (vm, native, work))
+    document_modes = ("cold-dynamic", "cold-encode", "cold-parse", "cold-require",
+                      "cold-edit", "cold-merge", "cold-rest-parse")
+    check_native_pair(args, work, generated, binary, vm, expected,
+                      document_reader=document_reader or mode in document_modes)
 
 def dynamic_compile_command(args, generated, binary):
     command = compile_command(args, generated, binary)
@@ -430,13 +428,13 @@ def run_json_public_controls(args, work):
                     not generated.exists(), (code, output, diagnostic, work))
 
 
-def run_warm_ctfe_pair(args, warm, root, provider, consumer, expected):
+def run_warm_ctfe_pair(args, warm, root, provider, consumer, expected, *, document_reader=False):
     warm.mkdir()
     generated = warm / "consumer.c"
     binary = warm / ("consumer.exe" if os.name == "nt" else "consumer")
     vm = invoke(warm, "vm-and-emit", [args.driver, "both", "disk", root, provider,
                 consumer.parent, consumer, root, generated, provider])
-    check_native_pair(args, warm, generated, binary, vm, expected)
+    check_native_pair(args, warm, generated, binary, vm, expected, document_reader=document_reader)
 
 
 def run_ctfe_reachable_frames(args, work, fixtures):
@@ -815,14 +813,16 @@ def run_cold_json_derived_class(args, work):
     )
     for name, expected in cases:
         run_warm_ctfe_pair(args, case / f"warm-{name}", root, provider,
-                           consumers / f"{name}.xr", expected.encode("utf-8"))
+                           consumers / f"{name}.xr", expected.encode("utf-8"),
+                           document_reader=name == "with_rest")
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
     packet, digest = produce_cold_packet(args, case, root, provider, env=env)
     provider.rename(case / "removed-provider.xr")
     require(not provider.exists(), provider)
     for name, expected in cases:
         run_cold_pair(args, case / f"cold-{name}", "cold-format", root, packet, digest,
-                      consumers / f"{name}.xr", expected.encode("utf-8"), env=env)
+                      consumers / f"{name}.xr", expected.encode("utf-8"), env=env,
+                      document_reader=name == "with_rest")
     private = consumers / "private.xr"
     generated = case / "private.c"
     denied = invoke(case, "private-cold", [args.driver, "cold-format", root, packet, digest,
