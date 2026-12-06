@@ -40,6 +40,7 @@
     "test_lir_catalog_json_generic_object_targets",
     "test_lir_catalog_json_nullable_nominal_invoke",
     "test_lir_catalog_json_materialized_record_array",
+    "test_lir_catalog_json_materialized_record_map",
     "test_lir_catalog_json_materialized_nested_array",
     "test_lir_catalog_json_materialized_nested_array_field",
     "test_lir_catalog_json_generic_encode",
