@@ -108,7 +108,7 @@ XR_FUNC XrXirStatus xir_json_codec_site_default(const XrXirCompileContext *conte
 /* Selection retains the verified operands and both ordinary invoke edges. */
 XR_FUNC XrXirStatus xir_json_codec_select_reader(const XrXirTypes *types, const XrXirJsonCodecSite *site,
     XrXirType result, uint32_t *selected);
-enum { XR_XIR_JSON_DECODE_SCALAR_COUNT = 4, XR_XIR_JSON_DECODE_EXACT_COUNT = 14 };
+enum { XR_XIR_JSON_DECODE_SCALAR_COUNT = 4, XR_XIR_JSON_DECODE_EXACT_COUNT = 15 };
 typedef struct XrXirJsonDecodeProviders {
     uint32_t exact[XR_XIR_JSON_DECODE_EXACT_COUNT];
     uint32_t nullable[XR_XIR_JSON_DECODE_EXACT_COUNT];

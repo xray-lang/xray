@@ -1390,6 +1390,9 @@ def run_json_materialized_f64_map(args, work):
     consumer = fixtures / "public_materialized_f64_map.xr"
     run_json_class_forwarder_case(args, work / "f64-map", fixtures / "materialized_f64_map_reader.xr",
                                  consumer, consumer.with_suffix(".out").read_bytes(), reader="path-forwarder")
+    generic = fixtures / "public_generic_f64_map_decode.xr"
+    run_json_class_forwarder_case(args, work / "generic-f64-map", fixtures / "generic_bool_map_reader.xr",
+                                 generic, generic.with_suffix(".out").read_bytes(), reader="path-forwarder")
 
 
 def run_json_generic_materialized_record_map(args, work):
