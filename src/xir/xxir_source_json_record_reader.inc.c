@@ -45,8 +45,10 @@ static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, ui
         xir_json_nullable_record_payload(&ctx->types, declaration->result) : XR_XIR_UNIT;
     XrXirType element = mode == XR_XIR_INVOKE_JSON_PARSE ?
         xir_json_record_array_element(&ctx->types, declaration->result) : XR_XIR_UNIT;
+    XrXirType optional_map = mode == XR_XIR_INVOKE_JSON_PARSE ?
+        xir_json_optional_record_map(&ctx->types, declaration->result) : XR_XIR_UNIT;
     XrXirType map = mode == XR_XIR_INVOKE_JSON_PARSE ?
-        xir_json_record_map_element(&ctx->types, declaration->result) : XR_XIR_UNIT;
+        xir_json_record_map_element(&ctx->types, optional_map ? optional_map : declaration->result) : XR_XIR_UNIT;
     XrXirType integer_tree = mode == XR_XIR_INVOKE_JSON_PARSE ?
         xir_json_integer_tree_payload(&ctx->types, declaration->result) : XR_XIR_UNIT;
     XrXirType target = xr_xir_op_json_materialized_decode(mode) ?
@@ -59,6 +61,7 @@ static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, ui
         mode == XR_XIR_JSON_PARSE_WITH_REST ? source_json_parse_rest_value(ctx, site,
             xir_json_with_rest_payload(&ctx->types, declaration->result), declaration->result, formals, classes, &result) :
         nullable ? source_json_parse_optional_record(ctx, site, &input, classes, nullable, &result) :
+        optional_map ? source_json_parse_optional_collection(ctx, site, &input, optional_map, map, &result) :
         element || map ? source_json_parse_record_collection(ctx, site, &input, element ? element : map, map != XR_XIR_UNIT, &result) :
         integer_tree ? (integer_tree == declaration->result ? source_json_parse_nested_array(ctx, site, &input, &result) :
             source_json_parse_optional_collection(ctx, site, &input, integer_tree, XR_XIR_UNIT, &result)) :
@@ -85,8 +88,10 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
     XrXirType nullable = (mode == XR_XIR_INVOKE_JSON_PARSE || materialized) ?
         xir_json_nullable_record_payload(&ctx->types, result) : XR_XIR_UNIT;
     XrXirType element = mode == XR_XIR_INVOKE_JSON_PARSE ? xir_json_record_array_element(&ctx->types, result) : XR_XIR_UNIT;
+    XrXirType optional_map = mode == XR_XIR_INVOKE_JSON_PARSE ?
+        xir_json_optional_record_map(&ctx->types, result) : XR_XIR_UNIT;
     XrXirType map = (mode == XR_XIR_INVOKE_JSON_PARSE || materialized) ?
-        xir_json_record_map_element(&ctx->types, result) : XR_XIR_UNIT;
+        xir_json_record_map_element(&ctx->types, optional_map ? optional_map : result) : XR_XIR_UNIT;
     XrXirType collection = element ? element : map;
     XrXirType schema = nullable ? nullable : collection ? collection : result;
     const bool derived = xr_xir_type_is_class(&ctx->types, schema);
@@ -424,7 +429,9 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                 }
                 XrXirType nullable = xir_json_nullable_record_payload(&ctx->types, result);
                 XrXirType array = xir_json_record_array_element(&ctx->types, result);
-                XrXirType collection = array ? array : xir_json_record_map_element(&ctx->types, result);
+                XrXirType optional_map = xir_json_optional_record_map(&ctx->types, result);
+                XrXirType collection = array ? array :
+                    xir_json_record_map_element(&ctx->types, optional_map ? optional_map : result);
                 XrXirType schema = nullable ? nullable : collection ? collection : result;
                 bool derived = xr_xir_type_is_class(&ctx->types, result);
                 if ((!derived && !xr_xir_type_is_struct(&ctx->types, schema)) || xr_xir_type_span(&ctx->types, result)) continue;
@@ -449,7 +456,7 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                     xir_json_record_reader_owns_result(&module, &provider) &&
                     ctx->types.nominals->declarations[nominal->nominal.declaration].exported;
                 unsigned modes = 0;
-                if (!derived && !array && target != ctx->json_parse.caller &&
+                if (!derived && !array && !optional_map && target != ctx->json_parse.caller &&
                     (owns || same_public_provider || (nullable && !target_checked)) &&
                     !source_json_binder_reads(ctx, &declarations, &materialized,
                         (SourceJsonBinderUse){target,slot}, &modes)) return false;

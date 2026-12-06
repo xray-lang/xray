@@ -290,6 +290,7 @@ set_tests_properties(test_lir_test_suite_catalog PROPERTIES LABELS "unit;lir;vm;
 foreach(catalog_group IN ITEMS root record_map_calls json_read json_read_require json_read_required_classes
         json_lexical_record_map json_parse json_parse_with_rest json_throwing_callbacks
         json_generic_lexical_record_map
+        json_generic_lexical_nullable_record_map
         json_nested_array_parse json_lexical_nested_array_field json_indexed_nested_array_field
         json_generic_decode json_generic_collections json_generic_nullable_materialized
         json_generic_optional_record_materialized json_generic_imported_record_materialized
