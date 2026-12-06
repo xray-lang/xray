@@ -68,11 +68,10 @@ fn test_parse_quoted_strings() throws(YamlError) {
 
 @test
 fn test_stringify() throws(YamlError) {
-    var config = yaml.newMapping()
-    yaml.mappingSet(ref config, "name", yaml.stringValue("xray"))
-    yaml.mappingSet(ref config, "version", yaml.intValue(1))
-    var result = yaml.stringify(yaml.mappingValue(config), indent: 4)
-    assertEqual(yaml.stringify(yaml.mappingValue(config), indent: 0),
-                yaml.stringify(yaml.mappingValue(config)))
+    const config = yaml.mappingValue(["name", "version"],
+        [yaml.stringValue("xray"), yaml.intValue(1)])!
+    var result = yaml.stringify(config, indent: 4)
+    assertEqual(yaml.stringify(config, indent: 0),
+                yaml.stringify(config))
     assert(len(result) > 0)
 }

@@ -10,8 +10,8 @@ fn kindOf(v: YamlValue) -> string {
         YamlValue.String { value: s }     => "string",
         YamlValue.Binary { bytes } => "binary",
         YamlValue.Sequence { items: xs }  => "seq",
-        YamlValue.Mapping { mapping: m }    => "map",
-        YamlValue.Tagged { tagged: t }     => "tagged",
+        YamlValue.Mapping { keys }    => "map",
+        YamlValue.Tagged { tag }     => "tagged",
         YamlValue.Alias { anchor: a }      => "alias",
     }
 }
@@ -55,11 +55,9 @@ fn exerciseYaml() {
     print(len(report.diagnostics))
     print(report.anchors)
 
-    var root = yaml.newMapping()
-    yaml.mappingSet(ref root, "name", yaml.stringValue("xray"))
-    yaml.mappingSet(ref root, "version", yaml.intValue(1))
-    yaml.mappingSet(ref root, "debug", yaml.boolValue(false))
-    var out = yaml.stringify(yaml.mappingValue(root))
+    const root = yaml.mappingValue(["name", "version", "debug"],
+        [yaml.stringValue("xray"), yaml.intValue(1), yaml.boolValue(false)])!
+    var out = yaml.stringify(root)
     var reparsed = try! yaml.parse(out)
     print(yaml.asString(yaml.get(reparsed, "name")!) ?? "")
     print(yaml.asInt(yaml.get(reparsed, "version")!) ?? -1)

@@ -19,10 +19,9 @@ fn runContract() {
         rejected = true
     }
     emit("typed-parse-errors", rejected)
-    var mapping = yaml.newMapping()
-    yaml.mappingSet(ref mapping, "name", yaml.stringValue("xray"))
-    yaml.mappingSet(ref mapping, "version", yaml.intValue(2))
-    const round = try! yaml.parse(yaml.stringify(yaml.mappingValue(mapping)))
+    const mapping = yaml.mappingValue(["name", "version"],
+        [yaml.stringValue("xray"), yaml.intValue(2)])!
+    const round = try! yaml.parse(yaml.stringify(mapping))
     emit("stringify-roundtrip", yaml.asString(yaml.get(round, "name")!)! == "xray" &&
         yaml.asInt(yaml.get(round, "version")!)! == 2)
 }

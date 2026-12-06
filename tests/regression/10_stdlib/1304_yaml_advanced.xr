@@ -213,11 +213,9 @@ fn test_escape_sequences() throws(YamlError) {
 
 @test
 fn test_stringify_value() throws(YamlError) {
-    var config = yaml.newMapping()
-    yaml.mappingSet(ref config, "name", yaml.stringValue("xray"))
-    yaml.mappingSet(ref config, "version", yaml.intValue(1))
-    yaml.mappingSet(ref config, "debug", yaml.boolValue(false))
-    var result = yaml.stringify(yaml.mappingValue(config))
+    const config = yaml.mappingValue(["name", "version", "debug"],
+        [yaml.stringValue("xray"), yaml.intValue(1), yaml.boolValue(false)])!
+    var result = yaml.stringify(config)
     assert(len(result) > 0)
     // Roundtrip: parse the stringified result
     var parsed = try yaml.parse(result)
@@ -228,27 +226,22 @@ fn test_stringify_value() throws(YamlError) {
 
 @test
 fn test_stringify_nested_value() {
-    var server = yaml.newMapping()
-    yaml.mappingSet(ref server, "host", yaml.stringValue("localhost"))
-    yaml.mappingSet(ref server, "port", yaml.intValue(8080))
+    const server = yaml.mappingValue(["host", "port"],
+        [yaml.stringValue("localhost"), yaml.intValue(8080)])!
     var features: Array<YamlValue> = []
     features.push(yaml.stringValue("auth"))
     features.push(yaml.stringValue("logging"))
-    var root = yaml.newMapping()
-    yaml.mappingSet(ref root, "server", yaml.mappingValue(server))
-    yaml.mappingSet(ref root, "features", yaml.sequenceValue(features))
-    var result = yaml.stringify(yaml.mappingValue(root))
+    const root = yaml.mappingValue(["server", "features"],
+        [server, yaml.sequenceValue(features)])!
+    var result = yaml.stringify(root)
     assert(len(result) > 0)
 }
 
 @test
 fn test_stringify_value_roundtrip() throws(YamlError) {
-    var original = yaml.newMapping()
-    yaml.mappingSet(ref original, "a", yaml.intValue(1))
-    yaml.mappingSet(ref original, "b", yaml.stringValue("hello"))
-    yaml.mappingSet(ref original, "c", yaml.boolValue(true))
-    yaml.mappingSet(ref original, "d", yaml.nullValue())
-    var yaml_str = yaml.stringify(yaml.mappingValue(original))
+    const original = yaml.mappingValue(["a", "b", "c", "d"],
+        [yaml.intValue(1), yaml.stringValue("hello"), yaml.boolValue(true), yaml.nullValue()])!
+    var yaml_str = yaml.stringify(original)
     var parsed = try yaml.parse(yaml_str)
     assertEqual(getInt(parsed, "a"), 1)
     assertEqual(getStr(parsed, "b"), "hello")
@@ -260,10 +253,9 @@ fn test_stringify_value_roundtrip() throws(YamlError) {
 
 @test
 fn test_stringify_mapping() {
-    var m = yaml.newMapping()
-    yaml.mappingSet(ref m, "key1", yaml.stringValue("val1"))
-    yaml.mappingSet(ref m, "key2", yaml.intValue(42))
-    var result = yaml.stringify(yaml.mappingValue(m))
+    const m = yaml.mappingValue(["key1", "key2"],
+        [yaml.stringValue("val1"), yaml.intValue(42)])!
+    var result = yaml.stringify(m)
     assert(len(result) > 0)
 }
 

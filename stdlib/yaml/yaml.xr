@@ -9,13 +9,9 @@ import text as textutil
 // mappings/sequences, nested flow collections, anchors/aliases, block scalars,
 // and multi-document splitting.
 //
-// The frozen ADT lists `Tagged(YamlTag, YamlValue)`, but a recursive enum
-// variant cannot hold `YamlValue` by value (E0352); the recursive payload is
-// carried by the `YamlTagged` class node instead (the compiler's own suggested
-// indirection). Binary/Tagged/Alias variants are defined for completeness; the
-// first-stage parser resolves anchors inline (matching prior behaviour) and
-// rejects YAML tag syntax with a typed `YamlError` rather than silently
-// coercing it to a string.
+// Sequence and mapping values own their collection snapshots. A tagged value
+// owns a singleton child collection, so every recursive edge has Array storage.
+// Anchors resolve inline during parsing; tag syntax raises a typed YamlError.
 
 import io
 
@@ -43,9 +39,9 @@ export class YamlTag {
 
 // Insertion-ordered string-keyed mapping. Keys and values are kept in parallel
 // arrays so iteration order matches the source document.
-export class YamlMapping {
-    keys: Array<string>
-    values: Array<YamlValue>
+class YamlMappingBuilder {
+    private keys: Array<string>
+    private values: Array<YamlValue>
 
     init() {
         this.keys = []
@@ -80,16 +76,9 @@ export class YamlMapping {
     size() -> i64 {
         return len(this.keys)
     }
-}
 
-// Class node carrying a tag together with its recursive value payload.
-export class YamlTagged {
-    tag: YamlTag
-    value: YamlValue
-
-    init(tag: YamlTag, value: YamlValue) {
-        this.tag = tag
-        this.value = value
+    finish() -> YamlValue {
+        return YamlValue.Mapping { keys: copy this.keys, values: copy this.values }
     }
 }
 
@@ -101,8 +90,8 @@ export enum YamlValue {
     String { value: string },
     Binary { bytes: Array<u8> },
     Sequence { items: Array<YamlValue> },
-    Mapping { mapping: YamlMapping },
-    Tagged { tagged: YamlTagged },
+    Mapping { keys: Array<string>, values: Array<YamlValue> },
+    Tagged { tag: YamlTag, children: Array<YamlValue> },
     Alias { anchor: YamlAnchor }
 }
 
@@ -130,8 +119,23 @@ export class YamlDiagnostic {
 }
 
 export enum YamlError {
-    Parse { diagnostic: YamlDiagnostic },
+    InvalidMapping { line: i64, column: i64, message: string },
+    MaxDepthExceeded { line: i64, column: i64, message: string },
+    UnsupportedTag { line: i64, column: i64, message: string },
+    UnsupportedFeature { line: i64, column: i64, message: string },
     Io { message: string }
+}
+
+fn _parseError(diagnostic: YamlDiagnostic) -> YamlError {
+    const line = diagnostic.line
+    const column = diagnostic.column
+    const message = diagnostic.message
+    return match (diagnostic.kind) {
+        YamlErrorKind.InvalidMapping => YamlError.InvalidMapping { line: line, column: column, message: message },
+        YamlErrorKind.MaxDepthExceeded => YamlError.MaxDepthExceeded { line: line, column: column, message: message },
+        YamlErrorKind.UnsupportedTag => YamlError.UnsupportedTag { line: line, column: column, message: message },
+        YamlErrorKind.UnsupportedFeature => YamlError.UnsupportedFeature { line: line, column: column, message: message },
+    }
 }
 
 export class YamlParseReport {
@@ -207,9 +211,14 @@ export fn asString(value: YamlValue) -> string? {
     }
 }
 
-// NOTE: nullable class/collection payloads are returned from block arms rather
-// than a match expression; returning the binding directly in a nullable context
-// contaminates the enum payload-field type globally.
+export fn asBinary(value: YamlValue) -> Array<u8>? {
+    match (value) {
+        YamlValue.Binary { bytes } => { return bytes },
+        _ => { return null },
+    }
+    return null
+}
+
 export fn asSequence(value: YamlValue) -> Array<YamlValue>? {
     match (value) {
         YamlValue.Sequence { items } => { return items },
@@ -218,10 +227,29 @@ export fn asSequence(value: YamlValue) -> Array<YamlValue>? {
     return null
 }
 
-export fn asMapping(value: YamlValue) -> YamlMapping? {
+export fn asTag(value: YamlValue) -> YamlTag? {
     match (value) {
-        YamlValue.Mapping { mapping: m } => { return m },
-        _                    => { return null },
+        YamlValue.Tagged { tag } => { return tag },
+        _ => { return null },
+    }
+    return null
+}
+
+export fn taggedContent(value: YamlValue) -> YamlValue? {
+    match (value) {
+        YamlValue.Tagged { children } => {
+            if (len(children) != 1) { return null }
+            return children[0]
+        },
+        _ => { return null },
+    }
+    return null
+}
+
+export fn asAlias(value: YamlValue) -> YamlAnchor? {
+    match (value) {
+        YamlValue.Alias { anchor } => { return anchor },
+        _ => { return null },
     }
     return null
 }
@@ -229,7 +257,12 @@ export fn asMapping(value: YamlValue) -> YamlMapping? {
 // Value bound to `key` inside a Mapping (null for non-mappings / missing key).
 export fn get(value: YamlValue, key: string) -> YamlValue? {
     match (value) {
-        YamlValue.Mapping { mapping: m } => { return m.get(key) },
+        YamlValue.Mapping { keys, values } => {
+            for (var i = 0; i < len(keys) && i < len(values); i++) {
+                if (keys[i] == key) { return values[i] }
+            }
+            return null
+        },
         _                    => { return null },
     }
     return null
@@ -251,7 +284,7 @@ export fn at(value: YamlValue, index: i64) -> YamlValue? {
 export fn length(value: YamlValue) -> i64 {
     match (value) {
         YamlValue.Sequence { items } => { return len(items) },
-        YamlValue.Mapping { mapping: m }      => { return m.size() },
+        YamlValue.Mapping { keys } => { return len(keys) },
         _                         => { return 0 },
     }
     return 0
@@ -260,7 +293,7 @@ export fn length(value: YamlValue) -> i64 {
 // Ordered keys of a Mapping (empty otherwise).
 export fn keys(value: YamlValue) -> Array<string> {
     match (value) {
-        YamlValue.Mapping { mapping: m } => { return copy m.keys },
+        YamlValue.Mapping { keys } => { return keys },
         _                    => { return _emptyStrings() },
     }
     return _emptyStrings()
@@ -296,26 +329,25 @@ export fn sequenceValue(items: Array<YamlValue>) -> YamlValue {
     return YamlValue.Sequence { items: items }
 }
 
-export fn mappingValue(mapping: YamlMapping) -> YamlValue {
-    return YamlValue.Mapping { mapping: mapping }
+// Construct an ordered mapping from equally sized snapshots with unique keys.
+export fn mappingValue(keys: Array<string>, values: Array<YamlValue>) -> YamlValue? {
+    if (len(keys) != len(values)) { return null }
+    var seen: Map<string, i64> = {}
+    for (var i = 0; i < len(keys); i++) {
+        const key = keys[i]
+        if (seen.containsKey(key)) { return null }
+        seen.set(key, i)
+    }
+    return YamlValue.Mapping { keys: keys, values: values }
 }
 
 export fn taggedValue(tag: YamlTag, value: YamlValue) -> YamlValue {
-    var node = YamlTagged(tag, value)
-    return YamlValue.Tagged { tagged: node }
+    return YamlValue.Tagged { tag: tag, children: [value] }
 }
 
 export fn aliasValue(name: string) -> YamlValue {
     var anchor = YamlAnchor(name)
     return YamlValue.Alias { anchor: anchor }
-}
-
-export fn newMapping() -> YamlMapping {
-    return YamlMapping()
-}
-
-export fn mappingSet(mapping: ref YamlMapping, key: string, value: YamlValue) {
-    mapping.set(key, value)
 }
 
 // ===== Character / scalar helpers =====
@@ -725,12 +757,12 @@ class YamlFlowParser {
     }
 
     parseMapping() -> YamlValue {
-        var mapping = YamlMapping()
+        var mapping = YamlMappingBuilder()
         this.advance()
         this.skipWs()
         if (this.peek() == "}") {
             this.advance()
-            return YamlValue.Mapping { mapping: mapping }
+            return mapping.finish()
         }
         while (!this.atEnd()) {
             var key = this.parseKey()
@@ -751,7 +783,7 @@ class YamlFlowParser {
             }
             break
         }
-        return YamlValue.Mapping { mapping: mapping }
+        return mapping.finish()
     }
 }
 
@@ -761,15 +793,13 @@ class YamlParser {
     lines: Array<string>
     index: i64
     errors: Array<YamlDiagnostic>
-    anchors: YamlMapping
-    root: YamlValue
+    anchors: YamlMappingBuilder
 
     init(data: string) {
         this.lines = _lines(data)
         this.index = 0
         this.errors = []
-        this.anchors = YamlMapping()
-        this.root = YamlValue.Null
+        this.anchors = YamlMappingBuilder()
     }
 
     atEnd() -> bool {
@@ -886,7 +916,7 @@ class YamlParser {
         return out
     }
 
-    parseMappingLineInto(mapping: ref YamlMapping, content: string, indent: i64) {
+    parseMappingLineInto(mapping: ref YamlMappingBuilder, content: string, indent: i64) {
         var colon = _findTopColon(content)
         if (colon < 0) {
             this.addError(YamlErrorKind.InvalidMapping, "expected ':' in mapping entry")
@@ -917,7 +947,7 @@ class YamlParser {
     }
 
     parseMapping(indent: i64, depth: i64) -> YamlValue {
-        var mapping = YamlMapping()
+        var mapping = YamlMappingBuilder()
         while (!this.atEnd()) {
             this.skipIgnorable()
             if (this.atEnd()) { break }
@@ -931,15 +961,15 @@ class YamlParser {
             if (content.startsWith("-")) { break }
             this.parseMappingLineInto(ref mapping, content, indent)
         }
-        return YamlValue.Mapping { mapping: mapping }
+        return mapping.finish()
     }
 
     parseSequenceInlineMapping(afterDash: string, indent: i64, depth: i64) -> YamlValue {
-        var mapping = YamlMapping()
+        var mapping = YamlMappingBuilder()
         var colon = _findTopColon(afterDash)
         if (colon < 0) {
             this.index = this.index + 1
-            return YamlValue.Mapping { mapping: mapping }
+            return mapping.finish()
         }
         var key = _parseKeyText(afterDash.slice(0, colon))
         var rest = textutil.trim(afterDash.slice(colon + 1, len(afterDash)))
@@ -976,7 +1006,7 @@ class YamlParser {
             if (content.startsWith("-")) { break }
             this.parseMappingLineInto(ref mapping, content, tailIndent)
         }
-        return YamlValue.Mapping { mapping: mapping }
+        return mapping.finish()
     }
 
     parseSequence(indent: i64, depth: i64) -> YamlValue {
@@ -1034,8 +1064,8 @@ class YamlParser {
         return this.parseMapping(lineIndent, depth)
     }
 
-    parseDocument() {
-        this.root = this.parseBlock(0, 0)
+    parseDocument() -> YamlValue {
+        return this.parseBlock(0, 0)
     }
 }
 
@@ -1140,20 +1170,22 @@ fn _scalarText(value: YamlValue) -> string {
         YamlValue.String { value: s }     => _quoteString(s),
         YamlValue.Binary { bytes } => _binaryText(bytes),
         YamlValue.Sequence { items: xs }  => "[]",
-        YamlValue.Mapping { mapping: m }    => "{}",
-        YamlValue.Tagged { tagged: tg }    => _taggedText(tg),
+        YamlValue.Mapping { keys } => "{}",
+        YamlValue.Tagged { tag, children } => _taggedText(tag, children),
         YamlValue.Alias { anchor: a }      => _aliasText(a),
     }
 }
 
-fn _taggedText(tagged: YamlTagged) -> string {
-    return tagged.tag.handle + tagged.tag.suffix + " " + _scalarText(tagged.value)
+fn _taggedText(tag: YamlTag, children: Array<YamlValue>) -> string {
+    const prefix = tag.handle + tag.suffix
+    if (len(children) != 1) { return prefix }
+    return prefix + " " + _scalarText(children[0])
 }
 
 fn _isBlockValue(value: YamlValue) -> bool {
     match (value) {
         YamlValue.Sequence { items } => { return len(items) > 0 },
-        YamlValue.Mapping { mapping: m }      => { return m.size() > 0 },
+        YamlValue.Mapping { keys } => { return len(keys) > 0 },
         _                         => { return false },
     }
     return false
@@ -1177,11 +1209,11 @@ fn _emitSequence(items: Array<YamlValue>, level: i64, indent: i64) -> string {
     return out
 }
 
-fn _emitMapping(mapping: YamlMapping, level: i64, indent: i64) -> string {
+fn _emitMapping(keys: Array<string>, values: Array<YamlValue>, level: i64, indent: i64) -> string {
     var out = ""
-    for (var i = 0; i < len(mapping.keys); i++) {
-        var key = mapping.keys[i]
-        var item = mapping.values[i]
+    for (var i = 0; i < len(keys) && i < len(values); i++) {
+        const key = keys[i]
+        const item = values[i]
         out += _indent(level, indent)
         out += _keyText(key)
         out += ":"
@@ -1200,43 +1232,45 @@ fn _emitMapping(mapping: YamlMapping, level: i64, indent: i64) -> string {
 fn _emitValue(value: YamlValue, level: i64, indent: i64) -> string {
     var seq = asSequence(value)
     if (seq != null && len(seq!) > 0) { return _emitSequence(seq!, level, indent) }
-    var mapping = asMapping(value)
-    if (mapping != null && mapping!.size() > 0) { return _emitMapping(mapping!, level, indent) }
+    match (value) {
+        YamlValue.Mapping { keys, values } => {
+            if (len(keys) > 0 && len(values) > 0) { return _emitMapping(keys, values, level, indent) }
+        },
+        _ => {},
+    }
     return _scalarText(value)
 }
 
 // ===== Public API =====
 
-// parse is strict about unsupported features (YAML tags, depth overflow) which
-// always enter the typed error channel via
-// `throw YamlError.Parse { diagnostic: value }`. With
-// `strict: true` every recorded diagnostic is fatal.
+// Tag syntax and depth overflow always raise a typed error. With
+// `strict: true` every recorded diagnostic raises its corresponding error.
 export fn parse(data: string, strict: bool = false) throws(YamlError) -> YamlValue {
     var parser = YamlParser(data)
-    parser.parseDocument()
+    const root = parser.parseDocument()
     var err = _firstError(parser, strict)
     if (err != null) {
-        throw YamlError.Parse { diagnostic: err! }
+        throw _parseError(err!)
     }
-    return parser.root
+    return root
 }
 
 // parseStrict throws on any recorded diagnostic, recoverable or not.
 export fn parseStrict(data: string) throws(YamlError) -> YamlValue {
     var parser = YamlParser(data)
-    parser.parseDocument()
+    const root = parser.parseDocument()
     if (len(parser.errors) > 0) {
-        throw YamlError.Parse { diagnostic: parser.errors[0] }
+        throw _parseError(parser.errors[0])
     }
-    return parser.root
+    return root
 }
 
 // parseReport opts into recovery and returns the (possibly partial) document
 // together with the typed diagnostics collected during parsing.
 export fn parseReport(data: string) -> YamlParseReport {
     var parser = YamlParser(data)
-    parser.parseDocument()
-    return YamlParseReport(parser.root, parser.errors, parser.anchors.size())
+    const root = parser.parseDocument()
+    return YamlParseReport(root, parser.errors, parser.anchors.size())
 }
 
 export fn parseAll(data: string) throws(YamlError) -> Array<YamlValue> {
