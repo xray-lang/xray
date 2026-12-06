@@ -633,6 +633,9 @@ static void idle_monitor_parks(void *unused) {
     CHECK(xrt_native_task_await(id,1).value == 1);
     CHECK(xr_thread_join(thread, NULL) == 0);
     CHECK(xrt_sched_monitor_rounds(s) > 0);
+    if (observer.window > 2u)
+        fprintf(stderr, "monitor took %llu rounds in the quiet window, %llu in all\n",
+            (unsigned long long)observer.window, (unsigned long long)xrt_sched_monitor_rounds(s));
     CHECK(observer.window <= 2u);
     xrt_native_task_release(id,1);
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
