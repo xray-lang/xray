@@ -5931,7 +5931,10 @@ static bool lower_constructor_fields_supported(Lower *c, uint32_t index) {
     if (identity->method_kind != XR_XIR_CONSTRUCTOR_FIELDS) return true;
     const XrXirTypes *types = c->source->types;
     const XrXirNominalTable *nominals = types ? types->nominals : NULL;
-    const XrXirTypeNode *tuple = xr_xir_type_node(types, c->source->functions[index].result);
+    XrXirType result = c->source->functions[index].result;
+    // Checked constructor stages return Unit when the class has no fields.
+    if (result == XR_XIR_UNIT) return true;
+    const XrXirTypeNode *tuple = xr_xir_type_node(types, result);
     if (!nominals || !identity->nominal_owner || identity->nominal_owner > nominals->count ||
         !tuple || tuple->kind != XR_XIR_TYPE_TUPLE || (tuple->parameter_count && !tuple->parameters)) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked class constructor field signature");
