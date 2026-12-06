@@ -278,9 +278,9 @@ static bool source_json_stage_optional(SourceContext *ctx, AstNode *node, Source
     for (SourceJsonPendingJoin *entry = joins; entry; entry = entry->next) {
         if (!source_request_poll(ctx, node)) return false;
         if (entry->absent_array) {
-            XrXirType type = entry->slot->type;
-            XrHirCollectionInput literal = {.kind=XR_HIR_COLLECTION_ARRAY,.expected=type,.has_expected=true};
-            if (!source_collection_construct(ctx, node, &literal, type, NULL, 0, 0, &entry->absent)) return false;
+            XrXirType array_type = entry->slot->type;
+            XrHirCollectionInput literal = {.kind=XR_HIR_COLLECTION_ARRAY,.expected=array_type,.has_expected=true};
+            if (!source_collection_construct(ctx, node, &literal, array_type, NULL, 0, 0, &entry->absent)) return false;
             continue;
         }
         XrXirInstruction empty = {.op=XR_XIR_NULLABLE_NONE,.type=entry->slot->type};
