@@ -2911,7 +2911,7 @@
         "path": "spec/source/sections/015-14-built-in-type-methods.md",
         "fence_id": "json-boundary-and-path"
       },
-      "body_sha256": "0c83d09056d314054127bc19c4f5f7db782a9e0236cce4adebd01f28c19b3d37",
+      "body_sha256": "9835b9ae1da6f405147c8c0845edac41d769e3ca9b9e2df33978d7735f265f38",
       "responsibility": "User-approved JSON API dependency: execute and report unaccepted; never a Task342/G13 PASS",
       "normative_oracle": "Original @check remains unmet; Task338 parse/get/set execution not accepted",
       "expected": {},
@@ -5717,7 +5717,7 @@
         "path": "spec/source/sections/015-14-built-in-type-methods.md",
         "fence_id": "json-boundary-and-path"
       },
-      "body_sha256": "4253f86f1ab913df607d6c8dd5d15ef7de23ad8b967b9117e865f351a84ff8a9",
+      "body_sha256": "3904299e727aa2a900fd09a4c60c87e78bbbc1f8378109967ff889ef458e8319",
       "responsibility": "User-approved JSON API dependency: execute and report unaccepted; never a Task342/G13 PASS",
       "normative_oracle": "Original @check remains unmet; Task338 parse/get/set execution not accepted",
       "expected": {},
