@@ -78,6 +78,10 @@ static const char *c_callable_parameter_type(LirC *c, XrLirCallableParameter par
     return NULL;
 }
 static bool c_callable_signature_admit(LirC *c, XrLirCallableType signature) {
+    if (signature.throws) {
+        c_error(c, XR_LIR_C_UNSUPPORTED, "throwing callable requires a native typed error ABI");
+        return false;
+    }
     if (!c_type(c,signature.result) || signature.result == XR_LIR_I64_CELL) {
         c_error(c,XR_LIR_C_UNSUPPORTED,"callable result has no established native landing ABI"); return false;
     }

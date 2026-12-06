@@ -110,11 +110,12 @@ XR_FUNC bool xr_lir_internal_type_valid(const XrLirModule *m, XrLirType type, bo
         type != XR_LIR_JSON_CONTAINER;
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
     return data && !data->class_payload_only &&
-        (data->shape.kind != XR_LIR_TYPE_CALLABLE || !data->callable.throws);
+        (data->shape.kind != XR_LIR_TYPE_CALLABLE || !data->callable.throws ||
+            xr_lir_internal_throwing_callable_abi(m, &data->callable));
 }
 XR_FUNC bool xr_lir_internal_terminal(XrLirOp op) {
     return op == XR_LIR_BR || op == XR_LIR_CONDBR || op == XR_LIR_RET ||
-        op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_SCOPE_JOIN || op == XR_LIR_INVOKE || op == XR_LIR_RETURN_ERROR || op == XR_LIR_PANIC_ERROR ||
+        op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_SCOPE_JOIN || xr_lir_typed_invoke(op) || op == XR_LIR_RETURN_ERROR || op == XR_LIR_PANIC_ERROR ||
         op == XR_LIR_UNCAUGHT_ERROR || op == XR_LIR_ARITHMETIC_PANIC || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_CHANNEL_SEND_RAISE || op == XR_LIR_TASK_RAISE_CANCEL ||
         op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || op == XR_LIR_HOST_DIRECTORY_FAIL ||
         xr_lir_checked_managed(op) || op == XR_LIR_CHECKED_EMPTY_ARRAY || op == XR_LIR_MANAGED_FAILURE || op == XR_LIR_TASK_AWAIT_RAISE ||
@@ -794,7 +795,12 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
 static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, const XrLirInstructionView *v) {
     const XrLirFunctionData *callee = v->op == XR_LIR_INVOKE && v->callee && v->callee <= m->function_count ?
         &m->functions[v->callee - 1] : NULL;
-    if (v->op == XR_LIR_INVOKE && (!callee || !callee->error || v->edges[0].target == v->edges[1].target))
+    XrLirCallableType indirect = {0};
+    if (v->op == XR_LIR_INVOKE_INDIRECT && (!v->operand_count ||
+        xr_lir_callable_type_view(m, f->values[v->operands[0] - 1].type, &indirect) != XR_LIR_OK ||
+        !indirect.throws)) return false;
+    XrLirType invoke_error = callee ? callee->error : indirect.error_type;
+    if (xr_lir_typed_invoke(v->op) && (!invoke_error || v->edges[0].target == v->edges[1].target))
         return false;
     bool directory = v->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED;
     bool allocation = v->op == XR_LIR_CHECKED_EMPTY_ARRAY;
@@ -846,8 +852,8 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
             }
             continue;
         }
-        if (callee) {
-            XrLirType produced = e ? callee->error : callee->result;
+        if (invoke_error) {
+            XrLirType produced = e ? invoke_error : callee ? callee->result : indirect.result;
             uint32_t parameter = target->parameter_count && target->parameters ? target->parameters[0] : 0;
             uint32_t offset = xr_lir_edge_parameter_offset(v, e);
             if (target->parameter_count < offset ||
@@ -855,7 +861,7 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
                 (offset && (!parameter || parameter > f->value_count ||
                     f->values[parameter - 1].type != produced))) return false;
             if (produced == XR_LIR_ARRAY &&
-                f->values[parameter - 1].array_element != callee->array_result) return false;
+                f->values[parameter - 1].array_element != (callee ? callee->array_result : indirect.result_element)) return false;
             for (uint32_t a = 0; a < edge->argument_count; ++a) {
                 uint32_t actual = edge->arguments[a], formal = target->parameters[a + offset];
                 if (!actual || actual > f->value_count || !formal || formal > f->value_count ||
@@ -983,6 +989,31 @@ static bool lir_stream_instruction(const XrLirFunctionData *f, const XrLirInstru
     return true;
 }
 
+static bool lir_invoke_forwarded(const XrLirModule *m, const XrLirFunctionData *f,
+    const XrLirInstructionView *v) {
+    uint32_t forwarded_count = v->edges[0].argument_count;
+    if (forwarded_count != v->edges[1].argument_count || (forwarded_count &&
+        memcmp(v->edges[0].arguments, v->edges[1].arguments,
+            (size_t)forwarded_count * sizeof(*v->edges[0].arguments)))) return false;
+    for (uint32_t a = 0; a < v->operand_count; ++a) {
+        uint32_t id = v->operands[a];
+        const XrLirValueData *actual = &f->values[id - 1];
+        if (!xr_lir_invoke_edge_owner_type(m, actual->type) || (actual->parameter && !actual->block)) continue;
+        bool forwarded = false;
+        for (uint32_t p = 0; p < forwarded_count; ++p)
+            forwarded |= v->edges[0].arguments[p] == id;
+        if (!forwarded) return false;
+    }
+    for (uint32_t p=0; p<forwarded_count; ++p) {
+        uint32_t forwarded = v->edges[0].arguments[p];
+        if (!forwarded || forwarded > f->value_count) return false;
+        const XrLirValueData *owner = &f->values[forwarded - 1];
+        if (!xr_lir_invoke_edge_owner_type(m, owner->type) || (owner->parameter && !owner->block))
+            return false;
+    }
+    return true;
+}
+
 XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint32_t function,
                                                       const XrLirInstructionView *v,
                                                       XrLirDiagnostic *d) {
@@ -1055,7 +1086,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (v->edge_count || !lir_stream_instruction(f, v)) goto invalid;
         return XR_LIR_OK;
     }
-    bool branching = v->op == XR_LIR_CONDBR || v->op == XR_LIR_INVOKE ||
+    bool branching = v->op == XR_LIR_CONDBR || xr_lir_typed_invoke(v->op) ||
         v->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || xr_lir_checked_managed(v->op) || v->op == XR_LIR_CHECKED_EMPTY_ARRAY;
     uint32_t edges = (v->op == XR_LIR_BR || v->op == XR_LIR_TASK_WAIT_RESULT) ? 1 : branching ? 2 : 0;
     /* An await of a worker that may throw also leaves on its business error,
@@ -1113,7 +1144,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (v->type != XR_LIR_STRING || !v->bits || v->bits > m->literal_count) goto invalid;
         return XR_LIR_OK;
     }
-    if (v->op == XR_LIR_FUNCTION_REF || v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_FUNCTION_WEAKEN) {
+    if (v->op == XR_LIR_FUNCTION_REF || v->op == XR_LIR_CALL_INDIRECT ||
+        v->op == XR_LIR_INVOKE_INDIRECT || v->op == XR_LIR_FUNCTION_WEAKEN) {
         if (v->op == XR_LIR_FUNCTION_REF) {
             if (!v->callee || v->callee > m->function_count || v->callee == m->startup_entry)
                 goto invalid;
@@ -1123,7 +1155,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             if (target->cleanup_owner || target->test_error_boundary || target->consumed_parameter_count ||
                 target->generator) goto invalid;
         }
-        if (!xr_lir_internal_callable_instruction(m, f, v)) goto invalid;
+        if (!xr_lir_internal_callable_instruction(m, f, v) ||
+            (v->op == XR_LIR_INVOKE_INDIRECT && !lir_invoke_forwarded(m, f, v))) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_ARITHMETIC_PANIC) {
@@ -1281,34 +1314,14 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (!lir_signature_matches(m, f, v, callee->parameter_types, callee->parameter_count,
                                    callee->result))
             goto invalid;
-        if (v->op == XR_LIR_INVOKE) {
-            uint32_t forwarded_count = v->edges[0].argument_count;
-            if (forwarded_count != v->edges[1].argument_count || (forwarded_count &&
-                memcmp(v->edges[0].arguments, v->edges[1].arguments,
-                    (size_t)forwarded_count * sizeof(*v->edges[0].arguments)))) goto invalid;
-            for (uint32_t a = 0; a < v->operand_count; ++a) {
-                uint32_t id = v->operands[a];
-                const XrLirValueData *actual = &f->values[id - 1];
-                if (!xr_lir_invoke_edge_owner_type(m, actual->type) || (actual->parameter && !actual->block)) continue;
-                bool forwarded = false;
-                for (uint32_t p = 0; p < forwarded_count; ++p)
-                    forwarded |= v->edges[0].arguments[p] == id;
-                if (!forwarded) goto invalid;
-            }
-            for (uint32_t p=0; p<forwarded_count; ++p) {
-                uint32_t forwarded = v->edges[0].arguments[p];
-                if (!forwarded || forwarded > f->value_count) goto invalid;
-                const XrLirValueData *owner = &f->values[forwarded - 1];
-                if (!xr_lir_invoke_edge_owner_type(m, owner->type) || (owner->parameter && !owner->block))
-                    goto invalid;
-            }
-        }
+        if (v->op == XR_LIR_INVOKE && !lir_invoke_forwarded(m, f, v)) goto invalid;
         if (callee->kind == XR_LIR_FUNCTION_EXTERNAL && callee->extern_kind == XR_LIR_EXTERN_PRINT_STRING &&
             !lir_literal_call(m, f, v)) goto invalid;
         if (!xr_lir_internal_array_instruction(m, f, v)) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_CALL_INTRINSIC) {
+
         for (uint32_t i = 0; i < m->intrinsic_count; ++i) {
             const XrLirIntrinsic *entry = &m->intrinsics[i];
             if (entry->id != v->intrinsic)
@@ -1751,7 +1764,10 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
         const XrLirInstructionView *term = lir_terminator(f,b);
         if (startup && term->op!=XR_LIR_INVOKE && term->op!=XR_LIR_UNCAUGHT_ERROR && term->op!=XR_LIR_RET)
             return false;
-        if (term->op == XR_LIR_INVOKE) {
+        if (xr_lir_typed_invoke(term->op)) {
+            const XrLirCleanupBlock *scope = f->blocks[b].cleanup;
+            if (term->op == XR_LIR_INVOKE_INDIRECT && (f->cleanup_owner || (scope && scope->frontier)))
+                return false;
             for (uint32_t e = 0; e < 2; ++e) {
                 uint32_t target = term->edges[e].target - 1;
                 if (g->offsets[target + 1] - g->offsets[target] != 1) return false;
@@ -1818,7 +1834,7 @@ static bool lir_invoke_edges(const XrLirModule *m,uint32_t function,const XrLirF
             landing = predecessor;
             source = lir_terminator(f,g->predecessors[g->offsets[predecessor]]);
         }
-        if (source->op != XR_LIR_INVOKE || source->edges[1].target != landing + 1 ||
+        if (!xr_lir_typed_invoke(source->op) || source->edges[1].target != landing + 1 ||
             (landing != b && !source->edges[1].argument_count)) return false;
     }
     return !optional || lir_discarded_errors_unused(f,discarded);

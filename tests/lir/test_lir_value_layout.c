@@ -299,7 +299,8 @@ static void callable_layouts(void) {
     XrLirModule *module = NULL; LIR(xr_lir_module_create(NULL, &module));
     XrLirType callback = 0, c_callback = 0, record = 0, optional = 0, outer = 0, array_result = 0, unit = 0, cell_ref = 0;
     XrLirCallableParameter input = {.type=XR_LIR_I64, .mode=XR_PARAM_READ};
-    XrLirCallableType signature = {&input, 1, XR_LIR_I64, 0, XR_LIR_CALLABLE_NO_SUSPEND, false};
+    XrLirCallableType signature = {.parameters=&input, .parameter_count=1, .result=XR_LIR_I64,
+        .flags=XR_LIR_CALLABLE_NO_SUSPEND};
     LIR(xr_lir_callable_type(module, &signature, &callback));
     signature.flags |= XR_LIR_CALLABLE_C_ABI;
     LIR(xr_lir_callable_type(module, &signature, &c_callback));
@@ -314,7 +315,7 @@ static void callable_layouts(void) {
         {XR_LIR_ARRAY,XR_LIR_STRING,XR_PARAM_MOVE,false}, {XR_LIR_ARRAY,XR_LIR_I64,XR_PARAM_READ,false},
         {XR_LIR_ARRAY,XR_LIR_U8,XR_PARAM_READ,false}, {XR_LIR_ARRAY,XR_LIR_U64,XR_PARAM_READ,false},
         {record,0,XR_PARAM_READ,false}, {optional,0,XR_PARAM_READ,false}};
-    signature = (XrLirCallableType){parameters,8,callback,0,0,false};
+    signature = (XrLirCallableType){.parameters=parameters, .parameter_count=8, .result=callback};
     LIR(xr_lir_callable_type(module, &signature, &outer));
     signature = (XrLirCallableType){.result=XR_LIR_ARRAY,.result_element=XR_LIR_STRING};
     LIR(xr_lir_callable_type(module, &signature, &array_result));

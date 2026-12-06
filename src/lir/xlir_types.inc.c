@@ -939,6 +939,24 @@ XR_FUNC bool xr_lir_block_owner_type(const XrLirModule *m, XrLirType type) {
         type == XR_LIR_SET_I64 || xr_lir_boxed_type(m, type);
 }
 
+XR_FUNC bool xr_lir_internal_throwing_callable_abi(const XrLirModule *m,
+    const XrLirCallableType *signature) {
+    const XrLirTypeData *result = xr_lir_internal_constructed_data(m, signature->result);
+    if (!signature->throws || (signature->flags & XR_LIR_CALLABLE_C_ABI) ||
+        !result || result->shape.kind != XR_LIR_TYPE_RECORD || !result->record.name || result->class_payload_only)
+        return false;
+    for (uint32_t p = 0; p < signature->parameter_count; ++p) {
+        XrLirCallableParameter parameter = signature->parameters[p];
+        if (parameter.mode != XR_PARAM_READ || parameter.escaping || parameter.array_element) return false;
+        if (parameter.type == XR_LIR_STRING || parameter.type == XR_LIR_I1 || parameter.type == XR_LIR_I64)
+            continue;
+        const XrLirTypeData *row = xr_lir_internal_constructed_data(m, parameter.type);
+        if (!row || row->shape.kind != XR_LIR_TYPE_SUM || row->record.flags != LIR_SUM_PAYLOADLESS_ENUM)
+            return false;
+    }
+    return true;
+}
+
 XR_FUNC XrLirStatus xr_lir_callable_type(XrLirModule *m, const XrLirCallableType *signature,
     XrLirType *output) {
     if (!signature || signature->parameter_count > 65536 || (signature->parameter_count && !signature->parameters))

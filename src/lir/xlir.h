@@ -370,6 +370,10 @@ static inline bool xr_lir_channel_wait_guard(XrLirOp op) {
     return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_RECV_DISCARD_GUARD;
 }
 
+static inline bool xr_lir_typed_invoke(XrLirOp op) {
+    return op == XR_LIR_INVOKE || op == XR_LIR_INVOKE_INDIRECT;
+}
+
 /* Checked calls produce the first receiver parameter on either selected edge.
  * An ordinary forwarded argument starts after that value. An await's second
  * edge receives the awaited worker's business error. */
@@ -377,7 +381,7 @@ static inline uint32_t xr_lir_edge_parameter_offset(const XrLirInstructionView *
     uint32_t edge) {
     return (term->op == XR_LIR_TASK_AWAIT && (edge || term->type != XR_LIR_UNIT)) ||
         (term->op == XR_LIR_SCOPE_JOIN && edge) || term->op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || xr_lir_checked_managed(term->op) || term->op == XR_LIR_CHECKED_EMPTY_ARRAY ||
-        (term->op == XR_LIR_INVOKE && (edge || term->type != XR_LIR_UNIT));
+        (xr_lir_typed_invoke(term->op) && (edge || term->type != XR_LIR_UNIT));
 }
 
 /* Queries require a finished module. Out-of-range queries preserve no view.

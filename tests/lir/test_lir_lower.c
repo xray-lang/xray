@@ -1842,12 +1842,67 @@ static void cold_task_scope(void) {
         "fn run() throws(Failure){try scope{go child()}}\ntry! run()", false, "task scope whose error carries fields");
 }
 
+static void throwing_callable_source(void) {
+    const char *text =
+        "enum Failure { Missing, Bad }\nstruct Item { label: string }\n"
+        "fn read(text: string, fail: bool) throws(Failure) -> Item {\n"
+        "    if (fail) { throw Failure.Bad }; return Item{label: text}\n}\n"
+        "fn receive(callback: fn(string, bool) throws(Failure) -> Item, text: string, fail: bool) throws(Failure) -> Item {\n"
+        "    return try callback(text, fail)\n}\n"
+        "fn test() {\n"
+        "    const reader: fn(string, bool) throws(Failure) -> Item = read;\n"
+        "    { const item = try! receive(reader, \"retained\", false); print(item.label) }\n"
+        "    try { receive(reader, \"retained\", true) } catch (error: Failure) { print(error == Failure.Bad) }\n"
+        "}\ntest()\n";
+    XrLirLowered output = lower_text(text);
+    unsigned checked = 0;
+    for (uint32_t i = 0; i < xr_lir_function_count(output.module); ++i) {
+        XrLirFunction function;
+        XrLirFunctionView body;
+        OK(xr_lir_function_at(output.module, i, &function));
+        OK(xr_lir_function_view(output.module, function, &body));
+        for (uint32_t b = 0; b < body.block_count; ++b) {
+            XrLirBlock block;
+            XrLirBlockView view;
+            XrLirInstructionView call;
+            OK(xr_lir_block_at(output.module, function, b, &block));
+            OK(xr_lir_block_view(output.module, block, &view));
+            OK(xr_lir_instruction_view(output.module, block, view.instruction_count - 1, &call));
+            if (call.op != XR_LIR_INVOKE_INDIRECT) continue;
+            ++checked;
+            CHECK(call.edge_count == 2 && !call.callee && call.operand_count == 3);
+            XrLirType type, result, error;
+            XrLirCallableType signature;
+            OK(xr_lir_value_type(output.module, (XrLirValue){output.module, function.id, call.operands[0]}, &type));
+            OK(xr_lir_callable_type_view(output.module, type, &signature));
+            CHECK(signature.throws && signature.result == body.result && signature.error_type == body.error);
+            XrLirBlockView normal, failure;
+            OK(xr_lir_block_view(output.module, (XrLirBlock){output.module, function.id, call.edges[0].target}, &normal));
+            OK(xr_lir_block_view(output.module, (XrLirBlock){output.module, function.id, call.edges[1].target}, &failure));
+            CHECK(normal.parameter_count && failure.parameter_count);
+            OK(xr_lir_value_type(output.module, (XrLirValue){output.module, function.id, normal.parameters[0]}, &result));
+            OK(xr_lir_value_type(output.module, (XrLirValue){output.module, function.id, failure.parameters[0]}, &error));
+            CHECK(result == signature.result && error == signature.error_type);
+            XrLirInstructionView swapped = call;
+            swapped.edges[0] = call.edges[1];
+            swapped.edges[1] = call.edges[0];
+            CHECK(xr_lir_internal_instruction_check(output.module, function.id, &swapped, NULL) == XR_LIR_VERIFY_ERROR);
+            call.op = XR_LIR_CALL_INDIRECT;
+            call.edge_count = 0;
+            CHECK(xr_lir_internal_instruction_check(output.module, function.id, &call, NULL) == XR_LIR_VERIFY_ERROR);
+        }
+    }
+    CHECK(checked == 1);
+    xr_lir_lowered_free(&output);
+}
+
 int main(int argc, char **argv) {
     CHECK(argc == 3);
     cold_task_scope();
     task_scope_guarded_operations();
     task_scope_raw_ownership();
     callable_source();
+    throwing_callable_source();
     assertion_declaration_and_scope_sources(argv[1]);
     class_layout_sources();
     class_method_local_control();

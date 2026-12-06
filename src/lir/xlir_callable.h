@@ -62,8 +62,9 @@ typedef struct XrLirClosureTarget {
 
 /* Construction copies the complete signature and preserves output on failure.
  * Constructed dependencies must already belong to this receiving module.
- * Throwing contracts can be interned and imported as metadata. They cannot
- * describe LIR values until indirect Invoke has a physical error ABI.
+ * Throwing contracts can be interned and imported as metadata. A closed
+ * subset can describe LIR values in an indirect Invoke; both backends must
+ * independently admit a physical error ABI before execution.
  * Query slices borrow their module and never outlive it. */
 XR_FUNC XrLirStatus xr_lir_callable_type(XrLirModule *, const XrLirCallableType *, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_callable_type_view(const XrLirModule *, XrLirType, XrLirCallableType *);

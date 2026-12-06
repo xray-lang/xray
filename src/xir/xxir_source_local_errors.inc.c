@@ -307,15 +307,24 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
     }
     *has_error_channel=error!=XR_XIR_NEVER;
     if (!source_local_error(ctx,node,error,true)) return false;
-    if (op->op!=XR_XIR_CALL || !node || node->type!=AST_TRY_EXPR ||
+    if ((op->op!=XR_XIR_CALL && op->op!=XR_XIR_CALL_INDIRECT) || !node || node->type!=AST_TRY_EXPR ||
         node->as.try_expr.mode!=XR_TRY_PROPAGATE || !ctx->active_expression ||
         ctx->active_expression->owner!=ctx->function || ctx->active_expression->syntax->type!=AST_CALL_EXPR)
         return true;
-    const SourceFunction *caller=&ctx->bodies[ctx->function],*callee=&ctx->bodies[target];
+    const SourceFunction *caller=&ctx->bodies[ctx->function];
     if (caller->error_context || caller->local_handler || caller->infer_errors ||
         caller->infer_initializer || (ctx->task_scope && ctx->task_scope->function==ctx->function) ||
-        ((ctx->identities[ctx->function].promises | ctx->identities[target].promises) & XR_XIR_FUNCTION_GENERATOR))
+        (ctx->identities[ctx->function].promises & XR_XIR_FUNCTION_GENERATOR))
         return true;
+    if (op->op==XR_XIR_CALL_INDIRECT) {
+        /* A callback's exact error comes from its Checked callable signature.
+         * A propagating ordinary function forwards it through an Invoke edge. */
+        *propagates=caller->node && caller->node->type==AST_FUNCTION_DECL &&
+            xr_xir_type_is_struct(&ctx->types,op->type) && source_local_forwards(&ctx->types,error,ctx->functions[ctx->function].error_type);
+        return true;
+    }
+    const SourceFunction *callee=&ctx->bodies[target];
+    if (ctx->identities[target].promises & XR_XIR_FUNCTION_GENERATOR) return true;
     bool has_body = (callee->node && callee->node->type==AST_FUNCTION_DECL && callee->node->as.function_decl.body) ||
         (callee->checked_library && ctx->functions[target].block_count);
     if (!has_body) {

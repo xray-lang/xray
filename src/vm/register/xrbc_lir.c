@@ -549,6 +549,12 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
     }
     for (uint32_t p = 0; p < v->callable_parameter_count; ++p) {
         XrLirCallableParameter contract = v->callable_parameters[p].contract;
+        XrLirCallableType signature;
+        if (xr_lir_callable_type_view(input, contract.type, &signature) == XR_LIR_OK && signature.throws) {
+            rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
+                "throwing callable requires a register VM typed error ABI", (XrLirSource){0});
+            return false;
+        }
         if (contract.mode != XR_PARAM_READ) {
             rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
                 "owned callable invocation parameters require lifetime transport", (XrLirSource){0});

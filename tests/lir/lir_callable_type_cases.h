@@ -159,11 +159,7 @@ static void throwing_callable_type_identity(void) {
     CHECK(identity.name_length == 10 && !memcmp(identity.name, "ParseError", 10));
     CHECK(xr_lir_record_identity(target, signature.result, &identity) == XR_LIR_OK);
     CHECK(identity.name_length == 4 && !memcmp(identity.name, "Item", 4));
-    CHECK(!xr_lir_internal_type_valid(target, imported, false));
-    XrLirFunction consumer = {0};
-    CHECK(xr_lir_declare_function(target, &(XrLirFunctionSpec){.name="consumer", .name_length=8,
-        .parameters=&imported, .parameter_count=1, .result=XR_LIR_UNIT}, &consumer) != XR_LIR_OK);
-    CHECK(!consumer.id);
+    CHECK(xr_lir_internal_type_valid(target, imported, false));
     xr_lir_module_destroy(copy);
     xr_lir_module_destroy(target);
 }

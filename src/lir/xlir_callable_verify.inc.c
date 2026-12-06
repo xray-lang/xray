@@ -112,10 +112,12 @@ XR_FUNC bool xr_lir_internal_callable_instruction(const XrLirModule *m,
         return !closure.state_capture ||
             f->values[v->operands[closure.capture_count] - 1].type == XR_LIR_STATE;
     }
-    if (v->op == XR_LIR_CALL_INDIRECT) {
+    if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) {
         XrLirCallableType signature;
         if (!v->operand_count || xr_lir_callable_type_view(m,
             f->values[v->operands[0] - 1].type, &signature) != XR_LIR_OK ||
+            signature.throws != (v->op == XR_LIR_INVOKE_INDIRECT) ||
+            (signature.throws && !xr_lir_internal_throwing_callable_abi(m, &signature)) ||
             v->operand_count - 1 != signature.parameter_count || v->type != signature.result)
             return false;
         for (uint32_t p = 0; p < signature.parameter_count; ++p) {

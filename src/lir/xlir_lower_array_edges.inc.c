@@ -47,7 +47,7 @@ static bool lower_selected_edge(LowerFunction *f, uint32_t from, uint32_t ordina
     Lower *c = f->owner;
     XrLirEdge *edge = &term->edges[ordinal];
     uint32_t count = owners->count;
-    bool invoke = term->op == XR_LIR_INVOKE;
+    bool invoke = xr_lir_typed_invoke(term->op);
     /* An await of a worker that may throw produces its value on the first
      * edge and its business error on the second, and each target takes it.
      * A group join produces no value, only the business error. */
@@ -55,7 +55,7 @@ static bool lower_selected_edge(LowerFunction *f, uint32_t from, uint32_t ordina
     const XrXirInstruction *call = invoke || await ? lower_term(c, f->source, from) : NULL;
     uint32_t target = invoke ? call->targets[ordinal] : 0;
     XrLirType produced = invoke ?
-        (ordinal ? lower_type(c,c->source->functions[call->immediate].error_type) : term->type) :
+        (ordinal ? lower_type(c,lower_origin_error(c,f->source,call)) : term->type) :
         await ? (ordinal ? lower_type(c,lower_task_error(c,xr_xir_operand_type(f->source,call->args[0]))) : term->type) :
         XR_LIR_UNIT;
     uint32_t offset = produced != XR_LIR_UNIT;
@@ -183,7 +183,7 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
     if (term->edge_count < 2)
         return !term->edge_count || lower_edge_owners(f, f->blocks[b], &term->edges[0]);
     Lower *c = f->owner;
-    bool invoke = term->op == XR_LIR_INVOKE;
+    bool invoke = xr_lir_typed_invoke(term->op);
     bool managed = invoke, cells = false;
     for (uint32_t e = 0; e < term->edge_count; ++e)
         cells |= lower_array_cells_edge(f, b, e);
