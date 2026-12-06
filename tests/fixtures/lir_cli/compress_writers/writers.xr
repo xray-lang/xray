@@ -1,0 +1,22 @@
+import compress
+import encoding
+
+fn verify() {
+    const empty = ""
+    const stored = compress.deflate(empty.bytes(), 0)
+    const zlibStored = compress.zlibCompress(empty.bytes(), 0)
+    const gzipStored = compress.gzip(empty.bytes(), 0)
+    print(encoding.hexEncode(stored[:]))
+    print(encoding.hexEncode(zlibStored[:]))
+    print(encoding.hexEncode(gzipStored[:]))
+
+    const repeated = "ABABABABABABABABABABABABABABABAB"
+    const fixed = compress.deflate(repeated.bytes())
+    const zlibFixed = compress.zlibCompress(repeated.bytes())
+    const gzipFixed = compress.gzip(repeated.bytes())
+    print(encoding.hexEncode(fixed[:]))
+    print(encoding.hexEncode(zlibFixed[:]))
+    print(encoding.hexEncode(gzipFixed[:]))
+}
+
+verify()

@@ -205,9 +205,10 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
     return kind == XRT_VALUE_I64 || kind == XRT_VALUE_BOOL || kind == XRT_VALUE_F64 || kind == XRT_VALUE_RUNE ||
         plan->view.json_scalar || (!named && (kind == XRT_VALUE_U8 || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
             xrt_value_spec_payloadless_sum(&plan->view))) ||
-        kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
+        kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_U8 ||
+        xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||
-        (named && (kind == XRT_VALUE_ARRAY_U8 || kind == XRT_VALUE_ARRAY_STRING ||
+        (named && (kind == XRT_VALUE_ARRAY_STRING ||
             record_map_kind(kind) || record_checked_array(&plan->view) || class_only_field(&plan->view))) ||
         (kind == XRT_VALUE_NULLABLE && (managed_nullable(plan, named) ||
             (scalar_optionals ? scalar_optional(plan) : optional_i64(&plan->view))));
