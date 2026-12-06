@@ -212,7 +212,7 @@ int main(int argc, char **argv) {
                 !strcmp(argv[1], "offset-bad-source") ? 3 : 1;
         }
         CHECK(atexit(callback) == 0);
-        xrt_run_standalone(&xrt_standalone_source_map, invoke, &call);
+        xrt_run_standalone(&xrt_standalone_source_map, invoke, &call, 0);
         fputs("AFTER_CALL\n", stderr); return 77;
     }
     embedded();

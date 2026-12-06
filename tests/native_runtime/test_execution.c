@@ -299,7 +299,7 @@ static void managed_test_session_close_only(void) {
     XrtLocationOwner *where = locations("session-metadata-close.xr");
     XrtSourceMap sources = {xrt_locations_get(where, 1), xrt_locations_count(where), NULL, 0};
     XrtSynchronousStateRoot actions[] = {session_metadata_failure, session_after_metadata};
-    XrtNativeTestFile file = {&sources, NULL, session_initialize, actions, 2};
+    XrtNativeTestFile file = {&sources, NULL, session_initialize, actions, 2, 0};
     for (unsigned retire = 0; retire < 2; ++retire) {
         MetadataRetirement call = {.fail_guest=true};
         metadata_retirement = &call;
@@ -1455,7 +1455,7 @@ static void standalone_state_string(void) {
     XrtModuleLayoutSpec spec = {&image,&module,1,NULL,0,&slot,1,8,8};
     XrtSourceLocation location = {"standalone-state.xr",19,1,1,0,0}; XrtSourceMap map = {&location,1,NULL,0};
     unsigned completed = 0;
-    xrt_run_standalone_state(&map,state_string_root,&completed,&spec);
+    xrt_run_standalone_state(&map,state_string_root,&completed,&spec,0);
     CHECK(completed == 1 && !xrt_value_root_active());
 }
 

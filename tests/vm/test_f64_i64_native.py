@@ -105,7 +105,7 @@ int main(int argc,char **argv){
     else:
         text += '  static const XrtSourceLocation location={"convert.xr",10,7,9,7,19};\n  static const XrtSourceMap descriptor={&location,1,NULL,0};const XrtSourceMap *map=&descriptor;\n'
     text += r'''
-  uint64_t bits=fraction_rows[index].input;xrt_run_standalone(map,failed,&bits);return 3;
+  uint64_t bits=fraction_rows[index].input;xrt_run_standalone(map,failed,&bits,0);return 3;
 #ifndef CONVERSION_RANGE_INDEX
  }
  if(argc!=1)return 4;

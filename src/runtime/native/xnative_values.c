@@ -198,6 +198,23 @@ XR_FUNC bool xrt_native_values_live_counters(const XrtValueRoot *owner, XrtManag
         xrt_billing_live_values(owner->managed->billing, output);
 }
 
+static XrtManagedLiveValues runtime_live_values(uint32_t source_id) {
+    XrtManagedLiveValues counts = {0};
+    if (!xrt_native_values_live_counters(xrt_value_root_current(source_id), &counts))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source_id);
+    return counts;
+}
+XRAY_API int64_t xrt_runtime_live_bytes(uint32_t source_id) {
+    size_t bytes = runtime_live_values(source_id).bytes;
+    XR_CHECK((uint64_t)bytes <= INT64_MAX, "live storage fits the language counter");
+    return (int64_t)bytes;
+}
+XRAY_API int64_t xrt_runtime_live_objects(uint32_t source_id) {
+    size_t objects = runtime_live_values(source_id).objects;
+    XR_CHECK((uint64_t)objects <= INT64_MAX, "live objects fit the language counter");
+    return (int64_t)objects;
+}
+
 XR_FUNC XrtManagedStatus xrt_native_values_stat_prepare(XrtValueRoot *owner, XrtBillingOwner **billing,
     XrOsFileMetadataOwner **output) {
     if (!owner || owner->implicit || !output || *output) return XRT_MANAGED_ARGUMENT;
@@ -1066,7 +1083,11 @@ static void native_json_host_root(void *context) {
 }
 
 static XrtExecutionStatus native_json_host_run(const XrtSourceMap *sources, XrtValueRoot *root,
-    XrtExecutionFailure *failure, XrtSynchronousRoot entry, void *context) {
+    XrtExecutionFailure *failure, XrtSynchronousRoot entry, void *context, uint32_t flags) {
+    if (flags & ~(uint32_t)XRT_EXECUTION_TRACK_LIVE_VALUES) return XRT_EXECUTION_INVALID;
+    bool track = (flags & XRT_EXECUTION_TRACK_LIVE_VALUES) != 0;
+    if (track && root->managed && !xrt_billing_tracks_live_values(root->managed->billing))
+        return XRT_EXECUTION_INVALID;
     XrtLocationOwner *locations = NULL;
     XrtLocationStatus located = xrt_locations_create(sources->locations, sources->count, &locations);
     if (located == XRT_LOCATION_INVALID) return XRT_EXECUTION_INVALID;
@@ -1075,14 +1096,17 @@ static XrtExecutionStatus native_json_host_run(const XrtSourceMap *sources, XrtV
             .detail.value={.status=located == XRT_LOCATION_LIMIT ? XR_XIR_VALUE_LIMIT : XR_XIR_VALUE_OOM}};
         return XRT_EXECUTION_FAILURE;
     }
+    bool previous = root->track_live_values;
+    if (track) root->track_live_values = true;
     XrtExecutionStatus status = xrt_run_embedded_owned(locations, failure, entry, context, root);
+    root->track_live_values = previous;
     xrt_locations_release(locations);
     return status;
 }
 
 XR_FUNCDEF XrtExecutionStatus xrt_native_json_host_take(const XrtSourceMap *sources, const XrtValueImage *image,
     uint32_t type, XrtNativeJsonHostProduce produce, XrtValueRoot *root, XrtExecutionFailure *failure,
-    XrtNativeJsonHostValue **empty) {
+    XrtNativeJsonHostValue **empty, uint32_t flags) {
     if (!sources || !image || !image->types || !type || type > image->type_count || !produce ||
         !root || !failure || failure->kind || !empty || *empty ||
         image->types[type - 1].variant_count != XR_XIR_JSON_ARM_COUNT ||
@@ -1100,7 +1124,7 @@ XR_FUNCDEF XrtExecutionStatus xrt_native_json_host_take(const XrtSourceMap *sour
     value->image = image;
     value->type = type;
     NativeJsonHostRoot call = {value, produce};
-    XrtExecutionStatus status = native_json_host_run(sources, root, failure, native_json_host_root, &call);
+    XrtExecutionStatus status = native_json_host_run(sources, root, failure, native_json_host_root, &call, flags);
     if (status == XRT_EXECUTION_COMPLETED) *empty = value;
     else xrt_native_json_host_drop(&value);
     return status;
@@ -1135,12 +1159,13 @@ static void native_json_host_read(void *context) {
 
 XR_FUNCDEF XrtExecutionStatus xrt_native_json_host_receive(const XrtSourceMap *sources,
     const XrtValueImage *image, uint32_t type, XrtNativeJsonHostRead read,
-    XrtValueRoot *root, XrtExecutionFailure *failure, const XrtNativeJsonHostValue *value, int64_t *output) {
+    XrtValueRoot *root, XrtExecutionFailure *failure, const XrtNativeJsonHostValue *value,
+    int64_t *output, uint32_t flags) {
     if (!sources || !read || !root || !failure || failure->kind || !output ||
         !native_json_host_matches(value, image, type))
         return XRT_EXECUTION_INVALID;
     NativeJsonHostRead call = {value, read, 0};
-    XrtExecutionStatus status = native_json_host_run(sources, root, failure, native_json_host_read, &call);
+    XrtExecutionStatus status = native_json_host_run(sources, root, failure, native_json_host_read, &call, flags);
     if (status == XRT_EXECUTION_COMPLETED) *output = call.result;
     return status;
 }

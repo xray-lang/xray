@@ -2854,10 +2854,15 @@ static uint32_t lower_os_query(const Lower *c, uint32_t function) {
 }
 
 static XrLirExternKind lower_runtime_external(const Lower *c, uint32_t function) {
-    if (c->source->declarations->functions[function].native_callable == XR_NATIVE_CALLABLE_RUNTIME_FINALIZER_COUNT &&
-        xir_native_callable_verify(c->source, function) == XR_XIR_OK)
-        return XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT;
-    return XR_LIR_EXTERN_NONE;
+    uint32_t id = c->source->declarations->functions[function].native_callable;
+    if (!xir_runtime_native_id(id) || xir_native_callable_verify(c->source, function) != XR_XIR_OK)
+        return XR_LIR_EXTERN_NONE;
+    switch (id) {
+    case XR_NATIVE_CALLABLE_RUNTIME_FINALIZER_COUNT: return XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT;
+    case XR_NATIVE_CALLABLE_RUNTIME_LIVE_BYTES: return XR_LIR_EXTERN_RUNTIME_LIVE_BYTES;
+    case XR_NATIVE_CALLABLE_RUNTIME_LIVE_OBJECTS: return XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS;
+    default: return XR_LIR_EXTERN_NONE;
+    }
 }
 
 static XrNativeHostShape lower_host_abi(const Lower *c, uint32_t function, uint32_t fields[2]) {

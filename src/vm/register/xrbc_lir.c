@@ -109,6 +109,16 @@ static XrRbcNativeKind rbc_lir_math_native(XrLirExternKind kind) {
     }
 }
 
+static XrRbcNativeKind rbc_lir_scalar_host_native(XrLirExternKind kind) {
+    switch (kind) {
+    case XR_LIR_EXTERN_OS_CPU_COUNT: return XR_RBC_NATIVE_OS_CPU_COUNT;
+    case XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT: return XR_RBC_NATIVE_RUNTIME_FINALIZER_COUNT;
+    case XR_LIR_EXTERN_RUNTIME_LIVE_BYTES: return XR_RBC_NATIVE_RUNTIME_LIVE_BYTES;
+    case XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS: return XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS;
+    default: return XR_RBC_NATIVE_COUNT;
+    }
+}
+
 static bool rbc_lir_native(uint32_t mapping) {
     return mapping >= RBC_LIR_NATIVE_BASE && mapping < RBC_LIR_NATIVE_BASE + XR_RBC_NATIVE_COUNT;
 }
@@ -954,11 +964,9 @@ static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *m
                             mapping[i.callee - 1] = RBC_LIR_NATIVE_BASE + XR_RBC_NATIVE_MATH_LERP;
                             continue;
                         }
+                        XrRbcNativeKind native = rbc_lir_scalar_host_native(callee.extern_kind);
                         if (callee.kind == XR_LIR_FUNCTION_EXTERNAL && i.op == XR_LIR_CALL &&
-                            (callee.extern_kind == XR_LIR_EXTERN_OS_CPU_COUNT ||
-                             callee.extern_kind == XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT)) {
-                            XrRbcNativeKind native = callee.extern_kind == XR_LIR_EXTERN_OS_CPU_COUNT ?
-                                XR_RBC_NATIVE_OS_CPU_COUNT : XR_RBC_NATIVE_RUNTIME_FINALIZER_COUNT;
+                            native != XR_RBC_NATIVE_COUNT) {
                             mapping[i.callee - 1] = RBC_LIR_NATIVE_BASE + native;
                             continue;
                         }
@@ -3008,13 +3016,23 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
     }
     status = rbc_lir_locations(input, ids, count, p, d);
     if (status != XR_RBC_COMPILE_OK) goto done;
+    bool has_native = false, track_live_values = false;
     for (size_t i = 0; i < all; ++i) {
         if (!rbc_lir_native(mapping[i])) continue;
-        for (uint32_t kind = 0; kind < XR_RBC_NATIVE_COUNT; ++kind)
-            if (xr_rbc_native_shape((XrRbcNativeKind)kind).window_inputs)
-                p->natives[p->module.native_count++] = (XrRbcNativeKind)kind;
+        has_native = true;
+        if (xr_rbc_native_tracks_values((XrRbcNativeKind)(mapping[i] - RBC_LIR_NATIVE_BASE))) {
+            track_live_values = true;
+            break;
+        }
+    }
+    if (has_native) {
+        for (uint32_t index = 0; index < XR_RBC_NATIVE_COUNT; ++index) {
+            XrRbcNativeKind kind = (XrRbcNativeKind)index;
+            if (xr_rbc_native_shape(kind).window_inputs &&
+                (track_live_values || !xr_rbc_native_tracks_values(kind)))
+                p->natives[p->module.native_count++] = kind;
+        }
         p->module.natives = p->natives;
-        break;
     }
     status = XR_RBC_COMPILE_OUT_OF_MEMORY;
     XrRbcFunction *functions = xr_calloc(count, sizeof(*functions));

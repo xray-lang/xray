@@ -18,6 +18,7 @@ typedef struct XrtNativeTestFile {
     XrtSynchronousStateRoot initializer;
     const XrtSynchronousStateRoot *actions;
     uint32_t action_count;
+    uint32_t flags;
 } XrtNativeTestFile;
 
 #endif // XNATIVE_TEST_SESSION_H

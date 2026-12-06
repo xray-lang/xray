@@ -80,6 +80,7 @@ typedef struct LirC {
     /* Leaf waits of this task body detach its managed frame instead of
      * leaving it, so every owner stays in place across the suspension. */
     bool task_parks_frame, task_parks_aggregates, resolver, connector;
+    bool track_live_values;
     bool tasks, channels, atomics, explicit_checkpoint, guarded_await, task_arrays, iterators;
     /* The entry reaches go(main) or a foreign function that must run on the
      * main thread, so its root stays on the entry thread. */
@@ -564,6 +565,10 @@ static uint32_t c_block_group(const LirC *c, const XrLirFunctionData *f, uint32_
 
 static uint32_t c_current_group(const LirC *c) {
     return c_block_group(c, &c->request->module->functions[c->function.id - 1], c->block - 1);
+}
+
+static const char *c_execution_flags(const LirC *c) {
+    return c->track_live_values ? "XRT_EXECUTION_TRACK_LIVE_VALUES" : "0";
 }
 
 #include "xlir_c_state.inc.c"
@@ -1090,6 +1095,9 @@ static void c_admit(LirC *c) {
 #endif
                 continue;
             }
+            if (c->view.extern_kind == XR_LIR_EXTERN_RUNTIME_LIVE_BYTES ||
+                c->view.extern_kind == XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS)
+                c->track_live_values = true;
             c->runtime = true;
             continue;
         }
@@ -2638,10 +2646,10 @@ static void c_standalone_root(LirC *c, XrLirType result) {
     c_format(c, "%s xray_lir_entry(void) {\n", type);
     const char *runner = c->host_text_result ? "xrt_run_standalone_receiving_temp" : "xrt_run_standalone";
     if (result == XR_LIR_UNIT) {
-        c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, NULL);\n", runner);
+        c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, NULL, %s);\n", runner, c_execution_flags(c));
     } else {
         c_format(c, "    %s result;\n", type);
-        c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, &result);\n", runner);
+        c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, &result, %s);\n", runner, c_execution_flags(c));
         c_text(c, "    return result;\n");
     }
     c_text(c, "}\n\n");
@@ -2671,8 +2679,8 @@ static void c_hosted_entry(LirC *c, XrLirType result) {
     const char *runner = c->state ?
         (c->host_text_result ? "xrt_run_standalone_state_receiving_temp" : "xrt_run_standalone_state") :
         (c->host_text_result ? "xrt_run_standalone_receiving_temp" : "xrt_run_standalone");
-    c_format(c, "    %s(&xrt_standalone_source_map, xrl_hosted_invoke, &host%s);\n",
-        runner, c->state ? ", &xrl_state_spec" : "");
+    c_format(c, "    %s(&xrt_standalone_source_map, xrl_hosted_invoke, &host%s, %s);\n",
+        runner, c->state ? ", &xrl_state_spec" : "", c_execution_flags(c));
     if (has_result) c_text(c, "    return host.result;\n");
     c_text(c, "}\n");
 }

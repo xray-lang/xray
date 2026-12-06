@@ -21,6 +21,7 @@
   "guarded_sleep_wake": {"exit": 0, "stdout": "-1\nrestored\n0\nrestored\n1\nrestored\n", "stderr": ""},
   "guarded_sleep_mask": {"exit": 0, "stdout": "1\nmasked\n3\n3\n", "stderr": ""},
   "json_live_receive": {"exit": 0, "stdout": "19\n3\nroot-alive\n", "stderr": ""},
+  "runtime_live_worker": {"exit": 0, "stdout": "0\ntrue\ntrue\n16\n7\n0\n", "stderr": ""},
   "task_local_worker_first_key": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "task_local_worker_key": {"exit": 0, "stdout": "replacement\ndefault\n1\n23\nsnapshot\n", "stderr": ""},
   "task_local_worker_default": {"exit": 0, "stdout": "42\n", "stderr": ""},

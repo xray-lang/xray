@@ -238,9 +238,9 @@ static void c_state_root(LirC *c, XrLirType result) {
     c_function_name(c, c->request->entry.id); c_text(c, "(state);\n}\n\n");
     c_format(c, "%s xray_lir_entry(void) {\n", type);
     if (result != XR_LIR_UNIT) c_format(c, "    %s result = {0};\n", type);
-    c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, %s, &xrl_state_spec);\n",
+    c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, %s, &xrl_state_spec, %s);\n",
         c->host_text_result ? "xrt_run_standalone_state_receiving_temp" : "xrt_run_standalone_state",
-        result == XR_LIR_UNIT ? "NULL" : "&result");
+        result == XR_LIR_UNIT ? "NULL" : "&result", c_execution_flags(c));
     if (result != XR_LIR_UNIT) c_text(c, "    return result;\n");
     c_text(c, "}\n\n");
 }
@@ -265,6 +265,6 @@ static void c_test_session_roots(LirC *c) {
         c_format(c, "    xrl_test_root_%" PRIu32 ",\n", i + 1);
     c_text(c, "};\n\n");
     c_format(c, "const XrtNativeTestFile xrl_test_file = {\n"
-        "    &xrt_standalone_source_map, %s, xrl_test_root_0, xrl_test_actions, %" PRIu32 "\n};\n",
-        c->state ? "&xrl_state_spec" : "NULL", c->test_action_count);
+        "    &xrt_standalone_source_map, %s, xrl_test_root_0, xrl_test_actions, %" PRIu32 ", %s\n};\n",
+        c->state ? "&xrl_state_spec" : "NULL", c->test_action_count, c_execution_flags(c));
 }

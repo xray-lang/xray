@@ -633,13 +633,11 @@ static void c_values_root(LirC *c) {
         "    status = xrt_managed_frame_leave(root, landing);\n"
         "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n}\n"
         "XrtManagedHeader *xray_lir_entry(void) {\n    XrtManagedHeader *result = NULL;\n");
-    c_text(c, c->host_text_result ?
-        (c->state ?
-            "    xrt_run_standalone_state_receiving_temp(&xrt_standalone_source_map, xrl_invoke, &result, &xrl_state_spec);\n" :
-            "    xrt_run_standalone_receiving_temp(&xrt_standalone_source_map, xrl_invoke, &result);\n") :
-        (c->state ?
-            "    xrt_run_standalone_state(&xrt_standalone_source_map, xrl_invoke, &result, &xrl_state_spec);\n" :
-            "    xrt_run_standalone(&xrt_standalone_source_map, xrl_invoke, &result);\n"));
+    const char *runner = c->state ?
+        (c->host_text_result ? "xrt_run_standalone_state_receiving_temp" : "xrt_run_standalone_state") :
+        (c->host_text_result ? "xrt_run_standalone_receiving_temp" : "xrt_run_standalone");
+    c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, &result%s, %s);\n",
+        runner, c->state ? ", &xrl_state_spec" : "", c_execution_flags(c));
     c_text(c, "    return result;\n}\n");
 }
 static void c_values_json_host_result(LirC *c) {
@@ -672,7 +670,8 @@ static void c_values_json_host_result(LirC *c) {
     c_text(c, "XrtExecutionStatus xray_lir_take_json(XrtValueRoot *root, XrtExecutionFailure *failure, "
         "XrtNativeJsonHostValue **empty) {\n"
         "    return xrt_native_json_host_take(&xrt_standalone_source_map, &xrl_value_image, ");
-    c_format(c, "UINT32_C(%" PRIu32 "), xrl_invoke, root, failure, empty);\n}\n", homes->result_type);
+    c_format(c, "UINT32_C(%" PRIu32 "), xrl_invoke, root, failure, empty, %s);\n}\n",
+        homes->result_type, c_execution_flags(c));
     c_format(c, "static int64_t xrl_read_json(const void *bytes) {\n    %s value;\n"
         "    memcpy(&value, bytes, sizeof(value));\n    return ", c_type(c, reader.parameter_types[0]));
     c_function_name(c, receiver.id);
@@ -680,7 +679,8 @@ static void c_values_json_host_result(LirC *c) {
     c_text(c, "XrtExecutionStatus xray_lir_receive_json(XrtValueRoot *root, XrtExecutionFailure *failure, "
         "const XrtNativeJsonHostValue *value, int64_t *output) {\n"
         "    return xrt_native_json_host_receive(&xrt_standalone_source_map, &xrl_value_image, ");
-    c_format(c, "UINT32_C(%" PRIu32 "), xrl_read_json, root, failure, value, output);\n}\n", homes->result_type);
+    c_format(c, "UINT32_C(%" PRIu32 "), xrl_read_json, root, failure, value, output, %s);\n}\n",
+        homes->result_type, c_execution_flags(c));
 }
 /* A borrowed literal reads the execution's String through a local that
  * the first executed definition in this call fills, so it needs no Frame;

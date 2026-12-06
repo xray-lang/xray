@@ -41,6 +41,9 @@ typedef struct XrRbcNativeShape {
     bool requires_typed_window;
 } XrRbcNativeShape;
 
+static inline bool xr_rbc_native_tracks_values(XrRbcNativeKind kind) {
+    return kind == XR_RBC_NATIVE_RUNTIME_LIVE_BYTES || kind == XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS;
+}
 static inline XrRbcNativeShape xr_rbc_native_shape(XrRbcNativeKind kind) {
     static const XrRbcNativeShape shapes[XR_RBC_NATIVE_COUNT] = {
         [XR_RBC_NATIVE_PRINT_I64] = {.window_inputs = 2},
@@ -50,6 +53,8 @@ static inline XrRbcNativeShape xr_rbc_native_shape(XrRbcNativeKind kind) {
         [XR_RBC_NATIVE_UTC_OFFSET_AT] = {.window_inputs = 2, .writes_result = true},
         [XR_RBC_NATIVE_OS_CPU_COUNT] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_RUNTIME_FINALIZER_COUNT] = {.window_inputs = 1, .writes_result = true},
+        [XR_RBC_NATIVE_RUNTIME_LIVE_BYTES] = {.window_inputs = 1, .writes_result = true},
+        [XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS] = {.window_inputs = 1, .writes_result = true},
 #define XR_MATH_RBC_SHAPE(tag, name, arity) \
         [XR_RBC_NATIVE_MATH_##tag] = {.window_inputs = (arity) + 1, .writes_result = true, .requires_typed_window = true},
         XR_MATH_HOST_OPERATIONS(XR_MATH_RBC_SHAPE)

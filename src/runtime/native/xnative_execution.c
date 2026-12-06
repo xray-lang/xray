@@ -822,6 +822,11 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     const XrtValueBinding previous_strings = xrt_value_root_bind((XrtValueBinding){.root=strings,.sources=map->count});
     XrtExecutionStatus result;
     if (XRT_SETJMP(target) == 0) {
+        if (strings->track_live_values && !strings->managed) {
+            XrtBillingOwner *billing = NULL;
+            XrtManagedStatus prepared = xrt_native_values_prepare(strings, &billing);
+            if (prepared != XRT_MANAGED_OK) xrt_native_managed_failure(prepared, 0);
+        }
         XrtManagedStatus started = xrt_sched_init(tasks);
         if (started != XRT_MANAGED_OK) xrt_native_managed_failure(started,0);
         root(context);
@@ -963,11 +968,16 @@ static bool source_map_valid(const XrtSourceMap *map) {
     return true;
 }
 
+static bool execution_tracks_live_values(uint32_t flags) {
+    XR_CHECK(!(flags & ~(uint32_t)XRT_EXECUTION_TRACK_LIVE_VALUES), "unknown execution flags");
+    return (flags & XRT_EXECUTION_TRACK_LIVE_VALUES) != 0;
+}
+
 XRAY_API void xrt_run_standalone_receiving_temp(const XrtSourceMap *map, XrtSynchronousRoot root,
-    void *context) {
+    void *context, uint32_t flags) {
     XR_CHECK(root && source_map_valid(map), "A receiving standalone root requires a valid prepared map");
     xrt_io_standalone_begin();
-    XrtValueRoot strings = {0};
+    XrtValueRoot strings = {.track_live_values=execution_tracks_live_values(flags)};
     XrtExecutionFailure failure = {0};
     XrtTempFailure receiver = {0};
     const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=&receiver,
@@ -977,10 +987,11 @@ XRAY_API void xrt_run_standalone_receiving_temp(const XrtSourceMap *map, XrtSync
     /* A completed run owns no rollback obligation. */
     XR_CHECK(!receiver.owner, "a completed standalone run holds no temporary rollback");
 }
-XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot root, void *context) {
+XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot root, void *context,
+    uint32_t flags) {
     XR_CHECK(root && source_map_valid(map), "A standalone root requires a valid prepared source map");
     xrt_io_standalone_begin();
-    XrtValueRoot strings = {0};
+    XrtValueRoot strings = {.track_live_values=execution_tracks_live_values(flags)};
     XrtExecutionFailure failure = {0};
     /* A failed drain leaves the handle owned until standalone process exit. */
     const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close,
@@ -1001,10 +1012,10 @@ static void state_root_invoke(void *context) {
 }
 
 XRAY_API void xrt_run_standalone_state(const XrtSourceMap *map, XrtSynchronousStateRoot root,
-    void *context, const XrtModuleLayoutSpec *spec) {
+    void *context, const XrtModuleLayoutSpec *spec, uint32_t flags) {
     XR_CHECK(root && spec && source_map_valid(map), "A state root requires a prepared map and layout");
     xrt_io_standalone_begin();
-    XrtValueRoot values = {0};
+    XrtValueRoot values = {.track_live_values=execution_tracks_live_values(flags)};
     XrtBillingOwner *billing = NULL;
     XrtModuleLayout *layout = NULL;
     XrtModuleState *state = NULL;
@@ -1031,10 +1042,10 @@ XRAY_API void xrt_run_standalone_state(const XrtSourceMap *map, XrtSynchronousSt
 }
 
 XRAY_API void xrt_run_standalone_state_receiving_temp(const XrtSourceMap *map, XrtSynchronousStateRoot root,
-    void *context, const XrtModuleLayoutSpec *spec) {
+    void *context, const XrtModuleLayoutSpec *spec, uint32_t flags) {
     XR_CHECK(root && spec && source_map_valid(map), "A receiving state root requires a prepared map and layout");
     xrt_io_standalone_begin();
-    XrtValueRoot values = {0};
+    XrtValueRoot values = {.track_live_values=execution_tracks_live_values(flags)};
     XrtBillingOwner *billing = NULL;
     XrtModuleLayout *layout = NULL;
     XrtModuleState *state = NULL;
@@ -1206,6 +1217,7 @@ static XrtExecutionStatus native_test_step(void *context, XrtModuleLayout *layou
             .detail.value={.status=xrt_host_io_failure(closed)}};
         return XRT_EXECUTION_FAILURE;
     }
+    root->track_live_values = execution_tracks_live_values(file->flags);
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = xrt_native_values_prepare(root, &billing);
     if (status != XRT_MANAGED_OK) {

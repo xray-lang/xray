@@ -1231,12 +1231,21 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     execution->module_snapshot = *module;
     execution->module = sealed ? sealed->module : &execution->module_snapshot;
     module = execution->module;
+    XrtManagedStatus monitor = XRT_MANAGED_OK;
     if (request->monitoring_parent) {
-        XrtManagedStatus status = xrt_native_values_prepare_child(&execution->values, request->monitoring_parent);
-        if (status != XRT_MANAGED_OK) {
-            xr_rbc_execution_free(&execution);
-            return status == XRT_MANAGED_OOM ? XR_RBC_OUT_OF_MEMORY : XR_RBC_VALUE_FAILURE;
+        monitor = xrt_native_values_prepare_child(&execution->values, request->monitoring_parent);
+    } else {
+        for (size_t n = 0; n < module->native_count; ++n) {
+            if (!xr_rbc_native_tracks_values(module->natives[n])) continue;
+            execution->values.track_live_values = true;
+            XrtBillingOwner *billing = NULL;
+            monitor = xrt_native_values_prepare(&execution->values, &billing);
+            break;
         }
+    }
+    if (monitor != XRT_MANAGED_OK) {
+        xr_rbc_execution_free(&execution);
+        return monitor == XRT_MANAGED_OOM ? XR_RBC_OUT_OF_MEMORY : XR_RBC_VALUE_FAILURE;
     }
     if (json_input) {
         if (!xr_signed_rc_retain(&request->json_input->references)) {
