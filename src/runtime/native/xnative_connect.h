@@ -7,6 +7,7 @@
 #define XRAY_NATIVE_CONNECT_H
 
 #include "os/os_net_connect.h"
+#include "xnative_value_image.h"
 #include "xray_native_managed_root.h"
 #include "xray_native_task.h"
 
@@ -24,10 +25,11 @@ typedef struct XrtConnectWait {
  * The frame outlives the wait. Finish requires the active receiving root,
  * and drop consumes the slot. The provider owns the socket until transfer. */
 XR_FUNC XrtManagedStatus xrt_native_connect_begin(const struct XrtStringBacking *, int64_t port,
-    int64_t deadline_ms, XrtConnectWait *, XrtManagedFrame *, size_t slot, XrOsConnectStatus *);
+    int64_t deadline_ms, XrtBoundClass, XrtConnectWait *, XrtManagedFrame *, size_t slot, XrOsConnectStatus *);
 XR_FUNC XrtManagedStatus xrt_native_connect_finish(XrtConnectWait *, XrOsConnectStatus *);
 XR_FUNC void xrt_native_connect_drop(XrtConnectWait *);
 /* A native use of a held socket owner may borrow its descriptor synchronously. */
-XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *, xr_socket_t *descriptor);
+XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *, const XrtValuePlan *, xr_socket_t *descriptor);
+XR_FUNC XrtManagedStatus xrt_host_connect_bind(XrtBillingOwner *, XrtManagedLease, XrtManagedOps **);
 
 #endif

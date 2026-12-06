@@ -11,6 +11,7 @@
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_task_record.h"
 #include "runtime/native/xnative_values.h"
+#include "shared/xnative_declaration.h"
 #include "xray_native_values.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +27,7 @@ typedef struct Probe {
     XrtManagedFrame *frame;
     XrtTaskHandle child, peer;
     XrtConnectWait wait;
+    XrtBoundClass binding;
     struct Probe *batch_gate;
     unsigned submitted;
     ConnectMode mode;
@@ -109,7 +111,7 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
     CHECK(xrt_managed_slot_borrow(probe->frame, 1, &owner) == XRT_MANAGED_OK);
     if (probe->mode == ACCEPT) {
         xr_socket_t fd = XR_INVALID_SOCKET;
-        CHECK(status == XR_OS_CONNECT_OK && xrt_connect_socket_borrow(owner, &fd));
+        CHECK(status == XR_OS_CONNECT_OK && xrt_connect_socket_borrow(owner, probe->binding.plan, &fd));
         if (probe->batch_gate) {
             struct sockaddr_in address = {0};
             socklen_t size = sizeof(address);
@@ -150,12 +152,12 @@ static XrtTaskStep begin_connect(void *context, uint32_t role, const int64_t *ar
         CHECK(xrt_native_values_prepare(xrt_value_root_active(), &billing) == XRT_MANAGED_OK);
         xrt_billing_owner_fail_after(billing, 0);
         CHECK(xrt_native_connect_begin((const XrtStringBacking *)address, probe->port,
-            (int64_t)probe->deadline, &probe->wait, probe->frame, 1, &status) == XRT_MANAGED_OOM &&
+            (int64_t)probe->deadline, probe->binding, &probe->wait, probe->frame, 1, &status) == XRT_MANAGED_OOM &&
             !probe->wait.request);
         xrt_billing_owner_fail_after(billing, SIZE_MAX);
     }
     CHECK(xrt_native_connect_begin((const XrtStringBacking *)address, probe->port,
-        (int64_t)probe->deadline, &probe->wait, probe->frame, 1, &status) == XRT_MANAGED_OK);
+        (int64_t)probe->deadline, probe->binding, &probe->wait, probe->frame, 1, &status) == XRT_MANAGED_OK);
     CHECK(status == XR_OS_CONNECT_PENDING && probe->wait.ready == XRT_TASK_PARKED);
     if (probe->batch_gate) {
         Probe *gate = probe->batch_gate;
@@ -173,11 +175,30 @@ static XrtTaskStep begin_connect(void *context, uint32_t role, const int64_t *ar
         .drop_frame=drop_receiver,.wait_source=1};
 }
 
+static const size_t socket_owner_offset = 0;
+static const XrtValueImageType socket_types[] = {
+    {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1},
+    {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1,.element=1,
+        .class_storage=XR_NATIVE_DECLARATION_NET_CONN_STORAGE},
+};
+static const XrtValueImage socket_image = {.types=socket_types,.type_count=2,
+    .owned_offsets=&socket_owner_offset,.owned_count=1};
+
+static XrtValueImagePlans *socket_binding(XrtBoundClass *binding) {
+    XrtBillingOwner *billing = NULL;
+    XrtValueImagePlans *plans = NULL;
+    CHECK(xrt_native_values_prepare(xrt_value_root_active(), &billing) == XRT_MANAGED_OK);
+    CHECK(xrt_value_image_bind(billing, &socket_image, (XrtManagedLease){0}, &plans) == XRT_MANAGED_OK);
+    CHECK(xrt_value_image_class(plans, 2, binding) == XRT_MANAGED_OK);
+    return plans;
+}
+
 static void connect_run(void *context) {
     Probe *probe = context;
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 1;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    XrtValueImagePlans *plans = socket_binding(&probe->binding);
     CHECK(xrt_sched_spawn(s, begin_connect, probe, 0, NULL, 0, &probe->child) == XRT_MANAGED_OK);
     XrtTaskResult ready;
     CHECK(xrt_sched_await(s, probe->child, &ready) == XRT_MANAGED_OK && !probe->frame &&
@@ -192,6 +213,7 @@ static void connect_run(void *context) {
         xr_cond_broadcast(&probe->changed);
         xr_mutex_unlock(&probe->lock);
     }
+    xrt_value_image_drop(&plans);
 }
 
 /* Gate the first provider call until the same execution has enrolled
@@ -201,9 +223,13 @@ static void connect_batch(void *context) {
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 1;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
-    for (size_t i = 0; i < CONNECT_BATCH; ++i)
+    XrtBoundClass binding = {0};
+    XrtValueImagePlans *plans = socket_binding(&binding);
+    for (size_t i = 0; i < CONNECT_BATCH; ++i) {
+        probes[i].binding = binding;
         CHECK(xrt_sched_spawn(s, begin_connect, &probes[i], 0, NULL, 0, &probes[i].child) ==
             XRT_MANAGED_OK);
+    }
     for (size_t i = 0; i < CONNECT_BATCH; ++i) {
         Probe *probe = &probes[i];
         XrtTaskResult ready;
@@ -212,6 +238,7 @@ static void connect_batch(void *context) {
         CHECK(xrt_sched_release(s, probe->child) == XRT_MANAGED_OK);
     }
     CHECK(probes[0].batch_gate->submitted == CONNECT_BATCH);
+    xrt_value_image_drop(&plans);
 }
 
 static void connect_retired(void *context) {

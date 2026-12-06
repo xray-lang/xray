@@ -24,6 +24,7 @@
 #include "os/os_thread.h"
 #include "os/os_time.h"
 #include "shared/xerror_codes.h"
+#include "shared/xnative_declaration.h"
 #include <inttypes.h>
 #include <stddef.h>
 #include <stdio.h>

@@ -15,6 +15,10 @@
 #include "xnative_values.h"
 #include "xnative_channel.h"
 #include "xnative_host_file.h"
+#include "base/xplatform.h"
+#ifdef XR_OS_POSIX
+#include "xnative_connect.h"
+#endif
 #include "xnative_host_stat.h"
 #include "shared/xnative_declaration.h"
 #include "xnative_managed_root.h"
@@ -452,9 +456,13 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
         return false;
     if (spec->class_storage == XR_NATIVE_DECLARATION_FILE_STAT)
         return !spec->class_parent && xrt_host_stat_row_matches(&spec->element->view);
-    if (spec->class_storage)
-        return spec->class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE && !spec->class_parent &&
-            !spec->element->view.field_count;
+    if (spec->class_storage) {
+        bool storage = spec->class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE;
+#ifdef XR_OS_POSIX
+        storage |= spec->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
+#endif
+        return storage && !spec->class_parent && !spec->element->view.field_count;
+    }
     const XrtValuePlanSpec *payload = &spec->element->view;
     for (size_t i = 0; i < payload->field_count; ++i) {
         const XrtValueSlotSpec *field = &payload->fields[i];
@@ -831,6 +839,10 @@ XR_FUNCDEF XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *billing,
     XrtManagedLease identity = {(void *)class_plan, class_plan_retain, class_plan_drop};
     if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_FILE_STORAGE)
         return xrt_host_file_bind(billing, identity, empty);
+#ifdef XR_OS_POSIX
+    if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE)
+        return xrt_host_connect_bind(billing, identity, empty);
+#endif
     const XrtValuePlanSpec *payload = &class_plan->view.element->view;
     size_t guards = 0;
     if (class_has_guards(payload) && !extent_add(&guards, payload->field_count, sizeof(bool)))

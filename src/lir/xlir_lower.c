@@ -52,6 +52,7 @@
 #include "../base/xchecks.h"
 #include "../base/xhash.h"
 #include "../base/xmalloc.h"
+#include "../base/xplatform.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

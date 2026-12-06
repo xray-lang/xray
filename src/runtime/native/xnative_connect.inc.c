@@ -23,7 +23,6 @@ typedef struct XrtConnectRequest {
 
 typedef struct XrtConnectService {
     XrtScheduler *scheduler;
-    XrtManagedOps *socket_ops;
     xr_thread_t worker;
     XrtConnectRequest *first, *last;
     int interrupt[2];
@@ -50,13 +49,26 @@ static void connect_socket_drop(XrtManagedHeader *header, void *context) {
     if (owner->owned) xr_os_connect_close(&owner->descriptor);
 }
 
-static const XrtRuntimeTypeSpec connect_socket_spec = {
-    .fixed_size=sizeof(XrtConnectSocket), .alignment=_Alignof(XrtConnectSocket),
-    .capacity_offset=SIZE_MAX, .drop_payload=connect_socket_drop
-};
+XR_FUNC XrtManagedStatus xrt_host_connect_bind(XrtBillingOwner *billing, XrtManagedLease identity,
+    XrtManagedOps **empty) {
+    XrtRuntimeTypePlan *plan = NULL;
+    XrtRuntimeTypeSpec spec = {.fixed_size=sizeof(XrtConnectSocket),.alignment=_Alignof(XrtConnectSocket),
+        .capacity_offset=SIZE_MAX,.drop_payload=connect_socket_drop,.code=identity};
+    XrtManagedStatus status = xrt_runtime_type_plan_new(billing, &spec, &plan);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, plan, empty);
+    xrt_runtime_type_plan_drop(plan);
+    return status;
+}
 
-XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *header, xr_socket_t *descriptor) {
-    if (!descriptor || !xrt_managed_layout_matches_static(header, &connect_socket_spec)) return false;
+static bool connect_storage(const XrtValuePlan *plan) {
+    XrtValuePlanSpec spec;
+    return xrt_value_plan_view(plan, &spec) == XRT_MANAGED_OK && spec.kind == XRT_VALUE_CLASS &&
+        spec.class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
+}
+
+XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *header, const XrtValuePlan *plan,
+    xr_socket_t *descriptor) {
+    if (!descriptor || !connect_storage(plan) || !xrt_class_backing_matches(header, plan)) return false;
     const XrtConnectSocket *socket = (const XrtConnectSocket *)header;
     if (!socket->owned) return false;
     *descriptor = socket->descriptor;
@@ -235,7 +247,6 @@ static void *connect_worker(void *context) {
 }
 
 static void connect_service_drop(XrtBillingOwner *billing, XrtConnectService *service) {
-    xrt_managed_ops_drop(service->socket_ops);
     xr_os_connect_close(&service->interrupt[0]);
     xr_os_connect_close(&service->interrupt[1]);
     xrt_managed_metadata_free(billing, service, sizeof(*service));
@@ -248,12 +259,7 @@ static XrtManagedStatus connect_service_get(XrtScheduler *s, XrtConnectService *
         if (status != XRT_MANAGED_OK) return status;
         XrtConnectService *service = memory;
         *service = (XrtConnectService){.scheduler=s,.interrupt={-1,-1}};
-        XrtRuntimeTypePlan *plan = NULL;
-        status = xrt_runtime_type_plan_new(s->billing, &connect_socket_spec, &plan);
-        if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(s->billing, plan, &service->socket_ops);
-        xrt_runtime_type_plan_drop(plan);
-        if (status == XRT_MANAGED_OK && !xr_os_connect_interrupt_open(service->interrupt))
-            status = XRT_MANAGED_OOM;
+        if (!xr_os_connect_interrupt_open(service->interrupt)) status = XRT_MANAGED_OOM;
         if (status == XRT_MANAGED_OK) {
             sched_leave_solo(s->core);
             if (!xr_thread_create(&service->worker, connect_worker, service)) status = XRT_MANAGED_OOM;
@@ -316,11 +322,13 @@ static XrtManagedStatus connect_submit(XrtConnectService *service, const XrtStri
 }
 
 XR_FUNC XrtManagedStatus xrt_native_connect_begin(const XrtStringBacking *literal, int64_t port,
-    int64_t deadline_ms, XrtConnectWait *wait, XrtManagedFrame *frame, size_t slot, XrOsConnectStatus *out) {
+    int64_t deadline_ms, XrtBoundClass binding, XrtConnectWait *wait,
+    XrtManagedFrame *frame, size_t slot, XrOsConnectStatus *out) {
     XrtScheduler *s = xrt_execution_tasks();
     XrtValueRoot *values = xrt_value_root_active();
     XrtManagedHeader *dest = NULL;
     if (!s || !values || values->implicit || !out || !wait || wait->request || wait->frame || wait->ready ||
+        !binding.ops || !connect_storage(binding.plan) ||
         !xrt_backing_string_matches((const XrtManagedHeader *)literal) ||
         xrt_managed_frame_root(frame) != xrt_native_values_existing_root(values) ||
         xrt_managed_slot_borrow(frame, slot, &dest) != XRT_MANAGED_OK || dest) return XRT_MANAGED_ARGUMENT;
@@ -342,7 +350,9 @@ XR_FUNC XrtManagedStatus xrt_native_connect_begin(const XrtStringBacking *litera
     }
     XrtManagedHeader *payload = NULL;
     if (status == XRT_MANAGED_OK)
-        status = xrt_managed_slot_prepare(frame, slot, service->socket_ops, sizeof(XrtConnectSocket), &payload);
+        status = xrt_managed_slot_prepare(frame, slot, binding.ops, sizeof(XrtConnectSocket), &payload);
+    if (status == XRT_MANAGED_OK && !xrt_class_backing_matches(payload, binding.plan))
+        status = XRT_MANAGED_ARGUMENT;
     if (status == XRT_MANAGED_OK) {
         status = connect_submit(service, literal, (uint16_t)port, (uint64_t)deadline_ms, wait, payload);
         if (status == XRT_MANAGED_OK) {

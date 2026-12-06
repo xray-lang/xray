@@ -16,6 +16,7 @@
 #include "xlir_verify.h"
 #include "../base/xchecks.h"
 #include "../base/xmalloc.h"
+#include "../base/xplatform.h"
 #include "../base/xhash.h"
 #include <string.h>
 
