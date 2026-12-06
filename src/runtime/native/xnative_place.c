@@ -91,6 +91,43 @@ XR_FUNCDEF XrtManagedStatus xrt_place_replacement_publish(XrtPlaceReplacement *r
 XR_FUNCDEF XrtManagedStatus xrt_place_replacement_end(XrtPlaceReplacement *replacement) {
     return xrt_managed_slot_reserved_end(replacement);
 }
+XR_FUNCDEF XrtManagedStatus xrt_place_update_begin(XrtPlace binding, XrtPlaceUpdate *output) {
+    if (!output || output->domain.owner) return XRT_MANAGED_ARGUMENT;
+    PlaceLocation location;
+    XrtManagedStatus status = place_location(binding, &location);
+    if (status != XRT_MANAGED_OK) return status;
+    status = xrt_managed_domain_enter(location.slot);
+    if (status != XRT_MANAGED_OK) return status;
+    status = place_check(location, XRT_PLACE_REPLACE);
+    if (status == XRT_MANAGED_OK && (!*location.slot.owner || !xrt_managed_domain_held(location.slot)))
+        status = XRT_MANAGED_ARGUMENT;
+    if (status != XRT_MANAGED_OK) {
+        xrt_managed_domain_leave(location.slot);
+        return status;
+    }
+    *output = (XrtPlaceUpdate){.domain=location.slot, .local=!location.external};
+    return XRT_MANAGED_OK;
+}
+XR_FUNCDEF void xrt_place_update_publish(XrtPlaceUpdate *update, XrtManagedHeader *owned) {
+    XR_CHECK(update && update->domain.owner && owned && xrt_managed_domain_held(update->domain),
+        "only a held update publishes a committed owner");
+    XrtManagedHeader *old = *update->domain.owner;
+    *update->domain.owner = owned;
+    xrt_managed_drop(old);
+}
+XR_FUNCDEF XrtManagedStatus xrt_place_update_grow_scalar_tail(XrtPlaceUpdate *update,
+    XrtManagedOps *expected, size_t bytes, XrtManagedHeader **grown) {
+    if (!update || !update->domain.owner) return XRT_MANAGED_ARGUMENT;
+    /* A binding of another domain may be billed elsewhere; it is replaced
+     * through publication instead. */
+    if (!update->local) return XRT_MANAGED_OK;
+    return xrt_managed_grow_unique_scalar_tail(update->domain.owner, expected, bytes, grown);
+}
+XR_FUNCDEF void xrt_place_update_end(XrtPlaceUpdate *update) {
+    XR_CHECK(update && update->domain.owner, "only a begun update ends");
+    xrt_managed_domain_leave(update->domain);
+    *update = (XrtPlaceUpdate){0};
+}
 XRAY_API XrtManagedStatus xrt_place_borrow(XrtPlace place, const XrtManagedHeader **output) {
     if (!output) return XRT_MANAGED_ARGUMENT;
     PlaceLocation location;

@@ -378,8 +378,7 @@ static XrtManagedStatus rbc_task_array_step(const XrRbcModule *module, XrRbcStac
         if (status!=XRT_MANAGED_OK) return status;
         XrRbcRegister *item=rbc_value_register(stack,activation,args[1]);
         if (!item) return XRT_MANAGED_ARGUMENT;
-        const XrLirHomeWorkspace *scratch=&activation->code->homes->workspaces[access.window];
-        return xrt_native_task_array_push_checked(place,activation->frame,scratch->first_owner,xr_rbc_task(item->bits));
+        return xrt_native_task_array_push_checked(place,xr_rbc_task(item->bits));
     }
     const XrtManagedHeader *owner=NULL;
     XrtManagedStatus status=rbc_value_place(origin,false,0,&place);

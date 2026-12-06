@@ -20,10 +20,8 @@ XRAY_API XrtManagedStatus xrt_native_task_array_create_checked(
     XrtValueKind kind, const XrtTaskHandle *items, size_t count, XrtManagedHeader **empty);
 XRAY_API XrtManagedHeader *xrt_native_task_array_create(
     XrtValueKind kind, const XrtTaskHandle *items, size_t count, uint32_t source);
-XRAY_API XrtManagedStatus xrt_native_task_array_push_checked(XrtPlace binding,
-    XrtManagedFrame *frame, size_t temporary, XrtTaskHandle item);
-XRAY_API void xrt_native_task_array_push(XrtPlace binding, XrtManagedFrame *frame,
-    size_t temporary, XrtTaskHandle item, uint32_t source);
+XRAY_API XrtManagedStatus xrt_native_task_array_push_checked(XrtPlace binding, XrtTaskHandle item);
+XRAY_API void xrt_native_task_array_push(XrtPlace binding, XrtTaskHandle item, uint32_t source);
 XRAY_API XrtTaskHandle xrt_native_task_array_get(const XrtManagedHeader *, int64_t index, uint32_t source);
 XRAY_API int64_t xrt_native_task_array_length(const XrtManagedHeader *, uint32_t source);
 /* Begin observation of a nonempty homogeneous set. The returned handle owns

@@ -216,11 +216,9 @@ static void c_task_array_call(LirC *c, const XrLirInstructionView *v,
         if (c->status == XR_LIR_C_OK) c->array_frame_block = c->block;
     } else if (op == XR_LIR_ARRAY_OP_PUSH) {
         c_values_ensure(c, source);
-        const XrLirHomeWorkspace *workspace = c_array_workspace(c);
-        if (!workspace) return;
         c_text(c, "    xrt_native_task_array_push(");
         c_value(c, v->operands[0]);
-        c_format(c, ", xrl_frame, %zu, ", workspace->first_owner);
+        c_text(c, ", ");
         c_value(c, v->operands[1]);
         c_format(c, ", %u);\n", source);
     } else if (op == XR_LIR_ARRAY_OP_TASK_FIRST || op == XR_LIR_ARRAY_OP_TASK_ALL_I64) {

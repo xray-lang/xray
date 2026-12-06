@@ -26,4 +26,28 @@ XR_FUNC XrtManagedStatus xrt_place_replacement_begin(XrtPlace, XrtManagedFrame *
 XR_FUNC XrtManagedStatus xrt_place_replacement_publish(XrtPlaceReplacement *);
 XR_FUNC XrtManagedStatus xrt_place_replacement_end(XrtPlaceReplacement *);
 
+/* An update holds one present binding's actual domain from begin to end and
+ * consumes its REPLACE guard at begin. In between, the caller edits the
+ * borrowed owner in place, or builds a replacement in its own pending
+ * allocation and publishes it. Publication cannot fail; it retires the old
+ * owner while the domain is still held. Every step returns normally. */
+typedef struct XrtPlaceUpdate {
+    XrtManagedSlotLocation domain;
+    bool local;
+} XrtPlaceUpdate;
+XR_FUNC XrtManagedStatus xrt_place_update_begin(XrtPlace, XrtPlaceUpdate *empty);
+/* The current owner, borrowed until publication or end. */
+static inline XrtManagedHeader *xrt_place_update_owner(const XrtPlaceUpdate *update) {
+    return *update->domain.owner;
+}
+/* Swap in a committed owner and retire the old one. */
+XR_FUNC void xrt_place_update_publish(XrtPlaceUpdate *, XrtManagedHeader *owned);
+/* Grow only a binding of the executing Frame, whose owner is billed to this
+ * execution. The caller has ended old payload borrows and initializes the
+ * newly used elements before end. An empty output leaves the old owner
+ * intact, as it does for a binding of another domain. */
+XR_FUNC XrtManagedStatus xrt_place_update_grow_scalar_tail(XrtPlaceUpdate *, XrtManagedOps *expected,
+    size_t bytes, XrtManagedHeader **grown);
+XR_FUNC void xrt_place_update_end(XrtPlaceUpdate *);
+
 #endif // XNATIVE_PLACE_H

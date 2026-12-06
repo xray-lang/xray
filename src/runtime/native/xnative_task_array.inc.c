@@ -189,64 +189,55 @@ static XrtManagedStatus task_array_try_append(XrtManagedHeader *owner, void *con
     edit->applied=status==XRT_MANAGED_OK;
     return status;
 }
-/* A reserved binding holds the unique source throughout publication. The new
- * item is independently owned before any of the existing rows move. Until
- * publish succeeds their bytes also remain intact in the original backing. */
-static XrtManagedStatus task_array_move_append(XrtPlaceReplacement *replacement, TaskArrayEdit *edit,
-    XrtArrayBacking *source, XrtArrayBacking *destination) {
-    XrtManagedStatus status=task_array_append_row(edit->scheduler,destination,edit->item);
-    if (status!=XRT_MANAGED_OK) return status;
-    status=xrt_managed_slot_reserved_commit(replacement);
-    if (status!=XRT_MANAGED_OK) return status;
-
-    size_t count=source->length;
-    memcpy(destination->elements+count*sizeof(XrtTaskHandle),&edit->item,sizeof(XrtTaskHandle));
-    memcpy(destination->elements,source->elements,count*sizeof(XrtTaskHandle));
-    destination->length=count+1;
-    source->length=0;
-    status=xrt_place_replacement_publish(replacement);
-    if (status!=XRT_MANAGED_OK) {
-        source->length=count;
-        memcpy(destination->elements,&edit->item,sizeof(XrtTaskHandle));
-        destination->length=1;
-    }
-    return status;
-}
-static XrtManagedStatus task_array_copy_append(XrtPlaceReplacement *replacement, TaskArrayEdit *edit) {
+/* The update holds the binding's domain until the grown backing is
+ * published. A unique source's rows move instead of gaining owners: the new
+ * item is owned first, and the rows move only after commit, when nothing can
+ * fail before publication. */
+static XrtManagedStatus task_array_grow_append(XrtPlaceUpdate *update, TaskArrayEdit *edit) {
     const XrtArrayBacking *source=edit->source;
     size_t capacity;
     XrtManagedStatus status=xrt_array_backing_growth_capacity(sizeof(*source),source->capacity,
         source->length+1,sizeof(XrtTaskHandle),&capacity);
     if (status!=XRT_MANAGED_OK) return status;
-    XrtManagedHeader *pending=NULL;
-    status=xrt_managed_slot_reserved_prepare(replacement,task_array_domain(&source->managed)->ops,
+    XrtManagedPending pending={0};
+    status=xrt_managed_prepare(task_array_domain(&source->managed)->ops,
         sizeof(*source)+capacity*sizeof(XrtTaskHandle),&pending);
     if (status!=XRT_MANAGED_OK) return status;
-    XrtArrayBacking *destination=(XrtArrayBacking *)pending;
+    XrtArrayBacking *destination=(XrtArrayBacking *)pending.value;
     XrtArrayBacking *old=(XrtArrayBacking *)source;
-    if (source->length && xr_signed_rc_unique(&old->managed.references))
-        return task_array_move_append(replacement,edit,old,destination);
-    for (size_t i=0; i<source->length && status==XRT_MANAGED_OK; ++i)
+    bool move=source->length && xr_signed_rc_unique(&old->managed.references);
+    for (size_t i=0; !move && i<source->length && status==XRT_MANAGED_OK; ++i)
         status=task_array_append_row(edit->scheduler,destination,task_array_row(source,i));
     if (status==XRT_MANAGED_OK) status=task_array_append_row(edit->scheduler,destination,edit->item);
-    if (status==XRT_MANAGED_OK) status=xrt_managed_slot_reserved_commit(replacement);
-    if (status==XRT_MANAGED_OK) status=xrt_place_replacement_publish(replacement);
-    return status;
+    XrtManagedHeader *made=NULL;
+    if (status==XRT_MANAGED_OK) status=xrt_managed_commit(&pending,&made);
+    if (status!=XRT_MANAGED_OK) {
+        /* Abort retires the rows this call added. */
+        xrt_managed_abort(&pending);
+        return status;
+    }
+    if (move) {
+        size_t count=source->length;
+        memcpy(destination->elements+count*sizeof(XrtTaskHandle),&edit->item,sizeof(XrtTaskHandle));
+        memcpy(destination->elements,source->elements,count*sizeof(XrtTaskHandle));
+        destination->length=count+1;
+        old->length=0;
+    }
+    xrt_place_update_publish(update,made);
+    return XRT_MANAGED_OK;
 }
-XRAY_API XrtManagedStatus xrt_native_task_array_push_checked(XrtPlace binding, XrtManagedFrame *frame,
-    size_t temporary, XrtTaskHandle item) {
-    XrtPlaceReplacement replacement={0};
-    XrtManagedStatus status=xrt_place_replacement_begin(binding,frame,temporary,&replacement);
+XRAY_API XrtManagedStatus xrt_native_task_array_push_checked(XrtPlace binding, XrtTaskHandle item) {
+    XrtPlaceUpdate update={0};
+    XrtManagedStatus status=xrt_place_update_begin(binding,&update);
     if (status!=XRT_MANAGED_OK) return status;
     TaskArrayEdit edit={.scheduler=xrt_execution_tasks(),.item=item};
-    status=xrt_managed_slot_reserved_apply(&replacement,task_array_try_append,&edit);
-    if (status==XRT_MANAGED_OK && !edit.applied) status=task_array_copy_append(&replacement,&edit);
-    XR_CHECK(xrt_place_replacement_end(&replacement)==XRT_MANAGED_OK,"task Array update releases its binding and scratch slot");
+    status=task_array_try_append(xrt_place_update_owner(&update),&edit);
+    if (status==XRT_MANAGED_OK && !edit.applied) status=task_array_grow_append(&update,&edit);
+    xrt_place_update_end(&update);
     return status;
 }
-XRAY_API void xrt_native_task_array_push(XrtPlace binding, XrtManagedFrame *frame, size_t temporary,
-    XrtTaskHandle item, uint32_t source) {
-    XrtManagedStatus status=xrt_native_task_array_push_checked(binding,frame,temporary,item);
+XRAY_API void xrt_native_task_array_push(XrtPlace binding, XrtTaskHandle item, uint32_t source) {
+    XrtManagedStatus status=xrt_native_task_array_push_checked(binding,item);
     if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
 XRAY_API XrtTaskHandle xrt_native_task_array_get(const XrtManagedHeader *owner, int64_t index, uint32_t source) {
