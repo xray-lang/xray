@@ -412,7 +412,7 @@ static bool source_json_decode_value(SourceContext *ctx, AstNode *node, SourceJs
     element = xr_xir_array_element(&ctx->types, type);
     if (source_json_typed_array_element(element))
         return source_json_decode_array(ctx, node, decode, type, element, input, depth, output);
-    if (xr_xir_nested_i64_array_element(&ctx->types, type))
+    if (xir_json_nested_scalar_array_element(&ctx->types, type))
         return source_json_decode_array(ctx, node, decode, type, element, input, depth - 1, output);
     if (decode->record_array && type == decode->record_array) {
         /* This transaction owns the root array. Nested arrays cannot publish
@@ -456,15 +456,15 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     XrXirModule module = source_module_view(ctx, &declarations);
     XrXirProofContext proof = {&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
     SourceJsonDecodeRecord decode = {0};
+    XrXirType payload = xr_xir_nullable_element(&ctx->types, type);
+    const XrXirType root = payload ? payload : type;
     if (direct_matrix) {
-        if (input.type != XR_XIR_JSON_VALUE || xir_json_direct_matrix_leaf(&ctx->types, type) == XR_XIR_UNIT)
+        if (input.type != XR_XIR_JSON_VALUE || xir_json_direct_matrix_leaf(&ctx->types, root) == XR_XIR_UNIT)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON matrix decoding requires a Value and exact target");
     } else if (!source_json_concrete_schema(ctx, node, type, &proof, &decode.classes)) return false;
     XrXirType optional;
     if (!source_json_object_type(ctx, &decode.object) || !source_nullable_type(ctx, type, &optional)) return false;
     bool direct_record = input.type == decode.object && xr_xir_type_is_struct(&ctx->types, type);
-    XrXirType payload = xr_xir_nullable_element(&ctx->types, type);
-    const XrXirType root = payload ? payload : type;
     if (!source_json_has_nested_record_map_field(ctx, node, root, &decode.nested_maps)) return false;
     XrXirType record_element = xr_xir_array_element(&ctx->types, root);
     if (xr_xir_type_is_struct(&ctx->types, record_element) ||
@@ -488,11 +488,7 @@ static bool source_json_decode_checked(SourceContext *ctx, AstNode *node, XrXirT
     SourceJsonPendingRecord *pending = NULL;
     SourceJsonPendingRecord **deferred = decode.classes || decode.nested_maps ? &pending : NULL;
     bool matched;
-    /* Each private row is decoded through its exact scalar value arm. */
-    if (direct_matrix)
-        matched = source_json_decode_array(ctx, node, &decode, type, xr_xir_array_element(&ctx->types, type),
-            input, 128, &decoded);
-    else if (direct_record)
+    if (direct_record)
         matched = source_json_decode_fields(ctx, node, &decode, type, input, 128, &decoded, deferred);
     else matched = source_json_decode_value(ctx, node, &decode, type, input, 128, &decoded, deferred);
     if (!matched ||

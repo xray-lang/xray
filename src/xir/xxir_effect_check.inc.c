@@ -704,7 +704,7 @@ static bool effect_check_bound_readers(EffectCheckBuild *build, uint32_t caller,
         if (reader_mode == XR_XIR_OP_COUNT ||
             !(xir_json_record_reader_owns_result(build->module, &rows[i]) ||
               (xr_xir_op_json_materialized_decode(reader_mode) &&
-               xir_json_integer_array_decoder_owns_result(build->module, site, &rows[i])))) continue;
+               xir_json_scalar_array_decoder_owns_result(build->module, site, &rows[i])))) continue;
         XrXirType result = reader_mode == XR_XIR_JSON_PARSE_WITH_REST ? rows[i].result :
             build->module->functions[rows[i].function].result;
         roots->json_bound_readers[roots->json_bound_reader_count++] =

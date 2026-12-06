@@ -94,6 +94,7 @@
     "test_lir_catalog_json_generic_nested_scalar_array",
     "test_lir_catalog_json_generic_nullable_nested_integer_array",
     "test_lir_catalog_json_generic_materialized_nested_integer_array",
+    "test_lir_catalog_json_generic_materialized_nested_scalar_array",
     "test_lir_catalog_json_public",
     "test_lir_catalog_json_public_parse",
     "test_lir_catalog_json_public_records",

@@ -96,11 +96,6 @@ static inline XrXirType xir_json_scalar_tree_payload(const XrXirTypes *types, Xr
     XrXirType array = payload ? payload : type;
     return xir_json_nested_scalar_array_element(types, array) ? array : XR_XIR_UNIT;
 }
-static inline XrXirType xir_json_integer_tree_payload(const XrXirTypes *types, XrXirType type) {
-    XrXirType payload = xr_xir_nullable_element(types, type);
-    XrXirType array = payload ? payload : type;
-    return xr_xir_nested_i64_array_element(types, array) ? array : XR_XIR_UNIT;
-}
 /* Common injection authenticates an exact governed member. This relation does
  * not grant Source implicit conversion of composite values or codec authority. */
 static inline XrXirJsonArm xr_xir_json_inject_arm(const XrXirTypes *types,XrXirType type) {

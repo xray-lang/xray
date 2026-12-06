@@ -138,7 +138,7 @@ XR_FUNC XrXirStatus xir_json_materialized_dispatch(const XrXirModule *, const Xr
 XR_FUNC bool xir_json_record_reader_owns_result(const XrXirModule *module, const XrXirJsonRecordReader *reader);
 XR_FUNC bool xir_json_scalar_array_reader_owns_result(const XrXirModule *, const XrXirJsonCodecSite *,
     const XrXirJsonRecordReader *);
-XR_FUNC bool xir_json_integer_array_decoder_owns_result(const XrXirModule *, const XrXirJsonCodecSite *,
+XR_FUNC bool xir_json_scalar_array_decoder_owns_result(const XrXirModule *, const XrXirJsonCodecSite *,
     const XrXirJsonRecordReader *);
 XR_FUNC XrXirType xir_json_nullable_record_payload(const XrXirTypes *, XrXirType result);
 XR_FUNC XrXirType xir_json_with_rest_payload(const XrXirTypes *, XrXirType result);

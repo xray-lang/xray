@@ -1930,7 +1930,8 @@ static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
     }
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
     const bool schema = source_json_schema_decoding(&ctx->types, target, !from_object);
-    const bool direct_matrix = !from_object && xir_json_direct_matrix_leaf(&ctx->types, target) != XR_XIR_UNIT;
+    const bool direct_matrix = !from_object && xir_json_direct_matrix_leaf(&ctx->types,
+        xir_json_scalar_tree_payload(&ctx->types, target)) != XR_XIR_UNIT;
     bool deferred = false;
     if (!source_json_deferred_decode(ctx, node, target, from_object ?
             "JSON.decodeObject requires a JSON.Decodable type parameter" :

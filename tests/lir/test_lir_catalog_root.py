@@ -1177,14 +1177,21 @@ export fn deepRows(text: string) throws(JSON.ParseError) -> Array<Array<Array<i6
     run_json_class_forwarder_case(args, work / "closed-provider-reader", archived, consumer, expected)
 
 
+def run_json_generic_materialized_nested_scalar_array(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
+    provider = fixtures / "nested-integer-materialized-provider.xr"
+    consumer = fixtures / "nested-scalar-materialized-consumer.xr"
+    run_json_class_forwarder_case(args, work / "first-use", provider, consumer,
+                                 consumer.with_suffix(".out").read_bytes(), reader="path-forwarder")
+
+
 def run_json_generic_materialized_nested_integer_array(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
     provider = fixtures / "nested-integer-materialized-provider.xr"
     consumer = fixtures / "nested-integer-materialized-consumer.xr"
     expected = consumer.with_suffix(".out").read_bytes()
     run_json_class_forwarder_case(args, work / "uninstantiated-provider", provider, consumer, expected,
-                                 unowned=fixtures / "nested-integer-materialized-wrong-kind.xr", reader="path-forwarder",
-                                 denial=b"constructed XIR failed checking without a recorded position (status 11)")
+                                 unowned=fixtures / "nested-integer-materialized-wrong-kind.xr", reader="path-forwarder")
 
     archived = work / "closed-provider.xr"
     archived.write_bytes(provider.read_bytes() + b"""
@@ -2171,6 +2178,7 @@ def main():
         "json_generic_nested_scalar_array": run_json_generic_nested_scalar_array,
         "json_generic_nullable_nested_integer_array": run_json_generic_nullable_nested_integer_array,
         "json_generic_materialized_nested_integer_array": run_json_generic_materialized_nested_integer_array,
+        "json_generic_materialized_nested_scalar_array": run_json_generic_materialized_nested_scalar_array,
         "json_public": run_json_warm_controls,
         "json_public_parse": run_json_warm_parse_controls,
         "json_public_records": run_json_warm_record_controls,

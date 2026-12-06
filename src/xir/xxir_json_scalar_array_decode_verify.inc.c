@@ -52,8 +52,10 @@ static XrXirStatus json_materialized_array_rows(const XrXirTypes *types, const X
         row[0].args[0] != json_array_reader_id(body, seed) || row[0].args[1] != loop.index) return XR_XIR_BAD_TYPE;
     uint32_t item = json_array_reader_id(body, row), child;
     XrXirType element = xr_xir_array_element(types, type);
-    if (element == XR_XIR_I64) {
-        if (!json_materialized_array_test(body, loop.row, 1, item, XR_XIR_JSON_I64_ARM, mismatch)) return XR_XIR_BAD_TYPE;
+    const bool scalar = xr_xir_json_implicit_scalar(element);
+    const XrXirJsonArm arm = xr_xir_json_inject_arm(types, element);
+    if (scalar) {
+        if (!json_materialized_array_test(body, loop.row, 1, item, arm, mismatch)) return XR_XIR_BAD_TYPE;
         child = loop.row + 1;
     } else {
         status = json_materialized_array_rows(types, body, loop.row, 1, item, element, loop.step, mismatch,
@@ -63,7 +65,7 @@ static XrXirStatus json_materialized_array_rows(const XrXirTypes *types, const X
 
     const XrXirInstruction *append = json_array_reader_block(body, child, 3);
     if (!append || child + 1 != loop.step || append[0].type != element ||
-        (element == XR_XIR_I64 && (append[0].op != XR_XIR_ENUM_GET || append[0].immediate != XR_XIR_JSON_I64_ARM ||
+        (scalar && (append[0].op != XR_XIR_ENUM_GET || append[0].immediate != (int64_t)arm ||
             append[0].args[0] != item)) || append[1].op != XR_XIR_ARRAY_PUSH ||
         append[1].args[0] != json_array_reader_id(body, seed + 3) || append[1].args[1] != json_array_reader_id(body, append) ||
         append[2].op != XR_XIR_JUMP || append[2].targets[0] != loop.step) return XR_XIR_BAD_TYPE;
@@ -104,7 +106,7 @@ static XrXirStatus json_materialized_array_blocks(const XrXirFunction *body, XrC
     return XR_XIR_OK;
 }
 
-static XrXirStatus json_integer_array_decode_verify(const XrXirTypes *types, const XrXirFunction *body,
+static XrXirStatus json_scalar_array_decode_verify(const XrXirTypes *types, const XrXirFunction *body,
     XrXirOp kind, XrXirType target, XrCompileRequestControl *control) {
     XrXirStatus checked = json_materialized_array_blocks(body, control);
     if (checked != XR_XIR_OK) return checked;
@@ -116,7 +118,7 @@ static XrXirStatus json_integer_array_decode_verify(const XrXirTypes *types, con
     }
     if (kind != XR_XIR_JSON_DECODE_VALUE || body->block_count < 4) return XR_XIR_BAD_TYPE;
 
-    XrXirType payload = xir_json_integer_tree_payload(types, target);
+    XrXirType payload = xir_json_scalar_tree_payload(types, target);
     bool nullable = payload != target;
     uint32_t join = body->block_count - 1, mismatch = join - 1, present = mismatch - 1;
     uint32_t first = nullable ? 1 : 0, done;
