@@ -37,6 +37,7 @@ XRAY_API void xrt_native_iterator_i64_new(struct XrtManagedFrame *frame, size_t 
     const XrtIteratorProducer *producer, void *state, uint32_t source_id);
 XRAY_API bool xrt_native_iterator_i64_has_next(XrtManagedHeader *iterator, uint32_t source_id);
 XRAY_API int64_t xrt_native_iterator_i64_next(XrtManagedHeader *iterator, uint32_t source_id);
+XRAY_API int64_t xrt_native_iterator_i64_nth(XrtManagedHeader *iterator, int64_t index, uint32_t source_id);
 /* Release the producer now; the Iterator then reports no further element. */
 XRAY_API void xrt_native_iterator_i64_close(XrtManagedHeader *iterator, uint32_t source_id);
 XRAY_API bool xrt_native_iterator_matches(const XrtManagedHeader *owner);

@@ -1887,7 +1887,7 @@ static void test_owned_arithmetic_panics(void) {
                         CHECK(xr_rbc_outcome_status(outcome) == XR_RBC_TYPED_PANIC);
                         uint64_t bits = 919;
                         CHECK(!xr_rbc_outcome_bits(outcome, &bits) && bits == 919);
-                        XrtArithmeticPanic facts = {77, 88};
+                        XrtArithmeticPanic facts = {.code=77, .source_id=88};
                         const XrtLocationOwner *borrowed = NULL;
                         CHECK(!xr_rbc_outcome_arithmetic_panic(outcome, NULL, &borrowed) &&
                               !borrowed);

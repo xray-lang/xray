@@ -1030,7 +1030,7 @@ static void test_owned_execution(void) {
         facts.io.failed && facts.io.broken_pipe && facts.operation == XRT_OUTPUT_WRITE && borrowed == owner);
     CHECK(!xr_rbc_outcome_output_failure(NULL, &facts, &borrowed));
     CHECK(facts.source_id == 77 && borrowed == owner);
-    XrtArithmeticPanic panic = {99, 88};
+    XrtArithmeticPanic panic = {.code=99, .source_id=88};
     CHECK(!xr_rbc_outcome_arithmetic_panic(outcome, &panic, &borrowed));
     CHECK(panic.code == 99 && panic.source_id == 88 && borrowed == owner);
     CHECK(!xr_rbc_outcome_arithmetic_panic(NULL, &panic, &borrowed));
@@ -1060,7 +1060,7 @@ static void test_owned_execution(void) {
     CHECK(xr_rbc_module_prepare(&module, 0, args, 3, owner, &execution) == XR_RBC_OK);
     outcome = xr_rbc_execution_run(execution);
     CHECK(outcome && xr_rbc_outcome_status(outcome) == XR_RBC_INVALID);
-    panic = (XrtArithmeticPanic) {88, 77};
+    panic = (XrtArithmeticPanic) {.code=88, .source_id=77};
     borrowed = owner;
     CHECK(!xr_rbc_outcome_arithmetic_panic(outcome, &panic, &borrowed));
     CHECK(panic.code == 88 && panic.source_id == 77 && borrowed == owner);

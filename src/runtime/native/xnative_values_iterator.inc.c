@@ -106,6 +106,18 @@ XRAY_API int64_t xrt_native_iterator_i64_next(XrtManagedHeader *owner, uint32_t 
     iterator->phase = ITERATOR_READY;
     return iterator->element;
 }
+XRAY_API int64_t xrt_native_iterator_i64_nth(XrtManagedHeader *owner, int64_t index, uint32_t source) {
+    if (index < 0)
+        xrt_static_panic(XR_ERR_INDEX_OUT_OF_BOUNDS, XR_ERROR_CORE_ITERATOR_NTH_NEGATIVE_MSG, source);
+    NativeIterator *iterator = native_iterator(owner, source);
+    for (;;) {
+        if (!xrt_native_iterator_i64_has_next(owner, source))
+            xrt_static_panic(XR_ERR_ITERATOR_EXHAUSTED, XR_ERROR_CORE_ITERATOR_EXHAUSTED_NTH_MSG, source);
+        iterator->phase = ITERATOR_READY;
+        if (!index) return iterator->element;
+        --index;
+    }
+}
 XRAY_API void xrt_native_iterator_i64_close(XrtManagedHeader *owner, uint32_t source) {
     native_iterator_release(native_iterator(owner, source));
 }

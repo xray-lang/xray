@@ -2434,7 +2434,12 @@ static void rbc_value_iterator(XrRbcStack *stack, RbcValueActivation *activation
     uint64_t bits;
     if (access.operation == XR_RBC_VALUE_ITERATOR_HAS_NEXT) bits = xrt_native_iterator_i64_has_next(iterator,source);
     else {
-        int64_t element = xrt_native_iterator_i64_next(iterator,source);
+        int64_t element;
+        if (access.operation == XR_RBC_VALUE_ITERATOR_NTH) {
+            int64_t index;
+            memcpy(&index,&rbc_value_register(stack,activation,access.other)->bits,sizeof(index));
+            element = xrt_native_iterator_i64_nth(iterator,index,source);
+        } else element = xrt_native_iterator_i64_next(iterator,source);
         memcpy(&bits,&element,sizeof(bits));
     }
     /* The producer ran on its own stack; this activation's registers stay put. */
@@ -2615,7 +2620,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth-1].pc=pc+1;
         return XR_RBC_OK;
     }
-    if (access.operation >= XR_RBC_VALUE_GENERATOR_NEW && access.operation <= XR_RBC_VALUE_ITERATOR_CLOSE) {
+    if ((access.operation >= XR_RBC_VALUE_GENERATOR_NEW && access.operation <= XR_RBC_VALUE_ITERATOR_CLOSE) ||
+        access.operation == XR_RBC_VALUE_ITERATOR_NTH) {
         stack->frames[stack->depth-1].pc = pc;
         if (access.operation != XR_RBC_VALUE_GENERATOR_YIELD) {
             rbc_value_iterator(stack,activation,access,source);

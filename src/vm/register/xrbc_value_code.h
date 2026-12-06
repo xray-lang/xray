@@ -129,7 +129,9 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_ITERATOR_HAS_NEXT, XR_RBC_VALUE_ITERATOR_NEXT, XR_RBC_VALUE_ITERATOR_CLOSE,
     /* Streams make result's Receiver. PRODUCE reads source's capacity and
      * borrows other's Iterator; MERGE borrows the receivers first/count. */
-    XR_RBC_VALUE_CHANNEL_PRODUCE, XR_RBC_VALUE_CHANNEL_MERGE
+    XR_RBC_VALUE_CHANNEL_PRODUCE, XR_RBC_VALUE_CHANNEL_MERGE,
+    /* NTH reads other's signed remaining skip count. */
+    XR_RBC_VALUE_ITERATOR_NTH
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

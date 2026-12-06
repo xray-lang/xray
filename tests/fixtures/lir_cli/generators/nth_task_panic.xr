@@ -1,0 +1,19 @@
+fn single() -> Iterator<i64> {
+    yield 4
+}
+
+fn fail() -> i64 {
+    return single().nth(1)
+}
+
+fn main() {
+    var task = go fail()
+    match (task.awaitResult()) {
+        TaskResult.Panic { info } => {
+            print(info.code)
+            print(info.message)
+        },
+        _ => { print("unexpected task result") },
+    }
+}
+main()
