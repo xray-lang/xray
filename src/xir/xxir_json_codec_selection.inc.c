@@ -643,6 +643,11 @@ typedef struct JsonClassReaderRegion {
     uint32_t first_block, return_block, result, calls, fields;
 } JsonClassReaderRegion;
 
+typedef struct JsonClassReaderBlock {
+    uint32_t join, screening;
+    uint8_t incoming;
+} JsonClassReaderBlock;
+
 static const XrXirInstruction *json_class_reader_value(const XrXirFunction *body, uint32_t id, uint32_t before) {
     if (id < body->parameter_count) return NULL;
     uint32_t index = id - body->parameter_count;
@@ -668,59 +673,59 @@ static uint32_t json_class_reader_block(const XrXirFunction *body, uint32_t poin
 
 /* The materializer must use the same null test that guarded the authenticated
  * lexical scanner for this field during the earlier screening pass. */
-static bool json_class_reader_null_guard(const XrXirModule *module, const XrXirFunction *body,
-    uint32_t scanner, uint32_t absent, const XrXirInstruction *guard) {
+static uint32_t json_class_reader_null_guard(const XrXirModule *module, const XrXirFunction *body,
+    uint32_t scanner, uint32_t absent, uint32_t condition) {
     uint32_t first = body->blocks[absent].first;
-    const XrXirInstruction *test = json_class_reader_value(body, guard->args[0], first);
-    if (!test || test->op != XR_XIR_EQUAL || test->type != XR_XIR_BOOL) return false;
-    uint32_t point = guard->args[0] - body->parameter_count;
+    const XrXirInstruction *test = json_class_reader_value(body, condition, first);
+    if (!test || test->op != XR_XIR_EQUAL || test->type != XR_XIR_BOOL) return 0;
+    uint32_t point = condition - body->parameter_count;
     const XrXirInstruction *literal = json_class_reader_value(body, test->args[1], point);
     const XrXirInstruction *token = json_class_reader_value(body, test->args[0], point);
     const XrXirDeclarations *declarations = module->declarations;
     if (!literal || literal->op != XR_XIR_CONST_STRING || literal->immediate < 0 ||
         (uint64_t)literal->immediate >= declarations->literal_count || !declarations->literals ||
         !json_codec_text(declarations->literals[literal->immediate], "null") ||
-        !token || token->op != XR_XIR_ARRAY_GET || token->type != XR_XIR_STRING) return false;
+        !token || token->op != XR_XIR_ARRAY_GET || token->type != XR_XIR_STRING) return 0;
     uint32_t tested = json_class_reader_block(body, point);
     const XrXirInstruction *screen = json_class_reader_end(body, tested);
-    if (!screen || screen->op != XR_XIR_BRANCH || screen->args[0] != guard->args[0] ||
+    if (!tested || !screen || screen->op != XR_XIR_BRANCH || screen->args[0] != condition ||
         screen->targets[1] <= tested || screen->targets[1] >= absent ||
-        screen->targets[0] <= screen->targets[1] || screen->targets[0] > absent) return false;
+        screen->targets[0] <= screen->targets[1] || screen->targets[0] > absent) return 0;
     const XrXirInstruction *read = json_class_reader_end(body, screen->targets[1]);
     return read && read->op == XR_XIR_INVOKE && read->immediate == scanner && read->args[1] == 4 &&
         read->args[0] < body->operand_count && body->operands &&
-        body->operands[read->args[0]] == test->args[0];
+        body->operands[read->args[0]] == test->args[0] ? tested : 0;
 }
 
 /* Only a normal Some edge may claim the new object. The absent edge supplies
  * None, and all constructors in the present block belong to that payload. */
 static XrXirStatus json_class_reader_optional(const XrXirModule *module, const XrXirFunction *body,
-    uint32_t scanner, uint32_t block, uint32_t index, JsonClassReaderValue *ready, uint32_t count, uint8_t *guards) {
+    uint32_t block, uint32_t index, JsonClassReaderValue *ready, uint32_t count, JsonClassReaderBlock *blocks) {
     const XrXirInstruction *op = &body->instructions[index];
     if (block < 2 || !count || op->args[1] != 4 || op->args[0] > body->operand_count ||
         op->args[1] > body->operand_count - op->args[0] || !body->operands) return XR_XIR_BAD_TYPE;
-    uint32_t absent = block - 2, present = block - 1;
     const uint32_t *edges = &body->operands[op->args[0]];
+    uint32_t absent = edges[0], present = block - 1;
+    if (absent >= present || edges[2] != present || blocks[absent].join) return XR_XIR_BAD_TYPE;
     const XrXirInstruction *guard = json_class_reader_end(body, absent);
     const XrXirInstruction *jump = json_class_reader_end(body, present);
-    if (edges[0] != absent || edges[2] != present || guards[absent] || !guard || guard->op != XR_XIR_BRANCH ||
-        guard->targets[0] != block || guard->targets[1] != present || !jump || jump->op != XR_XIR_JUMP ||
-        jump->targets[0] != block || !json_class_reader_null_guard(module, body, scanner, absent, guard))
+    if (!guard || guard->op != XR_XIR_BRANCH || guard->targets[0] != block || guard->targets[1] != absent + 1 ||
+        !jump || jump->op != XR_XIR_JUMP || jump->targets[0] != block)
         return XR_XIR_BAD_TYPE;
 
-    uint32_t from = body->blocks[present].first, join = body->blocks[block].first;
+    uint32_t from = body->blocks[absent + 1].first, join = body->blocks[block].first;
     const XrXirInstruction *none = json_class_reader_value(body, edges[1], from);
     const XrXirInstruction *some = json_class_reader_value(body, edges[3], join);
     JsonClassReaderValue payload = ready[count - 1];
     if (!none || none->op != XR_XIR_NULLABLE_NONE || none->type != op->type ||
         edges[1] - body->parameter_count < body->blocks[absent].first ||
         !some || some->op != XR_XIR_NULLABLE_SOME || some->type != op->type ||
-        edges[3] - body->parameter_count < from ||
+        edges[3] - body->parameter_count < body->blocks[present].first ||
         some->args[0] != payload.id || payload.first < from ||
         (count > 1 && ready[count - 2].id - body->parameter_count >= from)) return XR_XIR_BAD_TYPE;
     const XrXirInstruction *value = json_class_reader_value(body, payload.id, edges[3] - body->parameter_count);
     if (!value || value->type != xr_xir_nullable_element(module->types, op->type)) return XR_XIR_BAD_TYPE;
-    guards[absent] = 1;
+    blocks[absent].join = block;
     ready[count - 1].id = index + body->parameter_count;
     return XR_XIR_OK;
 }
@@ -754,8 +759,9 @@ static XrXirStatus json_class_reader_children(const XrXirModule *module, const X
 }
 
 static XrXirStatus json_class_reader_predecessor(void *opaque, const XirInstructionFlowEdge *edge) {
-    uint8_t *incoming = opaque;
-    if (incoming[edge->target_block] < 3) ++incoming[edge->target_block];
+    JsonClassReaderBlock *blocks = opaque;
+    uint8_t *incoming = &blocks[edge->target_block].incoming;
+    if (*incoming < 3) ++*incoming;
     return XR_XIR_OK;
 }
 
@@ -772,34 +778,94 @@ static bool json_class_reader_error_exit(const XrXirFunction *body, uint32_t blo
         value->immediate == body->blocks[block].first + body->blocks[block].count - 1;
 }
 
-/* Once construction begins, only the verified choice/merge edges or the
- * next block may run. Refuse alternate entries into the materializer. */
-static XrXirStatus json_class_reader_region(const XrXirFunction *body, const JsonClassReaderRegion *region,
-    const uint8_t *guards, uint8_t *incoming, XrCompileRequestControl *control) {
+/* Staging lifts an inner null decision across each enclosing absence edge.
+ * The skipped parent supplies true and the supplied parent keeps the decision. */
+static bool json_class_reader_lift(const XrXirFunction *body, const JsonClassReaderBlock *blocks,
+    uint32_t screening, uint32_t *condition, uint32_t *before) {
+    const XrXirInstruction *phi = json_class_reader_value(body, *condition, *before);
+    if (!phi || phi->op != XR_XIR_PHI || phi->type != XR_XIR_BOOL || phi->args[1] != 4 ||
+        phi->args[0] > body->operand_count || phi->args[1] > body->operand_count - phi->args[0] ||
+        !body->operands) return false;
+    uint32_t point = *condition - body->parameter_count;
+    uint32_t join = json_class_reader_block(body, point);
+    if (join < 2 || blocks[join].incoming != 2) return false;
+    uint32_t supplied = join - 2, omitted = join - 1;
+    const uint32_t *arms = &body->operands[phi->args[0]];
+    const XrXirInstruction *guard = json_class_reader_end(body, screening);
+    const XrXirInstruction *yes = json_class_reader_end(body, supplied);
+    const XrXirInstruction *no = json_class_reader_end(body, omitted);
+    if (arms[0] != supplied || arms[2] != omitted || blocks[omitted].incoming != 1 ||
+        !guard || guard->op != XR_XIR_BRANCH || guard->targets[0] != omitted || guard->targets[1] > supplied ||
+        !yes || yes->op != XR_XIR_JUMP || yes->targets[0] != join ||
+        !no || no->op != XR_XIR_JUMP || no->targets[0] != join) return false;
+    const XrXirInstruction *missing = json_class_reader_value(body, arms[3], body->blocks[join].first);
+    if (!missing || missing->op != XR_XIR_CONST_BOOL || missing->type != XR_XIR_BOOL || missing->immediate != 1 ||
+        arms[3] - body->parameter_count < body->blocks[omitted].first) return false;
+    const XrXirInstruction *selected = json_class_reader_value(body, arms[1], body->blocks[omitted].first);
+    if (!selected || selected->type != XR_XIR_BOOL ||
+        arms[1] - body->parameter_count < body->blocks[guard->targets[1]].first) return false;
+    *condition = arms[1];
+    *before = point;
+    return true;
+}
+
+static XrXirStatus json_class_reader_validate_guard(const XrXirModule *module, const XrXirFunction *body,
+    uint32_t scanner, JsonClassReaderBlock *blocks, uint32_t current, const uint32_t *active,
+    uint32_t depth, uint32_t *budget, XrCompileRequestControl *control) {
+    uint32_t condition = json_class_reader_end(body, current)->args[0], before = body->blocks[current].first;
+    uint32_t progress = 0;
+    for (uint32_t i = 0; i < depth; ++i) {
+        XrXirStatus status = xir_receive_step(control, &progress);
+        if (status != XR_XIR_OK) return status;
+        if (!*budget) return XR_XIR_BUDGET;
+        --*budget;
+        if (!json_class_reader_lift(body, blocks, blocks[active[i]].screening, &condition, &before))
+            return XR_XIR_BAD_TYPE;
+    }
+    if (!json_class_reader_value(body, condition, before)) return XR_XIR_BAD_TYPE;
+    blocks[current].screening = json_class_reader_null_guard(module, body, scanner, current, condition);
+    return blocks[current].screening ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+}
+
+/* Once construction begins, nested choice intervals must close in order.
+ * Every internal entry is a proved arm or the next construction block. */
+static XrXirStatus json_class_reader_region(const XrXirCompileContext *context, const XrXirModule *module,
+    const XrXirFunction *body, const JsonClassReaderRegion *region, uint32_t scanner,
+    JsonClassReaderBlock *blocks, uint32_t *active, XrCompileRequestControl *control) {
     uint32_t first = region->first_block, last = region->return_block, progress = 0, next = 0;
-    if (first && guards[first - 1]) --first;
     for (uint32_t b = 0; b < body->block_count; ++b) {
         XrXirStatus status = xir_receive_step(control, &progress);
         if (status != XR_XIR_OK) return status;
+        if (blocks[b].join && b < first) first = b;
         const XrXirBlock *block = &body->blocks[b];
         const XrXirInstruction *end = json_class_reader_end(body, b);
         if (!end || block->first != next || block->panic || block->frontier ||
             (end->op == XR_XIR_INVOKE && !json_class_reader_error_exit(body, b, end))) return XR_XIR_BAD_TYPE;
         next = block->first + block->count;
         status = xr_xir_instruction_flow_visit(body, next - 1, b,
-            XIR_INSTRUCTION_FLOW_TARGET, json_class_reader_predecessor, incoming);
+            XIR_INSTRUCTION_FLOW_TARGET, json_class_reader_predecessor, blocks);
         if (status != XR_XIR_OK) return status;
     }
     if (next != body->instruction_count) return XR_XIR_BAD_STRUCTURE;
+    uint32_t depth = 0, budget = context->limits.instructions;
     for (uint32_t b = first; b <= last; ++b) {
         XrXirStatus status = xir_receive_step(control, &progress);
         if (status != XR_XIR_OK) return status;
-        if (b > first && incoming[b] != (b >= 2 && guards[b - 2] ? 2 : 1)) return XR_XIR_BAD_TYPE;
-        const XrXirInstruction *end = json_class_reader_end(body, b);
-        if (b < last && !guards[b] && (end->op != XR_XIR_JUMP || end->targets[0] != b + 1))
-            return XR_XIR_BAD_TYPE;
+        bool merged = depth && blocks[active[depth - 1]].join == b;
+        if (merged) --depth;
+        if (b > first && blocks[b].incoming != (merged ? 2 : 1)) return XR_XIR_BAD_TYPE;
+        if (blocks[b].join) {
+            if (depth >= region->calls || (depth && blocks[b].join >= blocks[active[depth - 1]].join))
+                return XR_XIR_BAD_TYPE;
+            status = json_class_reader_validate_guard(module, body, scanner, blocks, b, active, depth, &budget, control);
+            if (status != XR_XIR_OK) return status;
+            active[depth++] = b;
+        } else if (b < last) {
+            const XrXirInstruction *end = json_class_reader_end(body, b);
+            if (end->op != XR_XIR_JUMP || end->targets[0] != b + 1) return XR_XIR_BAD_TYPE;
+        }
     }
-    return XR_XIR_OK;
+    return depth ? XR_XIR_BAD_TYPE : XR_XIR_OK;
 }
 
 static XrXirStatus json_class_reader_nested(const XrXirCompileContext *context,
@@ -812,8 +878,9 @@ static XrXirStatus json_class_reader_nested(const XrXirCompileContext *context,
     uint32_t *parameters = xir_compile_calloc(context, region->fields, sizeof(*parameters), &status);
     uint8_t *constructed = xir_compile_calloc(context, module->types->count, sizeof(*constructed), &status);
     bool conditional = region->first_block != region->return_block;
-    uint8_t *guards = conditional ? xir_compile_calloc(context, body->block_count, sizeof(*guards), &status) : NULL;
-    uint8_t *incoming = conditional ? xir_compile_calloc(context, body->block_count, sizeof(*incoming), &status) : NULL;
+    JsonClassReaderBlock *blocks = conditional ?
+        xir_compile_calloc(context, body->block_count, sizeof(*blocks), &status) : NULL;
+    uint32_t *active = conditional ? xir_compile_calloc(context, region->calls, sizeof(*active), &status) : NULL;
     uint32_t scanner = (uint32_t)json_class_reader_end(body, 0)->immediate;
     uint32_t progress = 0, count = 0, next = body->blocks[region->first_block].first;
     for (uint32_t b = region->first_block; status == XR_XIR_OK && b <= region->return_block; ++b) {
@@ -827,9 +894,9 @@ static XrXirStatus json_class_reader_nested(const XrXirCompileContext *context,
             status = xir_receive_step(control, &progress);
             if (status != XR_XIR_OK) break;
             const XrXirInstruction *op = &body->instructions[i];
-            if (op->op == XR_XIR_PHI && guards &&
+            if (op->op == XR_XIR_PHI && blocks &&
                 xr_xir_type_is_class(module->types, xr_xir_nullable_element(module->types, op->type))) {
-                status = json_class_reader_optional(module, body, scanner, b, i, ready, count, guards);
+                status = json_class_reader_optional(module, body, b, i, ready, count, blocks);
             } else if (json_class_reader_constructor(module, op)) {
                 if (count >= region->calls) { status = XR_XIR_BAD_STRUCTURE; break; }
                 status = json_class_constructor_prove(context, proof, construction, op->type,
@@ -842,13 +909,14 @@ static XrXirStatus json_class_reader_nested(const XrXirCompileContext *context,
     }
     if (status == XR_XIR_OK && (count != 1 || ready[0].id != region->result + body->parameter_count))
         status = XR_XIR_BAD_TYPE;
-    if (status == XR_XIR_OK && conditional) status = json_class_reader_region(body, region, guards, incoming, control);
+    if (status == XR_XIR_OK && conditional)
+        status = json_class_reader_region(context, module, body, region, scanner, blocks, active, control);
     if (status == XR_XIR_OK) {
         JsonClassReaderSchema schema = {type, constructed, module->types->count};
         status = xir_compile_json_constructor_schema(context, proof, type, json_class_reader_schema, &schema, control);
     }
-    xr_compile_resources_free(incoming);
-    xr_compile_resources_free(guards);
+    xr_compile_resources_free(active);
+    xr_compile_resources_free(blocks);
     xr_compile_resources_free(constructed);
     xr_compile_resources_free(parameters);
     xr_compile_resources_free(ready);

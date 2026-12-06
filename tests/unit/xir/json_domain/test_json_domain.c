@@ -591,17 +591,11 @@ static void nested_constructor_inputs(const XrXirArtifact *artifact) {
     xr_compile_resources_free(functions);
 }
 
-static void checked_nested_constructor(void) {
-    const char text[] =
-        "@derive(JSON) class Item { id:i64; init(id:i64) {this.id=id} }\n"
-        "@derive(JSON) class Batch { first:Item; second:Item\n"
-        " init(second:Item,first:Item) {this.first=first; this.second=second} }\n"
-        "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T{ return try JSON.parse<T>(text) }\n"
-        "const batch=try! read<Batch>(\"{\\\"first\\\":{\\\"id\\\":1},\\\"second\\\":{\\\"id\\\":2}}\")\n"
-        "print(batch.first.id)\n";
+static void checked_constructor_roundtrip(const char *text, size_t length,
+    void (*observe)(const XrXirArtifact *)) {
     XrXirSourceResult source = {0};
-    CHECK(check_text(text, sizeof(text) - 1, NULL, &source) == XR_XIR_OK);
-    nested_constructor_inputs(source.checked);
+    CHECK(check_text(text, length, NULL, &source) == XR_XIR_OK);
+    observe(source.checked);
     XrXirCheckedPacket packet = {0};
     CHECK(xr_xir_compile_checked_write(source.checked, &packet, NULL) == XR_XIR_OK);
     xr_xir_compile_source_result_free(&source);
@@ -611,11 +605,22 @@ static void checked_nested_constructor(void) {
     CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
     XrXirArtifact *received = NULL;
     CHECK(xr_xir_compile_checked_read(&context, packet.bytes, packet.length, &received, NULL) == XR_XIR_OK);
-    nested_constructor_inputs(received);
+    observe(received);
     xr_xir_compile_artifact_free(received);
     xr_xir_compile_checked_packet_free(&packet);
     xr_compile_resources_release(context.resources);
     zero();
+}
+
+static void checked_nested_constructor(void) {
+    const char text[] =
+        "@derive(JSON) class Item { id:i64; init(id:i64) {this.id=id} }\n"
+        "@derive(JSON) class Batch { first:Item; second:Item\n"
+        " init(second:Item,first:Item) {this.first=first; this.second=second} }\n"
+        "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T{ return try JSON.parse<T>(text) }\n"
+        "const batch=try! read<Batch>(\"{\\\"first\\\":{\\\"id\\\":1},\\\"second\\\":{\\\"id\\\":2}}\")\n"
+        "print(batch.first.id)\n";
+    checked_constructor_roundtrip(text, sizeof(text) - 1, nested_constructor_inputs);
 }
 
 static void nullable_constructor_edges(const XrXirArtifact *artifact) {
@@ -685,23 +690,71 @@ static void checked_nullable_constructor(void) {
         "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T{ return try JSON.parse<T>(text) }\n"
         "const batch=try! read<Batch>(\"{\\\"item\\\":{\\\"id\\\":1}}\")\n"
         "print(batch.item != null)\n";
-    XrXirSourceResult source = {0};
-    CHECK(check_text(text, sizeof(text) - 1, NULL, &source) == XR_XIR_OK);
-    nullable_constructor_edges(source.checked);
-    XrXirCheckedPacket packet = {0};
-    CHECK(xr_xir_compile_checked_write(source.checked, &packet, NULL) == XR_XIR_OK);
-    xr_xir_compile_source_result_free(&source);
+    checked_constructor_roundtrip(text, sizeof(text) - 1, nullable_constructor_edges);
+}
 
-    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, true};
-    XrXirCompileContext context = {.limits=xr_xir_compile_default_limits()};
-    CHECK(xr_compile_resources_new(&limits, &context.resources) == XR_COMPILE_RESOURCE_OK);
-    XrXirArtifact *received = NULL;
-    CHECK(xr_xir_compile_checked_read(&context, packet.bytes, packet.length, &received, NULL) == XR_XIR_OK);
-    nullable_constructor_edges(received);
-    xr_xir_compile_artifact_free(received);
-    xr_xir_compile_checked_packet_free(&packet);
-    xr_compile_resources_release(context.resources);
-    zero();
+static void composed_constructor_lift(const XrXirArtifact *artifact) {
+    const XrXirModule *module = xr_xir_compile_artifact_module(artifact);
+    const XrXirCompileContext *context = xr_xir_compile_artifact_context(artifact);
+    const XrXirConstruction *construction = xr_xir_compile_artifact_construction(artifact);
+    uint32_t count;
+    const XrXirJsonRecordReader *rows = xir_json_record_readers(construction, &count);
+    CHECK(count == 1 && rows[0].result == module->functions[constructor_for(module, "Envelope")].result);
+    const XrXirFunction *reader = &module->functions[rows[0].function];
+    const XrXirInstruction *lift = NULL;
+    for (uint32_t i = 0; i < reader->instruction_count; ++i) {
+        const XrXirInstruction *op = &reader->instructions[i];
+        if (op->op == XR_XIR_PHI && op->type == XR_XIR_BOOL) {
+            CHECK(!lift);
+            lift = op;
+        }
+    }
+    CHECK(lift && lift->args[1] == 4 && lift->args[0] + 3 < reader->operand_count);
+    uint32_t edge = lift->args[0], skipped = reader->operands[edge + 2];
+    uint32_t absent = reader->operands[edge + 3] - reader->parameter_count;
+    CHECK(absent < reader->instruction_count && reader->instructions[absent].op == XR_XIR_CONST_BOOL &&
+        reader->instructions[absent].immediate == 1);
+    const XrXirInstruction *parent = NULL;
+    for (uint32_t i = 0; i < reader->instruction_count; ++i) {
+        const XrXirInstruction *op = &reader->instructions[i];
+        if (op->op == XR_XIR_BRANCH && op->targets[0] == skipped) parent = op;
+    }
+    CHECK(parent && parent->args[0] != reader->operands[edge + 1]);
+
+    XrXirStatus status = XR_XIR_OK;
+    XrXirFunction *functions = xir_compile_copy(context, module->functions,
+        module->function_count * sizeof(*functions), &status);
+    XrXirInstruction *ops = xir_compile_copy(context, reader->instructions,
+        reader->instruction_count * sizeof(*ops), &status);
+    uint32_t *operands = xir_compile_copy(context, reader->operands,
+        reader->operand_count * sizeof(*operands), &status);
+    CHECK(status == XR_XIR_OK && functions && ops && operands);
+    functions[rows[0].function].instructions = ops;
+    functions[rows[0].function].operands = operands;
+    XrXirModule copied = *module;
+    copied.functions = functions;
+
+    ops[absent].immediate = 0;
+    CHECK(xir_json_record_readers_verify(context, &copied, construction, NULL) == XR_XIR_BAD_TYPE);
+    ops[absent] = reader->instructions[absent];
+    operands[edge + 1] = parent->args[0];
+    CHECK(xir_json_record_readers_verify(context, &copied, construction, NULL) == XR_XIR_BAD_TYPE);
+    operands[edge + 1] = reader->operands[edge + 1];
+    json_reader_allocation_failures(context, &copied, construction, 5);
+    xr_compile_resources_free(operands);
+    xr_compile_resources_free(ops);
+    xr_compile_resources_free(functions);
+}
+
+static void checked_composed_constructor(void) {
+    const char text[] =
+        "@derive(JSON) class Item { id:i64; init(id:i64) {this.id=id} }\n"
+        "@derive(JSON) class Branch { item:Item?; init(item:Item?) {this.item=item} }\n"
+        "@derive(JSON) class Envelope { branch:Branch?; init(branch:Branch?) {this.branch=branch} }\n"
+        "fn read<T:JSON.Decodable>(text:string) throws(JSON.ParseError)->T{ return try JSON.parse<T>(text) }\n"
+        "const value=try! read<Envelope>(\"{\\\"branch\\\":{\\\"item\\\":{\\\"id\\\":1}}}\")\n"
+        "print(value.branch != null)\n";
+    checked_constructor_roundtrip(text, sizeof(text) - 1, composed_constructor_lift);
 }
 
 static void nongoverned_class_forwarder(void) {
@@ -740,6 +793,7 @@ int main(void) {
     checked_class_constructor();
     checked_nested_constructor();
     checked_nullable_constructor();
+    checked_composed_constructor();
     nongoverned_class_forwarder();
     nongoverned_record_selector();
     puts("JSON owner phase: active value tags and retirement");fflush(stdout);owned_tags();

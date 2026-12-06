@@ -919,6 +919,11 @@ def run_json_class_forwarder(args, work):
                        b"ParseError.TypeMismatch\ntplrztplabRztpl\nParseError.UnknownField\ntplrztplabRztpltl\n")
     run_json_class_forwarder_case(args, work / "nullable-children", fixtures / "nullable-provider.xr",
                                  fixtures / "nullable-consumer.xr", nullable_output)
+    composed_output = (b"true\ntplz\ntrue\ntplztplmz\ntrue\ntplztplmztplmz\na!\ntplztplmztplmztplamz\n"
+                       b"ParseError.TypeMismatch\ntplztplmztplmztplamztpl\n"
+                       b"ParseError.UnknownField\ntplztplmztplmztplamztpltl\n")
+    run_json_class_forwarder_case(args, work / "nested-nullable-children", fixtures / "composed-provider.xr",
+                                 fixtures / "composed-consumer.xr", composed_output)
 
 
 def run_cold_json_derived_class(args, work):
