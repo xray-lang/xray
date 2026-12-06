@@ -487,7 +487,8 @@ static inline bool xr_lir_invoke_collection_string_union(const XrLirModule *m, X
     const XrLirRecordField *fields = NULL;
     if (xr_lir_invoke_union_fields(m, type, &fields) != 2 ||
         fields[0].type != XR_LIR_STRING || fields[0].array_element) return false;
-    if (xr_lir_collection_union_map_type(fields[1].type) || xr_lir_record_map_element(m, fields[1].type))
+    if (xr_lir_collection_union_map_type(fields[1].type) || xr_lir_record_map_element(m, fields[1].type) ||
+        xr_lir_json_scalar_type(m, xr_lir_json_map_element(m, fields[1].type)))
         return !fields[1].array_element;
     if (fields[1].type != XR_LIR_ARRAY) return false;
     XrLirType element = fields[1].array_element;

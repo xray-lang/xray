@@ -1543,9 +1543,6 @@ def run_json_generic_encode_controls(args, work):
     provider = "public_generic_encode_provider.xr"
     shutil.copyfile(fixtures / provider, work / provider)
     unsupported = {
-        "union-arm": (b'const values: JSON.Object = {"key": 1}\n'
-                      b"fn attempt(value: string | JSON.Object) { print(box(value)) }\n"
-                      b"attempt(values)\n"),
         "nested-union-array": (b"fn attempt(value: string | Array<Array<i64>>) { print(box(value)) }\n"
                                b"const row: Array<i64> = [7]\n"
                                b"const items: Array<Array<i64>> = [row]; attempt(items)\n"),
@@ -1575,6 +1572,9 @@ def run_json_generic_encode_controls(args, work):
         "union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
                               b'print(decoded<string | i64>("typed"))\n',
                               b"type argument does not prove the declared constraint"),
+        "object-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
+                                     b'print(decoded<string | JSON.Object>("typed"))\n',
+                                     b"type argument does not prove the declared constraint"),
         "named-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
                                        b"struct Report { label: string; rate: f64 }\n"
                                        b'print(decoded<string | Map<string, Report>>("typed"))\n',
@@ -1638,6 +1638,11 @@ def run_json_generic_named_record_map_union_encode(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     cases = (("-named-record-map-union", "public_generic_named_record_map_union_encode"),)
     run_json_generic_value_fixtures(args, work, fixtures, cases)
+
+
+def run_json_generic_object_union_encode(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    run_json_generic_value_fixtures(args, work, fixtures, (("-object-union", "public_generic_object_union_encode"),))
 
 
 def stage_json_encoding_providers(args, work, fixtures, providers, mode):
@@ -2012,6 +2017,7 @@ def main():
         "json_generic_float_map_union_encode": run_json_generic_float_map_union_encode,
         "json_generic_text_integer_map_union_encode": run_json_generic_text_integer_map_union_encode,
         "json_generic_named_record_map_union_encode": run_json_generic_named_record_map_union_encode,
+        "json_generic_object_union_encode": run_json_generic_object_union_encode,
         "json_generic_record_encode": run_json_generic_record_encoding,
         "json_generic_class_encode": run_json_generic_class_encoding,
         "json_merge": run_json_merge_controls,
