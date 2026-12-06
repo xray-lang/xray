@@ -22,6 +22,7 @@
   "defer_send_success": {"exit": 0, "stdout": "sending\ninner\nouter\n9\nowned payload\n", "stderr": ""},
   "worker_rendezvous_match": {"exit": 0, "stdout": "42\n7\n", "stderr": ""},
   "multi_endpoint_worker": {"exit": 0, "stdout": "7000000041\n-6999999959\n41\n", "stderr": ""},
+  "atomic_channel_worker": {"exit": 0, "stdout": "worker=10 observer=8\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}, "c_count": {"xrt_native_task_spawn_arguments(": 2, "XRT_TASK_ARGUMENT_ATOMIC_I64": 2, "xrt_native_task_spawn_atomic_arguments(": 0}},
   "mixed_workers": {"exit": 0, "stdout": "2000000000\n-7000000000\n", "stderr": ""},
   "budget_yield": {"exit": 0, "stdout": "1\ntrue\n", "stderr": "", "set_env": {"XRAY_WORKERS": "1"}},
   "recv_or": {"exit": 0, "stdout": "10\n-7000000000\n9000000000\n9000000000\n7\n-42\n", "stderr": ""}
