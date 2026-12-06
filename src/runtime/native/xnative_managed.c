@@ -19,6 +19,19 @@
 #include <string.h>
 #include "os/os_lock.h"
 
+static _Atomic(uint64_t) shared_sync_bytes;
+
+XR_FUNCDEF uint64_t xrt_runtime_shared_sync_bytes(void) {
+    return atomic_load_explicit(&shared_sync_bytes, memory_order_relaxed);
+}
+XR_FUNCDEF void xrt_runtime_shared_sync_add(size_t bytes) {
+    atomic_fetch_add_explicit(&shared_sync_bytes, bytes, memory_order_relaxed);
+}
+XR_FUNCDEF void xrt_runtime_shared_sync_remove(size_t bytes) {
+    uint64_t previous = atomic_fetch_sub_explicit(&shared_sync_bytes, bytes, memory_order_relaxed);
+    XR_CHECK(previous >= bytes, "retired shared synchronization storage was accounted for");
+}
+
 struct XrtRuntimeTypePlan {
     _Atomic(int32_t) references;
     XrtBillingOwner *billing;

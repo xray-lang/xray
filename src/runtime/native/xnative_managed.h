@@ -15,6 +15,12 @@
 #include "base/xsigned_rc.h"
 #include "xray_native_managed.h"
 
+/* Process-wide live storage from synchronization objects. Only their exact
+ * producers and retirement paths record requested object or backing bytes. */
+XR_FUNC uint64_t xrt_runtime_shared_sync_bytes(void);
+XR_FUNC void xrt_runtime_shared_sync_add(size_t bytes);
+XR_FUNC void xrt_runtime_shared_sync_remove(size_t bytes);
+
 /* The caller holds a real owner throughout this immutable metadata borrow.
  * Both callbacks identify the exact producer before its private context can be
  * interpreted. The result borrows the owner's Ops and grants no invocation or
