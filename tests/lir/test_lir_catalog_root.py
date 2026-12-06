@@ -1295,6 +1295,9 @@ def run_json_generic_collection_controls(args, work):
     run_public_json_document(args, work / "public-json-generic-materialized-collections", fixture)
     run_cold_generic_json(args, work / "cold-json-generic-materialized-collections", fixture,
                           "generic_collection_reader", path=True)
+    boolean_map = "public_bool_map_parse"
+    run_public_json_document(args, work / "warm-bool-map-parse", boolean_map)
+    run_cold_json_parse_cases(args, work, ((boolean_map, "cold-bool-map-parse"),))
 
 
 def run_json_nullable_nominal_invoke_controls(args, work):

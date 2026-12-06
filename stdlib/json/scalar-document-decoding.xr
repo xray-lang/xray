@@ -439,6 +439,36 @@ export fn jsonParseNullableIntegerMapDocument(text: string) throws(JSON.ParseErr
     return try jsonParseIntegerMapDocument(text)
 }
 
+export fn jsonParseBoolMapDocument(text: string) throws(JSON.ParseError) -> Map<string, bool> {
+    const bytes = text.copyBytes()
+    const index = try jsonStrictTokenIndex(bytes)
+    return try jsonBoolMapFromIndex(bytes, index, 0)
+}
+
+export fn jsonParseNullableBoolMapDocument(text: string) throws(JSON.ParseError) -> Map<string, bool>? {
+    const bytes = text.copyBytes()
+    const index = try jsonStrictTokenIndex(bytes)
+    if (bytes[index[0]] == 110) { return null }
+    return try jsonBoolMapFromIndex(bytes, index, 0)
+}
+
+fn jsonBoolMapFromIndex(bytes: Array<u8>, index: Array<i64>, root: i64)
+    throws(JSON.ParseError) -> Map<string, bool> {
+    if (bytes[index[root]] != 123) { throw JSON.ParseError.TypeMismatch }
+    var result: Map<string, bool> = {}
+    const end = index[root + 2]
+    var entry = root + 3
+    while (entry < end) {
+        const value = entry + 3
+        const marker = bytes[index[value]]
+        if (marker != 116 && marker != 102) { throw JSON.ParseError.TypeMismatch }
+        const key = jsonUnquote(jsonScalarToken(bytes, index[entry], index[entry + 1]))!
+        result.set(key, marker == 116)
+        entry = index[value + 2]
+    }
+    return result
+}
+
 export fn jsonParseValueArrayDocument(text: string) throws(JSON.ParseError) -> Array<JSON.Value> {
     const bytes = text.copyBytes()
     const index = try jsonStrictTokenIndex(bytes)
