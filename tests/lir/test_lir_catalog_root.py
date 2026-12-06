@@ -736,7 +736,7 @@ def run_cold_json_parse_with_rest(args, work):
     require(set(root.rglob("*.xr")) == consumers and not (root / "prelude").exists(), root)
 
 
-def run_cold_json_record_parse(args, work):
+def run_cold_json_parse_cases(args, work, cases):
     case = work / "cold-json-record-parse"
     root = case / "stdlib"
     owners = ("json", "prelude")
@@ -752,28 +752,7 @@ def run_cold_json_record_parse(args, work):
     namespace.mkdir()
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     consumers = set()
-    for name, evidence in (("public_record_parse", "public-json-record-parse-cold"),
-                           ("public_nested_record_parse", "public-json-nested-record-parse-cold"),
-                           ("public_generic_record_parse", "public-json-generic-record-parse-cold"),
-                           ("public_generic_class_parse", "public-json-generic-class-parse-cold"),
-                           ("public_generic_class_default_policy", "public-json-generic-class-default-cold"),
-                           ("public_derived_class_parse", "public-json-derived-class-parse-cold"),
-                           ("public_nested_class_parse", "public-json-nested-class-parse-cold"),
-                           ("public_nullable_class_parse", "public-json-nullable-class-parse-cold"),
-                           ("public_nullable_class_default_parse", "public-json-nullable-class-default-parse-cold"),
-                           ("public_numeric_arrays", "public-json-numeric-arrays-cold"),
-                           ("public_bool_array_parse", "public-json-bool-array-parse-cold"),
-                           ("public_integer_map_parse", "public-json-integer-map-parse-cold"),
-                           ("public_string_map_parse", "public-json-string-map-parse-cold"),
-                           ("public_nullable_string_map_parse", "public-json-nullable-string-map-parse-cold"),
-                           ("public_nullable_integer_map_parse", "public-json-nullable-integer-map-parse-cold"),
-                           ("public_nullable_object_parse", "public-json-nullable-object-parse-cold"),
-                           ("public_nullable_value_parse", "public-json-nullable-value-parse-cold"),
-                           ("public_nullable_value_array_parse", "public-json-nullable-value-array-parse-cold"),
-                           ("public_nullable_scalars_parse", "public-json-nullable-scalars-parse-cold"),
-                           ("public_dynamic_generic_parse", "public-json-dynamic-generic-parse-cold"),
-                           ("public_value_array_parse", "public-json-value-array-parse-cold"),
-                           ("public_dynamic_record_parse", "public-json-dynamic-record-parse-cold")):
+    for name, evidence in cases:
         fixture = fixtures / f"{name}.xr"
         consumer = namespace / fixture.name
         shutil.copyfile(fixture, consumer)
@@ -781,6 +760,34 @@ def run_cold_json_record_parse(args, work):
         run_cold_pair(args, work / evidence, "cold-parse", root,
                       packet, digest, consumer, fixture.with_suffix(".out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == consumers and not (root / "prelude").exists(), root)
+
+
+def run_cold_json_record_parse(args, work):
+    cases = (
+        ("public_record_parse", "public-json-record-parse-cold"),
+        ("public_nested_record_parse", "public-json-nested-record-parse-cold"),
+        ("public_generic_record_parse", "public-json-generic-record-parse-cold"),
+        ("public_generic_class_parse", "public-json-generic-class-parse-cold"),
+        ("public_generic_class_default_policy", "public-json-generic-class-default-cold"),
+        ("public_derived_class_parse", "public-json-derived-class-parse-cold"),
+        ("public_nested_class_parse", "public-json-nested-class-parse-cold"),
+        ("public_nullable_class_parse", "public-json-nullable-class-parse-cold"),
+        ("public_nullable_class_default_parse", "public-json-nullable-class-default-parse-cold"),
+        ("public_numeric_arrays", "public-json-numeric-arrays-cold"),
+        ("public_bool_array_parse", "public-json-bool-array-parse-cold"),
+        ("public_integer_map_parse", "public-json-integer-map-parse-cold"),
+        ("public_string_map_parse", "public-json-string-map-parse-cold"),
+        ("public_nullable_string_map_parse", "public-json-nullable-string-map-parse-cold"),
+        ("public_nullable_integer_map_parse", "public-json-nullable-integer-map-parse-cold"),
+        ("public_nullable_object_parse", "public-json-nullable-object-parse-cold"),
+        ("public_nullable_value_parse", "public-json-nullable-value-parse-cold"),
+        ("public_nullable_value_array_parse", "public-json-nullable-value-array-parse-cold"),
+        ("public_nullable_scalars_parse", "public-json-nullable-scalars-parse-cold"),
+        ("public_dynamic_generic_parse", "public-json-dynamic-generic-parse-cold"),
+        ("public_value_array_parse", "public-json-value-array-parse-cold"),
+        ("public_dynamic_record_parse", "public-json-dynamic-record-parse-cold"),
+    )
+    run_cold_json_parse_cases(args, work, cases)
 
 
 def run_cold_json_encoding(args, work):
@@ -892,6 +899,12 @@ def run_cold_json_derived_class(args, work):
 def run_json_parse_controls(args, work):
     run_cold_json_objects(args, work)
     run_cold_json_record_parse(args, work)
+
+
+def run_json_throwing_callback_controls(args, work):
+    fixture = "public_throwing_json_callback"
+    run_public_json_document(args, work / "public-json-throwing-callback", fixture)
+    run_cold_json_parse_cases(args, work, ((fixture, "public-json-throwing-callback-cold"),))
 
 
 def run_json_write_controls(args, work):
@@ -1019,6 +1032,7 @@ def main():
         "json_read": run_json_read_controls,
         "json_parse": run_json_parse_controls,
         "json_parse_with_rest": run_cold_json_parse_with_rest,
+        "json_throwing_callbacks": run_json_throwing_callback_controls,
         "json_write": run_json_write_controls,
         "json_encode": run_json_encode_controls,
         "json_merge": run_json_merge_controls,

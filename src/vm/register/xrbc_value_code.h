@@ -130,7 +130,8 @@ typedef enum XrRbcValueOperation {
     /* Streams make result's Receiver. PRODUCE reads source's capacity and
      * borrows other's Iterator; MERGE borrows the receivers first/count. */
     XR_RBC_VALUE_CHANNEL_PRODUCE, XR_RBC_VALUE_CHANNEL_MERGE,
-    XR_RBC_VALUE_STRING_RUNE
+    XR_RBC_VALUE_STRING_RUNE,
+    XR_RBC_VALUE_INVOKE_INDIRECT
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {
@@ -142,7 +143,9 @@ typedef struct XrRbcValueAccess {
     /* Literal/module-slot/callee/selected-home-edge ordinal, according to op.
      * CALL arguments are SSA ids in the immutable arguments span; window is
      * its ordinary physical call window. INVOKE uses source as a flag for
-     * a selected-edge transfer following each receiver. A Slice result also uses other for
+     * a selected-edge transfer following each receiver. INVOKE_INDIRECT shares
+     * that geometry; index names the callable signature and arguments starts
+     * with the callable value, followed by its formals. A Slice result also uses other for
      * its one-based common HomeCall, including the proven actual origin and
      * caller landing. RETURN source names its SSA result and Slice index its
      * one-based common RETURN_TRANSFER event.

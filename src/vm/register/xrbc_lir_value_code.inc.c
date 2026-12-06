@@ -223,10 +223,17 @@ static bool rbc_lir_value_invoke(RbcLirCompiler *c,const XrLirInstructionView *i
     xr_lir_block_view(c->input,(XrLirBlock){c->input,c->function.id,i->edges[1].target},&error);
     uint32_t origin=(uint32_t)c->value_code->access_count;
     bool forwards=i->edges[0].argument_count!=0;
-    XrRbcValueAccess access={.operation=XR_RBC_VALUE_INVOKE,.source=forwards,
-        .index=c->functions[i->callee-1]-1,.result=i->type!=XR_LIR_UNIT ? normal.parameters[0] : 0,
-        .other=error.parameters[0],.count=i->operand_count,
-        .window=c->register_count-rbc_lir_scalar_arguments(c->input,i)-1};
+    bool indirect = i->op == XR_LIR_INVOKE_INDIRECT;
+    XrRbcValueAccess access={.operation=indirect ? XR_RBC_VALUE_INVOKE_INDIRECT : XR_RBC_VALUE_INVOKE,
+        .source=forwards, .result=i->type!=XR_LIR_UNIT ? normal.parameters[0] : 0,
+        .other=error.parameters[0],.count=i->operand_count};
+    if (indirect) {
+        access.index = rbc_lir_callable_ordinal(c, rbc_lir_value_type(c, i->operands[0])) + 1;
+        access.window = c->register_count - 1;
+    } else {
+        access.index = c->functions[i->callee - 1] - 1;
+        access.window = c->register_count - rbc_lir_scalar_arguments(c->input, i) - 1;
+    }
     XrRbcValueAccess failed={.operation=XR_RBC_VALUE_INVOKE_ERROR,.index=origin,.result=access.other};
     XrRbcValueAccess returned={.operation=XR_RBC_VALUE_INVOKE_RESULT,.index=origin,.result=access.result};
     c->invoke_edges=true;
@@ -1029,7 +1036,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
                 rbc_lir_slice_type(c->input,rbc_lir_value_type(c,i->operands[0]))))
             access.index=rbc_lir_callable_event(c,XR_LIR_OWNERSHIP_RETURN_TRANSFER,i->operands[0]);
         break;
-    case XR_LIR_INVOKE:
+    case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT:
         *handled=true;
         return rbc_lir_value_invoke(c,i);
     case XR_LIR_RETURN_ERROR:

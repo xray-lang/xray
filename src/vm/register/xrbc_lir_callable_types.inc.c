@@ -156,6 +156,12 @@ static XrRbcCompileStatus rbc_lir_callable_types(const XrLirModule *input, const
                 "cannot own invocation parameters", (XrLirSource){0});
         types[ordinal] = (XrRbcCallableType){.parameters=parameters,
             .parameter_count=signature.parameter_count, .flags=signature.flags};
+        const XrtValuePlan *error = NULL;
+        if (signature.throws && xr_lir_value_layouts_lookup(layouts,
+            (XrLirValueLayoutKey){signature.error_type,0,0}, &error,
+            &types[ordinal].error_type) != XR_LIR_VALUE_LAYOUT_OK)
+            return rbc_lir_error(diagnostic, XR_RBC_COMPILE_UNSUPPORTED,
+                "indirect Invoke lost its exact error carrier", (XrLirSource){0});
         if (!rbc_lir_callable_value(input, program, layouts, signature.result, signature.result_element, &types[ordinal].result))
             return rbc_lir_error(diagnostic, XR_RBC_COMPILE_UNSUPPORTED,
                 "invocation result has no exact bytecode carrier", (XrLirSource){0});

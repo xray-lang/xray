@@ -789,7 +789,7 @@ static bool rbc_value_string_append_valid(const XrRbcModule *module,const XrRbcV
     return borrowed && owned;
 }
 static bool rbc_value_typed_error_op(XrRbcValueOperation operation) {
-    return operation==XR_RBC_VALUE_INVOKE || operation==XR_RBC_VALUE_INVOKE_RESULT ||
+    return operation==XR_RBC_VALUE_INVOKE || operation==XR_RBC_VALUE_INVOKE_INDIRECT || operation==XR_RBC_VALUE_INVOKE_RESULT ||
         operation==XR_RBC_VALUE_INVOKE_ERROR || operation==XR_RBC_VALUE_RETURN_ERROR ||
         operation==XR_RBC_VALUE_PANIC_ERROR || operation==XR_RBC_VALUE_UNCAUGHT_ERROR;
 }
@@ -1057,7 +1057,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
          (requires_frame && (!code->homes || !code->homes->owned_frame_needed)) || !function->source_ids ||
          function->source_id_count != function->code_count || !function->source_ids[pc])) return false;
     if (a.operation!=XR_RBC_VALUE_CALL && a.operation!=XR_RBC_VALUE_INVOKE &&
-        !rbc_value_checked_primitive(a.operation) && a.operation!=XR_RBC_VALUE_EDGE && a.operation!=XR_RBC_VALUE_ARRAY &&
+        a.operation!=XR_RBC_VALUE_INVOKE_INDIRECT && !rbc_value_checked_primitive(a.operation) && a.operation!=XR_RBC_VALUE_EDGE && a.operation!=XR_RBC_VALUE_ARRAY &&
         a.operation!=XR_RBC_VALUE_CHECKED_ARRAY_PUSH &&
         a.operation!=XR_RBC_VALUE_MAP && a.operation!=XR_RBC_VALUE_SET && a.operation!=XR_RBC_VALUE_MAP_LITERAL && a.operation!=XR_RBC_VALUE_RECORD_NEW && a.operation!=XR_RBC_VALUE_CLASS_NEW &&
         a.operation!=XR_RBC_VALUE_BINDING_NEW && a.operation!=XR_RBC_VALUE_BINDING_WRITE &&
@@ -1533,6 +1533,22 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return a.operation == XR_RBC_VALUE_STATE_INITIALIZE ? !a.result && !(slot.flags & XRT_MODULE_SLOT_MUTABLE) :
             (slot.flags & XRT_MODULE_SLOT_MUTABLE) && rbc_value_scalar(code,function,a.result,XR_RBC_STATE_REF);
     }
+    case XR_RBC_VALUE_INVOKE_INDIRECT: {
+        if (!a.index || a.index>module->callable_type_count || !a.count || !code->arguments ||
+            a.first>code->argument_count || a.count>code->argument_count-a.first ||
+            a.window>=function->register_count || rbc_register_kind(function,a.window)!=XR_RBC_CALL_WINDOW)
+            return false;
+        const XrRbcCallableType *signature=&module->callable_types[a.index-1];
+        if (!signature->error_type || a.count-1!=signature->parameter_count ||
+            a.index!=rbc_value_signature(module,code,code->arguments[a.first])) return false;
+        for (uint32_t p=0;p<signature->parameter_count;++p)
+            if (!rbc_value_callable_argument(module,code,function,code->arguments[a.first+p+1],
+                signature->parameters[p].value)) return false;
+        return a.result!=a.other && signature->result.kind==XR_RBC_CALLABLE_HOME &&
+            rbc_value_exact_home(module,code,a.result,signature->result.type,true) &&
+            rbc_error_home(module,code,a.other,signature->error_type,true) &&
+            rbc_checked_receivers(module,function,code,pc,(uint32_t)index,a);
+    }
     case XR_RBC_VALUE_CALL: case XR_RBC_VALUE_INVOKE: {
         if (a.index >= module->function_count || a.first > code->argument_count ||
             a.count > code->argument_count - a.first || (a.count && !code->arguments) || a.window >= function->register_count)
@@ -1614,7 +1630,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         bool failed=a.operation==XR_RBC_VALUE_INVOKE_ERROR;
         if (a.source || a.other || a.index>=code->access_count) return false;
         XrRbcValueAccess origin=code->accesses[a.index];
-        if (origin.operation!=XR_RBC_VALUE_INVOKE || origin.source>1) return false;
+        if ((origin.operation!=XR_RBC_VALUE_INVOKE && origin.operation!=XR_RBC_VALUE_INVOKE_INDIRECT) ||
+            origin.source>1) return false;
         size_t distance=failed ? 3u : 5u+origin.source;
         if (pc<distance || xr_rbc_word_base(function->code[pc-distance])!=(XR_RBC_VALUE_ACCESS | (a.index<<16))) return false;
         return a.result==(failed ? origin.other : origin.result) &&

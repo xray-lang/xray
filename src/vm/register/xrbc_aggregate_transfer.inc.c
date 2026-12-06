@@ -105,6 +105,7 @@ static bool rbc_aggregate_transfer(RbcStringAdmission *s, uint32_t index) {
     if (access.operation == XR_RBC_FUNCTION_CALL) {
         if (!rbc_function_state(s->state[access.source]) || s->origin[access.source] != access.slot) return false;
         XrRbcCallableType type = s->module->callable_types[access.slot - 1];
+        if (type.error_type) return false;
         for (uint32_t p = 0; p < type.parameter_count; ++p) {
             uint32_t r = access.window + 1 + p;
             XrRbcCallableValue value = type.parameters[p].value;

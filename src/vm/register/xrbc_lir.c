@@ -549,12 +549,6 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
     }
     for (uint32_t p = 0; p < v->callable_parameter_count; ++p) {
         XrLirCallableParameter contract = v->callable_parameters[p].contract;
-        XrLirCallableType signature;
-        if (xr_lir_callable_type_view(input, contract.type, &signature) == XR_LIR_OK && signature.throws) {
-            rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
-                "throwing callable requires a register VM typed error ABI", (XrLirSource){0});
-            return false;
-        }
         if (contract.mode != XR_PARAM_READ) {
             rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
                 "owned callable invocation parameters require lifetime transport", (XrLirSource){0});
@@ -647,7 +641,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_CLASS_ADOPT || i->op == XR_LIR_CLASS_IS ||
         i->op == XR_LIR_SUM_NEW || i->op == XR_LIR_SUM_TAG || i->op == XR_LIR_SUM_GET || i->op == XR_LIR_SUM_TAKE ||
         i->op == XR_LIR_SUM_WIDEN ||
-        i->op == XR_LIR_INVOKE || i->op == XR_LIR_RETURN_ERROR || i->op == XR_LIR_PANIC_ERROR ||
+        xr_lir_typed_invoke(i->op) || i->op == XR_LIR_RETURN_ERROR || i->op == XR_LIR_PANIC_ERROR ||
         i->op == XR_LIR_UNCAUGHT_ERROR ||
         i->op == XR_LIR_HOST_FILE_OPEN_WRITE || i->op == XR_LIR_HOST_FILE_CLOSE || i->op == XR_LIR_HOST_FILE_WRITE ||
         i->op == XR_LIR_HOST_PATH_CLASS || i->op == XR_LIR_HOST_FILE_READ || i->op == XR_LIR_HOST_ENV_GET ||
@@ -776,7 +770,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_NEG: case XR_LIR_DIV: case XR_LIR_REM: case XR_LIR_ICMP:
     case XR_LIR_CALL: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET:
     case XR_LIR_ARITHMETIC_PANIC:
-    case XR_LIR_INVOKE: case XR_LIR_RETURN_ERROR: case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR:
+    case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT: case XR_LIR_RETURN_ERROR: case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR:
     case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE:
     case XR_LIR_STRING_LITERAL: case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT:
     case XR_LIR_STRING_SLICE: case XR_LIR_STRING_REPLACE:
@@ -1244,7 +1238,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
             }
             if(i.op==XR_LIR_CONDBR)c->control_scratch=true;
             if ((i.op == XR_LIR_HOST_DIRECTORY_NEXT_CHECKED || i.op == XR_LIR_CHECKED_EMPTY_ARRAY || xr_lir_checked_managed(i.op)) && !window) window = 1;
-            if (i.op == XR_LIR_TASK_AWAIT && !window) window = 1;
+            if ((i.op == XR_LIR_TASK_AWAIT || i.op == XR_LIR_INVOKE_INDIRECT) && !window) window = 1;
             if ((i.op == XR_LIR_GO || i.op == XR_LIR_CALL_INDIRECT) && window < i.operand_count) window = i.operand_count;
             if (i.op == XR_LIR_SCOPED_GO && window < i.operand_count - 1) window = i.operand_count - 1;
             if((i.op==XR_LIR_CALL || i.op==XR_LIR_INVOKE) && c->functions[i.callee-1]!=RBC_LIR_PRINT_STRING) {
@@ -1271,7 +1265,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
             XrLirInstructionView i;
             xr_lir_instruction_view(c->input, block, n, &i);
             if (rbc_lir_owned_spawn(c, &i)) continue;
-            if (i.op == XR_LIR_TASK_AWAIT && !window) window = 1;
+            if ((i.op == XR_LIR_TASK_AWAIT || i.op == XR_LIR_INVOKE_INDIRECT) && !window) window = 1;
             if ((i.op == XR_LIR_GO || i.op == XR_LIR_CALL_INDIRECT) && window < i.operand_count) window = i.operand_count;
             if (i.op == XR_LIR_SCOPED_GO && window < i.operand_count - 1) window = i.operand_count - 1;
             if (i.op == XR_LIR_CALL || i.op == XR_LIR_INVOKE) {
@@ -1286,7 +1280,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
             for (uint32_t e = 0; e < i.edge_count; ++e) {
                 bool scratch = false;
                 uint32_t offset = xr_lir_edge_parameter_offset(&i,e);
-                if ((!offset || i.op == XR_LIR_TASK_AWAIT) && i.op != XR_LIR_INVOKE &&
+                if ((!offset || i.op == XR_LIR_TASK_AWAIT) && !xr_lir_typed_invoke(i.op) &&
                     !rbc_lir_copies(c,i.edges[e],e+1,offset,false,&scratch)) return false;
                 if (scratch) {
                     uint32_t count = c->state_ref_scratch ? 4u : c->state_scratch ? 3u : c->string_scratch ? 2u : 1u;

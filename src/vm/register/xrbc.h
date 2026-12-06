@@ -529,6 +529,7 @@ typedef struct XrRbcCallableType {
     uint32_t parameter_count;
     XrRbcCallableValue result;
     uint32_t flags;
+    uint32_t error_type; /* Exact value-image row for a throwing callable. */
 } XrRbcCallableType;
 typedef struct XrRbcFunctionCallableParameter {
     uint32_t parameter;

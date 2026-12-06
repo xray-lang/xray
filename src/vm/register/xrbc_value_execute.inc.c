@@ -303,7 +303,7 @@ static bool rbc_value_capacities(const XrRbcValueCode *code, const XrtValueImage
             if (count*stride>*snapshots) *snapshots=count*stride;
         }
         if (access.operation==XR_RBC_VALUE_CALL || access.operation==XR_RBC_VALUE_INVOKE ||
-            access.operation==XR_RBC_VALUE_FUNCTION_CALL) {
+            access.operation==XR_RBC_VALUE_INVOKE_INDIRECT || access.operation==XR_RBC_VALUE_FUNCTION_CALL) {
             size_t bytes=0;
             for (uint32_t p=0;p<access.count;++p) {
                 const XrLirValueHome *home=rbc_value_home(code,code->arguments[access.first+p]);
@@ -1421,18 +1421,25 @@ static XrRbcStatus rbc_value_call(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *caller, XrRbcValueAccess access, size_t pc, uint32_t source) {
     size_t parent=stack->depth-1;
     XrRbcFrame *frame=&stack->frames[parent];
-    bool indirect=access.operation==XR_RBC_VALUE_FUNCTION_CALL;
-    bool invoke=access.operation==XR_RBC_VALUE_INVOKE;
+    bool indirect_invoke=access.operation==XR_RBC_VALUE_INVOKE_INDIRECT;
+    bool indirect=access.operation==XR_RBC_VALUE_FUNCTION_CALL || indirect_invoke;
+    bool invoke=access.operation==XR_RBC_VALUE_INVOKE || indirect_invoke;
+    uint32_t callable=access.source, expected_error=0;
+    if (indirect_invoke) {
+        callable=caller->code->arguments[access.first++];
+        --access.count;
+    }
     /* Keep setup evidence across known guest calls, but do not carry it
      * through a callable boundary whose external lifetime is not assumed. */
     if (indirect) for (RbcValueActivation *a=caller;a;a=a->previous) a->backings_ready=false;
     RbcFunctionCall invoked={0};
     if (indirect) {
         XrtFunction binding;
-        XrtManagedStatus status=rbc_value_function_read(module,stack,caller,access.source,&binding);
+        XrtManagedStatus status=rbc_value_function_read(module,stack,caller,callable,&binding);
         if (status==XRT_MANAGED_OK) status=rbc_value_function_target(module,stack,&binding,access.index,&invoked);
         if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
         if (invoked.entry->kind==XR_RBC_CALLABLE_ENTRY_ASSERT_CONDITION) {
+            if (invoke) return XR_RBC_INVALID;
             const uint32_t *arguments=rbc_value_arguments(caller->code,access);
             XrRbcRegister *condition=rbc_value_register(stack,caller,arguments[0]);
             const XrtStringBacking *message=NULL;
@@ -1443,10 +1450,13 @@ static XrRbcStatus rbc_value_call(const XrRbcModule *module, XrRbcStack *stack,
             stack->frames[parent].pc=pc;
             return XR_RBC_OK;
         }
+        expected_error=module->callable_types[access.index-1].error_type;
+        if (invoke != (expected_error!=0)) return XR_RBC_INVALID;
         access.index=invoked.entry->physical_function;
     }
     const XrRbcFunction *callee=&module->functions[access.index];
     const XrRbcValueCode *receiving=xr_rbc_module_value_code(module,access.index);
+    if (indirect_invoke && (!receiving || receiving->error_type!=expected_error)) return XR_RBC_INVALID;
     uint32_t captures=indirect ? callee->capture_count : 0;
     for (uint32_t p=0;receiving && p<access.count;++p) {
         uint32_t to=receiving->parameters[captures+p];
@@ -2720,7 +2730,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         return XR_RBC_OK;
     }
     if (access.operation==XR_RBC_VALUE_CALL || access.operation==XR_RBC_VALUE_FUNCTION_CALL ||
-        access.operation==XR_RBC_VALUE_INVOKE)
+        access.operation==XR_RBC_VALUE_INVOKE || access.operation==XR_RBC_VALUE_INVOKE_INDIRECT)
         return rbc_value_call(module,stack,activation,access,pc,source);
     if (access.operation==XR_RBC_VALUE_RETURN || access.operation==XR_RBC_VALUE_RETURN_ERROR)
         return rbc_value_return(module,stack,activation,access,source);
