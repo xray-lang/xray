@@ -34,7 +34,9 @@
     X(VALUE_NULLABLE, NULLABLE, XR_XIR_JSON_VALUE, "jsonParseNullableValueDocument") \
     X(VALUE_ARRAY_NULLABLE, ARRAY_NULLABLE, XR_XIR_JSON_VALUE, "jsonParseNullableValueArrayDocument") \
     X(STRING_MAP, STRING_MAP, XR_XIR_STRING, "jsonParseStringMapDocument") \
-    X(STRING_MAP_NULLABLE, STRING_MAP_NULLABLE, XR_XIR_STRING, "jsonParseNullableStringMapDocument")
+    X(STRING_MAP_NULLABLE, STRING_MAP_NULLABLE, XR_XIR_STRING, "jsonParseNullableStringMapDocument") \
+    X(BOOL_MAP, STRING_MAP, XR_XIR_BOOL, "jsonParseBoolMapDocument") \
+    X(BOOL_MAP_NULLABLE, STRING_MAP_NULLABLE, XR_XIR_BOOL, "jsonParseNullableBoolMapDocument")
 
 enum {
 #define XR_XIR_JSON_SPECIAL_READER(name, container, element, declaration) XR_XIR_JSON_SPECIAL_READER_##name,
@@ -104,7 +106,7 @@ XR_FUNC XrXirStatus xir_json_codec_site_default(const XrXirCompileContext *conte
 /* Selection retains the verified operands and both ordinary invoke edges. */
 XR_FUNC XrXirStatus xir_json_codec_select_reader(const XrXirTypes *types, const XrXirJsonCodecSite *site,
     XrXirType result, uint32_t *selected);
-enum { XR_XIR_JSON_DECODE_SCALAR_COUNT = 4, XR_XIR_JSON_DECODE_EXACT_COUNT = 13 };
+enum { XR_XIR_JSON_DECODE_SCALAR_COUNT = 4, XR_XIR_JSON_DECODE_EXACT_COUNT = 14 };
 typedef struct XrXirJsonDecodeProviders {
     uint32_t exact[XR_XIR_JSON_DECODE_EXACT_COUNT];
     uint32_t nullable[XR_XIR_JSON_DECODE_EXACT_COUNT];

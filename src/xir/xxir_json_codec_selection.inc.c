@@ -518,6 +518,8 @@ static const struct {
         "jsonDecodeNullableObjectValue", "jsonDecodeObjectIdentity", "jsonDecodeNullableObjectIdentity"},
     {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_VALUE_ARRAY, NULL, "jsonDecodeValueArrayValue",
         "jsonDecodeNullableValueArrayValue", "jsonDecodeValueArrayObject", "jsonDecodeNullableValueArrayObject"},
+    {XR_XIR_UNIT, XR_XIR_JSON_SPECIAL_READER_BOOL_MAP, NULL, "jsonDecodeBoolMapValue",
+        "jsonDecodeNullableBoolMapValue", "jsonDecodeBoolMapObject", "jsonDecodeNullableBoolMapObject"},
 };
 
 static bool json_exact_provider_matches(const XrXirTypes *types, uint32_t slot, XrXirType payload) {

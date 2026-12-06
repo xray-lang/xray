@@ -67,6 +67,10 @@ export fn jsonDecodeStringMapValue(value: JSON.Value, unknown: JSON.UnknownField
     return JSON.decode<Map<string, string>>(value, unknown)
 }
 
+export fn jsonDecodeBoolMapValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Map<string, bool>? {
+    return JSON.decode<Map<string, bool>>(value, unknown)
+}
+
 export fn jsonDecodeNullableIntegerValue(value: JSON.Value, unknown: JSON.UnknownFields) -> i64?? {
     return JSON.decode<i64?>(value, unknown)
 }
@@ -105,6 +109,10 @@ export fn jsonDecodeNullableIntegerMapValue(value: JSON.Value, unknown: JSON.Unk
 
 export fn jsonDecodeNullableStringMapValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Map<string, string>?? {
     return JSON.decode<Map<string, string>?>(value, unknown)
+}
+
+export fn jsonDecodeNullableBoolMapValue(value: JSON.Value, unknown: JSON.UnknownFields) -> Map<string, bool>?? {
+    return JSON.decode<Map<string, bool>?>(value, unknown)
 }
 
 export fn jsonDecodeValueIdentity(value: JSON.Value, unknown: JSON.UnknownFields) -> JSON.Value? {
@@ -209,6 +217,14 @@ export fn jsonDecodeStringMapObject(value: JSON.Object, unknown: JSON.UnknownFie
 
 export fn jsonDecodeNullableStringMapObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Map<string, string>?? {
     return JSON.decodeObject<Map<string, string>?>(value, unknown)
+}
+
+export fn jsonDecodeBoolMapObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Map<string, bool>? {
+    return JSON.decodeObject<Map<string, bool>>(value, unknown)
+}
+
+export fn jsonDecodeNullableBoolMapObject(value: JSON.Object, unknown: JSON.UnknownFields) -> Map<string, bool>?? {
+    return JSON.decodeObject<Map<string, bool>?>(value, unknown)
 }
 
 export fn jsonDecodeValueObject(value: JSON.Object, unknown: JSON.UnknownFields) -> JSON.Value? {
