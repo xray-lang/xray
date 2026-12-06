@@ -1864,6 +1864,9 @@ static bool lower_invoke_borrows_formal(const Lower *c, const XrXirFunction *cal
 
 static bool lower_invoke_local_owner(const Lower *c, const XrXirFunction *f,
     const XrXirInstruction *call) {
+    /* Recoverable terminators share landing blocks but only calls carry an
+     * argument slice in the function operand table. */
+    if (call->op != XR_XIR_INVOKE && call->op != XR_XIR_INVOKE_INDIRECT) return false;
     for (uint32_t a = 0; a < call->args[1]; ++a) {
         uint32_t argument = f->operands[call->args[0] + a];
         if (argument >= f->parameter_count &&
