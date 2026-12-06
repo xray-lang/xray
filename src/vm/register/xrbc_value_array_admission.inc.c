@@ -294,17 +294,21 @@ static bool rbc_value_array_local_valid(const XrRbcModule *module,const XrRbcVal
         !event->forwarding_mode && !event->forwarding_drop && rbc_value_binding_forwarding_event_plain(&plain);
 }
 
-static bool rbc_value_inline_push_valid(const XrRbcModule *module, const XrRbcValueCode *code,
+static bool rbc_value_inline_edit_valid(const XrRbcModule *module, const XrRbcValueCode *code,
     const XrRbcFunction *function, XrRbcValueAccess access, const uint32_t *args) {
-    if (access.result || access.count != 2 ||
+    bool setting = access.index == XR_LIR_ARRAY_OP_SET;
+    uint32_t item_arg = setting ? 2 : 1;
+    if (access.result || access.count != item_arg + 1 ||
         !rbc_value_binding_valid(module, code, function, args[0]) ||
         !rbc_value_array_local_valid(module, code, function, access, XRT_VALUE_ARRAY_INLINE)) return false;
     const XrLirHomeBinding *binding = rbc_value_binding(code, args[0]);
     const XrtValueImage *image = xr_rbc_module_value_image(module);
     uint32_t element = image->types[binding->type - 1].element;
-    if (!rbc_value_exact_home(module, code, args[1], element, false)) return false;
+    if ((setting && (!xrt_value_image_json_scalar_shape(image, element - 1) ||
+            !rbc_value_scalar(code, function, args[1], XR_RBC_BITS))) ||
+        !rbc_value_exact_home(module, code, args[item_arg], element, false)) return false;
     const XrLirValueHomes *homes = code->homes;
-    const XrLirValueHome *item = rbc_value_home(code, args[1]);
+    const XrLirValueHome *item = rbc_value_home(code, args[item_arg]);
     const XrLirHomeWorkspace *workspace = &homes->workspaces[access.window];
     if (workspace->first_owner == item->first_owner || workspace->first_owner == item->temporary_first_owner)
         return false;
@@ -314,8 +318,8 @@ static bool rbc_value_inline_push_valid(const XrRbcModule *module, const XrRbcVa
     for (size_t n = access.other - 1; n; --n) {
         const XrLirHomeEvent *operand = &homes->events[n - 1];
         if (operand->block != operation->block || operand->instruction != operation->instruction) break;
-        if (operand->kind == XR_LIR_OWNERSHIP_OPERAND_BORROW && operand->argument == 1 &&
-            operand->source == args[1] && !operand->target && !operand->edge && !operand->target_block &&
+        if (operand->kind == XR_LIR_OWNERSHIP_OPERAND_BORROW && operand->argument == item_arg &&
+            operand->source == args[item_arg] && !operand->target && !operand->edge && !operand->target_block &&
             operand->transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_BORROW) return true;
     }
     return false;
@@ -359,7 +363,8 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
             rbc_value_scalar(code,function,a.result,task);
     }
     if (kind == XRT_VALUE_ARRAY_INLINE) {
-        if (a.index == XR_LIR_ARRAY_OP_PUSH) return rbc_value_inline_push_valid(module, code, function, a, args);
+        if (a.index == XR_LIR_ARRAY_OP_PUSH || a.index == XR_LIR_ARRAY_OP_SET)
+            return rbc_value_inline_edit_valid(module, code, function, a, args);
         if (a.other || a.window != UINT32_MAX || a.index > XR_LIR_ARRAY_OP_GET ||
             !rbc_value_array(module,code,array,create)) return false;
         const XrtValueImage *image = xr_rbc_module_value_image(module);

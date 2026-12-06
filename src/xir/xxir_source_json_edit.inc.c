@@ -51,10 +51,12 @@ static bool source_json_edit_capture(SourceContext *ctx, AstNode *site,
         AstNode *base = site->as.index_get.array;
         if (!selectors || selectors->syntax != site || selectors->owner != ctx->function ||
             selectors->count != 1 || source_ref_root_syntax(ctx, base) != base)
-            return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON path editing requires a direct writable Map index");
+            return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON path editing requires a direct writable container index");
         if (!source_value_place(ctx, base, &root->container)) return false;
-        if (!xr_xir_json_object_type(&ctx->types, root->container.type))
-            return source_fail(ctx, site, XR_XIR_BAD_TYPE, "indexed JSON edit root requires a JSON.Object container");
+        if (!xr_xir_json_object_type(&ctx->types, root->container.type) &&
+            xr_xir_array_element(&ctx->types, root->container.type) != XR_XIR_JSON_VALUE)
+            return source_fail(ctx, site, XR_XIR_BAD_TYPE,
+                "indexed JSON edit root requires a JSON.Object or Array<JSON.Value> container");
         return source_plan_complete(ctx, selectors->selectors[0], &root->key) &&
             source_query_expression(ctx, site, XR_XIR_JSON_VALUE);
     }
@@ -73,6 +75,8 @@ static bool source_json_edit_capture(SourceContext *ctx, AstNode *site,
 
 static bool source_json_edit_read(SourceContext *ctx, const SourceJsonEditRoot *root, SourceValue *value) {
     if (root->binding) return source_binding_read(ctx, root->binding, value);
+    if (xr_xir_array_element(&ctx->types, root->container.type) == XR_XIR_JSON_VALUE)
+        return source_array_get_values(ctx, root->syntax, root->container, root->key, NULL, value);
     XrHirPlaceAction action;
     const XrHirPlaceInput input = {.kind=XR_HIR_PLACE_INDEX_READ,.parent=root->container.place,
         .type=root->container.type,.base=root->container.id,.key=root->key.type,.selector=root->key.id};
@@ -90,6 +94,10 @@ static bool source_json_edit_store_index(SourceContext *ctx, const SourceJsonEdi
         .key=root->key.type,.selector=root->key.id,.value=updated.type,.value_id=updated.id};
     if (!source_hir_place_check(ctx, root->syntax, input, &action)) return false;
     SourceValue values[] = {root->container, root->key, updated};
+    if (action.operation == XR_XIR_ARRAY_SET) {
+        SourceValue assignment;
+        return source_array_set_values(ctx, root->syntax, values, &action, &assignment);
+    }
     uint32_t before = ctx->bodies[ctx->function].count;
     return source_recipe_group(ctx, (XrXirInstruction){.op=action.operation,.type=action.type}, values, 3, NULL) &&
         source_hir_place_emitted(ctx, &action, NULL, before);

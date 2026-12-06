@@ -679,9 +679,9 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     bool inline_array_operation = array_operation &&
         ((array.operation == XR_LIR_ARRAY_OP_NEW && i->type == XR_LIR_ARRAY &&
             xr_lir_inline_array_ordinal(input, array.result_element)) ||
-         (array.operation == XR_LIR_ARRAY_OP_PUSH && i->type == XR_LIR_UNIT && i->operand_count == 2 &&
-            array.parameter_count == 2 && array.parameter_elements &&
-            xr_lir_inline_array_push_element(input, array.parameter_elements[0])));
+         (i->type == XR_LIR_UNIT && i->operand_count &&
+            array.parameter_count == i->operand_count && array.parameter_elements &&
+            xr_lir_inline_array_mutation_element(input, array.parameter_elements[0], array.operation)));
     XrLirType first_operand = XR_LIR_TYPE_INVALID;
     if (i->op == XR_LIR_CELL_READ || i->op == XR_LIR_CELL_WRITE)
         xr_lir_value_type(input, (XrLirValue){input, function.id, i->operands[0]}, &first_operand);

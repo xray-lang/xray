@@ -105,6 +105,52 @@ static void json_array_string_inputs_stay_live(void) {
     CHECK(atomic_load(&source.audit.finalized) == 1);
 }
 
+static void json_array_set_keeps_snapshot_on_failure(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX);
+    XrtValuePlan *element = json_scalar_plan(fixture.billing, true, true);
+    XrtManagedOps *ops = NULL;
+    OK(xrt_array_backing_inline_bind(fixture.billing, element, &ops));
+    XrtManagedHeader *before = &map_key(&fixture, 2, "before", 6)->managed;
+    XrtManagedHeader *after = &map_key(&fixture, 3, "after", 5)->managed;
+    MapJsonScalar original = {.tag=XR_XIR_JSON_STRING_ARM, .payload.string=before};
+    MapJsonScalar updated = {.tag=XR_XIR_JSON_STRING_ARM, .payload.string=after};
+    OK(xrt_array_backing_inline_create(fixture.frame, 0, ops, &original, 1, 1));
+    XrtManagedHeader *snapshot = borrow(&fixture, 0);
+    CHECK(xrt_managed_retain(snapshot));
+    XrtPlace place = {.frame=fixture.frame, .slot=0, .nulls=XRT_PLACE_NONNULL};
+    XrtJsonArrayInputs input = {0};
+    OK(xrt_array_json_inputs_pin(&updated, 1, &input));
+    XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
+    CHECK(xrt_array_backing_json_edit_pinned(place, 1, ops, &input, true, -1) == XRT_MANAGED_BOUNDS);
+    xrt_billing_owner_fail_after(fixture.billing, 0);
+    CHECK(xrt_array_backing_json_edit_pinned(place, 1, ops, &input, true, 0) == XRT_MANAGED_OOM);
+    CHECK(borrow(&fixture, 0) == snapshot && xr_signed_rc_read(&after->references) == 2);
+    same_bill(fixture.billing, baseline);
+    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
+
+    OK(xrt_array_backing_json_edit_pinned(place, 1, ops, &input, true, 0));
+    XrtManagedHeader *current = borrow(&fixture, 0);
+    const void *row = NULL;
+    CHECK(current != snapshot);
+    OK(xrt_array_backing_inline_at((const XrtArrayBacking *)snapshot, element, 0, &row));
+    CHECK(((const MapJsonScalar *)row)->payload.string == before);
+    row = NULL;
+    OK(xrt_array_backing_inline_at((const XrtArrayBacking *)current, element, 0, &row));
+    CHECK(((const MapJsonScalar *)row)->payload.string == after);
+    xrt_array_json_inputs_drop(&input);
+    xrt_managed_drop(snapshot);
+
+    const MapJsonScalar null = {.tag=XR_XIR_JSON_NULL_ARM};
+    OK(xrt_array_json_inputs_pin(&null, 1, &input));
+    OK(xrt_array_backing_json_edit_pinned(place, 1, ops, &input, true, 0));
+    CHECK(borrow(&fixture, 0) == current && xr_signed_rc_read(&after->references) == 1);
+    xrt_array_json_inputs_drop(&input);
+    xrt_managed_ops_drop(ops);
+    xrt_value_plan_drop(element);
+    fixture_done(&fixture);
+}
+
 typedef struct MapJsonRecord {
     XrtManagedHeader *first;
     XrtManagedHeader *second;

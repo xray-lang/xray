@@ -343,6 +343,9 @@ def run_json_public_controls(args, work):
         "readonly-index": (b'const root: JSON.Object = {"entry": JSON.value<JSON.Object>({"x": 1})}\n'
                            b'try! JSON.set(root["entry"], ["x"], 2)\n',
                            b"value mutation requires a mutable named root"),
+        "readonly-array-index": (b'const roots: Array<JSON.Value> = [JSON.value<JSON.Object>({"x": 1})]\n'
+                                 b'try! JSON.set(roots[0], ["x"], 2)\n',
+                                 b"value mutation requires a mutable named root"),
         "temporary": (b'try! JSON.remove(JSON.value<JSON.Object>({"a": 1}), ["a"])\n',
                       b"JSON path editing requires a mutable root binding"),
         "decode-rune": (b'const value = JSON.decode<rune>(JSON.value("A"))\n',
@@ -581,13 +584,17 @@ def run_cold_json_edit_path(args, work):
     packet, digest = produce_cold_packet(args, case, root, root / paths[0], mode="cold-produce-edit", env=env)
     (root / "json").rename(case / "removed-json")
 
-    fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar/public_path_edit.xr"
-    consumer = root / "json" / fixture.name
-    consumer.parent.mkdir()
-    shutil.copyfile(fixture, consumer)
-    run_cold_pair(args, work / "public-json-path-edit-cold", "cold-edit", root,
-                  packet, digest, consumer, fixture.with_suffix(".out").read_bytes(), env=env)
-    require(set(root.rglob("*.xr")) == {consumer} and not (root / "prelude").exists(), root)
+    consumers = set()
+    for name, evidence in (("public_path_edit", "public-json-path-edit-cold"),
+                           ("public_array_path_edit", "public-json-array-path-edit-cold")):
+        fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar" / f"{name}.xr"
+        consumer = root / "json" / fixture.name
+        consumer.parent.mkdir(exist_ok=True)
+        shutil.copyfile(fixture, consumer)
+        consumers.add(consumer)
+        run_cold_pair(args, work / evidence, "cold-edit", root, packet, digest, consumer,
+                      fixture.with_suffix(".out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == consumers and not (root / "prelude").exists(), root)
 
 
 def run_cold_json_merge_rest(args, work):
@@ -746,6 +753,7 @@ def run_json_warm_controls(args, work):
     run_public_json_document(args, work / "public-json-require-path", "public_require_path")
     run_public_json_document(args, work / "public-json-require-record", "public_record_path_require")
     run_public_json_document(args, work / "public-json-path-edit", "public_path_edit")
+    run_public_json_document(args, work / "public-json-array-path-edit", "public_array_path_edit")
     run_public_json_document(args, work / "public-json-merge", "public_merge_rest")
     run_json_public_panic(args, work / "public-json-merge-conflict", "merge_rest_conflict",
                           b"[Uncaught Panic] E0445: JSON.merge: rest conflicts with a declared top-level field")

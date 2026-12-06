@@ -380,10 +380,13 @@ static bool rbc_lir_array_local_metadata(RbcLirCompiler *c,XrRbcValueAccess *acc
     const XrtValueImage *image=xr_lir_value_image_view(c->literals->program->value_image);
     if (!binding || binding->kind!=XR_LIR_HOME_BINDING_LOCAL || !binding->type || !image ||
         binding->type>image->type_count) return true;
-    /* An owning Class or task element push names its local operation; a scalar Array
-     * update outside a held chain takes the ordinary binding update. */
-    XrtValueKind kind = image->types[binding->type - 1].kind;
-    if ((kind != XRT_VALUE_ARRAY_INLINE && !xrt_value_kind_is_task_array(kind)) || access->index != XR_LIR_ARRAY_OP_PUSH) return true;
+    /* Inline edits and task pushes name their actual local operation. */
+    const XrtValueImageType *type = &image->types[binding->type - 1];
+    bool push = access->index == XR_LIR_ARRAY_OP_PUSH &&
+        (type->kind == XRT_VALUE_ARRAY_INLINE || xrt_value_kind_is_task_array(type->kind));
+    bool set = access->index == XR_LIR_ARRAY_OP_SET && type->kind == XRT_VALUE_ARRAY_INLINE &&
+        type->element && xrt_value_image_json_scalar_shape(image, type->element - 1);
+    if (!push && !set) return true;
     while (c->array_local_cursor<c->homes->event_count) {
         size_t n=c->array_local_cursor++;
         const XrLirHomeEvent *event=&c->homes->events[n];

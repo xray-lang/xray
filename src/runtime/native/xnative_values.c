@@ -436,8 +436,8 @@ XRAY_API void xrt_native_array_inline_class_append(XrtPlace place, size_t tempor
         binding.ops, binding.element, item);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
-XRAY_API void xrt_native_array_json_append(XrtPlace place, size_t temporary,
-    const XrtValueImage *image, uint32_t type, const void *row, uint32_t source) {
+static void native_array_json_edit(XrtPlace place, size_t temporary, const XrtValueImage *image,
+    uint32_t type, const void *row, bool setting, int64_t index, uint32_t source) {
     XrtValueRoot *owner = native_frame_execution(place.frame);
     const XrtValueImageType *element = native_image_element(image, type, XRT_VALUE_ARRAY_INLINE);
     if (!owner || !row || !element ||
@@ -457,9 +457,17 @@ XRAY_API void xrt_native_array_json_append(XrtPlace place, size_t temporary,
     if (status == XRT_MANAGED_OK) status = native_inline_array_lookup(owner->managed, image, type, &binding);
     xrt_managed_domain_leave(guard);
     if (status == XRT_MANAGED_OK)
-        status = xrt_array_backing_json_append_pinned(place, temporary, binding.ops, &input);
+        status = xrt_array_backing_json_edit_pinned(place, temporary, binding.ops, &input, setting, index);
     xrt_array_json_inputs_drop(&input);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+XRAY_API void xrt_native_array_json_append(XrtPlace place, size_t temporary,
+    const XrtValueImage *image, uint32_t type, const void *row, uint32_t source) {
+    native_array_json_edit(place, temporary, image, type, row, false, 0, source);
+}
+XRAY_API void xrt_native_array_json_set(XrtPlace place, size_t temporary,
+    const XrtValueImage *image, uint32_t type, int64_t index, const void *row, uint32_t source) {
+    native_array_json_edit(place, temporary, image, type, row, true, index, source);
 }
 XRAY_API const void *xrt_native_array_inline_at(const XrtManagedHeader *owner, const XrtValueImage *image,
     uint32_t type, int64_t index, uint32_t source) {

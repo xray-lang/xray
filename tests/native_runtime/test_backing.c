@@ -1327,6 +1327,7 @@ int main(void) {
     json_map_literals_and_lifetimes();
     json_map_record_owners();
     json_array_string_inputs_stay_live();
+    json_array_set_keeps_snapshot_on_failure();
     json_map_binding_writes();
     json_map_cold_write();
     string_map_lifetimes();

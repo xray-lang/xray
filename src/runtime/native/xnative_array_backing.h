@@ -56,8 +56,8 @@ XR_FUNC XrtManagedStatus xrt_array_json_inputs_pin(const void *, size_t, XrtJson
 XR_FUNC void xrt_array_json_inputs_drop(XrtJsonArrayInputs *);
 XR_FUNC XrtManagedStatus xrt_array_backing_json_create_pinned(XrtManagedFrame *, size_t,
     XrtManagedOps *, size_t capacity, XrtJsonArrayInputs *);
-XR_FUNC XrtManagedStatus xrt_array_backing_json_append_pinned(XrtPlace, size_t temporary,
-    XrtManagedOps *, const XrtJsonArrayInputs *);
+XR_FUNC XrtManagedStatus xrt_array_backing_json_edit_pinned(XrtPlace, size_t temporary,
+    XrtManagedOps *, const XrtJsonArrayInputs *, bool setting, int64_t index);
 typedef struct XrtJsonArrayProjection {
     XrtManagedOps *ops;
     const XrtValuePlan *element;

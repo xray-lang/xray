@@ -186,6 +186,7 @@ tests/fixtures/lir_cli/json_scalar/public_contains_path.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_get_path.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_require_path.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_path_edit.out text eol=lf
+tests/fixtures/lir_cli/json_scalar/public_array_path_edit.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/invoke_live_json_object.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_record_parse.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/public_record_decode.out text eol=lf

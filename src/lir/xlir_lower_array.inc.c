@@ -138,18 +138,22 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
         array = xr_xir_operand_type(f->source, grouped ? f->source->operands[op->args[0]] : op->args[0]);
     uint32_t intrinsic = 0;
     bool mutation = operation == XR_LIR_ARRAY_OP_SET || operation == XR_LIR_ARRAY_OP_PUSH;
-    XrLirValue temporary = {0};
+    XrLirType element = lower_array_element(c, array);
+    XrLirValue state = {0};
     if (good && !constructor) {
         XrLirType type = lower_value_type(f, args[0]);
+        if (type == XR_LIR_STATE_REF && operation == XR_LIR_ARRAY_OP_SET &&
+            xr_lir_inline_array_mutation_element(c->module, element, operation)) state = args[0];
         if (!mutation) good = lower_array_read(f, b, args[0], &args[0]);
-        else if (type == XR_LIR_STATE_REF) good = lower_array_borrow(f, b, &args[0]);
-        else if (cell != UINT32_MAX) {
+        else if (type == XR_LIR_STATE_REF && !state.id) good = lower_array_borrow(f, b, &args[0]);
+        else if (cell != UINT32_MAX || state.id) {
+            XrLirValue temporary = {0};
             good = lower_array_read(f, b, args[0], &temporary);
             XrLirInstruction construct = {.op = XR_LIR_CELL_NEW, .type = XR_LIR_ARRAY_CELL,
                 .operands = &temporary, .operand_count = 1, .source = lower_source(c)};
             args[0] = (XrLirValue){0};
             if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &construct, &args[0]));
-            if (good && type == XR_LIR_ARRAY) {
+            if (good && (type == XR_LIR_ARRAY || state.id)) {
                 XrLirInstruction drop = {.op = XR_LIR_ARRAY_DROP, .type = XR_LIR_UNIT,
                     .operands = &temporary, .operand_count = 1, .source = lower_source(c)};
                 good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop));
@@ -159,12 +163,14 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
     }
     if (good) {
         XrLirStatus query = mutation ? xr_lir_array_mutator(c->module,
-            lower_array_element(c, array), lower_value_type(f, args[0]), operation, &intrinsic) :
-            xr_lir_array_operation(c->module, lower_array_element(c, array), operation, &intrinsic);
+            element, lower_value_type(f, args[0]), operation, &intrinsic) :
+            xr_lir_array_operation(c->module, element, operation, &intrinsic);
         /* The query has no intrinsic row for an inline element constructor.
          * Name the missing capability instead of failing on the empty block. */
         if (query == XR_LIR_UNSUPPORTED && operation == XR_LIR_ARRAY_OP_WITH_CAPACITY)
             good = lower_unsupported(c, "Array.withCapacity for an inline element");
+        else if (query == XR_LIR_UNSUPPORTED && operation == XR_LIR_ARRAY_OP_SET)
+            good = lower_unsupported(c, "indexed assignment for this Array element");
         else good = lower_build(c, query);
     }
     if (good && op == f->checked_empty_array &&
@@ -177,10 +183,18 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
     if (good) good = lower_build(c, call.type == XR_LIR_UNIT
         ? xr_lir_emit_effect(c->module, f->blocks[b], &call)
         : xr_lir_emit_value(c->module, f->blocks[b], &call, &f->values[result]));
-    if (good && mutation && cell != UINT32_MAX) {
+    if (good && mutation && (cell != UINT32_MAX || state.id)) {
         XrLirValue updated = {0};
         good = lower_array_read(f, b, args[0], &updated);
-        f->current[cell] = updated;
+        if (good && state.id) {
+            XrLirValue write_args[] = {state, updated};
+            XrLirInstruction write = {.op = XR_LIR_STATE_WRITE, .type = XR_LIR_UNIT,
+                .operands = write_args, .operand_count = 2, .source = lower_source(c)};
+            good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &write));
+            XrLirInstruction drop = {.op = XR_LIR_ARRAY_DROP, .type = XR_LIR_UNIT,
+                .operands = &updated, .operand_count = 1, .source = lower_source(c)};
+            if (good) good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop));
+        } else if (good) f->current[cell] = updated;
         XrLirInstruction drop = {.op = XR_LIR_ARRAY_CELL_DROP, .type = XR_LIR_UNIT,
             .operands = args, .operand_count = 1, .source = lower_source(c)};
         if (good) good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop));

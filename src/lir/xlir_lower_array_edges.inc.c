@@ -164,12 +164,15 @@ static bool lower_invoke_borrowed_owners(LowerFunction *f, uint32_t b, XrLirInst
     return good;
 }
 
-/* The selected landing can retire a dead JSON Map Cell in its activation. */
+/* The selected landing can retire a dead JSON container Cell in its activation. */
 static bool lower_invoke_cell_retirement(LowerFunction *f, uint32_t block) {
-    const XrXirInstruction *call = lower_term(f->owner, f->source, block);
+    Lower *c = f->owner;
+    const XrXirInstruction *call = lower_term(c, f->source, block);
     if (!call || f->source->blocks[block].frontier) return false;
+    const XrLirFunctionData *function = &c->module->functions[f->function.id - 1];
     for (uint32_t owner = 0; owner < f->array_cells.count; ++owner) {
-        if (lower_value_type(f, f->array_cells.owners[owner]) == XR_LIR_MAP_JSON_CELL) continue;
+        if (xr_lir_invoke_landing_cell(c->module, &function->values[f->array_cells.owners[owner].id - 1]))
+            continue;
         if (lower_array_cell_drop_edge(f, block, call, 0, owner) ||
             lower_array_cell_drop_edge(f, block, call, 1, owner)) return false;
     }

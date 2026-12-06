@@ -387,6 +387,10 @@ XR_FUNC bool xr_lir_internal_state_layout_valid(const XrLirModule *, const XrLir
 XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *, XrLirType, uint32_t *, uint32_t *);
 XR_FUNC bool xr_lir_internal_terminal(XrLirOp op);
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *, XrLirType);
+static inline bool xr_lir_invoke_landing_cell(const XrLirModule *m, const XrLirValueData *value) {
+    return value->type == XR_LIR_MAP_JSON_CELL ||
+        (value->type == XR_LIR_ARRAY_CELL && xr_lir_json_scalar_type(m, value->array_element));
+}
 static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType type) {
     XrLirTypeView shape = {0};
     if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_json_scalar_type(m, type) ||
