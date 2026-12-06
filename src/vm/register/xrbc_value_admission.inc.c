@@ -832,6 +832,11 @@ static bool rbc_error_home(const XrRbcModule *module,const XrRbcValueCode *code,
             image->types[type-1].dynamic_owners) && rbc_value_inline(module,code,value,output);
 }
 
+static bool rbc_full_json_value_shape(const XrtValueImage *image, uint32_t type) {
+    return type && type<=image->type_count && image->types[type-1].variant_count==XR_XIR_JSON_ARM_COUNT &&
+        xrt_value_image_json_scalar_shape(image,type-1);
+}
+
 static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction *caller,
     const XrRbcValueCode *code,const XrRbcFunction *target,const XrRbcValueCode *callee,uint32_t result) {
     uint32_t aggregate=target->aggregate_result_type;
@@ -873,12 +878,15 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
         if (!home || !image || !image->types || !home->type || home->type>image->type_count ||
             home->type!=rbc_result_value_type(callee)) return false;
         const XrtValueImageType *type=&image->types[home->type-1];
-        if (type->owned_count!=1 || !type->nullable_element || type->nullable_element>=home->type) return false;
+        if (!type->nullable_element || type->nullable_element>=home->type) return false;
+        if (type->dynamic_owners)
+            return !type->owned_count && rbc_full_json_value_shape(image,type->nullable_element) &&
+                rbc_value_dynamic_home(module,code,result,true);
+        if (type->owned_count!=1) return false;
         const XrtValueImageType *element=&image->types[type->nullable_element-1];
         const uint32_t json=element->element;
-        const bool object=element->kind==XRT_VALUE_MAP_STRING_JSON_SCALAR && json &&
-            json<type->nullable_element && image->types[json-1].variant_count==XR_XIR_JSON_ARM_COUNT &&
-            xrt_value_image_json_scalar_shape(image,json-1);
+        const bool object=element->kind==XRT_VALUE_MAP_STRING_JSON_SCALAR &&
+            json<type->nullable_element && rbc_full_json_value_shape(image,json);
         return (element->kind==XRT_VALUE_STRING || element->kind==XRT_VALUE_MAP_STRING_I64 || object) &&
             rbc_value_inline(module,code,result,true);
     }

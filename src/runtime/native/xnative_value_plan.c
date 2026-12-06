@@ -1194,9 +1194,17 @@ static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payl
     if (!view->dynamic_owners) return true;
     if (view->kind == XRT_VALUE_NULLABLE) {
         uint8_t present = payload[view->nullable.tag_offset];
+        const XrtValuePlan *element = view->nullable.element;
+        const unsigned char *inner = payload + view->nullable.payload_offset;
+        if (element->view.json_scalar && element->view.sum.variant_count == XR_XIR_JSON_ARM_COUNT) {
+            const uint8_t tag = inner[element->view.sum.tag_offset];
+            /* Absence has no inner arm. An explicit JSON null has no owner. */
+            if ((!present && tag != XR_XIR_JSON_NULL_ARM) ||
+                (tag == XR_XIR_JSON_NULL_ARM && payload_child(inner, element->view.sum.payload_offset)))
+                return false;
+        }
         if (present)
-            return present == 1 &&
-                owner_tags_valid(view->nullable.element, payload + view->nullable.payload_offset, live);
+            return present == 1 && owner_tags_valid(element, inner, live);
         for (size_t i = 0; i < view->owned_count; ++i)
             if (payload_child(payload, view->owned_offsets[i])) return false;
         return true;

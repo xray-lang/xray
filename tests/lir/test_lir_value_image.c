@@ -718,14 +718,12 @@ static void record_arrays_keep_their_exact_backing(void) {
 static void nullable_json_object_keeps_its_value_plan(void) {
     typedef struct OptionalObject { uint8_t tag; XrtManagedHeader *payload; } OptionalObject;
     XrLirModule *module = NULL;
-    XrLirType json, object, optional, optional_value;
+    XrLirType json, object, optional;
     LIR(xr_lir_module_create(NULL, &module));
     LIR(xr_lir_internal_json_scalar_type(module, &json));
     LIR(xr_lir_json_map_type(module, json, &object));
     LIR(xr_lir_nullable_type(module, object, &optional));
-    LIR(xr_lir_nullable_type(module, json, &optional_value));
     CHECK(xr_lir_internal_invoke_result_type(module, optional));
-    CHECK(!xr_lir_internal_invoke_result_type(module, optional_value));
     LIR(xr_lir_module_finish(module, NULL));
 
     Owner owner;
@@ -792,6 +790,91 @@ static void nullable_json_object_keeps_its_value_plan(void) {
     xrt_value_image_drop(&other);
     xrt_value_image_drop(&bound);
     xr_lir_value_image_destroy(image);
+    xr_lir_value_layouts_destroy(layouts);
+    xr_lir_module_destroy(module);
+    owner_drop(&owner);
+    CHECK(owner.audit.final == 1);
+}
+
+static void nullable_json_value_checks_its_selected_arm(void) {
+    typedef union JsonPayload { uint64_t number; XrtManagedHeader *owner; } JsonPayload;
+    typedef struct JsonValue { uint8_t arm; JsonPayload payload; } JsonValue;
+    typedef struct OptionalValue { uint8_t tag; JsonValue value; } OptionalValue;
+    XrLirModule *module = NULL;
+    XrLirType json, optional;
+    LIR(xr_lir_module_create(NULL, &module));
+    LIR(xr_lir_internal_json_scalar_type(module, &json));
+    LIR(xr_lir_nullable_type(module, json, &optional));
+    CHECK(xr_lir_internal_invoke_result_type(module, optional));
+    LIR(xr_lir_module_finish(module, NULL));
+
+    Owner owner;
+    owner_new(&owner, SIZE_MAX);
+    XrLirValueLayoutKey key = {optional, 0, 0};
+    XrLirValueLayouts *layouts = NULL;
+    const XrtValuePlan *plan = NULL;
+    uint32_t id;
+    LAYOUT(xr_lir_value_layouts_create(module, &key, 1, owner.billing, &layouts));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, key, &plan, &id));
+    XrtValuePlanSpec spec, value;
+    MANAGED(xrt_value_plan_view(plan, &spec));
+    MANAGED(xrt_value_plan_view(spec.nullable.element, &value));
+    CHECK(spec.dynamic_owners && !spec.owned_count && spec.size == sizeof(OptionalValue) &&
+        spec.nullable.payload_offset == offsetof(OptionalValue, value) &&
+        value.json_scalar && value.sum.payload_offset == offsetof(JsonValue, payload));
+
+    XrtBackingTypes backings = {0};
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    MANAGED(xrt_backing_types_init(owner.billing, &backings));
+    MANAGED(xrt_managed_root_new(owner.billing, &root));
+    MANAGED(xrt_managed_frame_enter(root, 2, &frame));
+    MANAGED(xrt_string_backing_create(frame, 0, &backings, "leaf", 4, 0));
+    MANAGED(xrt_map_backing_create(frame, 1, &backings, NULL, NULL, 0));
+    XrtManagedHeader *text = NULL, *wrong = NULL;
+    MANAGED(xrt_managed_slot_take(frame, 0, &text));
+    MANAGED(xrt_managed_slot_borrow(frame, 1, &wrong));
+
+    OptionalValue none = {0}, literal_null = {.tag=1}, copy = {0}, moved = {0};
+    MANAGED(xrt_value_copy_empty(plan, &none, &copy));
+    CHECK(!copy.tag);
+    MANAGED(xrt_value_copy_empty(plan, &literal_null, &copy));
+    CHECK(copy.tag == 1 && copy.value.arm == XR_XIR_JSON_NULL_ARM && !copy.value.payload.owner);
+    xrt_value_drop(plan, &copy);
+
+    OptionalValue invalid[] = {
+        {0, {XR_XIR_JSON_STRING_ARM, {.owner=text}}},
+        {0, {XR_XIR_JSON_NULL_ARM, {.owner=text}}},
+        {1, {XR_XIR_JSON_NULL_ARM, {.owner=text}}},
+        {1, {XR_XIR_JSON_STRING_ARM, {.owner=NULL}}},
+        {1, {XR_XIR_JSON_STRING_ARM, {.owner=wrong}}},
+        {1, {XR_XIR_JSON_OBJECT_ARM, {.owner=text}}},
+        {1, {XR_XIR_JSON_ARM_COUNT, {.owner=text}}},
+        {2, {XR_XIR_JSON_STRING_ARM, {.owner=text}}},
+    };
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
+        const OptionalValue before = invalid[i];
+        XrtManagedPublication publication = {.billing=owner.billing};
+        CHECK(xrt_value_copy_empty(plan, &invalid[i], &copy) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_value_move_empty(plan, &invalid[i], &copy) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_value_prepare_publication(plan, &invalid[i], &publication) == XRT_MANAGED_ARGUMENT);
+        CHECK(xrt_value_publish(plan, &invalid[i], owner.billing) == XRT_MANAGED_ARGUMENT);
+        CHECK(!publication.count && !publication.storage && !copy.tag && !copy.value.payload.owner);
+        CHECK(invalid[i].tag == before.tag && invalid[i].value.arm == before.value.arm &&
+            invalid[i].value.payload.owner == before.value.payload.owner);
+        CHECK(xr_signed_rc_read(&text->references) == 1 && xr_signed_rc_read(&wrong->references) == 1);
+    }
+
+    OptionalValue string = {1, {XR_XIR_JSON_STRING_ARM, {.owner=text}}};
+    MANAGED(xrt_value_copy_empty(plan, &string, &copy));
+    MANAGED(xrt_value_move_empty(plan, &copy, &moved));
+    CHECK(!copy.tag && !copy.value.payload.owner && moved.tag == 1 &&
+        moved.value.arm == XR_XIR_JSON_STRING_ARM && moved.value.payload.owner == text);
+    xrt_value_drop(plan, &string);
+    MANAGED(xrt_value_publish(plan, &moved, owner.billing));
+    xrt_value_drop(plan, &moved);
+    MANAGED(xrt_managed_root_destroy(&root));
+    xrt_backing_types_drop(&backings);
     xr_lir_value_layouts_destroy(layouts);
     xr_lir_module_destroy(module);
     owner_drop(&owner);
@@ -1410,6 +1493,7 @@ int main(void) {
     nullable_i64_map_keeps_its_backing_plan();
     nullable_json_object_keeps_its_value_plan();
     record_arrays_keep_their_exact_backing();
+    nullable_json_value_checks_its_selected_arm();
     class_array_elements_keep_their_exact_backing();
     imported_nullable_array_elements_are_remapped();
     class_optional_i64_fields_keep_their_inline_layout();

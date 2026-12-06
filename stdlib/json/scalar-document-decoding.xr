@@ -15,6 +15,10 @@ export fn jsonParseValueDocument(text: string) throws(JSON.ParseError) -> JSON.V
     return try jsonParseDynamicValue(text)
 }
 
+export fn jsonParseNullableValueDocument(text: string) throws(JSON.ParseError) -> JSON.Value? {
+    return try jsonParseDynamicValue(text)
+}
+
 export fn jsonParseObjectDocument(text: string) throws(JSON.ParseError) -> JSON.Object {
     return try jsonParseDynamicObject(text)
 }
