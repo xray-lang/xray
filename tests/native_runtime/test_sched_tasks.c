@@ -193,13 +193,20 @@ typedef struct ReductionProbe {
     uint64_t caller;
     int64_t merged[4];
     uint32_t merge_count;
-    bool fail_lane, fail_merge;
+    bool rendezvous, fail_lane, fail_merge;
 } ReductionProbe;
 
 static int64_t reduction_lane(void *context, uint64_t begin, uint64_t end) {
     ReductionProbe *probe = context;
     CHECK(begin < end && end <= 17);
-    atomic_fetch_add_explicit(&probe->lanes, 1, memory_order_relaxed);
+    atomic_fetch_add_explicit(&probe->lanes, 1, memory_order_release);
+    if (probe->rendezvous) {
+        const uint64_t start = xr_time_monotonic_ns();
+        while (atomic_load_explicit(&probe->lanes, memory_order_acquire) < 4) {
+            CHECK(xr_time_monotonic_ns() - start < UINT64_C(5000000000));
+            xr_thread_yield();
+        }
+    }
     if (begin == 5 && probe->fail_lane) {
         XrtManagedFrame *frame = NULL;
         CHECK(xrt_managed_frame_enter(xrt_native_managed_root(1), 1, &frame) == XRT_MANAGED_OK);
@@ -243,7 +250,8 @@ static void parallel_reduce(void *context) {
     const uint64_t caller = xr_thread_current_id();
 
     for (unsigned attempt = 0; attempt < 3; ++attempt) {
-        ReductionProbe probe = {.caller=caller, .fail_lane=attempt==1, .fail_merge=attempt==2};
+        ReductionProbe probe = {.caller=caller, .rendezvous=attempt==0,
+            .fail_lane=attempt==1, .fail_merge=attempt==2};
         const XrtBatchI64Reduce request = {.count=17, .grain=4, .requested=0, .initial=103,
             .lane=reduction_lane, .combine=reduction_combine, .context=&probe};
         XrtExecutionFailure failure = {0};
@@ -280,6 +288,10 @@ static void parallel_reduce(void *context) {
     CHECK(xrt_native_parallel_reduce_i64(INT64_MAX, 0, 1, 81, reduction_item, (uintptr_t)&bias,
         reduction_add, (uintptr_t)&combines, 1) == 81);
     CHECK(atomic_load(&combines) == 384);
+    bias = 0;
+    CHECK(xrt_native_parallel_reduce_i64(INT64_MAX, 1, 4, 0, reduction_item, (uintptr_t)&bias,
+        reduction_add, (uintptr_t)&combines, 1) == INT64_MAX);
+    CHECK(atomic_load(&combines) == 385);
 }
 
 static XrtTaskResult scalar(const int64_t *args,uint32_t count) {
