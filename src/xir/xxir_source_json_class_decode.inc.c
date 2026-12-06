@@ -74,9 +74,10 @@ static bool source_json_receive_constructor(SourceContext *ctx, AstNode *node, X
     uint32_t index = defaults.constructor;
     if (!index || index >= ctx->function_count)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON class decoding requires an explicit constructor");
-    const char *reason = "JSON class decoding requires an authentic constructor signature";
-    XrXirStatus shape_status = xir_json_class_constructor_signature(proof->module, ctx->function, type, index, &reason);
-    if (shape_status != XR_XIR_OK) return source_fail(ctx, node, shape_status, reason);
+    const char *constructor_reason = "JSON class decoding requires an authentic constructor signature";
+    XrXirStatus shape_status = xir_json_class_constructor_signature(proof->module, ctx->function, type, index,
+        &constructor_reason);
+    if (shape_status != XR_XIR_OK) return source_fail(ctx, node, shape_status, constructor_reason);
     if (defaults.count != info.count || (info.count && !defaults.fields))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON class constructor parameters must match the declared fields");
     const XrXirFunction function = ctx->functions[index];
