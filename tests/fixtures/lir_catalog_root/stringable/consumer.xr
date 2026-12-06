@@ -1,0 +1,14 @@
+import {Base, Record, make} from "std/time/stringable_provider"
+
+fn use(value: Base) {
+    print(string(value))
+}
+
+fn observe() -> Base {
+    print("make")
+    return make()
+}
+
+use(observe())
+print("<${observe()}>")
+print("${Record{text: "record"}}")

@@ -449,23 +449,21 @@ static bool source_prelude_discover(SourceContext *ctx) {
         if (ctx->diagnostic.status!=XR_XIR_OK || !source_prelude_scan(ast,&scan)) return false;
         needed[m]=scan.needed; any|=scan.needed;
     }
-    if (!any) return true;
-    XrModuleIdentityAuthority authority={XR_MODULE_IDENTITY_STDLIB,"prelude",NULL};
+    /* Checked dependencies have no AST. An imported nominal witness can need
+     * the prelude it already owns even without a named prelude type in Source. */
     int index=-1;
-    for(uint32_t m=0;m<original;++m) {
+    for (uint32_t m=0;m<original;++m) {
         const XrModuleSpec *spec=&ctx->graph->specs[m];
-        if(spec->representation!=XR_MODULE_CHECKED_HISTORY)continue;
+        if (!source_owned_checked(spec)) continue;
         bool canonical=source_text_same(ctx,NULL,spec->canonical,XIR_PRELUDE_CANONICAL);
-        if(ctx->diagnostic.status!=XR_XIR_OK)return false;
-        if(!canonical)continue;
-        const XrXirModule *history=source_owned_module_view(ctx,m);bool admitted=false;
-        if(!history)return false;
-        XrXirStatus checked=library_prelude_module(history,spec->history_module,&admitted,ctx->request);
-        if(checked!=XR_XIR_OK||!admitted||index>=0)
-            return source_fail(ctx,NULL,checked==XR_XIR_OK?XR_XIR_BAD_STRUCTURE:checked,
-                "governed prelude history is not unique and authenticated");
+        if (ctx->diagnostic.status!=XR_XIR_OK) return false;
+        if (!canonical) continue;
+        if (index>=0)
+            return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"governed Checked prelude is not unique");
         index=(int)m;
     }
+    if (!any && index<0) return true;
+    XrModuleIdentityAuthority authority={XR_MODULE_IDENTITY_STDLIB,"prelude",NULL};
     XrModuleStatus status=index<0?
         xr_compile_module_graph_include_catalog_logical(ctx->graph,&authority,XIR_PRELUDE_LOGICAL,&index):XR_MODULE_OK;
     if (status!=XR_MODULE_OK) return source_module_fail(ctx,NULL,status,"canonical prelude Catalog selection failed");
@@ -480,12 +478,17 @@ static bool source_prelude_discover(SourceContext *ctx) {
     }
     if (status!=XR_MODULE_OK || index<0)
         return source_module_fail(ctx,NULL,status==XR_MODULE_OK ? XR_MODULE_INVALID : status,"canonical prelude identity is missing");
-    if (ctx->graph->specs[index].representation==XR_MODULE_CHECKED_LIBRARY) {
-        const XrXirModule *library=source_library_module(ctx,(uint32_t)index); bool admitted=false;
-        if (!library) return false;
-        XrXirStatus checked=library_prelude_module(library,ctx->graph->specs[index].resource->checked_module,&admitted,ctx->request);
+    const XrModuleSpec *selected=&ctx->graph->specs[index];
+    if (source_owned_checked(selected)) {
+        const XrXirModule *owner=source_owned_module_view(ctx,(uint32_t)index);
+        if (!owner) return false;
+        uint32_t ordinal=selected->representation==XR_MODULE_CHECKED_HISTORY ?
+            selected->history_module : selected->resource->checked_module;
+        bool admitted=false;
+        XrXirStatus checked=library_prelude_module(owner,ordinal,&admitted,ctx->request);
         if (checked!=XR_XIR_OK || !admitted)
-            return source_fail(ctx,NULL,checked==XR_XIR_OK ? XR_XIR_BAD_STRUCTURE : checked,"canonical prelude Catalog inventory is invalid");
+            return source_fail(ctx,NULL,checked==XR_XIR_OK?XR_XIR_BAD_STRUCTURE:checked,
+                "governed Checked prelude inventory is invalid");
     }
     ctx->prelude_module=(uint32_t)index+1;
     for (uint32_t m=0;m<original;++m) {

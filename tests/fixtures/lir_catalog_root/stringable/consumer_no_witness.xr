@@ -1,0 +1,2 @@
+import {Bare} from "std/time/stringable_provider"
+print(string(Bare()))

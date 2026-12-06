@@ -106,6 +106,11 @@ static XrXirLibraryCatalog *provider_catalog(const XrXirCompileContext *context,
 }
 
 static const char assertion_module[] = "time/cold_assertion.xr";
+static const CatalogPath cold_stringable_paths[] = {
+    {"time", "time/stringable_provider.xr"},
+    {"time", "time/time.xr"},
+    {"prelude", "prelude/builtin_symbols.def"},
+};
 
 static const CatalogPath cold_object_paths[] = {
     {"json", "json/object_cold_root.xr"},
@@ -283,6 +288,7 @@ static int cold_outcome(const XrRbcOutcome *outcome, const void *observation) {
 }
 
 static int cold_command(const XrXirCompileContext *context, int argc, char **argv) {
+    const bool produce_stringable = !strcmp(argv[1], "cold-produce-stringable");
     const bool produce_object = !strcmp(argv[1], "cold-produce-object");
     const bool produce_dynamic = !strcmp(argv[1], "cold-produce-dynamic");
     const bool produce_class_encode = !strcmp(argv[1], "cold-produce-generic-class-encode");
@@ -301,9 +307,10 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const bool produce_generic_merge = !strcmp(argv[1], "cold-produce-generic-merge");
     const bool produce_merge = produce_generic_merge || !strcmp(argv[1], "cold-produce-merge");
     const bool produce_rest_parse = !strcmp(argv[1], "cold-produce-rest-parse");
-    const bool produce = produce_object || produce_dynamic || produce_encode || produce_parse ||
+    const bool produce = produce_stringable || produce_object || produce_dynamic || produce_encode || produce_parse ||
         produce_generic_path || produce_class_forwarder || produce_rest_forwarder || produce_require || produce_edit ||
         produce_merge || produce_rest_parse || !strcmp(argv[1], "cold-produce");
+    const bool stringable = !strcmp(argv[1], "cold-stringable");
     const bool format = !strcmp(argv[1], "cold-format");
     const bool object = !strcmp(argv[1], "cold-object");
     const bool dynamic = !strcmp(argv[1], "cold-dynamic");
@@ -331,11 +338,12 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const bool json = object || dynamic || encode || parse_family || path_editor || json_merge ||
         rest_parser || require_path || produce_object || produce_dynamic || produce_encode ||
         produce_require || class_forwarder || rest_forwarder;
-    /* The cold parse packet contains only the JSON provider and its dependencies. */
-    const CatalogPath *paths = rest_parser ? cold_rest_parse_paths : path_editor ? cold_edit_paths : object || produce_object ? cold_object_paths :
+    const CatalogPath *paths = stringable ? cold_stringable_paths :
+        rest_parser ? cold_rest_parse_paths : path_editor ? cold_edit_paths : object || produce_object ? cold_object_paths :
         encode || produce_encode ? cold_encode_paths : parse_family ? parse_paths + 1 : cold_dynamic_paths;
     const size_t dynamic_count = sizeof(cold_dynamic_paths) / sizeof(*cold_dynamic_paths);
-    size_t module_count = rest_parser ? sizeof(cold_rest_parse_paths) / sizeof(*cold_rest_parse_paths) :
+    size_t module_count = stringable || produce_stringable ? sizeof(cold_stringable_paths) / sizeof(*cold_stringable_paths) :
+        rest_parser ? sizeof(cold_rest_parse_paths) / sizeof(*cold_rest_parse_paths) :
         json_merge ? (generic_merge || produce_generic_merge ? 4 : 2) :
         path_editor ? sizeof(cold_edit_paths) / sizeof(*cold_edit_paths) :
         object || produce_object ? sizeof(cold_object_paths) / sizeof(*cold_object_paths) :
@@ -363,7 +371,7 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     }
     const bool map = !strcmp(argv[1], "cold-map");
     const bool reject_map = !strcmp(argv[1], "cold-reject-map");
-    const bool plain = format || object || dynamic || encode || parse || generic_path || class_forwarder || rest_forwarder ||
+    const bool plain = stringable || format || object || dynamic || encode || parse || generic_path || class_forwarder || rest_forwarder ||
         require_path || edit_path || merge_rest || rest_parse || map;
     const bool execute = plain || !strcmp(argv[1], "cold-execute");
     const bool reject = !strcmp(argv[1], "cold-reject");
@@ -391,7 +399,7 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
         "time/plain_map.xr" : assertion_module;
     XrXirLibraryModuleInput bindings[sizeof(forwarder_paths) / sizeof(*forwarder_paths)] = {0};
     char core_namespace[256];
-    if (json) {
+    if (json || stringable) {
         CHECK(module_count <= sizeof(bindings) / sizeof(*bindings));
         const XrXirModule *module = xr_xir_compile_artifact_module(checked);
         /* Older scalar packets precede the dynamic reader dependency. */
@@ -453,8 +461,8 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     }
     char *consumer = NULL;
     CHECK(xr_realpath_owned(&policy, argv[5], &consumer) == XR_OS_IO_OK);
-    XrModuleIdentityAuthority authority = json ?
-        (XrModuleIdentityAuthority){XR_MODULE_IDENTITY_STDLIB, "json", physical} :
+    XrModuleIdentityAuthority authority = json || stringable ?
+        (XrModuleIdentityAuthority){XR_MODULE_IDENTITY_STDLIB, json ? "json" : "time", physical} :
         (XrModuleIdentityAuthority){XR_MODULE_IDENTITY_SCRIPT, NULL, consumer};
     XrXirSourceResult source = {0};
     status = source_check(context, &authority, argv[6], physical, XR_XIR_PROGRAM, catalog, NULL, &source);

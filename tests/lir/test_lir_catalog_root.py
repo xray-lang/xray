@@ -843,6 +843,40 @@ def run_cold_json_encoding(args, work):
     require(set(root.rglob("*.xr")) == set(consumers), root)
 
 
+def run_cold_stringable(args, work, fixtures):
+    fixtures /= "stringable"
+    case = work / "cold-stringable"
+    root = case / "stdlib"
+    namespace = root / "time"
+    namespace.mkdir(parents=True)
+    provider = namespace / "stringable_provider.xr"
+    shutil.copyfile(fixtures / provider.name, provider)
+    shutil.copyfile(args.source_root / "stdlib/time/time.xr", namespace / "time.xr")
+    consumer = fixtures / "consumer.xr"
+    expected = b"make\nchild\nmake\n<child>\nrecord\n"
+    run_warm_ctfe_pair(args, case / "warm", root, provider, consumer, expected)
+
+    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
+    packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-stringable", env=env)
+    namespace.rename(case / "removed-time")
+    namespace.mkdir()
+    require(not list(root.rglob("*.xr")) and not (root / "prelude").exists(), root)
+    cold_consumer = namespace / consumer.name
+    shutil.copyfile(consumer, cold_consumer)
+    run_cold_pair(args, case / "cold", "cold-stringable", root, packet, digest, cold_consumer, expected, env=env)
+
+    for name, message in (
+        ("consumer_no_witness", b"value has no admitted builtin display"),
+        ("consumer_nonsuspending", b"narrow -> toString -> sleep (suspending operation)"),
+    ):
+        source = namespace / f"{name}.xr"
+        shutil.copyfile(fixtures / source.name, source)
+        generated = case / f"{name}.c"
+        cold = invoke(case, name, [args.driver, "cold-stringable", root, packet, digest,
+                      source.parent, source, generated, "both"], env=env)
+        require(cold[:2] == (1, b"") and cold[2].rstrip().endswith(message) and not generated.exists(), cold)
+
+
 def run_root_controls(args, work):
     fixtures = (args.source_root / "tests/fixtures/lir_catalog_root").resolve()
     same, other = fixtures / "provider", fixtures / "other"
@@ -861,6 +895,7 @@ def run_root_controls(args, work):
     run_invoke_defaults(args, work, fixtures)
     run_cold_assertions(args, work, fixtures)
     run_cold_scalar_format(args, work, fixtures)
+    run_cold_stringable(args, work, fixtures)
     run_ctfe_reachable_frames(args, work, fixtures)
     run_generic_ctfe_reachable_frames(args, work, fixtures)
     run_cold_maps(args, work, fixtures)

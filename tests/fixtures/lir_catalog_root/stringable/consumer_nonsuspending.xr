@@ -1,0 +1,7 @@
+import {Base, make} from "std/time/stringable_provider"
+
+nosuspend fn narrow(value: Base) -> string {
+    return string(value)
+}
+
+print(narrow(make()))
