@@ -39,6 +39,20 @@ fn checkRecord() {
     print(supplied.notes![0][0])
     print(supplied.backup == null)
     print(defaultsUsed())
+
+    const integers = try! read<Matrix<i64>>("{\"rows\":[[42],[]]}")
+    print(integers.rows[0][0])
+    const labels = try! read<Matrix<string>>("{\"rows\":[[],[\"竹\"]],\"trace\":true}",
+        JSON.UnknownFields.Ignore)
+    print(labels.rows[1][0])
+    try {
+        const invalid = try read<Matrix<string>>("{\"rows\":[[\"first\"],[false]]}")
+        print(len(invalid.rows))
+        assert(false)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.TypeMismatch)
+        print(error)
+    }
 }
 
 fn checkCollection() {

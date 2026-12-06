@@ -463,7 +463,7 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                 XrXirModule module = source_module_view(ctx, &declarations);
                 bool rest = !nullable && !collection && xir_json_with_rest_payload(&ctx->types, returned) == result &&
                     xir_json_rest_forwarder_parameter(&module, target) == slot && xir_json_rest_forwarder_body(&module, target);
-                bool lexical_container = !derived && (nullable || collection) && returned == result &&
+                bool lexical_reader = !derived && returned == result &&
                     xir_json_forwarder_result_parameter(&module, target) == slot &&
                     source_json_record_forwarder(ctx, &module, &lexical, target);
                 bool owns = xir_json_record_reader_owns_result(&module, &owner);
@@ -512,7 +512,8 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                 }
                 if (!owns) {
                     if (rest && (!target_checked || same_public_provider)) modes |= SOURCE_JSON_REST_READ;
-                    if (lexical_container && (!target_checked || (collection && same_public_provider)))
+                    if (lexical_reader && ((!target_checked && (nullable || collection)) ||
+                            (!nullable && same_public_provider)))
                         modes |= SOURCE_JSON_LEXICAL_READ;
                     if (!modes) continue;
                     candidate.module = provider.module;
@@ -523,12 +524,7 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                 }
 
                 if (rest) modes |= SOURCE_JSON_REST_READ;
-                if (lexical_container || (!nullable && !collection &&
-                    returned == result && !derived &&
-                    xir_json_forwarder_result_parameter(&module, target) == slot &&
-                    source_json_record_forwarder(ctx, &module, &lexical, target))) {
-                    modes |= SOURCE_JSON_LEXICAL_READ;
-                }
+                if (lexical_reader) modes |= SOURCE_JSON_LEXICAL_READ;
                 if (ctx->diagnostic.status != XR_XIR_OK || (modes && !source_json_prepare_reader(ctx, &declarations,
                         site, f, target, &candidate, modes))) return false;
             }

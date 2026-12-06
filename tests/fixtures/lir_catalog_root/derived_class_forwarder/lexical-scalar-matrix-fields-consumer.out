@@ -18,6 +18,9 @@ true
 林
 true
 1
+42
+竹
+ParseError.TypeMismatch
 ParseError.TypeMismatch
 1
 false
