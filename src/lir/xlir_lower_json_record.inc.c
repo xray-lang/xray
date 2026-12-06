@@ -1,0 +1,134 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * https://www.xray-lang.org
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ *
+ * xlir_lower_json_record.inc.c - Closed JSON encoding of named records
+ */
+
+static bool lower_json_record_description(Lower *c, XrXirType type, XrXirTypeDescription *record, uint32_t *flags) {
+    const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
+    return xir_json_encoding_record(context, c->source->types, type, record, flags) == XR_XIR_OK ||
+        lower_unsupported(c, "JSON encoding without a closed record description");
+}
+
+static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth) {
+    const XrXirTypes *types = c->source->types;
+    if (!lower_receive_type(c, type)) return false;
+    XrXirType element = xr_xir_json_scalar_array_element(types, type);
+    if (element != XR_XIR_UNIT) {
+        c->arrays = true;
+        c->json_scalar_array_element[xr_xir_json_inject_arm(types, element)] = lower_type(c, element);
+        return lower_receive_type(c, XR_XIR_JSON_VALUE) &&
+            lower_build(c, xr_lir_require_inline_array_element(c->module, c->json_scalar));
+    }
+    if (!xr_xir_type_is_struct(types, type)) {
+        c->arrays |= xr_xir_json_array_type(types, type);
+        return true;
+    }
+    XrXirTypeDescription record;
+    uint32_t flags;
+    if (!depth) return lower_unsupported(c, "JSON record schema depth");
+    if (!lower_json_record_description(c, type, &record, &flags) || !lower_receive_json_map(c)) return false;
+    for (uint32_t i = 0; i < record.field_count; ++i) {
+        XrXirFieldDescription field;
+        if (!lower_record_member(c, &record, i, &field)) return false;
+        XirJsonFieldAccess access = xir_json_encoding_field(flags, field.flags);
+        if (access == XIR_JSON_FIELD_DENY) return lower_unsupported(c, "JSON record field lacks public access");
+        if (access == XIR_JSON_FIELD_INCLUDE && !lower_admit_json_encoder(c, field.type, depth - 1)) return false;
+    }
+    return true;
+}
+
+static bool lower_emit_json_record(LowerFunction *, uint32_t, XrXirType, XrLirValue, unsigned, XrLirValue *);
+
+static bool lower_json_field_drop(LowerFunction *f, uint32_t block, XrLirType type, XrLirValue value) {
+    XrLirInstruction drop = {.op=lower_drop_operation(type), .type=XR_LIR_UNIT, .operands=&value,
+        .operand_count=1, .source=lower_source(f->owner)};
+    return lower_build(f->owner, xr_lir_emit_effect(f->owner->module, f->blocks[block], &drop));
+}
+
+/* A field projection supplies an owner. For an ordinary JSON arm the sum
+ * takes it. Array and nested record encoders borrow it until the new row exists. */
+static bool lower_emit_json_record_field(LowerFunction *f, uint32_t block, XrXirType type,
+    XrLirValue value, unsigned depth, XrLirValue *output) {
+    Lower *c = f->owner;
+    if (type == XR_XIR_JSON_VALUE) {
+        *output = value;
+        return true;
+    }
+    XrXirJsonArm arm = xr_xir_json_inject_arm(c->source->types, type);
+    if (arm != XR_XIR_JSON_ARM_COUNT) {
+        XrLirInstruction wrap = {.op=XR_LIR_SUM_NEW, .type=c->json_scalar, .bits=arm, .operands=&value,
+            .operand_count=1, .source=lower_source(c)};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &wrap, output));
+    }
+    XrXirJsonArm array = lower_json_scalar_array_arm(c, type);
+    bool good = array != XR_XIR_JSON_ARM_COUNT ? lower_emit_json_scalar_array(f, block, array, value, output) :
+        lower_emit_json_record(f, block, type, value, depth, output);
+    XrLirType physical = lower_type(c, type);
+    return good && (!lower_managed_type(c, physical) || lower_json_field_drop(f, block, physical, value));
+}
+
+static bool lower_json_record_key(LowerFunction *f, uint32_t block, XrXirLiteral name, XrLirValue *value) {
+    Lower *c = f->owner;
+    XrLirLiteral literal = {0};
+    if (!lower_build(c, xr_lir_add_literal(c->module, name.bytes, name.length, &literal))) return false;
+    XrLirInstruction owned = {.op=XR_LIR_STRING_LITERAL, .type=XR_LIR_STRING, .bits=literal.id,
+        .source=lower_source(c)};
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &owned, value));
+}
+
+static bool lower_emit_json_record(LowerFunction *f, uint32_t block, XrXirType type, XrLirValue input,
+    unsigned depth, XrLirValue *output) {
+    Lower *c = f->owner;
+    XrXirTypeDescription record;
+    uint32_t flags;
+    if (!depth) return lower_unsupported(c, "JSON record schema depth");
+    if (!lower_json_record_description(c, type, &record, &flags)) return false;
+    XrLirBlock target = f->blocks[block];
+    XrLirSource source = lower_source(c);
+    XrLirValue seed = {0}, cell = {0}, map = {0};
+    XrLirInstruction empty = {.op=XR_LIR_CALL_INTRINSIC, .type=c->json_map, .source=source};
+    XrLirInstruction set = {.op=XR_LIR_CALL_INTRINSIC, .type=XR_LIR_UNIT, .operand_count=3, .source=source};
+    const XrLirInstruction bind = {.op=XR_LIR_CELL_NEW, .type=XR_LIR_MAP_JSON_CELL,
+        .operands=&seed, .operand_count=1, .source=source};
+    const XrLirInstruction drop_seed = {.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT,
+        .operands=&seed, .operand_count=1, .source=source};
+    if (!lower_build(c, xr_lir_map_operation(c->module, XR_LIR_MAP_OP_NEW, c->json_map, &empty.intrinsic)) ||
+        !lower_build(c, xr_lir_map_operation(c->module, XR_LIR_MAP_OP_SET, XR_LIR_MAP_JSON_CELL, &set.intrinsic)) ||
+        !lower_build(c, xr_lir_emit_value(c->module, target, &empty, &seed)) ||
+        !lower_build(c, xr_lir_emit_value(c->module, target, &bind, &cell)) ||
+        !lower_build(c, xr_lir_emit_effect(c->module, target, &drop_seed))) return false;
+
+    /* The closed declaration supplies distinct names in field order. A local
+     * Map accumulates them before the object arm publishes the complete value. */
+    for (uint32_t i = 0; i < record.field_count; ++i) {
+        XrXirFieldDescription field;
+        if (!lower_record_member(c, &record, i, &field)) return false;
+        XirJsonFieldAccess access = xir_json_encoding_field(flags, field.flags);
+        if (access == XIR_JSON_FIELD_OMIT) continue;
+        if (access == XIR_JSON_FIELD_DENY) return lower_unsupported(c, "JSON record field lacks public access");
+        XrLirValue operands[] = {cell, {0}, {0}};
+        set.operands = operands;
+        XrLirValue field_value = {0};
+        XrLirInstruction project = {.op=XR_LIR_RECORD_FIELD, .type=lower_type(c, field.type),
+            .bits=i, .operands=&input, .operand_count=1, .source=source};
+        if (!lower_json_record_key(f, block, field.name, &operands[1]) ||
+            !lower_build(c, xr_lir_emit_value(c->module, target, &project, &field_value)) ||
+            !lower_emit_json_record_field(f, block, field.type, field_value, depth - 1, &operands[2]) ||
+            !lower_build(c, xr_lir_emit_effect(c->module, target, &set)) ||
+            !lower_json_field_drop(f, block, XR_LIR_STRING, operands[1]) ||
+            !lower_json_field_drop(f, block, c->json_scalar, operands[2])) return false;
+    }
+    const XrLirInstruction read = {.op=XR_LIR_CELL_READ, .type=c->json_map,
+        .operands=&cell, .operand_count=1, .source=source};
+    const XrLirInstruction drop_cell = {.op=XR_LIR_MAP_CELL_DROP, .type=XR_LIR_UNIT,
+        .operands=&cell, .operand_count=1, .source=source};
+    const XrLirInstruction wrapped = {.op=XR_LIR_SUM_NEW, .type=c->json_scalar, .bits=XR_XIR_JSON_OBJECT_ARM,
+        .operands=&map, .operand_count=1, .source=source};
+    return lower_build(c, xr_lir_emit_value(c->module, target, &read, &map)) &&
+        lower_build(c, xr_lir_emit_effect(c->module, target, &drop_cell)) &&
+        lower_build(c, xr_lir_emit_value(c->module, target, &wrapped, output));
+}

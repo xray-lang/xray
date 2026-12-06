@@ -461,6 +461,8 @@ static uint32_t spec_intern(SpecContext *c, uint32_t declaration, const XrXirTyp
     if (!spec_index_place(c, c->instance_index, c->index_capacity, (SpecIndexEntry){index + 1, hash})) return UINT32_MAX;
     return index;
 }
+static XrXirStatus spec_nominal_fields(SpecContext *c);
+
 static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
     const SpecInstance instance = c->instances[index];
     const XrXirGeneric *generic = c->source->generics ? &c->source->generics[instance.declaration] : NULL;
@@ -479,11 +481,11 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
     }
     if (op->op == XR_XIR_JSON_VALUE_INJECT && instance.count) {
         XrXirType input = xr_xir_operand_type(&function, op->args[0]);
-        if (input != XR_XIR_JSON_VALUE && xr_xir_json_inject_arm(&c->types, input) == XR_XIR_JSON_ARM_COUNT &&
-            xr_xir_json_scalar_array_element(&c->types, input) == XR_XIR_UNIT) {
-            c->diagnostic.status = XR_XIR_UNSUPPORTED;
-            return false;
-        }
+        if (xr_xir_type_is_struct(&c->types, input))
+            c->diagnostic.status = spec_nominal_fields(c);
+        if (c->diagnostic.status == XR_XIR_OK)
+            c->diagnostic.status = xir_json_encoding_closed(&c->remaining, &c->types, input, c->control);
+        if (c->diagnostic.status != XR_XIR_OK) return false;
     }
     if (op->op == XR_XIR_INVOKE_JSON_PARSE) {
         uint32_t reader, argument_count;

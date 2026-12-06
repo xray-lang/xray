@@ -1070,11 +1070,60 @@ def run_json_generic_encode_controls(args, work):
         require(warm[:2] == (1, b"") and warm[2].rstrip().endswith(message), warm)
     denied = work / "composite.xr"
     denied.write_bytes(
-        b"struct Report { code: i64 }\n"
+        b"struct Report { code: i64? }\n"
         b"fn invalid<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
-        b"print(invalid(Report{code: 21}))\n")
+        b"print(invalid(Report{code: null}))\n")
     rejected = invoke(work, "composite", [args.binary, "run", denied])
     require(rejected[:2] == (1, b"") and b"source specialization failed (11)" in rejected[2], rejected)
+    run_json_generic_record_encoding(args, work / "named-records", fixtures)
+
+
+def run_json_generic_record_encoding(args, work, fixtures):
+    work.mkdir()
+    name = "public_generic_record_encode"
+    run_public_json_document(args, work / "warm", name)
+    root = work / "stdlib"
+    owners = ("json", "prelude")
+    for owner in owners:
+        shutil.copytree(args.source_root / "stdlib" / owner, root / owner)
+    providers = ("public_generic_encode_provider.xr", "public_generic_record_encode_provider.xr")
+    for provider in providers:
+        shutil.copyfile(fixtures / provider, root / "json" / provider)
+    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
+    packet, digest = produce_cold_packet(args, work, root, root / "json" / providers[-1],
+                                         mode="cold-produce-generic-record-encode", env=env)
+    for owner in owners:
+        (root / owner).rename(work / f"removed-{owner}")
+    consumer = root / "json" / f"{name}.xr"
+    consumer.parent.mkdir()
+    shutil.copyfile(fixtures / consumer.name, consumer)
+    run_cold_pair(args, work / "cold", "cold-generic-record-encode", root, packet, digest, consumer,
+                  (fixtures / f"{name}.out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == {consumer}, root)
+
+    denied_cases = {
+        "private-read": (
+            b'import {makeReport} from "./public_generic_record_encode_provider"\n'
+            b'const value = makeReport("label", 7, 0.0)\nprint(value.hidden)\n',
+            b"field access is not permitted"),
+        "underived-private": (
+            b"struct Hidden { private value: i64; init(value: i64) { this.value = value } }\n"
+            b"fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
+            b"print(box(Hidden(7)))\n", b"type argument does not prove the declared constraint"),
+    }
+    for provider in providers:
+        shutil.copyfile(fixtures / provider, work / provider)
+    for case, (source, diagnostic) in denied_cases.items():
+        warm_source = work / f"{case}.xr"
+        warm_source.write_bytes(source)
+        warm = invoke(work, f"{case}-warm", [args.binary, "check", warm_source])
+        require(warm[:2] == (1, b"") and warm[2].rstrip().endswith(diagnostic), warm)
+        cold_source = consumer.parent / warm_source.name
+        shutil.copyfile(warm_source, cold_source)
+        output = work / f"{case}.c"
+        cold = invoke(work, f"{case}-cold", [args.driver, "cold-generic-record-encode", root,
+                      packet, digest, cold_source.parent, cold_source, output, "both"], env=env)
+        require(cold[:2] == (1, b"") and cold[2].rstrip().endswith(diagnostic) and not output.exists(), cold)
 
 
 def run_json_merge_controls(args, work):

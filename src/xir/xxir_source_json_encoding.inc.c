@@ -128,7 +128,7 @@ static bool source_json_encode_record(SourceContext *ctx, AstNode *site, SourceV
     if (!source_hir_nominal_shape(ctx, site, input.type, &shape, &info)) return false;
     if (info.kind == XR_XIR_NOMINAL_CLASS && !(info.flags & XR_XIR_NOMINAL_DERIVE_JSON))
         return source_fail(ctx, site, XR_XIR_BAD_TYPE, "JSON encoding of a class requires @derive(JSON)");
-    if (info.count > 32768)
+    if (info.count > XIR_JSON_RECORD_FIELD_LIMIT)
         return source_fail(ctx, site, XR_XIR_BUDGET, "JSON object operands exceed format limit");
 
     XrXirType object;
@@ -148,10 +148,10 @@ static bool source_json_encode_record(SourceContext *ctx, AstNode *site, SourceV
         XrHirNominalField field;
         if (!source_request_poll(ctx, site) || !source_hir_nominal_field(ctx, site, shape, index, &field))
             return false;
-        if (field.flags & (XR_XIR_FIELD_PRIVATE | XR_XIR_FIELD_PROTECTED)) {
-            if (info.flags & XR_XIR_NOMINAL_DERIVE_JSON) continue;
+        XirJsonFieldAccess access = xir_json_encoding_field(info.flags, field.flags);
+        if (access == XIR_JSON_FIELD_OMIT) continue;
+        if (access == XIR_JSON_FIELD_DENY)
             return source_fail(ctx, site, XR_XIR_BAD_TYPE, "JSON encoding requires an accessible field");
-        }
         XrXirConstantKey key = {.kind=XR_XIR_KEY_STRING,.string=field.name};
         XrXirConstantKey owned;
         SourceValue *entry = &operands[2 * count];
@@ -236,5 +236,5 @@ static bool source_json_encode_payload(SourceContext *ctx, AstNode *site, unsign
 }
 
 static bool source_json_encoding_operand(SourceContext *ctx, AstNode *site, SourceValue *input) {
-    return source_json_encode_payload(ctx, site, 128, input);
+    return source_json_encode_payload(ctx, site, XIR_JSON_ENCODING_DEPTH, input);
 }

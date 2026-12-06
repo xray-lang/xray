@@ -23,6 +23,7 @@
 #include "xxir_hashable_internal.h"
 #include "xxir_data_union.h"
 #include "xxir_effect_contract_internal.h"
+#include "xxir_json_domain.h"
 #include "xxir_implementation.h"
 #include "xxir_generic.h"
 #include "xxir_stringable_internal.h"
@@ -242,8 +243,7 @@ static XrXirStatus json_nominal(JsonProof *proof, JsonObligation *result, XrXirT
     const XrXirNominalIdentity *identity = description.identity;
     uint32_t flags = declaration ? declaration->flags : identity->flags;
     uint32_t native = declaration ? declaration->native.native_id : identity->native.native_id;
-    bool project_public_fields = (flags & XR_XIR_NOMINAL_DERIVE_JSON) &&
-        !(proof->required & XR_XIR_CONSTRAINT_JSON_DECODABLE);
+    uint32_t field_policy = (proof->required & XR_XIR_CONSTRAINT_JSON_DECODABLE) ? 0 : flags;
     if (description.nominal_kind == XR_XIR_NOMINAL_CLASS && proof->read_class &&
         (proof->required & XR_XIR_CONSTRAINT_JSON_DECODABLE) && !result->class_checked) {
         status = proof->read_class(proof->class_owner, type);
@@ -272,10 +272,9 @@ static XrXirStatus json_nominal(JsonProof *proof, JsonObligation *result, XrXirT
         XrXirFieldDescription member;
         status = xr_xir_compile_description_field(proof->work, &description, field, &member);
         if (status != XR_XIR_OK) return status;
-        if (member.flags & (XR_XIR_FIELD_PRIVATE | XR_XIR_FIELD_PROTECTED)) {
-            if (project_public_fields) continue;
-            return XR_XIR_UNSUPPORTED;
-        }
+        XirJsonFieldAccess access = xir_json_encoding_field(field_policy, member.flags);
+        if (access == XIR_JSON_FIELD_OMIT) continue;
+        if (access == XIR_JSON_FIELD_DENY) return XR_XIR_UNSUPPORTED;
         if (declaration && member.resolved) {
             XirTypeMatchRead match = {types, types, instance->arguments, arity,
                 member.template_type, member.type, proof->read};

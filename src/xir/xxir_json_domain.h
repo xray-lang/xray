@@ -5,6 +5,7 @@
 #define XXIR_JSON_DOMAIN_H
 #include "../shared/xr_json_arms.h"
 #include "xxir_types.h"
+#include "xxir_type_description.h"
 /* The recursive edge is the unique builtin atom. Ordinary ARRAY/MAP nodes
  * point to it; no arbitrary cyclic descriptor graph is admitted. */
 static inline bool xr_xir_json_string_map_type(const XrXirTypes *types,XrXirType type,XrXirType element) {
@@ -50,4 +51,24 @@ static inline XrXirJsonArm xr_xir_json_inject_arm(const XrXirTypes *types,XrXirT
     if(xr_xir_json_object_type(types,type))return XR_XIR_JSON_OBJECT_ARM;
     return XR_XIR_JSON_ARM_COUNT;
 }
+
+enum { XIR_JSON_ENCODING_DEPTH = 128, XIR_JSON_RECORD_FIELD_LIMIT = 32768 };
+
+typedef enum XirJsonFieldAccess {
+    XIR_JSON_FIELD_INCLUDE,
+    XIR_JSON_FIELD_OMIT,
+    XIR_JSON_FIELD_DENY,
+} XirJsonFieldAccess;
+
+static inline XirJsonFieldAccess xir_json_encoding_field(uint32_t record_flags, uint32_t field_flags) {
+    if (!(field_flags & (XR_XIR_FIELD_PRIVATE | XR_XIR_FIELD_PROTECTED))) return XIR_JSON_FIELD_INCLUDE;
+    return (record_flags & XR_XIR_NOMINAL_DERIVE_JSON) ? XIR_JSON_FIELD_OMIT : XIR_JSON_FIELD_DENY;
+}
+
+/* The closed encoder projects resolved ordinary record fields through their
+ * canonical declaration. The description borrows its name and field data. */
+XR_FUNC XrXirStatus xir_json_encoding_record(const XrXirCompileContext *, const XrXirTypes *,
+    XrXirType, XrXirTypeDescription *, uint32_t *flags);
+XR_FUNC XrXirStatus xir_json_encoding_closed(XrXirCompileContext *, const XrXirTypes *,
+    XrXirType, XrCompileRequestControl *);
 #endif

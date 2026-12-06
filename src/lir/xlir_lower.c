@@ -726,6 +726,12 @@ static bool lower_receive_error_union(Lower *c, XrXirType type, const XrXirTypeN
     xr_free(members);
     return good;
 }
+static bool lower_receive_json_map(Lower *c) {
+    c->maps = true;
+    return c->json_map || (lower_receive_type(c, XR_XIR_JSON_VALUE) &&
+        lower_build(c, xr_lir_json_map_type(c->module, c->json_scalar, &c->json_map)));
+}
+
 /* Only admitted payloads and signatures receive physical type identities.
  * An unused source descriptor cannot change the retained program's frontier. */
 static bool lower_receive_type(Lower *c, XrXirType type) {
@@ -737,11 +743,7 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     }
     if (type == XR_XIR_JSON_VALUE)
         return c->json_scalar || lower_build(c, xr_lir_internal_json_scalar_type(c->module, &c->json_scalar));
-    if (lower_json_map_type(c, type)) {
-        c->maps = true;
-        return c->json_map || (lower_receive_type(c, XR_XIR_JSON_VALUE) &&
-            lower_build(c, xr_lir_json_map_type(c->module, c->json_scalar, &c->json_map)));
-    }
+    if (lower_json_map_type(c, type)) return lower_receive_json_map(c);
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
     if (node && node->kind == XR_XIR_TYPE_UNION) return lower_receive_error_union(c, type, node);
     if (node && node->kind == XR_XIR_TYPE_DATA_UNION) {
@@ -2125,16 +2127,14 @@ static bool lower_direct_call_valid(Lower *c, uint32_t callee, bool invoke) {
     return lower_call_target_valid(c, callee, invoke, json_record);
 }
 
+static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth);
+
 static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     if (op->op == XR_XIR_JSON_VALUE_INJECT) {
         XrXirType input = xr_xir_operand_type(f, op->args[0]);
-        XrXirType element = xr_xir_json_scalar_array_element(c->source->types, input);
-        if (element != XR_XIR_UNIT) {
-            c->arrays = true;
-            c->json_scalar_array_element[xr_xir_json_inject_arm(c->source->types, element)] = lower_type(c, element);
-            return lower_receive_type(c, input) && lower_receive_type(c, XR_XIR_JSON_VALUE) &&
-                lower_build(c, xr_lir_require_inline_array_element(c->module, c->json_scalar));
-        }
+        if (xr_xir_json_scalar_array_element(c->source->types, input) != XR_XIR_UNIT ||
+            xr_xir_type_is_struct(c->source->types, input))
+            return lower_admit_json_encoder(c, input, XIR_JSON_ENCODING_DEPTH);
     }
     if (op->op == XR_XIR_GENERATOR_NEW || op->op == XR_XIR_GENERATOR_YIELD || lower_iterator_pull(op->op) ||
         op->op == XR_XIR_ITERATOR_NTH) return lower_generator_admit(c, f, op);
@@ -3614,6 +3614,7 @@ static bool lower_payloadless_enum_equality(const LowerFunction *f, const XrXirI
 
 #include "xlir_lower_nullable_equality.inc.c"
 #include "xlir_lower_json_scalar_array.inc.c"
+#include "xlir_lower_json_record.inc.c"
 
 /* Read the member a proven `is T` selected. A Class-only union is one handle
  * whose runtime class is already the member, so the read is a retaining retag.
@@ -3798,6 +3799,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrXirJsonArm item = lower_json_scalar_array_arm(c, type);
         if (item != XR_XIR_JSON_ARM_COUNT)
             return lower_emit_json_scalar_array(f, b, item, payload, &f->values[result]);
+        if (xr_xir_type_is_struct(c->source->types, type))
+            return lower_emit_json_record(f, b, type, payload, XIR_JSON_ENCODING_DEPTH, &f->values[result]);
         XrXirJsonArm arm = inject ? xr_xir_json_inject_arm(c->source->types, type) : XR_XIR_JSON_NULL_ARM;
         if (inject && !lower_sum_operand(f, b, &payload)) return false;
         XrLirInstruction construct = {.op = XR_LIR_SUM_NEW, .type = c->json_scalar, .bits = arm,

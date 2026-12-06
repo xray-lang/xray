@@ -19,6 +19,7 @@
 #include "xxir_type_copy_control.h"
 #include "xxir_class_hierarchy_internal.h"
 #include "xxir_receive_control.h"
+#include "xxir_json_domain.h"
 
 XR_FUNC XrXirCompileLimits xr_xir_compile_default_limits(void) {
     return (XrXirCompileLimits){
@@ -614,6 +615,7 @@ XrXirType xr_xir_operand_type(const XrXirFunction *function, uint32_t value) {
 #include "xxir_nominal_native.inc.c"
 #include "xxir_nominal.inc.c"
 #include "xxir_type_description.inc.c"
+#include "xxir_json_encoding_shape.inc.c"
 #include "xxir_nominal_identity.inc.c"
 #include "xxir_class_hierarchy.inc.c"
 #include "xxir_nominal_layout.inc.c"
