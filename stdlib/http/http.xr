@@ -2092,12 +2092,13 @@ fn _dialHttpConn(url: _HttpRequestUrl, timeoutMs: i64) -> NetConn? {
 }
 
 fn _singleRequest(url: _HttpRequestUrl, method: HttpMethod, headers: Headers, body: Array<u8>,
-                  timeoutMs: i64, stripSensitive: bool) -> HttpResponse {
-    var conn = _dialHttpConn(url, timeoutMs)
-    if (conn == null) { throw HttpError.ConnectionFailed { target: _httpRequestUrlText(url) } }
+                  timeoutMs: i64, stripSensitive: bool) throws(HttpError) -> HttpResponse {
+    const opened = _dialHttpConn(url, timeoutMs)
+    if (opened == null) { throw HttpError.ConnectionFailed { target: _httpRequestUrlText(url) } }
+    const conn = opened!
 
     var deadline = time.monotonic() + timeoutMs
-    net.setDeadline(conn!, deadline)
+    net.setDeadline(conn, deadline)
 
     var wireHeaders = _requestWireHeaders(headers, stripSensitive)
     wireHeaders.set("Content-Length", string(len(body)))
@@ -2110,35 +2111,35 @@ fn _singleRequest(url: _HttpRequestUrl, method: HttpMethod, headers: Headers, bo
         stripSensitive
     )
     if (requestHead == null) {
-        net.close(conn!)
+        net.close(conn)
         throw HttpError.ProtocolError { reason: "invalid request head" }
     }
 
     var headBytes = requestHead!.copyBytes()
-    if (net.writeBytes(conn!, headBytes) != len(headBytes)) {
-        net.close(conn!)
+    if (net.writeBytes(conn, headBytes) != len(headBytes)) {
+        net.close(conn)
         throw HttpError.WriteFailed
     }
-    if (len(body) > 0 && net.writeBytes(conn!, body) != len(body)) {
-        net.close(conn!)
+    if (len(body) > 0 && net.writeBytes(conn, body) != len(body)) {
+        net.close(conn)
         throw HttpError.WriteFailed
     }
 
-    var msg = _readHttpResponse(conn!, method.token)
-    net.close(conn!)
+    var msg = _readHttpResponse(conn, method.token)
+    net.close(conn)
     if (msg == null) { throw HttpError.ProtocolError { reason: "invalid response" } }
     return HttpResponse(
         HttpVersion.Http1,
         msg!.head.status,
         msg!.head.reason,
-        msg!.head.headers as Headers,
+        msg!.head.headers,
         _copyByteArray(msg!.body)
     )
 }
 
 fn _singleHttp2Request(url: _HttpRequestUrl, method: HttpMethod, headers: Headers,
                        body: Array<u8>, timeoutMs: i64,
-                       stripSensitive: bool) -> HttpResponse {
+                       stripSensitive: bool) throws(HttpError) -> HttpResponse {
     if (!http2.supported()) { throw HttpError.UnsupportedVersion { version: HttpVersion.Http2 } }
     if (!url.isHttps) {
         throw HttpError.ProtocolError { reason: "HTTP/2 requires HTTPS" }
@@ -2205,7 +2206,7 @@ export fn request(
     maxRedirects: i64 = 5,
     timeoutMs: i64 = HTTP_DEFAULT_TIMEOUT_MS,
     version: HttpVersion = HttpVersion.Auto
-) -> HttpResponse {
+) throws(HttpError) -> HttpResponse {
     var current = _parseHttpRequestUrl(url)
     if (current == null) { throw HttpError.InvalidUrl { url: url } }
 
@@ -2218,9 +2219,9 @@ export fn request(
     var stripSensitive = false
 
     while (true) {
-        var response = version == HttpVersion.Http2 ?
+        var response = try (version == HttpVersion.Http2 ?
             _singleHttp2Request(current!, currentMethod, requestHeaders, currentBody, requestTimeoutMs, stripSensitive) :
-            _singleRequest(current!, currentMethod, requestHeaders, currentBody, requestTimeoutMs, stripSensitive)
+            _singleRequest(current!, currentMethod, requestHeaders, currentBody, requestTimeoutMs, stripSensitive))
         if (!followRedirects || !isRedirectStatus(response.status) || redirects >= redirectLimit) {
             return response
         }
@@ -2246,8 +2247,8 @@ export fn request(
 // get performs a GET request for the given URL and returns the response.
 // Transport failures throw HttpError exactly as request() does; an HTTP error
 // status is a completed exchange and is returned with its real status.
-export fn get(url: string) -> HttpResponse {
-    return request(url: url)
+export fn get(url: string) throws(HttpError) -> HttpResponse {
+    return try request(url: url)
 }
 
 // post performs a POST request carrying body under the given content type. A
@@ -2255,13 +2256,13 @@ export fn get(url: string) -> HttpResponse {
 // covering the common bearer-token case without the caller assembling a Headers
 // collection. Transport failures throw HttpError exactly as request() does.
 export fn post(url: string, contentType: string, body: Array<u8>,
-               authorization: string = "") -> HttpResponse {
+               authorization: string = "") throws(HttpError) -> HttpResponse {
     var headers = Headers()
     headers.set("Content-Type", contentType)
     if (len(authorization) > 0) {
         headers.set("Authorization", authorization)
     }
-    return request(url: url, method: HttpMethod.post(), headers: headers, body: body)
+    return try request(url: url, method: HttpMethod.post(), headers: headers, body: body)
 }
 
 // ResponseHead - Parsed HTTP/1.x response status line and headers.
