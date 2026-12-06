@@ -266,6 +266,29 @@ static XrtManagedStatus rbc_value_string_map_create(RbcValueActivation *activati
     return rbc_value_publish_leaf(activation,access.result);
 }
 
+static XrtManagedStatus rbc_value_record_map_set(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, XrRbcValueAccess access, const uint32_t *args) {
+    if (access.index != XR_LIR_MAP_OP_SET) return XRT_MANAGED_ARGUMENT;
+    const XrLirHomeBinding *binding = rbc_value_binding(activation->code, args[0]);
+    const XrLirHomeWorkspace *workspace = &activation->code->homes->workspaces[access.window];
+    if (binding->kind != XR_LIR_HOME_BINDING_LOCAL || workspace->kind != XR_LIR_HOME_WORKSPACE_VALUE ||
+        workspace->value != args[0] || workspace->type != binding->type || workspace->first_owner == binding->first_owner)
+        return XRT_MANAGED_ARGUMENT;
+    XrtExternalOwner external;
+    XrtPlace place;
+    XrtManagedStatus status = rbc_value_binding_place(module, stack, rbc_value_origin(activation, args[0]), &external, &place);
+    const XrtStringBacking *key = NULL;
+    RbcValuePayload row;
+    if (status == XRT_MANAGED_OK) status = rbc_value_string_borrow(activation, args[1], &key);
+    if (status == XRT_MANAGED_OK) status = rbc_value_payload(module, stack, rbc_value_origin(activation, args[2]), &row);
+    if (status != XRT_MANAGED_OK) return status;
+    if (row.lanes) return XRT_MANAGED_ARGUMENT;
+    XrtBoundRecordMap exact = {0};
+    status = rbc_value_record_map_binding(stack, binding->type, &exact);
+    return status == XRT_MANAGED_OK ?
+        xrt_map_record_set_value(place, activation->frame, workspace->first_owner, &exact, key, row.address) : status;
+}
+
 static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     const uint32_t *args=rbc_value_arguments(activation->code,access);
@@ -279,6 +302,8 @@ static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack 
     }
     if (mutate && rbc_value_kind(module,activation->code,args[0]) == XRT_VALUE_MAP_STRING_JSON_SCALAR)
         return rbc_value_json_map_update(module,stack,activation,access,args);
+    if (mutate && rbc_value_kind(module, activation->code, args[0]) == XRT_VALUE_MAP_STRING_RECORD)
+        return rbc_value_record_map_set(module, stack, activation, access, args);
     const XrtBackingTypes *types=NULL;
     if (access.index==XR_LIR_MAP_OP_NEW || mutate) {
         XrtManagedStatus status=xrt_native_values_backings(xrt_value_root_current(source),&types);

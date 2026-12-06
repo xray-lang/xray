@@ -23,5 +23,22 @@
   },
   "wrong-nominal": {
     "source_error": ":4:47: error: expression cannot satisfy its declared type"
+  },
+  "mutable": {
+    "exit": 0,
+    "stdout": "12\n保留\n9007199254740993\n新雪\n-3\n2\n5\nz\na\nd\n同宽\n0\n1\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_map_record_set(": 6
+    }
+  },
+  "immutable-set": {
+    "source_error": ":4:5: error: value mutation requires a mutable named root"
+  },
+  "delete": {
+    "lowering_error": ":4:5: record Map mutation other than set is not supported by LIR lowering yet"
+  },
+  "other-row": {
+    "source_error": ":5:19: error: expression cannot satisfy its declared type"
   }
 }

@@ -35,11 +35,9 @@ static inline XrLirType xr_lir_map_element(XrLirType type) {
     if (type == XR_LIR_MAP_STRING_STRING) return XR_LIR_STRING;
     return XR_LIR_TYPE_INVALID;
 }
-static inline bool xr_lir_map_local_cell(XrLirType type) {
-    return type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_JSON_CELL;
-}
 XR_FUNC XrLirStatus xr_lir_json_map_type(XrLirModule *, XrLirType element, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_record_map_type(XrLirModule *, XrLirType element, XrLirType *);
+XR_FUNC XrLirStatus xr_lir_record_map_binding_type(XrLirModule *, XrLirType map, XrLirType *);
 static inline XrLirType xr_lir_json_map_element(const XrLirModule *module, XrLirType type) {
     XrLirTypeView shape;
     return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, type, &shape) == XR_LIR_OK &&
@@ -49,6 +47,15 @@ static inline XrLirType xr_lir_record_map_element(const XrLirModule *module, XrL
     XrLirTypeView shape;
     return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_RECORD_MAP ? shape.element : XR_LIR_TYPE_INVALID;
+}
+static inline XrLirType xr_lir_record_map_binding_payload(const XrLirModule *module, XrLirType type) {
+    XrLirTypeView shape;
+    return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, type, &shape) == XR_LIR_OK &&
+        shape.kind == XR_LIR_TYPE_RECORD_MAP_BINDING ? shape.element : XR_LIR_TYPE_INVALID;
+}
+static inline bool xr_lir_map_local_cell(const XrLirModule *module, XrLirType type) {
+    return type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_JSON_CELL ||
+        xr_lir_record_map_binding_payload(module, type);
 }
 static inline XrLirType xr_lir_map_value_type(const XrLirModule *module, XrLirType type) {
     XrLirType builtin = xr_lir_map_element(type);

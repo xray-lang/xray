@@ -1,0 +1,7 @@
+struct Entry { title: string }
+struct Peer { title: string }
+fn attempt() {
+    var rows: Map<string, Entry> = {}
+    rows.set("x", Peer{title: "live"})
+}
+attempt()

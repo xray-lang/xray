@@ -10,8 +10,9 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
     const XrRbcFunction *function,uint32_t value) {
     const XrLirHomeBinding *binding=rbc_value_binding(code,value); XrtValueKind kind=rbc_value_kind(module,code,value);
     bool inline_array = kind == XRT_VALUE_ARRAY_INLINE;
+    bool record_map = kind == XRT_VALUE_MAP_STRING_RECORD;
     bool owned_shape = inline_array || xrt_value_kind_is_task_array(kind) || kind == XRT_VALUE_STRING ||
-        kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_SET_I64;
+        kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || record_map || kind == XRT_VALUE_SET_I64;
     if (!binding || (!owned_shape && !xrt_value_kind_is_scalar_array(kind))) return false;
     if (owned_shape) {
         const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(module);
@@ -21,17 +22,19 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
         if (type->size != sizeof(XrtManagedHeader *) || type->alignment != _Alignof(XrtManagedHeader *) ||
             type->owned_count != 1 || type->first_owned >= image->owned_count || !image->owned_offsets ||
             image->owned_offsets[type->first_owned]) return false;
-        if (inline_array) {
+        if (inline_array || record_map) {
             size_t ordinal = (size_t)(function - module->functions);
             if (binding->kind != XR_LIR_HOME_BINDING_LOCAL || !type->element || type->element >= binding->type ||
                 ordinal >= owner->function_count || !owner->value_homes || !owner->value_codes ||
                 owner->value_homes[ordinal] != code->homes || owner->value_codes[ordinal] != code ||
                 owner->values != image) return false;
-            const XrtValueImageType *element = &image->types[type->element - 1];
-            if (!(element->kind == XRT_VALUE_CLASS && !element->class_storage) &&
-                element->kind != XRT_VALUE_RECORD && element->kind != XRT_VALUE_TUPLE &&
-                !xrt_value_image_json_scalar_shape(image, type->element - 1) &&
-                !xrt_value_image_nested_array_element(image, type->element - 1)) return false;
+            if (inline_array) {
+                const XrtValueImageType *element = &image->types[type->element - 1];
+                if (!(element->kind == XRT_VALUE_CLASS && !element->class_storage) &&
+                    element->kind != XRT_VALUE_RECORD && element->kind != XRT_VALUE_TUPLE &&
+                    !xrt_value_image_json_scalar_shape(image, type->element - 1) &&
+                    !xrt_value_image_nested_array_element(image, type->element - 1)) return false;
+            } else if (!xrt_value_image_record_map_shape(image, binding->type - 1)) return false;
         }
     }
     bool state_cap=binding->kind==XR_LIR_HOME_BINDING_STATE_BORROW && binding->source==value;
@@ -223,7 +226,8 @@ static bool rbc_value_binding_access_valid(const XrRbcModule *module,const XrRbc
     XrtValueKind type = rbc_value_kind(module,code,value);
     bool string = type == XRT_VALUE_STRING;
     if (string || type == XRT_VALUE_MAP_STRING_I64 || type == XRT_VALUE_SET_I64 ||
-        (type == XRT_VALUE_MAP_STRING_JSON_SCALAR && binding->kind == XR_LIR_HOME_BINDING_LOCAL)) {
+        ((type == XRT_VALUE_MAP_STRING_JSON_SCALAR || type == XRT_VALUE_MAP_STRING_RECORD) &&
+            binding->kind == XR_LIR_HOME_BINDING_LOCAL)) {
         uint32_t target=a.operation==XR_RBC_VALUE_BINDING_DROP ? 0 : a.operation==XR_RBC_VALUE_BINDING_NEW ? a.source :
             a.operation==XR_RBC_VALUE_BINDING_READ ? a.result : a.other;
         XrLirOwnershipFactKind kind=a.operation==XR_RBC_VALUE_BINDING_NEW ? XR_LIR_OWNERSHIP_BINDING_NEW :

@@ -355,3 +355,11 @@ XRAY_API const void *xrt_native_map_record_index(const XrtValueImage *image, uin
     if (!row) xrt_typed_panic(431, source);
     return row;
 }
+XRAY_API void xrt_native_map_record_set(XrtPlace place, XrtManagedFrame *frame, size_t workspace,
+    const XrtValueImage *image, uint32_t type, const XrtStringBacking *key, const void *row, uint32_t source) {
+    NativeRecordMap address = {image, type};
+    XrtBoundRecordMap binding = {0};
+    XrtManagedStatus status = native_record_map_binding(&address, false, &binding);
+    if (status == XRT_MANAGED_OK) status = xrt_map_record_set_value(place, frame, workspace, &binding, key, row);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}

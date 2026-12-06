@@ -208,35 +208,60 @@ static XrtManagedStatus map_record_edit_copy(const MapRecordEdit *pending,
     return map_finish(destination, status);
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_map_record_set_place(XrtPlace place, XrtManagedFrame *frame,
-    size_t workspace, XrtManagedOps *ops, const XrtMapRecordInput *entry) {
-    const XrtValuePlan *plan = xrt_map_record_ops_plan(ops);
-    if (!plan || !entry || !xrt_backing_string_matches((const XrtManagedHeader *)entry->key) ||
-        !map_record_box_matches(entry->box, plan)) return XRT_MANAGED_ARGUMENT;
-    MapRecordEdit pending = {.plan=plan, .entry=*entry};
+static XrtManagedStatus map_record_set(XrtPlace place, XrtManagedFrame *frame, size_t workspace,
+    XrtManagedOps *ops, MapRecordEdit pending, XrtManagedOps *boxes, const void *row) {
     XrtManagedHeader *key = &pending.entry.key->managed;
-    XrtManagedHeader *box = pending.entry.box;
     XrtPlaceReplacement replacement = {0};
     XrtManagedStatus status = xrt_place_replacement_begin(place, frame, workspace, &replacement);
     if (status != XRT_MANAGED_OK) return status;
     bool held_key = xrt_managed_retain(key);
-    bool held_box = held_key && xrt_managed_retain(box);
-    if (!held_box) status = XRT_MANAGED_REFCOUNT;
+    if (!held_key) status = XRT_MANAGED_REFCOUNT;
     if (status == XRT_MANAGED_OK)
         status = xrt_managed_slot_reserved_apply(&replacement, map_record_edit_plan, &pending);
+    XrtManagedHeader *held_box = NULL;
+    size_t pins = 0;
+    if (status == XRT_MANAGED_OK && boxes) {
+        status = xrt_value_pin_owners(pending.plan, row, &pins);
+        if (status == XRT_MANAGED_OK) status = map_record_box_copy(boxes, pending.plan, row, &held_box);
+    } else if (status == XRT_MANAGED_OK) {
+        if (xrt_managed_retain(pending.entry.box)) held_box = pending.entry.box;
+        else status = XRT_MANAGED_REFCOUNT;
+    }
     if (status == XRT_MANAGED_OK) {
+        pending.entry.box = held_box;
         if (pending.edit.capacity <= pending.source->capacity &&
             xr_signed_rc_unique(&pending.source->managed.references))
-            status = map_owned_publish(pending.source, pending.entry.key, box, pending.edit.probe);
+            status = map_owned_publish(pending.source, pending.entry.key, held_box, pending.edit.probe);
         else {
             MapDestination destination = {frame, workspace, NULL, &replacement};
             status = map_record_edit_copy(&pending, &destination, ops);
             if (status == XRT_MANAGED_OK) status = xrt_place_replacement_publish(&replacement);
         }
     }
-    if (held_box) xrt_managed_drop(box);
+    xrt_managed_drop(held_box);
+    xrt_value_unpin_prefix(pending.plan, row, &pins);
+    XR_CHECK(!pins, "record Map SET retires every pinned row owner");
     if (held_key) xrt_managed_drop(key);
     XR_CHECK(xrt_place_replacement_end(&replacement) == XRT_MANAGED_OK,
         "a record Map update releases the binding workspace");
     return status;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_map_record_set_place(XrtPlace place, XrtManagedFrame *frame,
+    size_t workspace, XrtManagedOps *ops, const XrtMapRecordInput *entry) {
+    const XrtValuePlan *plan = xrt_map_record_ops_plan(ops);
+    if (!plan || !entry || !xrt_backing_string_matches((const XrtManagedHeader *)entry->key) ||
+        !map_record_box_matches(entry->box, plan)) return XRT_MANAGED_ARGUMENT;
+    return map_record_set(place, frame, workspace, ops, (MapRecordEdit){.plan=plan,.entry=*entry}, NULL, NULL);
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_map_record_set_value(XrtPlace place, XrtManagedFrame *frame,
+    size_t workspace, const XrtBoundRecordMap *binding, const XrtStringBacking *key, const void *row) {
+    if (!binding || !binding->element || xrt_map_record_ops_plan(binding->ops) != binding->element ||
+        !map_record_box_ops(binding->boxes, binding->element) || !row ||
+        !xrt_backing_string_matches((const XrtManagedHeader *)key) ||
+        !frame || place.frame != frame || place.external || place.nulls != XRT_PLACE_NONNULL)
+        return XRT_MANAGED_ARGUMENT;
+    const MapRecordEdit edit = {.plan=binding->element, .entry.key=(XrtStringBacking *)key};
+    return map_record_set(place, frame, workspace, binding->ops, edit, binding->boxes, row);
 }

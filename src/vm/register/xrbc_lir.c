@@ -604,7 +604,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
             (!rbc_lir_scalar(type) && !xr_lir_channel_endpoint(type) && !xr_lir_failure_snapshot(type) && !xr_lir_atomic_handle(type) && !xr_lir_iterator_handle(type) && !xr_lir_task_handle(type) && type != XR_LIR_TASK_GROUP && type != XR_LIR_I64_CELL && type != XR_LIR_I64_REF && type != XR_LIR_STRING && type != XR_LIR_STRING_CELL &&
              type != XR_LIR_STATE && type != XR_LIR_STATE_REF && type != XR_LIR_U32 &&
              type != XR_LIR_VIEW_FRAME && type != XR_LIR_VIEW_CELL && type != XR_LIR_SLICE_I64 && type != XR_LIR_FUNCTION_SCOPE &&
-             !xr_lir_map_value_type(input,type) && !xr_lir_map_local_cell(type) && type != XR_LIR_MAP_STRING_I64_REF &&
+             !xr_lir_map_value_type(input,type) && !xr_lir_map_local_cell(input, type) && type != XR_LIR_MAP_STRING_I64_REF &&
              type != XR_LIR_SET_I64 && type != XR_LIR_SET_I64_CELL && type != XR_LIR_SET_I64_REF &&
              type != XR_LIR_ARRAY && type != XR_LIR_ARRAY_CELL && type != XR_LIR_ARRAY_REF && type != XR_LIR_STRING_REF &&
              !rbc_lir_inline_type(input, type) && !rbc_lir_aggregate_type(input, type) && !rbc_lir_callable_type(input, type) && !rbc_lir_captured_cell(input, type) && !rbc_lir_slice_type(input,type) &&
@@ -691,12 +691,13 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
             array.parameter_count == i->operand_count && array.parameter_elements &&
             xr_lir_inline_array_mutation_element(input, array.parameter_elements[0], array.operation)));
     XrLirType first_operand = XR_LIR_TYPE_INVALID;
-    if (i->op == XR_LIR_CELL_READ || i->op == XR_LIR_CELL_WRITE)
+    if (i->op == XR_LIR_CELL_READ || i->op == XR_LIR_CELL_WRITE || i->op == XR_LIR_MAP_CELL_DROP)
         xr_lir_value_type(input, (XrLirValue){input, function.id, i->operands[0]}, &first_operand);
     bool typed_map = (i->op == XR_LIR_MAP_LITERAL_NEW &&
         (xr_lir_json_map_element(input,i->type) || xr_lir_record_map_element(input,i->type))) ||
-        (i->op == XR_LIR_CELL_NEW && i->type == XR_LIR_MAP_JSON_CELL) ||
-        first_operand == XR_LIR_MAP_JSON_CELL ||
+        (i->op == XR_LIR_CELL_NEW && (i->type == XR_LIR_MAP_JSON_CELL ||
+            xr_lir_record_map_binding_payload(input, i->type))) ||
+        first_operand == XR_LIR_MAP_JSON_CELL || xr_lir_record_map_binding_payload(input, first_operand) ||
         rbc_lir_map_role(input,i);
     if (xr_lir_constructed_type_count(input) && !slice_operation && !inline_array_operation && !typed_map &&
         !rbc_lir_aggregate_point(i) && !xr_lir_display_point(input, i) &&
@@ -1009,7 +1010,7 @@ static XrRbcRegisterKind rbc_lir_register_kind(RbcLirCompiler *c, uint32_t value
     if (type == XR_LIR_SET_I64) return XR_RBC_SET_I64;
     if (type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF) return XR_RBC_BITS;
     if (type == XR_LIR_MAP_STRING_I64) return XR_RBC_MAP_STRING_I64;
-    if (xr_lir_map_local_cell(type) || type == XR_LIR_MAP_STRING_I64_REF ||
+    if (xr_lir_map_local_cell(c->input, type) || type == XR_LIR_MAP_STRING_I64_REF ||
         type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF) return XR_RBC_BITS;
     if (type == XR_LIR_TASK_I64) return XR_RBC_TASK_I64;
     if (type == XR_LIR_TASK_UNIT) return XR_RBC_TASK_UNIT;
@@ -1199,7 +1200,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
             for(uint32_t a=0;!direct && a<i.operand_count;++a) {
                 uint32_t v=i.operands[a];XrLirType type=rbc_lir_value_type(c,v);
                 if(c->output.literals[v] || c->output.lengths[v] ||
-                    xr_lir_map_local_cell(type) || type==XR_LIR_MAP_STRING_I64_REF || type==XR_LIR_SET_I64_CELL || type==XR_LIR_SET_I64_REF || type==XR_LIR_STRING_CELL || type==XR_LIR_ARRAY_CELL || type==XR_LIR_ARRAY_REF || type==XR_LIR_STRING_REF ||
+                    xr_lir_map_local_cell(c->input, type) || type==XR_LIR_MAP_STRING_I64_REF || type==XR_LIR_SET_I64_CELL || type==XR_LIR_SET_I64_REF || type==XR_LIR_STRING_CELL || type==XR_LIR_ARRAY_CELL || type==XR_LIR_ARRAY_REF || type==XR_LIR_STRING_REF ||
                     type==XR_LIR_I64_CELL || type==XR_LIR_STATE ||
                     type==XR_LIR_VIEW_FRAME || type==XR_LIR_VIEW_CELL || type==XR_LIR_SLICE_I64 || type>=XR_LIR_TYPE_COUNT)continue;
                 if(type==XR_LIR_MAP_STRING_I64)++maps;else if(type==XR_LIR_STRING)++strings;else if(type==XR_LIR_STATE_REF)++refs;
@@ -1222,7 +1223,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
                         return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Array result lacks an exact common home");
                 }
                 else if(i.type==XR_LIR_STATE_REF)++refs;
-                else if(!xr_lir_map_local_cell(i.type) && i.type!=XR_LIR_MAP_STRING_I64_REF && i.type!=XR_LIR_SET_I64_CELL && i.type!=XR_LIR_SET_I64_REF && i.type!=XR_LIR_STRING_CELL && i.type!=XR_LIR_ARRAY_CELL && i.type!=XR_LIR_ARRAY_REF && i.type!=XR_LIR_STRING_REF &&
+                else if(!xr_lir_map_local_cell(c->input, i.type) && i.type!=XR_LIR_MAP_STRING_I64_REF && i.type!=XR_LIR_SET_I64_CELL && i.type!=XR_LIR_SET_I64_REF && i.type!=XR_LIR_STRING_CELL && i.type!=XR_LIR_ARRAY_CELL && i.type!=XR_LIR_ARRAY_REF && i.type!=XR_LIR_STRING_REF &&
                     i.type!=XR_LIR_I64_CELL && i.type!=XR_LIR_STATE && i.type!=XR_LIR_VIEW_FRAME &&
                     i.type!=XR_LIR_VIEW_CELL && i.type!=XR_LIR_SLICE_I64 && i.type<XR_LIR_TYPE_COUNT)++bits;
             }

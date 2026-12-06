@@ -191,7 +191,7 @@ static bool lir_home_state_binding(LirHomeCompiler *c, uint32_t value, XrLirType
 }
 static bool lir_home_binding_type(LirHomeCompiler *c, uint32_t value, XrLirType type) {
     return type == XR_LIR_I64_REF || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF ||
-        xr_lir_map_local_cell(type) || type == XR_LIR_MAP_STRING_I64_REF ||
+        xr_lir_map_local_cell(c->input, type) || type == XR_LIR_MAP_STRING_I64_REF ||
         type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF ||
         xr_lir_string_binding(c->input,(XrLirValue){c->input,c->function.id,value}) || lir_home_state_binding(c,value,type);
 }
@@ -202,7 +202,7 @@ static bool lir_home_binding_spec(LirHomeBuilder *b, uint32_t type, XrtValuePlan
         spec->owned_count != 1 || !spec->owned_offsets || spec->owned_offsets[0] ||
         (spec->kind != XRT_VALUE_STRING && spec->kind != XRT_VALUE_SET_I64 &&
          !xrt_value_kind_is_scalar_array(spec->kind) && !xrt_value_kind_is_task_array(spec->kind) && spec->kind != XRT_VALUE_MAP_STRING_I64 &&
-         spec->kind != XRT_VALUE_MAP_STRING_JSON_SCALAR &&
+         spec->kind != XRT_VALUE_MAP_STRING_JSON_SCALAR && spec->kind != XRT_VALUE_MAP_STRING_RECORD &&
          !(spec->kind == XRT_VALUE_ARRAY_INLINE && key.type == XR_LIR_ARRAY &&
             xr_lir_inline_array_push_element(b->compiler.input, key.array_element))))
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"binding lost its exact Header payload plan");
@@ -232,6 +232,7 @@ static bool lir_home_bindings(LirHomeBuilder *b) {
         XrLirType type; xr_lir_value_type(c->input,(XrLirValue){c->input,c->function.id,v},&type);
         if (!lir_home_binding_type(c,v,type)) continue;
         XrLirValueLayoutKey key = {XR_LIR_MAP_STRING_I64,0,0};
+        XrLirType record_map = xr_lir_record_map_binding_payload(c->input, type);
         if (type == XR_LIR_I64_REF) {
             key = (XrLirValueLayoutKey){XR_LIR_I64,0,0};
         } else if (xr_lir_string_binding(c->input,(XrLirValue){c->input,c->function.id,v})) {
@@ -251,6 +252,8 @@ static bool lir_home_bindings(LirHomeBuilder *b) {
             if (!definition || definition->op != XR_LIR_CELL_NEW || definition->operand_count != 1)
                 return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "JSON Map binding has no local constructor");
             key = (XrLirValueLayoutKey){function->values[definition->operands[0] - 1].type,0,0};
+        } else if (record_map) {
+            key = (XrLirValueLayoutKey){record_map,0,0};
         } else if (type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF) {
             key = (XrLirValueLayoutKey){XR_LIR_SET_I64,0,0};
         } else if (lir_home_state_binding(c,v,type)) {
@@ -345,7 +348,8 @@ static bool lir_home_workspace(LirHomeBuilder *b, XrLirOwnershipFact fact) {
     }
     if (borrowed_copy && spec.kind != XRT_VALUE_STRING && spec.kind != XRT_VALUE_MAP_STRING_I64 && spec.kind != XRT_VALUE_MAP_STRING_STRING &&
         spec.kind != XRT_VALUE_SET_I64 && !xrt_value_kind_is_array(spec.kind)) return true;
-    bool bound_workspace = string || borrowed_copy || random_bytes;
+    bool bound_workspace = string || borrowed_copy || random_bytes ||
+        (map && spec.kind == XRT_VALUE_MAP_STRING_RECORD);
     XrLirHomeWorkspace workspace = {.block=fact.block,.instruction=fact.instruction,
         .type=type,.value=bound_workspace ? fact.value : 0};
     if (bound_workspace) workspace.temporary_offset = workspace.temporary_first_owner = SIZE_MAX;

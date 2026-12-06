@@ -270,7 +270,7 @@ static const char *c_builtin_type(XrLirType type) {
     if (type == XR_LIR_ARRAY || xr_lir_map_element(type) || type == XR_LIR_SET_I64) return "XrtManagedHeader *";
     if (type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF ||
         type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF ||
-        xr_lir_map_local_cell(type) || type == XR_LIR_MAP_STRING_I64_REF ||
+        type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_JSON_CELL || type == XR_LIR_MAP_STRING_I64_REF ||
         type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF) return "XrtPlace";
     static const char *const types[] = {NULL, "void", "_Bool", "int8_t", "int16_t",
         "int32_t", "int64_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t",

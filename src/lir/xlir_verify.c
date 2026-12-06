@@ -531,6 +531,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 (v->type == XR_LIR_STRING_CELL && a == XR_LIR_STRING) ||
                 (v->type == XR_LIR_MAP_STRING_I64_CELL && a == XR_LIR_MAP_STRING_I64) ||
                 (v->type == XR_LIR_MAP_JSON_CELL && xr_lir_json_map_element(m, a)) ||
+                xr_lir_record_map_binding_payload(m, v->type) == a ||
                 (v->type == XR_LIR_SET_I64_CELL && a == XR_LIR_SET_I64) ||
                 (v->type == XR_LIR_ARRAY_CELL && a == XR_LIR_ARRAY);
         }
@@ -542,6 +543,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 (v->type == XR_LIR_STRING && a == XR_LIR_STRING_CELL) ||
                 (v->type == XR_LIR_MAP_STRING_I64 && a == XR_LIR_MAP_STRING_I64_CELL) ||
                 (a == XR_LIR_MAP_JSON_CELL && xr_lir_json_map_element(m, v->type)) ||
+                xr_lir_record_map_binding_payload(m, a) == v->type ||
                 (v->type == XR_LIR_SET_I64 && a == XR_LIR_SET_I64_CELL) ||
                 (v->type == XR_LIR_ARRAY && a == XR_LIR_ARRAY_CELL);
         }
@@ -554,6 +556,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 (a == XR_LIR_STRING_CELL && b == XR_LIR_STRING) ||
                 (a == XR_LIR_MAP_STRING_I64_CELL && b == XR_LIR_MAP_STRING_I64) ||
                 (a == XR_LIR_MAP_JSON_CELL && xr_lir_json_map_element(m, b)) ||
+                xr_lir_record_map_binding_payload(m, a) == b ||
                 (a == XR_LIR_SET_I64_CELL && b == XR_LIR_SET_I64) ||
                 (a == XR_LIR_ARRAY_CELL && b == XR_LIR_ARRAY));
         }
@@ -574,8 +577,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_SET_REF_WRITE:return v->type==XR_LIR_UNIT && a==XR_LIR_SET_I64_REF && b==XR_LIR_SET_I64;
         case XR_LIR_MAP_RETAIN: return v->type == a && xr_lir_map_element(a);
         case XR_LIR_MAP_DROP: return v->type == XR_LIR_UNIT && xr_lir_map_element(a);
-        case XR_LIR_MAP_CELL_DROP: return v->type == XR_LIR_UNIT &&
-            (a == XR_LIR_MAP_STRING_I64_CELL || a == XR_LIR_MAP_JSON_CELL);
+        case XR_LIR_MAP_CELL_DROP: return v->type == XR_LIR_UNIT && xr_lir_map_local_cell(m, a);
         case XR_LIR_MAP_BORROW: {
             XrLirCellType cell;
             return v->type == XR_LIR_MAP_STRING_I64_REF && (a == XR_LIR_MAP_STRING_I64_CELL ||
@@ -1456,6 +1458,7 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
             if (!id || id > f->value_count ||
                 f->values[id - 1].type == XR_LIR_FUNCTION_SCOPE || f->values[id - 1].type == XR_LIR_I64_REF ||
                 f->values[id - 1].type == XR_LIR_MAP_JSON_CELL ||
+                xr_lir_record_map_binding_payload(m, f->values[id - 1].type) ||
                 !xr_lir_internal_type_valid(m, f->values[id - 1].type, false) ||
                 !lir_definition(f, seen, id, f->values[id - 1].type, b + 1, p, true))
                 return xr_lir_internal_error(d, "block parameter definition is inconsistent",
@@ -1468,7 +1471,7 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
                 v->op == XR_LIR_FUNCTION_BIND || xr_lir_cell_value_type(m,v->type,NULL);
             scope_count += v->op == XR_LIR_FUNCTION_SCOPE_ENTER;
             if (v->op == XR_LIR_CELL_NEW && b + 1 != f->entry && v->type != XR_LIR_I64_CELL && v->type != XR_LIR_ARRAY_CELL &&
-                !xr_lir_map_local_cell(v->type) && v->type != XR_LIR_SET_I64_CELL &&
+                !xr_lir_map_local_cell(m, v->type) && v->type != XR_LIR_SET_I64_CELL &&
                 !xr_lir_cell_value_type(m,v->type,NULL))
                 return xr_lir_internal_error(d, "Cell storage requires the activation entry block",
                                              index + 1, b + 1, i + 1, &v->source);
@@ -2131,7 +2134,7 @@ static XrLirStatus lir_frame_cell_constructors(const XrLirFunctionData *f,uint32
 
 static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f) {
     if (f->result == XR_LIR_FUNCTION_SCOPE ||
-        xr_lir_map_local_cell(f->result) ||
+        xr_lir_map_local_cell(m, f->result) ||
         f->result == XR_LIR_MAP_STRING_I64_REF || f->result == XR_LIR_SET_I64_CELL || f->result == XR_LIR_SET_I64_REF) return false;
     if (!f->name || !f->name_length || !xr_lir_internal_type_valid(m, f->result, true) ||
         f->result == XR_LIR_I64_CELL || f->result == XR_LIR_I64_REF || f->result == XR_LIR_STRING_REF || f->result == XR_LIR_STRING_CELL ||
@@ -2181,6 +2184,7 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
     for (uint32_t p = 0; p < f->parameter_count; ++p)
         if (!xr_lir_internal_type_valid(m, f->parameter_types[p], false) ||
             f->parameter_types[p] == XR_LIR_FUNCTION_SCOPE || f->parameter_types[p] == XR_LIR_MAP_JSON_CELL ||
+            xr_lir_record_map_binding_payload(m, f->parameter_types[p]) ||
             (f->parameter_types[p] == XR_LIR_I64_REF && (f->kind != XR_LIR_FUNCTION_DEFINITION || f->closure.callable)))
             return false;
     if ((f->package_main_only || f->package_pinned || f->package_blocks) &&
@@ -2241,18 +2245,18 @@ static XrLirStatus lir_literal_consumers(const XrLirFunctionData *f, uint32_t fu
     return XR_LIR_OK;
 }
 
-static bool lir_cfg_cell(XrLirType type);
-static bool lir_managed_cell(XrLirType type) {
-    return type == XR_LIR_STRING_CELL || lir_cfg_cell(type);
+static bool lir_cfg_cell(const XrLirModule *m, XrLirType type);
+static bool lir_managed_cell(const XrLirModule *m, XrLirType type) {
+    return type == XR_LIR_STRING_CELL || lir_cfg_cell(m, type);
 }
 static bool lir_borrowed_set_formal(const XrLirFunctionData *f, uint32_t value) {
     const XrLirValueData *row = &f->values[value - 1];
     return row->type == XR_LIR_SET_I64 && row->parameter && !row->block;
 }
 
-static bool lir_frame_cell_owner(const XrLirFunctionData *f, uint32_t id) {
+static bool lir_frame_cell_owner(const XrLirModule *m, const XrLirFunctionData *f, uint32_t id) {
     const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, id);
-    return definition && definition->op == XR_LIR_CELL_NEW && lir_managed_cell(definition->type);
+    return definition && definition->op == XR_LIR_CELL_NEW && lir_managed_cell(m, definition->type);
 }
 
 /* String Cells retain their entry-frame lifetime. Array Cells use the actual
@@ -2262,7 +2266,7 @@ static XrLirStatus lir_frame_cells(const XrLirModule *m, const XrLirFunctionData
     for (uint32_t id = 1; id <= f->value_count; ++id) {
         const XrLirValueData *value = &f->values[id - 1];
         if (value->type != XR_LIR_STRING_CELL) continue;
-        if (!lir_frame_cell_owner(f, id) && (!value->parameter || value->block))
+        if (!lir_frame_cell_owner(m, f, id) && (!value->parameter || value->block))
             return xr_lir_internal_error(d, "Managed Cell requires an entry owner or incoming borrow",
                 function, value->block, 0, NULL);
     }
@@ -2290,7 +2294,7 @@ static XrLirStatus lir_frame_cells(const XrLirModule *m, const XrLirFunctionData
             }
             if (v->op == XR_LIR_STRING_CELL_DROP) {
                 uint32_t id = v->operands[0];
-                if (!lir_frame_cell_owner(f, id))
+                if (!lir_frame_cell_owner(m, f, id))
                     return xr_lir_internal_error(d, "incoming Managed Cell borrow cannot be released",
                         function, b+1, i+1, &v->source);
                 if (f->block_count != 1 && !xr_lir_function_exit(term->op))
@@ -2307,7 +2311,7 @@ static XrLirStatus lir_frame_cells(const XrLirModule *m, const XrLirFunctionData
         if (xr_lir_function_exit(term->op))
             for (uint32_t id = 1; id <= f->value_count; ++id)
                 if (f->values[id - 1].type == XR_LIR_STRING_CELL &&
-                    lir_frame_cell_owner(f, id) && !released[id - 1])
+                    lir_frame_cell_owner(m, f, id) && !released[id - 1])
                     return xr_lir_internal_error(d, "frame Managed Cell requires release on every normal return",
                         function, b+1, 0, &term->source);
     }
@@ -2393,9 +2397,9 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
     const LirGraph *g, uint8_t *owned, uint32_t *borrowed, uint8_t *region, XrLirDiagnostic *d) {
     bool managed = false, cells = false, array_cells = false, string_references = false;
     for (uint32_t i = 0; i < f->value_count; ++i) {
-        managed |= xr_lir_block_owner_type(m, f->values[i].type) || lir_managed_cell(f->values[i].type);
+        managed |= xr_lir_block_owner_type(m, f->values[i].type) || lir_managed_cell(m, f->values[i].type);
         cells |= f->values[i].type == XR_LIR_STRING_CELL;
-        array_cells |= lir_cfg_cell(f->values[i].type) || lir_cfg_reference(f->values[i].type);
+        array_cells |= lir_cfg_cell(m, f->values[i].type) || lir_cfg_reference(f->values[i].type);
         string_references |= f->values[i].type == XR_LIR_STRING_REF;
     }
     if (string_references) {
@@ -2412,7 +2416,7 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
         if (status != XR_LIR_OK) return status;
     }
     if (array_cells) {
-        XrLirStatus status = lir_array_cells(f, function, g, d);
+        XrLirStatus status = lir_array_cells(m, f, function, g, d);
         if (status != XR_LIR_OK) return status;
     }
     for (uint32_t b = 0; b < f->block_count; ++b) {
@@ -2421,7 +2425,7 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
             if (g->rank[term->edges[e].target - 1] <= g->rank[b]) {
                 for (uint32_t a = 0; a < term->edges[e].argument_count; ++a) {
                     XrLirType type = f->values[term->edges[e].arguments[a] - 1].type;
-                    if (lir_managed_cell(type))
+                    if (lir_managed_cell(m, type))
                         return xr_lir_internal_error(d, "loop-carried managed transfer is not supported", function, b + 1, 0, &term->source);
                 }
             }

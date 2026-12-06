@@ -76,6 +76,10 @@ static bool lir_json_map_intrinsic(const XrLirModule *m, const XrLirIntrinsic *e
 XR_FUNC bool xr_lir_map_intrinsic_valid(const XrLirModule *m, const XrLirIntrinsic *entry) {
     if (!m || !entry || !entry->scalar_sync || (entry->parameter_count && !entry->parameters)) return false;
     if (lir_json_map_intrinsic(m, entry)) return true;
+    XrLirType binding = entry->parameter_count ? xr_lir_record_map_binding_payload(m, entry->parameters[0]) : 0;
+    if (binding) return entry->operation == XR_LIR_MAP_OP_SET && entry->result == XR_LIR_UNIT &&
+        entry->parameter_count == 3 && entry->parameters[1] == XR_LIR_STRING &&
+        entry->parameters[2] == xr_lir_record_map_element(m, binding);
     XrLirType record = entry->parameter_count ? xr_lir_record_map_element(m, entry->parameters[0]) : 0;
     if (record) {
         switch (entry->operation) {

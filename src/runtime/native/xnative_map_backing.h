@@ -127,6 +127,8 @@ XR_FUNC XrtManagedStatus xrt_map_record_at(const XrtMapBacking *, const XrtValue
  * already bound descriptor for this record type. */
 XR_FUNC XrtManagedStatus xrt_map_record_set_place(XrtPlace, XrtManagedFrame *, size_t workspace,
     XrtManagedOps *, const XrtMapRecordInput *);
+XR_FUNC XrtManagedStatus xrt_map_record_set_value(XrtPlace, XrtManagedFrame *, size_t workspace,
+    const XrtBoundRecordMap *, const XrtStringBacking *, const void *row);
 /* JSON scalar Map rows hold an immutable box bound to the same exact value
  * plan as the Map. Both descriptors own independent leases on that plan. */
 typedef struct XrtMapJsonLiteralInput {

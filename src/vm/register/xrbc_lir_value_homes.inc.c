@@ -19,6 +19,8 @@ static bool rbc_home_key(const XrLirModule *module, XrLirFunction function,
     if (type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF) type = XR_LIR_ARRAY;
     if (type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF) type = XR_LIR_SET_I64;
     if (type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_STRING_I64_REF) type = XR_LIR_MAP_STRING_I64;
+    XrLirType map = xr_lir_record_map_binding_payload(module, type);
+    if (map) type = map;
     bool plain = (type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
     if (type >= XR_LIR_TYPE_COUNT) {
         XrLirTypeView shape;

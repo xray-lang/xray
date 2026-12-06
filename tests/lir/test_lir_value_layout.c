@@ -686,19 +686,32 @@ static void record_map_layouts(void) {
     LIR(xr_lir_module_create(NULL, &module));
     const XrLirRecordField field = {.name="text", .name_length=4, .type=XR_LIR_STRING};
     XrLirRecordIdentity identity = {.module="fixture", .module_length=7, .name_length=4};
-    XrLirType records[2] = {0}, maps[2] = {0};
+    XrLirType records[2] = {0}, maps[2] = {0}, cells[2] = {0};
     const char *names[] = {"Left", "Peer"};
     XrLirValueLayoutKey roots[2] = {{0}};
     for (size_t i = 0; i < 2; ++i) {
         identity.name = names[i];
         LIR(xr_lir_record_type(module, &identity, &field, 1, &records[i]));
         LIR(xr_lir_record_map_type(module, records[i], &maps[i]));
+        LIR(xr_lir_record_map_binding_type(module, maps[i], &cells[i]));
         CHECK(xr_lir_record_map_element(module, maps[i]) == records[i]);
+        CHECK(xr_lir_record_map_binding_payload(module, cells[i]) == maps[i]);
         roots[i].type = maps[i];
     }
     CHECK(maps[0] != maps[1] && records[0] != records[1]);
+    LIR(xr_lir_map_catalog_install(module, false, false, false, false, false));
     LIR(xr_lir_module_finish(module, NULL));
-
+    for (size_t i = 0; i < 2; ++i) {
+        uint32_t operation = 0;
+        LIR(xr_lir_map_operation(module, XR_LIR_MAP_OP_SET, cells[i], &operation));
+        XrLirIntrinsic signature = {0};
+        LIR(xr_lir_intrinsic_view(module, operation, &signature));
+        XrLirType operands[] = {cells[i], XR_LIR_STRING, records[1 - i]};
+        signature.parameters = operands;
+        CHECK(!xr_lir_map_intrinsic_valid(module, &signature));
+        operands[2] = records[i];
+        CHECK(xr_lir_map_intrinsic_valid(module, &signature));
+    }
     Owner owner;
     owner_new(&owner, SIZE_MAX);
     XrLirValueLayouts *layouts = NULL;

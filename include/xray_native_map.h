@@ -127,6 +127,8 @@ XRAY_API void xrt_native_map_record_literal_create(XrtManagedFrame *, size_t slo
     const XrtValueImage *, uint32_t type, const XrtMapLiteral *, const XrtMapRecordValueInput *, uint32_t source_id);
 XRAY_API const void *xrt_native_map_record_index(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, const XrtStringBacking *, uint32_t source_id);
+XRAY_API void xrt_native_map_record_set(XrtPlace, XrtManagedFrame *, size_t workspace,
+    const XrtValueImage *, uint32_t type, const XrtStringBacking *, const void *row, uint32_t source_id);
 XRAY_API void xrt_native_map_json_update_place(XrtPlace, XrtManagedFrame *, size_t workspace,
     const XrtNativeMapJsonUpdate *, bool *removed, uint32_t source_id);
 XRAY_API void xrt_native_map_json_values(XrtManagedFrame *, size_t slot,

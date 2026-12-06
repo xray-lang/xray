@@ -196,3 +196,43 @@ static void record_map_literal_holds_foreign_inputs(void) {
     fixture_done(&target);
     CHECK(atomic_load(&source.audit.finalized) == 1 && !atomic_load(&source.audit.bytes));
 }
+
+static void record_map_raw_set_owns_values(void) {
+    Fixture source, target;
+    fixture_init(&source, SIZE_MAX);
+    fixture_init(&target, SIZE_MAX);
+    XrtValuePlan *plan = map_record_row_plan(target.billing, "label");
+    XrtBoundRecordMap binding = {.element=plan};
+    OK(xrt_map_record_value_ops(target.billing, plan, &binding.ops));
+    OK(xrt_map_record_box_bind(target.billing, plan, &binding.boxes));
+    XrtStringBacking *key = map_key(&source, 0, "key", 3);
+    const MapRecordRow first = {&map_key(&target, 0, "first", 5)->managed, 1};
+    const MapRecordRow second = {&map_key(&source, 1, "next", 4)->managed, 2};
+    OK(xrt_map_record_create(target.frame, 1, binding.ops, NULL, 0));
+    XrtPlace place = {.frame=target.frame, .slot=1, .nulls=XRT_PLACE_NONNULL};
+    OK(xrt_map_record_set_value(place, target.frame, 2, &binding, key, &first));
+    XrtManagedHeader *original = borrow(&target, 1);
+    OK(xrt_backing_slot_copy(target.frame, 3, original));
+    XrtBillingStats before = xrt_billing_owner_stats(target.billing);
+    xrt_billing_owner_fail_after(target.billing, 1);
+    CHECK(xrt_map_record_set_value(place, target.frame, 2, &binding, key, &second) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(target.billing, SIZE_MAX);
+    CHECK(borrow(&target, 1) == original && xr_signed_rc_read(&second.label->references) == 1);
+    CHECK(!borrow(&target, 2));
+    same_bill(target.billing, before);
+    JsonArrayAllocation watch = {source.root, target.root, 0};
+    target.audit.observer = &watch;
+    target.audit.observe = json_array_allocation;
+    OK(xrt_map_record_set_value(place, target.frame, 2, &binding, key, &second));
+    target.audit.observe = NULL;
+    CHECK(watch.callbacks == 2 && borrow(&target, 1) != original && !borrow(&target, 2));
+    record_map_read((const XrtMapBacking *)borrow(&target, 1), plan, key, "next", 2);
+    record_map_read((const XrtMapBacking *)borrow(&target, 3), plan, key, "first", 1);
+    xrt_managed_ops_drop(binding.boxes);
+    xrt_managed_ops_drop(binding.ops);
+    xrt_value_plan_drop(plan);
+    fixture_retire(&source);
+    CHECK(!atomic_load(&source.audit.finalized));
+    fixture_done(&target);
+    CHECK(atomic_load(&source.audit.finalized) == 1 && !atomic_load(&source.audit.bytes));
+}
