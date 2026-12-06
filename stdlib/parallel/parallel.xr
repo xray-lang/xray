@@ -31,7 +31,7 @@ fn _referenceLaneCount(options: Options) throws(ParallelError) -> i64 {
     }
     return 1
 }
-export fn forEach(range: Range, body: fn(i64), options: Options = Options()) throws(ParallelError) {
+export fn forEach(range: Range, body: nosuspend fn(i64), options: Options = Options()) throws(ParallelError) {
     try _checkOptions(options)
     for (offset in 0..range.count()) {
         body(range[offset])

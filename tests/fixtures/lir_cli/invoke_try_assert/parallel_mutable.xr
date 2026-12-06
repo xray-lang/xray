@@ -1,0 +1,10 @@
+import parallel
+
+fn run() {
+    var sum = 0
+    try! parallel.forEach(0..3, i => {
+        sum += i
+    })
+}
+
+run()

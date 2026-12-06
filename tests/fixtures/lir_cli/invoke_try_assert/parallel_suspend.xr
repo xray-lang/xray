@@ -1,0 +1,13 @@
+import parallel
+
+fn job() -> i64 {
+    return 1
+}
+
+fn run() {
+    try! parallel.forEach(0..3, i => {
+        print(await go job())
+    })
+}
+
+run()

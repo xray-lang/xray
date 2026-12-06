@@ -1,0 +1,14 @@
+import parallel
+var total = 0
+
+fn add(i: i64) {
+    total += i
+}
+
+fn run() {
+    try! parallel.forEach(0..3, i => {
+        add(i)
+    })
+}
+
+run()

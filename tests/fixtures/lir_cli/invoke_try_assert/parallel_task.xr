@@ -1,0 +1,12 @@
+import parallel
+
+fn job() {
+}
+
+fn run() {
+    try! parallel.forEach(0..3, i => {
+        go job()
+    })
+}
+
+run()
