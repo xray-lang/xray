@@ -19,6 +19,11 @@
     "stdout": "second\ntrue\nfirst\n",
     "stderr": ""
   },
+  "sum_operands": {
+    "exit": 0,
+    "stdout": "second\ntrue\n雪\ntrue\n绿\n",
+    "stderr": ""
+  },
   "held_edge_retirement": {
     "exit": 0,
     "stdout": "7\n10\naaa\ncaught\n",

@@ -1751,7 +1751,9 @@ static bool lower_scope_timer(const LowerFunction *, uint32_t frontier);
 /* Managed operands admitted to checked calls borrow their caller owner,
  * which the selected edges move or retire. */
 static bool lower_invoke_owner_parameter(const Lower *c, XrXirType type) {
-    return type == XR_XIR_STRING || xr_lir_invoke_edge_owner_type(c->module, lower_type(c, type));
+    XrLirType lowered = lower_type(c, type);
+    return type == XR_XIR_STRING || (!xr_lir_iterator_handle(lowered) &&
+        xr_lir_invoke_edge_owner_type(c->module, lowered));
 }
 
 static bool lower_invoke_array_ref(const Lower *c, XrXirType type) {
@@ -1808,7 +1810,7 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
             if (xr_xir_operand_type(f, argument) != type) return false;
             continue;
         }
-        if (lower_invoke_owner_parameter(c, type) || xr_lir_invoke_record_type(c->module, lowered)) {
+        if (lower_invoke_owner_parameter(c, type) || xr_lir_invoke_aggregate_type(c->module, lowered)) {
             const XrXirTypes *types = c->source->types;
             if (xr_xir_operand_type(f, argument) != type ||
                 xr_xir_declared_parameter_mode(types,type,callee->consume_parameters,
