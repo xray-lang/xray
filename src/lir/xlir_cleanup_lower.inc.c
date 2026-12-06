@@ -104,7 +104,7 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
     case XR_XIR_LT_INT: case XR_XIR_LE_INT: case XR_XIR_GT_INT: case XR_XIR_GE_INT:
         return lower_cleanup_scalar(xr_xir_operand_type(f, op->args[0]));
     case XR_XIR_ENUM_NEW:
-        return op->type == lower_error_bound(c, function) && lower_is_plain_error_enum(c, op->type);
+        return lower_exact_error_bound(c, function, op->type) && lower_is_plain_error_enum(c, op->type);
     case XR_XIR_PRINT: {
         if (op->args[1] != 1 || op->args[0] >= f->operand_count) return false;
         uint32_t value = f->operands[op->args[0]];
@@ -115,7 +115,7 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
         return f->result == XR_XIR_UNIT || lower_cleanup_scalar(f->result);
     case XR_XIR_THROW:
         return lower_function_error(c, function) &&
-            xr_xir_operand_type(f, op->args[0]) == lower_error_bound(c, function);
+            lower_exact_error_bound(c, function, xr_xir_operand_type(f, op->args[0]));
     case XR_XIR_JUMP: case XR_XIR_BRANCH:
     case XR_XIR_CLEANUP_REGISTER: case XR_XIR_CLEANUP_LEAVE:
         return true;
