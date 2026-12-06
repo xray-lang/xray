@@ -16,7 +16,7 @@
   "duplicate": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0434: duplicate key \"p雪\" in Map literal (entries at {source}:4:39 and {source}:4:66)\n"
+    "stderr": "[Uncaught Panic] E0434: duplicate key \"p雪\" in Map literal (entries at {raw_source}:4:39 and {raw_source}:4:66)\n"
   },
   "map-parameter": {
     "exit": 0,
