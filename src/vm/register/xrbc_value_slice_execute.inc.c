@@ -25,7 +25,7 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
     if (construct || xr_lir_slice_role_ends(access.index)) {
         const XrLirHomeEvent *event=&activation->code->homes->events[access.window-1];
         if (event->view_storage==XR_LIR_SLICE_STORAGE_BORROWED_FORMAL)
-            return access.index==XR_LIR_SLICE_OP_END ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+            return xr_lir_slice_role_ends(access.index) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
         status=rbc_value_slice_storage(activation,event->view_workspace,&destination);
         if (status!=XRT_MANAGED_OK) return status;
     }

@@ -199,7 +199,9 @@ XR_FUNC XrXirStatus xir_compile_buffer_scoped_callback(const XrXirCompileContext
     *accepted=false;XrXirStatus entry=xir_receive_poll(input.control);if(entry!=XR_XIR_OK)return entry;
     const XrXirFunction *body=&module->functions[function];
     if(!buffer_scoped_callback_shape(module,function))return XR_XIR_OK;
-    bool called=false;uint32_t progress=0;
+    /* A direct byte-view callee may have this signature without being a
+     * Buffer callback. Functions used as values still need the scoped proof. */
+    bool called=false,direct=false,referenced=false;uint32_t progress=0;
     for (uint32_t f=0;f<module->function_count;++f) {
         const XrXirFunction *caller=&module->functions[f];
         if(!buffer_scoped_body(caller))return XR_XIR_BAD_STRUCTURE;
@@ -208,10 +210,14 @@ XR_FUNC XrXirStatus xir_compile_buffer_scoped_callback(const XrXirCompileContext
             const XrXirInstruction *op=&caller->instructions[i];
             if (!xr_xir_op_references_function(op->op) || op->immediate!=(int64_t)function) continue;
             if (op->op==XR_XIR_FUNCTION_REF) {
+                referenced=true;
                 if (op->args[1]>=body->parameter_count || op->args[1]+1u!=body->parameter_count) return XR_XIR_BAD_TYPE;
                 status=buffer_scoped_reference(module,caller,caller->parameter_count+i,input.control,&called);
+            } else if (op->op==XR_XIR_CALL || op->op==XR_XIR_INVOKE) {
+                direct=true;
             } else return XR_XIR_BAD_TYPE;
             if (status!=XR_XIR_OK) return status;
+            if (direct&&referenced) return XR_XIR_BAD_TYPE;
         }
     }
     *accepted=called;return XR_XIR_OK;

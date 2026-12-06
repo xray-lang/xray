@@ -40,7 +40,7 @@ static bool rbc_value_slice(const XrRbcModule *module,const XrRbcValueCode *code
         home->byte_count!=1 || !code->homes->bytes || home->first_bytes>=code->homes->byte_count ||
         code->homes->bytes[home->first_bytes].offset || code->homes->bytes[home->first_bytes].size!=sizeof(XrtReadonlyWindow)) return false;
     if (home->parameter)
-        return type->kind!=XRT_VALUE_MUTABLE_BYTE_WINDOW && home->view_storage==XR_LIR_SLICE_STORAGE_BORROWED_FORMAL &&
+        return home->view_storage==XR_LIR_SLICE_STORAGE_BORROWED_FORMAL &&
             home->parameter<=code->parameter_count && code->parameters && code->parameters[home->parameter-1]==value &&
             home->view_parameter==home->parameter-1 && !home->view_workspace &&
             home->offset==SIZE_MAX && home->temporary_offset==SIZE_MAX;

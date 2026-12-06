@@ -71,8 +71,11 @@ static XrLirStatus lir_slice_frontier(const XrLirModule *m, const XrLirFunctionD
     uint32_t function, XrLirDiagnostic *d) {
     bool signature = xr_lir_internal_slice_type(m, f->result);
     if (lir_exclusive_byte_window(m, f->result)) return XR_LIR_UNSUPPORTED;
-    for (uint32_t n = 0; n < f->value_count; ++n)
-        if (f->values[n].parameter && lir_exclusive_byte_window(m, f->values[n].type)) return XR_LIR_UNSUPPORTED;
+    for (uint32_t n = 0; n < f->value_count; ++n) {
+        const XrLirValueData *value = &f->values[n];
+        if (value->parameter && lir_exclusive_byte_window(m, value->type) &&
+            (value->block || value->instruction < f->closure.capture_count)) return XR_LIR_UNSUPPORTED;
+    }
     for (uint32_t p = 0; p < f->parameter_count; ++p)
         signature |= xr_lir_internal_slice_type(m, f->parameter_types[p]);
     XrLirSliceFunctionFact contract = {0};
@@ -98,8 +101,6 @@ static XrLirStatus lir_slice_frontier(const XrLirModule *m, const XrLirFunctionD
                 XrLirSliceFunctionFact callee;
                 admitted = xr_lir_internal_slice_function_fact(m, v->callee, &callee) == XR_LIR_OK && callee.available &&
                     (!xr_lir_internal_slice_type(m, v->type) || callee.result_parameter < v->operand_count);
-                for (uint32_t a = 0; a < v->operand_count; ++a)
-                    if (lir_exclusive_byte_window(m, f->values[v->operands[a] - 1].type)) admitted = false;
             }
             if (slice && !admitted) {
                 xr_lir_internal_error(d, "Slice use requires a closed readonly loan operation", function, b + 1, i + 1, &v->source);
@@ -258,6 +259,18 @@ static XrLirStatus lir_slice_block(const XrLirModule *m, const XrLirFunctionData
                         lir_slice_root_alias(binding, flow->roots[row], flow->checked_inputs))
                         return xr_lir_internal_error(d, "owner access conflicts with a live exclusive byte view",
                             function, b + 1, i + 1, &v->source);
+            }
+        if (check && flow->exclusive && (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE))
+            for (uint32_t a = 0; a < v->operand_count; ++a) {
+                uint32_t left = flow->values[v->operands[a]];
+                if (!left) continue;
+                for (uint32_t q = a + 1; q < v->operand_count; ++q) {
+                    uint32_t right = flow->values[v->operands[q]];
+                    if (right && (flow->exclusive[left - 1] || flow->exclusive[right - 1]) &&
+                        lir_slice_root_alias(flow->roots[left - 1], flow->roots[right - 1], flow->checked_inputs))
+                        return xr_lir_internal_error(d, "exclusive byte view arguments overlap",
+                            function, b + 1, i + 1, &v->source);
+                }
             }
         for (uint32_t a = 0; check && a < v->operand_count; ++a) {
             uint32_t row = flow->values[v->operands[a]];

@@ -2041,7 +2041,13 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
                     callee->consume_parameter_count, a) == XR_PARAM_READ &&
                 !xr_xir_function_parameter_escaping(callee, a)) continue;
         }
-        if (!node || node->kind != XR_XIR_TYPE_SLICE || node->element != XR_XIR_U8) return false;
+        if (!node || node->element != XR_XIR_U8) return false;
+        if (node->kind == XR_XIR_TYPE_SLICE) continue;
+        if (indirect || node->kind != XR_XIR_TYPE_MUT_SLICE ||
+            xr_xir_operand_type(f, f->operands[call->args[0] + a]) != type ||
+            xr_xir_declared_parameter_mode(c->source->types, type, callee->consume_parameters,
+                callee->consume_parameter_count, a) != XR_PARAM_READ ||
+            xr_xir_function_parameter_escaping(callee, a)) return false;
     }
     if (!lower_term(c,f,call->targets[0]) || !lower_term(c,f,call->targets[1])) return false;
     const XrXirBlock *normal = &f->blocks[call->targets[0]], *failure = &f->blocks[call->targets[1]];

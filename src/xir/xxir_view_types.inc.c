@@ -185,10 +185,11 @@ XR_FUNC XrXirStatus xir_compile_view_module_boundary_input(const XrXirCompileCon
     if (status==XR_XIR_OK) status=xir_compile_view_roots_verified(context,(XirEffectInput){module,input.construction,input.control},NULL,NULL,diagnostic);
     for (uint32_t f=0;f<module->function_count && status==XR_XIR_OK;++f) {
         const XrXirFunction *body=&module->functions[f];
+        const XrXirFunctionIdentity *identity=&module->declarations->functions[f];
         bool callback=false;
         status=xir_compile_buffer_scoped_callback(context,input,f,&callback);
         if(status!=XR_XIR_OK)break;
-        bool begin=module->declarations->functions[f].native_callable==XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN;
+        bool begin=identity->native_callable==XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN;
         if(begin){status=xir_native_callable_verify(module,f);if(status!=XR_XIR_OK)break;}
         if (!view_boundary_supported(module->types,flags,body->result)&&!begin) {
             status=XR_XIR_BAD_TYPE;
@@ -196,7 +197,12 @@ XR_FUNC XrXirStatus xir_compile_view_module_boundary_input(const XrXirCompileCon
             break;
         }
         for (uint32_t p=0;p<body->parameter_count && status==XR_XIR_OK;++p) {
+            const XrXirTypeNode *type=xr_xir_type_node(module->types,body->parameters[p]);
+            bool mutable_byte_parameter=type && type->kind==XR_XIR_TYPE_MUT_SLICE && type->element==XR_XIR_U8 &&
+                body->block_count && !identity->native_callable && !identity->capture_owner && !identity->capture_count &&
+                !(identity->promises&(XR_XIR_FUNCTION_GENERATOR|XR_XIR_FUNCTION_REST|XR_XIR_FUNCTION_PACKAGE_C));
             if (!view_boundary_supported(module->types,flags,body->parameters[p])&&
+                !mutable_byte_parameter &&
                 !(callback&&p+1u==body->parameter_count)) {
                 status=XR_XIR_BAD_TYPE;
                 if(diagnostic)*diagnostic=(XrXirDiagnostic){status,f,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_VIEW_BOUNDARY};
