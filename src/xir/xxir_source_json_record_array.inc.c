@@ -383,5 +383,5 @@ static bool source_json_parse_pending_indexed_map(SourceContext *ctx, AstNode *n
         !source_tuple_projection(ctx, node, entry, 1, &offset)) return false;
     const SourceJsonRecordInput input = {.type=field->map_element,.token=offset,.depth=depth,.deferred=&prepared};
     return source_json_parse_record_value(ctx, node, decoder, &input, &row) &&
-        source_json_stage_pending_map(ctx, node, &stage, field->type, entries, prepared, pending);
+        source_json_stage_pending_map(ctx, node, &stage, field->payload, entries, prepared, pending);
 }
