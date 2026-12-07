@@ -152,6 +152,16 @@ struct XrtValuePlan;
 /* A successful exact JSON landing fills the retained plan and its bytes. */
 XR_FUNC void xrt_execution_guard_json_result(struct XrtValuePlan **plan, void *value);
 XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot, void *context, XrtExecutionFailure *failure);
+/* Borrow the caller's current frame chain across one guarded synchronous call.
+ * A failed call retires only its child frames. The value root and caller
+ * frames stay owned by the caller until the boundary has been finished. */
+typedef struct XrtExecutionFrameBoundary {
+    XrtValueRoot *values;
+    XrtManagedRoot *root;
+    XrtManagedFrame *frame;
+} XrtExecutionFrameBoundary;
+XR_FUNC XrtExecutionFrameBoundary xrt_execution_frame_boundary(XrtValueRoot *);
+XR_FUNC void xrt_execution_finish_frames(XrtExecutionFrameBoundary, bool completed);
 /* Bind the worker's managed values for one dispatch turn. On return or panic
  * the previous binding is restored and the worker keeps its values for resume. */
 XR_FUNC bool xrt_execution_task_step(XrtValueRoot *, XrtSynchronousRoot, void *, XrtExecutionFailure *);

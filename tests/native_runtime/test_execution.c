@@ -135,6 +135,94 @@ static void managed_require(XrtManagedStatus status) {
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,1);
 }
 
+typedef struct FrameBoundaryCall {
+    XrtManagedOps *array_ops;
+    bool fail;
+    unsigned entered;
+} FrameBoundaryCall;
+
+static void boundary_child(void *data) {
+    FrameBoundaryCall *call = data;
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *child = NULL;
+    managed_require(xrt_managed_frame_enter(root, 1, &child));
+    ++call->entered;
+    if (call->fail) {
+        XrtManagedHeader *pending = NULL, *message = NULL;
+        managed_require(xrt_managed_slot_prepare(child, 0, call->array_ops, sizeof(XrtArrayBacking), &pending));
+        CHECK(pending);
+        XrtManagedFrame *grandchild = NULL;
+        managed_require(xrt_managed_frame_enter(root, 2, &grandchild));
+        xrt_native_string_create(grandchild, 0, "private child value", 19, 1);
+        xrt_native_string_create(grandchild, 1, "original callback panic", 23, 1);
+        managed_require(xrt_managed_slot_take(grandchild, 1, &message));
+        xrt_message_panic_take(&message, 445, 1);
+    }
+    managed_require(xrt_managed_frame_leave(root, child));
+}
+
+static void boundary_root(void *data) {
+    XrtBillingOwner *billing = data;
+    XrtValueRoot *values = xrt_value_root_active();
+    const XrtBackingTypes *backings = NULL;
+    managed_require(xrt_native_values_backings(values, &backings));
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *outer = NULL;
+    managed_require(xrt_managed_frame_enter(root, 1, &outer));
+    xrt_native_string_create(outer, 0, "caller value", 12, 1);
+    XrtManagedHeader *original = NULL;
+    managed_require(xrt_managed_slot_borrow(outer, 0, &original));
+    CHECK(original);
+    const XrtBillingStats before = xrt_billing_owner_stats(billing);
+    FrameBoundaryCall call = {.array_ops=backings->arrays[XRT_BACKING_ARRAY_U8], .fail=true};
+    XrtExecutionFailure failure = {0};
+    XrtExecutionFrameBoundary boundary = xrt_execution_frame_boundary(values);
+    bool completed = xrt_execution_task_guard(boundary_child, &call, &failure);
+    xrt_execution_finish_frames(boundary, completed);
+    CHECK(!completed && call.entered == 1 && xrt_managed_frame_boundary(root) == outer);
+    CHECK(failure.kind == XRT_FAILURE_MESSAGE_PANIC && failure.detail.message.code == 445 &&
+        failure.detail.message.source_id == 1);
+    const XrtStringBacking *message = (const XrtStringBacking *)failure.detail.message.message;
+    CHECK(message && message->length == 23 && !memcmp(message->bytes, "original callback panic", 23));
+    xrt_execution_failure_drop(&failure);
+    XrtBillingStats after = xrt_billing_owner_stats(billing);
+    CHECK(after.blocks == before.blocks && after.bytes == before.bytes);
+
+    xrt_billing_owner_fail_after(billing, 0);
+    completed = xrt_execution_task_guard(boundary_child, &call, &failure);
+    xrt_execution_finish_frames(boundary, completed);
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    CHECK(!completed && call.entered == 1 && xrt_managed_frame_boundary(root) == outer);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM &&
+        failure.detail.value.source_id == 1);
+    xrt_execution_failure_drop(&failure);
+    after = xrt_billing_owner_stats(billing);
+    CHECK(after.blocks == before.blocks && after.bytes == before.bytes);
+
+    call.fail = false;
+    completed = xrt_execution_task_guard(boundary_child, &call, &failure);
+    xrt_execution_finish_frames(boundary, completed);
+    CHECK(completed && call.entered == 2 && xrt_managed_frame_boundary(root) == outer);
+    XrtManagedHeader *owner = NULL;
+    managed_require(xrt_managed_slot_borrow(outer, 0, &owner));
+    CHECK(owner == original);
+    after = xrt_billing_owner_stats(billing);
+    CHECK(after.blocks == before.blocks && after.bytes == before.bytes);
+    managed_require(xrt_managed_frame_leave(root, outer));
+}
+
+static void frame_boundary_guard(void) {
+    XrtLocationOwner *map = locations("callback-boundary.xr");
+    XrtValueRoot owner = {0};
+    XrtBillingOwner *billing = NULL;
+    CHECK(xrt_native_values_prepare(&owner, &billing) == XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_run_embedded_owned(map, &failure, boundary_root, billing, &owner) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_value_root_empty(&owner) && xrt_billing_owner_stats(billing).blocks == 1);
+    xrt_billing_owner_drop(billing);
+    xrt_locations_release(map);
+}
+
 typedef struct DeadlineCase {
     XrtLocationOwner *locations;
     unsigned cleanup, retirements;
@@ -3208,6 +3296,7 @@ int main(int argc, char **argv) {
 #else
     (void)argc;
 #endif
+    frame_boundary_guard();
     test_action_deadline();
     managed_scopes();
     managed_literals();

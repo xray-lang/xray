@@ -15,6 +15,7 @@
 #include "xir/xxir_panic.h"
 #include "xnative_task_record.h"
 #include "xnative_host_io.h"
+#include "xnative_managed_root.h"
 #include "xnative_module_state.h"
 #include "xnative_stack.h"
 #include "xnative_status.h"
@@ -312,6 +313,21 @@ XR_FUNC bool xrt_execution_task_step(XrtValueRoot *values, XrtSynchronousRoot ru
 
 XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot run, void *context, XrtExecutionFailure *failure) {
     return xrt_execution_task_step(NULL, run, context, failure);
+}
+
+XR_FUNC XrtExecutionFrameBoundary xrt_execution_frame_boundary(XrtValueRoot *values) {
+    XrtManagedRoot *root = xrt_native_values_existing_root(values);
+    return (XrtExecutionFrameBoundary){values, root, xrt_managed_frame_boundary(root)};
+}
+
+XR_FUNC void xrt_execution_finish_frames(XrtExecutionFrameBoundary caller, bool completed) {
+    XrtManagedRoot *root = xrt_native_values_existing_root(caller.values);
+    XR_CHECK(!caller.root || caller.root == root, "a synchronous call leaves the caller's frame root bound");
+    if (completed)
+        XR_CHECK(xrt_managed_frame_boundary(root) == caller.frame, "a synchronous call returns with no child frames");
+    else
+        XR_CHECK(xrt_managed_frame_unwind(root, caller.frame) == XRT_MANAGED_OK,
+            "the caller's frames outlive a synchronous call");
 }
 
 /* The binding and its target outlive every step of body. Each landing comes
