@@ -40,18 +40,23 @@ typedef struct XrtConnectService {
 
 typedef struct XrtConnectSocket {
     XrtManagedHeader header;
-    xr_socket_t descriptor;
+    _Atomic(xr_socket_t) descriptor;
     XrOsConnectStatus status;
-    bool owned;
 } XrtConnectSocket;
+
+/* Only the caller that takes the descriptor retires the socket and its
+ * finalizer. A retained alias does not extend an explicitly closed socket. */
+static void connect_socket_close(XrtConnectSocket *owner) {
+    xr_socket_t descriptor = atomic_exchange_explicit(&owner->descriptor, XR_INVALID_SOCKET, memory_order_acq_rel);
+    if (descriptor != XR_INVALID_SOCKET) {
+        xr_os_connect_close(&descriptor);
+        xrt_billing_finalizer_unregister(owner->header.ops->billing);
+    }
+}
 
 static void connect_socket_drop(XrtManagedHeader *header, void *context) {
     (void)context;
-    XrtConnectSocket *owner = (XrtConnectSocket *)header;
-    if (owner->owned) {
-        xr_os_connect_close(&owner->descriptor);
-        xrt_billing_finalizer_unregister(header->ops->billing);
-    }
+    connect_socket_close((XrtConnectSocket *)header);
 }
 
 XR_FUNC XrtManagedStatus xrt_host_connect_bind(XrtBillingOwner *billing, XrtManagedLease identity,
@@ -75,9 +80,16 @@ XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *header, const Xrt
     xr_socket_t *descriptor) {
     if (!descriptor || !connect_storage(plan) || !xrt_class_backing_matches(header, plan)) return false;
     const XrtConnectSocket *socket = (const XrtConnectSocket *)header;
-    if (!socket->owned) return false;
-    *descriptor = socket->descriptor;
+    xr_socket_t current = atomic_load_explicit(&socket->descriptor, memory_order_acquire);
+    if (current == XR_INVALID_SOCKET) return false;
+    *descriptor = current;
     return true;
+}
+
+XR_FUNC XrtManagedStatus xrt_connect_socket_close(XrtManagedHeader *header, const XrtValuePlan *plan) {
+    if (!connect_storage(plan) || !xrt_class_backing_matches(header, plan)) return XRT_MANAGED_ARGUMENT;
+    connect_socket_close((XrtConnectSocket *)header);
+    return XRT_MANAGED_OK;
 }
 
 XR_FUNC bool xrt_connect_socket_status(const XrtManagedHeader *header, const XrtValuePlan *plan,
@@ -85,6 +97,21 @@ XR_FUNC bool xrt_connect_socket_status(const XrtManagedHeader *header, const Xrt
     if (!status || !connect_storage(plan) || !xrt_class_backing_matches(header, plan)) return false;
     *status = ((const XrtConnectSocket *)header)->status;
     return true;
+}
+
+XR_FUNC XrtManagedStatus xrt_connect_socket_last_code(const XrtManagedHeader *owner,
+    const XrtValuePlan *plan, int64_t *code) {
+    XrOsConnectStatus status;
+    if (!code || !xrt_connect_socket_status(owner, plan, &status)) return XRT_MANAGED_ARGUMENT;
+    switch (status) {
+    case XR_OS_CONNECT_OK: *code = 0; break;
+    case XR_OS_CONNECT_TIMEOUT: *code = 1; break;
+    case XR_OS_CONNECT_RESET: *code = 3; break;
+    case XR_OS_CONNECT_REFUSED: *code = 4; break;
+    case XR_OS_CONNECT_INVALID: *code = 8; break;
+    default: *code = 7; break;
+    }
+    return XRT_MANAGED_OK;
 }
 
 static void connect_request_drop(XrtConnectRequest *request) {
@@ -388,7 +415,11 @@ XR_FUNC XrtManagedStatus xrt_native_connect_begin(const XrtStringBacking *litera
     XrtManagedPending pending = {0};
     XrtManagedHeader *payload = NULL;
     XrtManagedStatus status = xrt_managed_prepare(binding.ops, sizeof(XrtConnectSocket), &pending);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending, &payload);
+    if (status == XRT_MANAGED_OK) {
+        XrtConnectSocket *socket = (XrtConnectSocket *)pending.value;
+        atomic_init(&socket->descriptor, XR_INVALID_SOCKET);
+        status = xrt_managed_commit(&pending, &payload);
+    }
     xrt_managed_abort(&pending);
     if (status != XRT_MANAGED_OK) return status;
     if (!xrt_class_backing_matches(payload, binding.plan)) {
@@ -446,10 +477,9 @@ XR_FUNC XrtManagedStatus xrt_native_connect_finish(XrtConnectWait *wait, XrOsCon
         XrtConnectSocket *payload = (XrtConnectSocket *)wait->payload;
         payload->status = status;
         if (status == XR_OS_CONNECT_OK) {
-            payload->descriptor = request->descriptor;
-            payload->owned = true;
-            request->descriptor = XR_INVALID_SOCKET;
             xrt_billing_finalizer_register(payload->header.ops->billing);
+            atomic_store_explicit(&payload->descriptor, request->descriptor, memory_order_release);
+            request->descriptor = XR_INVALID_SOCKET;
         }
     }
     xrt_sched_unlock(request->scheduler);

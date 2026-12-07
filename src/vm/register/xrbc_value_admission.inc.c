@@ -1545,7 +1545,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return !a.other && a.index == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL && xr_rbc_module_code_owner(module) &&
             rbc_value_string(module,code,a.source,false) && rbc_value_array(module,code,a.result,true) &&
             rbc_value_kind(module,code,a.result) == XRT_VALUE_ARRAY_STRING;
-    case XR_RBC_VALUE_NET_CONNECT: case XR_RBC_VALUE_NET_CONN_CODE: {
+    case XR_RBC_VALUE_NET_CONNECT: case XR_RBC_VALUE_NET_CONN_CODE: case XR_RBC_VALUE_NET_CONN_CLOSE: {
         bool connect = a.operation == XR_RBC_VALUE_NET_CONNECT;
         uint32_t object = connect ? a.result : a.source;
         if (!xr_rbc_module_code_owner(module) || !rbc_value_inline(module, code, object, connect))
@@ -1554,6 +1554,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         const XrtValueImageType *type = &image->types[rbc_value_home(code, object)->type - 1];
         if (type->kind != XRT_VALUE_CLASS || type->class_storage != XR_NATIVE_DECLARATION_NET_CONN_STORAGE)
             return false;
+        if (a.operation == XR_RBC_VALUE_NET_CONN_CLOSE)
+            return !a.result && !a.other && a.index == XR_NATIVE_CALLABLE_NET_CONN_CLOSE;
         return connect ? !a.first && !a.count && a.index == XR_NATIVE_CALLABLE_NET_CONNECT_FD &&
             rbc_value_string(module, code, a.source, false) &&
             rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&

@@ -32,6 +32,8 @@ typedef struct XrtNativeConnectCall {
 XRAY_API XrtManagedStatus xrt_native_net_connect_begin(XrtConnectWait *, const XrtNativeConnectCall *, uint32_t source);
 XRAY_API XrtManagedStatus xrt_native_net_connect_finish(XrtConnectWait *);
 XRAY_API void xrt_native_connect_drop(XrtConnectWait *);
+XRAY_API void xrt_native_net_conn_close(const XrtValueImage *, uint32_t type,
+    XrtManagedHeader *, uint32_t source);
 XRAY_API int64_t xrt_native_net_conn_last_code(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source);
 
