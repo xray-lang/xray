@@ -34,9 +34,9 @@
 #include "xray_native_pipe.h"
 #include "runtime/native/xnative_connect.h"
 #include "runtime/native/xnative_net_listener.h"
+#include "runtime/native/xnative_net_read.h"
 #ifdef XR_PRODUCT_NET_TLS
 #include "runtime/native/xnative_tls_native.h"
-#include "runtime/native/xnative_net_read.h"
 #endif
 #include "runtime/native/xnative_buffer_storage.h"
 #include "base/xplatform.h"
