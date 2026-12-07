@@ -39,7 +39,8 @@ XR_FUNC void xrt_sched_external_complete(void *context) {
     XrtScheduler *scheduler = wait->scheduler;
     XrtSchedCore *core = scheduler->core;
     xrt_core_lock(core);
-    external_delivered(scheduler, wait, !atomic_load_explicit(&core->closing, memory_order_relaxed));
+    const bool wake = !atomic_load_explicit(&core->closing, memory_order_relaxed);
+    external_delivered(scheduler, wait, wake);
     xrt_core_unlock(core);
 }
 
