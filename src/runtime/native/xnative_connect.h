@@ -16,9 +16,11 @@
 XR_FUNC XrtManagedStatus xrt_native_connect_begin(const struct XrtStringBacking *, int64_t port,
     int64_t deadline_ms, XrtBoundClass, XrtConnectWait *, XrtManagedFrame *, size_t slot, XrOsConnectStatus *);
 XR_FUNC XrtManagedStatus xrt_native_connect_finish(XrtConnectWait *, XrOsConnectStatus *);
-/* A native use of a held socket owner may borrow its descriptor synchronously. */
+/* A synchronous borrow requires the caller to exclude an explicit close. */
+XR_FUNC XrtManagedStatus xrt_connect_socket_close(XrtManagedHeader *, const XrtValuePlan *);
 XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *, const XrtValuePlan *, xr_socket_t *descriptor);
 XR_FUNC bool xrt_connect_socket_status(const XrtManagedHeader *, const XrtValuePlan *, XrOsConnectStatus *);
+XR_FUNC XrtManagedStatus xrt_connect_socket_last_code(const XrtManagedHeader *, const XrtValuePlan *, int64_t *);
 XR_FUNC XrtManagedStatus xrt_host_connect_bind(XrtBillingOwner *, XrtManagedLease, XrtManagedOps **);
 
 #endif
