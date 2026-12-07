@@ -458,9 +458,11 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 variant_count != 4 || count != (send ? 0u : 1u)) return false;
             return send || (fields[0].type == element && fields[0].array_element == array_element && variants[0].field_count == 1);
         }
-        case XR_LIR_SLEEP_GUARD: case XR_LIR_SLEEP:
-            return v->type == (v->op == XR_LIR_SLEEP_GUARD ? XR_LIR_I1 : XR_LIR_UNIT) &&
+        case XR_LIR_SLEEP_GUARD: case XR_LIR_SLEEP: {
+            const XrLirType result = v->op == XR_LIR_SLEEP_GUARD ? XR_LIR_I1 : XR_LIR_UNIT;
+            return v->type == result &&
                 !v->bits && (!v->operand_count || (v->operand_count == 1 && a == XR_LIR_I64));
+        }
         case XR_LIR_NET_RESOLVE: return a == XR_LIR_STRING && v->type == XR_LIR_ARRAY &&
             v->bits == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL;
         case XR_LIR_NET_CONNECT:
@@ -558,11 +560,11 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_CHECKED_CLASS_ARRAY_PUSH: case XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64: {
             bool status = v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS;
             bool shift = v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64;
-            const XrLirType result = status ? XR_LIR_U64 : XR_LIR_UNIT;
+            const XrLirType expected_result = status ? XR_LIR_U64 : XR_LIR_UNIT;
             const XrLirRecordField *fields;
             uint32_t count;
             if (!xr_lir_class_payload(m,a,&a) || xr_lir_aggregate_fields(m,a,&fields,&count) != XR_LIR_OK ||
-                v->bits >= count || (!shift && v->type != result)) return false;
+                v->bits >= count || (!shift && v->type != expected_result)) return false;
             const XrLirRecordField *field = &fields[v->bits];
             if (!(field->flags & XR_LIR_RECORD_MUTABLE)) return false;
             if (v->op == XR_LIR_CLASS_SCALAR_WRITE)
