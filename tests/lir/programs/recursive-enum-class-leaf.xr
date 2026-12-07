@@ -1,0 +1,35 @@
+class Name {
+    value: string
+    init(value: string) { this.value = value }
+}
+
+enum Node {
+    Element { name: Name },
+    Branch { children: Array<Node> }
+}
+
+fn element(prefix: string) -> Node {
+    return Node.Element { name: Name(prefix + "-owned") }
+}
+
+fn printNames(node: Node) {
+    match (node) {
+        Node.Element { name } => print(name.value),
+        Node.Branch { children } => {
+            for (child in children) { printNames(child) }
+        },
+    }
+}
+
+fn exercise() {
+    const nested: Array<Node> = [element("nested")]
+    var children: Array<Node> = [Node.Branch { children: nested }]
+    const alias = children
+    children.push(element("latest"))
+    print(len(alias))
+    printNames(Node.Branch { children: alias })
+    print(len(children))
+    printNames(Node.Branch { children: children })
+}
+
+exercise()

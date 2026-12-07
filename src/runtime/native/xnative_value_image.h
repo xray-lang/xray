@@ -300,8 +300,12 @@ static inline bool xrt_value_image_array_sum_shape(const XrtValueImage *image, u
         const XrtValueImageType *field = &image->types[type - 1];
         bool backedge = paired && type == index && field->size == sizeof(XrtManagedHeader *) &&
             field->alignment == _Alignof(XrtManagedHeader *);
-        bool owned = backedge || field->kind == XRT_VALUE_STRING || xrt_value_kind_is_scalar_array(field->kind);
-        if ((!backedge && !xrt_value_array_sum_field(field->kind)) || field->dynamic_owners ||
+        bool class_leaf = paired && field->kind == XRT_VALUE_CLASS && !field->class_storage &&
+            field->element && field->element < type && image->types[field->element - 1].kind == XRT_VALUE_RECORD &&
+            field->size == sizeof(XrtManagedHeader *) && field->alignment == _Alignof(XrtManagedHeader *);
+        bool owned = backedge || class_leaf || field->kind == XRT_VALUE_STRING ||
+            xrt_value_kind_is_scalar_array(field->kind);
+        if ((!backedge && !class_leaf && !xrt_value_array_sum_field(field->kind)) || field->dynamic_owners ||
             field->owned_count != (uint32_t)owned) return false;
         dynamic |= owned;
     }

@@ -1337,6 +1337,87 @@ static void recursive_array_sum_keeps_its_finite_backing_groups(void) {
     CHECK(owner.audit.final == 1);
 }
 
+static void recursive_array_sum_keeps_exact_class_leaves(void) {
+    typedef struct Node { uint8_t tag; XrtManagedHeader *payload; } Node;
+    const size_t owner_offset = 0;
+    XrtValueImageSlot slots[] = {
+        {.type=1,.name_length=6}, {.type=3,.offset=offsetof(Node,payload)}, {.type=4,.offset=offsetof(Node,payload)},
+    };
+    const XrtValueImageVariant arms[] = {{0,1},{1,1}};
+    XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_I64,.size=sizeof(int64_t),.alignment=_Alignof(int64_t)},
+        {.kind=XRT_VALUE_RECORD,.size=sizeof(int64_t),.alignment=_Alignof(int64_t),.field_count=1},
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(XrtManagedHeader *),.alignment=_Alignof(XrtManagedHeader *),
+            .owned_count=1,.element=2},
+        {.kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(XrtManagedHeader *),.alignment=_Alignof(XrtManagedHeader *),
+            .owned_count=1,.element=5},
+        {.kind=XRT_VALUE_SUM,.size=sizeof(Node),.alignment=_Alignof(Node),.dynamic_owners=1,
+            .first_field=1,.field_count=2,.sum_tag_size=1,.sum_payload=offsetof(Node,payload),.variant_count=2},
+    };
+    const XrtValueImage image = {.types=types,.type_count=5,.slots=slots,.slot_count=3,.names="amount",.name_bytes=6,
+        .owned_offsets=&owner_offset,.owned_count=1,.variants=arms,.variant_count=2};
+    Owner owner;
+    owner_new(&owner, SIZE_MAX);
+    const XrtBillingStats baseline = xrt_billing_owner_stats(owner.billing);
+    XrtValueImagePlans *bound = NULL, *foreign = NULL;
+    types[2].element = 0;
+    CHECK(xrt_value_image_bind(owner.billing, &image, (XrtManagedLease){0}, &bound) == XRT_MANAGED_ARGUMENT);
+    types[2].element = 2;
+    slots[0].type = 5;
+    CHECK(xrt_value_image_bind(owner.billing, &image, (XrtManagedLease){0}, &bound) == XRT_MANAGED_ARGUMENT);
+    slots[0].type = 1;
+    CHECK(!bound && xrt_billing_owner_stats(owner.billing).bytes == baseline.bytes);
+    MANAGED(xrt_value_image_bind(owner.billing, &image, (XrtManagedLease){0}, &bound));
+    MANAGED(xrt_value_image_bind(owner.billing, &image, (XrtManagedLease){0}, &foreign));
+    XrtBoundClass local_class = {0}, foreign_class = {0};
+    XrtBoundInlineArray array = {0};
+    MANAGED(xrt_value_image_class(bound, 3, &local_class));
+    MANAGED(xrt_value_image_class(foreign, 3, &foreign_class));
+    MANAGED(xrt_value_image_inline_array(bound, 4, &array));
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    MANAGED(xrt_managed_root_new(owner.billing, &root));
+    MANAGED(xrt_managed_frame_enter(root, 4, &frame));
+    const int64_t amount = 52;
+    MANAGED(xrt_class_create(frame, 0, local_class.ops, &amount));
+    MANAGED(xrt_class_create(frame, 1, foreign_class.ops, &amount));
+    Node local = {0}, wrong = {0}, refused = {0};
+    MANAGED(xrt_managed_slot_borrow(frame, 0, &local.payload));
+    MANAGED(xrt_managed_slot_borrow(frame, 1, &wrong.payload));
+    CHECK(xrt_array_backing_inline_create(frame, 2, array.ops, &wrong, 1, 1) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_value_copy_empty(array.element, &wrong, &refused) == XRT_MANAGED_ARGUMENT && !refused.payload);
+    MANAGED(xrt_array_backing_inline_create(frame, 2, array.ops, &local, 1, 1));
+    XrtPlace place = {.frame=frame,.slot=2,.nulls=XRT_PLACE_NONNULL};
+    CHECK(xrt_array_backing_inline_aggregate_append(place, frame, 3, array.ops, array.element, &wrong) ==
+        XRT_MANAGED_ARGUMENT);
+    xrt_billing_owner_fail_after(owner.billing, 0);
+    CHECK(xrt_array_backing_inline_aggregate_append(place, frame, 3, array.ops, array.element, &local) ==
+        XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
+    CHECK(xr_signed_rc_read(&local.payload->references) == 2 && xr_signed_rc_read(&wrong.payload->references) == 1);
+    MANAGED(xrt_array_backing_inline_aggregate_append(place, frame, 3, array.ops, array.element, &local));
+    XrtManagedHeader *kept = NULL;
+    MANAGED(xrt_managed_slot_take(frame, 2, &kept));
+    xrt_value_image_drop(&bound);
+    xrt_value_image_drop(&foreign);
+    MANAGED(xrt_managed_root_destroy(&root));
+    const XrtValuePlan *retained = xrt_array_backing_inline_element(kept);
+    XrtValuePlanSpec sum;
+    MANAGED(xrt_value_plan_view(retained, &sum));
+    const void *row = NULL, *value = NULL;
+    const XrtValuePlan *field = NULL;
+    CHECK(((XrtArrayBacking *)kept)->length == 2 && sum.fields[0].type == local_class.plan);
+    MANAGED(xrt_array_backing_inline_at((XrtArrayBacking *)kept, retained, 1, &row));
+    CHECK(((const Node *)row)->tag == 0 && ((const Node *)row)->payload == local.payload);
+    MANAGED(xrt_class_field_borrow(((const Node *)row)->payload, sum.fields[0].type, 0, &field, &value));
+    CHECK(*(const int64_t *)value == amount);
+    xrt_managed_drop(kept);
+    const XrtBillingStats after = xrt_billing_owner_stats(owner.billing);
+    CHECK(after.blocks == baseline.blocks && after.bytes == baseline.bytes);
+    owner_drop(&owner);
+    CHECK(owner.audit.final == 1);
+}
+
 static void sum_arrays_keep_active_owners_on_failure_and_copy(bool array_field) {
     typedef struct Row { uint8_t tag; XrtManagedHeader *payload; } Row;
     const XrLirRecordField field = {.type=array_field ? XR_LIR_ARRAY : XR_LIR_STRING,
@@ -2571,6 +2652,7 @@ int main(void) {
     scalar_sum_arrays_reject_invalid_rows_and_preserve_aliases();
     recursive_sum_import_rebinds_its_array_key();
     recursive_array_sum_keeps_its_finite_backing_groups();
+    recursive_array_sum_keeps_exact_class_leaves();
     sum_arrays_keep_active_owners_on_failure_and_copy(false);
     sum_arrays_keep_active_owners_on_failure_and_copy(true);
     nullable_json_value_checks_its_selected_arm();

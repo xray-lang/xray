@@ -356,11 +356,12 @@ static bool array_inline_sum_row_valid(const XrtValuePlanSpec *shape, const unsi
         if (xrt_value_plan_view(field->type, &child) != XRT_MANAGED_OK ||
             (child.kind == XRT_VALUE_BOOL && row[field->offset] > 1)) return false;
         if (child.kind == XRT_VALUE_STRING || xrt_value_kind_is_scalar_array(child.kind) ||
-            child.kind == XRT_VALUE_ARRAY_INLINE) {
+            child.kind == XRT_VALUE_ARRAY_INLINE || child.kind == XRT_VALUE_CLASS) {
             const XrtManagedHeader *owner;
             memcpy(&owner, row + field->offset, sizeof(owner));
             bool matches = child.kind == XRT_VALUE_STRING ? xrt_backing_string_matches(owner) :
                 child.kind == XRT_VALUE_ARRAY_INLINE ? xrt_array_backing_inline_matches(owner, child.element) :
+                child.kind == XRT_VALUE_CLASS ? xrt_class_backing_assignable(owner, field->type) :
                 xrt_backing_array_matches(owner, xrt_backing_array_kind_from_value(child.kind));
             if (!matches) return false;
         }

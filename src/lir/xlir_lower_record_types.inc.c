@@ -33,6 +33,7 @@ static bool lower_inline_array_enum(const Lower *c, XrXirType type) {
     if (xr_xir_compile_type_description(context, c->source->types, type, &description) != XR_XIR_OK ||
         description.nominal_kind != XR_XIR_NOMINAL_ENUM || !description.variant_count) return false;
     if (!description.field_count) return description.instance && !description.instance->argument_count;
+    bool backedge = false, class_leaf = false;
     for (uint32_t n = 0; n < description.field_count; ++n) {
         XrXirFieldDescription field = {0};
         if (xr_xir_compile_description_field(context, &description, n, &field) != XR_XIR_OK || !field.resolved ||
@@ -40,14 +41,24 @@ static bool lower_inline_array_enum(const Lower *c, XrXirType type) {
         XrLirType physical = lower_type(c, field.type);
         if (xr_xir_type_is_array(c->source->types, field.type) &&
             xr_xir_array_element(c->source->types, field.type) == type &&
-            description.instance && !description.instance->argument_count) continue;
+            description.instance && !description.instance->argument_count) {
+            backedge = true;
+            continue;
+        }
+        if (xr_xir_type_is_class(c->source->types, field.type)) {
+            const XrXirNominalNativeRecord *native = xr_xir_nominal_native_record(c->source->types, field.type);
+            if (!native || native->native_id) return false;
+            /* Receiving the class still requires its Checked acyclicity proof. */
+            class_leaf = true;
+            continue;
+        }
         if (physical == XR_LIR_ARRAY) {
             XrLirType element = lower_array_element(c, field.type);
             if (xr_lir_internal_array_family(element) != UINT32_MAX && !xr_lir_task_handle(element)) continue;
         }
         if (physical != XR_LIR_STRING && lir_pod_scalar(physical) >= XR_POD_SCALAR_COUNT) return false;
     }
-    return true;
+    return !class_leaf || backedge;
 }
 
 static XrXirType lower_inline_array_source_element(Lower *c, XrXirType type) {

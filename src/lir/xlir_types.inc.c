@@ -230,7 +230,8 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
                         (xr_lir_internal_array_family(field.array_element) == UINT32_MAX ||
                             xr_lir_task_handle(field.array_element)))) return false;
         } else if (field.array_element || (recursive_array && field.type != XR_LIR_STRING &&
-                lir_pod_scalar(field.type) >= XR_POD_SCALAR_COUNT)) return false;
+                lir_pod_scalar(field.type) >= XR_POD_SCALAR_COUNT &&
+                (!xr_lir_class_payload(m, field.type, NULL) || xr_lir_class_storage(m, field.type)))) return false;
         XrLirTypeLayout child = {0, 1, 0, false};
         if (field.type >= XR_LIR_TYPE_COUNT) {
             XrLirTypeKind kind = m->types[field.type - XR_LIR_TYPE_COUNT].shape.kind;

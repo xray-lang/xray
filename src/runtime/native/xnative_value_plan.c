@@ -832,7 +832,9 @@ XR_FUNCDEF XrtManagedStatus xrt_value_plan_recursive_array_sum_new(XrtBillingOwn
     for (size_t n = 0; n < spec->field_count; ++n) {
         const XrtValuePlan *field = spec->fields[n].type;
         if (!field) ++backedges;
-        else if (!xrt_value_array_sum_field(field->view.kind)) return XRT_MANAGED_ARGUMENT;
+        else if (!xrt_value_array_sum_field(field->view.kind) &&
+            (field->view.kind != XRT_VALUE_CLASS || field->view.class_storage || field->local_channel))
+            return XRT_MANAGED_ARGUMENT;
     }
     if (!backedges) return XRT_MANAGED_ARGUMENT;
     XrtValuePlan *sum = NULL, *array = NULL;
@@ -1581,6 +1583,8 @@ static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payl
         if (!owner_tags_valid(child, inner, live)) return false;
         if (live && child->view.kind == XRT_VALUE_ARRAY_STRING &&
             !xrt_backing_array_matches(payload_child(inner, 0), XRT_BACKING_ARRAY_STRING)) return false;
+        if (live && plan->group_array && child->view.kind == XRT_VALUE_CLASS &&
+            !xrt_class_backing_assignable(payload_child(inner, 0), child)) return false;
         /* Records retain their checked leaf backings in the selected sum arm. */
         if (live && child->view.kind == XRT_VALUE_RECORD && child->checked_leaf_owners &&
             !aggregate_owners_match(child, inner, false)) return false;
