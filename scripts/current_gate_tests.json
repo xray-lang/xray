@@ -14,6 +14,7 @@
     "register_vm_native_print",
     "register_vm_alloc",
     "lir_bytecode",
+    "lir_bytecode_recursive_invoke",
     "lir_bytecode_alloc",
     "lir_bytecode_source",
     "lir_vm_json_owned_capture",

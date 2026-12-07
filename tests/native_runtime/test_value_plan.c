@@ -1081,7 +1081,7 @@ static void path_segment_array_image(void) {
 
     types[0].kind = XRT_VALUE_F64;
     CHECK(!xrt_value_image_path_segment(&image, 2));
-    CHECK(xrt_value_image_array_sum(&image, 2));
+    CHECK(xrt_value_image_array_sum_shape(&image, 2));
     OK(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans));
     xrt_value_image_drop(&plans);
     types[0].kind = XRT_VALUE_I64;
@@ -1094,7 +1094,7 @@ static void path_segment_array_image(void) {
     fields[0].type = 2;
     fields[1].type = 1;
     CHECK(!xrt_value_image_path_segment(&image, 2));
-    CHECK(xrt_value_image_array_sum(&image, 2));
+    CHECK(xrt_value_image_array_sum_shape(&image, 2));
     OK(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans));
     xrt_value_image_drop(&plans);
     fields[1].type = 2;

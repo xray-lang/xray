@@ -401,6 +401,7 @@ static XrLirFunction test_throwing_leaf(XrLirModule *m, XrLirType error_type, Xr
             XrLirTypeView shape={0};
             OK(xr_lir_type_view(m,result_type,&shape));
             XrLirOp op=result_type==XR_LIR_STRING ? XR_LIR_STRING_I64 :
+                shape.kind==XR_LIR_TYPE_SUM ? XR_LIR_SUM_NEW :
                 shape.kind==XR_LIR_TYPE_RECORD ? XR_LIR_RECORD_NEW : XR_LIR_NULLABLE_SOME;
             OK(xr_lir_emit_value(m,leaf_ok,&(XrLirInstruction){.op=op,.type=result_type,
                 .operands=&payload,.operand_count=1},&result));
@@ -594,7 +595,7 @@ static void test_nullable_invoke_result(void) {
     xr_rbc_program_destroy(program);
 }
 
-static void test_record_invoke_receiver(const XrRbcProgram *program) {
+static void test_exact_aggregate_invoke_receiver(const XrRbcProgram *program, XrtValueKind kind) {
     const XrRbcModule *module=xr_rbc_program_view(program);
     const XrtValueImage *image=xr_rbc_module_value_image(module);
     CHECK(image && image->types);
@@ -610,12 +611,14 @@ static void test_record_invoke_receiver(const XrRbcProgram *program) {
             CHECK(code->homes && result && result<=code->homes->value_count);
             XrLirValueHome *home=(XrLirValueHome *)&code->homes->values[result];
             uint32_t exact=home->type, other=0;
-            CHECK(exact && exact<=image->type_count && image->types[exact-1].kind==XRT_VALUE_RECORD);
+            CHECK(exact && exact<=image->type_count && image->types[exact-1].kind==kind);
             const XrtValueImageType *layout=&image->types[exact-1];
             for (uint32_t row=1;row<=image->type_count;++row) {
                 const XrtValueImageType *candidate=&image->types[row-1];
-                if (row!=exact && candidate->kind==XRT_VALUE_RECORD && candidate->size==layout->size &&
-                    candidate->alignment==layout->alignment && candidate->owned_count==layout->owned_count)
+                if (row!=exact && candidate->kind==kind && candidate->size==layout->size &&
+                    candidate->alignment==layout->alignment && candidate->owned_count==layout->owned_count &&
+                    candidate->dynamic_owners==layout->dynamic_owners &&
+                    (kind!=XRT_VALUE_SUM || (row>1 && xrt_value_image_recursive_array_pair(image,row-2))))
                     other=row;
             }
             CHECK(other && xr_rbc_value_instruction_valid(module,function,pc));
@@ -629,30 +632,52 @@ static void test_record_invoke_receiver(const XrRbcProgram *program) {
     CHECK(false);
 }
 
-static void test_record_invoke_result(void) {
+static void test_exact_aggregate_invoke_result(bool recursive, bool wrong_plan) {
     XrLirModule *m=NULL;
     OK(xr_lir_module_create(NULL,&m));
     XrLirLiteral metadata={0};
     XrLirType error_type=test_nominal_error(m,&metadata),flag=XR_LIR_I1,result_type=0,other=0;
     const XrLirRecordField field={.name="value",.name_length=5,.type=XR_LIR_I64};
     XrLirRecordIdentity name={.module="fixture",.module_length=7,.name="Result",.name_length=6};
-    OK(xr_lir_record_type(m,&name,&field,1,&result_type));
-    name.name="Second";
-    OK(xr_lir_record_type(m,&name,&field,1,&other));
+    if (recursive) {
+        XrLirRecordField fields[] = {field, {.name="children",.name_length=8,.type=XR_LIR_ARRAY}};
+        const XrLirSumVariant arms[] = {{.name="Leaf",.name_length=4,.field_count=1},
+            {.name="Branch",.name_length=6,.field_begin=1,.field_count=1}};
+        OK(xr_lir_internal_recursive_array_sum(m,&name,fields,2,arms,2,&result_type));
+        name.name="Second";
+        fields[1].array_element=XR_LIR_TYPE_INVALID;
+        OK(xr_lir_internal_recursive_array_sum(m,&name,fields,2,arms,2,&other));
+        OK(xr_lir_array_catalog_install(m));
+    } else {
+        OK(xr_lir_record_type(m,&name,&field,1,&result_type));
+        name.name="Second";
+        OK(xr_lir_record_type(m,&name,&field,1,&other));
+    }
     XrLirFunction leaf=test_throwing_leaf(m,error_type,result_type);
-    XrLirFunction root=test_function(m,"record_invoke",&flag,1,XR_LIR_I64);
-    XrLirBlock entry=test_block(m,root,NULL,0),ok=test_block(m,root,&result_type,1),error=test_block(m,root,&error_type,1);
+    XrLirFunction root=test_function(m,"aggregate_invoke",&flag,1,XR_LIR_I64);
+    XrLirType receiving=wrong_plan ? other : result_type;
+    XrLirBlock entry=test_block(m,root,NULL,0),ok=test_block(m,root,&receiving,1),error=test_block(m,root,&error_type,1);
     OK(xr_lir_set_entry(m,root,entry));
     XrLirValue fail=parameter(m,root,0);
-    OK(xr_lir_set_terminator(m,entry,&(XrLirInstruction){.op=XR_LIR_INVOKE,.type=result_type,.callee=leaf,
-        .operands=&fail,.operand_count=1,.edges={{.target=ok},{.target=error}},.edge_count=2}));
+    XrLirStatus invoke=xr_lir_set_terminator(m,entry,&(XrLirInstruction){.op=XR_LIR_INVOKE,.type=result_type,
+        .callee=leaf,.operands=&fail,.operand_count=1,.edges={{.target=ok},{.target=error}},.edge_count=2});
+    if (wrong_plan) {
+        XrLirDiagnostic diagnostic={0};
+        CHECK(invoke==XR_LIR_VERIFY_ERROR && xr_lir_module_finish(m,&diagnostic)==XR_LIR_VERIFY_ERROR &&
+            diagnostic.function==root.id && diagnostic.block==entry.id);
+        xr_lir_module_destroy(m);
+        return;
+    }
+    CHECK(invoke==XR_LIR_OK);
+    XrLirOp get=recursive ? XR_LIR_SUM_GET : XR_LIR_RECORD_FIELD;
+    XrLirOp init=recursive ? XR_LIR_SUM_NEW : XR_LIR_RECORD_NEW;
     XrLirValue received=block_parameter(m,ok,0),first={0},second={0},different={0},sum={0};
-    OK(xr_lir_emit_value(m,ok,&(XrLirInstruction){.op=XR_LIR_RECORD_FIELD,.type=XR_LIR_I64,
+    OK(xr_lir_emit_value(m,ok,&(XrLirInstruction){.op=get,.type=XR_LIR_I64,
         .operands=&received,.operand_count=1},&first));
     XrLirValue input=test_constant(m,ok,XR_LIR_I64,25);
-    OK(xr_lir_emit_value(m,ok,&(XrLirInstruction){.op=XR_LIR_RECORD_NEW,.type=other,
+    OK(xr_lir_emit_value(m,ok,&(XrLirInstruction){.op=init,.type=other,
         .operands=&input,.operand_count=1},&different));
-    OK(xr_lir_emit_value(m,ok,&(XrLirInstruction){.op=XR_LIR_RECORD_FIELD,.type=XR_LIR_I64,
+    OK(xr_lir_emit_value(m,ok,&(XrLirInstruction){.op=get,.type=XR_LIR_I64,
         .operands=&different,.operand_count=1},&second));
     OK(xr_lir_emit_effect(m,ok,&(XrLirInstruction){.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,
         .operands=&received,.operand_count=1}));
@@ -668,7 +693,7 @@ static void test_record_invoke_result(void) {
     OK(xr_lir_module_finish(m,NULL));
     XrRbcProgram *program=compile(m,root);
     xr_lir_module_destroy(m);
-    test_record_invoke_receiver(program);
+    test_exact_aggregate_invoke_receiver(program, recursive ? XRT_VALUE_SUM : XRT_VALUE_RECORD);
     uint64_t argument=0,bits=0;
     CHECK(run(program,&argument,1)==42 && !xrt_value_root_active());
     argument=1;
@@ -2719,7 +2744,13 @@ static void test_backward_owned_dag(void) {
 #include "lir_bytecode_state_cases.h"
 #include "lir_nullable_owner_cases.h"
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc==2 && !strcmp(argv[1],"--recursive-invoke")) {
+        test_exact_aggregate_invoke_result(true,false);
+        test_exact_aggregate_invoke_result(true,true);
+        return 0;
+    }
+    CHECK(argc==1);
     test_nullable_outcome_owner();
     test_state_reference_transport();
     test_f64_constant_comparison();
@@ -2748,7 +2779,7 @@ int main(void) {
     test_cleanup_root_authority(true);
     test_owned_try_assert();
     test_nullable_invoke_result();
-    test_record_invoke_result();
+    test_exact_aggregate_invoke_result(false,false);
     test_unsupported_nullable_invoke_result(false);
     test_unsupported_nullable_invoke_result(true);
     test_owned_array_invoke(false);

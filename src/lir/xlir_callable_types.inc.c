@@ -46,6 +46,7 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
         (type->throws && (type->error_type >= XR_LIR_TYPE_COUNT + ordinal ||
             !(type->result == XR_LIR_UNIT ? xr_lir_internal_throwing_callable_abi(m, type) :
               xr_lir_fieldless_error(m, type->error_type, NULL) &&
+                  !xr_lir_recursive_array_sum_type(m, type->result) &&
                   xr_lir_internal_invoke_result_type(m, type->result))))) return false;
     bool c_abi = (type->flags & XR_LIR_CALLABLE_C_ABI) != 0;
     if (c_abi && (!(type->flags & XR_LIR_CALLABLE_NO_SUSPEND) || type->throws ||

@@ -57,8 +57,7 @@ static bool lir_inline_sum_element(const XrLirTypeData *data) {
  * plans already admitted for ordinary inline Array rows. */
 XR_FUNC bool xr_lir_invoke_owned_sum_type(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
-    return row && row->layout.managed && row->record.flags != LIR_SUM_RECURSIVE_ARRAY &&
-        !xr_lir_json_scalar_type(m, type) && lir_inline_sum_element(row);
+    return row && row->layout.managed && !xr_lir_json_scalar_type(m, type) && lir_inline_sum_element(row);
 }
 
 static bool lir_inline_array_single_owner_append(const XrLirModule *m, XrLirType element) {

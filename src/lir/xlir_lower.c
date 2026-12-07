@@ -2075,6 +2075,11 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
     const XrXirFunction *callee = indirect ? NULL : &c->source->functions[target];
     XrXirType error = indirect ? signature->element : callee->error_type;
     XrLirType result = lower_type(c,call->type);
+    if (xr_lir_recursive_array_sum_type(c->module, result)) {
+        XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+        if (indirect || xr_xir_compile_specialization_suspend(c->request->closed, target, &suspend) != XR_XIR_OK ||
+            suspend != XR_XIR_EFFECT_NONE) return false;
+    }
     /* An empty error bound uses the ordinary CALL result path. This includes
      * declaration defaults and function calls evaluated inside the arguments. */
     bool empty_error = lower_empty_error(error);

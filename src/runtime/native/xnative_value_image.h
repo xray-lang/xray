@@ -294,14 +294,14 @@ static inline bool xrt_value_image_ordinary_class(const XrtValueImage *image, ui
         type->owned_count == 1 && !type->dynamic_owners;
 }
 
-static inline bool xrt_value_image_array_sum_shape(const XrtValueImage *image, uint32_t index, bool recursive) {
+static inline bool xrt_value_image_array_sum_shape(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
     if (row->kind != XRT_VALUE_SUM || row->owned_count || !row->field_count ||
         !image->slots || row->first_field > image->slot_count ||
         row->field_count > image->slot_count - row->first_field) return false;
     bool dynamic = false;
-    bool paired = recursive && index && xrt_value_image_recursive_array_pair(image, index - 1);
+    bool paired = index && xrt_value_image_recursive_array_pair(image, index - 1);
     for (uint32_t f = 0; f < row->field_count; ++f) {
         uint32_t type = image->slots[row->first_field + f].type;
         if (!type || type > index) return false;
@@ -320,16 +320,12 @@ static inline bool xrt_value_image_array_sum_shape(const XrtValueImage *image, u
     return row->dynamic_owners == (uint32_t)dynamic;
 }
 
-static inline bool xrt_value_image_array_sum(const XrtValueImage *image, uint32_t index) {
-    return xrt_value_image_array_sum_shape(image, index, false);
-}
-
 static inline bool xrt_value_image_inline_array_element(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
     return xrt_value_inline_array_element_supported(row->kind, row->class_storage) ||
         xrt_value_image_json_scalar_shape(image, index) || xrt_value_image_path_segment(image, index) ||
-        xrt_value_image_payloadless_sum(row) || xrt_value_image_array_sum_shape(image, index, true) ||
+        xrt_value_image_payloadless_sum(row) || xrt_value_image_array_sum_shape(image, index) ||
         xrt_value_image_nested_array_element(image, index);
 }
 
