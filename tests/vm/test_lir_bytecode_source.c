@@ -435,7 +435,8 @@ static void worker_first_class_plan_billing(void) {
     CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
     XrtBillingStats observed={0};
     const XrtTestRetirementHook hook={observe_root_plan_billing,&observed};
-    XrRbcOutcome *outcome=xr_rbc_execution_run_test_action(execution,&hook,xr_os_io_file_metadata_close,NULL);
+    XrRbcOutcome *outcome=xr_rbc_execution_run_test_action(
+        execution,&hook,xr_os_io_file_metadata_close,NULL,(XrtTestActionBudget){0});
     CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_OK);
     /* The scheduler already destroyed every child before this observation. */
     CHECK(expected.bytes && expected.blocks && observed.bytes>=expected.bytes && observed.blocks>=expected.blocks);
