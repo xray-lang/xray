@@ -86,10 +86,13 @@ def receive_exact(peer, length):
     return received
 
 
-def check_records(binary, workspace, mode, status):
+def check_records(binary, workspace, mode, status, *, mutual=False):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(workspace / "server.pem", workspace / "key.pem")
+    if mutual:
+        context.load_verify_locations(workspace / "ca.pem")
+        context.verify_mode = ssl.CERT_REQUIRED
     observations = []
     with socket.socket(socket.AF_INET) as listener:
         listener.bind(("127.0.0.1", 0))
@@ -102,6 +105,8 @@ def check_records(binary, workspace, mode, status):
                 with peer:
                     peer.settimeout(6)
                     with context.wrap_socket(peer, server_side=True, suppress_ragged_eofs=False) as tls:
+                        if mutual:
+                            assert tls.getpeercert()["subject"] == ((("commonName", "Xray TLS test client"),),)
                         if mode == "missing-alert":
                             with socket.socket(fileno=tls.detach()) as transport:
                                 transport.shutdown(socket.SHUT_WR)
@@ -155,7 +160,9 @@ def check_records(binary, workspace, mode, status):
         server.start()
         try:
             port = listener.getsockname()[1]
-            output = run([binary, port, "tls.xray.test", "ca.pem", 5000, 0, 0, mode], workspace)
+            output = run(
+                [binary, port, "tls.xray.test", "ca.pem", 5000, 0, 0, "client-identity" if mutual else mode], workspace
+            )
             assert output == b"connected without ALPN\n" + status + b"\n", output
         finally:
             server.join(timeout=9)
@@ -184,6 +191,7 @@ def main():
         default_failure = b"trust configuration failed\n" if os.name == "nt" else b"verification failed\n"
         check_case(binary, workspace, "tls.xray.test", default_failure, ca="-")
         check_records(binary, workspace, "exchange", b"close alerts exchanged")
+        check_records(binary, workspace, "exchange", b"close alerts exchanged", mutual=True)
         check_records(binary, workspace, "peer-alert", b"close alerts exchanged")
         check_records(binary, workspace, "missing-alert", b"missing close alert rejected")
         check_records(binary, workspace, "late-alert", b"close deadline expired")

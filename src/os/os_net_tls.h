@@ -18,21 +18,29 @@ typedef enum XrOsTlsStatus {
 } XrOsTlsStatus;
 
 typedef struct XrOsTlsClient XrOsTlsClient;
+typedef struct XrOsTlsClientContext XrOsTlsClientContext;
+typedef struct XrOsTlsClientContextOptions {
+    const char *ca_file; /* NULL uses OpenSSL's default paths on POSIX. Windows requires explicit trust. */
+    const char *cert_file, *key_file;
+    const uint8_t *alpn;
+    size_t alpn_length;
+} XrOsTlsClientContextOptions;
 typedef struct XrOsTlsClientOptions {
     const char *hostname;
     size_t hostname_length;
-    const uint8_t *alpn;
-    size_t alpn_length;
-    const char *ca_file; /* NULL uses OpenSSL's default paths on POSIX. Windows requires explicit trust. */
     uint64_t deadline_ms;
 } XrOsTlsClientOptions;
 
-/* Prepare trust before scheduling I/O. DNS input uses ASCII A-labels, and
- * numeric IP uses address SANs with no SNI. The caller supplies an owned
- * connected stream from the OS transport. On success the caller's slot
- * is cleared. On failure the caller keeps the socket. */
-XR_FUNC XrOsTlsStatus xr_os_tls_client_prepare(xr_socket_t *owned, XrOsTlsClientOptions,
-    XrOsTlsClient **empty);
+/* Prepare verified peer policy before scheduling I/O. OpenSSL owns the
+ * settings it needs after return. Sessions retain their own provider
+ * reference and can outlive this immutable context owner. */
+XR_FUNC XrOsTlsStatus xr_os_tls_client_context_new(XrOsTlsClientContextOptions, XrOsTlsClientContext **empty);
+XR_FUNC void xr_os_tls_client_context_drop(XrOsTlsClientContext **owned);
+/* DNS input uses ASCII A-labels, and numeric IP uses address SANs with no
+ * SNI. On success the provider takes the connected stream and clears the
+ * socket slot. On failure the caller retains the socket. */
+XR_FUNC XrOsTlsStatus xr_os_tls_client_prepare(xr_socket_t *owned, const XrOsTlsClientContext *,
+    XrOsTlsClientOptions, XrOsTlsClient **empty);
 /* Each operation is serialized by the single provider caller. A successful
  * begin owns its buffer and absolute deadline through every retry. The
  * storage policy must remain valid through result retirement or drop.

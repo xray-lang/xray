@@ -21,7 +21,7 @@ static void extension(X509 *certificate, int id, const char *value) {
     X509_EXTENSION_free(ext);
 }
 
-static X509 *certificate(EVP_PKEY *key, long serial, const char *name, X509 *issuer) {
+static X509 *certificate(EVP_PKEY *key, long serial, const char *name, X509 *issuer, const char *purpose) {
     X509 *cert = X509_new();
     CHECK(cert && X509_set_version(cert, 2) == 1);
     CHECK(ASN1_INTEGER_set(X509_get_serialNumber(cert), serial) == 1);
@@ -37,7 +37,7 @@ static X509 *certificate(EVP_PKEY *key, long serial, const char *name, X509 *iss
     extension(cert, NID_basic_constraints, issuer ? "critical,CA:FALSE" : "critical,CA:TRUE,pathlen:0");
     if (issuer) {
         extension(cert, NID_key_usage, "critical,digitalSignature");
-        extension(cert, NID_ext_key_usage, "serverAuth");
+        extension(cert, NID_ext_key_usage, purpose);
     } else {
         extension(cert, NID_key_usage, "critical,keyCertSign,cRLSign");
     }
@@ -50,26 +50,36 @@ static void write_certificate(const char *name, X509 *certificate, EVP_PKEY *sig
     CHECK(file && PEM_write_X509(file, certificate) == 1 && fclose(file) == 0);
 }
 
+static void write_key(const char *name, EVP_PKEY *key) {
+    FILE *file = fopen(name, "wb");
+    CHECK(file && PEM_write_PrivateKey(file, key, NULL, NULL, 0, NULL, NULL) == 1 && fclose(file) == 0);
+}
+
 static void make_identity(void) {
     EVP_PKEY *ca_key = EVP_PKEY_Q_keygen(NULL, NULL, "EC", "prime256v1");
     EVP_PKEY *other_key = EVP_PKEY_Q_keygen(NULL, NULL, "EC", "prime256v1");
     EVP_PKEY *server_key = EVP_PKEY_Q_keygen(NULL, NULL, "EC", "prime256v1");
-    CHECK(ca_key && other_key && server_key);
-    X509 *ca = certificate(ca_key, 1, "Xray ephemeral root", NULL);
-    X509 *other = certificate(other_key, 2, "Xray unrelated root", NULL);
-    X509 *server = certificate(server_key, 3, "tls.xray.test", ca);
-    X509 *common_name = certificate(server_key, 4, "tls.xray.test", ca);
+    EVP_PKEY *client_key = EVP_PKEY_Q_keygen(NULL, NULL, "EC", "prime256v1");
+    CHECK(ca_key && other_key && server_key && client_key);
+    X509 *ca = certificate(ca_key, 1, "Xray ephemeral root", NULL, NULL);
+    X509 *other = certificate(other_key, 2, "Xray unrelated root", NULL, NULL);
+    X509 *server = certificate(server_key, 3, "tls.xray.test", ca, "serverAuth");
+    X509 *common_name = certificate(server_key, 4, "tls.xray.test", ca, "serverAuth");
+    X509 *client = certificate(client_key, 5, "Xray TLS test client", ca, "clientAuth");
     extension(server, NID_subject_alt_name, "DNS:tls.xray.test,IP:127.0.0.1,IP:::1");
     write_certificate("ca.pem", ca, ca_key);
     write_certificate("other.pem", other, other_key);
     write_certificate("server.pem", server, ca_key);
     write_certificate("common-name.pem", common_name, ca_key);
-    FILE *file = fopen("key.pem", "wb");
-    CHECK(file && PEM_write_PrivateKey(file, server_key, NULL, NULL, 0, NULL, NULL) == 1 && fclose(file) == 0);
+    write_certificate("client.pem", client, ca_key);
+    write_key("key.pem", server_key);
+    write_key("client-key.pem", client_key);
+    X509_free(client);
     X509_free(common_name);
     X509_free(server);
     X509_free(other);
     X509_free(ca);
+    EVP_PKEY_free(client_key);
     EVP_PKEY_free(server_key);
     EVP_PKEY_free(other_key);
     EVP_PKEY_free(ca_key);
@@ -242,13 +252,23 @@ static void run_client(uint16_t port, const char *host, const char *ca, int wait
     xr_socket_t socket = connect_loopback(port, ipv6);
     const xr_socket_t original = socket;
     const uint64_t deadline = xr_time_monotonic_ms() + (uint64_t)wait_ms;
-    static const uint8_t alpn[] = {2, 'h', '2', 8, 'h', 't', 't', 'p', '/', '1', '.', '1'};
+    uint8_t alpn[] = {2, 'h', '2', 8, 'h', 't', 't', 'p', '/', '1', '.', '1'};
     XrOsTlsClient *client = NULL;
-    const XrOsTlsClientOptions options = {
-        .hostname=host,.hostname_length=strlen(host),.alpn=alpn,
-        .alpn_length=sizeof(alpn) - (malformed_alpn ? 1u : 0u),.ca_file=ca,.deadline_ms=deadline
+    XrOsTlsClientContext *context = NULL;
+    const bool mutual = record_mode && !strcmp(record_mode, "client-identity");
+    const XrOsTlsClientContextOptions policy = {
+        .alpn=alpn,.alpn_length=sizeof(alpn) - (malformed_alpn ? 1u : 0u),.ca_file=ca,
+        .cert_file=mutual ? "client.pem" : NULL,.key_file=mutual ? "client-key.pem" : NULL
     };
-    XrOsTlsStatus outcome = xr_os_tls_client_prepare(&socket, options, &client);
+    const XrOsTlsClientOptions options = {
+        .hostname=host,.hostname_length=strlen(host),.deadline_ms=deadline
+    };
+    XrOsTlsStatus outcome = xr_os_tls_client_context_new(policy, &context);
+    memset(alpn, 0, sizeof(alpn));
+    if (outcome == XR_OS_TLS_PREPARED)
+        outcome = xr_os_tls_client_prepare(&socket, context, options, &client);
+    xr_os_tls_client_context_drop(&context);
+    xr_os_tls_client_context_drop(&context);
     if (outcome == XR_OS_TLS_PREPARED) {
         CHECK(socket == XR_INVALID_SOCKET && xr_os_tls_client_socket(client) == original);
         const uint8_t *negotiated = NULL;
@@ -264,7 +284,7 @@ static void run_client(uint16_t port, const char *host, const char *ca, int wait
             } else {
                 puts("connected without ALPN");
             }
-            if (record_mode) exercise_records(client, record_mode);
+            if (record_mode) exercise_records(client, mutual ? "exchange" : record_mode);
         } else {
             CHECK(!xr_os_tls_client_alpn(client, &negotiated, &length));
             CHECK(xr_os_tls_client_socket(client) == XR_INVALID_SOCKET);
