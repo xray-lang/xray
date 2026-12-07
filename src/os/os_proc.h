@@ -213,7 +213,9 @@ XR_FUNC XrOsIoStatus xr_os_io_environment_get(const XrOsIoPolicy *policy,
     const char *name, char **output);
 /* NULL value deletes; a nonNULL empty value sets an empty string.
  * A normal OS refusal publishes false; allocation and control failure preserve
- * output. The synchronous check borrows policy.context only until this returns. */
+ * output. The synchronous check borrows policy.context only until this returns.
+ * The POSIX owned get/set pair shares a lock. Raw process environment readers
+ * and writers outside this pair require separate coordination with mutation. */
 XR_FUNC XrOsIoStatus xr_os_io_environment_set(const XrOsIoPolicy *policy,
     const char *name, const char *value, bool (*current)(void *context), bool *output);
 /* A snapshot retains its OS allocation until close succeeds. Iteration borrows

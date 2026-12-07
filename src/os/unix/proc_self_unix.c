@@ -7,6 +7,7 @@
  * proc_self_unix.c - Current-process queries without spawning dependencies
  */
 #include "../os_proc.h"
+#include "../os_thread.h"
 #include "../../base/xfileio.h"
 #include "../../base/xio_policy.inc.h"
 #include "../../shared/xr_utf8_core.h"
@@ -148,26 +149,71 @@ XR_FUNC XrOsIoStatus xr_os_io_system_homedir(const XrOsIoPolicy *policy, char **
     return proc_self_account_text(policy, true, output);
 }
 
+/* The owned POSIX environment provider serializes access to libc storage.
+ * Allocation and cancellation callbacks can reenter host queries and run
+ * outside this lock. */
+static xr_mutex_t environment_lock = XR_MUTEX_INITIALIZER;
+
 XR_FUNC XrOsIoStatus xr_os_io_environment_get(const XrOsIoPolicy *policy,
     const char *name, char **output) {
     if (!io_policy_valid(policy) || !name || !output || *output) return XR_OS_IO_BAD_ARGUMENT;
     XrIoContext io = {policy, XR_OS_IO_OK};
+    if (!*name || strchr(name, '=')) return XR_OS_IO_BAD_ARGUMENT;
     size_t length = 0;
     if (!proc_self_utf8(&io, name, &length)) return io.status;
-    if (!length) return XR_OS_IO_BAD_ARGUMENT;
-    for (size_t i = 0; i < length; ++i) {
-        if (!((&io)->status == XR_OS_IO_OK)) return io.status;
-        if (name[i] == '=') return XR_OS_IO_BAD_ARGUMENT;
+
+    char *result = NULL;
+    size_t capacity = 0;
+    for (;;) {
+        xr_mutex_lock(&environment_lock);
+        const char *value = getenv(name);
+        if (!value) io_status(&io, XR_OS_IO_NOT_FOUND);
+        else (void)io_length(&io, value, &length);
+        if (io.status == XR_OS_IO_OK && length < capacity) {
+            memcpy(result, value, length + 1);
+            xr_mutex_unlock(&environment_lock);
+            break;
+        }
+        xr_mutex_unlock(&environment_lock);
+        if (io.status != XR_OS_IO_OK) break;
+        io_free(&io, result);
+        capacity = length + 1;
+        result = io_alloc(&io, capacity);
+        if (!result) break;
     }
-    if (!((&io)->status == XR_OS_IO_OK)) return io.status;
-    const char *value = getenv(name);
-    if (!value) return XR_OS_IO_NOT_FOUND;
-    if (!proc_self_utf8(&io, value, &length)) return io.status;
-    char *result = io_alloc(&io, length + 1);
-    if (result) (void)io_copy(&io, result, value, length + 1);
+    if (io.status == XR_OS_IO_OK) (void)proc_self_utf8(&io, result, &length);
     if (io.status == XR_OS_IO_OK) *output = result;
     else io_free(&io, result);
     return io.status;
+}
+
+XR_FUNC XrOsIoStatus xr_os_io_environment_set(const XrOsIoPolicy *policy,
+    const char *name, const char *value, bool (*current)(void *context), bool *output) {
+    if (!io_policy_valid(policy) || !name || !current || !output) return XR_OS_IO_BAD_ARGUMENT;
+    if (!*name || strchr(name, '=')) {
+        *output = false;
+        return XR_OS_IO_OK;
+    }
+    XrIoContext io = {policy, XR_OS_IO_OK};
+    size_t length = 0;
+    if (!proc_self_utf8(&io, name, &length) || (value && !proc_self_utf8(&io, value, &length)))
+        return io.status;
+
+    /* Recheck admission if a concurrent environment access made us wait.
+     * Once admitted, setenv copies the caller's strings into libc storage. */
+    for (;;) {
+        if (!current(policy->context)) return XR_OS_IO_CANCELLED;
+        if (xr_mutex_trylock(&environment_lock)) break;
+        xr_mutex_lock(&environment_lock);
+        xr_mutex_unlock(&environment_lock);
+    }
+    const int result = value ? setenv(name, value, 1) : unsetenv(name);
+    const int error = result ? errno : 0;
+    xr_mutex_unlock(&environment_lock);
+
+    if (error == ENOMEM) return XR_OS_IO_OUT_OF_MEMORY;
+    *output = result == 0;
+    return XR_OS_IO_OK;
 }
 
 int64_t xr_proc_self_pid(void) {

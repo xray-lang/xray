@@ -24,6 +24,7 @@
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_string_backing_ops.h"
 #include "base/xmalloc.h"
+#include "os/os_proc.h"
 #include "os/os_thread.h"
 #include "os/os_time.h"
 #include "xray_native_values.h"
@@ -1099,6 +1100,107 @@ static void host_environment_fixture_set(const char *name, const char *value) {
 #endif
 }
 
+#if !defined(XR_OS_WINDOWS)
+static const char posix_environment_key[] = "XRAY_TEST_OWNED_ENVIRONMENT";
+static const char posix_environment_value[] = "map-aot-\xc3\xa9";
+
+static bool posix_environment_current(void *context) {
+    (void)context;
+    return true;
+}
+
+static bool posix_environment_cancelled(void *context) {
+    (void)context;
+    return false;
+}
+
+typedef struct PosixEnvironmentWriter {
+    XrOsIoPolicy policy;
+    atomic_bool start;
+} PosixEnvironmentWriter;
+
+static void *posix_environment_overwrite(void *context) {
+    PosixEnvironmentWriter *writer = context;
+    while (!atomic_load_explicit(&writer->start, memory_order_acquire)) xr_thread_yield();
+    for (unsigned i = 0; i < 256; ++i) {
+        bool applied = false;
+        const char *value = i % 2 ? posix_environment_value : "";
+        CHECK(xr_os_io_environment_set(&writer->policy, posix_environment_key,
+            value, posix_environment_current, &applied) == XR_OS_IO_OK && applied);
+    }
+    return NULL;
+}
+
+static void posix_environment_mutation(void) {
+    XrtBillingOwner *billing = NULL;
+    CHECK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing) == XRT_MANAGED_OK);
+    PosixEnvironmentWriter writer = {.policy=xrt_host_io_policy(billing)};
+    XrOsIoPolicy *policy = &writer.policy;
+    const XrtBillingStats baseline = xrt_billing_owner_stats(billing);
+    bool applied = false;
+    char original[] = "hello-aot";
+    CHECK(xr_os_io_environment_set(policy, posix_environment_key, original,
+        posix_environment_current, &applied) == XR_OS_IO_OK && applied);
+    original[0] = '?';
+    CHECK(!strcmp(getenv(posix_environment_key), "hello-aot"));
+
+    char *owned = NULL;
+    CHECK(xr_os_io_environment_get(policy, posix_environment_key, &owned) == XR_OS_IO_OK);
+    CHECK(owned && !strcmp(owned, "hello-aot"));
+    CHECK(xr_os_io_environment_set(policy, posix_environment_key, "discard",
+        posix_environment_cancelled, &applied) == XR_OS_IO_CANCELLED && applied);
+    CHECK(xr_os_io_environment_set(policy, posix_environment_key, "\xff",
+        posix_environment_current, &applied) == XR_OS_IO_BAD_ARGUMENT && applied);
+    CHECK(xr_os_io_environment_set(policy, "invalid=name", "discard",
+        posix_environment_current, &applied) == XR_OS_IO_OK && !applied);
+    CHECK(xr_os_io_environment_set(policy, "", "discard",
+        posix_environment_current, &applied) == XR_OS_IO_OK && !applied);
+    CHECK(!strcmp(getenv(posix_environment_key), "hello-aot"));
+
+    CHECK(xr_os_io_environment_set(policy, posix_environment_key, "",
+        posix_environment_current, &applied) == XR_OS_IO_OK && applied);
+    char *empty = NULL;
+    CHECK(xr_os_io_environment_get(policy, posix_environment_key, &empty) == XR_OS_IO_OK);
+    CHECK(empty && !*empty);
+    policy->free(policy->context, empty);
+
+    xr_thread_t worker;
+    CHECK(xr_thread_create(&worker, posix_environment_overwrite, &writer));
+    atomic_store_explicit(&writer.start, true, memory_order_release);
+    for (unsigned i = 0; i < 256; ++i) {
+        char *value = NULL;
+        CHECK(xr_os_io_environment_get(policy, posix_environment_key, &value) == XR_OS_IO_OK);
+        CHECK(value && (!*value || !strcmp(value, posix_environment_value)));
+        policy->free(policy->context, value);
+    }
+    CHECK(xr_thread_join(worker, NULL) == 0);
+    CHECK(!strcmp(getenv(posix_environment_key), posix_environment_value));
+    CHECK(!strcmp(owned, "hello-aot"));
+    policy->free(policy->context, owned);
+
+    xrt_billing_owner_fail_after(billing, 0);
+    char *unpublished = NULL;
+    CHECK(xr_os_io_environment_get(policy, posix_environment_key, &unpublished) == XR_OS_IO_OUT_OF_MEMORY);
+    CHECK(!unpublished && !strcmp(getenv(posix_environment_key), posix_environment_value));
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    XrtBillingOwner *limited = NULL;
+    CHECK(xrt_billing_owner_new(NULL, baseline.bytes, &limited) == XRT_MANAGED_OK);
+    XrOsIoPolicy limited_policy = xrt_host_io_policy(limited);
+    CHECK(xr_os_io_environment_get(&limited_policy, posix_environment_key, &unpublished) == XR_OS_IO_MEMORY_LIMIT);
+    CHECK(!unpublished && !strcmp(getenv(posix_environment_key), posix_environment_value));
+    xrt_billing_owner_drop(limited);
+    for (unsigned i = 0; i < 2; ++i) {
+        CHECK(xr_os_io_environment_set(policy, posix_environment_key, NULL,
+            posix_environment_current, &applied) == XR_OS_IO_OK && applied);
+        CHECK(xr_os_io_environment_get(policy, posix_environment_key, &unpublished) == XR_OS_IO_NOT_FOUND);
+        CHECK(!unpublished && !getenv(posix_environment_key));
+    }
+    const XrtBillingStats final = xrt_billing_owner_stats(billing);
+    CHECK(final.blocks == baseline.blocks && final.bytes == baseline.bytes);
+    xrt_billing_owner_drop(billing);
+}
+#endif
+
 static XrtManagedHeader *host_environment_slot(XrtManagedFrame *frame, size_t slot) {
     XrtManagedHeader *owner = NULL;
     CHECK(xrt_managed_slot_borrow(frame, slot, &owner) == XRT_MANAGED_OK);
@@ -2025,6 +2127,9 @@ int main(void) {
     managed_host_file();
     managed_host_file_read();
     managed_host_environment();
+#if !defined(XR_OS_WINDOWS)
+    posix_environment_mutation();
+#endif
     managed_message_owner();
     managed_assertion_owner();
     managed_map_literals();
