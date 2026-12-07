@@ -1073,30 +1073,40 @@ static void path_segment_array_image(void) {
     const XrtValueImage image = {.types=types,.type_count=4,.slots=fields,.slot_count=2,
         .owned_offsets=owned,.owned_count=1,.variants=variants,.variant_count=2};
     XrtValueImagePlans *plans = NULL;
+    CHECK(xrt_value_image_path_segment(&image, 2));
     CHECK(xrt_value_image_inline_array_element(&image, 2));
     OK(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans));
     xrt_value_image_drop(&plans);
     same_bill(&fixture, baseline);
 
     types[0].kind = XRT_VALUE_F64;
-    CHECK(!xrt_value_image_inline_array_element(&image, 2));
-    STATUS(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans), XRT_MANAGED_ARGUMENT);
-    CHECK(!plans);
+    CHECK(!xrt_value_image_path_segment(&image, 2));
+    CHECK(xrt_value_image_array_sum(&image, 2));
+    OK(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans));
+    xrt_value_image_drop(&plans);
     types[0].kind = XRT_VALUE_I64;
     types[2].sum_tag_size = 2;
-    CHECK(!xrt_value_image_inline_array_element(&image, 2));
+    CHECK(!xrt_value_image_path_segment(&image, 2));
+    types[2].sum_tag_size = 3;
     STATUS(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans), XRT_MANAGED_ARGUMENT);
     CHECK(!plans);
     types[2].sum_tag_size = 1;
     fields[0].type = 2;
     fields[1].type = 1;
-    CHECK(!xrt_value_image_inline_array_element(&image, 2));
+    CHECK(!xrt_value_image_path_segment(&image, 2));
+    CHECK(xrt_value_image_array_sum(&image, 2));
+    OK(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans));
+    xrt_value_image_drop(&plans);
     fields[1].type = 2;
     fields[0].type = 3;
     CHECK(!xrt_value_image_inline_array_element(&image, 2));
+    STATUS(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans), XRT_MANAGED_ARGUMENT);
+    CHECK(!plans);
     fields[0].type = 1;
     variants[0].field_count = 2;
-    CHECK(!xrt_value_image_inline_array_element(&image, 2));
+    CHECK(!xrt_value_image_path_segment(&image, 2));
+    STATUS(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans), XRT_MANAGED_ARGUMENT);
+    CHECK(!plans);
     same_bill(&fixture, baseline);
     fixture_done(&fixture);
 }
