@@ -487,6 +487,22 @@ if(UNIX)
 endif()
 add_test(NAME native_connect COMMAND test_native_connect)
 set_tests_properties(native_connect PROPERTIES TIMEOUT 30 LABELS "unit;native-runtime;concurrency")
+if(TARGET xray_os_tls_client)
+    add_executable(test_os_tls_client test_os_tls_client.c)
+    target_include_directories(test_os_tls_client PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(test_os_tls_client PRIVATE xray_os_tls_client xray_native_runtime)
+    set_target_properties(test_os_tls_client PROPERTIES
+        C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+    if(MSVC)
+        target_compile_options(test_os_tls_client PRIVATE /W4 /WX /utf-8)
+        target_compile_definitions(test_os_tls_client PRIVATE _CRT_SECURE_NO_WARNINGS)
+    else()
+        target_compile_options(test_os_tls_client PRIVATE -Wall -Wextra -Werror -pedantic)
+    endif()
+    add_test(NAME native_tls_client COMMAND ${XRAY_PYTHON}
+        "${CMAKE_CURRENT_SOURCE_DIR}/test_os_tls_client.py" $<TARGET_FILE:test_os_tls_client>)
+    set_tests_properties(native_tls_client PROPERTIES TIMEOUT 45 LABELS "unit;native-runtime;tls")
+endif()
 # The thread limit scaled down to 64, growing by 64 up to 256: one call past
 # the first limit stalls until the limit grows, without thousands of threads.
 add_test(NAME native_sched_blocking_scaled COMMAND test_native_sched_tasks --blocking-scaled-growth)

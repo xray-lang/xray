@@ -76,3 +76,27 @@ else()
 endif()
 
 target_sources(xray_native_runtime_objects PRIVATE xnative_channel.c xnative_channel_task.c xnative_channel_pump.c xnative_sleep.c)
+
+
+# Build the private transport only against a real provider. The installed
+# product does not claim TLS until its runtime dependency is staged.
+if(ENABLE_TLS)
+    find_package(OpenSSL 3.0 QUIET COMPONENTS SSL Crypto)
+    if(OpenSSL_FOUND)
+        add_library(xray_os_tls_client STATIC "${PROJECT_SOURCE_DIR}/src/os/os_net_tls_openssl.c")
+        target_include_directories(xray_os_tls_client PRIVATE "${PROJECT_SOURCE_DIR}/src")
+        target_link_libraries(xray_os_tls_client PUBLIC OpenSSL::SSL OpenSSL::Crypto)
+        set_target_properties(xray_os_tls_client PROPERTIES
+            C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+        if(WIN32)
+            target_link_libraries(xray_os_tls_client PRIVATE ws2_32)
+        else()
+            target_compile_definitions(xray_os_tls_client PRIVATE _POSIX_C_SOURCE=200809L)
+        endif()
+        if(MSVC)
+            target_compile_options(xray_os_tls_client PRIVATE /W4 /WX /utf-8)
+        else()
+            target_compile_options(xray_os_tls_client PRIVATE -Wall -Wextra -Werror -pedantic)
+        endif()
+    endif()
+endif()
