@@ -320,6 +320,18 @@ static inline bool xrt_value_image_array_sum_shape(const XrtValueImage *image, u
     return row->dynamic_owners == (uint32_t)dynamic;
 }
 
+static inline bool xrt_value_image_recursive_optional(const XrtValueImage *image, const XrtValueImageType *type) {
+    if (type->kind != XRT_VALUE_NULLABLE || !type->dynamic_owners || type->owned_count ||
+        type->nullable_tag || type->nullable_element < 2 ||
+        type->nullable_element > (size_t)(type - image->types)) return false;
+    uint32_t index = type->nullable_element - 1;
+    const XrtValueImageType *child = &image->types[index];
+    return xrt_value_image_recursive_array_pair(image, index - 1) &&
+        xrt_value_image_array_sum_shape(image, index) && type->nullable_payload == child->alignment &&
+        type->alignment == child->alignment && type->nullable_payload <= type->size &&
+        type->size - type->nullable_payload == child->size;
+}
+
 static inline bool xrt_value_image_inline_array_element(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];

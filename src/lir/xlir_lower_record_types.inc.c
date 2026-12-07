@@ -27,12 +27,12 @@ static bool lower_record_description(Lower *c, XrXirType type, XrXirTypeDescript
 }
 /* Inspect Checked fields before materializing the enum. Its Array fields
  * must name scalar backing families that cannot reach this enum again. */
-static bool lower_inline_array_enum(const Lower *c, XrXirType type) {
+static bool lower_inline_array_enum(const Lower *c, XrXirType type, bool require_backedge) {
     const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
     XrXirTypeDescription description = {0};
     if (xr_xir_compile_type_description(context, c->source->types, type, &description) != XR_XIR_OK ||
         description.nominal_kind != XR_XIR_NOMINAL_ENUM || !description.variant_count) return false;
-    if (!description.field_count) return description.instance && !description.instance->argument_count;
+    if (!description.field_count) return !require_backedge && description.instance && !description.instance->argument_count;
     bool backedge = false, class_leaf = false;
     for (uint32_t n = 0; n < description.field_count; ++n) {
         XrXirFieldDescription field = {0};
@@ -58,7 +58,7 @@ static bool lower_inline_array_enum(const Lower *c, XrXirType type) {
         }
         if (physical != XR_LIR_STRING && lir_pod_scalar(physical) >= XR_POD_SCALAR_COUNT) return false;
     }
-    return !class_leaf || backedge;
+    return backedge || (!require_backedge && !class_leaf);
 }
 
 static XrXirType lower_inline_array_source_element(Lower *c, XrXirType type) {
@@ -73,7 +73,7 @@ static XrXirType lower_inline_array_source_element(Lower *c, XrXirType type) {
     if (row && (row->kind == XR_XIR_TYPE_TUPLE ||
         (row->kind == XR_XIR_TYPE_NOMINAL && (xr_xir_type_is_class(c->source->types, array->element) ||
             lower_record_description(c, array->element, &description) ||
-            lower_inline_array_enum(c, array->element))))) return array->element;
+            lower_inline_array_enum(c, array->element, false))))) return array->element;
     return 0;
 }
 static bool lower_class_parent_type(Lower *c, uint32_t declaration, XrXirType *parent) {
@@ -315,7 +315,8 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             if (!child || xr_lir_channel_endpoint(lower_type(c, dependency))) continue;
             /* Class fields have a narrower storage contract than local and module values. */
             if (class_field && child->kind == XR_XIR_TYPE_NULLABLE &&
-                xr_xir_type_is_enum(c->source->types, child->element)) {
+                xr_xir_type_is_enum(c->source->types, child->element) &&
+                !lower_inline_array_enum(c, child->element, true)) {
                 good = lower_unsupported(c, "Nullable payload has no inline POD layout");
                 break;
             }

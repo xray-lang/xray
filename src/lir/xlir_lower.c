@@ -734,7 +734,7 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
         if (xr_xir_type_is_array(c->source->types, member.type) &&
             xr_xir_array_element(c->source->types, member.type) == type) recursive_array = true;
     }
-    if (recursive_array && (!lower_inline_array_enum(c, type) || error || description.instance->argument_count)) {
+    if (recursive_array && (!lower_inline_array_enum(c, type, true) || error || description.instance->argument_count)) {
         xr_free(fields); xr_free(variants);
         return lower_unsupported(c, "enum payload field type");
     }

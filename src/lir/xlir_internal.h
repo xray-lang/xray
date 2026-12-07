@@ -384,9 +384,14 @@ XR_FUNC bool xr_lir_recursive_array_sum_type(const XrLirModule *, XrLirType);
 XR_FUNC XrLirStatus xr_lir_internal_payloadless_enum_type(XrLirModule *, const XrLirRecordIdentity *,
     const XrLirSumVariant *, uint32_t variant_count, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_internal_json_scalar_type(XrLirModule *, XrLirType *);
+static inline bool xr_lir_recursive_optional(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
+    return data && data->shape.kind == XR_LIR_TYPE_NULLABLE && xr_lir_recursive_array_sum_type(m, data->shape.element);
+}
 static inline bool xr_lir_internal_class_only_field(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
     return xr_lir_internal_optional_i64_field(m, type) || xr_lir_json_scalar_type(m, type) ||
+        xr_lir_recursive_optional(m, type) ||
         (data && data->shape.kind == XR_LIR_TYPE_SUM && data->record.name &&
             !data->record.argument_count && !data->fields);
 }

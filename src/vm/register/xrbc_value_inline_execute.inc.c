@@ -377,6 +377,14 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             if (string_write)
                 return rbc_class_string_replace(module,stack,activation,access.other,field_type,&field_access);
             if (scalar_write) {
+                if (xrt_value_image_recursive_optional(activation->image, field_type)) {
+                    RbcValuePayload input;
+                    status = rbc_value_payload(module, stack, rbc_value_origin(activation, access.other), &input);
+                    if (status != XRT_MANAGED_OK) return status;
+                    if (input.lanes || input.size != field_type->size) return XRT_MANAGED_ARGUMENT;
+                    return xrt_class_scalar_field_write(field_access.instance, binding.plan, access.index,
+                        input.address, input.size);
+                }
                 uint8_t bytes[2 * sizeof(uint64_t)];
                 if (field_type->size>sizeof(bytes)) return XRT_MANAGED_ARGUMENT;
                 status=rbc_value_inline_pack(module,stack,activation,access.other,slot.type,bytes);
