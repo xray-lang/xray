@@ -25,6 +25,7 @@
 #include "base/xchecks.h"
 #include "base/xconstants.h"
 #include "base/xmalloc.h"
+#include "os/os_proc.h"
 #include "os/os_thread.h"
 #include "os/os_time.h"
 #include "shared/xerror_codes.h"
@@ -953,21 +954,46 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     return result;
 }
 
-static const char *execution_environment(const char *name, char *buffer, size_t capacity) {
-#if defined(_MSC_VER)
-    size_t length = 0;
-    return getenv_s(&length, buffer, capacity, name) == 0 && length ? buffer : NULL;
+#if XR_OS_POSIX
+/* Bootstrap settings are read before there is an execution billing owner. */
+static unsigned char environment_setting_context;
+
+static XrOsIoStatus environment_setting_alloc(void *context, size_t bytes, void **output) {
+    (void)context;
+    void *memory = xr_malloc(bytes);
+    if (!memory) return XR_OS_IO_OUT_OF_MEMORY;
+    *output = memory;
+    return XR_OS_IO_OK;
+}
+
+static void environment_setting_free(void *context, void *memory) {
+    (void)context;
+    xr_free(memory);
+}
+#endif
+
+XR_FUNC const char *xrt_environment_setting_read(XrtEnvironmentSetting *setting, const char *name) {
+#if XR_OS_POSIX
+    /* The owned lookup shares its libc storage lock with guest mutations. */
+    const XrOsIoPolicy policy = {&environment_setting_context, environment_setting_alloc, environment_setting_free};
+    return xr_os_io_environment_get(&policy, name, &setting->text) == XR_OS_IO_OK ? setting->text : NULL;
 #else
-    (void)buffer;
-    (void)capacity;
-    return getenv(name);
+    size_t length = 0;
+    return getenv_s(&length, setting->text, sizeof(setting->text), name) == 0 && length ? setting->text : NULL;
+#endif
+}
+
+XR_FUNC void xrt_environment_setting_release(XrtEnvironmentSetting *setting) {
+#if XR_OS_POSIX
+    xr_free(setting->text);
+    setting->text = NULL;
+#else
+    (void)setting;
 #endif
 }
 
 /* A decimal setting from the environment; zero when absent or malformed. */
-static unsigned environment_unsigned(const char *name) {
-    char setting[32];
-    const char *digits = execution_environment(name, setting, sizeof(setting));
+static unsigned parse_environment_unsigned(const char *digits) {
     if (!digits) return 0;
     unsigned value = 0;
     for (; *digits; ++digits) {
@@ -979,17 +1005,26 @@ static unsigned environment_unsigned(const char *name) {
     return value;
 }
 
+static unsigned environment_unsigned(const char *name) {
+    XrtEnvironmentSetting setting = {0};
+    const unsigned value = parse_environment_unsigned(xrt_environment_setting_read(&setting, name));
+    xrt_environment_setting_release(&setting);
+    return value;
+}
+
 /* XRAY_WORKERS names the processor count. Without it, or with a value that
  * is not a positive decimal, the count follows the CPUs this process may use. */
 /* The worker count the run names, used as given, or else the CPU limit's.
  * A count that follows the limit has room for every available CPU, and the
  * scheduler reads the limit again while the execution runs. */
 static void configure_workers(XrtScheduler *tasks) {
-    char setting[32];
-    const char *workers = execution_environment("XRAY_WORKERS", setting, sizeof(setting));
+    XrtEnvironmentSetting setting = {0};
+    const char *workers = xrt_environment_setting_read(&setting, "XRAY_WORKERS");
     char *end = NULL;
-    long requested = workers && *workers ? strtol(workers, &end, 10) : 0;
-    if (requested >= 1 && end && !*end) {
+    const long requested = workers && *workers ? strtol(workers, &end, 10) : 0;
+    const bool valid = requested >= 1 && end && !*end;
+    xrt_environment_setting_release(&setting);
+    if (valid) {
         tasks->requested_workers = (uint8_t)(requested > XR_MAX_WORKERS ? XR_MAX_WORKERS : requested);
         return;
     }

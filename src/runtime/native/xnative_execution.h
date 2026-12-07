@@ -21,6 +21,18 @@
 #include "xray_native_map.h"
 #include "xnative_test_session.h"
 
+/* Configuration text is borrowed from this snapshot until it is released. */
+typedef struct XrtEnvironmentSetting {
+#if XR_OS_POSIX
+    char *text;
+#else
+    char text[32];
+#endif
+} XrtEnvironmentSetting;
+
+XR_FUNC const char *xrt_environment_setting_read(XrtEnvironmentSetting *setting, const char *name);
+XR_FUNC void xrt_environment_setting_release(XrtEnvironmentSetting *setting);
+
 typedef enum XrtOutputOperation { XRT_OUTPUT_FLUSH, XRT_OUTPUT_WRITE } XrtOutputOperation;
 typedef struct XrtOutputFailure {
     XrtIoResult io;
