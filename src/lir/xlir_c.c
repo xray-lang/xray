@@ -519,7 +519,8 @@ static bool c_status_result_point(LirC *c, XrLirType type) {
                 xr_lir_record_map_element(c->request->module, type) ||
                 (shape.kind == XR_LIR_TYPE_NULLABLE &&
                     xr_lir_invoke_nominal_payload_type(c->request->module, shape.element)) ||
-                xr_lir_json_scalar_type(c->request->module, type))) || c_values_owned_type(c, type);
+                xr_lir_json_scalar_type(c->request->module, type) ||
+                xr_lir_invoke_owned_sum_type(c->request->module, type))) || c_values_owned_type(c, type);
 }
 static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
     if (c_string_binding_point(c, v) || c_display_point(c, v) || xr_lir_string_role(c->request->module, v) ||

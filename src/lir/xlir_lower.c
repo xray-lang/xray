@@ -2057,10 +2057,12 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
     XrLirType result = lower_type(c,call->type);
     /* An empty error bound uses the ordinary CALL result path. This includes
      * declaration defaults and function calls evaluated inside the arguments. */
-    bool ordinary_result = !indirect && lower_empty_error(error) &&
-        lower_invoke_ordinary_result(c, call->type, result);
+    bool empty_error = lower_empty_error(error);
+    bool ordinary_result = !indirect && empty_error && lower_invoke_ordinary_result(c, call->type, result);
+    bool typed_result = xr_lir_internal_invoke_result_type(c->module, result) &&
+        (!empty_error || !xr_lir_invoke_owned_sum_type(c->module, result));
     if ((!indirect && !callee->block_count && !xir_strict_utf8_callable(c->source, target)) ||
-        (!ordinary_result && !xr_lir_internal_invoke_result_type(c->module,result)) ||
+        (!ordinary_result && !typed_result) ||
         call->type != (indirect ? signature->result : callee->result) ||
         (uint64_t)call->args[1] + (method != NULL) !=
             (indirect ? signature->parameter_count : callee->parameter_count) ||
