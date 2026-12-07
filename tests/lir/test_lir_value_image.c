@@ -1193,6 +1193,52 @@ static void scalar_sum_arrays_reject_invalid_rows_and_preserve_aliases(void) {
     CHECK(owner.audit.final == 1);
 }
 
+static void recursive_sum_import_rebinds_its_array_key(void) {
+    XrLirModule *source = NULL, *target = NULL;
+    LIR(xr_lir_module_create(NULL, &source));
+    LIR(xr_lir_module_create(NULL, &target));
+    XrLirRecordIdentity identity = {.module="image.test", .module_length=10, .name="Node", .name_length=4};
+    XrLirRecordField fields[] = {{.name="amount",.name_length=6,.type=XR_LIR_I64},
+        {.name="children",.name_length=8,.type=XR_LIR_ARRAY}};
+    const XrLirSumVariant variants[] = {{.name="Leaf",.name_length=4,.field_count=1},
+        {.name="Branch",.name_length=6,.field_begin=1,.field_count=1}};
+    XrLirType original = XR_LIR_TYPE_INVALID, shift = XR_LIR_TYPE_INVALID;
+    LIR(xr_lir_internal_recursive_array_sum(source, &identity, fields, 2, variants, 2, &original));
+    LIR(xr_lir_array_catalog_install(source));
+    LIR(xr_lir_module_finish(source, NULL));
+    LIR(xr_lir_tuple_i64_type(target, 2, &shift));
+    XrLirType received = XR_LIR_TYPE_INVALID, duplicate = XR_LIR_TYPE_INVALID;
+    LIR(xr_lir_import_type(target, source, original, &received));
+    LIR(xr_lir_import_type(target, source, original, &duplicate));
+    CHECK(received != original && received == duplicate);
+    xr_lir_module_destroy(source);
+    LIR(xr_lir_array_catalog_install(target));
+    LIR(xr_lir_module_finish(target, NULL));
+    Owner owner;
+    owner_new(&owner, SIZE_MAX);
+    XrLirValueLayouts *layouts = NULL;
+    XrLirValueImage *image = NULL;
+    LAYOUT(xr_lir_value_layouts_create(target, &(XrLirValueLayoutKey){received,0,0}, 1, owner.billing, &layouts));
+    LAYOUT(xr_lir_value_image_create(layouts, owner.billing, &image));
+    const XrtValuePlan *plan = NULL;
+    uint32_t sum_id = 0, array_id = 0;
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){received,0,0}, &plan, &sum_id));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){XR_LIR_ARRAY,received,0}, &plan, &array_id));
+    const XrtValueImage *raw = xr_lir_value_image_view(image);
+    CHECK(array_id + 1 == sum_id && xrt_value_image_recursive_array_pair(raw, array_id - 1));
+    XrtValueImagePlans *plans = NULL;
+    MANAGED(xrt_value_image_bind(owner.billing, raw, (XrtManagedLease){0}, &plans));
+    XrtBoundInlineArray array = {0};
+    MANAGED(xrt_value_image_inline_array(plans, array_id, &array));
+    CHECK(xrt_value_plan_is_recursive_array_sum(array.element));
+    xrt_value_image_drop(&plans);
+    xr_lir_value_image_destroy(image);
+    xr_lir_value_layouts_destroy(layouts);
+    xr_lir_module_destroy(target);
+    owner_drop(&owner);
+    CHECK(owner.audit.final == 1);
+}
+
 static void recursive_array_sum_keeps_its_finite_backing_groups(void) {
     typedef struct Node {
         uint8_t tag;
@@ -2523,6 +2569,7 @@ int main(void) {
     wrapped_json_object_keeps_its_value_plan();
     record_arrays_keep_their_exact_backing();
     scalar_sum_arrays_reject_invalid_rows_and_preserve_aliases();
+    recursive_sum_import_rebinds_its_array_key();
     recursive_array_sum_keeps_its_finite_backing_groups();
     sum_arrays_keep_active_owners_on_failure_and_copy(false);
     sum_arrays_keep_active_owners_on_failure_and_copy(true);

@@ -175,7 +175,10 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
             if (!xr_lir_sum_variants(module, type, &fields, &field_count, &variants, &variant_count) ||
                 (field_count && !fields) || !variant_count) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
             for (uint32_t f = 0; f < field_count; ++f) {
-                XrLirValueLayoutStatus status = need_shaped_type(set, fields[f].type, fields[f].array_element, type);
+                bool own_array = fields[f].type == XR_LIR_ARRAY && fields[f].array_element == type &&
+                    xr_lir_recursive_array_sum_type(module, type);
+                XrLirValueLayoutStatus status = need_shaped_type(set, fields[f].type, fields[f].array_element,
+                    own_array ? type + 1 : type);
                 if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
             }
         } else if (shape.kind == XR_LIR_TYPE_CALLABLE) {
@@ -309,6 +312,18 @@ static void fill_environment(const XrLirModule *module, const XrLirValueLayouts 
     }
     XR_CHECK(leaves == spec->owned_count,"every environment owning leaf has one physical offset");
 }
+/* The private recursive constructor receives a null field plan for its
+ * Array backedge. Its layout is the ordinary pointer-sized Array handle. */
+static bool sum_field_spec(const XrLirModule *module, const XrLirValueLayouts *set, XrLirType type,
+    const XrLirRecordField *field, const XrtValuePlan **plan, XrtValuePlanSpec *spec) {
+    if (field->type == XR_LIR_ARRAY && field->array_element == type && xr_lir_recursive_array_sum_type(module, type)) {
+        *plan = NULL;
+        return scalar_spec((XrLirValueLayoutKey){XR_LIR_ARRAY, type, 0}, spec) == XR_LIR_VALUE_LAYOUT_OK;
+    }
+    *plan = shaped_dependency(set, field->type, field->array_element);
+    return xrt_value_plan_view(*plan, spec) == XRT_MANAGED_OK;
+}
+
 static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirValueLayouts *set,
     XrLirType type, XrtValuePlanSpec *spec, size_t *scratch_bytes) {
     XrLirTypeView shape;
@@ -395,8 +410,9 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
         bool dynamic = false;
         for (uint32_t f = 0; f < field_count; ++f) {
             XrtValuePlanSpec child;
-            if (xrt_value_plan_view(shaped_dependency(set, fields[f].type, fields[f].array_element), &child) !=
-                XRT_MANAGED_OK || !child.size) return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
+            const XrtValuePlan *plan;
+            if (!sum_field_spec(module, set, type, &fields[f], &plan, &child) || !child.size)
+                return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
             /* Owners in overlapping variants have no fixed offsets: a field
              * with owners makes the sum dynamic, found only by the owner walk. */
             dynamic |= !xrt_value_spec_owner_free(&child);
@@ -408,8 +424,8 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
             for (uint32_t f = 0; f < variants[v].field_count; ++f) {
                 XrtValuePlanSpec child;
                 const XrLirRecordField *field = &fields[variants[v].field_begin + f];
-                if (xrt_value_plan_view(shaped_dependency(set, field->type, field->array_element), &child) != XRT_MANAGED_OK)
-                    return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+                const XrtValuePlan *plan;
+                if (!sum_field_spec(module, set, type, field, &plan, &child)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
                 if (end > SIZE_MAX - (child.alignment - 1)) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
                 size_t offset = (end + child.alignment - 1) & ~(child.alignment - 1);
                 if (child.size > SIZE_MAX - offset) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
@@ -512,9 +528,9 @@ static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *s
             for (uint32_t f = 0; f < variants[v].field_count; ++f) {
                 uint32_t at = (uint32_t)(variants[v].field_begin + f);
                 const XrLirRecordField *field = &fields[at];
-                const XrtValuePlan *plan = shaped_dependency(set, field->type, field->array_element);
+                const XrtValuePlan *plan;
                 XrtValuePlanSpec child;
-                XR_CHECK(xrt_value_plan_view(plan, &child) == XRT_MANAGED_OK && child.alignment,
+                XR_CHECK(sum_field_spec(module, set, type, field, &plan, &child) && child.alignment,
                     "sum field offsets were checked before scratch allocation");
                 XR_CHECK(end <= SIZE_MAX - (child.alignment - 1), "sum field alignment overflow was pre-checked");
                 size_t offset = (end + child.alignment - 1) & ~(child.alignment - 1);
@@ -558,6 +574,35 @@ static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *s
     }
     XR_CHECK(leaves == spec->owned_count, "every transitive owner leaf has one physical offset");
 }
+static void order_row(XrLirValueLayouts *set, size_t row) {
+    set->values[row].id = (uint32_t)set->count + 1;
+    set->ordered[set->count++] = &set->values[row];
+}
+
+static XrLirValueLayoutStatus build_recursive_array_sum(const XrLirModule *module, XrLirValueLayouts *set,
+    size_t sum, size_t array) {
+    if (set->count > UINT32_MAX - 2) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
+    size_t scratch_bytes = 0, owner_offset = 0;
+    XrtValuePlanSpec element = {0}, handle = {0};
+    XrLirValueLayoutStatus status = composite_spec(module, set, (XrLirType)sum, &element, &scratch_bytes);
+    if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
+    status = scalar_spec(set->values[array].key, &handle);
+    if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
+    handle.owned_offsets = &owner_offset;
+    void *scratch = NULL;
+    status = memory_status(xrt_managed_metadata_allocate(set->billing, scratch_bytes, &scratch));
+    if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
+    fill_composite(module, set, (XrLirType)sum, &element, scratch);
+    status = memory_status(xrt_value_plan_recursive_array_sum_new(set->billing, &element, &handle,
+        &set->values[sum].plan, &set->values[array].plan));
+    xrt_managed_metadata_free(set->billing, scratch, scratch_bytes);
+    if (status == XR_LIR_VALUE_LAYOUT_OK) {
+        order_row(set, array);
+        order_row(set, sum);
+    }
+    return status;
+}
+
 static XrLirValueLayoutStatus build_row(const XrLirModule *module, XrLirValueLayouts *set, size_t row) {
     if (set->count >= UINT32_MAX) return XR_LIR_VALUE_LAYOUT_OVERFLOW;
     XrtValuePlanSpec spec = {0};
@@ -585,10 +630,7 @@ static XrLirValueLayoutStatus build_row(const XrLirModule *module, XrLirValueLay
     else if (spec.owned_count) spec.owned_offsets = &zero;
     status = memory_status(xrt_value_plan_new(set->billing, &spec, &set->values[row].plan));
     if (scratch) xrt_managed_metadata_free(set->billing, scratch, scratch_bytes);
-    if (status == XR_LIR_VALUE_LAYOUT_OK) {
-        set->values[row].id = (uint32_t)set->count + 1;
-        set->ordered[set->count++] = &set->values[row];
-    }
+    if (status == XR_LIR_VALUE_LAYOUT_OK) order_row(set, row);
     return status;
 }
 XR_FUNCDEF void xr_lir_value_layouts_destroy(XrLirValueLayouts *set) {
@@ -641,9 +683,15 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_create(const XrLirModule 
     for (size_t i = arrays; i < arrays + XR_LIR_ARRAY_FAMILY_COUNT && status == XR_LIR_VALUE_LAYOUT_OK; ++i)
         if (set->values[i].needed) status = build_row(module, set, i);
     for (size_t i = 1; i < arrays && status == XR_LIR_VALUE_LAYOUT_OK; ++i) {
+        uint32_t ordinal = set->values[i].inline_array_ordinal;
+        if (set->values[i].needed && xr_lir_recursive_array_sum_type(module, (XrLirType)i)) {
+            size_t row = arrays + XR_LIR_ARRAY_FAMILY_COUNT + ordinal - 1;
+            if (!ordinal || !set->values[row].needed) status = XR_LIR_VALUE_LAYOUT_ARGUMENT;
+            else status = build_recursive_array_sum(module, set, i, row);
+            continue;
+        }
         if (set->values[i].needed && !xr_lir_array_inner_element(module, (XrLirType)i))
             status = build_row(module, set, i);
-        uint32_t ordinal = set->values[i].inline_array_ordinal;
         if (ordinal && status == XR_LIR_VALUE_LAYOUT_OK) {
             size_t row = arrays + XR_LIR_ARRAY_FAMILY_COUNT + ordinal - 1;
             if (set->values[row].needed) status = build_row(module, set, row);

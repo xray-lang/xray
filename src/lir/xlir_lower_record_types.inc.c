@@ -38,6 +38,9 @@ static bool lower_inline_array_enum(const Lower *c, XrXirType type) {
         if (xr_xir_compile_description_field(context, &description, n, &field) != XR_XIR_OK || !field.resolved ||
             field.type == XR_XIR_UNIT) return false;
         XrLirType physical = lower_type(c, field.type);
+        if (xr_xir_type_is_array(c->source->types, field.type) &&
+            xr_xir_array_element(c->source->types, field.type) == type &&
+            description.instance && !description.instance->argument_count) continue;
         if (physical == XR_LIR_ARRAY) {
             XrLirType element = lower_array_element(c, field.type);
             if (xr_lir_internal_array_family(element) != UINT32_MAX && !xr_lir_task_handle(element)) continue;

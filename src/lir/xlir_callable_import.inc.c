@@ -7,8 +7,8 @@
  * xlir_callable_import.inc.c - Iterative receiving of constructed dependencies
  *
  * KEY CONCEPT:
- *   Dependencies precede their user. A reverse marking pass and a forward
- *   receiving pass import only the requested shape without recursive C calls.
+ *   Inline dependencies precede their user. A reverse marking pass and a
+ *   forward receiving pass import only the requested shape without recursive C calls.
  */
 static void lir_import_dependency(uint8_t *needed, XrLirType dependency) {
     if (dependency >= XR_LIR_TYPE_COUNT) needed[dependency - XR_LIR_TYPE_COUNT] = 1;
@@ -115,6 +115,15 @@ static XrLirStatus lir_import_dependencies(XrLirModule *target, const XrLirModul
             cell_element = lir_imported_dependency(mapping, cell_element);
             status = xr_lir_require_inline_array_element(target, cell_element);
             if (status != XR_LIR_OK) break;
+        }
+        if (shape.kind == XR_LIR_TYPE_SUM && record.flags == LIR_SUM_RECURSIVE_ARRAY) {
+            XrLirType source_self = XR_LIR_TYPE_COUNT + n;
+            for (uint32_t f = 0; f < sum_fields; ++f)
+                if (fields[f].type == XR_LIR_ARRAY && fields[f].array_element == source_self) fields[f].array_element = 0;
+            record.flags = 0;
+            status = xr_lir_internal_recursive_array_sum(target, &record, fields, sum_fields,
+                variants, shape.count, &mapping[n]);
+            continue;
         }
         status = lir_intern_type(target, shape,
             shape.kind == XR_LIR_TYPE_CALLABLE ? &callable : NULL, cell_element,

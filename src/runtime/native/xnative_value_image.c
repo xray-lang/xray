@@ -63,17 +63,6 @@ static bool image_extent(size_t *bytes, size_t count, size_t stride) {
     *bytes += count * stride;
     return true;
 }
-/* The only forward value dependency is this adjacent Array/element pair.
- * The element's field references are still subject to ordinary row order. */
-static bool image_recursive_array_pair(const XrtValueImage *image, uint32_t index) {
-    const XrtValueImageType *array = &image->types[index];
-    if (array->kind != XRT_VALUE_ARRAY_INLINE || image->type_count - index < 2 ||
-        array->element != index + 2 || array->flags || array->field_count || array->capture_count ||
-        array->parameter_count || array->variant_count) return false;
-    const XrtValueImageType *sum = &image->types[index + 1];
-    return sum->kind == XRT_VALUE_SUM && !sum->flags && sum->dynamic_owners;
-}
-
 static bool image_shape(const XrtValueImage *image, bool *has_backings) {
     if (!image || ((image->type_count != 0) != (image->types != NULL)) ||
         ((image->slot_count != 0) != (image->slots != NULL)) ||
@@ -110,7 +99,7 @@ static bool image_shape(const XrtValueImage *image, bool *has_backings) {
             !image_span(type->first_parameter, type->parameter_count, image->parameter_count) ||
             !image_span(type->first_variant, type->variant_count, image->variant_count) ||
             type->nullable_element > i || type->result > i || type->entry_signature > i ||
-            (type->element > i && !image_recursive_array_pair(image, i)) ||
+            (type->element > i && !xrt_value_image_recursive_array_pair(image, i)) ||
             type->class_parent > i || (type->class_parent && (type->kind != XRT_VALUE_CLASS ||
                 image->types[type->class_parent - 1].kind != XRT_VALUE_CLASS)))
             return false;
@@ -286,7 +275,7 @@ static XrtManagedStatus image_bind(XrtBillingOwner *billing, const XrtValueImage
             }
         }
         for (uint32_t i = 0; status == XRT_MANAGED_OK && i < image->type_count; ++i) {
-            if (image_recursive_array_pair(image, i)) {
+            if (xrt_value_image_recursive_array_pair(image, i)) {
                 status = image_bind_recursive_array(set, image, i, &scratch);
                 ++i;
                 continue;

@@ -727,7 +727,18 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
     bool unit_success = observation && task_result.element == XR_XIR_UNIT;
     LowerErrorKind kind = c->error_types ? (LowerErrorKind)c->error_types[index] : LOWER_ERROR_UNKNOWN;
     bool error = kind == LOWER_ERROR_PLAIN || kind == LOWER_ERROR_STRUCTURED;
-    bool named = error || (!field_count && !description.instance->argument_count);
+    bool recursive_array = false;
+    for (uint32_t f = 0; f < field_count; ++f) {
+        XrXirFieldDescription member = {0};
+        if (!lower_record_member(c, &description, f, &member)) { xr_free(fields); xr_free(variants); return false; }
+        if (xr_xir_type_is_array(c->source->types, member.type) &&
+            xr_xir_array_element(c->source->types, member.type) == type) recursive_array = true;
+    }
+    if (recursive_array && (!lower_inline_array_enum(c, type) || error || description.instance->argument_count)) {
+        xr_free(fields); xr_free(variants);
+        return lower_unsupported(c, "enum payload field type");
+    }
+    bool named = recursive_array || error || (!field_count && !description.instance->argument_count);
     bool good = true;
     uint32_t physical_fields = 0;
     for (uint32_t v = 0; v < description.variant_count && good; ++v) {
@@ -747,23 +758,31 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
             XrLirType carrier = XR_LIR_TYPE_INVALID, element = XR_LIR_TYPE_INVALID;
             if (observation && member.type == XR_XIR_ERROR) carrier = XR_LIR_ERASED_ERROR;
             else if (observation && member.type == XR_XIR_PANIC_INFO) carrier = XR_LIR_PANIC_INFO;
+            else if (recursive_array && xr_xir_type_is_array(c->source->types, member.type) &&
+                xr_xir_array_element(c->source->types, member.type) == type) carrier = XR_LIR_ARRAY;
             else if (!lower_sum_payload_carrier(c, member.type, &carrier, &element)) { good = false; break; }
             if (error && carrier != XR_LIR_STRING && lir_pod_scalar(carrier) >= XR_POD_SCALAR_COUNT &&
                 !(kind == LOWER_ERROR_STRUCTURED && xr_lir_class_payload(c->module,carrier,NULL))) {
                 good = lower_unsupported(c,"error enum field other than a scalar or String"); break;
             }
             fields[physical_fields++] = (XrLirRecordField){.type=carrier,.array_element=element,
-                .name=error ? member.name.bytes : NULL,.name_length=error ? member.name.length : 0};
+                .name=(error || recursive_array) ? member.name.bytes : NULL,
+                .name_length=(error || recursive_array) ? member.name.length : 0};
         }
     }
     if (good && named) {
         XrLirRecordIdentity identity={.module=description.module.bytes,.module_length=description.module.length,
             .name=description.name.bytes,.name_length=description.name.length,
             .exported=description.definition ? description.definition->exported : description.identity->exported};
-        good = lower_build(c, error ? xr_lir_error_sum_type(c->module,&identity,fields,physical_fields,variants,
-            description.variant_count,&c->constructed_types[index]) :
-            xr_lir_internal_payloadless_enum_type(c->module,&identity,variants,
-                description.variant_count,&c->constructed_types[index]));
+        if (recursive_array) {
+            good = lower_build(c, xr_lir_internal_recursive_array_sum(c->module, &identity, fields, physical_fields,
+                variants, description.variant_count, &c->constructed_types[index]));
+        } else {
+            good = lower_build(c, error ? xr_lir_error_sum_type(c->module,&identity,fields,physical_fields,variants,
+                description.variant_count,&c->constructed_types[index]) :
+                xr_lir_internal_payloadless_enum_type(c->module,&identity,variants,
+                    description.variant_count,&c->constructed_types[index]));
+        }
     } else if (good) {
         good = lower_build(c,xr_lir_sum_type(c->module,fields,physical_fields,variants,
             description.variant_count,&c->constructed_types[index]));

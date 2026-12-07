@@ -378,6 +378,9 @@ static inline bool xr_lir_internal_state_group_leaf(const XrLirModule *m, XrLirT
     return type == XR_LIR_I64 || type == XR_LIR_I1 || type == XR_LIR_F64 ||
         xr_lir_internal_optional_i64_field(m, type);
 }
+XR_FUNC XrLirStatus xr_lir_internal_recursive_array_sum(XrLirModule *, const XrLirRecordIdentity *,
+    XrLirRecordField *, uint32_t field_count, const XrLirSumVariant *, uint32_t variant_count, XrLirType *);
+XR_FUNC bool xr_lir_recursive_array_sum_type(const XrLirModule *, XrLirType);
 XR_FUNC XrLirStatus xr_lir_internal_payloadless_enum_type(XrLirModule *, const XrLirRecordIdentity *,
     const XrLirSumVariant *, uint32_t variant_count, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_internal_json_scalar_type(XrLirModule *, XrLirType *);

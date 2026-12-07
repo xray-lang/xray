@@ -311,7 +311,8 @@ static bool rbc_value_capacities(const XrRbcValueCode *code, const XrtValueImage
                 home && home->type && home->type<=image->type_count) {
                 const XrtValueImageType *array=&image->types[home->type-1];
                 if (array->kind==XRT_VALUE_ARRAY_INLINE) {
-                    if (!array->element || array->element>=home->type) return false;
+                    if (!array->element || (array->element >= home->type &&
+                        !xrt_value_image_recursive_array_pair(image, home->type - 1))) return false;
                     const XrtValueImageType *element = &image->types[array->element-1];
                     if (element->alignment > *alignment) *alignment = element->alignment;
                     stride = element->size;
