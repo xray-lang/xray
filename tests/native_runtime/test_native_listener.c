@@ -671,7 +671,7 @@ static void accept_scheduler_case(AcceptTaskMode mode, size_t count, bool ipv6) 
         probe->mode = mode == ACCEPT_TASK_CANCEL && i ? ACCEPT_TASK_CLOSE : mode;
         CHECK(xrt_sched_spawn(batch.scheduler, accept_task_begin, probe, 0, NULL, 0, &probe->task) == XRT_MANAGED_OK);
     }
-    xr_thread_t controller;
+    xr_thread_t controller = {0};
     bool control = mode == ACCEPT_TASK_PEER || mode == ACCEPT_TASK_CANCEL;
     if (control) CHECK(xr_thread_create(&controller, accept_task_controller, &batch));
     for (size_t i = 0; i < count; ++i) {
