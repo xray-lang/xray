@@ -636,7 +636,10 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         return xr_rbc_module_code_owner(module) && a < registers && !b && !c &&
             xr_rbc_task_kind(rbc_register_kind(function, a));
     case XR_RBC_SLEEP:
-        if (b > 1 || c || (b ? a != 0 : a >= registers || rbc_register_kind(function, a) != XR_RBC_BITS)) return false;
+        /* The durationless form uses the compiler's owned continuation. */
+        if (b > 1 || c ||
+            (b ? a || !xr_rbc_module_code_owner(module) :
+                a >= registers || rbc_register_kind(function, a) != XR_RBC_BITS)) return false;
         break;
     case XR_RBC_TASK_YIELD:
         return xr_rbc_module_code_owner(module) && !function->cleanup_only && !function->generator && !a && !b && !c;
