@@ -38,19 +38,23 @@ static bool source_net_callable(SourceContext *ctx, uint32_t id,
     return source_query_parameters(ctx, symbol->declaration);
 }
 
-static bool source_net_listener_declare(SourceContext *ctx, uint32_t module) {
+static bool source_net_listener_declare(SourceContext *ctx, uint32_t module, XrXirType connection) {
     SourceName *storage = find_name(ctx, ctx->names[module], "__NetListenerStorage");
     SourceName *wrapper = find_name(ctx, ctx->names[module], "NetListener");
     if (!wrapper) return true;
     if (wrapper->kind != SOURCE_NOMINAL || !storage || storage->kind != SOURCE_NOMINAL ||
         !xir_native_nominal_identity(&ctx->types, storage->type, XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE))
         return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "net listener storage identity is missing");
-    XrXirType optional;
+    XrXirType optional, accepted;
     const XrXirType parameters[] = {XR_XIR_I64, XR_XIR_I64, XR_XIR_BOOL};
+    const XrXirType deadline[] = {wrapper->type, XR_XIR_I64};
     return source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=storage->type}, &optional) &&
+        source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=connection}, &accepted) &&
         source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_LISTEN_FD, parameters, 3, optional) &&
         source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_LISTENER_PORT, &wrapper->type, 1, XR_XIR_I64) &&
-        source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE, &wrapper->type, 1, XR_XIR_UNIT);
+        source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE, &wrapper->type, 1, XR_XIR_UNIT) &&
+        source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_ACCEPT, &wrapper->type, 1, accepted) &&
+        source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE, deadline, 2, XR_XIR_BOOL);
 }
 
 static bool source_net_module(SourceContext *ctx, uint32_t module) {
@@ -81,7 +85,7 @@ static bool source_net_declare(SourceContext *ctx) {
         if (wrapper && (wrapper->kind != SOURCE_NOMINAL ||
             !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_CLOSE, &wrapper->type, 1, XR_XIR_UNIT)))
             return false;
-        if (!source_net_listener_declare(ctx, m)) return false;
+        if (!source_net_listener_declare(ctx, m, storage->type)) return false;
     }
     ctx->module = saved_module;
     ctx->function = saved_function;

@@ -8,7 +8,7 @@
 
 #include "xnative_host_nullable.h"
 #include "xnative_value_image.h"
-#include "xray_native_task.h"
+#include "xray_native_connect.h"
 #include "os/os_net_accept.h"
 
 typedef struct XrtListenerOptions {
@@ -27,10 +27,6 @@ typedef struct XrtListenerAccept {
     uint64_t deadline_ms;
 } XrtListenerAccept;
 
-typedef struct XrtAcceptWait {
-    struct XrtAcceptRequest *request;
-    XrtTaskHandle ready;
-} XrtAcceptWait;
 typedef struct XrtNativeAcceptCall {
     XrtManagedHeader *listener;
     const XrtValuePlan *listener_plan;
@@ -45,6 +41,8 @@ XR_FUNC XrtManagedStatus xrt_listener_open(const XrtHostNullableSlots *, XrtBoun
 XR_FUNC XrtManagedStatus xrt_listener_close(XrtManagedHeader *, const XrtValuePlan *);
 XR_FUNC XrtManagedStatus xrt_listener_port(const XrtManagedHeader *, const XrtValuePlan *, int64_t *);
 XR_FUNC bool xrt_listener_matches(const XrtManagedHeader *, const XrtValuePlan *);
+XR_FUNC XrtManagedStatus xrt_listener_deadline(XrtManagedHeader *, const XrtValuePlan *, uint64_t *);
+XR_FUNC XrtManagedStatus xrt_listener_set_deadline(XrtManagedHeader *, const XrtValuePlan *, int64_t, bool *);
 
 /* Start and take run in the same live value root. An admitted request owns
  * its listener and result storage until take or drop. The request can't
@@ -66,6 +64,5 @@ XR_FUNC void xrt_listener_accept_drop(XrtListenerAccept *);
  * owns the listener and result independently of the activation. */
 XR_FUNC XrtManagedStatus xrt_native_accept_begin(const XrtNativeAcceptCall *, XrtAcceptWait *, XrOsAcceptResult *);
 XR_FUNC XrtManagedStatus xrt_native_accept_finish(XrtAcceptWait *, XrOsAcceptResult *);
-XR_FUNC void xrt_native_accept_drop(XrtAcceptWait *);
 
 #endif // XRAY_NATIVE_NET_LISTENER_H

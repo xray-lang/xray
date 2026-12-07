@@ -546,8 +546,12 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             code->accesses[close-1].operation==XR_RBC_VALUE_HOST_DIRECTORY_CLOSE_CHECKED &&
             code->accesses[close-1].result==access.other;
     }
-    case XR_RBC_VALUE_NET_CONN_CLOSE: case XR_RBC_VALUE_NET_LISTENER_CLOSE:
+    case XR_RBC_VALUE_NET_CONN_CLOSE: case XR_RBC_VALUE_NET_LISTENER_CLOSE: case XR_RBC_VALUE_NET_ACCEPT:
         return rbc_value_flow_read(state, code, access.source, &incoming);
+    case XR_RBC_VALUE_NET_ACCEPT_DEADLINE:
+        return rbc_value_flow_read(state, code, access.source, &incoming) &&
+            rbc_value_flow_bits(state, code, access.other) &&
+            rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_HOST_PATH_BOOL: case XR_RBC_VALUE_HOST_FILE_CLOSE:
     case XR_RBC_VALUE_NET_CONN_CODE: case XR_RBC_VALUE_NET_LISTENER_PORT:
         return rbc_value_flow_read(state,code,access.source,&incoming) &&

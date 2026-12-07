@@ -1912,6 +1912,30 @@ static XrtManagedStatus rbc_value_class_binding(const XrRbcValueClassResolver *r
         xrt_module_layout_class(resolver->stack->layout, id, binding) :
         xrt_value_image_class(rbc_value_plan_owner(resolver->stack)->plans, id, binding);
 }
+/* A worker inherits its module's exact Class plan, while its resource
+ * allocations belong to the worker's own value budget. Rebind only the
+ * canonical Net storage allocator and retain that binding until retirement. */
+static XrtManagedStatus rbc_value_net_binding(const XrRbcValueClassResolver *resolver,
+    uint32_t type, uint32_t storage, XrtBoundClass *owned, XrtBoundClass *binding) {
+    XrtManagedStatus status = rbc_value_class_binding(resolver, type, binding);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtValuePlanSpec spec;
+    if (xrt_value_plan_view(binding->plan, &spec) != XRT_MANAGED_OK ||
+        spec.kind != XRT_VALUE_CLASS || spec.class_storage != storage)
+        return XRT_MANAGED_ARGUMENT;
+    XrtBillingOwner *billing = NULL;
+    status = xrt_native_values_prepare(xrt_value_root_active(), &billing);
+    if (status != XRT_MANAGED_OK || binding->ops->billing == billing) return status;
+    if (!owned->ops) {
+        status = xrt_class_backing_bind(billing, binding->plan, &owned->ops);
+        if (status != XRT_MANAGED_OK) return status;
+        owned->plan = binding->plan;
+    }
+    if (owned->plan != binding->plan || owned->ops->billing != billing)
+        return XRT_MANAGED_ARGUMENT;
+    *binding = *owned;
+    return XRT_MANAGED_OK;
+}
 static XrtManagedStatus rbc_value_host_text_result(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
     const XrtStringBacking *operand = NULL;
@@ -3137,7 +3161,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         XrtBoundClass binding = {0};
         XrRbcValueClassResolver classes = {.stack=stack};
         status = rbc_value_plan_set(module, stack);
-        if (status == XRT_MANAGED_OK) status = rbc_value_class_binding(&classes, type, &binding);
+        if (status == XRT_MANAGED_OK)
+            status = rbc_value_net_binding(&classes, type, XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE,
+                &stack->owned_net_listener, &binding);
         if (status != XRT_MANAGED_OK) break;
         const uint64_t force = rbc_value_register(stack, activation, access.window)->bits;
         if (force > 1) return XR_RBC_INVALID;
@@ -3146,6 +3172,57 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         const XrtHostNullableSlots output = {activation->frame, home->first_owner, home->temporary_first_owner,
             home->offset, home->temporary_offset + offsetof(XrtHostNullableOwner, owner)};
         status = xrt_listener_open(&output, binding, options, source);
+        break;
+    }
+    case XR_RBC_VALUE_NET_ACCEPT: {
+        rbc_cancel_point(module, stack, source);
+        XrOsAcceptResult outcome;
+        if (stack->acceptor.ready) {
+            status = xrt_native_accept_finish(&stack->acceptor, &outcome);
+        } else {
+            const XrLirValueHome *input = rbc_value_home(activation->code, access.source);
+            const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+            uint32_t type = activation->image->types[home->type - 1].nullable_element;
+            XrtBoundClass listener = {0}, connection = {0};
+            XrRbcValueClassResolver classes = {.stack=stack};
+            status = rbc_value_plan_set(module, stack);
+            if (status == XRT_MANAGED_OK) status = rbc_value_class_binding(&classes, input->type, &listener);
+            if (status == XRT_MANAGED_OK)
+                status = rbc_value_net_binding(&classes, type, XR_NATIVE_DECLARATION_NET_CONN_STORAGE,
+                    &stack->owned_net_connection, &connection);
+            const XrtManagedHeader *owner = NULL;
+            if (status == XRT_MANAGED_OK)
+                status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), input, &owner);
+            XrtNativeAcceptCall request = {.listener=(XrtManagedHeader *)owner,.listener_plan=listener.plan,
+                .connection=connection,.output={activation->frame,home->first_owner,home->temporary_first_owner,
+                    home->offset,home->temporary_offset + offsetof(XrtHostNullableOwner, owner)}};
+            if (status == XRT_MANAGED_OK)
+                status = xrt_listener_deadline(request.listener, listener.plan, &request.deadline_ms);
+            if (status == XRT_MANAGED_OK) status = xrt_native_accept_begin(&request, &stack->acceptor, &outcome);
+            if (status == XRT_MANAGED_OK && stack->acceptor.ready) {
+                stack->scheduler = xrt_execution_tasks();
+                stack->task_wait = stack->acceptor.ready;
+                stack->task_wait_source = source;
+                stack->frames[stack->depth-1].pc = pc - 1u;
+                return XR_RBC_OK;
+            }
+        }
+        break;
+    }
+    case XR_RBC_VALUE_NET_ACCEPT_DEADLINE: {
+        const XrLirValueHome *input = rbc_value_home(activation->code, access.source);
+        XrRbcValueClassResolver classes = {.stack=stack};
+        XrtBoundClass listener = {0};
+        const XrtManagedHeader *owner = NULL;
+        status = rbc_value_class_binding(&classes, input->type, &listener);
+        if (status == XRT_MANAGED_OK)
+            status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), input, &owner);
+        if (status == XRT_MANAGED_OK) {
+            bool set = false;
+            int64_t deadline = xr_rbc_signed(rbc_value_register(stack, activation, access.other)->bits);
+            status = xrt_listener_set_deadline((XrtManagedHeader *)owner, listener.plan, deadline, &set);
+            if (status == XRT_MANAGED_OK) rbc_value_register(stack, activation, access.result)->bits = set ? 1 : 0;
+        }
         break;
     }
     case XR_RBC_VALUE_NET_CONN_CLOSE: case XR_RBC_VALUE_NET_CONN_CODE:

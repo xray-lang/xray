@@ -143,6 +143,8 @@ typedef struct {
     XrtSleepWait sleep;
     XrtResolveWait resolver;
     XrtConnectWait connector;
+    XrtAcceptWait acceptor;
+    XrtBoundClass owned_net_listener, owned_net_connection;
     RbcTaskGroup *group;
     bool group_wait;
     bool resuming_wait;
@@ -915,6 +917,7 @@ static void rbc_drop_waits(XrRbcStack *stack) {
     xrt_native_resolve_drop(&stack->resolver);
     xrt_sched_local_owners_drop(stack->scheduler, stack->task_owners);
     xrt_native_connect_drop(&stack->connector);
+    xrt_native_accept_drop(&stack->acceptor);
     if (stack->timeout_wait) {
         (void)xrt_sched_unwind_release(stack->scheduler,stack->timeout_wait);
         stack->timeout_wait = 0;
@@ -1923,6 +1926,8 @@ static void xr_rbc_stack_free(XrRbcStack *stack) {
     if (stack->task_owners.slots != stack->inline_task_owners) xr_free(stack->task_owners.slots);
     while (stack->group) rbc_scope_pop(stack);
     xr_rbc_values_free(stack);
+    xrt_managed_ops_drop(stack->owned_net_listener.ops);
+    xrt_managed_ops_drop(stack->owned_net_connection.ops);
     xrt_value_image_drop(&stack->plans);
     xr_free(stack->closure_scopes);
     xr_free(stack->spills);

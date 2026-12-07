@@ -170,6 +170,7 @@
     "test_lir_cli_host_file_write",
     "native_connect",
     "test_lir_cli_net_connect",
+    "test_lir_cli_net_accept",
     "test_lir_cli_target_platform",
     "test_lir_cli_host_directory",
     "native_host_directory",

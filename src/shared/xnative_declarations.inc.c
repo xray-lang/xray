@@ -1250,6 +1250,23 @@ static const XrNativeMemberDeclaration xr_native_net_listener_close = {
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
     "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_listener_close_parameters, 1, XR_NATIVE_TERM_UNIT
 };
+static const XrNativeParameter xr_native_net_accept_parameters[] = {
+    {"listener", "NetListener", XR_NATIVE_TERM_NET_LISTENER, false, false, false},
+};
+static const XrNativeMemberDeclaration xr_native_net_accept = {
+    1, "__accept", "(listener: NetListener): __NetConnStorage?", "__NetConnStorage?", 0, 0, XR_NATIVE_RECEIVER_READ,
+    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
+    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_accept_parameters, 1, XR_NATIVE_TERM_NULLABLE_NET_CONN_STORAGE
+};
+static const XrNativeParameter xr_native_net_accept_deadline_parameters[] = {
+    {"listener", "NetListener", XR_NATIVE_TERM_NET_LISTENER, false, false, false},
+    {"deadline", "i64", XR_NATIVE_TERM_I64, false, false, false},
+};
+static const XrNativeMemberDeclaration xr_native_net_accept_deadline = {
+    1, "__setAcceptDeadline", "(listener: NetListener, deadline: i64): bool", "bool", 0, 0, XR_NATIVE_RECEIVER_READ,
+    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
+    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_accept_deadline_parameters, 2, XR_NATIVE_TERM_BOOL
+};
 static const XrNativeMemberDeclaration xr_native_sys_pipe_open = {
     6, "__pipeOpen", "(): (i64, i64)?", "(i64, i64)?", 0, 0, XR_NATIVE_RECEIVER_READ,
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
@@ -1821,6 +1838,8 @@ static const XrNativeCallableDeclaration xr_native_callables[] = {
     {XR_NATIVE_CALLABLE_NET_LISTEN_FD, NULL, &xr_native_net_listen_fd, NULL, false, "net", "stdlib/defs/core.def", {{154,174,125,227,27,38,98,235,18,85,113,27,230,155,196,180,6,75,79,223,47,195,115,176,106,219,129,58,119,150,29,49}}},
     {XR_NATIVE_CALLABLE_NET_LISTENER_PORT, NULL, &xr_native_net_listener_port, NULL, false, "net", "stdlib/defs/core.def", {{154,174,125,227,27,38,98,235,18,85,113,27,230,155,196,180,6,75,79,223,47,195,115,176,106,219,129,58,119,150,29,49}}},
     {XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE, NULL, &xr_native_net_listener_close, NULL, false, "net", "stdlib/defs/core.def", {{154,174,125,227,27,38,98,235,18,85,113,27,230,155,196,180,6,75,79,223,47,195,115,176,106,219,129,58,119,150,29,49}}},
+    {XR_NATIVE_CALLABLE_NET_ACCEPT, NULL, &xr_native_net_accept, NULL, false, "net", "stdlib/defs/core.def", {{154,174,125,227,27,38,98,235,18,85,113,27,230,155,196,180,6,75,79,223,47,195,115,176,106,219,129,58,119,150,29,49}}},
+    {XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE, NULL, &xr_native_net_accept_deadline, NULL, false, "net", "stdlib/defs/core.def", {{154,174,125,227,27,38,98,235,18,85,113,27,230,155,196,180,6,75,79,223,47,195,115,176,106,219,129,58,119,150,29,49}}},
     {XR_NATIVE_CALLABLE_SYS_PIPE_OPEN, NULL, &xr_native_sys_pipe_open, NULL, false, "sys", "stdlib/defs/core.def", {{154,174,125,227,27,38,98,235,18,85,113,27,230,155,196,180,6,75,79,223,47,195,115,176,106,219,129,58,119,150,29,49}}},
     {XR_NATIVE_CALLABLE_SYS_PIPE_READ, NULL, &xr_native_sys_pipe_read, NULL, false, "sys", "stdlib/defs/core.def", {{154,174,125,227,27,38,98,235,18,85,113,27,230,155,196,180,6,75,79,223,47,195,115,176,106,219,129,58,119,150,29,49}}},
     {XR_NATIVE_CALLABLE_SYS_PIPE_WRITE, NULL, &xr_native_sys_pipe_write, NULL, false, "sys", "stdlib/defs/core.def", {{154,174,125,227,27,38,98,235,18,85,113,27,230,155,196,180,6,75,79,223,47,195,115,176,106,219,129,58,119,150,29,49}}},

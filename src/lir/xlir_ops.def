@@ -356,3 +356,5 @@ XR_LIR_OP(HOST_PROCESS_SIGNAL, "host_process_signal", 2)
 XR_LIR_OP(HOST_ENVIRONMENT_EDIT, "host_environment_edit", -1)
 /* An activation-scoped borrow of a mutable slot holding the exact Class. */
 XR_LIR_OP(CLASS_REF_STATE, "class_ref_state", 1)
+XR_LIR_OP(NET_ACCEPT, "net_accept", 1)
+XR_LIR_OP(NET_ACCEPT_DEADLINE, "net_accept_deadline", 2)

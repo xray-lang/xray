@@ -21,6 +21,7 @@ typedef struct XrtListener {
     xr_mutex_t lock;
     XrtListenerAccept *accepts;
     XrOsAcceptSource source;
+    uint64_t deadline_ms;
     uint16_t port;
     bool closed;
 } XrtListener;
@@ -99,6 +100,27 @@ XR_FUNC XrtManagedStatus xrt_listener_close(XrtManagedHeader *owner, const XrtVa
 XR_FUNC XrtManagedStatus xrt_listener_port(const XrtManagedHeader *owner, const XrtValuePlan *plan, int64_t *port) {
     if (!port || !xrt_listener_matches(owner, plan)) return XRT_MANAGED_ARGUMENT;
     *port = ((const XrtListener *)owner)->port;
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNC XrtManagedStatus xrt_listener_deadline(XrtManagedHeader *header, const XrtValuePlan *plan, uint64_t *output) {
+    if (!output || !xrt_listener_matches(header, plan)) return XRT_MANAGED_ARGUMENT;
+    XrtListener *owner = (XrtListener *)header;
+    xr_mutex_lock(&owner->lock);
+    *output = owner->deadline_ms;
+    xr_mutex_unlock(&owner->lock);
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNC XrtManagedStatus xrt_listener_set_deadline(XrtManagedHeader *header, const XrtValuePlan *plan,
+    int64_t deadline, bool *output) {
+    if (!output || !xrt_listener_matches(header, plan)) return XRT_MANAGED_ARGUMENT;
+    XrtListener *owner = (XrtListener *)header;
+    xr_mutex_lock(&owner->lock);
+    bool set = !owner->closed && deadline >= 0;
+    if (set) owner->deadline_ms = (uint64_t)deadline;
+    xr_mutex_unlock(&owner->lock);
+    *output = set;
     return XRT_MANAGED_OK;
 }
 

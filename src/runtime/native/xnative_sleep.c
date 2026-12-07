@@ -288,29 +288,12 @@ XRAY_API void *xrt_native_sleep_guard_spill(size_t size,XrtSleepWait *wait,XrtSl
     return call.frame;
 }
 XRAY_API bool xrt_native_sleep_guard_park(XrtSleepWait *wait, XrtSleepFailure *failure, XrtManagedRoot *root,
-    XrtManagedFrame *active, XrtManagedFrame **parked, const XrtSleepCapture *captures, size_t count, uint32_t source) {
-    XrtManagedStatus status = XRT_MANAGED_OK;
-    size_t acquired = 0;
-    for (; acquired < count; ++acquired) {
-        XrtSleepCapture capture = captures[acquired];
-        if (capture.next != capture.previous && capture.next && !xrt_managed_retain(capture.next)) {
-            status = XRT_MANAGED_REFCOUNT;
-            break;
-        }
-    }
-    if (status == XRT_MANAGED_OK && active) status = xrt_managed_frame_park(root, active, parked);
+    XrtManagedFrame *active, XrtManagedFrame **parked, const XrtManagedFrameCapture *captures, size_t count, uint32_t source) {
+    XrtManagedStatus status = xrt_managed_frame_park_captures(root, active, parked, captures, count);
     if (status != XRT_MANAGED_OK) {
-        while (acquired) {
-            XrtSleepCapture capture = captures[--acquired];
-            if (capture.next != capture.previous && capture.next) xrt_managed_drop(capture.next);
-        }
         xrt_native_sleep_drop(wait);
         *failure = (XrtSleepFailure){.kind=XRT_FAILURE_VALUE, .source=source, .code=xrt_managed_value_status(status)};
         return true;
-    }
-    for (size_t i = 0; i < count; ++i) {
-        XrtSleepCapture capture = captures[i];
-        if (capture.next != capture.previous && capture.previous) xrt_managed_drop(capture.previous);
     }
     return false;
 }

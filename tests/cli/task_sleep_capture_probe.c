@@ -17,7 +17,7 @@ static unsigned cleanups, outcomes, raises;
 static bool reuse;
 
 static bool refuse_second_capture(XrtSleepWait *wait, XrtSleepFailure *failure, XrtManagedRoot *root,
-    XrtManagedFrame *active, XrtManagedFrame **parked, const XrtSleepCapture *captures, size_t count, uint32_t source) {
+    XrtManagedFrame *active, XrtManagedFrame **parked, const XrtManagedFrameCapture *captures, size_t count, uint32_t source) {
     CHECK(wait->ready && active && parked && !*parked && !sleep_source && source);
     CHECK(count == 2);
     XrtManagedHeader *owner = captures[0].next;

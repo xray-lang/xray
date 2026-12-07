@@ -931,6 +931,15 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_format(c, ", %u);\n", source);
         return true;
     }
+    if (v->op == XR_LIR_NET_ACCEPT_DEADLINE) {
+        c_format(c, "    v%u = xrt_native_net_accept_deadline(&xrl_value_image, %u, ", v->result,
+            c->homes->values[v->operands[0]].type);
+        c_value(c, v->operands[0]);
+        c_text(c, ", ");
+        c_value(c, v->operands[1]);
+        c_format(c, ", %u);\n", source);
+        return true;
+    }
     if (v->op == XR_LIR_HOST_PATH_BOOL) {
         bool pair = v->operand_count == 2;
         c_format(c, "    v%" PRIu32 " = %s(UINT32_C(%" PRIu64 ")", v->result,

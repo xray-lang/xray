@@ -1356,6 +1356,12 @@ def render_net_connect(declarations):
         ('__closeListener', 'NET_LISTENER_CLOSE', '()', 'UNIT',
          (('listener', 'NetListener', 'NET_LISTENER'),),
          '', 'net_close_handle', 'xrt_net_close', 'normal', ('netpoll',)),
+        ('__accept', 'NET_ACCEPT', '__NetConnStorage?', 'NULLABLE_NET_CONN_STORAGE',
+         (('listener', 'NetListener', 'NET_LISTENER'),),
+         'fresh', 'net_accept_handle_yieldable', 'xrt_net_accept', 'yieldable', ('coro', 'netpoll')),
+        ('__setAcceptDeadline', 'NET_ACCEPT_DEADLINE', 'bool', 'BOOL',
+         (('listener', 'NetListener', 'NET_LISTENER'), ('deadline', 'i64', 'I64')),
+         '', 'net_set_accept_deadline', 'xrt_net_set_accept_deadline', 'normal', ()),
     )
     lines, rows = [], []
     for name, identity, result, result_term, params, owner, vm, aot, binding, caps in contracts:

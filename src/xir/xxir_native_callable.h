@@ -39,7 +39,8 @@ static inline bool xir_net_native_id(uint32_t id) {
     return id == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL || id == XR_NATIVE_CALLABLE_NET_CONNECT_FD ||
         id == XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE || id == XR_NATIVE_CALLABLE_NET_CONN_CLOSE ||
         id == XR_NATIVE_CALLABLE_NET_LISTEN_FD || id == XR_NATIVE_CALLABLE_NET_LISTENER_PORT ||
-        id == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE;
+        id == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE || id == XR_NATIVE_CALLABLE_NET_ACCEPT ||
+        id == XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE;
 }
 
 /* The internal close leaf receives only the canonical source wrapper. It
@@ -76,7 +77,8 @@ static inline bool xir_net_wrapper(const XrXirTypes *types, XrXirType type, bool
 }
 
 static inline bool xir_net_native_suspends(uint32_t id) {
-    return id == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL || id == XR_NATIVE_CALLABLE_NET_CONNECT_FD;
+    return id == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL || id == XR_NATIVE_CALLABLE_NET_CONNECT_FD ||
+        id == XR_NATIVE_CALLABLE_NET_ACCEPT;
 }
 
 static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types,
@@ -112,6 +114,13 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
                 xr_xir_type_is_nullable(types, result) &&
                 xir_native_nominal_identity(types, xr_xir_nullable_element(types, result),
                     XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE);
+        if (id == XR_NATIVE_CALLABLE_NET_ACCEPT)
+            return count == 1 && canonical->member->result == XR_NATIVE_TERM_NULLABLE_NET_CONN_STORAGE &&
+                xr_xir_type_is_nullable(types, result) &&
+                xir_native_nominal_identity(types, xr_xir_nullable_element(types, result),
+                    XR_NATIVE_DECLARATION_NET_CONN_STORAGE);
+        if (id == XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE)
+            return count == 2 && canonical->member->result == XR_NATIVE_TERM_BOOL && result == XR_XIR_BOOL;
         if (id == XR_NATIVE_CALLABLE_NET_CONN_CLOSE || id == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE)
             return count == 1 && canonical->member->result == XR_NATIVE_TERM_UNIT && result == XR_XIR_UNIT;
         return count == 1 && canonical->member->result == XR_NATIVE_TERM_I64 && result == XR_XIR_I64;

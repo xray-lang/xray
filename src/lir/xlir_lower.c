@@ -1704,11 +1704,24 @@ static XrLirArrayOperation lower_task_aggregate(const Lower *c, const XrXirInstr
     if (native == XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN) return XR_LIR_ARRAY_OP_TASK_FIRST;
     return lower_type(c,op->type) == XR_LIR_TASK_ARRAY_I64 ? XR_LIR_ARRAY_OP_TASK_ALL_I64 : XR_LIR_ARRAY_OP_INVALID;
 }
+static bool lower_net_accept_target(const Lower *c, uint32_t function) {
+    return c->source->declarations->functions[function].native_callable == XR_NATIVE_CALLABLE_NET_ACCEPT &&
+        xir_native_callable_verify(c->source, function) == XR_XIR_OK;
+}
+
+static bool lower_net_accept_call(const Lower *c, const XrXirInstruction *op) {
+    return op->op == XR_XIR_CALL && op->immediate >= 0 &&
+        (uint64_t)op->immediate < c->source->function_count &&
+        lower_net_accept_target(c, (uint32_t)op->immediate);
+}
+
 static bool lower_mark(Lower *c, uint32_t function) {
     if (function >= c->source->function_count) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked callee");
         return false;
     }
+    if (lower_net_accept_target(c, function))
+        return lower_unsupported(c, "Net accept requires a direct call");
     if (!c->active[function]) {
         XR_DCHECK(c->queued < c->source->function_count, "each function is queued once");
         c->active[function] = 1;
@@ -2954,6 +2967,13 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (lower_task_aggregate(c,op))
             return op->args[1] == 1 && lower_receive_type(c,c->source->functions[callee].parameters[0]);
         if (!lower_direct_call_valid(c,callee,op->op == XR_XIR_INVOKE)) return false;
+        if (lower_net_accept_call(c, op)) {
+            const XrXirTypeNode *wrapper = xr_xir_type_node(c->source->types,
+                c->source->functions[callee].parameters[0]);
+            if (op->args[1] != 1 || op->args[0] >= f->operand_count || !wrapper)
+                return lower_unsupported(c, "Net accept call argument shape");
+            return lower_receive_type(c, wrapper->nominal.fields[0]) && lower_receive_type(c, op->type);
+        }
         if (op->op == XR_XIR_CALL && xir_lossy_utf8_callable(c->source, callee)) {
             if (op->args[1] != 1 || op->args[0] >= f->operand_count)
                 return lower_unsupported(c, "lossy UTF-8 call argument shape");
@@ -4968,6 +4988,25 @@ static bool lower_checked_append_call(LowerFunction *f, uint32_t block, uint32_t
     return good;
 }
 
+/* Lower the private wait at the owning call site so the actual continuation
+ * retains its frame, source point and nullable result home across suspension. */
+static bool lower_net_accept(LowerFunction *f, uint32_t b, uint32_t i) {
+    Lower *c = f->owner;
+    const XrXirInstruction *op = &f->source->instructions[i];
+    const XrXirFunction *callee = &c->source->functions[op->immediate];
+    const XrXirTypeNode *wrapper = xr_xir_type_node(c->source->types, callee->parameters[0]);
+    XrLirValue listener = {0}, storage = {0};
+    const XrLirSource source = lower_source_at(c, true);
+    XrLirInstruction project = {.op=XR_LIR_CLASS_FIELD,.type=lower_type(c, wrapper->nominal.fields[0]),
+        .operands=&listener,.operand_count=1,.source=source};
+    XrLirInstruction accept = {.op=XR_LIR_NET_ACCEPT,.type=lower_type(c, op->type),
+        .operands=&storage,.operand_count=1,.bits=XR_NATIVE_CALLABLE_NET_ACCEPT,.source=source};
+    return lower_value(f, f->source->operands[op->args[0]], &listener) &&
+        lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &project, &storage)) &&
+        lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &accept,
+            &f->values[f->source->parameter_count + i]));
+}
+
 static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
@@ -4976,6 +5015,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked call argument range");
         return false;
     }
+    if (lower_net_accept_call(c, op)) return lower_net_accept(f, b, i);
     XrLirArrayOperation aggregate = lower_task_aggregate(c,op);
     if (aggregate) {
         XrLirValue array={0};
@@ -6716,26 +6756,35 @@ static bool lower_unicode_body(Lower *c, uint32_t index, XrLirOp operation) {
 }
 
 static bool lower_net_storage_body(Lower *c, uint32_t index, uint32_t id) {
-    const XrXirTypeNode *wrapper = xr_xir_type_node(c->source->types, c->source->functions[index].parameters[0]);
+    const XrXirFunction *body = &c->source->functions[index];
+    const XrXirTypeNode *wrapper = xr_xir_type_node(c->source->types, body->parameters[0]);
     XrLirType storage = lower_type(c, wrapper->nominal.fields[0]);
+    XrLirType result_type = lower_type(c, body->result);
     XrLirFunction function = c->functions[index];
     XrLirBlock block = {0};
-    XrLirValue handle = {0}, owner = {0}, result = {0};
-    bool reads_port = id == XR_NATIVE_CALLABLE_NET_LISTENER_PORT;
-    XrLirOp op = reads_port ? XR_LIR_NET_LISTENER_PORT :
-        id == XR_NATIVE_CALLABLE_NET_CONN_CLOSE ? XR_LIR_NET_CONN_CLOSE : XR_LIR_NET_LISTENER_CLOSE;
+    XrLirValue handle = {0}, operands[2] = {{0}}, result = {0};
+    XrLirOp op;
+    switch (id) {
+    case XR_NATIVE_CALLABLE_NET_LISTENER_PORT: op = XR_LIR_NET_LISTENER_PORT; break;
+    case XR_NATIVE_CALLABLE_NET_CONN_CLOSE: op = XR_LIR_NET_CONN_CLOSE; break;
+    case XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE: op = XR_LIR_NET_LISTENER_CLOSE; break;
+    case XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE: op = XR_LIR_NET_ACCEPT_DEADLINE; break;
+    default: return false;
+    }
+    bool returns_value = result_type != XR_LIR_UNIT;
     XrLirInstruction project = {.op=XR_LIR_CLASS_FIELD,.type=storage,.operands=&handle,.operand_count=1};
-    XrLirInstruction call = {.op=op,.type=reads_port ? XR_LIR_I64 : XR_LIR_UNIT,
-        .operands=&owner,.operand_count=1,.bits=id};
-    XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&owner,.operand_count=1};
+    XrLirInstruction call = {.op=op,.type=result_type,.operands=operands,.operand_count=body->parameter_count,.bits=id};
+    XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=operands,.operand_count=1};
     XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,
-        .operands=reads_port ? &result : NULL,.operand_count=reads_port ? 1u : 0u};
+        .operands=returns_value ? &result : NULL,.operand_count=returns_value ? 1u : 0u};
     return lower_build(c, xr_lir_define_function(c->module, function)) &&
         lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) &&
         lower_build(c, xr_lir_set_entry(c->module, function, block)) &&
         lower_build(c, xr_lir_function_parameter(c->module, function, 0, &handle)) &&
-        lower_build(c, xr_lir_emit_value(c->module, block, &project, &owner)) &&
-        lower_build(c, reads_port ? xr_lir_emit_value(c->module, block, &call, &result) :
+        (body->parameter_count == 1 ||
+            lower_build(c, xr_lir_function_parameter(c->module, function, 1, &operands[1]))) &&
+        lower_build(c, xr_lir_emit_value(c->module, block, &project, &operands[0])) &&
+        lower_build(c, returns_value ? xr_lir_emit_value(c->module, block, &call, &result) :
             xr_lir_emit_effect(c->module, block, &call)) &&
         lower_build(c, xr_lir_emit_effect(c->module, block, &drop)) &&
         lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
@@ -6743,7 +6792,8 @@ static bool lower_net_storage_body(Lower *c, uint32_t index, uint32_t id) {
 
 static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
     if (id == XR_NATIVE_CALLABLE_NET_CONN_CLOSE || id == XR_NATIVE_CALLABLE_NET_LISTENER_PORT ||
-        id == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE) return lower_net_storage_body(c, index, id);
+        id == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE ||
+        id == XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE) return lower_net_storage_body(c, index, id);
     XrLirFunction function = c->functions[index];
     XrLirBlock block = {0};
     XrLirValue operands[3] = {{0}}, result = {0};

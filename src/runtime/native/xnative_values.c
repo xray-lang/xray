@@ -715,6 +715,36 @@ XRAY_API void xrt_native_net_listener_close(const XrtValueImage *image, uint32_t
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 
+XRAY_API bool xrt_native_net_accept_deadline(const XrtValueImage *image, uint32_t type,
+    XrtManagedHeader *owner, int64_t deadline, uint32_t source) {
+    XrtBoundClass binding = native_class_bound(image, type, source);
+    bool result = false;
+    XrtManagedStatus status = xrt_listener_set_deadline(owner, binding.plan, deadline, &result);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return result;
+}
+
+XRAY_API XrtManagedStatus xrt_native_net_accept_begin(XrtAcceptWait *wait,
+    const XrtNativeNetAcceptCall *call, uint32_t source) {
+    if (!call) return XRT_MANAGED_ARGUMENT;
+    const XrtValuePlan *element = native_host_optional_element(call->image, call->result_type, source);
+    uint32_t type = call->image->types[call->result_type - 1].nullable_element;
+    XrtBoundClass connection = native_class(call->image, type, source);
+    if (connection.plan != element) return XRT_MANAGED_ARGUMENT;
+    XrtBoundClass listener = native_class_bound(call->image, call->listener_type, source);
+    XrtNativeAcceptCall request = {.listener=call->listener,.listener_plan=listener.plan,.connection=connection,
+        .output={call->frame,call->destination,call->temporary,call->offset,call->temporary_owner_offset}};
+    XrtManagedStatus status = xrt_listener_deadline(call->listener, listener.plan, &request.deadline_ms);
+    XrOsAcceptResult result;
+    if (status == XRT_MANAGED_OK) status = xrt_native_accept_begin(&request, wait, &result);
+    return status;
+}
+
+XRAY_API XrtManagedStatus xrt_native_net_accept_finish(XrtAcceptWait *wait) {
+    XrOsAcceptResult result;
+    return xrt_native_accept_finish(wait, &result);
+}
+
 XRAY_API void xrt_native_host_file_open_read(uint32_t callable, const XrtNativeFileOpenRead *call, uint32_t source) {
     uint32_t native_class_id = xr_native_host_path_result_class(callable);
     if (!call || !native_class_id || !xrt_backing_string_matches(call->path))

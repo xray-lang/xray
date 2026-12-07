@@ -10,7 +10,7 @@
 #include "runtime/native/xnative_connect.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_net_listener.h"
-#include "runtime/native/xnative_task.h"
+#include "runtime/native/xnative_task_record.h"
 #include "runtime/native/xnative_values.h"
 #include "shared/xnative_declaration.h"
 #include "xray_native_values.h"
@@ -130,6 +130,13 @@ static void listener_run(void *context) {
     XrtBoundClass mismatch = {.ops=binding.ops,.plan=foreign.plan};
     CHECK(xrt_listener_open(&result, mismatch, options, 1) == XRT_MANAGED_ARGUMENT);
     listener_invalid_homes(billing, binding);
+    XrtBillingOwner *unrelated = NULL;
+    XrtBoundClass foreign_budget = {.plan=binding.plan};
+    CHECK(xrt_billing_owner_new(NULL, SIZE_MAX, &unrelated) == XRT_MANAGED_OK);
+    CHECK(xrt_class_backing_bind(unrelated, foreign_budget.plan, &foreign_budget.ops) == XRT_MANAGED_OK);
+    CHECK(xrt_listener_open(&result, foreign_budget, options, 1) == XRT_MANAGED_ARGUMENT && !probe->openings);
+    xrt_managed_ops_drop(foreign_budget.ops);
+    xrt_billing_owner_drop(unrelated);
     xrt_billing_owner_fail_after(billing, 0);
     CHECK(xrt_listener_open(&result, binding, options, 1) == XRT_MANAGED_OOM && !probe->openings);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
@@ -568,6 +575,18 @@ static XrtTaskStep accept_task_begin(void *context, uint32_t role, const int64_t
         XrtBillingOwner *billing = NULL;
         CHECK(xrt_native_values_prepare(xrt_value_root_current(1), &billing) == XRT_MANAGED_OK);
         XrOsAcceptResult sentinel = {XR_ACCEPT_IO, 233};
+        XrtBillingOwner *unrelated = NULL;
+        XrtNativeAcceptCall foreign = call;
+        foreign.connection.ops = NULL;
+        CHECK(xrt_billing_owner_new(NULL, SIZE_MAX, &unrelated) == XRT_MANAGED_OK);
+        CHECK(xrt_class_backing_bind(unrelated, foreign.connection.plan, &foreign.connection.ops) == XRT_MANAGED_OK);
+        XrtListenerAccept rejected = {0};
+        CHECK(xrt_listener_accept_start(foreign.listener, foreign.listener_plan, foreign.connection,
+            0, &rejected) == XRT_MANAGED_ARGUMENT && !rejected.listener);
+        CHECK(xrt_native_accept_begin(&foreign, &probe->wait, &sentinel) == XRT_MANAGED_ARGUMENT &&
+            sentinel.status == XR_ACCEPT_IO && sentinel.error == 233 && !probe->wait.request);
+        xrt_managed_ops_drop(foreign.connection.ops);
+        xrt_billing_owner_drop(unrelated);
         XrtNativeAcceptCall invalid = call;
         invalid.output.temporary_owner_offset = 0;
         CHECK(xrt_native_accept_begin(&invalid, &probe->wait, &sentinel) == XRT_MANAGED_ARGUMENT &&
@@ -585,7 +604,16 @@ static XrtTaskStep accept_task_begin(void *context, uint32_t role, const int64_t
         return (XrtTaskStep){0};
     }
     CHECK(probe->wait.ready == XRT_TASK_PARKED && result.status == XR_ACCEPT_PENDING);
-    CHECK(xrt_managed_frame_park(probe->root, probe->frame, &probe->owned) == XRT_MANAGED_OK);
+    if (probe == batch->tasks) {
+        const XrtAcceptTaskCapture captures[] = {{.borrowed=probe->task}, {0}};
+        const uint32_t before = atomic_load_explicit(&probe->task->owners, memory_order_relaxed);
+        CHECK(xrt_native_net_accept_park(&probe->wait, probe->root, probe->frame, &probe->owned,
+            NULL, 0, captures, 2) == XRT_MANAGED_ARGUMENT);
+        CHECK(!probe->owned && atomic_load_explicit(&probe->task->owners, memory_order_relaxed) == before);
+        (void)accept_task_row(probe->frame);
+    }
+    CHECK(xrt_native_net_accept_park(&probe->wait, probe->root, probe->frame, &probe->owned,
+        NULL, 0, NULL, 0) == XRT_MANAGED_OK);
     xr_mutex_lock(&batch->lock);
     ++batch->submitted;
     xr_cond_broadcast(&batch->changed);
