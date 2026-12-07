@@ -87,9 +87,10 @@ XR_FUNC XrOsAcceptResult xr_os_accept_await(const XrOsAcceptSource *source, xr_m
         xr_mutex_lock(source_lock);
         const DWORD cancelled = WSAWaitForMultipleEvents(1, events, FALSE, 0, FALSE);
         XrOsAcceptResult result;
-        if (cancelled == WSA_WAIT_TIMEOUT) result = accept_try(source, empty);
-        else if (cancelled == WSA_WAIT_EVENT_0) result = (XrOsAcceptResult){XR_ACCEPT_CANCELLED, 0};
-        else result = (XrOsAcceptResult){XR_ACCEPT_IO, WSAGetLastError()};
+        if (cancelled == WSA_WAIT_EVENT_0) result = (XrOsAcceptResult){XR_ACCEPT_CANCELLED, 0};
+        else if (cancelled != WSA_WAIT_TIMEOUT) result = (XrOsAcceptResult){XR_ACCEPT_IO, WSAGetLastError()};
+        else if (!accept_delay(deadline)) result = (XrOsAcceptResult){XR_ACCEPT_TIMEOUT, 0};
+        else result = accept_try(source, empty);
         xr_mutex_unlock(source_lock);
         if (result.status != XR_ACCEPT_PENDING) return result;
     }
@@ -134,6 +135,7 @@ XR_FUNC XrOsAcceptResult xr_os_accept_await(const XrOsAcceptSource *source, xr_m
         if (!ready) continue;
         if (fds[0].revents & POLLIN) return (XrOsAcceptResult){XR_ACCEPT_CANCELLED, 0};
         XR_CHECK(!fds[0].revents, "an accept interrupt stays live until drain");
+        if (!accept_delay(deadline)) return (XrOsAcceptResult){XR_ACCEPT_TIMEOUT, 0};
         xr_socket_t peer = accept(listener, NULL, NULL);
         if (peer == XR_INVALID_SOCKET) {
             const int error = errno;
