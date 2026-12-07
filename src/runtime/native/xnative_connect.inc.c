@@ -4,6 +4,8 @@
  * Licensed under the MIT License
  */
 
+#include "shared/xnet_error.h"
+
 typedef enum ConnectState { CONNECT_PENDING, CONNECT_DONE, CONNECT_REVOKED } ConnectState;
 
 typedef struct XrtConnectRequest {
@@ -62,6 +64,7 @@ typedef struct XrtConnectSocket {
     XrtManagedHeader *encrypted;
     XrtTcpRead *reader;
     XrOsConnectStatus status;
+    XrNetErrorKind last_code;
     ConnectTransport transport;
     XrtConnectDeadlines deadlines;
 } XrtConnectSocket;
@@ -74,6 +77,7 @@ static void connect_socket_close(XrtConnectSocket *owner) {
     XrtManagedHeader *encrypted = owner->encrypted;
     owner->descriptor = XR_INVALID_SOCKET;
     owner->encrypted = NULL;
+    if (owner->transport != CONNECT_CLOSED) owner->last_code = XR_NETERR_CLOSED;
     owner->transport = CONNECT_CLOSED;
     if (owner->reader) xrt_net_ready_cancel(owner->reader->waiting);
     xr_lock_release(&owner->transport_lock);
@@ -119,6 +123,8 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_prepare(XrtBoundClass binding, XrtMa
         XrtConnectSocket *socket = (XrtConnectSocket *)pending.value;
         xr_lock_init(&socket->transport_lock);
         socket->descriptor = XR_INVALID_SOCKET;
+        socket->status = XR_OS_CONNECT_OK;
+        socket->last_code = XR_NETERR_NONE;
         socket->transport = CONNECT_CLOSED;
         socket->deadlines = (XrtConnectDeadlines){0};
         status = xrt_managed_commit(&pending, empty);
@@ -194,18 +200,25 @@ XR_FUNC bool xrt_connect_socket_status(const XrtManagedHeader *header, const Xrt
     return true;
 }
 
-XR_FUNC XrtManagedStatus xrt_connect_socket_last_code(const XrtManagedHeader *owner,
-    const XrtValuePlan *plan, int64_t *code) {
-    XrOsConnectStatus status;
-    if (!code || !xrt_connect_socket_status(owner, plan, &status)) return XRT_MANAGED_ARGUMENT;
+static XrNetErrorKind connect_last_code(XrOsConnectStatus status) {
     switch (status) {
-    case XR_OS_CONNECT_OK: *code = 0; break;
-    case XR_OS_CONNECT_TIMEOUT: *code = 1; break;
-    case XR_OS_CONNECT_RESET: *code = 3; break;
-    case XR_OS_CONNECT_REFUSED: *code = 4; break;
-    case XR_OS_CONNECT_INVALID: *code = 8; break;
-    default: *code = 7; break;
+    case XR_OS_CONNECT_OK: return XR_NETERR_NONE;
+    case XR_OS_CONNECT_TIMEOUT: return XR_NETERR_TIMEOUT;
+    case XR_OS_CONNECT_RESET: return XR_NETERR_RESET;
+    case XR_OS_CONNECT_REFUSED: return XR_NETERR_REFUSED;
+    case XR_OS_CONNECT_INVALID: return XR_NETERR_INVALID;
+    default: return XR_NETERR_IO;
     }
+}
+
+XR_FUNC XrtManagedStatus xrt_connect_socket_last_code(const XrtManagedHeader *header,
+    const XrtValuePlan *plan, int64_t *code) {
+    if (!code || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))
+        return XRT_MANAGED_ARGUMENT;
+    XrtConnectSocket *owner = (XrtConnectSocket *)header;
+    xr_lock_acquire(&owner->transport_lock);
+    *code = owner->last_code;
+    xr_lock_release(&owner->transport_lock);
     return XRT_MANAGED_OK;
 }
 
@@ -605,7 +618,9 @@ XR_FUNC XrtManagedStatus xrt_native_connect_begin(const XrtStringBacking *litera
     else if (deadline_ms <= 0 || (uint64_t)deadline_ms <= xr_time_monotonic_ms())
         immediate = XR_OS_CONNECT_TIMEOUT;
     if (immediate != XR_OS_CONNECT_PENDING) {
-        ((XrtConnectSocket *)payload)->status = immediate;
+        XrtConnectSocket *socket = (XrtConnectSocket *)payload;
+        socket->status = immediate;
+        socket->last_code = connect_last_code(immediate);
         status = xrt_managed_slot_adopt(frame, slot, &payload);
         if (status == XRT_MANAGED_OK) *out = immediate;
         xrt_managed_drop(payload);
@@ -647,7 +662,11 @@ XR_FUNC XrtManagedStatus xrt_native_connect_finish(XrtConnectWait *wait, XrOsCon
     XrOsConnectStatus status = request->status;
     if (managed == XRT_MANAGED_OK) {
         if (status == XR_OS_CONNECT_OK) xrt_connect_socket_attach(wait->payload, &request->descriptor);
-        else ((XrtConnectSocket *)wait->payload)->status = status;
+        else {
+            XrtConnectSocket *socket = (XrtConnectSocket *)wait->payload;
+            socket->status = status;
+            socket->last_code = connect_last_code(status);
+        }
     }
     xrt_sched_unlock(request->scheduler);
     if (managed == XRT_MANAGED_OK) managed = xrt_managed_slot_adopt(wait->frame, wait->slot, &wait->payload);

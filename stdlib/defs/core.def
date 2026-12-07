@@ -2321,7 +2321,7 @@ module net {
 
   fn __tcpReadOwned {
     signature: "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?"
-    doc: "Receive available TCP bytes into a fresh byte Array under an absolute deadline; null means orderly EOF"
+    doc: "Receive TCP bytes into a fresh Array under the earlier read deadline, with 0 adding no limit; null means EOF or a stored error"
     vm: ""
     aot: ""
     vm_binding: "yieldable"

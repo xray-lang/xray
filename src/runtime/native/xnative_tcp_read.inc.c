@@ -25,7 +25,7 @@ static void tcp_read_release(void *context) {
 
 XR_FUNC XrtManagedStatus xrt_tcp_read_begin(XrtTcpRead **empty, XrtNetPoller *poller, XrtManagedHeader *header,
     const XrtValuePlan *plan, uint64_t deadline) {
-    if (!empty || *empty || !deadline || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))
+    if (!empty || *empty || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))
         return XRT_MANAGED_ARGUMENT;
     XrtBillingOwner *billing = header->ops->billing;
     if (!xrt_net_poller_matches(poller, xrt_execution_tasks(), billing)) return XRT_MANAGED_ARGUMENT;
@@ -37,7 +37,8 @@ XR_FUNC XrtManagedStatus xrt_tcp_read_begin(XrtTcpRead **empty, XrtNetPoller *po
         return XRT_MANAGED_REFCOUNT;
     }
     XrtTcpRead *read = memory;
-    *read = (XrtTcpRead){.billing=billing,.poller=poller,.deadline=deadline,.descriptor=XR_INVALID_SOCKET};
+    *read = (XrtTcpRead){.billing=billing,.poller=poller,
+        .deadline=deadline ? deadline : UINT64_MAX,.descriptor=XR_INVALID_SOCKET};
     atomic_init(&read->references, 1u);
     if (!xrt_managed_retain(header)) {
         tcp_read_release(read);
@@ -52,6 +53,8 @@ XR_FUNC XrtManagedStatus xrt_tcp_read_begin(XrtTcpRead **empty, XrtNetPoller *po
          * explicitly before a worker can invoke recv on either provenance. */
         status = XRT_MANAGED_ARGUMENT;
         if (xr_socket_set_nonblocking(owner->descriptor) == 0) {
+            if (owner->deadlines.read_ms && owner->deadlines.read_ms < read->deadline)
+                read->deadline = owner->deadlines.read_ms;
             read->connection = header;
             read->descriptor = owner->descriptor;
             owner->descriptor = XR_INVALID_SOCKET;
@@ -59,6 +62,12 @@ XR_FUNC XrtManagedStatus xrt_tcp_read_begin(XrtTcpRead **empty, XrtNetPoller *po
             owner->transport = CONNECT_READING;
             status = XRT_MANAGED_OK;
         }
+    } else if (owner->transport == CONNECT_CLOSED) {
+        read->connection = header;
+        read->result.outcome = XRT_TCP_READ_CLOSED;
+        read->complete = true;
+        owner->last_code = XR_NETERR_CLOSED;
+        status = XRT_MANAGED_OK;
     }
     xr_lock_release(&owner->transport_lock);
     if (status == XRT_MANAGED_OK) *empty = read;
@@ -75,6 +84,17 @@ static void tcp_read_set_wait(XrtConnectSocket *owner, XrtTcpRead *read, XrtNetR
     read->waiting = waiting;
     if (owner->transport == CONNECT_CLOSED) xrt_net_ready_cancel(waiting);
     xr_lock_release(&owner->transport_lock);
+}
+
+static XrNetErrorKind tcp_read_last_code(XrtTcpReadOutcome outcome) {
+    switch (outcome) {
+    case XRT_TCP_READ_BYTES: case XRT_TCP_READ_EOF: return XR_NETERR_NONE;
+    case XRT_TCP_READ_TIMEOUT: return XR_NETERR_TIMEOUT;
+    case XRT_TCP_READ_CLOSED: return XR_NETERR_CLOSED;
+    case XRT_TCP_READ_CANCELLED: return XR_NETERR_CANCELLED;
+    case XRT_TCP_READ_RESET: return XR_NETERR_RESET;
+    default: return XR_NETERR_IO;
+    }
 }
 
 /* The logical close and the single nonblocking syscall are ordered by the
@@ -109,6 +129,8 @@ static bool tcp_read_attempt(XrtConnectSocket *owner, XrtTcpRead *read, uint8_t 
             }
         }
     }
+    if (read->status == XRT_MANAGED_OK && owner->transport != CONNECT_CLOSED)
+        owner->last_code = tcp_read_last_code(outcome);
     xr_lock_release(&owner->transport_lock);
     read->result.outcome = outcome;
     read->complete = true;
@@ -161,19 +183,23 @@ XR_FUNC void xrt_tcp_read_drop(XrtTcpRead **owned) {
     XrtTcpRead *read = *owned;
     *owned = NULL;
     XrtConnectSocket *owner = (XrtConnectSocket *)read->connection;
-    xr_lock_acquire(&owner->transport_lock);
-    XR_CHECK(owner->reader == read, "retire the transport's one registered read");
-    XrtNetReadiness *waiting = read->waiting;
-    read->waiting = NULL;
-    owner->reader = NULL;
-    if (waiting) owner->transport = CONNECT_CLOSED;
-    else if (owner->transport == CONNECT_READING) {
-        owner->descriptor = read->descriptor;
-        read->descriptor = XR_INVALID_SOCKET;
-        owner->transport = CONNECT_TCP;
+    if (read->descriptor != XR_INVALID_SOCKET) {
+        xr_lock_acquire(&owner->transport_lock);
+        XR_CHECK(owner->reader == read, "retire the transport's one registered read");
+        XrtNetReadiness *waiting = read->waiting;
+        read->waiting = NULL;
+        owner->reader = NULL;
+        if (waiting) {
+            owner->last_code = XR_NETERR_CLOSED;
+            owner->transport = CONNECT_CLOSED;
+        } else if (owner->transport == CONNECT_READING) {
+            owner->descriptor = read->descriptor;
+            read->descriptor = XR_INVALID_SOCKET;
+            owner->transport = CONNECT_TCP;
+        }
+        xr_lock_release(&owner->transport_lock);
+        xrt_net_ready_abandon(&waiting);
     }
-    xr_lock_release(&owner->transport_lock);
-    xrt_net_ready_abandon(&waiting);
     xrt_managed_drop(read->connection);
     tcp_read_release(read);
 }

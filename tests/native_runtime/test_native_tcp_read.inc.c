@@ -167,7 +167,11 @@ static void read_tcp_loopback(void *context) {
 
     const XrtTcpReadOutcome expected[] = {XRT_TCP_READ_BYTES, XRT_TCP_READ_TIMEOUT, XRT_TCP_READ_CANCELLED,
         XRT_TCP_READ_CLOSED, XRT_TCP_READ_RESET};
+    const int64_t expected_code[] = {0, 1, 9, 2, 3};
+    int64_t code = -1;
     CHECK(probe->result.outcome == expected[probe->mode]);
+    CHECK(xrt_connect_socket_last_code(probe->connection, plan, &code) == XRT_MANAGED_OK &&
+        code == expected_code[probe->mode]);
     CHECK(ready.kind == (probe->mode == READ_CANCEL ? XRT_TASK_CANCELLED : XRT_TASK_VALUE));
     if (probe->mode == READ_CANCEL) CHECK(ready.source_id == 1 && probe->result.cancellation.source_id == 1);
     if (probe->mode == READ_DEADLINE) CHECK(xr_time_monotonic_ms() >= deadline);
@@ -191,6 +195,15 @@ static void read_tcp_loopback(void *context) {
 
     if (probe->mode == READ_CLOSE) CHECK(!socket_is_open(probe->descriptor));
     else CHECK(xrt_connect_socket_borrow(probe->connection, plan, &borrowed) && borrowed == probe->descriptor);
+    if (probe->mode == READ_DATA) {
+        /* EOF has settled, but its result has not left the pending read. */
+        CHECK(xrt_tcp_read_begin(&probe->operation, poller, probe->connection, plan, 0) == XRT_MANAGED_OK);
+        CHECK(!xrt_tcp_read_step(probe->operation, probe->bytes, sizeof(probe->bytes), (XrtTaskResult){0}, 1));
+        CHECK(xrt_connect_socket_close(probe->connection, plan) == XRT_MANAGED_OK);
+        CHECK(xrt_tcp_read_finish(&probe->operation, &probe->result) == XRT_MANAGED_OK);
+        CHECK(probe->result.outcome == XRT_TCP_READ_EOF && !probe->result.count);
+        CHECK(xrt_connect_socket_last_code(probe->connection, plan, &code) == XRT_MANAGED_OK && code == 2);
+    }
     CHECK(xrt_connect_socket_close(probe->connection, plan) == XRT_MANAGED_OK);
     CHECK(!xrt_billing_finalizer_count(billing) && !socket_is_open(probe->descriptor));
     if (probe->peer != XR_INVALID_SOCKET) CHECK(xr_closesocket(probe->peer) == 0);

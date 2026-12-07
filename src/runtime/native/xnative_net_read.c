@@ -7,7 +7,6 @@
 #include "base/xchecks.h"
 #include "xnative_array_backing.h"
 #include "xnative_task_record.h"
-#include "shared/xerror_codes.h"
 
 typedef struct XrtNativeTcpReadRequest {
     XrtBillingOwner *billing;
@@ -76,7 +75,7 @@ static XrtTaskHandle tcp_read_step(XrtNativeTcpReadRequest *request, XrtTaskResu
 XR_FUNC XrtManagedStatus xrt_net_tcp_read_begin(XrtNativeTcpReadWait *wait, const XrtNativeTcpReadCall *call,
     const XrtValuePlan *plan, uint32_t source) {
     if (!wait || wait->request || wait->ready || !call || !call->connection || call->maximum <= 0 ||
-        call->deadline_ms <= 0 || !xrt_class_backing_matches(call->connection, plan)) return XRT_MANAGED_ARGUMENT;
+        call->deadline_ms < 0 || !xrt_class_backing_matches(call->connection, plan)) return XRT_MANAGED_ARGUMENT;
     const size_t capacity = (size_t)call->maximum;
     if ((uint64_t)capacity != (uint64_t)call->maximum) return XRT_MANAGED_OVERFLOW;
     XrtValueRoot *values = xrt_value_root_active();
@@ -155,6 +154,5 @@ XRAY_API void xrt_native_net_tcp_read_finish(XrtNativeTcpReadWait *wait, const X
     xrt_native_net_tcp_read_drop(wait);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     xrt_native_task_check_result(result.cancellation, source);
-    if (!present && result.outcome != XRT_TCP_READ_EOF) xrt_value_failure(XR_XIR_VALUE_IO, source);
     xrt_net_read_publish(&places, present, source);
 }

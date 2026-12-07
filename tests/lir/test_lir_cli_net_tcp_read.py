@@ -21,34 +21,50 @@ export final class NetConn {
 
 export fn bytes(port: i64) {
     const deadline = time.monotonic() + 5000
-    const conn = NetConn(__connectFd("127.0.0.1", port, deadline))
+    const storage = __connectFd("127.0.0.1", port, deadline)
+    const conn = NetConn(storage)
+    assert(__setDeadlineDirection(conn, time.monotonic(), 0))
+    assert(__tcpReadOwned(conn, 4, deadline) == null)
+    print(__connLastCode(storage))
+    assert(__setDeadlineDirection(conn, 0, 0))
+    assert(__setDeadlineDirection(conn, time.monotonic(), 1))
     var bytes = Array<u8>()
-    var read = __tcpReadOwned(conn, 4, deadline)
+    var read = __tcpReadOwned(conn, 4, 0)
     while (read != null) {
         const chunk = read!
         assert(len(chunk) > 0 && len(chunk) <= 4)
         for (var i = 0; i < len(chunk); i++) { bytes.push(chunk[i]) }
-        read = __tcpReadOwned(conn, 4, deadline)
+        read = __tcpReadOwned(conn, 4, 0)
     }
+    print(__connLastCode(storage))
     var edited = bytes
     edited[0] = 19 as u8
     print(len(bytes))
     for (value in bytes) { print(value) }
     print(edited[0])
-    __closeConn(conn)
+    const alias = conn
+    __closeConn(alias)
+    print(__connLastCode(storage))
+    assert(__tcpReadOwned(conn, 4, 0) == null)
+    print(__connLastCode(storage))
     print(runtime.finalizerCount())
 }
 
 fn waitRead(port: i64, timeout: i64, ready: Atomic<i64>) -> i64 {
     const deadline = time.monotonic() + 5000
-    const conn = NetConn(__connectFd("127.0.0.1", port, deadline))
+    const storage = __connectFd("127.0.0.1", port, deadline)
+    const conn = NetConn(storage)
     if (timeout == 0) {
         print(__tcpReadOwned(conn, 1, deadline)![0])
         ready.store(1)
+    } else {
+        assert(__setDeadlineDirection(conn, deadline, 0))
     }
     const read = __tcpReadOwned(conn, 4, timeout == 0 ? deadline : time.monotonic() + timeout)
-    print(99)
-    return read == null ? 0 : 1
+    assert(read == null)
+    print(__connLastCode(storage))
+    __closeConn(conn)
+    return 0
 }
 
 export fn failure(port: i64, timeout: i64) {
@@ -122,10 +138,10 @@ def paired_peer(xray, workspace, env, mode, native):
             thread.join(timeout=9)
         assert not thread.is_alive() and observed == (["reset on close"] if mode == "reset" else [b""]), (mode, observed)
         expected = {
-            "bytes": b"6\n255\n128\n0\n65\n66\n0\n19\n0\n",
+            "bytes": b"1\n0\n6\n255\n128\n0\n65\n66\n0\n19\n2\n2\n0\n",
             "cancel": b"90\n3\n0\n",
-            "reset": b"2\n0\n",
-            "timeout": b"2\n0\n",
+            "reset": b"3\n0\n0\n",
+            "timeout": b"1\n0\n0\n",
         }
         assert result.stderr == b"" and result.stdout == expected[mode], (mode, result)
         return result.stdout

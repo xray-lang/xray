@@ -29,6 +29,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "shared/xnet_error.h"
 #include "../frontend/types/xobj_header.h"
 #include "../frontend/types/xvalue.h"
 
@@ -46,25 +47,6 @@ typedef enum {
     XR_NETCONN_UDP = 1, /* UDP datagram socket         */
     XR_NETCONN_TLS = 2, /* TLS over TCP (tls_state set) */
 } XrNetConnKind;
-
-/*
- * Portable network error codes. The numbering is a stable script-facing
- * contract: net.__connLastCode / __listenerLastCode return these values verbatim and the NetError
- * classification table in stdlib/net/net.xr maps them to enum variants,
- * so renumbering is a breaking semantic change, not a refactor.
- */
-typedef enum {
-    XR_NETERR_NONE = 0,
-    XR_NETERR_TIMEOUT = 1,
-    XR_NETERR_CLOSED = 2,
-    XR_NETERR_RESET = 3,
-    XR_NETERR_REFUSED = 4,
-    XR_NETERR_DNS = 5,
-    XR_NETERR_TLS = 6,
-    XR_NETERR_IO = 7,
-    XR_NETERR_INVALID = 8,
-    XR_NETERR_CANCELLED = 9,
-} XrNetErrorKind;
 
 /* ========== Connection handle ========== */
 
