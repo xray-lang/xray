@@ -492,7 +492,8 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
             spec->class_storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ||
             spec->class_storage == XR_NATIVE_DECLARATION_BUFFER_STORAGE ||
             spec->class_storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR ||
-            spec->class_storage == XR_NATIVE_DECLARATION_BUFFER_PTR;
+            spec->class_storage == XR_NATIVE_DECLARATION_BUFFER_PTR ||
+            spec->class_storage == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE;
         return storage && !spec->class_parent && !spec->element->view.field_count;
     }
     const XrtValuePlanSpec *payload = &spec->element->view;
@@ -851,6 +852,12 @@ static bool class_plan_retain(void *plan) {
     return plan && ((XrtValuePlan *)plan)->view.kind == XRT_VALUE_CLASS && xrt_value_plan_retain(plan);
 }
 static void class_plan_drop(void *plan) { xrt_value_plan_drop(plan); }
+XR_FUNCDEF XrtManagedLease xrt_tls_context_storage_lease(const XrtValuePlan *plan) {
+    if (!plan || plan->view.kind != XRT_VALUE_CLASS ||
+            plan->view.class_storage != XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE)
+        return (XrtManagedLease){0};
+    return (XrtManagedLease){(void *)plan, class_plan_retain, class_plan_drop};
+}
 static bool class_has_guards(const XrtValuePlanSpec *payload) {
     for (size_t i = 0; i < payload->field_count; ++i)
         if (payload->fields[i].flags & XRT_VALUE_FIELD_MUTABLE) return true;
@@ -881,6 +888,8 @@ XR_FUNCDEF XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *billing,
     if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR ||
         class_plan->view.class_storage == XR_NATIVE_DECLARATION_BUFFER_PTR)
         return xrt_buffer_pointer_bind(billing, identity, empty);
+    if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE)
+        return XRT_MANAGED_ARGUMENT;
     const XrtValuePlanSpec *payload = &class_plan->view.element->view;
     size_t guards = 0;
     if (class_has_guards(payload) && !extent_add(&guards, payload->field_count, sizeof(bool)))

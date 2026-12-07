@@ -7,6 +7,12 @@
 #include "os/os_net_connect.h"
 #include "os/os_net_tls.h"
 #include "os/os_time.h"
+#include "runtime/native/xnative_execution.h"
+#include "runtime/native/xnative_task.h"
+#include "runtime/native/xnative_tls_client.h"
+#include "runtime/native/xnative_values.h"
+#include "shared/xnative_declaration.h"
+#include "xray_native_values.h"
 #include <openssl/pem.h>
 #include <openssl/x509v3.h>
 #include <stdio.h>
@@ -104,22 +110,30 @@ static xr_socket_t connect_loopback(uint16_t port, bool ipv6) {
     return client;
 }
 
+static bool waiting(XrOsTlsStatus status) {
+    return status == XR_OS_TLS_WANT_READ || status == XR_OS_TLS_WANT_WRITE;
+}
+
+static void wait_ready(xr_socket_t socket, XrOsTlsStatus outcome, uint64_t deadline_ms) {
+    const uint64_t now = xr_time_monotonic_ms();
+    if (now >= deadline_ms) return;
+    const int delay = (int)(deadline_ms - now);
+#ifdef XR_OS_WINDOWS
+    WSAPOLLFD fd = {.fd=socket,
+        .events=(SHORT)(outcome == XR_OS_TLS_WANT_READ ? POLLRDNORM : POLLWRNORM)};
+    CHECK(WSAPoll(&fd, 1, delay) >= 0);
+#else
+    struct pollfd fd = {.fd=socket,
+        .events=(short)(outcome == XR_OS_TLS_WANT_READ ? POLLIN : POLLOUT)};
+    CHECK(xr_os_connect_poll(&fd, 1, delay) >= 0);
+#endif
+}
+
 static XrOsTlsStatus drive(XrOsTlsClient *client, uint64_t deadline_ms) {
     for (;;) {
         XrOsTlsStatus outcome = xr_os_tls_client_step(client);
-        if (outcome != XR_OS_TLS_WANT_READ && outcome != XR_OS_TLS_WANT_WRITE) return outcome;
-        const uint64_t now = xr_time_monotonic_ms();
-        if (now >= deadline_ms) continue;
-        const int delay = (int)(deadline_ms - now);
-#ifdef XR_OS_WINDOWS
-        WSAPOLLFD fd = {.fd=xr_os_tls_client_socket(client),
-            .events=(SHORT)(outcome == XR_OS_TLS_WANT_READ ? POLLRDNORM : POLLWRNORM)};
-        CHECK(WSAPoll(&fd, 1, delay) >= 0);
-#else
-        struct pollfd fd = {.fd=xr_os_tls_client_socket(client),
-            .events=(short)(outcome == XR_OS_TLS_WANT_READ ? POLLIN : POLLOUT)};
-        CHECK(xr_os_connect_poll(&fd, 1, delay) >= 0);
-#endif
+        if (!waiting(outcome)) return outcome;
+        wait_ready(xr_os_tls_client_socket(client), outcome, deadline_ms);
     }
 }
 
@@ -304,6 +318,8 @@ static void run_client(uint16_t port, const char *host, const char *ca, int wait
     CHECK(!client && socket == XR_INVALID_SOCKET);
 }
 
+#include "test_tls_native_execution.inc.c"
+
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--make-identity")) {
         make_identity();
@@ -313,6 +329,10 @@ int main(int argc, char **argv) {
     const int port = atoi(argv[1]), wait_ms = atoi(argv[4]);
     CHECK(port > 0 && port <= UINT16_MAX && wait_ms > 0 && wait_ms < 10000);
     const char *ca = !strcmp(argv[3], "-") ? NULL : argv[3];
+    if (argc == 8 && !strncmp(argv[7], "managed-", sizeof("managed-") - 1)) {
+        run_managed((uint16_t)port, argv[2], ca, argv[7]);
+        return 0;
+    }
     run_client((uint16_t)port, argv[2], ca, wait_ms, atoi(argv[5]) != 0, atoi(argv[6]) != 0,
         argc == 8 ? argv[7] : NULL);
     return 0;

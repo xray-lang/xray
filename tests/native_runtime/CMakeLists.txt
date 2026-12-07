@@ -490,7 +490,7 @@ set_tests_properties(native_connect PROPERTIES TIMEOUT 30 LABELS "unit;native-ru
 if(TARGET xray_os_tls_client)
     add_executable(test_os_tls_client test_os_tls_client.c)
     target_include_directories(test_os_tls_client PRIVATE "${PROJECT_SOURCE_DIR}/src")
-    target_link_libraries(test_os_tls_client PRIVATE xray_os_tls_client xray_native_runtime)
+    target_link_libraries(test_os_tls_client PRIVATE xray_native_tls_client)
     set_target_properties(test_os_tls_client PROPERTIES
         C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
     if(MSVC)

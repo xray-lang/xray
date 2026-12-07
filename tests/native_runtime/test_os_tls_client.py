@@ -169,6 +169,55 @@ def check_records(binary, workspace, mode, status, *, mutual=False):
         assert not server.is_alive() and observations == expected, observations
 
 
+def check_managed(binary, workspace, mode):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(workspace / "server.pem", workspace / "key.pem")
+    observations = []
+    with socket.socket(socket.AF_INET) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(8)
+
+        def serve():
+            try:
+                peer, _ = listener.accept()
+                with peer:
+                    peer.settimeout(6)
+                    with context.wrap_socket(peer, server_side=True, suppress_ragged_eofs=False) as tls:
+                        observations.append("verified")
+                        if mode == "managed-exchange":
+                            observations.append(bytes(receive_exact(tls, 3)))
+                            tls.sendall(bytes([0xFF, 0, 0x89, 0x0A]))
+                            assert tls.recv(1) == b""
+                            with tls.unwrap():
+                                observations.append("close alert")
+                        elif mode == "managed-close":
+                            observations.append(tls.recv(1))
+            except ssl.SSLEOFError:
+                observations.append("transport closed")
+            except ConnectionError:
+                observations.append("transport closed")
+            except ssl.SSLError:
+                observations.append("verification failed")
+
+        server = Thread(target=serve)
+        server.start()
+        try:
+            port = listener.getsockname()[1]
+            host = "other.xray.test" if mode == "managed-reject" else "tls.xray.test"
+            assert run([binary, port, host, "ca.pem", 5000, 0, 0, mode], workspace) == mode.encode() + b"\n"
+        finally:
+            server.join(timeout=9)
+        expected = {
+            "managed-exchange": ["verified", bytes([0, 0x80, 0xFF]), "close alert"],
+            "managed-close": ["verified", "transport closed"],
+            "managed-cancel": ["transport closed"],
+            "managed-reject": ["verification failed"],
+        }
+        assert not server.is_alive() and observations == expected[mode], observations
+
+
 def main():
     binary = Path(sys.argv[1]).resolve()
     with TemporaryDirectory(prefix="xray-tls-client-") as directory:
@@ -197,6 +246,8 @@ def main():
         check_records(binary, workspace, "late-alert", b"close deadline expired")
         check_records(binary, workspace, "unread", b"unread application data rejected")
         check_records(binary, workspace, "cancelled", b"pending record cancelled")
+        for mode in ("managed-exchange", "managed-close", "managed-cancel", "managed-reject"):
+            check_managed(binary, workspace, mode)
 
 
 if __name__ == "__main__":
