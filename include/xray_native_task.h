@@ -290,6 +290,13 @@ XRAY_API void xrt_native_task_frame_free(void *frame);
  * Failure drops the supplied callee and all of its delayed frames. */
 XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t frame_size,
     XrtTaskResume resume, XrtTaskFrameDrop drop, void **saved, uint32_t source_id);
+/* Reserve the continuation before a callee can register a wait. The first
+ * step borrows its context for the duration of this call. Only a pending
+ * step publishes the frame through empty; the caller finishes populating
+ * it before returning to the scheduler. Immediate return or failure frees
+ * both unused reservations without running the uninitialised frame's drop. */
+XRAY_API XrtTaskStep xrt_native_task_start_caller(XrtTaskStep (*start)(void *), void *context,
+    size_t frame_size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty, uint32_t source_id);
 XRAY_API bool xrt_native_task_is_ready(XrtTaskHandle, uint32_t source_id);
 /* Blocks the calling thread, without suspending its task, until the body of
  * a Thread returns; the caller's processor serves other tasks meanwhile. It

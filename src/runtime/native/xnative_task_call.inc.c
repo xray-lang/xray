@@ -98,15 +98,29 @@ static XrtTaskStep task_call_resume(void *context, XrtTaskResult input) {
 typedef struct TaskCallAllocation {
     TaskCallChain *chain;
     XrtTaskCaller *caller;
-    size_t size;
-    uint32_t source;
 } TaskCallAllocation;
 
-static void task_call_allocate(void *context) {
-    TaskCallAllocation *allocation = context;
-    if (!allocation->chain)
-        allocation->chain = xrt_native_task_frame_allocate(sizeof(*allocation->chain), allocation->source);
-    allocation->caller = xrt_native_task_frame_allocate(allocation->size, allocation->source);
+static XrtManagedStatus task_call_allocate(TaskCallAllocation *allocation, size_t size) {
+    void *memory = NULL;
+    if (!allocation->chain) {
+        XrtManagedStatus status = xrt_native_task_frame_allocate_checked(sizeof(TaskCallChain), &memory);
+        if (status != XRT_MANAGED_OK) return status;
+        allocation->chain = memory;
+        memory = NULL;
+    }
+    XrtManagedStatus status = xrt_native_task_frame_allocate_checked(size, &memory);
+    if (status == XRT_MANAGED_OK) allocation->caller = memory;
+    return status;
+}
+
+static XrtTaskStep task_call_attach(TaskCallChain *chain, XrtTaskCaller *caller,
+    XrtTaskResume resume, XrtTaskFrameDrop drop, void **saved) {
+    *caller = (XrtTaskCaller){.resume=resume, .drop=drop, .cancel_masked=xrt_native_task_cancel_masked()};
+    if (chain->last) chain->last->next = caller;
+    else chain->first = caller;
+    chain->last = caller;
+    *saved = caller;
+    return task_call_park(chain);
 }
 
 XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t size,
@@ -116,19 +130,57 @@ XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t siz
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     }
     bool nested = callee.resume == task_call_resume;
-    TaskCallAllocation allocation = {.chain=nested ? callee.frame : NULL, .size=size, .source=source};
-    XrtExecutionFailure failure = {0};
-    if (!xrt_execution_task_guard(task_call_allocate, &allocation, &failure)) {
+    TaskCallAllocation allocation = {.chain=nested ? callee.frame : NULL};
+    XrtManagedStatus status = task_call_allocate(&allocation, size);
+    if (status != XRT_MANAGED_OK) {
         if (callee.drop_frame) callee.drop_frame(callee.frame);
         if (!nested) xrt_native_task_frame_free(allocation.chain);
-        xrt_execution_rethrow_take(&failure);
+        xrt_native_managed_failure(status, source);
     }
-    TaskCallChain *chain = allocation.chain;
-    if (!nested) chain->inner = callee;
-    *allocation.caller = (XrtTaskCaller){.resume=resume, .drop=drop, .cancel_masked=xrt_native_task_cancel_masked()};
-    if (chain->last) chain->last->next = allocation.caller;
-    else chain->first = allocation.caller;
-    chain->last = allocation.caller;
-    *saved = allocation.caller;
-    return task_call_park(chain);
+    if (!nested) allocation.chain->inner = callee;
+    return task_call_attach(allocation.chain, allocation.caller, resume, drop, saved);
+}
+
+typedef struct TaskCallStart {
+    XrtTaskStep (*start)(void *);
+    void *context;
+    XrtTaskStep step;
+} TaskCallStart;
+
+static void task_call_start(void *context) {
+    TaskCallStart *call = context;
+    call->step = call->start(call->context);
+}
+
+XRAY_API XrtTaskStep xrt_native_task_start_caller(XrtTaskStep (*start)(void *), void *context,
+    size_t size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty, uint32_t source) {
+    if (!start || !empty || *empty || !resume || !drop || size < sizeof(XrtTaskCaller))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    TaskCallAllocation allocation = {0};
+    XrtManagedStatus status = task_call_allocate(&allocation, size);
+    if (status != XRT_MANAGED_OK) {
+        xrt_native_task_frame_free(allocation.chain);
+        xrt_native_managed_failure(status, source);
+    }
+    TaskCallStart call = {.start=start, .context=context};
+    XrtExecutionFailure failure = {0};
+    bool returned = xrt_execution_task_guard(task_call_start, &call, &failure);
+    XrtTaskStep child = call.step;
+    if (!returned || !child.wait_for || !child.resume) {
+        xrt_native_task_frame_free(allocation.caller);
+        xrt_native_task_frame_free(allocation.chain);
+        if (!returned) xrt_execution_rethrow_take(&failure);
+        if (!child.wait_for) return child;
+        if (child.drop_frame) child.drop_frame(child.frame);
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    }
+    if (child.resume == task_call_resume) {
+        /* The child already owns its chain. Linking never allocates after a
+         * first step can publish a wait or hand off its result destination. */
+        xrt_native_task_frame_free(allocation.chain);
+        allocation.chain = child.frame;
+    } else {
+        allocation.chain->inner = child;
+    }
+    return task_call_attach(allocation.chain, allocation.caller, resume, drop, empty);
 }
