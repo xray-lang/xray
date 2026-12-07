@@ -357,7 +357,7 @@ static void pipe_owned_posix(void) {
     CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed);
 }
 
-static XrOsPipeProgress pipe_posix_finish(XrOsPipeOperation *operation) {
+static XrOsPipeProgress pipe_posix_finish_at(XrOsPipeOperation *operation, int caller_line) {
     const struct timespec step = {.tv_nsec=1000000};
     for (unsigned attempt = 0; attempt < 10000; ++attempt) {
         XrOsPipeProgress progress = {0};
@@ -365,9 +365,11 @@ static XrOsPipeProgress pipe_posix_finish(XrOsPipeOperation *operation) {
         if (progress.terminal) return progress;
         (void)nanosleep(&step, NULL);
     }
-    CHECK(false);
+    fprintf(stderr, "owned pipe %d: operation did not complete\n", caller_line);
+    exit(1);
     return (XrOsPipeProgress){0};
 }
+#define pipe_posix_finish(operation) pipe_posix_finish_at(operation, __LINE__)
 
 static void pipe_posix_close_operation(XrOsPipeOperation *operation) {
     bool closed = false;

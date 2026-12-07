@@ -16,6 +16,7 @@
 #include <stdatomic.h>
 
 typedef struct OwnedPipe OwnedPipe;
+enum { PIPE_WORKER_READY = 1u, PIPE_CANCEL_REQUESTED = 2u, PIPE_COMPLETE = 4u };
 typedef struct OwnedPipeOp {
     XrOsPipeOperation *anchor;
     struct OwnedPipeOp *next;
@@ -27,7 +28,7 @@ typedef struct OwnedPipeOp {
     size_t length;
     XrOsPipeProgress result;
     XrOsPipeCompletion completion;
-    atomic_bool complete;
+    atomic_uint worker_flags;
     bool started;
 #if defined(XR_OS_MACOS)
     bool suppresses_sigpipe;
@@ -106,8 +107,12 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_open(const XrOsIoPolicy *memory, const XrOsPi
 
 static void owned_pipe_publish(OwnedPipeOp *operation) {
     const XrOsPipeCompletion completion = operation->completion;
-    atomic_store_explicit(&operation->complete, true, memory_order_release);
+    atomic_fetch_or_explicit(&operation->worker_flags, PIPE_COMPLETE, memory_order_release);
     if (completion.notify) completion.notify(completion.context);
+}
+
+static bool owned_pipe_complete(const OwnedPipeOp *operation) {
+    return (atomic_load_explicit(&operation->worker_flags, memory_order_acquire) & PIPE_COMPLETE) != 0;
 }
 
 static void owned_pipe_cancelled(void *context) {
@@ -152,9 +157,7 @@ static XrOsIoStatus owned_pipe_restore(OwnedPipeOp *operation) {
 }
 #endif
 
-static void *owned_pipe_worker(void *context) {
-    OwnedPipeOp *operation = context;
-    pthread_cleanup_push(owned_pipe_cancelled, operation);
+static void owned_pipe_transfer(OwnedPipeOp *operation) {
     const bool writing = operation->end == XR_OS_PIPE_WRITE;
     int mask_error = 0;
 #if !defined(XR_OS_MACOS)
@@ -185,6 +188,16 @@ static void *owned_pipe_worker(void *context) {
             operation->result.count = (size_t)count;
         }
     }
+}
+
+static void *owned_pipe_worker(void *context) {
+    OwnedPipeOp *operation = context;
+    pthread_cleanup_push(owned_pipe_cancelled, operation);
+    /* A cancellation request before the cleanup is installed stays in the
+     * shared word. Later requests can safely interrupt the actual syscall. */
+    unsigned flags = atomic_fetch_or_explicit(&operation->worker_flags, PIPE_WORKER_READY, memory_order_acq_rel);
+    if (flags & PIPE_CANCEL_REQUESTED) operation->result.status = XR_OS_IO_CANCELLED;
+    else owned_pipe_transfer(operation);
     pthread_cleanup_pop(0);
     /* The syscall's result has won. Cancellation cannot interrupt its delivery. */
     (void)pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, NULL);
@@ -193,10 +206,12 @@ static void *owned_pipe_worker(void *context) {
 }
 
 static XrOsIoStatus owned_pipe_cancel(OwnedPipeOp *operation) {
-    if (!operation->started || atomic_load_explicit(&operation->complete, memory_order_acquire))
+    if (!operation->started || owned_pipe_complete(operation)) return XR_OS_IO_OK;
+    unsigned flags = atomic_fetch_or_explicit(&operation->worker_flags, PIPE_CANCEL_REQUESTED, memory_order_acq_rel);
+    if (!(flags & PIPE_WORKER_READY) || (flags & PIPE_COMPLETE))
         return XR_OS_IO_OK;
     int error = pthread_cancel(operation->thread);
-    if (!error || (error == ESRCH && atomic_load_explicit(&operation->complete, memory_order_acquire)))
+    if (!error || (error == ESRCH && owned_pipe_complete(operation)))
         return XR_OS_IO_OK;
     return io_errno_status(error);
 }
@@ -218,7 +233,7 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_begin(XrOsPipeOwner *owner, const XrOsPipeReq
         OwnedPipeOp *state = storage;
         *state = (OwnedPipeOp){.anchor=operation, .pipe=pipe, .descriptor=pipe->ends[request->end],
             .length=request->length, .end=request->end, .completion=request->completion};
-        atomic_init(&state->complete, false);
+        atomic_init(&state->worker_flags, 0);
         operation->state = state;
         state->next = pipe->operations;
         pipe->operations = state;
@@ -262,7 +277,7 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_poll(XrOsPipeOperation *owner, XrOsPipeProgre
     OwnedPipeOp *operation = owned_pipe_operation(owner);
     if (!operation || !output) return XR_OS_IO_BAD_ARGUMENT;
     XrOsPipeProgress progress = {0};
-    if (atomic_load_explicit(&operation->complete, memory_order_acquire)) {
+    if (owned_pipe_complete(operation)) {
         progress = operation->result;
         progress.terminal = true;
         if (operation->end == XR_OS_PIPE_READ && progress.status == XR_OS_IO_OK)
@@ -282,7 +297,7 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_operation_close(XrOsPipeOperation *owner, boo
     if (!owner->state) { *closed = true; return XR_OS_IO_OK; }
     OwnedPipeOp *operation = owned_pipe_operation(owner);
     if (!operation) return XR_OS_IO_BAD_ARGUMENT;
-    if (!atomic_load_explicit(&operation->complete, memory_order_acquire)) {
+    if (!owned_pipe_complete(operation)) {
         XrOsIoStatus status = owned_pipe_cancel(operation);
         if (status == XR_OS_IO_OK) *closed = false;
         return status;
