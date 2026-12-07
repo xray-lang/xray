@@ -274,7 +274,8 @@ typedef enum XrLirExternKind {
     XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT,
     XR_LIR_EXTERN_RUNTIME_LIVE_BYTES,
     XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS,
-    XR_LIR_EXTERN_RUNTIME_SHARED_BYTES
+    XR_LIR_EXTERN_RUNTIME_SHARED_BYTES,
+    XR_LIR_EXTERN_SYS_THREAD_YIELD
 } XrLirExternKind;
 
 typedef struct XrLirMathExternal {
@@ -284,7 +285,15 @@ typedef struct XrLirMathExternal {
     XrLirType result_type;
 } XrLirMathExternal;
 
-XR_FUNC const char *xr_lir_i64_host_external_name(XrLirExternKind kind);
+typedef struct XrLirHostExternal {
+    const char *name;
+    XrLirType result;
+    uint32_t parameter_count;
+} XrLirHostExternal;
+
+XR_FUNC XrLirHostExternal xr_lir_host_external(XrLirExternKind kind);
+XR_FUNC bool xr_lir_host_external_signature(XrLirHostExternal, const char *, size_t,
+    const XrLirType *, uint32_t, XrLirType);
 XR_FUNC XrLirMathExternal xr_lir_math_external(XrLirExternKind kind);
 XR_FUNC bool xr_lir_math_external_signature(XrLirMathExternal, const char *, size_t,
     const XrLirType *, uint32_t, XrLirType);

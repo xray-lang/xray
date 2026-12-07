@@ -2569,11 +2569,9 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
         XrLirMathExternal math = xr_lir_math_external(f->extern_kind);
         if (math.name) return xr_lir_math_external_signature(math, f->name, f->name_length,
             f->parameter_types, f->parameter_count, f->result);
-        const char *host_name = xr_lir_i64_host_external_name(f->extern_kind);
-        if (host_name) return f->result == XR_LIR_I64 &&
-            f->parameter_count == (f->extern_kind == XR_LIR_EXTERN_UTC_OFFSET_AT ? 1u : 0u) &&
-            (!f->parameter_count || f->parameter_types[0] == XR_LIR_I64) &&
-            f->name_length == strlen(host_name) && !memcmp(f->name, host_name, f->name_length);
+        XrLirHostExternal host = xr_lir_host_external(f->extern_kind);
+        if (host.name) return xr_lir_host_external_signature(host, f->name, f->name_length,
+            f->parameter_types, f->parameter_count, f->result);
         if (f->result != XR_LIR_UNIT) return false;
         if (f->extern_kind == XR_LIR_EXTERN_PRINT_STRING)
             return f->parameter_count == 2 && f->parameter_types[0] == XR_LIR_PTR &&

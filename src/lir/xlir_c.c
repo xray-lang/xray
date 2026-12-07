@@ -492,7 +492,7 @@ static const char *c_external_name(XrLirExternKind kind) {
     case XR_LIR_EXTERN_PRINT_STRING: return "xrt_print_string";
     case XR_LIR_EXTERN_ASSERT_CONDITION: return "xrt_assert_condition";
     default: {
-        const char *host_name = xr_lir_i64_host_external_name(kind);
+        const char *host_name = xr_lir_host_external(kind).name;
         return host_name ? host_name : xr_lir_math_external(kind).name;
     }
     }
