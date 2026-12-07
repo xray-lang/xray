@@ -77,7 +77,8 @@ else()
     endif()
 endif()
 
-target_sources(xray_native_runtime_objects PRIVATE xnative_channel.c xnative_channel_task.c xnative_channel_pump.c xnative_sleep.c)
+target_sources(xray_native_runtime_objects PRIVATE xnative_channel.c xnative_channel_task.c xnative_channel_pump.c
+    xnative_sleep.c xnative_tls_ready.c)
 
 
 # Build the private transport only against a real provider. The installed
@@ -100,7 +101,7 @@ if(ENABLE_TLS)
         else()
             target_compile_options(xray_os_tls_client PRIVATE -Wall -Wextra -Werror -pedantic)
         endif()
-        add_library(xray_native_tls_client STATIC xnative_tls_client.c xnative_tls_ready.c xnative_tls_task.c)
+        add_library(xray_native_tls_client STATIC xnative_tls_client.c xnative_tls_task.c xnative_tls_native.c)
         target_include_directories(xray_native_tls_client PRIVATE "${PROJECT_SOURCE_DIR}/src")
         target_link_libraries(xray_native_tls_client PUBLIC xray_os_tls_client xray_native_runtime)
         set_target_properties(xray_native_tls_client PROPERTIES

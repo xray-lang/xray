@@ -8,10 +8,12 @@
 #include "os/os_net_readiness.h"
 #include "os/os_net_tls.h"
 #include "os/os_time.h"
+#include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_net_listener.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_tls_client.h"
+#include "runtime/native/xnative_tls_native.h"
 #include "runtime/native/xnative_tls_task.h"
 #include "runtime/native/xnative_values.h"
 #include "shared/xnative_declaration.h"
@@ -395,6 +397,7 @@ static void run_client(uint16_t port, const char *host, const char *ca, int wait
 
 #include "test_tls_native_execution.inc.c"
 #include "test_tls_server_execution.inc.c"
+#include "test_tls_native_abi.inc.c"
 
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--make-identity")) {
@@ -410,6 +413,12 @@ int main(int argc, char **argv) {
     }
     if (argc == 4 && !strcmp(argv[1], "--managed-server")) {
         run_managed_server(argv[2], atoi(argv[3]) != 0);
+        return 0;
+    }
+    if (argc == 6 && !strcmp(argv[1], "--handshake-abi")) {
+        const int port = atoi(argv[2]);
+        CHECK(port > 0 && port <= UINT16_MAX);
+        run_tls_abi((uint16_t)port, argv[3], argv[4], atoi(argv[5]) != 0);
         return 0;
     }
     CHECK(argc == 7 || argc == 8);

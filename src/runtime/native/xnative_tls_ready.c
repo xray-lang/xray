@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "xnative_tls_ready.h"
+#include "xnative_managed.h"
 #include "xnative_task_record.h"
 #include "base/xchecks.h"
 #include "os/os_net_readiness.h"
@@ -14,6 +15,7 @@ struct XrtTlsReadiness {
     XrtTlsReadiness *next;
     XrtTlsPoller *poller;
     XrtExternalWait wait;
+    XrtManagedHeader *guard;
     xr_socket_t descriptor;
     uint64_t deadline;
     short events;
@@ -70,6 +72,8 @@ static void ready_retire(void *context) {
  * the producer drops it from the watched set and leaves scheduler delivery. */
 static void ready_notify(XrtTlsReadiness *ready) {
     XrtTlsPoller *poller = ready->poller;
+    xrt_managed_drop(ready->guard);
+    ready->guard = NULL;
     xrt_sched_external_complete(&ready->wait);
     xr_mutex_lock(&poller->lock);
     ready->notified = true;
@@ -215,16 +219,47 @@ XR_FUNC bool xrt_tls_poller_matches(const XrtTlsPoller *poller, XrtScheduler *sc
     return poller && poller->scheduler == scheduler && poller->billing == billing;
 }
 
-XR_FUNC XrtManagedStatus xrt_tls_ready_arm(XrtTlsPoller *poller, xr_socket_t descriptor, XrOsTlsStatus want,
+XR_FUNC XrtManagedStatus xrt_tls_poller_for_execution(XrtScheduler *scheduler, XrtBillingOwner *billing,
+    XrtTlsPoller **empty) {
+    if (!empty || *empty || !scheduler || scheduler != xrt_execution_tasks() || !scheduler->core || !billing)
+        return XRT_MANAGED_ARGUMENT;
+    xrt_sched_lock(scheduler);
+    XrtTlsPoller *poller = scheduler->tls_poller;
+    xrt_sched_unlock(scheduler);
+    if (!poller) {
+        XrtTlsPoller *created = NULL;
+        XrtManagedStatus status = xrt_tls_poller_new(scheduler, billing, &created);
+        if (status != XRT_MANAGED_OK) return status;
+        xrt_sched_lock(scheduler);
+        if (!scheduler->tls_poller) {
+            scheduler->tls_poller = created;
+            created = NULL;
+        }
+        poller = scheduler->tls_poller;
+        xrt_sched_unlock(scheduler);
+        xrt_tls_poller_drop(&created);
+    }
+    if (!xrt_tls_poller_matches(poller, scheduler, billing)) return XRT_MANAGED_ARGUMENT;
+    *empty = poller;
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNC XrtManagedStatus xrt_tls_ready_arm(XrtTlsPoller *poller, XrtManagedHeader *guard,
+    xr_socket_t descriptor, XrOsTlsStatus want,
     uint64_t deadline, XrtTlsReadiness **empty) {
-    if (!poller || poller->scheduler != xrt_execution_tasks() ||
+    if (!poller || poller->scheduler != xrt_execution_tasks() || !guard || !guard->ops ||
+            guard->ops->billing != poller->billing ||
             descriptor == XR_INVALID_SOCKET || !deadline || !empty || *empty ||
             (want != XR_OS_TLS_WANT_READ && want != XR_OS_TLS_WANT_WRITE)) return XRT_MANAGED_ARGUMENT;
     void *memory = NULL;
     XrtManagedStatus status = xrt_managed_metadata_allocate(poller->billing, sizeof(XrtTlsReadiness), &memory);
     if (status != XRT_MANAGED_OK) return status;
+    if (!xrt_managed_retain(guard)) {
+        xrt_managed_metadata_free(poller->billing, memory, sizeof(XrtTlsReadiness));
+        return XRT_MANAGED_REFCOUNT;
+    }
     XrtTlsReadiness *ready = memory;
-    *ready = (XrtTlsReadiness){.poller=poller,.descriptor=descriptor,.deadline=deadline,
+    *ready = (XrtTlsReadiness){.poller=poller,.guard=guard,.descriptor=descriptor,.deadline=deadline,
         .events=want == XR_OS_TLS_WANT_READ ? XR_OS_NET_POLL_READ : XR_OS_NET_POLL_WRITE};
     atomic_init(&ready->references, 2);
     atomic_init(&ready->cancelled, false);
@@ -234,6 +269,7 @@ XR_FUNC XrtManagedStatus xrt_tls_ready_arm(XrtTlsPoller *poller, xr_socket_t des
     xrt_sched_unlock(poller->scheduler);
     if (status != XRT_MANAGED_OK) {
         xrt_managed_metadata_free(poller->billing, ready, sizeof(*ready));
+        xrt_managed_drop(guard);
         return status;
     }
     atomic_fetch_add_explicit(&poller->live, 1, memory_order_relaxed);
@@ -255,17 +291,17 @@ XR_FUNC bool xrt_tls_ready_take(XrtTlsReadiness **owned, XrOsTlsStatus *out) {
     xr_mutex_unlock(&ready->poller->lock);
     if (notified) {
         xrt_sched_external_release(&ready->wait);
-        xrt_tls_ready_drop(owned);
+        *owned = NULL;
+        ready_release(ready);
     }
     return notified;
 }
 
-XR_FUNC void xrt_tls_ready_drop(XrtTlsReadiness **owned) {
+XR_FUNC void xrt_tls_ready_abandon(XrtTlsReadiness **owned) {
     if (!owned || !*owned) return;
     XrtTlsReadiness *ready = *owned;
-    xr_mutex_lock(&ready->poller->lock);
-    XR_CHECK(ready->notified, "retire descriptor readiness before dropping its receiver");
-    xr_mutex_unlock(&ready->poller->lock);
+    xrt_sched_external_forget_receiver(&ready->wait);
+    xrt_tls_ready_cancel(ready);
     *owned = NULL;
     ready_release(ready);
 }

@@ -671,6 +671,29 @@ static XrtManagedStatus native_class_lookup(struct XrtNativeValues *values, cons
 #include "xnative_net_listener.h"
 #include "xnative_buffer_storage.h"
 
+/* Borrow the already bound plan without reopening the value root or image cache. */
+static XrtManagedStatus native_class_bound_lookup(const XrtValueRoot *root, const XrtValueImage *image,
+    uint32_t type, XrtBoundClass *binding) {
+    if (!root || !native_values_accepts_work(root) || !root->managed) return XRT_MANAGED_ARGUMENT;
+    const struct XrtNativeValues *values = root->managed;
+    if (values->state && values->state_image == image) return xrt_module_state_class(values->state, type, binding);
+    NativeEnvironmentImage *head = atomic_load_explicit(&values->images, memory_order_acquire);
+    const NativeEnvironmentImage *bound = find_environment_image(head, image, (XrtManagedLease){0});
+    return bound ? xrt_value_image_class(bound->plans, type, binding) : XRT_MANAGED_ARGUMENT;
+}
+
+XR_FUNC XrtManagedStatus xrt_native_net_conn_plan(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *owner, const XrtValuePlan **empty) {
+    if (!image || !type || !owner || !empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XrtBoundClass binding = {0};
+    XrtManagedStatus status = native_class_bound_lookup(xrt_value_root_active(), image, type, &binding);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!xrt_connect_socket_binding_matches(binding) || !xrt_class_backing_matches(owner, binding.plan))
+        return XRT_MANAGED_ARGUMENT;
+    *empty = binding.plan;
+    return XRT_MANAGED_OK;
+}
+
 static XrtBoundClass native_class(const XrtValueImage *image, uint32_t type, uint32_t source) {
     XrtBoundClass binding = {0};
     XrtManagedStatus status = native_class_lookup(native_values(source), image, type, &binding);
@@ -678,34 +701,17 @@ static XrtBoundClass native_class(const XrtValueImage *image, uint32_t type, uin
     return binding;
 }
 
-/* A live Class already belongs to its receiving image. Accesses use that
- * bound plan without reopening either the value root or the image cache. */
-static XrtManagedStatus native_class_lookup_bound(const XrtValueRoot *root,
-    const XrtValueImage *image, uint32_t type, XrtBoundClass *binding) {
-    XrtManagedStatus status = XRT_MANAGED_ARGUMENT;
-    if (native_values_accepts_work(root) && root->managed) {
-        const struct XrtNativeValues *values = root->managed;
-        if (values->state && values->state_image == image)
-            status = xrt_module_state_class(values->state, type, binding);
-        else {
-            NativeEnvironmentImage *head = atomic_load_explicit(&values->images, memory_order_acquire);
-            const NativeEnvironmentImage *bound = find_environment_image(head, image, (XrtManagedLease){0});
-            if (bound) status = xrt_value_image_class(bound->plans, type, binding);
-        }
-    }
-    return status;
-}
 XR_FUNC XrtManagedStatus xrt_native_values_bound_class_plan(const XrtValueRoot *root,
     const XrtValueImage *image, uint32_t type, const XrtValuePlan **empty) {
     if (!empty || *empty) return XRT_MANAGED_ARGUMENT;
     XrtBoundClass binding = {0};
-    XrtManagedStatus status = native_class_lookup_bound(root,image,type,&binding);
+    XrtManagedStatus status = native_class_bound_lookup(root, image, type, &binding);
     if (status == XRT_MANAGED_OK) *empty = binding.plan;
     return status;
 }
 static XrtBoundClass native_class_bound(const XrtValueImage *image, uint32_t type, uint32_t source) {
     XrtBoundClass binding = {0};
-    XrtManagedStatus status = native_class_lookup_bound(xrt_value_root_active(),image,type,&binding);
+    XrtManagedStatus status = native_class_bound_lookup(xrt_value_root_active(), image, type, &binding);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     return binding;
 }

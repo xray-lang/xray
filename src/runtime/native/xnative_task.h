@@ -188,6 +188,8 @@ struct XrtScheduler {
     /* The root's held channel waiter, made by its first blocking i64
      * operation. Each task makes its own. */
     void *root_held;
+    /* Lazy provider readiness, retired after the external waits and frames. */
+    struct XrtTlsPoller *tls_poller;
     /* The processors, their run queues, the threads that hold them and the
      * lock that guards the scheduler records. xrt_sched_init creates it and
      * xrt_sched_dispose frees it last. */
@@ -384,6 +386,9 @@ XR_FUNC void xrt_sched_external_complete(void *wait);
 /* A reawakened owner may observe its result before the producer's scheduler
  * callback has taken the core hold. Confirm delivery before joining it. */
 XR_FUNC bool xrt_sched_external_delivered(const XrtExternalWait *wait);
+/* An unwinding receiver leaves the stable producer registered without
+ * leaving its Task or root epoch available for a later notification. */
+XR_FUNC void xrt_sched_external_forget_receiver(XrtExternalWait *wait);
 /* The wait's owner calls this after joining, or if no producer started. */
 XR_FUNC void xrt_sched_external_release(XrtExternalWait *wait);
 /* How many times tasks and the root suspended, for tests. */

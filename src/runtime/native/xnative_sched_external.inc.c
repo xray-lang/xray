@@ -31,7 +31,7 @@ XR_FUNC XrtManagedStatus xrt_sched_external_arm(XrtScheduler *s, XrtParkRevoke r
 static void external_delivered(XrtScheduler *scheduler, XrtExternalWait *wait, bool wake) {
     if (!wait->pending) return;
     wait->pending = false;
-    external_wait_end(scheduler, &wait->park, wake);
+    external_wait_end(scheduler, &wait->park, wake && wait->park.epoch);
 }
 
 XR_FUNC void xrt_sched_external_complete(void *context) {
@@ -51,6 +51,14 @@ XR_FUNC bool xrt_sched_external_delivered(const XrtExternalWait *wait) {
     const bool delivered = !wait->pending;
     xrt_core_unlock(core);
     return delivered;
+}
+
+XR_FUNC void xrt_sched_external_forget_receiver(XrtExternalWait *wait) {
+    if (!wait || !wait->scheduler) return;
+    XrtSchedCore *core = wait->scheduler->core;
+    xrt_core_lock(core);
+    wait->park = (XrtTaskPark){0};
+    xrt_core_unlock(core);
 }
 
 XR_FUNC void xrt_sched_external_release(XrtExternalWait *wait) {

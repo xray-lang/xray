@@ -44,7 +44,8 @@ static XrtTaskHandle handshake_task_step(XrtTlsHandshakeTask *task, XrtTaskResul
         xr_lock_acquire(&task->hold);
         task->outcome = task->closing ? XR_OS_TLS_CANCELLED : verified;
         if (task->outcome == XR_OS_TLS_WANT_READ || task->outcome == XR_OS_TLS_WANT_WRITE) {
-            XrtManagedStatus armed = xrt_tls_ready_arm(task->poller, xrt_tls_connect_poll_socket(&task->pending),
+            XrtManagedStatus armed = xrt_tls_ready_arm(task->poller, task->pending.stream,
+                xrt_tls_connect_poll_socket(&task->pending),
                 task->outcome, task->pending.deadline_ms, &task->waiting);
             if (armed == XRT_MANAGED_OK) return XRT_TASK_PARKED;
             task->outcome = xrt_tls_ready_failure(armed);
@@ -103,7 +104,7 @@ XR_FUNC bool xrt_tls_handshake_task_result(XrtTlsHandshakeTask *task, XrtManaged
 
 XR_FUNC void xrt_tls_handshake_task_drop(XrtTlsHandshakeTask *task) {
     if (!task || !task->poller) return;
-    xrt_tls_ready_drop(&task->waiting);
+    xrt_tls_ready_abandon(&task->waiting);
     xrt_tls_connect_drop(&task->pending);
     *task = (XrtTlsHandshakeTask){0};
 }
@@ -162,7 +163,8 @@ XR_FUNC XrtTaskHandle xrt_tls_read_task_step(XrtTlsReadTask *task, XrtTaskResult
     else {
         task->outcome = xrt_tls_stream_step(task->stream);
         if (task->outcome == XR_OS_TLS_WANT_READ || task->outcome == XR_OS_TLS_WANT_WRITE) {
-            XrtManagedStatus armed = xrt_tls_ready_arm(task->poller, xrt_tls_stream_poll_socket(task->stream),
+            XrtManagedStatus armed = xrt_tls_ready_arm(task->poller, task->carrier,
+                xrt_tls_stream_poll_socket(task->stream),
                 task->outcome, task->deadline, &task->waiting);
             if (armed == XRT_MANAGED_OK) wait = XRT_TASK_PARKED;
             else read_task_stop(task, xrt_tls_ready_failure(armed));
@@ -197,8 +199,11 @@ XR_FUNC bool xrt_tls_read_task_result(XrtTlsReadTask *task, XrOsTlsStatus *outco
 
 XR_FUNC void xrt_tls_read_task_drop(XrtTlsReadTask *task) {
     if (!task || !task->connection) return;
-    xrt_tls_ready_drop(&task->waiting);
-    if (!task->completed) (void)xrt_tls_stream_cancel(task->stream);
+    if (task->waiting) {
+        XR_CHECK(xrt_connect_socket_close(task->connection, task->plan) == XRT_MANAGED_OK,
+            "an abandoned read revokes its authenticated connection");
+        xrt_tls_ready_abandon(&task->waiting);
+    } else if (!task->completed) (void)xrt_tls_stream_cancel(task->stream);
     xrt_tls_stream_release_claim(task->stream);
     xrt_managed_drop(task->carrier);
     xrt_managed_drop(task->connection);

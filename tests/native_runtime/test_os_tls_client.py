@@ -356,6 +356,64 @@ def check_managed_server(binary, workspace, mode, *, ordinary_workers=False):
     assert not client.is_alive() and observations == expected[mode], observations
 
 
+def check_handshake_abi(binary, workspace, mode, *, ordinary_workers=False):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(workspace / "server.pem", workspace / "key.pem")
+    context.set_alpn_protocols(["h2"])
+    observations = []
+    with socket.socket(socket.AF_INET) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(8)
+
+        def serve():
+            try:
+                peer, _ = listener.accept()
+                with peer:
+                    peer.settimeout(6)
+                    if mode in ("abi-cancel", "abi-abandon", "abi-platform-disabled"):
+                        first = peer.recv(8192)
+                        observations.append(bool(first))
+                        while first:
+                            first = peer.recv(8192)
+                        observations.append("closed")
+                        return
+                    with context.wrap_socket(peer, server_side=True, suppress_ragged_eofs=False) as tls:
+                        observations.append(tls.selected_alpn_protocol())
+                        assert receive_exact(tls, 3) == bytes([0, 0x80, 0xFF])
+                        tls.sendall(bytes([0xFF, 0, 0x89, 0x0A]))
+                        assert tls.recv(1) == b""
+                        with tls.unwrap():
+                            observations.append("both alerts")
+            except ssl.SSLError as error:
+                observations.append(error.reason if mode == "abi-reject" else error)
+            except Exception as error:
+                observations.append(error)
+
+        server = Thread(target=serve)
+        server.start()
+        try:
+            env = os.environ.copy()
+            env["SSL_CERT_FILE"] = str(workspace / "ca.pem")
+            host = "other.xray.test" if mode == "abi-reject" else "tls.xray.test"
+            result = proc.run(
+                [binary, "--handshake-abi", listener.getsockname()[1], host, mode, int(ordinary_workers)],
+                cwd=workspace, env=env, timeout=15,
+            )
+            assert result.ok and not result.stderr and result.stdout == mode.encode() + b"\n", result
+        finally:
+            server.join(timeout=9)
+        expected = {
+            "abi-exchange": ["h2", "both alerts"],
+            "abi-reject": ["SSLV3_ALERT_BAD_CERTIFICATE"],
+            "abi-cancel": [True, "closed"],
+            "abi-abandon": [True, "closed"],
+            "abi-platform-disabled": [False, "closed"],
+        }
+        assert not server.is_alive() and observations == expected[mode], observations
+
+
 def main():
     binary = Path(sys.argv[1]).resolve()
     with TemporaryDirectory(prefix="xray-tls-client-") as directory:
@@ -398,6 +456,11 @@ def main():
                 check_managed(binary, workspace, mode, ordinary_workers=ordinary_workers)
             for mode in ("server-exchange", "server-reject", "server-close", "server-cancel", "server-timeout"):
                 check_managed_server(binary, workspace, mode, ordinary_workers=ordinary_workers)
+            abi_cases = ("abi-platform-disabled",) if os.name == "nt" else (
+                "abi-exchange", "abi-reject", "abi-cancel", "abi-abandon",
+            )
+            for mode in abi_cases:
+                check_handshake_abi(binary, workspace, mode, ordinary_workers=ordinary_workers)
 
 
 if __name__ == "__main__":

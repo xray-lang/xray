@@ -160,6 +160,27 @@ XR_FUNC void xrt_tls_connect_drop(XrtTlsConnect *pending) {
     *pending = (XrtTlsConnect){0};
 }
 
+static XrtManagedStatus tls_prepare_upgrade(XrtManagedHeader *owner, const XrtValuePlan *plan,
+    XrtTlsConnect *pending, XrtBillingOwner *billing) {
+    XrtManagedStatus status = tls_prepare_stream(billing, &pending->stream);
+    if (status != XRT_MANAGED_OK) return status;
+    status = xrt_connect_upgrade_begin(owner, plan, &pending->upgrade);
+    if (status != XRT_MANAGED_OK) xrt_tls_connect_drop(pending);
+    return status;
+}
+
+static void tls_settle_preparation(XrtTlsConnect *pending, XrtBillingOwner *billing,
+    XrOsTlsStatus outcome, uint64_t deadline) {
+    if (outcome != XR_OS_TLS_PREPARED) {
+        xrt_tls_connect_drop(pending);
+        return;
+    }
+    XrtTlsStream *stream = (XrtTlsStream *)pending->stream;
+    stream->charged = xrt_connect_upgrade_move_charge(&pending->upgrade, billing);
+    XR_CHECK(stream->charged, "a TLS session receives exactly its existing socket retirement charge");
+    pending->deadline_ms = deadline;
+}
+
 static XrtManagedStatus tls_connect_begin(const XrtTlsConnectInput *input,
     TlsContextRole role, XrtTlsConnect *pending, XrOsTlsStatus *outcome) {
     if (!input || !input->connection || !input->context || !pending || pending->stream ||
@@ -173,25 +194,37 @@ static XrtManagedStatus tls_connect_begin(const XrtTlsConnectInput *input,
     if (status != XRT_MANAGED_OK) return status;
     if (!input->connection->ops || input->connection->ops->billing != billing ||
             input->context->ops->billing != billing) return XRT_MANAGED_ARGUMENT;
-    status = tls_prepare_stream(billing, &pending->stream);
+    status = tls_prepare_upgrade(input->connection, input->connection_plan, pending, billing);
     if (status != XRT_MANAGED_OK) return status;
-    status = xrt_connect_upgrade_begin(input->connection, input->connection_plan, &pending->upgrade);
-    if (status != XRT_MANAGED_OK) {
-        xrt_tls_connect_drop(pending);
-        return status;
-    }
     XrtTlsStream *stream = (XrtTlsStream *)pending->stream;
     *outcome = role == TLS_SERVER_CONTEXT ?
         xr_os_tls_server_prepare(&pending->upgrade.descriptor, context->policy.server, input->peer.deadline_ms,
             &stream->client) :
         xr_os_tls_client_prepare(&pending->upgrade.descriptor, context->policy.client, input->peer, &stream->client);
-    if (*outcome != XR_OS_TLS_PREPARED) {
-        xrt_tls_connect_drop(pending);
-        return XRT_MANAGED_OK;
+    tls_settle_preparation(pending, billing, *outcome, input->peer.deadline_ms);
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNC XrtManagedStatus xrt_tls_connect_default_begin(XrtManagedHeader *owner, const XrtValuePlan *plan,
+    XrOsTlsClientOptions peer, const uint8_t *alpn, size_t alpn_length, XrtTlsConnect *pending,
+    XrOsTlsStatus *outcome) {
+    if (!owner || !pending || pending->stream || pending->upgrade.connection || pending->deadline_ms || !outcome)
+        return XRT_MANAGED_ARGUMENT;
+    XrtBillingOwner *billing = NULL;
+    XrtManagedStatus status = tls_current_billing(&billing);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!owner->ops || owner->ops->billing != billing) return XRT_MANAGED_ARGUMENT;
+    status = tls_prepare_upgrade(owner, plan, pending, billing);
+    if (status != XRT_MANAGED_OK) return status;
+    XrOsTlsClientContext *policy = NULL;
+    XrOsTlsClientContextOptions options = {.alpn=alpn,.alpn_length=alpn_length};
+    *outcome = xr_os_tls_client_context_new(options, &policy);
+    if (*outcome == XR_OS_TLS_PREPARED) {
+        XrtTlsStream *stream = (XrtTlsStream *)pending->stream;
+        *outcome = xr_os_tls_client_prepare(&pending->upgrade.descriptor, policy, peer, &stream->client);
     }
-    stream->charged = xrt_connect_upgrade_move_charge(&pending->upgrade, billing);
-    XR_CHECK(stream->charged, "a TLS session receives exactly its existing socket retirement charge");
-    pending->deadline_ms = input->peer.deadline_ms;
+    xr_os_tls_client_context_drop(&policy);
+    tls_settle_preparation(pending, billing, *outcome, peer.deadline_ms);
     return XRT_MANAGED_OK;
 }
 

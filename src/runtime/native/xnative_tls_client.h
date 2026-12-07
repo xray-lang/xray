@@ -36,6 +36,8 @@ XR_FUNC XrtManagedStatus xrt_tls_connect_begin(const XrtTlsConnectInput *, XrtTl
 /* The server input carries only the peer deadline. Its context determines
  * certificate verification policy. A role mismatch retains the TCP loan. */
 XR_FUNC XrtManagedStatus xrt_tls_accept_begin(const XrtTlsConnectInput *, XrtTlsConnect *, XrOsTlsStatus *);
+XR_FUNC XrtManagedStatus xrt_tls_connect_default_begin(XrtManagedHeader *, const XrtValuePlan *,
+    XrOsTlsClientOptions peer, const uint8_t *alpn, size_t alpn_length, XrtTlsConnect *, XrOsTlsStatus *);
 /* The caller verifies that suspension and cancellation have settled before
  * taking the second step. Only a verified provider can be published. */
 XR_FUNC XrOsTlsStatus xrt_tls_connect_advance(XrtTlsConnect *);

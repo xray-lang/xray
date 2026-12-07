@@ -26,17 +26,18 @@ static inline XrOsTlsStatus xrt_tls_ready_failure(XrtManagedStatus status) {
 XR_FUNC XrtManagedStatus xrt_tls_poller_new(XrtScheduler *, XrtBillingOwner *, XrtTlsPoller **);
 XR_FUNC void xrt_tls_poller_drop(XrtTlsPoller **);
 XR_FUNC bool xrt_tls_poller_matches(const XrtTlsPoller *, XrtScheduler *, XrtBillingOwner *);
+XR_FUNC XrtManagedStatus xrt_tls_poller_for_execution(XrtScheduler *, XrtBillingOwner *, XrtTlsPoller **);
 
 /* Register the next real WANT_READ or WANT_WRITE from an exclusively owned
- * TLS operation. The descriptor must remain live until take acknowledges
- * retirement. The active task/root returns XRT_TASK_PARKED after arming. */
-XR_FUNC XrtManagedStatus xrt_tls_ready_arm(XrtTlsPoller *, xr_socket_t, XrOsTlsStatus want,
+ * TLS operation. The guard owns the descriptor while polling, including
+ * when the receiver unwinds before completion. */
+XR_FUNC XrtManagedStatus xrt_tls_ready_arm(XrtTlsPoller *, XrtManagedHeader *guard, xr_socket_t, XrOsTlsStatus want,
     uint64_t deadline, XrtTlsReadiness **);
 XR_FUNC void xrt_tls_ready_cancel(XrtTlsReadiness *);
 /* PREPARED reports actual descriptor readiness. Other outcomes describe
  * poll termination. The caller remains responsible for settling TLS. */
 XR_FUNC bool xrt_tls_ready_take(XrtTlsReadiness **, XrOsTlsStatus *);
-/* After scheduler retirement, release the receiver on a discarded frame. */
-XR_FUNC void xrt_tls_ready_drop(XrtTlsReadiness **);
+/* Abandoning a frame transfers retirement to the stable scheduler wait. */
+XR_FUNC void xrt_tls_ready_abandon(XrtTlsReadiness **);
 
 #endif
