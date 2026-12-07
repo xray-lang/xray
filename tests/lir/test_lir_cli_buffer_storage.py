@@ -79,6 +79,7 @@ def main():
              b"4\n42\n18\n0\ntrue\n12\n42\n18\n0\ntrue\n4\n42\n18\n0\ntrue\n4\n42\n18\n0\ntrue\n0\n")
         pair(scopes / "pointer-operations.xr", "pointer-operations",
              b"42\n78\n89\n17\n78\ntrue\n42\n78\n17\n99\n89\n90\n18\n28\n", workers=2)
+        pair(scopes / "copy-move.xr", "copy-move", b"17\n1,1,2,3,4\n1,2,3,4,4\n", workers=2)
         pair(scopes / "business-error.xr", "business-error", b"caught\nafter error: 7\n")
         pair(scopes / "panic-uncaught.xr", "panic", b"", b"callback panic")
         pair(scopes / "cancel.xr", "cancel", b"3\ntrue\nroot\n", workers=2)
@@ -88,7 +89,8 @@ def main():
                              ("live-resize", b"view lifetime normalization"),
                              ("readonly-write", b"indexed view assignment requires an admitted MutSlice"),
                              ("live-pointer-resize", b"view lifetime normalization"),
-                             ("readonly-pointer-store", b"readonly pointer cannot write memory")):
+                             ("readonly-pointer-store", b"readonly pointer cannot write memory"),
+                             ("copy-live-destination", b"view lifetime normalization")):
             source_path = scopes / (name + ".xr")
             register = proc.run([cli, "run", source_path], cwd=work, env=env, timeout=30)
             native = proc.run([cli, "build", source_path, "-o", work / "rejected"],

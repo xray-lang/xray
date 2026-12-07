@@ -3266,6 +3266,24 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         break;
     }
+    case XR_RBC_VALUE_BUFFER_PTR_COPY: case XR_RBC_VALUE_BUFFER_PTR_MOVE: {
+        const XrLirValueHome *destination = rbc_value_home(activation->code, access.source);
+        const XrLirValueHome *source = rbc_value_home(activation->code, access.other);
+        XrtBoundClass to = {0}, from = {0};
+        const XrtManagedHeader *writer = NULL, *reader = NULL;
+        status = rbc_value_buffer_binding(module, stack, destination->type, &to);
+        if (status == XRT_MANAGED_OK) status = rbc_value_buffer_binding(module, stack, source->type, &from);
+        if (status == XRT_MANAGED_OK)
+            status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), destination, &writer);
+        if (status == XRT_MANAGED_OK)
+            status = rbc_value_borrow_header(rbc_value_origin(activation, access.other), source, &reader);
+        if (status == XRT_MANAGED_OK) {
+            int64_t length = xr_rbc_signed(rbc_value_register(stack, activation, access.window)->bits);
+            status = xrt_buffer_pointer_copy(writer, to, reader, from, length,
+                access.operation == XR_RBC_VALUE_BUFFER_PTR_MOVE);
+        }
+        break;
+    }
     case XR_RBC_VALUE_BUFFER_LENGTH: case XR_RBC_VALUE_BUFFER_RESIZE: {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
         const XrtManagedHeader *owner = NULL;

@@ -375,6 +375,34 @@ XR_FUNC XrtManagedStatus xrt_buffer_pointer_store(const XrtManagedHeader *owner,
     return XRT_MANAGED_OK;
 }
 
+XR_FUNC XrtManagedStatus xrt_buffer_pointer_copy(const XrtManagedHeader *destination, XrtBoundClass destination_type,
+    const XrtManagedHeader *source, XrtBoundClass source_type, int64_t length, bool overlapping) {
+    if (length < 0 || (uint64_t)length > SIZE_MAX) return XRT_MANAGED_ARGUMENT;
+    const XrtBufferPointer *to = buffer_pointer(destination, destination_type, true);
+    const XrtBufferPointer *from = buffer_pointer(source, source_type, false);
+    if (!to || !from || destination_type.ops->billing != source_type.ops->billing)
+        return XRT_MANAGED_ARGUMENT;
+
+    XrtBufferStorage *writer = buffer_pointer_operation_begin(to, true);
+    if (!writer) return XRT_MANAGED_ARGUMENT;
+    bool same_origin = to->origin == from->origin;
+    /* A same-origin copy uses one exclusive claim for both addresses. A
+     * distinct source tries to take a shared claim and releases the writer
+     * on failure. Concurrent opposite copies never wait on either claim. */
+    XrtBufferStorage *reader = same_origin ?
+        (from->generation == to->generation ? writer : NULL) : buffer_pointer_operation_begin(from, false);
+    if (reader && length) {
+        void *target = (void *)((uintptr_t)buffer_storage_data(writer) + to->offset);
+        const void *input = (const void *)((uintptr_t)buffer_storage_data(reader) + from->offset);
+        if (overlapping) memmove(target, input, (size_t)length);
+        else memcpy(target, input, (size_t)length);
+    }
+    XrtManagedStatus status = reader ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+    if (reader && !same_origin) buffer_pointer_access_end(from, reader, false);
+    buffer_pointer_access_end(to, writer, true);
+    return status;
+}
+
 static XrtManagedStatus buffer_pointer_derive(XrtManagedFrame *frame, size_t temporary,
     XrtBoundClass result_type, const XrtBufferPointer *source, int64_t displacement, bool readonly) {
     if (!source || !source->origin || result_type.ops->billing != source->header.ops->billing ||

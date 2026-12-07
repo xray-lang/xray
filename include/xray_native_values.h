@@ -35,6 +35,9 @@ XRAY_API uint8_t xrt_native_buffer_pointer_load(const XrtValueImage *, uint32_t 
     const XrtManagedHeader *, int64_t offset, uint32_t source);
 XRAY_API void xrt_native_buffer_pointer_store(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, int64_t offset, uint8_t value, uint32_t source);
+XRAY_API void xrt_native_buffer_pointer_copy(const XrtValueImage *, uint32_t destination_type,
+    const XrtManagedHeader *destination, uint32_t source_type, const XrtManagedHeader *source_pointer,
+    int64_t length, bool overlapping, uint32_t source);
 XRAY_API XrtManagedStatus xrt_native_buffer_readonly_window(const XrtValueImage *, const XrtInlineValueHome *,
     const XrtManagedHeader *, uint32_t storage_type, uint32_t source);
 XRAY_API XrtManagedStatus xrt_native_buffer_mutable_window(const XrtValueImage *, const XrtInlineValueHome *,

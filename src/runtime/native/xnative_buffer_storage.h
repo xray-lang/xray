@@ -17,6 +17,8 @@ XR_FUNC XrtManagedStatus xrt_buffer_storage_borrow_pointer(XrtManagedFrame *, si
  * unsafe caller supplies the valid address and extent. */
 XR_FUNC XrtManagedStatus xrt_buffer_pointer_load(const XrtManagedHeader *, XrtBoundClass, int64_t, uint8_t *);
 XR_FUNC XrtManagedStatus xrt_buffer_pointer_store(const XrtManagedHeader *, XrtBoundClass, int64_t, uint8_t);
+XR_FUNC XrtManagedStatus xrt_buffer_pointer_copy(const XrtManagedHeader *, XrtBoundClass,
+    const XrtManagedHeader *, XrtBoundClass, int64_t length, bool overlapping);
 XR_FUNC XrtManagedStatus xrt_buffer_pointer_offset(XrtManagedFrame *, size_t, XrtBoundClass,
     const XrtManagedHeader *, int64_t);
 XR_FUNC XrtManagedStatus xrt_buffer_pointer_readonly(XrtManagedFrame *, size_t, XrtBoundClass,

@@ -813,6 +813,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_BUFFER_PTR_STORE;
         access.window = i->operands[2];
         break;
+    case XR_LIR_BUFFER_PTR_COPY: case XR_LIR_BUFFER_PTR_MOVE:
+        access.operation = i->op == XR_LIR_BUFFER_PTR_COPY ? XR_RBC_VALUE_BUFFER_PTR_COPY : XR_RBC_VALUE_BUFFER_PTR_MOVE;
+        access.window = i->operands[2];
+        break;
     case XR_LIR_NET_LISTEN:
         access.operation = XR_RBC_VALUE_NET_LISTEN;
         access.index = (uint32_t)i->bits;

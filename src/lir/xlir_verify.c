@@ -506,6 +506,13 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             if (v->op == XR_LIR_BUFFER_PTR_LOAD) return v->type == XR_LIR_U8;
             return writable && v->type == XR_LIR_UNIT && f->values[v->operands[2] - 1].type == XR_LIR_U8;
         }
+        case XR_LIR_BUFFER_PTR_COPY: case XR_LIR_BUFFER_PTR_MOVE: {
+            uint32_t input = xr_lir_class_storage(m, b);
+            return xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR &&
+                (input == XR_NATIVE_DECLARATION_BUFFER_PTR ||
+                    (v->op == XR_LIR_BUFFER_PTR_COPY && input == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR)) &&
+                v->type == XR_LIR_UNIT && f->values[v->operands[2] - 1].type == XR_LIR_I64;
+        }
         case XR_LIR_NET_LISTEN: {
             XrLirTypeView result;
             return a == XR_LIR_I64 && b == XR_LIR_I64 && f->values[v->operands[2] - 1].type == XR_LIR_I1 &&

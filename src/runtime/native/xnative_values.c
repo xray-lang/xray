@@ -826,6 +826,15 @@ XRAY_API void xrt_native_buffer_pointer_store(const XrtValueImage *image, uint32
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 
+XRAY_API void xrt_native_buffer_pointer_copy(const XrtValueImage *image, uint32_t destination_type,
+    const XrtManagedHeader *destination, uint32_t source_type, const XrtManagedHeader *source_pointer,
+    int64_t length, bool overlapping, uint32_t source) {
+    XrtBoundClass to = native_class_bound(image, destination_type, source);
+    XrtBoundClass from = native_class_bound(image, source_type, source);
+    XrtManagedStatus status = xrt_buffer_pointer_copy(destination, to, source_pointer, from, length, overlapping);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
 XRAY_API XrtManagedStatus xrt_native_buffer_readonly_window(const XrtValueImage *image, const XrtInlineValueHome *home,
     const XrtManagedHeader *owner, uint32_t storage_type, uint32_t source) {
     return xrt_buffer_storage_readonly_window(home, owner, native_class_bound(image, storage_type, source));

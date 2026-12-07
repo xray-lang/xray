@@ -1251,6 +1251,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_SUM_NEW && a.operation!=XR_RBC_VALUE_SUM_WIDEN &&
         a.operation!=XR_RBC_VALUE_HOST_FILE_WRITE && a.operation!=XR_RBC_VALUE_NET_CONNECT &&
         a.operation!=XR_RBC_VALUE_NET_LISTEN && a.operation!=XR_RBC_VALUE_BUFFER_PTR_STORE &&
+        a.operation!=XR_RBC_VALUE_BUFFER_PTR_COPY && a.operation!=XR_RBC_VALUE_BUFFER_PTR_MOVE &&
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_PUSH && a.operation!=XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES &&
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_SET && a.operation!=XR_RBC_VALUE_STRING_REPLACE &&
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS &&
@@ -1620,6 +1621,17 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         if (a.operation == XR_RBC_VALUE_BUFFER_PTR_LOAD)
             return !a.window && rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
         return writable && !a.result && rbc_value_scalar(code, function, a.window, XR_RBC_BITS);
+    }
+    case XR_RBC_VALUE_BUFFER_PTR_COPY: case XR_RBC_VALUE_BUFFER_PTR_MOVE: {
+        if (!xr_rbc_module_code_owner(module) || a.result || a.index || a.first || a.count ||
+            !rbc_value_inline(module, code, a.source, false) || !rbc_value_inline(module, code, a.other, false) ||
+            !rbc_value_scalar(code, function, a.window, XR_RBC_BITS)) return false;
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        const XrtValueImageType *to = &image->types[rbc_value_home(code, a.source)->type - 1];
+        const XrtValueImageType *from = &image->types[rbc_value_home(code, a.other)->type - 1];
+        return to->kind == XRT_VALUE_CLASS && to->class_storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR &&
+            from->kind == XRT_VALUE_CLASS && (from->class_storage == XR_NATIVE_DECLARATION_BUFFER_PTR ||
+                (a.operation == XR_RBC_VALUE_BUFFER_PTR_COPY && from->class_storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR));
     }
     case XR_RBC_VALUE_NET_LISTEN: {
         const XrtValueImageType *type = rbc_value_host_nullable_element(module, code, a.result);

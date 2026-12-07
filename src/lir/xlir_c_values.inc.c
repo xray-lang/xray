@@ -964,6 +964,17 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_format(c, ", %u);\n", source);
         return true;
     }
+    if (v->op == XR_LIR_BUFFER_PTR_COPY || v->op == XR_LIR_BUFFER_PTR_MOVE) {
+        c_format(c, "    xrt_native_buffer_pointer_copy(&xrl_value_image, %u, ",
+            c->homes->values[v->operands[0]].type);
+        c_value(c, v->operands[0]);
+        c_format(c, ", %u, ", c->homes->values[v->operands[1]].type);
+        c_value(c, v->operands[1]);
+        c_text(c, ", ");
+        c_value(c, v->operands[2]);
+        c_format(c, ", %s, %u);\n", v->op == XR_LIR_BUFFER_PTR_MOVE ? "true" : "false", source);
+        return true;
+    }
     if (v->op == XR_LIR_NET_LISTEN) {
         const XrLirValueHome *home = &c->homes->values[v->result];
         const XrtValueImageType *optional = &xr_lir_value_image_view(c->value_image)->types[home->type - 1];

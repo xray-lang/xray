@@ -2670,16 +2670,21 @@ static XrLirOp lower_buffer_pointer_operation(XrXirOp op) {
     case XR_XIR_PTR_OFFSET: return XR_LIR_BUFFER_PTR_OFFSET;
     case XR_XIR_PTR_LOAD: return XR_LIR_BUFFER_PTR_LOAD;
     case XR_XIR_PTR_STORE: return XR_LIR_BUFFER_PTR_STORE;
+    case XR_XIR_PTR_COPY: return XR_LIR_BUFFER_PTR_COPY;
     default: return XR_LIR_OP_INVALID;
     }
 }
 
 static bool lower_buffer_pointer_admit(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
-    uint32_t source = op->op == XR_XIR_PTR_STORE ? f->operands[op->args[0]] : op->args[0];
-    XrXirType pointer = xr_xir_operand_type(f, source);
-    const XrXirTypeNode *node = xr_xir_type_node(c->source->types, pointer);
-    return (node && node->element == XR_XIR_U8 && lower_receive_type(c, pointer) && lower_receive_type(c, op->type)) ||
-        lower_unsupported(c, "byte pointer operation requires its checked u8 type");
+    const uint32_t *arguments = xr_xir_op_uses_operand_table(op->op) ? f->operands + op->args[0] : op->args;
+    uint32_t pointers = op->op == XR_XIR_PTR_COPY ? 2u : 1u;
+    for (uint32_t n = 0; n < pointers; ++n) {
+        XrXirType pointer = xr_xir_operand_type(f, arguments[n]);
+        const XrXirTypeNode *node = xr_xir_type_node(c->source->types, pointer);
+        if (!node || node->element != XR_XIR_U8 || !lower_receive_type(c, pointer))
+            return lower_unsupported(c, "byte pointer operation requires its checked u8 type");
+    }
+    return lower_receive_type(c, op->type);
 }
 
 static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
@@ -3250,8 +3255,8 @@ static uint32_t lower_buffer_native(const Lower *c, uint32_t function) {
     const XrXirModule *source = c->source;
     uint32_t id = source->declarations->functions[function].native_callable;
     return ((id >= XR_NATIVE_CALLABLE_BUFFER_ALLOCATE && id <= XR_NATIVE_CALLABLE_BUFFER_LENGTH) ||
-        id == XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR || id == XR_NATIVE_CALLABLE_BUFFER_RESIZE) &&
-        xir_native_callable_verify(source, function) == XR_XIR_OK ? id : 0;
+        id == XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR || id == XR_NATIVE_CALLABLE_BUFFER_RESIZE ||
+        id == XR_NATIVE_CALLABLE_MEM_MOVE) && xir_native_callable_verify(source, function) == XR_XIR_OK ? id : 0;
 }
 
 static bool lower_buffer_scoped_call(const Lower *c, const XrXirInstruction *op) {
@@ -5632,15 +5637,15 @@ static bool lower_buffer_pointer_instruction(LowerFunction *f, uint32_t block, u
     *handled = operation != XR_LIR_OP_INVALID;
     if (!*handled) return true;
 
-    bool store = operation == XR_LIR_BUFFER_PTR_STORE;
-    uint32_t count = store ? 3u : operation == XR_LIR_BUFFER_PTR_READONLY ? 1u : 2u;
-    const uint32_t *inputs = store ? f->source->operands + op->args[0] : op->args;
+    bool writes = operation == XR_LIR_BUFFER_PTR_STORE || operation == XR_LIR_BUFFER_PTR_COPY;
+    uint32_t count = writes ? 3u : operation == XR_LIR_BUFFER_PTR_READONLY ? 1u : 2u;
+    const uint32_t *inputs = xr_xir_op_uses_operand_table(op->op) ? f->source->operands + op->args[0] : op->args;
     XrLirValue operands[3] = {{0}};
     for (uint32_t n = 0; n < count; ++n)
         if (!lower_value(f, inputs[n], &operands[n])) return false;
     const XrLirInstruction instruction = {.op=operation,.type=lower_type(c, op->type),.operands=operands,
         .operand_count=count,.source=lower_source(c)};
-    return lower_build(c, store ? xr_lir_emit_effect(c->module, f->blocks[block], &instruction) :
+    return lower_build(c, writes ? xr_lir_emit_effect(c->module, f->blocks[block], &instruction) :
         xr_lir_emit_value(c->module, f->blocks[block], &instruction, &f->values[f->source->parameter_count + index]));
 }
 
@@ -6985,22 +6990,25 @@ static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
 static bool lower_buffer_body(Lower *c, uint32_t index, uint32_t id) {
     XrLirFunction function = c->functions[index];
     XrLirBlock block = {0};
-    XrLirValue arguments[2] = {{0}}, result = {0};
+    XrLirValue arguments[3] = {{0}}, result = {0};
     const bool length = id == XR_NATIVE_CALLABLE_BUFFER_LENGTH;
     const bool pointer = id == XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR;
     const bool resize = id == XR_NATIVE_CALLABLE_BUFFER_RESIZE;
+    const bool move = id == XR_NATIVE_CALLABLE_MEM_MOVE;
     const uint32_t count = c->source->functions[index].parameter_count;
     const XrLirOp operation = length ? XR_LIR_BUFFER_LENGTH : pointer ? XR_LIR_BUFFER_BORROW_PTR :
-        resize ? XR_LIR_BUFFER_RESIZE : XR_LIR_BUFFER_ALLOC;
+        resize ? XR_LIR_BUFFER_RESIZE : move ? XR_LIR_BUFFER_PTR_MOVE : XR_LIR_BUFFER_ALLOC;
     const XrLirInstruction call = {.op=operation,.type=lower_type(c, c->source->functions[index].result),
-        .operands=arguments,.operand_count=count,.bits=id};
-    const XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operands=&result,.operand_count=1};
-    return lower_build(c, xr_lir_define_function(c->module, function)) &&
-        lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) &&
-        lower_build(c, xr_lir_set_entry(c->module, function, block)) &&
-        lower_build(c, xr_lir_function_parameter(c->module, function, 0, &arguments[0])) &&
-        (count == 1 || lower_build(c, xr_lir_function_parameter(c->module, function, 1, &arguments[1]))) &&
-        lower_build(c, xr_lir_emit_value(c->module, block, &call, &result)) &&
+        .operands=arguments,.operand_count=count,.bits=move ? 0 : id};
+    const XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,
+        .operands=move ? NULL : &result,.operand_count=move ? 0u : 1u};
+    if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
+        !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
+        !lower_build(c, xr_lir_set_entry(c->module, function, block))) return false;
+    for (uint32_t n = 0; n < count; ++n)
+        if (!lower_build(c, xr_lir_function_parameter(c->module, function, n, &arguments[n]))) return false;
+    return lower_build(c, move ? xr_lir_emit_effect(c->module, block, &call) :
+        xr_lir_emit_value(c->module, block, &call, &result)) &&
         lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
 
