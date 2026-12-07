@@ -95,7 +95,7 @@ static inline XrRbcFunctionScopes rbc_function_scopes(const XrRbcModule *module,
 }
 
 /* Rune arrays use typed value homes and have no scalar register kind. */
-enum { XR_RBC_ARRAY_FAMILY_COUNT = XRT_BACKING_ARRAY_BOOL + 1 };
+enum { XR_RBC_ARRAY_FAMILY_COUNT = XRT_BACKING_ARRAY_U32 + 1 };
 enum { XR_RBC_AGGREGATE_INLINE_SCALARS = 16 };
 
 /* One fixed element keeps its own natural width inside the aggregate bytes,

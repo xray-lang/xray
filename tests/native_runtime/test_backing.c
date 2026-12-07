@@ -954,7 +954,8 @@ static void array_displays(void) {
         "[-9223372036854775808, 9223372036854775807]",
         "[\"a\"b\\c\n\", \"\344\275\240\345\245\275\360\237\214\215\"]",
         "[0, 255]", "[9223372036854775808, 18446744073709551615]", "[-0.0, 2.25]", "[false, true]",
-        [XRT_BACKING_ARRAY_U32] = "[2147483648, 4294967295]"
+        [XRT_BACKING_ARRAY_U32] = "[2147483648, 4294967295]",
+        [XRT_BACKING_ARRAY_RUNE] = NULL
     };
     _Static_assert(sizeof(expected) / sizeof(*expected) == XRT_BACKING_ARRAY_COUNT,
         "cover all scalar Array backing families");
