@@ -1365,6 +1365,8 @@ def render_net_connect(declarations):
         ('__setDeadlineDirection', 'NET_CONN_SET_DEADLINE', 'bool', 'BOOL',
          (('conn', 'NetConn', 'NET_CONN'), ('deadline', 'i64', 'I64'), ('direction', 'i64', 'I64')),
          '', 'net_set_deadline_direction', 'xrt_net_set_deadline_direction', 'normal', ()),
+        ('__hasTLS', 'NET_HAS_TLS', 'bool', 'BOOL', (),
+         '', 'net_has_tls', 'xrt_net_has_tls', 'normal', ()),
         ('__tlsHandshake', 'NET_TLS_HANDSHAKE', 'i64', 'I64',
          (('conn', 'NetConn', 'NET_CONN'), ('hostname', 'string', 'STRING'),
           ('deadlineMs', 'i64', 'I64'), ('alpnWire', 'Array<u8>', 'ARRAY_U8')),
@@ -1380,7 +1382,8 @@ def render_net_connect(declarations):
         if len(matches) != 1:
             raise ValueError('Net requires its sole governed declaration: ' + name)
         row = matches[0]
-        vm_ifdef, define = ('XR_ENABLE_TLS', 'XRT_ENABLE_TLS') if name == '__tlsHandshake' else ('', '')
+        vm_ifdef = 'XR_ENABLE_TLS' if name == '__tlsHandshake' else ''
+        define = 'XRT_ENABLE_TLS' if name in {'__tlsHandshake', '__hasTLS'} else ''
         if (row.signature, row.argc, row.arg_spec, row.visibility, row.return_ownership,
             row.layer, row.vm, row.vm_binding, row.aot, row.aot_direct, row.caps, row.effect,
             row.allocation, row.suspension_kind, row.link_object, row.aot_kind, row.vm_ifdef,
@@ -1390,15 +1393,17 @@ def render_net_connect(declarations):
                 vm_ifdef, define, 'value', False, None):
             raise ValueError('Net differs from its governed declaration: ' + name)
         symbol = 'xr_native_' + identity.lower()
-        lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {']
-        lines += [f'    {{{c_string(p)}, {c_string(typ)}, XR_NATIVE_TERM_{term}, false, false, false}},'
-                  for p, typ, term in params]
+        parameter_symbol = symbol + '_parameters' if params else 'NULL'
+        if params:
+            lines += ['static const XrNativeParameter ' + parameter_symbol + '[] = {']
+            lines += [f'    {{{c_string(p)}, {c_string(typ)}, XR_NATIVE_TERM_{term}, false, false, false}},'
+                      for p, typ, term in params]
+            lines += ['};']
         lines += [
-            '};',
             'static const XrNativeMemberDeclaration ' + symbol + ' = {',
             f'    1, {c_string(name)}, {c_string(signature)}, {c_string(result)}, 0, 0, XR_NATIVE_RECEIVER_READ,',
             '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
-            f'    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, {symbol}_parameters, {len(params)}, XR_NATIVE_TERM_{result_term}',
+            f'    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, {parameter_symbol}, {len(params)}, XR_NATIVE_TERM_{result_term}',
             '};',
         ]
         rows.append(f'    {{XR_NATIVE_CALLABLE_{identity}, NULL, &{symbol}, NULL, false, '

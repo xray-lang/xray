@@ -289,6 +289,30 @@ def require_refusal(command, workspace, env, message):
     return result.stderr
 
 
+def verify_tls_capability(xray, root, workspace, module, env, provider_linked):
+    # The full Net module still has independently unsupported functions.
+    # Exercise its shipped public wrapper unchanged in the governed test owner.
+    shipped = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
+    wrapper = next(line for line in shipped.splitlines() if line.startswith("export fn hasTLS("))
+    module.write_text(MODULE + wrapper + "\n", encoding="utf-8", newline="\n")
+    source = workspace / "has_tls.xr"
+    source.write_text("import net\nprint(net.hasTLS())\n", encoding="utf-8", newline="\n")
+    executable = workspace / ("has_tls.exe" if os.name == "nt" else "has_tls")
+    register = run_product([xray, "run", source], workspace, env)
+    run_product([xray, "build", source, "-o", executable], workspace, env)
+    native = run_product([executable], workspace, env)
+    expected = b"true\n" if provider_linked else b"false\n"
+    assert register.stderr == native.stderr == b"", (register.stderr, native.stderr)
+    assert register.stdout == native.stdout == expected, (register.stdout, native.stdout, expected)
+
+    private = workspace / "private_has_tls.xr"
+    private.write_text("import { __hasTLS } from net\nprint(__hasTLS())\n", encoding="utf-8", newline="\n")
+    rejected = workspace / ("private_has_tls.exe" if os.name == "nt" else "private_has_tls")
+    for command in ([xray, "check", private], [xray, "run", private], [xray, "build", private, "-o", rejected]):
+        require_refusal(command, workspace, env, b"import requires an exported declaration")
+    assert not rejected.exists()
+
+
 def main():
     checked, xray, root = (Path(arg).resolve() for arg in sys.argv[1:4])
     identity = Path(sys.argv[4]).resolve() if len(sys.argv) == 5 else None
@@ -297,10 +321,11 @@ def main():
         stdlib = workspace / "stdlib"
         shutil.copytree(root / "stdlib", stdlib)
         module = stdlib / "net/net.xr"
+        env = dict(os.environ, XRAY_STDLIB_PATH=str(stdlib), NO_COLOR="1")
+        verify_tls_capability(xray, root, workspace, module, env, identity is not None)
         module.write_text(MODULE, encoding="utf-8", newline="\n")
         source = workspace / "main.xr"
         source.write_text(INPUT, encoding="utf-8", newline="\n")
-        env = dict(os.environ, XRAY_STDLIB_PATH=str(stdlib), NO_COLOR="1")
 
         run_product([checked, workspace, source, stdlib], workspace, env)
         run_product([xray, "check", source], workspace, env)

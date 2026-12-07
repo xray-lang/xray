@@ -7100,7 +7100,16 @@ static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
     XrLirValue operands[3] = {{0}}, result = {0};
     const XrXirFunction *body = &c->source->functions[index];
     XrLirOp op;
+    uint64_t bits = id;
     switch (id) {
+    case XR_NATIVE_CALLABLE_NET_HAS_TLS:
+        op = XR_LIR_CONST;
+#ifdef XR_PRODUCT_NET_TLS
+        bits = 1;
+#else
+        bits = 0;
+#endif
+        break;
     case XR_NATIVE_CALLABLE_NET_CONNECT_FD: op = XR_LIR_NET_CONNECT; break;
     case XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE: op = XR_LIR_NET_CONN_CODE; break;
     case XR_NATIVE_CALLABLE_NET_LISTEN_FD: op = XR_LIR_NET_LISTEN; break;
@@ -7108,7 +7117,7 @@ static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
     default: return lower_unsupported(c, "unregistered Net host leaf");
     }
     XrLirInstruction call = {.op=op,.type=lower_type(c,body->result),
-        .operands=operands,.operand_count=body->parameter_count,.bits=id};
+        .operands=operands,.operand_count=body->parameter_count,.bits=bits};
     XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operands=&result,.operand_count=1};
     if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
         !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||

@@ -15,9 +15,9 @@ static bool source_net_callable(SourceContext *ctx, uint32_t id,
         return source_fail(ctx, NULL, XR_XIR_BUDGET, "net native callable inventory exhausted");
     const char *name = source_owned_text(ctx, native->member->name);
     const char *signature = source_owned_text(ctx, native->member->signature);
-    XrXirType *parameters = source_alloc(ctx, count, sizeof(*parameters));
-    if (!name || !signature || !parameters) return false;
-    memcpy(parameters, types, count * sizeof(*parameters));
+    XrXirType *parameters = count ? source_alloc(ctx, count, sizeof(*parameters)) : NULL;
+    if (!name || !signature || (count && !parameters)) return false;
+    if (count) memcpy(parameters, types, count * sizeof(*parameters));
     SourceName *symbol = add_module_name(ctx, m, name, NULL);
     if (!symbol) return false;
     uint32_t index = ctx->function_count++;
@@ -70,6 +70,7 @@ static bool source_net_declare(SourceContext *ctx) {
         if (!source_request_poll(ctx, NULL)) return false;
         if (!source_net_module(ctx, m)) continue;
         ctx->module = m;
+        if (!source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_HAS_TLS, NULL, 0, XR_XIR_BOOL)) return false;
         XrXirType result = XR_XIR_UNIT;
         const XrXirType host[] = {XR_XIR_STRING};
         if (!source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_STRING}, &result) ||

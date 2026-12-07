@@ -41,8 +41,8 @@ static inline bool xir_net_native_id(uint32_t id) {
         id == XR_NATIVE_CALLABLE_NET_LISTEN_FD || id == XR_NATIVE_CALLABLE_NET_LISTENER_PORT ||
         id == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE || id == XR_NATIVE_CALLABLE_NET_ACCEPT ||
         id == XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE || id == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
-        id == XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE ||
-        id == XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED;
+        id == XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE || id == XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED ||
+        id == XR_NATIVE_CALLABLE_NET_HAS_TLS;
 }
 
 /* Internal network leaves receive the canonical source wrapper with its
@@ -92,7 +92,8 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
             !canonical->namespace_id || strcmp(canonical->namespace_id,"net") ||
             !canonical->source_path || strcmp(canonical->source_path,"stdlib/defs/core.def") ||
             !canonical->member || canonical->member->is_public || canonical->member->is_method ||
-            canonical->member->is_static || !parameters || !canonical->member->parameters ||
+            canonical->member->is_static || (count ? (!parameters || !canonical->member->parameters) :
+                (parameters || canonical->member->parameters)) ||
             canonical->member->parameter_count != count || error != XR_XIR_NEVER ||
             canonical->member->ownership != XR_NATIVE_RESULT_OWNERSHIP_OWNED) return false;
         for (uint32_t p = 0; p < count; ++p) {
@@ -108,6 +109,9 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
             if (term->type != XR_NATIVE_TERM_NET_CONN_STORAGE ||
                 !xir_native_nominal_identity(types, parameters[p], XR_NATIVE_DECLARATION_NET_CONN_STORAGE)) return false;
         }
+        if (id == XR_NATIVE_CALLABLE_NET_HAS_TLS)
+            return !count && result == XR_XIR_BOOL && canonical->member->result == XR_NATIVE_TERM_BOOL &&
+                !strcmp(canonical->member->name, "__hasTLS") && !strcmp(canonical->member->signature, "(): bool");
         if (id == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL)
             return count == 1 && canonical->member->result == XR_NATIVE_TERM_ARRAY_STRING &&
                 xr_xir_type_is_array(types,result) && xr_xir_array_element(types,result) == XR_XIR_STRING;
@@ -303,7 +307,8 @@ static inline XrXirStatus xir_native_callable_verify(const XrXirModule *module,u
     if(!native || !native->member || (native->member->parameter_count && !native->member->parameters))
         return XR_XIR_BAD_TYPE;
     if ((id->native_callable == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
-            id->native_callable == XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED) &&
+            id->native_callable == XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED ||
+            id->native_callable == XR_NATIVE_CALLABLE_NET_HAS_TLS) &&
         (!function->name || function->name_length != strlen(native->member->name) ||
             memcmp(function->name, native->member->name, function->name_length))) return XR_XIR_BAD_TYPE;
     uint32_t escaping_count=0;
