@@ -396,6 +396,9 @@ set_tests_properties(test_lir_cli_buffer_storage PROPERTIES LABELS "unit;lir;vm;
 add_test(NAME test_lir_cli_net_connect COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_connect.py"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_lir_cli_net_connect PROPERTIES LABELS "unit;lir;vm;native;native-runtime;concurrency" TIMEOUT 100)
+add_test(NAME test_lir_cli_net_tcp_read COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_tcp_read.py"
+    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
+set_tests_properties(test_lir_cli_net_tcp_read PROPERTIES LABELS "unit;lir;vm;native;native-runtime;concurrency;ownership" TIMEOUT 100)
 add_test(NAME test_lir_cli_net_accept COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_accept.py"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_lir_cli_net_accept PROPERTIES LABELS "unit;lir;vm;native;native-runtime;concurrency" TIMEOUT 100)

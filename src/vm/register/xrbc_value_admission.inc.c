@@ -1253,6 +1253,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_SUM_NEW && a.operation!=XR_RBC_VALUE_SUM_WIDEN &&
         a.operation!=XR_RBC_VALUE_HOST_FILE_WRITE && a.operation!=XR_RBC_VALUE_NET_CONNECT &&
         a.operation!=XR_RBC_VALUE_NET_TLS_HANDSHAKE && a.operation!=XR_RBC_VALUE_NET_TLS_READ_OWNED &&
+        a.operation!=XR_RBC_VALUE_NET_TCP_READ_OWNED &&
         a.operation!=XR_RBC_VALUE_NET_LISTEN && a.operation!=XR_RBC_VALUE_NET_CONN_SET_DEADLINE &&
         a.operation!=XR_RBC_VALUE_BUFFER_PTR_STORE &&
         a.operation!=XR_RBC_VALUE_BUFFER_PTR_COPY && a.operation!=XR_RBC_VALUE_BUFFER_PTR_MOVE &&
@@ -1701,9 +1702,17 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             type->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE && function->source_ids &&
             function->source_id_count == function->code_count && function->source_ids[pc];
     }
+
+#ifndef XR_PRODUCT_NET_TLS
     case XR_RBC_VALUE_NET_TLS_READ_OWNED:
-#ifdef XR_PRODUCT_NET_TLS
-        if (!xr_rbc_module_code_owner(module) || a.index != XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED ||
+        return false;
+#else
+    case XR_RBC_VALUE_NET_TLS_READ_OWNED:
+#endif
+    case XR_RBC_VALUE_NET_TCP_READ_OWNED:
+        if (!xr_rbc_module_code_owner(module) ||
+            a.index != (a.operation == XR_RBC_VALUE_NET_TCP_READ_OWNED ?
+                XR_NATIVE_CALLABLE_NET_TCP_READ_OWNED : XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED) ||
             a.first || a.count || !rbc_value_inline(module, code, a.source, false) ||
             !function->source_ids || function->source_id_count != function->code_count ||
             !function->source_ids[pc]) return false;
@@ -1715,9 +1724,6 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
                 rbc_value_scalar(code, function, a.window, XR_RBC_BITS) &&
                 rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_ARRAY_U8);
         }
-#else
-        return false;
-#endif
     case XR_RBC_VALUE_NET_TLS_HANDSHAKE:
 #ifdef XR_PRODUCT_NET_TLS
         if (!xr_rbc_module_code_owner(module) || a.index != XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||

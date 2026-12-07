@@ -116,6 +116,19 @@ static void read_tcp_loopback(void *context) {
 
     memcpy(probe->bytes, read_sentinel, sizeof(probe->bytes));
     const uint64_t deadline = xr_time_monotonic_ms() + (probe->mode == READ_DEADLINE ? 70u : 3000u);
+    if (probe->mode == READ_DATA) {
+        const XrtNativeTcpReadCall call = {.image=&socket_image,.connection_type=2,.connection=probe->connection,
+            .maximum=4,.deadline_ms=(int64_t)deadline};
+        XrtNativeTcpReadWait refused = {0};
+        for (size_t allocation = 0; allocation < 2; ++allocation) {
+            xrt_billing_owner_fail_after(billing, allocation);
+            CHECK(xrt_native_net_tcp_read_begin(&refused, &call, 1) == XRT_MANAGED_OOM);
+            xrt_billing_owner_fail_after(billing, SIZE_MAX);
+            xr_socket_t live = XR_INVALID_SOCKET;
+            CHECK(!refused.request && !refused.ready && xrt_connect_socket_borrow(probe->connection, plan, &live) &&
+                live == probe->descriptor && xrt_billing_finalizer_count(billing) == 1);
+        }
+    }
     xrt_billing_owner_fail_after(billing, 0);
     CHECK(xrt_tcp_read_begin(&probe->operation, poller, probe->connection, plan, deadline) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);

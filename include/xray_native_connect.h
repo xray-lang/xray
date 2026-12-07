@@ -39,6 +39,25 @@ XRAY_API int64_t xrt_native_net_conn_last_code(const XrtValueImage *, uint32_t t
 XRAY_API bool xrt_native_net_conn_set_deadline(const XrtValueImage *, uint32_t type,
     XrtManagedHeader *, int64_t deadline, int64_t direction, uint32_t source);
 
+struct XrtNativeTcpReadRequest;
+struct XrtNativeFileResult;
+typedef struct XrtNativeTcpReadWait {
+    struct XrtNativeTcpReadRequest *request;
+    XrtTaskHandle ready;
+} XrtNativeTcpReadWait;
+typedef struct XrtNativeTcpReadCall {
+    const XrtValueImage *image;
+    uint32_t connection_type;
+    XrtManagedHeader *connection;
+    int64_t maximum, deadline_ms;
+} XrtNativeTcpReadCall;
+
+XRAY_API XrtManagedStatus xrt_native_net_tcp_read_begin(XrtNativeTcpReadWait *, const XrtNativeTcpReadCall *, uint32_t source);
+XRAY_API void xrt_native_net_tcp_read_resume(XrtNativeTcpReadWait *, XrtTaskResult);
+XRAY_API void xrt_native_net_tcp_read_finish(XrtNativeTcpReadWait *, const struct XrtNativeFileResult *,
+    size_t temporary_owner_offset, uint32_t source);
+XRAY_API void xrt_native_net_tcp_read_drop(XrtNativeTcpReadWait *);
+
 typedef struct XrtNativeListenerCall {
     const XrtValueImage *image;
     uint32_t result_type;

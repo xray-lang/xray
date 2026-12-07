@@ -2319,6 +2319,20 @@ module net {
     caps: "coro,netpoll"
   }
 
+  fn __tcpReadOwned {
+    signature: "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?"
+    doc: "Receive available TCP bytes into a fresh byte Array under an absolute deadline; null means orderly EOF"
+    vm: ""
+    aot: ""
+    vm_binding: "yieldable"
+    argc: 3
+    arg_spec: "vvv"
+    aot_direct: false
+    layer: "runtime"
+    return_ownership: "fresh"
+    caps: "coro,netpoll"
+  }
+
   fn __tlsReadOwned {
     signature: "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?"
     doc: "Receive one authenticated TLS record into an independent byte Array under an absolute deadline; null means verified EOF"

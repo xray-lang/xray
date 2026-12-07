@@ -6,7 +6,7 @@
 #include "xnative_tls_native.h"
 #include "xnative_tls_task.h"
 #include "xnative_array_backing.h"
-#include "xnative_host_nullable.h"
+#include "xnative_net_read.h"
 #include "xnative_string_backing.h"
 #include "xnative_task_record.h"
 #include "xnative_values.h"
@@ -157,22 +157,6 @@ static void tls_read_request_drop(XrtNativeTlsReadRequest *request) {
     xrt_billing_owner_drop(billing);
 }
 
-/* An empty staging frame lends its sole Array owner to the read before any
- * work begins. The provider never receives the address of the guest's home. */
-static XrtManagedStatus tls_read_reserve(XrtValueRoot *values, size_t capacity, XrtManagedHeader **empty) {
-    XrtManagedRoot *root = NULL;
-    const XrtBackingTypes *types = NULL;
-    XrtManagedFrame *staging = NULL;
-    XrtManagedStatus status = xrt_native_managed_root_checked(&root);
-    if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(values, &types);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_frame_enter(root, 1, &staging);
-    if (status != XRT_MANAGED_OK) return status;
-    status = xrt_array_backing_u8_create(staging, 0, types, NULL, 0, capacity);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_take(staging, 0, empty);
-    XR_CHECK(xrt_managed_frame_leave(root, staging) == XRT_MANAGED_OK, "the read staging frame is complete");
-    return status;
-}
-
 XR_FUNC XrtManagedStatus xrt_net_tls_read_begin(XrtNativeTlsReadWait *wait, const XrtNativeTlsReadCall *call,
     const XrtValuePlan *plan, uint32_t source) {
     if (!wait || wait->request || wait->ready || !call || !call->connection || call->maximum <= 0 ||
@@ -202,7 +186,7 @@ XR_FUNC XrtManagedStatus xrt_net_tls_read_begin(XrtNativeTlsReadWait *wait, cons
     }
 
     XrtNetPoller *poller = NULL;
-    status = tls_read_reserve(values, capacity, &request->array);
+    status = xrt_net_read_reserve(values, capacity, &request->array);
     if (status == XRT_MANAGED_OK) status = xrt_net_poller_for_execution(scheduler, billing, &poller);
     if (status == XRT_MANAGED_OK) status = xrt_tls_read_task_begin(&request->task, poller, call->connection,
         plan, capacity, (uint64_t)call->deadline_ms);
@@ -258,29 +242,16 @@ XRAY_API void xrt_native_net_tls_read_finish(XrtNativeTlsReadWait *wait, const X
         xrt_native_task_check_result(result.cancellation, source);
         return;
     }
-    XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_active());
-    const XrtHostNullableSlots slots = {output->frame, output->destination, output->temporary,
-        output->offset, temporary_owner_offset};
     XrtHostNullablePlaces places = {0};
-    XrtManagedStatus status = root ? xrt_host_nullable_prepare(&slots, root, &places) : XRT_MANAGED_ARGUMENT;
-    if (status == XRT_MANAGED_OK && places.current && !xrt_backing_array_matches(places.current, XRT_BACKING_ARRAY_U8))
-        status = XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status = xrt_net_read_prepare(output, temporary_owner_offset, &places);
     XrtArrayBacking *array = (XrtArrayBacking *)request->array;
     if (status == XRT_MANAGED_OK)
         status = xrt_tls_read_task_finish(&request->task, array->elements, array->capacity, &result);
     const bool present = status == XRT_MANAGED_OK && result.outcome == XR_OS_TLS_READ;
-    if (present) {
-        array->length = result.count;
-        status = xrt_managed_slot_adopt(places.temporary.frame, places.temporary.slot, &request->array);
-    }
+    if (present) status = xrt_net_read_stage(&places, &request->array, result.count);
     xrt_native_net_tls_read_drop(wait);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     xrt_native_task_check_result(result.cancellation, source);
     tls_read_require_outcome(result.outcome, source);
-    status = xrt_host_nullable_publish(&places, present);
-    if (status != XRT_MANAGED_OK) {
-        XR_CHECK(xrt_managed_slot_drop(places.temporary.frame, places.temporary.slot) == XRT_MANAGED_OK,
-            "a rejected read publication retires its staging slot");
-        xrt_native_managed_failure(status, source);
-    }
+    xrt_net_read_publish(&places, present, source);
 }

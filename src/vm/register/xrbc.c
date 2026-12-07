@@ -36,6 +36,7 @@
 #include "runtime/native/xnative_net_listener.h"
 #ifdef XR_PRODUCT_NET_TLS
 #include "runtime/native/xnative_tls_native.h"
+#include "runtime/native/xnative_net_read.h"
 #endif
 #include "runtime/native/xnative_buffer_storage.h"
 #include "base/xplatform.h"
@@ -150,6 +151,7 @@ typedef struct {
     XrtResolveWait resolver;
     XrtConnectWait connector;
     XrtAcceptWait acceptor;
+    XrtNativeTcpReadWait tcp_read;
 #ifdef XR_PRODUCT_NET_TLS
     XrtNativeTlsWait tls_handshake;
     XrtNativeTlsReadWait tls_read;
@@ -931,6 +933,7 @@ static void rbc_drop_waits(XrRbcStack *stack) {
     xrt_sched_local_owners_drop(stack->scheduler, stack->task_owners);
     xrt_native_connect_drop(&stack->connector);
     xrt_native_accept_drop(&stack->acceptor);
+    xrt_native_net_tcp_read_drop(&stack->tcp_read);
 #ifdef XR_PRODUCT_NET_TLS
     xrt_native_net_tls_handshake_drop(&stack->tls_handshake);
     xrt_native_net_tls_read_drop(&stack->tls_read);
