@@ -172,6 +172,7 @@
     "test_lir_cli_buffer_storage",
     "test_lir_cli_net_connect",
     "test_lir_cli_net_accept",
+    "test_lir_cli_net_tls_checked",
     "test_lir_cli_target_platform",
     "test_lir_cli_host_directory",
     "test_lir_cli_host_pipe",

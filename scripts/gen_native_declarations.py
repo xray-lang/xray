@@ -1362,21 +1362,26 @@ def render_net_connect(declarations):
         ('__setAcceptDeadline', 'NET_ACCEPT_DEADLINE', 'bool', 'BOOL',
          (('listener', 'NetListener', 'NET_LISTENER'), ('deadline', 'i64', 'I64')),
          '', 'net_set_accept_deadline', 'xrt_net_set_accept_deadline', 'normal', ()),
+        ('__tlsHandshake', 'NET_TLS_HANDSHAKE', 'i64', 'I64',
+         (('conn', 'NetConn', 'NET_CONN'), ('hostname', 'string', 'STRING'),
+          ('deadlineMs', 'i64', 'I64'), ('alpnWire', 'Array<u8>', 'ARRAY_U8')),
+         '', 'net_tls_handshake_yieldable', 'xrt_net_tls_handshake', 'yieldable', ('coro', 'netpoll')),
     )
     lines, rows = [], []
     for name, identity, result, result_term, params, owner, vm, aot, binding, caps in contracts:
         matches = [row for row in declarations if row.module == 'net' and row.name == name]
         signature = '(' + ', '.join(p + ': ' + typ for p, typ, _ in params) + '): ' + result
         if len(matches) != 1:
-            raise ValueError('Net connect requires its sole governed declaration: ' + name)
+            raise ValueError('Net requires its sole governed declaration: ' + name)
         row = matches[0]
+        vm_ifdef, define = ('XR_ENABLE_TLS', 'XRT_ENABLE_TLS') if name == '__tlsHandshake' else ('', '')
         if (row.signature, row.argc, row.arg_spec, row.visibility, row.return_ownership,
             row.layer, row.vm, row.vm_binding, row.aot, row.aot_direct, row.caps, row.effect,
             row.allocation, row.suspension_kind, row.link_object, row.aot_kind, row.vm_ifdef,
-            row.ret, row.semantic_intrinsic, row.provider_declaration) != (
+            row.define, row.ret, row.semantic_intrinsic, row.provider_declaration) != (
                 signature, str(len(params)), 'v' * len(params), 'internal', owner, 'runtime',
-                vm, binding, aot, True, caps, '', '', '', '', 'method', '', 'value', False, None):
-            raise ValueError('Net connect differs from its governed declaration: ' + name)
+                vm, binding, aot, True, caps, '', '', '', '', 'method', vm_ifdef, define, 'value', False, None):
+            raise ValueError('Net differs from its governed declaration: ' + name)
         symbol = 'xr_native_' + identity.lower()
         lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {']
         lines += [f'    {{{c_string(p)}, {c_string(typ)}, XR_NATIVE_TERM_{term}, false, false, false}},'

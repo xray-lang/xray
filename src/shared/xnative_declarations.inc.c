@@ -1267,6 +1267,17 @@ static const XrNativeMemberDeclaration xr_native_net_accept_deadline = {
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
     "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_accept_deadline_parameters, 2, XR_NATIVE_TERM_BOOL
 };
+static const XrNativeParameter xr_native_net_tls_handshake_parameters[] = {
+    {"conn", "NetConn", XR_NATIVE_TERM_NET_CONN, false, false, false},
+    {"hostname", "string", XR_NATIVE_TERM_STRING, false, false, false},
+    {"deadlineMs", "i64", XR_NATIVE_TERM_I64, false, false, false},
+    {"alpnWire", "Array<u8>", XR_NATIVE_TERM_ARRAY_U8, false, false, false},
+};
+static const XrNativeMemberDeclaration xr_native_net_tls_handshake = {
+    1, "__tlsHandshake", "(conn: NetConn, hostname: string, deadlineMs: i64, alpnWire: Array<u8>): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
+    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
+    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_tls_handshake_parameters, 4, XR_NATIVE_TERM_I64
+};
 static const XrNativeMemberDeclaration xr_native_sys_pipe_open = {
     6, "__pipeOpen", "(): (i64, i64)?", "(i64, i64)?", 0, 0, XR_NATIVE_RECEIVER_READ,
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
@@ -1840,6 +1851,7 @@ static const XrNativeCallableDeclaration xr_native_callables[] = {
     {XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE, NULL, &xr_native_net_listener_close, NULL, false, "net", "stdlib/defs/core.def", {{18,145,229,228,103,124,22,94,246,233,80,206,158,128,70,238,27,36,123,61,90,248,185,84,87,211,116,73,88,175,135,106}}},
     {XR_NATIVE_CALLABLE_NET_ACCEPT, NULL, &xr_native_net_accept, NULL, false, "net", "stdlib/defs/core.def", {{18,145,229,228,103,124,22,94,246,233,80,206,158,128,70,238,27,36,123,61,90,248,185,84,87,211,116,73,88,175,135,106}}},
     {XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE, NULL, &xr_native_net_accept_deadline, NULL, false, "net", "stdlib/defs/core.def", {{18,145,229,228,103,124,22,94,246,233,80,206,158,128,70,238,27,36,123,61,90,248,185,84,87,211,116,73,88,175,135,106}}},
+    {XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE, NULL, &xr_native_net_tls_handshake, NULL, false, "net", "stdlib/defs/core.def", {{18,145,229,228,103,124,22,94,246,233,80,206,158,128,70,238,27,36,123,61,90,248,185,84,87,211,116,73,88,175,135,106}}},
     {XR_NATIVE_CALLABLE_SYS_PIPE_OPEN, NULL, &xr_native_sys_pipe_open, NULL, false, "sys", "stdlib/defs/core.def", {{18,145,229,228,103,124,22,94,246,233,80,206,158,128,70,238,27,36,123,61,90,248,185,84,87,211,116,73,88,175,135,106}}},
     {XR_NATIVE_CALLABLE_SYS_PIPE_READ, NULL, &xr_native_sys_pipe_read, NULL, false, "sys", "stdlib/defs/core.def", {{18,145,229,228,103,124,22,94,246,233,80,206,158,128,70,238,27,36,123,61,90,248,185,84,87,211,116,73,88,175,135,106}}},
     {XR_NATIVE_CALLABLE_SYS_PIPE_WRITE, NULL, &xr_native_sys_pipe_write, NULL, false, "sys", "stdlib/defs/core.def", {{18,145,229,228,103,124,22,94,246,233,80,206,158,128,70,238,27,36,123,61,90,248,185,84,87,211,116,73,88,175,135,106}}},

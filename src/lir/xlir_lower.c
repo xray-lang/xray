@@ -3422,6 +3422,9 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         return false;
     }
     if (!f->block_count || !f->blocks || !f->instructions) {
+        uint32_t net = lower_net_native(c, function);
+        if (net == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE)
+            return lower_unsupported(c, "TLS handshake provider linkage");
         if (xir_strict_utf8_callable(c->source, function)) {
             c->strict_utf8 = true;
             return true;
@@ -3433,7 +3436,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         }
         uint32_t fields[2];
         return lower_package_c_i64(c, function) || lower_crypto_random_bytes(c, function) ||
-            lower_net_native(c, function) || lower_mem_native(c, function) || lower_unicode_operation(c, function) != XR_LIR_OP_INVALID ||
+            net || lower_mem_native(c, function) || lower_unicode_operation(c, function) != XR_LIR_OP_INVALID ||
             lower_math_native_id(c, function) ||
             lower_os_query(c, function) || lower_host_external(c, function) ||
             lower_host_abi(c, function, fields) != XR_NATIVE_HOST_NONE ||
@@ -7036,9 +7039,14 @@ static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
     XrLirBlock block = {0};
     XrLirValue operands[3] = {{0}}, result = {0};
     const XrXirFunction *body = &c->source->functions[index];
-    XrLirOp op = id == XR_NATIVE_CALLABLE_NET_CONNECT_FD ? XR_LIR_NET_CONNECT :
-        id == XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE ? XR_LIR_NET_CONN_CODE :
-        id == XR_NATIVE_CALLABLE_NET_LISTEN_FD ? XR_LIR_NET_LISTEN : XR_LIR_NET_RESOLVE;
+    XrLirOp op;
+    switch (id) {
+    case XR_NATIVE_CALLABLE_NET_CONNECT_FD: op = XR_LIR_NET_CONNECT; break;
+    case XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE: op = XR_LIR_NET_CONN_CODE; break;
+    case XR_NATIVE_CALLABLE_NET_LISTEN_FD: op = XR_LIR_NET_LISTEN; break;
+    case XR_NATIVE_CALLABLE_NET_RESOLVE_ALL: op = XR_LIR_NET_RESOLVE; break;
+    default: return lower_unsupported(c, "unregistered Net host leaf");
+    }
     XrLirInstruction call = {.op=op,.type=lower_type(c,body->result),
         .operands=operands,.operand_count=body->parameter_count,.bits=id};
     XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operands=&result,.operand_count=1};
