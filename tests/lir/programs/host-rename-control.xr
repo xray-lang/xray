@@ -1,0 +1,10 @@
+import io
+import path
+
+class DestinationPath extends path.Path {
+    init(raw: string) { super(raw) }
+}
+
+print(11)
+print(io.rename(path.from("源文件"), DestinationPath("leaf")))
+print(22)

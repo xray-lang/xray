@@ -50,7 +50,9 @@ def check_mutation(directory, driver, source, stdlib, operation, mode):
         leaf.mkdir()
     elif operation == "symlink":
         (directory / "target").write_bytes(b"original")
-    else:
+    elif operation == "rename":
+        (directory / "源文件").write_bytes(b"original\0bytes")
+    elif operation != "mkdir":
         leaf.write_bytes(b"original")
     if mode == "run":
         expected = (b"11\ntrue\n22\n", b"")
@@ -80,6 +82,17 @@ def check_mutation(directory, driver, source, stdlib, operation, mode):
         else:
             assert leaf.is_symlink() and os.readlink(leaf) == "target", (mode, driver)
         assert (directory / "target").read_bytes() == b"original", (mode, driver)
+    elif operation == "mkdir":
+        if mode == "before":
+            assert not os.path.lexists(leaf), (mode, driver)
+        else:
+            assert leaf.is_dir() and not list(leaf.iterdir()), (mode, driver)
+    elif operation == "rename":
+        origin = directory / "源文件"
+        if mode in ("before", "destination"):
+            assert origin.read_bytes() == b"original\0bytes" and not os.path.lexists(leaf), (mode, driver)
+        else:
+            assert not os.path.lexists(origin) and leaf.read_bytes() == b"original\0bytes", (mode, driver)
     elif mode == "run":
         assert not leaf.exists(), (operation, mode, driver)
     elif operation == "rmdir":
@@ -112,12 +125,15 @@ def main():
         observer = source_root / "tests/fixtures/lir_cli/host_path/rmdir_observer.xr"
         with (stdlib / "io/io.xr").open("ab") as module:
             module.write(b"\n" + observer.read_bytes())
-        for operation in ("remove", "rmdir", "chmod", "symlink"):
+        for operation in ("remove", "rmdir", "chmod", "symlink", "mkdir", "rename"):
             source = tests / "programs" / ("host-" + operation + "-control.xr")
             case = work / operation
             case.mkdir()
             native = build_native(args, case, source, stdlib)
-            for mode in ("run", "before", "after"):
+            modes = ("run", "before", "after")
+            if operation == "rename":
+                modes += ("destination",)
+            for mode in modes:
                 vm = check_mutation(case / ("vm-" + mode), args.driver, source, stdlib, operation, mode)
                 compiled = check_mutation(case / ("native-" + mode), native, source, stdlib, operation, mode)
                 assert vm == compiled, (operation, mode, vm, compiled)

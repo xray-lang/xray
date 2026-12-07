@@ -27,14 +27,14 @@
     } \
 } while (0)
 
-typedef enum CancelMode { KEEP_CURRENT, CANCEL_BEFORE, CANCEL_AFTER } CancelMode;
+typedef enum CancelMode { KEEP_CURRENT, CANCEL_DESTINATION, CANCEL_BEFORE, CANCEL_AFTER } CancelMode;
 
 typedef struct HostRequest {
     XrtHostExecutionControl control;
     CancelMode mode;
     bool directory;
     bool permissions;
-    bool creation;
+    unsigned commit_poll;
     unsigned polls;
     bool observed_before;
     bool observed_after;
@@ -81,6 +81,16 @@ static bool permissions_changed(void) {
 #endif
 }
 
+static unsigned short_path_checks(void) {
+    /* Entry, strict input scan, owned copy and the completed span. Windows
+     * also checks its converted native locator. */
+#if defined(XR_OS_WINDOWS)
+    return 5u;
+#else
+    return 4u;
+#endif
+}
+
 static bool request_current(void *context) {
     HostRequest *request = context;
     CHECK(xrt_execution_host_control() == &request->control);
@@ -93,18 +103,11 @@ static bool request_current(void *context) {
         return request->mode == KEEP_CURRENT || !changed;
     }
     bool present = leaf_exists();
-    if (request->creation) {
+    if (request->commit_poll) {
         request->observed_before |= !present;
         request->observed_after |= present;
-        if (request->mode == CANCEL_BEFORE) {
-            /* Short spans take four checks each. Windows also checks
-             * the converted locator and the native target-type query. */
-#if defined(XR_OS_WINDOWS)
-            return request->polls < 11u;
-#else
-            return request->polls < 9u;
-#endif
-        }
+        if (request->mode == CANCEL_DESTINATION) return request->polls <= short_path_checks();
+        if (request->mode == CANCEL_BEFORE) return request->polls < request->commit_poll;
         return request->mode == KEEP_CURRENT || !present;
     }
     request->observed_before |= present;
@@ -210,22 +213,34 @@ static XrXirValueStatus run_program(const char *path, const char *stdlib_path, H
 
 int main(int argc, char **argv) {
     CHECK(argc == 5);
-    CHECK(strcmp(argv[3], "run") == 0 || strcmp(argv[3], "before") == 0 || strcmp(argv[3], "after") == 0);
-    CHECK(strcmp(argv[4], "remove") == 0 || strcmp(argv[4], "rmdir") == 0 ||
-        strcmp(argv[4], "chmod") == 0 || strcmp(argv[4], "symlink") == 0);
+    const bool rename_call = strcmp(argv[4], "rename") == 0;
+    const bool mkdir_call = strcmp(argv[4], "mkdir") == 0;
+    const bool symlink_call = strcmp(argv[4], "symlink") == 0;
+    const bool directory = strcmp(argv[4], "rmdir") == 0;
+    const bool permissions = strcmp(argv[4], "chmod") == 0;
+    const bool destination = strcmp(argv[3], "destination") == 0;
+    CHECK(strcmp(argv[3], "run") == 0 || strcmp(argv[3], "before") == 0 ||
+        strcmp(argv[3], "after") == 0 || (destination && rename_call));
+    CHECK(strcmp(argv[4], "remove") == 0 || directory || permissions || symlink_call || mkdir_call || rename_call);
     HostRequest request = {
-        .mode = strcmp(argv[3], "before") == 0 ? CANCEL_BEFORE :
+        .mode = destination ? CANCEL_DESTINATION : strcmp(argv[3], "before") == 0 ? CANCEL_BEFORE :
             strcmp(argv[3], "after") == 0 ? CANCEL_AFTER : KEEP_CURRENT,
-        .directory = strcmp(argv[4], "rmdir") == 0,
-        .permissions = strcmp(argv[4], "chmod") == 0,
-        .creation = strcmp(argv[4], "symlink") == 0,
+        .directory = directory,
+        .permissions = permissions,
+        /* Windows symlink checks the target type in place of the extra
+         * locator check on its source text. */
+        .commit_poll = mkdir_call ? short_path_checks() + 1u :
+            (rename_call || symlink_call) ? 2u * short_path_checks() + 1u : 0u,
     };
     request.control = (XrtHostExecutionControl){request_current, &request};
     XrXirValueStatus status = run_program(argv[1], argv[2], &request);
     CHECK(!xrt_execution_host_control() && !xrt_value_root_active());
     CHECK(request.observed_before);
-    CHECK(request.observed_after == (request.mode != CANCEL_BEFORE));
-    CHECK(request.replaced == (!request.permissions && !request.creation && request.mode == CANCEL_AFTER));
+    CHECK(request.observed_after == (request.mode == KEEP_CURRENT || request.mode == CANCEL_AFTER));
+    CHECK(request.replaced == (!request.permissions && !request.commit_poll && request.mode == CANCEL_AFTER));
+    if (destination) CHECK(request.polls == short_path_checks() + 1u);
+    if (request.commit_poll && request.mode == CANCEL_BEFORE) CHECK(request.polls == request.commit_poll);
+    if (request.commit_poll && request.mode == CANCEL_AFTER) CHECK(request.polls == request.commit_poll + 1u);
     if (request.permissions) CHECK(request.polls == (request.mode == CANCEL_BEFORE ? 3u : 4u));
     CHECK(status == (request.mode == KEEP_CURRENT ? XR_XIR_VALUE_OK : XR_XIR_VALUE_CANCELLED));
     return request.mode == KEEP_CURRENT ? 0 : 1;

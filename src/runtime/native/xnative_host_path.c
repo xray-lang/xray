@@ -103,7 +103,8 @@ static bool host_path_bool(uint32_t callable, const XrtStringBacking *text,
     XrtValueRoot *root = xrt_value_root_current(source_id);
     bool owned_handle = callable == XR_NATIVE_CALLABLE_IO_REMOVE || callable == XR_NATIVE_CALLABLE_IO_UTIME_NOW;
     bool controlled = owned_handle || callable == XR_NATIVE_CALLABLE_IO_RMDIR ||
-        callable == XR_NATIVE_CALLABLE_IO_SYMLINK;
+        callable == XR_NATIVE_CALLABLE_IO_SYMLINK || callable == XR_NATIVE_CALLABLE_IO_MKDIR ||
+        callable == XR_NATIVE_CALLABLE_IO_RENAME;
     if (!text || xr_native_blocking_path_count(callable) != (destination ? 2u : 1u) ||
         (controlled && !xrt_backing_string_matches((const XrtManagedHeader *)text)))
         xrt_value_failure(XR_XIR_VALUE_BAD_ARGUMENT, source_id);
