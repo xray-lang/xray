@@ -2669,12 +2669,9 @@ static void managed_directory_allocation_cleanup(void) {
 }
 
 static void managed_host_pipe(void) {
-    XrtValueRoot first = {0}, peer = {0}, limited = {.byte_limit=1};
-    XrtValueBinding caller = xrt_value_root_bind((XrtValueBinding){.root=&limited});
+    XrtValueRoot first = {0}, peer = {0};
+    XrtValueBinding caller = xrt_value_root_bind((XrtValueBinding){.root=&first});
     int64_t read = -7, write = -9;
-    CHECK(!xrt_native_pipe_open(&read, &write, 0) && read == -7 && write == -9);
-    (void)xrt_value_root_bind((XrtValueBinding){.root=&first});
-    CHECK(xrt_value_root_drain(&limited) == XR_OS_IO_OK && xrt_value_root_empty(&limited));
     CHECK(xrt_native_pipe_open(&read, &write, 0) && read > 0 && write > 0 && read != write);
     CHECK(xrt_native_pipe_close(read, 0) && !xrt_native_pipe_close(read, 0));
 
@@ -2689,6 +2686,12 @@ static void managed_host_pipe(void) {
 
 typedef struct PipeOpenRequest {
     unsigned polls, cancel_at;
+    XrXirValueStatus expected;
+    size_t allocations;
+    int64_t read, write;
+    XrtBillingOwner *billing;
+    void *reserved;
+    size_t reserved_bytes;
 } PipeOpenRequest;
 
 static bool pipe_open_current(void *context) {
@@ -2697,22 +2700,55 @@ static bool pipe_open_current(void *context) {
 }
 
 static void controlled_pipe_open(void *context) {
-    int64_t read = -13, write = -17;
-    CHECK(!xrt_native_pipe_open(&read, &write, 0) && read == -13 && write == -17);
-    CHECK(((PipeOpenRequest *)context)->polls == ((PipeOpenRequest *)context)->cancel_at);
+    PipeOpenRequest *request = context;
+    if (request->expected != XR_XIR_VALUE_CANCELLED) {
+        XrtValueRoot *root = xrt_value_root_current(1);
+        XrtBillingOwner *billing = NULL;
+        managed_require(xrt_native_values_prepare(root, &billing));
+        if (request->expected == XR_XIR_VALUE_OOM) {
+            xrt_billing_owner_fail_after(billing, request->allocations);
+        } else {
+            const size_t used = xrt_billing_owner_stats(billing).bytes;
+            CHECK(used < root->byte_limit && xrt_billing_owner_retain(billing));
+            request->billing = billing;
+            request->reserved_bytes = (size_t)root->byte_limit - used;
+            managed_require(xrt_managed_metadata_allocate(billing, request->reserved_bytes, &request->reserved));
+        }
+    }
+    (void)xrt_native_pipe_open(&request->read, &request->write, 1);
 }
 
-static void managed_host_pipe_cancelled(void) {
+static void managed_host_pipe_open_failure(void) {
     XrtLocationOwner *owner = locations("pipe-open.xr");
-    const unsigned stages[] = {1, 4};
+    static const struct {
+        unsigned cancel_at;
+        size_t allocations;
+        XrXirValueStatus status;
+    } stages[] = {
+        {1, 0, XR_XIR_VALUE_CANCELLED}, {4, 0, XR_XIR_VALUE_CANCELLED},
+        {0, 0, XR_XIR_VALUE_OOM}, {0, 1, XR_XIR_VALUE_OOM},
+        {0, 0, XR_XIR_VALUE_MEMORY_LIMIT}
+    };
     for (size_t stage = 0; stage < sizeof(stages) / sizeof(*stages); ++stage) {
-        PipeOpenRequest request = {.cancel_at=stages[stage]};
+        PipeOpenRequest request = {.cancel_at=stages[stage].cancel_at, .expected=stages[stage].status,
+            .allocations=stages[stage].allocations, .read=-13, .write=-17};
         XrtHostExecutionControl control = {.context=&request, .current=pipe_open_current};
-        XrtValueRoot root = {0};
+        XrtValueRoot root = {.byte_limit=request.expected == XR_XIR_VALUE_MEMORY_LIMIT ? 8u * 1024u * 1024u : 0};
         XrtExecutionFailure failure = {0};
         CHECK(xrt_run_embedded_owned_controlled(owner, &failure, controlled_pipe_open,
-            &request, &root, &control) == XRT_EXECUTION_COMPLETED);
+            &request, &root, request.cancel_at ? &control : NULL) == XRT_EXECUTION_FAILURE);
+        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.source_id == 1 &&
+            failure.detail.value.status == stages[stage].status);
+        CHECK(request.read == -13 && request.write == -17 && request.polls == stages[stage].cancel_at);
         CHECK(xrt_value_root_empty(&root));
+        if (request.billing) {
+            /* Only the billing owner and the test reservation remain. */
+            CHECK(request.reserved && xrt_billing_owner_stats(request.billing).blocks == 2);
+            xrt_managed_metadata_free(request.billing, request.reserved, request.reserved_bytes);
+            CHECK(xrt_billing_owner_stats(request.billing).blocks == 1);
+            xrt_billing_owner_drop(request.billing);
+        }
+        xrt_execution_failure_drop(&failure);
     }
     xrt_locations_release(owner);
 }
@@ -2739,7 +2775,7 @@ int main(void) {
     posix_environment_mutation();
 #endif
     managed_host_pipe();
-    managed_host_pipe_cancelled();
+    managed_host_pipe_open_failure();
     managed_message_owner();
     managed_assertion_owner();
     managed_map_literals();

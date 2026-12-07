@@ -9,8 +9,10 @@
 #include "xnative_host_pipe.h"
 #include "xnative_execution.h"
 #include "xnative_host_io.h"
+#include "xnative_task_record.h"
 #include "xnative_values.h"
 #include "xray_native_runtime.h"
+#include "xray_native_values.h"
 #include "base/xchecks.h"
 #include "os/os_pipe_owned.h"
 #include <stdatomic.h>
@@ -42,38 +44,62 @@ static void pipe_link(XrtHostPipes *pipes, XrtHostPipe *pipe) {
     xr_lock_release(&pipes->lock);
 }
 
+typedef struct PipeOpenControl {
+    const XrtHostExecutionControl *host;
+    XrtTaskResult task;
+    uint32_t source;
+} PipeOpenControl;
+
+static bool pipe_open_current(void *context) {
+    PipeOpenControl *control = context;
+    if (xrt_sched_cancel_due(xrt_execution_tasks()) &&
+        xrt_native_task_take_cancel(control->source, &control->task)) return false;
+    return !control->host || control->host->current(control->host->context);
+}
+
+static _Noreturn void pipe_open_failure(const PipeOpenControl *control, XrOsIoStatus status) {
+    if (control->task.kind == XRT_TASK_CANCELLED)
+        xrt_native_task_check_result(control->task, control->source);
+    xrt_value_failure(xrt_host_io_failure(status), control->source);
+}
+
 XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, uint32_t source) {
     XR_CHECK(read_token && write_token && read_token != write_token, "pipe output fields must be distinct");
     XrtValueRoot *root = xrt_execution_resource_root(source);
-    const XrtHostExecutionControl *control = xrt_execution_host_control();
-    if (root->implicit || (control && !control->current(control->context))) return false;
+    if (root->implicit) return false;
+    PipeOpenControl control = {.host=xrt_execution_host_control(), .source=source};
+    if (!pipe_open_current(&control)) pipe_open_failure(&control, XR_OS_IO_CANCELLED);
     XrtBillingOwner *billing = NULL;
     XrtHostPipes *pipes = xrt_native_values_pipes(root, &billing);
     if (!pipes) {
-        if (xrt_native_values_prepare(root, &billing) != XRT_MANAGED_OK) return false;
+        XrtManagedStatus prepared = xrt_native_values_prepare(root, &billing);
+        if (prepared != XRT_MANAGED_OK) xrt_native_managed_failure(prepared, source);
         pipes = xrt_native_values_pipes(root, NULL);
         XR_CHECK(pipes, "a prepared explicit root owns its pipe list");
     }
 
     XrOsIoPolicy policy = xrt_host_io_policy(billing);
     void *memory = NULL;
-    if (policy.alloc(policy.context, sizeof(XrtHostPipe), &memory) != XR_OS_IO_OK) return false;
+    XrOsIoStatus status = policy.alloc(policy.context, sizeof(XrtHostPipe), &memory);
+    if (status != XR_OS_IO_OK) pipe_open_failure(&control, status);
     int64_t token = pipe_reserve_tokens();
     if (!token) {
         policy.free(policy.context, memory);
-        return false;
+        pipe_open_failure(&control, XR_OS_IO_OVERFLOW);
     }
 
     XrtHostPipe *pipe = memory;
     *pipe = (XrtHostPipe){0};
     bool opened = false;
-    const XrOsPipeQuery query = {control ? control->context : NULL, control ? control->current : NULL};
-    XrOsIoStatus status = xr_os_io_pipe_open(&policy, control ? &query : NULL, &pipe->owner, &opened);
+    const XrOsPipeQuery query = {&control, pipe_open_current};
+    status = xr_os_io_pipe_open(&policy, &query, &pipe->owner, &opened);
     if (status != XR_OS_IO_OK || !opened) {
         bool disposed = false;
-        (void)xr_os_io_pipe_dispose(&pipe->owner, &disposed);
+        XrOsIoStatus retired = xr_os_io_pipe_dispose(&pipe->owner, &disposed);
         if (pipe->owner.state) pipe_link(pipes, pipe);
         else policy.free(policy.context, pipe);
+        if (status != XR_OS_IO_OK) pipe_open_failure(&control, status);
+        if (retired != XR_OS_IO_OK) pipe_open_failure(&control, retired);
         return false;
     }
     pipe->first_token = token;
