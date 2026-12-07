@@ -162,12 +162,13 @@ def main() -> None:
         chdir_rejections = ("chdir_string", "chdir_unrelated")
         for name in ("mkdir", "mkdirp", "nul_path", "chdir", "chdir_nul", *chdir_rejections,
                      "rename", "rename_nul_source", "rename_nul_destination",
-                     "remove", "remove_nul", "rmdir", "rmdir_nul", "unregistered",
+                     "remove", "remove_nul", "rmdir", "rmdir_nul", "touch", "touch_nul", "unregistered",
                      "file_open_write", "file_open_refused", "file_stat", "file_stat_nul",
                      "file_stat_public", "file_identity", *private_types):
             source = fixtures / (name + ".xr")
             mirrored = stdlib if name in ("rmdir", "rmdir_nul") else None
             vm_dir, native_dir = work / (name + "-vm"), work / (name + "-native")
+            old_time_ns = 946684800 * 10**9
             for cwd in (vm_dir, native_dir):
                 cwd.mkdir()
                 (cwd / "file").write_bytes(b"keep")
@@ -191,6 +192,13 @@ def main() -> None:
                     (cwd / "target-dir" / "sentinel").write_bytes(b"linked file")
                 if name in ("rmdir", "rmdir_nul"):
                     (cwd / "空目录").mkdir()
+                if name == "touch":
+                    (cwd / "文件.txt").write_bytes(b"before\0after")
+                    (cwd / "目录").mkdir()
+                    for name_to_touch in ("文件.txt", "目录"):
+                        os.utime(cwd / name_to_touch, ns=(old_time_ns, old_time_ns))
+                elif name == "touch_nul":
+                    os.utime(cwd / "file", ns=(old_time_ns, old_time_ns))
                 if name == "file_open_write":
                     (cwd / "preserved").write_bytes(b"preserve")
                     (cwd / "truncated").write_bytes(b"truncate")
@@ -264,6 +272,20 @@ def main() -> None:
                     for cwd in (vm_dir, native_dir):
                         assert not (cwd / "空目录").exists(), name
                         assert (cwd / "nonempty" / "child").read_bytes() == b"nonempty", name
+                elif name == "touch":
+                    assert vm == (0, b"true\ntrue\ntrue\nfalse\n", b""), vm
+                    for cwd in (vm_dir, native_dir):
+                        for name_to_touch in ("文件.txt", "目录"):
+                            metadata = (cwd / name_to_touch).stat()
+                            assert metadata.st_atime_ns > old_time_ns and metadata.st_mtime_ns > old_time_ns
+                        assert (cwd / "文件.txt").read_bytes() == b"before\0after"
+                        assert (cwd / "created").is_file() and (cwd / "created").stat().st_size == 0
+                        assert not (cwd / "missing").exists()
+                elif name == "touch_nul":
+                    assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
+                    for cwd in (vm_dir, native_dir):
+                        metadata = (cwd / "file").stat()
+                        assert metadata.st_atime_ns == metadata.st_mtime_ns == old_time_ns
                 elif name == "file_open_write":
                     assert vm == (0, b"true\n" * 5, b""), vm
                     for cwd in (vm_dir, native_dir):

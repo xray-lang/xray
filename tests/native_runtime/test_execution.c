@@ -288,7 +288,7 @@ typedef struct MetadataRetirement {
     XrtManagedHeader *result, *witness;
     size_t cold_bytes;
     unsigned visits, closes;
-    bool fail_guest, guard_result;
+    bool fail_guest, guard_result, reserve_slot;
 } MetadataRetirement;
 
 static MetadataRetirement *metadata_retirement;
@@ -297,7 +297,16 @@ static void metadata_root(void *context) {
     MetadataRetirement *call = context;
     ++call->visits;
     CHECK(xrt_value_root_active() == call->root);
-    managed_require(xrt_native_values_stat_prepare(call->root, &call->billing, &call->metadata));
+    if (call->reserve_slot) {
+        managed_require(xrt_native_values_prepare(call->root, &call->billing));
+        xrt_billing_owner_fail_after(call->billing, 0);
+        CHECK(xrt_native_values_metadata_reserve(call->root, call->billing, &call->metadata) == XRT_MANAGED_OOM &&
+            !call->metadata);
+        xrt_billing_owner_fail_after(call->billing, SIZE_MAX);
+        managed_require(xrt_native_values_metadata_reserve(call->root, call->billing, &call->metadata));
+    } else {
+        managed_require(xrt_native_values_stat_prepare(call->root, &call->billing, &call->metadata));
+    }
     CHECK(call->metadata && !call->metadata->handle && xrt_billing_owner_retain(call->billing));
     call->cold_bytes = xrt_billing_owner_stats(call->billing).bytes;
     const XrtBackingTypes *types = NULL;
@@ -313,6 +322,15 @@ static void metadata_root(void *context) {
         call->witness = call->result;
     }
     call->metadata->handle = 17; /* Token used only with the injected closer. */
+    if (call->reserve_slot) {
+        xrt_billing_owner_fail_after(call->billing, 0);
+        xrt_native_values_metadata_finish(call->root, call->metadata);
+        xrt_billing_owner_fail_after(call->billing, SIZE_MAX);
+        XrOsFileMetadataOwner *next = NULL;
+        managed_require(xrt_native_values_metadata_reserve(call->root, call->billing, &next));
+        CHECK(next != call->metadata && next->handle == 0);
+        xrt_native_values_metadata_finish(call->root, next);
+    }
     if (call->fail_guest) xrt_value_failure(XR_XIR_VALUE_BAD_UTF8, 1);
 }
 
@@ -343,9 +361,10 @@ static void implicit_metadata_root(void *context) {
 static void managed_metadata_retirement(void) {
     XrtLocationOwner *where = locations("metadata-close.xr");
     XrtValueRoot *previous = xrt_value_root_active();
-    for (unsigned scenario = 0; scenario < 4; ++scenario) {
+    for (unsigned scenario = 0; scenario < 8; ++scenario) {
         XrtValueRoot root = {.byte_limit=1024 * 1024};
-        MetadataRetirement call = {.root=&root, .fail_guest=(scenario & 1) != 0, .guard_result=(scenario & 2) != 0};
+        MetadataRetirement call = {.root=&root, .fail_guest=(scenario & 1) != 0,
+            .guard_result=(scenario & 2) != 0, .reserve_slot=(scenario & 4) != 0};
         XrtExecutionFailure failure = {0};
         metadata_retirement = &call;
         CHECK(xrt_run_embedded_owned_with_metadata_close(where, &failure, metadata_root, &call, &root, metadata_close) ==

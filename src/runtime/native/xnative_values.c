@@ -93,6 +93,7 @@ struct XrtNativeValues {
     XrtHostPipes pipes;
     /* Handles that runners other than the entry thread left retained. */
     struct MetadataSpill *spilled;
+    struct MetadataSpill *pending_path_mutations;
     SystemQuerySpill *pending_system_queries;
     XrtHostEnvironmentRetry *environment_snapshots;
     xr_lock_t spill_lock;
@@ -255,6 +256,34 @@ XR_FUNC XrtManagedStatus xrt_native_values_stat_prepare(XrtValueRoot *owner, Xrt
             &owner->managed->metadata;
     return status;
 }
+XR_FUNC XrtManagedStatus xrt_native_values_metadata_reserve(XrtValueRoot *owner, XrtBillingOwner *billing,
+    XrOsFileMetadataOwner **output) {
+    if (!native_values_accepts_work(owner) || owner->implicit || !owner->managed ||
+        owner->managed->billing != billing || !output || *output)
+        return XRT_MANAGED_ARGUMENT;
+    void *memory = NULL;
+    XrtManagedStatus status = xrt_managed_metadata_allocate(billing, sizeof(MetadataSpill), &memory);
+    if (status == XRT_MANAGED_OK) {
+        MetadataSpill *spill = memory;
+        *spill = (MetadataSpill){0};
+        *output = &spill->owner;
+    }
+    return status;
+}
+
+XR_FUNC void xrt_native_values_metadata_finish(XrtValueRoot *owner, XrOsFileMetadataOwner *slot) {
+    struct XrtNativeValues *values = owner->managed;
+    MetadataSpill *spill = (MetadataSpill *)((unsigned char *)slot - offsetof(MetadataSpill, owner));
+    if (!slot->handle) {
+        xrt_managed_metadata_free(values->billing, spill, sizeof(*spill));
+        return;
+    }
+    xr_lock_acquire(&values->spill_lock);
+    spill->next = values->pending_path_mutations;
+    values->pending_path_mutations = spill;
+    xr_lock_release(&values->spill_lock);
+}
+
 XR_FUNC void xrt_native_values_adopt_metadata(XrtValueRoot *owner, XrOsFileMetadataOwner *slot) {
     if (!slot || !slot->handle) return;
     XR_CHECK(owner && owner->managed, "a retained handle came from a prepared root");
@@ -2649,8 +2678,9 @@ static XrOsIoStatus native_value_root_drain(XrtValueRoot *owner, XrtMetadataClos
             return status;
         }
     }
-    while (values->spilled) {
-        MetadataSpill *spill = values->spilled;
+    while (values->spilled || values->pending_path_mutations) {
+        MetadataSpill **pending = values->spilled ? &values->spilled : &values->pending_path_mutations;
+        MetadataSpill *spill = *pending;
         intptr_t handle = spill->owner.handle;
         XrOsIoStatus status = close_metadata(&spill->owner);
         XR_CHECK(spill->owner.handle == (status == XR_OS_IO_OK ? 0 : handle),
@@ -2659,7 +2689,7 @@ static XrOsIoStatus native_value_root_drain(XrtValueRoot *owner, XrtMetadataClos
             owner->draining = false;
             return status;
         }
-        values->spilled = spill->next;
+        *pending = spill->next;
         xrt_managed_metadata_free(values->billing, spill, sizeof(*spill));
     }
     XrtBillingOwner *billing = values->billing;

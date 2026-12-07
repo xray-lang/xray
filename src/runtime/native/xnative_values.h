@@ -65,6 +65,11 @@ XR_FUNC XrtManagedStatus xrt_native_values_share(XrtValueRoot *);
  * a handle. A local implicit execution cannot borrow this owner. */
 XR_FUNC XrtManagedStatus xrt_native_values_stat_prepare(XrtValueRoot *, XrtBillingOwner **empty_billing,
     XrOsFileMetadataOwner **empty_owner);
+/* Reserve the metadata slot before acquiring a handle. Finish either frees
+ * the closed slot or keeps its exact address and handle for Root drain. */
+XR_FUNC XrtManagedStatus xrt_native_values_metadata_reserve(XrtValueRoot *, XrtBillingOwner *,
+    XrOsFileMetadataOwner **empty_owner);
+XR_FUNC void xrt_native_values_metadata_finish(XrtValueRoot *, XrOsFileMetadataOwner *);
 /* A runner leaving its execution hands the Root a handle its own slot still
  * retains; the Root retries closing it when it drains. */
 XR_FUNC void xrt_native_values_adopt_metadata(XrtValueRoot *, XrOsFileMetadataOwner *slot);

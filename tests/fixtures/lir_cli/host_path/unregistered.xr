@@ -1,4 +1,4 @@
 import io
 import path
 
-print(io.touch(path.from("file")))
+print(io.symlink(path.from("file"), path.from("missing")))

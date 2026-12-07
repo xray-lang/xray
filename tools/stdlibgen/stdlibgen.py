@@ -1374,7 +1374,7 @@ def parse_def_metadata(
                 "blocking-env-get": {"__getenv": "(name: string): string?"},
                 "owned-string-query": {"__getcwd": "(): string", "__hostname": "(): string"},
                 "blocking-path-bool": {"__mkdir": "(path: Path): bool", "__rmdir": "(path: Path): bool",
-                                       "__remove": "(path: Path): bool"},
+                                       "__remove": "(path: Path): bool", "__utimeNow": "(path: Path): bool"},
                 "blocking-path-pair-bool": {"__rename": "(old: Path, new: Path): bool"},
                 "blocking-file-open-read": {"__fileOpen": "(path: Path): __FileStorage?"},
                 "blocking-file-stat": {"__stat": "(path: Path): __FileStat?"},
