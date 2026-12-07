@@ -158,10 +158,9 @@ def read_suite(report: Path, result, expected: dict, engine: str) -> dict:
             or not isinstance(value["entries"], list) or len(value["entries"]) != count
             or any(not isinstance(entry, dict) or set(entry) != SOURCE_ENTRY_KEYS for entry in value["entries"])):
         raise ValueError(f"{expected['source']}: crypto {engine} reported an incomplete suite")
-    prefix = "VM" if engine == "vm" else "native"
-    lines = [f"{prefix} {entry['name']} PASS" for entry in expected["entries"]]
+    lines = [f"TEST {entry['name']} PASS" for entry in expected["entries"]]
     lines.append(f"original catalog: {count} PASS, 0 SKIP")
-    if result.stdout.decode("utf-8").splitlines() != lines:
+    if result.stdout != ("\n".join(lines) + "\n").encode("utf-8"):
         raise ValueError(f"{expected['source']}: crypto {engine} did not report each original test")
     return {"source": value["source"], "sourceSha256": value["sourceSha256"],
             "entries": [dict(entry, executed=True, passed=True) for entry in value["entries"]]}

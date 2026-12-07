@@ -22,7 +22,7 @@ static bool run_tests(XrtTestSession *session, SuiteResults *results) {
     for (uint32_t i = 0; i < xrl_suite_catalog.count; ++i) {
         const SuiteRow *row = &xrl_suite_catalog.rows[i];
         if (row->role == SUITE_SKIP) {
-            suite_record(results, "native", row, false);
+            suite_record(results, row, false);
             continue;
         }
         XrtExecutionFailure failure = {0};
@@ -44,13 +44,14 @@ static bool run_tests(XrtTestSession *session, SuiteResults *results) {
             if (message)
                 (void)xrt_message_panic_report(failure.detail.message.code, message->bytes, message->length, source);
         }
-        suite_record(results, "native", row, status == XRT_EXECUTION_COMPLETED);
+        suite_record(results, row, status == XRT_EXECUTION_COMPLETED);
         xrt_execution_failure_drop(&failure);
     }
     return true;
 }
 
 int main(int argc, char **argv) {
+    if (!suite_console_binary()) return 1;
     if (argc != 2) {
         fputs("usage: lir_test_suite_native REPORT\n", stderr);
         return 2;

@@ -88,17 +88,15 @@ def check_suite(args, root, raw, failing=False):
     native = invoke(root, "suite-native", [binary, native_report])
     assert catalog(native_report, SOURCE.as_posix(), raw, counts) == result, root
     assert native_report.read_bytes() == vm_report.read_bytes(), root
-    assert native[2] == vm[2], (native, vm, root)
-    for run, backend in ((vm, b"VM"), (native, b"native")):
-        second = b"a_second_test FAIL" if failing else b"a_second_test PASS"
-        summary = b"original catalog: 1 PASS, 1 SKIP, 1 FAIL" if failing else b"original catalog: 2 PASS, 1 SKIP"
-        assert run[0] == int(failing) and run[1].splitlines() == [
-            backend + b" z_first_test PASS", backend + b" " + second, summary,
-        ], (run, root)
-        if failing:
-            assert b"[Uncaught Panic] E0445: suite state did not persist" in run[2], (run, root)
-        else:
-            assert not run[2], (run, root)
+    assert native == vm, (native, vm, root)
+    second = b"TEST a_second_test FAIL" if failing else b"TEST a_second_test PASS"
+    summary = b"original catalog: 1 PASS, 1 SKIP, 1 FAIL" if failing else b"original catalog: 2 PASS, 1 SKIP"
+    stdout = b"\n".join((b"TEST z_first_test PASS", second, summary, b""))
+    assert vm[:2] == (int(failing), stdout), (vm, root)
+    if failing:
+        assert b"[Uncaught Panic] E0445: suite state did not persist" in vm[2], (vm, root)
+    else:
+        assert not vm[2], (vm, root)
     return result, generated
 
 
@@ -144,7 +142,7 @@ fn compare_nullable_strings() {
     executable = native_executable(args, work, generated, "comparison")
     native_report = work / "native.json"
     native = invoke(work, "suite-native", [executable, native_report])
-    assert native[0] == 0 and not native[2], native
+    assert native == vm, (native, vm)
     assert vm_report.read_bytes() == native_report.read_bytes(), work
 
 
@@ -167,14 +165,13 @@ fn tableReturn() {
     (work / source).write_bytes(raw)
     vm, generated, vm_report = vm_products(args, work, work, source)
     assert vm[0] == 0 and not vm[2], vm
-    assert vm[1].splitlines() == [b"VM tableReturn PASS", b"original catalog: 1 PASS, 0 SKIP"], vm
+    assert vm[1] == b"TEST tableReturn PASS\noriginal catalog: 1 PASS, 0 SKIP\n", vm
     result = catalog(vm_report, source, raw, (1, 0, 0))
     assert [row["name"] for row in result["entries"]] == ["tableReturn"], result
     executable = native_executable(args, work, generated, "string-map-return")
     native_report = work / "native.json"
     native = invoke(work, "suite-native", [executable, native_report])
-    native_stdout = vm[1].replace(b"VM tableReturn", b"native tableReturn", 1)
-    assert native == (0, native_stdout, b""), native
+    assert native == vm, (native, vm)
     assert vm_report.read_bytes() == native_report.read_bytes(), work
 
 
@@ -216,8 +213,8 @@ fn owners_retire_on_error_successor() {
     vm, generated, vm_report = vm_products(args, work, work, source)
     assert vm[0] == 1 and not vm[2], vm
     assert vm[1].splitlines() == [
-        b"VM owners_reach_normal_successor PASS",
-        b"VM owners_retire_on_error_successor FAIL",
+        b"TEST owners_reach_normal_successor PASS",
+        b"TEST owners_retire_on_error_successor FAIL",
         b"original catalog: 1 PASS, 0 SKIP, 1 FAIL",
     ], vm
     result = catalog(vm_report, source, raw, (1, 0, 1))
@@ -227,7 +224,7 @@ fn owners_retire_on_error_successor() {
     executable = native_executable(args, work, generated, "invoke-owners")
     native_report = work / "native.json"
     native = invoke(work, "suite-native", [executable, native_report])
-    assert native[0] == vm[0] and native[2] == vm[2], (native, vm)
+    assert native == vm, (native, vm)
     assert vm_report.read_bytes() == native_report.read_bytes(), work
 
 
@@ -252,7 +249,7 @@ def check_crypto_catalogs(args, root):
         binary = native_executable(args, work, generated, "suite", optimize=False)
         native_report = work / "native.json"
         native = invoke(work, "suite-native", [binary, native_report])
-        assert native[0] == 0 and not native[2], (native, source)
+        assert native == vm, (native, vm, source)
         assert native_report.read_bytes() == vm_report.read_bytes(), source
 
 
@@ -290,7 +287,7 @@ def check_original_catalogs(args, root):
         binary = native_executable(args, work, generated, "suite", optimize=False)
         native_report = work / "native.json"
         native = invoke(work, "suite-native", [binary, native_report])
-        assert native[0] == 0 and not native[2], (native, source)
+        assert native == vm, (native, vm, source)
         assert native_report.read_bytes() == vm_report.read_bytes(), source
 
 
@@ -312,7 +309,7 @@ def check_frozen_testing_demo(args, work):
     binary = native_executable(args, work, generated, "suite")
     native_report = work / "native.json"
     native = invoke(work, "suite-native", [binary, native_report])
-    assert native == (0, vm[1].replace(b"VM ", b"native "), vm[2]), (native, vm, work)
+    assert native == vm, (native, vm, work)
     assert native_report.read_bytes() == vm_report.read_bytes(), work
 
 
@@ -343,13 +340,13 @@ fn subsequent_test() { print(43) }
         ("first_test", 40), ("second_test", 80), ("subsequent_test", 0),
     ], plan
     assert [line for line in vm[1].splitlines() if line.isdigit()] == [b"41", b"42", b"43"], (vm, work)
-    assert [line for line in vm[1].splitlines() if line.startswith(b"VM ")] == [
-        b"VM first_test FAIL", b"VM second_test FAIL", b"VM subsequent_test PASS",
+    assert [line for line in vm[1].splitlines() if line.startswith(b"TEST ")] == [
+        b"TEST first_test FAIL", b"TEST second_test FAIL", b"TEST subsequent_test PASS",
     ], (vm, work)
     native_report = work / "native.json"
     binary = native_executable(args, work, generated, "suite")
     native = invoke(work, "suite-native", [binary, native_report])
-    assert native == (vm[0], vm[1].replace(b"VM ", b"native "), vm[2]), (native, vm, work)
+    assert native == vm, (native, vm, work)
     assert native_report.read_bytes() == vm_report.read_bytes(), work
 
 

@@ -317,8 +317,7 @@ class SuiteTests(unittest.TestCase):
             arguments[-1].write_bytes(b"unit-test native host")
             return result()
         arguments[-1].write_text(json.dumps(self.report if actual is None else actual))
-        prefix = "VM" if stage == "suite-vm" else "native"
-        lines = [f"{prefix} {row['name']} PASS" for row in self.expected["entries"] if row["role"] == 1]
+        lines = [f"TEST {row['name']} PASS" for row in self.expected["entries"] if row["role"] == 1]
         lines.append("original catalog: 6 PASS, 1 SKIP")
         return result(stdout=("\n".join(lines) + "\n").encode() if output is None else output)
 
@@ -335,6 +334,18 @@ class SuiteTests(unittest.TestCase):
         self.assertEqual(vm["catalog"], native["catalog"])
         self.assertTrue(native["matches_vm"])
         self.assertEqual(vm["generated_c_sha256"], native["generated_c_sha256"])
+
+    def test_native_report_with_crlf_console_is_rejected(self):
+        self.execute()
+
+        def crlf(stage, arguments):
+            finished = self.invoke(stage, arguments)
+            if stage == "suite-native":
+                return result(stdout=finished.stdout.replace(b"\n", b"\r\n"))
+            return finished
+
+        with self.assertRaisesRegex(ValueError, "each executed"):
+            self.execute("build-run", crlf)
 
     def test_no_tests_all_skip_wrong_role_missing_extra_and_duplicate_ids_fail(self):
         invalid = []

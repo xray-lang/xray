@@ -77,7 +77,7 @@ static bool run_tests(XrRbcTestSession *session, const SuiteCatalog *catalog, Su
     for (uint32_t i = 0; i < catalog->count; ++i) {
         const SuiteRow *row = &catalog->rows[i];
         if (row->role == SUITE_SKIP) {
-            suite_record(results, "VM", row, false);
+            suite_record(results, row, false);
             continue;
         }
         XrRbcOutcome *outcome = NULL;
@@ -99,13 +99,14 @@ static bool run_tests(XrRbcTestSession *session, const SuiteCatalog *catalog, Su
             else if (xr_rbc_outcome_message_panic(outcome, &code, &message, &length, &source, &locations))
                 (void)xrt_message_panic_report(code, message, length, xrt_locations_get(locations, source));
         }
-        suite_record(results, "VM", row, status == XR_RBC_OK);
+        suite_record(results, row, status == XR_RBC_OK);
         if (!xr_rbc_outcome_free(&outcome)) return false;
     }
     return true;
 }
 
 int main(int argc, char **argv) {
+    if (!suite_console_binary()) return 1;
     if (argc != 6 || !argv[3][0]) {
         fputs("usage: lir_test_suite_vm ROOT STDLIB RELATIVE-SOURCE GENERATED-C REPORT\n", stderr);
         return 2;

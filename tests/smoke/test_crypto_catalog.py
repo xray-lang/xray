@@ -112,7 +112,7 @@ class CryptoCatalogTests(unittest.TestCase):
         raw = complete_catalog()["suites"][0]
         entries = [{key: row[key] for key in crypto.SOURCE_ENTRY_KEYS} for row in raw["entries"]]
         value = dict(raw, schema=1, entries=entries, passed=len(entries), skipped=0, failed=0)
-        output = "".join(f"VM {entry['name']} PASS\n" for entry in entries)
+        output = "".join(f"TEST {entry['name']} PASS\n" for entry in entries)
         output += f"original catalog: {len(entries)} PASS, 0 SKIP\n"
         stdout = output.encode("utf-8")
         with tempfile.TemporaryDirectory() as directory:

@@ -78,6 +78,7 @@ def expected_catalog(case: dict, root: Path) -> dict | None:
 @dataclass(frozen=True)
 class VerifiedSuite:
     report: bytes
+    stdout: bytes
     generated_c: Path
     generated_sha256: str
 
@@ -127,19 +128,20 @@ class SuiteCommands:
                                        for row in actual["entries"]])
         if logical != expected:
             raise ValueError(f"suite-{engine} names, roles, timeouts or source differ")
-        prefix = "VM" if engine == "vm" else "native"
-        lines = [f"{prefix} {row['name']} PASS" for row in expected["entries"] if row["role"] == 1]
+        lines = [f"TEST {row['name']} PASS" for row in expected["entries"] if row["role"] == 1]
         lines.append("original catalog: 6 PASS, 1 SKIP")
-        if result.stdout.decode("utf-8").splitlines() != lines:
+        if result.stdout != ("\n".join(lines) + "\n").encode("utf-8"):
             raise ValueError(f"suite-{engine} did not report each executed test")
         if engine == "vm":
             if not emitted.is_file() or not emitted.stat().st_size:
                 raise ValueError("VM suite did not emit its SourceProduct C")
             generated = digest(emitted)
-            self.verified_vm[SOURCE] = VerifiedSuite(raw, emitted, generated)
+            self.verified_vm[SOURCE] = VerifiedSuite(raw, result.stdout, emitted, generated)
         else:
             if raw != previous.report:
                 raise ValueError("VM/native suite catalogs differ")
+            if result.stdout != previous.stdout:
+                raise ValueError("VM/native suite stdout bytes differ")
             generated = previous.generated_sha256
         return {"status": "pass", "engine": engine, "executed": True,
                 "catalog": actual, "report": str(report), "report_sha256": digest(report),
