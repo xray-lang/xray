@@ -149,23 +149,17 @@ static bool pipe_open_current(void *context) {
     return !control->host || control->host->current(control->host->context);
 }
 
-static _Noreturn void pipe_open_failure(const PipeOpenControl *control, XrOsIoStatus status) {
-    if (control->task.kind == XRT_TASK_CANCELLED)
-        xrt_native_task_check_result(control->task, control->source);
-    xrt_value_failure(xrt_host_io_failure(status), control->source);
-}
-
-XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, uint32_t source) {
-    XR_CHECK(read_token && write_token && read_token != write_token, "pipe output fields must be distinct");
+XR_FUNC XrtHostPipeOpenResult xrt_host_pipe_open(uint32_t source) {
     XrtValueRoot *root = xrt_execution_resource_root(source);
-    if (root->implicit) return false;
+    if (root->implicit) return (XrtHostPipeOpenResult){0};
     PipeOpenControl control = {.host=xrt_execution_host_control(), .source=source};
-    if (!pipe_open_current(&control)) pipe_open_failure(&control, XR_OS_IO_CANCELLED);
+    if (!pipe_open_current(&control))
+        return (XrtHostPipeOpenResult){.host=XR_OS_IO_CANCELLED,.cancelled=control.task,.source=source};
     XrtBillingOwner *billing = NULL;
     XrtHostPipes *pipes = xrt_native_values_pipes(root, &billing);
     if (!pipes) {
         XrtManagedStatus prepared = xrt_native_values_prepare(root, &billing);
-        if (prepared != XRT_MANAGED_OK) xrt_native_managed_failure(prepared, source);
+        if (prepared != XRT_MANAGED_OK) return (XrtHostPipeOpenResult){.managed=prepared,.source=source};
         pipes = xrt_native_values_pipes(root, NULL);
         XR_CHECK(pipes, "a prepared explicit root owns its pipe list");
     }
@@ -173,11 +167,11 @@ XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, ui
     XrOsIoPolicy policy = xrt_host_io_policy(billing);
     void *memory = NULL;
     XrOsIoStatus status = policy.alloc(policy.context, sizeof(XrtHostPipe), &memory);
-    if (status != XR_OS_IO_OK) pipe_open_failure(&control, status);
+    if (status != XR_OS_IO_OK) return (XrtHostPipeOpenResult){.host=status,.source=source};
     int64_t token = pipe_reserve_tokens();
     if (!token) {
         policy.free(policy.context, memory);
-        pipe_open_failure(&control, XR_OS_IO_OVERFLOW);
+        return (XrtHostPipeOpenResult){.host=XR_OS_IO_OVERFLOW,.source=source};
     }
 
     XrtHostPipe *pipe = memory;
@@ -190,16 +184,29 @@ XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, ui
         XrOsIoStatus retired = xr_os_io_pipe_dispose(&pipe->owner, &disposed);
         if (pipe->owner.state) pipe_link(pipes, pipe);
         else policy.free(policy.context, pipe);
-        if (status != XR_OS_IO_OK) pipe_open_failure(&control, status);
-        if (retired != XR_OS_IO_OK) pipe_open_failure(&control, retired);
-        return false;
+        return (XrtHostPipeOpenResult){.host=status == XR_OS_IO_OK ? retired : status,
+            .cancelled=control.task,.source=source};
     }
     pipe->first_token = token;
     pipe->open[XR_OS_PIPE_READ] = true;
     pipe->open[XR_OS_PIPE_WRITE] = true;
     pipe_link(pipes, pipe);
-    *read_token = token;
-    *write_token = token + 1;
+    return (XrtHostPipeOpenResult){.read_token=token,.write_token=token + 1};
+}
+
+XR_FUNC void xrt_host_pipe_open_raise(const XrtHostPipeOpenResult *result) {
+    if (result->cancelled.kind == XRT_TASK_CANCELLED) xrt_native_task_check_result(result->cancelled, result->source);
+    if (result->managed != XRT_MANAGED_OK) xrt_native_managed_failure(result->managed, result->source);
+    if (result->host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(result->host), result->source);
+}
+
+XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, uint32_t source) {
+    XR_CHECK(read_token && write_token && read_token != write_token, "pipe output fields must be distinct");
+    XrtHostPipeOpenResult result = xrt_host_pipe_open(source);
+    xrt_host_pipe_open_raise(&result);
+    if (!result.read_token) return false;
+    *read_token = result.read_token;
+    *write_token = result.write_token;
     return true;
 }
 

@@ -13,6 +13,7 @@
 #include "base/xio_policy.h"
 #include "os/os_pipe_owned.h"
 #include "xray_native_managed.h"
+#include "xray_native_task.h"
 
 typedef struct XrtHostPipe XrtHostPipe;
 struct XrtHostPipeTransfer;
@@ -30,6 +31,20 @@ typedef struct XrtHostPipeStdioRequest {
 typedef struct XrtHostPipeStdio {
     XrOsPipeEndCopy streams[3];
 } XrtHostPipeStdio;
+
+typedef struct XrtHostPipeOpenResult {
+    XrtManagedStatus managed;
+    XrOsIoStatus host;
+    XrtTaskResult cancelled;
+    uint32_t source;
+    int64_t read_token, write_token;
+} XrtHostPipeOpenResult;
+
+/* Zero tokens with successful statuses are an ordinary refusal. A failed
+ * rollback remains owned by the resource Root. The caller may retire its
+ * own resources before raising the saved failure at its original source. */
+XR_FUNC XrtHostPipeOpenResult xrt_host_pipe_open(uint32_t source_id);
+XR_FUNC void xrt_host_pipe_open_raise(const XrtHostPipeOpenResult *);
 
 struct XrtValueRoot;
 /* Stage stable C-only aliases in stdin, stdout, stderr order. Authenticate

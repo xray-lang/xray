@@ -3763,6 +3763,7 @@ typedef struct PipeOpenRequest {
     unsigned polls, cancel_at;
     XrXirValueStatus expected;
     size_t allocations;
+    bool retire_prior, retired_prior;
     int64_t read, write;
     XrtBillingOwner *billing;
     void *reserved;
@@ -3771,11 +3772,22 @@ typedef struct PipeOpenRequest {
 
 static bool pipe_open_current(void *context) {
     PipeOpenRequest *request = context;
-    return ++request->polls < request->cancel_at;
+    return !request->cancel_at || ++request->polls < request->cancel_at;
 }
 
 static void controlled_pipe_open(void *context) {
     PipeOpenRequest *request = context;
+    XrtBillingOwner *prior_billing = NULL;
+    XrtBillingStats before = {0};
+    int64_t prior_read = 0, prior_write = 0;
+    if (request->retire_prior) {
+        managed_require(xrt_native_values_prepare(xrt_value_root_current(1), &prior_billing));
+        before = xrt_billing_owner_stats(prior_billing);
+        const unsigned cancel_at = request->cancel_at;
+        request->cancel_at = 0;
+        CHECK(xrt_native_pipe_open(&prior_read, &prior_write, 0));
+        request->cancel_at = cancel_at;
+    }
     if (request->expected != XR_XIR_VALUE_CANCELLED) {
         XrtValueRoot *root = xrt_value_root_current(1);
         XrtBillingOwner *billing = NULL;
@@ -3790,10 +3802,23 @@ static void controlled_pipe_open(void *context) {
             managed_require(xrt_managed_metadata_allocate(billing, request->reserved_bytes, &request->reserved));
         }
     }
-    (void)xrt_native_pipe_open(&request->read, &request->write, 1);
+    if (!request->retire_prior) {
+        (void)xrt_native_pipe_open(&request->read, &request->write, 1);
+        return;
+    }
+    XrtHostPipeOpenResult result = xrt_host_pipe_open(1);
+    CHECK(!result.read_token && !result.write_token && result.source == 1);
+    CHECK(xrt_native_exec_pipe_close(prior_read, prior_write, 0));
+    CHECK(!xrt_native_exec_pipe_close(prior_read, prior_write, 0));
+    const XrtBillingStats after = xrt_billing_owner_stats(prior_billing);
+    CHECK(after.bytes == before.bytes + request->reserved_bytes &&
+        after.blocks == before.blocks + (request->reserved != NULL));
+    request->retired_prior = true;
+    xrt_host_pipe_open_raise(&result);
+    CHECK(false);
 }
 
-static void managed_host_pipe_open_failure(void) {
+static void managed_host_pipe_open_failure(bool retire_prior) {
     XrtLocationOwner *owner = locations("pipe-open.xr");
     static const struct {
         unsigned cancel_at;
@@ -3806,7 +3831,7 @@ static void managed_host_pipe_open_failure(void) {
     };
     for (size_t stage = 0; stage < sizeof(stages) / sizeof(*stages); ++stage) {
         PipeOpenRequest request = {.cancel_at=stages[stage].cancel_at, .expected=stages[stage].status,
-            .allocations=stages[stage].allocations, .read=-13, .write=-17};
+            .allocations=stages[stage].allocations, .retire_prior=retire_prior, .read=-13, .write=-17};
         XrtHostExecutionControl control = {.context=&request, .current=pipe_open_current};
         XrtValueRoot root = {.byte_limit=request.expected == XR_XIR_VALUE_MEMORY_LIMIT ? 8u * 1024u * 1024u : 0};
         XrtExecutionFailure failure = {0};
@@ -3815,6 +3840,7 @@ static void managed_host_pipe_open_failure(void) {
         CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.source_id == 1 &&
             failure.detail.value.status == stages[stage].status);
         CHECK(request.read == -13 && request.write == -17 && request.polls == stages[stage].cancel_at);
+        CHECK(request.retired_prior == retire_prior);
         CHECK(xrt_value_root_empty(&root));
         if (request.billing) {
             /* Only the billing owner and the test reservation remain. */
@@ -3858,7 +3884,8 @@ int main(int argc, char **argv) {
     posix_environment_mutation();
 #endif
     managed_host_pipe();
-    managed_host_pipe_open_failure();
+    managed_host_pipe_open_failure(false);
+    managed_host_pipe_open_failure(true);
     managed_bound_pipe_read();
     managed_bound_pipe_write();
     managed_bound_pipe_stdio(argv[0]);
