@@ -84,6 +84,36 @@ static XrtTaskStep start_tls_abi_control(void *context, uint32_t role, const int
     return control_tls_abi(context, (XrtTaskResult){0});
 }
 
+static void verify_tls_reservation(XrtManagedRoot *root, XrtManagedFrame *frame, XrtBillingOwner *billing,
+    XrtManagedHeader *connection, XrtManagedHeader *hostname, XrtManagedHeader *alpn) {
+    void *continuation = NULL;
+    xrt_billing_owner_fail_after(billing, 0);
+    CHECK(xrt_native_task_frame_allocate_checked(sizeof(XrtNativeTlsCall), &continuation) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    CHECK(!continuation && xrt_billing_finalizer_count(billing) == 1);
+
+    const XrtManagedFrameCapture inputs[] = {{NULL, connection}, {NULL, hostname}, {NULL, alpn}};
+    const XrtTaskFrameCaptures captures = {.managed=inputs,.managed_count=sizeof(inputs) / sizeof(*inputs)};
+    int32_t before[sizeof(inputs) / sizeof(*inputs)];
+    for (size_t i = 0; i < captures.managed_count; ++i)
+        before[i] = atomic_load_explicit(&inputs[i].next->references, memory_order_relaxed);
+    XrtManagedFrame *top = NULL, *parked = NULL;
+    CHECK(xrt_managed_frame_enter(root, 1, &top) == XRT_MANAGED_OK);
+    /* Frame retirement is refused after the three inputs acquired owners. */
+    CHECK(xrt_native_task_park_captures(root, frame, &parked, &captures) == XRT_MANAGED_ARGUMENT && !parked);
+    for (size_t i = 0; i < captures.managed_count; ++i)
+        CHECK(atomic_load_explicit(&inputs[i].next->references, memory_order_relaxed) == before[i]);
+    CHECK(xrt_managed_frame_leave(root, top) == XRT_MANAGED_OK);
+
+    CHECK(xrt_native_task_park_captures(root, frame, &parked, &captures) == XRT_MANAGED_OK && parked == frame);
+    XrtManagedFrameLocations resumed = {0};
+    CHECK(xrt_managed_frame_resume(root, &parked, &resumed) == XRT_MANAGED_OK && !parked && resumed.frame == frame);
+    for (size_t i = 0; i < captures.managed_count; ++i) {
+        xrt_managed_drop(inputs[i].next);
+        CHECK(atomic_load_explicit(&inputs[i].next->references, memory_order_relaxed) == before[i]);
+    }
+}
+
 static void tls_abi_execution(void *userdata) {
     const TlsExecutionProbe *peer = userdata;
     XrtBillingOwner *billing = NULL;
@@ -116,6 +146,8 @@ static void tls_abi_execution(void *userdata) {
     const XrtValuePlan *plan = NULL;
     CHECK(xrt_native_net_conn_plan(&tls_abi_image, 2, owner, &plan) == XRT_MANAGED_OK);
     CHECK(xrt_connect_socket_borrow(owner, plan, &raw) && xrt_billing_finalizer_count(billing) == 1);
+    verify_tls_reservation(root, frame, billing, owner, hostname, alpn);
+    CHECK(xrt_connect_socket_borrow(owner, plan, &raw));
 
     TlsAbiProbe probe = {.mode=peer->mode,.plan=plan,.register_plan=peer->ordinary_workers,
         .call={.image=&tls_abi_image,.connection_type=2,.connection=owner,.hostname=hostname,
