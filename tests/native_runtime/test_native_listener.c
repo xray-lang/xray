@@ -10,6 +10,7 @@
 #include "runtime/native/xnative_connect.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_net_listener.h"
+#include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_values.h"
 #include "shared/xnative_declaration.h"
 #include "xray_native_values.h"
@@ -32,6 +33,8 @@ typedef struct AcceptCompletionGate {
     bool received, release;
 } AcceptCompletionGate;
 static _Atomic(AcceptCompletionGate *) accept_gate;
+static _Atomic(bool) accept_poller_failure;
+enum { ACCEPT_TEST_POLL_ERROR = 1733 };
 
 XR_FUNC XrOsAcceptResult xr_test_os_accept_await(const XrOsAcceptSource *, xr_mutex_t *,
     XrOsAcceptOperation *, uint64_t deadline, xr_socket_t *empty);
@@ -50,6 +53,18 @@ XR_FUNC XrOsAcceptResult xr_os_accept_await(const XrOsAcceptSource *source, xr_m
         xr_mutex_unlock(&gate->lock);
     }
     return result;
+}
+
+XR_FUNC XrOsAcceptResult xr_test_os_accept_poller_wait(XrOsAcceptPoller *, const XrOsAcceptKey *,
+    size_t count, int delay, uint32_t *ready);
+
+XR_FUNC XrOsAcceptResult xr_os_accept_poller_wait(XrOsAcceptPoller *poller, const XrOsAcceptKey *keys,
+    size_t count, int delay, uint32_t *ready) {
+    if (count && atomic_exchange_explicit(&accept_poller_failure, false, memory_order_acq_rel)) {
+        *ready = 0;
+        return (XrOsAcceptResult){XR_ACCEPT_IO, ACCEPT_TEST_POLL_ERROR};
+    }
+    return xr_test_os_accept_poller_wait(poller, keys, count, delay, ready);
 }
 
 XR_FUNC bool xr_test_os_listener_open(uint16_t port, int backlog, bool force_ipv4,
@@ -455,9 +470,222 @@ static void accept_run(void *context) {
     xrt_value_image_drop(&plans);
 }
 
+enum { SCHEDULED_ACCEPT_COUNT = XR_OS_ACCEPT_BATCH + 2 };
+typedef enum AcceptTaskMode {
+    ACCEPT_TASK_PEER, ACCEPT_TASK_CANCEL, ACCEPT_TASK_CLOSE, ACCEPT_TASK_TIMEOUT, ACCEPT_TASK_IO
+} AcceptTaskMode;
+typedef struct AcceptTaskBatch AcceptTaskBatch;
+typedef struct AcceptTaskProbe {
+    AcceptTaskBatch *batch;
+    AcceptTaskMode mode;
+    XrtTaskHandle task;
+    XrtManagedRoot *root;
+    XrtManagedFrame *frame, *owned;
+    const XrtManagedHeader *sentinel;
+    XrtAcceptWait wait;
+} AcceptTaskProbe;
+
+struct AcceptTaskBatch {
+    XrtScheduler *scheduler;
+    XrtManagedHeader *listener;
+    XrtBoundClass binding, connection;
+    AcceptTaskProbe tasks[SCHEDULED_ACCEPT_COUNT];
+    xr_mutex_t lock;
+    xr_cond_t changed;
+    size_t count, submitted;
+    uint16_t port;
+    bool ipv6;
+};
+
+static void accept_task_drop(void *context) {
+    AcceptTaskProbe *probe = context;
+    xrt_native_accept_drop(&probe->wait);
+    if (probe->owned) CHECK(xrt_managed_frame_discard(&probe->owned) == XRT_MANAGED_OK);
+    else CHECK(xrt_managed_frame_leave(probe->root, probe->frame) == XRT_MANAGED_OK);
+    probe->frame = NULL;
+}
+
+static void *accept_task_row(XrtManagedFrame *frame) {
+    size_t bytes = 0;
+    void *row = NULL;
+    CHECK(xrt_managed_frame_payload(frame, &row, &bytes) == XRT_MANAGED_OK &&
+        bytes == listener_layout.payload_size);
+    return row;
+}
+
+static XrtTaskStep accept_task_resume(void *context, XrtTaskResult ready) {
+    AcceptTaskProbe *probe = context;
+    XrtManagedFrameLocations locations = {0};
+    CHECK(xrt_managed_frame_resume(probe->root, &probe->owned, &locations) == XRT_MANAGED_OK);
+    XrtHostNullableOwner *result = accept_task_row(probe->frame);
+    if (probe->mode == ACCEPT_TASK_CANCEL) {
+        CHECK(ready.kind == XRT_TASK_CANCELLED && ready.source_id == 1 && !ready.cancel_scope);
+        CHECK(result->present == 1 && result->owner == probe->sentinel && probe->wait.request);
+        return (XrtTaskStep){.result=ready};
+    }
+    CHECK(ready.kind == XRT_TASK_VALUE && !result->present && !result->owner);
+    XrOsAcceptResult accepted = {0};
+    CHECK(xrt_native_accept_finish(&probe->wait, &accepted) == XRT_MANAGED_OK && !probe->wait.request);
+    if (probe->mode == ACCEPT_TASK_PEER) {
+        CHECK(accepted.status == XR_ACCEPT_OK && result->present && result->owner);
+        const XrtValuePlan *plan = probe->batch->connection.plan;
+        xr_socket_t socket = XR_INVALID_SOCKET;
+        CHECK(xrt_connect_socket_borrow(result->owner, plan, &socket));
+        uint8_t marker = 0;
+        CHECK(receive_marker(socket, &marker) == 1 && marker == 0x41);
+        marker = 0x72;
+        CHECK(xr_socket_send(socket, &marker, 1) == 1);
+    } else if (probe->mode == ACCEPT_TASK_IO) {
+        CHECK(accepted.status == XR_ACCEPT_IO && accepted.error == ACCEPT_TEST_POLL_ERROR &&
+            !result->present && !result->owner);
+    } else {
+        CHECK(accepted.status == (probe->mode == ACCEPT_TASK_CLOSE ? XR_ACCEPT_CLOSED : XR_ACCEPT_TIMEOUT) &&
+            !result->present && !result->owner);
+    }
+    return (XrtTaskStep){0};
+}
+
+static XrtTaskStep accept_task_begin(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    AcceptTaskProbe *probe = context;
+    AcceptTaskBatch *batch = probe->batch;
+    CHECK(!count);
+    probe->root = xrt_native_managed_root(1);
+    CHECK(xrt_managed_frame_enter_layout(probe->root, &listener_layout, &probe->frame) == XRT_MANAGED_OK);
+    const XrtNativeAcceptCall call = {.listener=batch->listener,.listener_plan=batch->binding.plan,
+        .connection=batch->connection,.output={probe->frame,0,1,0,listener_offsets[1]},
+        .deadline_ms=probe->mode == ACCEPT_TASK_TIMEOUT ? xr_time_monotonic_ms() + 250 : 0};
+    if (probe->mode == ACCEPT_TASK_CANCEL) {
+        XrtManagedHeader *sentinel = NULL;
+        XrtHostNullablePlaces places;
+        CHECK(xrt_host_nullable_prepare(&call.output, probe->root, &places) == XRT_MANAGED_OK);
+        CHECK(xrt_connect_socket_prepare(batch->connection, &sentinel) == XRT_MANAGED_OK);
+        probe->sentinel = sentinel;
+        CHECK(xrt_managed_slot_adopt(probe->frame, 1, &sentinel) == XRT_MANAGED_OK && !sentinel);
+        CHECK(xrt_host_nullable_publish(&places, true) == XRT_MANAGED_OK);
+    }
+    if (probe == batch->tasks) {
+        XrtBillingOwner *billing = NULL;
+        CHECK(xrt_native_values_prepare(xrt_value_root_current(1), &billing) == XRT_MANAGED_OK);
+        XrOsAcceptResult sentinel = {XR_ACCEPT_IO, 233};
+        XrtNativeAcceptCall invalid = call;
+        invalid.output.temporary_owner_offset = 0;
+        CHECK(xrt_native_accept_begin(&invalid, &probe->wait, &sentinel) == XRT_MANAGED_ARGUMENT &&
+            sentinel.status == XR_ACCEPT_IO && sentinel.error == 233 && !probe->wait.request);
+        xrt_billing_owner_fail_after(billing, 0);
+        CHECK(xrt_native_accept_begin(&call, &probe->wait, &sentinel) == XRT_MANAGED_OOM &&
+            sentinel.status == XR_ACCEPT_IO && sentinel.error == 233 && !probe->wait.request);
+        xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    }
+    XrOsAcceptResult result;
+    CHECK(xrt_native_accept_begin(&call, &probe->wait, &result) == XRT_MANAGED_OK);
+    if (!probe->wait.request) {
+        CHECK(probe->mode == ACCEPT_TASK_TIMEOUT && result.status == XR_ACCEPT_TIMEOUT);
+        accept_task_drop(probe);
+        return (XrtTaskStep){0};
+    }
+    CHECK(probe->wait.ready == XRT_TASK_PARKED && result.status == XR_ACCEPT_PENDING);
+    CHECK(xrt_managed_frame_park(probe->root, probe->frame, &probe->owned) == XRT_MANAGED_OK);
+    xr_mutex_lock(&batch->lock);
+    ++batch->submitted;
+    xr_cond_broadcast(&batch->changed);
+    xr_mutex_unlock(&batch->lock);
+    return (XrtTaskStep){.wait_for=probe->wait.ready,.resume=accept_task_resume,.frame=probe,
+        .drop_frame=accept_task_drop,.wait_source=1};
+}
+
+static void *accept_task_controller(void *context) {
+    AcceptTaskBatch *batch = context;
+    xr_mutex_lock(&batch->lock);
+    while (batch->submitted < batch->count)
+        CHECK(xr_cond_wait_for_ns(&batch->changed, &batch->lock, UINT64_C(10000000000)));
+    xr_mutex_unlock(&batch->lock);
+    if (batch->tasks[0].mode == ACCEPT_TASK_CANCEL) {
+        CHECK(xrt_sched_cancel(batch->scheduler, batch->tasks[0].task, 1) == XRT_MANAGED_OK);
+        CHECK(xrt_listener_close(batch->listener, batch->binding.plan) == XRT_MANAGED_OK);
+        return NULL;
+    }
+    for (size_t i = 0; i < batch->count; ++i) {
+        xr_socket_t peer = loopback_peer(batch->ipv6, batch->port);
+        uint8_t marker = 0x41;
+        CHECK(xr_socket_send(peer, &marker, 1) == 1);
+        CHECK(receive_marker(peer, &marker) == 1 && marker == 0x72);
+        CHECK(receive_marker(peer, &marker) == 0);
+        xr_os_connect_close(&peer);
+    }
+    return NULL;
+}
+
+static void accept_scheduler_case(AcceptTaskMode mode, size_t count, bool ipv6) {
+    AcceptTaskBatch batch = {.scheduler=xrt_execution_tasks(),.count=count,.ipv6=ipv6};
+    XrtBillingOwner *billing = NULL;
+    CHECK(xrt_native_values_prepare(xrt_value_root_current(1), &billing) == XRT_MANAGED_OK);
+    XrtValueImagePlans *plans = NULL;
+    CHECK(xrt_value_image_bind(billing, &listener_image, (XrtManagedLease){0}, &plans) == XRT_MANAGED_OK);
+    CHECK(xrt_value_image_class(plans, 2, &batch.binding) == XRT_MANAGED_OK);
+    CHECK(xrt_value_image_class(plans, 3, &batch.connection) == XRT_MANAGED_OK);
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    CHECK(xrt_managed_frame_enter_layout(root, &listener_layout, &frame) == XRT_MANAGED_OK);
+    const XrtHostNullableSlots output = {frame,0,1,0,listener_offsets[1]};
+    const XrtListenerOptions options = {.backlog=64,.force_ipv4=!ipv6};
+    CHECK(xrt_listener_open(&output, batch.binding, options, 1) == XRT_MANAGED_OK);
+    CHECK(xrt_managed_slot_borrow(frame, 0, &batch.listener) == XRT_MANAGED_OK && batch.listener);
+    int64_t port;
+    CHECK(xrt_listener_port(batch.listener, batch.binding.plan, &port) == XRT_MANAGED_OK &&
+        port > 0 && port <= UINT16_MAX);
+    batch.port = (uint16_t)port;
+    xr_mutex_init(&batch.lock);
+    xr_cond_init(&batch.changed);
+    for (size_t i = 0; i < count; ++i) {
+        AcceptTaskProbe *probe = &batch.tasks[i];
+        probe->batch = &batch;
+        probe->mode = mode == ACCEPT_TASK_CANCEL && i ? ACCEPT_TASK_CLOSE : mode;
+        CHECK(xrt_sched_spawn(batch.scheduler, accept_task_begin, probe, 0, NULL, 0, &probe->task) == XRT_MANAGED_OK);
+    }
+    xr_thread_t controller;
+    bool control = mode == ACCEPT_TASK_PEER || mode == ACCEPT_TASK_CANCEL;
+    if (control) CHECK(xr_thread_create(&controller, accept_task_controller, &batch));
+    for (size_t i = 0; i < count; ++i) {
+        AcceptTaskProbe *probe = &batch.tasks[i];
+        XrtTaskResult result;
+        CHECK(xrt_sched_await(batch.scheduler, probe->task, &result) == XRT_MANAGED_OK);
+        CHECK(result.kind == (probe->mode == ACCEPT_TASK_CANCEL ? XRT_TASK_CANCELLED : XRT_TASK_VALUE));
+        CHECK(!probe->wait.request && !probe->frame && !probe->owned);
+    }
+    if (control) CHECK(xr_thread_join(controller, NULL) == 0);
+    for (size_t i = 0; i < count; ++i)
+        CHECK(xrt_sched_release(batch.scheduler, batch.tasks[i].task) == XRT_MANAGED_OK);
+    CHECK(xrt_listener_close(batch.listener, batch.binding.plan) == XRT_MANAGED_OK);
+    const uint64_t limit = xr_time_monotonic_ms() + 3000;
+    while (xrt_billing_finalizer_count(billing) && xr_time_monotonic_ms() < limit) xr_thread_sleep_ms(1);
+    CHECK(xrt_billing_finalizer_count(billing) == 0);
+    CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
+    xr_cond_destroy(&batch.changed);
+    xr_mutex_destroy(&batch.lock);
+    xrt_value_image_drop(&plans);
+}
+
+static void accept_scheduler_run(void *context) {
+    (void)context;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 1;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    atomic_store_explicit(&accept_poller_failure, true, memory_order_release);
+    accept_scheduler_case(ACCEPT_TASK_IO, 1, false);
+    CHECK(!atomic_load_explicit(&accept_poller_failure, memory_order_acquire));
+    accept_scheduler_case(ACCEPT_TASK_PEER, SCHEDULED_ACCEPT_COUNT, false);
+    if (ipv6_available()) accept_scheduler_case(ACCEPT_TASK_PEER, 1, true);
+    accept_scheduler_case(ACCEPT_TASK_CANCEL, 2, false);
+    accept_scheduler_case(ACCEPT_TASK_TIMEOUT, 1, false);
+}
+
 XR_FUNC void test_native_listener(const XrtLocationOwner *locations) {
     for (unsigned stop_at = 0; stop_at <= 3; ++stop_at)
         listener_run_probe(locations, stop_at);
     XrtExecutionFailure failure = {0};
     CHECK(xrt_run_embedded(locations, &failure, accept_run, (void *)locations) == XRT_EXECUTION_COMPLETED);
+    XrtValueRoot values = {0};
+    CHECK(xrt_run_embedded_owned(locations, &failure, accept_scheduler_run, NULL, &values) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_value_root_empty(&values));
 }

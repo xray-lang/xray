@@ -82,18 +82,24 @@ XR_FUNC XrOsAcceptResult xr_os_accept_await(const XrOsAcceptSource *source, xr_m
         if (ready == WSA_WAIT_FAILED) return (XrOsAcceptResult){XR_ACCEPT_IO, WSAGetLastError()};
         XR_CHECK(ready == WSA_WAIT_EVENT_0 + 1u, "the source waits only for readiness and cancellation");
 
-        /* Multiple waiters may wake on the same FD_ACCEPT. Consume the
-         * notification and perform the rearming accept in the same lock. */
-        xr_mutex_lock(source_lock);
-        const DWORD cancelled = WSAWaitForMultipleEvents(1, events, FALSE, 0, FALSE);
-        XrOsAcceptResult result;
-        if (cancelled == WSA_WAIT_EVENT_0) result = (XrOsAcceptResult){XR_ACCEPT_CANCELLED, 0};
-        else if (cancelled != WSA_WAIT_TIMEOUT) result = (XrOsAcceptResult){XR_ACCEPT_IO, WSAGetLastError()};
-        else if (!accept_delay(deadline)) result = (XrOsAcceptResult){XR_ACCEPT_TIMEOUT, 0};
-        else result = accept_try(source, empty);
-        xr_mutex_unlock(source_lock);
+        XrOsAcceptResult result = xr_os_accept_try(source, source_lock, operation, deadline, empty);
         if (result.status != XR_ACCEPT_PENDING) return result;
     }
+}
+
+XR_FUNC XrOsAcceptResult xr_os_accept_try(const XrOsAcceptSource *source, xr_mutex_t *source_lock,
+    XrOsAcceptOperation *operation, uint64_t deadline, xr_socket_t *empty) {
+    /* Multiple waiters may wake on the same FD_ACCEPT. Consume the
+     * notification and perform the rearming accept in the same lock. */
+    xr_mutex_lock(source_lock);
+    const DWORD cancelled = WSAWaitForMultipleEvents(1, &operation->interrupt, FALSE, 0, FALSE);
+    XrOsAcceptResult result;
+    if (cancelled == WSA_WAIT_EVENT_0) result = (XrOsAcceptResult){XR_ACCEPT_CANCELLED, 0};
+    else if (cancelled != WSA_WAIT_TIMEOUT) result = (XrOsAcceptResult){XR_ACCEPT_IO, WSAGetLastError()};
+    else if (!accept_delay(deadline)) result = (XrOsAcceptResult){XR_ACCEPT_TIMEOUT, 0};
+    else result = accept_try(source, empty);
+    xr_mutex_unlock(source_lock);
+    return result;
 }
 
 XR_FUNC void xr_os_accept_dispose(XrOsAcceptOperation *operation) {
@@ -110,6 +116,54 @@ XR_FUNC void xr_os_accept_source_close(XrOsAcceptSource owned) {
     xr_winsock_cleanup();
 }
 
+XR_FUNC XrOsAcceptKey xr_os_accept_key(const XrOsAcceptSource *source, const XrOsAcceptOperation *operation) {
+    return (XrOsAcceptKey){.ready=source->ready,.interrupt=operation->interrupt};
+}
+
+_Static_assert(1 + 2 * XR_OS_ACCEPT_BATCH <= WSA_MAXIMUM_WAIT_EVENTS,
+    "an accept batch fits one Windows wait");
+
+XR_FUNC bool xr_os_accept_poller_open(XrOsAcceptPoller *poller) {
+    if (xr_winsock_init() != 0) return false;
+    poller->control = WSACreateEvent();
+    if (poller->control != WSA_INVALID_EVENT) return true;
+    xr_winsock_cleanup();
+    return false;
+}
+
+XR_FUNC void xr_os_accept_poller_close(XrOsAcceptPoller *poller) {
+    (void)WSACloseEvent(poller->control);
+    xr_winsock_cleanup();
+}
+
+XR_FUNC bool xr_os_accept_poller_wake(XrOsAcceptPoller *poller) {
+    return WSASetEvent(poller->control) != FALSE;
+}
+
+XR_FUNC bool xr_os_accept_poller_clear(XrOsAcceptPoller *poller) {
+    return WSAResetEvent(poller->control) != FALSE;
+}
+
+XR_FUNC XrOsAcceptResult xr_os_accept_poller_wait(XrOsAcceptPoller *poller, const XrOsAcceptKey *keys,
+    size_t count, int delay, uint32_t *ready) {
+    XR_CHECK(count <= XR_OS_ACCEPT_BATCH, "an accept batch fits the poller");
+    WSAEVENT events[1 + 2 * XR_OS_ACCEPT_BATCH] = {poller->control};
+    for (size_t i = 0; i < count; ++i) {
+        events[1 + 2 * i] = keys[i].interrupt;
+        events[2 + 2 * i] = keys[i].ready;
+    }
+    DWORD event = WSAWaitForMultipleEvents((DWORD)(1 + 2 * count), events, FALSE,
+        delay < 0 ? WSA_INFINITE : (DWORD)delay, FALSE);
+    *ready = 0;
+    if (event == WSA_WAIT_FAILED) return (XrOsAcceptResult){XR_ACCEPT_IO, WSAGetLastError()};
+    if (event != WSA_WAIT_TIMEOUT && event != WSA_WAIT_EVENT_0) {
+        size_t entry = (event - WSA_WAIT_EVENT_0 - 1u) / 2u;
+        XR_CHECK(entry < count, "an accept event names an active entry");
+        *ready = UINT32_C(1) << entry;
+    }
+    return (XrOsAcceptResult){XR_ACCEPT_PENDING, 0};
+}
+
 #else
 
 XR_FUNC XrOsAcceptResult xr_os_accept_start(XrOsAcceptSource *source, XrOsAcceptOperation *operation) {
@@ -122,33 +176,41 @@ XR_FUNC bool xr_os_accept_cancel(XrOsAcceptOperation *operation) {
     return xr_os_connect_interrupt(operation->interrupt[1]);
 }
 
-XR_FUNC XrOsAcceptResult xr_os_accept_await(const XrOsAcceptSource *source, xr_mutex_t *source_lock,
+XR_FUNC XrOsAcceptResult xr_os_accept_try(const XrOsAcceptSource *source, xr_mutex_t *source_lock,
     XrOsAcceptOperation *operation, uint64_t deadline, xr_socket_t *empty) {
     (void)source_lock;
-    const xr_socket_t listener = source->descriptor;
-    struct pollfd fds[] = {{.fd=operation->interrupt[0],.events=POLLIN}, {.fd=listener,.events=POLLIN}};
+    struct pollfd interrupt = {.fd=operation->interrupt[0],.events=POLLIN};
+    if (xr_os_connect_poll(&interrupt, 1, 0) < 0) return (XrOsAcceptResult){XR_ACCEPT_IO, errno};
+    if (interrupt.revents & POLLIN) return (XrOsAcceptResult){XR_ACCEPT_CANCELLED, 0};
+    XR_CHECK(!interrupt.revents, "an accept interrupt stays live until drain");
+    if (!accept_delay(deadline)) return (XrOsAcceptResult){XR_ACCEPT_TIMEOUT, 0};
+    xr_socket_t peer = accept(source->descriptor, NULL, NULL);
+    if (peer == XR_INVALID_SOCKET) {
+        const int error = errno;
+        if (error == EINTR || error == EAGAIN || error == EWOULDBLOCK || error == ECONNABORTED)
+            return (XrOsAcceptResult){XR_ACCEPT_PENDING, 0};
+        return (XrOsAcceptResult){XR_ACCEPT_IO, error};
+    }
+    if (fcntl(peer, F_SETFD, FD_CLOEXEC) == 0 && xr_socket_set_nonblocking(peer) == 0) {
+        *empty = peer;
+        return (XrOsAcceptResult){XR_ACCEPT_OK, 0};
+    }
+    const int error = errno;
+    xr_os_connect_close(&peer);
+    return (XrOsAcceptResult){XR_ACCEPT_IO, error};
+}
+
+XR_FUNC XrOsAcceptResult xr_os_accept_await(const XrOsAcceptSource *source, xr_mutex_t *source_lock,
+    XrOsAcceptOperation *operation, uint64_t deadline, xr_socket_t *empty) {
+    struct pollfd fds[] = {{.fd=operation->interrupt[0],.events=POLLIN}, {.fd=source->descriptor,.events=POLLIN}};
     for (;;) {
         const int delay = accept_delay(deadline);
         if (!delay) return (XrOsAcceptResult){XR_ACCEPT_TIMEOUT, 0};
         const int ready = xr_os_connect_poll(fds, 2, delay);
         if (ready < 0) return (XrOsAcceptResult){XR_ACCEPT_IO, errno};
         if (!ready) continue;
-        if (fds[0].revents & POLLIN) return (XrOsAcceptResult){XR_ACCEPT_CANCELLED, 0};
-        XR_CHECK(!fds[0].revents, "an accept interrupt stays live until drain");
-        if (!accept_delay(deadline)) return (XrOsAcceptResult){XR_ACCEPT_TIMEOUT, 0};
-        xr_socket_t peer = accept(listener, NULL, NULL);
-        if (peer == XR_INVALID_SOCKET) {
-            const int error = errno;
-            if (error == EINTR || error == EAGAIN || error == EWOULDBLOCK || error == ECONNABORTED) continue;
-            return (XrOsAcceptResult){XR_ACCEPT_IO, error};
-        }
-        if (fcntl(peer, F_SETFD, FD_CLOEXEC) == 0 && xr_socket_set_nonblocking(peer) == 0) {
-            *empty = peer;
-            return (XrOsAcceptResult){XR_ACCEPT_OK, 0};
-        }
-        const int error = errno;
-        xr_os_connect_close(&peer);
-        return (XrOsAcceptResult){XR_ACCEPT_IO, error};
+        XrOsAcceptResult result = xr_os_accept_try(source, source_lock, operation, deadline, empty);
+        if (result.status != XR_ACCEPT_PENDING) return result;
     }
 }
 
@@ -159,6 +221,42 @@ XR_FUNC void xr_os_accept_dispose(XrOsAcceptOperation *operation) {
 
 XR_FUNC void xr_os_accept_source_close(XrOsAcceptSource owned) {
     xr_os_connect_close(&owned.descriptor);
+}
+
+XR_FUNC XrOsAcceptKey xr_os_accept_key(const XrOsAcceptSource *source, const XrOsAcceptOperation *operation) {
+    return (XrOsAcceptKey){.ready=source->descriptor,.interrupt=operation->interrupt[0]};
+}
+
+XR_FUNC bool xr_os_accept_poller_open(XrOsAcceptPoller *poller) {
+    return xr_os_connect_interrupt_open(poller->control);
+}
+
+XR_FUNC void xr_os_accept_poller_close(XrOsAcceptPoller *poller) {
+    xr_os_connect_close(&poller->control[0]);
+    xr_os_connect_close(&poller->control[1]);
+}
+
+XR_FUNC bool xr_os_accept_poller_wake(XrOsAcceptPoller *poller) {
+    return xr_os_connect_interrupt(poller->control[1]);
+}
+
+XR_FUNC bool xr_os_accept_poller_clear(XrOsAcceptPoller *poller) {
+    return xr_os_connect_drain(poller->control[0]);
+}
+
+XR_FUNC XrOsAcceptResult xr_os_accept_poller_wait(XrOsAcceptPoller *poller, const XrOsAcceptKey *keys,
+    size_t count, int delay, uint32_t *ready) {
+    XR_CHECK(count <= XR_OS_ACCEPT_BATCH, "an accept batch fits the poller");
+    struct pollfd events[1 + 2 * XR_OS_ACCEPT_BATCH] = {{.fd=poller->control[0],.events=POLLIN}};
+    for (size_t i = 0; i < count; ++i) {
+        events[1 + 2 * i] = (struct pollfd){.fd=keys[i].interrupt,.events=POLLIN};
+        events[2 + 2 * i] = (struct pollfd){.fd=keys[i].ready,.events=POLLIN};
+    }
+    *ready = 0;
+    if (xr_os_connect_poll(events, 1 + 2 * count, delay) < 0) return (XrOsAcceptResult){XR_ACCEPT_IO, errno};
+    for (size_t i = 0; i < count; ++i)
+        if (events[1 + 2 * i].revents || events[2 + 2 * i].revents) *ready |= UINT32_C(1) << i;
+    return (XrOsAcceptResult){XR_ACCEPT_PENDING, 0};
 }
 
 #endif

@@ -449,7 +449,8 @@ set_property(SOURCE "${sched_connect_provider}" PROPERTY COMPILE_DEFINITIONS xr_
 set(sched_listener_provider "${PROJECT_SOURCE_DIR}/src/os/os_net_listener.c")
 set_property(SOURCE "${sched_listener_provider}" PROPERTY COMPILE_DEFINITIONS xr_os_listener_open=xr_test_os_listener_open)
 set(sched_accept_provider "${PROJECT_SOURCE_DIR}/src/os/os_net_accept.c")
-set_property(SOURCE "${sched_accept_provider}" PROPERTY COMPILE_DEFINITIONS xr_os_accept_await=xr_test_os_accept_await)
+set_property(SOURCE "${sched_accept_provider}" PROPERTY COMPILE_DEFINITIONS
+    xr_os_accept_await=xr_test_os_accept_await xr_os_accept_poller_wait=xr_test_os_accept_poller_wait)
 add_executable(test_native_connect test_native_connect.c test_native_listener.c
     "${sched_listener_provider}" "${sched_connect_provider}" "${sched_accept_provider}")
 target_link_libraries(test_native_connect PRIVATE xray_native_runtime)

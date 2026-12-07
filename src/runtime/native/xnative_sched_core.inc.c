@@ -216,6 +216,7 @@ struct XrtSchedCore {
     size_t external_waits;
     struct XrtResolveService *resolver;
     struct XrtConnectService *connect;
+    struct XrtAcceptShard *acceptors;
     /* proc_count base processors, then as many overflow ones while there
      * are two or more. proc_quota base processors circulate, all of them
      * unless the count follows a CPU limit that allows fewer. An overflow

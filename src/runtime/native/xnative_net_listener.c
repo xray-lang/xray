@@ -86,14 +86,18 @@ static bool listener_storage(const XrtValuePlan *plan) {
         spec.class_storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE;
 }
 
+XR_FUNC bool xrt_listener_matches(const XrtManagedHeader *owner, const XrtValuePlan *plan) {
+    return listener_storage(plan) && xrt_class_backing_matches(owner, plan);
+}
+
 XR_FUNC XrtManagedStatus xrt_listener_close(XrtManagedHeader *owner, const XrtValuePlan *plan) {
-    if (!listener_storage(plan) || !xrt_class_backing_matches(owner, plan)) return XRT_MANAGED_ARGUMENT;
+    if (!xrt_listener_matches(owner, plan)) return XRT_MANAGED_ARGUMENT;
     listener_close((XrtListener *)owner);
     return XRT_MANAGED_OK;
 }
 
 XR_FUNC XrtManagedStatus xrt_listener_port(const XrtManagedHeader *owner, const XrtValuePlan *plan, int64_t *port) {
-    if (!port || !listener_storage(plan) || !xrt_class_backing_matches(owner, plan)) return XRT_MANAGED_ARGUMENT;
+    if (!port || !xrt_listener_matches(owner, plan)) return XRT_MANAGED_ARGUMENT;
     *port = ((const XrtListener *)owner)->port;
     return XRT_MANAGED_OK;
 }
@@ -201,7 +205,7 @@ XR_FUNC XrtManagedStatus xrt_listener_accept_start(XrtManagedHeader *header, con
     XrtValueRoot *values = xrt_value_root_active();
     XrtManagedRoot *root = values ? xrt_native_values_existing_root(values) : NULL;
     if (!root || !request || request->listener || request->result.status != XR_ACCEPT_UNUSED ||
-        !listener_storage(listener_plan) || !xrt_class_backing_matches(header, listener_plan) ||
+        !xrt_listener_matches(header, listener_plan) ||
         !xrt_connect_socket_binding_matches(connection))
         return XRT_MANAGED_ARGUMENT;
     XrtBillingOwner *billing = NULL;
@@ -242,14 +246,8 @@ XR_FUNC void xrt_listener_accept_cancel(XrtListenerAccept *request) {
     xr_mutex_unlock(&owner->lock);
 }
 
-XR_FUNC void xrt_listener_accept_await(XrtListenerAccept *request) {
-    if (!request || request->result.status != XR_ACCEPT_PENDING) return;
+static void accept_finish_step(XrtListenerAccept *request, XrOsAcceptResult result, xr_socket_t peer) {
     XrtListener *owner = request->listener;
-    /* The source can't change while this request is linked. */
-    xr_socket_t peer = XR_INVALID_SOCKET;
-    XrOsAcceptResult result = xr_os_accept_await(&owner->source, &owner->lock, &request->operation,
-        request->deadline_ms, &peer);
-
     xr_mutex_lock(&owner->lock);
     if (request->interrupted) result = (XrOsAcceptResult){request->interrupted, 0};
     else if (result.status == XR_ACCEPT_OK && accept_expired(request)) result = (XrOsAcceptResult){XR_ACCEPT_TIMEOUT, 0};
@@ -264,6 +262,31 @@ XR_FUNC void xrt_listener_accept_await(XrtListenerAccept *request) {
 
     xr_os_connect_close(&peer);
     listener_close_source(owner, source);
+}
+
+XR_FUNC void xrt_listener_accept_await(XrtListenerAccept *request) {
+    if (!request || request->result.status != XR_ACCEPT_PENDING) return;
+    XrtListener *owner = request->listener;
+    /* The source can't change while this request is linked. */
+    xr_socket_t peer = XR_INVALID_SOCKET;
+    XrOsAcceptResult result = xr_os_accept_await(&owner->source, &owner->lock, &request->operation,
+        request->deadline_ms, &peer);
+    accept_finish_step(request, result, peer);
+}
+
+XR_FUNC void xrt_listener_accept_step(XrtListenerAccept *request, XrOsAcceptResult readiness) {
+    XR_CHECK(request->result.status == XR_ACCEPT_PENDING, "only an active accept can make progress");
+    XrtListener *owner = request->listener;
+    xr_socket_t peer = XR_INVALID_SOCKET;
+    XrOsAcceptResult result = readiness;
+    if (result.status == XR_ACCEPT_PENDING)
+        result = xr_os_accept_try(&owner->source, &owner->lock, &request->operation, request->deadline_ms, &peer);
+    if (result.status != XR_ACCEPT_PENDING) accept_finish_step(request, result, peer);
+}
+
+XR_FUNC XrOsAcceptKey xrt_listener_accept_key(const XrtListenerAccept *request) {
+    XR_CHECK(request->result.status == XR_ACCEPT_PENDING, "a poll key only names a pinned source");
+    return xr_os_accept_key(&request->listener->source, &request->operation);
 }
 
 XR_FUNC XrtManagedStatus xrt_listener_accept_take(XrtListenerAccept *request, XrOsAcceptResult *output,

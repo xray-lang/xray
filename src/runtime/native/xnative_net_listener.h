@@ -8,6 +8,7 @@
 
 #include "xnative_host_nullable.h"
 #include "xnative_value_image.h"
+#include "xray_native_task.h"
 #include "os/os_net_accept.h"
 
 typedef struct XrtListenerOptions {
@@ -26,11 +27,24 @@ typedef struct XrtListenerAccept {
     uint64_t deadline_ms;
 } XrtListenerAccept;
 
+typedef struct XrtAcceptWait {
+    struct XrtAcceptRequest *request;
+    XrtTaskHandle ready;
+} XrtAcceptWait;
+typedef struct XrtNativeAcceptCall {
+    XrtManagedHeader *listener;
+    const XrtValuePlan *listener_plan;
+    XrtBoundClass connection;
+    XrtHostNullableSlots output;
+    uint64_t deadline_ms;
+} XrtNativeAcceptCall;
+
 XR_FUNC XrtManagedStatus xrt_listener_bind(XrtBillingOwner *, XrtManagedLease, XrtManagedOps **);
 XR_FUNC XrtManagedStatus xrt_listener_open(const XrtHostNullableSlots *, XrtBoundClass,
     XrtListenerOptions, uint32_t source);
 XR_FUNC XrtManagedStatus xrt_listener_close(XrtManagedHeader *, const XrtValuePlan *);
 XR_FUNC XrtManagedStatus xrt_listener_port(const XrtManagedHeader *, const XrtValuePlan *, int64_t *);
+XR_FUNC bool xrt_listener_matches(const XrtManagedHeader *, const XrtValuePlan *);
 
 /* Start and take run in the same live value root. An admitted request owns
  * its listener and result storage until take or drop. The request can't
@@ -43,7 +57,15 @@ XR_FUNC XrtManagedStatus xrt_listener_accept_start(XrtManagedHeader *, const Xrt
     uint64_t deadline_ms, XrtListenerAccept *empty);
 XR_FUNC void xrt_listener_accept_cancel(XrtListenerAccept *);
 XR_FUNC void xrt_listener_accept_await(XrtListenerAccept *);
+XR_FUNC void xrt_listener_accept_step(XrtListenerAccept *, XrOsAcceptResult readiness);
+XR_FUNC XrOsAcceptKey xrt_listener_accept_key(const XrtListenerAccept *);
 XR_FUNC XrtManagedStatus xrt_listener_accept_take(XrtListenerAccept *, XrOsAcceptResult *, XrtManagedHeader **empty);
 XR_FUNC void xrt_listener_accept_drop(XrtListenerAccept *);
+
+/* The scheduler wrapper borrows slot coordinates while its provider record
+ * owns the listener and result independently of the activation. */
+XR_FUNC XrtManagedStatus xrt_native_accept_begin(const XrtNativeAcceptCall *, XrtAcceptWait *, XrOsAcceptResult *);
+XR_FUNC XrtManagedStatus xrt_native_accept_finish(XrtAcceptWait *, XrOsAcceptResult *);
+XR_FUNC void xrt_native_accept_drop(XrtAcceptWait *);
 
 #endif // XRAY_NATIVE_NET_LISTENER_H
