@@ -36,6 +36,8 @@ XRAY_API void xrt_native_net_conn_close(const XrtValueImage *, uint32_t type,
     XrtManagedHeader *, uint32_t source);
 XRAY_API int64_t xrt_native_net_conn_last_code(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source);
+XRAY_API bool xrt_native_net_conn_is_tls(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, uint32_t source);
 XRAY_API bool xrt_native_net_conn_set_deadline(const XrtValueImage *, uint32_t type,
     XrtManagedHeader *, int64_t deadline, int64_t direction, uint32_t source);
 

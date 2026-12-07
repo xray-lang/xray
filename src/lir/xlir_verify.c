@@ -473,6 +473,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_NET_CONN_CODE:
             return v->type == XR_LIR_I64 && v->bits == XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE &&
                 xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
+        case XR_LIR_NET_CONN_IS_TLS:
+            return v->type == XR_LIR_I1 && v->bits == XR_NATIVE_CALLABLE_NET_CONN_IS_TLS &&
+                xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
         case XR_LIR_NET_CONN_CLOSE:
             return v->type == XR_LIR_UNIT && v->bits == XR_NATIVE_CALLABLE_NET_CONN_CLOSE &&
                 xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
@@ -1409,7 +1412,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_HOST_ENVIRONMENT_SNAPSHOT && v->op != XR_LIR_HOST_CHDIR &&
         v->op != XR_LIR_HOST_CHMOD && v->op != XR_LIR_HOST_DIRECTORY &&
         v->op != XR_LIR_NET_RESOLVE && v->op != XR_LIR_NET_CONNECT &&
-        v->op != XR_LIR_NET_CONN_CODE && v->op != XR_LIR_NET_CONN_CLOSE && v->op != XR_LIR_NET_LISTEN &&
+        v->op != XR_LIR_NET_CONN_CODE && v->op != XR_LIR_NET_CONN_IS_TLS &&
+        v->op != XR_LIR_NET_CONN_CLOSE && v->op != XR_LIR_NET_LISTEN &&
         v->op != XR_LIR_NET_LISTENER_PORT && v->op != XR_LIR_NET_LISTENER_CLOSE &&
         v->op != XR_LIR_NET_ACCEPT && v->op != XR_LIR_NET_ACCEPT_DEADLINE &&
         v->op != XR_LIR_NET_CONN_SET_DEADLINE && v->op != XR_LIR_NET_TLS_HANDSHAKE &&

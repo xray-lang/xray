@@ -7087,6 +7087,7 @@ static bool lower_net_storage_body(Lower *c, uint32_t index, uint32_t id) {
     switch (id) {
     case XR_NATIVE_CALLABLE_NET_LISTENER_PORT: op = XR_LIR_NET_LISTENER_PORT; break;
     case XR_NATIVE_CALLABLE_NET_CONN_CLOSE: op = XR_LIR_NET_CONN_CLOSE; break;
+    case XR_NATIVE_CALLABLE_NET_CONN_IS_TLS: op = XR_LIR_NET_CONN_IS_TLS; break;
     case XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE: op = XR_LIR_NET_LISTENER_CLOSE; break;
     case XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE: op = XR_LIR_NET_ACCEPT_DEADLINE; break;
     case XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE: op = XR_LIR_NET_CONN_SET_DEADLINE; break;
@@ -7113,7 +7114,7 @@ static bool lower_net_storage_body(Lower *c, uint32_t index, uint32_t id) {
 
 static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
     if (id == XR_NATIVE_CALLABLE_NET_CONN_CLOSE || id == XR_NATIVE_CALLABLE_NET_LISTENER_PORT ||
-        id == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE ||
+        id == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE || id == XR_NATIVE_CALLABLE_NET_CONN_IS_TLS ||
         id == XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE || id == XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE)
         return lower_net_storage_body(c, index, id);
     XrLirFunction function = c->functions[index];

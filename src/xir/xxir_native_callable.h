@@ -45,7 +45,7 @@ static inline bool xir_net_native_id(uint32_t id) {
         id == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE || id == XR_NATIVE_CALLABLE_NET_ACCEPT ||
         id == XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE || id == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
         id == XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE || xir_net_owned_read(id) ||
-        id == XR_NATIVE_CALLABLE_NET_HAS_TLS;
+        id == XR_NATIVE_CALLABLE_NET_HAS_TLS || id == XR_NATIVE_CALLABLE_NET_CONN_IS_TLS;
 }
 
 /* Internal network leaves receive the canonical source wrapper with its
@@ -115,6 +115,8 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
         if (id == XR_NATIVE_CALLABLE_NET_HAS_TLS)
             return !count && result == XR_XIR_BOOL && canonical->member->result == XR_NATIVE_TERM_BOOL &&
                 !strcmp(canonical->member->name, "__hasTLS") && !strcmp(canonical->member->signature, "(): bool");
+        if (id == XR_NATIVE_CALLABLE_NET_CONN_IS_TLS)
+            return count == 1 && canonical->member->result == XR_NATIVE_TERM_BOOL && result == XR_XIR_BOOL;
         if (id == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL)
             return count == 1 && canonical->member->result == XR_NATIVE_TERM_ARRAY_STRING &&
                 xr_xir_type_is_array(types,result) && xr_xir_array_element(types,result) == XR_XIR_STRING;

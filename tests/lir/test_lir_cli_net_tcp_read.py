@@ -23,6 +23,7 @@ export fn bytes(port: i64) {
     const deadline = time.monotonic() + 5000
     const storage = __connectFd("127.0.0.1", port, deadline)
     const conn = NetConn(storage)
+    assert(!__connIsTLS(conn))
     assert(__setDeadlineDirection(conn, time.monotonic(), 0))
     assert(__tcpReadOwned(conn, 4, deadline) == null)
     print(__connLastCode(storage))
@@ -44,6 +45,7 @@ export fn bytes(port: i64) {
     print(edited[0])
     const alias = conn
     __closeConn(alias)
+    assert(!__connIsTLS(conn))
     print(__connLastCode(storage))
     assert(__tcpReadOwned(conn, 4, 0) == null)
     print(__connLastCode(storage))

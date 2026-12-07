@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 
 from test_lir_cli_net_connect import proc, run_product
+from test_lir_cli_net_tcp_read import confirm_binary
 
 
 MODULE = """export final class NetConn {
@@ -47,12 +48,15 @@ export fn exercise(port: i64, hostname: string, timeout: i64) -> i64 {
     const deadline = time.monotonic() + timeout
     print(__connLastCode(storage))
     const conn = NetConn(storage)
+    assert(!isTLS(conn))
     const wire = wireOffer()
     const code = __tlsHandshake(conn, hostname, deadline, wire)
+    assert(isTLS(conn) == (code == 0))
     print(len(hostname))
     print(len(wire))
     print(runtime.finalizerCount())
     __closeConn(conn)
+    assert(isTLS(conn) == (code == 0))
     print(runtime.finalizerCount())
     return code
 }
@@ -176,8 +180,7 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
         source.write_text(f"import net\n{exercise}\n", encoding="utf-8", newline="\n")
         if native:
             run_product([xray, "build", source, "-o", output], workspace, env)
-            with output.open("rb") as binary:
-                assert binary.read(4) == b"\xcf\xfa\xed\xfe"
+            confirm_binary(output)
 
         def serve():
             try:
@@ -262,13 +265,15 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
         return result.stdout
 
 
-def verify_tls_products(xray, identity, module, source, workspace, env):
+def verify_tls_products(xray, identity, root, module, source, workspace, env):
     run_product([identity, "--make-identity"], workspace, env)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(workspace / "server.pem", workspace / "key.pem")
     context.set_alpn_protocols(["h2"])
-    module.write_text(PRODUCT + MODULE, encoding="utf-8", newline="\n")
+    shipped = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
+    wrapper = next(line for line in shipped.splitlines() if line.startswith("export fn isTLS("))
+    module.write_text(PRODUCT + MODULE + wrapper + "\n", encoding="utf-8", newline="\n")
     cases = [(mode, "1") for mode in ("verified", "name", "trust", "deadline", "cancel")]
     cases.extend((mode, "1") for mode in ("owned-read", "read-timeout", "read-truncated", "read-cancel", "read-plain"))
     cases.extend([("verified", "4"), ("cancel", "4"), ("owned-read", "4"), ("read-cancel", "4")])
@@ -370,8 +375,11 @@ def main():
         source.write_text("import net\nnet.__tlsReadOwned(net.connect(1), 4, 1000)\n",
                           encoding="utf-8", newline="\n")
         require_refusal(cmd, workspace, env, b"import requires an exported declaration")
+        source.write_text("import net\nnet.__connIsTLS(net.connect(1))\n",
+                          encoding="utf-8", newline="\n")
+        require_refusal(cmd, workspace, env, b"import requires an exported declaration")
         if identity is not None:
-            verify_tls_products(xray, identity, module, source, workspace, env)
+            verify_tls_products(xray, identity, root, module, source, workspace, env)
 
 
 if __name__ == "__main__":

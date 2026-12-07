@@ -170,7 +170,7 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_NET_CONN_SET_DEADLINE,
     /* An owned Net read takes source storage, other is the length bound and
      * window is the absolute deadline. The result owns a nullable byte Array. */
-    XR_RBC_VALUE_NET_TLS_READ_OWNED, XR_RBC_VALUE_NET_TCP_READ_OWNED
+    XR_RBC_VALUE_NET_TLS_READ_OWNED, XR_RBC_VALUE_NET_TCP_READ_OWNED, XR_RBC_VALUE_NET_CONN_IS_TLS
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

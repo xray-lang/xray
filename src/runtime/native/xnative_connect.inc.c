@@ -67,6 +67,7 @@ typedef struct XrtConnectSocket {
     XrNetErrorKind last_code;
     ConnectTransport transport;
     XrtConnectDeadlines deadlines;
+    bool established_tls;
 } XrtConnectSocket;
 
 /* Move the active owner under the same hold used by upgrade and raw loan.
@@ -127,6 +128,7 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_prepare(XrtBoundClass binding, XrtMa
         socket->last_code = XR_NETERR_NONE;
         socket->transport = CONNECT_CLOSED;
         socket->deadlines = (XrtConnectDeadlines){0};
+        socket->established_tls = false;
         status = xrt_managed_commit(&pending, empty);
     }
     xrt_managed_abort(&pending);
@@ -222,6 +224,17 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_last_code(const XrtManagedHeader *he
     return XRT_MANAGED_OK;
 }
 
+XR_FUNC XrtManagedStatus xrt_connect_socket_is_tls(const XrtManagedHeader *header,
+    const XrtValuePlan *plan, bool *tls) {
+    if (!tls || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))
+        return XRT_MANAGED_ARGUMENT;
+    XrtConnectSocket *owner = (XrtConnectSocket *)header;
+    xr_lock_acquire(&owner->transport_lock);
+    *tls = owner->established_tls;
+    xr_lock_release(&owner->transport_lock);
+    return XRT_MANAGED_OK;
+}
+
 XR_FUNC XrtManagedStatus xrt_connect_upgrade_begin(XrtManagedHeader *header,
     const XrtValuePlan *plan, XrtConnectUpgrade *empty) {
     if (!empty || empty->connection || empty->charged ||
@@ -276,6 +289,7 @@ XR_FUNC XrtManagedStatus xrt_connect_upgrade_finish(XrtConnectUpgrade *upgrade, 
         owner->encrypted = *secure;
         *secure = NULL;
         owner->transport = CONNECT_ENCRYPTED;
+        owner->established_tls = true;
         status = XRT_MANAGED_OK;
     }
     xr_lock_release(&owner->transport_lock);
