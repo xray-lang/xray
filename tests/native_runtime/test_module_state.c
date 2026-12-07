@@ -1303,17 +1303,17 @@ static void recursive_sum_state_identity(void) {
             .dynamic_owners=1,.field_count=2,.sum_tag_size=1,.sum_payload=offsetof(RecursiveValue,payload),
             .variant_count=2}
     };
-    const XrtValueImageSlot fields[] = {
+    const XrtValueImageSlot recursive_fields[] = {
         {.type=1,.offset=offsetof(RecursiveValue,payload)},
         {.type=2,.offset=offsetof(RecursiveValue,payload)}
     };
     const XrtValueImageVariant variants[] = {{0,1},{1,1}};
-    const size_t owned = 0;
-    const XrtValueImage image = {.types=rows,.type_count=3,.slots=fields,.slot_count=2,
-        .owned_offsets=&owned,.owned_count=1,.variants=variants,.variant_count=2};
+    const size_t recursive_owned_offset = 0;
+    const XrtValueImage recursive_image = {.types=rows,.type_count=3,.slots=recursive_fields,.slot_count=2,
+        .owned_offsets=&recursive_owned_offset,.owned_count=1,.variants=variants,.variant_count=2};
     const XrtModuleSpec module = {0};
     const XrtModuleSlotSpec slot = {0,3,XRT_MODULE_SLOT_MUTABLE,0,sizeof(RecursiveValue),alignof(RecursiveValue)};
-    const XrtModuleLayoutSpec spec = {&image,&module,1,NULL,0,&slot,1,sizeof(RecursiveValue),alignof(RecursiveValue)};
+    const XrtModuleLayoutSpec spec = {&recursive_image,&module,1,NULL,0,&slot,1,sizeof(RecursiveValue),alignof(RecursiveValue)};
 
     Audit audit = {0};
     XrtBillingOwner *billing = billing_new(&audit,SIZE_MAX);
