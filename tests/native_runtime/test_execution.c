@@ -1126,35 +1126,51 @@ static void host_environment_publication(void *context) {
     xrt_native_string_create(frame, NAME, key, strlen(key), 1);
     const XrtManagedHeader *name = host_environment_slot(frame, NAME);
     uint8_t *tag = payload;
-    const XrtNativeEnvironmentGet call = {frame, RESULT, STAGE, 0, offsets[STAGE], &image, 2, name};
+    const XrtNativeHostStringLookup call = {frame, RESULT, STAGE, 0, offsets[STAGE], &image, 2, name};
 
     host_environment_fixture_set(key, "present");
-    xrt_native_host_environment_get(XR_NATIVE_CALLABLE_OS_GETENV, &call, 1);
+    xrt_native_host_optional_string_query(XR_NATIVE_CALLABLE_OS_GETENV, &call, 1);
     const XrtManagedHeader *prior = host_environment_slot(frame, RESULT);
     CHECK(*tag == 1 && !host_environment_slot(frame, STAGE));
     host_environment_value(prior, "present");
     const XrtHostNullableSlots wrong_stage = {frame, RESULT, STAGE, 0, offsets[RESULT]};
-    XrtHostEnvironmentGet rejected = xrt_host_environment_get_publish(&wrong_stage, name, 1);
+    XrtHostStringLookup rejected = xrt_host_optional_string_publish(&wrong_stage, XR_NATIVE_CALLABLE_OS_GETENV, name, 1);
     CHECK(rejected.managed == XRT_MANAGED_ARGUMENT && *tag == 1 && host_environment_slot(frame, RESULT) == prior);
     XrtBillingOwner *billing = NULL;
     managed_require(xrt_native_values_prepare(xrt_value_root_current(1), &billing));
     const XrtHostNullableSlots slots = {frame, RESULT, STAGE, 0, offsets[STAGE]};
     XrtBillingStats before = xrt_billing_owner_stats(billing);
+    if (xrt_execution_host_control()) {
+        rejected = xrt_host_optional_string_publish(&slots, XR_NATIVE_CALLABLE_OS_SYSTEM_USERNAME, NULL, 1);
+        CHECK(rejected.managed == XRT_MANAGED_OK && rejected.host == XR_OS_IO_CANCELLED);
+        XrtBillingStats after = xrt_billing_owner_stats(billing);
+        CHECK(after.bytes == before.bytes && after.blocks == before.blocks && !host_environment_slot(frame, STAGE));
+        CHECK(*tag == 1 && host_environment_slot(frame, RESULT) == prior);
+    }
     xrt_billing_owner_fail_after(billing, 0);
-    rejected = xrt_host_environment_get_publish(&slots, name, 1);
+    rejected = xrt_host_optional_string_publish(&slots, XR_NATIVE_CALLABLE_OS_GETENV, name, 1);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     XrtBillingStats after = xrt_billing_owner_stats(billing);
     CHECK(rejected.host == XR_OS_IO_OUT_OF_MEMORY && *tag == 1 && host_environment_slot(frame, RESULT) == prior);
     CHECK(after.bytes == before.bytes && after.blocks == before.blocks && !host_environment_slot(frame, STAGE));
 
     host_environment_fixture_set(key, "");
-    xrt_native_host_environment_get(XR_NATIVE_CALLABLE_OS_GETENV, &call, 1);
+    xrt_native_host_optional_string_query(XR_NATIVE_CALLABLE_OS_GETENV, &call, 1);
     CHECK(*tag == 1 && !host_environment_slot(frame, STAGE));
     host_environment_value(host_environment_slot(frame, RESULT), "");
     host_environment_fixture_set(key, NULL);
-    xrt_native_host_environment_get(XR_NATIVE_CALLABLE_OS_GETENV, &call, 1);
+    xrt_native_host_optional_string_query(XR_NATIVE_CALLABLE_OS_GETENV, &call, 1);
     CHECK(*tag == 0 && !host_environment_slot(frame, RESULT) && !host_environment_slot(frame, STAGE));
     managed_require(xrt_managed_frame_leave(root, frame));
+}
+
+typedef struct HostLookupControl {
+    unsigned polls, allowed;
+} HostLookupControl;
+
+static bool host_lookup_current(void *context) {
+    HostLookupControl *control = context;
+    return ++control->polls <= control->allowed;
 }
 
 static void managed_host_environment(void) {
@@ -1181,15 +1197,18 @@ static void managed_host_environment(void) {
     CHECK(xrt_array_backing_u8_create(frame, NONSTRING, &backings, NULL, 0, 0) == XRT_MANAGED_OK);
     const XrtManagedHeader *name = host_environment_slot(frame, NAME);
     const XrtManagedHeader *prior = host_environment_slot(frame, RESULT);
-    XrtHostEnvironmentGet got = xrt_host_environment_get(frame, RESULT, billing, &backings, name);
+    XrtHostStringLookup got = xrt_host_optional_string_read(frame, RESULT, billing, &backings,
+        XR_NATIVE_CALLABLE_OS_GETENV, name, 1);
     CHECK(got.managed == XRT_MANAGED_OK && got.host == XR_OS_IO_OK && !got.present);
     CHECK(host_environment_slot(frame, RESULT) == prior);
-    got = xrt_host_environment_get(frame, RESULT, billing, &backings, host_environment_slot(frame, NONSTRING));
+    got = xrt_host_optional_string_read(frame, RESULT, billing, &backings,
+        XR_NATIVE_CALLABLE_OS_GETENV, host_environment_slot(frame, NONSTRING), 1);
     CHECK(got.managed == XRT_MANAGED_ARGUMENT && !got.present && host_environment_slot(frame, RESULT) == prior);
 
     host_environment_fixture_set(key, sample);
     XrtBillingStats before = xrt_billing_owner_stats(billing);
-    got = xrt_host_environment_get(frame, RESULT, billing, &backings, name);
+    got = xrt_host_optional_string_read(frame, RESULT, billing, &backings,
+        XR_NATIVE_CALLABLE_OS_GETENV, name, 1);
     CHECK(got.managed == XRT_MANAGED_OK && got.host == XR_OS_IO_OK && got.present);
     prior = host_environment_slot(frame, RESULT);
     host_environment_value(prior, sample);
@@ -1198,7 +1217,8 @@ static void managed_host_environment(void) {
     CHECK(allocations > 1);
     for (size_t allowed = 0; allowed < allocations; ++allowed) {
         xrt_billing_owner_fail_after(billing, allowed);
-        got = xrt_host_environment_get(frame, RESULT, billing, &backings, name);
+        got = xrt_host_optional_string_read(frame, RESULT, billing, &backings,
+            XR_NATIVE_CALLABLE_OS_GETENV, name, 1);
         CHECK(!got.present);
         if (allowed + 1 == allocations) {
             CHECK(got.managed == XRT_MANAGED_OOM && got.host == XR_OS_IO_OK);
@@ -1218,24 +1238,28 @@ static void managed_host_environment(void) {
     memcpy(prefix + prefix_length, suffix, sizeof(suffix) - 1);
     CHECK(xrt_string_backing_create(frame, PREFIX, &backings, prefix,
         prefix_length + sizeof(suffix) - 1, 0) == XRT_MANAGED_OK);
-    got = xrt_host_environment_get(frame, RESULT, billing, &backings, host_environment_slot(frame, PREFIX));
+    got = xrt_host_optional_string_read(frame, RESULT, billing, &backings,
+        XR_NATIVE_CALLABLE_OS_GETENV, host_environment_slot(frame, PREFIX), 1);
     CHECK(got.managed == XRT_MANAGED_OK && got.host == XR_OS_IO_OK && got.present);
     prior = host_environment_slot(frame, RESULT);
     host_environment_fixture_set(key, "");
     host_environment_value(prior, sample);
-    got = xrt_host_environment_get(frame, RESULT, billing, &backings, name);
+    got = xrt_host_optional_string_read(frame, RESULT, billing, &backings,
+        XR_NATIVE_CALLABLE_OS_GETENV, name, 1);
     CHECK(got.managed == XRT_MANAGED_OK && got.host == XR_OS_IO_OK && got.present);
     prior = host_environment_slot(frame, RESULT);
     host_environment_value(prior, "");
     host_environment_fixture_set(key, NULL);
-    got = xrt_host_environment_get(frame, RESULT, billing, &backings, name);
+    got = xrt_host_optional_string_read(frame, RESULT, billing, &backings,
+        XR_NATIVE_CALLABLE_OS_GETENV, name, 1);
     CHECK(got.managed == XRT_MANAGED_OK && got.host == XR_OS_IO_OK && !got.present);
     CHECK(host_environment_slot(frame, RESULT) == prior);
 
     const char *invalid[] = {"", "invalid=name"};
     for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
         CHECK(xrt_string_backing_create(frame, INVALID, &backings, invalid[i], strlen(invalid[i]), 0) == XRT_MANAGED_OK);
-        got = xrt_host_environment_get(frame, RESULT, billing, &backings, host_environment_slot(frame, INVALID));
+        got = xrt_host_optional_string_read(frame, RESULT, billing, &backings,
+            XR_NATIVE_CALLABLE_OS_GETENV, host_environment_slot(frame, INVALID), 1);
         CHECK(got.managed == XRT_MANAGED_OK && got.host == XR_OS_IO_OK && !got.present);
         CHECK(host_environment_slot(frame, RESULT) == prior);
     }
@@ -1250,6 +1274,13 @@ static void managed_host_environment(void) {
     CHECK(xrt_run_embedded_owned(owner, &failure, host_environment_publication, key, &execution) ==
         XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&execution));
+    for (unsigned allowed = 0; allowed < 2; ++allowed) {
+        HostLookupControl lookup = {.allowed=allowed};
+        const XrtHostExecutionControl control = {host_lookup_current, &lookup};
+        CHECK(xrt_run_embedded_owned_controlled(owner, &failure, host_environment_publication,
+            key, &execution, &control) == XRT_EXECUTION_COMPLETED);
+        CHECK(lookup.polls == allowed + 1 && xrt_value_root_empty(&execution));
+    }
     xrt_locations_release(owner);
 }
 

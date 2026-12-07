@@ -755,16 +755,15 @@ XRAY_API void xrt_native_host_file_read(uint32_t callable, const XrtNativeFileRe
     if (read.host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(read.host), source);
 }
 
-XRAY_API void xrt_native_host_environment_get(uint32_t callable, const XrtNativeEnvironmentGet *call, uint32_t source) {
-    if (!call || xr_native_host_shape(callable) != XR_NATIVE_HOST_ENV_GET || !xrt_backing_string_matches(call->name))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+XRAY_API void xrt_native_host_optional_string_query(uint32_t callable, const XrtNativeHostStringLookup *call, uint32_t source) {
+    if (!call) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     XrtValuePlanSpec element;
     if (xrt_value_plan_view(native_host_optional_element(call->image, call->result_type, source), &element) != XRT_MANAGED_OK ||
         element.kind != XRT_VALUE_STRING)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     const XrtHostNullableSlots output = {call->frame, call->destination, call->temporary, call->offset,
         call->temporary_owner_offset};
-    XrtHostEnvironmentGet result = xrt_host_environment_get_publish(&output, call->name, source);
+    XrtHostStringLookup result = xrt_host_optional_string_publish(&output, callable, call->name, source);
     if (result.managed != XRT_MANAGED_OK) xrt_native_managed_failure(result.managed, source);
     if (result.host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(result.host), source);
 }

@@ -420,7 +420,9 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_NET_LISTEN:
         return rbc_value_flow_bits(state, code, access.source) &&
             rbc_value_flow_bits(state, code, access.other) && rbc_value_flow_bits(state, code, access.window);
-    case XR_RBC_VALUE_HOST_PATH_CLASS: case XR_RBC_VALUE_HOST_ENV_GET:
+    case XR_RBC_VALUE_HOST_OPTIONAL_STRING_QUERY:
+        return !access.source || rbc_value_flow_read(state, code, access.source, &incoming);
+    case XR_RBC_VALUE_HOST_PATH_CLASS:
     case XR_RBC_VALUE_NET_RESOLVE: case XR_RBC_VALUE_HOST_TEXT_RESULT:
         return rbc_value_flow_read(state, code, access.source, &incoming);
     case XR_RBC_VALUE_HOST_PROCESS_EXIT:
