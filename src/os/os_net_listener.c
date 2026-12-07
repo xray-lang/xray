@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "os_net_listener.h"
+#include "os_exec_fd.h"
 
 #ifdef XR_OS_WINDOWS
 typedef int XrListenerAddressLength;
@@ -20,10 +21,9 @@ static xr_socket_t listener_socket(int family) {
     if (setsockopt(descriptor, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char *)&exclusive,
         (XrListenerAddressLength)sizeof(exclusive)) == 0) return descriptor;
 #else
-    xr_socket_t descriptor = socket(family, SOCK_STREAM, IPPROTO_TCP);
+    xr_socket_t descriptor = xr_os_exec_stream_socket(family);
     if (descriptor == XR_INVALID_SOCKET) return descriptor;
-    if (fcntl(descriptor, F_SETFD, FD_CLOEXEC) == 0 &&
-        xr_socket_set_reuseaddr(descriptor, true) == 0) return descriptor;
+    if (xr_socket_set_reuseaddr(descriptor, true) == 0) return descriptor;
 #endif
     (void)xr_closesocket(descriptor);
     return XR_INVALID_SOCKET;

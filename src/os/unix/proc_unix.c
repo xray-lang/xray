@@ -9,8 +9,8 @@
  */
 
 #include "../os_proc.h"
+#include "../os_exec_fd.h"
 #include "../../base/xmalloc.h"
-#include <fcntl.h>
 #include <stdatomic.h>
 
 #include <errno.h>
@@ -154,13 +154,12 @@ XR_FUNC XrOsProcStatus xr_proc_spawn(const char *prog, const char *const argv[],
         }
         environment[count] = NULL;
     }
-    if (pipe(report) != 0) { os_error = errno; status = xr_proc_last_error(); goto done; }
-    if (fcntl(report[1], F_SETFD, FD_CLOEXEC) < 0) { os_error = errno; status = xr_proc_last_error(); goto done; }
+    if (!xr_os_exec_pipe(report, false)) { os_error = errno; status = xr_proc_last_error(); goto done; }
     if (o->detached) {
-        if (pipe(detached_pipe) != 0) { os_error = errno; status = xr_proc_last_error(); goto done; }
+        if (!xr_os_exec_pipe(detached_pipe, false)) { os_error = errno; status = xr_proc_last_error(); goto done; }
     }
 
-    pid = fork(); if (pid < 0) { os_error = errno; status = xr_proc_last_error(); goto done; }
+    pid = xr_os_exec_fork(); if (pid < 0) { os_error = errno; status = xr_proc_last_error(); goto done; }
     if (!pid) {
         close(report[0]);
         if (o->detached) {

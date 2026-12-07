@@ -16,6 +16,7 @@
 #include "xray_native_values.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 
@@ -334,8 +335,21 @@ static void connect_retired(void *context) {
 }
 
 XR_FUNC void test_native_listener(const XrtLocationOwner *);
+#ifdef XR_OS_POSIX
+XR_FUNC void test_native_exec_fd(const char *);
+XR_FUNC int test_native_exec_fd_child(const char *, const char *);
+#endif
 
-int main(void) {
+int main(int argc, char **argv) {
+#ifdef XR_OS_POSIX
+    if (argc == 4 && !strcmp(argv[1], "--check-accepted-fd")) return test_native_exec_fd_child(argv[2], argv[3]);
+#endif
+    CHECK(argc == 1);
+#ifdef XR_OS_POSIX
+    test_native_exec_fd(argv[0]);
+#else
+    (void)argv;
+#endif
     CHECK(xr_winsock_init() == 0);
     XrtSourceLocation source={.path="connect",.path_length=7,.line=1,.column=1};
     XrtLocationOwner *locations = NULL;

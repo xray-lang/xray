@@ -8,6 +8,7 @@
  */
 #include "os_net_accept.h"
 #include "base/xchecks.h"
+#include "os_exec_fd.h"
 #include "os_net_connect.h"
 #include "os_time.h"
 #include <limits.h>
@@ -196,20 +197,15 @@ XR_FUNC XrOsAcceptResult xr_os_accept_try(const XrOsAcceptSource *source, xr_mut
     if (interrupt.revents & POLLIN) return (XrOsAcceptResult){XR_ACCEPT_CANCELLED, 0};
     XR_CHECK(!interrupt.revents, "an accept interrupt stays live until drain");
     if (!accept_delay(deadline)) return (XrOsAcceptResult){XR_ACCEPT_TIMEOUT, 0};
-    xr_socket_t peer = accept(source->descriptor, NULL, NULL);
+    xr_socket_t peer = xr_os_exec_accept(source->descriptor);
     if (peer == XR_INVALID_SOCKET) {
         const int error = errno;
         if (error == EINTR || error == EAGAIN || error == EWOULDBLOCK || error == ECONNABORTED)
             return (XrOsAcceptResult){XR_ACCEPT_PENDING, 0};
         return (XrOsAcceptResult){XR_ACCEPT_IO, error};
     }
-    if (fcntl(peer, F_SETFD, FD_CLOEXEC) == 0 && xr_socket_set_nonblocking(peer) == 0) {
-        *empty = peer;
-        return (XrOsAcceptResult){XR_ACCEPT_OK, 0};
-    }
-    const int error = errno;
-    xr_os_connect_close(&peer);
-    return (XrOsAcceptResult){XR_ACCEPT_IO, error};
+    *empty = peer;
+    return (XrOsAcceptResult){XR_ACCEPT_OK, 0};
 }
 
 XR_FUNC XrOsAcceptResult xr_os_accept_await(const XrOsAcceptSource *source, xr_mutex_t *source_lock,

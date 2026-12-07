@@ -4,6 +4,7 @@
  * Licensed under the MIT License
  */
 #include "os_net_connect.h"
+#include "os_exec_fd.h"
 #include <errno.h>
 
 static XrOsConnectStatus connect_status(int error) {
@@ -17,11 +18,6 @@ static XrOsConnectStatus connect_status(int error) {
     }
 }
 
-static bool configure(int descriptor) {
-    return fcntl(descriptor, F_SETFD, FD_CLOEXEC) == 0 &&
-        xr_socket_set_nonblocking(descriptor) == 0;
-}
-
 XR_FUNC XrOsConnectStatus xr_os_connect_open(const char *literal, uint16_t port, xr_socket_t *descriptor) {
     struct sockaddr_in address4 = {.sin_family=AF_INET,.sin_port=htons(port)};
     struct sockaddr_in6 address6 = {.sin6_family=AF_INET6,.sin6_port=htons(port)};
@@ -32,11 +28,9 @@ XR_FUNC XrOsConnectStatus xr_os_connect_open(const char *literal, uint16_t port,
         address = (const struct sockaddr *)&address6;
         size = sizeof(address6);
     }
-    *descriptor = socket(address->sa_family, SOCK_STREAM, IPPROTO_TCP);
+    *descriptor = xr_os_exec_stream_socket(address->sa_family);
     if (*descriptor == XR_INVALID_SOCKET) return XR_OS_CONNECT_IO;
-    XrOsConnectStatus status = XR_OS_CONNECT_IO;
-    if (configure(*descriptor))
-        status = connect(*descriptor, address, size) == 0 ? XR_OS_CONNECT_OK : connect_status(errno);
+    XrOsConnectStatus status = connect(*descriptor, address, size) == 0 ? XR_OS_CONNECT_OK : connect_status(errno);
     if (status != XR_OS_CONNECT_OK && status != XR_OS_CONNECT_PENDING)
         xr_os_connect_close(descriptor);
     return status;
@@ -58,13 +52,7 @@ XR_FUNC void xr_os_connect_close(xr_socket_t *descriptor) {
 }
 
 XR_FUNC bool xr_os_connect_interrupt_open(int ends[2]) {
-    if (pipe(ends) != 0) return false;
-    if (configure(ends[0]) && configure(ends[1])) return true;
-    const int error = errno;
-    xr_os_connect_close(&ends[0]);
-    xr_os_connect_close(&ends[1]);
-    errno = error;
-    return false;
+    return xr_os_exec_pipe(ends, true);
 }
 
 XR_FUNC bool xr_os_connect_interrupt(int descriptor) {
