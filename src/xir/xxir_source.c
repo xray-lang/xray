@@ -3681,7 +3681,7 @@ static bool collect_declarations(SourceContext *ctx) {
         if (!source_request_poll(ctx, NULL)) return false;
         if (!source_net_module(ctx, m)) continue;
         const uint32_t natives = (XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE - XR_NATIVE_CALLABLE_NET_RESOLVE_ALL + 1)
-            + 1; /* connection deadlines follow the Sys entries */
+            + 2; /* connection deadlines and owned TLS reads follow the Sys entries */
         if (natives > UINT32_MAX - capacity)
             return source_fail(ctx, NULL, XR_XIR_OVERFLOW, "net native callable capacity overflow");
         capacity += natives;

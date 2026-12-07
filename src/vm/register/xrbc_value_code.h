@@ -167,7 +167,10 @@ typedef enum XrRbcValueOperation {
      * from window and borrows the one ALPN byte array in the argument span. */
     XR_RBC_VALUE_NET_TLS_HANDSHAKE,
     XR_RBC_VALUE_HOST_ONCE_GATE, XR_RBC_VALUE_HOST_ONCE_ACQUIRE,
-    XR_RBC_VALUE_NET_CONN_SET_DEADLINE
+    XR_RBC_VALUE_NET_CONN_SET_DEADLINE,
+    /* Net TLS read borrows source storage, other is the length bound and
+     * window is the absolute deadline. The result owns a nullable byte Array. */
+    XR_RBC_VALUE_NET_TLS_READ_OWNED
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

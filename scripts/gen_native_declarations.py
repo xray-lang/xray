@@ -1369,6 +1369,9 @@ def render_net_connect(declarations):
          (('conn', 'NetConn', 'NET_CONN'), ('hostname', 'string', 'STRING'),
           ('deadlineMs', 'i64', 'I64'), ('alpnWire', 'Array<u8>', 'ARRAY_U8')),
          '', 'net_tls_handshake_yieldable', 'xrt_net_tls_handshake', 'yieldable', ('coro', 'netpoll')),
+        ('__tlsReadOwned', 'NET_TLS_READ_OWNED', 'Array<u8>?', 'NULLABLE_ARRAY_U8',
+         (('conn', 'NetConn', 'NET_CONN'), ('maximum', 'i64', 'I64'), ('deadlineMs', 'i64', 'I64')),
+         'fresh', '', '', 'yieldable', ('coro', 'netpoll')),
     )
     lines, rows = [], []
     for name, identity, result, result_term, params, owner, vm, aot, binding, caps in contracts:
@@ -1383,7 +1386,8 @@ def render_net_connect(declarations):
             row.allocation, row.suspension_kind, row.link_object, row.aot_kind, row.vm_ifdef,
             row.define, row.ret, row.semantic_intrinsic, row.provider_declaration) != (
                 signature, str(len(params)), 'v' * len(params), 'internal', owner, 'runtime',
-                vm, binding, aot, True, caps, '', '', '', '', 'method', vm_ifdef, define, 'value', False, None):
+                vm, binding, aot, bool(aot), caps, '', '', '', '', 'method' if aot else '',
+                vm_ifdef, define, 'value', False, None):
             raise ValueError('Net differs from its governed declaration: ' + name)
         symbol = 'xr_native_' + identity.lower()
         lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {']

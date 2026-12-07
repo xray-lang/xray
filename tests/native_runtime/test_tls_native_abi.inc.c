@@ -184,6 +184,15 @@ static void tls_abi_execution(void *userdata) {
         CHECK(xrt_connect_secure_acquire(owner, plan, &carrier) == XRT_MANAGED_OK);
         XrtTlsStream *stream = xrt_tls_stream_borrow(carrier);
         CHECK(stream);
+        const XrtNativeTlsReadCall read = {.image=&tls_abi_image,.connection_type=2,.connection=owner,
+            .maximum=4,.deadline_ms=(int64_t)operation_deadline()};
+        XrtNativeTlsReadWait waiting_read = {0};
+        for (size_t allocation = 0; allocation < 2; allocation++) {
+            xrt_billing_owner_fail_after(billing, allocation);
+            CHECK(xrt_native_net_tls_read_begin(&waiting_read, &read, 1) == XRT_MANAGED_OOM);
+            xrt_billing_owner_fail_after(billing, SIZE_MAX);
+            CHECK(!waiting_read.request && !waiting_read.ready && xrt_billing_finalizer_count(billing) == 1);
+        }
         exchange_managed_stream(stream);
         xrt_managed_drop(carrier);
     } else {

@@ -36,4 +36,26 @@ XRAY_API void xrt_native_net_tls_handshake_resume(XrtNativeTlsWait *, XrtTaskRes
 XRAY_API XrtManagedStatus xrt_native_net_tls_handshake_finish(XrtNativeTlsWait *, XrtNativeTlsResult *);
 XRAY_API void xrt_native_net_tls_handshake_drop(XrtNativeTlsWait *);
 
+struct XrtNativeTlsReadRequest;
+struct XrtNativeFileResult;
+typedef struct XrtNativeTlsReadWait {
+    struct XrtNativeTlsReadRequest *request;
+    XrtTaskHandle ready;
+} XrtNativeTlsReadWait;
+typedef struct XrtNativeTlsReadCall {
+    const XrtValueImage *image;
+    uint32_t connection_type;
+    XrtManagedHeader *connection;
+    int64_t maximum, deadline_ms;
+} XrtNativeTlsReadCall;
+
+/* Reserve an independent Array before provider work. The parked continuation
+ * owns it until finish publishes the actual byte count, or a clean EOF. */
+XRAY_API XrtManagedStatus xrt_native_net_tls_read_begin(XrtNativeTlsReadWait *, const XrtNativeTlsReadCall *,
+    uint32_t source);
+XRAY_API void xrt_native_net_tls_read_resume(XrtNativeTlsReadWait *, XrtTaskResult wake);
+XRAY_API void xrt_native_net_tls_read_finish(XrtNativeTlsReadWait *, const struct XrtNativeFileResult *,
+    size_t temporary_owner_offset, uint32_t source);
+XRAY_API void xrt_native_net_tls_read_drop(XrtNativeTlsReadWait *);
+
 #endif

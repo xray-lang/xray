@@ -13,4 +13,7 @@
 XR_FUNC XrtManagedStatus xrt_net_tls_handshake_begin(XrtNativeTlsWait *, const XrtNativeTlsCall *,
     const XrtValuePlan *, uint32_t source);
 
+XR_FUNC XrtManagedStatus xrt_net_tls_read_begin(XrtNativeTlsReadWait *, const XrtNativeTlsReadCall *,
+    const XrtValuePlan *, uint32_t source);
+
 #endif

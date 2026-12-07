@@ -1021,7 +1021,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
         case XR_LIR_SLEEP_GUARD: case XR_LIR_SLEEP_RAISE: case XR_LIR_SCOPE_DRAIN_SLEEP: case XR_LIR_SCOPE_RAISE_DRAINED:
         case XR_LIR_CHANNEL_SEND_GUARD: case XR_LIR_CHANNEL_RECV_DISCARD_GUARD: case XR_LIR_CHANNEL_SEND_RAISE:
-        case XR_LIR_NET_RESOLVE: case XR_LIR_NET_CONNECT: case XR_LIR_NET_ACCEPT: case XR_LIR_NET_TLS_HANDSHAKE:
+        case XR_LIR_NET_RESOLVE: case XR_LIR_NET_CONNECT: case XR_LIR_NET_ACCEPT:
+        case XR_LIR_NET_TLS_HANDSHAKE: case XR_LIR_NET_TLS_READ_OWNED:
         case XR_LIR_HOST_ONCE_ACQUIRE:
         case XR_LIR_HOST_PIPE_READ: case XR_LIR_HOST_PIPE_WRITE:
         case XR_LIR_SLEEP: case XR_LIR_TASK_YIELD: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
@@ -1049,9 +1050,10 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c->connector = c->arrays = true;
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             }
-            if (v->op == XR_LIR_NET_TLS_HANDSHAKE) {
+            if (v->op == XR_LIR_NET_TLS_HANDSHAKE || v->op == XR_LIR_NET_TLS_READ_OWNED) {
 #ifndef XR_PRODUCT_NET_TLS
-                c_error(c, XR_LIR_C_UNSUPPORTED, "TLS handshake provider linkage");
+                c_error(c, XR_LIR_C_UNSUPPORTED, v->op == XR_LIR_NET_TLS_HANDSHAKE ?
+                    "TLS handshake provider linkage" : "TLS read provider linkage");
                 return;
 #endif
                 c->tls_handshakes = c->arrays = true;
