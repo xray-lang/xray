@@ -7653,6 +7653,9 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         c.arrays |= c.state_layout.slots[s].payload == XR_LIR_ARRAY;
         c.maps |= c.state_layout.slots[s].payload == XR_LIR_MAP_STRING_I64;
     }
+    /* A selected aggregate can receive an inline Array field even when no
+     * instruction in the program performs an Array operation. */
+    c.arrays |= c.module->inline_array_count != 0;
     if (good && c.views) {
         uint32_t flags = (c.displays ? XR_LIR_SLICE_LIBRARY_DISPLAY : 0) |
             (c.string_appends ? XR_LIR_SLICE_LIBRARY_STRING : 0) |
