@@ -168,7 +168,14 @@ def inventory(checkout, all29_raw, allow_base64, canonical_observation, parse_ob
         }
         declared = {item["id"]: item for item in contract["legacy_behavior"]}
         current_required = {key for key, item in declared.items() if item["classification"] == "required"}
-        complete_oracle = bool(required) and current_required == required.keys()
+        source = f"{directory}/probes/current.xr"
+        expected_path = source + ".expected"
+        expected = checkout.optional(expected_path)
+        if expected is not None:
+            need(bool(expected), f"empty current stdout oracle: {expected_path}")
+            assets[expected_path] = digest(expected)
+        has_legacy_or_current_oracle = bool(required) or expected is not None
+        complete_oracle = has_legacy_or_current_oracle and current_required == required.keys()
         if name == "base64" and allow_base64:
             bug = declared[BASE64_BUG]
             row = captured[BASE64_BUG]
@@ -177,8 +184,8 @@ def inventory(checkout, all29_raw, allow_base64, canonical_observation, parse_ob
                  "Base64 correction requires the exact documented legacy observation")
             required[BASE64_BUG] = dict(row, value=True)
         primary = f"primary/{name}"
-        source = f"{directory}/probes/current.xr"
-        cases[primary] = Case(source, digest(checkout.read(source)), required=required, captured=captured,
+        cases[primary] = Case(source, digest(checkout.read(source)), expected_stdout=expected,
+                              required=required, captured=captured,
                               base64_policy_required=name == "base64" and not allow_base64,
                               required_oracle_complete=complete_oracle)
         manifest_path = contract["diff_cases_manifest"]

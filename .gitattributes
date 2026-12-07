@@ -155,6 +155,7 @@ tests/diff/cases/semantics/stdlib/compress_*_direct.xr.expected text eol=lf
 # CRLF checkout would turn every oracle case into a false divergence between the
 # VM and the native binary.
 tests/diff/cases/**/*.xr.expected text eol=lf
+tests/stdlib/contracts/*/probes/current.xr.expected text eol=lf
 tests/diff/cases/**/*.args -text
 tests/diff/cases/**/*.stdin -text
 
