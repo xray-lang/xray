@@ -327,10 +327,13 @@ static bool test_run_action(TestFile *file, uint32_t action, const TestOptions *
     if (status != XR_RBC_OK) {
         test_note_failure(options);
         file->initialization_failed = stage == XR_RBC_TEST_ACTION_INITIALIZATION;
-        if (case_status && stage == XR_RBC_TEST_ACTION_INVOKE &&
-            (status == XR_RBC_TYPED_PANIC || status == XR_RBC_MESSAGE_PANIC || status == XR_RBC_TRY_ASSERT ||
-             status == XR_RBC_NULL_UNWRAP || status == XR_RBC_UNCAUGHT_ERROR || status == XR_RBC_DEADLOCK))
-            *case_status = TEST_REPORT_FAILED;
+        if (case_status && stage == XR_RBC_TEST_ACTION_INVOKE) {
+            if (status == XR_RBC_TEST_TIMEOUT)
+                *case_status = TEST_REPORT_TIMEOUT;
+            else if (status == XR_RBC_TYPED_PANIC || status == XR_RBC_MESSAGE_PANIC || status == XR_RBC_TRY_ASSERT ||
+                status == XR_RBC_NULL_UNWRAP || status == XR_RBC_UNCAUGHT_ERROR || status == XR_RBC_DEADLOCK)
+                *case_status = TEST_REPORT_FAILED;
+        }
         test_report_action_failure(file, role, status, outcome, cause);
         if (!options->quiet) {
             test_diagnostic_format(file, "xray test: %s: ", file->path);

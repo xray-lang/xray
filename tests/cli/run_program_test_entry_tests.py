@@ -350,7 +350,7 @@ fn pending() { print("unexpected deadline body") }
                                      contains=("1 passed, 0 failed, 1 skipped",)),
                          "initializer ran\nkept ran\n")
         self.assertEqual(self.invoke({"main_test.xr": source}, 1, "--filter", "pending",
-                                     contains=("test-role startup with a deadline is not supported",)),
+                                     contains=("test deadline without a loop backedge",)),
                          "")
         self.assertEqual(self.invoke({"main_test.xr": source + '''
 @test
@@ -468,6 +468,32 @@ fn teardown() { print(23); assert(false, "teardown cause") }
             self.assertIn("first declaration is here", diagnostic["error"])
             self.assertIn("b-诊断.xr", diagnostic["error"])
 
+    def test_report_timeout_keeps_the_following_test_runnable(self):
+        with tempfile.TemporaryDirectory(prefix="xray-report-timeout-") as directory:
+            root = Path(directory)
+            report = root / "report.json"
+            source = root / "deadline.xr"
+            source.write_text("""@test(timeout: 50)
+fn expires() {
+    defer { print(91) }
+    var counter = 0
+    while (true) { counter = counter + 1 }
+}
+@test
+fn after() { print(41) }
+""", encoding="utf-8")
+            result = subprocess.run([XRAY, "test", source, "--report", report], cwd=ROOT,
+                                    capture_output=True, timeout=15)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b"91\n41\n", b""))
+            row = json.loads(report.read_bytes())["files"][0]
+            self.assertEqual(tuple(row[key] for key in ("tests", "passed", "failed", "errors", "timeouts")),
+                             (2, 1, 0, 0, 1))
+            timeout, ordinary = row["cases"]
+            self.assertEqual((timeout["name"], timeout["status"]), ("expires", "timeout"))
+            self.assertIn("[Test Timeout] at ", timeout["message"])
+            self.assertTrue(timeout["message"].endswith(":5:5-5:43"), timeout)
+            self.assertEqual(ordinary, {"name": "after", "status": "passed"})
+
     def test_report_keeps_unstarted_cases_and_early_errors_distinct(self):
         with tempfile.TemporaryDirectory(prefix="xray-report-stages-") as directory:
             root = Path(directory)
@@ -479,7 +505,7 @@ fn teardown() { print(23); assert(false, "teardown cause") }
             row = json.loads(report.read_bytes())["files"][0]
             self.assertEqual((row["passed"], row["failed"], row["errors"], row["timeouts"], row["cases"]),
                              (0, 0, 1, 0, []))
-            self.assertIn("test-role startup with a deadline is not supported", row["error"])
+            self.assertIn("test deadline without a loop backedge", row["error"])
             self.assertNotIn("sourceStatus", row)
 
             source = root / "stopped.xr"
