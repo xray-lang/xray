@@ -41,12 +41,10 @@ static bool lir_record_identity_valid(const XrLirModule *m, const XrLirRecordIde
         switch (identity->native_id) {
         case XR_NATIVE_DECLARATION_FILE_STORAGE: name = "__FileStorage"; break;
         case XR_NATIVE_DECLARATION_FILE_STAT: name = "__FileStat"; break;
-#ifdef XR_OS_POSIX
         case XR_NATIVE_DECLARATION_NET_CONN_STORAGE:
             module = "stdlib-module-v1:module=3:net:path=10:net/net.xr";
             name = "__NetConnStorage";
             break;
-#endif
         default: return false;
         }
         if (identity->argument_count ||
