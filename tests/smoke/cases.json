@@ -330,7 +330,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/cluster/cluster.xr:179:5: error: `Sender<mem.Buffer>` needs a Sendable element: class `mem.Buffer` does not implement Sendable"
+        "first_diagnostic": "stdlib/cluster/cluster.xr:1528:27: error: name is not an initialized value"
       }
     },
     {
@@ -902,7 +902,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/cluster/cluster.xr:179:5: error: `Sender<mem.Buffer>` needs a Sendable element: class `mem.Buffer` does not implement Sendable"
+        "first_diagnostic": "stdlib/cluster/cluster.xr:1528:27: error: name is not an initialized value"
       }
     },
     {
