@@ -20,7 +20,11 @@
     },
     "stdout": "false\n",
     "stderr": "",
-    "native_lowering_error": ":8:9: suspending guarded callback requires native continuation lowering"
+    "c_count": {
+      "xrt_native_guarded_unit_start_caller(": 1,
+      "xrt_native_task_stage_step(": 1,
+      "xrt_native_task_publish_step(": 1
+    }
   },
   "resource_failure": {
     "exit": 1,
@@ -72,6 +76,19 @@
     },
     "stdout": "scoped member\nfalse\n445\ncallback-17-\u754c\nfalse\nfalse\n1\nfalse\ntrue\n29\nfalse\n",
     "stderr": "",
-    "native_lowering_error": ":9:9: suspending guarded callback requires native continuation lowering"
+    "native_lowering_error": ":22:13: suspending callable requires scalar captures and parameters"
+  },
+  "wait_release_native": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "scoped member\nfalse\n445\ncallback-17-\u754c\nfalse\nfalse\n1\nfalse\ntrue\n29\nfalse\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_guarded_unit_start_caller(": 1,
+      "xrt_native_task_stage_step(": 1,
+      "xrt_native_task_publish_step(": 1
+    }
   }
 }

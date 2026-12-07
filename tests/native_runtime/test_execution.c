@@ -327,6 +327,99 @@ static void guarded_step_drive(void *data) {
     (void)xrt_native_task_drive_step(probe->pending, 1);
 }
 
+typedef struct GuardedCallerProbe {
+    GuardedStepProbe child;
+    unsigned returns, drops;
+    void *saved;
+} GuardedCallerProbe;
+
+typedef struct GuardedCallerFrame {
+    XrtTaskCaller caller;
+    GuardedCallerProbe *probe;
+} GuardedCallerFrame;
+
+static void guarded_caller_drop(void *data) {
+    GuardedCallerFrame *frame = data;
+    ++frame->probe->drops;
+    xrt_native_task_frame_free(frame);
+}
+
+static XrtTaskStep guarded_caller_return(void *data, XrtTaskResult result) {
+    GuardedCallerFrame *frame = data;
+    GuardedCallerProbe *probe = frame->probe;
+    CHECK(probe->child.drops == 1);
+    CHECK(xrt_native_atomic_bool_load(probe->child.held, XR_ORDER_ACQUIRE, 1) ==
+        (result.kind == XRT_TASK_VALUE));
+    ++probe->returns;
+    xrt_native_task_check_result(result, 1);
+    const XrtNativeClassField *release = &probe->child.release;
+    xrt_native_cleanup_class_bool_clear(release->instance, release->image, release->type, 0, release->field, 1);
+    uint64_t previous = 0;
+    CHECK(xrt_native_atomic_compare_exchange(probe->child.held, XRT_VALUE_ATOMIC_BOOL, &previous, 1,
+        XR_ORDER_ACQUIRE_RELEASE, 1));
+    return (XrtTaskStep){.result.kind=XRT_TASK_VALUE};
+}
+
+static void guarded_caller_start(void *data) {
+    GuardedCallerProbe *probe = data;
+    probe->child.pending = xrt_native_guarded_unit_start_caller(guarded_step_leaf_start, &probe->child,
+        sizeof(GuardedCallerFrame), guarded_caller_return, guarded_caller_drop, &probe->saved,
+        &probe->child.release, 0, 1);
+    CHECK(probe->saved && probe->child.pending.wait_for);
+    GuardedCallerFrame *frame = probe->saved;
+    frame->probe = probe;
+}
+
+static void guarded_caller_refuse_publication(void *data) {
+    GuardedCallerProbe *probe = data;
+    guarded_caller_start(probe);
+    xrt_native_task_stage_step(&probe->child.pending);
+    xrt_arithmetic_panic(422, 1);
+}
+
+static void native_guarded_caller_checks(XrtNativeClassField release, XrtManagedHeader *held, XrtBillingOwner *billing) {
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = 1;
+    XrtExecutionFailure failure = {0};
+    for (size_t allowed = 0; allowed < 3; ++allowed) {
+        GuardedCallerProbe probe = {.child={.release=release, .held=held}};
+        xrt_native_atomic_bool_store(held, true, XR_ORDER_RELEASE, 1);
+        xrt_billing_owner_fail_after(billing, allowed);
+        CHECK(!xrt_execution_task_guard(guarded_caller_start, &probe, &failure));
+        xrt_billing_owner_fail_after(billing, SIZE_MAX);
+        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM &&
+            !xrt_native_atomic_bool_load(held, XR_ORDER_ACQUIRE, 1));
+        CHECK(!probe.child.starts && !probe.saved && !xrt_sched_frames_held(scheduler));
+        xrt_execution_failure_drop(&failure);
+    }
+
+    GuardedCallerProbe probe = {.child={.release=release, .held=held, .mode=GUARDED_ABANDON}};
+    xrt_native_atomic_bool_store(held, true, XR_ORDER_RELEASE, 1);
+    CHECK(!xrt_execution_task_guard(guarded_caller_refuse_publication, &probe, &failure));
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 422);
+    CHECK(probe.child.starts == 1 && probe.child.drops == 1 && probe.drops == 1 && !probe.returns);
+    CHECK(!xrt_native_atomic_bool_load(held, XR_ORDER_ACQUIRE, 1));
+    CHECK(!xrt_sched_frames_held(scheduler) && !xrt_sched_live(scheduler));
+    xrt_execution_failure_drop(&failure);
+
+    for (unsigned mode = GUARDED_READY; mode <= GUARDED_RESUME_PANIC; ++mode) {
+        probe = (GuardedCallerProbe){.child={.release=release, .held=held, .mode=(GuardedStepMode)mode}};
+        xrt_native_atomic_bool_store(held, true, XR_ORDER_RELEASE, 1);
+        bool started = xrt_execution_task_guard(guarded_caller_start, &probe, &failure);
+        CHECK(started == (mode != GUARDED_FIRST_PANIC));
+        if (started) {
+            CHECK(xrt_execution_task_guard(guarded_step_drive, &probe.child, &failure) == (mode == GUARDED_READY));
+            CHECK(probe.child.drops == 1 && probe.drops == 1 && probe.returns == 1);
+        } else CHECK(!probe.saved && !probe.drops);
+        if (mode != GUARDED_READY)
+            CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC &&
+                failure.detail.panic.code == (mode == GUARDED_FIRST_PANIC ? 420u : 421u));
+        CHECK(xrt_native_atomic_bool_load(held, XR_ORDER_ACQUIRE, 1) == (mode == GUARDED_READY));
+        CHECK(!xrt_sched_frames_held(scheduler) && !xrt_sched_live(scheduler));
+        xrt_execution_failure_drop(&failure);
+    }
+}
+
 static void native_guarded_steps(XrtNativeClassField release, XrtManagedHeader *held,
     XrtBillingOwner *billing, XrtManagedFrame *receiver_frame) {
     XrtScheduler *scheduler = xrt_execution_tasks();
@@ -429,6 +522,7 @@ static void native_unit_guard_root(void *data) {
     CHECK(xrt_managed_frame_boundary(root) == frame);
     after = xrt_billing_owner_stats(billing);
     CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
+    native_guarded_caller_checks(probe.release, held, billing);
     native_guarded_steps(probe.release, held, billing, frame);
     managed_require(xrt_managed_frame_leave(root, frame));
 }

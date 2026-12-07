@@ -157,7 +157,8 @@ static bool c_direct_step_result_call(const LirC *c, const XrLirInstructionView 
 }
 
 static bool c_unit_step_site(const LirC *c, const XrLirFunctionData *f, const XrLirInstructionView *v) {
-    return v->op == XR_LIR_CALL_INDIRECT && v->type == XR_LIR_UNIT && v->operand_count == 1 &&
+    return ((v->op == XR_LIR_CALL_INDIRECT && v->type == XR_LIR_UNIT && v->operand_count == 1) ||
+        v->op == XR_LIR_GUARDED_UNIT_CALL) &&
         c_callable_can_step(c, f->values[v->operands[0] - 1].type);
 }
 
@@ -181,7 +182,7 @@ static void c_task_calls(LirC *c) {
                 const XrLirBlockData *block = &f->blocks[b];
                 for (uint32_t i = 0; i < block->instruction_count; ++i) {
                     const XrLirInstructionView *v = &block->instructions[i].view;
-                    if (v->op == XR_LIR_CALL_INDIRECT) {
+                    if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_GUARDED_UNIT_CALL) {
                         if (!c_callable_can_step(c, f->values[v->operands[0] - 1].type)) continue;
                     } else if (!v->callee || !c_task_step(c, v->callee)) continue;
                     if (v->op == XR_LIR_FUNCTION_REF) {
@@ -215,7 +216,8 @@ static void c_task_calls(LirC *c) {
                         c_error(c, XR_LIR_C_UNSUPPORTED, "typed suspending call requires a scalar result and a fieldless error");
                         return;
                     }
-                    if (v->op != XR_LIR_CALL && v->op != XR_LIR_CALL_INDIRECT && v->op != XR_LIR_INVOKE) {
+                    if (v->op != XR_LIR_CALL && v->op != XR_LIR_CALL_INDIRECT &&
+                        v->op != XR_LIR_GUARDED_UNIT_CALL && v->op != XR_LIR_INVOKE) {
                         c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires ordinary direct step transport");
                         return;
                     }
@@ -276,7 +278,7 @@ static void c_task_calls(LirC *c) {
 }
 
 static bool c_task_call_site(const LirC *c, const XrLirInstructionView *v) {
-    if (v->op == XR_LIR_CALL_INDIRECT) {
+    if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_GUARDED_UNIT_CALL) {
         const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
         return c_callable_can_step(c, f->values[v->operands[0] - 1].type);
     }

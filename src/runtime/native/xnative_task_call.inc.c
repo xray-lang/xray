@@ -115,6 +115,11 @@ static XrtManagedStatus task_call_allocate(TaskCallAllocation *allocation, size_
     return status;
 }
 
+static void task_call_release_reserved(TaskCallAllocation allocation) {
+    xrt_native_task_frame_free(allocation.caller);
+    xrt_native_task_frame_free(allocation.chain);
+}
+
 static XrtTaskStep task_call_attach(TaskCallChain *chain, XrtTaskCaller *caller,
     XrtTaskResume resume, XrtTaskFrameDrop drop, void **saved) {
     *caller = (XrtTaskCaller){.resume=resume, .drop=drop, .cancel_masked=xrt_native_task_cancel_masked()};
@@ -169,8 +174,7 @@ XRAY_API XrtTaskStep xrt_native_task_start_caller(XrtTaskStep (*start)(void *), 
     bool returned = xrt_execution_task_guard(task_call_start, &call, &failure);
     XrtTaskStep child = call.step;
     if (!returned || !child.wait_for || !child.resume) {
-        xrt_native_task_frame_free(allocation.caller);
-        xrt_native_task_frame_free(allocation.chain);
+        task_call_release_reserved(allocation);
         if (!returned) xrt_execution_rethrow_take(&failure);
         if (!child.wait_for) return child;
         if (child.drop_frame) child.drop_frame(child.frame);
@@ -213,6 +217,7 @@ typedef struct NativeUnitTurn {
     void *context;
     XrtTaskResult input;
     XrtTaskStep next;
+    TaskCallAllocation reservation;
 } NativeUnitTurn;
 
 static void native_unit_turn(void *context) {
@@ -252,7 +257,10 @@ static XrtTaskStep native_unit_step_turn(NativeUnitTurn *turn) {
     native_unit_release(guard, !completed);
     /* On later turns the scheduler still owns the wrapper and will retire
      * it. Only the first turn owns its unsubmitted reservation directly. */
-    if (turn->start) xrt_native_task_frame_free(guard);
+    if (turn->start) {
+        task_call_release_reserved(turn->reservation);
+        xrt_native_task_frame_free(guard);
+    }
     if (!completed) xrt_execution_rethrow_take(&failure);
     return (XrtTaskStep){.result.kind=XRT_TASK_VALUE};
 }
@@ -262,8 +270,7 @@ static XrtTaskStep native_unit_step_resume(void *data, XrtTaskResult input) {
     return native_unit_step_turn(&turn);
 }
 
-XR_FUNC XrtTaskStep xrt_task_guarded_unit_step(XrtTaskStep (*start)(void *), void *context,
-    XrtManagedHeader *cell, uint32_t source) {
+static NativeGuardedUnit *native_unit_reserve(XrtManagedHeader *cell, uint32_t source) {
     if (!xrt_managed_retain(cell)) {
         xrt_native_atomic_bool_store(cell, false, XR_ORDER_RELEASE, source);
         xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source);
@@ -277,6 +284,31 @@ XR_FUNC XrtTaskStep xrt_task_guarded_unit_step(XrtTaskStep (*start)(void *), voi
     }
     NativeGuardedUnit *guard = reserved;
     *guard = (NativeGuardedUnit){.release=cell, .source=source};
-    NativeUnitTurn turn = {.guard=guard, .start=start, .context=context};
+    return guard;
+}
+
+XR_FUNC XrtTaskStep xrt_task_guarded_unit_step(XrtTaskStep (*start)(void *), void *context,
+    XrtManagedHeader *cell, uint32_t source) {
+    NativeUnitTurn turn = {.guard=native_unit_reserve(cell, source), .start=start, .context=context};
     return native_unit_step_turn(&turn);
+}
+
+XR_FUNC XrtTaskStep xrt_task_guarded_unit_start_caller(XrtTaskStep (*start)(void *), void *context,
+    size_t size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty, XrtManagedHeader *cell, uint32_t source) {
+    NativeGuardedUnit *guard = native_unit_reserve(cell, source);
+    if (!empty || *empty || !resume || !drop || size < sizeof(XrtTaskCaller)) {
+        native_unit_step_drop(guard);
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    }
+    NativeUnitTurn turn = {.guard=guard, .start=start, .context=context};
+    XrtManagedStatus status = task_call_allocate(&turn.reservation, size);
+    if (status != XRT_MANAGED_OK) {
+        task_call_release_reserved(turn.reservation);
+        native_unit_step_drop(guard);
+        xrt_native_managed_failure(status, source);
+    }
+    XrtTaskStep child = native_unit_step_turn(&turn);
+    if (!child.wait_for) return child;
+    turn.reservation.chain->inner = child;
+    return task_call_attach(turn.reservation.chain, turn.reservation.caller, resume, drop, empty);
 }

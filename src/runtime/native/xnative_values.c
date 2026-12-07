@@ -1461,14 +1461,27 @@ XRAY_API void xrt_native_guarded_unit_call(void (*entry)(uintptr_t), uintptr_t e
     xrt_execution_rethrow_take(&failure);
 }
 
-XRAY_API XrtTaskStep xrt_native_guarded_unit_step(XrtTaskStep (*start)(void *), void *context,
-    const XrtNativeClassField *release, uint32_t nested, uint32_t source) {
-    XR_CHECK(start && release, "the verified Step entry and release descriptor are present");
+static XrtManagedHeader *native_guarded_release_cell(const XrtNativeClassField *release,
+    uint32_t nested, uint32_t source) {
     XrtBoundClass binding = native_class_bound(release->image, release->type, source);
     XrtManagedHeader *cell = NULL;
     XrtManagedStatus status = xrt_class_atomic_bool_release_borrow(release->instance, binding.plan, nested, release->field, &cell);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    return xrt_task_guarded_unit_step(start, context, cell, source);
+    return cell;
+}
+
+XRAY_API XrtTaskStep xrt_native_guarded_unit_step(XrtTaskStep (*start)(void *), void *context,
+    const XrtNativeClassField *release, uint32_t nested, uint32_t source) {
+    XR_CHECK(start && release, "the verified Step entry and release descriptor are present");
+    return xrt_task_guarded_unit_step(start, context, native_guarded_release_cell(release, nested, source), source);
+}
+
+XRAY_API XrtTaskStep xrt_native_guarded_unit_start_caller(XrtTaskStep (*start)(void *), void *context,
+    size_t size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty,
+    const XrtNativeClassField *release, uint32_t nested, uint32_t source) {
+    XR_CHECK(start && release, "the verified Step entry and release descriptor are present");
+    return xrt_task_guarded_unit_start_caller(start, context, size, resume, drop, empty,
+        native_guarded_release_cell(release, nested, source), source);
 }
 
 /* A Class-identity union has no stored tag. The live instance header keeps its

@@ -562,6 +562,21 @@ static void c_callable_invocation(LirC *c, const XrLirInstructionView *v, uint32
         c_format(c, ", UINT32_C(%" PRIu32 ")", source);
     if (step) c_text(c, ", &cold");
 }
+/* Both native callable entries use the same checked lexical release. */
+static void c_guarded_unit_release(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    XrLirInstructionView cleanup;
+    if (!xr_lir_class_bool_cleanup(c->request->module, v->callee, &cleanup)) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "guarded callback lost its registered release");
+        return;
+    }
+    const XrLirValueHome *receiver = &c->homes->values[v->operands[1]];
+    c_text(c, ", &(XrtNativeClassField){");
+    c_value(c, v->operands[1]);
+    c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")}, "
+        "UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")", receiver->type,
+        (uint32_t)cleanup.bits, (uint32_t)(cleanup.bits >> 32), source);
+}
+
 static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (c_i64_ref_point(c,v)) {
         uint32_t reference = v->operands[0];
@@ -594,27 +609,13 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         else c_text(c, "0");
         c_text(c,", NULL};\n");
     } else if (v->op == XR_LIR_GUARDED_UNIT_CALL) {
-        XrLirInstructionView cleanup;
-        XrLirCallableType signature;
-        if (!c_callable_type(c, c_value_type(c, v->operands[0]), &signature) ||
-            !xr_lir_class_bool_cleanup(c->request->module, v->callee, &cleanup)) {
-            c_error(c, XR_LIR_C_INVALID_LIR, "guarded callback lost its registered release");
-            return;
-        }
-        if (!(signature.flags & XR_LIR_CALLABLE_NO_SUSPEND)) {
-            c_error(c, XR_LIR_C_UNSUPPORTED, "suspending guarded callback requires native continuation lowering");
-            return;
-        }
-        const XrLirValueHome *receiver = &c->homes->values[v->operands[1]];
         c_text(c, "    xrt_native_guarded_unit_call(((const XrlFnEntry *)");
         c_value(c, v->operands[0]);
         c_format(c, ".entry)->s%" PRIu32 ", ", c_value_type(c, v->operands[0]));
         c_value(c, v->operands[0]);
-        c_text(c, ".environment, &(XrtNativeClassField){");
-        c_value(c, v->operands[1]);
-        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")}, "
-            "UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "));\n", receiver->type,
-            (uint32_t)cleanup.bits, (uint32_t)(cleanup.bits >> 32), source);
+        c_text(c, ".environment");
+        c_guarded_unit_release(c, v, source);
+        c_text(c, ");\n");
     } else if (v->op == XR_LIR_CALL_INDIRECT) {
         bool owned = v->result && c_values_owned_type(c,v->type);
         if (owned) c_values_ensure(c,source);

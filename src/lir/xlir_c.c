@@ -2246,18 +2246,27 @@ static void c_spill_step_caller(LirC *c, uint32_t site) {
 
 static void c_unit_step_call(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     XrLirType type = c_value_type(c, v->operands[0]);
+    bool guarded = v->op == XR_LIR_GUARDED_UNIT_CALL;
     ++c->task_pc;
     c_text(c, "    { XrtFunction xrl_unit = ");
     c_value(c, v->operands[0]);
     c_text(c, ";\n      const XrlFnEntry *xrl_target = xrl_unit.entry;\n");
-    c_format(c, "      if (xrl_target->s%" PRIu32 ") { xrl_target->s%" PRIu32
-        "(xrl_unit.environment); goto xrl_ready%" PRIu32 "; }\n", type, type, c->task_pc);
+    c_format(c, "      if (xrl_target->s%" PRIu32 ") { ", type);
+    if (guarded) {
+        c_format(c, "xrt_native_guarded_unit_call(xrl_target->s%" PRIu32 ", xrl_unit.environment", type);
+        c_guarded_unit_release(c, v, site);
+        c_text(c, "); ");
+    } else c_format(c, "xrl_target->s%" PRIu32 "(xrl_unit.environment); ", type);
+    c_format(c, "goto xrl_ready%" PRIu32 "; }\n", c->task_pc);
     c_format(c, "      XrlFirstUnitCall xrl_call = {xrl_target->k%" PRIu32 ", xrl_unit.environment};\n"
         "      void *next = NULL;\n", type);
-    c_text(c, "      XrtTaskStep child = xrt_native_task_start_caller(xrl_first_unit_call, &xrl_call, sizeof(*frame), ");
-    c_format(c, "%s%" PRIu32 ", xrl_task_drop%" PRIu32 ", &next, %" PRIu32 ");\n"
-        "      if (child.wait_for) {\n", c->view.parameter_count ? "xrl_restore" : "xrl_f",
-        c->function.id, c->function.id, site);
+    c_text(c, guarded ? "      XrtTaskStep child = xrt_native_guarded_unit_start_caller("
+        : "      XrtTaskStep child = xrt_native_task_start_caller(");
+    c_format(c, "xrl_first_unit_call, &xrl_call, sizeof(*frame), %s%" PRIu32 ", xrl_task_drop%" PRIu32
+        ", &next", c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id);
+    if (guarded) c_guarded_unit_release(c, v, site);
+    else c_format(c, ", %" PRIu32, site);
+    c_text(c, ");\n      if (child.wait_for) {\n");
     c_text(c, "        xrt_native_task_stage_step(&child);\n");
     const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
     bool transfers_tasks = false;
@@ -2383,7 +2392,13 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         bool parks_sleep_failure = cleanup &&
             call_block->instructions[call_block->instruction_count - 1].view.op == XR_LIR_SLEEP_RAISE;
         const XrLirFunctionData *caller = &c->request->module->functions[c->function.id - 1];
-        if (c->task_live && c_unit_step_site(c, caller, v)) { c_unit_step_call(c, v, site); return; }
+        if (c_unit_step_site(c, caller, v)) {
+            if (c->task_live) { c_unit_step_call(c, v, site); return; }
+            if (v->op == XR_LIR_GUARDED_UNIT_CALL) {
+                c_error(c, XR_LIR_C_INVALID_LIR, "a guarded suspension lost its caller continuation");
+                return;
+            }
+        }
         XrLirType element = v->result ? caller->values[v->result - 1].array_element : XR_LIR_TYPE_INVALID;
         const char *owner_kind = forward ? NULL : c_step_owner_kind(c, v->type, element);
         const bool nullable_bytes = xr_lir_nullable_array_element(c->request->module, v->type) == XR_LIR_U8;
