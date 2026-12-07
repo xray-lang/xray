@@ -73,7 +73,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_cluster_symbols[] = {
     {"start", XLSP_SYM_FUNCTION, "fn(config: ClusterConfig): bool", "", NULL, 0},
     {"join", XLSP_SYM_FUNCTION, "fn(addr: string): bool", "", NULL, 0},
     {"stop", XLSP_SYM_FUNCTION, "fn(): ()", "", NULL, 0},
-    {"listen", XLSP_SYM_FUNCTION, "fn(pattern: string, capacity?: i64): Receiver<Buffer>?", "", NULL, 0},
+    {"listen", XLSP_SYM_FUNCTION, "fn(pattern: string, capacity?: i64): Receiver<Array<u8>>?", "", NULL, 0},
     {"send", XLSP_SYM_FUNCTION, "fn(topic: string, envelope: move Buffer, hopLimit?: i64): ClusterDelivery", "", NULL, 0},
     {"HANDSHAKE_VERSION", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},
     {"HANDSHAKE_TIMEOUT_MS", XLSP_SYM_CONSTANT, "i64", "", NULL, 0},

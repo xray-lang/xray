@@ -24,7 +24,7 @@ class ApiInventoryParamModeTest(unittest.TestCase):
             (module / "csv.xr").write_text(
                 "export fn parse(data: string,\n options: Options? = null)\n"
                 " throws(CsvError) -> Document { return Document() }\n"
-                "export class Reader {\n"
+                "export class Reader extends input.Base implements Stream<Array<u8>>, Sendable {\n"
                 " read(data: string) throws(CsvError | IOError) -> Document {}\n"
                 " ready() -> bool { return true }\n}\n",
                 encoding="utf-8",
