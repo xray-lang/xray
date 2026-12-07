@@ -1,0 +1,11 @@
+import mem
+fn run() {
+    var first = mem.allocZeroed(4)
+    var other = mem.allocZeroed(4)
+    unsafe {
+        mem.withSliceMut<u8>(first.borrowPtr(), len(other), ref other, fn(view: MutSlice<u8>) {
+            print("unexpected callback")
+        })
+    }
+}
+run()

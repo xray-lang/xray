@@ -488,8 +488,8 @@ static bool type_spec_valid(const XrtRuntimeTypeSpec *spec) {
     }
     return true;
 }
-XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *owner, XrtOwnerKind kind,
-    const XrtRuntimeTypeSpec *spec) {
+XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops_dynamic(XrtBillingOwner *owner, XrtOwnerKind kind,
+    const XrtRuntimeTypeSpec *spec, XrtManagedPayloadOwners owners) {
     XR_CHECK(owner && (unsigned)kind < XRT_OWNER_KIND_COUNT, "an owner kind names one of its owner's kinds");
     OwnerKind *slot = &owner->kinds[kind];
     if (XR_UNLIKELY(atomic_load_explicit(&slot->state, memory_order_acquire) != OWNER_KIND_READY)) {
@@ -497,11 +497,13 @@ XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *owner, XrtOwnerK
         if (atomic_compare_exchange_strong_explicit(&slot->state, &empty, OWNER_KIND_BUILDING,
                 memory_order_acquire, memory_order_acquire)) {
             XR_CHECK(type_spec_valid(spec) && !spec->child_count && !spec->tail_child_count &&
-                !spec->code.context && !spec->code.retain, "an owner kind owns no children and no code");
+                !spec->code.context && !spec->code.retain && (!owners || (spec->drop_payload && !spec->thaw_payload)),
+                "an owner kind has a static schema and code");
             slot->source = spec;
             atomic_init(&slot->plan.references, XR_SIGNED_RC_IMMORTAL);
             slot->plan.billing = owner;
             slot->plan.spec = *spec;
+            slot->plan.payload_owners = owners;
             slot->plan.owned_tail_length_offset = SIZE_MAX;
             slot->plan.synchronized = false;
             slot->plan.value = false;
@@ -515,8 +517,17 @@ XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *owner, XrtOwnerK
             while (atomic_load_explicit(&slot->state, memory_order_acquire) != OWNER_KIND_READY) XR_CPU_PAUSE();
         }
     }
-    XR_CHECK(slot->source == spec, "every user describes an owner kind with the same static spec");
+    XR_CHECK(slot->source == spec && slot->plan.payload_owners == owners,
+        "every user describes an owner kind with the same static spec");
     return &slot->ops;
+}
+XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *owner, XrtOwnerKind kind,
+    const XrtRuntimeTypeSpec *spec) {
+    return xrt_billing_kind_ops_dynamic(owner, kind, spec, NULL);
+}
+XR_FUNCDEF bool xrt_managed_owner_kind(const XrtManagedHeader *value, XrtOwnerKind kind) {
+    return value && value->ops && (unsigned)kind < XRT_OWNER_KIND_COUNT &&
+        value->ops == &value->ops->billing->kinds[kind].ops;
 }
 static bool prefix_count_offset_valid(const XrtRuntimeTypeSpec *spec, size_t offset) {
     if (offset == SIZE_MAX) return true;

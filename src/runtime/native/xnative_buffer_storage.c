@@ -35,6 +35,7 @@ typedef struct XrtBufferStorage {
     XrtManagedHeader header;
     XrtManagedHeader *allocation;
     _Atomic(XrtBufferOrigin *) origin;
+    _Atomic(bool) exclusive;
     size_t length, alignment, displacement;
     uint64_t generation;
 } XrtBufferStorage;
@@ -55,6 +56,8 @@ static void buffer_origin_drop(XrtBufferOrigin *origin) {
 static void buffer_storage_drop(XrtManagedHeader *owner, void *context) {
     (void)context;
     XrtBufferStorage *storage = (XrtBufferStorage *)owner;
+    XR_CHECK(!atomic_load_explicit(&storage->exclusive, memory_order_acquire),
+        "a live Buffer loan owns its storage");
     XrtBufferOrigin *origin = atomic_load_explicit(&storage->origin, memory_order_acquire);
     if (origin) atomic_store_explicit(&origin->live, false, memory_order_release);
     xrt_managed_drop(storage->allocation);
@@ -149,6 +152,7 @@ XR_FUNC XrtManagedStatus xrt_buffer_storage_allocate(XrtManagedFrame *frame, siz
     if (status == XRT_MANAGED_OK) {
         XrtBufferStorage *storage = (XrtBufferStorage *)pending.value;
         atomic_init(&storage->origin, NULL);
+        atomic_init(&storage->exclusive, false);
         storage->generation = 1;
         storage->length = (size_t)length;
         storage->alignment = (size_t)alignment;
@@ -164,7 +168,8 @@ XR_FUNC XrtManagedStatus xrt_buffer_storage_allocate(XrtManagedFrame *frame, siz
 XR_FUNC XrtManagedStatus xrt_buffer_storage_length(const XrtManagedHeader *owner,
     XrtBoundClass binding, int64_t *length) {
     const XrtBufferStorage *storage = buffer_storage(owner, binding);
-    if (!storage || !length) return XRT_MANAGED_ARGUMENT;
+    if (!storage || !length || atomic_load_explicit(&storage->exclusive, memory_order_acquire))
+        return XRT_MANAGED_ARGUMENT;
     *length = (int64_t)storage->length;
     return XRT_MANAGED_OK;
 }
@@ -172,7 +177,8 @@ XR_FUNC XrtManagedStatus xrt_buffer_storage_length(const XrtManagedHeader *owner
 XR_FUNC XrtManagedStatus xrt_buffer_storage_bytes(const XrtManagedHeader *owner,
     XrtBoundClass binding, const uint8_t **bytes, size_t *length) {
     const XrtBufferStorage *storage = buffer_storage(owner, binding);
-    if (!storage || !bytes || !length) return XRT_MANAGED_ARGUMENT;
+    if (!storage || !bytes || !length || atomic_load_explicit(&storage->exclusive, memory_order_acquire))
+        return XRT_MANAGED_ARGUMENT;
     *bytes = storage->allocation ? (const uint8_t *)storage->allocation + storage->displacement : NULL;
     *length = storage->length;
     return XRT_MANAGED_OK;
@@ -208,7 +214,8 @@ static XrtManagedStatus buffer_origin_ensure(XrtBufferStorage *storage, XrtBuffe
 XR_FUNC XrtManagedStatus xrt_buffer_storage_borrow_pointer(XrtManagedFrame *frame, size_t temporary,
     XrtBoundClass pointer_type, const XrtManagedHeader *owner, XrtBoundClass storage_type) {
     const XrtBufferStorage *observed = buffer_storage(owner, storage_type);
-    if (!observed || !buffer_binding(pointer_type, XR_NATIVE_DECLARATION_BUFFER_MUT_PTR) ||
+    if (!observed || atomic_load_explicit(&observed->exclusive, memory_order_acquire) ||
+        !buffer_binding(pointer_type, XR_NATIVE_DECLARATION_BUFFER_MUT_PTR) ||
         pointer_type.ops->billing != owner->ops->billing ||
         !xrt_managed_frame_uses_billing(frame, owner->ops->billing)) return XRT_MANAGED_ARGUMENT;
     XrtManagedHeader *occupied = NULL;
@@ -245,5 +252,87 @@ XR_FUNC XrtManagedStatus xrt_buffer_pointer_range(const XrtManagedHeader *value,
     if (pointer->offset > storage->length || (uint64_t)count > storage->length - pointer->offset)
         return XRT_MANAGED_BOUNDS;
     *offset = pointer->offset;
+    return XRT_MANAGED_OK;
+}
+
+typedef struct XrtBufferLoan {
+    XrtManagedHeader header;
+    XrtManagedHeader *storage;
+    size_t start, count;
+    uint64_t generation;
+} XrtBufferLoan;
+
+static void buffer_loan_drop(XrtManagedHeader *header, void *context) {
+    (void)context;
+    XrtBufferLoan *loan = (XrtBufferLoan *)header;
+    if (!loan->storage) return;
+    XrtBufferStorage *storage = (XrtBufferStorage *)loan->storage;
+    bool held = atomic_exchange_explicit(&storage->exclusive, false, memory_order_release);
+    XR_CHECK(held, "retiring a Buffer loan releases the same exclusive guard");
+    xrt_managed_drop(loan->storage);
+}
+
+static XrtManagedStatus buffer_loan_owners(XrtManagedHeader *header, void *context,
+    XrtManagedOwnerVisitor visit, void *visitor) {
+    (void)context;
+    return visit(visitor, &((XrtBufferLoan *)header)->storage);
+}
+
+static const XrtRuntimeTypeSpec buffer_loan_spec = {.fixed_size=sizeof(XrtBufferLoan),
+    .alignment=_Alignof(XrtBufferLoan),.capacity_offset=SIZE_MAX,.drop_payload=buffer_loan_drop};
+
+XR_FUNC XrtManagedStatus xrt_buffer_storage_mutable_window(const XrtInlineValueHome *home,
+    const XrtManagedHeader *owner, XrtBoundClass storage_type,
+    const XrtManagedHeader *pointer, XrtBoundClass pointer_type, int64_t count) {
+    size_t start = 0;
+    XrtManagedStatus status = xrt_buffer_pointer_range(pointer, pointer_type, owner, storage_type, count, &start);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtBillingOwner *billing = owner->ops->billing;
+    if (!home || !xrt_managed_frame_uses_billing(home->frame, billing)) return XRT_MANAGED_ARGUMENT;
+    XrtBufferStorage *storage = (XrtBufferStorage *)owner;
+    if (atomic_load_explicit(&storage->exclusive, memory_order_acquire)) return XRT_MANAGED_ARGUMENT;
+    XrtManagedOps *ops = xrt_billing_kind_ops_dynamic(billing, XRT_OWNER_KIND_BUFFER_LOAN, &buffer_loan_spec,
+        buffer_loan_owners);
+    XrtManagedHeader *loan = NULL;
+    XrtManagedPending pending = {0};
+    status = xrt_managed_prepare(ops, sizeof(XrtBufferLoan), &pending);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtBufferLoan *record = (XrtBufferLoan *)pending.value;
+    if (!xrt_managed_retain(&storage->header)) status = XRT_MANAGED_REFCOUNT;
+    else {
+        bool free_to_borrow = false;
+        if (!atomic_compare_exchange_strong_explicit(&storage->exclusive, &free_to_borrow, true,
+                memory_order_acq_rel, memory_order_acquire)) {
+            xrt_managed_drop(&storage->header);
+            status = XRT_MANAGED_ARGUMENT;
+        } else {
+            record->storage = &storage->header;
+            record->start = start;
+            record->count = (size_t)count;
+            record->generation = storage->generation;
+            status = xrt_managed_commit(&pending, &loan);
+        }
+    }
+    if (status == XRT_MANAGED_OK) {
+        const XrtMutableWindowBundle bundle = {.value={loan,start,(size_t)count},.hold=loan};
+        const XrtInlineValueSpec spec = xrt_array_slice_bundle_spec();
+        status = xrt_inline_value_replace(home, &spec, &bundle);
+    }
+    xrt_managed_abort(&pending);
+    xrt_managed_drop(loan);
+    return status;
+}
+
+XR_FUNC XrtManagedStatus xrt_buffer_loan_span(const XrtMutableWindow *window, unsigned char **bytes) {
+    if (!window || !xrt_managed_owner_kind(window->owner, XRT_OWNER_KIND_BUFFER_LOAN))
+        return XRT_MANAGED_ARGUMENT;
+    const XrtBufferLoan *loan = (const XrtBufferLoan *)window->owner;
+    const XrtBufferStorage *storage = (const XrtBufferStorage *)loan->storage;
+    if (!storage || !atomic_load_explicit(&storage->exclusive, memory_order_acquire) ||
+        loan->generation != storage->generation || loan->start != window->start || loan->count != window->count)
+        return XRT_MANAGED_ARGUMENT;
+    if (bytes) {
+        *bytes = storage->allocation ? (unsigned char *)storage->allocation + storage->displacement + loan->start : NULL;
+    }
     return XRT_MANAGED_OK;
 }

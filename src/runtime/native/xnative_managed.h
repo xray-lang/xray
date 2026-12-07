@@ -34,7 +34,8 @@ XR_FUNC XrtManagedStatus xrt_managed_ops_producer_borrow(const XrtManagedOps *,
  * a producer identity nor grants a borrow or mutation permission. */
 /* Runtime-internal object kinds that every owner may allocate. */
 typedef enum XrtOwnerKind {
-    XRT_OWNER_KIND_ROOT, XRT_OWNER_KIND_FRAME, XRT_OWNER_KIND_BUFFER_BYTES, XRT_OWNER_KIND_COUNT
+    XRT_OWNER_KIND_ROOT, XRT_OWNER_KIND_FRAME, XRT_OWNER_KIND_BUFFER_BYTES,
+    XRT_OWNER_KIND_BUFFER_LOAN, XRT_OWNER_KIND_COUNT
 } XrtOwnerKind;
 /* The owner's own descriptor for a runtime kind: immortal and unbilled, it
  * lives as long as the owner, so objects of the kind need no descriptor
@@ -133,6 +134,9 @@ XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_value(XrtBillingOwner *,
  * to graph publication and thaw, in the order selected by the value plan. */
 typedef XrtManagedStatus (*XrtManagedOwnerVisitor)(void *, XrtManagedHeader **);
 typedef XrtManagedStatus (*XrtManagedPayloadOwners)(XrtManagedHeader *, void *, XrtManagedOwnerVisitor, void *);
+XR_FUNC XrtManagedOps *xrt_billing_kind_ops_dynamic(XrtBillingOwner *, XrtOwnerKind,
+    const XrtRuntimeTypeSpec *, XrtManagedPayloadOwners);
+XR_FUNC bool xrt_managed_owner_kind(const XrtManagedHeader *, XrtOwnerKind);
 XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_dynamic(XrtBillingOwner *,
     const XrtRuntimeTypeSpec *, XrtManagedPayloadOwners, XrtRuntimeTypePlan **);
 /* Potential pointer lanes occupy the ordinary physical slots. The predicate

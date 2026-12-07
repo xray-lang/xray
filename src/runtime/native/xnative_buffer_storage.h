@@ -7,6 +7,7 @@
 #define XNATIVE_BUFFER_STORAGE_H
 
 #include "xnative_value_image.h"
+#include "xray_native_window.h"
 
 XR_FUNC XrtManagedStatus xrt_buffer_storage_bind(XrtBillingOwner *, XrtManagedLease, XrtManagedOps **);
 XR_FUNC XrtManagedStatus xrt_buffer_pointer_bind(XrtBillingOwner *, XrtManagedLease, XrtManagedOps **);
@@ -22,5 +23,10 @@ XR_FUNC XrtManagedStatus xrt_buffer_storage_length(const XrtManagedHeader *, Xrt
  * this backing in place and can pin the same owner for its lifetime. */
 XR_FUNC XrtManagedStatus xrt_buffer_storage_bytes(const XrtManagedHeader *, XrtBoundClass,
     const uint8_t **, size_t *);
+
+XR_FUNC XrtManagedStatus xrt_buffer_storage_mutable_window(const XrtInlineValueHome *,
+    const XrtManagedHeader *owner, XrtBoundClass storage_type,
+    const XrtManagedHeader *pointer, XrtBoundClass pointer_type, int64_t count);
+XR_FUNC XrtManagedStatus xrt_buffer_loan_span(const XrtMutableWindow *, unsigned char **);
 
 #endif

@@ -24,6 +24,7 @@
 #include "runtime/native/xnative_host_stat.h"
 #include "runtime/native/xnative_buffer_storage.h"
 #include "runtime/native/xnative_managed.h"
+#include "runtime/native/xnative_managed_root.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "base/xmalloc.h"
 #include "shared/xnative_declaration.h"
@@ -912,6 +913,56 @@ static void buffer_storage_ownership(void) {
     CHECK(xrt_buffer_pointer_range(second, pointer, replacement, buffer, 0, &offset) == XRT_MANAGED_ARGUMENT);
     OK(xrt_buffer_pointer_range(slot_owner(frame, 3), pointer, replacement, buffer, 4096, &offset));
     CHECK(offset == 0);
+
+    /* Hold the same Buffer across a real nested frame unwind. The Frame owns
+     * its loan token, so the nonlocal exit retires exclusivity before the
+     * enclosing frame touches the modified payload. */
+    typedef struct Windows { XrtMutableWindowBundle value, temporary; } Windows;
+    const size_t offsets[] = {offsetof(Windows, value.hold), offsetof(Windows, temporary.hold)};
+    const XrtManagedFrameSpec layout = {.slot_count=2,.payload_size=sizeof(Windows),
+        .payload_alignment=alignof(Windows),.owned_offsets=offsets};
+    XrtManagedFrameLocations locations = {0};
+    OK(xrt_managed_frame_enter_locations(root, &layout, &locations));
+    Windows *homes = locations.payload;
+    const XrtInlineValueHome home = {locations.frame,&homes->value,&homes->temporary,0,1};
+    const XrtInlineValueHome invalid = {locations.frame,&homes->value,&homes->value,0,0};
+    XrtManagedHeader *matching = slot_owner(frame, 3);
+    CHECK(xrt_buffer_storage_mutable_window(&home, replacement, buffer, first, pointer, 4) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_storage_mutable_window(&home, replacement, buffer, matching, pointer, 4097) == XRT_MANAGED_BOUNDS);
+    before = xrt_billing_owner_stats(billing);
+    xrt_billing_owner_fail_after(billing, 0);
+    CHECK(xrt_buffer_storage_mutable_window(&home, replacement, buffer, matching, pointer, 4) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    CHECK(xrt_buffer_storage_mutable_window(&invalid, replacement, buffer, matching, pointer, 4) ==
+        XRT_MANAGED_ARGUMENT);
+    XrtBillingStats after = xrt_billing_owner_stats(billing);
+    CHECK(before.bytes == after.bytes && before.blocks == after.blocks && !homes->value.hold && !homes->temporary.hold);
+    OK(xrt_buffer_storage_length(replacement, buffer, &observed));
+    CHECK(observed == 4096);
+    OK(xrt_buffer_storage_mutable_window(&home, replacement, buffer, matching, pointer, 4));
+    CHECK(xrt_buffer_storage_length(replacement, buffer, &observed) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_storage_bytes(replacement, buffer, &bytes, &length) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_storage_mutable_window(&home, replacement, buffer, matching, pointer, 4) ==
+        XRT_MANAGED_ARGUMENT);
+    OK(xrt_mutable_window_write_bits(&homes->value.value, XRT_BACKING_ARRAY_U8, 0, 7));
+    OK(xrt_mutable_window_write_bits(&homes->value.value, XRT_BACKING_ARRAY_U8, 1, 9));
+    CHECK(xrt_mutable_window_write_bits(&homes->value.value, XRT_BACKING_ARRAY_U8, 4, 7) == XRT_MANAGED_BOUNDS);
+    OK(xrt_managed_frame_unwind(root, frame));
+    OK(xrt_buffer_storage_bytes(replacement, buffer, &bytes, &length));
+    CHECK(length == 4096 && bytes[0] == 7 && bytes[1] == 9 && !bytes[2] && !bytes[3]);
+    XrtManagedFrameLocations reopened = {0};
+    OK(xrt_managed_frame_enter_locations(root, &layout, &reopened));
+    Windows *after_unwind = reopened.payload;
+    const XrtInlineValueHome second_home = {reopened.frame,&after_unwind->value,&after_unwind->temporary,0,1};
+    OK(xrt_buffer_storage_mutable_window(&second_home, replacement, buffer, matching, pointer, 4));
+    uint64_t bits = 0;
+    OK(xrt_mutable_window_read_bits(&after_unwind->value.value, XRT_BACKING_ARRAY_U8, 0, &bits));
+    CHECK(bits == 7);
+    OK(xrt_mutable_window_read_bits(&after_unwind->value.value, XRT_BACKING_ARRAY_U8, 1, &bits));
+    CHECK(bits == 9);
+    OK(xrt_array_slice_clear(reopened.frame,second_home.value,second_home.temporary,0,1));
+    OK(xrt_buffer_storage_length(replacement, buffer, &observed));
+    CHECK(observed == 4096);
     OK(xrt_managed_root_destroy(&foreign_root));
     OK(xrt_managed_root_destroy(&root));
     CHECK(xrt_billing_live_values(billing, &live) && !live.bytes && !live.objects);

@@ -34,11 +34,12 @@ typedef enum XrLirSliceOperation {
     XR_LIR_SLICE_OP_MUT_GET,
     XR_LIR_SLICE_OP_MUT_SET,
     XR_LIR_SLICE_OP_MUT_END,
+    XR_LIR_SLICE_OP_BUFFER_MUT_NEW,
     XR_LIR_SLICE_OP_COUNT
 } XrLirSliceOperation;
 static inline bool xr_lir_slice_role_creates(XrLirSliceOperation role) {
     return role == XR_LIR_SLICE_OP_NEW || role == XR_LIR_SLICE_OP_REBORROW ||
-        role == XR_LIR_SLICE_OP_BIND || role == XR_LIR_SLICE_OP_MUT_NEW;
+        role == XR_LIR_SLICE_OP_BIND || role == XR_LIR_SLICE_OP_MUT_NEW || role == XR_LIR_SLICE_OP_BUFFER_MUT_NEW;
 }
 static inline bool xr_lir_slice_role_ends(XrLirSliceOperation role) {
     return role == XR_LIR_SLICE_OP_END || role == XR_LIR_SLICE_OP_MUT_END;

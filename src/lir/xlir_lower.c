@@ -46,6 +46,8 @@
 #include "../xir/xxir_io_native.h"
 #include "../xir/xxir_os_native.h"
 #include "../xir/xxir_native_callable.h"
+#include "../xir/xxir_view_types_internal.h"
+#include "../xir/xxir_construction.h"
 #include "../xir/xxir_target.h"
 #include "../xir/xxir_task_result.h"
 #include "../shared/xnative_host_leaf.h"
@@ -1679,6 +1681,7 @@ static bool lower_error_reaches(const Lower *c, XrXirType error, uint32_t functi
     return node && node->kind == XR_XIR_TYPE_UNION && xr_xir_error_bound_accepts(c->source->types, error, bound);
 }
 
+static bool lower_buffer_scoped_call(const Lower *, const XrXirInstruction *);
 static const XrXirTypeNode *lower_invoke_callable(const Lower *, const XrXirFunction *,
     const XrXirInstruction *);
 
@@ -2114,6 +2117,10 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         }
         if (!node || !xr_lir_unsigned_window_element(lower_type(c, node->element))) return false;
         if (node->kind == XR_XIR_TYPE_SLICE) continue;
+        if (indirect && node->kind == XR_XIR_TYPE_MUT_SLICE && node->element == XR_XIR_U8) {
+            const XrXirInstruction *begin = lower_place_definition(f, argument);
+            if (begin && lower_buffer_scoped_call(c, begin)) continue;
+        }
         if (indirect || node->kind != XR_XIR_TYPE_MUT_SLICE ||
             xr_xir_operand_type(f, f->operands[call->args[0] + a]) != type ||
             xr_xir_declared_parameter_mode(c->source->types, type, callee->consume_parameters,
@@ -2614,8 +2621,10 @@ static bool lower_direct_call_valid(Lower *c, uint32_t callee, bool invoke) {
 }
 
 static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth);
+static bool lower_buffer_scoped_admit(Lower *, const XrXirFunction *, const XrXirInstruction *);
 
 static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    if (lower_buffer_scoped_call(c, op)) return lower_buffer_scoped_admit(c, f, op);
     if (op->op == XR_XIR_JSON_VALUE_INJECT) {
         XrXirType input = xr_xir_operand_type(f, op->args[0]);
         if (xr_xir_json_scalar_array_element(c->source->types, input) != XR_XIR_UNIT ||
@@ -3175,6 +3184,29 @@ static uint32_t lower_buffer_native(const Lower *c, uint32_t function) {
     uint32_t id = source->declarations->functions[function].native_callable;
     return ((id >= XR_NATIVE_CALLABLE_BUFFER_ALLOCATE && id <= XR_NATIVE_CALLABLE_BUFFER_LENGTH) ||
         id == XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR) && xir_native_callable_verify(source, function) == XR_XIR_OK ? id : 0;
+}
+
+static bool lower_buffer_scoped_call(const Lower *c, const XrXirInstruction *op) {
+    return op->op == XR_XIR_CALL && op->immediate >= 0 && (uint64_t)op->immediate < c->source->function_count &&
+        c->source->declarations->functions[op->immediate].native_callable == XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN;
+}
+
+static bool lower_buffer_scoped_admit(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    bool accepted = false;
+    const XrXirArtifact *artifact = c->request->closed;
+    XrXirStatus status = xir_compile_buffer_scoped_site(xr_xir_compile_artifact_context(artifact),
+        (XirEffectInput){c->source, xr_xir_compile_artifact_construction(artifact), NULL},
+        c->function, c->instruction, &accepted);
+    if (status != XR_XIR_OK || !accepted || op->args[1] != 3)
+        return lower_unsupported(c, "Buffer window requires a verified callback site");
+    const uint32_t *arguments = f->operands + op->args[0];
+    const XrXirInstruction *binding = lower_place_definition(f, arguments[2]);
+    if (!binding || binding->op != XR_XIR_CELL_NEW || !xir_mem_buffer_ref(c->source->types, binding->type))
+        return lower_unsupported(c, "Buffer window requires an actual local mutable Buffer binding");
+    c->views = c->arrays = true;
+    return lower_receive_type(c, op->type) &&
+        lower_receive_type(c, xr_xir_operand_type(f, arguments[0])) &&
+        lower_receive_type(c, xr_xir_cell_element(c->source->types, binding->type));
 }
 
 static bool lower_timeout_error_types(Lower *, const XrXirFunction *);
@@ -3855,6 +3887,12 @@ static bool lower_liveness(LowerFunction *f) {
             for (uint32_t i = block->first; i < block->first + block->count; ++i) {
                 const XrXirInstruction *op = &source->instructions[i];
                 lower_array_flow_liveness(f, b, i);
+                if (lower_buffer_scoped_call(c, op)) {
+                    uint32_t cell;
+                    if (!lower_cell_index(f, source->operands[op->args[0] + 2], &cell)) return false;
+                    size_t at = (size_t)b * f->cell_count + cell;
+                    if (!f->define[at]) f->use[at] = 1;
+                }
                 if (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE) {
                     const XrXirInstruction *place = lower_place_definition(source, op->args[0]);
                     const XrXirInstruction *root = lower_record_field_place(c, source, place);

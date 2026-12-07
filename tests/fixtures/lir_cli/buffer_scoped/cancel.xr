@@ -1,0 +1,27 @@
+import mem
+import runtime
+const entered = Atomic<bool>(false)
+const proceed = Atomic<bool>(false)
+fn worker() {
+    var buffer = mem.allocZeroed(4)
+    unsafe {
+        mem.withSliceMut<u8>(buffer.borrowPtr(), len(buffer), ref buffer, fn(view: MutSlice<u8>) {
+            view[0] = 7
+            entered.store(true, Ordering.Release)
+            while (!proceed.load(Ordering.Acquire)) {}
+            Task.checkCancelled()
+            print("unexpected")
+        })
+    }
+}
+fn run() {
+    const initialized = runtime.liveBytes()
+    var task = go worker()
+    while (!entered.load(Ordering.Acquire)) {}
+    task.cancel()
+    proceed.store(true, Ordering.Release)
+    print(task.awaitResult().ordinal)
+    print(runtime.liveBytes() == initialized)
+    print("root")
+}
+run()

@@ -766,6 +766,14 @@ XRAY_API void xrt_native_buffer_storage_borrow_pointer(const XrtValueImage *imag
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 
+XRAY_API XrtManagedStatus xrt_native_buffer_mutable_window(const XrtValueImage *image, const XrtInlineValueHome *home,
+    const XrtManagedHeader *owner, uint32_t storage_type, const XrtManagedHeader *pointer, uint32_t pointer_type,
+    int64_t length, uint32_t source) {
+    XrtBoundClass storage = native_class_bound(image, storage_type, source);
+    XrtBoundClass ptr = native_class_bound(image, pointer_type, source);
+    return xrt_buffer_storage_mutable_window(home, owner, storage, pointer, ptr, length);
+}
+
 XRAY_API int64_t xrt_native_buffer_storage_length(const XrtValueImage *image, uint32_t type,
     const XrtManagedHeader *owner, uint32_t source) {
     XrtBoundClass binding = native_class_bound(image, type, source);

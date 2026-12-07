@@ -394,7 +394,11 @@ static bool signature_error_valid(const XrtValueSignatureSpec *signature, const 
     if (signature->flags & XRT_VALUE_C_ABI) return false;
     if (signature->result->view.kind != XRT_VALUE_UNIT)
         return signature->result->view.kind == XRT_VALUE_RECORD && signature_fieldless(error);
-    if (signature->parameter_count || error->view.kind != XRT_VALUE_SUM || !error->view.sum.variant_count)
+    bool scoped_bytes = signature->parameter_count == 1 && signature->parameters &&
+        signature->parameters[0].type &&
+        signature->parameters[0].type->view.kind == XRT_VALUE_MUTABLE_WINDOW_U8;
+    if ((signature->parameter_count && !scoped_bytes) ||
+        error->view.kind != XRT_VALUE_SUM || !error->view.sum.variant_count)
         return false;
     for (size_t i = 0; i < error->view.field_count; ++i)
         if (!xrt_value_plain_error_field(error->view.fields[i].type->view.kind)) return false;
@@ -407,10 +411,14 @@ static bool signature_valid(const XrtValueSignatureSpec *signature, const XrtVal
         ((signature->flags & XRT_VALUE_C_ABI) && !(signature->flags & XRT_VALUE_NO_SUSPEND))) return false;
     for (size_t i = 0; i < signature->parameter_count; ++i) {
         XrtValueParameterSpec parameter = signature->parameters[i];
-        if (!signature_payload_valid(parameter.type) ||
+        if (!signature_payload_valid(parameter.type)) return false;
+        bool scoped_bytes = parameter.type->view.kind == XRT_VALUE_MUTABLE_WINDOW_U8;
+        if ((scoped_bytes && (signature->parameter_count != 1 || signature->result->view.kind != XRT_VALUE_UNIT ||
+                (signature->flags & XRT_VALUE_C_ABI) || parameter.mode != XR_PARAM_READ || parameter.escaping)) ||
             (error && (parameter.mode != XR_PARAM_READ || parameter.escaping ||
                 (parameter.type->view.kind != XRT_VALUE_STRING && parameter.type->view.kind != XRT_VALUE_BOOL &&
-                 parameter.type->view.kind != XRT_VALUE_I64 && !signature_fieldless(parameter.type)))) ||
+                 parameter.type->view.kind != XRT_VALUE_I64 &&
+                 !scoped_bytes && !signature_fieldless(parameter.type)))) ||
             !xr_param_mode_is_valid(parameter.mode) ||
             (parameter.escaping && parameter.type->view.kind != XRT_VALUE_FUNCTION) ||
             ((parameter.mode == XR_PARAM_REF) != (parameter.type->view.kind == XRT_VALUE_CELL))) return false;

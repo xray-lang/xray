@@ -44,21 +44,49 @@ def main():
             encoding="utf-8",
             newline="\n",
         )
-        checked([cli, "check", source], work)
-        register = checked([cli, "run", source], work)
-        executable = work / ("buffer.exe" if os.name == "nt" else "buffer")
-        checked([cli, "build", source, "-o", executable], work)
-        with executable.open("rb") as stream:
-            magic = stream.read(4)
-        if os.name == "nt":
-            assert magic.startswith(b"MZ"), magic
-        elif sys.platform == "darwin":
-            assert magic == b"\xcf\xfa\xed\xfe", magic
-        else:
-            assert magic == b"\x7fELF", magic
-        native = checked([executable], work)
-        assert register.stderr == native.stderr == b"", (register.stderr, native.stderr)
-        assert register.stdout == native.stdout == b"0\n0\n4096\n17\n33\n33\n", (register.stdout, native.stdout)
+        scopes = repo / "tests/fixtures/lir_cli/buffer_scoped"
+        demo = repo / "demos/07-advanced/borrow_span_examples.xr"
+        frozen = (repo / "tests/smoke/expected/borrow_span_examples.txt").read_bytes()
+
+        def pair(source_path, name, stdout, panic=None, workers=None):
+            checked([cli, "check", source_path], work)
+            execution_env = dict(env, XRAY_WORKERS=str(workers)) if workers else env
+            register = proc.run([cli, "run", source_path], cwd=work, env=execution_env, timeout=30)
+            executable = work / (name + (".exe" if os.name == "nt" else ""))
+            checked([cli, "build", source_path, "-o", executable], work)
+            with executable.open("rb") as stream:
+                magic = stream.read(4)
+            if os.name == "nt":
+                assert magic.startswith(b"MZ"), magic
+            elif sys.platform == "darwin":
+                assert magic == b"\xcf\xfa\xed\xfe", magic
+            else:
+                assert magic == b"\x7fELF", magic
+            native = proc.run([executable], cwd=work, env=execution_env, timeout=30)
+            assert not register.timed_out and not native.timed_out
+            assert register.stdout == native.stdout == stdout, (name, register.stdout, native.stdout)
+            if panic is None:
+                assert register.ok and native.ok, (name, register.stderr, native.stderr)
+                assert register.stderr == native.stderr == b""
+            else:
+                assert not register.ok and not native.ok, name
+                assert register.stderr == native.stderr and panic in native.stderr, (register.stderr, native.stderr)
+
+        pair(source, "allocate", b"0\n0\n4096\n17\n33\n33\n")
+        pair(demo, "original", frozen)
+        pair(scopes / "readback.xr", "readback", b"after scope: 7, 9, 0, 0, 4\n")
+        pair(scopes / "business-error.xr", "business-error", b"caught\nafter error: 7\n")
+        pair(scopes / "panic-uncaught.xr", "panic", b"", b"callback panic")
+        pair(scopes / "cancel.xr", "cancel", b"3\ntrue\nroot\n", workers=2)
+
+        for name, reason in (("wrong-owner", b"view lifetime normalization"),
+                             ("suspension", b"Buffer callback may suspend")):
+            source_path = scopes / (name + ".xr")
+            register = proc.run([cli, "run", source_path], cwd=work, env=env, timeout=30)
+            native = proc.run([cli, "build", source_path, "-o", work / "rejected"],
+                              cwd=work, env=env, timeout=30)
+            assert not register.ok and not native.ok and not register.timed_out and not native.timed_out
+            assert register.stderr == native.stderr and reason in native.stderr, (name, register.stderr, native.stderr)
 
 
 if __name__ == "__main__":

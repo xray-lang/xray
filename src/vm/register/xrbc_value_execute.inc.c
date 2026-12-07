@@ -113,6 +113,7 @@ struct XrRbcValueRuntime {
     uint32_t function_count;
     XrtCaptureType **environments;
     uint32_t environment_count;
+    XrtBoundClass buffer_storage, buffer_pointer;
 };
 static void rbc_value_environment_set_drop(XrRbcValueRuntime *runtime) {
     for (uint32_t n=0;n<runtime->environment_count;++n) xrt_capture_type_drop(&runtime->environments[n]);
@@ -580,6 +581,8 @@ static void xr_rbc_values_free(XrRbcStack *stack) {
     if (runtime->literals)
         xrt_managed_metadata_free(billing,runtime->literals,(size_t)runtime->literal_count * sizeof(*runtime->literals));
     rbc_value_environment_set_drop(runtime);
+    xrt_managed_ops_drop(runtime->buffer_storage.ops);
+    xrt_managed_ops_drop(runtime->buffer_pointer.ops);
     xrt_managed_metadata_free(billing,runtime,sizeof(*runtime));
     xrt_billing_owner_drop(billing);
 }
@@ -1936,6 +1939,30 @@ static XrtManagedStatus rbc_value_net_binding(const XrRbcValueClassResolver *res
     *binding = *owned;
     return XRT_MANAGED_OK;
 }
+
+/* Workers share semantic plans with the execution. Resource allocations and
+ * their checked Frame homes still belong to the currently running actor. */
+static XrtManagedStatus rbc_value_buffer_binding(const XrRbcModule *module, XrRbcStack *stack,
+    uint32_t type, XrtBoundClass *binding) {
+    XrRbcValueClassResolver classes = {.stack=stack};
+    XrtManagedStatus status = rbc_value_class_binding(&classes, type, binding);
+    if (status != XRT_MANAGED_OK || binding->ops->billing == stack->values->billing) return status;
+    const XrtValueImage *image = xr_rbc_module_value_image(module);
+    XrtBoundClass *local = NULL;
+    uint32_t storage = image->types[type - 1].class_storage;
+    if (storage == XR_NATIVE_DECLARATION_BUFFER_STORAGE) local = &stack->values->buffer_storage;
+    if (storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR) local = &stack->values->buffer_pointer;
+    if (!local) return XRT_MANAGED_ARGUMENT;
+    if (local->ops) {
+        if (local->plan != binding->plan) return XRT_MANAGED_ARGUMENT;
+    } else {
+        status = xrt_class_backing_bind(stack->values->billing, binding->plan, &local->ops);
+        if (status != XRT_MANAGED_OK) return status;
+        local->plan = binding->plan;
+    }
+    *binding = *local;
+    return XRT_MANAGED_OK;
+}
 static XrtManagedStatus rbc_value_host_text_result(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
     const XrtStringBacking *operand = NULL;
@@ -3182,9 +3209,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         const XrLirValueHome *to = rbc_value_home(activation->code, access.result);
         const XrtManagedHeader *owner = NULL;
         XrtBoundClass pointer = {0}, storage = {0};
-        XrRbcValueClassResolver classes = {.stack=stack};
-        status = rbc_value_class_binding(&classes, from->type, &storage);
-        if (status == XRT_MANAGED_OK) status = rbc_value_class_binding(&classes, to->type, &pointer);
+        status = rbc_value_buffer_binding(module, stack, from->type, &storage);
+        if (status == XRT_MANAGED_OK) status = rbc_value_buffer_binding(module, stack, to->type, &pointer);
         if (status == XRT_MANAGED_OK)
             status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), from, &owner);
         if (status == XRT_MANAGED_OK)
@@ -3196,9 +3222,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_BUFFER_ALLOC: {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
         XrtBoundClass binding = {0};
-        XrRbcValueClassResolver classes = {.stack=stack};
         status = rbc_value_plan_set(module, stack);
-        if (status == XRT_MANAGED_OK) status = rbc_value_class_binding(&classes, home->type, &binding);
+        if (status == XRT_MANAGED_OK) status = rbc_value_buffer_binding(module, stack, home->type, &binding);
         if (status != XRT_MANAGED_OK) break;
         int64_t length = xr_rbc_signed(rbc_value_register(stack, activation, access.source)->bits);
         int64_t alignment = access.other ? xr_rbc_signed(rbc_value_register(stack, activation, access.other)->bits) : 0;
@@ -3211,8 +3236,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
         const XrtManagedHeader *owner = NULL;
         XrtBoundClass binding = {0};
-        XrRbcValueClassResolver classes = {.stack=stack};
-        status = rbc_value_class_binding(&classes, home->type, &binding);
+        status = rbc_value_buffer_binding(module, stack, home->type, &binding);
         if (status == XRT_MANAGED_OK)
             status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), home, &owner);
         int64_t length;

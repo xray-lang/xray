@@ -185,10 +185,29 @@ static bool lower_view_cleanups_finish(LowerFunction *f) {
     bool good = lower_build(f->owner, xr_lir_internal_slice_cleanup_batch(f->owner->module, f->function, items, count));
     xr_free(items); return good;
 }
+static bool lower_buffer_scoped_window(LowerFunction *f, uint32_t block, const XrXirInstruction *op,
+    XrLirValue *output) {
+    Lower *c = f->owner;
+    const uint32_t *arguments = f->source->operands + op->args[0];
+    uint32_t cell, intrinsic;
+    XrLirValue operands[3] = {{0}};
+    if (!lower_cell_index(f, arguments[2], &cell) || !f->current[cell].id ||
+        !lower_value(f, arguments[0], &operands[1]) || !lower_value(f, arguments[1], &operands[2]) ||
+        !lower_build(c, xr_lir_slice_operation(c->module, XR_LIR_SLICE_OP_BUFFER_MUT_NEW,
+            XR_LIR_U8, c->buffer_storage, &intrinsic))) return false;
+    const XrLirInstruction storage = {.op=XR_LIR_CLASS_FIELD,.type=c->buffer_storage,.operands=&f->current[cell],
+        .operand_count=1,.source=lower_source(c)};
+    if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &storage, &operands[0]))) return false;
+    const XrLirInstruction begin = {.op=XR_LIR_CALL_INTRINSIC,.type=lower_type(c, op->type),.intrinsic=intrinsic,
+        .operands=operands,.operand_count=3,.source=lower_source(c)};
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &begin, output));
+}
+
 static bool lower_view_instruction(LowerFunction *f, uint32_t block, uint32_t index, bool *handled) {
     Lower *c = f->owner; const XrXirInstruction *op = &f->source->instructions[index];
     uint32_t result = f->source->parameter_count + index;
-    *handled = false;
+    *handled = lower_buffer_scoped_call(c, op);
+    if (*handled) return lower_buffer_scoped_window(f, block, op, &f->values[result]);
     const LowerByteLength *byte_lengths = lower_byte_length_plan(c);
     if (byte_lengths && byte_lengths[index].omit) { *handled = true; return true; }
     if (byte_lengths && byte_lengths[index].consumer) {

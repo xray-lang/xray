@@ -1095,7 +1095,14 @@ XR_FUNC bool xr_lir_internal_throwing_callable_abi(const XrLirModule *m,
     if (!signature->throws || (signature->flags & XR_LIR_CALLABLE_C_ABI)) return false;
     if (signature->result == XR_LIR_UNIT) {
         XrLirRecordIdentity identity;
-        if (signature->parameter_count || !xr_lir_error_sum_identity(m, signature->error_type, &identity) ||
+        const XrLirCallableParameter *parameter = signature->parameters;
+        const XrLirTypeData *window = signature->parameter_count == 1 && parameter ?
+            xr_lir_internal_constructed_data(m, parameter->type) : NULL;
+        bool scoped_bytes = window && window->shape.kind == XR_LIR_TYPE_SLICE && window->shape.count == 1 &&
+            window->shape.element == XR_LIR_U8 && parameter->mode == XR_PARAM_READ &&
+            !parameter->escaping && !parameter->array_element;
+        if ((signature->parameter_count && !scoped_bytes) ||
+            !xr_lir_error_sum_identity(m, signature->error_type, &identity) ||
             identity.flags || identity.argument_count) return false;
         const XrLirRecordField *fields;
         const XrLirSumVariant *variants;

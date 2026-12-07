@@ -27,6 +27,9 @@ XRAY_API void xrt_native_buffer_storage_allocate(const XrtValueImage *, uint32_t
     size_t temporary, uint32_t callable, int64_t length, int64_t alignment, uint32_t source);
 XRAY_API void xrt_native_buffer_storage_borrow_pointer(const XrtValueImage *, uint32_t pointer_type,
     XrtManagedFrame *, size_t temporary, const XrtManagedHeader *, uint32_t storage_type, uint32_t source);
+XRAY_API XrtManagedStatus xrt_native_buffer_mutable_window(const XrtValueImage *, const XrtInlineValueHome *,
+    const XrtManagedHeader *, uint32_t storage_type, const XrtManagedHeader *, uint32_t pointer_type,
+    int64_t length, uint32_t source);
 XRAY_API int64_t xrt_native_buffer_storage_length(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source);
 

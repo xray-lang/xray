@@ -318,7 +318,11 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_SLICE: {
         if (access.index==XR_LIR_SLICE_OP_CLEANUP) return true;
         const uint32_t *args=rbc_value_arguments(code,access);
-        if (access.index==XR_LIR_SLICE_OP_NEW || access.index==XR_LIR_SLICE_OP_MUT_NEW) {
+        if (access.index == XR_LIR_SLICE_OP_BUFFER_MUT_NEW) {
+            if (!rbc_value_flow_read(state, code, args[0], &incoming) ||
+                !rbc_value_flow_read(state, code, args[1], &incoming) ||
+                !rbc_value_flow_bits(state, code, args[2])) return false;
+        } else if (access.index==XR_LIR_SLICE_OP_NEW || access.index==XR_LIR_SLICE_OP_MUT_NEW) {
             bool string=rbc_value_slice_string(access);
             bool binding;
             if (access.source==XR_LIR_STATE_REF) {
