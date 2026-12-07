@@ -1647,6 +1647,19 @@ static bool lower_error_reaches(const Lower *c, XrXirType error, uint32_t functi
     return node && node->kind == XR_XIR_TYPE_UNION && xr_xir_error_bound_accepts(c->source->types, error, bound);
 }
 
+static const XrXirTypeNode *lower_invoke_callable(const Lower *, const XrXirFunction *,
+    const XrXirInstruction *);
+
+/* The closed assertion recipe has an impossible business-error edge when
+ * its specialised action does not throw. It still executes the action. */
+static bool lower_core_empty_invoke(const Lower *c, const XrXirFunction *f, const XrXirInstruction *call) {
+    if (call->op != XR_XIR_INVOKE_INDIRECT ||
+        lower_core_builtin(c, (uint32_t)(f - c->source->functions)) != XR_CORE_BUILTIN_ASSERT_THROWS)
+        return false;
+    const XrXirTypeNode *signature = lower_invoke_callable(c, f, call);
+    return signature && signature->element == XR_XIR_NEVER;
+}
+
 /* An await of a worker that may throw leaves on its business error too. */
 static uint32_t lower_edge_count(const Lower *c, const XrXirFunction *f, const XrXirInstruction *term) {
     switch (lower_terminator_op(term->op)) {
@@ -1658,7 +1671,8 @@ static uint32_t lower_edge_count(const Lower *c, const XrXirFunction *f, const X
         case XR_LIR_SCOPE_JOIN:
             return lower_task_error(c, xr_xir_operand_type(f, term->args[0])) != XR_XIR_NEVER ? 2 : 1;
         case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_BR: return 1;
-        case XR_LIR_CONDBR: case XR_LIR_INVOKE_INDIRECT: return 2;
+        case XR_LIR_CONDBR: return 2;
+        case XR_LIR_INVOKE_INDIRECT: return lower_core_empty_invoke(c,f,term) ? 1 : 2;
         case XR_LIR_INVOKE:
             return lower_empty_error(c->source->functions[term->immediate].error_type) ? 1 : 2;
         default: return 0;
@@ -1848,6 +1862,15 @@ static const XrXirInstruction *lower_invoke_landing_exit(const XrXirFunction *f,
     for (const XrXirInstruction *cleanup = first + 1; cleanup < exit; ++cleanup)
         if (cleanup->op != XR_XIR_VIEW_CLEANUP) return NULL;
     return exit;
+}
+
+/* The checked Core recipe consumes the call's business error by returning
+ * from its dedicated error landing. No ordinary return gains this role. */
+static bool lower_invoke_consumes_error(const Lower *c, const XrXirFunction *f,
+    const XrXirInstruction *call, const XrXirBlock *failure, const XrXirInstruction *exit) {
+    return call->op == XR_XIR_INVOKE_INDIRECT && exit->op == XR_XIR_RETURN &&
+        failure->count == 2 && lower_core_builtin(c, (uint32_t)(f - c->source->functions)) ==
+            XR_CORE_BUILTIN_ASSERT_THROWS;
 }
 
 #include "xlir_lower_optional_error.inc.c"
@@ -2055,8 +2078,9 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
     if (!lower_term(c,f,call->targets[0]) || !lower_term(c,f,call->targets[1])) return false;
     const XrXirBlock *normal = &f->blocks[call->targets[0]], *failure = &f->blocks[call->targets[1]];
     if (indirect && (normal->frontier || failure->frontier || normal->panic ||
-        !(call->type == XR_XIR_UNIT ? lower_is_plain_error_enum(c, error) :
-            xr_lir_fieldless_error(c->module, lower_type(c, error), NULL)))) return false;
+        (!lower_core_empty_invoke(c, f, call) &&
+            !(call->type == XR_XIR_UNIT ? lower_is_plain_error_enum(c, error) :
+                xr_lir_fieldless_error(c->module, lower_type(c, error), NULL))))) return false;
     if (lower_invoke_local_owner(c, f, call) &&
         (lower_empty_error(error) || normal->frontier || failure->frontier || normal->panic)) return false;
     uint32_t origin = (uint32_t)(call - f->instructions);
@@ -2085,7 +2109,7 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
     }
     if (exit->op==XR_XIR_JUMP)
         return lower_invoke_failure_predecessor(c,f,call->targets[1]) != 0;
-    return propagated || asserted;
+    return propagated || asserted || (indirect && lower_invoke_consumes_error(c, f, call, failure, exit));
 }
 
 /* The exact business error a checked call, an await of a worker that may
@@ -3792,6 +3816,16 @@ static XrLirType lower_invoke_parameter(const LowerFunction *f, uint32_t block) 
             return XR_LIR_TYPE_INVALID;
         return lower_type(f->owner,start->type);
     }
+    if (start->op == XR_XIR_INVOKE_DISCARD) {
+        const XrXirInstruction *call = &f->source->instructions[start->immediate];
+        if (call->op == XR_XIR_INVOKE_INDIRECT && call->type != XR_XIR_UNIT &&
+            !lower_core_empty_invoke(f->owner, f->source, call)) {
+            const XrXirBlock *failure = &f->source->blocks[call->targets[1]];
+            const XrXirInstruction *exit = lower_invoke_landing_exit(f->source, failure);
+            if (exit && lower_invoke_consumes_error(f->owner, f->source, call, failure, exit))
+                return lower_type(f->owner, call->type);
+        }
+    }
     if (start->op != XR_XIR_INVOKE_ERROR) return XR_LIR_TYPE_INVALID;
     XrXirType error = lower_origin_error(f->owner,f->source,&f->source->instructions[start->immediate]);
     return error == XR_XIR_UNIT ? XR_LIR_TYPE_INVALID : lower_type(f->owner,error);
@@ -3808,8 +3842,8 @@ static bool lower_invoke_owner_edges(const LowerFunction *f, const XrXirInstruct
     const XrXirBlock *failure = &f->source->blocks[call->targets[1]];
     if (normal->panic || failure->panic) return false;
     const XrXirInstruction *exit = lower_invoke_landing_exit(f->source, failure);
-    if (!exit || (exit->op != XR_XIR_PANIC_ERROR && exit->op != XR_XIR_THROW && exit->op != XR_XIR_JUMP))
-        return false;
+    if (!exit || (exit->op != XR_XIR_PANIC_ERROR && exit->op != XR_XIR_THROW && exit->op != XR_XIR_JUMP &&
+        !lower_invoke_consumes_error(f->owner, f->source, call, failure, exit))) return false;
     /* Inside an active cleanup scope, owners cross only to a handler in the
      * same scope: the landing retires or forwards them without leaving it. */
     bool scoped = normal->frontier || failure->frontier;
@@ -5392,6 +5426,14 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
         if (block->frontier && lower_cleanup_arithmetic(op) && !lower_cleanup_arithmetic_edge(f, b, op))
             return false;
         if (op->op == XR_XIR_INVOKE_RESULT || op->op == XR_XIR_INVOKE_ERROR || op->op == XR_XIR_INVOKE_DISCARD) {
+            if (op->op == XR_XIR_INVOKE_DISCARD) {
+                XrLirType type = lower_invoke_parameter(f,b);
+                if (lower_managed_type(c,type)) {
+                    XrLirInstruction drop = {.op=lower_drop_operation(type), .type=XR_LIR_UNIT,
+                        .operands=&f->values[result], .operand_count=1, .source=lower_source(c)};
+                    if (!lower_build(c,xr_lir_emit_effect(c->module,f->blocks[b],&drop))) return false;
+                }
+            }
             if (op->op == XR_XIR_INVOKE_RESULT && f->source->instructions[op->immediate].op == XR_XIR_TASK_AWAIT_RESULT) {
                 XrLirValue task = {0}, observation = {0};
                 XrLirType sum = lower_type(c, op->type), optional = XR_LIR_TYPE_INVALID;
@@ -5665,7 +5707,9 @@ static bool lower_managed_release_block(LowerFunction *f, uint32_t block, const 
     for (uint32_t i = 0; i < count; ++i)
         if (function->blocks[block_id].instructions[i].view.op == XR_LIR_SUM_WIDEN)
             widened = function->blocks[block_id].instructions[i].view.operands[0];
-    for (uint32_t p = 0; p < parameters; ++p) {
+    const XrXirInstruction *first = &f->source->instructions[f->source->blocks[block].first];
+    bool discarded = first->op == XR_XIR_INVOKE_DISCARD && lower_invoke_parameter(f,block);
+    for (uint32_t p = discarded ? 1 : 0; p < parameters; ++p) {
         XrLirValue value = {f->owner->module, f->function.id, function->blocks[block_id].parameters[p]};
         if (value.id != widened && !lower_managed_release(f, block, value, term)) return false;
     }
@@ -5785,12 +5829,14 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
     }
     if (hidden) arguments[count-1]=f->state;
     XrLirType result=lower_type(c,term->type);
-    XrLirInstruction call={.op=XR_LIR_CALL,.type=result,.callee=indirect ? (XrLirFunction){0} : c->functions[callee],
+    XrLirInstruction call={.op=indirect ? XR_LIR_CALL_INDIRECT : XR_LIR_CALL,
+        .type=result,.callee=indirect ? (XrLirFunction){0} : c->functions[callee],
         .operands=arguments,.operand_count=count,.source=lower_source_at(c,true)};
     XrLirInstruction forward={.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,.source=call.source};
     XrLirValue produced={0};
     XrLirBlock normal=f->blocks[b];
-    bool typed = indirect || !lower_empty_error(c->source->functions[callee].error_type);
+    bool typed = indirect ? !lower_core_empty_invoke(c, f->source, term) :
+        !lower_empty_error(c->source->functions[callee].error_type);
     XrLirOp invoke_op = indirect ? XR_LIR_INVOKE_INDIRECT : XR_LIR_INVOKE;
     bool owned_result=lower_managed_type(c,result);
     if (good && typed && (lower_invoke_owner_edges(f,term) || lower_array_cells_invoke_retires(f,b,term))) {
@@ -5823,18 +5869,19 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
             xr_lir_emit_value(c->module,normal,&call,&produced));
     }
     if (good) good=lower_invoke_forward(f,b,term->targets[0],produced,&forward.edges[0]);
+    const XrXirBlock *landed=&f->source->blocks[term->targets[0]];
+    const XrXirInstruction *receiver=&f->source->instructions[landed->first];
+    if (good && typed && owned_result && receiver->op==XR_XIR_INVOKE_DISCARD &&
+        !lower_invoke_parameter(f,term->targets[0])) {
+        XrLirInstruction drop={.op=lower_drop_operation(result),.type=XR_LIR_UNIT,
+            .operands=&produced,.operand_count=1,.source=call.source};
+        good=lower_build(c,xr_lir_emit_effect(c->module,normal,&drop));
+    }
     if (good && typed) {
-        const XrXirBlock *landed=&f->source->blocks[term->targets[0]];
-        const XrXirInstruction *receiver=&f->source->instructions[landed->first];
-        if (owned_result && receiver->op==XR_XIR_INVOKE_DISCARD) {
-            XrLirInstruction drop={.op=lower_drop_operation(result),.type=XR_LIR_UNIT,
-                .operands=&produced,.operand_count=1,.source=call.source};
-            good=lower_build(c,xr_lir_emit_effect(c->module,normal,&drop));
-        }
         for (uint32_t a=0;a<forward.edges[0].argument_count && good;++a) {
             XrLirValue value=forward.edges[0].arguments[a];
-            bool result_owner=a==0 && owned_result &&
-                receiver->op==XR_XIR_INVOKE_RESULT && value.id==produced.id;
+            bool result_owner = a == 0 && owned_result && lower_invoke_parameter(f,term->targets[0]) &&
+                value.id == produced.id;
             if (!result_owner && lower_managed_type(c,lower_value_type(f,value)))
                 good=lower_unsupported(c,"managed state across invoke successor");
         }

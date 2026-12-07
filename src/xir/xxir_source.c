@@ -3312,21 +3312,37 @@ static bool source_unreachable_statement(SourceContext *ctx, AstNode *node);
 #include "xxir_source_statements.inc.c"
 static bool source_core_result_scope(SourceContext *ctx, AstNode *node, uint32_t index) {
     FunctionDeclNode *decl = &node->as.function_decl;
-    if (decl->type_param_count || decl->param_count != 2 || !decl->params || !decl->params[0] || !decl->params[0]->type)
+    bool throws = index == 4;
+    uint32_t count = throws ? 2 : 1;
+    const XrXirGeneric declared = ctx->generics[index];
+    if (declared.parameter_count != count - 1 || decl->param_count != 2 ||
+        !decl->params || !decl->params[0] || !decl->params[0]->type ||
+        (throws && (!declared.constraints || declared.constraints[0].markers != XR_XIR_CONSTRAINT_ERROR ||
+            declared.constraints[0].interfaces || declared.constraints[0].interface_count)))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"core action result scope is invalid");
     XrTypeRef *action = decl->params[0]->type;
     XrTypeRef *result = action->kind == XR_TREF_FUNCTION && action->nchildren == 1 && action->children ? action->children[0] : NULL;
     if (!result || result->kind != XR_TREF_NAMED || !result->name || !source_text_same(ctx, NULL, result->name, "R") || result->nchildren)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"core callback result annotation is invalid");
-    XrGenericParam **parameters = source_alloc(ctx,1,sizeof(*parameters));
+    XrGenericParam **parameters = source_alloc(ctx,count,sizeof(*parameters));
     XrGenericParam *parameter = source_alloc(ctx,1,sizeof(*parameter));
-    XrXirConstraint *constraint = source_alloc(ctx,1,sizeof(*constraint));
-    uint32_t *kinds = source_alloc(ctx,1,sizeof(*kinds));
-    if (!parameters || !parameter || !constraint || !kinds) return false;
-    parameter->name = (char *)result->name; parameters[0] = parameter; kinds[0] = XR_XIR_BINDER_RESULT_VARIABLE;
+    XrXirConstraint *constraints = source_alloc(ctx,count,sizeof(*constraints));
+    uint32_t *kinds = source_alloc(ctx,count,sizeof(*kinds));
+    if (!parameters || !parameter || !constraints || !kinds) return false;
+    parameter->name = (char *)result->name;
+    parameters[0] = parameter;
+    kinds[0] = XR_XIR_BINDER_RESULT_VARIABLE;
+    if (throws) {
+        parameters[1] = decl->type_params[0];
+        constraints[1] = declared.constraints[0];
+        kinds[1] = XR_XIR_BINDER_TYPE;
+    }
     SourceFunction *body = &ctx->bodies[index];
-    body->type_parameters = parameters; body->type_parameter_count = 1; body->generic_owner = body->declaration;
-    ctx->generics[index] = (XrXirGeneric){constraint,1,NULL,0,kinds}; ctx->has_generics = true;
+    body->type_parameters = parameters;
+    body->type_parameter_count = count;
+    body->generic_owner = body->declaration;
+    ctx->generics[index] = (XrXirGeneric){constraints,count,NULL,0,kinds};
+    ctx->has_generics = true;
     return true;
 }
 static bool source_test_role(SourceContext *ctx, AstNode *node, XrXirFunctionIdentity *identity) {

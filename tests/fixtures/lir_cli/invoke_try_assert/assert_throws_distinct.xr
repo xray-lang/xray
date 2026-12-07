@@ -1,0 +1,21 @@
+enum ParcelError { Lost { name: string } }
+enum CountError { Refused { count: i64 } }
+
+fn message() -> string {
+    print("message")
+    return "not thrown"
+}
+
+assertThrows(() => {
+    print("parcel")
+    throw ParcelError.Lost { name: "café" + "!" }
+})
+assertThrows(() => {
+    print("count")
+    throw CountError.Refused { count: 37 }
+}, message())
+assertThrows(() => {
+    print("parcel again")
+    throw ParcelError.Lost { name: "second" }
+})
+print("after")

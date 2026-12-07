@@ -1,0 +1,9 @@
+enum ParcelError { Lost }
+struct Receipt { label: string }
+
+fn normalAction() throws(ParcelError) -> Receipt {
+    print("body")
+    return Receipt{label: "owned" + "normal"}
+}
+assertThrows(normalAction, "missing error")
+print("after")
