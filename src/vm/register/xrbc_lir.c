@@ -679,7 +679,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_HOST_FILE_OPEN_WRITE || i->op == XR_LIR_HOST_FILE_CLOSE || i->op == XR_LIR_HOST_FILE_WRITE ||
         i->op == XR_LIR_HOST_PATH_CLASS || i->op == XR_LIR_HOST_FILE_READ || i->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY ||
         i->op == XR_LIR_HOST_PROCESS_EXIT || i->op == XR_LIR_HOST_PROCESS_SIGNAL ||
-        i->op == XR_LIR_HOST_ENVIRONMENT_EDIT ||
+        i->op == XR_LIR_HOST_ENVIRONMENT_EDIT || i->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT ||
         i->op == XR_LIR_HOST_IDENTITY_QUERY ||
         i->op == XR_LIR_HOST_LOAD_AVERAGE || i->op == XR_LIR_NET_RESOLVE ||
         i->op == XR_LIR_HOST_TEXT_RESULT || i->op == XR_LIR_HOST_STRING_QUERY || i->op == XR_LIR_HOST_DIRECTORY ||

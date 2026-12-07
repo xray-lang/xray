@@ -7,10 +7,13 @@
  * xnative_host_environment.c - Publish owned environment and account text
  */
 #include "xnative_host_environment.h"
+#include "xnative_array_backing.h"
+#include "xnative_array_ops.h"
 #include "xnative_blocking.h"
 #include "xnative_execution.h"
 #include "xnative_host_io.h"
 #include "xnative_string_backing.h"
+#include "xnative_task_record.h"
 #include "xnative_values.h"
 #include "xray_native_values.h"
 #include "base/xchecks.h"
@@ -126,4 +129,139 @@ XRAY_API bool xrt_native_host_environment_edit(uint32_t callable, const XrtManag
         host_environment_current, &applied);
     if (host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(host), source);
     return applied;
+}
+
+enum { ENVIRONMENT_ARRAY, ENVIRONMENT_ENTRY, ENVIRONMENT_REPLACEMENT, ENVIRONMENT_SLOTS };
+
+typedef struct XrtHostEnvironmentBuild {
+    const XrtHostExecutionControl *control;
+    XrOsIoPolicy memory;
+    XrtManagedFrame *frame;
+    const XrtBackingTypes *types;
+    XrtManagedStatus managed;
+} XrtHostEnvironmentBuild;
+
+static bool environment_snapshot_current(void *context, size_t work) {
+    const XrtHostEnvironmentBuild *build = context;
+    (void)work;
+    return !build->control || build->control->current(build->control->context);
+}
+
+static XrOsIoStatus environment_snapshot_allocate(void *context, size_t size, void **output) {
+    const XrtHostEnvironmentBuild *build = context;
+    return build->memory.alloc(build->memory.context, size, output);
+}
+
+static void environment_snapshot_free(void *context, void *memory) {
+    const XrtHostEnvironmentBuild *build = context;
+    build->memory.free(build->memory.context, memory);
+}
+
+static XrOsIoStatus environment_snapshot_entry(void *context, const char *text, size_t length) {
+    XrtHostEnvironmentBuild *build = context;
+    build->managed = xrt_string_backing_create(build->frame, ENVIRONMENT_ENTRY, build->types, text, length, 0);
+    if (build->managed != XRT_MANAGED_OK) return XR_OS_IO_BAD_ARGUMENT;
+
+    XrtManagedHeader *entry = NULL;
+    XR_CHECK(xrt_managed_slot_borrow(build->frame, ENVIRONMENT_ENTRY, &entry) == XRT_MANAGED_OK && entry,
+        "each successful environment conversion owns a complete String");
+    const XrtPlace array = {.frame=build->frame, .slot=ENVIRONMENT_ARRAY, .nulls=XRT_PLACE_NONNULL};
+    const XrtArrayUpdate push = {.operation=XRT_ARRAY_UPDATE_PUSH,
+        .item={.kind=XRT_BACKING_ARRAY_STRING, .value.string=(XrtStringBacking *)entry}};
+    build->managed = xrt_array_update_place(array, XRT_BACKING_ARRAY_STRING, build->frame,
+        ENVIRONMENT_REPLACEMENT, build->types, &push);
+    XR_CHECK(xrt_managed_slot_drop(build->frame, ENVIRONMENT_ENTRY) == XRT_MANAGED_OK,
+        "each converted String releases its temporary owner after the append");
+    return build->managed == XRT_MANAGED_OK ? XR_OS_IO_OK : XR_OS_IO_BAD_ARGUMENT;
+}
+
+XR_FUNC XrOsIoStatus xrt_host_environment_snapshot_close(XrtHostEnvironmentRetry *owner,
+    XrtEnvironmentSnapshotCloser close) {
+    void *block = owner->snapshot.block;
+    if (!block) return XR_OS_IO_OK;
+    XrOsIoStatus status = close(&owner->snapshot);
+    XR_CHECK(owner->snapshot.block == (status == XR_OS_IO_OK ? NULL : block),
+        "environment close consumes only after success");
+    return status;
+}
+
+XR_FUNC XrtHostEnvironmentResult xrt_host_environment_snapshot_read(XrtValueRoot *call, XrtValueRoot *owner,
+    XrtManagedFrame *destination, size_t slot, const XrtHostExecutionControl *control,
+    XrtEnvironmentSnapshotCloser close_snapshot) {
+    XrtManagedRoot *frame_root = xrt_native_values_existing_root(call);
+    XrtManagedHeader *existing = NULL;
+    if (!close_snapshot || !frame_root || xrt_managed_frame_root(destination) != frame_root ||
+        xrt_managed_slot_borrow(destination, slot, &existing) != XRT_MANAGED_OK || existing)
+        return (XrtHostEnvironmentResult){.managed=XRT_MANAGED_ARGUMENT};
+
+    XrtHostEnvironmentResult result = {0};
+    XrtHostEnvironmentBuild build = {.control=control};
+    XrtBillingOwner *billing = NULL;
+    result.managed = xrt_native_values_prepare(call, &billing);
+    if (result.managed == XRT_MANAGED_OK) result.managed = xrt_native_values_backings(call, &build.types);
+    if (result.managed != XRT_MANAGED_OK) return result;
+    build.memory = xrt_host_io_policy(billing);
+
+    XrtHostEnvironmentRetry *pending = NULL;
+    result.managed = xrt_native_environment_snapshot_prepare(owner, billing, &pending);
+    if (result.managed != XRT_MANAGED_OK) return result;
+    result.managed = xrt_managed_frame_enter(frame_root, ENVIRONMENT_SLOTS, &build.frame);
+    if (result.managed == XRT_MANAGED_OK)
+        result.managed = xrt_array_backing_string_create(build.frame, ENVIRONMENT_ARRAY, build.types, NULL, 0, 0);
+    if (result.managed == XRT_MANAGED_OK) {
+        result.host = xr_os_io_environment_snapshot_open(&build.memory, &pending->snapshot,
+            &build, environment_snapshot_current);
+        if (result.host == XR_OS_IO_OK) {
+            XR_CHECK(pending->snapshot.block, "successful acquisition owns a process snapshot");
+            pending->registered = true;
+            xrt_billing_finalizer_register(billing);
+            const XrOsIoPolicy visit = {&build, environment_snapshot_allocate, environment_snapshot_free};
+            result.host = xr_os_io_environment_snapshot_each(&visit, &pending->snapshot,
+                environment_snapshot_current, environment_snapshot_entry);
+            result.managed = build.managed;
+        }
+    }
+    result.close = xrt_host_environment_snapshot_close(pending, close_snapshot);
+    if (result.close == XR_OS_IO_OK) xrt_native_environment_snapshot_release(owner, pending);
+    if (result.managed == XRT_MANAGED_OK && result.host == XR_OS_IO_OK && result.close == XR_OS_IO_OK) {
+        if (!environment_snapshot_current(&build, 1)) result.host = XR_OS_IO_CANCELLED;
+        else {
+            XrtManagedHeader *array = NULL;
+            XR_CHECK(xrt_managed_slot_take(build.frame, ENVIRONMENT_ARRAY, &array) == XRT_MANAGED_OK,
+                "the complete environment Array leaves its local staging frame");
+            result.managed = xrt_managed_slot_adopt(destination, slot, &array);
+            xrt_managed_drop(array);
+        }
+    }
+    if (build.frame)
+        XR_CHECK(xrt_managed_frame_leave(frame_root, build.frame) == XRT_MANAGED_OK,
+            "every snapshot attempt retires its unpublished value staging");
+    return result;
+}
+
+typedef struct EnvironmentSnapshotCancellation {
+    const XrtHostExecutionControl *host;
+    XrtTaskResult task;
+    uint32_t source;
+} EnvironmentSnapshotCancellation;
+
+static bool environment_snapshot_execution_current(void *context) {
+    EnvironmentSnapshotCancellation *cancellation = context;
+    if (xrt_sched_cancel_due(xrt_execution_tasks()) &&
+        xrt_native_task_take_cancel(cancellation->source, &cancellation->task)) return false;
+    return !cancellation->host || cancellation->host->current(cancellation->host->context);
+}
+
+XRAY_API void xrt_native_host_environment_snapshot(XrtManagedFrame *frame, size_t slot, uint32_t source) {
+    XrtValueRoot *call = xrt_value_root_current(source);
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    XrtValueRoot *owner = scheduler ? scheduler->values : call;
+    EnvironmentSnapshotCancellation cancellation = {.host=xrt_execution_host_control(), .source=source};
+    const XrtHostExecutionControl control = {environment_snapshot_execution_current, &cancellation};
+    const XrtHostEnvironmentResult result = xrt_host_environment_snapshot_read(call, owner, frame, slot,
+        &control, xr_os_io_environment_snapshot_close);
+    if (cancellation.task.kind == XRT_TASK_CANCELLED) xrt_native_task_check_result(cancellation.task, source);
+    if (result.managed != XRT_MANAGED_OK) xrt_native_managed_failure(result.managed, source);
+    if (result.host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(result.host), source);
+    if (result.close != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(result.close), source);
 }

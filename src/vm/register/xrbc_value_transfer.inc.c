@@ -450,6 +450,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_HOST_DIRECTORY_CLEANUP_CLOSE:
         return rbc_value_flow_bits(state, code, access.source);
     case XR_RBC_VALUE_HOST_STRING_QUERY: case XR_RBC_VALUE_HOST_LOAD_AVERAGE:
+    case XR_RBC_VALUE_HOST_ENVIRONMENT_SNAPSHOT:
     case XR_RBC_VALUE_HOST_DIRECTORY_CLEANUP_POLL:
     case XR_RBC_VALUE_HOST_DIRECTORY_FRAME:
         return true;

@@ -71,6 +71,13 @@ XR_FUNC void xrt_native_values_adopt_metadata(XrtValueRoot *, XrOsFileMetadataOw
 /* The closer is borrowed during this retirement attempt. A failure retains
  * the same address and native handle for the next close-only attempt. */
 XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *, XrtMetadataCloser);
+XR_FUNC XrOsIoStatus xrt_value_root_drain_environment_with(XrtValueRoot *, XrtEnvironmentSnapshotCloser);
+struct XrtHostEnvironmentRetry;
+/* Allocates before acquisition, charges the calling domain and links a private
+ * owner into the enclosing execution. Release accepts only a closed block. */
+XR_FUNC XrtManagedStatus xrt_native_environment_snapshot_prepare(XrtValueRoot *, XrtBillingOwner *,
+    struct XrtHostEnvironmentRetry **empty);
+XR_FUNC void xrt_native_environment_snapshot_release(XrtValueRoot *, struct XrtHostEnvironmentRetry *);
 /* The native execution root has already bound this image to its State.
  * This synchronous association is shared by every helper in that root. */
 XR_FUNC XrtModuleState *xrt_native_values_worker_state(const XrtValueRoot *);

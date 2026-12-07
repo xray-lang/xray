@@ -1398,7 +1398,7 @@ static bool host_lookup_current(void *context) {
 typedef struct HostEnvironmentSnapshotProbe {
     XrOsIoPolicy memory;
     const char *key, *expected;
-    unsigned found, polls;
+    unsigned found, polls, stop_at;
     bool allowed, empty_allowed;
 } HostEnvironmentSnapshotProbe;
 
@@ -1416,7 +1416,7 @@ static bool host_environment_snapshot_current(void *context, size_t work) {
     HostEnvironmentSnapshotProbe *probe = context;
     CHECK(work);
     ++probe->polls;
-    return probe->allowed;
+    return probe->allowed && (!probe->stop_at || probe->polls < probe->stop_at);
 }
 
 static XrOsIoStatus host_environment_snapshot_entry(void *context, const char *text, size_t length) {
@@ -1458,6 +1458,11 @@ static void managed_host_environment_snapshot(const char *key, XrtBillingOwner *
         host_environment_snapshot_current) == XR_OS_IO_CANCELLED && !snapshot.block && probe.polls == 1);
     probe.allowed = true;
 #if defined(XR_OS_POSIX)
+    probe.polls = 0;
+    probe.stop_at = 2;
+    CHECK(xr_os_io_environment_snapshot_open(&probe.memory, &snapshot, &probe,
+        host_environment_snapshot_current) == XR_OS_IO_CANCELLED && !snapshot.block && probe.polls == 2);
+    probe.stop_at = 0;
     char long_value[512];
     memset(long_value, 'x', sizeof(long_value) - 1);
     long_value[sizeof(long_value) - 1] = '\0';
@@ -1506,6 +1511,133 @@ static void managed_host_environment_snapshot(const char *key, XrtBillingOwner *
     CHECK(xr_os_io_environment_snapshot_close(&snapshot) == XR_OS_IO_OK && !snapshot.block);
     const XrtBillingStats after = xrt_billing_owner_stats(billing);
     CHECK(after.blocks == baseline.blocks && after.bytes == baseline.bytes);
+}
+
+typedef struct EnvironmentSnapshotRetirement {
+    XrtBillingOwner *billing;
+    XrOsEnvironmentSnapshot *snapshot;
+    void *block;
+    unsigned polls, acquires, closes, fail_closes;
+    bool released, cancel_acquired, cancel_after_close, partial_oom;
+} EnvironmentSnapshotRetirement;
+
+static XR_THREAD_LOCAL EnvironmentSnapshotRetirement *environment_snapshot_retirement;
+
+static bool environment_snapshot_retirement_current(void *context) {
+    EnvironmentSnapshotRetirement *probe = context;
+    ++probe->polls;
+    if (!probe->acquires && xrt_billing_finalizer_count(probe->billing)) {
+        ++probe->acquires;
+        if (probe->partial_oom)
+#if defined(XR_OS_WINDOWS)
+            xrt_billing_owner_fail_after(probe->billing, 3);
+#else
+            xrt_billing_owner_fail_after(probe->billing, 2);
+#endif
+    }
+    return (!probe->cancel_acquired || !probe->acquires) &&
+        (!probe->cancel_after_close || !probe->released);
+}
+
+static XrOsIoStatus environment_snapshot_retirement_close(XrOsEnvironmentSnapshot *snapshot) {
+    EnvironmentSnapshotRetirement *probe = environment_snapshot_retirement;
+    CHECK(probe && snapshot->block);
+    if (!probe->snapshot) {
+        probe->snapshot = snapshot;
+        probe->block = snapshot->block;
+    }
+    CHECK(probe->snapshot == snapshot && probe->block == snapshot->block);
+    if (++probe->closes <= probe->fail_closes) return XR_OS_IO_IO;
+    XrOsIoStatus status = xr_os_io_environment_snapshot_close(snapshot);
+    probe->released = status == XR_OS_IO_OK;
+    return status;
+}
+
+static void managed_host_environment_retirement(const char *key) {
+    const char *seed = "owned-snapshot";
+    const char *extra = "XRAY_TEST_HOST_SNAPSHOT_SECOND_ENTRY";
+    host_environment_fixture_set(key, seed);
+    host_environment_fixture_set(extra, "owned-snapshot-second");
+#if defined(XR_OS_POSIX)
+    const unsigned scenarios = 6;
+#else
+    const unsigned scenarios = 5;
+#endif
+    for (unsigned scenario = 0; scenario < scenarios; ++scenario) {
+#if defined(XR_OS_POSIX)
+        if (scenario == 5) host_environment_fixture_set(extra, "\xff");
+#endif
+        XrtValueRoot instance = {0}, call = {0};
+        XrtBillingOwner *instance_billing = NULL;
+        XrtBillingOwner *call_billing = NULL;
+        managed_require(xrt_native_values_prepare(&instance, &instance_billing));
+        managed_require(xrt_native_values_prepare(&call, &call_billing));
+        CHECK(call_billing != instance_billing && xrt_billing_owner_retain(call_billing));
+
+        XrtManagedRoot *frames = NULL;
+        managed_require(xrt_managed_root_new(call_billing, &frames));
+        XrtValueBinding previous = xrt_value_root_bind((XrtValueBinding){.root=&call, .frames=&frames});
+        XrtManagedFrame *output = NULL;
+        managed_require(xrt_managed_frame_enter(frames, 1, &output));
+
+        EnvironmentSnapshotRetirement probe = {.billing=call_billing, .fail_closes=scenario == 3 ? 3u : 0u,
+            .cancel_acquired=scenario == 4, .cancel_after_close=scenario == 1,
+            .partial_oom=scenario == 2 || scenario == 3};
+        const XrtHostExecutionControl control = {environment_snapshot_retirement_current, &probe};
+        environment_snapshot_retirement = &probe;
+        const XrtHostEnvironmentResult result = xrt_host_environment_snapshot_read(&call, &instance,
+            output, 0, &control, environment_snapshot_retirement_close);
+
+        XrtManagedHeader *array = host_environment_slot(output, 0);
+        CHECK(probe.acquires == 1 && probe.closes == 1 && probe.released == (scenario != 3));
+        CHECK((result.close == XR_OS_IO_IO) == (scenario == 3));
+        if (scenario == 0) {
+            CHECK(result.managed == XRT_MANAGED_OK && result.host == XR_OS_IO_OK && result.close == XR_OS_IO_OK);
+            CHECK(xrt_backing_array_matches(array, XRT_BACKING_ARRAY_STRING));
+            const XrtArrayBacking *entries = (const XrtArrayBacking *)array;
+            size_t key_length = strlen(key);
+            unsigned found = 0;
+            for (size_t i = 0; i < entries->length; ++i) {
+                const XrtStringBacking *text = NULL;
+                managed_require(xrt_array_backing_string_at(entries, i, &text));
+                if (text->length > key_length && text->bytes[key_length] == '=' && !memcmp(text->bytes, key, key_length)) {
+                    CHECK(text->length == key_length + 1 + strlen(seed) && !strcmp(text->bytes + key_length + 1, seed));
+                    ++found;
+                }
+            }
+            CHECK(found == 1);
+        } else {
+            CHECK(!array);
+            if (scenario == 1 || scenario == 4)
+                CHECK(result.managed == XRT_MANAGED_OK && result.host == XR_OS_IO_CANCELLED);
+            else if (scenario == 5) CHECK(result.managed == XRT_MANAGED_BAD_UTF8);
+            else CHECK(result.managed == XRT_MANAGED_OOM || result.host == XR_OS_IO_OUT_OF_MEMORY);
+        }
+
+        xrt_billing_owner_fail_after(call_billing, SIZE_MAX);
+        managed_require(xrt_managed_frame_leave(frames, output));
+        (void)xrt_value_root_bind(previous);
+        managed_require(xrt_managed_root_destroy(&frames));
+        CHECK(xrt_value_root_drain(&call) == XR_OS_IO_OK && xrt_value_root_empty(&call));
+        CHECK(xrt_billing_finalizer_count(call_billing) == (scenario == 3 ? 1u : 0u));
+        const unsigned polls = probe.polls;
+        if (scenario == 3) {
+            for (unsigned i = 0; i < 2; ++i) {
+                CHECK(xrt_value_root_drain_environment_with(&instance, environment_snapshot_retirement_close) == XR_OS_IO_IO);
+                CHECK(!xrt_value_root_empty(&instance) && probe.closes == i + 2 && !probe.released);
+                CHECK(xrt_billing_finalizer_count(call_billing) == 1);
+            }
+        }
+        CHECK(xrt_value_root_drain_environment_with(&instance, environment_snapshot_retirement_close) == XR_OS_IO_OK);
+        CHECK(xrt_value_root_empty(&instance) && probe.released && probe.polls == polls);
+        CHECK(probe.closes == (scenario == 3 ? 4u : 1u));
+        CHECK(xrt_billing_finalizer_count(call_billing) == 0 &&
+            xrt_billing_owner_stats(call_billing).blocks == 1);
+        xrt_billing_owner_drop(call_billing);
+        environment_snapshot_retirement = NULL;
+    }
+    host_environment_fixture_set(extra, NULL);
+    host_environment_fixture_set(key, NULL);
 }
 
 typedef struct HostEnvironmentEditCall {
@@ -1689,6 +1821,7 @@ static void managed_host_environment(void) {
     CHECK(xrt_billing_owner_stats(billing).blocks == 1);
     managed_host_environment_edit(key, billing);
     managed_host_environment_snapshot(key, billing);
+    managed_host_environment_retirement(key);
     xrt_billing_owner_drop(billing);
     XrtLocationOwner *owner = locations("host-environment.xr");
     XrtValueRoot execution = {0};

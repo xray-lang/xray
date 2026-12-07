@@ -92,6 +92,7 @@ struct XrtNativeValues {
     /* Handles that runners other than the entry thread left retained. */
     struct MetadataSpill *spilled;
     SystemQuerySpill *pending_system_queries;
+    XrtHostEnvironmentRetry *environment_snapshots;
     xr_lock_t spill_lock;
     bool retired;
 };
@@ -268,12 +269,53 @@ XR_FUNC void xrt_native_values_adopt_metadata(XrtValueRoot *owner, XrOsFileMetad
     xr_lock_release(&values->spill_lock);
 }
 
+XR_FUNC XrtManagedStatus xrt_native_environment_snapshot_prepare(XrtValueRoot *root, XrtBillingOwner *billing,
+    XrtHostEnvironmentRetry **empty) {
+    if (!xrt_value_root_storage_empty(root) || root->implicit || !root->managed || root->managed->retired ||
+        !billing || !empty || *empty) return XRT_MANAGED_ARGUMENT;
+    if (!xrt_billing_owner_retain(billing)) return XRT_MANAGED_REFCOUNT;
+    void *storage = NULL;
+    XrtManagedStatus status = xrt_managed_metadata_allocate(billing, sizeof(XrtHostEnvironmentRetry), &storage);
+    if (status != XRT_MANAGED_OK) {
+        xrt_billing_owner_drop(billing);
+        return status;
+    }
+    XrtHostEnvironmentRetry *pending = storage;
+    *pending = (XrtHostEnvironmentRetry){.billing=billing};
+    struct XrtNativeValues *values = root->managed;
+    xr_lock_acquire(&values->spill_lock);
+    pending->next = values->environment_snapshots;
+    values->environment_snapshots = pending;
+    xr_lock_release(&values->spill_lock);
+    *empty = pending;
+    return XRT_MANAGED_OK;
+}
+
+static void native_environment_snapshot_free(XrtHostEnvironmentRetry *closed) {
+    XR_CHECK(!closed->snapshot.block, "only a closed environment snapshot may leave its root");
+    XrtBillingOwner *billing = closed->billing;
+    if (closed->registered) xrt_billing_finalizer_unregister(billing);
+    xrt_managed_metadata_free(billing, closed, sizeof(*closed));
+    xrt_billing_owner_drop(billing);
+}
+
+XR_FUNC void xrt_native_environment_snapshot_release(XrtValueRoot *root, XrtHostEnvironmentRetry *closed) {
+    struct XrtNativeValues *values = root->managed;
+    xr_lock_acquire(&values->spill_lock);
+    XrtHostEnvironmentRetry **owner = &values->environment_snapshots;
+    while (*owner && *owner != closed) owner = &(*owner)->next;
+    XR_CHECK(*owner == closed, "the registered environment snapshot still belongs to its root");
+    *owner = closed->next;
+    xr_lock_release(&values->spill_lock);
+    native_environment_snapshot_free(closed);
+}
+
 XR_FUNC bool xrt_native_values_prepared(const XrtValueRoot *owner) {
     return native_values_accepts_work(owner) &&
         (!owner->managed || (!owner->managed->root && !owner->managed->backings.string &&
             !atomic_load_explicit(&owner->managed->images, memory_order_acquire) &&
             !atomic_load_explicit(&owner->managed->environments, memory_order_acquire) &&
-            !owner->managed->directories.first &&
+            !owner->managed->directories.first && !owner->managed->environment_snapshots &&
             !atomic_load_explicit(&owner->managed->literals.tables, memory_order_acquire)));
 }
 XR_FUNC XrtHostDirectories *xrt_native_values_directories(XrtValueRoot *owner, XrtBillingOwner **billing) {
@@ -2507,9 +2549,27 @@ static void native_values_retire_managed(struct XrtNativeValues *values) {
     values->borrowed_literals = NULL;
 }
 
-XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *owner, XrtMetadataCloser close_metadata) {
+static XrOsIoStatus native_environment_snapshots_drain(XrtHostEnvironmentRetry **root,
+    XrtEnvironmentSnapshotCloser close_snapshot) {
+    XrOsIoStatus first = XR_OS_IO_OK;
+    while (*root) {
+        XrtHostEnvironmentRetry *pending = *root;
+        const XrOsIoStatus status = xrt_host_environment_snapshot_close(pending, close_snapshot);
+        if (status != XR_OS_IO_OK) {
+            if (first == XR_OS_IO_OK) first = status;
+            root = &pending->next;
+        } else {
+            *root = pending->next;
+            native_environment_snapshot_free(pending);
+        }
+    }
+    return first;
+}
+
+static XrOsIoStatus native_value_root_drain(XrtValueRoot *owner, XrtMetadataCloser close_metadata,
+    XrtEnvironmentSnapshotCloser close_snapshot) {
     if (!owner || !owner->managed) return XR_OS_IO_OK;
-    if (owner->draining || !close_metadata) return XR_OS_IO_BAD_ARGUMENT;
+    if (owner->draining || !close_metadata || !close_snapshot) return XR_OS_IO_BAD_ARGUMENT;
     owner->draining = true;
     struct XrtNativeValues *values = owner->managed;
     if (!values->retired) {
@@ -2554,6 +2614,11 @@ XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *owner, XrtMetadataC
         xrt_billing_finalizer_unregister(billing);
         xrt_managed_metadata_free(billing, pending, sizeof(*pending));
     }
+    const XrOsIoStatus snapshot_status = native_environment_snapshots_drain(&values->environment_snapshots, close_snapshot);
+    if (snapshot_status != XR_OS_IO_OK) {
+        owner->draining = false;
+        return snapshot_status;
+    }
     XrOsIoStatus directory_status = xrt_host_directory_drain(&values->directories, billing);
     if (values->directories.first) {
         owner->draining = false;
@@ -2564,6 +2629,14 @@ XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *owner, XrtMetadataC
     xrt_billing_owner_drop(billing);
     owner->draining = false;
     return directory_status;
+}
+
+XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *owner, XrtMetadataCloser close_metadata) {
+    return native_value_root_drain(owner, close_metadata, xr_os_io_environment_snapshot_close);
+}
+
+XR_FUNC XrOsIoStatus xrt_value_root_drain_environment_with(XrtValueRoot *owner, XrtEnvironmentSnapshotCloser close_snapshot) {
+    return native_value_root_drain(owner, xr_os_io_file_metadata_close, close_snapshot);
 }
 
 XR_FUNC XrOsIoStatus xrt_value_root_drain(XrtValueRoot *owner) {

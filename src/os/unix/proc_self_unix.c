@@ -254,19 +254,30 @@ static bool posix_environment_copy(PosixEnvironmentBlock *block, size_t capacity
     return true;
 }
 
+static XrOsIoStatus posix_environment_snapshot_lock(void *context, bool (*current)(void *, size_t), size_t work) {
+    for (;;) {
+        if (!current(context, work)) return XR_OS_IO_CANCELLED;
+        const int locked = pthread_mutex_trylock(&environment_lock);
+        if (!locked) return XR_OS_IO_OK;
+        if (locked != EBUSY || pthread_mutex_lock(&environment_lock) != 0) return XR_OS_IO_IO;
+        (void)pthread_mutex_unlock(&environment_lock);
+    }
+}
+
 XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_open(const XrOsIoPolicy *memory,
     XrOsEnvironmentSnapshot *snapshot, void *context, bool (*current)(void *context, size_t work)) {
     if (!io_policy_valid(memory) || !snapshot || snapshot->block || !current) return XR_OS_IO_BAD_ARGUMENT;
+    if (!current(context, 1)) return XR_OS_IO_CANCELLED;
+
     XrIoContext io = {memory, XR_OS_IO_OK};
     size_t capacity = 256;
     for (;;) {
-        if (!current(context, capacity)) return XR_OS_IO_CANCELLED;
         PosixEnvironmentBlock *block = io_alloc(&io, sizeof(*block) + capacity);
         if (!block) return io.status;
 
-        const int locked = pthread_mutex_lock(&environment_lock);
+        const XrOsIoStatus locked = posix_environment_snapshot_lock(context, current, capacity);
         bool complete = false;
-        if (!locked) {
+        if (locked == XR_OS_IO_OK) {
             complete = posix_environment_copy(block, capacity);
             (void)pthread_mutex_unlock(&environment_lock);
         }
@@ -276,7 +287,7 @@ XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_open(const XrOsIoPolicy *memo
             return XR_OS_IO_OK;
         }
         io_free(&io, block);
-        if (locked) return XR_OS_IO_IO;
+        if (locked != XR_OS_IO_OK) return locked;
         if (capacity > (SIZE_MAX - sizeof(*block)) / 2) return XR_OS_IO_OVERFLOW;
         capacity *= 2;
     }

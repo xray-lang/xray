@@ -1622,6 +1622,11 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return !a.source && !a.other && !a.first && !a.count && !a.window &&
             xr_native_host_shape(a.index) == XR_NATIVE_HOST_OWNED_STRING_QUERY &&
             rbc_value_string(module, code, a.result, true);
+    case XR_RBC_VALUE_HOST_ENVIRONMENT_SNAPSHOT:
+        return owned && !function->cleanup_only && a.index == XR_NATIVE_CALLABLE_OS_ENVIRON_BLOCK &&
+            !a.source && !a.other && !a.first && !a.count && !a.window &&
+            rbc_value_array(module, code, a.result, true) &&
+            rbc_value_kind(module, code, a.result) == XRT_VALUE_ARRAY_STRING;
     case XR_RBC_VALUE_HOST_ENVIRONMENT_EDIT: {
         const uint32_t arity = xr_native_host_environment_edit_arity(a.index);
         return owned && !function->cleanup_only && arity && !a.first && !a.count && !a.window &&

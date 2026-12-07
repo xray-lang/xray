@@ -167,6 +167,8 @@ XRAY_API void xrt_native_host_optional_string_query(uint32_t callable, const Xrt
 /* Borrow whole Strings synchronously. An unset supplies no value backing. */
 XRAY_API bool xrt_native_host_environment_edit(uint32_t callable, const XrtManagedHeader *name,
     const XrtManagedHeader *value, uint32_t source_id);
+/* Publish an owned Array<String> after the process snapshot is released. */
+XRAY_API void xrt_native_host_environment_snapshot(XrtManagedFrame *, size_t slot, uint32_t source_id);
 typedef struct XrtNativeLoadAverage {
     XrtManagedFrame *frame;
     size_t destination, temporary, offset, temporary_owner_offset;
