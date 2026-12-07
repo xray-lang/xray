@@ -392,11 +392,13 @@ jobs:
                       if os.path.lexists(log_file):
                           raise FileExistsError(log_file)
                       print(f'Frozen Log fixture directory: {log_directory}', flush=True)
+                  # Keep execution timeouts independent from MSVC compilation of generated C.
+                  compile_budget = ['--build-timeout', '120'] if sys.platform == 'win32' else []
                   subprocess.run([sys.executable, str(source / 'scripts/stdlib_product_receipts.py'),
                                   'capture', '--checkout', str(source), '--binary', str(binary),
                                   '--commit', commit, '--all29', str(source / 'tests/smoke/all_stdlib_imports.xr'),
                                   '--output', str(root / 'build/stdlib-products'), '--jobs', '2',
-                                  '--allow-base64-canonical-correction'], check=True)
+                                  '--allow-base64-canonical-correction', *compile_budget], check=True)
               finally:
                   try:
                       if created_log_directory:

@@ -268,7 +268,7 @@ def capture_stage(proc, checkout, output, tag, stage, argv, source=None, stdin=N
     result = proc.run(argv, cwd=checkout.root, env=environment, stdin=stdin, timeout=timeout)
     need(not source or file_digest(source) == checksum, f"input changed while running {tag}/{stage}")
     record = {"argv": list(map(str, argv)), "source_sha256": checksum, "stdin_sha256": digest(stdin or b""),
-              "exit": result.returncode, "timeout": result.timed_out}
+              "exit": result.returncode, "timeout": result.timed_out, "timeout_seconds": timeout}
     for stream, raw in (("stdout", result.stdout), ("stderr", result.stderr)):
         record[stream] = file_receipt(output, stage_file(tag, stage, stream), raw)
     return record, result.stdout
@@ -283,7 +283,7 @@ def binary_receipt(output, tag, binary, expected):
             "header": file_receipt(output, stage_file(tag, "image", "header"), raw)}
 
 
-def capture_case(proc, checkout, output, tag, case, binary, image, timeout):
+def capture_case(proc, checkout, output, tag, case, binary, image, timeout, build_timeout):
     source = (output if case.source == "all29.xr" else checkout.root) / case.source
     need(file_digest(source) == case.source_sha256, f"input digest changed: {case.source}")
     record = {"source_sha256": case.source_sha256}
@@ -295,7 +295,7 @@ def capture_case(proc, checkout, output, tag, case, binary, image, timeout):
         record["vm"], _ = capture_stage(proc, checkout, output, tag, "vm", command, source, case.stdin, timeout)
         record["build"], _ = capture_stage(
             proc, checkout, output, tag, "build", [binary, "build", "--native", source, "-o", program],
-            source, timeout=timeout)
+            source, timeout=build_timeout)
         if record["build"]["exit"] == 0 and not record["build"]["timeout"]:
             try:
                 record["binary"] = binary_receipt(output, tag, program, image)
@@ -330,7 +330,9 @@ def tag_for(index):
 def capture(args, checkout, cases, suites, assets, all29, proc):
     host = {"darwin": "macos", "win32": "windows"}.get(sys.platform)
     need(host, "capture requires a Windows or macOS runner")
-    need(1 <= args.jobs <= 8 and 0 < args.timeout <= 300, "invalid jobs or timeout")
+    build_timeout = args.timeout if args.build_timeout is None else args.build_timeout
+    need(1 <= args.jobs <= 8 and 0 < args.timeout <= 300 and 0 < build_timeout <= 300,
+         "invalid jobs or timeout")
     binary = args.binary.resolve(strict=True)
     output = args.output.resolve()
     output.mkdir()
@@ -349,7 +351,8 @@ def capture(args, checkout, cases, suites, assets, all29, proc):
 
     def measure(item):
         index, (key, case) = item
-        return key, capture_case(proc, checkout, output, tag_for(index), case, binary, image, args.timeout)
+        return key, capture_case(proc, checkout, output, tag_for(index), case, binary, image,
+                                 args.timeout, build_timeout)
 
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         observations = dict(pool.map(measure, enumerate(cases.items())))
@@ -569,7 +572,8 @@ def main():
     record = operations.add_parser("capture")
     record.add_argument("--binary", type=Path, required=True)
     record.add_argument("--jobs", type=int, default=3)
-    record.add_argument("--timeout", type=float, default=30)
+    record.add_argument("--timeout", type=float, default=30, help="per-command timeout in seconds")
+    record.add_argument("--build-timeout", type=float, help="native compiler timeout in seconds")
     compare = operations.add_parser("reduce")
     compare.add_argument("--macos", type=Path)
     compare.add_argument("--windows", type=Path)
