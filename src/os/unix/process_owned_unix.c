@@ -24,5 +24,8 @@ XR_FUNC XrOsIoStatus xr_os_io_process_kill(XrOsProcessOwner *owner,int64_t signa
     (void)owner;(void)signal;(void)sent;return XR_OS_IO_UNSUPPORTED;
 }
 XR_FUNC XrOsIoStatus xr_os_io_process_close(XrOsProcessOwner *owner,bool *closed) {
-    (void)owner;(void)closed;return XR_OS_IO_UNSUPPORTED;
+    if (!owner || owner->busy || !closed) return XR_OS_IO_BAD_ARGUMENT;
+    if (owner->state) return XR_OS_IO_UNSUPPORTED;
+    *closed = true;
+    return XR_OS_IO_OK;
 }
