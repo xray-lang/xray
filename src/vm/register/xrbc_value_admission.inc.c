@@ -2143,16 +2143,17 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         if (a.result || !home || !rbc_error_home(module,code,a.source,home->type,false) ||
             !a.other || a.index>=module->literal_count || !module->literals || !image) return false;
         const XrRbcLiteral *metadata=&module->literals[a.index];
-        /* The compiler stored this literal in image form; the error type and
-         * size follow the three header words. */
+        /* The literal names the compiler's nominal error key, its size, and
+         * the actual receiving image row. */
         const uint8_t *bytes=(const uint8_t *)metadata->bytes;
-        return bytes && metadata->length>=XR_ERROR_METADATA_HEADER_BYTES+8 &&
+        return bytes && metadata->length>=XR_ERROR_METADATA_HEADER_BYTES+12 &&
             xr_error_metadata_u32(bytes)==XR_ERROR_METADATA_VERSION &&
             xr_error_metadata_u32(bytes+4)==XR_ERROR_METADATA_IMAGE_IDS &&
             (xr_error_metadata_u32(bytes+8)==XR_ERROR_METADATA_ENUM ||
                 xr_error_metadata_u32(bytes+8)==XR_ERROR_METADATA_UNION) &&
             xr_error_metadata_u32(bytes+XR_ERROR_METADATA_HEADER_BYTES)==a.other &&
-            xr_error_metadata_u32(bytes+XR_ERROR_METADATA_HEADER_BYTES+4)==image->types[home->type-1].size;
+            xr_error_metadata_u32(bytes+XR_ERROR_METADATA_HEADER_BYTES+4)==image->types[home->type-1].size &&
+            xr_error_metadata_u32(bytes+XR_ERROR_METADATA_HEADER_BYTES+8)==home->type;
     }
     case XR_RBC_VALUE_CLASS_ATOMIC_I64_RMW:
         return rbc_value_class_atomic_rmw_valid(module, code, function, a);

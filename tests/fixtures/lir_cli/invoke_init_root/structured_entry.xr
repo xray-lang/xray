@@ -1,0 +1,5 @@
+import { exerciseCatch, ready } from "./structured_startup"
+
+exerciseCatch()
+print("entry")
+print(ready)

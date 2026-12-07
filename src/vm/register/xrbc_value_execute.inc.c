@@ -1999,6 +1999,12 @@ static XrtManagedStatus rbc_value_class_binding(const XrRbcValueClassResolver *r
         xrt_module_layout_class(resolver->stack->layout, id, binding) :
         xrt_value_image_class(rbc_value_plan_owner(resolver->stack)->plans, id, binding);
 }
+static XrtManagedStatus rbc_error_class_plan(const void *context,uint32_t id,const XrtValuePlan **empty) {
+    XrtBoundClass binding={0};
+    XrtManagedStatus status=rbc_value_class_binding(context,id,&binding);
+    if (status==XRT_MANAGED_OK) *empty=binding.plan;
+    return status;
+}
 /* A worker inherits its module's exact Class plan, while its resource
  * allocations belong to the worker's own value budget. Rebind only the
  * canonical Net storage allocator and retain that binding until retirement. */
@@ -3055,15 +3061,17 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         return XR_RBC_OK;
     }
     if (access.operation==XR_RBC_VALUE_PANIC_ERROR || access.operation==XR_RBC_VALUE_UNCAUGHT_ERROR) {
-        if (access.operation==XR_RBC_VALUE_UNCAUGHT_ERROR && stack->depth!=1) return XR_RBC_INVALID;
+        bool panic=access.operation==XR_RBC_VALUE_PANIC_ERROR;
+        if ((panic && !source) || (!panic && stack->depth!=1)) return XR_RBC_INVALID;
         RbcValuePayload value={0};
         XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.source),&value);
         if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
         const XrRbcLiteral *metadata=&module->literals[access.index];
         const XrtValueImage *image=xr_rbc_module_value_image(module);
-        if (access.operation==XR_RBC_VALUE_UNCAUGHT_ERROR)
-            xrt_uncaught_error(image,(const uint8_t *)metadata->bytes,metadata->length,value.address,value.size);
-        xrt_try_assert_panic(image,(const uint8_t *)metadata->bytes,metadata->length,value.address,value.size,source);
+        XrRbcValueClassResolver resolver={stack};
+        XrtErrorClassPlans plans={&resolver,rbc_error_class_plan};
+        xrt_execution_typed_error(image,(const uint8_t *)metadata->bytes,metadata->length,value.address,value.size,
+            panic ? source : 0,&plans);
     }
     XrtManagedStatus status=XRT_MANAGED_OK;
     /* The ranges below name every member; growing one must extend its case list. */

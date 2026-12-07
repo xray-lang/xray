@@ -46,7 +46,7 @@
  * id in the image form. LIR writes the LIR form, each backend rewrites it to
  * its own image form while it prepares its value image, and runtime readers
  * accept only the image form. */
-#define XR_ERROR_METADATA_VERSION UINT32_C(2)
+#define XR_ERROR_METADATA_VERSION UINT32_C(3)
 #define XR_ERROR_METADATA_LIR_KEYS UINT32_C(1)
 #define XR_ERROR_METADATA_IMAGE_IDS UINT32_C(2)
 #define XR_ERROR_METADATA_ENUM UINT32_C(1)

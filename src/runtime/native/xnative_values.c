@@ -680,20 +680,32 @@ static XrtBoundClass native_class(const XrtValueImage *image, uint32_t type, uin
 
 /* A live Class already belongs to its receiving image. Accesses use that
  * bound plan without reopening either the value root or the image cache. */
-static XrtBoundClass native_class_bound(const XrtValueImage *image, uint32_t type, uint32_t source) {
-    XrtValueRoot *root = xrt_value_root_active();
-    XrtBoundClass binding = {0};
+static XrtManagedStatus native_class_lookup_bound(const XrtValueRoot *root,
+    const XrtValueImage *image, uint32_t type, XrtBoundClass *binding) {
     XrtManagedStatus status = XRT_MANAGED_ARGUMENT;
     if (native_values_accepts_work(root) && root->managed) {
         const struct XrtNativeValues *values = root->managed;
         if (values->state && values->state_image == image)
-            status = xrt_module_state_class(values->state, type, &binding);
+            status = xrt_module_state_class(values->state, type, binding);
         else {
             NativeEnvironmentImage *head = atomic_load_explicit(&values->images, memory_order_acquire);
             const NativeEnvironmentImage *bound = find_environment_image(head, image, (XrtManagedLease){0});
-            if (bound) status = xrt_value_image_class(bound->plans, type, &binding);
+            if (bound) status = xrt_value_image_class(bound->plans, type, binding);
         }
     }
+    return status;
+}
+XR_FUNC XrtManagedStatus xrt_native_values_bound_class_plan(const XrtValueRoot *root,
+    const XrtValueImage *image, uint32_t type, const XrtValuePlan **empty) {
+    if (!empty || *empty) return XRT_MANAGED_ARGUMENT;
+    XrtBoundClass binding = {0};
+    XrtManagedStatus status = native_class_lookup_bound(root,image,type,&binding);
+    if (status == XRT_MANAGED_OK) *empty = binding.plan;
+    return status;
+}
+static XrtBoundClass native_class_bound(const XrtValueImage *image, uint32_t type, uint32_t source) {
+    XrtBoundClass binding = {0};
+    XrtManagedStatus status = native_class_lookup_bound(xrt_value_root_active(),image,type,&binding);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     return binding;
 }

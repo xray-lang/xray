@@ -50,6 +50,10 @@ XR_FUNC XrtManagedRoot *xrt_native_values_existing_root(const XrtValueRoot *);
  * their own Ops leases; the context remains the caller's actual outer owner.
  * Failure preserves output and no frame or guest value is created here. */
 XR_FUNC XrtManagedStatus xrt_native_values_backings(XrtValueRoot *, const XrtBackingTypes **empty);
+/* An error snapshot borrows an already bound class plan while its frame is
+ * live. This path does not allocate or leave the current recovery target. */
+XR_FUNC XrtManagedStatus xrt_native_values_bound_class_plan(const XrtValueRoot *,
+    const XrtValueImage *, uint32_t type, const XrtValuePlan **empty);
 /* Private generated-C and register entry points for a never-throwing String cursor. */
 struct XrtStringBacking;
 XRAY_API void xrt_native_iterator_rune_new(XrtManagedFrame *, size_t, const struct XrtStringBacking *, uint32_t);

@@ -68,6 +68,17 @@ typedef struct XrtTempFailure {
 
 typedef struct XrtErrorSnapshot XrtErrorSnapshot;
 typedef XrtErrorSnapshot XrtTryAssertFailure;
+struct XrtValuePlan;
+struct XrtValueImage;
+typedef struct XrtErrorClassPlans {
+    const void *context;
+    XrtManagedStatus (*read)(const void *, uint32_t, const struct XrtValuePlan **);
+} XrtErrorClassPlans;
+/* A nonzero source reports a try assertion. The class plan reader is
+ * borrowed synchronously from the executing product. */
+XR_FUNC XR_NORET void xrt_execution_typed_error(const struct XrtValueImage *,
+    const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size,
+    uint32_t source, const XrtErrorClassPlans *);
 typedef struct XrtValueFailure {
     XrXirValueStatus status;
     uint32_t source_id;

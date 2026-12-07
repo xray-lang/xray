@@ -8,6 +8,7 @@
  */
 
 static bool lower_is_plain_error_enum(const Lower *, XrXirType);
+static bool lower_is_reportable_error_enum(const Lower *, XrXirType);
 static bool lower_is_scalar_error_enum(const Lower *, XrXirType);
 
 /* An admitted error union's member keeps its canonical ordinal as its
@@ -176,7 +177,7 @@ static XrXirType lower_catch_join_type(const Lower *c,const XrXirFunction *f,uin
         if (exact != XR_XIR_NEVER && exact != error) return XR_XIR_UNIT;
         exact = error;
     }
-    return lower_is_plain_error_enum(c,exact) || lower_is_error_union(c,exact) ? exact : XR_XIR_UNIT;
+    return lower_is_reportable_error_enum(c,exact) || lower_is_error_union(c,exact) ? exact : XR_XIR_UNIT;
 }
 
 static void lower_catch_mark_join(LowerCatchPlan *plan,const XrXirFunction *f,uint32_t first,

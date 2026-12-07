@@ -597,12 +597,13 @@ static void error_metadata_rewrite(void) {
     XrLirValueLayouts *set = NULL, *narrow = NULL;
     LAYOUT(xr_lir_value_layouts_create(m, &(XrLirValueLayoutKey){error, 0, 0}, 1, owner.billing, &set));
     const XrtValuePlan *plan = NULL;
-    uint32_t i64_id = 0, bool_id = 0;
+    uint32_t error_id = 0, i64_id = 0, bool_id = 0;
+    LAYOUT(xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){error, 0, 0}, &plan, &error_id));
     LAYOUT(xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){XR_LIR_I64, 0, 0}, &plan, &i64_id));
     LAYOUT(xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){XR_LIR_I1, 0, 0}, &plan, &bool_id));
     size_t written = 0, unchanged = 7;
     LAYOUT(xr_lir_error_metadata_resolve(set, bytes, length, NULL, 0, &written));
-    CHECK(written == length - 8);
+    CHECK(written == length - 4);
     uint8_t *resolved = xr_malloc(written);
     CHECK(resolved);
     memset(resolved, 0xa5, written);
@@ -610,9 +611,10 @@ static void error_metadata_rewrite(void) {
         XR_LIR_VALUE_LAYOUT_OVERFLOW && unchanged == 7 && resolved[0] == 0xa5);
     LAYOUT(xr_lir_error_metadata_resolve(set, bytes, length, resolved, written, &written));
     CHECK(xr_error_metadata_u32(resolved + 4) == XR_ERROR_METADATA_IMAGE_IDS && !memcmp(resolved, bytes, 4) &&
-        !memcmp(resolved + 8, bytes + 8, FIRST_FIELD - 8) &&
-        xr_error_metadata_u32(resolved + FIRST_FIELD) == i64_id &&
-        xr_error_metadata_u32(resolved + FIRST_FIELD + 16) == bool_id);
+        !memcmp(resolved + 8, bytes + 8, 12) && xr_error_metadata_u32(resolved + 20) == error_id &&
+        !memcmp(resolved + 24, bytes + 20, FIRST_FIELD - 20) &&
+        xr_error_metadata_u32(resolved + FIRST_FIELD + 4) == i64_id &&
+        xr_error_metadata_u32(resolved + FIRST_FIELD + 20) == bool_id);
     /* The image form, a truncated literal and a set without the field types
      * all fail closed. */
     CHECK(xr_lir_error_metadata_resolve(set, resolved, written, NULL, 0, &unchanged) == XR_LIR_VALUE_LAYOUT_ARGUMENT);

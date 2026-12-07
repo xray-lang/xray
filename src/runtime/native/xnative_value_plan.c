@@ -1155,6 +1155,25 @@ XR_FUNCDEF XrtManagedStatus xrt_class_field_borrow(const XrtManagedHeader *owner
     return XRT_MANAGED_OK;
 }
 
+/* Borrow a String only for an immediate read from the live class. A
+ * mutation guard protects the replaceable slot independently of its plan. */
+XR_FUNCDEF XrtManagedStatus xrt_class_string_field_borrow(const XrtManagedHeader *owner,
+    const XrtValuePlan *expected, size_t index, const XrtManagedHeader **empty) {
+    if (!empty || *empty) return XRT_MANAGED_ARGUMENT;
+    const XrtValueSlotSpec *slot;
+    const XrtValuePlanSpec *row;
+    XrtManagedStatus status = class_field_slot(owner, expected, index, &slot, &row);
+    if (status != XRT_MANAGED_OK) return status;
+    const unsigned char *fields = (const unsigned char *)owner + class_payload_offset(row);
+    if (slot->type->view.kind != XRT_VALUE_STRING ||
+        ((slot->flags & XRT_VALUE_FIELD_MUTABLE) && ((const bool *)(fields + row->size))[index]))
+        return XRT_MANAGED_ARGUMENT;
+    const XrtManagedHeader *string = payload_child(fields + slot->offset, 0);
+    if (!class_string_value_valid(string, 1)) return XRT_MANAGED_ARGUMENT;
+    *empty = string;
+    return XRT_MANAGED_OK;
+}
+
 typedef struct ClassReferenceSlot {
     const XrtValuePlan *type;
     XrtManagedHeader **owner;
