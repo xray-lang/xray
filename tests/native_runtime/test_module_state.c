@@ -617,22 +617,22 @@ static void local_byte_sender_array_state(void) {
     XrtBillingOwner *billing = billing_new(&audit, SIZE_MAX);
     XrtBillingOwner *foreign_billing = billing_new(&foreign_audit, SIZE_MAX);
     const size_t owner_offsets[] = {0, offsetof(Route, sender)};
-    const XrtValueImageSlot fields[] = {
+    const XrtValueImageSlot route_fields[] = {
         {.type=1,.offset=offsetof(Route,token),.name_length=5},
         {.type=2,.offset=offsetof(Route,sender),.name_offset=5,.name_length=6},
     };
-    const XrtValueImageType types[] = {
+    const XrtValueImageType route_types[] = {
         {.kind=XRT_VALUE_I64,.size=sizeof(int64_t),.alignment=alignof(int64_t)},
         {.kind=XRT_VALUE_SENDER_ARRAY_U8,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1},
         {.kind=XRT_VALUE_RECORD,.size=sizeof(Route),.alignment=alignof(Route),
             .first_owned=1,.owned_count=1,.field_count=2},
         {.kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=3},
     };
-    const XrtValueImage image = {.types=types,.type_count=4,.slots=fields,.slot_count=2,
+    const XrtValueImage route_image = {.types=route_types,.type_count=4,.slots=route_fields,.slot_count=2,
         .owned_offsets=owner_offsets,.owned_count=2,.names="tokensender",.name_bytes=11};
     const XrtModuleSpec module = {0};
     XrtModuleSlotSpec slot = {0,4,0,0,sizeof(void *),alignof(void *)};
-    const XrtModuleLayoutSpec spec = {&image,&module,1,NULL,0,&slot,1,sizeof(void *),alignof(void *)};
+    const XrtModuleLayoutSpec spec = {&route_image,&module,1,NULL,0,&slot,1,sizeof(void *),alignof(void *)};
     XrtModuleLayout *layout = NULL, *other_layout = NULL;
     BAD(xrt_module_layout_new(billing, &spec, (XrtManagedLease){0}, &layout));
     CHECK(!layout);
