@@ -2556,11 +2556,9 @@ static bool source_string_conversion(SourceContext *ctx, AstNode *node, SourceVa
     AstNode *call = &syntax[0], *member = &syntax[1];
     const AstNode *token = role == XR_HIR_CAST_TEXT ? node->as.call_expr.callee : node;
     *call = (AstNode){.type=AST_CALL_EXPR,.line=node->line,.column=node->column,
-        .end_line=node->end_line,.end_column=node->end_column};
+        .end_line=node->end_line,.end_column=node->end_column,.as.call_expr={.callee=member}};
     *member = (AstNode){.type=AST_MEMBER_ACCESS,.line=token->line,.column=token->column,
-        .end_line=token->end_line,.end_column=token->end_column};
-    member->as.member_access.name = "toString";
-    call->as.call_expr.callee = member;
+        .end_line=token->end_line,.end_column=token->end_column,.as.member_access={.name="toString"}};
     return source_method_call(ctx, call, input, NULL, method, (SourceExpectedType){0}, value);
 }
 
