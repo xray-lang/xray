@@ -60,7 +60,7 @@ static XrLirValueLayoutStatus state_key(const XrLirModule *module, const XrLirSt
         (xr_lir_internal_local_channel_type(module, slot->array_element) &&
             !xr_lir_internal_state_byte_sender_array(module, slot->array_element, slot->mutable)) ||
         (!supported && type != XR_LIR_STRING && type != XR_LIR_ARRAY && type != XR_LIR_MAP_STRING_I64 &&
-            type != XR_LIR_SET_I64 && !xr_lir_atomic_handle(type) && !xr_lir_channel_endpoint(type)))
+            type != XR_LIR_MAP_STRING_STRING && type != XR_LIR_SET_I64 && !xr_lir_atomic_handle(type) && !xr_lir_channel_endpoint(type)))
         return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
     *key = (XrLirValueLayoutKey){type,type == XR_LIR_ARRAY ? slot->array_element : 0,0};
     return XR_LIR_VALUE_LAYOUT_OK;

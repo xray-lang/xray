@@ -1,0 +1,8 @@
+var settings: Map<string, string> = {"display":"雪", "empty":""}
+const snapshot = settings
+print(settings.get("display")! == "雪")
+print(settings.get("empty")! == "")
+settings = {"display":"changed"}
+print(settings.get("display")! == "changed")
+print(snapshot.get("display")! == "雪")
+print(len(settings) == 1 && len(snapshot) == 2)

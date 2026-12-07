@@ -835,7 +835,7 @@ static void deep_nullable(void) {
     puts("deep inline Nullable traversal is iterative and needs no managed frame");
 }
 
-static void string_map_record_state(void) {
+static void string_map_state(bool record) {
     enum { STRING_MAP = 1, RECORD };
     const size_t leaf = 0;
     const XrtValueImageType rows[] = {
@@ -846,14 +846,11 @@ static void string_map_record_state(void) {
     const XrtValueImage values = {.types=rows,.type_count=2,.slots=&field,.slot_count=1,
         .owned_offsets=&leaf,.owned_count=1,.names="words",.name_bytes=5};
     const XrtModuleSpec module = {0};
-    XrtModuleSlotSpec slot = {0,STRING_MAP,0,0,sizeof(void *),alignof(void *)};
+    const XrtModuleSlotSpec slot = {0,record ? RECORD : STRING_MAP,0,0,sizeof(void *),alignof(void *)};
     const XrtModuleLayoutSpec spec = {&values,&module,1,NULL,0,&slot,1,sizeof(void *),alignof(void *)};
     Audit audit = {0};
     XrtBillingOwner *billing = billing_new(&audit, SIZE_MAX);
     XrtModuleLayout *layout = NULL;
-    BAD(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout));
-    CHECK(!layout);
-    slot.type = RECORD;
     OK(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout));
     XrtModuleState *state = NULL;
     OK(xrt_module_state_new(layout,billing,&state));
@@ -1297,7 +1294,8 @@ int main(void) {
     atomic_channel_pair(); atomic_i64_group_span(); atomic_record(); family_borrows(); array_state_guards();
     inline_array_state(); local_byte_sender_array_state();
     allocation_failures(); scalar_admission();
-    metadata_and_rejection(); deep_nullable(); nullable_class_state(); string_map_record_state(); function_state();
+    metadata_and_rejection(); deep_nullable(); nullable_class_state();
+    string_map_state(false); string_map_state(true); function_state();
     immortal_constraints(); immortal_stops_at_class();
     puts("fixed module State kernel passed"); return 0;
 }
