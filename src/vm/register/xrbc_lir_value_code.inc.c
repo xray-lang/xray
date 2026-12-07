@@ -826,6 +826,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_HOST_STRING_QUERY;
         access.index = (uint32_t)i->bits;
         break;
+    case XR_LIR_HOST_ENVIRONMENT_EDIT:
+        access.operation = XR_RBC_VALUE_HOST_ENVIRONMENT_EDIT;
+        access.index = (uint32_t)i->bits;
+        break;
     case XR_LIR_HOST_PROCESS_SIGNAL:
         access.operation = XR_RBC_VALUE_HOST_PROCESS_SIGNAL;
         break;

@@ -1392,6 +1392,82 @@ static bool host_lookup_current(void *context) {
     return ++control->polls <= control->allowed;
 }
 
+typedef struct HostEnvironmentEditCall {
+    const char *name;
+    uint32_t callable;
+    bool result;
+    size_t fail_after;
+} HostEnvironmentEditCall;
+
+static void host_environment_edit_root(void *context) {
+    HostEnvironmentEditCall *call = context;
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    managed_require(xrt_managed_frame_enter(root, 2, &frame));
+    xrt_native_string_create(frame, 0, call->name, strlen(call->name), 1);
+    const XrtManagedHeader *name = host_environment_slot(frame, 0);
+    const XrtManagedHeader *value = NULL;
+    if (call->callable == XR_NATIVE_CALLABLE_OS_SETENV) {
+        xrt_native_string_create(frame, 1, "next", 4, 1);
+        value = host_environment_slot(frame, 1);
+    }
+#if defined(XR_OS_WINDOWS)
+    XrtBillingOwner *billing = NULL;
+    managed_require(xrt_native_values_prepare(xrt_value_root_current(1), &billing));
+    xrt_billing_owner_fail_after(billing, call->fail_after);
+#endif
+    call->result = xrt_native_host_environment_edit(call->callable, name, value, 1);
+    managed_require(xrt_managed_frame_leave(root, frame));
+}
+
+static void managed_host_environment_edit(const char *key, XrtBillingOwner *billing) {
+    const XrOsIoPolicy policy = xrt_host_io_policy(billing);
+    XrtLocationOwner *owner = locations("host-environment-edit.xr");
+    const struct {
+        uint32_t id;
+        unsigned allowed, polls;
+        const char *expected;
+        XrXirValueStatus fault;
+        size_t fail_after;
+    } scenarios[] = {
+        {XR_NATIVE_CALLABLE_OS_SETENV, 0, 1, "before", XR_XIR_VALUE_CANCELLED, SIZE_MAX},
+        {XR_NATIVE_CALLABLE_OS_SETENV, 1, 1, "next", XR_XIR_VALUE_OK, SIZE_MAX},
+        {XR_NATIVE_CALLABLE_OS_UNSETENV, 0, 1, "next", XR_XIR_VALUE_CANCELLED, SIZE_MAX},
+        {XR_NATIVE_CALLABLE_OS_UNSETENV, 1, 1, NULL, XR_XIR_VALUE_OK, SIZE_MAX},
+#if defined(XR_OS_WINDOWS)
+        {XR_NATIVE_CALLABLE_OS_SETENV, 1, 0, NULL, XR_XIR_VALUE_OOM, 0},
+        {XR_NATIVE_CALLABLE_OS_SETENV, 1, 0, NULL, XR_XIR_VALUE_OOM, 1},
+#endif
+    };
+    host_environment_fixture_set(key, "before");
+    for (size_t i = 0; i < sizeof(scenarios) / sizeof(*scenarios); ++i) {
+        HostLookupControl lookup = {.allowed=scenarios[i].allowed};
+        HostEnvironmentEditCall call = {.name=key, .callable=scenarios[i].id,
+            .fail_after=scenarios[i].fail_after};
+        const XrtHostExecutionControl control = {host_lookup_current, &lookup};
+        XrtValueRoot execution = {0};
+        XrtExecutionFailure failure = {0};
+        const XrtExecutionStatus status = xrt_run_embedded_owned_controlled(owner, &failure,
+            host_environment_edit_root, &call, &execution, &control);
+        CHECK(xrt_value_root_empty(&execution) && lookup.polls == scenarios[i].polls);
+        if (scenarios[i].fault == XR_XIR_VALUE_OK)
+            CHECK(status == XRT_EXECUTION_COMPLETED && call.result);
+        else
+            CHECK(status == XRT_EXECUTION_FAILURE && !call.result && failure.kind == XRT_FAILURE_VALUE &&
+                failure.detail.value.status == scenarios[i].fault && failure.detail.value.source_id == 1);
+        xrt_execution_failure_drop(&failure);
+        char *observed = NULL;
+        const XrOsIoStatus lookup_status = xr_os_io_environment_get(&policy, key, &observed);
+        if (scenarios[i].expected) {
+            CHECK(lookup_status == XR_OS_IO_OK && observed && !strcmp(observed, scenarios[i].expected));
+            policy.free(policy.context, observed);
+        } else {
+            CHECK(lookup_status == XR_OS_IO_NOT_FOUND && !observed);
+        }
+    }
+    xrt_locations_release(owner);
+}
+
 static void managed_host_environment(void) {
     enum { NAME, RESULT, PREFIX, INVALID, NONSTRING, SLOT_COUNT };
     char key[64];
@@ -1486,6 +1562,7 @@ static void managed_host_environment(void) {
     CHECK(xrt_managed_root_destroy(&root) == XRT_MANAGED_OK);
     xrt_backing_types_drop(&backings);
     CHECK(xrt_billing_owner_stats(billing).blocks == 1);
+    managed_host_environment_edit(key, billing);
     xrt_billing_owner_drop(billing);
     XrtLocationOwner *owner = locations("host-environment.xr");
     XrtValueRoot execution = {0};

@@ -219,7 +219,18 @@ XR_FUNC XrOsIoStatus xr_os_io_environment_set(const XrOsIoPolicy *policy,
     io_status(&io,xr_win_utf8_text_owned(policy,name,&key));
     if(io.status==XR_OS_IO_OK && value)io_status(&io,xr_win_utf8_text_owned(policy,value,&text));
     if(io.status==XR_OS_IO_OK && !current(policy->context))io_status(&io,XR_OS_IO_CANCELLED);
-    if(io.status==XR_OS_IO_OK)*output=SetEnvironmentVariableW(key,text)!=0;
+    if (io.status == XR_OS_IO_OK) {
+        SetLastError(ERROR_SUCCESS);
+        if (SetEnvironmentVariableW(key, text)) *output = true;
+        else {
+            const DWORD error = GetLastError();
+            const XrOsIoStatus status = io_windows_status(error);
+            if (status == XR_OS_IO_OUT_OF_MEMORY) io_status(&io, status);
+            else if (error == ERROR_SUCCESS || error == ERROR_BAD_ENVIRONMENT)
+                io_status(&io, XR_OS_IO_IO);
+            else *output = false;
+        }
+    }
     io_free(&io,text);io_free(&io,key);return io.status;
 }
 

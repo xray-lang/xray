@@ -94,3 +94,36 @@ XR_FUNC XrtHostStringLookup xrt_host_optional_string_publish(const XrtHostNullab
         "host lookup keeps its preflighted nullable home");
     return result;
 }
+
+/* The provider borrows this query during the synchronous edit only. Its policy
+ * context belongs to the billing owner; cancellation belongs to the active call. */
+static bool host_environment_current(void *billing) {
+    (void)billing;
+    const XrtHostExecutionControl *control = xrt_execution_host_control();
+    return !control || control->current(control->context);
+}
+
+XRAY_API bool xrt_native_host_environment_edit(uint32_t callable, const XrtManagedHeader *name,
+    const XrtManagedHeader *value, uint32_t source) {
+    const uint32_t arity = xr_native_host_environment_edit_arity(callable);
+    if (!arity || !xrt_backing_string_matches(name) ||
+        (arity == 2 ? !xrt_backing_string_matches(value) : value != NULL))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+
+    XrtValueRoot *execution = xrt_value_root_current(source);
+    const XrtStringBacking *key = (const XrtStringBacking *)name;
+    const XrtStringBacking *text = (const XrtStringBacking *)value;
+    if (!key->length || memchr(key->bytes, '=', key->length) || memchr(key->bytes, 0, key->length) ||
+        (text && memchr(text->bytes, 0, text->length))) return false;
+
+    XrtBillingOwner *billing = NULL;
+    XrtManagedStatus managed = xrt_native_values_prepare(execution, &billing);
+    if (managed != XRT_MANAGED_OK) xrt_native_managed_failure(managed, source);
+
+    const XrOsIoPolicy policy = xrt_host_io_policy(billing);
+    bool applied = false;
+    const XrOsIoStatus host = xr_os_io_environment_set(&policy, key->bytes, text ? text->bytes : NULL,
+        host_environment_current, &applied);
+    if (host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(host), source);
+    return applied;
+}

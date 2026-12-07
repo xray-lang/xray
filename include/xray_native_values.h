@@ -164,6 +164,9 @@ typedef struct XrtNativeHostStringLookup {
 /* Environment lookup borrows a name. Account queries have no name operand.
  * Only actual absence publishes None; a host fault retires the execution. */
 XRAY_API void xrt_native_host_optional_string_query(uint32_t callable, const XrtNativeHostStringLookup *, uint32_t source_id);
+/* Borrow whole Strings synchronously. An unset supplies no value backing. */
+XRAY_API bool xrt_native_host_environment_edit(uint32_t callable, const XrtManagedHeader *name,
+    const XrtManagedHeader *value, uint32_t source_id);
 typedef struct XrtNativeLoadAverage {
     XrtManagedFrame *frame;
     size_t destination, temporary, offset, temporary_owner_offset;

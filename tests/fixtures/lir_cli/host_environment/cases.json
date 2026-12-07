@@ -1,4 +1,12 @@
 {
+  "edit": {
+    "source": "edit.xr",
+    "set_env": {},
+    "unset_env": [
+      "XRAY_HOST_ENV_EDIT_变量"
+    ],
+    "stdout_utf8": "none\ntrue\ntrue\nvalue:雪-値\nvalue:原值\nfalse\nfalse\nfalse\nfalse\nfalse\nvalue:雪-値\ntrue\nvalue:\ntrue\nnone\n"
+  },
   "lookup": {
     "source": "lookup.xr",
     "set_env": {"XRAY_HOST_ENV_TEST_VALUE": "snow-雪", "XRAY_HOST_ENV_TEST_EMPTY": ""},
