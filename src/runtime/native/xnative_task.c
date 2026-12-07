@@ -1931,7 +1931,7 @@ XRAY_API void xrt_native_task_receive_nullable_bytes(XrtTaskResult result, bool 
     }
     XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_active());
     XrtManagedStatus status = XRT_MANAGED_ARGUMENT;
-    XrtHostNullablePlaces places;
+    XrtHostNullablePlaces places = {0};
     if (root && output && task_result_shape(&result)) {
         const XrtHostNullableSlots slots = {output->frame, output->destination, output->temporary,
             output->offset, temporary_owner_offset};
