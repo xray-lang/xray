@@ -175,7 +175,7 @@ static int tls_select_server_alpn(SSL *ssl, const unsigned char **selected, unsi
     const TlsServerAlpn *policy = argument;
     unsigned char *choice = NULL;
     if (SSL_select_next_proto(&choice, selected_length, policy->wire, policy->length,
-            offer, offer_length) != OPENSSL_NPN_NEGOTIATED) return SSL_TLSEXT_ERR_NOACK;
+            offer, offer_length) != OPENSSL_NPN_NEGOTIATED) return SSL_TLSEXT_ERR_ALERT_FATAL;
     *selected = choice;
     return SSL_TLSEXT_ERR_OK;
 }

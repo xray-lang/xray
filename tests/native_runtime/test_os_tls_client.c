@@ -200,10 +200,13 @@ static void run_server(uint16_t port, bool require_client) {
     size_t length = 0;
     CHECK(!xr_os_tls_client_alpn(session, &record, &length));
     XrOsTlsStatus status = drive(session, deadline);
-    if (status == XR_OS_TLS_VERIFY) {
-        CHECK(require_client && xr_os_tls_client_socket(session) == XR_INVALID_SOCKET &&
+    if (status == XR_OS_TLS_VERIFY || status == XR_OS_TLS_PROTOCOL) {
+        CHECK(xr_os_tls_client_socket(session) == XR_INVALID_SOCKET &&
             !xr_os_tls_client_alpn(session, &record, &length));
-        puts("client verification failed");
+        if (status == XR_OS_TLS_VERIFY) {
+            CHECK(require_client);
+            puts("client verification failed");
+        } else puts("handshake protocol rejected");
     } else {
         CHECK(status == XR_OS_TLS_CONNECTED && xr_os_tls_client_alpn(session, &record, &length));
         if (length) {

@@ -171,12 +171,12 @@ def check_records(binary, workspace, mode, status, *, mutual=False):
         assert not server.is_alive() and observations == expected, observations
 
 
-def check_server(binary, workspace, *, require=False, identity=None, overlap=True):
+def check_server(binary, workspace, *, require=False, identity=None, offer=("h2", "http/1.1"), alert=None):
     context = ssl.create_default_context(cafile=str(workspace / "ca.pem"))
     context.minimum_version = ssl.TLSVersion.TLSv1_2
-    context.set_alpn_protocols(["h2", "http/1.1"] if overlap else ["xray-test"])
-    rejected = require and identity != "client.pem"
-    if rejected:
+    if offer:
+        context.set_alpn_protocols(offer)
+    if alert:
         # With TLS 1.2 the client sees the alert during the handshake.
         context.maximum_version = ssl.TLSVersion.TLSv1_2
     if identity:
@@ -200,7 +200,7 @@ def check_server(binary, workspace, *, require=False, identity=None, overlap=Tru
                         with tls.unwrap():
                             observations.append("both alerts")
             except ssl.SSLError as error:
-                observations.append(error.reason if rejected else error)
+                observations.append(error.reason if alert else error)
             except Exception as error:
                 observations.append(error)
 
@@ -214,14 +214,14 @@ def check_server(binary, workspace, *, require=False, identity=None, overlap=Tru
         finally:
             client.join(timeout=9)
         assert not client.is_alive(), observations
-        if rejected:
-            assert output == b"client verification failed\n", output
-            alert = "TLSV1_ALERT_UNKNOWN_CA" if identity else "SSLV3_ALERT_HANDSHAKE_FAILURE"
+        if alert:
+            expected = b"client verification failed\n" if require else b"handshake protocol rejected\n"
+            assert output == expected, output
             assert observations == [alert], observations
         else:
-            expected = b"accepted http/1.1\n" if overlap else b"accepted without ALPN\n"
+            expected = b"accepted http/1.1\n" if offer else b"accepted without ALPN\n"
             assert output == expected + b"server close alerts exchanged\n", output
-            assert observations == ["http/1.1" if overlap else None, "both alerts"], observations
+            assert observations == ["http/1.1" if offer else None, "both alerts"], observations
 
 
 def check_managed(binary, workspace, mode, *, ordinary_workers=False):
@@ -317,10 +317,11 @@ def main():
         check_records(binary, workspace, "unread", b"unread application data rejected")
         check_records(binary, workspace, "cancelled", b"pending record cancelled")
         check_server(binary, workspace)
-        check_server(binary, workspace, overlap=False)
+        check_server(binary, workspace, offer=())
+        check_server(binary, workspace, offer=("xray-test",), alert="TLSV1_ALERT_NO_APPLICATION_PROTOCOL")
         check_server(binary, workspace, require=True, identity="client.pem")
-        check_server(binary, workspace, require=True)
-        check_server(binary, workspace, require=True, identity="untrusted-client.pem")
+        check_server(binary, workspace, require=True, alert="SSLV3_ALERT_HANDSHAKE_FAILURE")
+        check_server(binary, workspace, require=True, identity="untrusted-client.pem", alert="TLSV1_ALERT_UNKNOWN_CA")
         for mode in ("managed-exchange", "managed-close", "managed-cancel", "managed-reject"):
             check_managed(binary, workspace, mode)
         for ordinary_workers in (False, True):
