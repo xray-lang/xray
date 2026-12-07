@@ -299,6 +299,9 @@ XR_FUNC size_t xrt_sched_meta_held(XrtScheduler *);
 /* Bytes a live task frame is charged. */
 XR_FUNC size_t xrt_sched_frame_bytes(const void *frame);
 /* A frame is allocated and not yet freed. */
+/* The managed Atomic cell is an authenticated borrow from a live Class. */
+XR_FUNC XrtTaskStep xrt_task_guarded_unit_step(XrtTaskStep (*start)(void *), void *context,
+    XrtManagedHeader *cell, uint32_t source);
 XR_FUNC bool xrt_sched_frames_held(XrtScheduler *);
 /* Lookup borrows the matching box, or the default key until the next chain edit. */
 XR_FUNC XrtManagedHeader *xrt_sched_binding_lookup(XrtScheduler *,XrtManagedHeader *key);

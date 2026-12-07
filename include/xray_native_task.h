@@ -301,6 +301,13 @@ XRAY_API XrtTaskStep xrt_native_task_start_caller(XrtTaskStep (*start)(void *), 
  * while saving its captures. Finish immediately before returning the step. */
 XRAY_API void xrt_native_task_stage_step(const XrtTaskStep *);
 XRAY_API void xrt_native_task_publish_step(const XrtTaskStep *);
+/* Run a verified Unit callback under the registered immutable Atomic release.
+ * A pending step carries that exact owner across turns. Abrupt exit runs the
+ * release after dropping the child. Ready success leaves the lexical cleanup
+ * to the caller. The initial callback only borrows its context during start. */
+struct XrtNativeClassField;
+XRAY_API XrtTaskStep xrt_native_guarded_unit_step(XrtTaskStep (*start)(void *), void *context,
+    const struct XrtNativeClassField *release, uint32_t nested, uint32_t source_id);
 XRAY_API bool xrt_native_task_is_ready(XrtTaskHandle, uint32_t source_id);
 /* Blocks the calling thread, without suspending its task, until the body of
  * a Thread returns; the caller's processor serves other tasks meanwhile. It
