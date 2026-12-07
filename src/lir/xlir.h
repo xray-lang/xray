@@ -138,9 +138,12 @@ static inline uint32_t xr_lir_worker_arguments(uint32_t count, const XrLirType *
 /* XR_LIR_ARRAY denotes the admitted Array<u8> payload. The operation also
  * verifies the Array operand or result field's exact element. */
 static inline XrLirType xr_lir_channel_element(XrLirType type, bool sending) {
-    if (type == (sending ? XR_LIR_SENDER_I64 : XR_LIR_RECEIVER_I64)) return XR_LIR_I64;
-    if (type == (sending ? XR_LIR_SENDER_STRING : XR_LIR_RECEIVER_STRING)) return XR_LIR_STRING;
-    if (type == (sending ? XR_LIR_SENDER_ARRAY_U8 : XR_LIR_RECEIVER_ARRAY_U8)) return XR_LIR_ARRAY;
+    const XrLirType integer_endpoint = sending ? XR_LIR_SENDER_I64 : XR_LIR_RECEIVER_I64;
+    const XrLirType string_endpoint = sending ? XR_LIR_SENDER_STRING : XR_LIR_RECEIVER_STRING;
+    const XrLirType byte_array_endpoint = sending ? XR_LIR_SENDER_ARRAY_U8 : XR_LIR_RECEIVER_ARRAY_U8;
+    if (type == integer_endpoint) return XR_LIR_I64;
+    if (type == string_endpoint) return XR_LIR_STRING;
+    if (type == byte_array_endpoint) return XR_LIR_ARRAY;
     return XR_LIR_TYPE_INVALID;
 }
 
