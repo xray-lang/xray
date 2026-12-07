@@ -1583,6 +1583,53 @@ static void bool_map_set_local_is_failure_atomic(void) {
     xrt_managed_ops_drop(ops);
     fixture_done(&fixture);
 }
+static void string_map_set_transactions(void) {
+    enum { KEY, SECOND, OLD, EMPTY, MAP, COPY, STAGE, READ };
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX);
+    XrtManagedOps *ops = NULL;
+    OK(xrt_map_string_value_ops(fixture.billing, &ops));
+    OK(xrt_string_backing_create(fixture.frame, KEY, &fixture.types, "key", 3, 0));
+    OK(xrt_string_backing_create(fixture.frame, SECOND, &fixture.types, "second", 6, 0));
+    OK(xrt_string_backing_create(fixture.frame, OLD, &fixture.types, "old", 3, 0));
+    OK(xrt_string_backing_create(fixture.frame, EMPTY, &fixture.types, "", 0, 0));
+    XrtStringBacking *key = (XrtStringBacking *)borrow(&fixture, KEY);
+    XrtStringBacking *second = (XrtStringBacking *)borrow(&fixture, SECOND);
+    XrtStringBacking *old = (XrtStringBacking *)borrow(&fixture, OLD);
+    XrtStringBacking *empty = (XrtStringBacking *)borrow(&fixture, EMPTY);
+    OK(xrt_map_string_create(fixture.frame, MAP, ops, &key, &old, 1));
+    XrtManagedHeader *snapshot = borrow(&fixture, MAP);
+    OK(xrt_backing_slot_copy(fixture.frame, COPY, snapshot));
+    const XrtPlace place = {.frame=fixture.frame, .slot=MAP, .nulls=XRT_PLACE_NONNULL};
+    const XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
+    xrt_billing_owner_fail_after(fixture.billing, 0);
+    CHECK(xrt_map_string_set_place(place, fixture.frame, STAGE, fixture.billing, key, empty) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
+    CHECK(borrow(&fixture, MAP) == snapshot && !borrow(&fixture, STAGE));
+    same_bill(fixture.billing, baseline);
+
+    OK(xrt_map_string_set_place(place, fixture.frame, STAGE, fixture.billing, key, empty));
+    const XrtMapBacking *updated = (const XrtMapBacking *)borrow(&fixture, MAP);
+    CHECK(&updated->managed != snapshot && !borrow(&fixture, STAGE));
+    bool found = false;
+    OK(xrt_map_string_get(fixture.frame, READ, (const XrtMapBacking *)snapshot, key, &found));
+    CHECK(found && borrow(&fixture, READ) == &old->managed);
+    OK(xrt_managed_slot_drop(fixture.frame, READ));
+    OK(xrt_map_string_get(fixture.frame, READ, updated, key, &found));
+    CHECK(found && borrow(&fixture, READ) == &empty->managed);
+
+    xrt_billing_owner_fail_after(fixture.billing, 0);
+    OK(xrt_map_string_set_place(place, fixture.frame, STAGE, fixture.billing, second, old));
+    xrt_billing_owner_fail_after(fixture.billing, SIZE_MAX);
+    CHECK(borrow(&fixture, MAP) == &updated->managed && !borrow(&fixture, STAGE));
+    CHECK(updated->length == 2 && updated->rows[0].key == key && updated->rows[1].key == second);
+    OK(xrt_managed_slot_drop(fixture.frame, READ));
+    OK(xrt_map_string_get(fixture.frame, READ, updated, second, &found));
+    CHECK(found && borrow(&fixture, READ) == &old->managed);
+    xrt_managed_ops_drop(ops);
+    fixture_done(&fixture);
+}
+
 static void string_map_lifetimes(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX);
@@ -2006,6 +2053,7 @@ int main(void) {
     json_map_binding_writes();
     json_map_cold_write();
     string_map_lifetimes();
+    string_map_set_transactions();
     string_map_arrays_transaction();
     bool_map_arrays_transaction();
     f64_map_arrays_transaction();

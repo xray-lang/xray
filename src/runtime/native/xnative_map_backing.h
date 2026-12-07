@@ -115,6 +115,8 @@ XR_FUNC XrtManagedStatus xrt_map_bool_from_arrays_held(XrtManagedFrame *, size_t
     const XrtManagedHeader *keys, const XrtManagedHeader *values);
 XR_FUNC XrtManagedStatus xrt_map_string_get(XrtManagedFrame *, size_t,
     const XrtMapBacking *, const XrtStringBacking *, bool *);
+XR_FUNC XrtManagedStatus xrt_map_string_set_place(XrtPlace, XrtManagedFrame *, size_t workspace,
+    XrtBillingOwner *, const XrtStringBacking *key, const XrtStringBacking *value);
 /* A record Map and each immutable value box hold the same exact record plan.
  * The first carrier admits records with fixed owner offsets. */
 XR_FUNC XrtManagedStatus xrt_map_record_value_ops(XrtBillingOwner *, const XrtValuePlan *, XrtManagedOps **);
