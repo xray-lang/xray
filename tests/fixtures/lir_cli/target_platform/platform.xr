@@ -26,3 +26,10 @@ const machine = hostname()
 const directory = cwd()
 print(len(machine) > 0 && machine == os.getenv("XRAY_TEST_OS_HOSTNAME")!)
 print(directory == os.getenv("XRAY_TEST_OS_CWD")!)
+
+const uid = os.uid()
+const gid = os.gid()
+print(uid == null)
+if (uid != null) { print(uid!) }
+print(gid == null)
+if (gid != null) { print(gid!) }

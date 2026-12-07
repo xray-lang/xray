@@ -44,6 +44,7 @@
 #include <string.h>
 #include "os/os_lock.h"
 #include "os/os_proc.h"
+#include "os/os_system.h"
 #include "os/xcwd_owned.h"
 
 typedef struct NativeEnvironmentImage {
@@ -803,6 +804,17 @@ XRAY_API void xrt_native_host_text_result(uint32_t callable, const XrtNativeHost
     if (result.host == XR_OS_IO_UNSUPPORTED) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     if (result.host == XR_OS_IO_OUT_OF_MEMORY || result.host == XR_OS_IO_MEMORY_LIMIT)
         xrt_value_failure(xrt_host_io_failure(result.host), source);
+}
+
+XRAY_API bool xrt_os_identity(uint32_t callable, uint32_t source, int64_t *payload) {
+    if (!payload || xr_native_host_shape(callable) != XR_NATIVE_HOST_IDENTITY_QUERY)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrOsOptionalI64 identity = {0};
+    XrOsIoStatus status = callable == XR_NATIVE_CALLABLE_OS_UID ?
+        xr_os_io_uid(&identity) : xr_os_io_gid(&identity);
+    if (status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(status), source);
+    *payload = identity.present ? identity.value : 0;
+    return identity.present;
 }
 
 XRAY_API int64_t xrt_native_host_directory_open(const XrtManagedHeader *path, uint32_t source) {
