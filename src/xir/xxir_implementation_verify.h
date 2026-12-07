@@ -51,4 +51,8 @@ XR_FUNC XrXirStatus xr_xir_compile_witness_resolve(const XrXirCompileContext *co
 XR_FUNC XrXirStatus xir_compile_witness_resolve_controlled(const XrXirCompileContext *context,
     const XrXirProofContext *proof,const XrXirWitnessRequest *request,XrXirWitness *output,
     XrCompileRequestControl *control);
+/* Requires a fully admitted Closed module. Prove the exact concrete nominal
+ * witness edge before lowering a call outside the template's imports. */
+XR_FUNC XrXirStatus xir_nominal_requirement_call_authorized(const XrXirCompileContext *context,
+    const XrXirModule *module, uint32_t caller, uint32_t instruction, uint32_t callee, bool *authorized);
 #endif // XXIR_IMPLEMENTATION_VERIFY_H

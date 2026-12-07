@@ -160,6 +160,43 @@ static XrXirStatus provenance_requirement_match(ProvenanceMatch *c, const XrXirO
     xr_xir_compile_interface_closure_free(closure);
      return status;
 }
+XR_FUNC XrXirStatus xir_nominal_requirement_call_authorized(const XrXirCompileContext *context,
+    const XrXirModule *module, uint32_t caller, uint32_t instruction, uint32_t callee,
+    bool *authorized) {
+    if (!module || !authorized || !xir_compile_context_valid(context)) return XR_XIR_BAD_STRUCTURE;
+    *authorized = false;
+    if (!xir_effect_evidence_is_closed(module)) return XR_XIR_OK;
+    const XrXirProvenance *evidence = module->provenance;
+    if (!evidence->source || !evidence->origins || evidence->count != module->function_count ||
+        !module->functions || caller >= evidence->count || callee >= evidence->count)
+        return XR_XIR_BAD_STRUCTURE;
+    const XrXirModule *source = &evidence->source->module;
+    const XrXirOrigin *origin = &evidence->origins[caller];
+    if (!source->functions || origin->function >= source->function_count) return XR_XIR_BAD_STRUCTURE;
+    const XrXirFunction *original = &source->functions[origin->function];
+    const XrXirFunction *function = &module->functions[caller];
+    if (instruction >= original->instruction_count || instruction >= function->instruction_count ||
+        !original->instructions || !function->instructions)
+        return XR_XIR_BAD_STRUCTURE;
+    const XrXirInstruction *from = &original->instructions[instruction];
+    if (from->op != XR_XIR_CALL_REQUIREMENT) return XR_XIR_OK;
+    const XrXirInstruction *to = &function->instructions[instruction];
+    if (to->op != XR_XIR_CALL || to->immediate != callee ||
+        to->args[0] != from->args[0] || to->args[1] != from->args[1] || !to->args[1] ||
+        to->args[0] >= function->operand_count || !function->operands)
+        return XR_XIR_BAD_STRUCTURE;
+    XrXirType receiver = xr_xir_operand_type(function,function->operands[to->args[0]]);
+    const XrXirTypeNode *node = xr_xir_type_node(module->types,receiver);
+    if (!node || node->kind != XR_XIR_TYPE_NOMINAL) return XR_XIR_OK;
+
+    XrXirCompileContext remaining = *context;
+    ProvenanceMatch proof = {.source=source, .destination=module, .origins=evidence->origins,
+        .count=evidence->count, .remaining=&remaining, .scratch={remaining.resources,NULL}};
+    XrXirStatus status = provenance_requirement_match(&proof,origin,from,to,function);
+    xr_xir_type_match_scratch_free(&proof.scratch);
+    *authorized = status == XR_XIR_OK;
+    return status;
+}
 static XrXirStatus provenance_name(const XrXirOrigin *origin,
     const XrXirFunction *from, const XrXirFunction *to, bool is_default) {
     if (!to->name || to->name_length < from->name_length) return XR_XIR_BAD_STRUCTURE;

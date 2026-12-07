@@ -1,0 +1,8 @@
+import { measure } from "./witness_modules/contract"
+
+class Meter {
+    value: i64
+    init(value: i64) { this.value = value }
+    read() -> i64 { return this.value }
+}
+print(measure(Meter(10)))

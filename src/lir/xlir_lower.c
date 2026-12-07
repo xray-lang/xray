@@ -30,6 +30,7 @@
 #include "../xir/xxir_data_union.h"
 #include "../xir/xxir_json_domain.h"
 #include "../xir/xxir_json_codec_selection.h"
+#include "../xir/xxir_implementation_verify.h"
 #include "../xir/xxir_type_description.h"
 #include "../xir/xxir_class_cycles.h"
 #include "../xir/xxir_class_method_internal.h"
@@ -2619,13 +2620,22 @@ static bool lower_call_target_valid(Lower *c, uint32_t callee, bool invoke, bool
 }
 
 static bool lower_direct_call_valid(Lower *c, uint32_t callee, bool invoke) {
-    bool json_record = false;
+    bool authorized = false;
     const XrXirDeclarations *declarations = c->source->declarations;
     if (!xr_xir_module_imports(declarations, declarations->functions[c->function].module,
-            declarations->functions[callee].module) &&
-        xir_json_record_call_authorized(c->source, c->function, c->instruction, callee, &json_record) != XR_XIR_OK)
-        return lower_unsupported(c, "JSON record call provenance");
-    return lower_call_target_valid(c, callee, invoke, json_record);
+            declarations->functions[callee].module)) {
+        const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
+        XrXirStatus status = xir_nominal_requirement_call_authorized(context,c->source,
+            c->function,c->instruction,callee,&authorized);
+        if (status == XR_XIR_OUT_OF_MEMORY) {
+            lower_error(c,XR_LIR_OUT_OF_MEMORY,"cannot allocate requirement call proof");
+            return false;
+        }
+        if (status != XR_XIR_OK) return lower_unsupported(c,"requirement call provenance");
+        if (!authorized && xir_json_record_call_authorized(c->source,c->function,c->instruction,callee,&authorized) != XR_XIR_OK)
+            return lower_unsupported(c,"JSON record call provenance");
+    }
+    return lower_call_target_valid(c,callee,invoke,authorized);
 }
 
 static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth);

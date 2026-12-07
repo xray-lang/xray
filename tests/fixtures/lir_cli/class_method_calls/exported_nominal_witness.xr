@@ -1,0 +1,6 @@
+import { measure } from "./witness_modules/contract"
+import "./witness_modules/first" as first
+import "./witness_modules/second" as second
+
+print(measure(first.Meter(10)))
+print(measure(second.Meter(10)))

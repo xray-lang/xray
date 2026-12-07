@@ -55,6 +55,14 @@
     "stdout": "42\n",
     "stderr": ""
   },
+  "exported_nominal_witness": {
+    "exit": 0,
+    "stdout": "10\n20\n",
+    "stderr": ""
+  },
+  "exported_nominal_witness_unproved": {
+    "source_error": ":8:7: error: type argument does not prove the declared constraint"
+  },
   "contextual_generic_callback": {
     "exit": 0,
     "stdout": "first\nlast\n2\ncallback\ntrue\n",
