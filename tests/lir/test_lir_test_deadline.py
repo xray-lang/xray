@@ -32,6 +32,8 @@ def run_pair(args, work, source, mode, expected_location, *, stdout=b"91\n41\n")
 
     native = work / ("deadline.exe" if args.kind == "msvc" else "deadline-native")
     command = compile_command(args, generated, native)
+    if args.tsan:
+        command.extend(("-fsanitize=thread", "-fno-omit-frame-pointer"))
     define = ("/D" if args.kind == "msvc" else "-D") + "XR_TEST_DEADLINE_NATIVE"
     position = command.index(generated)
     command[position:position] = [define, args.source_root / "tests/lir/test_lir_test_deadline.c"]
@@ -60,6 +62,7 @@ def main():
     parser.add_argument("--kind", choices=("msvc", "gnu"), required=True)
     parser.add_argument("--msvc-runtime", default="MultiThreaded")
     parser.add_argument("--asan", action="store_true")
+    parser.add_argument("--tsan", action="store_true")
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="timed-", dir=args.work.resolve()))

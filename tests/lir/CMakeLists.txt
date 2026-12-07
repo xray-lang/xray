@@ -292,9 +292,13 @@ add_test(NAME test_lir_test_suite_catalog COMMAND ${XRAY_PYTHON} -X utf8
     --vm-driver $<TARGET_FILE:lir_test_suite_vm>
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/test-suite" ${lir_test_suite_args})
 set_tests_properties(test_lir_test_suite_catalog PROPERTIES LABELS "unit;lir;vm;native;test-role" TIMEOUT 120)
+set(lir_test_deadline_args ${lir_test_suite_args})
+if(ENABLE_TSAN)
+    list(APPEND lir_test_deadline_args --tsan)
+endif()
 add_test(NAME test_lir_test_deadline COMMAND ${XRAY_PYTHON} -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_test_deadline.py" --driver $<TARGET_FILE:test_lir_test_deadline>
-    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/test-deadline" ${lir_test_suite_args})
+    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/test-deadline" ${lir_test_deadline_args})
 set_tests_properties(test_lir_test_deadline PROPERTIES LABELS "unit;lir;vm;native;test-role" TIMEOUT 120)
 foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_f64_map json_read json_read_require json_read_required_classes
         json_f64_matrix_path json_bool_matrix_path json_string_matrix
