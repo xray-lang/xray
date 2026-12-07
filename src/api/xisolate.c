@@ -30,23 +30,19 @@
 #include "../vm/xvm_internal.h"
 #include "../coro/xthread_obj.h"
 #include "../module/xstdlib_runtime_cache.h"
-#include "../os/os_proc.h"
 #include "../os/os_time.h"
 #include <stdio.h>
 #include <stdlib.h>
 
 static bool isolate_teardown_stats_enabled(void) {
-#if XR_OS_POSIX
-    const XrOsIoPolicy policy = xr_os_io_system_policy();
-    char *value = NULL;
-    if (xr_os_io_environment_get(&policy, "XRAY_SCHED_STATS", &value) != XR_OS_IO_OK) return false;
-    const char first = value[0];
-    policy.free(policy.context, value);
-#else
     const char *value = getenv("XRAY_SCHED_STATS");
-    const char first = value ? value[0] : '\0';
-#endif
-    return first && first != '0' && first != 'f' && first != 'F' && first != 'n' && first != 'N';
+    if (!value || value[0] == '\0' || value[0] == '0')
+        return false;
+    if (value[0] == 'f' || value[0] == 'F')
+        return false;
+    if (value[0] == 'n' || value[0] == 'N')
+        return false;
+    return true;
 }
 
 static uint64_t isolate_teardown_elapsed_ms(uint64_t start_ns) {

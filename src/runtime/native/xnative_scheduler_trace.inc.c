@@ -21,12 +21,11 @@ typedef enum XrtSchedulerTraceMode {
 } XrtSchedulerTraceMode;
 
 static XrtSchedulerTraceMode scheduler_trace_mode(void) {
-    XrtEnvironmentSetting environment = {0};
-    const char *setting = xrt_environment_setting_read(&environment, "XRAY_SCHEDULER_TRACE");
+    char *setting = xrt_environment_setting_read("XRAY_SCHEDULER_TRACE");
     XrtSchedulerTraceMode mode = SCHEDULER_TRACE_OFF;
     if (setting && strcmp(setting, "completion") == 0) mode = SCHEDULER_TRACE_COMPLETIONS;
     else if (setting && strcmp(setting, "1") == 0) mode = SCHEDULER_TRACE_STARTS;
-    xrt_environment_setting_release(&environment);
+    xrt_environment_setting_release(setting);
     return mode;
 }
 

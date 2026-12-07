@@ -162,9 +162,9 @@ static size_t parse_stack_requested_mib(const char *digits) {
 }
 
 static size_t stack_requested_mib(void) {
-    XrtEnvironmentSetting setting = {0};
-    const size_t size = parse_stack_requested_mib(xrt_environment_setting_read(&setting, "XRAY_STACK_MB"));
-    xrt_environment_setting_release(&setting);
+    char *setting = xrt_environment_setting_read("XRAY_STACK_MB");
+    const size_t size = parse_stack_requested_mib(setting);
+    xrt_environment_setting_release(setting);
     return size;
 }
 

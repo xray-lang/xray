@@ -1440,6 +1440,8 @@ static void managed_host_environment_edit(const char *key, XrtBillingOwner *bill
 #endif
     };
     host_environment_fixture_set(key, "before");
+    char *initial_setting = xrt_environment_setting_read(key);
+    CHECK(initial_setting && !strcmp(initial_setting, "before"));
     for (size_t i = 0; i < sizeof(scenarios) / sizeof(*scenarios); ++i) {
         HostLookupControl lookup = {.allowed=scenarios[i].allowed};
         HostEnvironmentEditCall call = {.name=key, .callable=scenarios[i].id,
@@ -1464,7 +1466,13 @@ static void managed_host_environment_edit(const char *key, XrtBillingOwner *bill
         } else {
             CHECK(lookup_status == XR_OS_IO_NOT_FOUND && !observed);
         }
+        char *setting = xrt_environment_setting_read(key);
+        if (scenarios[i].expected) CHECK(setting && !strcmp(setting, scenarios[i].expected));
+        else CHECK(!setting);
+        xrt_environment_setting_release(setting);
     }
+    CHECK(!strcmp(initial_setting, "before"));
+    xrt_environment_setting_release(initial_setting);
     xrt_locations_release(owner);
 }
 

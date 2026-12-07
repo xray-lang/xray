@@ -954,7 +954,6 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     return result;
 }
 
-#if XR_OS_POSIX
 /* Bootstrap settings are read before there is an execution billing owner. */
 static unsigned char environment_setting_context;
 
@@ -970,26 +969,15 @@ static void environment_setting_free(void *context, void *memory) {
     (void)context;
     xr_free(memory);
 }
-#endif
 
-XR_FUNC const char *xrt_environment_setting_read(XrtEnvironmentSetting *setting, const char *name) {
-#if XR_OS_POSIX
-    /* The owned lookup shares its libc storage lock with guest mutations. */
+XR_FUNC char *xrt_environment_setting_read(const char *name) {
     const XrOsIoPolicy policy = {&environment_setting_context, environment_setting_alloc, environment_setting_free};
-    return xr_os_io_environment_get(&policy, name, &setting->text) == XR_OS_IO_OK ? setting->text : NULL;
-#else
-    size_t length = 0;
-    return getenv_s(&length, setting->text, sizeof(setting->text), name) == 0 && length ? setting->text : NULL;
-#endif
+    char *setting = NULL;
+    return xr_os_io_environment_get(&policy, name, &setting) == XR_OS_IO_OK ? setting : NULL;
 }
 
-XR_FUNC void xrt_environment_setting_release(XrtEnvironmentSetting *setting) {
-#if XR_OS_POSIX
-    xr_free(setting->text);
-    setting->text = NULL;
-#else
-    (void)setting;
-#endif
+XR_FUNC void xrt_environment_setting_release(char *setting) {
+    xr_free(setting);
 }
 
 /* A decimal setting from the environment; zero when absent or malformed. */
@@ -1006,9 +994,9 @@ static unsigned parse_environment_unsigned(const char *digits) {
 }
 
 static unsigned environment_unsigned(const char *name) {
-    XrtEnvironmentSetting setting = {0};
-    const unsigned value = parse_environment_unsigned(xrt_environment_setting_read(&setting, name));
-    xrt_environment_setting_release(&setting);
+    char *setting = xrt_environment_setting_read(name);
+    const unsigned value = parse_environment_unsigned(setting);
+    xrt_environment_setting_release(setting);
     return value;
 }
 
@@ -1018,12 +1006,11 @@ static unsigned environment_unsigned(const char *name) {
  * A count that follows the limit has room for every available CPU, and the
  * scheduler reads the limit again while the execution runs. */
 static void configure_workers(XrtScheduler *tasks) {
-    XrtEnvironmentSetting setting = {0};
-    const char *workers = xrt_environment_setting_read(&setting, "XRAY_WORKERS");
+    char *workers = xrt_environment_setting_read("XRAY_WORKERS");
     char *end = NULL;
     const long requested = workers && *workers ? strtol(workers, &end, 10) : 0;
     const bool valid = requested >= 1 && end && !*end;
-    xrt_environment_setting_release(&setting);
+    xrt_environment_setting_release(workers);
     if (valid) {
         tasks->requested_workers = (uint8_t)(requested > XR_MAX_WORKERS ? XR_MAX_WORKERS : requested);
         return;
