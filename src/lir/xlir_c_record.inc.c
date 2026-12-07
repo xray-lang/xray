@@ -184,11 +184,11 @@ static void c_host_load_average(LirC *c, const XrLirInstructionView *v, uint32_t
         optional->nullable_payload <= SIZE_MAX - home->temporary_offset,
         "verified load average result has a stable nullable owner offset");
     c_values_ensure(c, source);
-    c_format(c, "    xrt_native_os_loadavg(&(XrtNativeLoadAverage){"
-        ".frame=xrl_frame, .destination=%zu, .temporary=%zu, .offset=%zu, .temporary_owner_offset=%zu, "
-        ".image=&xrl_value_image, .result_type=UINT32_C(%" PRIu32 ")}, UINT32_C(%" PRIu32 "));\n",
-        home->first_owner, home->temporary_first_owner, home->offset,
-        home->temporary_offset + optional->nullable_payload, home->type, source);
+    c_text(c, "    xrt_native_os_loadavg(&(XrtNativeLoadAverage){");
+    c_format(c, ".frame=xrl_frame, .destination=%zu, .temporary=%zu, .offset=%zu, .temporary_owner_offset=%zu, ",
+        home->first_owner, home->temporary_first_owner, home->offset, home->temporary_offset + optional->nullable_payload);
+    c_format(c, ".image=&xrl_value_image, .result_type=UINT32_C(%" PRIu32 ")}, UINT32_C(%" PRIu32 "));\n",
+        home->type, source);
 }
 static void c_host_text_result(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     const XrLirValueHome *home = &c->homes->values[v->result];
