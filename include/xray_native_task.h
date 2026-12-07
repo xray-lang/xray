@@ -284,6 +284,20 @@ XRAY_API void *xrt_native_task_frame_allocate(size_t size, uint32_t source_id);
 /* Allocate a zeroed continuation in the current execution. An empty output
  * remains empty on failure so its caller can finish lexical cleanup. */
 XRAY_API XrtManagedStatus xrt_native_task_frame_allocate_checked(size_t size, void **empty);
+
+typedef struct XrtTaskFrameCapture {
+    XrtTaskHandle held, borrowed;
+} XrtTaskFrameCapture;
+typedef struct XrtTaskFrameCaptures {
+    const XrtManagedFrameCapture *managed;
+    size_t managed_count;
+    const XrtTaskFrameCapture *tasks;
+    size_t task_count;
+} XrtTaskFrameCaptures;
+/* Managed and Task captures acquire together before detaching a frame.
+ * Failure leaves the active frame and its original capture owners in place. */
+XRAY_API XrtManagedStatus xrt_native_task_park_captures(XrtManagedRoot *, XrtManagedFrame *,
+    XrtManagedFrame **, const XrtTaskFrameCaptures *);
 XRAY_API void xrt_native_task_frame_free(void *frame);
 /* Consume the callee's pending step. Allocate the caller frame only here.
  * The caller finishes populating its captures before returning the step.

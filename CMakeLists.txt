@@ -1549,6 +1549,10 @@ if(APPLE AND ENABLE_TLS AND OPENSSL_USE_STATIC_LIBS)
         COMMENT "Assembling the static native SDK with its TLS provider"
         VERBATIM)
     add_custom_target(xray_native_tls_sdk DEPENDS "${_native_link_archive}")
+    target_compile_definitions(xray_lir_lower PRIVATE XR_PRODUCT_NET_TLS=1)
+    target_compile_definitions(xray_lir_c PRIVATE XR_PRODUCT_NET_TLS=1)
+    target_compile_definitions(xray_register_vm PRIVATE XR_PRODUCT_NET_TLS=1)
+    target_link_libraries(xray_register_vm PRIVATE xray_native_tls_client)
     add_dependencies(xray xray_native_tls_sdk)
     install(FILES include/xray_native_net_tls.h
         DESTINATION lib/xray/native/include COMPONENT XrayRuntime)

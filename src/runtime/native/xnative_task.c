@@ -1878,6 +1878,32 @@ XRAY_API void xrt_native_task_local_push(XrtManagedHeader *key,XrtManagedHeader 
 XRAY_API void xrt_native_task_local_pop(uint32_t source) {
     check_status(xrt_sched_binding_pop(xrt_execution_tasks()),source);
 }
+XRAY_API XrtManagedStatus xrt_native_task_park_captures(XrtManagedRoot *root, XrtManagedFrame *active,
+    XrtManagedFrame **parked, const XrtTaskFrameCaptures *captures) {
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    if (!scheduler || !active || !captures || (!captures->tasks && captures->task_count))
+        return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    size_t acquired = 0;
+    for (; acquired < captures->task_count; ++acquired) {
+        XrtTaskFrameCapture task = captures->tasks[acquired];
+        if (!task.held) status = xrt_sched_retain(scheduler, task.borrowed);
+        else if (task.held != task.borrowed) status = XRT_MANAGED_ARGUMENT;
+        if (status != XRT_MANAGED_OK) break;
+    }
+    if (status == XRT_MANAGED_OK)
+        status = xrt_managed_frame_park_captures(root, active, parked, captures->managed, captures->managed_count);
+    if (status != XRT_MANAGED_OK)
+        while (acquired) {
+            XrtTaskFrameCapture task = captures->tasks[--acquired];
+            if (!task.held) {
+                XrtManagedStatus retired = xrt_sched_unwind_release(scheduler, task.borrowed);
+                XR_CHECK(retired == XRT_MANAGED_OK, "a rejected frame releases the Task capture it retained");
+            }
+        }
+    return status;
+}
+
 XRAY_API void xrt_native_task_retain(XrtTaskHandle id,uint32_t source) {
     check_status(xrt_sched_retain(xrt_execution_tasks(),id),source);
 }

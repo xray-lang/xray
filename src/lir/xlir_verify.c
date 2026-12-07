@@ -536,6 +536,14 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 xr_lir_type_view(m, v->type, &result) == XR_LIR_OK && result.kind == XR_LIR_TYPE_NULLABLE &&
                 xr_lir_class_storage(m, result.element) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
         }
+        case XR_LIR_NET_TLS_HANDSHAKE: {
+            const XrLirValueData *wire = &f->values[v->operands[3] - 1];
+            return v->type == XR_LIR_I64 && v->bits == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE &&
+                v->source.path && v->source.line && v->source.column &&
+                xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
+                b == XR_LIR_STRING && f->values[v->operands[2] - 1].type == XR_LIR_I64 &&
+                wire->type == XR_LIR_ARRAY && wire->array_element == XR_LIR_U8;
+        }
         case XR_LIR_NET_ACCEPT_DEADLINE:
             return b == XR_LIR_I64 && v->type == XR_LIR_I1 && v->bits == XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE &&
                 xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE;
@@ -1384,7 +1392,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_NET_RESOLVE && v->op != XR_LIR_NET_CONNECT &&
         v->op != XR_LIR_NET_CONN_CODE && v->op != XR_LIR_NET_CONN_CLOSE && v->op != XR_LIR_NET_LISTEN &&
         v->op != XR_LIR_NET_LISTENER_PORT && v->op != XR_LIR_NET_LISTENER_CLOSE &&
-        v->op != XR_LIR_NET_ACCEPT && v->op != XR_LIR_NET_ACCEPT_DEADLINE &&
+        v->op != XR_LIR_NET_ACCEPT && v->op != XR_LIR_NET_ACCEPT_DEADLINE && v->op != XR_LIR_NET_TLS_HANDSHAKE &&
         v->op != XR_LIR_BUFFER_ALLOC && v->op != XR_LIR_BUFFER_LENGTH && v->op != XR_LIR_BUFFER_BORROW_PTR &&
         v->op != XR_LIR_HOST_PIPE_OPEN && v->op != XR_LIR_HOST_PIPE_CLOSE &&
         v->op != XR_LIR_HOST_PIPE_READ && v->op != XR_LIR_HOST_PIPE_WRITE &&

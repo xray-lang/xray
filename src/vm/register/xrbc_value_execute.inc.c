@@ -3289,7 +3289,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             XrtBoundClass binding = {0};
             XrRbcValueClassResolver classes = {.stack=stack};
             status = rbc_value_plan_set(module, stack);
-            if (status == XRT_MANAGED_OK) status = rbc_value_class_binding(&classes, home->type, &binding);
+            if (status == XRT_MANAGED_OK)
+                status = rbc_value_net_binding(&classes, home->type, XR_NATIVE_DECLARATION_NET_CONN_STORAGE,
+                    &stack->owned_net_connection, &binding);
             if (status == XRT_MANAGED_OK) status = rbc_value_string_borrow(activation, access.source, &host);
             if (status == XRT_MANAGED_OK) {
                 int64_t port = xr_rbc_signed(rbc_value_register(stack,activation,access.other)->bits);
@@ -3465,6 +3467,53 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         break;
     }
+#ifdef XR_PRODUCT_NET_TLS
+    case XR_RBC_VALUE_NET_TLS_HANDSHAKE: {
+        if (stack->tls_handshake.request) {
+            stack->resuming_wait = false;
+            xrt_native_net_tls_handshake_resume(&stack->tls_handshake, stack->guarded_dependency);
+            stack->guarded_dependency = (XrtTaskResult){0};
+        } else {
+            const XrLirValueHome *input = rbc_value_home(activation->code, access.source);
+            RbcValueOrigin connection = rbc_value_origin(activation, access.source);
+            RbcValueOrigin wire = rbc_value_origin(activation, activation->code->arguments[access.first]);
+            const XrLirValueHome *wire_home = wire.activation ? rbc_value_home(wire.activation->code, wire.value) : NULL;
+            XrRbcValueClassResolver classes = {.stack=stack};
+            XrtBoundClass binding = {0};
+            const XrtManagedHeader *owner = NULL, *alpn = NULL;
+            const XrtStringBacking *hostname = NULL;
+            status = rbc_value_class_binding(&classes, input->type, &binding);
+            if (status == XRT_MANAGED_OK)
+                status = rbc_value_borrow_header(connection, input, &owner);
+            if (status == XRT_MANAGED_OK)
+                status = rbc_value_string_borrow(activation, access.other, &hostname);
+            if (status == XRT_MANAGED_OK)
+                status = rbc_value_borrow_header(wire, wire_home, &alpn);
+            if (status == XRT_MANAGED_OK) {
+                const XrtNativeTlsCall call = {.connection=(XrtManagedHeader *)owner,
+                    .hostname=(const XrtManagedHeader *)hostname,.alpn=alpn,
+                    .deadline_ms=xr_rbc_signed(rbc_value_register(stack, activation, access.window)->bits)};
+                status = xrt_net_tls_handshake_begin(&stack->tls_handshake, &call, binding.plan, source);
+            }
+        }
+        if (status != XRT_MANAGED_OK) break;
+        stack->guarded_wait = stack->tls_handshake.ready != NULL;
+        if (stack->guarded_wait) {
+            stack->scheduler = xrt_execution_tasks();
+            stack->task_wait = stack->tls_handshake.ready;
+            stack->task_wait_source = source;
+            stack->frames[stack->depth - 1].pc = pc - 1u;
+            return XR_RBC_OK;
+        }
+        XrtNativeTlsResult result = {0};
+        status = xrt_native_net_tls_handshake_finish(&stack->tls_handshake, &result);
+        if (status == XRT_MANAGED_OK) {
+            xrt_native_task_check_result(result.cancellation, source);
+            rbc_value_register(stack, activation, access.result)->bits = (uint64_t)result.code;
+        }
+        break;
+    }
+#endif
     case XR_RBC_VALUE_NET_ACCEPT_DEADLINE: {
         const XrLirValueHome *input = rbc_value_home(activation->code, access.source);
         XrRbcValueClassResolver classes = {.stack=stack};

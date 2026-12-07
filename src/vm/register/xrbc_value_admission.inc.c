@@ -1252,6 +1252,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_FUNCTION_ALIAS && a.operation!=XR_RBC_VALUE_SLICE &&
         a.operation!=XR_RBC_VALUE_SUM_NEW && a.operation!=XR_RBC_VALUE_SUM_WIDEN &&
         a.operation!=XR_RBC_VALUE_HOST_FILE_WRITE && a.operation!=XR_RBC_VALUE_NET_CONNECT &&
+        a.operation!=XR_RBC_VALUE_NET_TLS_HANDSHAKE &&
         a.operation!=XR_RBC_VALUE_NET_LISTEN && a.operation!=XR_RBC_VALUE_BUFFER_PTR_STORE &&
         a.operation!=XR_RBC_VALUE_BUFFER_PTR_COPY && a.operation!=XR_RBC_VALUE_BUFFER_PTR_MOVE &&
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_PUSH && a.operation!=XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES &&
@@ -1689,6 +1690,27 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             type->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE && function->source_ids &&
             function->source_id_count == function->code_count && function->source_ids[pc];
     }
+    case XR_RBC_VALUE_NET_TLS_HANDSHAKE:
+#ifdef XR_PRODUCT_NET_TLS
+        if (!xr_rbc_module_code_owner(module) || a.index != XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ||
+            a.count != 1 || !code->arguments || a.first >= code->argument_count ||
+            !rbc_value_inline(module, code, a.source, false) ||
+            !function->source_ids || function->source_id_count != function->code_count ||
+            !function->source_ids[pc]) return false;
+        {
+            const uint32_t wire = code->arguments[a.first];
+            const XrtValueImage *image = xr_rbc_module_value_image(module);
+            const XrtValueImageType *type = &image->types[rbc_value_home(code, a.source)->type - 1];
+            return type->kind == XRT_VALUE_CLASS && type->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
+                rbc_value_string_borrow_operand(module, code, a.other) &&
+                rbc_value_scalar(code, function, a.window, XR_RBC_BITS) &&
+                rbc_value_kind(module, code, wire) == XRT_VALUE_ARRAY_U8 &&
+                rbc_value_array(module, code, wire, false) &&
+                rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
+        }
+#else
+        return false;
+#endif
     case XR_RBC_VALUE_NET_CONNECT: case XR_RBC_VALUE_NET_CONN_CODE: case XR_RBC_VALUE_NET_CONN_CLOSE: {
         bool connect = a.operation == XR_RBC_VALUE_NET_CONNECT;
         uint32_t object = connect ? a.result : a.source;

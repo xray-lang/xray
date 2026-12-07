@@ -605,7 +605,7 @@ static XrtTaskStep accept_task_begin(void *context, uint32_t role, const int64_t
     }
     CHECK(probe->wait.ready == XRT_TASK_PARKED && result.status == XR_ACCEPT_PENDING);
     if (probe == batch->tasks) {
-        const XrtAcceptTaskCapture captures[] = {{.borrowed=probe->task}, {0}};
+        const XrtTaskFrameCapture captures[] = {{.borrowed=probe->task}, {0}};
         const uint32_t before = atomic_load_explicit(&probe->task->owners, memory_order_relaxed);
         CHECK(xrt_native_net_accept_park(&probe->wait, probe->root, probe->frame, &probe->owned,
             NULL, 0, captures, 2) == XRT_MANAGED_ARGUMENT);

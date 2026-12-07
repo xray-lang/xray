@@ -1754,15 +1754,16 @@ static XrLirArrayOperation lower_task_aggregate(const Lower *c, const XrXirInstr
     if (native == XR_NATIVE_CALLABLE_TASK_FIRST_BEGIN) return XR_LIR_ARRAY_OP_TASK_FIRST;
     return lower_type(c,op->type) == XR_LIR_TASK_ARRAY_I64 ? XR_LIR_ARRAY_OP_TASK_ALL_I64 : XR_LIR_ARRAY_OP_INVALID;
 }
-static bool lower_net_accept_target(const Lower *c, uint32_t function) {
-    return c->source->declarations->functions[function].native_callable == XR_NATIVE_CALLABLE_NET_ACCEPT &&
-        xir_native_callable_verify(c->source, function) == XR_XIR_OK;
+static uint32_t lower_net_wait_target(const Lower *c, uint32_t function) {
+    uint32_t id = c->source->declarations->functions[function].native_callable;
+    return (id == XR_NATIVE_CALLABLE_NET_ACCEPT || id == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE) &&
+        xir_native_callable_verify(c->source, function) == XR_XIR_OK ? id : 0;
 }
 
-static bool lower_net_accept_call(const Lower *c, const XrXirInstruction *op) {
-    return op->op == XR_XIR_CALL && op->immediate >= 0 &&
-        (uint64_t)op->immediate < c->source->function_count &&
-        lower_net_accept_target(c, (uint32_t)op->immediate);
+static uint32_t lower_net_wait_call(const Lower *c, const XrXirInstruction *op) {
+    if (op->op != XR_XIR_CALL || op->immediate < 0 ||
+        (uint64_t)op->immediate >= c->source->function_count) return 0;
+    return lower_net_wait_target(c, (uint32_t)op->immediate);
 }
 
 static bool lower_mark(Lower *c, uint32_t function) {
@@ -1770,8 +1771,8 @@ static bool lower_mark(Lower *c, uint32_t function) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked callee");
         return false;
     }
-    if (lower_net_accept_target(c, function))
-        return lower_unsupported(c, "Net accept requires a direct call");
+    if (lower_net_wait_target(c, function))
+        return lower_unsupported(c, "Net wait requires a direct call");
     if (!c->active[function]) {
         XR_DCHECK(c->queued < c->source->function_count, "each function is queued once");
         c->active[function] = 1;
@@ -3122,11 +3123,18 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (lower_task_aggregate(c,op))
             return op->args[1] == 1 && lower_receive_type(c,c->source->functions[callee].parameters[0]);
         if (!lower_direct_call_valid(c,callee,op->op == XR_XIR_INVOKE)) return false;
-        if (lower_net_accept_call(c, op)) {
+        uint32_t net_wait = lower_net_wait_call(c, op);
+        if (net_wait) {
+            const bool handshake = net_wait == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE;
+#if !defined(XR_PRODUCT_NET_TLS)
+            if (handshake) return lower_unsupported(c, "TLS handshake provider linkage");
+#endif
             const XrXirTypeNode *wrapper = xr_xir_type_node(c->source->types,
                 c->source->functions[callee].parameters[0]);
-            if (op->args[1] != 1 || op->args[0] >= f->operand_count || !wrapper)
-                return lower_unsupported(c, "Net accept call argument shape");
+            if (op->args[1] != (handshake ? 4u : 1u) ||
+                op->args[0] > f->operand_count || op->args[1] > f->operand_count - op->args[0] || !wrapper)
+                return lower_unsupported(c, "Net wait call argument shape");
+            if (handshake) c->arrays = true;
             return lower_receive_type(c, wrapper->nominal.fields[0]) && lower_receive_type(c, op->type);
         }
         if (op->op == XR_XIR_CALL && xir_lossy_utf8_callable(c->source, callee)) {
@@ -3423,8 +3431,6 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     }
     if (!f->block_count || !f->blocks || !f->instructions) {
         uint32_t net = lower_net_native(c, function);
-        if (net == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE)
-            return lower_unsupported(c, "TLS handshake provider linkage");
         if (xir_strict_utf8_callable(c->source, function)) {
             c->strict_utf8 = true;
             return true;
@@ -5200,23 +5206,27 @@ static bool lower_checked_append_call(LowerFunction *f, uint32_t block, uint32_t
     return good;
 }
 
-/* Lower the private wait at the owning call site so the actual continuation
- * retains its frame, source point and nullable result home across suspension. */
-static bool lower_net_accept(LowerFunction *f, uint32_t b, uint32_t i) {
+/* Project canonical storage at the real call site. Its continuation owns
+ * the source point, all incoming homes and the exact result shape. */
+static bool lower_net_wait(LowerFunction *f, uint32_t b, uint32_t i, uint32_t native) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
     const XrXirFunction *callee = &c->source->functions[op->immediate];
     const XrXirTypeNode *wrapper = xr_xir_type_node(c->source->types, callee->parameters[0]);
-    XrLirValue listener = {0}, storage = {0};
+    const uint32_t *inputs = f->source->operands + op->args[0];
+    XrLirValue owner = {0}, operands[4] = {{0}};
     const XrLirSource source = lower_source_at(c, true);
     XrLirInstruction project = {.op=XR_LIR_CLASS_FIELD,.type=lower_type(c, wrapper->nominal.fields[0]),
-        .operands=&listener,.operand_count=1,.source=source};
-    XrLirInstruction accept = {.op=XR_LIR_NET_ACCEPT,.type=lower_type(c, op->type),
-        .operands=&storage,.operand_count=1,.bits=XR_NATIVE_CALLABLE_NET_ACCEPT,.source=source};
-    return lower_value(f, f->source->operands[op->args[0]], &listener) &&
-        lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &project, &storage)) &&
-        lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &accept,
-            &f->values[f->source->parameter_count + i]));
+        .operands=&owner,.operand_count=1,.source=source};
+    XrLirInstruction wait = {
+        .op=native == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE ? XR_LIR_NET_TLS_HANDSHAKE : XR_LIR_NET_ACCEPT,
+        .type=lower_type(c, op->type),.operands=operands,.operand_count=op->args[1],.bits=native,.source=source};
+    if (!lower_value(f, inputs[0], &owner) ||
+        !lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &project, &operands[0]))) return false;
+    for (uint32_t p = 1; p < op->args[1]; ++p)
+        if (!lower_value(f, inputs[p], &operands[p])) return false;
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &wait,
+        &f->values[f->source->parameter_count + i]));
 }
 
 static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
@@ -5227,7 +5237,8 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked call argument range");
         return false;
     }
-    if (lower_net_accept_call(c, op)) return lower_net_accept(f, b, i);
+    uint32_t net_wait = lower_net_wait_call(c, op);
+    if (net_wait) return lower_net_wait(f, b, i, net_wait);
     XrLirArrayOperation aggregate = lower_task_aggregate(c,op);
     if (aggregate) {
         XrLirValue array={0};

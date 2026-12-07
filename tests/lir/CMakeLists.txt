@@ -399,8 +399,11 @@ set_tests_properties(test_lir_cli_net_connect PROPERTIES LABELS "unit;lir;vm;nat
 add_test(NAME test_lir_cli_net_accept COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_accept.py"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_lir_cli_net_accept PROPERTIES LABELS "unit;lir;vm;native;native-runtime;concurrency" TIMEOUT 100)
+if(TARGET xray_native_tls_sdk)
+    set(tls_identity_driver $<TARGET_FILE:test_os_tls_client>)
+endif()
 add_test(NAME test_lir_cli_net_tls_checked COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_tls_checked.py"
-    $<TARGET_FILE:test_lir_net_tls_checked> $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
+    $<TARGET_FILE:test_lir_net_tls_checked> $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}" ${tls_identity_driver})
 set_tests_properties(test_lir_cli_net_tls_checked PROPERTIES LABELS "unit;lir;vm;native;ownership" TIMEOUT 60)
 add_test(NAME lir_class_union_is COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_class_union_is.py"
     --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>

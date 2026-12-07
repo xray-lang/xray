@@ -34,6 +34,9 @@
 #include "xray_native_pipe.h"
 #include "runtime/native/xnative_connect.h"
 #include "runtime/native/xnative_net_listener.h"
+#ifdef XR_PRODUCT_NET_TLS
+#include "runtime/native/xnative_tls_native.h"
+#endif
 #include "runtime/native/xnative_buffer_storage.h"
 #include "base/xplatform.h"
 #include "runtime/native/xnative_channel.h"
@@ -147,6 +150,9 @@ typedef struct {
     XrtResolveWait resolver;
     XrtConnectWait connector;
     XrtAcceptWait acceptor;
+#ifdef XR_PRODUCT_NET_TLS
+    XrtNativeTlsWait tls_handshake;
+#endif
     XrtBoundClass owned_net_listener, owned_net_connection;
     XrtPipeWait pipe_wait;
     RbcTaskGroup *group;
@@ -923,6 +929,9 @@ static void rbc_drop_waits(XrRbcStack *stack) {
     xrt_sched_local_owners_drop(stack->scheduler, stack->task_owners);
     xrt_native_connect_drop(&stack->connector);
     xrt_native_accept_drop(&stack->acceptor);
+#ifdef XR_PRODUCT_NET_TLS
+    xrt_native_net_tls_handshake_drop(&stack->tls_handshake);
+#endif
     xrt_native_pipe_drop(&stack->pipe_wait);
     if (stack->timeout_wait) {
         (void)xrt_sched_unwind_release(stack->scheduler,stack->timeout_wait);

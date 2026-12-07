@@ -68,14 +68,10 @@ typedef struct XrtNativeNetAcceptCall {
 } XrtNativeNetAcceptCall;
 
 XRAY_API XrtManagedStatus xrt_native_net_accept_begin(XrtAcceptWait *, const XrtNativeNetAcceptCall *, uint32_t source);
-typedef struct XrtAcceptTaskCapture {
-    XrtTaskHandle held, borrowed;
-} XrtAcceptTaskCapture;
-/* The continuation's managed and Task captures acquire together before its
- * active frame detaches. A failure leaves the original owners in place. */
+/* The pending accept must be owned by the active frame's execution. */
 XRAY_API XrtManagedStatus xrt_native_net_accept_park(const XrtAcceptWait *,
     XrtManagedRoot *, XrtManagedFrame *, XrtManagedFrame **,
-    const XrtManagedFrameCapture *, size_t, const XrtAcceptTaskCapture *, size_t);
+    const XrtManagedFrameCapture *, size_t, const XrtTaskFrameCapture *, size_t);
 XRAY_API XrtManagedStatus xrt_native_net_accept_finish(XrtAcceptWait *);
 XRAY_API void xrt_native_accept_drop(XrtAcceptWait *);
 
