@@ -20,7 +20,7 @@ fn run() {
     var owner = mem.allocZeroed(4)
     unsafe {
         mem.withSliceMut<u8>(owner.borrowPtr(), len(owner), ref owner,
-            fn(view: ref Slice<u8>) {
+            fn(view: MutSlice<u8>) {
                 view[0] = 42
                 view[3] = 99
             })

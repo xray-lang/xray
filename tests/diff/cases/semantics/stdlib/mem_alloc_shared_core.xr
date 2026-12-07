@@ -28,7 +28,7 @@ fn run() {
 {
         unsafe {
             mem.withSliceMut<u8>(p.borrowPtr(), len(p), ref p,
-                fn(rw: ref Slice<u8>) {
+                fn(rw: MutSlice<u8>) {
                     rw[0] = 43
                     print(rw[0])
                 })
