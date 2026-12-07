@@ -7,11 +7,12 @@
  * proc_self_unix.c - Current-process queries without spawning dependencies
  */
 #include "../os_proc.h"
-#include "../os_thread.h"
 #include "../../base/xfileio.h"
 #include "../../base/xio_policy.inc.h"
 #include "../../shared/xr_utf8_core.h"
 #include "../../shared/xr_path_limit.h"
+#include <errno.h>
+#include <pthread.h>
 #include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -152,7 +153,7 @@ XR_FUNC XrOsIoStatus xr_os_io_system_homedir(const XrOsIoPolicy *policy, char **
 /* The owned POSIX environment provider serializes access to libc storage.
  * Allocation and cancellation callbacks can reenter host queries and run
  * outside this lock. */
-static xr_mutex_t environment_lock = XR_MUTEX_INITIALIZER;
+static pthread_mutex_t environment_lock = PTHREAD_MUTEX_INITIALIZER;
 
 XR_FUNC XrOsIoStatus xr_os_io_environment_get(const XrOsIoPolicy *policy,
     const char *name, char **output) {
@@ -165,16 +166,19 @@ XR_FUNC XrOsIoStatus xr_os_io_environment_get(const XrOsIoPolicy *policy,
     char *result = NULL;
     size_t capacity = 0;
     for (;;) {
-        xr_mutex_lock(&environment_lock);
+        if (pthread_mutex_lock(&environment_lock) != 0) {
+            io_status(&io, XR_OS_IO_IO);
+            break;
+        }
         const char *value = getenv(name);
         if (!value) io_status(&io, XR_OS_IO_NOT_FOUND);
         else (void)io_length(&io, value, &length);
         if (io.status == XR_OS_IO_OK && length < capacity) {
             memcpy(result, value, length + 1);
-            xr_mutex_unlock(&environment_lock);
+            (void)pthread_mutex_unlock(&environment_lock);
             break;
         }
-        xr_mutex_unlock(&environment_lock);
+        (void)pthread_mutex_unlock(&environment_lock);
         if (io.status != XR_OS_IO_OK) break;
         io_free(&io, result);
         capacity = length + 1;
@@ -203,13 +207,14 @@ XR_FUNC XrOsIoStatus xr_os_io_environment_set(const XrOsIoPolicy *policy,
      * Once admitted, setenv copies the caller's strings into libc storage. */
     for (;;) {
         if (!current(policy->context)) return XR_OS_IO_CANCELLED;
-        if (xr_mutex_trylock(&environment_lock)) break;
-        xr_mutex_lock(&environment_lock);
-        xr_mutex_unlock(&environment_lock);
+        const int lock_result = pthread_mutex_trylock(&environment_lock);
+        if (lock_result == 0) break;
+        if (lock_result != EBUSY || pthread_mutex_lock(&environment_lock) != 0) return XR_OS_IO_IO;
+        (void)pthread_mutex_unlock(&environment_lock);
     }
     const int result = value ? setenv(name, value, 1) : unsetenv(name);
     const int error = result ? errno : 0;
-    xr_mutex_unlock(&environment_lock);
+    (void)pthread_mutex_unlock(&environment_lock);
 
     if (error == ENOMEM) return XR_OS_IO_OUT_OF_MEMORY;
     *output = result == 0;
