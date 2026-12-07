@@ -197,34 +197,50 @@ static int temp_long_positive(void) {
     fprintf(stderr,"file temp actual long root UTF16=%zu\n",wcslen(temp_long_root_path));
     return temp_visible(root,false)&&temp_visible(root,true);
 }
-static int temp_drive_relative(void) {
-    wchar_t previous[32768], absolute[32768], raw[32768];
-    DWORD count=GetCurrentDirectoryW(32768,previous);
-    CHECK(count && count<32768 && SetCurrentDirectoryW(paths.child));
-    char drive[3]={(char)paths.child[0],':',0};
-    XrOsIoPolicy policy=test_policy();
-    for(unsigned directory=0;directory<2;++directory) {
-        XrOsFileTempOwner owner={0};bool created=false;
-        XrOsFileTempRequest request={&policy,{drive,2},&metadata_memory,test_current,temp_prepare};
-        XrOsIoStatus status=directory?xr_os_io_temp_directory(&request,&owner,&created):
-            xr_os_io_temp_file(&request,&owner,&created);
-        CHECK(status==XR_OS_IO_OK && created && owner.state && temp_prepared);
-        CHECK(!strncmp(temp_prepared,drive,2) && temp_prepared[2]=='x');
-        CHECK(xr_win_utf8_to_utf16(temp_prepared,strlen(temp_prepared),raw,32768));
-        count=GetFullPathNameW(raw,32768,absolute,NULL);
-        CHECK(count && count<32768 && !wcsncmp(absolute,paths.child,wcslen(paths.child)));
-        count=GetFinalPathNameByHandleW(temp_child,raw,32768,FILE_NAME_NORMALIZED|VOLUME_NAME_DOS);
-        CHECK(count && count<32768);
-        const wchar_t *actual=!wcsncmp(raw,L"\\\\?\\",4)?raw+4:raw;
-        const wchar_t *expected=!wcsncmp(absolute,L"\\\\?\\",4)?absolute+4:absolute;
-        CHECK(CompareStringOrdinal(actual,-1,expected,-1,TRUE)==CSTR_EQUAL);
-        CHECK(xr_os_io_temp_finish(&policy,&owner,false)==XR_OS_IO_OK && !owner.state);
-        CHECK(GetFileAttributesW(absolute)==INVALID_FILE_ATTRIBUTES);
-        temp_drop_prepared();
-        CHECK(!metadata_memory.live && !metadata_memory.held);
-    }
-    CHECK(SetCurrentDirectoryW(previous));
+static bool temp_matches_node(HANDLE created, const wchar_t *path) {
+    HANDLE observed = CreateFileW(path, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (observed == INVALID_HANDLE_VALUE) return false;
+    FILE_ID_INFO actual, expected;
+    bool matches = GetFileInformationByHandleEx(created, FileIdInfo, &actual, sizeof(actual)) &&
+        GetFileInformationByHandleEx(observed, FileIdInfo, &expected, sizeof(expected)) &&
+        actual.VolumeSerialNumber == expected.VolumeSerialNumber &&
+        !memcmp(actual.FileId.Identifier, expected.FileId.Identifier, sizeof(actual.FileId.Identifier));
+    return CloseHandle(observed) && matches;
+}
+static int temp_drive_relative_case(const char *drive, bool directory) {
+    XrOsIoPolicy policy = test_policy();
+    XrOsFileTempOwner owner = {0};
+    bool created = false;
+    XrOsFileTempRequest request = {&policy, {drive, 2}, &metadata_memory, test_current, temp_prepare};
+    XrOsIoStatus status = directory ? xr_os_io_temp_directory(&request, &owner, &created) :
+        xr_os_io_temp_file(&request, &owner, &created);
+    wchar_t raw[32768], absolute[32768], expected[32768];
+    bool prepared = status == XR_OS_IO_OK && created && owner.state && temp_prepared;
+    bool relative_leaf = prepared && !strncmp(temp_prepared, drive, 2) && temp_prepared[2] == 'x' &&
+        xr_win_utf8_to_utf16(temp_prepared, strlen(temp_prepared), raw, 32768) && !wcspbrk(raw + 2, L"\\/:");
+    /* A short directory alias and its long spelling can resolve to the same node. */
+    int length = relative_leaf && wide_join(absolute, paths.child, raw + 2) ?
+        swprintf(expected, 32768, L"\\\\?\\%ls", absolute) : 0;
+    bool same_node = length > 0 && length < 32768 && temp_matches_node(temp_child, expected);
+    XrOsIoStatus rolled_back = xr_os_io_temp_finish(&policy, &owner, false);
+    temp_drop_prepared();
+    CHECK(rolled_back == XR_OS_IO_OK && !owner.state);
+    CHECK(prepared && relative_leaf);
+    CHECK(same_node);
+    CHECK(GetFileAttributesW(expected) == INVALID_FILE_ATTRIBUTES);
+    CHECK(!metadata_memory.live && !metadata_memory.held);
     return 1;
+}
+static int temp_drive_relative(void) {
+    wchar_t previous[32768];
+    DWORD count = GetCurrentDirectoryW(32768, previous);
+    CHECK(count && count < 32768 && SetCurrentDirectoryW(paths.child));
+    char drive[3] = {(char)paths.child[0], ':', 0};
+    int passed = temp_drive_relative_case(drive, false) && temp_drive_relative_case(drive, true);
+    CHECK(SetCurrentDirectoryW(previous));
+    return passed;
 }
 #include "file_temp_managed.inc.c"
 #include "file_temp_transport_win.inc.c"
