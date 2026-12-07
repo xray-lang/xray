@@ -225,7 +225,9 @@ XR_FUNC XrOsIoStatus xr_os_io_environment_set(const XrOsIoPolicy *policy,
         else {
             const DWORD error = GetLastError();
             const XrOsIoStatus status = io_windows_status(error);
-            if (status == XR_OS_IO_OUT_OF_MEMORY) io_status(&io, status);
+            /* An already absent key satisfies a deletion request. */
+            if (!value && error == ERROR_ENVVAR_NOT_FOUND) *output = true;
+            else if (status == XR_OS_IO_OUT_OF_MEMORY) io_status(&io, status);
             else if (error == ERROR_SUCCESS || error == ERROR_BAD_ENVIRONMENT)
                 io_status(&io, XR_OS_IO_IO);
             else *output = false;

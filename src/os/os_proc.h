@@ -211,8 +211,8 @@ XR_FUNC XrOsIoStatus xr_os_io_system_username(const XrOsIoPolicy *policy, char *
 XR_FUNC XrOsIoStatus xr_os_io_system_homedir(const XrOsIoPolicy *policy, char **output);
 XR_FUNC XrOsIoStatus xr_os_io_environment_get(const XrOsIoPolicy *policy,
     const char *name, char **output);
-/* NULL value deletes; a nonNULL empty value sets an empty string.
- * A normal OS refusal publishes false; allocation and control failure preserve
+/* NULL value ensures the key is absent; a nonNULL empty value sets an empty
+ * string. A normal OS refusal publishes false; allocation and control failure preserve
  * output. The synchronous check borrows policy.context only until this returns.
  * The POSIX owned get/set pair shares a lock. Raw process environment readers
  * and writers outside this pair require separate coordination with mutation. */
