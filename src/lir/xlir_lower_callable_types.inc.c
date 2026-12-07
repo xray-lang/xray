@@ -74,8 +74,14 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
     }
     if (good && (!shape.result || shape.result == XR_LIR_U32 || shape.result_element == XR_LIR_RUNE))
         good = lower_unsupported(c, "callable result physical type");
-    if (good && throws && !xr_lir_internal_throwing_callable_abi(c->module, &shape))
-        good = lower_unsupported(c, "throwing callable parameter, success or error carrier");
+    if (good && throws && !xr_lir_internal_throwing_callable_abi(c->module, &shape)) {
+        const char *carrier = "throwing callable parameter or success carrier";
+        if (shape.result == XR_LIR_UNIT)
+            carrier = "throwing Unit callable parameter or error carrier";
+        else if (!xr_lir_fieldless_error(c->module, shape.error_type, NULL))
+            carrier = "throwing callable error carrier";
+        good = lower_unsupported(c, carrier);
+    }
     if (good) good = lower_build(c, xr_lir_callable_type(c->module, &shape, &c->constructed_types[index]));
     xr_free(parameters);
     return good;
