@@ -1440,7 +1440,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         const XrRbcFunctionCallableParameters parameters = module->function_callable_parameters[function - module->functions];
         const XrRbcValueAccess cleanup = {.operation=XR_RBC_VALUE_CLEANUP_CLASS_BOOL_CLEAR,
             .source=a.other,.other=a.count,.index=a.first};
-        return signature->flags == XR_LIR_CALLABLE_NO_SUSPEND && !signature->parameter_count &&
+        return !(signature->flags & ~XR_LIR_CALLABLE_NO_SUSPEND) && !signature->parameter_count &&
             !signature->error_type && rbc_callable_unit_result(signature) &&
             parameters.count == 1 && parameters.rows && parameters.rows[0].parameter == 1 &&
             parameters.rows[0].contract.mode == XR_PARAM_READ && !parameters.rows[0].contract.escaping &&

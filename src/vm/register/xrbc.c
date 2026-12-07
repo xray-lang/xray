@@ -153,6 +153,7 @@ typedef struct {
     bool group_wait;
     bool resuming_wait;
     bool guarded_wait, guarded_dispatch;
+    size_t guarded_calls;
     XrtTaskResult guarded_dependency;
     XrtManagedStatus scope_open_status;
     XrRbcRegister *slots;
@@ -1529,19 +1530,21 @@ static void xr_rbc_dispatch_task(void *context) {
     stack->task_wait = 0;
     stack->group_wait = false;
     stack->await_result = false;
-    xr_rbc_dispatch(execution);
-    if (execution->pending->status != rbc_guarded_dispatch_needed) return;
+    if (!stack->guarded_calls) {
+        xr_rbc_dispatch(execution);
+        if (execution->pending->status != rbc_guarded_dispatch_needed) return;
+    }
 
-    /* Synchronous callbacks use the same register loop even when they nest.
-     * Start a landing pad only on a turn that reaches the first guard. */
+    /* Nested callbacks share one register loop. Keep their real activation
+     * marks when the actor publishes a wait and install a fresh landing
+     * on the next turn. */
     XrtExecutionFailure failure = {0};
     stack->guarded_dispatch = true;
     bool completed = xrt_execution_task_guard(xr_rbc_dispatch, execution, &failure);
     stack->guarded_dispatch = false;
     if (!completed && failure.kind == XRT_FAILURE_TRY_ASSERT) xr_rbc_try_trace(execution, execution->pending);
-    bool released = rbc_value_unwind_guarded_calls(stack);
     if (!completed) xrt_execution_rethrow_take(&failure);
-    if (released && execution->pending->status == XR_RBC_OK)
+    if (stack->guarded_calls && execution->pending->status == XR_RBC_OK && !stack->task_wait)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);
 }
 
@@ -1646,6 +1649,7 @@ static void xr_rbc_root(void *context) {
         completed = xrt_execution_task_guard(rbc_root_unwind_groups, execution, &failure);
     }
     while (execution->stack.group) rbc_scope_pop(&execution->stack);
+    rbc_value_unwind_guarded_calls(&execution->stack);
     if (!completed) xrt_execution_rethrow_take(&failure);
 }
 
@@ -1710,6 +1714,11 @@ static XrtTaskStep rbc_worker_step(XrRbcExecution *child, const XrtTaskResult *d
             .wait_source=child->stack.task_wait_source};
     XrtTaskStep done = {.result.kind=XRT_TASK_VALUE};
 
+    if (child->stack.guarded_calls) {
+        rbc_drop_waits(&child->stack);
+        while (child->stack.group) rbc_scope_pop(&child->stack);
+        rbc_value_unwind_guarded_calls(&child->stack);
+    }
     /* After a suspension the scheduler already owns this frame and drops
      * it once the callback returns or unwinds to the task landing pad. */
     XrOsIoStatus retired = xrt_value_root_drain(&child->values);
@@ -1778,6 +1787,7 @@ static void rbc_generator_retire(RbcGenerator *generator) {
     XrRbcExecution *body = generator->body;
     generator->body = NULL;
     if (!body) return;
+    rbc_value_unwind_guarded_calls(&body->stack);
     XrOsIoStatus retired = xrt_value_root_drain(&body->values);
     rbc_task_drop(body);
     if (retired != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(retired), generator->source);
@@ -1951,6 +1961,7 @@ static void xr_rbc_stack_free(XrRbcStack *stack) {
     rbc_drop_waits(stack);
     if (stack->task_owners.slots != stack->inline_task_owners) xr_free(stack->task_owners.slots);
     while (stack->group) rbc_scope_pop(stack);
+    rbc_value_unwind_guarded_calls(stack);
     xr_rbc_values_free(stack);
     xrt_managed_ops_drop(stack->owned_net_listener.ops);
     xrt_managed_ops_drop(stack->owned_net_connection.ops);

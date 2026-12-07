@@ -4,7 +4,7 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     },
-    "stdout": "445\ncallback-17-界\nfalse\nfalse\ntrue\n1\nfalse\n29\nfalse\n",
+    "stdout": "445\ncallback-17-\u754c\nfalse\nfalse\ntrue\n1\nfalse\n29\nfalse\n",
     "stderr": "",
     "c_count": {
       "xrt_native_guarded_unit_call(": 1
@@ -14,7 +14,13 @@
     "lowering_error": ":8:9: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
   },
   "reject_unqualified_call": {
-    "lowering_error": ":8:9: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "false\n",
+    "stderr": "",
+    "native_lowering_error": ":8:9: suspending guarded callback requires native continuation lowering"
   },
   "resource_failure": {
     "exit": 1,
@@ -58,5 +64,14 @@
       "xrt_native_task_stage_step(": 2,
       "xrt_native_task_publish_step(": 2
     }
+  },
+  "wait_release": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "scoped member\nfalse\n445\ncallback-17-\u754c\nfalse\nfalse\n1\nfalse\ntrue\n29\nfalse\n",
+    "stderr": "",
+    "native_lowering_error": ":9:9: suspending guarded callback requires native continuation lowering"
   }
 }

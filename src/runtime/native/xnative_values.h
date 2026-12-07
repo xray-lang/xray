@@ -126,6 +126,8 @@ XR_FUNC void xrt_native_json_scalar_display_create(XrtManagedFrame *, size_t slo
  * class locations and no backing, owner slot or activation is allocated. */
 XR_FUNC XrtManagedStatus xrt_class_atomic_i64_rmw(const XrtManagedHeader *, const XrtValuePlan *,
     uint32_t field, int64_t operand, bool subtract, uint32_t order, uint32_t source, int64_t *previous);
+XR_FUNC XrtManagedStatus xrt_class_atomic_bool_release_borrow(const XrtManagedHeader *,
+    const XrtValuePlan *, uint32_t nested, uint32_t field, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_class_atomic_bool_release_clear(const XrtManagedHeader *,
     const XrtValuePlan *, uint32_t nested, uint32_t field, uint32_t source);
 XR_FUNC bool xrt_native_atomic_matches(const XrtManagedHeader *, XrtValueKind);

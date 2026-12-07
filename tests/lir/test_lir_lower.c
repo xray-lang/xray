@@ -79,7 +79,7 @@ static char *read_file(const char *directory, const char *name, const char *suff
     text[length] = 0;
     return text;
 }
-static XrLirLowered lower_text(const char *text) {
+static XrLirLowered lower_checked_text(const char *text) {
     SourceFixture fixture = source_fixture(text);
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
@@ -103,6 +103,10 @@ static XrLirLowered lower_text(const char *text) {
           output.entry.id);
     CHECK(!failure.owned_path && failure.diagnostic.status == XR_LIR_OK);
     OK(xr_lir_verify(output.module, NULL));
+    return output;
+}
+static XrLirLowered lower_text(const char *text) {
+    XrLirLowered output = lower_checked_text(text);
     XrLirFunctionView entry;
     OK(xr_lir_function_view(output.module, output.entry, &entry));
     CHECK(entry.name_length == 4 && !memcmp(entry.name, "main", 4));
@@ -1417,9 +1421,9 @@ static void assertion_declaration_and_scope_sources(const char *programs) {
         xr_lir_lowered_free(&output);
     }
 }
-static void guarded_unit_admission(const char *programs) {
-    char *text = read_file(programs, "../../fixtures/lir_cli/guarded_unit_call/resource_failure", "xr");
-    XrLirLowered lowered = lower_text(text);
+static void guarded_unit_admission(const char *programs, const char *fixture) {
+    char *text = read_file(programs, fixture, "xr");
+    XrLirLowered lowered = lower_checked_text(text);
     xr_free(text);
     XrLirInstructionView *guard = NULL;
     uint32_t caller = 0;
@@ -2004,7 +2008,8 @@ int main(int argc, char **argv) {
     callable_source();
     throwing_callable_source();
     assertion_declaration_and_scope_sources(argv[1]);
-    guarded_unit_admission(argv[1]);
+    guarded_unit_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/resource_failure");
+    guarded_unit_admission(argv[1], "../../fixtures/lir_cli/guarded_unit_call/wait_release");
     class_layout_sources();
     class_method_local_control();
     class_method_evaluation_control();

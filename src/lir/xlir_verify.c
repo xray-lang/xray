@@ -1488,7 +1488,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             f->parameters[0] != v->operands[1] || f->parameters[1] != v->operands[0] ||
             !v->callee || v->callee > m->function_count || !xr_lir_class_payload(m, f->parameter_types[0], NULL) ||
             xr_lir_callable_type_view(m, f->parameter_types[1], &signature) != XR_LIR_OK ||
-            signature.flags != XR_LIR_CALLABLE_NO_SUSPEND || signature.throws ||
+            (signature.flags & ~XR_LIR_CALLABLE_NO_SUSPEND) || signature.throws ||
             signature.parameter_count || signature.result != XR_LIR_UNIT)
             goto invalid;
         return XR_LIR_OK;

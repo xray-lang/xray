@@ -56,8 +56,8 @@ typedef struct RbcFormalOwner {
 static const XrRbcStatus rbc_guarded_dispatch_needed = (XrRbcStatus)(XR_RBC_TEST_TIMEOUT + 1);
 
 typedef struct RbcGuardedCall {
-    const XrRbcValueAccess *access;
-    XrtExecutionFrameBoundary frames;
+    XrtManagedHeader *release;
+    XrtManagedFrame *boundary;
 } RbcGuardedCall;
 
 struct RbcValueActivation {
@@ -445,7 +445,7 @@ static XR_AINLINE void rbc_value_activation_restart(RbcValueActivation *activati
     activation->backings_ready = activation->receiving_call = activation->inline_owner_reads = false;
     activation->invoke_error = activation->invoke_status = 0;
     activation->receiving_slice_call = NULL;
-    if (activation->guard) activation->guard->access = NULL;
+    XR_DCHECK(!activation->guard || !activation->guard->release, "reused activations own no guarded invocation");
     activation->payload = NULL;
     for (uint32_t p = 0; formals && p < activation->code->parameter_count; ++p) {
         activation->parameters[p] = (RbcValueOrigin){0};
@@ -1474,9 +1474,12 @@ static XR_AINLINE void rbc_value_leave(XrRbcStack *stack, RbcValueActivation *ac
         stack->slots[base + activation->invoke_status].bits = failed ? 1u : 0u;
     }
     RbcValueActivation *caller = activation->previous;
-    if (caller && caller->guard && caller->guard->access && caller->depth == stack->depth - 1) {
-        xrt_execution_finish_frames(caller->guard->frames, true);
-        caller->guard->access = NULL;
+    if (caller && caller->guard && caller->guard->release && caller->depth == stack->depth - 1) {
+        XR_CHECK(xrt_managed_frame_boundary(stack->values->root) == caller->guard->boundary,
+            "a returning callback retires its own managed frames");
+        xrt_managed_drop(caller->guard->release);
+        caller->guard->release = NULL;
+        --stack->guarded_calls;
     }
     stack->values->top = caller;
     rbc_value_retire_activation(stack->values, activation);
@@ -1662,28 +1665,42 @@ static XrRbcStatus rbc_value_guarded_unit_call(const XrRbcModule *module, XrRbcS
         stack->frames[stack->depth - 1].pc = pc - 1;
         return rbc_guarded_dispatch_needed;
     }
-    XR_CHECK(caller->guard && !caller->guard->access, "the caller only marks its current synchronous invocation");
-    caller->guard->frames = xrt_execution_frame_boundary(xrt_value_root_current(source));
-    caller->guard->access = access;
+    XR_CHECK(caller->guard && !caller->guard->release, "the caller only marks its current invocation");
+    const XrLirValueHome *home = rbc_value_home(caller->code, access->other);
+    const XrtManagedHeader *receiver = NULL;
+    XrtBoundClass binding = {0};
+    XrtManagedStatus status = rbc_value_borrow_header(rbc_value_origin(caller, access->other), home, &receiver);
+    if (status == XRT_MANAGED_OK)
+        status = stack->layout ? xrt_module_layout_class(stack->layout, home->type, &binding) :
+            xrt_value_image_class(rbc_value_plan_owner(stack)->plans, home->type, &binding);
+    XrtManagedHeader *release = NULL;
+    if (status == XRT_MANAGED_OK)
+        status = xrt_class_atomic_bool_release_borrow(receiver, binding.plan, access->count, access->first, &release);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    if (!xrt_managed_retain(release)) {
+        xrt_native_atomic_bool_store(release, false, XR_ORDER_RELEASE, source);
+        xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source);
+    }
+    caller->guard->boundary = xrt_managed_frame_boundary(stack->values->root);
+    caller->guard->release = release;
+    ++stack->guarded_calls;
     XrRbcValueAccess invocation = {.operation=XR_RBC_VALUE_FUNCTION_CALL,
         .source=access->source,.index=access->index};
-    XrRbcStatus status = rbc_value_call(module, stack, caller, invocation, pc, source);
-    if (status == XR_RBC_OUT_OF_MEMORY) xrt_native_managed_failure(XRT_MANAGED_OOM, source);
-    if (status == XR_RBC_OK && stack->depth != caller->depth + 1)
+    XrRbcStatus invoked = rbc_value_call(module, stack, caller, invocation, pc, source);
+    if (invoked == XR_RBC_OUT_OF_MEMORY) xrt_native_managed_failure(XRT_MANAGED_OOM, source);
+    if (invoked == XR_RBC_OK && stack->depth != caller->depth + 1)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    return status;
+    return invoked;
 }
 
-static bool rbc_value_unwind_guarded_calls(XrRbcStack *stack) {
+static void rbc_value_unwind_guarded_calls(XrRbcStack *stack) {
+    if (!stack->guarded_calls) return;
     XrRbcValueRuntime *runtime = stack->values;
-    if (!runtime) return false;
-    bool released = false;
-    for (RbcValueActivation *caller = runtime->top; caller; caller = caller->previous) {
+    for (RbcValueActivation *caller = runtime->top; caller && stack->guarded_calls; caller = caller->previous) {
         RbcGuardedCall *guard = caller->guard;
-        if (!guard || !guard->access) continue;
-        const XrRbcValueAccess *access = guard->access;
-        guard->access = NULL;
-        xrt_execution_finish_frames(guard->frames, false);
+        if (!guard || !guard->release) continue;
+        XR_CHECK(xrt_managed_frame_unwind(runtime->root, guard->boundary) == XRT_MANAGED_OK,
+            "the callback only unwinds its own managed frames");
         /* The Frame walk retires managed payloads before their VM homes. */
         while (runtime->top != caller) {
             RbcValueActivation *child = runtime->top;
@@ -1699,21 +1716,12 @@ static bool rbc_value_unwind_guarded_calls(XrRbcStack *stack) {
         }
         while (stack->closure_scope_count && stack->closure_scopes[stack->closure_scope_count - 1].depth > caller->depth)
             --stack->closure_scope_count;
-        const XrLirValueHome *home = rbc_value_home(caller->code, access->other);
-        const XrtManagedHeader *receiver = NULL;
-        XrtBoundClass binding = {0};
-        XR_CHECK(rbc_value_borrow_header(rbc_value_origin(caller, access->other), home, &receiver) == XRT_MANAGED_OK,
-            "the deferred receiver is the caller's existing borrow");
-        XrtManagedStatus bound = stack->layout ? xrt_module_layout_class(stack->layout, home->type, &binding) :
-            xrt_value_image_class(rbc_value_plan_owner(stack)->plans, home->type, &binding);
-        XR_CHECK(bound == XRT_MANAGED_OK, "the receiver uses its already bound Class plan");
-        bool previous_mask = xrt_native_task_mask_cleanup();
-        XR_CHECK(xrt_class_atomic_bool_release_clear(receiver, binding.plan, access->count, access->first, 0) ==
-            XRT_MANAGED_OK, "verified cleanup borrows its live immutable Atomic field");
-        xrt_native_task_restore_cleanup_mask(previous_mask);
-        released = true;
+        xrt_native_atomic_bool_store(guard->release, false, XR_ORDER_RELEASE, 0);
+        xrt_managed_drop(guard->release);
+        guard->release = NULL;
+        --stack->guarded_calls;
     }
-    return released;
+    XR_CHECK(!stack->guarded_calls, "every armed guarded invocation has an activation");
 }
 
 static void rbc_task_error_tag(uint8_t *address,size_t width,uint32_t ordinal) {

@@ -135,8 +135,9 @@ def main() -> None:
             source = work / source.name
             source.write_text(program, encoding="utf-8")
         lowering_error = first_case.get("lowering_error")
+        native_lowering_error = first_case.get("native_lowering_error")
         products = work
-        if lowering_error is not None:
+        if lowering_error is not None or native_lowering_error is not None:
             products = work / f"{label}-products"
             products.mkdir()
         generated = products / f"{label}.c"
@@ -204,6 +205,12 @@ def main() -> None:
                 trace_expected = (expected[0], expected[1], trace_stderr)
                 if traced != trace_expected:
                     failures.append((name, "VM opt-in trace", traced, trace_expected))
+        if native_lowering_error is not None:
+            expected = (1, b"", f"{source}{native_lowering_error}\n".encode("utf-8"))
+            built = build_native(label, source, executable)
+            if emitted != expected or built != expected or any(products.iterdir()):
+                failures.append((label, "native lowering refusal", emitted, built, expected))
+            continue
         if emitted[0] or not generated.is_file():
             failures.append((label, "C emission", emitted))
             if not variant_sources:

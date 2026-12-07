@@ -2539,8 +2539,8 @@ static bool lower_guarded_unit_call(const Lower *c, const XrXirFunction *f, cons
         !lower_class_bool_cleanup_chain(c, f, frontier)) return false;
     const XrXirTypeNode *callable = xr_xir_type_node(c->source->types, f->parameters[1]);
     return callable && callable->kind == XR_XIR_TYPE_CALLABLE &&
-        (callable->flags & (XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_REST)) ==
-            XR_XIR_CALLABLE_NO_SUSPEND && !callable->parameter_count &&
+        !(callable->flags & (XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_REST)) &&
+        !callable->parameter_count &&
         callable->result == XR_XIR_UNIT && callable->element == XR_XIR_NEVER;
 }
 

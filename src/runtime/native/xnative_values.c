@@ -1404,9 +1404,9 @@ XR_FUNC XrtManagedStatus xrt_class_atomic_i64_rmw(const XrtManagedHeader *owner,
     return status;
 }
 
-static XrtManagedStatus class_bool_release_cell(const XrtManagedHeader *owner,
+XR_FUNC XrtManagedStatus xrt_class_atomic_bool_release_borrow(const XrtManagedHeader *owner,
     const XrtValuePlan *plan, uint32_t nested, uint32_t field, XrtManagedHeader **cell) {
-    if (!owner || !plan) return XRT_MANAGED_ARGUMENT;
+    if (!owner || !plan || !cell || *cell) return XRT_MANAGED_ARGUMENT;
     if (nested) {
         const void *location = NULL;
         const XrtValuePlan *selected = NULL;
@@ -1424,7 +1424,7 @@ static XrtManagedStatus class_bool_release_cell(const XrtManagedHeader *owner,
 XR_FUNC XrtManagedStatus xrt_class_atomic_bool_release_clear(const XrtManagedHeader *owner,
     const XrtValuePlan *plan, uint32_t nested, uint32_t field, uint32_t source) {
     XrtManagedHeader *cell = NULL;
-    XrtManagedStatus status = class_bool_release_cell(owner, plan, nested, field, &cell);
+    XrtManagedStatus status = xrt_class_atomic_bool_release_borrow(owner, plan, nested, field, &cell);
     if (status == XRT_MANAGED_OK) xrt_native_atomic_bool_store(cell, false, XR_ORDER_RELEASE, source);
     return status;
 }
@@ -1466,7 +1466,7 @@ XRAY_API XrtTaskStep xrt_native_guarded_unit_step(XrtTaskStep (*start)(void *), 
     XR_CHECK(start && release, "the verified Step entry and release descriptor are present");
     XrtBoundClass binding = native_class_bound(release->image, release->type, source);
     XrtManagedHeader *cell = NULL;
-    XrtManagedStatus status = class_bool_release_cell(release->instance, binding.plan, nested, release->field, &cell);
+    XrtManagedStatus status = xrt_class_atomic_bool_release_borrow(release->instance, binding.plan, nested, release->field, &cell);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     return xrt_task_guarded_unit_step(start, context, cell, source);
 }

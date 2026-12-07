@@ -595,9 +595,14 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         c_text(c,", NULL};\n");
     } else if (v->op == XR_LIR_GUARDED_UNIT_CALL) {
         XrLirInstructionView cleanup;
-        if (c_callable_can_step(c, c_value_type(c, v->operands[0])) ||
+        XrLirCallableType signature;
+        if (!c_callable_type(c, c_value_type(c, v->operands[0]), &signature) ||
             !xr_lir_class_bool_cleanup(c->request->module, v->callee, &cleanup)) {
             c_error(c, XR_LIR_C_INVALID_LIR, "guarded callback lost its registered release");
+            return;
+        }
+        if (!(signature.flags & XR_LIR_CALLABLE_NO_SUSPEND)) {
+            c_error(c, XR_LIR_C_UNSUPPORTED, "suspending guarded callback requires native continuation lowering");
             return;
         }
         const XrLirValueHome *receiver = &c->homes->values[v->operands[1]];
