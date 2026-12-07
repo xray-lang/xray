@@ -44,6 +44,14 @@
     "stdout": "42\ncaught\n",
     "stderr": ""
   },
+  "nonescaping_scalar_callback": {
+    "exit": 0,
+    "stdout": "12\ntrue\n11\ntrue\n",
+    "stderr": ""
+  },
+  "nonescaping_scalar_callback_suspending_receiver": {
+    "lowering_error": ":12:5: INVOKE is not supported by LIR lowering yet"
+  },
   "state_closure_managed_error": {
     "exit": 0,
     "stdout": "retained-1-\u754c\nretained-2-\u754c\n2\n",

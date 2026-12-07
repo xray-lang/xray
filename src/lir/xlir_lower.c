@@ -2076,6 +2076,17 @@ static bool lower_invoke_ordinary_result(const Lower *c, XrXirType type, XrLirTy
         xr_lir_invoke_edge_owner_type(c->module, result);
 }
 
+static bool lower_invoke_scalar_callback(const XrLirCallableType *callback) {
+    if (callback->flags != XR_LIR_CALLABLE_NO_SUSPEND || callback->result_element ||
+        lir_pod_scalar(callback->result) >= XR_POD_SCALAR_COUNT) return false;
+    for (uint32_t p = 0; p < callback->parameter_count; ++p) {
+        XrLirCallableParameter parameter = callback->parameters[p];
+        if (parameter.mode != XR_PARAM_READ || parameter.escaping || parameter.array_element ||
+            lir_pod_scalar(parameter.type) >= XR_POD_SCALAR_COUNT) return false;
+    }
+    return true;
+}
+
 /* Closed XIR verifies each marker's unique predecessor and recoverable error. */
 static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirInstruction *call) {
     const LowerClassCall *method = lower_invoke_method(c, f, call);
@@ -2160,9 +2171,17 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         const XrXirTypeNode *node = xr_xir_type_node(c->source->types,type);
         if (!indirect && node && node->kind == XR_XIR_TYPE_CALLABLE) {
             XrLirCallableType callback;
-            if (xr_lir_callable_type_view(c->module, lower_type(c, type), &callback) == XR_LIR_OK &&
-                callback.throws && xr_lir_internal_throwing_callable_abi(c->module, &callback) &&
-                xr_lir_callable_accepts(c->module, lower_type(c, type),
+            XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+            /* This call may be checked before the target's formals are received. */
+            if (node->element == XR_XIR_NEVER && (node->flags & XR_XIR_CALLABLE_NO_SUSPEND) &&
+                !lower_receive_type(c, type)) return false;
+            XrLirType formal = lower_type(c, type);
+            if (xr_lir_callable_type_view(c->module, formal, &callback) == XR_LIR_OK &&
+                (callback.throws ? xr_lir_internal_throwing_callable_abi(c->module, &callback) :
+                    lower_invoke_scalar_callback(&callback) &&
+                    xr_xir_compile_specialization_suspend(c->request->closed, target, &suspend) == XR_XIR_OK &&
+                    suspend == XR_XIR_EFFECT_NONE) &&
+                xr_lir_callable_accepts(c->module, formal,
                     lower_type(c, xr_xir_operand_type(f, argument))) &&
                 xr_xir_declared_parameter_mode(c->source->types, type, callee->consume_parameters,
                     callee->consume_parameter_count, a) == XR_PARAM_READ &&
