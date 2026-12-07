@@ -357,10 +357,15 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return;
     }
     if (v->op == XR_LIR_HOST_PIPE_CLOSE) {
+        bool exec = v->bits == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE;
         c_text(c, "    ");
         c_value(c, v->result);
-        c_text(c, " = xrt_native_pipe_close(");
+        c_text(c, exec ? " = xrt_native_exec_pipe_close(" : " = xrt_native_pipe_close(");
         c_value(c, v->operands[0]);
+        if (exec) {
+            c_text(c, ", ");
+            c_value(c, v->operands[1]);
+        }
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         return;
     }

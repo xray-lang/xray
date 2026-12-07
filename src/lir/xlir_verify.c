@@ -912,7 +912,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 count == 2 && fields[0].type == XR_LIR_I64 && fields[1].type == XR_LIR_I64;
         }
         case XR_LIR_HOST_PIPE_CLOSE:
-            return v->bits == XR_NATIVE_CALLABLE_SYS_PIPE_CLOSE && a == XR_LIR_I64 && v->type == XR_LIR_I1;
+            return a == XR_LIR_I64 && v->type == XR_LIR_I1 &&
+                ((v->bits == XR_NATIVE_CALLABLE_SYS_PIPE_CLOSE && v->operand_count == 1) ||
+                 (v->bits == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE && v->operand_count == 2 && b == XR_LIR_I64));
         case XR_LIR_HOST_ONCE_GATE:
             return !f->cleanup_owner && v->bits == XR_NATIVE_CALLABLE_SYS_ONCE_GATE &&
                 v->type == XR_LIR_ATOMIC_BOOL;

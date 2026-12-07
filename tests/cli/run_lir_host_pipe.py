@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -49,14 +50,21 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory(prefix="host-pipe-", dir=args.output.resolve()) as scratch:
         work = Path(scratch)
+        stdlib = work / "stdlib"
+        shutil.copytree(root / "stdlib", stdlib)
+        with (stdlib / "os/os.xr").open("ab") as module:
+            module.write(b"\n" + (fixtures / "capture_close_observer.xr").read_bytes())
+        capture_env = dict(env, XRAY_STDLIB_PATH=str(stdlib))
+        cases.append(("capture_close", b"capture pipe endpoint roles\n", []))
         for name, expected, wrapper in cases:
             cwd = work / name
             cwd.mkdir()
             source = fixtures / f"{name}.xr"
             program = cwd / ("probe.exe" if os.name == "nt" else "probe")
-            runtime_env = dict(env, XRAY_WORKERS="1") if name in {"read_cancel", "write_cancel"} else env
+            case_env = capture_env if name == "capture_close" else env
+            runtime_env = dict(case_env, XRAY_WORKERS="1") if name in {"read_cancel", "write_cancel"} else case_env
             vm = run([*wrapper, binary, "run", source], cwd, "vm", runtime_env)
-            built = run([binary, "build", "--native", source, "-o", program], cwd, "build")
+            built = run([binary, "build", "--native", source, "-o", program], cwd, "build", case_env)
             assert built[0] == 0 and not built[2] and program.is_file(), (vm, built)
             native = run([*wrapper, program], cwd, "native", runtime_env)
             assert vm == native == (0, expected, b""), (name, vm, native)
@@ -73,6 +81,9 @@ def main() -> None:
             source = work / f"{private}.xr"
             source.write_text(f"import {{ {private} }} from sys\n", encoding="utf-8")
             reject(source, "1:1: error: import requires an exported declaration")
+        source = work / "__execPipeClose.xr"
+        source.write_text("import { __execPipeClose } from os\n", encoding="utf-8")
+        reject(source, "1:1: error: import requires an exported declaration")
 
         reject(fixtures / "read_nosuspend.xr",
                "3:14: error: declared no_suspend function may suspend or call an unqualified callable. "

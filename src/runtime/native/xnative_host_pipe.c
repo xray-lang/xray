@@ -203,26 +203,29 @@ XRAY_API bool xrt_native_pipe_open(int64_t *read_token, int64_t *write_token, ui
     return true;
 }
 
-XRAY_API bool xrt_native_pipe_close(int64_t token, uint32_t source) {
-    XrtValueRoot *root = xrt_execution_resource_root(source);
-    XrtBillingOwner *billing = NULL;
-    XrtHostPipes *pipes = xrt_native_values_pipes(root, &billing);
-    if (!pipes || token <= 0) return false;
-
+static XrOsIoStatus pipe_close_endpoint(XrtHostPipes *pipes, XrtBillingOwner *billing,
+    int64_t token, const XrOsPipeEnd *required, bool *closed) {
+    *closed = false;
+    if (!pipes || token <= 0) return XR_OS_IO_OK;
+    XrOsIoStatus status = XR_OS_IO_OK;
     xr_lock_acquire(&pipes->lock);
     XrtHostPipe **link = pipe_find(pipes, token);
     XrtHostPipe *pipe = *link;
-    bool closed = false;
     bool empty = false;
     if (pipe) {
         XrOsPipeEnd end = token == pipe->first_token ? XR_OS_PIPE_READ : XR_OS_PIPE_WRITE;
-        bool consumed = false;
-        closed = pipe->open[end] && xr_os_io_pipe_close_end(&pipe->owner, end, &consumed) == XR_OS_IO_OK && consumed;
-        if (closed) pipe->open[end] = false;
-        if (!pipe->open[0] && !pipe->open[1]) {
-            bool disposed = false;
-            (void)xr_os_io_pipe_dispose(&pipe->owner, &disposed);
-            empty = !pipe->owner.state;
+        if (!required || end == *required) {
+            if (pipe->open[end]) {
+                bool consumed = false;
+                status = xr_os_io_pipe_close_end(&pipe->owner, end, &consumed);
+                *closed = status == XR_OS_IO_OK && consumed;
+                if (*closed) pipe->open[end] = false;
+            }
+            if ((!required || *closed) && !pipe->open[0] && !pipe->open[1]) {
+                bool disposed = false;
+                status = xr_os_io_pipe_dispose(&pipe->owner, &disposed);
+                empty = !pipe->owner.state;
+            }
         }
         if (empty) *link = pipe->next;
     }
@@ -231,7 +234,32 @@ XRAY_API bool xrt_native_pipe_close(int64_t token, uint32_t source) {
         XrOsIoPolicy policy = xrt_host_io_policy(billing);
         policy.free(policy.context, pipe);
     }
+    return status;
+}
+
+XRAY_API bool xrt_native_pipe_close(int64_t token, uint32_t source) {
+    XrtValueRoot *root = xrt_execution_resource_root(source);
+    XrtBillingOwner *billing = NULL;
+    XrtHostPipes *pipes = xrt_native_values_pipes(root, &billing);
+    bool closed = false;
+    (void)pipe_close_endpoint(pipes, billing, token, NULL, &closed);
     return closed;
+}
+
+XRAY_API bool xrt_native_exec_pipe_close(int64_t read_token, int64_t write_token, uint32_t source) {
+    XrtValueRoot *root = xrt_execution_resource_root(source);
+    XrtBillingOwner *billing = NULL;
+    XrtHostPipes *pipes = xrt_native_values_pipes(root, &billing);
+    const XrOsPipeEnd read_end = XR_OS_PIPE_READ, write_end = XR_OS_PIPE_WRITE;
+    bool read_closed = true, write_closed = true;
+    XrOsIoStatus read_status = read_token == -1 ? XR_OS_IO_OK :
+        pipe_close_endpoint(pipes, billing, read_token, &read_end, &read_closed);
+    XrOsIoStatus write_status = write_token == -1 ? XR_OS_IO_OK :
+        pipe_close_endpoint(pipes, billing, write_token, &write_end, &write_closed);
+    /* A fault in the first end must not prevent retiring the second. */
+    XrOsIoStatus failure = read_status == XR_OS_IO_OK ? write_status : read_status;
+    if (failure != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(failure), source);
+    return read_closed && write_closed;
 }
 
 static void pipe_transfer_release(void *context) {
