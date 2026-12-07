@@ -376,14 +376,33 @@ jobs:
           with tempfile.TemporaryDirectory(prefix='stdlib-', dir=os.environ['RUNNER_TEMP']) as workspace:
               source = pathlib.Path(workspace) / 'src'
               subprocess.run(['git', 'worktree', 'add', '--detach', str(source), commit], check=True)
+              log_directory = pathlib.Path(source.anchor) / 'tmp' if sys.platform == 'win32' else None
+              created_log_directory = False
               try:
+                  # The frozen Log probe uses /tmp. On Windows it resolves to
+                  # the root of the drive holding the probe's working directory.
+                  if log_directory is not None:
+                      try:
+                          log_directory.mkdir()
+                          created_log_directory = True
+                      except FileExistsError:
+                          if not log_directory.is_dir() or log_directory.resolve() != log_directory:
+                              raise
+                      log_file = log_directory / 'xray_log_pure_module_direct.txt'
+                      if os.path.lexists(log_file):
+                          raise FileExistsError(log_file)
+                      print(f'Frozen Log fixture directory: {log_directory}', flush=True)
                   subprocess.run([sys.executable, str(source / 'scripts/stdlib_product_receipts.py'),
                                   'capture', '--checkout', str(source), '--binary', str(binary),
                                   '--commit', commit, '--all29', str(source / 'tests/smoke/all_stdlib_imports.xr'),
                                   '--output', str(root / 'build/stdlib-products'), '--jobs', '2',
                                   '--allow-base64-canonical-correction'], check=True)
               finally:
-                  subprocess.run(['git', 'worktree', 'remove', str(source)], check=True)
+                  try:
+                      if created_log_directory:
+                          log_directory.rmdir()
+                  finally:
+                      subprocess.run(['git', 'worktree', 'remove', str(source)], check=True)
       - name: Upload standard library product receipts
         if: ${{ !cancelled() && inputs.stdlib_receipts && steps.native-cc.outcome == 'success' && (runner.os == 'Windows' || runner.os == 'macOS') }}
         uses: actions/upload-artifact@v4
