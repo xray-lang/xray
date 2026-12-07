@@ -977,7 +977,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else ++c->location_count;
             }
             break;
-        case XR_LIR_BUFFER_ALLOC: case XR_LIR_BUFFER_LENGTH:
+        case XR_LIR_BUFFER_ALLOC: case XR_LIR_BUFFER_LENGTH: case XR_LIR_BUFFER_BORROW_PTR:
             c->runtime = c->arrays = true;
             if (c_located(&v->source)) ++c->location_count;
             break;

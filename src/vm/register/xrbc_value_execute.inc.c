@@ -3155,6 +3155,22 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status == XRT_MANAGED_OK) status = rbc_value_publish_leaf(activation, access.result);
         break;
     }
+    case XR_RBC_VALUE_BUFFER_BORROW_PTR: {
+        const XrLirValueHome *from = rbc_value_home(activation->code, access.source);
+        const XrLirValueHome *to = rbc_value_home(activation->code, access.result);
+        const XrtManagedHeader *owner = NULL;
+        XrtBoundClass pointer = {0}, storage = {0};
+        XrRbcValueClassResolver classes = {.stack=stack};
+        status = rbc_value_class_binding(&classes, from->type, &storage);
+        if (status == XRT_MANAGED_OK) status = rbc_value_class_binding(&classes, to->type, &pointer);
+        if (status == XRT_MANAGED_OK)
+            status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), from, &owner);
+        if (status == XRT_MANAGED_OK)
+            status = xrt_buffer_storage_borrow_pointer(activation->frame, to->temporary_first_owner,
+                pointer, owner, storage);
+        if (status == XRT_MANAGED_OK) status = rbc_value_publish_leaf(activation, access.result);
+        break;
+    }
     case XR_RBC_VALUE_BUFFER_ALLOC: {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
         XrtBoundClass binding = {0};

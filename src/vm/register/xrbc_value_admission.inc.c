@@ -1553,6 +1553,16 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return !a.other && a.index == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL && xr_rbc_module_code_owner(module) &&
             rbc_value_string(module,code,a.source,false) && rbc_value_array(module,code,a.result,true) &&
             rbc_value_kind(module,code,a.result) == XRT_VALUE_ARRAY_STRING;
+    case XR_RBC_VALUE_BUFFER_BORROW_PTR: {
+        if (!xr_rbc_module_code_owner(module) || a.index != XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR || a.other ||
+            !rbc_value_inline(module, code, a.source, false) || !rbc_value_inline(module, code, a.result, true))
+            return false;
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        const XrtValueImageType *from = &image->types[rbc_value_home(code, a.source)->type - 1];
+        const XrtValueImageType *to = &image->types[rbc_value_home(code, a.result)->type - 1];
+        return from->kind == XRT_VALUE_CLASS && from->class_storage == XR_NATIVE_DECLARATION_BUFFER_STORAGE &&
+            to->kind == XRT_VALUE_CLASS && to->class_storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR;
+    }
     case XR_RBC_VALUE_BUFFER_ALLOC: case XR_RBC_VALUE_BUFFER_LENGTH: {
         bool allocate = a.operation == XR_RBC_VALUE_BUFFER_ALLOC;
         uint32_t owner = allocate ? a.result : a.source;

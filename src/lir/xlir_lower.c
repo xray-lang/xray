@@ -121,7 +121,7 @@ typedef struct Lower {
     LowerOptionalErrorBlock **optional_errors;
     LowerCatchPlan *catch_errors;
     uint8_t *cleanup_leaves;
-    XrLirType owned_i64_cell, owned_map_cell, json_scalar, json_map, buffer_storage;
+    XrLirType owned_i64_cell, owned_map_cell, json_scalar, json_map, buffer_storage, buffer_pointer;
     XrLirFunction *functions, print, print_string, clocks[4];
     /* Per Checked function: consuming twin and LOWER_FORMAL_* per formal. */
     XrLirFunction *consuming;
@@ -378,6 +378,8 @@ static XrLirType lower_type(const Lower *c, XrXirType type) {
     }
     if (type == XR_XIR_JSON_VALUE) return c->json_scalar;
     if (type == XR_XIR_BUFFER_STORAGE) return c->buffer_storage;
+    const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
+    if (node && node->kind == XR_XIR_TYPE_MUT_PTR && node->element == XR_XIR_U8) return c->buffer_pointer;
     XrLirType owned = lower_constructed_type(c, type);
     if (owned && !xr_lir_array_inner_element(c->module, owned)) return owned;
     if (lower_set_type(c,type))return XR_LIR_SET_I64;
@@ -799,6 +801,13 @@ static bool lower_receive_nested_array(Lower *c, XrXirType inner) {
 
 /* Only admitted payloads and signatures receive physical type identities.
  * An unused source descriptor cannot change the retained program's frontier. */
+static bool lower_receive_buffer_carrier(Lower *c, uint32_t storage, const char *name, size_t length, XrLirType *type) {
+    const XrLirRecordIdentity identity = {.module=XR_NATIVE_BUFFER_STORAGE_MODULE,
+        .module_length=sizeof(XR_NATIVE_BUFFER_STORAGE_MODULE) - 1,.name=name,.name_length=(uint32_t)length,
+        .native_id=storage};
+    return *type || lower_build(c, xr_lir_internal_named_class_type(c->module,
+        &identity, NULL, 0, XR_LIR_TYPE_INVALID, type));
+}
 static bool lower_receive_type(Lower *c, XrXirType type) {
     XrLirType array_element = lower_array_element(c, type);
     c->module->needs_bool_array |= array_element == XR_LIR_I1;
@@ -810,13 +819,9 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     }
     if (type == XR_XIR_JSON_VALUE)
         return c->json_scalar || lower_build(c, xr_lir_internal_json_scalar_type(c->module, &c->json_scalar));
-    if (type == XR_XIR_BUFFER_STORAGE) {
-        const XrLirRecordIdentity identity = {.module=XR_NATIVE_BUFFER_STORAGE_MODULE,
-            .module_length=sizeof(XR_NATIVE_BUFFER_STORAGE_MODULE) - 1,.name=XR_NATIVE_BUFFER_STORAGE_NAME,
-            .name_length=sizeof(XR_NATIVE_BUFFER_STORAGE_NAME) - 1,.native_id=XR_NATIVE_DECLARATION_BUFFER_STORAGE};
-        return c->buffer_storage || lower_build(c, xr_lir_internal_named_class_type(c->module,
-            &identity, NULL, 0, XR_LIR_TYPE_INVALID, &c->buffer_storage));
-    }
+    if (type == XR_XIR_BUFFER_STORAGE)
+        return lower_receive_buffer_carrier(c, XR_NATIVE_DECLARATION_BUFFER_STORAGE,
+            XR_NATIVE_BUFFER_STORAGE_NAME, sizeof(XR_NATIVE_BUFFER_STORAGE_NAME) - 1, &c->buffer_storage);
     if (lower_json_map_type(c, type)) return lower_receive_json_map(c);
     XrXirType nested = xir_json_nested_scalar_array_element(c->source->types, type);
     if (nested) return lower_receive_nested_array(c, nested);
@@ -846,6 +851,9 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
             &c->constructed_types[type - XR_XIR_CONSTRUCTED_TYPE_BASE]));
     }
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
+    if (node && node->kind == XR_XIR_TYPE_MUT_PTR && node->element == XR_XIR_U8)
+        return lower_receive_buffer_carrier(c, XR_NATIVE_DECLARATION_BUFFER_MUT_PTR,
+            XR_NATIVE_BUFFER_MUT_PTR_NAME, sizeof(XR_NATIVE_BUFFER_MUT_PTR_NAME) - 1, &c->buffer_pointer);
     if (node && node->kind == XR_XIR_TYPE_UNION) return lower_receive_error_union(c, type, node);
     if (node && node->kind == XR_XIR_TYPE_DATA_UNION) {
         /* A Class-identity data union is physically one nominal class handle.
@@ -3154,8 +3162,8 @@ static uint32_t lower_net_native(const Lower *c, uint32_t function) {
 static uint32_t lower_buffer_native(const Lower *c, uint32_t function) {
     const XrXirModule *source = c->source;
     uint32_t id = source->declarations->functions[function].native_callable;
-    return id >= XR_NATIVE_CALLABLE_BUFFER_ALLOCATE && id <= XR_NATIVE_CALLABLE_BUFFER_LENGTH &&
-        xir_native_callable_verify(source, function) == XR_XIR_OK ? id : 0;
+    return ((id >= XR_NATIVE_CALLABLE_BUFFER_ALLOCATE && id <= XR_NATIVE_CALLABLE_BUFFER_LENGTH) ||
+        id == XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR) && xir_native_callable_verify(source, function) == XR_XIR_OK ? id : 0;
 }
 
 static bool lower_timeout_error_types(Lower *, const XrXirFunction *);
@@ -6841,9 +6849,10 @@ static bool lower_buffer_body(Lower *c, uint32_t index, uint32_t id) {
     XrLirBlock block = {0};
     XrLirValue arguments[2] = {{0}}, result = {0};
     const bool length = id == XR_NATIVE_CALLABLE_BUFFER_LENGTH;
+    const bool pointer = id == XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR;
     const uint32_t count = id == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ALIGNED ? 2u : 1u;
-    const XrLirInstruction call = {.op=length ? XR_LIR_BUFFER_LENGTH : XR_LIR_BUFFER_ALLOC,
-        .type=length ? XR_LIR_I64 : c->buffer_storage,.operands=arguments,.operand_count=count,.bits=id};
+    const XrLirInstruction call = {.op=length ? XR_LIR_BUFFER_LENGTH : pointer ? XR_LIR_BUFFER_BORROW_PTR : XR_LIR_BUFFER_ALLOC,
+        .type=lower_type(c, c->source->functions[index].result),.operands=arguments,.operand_count=count,.bits=id};
     const XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operands=&result,.operand_count=1};
     return lower_build(c, xr_lir_define_function(c->module, function)) &&
         lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) &&

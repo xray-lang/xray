@@ -312,7 +312,8 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         if ((row->record.native_id == XR_NATIVE_DECLARATION_FILE_STORAGE ||
              row->record.native_id == XR_NATIVE_DECLARATION_NET_CONN_STORAGE ||
              row->record.native_id == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ||
-             row->record.native_id == XR_NATIVE_DECLARATION_BUFFER_STORAGE) && row->shape.count) return false;
+             row->record.native_id == XR_NATIVE_DECLARATION_BUFFER_STORAGE ||
+             row->record.native_id == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR) && row->shape.count) return false;
         for (uint32_t f = 0; f < row->shape.count; ++f) {
             const XrLirRecordField *field = &row->fields[f];
             const XrLirTypeData *member = xr_lir_internal_constructed_data(m, field->type);

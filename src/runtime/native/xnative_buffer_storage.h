@@ -9,6 +9,11 @@
 #include "xnative_value_image.h"
 
 XR_FUNC XrtManagedStatus xrt_buffer_storage_bind(XrtBillingOwner *, XrtManagedLease, XrtManagedOps **);
+XR_FUNC XrtManagedStatus xrt_buffer_pointer_bind(XrtBillingOwner *, XrtManagedLease, XrtManagedOps **);
+XR_FUNC XrtManagedStatus xrt_buffer_storage_borrow_pointer(XrtManagedFrame *, size_t temporary,
+    XrtBoundClass pointer_type, const XrtManagedHeader *, XrtBoundClass storage_type);
+XR_FUNC XrtManagedStatus xrt_buffer_pointer_range(const XrtManagedHeader *, XrtBoundClass pointer_type,
+    const XrtManagedHeader *, XrtBoundClass storage_type, int64_t count, size_t *offset);
 XR_FUNC XrtManagedStatus xrt_buffer_storage_allocate(XrtManagedFrame *, size_t temporary,
     XrtBoundClass, uint32_t callable, int64_t length, int64_t alignment);
 XR_FUNC XrtManagedStatus xrt_buffer_storage_length(const XrtManagedHeader *, XrtBoundClass, int64_t *);

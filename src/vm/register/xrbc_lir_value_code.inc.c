@@ -790,8 +790,9 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_UNICODE_HAS_PROPERTY:
         access.operation = XR_RBC_VALUE_UNICODE_HAS_PROPERTY;
         break;
-    case XR_LIR_BUFFER_ALLOC: case XR_LIR_BUFFER_LENGTH:
-        access.operation = i->op == XR_LIR_BUFFER_ALLOC ? XR_RBC_VALUE_BUFFER_ALLOC : XR_RBC_VALUE_BUFFER_LENGTH;
+    case XR_LIR_BUFFER_ALLOC: case XR_LIR_BUFFER_LENGTH: case XR_LIR_BUFFER_BORROW_PTR:
+        access.operation = i->op == XR_LIR_BUFFER_ALLOC ? XR_RBC_VALUE_BUFFER_ALLOC :
+            i->op == XR_LIR_BUFFER_LENGTH ? XR_RBC_VALUE_BUFFER_LENGTH : XR_RBC_VALUE_BUFFER_BORROW_PTR;
         access.index = (uint32_t)i->bits;
         break;
     case XR_LIR_NET_LISTEN:

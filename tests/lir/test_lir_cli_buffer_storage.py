@@ -32,7 +32,15 @@ def main():
             "print(len(mem.alloc(17)))\n"
             "const aligned = mem.allocAligned(33, 4096)\n"
             "const alias = aligned\n"
-            "print(len(alias))\n",
+            "print(len(alias))\n"
+            "fn borrowBytes() {\n"
+            "    var buffer = mem.allocZeroed(33)\n"
+            "    unsafe {\n"
+            "        const pointer = buffer.borrowPtr()\n"
+            "        print(len(buffer))\n"
+            "    }\n"
+            "}\n"
+            "borrowBytes()\n",
             encoding="utf-8",
             newline="\n",
         )
@@ -50,7 +58,7 @@ def main():
             assert magic == b"\x7fELF", magic
         native = checked([executable], work)
         assert register.stderr == native.stderr == b"", (register.stderr, native.stderr)
-        assert register.stdout == native.stdout == b"0\n0\n4096\n17\n33\n", (register.stdout, native.stdout)
+        assert register.stdout == native.stdout == b"0\n0\n4096\n17\n33\n33\n", (register.stdout, native.stdout)
 
 
 if __name__ == "__main__":

@@ -909,6 +909,16 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_values_publish_leaf(c, v->result, source);
         return true;
     }
+    if (v->op == XR_LIR_BUFFER_BORROW_PTR) {
+        const XrLirValueHome *home = &c->homes->values[v->result];
+        c_values_ensure(c, source);
+        c_format(c, "    xrt_native_buffer_storage_borrow_pointer(&xrl_value_image, %u, xrl_frame, %zu, ",
+            home->type, home->temporary_first_owner);
+        c_value(c, v->operands[0]);
+        c_format(c, ", %u, %u);\n", c->homes->values[v->operands[0]].type, source);
+        c_values_publish_leaf(c, v->result, source);
+        return true;
+    }
     if (v->op == XR_LIR_BUFFER_LENGTH) {
         c_format(c, "    v%" PRIu32 " = xrt_native_buffer_storage_length(&xrl_value_image, %u, ",
             v->result, c->homes->values[v->operands[0]].type);
