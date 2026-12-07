@@ -259,11 +259,27 @@ static void test_native_error_snapshot(const XrtValueImage *image, const XrRbcLi
     }
 }
 
-/* A ProbeErr snapshot keeps the image form: three header words, then the
- * LIR error type, and the enum name after the module name "fixture". */
+/* The enum image stores six words (LIR key, size, image row, tag width,
+ * variant count, argument count) before the length-prefixed names. */
+static size_t probe_name_offset(const uint8_t *metadata, size_t size) {
+    const size_t module_length_offset=XR_ERROR_METADATA_HEADER_BYTES+6*sizeof(uint32_t);
+    const size_t name_length_offset=module_length_offset+sizeof(uint32_t)+sizeof("fixture")-1;
+    const size_t name_offset=name_length_offset+sizeof(uint32_t);
+    if (!metadata || size<name_offset+sizeof("ProbeErr")-1 ||
+        xr_error_metadata_u32(metadata)!=XR_ERROR_METADATA_VERSION ||
+        xr_error_metadata_u32(metadata+4)!=XR_ERROR_METADATA_IMAGE_IDS ||
+        xr_error_metadata_u32(metadata+8)!=XR_ERROR_METADATA_ENUM ||
+        xr_error_metadata_u32(metadata+module_length_offset)!=sizeof("fixture")-1 ||
+        memcmp(metadata+module_length_offset+sizeof(uint32_t),"fixture",sizeof("fixture")-1) ||
+        xr_error_metadata_u32(metadata+name_length_offset)!=sizeof("ProbeErr")-1 ||
+        memcmp(metadata+name_offset,"ProbeErr",sizeof("ProbeErr")-1))
+        return 0;
+    return name_offset;
+}
+
 static bool probe_metadata(const uint8_t *metadata, size_t size, uint32_t type) {
-    return metadata && size>55 && xr_error_metadata_u32(metadata+4)==XR_ERROR_METADATA_IMAGE_IDS &&
-        xr_error_metadata_u32(metadata+XR_ERROR_METADATA_HEADER_BYTES)==type && !memcmp(metadata+47,"ProbeErr",8);
+    return probe_name_offset(metadata,size) &&
+        xr_error_metadata_u32(metadata+XR_ERROR_METADATA_HEADER_BYTES)==type;
 }
 
 static XrLirType test_nominal_error(XrLirModule *m, XrLirLiteral *metadata) {
@@ -344,12 +360,10 @@ static void reject_forged_error_literal(const XrRbcProgram *program, const uint6
     CHECK(module->literal_count==1 && module->literals && module->code_lease.owner);
     XrRbcLiteral literal = module->literals[0];
     char *forged = xr_malloc(literal.length);
-    /* The enum name follows the three header words, five record words and
-     * the module name "fixture". */
-    CHECK(forged && literal.length>55);
+    size_t name_offset=probe_name_offset((const uint8_t *)literal.bytes,literal.length);
+    CHECK(forged && name_offset);
     memcpy(forged,literal.bytes,literal.length);
-    CHECK(!memcmp(forged+47,"ProbeErr",8));
-    memcpy(forged+47,"FakeType",8);
+    memcpy(forged+name_offset,"FakeType",sizeof("FakeType")-1);
     literal.bytes=forged;
     XrRbcModule fake=*module;
     fake.literals=&literal; /* The old lease cannot attest new diagnostic bytes. */

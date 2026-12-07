@@ -171,12 +171,27 @@ def check_records(binary, workspace, mode, status, *, mutual=False):
         assert not server.is_alive() and observations == expected, observations
 
 
-def check_server(binary, workspace, *, require=False, identity=None, offer=("h2", "http/1.1"), alert=None):
+def receive_handshake_alert(peer, context):
+    incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
+    tls = context.wrap_bio(incoming, outgoing, server_hostname="tls.xray.test")
+    try:
+        tls.do_handshake()
+    except ssl.SSLWantReadError:
+        peer.sendall(outgoing.read())
+    else:
+        raise AssertionError("expected ClientHello to require a response")
+    header = receive_exact(peer, 5)
+    assert header[:2] == bytes((21, 3)) and header[3:] == bytes((0, 2)), header
+    return bytes(receive_exact(peer, 2))
+
+
+def check_server(binary, workspace, *, require=False, identity=None, offer=("h2", "http/1.1"),
+                 alert=None, alpn_mismatch=False):
     context = ssl.create_default_context(cafile=str(workspace / "ca.pem"))
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     if offer:
         context.set_alpn_protocols(offer)
-    if alert:
+    if alert or alpn_mismatch:
         # With TLS 1.2 the client sees the alert during the handshake.
         context.maximum_version = ssl.TLSVersion.TLSv1_2
     if identity:
@@ -193,6 +208,9 @@ def check_server(binary, workspace, *, require=False, identity=None, offer=("h2"
                 peer, _ = listener.accept()
                 with peer:
                     peer.settimeout(6)
+                    if alpn_mismatch:
+                        observations.append(receive_handshake_alert(peer, context))
+                        return
                     with context.wrap_socket(peer, server_hostname="tls.xray.test", suppress_ragged_eofs=False) as tls:
                         observations.append(tls.selected_alpn_protocol())
                         tls.sendall(bytes([0, 0x80, 0xFF]))
@@ -214,9 +232,12 @@ def check_server(binary, workspace, *, require=False, identity=None, offer=("h2"
         finally:
             client.join(timeout=9)
         assert not client.is_alive(), observations
-        if alert:
-            expected = b"client verification failed\n" if require else b"handshake protocol rejected\n"
-            assert output == expected, output
+        if alpn_mismatch:
+            assert output == b"handshake protocol rejected\n", output
+            # RFC 7301: the disjoint ALPN offer must fail with fatal alert 120.
+            assert observations == [bytes((2, 120))], observations
+        elif alert:
+            assert output == b"client verification failed\n", output
             assert observations == [alert], observations
         else:
             expected = b"accepted http/1.1\n" if offer else b"accepted without ALPN\n"
@@ -444,7 +465,7 @@ def main():
         check_records(binary, workspace, "cancelled", b"pending record cancelled")
         check_server(binary, workspace)
         check_server(binary, workspace, offer=())
-        check_server(binary, workspace, offer=("xray-test",), alert="TLSV1_ALERT_NO_APPLICATION_PROTOCOL")
+        check_server(binary, workspace, offer=("xray-test",), alpn_mismatch=True)
         check_server(binary, workspace, require=True, identity="client.pem")
         check_server(binary, workspace, require=True, alert="SSLV3_ALERT_HANDSHAKE_FAILURE")
         check_server(binary, workspace, require=True, identity="untrusted-client.pem", alert="TLSV1_ALERT_UNKNOWN_CA")
