@@ -45,5 +45,18 @@
     "c_count": {
       "xrt_native_task_start_caller(": 1
     }
+  },
+  "resume_borrowed_atomic": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "1\n2\n10\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_task_start_caller(": 2,
+      "xrt_native_task_stage_step(": 2,
+      "xrt_native_task_publish_step(": 2
+    }
   }
 }

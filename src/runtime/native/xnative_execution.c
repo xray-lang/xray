@@ -90,7 +90,34 @@ static XR_THREAD_LOCAL struct {
     XrtTaskLocalOwners owners;
     XrtTaskHandle inline_slots[XRT_TASK_LOCAL_OWNER_INLINE];
 } task_transit;
+static XR_THREAD_LOCAL struct {
+    const XrtExecutionBinding *binding;
+    XrtTaskFrameDrop drop;
+    void *frame;
+} step_transit;
 XR_DATADEF XR_THREAD_LOCAL XrtScheduler *xrt_bound_tasks;
+
+static void step_transit_clear(void) {
+    step_transit.binding = NULL;
+    step_transit.drop = NULL;
+    step_transit.frame = NULL;
+}
+
+XRAY_API void xrt_native_task_stage_step(const XrtTaskStep *step) {
+    XR_CHECK(current_execution && current_execution->tasks && !step_transit.binding &&
+        step && step->wait_for && step->resume && step->drop_frame && step->frame,
+        "the current landing protects one unpublished continuation");
+    step_transit.binding = current_execution;
+    step_transit.drop = step->drop_frame;
+    step_transit.frame = step->frame;
+}
+
+XRAY_API void xrt_native_task_publish_step(const XrtTaskStep *step) {
+    XR_CHECK(step_transit.binding && step_transit.binding == current_execution &&
+        step && step->drop_frame == step_transit.drop && step->frame == step_transit.frame,
+        "the current activation publishes its own continuation");
+    step_transit_clear();
+}
 
 static bool local_task_owners_empty(XrtTaskLocalOwners owners) {
     for (uint32_t slot = 0; slot < owners.count; ++slot)
@@ -209,6 +236,12 @@ static uint32_t landing_depth(const XrtScheduler *tasks) {
 static void landing_restore(XrtScheduler *tasks, uint32_t depth) {
     if (!tasks) return;
     xrt_sched_lock_unwind(tasks, depth);
+    if (step_transit.binding && step_transit.binding == current_execution) {
+        XrtTaskFrameDrop drop = step_transit.drop;
+        void *frame = step_transit.frame;
+        step_transit_clear();
+        drop(frame);
+    }
     if (task_transit.binding && task_transit.binding == current_execution) {
         xrt_sched_local_owners_drop(tasks, task_transit.owners);
         local_task_transit_reset();

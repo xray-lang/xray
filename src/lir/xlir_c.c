@@ -2257,8 +2257,16 @@ static void c_unit_step_call(LirC *c, const XrLirInstructionView *v, uint32_t si
     c_format(c, "%s%" PRIu32 ", xrl_task_drop%" PRIu32 ", &next, %" PRIu32 ");\n"
         "      if (child.wait_for) {\n", c->view.parameter_count ? "xrl_restore" : "xrl_f",
         c->function.id, c->function.id, site);
-    c_adopt_step_caller(c);
-    c_task_save(c, site);
+    c_text(c, "        xrt_native_task_stage_step(&child);\n");
+    const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
+    bool transfers_tasks = false;
+    for (uint32_t id = 1; id <= body->value_count && !transfers_tasks; ++id)
+        transfers_tasks = c_task_spilled(c, id, c->task_pc) && c_task_owned_handle(c, id);
+    if (transfers_tasks)
+        c_format(c, "        XrlTaskFrame%" PRIu32 " *previous = frame;\n", c->function.id);
+    c_text(c, "        frame = next;\n");
+    c_task_save_values(c, site, transfers_tasks ? "previous" : NULL);
+    c_text(c, "        xrt_native_task_publish_step(&child);\n");
     c_text(c, c_compact_task(c, c->function.id) ? "        out->step = child;\n        out->slow = true;\n        return 0;\n"
         : "        return child;\n");
     c_format(c, "      }\n      dependency = child.result;\n    }\n"

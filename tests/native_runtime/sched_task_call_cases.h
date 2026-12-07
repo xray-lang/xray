@@ -209,6 +209,89 @@ static void reserve_before_first_call(void *context) {
     }
 }
 
+typedef struct StagedCall {
+    unsigned resumes, releases, leaf_releases;
+    bool refuse, panic;
+    XrtTaskStep ready;
+} StagedCall;
+
+typedef struct StagedTimer {
+    XrtSleepWait wait;
+    unsigned *releases;
+} StagedTimer;
+
+static void staged_timer_drop(void *context) {
+    StagedTimer *timer = context;
+    xrt_native_sleep_drop(&timer->wait);
+    ++*timer->releases;
+    xrt_native_task_frame_free(timer);
+}
+
+static XrtTaskStep staged_timer_finish(void *context, XrtTaskResult dependency) {
+    StagedTimer *timer = context;
+    CHECK(dependency.kind == XRT_TASK_VALUE);
+    xrt_native_sleep_finish(&timer->wait, 1);
+    return (XrtTaskStep){.result.value=81};
+}
+
+static XrtTaskStep staged_timer_start(void *context) {
+    StagedCall *probe = context;
+    StagedTimer *timer = xrt_native_task_frame_allocate(sizeof(*timer), 1);
+    timer->releases = &probe->leaf_releases;
+    xrt_native_sleep_begin(probe->panic || probe->refuse ? 3600000 : 1, &timer->wait, 1);
+    CHECK(timer->wait.ready);
+    return (XrtTaskStep){.wait_for=timer->wait.ready, .resume=staged_timer_finish,
+        .frame=timer, .drop_frame=staged_timer_drop};
+}
+
+static void stage_pending_call(void *context) {
+    StagedCall *probe = context;
+    void *saved = NULL;
+    XrtTaskStep step = xrt_native_task_start_caller(staged_timer_start, probe, sizeof(CallerFrame),
+        return_through_caller, drop_caller, &saved, 1);
+    CHECK(saved && step.wait_for);
+    xrt_native_task_stage_step(&step);
+    CallerFrame *frame = saved;
+    frame->resumes = &probe->resumes;
+    frame->released = &probe->releases;
+    if (probe->panic) xrt_arithmetic_panic(422, 1);
+    if (probe->refuse) {
+        XrtScheduler *scheduler = xrt_execution_tasks();
+        xrt_billing_owner_fail_after(scheduler->billing, 0);
+        (void)xrt_native_task_frame_allocate(sizeof(CallerFrame), 1);
+        CHECK(0);
+    }
+    xrt_native_task_publish_step(&step);
+    probe->ready = step;
+}
+
+static void rollback_unpublished_call(void *unused) {
+    (void)unused;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = 1;
+    for (unsigned i = 0; i < 2; ++i) {
+        XrtExecutionFailure failure = {0};
+        StagedCall probe = {.panic=i == 0, .refuse=i == 1};
+        CHECK(!xrt_execution_task_guard(stage_pending_call, &probe, &failure));
+        xrt_billing_owner_fail_after(scheduler->billing, SIZE_MAX);
+        if (probe.panic)
+            CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 422 &&
+                failure.detail.panic.source_id == 1);
+        else
+            CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM &&
+                failure.detail.value.source_id == 1);
+        xrt_execution_failure_drop(&failure);
+        CHECK(!probe.ready.wait_for && !probe.resumes && probe.releases == 1 && probe.leaf_releases == 1);
+        CHECK(!xrt_sched_frames_held(scheduler) && !xrt_sched_live(scheduler));
+    }
+    StagedCall probe = {0};
+    stage_pending_call(&probe);
+    CHECK(probe.ready.wait_for && !probe.releases && !probe.leaf_releases);
+    CHECK(xrt_native_task_drive_step(probe.ready, 1).value == 82);
+    CHECK(probe.resumes == 1 && probe.releases == 1 && probe.leaf_releases == 1);
+    CHECK(!xrt_sched_frames_held(scheduler) && !xrt_sched_live(scheduler));
+}
+
 /* A private registration and a cancellation that claims it after its event
  * completed it but before that event's wakeup arrived. The revocation reports
  * that it ended nothing, so the task waits for the event's wakeup and resumes

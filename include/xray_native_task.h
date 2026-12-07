@@ -297,6 +297,10 @@ XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t fra
  * both unused reservations without running the uninitialised frame's drop. */
 XRAY_API XrtTaskStep xrt_native_task_start_caller(XrtTaskStep (*start)(void *), void *context,
     size_t frame_size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty, uint32_t source_id);
+/* Keep an unpublished continuation owned by the current failure landing
+ * while saving its captures. Finish immediately before returning the step. */
+XRAY_API void xrt_native_task_stage_step(const XrtTaskStep *);
+XRAY_API void xrt_native_task_publish_step(const XrtTaskStep *);
 XRAY_API bool xrt_native_task_is_ready(XrtTaskHandle, uint32_t source_id);
 /* Blocks the calling thread, without suspending its task, until the body of
  * a Thread returns; the caller's processor serves other tasks meanwhile. It

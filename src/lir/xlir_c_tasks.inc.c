@@ -1030,7 +1030,7 @@ static void c_task_held_views(LirC *c, bool restore) {
     }
 }
 
-static void c_task_save_frame(LirC *c, uint32_t site);
+static void c_task_save_frame_values(LirC *c, uint32_t site, const char *previous);
 static void c_task_resume_homes(LirC *c, uint32_t site);
 
 /* A borrowed callback can outlive its caller's activation while a child is
@@ -1059,8 +1059,22 @@ static void c_task_save_result_target(LirC *c) {
             "        if (xrl_result_pending) *xrl_result_pending = &frame->result_out;\n");
 }
 
-static void c_task_save(LirC *c, uint32_t site) {
-    if (c->task_parks_aggregates) { c_task_save_frame(c, site); return; }
+static bool c_task_owned_handle(const LirC *c, uint32_t id) {
+    const XrLirValueData *v = &c->request->module->functions[c->function.id - 1].values[id - 1];
+    return xr_lir_task_handle(v->type) && !xr_lir_internal_task_borrowed(v);
+}
+
+/* Assign first, then clear the old field before another capture can fail. */
+static void c_task_save_field(LirC *c, uint32_t id, const char *previous) {
+    c_format(c, "        frame->v%" PRIu32 " = ", id);
+    c_value(c, id);
+    c_text(c, ";\n");
+    if (previous && c_task_owned_handle(c, id))
+        c_format(c, "        if (%s) %s->v%" PRIu32 " = 0;\n", previous, previous, id);
+}
+
+static void c_task_save_values(LirC *c, uint32_t site, const char *previous) {
+    if (c->task_parks_aggregates) { c_task_save_frame_values(c, site, previous); return; }
     c_task_held_views(c, false);
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     c_format(c, "        frame->pc = %" PRIu32 ";\n", c->task_pc);
@@ -1094,13 +1108,13 @@ static void c_task_save(LirC *c, uint32_t site) {
             c_format(c, "        { XrtManagedStatus status = xrt_managed_slot_take(xrl_frame, %zu, &frame->v%" PRIu32 ");\n"
                 "          if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, %" PRIu32 "); }\n",
                 c->homes->values[id].first_owner, id, site);
-        } else {
-            c_format(c, "        frame->v%" PRIu32 " = ", id);
-            c_value(c, id);
-            c_text(c, ";\n");
-        }
+        } else c_task_save_field(c, id, previous);
     }
     c_values_leave(c, site);
+}
+
+static void c_task_save(LirC *c, uint32_t site) {
+    c_task_save_values(c, site, NULL);
 }
 
 static void c_task_restore_values(LirC *c, uint32_t site) {
@@ -1203,7 +1217,8 @@ static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
  * byte, so only scalars, borrowed leaves and endpoint parameters are copied.
  * Resuming links the same frame into the root that runs the next step: the
  * continuation sees exactly the state an immediate completion would have. */
-static void c_task_frame_fields(LirC *c, uint32_t site, bool captures_retained, bool tasks_retained) {
+static void c_task_frame_fields(LirC *c, uint32_t site, bool captures_retained, bool tasks_retained,
+    const char *previous) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     c_format(c, "        frame->pc = %" PRIu32 ";\n", c->task_pc);
     c_task_save_result_target(c);
@@ -1234,20 +1249,21 @@ static void c_task_frame_fields(LirC *c, uint32_t site, bool captures_retained, 
                 "            frame->v%" PRIu32 " = ", site, id);
             c_value(c, id);
             c_text(c, ";\n        }\n");
-        } else if (!c_task_owned_leaf(c, id) && !c->task_live[id].parked_aggregate) {
-            c_format(c, "        frame->v%" PRIu32 " = ", id);
-            c_value(c, id);
-            c_text(c, ";\n");
-        }
+        } else if (!c_task_owned_leaf(c, id) && !c->task_live[id].parked_aggregate)
+            c_task_save_field(c, id, previous);
     }
 }
 
-static void c_task_save_frame(LirC *c, uint32_t site) {
+static void c_task_save_frame_values(LirC *c, uint32_t site, const char *previous) {
     c_task_held_views(c, false);
-    c_task_frame_fields(c, site, false, false);
+    c_task_frame_fields(c, site, false, false, previous);
     c_format(c, "        if (xrl_frame) { XrtManagedStatus status = xrt_managed_frame_park(xrl_root, xrl_frame, &frame->owned);\n"
         "            if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, %" PRIu32 ");\n"
         "            frame->root = xrl_root; }\n", site);
+}
+
+static void c_task_save_frame(LirC *c, uint32_t site) {
+    c_task_save_frame_values(c, site, NULL);
 }
 
 static void c_task_restore_frame_values(LirC *c);
@@ -1346,7 +1362,7 @@ static void c_guarded_sleep_park(LirC *c, uint32_t site, uint32_t result) {
             captures ? "captures" : "NULL", captures, site, result, c->task_pc);
     }
     if (c->task_parks_frame) c_text(c, "        if (xrl_frame) frame->root = xrl_root;\n");
-    c_task_frame_fields(c, site, true, false);
+    c_task_frame_fields(c, site, true, false, NULL);
     uint32_t group = c_current_group(c);
     if (group) c_format(c,"        frame->group = v%u;\n",group);
     c_format(c, "        frame->sleep = pending;\n"
@@ -1462,7 +1478,7 @@ static void c_net_accept_instruction(LirC *c, const XrLirInstructionView *v, uin
     c_format(c,"      if (status != XRT_MANAGED_OK) { xrt_native_accept_drop(&pending);\n"
         "          if (fresh) xrt_native_task_frame_free(frame);\n"
         "          xrt_native_managed_failure(status, %u); }\n", site);
-    c_task_frame_fields(c, site, true, true);
+    c_task_frame_fields(c, site, true, true, NULL);
     c_text(c,"      frame->root = xrl_root; frame->acceptor = pending;\n");
     c_format(c,"      return (XrtTaskStep){.wait_for=frame->acceptor.ready,.resume=%s%u,.frame=frame,"
         ".drop_frame=xrl_task_drop%u,.cancel_masked=xrt_native_task_cancel_masked(),.wait_source=%u};\n",
