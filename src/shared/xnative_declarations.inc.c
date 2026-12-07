@@ -440,12 +440,13 @@ static const XrNativeMemberDeclaration xr_native_task_members[] = {
     {8, "timeout", "(task: Task<T, E>, milliseconds: i64) throws(E | Timeout) -> T", "T", 17, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_TIMEOUT, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_task_parameters_7, 2, XR_NATIVE_TERM_ELEMENT},
     {9, "checkCancelled", "()", "()", 18, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_CHECK_CANCELLED, XR_NATIVE_ALLOCATION_NO_HEAP, "Never", XR_NATIVE_RESULT_OWNERSHIP_UNIT, NULL, 0, XR_NATIVE_TERM_UNIT},
     {10, "isMain", "() -> bool", "bool", 19, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_IS_MAIN, XR_NATIVE_ALLOCATION_NO_HEAP, "Never", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_BOOL},
+    {11, "yieldNow", "()", "()", 20, 12, XR_NATIVE_RECEIVER_READ, true, true, true, true, XR_NATIVE_OPERATION_TASK_YIELD, XR_NATIVE_ALLOCATION_MAY_HEAP, "allocation,retain,limit", XR_NATIVE_RESULT_OWNERSHIP_UNIT, NULL, 0, XR_NATIVE_TERM_UNIT},
 };
 static const char *const xr_native_task_type_parameters[] = {"T", "E"};
 static const XrNativeTypeDeclaration xr_native_task = {
     5, XR_NATIVE_DECLARATION_IDENTITY, "Task", xr_native_task_type_parameters, 2,
-    "stdlib/types/coroutine.xr", "xray-native:prelude/Task", {{40, 129, 236, 64, 188, 191, 183, 164, 121, 148, 75, 215, 82, 108, 72, 48, 222, 144, 236, 143, 49, 2, 198, 240, 107, 185, 65, 134, 217, 18, 251, 217}},
-    9, 7, xr_native_task_members, 10
+    "stdlib/types/coroutine.xr", "xray-native:prelude/Task", {{116, 168, 144, 136, 134, 232, 120, 246, 23, 81, 134, 86, 1, 83, 217, 18, 5, 101, 202, 117, 202, 178, 239, 24, 140, 42, 66, 186, 222, 233, 25, 99}},
+    9, 7, xr_native_task_members, 11
 };
 static const XrNativeMemberDeclaration xr_native_thread_members[] = {
     {1, "done", ": bool", "bool", 7, 5, XR_NATIVE_RECEIVER_READ, false, false, true, true, XR_NATIVE_OPERATION_THREAD_DONE, XR_NATIVE_ALLOCATION_NO_HEAP, "Never", XR_NATIVE_RESULT_OWNERSHIP_OWNED, NULL, 0, XR_NATIVE_TERM_BOOL},

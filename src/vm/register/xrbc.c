@@ -635,7 +635,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         return xr_rbc_module_code_owner(module) && a < registers && !b && !c &&
             xr_rbc_task_kind(rbc_register_kind(function, a));
     case XR_RBC_SLEEP:
-        if (a >= registers || b || c || rbc_register_kind(function, a) != XR_RBC_BITS) return false;
+        if (b > 1 || c || (b ? a != 0 : a >= registers || rbc_register_kind(function, a) != XR_RBC_BITS)) return false;
         break;
     case XR_RBC_TASK_YIELD:
         return xr_rbc_module_code_owner(module) && !function->cleanup_only && !function->generator && !a && !b && !c;
@@ -644,8 +644,8 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
             function->spill_count - function->reference_spill_count - function->spill_parameter_count <
                 XR_RBC_SLEEP_FAILURE_SLOTS) return false;
         if (op == XR_RBC_SLEEP_RAISE) return !a && !b && !c;
-        return a < registers && b < registers && !c &&
-            rbc_register_kind(function, a) == XR_RBC_BITS && rbc_register_kind(function, b) == XR_RBC_BITS;
+        return a < registers && c <= 1 && rbc_register_kind(function, a) == XR_RBC_BITS &&
+            (c ? b == 0 : b < registers && rbc_register_kind(function, b) == XR_RBC_BITS);
     case XR_RBC_CHANNEL_SEND_RAISE: case XR_RBC_TASK_RAISE_CANCEL: return xr_rbc_module_code_owner(module) && !a && !b && !c;
     case XR_RBC_TEST_BEGIN_DEADLINE_UNWIND: case XR_RBC_TEST_RAISE_DEADLINE: {
         const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(module);

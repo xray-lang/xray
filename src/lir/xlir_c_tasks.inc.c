@@ -1384,9 +1384,15 @@ static void c_net_connect_instruction(LirC *c, const XrLirInstructionView *v, ui
 
 static void c_sleep_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     ++c->task_pc;
-    c_text(c, "    { XrtSleepWait pending;\n      pending = (XrtSleepWait){0};\n      xrt_native_sleep_park_begin(");
-    c_value(c, v->operands[0]);
-    c_format(c, ", &pending, %" PRIu32 ");\n      if (!pending.ready) goto xrl_sleep_done%" PRIu32 ";\n",
+    c_text(c, "    { XrtSleepWait pending = {0};\n      ");
+    if (v->operand_count) {
+        c_text(c, "xrt_native_sleep_park_begin(");
+        c_value(c, v->operands[0]);
+        c_text(c, ", ");
+    } else {
+        c_text(c, "xrt_native_yield_begin(");
+    }
+    c_format(c, "&pending, %" PRIu32 ");\n      if (!pending.ready) goto xrl_sleep_done%" PRIu32 ";\n",
         site, c->task_pc);
     c_task_park_leaf(c, site, "sleep", "xrt_native_sleep_spill", "xrt_native_task_cancel_masked()", false);
     if (c->task_parks_frame) c_task_restore_frame(c, site);
@@ -1736,9 +1742,15 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_SLEEP_GUARD) {
         ++c->task_pc;
-        c_format(c,"    { XrtSleepWait pending = {0};\n      v%u = xrt_native_sleep_guard_park_begin(",v->result);
-        c_value(c,v->operands[0]);
-        c_format(c,", &pending, &xrl_sleep_failure, xrt_native_task_cancel_masked(), %u);\n      if (pending.ready) {\n",site);
+        c_format(c,"    { XrtSleepWait pending = {0};\n      v%u = ",v->result);
+        if (v->operand_count) {
+            c_text(c, "xrt_native_sleep_guard_park_begin(");
+            c_value(c,v->operands[0]);
+            c_text(c, ", ");
+        } else {
+            c_text(c, "xrt_native_yield_guard_begin(");
+        }
+        c_format(c,"&pending, &xrl_sleep_failure, xrt_native_task_cancel_masked(), %u);\n      if (pending.ready) {\n",site);
         c_format(c,"        bool fresh = !frame;\n        if (fresh) frame = xrt_native_sleep_guard_spill(sizeof(*frame), &pending, &xrl_sleep_failure, %u);\n"
             "        if (!frame) { v%u = 1; goto xrl_sleep_done%u; }\n",site,v->result,c->task_pc);
         c_guarded_sleep_park(c, site, v->result);

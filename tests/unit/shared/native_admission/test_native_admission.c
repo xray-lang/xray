@@ -13,7 +13,7 @@
 #define CHECK(test) do { if (!(test)) { fprintf(stderr,"check failed at %d: %s\n",__LINE__,#test); abort(); } } while (0)
 static const char *const native_names[]={"Array","string","Atomic","Ordering","Task","Channel","Recv","SendResult","Iterator","Map","Set","i64","f64","bool","rune","Sender","Receiver"};
 static const uint32_t native_ids[]={1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,25,26};
-static const uint32_t native_members[]={34,19,10,5,10,0,4,4,5,13,15,29,12,2,6,6,7};
+static const uint32_t native_members[]={34,19,10,5,11,0,4,4,5,13,15,29,12,2,6,6,7};
 static const uint32_t native_parameters[]={1,0,1,0,2,1,1,0,2,2,1,0,0,0,0,1,1};
 static void complete_declarations(void) {
     for (uint32_t id=1;id<=sizeof(native_names)/sizeof(*native_names);++id) {
@@ -30,6 +30,10 @@ static void complete_declarations(void) {
             CHECK(check && check->operation == XR_NATIVE_OPERATION_TASK_CHECK_CANCELLED);
             CHECK(check->is_static && check->is_public && check->is_method && check->lowered);
             CHECK(!check->parameters && !check->parameter_count && check->result == XR_NATIVE_TERM_UNIT);
+            const XrNativeMemberDeclaration *yield = xr_native_declaration_member(declaration, "yieldNow");
+            CHECK(yield && yield->operation == XR_NATIVE_OPERATION_TASK_YIELD);
+            CHECK(yield->is_static && yield->is_public && yield->is_method && yield->lowered);
+            CHECK(!yield->parameters && !yield->parameter_count && yield->result == XR_NATIVE_TERM_UNIT);
             CHECK(!strcmp(declaration->parameter_names[0],"T") && !strcmp(declaration->parameter_names[1],"E"));
         }
         if (declaration->id==9)

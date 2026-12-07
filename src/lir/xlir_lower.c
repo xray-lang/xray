@@ -1051,7 +1051,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_CHECK_CANCELLED: case XR_XIR_TASK_IS_MAIN:
         case XR_XIR_SUSPEND:
         case XR_XIR_THREAD_JOIN: case XR_XIR_THREAD_DONE:
-        case XR_XIR_TIMER_AFTER_MS:
+        case XR_XIR_TIMER_AFTER_MS: case XR_XIR_TASK_YIELD:
         case XR_XIR_CHANNEL_CAPACITY: case XR_XIR_CHANNEL_IS_CLOSED: case XR_XIR_CHANNEL_CLOSE:
         case XR_XIR_CHANNEL_PRODUCE: case XR_XIR_CHANNEL_MERGE:
         case XR_XIR_PRINT:
@@ -2456,7 +2456,7 @@ static uint32_t lower_managed_append_target(const Lower *c, const XrXirFunction 
 
 static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t block,
     const XrXirInstruction *op, bool cleanup_body, uint8_t **local_uses) {
-    if (op->op == XR_XIR_TASK_CHECK_CANCELLED) return true;
+    if (op->op == XR_XIR_TASK_CHECK_CANCELLED || op->op == XR_XIR_TASK_YIELD) return true;
     if (cleanup_body ? lower_iterator_cleanup_helper(c, c->function) :
         lower_iterator_frontier(c, f, f->blocks[block].frontier)) return true;
     if (op->op==XR_XIR_CALL && op->immediate>=0 && (uint64_t)op->immediate<c->source->function_count) {
@@ -4345,11 +4345,12 @@ static bool lower_atomic(LowerFunction *f, uint32_t block, uint32_t instruction,
 static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
-    if (op->op == XR_XIR_TIMER_AFTER_MS) {
+    if (op->op == XR_XIR_TIMER_AFTER_MS || op->op == XR_XIR_TASK_YIELD) {
+        bool timed = op->op == XR_XIR_TIMER_AFTER_MS;
         XrLirValue ms = {0};
-        if (!lower_value(f, op->args[0], &ms)) return false;
-        XrLirInstruction sleep = {.op=XR_LIR_SLEEP, .type=XR_LIR_UNIT, .operands=&ms,
-            .operand_count=1, .source=lower_source(c)};
+        if (timed && !lower_value(f, op->args[0], &ms)) return false;
+        XrLirInstruction sleep = {.op=XR_LIR_SLEEP, .type=XR_LIR_UNIT, .operands=timed ? &ms : NULL,
+            .operand_count=timed, .source=lower_source(c)};
         return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &sleep));
     }
     if (op->op == XR_XIR_CHANNEL_SELECT) {
@@ -5427,10 +5428,11 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
         }
         if (block->frontier && f->source->instructions[block->frontier - 1].op == XR_XIR_CLEANUP_REGISTER) {
             const XrXirFunction *wrapper=xr_lir_checked_sleep_wrapper(c->source,op);
-            if (wrapper || op->op==XR_XIR_TIMER_AFTER_MS) {
+            if (wrapper || op->op==XR_XIR_TIMER_AFTER_MS || op->op==XR_XIR_TASK_YIELD) {
                 XrLirValue ms={0};
                 if (wrapper ? !lower_guarded_sleep_call(f,b,op,wrapper) :
-                    (!lower_value(f,op->args[0],&ms) || !lower_guarded_sleep_wait(f,b,ms,lower_source(c),true))) return false;
+                    ((op->op==XR_XIR_TIMER_AFTER_MS && !lower_value(f,op->args[0],&ms)) ||
+                        !lower_guarded_sleep_wait(f,b,ms,lower_source(c),true))) return false;
                 if (f->lexical.count && !lower_lexical_events(f,b,f->lexical.after[i])) return false;
                 continue;
             }
@@ -6340,7 +6342,8 @@ static bool lower_scope_timer(const LowerFunction *f, uint32_t frontier) {
         if (block->frontier != frontier) continue;
         for (uint32_t n = 0; n < block->count; ++n) {
             const XrXirInstruction *op = &f->source->instructions[block->first + n];
-            if (op->op == XR_XIR_TIMER_AFTER_MS || xr_lir_checked_sleep_wrapper(f->owner->source,op)) return true;
+            if (op->op == XR_XIR_TIMER_AFTER_MS || op->op == XR_XIR_TASK_YIELD ||
+                xr_lir_checked_sleep_wrapper(f->owner->source,op)) return true;
         }
     }
     return false;

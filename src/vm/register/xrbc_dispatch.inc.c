@@ -682,9 +682,12 @@ XR_RBC_CASE(SLEEP) {
     rbc_cancel_point(module, stack, source);
     if (stack->sleep.ready) xrt_native_sleep_finish(&stack->sleep, source);
     else {
-        int64_t milliseconds;
-        memcpy(&milliseconds, &XR_RBC_REG(XR_RBC_A()), sizeof(milliseconds));
-        xrt_native_sleep_park_begin(milliseconds, &stack->sleep, source);
+        if (XR_RBC_B()) xrt_native_yield_begin(&stack->sleep, source);
+        else {
+            int64_t milliseconds;
+            memcpy(&milliseconds, &XR_RBC_REG(XR_RBC_A()), sizeof(milliseconds));
+            xrt_native_sleep_park_begin(milliseconds, &stack->sleep, source);
+        }
         if (stack->sleep.ready) {
             stack->scheduler = xrt_execution_tasks();
             stack->task_wait = stack->sleep.ready;
@@ -712,10 +715,13 @@ XR_RBC_CASE(SLEEP_GUARD) {
         stack->guarded_wait = stack->resuming_wait = false;
         stack->guarded_dependency = (XrtTaskResult){0};
     } else {
-        int64_t milliseconds;
-        memcpy(&milliseconds, &XR_RBC_REG(XR_RBC_B()), sizeof(milliseconds));
-        failed = xrt_native_sleep_guard_park_begin(milliseconds, &stack->sleep, &failure,
-            rbc_task_cancel_masked(module, stack), source);
+        bool masked = rbc_task_cancel_masked(module, stack);
+        if (XR_RBC_C()) failed = xrt_native_yield_guard_begin(&stack->sleep, &failure, masked, source);
+        else {
+            int64_t milliseconds;
+            memcpy(&milliseconds, &XR_RBC_REG(XR_RBC_B()), sizeof(milliseconds));
+            failed = xrt_native_sleep_guard_park_begin(milliseconds, &stack->sleep, &failure, masked, source);
+        }
         if (stack->sleep.ready) {
             stack->scheduler = xrt_execution_tasks();
             stack->task_wait = stack->sleep.ready;

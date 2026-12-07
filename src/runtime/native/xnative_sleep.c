@@ -75,7 +75,11 @@ static bool sleep_revoke(void *context) {
 }
 
 XRAY_API void xrt_native_sleep_drop(XrtSleepWait *token) {
-    if (!token || !token->operation) return;
+    if (!token) return;
+    if (!token->operation) {
+        token->ready = NULL;
+        return;
+    }
     XrtSleepOperation *operation = token->operation;
     XrtScheduler *scheduler = operation->scheduler;
     *token = (XrtSleepWait){0};
@@ -95,6 +99,10 @@ XRAY_API void xrt_native_sleep_drop(XrtSleepWait *token) {
 }
 
 XRAY_API void xrt_native_sleep_finish(XrtSleepWait *token, uint32_t source) {
+    if (token && token->ready == XRT_TASK_YIELD && !token->operation) {
+        token->ready = NULL;
+        return;
+    }
     if (!token || !token->operation || !token->ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     /* A locked timer writes the outcome under the scheduler lock; the other
      * kind publishes it with its delivery mark. */
@@ -187,9 +195,20 @@ XRAY_API void xrt_native_sleep_begin(int64_t ms, XrtSleepWait *empty, uint32_t s
 XRAY_API void xrt_native_sleep_park_begin(int64_t ms, XrtSleepWait *empty, uint32_t source) {
     sleep_begin(ms, empty, source, true);
 }
+static void yield_begin(XrtSleepWait *empty, uint32_t source) {
+    if (!empty || empty->operation || empty->ready)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    empty->ready = XRT_TASK_YIELD;
+}
+XRAY_API void xrt_native_yield_begin(XrtSleepWait *empty, uint32_t source) {
+    xrt_native_task_checkpoint(source);
+    yield_begin(empty, source);
+}
 
 XRAY_API void *xrt_native_sleep_spill(size_t size, XrtSleepWait *token, uint32_t source) {
-    if (!token || !token->operation || !token->ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    if (!token || !token->ready ||
+        (token->ready == XRT_TASK_YIELD ? token->operation != NULL : token->operation == NULL))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     void *frame = NULL;
     XrtManagedStatus status = xrt_sched_frame_allocate(xrt_execution_tasks(), size, &frame);
     if (status != XRT_MANAGED_OK) {
@@ -204,7 +223,7 @@ typedef struct GuardedSleep {
     XrtTaskResult dependency;
     int64_t milliseconds;
     uint32_t source;
-    bool masked, resume, direct;
+    bool masked, resume, direct, yield;
     size_t spill_size;
     void *frame;
 } GuardedSleep;
@@ -218,7 +237,8 @@ static void run_guarded_sleep(void *context) {
         xrt_native_sleep_finish(call->wait,call->source);
     } else {
         if (!call->masked) xrt_native_task_checkpoint(call->source);
-        sleep_begin(call->milliseconds, call->wait, call->source, call->direct);
+        if (call->yield) yield_begin(call->wait, call->source);
+        else sleep_begin(call->milliseconds, call->wait, call->source, call->direct);
     }
 }
 
@@ -250,6 +270,11 @@ XRAY_API bool xrt_native_sleep_guard_begin(int64_t ms,XrtSleepWait *wait,XrtSlee
 XRAY_API bool xrt_native_sleep_guard_park_begin(int64_t ms, XrtSleepWait *wait,
     XrtSleepFailure *out, bool masked, uint32_t source) {
     GuardedSleep call = {.wait=wait,.milliseconds=ms,.source=source,.masked=masked,.direct=true};
+    return sleep_guard(&call, out);
+}
+XRAY_API bool xrt_native_yield_guard_begin(XrtSleepWait *wait, XrtSleepFailure *out,
+    bool masked, uint32_t source) {
+    GuardedSleep call = {.wait=wait,.source=source,.masked=masked,.yield=true};
     return sleep_guard(&call, out);
 }
 XRAY_API bool xrt_native_sleep_guard_resume(XrtSleepWait *wait,XrtTaskResult dependency,XrtSleepFailure *out,uint32_t source) {
