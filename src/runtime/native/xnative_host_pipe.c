@@ -72,6 +72,70 @@ static XrtHostPipe **pipe_find(XrtHostPipes *pipes, int64_t token) {
     return link;
 }
 
+static XrtHostPipe *pipe_find_end(XrtHostPipes *pipes, int64_t token, XrOsPipeEnd end) {
+    if (token <= 0) return NULL;
+    XrtHostPipe *pipe = *pipe_find(pipes, token);
+    return pipe && token == pipe->first_token + (end == XR_OS_PIPE_WRITE) && pipe->open[end] ? pipe : NULL;
+}
+
+XR_FUNC XrOsIoStatus xrt_host_pipe_stdio_close(XrtHostPipeStdio *output) {
+    if (!output) return XR_OS_IO_BAD_ARGUMENT;
+    XrOsIoStatus status = XR_OS_IO_OK;
+    for (size_t stream = 0; stream < 3; ++stream) {
+        XrOsIoStatus closed = xr_os_io_pipe_end_copy_close(&output->streams[stream]);
+        if (status == XR_OS_IO_OK) status = closed;
+    }
+    return status;
+}
+
+static XrOsIoStatus pipe_stdio_copy_locked(XrtHostPipes *pipes, const XrtHostPipeStdioRequest *request,
+    XrtHostPipeStdio *output, bool *attached) {
+    const XrOsPipeEnd roles[] = {XR_OS_PIPE_READ, XR_OS_PIPE_WRITE, XR_OS_PIPE_WRITE};
+    XrtHostPipe *owners[3] = {0};
+    for (size_t stream = 0; stream < 3; ++stream) {
+        if (!request->redirected[stream]) continue;
+        owners[stream] = pipe_find_end(pipes, request->tokens[stream], roles[stream]);
+        if (!owners[stream]) return XR_OS_IO_OK;
+    }
+    for (size_t stream = 0; stream < 3; ++stream) {
+        if (!owners[stream]) continue;
+        XrOsIoStatus status = xr_os_io_pipe_copy_end(&owners[stream]->owner, roles[stream], &output->streams[stream]);
+        if (status == XR_OS_IO_BAD_ARGUMENT) return XR_OS_IO_OK;
+        if (status != XR_OS_IO_OK) return status;
+    }
+    *attached = true;
+    return XR_OS_IO_OK;
+}
+
+XR_FUNC XrOsIoStatus xrt_host_pipe_stdio_copy(const XrtHostPipeStdioRequest *request,
+    XrtHostPipeStdio *output, bool *attached, uint32_t source) {
+    if (!request || !output || !attached) return XR_OS_IO_BAD_ARGUMENT;
+    for (size_t stream = 0; stream < 3; ++stream)
+        if (output->streams[stream].anchor || output->streams[stream].handle) return XR_OS_IO_BAD_ARGUMENT;
+
+    if (!request->redirected[0] && !request->redirected[1] && !request->redirected[2]) {
+        *attached = true;
+        return XR_OS_IO_OK;
+    }
+    XrtValueRoot *root = xrt_execution_resource_root(source);
+    XrtHostPipes *pipes = xrt_native_values_pipes(root, NULL);
+    bool copied = false;
+    XrOsIoStatus status = XR_OS_IO_OK;
+    if (pipes) {
+        /* The registry holds each verified endpoint until the OS has copied
+         * it. Environment and child setup run after this hold is released. */
+        xr_lock_acquire(&pipes->lock);
+        status = pipe_stdio_copy_locked(pipes, request, output, &copied);
+        xr_lock_release(&pipes->lock);
+    }
+    if (!copied) {
+        XrOsIoStatus retired = xrt_host_pipe_stdio_close(output);
+        if (status == XR_OS_IO_OK) status = retired;
+    }
+    if (status == XR_OS_IO_OK) *attached = copied;
+    return status;
+}
+
 typedef struct PipeOpenControl {
     const XrtHostExecutionControl *host;
     XrtTaskResult task;
@@ -247,8 +311,8 @@ static XrtManagedStatus pipe_transfer_begin(XrtPipeWait *output, int64_t token,
 
     xrt_sched_lock(scheduler);
     xr_lock_acquire(&pipes->lock);
-    XrtHostPipe *pipe = *pipe_find(pipes, token);
-    if (!pipe || pipe->first_token + (end == XR_OS_PIPE_WRITE) != token || !pipe->open[end]) {
+    XrtHostPipe *pipe = pipe_find_end(pipes, token, end);
+    if (!pipe) {
         xr_lock_release(&pipes->lock);
         xrt_sched_unlock(scheduler);
         return XRT_MANAGED_OK;

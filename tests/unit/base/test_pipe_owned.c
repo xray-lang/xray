@@ -226,19 +226,17 @@ static void failed_preparation(void){
 }
 
 typedef struct PipeChild { HANDLE process,job; } PipeChild;
-static bool spawn_child(XrOsPipeOwner *owner,bool writer,PipeChild *child){
- intptr_t raw=0;HANDLE redirect=NULL,null=NULL,job=NULL;STARTUPINFOEXW startup={0};PROCESS_INFORMATION process={0};
+static bool spawn_child_on_handle(intptr_t raw,bool writer,PipeChild *child){
+ HANDLE redirect=NULL,null=NULL,job=NULL;STARTUPINFOEXW startup={0};PROCESS_INFORMATION process={0};
  LPPROC_THREAD_ATTRIBUTE_LIST attributes=NULL;SIZE_T bytes=0;bool initialized=false,okay=false;
  wchar_t path[32768],command[32768];DWORD count=GetModuleFileNameW(NULL,path,32768);
- if(!count||count>=32768||swprintf_s(command,32768,L"\"%ls\" --child-%ls",path,owner?(writer?L"write":L"read"):L"neutral")<0)goto done;
- if(owner){
-  if(xr_os_io_pipe_borrow(owner,writer?XR_OS_PIPE_WRITE:XR_OS_PIPE_READ,&raw)!=XR_OS_IO_OK)goto done;
-  if(!DuplicateHandle(GetCurrentProcess(),(HANDLE)raw,GetCurrentProcess(),&redirect,0,TRUE,DUPLICATE_SAME_ACCESS))goto done;
- }
+ if(!count||count>=32768||swprintf_s(command,32768,L"\"%ls\" --child-%ls",path,raw?(writer?L"write":L"read"):L"neutral")<0)goto done;
+ if(raw&&!DuplicateHandle(GetCurrentProcess(),(HANDLE)raw,GetCurrentProcess(),&redirect,0,TRUE,DUPLICATE_SAME_ACCESS))
+  goto done;
  SECURITY_ATTRIBUTES security={sizeof(security),NULL,TRUE};
  null=CreateFileW(L"NUL",GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&security,OPEN_EXISTING,0,NULL);
  if(null==INVALID_HANDLE_VALUE){null=NULL;goto done;}
- if(!owner&&!DuplicateHandle(GetCurrentProcess(),null,GetCurrentProcess(),&redirect,0,TRUE,DUPLICATE_SAME_ACCESS))goto done;
+ if(!raw&&!DuplicateHandle(GetCurrentProcess(),null,GetCurrentProcess(),&redirect,0,TRUE,DUPLICATE_SAME_ACCESS))goto done;
  job=CreateJobObjectW(NULL,NULL);if(!job)goto done;JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits={0};
  limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;if(!SetInformationJobObject(job,JobObjectExtendedLimitInformation,&limits,sizeof(limits)))goto done;
  (void)InitializeProcThreadAttributeList(NULL,1,0,&bytes);attributes=xr_malloc(bytes);if(!attributes)goto done;
@@ -254,6 +252,11 @@ done:
  if(process.hThread)CloseHandle(process.hThread);
  if(job)CloseHandle(job);if(redirect)CloseHandle(redirect);if(null)CloseHandle(null);
  if(initialized)DeleteProcThreadAttributeList(attributes);xr_free(attributes);return okay;
+}
+static bool spawn_child(XrOsPipeOwner *owner,bool writer,PipeChild *child){
+ intptr_t source = 0;
+ return (!owner || xr_os_io_pipe_borrow(owner,writer?XR_OS_PIPE_WRITE:XR_OS_PIPE_READ,&source)==XR_OS_IO_OK) &&
+    spawn_child_on_handle(source,writer,child);
 }
 static void join_child(PipeChild *child){
  DWORD waited=WaitForSingleObject(child->process,30000),code=1;
@@ -277,9 +280,21 @@ static int child_main(bool writer){
  while((count=fread(buffer,1,sizeof(buffer),stdin))!=0){CHECK(total<=sizeof(expected)&&count<=sizeof(expected)-total&&!memcmp(buffer,expected+total,count));total+=count;}
  CHECK(!ferror(stdin)&&total==sizeof(expected));return 0;
 }
-static void child_stdio(bool writer){
- XrOsPipeOwner owner={0};open_pipe(&owner);PipeChild child={0};CHECK(spawn_child(&owner,writer,&child));
- close_end(&owner,writer?XR_OS_PIPE_WRITE:XR_OS_PIPE_READ);
+static void child_stdio(bool writer,bool alias){
+ XrOsPipeOwner owner={0};open_pipe(&owner);PipeChild child={0};
+ XrOsPipeEnd redirected=writer?XR_OS_PIPE_WRITE:XR_OS_PIPE_READ;
+ if(alias){
+  XrOsPipeEndCopy source={0};CHECK(xr_os_io_pipe_copy_end(&owner,redirected,&source)==XR_OS_IO_OK);
+  DWORD flags;CHECK(GetHandleInformation((HANDLE)source.handle,&flags)&&!(flags&HANDLE_FLAG_INHERIT));
+  close_end(&owner,redirected);
+  CHECK(spawn_child_on_handle(source.handle,writer,&child));
+  atomic_store_explicit(&fail_pipe_close,true,memory_order_release);
+  CHECK(xr_os_io_pipe_end_copy_close(&source)==XR_OS_IO_IO&&source.anchor==&source&&source.handle);
+  CHECK(xr_os_io_pipe_end_copy_close(&source)==XR_OS_IO_OK&&!source.anchor&&!source.handle);
+ }else{
+  CHECK(spawn_child(&owner,writer,&child));
+  close_end(&owner,redirected);
+ }
  uint8_t data[53],expected[53];bytes_fill(data);memcpy(expected,data,sizeof(data));XrOsPipeOperation operation={0};
  XrOsPipeRequest request={.end=writer?XR_OS_PIPE_READ:XR_OS_PIPE_WRITE,
      .bytes=writer?NULL:data,.length=writer?128u:53u};
@@ -603,7 +618,10 @@ int main(int argc,char **argv){
  CHECK(argc==1);caller_thread=GetCurrentThreadId();native_services_baseline();
  DWORD before=0,after=0;CHECK(GetProcessHandleCount(GetCurrentProcess(),&before));
  failed_preparation();byte_operations(false);byte_operations(true);result_while_notifying();
- cancellation_and_close();child_stdio(true);child_stdio(false);
+ cancellation_and_close();child_stdio(true,false);
+ child_stdio(false,false);
+ child_stdio(true,true);
+ child_stdio(false,true);
  CHECK(GetProcessHandleCount(GetCurrentProcess(),&after)&&after==before&&!live_blocks);
 #else
  if (argc == 2 && !strcmp(argv[1], "--child-write"))

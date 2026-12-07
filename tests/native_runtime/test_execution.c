@@ -20,6 +20,7 @@
 #include "runtime/native/xnative_managed.h"
 #include "runtime/native/xnative_host_io.h"
 #include "runtime/native/xnative_host_nullable.h"
+#include "runtime/native/xnative_host_pipe.h"
 #include "runtime/native/xnative_host_stat.h"
 #include "runtime/native/xnative_managed_root.h"
 #include "runtime/native/xnative_values.h"
@@ -45,7 +46,12 @@
 #if defined(XR_OS_WINDOWS)
 #include <windows.h>
 #else
+#include <errno.h>
+#include <fcntl.h>
+#include <spawn.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 #define CHECK(c) do { if (!(c)) { fprintf(stderr,"%d: %s\n",__LINE__,#c); exit(1); } } while (0)
@@ -2877,6 +2883,181 @@ static void managed_bound_pipe_write(void) {
     xrt_locations_release(owner);
 }
 
+typedef struct PipeStdioProbe {
+    const XrtLocationOwner *locations;
+    const char *executable;
+    XrtHostPipeStdioRequest request;
+} PipeStdioProbe;
+
+static void foreign_pipe_stdio(void *context) {
+    PipeStdioProbe *probe = context;
+    int64_t reader, writer;
+    CHECK(xrt_native_pipe_open(&reader, &writer, 1));
+    XrtHostPipeStdio output = {0};
+    bool attached = true;
+    CHECK(xrt_host_pipe_stdio_copy(&probe->request, &output, &attached, 1) == XR_OS_IO_OK && !attached);
+    for (size_t index = 0; index < 3; ++index) CHECK(!output.streams[index].anchor);
+    CHECK(xrt_native_pipe_close(reader, 1) && xrt_native_pipe_close(writer, 1));
+}
+
+#if !defined(XR_OS_WINDOWS)
+static const uint8_t pipe_stdio_input[] = {0, 128, 255};
+static const uint8_t pipe_stdio_output[] = {255, 0, 128};
+static const uint8_t pipe_stdio_error[] = {128, 255, 0};
+
+static int pipe_stdio_child(void) {
+    uint8_t input[sizeof(pipe_stdio_input)];
+    CHECK(fread(input, 1, sizeof(input), stdin) == sizeof(input));
+    CHECK(!memcmp(input, pipe_stdio_input, sizeof(input)) && fgetc(stdin) == EOF && feof(stdin));
+    CHECK(fwrite(pipe_stdio_output, 1, sizeof(pipe_stdio_output), stdout) == sizeof(pipe_stdio_output));
+    CHECK(fwrite(pipe_stdio_error, 1, sizeof(pipe_stdio_error), stderr) == sizeof(pipe_stdio_error));
+    CHECK(!fflush(stdout) && !fflush(stderr));
+    return 23;
+}
+
+static void check_pipe_stdio_copy_failure(const XrtHostPipeStdioRequest *request) {
+    struct rlimit original;
+    CHECK(getrlimit(RLIMIT_NOFILE, &original) == 0);
+    struct rlimit limited = original;
+    int descriptors[128], descriptor;
+    if (limited.rlim_cur > sizeof(descriptors) / sizeof(descriptors[0]))
+        limited.rlim_cur = sizeof(descriptors) / sizeof(descriptors[0]);
+    CHECK(setrlimit(RLIMIT_NOFILE, &limited) == 0);
+    size_t count = 0;
+    while ((descriptor = open("/dev/null", O_RDONLY | O_CLOEXEC)) >= 0) {
+        CHECK(count < sizeof(descriptors) / sizeof(descriptors[0]));
+        descriptors[count++] = descriptor;
+    }
+    CHECK(errno == EMFILE && count > 0);
+    int available = descriptors[--count];
+    CHECK(close(available) == 0);
+
+    XrtHostPipeStdio copies = {0};
+    bool attached = true;
+    XrOsIoStatus status = xrt_host_pipe_stdio_copy(request, &copies, &attached, 1);
+    /* The second duplicate exhausts the descriptors. The first must have
+     * retired, leaving the same available slot and preserving the output. */
+    CHECK(open("/dev/null", O_RDONLY | O_CLOEXEC) == available && close(available) == 0);
+    CHECK(setrlimit(RLIMIT_NOFILE, &original) == 0);
+    while (count) CHECK(close(descriptors[--count]) == 0);
+    CHECK(status == XR_OS_IO_IO && attached &&
+        !copies.streams[0].anchor && !copies.streams[1].anchor && !copies.streams[2].anchor);
+}
+
+static pid_t start_pipe_stdio_child(const char *executable, const XrtHostPipeStdio *stdio) {
+    posix_spawn_file_actions_t actions;
+    CHECK(!posix_spawn_file_actions_init(&actions));
+    for (int stream = 0; stream < 3; ++stream) {
+        int descriptor = (int)stdio->streams[stream].handle;
+        int flags = fcntl(descriptor, F_GETFD);
+        CHECK(descriptor >= 3 && flags >= 0 && (flags & FD_CLOEXEC));
+        CHECK(!posix_spawn_file_actions_adddup2(&actions, descriptor, stream));
+        CHECK(!posix_spawn_file_actions_addclose(&actions, descriptor));
+    }
+    char mode[] = "--owned-stdio-child";
+    char *arguments[] = {(char *)executable, mode, NULL};
+    /* Keep the sanitizer and symbolizer settings used by the test runner. */
+    extern char **environ;
+    pid_t child = 0;
+    int started = posix_spawn(&child, executable, &actions, NULL, arguments, environ);
+    CHECK(!posix_spawn_file_actions_destroy(&actions) && !started && child > 0);
+    return child;
+}
+
+static void read_pipe_stdio(XrtManagedFrame *frame, int64_t token, const uint8_t *expected, size_t length) {
+    const XrtNativeFileResult result = {frame, 0, 1, 0};
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        XrtPipeWait wait = {0};
+        managed_require(xrt_native_pipe_read_begin(&wait, token, 8, 1));
+        await_pipe_transfer(&wait);
+        xrt_native_pipe_read_finish(&wait, &result, bound_pipe_read_offsets[1], 1);
+        check_file_read_bytes(frame, 0, expected, attempt ? 0 : length, attempt ? 0 : length);
+    }
+}
+
+static void exchange_pipe_stdio(pid_t child, int64_t input, int64_t output, int64_t error) {
+    XrtValueRoot *value_root = xrt_value_root_current(1);
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    const XrtBackingTypes *types = NULL;
+    managed_require(xrt_managed_frame_enter_layout(root, &bound_pipe_read_frame, &frame));
+    managed_require(xrt_native_values_backings(value_root, &types));
+    managed_require(xrt_array_backing_u8_create(frame, 1, types, pipe_stdio_input,
+        sizeof(pipe_stdio_input), sizeof(pipe_stdio_input)));
+    XrtPipeWait writing = {0};
+    managed_require(xrt_native_pipe_write_begin(&writing, input, host_file_borrow(frame, 1), 1));
+    managed_require(xrt_managed_slot_drop(frame, 1));
+    await_pipe_transfer(&writing);
+    CHECK(xrt_native_pipe_write_finish(&writing, 1) == sizeof(pipe_stdio_input));
+    CHECK(xrt_native_pipe_close(input, 1));
+    int status;
+    CHECK(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 23);
+    read_pipe_stdio(frame, output, pipe_stdio_output, sizeof(pipe_stdio_output));
+    read_pipe_stdio(frame, error, pipe_stdio_error, sizeof(pipe_stdio_error));
+    managed_require(xrt_managed_frame_leave(root, frame));
+}
+#endif
+
+static void bound_pipe_stdio(void *context) {
+    PipeStdioProbe *probe = context;
+    int64_t input[2], output[2], error[2];
+    CHECK(xrt_native_pipe_open(input, input + 1, 1));
+    CHECK(xrt_native_pipe_open(output, output + 1, 1));
+    CHECK(xrt_native_pipe_open(error, error + 1, 1));
+    XrtHostPipeStdio copies = {0};
+    XrtHostPipeStdioRequest invalid = {.tokens={input[0], output[0], error[1]}, .redirected={true, true, true}};
+    bool attached = true;
+    CHECK(xrt_host_pipe_stdio_copy(&invalid, &copies, &attached, 1) == XR_OS_IO_OK && !attached);
+    CHECK(!copies.streams[0].anchor && !copies.streams[1].anchor && !copies.streams[2].anchor);
+
+    probe->request = (XrtHostPipeStdioRequest){
+        .tokens={input[0], output[1], error[1]}, .redirected={true, true, true}};
+    XrtExecutionFailure failure = {0};
+    XrtValueRoot foreign = {0};
+    CHECK(xrt_run_embedded_owned(probe->locations, &failure, foreign_pipe_stdio, probe, &foreign) ==
+        XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_value_root_empty(&foreign));
+#if !defined(XR_OS_WINDOWS)
+    check_pipe_stdio_copy_failure(&probe->request);
+#endif
+    CHECK(xrt_host_pipe_stdio_copy(&probe->request, &copies, &attached, 1) == XR_OS_IO_OK && attached);
+    XrtHostPipeStdio cloned = copies;
+    CHECK(xrt_host_pipe_stdio_close(&cloned) == XR_OS_IO_BAD_ARGUMENT);
+    CHECK(xrt_host_pipe_stdio_copy(&probe->request, &copies, &attached, 1) == XR_OS_IO_BAD_ARGUMENT);
+    CHECK(xrt_native_pipe_close(input[0], 1) && xrt_native_pipe_close(output[1], 1) &&
+        xrt_native_pipe_close(error[1], 1));
+    XrtHostPipeStdio stale = {0};
+    CHECK(xrt_host_pipe_stdio_copy(&probe->request, &stale, &attached, 1) == XR_OS_IO_OK && !attached);
+#if defined(XR_OS_WINDOWS)
+    for (size_t index = 0; index < 3; ++index) {
+        DWORD flags;
+        HANDLE handle = (HANDLE)copies.streams[index].handle;
+        CHECK(GetHandleInformation(handle, &flags) && !(flags & HANDLE_FLAG_INHERIT));
+        CHECK(GetFileType(handle) == FILE_TYPE_PIPE);
+    }
+#else
+    pid_t child = start_pipe_stdio_child(probe->executable, &copies);
+#endif
+    CHECK(xrt_host_pipe_stdio_close(&copies) == XR_OS_IO_OK);
+    CHECK(xrt_host_pipe_stdio_close(&copies) == XR_OS_IO_OK);
+#if defined(XR_OS_WINDOWS)
+    CHECK(xrt_native_pipe_close(input[1], 1));
+#else
+    exchange_pipe_stdio(child, input[1], output[0], error[0]);
+#endif
+    CHECK(xrt_native_pipe_close(output[0], 1) && xrt_native_pipe_close(error[0], 1));
+}
+
+static void managed_bound_pipe_stdio(const char *executable) {
+    XrtLocationOwner *owner = locations("pipe-stdio-owner.xr");
+    PipeStdioProbe probe = {.locations=owner, .executable=executable};
+    XrtValueRoot root = {0};
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_run_embedded_owned(owner, &failure, bound_pipe_stdio, &probe, &root) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_value_root_empty(&root));
+    xrt_locations_release(owner);
+}
+
 typedef struct NullableBytesReceipt {
     XrtTaskResult result;
     XrtNativeFileResult output;
@@ -3021,7 +3202,12 @@ static void managed_host_pipe_open_failure(void) {
     xrt_locations_release(owner);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+#if !defined(XR_OS_WINDOWS)
+    if (argc == 2 && !strcmp(argv[1], "--owned-stdio-child")) return pipe_stdio_child();
+#else
+    (void)argc;
+#endif
     test_action_deadline();
     managed_scopes();
     managed_literals();
@@ -3046,6 +3232,7 @@ int main(void) {
     managed_host_pipe_open_failure();
     managed_bound_pipe_read();
     managed_bound_pipe_write();
+    managed_bound_pipe_stdio(argv[0]);
     managed_nullable_bytes_result();
     managed_message_owner();
     managed_assertion_owner();

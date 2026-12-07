@@ -11,6 +11,7 @@
 
 #include "os/os_lock.h"
 #include "base/xio_policy.h"
+#include "os/os_pipe_owned.h"
 #include "xray_native_managed.h"
 
 typedef struct XrtHostPipe XrtHostPipe;
@@ -21,7 +22,23 @@ typedef struct XrtHostPipes {
     struct XrtHostPipeTransfer *retained_transfers;
 } XrtHostPipes;
 
+typedef struct XrtHostPipeStdioRequest {
+    int64_t tokens[3];
+    bool redirected[3];
+} XrtHostPipeStdioRequest;
+
+typedef struct XrtHostPipeStdio {
+    XrOsPipeEndCopy streams[3];
+} XrtHostPipeStdio;
+
 struct XrtValueRoot;
+/* Stage stable C-only aliases in stdin, stdout, stderr order. Authenticate
+ * every requested token against its Root and role before copying handles.
+ * Ordinary refusal sets attached false. A failed OS operation may leave a
+ * close-only alias at its original address. Always close the staged owner. */
+XR_FUNC XrOsIoStatus xrt_host_pipe_stdio_copy(const XrtHostPipeStdioRequest *, XrtHostPipeStdio *,
+    bool *attached, uint32_t source_id);
+XR_FUNC XrOsIoStatus xrt_host_pipe_stdio_close(XrtHostPipeStdio *);
 XR_FUNC XrtHostPipes *xrt_native_values_pipes(struct XrtValueRoot *, XrtBillingOwner **);
 XR_FUNC XrOsIoStatus xrt_host_pipes_drain(XrtHostPipes *, XrtBillingOwner *);
 
