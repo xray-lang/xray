@@ -3046,11 +3046,12 @@ static XrNativeHostShape lower_host_abi(const Lower *c, uint32_t function, uint3
     return shape;
 }
 
-static XrLirOp lower_blocking_file_operation(uint32_t callable) {
+static XrLirOp lower_inline_host_operation(uint32_t callable) {
     switch (xr_native_host_shape(callable)) {
     case XR_NATIVE_HOST_FILE_OPEN_READ: return XR_LIR_HOST_PATH_CLASS;
     case XR_NATIVE_HOST_FILE_OPEN_WRITE: return XR_LIR_HOST_FILE_OPEN_WRITE;
     case XR_NATIVE_HOST_FILE_READ: return XR_LIR_HOST_FILE_READ;
+    case XR_NATIVE_HOST_LOAD_AVERAGE: return XR_LIR_HOST_LOAD_AVERAGE;
     case XR_NATIVE_HOST_FILE_WRITE_BYTES: case XR_NATIVE_HOST_FILE_WRITE_STRING:
         return XR_LIR_HOST_FILE_WRITE;
     default: return XR_LIR_OP_COUNT;
@@ -5112,13 +5113,13 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     if (direct && call.op == XR_LIR_CALL) call.source = lower_source_at(c,true);
     uint32_t native = op->op == XR_XIR_CALL ? c->source->declarations->functions[callee_index].native_callable : 0;
-    XrLirOp file = native ? lower_blocking_file_operation(native) : XR_LIR_OP_COUNT;
+    XrLirOp host = native ? lower_inline_host_operation(native) : XR_LIR_OP_COUNT;
     uint32_t fields[2] = {0};
-    XrNativeHostShape shape = good && file != XR_LIR_OP_COUNT ? lower_host_abi(c,callee_index,fields) : XR_NATIVE_HOST_NONE;
+    XrNativeHostShape shape = good && host != XR_LIR_OP_COUNT ? lower_host_abi(c,callee_index,fields) : XR_NATIVE_HOST_NONE;
     if (shape != XR_NATIVE_HOST_NONE) {
-        /* A blocking diagnostic identifies the extern invocation, which would
-         * be lost inside a source-less synthetic host body. */
-        call.op = file;
+        /* Host failures retain the extern invocation site, which a
+         * source-less synthetic host body cannot supply. */
+        call.op = host;
         call.bits = native;
         call.callee = (XrLirFunction){0};
         good = lower_host_call(c,f->blocks[b],&call,arguments,fields,lower_host_path_count(native,shape),
