@@ -3854,6 +3854,49 @@ static void managed_host_pipe_open_failure(bool retire_prior) {
     xrt_locations_release(owner);
 }
 
+static XrtTaskStep cancel_pipe_open_after_prior_pair(void *context, uint32_t worker,
+    const int64_t *arguments, uint32_t count) {
+    (void)worker;
+    (void)arguments;
+    CHECK(!count);
+    int64_t reader = 0, writer = 0;
+    CHECK(xrt_native_pipe_open(&reader, &writer, 0));
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    XrtTaskHandle running = xrt_task_current(scheduler);
+    CHECK(running);
+    managed_require(xrt_sched_cancel(scheduler, running, 1));
+    XrtHostPipeOpenResult result = xrt_host_pipe_open(0);
+    CHECK(!result.read_token && !result.write_token && result.host == XR_OS_IO_CANCELLED);
+    CHECK(!result.source && result.cancelled.kind == XRT_TASK_CANCELLED && result.cancelled.source_id == 1);
+    CHECK(xrt_native_exec_pipe_close(reader, writer, 0));
+    CHECK(!xrt_native_exec_pipe_close(reader, writer, 0));
+    *(bool *)context = true;
+    xrt_host_pipe_open_raise(&result);
+    CHECK(false);
+    return (XrtTaskStep){0};
+}
+
+static void wait_for_cancelled_pipe_open(void *context) {
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    XrtTaskHandle task = NULL;
+    managed_require(xrt_sched_spawn(scheduler, cancel_pipe_open_after_prior_pair, context, 0, NULL, 0, &task));
+    XrtTaskResult cancelled = {0};
+    managed_require(xrt_sched_await(scheduler, task, &cancelled));
+    CHECK(cancelled.kind == XRT_TASK_CANCELLED && cancelled.source_id == 1);
+    managed_require(xrt_sched_release(scheduler, task));
+}
+
+static void managed_host_pipe_task_cancellation(void) {
+    XrtLocationOwner *owner = locations("pipe-open-task-cancellation.xr");
+    XrtExecutionFailure failure = {0};
+    XrtValueRoot root = {0};
+    bool retired = false;
+    CHECK(xrt_run_embedded_owned(owner, &failure, wait_for_cancelled_pipe_open, &retired, &root) ==
+        XRT_EXECUTION_COMPLETED);
+    CHECK(retired && xrt_value_root_empty(&root));
+    xrt_locations_release(owner);
+}
+
 int main(int argc, char **argv) {
 #if !defined(XR_OS_WINDOWS)
     if (argc == 2 && !strcmp(argv[1], "--owned-stdio-child")) return pipe_stdio_child();
@@ -3886,6 +3929,7 @@ int main(int argc, char **argv) {
     managed_host_pipe();
     managed_host_pipe_open_failure(false);
     managed_host_pipe_open_failure(true);
+    managed_host_pipe_task_cancellation();
     managed_bound_pipe_read();
     managed_bound_pipe_write();
     managed_bound_pipe_stdio(argv[0]);
