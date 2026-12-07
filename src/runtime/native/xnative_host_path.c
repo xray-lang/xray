@@ -14,6 +14,7 @@
 #include "xnative_backing_types.h"
 #include "base/xchecks.h"
 #include "base/xmax_align.h"
+#include "os/os_file_links.h"
 #include "os/os_file_mutation.h"
 #include "os/os_fs.h"
 #include "shared/xnative_host_leaf.h"
@@ -101,7 +102,8 @@ static bool host_path_bool(uint32_t callable, const XrtStringBacking *text,
     const XrtStringBacking *destination, uint32_t source_id) {
     XrtValueRoot *root = xrt_value_root_current(source_id);
     bool owned_handle = callable == XR_NATIVE_CALLABLE_IO_REMOVE || callable == XR_NATIVE_CALLABLE_IO_UTIME_NOW;
-    bool controlled = owned_handle || callable == XR_NATIVE_CALLABLE_IO_RMDIR;
+    bool controlled = owned_handle || callable == XR_NATIVE_CALLABLE_IO_RMDIR ||
+        callable == XR_NATIVE_CALLABLE_IO_SYMLINK;
     if (!text || xr_native_blocking_path_count(callable) != (destination ? 2u : 1u) ||
         (controlled && !xrt_backing_string_matches((const XrtManagedHeader *)text)))
         xrt_value_failure(XR_XIR_VALUE_BAD_ARGUMENT, source_id);
@@ -137,7 +139,7 @@ static bool host_path_bool(uint32_t callable, const XrtStringBacking *text,
 #define XR_NATIVE_BLOCKING_PATH_PAIR_BOOL(id, implementation) \
     case id: { \
         XrOsPathSpan target = {destination->bytes, destination->length}; \
-        status = implementation(&policy, path, target, NULL, &result); break; \
+        status = implementation(&policy, path, target, current, &result); break; \
     }
 #define XR_NATIVE_BLOCKING_FILE_OPEN_READ(id)
 #define XR_NATIVE_BLOCKING_FILE_STAT(id)

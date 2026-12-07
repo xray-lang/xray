@@ -1455,6 +1455,7 @@ module io {
 
   fn __symlink {
     signature: "(source: Path, link: Path): bool"
+    host_leaf: "blocking-path-pair-bool"
     doc: "Create symbolic link"
     vm: "io_symlink"
     aot: "xrt_io_symlink"

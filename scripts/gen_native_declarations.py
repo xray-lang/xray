@@ -1888,6 +1888,7 @@ def render_host_leaves(declarations, stat_fields):
         '__remove': ('blocking-path-bool', 'XR_NATIVE_BLOCKING_OWNED_PATH_BOOL(XR_NATIVE_CALLABLE_IO_REMOVE, xr_os_io_path_remove)'),
         '__utimeNow': ('blocking-path-bool', 'XR_NATIVE_BLOCKING_OWNED_PATH_BOOL(XR_NATIVE_CALLABLE_IO_UTIME_NOW, xr_os_io_path_utime_now)'),
         '__rename': ('blocking-path-pair-bool', 'XR_NATIVE_BLOCKING_PATH_PAIR_BOOL(XR_NATIVE_CALLABLE_IO_RENAME, xr_os_io_path_rename)'),
+        '__symlink': ('blocking-path-pair-bool', 'XR_NATIVE_BLOCKING_PATH_PAIR_BOOL(XR_NATIVE_CALLABLE_IO_SYMLINK, xr_os_io_path_symlink)'),
         '__fileOpen': ('blocking-file-open-read', 'XR_NATIVE_BLOCKING_FILE_OPEN_READ(XR_NATIVE_CALLABLE_IO_FILE_OPEN)'),
         '__stat': ('blocking-file-stat', 'XR_NATIVE_BLOCKING_FILE_STAT(XR_NATIVE_CALLABLE_IO_STAT)'),
         '__fileOpenWrite': ('blocking-file-open-write', 'XR_NATIVE_BLOCKING_FILE_OPEN_WRITE(XR_NATIVE_CALLABLE_IO_FILE_OPEN_WRITE)'),

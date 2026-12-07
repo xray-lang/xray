@@ -176,6 +176,64 @@ def check_chmod(work, fixtures, binary, run):
     print("chmod: both backends agree on permission changes, refusal, and malformed Path or mode")
 
 
+def check_symlink(work, fixtures, binary, run):
+    names = ("symlink", "symlink_source_nul", "symlink_name_nul", "symlink_unrelated_target",
+             "symlink_unrelated_name")
+    for name in names:
+        source = fixtures / (name + ".xr")
+        vm_dir, native_dir = work / (name + "-vm"), work / (name + "-native")
+        for cwd in (vm_dir, native_dir):
+            cwd.mkdir()
+            parent = cwd / "链接"
+            parent.mkdir()
+            (parent / "目标.txt").write_bytes(b"target\0bytes")
+            (parent / "真实目录").mkdir()
+            (parent / "真实目录" / "marker").write_bytes(b"directory target")
+            (parent / "occupied").write_bytes(b"keep")
+            # A caller-cwd lookup would misclassify the actual directory as a file.
+            (cwd / "真实目录").write_bytes(b"decoy")
+        output = native_dir / ("link-guest.exe" if os.name == "nt" else "link-guest")
+        vm = run([binary, "run", source], vm_dir, "run")
+        built = run([binary, "build", source, "-o", output], native_dir, "build")
+        if name.startswith("symlink_unrelated"):
+            assert vm == built and vm[0] == 1 and not vm[1] and not output.exists(), (name, vm, built)
+            assert b"error: expression cannot satisfy its declared type" in vm[2], (name, vm)
+            continue
+        assert built[0] == 0 and not built[2] and output.is_file(), built
+        native = run([output], native_dir, "native")
+        assert vm == native, (name, vm, native)
+        if name != "symlink":
+            assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
+            for cwd in (vm_dir, native_dir):
+                assert not os.path.lexists(cwd / "链接" / "file-link")
+            continue
+
+        expected = (0, b"true\ntrue\ntrue\nfalse\nfalse\n", b"")
+        if os.name == "nt" and vm != expected:
+            try:
+                os.symlink("目标.txt", vm_dir / "链接" / "host-capability-check")
+            except OSError as error:
+                raise AssertionError(("Windows could not independently create a real symbolic link",
+                                      error.winerror, str(error), vm, native)) from error
+        assert vm == expected, (vm, native)
+        for cwd in (vm_dir, native_dir):
+            parent = cwd / "链接"
+            for entry, text in (("file-link", "目标.txt"), ("dir-link", "真实目录"), ("missing-link", "absent")):
+                link = parent / entry
+                assert link.is_symlink() and os.readlink(link) == text, (entry, link)
+                if os.name == "nt":
+                    attributes = link.lstat()
+                    assert attributes.st_reparse_tag == stat.IO_REPARSE_TAG_SYMLINK, (entry, attributes)
+                    assert bool(attributes.st_file_attributes & stat.FILE_ATTRIBUTE_DIRECTORY) == (entry == "dir-link")
+            assert (parent / "file-link").read_bytes() == b"target\0bytes"
+            assert (parent / "dir-link" / "marker").read_bytes() == b"directory target"
+            assert not (parent / "missing-link").exists()
+            assert (parent / "occupied").read_bytes() == b"keep"
+            assert (cwd / "真实目录").read_bytes() == b"decoy"
+            assert not (cwd / "missing-parent").exists()
+    print("symlink: both backends agree on real relative file, directory and dangling links and refusal")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
@@ -203,12 +261,13 @@ def main() -> None:
         work = Path(directory)
         check_long_relative_path(work, fixtures, binary, run)
         check_chmod(work, fixtures, binary, run)
+        check_symlink(work, fixtures, binary, run)
         stdlib = observer_stdlib(work, root, fixtures)
         private_types = ("file_storage_private", "file_stat_private")
         chdir_rejections = ("chdir_string", "chdir_unrelated")
         for name in ("mkdir", "mkdirp", "nul_path", "chdir", "chdir_nul", *chdir_rejections,
                      "rename", "rename_nul_source", "rename_nul_destination",
-                     "remove", "remove_nul", "rmdir", "rmdir_nul", "touch", "touch_nul", "unregistered",
+                     "remove", "remove_nul", "rmdir", "rmdir_nul", "touch", "touch_nul", "symlink_same_directory",
                      "file_open_write", "file_open_refused", "file_stat", "file_stat_nul",
                      "file_stat_public", "file_identity", *private_types):
             source = fixtures / (name + ".xr")
@@ -318,6 +377,11 @@ def main() -> None:
                     for cwd in (vm_dir, native_dir):
                         assert not (cwd / "空目录").exists(), name
                         assert (cwd / "nonempty" / "child").read_bytes() == b"nonempty", name
+                elif name == "symlink_same_directory":
+                    assert vm == (0, b"true\n", b""), vm
+                    for cwd in (vm_dir, native_dir):
+                        link = cwd / "missing"
+                        assert link.is_symlink() and os.readlink(link) == "file"
                 elif name == "touch":
                     assert vm == (0, b"true\ntrue\ntrue\nfalse\n", b""), vm
                     for cwd in (vm_dir, native_dir):

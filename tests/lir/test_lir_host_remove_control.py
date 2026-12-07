@@ -48,6 +48,8 @@ def check_mutation(directory, driver, source, stdlib, operation, mode):
     leaf = directory / ("权限.txt" if operation == "chmod" else "leaf")
     if operation == "rmdir":
         leaf.mkdir()
+    elif operation == "symlink":
+        (directory / "target").write_bytes(b"original")
     else:
         leaf.write_bytes(b"original")
     if mode == "run":
@@ -72,6 +74,12 @@ def check_mutation(directory, driver, source, stdlib, operation, mode):
         assert readonly == (mode != "before"), (mode, driver, permissions)
         assert leaf.read_bytes() == b"original"
         leaf.chmod(0o600)
+    elif operation == "symlink":
+        if mode == "before":
+            assert not os.path.lexists(leaf), (mode, driver)
+        else:
+            assert leaf.is_symlink() and os.readlink(leaf) == "target", (mode, driver)
+        assert (directory / "target").read_bytes() == b"original", (mode, driver)
     elif mode == "run":
         assert not leaf.exists(), (operation, mode, driver)
     elif operation == "rmdir":
@@ -104,7 +112,7 @@ def main():
         observer = source_root / "tests/fixtures/lir_cli/host_path/rmdir_observer.xr"
         with (stdlib / "io/io.xr").open("ab") as module:
             module.write(b"\n" + observer.read_bytes())
-        for operation in ("remove", "rmdir", "chmod"):
+        for operation in ("remove", "rmdir", "chmod", "symlink"):
             source = tests / "programs" / ("host-" + operation + "-control.xr")
             case = work / operation
             case.mkdir()

@@ -1,0 +1,9 @@
+import io
+import path
+
+class Unrelated {
+    raw: string
+    init(raw: string) { this.raw = raw }
+}
+
+print(io.symlink(Unrelated("目标.txt"), path.from("链接/file-link")))

@@ -34,6 +34,7 @@ typedef struct HostRequest {
     CancelMode mode;
     bool directory;
     bool permissions;
+    bool creation;
     unsigned polls;
     bool observed_before;
     bool observed_after;
@@ -92,6 +93,20 @@ static bool request_current(void *context) {
         return request->mode == KEEP_CURRENT || !changed;
     }
     bool present = leaf_exists();
+    if (request->creation) {
+        request->observed_before |= !present;
+        request->observed_after |= present;
+        if (request->mode == CANCEL_BEFORE) {
+            /* Short spans take four checks each. Windows also checks
+             * the converted locator and the native target-type query. */
+#if defined(XR_OS_WINDOWS)
+            return request->polls < 11u;
+#else
+            return request->polls < 9u;
+#endif
+        }
+        return request->mode == KEEP_CURRENT || !present;
+    }
     request->observed_before |= present;
     request->observed_after |= !present;
     if (!present && request->mode == CANCEL_AFTER) {
@@ -196,19 +211,21 @@ static XrXirValueStatus run_program(const char *path, const char *stdlib_path, H
 int main(int argc, char **argv) {
     CHECK(argc == 5);
     CHECK(strcmp(argv[3], "run") == 0 || strcmp(argv[3], "before") == 0 || strcmp(argv[3], "after") == 0);
-    CHECK(strcmp(argv[4], "remove") == 0 || strcmp(argv[4], "rmdir") == 0 || strcmp(argv[4], "chmod") == 0);
+    CHECK(strcmp(argv[4], "remove") == 0 || strcmp(argv[4], "rmdir") == 0 ||
+        strcmp(argv[4], "chmod") == 0 || strcmp(argv[4], "symlink") == 0);
     HostRequest request = {
         .mode = strcmp(argv[3], "before") == 0 ? CANCEL_BEFORE :
             strcmp(argv[3], "after") == 0 ? CANCEL_AFTER : KEEP_CURRENT,
         .directory = strcmp(argv[4], "rmdir") == 0,
         .permissions = strcmp(argv[4], "chmod") == 0,
+        .creation = strcmp(argv[4], "symlink") == 0,
     };
     request.control = (XrtHostExecutionControl){request_current, &request};
     XrXirValueStatus status = run_program(argv[1], argv[2], &request);
     CHECK(!xrt_execution_host_control() && !xrt_value_root_active());
     CHECK(request.observed_before);
     CHECK(request.observed_after == (request.mode != CANCEL_BEFORE));
-    CHECK(request.replaced == (!request.permissions && request.mode == CANCEL_AFTER));
+    CHECK(request.replaced == (!request.permissions && !request.creation && request.mode == CANCEL_AFTER));
     if (request.permissions) CHECK(request.polls == (request.mode == CANCEL_BEFORE ? 3u : 4u));
     CHECK(status == (request.mode == KEEP_CURRENT ? XR_XIR_VALUE_OK : XR_XIR_VALUE_CANCELLED));
     return request.mode == KEEP_CURRENT ? 0 : 1;
