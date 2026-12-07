@@ -43,6 +43,7 @@
 #if defined(XR_OS_WINDOWS)
 #include <windows.h>
 #else
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 #define CHECK(c) do { if (!(c)) { fprintf(stderr,"%d: %s\n",__LINE__,#c); exit(1); } } while (0)
@@ -542,6 +543,114 @@ static void managed_host_stat_control(void) {
         XRT_EXECUTION_COMPLETED);
     CHECK(calls.outer.polls && calls.inner.polls && !xrt_execution_host_control() && xrt_value_root_empty(&root));
     xrt_locations_release(where);
+}
+
+typedef struct HostChdirProbe {
+    const char *directory;
+    XrtBillingOwner *billing;
+    unsigned polls, allowed;
+    bool fail_storage, invalid_span, changed;
+} HostChdirProbe;
+
+static bool managed_chdir_current(void *context) {
+    HostChdirProbe *probe = context;
+    ++probe->polls;
+    if (probe->fail_storage) xrt_billing_owner_fail_after(probe->billing, 0);
+    return probe->polls <= probe->allowed;
+}
+
+static void managed_chdir_root(void *context) {
+    static const size_t offsets[] = {0};
+    static const XrtValueImageSlot raw_fields[] = {
+        {.type=1, .flags=XRT_VALUE_FIELD_MUTABLE, .name_length=3},
+    };
+    static const XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_STRING, .size=sizeof(void *), .alignment=_Alignof(void *), .owned_count=1},
+        {.kind=XRT_VALUE_RECORD, .size=sizeof(void *), .alignment=_Alignof(void *), .owned_count=1, .field_count=1},
+        {.kind=XRT_VALUE_CLASS, .size=sizeof(void *), .alignment=_Alignof(void *), .owned_count=1,
+            .element=2, .flags=XRT_VALUE_IO_PATH},
+    };
+    static const XrtValueImage image = {.types=types, .type_count=3, .owned_offsets=offsets, .owned_count=1,
+        .slots=raw_fields, .slot_count=1, .names="raw", .name_bytes=3};
+    HostChdirProbe *probe = context;
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    managed_require(xrt_managed_frame_enter(root, 2, &frame));
+    const size_t length = strlen(probe->directory);
+    char bytes[64];
+    CHECK(length + 2 <= sizeof(bytes));
+    memcpy(bytes, probe->directory, length + 1);
+    bytes[length + 1] = 'x';
+    xrt_native_string_create(frame, 0, bytes, length + (probe->invalid_span ? 2u : 0u), 1);
+    XrtManagedHeader *raw = NULL, *target = NULL;
+    managed_require(xrt_managed_slot_borrow(frame, 0, &raw));
+    xrt_native_class_create(frame, 1, &image, 3, &raw, 1);
+    managed_require(xrt_managed_slot_borrow(frame, 1, &target));
+    managed_require(xrt_native_values_prepare(xrt_value_root_current(1), &probe->billing));
+    probe->changed = xrt_native_host_chdir(target, &image, 3, 1);
+    managed_require(xrt_managed_frame_leave(root, frame));
+}
+
+static void managed_host_chdir(void) {
+    static const char marker[] = "xray-chdir-child-marker";
+    char directory[64], physical_marker[96];
+#if defined(XR_OS_WINDOWS)
+    const unsigned long pid = GetCurrentProcessId();
+#else
+    const unsigned long pid = (unsigned long)getpid();
+#endif
+    int length = snprintf(directory, sizeof(directory), "xray-chdir-control-%lu", pid);
+    CHECK(length > 0 && (size_t)length < sizeof(directory));
+#if defined(XR_OS_WINDOWS)
+    wchar_t wide[64];
+    CHECK(MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, directory, -1, wide, 64) > 0);
+    CHECK(CreateDirectoryW(wide, NULL));
+#else
+    CHECK(mkdir(directory, 0700) == 0);
+#endif
+    length = snprintf(physical_marker, sizeof(physical_marker), "%s/%s", directory, marker);
+    CHECK(length > 0 && (size_t)length < sizeof(physical_marker));
+    FILE *file = fopen(physical_marker, "wb");
+    CHECK(file && fclose(file) == 0);
+
+    XrtLocationOwner *where = locations("host-chdir-control.xr");
+    static const unsigned expected_polls[] = {1, 2, 3, 4, 4, 1, 0};
+    for (unsigned scenario = 0; scenario < sizeof(expected_polls) / sizeof(*expected_polls); ++scenario) {
+        XrtValueRoot root = {0};
+        XrtExecutionFailure failure = {0};
+        HostChdirProbe probe = {.directory=directory, .allowed=scenario, .fail_storage=scenario == 5,
+            .invalid_span=scenario == 6};
+        const XrtHostExecutionControl control = {managed_chdir_current, &probe};
+        const XrtExecutionStatus run = xrt_run_embedded_owned_controlled(where, &failure,
+            managed_chdir_root, &probe, &root, &control);
+        const bool committed = scenario == 3 || scenario == 4;
+        FILE *observed = fopen(marker, "rb");
+        CHECK((observed != NULL) == committed);
+        if (observed) {
+            CHECK(fclose(observed) == 0);
+#if defined(XR_OS_WINDOWS)
+            CHECK(SetCurrentDirectoryW(L".."));
+#else
+            CHECK(chdir("..") == 0);
+#endif
+        }
+        if (scenario == 4) CHECK(run == XRT_EXECUTION_COMPLETED && probe.changed);
+        else {
+            XrXirValueStatus expected = scenario == 5 ? XR_XIR_VALUE_OOM :
+                scenario == 6 ? XR_XIR_VALUE_BAD_ARGUMENT : XR_XIR_VALUE_CANCELLED;
+            CHECK(run == XRT_EXECUTION_FAILURE && !probe.changed && failure.kind == XRT_FAILURE_VALUE &&
+                failure.detail.value.status == expected && failure.detail.value.source_id == 1);
+        }
+        CHECK(probe.polls == expected_polls[scenario] && xrt_value_root_empty(&root));
+        xrt_execution_failure_drop(&failure);
+    }
+    xrt_locations_release(where);
+    CHECK(remove(physical_marker) == 0);
+#if defined(XR_OS_WINDOWS)
+    CHECK(RemoveDirectoryW(wide));
+#else
+    CHECK(rmdir(directory) == 0);
+#endif
 }
 
 typedef struct SystemQueryControl {
@@ -2569,6 +2678,7 @@ int main(void) {
     managed_metadata_retirement();
     managed_test_session_close_only();
     managed_host_stat_control();
+    managed_host_chdir();
     managed_host_system_query(xrt_os_free_memory, false);
     managed_host_system_query(xrt_os_ppid, true);
     managed_host_process_probe();

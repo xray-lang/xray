@@ -21,6 +21,7 @@ add_library(xray_native_runtime_objects OBJECT xnative_output.c xnative_location
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/thread_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/stack_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/file_mutation_${native_filesystem_platform}.c"
+    "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/fs_mutation_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/file_metadata_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/file_links_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/file_owned_${native_filesystem_platform}.c"

@@ -3010,7 +3010,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
 static uint32_t lower_host_path_count(uint32_t callable, XrNativeHostShape shape) {
     switch (shape) {
     case XR_NATIVE_HOST_PATH_BOOL: case XR_NATIVE_HOST_FILE_OPEN_WRITE:
-    case XR_NATIVE_HOST_FILE_OPEN_READ: case XR_NATIVE_HOST_FILE_STAT: return 1;
+    case XR_NATIVE_HOST_FILE_OPEN_READ: case XR_NATIVE_HOST_FILE_STAT: case XR_NATIVE_HOST_CWD_CHANGE: return 1;
     case XR_NATIVE_HOST_PATH_PAIR_BOOL: return 2;
     case XR_NATIVE_HOST_DIRECTORY: return callable == XR_NATIVE_CALLABLE_IO_DIR_OPEN ? 1u : 0u;
     /* Only the two path queries consume a Path argument; the exclusive
@@ -3091,6 +3091,7 @@ static XrLirOp lower_inline_host_operation(uint32_t callable) {
     case XR_NATIVE_HOST_PROCESS_SIGNAL: return XR_LIR_HOST_PROCESS_SIGNAL;
     case XR_NATIVE_HOST_ENVIRONMENT_EDIT: return XR_LIR_HOST_ENVIRONMENT_EDIT;
     case XR_NATIVE_HOST_ENVIRONMENT_SNAPSHOT: return XR_LIR_HOST_ENVIRONMENT_SNAPSHOT;
+    case XR_NATIVE_HOST_CWD_CHANGE: return XR_LIR_HOST_CHDIR;
     case XR_NATIVE_HOST_FILE_WRITE_BYTES: case XR_NATIVE_HOST_FILE_WRITE_STRING:
         return XR_LIR_HOST_FILE_WRITE;
     default: return XR_LIR_OP_COUNT;
@@ -3099,6 +3100,12 @@ static XrLirOp lower_inline_host_operation(uint32_t callable) {
 
 static bool lower_host_call(Lower *c, XrLirBlock block, const XrLirInstruction *call,
     XrLirValue *arguments, const uint32_t fields[2], uint32_t paths, XrLirValue *result) {
+    if (call->op == XR_LIR_HOST_CHDIR) {
+        /* Keep the admitted Path receiver through the shared host boundary. */
+        if (paths != 1 || fields[0] != 0)
+            return lower_error(c, XR_LIR_VERIFY_ERROR, "chdir requires the verified Path field"), false;
+        return lower_build(c, xr_lir_emit_value(c->module, block, call, result));
+    }
     for (uint32_t p = 0; p < paths; ++p) {
         XrLirValue path = arguments[p];
         XrLirInstruction read = {.op=XR_LIR_CLASS_FIELD, .type=XR_LIR_STRING,
@@ -6883,6 +6890,7 @@ static bool lower_host_function(Lower *c, uint32_t index) {
     case XR_NATIVE_HOST_PROCESS_SIGNAL: operation = XR_LIR_HOST_PROCESS_SIGNAL; break;
     case XR_NATIVE_HOST_ENVIRONMENT_EDIT: operation = XR_LIR_HOST_ENVIRONMENT_EDIT; break;
     case XR_NATIVE_HOST_ENVIRONMENT_SNAPSHOT: operation = XR_LIR_HOST_ENVIRONMENT_SNAPSHOT; break;
+    case XR_NATIVE_HOST_CWD_CHANGE: operation = XR_LIR_HOST_CHDIR; break;
     case XR_NATIVE_HOST_TEXT_RESULT: operation = XR_LIR_HOST_TEXT_RESULT; break;
     case XR_NATIVE_HOST_DIRECTORY: operation = XR_LIR_HOST_DIRECTORY; break;
     case XR_NATIVE_HOST_FILE_CLOSE: operation = XR_LIR_HOST_FILE_CLOSE; break;

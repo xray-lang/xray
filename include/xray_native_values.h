@@ -174,6 +174,8 @@ XRAY_API bool xrt_native_host_environment_edit(uint32_t callable, const XrtManag
     const XrtManagedHeader *value, uint32_t source_id);
 /* Publish an owned Array<String> after the process snapshot is released. */
 XRAY_API void xrt_native_host_environment_snapshot(XrtManagedFrame *, size_t slot, uint32_t source_id);
+/* The admitted Path home must match the canonical type in its receiving image. */
+XRAY_API bool xrt_native_host_chdir(const XrtManagedHeader *, const XrtValueImage *, uint32_t type, uint32_t source_id);
 typedef struct XrtNativeLoadAverage {
     XrtManagedFrame *frame;
     size_t destination, temporary, offset, temporary_owner_offset;

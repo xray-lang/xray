@@ -9,10 +9,13 @@
 #include "xnative_values.h"
 #include "xnative_execution.h"
 #include "xnative_host_io.h"
+#include "xnative_task_record.h"
+#include "xnative_class_array.h"
 #include "xnative_backing_types.h"
 #include "base/xchecks.h"
 #include "base/xmax_align.h"
 #include "os/os_file_mutation.h"
+#include "os/os_fs.h"
 #include "shared/xnative_host_leaf.h"
 #include "xray_native_values.h"
 
@@ -154,4 +157,61 @@ XRAY_API bool xrt_native_host_path_pair_bool(uint32_t callable, const XrtStringB
         !xrt_backing_string_matches((const XrtManagedHeader *)destination))
         xrt_value_failure(XR_XIR_VALUE_BAD_ARGUMENT, source_id);
     return host_path_bool(callable, text, destination, source_id);
+}
+
+typedef struct HostChdirControl {
+    const XrtHostExecutionControl *host;
+    XrtTaskResult task;
+    uint32_t source;
+} HostChdirControl;
+
+static bool host_chdir_current(void *context) {
+    HostChdirControl *control = context;
+    if (xrt_sched_cancel_due(xrt_execution_tasks()) &&
+        xrt_native_task_take_cancel(control->source, &control->task)) return false;
+    return !control->host || control->host->current(control->host->context);
+}
+
+static XrOsIoStatus host_chdir_path(const XrtStringBacking *text, HostPathRequest *request, bool *changed) {
+    if (text->length == SIZE_MAX) return XR_OS_IO_OVERFLOW;
+    if (memchr(text->bytes, 0, text->length)) return XR_OS_IO_BAD_ARGUMENT;
+    if (!host_path_request_current(request)) return XR_OS_IO_CANCELLED;
+
+    const XrOsIoPolicy policy = {request, host_path_request_allocate, host_path_request_free};
+    void *scratch = NULL;
+    XrOsIoStatus status = policy.alloc(policy.context, text->length + 1, &scratch);
+    if (status != XR_OS_IO_OK) return status;
+    memcpy(scratch, text->bytes, text->length + 1);
+    status = xr_os_io_chdir(&policy, scratch, host_path_request_current, changed);
+    policy.free(policy.context, scratch);
+    if (status == XR_OS_IO_OK && !host_path_request_current(request)) return XR_OS_IO_CANCELLED;
+    return status;
+}
+
+XR_FUNC bool xrt_host_chdir_bound(const XrtManagedHeader *path, const XrtValuePlan *type, uint32_t source) {
+    XrtManagedRoot *root = xrt_native_managed_root(source);
+    XrtManagedFrame *frame = NULL;
+    XrtManagedStatus managed = xrt_managed_frame_enter(root, 1, &frame);
+    if (managed != XRT_MANAGED_OK) xrt_native_managed_failure(managed, source);
+    const XrtClassFieldAccess raw = {(XrtManagedHeader *)path, type, 0};
+    managed = xrt_class_string_field_copy(&raw, frame, 0, SIZE_MAX);
+    if (managed != XRT_MANAGED_OK) xrt_native_managed_failure(managed, source);
+
+    XrtManagedHeader *text = NULL;
+    XR_CHECK(xrt_managed_slot_borrow(frame, 0, &text) == XRT_MANAGED_OK && xrt_backing_string_matches(text),
+        "the verified Path projection has an owned String while crossing the host boundary");
+    XrtBillingOwner *billing = NULL;
+    managed = xrt_native_values_prepare(xrt_value_root_current(source), &billing);
+    if (managed != XRT_MANAGED_OK) xrt_native_managed_failure(managed, source);
+
+    HostChdirControl cancellation = {.host=xrt_execution_host_control(), .source=source};
+    const XrtHostExecutionControl control = {host_chdir_current, &cancellation};
+    HostPathRequest request = {xrt_host_io_policy(billing), &control};
+    bool changed = false;
+    const XrOsIoStatus status = host_chdir_path((const XrtStringBacking *)text, &request, &changed);
+    XR_CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK,
+        "the chdir call releases its independently owned Path text");
+    if (cancellation.task.kind == XRT_TASK_CANCELLED) xrt_native_task_check_result(cancellation.task, source);
+    if (status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(status), source);
+    return changed;
 }

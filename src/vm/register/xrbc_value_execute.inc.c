@@ -3292,6 +3292,20 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         status = rbc_value_publish_leaf(activation, access.result);
         break;
     }
+    case XR_RBC_VALUE_HOST_CHDIR: {
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
+        const XrtManagedHeader *path = NULL;
+        XrRbcRegister *output = rbc_value_register(stack, activation, access.result);
+        if (!home || !output) return XR_RBC_INVALID;
+        XrtBoundClass binding = {0};
+        const XrRbcValueClassResolver classes = {.stack=stack};
+        status = rbc_value_plan_set(module, stack);
+        if (status == XRT_MANAGED_OK) status = rbc_value_class_binding(&classes, home->type, &binding);
+        if (status == XRT_MANAGED_OK)
+            status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), home, &path);
+        if (status == XRT_MANAGED_OK) output->bits = xrt_host_chdir_bound(path, binding.plan, source);
+        break;
+    }
     case XR_RBC_VALUE_HOST_ENVIRONMENT_SNAPSHOT: {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
         xrt_native_host_environment_snapshot(activation->frame, home->temporary_first_owner, source);
