@@ -12,11 +12,31 @@
  * before shutdown destroys any task records. */
 typedef struct XrtTaskArrayDomain {
     _Atomic(int32_t) references;
+    _Atomic(uint32_t) uses;
     XrtBillingOwner *billing;
     XrtScheduler *scheduler;
     XrtManagedOps *ops;
     XrtValueKind kind;
 } XrtTaskArrayDomain;
+
+#define TASK_ARRAY_DOMAIN_CLOSED (UINT32_C(1) << 31)
+
+/* A shared backing may release its final scheduler pins at any runner. A
+ * counted use keeps the weak scheduler link valid until that release ends. */
+static XrtScheduler *task_array_domain_enter(XrtTaskArrayDomain *domain) {
+    uint32_t uses = atomic_load_explicit(&domain->uses, memory_order_relaxed);
+    do {
+        if (uses & TASK_ARRAY_DOMAIN_CLOSED) return NULL;
+        XR_CHECK(uses < TASK_ARRAY_DOMAIN_CLOSED - 1, "Task Array domain users fit the open count");
+    } while (!atomic_compare_exchange_weak_explicit(&domain->uses, &uses, uses + 1,
+        memory_order_acquire, memory_order_relaxed));
+    return domain->scheduler;
+}
+
+static void task_array_domain_leave(XrtTaskArrayDomain *domain) {
+    uint32_t uses = atomic_fetch_sub_explicit(&domain->uses, 1, memory_order_release);
+    XR_CHECK(uses & (TASK_ARRAY_DOMAIN_CLOSED - 1), "a Task Array domain use ends once");
+}
 
 static bool task_array_domain_retain(void *context) {
     XrtTaskArrayDomain *domain = context;
@@ -37,13 +57,15 @@ static XrtTaskHandle task_array_row(const XrtArrayBacking *array, size_t i) {
 static void task_array_drop_rows(XrtManagedHeader *owner, void *context) {
     XrtTaskArrayDomain *domain = context;
     XrtArrayBacking *array = (XrtArrayBacking *)owner;
-    if (!domain->scheduler) return;
+    XrtScheduler *s = task_array_domain_enter(domain);
+    if (!s) return;
     /* Managed finalizers must return normally. Retiring the final handle pins
      * an unobserved failure until the next ordinary scheduler boundary. */
     while (array->length) {
         XrtTaskHandle id = task_array_row(array,--array->length);
-        XR_CHECK(release_owner(domain->scheduler,id) == XRT_MANAGED_OK,"each initialized task row owns one handle");
+        XR_CHECK(release_owner(s,id) == XRT_MANAGED_OK,"each initialized task row owns one handle");
     }
+    task_array_domain_leave(domain);
 }
 /* An aggregate keeps its input array until a row finishes or the wait is
  * cancelled, and either can happen on another runner. Its reference is
@@ -52,10 +74,28 @@ static void task_array_drop_rows(XrtManagedHeader *owner, void *context) {
 static bool task_array_retain_shared(XrtManagedHeader *owner) {
     return xr_signed_rc_retain_published_leaf(&owner->references);
 }
+static unsigned task_array_family(XrtValueKind kind) {
+    return kind == XRT_VALUE_ARRAY_TASK_STRING ? 2 : (unsigned)(kind == XRT_VALUE_ARRAY_TASK_UNIT);
+}
+
+/* An Array owns scheduler pins, not managed links to their results. Only
+ * that scheduler can publish a new local backing into its shared count band. */
+static XrtManagedStatus task_array_publication_owners(XrtManagedHeader *owner, void *context,
+    XrtManagedOwnerVisitor visit, void *visitor) {
+    (void)owner;
+    (void)visit;
+    (void)visitor;
+    const XrtTaskArrayDomain *domain = context;
+    const XrtScheduler *s = xrt_execution_tasks();
+    if (!s) return XRT_MANAGED_ARGUMENT;
+    const XrtTaskArrayDomain *registered = atomic_load_explicit(
+        &s->task_arrays[task_array_family(domain->kind)], memory_order_acquire);
+    return domain == registered ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+}
 static XrtManagedStatus task_array_create(XrtScheduler *, XrtValueKind, unsigned, XrtTaskArrayDomain **);
 static XrtManagedStatus task_array_setup(XrtScheduler *s, XrtValueKind kind, XrtTaskArrayDomain **out) {
     if (!xrt_value_kind_is_task_array(kind)) return XRT_MANAGED_ARGUMENT;
-    unsigned index = kind == XRT_VALUE_ARRAY_TASK_STRING ? 2 : (unsigned)(kind == XRT_VALUE_ARRAY_TASK_UNIT);
+    unsigned index = task_array_family(kind);
     XrtManagedStatus status = prepare(s);
     if (status != XRT_MANAGED_OK) return status;
     if ((*out = atomic_load_explicit(&s->task_arrays[index], memory_order_acquire))) return XRT_MANAGED_OK;
@@ -79,13 +119,14 @@ static XrtManagedStatus task_array_create(XrtScheduler *s, XrtValueKind kind, un
     XrtTaskArrayDomain *domain = block;
     *domain = (XrtTaskArrayDomain){.billing=s->billing,.scheduler=s,.kind=kind};
     xr_signed_rc_initialize(&domain->references);
+    atomic_init(&domain->uses, 0);
     const XrtRuntimeTypeSpec spec = {
         .fixed_size=sizeof(XrtArrayBacking),.alignment=_Alignof(XrtArrayBacking),
         .capacity_offset=offsetof(XrtArrayBacking,capacity),.stride=sizeof(XrtTaskHandle),
         .code={domain,task_array_domain_retain,task_array_domain_drop},.drop_payload=task_array_drop_rows
     };
     XrtRuntimeTypePlan *plan = NULL;
-    status = xrt_runtime_type_plan_new(s->billing,&spec,&plan);
+    status = xrt_runtime_type_plan_new_dynamic(s->billing, &spec, task_array_publication_owners, &plan);
     if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(s->billing,plan,&domain->ops);
     if (plan) xrt_runtime_type_plan_drop(plan);
     /* Stored and returned apart: MSVC gives an assignment to an atomic object
@@ -96,11 +137,19 @@ static XrtManagedStatus task_array_create(XrtScheduler *s, XrtValueKind kind, un
     } else task_array_domain_drop(domain);
     return status;
 }
+/* After the last scheduler producer has left, close every weak link before
+ * the core returns to its single-threaded retirement state. */
 static void task_array_detach(XrtScheduler *s) {
-    for (size_t i=0; i<sizeof(s->task_arrays)/sizeof(s->task_arrays[0]); ++i) {
-        XrtTaskArrayDomain *domain = atomic_load_explicit(&s->task_arrays[i], memory_order_relaxed);
+    for (size_t i = 0; i < sizeof(s->task_arrays) / sizeof(s->task_arrays[0]); ++i) {
+        XrtTaskArrayDomain *domain = atomic_load_explicit(&s->task_arrays[i], memory_order_acquire);
         if (!domain) continue;
-        domain->scheduler=NULL;
+        uint32_t previous = atomic_fetch_or_explicit(&domain->uses, TASK_ARRAY_DOMAIN_CLOSED, memory_order_acq_rel);
+        XR_CHECK(!(previous & TASK_ARRAY_DOMAIN_CLOSED), "each Task Array domain closes once");
+        if (previous) {
+            while (atomic_load_explicit(&domain->uses, memory_order_acquire) != TASK_ARRAY_DOMAIN_CLOSED)
+                xr_thread_yield();
+        }
+        domain->scheduler = NULL;
         atomic_store_explicit(&s->task_arrays[i], NULL, memory_order_relaxed);
         xrt_managed_ops_drop(domain->ops);
         domain->ops=NULL;

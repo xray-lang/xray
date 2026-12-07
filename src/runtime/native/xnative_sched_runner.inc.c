@@ -742,7 +742,7 @@ static XrtManagedStatus core_create(XrtScheduler *s) {
     return XRT_MANAGED_OK;
 }
 
-static void sched_retire(XrtScheduler *s);
+static void sched_retire(XrtScheduler *s, bool exiting);
 static void core_free(XrtScheduler *s);
 static void record_caches_drain(XrtScheduler *s);
 static void frames_adopt(XrtScheduler *s);
@@ -772,7 +772,7 @@ XR_FUNC XrtManagedStatus xrt_sched_init(XrtScheduler *s) {
     unsigned quota = 0, count = sched_core_size(s, &quota);
     if (m->proc_count == count && m->proc_quota == quota) return XRT_MANAGED_OK;
     XR_CHECK(sched_pristine(s), "the processor count is fixed before the first task");
-    sched_retire(s);
+    sched_retire(s, false);
     record_caches_drain(s);
     xrt_sched_timer_dispose(s);
     core_free(s);
@@ -1681,7 +1681,7 @@ static bool sched_has_runnable(XrtScheduler *s) {
 
 /* Retire the runners and external producers before the records they reference.
  * A runner finishes its step, and sleeping and spare runners wake to leave. */
-static void sched_retire(XrtScheduler *s) {
+static void sched_retire(XrtScheduler *s, bool exiting) {
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
     atomic_store_explicit(&m->closing, true, memory_order_seq_cst);
@@ -1720,6 +1720,7 @@ static void sched_retire(XrtScheduler *s) {
     external_retire(s);
     XR_CHECK(!m->external_waits, "host registrations retire before their core");
     XR_CHECK(!m->host, "the foreign host loop uninstalls before execution retirement");
+    if (exiting) task_array_detach(s);
     xrt_execution_failure_drop(&m->failure);
     if (!m->hold.solo) {
         XR_CHECK(!m->hold.depth && xr_lock_try_acquire(&m->lock),

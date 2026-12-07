@@ -1369,6 +1369,7 @@ static bool task_caught(XrtScheduler *s,XrtExecutionFailure *failure) {
 #include "xnative_connect.inc.c"
 #include "xnative_accept.inc.c"
 #include "xnative_sched_queue.inc.c"
+static void task_array_detach(XrtScheduler *);
 #include "xnative_sched_runner.inc.c"
 #include "xnative_sched_records.inc.c"
 #include "xnative_sched_monitor.inc.c"
@@ -1786,9 +1787,8 @@ static void dispose_record(XrtScheduler *s, XrtTask *t, void *context) {
 XR_FUNC void xrt_sched_dispose(XrtScheduler *s) {
     if (!s || s->disposing || !s->core) return;
     alive_watch_stop(s);
-    sched_retire(s);
+    sched_retire(s, true);
     s->disposing=true;
-    task_array_detach(s);
     bool live=xrt_sched_live(s)!=0;
     if (live) live_each(s,dispose_watches,NULL);
     xrt_managed_ops_drop(s->failure_snapshot_ops);
@@ -2450,17 +2450,22 @@ XR_FUNC XrtManagedStatus xrt_sched_handles_lease(XrtScheduler *s, void **empty) 
 /* The task's failure is the holder's to raise, so nobody reports it. */
 XR_FUNC void xrt_sched_handles_observe(void *lease, XrtTaskHandle id) {
     XrtTaskArrayDomain *domain = lease;
-    XrtScheduler *s = domain ? domain->scheduler : NULL;
-    XrtTask *t = s ? task_of(s, id) : NULL;
+    XrtScheduler *s = domain ? task_array_domain_enter(domain) : NULL;
+    if (!s) return;
+    XrtTask *t = task_of(s, id);
     if (t) atomic_store_explicit(&t->observed, true, memory_order_relaxed);
+    task_array_domain_leave(domain);
 }
 /* Releases each handle while the scheduler lives, then the lease. A failure
  * nobody observed is reported at the next ordinary scheduler boundary. */
 XR_FUNC void xrt_sched_handles_release(void *lease, const XrtTaskHandle *ids, uint32_t count) {
     XrtTaskArrayDomain *domain = lease;
     if (!domain) return;
-    if (domain->scheduler)
+    XrtScheduler *s = count ? task_array_domain_enter(domain) : NULL;
+    if (s) {
         for (uint32_t i = 0; i < count; ++i)
-            XR_CHECK(release_owner(domain->scheduler, ids[i]) == XRT_MANAGED_OK, "a lease releases each handle once");
+            XR_CHECK(release_owner(s, ids[i]) == XRT_MANAGED_OK, "a lease releases each handle once");
+        task_array_domain_leave(domain);
+    }
     task_array_domain_drop(domain);
 }
