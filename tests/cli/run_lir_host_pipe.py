@@ -26,6 +26,8 @@ def main() -> None:
         ("task_handoff", b"pipe task handoff\n", []),
         ("read_lifecycle", b"pipe read empty and eof\n", []),
         ("read_cancel", b"pipe read cancelled and retired\n", []),
+        ("roundtrip", b"0\n128\n255\n", []),
+        ("write_cancel", b"pipe write cancelled and retired\n", []),
     ]
     if os.name == "posix":
         limit_descriptors = (
@@ -52,7 +54,7 @@ def main() -> None:
             cwd.mkdir()
             source = fixtures / f"{name}.xr"
             program = cwd / ("probe.exe" if os.name == "nt" else "probe")
-            runtime_env = dict(env, XRAY_WORKERS="1") if name == "read_cancel" else env
+            runtime_env = dict(env, XRAY_WORKERS="1") if name in {"read_cancel", "write_cancel"} else env
             vm = run([*wrapper, binary, "run", source], cwd, "vm", runtime_env)
             built = run([binary, "build", "--native", source, "-o", program], cwd, "build")
             assert built[0] == 0 and not built[2] and program.is_file(), (vm, built)
@@ -67,7 +69,7 @@ def main() -> None:
             assert vm == native == (1, b"", f"{source}:{diagnostic}\n".encode()), (source, vm, native)
             assert not rejected.exists(), rejected
 
-        for private in ("__pipeOpen", "__pipeRead", "__pipeClose"):
+        for private in ("__pipeOpen", "__pipeRead", "__pipeWrite", "__pipeClose"):
             source = work / f"{private}.xr"
             source.write_text(f"import {{ {private} }} from sys\n", encoding="utf-8")
             reject(source, "1:1: error: import requires an exported declaration")
@@ -75,6 +77,9 @@ def main() -> None:
         reject(fixtures / "read_nosuspend.xr",
                "3:14: error: declared no_suspend function may suspend or call an unqualified callable. "
                "Reason readOnce -> read -> __pipeRead (suspending operation)")
+        reject(fixtures / "write_nosuspend.xr",
+               "3:14: error: declared no_suspend function may suspend or call an unqualified callable. "
+               "Reason writeOnce -> write -> __pipeWrite (suspending operation)")
 
 
 if __name__ == "__main__":

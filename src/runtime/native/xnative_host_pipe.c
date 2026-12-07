@@ -28,12 +28,13 @@ struct XrtHostPipe {
     bool open[2];
 };
 
-typedef struct XrtHostPipeRead {
-    struct XrtHostPipeRead *next;
+typedef struct XrtHostPipeTransfer {
+    struct XrtHostPipeTransfer *next;
     XrtHostPipes *pipes;
     XrOsIoPolicy policy;
     XrtExternalWait wait;
     XrOsPipeOperation operation;
+    XrOsPipeEnd end;
     XrtTaskResult cancelled;
     XrOsIoStatus began, observed;
     XrOsPipeProgress progress;
@@ -41,7 +42,7 @@ typedef struct XrtHostPipeRead {
     atomic_uint references;
     atomic_bool revoked, notified;
     bool cancelling;
-} XrtHostPipeRead;
+} XrtHostPipeTransfer;
 
 /* Tokens do not recycle even across roots, so a late close cannot identify
  * an unrelated pipe when the operating system reuses one of its handles. */
@@ -169,77 +170,74 @@ XRAY_API bool xrt_native_pipe_close(int64_t token, uint32_t source) {
     return closed;
 }
 
-static void pipe_read_release(void *context) {
-    XrtHostPipeRead *read = context;
-    if (atomic_fetch_sub_explicit(&read->references, 1, memory_order_acq_rel) != 1) return;
-    XrOsIoPolicy policy = read->policy;
-    policy.free(policy.context, read);
+static void pipe_transfer_release(void *context) {
+    XrtHostPipeTransfer *transfer = context;
+    if (atomic_fetch_sub_explicit(&transfer->references, 1, memory_order_acq_rel) != 1) return;
+    XrOsIoPolicy policy = transfer->policy;
+    policy.free(policy.context, transfer);
     xrt_billing_owner_drop(policy.context);
 }
 
-static bool pipe_read_revoke(void *context) {
-    XrtHostPipeRead *read = context;
-    XrtTaskPark park = read->wait.park;
+static bool pipe_transfer_revoke(void *context) {
+    XrtHostPipeTransfer *transfer = context;
+    XrtTaskPark park = transfer->wait.park;
     /* A root handback is not guest task cancellation. Its event keeps
      * the original root epoch until the real provider notification. */
     if (park.task && !park.task->root_continuation) {
-        atomic_store_explicit(&read->revoked, true, memory_order_release);
-        xrt_sched_unpark(read->wait.scheduler, park);
+        atomic_store_explicit(&transfer->revoked, true, memory_order_release);
+        xrt_sched_unpark(transfer->wait.scheduler, park);
     }
     return false;
 }
 
-static void pipe_read_notify(void *context) {
-    XrtHostPipeRead *read = context;
-    xrt_sched_external_complete(&read->wait);
-    atomic_store_explicit(&read->notified, true, memory_order_release);
+static void pipe_transfer_notify(void *context) {
+    XrtHostPipeTransfer *transfer = context;
+    xrt_sched_external_complete(&transfer->wait);
+    atomic_store_explicit(&transfer->notified, true, memory_order_release);
 }
 
-static XrOsIoStatus pipe_read_close_locked(XrtHostPipeRead *read) {
+static XrOsIoStatus pipe_transfer_close_locked(XrtHostPipeTransfer *transfer) {
     bool closed = false;
-    XrOsIoStatus status = xr_os_io_pipe_operation_close(&read->operation, &closed);
+    XrOsIoStatus status = xr_os_io_pipe_operation_close(&transfer->operation, &closed);
     return status == XR_OS_IO_OK && !closed ? XR_OS_IO_IO : status;
 }
 
-static XrOsIoStatus pipe_read_close(XrtHostPipeRead *read) {
+static XrOsIoStatus pipe_transfer_close(XrtHostPipeTransfer *transfer) {
     /* The notification has left the scheduler hold before we join with the
      * pipe list held. Another acquisition can take core then pipe list. */
-    XR_CHECK(atomic_load_explicit(&read->notified, memory_order_acquire),
-        "join a read only after the completion callback leaves the scheduler");
-    xr_lock_acquire(&read->pipes->lock);
-    XrOsIoStatus status = pipe_read_close_locked(read);
-    if (read->operation.state) {
-        atomic_fetch_add_explicit(&read->references, 1, memory_order_relaxed);
-        read->next = read->pipes->retained_reads;
-        read->pipes->retained_reads = read;
+    XR_CHECK(atomic_load_explicit(&transfer->notified, memory_order_acquire),
+        "join a transfer only after the completion callback leaves the scheduler");
+    xr_lock_acquire(&transfer->pipes->lock);
+    XrOsIoStatus status = pipe_transfer_close_locked(transfer);
+    if (transfer->operation.state) {
+        atomic_fetch_add_explicit(&transfer->references, 1, memory_order_relaxed);
+        transfer->next = transfer->pipes->retained_transfers;
+        transfer->pipes->retained_transfers = transfer;
     }
-    xr_lock_release(&read->pipes->lock);
+    xr_lock_release(&transfer->pipes->lock);
     return status;
 }
 
-static void pipe_read_retire(void *context) {
-    XrtHostPipeRead *read = context;
+static void pipe_transfer_retire(void *context) {
+    XrtHostPipeTransfer *transfer = context;
     /* Only the shutdown owner waits here. Every running task has left
      * before the scheduler retires its external producer list. */
-    while (!atomic_load_explicit(&read->notified, memory_order_acquire)) {
-        xr_lock_acquire(&read->pipes->lock);
-        (void)xr_os_io_pipe_cancel(&read->operation);
-        xr_lock_release(&read->pipes->lock);
+    while (!atomic_load_explicit(&transfer->notified, memory_order_acquire)) {
+        xr_lock_acquire(&transfer->pipes->lock);
+        (void)xr_os_io_pipe_cancel(&transfer->operation);
+        xr_lock_release(&transfer->pipes->lock);
         xr_time_sleep_ns(UINT64_C(1000000));
     }
-    (void)pipe_read_close(read);
+    (void)pipe_transfer_close(transfer);
 }
 
-XRAY_API XrtManagedStatus xrt_native_pipe_read_begin(XrtPipeReadWait *output,
-    int64_t token, int64_t length, uint32_t source) {
+static XrtManagedStatus pipe_transfer_begin(XrtPipeWait *output, int64_t token,
+    XrOsPipeEnd end, const uint8_t *bytes, size_t length, uint32_t source) {
     if (!output || output->request || output->ready || output->host_cancelled) return XRT_MANAGED_ARGUMENT;
     XrtScheduler *scheduler = xrt_execution_tasks();
     XrtBillingOwner *billing = NULL;
     XrtHostPipes *pipes = xrt_native_values_pipes(xrt_execution_resource_root(source), &billing);
-    if (!pipes || token <= 0 || length < 0) return XRT_MANAGED_OK;
-#if SIZE_MAX < INT64_MAX
-    if ((uint64_t)length > SIZE_MAX) return XRT_MANAGED_OVERFLOW;
-#endif
+    if (!pipes || token <= 0) return XRT_MANAGED_OK;
     if (!scheduler) return XRT_MANAGED_ARGUMENT;
     const XrtHostExecutionControl *control = xrt_execution_host_control();
     if (control && !control->current(control->context)) {
@@ -250,14 +248,14 @@ XRAY_API XrtManagedStatus xrt_native_pipe_read_begin(XrtPipeReadWait *output,
     xrt_sched_lock(scheduler);
     xr_lock_acquire(&pipes->lock);
     XrtHostPipe *pipe = *pipe_find(pipes, token);
-    if (!pipe || pipe->first_token != token || !pipe->open[XR_OS_PIPE_READ]) {
+    if (!pipe || pipe->first_token + (end == XR_OS_PIPE_WRITE) != token || !pipe->open[end]) {
         xr_lock_release(&pipes->lock);
         xrt_sched_unlock(scheduler);
         return XRT_MANAGED_OK;
     }
     XrOsIoPolicy policy = xrt_host_io_policy(billing);
     void *memory = NULL;
-    XrOsIoStatus allocated = policy.alloc(policy.context, sizeof(XrtHostPipeRead), &memory);
+    XrOsIoStatus allocated = policy.alloc(policy.context, sizeof(XrtHostPipeTransfer), &memory);
     if (allocated != XR_OS_IO_OK) {
         xr_lock_release(&pipes->lock);
         xrt_sched_unlock(scheduler);
@@ -274,12 +272,12 @@ XRAY_API XrtManagedStatus xrt_native_pipe_read_begin(XrtPipeReadWait *output,
         policy.free(policy.context, memory);
         return XRT_MANAGED_REFCOUNT;
     }
-    XrtHostPipeRead *read = memory;
-    *read = (XrtHostPipeRead){.pipes=pipes, .policy=policy, .source=source};
-    atomic_init(&read->references, 2);
-    atomic_init(&read->revoked, false);
-    atomic_init(&read->notified, false);
-    XrtManagedStatus armed = xrt_sched_external_arm(scheduler, pipe_read_revoke, pipe_read_retire, read, &read->wait);
+    XrtHostPipeTransfer *transfer = memory;
+    *transfer = (XrtHostPipeTransfer){.pipes=pipes, .policy=policy, .end=end, .source=source};
+    atomic_init(&transfer->references, 2);
+    atomic_init(&transfer->revoked, false);
+    atomic_init(&transfer->notified, false);
+    XrtManagedStatus armed = xrt_sched_external_arm(scheduler, pipe_transfer_revoke, pipe_transfer_retire, transfer, &transfer->wait);
     if (armed != XRT_MANAGED_OK) {
         xr_lock_release(&pipes->lock);
         xrt_sched_unlock(scheduler);
@@ -287,106 +285,152 @@ XRAY_API XrtManagedStatus xrt_native_pipe_read_begin(XrtPipeReadWait *output,
         xrt_billing_owner_drop(billing);
         return armed;
     }
-    read->wait.release = pipe_read_release;
-    const XrOsPipeRequest request = {.end=XR_OS_PIPE_READ, .length=(size_t)length,
-        .completion={read, pipe_read_notify}};
-    read->began = xr_os_io_pipe_begin(&pipe->owner, &request, NULL, &read->operation);
-    if (!read->operation.state) pipe_read_notify(read);
-    *output = (XrtPipeReadWait){.request=read, .ready=XRT_TASK_PARKED};
+    transfer->wait.release = pipe_transfer_release;
+    const XrOsPipeRequest request = {.end=end, .bytes=bytes, .length=length,
+        .completion={transfer, pipe_transfer_notify}};
+    transfer->began = xr_os_io_pipe_begin(&pipe->owner, &request, NULL, &transfer->operation);
+    if (!transfer->operation.state) pipe_transfer_notify(transfer);
+    *output = (XrtPipeWait){.request=transfer, .ready=XRT_TASK_PARKED};
     xr_lock_release(&pipes->lock);
     xrt_sched_unlock(scheduler);
     return XRT_MANAGED_OK;
 }
 
-XRAY_API void xrt_native_pipe_read_resume(XrtPipeReadWait *output, XrtTaskResult wake) {
-    XrtHostPipeRead *read = output->request;
-    XR_CHECK(read && output->ready, "only an owned pipe read may resume");
-    if (wake.kind == XRT_TASK_CANCELLED) read->cancelled = wake;
-    if (read->cancelled.kind != XRT_TASK_CANCELLED && xrt_sched_cancel_due(xrt_execution_tasks()))
-        (void)xrt_native_task_take_cancel(read->source, &read->cancelled);
+XRAY_API XrtManagedStatus xrt_native_pipe_read_begin(XrtPipeWait *output,
+    int64_t token, int64_t length, uint32_t source) {
+    if (!output || output->request || output->ready || output->host_cancelled) return XRT_MANAGED_ARGUMENT;
+    if (length < 0) return XRT_MANAGED_OK;
+#if SIZE_MAX < INT64_MAX
+    if ((uint64_t)length > SIZE_MAX) return XRT_MANAGED_OVERFLOW;
+#endif
+    return pipe_transfer_begin(output, token, XR_OS_PIPE_READ, NULL, (size_t)length, source);
+}
+
+XRAY_API XrtManagedStatus xrt_native_pipe_write_begin(XrtPipeWait *output,
+    int64_t token, const XrtManagedHeader *bytes, uint32_t source) {
+    if (!xrt_backing_array_matches(bytes, XRT_BACKING_ARRAY_U8)) return XRT_MANAGED_ARGUMENT;
+    const XrtArrayBacking *array = (const XrtArrayBacking *)bytes;
+    if (array->length > array->capacity) return XRT_MANAGED_ARGUMENT;
+    if (array->length > INT64_MAX) return XRT_MANAGED_OVERFLOW;
+    return pipe_transfer_begin(output, token, XR_OS_PIPE_WRITE, array->elements, array->length, source);
+}
+
+XRAY_API void xrt_native_pipe_resume(XrtPipeWait *output, XrtTaskResult wake) {
+    XrtHostPipeTransfer *transfer = output->request;
+    XR_CHECK(transfer && output->ready, "only an owned pipe transfer may resume");
+    if (wake.kind == XRT_TASK_CANCELLED) transfer->cancelled = wake;
+    if (transfer->cancelled.kind != XRT_TASK_CANCELLED && xrt_sched_cancel_due(xrt_execution_tasks()))
+        (void)xrt_native_task_take_cancel(transfer->source, &transfer->cancelled);
     const XrtHostExecutionControl *control = xrt_execution_host_control();
     const bool host_cancelled = control && !control->current(control->context);
-    const bool cancelled = read->cancelled.kind == XRT_TASK_CANCELLED || host_cancelled;
-    xr_lock_acquire(&read->pipes->lock);
-    if (read->operation.state && (cancelled || atomic_load_explicit(&read->revoked, memory_order_acquire)) &&
-        !read->cancelling) {
-        read->cancelling = true;
-        XrOsIoStatus status = xr_os_io_pipe_cancel(&read->operation);
-        if (read->observed == XR_OS_IO_OK) read->observed = status;
+    const bool cancelled = transfer->cancelled.kind == XRT_TASK_CANCELLED || host_cancelled;
+    xr_lock_acquire(&transfer->pipes->lock);
+    if (transfer->operation.state && (cancelled || atomic_load_explicit(&transfer->revoked, memory_order_acquire)) &&
+        !transfer->cancelling) {
+        transfer->cancelling = true;
+        XrOsIoStatus status = xr_os_io_pipe_cancel(&transfer->operation);
+        if (transfer->observed == XR_OS_IO_OK) transfer->observed = status;
     }
-    if (host_cancelled && read->observed == XR_OS_IO_OK) read->observed = XR_OS_IO_CANCELLED;
-    if (read->operation.state) {
-        XrOsIoStatus status = xr_os_io_pipe_poll(&read->operation, &read->progress);
-        if (read->observed == XR_OS_IO_OK) read->observed = status;
+    if (host_cancelled && transfer->observed == XR_OS_IO_OK) transfer->observed = XR_OS_IO_CANCELLED;
+    if (transfer->operation.state) {
+        XrOsIoStatus status = xr_os_io_pipe_poll(&transfer->operation, &transfer->progress);
+        if (transfer->observed == XR_OS_IO_OK) transfer->observed = status;
     }
-    bool ready = atomic_load_explicit(&read->notified, memory_order_acquire) &&
-        (!read->operation.state || read->progress.terminal);
-    xr_lock_release(&read->pipes->lock);
+    bool ready = atomic_load_explicit(&transfer->notified, memory_order_acquire) &&
+        (!transfer->operation.state || transfer->progress.terminal);
+    xr_lock_release(&transfer->pipes->lock);
     output->ready = ready ? NULL : XRT_TASK_YIELD;
 }
 
-XRAY_API void xrt_native_pipe_read_drop(XrtPipeReadWait *output) {
+XRAY_API void xrt_native_pipe_drop(XrtPipeWait *output) {
     if (!output) return;
-    XrtHostPipeRead *read = output->request;
-    *output = (XrtPipeReadWait){0};
-    if (read) pipe_read_release(read);
+    XrtHostPipeTransfer *transfer = output->request;
+    *output = (XrtPipeWait){0};
+    if (transfer) pipe_transfer_release(transfer);
 }
 
-XRAY_API void xrt_native_pipe_read_finish(XrtPipeReadWait *output, const XrtNativeFileResult *result,
-    size_t temporary_owner_offset, uint32_t source) {
-    XR_CHECK(output && !output->ready && result, "only an available pipe read can publish its result");
+static XrtHostPipeTransfer *pipe_transfer_ready(XrtPipeWait *output, uint32_t source) {
+    XR_CHECK(output && !output->ready, "only an available pipe transfer can publish its result");
     if (output->host_cancelled) {
-        *output = (XrtPipeReadWait){0};
+        *output = (XrtPipeWait){0};
         xrt_value_failure(XR_XIR_VALUE_CANCELLED, source);
     }
+    return output->request;
+}
+
+static XrOsIoStatus pipe_transfer_status(const XrtHostPipeTransfer *transfer) {
+    return transfer->began != XR_OS_IO_OK ? transfer->began :
+        transfer->observed != XR_OS_IO_OK ? transfer->observed : transfer->progress.status;
+}
+
+static XrOsIoStatus pipe_transfer_finish(XrtPipeWait *output, uint32_t source) {
+    XrtHostPipeTransfer *transfer = output->request;
+    if (!transfer) return XR_OS_IO_OK;
+    XrOsIoStatus host = pipe_transfer_status(transfer);
+    XrtTaskResult cancelled = transfer->cancelled;
+    XrOsIoStatus retired = pipe_transfer_close(transfer);
+    if (host == XR_OS_IO_OK) host = retired;
+    xrt_sched_external_release(&transfer->wait);
+    xrt_native_pipe_drop(output);
+    if (cancelled.kind == XRT_TASK_CANCELLED) xrt_native_task_check_result(cancelled, source);
+    return host;
+}
+
+XRAY_API void xrt_native_pipe_read_finish(XrtPipeWait *output, const XrtNativeFileResult *result,
+    size_t temporary_owner_offset, uint32_t source) {
+    XrtHostPipeTransfer *transfer = pipe_transfer_ready(output, source);
+    XR_CHECK(result, "a pipe read requires a result location");
     const XrtHostNullableSlots slots = {result->frame, result->destination, result->temporary,
         result->offset, temporary_owner_offset};
     XrtValueRoot *root = xrt_value_root_active();
     XrtManagedRoot *active = xrt_native_values_existing_root(root);
     XrtHostNullablePlaces places;
     XrtManagedStatus status = active ? xrt_host_nullable_prepare(&slots, active, &places) : XRT_MANAGED_ARGUMENT;
-    if (status == XRT_MANAGED_OK && places.current && !xrt_backing_array_matches(places.current, XRT_BACKING_ARRAY_U8))
+    if (status == XRT_MANAGED_OK && ((transfer && transfer->end != XR_OS_PIPE_READ) ||
+            (places.current && !xrt_backing_array_matches(places.current, XRT_BACKING_ARRAY_U8))))
         status = XRT_MANAGED_ARGUMENT;
     bool present = false;
-    XrOsIoStatus host = XR_OS_IO_OK;
-    XrtTaskResult cancelled = {0};
-    XrtHostPipeRead *read = output->request;
-    if (read) {
-        cancelled = read->cancelled;
-        host = read->began != XR_OS_IO_OK ? read->began :
-            read->observed != XR_OS_IO_OK ? read->observed : read->progress.status;
-        if (status == XRT_MANAGED_OK && host == XR_OS_IO_OK && cancelled.kind != XRT_TASK_CANCELLED) {
-            const XrtBackingTypes *types = NULL;
-            status = xrt_native_values_backings(root, &types);
-            if (status == XRT_MANAGED_OK)
-                status = xrt_array_backing_u8_create(places.temporary.frame, places.temporary.slot,
-                    types, read->progress.bytes, read->progress.count, read->progress.count);
-            present = status == XRT_MANAGED_OK;
-        }
-        XrOsIoStatus retired = pipe_read_close(read);
-        if (host == XR_OS_IO_OK) host = retired;
-        xrt_sched_external_release(&read->wait);
-        xrt_native_pipe_read_drop(output);
+    if (transfer && status == XRT_MANAGED_OK && pipe_transfer_status(transfer) == XR_OS_IO_OK &&
+            transfer->cancelled.kind != XRT_TASK_CANCELLED) {
+        const XrtBackingTypes *types = NULL;
+        status = xrt_native_values_backings(root, &types);
+        if (status == XRT_MANAGED_OK)
+            status = xrt_array_backing_u8_create(places.temporary.frame, places.temporary.slot,
+                types, transfer->progress.bytes, transfer->progress.count, transfer->progress.count);
+        present = status == XRT_MANAGED_OK;
     }
-    if (cancelled.kind == XRT_TASK_CANCELLED) xrt_native_task_check_result(cancelled, source);
+    XrOsIoStatus host = pipe_transfer_finish(output, source);
     if (host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(host), source);
     if (status == XRT_MANAGED_OK) status = xrt_host_nullable_publish(&places, present);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 
+XRAY_API int64_t xrt_native_pipe_write_finish(XrtPipeWait *output, uint32_t source) {
+    XrtHostPipeTransfer *transfer = pipe_transfer_ready(output, source);
+    if (!transfer) return -1;
+    XrOsPipeEnd end = transfer->end;
+    size_t count = transfer->progress.count;
+    XrOsIoStatus host = pipe_transfer_finish(output, source);
+    if (end != XR_OS_PIPE_WRITE) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    if (host == XR_OS_IO_END) return -1;
+    if (host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(host), source);
+    if (count > INT64_MAX) xrt_native_managed_failure(XRT_MANAGED_OVERFLOW, source);
+    return (int64_t)count;
+}
+
 XR_FUNC XrOsIoStatus xrt_host_pipes_drain(XrtHostPipes *pipes, XrtBillingOwner *billing) {
     XrOsIoPolicy policy = xrt_host_io_policy(billing);
     XrOsIoStatus status = XR_OS_IO_OK;
-    XrtHostPipeRead **reading = &pipes->retained_reads;
-    while (*reading) {
-        XrtHostPipeRead *read = *reading;
-        XrOsIoStatus retired = pipe_read_close_locked(read);
+    XrtHostPipeTransfer **pending = &pipes->retained_transfers;
+    while (*pending) {
+        XrtHostPipeTransfer *transfer = *pending;
+        XrOsIoStatus retired = pipe_transfer_close_locked(transfer);
         if (status == XR_OS_IO_OK) status = retired;
-        if (!read->operation.state) {
-            *reading = read->next;
-            pipe_read_release(read);
+        if (!transfer->operation.state) {
+            *pending = transfer->next;
+            pipe_transfer_release(transfer);
         } else {
-            reading = &read->next;
+            pending = &transfer->next;
         }
     }
     /* All runners have left. Keep only explicitly retained handles for a

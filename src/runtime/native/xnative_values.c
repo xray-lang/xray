@@ -347,7 +347,7 @@ XR_FUNC bool xrt_native_values_prepared(const XrtValueRoot *owner) {
             !atomic_load_explicit(&owner->managed->images, memory_order_acquire) &&
             !atomic_load_explicit(&owner->managed->environments, memory_order_acquire) &&
             !owner->managed->directories.first && !owner->managed->environment_snapshots &&
-            !owner->managed->pipes.first && !owner->managed->pipes.retained_reads &&
+            !owner->managed->pipes.first && !owner->managed->pipes.retained_transfers &&
             !atomic_load_explicit(&owner->managed->literals.tables, memory_order_acquire)));
 }
 XR_FUNC XrtHostDirectories *xrt_native_values_directories(XrtValueRoot *owner, XrtBillingOwner **billing) {
@@ -2761,7 +2761,7 @@ static XrOsIoStatus native_value_root_drain(XrtValueRoot *owner, XrtMetadataClos
     XrOsIoStatus directory_status = xrt_host_directory_drain(&values->directories, billing);
     XrOsIoStatus pipe_status = xrt_host_pipes_drain(&values->pipes, billing);
     XrOsIoStatus status = directory_status != XR_OS_IO_OK ? directory_status : pipe_status;
-    if (values->directories.first || values->pipes.first || values->pipes.retained_reads) {
+    if (values->directories.first || values->pipes.first || values->pipes.retained_transfers) {
         owner->draining = false;
         return status;
     }

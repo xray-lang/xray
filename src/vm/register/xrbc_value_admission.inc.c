@@ -1745,6 +1745,13 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
             rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
             rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_ARRAY_U8);
+    case XR_RBC_VALUE_HOST_PIPE_WRITE:
+        return owned && !function->cleanup_only && !a.first && !a.count && !a.window &&
+            a.index == XR_NATIVE_CALLABLE_SYS_PIPE_WRITE && xr_rbc_module_code_owner(module) &&
+            rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
+            rbc_value_array(module, code, a.other, false) &&
+            rbc_value_kind(module, code, a.other) == XRT_VALUE_ARRAY_U8 &&
+            rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
     case XR_RBC_VALUE_HOST_PIPE_CLOSE:
         return owned && !function->cleanup_only && !a.other && !a.first && !a.count && !a.window &&
             a.index == XR_NATIVE_CALLABLE_SYS_PIPE_CLOSE && xr_rbc_module_code_owner(module) &&

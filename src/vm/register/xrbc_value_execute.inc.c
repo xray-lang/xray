@@ -3473,30 +3473,45 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_HOST_PIPE_OPEN:
         status = rbc_value_host_pipe_open(module, stack, activation, access.result, source);
         break;
-    case XR_RBC_VALUE_HOST_PIPE_READ: {
+    case XR_RBC_VALUE_HOST_PIPE_READ: case XR_RBC_VALUE_HOST_PIPE_WRITE: {
+        bool write = access.operation == XR_RBC_VALUE_HOST_PIPE_WRITE;
         if (stack->guarded_wait) {
             stack->resuming_wait = false;
-            xrt_native_pipe_read_resume(&stack->pipe_read, stack->guarded_dependency);
+            xrt_native_pipe_resume(&stack->pipe_wait, stack->guarded_dependency);
             stack->guarded_dependency = (XrtTaskResult){0};
         } else {
             rbc_cancel_point(module, stack, source);
             int64_t token = xr_rbc_signed(rbc_value_register(stack, activation, access.source)->bits);
-            int64_t length = xr_rbc_signed(rbc_value_register(stack, activation, access.other)->bits);
-            status = xrt_native_pipe_read_begin(&stack->pipe_read, token, length, source);
+            if (write) {
+                const XrtManagedHeader *bytes = NULL;
+                RbcValueOrigin origin = rbc_value_origin(activation, access.other);
+                const XrLirValueHome *home = origin.activation ? rbc_value_home(origin.activation->code, origin.value) : NULL;
+                status = rbc_value_borrow_header(origin, home, &bytes);
+                if (status == XRT_MANAGED_OK)
+                    status = xrt_native_pipe_write_begin(&stack->pipe_wait, token, bytes, source);
+            } else {
+                int64_t length = xr_rbc_signed(rbc_value_register(stack, activation, access.other)->bits);
+                status = xrt_native_pipe_read_begin(&stack->pipe_wait, token, length, source);
+            }
         }
         if (status != XRT_MANAGED_OK) break;
-        stack->guarded_wait = stack->pipe_read.ready != NULL;
+        stack->guarded_wait = stack->pipe_wait.ready != NULL;
         if (stack->guarded_wait) {
             stack->scheduler = xrt_execution_tasks();
-            stack->task_wait = stack->pipe_read.ready;
+            stack->task_wait = stack->pipe_wait.ready;
             stack->task_wait_source = source;
             stack->frames[stack->depth - 1].pc = pc - 1;
             return XR_RBC_OK;
         }
-        const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
-        const XrtNativeFileResult output = {activation->frame, home->first_owner, home->temporary_first_owner, home->offset};
-        xrt_native_pipe_read_finish(&stack->pipe_read, &output,
-            home->temporary_offset + offsetof(XrtHostNullableOwner, owner), source);
+        if (write) {
+            XrRbcRegister *result = rbc_value_register(stack, activation, access.result);
+            result->bits = (uint64_t)xrt_native_pipe_write_finish(&stack->pipe_wait, source);
+        } else {
+            const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+            const XrtNativeFileResult output = {activation->frame, home->first_owner, home->temporary_first_owner, home->offset};
+            xrt_native_pipe_read_finish(&stack->pipe_wait, &output,
+                home->temporary_offset + offsetof(XrtHostNullableOwner, owner), source);
+        }
         break;
     }
     case XR_RBC_VALUE_HOST_PIPE_CLOSE: {

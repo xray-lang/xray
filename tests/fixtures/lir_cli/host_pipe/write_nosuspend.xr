@@ -1,0 +1,7 @@
+import sys
+
+nosuspend fn writeOnce(pipe: sys.Pipe, bytes: Array<u8>) -> i64 {
+    return pipe.write(bytes)
+}
+
+print(0)

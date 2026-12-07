@@ -1,0 +1,33 @@
+import sys
+
+const WriteSize = 2097152
+
+fn writeLarge(token: i64, ready: Sender<i64>) {
+    var payload = Array<u8>.withCapacity(WriteSize)
+    var index = 0
+    while (index < WriteSize) {
+        payload.push(128)
+        index += 1
+    }
+    const pipe = sys.Pipe(-1, token)
+    ready.send(1)
+    pipe.write(payload)
+    assert(false, "cancelled write returned")
+}
+
+fn run() {
+    const pipe = sys.Pipe.open()!
+    const (ready, started) = Channel<i64>(1)
+    var child = go writeLarge(pipe.writeEnd(), ready)
+    started.recv()
+    const first = pipe.read(16)!
+    assert(len(first) > 0 && first[0] == 128)
+    assert(!pipe.closeWrite(), "the pending write must still own its endpoint")
+    child.cancel()
+    assert(child.awaitResult().ordinal == 3)
+    assert(pipe.closeWrite(), "the worker must release its endpoint before task completion")
+    assert(pipe.closeRead())
+    print("pipe write cancelled and retired")
+}
+
+run()

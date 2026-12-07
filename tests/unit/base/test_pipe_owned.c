@@ -479,6 +479,49 @@ static void pipe_posix_workers(void) {
     check_completions(&notifications, 1, 23);
 }
 
+/* Use a genuine nonblocking descriptor to obtain a positive short write.
+ * The production provider still owns and returns that one syscall's progress. */
+static void pipe_posix_partial_write(void) {
+    PipeTestBudget budget = {0};
+    const XrOsIoPolicy memory = {&budget, pipe_test_alloc, pipe_test_free};
+    XrOsPipeOwner owner = {0};
+    bool opened = false, closed = false;
+    CHECK(xr_os_io_pipe_open(&memory, NULL, &owner, &opened) == XR_OS_IO_OK && opened);
+    intptr_t reader = -1, writer = -1;
+    CHECK(xr_os_io_pipe_borrow(&owner, XR_OS_PIPE_READ, &reader) == XR_OS_IO_OK);
+    CHECK(xr_os_io_pipe_borrow(&owner, XR_OS_PIPE_WRITE, &writer) == XR_OS_IO_OK);
+    int flags = fcntl((int)writer, F_GETFL);
+    CHECK(flags >= 0 && fcntl((int)writer, F_SETFL, flags | O_NONBLOCK) == 0);
+
+    const size_t length = 2 * 1024 * 1024;
+    uint8_t *bytes = xr_malloc(length);
+    CHECK(bytes);
+    for (size_t index = 0; index < length; ++index) bytes[index] = (uint8_t)(index * 13u);
+    XrOsPipeOperation operation = {0};
+    const XrOsPipeRequest write = {.end=XR_OS_PIPE_WRITE, .bytes=bytes, .length=length};
+    CHECK(xr_os_io_pipe_begin(&owner, &write, NULL, &operation) == XR_OS_IO_OK);
+    xr_free(bytes);
+    const XrOsPipeProgress progress = pipe_posix_finish(&operation);
+    CHECK(progress.status == XR_OS_IO_OK && progress.count > 0 && progress.count < length);
+    pipe_posix_close_operation(&operation);
+    CHECK(fcntl((int)writer, F_SETFL, flags) == 0);
+    CHECK(xr_os_io_pipe_close_end(&owner, XR_OS_PIPE_WRITE, &closed) == XR_OS_IO_OK && closed);
+
+    size_t consumed = 0;
+    uint8_t buffer[4096];
+    for (;;) {
+        int64_t count = xr_pipe_read(reader, buffer, sizeof(buffer));
+        CHECK(count >= 0);
+        if (!count) break;
+        for (size_t index = 0; index < (size_t)count; ++index)
+            CHECK(buffer[index] == (uint8_t)((consumed + index) * 13u));
+        consumed += (size_t)count;
+        CHECK(consumed <= progress.count);
+    }
+    CHECK(consumed == progress.count);
+    CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed && !budget.live);
+}
+
 static void pipe_posix_cancel_full_write(void) {
     PipeTestBudget budget = {0};
     const XrOsIoPolicy memory = {&budget, pipe_test_alloc, pipe_test_free};
@@ -571,6 +614,7 @@ int main(int argc,char **argv){
  CHECK(argc == 1);
  pipe_owned_posix();
  pipe_posix_workers();
+ pipe_posix_partial_write();
  pipe_posix_cancel_full_write();
  pipe_posix_child_stdio(argv[0], true);
  pipe_posix_child_stdio(argv[0], false);

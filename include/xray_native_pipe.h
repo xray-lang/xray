@@ -10,20 +10,23 @@
 #include "xray_native_task.h"
 #include "xray_native_values.h"
 
-struct XrtHostPipeRead;
-typedef struct XrtPipeReadWait {
-    struct XrtHostPipeRead *request;
+struct XrtHostPipeTransfer;
+typedef struct XrtPipeWait {
+    struct XrtHostPipeTransfer *request;
     XrtTaskHandle ready;
     bool host_cancelled;
-} XrtPipeReadWait;
+} XrtPipeWait;
 
-/* The pending wait owns one authenticated read. Its resume may yield while
- * cancellation is still reaching the worker. Finish publishes the owned
- * nullable result after retiring the operation. */
-XRAY_API XrtManagedStatus xrt_native_pipe_read_begin(XrtPipeReadWait *,
+/* The wait owns one authenticated transfer. The write provider copies its
+ * byte span during begin, before the caller may release the Array.
+ * Resume may yield while cancellation is still reaching the worker. */
+XRAY_API XrtManagedStatus xrt_native_pipe_read_begin(XrtPipeWait *,
     int64_t token, int64_t length, uint32_t source);
-XRAY_API void xrt_native_pipe_read_resume(XrtPipeReadWait *, XrtTaskResult wake);
-XRAY_API void xrt_native_pipe_read_finish(XrtPipeReadWait *, const XrtNativeFileResult *,
+XRAY_API XrtManagedStatus xrt_native_pipe_write_begin(XrtPipeWait *,
+    int64_t token, const XrtManagedHeader *bytes, uint32_t source);
+XRAY_API void xrt_native_pipe_resume(XrtPipeWait *, XrtTaskResult wake);
+XRAY_API void xrt_native_pipe_read_finish(XrtPipeWait *, const XrtNativeFileResult *,
     size_t temporary_owner_offset, uint32_t source);
-XRAY_API void xrt_native_pipe_read_drop(XrtPipeReadWait *);
+XRAY_API int64_t xrt_native_pipe_write_finish(XrtPipeWait *, uint32_t source);
+XRAY_API void xrt_native_pipe_drop(XrtPipeWait *);
 #endif
