@@ -2713,10 +2713,6 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     }
     if (lower_unsupported_narrow_arithmetic(op->op, op->type))
         return lower_unsupported(c, "arithmetic on a narrow scalar");
-    if (op->type == XR_XIR_U32 &&
-        (op->op == XR_XIR_AND_INT || op->op == XR_XIR_OR_INT || op->op == XR_XIR_XOR_INT ||
-         op->op == XR_XIR_SHL_INT || op->op == XR_XIR_SHR_INT))
-        return lower_unsupported(c, "bit operation on u32");
     if (lower_float_width_operation(op->op)) {
         XrXirType left = xr_xir_operand_type(f, op->args[0]);
         XrXirType right = op->op == XR_XIR_NEG_FLOAT ? XR_XIR_UNIT : xr_xir_operand_type(f, op->args[1]);
