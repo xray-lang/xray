@@ -10,7 +10,7 @@ from test_lir_test_role_startup import invoke
 from xraytest.native_suite import compile_command
 
 
-def run_pair(args, work, source, mode, expected_location):
+def run_pair(args, work, source, mode, expected_location, *, stdout=b"91\n41\n"):
     work.mkdir()
     generated = work / "deadline.c"
     vm = invoke(work, "vm", [args.driver, source, args.source_root / "stdlib", generated, mode])
@@ -26,7 +26,7 @@ def run_pair(args, work, source, mode, expected_location):
         site = locations[ordinal - 1]
         assert b"testing.xr" in site and b"UINT32_C(66), UINT32_C(5), UINT32_C(66), UINT32_C(41)" in site, site
     else:
-        assert vm[:2] == (0, b"91\n41\n") and generated.is_file(), (vm, work)
+        assert vm[:2] == (0, stdout) and generated.is_file(), (vm, work)
         assert vm[2].startswith(b"timeout ") and os.fsencode(source.name) + expected_location in vm[2], (vm, work)
         assert len(vm[2].splitlines()) == 1, (vm, work)
 
@@ -66,6 +66,18 @@ def main():
     programs = args.source_root / "tests/lir/programs"
     run_pair(args, work / "explicit", programs / "test-role-deadline-controlled.xr", "explicit", b":11:9-11:9")
     run_pair(args, work / "automatic", programs / "test-role-deadline-automatic.xr", "automatic", b":5:5-7:6")
+    acyclic = work / "acyclic.xr"
+    acyclic.write_bytes(b'''@test(timeout: 50)
+fn expires_before_return() {
+    defer { print(91) }
+    print(90)
+    return
+}
+
+@test
+fn subsequent() { print(41) }
+''')
+    run_pair(args, work / "acyclic", acyclic, "acyclic", b":5:5-5:5", stdout=b"90\n91\n41\n")
     run_pair(args, work / "frozen", args.source_root / "demos/07-advanced/testing.xr", "frozen", None)
     reject(args, work / "cross-frame", "cross-frame", b'''fn step(n: i64) -> i64 { return n + 1 }
 @test(timeout: 50)

@@ -875,10 +875,22 @@ static bool lir_test_deadline_split(const XrLirFunctionData *f, uint32_t b) {
     return poll->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND && xr_lir_test_deadline_guard(poll->op, poll->bits);
 }
 
-static bool lir_test_deadline_cycles(const XrLirFunctionData *f, const LirGraph *g) {
-    bool guarded = false;
+/* Cyclic actions must poll on every backedge. An acyclic action must poll
+ * before each ordinary return, while its frame can still unwind. */
+static bool lir_test_deadline_paths(const XrLirFunctionData *f, const LirGraph *g) {
+    bool cycle = false, returned = false, unguarded_return = false;
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrLirInstructionView *term = lir_terminator(f, b);
+        if (term->op == XR_LIR_RET) {
+            returned = true;
+            if (lir_cleanup_one_predecessor(g, b)) {
+                uint32_t pred = g->predecessors[g->offsets[b]];
+                unguarded_return |= !lir_test_deadline_split(f, pred) ||
+                    lir_terminator(f, pred)->edges[1].target != b + 1;
+            } else {
+                unguarded_return = true;
+            }
+        }
         for (uint32_t e = 0; e < term->edge_count; ++e) {
             if (g->rank[term->edges[e].target - 1] > g->rank[b]) continue;
             /* The normal edge may return directly or via its unique empty jump. */
@@ -889,10 +901,10 @@ static bool lir_test_deadline_cycles(const XrLirFunctionData *f, const LirGraph 
                 if (!lir_test_deadline_split(f, pred) || lir_terminator(f, pred)->edges[1].target != b + 1)
                     return false;
             }
-            guarded = true;
+            cycle = true;
         }
     }
-    return guarded;
+    return cycle || (returned && !unguarded_return);
 }
 
 /* A managed value may be constructed after the last possible check, but no
@@ -929,7 +941,7 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
     uint32_t owner, const LirGraph *g, const uint8_t *names) {
     if (!f->has_cleanups && !f->cleanup_owner && !f->test_deadline_guarded) return true;
     if (f->test_deadline_guarded &&
-        (!lir_test_deadline_cycles(f, g) || !lir_test_deadline_scalar_prefix(f, g))) return false;
+        (!lir_test_deadline_paths(f, g) || !lir_test_deadline_scalar_prefix(f, g))) return false;
     if (lir_cleanup_frontier(f, f->entry)) return false;
     const XrLirInstructionView *entry = &f->blocks[f->entry - 1].instructions[0].view;
     bool directory = entry->op == XR_LIR_HOST_DIRECTORY_FRAME, frame_source = false;

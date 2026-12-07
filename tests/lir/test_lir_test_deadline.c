@@ -8,6 +8,7 @@
  * test_lir_test_deadline.c - Guarded test action deadline in both execution backends
  */
 #include "runtime/native/xnative_execution.h"
+#include "os/os_time.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,8 +16,23 @@
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 
+typedef struct OutputProbe {
+    unsigned calls;
+    bool delay_first;
+} OutputProbe;
+
 static void count_output(void *context, bool acquire) {
-    if (acquire) ++*(unsigned *)context;
+    OutputProbe *probe = context;
+    if (!acquire || ++probe->calls != 1 || !probe->delay_first) return;
+    /* Let the budget expire on a real host monotonic clock before the
+     * acyclic body reaches its return and unwinds its registered cleanup. */
+    uint64_t start = xr_time_monotonic_ns(), now = start;
+    CHECK(start != 0);
+    while (now - start < UINT64_C(100000000)) {
+        xr_time_sleep_ms(100);
+        now = xr_time_monotonic_ns();
+        CHECK(now >= start);
+    }
 }
 
 static void record_timeout(const XrtSourceLocation *at) {
@@ -32,19 +48,21 @@ static void record_timeout(const XrtSourceLocation *at) {
 extern const XrtNativeTestFile xrl_test_file;
 
 int main(int argc, char **argv) {
+    bool acyclic = argc == 2 && !strcmp(argv[1], "acyclic");
+    unsigned before_next = acyclic ? 2u : 1u;
     XrtTestSession *session = NULL;
     CHECK(xrt_test_session_create_native(&xrl_test_file, &session) == XRT_MANAGED_OK);
-    unsigned output_calls = 0;
-    xrt_stdout_set_guard(count_output, &output_calls);
+    OutputProbe output = {.delay_first=acyclic};
+    xrt_stdout_set_guard(count_output, &output);
     XrtExecutionFailure failure = {0};
     XrtExecutionStatus actual = xrt_test_session_run_native(session, 0, &failure);
     if (argc == 2 && !strcmp(argv[1], "frozen")) {
-        CHECK(actual == XRT_EXECUTION_COMPLETED && output_calls == 0);
+        CHECK(actual == XRT_EXECUTION_COMPLETED && output.calls == 0);
     } else {
-        CHECK(actual == XRT_EXECUTION_FAILURE && failure.kind == XRT_FAILURE_TEST_TIMEOUT && output_calls == 1);
+        CHECK(actual == XRT_EXECUTION_FAILURE && failure.kind == XRT_FAILURE_TEST_TIMEOUT && output.calls == before_next);
         record_timeout(xrt_locations_get(xrt_test_session_locations(session), failure.detail.test_timeout_source));
         xrt_execution_failure_drop(&failure);
-        CHECK(xrt_test_session_run_native(session, 1, &failure) == XRT_EXECUTION_COMPLETED && output_calls == 2);
+        CHECK(xrt_test_session_run_native(session, 1, &failure) == XRT_EXECUTION_COMPLETED && output.calls == before_next + 1);
     }
     xrt_stdout_set_guard(NULL, NULL);
     CHECK(xrt_test_session_free(&session) == XR_OS_IO_OK && !session);
@@ -59,9 +77,10 @@ int main(int argc, char **argv) {
 int main(int argc, char **argv) {
     CHECK(argc == 4 || argc == 5);
     const char *mode = argc == 5 ? argv[4] : "explicit";
-    bool frozen = !strcmp(mode, "frozen");
+    bool frozen = !strcmp(mode, "frozen"), acyclic = !strcmp(mode, "acyclic");
+    unsigned before_next = acyclic ? 2u : 1u;
     bool cross_frame = !strcmp(mode, "cross-frame"), suspending_root = !strcmp(mode, "suspending");
-    bool automatic = frozen || cross_frame || suspending_root || !strcmp(mode, "automatic");
+    bool automatic = frozen || acyclic || cross_frame || suspending_root || !strcmp(mode, "automatic");
     uint32_t role = frozen ? 6 : 0;
     XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
     XrCompileResources *resources = NULL;
@@ -150,19 +169,19 @@ int main(int argc, char **argv) {
     xr_lir_source_failure_free(&failure);
     xr_compile_resources_release(resources);
 
-    unsigned output_calls = 0;
-    xrt_stdout_set_guard(count_output, &output_calls);
+    OutputProbe output = {.delay_first=acyclic};
+    xrt_stdout_set_guard(count_output, &output);
     XrRbcOutcome *outcome = NULL;
     XrRbcTestActionStage stage;
     XrRbcStatus actual = xr_rbc_test_session_run_detailed(session, 0, &outcome, &stage);
     CHECK(stage == XR_RBC_TEST_ACTION_INVOKE);
     if (frozen) {
-        CHECK(actual == XR_RBC_OK && output_calls == 0);
+        CHECK(actual == XR_RBC_OK && output.calls == 0);
     } else {
-        CHECK(actual == XR_RBC_TEST_TIMEOUT && output_calls == 1);
+        CHECK(actual == XR_RBC_TEST_TIMEOUT && output.calls == before_next);
         record_timeout(xr_rbc_outcome_test_timeout_location(outcome));
         CHECK(xr_rbc_outcome_free(&outcome));
-        CHECK(xr_rbc_test_session_run(session, 1, &outcome) == XR_RBC_OK && output_calls == 2);
+        CHECK(xr_rbc_test_session_run(session, 1, &outcome) == XR_RBC_OK && output.calls == before_next + 1);
     }
     CHECK(xr_rbc_outcome_free(&outcome));
     xrt_stdout_set_guard(NULL, NULL);

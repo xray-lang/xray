@@ -219,7 +219,7 @@ typedef struct LowerFunction {
      * Iterator across blocks, UINT32_MAX for any other slot. */
     uint32_t *slot_cells;
     uint8_t *reachable, *use, *define, *live;
-    uint8_t *deadline_latches;
+    uint8_t *deadline_checks;
     uint8_t *local_uses, *string_updates, *scope_reference_uses;
     uint32_t value_count, cell_count, ordered, frame_cell_count, retired_value_count;
     LowerArrayCells array_cells;
@@ -3506,7 +3506,7 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->stack);
     xr_free(f->next);
     xr_free(f->reachable);
-    xr_free(f->deadline_latches);
+    xr_free(f->deadline_checks);
     xr_free(f->use);
     xr_free(f->define);
     xr_free(f->live);
@@ -3530,8 +3530,8 @@ static bool lower_order(LowerFunction *f) {
     if (!f->order || !f->stack || !f->next || !f->reachable || !f->blocks || !f->phis)
         return false;
     if (lower_automatic_test_deadline(c, c->function)) {
-        f->deadline_latches = lower_alloc(c, count, 1);
-        if (!f->deadline_latches) return false;
+        f->deadline_checks = lower_alloc(c, count, 1);
+        if (!f->deadline_checks) return false;
     }
     bool deadline_cycle = false;
     uint32_t depth = 1;
@@ -3547,10 +3547,10 @@ static bool lower_order(LowerFunction *f) {
             XR_DCHECK(target < count, "admission checked every reachable successor");
             /* A DFS edge to an active ancestor closes a cycle. Only an
              * actual unconditional latch with the same cleanup can split. */
-            if (f->deadline_latches && f->reachable[target] == 1) {
+            if (f->deadline_checks && f->reachable[target] == 1) {
                 if (term->op != XR_XIR_JUMP || f->source->blocks[b].frontier != f->source->blocks[target].frontier)
                     return lower_unsupported(c, "test deadline across a conditional or cleanup-changing cycle edge");
-                f->deadline_latches[b] = 1;
+                f->deadline_checks[b] = 1;
                 deadline_cycle = true;
             }
             if (!f->reachable[target]) {
@@ -3563,7 +3563,12 @@ static bool lower_order(LowerFunction *f) {
             --depth;
         }
     }
-    if (f->deadline_latches && !deadline_cycle) return lower_unsupported(c, "test deadline without a loop backedge");
+    if (f->deadline_checks && !deadline_cycle) {
+        for (uint32_t i = 0; i < f->ordered; ++i) {
+            uint32_t b = f->order[i];
+            f->deadline_checks[b] = lower_term(c, f->source, b)->op == XR_XIR_RETURN;
+        }
+    }
     for (uint32_t i = 0; i < f->ordered / 2; ++i) {
         uint32_t saved = f->order[i];
         f->order[i] = f->order[f->ordered - i - 1];
@@ -6367,7 +6372,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
     const XrXirInstruction *term = lower_term(c, f->source, b);
     if (!term)
         return false;
-    if (f->deadline_latches && f->deadline_latches[b]) {
+    if (f->deadline_checks && f->deadline_checks[b]) {
         XrLirInstruction poll = {.op=XR_LIR_TASK_BEGIN_CANCEL_UNWIND,.type=XR_LIR_I1,
             .bits=XR_LIR_TEST_DEADLINE_GUARD,.source=lower_source(c)};
         LowerGuardOwners owners = {0}; /* Verification permits only scalar values before the guard. */

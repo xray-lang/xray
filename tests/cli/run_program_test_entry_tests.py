@@ -343,14 +343,15 @@ fn continues() { assert(counter == 1); print(counter) }
 print("initializer ran")
 @test
 fn kept() { print("kept ran") }
+fn ordinary_helper() { print("unexpected deadline body") }
 @test(timeout: 17)
-fn pending() { print("unexpected deadline body") }
+fn pending() { ordinary_helper() }
 '''
         self.assertEqual(self.invoke({"main_test.xr": source}, 0, "--filter", "kept",
                                      contains=("1 passed, 0 failed, 1 skipped",)),
                          "initializer ran\nkept ran\n")
         self.assertEqual(self.invoke({"main_test.xr": source}, 1, "--filter", "pending",
-                                     contains=("test deadline without a loop backedge",)),
+                                     contains=("deadline requires a guarded test-only root",)),
                          "")
         self.assertEqual(self.invoke({"main_test.xr": source + '''
 @test
@@ -498,14 +499,18 @@ fn after() { print(41) }
         with tempfile.TemporaryDirectory(prefix="xray-report-stages-") as directory:
             root = Path(directory)
             report = root / "report.json"
-            fixture = ROOT / "tests/lir/programs/test-role-session-selected.xr"
-            result = subprocess.run([XRAY, "test", fixture, "--filter", "excluded_deadline", "--report", report],
+            fixture = root / "unsupported-deadline.xr"
+            fixture.write_text('''fn ordinary_helper() { print(99) }
+@test(timeout: 5000)
+fn timed() { ordinary_helper() }
+''', encoding="utf-8")
+            result = subprocess.run([XRAY, "test", fixture, "--report", report],
                                     cwd=ROOT, capture_output=True, timeout=15)
             self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b"", b""))
             row = json.loads(report.read_bytes())["files"][0]
             self.assertEqual((row["passed"], row["failed"], row["errors"], row["timeouts"], row["cases"]),
                              (0, 0, 1, 0, []))
-            self.assertIn("test deadline without a loop backedge", row["error"])
+            self.assertIn("deadline requires a guarded test-only root", row["error"])
             self.assertNotIn("sourceStatus", row)
 
             source = root / "stopped.xr"

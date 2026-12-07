@@ -313,6 +313,31 @@ def check_frozen_testing_demo(args, work):
     assert native_report.read_bytes() == vm_report.read_bytes(), work
 
 
+def check_acyclic_deadline(args, work):
+    raw = b'''@test(timeout: 5000)
+fn returns_with_cleanup() {
+    var choice: i64 = 42
+    const use_early_return = choice == 42
+    defer { print(45) }
+    if (use_early_return) {
+        print(44)
+        return
+    }
+    print(46)
+}
+'''
+    vm, _, generated, vm_report = vm_suite(args, work, raw)
+    assert vm == (0, b"44\n45\nTEST returns_with_cleanup PASS\noriginal catalog: 1 PASS, 0 SKIP\n", b""), vm
+    plan = catalog(vm_report, SOURCE.as_posix(), raw, (1, 0, 0))
+    assert [(row["name"], row["timeout"]) for row in plan["entries"]] == [("returns_with_cleanup", 5000)], plan
+    assert generated.read_bytes().count(b" = xrt_test_action_deadline_begin_unwind(") == 2, generated
+    binary = native_executable(args, work, generated, "suite")
+    native_report = work / "native.json"
+    native = invoke(work, "suite-native", [binary, native_report])
+    assert native == vm, (native, vm, work)
+    assert native_report.read_bytes() == vm_report.read_bytes(), work
+
+
 def check_deadline_actions(args, work):
     raw = b'''@test(timeout: 40)
 fn first_test() {
@@ -368,8 +393,7 @@ def main():
     crlf, generated = check_suite(args, root / "crlf", raw.replace(b"\n", b"\r\n"))
     assert lf["sourceSha256"] != crlf["sourceSha256"] and lf["entries"] == crlf["entries"], root
     check_suite(args, root / "panic", raw.replace(b"assert(state == 42", b"assert(state == 41"), failing=True)
-    check_rejected(args, root / "deadline", raw.replace(b"@test\n", b"@test(timeout: 17)\n", 1),
-                   b"test deadline without a loop backedge")
+    check_acyclic_deadline(args, root / "acyclic-deadline")
     check_rejected(args, root / "no-runnable", b"@test(skip)\nfn skipped_test() {}\n",
                    b"suite requires a runnable root catalog")
     check_rejected(args, root / "initializer", raw, b"VM test action could not start",
