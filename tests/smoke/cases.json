@@ -217,13 +217,9 @@
       "id": "demos/07-advanced/borrow_span_examples.xr",
       "path": "demos/07-advanced/borrow_span_examples.xr",
       "mode": "run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/borrow_span_examples.txt",
-      "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "demos/07-advanced/borrow_span_examples.xr:0:0: function without a scalar body is not supported by LIR lowering yet"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/borrow_span_examples.txt"
     },
     {
       "id": "demos/07-advanced/crypto_entropy.xr",
@@ -753,13 +749,9 @@
       "id": "native:demos/07-advanced/borrow_span_examples.xr",
       "path": "demos/07-advanced/borrow_span_examples.xr",
       "mode": "build-run",
-      "expect": "gap",
-      "exit_code": 1,
-      "stdout": "tests/smoke/expected/borrow_span_examples.txt",
-      "gap": {
-        "feature": "Task339 M2",
-        "first_diagnostic": "demos/07-advanced/borrow_span_examples.xr:0:0: function without a scalar body is not supported by LIR lowering yet"
-      }
+      "expect": "pass",
+      "exit_code": 0,
+      "stdout": "tests/smoke/expected/borrow_span_examples.txt"
     },
     {
       "id": "native:demos/05-concurrency/atomic.xr",
