@@ -338,6 +338,8 @@ static bool rbc_lir_unsigned_operation(const XrLirModule *input, XrLirFunction f
     case XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED: case XR_LIR_HOST_DIRECTORY_RETURN_GUARD:
     case XR_LIR_HOST_DIRECTORY_FAIL: case XR_LIR_MANAGED_FAILURE: case XR_LIR_CHECKED_ARRAY_PUSH:
     case XR_LIR_ARRAY_HELD_GET: case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: return true;
+    case XR_LIR_RUNE_ORDINAL:
+        return source == XR_LIR_RUNE && i->type == XR_LIR_U32;
     case XR_LIR_ADD: case XR_LIR_SUB: case XR_LIR_MUL:
         return rbc_lir_unsigned_scalar(i->type);
     case XR_LIR_NEG:
