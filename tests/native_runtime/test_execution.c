@@ -726,6 +726,25 @@ static void native_unit_guard_root(void *data) {
     CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
     native_guarded_caller_checks(probe.release, held, billing);
     native_guarded_steps(probe.release, held, billing, frame);
+
+    /* The same Class plan authenticates the scheduler-backed private gate.
+     * A callback that panics after parking must release its real token. */
+    XrtManagedHeader *gate = NULL, *instance_with_gate = NULL;
+    xrt_native_once_gate_new(frame, 0, 1);
+    managed_require(xrt_managed_slot_borrow(frame, 0, &gate));
+    xrt_native_class_create(frame, 1, &image, 3, &gate, 1);
+    managed_require(xrt_managed_slot_borrow(frame, 1, &instance_with_gate));
+    XrtOnceGateWait wait = {0};
+    CHECK(xrt_native_once_gate_acquire(gate, &wait, 1) && !wait.gate);
+    GuardedCallerProbe suspended = {.child={.release={instance_with_gate, &image, 3, 0}, .held=gate,
+        .mode=GUARDED_RESUME_PANIC}};
+    CHECK(xrt_execution_task_guard(guarded_caller_start, &suspended, &failure));
+    CHECK(!xrt_execution_task_guard(guarded_step_drive, &suspended.child, &failure));
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 421 &&
+        failure.detail.panic.source_id == 1 && suspended.child.resumes == 2);
+    xrt_execution_failure_drop(&failure);
+    CHECK(xrt_native_once_gate_acquire(gate, &wait, 1) && !wait.gate);
+    xrt_native_cleanup_class_bool_clear(instance_with_gate, &image, 3, 0, 0, 1);
     managed_require(xrt_managed_frame_leave(root, frame));
 }
 
