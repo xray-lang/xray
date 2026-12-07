@@ -80,7 +80,8 @@ static uint32_t class_cycle_edge_count(const XrXirTypes *types, uint32_t index, 
         /* File and socket storage own host descriptors without guest reference edges. */
         if (native == XR_NATIVE_DECLARATION_FILE_STORAGE && !fields && !node->nominal.field_count) return 0;
         uint32_t parent = definition ? definition->parent : identity->parent;
-        if (native == XR_NATIVE_DECLARATION_NET_CONN_STORAGE && !parent && !fields && !node->nominal.field_count &&
+        if ((native == XR_NATIVE_DECLARATION_NET_CONN_STORAGE || native == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE) &&
+            !parent && !fields && !node->nominal.field_count &&
             xir_native_nominal_identity(types, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + index), native)) return 0;
         if (native == XR_NATIVE_DECLARATION_FILE_STAT &&
             xir_file_stat_type(types, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + index))) return fields;

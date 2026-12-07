@@ -37,17 +37,21 @@ static inline bool xir_native_nominal_identity(const XrXirTypes *types,XrXirType
 }
 static inline bool xir_net_native_id(uint32_t id) {
     return id == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL || id == XR_NATIVE_CALLABLE_NET_CONNECT_FD ||
-        id == XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE || id == XR_NATIVE_CALLABLE_NET_CONN_CLOSE;
+        id == XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE || id == XR_NATIVE_CALLABLE_NET_CONN_CLOSE ||
+        id == XR_NATIVE_CALLABLE_NET_LISTEN_FD || id == XR_NATIVE_CALLABLE_NET_LISTENER_PORT ||
+        id == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE;
 }
 
 /* The internal close leaf receives only the canonical source wrapper. It
  * projects the sole immutable private connection storage in Checked lowering. */
-static inline bool xir_net_conn_wrapper(const XrXirTypes *types, XrXirType type) {
+static inline bool xir_net_wrapper(const XrXirTypes *types, XrXirType type, bool listener) {
     const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    uint32_t storage = listener ? XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE : XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
+    const char *canonical_name = listener ? "NetListener" : "NetConn";
     if (!node || node->kind != XR_XIR_TYPE_NOMINAL || node->nominal.argument_count ||
         node->nominal.field_count != 1 || !node->nominal.fields || !types->nominals ||
         node->nominal.declaration >= types->nominals->count ||
-        !xir_native_nominal_identity(types, node->nominal.fields[0], XR_NATIVE_DECLARATION_NET_CONN_STORAGE))
+        !xir_native_nominal_identity(types, node->nominal.fields[0], storage))
         return false;
     const XrXirNominalTable *table = types->nominals;
     uint32_t ordinal = node->nominal.declaration;
@@ -63,7 +67,7 @@ static inline bool xir_net_conn_wrapper(const XrXirTypes *types, XrXirType type)
         (full ? full->field_count : id->field_count) != 1 ||
         (full ? full->native.native_id : id->native.native_id) ||
         owner.length != sizeof(module) - 1 || !owner.bytes || memcmp(owner.bytes, module, owner.length) ||
-        name.length != 7 || !name.bytes || memcmp(name.bytes, "NetConn", name.length) ||
+        name.length != strlen(canonical_name) || !name.bytes || memcmp(name.bytes, canonical_name, name.length) ||
         (full ? !full->fields : !id->fields)) return false;
     XrXirLiteral field = full ? full->fields[0].name : id->fields[0].name;
     uint32_t flags = full ? full->fields[0].flags : id->fields[0].flags;
@@ -91,7 +95,9 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
             if (term->optional || term->variadic || term->escaping) return false;
             if (term->type == XR_NATIVE_TERM_STRING && parameters[p] == XR_XIR_STRING) continue;
             if (term->type == XR_NATIVE_TERM_I64 && parameters[p] == XR_XIR_I64) continue;
-            if (term->type == XR_NATIVE_TERM_NET_CONN && xir_net_conn_wrapper(types, parameters[p])) continue;
+            if (term->type == XR_NATIVE_TERM_BOOL && parameters[p] == XR_XIR_BOOL) continue;
+            if ((term->type == XR_NATIVE_TERM_NET_CONN || term->type == XR_NATIVE_TERM_NET_LISTENER) &&
+                xir_net_wrapper(types, parameters[p], term->type == XR_NATIVE_TERM_NET_LISTENER)) continue;
             if (term->type != XR_NATIVE_TERM_NET_CONN_STORAGE ||
                 !xir_native_nominal_identity(types, parameters[p], XR_NATIVE_DECLARATION_NET_CONN_STORAGE)) return false;
         }
@@ -101,7 +107,12 @@ static inline bool xir_native_callable_types(uint32_t id,const XrXirTypes *types
         if (id == XR_NATIVE_CALLABLE_NET_CONNECT_FD)
             return count == 3 && canonical->member->result == XR_NATIVE_TERM_NET_CONN_STORAGE &&
                 xir_native_nominal_identity(types, result, XR_NATIVE_DECLARATION_NET_CONN_STORAGE);
-        if (id == XR_NATIVE_CALLABLE_NET_CONN_CLOSE)
+        if (id == XR_NATIVE_CALLABLE_NET_LISTEN_FD)
+            return count == 3 && canonical->member->result == XR_NATIVE_TERM_NULLABLE_NET_LISTENER_STORAGE &&
+                xr_xir_type_is_nullable(types, result) &&
+                xir_native_nominal_identity(types, xr_xir_nullable_element(types, result),
+                    XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE);
+        if (id == XR_NATIVE_CALLABLE_NET_CONN_CLOSE || id == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE)
             return count == 1 && canonical->member->result == XR_NATIVE_TERM_UNIT && result == XR_XIR_UNIT;
         return count == 1 && canonical->member->result == XR_NATIVE_TERM_I64 && result == XR_XIR_I64;
     }

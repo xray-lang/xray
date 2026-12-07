@@ -786,8 +786,14 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_UNICODE_HAS_PROPERTY:
         access.operation = XR_RBC_VALUE_UNICODE_HAS_PROPERTY;
         break;
-    case XR_LIR_NET_CONN_CLOSE:
-        access.operation = XR_RBC_VALUE_NET_CONN_CLOSE;
+    case XR_LIR_NET_LISTEN:
+        access.operation = XR_RBC_VALUE_NET_LISTEN;
+        access.index = (uint32_t)i->bits;
+        access.window = i->operands[2];
+        break;
+    case XR_LIR_NET_CONN_CLOSE: case XR_LIR_NET_LISTENER_PORT: case XR_LIR_NET_LISTENER_CLOSE:
+        access.operation = i->op == XR_LIR_NET_CONN_CLOSE ? XR_RBC_VALUE_NET_CONN_CLOSE :
+            i->op == XR_LIR_NET_LISTENER_PORT ? XR_RBC_VALUE_NET_LISTENER_PORT : XR_RBC_VALUE_NET_LISTENER_CLOSE;
         access.index = (uint32_t)i->bits;
         break;
     case XR_LIR_NET_CONNECT: case XR_LIR_NET_CONN_CODE:

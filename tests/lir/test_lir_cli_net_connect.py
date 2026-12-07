@@ -17,6 +17,15 @@ def disconnected(listener):
         assert connection.recv(1) == b"", "the original peer must observe EOF"
 
 
+def ipv6_loopback_available():
+    try:
+        with socket.socket(socket.AF_INET6) as probe:
+            probe.bind(("::1", 0))
+            return True
+    except OSError:
+        return False
+
+
 def run_product(command, workspace, env):
     result = proc.run(command, cwd=workspace, env=env, timeout=30)
     assert result.ok, (result.argv, result.returncode, result.timed_out, result.stdout, result.stderr)
@@ -37,6 +46,10 @@ def main():
             "    private const _storage: __NetConnStorage\n"
             "    init(storage: __NetConnStorage) { this._storage = storage }\n"
             "}\n"
+            "export final class NetListener {\n"
+            "    private const _storage: __NetListenerStorage\n"
+            "    init(storage: __NetListenerStorage) { this._storage = storage }\n"
+            "}\n"
             "export fn attempt(addr: string, port: i64, deadline: i64) -> i64 {\n"
             "    const socket = __connectFd(addr, port, deadline)\n"
             "    return __connLastCode(socket)\n"
@@ -52,6 +65,25 @@ def main():
             "    print(runtime.finalizerCount())\n"
             "    closeMoved(move conn)\n"
             "    print(runtime.finalizerCount())\n"
+            "}\n"
+            "export fn listenLifecycle(force: i64, ipv6: i64, deadline: i64) {\n"
+            "    const storage = __listenFd(0, 8, force != 0)\n"
+            "    print(storage != null)\n"
+            "    const listener = NetListener(storage!)\n"
+            "    const alias = listener\n"
+            "    const port = __listenerPort(alias)\n"
+            "    print(port > 0 && port <= 65535)\n"
+            "    print(runtime.finalizerCount())\n"
+            "    print(__listenFd(port, 8, true) == null)\n"
+            "    const address = ipv6 != 0 ? \"::1\" : \"127.0.0.1\"\n"
+            "    const peer = __connectFd(address, port, deadline)\n"
+            "    print(__connLastCode(peer))\n"
+            "    __closeConn(NetConn(peer))\n"
+            "    __closeListener(listener)\n"
+            "    print(__listenerPort(alias) == port)\n"
+            "    print(runtime.finalizerCount())\n"
+            "    __closeListener(alias)\n"
+            "    print(runtime.finalizerCount())\n"
             "}\n", encoding="utf-8", newline="\n")
         listener.bind(("127.0.0.1", 0))
         listener.listen()
@@ -61,6 +93,7 @@ def main():
             closed.bind(("127.0.0.1", 0))
             closed.listen()
             refused = closed.getsockname()[1]
+        probe_ipv6 = int(ipv6_loopback_available())
         source = workspace / "main.xr"
         source.write_text(
             "import net\nimport time\n"
@@ -68,7 +101,9 @@ def main():
             f'print(net.attempt("127.0.0.1", {refused}, time.monotonic() + 2000))\n'
             f'print(net.attempt("localhost", {port}, time.monotonic() + 2000))\n'
             f'print(net.attempt("127.0.0.1", {port}, time.monotonic()))\n'
-            f'net.closeWhileHeld({port}, time.monotonic() + 2000)\n', encoding="utf-8", newline="\n")
+            f'net.closeWhileHeld({port}, time.monotonic() + 2000)\n'
+            'net.listenLifecycle(1, 0, time.monotonic() + 2000)\n'
+            f'net.listenLifecycle(0, {probe_ipv6}, time.monotonic() + 2000)\n', encoding="utf-8", newline="\n")
         env = dict(os.environ, XRAY_STDLIB_PATH=str(stdlib), NO_COLOR="1")
         register = run_product([xray, "run", source], workspace, env)
         disconnected(listener)
@@ -87,7 +122,9 @@ def main():
         disconnected(listener)
         disconnected(listener)
         assert register.stderr == native.stderr == b"", (register.stderr, native.stderr)
-        assert register.stdout == native.stdout == b"0\n4\n8\n1\n0\n1\n0\n0\n", (register.stdout, native.stdout)
+        listener_observations = b"true\ntrue\n1\ntrue\n0\ntrue\n0\n0\n"
+        expected = b"0\n4\n8\n1\n0\n1\n0\n0\n" + 2 * listener_observations
+        assert register.stdout == native.stdout == expected, (register.stdout, native.stdout)
 
 
 if __name__ == "__main__":

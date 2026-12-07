@@ -580,6 +580,7 @@ static XrtManagedStatus native_class_lookup(struct XrtNativeValues *values, cons
 }
 
 #include "xnative_connect.h"
+#include "xnative_net_listener.h"
 
 static XrtBoundClass native_class(const XrtValueImage *image, uint32_t type, uint32_t source) {
     XrtBoundClass binding = {0};
@@ -676,6 +677,35 @@ static const XrtValuePlan *native_host_optional_element(const XrtValueImage *ima
     XrtManagedStatus status = native_host_optional_element_status(native_values(source), image, type, &element);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     return element;
+}
+
+XRAY_API void xrt_native_net_listen(const XrtNativeListenerCall *call, uint32_t source) {
+    if (!call) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    const XrtValuePlan *element = native_host_optional_element(call->image, call->result_type, source);
+    const uint32_t type = call->image->types[call->result_type - 1].nullable_element;
+    XrtBoundClass binding = native_class(call->image, type, source);
+    if (binding.plan != element) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    const XrtHostNullableSlots result = {call->frame, call->destination, call->temporary,
+        call->offset, call->temporary_owner_offset};
+    XrtListenerOptions options = {.port=call->port,.backlog=call->backlog,.force_ipv4=call->force_ipv4};
+    XrtManagedStatus status = xrt_listener_open(&result, binding, options, source);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
+XRAY_API int64_t xrt_native_net_listener_port(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *owner, uint32_t source) {
+    XrtBoundClass binding = native_class_bound(image, type, source);
+    int64_t port;
+    XrtManagedStatus status = xrt_listener_port(owner, binding.plan, &port);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return port;
+}
+
+XRAY_API void xrt_native_net_listener_close(const XrtValueImage *image, uint32_t type,
+    XrtManagedHeader *owner, uint32_t source) {
+    XrtBoundClass binding = native_class_bound(image, type, source);
+    XrtManagedStatus status = xrt_listener_close(owner, binding.plan);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 
 XRAY_API void xrt_native_host_file_open_read(uint32_t callable, const XrtNativeFileOpenRead *call, uint32_t source) {

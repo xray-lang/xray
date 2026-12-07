@@ -1223,6 +1223,32 @@ static const XrNativeMemberDeclaration xr_native_net_conn_close = {
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
     "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_conn_close_parameters, 1, XR_NATIVE_TERM_UNIT
 };
+static const XrNativeParameter xr_native_net_listen_fd_parameters[] = {
+    {"port", "i64", XR_NATIVE_TERM_I64, false, false, false},
+    {"backlog", "i64", XR_NATIVE_TERM_I64, false, false, false},
+    {"forceV4", "bool", XR_NATIVE_TERM_BOOL, false, false, false},
+};
+static const XrNativeMemberDeclaration xr_native_net_listen_fd = {
+    1, "__listenFd", "(port: i64, backlog: i64, forceV4: bool): __NetListenerStorage?", "__NetListenerStorage?", 0, 0, XR_NATIVE_RECEIVER_READ,
+    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
+    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_listen_fd_parameters, 3, XR_NATIVE_TERM_NULLABLE_NET_LISTENER_STORAGE
+};
+static const XrNativeParameter xr_native_net_listener_port_parameters[] = {
+    {"listener", "NetListener", XR_NATIVE_TERM_NET_LISTENER, false, false, false},
+};
+static const XrNativeMemberDeclaration xr_native_net_listener_port = {
+    1, "__listenerPort", "(listener: NetListener): i64", "i64", 0, 0, XR_NATIVE_RECEIVER_READ,
+    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
+    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_listener_port_parameters, 1, XR_NATIVE_TERM_I64
+};
+static const XrNativeParameter xr_native_net_listener_close_parameters[] = {
+    {"listener", "NetListener", XR_NATIVE_TERM_NET_LISTENER, false, false, false},
+};
+static const XrNativeMemberDeclaration xr_native_net_listener_close = {
+    1, "__closeListener", "(listener: NetListener): ()", "()", 0, 0, XR_NATIVE_RECEIVER_READ,
+    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
+    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_listener_close_parameters, 1, XR_NATIVE_TERM_UNIT
+};
 static const XrNativeMemberDeclaration xr_native_sys_pipe_open = {
     6, "__pipeOpen", "(): (i64, i64)?", "(i64, i64)?", 0, 0, XR_NATIVE_RECEIVER_READ,
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
@@ -1791,6 +1817,9 @@ static const XrNativeCallableDeclaration xr_native_callables[] = {
     {XR_NATIVE_CALLABLE_NET_CONNECT_FD, NULL, &xr_native_net_connect_fd, NULL, false, "net", "stdlib/defs/core.def", {{154,174,125,227,27,38,98,235,18,85,113,27,230,155,196,180,6,75,79,223,47,195,115,176,106,219,129,58,119,150,29,49}}},
     {XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE, NULL, &xr_native_net_conn_last_code, NULL, false, "net", "stdlib/defs/core.def", {{154,174,125,227,27,38,98,235,18,85,113,27,230,155,196,180,6,75,79,223,47,195,115,176,106,219,129,58,119,150,29,49}}},
     {XR_NATIVE_CALLABLE_NET_CONN_CLOSE, NULL, &xr_native_net_conn_close, NULL, false, "net", "stdlib/defs/core.def", {{154,174,125,227,27,38,98,235,18,85,113,27,230,155,196,180,6,75,79,223,47,195,115,176,106,219,129,58,119,150,29,49}}},
+    {XR_NATIVE_CALLABLE_NET_LISTEN_FD, NULL, &xr_native_net_listen_fd, NULL, false, "net", "stdlib/defs/core.def", {{154,174,125,227,27,38,98,235,18,85,113,27,230,155,196,180,6,75,79,223,47,195,115,176,106,219,129,58,119,150,29,49}}},
+    {XR_NATIVE_CALLABLE_NET_LISTENER_PORT, NULL, &xr_native_net_listener_port, NULL, false, "net", "stdlib/defs/core.def", {{154,174,125,227,27,38,98,235,18,85,113,27,230,155,196,180,6,75,79,223,47,195,115,176,106,219,129,58,119,150,29,49}}},
+    {XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE, NULL, &xr_native_net_listener_close, NULL, false, "net", "stdlib/defs/core.def", {{154,174,125,227,27,38,98,235,18,85,113,27,230,155,196,180,6,75,79,223,47,195,115,176,106,219,129,58,119,150,29,49}}},
     {XR_NATIVE_CALLABLE_SYS_PIPE_OPEN, NULL, &xr_native_sys_pipe_open, NULL, false, "sys", "stdlib/defs/core.def", {{154,174,125,227,27,38,98,235,18,85,113,27,230,155,196,180,6,75,79,223,47,195,115,176,106,219,129,58,119,150,29,49}}},
     {XR_NATIVE_CALLABLE_SYS_PIPE_READ, NULL, &xr_native_sys_pipe_read, NULL, false, "sys", "stdlib/defs/core.def", {{154,174,125,227,27,38,98,235,18,85,113,27,230,155,196,180,6,75,79,223,47,195,115,176,106,219,129,58,119,150,29,49}}},
     {XR_NATIVE_CALLABLE_SYS_PIPE_WRITE, NULL, &xr_native_sys_pipe_write, NULL, false, "sys", "stdlib/defs/core.def", {{154,174,125,227,27,38,98,235,18,85,113,27,230,155,196,180,6,75,79,223,47,195,115,176,106,219,129,58,119,150,29,49}}},

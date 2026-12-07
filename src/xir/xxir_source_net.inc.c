@@ -38,14 +38,33 @@ static bool source_net_callable(SourceContext *ctx, uint32_t id,
     return source_query_parameters(ctx, symbol->declaration);
 }
 
+static bool source_net_listener_declare(SourceContext *ctx, uint32_t module) {
+    SourceName *storage = find_name(ctx, ctx->names[module], "__NetListenerStorage");
+    SourceName *wrapper = find_name(ctx, ctx->names[module], "NetListener");
+    if (!wrapper) return true;
+    if (wrapper->kind != SOURCE_NOMINAL || !storage || storage->kind != SOURCE_NOMINAL ||
+        !xir_native_nominal_identity(&ctx->types, storage->type, XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE))
+        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "net listener storage identity is missing");
+    XrXirType optional;
+    const XrXirType parameters[] = {XR_XIR_I64, XR_XIR_I64, XR_XIR_BOOL};
+    return source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=storage->type}, &optional) &&
+        source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_LISTEN_FD, parameters, 3, optional) &&
+        source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_LISTENER_PORT, &wrapper->type, 1, XR_XIR_I64) &&
+        source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE, &wrapper->type, 1, XR_XIR_UNIT);
+}
+
+static bool source_net_module(SourceContext *ctx, uint32_t module) {
+    const XrModuleSpec *spec = ctx->graph->specs + module;
+    return spec->authority.kind == XR_MODULE_IDENTITY_STDLIB && spec->authority.namespace_id &&
+        source_text_same(ctx, NULL, spec->authority.namespace_id, "net") && spec->logical_path &&
+        source_text_same(ctx, NULL, spec->logical_path, "net/net.xr") && !source_owned_checked(spec);
+}
+
 static bool source_net_declare(SourceContext *ctx) {
     uint32_t saved_module = ctx->module, saved_function = ctx->function;
     for (uint32_t m = 0; m < ctx->module_count; ++m) {
         if (!source_request_poll(ctx, NULL)) return false;
-        const XrModuleSpec *spec = ctx->graph->specs + m;
-        if (spec->authority.kind != XR_MODULE_IDENTITY_STDLIB || !spec->authority.namespace_id ||
-            !source_text_same(ctx,NULL,spec->authority.namespace_id,"net") || !spec->logical_path ||
-            !source_text_same(ctx,NULL,spec->logical_path,"net/net.xr") || source_owned_checked(spec)) continue;
+        if (!source_net_module(ctx, m)) continue;
         ctx->module = m;
         XrXirType result = XR_XIR_UNIT;
         const XrXirType host[] = {XR_XIR_STRING};
@@ -62,6 +81,7 @@ static bool source_net_declare(SourceContext *ctx) {
         if (wrapper && (wrapper->kind != SOURCE_NOMINAL ||
             !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_CLOSE, &wrapper->type, 1, XR_XIR_UNIT)))
             return false;
+        if (!source_net_listener_declare(ctx, m)) return false;
     }
     ctx->module = saved_module;
     ctx->function = saved_function;
