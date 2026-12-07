@@ -1222,8 +1222,8 @@ static void c_task_restore_frame_values(LirC *c);
 static void c_task_resume_homes(LirC *c, uint32_t site) {
     c_text(c, "    if (frame->owned) { XrtManagedFrameLocations homes = {0};\n"
         "        xrl_root = frame->root;\n");
-    c_format(c, "        XrtManagedStatus status = xrt_managed_frame_resume(xrl_root, &frame->owned, &homes);\n"
-        "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, %" PRIu32 ");\n"
+    c_text(c, "        const XrtManagedStatus resume_status = xrt_managed_frame_resume(xrl_root, &frame->owned, &homes);\n");
+    c_format(c, "        if (resume_status != XRT_MANAGED_OK) xrt_native_managed_failure(resume_status, %" PRIu32 ");\n"
         "        xrl_frame = homes.frame; xrl_payload = homes.payload;\n", site);
     if (c->binding_forwarding) c_text(c, "        xrl_frame_locations = homes;\n");
     c_text(c, "    }\n");
