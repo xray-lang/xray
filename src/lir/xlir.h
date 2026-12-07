@@ -281,7 +281,8 @@ typedef enum XrLirExternKind {
     XR_LIR_EXTERN_SYS_THREAD_YIELD,
     XR_LIR_EXTERN_OS_TOTAL_MEMORY,
     XR_LIR_EXTERN_OS_UPTIME,
-    XR_LIR_EXTERN_OS_FREE_MEMORY
+    XR_LIR_EXTERN_OS_FREE_MEMORY,
+    XR_LIR_EXTERN_OS_PPID
 } XrLirExternKind;
 
 typedef struct XrLirMathExternal {

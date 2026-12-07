@@ -542,37 +542,43 @@ static void managed_host_stat_control(void) {
     xrt_locations_release(where);
 }
 
-typedef struct FreeMemoryControl {
+typedef struct SystemQueryControl {
+    int64_t (*query)(uint32_t source);
     unsigned polls, cancel_at;
-    int64_t bytes;
-} FreeMemoryControl;
+    int64_t result;
+} SystemQueryControl;
 
-static bool free_memory_current(void *context) {
-    FreeMemoryControl *control = context;
+static bool system_query_current(void *context) {
+    SystemQueryControl *control = context;
     return ++control->polls < control->cancel_at;
 }
 
-static void free_memory_root(void *context) {
-    FreeMemoryControl *control = context;
-    control->bytes = xrt_os_free_memory(1);
+static void system_query_root(void *context) {
+    SystemQueryControl *control = context;
+    control->result = control->query(1);
 }
 
-static void managed_host_free_memory(void) {
-    XrtLocationOwner *where = locations("free-memory-control.xr");
-    for (unsigned cancel_at = 1; cancel_at <= 3; ++cancel_at) {
+static void managed_host_system_query(int64_t (*query)(uint32_t), bool parent) {
+    XrtLocationOwner *where = locations("system-query-control.xr");
+    for (unsigned scenario = 1; scenario <= 3; ++scenario) {
         XrtValueRoot root = {0};
         XrtExecutionFailure failure = {0};
-        FreeMemoryControl call = {.cancel_at=cancel_at, .bytes=-1};
-        const XrtHostExecutionControl control = {free_memory_current, &call};
-        XrtExecutionStatus status = xrt_run_embedded_owned_controlled(where, &failure, free_memory_root, &call,
+        SystemQueryControl call = {.query=query, .cancel_at=scenario == 3 ? UINT32_MAX : scenario, .result=-1};
+        const XrtHostExecutionControl control = {system_query_current, &call};
+        XrtExecutionStatus status = xrt_run_embedded_owned_controlled(where, &failure, system_query_root, &call,
             &root, &control);
-        if (cancel_at == 3) {
-            CHECK(status == XRT_EXECUTION_COMPLETED && !failure.kind && call.bytes >= 0);
+        if (scenario == 3) {
+            CHECK(status == XRT_EXECUTION_COMPLETED && !failure.kind && call.result >= 0);
+#if defined(XR_OS_POSIX)
+            if (parent) CHECK(call.result == (int64_t)getppid());
+#endif
+            CHECK(parent ? call.polls >= 3 : call.polls == 2);
         } else {
-            CHECK(status == XRT_EXECUTION_FAILURE && call.bytes == -1 && failure.kind == XRT_FAILURE_VALUE &&
+            CHECK(status == XRT_EXECUTION_FAILURE && call.result == -1 && failure.kind == XRT_FAILURE_VALUE &&
                 failure.detail.value.source_id == 1 && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
+            CHECK(call.polls == scenario);
         }
-        CHECK(xrt_value_root_empty(&root) && call.polls == (cancel_at == 1 ? 1u : 2u));
+        CHECK(xrt_value_root_empty(&root));
     }
     xrt_locations_release(where);
 }
@@ -2014,7 +2020,8 @@ int main(void) {
     managed_metadata_retirement();
     managed_test_session_close_only();
     managed_host_stat_control();
-    managed_host_free_memory();
+    managed_host_system_query(xrt_os_free_memory, false);
+    managed_host_system_query(xrt_os_ppid, true);
     managed_host_file();
     managed_host_file_read();
     managed_host_environment();

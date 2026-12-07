@@ -868,6 +868,8 @@ XR_RBC_CASE(CALLN) {
         XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_os_total_memory((uint32_t)id); break;
     case XR_RBC_NATIVE_OS_FREE_MEMORY:
         XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_os_free_memory((uint32_t)id); break;
+    case XR_RBC_NATIVE_OS_PPID:
+        XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_os_ppid((uint32_t)id); break;
     case XR_RBC_NATIVE_OS_UPTIME:
         XR_RBC_REG(XR_RBC_A()) = xr_rbc_float_bits(xrt_os_uptime((uint32_t)id)); break;
     case XR_RBC_NATIVE_RUNTIME_FINALIZER_COUNT:

@@ -830,30 +830,43 @@ XRAY_API int64_t xrt_os_total_memory(uint32_t source) {
     return bytes;
 }
 
-XRAY_API int64_t xrt_os_free_memory(uint32_t source) {
+static int64_t native_system_query(uint32_t source, bool parent_process) {
     XrtValueRoot *root = xrt_value_root_current(source);
     XrOsSystemOwner local = {0}, *owner = &local;
     XrtBillingOwner *billing = NULL;
     SystemQuerySpill *pending = NULL;
-#if defined(XR_OS_MACOS)
-    /* The Darwin query can leave a send right after a failed close. Reserve
-     * its independently owned storage before obtaining the right. */
-    if (root->implicit) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    XrtManagedStatus prepared = xrt_native_values_prepare(root, &billing);
-    void *storage = NULL;
-    if (prepared == XRT_MANAGED_OK)
-        prepared = xrt_managed_metadata_allocate(billing, sizeof(*pending), &storage);
-    if (prepared != XRT_MANAGED_OK) xrt_native_managed_failure(prepared, source);
-    pending = storage;
-    *pending = (SystemQuerySpill){0};
-    owner = &pending->owner;
+#if defined(XR_OS_WINDOWS)
+    const bool owns_handle = parent_process;
+#elif defined(XR_OS_MACOS)
+    const bool owns_handle = !parent_process;
+#else
+    const bool owns_handle = false;
 #endif
+    if (owns_handle) {
+        /* The provider can retain a snapshot handle or Mach right on a failed
+         * close. Prepare an independently owned slot before acquisition. */
+        if (root->implicit) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+        XrtManagedStatus prepared = xrt_native_values_prepare(root, &billing);
+        void *storage = NULL;
+        if (prepared == XRT_MANAGED_OK)
+            prepared = xrt_managed_metadata_allocate(billing, sizeof(*pending), &storage);
+        if (prepared != XRT_MANAGED_OK) xrt_native_managed_failure(prepared, source);
+        pending = storage;
+        *pending = (SystemQuerySpill){0};
+        owner = &pending->owner;
+    }
     const XrtHostExecutionControl *control = xrt_execution_host_control();
-    int64_t bytes;
-    XrOsIoStatus status = !control || control->current(control->context) ?
-        xr_os_io_free_memory(owner, &bytes) : XR_OS_IO_CANCELLED;
+    int64_t result;
+    XrOsIoStatus status;
+    if (parent_process) {
+        status = xr_os_io_ppid(owner, control ? control->context : NULL,
+            control ? control->current : NULL, &result);
+    } else {
+        status = !control || control->current(control->context) ?
+            xr_os_io_free_memory(owner, &result) : XR_OS_IO_CANCELLED;
+    }
     XR_CHECK(!local.handle && (status != XR_OS_IO_OK || !owner->handle),
-        "a successful free memory query owns no native handle");
+        "a successful system query owns no native handle");
     if (pending) {
         if (owner->handle) {
             struct XrtNativeValues *values = root->managed;
@@ -868,7 +881,14 @@ XRAY_API int64_t xrt_os_free_memory(uint32_t source) {
     }
     if (status == XR_OS_IO_OK && control && !control->current(control->context)) status = XR_OS_IO_CANCELLED;
     if (status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(status), source);
-    return bytes;
+    return result;
+}
+
+XRAY_API int64_t xrt_os_free_memory(uint32_t source) {
+    return native_system_query(source, false);
+}
+XRAY_API int64_t xrt_os_ppid(uint32_t source) {
+    return native_system_query(source, true);
 }
 
 XRAY_API double xrt_os_uptime(uint32_t source) {
