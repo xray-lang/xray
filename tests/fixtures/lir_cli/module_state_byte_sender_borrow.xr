@@ -1,0 +1,12 @@
+struct Subscription {
+    sender: Sender<Array<u8>>
+}
+
+var subscriptions: Array<Subscription> = []
+
+fn subscribe() {
+    const (sender, _) = Channel<Array<u8>>(1)
+    subscriptions.push(Subscription{sender: sender})
+}
+
+subscribe()

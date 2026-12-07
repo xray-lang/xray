@@ -1295,7 +1295,8 @@ static bool lower_state_layout(Lower *c) {
         if (physical.payload == XR_LIR_U32 || physical.array_element == XR_LIR_I1 ||
             physical.array_element == XR_LIR_RUNE ||
             xr_lir_array_inner_element(c->module, physical.array_element) ||
-            xr_lir_internal_local_channel_type(c->module, physical.array_element) ||
+            (xr_lir_internal_local_channel_type(c->module, physical.array_element) &&
+                !xr_lir_internal_state_byte_sender_array(c->module, physical.array_element, physical.mutable)) ||
             !xr_lir_internal_state_payload(c->module, physical.payload, &physical.size, &physical.alignment)) {
             XrLirSource source = lower_slot_source(c, s);
             lower_error_source(c, XR_LIR_UNSUPPORTED,
@@ -4825,8 +4826,12 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
 
 static bool lower_array_borrow(LowerFunction *f, uint32_t b, XrLirValue *value) {
     Lower *c = f->owner;
-    XrLirType type = c->module->functions[f->function.id - 1].values[value->id - 1].type;
+    const XrLirValueData *input = &c->module->functions[f->function.id - 1].values[value->id - 1];
+    XrLirType type = input->type;
     if (type == XR_LIR_ARRAY_REF) return true;
+    if (type == XR_LIR_STATE_REF && xr_lir_internal_state_byte_sender_array(c->module,
+        input->state_reference.array_element, input->state_reference.mutable))
+        return lower_unsupported(c, "mutable borrow of module byte-sender array");
     XrLirInstruction borrow = {.op=XR_LIR_ARRAY_BORROW, .type=XR_LIR_ARRAY_REF,
         .operands=value, .operand_count=1, .source=lower_source(c)};
     XrLirValue output = {0};

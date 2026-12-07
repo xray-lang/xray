@@ -747,7 +747,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_ARRAY_BORROW:
             return v->type == XR_LIR_ARRAY_REF && (a == XR_LIR_ARRAY_CELL ||
                 (a == XR_LIR_STATE_REF && f->values[v->operands[0] - 1].state_reference.payload == XR_LIR_ARRAY &&
-                 f->values[v->operands[0] - 1].state_reference.mutable));
+                 f->values[v->operands[0] - 1].state_reference.mutable &&
+                 !xr_lir_internal_state_byte_sender_array(m, f->values[v->operands[0] - 1].state_reference.array_element,
+                    true)));
         case XR_LIR_ARRAY_REF_READ: return v->type == XR_LIR_ARRAY && a == XR_LIR_ARRAY_REF;
         case XR_LIR_ARRAY_REF_WRITE:
             return v->type == XR_LIR_UNIT && a == XR_LIR_ARRAY_REF && b == XR_LIR_ARRAY;

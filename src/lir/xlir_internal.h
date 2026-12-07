@@ -354,6 +354,7 @@ static inline bool xr_lir_internal_local_channel_type(const XrLirModule *m, XrLi
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
     return data ? data->local_channel : xr_lir_channel_byte_array_endpoint(type);
 }
+XR_FUNC bool xr_lir_internal_state_byte_sender_array(const XrLirModule *, XrLirType element, bool mutable);
 XR_FUNC bool xr_lir_internal_type_valid(const XrLirModule *, XrLirType type, bool unit);
 XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *);
 static inline bool xr_lir_internal_optional_i64_field(const XrLirModule *m, XrLirType type) {

@@ -251,6 +251,11 @@ XR_FUNC const XrtValuePlan *xrt_channel_endpoint_i64_plan(const XrtManagedHeader
         xrt_channel_endpoint_plan(owner, kind) : NULL;
 }
 
+XR_FUNC bool xrt_channel_byte_sender_owned_by(const XrtManagedHeader *owner, const XrtBillingOwner *billing) {
+    return billing && xrt_channel_endpoint_plan(owner, XRT_VALUE_SENDER_ARRAY_U8) &&
+        ((const ChannelEndpoint *)owner)->queue->billing == billing;
+}
+
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_string_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
     return kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_RECEIVER_STRING ?
         xrt_channel_endpoint_plan(owner, kind) : NULL;

@@ -1,0 +1,16 @@
+struct Subscription {
+    sender: Sender<Array<u8>>
+}
+
+var subscriptions: Array<Subscription> = []
+
+fn worker() -> i64 {
+    return len(subscriptions)
+}
+
+fn verify() {
+    const task = go worker()
+    print(await task)
+}
+
+verify()

@@ -39,6 +39,7 @@ XR_FUNC const XrtValuePlan *xrt_channel_endpoint_plan(const XrtManagedHeader *, 
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_string_plan(const XrtManagedHeader *, XrtValueKind);
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_i64_plan(const XrtManagedHeader *, XrtValueKind);
 XR_FUNC bool xrt_channel_endpoint_matches(const XrtManagedHeader *, XrtValueKind);
+XR_FUNC bool xrt_channel_byte_sender_owned_by(const XrtManagedHeader *, const XrtBillingOwner *);
 /* The caller has admitted the genuine String backing and keeps it live. */
 XR_FUNC XrtManagedStatus xrt_channel_try_send_string(XrtManagedHeader *sender, XrtManagedHeader *string,
     XrtChannelResult *);
