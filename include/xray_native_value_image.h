@@ -126,10 +126,12 @@ static inline int xrt_value_kind_is_display_leaf(XrtValueKind kind) {
         kind == XRT_VALUE_F64 || kind == XRT_VALUE_STRING;
 }
 
-/* Type references are one-based; zero means absent. A type depends only on
- * earlier rows. Vector spans are zero-based. Empty spans start at zero. Names
- * are byte spans, without an implied trailing NUL. These native C descriptors
- * are not a wire format or permission to invoke an entry ordinal. */
+/* Type references are one-based; zero means absent. Dependencies name earlier
+ * rows except for the pointer-sized Array in a recursive Array/sum pair.
+ * That Array names the immediately following sum, which uses the Array in
+ * its own payload. Vector spans are zero-based. Empty spans start at zero.
+ * Names are byte spans, without an implied trailing NUL. These native C
+ * descriptors are not a wire format or permission to invoke an entry ordinal. */
 typedef struct XrtValueImageSlot {
     uint32_t type, flags;
     size_t offset, name_offset, name_length;

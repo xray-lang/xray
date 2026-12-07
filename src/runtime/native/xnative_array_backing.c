@@ -168,7 +168,8 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_rune_create(XrtManagedFrame *frame
 static bool array_element_retain(void *element) {
     XrtValuePlanSpec shape;
     return xrt_value_plan_view(element, &shape) == XRT_MANAGED_OK &&
-        xrt_value_plan_inline_array_element(&shape) && shape.size && xrt_value_plan_retain(element);
+        (xrt_value_plan_inline_array_element(&shape) || xrt_value_plan_is_recursive_array_sum(element)) &&
+        shape.size && xrt_value_plan_retain(element);
 }
 static void array_element_drop(void *element) { xrt_value_plan_drop(element); }
 
@@ -210,7 +211,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_bind(XrtBillingOwner *billi
     const XrtValuePlan *element, XrtManagedOps **empty) {
     XrtValuePlanSpec shape;
     if (!billing || !empty || *empty || xrt_value_plan_view(element, &shape) != XRT_MANAGED_OK ||
-        !xrt_value_plan_inline_array_element(&shape) || !shape.size)
+        (!xrt_value_plan_inline_array_element(&shape) && !xrt_value_plan_is_recursive_array_sum(element)) || !shape.size)
         return XRT_MANAGED_ARGUMENT;
     size_t alignment = shape.alignment > alignof(XrtArrayBacking) ? shape.alignment : alignof(XrtArrayBacking);
     XrtRuntimeTypeSpec spec = {
@@ -354,11 +355,14 @@ static bool array_inline_sum_row_valid(const XrtValuePlanSpec *shape, const unsi
         XrtValuePlanSpec child;
         if (xrt_value_plan_view(field->type, &child) != XRT_MANAGED_OK ||
             (child.kind == XRT_VALUE_BOOL && row[field->offset] > 1)) return false;
-        if (child.kind == XRT_VALUE_STRING || xrt_value_kind_is_scalar_array(child.kind)) {
+        if (child.kind == XRT_VALUE_STRING || xrt_value_kind_is_scalar_array(child.kind) ||
+            child.kind == XRT_VALUE_ARRAY_INLINE) {
             const XrtManagedHeader *owner;
             memcpy(&owner, row + field->offset, sizeof(owner));
-            if (child.kind == XRT_VALUE_STRING ? !xrt_backing_string_matches(owner) :
-                !xrt_backing_array_matches(owner, xrt_backing_array_kind_from_value(child.kind))) return false;
+            bool matches = child.kind == XRT_VALUE_STRING ? xrt_backing_string_matches(owner) :
+                child.kind == XRT_VALUE_ARRAY_INLINE ? xrt_array_backing_inline_matches(owner, child.element) :
+                xrt_backing_array_matches(owner, xrt_backing_array_kind_from_value(child.kind));
+            if (!matches) return false;
         }
     }
     return true;
@@ -623,7 +627,8 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace b
     XrtManagedStatus status = array_inline_type(ops, &layout, &shape);
     if (status != XRT_MANAGED_OK) return status;
     bool enumeration = shape.kind == XRT_VALUE_SUM && !shape.json_scalar &&
-        (xrt_value_spec_payloadless_sum(&shape) || xrt_value_plan_array_sum(&shape));
+        (xrt_value_spec_payloadless_sum(&shape) || xrt_value_plan_array_sum(&shape) ||
+            xrt_value_plan_is_recursive_array_sum(element));
     if (!row || layout->code.context != element || (!xrt_value_kind_has_fields(shape.kind) &&
         !xrt_value_plan_nested_array_element(&shape) && !enumeration) ||
         (enumeration && !array_inline_sum_row_valid(&shape, row)) ||

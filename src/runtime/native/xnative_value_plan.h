@@ -156,6 +156,12 @@ XR_FUNC bool xrt_value_json_input_valid(const XrtValuePlan *, const void *);
  * leaves; its logical field count stays zero. Metadata references remain in
  * the shared counter band. */
 XR_FUNC XrtManagedStatus xrt_value_plan_new(XrtBillingOwner *, const XrtValuePlanSpec *, XrtValuePlan **empty);
+/* Null field plans denote the same Array<sum> handle in this constructor.
+ * Both outputs receive an owned reference to the verified plan group. */
+XR_FUNC XrtManagedStatus xrt_value_plan_recursive_array_sum_new(XrtBillingOwner *,
+    const XrtValuePlanSpec *sum, const XrtValuePlanSpec *array, XrtValuePlan **empty_sum, XrtValuePlan **empty_array);
+XR_FUNC bool xrt_value_plan_is_recursive_array_sum(const XrtValuePlan *);
+
 XR_FUNC bool xrt_value_plan_retain(XrtValuePlan *);
 XR_FUNC void xrt_value_plan_drop(XrtValuePlan *);
 /* All returned slices and dependency pointers borrow the retained plan. */
