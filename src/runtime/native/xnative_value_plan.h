@@ -269,11 +269,25 @@ static inline bool xrt_value_plan_path_segment(const XrtValuePlanSpec *shape) {
     return xrt_value_path_segment_kinds(types[0].kind, types[1].kind);
 }
 
+static inline bool xrt_value_scalar_sum_field(XrtValueKind kind) {
+    return kind == XRT_VALUE_BOOL || (kind >= XRT_VALUE_I8 && kind <= XRT_VALUE_F64);
+}
+static inline bool xrt_value_plan_inline_scalar_sum(const XrtValuePlanSpec *spec) {
+    if (spec->kind != XRT_VALUE_SUM || !xrt_value_spec_owner_free(spec) || !spec->field_count) return false;
+    for (size_t f = 0; f < spec->field_count; ++f) {
+        XrtValuePlanSpec child;
+        if (xrt_value_plan_view(spec->fields[f].type, &child) != XRT_MANAGED_OK ||
+            !xrt_value_scalar_sum_field(child.kind)) return false;
+    }
+    return true;
+}
+
 /* The admitted sums have an exact active-arm owner plan. */
 static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *shape) {
     return xrt_value_inline_array_element_supported(shape->kind, shape->class_storage) ||
         (shape->kind == XRT_VALUE_SUM && (shape->json_scalar || xrt_value_plan_path_segment(shape))) ||
-        xrt_value_spec_payloadless_sum(shape) || xrt_value_plan_nested_array_element(shape);
+        xrt_value_spec_payloadless_sum(shape) || xrt_value_plan_inline_scalar_sum(shape) ||
+        xrt_value_plan_nested_array_element(shape);
 }
 static inline bool xrt_value_plan_json_capture(const XrtValuePlanSpec *shape) {
     return shape->kind == XRT_VALUE_SUM && shape->json_scalar && shape->dynamic_owners &&

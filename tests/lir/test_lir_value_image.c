@@ -1112,6 +1112,87 @@ static void record_arrays_keep_their_exact_backing(void) {
     CHECK(owner.audit.final == 1);
 }
 
+static void scalar_sum_arrays_reject_invalid_rows_and_preserve_aliases(void) {
+    typedef struct Row {
+        uint8_t tag;
+        struct { int64_t value; uint8_t active; } payload;
+    } Row;
+    const XrLirRecordField fields[] = {{.type=XR_LIR_I64}, {.type=XR_LIR_I1}};
+    const XrLirSumVariant variants[] = {{.field_count=2}, {.field_begin=2}};
+    XrLirModule *module = NULL;
+    XrLirType sum;
+    LIR(xr_lir_module_create(NULL, &module));
+    LIR(xr_lir_sum_type(module, fields, 2, variants, 2, &sum));
+    LIR(xr_lir_require_inline_array_element(module, sum));
+    LIR(xr_lir_array_catalog_install(module));
+    LIR(xr_lir_module_finish(module, NULL));
+    Owner owner;
+    owner_new(&owner, SIZE_MAX);
+    XrLirValueLayouts *layouts = NULL;
+    const XrLirValueLayoutKey key = {sum, 0, 0};
+    LAYOUT(xr_lir_value_layouts_create(module, &key, 1, owner.billing, &layouts));
+    const XrtValuePlan *plan = NULL;
+    uint32_t id = 0;
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, key, &plan, &id));
+    XrtValuePlanSpec spec;
+    MANAGED(xrt_value_plan_view(plan, &spec));
+    CHECK(xrt_value_spec_owner_free(&spec) && spec.size == sizeof(Row) && spec.alignment == _Alignof(Row) &&
+        spec.fields[0].offset == offsetof(Row, payload.value) && spec.fields[1].offset == offsetof(Row, payload.active));
+    XrtManagedOps *ops = NULL;
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    MANAGED(xrt_array_backing_inline_bind(owner.billing, plan, &ops));
+    MANAGED(xrt_managed_root_new(owner.billing, &root));
+    MANAGED(xrt_managed_frame_enter(root, 3, &frame));
+
+    const Row initial = {.payload={19, 1}}, next = {.tag=1};
+    const Row bad_tag = {.tag=2}, bad_bool = {.payload={19, 2}};
+    XrtBillingStats empty = xrt_billing_owner_stats(owner.billing);
+    CHECK(xrt_array_backing_inline_create(frame, 0, ops, &bad_tag, 1, 1) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_array_backing_inline_create(frame, 0, ops, &bad_bool, 1, 1) == XRT_MANAGED_ARGUMENT);
+    xrt_billing_owner_fail_after(owner.billing, 0);
+    CHECK(xrt_array_backing_inline_create(frame, 0, ops, &initial, 1, 1) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
+    XrtManagedHeader *pending = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 0, &pending)); CHECK(!pending);
+    CHECK(xrt_billing_owner_stats(owner.billing).bytes == empty.bytes);
+    MANAGED(xrt_array_backing_inline_create(frame, 0, ops, &initial, 1, 1));
+
+    XrtManagedHeader *first = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 0, &first)); CHECK(xrt_managed_retain(first));
+    XrtManagedHeader *alias = first;
+    MANAGED(xrt_managed_slot_adopt(frame, 2, &alias)); CHECK(!alias);
+    XrtPlace binding = {.frame=frame, .slot=0, .nulls=XRT_PLACE_NONNULL};
+    XrtBillingStats before = xrt_billing_owner_stats(owner.billing);
+    CHECK(xrt_array_backing_inline_aggregate_append(binding, frame, 1, ops, plan, &bad_tag) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_array_backing_inline_aggregate_append(binding, frame, 1, ops, plan, &bad_bool) == XRT_MANAGED_ARGUMENT);
+    xrt_billing_owner_fail_after(owner.billing, 0);
+    CHECK(xrt_array_backing_inline_aggregate_append(binding, frame, 1, ops, plan, &next) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
+    XrtBillingStats after = xrt_billing_owner_stats(owner.billing);
+    CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
+    XrtManagedHeader *published = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 0, &published)); CHECK(published == first);
+    MANAGED(xrt_managed_slot_borrow(frame, 1, &pending)); CHECK(!pending);
+    CHECK(((XrtArrayBacking *)first)->length == 1);
+    MANAGED(xrt_array_backing_inline_aggregate_append(binding, frame, 1, ops, plan, &next));
+    published = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 0, &published)); CHECK(published != first);
+    CHECK(((XrtArrayBacking *)first)->length == 1 && ((XrtArrayBacking *)published)->length == 2);
+    const void *row = NULL;
+    MANAGED(xrt_array_backing_inline_at((XrtArrayBacking *)published, plan, 0, &row));
+    CHECK(((const Row *)row)->tag == 0 && ((const Row *)row)->payload.value == 19 && ((const Row *)row)->payload.active == 1);
+    row = NULL;
+    MANAGED(xrt_array_backing_inline_at((XrtArrayBacking *)published, plan, 1, &row));
+    CHECK(((const Row *)row)->tag == 1);
+    MANAGED(xrt_managed_root_destroy(&root));
+    xrt_managed_ops_drop(ops);
+    xr_lir_value_layouts_destroy(layouts);
+    xr_lir_module_destroy(module);
+    owner_drop(&owner);
+    CHECK(owner.audit.final == 1);
+}
+
 static void inline_arrays_keep_their_element_plan(XrLirType leaf) {
     typedef struct OptionalArray { uint8_t tag; XrtManagedHeader *payload; } OptionalArray;
     XrLirModule *module = NULL;
@@ -2238,6 +2319,7 @@ int main(void) {
     nullable_map_keeps_its_backing_plan(XR_LIR_MAP_STRING_F64, XRT_VALUE_MAP_STRING_F64);
     wrapped_json_object_keeps_its_value_plan();
     record_arrays_keep_their_exact_backing();
+    scalar_sum_arrays_reject_invalid_rows_and_preserve_aliases();
     nullable_json_value_checks_its_selected_arm();
     inline_arrays_keep_their_element_plan(XR_LIR_TYPE_INVALID);
     inline_arrays_keep_their_element_plan(XR_LIR_I64);

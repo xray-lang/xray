@@ -345,6 +345,19 @@ static bool array_inline_matrix_row_valid(XrtValueKind kind, const void *row) {
     }
 }
 
+static bool array_inline_scalar_sum_row(const XrtValuePlanSpec *shape, const unsigned char *row) {
+    uint32_t tag = xrt_value_sum_tag(shape, row);
+    if (tag >= shape->sum.variant_count) return false;
+    XrtValueSumVariantSpec variant = shape->sum.variants[tag];
+    for (size_t f = 0; f < variant.field_count; ++f) {
+        const XrtValueSlotSpec *field = &shape->fields[variant.field_begin + f];
+        XrtValuePlanSpec child;
+        if (xrt_value_plan_view(field->type, &child) != XRT_MANAGED_OK ||
+            (child.kind == XRT_VALUE_BOOL && row[field->offset] > 1)) return false;
+    }
+    return true;
+}
+
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *frame, size_t slot,
     XrtManagedOps *ops, const void *rows, size_t count, size_t capacity) {
     const XrtRuntimeTypeSpec *spec = NULL;
@@ -364,9 +377,9 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *fra
     }
     if (element.dynamic_owners)
         return array_inline_dynamic_create(frame, slot, ops, spec, rows, count, capacity, bytes);
-    if (xrt_value_spec_payloadless_sum(&element)) {
+    if (element.kind == XRT_VALUE_SUM && !element.json_scalar) {
         for (size_t row = 0; row < count; ++row)
-            if (!xrt_payloadless_sum_tag_valid(&element, (const unsigned char *)rows + row * spec->stride))
+            if (!array_inline_scalar_sum_row(&element, (const unsigned char *)rows + row * spec->stride))
                 return XRT_MANAGED_ARGUMENT;
     }
     if (xrt_value_kind_is_matrix_row(element.kind)) {
@@ -603,10 +616,10 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace b
     XrtValuePlanSpec shape;
     XrtManagedStatus status = array_inline_type(ops, &layout, &shape);
     if (status != XRT_MANAGED_OK) return status;
-    bool enumeration = xrt_value_spec_payloadless_sum(&shape);
+    bool enumeration = shape.kind == XRT_VALUE_SUM && !shape.json_scalar && xrt_value_spec_owner_free(&shape);
     if (!row || layout->code.context != element || (!xrt_value_kind_has_fields(shape.kind) &&
         !xrt_value_plan_nested_array_element(&shape) && !enumeration) ||
-        (enumeration && !xrt_payloadless_sum_tag_valid(&shape, row)) ||
+        (enumeration && !array_inline_scalar_sum_row(&shape, row)) ||
         (xrt_value_kind_is_matrix_row(shape.kind) && !array_inline_matrix_row_valid(shape.kind, row)))
         return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, frame, temporary, ops, (InlineArrayEdit){.layout=layout, .row=row, .aggregate=true});
