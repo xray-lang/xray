@@ -1810,7 +1810,7 @@ def render_io_callables(declarations):
         ('__symlink', '(source: Path, link: Path): bool', 'pp', 'io_symlink', 'xrt_io_symlink', 'IO_SYMLINK'),
         ('__readlink', '(path: Path): string?', 'p', 'io_readlink', 'xrt_io_readlink', 'IO_READLINK'),
         ('__realpath', '(path: Path): string?', 'p', 'io_realpath', 'xrt_io_realpath', 'IO_REALPATH'),
-        ('__makeTempDir', '(root: string): string?', 's', 'io_make_temp_dir', 'xrt_io_make_temp_dir', 'IO_MAKE_TEMP_DIR'),
+        ('__makeTempDir', '(root: string): Path?', 's', 'io_make_temp_dir', 'xrt_io_make_temp_dir', 'IO_MAKE_TEMP_DIR'),
         ('__makeTempFile', '(root: string): string?', 's', 'io_make_temp_file', 'xrt_io_make_temp_file', 'IO_MAKE_TEMP_FILE'),
         ('__dirOpen', '(path: Path): i64', 'p', 'io_dirOpen', 'xrt_io_dir_open', 'IO_DIR_OPEN'),
         ('__dirNext', '(handle: i64): string?', 'i', 'io_dirNext', 'xrt_io_dir_next', 'IO_DIR_NEXT'),
@@ -1833,7 +1833,9 @@ def render_io_callables(declarations):
             raise ValueError('Filesystem callable differs from its complete source contract: ' + name)
         symbol = 'xr_native_' + identity.lower()
         result, term = ('__FileStat?', 'NULLABLE_FILE_STAT') if stat else ('bool', 'BOOL')
-        if text_result:
+        if identity == 'IO_MAKE_TEMP_DIR':
+            result, term = 'Path?', 'NULLABLE_PATH'
+        elif text_result:
             result, term = 'string?', 'NULLABLE_STRING'
         elif identity == 'IO_DIR_OPEN':
             result, term = 'i64', 'I64'

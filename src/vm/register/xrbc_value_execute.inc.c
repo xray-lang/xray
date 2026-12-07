@@ -1900,8 +1900,17 @@ static XrtManagedStatus rbc_value_host_environment_get(RbcValueActivation *activ
     return result.managed;
 }
 
-static XrtManagedStatus rbc_value_host_text_result(RbcValueActivation *activation, XrRbcValueAccess access,
-    uint32_t source) {
+/* Class identity rows must be resolved through the same plan authority that
+ * created the instance: a module-state layout or the program value image. */
+typedef struct XrRbcValueClassResolver { XrRbcStack *stack; } XrRbcValueClassResolver;
+static XrtManagedStatus rbc_value_class_binding(const XrRbcValueClassResolver *resolver,
+    uint32_t id, XrtBoundClass *binding) {
+    return resolver->stack->layout ?
+        xrt_module_layout_class(resolver->stack->layout, id, binding) :
+        xrt_value_image_class(rbc_value_plan_owner(resolver->stack)->plans, id, binding);
+}
+static XrtManagedStatus rbc_value_host_text_result(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
     const XrtStringBacking *operand = NULL;
     XrtManagedStatus status = rbc_value_string_borrow(activation, access.source, &operand);
     if (status != XRT_MANAGED_OK) return status;
@@ -1920,9 +1929,19 @@ static XrtManagedStatus rbc_value_host_text_result(RbcValueActivation *activatio
         return XRT_MANAGED_ARGUMENT;
     const bool directory = access.index == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR;
     /* A platform without the primitive leaves the validated empty optional. */
-    if (!xr_os_io_temp_available()) return XRT_MANAGED_OK;
+    if (xr_os_io_temp_mode(directory) == XR_OS_TEMP_UNAVAILABLE) return XRT_MANAGED_OK;
+    XrtBoundClass path = {0};
+    if (directory) {
+        const XrtValueImage *image = activation->image;
+        if (!image || !home->type || home->type > image->type_count) return XRT_MANAGED_ARGUMENT;
+        const uint32_t type = image->types[home->type - 1].nullable_element;
+        if (!xrt_value_image_io_path_shape(image, type)) return XRT_MANAGED_ARGUMENT;
+        const XrRbcValueClassResolver resolver = {.stack=stack};
+        status = rbc_value_class_binding(&resolver, type, &path);
+        if (status != XRT_MANAGED_OK) return status;
+    }
     XrtHostTempResult result = xrt_execution_temp_result(&output, (const XrtManagedHeader *)operand,
-        directory, NULL, NULL, source);
+        directory, directory ? &path : NULL, NULL, NULL, rbc_task_cancel_masked(module, stack), source);
     /* Available but inadmissible means this execution installed no receiving
      * binding. A transport that could not allocate cannot promise null either,
      * so only an ordinary host refusal is the null result. */
@@ -2255,15 +2274,6 @@ static XrtManagedStatus rbc_value_display(const XrRbcModule *module,XrRbcStack *
         }
     }
     return status==XRT_MANAGED_OK ? rbc_value_publish_leaf(activation,access.result) : status;
-}
-/* Class identity rows must be resolved through the same plan authority that
- * created the instance: a module-state layout or the program value image. */
-typedef struct XrRbcValueClassResolver { XrRbcStack *stack; } XrRbcValueClassResolver;
-static XrtManagedStatus rbc_value_class_binding(const XrRbcValueClassResolver *resolver,
-    uint32_t id, XrtBoundClass *binding) {
-    return resolver->stack->layout ?
-        xrt_module_layout_class(resolver->stack->layout, id, binding) :
-        xrt_value_image_class(rbc_value_plan_owner(resolver->stack)->plans, id, binding);
 }
 static XrtManagedStatus rbc_select_arm(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, uint32_t value, XrtChannelI64SelectArm *arm) {
@@ -3116,7 +3126,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         xrt_native_process_exit(xr_rbc_signed(code->bits));
     }
     case XR_RBC_VALUE_HOST_TEXT_RESULT:
-        status = rbc_value_host_text_result(activation, access, source);
+        status = rbc_value_host_text_result(module, stack, activation, access, source);
         break;
     case XR_RBC_VALUE_HOST_DIRECTORY:
         status = rbc_value_host_directory(stack, activation, access, source);

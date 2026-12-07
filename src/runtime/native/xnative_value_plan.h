@@ -97,6 +97,7 @@ typedef struct XrtValuePlanSpec {
     /* Only the compiler-authorized JSON scalar sum sets this bit. */
     bool json_scalar;
     bool task_local_key; /* Sealed canonical key with a verified immutable leaf. */
+    bool io_path; /* Canonical Path class received by the exclusive directory leaf. */
     bool record_scalar_optionals; /* Inline value row with at least one scalar optional field. */
     bool record_json_fields; /* Inline value row with at least one authenticated JSON.Value field. */
 } XrtValuePlanSpec;

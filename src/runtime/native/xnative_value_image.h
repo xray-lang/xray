@@ -44,6 +44,28 @@ static inline bool xrt_value_image_task_key_shape(const XrtValueImage *image,uin
         field->name_offset<=image->name_bytes && field->name_length<=image->name_bytes-field->name_offset &&
         !memcmp(image->names+field->name_offset,"_default",field->name_length) && xrt_value_task_key_leaf(image->types[field->type-1].kind);
 }
+/* Checked supplies the canonical nominal; a receiving image still needs the
+ * exact single owned String slot before constructing that class. */
+static inline bool xrt_value_image_io_path_shape(const XrtValueImage *image, uint32_t type) {
+    if (!image || !image->types || !image->slots || !image->names || !type || type > image->type_count)
+        return false;
+    const XrtValueImageType *path = &image->types[type - 1];
+    if (path->kind != XRT_VALUE_CLASS || path->flags != XRT_VALUE_IO_PATH || path->class_storage ||
+        path->class_parent || !path->element || path->element >= type) return false;
+    const XrtValueImageType *row = &image->types[path->element - 1];
+    if (row->kind != XRT_VALUE_RECORD || row->size != sizeof(XrtManagedHeader *) ||
+        row->alignment != _Alignof(XrtManagedHeader *) || row->dynamic_owners ||
+        row->owned_count != 1 || !image->owned_offsets || row->first_owned >= image->owned_count ||
+        image->owned_offsets[row->first_owned] || row->field_count != 1 ||
+        row->first_field >= image->slot_count) return false;
+    const XrtValueImageSlot *field = &image->slots[row->first_field];
+    return field->flags == XRT_VALUE_FIELD_MUTABLE && !field->offset && field->type &&
+        field->type < path->element && field->name_length == sizeof("raw") - 1 &&
+        field->name_offset <= image->name_bytes && field->name_length <= image->name_bytes - field->name_offset &&
+        !memcmp(image->names + field->name_offset, "raw", field->name_length) &&
+        image->types[field->type - 1].kind == XRT_VALUE_STRING;
+}
+
 static inline bool xrt_value_image_json_scalar(const XrtValueImageType *type) {
     return type->kind == XRT_VALUE_SUM && type->flags == XRT_VALUE_INLINE_DISPLAY;
 }

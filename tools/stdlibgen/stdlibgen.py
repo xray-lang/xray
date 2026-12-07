@@ -1389,7 +1389,7 @@ def parse_def_metadata(
                     "__dirClose": "(handle: i64): bool",
                 },
                 "blocking-text-result": {
-                    "__makeTempDir": "(root: string): string?",
+                    "__makeTempDir": "(root: string): Path?",
                     "__makeTempFile": "(root: string): string?",
                     "__readlink": "(path: Path): string?",
                     "__realpath": "(path: Path): string?",

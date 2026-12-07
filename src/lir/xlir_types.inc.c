@@ -936,8 +936,26 @@ XR_FUNC bool xr_lir_class_payload(const XrLirModule *m, XrLirType type, XrLirTyp
     return true;
 }
 
-/* Physical task arguments share only the canonical private, immutable leaf. */
 #include "../xir/xxir_prelude_identity.h"
+#include "../xir/xxir_path_prelude.h"
+XR_FUNC bool xr_lir_host_path_class(const XrLirModule *m, XrLirType type) {
+    XrLirType payload;
+    if (!xr_lir_class_payload(m, type, &payload) || xr_lir_class_parent(m, type) ||
+        xr_lir_class_storage(m, type)) return false;
+    XrLirRecordIdentity identity;
+    const XrLirRecordField *fields = NULL;
+    uint32_t count = 0;
+    char logical[64], canonical[160];
+    return xr_lir_record_identity(m, payload, &identity) == XR_LIR_OK && identity.exported &&
+        !identity.native_id && !identity.argument_count && identity.name_length == sizeof("Path") - 1 &&
+        !memcmp(identity.name, "Path", identity.name_length) && xir_path_prelude_coordinates(logical, canonical) &&
+        identity.module_length == strlen(canonical) && !memcmp(identity.module, canonical, identity.module_length) &&
+        xr_lir_aggregate_fields(m, payload, &fields, &count) == XR_LIR_OK && count == 1 &&
+        fields[0].type == XR_LIR_STRING && fields[0].flags == XR_LIR_RECORD_MUTABLE &&
+        fields[0].name_length == sizeof("raw") - 1 && !memcmp(fields[0].name, "raw", fields[0].name_length);
+}
+
+/* Physical task arguments share only the canonical private, immutable leaf. */
 XR_FUNC bool xr_lir_task_key_argument(const XrLirModule *m,XrLirType type) {
     XrLirType payload;
     if (type<XR_LIR_TYPE_COUNT || !xr_lir_class_payload(m,type,&payload) || xr_lir_class_parent(m,type)) return false;

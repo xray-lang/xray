@@ -823,7 +823,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return a == XR_LIR_STRING && v->bits <= UINT32_MAX &&
                 xr_native_host_shape((uint32_t)v->bits) == XR_NATIVE_HOST_TEXT_RESULT &&
                 xr_lir_type_view(m, v->type, &shape) == XR_LIR_OK &&
-                shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_STRING;
+                shape.kind == XR_LIR_TYPE_NULLABLE &&
+                (v->bits == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR ? xr_lir_host_path_class(m, shape.element) :
+                    shape.element == XR_LIR_STRING);
         }
         case XR_LIR_HOST_DIRECTORY: {
             if (v->bits > UINT32_MAX || xr_native_host_shape((uint32_t)v->bits) != XR_NATIVE_HOST_DIRECTORY)

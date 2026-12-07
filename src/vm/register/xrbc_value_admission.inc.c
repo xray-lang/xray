@@ -1577,6 +1577,12 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return owned && !a.other && !a.result && !a.index &&
             rbc_value_scalar(code, function, a.source, XR_RBC_BITS);
     case XR_RBC_VALUE_HOST_TEXT_RESULT:
+        if (a.index == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR) {
+            const XrtValueImageType *path = rbc_value_host_nullable_element(module, code, a.result);
+            const XrtValueImage *image = xr_rbc_module_value_image(module);
+            return !a.other && rbc_value_string(module, code, a.source, false) && path &&
+                xrt_value_image_io_path_shape(image, (uint32_t)(path - image->types) + 1);
+        }
         return !a.other && xr_native_host_shape(a.index) == XR_NATIVE_HOST_TEXT_RESULT &&
             rbc_value_string(module, code, a.source, false) &&
             rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_STRING);

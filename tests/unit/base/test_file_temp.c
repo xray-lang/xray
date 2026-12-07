@@ -246,6 +246,98 @@ int main(void) {
     if(passed)puts("file temp: real exclusive file/directory creation, prepared results and retained cleanup");
     return passed?0:1;
 }
+#elif defined(XR_OS_MACOS)
+static unsigned temp_mkdir_calls, temp_close_calls, temp_polls_after_commit;
+static int temp_parent;
+static bool temp_committed, temp_close_error, temp_zero_entropy;
+
+static int temp_mkdir_observed(int parent, const char *leaf, mode_t mode) {
+    ++temp_mkdir_calls;
+    temp_parent = parent;
+    int flags = fcntl(parent, F_GETFD);
+    if (flags < 0 || !(flags & FD_CLOEXEC)) { errno = EINVAL; return -1; }
+    int result = mkdirat(parent, leaf, mode);
+    if (!result) temp_committed = true;
+    return result;
+}
+
+static int temp_close_observed(int parent) {
+    ++temp_close_calls;
+    int result = close(parent);
+    if (result == 0 && temp_close_error) { errno = EINTR; return -1; }
+    return result;
+}
+
+static void temp_entropy(unsigned char *bytes, size_t length) {
+    if (temp_zero_entropy) memset(bytes, 0, length);
+    else xr_random_bytes(bytes, length);
+}
+
+static bool temp_poll_observed(void *context) {
+    if (temp_committed) { ++temp_polls_after_commit; return false; }
+    return test_current(context);
+}
+
+#define mkdirat temp_mkdir_observed
+#define close temp_close_observed
+#define xr_random_bytes temp_entropy
+#include "os/unix/file_temp_unix.c"
+#undef xr_random_bytes
+#undef close
+#undef mkdirat
+
+static int temp_darwin(const char *root) {
+    reset_memory();
+    XrOsIoPolicy policy = test_policy();
+    XrOsFileTempOwner owner = {0};
+    XrOsFileTempRequest request = {&policy, {root, strlen(root)}, &metadata_memory,
+        temp_poll_observed, temp_prepare};
+    bool created = true;
+    CHECK(xr_os_io_temp_mode(true) == XR_OS_TEMP_COMMIT_ON_CREATE &&
+        xr_os_io_temp_mode(false) == XR_OS_TEMP_UNAVAILABLE);
+    CHECK(xr_os_io_temp_file(&request, &owner, &created) == XR_OS_IO_UNSUPPORTED && created);
+    CHECK(!temp_mkdir_calls && !temp_close_calls && !temp_prepared);
+    for (unsigned mode = TEMP_PREPARE_OOM; mode <= TEMP_PREPARE_CANCEL; ++mode) {
+        temp_prepare_mode = mode;
+        XrOsIoStatus expected = mode == TEMP_PREPARE_OOM ? XR_OS_IO_OUT_OF_MEMORY : XR_OS_IO_CANCELLED;
+        CHECK(xr_os_io_temp_directory(&request, &owner, &created) == expected && created);
+        CHECK(!temp_mkdir_calls && !temp_committed && !owner.state && access(temp_candidate, F_OK) == -1);
+        temp_drop_prepared();
+        CHECK(!metadata_memory.live && !metadata_memory.held);
+        reset_memory();
+    }
+    CHECK(temp_close_calls == 2);
+    temp_prepare_mode = TEMP_PREPARE_NORMAL;
+    temp_close_error = true;
+    temp_zero_entropy = true;
+    created = false;
+    CHECK(xr_os_io_temp_directory(&request, &owner, &created) == XR_OS_IO_OK && created);
+    CHECK(temp_committed && temp_mkdir_calls == 1 && temp_close_calls == 3 && !temp_polls_after_commit);
+    CHECK(fcntl(temp_parent, F_GETFD) == -1 && errno == EBADF && !owner.state && temp_prepared);
+    struct stat info;
+    CHECK(!stat(temp_prepared, &info) && S_ISDIR(info.st_mode) && !(info.st_mode & 0077));
+    temp_drop_prepared();
+    CHECK(!metadata_memory.live && !metadata_memory.held);
+    temp_close_error = false;
+    temp_committed = false;
+    CHECK(xr_os_io_temp_directory(&request, &owner, &created) == XR_OS_IO_OK && !created);
+    CHECK(!temp_committed && temp_mkdir_calls == 33 && temp_close_calls == 4 && !owner.state);
+    CHECK(!stat(temp_candidate, &info) && S_ISDIR(info.st_mode) && !rmdir(temp_candidate));
+    temp_drop_prepared();
+    CHECK(!metadata_memory.live && !metadata_memory.held);
+    return 1;
+}
+
+int main(void) {
+    char root[] = "/tmp/xray-temp-directory-XXXXXX", unicode[128];
+    if (!mkdtemp(root)) return 1;
+    int length = snprintf(unicode, sizeof(unicode), "%s/\xe4\xb8\xad", root);
+    if (length < 0 || (size_t)length >= sizeof(unicode) || mkdir(unicode, 0700)) return 1;
+    int passed = temp_darwin(unicode);
+    if (rmdir(unicode) || rmdir(root)) passed = 0;
+    if (passed) puts("file temp: Darwin exclusive directory commit and pre-commit failure");
+    return passed ? 0 : 1;
+}
 #else
 #include "os/unix/file_temp_unix.c"
 #include "file_temp_managed.inc.c"

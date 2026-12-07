@@ -252,8 +252,8 @@ XR_FUNC XrtExecutionStatus xrt_run_embedded_receiving_temp(const XrtLocationOwne
 /* The receiving binding is required before any host effect. If rollback stays
  * pending, transfer the actual owner to the outer failure before leaving. */
 XR_FUNC XrtHostTempResult xrt_execution_temp_result(const XrtHostNullableSlots *,
-    const XrtManagedHeader *root, bool directory, bool (*current)(void *), void *context,
-    uint32_t source_id);
+    const XrtManagedHeader *root, bool directory, const XrtBoundClass *path, bool (*current)(void *), void *context,
+    bool task_masked, uint32_t source_id);
 /* The same receiving binding carries both kinds of textual leaf. */
 XR_FUNC XrtHostTempResult xrt_execution_receiving_admission(uint32_t source_id);
 XR_FUNC XrtManagedStatus xrt_map_string_get_publish(const XrtHostNullableSlots *, XrtManagedRoot *,

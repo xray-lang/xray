@@ -736,9 +736,17 @@ XRAY_API void xrt_native_host_text_result(uint32_t callable, const XrtNativeHost
     uint32_t source) {
     if (!call || !xrt_backing_string_matches(call->operand))
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    const bool directory = callable == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR;
+    const XrtValuePlan *plan = native_host_optional_element(call->image, call->result_type, source);
+    XrtBoundClass path = {0};
     XrtValuePlanSpec element;
-    if (xrt_value_plan_view(native_host_optional_element(call->image, call->result_type, source), &element) != XRT_MANAGED_OK ||
-        element.kind != XRT_VALUE_STRING)
+    if (directory) {
+        const uint32_t type = call->image->types[call->result_type - 1].nullable_element;
+        if (!xrt_value_image_io_path_shape(call->image, type))
+            xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+        path = native_class(call->image, type, source);
+        if (path.plan != plan) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    } else if (xrt_value_plan_view(plan, &element) != XRT_MANAGED_OK || element.kind != XRT_VALUE_STRING)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     const XrtHostNullableSlots output = {call->frame, call->destination, call->temporary, call->offset,
         call->temporary_owner_offset};
@@ -750,14 +758,14 @@ XRAY_API void xrt_native_host_text_result(uint32_t callable, const XrtNativeHost
             xrt_value_failure(xrt_host_io_failure(link.host), source);
         return;
     }
-    const bool directory = callable == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR;
     if (callable != XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR && callable != XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     /* A platform without the creation primitive leaves the validated empty
      * optional; the receiving binding is still required, so nothing is
      * published before it exists. */
-    if (!xr_os_io_temp_available()) return;
-    XrtHostTempResult result = xrt_execution_temp_result(&output, call->operand, directory, NULL, NULL, source);
+    if (xr_os_io_temp_mode(directory) == XR_OS_TEMP_UNAVAILABLE) return;
+    XrtHostTempResult result = xrt_execution_temp_result(&output, call->operand, directory,
+        directory ? &path : NULL, NULL, NULL, false, source);
     if (result.managed != XRT_MANAGED_OK) xrt_native_managed_failure(result.managed, source);
     /* Available but inadmissible means this execution installed no receiving
      * binding. A transport that could not allocate cannot promise null either,

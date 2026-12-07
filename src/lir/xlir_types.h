@@ -166,6 +166,7 @@ XR_FUNC XrLirStatus xr_lir_record_identity(const XrLirModule *, XrLirType, XrLir
 /* Shared tuple-field admission for Checked lowering and raw LIR types. */
 XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *, XrLirType, XrLirType array_element);
 XR_FUNC bool xr_lir_class_payload(const XrLirModule *, XrLirType, XrLirType *);
+XR_FUNC bool xr_lir_host_path_class(const XrLirModule *, XrLirType);
 XR_FUNC uint32_t xr_lir_class_storage(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_class_bool_clear_shape(const XrLirModule *, XrLirType receiver, uint64_t path);
 /* Zero means a root class. This fact grants no implicit upcast or dispatch. */

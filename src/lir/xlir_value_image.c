@@ -154,6 +154,7 @@ static bool image_type(ImageBuilder *builder, const XrtValuePlanSpec *spec, uint
         .owned_offsets = builder->owned, .owned_count = builder->used.owned,
         .variants = builder->variants, .variant_count = builder->used.variants};
     if (spec->task_local_key) row->flags |= XRT_VALUE_TASK_LOCAL_KEY;
+    if (spec->io_path) row->flags |= XRT_VALUE_IO_PATH;
     if (spec->record_scalar_optionals) row->flags |= XRT_VALUE_RECORD_SCALAR_OPTIONALS;
     if (spec->record_json_fields) row->flags |= XRT_VALUE_RECORD_JSON_FIELDS;
     if (spec->json_scalar) {
