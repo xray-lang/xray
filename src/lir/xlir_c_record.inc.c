@@ -167,10 +167,10 @@ static void c_host_optional_string_query(LirC *c, const XrLirInstructionView *v,
         optional->nullable_payload <= SIZE_MAX - home->temporary_offset,
         "verified host String result has a stable nullable owner offset");
     c_values_ensure(c, source);
-    c_format(c, "    xrt_native_host_optional_string_query(UINT32_C(%" PRIu64 "), &(XrtNativeHostStringLookup){"
-        ".frame=xrl_frame, .destination=%zu, .temporary=%zu, .offset=%zu, .temporary_owner_offset=%zu, "
+    c_format(c, "    xrt_native_host_optional_string_query(UINT32_C(%" PRIu64 "), &(XrtNativeHostStringLookup){", v->bits);
+    c_format(c, ".frame=xrl_frame, .destination=%zu, .temporary=%zu, .offset=%zu, .temporary_owner_offset=%zu, "
         ".image=&xrl_value_image, .result_type=UINT32_C(%" PRIu32 "), .name=(const XrtManagedHeader *)",
-        v->bits, home->first_owner, home->temporary_first_owner, home->offset,
+        home->first_owner, home->temporary_first_owner, home->offset,
         home->temporary_offset + optional->nullable_payload, home->type);
     if (v->operand_count) c_value(c, v->operands[0]);
     else c_text(c, "NULL");
