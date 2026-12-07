@@ -1399,6 +1399,47 @@ def render_net_connect(declarations):
     return lines, rows
 
 
+def render_sys_once(declarations):
+    contracts = (
+        ('__onceGate', 'SYS_ONCE_GATE', 'Atomic<bool>', 'ATOMIC_BOOL', (),
+         'sys_once_gate', 'xrt_native_once_gate_new', 'normal', 'fresh', ''),
+        ('__onceAcquire', 'SYS_ONCE_ACQUIRE', '()', 'UNIT', (('gate', 'Atomic<bool>', 'ATOMIC_BOOL'),),
+         'sys_once_acquire_yieldable', 'xrt_native_once_gate_acquire', 'yieldable', '', 'nothrow'),
+    )
+    lines, rows = [], []
+    for ordinal, contract in enumerate(contracts, 1):
+        name, identity, result, term, parameters, vm, aot, binding, ownership, effect = contract
+        signature = '(' + ', '.join(p + ': ' + t for p, t, _ in parameters) + '): ' + result
+        matches = [row for row in declarations if row.module == 'sys' and row.name == name]
+        if len(matches) != 1:
+            raise ValueError('Once requires its sole governed declaration: ' + name)
+        row = matches[0]
+        if (row.signature, row.argc, row.arg_spec, row.visibility, row.layer, row.effect,
+            row.allocation, row.return_ownership, row.vm, row.vm_binding, row.aot, row.aot_direct,
+            row.aot_kind, row.link_object, row.vm_ifdef, row.define, row.ret, row.semantic_intrinsic,
+            row.caps, row.suspension_kind, row.provider_declaration) != (
+                signature, str(len(parameters)), 'v' * len(parameters), 'internal', 'system', effect,
+                '', ownership, vm, binding, aot, True, 'method', '', '', '', 'value', False, (), '', None):
+            raise ValueError('Once differs from its governed declaration: ' + name)
+        symbol = 'xr_native_' + identity.lower()
+        parameter_symbol = symbol + '_parameters' if parameters else 'NULL'
+        if parameters:
+            lines += ['static const XrNativeParameter ' + parameter_symbol + '[] = {']
+            lines += [f'    {{{c_string(p)}, {c_string(t)}, XR_NATIVE_TERM_{k}, false, false, false}},'
+                      for p, t, k in parameters]
+            lines += ['};']
+        lines += [
+            f'static const XrNativeMemberDeclaration {symbol} = {{',
+            f'    {ordinal}, {c_string(name)}, {c_string(signature)}, {c_string(result)}, 0, 0, XR_NATIVE_RECEIVER_READ,',
+            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
+            f'    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, {parameter_symbol}, {len(parameters)}, XR_NATIVE_TERM_{term}',
+            '};',
+        ]
+        rows.append(f'    {{XR_NATIVE_CALLABLE_{identity}, NULL, &{symbol}, NULL, false, '
+                    '"sys", "stdlib/defs/core.def", FINGERPRINT}')
+    return lines, rows
+
+
 def render_sys_pipes(declarations):
     contracts = (
         ('__pipeOpen', '(): (i64, i64)?', 'SYS_PIPE_OPEN', 'NULLABLE_I64_PAIR', '(i64, i64)?', (), 'sys_pipe_open'),
@@ -2240,6 +2281,9 @@ def render_unicode_callable(root, decoder, lossy, declarations):
     connect_lines, connect_rows = render_net_connect(declarations)
     buffer_lines += connect_lines
     buffer_rows += connect_rows
+    once_lines, once_rows = render_sys_once(declarations)
+    buffer_lines += once_lines
+    buffer_rows += once_rows
     pipe_lines, pipe_rows = render_sys_pipes(declarations)
     buffer_lines += pipe_lines
     buffer_rows += pipe_rows

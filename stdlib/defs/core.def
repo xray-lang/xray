@@ -796,6 +796,35 @@ module sys {
     provider_host_symbol: "xr_pipe_create"
   }
 
+  fn __onceGate {
+    signature: "(): Atomic<bool>"
+    doc: "Create the owned gate for an OsOnce instance"
+    vm: "sys_once_gate"
+    aot: "xrt_native_once_gate_new"
+    argc: 0
+    arg_spec: ""
+    aot_direct: true
+    link_object: false
+    layer: "system"
+    visibility: "internal"
+    return_ownership: "fresh"
+  }
+
+  fn __onceAcquire {
+    signature: "(gate: Atomic<bool>): ()"
+    doc: "Acquire an OsOnce gate, parking the calling task while it is held"
+    vm: "sys_once_acquire_yieldable"
+    vm_binding: "yieldable"
+    aot: "xrt_native_once_gate_acquire"
+    argc: 1
+    arg_spec: "v"
+    aot_direct: true
+    link_object: false
+    layer: "system"
+    visibility: "internal"
+    effect: "nothrow"
+  }
+
   fn __pipeRead {
     signature: "(handle: i64, maxBytes: i64): Array<u8>?"
     doc: "Read one chunk from a pipe endpoint"
