@@ -3928,8 +3928,10 @@ static bool lower_cell_inventory(LowerFunction *f) {
     return lower_script_local_cells(f) && lower_array_flow_values(f);
 }
 static bool lower_cell_index(LowerFunction *f, uint32_t value, uint32_t *index) {
-    if (value >= f->value_count || f->cell_for[value] == UINT32_MAX)
-        return lower_unsupported(f->owner, "Cell escape, alias or nonlocal owner");
+    if (value >= f->value_count || f->cell_for[value] == UINT32_MAX) {
+        lower_unsupported(f->owner, "Cell escape, alias or nonlocal owner");
+        return false;
+    }
     *index = f->cell_for[value];
     XR_DCHECK(*index < f->cell_count, "state identifiers come from the local inventory");
     return true;
