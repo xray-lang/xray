@@ -145,7 +145,8 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
     }
     if (records && a.index != XR_LIR_MAP_OP_INDEX && a.index != XR_LIR_MAP_OP_KEYS) return false;
     if ((json || boolean || floating) && !read && !xr_lir_map_is_snapshot(a.index)) return false;
-    if (strings && a.index != XR_LIR_MAP_OP_GET && a.index != XR_LIR_MAP_OP_KEYS) return false;
+    if (strings && a.index != XR_LIR_MAP_OP_GET && a.index != XR_LIR_MAP_OP_INDEX &&
+        a.index != XR_LIR_MAP_OP_KEYS) return false;
     if (a.index==XR_LIR_MAP_OP_DISPLAY) return a.count==1 && rbc_value_string(module,code,a.result,true);
     if (xr_lir_map_is_snapshot(a.index)) {
         XrtValueKind result = rbc_value_kind(module,code,a.result);
@@ -173,6 +174,8 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
         return a.index == XR_LIR_MAP_OP_GET && type->kind == XRT_VALUE_NULLABLE &&
             type->nullable_element == map->element;
     }
+    if (strings && a.index == XR_LIR_MAP_OP_INDEX)
+        return rbc_value_string(module, code, a.result, true);
     if (a.index==XR_LIR_MAP_OP_GET) return strings ?
         rbc_value_host_nullable_backing(module,code,a.result,XRT_VALUE_STRING) :
         rbc_value_nullable_map_scalar(module,code,function,a.result,kind);

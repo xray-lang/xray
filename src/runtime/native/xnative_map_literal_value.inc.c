@@ -235,6 +235,14 @@ XRAY_API void xrt_native_map_string_get(const XrtNativeMapStringGet *call, uint3
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source_id);
 }
 
+XRAY_API void xrt_native_map_string_index(XrtManagedFrame *frame, size_t slot,
+    const XrtManagedHeader *map, const XrtStringBacking *key, uint32_t source) {
+    bool found = false;
+    XrtManagedStatus status = xrt_map_string_get(frame, slot, (const XrtMapBacking *)map, key, &found);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    if (!found) xrt_typed_panic(431, source);
+}
+
 static XrtManagedStatus native_json_map_binding(struct XrtNativeValues *values,
     const XrtValueImage *image, uint32_t type, bool cold, XrtBoundJsonMap *binding) {
     if (!values || !image) return XRT_MANAGED_ARGUMENT;

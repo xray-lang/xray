@@ -161,6 +161,8 @@ typedef struct XrtNativeMapStringGet {
     const XrtStringBacking *key;
 } XrtNativeMapStringGet;
 XRAY_API void xrt_native_map_string_get(const XrtNativeMapStringGet *, uint32_t source_id);
+XRAY_API void xrt_native_map_string_index(XrtManagedFrame *, size_t slot,
+    const XrtManagedHeader *, const XrtStringBacking *, uint32_t source_id);
 XRAY_API bool xrt_native_map_get(const XrtManagedHeader *, const XrtStringBacking *,
     int64_t *value, uint32_t source_id);
 typedef enum XrtMapProjection {

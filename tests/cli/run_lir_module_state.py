@@ -69,6 +69,14 @@ def main() -> None:
             else:
                 assert not native.stderr, (name, native.stderr)
 
+    missing_key = fixtures / "module_state_string_map_missing.xr"
+    missing_output = work / ("missing_key.exe" if os.name == "nt" else "missing_key")
+    vm = run("map_missing_key_vm", [str(binary), "run", str(missing_key)], 1)
+    run("map_missing_key_build", [str(binary), "build", "--native", str(missing_key), "-o", str(missing_output)], 0)
+    native = run("map_missing_key_native", [str(missing_output)], 1)
+    assert vm.stdout == native.stdout == b"" and vm.stderr == native.stderr
+    assert b"E0431: uncaught panic" in vm.stderr, vm.stderr
+
     wrong_type = fixtures / "module_state_unit_enum_wrong_type.xr"
     wrong_output = work / ("wrong_enum.exe" if os.name == "nt" else "wrong_enum")
     vm = run("module_enum_wrong_type_vm", [str(binary), "run", str(wrong_type)], 1)

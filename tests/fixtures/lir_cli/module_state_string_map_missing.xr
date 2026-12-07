@@ -1,0 +1,2 @@
+const words: Map<string, string> = {"present":""}
+print(words["missing"])

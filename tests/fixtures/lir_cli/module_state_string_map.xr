@@ -6,3 +6,4 @@ settings = {"display":"changed"}
 print(settings.get("display")! == "changed")
 print(snapshot.get("display")! == "雪")
 print(len(settings) == 1 && len(snapshot) == 2)
+print(settings["display"] == "changed" && snapshot["empty"] == "")

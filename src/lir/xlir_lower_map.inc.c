@@ -115,7 +115,8 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
         (xr_lir_map_reads_position(operation) && !json) ||
         (json && (operation == XR_LIR_MAP_OP_DISPLAY || (construct && count))) ||
         (family == XR_LIR_MAP_STRING_STRING && operation != XR_LIR_MAP_OP_GET &&
-         operation != XR_LIR_MAP_OP_LEN && operation != XR_LIR_MAP_OP_KEYS && !(construct && count == 2)))
+         operation != XR_LIR_MAP_OP_INDEX && operation != XR_LIR_MAP_OP_LEN &&
+         operation != XR_LIR_MAP_OP_KEYS && !(construct && count == 2)))
         return lower_unsupported(c, "Map operation requires an admitted physical family");
     if (construct && xr_lir_record_map_element(c->module, family) && count)
         return lower_unsupported(c, "ordered record Map constructor requires zero arguments");

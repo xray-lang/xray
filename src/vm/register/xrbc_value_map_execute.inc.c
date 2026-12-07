@@ -460,8 +460,16 @@ static XrtManagedStatus rbc_map_read(const XrRbcModule *module, XrRbcStack *stac
     }
     if (!key) return XRT_MANAGED_ARGUMENT;
     if (rbc_value_kind(module, activation->code, args[0]) == XRT_VALUE_MAP_STRING_STRING) {
-        if (access->index != XR_LIR_MAP_OP_GET) return XRT_MANAGED_ARGUMENT;
         const XrLirValueHome *home = rbc_value_home(activation->code, access->result);
+        if (access->index == XR_LIR_MAP_OP_INDEX) {
+            bool found = false;
+            XrtManagedStatus status = xrt_map_string_get(activation->frame,
+                home->temporary_first_owner, map, key, &found);
+            if (status != XRT_MANAGED_OK) return status;
+            *missing = !found;
+            return found ? rbc_value_publish_leaf(activation, access->result) : XRT_MANAGED_OK;
+        }
+        if (access->index != XR_LIR_MAP_OP_GET) return XRT_MANAGED_ARGUMENT;
         const XrtHostNullableSlots output = {activation->frame, home->first_owner, home->temporary_first_owner,
             home->offset, home->temporary_offset + offsetof(XrtHostNullableOwner, owner)};
         *missing = false;
