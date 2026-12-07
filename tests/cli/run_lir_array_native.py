@@ -131,6 +131,7 @@ def main() -> None:
         "reject_class_mutable_f64_array_field": b"record field has no canonical physical carrier",
         "reject_array_move_return": b"Array move without one local Cell initializer",
         "reject_array_move_discard": b"Array move without one local Cell initializer",
+        "reject_array_move_suspending_call": b"Array move without one local Cell initializer or consuming Array call",
         "reject_array_move_observed_source": b"Array move requires a local Cell without observed identity",
         "reject_array_move_observed_target": b"Array move requires a local Cell without observed identity",
         "reject_bool": b"module slot payload type is not supported",

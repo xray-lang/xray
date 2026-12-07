@@ -87,6 +87,10 @@ static bool lower_consumed_inventory(Lower *c) {
         if (!lower_consuming_candidate(c, f)) continue;
         const XrXirFunction *body = &c->source->functions[f];
         if (body->consume_parameter_count) {
+            /* The consuming entry uses the ordinary direct-call ABI. */
+            XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+            if (xr_xir_compile_specialization_suspend(c->request->closed, f, &suspend) != XR_XIR_OK ||
+                suspend != XR_XIR_EFFECT_NONE) continue;
             /* Keep the existing entry ABI for targets with any unsupported
              * declared move. Synchronous calls to the twin adopt every declared owner. */
             bool eligible = true;

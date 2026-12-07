@@ -1,0 +1,16 @@
+fn pause() {
+    Task.yieldNow()
+}
+
+fn takeBytes(data: move Array<u8>) -> u8 {
+    pause()
+    return data[1]
+}
+
+fn run() {
+    var source = Array<u8>(2)
+    source[1] = 17
+    print(takeBytes(move source))
+}
+
+run()
