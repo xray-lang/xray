@@ -40,7 +40,12 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_open(const XrOsIoPolicy *memory, const XrOsPi
             if (query && !query->current(query->context)) status = XR_OS_IO_CANCELLED;
             else {
                 XrPipe pipe;
-                if (xr_pipe_create(&pipe, NULL) != 0) status = io_errno_status(errno);
+                if (xr_pipe_create(&pipe, NULL) != 0) {
+                    const int failure = errno;
+                    if (failure == EMFILE || failure == ENFILE || failure == EACCES || failure == EPERM)
+                        *opened = false;
+                    else status = io_errno_status(failure);
+                }
                 else {
                     OwnedPipe *state = storage;
                     *state = (OwnedPipe){.anchor=owner, .memory=*memory, .ends={pipe.read, pipe.write}};

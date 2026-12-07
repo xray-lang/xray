@@ -104,7 +104,7 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_open(const XrOsIoPolicy *memory,const XrOsPip
         if(!owned_pipe_current(query))status=XR_OS_IO_CANCELLED;
         else if(!CreatePipe(&state->ends[0],&state->ends[1],NULL,0)){
             DWORD error=GetLastError();
-            if(error==ERROR_ACCESS_DENIED){*opened=false;status=XR_OS_IO_OK;}
+            if(error==ERROR_ACCESS_DENIED||error==ERROR_TOO_MANY_OPEN_FILES){*opened=false;status=XR_OS_IO_OK;}
             else status=owned_pipe_error(error);
         }else if(!owned_pipe_current(query))status=XR_OS_IO_CANCELLED;
         else *opened=true;
