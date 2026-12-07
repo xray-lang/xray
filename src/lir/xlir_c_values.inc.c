@@ -894,6 +894,13 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         else c_format(c, "      if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, UINT32_C(%" PRIu32 ")); }\n", source);
         return true;
     }
+    if (v->op == XR_LIR_NET_CONN_CLOSE) {
+        c_format(c, "    xrt_native_net_conn_close(&xrl_value_image, %u, ",
+            c->homes->values[v->operands[0]].type);
+        c_value(c, v->operands[0]);
+        c_format(c, ", %u);\n", source);
+        return true;
+    }
     if (v->op == XR_LIR_NET_CONN_CODE) {
         c_format(c, "    v%" PRIu32 " = xrt_native_net_conn_last_code(&xrl_value_image, %u, ",
             v->result, c->homes->values[v->operands[0]].type);

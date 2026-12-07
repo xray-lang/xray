@@ -3019,17 +3019,21 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_NET_CONNECT: {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
         rbc_cancel_point(module, stack, source);
+        XrOsConnectStatus outcome;
         if (stack->connector.ready) {
-            status = xrt_native_net_connect_finish(&stack->connector);
+            status = xrt_native_connect_finish(&stack->connector, &outcome);
         } else {
             const XrtStringBacking *host = NULL;
-            status = rbc_value_string_borrow(activation, access.source, &host);
+            XrtBoundClass binding = {0};
+            XrRbcValueClassResolver classes = {.stack=stack};
+            status = rbc_value_plan_set(module, stack);
+            if (status == XRT_MANAGED_OK) status = rbc_value_class_binding(&classes, home->type, &binding);
+            if (status == XRT_MANAGED_OK) status = rbc_value_string_borrow(activation, access.source, &host);
             if (status == XRT_MANAGED_OK) {
-                XrtNativeConnectCall call = {.image=activation->image,.type=home->type,
-                    .frame=activation->frame,.slot=home->temporary_first_owner,.address=host};
-                memcpy(&call.port, &rbc_value_register(stack,activation,access.other)->bits, sizeof(call.port));
-                memcpy(&call.deadline, &rbc_value_register(stack,activation,access.window)->bits, sizeof(call.deadline));
-                status = xrt_native_net_connect_begin(&stack->connector, &call, source);
+                int64_t port = xr_rbc_signed(rbc_value_register(stack,activation,access.other)->bits);
+                int64_t deadline = xr_rbc_signed(rbc_value_register(stack,activation,access.window)->bits);
+                status = xrt_native_connect_begin(host, port, deadline, binding, &stack->connector,
+                    activation->frame, home->temporary_first_owner, &outcome);
             }
             if (status == XRT_MANAGED_OK && stack->connector.ready) {
                 stack->scheduler = xrt_execution_tasks();
@@ -3042,13 +3046,23 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status == XRT_MANAGED_OK) status = rbc_value_publish_leaf(activation, access.result);
         break;
     }
-    case XR_RBC_VALUE_NET_CONN_CODE: {
+    case XR_RBC_VALUE_NET_CONN_CLOSE: case XR_RBC_VALUE_NET_CONN_CODE: {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
         const XrtManagedHeader *owner = NULL;
-        status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), home, &owner);
+        XrtBoundClass binding = {0};
+        XrRbcValueClassResolver classes = {.stack=stack};
+        status = rbc_value_class_binding(&classes, home->type, &binding);
         if (status == XRT_MANAGED_OK)
-            rbc_value_register(stack,activation,access.result)->bits = (uint64_t)
-                xrt_native_net_conn_last_code(activation->image, home->type, owner, source);
+            status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), home, &owner);
+        if (status != XRT_MANAGED_OK) break;
+        if (access.operation == XR_RBC_VALUE_NET_CONN_CLOSE) {
+            status = xrt_connect_socket_close((XrtManagedHeader *)owner, binding.plan);
+        } else {
+            int64_t code;
+            status = xrt_connect_socket_last_code(owner, binding.plan, &code);
+            if (status == XRT_MANAGED_OK)
+                rbc_value_register(stack, activation, access.result)->bits = (uint64_t)code;
+        }
         break;
     }
     case XR_RBC_VALUE_HOST_ENV_GET:

@@ -28,7 +28,7 @@ typedef struct Probe {
     XrtManagedFrame *frame;
     XrtTaskHandle child, peer;
     XrtConnectWait wait;
-    XrtBoundClass binding;
+    XrtBoundClass binding, other_binding;
     struct Probe *batch_gate;
     unsigned submitted;
     uint8_t batch_index;
@@ -186,7 +186,16 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
             CHECK(xrt_managed_slot_borrow(probe->frame, 2, &alias) == XRT_MANAGED_OK &&
                 xrt_connect_socket_borrow(alias, probe->binding.plan, &fd));
             CHECK(xr_socket_send(fd, &probe->batch_index, sizeof(probe->batch_index)) == 1);
+            if (probe->batch_index % 2 == 0) {
+                size_t finalizers = xrt_billing_finalizer_count(billing);
+                CHECK(finalizers && xrt_connect_socket_close(alias, probe->binding.plan) == XRT_MANAGED_OK);
+                CHECK(!xrt_connect_socket_borrow(alias, probe->binding.plan, &fd));
+                CHECK(xrt_billing_finalizer_count(billing) == finalizers - 1);
+                CHECK(xrt_connect_socket_close(alias, probe->binding.plan) == XRT_MANAGED_OK);
+                CHECK(xrt_billing_finalizer_count(billing) == finalizers - 1);
+            }
         } else {
+            CHECK(xrt_connect_socket_close(owner, probe->other_binding.plan) == XRT_MANAGED_ARGUMENT);
             CHECK(socket_is_open(fd));
             CHECK(xrt_billing_finalizer_count(billing) == 1);
         }
@@ -200,6 +209,8 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
         xr_socket_t fd = XR_INVALID_SOCKET;
         CHECK(!xrt_connect_socket_borrow(owner, probe->binding.plan, &fd) &&
             status == (probe->mode == REFUSE ? XR_OS_CONNECT_REFUSED : XR_OS_CONNECT_TIMEOUT));
+        CHECK(xrt_connect_socket_close(owner, probe->binding.plan) == XRT_MANAGED_OK);
+        CHECK(!xrt_billing_finalizer_count(billing));
     }
     return (XrtTaskStep){0};
 }
@@ -267,6 +278,8 @@ static void connect_run(void *context) {
     s->requested_workers = 1;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     XrtValueImagePlans *plans = socket_binding(&probe->binding);
+    XrtValueImagePlans *other_plans = socket_binding(&probe->other_binding);
+    CHECK(probe->binding.plan != probe->other_binding.plan);
     CHECK(xrt_sched_spawn(s, begin_connect, probe, 0, NULL, 0, &probe->child) == XRT_MANAGED_OK);
     XrtTaskResult ready;
     CHECK(xrt_sched_await(s, probe->child, &ready) == XRT_MANAGED_OK && !probe->frame &&
@@ -281,6 +294,7 @@ static void connect_run(void *context) {
         xr_cond_broadcast(&probe->changed);
         xr_mutex_unlock(&probe->lock);
     }
+    xrt_value_image_drop(&other_plans);
     xrt_value_image_drop(&plans);
 }
 

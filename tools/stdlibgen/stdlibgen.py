@@ -878,7 +878,7 @@ def validate_source_provider_bridges(
         body_start_line = source_line(text, open_index + 1)
         body = text[open_index + 1 : close_index]
         field_re = re.compile(
-            r"^(?:(public|private)\s+)?(static\s+)?"
+            r"^(?:(public|private)\s+)?(static\s+)?(?:const\s+)?"
             r"([A-Za-z_][A-Za-z0-9_]*)\s*:\s*"
             r"([A-Za-z_][A-Za-z0-9_]*)(?:\s*=.*)?$"
         )

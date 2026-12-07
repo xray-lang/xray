@@ -340,3 +340,4 @@ XR_LIR_OP(NET_CONN_CODE, "net_conn_code", 1)
 /* Borrow the first Class formal for an i64 read-modify-write. The high
  * bits name its atomic field and the low bits name the memory order. */
 XR_LIR_OP(CLASS_ATOMIC_I64_FETCH_ADD, "class_atomic_i64_fetch_add", 2)
+XR_LIR_OP(NET_CONN_CLOSE, "net_conn_close", 1)

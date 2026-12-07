@@ -615,20 +615,20 @@ XRAY_API XrtManagedStatus xrt_native_net_connect_finish(XrtConnectWait *wait) {
     return xrt_native_connect_finish(wait, &status);
 }
 
+XRAY_API void xrt_native_net_conn_close(const XrtValueImage *image, uint32_t type,
+    XrtManagedHeader *owner, uint32_t source) {
+    XrtBoundClass binding = native_class_bound(image, type, source);
+    XrtManagedStatus status = xrt_connect_socket_close(owner, binding.plan);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
 XRAY_API int64_t xrt_native_net_conn_last_code(const XrtValueImage *image, uint32_t type,
     const XrtManagedHeader *owner, uint32_t source) {
     XrtBoundClass binding = native_class(image, type, source);
-    XrOsConnectStatus status;
-    if (!xrt_connect_socket_status(owner, binding.plan, &status))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    switch (status) {
-    case XR_OS_CONNECT_OK: return 0;
-    case XR_OS_CONNECT_TIMEOUT: return 1;
-    case XR_OS_CONNECT_RESET: return 3;
-    case XR_OS_CONNECT_REFUSED: return 4;
-    case XR_OS_CONNECT_INVALID: return 8;
-    default: return 7;
-    }
+    int64_t code;
+    XrtManagedStatus status = xrt_connect_socket_last_code(owner, binding.plan, &code);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return code;
 }
 
 XRAY_API void xrt_native_host_file_open_write(uint32_t callable, const XrtNativeFileOpen *call, uint32_t source) {

@@ -1343,6 +1343,9 @@ def render_net_connect(declarations):
         ('__connLastCode', 'NET_CONN_LAST_CODE', 'i64', 'I64',
          (('storage', '__NetConnStorage', 'NET_CONN_STORAGE'),),
          '', 'net_last_code', 'xrt_net_last_code', 'normal', ()),
+        ('__closeConn', 'NET_CONN_CLOSE', '()', 'UNIT',
+         (('conn', 'NetConn', 'NET_CONN'),),
+         '', 'net_close_handle', 'xrt_net_close', 'normal', ('netpoll',)),
     )
     lines, rows = [], []
     for name, identity, result, result_term, params, owner, vm, aot, binding, caps in contracts:

@@ -58,6 +58,10 @@ static bool source_net_declare(SourceContext *ctx) {
         const XrXirType connect[] = {XR_XIR_STRING, XR_XIR_I64, XR_XIR_I64}, connected[] = {storage->type};
         if (!source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONNECT_FD, connect, 3, storage->type) ||
             !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE, connected, 1, XR_XIR_I64)) return false;
+        SourceName *wrapper = find_name(ctx, ctx->names[m], "NetConn");
+        if (wrapper && (wrapper->kind != SOURCE_NOMINAL ||
+            !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_CLOSE, &wrapper->type, 1, XR_XIR_UNIT)))
+            return false;
     }
     ctx->module = saved_module;
     ctx->function = saved_function;
