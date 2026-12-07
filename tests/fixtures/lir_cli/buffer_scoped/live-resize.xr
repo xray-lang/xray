@@ -1,0 +1,10 @@
+import mem
+
+fn run() {
+    var buffer = mem.allocZeroed(4)
+    const alias = buffer
+    const bytes = buffer.asBytes()
+    print(alias.resize(12))
+    print(bytes[0])
+}
+run()

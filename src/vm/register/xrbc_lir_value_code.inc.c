@@ -796,6 +796,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             i->op == XR_LIR_BUFFER_LENGTH ? XR_RBC_VALUE_BUFFER_LENGTH : XR_RBC_VALUE_BUFFER_BORROW_PTR;
         access.index = (uint32_t)i->bits;
         break;
+    case XR_LIR_BUFFER_RESIZE:
+        access.operation = XR_RBC_VALUE_BUFFER_RESIZE;
+        access.index = (uint32_t)i->bits;
+        break;
     case XR_LIR_NET_LISTEN:
         access.operation = XR_RBC_VALUE_NET_LISTEN;
         access.index = (uint32_t)i->bits;

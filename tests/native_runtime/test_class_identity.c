@@ -871,6 +871,11 @@ static void buffer_storage_ownership(void) {
     OK(xrt_buffer_storage_allocate(frame, 1, buffer, aligned, 16, 4096));
     OK(xrt_buffer_storage_bytes(slot_owner(frame, 1), buffer, &bytes, &length));
     CHECK(bytes && !((uintptr_t)bytes % 4096) && length == 16);
+    bool resized = false;
+    OK(xrt_buffer_storage_resize(slot_owner(frame, 1), buffer, 31, &resized));
+    CHECK(resized);
+    OK(xrt_buffer_storage_bytes(slot_owner(frame, 1), buffer, &bytes, &length));
+    CHECK(bytes && !((uintptr_t)bytes % 4096) && length == 31);
     OK(xrt_managed_slot_drop(frame, 1));
     OK(xrt_buffer_storage_allocate(frame, 1, buffer, zeroed, 0, 0));
     OK(xrt_buffer_storage_bytes(slot_owner(frame, 1), buffer, &bytes, &length));
@@ -963,6 +968,65 @@ static void buffer_storage_ownership(void) {
     OK(xrt_array_slice_clear(reopened.frame,second_home.value,second_home.temporary,0,1));
     OK(xrt_buffer_storage_length(replacement, buffer, &observed));
     CHECK(observed == 4096);
+
+    typedef struct ReadWindows { XrtReadonlyWindowBundle first, second, sub, temporary; } ReadWindows;
+    const size_t read_offsets[] = {offsetof(ReadWindows, first.hold), offsetof(ReadWindows, second.hold),
+        offsetof(ReadWindows, sub.hold), offsetof(ReadWindows, temporary.hold)};
+    const XrtManagedFrameSpec read_layout = {.slot_count=4,.payload_size=sizeof(ReadWindows),
+        .payload_alignment=alignof(ReadWindows),.owned_offsets=read_offsets};
+    XrtManagedFrameLocations reading = {0};
+    OK(xrt_managed_frame_enter_locations(root, &read_layout, &reading));
+    ReadWindows *views = reading.payload;
+    const XrtInlineValueHome left = {reading.frame,&views->first,&views->temporary,0,3};
+    const XrtInlineValueHome right = {reading.frame,&views->second,&views->temporary,1,3};
+    const XrtInlineValueHome sub = {reading.frame,&views->sub,&views->temporary,2,3};
+    OK(xrt_buffer_storage_readonly_window(&left, replacement, buffer));
+    OK(xrt_buffer_storage_readonly_window(&right, replacement, buffer));
+    OK(xrt_window_range_reborrow(&sub, XRT_BACKING_ARRAY_U8, &views->first.value, 1, 3, false));
+    const unsigned char *actual = NULL;
+    OK(xrt_buffer_readonly_loan_bytes(&views->sub.value, &actual));
+    CHECK(actual == bytes + 1 && views->first.hold == views->sub.hold && views->second.hold != views->first.hold);
+    OK(xrt_window_read_bits(&views->sub.value, XRT_BACKING_ARRAY_U8, 0, &bits));
+    CHECK(bits == 9);
+    CHECK(xrt_window_read_bits(&views->sub.value, XRT_BACKING_ARRAY_U8, 2, &bits) == XRT_MANAGED_BOUNDS &&
+        bits == 9);
+    CHECK(xrt_buffer_storage_mutable_window(&second_home, replacement, buffer, matching, pointer, 4) ==
+        XRT_MANAGED_ARGUMENT);
+    resized = false;
+    CHECK(xrt_buffer_storage_resize(replacement, buffer, 2, &resized) == XRT_MANAGED_ARGUMENT && !resized);
+    OK(xrt_array_slice_clear(reading.frame,left.value,left.temporary,0,3));
+    OK(xrt_array_slice_clear(reading.frame,right.value,right.temporary,1,3));
+    CHECK(xrt_buffer_storage_resize(replacement, buffer, 2, &resized) == XRT_MANAGED_ARGUMENT && !resized);
+    OK(xrt_array_slice_clear(reading.frame,sub.value,sub.temporary,2,3));
+
+    /* A refund and unchanged origin distinguish rollback from retiring an
+     * alias or replacing the bytes before a failed allocation. */
+    before = xrt_billing_owner_stats(billing);
+    xrt_billing_owner_fail_after(billing, 0);
+    CHECK(xrt_buffer_storage_resize(replacement, buffer, 2, &resized) == XRT_MANAGED_OOM && !resized);
+    CHECK(xrt_buffer_storage_readonly_window(&left, replacement, buffer) == XRT_MANAGED_OOM && !views->first.hold);
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    after = xrt_billing_owner_stats(billing);
+    CHECK(before.bytes == after.bytes && before.blocks == after.blocks);
+    const uint8_t *previous_bytes = bytes;
+    OK(xrt_buffer_storage_bytes(replacement, buffer, &bytes, &length));
+    CHECK(bytes == previous_bytes && length == 4096 && bytes[0] == 7 && bytes[1] == 9);
+    OK(xrt_buffer_pointer_range(matching, pointer, replacement, buffer, 4096, &offset));
+
+    OK(xrt_managed_slot_drop(frame, 1));
+    OK(xrt_buffer_storage_borrow_pointer(frame, 1, pointer, replacement, buffer));
+    XrtManagedHeader *alias = slot_owner(frame, 1);
+    OK(xrt_buffer_storage_resize(replacement, buffer, 4096, &resized));
+    CHECK(resized);
+    CHECK(xrt_buffer_pointer_range(matching, pointer, replacement, buffer, 0, &offset) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_pointer_range(alias, pointer, replacement, buffer, 0, &offset) == XRT_MANAGED_ARGUMENT);
+    OK(xrt_buffer_storage_resize(replacement, buffer, 2, &resized));
+    OK(xrt_buffer_storage_bytes(replacement, buffer, &bytes, &length));
+    CHECK(length == 2 && bytes[0] == 7 && bytes[1] == 9);
+    OK(xrt_buffer_storage_resize(replacement, buffer, 0, &resized));
+    OK(xrt_buffer_storage_readonly_window(&left, replacement, buffer));
+    OK(xrt_window_length(&views->first.value, &observed));
+    CHECK(!observed && xrt_window_read_bits(&views->first.value, XRT_BACKING_ARRAY_U8, 0, &bits) == XRT_MANAGED_BOUNDS);
     OK(xrt_managed_root_destroy(&foreign_root));
     OK(xrt_managed_root_destroy(&root));
     CHECK(xrt_billing_live_values(billing, &live) && !live.bytes && !live.objects);

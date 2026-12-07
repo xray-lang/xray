@@ -3232,16 +3232,26 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status == XRT_MANAGED_OK) status = rbc_value_publish_leaf(activation, access.result);
         break;
     }
-    case XR_RBC_VALUE_BUFFER_LENGTH: {
+    case XR_RBC_VALUE_BUFFER_LENGTH: case XR_RBC_VALUE_BUFFER_RESIZE: {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
         const XrtManagedHeader *owner = NULL;
         XrtBoundClass binding = {0};
         status = rbc_value_buffer_binding(module, stack, home->type, &binding);
         if (status == XRT_MANAGED_OK)
             status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), home, &owner);
-        int64_t length;
-        if (status == XRT_MANAGED_OK) status = xrt_buffer_storage_length(owner, binding, &length);
-        if (status == XRT_MANAGED_OK) rbc_value_register(stack, activation, access.result)->bits = (uint64_t)length;
+        if (status != XRT_MANAGED_OK) break;
+        uint64_t result = 0;
+        if (access.operation == XR_RBC_VALUE_BUFFER_LENGTH) {
+            int64_t length = 0;
+            status = xrt_buffer_storage_length(owner, binding, &length);
+            result = (uint64_t)length;
+        } else {
+            int64_t length = xr_rbc_signed(rbc_value_register(stack, activation, access.other)->bits);
+            bool resized = false;
+            status = xrt_buffer_storage_resize(owner, binding, length, &resized);
+            result = resized;
+        }
+        if (status == XRT_MANAGED_OK) rbc_value_register(stack, activation, access.result)->bits = result;
         break;
     }
     case XR_RBC_VALUE_NET_LISTEN: {

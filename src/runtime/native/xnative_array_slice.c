@@ -25,6 +25,12 @@ static XrtManagedStatus slice_span(const XrtReadonlyWindow *slice, XrtBackingArr
     const unsigned char **output) {
     if (!slice || !slice->owner || !array_window_kind(kind))
         return XRT_MANAGED_ARGUMENT;
+    if (kind == XRT_BACKING_ARRAY_U8 && xrt_managed_owner_kind(slice->owner,XRT_OWNER_KIND_BUFFER_LOAN)) {
+        const unsigned char *data = NULL;
+        XrtManagedStatus status = xrt_buffer_readonly_loan_bytes(slice, &data);
+        if (status == XRT_MANAGED_OK && output) *output = data;
+        return status;
+    }
     size_t stride = xrt_backing_array_stride(kind), length;
     const unsigned char *data;
     if (kind == XRT_BACKING_ARRAY_U8 && xrt_backing_string_matches(slice->owner)) {

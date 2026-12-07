@@ -1,4 +1,4 @@
-"""Run the actual std.mem allocation and length leaves in both products."""
+"""Run actual std.mem Buffer ownership and byte views in both products."""
 import os
 from pathlib import Path
 import sys
@@ -75,12 +75,16 @@ def main():
         pair(source, "allocate", b"0\n0\n4096\n17\n33\n33\n")
         pair(demo, "original", frozen)
         pair(scopes / "readback.xr", "readback", b"after scope: 7, 9, 0, 0, 4\n")
+        pair(scopes / "readonly-resize.xr", "readonly-resize",
+             b"4\n42\n18\n0\ntrue\n12\n42\n18\n0\ntrue\n4\n42\n18\n0\ntrue\n4\n42\n18\n0\ntrue\n0\n")
         pair(scopes / "business-error.xr", "business-error", b"caught\nafter error: 7\n")
         pair(scopes / "panic-uncaught.xr", "panic", b"", b"callback panic")
         pair(scopes / "cancel.xr", "cancel", b"3\ntrue\nroot\n", workers=2)
 
         for name, reason in (("wrong-owner", b"view lifetime normalization"),
-                             ("suspension", b"Buffer callback may suspend")):
+                             ("suspension", b"Buffer callback may suspend"),
+                             ("live-resize", b"view lifetime normalization"),
+                             ("readonly-write", b"indexed view assignment requires an admitted MutSlice")):
             source_path = scopes / (name + ".xr")
             register = proc.run([cli, "run", source_path], cwd=work, env=env, timeout=30)
             native = proc.run([cli, "build", source_path, "-o", work / "rejected"],

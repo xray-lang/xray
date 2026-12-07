@@ -1,0 +1,32 @@
+import mem
+
+fn observe(buffer: mem.Buffer) {
+    const whole = buffer.asBytes()
+    const second = buffer.asBytes()
+    const middle: Slice<u8> = whole[1:3]
+    print(len(whole))
+    print(second[0])
+    print(middle[0])
+    print(middle[1])
+}
+
+fn run() {
+    var buffer = mem.allocZeroed(4)
+    unsafe {
+        mem.withSliceMut<u8>(buffer.borrowPtr(), len(buffer), ref buffer, fn(view: MutSlice<u8>) {
+            view[0] = 42
+            view[1] = 18
+        })
+    }
+
+    observe(buffer)
+    print(buffer.resize(12))
+    observe(buffer)
+    print(buffer.resize(4))
+    observe(buffer)
+    print(buffer.resize(4))
+    observe(buffer)
+    print(buffer.resize(-1))
+    print(len(buffer.asBytes()))
+}
+run()

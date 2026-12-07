@@ -21,6 +21,7 @@ XR_FUNC XrtManagedStatus xrt_buffer_storage_length(const XrtManagedHeader *, Xrt
 
 /* The caller must hold the authenticated storage owner. A later loan uses
  * this backing in place and can pin the same owner for its lifetime. */
+/* For inspection in a quiescent activation. Published Slice bytes use a loan. */
 XR_FUNC XrtManagedStatus xrt_buffer_storage_bytes(const XrtManagedHeader *, XrtBoundClass,
     const uint8_t **, size_t *);
 
@@ -28,5 +29,9 @@ XR_FUNC XrtManagedStatus xrt_buffer_storage_mutable_window(const XrtInlineValueH
     const XrtManagedHeader *owner, XrtBoundClass storage_type,
     const XrtManagedHeader *pointer, XrtBoundClass pointer_type, int64_t count);
 XR_FUNC XrtManagedStatus xrt_buffer_loan_span(const XrtMutableWindow *, unsigned char **);
+XR_FUNC XrtManagedStatus xrt_buffer_storage_readonly_window(const XrtInlineValueHome *,
+    const XrtManagedHeader *, XrtBoundClass);
+XR_FUNC XrtManagedStatus xrt_buffer_readonly_loan_bytes(const XrtReadonlyWindow *, const unsigned char **);
+XR_FUNC XrtManagedStatus xrt_buffer_storage_resize(const XrtManagedHeader *, XrtBoundClass, int64_t, bool *);
 
 #endif

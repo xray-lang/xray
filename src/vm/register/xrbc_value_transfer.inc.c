@@ -322,6 +322,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             if (!rbc_value_flow_read(state, code, args[0], &incoming) ||
                 !rbc_value_flow_read(state, code, args[1], &incoming) ||
                 !rbc_value_flow_bits(state, code, args[2])) return false;
+        } else if (access.index==XR_LIR_SLICE_OP_BUFFER_NEW) {
+            if (!rbc_value_flow_read(state, code, args[0], &incoming)) return false;
         } else if (access.index==XR_LIR_SLICE_OP_NEW || access.index==XR_LIR_SLICE_OP_MUT_NEW) {
             bool string=rbc_value_slice_string(access);
             bool binding;
@@ -429,6 +431,10 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             rbc_value_flow_bits(state, code, access.other) && rbc_value_flow_bits(state, code, access.window);
     case XR_RBC_VALUE_BUFFER_BORROW_PTR:
         return rbc_value_flow_read(state, code, access.source, &incoming);
+    case XR_RBC_VALUE_BUFFER_RESIZE:
+        return rbc_value_flow_read(state, code, access.source, &incoming) &&
+            rbc_value_flow_bits(state, code, access.other) &&
+            rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_BUFFER_ALLOC:
         return rbc_value_flow_bits(state, code, access.source) &&
             (!access.other || rbc_value_flow_bits(state, code, access.other));

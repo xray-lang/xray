@@ -47,7 +47,7 @@
 #include "../xir/xxir_os_native.h"
 #include "../xir/xxir_native_callable.h"
 #include "../xir/xxir_view_types_internal.h"
-#include "../xir/xxir_construction.h"
+#include "../xir/xxir_construction_internal.h"
 #include "../xir/xxir_target.h"
 #include "../xir/xxir_task_result.h"
 #include "../shared/xnative_host_leaf.h"
@@ -2623,8 +2623,44 @@ static bool lower_direct_call_valid(Lower *c, uint32_t callee, bool invoke) {
 static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth);
 static bool lower_buffer_scoped_admit(Lower *, const XrXirFunction *, const XrXirInstruction *);
 
+/* Checked certifies the direct receiver-to-storage return. Keep its natural
+ * Slice in the caller's ownership plan instead of a second return keeper. */
+static const XrXirBorrowReturn *lower_buffer_bytes_call(const Lower *c, const XrXirFunction *f,
+    const XrXirInstruction *op, uint32_t *receiver) {
+    uint32_t target;
+    if (op->op == XR_XIR_CALL) {
+        if (op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count ||
+            op->args[1] != 1 || op->args[0] >= f->operand_count)
+            return NULL;
+        target = (uint32_t)op->immediate;
+        *receiver = f->operands[op->args[0]];
+    } else if (op->op == XR_XIR_CALL_INDIRECT) {
+        const LowerClassCall *method = lower_class_call(c, c->function, (uint32_t)(op - f->instructions));
+        if (!method || method->override_count || op->args[1]) return NULL;
+        target = method->callee - 1;
+        *receiver = method->receiver;
+    } else return NULL;
+    const XrXirConstruction *construction = xr_xir_compile_artifact_construction(c->request->closed);
+    const XrXirBorrowReturn *row = xir_borrow_return_find(construction, target);
+    if (!row || row->native_callable != XR_NATIVE_CALLABLE_BUFFER_AS_BYTES || row->receiver || row->field)
+        return NULL;
+    XrXirType type = xr_xir_operand_type(f, *receiver);
+    const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
+    return xir_mem_buffer_type(c->source->types, type) && node->nominal.declaration == row->nominal &&
+        op->type == c->source->functions[target].result ? row : NULL;
+}
+
+static bool lower_buffer_bytes_admit(Lower *c, XrXirType receiver, XrXirType result) {
+    c->views = c->arrays = true;
+    return lower_receive_type(c, receiver) && lower_receive_type(c, XR_XIR_BUFFER_STORAGE) &&
+        lower_receive_type(c, result);
+}
+
 static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     if (lower_buffer_scoped_call(c, op)) return lower_buffer_scoped_admit(c, f, op);
+    uint32_t buffer_receiver;
+    if (lower_buffer_bytes_call(c, f, op, &buffer_receiver))
+        return lower_buffer_bytes_admit(c, xr_xir_operand_type(f, buffer_receiver), op->type);
     if (op->op == XR_XIR_JSON_VALUE_INJECT) {
         XrXirType input = xr_xir_operand_type(f, op->args[0]);
         if (xr_xir_json_scalar_array_element(c->source->types, input) != XR_XIR_UNIT ||
@@ -2642,6 +2678,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
          * imported by the module that defines the base class. */
         const LowerClassCall *method = lower_class_call(c,c->function,c->instruction + 1);
         if (!method) return lower_unsupported(c,xr_xir_op_name(op->op));
+        if (lower_buffer_bytes_call(c, f, op + 1, &buffer_receiver))
+            return lower_buffer_bytes_admit(c, xr_xir_operand_type(f, buffer_receiver), op[1].type);
         bool invoke = op[1].op == XR_XIR_INVOKE_INDIRECT;
         if (!lower_receive_type(c,xr_xir_operand_type(f,method->receiver)) ||
             !lower_call_target_valid(c,method->callee - 1,invoke,true) || !lower_mark(c,method->callee - 1)) return false;
@@ -3183,7 +3221,8 @@ static uint32_t lower_buffer_native(const Lower *c, uint32_t function) {
     const XrXirModule *source = c->source;
     uint32_t id = source->declarations->functions[function].native_callable;
     return ((id >= XR_NATIVE_CALLABLE_BUFFER_ALLOCATE && id <= XR_NATIVE_CALLABLE_BUFFER_LENGTH) ||
-        id == XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR) && xir_native_callable_verify(source, function) == XR_XIR_OK ? id : 0;
+        id == XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR || id == XR_NATIVE_CALLABLE_BUFFER_RESIZE) &&
+        xir_native_callable_verify(source, function) == XR_XIR_OK ? id : 0;
 }
 
 static bool lower_buffer_scoped_call(const Lower *c, const XrXirInstruction *op) {
@@ -6899,9 +6938,12 @@ static bool lower_buffer_body(Lower *c, uint32_t index, uint32_t id) {
     XrLirValue arguments[2] = {{0}}, result = {0};
     const bool length = id == XR_NATIVE_CALLABLE_BUFFER_LENGTH;
     const bool pointer = id == XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR;
-    const uint32_t count = id == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ALIGNED ? 2u : 1u;
-    const XrLirInstruction call = {.op=length ? XR_LIR_BUFFER_LENGTH : pointer ? XR_LIR_BUFFER_BORROW_PTR : XR_LIR_BUFFER_ALLOC,
-        .type=lower_type(c, c->source->functions[index].result),.operands=arguments,.operand_count=count,.bits=id};
+    const bool resize = id == XR_NATIVE_CALLABLE_BUFFER_RESIZE;
+    const uint32_t count = c->source->functions[index].parameter_count;
+    const XrLirOp operation = length ? XR_LIR_BUFFER_LENGTH : pointer ? XR_LIR_BUFFER_BORROW_PTR :
+        resize ? XR_LIR_BUFFER_RESIZE : XR_LIR_BUFFER_ALLOC;
+    const XrLirInstruction call = {.op=operation,.type=lower_type(c, c->source->functions[index].result),
+        .operands=arguments,.operand_count=count,.bits=id};
     const XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operands=&result,.operand_count=1};
     return lower_build(c, xr_lir_define_function(c->module, function)) &&
         lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) &&

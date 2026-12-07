@@ -27,11 +27,15 @@ XRAY_API void xrt_native_buffer_storage_allocate(const XrtValueImage *, uint32_t
     size_t temporary, uint32_t callable, int64_t length, int64_t alignment, uint32_t source);
 XRAY_API void xrt_native_buffer_storage_borrow_pointer(const XrtValueImage *, uint32_t pointer_type,
     XrtManagedFrame *, size_t temporary, const XrtManagedHeader *, uint32_t storage_type, uint32_t source);
+XRAY_API XrtManagedStatus xrt_native_buffer_readonly_window(const XrtValueImage *, const XrtInlineValueHome *,
+    const XrtManagedHeader *, uint32_t storage_type, uint32_t source);
 XRAY_API XrtManagedStatus xrt_native_buffer_mutable_window(const XrtValueImage *, const XrtInlineValueHome *,
     const XrtManagedHeader *, uint32_t storage_type, const XrtManagedHeader *, uint32_t pointer_type,
     int64_t length, uint32_t source);
 XRAY_API int64_t xrt_native_buffer_storage_length(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source);
+XRAY_API uint8_t xrt_native_buffer_storage_resize(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, int64_t length, uint32_t source);
 
 /* Requires an active synchronous execution and a source id from its source map.
  * The borrowed root lives until that execution exits. Initialization is lazy;

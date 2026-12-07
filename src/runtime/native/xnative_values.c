@@ -766,6 +766,11 @@ XRAY_API void xrt_native_buffer_storage_borrow_pointer(const XrtValueImage *imag
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 
+XRAY_API XrtManagedStatus xrt_native_buffer_readonly_window(const XrtValueImage *image, const XrtInlineValueHome *home,
+    const XrtManagedHeader *owner, uint32_t storage_type, uint32_t source) {
+    return xrt_buffer_storage_readonly_window(home, owner, native_class_bound(image, storage_type, source));
+}
+
 XRAY_API XrtManagedStatus xrt_native_buffer_mutable_window(const XrtValueImage *image, const XrtInlineValueHome *home,
     const XrtManagedHeader *owner, uint32_t storage_type, const XrtManagedHeader *pointer, uint32_t pointer_type,
     int64_t length, uint32_t source) {
@@ -781,6 +786,15 @@ XRAY_API int64_t xrt_native_buffer_storage_length(const XrtValueImage *image, ui
     XrtManagedStatus status = xrt_buffer_storage_length(owner, binding, &length);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     return length;
+}
+
+XRAY_API uint8_t xrt_native_buffer_storage_resize(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *owner, int64_t length, uint32_t source) {
+    XrtBoundClass binding = native_class_bound(image, type, source);
+    bool resized = false;
+    XrtManagedStatus status = xrt_buffer_storage_resize(owner, binding, length, &resized);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return resized;
 }
 
 XRAY_API int64_t xrt_native_net_listener_port(const XrtValueImage *image, uint32_t type,

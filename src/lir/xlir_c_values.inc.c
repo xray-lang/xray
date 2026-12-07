@@ -919,10 +919,16 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_values_publish_leaf(c, v->result, source);
         return true;
     }
-    if (v->op == XR_LIR_BUFFER_LENGTH) {
-        c_format(c, "    v%" PRIu32 " = xrt_native_buffer_storage_length(&xrl_value_image, %u, ",
-            v->result, c->homes->values[v->operands[0]].type);
+    if (v->op == XR_LIR_BUFFER_LENGTH || v->op == XR_LIR_BUFFER_RESIZE) {
+        bool resize = v->op == XR_LIR_BUFFER_RESIZE;
+        c_format(c, "    v%" PRIu32 " = %s(&xrl_value_image, %u, ",
+            v->result, resize ? "xrt_native_buffer_storage_resize" : "xrt_native_buffer_storage_length",
+            c->homes->values[v->operands[0]].type);
         c_value(c, v->operands[0]);
+        if (resize) {
+            c_text(c, ", ");
+            c_value(c, v->operands[1]);
+        }
         c_format(c, ", %u);\n", source);
         return true;
     }

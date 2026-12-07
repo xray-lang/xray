@@ -1577,7 +1577,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return from->kind == XRT_VALUE_CLASS && from->class_storage == XR_NATIVE_DECLARATION_BUFFER_STORAGE &&
             to->kind == XRT_VALUE_CLASS && to->class_storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR;
     }
-    case XR_RBC_VALUE_BUFFER_ALLOC: case XR_RBC_VALUE_BUFFER_LENGTH: {
+    case XR_RBC_VALUE_BUFFER_ALLOC: case XR_RBC_VALUE_BUFFER_LENGTH: case XR_RBC_VALUE_BUFFER_RESIZE: {
         bool allocate = a.operation == XR_RBC_VALUE_BUFFER_ALLOC;
         uint32_t owner = allocate ? a.result : a.source;
         if (!xr_rbc_module_code_owner(module) || !rbc_value_inline(module, code, owner, allocate)) return false;
@@ -1585,8 +1585,13 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         const XrtValueImageType *type = &image->types[rbc_value_home(code, owner)->type - 1];
         if (type->kind != XRT_VALUE_CLASS || type->class_storage != XR_NATIVE_DECLARATION_BUFFER_STORAGE)
             return false;
-        if (!allocate) return a.index == XR_NATIVE_CALLABLE_BUFFER_LENGTH && !a.other &&
-            rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
+        if (a.operation == XR_RBC_VALUE_BUFFER_LENGTH)
+            return a.index == XR_NATIVE_CALLABLE_BUFFER_LENGTH && !a.other &&
+                rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
+        if (a.operation == XR_RBC_VALUE_BUFFER_RESIZE)
+            return a.index == XR_NATIVE_CALLABLE_BUFFER_RESIZE && !a.first && !a.count && !a.window &&
+                rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
+                rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
         return rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
             (a.index == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ALIGNED ?
                 rbc_value_scalar(code, function, a.other, XR_RBC_BITS) :
