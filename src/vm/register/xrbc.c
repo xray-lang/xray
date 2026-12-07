@@ -20,6 +20,7 @@
 #include "xrbc_code_owner.h"
 #include "lir/xlir_string.h"
 #include "lir/xlir_map.h"
+#include "lir/xlir_callable.h"
 #include "base/xchecks.h"
 #include "shared/xr_atomic_order.h"
 #include "base/xmalloc.h"
@@ -151,7 +152,7 @@ typedef struct {
     RbcTaskGroup *group;
     bool group_wait;
     bool resuming_wait;
-    bool guarded_wait;
+    bool guarded_wait, guarded_dispatch;
     XrtTaskResult guarded_dependency;
     XrtManagedStatus scope_open_status;
     XrRbcRegister *slots;
@@ -1514,13 +1515,34 @@ static void xr_rbc_begin(XrRbcExecution *execution) {
     }
 }
 
-static void xr_rbc_dispatch_task(void *context) {
+static void xr_rbc_dispatch(void *context) {
     XrRbcExecution *execution = context;
-    execution->stack.task_wait = 0;
-    execution->stack.group_wait = false;
-    execution->stack.await_result = false;
     execution->pending->status = xr_rbc_execute(execution->module, &execution->stack,
         execution->pending->locations, &execution->pending->value, execution->entries);
+}
+
+static void xr_rbc_try_trace(XrRbcExecution *, XrRbcOutcome *);
+
+static void xr_rbc_dispatch_task(void *context) {
+    XrRbcExecution *execution = context;
+    XrRbcStack *stack = &execution->stack;
+    stack->task_wait = 0;
+    stack->group_wait = false;
+    stack->await_result = false;
+    xr_rbc_dispatch(execution);
+    if (execution->pending->status != rbc_guarded_dispatch_needed) return;
+
+    /* Synchronous callbacks use the same register loop even when they nest.
+     * Start a landing pad only on a turn that reaches the first guard. */
+    XrtExecutionFailure failure = {0};
+    stack->guarded_dispatch = true;
+    bool completed = xrt_execution_task_guard(xr_rbc_dispatch, execution, &failure);
+    stack->guarded_dispatch = false;
+    if (!completed && failure.kind == XRT_FAILURE_TRY_ASSERT) xr_rbc_try_trace(execution, execution->pending);
+    bool released = rbc_value_unwind_guarded_calls(stack);
+    if (!completed) xrt_execution_rethrow_take(&failure);
+    if (released && execution->pending->status == XR_RBC_OK)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);
 }
 
 typedef struct RbcRootResume {
@@ -1948,7 +1970,8 @@ XR_FUNC void xr_rbc_execution_enable_try_trace(XrRbcExecution *execution) {
 
 static void xr_rbc_try_trace(XrRbcExecution *execution,XrRbcOutcome *outcome) {
     const XrRbcStack *stack=&execution->stack;
-    if (!outcome->try_trace || stack->depth<2 || stack->depth-1>SIZE_MAX/sizeof(*outcome->try_callers)) return;
+    if (!outcome->try_trace || outcome->try_callers || stack->depth<2 ||
+        stack->depth-1>SIZE_MAX/sizeof(*outcome->try_callers)) return;
     outcome->try_callers=xr_malloc((stack->depth-1)*sizeof(*outcome->try_callers));
     if (!outcome->try_callers) return;
     for (size_t child=stack->depth-1;child>0;--child) {

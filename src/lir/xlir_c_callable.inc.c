@@ -65,7 +65,8 @@ static bool c_i64_ref_point(LirC *c, const XrLirInstructionView *v) {
 }
 static bool c_callable_point(LirC *c, const XrLirInstructionView *v) {
     return v->op == XR_LIR_FUNCTION_REF || v->op == XR_LIR_CALL_INDIRECT ||
-        v->op == XR_LIR_INVOKE_INDIRECT || v->op == XR_LIR_FUNCTION_WEAKEN || v->op == XR_LIR_FUNCTION_SCOPE_ENTER ||
+        v->op == XR_LIR_INVOKE_INDIRECT || v->op == XR_LIR_GUARDED_UNIT_CALL ||
+        v->op == XR_LIR_FUNCTION_WEAKEN || v->op == XR_LIR_FUNCTION_SCOPE_ENTER ||
         v->op == XR_LIR_FUNCTION_SCOPE_LEAVE || v->op == XR_LIR_FUNCTION_BIND ||
         (v->op == XR_LIR_CELL_NEW && v->type == XR_LIR_I64_CELL) ||
         ((v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE) &&
@@ -178,12 +179,13 @@ static bool c_callable_admit(LirC *c, const XrLirInstructionView *v) {
         }
         c->callable_used[v->callee - 1] = 1;
         c_visit(c, v->callee);
-    } else if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) {
+    } else if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT || v->op == XR_LIR_GUARDED_UNIT_CALL) {
         XrLirCallableType signature;
         if (!c_callable_type(c,c_value_type(c,v->operands[0]),&signature)) {
             c_error(c,XR_LIR_C_INVALID_LIR,"indirect call has no verified value signature"); return false;
         }
         if (!c_callable_signature_admit(c,signature)) return false;
+        if (v->op == XR_LIR_GUARDED_UNIT_CALL) c->runtime = true;
     }
     return c_request_poll(c);
 }
@@ -573,6 +575,23 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         c_format(c,"    v%" PRIu32 " = (XrtFunction){&xrl_entry_%" PRIu32 ", ",v->result,v->callee);
         if (v->operand_count) c_format(c,"(uintptr_t)&xrl_env_%" PRIu32,v->result); else c_text(c,"0");
         c_text(c,", NULL};\n");
+    } else if (v->op == XR_LIR_GUARDED_UNIT_CALL) {
+        XrLirInstructionView cleanup;
+        if (c_callable_can_step(c, c_value_type(c, v->operands[0])) ||
+            !xr_lir_class_bool_cleanup(c->request->module, v->callee, &cleanup)) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "guarded callback lost its registered release");
+            return;
+        }
+        const XrLirValueHome *receiver = &c->homes->values[v->operands[1]];
+        c_text(c, "    xrt_native_guarded_unit_call(((const XrlFnEntry *)");
+        c_value(c, v->operands[0]);
+        c_format(c, ".entry)->s%" PRIu32 ", ", c_value_type(c, v->operands[0]));
+        c_value(c, v->operands[0]);
+        c_text(c, ".environment, &(XrtNativeClassField){");
+        c_value(c, v->operands[1]);
+        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")}, "
+            "UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "));\n", receiver->type,
+            (uint32_t)cleanup.bits, (uint32_t)(cleanup.bits >> 32), source);
     } else if (v->op == XR_LIR_CALL_INDIRECT) {
         bool owned = v->result && c_values_owned_type(c,v->type);
         if (owned) c_values_ensure(c,source);

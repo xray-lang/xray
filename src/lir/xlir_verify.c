@@ -1405,7 +1405,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         !xr_lir_test_deadline_guard(v->op, v->bits))
         goto invalid;
     if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO &&
-         v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_GENERATOR_NEW && v->op != XR_LIR_CHECKED_DIRECT_CALL && v->callee) ||
+         v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_GENERATOR_NEW && v->op != XR_LIR_CHECKED_DIRECT_CALL &&
+         v->op != XR_LIR_GUARDED_UNIT_CALL && v->callee) ||
         (v->op != XR_LIR_CALL_INTRINSIC && v->intrinsic))
         goto invalid;
     if (v->op == XR_LIR_SLICE_CLEANUP || v->op == XR_LIR_SLICE_FORMAL_CLEANUP) {
@@ -1478,6 +1479,18 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     }
     if (v->op == XR_LIR_STRING_LITERAL) {
         if (v->type != XR_LIR_STRING || !v->bits || v->bits > m->literal_count) goto invalid;
+        return XR_LIR_OK;
+    }
+    if (v->op == XR_LIR_GUARDED_UNIT_CALL) {
+        XrLirCallableType signature;
+        if (v->type != XR_LIR_UNIT || v->result || !v->source.path || !v->source.line || !v->source.column ||
+            f->cleanup_owner || f->consumed_parameter_count || f->parameter_count != 2 ||
+            f->parameters[0] != v->operands[1] || f->parameters[1] != v->operands[0] ||
+            !v->callee || v->callee > m->function_count || !xr_lir_class_payload(m, f->parameter_types[0], NULL) ||
+            xr_lir_callable_type_view(m, f->parameter_types[1], &signature) != XR_LIR_OK ||
+            signature.flags != XR_LIR_CALLABLE_NO_SUSPEND || signature.throws ||
+            signature.parameter_count || signature.result != XR_LIR_UNIT)
+            goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_FUNCTION_REF || v->op == XR_LIR_CALL_INDIRECT ||
@@ -1869,6 +1882,14 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
                     return xr_lir_internal_error(d, "task unwind release requires a guarded failure exit",
                         index + 1, b + 1, i + 1, &v->source);
             }
+            if (v->op == XR_LIR_GUARDED_UNIT_CALL &&
+                (!f->has_cleanups || !block->cleanup || block->cleanup->frontier != v->callee ||
+                 f->callable_parameter_count != 1 || !f->callable_parameters ||
+                 f->callable_parameters[0].parameter != 1 ||
+                 f->callable_parameters[0].contract.mode != XR_PARAM_READ ||
+                 f->callable_parameters[0].contract.escaping))
+                return xr_lir_internal_error(d, "guarded callback requires its borrowed formal and active release",
+                    index + 1, b + 1, i + 1, &v->source);
             if (v->op == XR_LIR_ARITHMETIC_PANIC &&
                 (!f->has_cleanups || !block->cleanup || !block->cleanup->frontier))
                 return xr_lir_internal_error(d, "arithmetic panic requires an active cleanup frontier",
@@ -3563,8 +3584,9 @@ static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagn
             const XrLirBlockData *block = &body->blocks[b];
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
                 const XrLirInstructionView *v = &block->instructions[i].view;
-                bool indirect = v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT;
-                uint32_t callee = indirect && buffer ? lir_scoped_target(body, v) : 0;
+                bool guarded = v->op == XR_LIR_GUARDED_UNIT_CALL;
+                bool indirect = v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT || guarded;
+                uint32_t callee = indirect && buffer && !guarded ? lir_scoped_target(body, v) : 0;
                 if (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE || v->op == XR_LIR_CHECKED_DIRECT_CALL)
                     callee = v->callee;
                 if (xr_lir_internal_suspend_point(v->op) || (indirect && !callee) ||

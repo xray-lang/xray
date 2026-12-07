@@ -374,6 +374,9 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
                 .operation=XR_RBC_FUNCTION_SCOPE_LEAVE,.destination=access.other})) return false;
         return !access.source || rbc_value_flow_write(state,code,access.result,incoming);
     }
+    case XR_RBC_VALUE_GUARDED_UNIT_CALL:
+        return rbc_value_flow_read(state, code, access.source, &incoming) &&
+            rbc_value_flow_read(state, code, access.other, &incoming);
     case XR_RBC_VALUE_FUNCTION_CALL:
         if (!rbc_value_flow_read(state,code,access.source,&incoming)) return false;
         for (uint32_t p=0;p<access.count;++p)

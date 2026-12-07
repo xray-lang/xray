@@ -2505,6 +2505,21 @@ static uint32_t lower_managed_append_target(const Lower *c, const XrXirFunction 
         lower_managed_append_body(c, callee) ? target + 1 : 0;
 }
 
+static bool lower_guarded_unit_call(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op,
+    uint32_t frontier) {
+    uint32_t parent, handler;
+    if (op->op != XR_XIR_CALL_INDIRECT || op->type != XR_XIR_UNIT || op->args[1] ||
+        f->parameter_count != 2 || op->immediate != 1 || !frontier ||
+        xr_xir_function_parameter_escaping(f, 1) ||
+        xr_xir_cleanup_frontier(f, frontier, &parent, &handler) != XR_XIR_OK || parent || handler ||
+        !lower_class_bool_cleanup_chain(c, f, frontier)) return false;
+    const XrXirTypeNode *callable = xr_xir_type_node(c->source->types, f->parameters[1]);
+    return callable && callable->kind == XR_XIR_TYPE_CALLABLE &&
+        (callable->flags & (XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_REST)) ==
+            XR_XIR_CALLABLE_NO_SUSPEND && !callable->parameter_count &&
+        callable->result == XR_XIR_UNIT && callable->element == XR_XIR_NEVER;
+}
+
 static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t block,
     const XrXirInstruction *op, bool cleanup_body, uint8_t **local_uses) {
     if (op->op == XR_XIR_TASK_CHECK_CANCELLED || op->op == XR_XIR_TASK_YIELD) return true;
@@ -2541,6 +2556,7 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
                 (xr_lir_channel_endpoint(lower_type(c,op->type)) || xr_lir_atomic_handle(lower_type(c,op->type))))) return true;
     }
     if (lexical_defer) {
+        if (lower_guarded_unit_call(c, f, op, frontier)) return true;
         if ((op->op == XR_XIR_CALL || op->op == XR_XIR_CALL_INDIRECT) &&
             lower_managed_append_target(c, f, op, frontier)) return true;
         /* The object and field place instructions describe the receiver and
@@ -5250,6 +5266,15 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     uint32_t frontier = f->source->blocks[b].frontier;
     if (lower_lexical_defer_frontier(f->source, frontier)) {
+        if (lower_guarded_unit_call(c, f->source, op, frontier)) {
+            XrLirValue arguments[2];
+            if (!lower_build(c, xr_lir_function_parameter(c->module, f->function, 1, &arguments[0])) ||
+                !lower_build(c, xr_lir_function_parameter(c->module, f->function, 0, &arguments[1]))) return false;
+            XrLirInstruction guarded = {.op=XR_LIR_GUARDED_UNIT_CALL,.type=XR_LIR_UNIT,
+                .operands=arguments,.operand_count=2,.source=lower_source(c),
+                .callee=lower_cleanup_target(f, &f->source->instructions[frontier - 1])};
+            return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &guarded));
+        }
         uint32_t target = lower_managed_append_target(c, f->source, op, frontier);
         if (target) return lower_checked_append_call(f, b, target - 1);
     }

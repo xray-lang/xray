@@ -28,6 +28,9 @@
 #include "lir/xlir_callable.h"
 #include "lir/xlir_value_image.h"
 #include "runtime/native/xnative_value_image.h"
+#include "vm/register/xrbc_lir.h"
+#include "vm/register/xrbc_code_owner.h"
+#include "vm/register/xrbc_value_code.h"
 
 typedef struct Text {
     char bytes[65536];
@@ -1414,6 +1417,76 @@ static void assertion_declaration_and_scope_sources(const char *programs) {
         xr_lir_lowered_free(&output);
     }
 }
+static void guarded_unit_admission(const char *programs) {
+    char *text = read_file(programs, "../../fixtures/lir_cli/guarded_unit_call/resource_failure", "xr");
+    XrLirLowered lowered = lower_text(text);
+    xr_free(text);
+    XrLirInstructionView *guard = NULL;
+    uint32_t caller = 0;
+    for (uint32_t f = 0; f < lowered.module->function_count; ++f) {
+        XrLirFunctionData *function = &lowered.module->functions[f];
+        for (uint32_t b = 0; b < function->block_count; ++b)
+            for (uint32_t i = 0; i < function->blocks[b].instruction_count; ++i) {
+                XrLirInstructionView *candidate = &function->blocks[b].instructions[i].view;
+                if (candidate->op == XR_LIR_GUARDED_UNIT_CALL) {
+                    CHECK(!guard);
+                    guard = candidate;
+                    caller = f + 1;
+                }
+            }
+    }
+    CHECK(guard && guard->callee != caller);
+    uint32_t original = guard->callee;
+    guard->callee = caller;
+    CHECK(xr_lir_verify(lowered.module, NULL) == XR_LIR_VERIFY_ERROR);
+    guard->callee = original;
+    OK(xr_lir_verify(lowered.module, NULL));
+
+    XrRbcProgram *program = NULL;
+    CHECK(xr_rbc_compile(lowered.module, lowered.entry, &program, NULL) == XR_RBC_COMPILE_OK);
+    xr_lir_lowered_free(&lowered);
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    const XrRbcCodeOwner *producer = xr_rbc_module_code_owner(module);
+    CHECK(producer && producer->value_codes);
+    XrRbcValueCode **codes = xr_malloc(module->function_count * sizeof(*codes));
+    CHECK(codes);
+    memcpy(codes, producer->value_codes, module->function_count * sizeof(*codes));
+    bool tested = false;
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        const XrRbcValueCode *code = codes[f];
+        const XrRbcFunction *function = &module->functions[f];
+        for (size_t pc = 0; code && pc < function->code_count; ++pc) {
+            uint32_t word = function->code[pc], index = word >> 16;
+            if (xr_rbc_word_op(word) != XR_RBC_VALUE_ACCESS || index >= code->access_count ||
+                code->accesses[index].operation != XR_RBC_VALUE_GUARDED_UNIT_CALL) continue;
+            CHECK(!tested && xr_rbc_value_instruction_valid(module, function, pc));
+            XrRbcValueAccess *accesses = xr_malloc(code->access_count * sizeof(*accesses));
+            CHECK(accesses);
+            memcpy(accesses, code->accesses, code->access_count * sizeof(*accesses));
+            XrRbcValueCode candidate = *code;
+            candidate.accesses = accesses;
+            XrRbcModule view = *module;
+            XrRbcCodeOwner owner = *producer;
+            owner.module = &view;
+            owner.value_codes = codes;
+            codes[f] = &candidate;
+            view.code_lease.owner = &owner;
+            CHECK(xr_rbc_value_instruction_valid(&view, function, pc));
+            accesses[index].first = UINT32_MAX;
+            CHECK(!xr_rbc_value_instruction_valid(&view, function, pc));
+            accesses[index] = code->accesses[index];
+            accesses[index].other = accesses[index].source;
+            CHECK(!xr_rbc_value_instruction_valid(&view, function, pc));
+            codes[f] = producer->value_codes[f];
+            xr_free(accesses);
+            tested = true;
+        }
+    }
+    CHECK(tested);
+    xr_free(codes);
+    xr_rbc_program_destroy(program);
+}
+
 static uint32_t class_method_checked_function(const XrXirModule *module, const char *name) {
     for (uint32_t f=0; f<module->function_count; ++f)
         if (module->functions[f].name_length==strlen(name) &&
@@ -1931,6 +2004,7 @@ int main(int argc, char **argv) {
     callable_source();
     throwing_callable_source();
     assertion_declaration_and_scope_sources(argv[1]);
+    guarded_unit_admission(argv[1]);
     class_layout_sources();
     class_method_local_control();
     class_method_evaluation_control();

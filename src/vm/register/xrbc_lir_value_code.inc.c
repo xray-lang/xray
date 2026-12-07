@@ -615,6 +615,17 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             }
         }
         break;
+    case XR_LIR_GUARDED_UNIT_CALL: {
+        XrLirInstructionView cleanup;
+        if (!xr_lir_class_bool_cleanup(c->input, i->callee, &cleanup))
+            return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "guarded callback lost its registered release");
+        access.operation = XR_RBC_VALUE_GUARDED_UNIT_CALL;
+        access.index = rbc_lir_callable_ordinal(c, rbc_lir_value_type(c, i->operands[0])) + 1;
+        access.first = (uint32_t)cleanup.bits;
+        access.count = (uint32_t)(cleanup.bits >> 32);
+        access.window = 0;
+        break;
+    }
     case XR_LIR_FUNCTION_REF: case XR_LIR_FUNCTION_WEAKEN: case XR_LIR_FUNCTION_BIND:
     case XR_LIR_FUNCTION_SCOPE_LEAVE: case XR_LIR_CALL_INDIRECT:
         if (i->op==XR_LIR_FUNCTION_BIND && !rbc_lir_callable_type(c->input,i->type)) return true;

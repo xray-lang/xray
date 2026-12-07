@@ -18,6 +18,7 @@
 #include "xray_native_values.h"
 #include "xray_native_channel.h"
 #include "xray_native_runtime.h"
+#include "xray_native_task.h"
 #include "xnative_string_backing.h"
 #include "xnative_string_backing_ops.h"
 #include "xnative_array_ops.h"
@@ -1410,6 +1411,33 @@ XRAY_API void xrt_native_cleanup_class_bool_clear(const XrtManagedHeader *owner,
     XrtManagedStatus status = xrt_class_atomic_bool_release_clear(owner, binding.plan, nested, field, source);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
+typedef struct NativeUnitCall {
+    void (*entry)(uintptr_t);
+    uintptr_t environment;
+} NativeUnitCall;
+
+static void native_unit_call(void *data) {
+    const NativeUnitCall *call = data;
+    call->entry(call->environment);
+}
+
+XRAY_API void xrt_native_guarded_unit_call(void (*entry)(uintptr_t), uintptr_t environment,
+    const XrtNativeClassField *release, uint32_t nested, uint32_t source) {
+    XR_CHECK(entry && release, "the verified callback and release descriptor are present");
+    const XrtBoundClass binding = native_class_bound(release->image, release->type, source);
+    const XrtExecutionFrameBoundary caller = xrt_execution_frame_boundary(xrt_value_root_current(source));
+    NativeUnitCall call = {entry, environment};
+    XrtExecutionFailure failure = {0};
+    bool completed = xrt_execution_task_guard(native_unit_call, &call, &failure);
+    xrt_execution_finish_frames(caller, completed);
+    if (completed) return;
+    bool previous_mask = xrt_native_task_mask_cleanup();
+    XR_CHECK(xrt_class_atomic_bool_release_clear(release->instance, binding.plan, nested, release->field, source) ==
+        XRT_MANAGED_OK, "verified cleanup borrows its live immutable Atomic field");
+    xrt_native_task_restore_cleanup_mask(previous_mask);
+    xrt_execution_rethrow_take(&failure);
+}
+
 /* A Class-identity union has no stored tag. The live instance header keeps its
  * immutable per-class Ops, which is the nominal identity of its dynamic class.
  * The test walks UP from that dynamic class: it succeeds when the target class

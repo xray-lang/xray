@@ -1,0 +1,69 @@
+final class Gate {
+    private const held: Atomic<bool>
+
+    init(held: Atomic<bool>) { this.held = held }
+
+    run(body: nosuspend fn()) {
+        this.held.store(true, Ordering.Release)
+        defer { this.held.store(false, Ordering.Release) }
+        body()
+    }
+}
+
+const held = Atomic<bool>(false)
+const innerHeld = Atomic<bool>(false)
+const started = Atomic<bool>(false)
+const proceed = Atomic<bool>(false)
+
+nosuspend fn checkCancel() {
+    started.store(true, Ordering.Release)
+    while (!proceed.load(Ordering.Acquire)) {}
+    Task.checkCancelled()
+    print(-1)
+}
+
+fn panicWorker(held: Atomic<bool>, number: i64) {
+    const gate = Gate(held)
+    gate.run(() => {
+        const inner = Gate(innerHeld)
+        inner.run(() => { assert(number == 0, "callback-${number}-界") })
+    })
+}
+
+fn cancelWorker(held: Atomic<bool>) {
+    const gate = Gate(held)
+    gate.run(checkCancel)
+}
+
+fn run() {
+    var failed = go panicWorker(held, 17)
+    match (failed.awaitResult()) {
+        TaskResult.Panic { info } => {
+            print(info.code)
+            print(info.message)
+        },
+        _ => print(-2),
+    }
+    print(held.load(Ordering.Acquire))
+    print(innerHeld.load(Ordering.Acquire))
+
+    var cancelled = go cancelWorker(held)
+    while (!started.load(Ordering.Acquire)) {}
+    print(held.load(Ordering.Acquire))
+    cancelled.cancel()
+    proceed.store(true, Ordering.Release)
+    match (cancelled.awaitResult()) {
+        TaskResult.Cancelled => print(1),
+        _ => print(-3),
+    }
+    print(held.load(Ordering.Acquire))
+
+}
+fn retry() {
+    const gate = Gate(held)
+    const value = 29
+    gate.run(() => { print(value) })
+    print(held.load(Ordering.Acquire))
+}
+run()
+retry()

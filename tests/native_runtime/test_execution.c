@@ -39,6 +39,7 @@
 #include "xray_native_task.h"
 #include "base/xmalloc.h"
 #include "shared/xnative_declaration.h"
+#include "shared/xr_atomic_order.h"
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -218,6 +219,82 @@ static void frame_boundary_guard(void) {
     CHECK(xrt_native_values_prepare(&owner, &billing) == XRT_MANAGED_OK && xrt_billing_owner_retain(billing));
     XrtExecutionFailure failure = {0};
     CHECK(xrt_run_embedded_owned(map, &failure, boundary_root, billing, &owner) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_value_root_empty(&owner) && xrt_billing_owner_stats(billing).blocks == 1);
+    xrt_billing_owner_drop(billing);
+    xrt_locations_release(map);
+}
+
+typedef struct NativeUnitGuardProbe {
+    XrtNativeClassField release;
+    unsigned completed;
+} NativeUnitGuardProbe;
+
+static void native_unit_guard_child(uintptr_t environment) {
+    NativeUnitGuardProbe *probe = (NativeUnitGuardProbe *)environment;
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    managed_require(xrt_managed_frame_enter(root, 1, &frame));
+    managed_require(xrt_managed_frame_leave(root, frame));
+    ++probe->completed;
+}
+
+static void native_unit_guard_call(void *data) {
+    NativeUnitGuardProbe *probe = data;
+    xrt_native_guarded_unit_call(native_unit_guard_child, (uintptr_t)probe, &probe->release, 0, 1);
+}
+
+static void native_unit_guard_root(void *data) {
+    static const size_t owned[] = {0};
+    static const XrtValueImageSlot field[] = {{.type=1,.name_length=4}};
+    static const XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_ATOMIC_BOOL,.size=8,.alignment=8,.owned_count=1},
+        {.kind=XRT_VALUE_RECORD,.size=8,.alignment=8,.owned_count=1,.field_count=1},
+        {.kind=XRT_VALUE_CLASS,.size=8,.alignment=8,.owned_count=1,.element=2}
+    };
+    static const XrtValueImage image = {.types=types,.type_count=3,.owned_offsets=owned,.owned_count=1,
+        .slots=field,.slot_count=1,.names="held",.name_bytes=4};
+    XrtBillingOwner *billing = data;
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    managed_require(xrt_managed_frame_enter(root, 2, &frame));
+    xrt_native_atomic_bool_new(frame, 0, true, 1);
+    XrtManagedHeader *held = NULL, *instance = NULL;
+    managed_require(xrt_managed_slot_borrow(frame, 0, &held));
+    xrt_native_class_create(frame, 1, &image, 3, &held, 1);
+    managed_require(xrt_managed_slot_borrow(frame, 1, &instance));
+    NativeUnitGuardProbe probe = {.release={instance, &image, 3, 0}};
+    const XrtBillingStats before = xrt_billing_owner_stats(billing);
+    XrtExecutionFailure failure = {0};
+    xrt_billing_owner_fail_after(billing, 0);
+    CHECK(!xrt_execution_task_guard(native_unit_guard_call, &probe, &failure));
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM &&
+        failure.detail.value.source_id == 1);
+    xrt_execution_failure_drop(&failure);
+    CHECK(!probe.completed && !xrt_native_atomic_bool_load(held, XR_ORDER_ACQUIRE, 1));
+    CHECK(xrt_managed_frame_boundary(root) == frame);
+    XrtBillingStats after = xrt_billing_owner_stats(billing);
+    CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
+
+    xrt_native_atomic_bool_store(held, true, XR_ORDER_RELEASE, 1);
+    CHECK(xrt_execution_task_guard(native_unit_guard_call, &probe, &failure) && probe.completed == 1);
+    CHECK(xrt_native_atomic_bool_load(held, XR_ORDER_ACQUIRE, 1));
+    xrt_native_cleanup_class_bool_clear(instance, &image, 3, 0, 0, 1);
+    CHECK(!xrt_native_atomic_bool_load(held, XR_ORDER_ACQUIRE, 1));
+    CHECK(xrt_managed_frame_boundary(root) == frame);
+    after = xrt_billing_owner_stats(billing);
+    CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
+    managed_require(xrt_managed_frame_leave(root, frame));
+}
+
+static void native_unit_guard_resource_failure(void) {
+    XrtLocationOwner *map = locations("guarded-unit-allocation.xr");
+    XrtValueRoot owner = {0};
+    XrtBillingOwner *billing = NULL;
+    managed_require(xrt_native_values_prepare(&owner, &billing));
+    CHECK(xrt_billing_owner_retain(billing));
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_run_embedded_owned(map, &failure, native_unit_guard_root, billing, &owner) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_value_root_empty(&owner) && xrt_billing_owner_stats(billing).blocks == 1);
     xrt_billing_owner_drop(billing);
     xrt_locations_release(map);
@@ -3297,6 +3374,7 @@ int main(int argc, char **argv) {
     (void)argc;
 #endif
     frame_boundary_guard();
+    native_unit_guard_resource_failure();
     test_action_deadline();
     managed_scopes();
     managed_literals();

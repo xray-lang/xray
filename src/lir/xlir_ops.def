@@ -376,3 +376,5 @@ XR_LIR_OP(BUFFER_PTR_MOVE, "buffer_ptr_move", 3)
 XR_LIR_OP(MEM_FENCE, "mem_fence", 1)
 XR_LIR_OP(HOST_PIPE_READ, "host_pipe_read", 2)
 XR_LIR_OP(HOST_PIPE_WRITE, "host_pipe_write", 2)
+/* Borrow a synchronous Unit callable and the receiver of one verified release defer. */
+XR_LIR_OP(GUARDED_UNIT_CALL, "guarded_unit_call", 2)
