@@ -363,19 +363,26 @@ XR_FUNC bool xr_lir_math_external_signature(XrLirMathExternal shape, const char 
     return true;
 }
 
-XR_FUNC const char *xr_lir_i64_host_external_name(XrLirExternKind kind) {
+XR_FUNC XrLirHostExternal xr_lir_host_external(XrLirExternKind kind) {
     switch (kind) {
-    case XR_LIR_EXTERN_CLOCK_REALTIME: return "xrt_clock_realtime_nanos";
-    case XR_LIR_EXTERN_CLOCK_CPU: return "xrt_clock_process_cpu_nanos";
-    case XR_LIR_EXTERN_CLOCK_MONOTONIC: return "xrt_clock_monotonic_nanos";
-    case XR_LIR_EXTERN_UTC_OFFSET_AT: return "xrt_clock_utc_offset_at";
-    case XR_LIR_EXTERN_OS_CPU_COUNT: return "xrt_os_cpu_count";
-    case XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT: return "xrt_runtime_finalizer_count";
-    case XR_LIR_EXTERN_RUNTIME_LIVE_BYTES: return "xrt_runtime_live_bytes";
-    case XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS: return "xrt_runtime_live_objects";
-    case XR_LIR_EXTERN_RUNTIME_SHARED_BYTES: return "xrt_runtime_shared_bytes";
-    default: return NULL;
+    case XR_LIR_EXTERN_CLOCK_REALTIME: return (XrLirHostExternal){"xrt_clock_realtime_nanos", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_CLOCK_CPU: return (XrLirHostExternal){"xrt_clock_process_cpu_nanos", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_CLOCK_MONOTONIC: return (XrLirHostExternal){"xrt_clock_monotonic_nanos", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_UTC_OFFSET_AT: return (XrLirHostExternal){"xrt_clock_utc_offset_at", XR_LIR_I64, 1};
+    case XR_LIR_EXTERN_OS_CPU_COUNT: return (XrLirHostExternal){"xrt_os_cpu_count", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT: return (XrLirHostExternal){"xrt_runtime_finalizer_count", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_RUNTIME_LIVE_BYTES: return (XrLirHostExternal){"xrt_runtime_live_bytes", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS: return (XrLirHostExternal){"xrt_runtime_live_objects", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_RUNTIME_SHARED_BYTES: return (XrLirHostExternal){"xrt_runtime_shared_bytes", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_SYS_THREAD_YIELD: return (XrLirHostExternal){"xrt_sys_thread_yield", XR_LIR_UNIT, 0};
+    default: return (XrLirHostExternal){0};
     }
+}
+
+XR_FUNC bool xr_lir_host_external_signature(XrLirHostExternal shape, const char *name, size_t length,
+    const XrLirType *parameters, uint32_t count, XrLirType result) {
+    return shape.name && name && length == strlen(shape.name) && !memcmp(name, shape.name, length) &&
+        count == shape.parameter_count && result == shape.result && (!count || (parameters && parameters[0] == XR_LIR_I64));
 }
 
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *m, XrLirType type) {
@@ -452,11 +459,9 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
     XrLirMathExternal math = xr_lir_math_external(spec->extern_kind);
     if (math.name) return xr_lir_math_external_signature(math, spec->name, spec->name_length,
         spec->parameters, spec->parameter_count, spec->result);
-    const char *host_name = xr_lir_i64_host_external_name(spec->extern_kind);
-    if (host_name) return spec->result == XR_LIR_I64 &&
-        spec->parameter_count == (spec->extern_kind == XR_LIR_EXTERN_UTC_OFFSET_AT ? 1u : 0u) &&
-        (!spec->parameter_count || spec->parameters[0] == XR_LIR_I64) &&
-        spec->name_length == strlen(host_name) && !memcmp(spec->name, host_name, spec->name_length);
+    XrLirHostExternal host = xr_lir_host_external(spec->extern_kind);
+    if (host.name) return xr_lir_host_external_signature(host, spec->name, spec->name_length,
+        spec->parameters, spec->parameter_count, spec->result);
     if (spec->result != XR_LIR_UNIT) return false;
     if (spec->extern_kind == XR_LIR_EXTERN_PRINT_STRING)
         return spec->name_length == sizeof("xrt_print_string") - 1 &&

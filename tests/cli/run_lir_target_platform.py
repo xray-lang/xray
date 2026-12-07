@@ -1,4 +1,4 @@
-"""Check the governed public OS queries through both products."""
+"""Check governed host queries and the original OS barrier through both products."""
 from __future__ import annotations
 
 import argparse
@@ -84,10 +84,19 @@ def main() -> None:
             if online > 0:
                 assert int(count) == online, (count, online)
 
-        for private in ("__platform", "__arch", "__cpuCount", "__hostname", "__getcwd"):
+        barrier = root / "tests/diff/cases/semantics/stdlib/sys_barrier_direct.xr"
+        barrier_binary = native_dir / ("barrier.exe" if os.name == "nt" else "barrier")
+        vm = run([binary, "run", barrier], vm_cwd.resolve(), "barrier")
+        built = run([binary, "build", barrier, "-o", barrier_binary], native_dir, "barrier-build")
+        assert built == (0, f"Built: {barrier_binary}\n".encode(), b""), built
+        native = run([barrier_binary], native_cwd.resolve(), "barrier")
+        assert vm == native == (0, b"true\ntrue\n", b""), (vm, native)
+
+        private_queries = [(name, "os") for name in ("__platform", "__arch", "__cpuCount", "__hostname", "__getcwd")]
+        for private, owner in [*private_queries, ("__threadYield", "sys")]:
             source = fixtures / "private_platform.xr" if private == "__platform" else work / f"{private}.xr"
             if private != "__platform":
-                source.write_text(f"import {{ {private} }} from os\n\nprint({private}())\n", encoding="utf-8")
+                source.write_text(f"import {{ {private} }} from {owner}\n\n{private}()\n", encoding="utf-8")
             vm = run([binary, "run", source], vm_dir, private)
             rejected = native_dir / (f"{private}-rejected.exe" if os.name == "nt" else f"{private}-rejected")
             native = run([binary, "build", source, "-o", rejected], native_dir, private)
@@ -96,7 +105,7 @@ def main() -> None:
             assert not rejected.exists(), rejected
 
     print(f"OS platform, architecture, CPU count, hostname and cwd agree on {sys.platform}")
-    print("Private host declarations are rejected on both backends")
+    print("The original OS barrier and private declaration controls agree on both backends")
 
 
 if __name__ == "__main__":

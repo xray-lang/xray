@@ -112,6 +112,7 @@ static XrRbcNativeKind rbc_lir_math_native(XrLirExternKind kind) {
 static XrRbcNativeKind rbc_lir_scalar_host_native(XrLirExternKind kind) {
     switch (kind) {
     case XR_LIR_EXTERN_OS_CPU_COUNT: return XR_RBC_NATIVE_OS_CPU_COUNT;
+    case XR_LIR_EXTERN_SYS_THREAD_YIELD: return XR_RBC_NATIVE_SYS_THREAD_YIELD;
     case XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT: return XR_RBC_NATIVE_RUNTIME_FINALIZER_COUNT;
     case XR_LIR_EXTERN_RUNTIME_LIVE_BYTES: return XR_RBC_NATIVE_RUNTIME_LIVE_BYTES;
     case XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS: return XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS;

@@ -854,6 +854,8 @@ XR_RBC_CASE(CALLN) {
         XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_clock_process_cpu_nanos((uint32_t)id); break;
     case XR_RBC_NATIVE_CLOCK_MONOTONIC:
         XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_clock_monotonic_nanos((uint32_t)id); break;
+    case XR_RBC_NATIVE_SYS_THREAD_YIELD:
+        xrt_sys_thread_yield((uint32_t)id); break;
     case XR_RBC_NATIVE_OS_CPU_COUNT:
         XR_RBC_REG(XR_RBC_A()) = (uint64_t)xrt_os_cpu_count((uint32_t)id); break;
     case XR_RBC_NATIVE_RUNTIME_FINALIZER_COUNT:
