@@ -1,0 +1,24 @@
+enum Kind { First, Second }
+
+class Collector {
+    count: i64
+    init(count: i64) { this.count = count }
+    add(kind: Kind, message: string) {
+        match (kind) {
+            Kind.First => print(message),
+            Kind.Second => {
+                this.count = this.count + 1
+                print(this.count)
+            },
+        }
+    }
+}
+
+fn probe(collector: Collector, kind: Kind, message: string) {
+    collector.add(kind, message)
+}
+
+const collector = Collector(3)
+probe(collector, Kind.First, "method")
+probe(collector, Kind.Second, "unused")
+print(collector.count)

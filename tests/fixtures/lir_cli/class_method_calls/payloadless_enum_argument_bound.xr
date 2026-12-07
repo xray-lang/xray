@@ -1,0 +1,9 @@
+enum Kind { First, Second }
+
+class Collector {
+    add(kind: Kind) { print(kind == Kind.First) }
+}
+
+const collector = Collector()
+const bound = collector.add
+bound(Kind.First)

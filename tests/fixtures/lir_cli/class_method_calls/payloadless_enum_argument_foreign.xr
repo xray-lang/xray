@@ -1,0 +1,9 @@
+enum Kind { First, Second }
+enum ForeignKind { First, Second }
+
+class Collector {
+    add(kind: Kind) { print(kind == Kind.First) }
+}
+
+const collector = Collector()
+collector.add(ForeignKind.First)
