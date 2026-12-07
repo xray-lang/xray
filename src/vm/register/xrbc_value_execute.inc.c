@@ -3128,7 +3128,25 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status == XRT_MANAGED_OK) status = rbc_value_publish_leaf(activation, access.result);
         break;
     }
-    case XR_RBC_VALUE_NET_CONN_CLOSE: case XR_RBC_VALUE_NET_CONN_CODE: {
+    case XR_RBC_VALUE_NET_LISTEN: {
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+        const uint32_t type = activation->image->types[home->type - 1].nullable_element;
+        XrtBoundClass binding = {0};
+        XrRbcValueClassResolver classes = {.stack=stack};
+        status = rbc_value_plan_set(module, stack);
+        if (status == XRT_MANAGED_OK) status = rbc_value_class_binding(&classes, type, &binding);
+        if (status != XRT_MANAGED_OK) break;
+        const uint64_t force = rbc_value_register(stack, activation, access.window)->bits;
+        if (force > 1) return XR_RBC_INVALID;
+        XrtListenerOptions options = {.port=xr_rbc_signed(rbc_value_register(stack, activation, access.source)->bits),
+            .backlog=xr_rbc_signed(rbc_value_register(stack, activation, access.other)->bits),.force_ipv4=force != 0};
+        const XrtHostNullableSlots output = {activation->frame, home->first_owner, home->temporary_first_owner,
+            home->offset, home->temporary_offset + offsetof(XrtHostNullableOwner, owner)};
+        status = xrt_listener_open(&output, binding, options, source);
+        break;
+    }
+    case XR_RBC_VALUE_NET_CONN_CLOSE: case XR_RBC_VALUE_NET_CONN_CODE:
+    case XR_RBC_VALUE_NET_LISTENER_PORT: case XR_RBC_VALUE_NET_LISTENER_CLOSE: {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
         const XrtManagedHeader *owner = NULL;
         XrtBoundClass binding = {0};
@@ -3139,11 +3157,15 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status != XRT_MANAGED_OK) break;
         if (access.operation == XR_RBC_VALUE_NET_CONN_CLOSE) {
             status = xrt_connect_socket_close((XrtManagedHeader *)owner, binding.plan);
+        } else if (access.operation == XR_RBC_VALUE_NET_LISTENER_CLOSE) {
+            status = xrt_listener_close((XrtManagedHeader *)owner, binding.plan);
         } else {
-            int64_t code;
-            status = xrt_connect_socket_last_code(owner, binding.plan, &code);
+            int64_t result;
+            status = access.operation == XR_RBC_VALUE_NET_CONN_CODE ?
+                xrt_connect_socket_last_code(owner, binding.plan, &result) :
+                xrt_listener_port(owner, binding.plan, &result);
             if (status == XRT_MANAGED_OK)
-                rbc_value_register(stack, activation, access.result)->bits = (uint64_t)code;
+                rbc_value_register(stack, activation, access.result)->bits = (uint64_t)result;
         }
         break;
     }

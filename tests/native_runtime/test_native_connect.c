@@ -333,6 +333,8 @@ static void connect_retired(void *context) {
     probe->retired = true;
 }
 
+XR_FUNC void test_native_listener(const XrtLocationOwner *);
+
 int main(void) {
     CHECK(xr_winsock_init() == 0);
     XrtSourceLocation source={.path="connect",.path_length=7,.line=1,.column=1};
@@ -376,6 +378,7 @@ int main(void) {
     xr_cond_destroy(&gate.changed);
     xr_mutex_destroy(&gate.lock);
     CHECK(xr_closesocket(gate.listener) == 0);
+    test_native_listener(locations);
     xrt_locations_release(locations);
     xr_winsock_cleanup();
 }

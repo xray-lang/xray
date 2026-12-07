@@ -1346,6 +1346,15 @@ def render_net_connect(declarations):
         ('__closeConn', 'NET_CONN_CLOSE', '()', 'UNIT',
          (('conn', 'NetConn', 'NET_CONN'),),
          '', 'net_close_handle', 'xrt_net_close', 'normal', ('netpoll',)),
+        ('__listenFd', 'NET_LISTEN_FD', '__NetListenerStorage?', 'NULLABLE_NET_LISTENER_STORAGE',
+         (('port', 'i64', 'I64'), ('backlog', 'i64', 'I64'), ('forceV4', 'bool', 'BOOL')),
+         'fresh', 'net_listen_fd', 'xrt_net_listen_fd', 'normal', ()),
+        ('__listenerPort', 'NET_LISTENER_PORT', 'i64', 'I64',
+         (('listener', 'NetListener', 'NET_LISTENER'),),
+         '', 'net_listener_port', 'xrt_net_listener_port', 'normal', ()),
+        ('__closeListener', 'NET_LISTENER_CLOSE', '()', 'UNIT',
+         (('listener', 'NetListener', 'NET_LISTENER'),),
+         '', 'net_close_handle', 'xrt_net_close', 'normal', ('netpoll',)),
     )
     lines, rows = [], []
     for name, identity, result, result_term, params, owner, vm, aot, binding, caps in contracts:

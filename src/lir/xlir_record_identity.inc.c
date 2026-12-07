@@ -45,6 +45,10 @@ static bool lir_record_identity_valid(const XrLirModule *m, const XrLirRecordIde
             module = "stdlib-module-v1:module=3:net:path=10:net/net.xr";
             name = "__NetConnStorage";
             break;
+        case XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE:
+            module = "stdlib-module-v1:module=3:net:path=10:net/net.xr";
+            name = "__NetListenerStorage";
+            break;
         default: return false;
         }
         if (identity->argument_count ||

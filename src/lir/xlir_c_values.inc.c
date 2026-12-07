@@ -894,16 +894,37 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         else c_format(c, "      if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, UINT32_C(%" PRIu32 ")); }\n", source);
         return true;
     }
-    if (v->op == XR_LIR_NET_CONN_CLOSE) {
-        c_format(c, "    xrt_native_net_conn_close(&xrl_value_image, %u, ",
+    if (v->op == XR_LIR_NET_LISTEN) {
+        const XrLirValueHome *home = &c->homes->values[v->result];
+        const XrtValueImageType *optional = &xr_lir_value_image_view(c->value_image)->types[home->type - 1];
+        XR_CHECK(optional->kind == XRT_VALUE_NULLABLE && home->temporary_offset != SIZE_MAX &&
+            optional->nullable_payload <= SIZE_MAX - home->temporary_offset,
+            "verified listener result has a stable nullable owner offset");
+        c_values_ensure(c, source);
+        c_format(c, "    xrt_native_net_listen(&(XrtNativeListenerCall){.image=&xrl_value_image,"
+            " .result_type=%u, .frame=xrl_frame, .destination=%zu, .temporary=%zu, .offset=%zu,"
+            " .temporary_owner_offset=%zu, .port=", home->type, home->first_owner,
+            home->temporary_first_owner, home->offset, home->temporary_offset + optional->nullable_payload);
+        c_value(c, v->operands[0]);
+        c_text(c, ", .backlog=");
+        c_value(c, v->operands[1]);
+        c_text(c, ", .force_ipv4=");
+        c_value(c, v->operands[2]);
+        c_format(c, "}, %u);\n", source);
+        return true;
+    }
+    if (v->op == XR_LIR_NET_CONN_CLOSE || v->op == XR_LIR_NET_LISTENER_CLOSE) {
+        const char *operation = v->op == XR_LIR_NET_CONN_CLOSE ? "xrt_native_net_conn_close" : "xrt_native_net_listener_close";
+        c_format(c, "    %s(&xrl_value_image, %u, ", operation,
             c->homes->values[v->operands[0]].type);
         c_value(c, v->operands[0]);
         c_format(c, ", %u);\n", source);
         return true;
     }
-    if (v->op == XR_LIR_NET_CONN_CODE) {
-        c_format(c, "    v%" PRIu32 " = xrt_native_net_conn_last_code(&xrl_value_image, %u, ",
-            v->result, c->homes->values[v->operands[0]].type);
+    if (v->op == XR_LIR_NET_CONN_CODE || v->op == XR_LIR_NET_LISTENER_PORT) {
+        const char *operation = v->op == XR_LIR_NET_CONN_CODE ? "xrt_native_net_conn_last_code" : "xrt_native_net_listener_port";
+        c_format(c, "    v%" PRIu32 " = %s(&xrl_value_image, %u, ", v->result, operation,
+            c->homes->values[v->operands[0]].type);
         c_value(c, v->operands[0]);
         c_format(c, ", %u);\n", source);
         return true;

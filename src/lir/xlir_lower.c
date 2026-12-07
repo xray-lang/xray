@@ -6647,35 +6647,42 @@ static bool lower_unicode_body(Lower *c, uint32_t index, XrLirOp operation) {
         lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
 
-static bool lower_net_close_body(Lower *c, uint32_t index) {
+static bool lower_net_storage_body(Lower *c, uint32_t index, uint32_t id) {
     const XrXirTypeNode *wrapper = xr_xir_type_node(c->source->types, c->source->functions[index].parameters[0]);
     XrLirType storage = lower_type(c, wrapper->nominal.fields[0]);
     XrLirFunction function = c->functions[index];
     XrLirBlock block = {0};
-    XrLirValue connection = {0}, owner = {0};
-    XrLirInstruction project = {.op=XR_LIR_CLASS_FIELD,.type=storage,.operands=&connection,.operand_count=1};
-    XrLirInstruction close = {.op=XR_LIR_NET_CONN_CLOSE,.type=XR_LIR_UNIT,.operands=&owner,.operand_count=1,
-        .bits=XR_NATIVE_CALLABLE_NET_CONN_CLOSE};
+    XrLirValue handle = {0}, owner = {0}, result = {0};
+    bool reads_port = id == XR_NATIVE_CALLABLE_NET_LISTENER_PORT;
+    XrLirOp op = reads_port ? XR_LIR_NET_LISTENER_PORT :
+        id == XR_NATIVE_CALLABLE_NET_CONN_CLOSE ? XR_LIR_NET_CONN_CLOSE : XR_LIR_NET_LISTENER_CLOSE;
+    XrLirInstruction project = {.op=XR_LIR_CLASS_FIELD,.type=storage,.operands=&handle,.operand_count=1};
+    XrLirInstruction call = {.op=op,.type=reads_port ? XR_LIR_I64 : XR_LIR_UNIT,
+        .operands=&owner,.operand_count=1,.bits=id};
     XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&owner,.operand_count=1};
-    XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT};
+    XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,
+        .operands=reads_port ? &result : NULL,.operand_count=reads_port ? 1u : 0u};
     return lower_build(c, xr_lir_define_function(c->module, function)) &&
         lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) &&
         lower_build(c, xr_lir_set_entry(c->module, function, block)) &&
-        lower_build(c, xr_lir_function_parameter(c->module, function, 0, &connection)) &&
+        lower_build(c, xr_lir_function_parameter(c->module, function, 0, &handle)) &&
         lower_build(c, xr_lir_emit_value(c->module, block, &project, &owner)) &&
-        lower_build(c, xr_lir_emit_effect(c->module, block, &close)) &&
+        lower_build(c, reads_port ? xr_lir_emit_value(c->module, block, &call, &result) :
+            xr_lir_emit_effect(c->module, block, &call)) &&
         lower_build(c, xr_lir_emit_effect(c->module, block, &drop)) &&
         lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
 
 static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
-    if (id == XR_NATIVE_CALLABLE_NET_CONN_CLOSE) return lower_net_close_body(c, index);
+    if (id == XR_NATIVE_CALLABLE_NET_CONN_CLOSE || id == XR_NATIVE_CALLABLE_NET_LISTENER_PORT ||
+        id == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE) return lower_net_storage_body(c, index, id);
     XrLirFunction function = c->functions[index];
     XrLirBlock block = {0};
     XrLirValue operands[3] = {{0}}, result = {0};
     const XrXirFunction *body = &c->source->functions[index];
     XrLirOp op = id == XR_NATIVE_CALLABLE_NET_CONNECT_FD ? XR_LIR_NET_CONNECT :
-        id == XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE ? XR_LIR_NET_CONN_CODE : XR_LIR_NET_RESOLVE;
+        id == XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE ? XR_LIR_NET_CONN_CODE :
+        id == XR_NATIVE_CALLABLE_NET_LISTEN_FD ? XR_LIR_NET_LISTEN : XR_LIR_NET_RESOLVE;
     XrLirInstruction call = {.op=op,.type=lower_type(c,body->result),
         .operands=operands,.operand_count=body->parameter_count,.bits=id};
     XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operands=&result,.operand_count=1};

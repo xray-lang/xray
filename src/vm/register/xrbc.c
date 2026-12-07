@@ -31,6 +31,7 @@
 #include "xray_native_iterator.h"
 #include "xray_native_resolve.h"
 #include "runtime/native/xnative_connect.h"
+#include "runtime/native/xnative_net_listener.h"
 #include "base/xplatform.h"
 #include "runtime/native/xnative_channel.h"
 #include "runtime/native/xnative_capture_backing.h"

@@ -60,7 +60,7 @@ export final class NetConn {
 }
 
 export final class NetListener {
-    private _storage: __NetListenerStorage
+    private const _storage: __NetListenerStorage
 
     init(storage: __NetListenerStorage) { this._storage = storage }
 }
