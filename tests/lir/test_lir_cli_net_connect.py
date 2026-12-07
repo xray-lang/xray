@@ -98,7 +98,8 @@ def main():
         source.write_text(
             "import net\nimport time\n"
             f'print(net.attempt("127.0.0.1", {port}, time.monotonic() + 2000))\n'
-            f'print(net.attempt("127.0.0.1", {refused}, time.monotonic() + 2000))\n'
+            # Windows may report loopback refusal after its initial SYN retries.
+            f'print(net.attempt("127.0.0.1", {refused}, time.monotonic() + 5000))\n'
             f'print(net.attempt("localhost", {port}, time.monotonic() + 2000))\n'
             f'print(net.attempt("127.0.0.1", {port}, time.monotonic()))\n'
             f'net.closeWhileHeld({port}, time.monotonic() + 2000)\n'
