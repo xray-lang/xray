@@ -343,14 +343,15 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
         if (!xir_strict_utf8_callable(&module, target)) return true;
     }
     bool initializer=caller->module<ctx->module_count && ctx->modules[caller->module].initializer==ctx->function;
-    bool declaration=caller->node && (caller->node->type==AST_FUNCTION_DECL || caller->node->type==AST_METHOD_DECL) &&
+    bool callable=caller->node && (caller->node->type==AST_FUNCTION_DECL ||
+        caller->node->type==AST_METHOD_DECL || caller->node->type==AST_FUNCTION_EXPR) &&
         source_local_forwards(&ctx->types,error,ctx->functions[ctx->function].error_type);
     /* The startup wrapper builds a concrete bound from the escaping errors.
      * Preserve explicit enum and union shapes while there is no cleanup. */
     const XrXirTypeNode *shape = initializer ? xr_xir_type_node(&ctx->types, error) : NULL;
     bool startup_error = initializer && !caller->frontier &&
         (xr_xir_type_is_enum(&ctx->types, error) || (shape && shape->kind == XR_XIR_TYPE_UNION));
-    *propagates=declaration || startup_error;
+    *propagates=callable || startup_error;
     return true;
 }
 typedef struct SourceInitializationFrame {

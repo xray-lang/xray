@@ -39,6 +39,11 @@
     "stdout": "entered\nleaf:unit\n",
     "stderr": "[Uncaught Panic] E0446: try! failed: TransferError.Stopped(71)\n"
   },
+  "closure_direct": {
+    "exit": 0,
+    "stdout": "42\ncaught\n",
+    "stderr": ""
+  },
   "missing_try": {
     "source_error": ":4:12: error: E0330: throwing call requires try or a try body"
   },
