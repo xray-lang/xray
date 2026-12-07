@@ -1,0 +1,16 @@
+fn first() {
+    print("first starts")
+    Task.yieldNow()
+    print("first resumes")
+}
+fn second() { print("second starts") }
+
+fn run() {
+    const a = go(main) first()
+    const b = go(main) second()
+    Task.yieldNow()
+    await a
+    await b
+    print("root")
+}
+run()

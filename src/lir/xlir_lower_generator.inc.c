@@ -109,7 +109,7 @@ static const char *lower_generator_waits(Lower *c, const XrXirFunction *body) {
         const XrXirInstruction *op = &body->instructions[i];
         switch (op->op) {
         case XR_XIR_TASK_TIMEOUT: case XR_XIR_SCOPE_BEGIN: case XR_XIR_SCOPE_JOIN: case XR_XIR_SUSPEND:
-        case XR_XIR_TIMER_AFTER_MS: case XR_XIR_TASK_AWAIT: case XR_XIR_TASK_AWAIT_RESULT:
+        case XR_XIR_TIMER_AFTER_MS: case XR_XIR_TASK_YIELD: case XR_XIR_TASK_AWAIT: case XR_XIR_TASK_AWAIT_RESULT:
         case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_RECV_OR:
         case XR_XIR_CHANNEL_SEND_TIMEOUT: case XR_XIR_CHANNEL_RECV_TIMEOUT: case XR_XIR_CHANNEL_SELECT:
             return "generator body that waits";

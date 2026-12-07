@@ -47,6 +47,7 @@ typedef struct XrtSleepWait {
 } XrtSleepWait;
 XRAY_API void xrt_native_sleep_begin(int64_t milliseconds, XrtSleepWait *empty, uint32_t source_id);
 XRAY_API void xrt_native_sleep_park_begin(int64_t milliseconds, XrtSleepWait *empty, uint32_t source_id);
+XRAY_API void xrt_native_yield_begin(XrtSleepWait *empty, uint32_t source_id);
 XRAY_API void xrt_native_sleep_finish(XrtSleepWait *, uint32_t source_id);
 XRAY_API void xrt_native_sleep_drop(XrtSleepWait *);
 XRAY_API void *xrt_native_sleep_spill(size_t frame_size, XrtSleepWait *, uint32_t source_id);
@@ -81,6 +82,7 @@ typedef struct XrtSleepFailure {
 } XrtSleepFailure;
 XRAY_API bool xrt_native_sleep_guard_begin(int64_t, XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
 XRAY_API bool xrt_native_sleep_guard_park_begin(int64_t, XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
+XRAY_API bool xrt_native_yield_guard_begin(XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
 XRAY_API bool xrt_native_sleep_guard_resume(XrtSleepWait *, XrtTaskResult, XrtSleepFailure *, uint32_t source);
 XRAY_API void *xrt_native_sleep_guard_spill(size_t frame_size, XrtSleepWait *, XrtSleepFailure *, uint32_t source);
 /* Retain every changed parameter before detaching the active homes. On failure

@@ -301,6 +301,7 @@ class TaskReceiverInventoryTest(unittest.TestCase):
             "timeout": "(task: Task<T, E>, milliseconds: i64) throws(E | Timeout): T",
             "checkCancelled": "(): ()",
             "isMain": "(): bool",
+            "yieldNow": "(): ()",
         }
         self.assertEqual(set(rows), set(expected))
         for name, signature in expected.items():

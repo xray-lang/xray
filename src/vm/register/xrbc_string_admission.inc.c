@@ -374,7 +374,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
                 if (s->state[r] == RBC_TASK_OWNED || s->state[r] == RBC_TASK_TRACKED) return false;
             break;
         case XR_RBC_SLEEP:
-            if (s->state[v.a] != RBC_BITS) return false;
+            if (!v.b && s->state[v.a] != RBC_BITS) return false;
             break;
         case XR_RBC_TASK_TRACK:
             if (s->state[v.a] != RBC_TASK_OWNED || s->origin[v.a] || rbc_group_live(s)) return false;
@@ -423,7 +423,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             if (s->state[v.a] != RBC_TASK_BORROWED) return false;
             return rbc_string_exit(s);
         case XR_RBC_SLEEP_GUARD:
-            if (s->state[v.b] != RBC_BITS || !rbc_bits_destination(s,v.a)) return false;
+            if ((!v.c && s->state[v.b] != RBC_BITS) || !rbc_bits_destination(s,v.a)) return false;
             s->state[v.a] = RBC_BITS;
             break;
         case XR_RBC_TASK_BEGIN_CANCEL_UNWIND: case XR_RBC_TEST_BEGIN_DEADLINE_UNWIND: case XR_RBC_TASK_IS_MAIN:

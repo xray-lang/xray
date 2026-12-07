@@ -46,7 +46,8 @@ XR_FUNC const XrXirFunction *xr_lir_checked_sleep_wrapper(const XrXirModule *m, 
 static bool lower_guarded_sleep_wait(LowerFunction *f, uint32_t b, XrLirValue ms, XrLirSource source,
     bool forward) {
     LowerGuardOwners owners = lower_class_cleanup_owners(f, b);
-    XrLirInstruction probe={.op=XR_LIR_SLEEP_GUARD,.type=XR_LIR_I1,.operands=&ms,.operand_count=1,.source=source};
+    XrLirInstruction probe={.op=XR_LIR_SLEEP_GUARD,.type=XR_LIR_I1,
+        .operands=ms.id ? &ms : NULL,.operand_count=ms.id != 0,.source=source};
     bool ok=lower_guard_owners(f,f->blocks[b],&owners) && lower_guard_split(f,b,&probe,XR_LIR_SLEEP_RAISE,&owners,forward);
     xr_free(owners.types);
     xr_free(owners.values);

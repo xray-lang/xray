@@ -1281,6 +1281,11 @@ static XrtTask *claim_ready(XrtTask **first, XrtTask **last) {
     return t;
 }
 
+static XrtTask *claim_main_ready(XrtScheduler *s) {
+    ++s->main_claimed;
+    return claim_ready(&s->main_first, &s->main_last);
+}
+
 /* Rebinds this thread's frame chain without a thread-local lookup. */
 static XR_AINLINE XrtManagedRoot **dispatch_bind_frames(XrtTaskDispatch *dispatch, XrtManagedRoot **frames) {
     if (XR_UNLIKELY(!dispatch->frame_slot)) dispatch->frame_slot = xrt_value_frame_root_slot();

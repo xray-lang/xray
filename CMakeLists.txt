@@ -331,6 +331,7 @@ add_custom_command(
             ${CMAKE_SOURCE_DIR}/stdlib/types/bool.xr
             ${CMAKE_SOURCE_DIR}/stdlib/types/rune.xr
             ${CMAKE_SOURCE_DIR}/stdlib/types/thread.xr
+            ${CMAKE_SOURCE_DIR}/stdlib/types/coroutine.xr
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/builtin_symbols.def
             ${CMAKE_SOURCE_DIR}/stdlib/json/types.xr
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/task_local.xr

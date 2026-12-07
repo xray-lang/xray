@@ -191,6 +191,7 @@ typedef enum XrNativeOperation {
     XR_NATIVE_OPERATION_TASK_IS_MAIN,
     XR_NATIVE_OPERATION_THREAD_DONE,
     XR_NATIVE_OPERATION_THREAD_JOIN,
+    XR_NATIVE_OPERATION_TASK_YIELD,
     XR_NATIVE_OPERATION_COUNT
 } XrNativeOperation;
 typedef enum XrNativeAllocation {

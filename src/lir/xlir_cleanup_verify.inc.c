@@ -291,7 +291,8 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f,
                     call->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD) && *frontier && !f->cleanup_owner) {
                 continue;
             } else if (f->cleanup_owner && !*frontier &&
-                (call->op == XR_LIR_GO || call->op == XR_LIR_TASK_RELEASE || call->op == XR_LIR_THREAD_JOIN)) {
+                (call->op == XR_LIR_GO || call->op == XR_LIR_TASK_RELEASE || call->op == XR_LIR_THREAD_JOIN ||
+                    (call->op == XR_LIR_SLEEP && !call->operand_count))) {
                 /* A join raises its body's panic from the cleanup as an await does. */
                 continue;
             } else if (guarded && call->op == XR_LIR_CALL &&
@@ -1212,6 +1213,7 @@ static bool lir_cleanup_may_fail_task(const XrLirFunctionData *body) {
         for (uint32_t i = 0; i < body->blocks[b].instruction_count; ++i) {
             XrLirOp op = body->blocks[b].instructions[i].view.op;
             if (op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
+                (op == XR_LIR_SLEEP && !body->blocks[b].instructions[i].view.operand_count) ||
                 op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || op == XR_LIR_THREAD_JOIN || xr_lir_task_timeout(op)) return true;
         }
     return false;

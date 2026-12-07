@@ -232,7 +232,8 @@ XR_LIR_OP(CHANNEL_RECV, "channel_recv", 1)
 /* Ordered, typed arms. AFTER appends milliseconds. The result's first field
  * selects the source arm, and subsequent nullable fields carry received data. */
 XR_LIR_OP(CHANNEL_SELECT, "channel_select", -1)
-XR_LIR_OP(SLEEP, "sleep", 1)
+/* No duration is the cooperative scheduler wait. A duration arms a timer. */
+XR_LIR_OP(SLEEP, "sleep", -1)
 XR_LIR_OP(CHANNEL_RECV_OR, "channel_recv_or", 2)
 XR_LIR_OP(CHANNEL_SEND_TIMEOUT, "channel_send_timeout", 3)
 XR_LIR_OP(CHANNEL_RECV_TIMEOUT, "channel_recv_timeout", 2)
@@ -272,7 +273,7 @@ XR_LIR_OP(CHANNEL_SEND_RAISE, "channel_send_raise", 0)
 XR_LIR_OP(TASK_LOCAL_LOOKUP, "task_local_lookup", 1)
 XR_LIR_OP(TASK_LOCAL_PUSH, "task_local_push", 2)
 XR_LIR_OP(TASK_LOCAL_POP, "task_local_pop", 0)
-XR_LIR_OP(SLEEP_GUARD, "sleep_guard", 1)
+XR_LIR_OP(SLEEP_GUARD, "sleep_guard", -1)
 XR_LIR_OP(SLEEP_RAISE, "sleep_raise", 0)
 XR_LIR_OP(CHECKED_CHANNEL_NEW, "checked_channel_new", 1)
 XR_LIR_OP(CHECKED_CHANNEL_FIELD, "checked_channel_field", 1)

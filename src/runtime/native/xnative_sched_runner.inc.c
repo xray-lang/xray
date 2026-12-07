@@ -597,6 +597,7 @@ XR_FUNC void xrt_sched_put(XrtScheduler *s, XrtTask *t, bool next) {
         if (s->main_last) s->main_last->next = t;
         else s->main_first = t;
         s->main_last = t;
+        ++s->main_published;
         sched_kick_entry(m);
         main_host_offer(s);
         return;
@@ -1477,8 +1478,9 @@ static bool sched_entry_run(XrtScheduler *s, XrtRunner *self) {
  * between steps.
  * Without a target it drains: it returns once nothing is queued, running or
  * timed. A wait that nothing can complete any more returns the same way, and
- * the caller reports it. A root yield attempts one runnable guest turn and
- * never enters the scheduler's wait for work. */
+ * the caller reports it. An entry-root yield runs the main turns already
+ * queued or attempts one ordinary turn if its main queue is empty.
+ * It never waits for new work. */
 static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, bool yielding) {
     XrtSchedCore *m = s->core;
     XrtRunner *self = &m->entry;
@@ -1493,10 +1495,15 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
     XR_CHECK(m->hold.depth == 1, "the entry drives outside every scheduler operation");
     if (until) task_watch(until);
     m->entry_until = until;
+    /* Capture the entry root's queue position without moving its activation.
+     * A task that yields again is published behind this position. */
+    uint64_t main_at_yield = s->main_claimed;
+    uint64_t main_before_root = yielding ? s->main_published - main_at_yield : 0;
     bool lend = false, stuck = false;
     for (;;) {
         atomic_store_explicit(&m->entry_kick, false, m->hold.solo ? memory_order_relaxed : memory_order_seq_cst);
         if (s->fault != XRT_MANAGED_OK || m->failed || (!yielding && drive_done(s, until, root))) break;
+        if (main_before_root && s->main_claimed - main_at_yield >= main_before_root) break;
         /* A recalled root continuation holds the root's execution until it
          * hands it back: the entry takes it at once if it is parked, and
          * otherwise drives on while a runner brings it to its next wait. */
@@ -1534,7 +1541,7 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
             }
             lend = false;
             if (!self->proc && !sched_reclaim_proc(s, self)) break;
-            XrtTask *t = claim_ready(&s->main_first, &s->main_last);
+            XrtTask *t = claim_main_ready(s);
             xrt_core_unlock(m);
             runner_task_set(self, t);
             sched_step_mark(self);
@@ -1542,7 +1549,7 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
             atomic_store_explicit(&self->task_id, 0u, memory_order_relaxed);
             sched_step_end(s, self);
             xrt_core_lock(m);
-            if (yielding) break;
+            if (yielding && !main_before_root) break;
             lend = true;
             continue;
         }
