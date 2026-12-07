@@ -222,7 +222,7 @@
       "stdout": "tests/smoke/expected/borrow_span_examples.txt",
       "gap": {
         "feature": "Task339 M2",
-        "first_diagnostic": "demos/07-advanced/borrow_span_examples.xr:85:9: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/07-advanced/borrow_span_examples.xr:86:5: CALL is not supported by LIR lowering yet"
       }
     },
     {
@@ -758,7 +758,7 @@
       "stdout": "tests/smoke/expected/borrow_span_examples.txt",
       "gap": {
         "feature": "Task339 M2",
-        "first_diagnostic": "demos/07-advanced/borrow_span_examples.xr:85:9: class without a proven acyclic allocation layout is not supported by LIR lowering yet"
+        "first_diagnostic": "demos/07-advanced/borrow_span_examples.xr:86:5: CALL is not supported by LIR lowering yet"
       }
     },
     {
