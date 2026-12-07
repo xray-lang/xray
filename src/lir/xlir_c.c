@@ -860,7 +860,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
         case XR_LIR_NULLABLE_IS_SOME: case XR_LIR_NULLABLE_UNWRAP:
-        case XR_LIR_CHECKED_NULLABLE_I64_UNWRAP:
+        case XR_LIR_CHECKED_NULLABLE_I64_UNWRAP: case XR_LIR_HOST_IDENTITY_QUERY:
         case XR_LIR_FIXED_ARRAY_NEW: case XR_LIR_FIXED_ARRAY_GET:
         case XR_LIR_FIXED_ARRAY_UPDATE:
         case XR_LIR_CLASS_IS:
@@ -2481,7 +2481,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         else c_callable_instruction(c,v,source);
         return;
     }
-    if (v->op >= XR_LIR_NULLABLE_NONE && v->op <= XR_LIR_NULLABLE_UNWRAP) {
+    if ((v->op >= XR_LIR_NULLABLE_NONE && v->op <= XR_LIR_NULLABLE_UNWRAP) ||
+        v->op == XR_LIR_HOST_IDENTITY_QUERY) {
         c_nullable_instruction(c, v);
         return;
     }

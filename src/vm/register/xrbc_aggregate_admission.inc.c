@@ -56,12 +56,16 @@ static bool rbc_aggregate_state_type(const XrRbcModule *module, uint32_t aggrega
 
 static bool rbc_nullable_access_valid(const XrRbcModule *module, const XrRbcFunction *f,
     XrRbcAggregateAccess access) {
-    if (access.first || access.count || access.slot || access.callee || access.window) return false;
-    bool create = access.operation == XR_RBC_NULLABLE_NONE || access.operation == XR_RBC_NULLABLE_SOME;
+    bool identity = access.operation == XR_RBC_NULLABLE_IDENTITY;
+    if (access.first || access.count || (!identity && access.slot) || access.callee || access.window) return false;
+    bool create = identity || access.operation == XR_RBC_NULLABLE_NONE || access.operation == XR_RBC_NULLABLE_SOME;
     uint32_t home = create ? access.destination : access.source;
     if (home >= f->aggregate_value_count) return false;
     XrPodType type = module->aggregate_types[f->aggregate_values[home].type];
     if (type.kind != XR_POD_NULLABLE) return false;
+    if (identity)
+        return type.element == XR_POD_I64 && !access.source && !access.result.index && !access.result.spill &&
+            xr_native_host_shape(access.slot) == XR_NATIVE_HOST_IDENTITY_QUERY;
     if (access.operation == XR_RBC_NULLABLE_NONE)
         return !access.source && !access.result.index && !access.result.spill;
     if (access.operation == XR_RBC_NULLABLE_IS_SOME)

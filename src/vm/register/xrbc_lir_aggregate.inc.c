@@ -32,6 +32,7 @@ static bool rbc_lir_aggregate_point(const XrLirInstructionView *instruction) {
     return instruction->op == XR_LIR_RECORD_NEW ||
         instruction->op == XR_LIR_FIXED_ARRAY_NEW || instruction->op == XR_LIR_FIXED_ARRAY_GET ||
         instruction->op == XR_LIR_FIXED_ARRAY_UPDATE ||
+        instruction->op == XR_LIR_HOST_IDENTITY_QUERY ||
         (instruction->op >= XR_LIR_NULLABLE_NONE && instruction->op <= XR_LIR_NULLABLE_UNWRAP);
 }
 
@@ -229,6 +230,9 @@ static bool rbc_lir_display_emit(RbcLirCompiler *c, const XrLirInstructionView *
 }
 
 static bool rbc_lir_aggregate_emit(RbcLirCompiler *c, const XrLirInstructionView *instruction) {
+    if (instruction->op == XR_LIR_HOST_IDENTITY_QUERY)
+        return rbc_lir_aggregate_append(c, (XrRbcAggregateAccess){.operation=XR_RBC_NULLABLE_IDENTITY,
+            .destination=c->aggregate_home[instruction->result], .slot=(uint32_t)instruction->bits});
     if (instruction->op >= XR_LIR_NULLABLE_NONE && instruction->op <= XR_LIR_NULLABLE_UNWRAP)
         return rbc_lir_nullable_emit(c, instruction);
     bool construct = instruction->op == XR_LIR_FIXED_ARRAY_NEW;

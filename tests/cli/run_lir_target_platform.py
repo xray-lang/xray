@@ -76,10 +76,14 @@ def main() -> None:
         native = run([output], native_cwd.resolve(), "run")
         assert vm == native and vm[0] == 0 and vm[2] == b"", (vm, native)
         assert vm[1].startswith(expected_prefix), (vm, expected_prefix)
-        count, control, hostname_ok, cwd_ok, end = vm[1][len(expected_prefix):].split(b"\n")
-        assert count.isdigit() and int(count) > 0 and control == b"-7" and not end, vm
+        count, control, hostname_ok, cwd_ok, *identity = vm[1][len(expected_prefix):].split(b"\n")
+        assert count.isdigit() and int(count) > 0 and control == b"-7", vm
         assert hostname_ok == cwd_ok == b"true", vm
-        if os.name != "nt":
+        if os.name == "nt":
+            assert identity == [b"true", b"true", b""], vm
+        else:
+            uid, gid = os.getuid(), os.getgid()
+            assert identity == [b"false", str(uid).encode(), b"false", str(gid).encode(), b""], vm
             online = os.sysconf("SC_NPROCESSORS_ONLN")
             if online > 0:
                 assert int(count) == online, (count, online)
@@ -92,7 +96,7 @@ def main() -> None:
         native = run([barrier_binary], native_cwd.resolve(), "barrier")
         assert vm == native == (0, b"true\ntrue\n", b""), (vm, native)
 
-        private_queries = [(name, "os") for name in ("__platform", "__arch", "__cpuCount", "__hostname", "__getcwd")]
+        private_queries = [(name, "os") for name in ("__platform", "__arch", "__cpuCount", "__hostname", "__getcwd", "__uid", "__gid")]
         for private, owner in [*private_queries, ("__threadYield", "sys")]:
             source = fixtures / "private_platform.xr" if private == "__platform" else work / f"{private}.xr"
             if private != "__platform":
@@ -104,7 +108,7 @@ def main() -> None:
             assert vm == native == (1, b"", diagnostic), (vm, native, diagnostic)
             assert not rejected.exists(), rejected
 
-    print(f"OS platform, architecture, CPU count, hostname and cwd agree on {sys.platform}")
+    print(f"OS platform, architecture, CPU count, hostname, cwd and real identities agree on {sys.platform}")
     print("The original OS barrier and private declaration controls agree on both backends")
 
 
