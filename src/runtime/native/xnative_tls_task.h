@@ -1,0 +1,41 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * Copyright (c) 2026 Xinglei Xu <xuxinglei@gmail.com>
+ * Licensed under the MIT License
+ */
+#ifndef XNATIVE_TLS_TASK_H
+#define XNATIVE_TLS_TASK_H
+
+#include "xnative_tls_client.h"
+#include "xnative_tls_ready.h"
+#include "os/os_lock.h"
+
+/* Keep this private receiver alive until both the close requester and the
+ * reading task have left. The TLS caller transfers exclusive I/O to read. */
+typedef struct XrtTlsReadTask {
+    xr_lock_t hold;
+    XrtTlsPoller *poller;
+    XrtTlsReadiness *waiting;
+    XrtManagedHeader *connection, *carrier;
+    const XrtValuePlan *plan;
+    XrtTlsStream *stream;
+    XrtTaskResult cancellation;
+    uint64_t deadline;
+    XrOsTlsStatus outcome;
+    bool closing, completed;
+} XrtTlsReadTask;
+
+XR_FUNC XrtManagedStatus xrt_tls_read_task_begin(XrtTlsReadTask *, XrtTlsPoller *, XrtManagedHeader *,
+    const XrtValuePlan *, size_t maximum, uint64_t deadline);
+/* Returns PARKED for a genuine descriptor registration, YIELD while its
+ * provider is leaving delivery, or NULL after terminal acknowledgement. */
+XR_FUNC XrtTaskHandle xrt_tls_read_task_step(XrtTlsReadTask *, XrtTaskResult wake, uint32_t source);
+/* Request abort through the original connection. The reading task's
+ * terminal acknowledgement retires the transport and all readiness. */
+XR_FUNC void xrt_tls_read_task_request_close(XrtTlsReadTask *);
+XR_FUNC bool xrt_tls_read_task_result(XrtTlsReadTask *, XrOsTlsStatus *, XrtTaskResult *);
+/* The caller has observed completion, or execution shutdown has retired
+ * external waits. It has also excluded any competing close requester. */
+XR_FUNC void xrt_tls_read_task_drop(XrtTlsReadTask *);
+
+#endif

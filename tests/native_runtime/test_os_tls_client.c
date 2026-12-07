@@ -10,6 +10,9 @@
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_tls_client.h"
+#ifndef XR_OS_WINDOWS
+#include "runtime/native/xnative_tls_task.h"
+#endif
 #include "runtime/native/xnative_values.h"
 #include "shared/xnative_declaration.h"
 #include "xray_native_values.h"
@@ -330,7 +333,7 @@ int main(int argc, char **argv) {
     CHECK(port > 0 && port <= UINT16_MAX && wait_ms > 0 && wait_ms < 10000);
     const char *ca = !strcmp(argv[3], "-") ? NULL : argv[3];
     if (argc == 8 && !strncmp(argv[7], "managed-", sizeof("managed-") - 1)) {
-        run_managed((uint16_t)port, argv[2], ca, argv[7]);
+        run_managed((uint16_t)port, argv[2], ca, argv[7], atoi(argv[5]) != 0);
         return 0;
     }
     run_client((uint16_t)port, argv[2], ca, wait_ms, atoi(argv[5]) != 0, atoi(argv[6]) != 0,

@@ -454,6 +454,12 @@ XR_FUNC XrOsTlsStatus xr_os_tls_client_cancel(XrOsTlsClient *client) {
     return tls_complete(client, XR_OS_TLS_CANCELLED, 0);
 }
 
+XR_FUNC void xr_os_tls_client_close_transport(XrOsTlsClient *client) {
+    if (!client) return;
+    if (client->operation == TLS_IDLE) tls_transport_retire(client);
+    else (void)xr_os_tls_client_cancel(client);
+}
+
 XR_FUNC bool xr_os_tls_client_record(const XrOsTlsClient *client, const uint8_t **bytes, size_t *length) {
     if (!client || !bytes || !length ||
             (client->status != XR_OS_TLS_READ && client->status != XR_OS_TLS_WRITTEN)) return false;

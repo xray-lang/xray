@@ -19,6 +19,7 @@ typedef struct XrtTlsContext {
 struct XrtTlsStream {
     XrtManagedHeader header;
     XrOsTlsClient *client;
+    atomic_bool task_active;
     bool charged;
 };
 
@@ -114,7 +115,10 @@ static XrtManagedStatus tls_prepare_stream(XrtBillingOwner *billing, XrtManagedH
     XrtManagedStatus status = tls_bind(billing, &tls_stream_type, &ops);
     XrtManagedPending pending = {0};
     if (status == XRT_MANAGED_OK) status = xrt_managed_prepare(ops, sizeof(XrtTlsStream), &pending);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending, empty);
+    if (status == XRT_MANAGED_OK) {
+        atomic_init(&((XrtTlsStream *)pending.value)->task_active, false);
+        status = xrt_managed_commit(&pending, empty);
+    }
     xrt_managed_abort(&pending);
     xrt_managed_ops_drop(ops);
     return status;
@@ -182,6 +186,17 @@ XR_FUNC XrtTlsStream *xrt_tls_stream_borrow(XrtManagedHeader *header) {
     return xrt_managed_layout_matches_static(header, &tls_stream_type) ? (XrtTlsStream *)header : NULL;
 }
 
+XR_FUNC bool xrt_tls_stream_claim(XrtTlsStream *stream) {
+    bool idle = false;
+    return stream && atomic_compare_exchange_strong_explicit(&stream->task_active, &idle, true,
+        memory_order_acq_rel, memory_order_acquire);
+}
+
+XR_FUNC void xrt_tls_stream_release_claim(XrtTlsStream *stream) {
+    XR_CHECK(atomic_exchange_explicit(&stream->task_active, false, memory_order_release),
+        "only the serialized operation owner releases the TLS stream");
+}
+
 XR_FUNC xr_socket_t xrt_tls_stream_poll_socket(const XrtTlsStream *stream) {
     return stream ? xr_os_tls_client_socket(stream->client) : XR_INVALID_SOCKET;
 }
@@ -209,6 +224,16 @@ XR_FUNC XrOsTlsStatus xrt_tls_stream_write(XrtTlsStream *stream, const uint8_t *
 
 XR_FUNC XrOsTlsStatus xrt_tls_stream_shutdown(XrtTlsStream *stream, uint64_t deadline) {
     return stream ? tls_stream_settle(stream, xr_os_tls_client_shutdown_begin(stream->client, deadline)) : XR_OS_TLS_INVALID;
+}
+
+XR_FUNC XrOsTlsStatus xrt_tls_stream_cancel(XrtTlsStream *stream) {
+    return stream ? tls_stream_settle(stream, xr_os_tls_client_cancel(stream->client)) : XR_OS_TLS_INVALID;
+}
+
+XR_FUNC void xrt_tls_stream_close_transport(XrtTlsStream *stream) {
+    if (!stream) return;
+    xr_os_tls_client_close_transport(stream->client);
+    tls_stream_discharge(stream);
 }
 
 XR_FUNC bool xrt_tls_stream_record(const XrtTlsStream *stream, const uint8_t **bytes, size_t *length) {

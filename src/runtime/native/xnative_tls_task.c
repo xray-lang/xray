@@ -1,0 +1,108 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * Copyright (c) 2026 Xinglei Xu <xuxinglei@gmail.com>
+ * Licensed under the MIT License
+ */
+#include "xnative_tls_task.h"
+#include "base/xchecks.h"
+#include "xnative_managed.h"
+#include "xnative_task_record.h"
+
+XR_FUNC XrtManagedStatus xrt_tls_read_task_begin(XrtTlsReadTask *task, XrtTlsPoller *poller,
+    XrtManagedHeader *connection, const XrtValuePlan *plan, size_t maximum, uint64_t deadline) {
+    if (!task || task->connection || !connection || !connection->ops || !plan ||
+            !xrt_tls_poller_matches(poller, xrt_execution_tasks(), connection->ops->billing))
+        return XRT_MANAGED_ARGUMENT;
+    XrtManagedHeader *carrier = NULL;
+    XrtManagedStatus status = xrt_connect_secure_acquire(connection, plan, &carrier);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtTlsStream *stream = xrt_tls_stream_borrow(carrier);
+    if (!stream || !xrt_tls_stream_claim(stream)) {
+        xrt_managed_drop(carrier);
+        return stream ? XRT_MANAGED_CLOSED : XRT_MANAGED_ARGUMENT;
+    }
+    if (!xrt_managed_retain(connection)) {
+        xrt_tls_stream_release_claim(stream);
+        xrt_managed_drop(carrier);
+        return XRT_MANAGED_REFCOUNT;
+    }
+    *task = (XrtTlsReadTask){.poller=poller,.connection=connection,.carrier=carrier,.plan=plan,
+        .stream=stream,.deadline=deadline};
+    xr_lock_init(&task->hold);
+    task->outcome = xrt_tls_stream_read(stream, maximum, deadline);
+    task->completed = task->outcome != XR_OS_TLS_PREPARED;
+    return XRT_MANAGED_OK;
+}
+
+/* Call with the read owner held, after the readiness owner has left. */
+static void read_task_stop(XrtTlsReadTask *task, XrOsTlsStatus outcome) {
+    (void)xrt_tls_stream_cancel(task->stream);
+    task->outcome = outcome;
+    task->completed = true;
+}
+
+XR_FUNC XrtTaskHandle xrt_tls_read_task_step(XrtTlsReadTask *task, XrtTaskResult wake, uint32_t source) {
+    XR_CHECK(task && task->connection, "resume an owned TLS read");
+    xr_lock_acquire(&task->hold);
+    if (task->completed) {
+        xr_lock_release(&task->hold);
+        return NULL;
+    }
+    if (wake.kind == XRT_TASK_CANCELLED) task->cancellation = wake;
+    if (task->cancellation.kind != XRT_TASK_CANCELLED && xrt_sched_cancel_due(xrt_execution_tasks()))
+        (void)xrt_native_task_take_cancel(source, &task->cancellation);
+    const bool cancelled = task->closing || task->cancellation.kind == XRT_TASK_CANCELLED;
+    if (cancelled) xrt_tls_ready_cancel(task->waiting);
+    XrOsTlsStatus observed = XR_OS_TLS_PREPARED;
+    if (task->waiting && !xrt_tls_ready_take(&task->waiting, &observed)) {
+        xr_lock_release(&task->hold);
+        return XRT_TASK_YIELD;
+    }
+    XrtTaskHandle wait = NULL;
+    if (cancelled || observed == XR_OS_TLS_CANCELLED) read_task_stop(task, XR_OS_TLS_CANCELLED);
+    else if (observed != XR_OS_TLS_PREPARED && observed != XR_OS_TLS_TIMEOUT) read_task_stop(task, observed);
+    else {
+        task->outcome = xrt_tls_stream_step(task->stream);
+        if (task->outcome == XR_OS_TLS_WANT_READ || task->outcome == XR_OS_TLS_WANT_WRITE) {
+            XrtManagedStatus armed = xrt_tls_ready_arm(task->poller, xrt_tls_stream_poll_socket(task->stream),
+                task->outcome, task->deadline, &task->waiting);
+            if (armed == XRT_MANAGED_OK) wait = XRT_TASK_PARKED;
+            else read_task_stop(task, xrt_tls_ready_failure(armed));
+        } else task->completed = true;
+    }
+    xr_lock_release(&task->hold);
+    return wait;
+}
+
+XR_FUNC void xrt_tls_read_task_request_close(XrtTlsReadTask *task) {
+    XR_CHECK(task && task->connection, "request close through the live TLS operation");
+    xr_lock_acquire(&task->hold);
+    task->closing = true;
+    XR_CHECK(xrt_connect_socket_close(task->connection, task->plan) == XRT_MANAGED_OK,
+        "the close request carries the authenticated connection plan");
+    if (task->completed) xrt_tls_stream_close_transport(task->stream);
+    else xrt_tls_ready_cancel(task->waiting);
+    xr_lock_release(&task->hold);
+}
+
+XR_FUNC bool xrt_tls_read_task_result(XrtTlsReadTask *task, XrOsTlsStatus *outcome, XrtTaskResult *cancelled) {
+    if (!task || !task->connection || !outcome || !cancelled) return false;
+    xr_lock_acquire(&task->hold);
+    const bool completed = task->completed;
+    if (completed) {
+        *outcome = task->outcome;
+        *cancelled = task->cancellation;
+    }
+    xr_lock_release(&task->hold);
+    return completed;
+}
+
+XR_FUNC void xrt_tls_read_task_drop(XrtTlsReadTask *task) {
+    if (!task || !task->connection) return;
+    xrt_tls_ready_drop(&task->waiting);
+    if (!task->completed) (void)xrt_tls_stream_cancel(task->stream);
+    xrt_tls_stream_release_claim(task->stream);
+    xrt_managed_drop(task->carrier);
+    xrt_managed_drop(task->connection);
+    *task = (XrtTlsReadTask){0};
+}

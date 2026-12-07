@@ -37,10 +37,14 @@ XR_FUNC void xrt_tls_connect_drop(XrtTlsConnect *);
 /* The caller retains the managed carrier and serializes provider operations.
  * The descriptor is only a readiness identity for the encrypted transport. */
 XR_FUNC XrtTlsStream *xrt_tls_stream_borrow(XrtManagedHeader *);
+XR_FUNC bool xrt_tls_stream_claim(XrtTlsStream *);
+XR_FUNC void xrt_tls_stream_release_claim(XrtTlsStream *);
 XR_FUNC xr_socket_t xrt_tls_stream_poll_socket(const XrtTlsStream *);
 XR_FUNC XrOsTlsStatus xrt_tls_stream_step(XrtTlsStream *);
 XR_FUNC XrOsTlsStatus xrt_tls_stream_read(XrtTlsStream *, size_t, uint64_t deadline);
 XR_FUNC XrOsTlsStatus xrt_tls_stream_write(XrtTlsStream *, const uint8_t *, size_t, uint64_t deadline);
 XR_FUNC XrOsTlsStatus xrt_tls_stream_shutdown(XrtTlsStream *, uint64_t deadline);
+XR_FUNC XrOsTlsStatus xrt_tls_stream_cancel(XrtTlsStream *);
+XR_FUNC void xrt_tls_stream_close_transport(XrtTlsStream *);
 XR_FUNC bool xrt_tls_stream_record(const XrtTlsStream *, const uint8_t **, size_t *);
 #endif // XNATIVE_TLS_CLIENT_H

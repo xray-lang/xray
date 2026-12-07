@@ -6,7 +6,7 @@ import ssl
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
-from time import sleep
+from time import monotonic, sleep
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest import proc
@@ -169,11 +169,13 @@ def check_records(binary, workspace, mode, status, *, mutual=False):
         assert not server.is_alive() and observations == expected, observations
 
 
-def check_managed(binary, workspace, mode):
+def check_managed(binary, workspace, mode, *, ordinary_workers=False):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(workspace / "server.pem", workspace / "key.pem")
     observations = []
+    notice = workspace / "read-armed"
+    notice.unlink(missing_ok=True)
     with socket.socket(socket.AF_INET) as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
@@ -192,7 +194,14 @@ def check_managed(binary, workspace, mode):
                             assert tls.recv(1) == b""
                             with tls.unwrap():
                                 observations.append("close alert")
-                        elif mode == "managed-close":
+                        elif mode == "managed-async-read":
+                            deadline = monotonic() + 5
+                            while not notice.is_file() and monotonic() < deadline:
+                                sleep(0.001)
+                            assert notice.is_file()
+                            tls.sendall(bytes([0xFF, 0x80]))
+                            observations.append(tls.recv(1))
+                        elif mode == "managed-close" or mode.startswith("managed-async-"):
                             observations.append(tls.recv(1))
             except ssl.SSLEOFError:
                 observations.append("transport closed")
@@ -206,7 +215,9 @@ def check_managed(binary, workspace, mode):
         try:
             port = listener.getsockname()[1]
             host = "other.xray.test" if mode == "managed-reject" else "tls.xray.test"
-            assert run([binary, port, host, "ca.pem", 5000, 0, 0, mode], workspace) == mode.encode() + b"\n"
+            assert run([binary, port, host, "ca.pem", 5000, int(ordinary_workers), 0, mode], workspace) == (
+                mode.encode() + b"\n"
+            )
         finally:
             server.join(timeout=9)
         expected = {
@@ -214,6 +225,10 @@ def check_managed(binary, workspace, mode):
             "managed-close": ["verified", "transport closed"],
             "managed-cancel": ["transport closed"],
             "managed-reject": ["verification failed"],
+            "managed-async-read": ["verified", "transport closed"],
+            "managed-async-close": ["verified", "transport closed"],
+            "managed-async-cancel": ["verified", "transport closed"],
+            "managed-async-timeout": ["verified", "transport closed"],
         }
         assert not server.is_alive() and observations == expected[mode], observations
 
@@ -248,6 +263,11 @@ def main():
         check_records(binary, workspace, "cancelled", b"pending record cancelled")
         for mode in ("managed-exchange", "managed-close", "managed-cancel", "managed-reject"):
             check_managed(binary, workspace, mode)
+        if os.name != "nt":
+            for ordinary_workers in (False, True):
+                for mode in ("managed-async-read", "managed-async-close", "managed-async-cancel",
+                             "managed-async-timeout"):
+                    check_managed(binary, workspace, mode, ordinary_workers=ordinary_workers)
 
 
 if __name__ == "__main__":

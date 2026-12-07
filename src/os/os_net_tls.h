@@ -59,6 +59,9 @@ XR_FUNC XrOsTlsStatus xr_os_tls_client_step(XrOsTlsClient *);
 /* Cancelling a pending operation aborts the transport before returning.
  * A completed operation keeps its published result. */
 XR_FUNC XrOsTlsStatus xr_os_tls_client_cancel(XrOsTlsClient *);
+/* Close after retiring its readiness owner. A completed record stays
+ * available until its caller drops the client. */
+XR_FUNC void xr_os_tls_client_close_transport(XrOsTlsClient *);
 /* A successful read borrows its bytes until replacement or retirement.
  * A successful write reports only the accepted count, with no borrowed bytes. */
 XR_FUNC bool xr_os_tls_client_record(const XrOsTlsClient *, const uint8_t **bytes, size_t *length);
