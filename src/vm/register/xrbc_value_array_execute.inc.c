@@ -47,6 +47,8 @@ static XrtManagedStatus rbc_value_binding_place(const XrRbcModule *module,XrRbcS
     const XrtValueImage *image=origin.activation->image;
     if (!reference || !reference->state_ref || !image || !binding->type || binding->type>image->type_count ||
         reference->state_ref->kind!=image->types[binding->type-1].kind) return XRT_MANAGED_ARGUMENT;
+    if (reference->state_ref->kind == XRT_VALUE_CLASS && reference->state_ref->type != binding->type)
+        return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status=xrt_module_external_owner(reference->state_ref->reference,0,external);
     if (status==XRT_MANAGED_OK) *place=(XrtPlace){.external=external,.nulls=XRT_PLACE_NONNULL};
     return status;

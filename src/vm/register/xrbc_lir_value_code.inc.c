@@ -72,6 +72,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
     if (xr_lir_closure_target_view(c->input,c->function,&target)==XR_LIR_OK && target.callable) return true;
     for (uint32_t v = 1; v <= c->view.value_count; ++v)
         if (xr_lir_string_binding(c->input,(XrLirValue){c->input,c->function.id,v}) ||
+            xr_lir_class_ref_payload(c->input, rbc_lir_value_type(c, v)) ||
             rbc_lir_captured_cell(c->input,rbc_lir_value_type(c,v)) || rbc_lir_slice_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_callable_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_inline_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_value_type(c,v) == XR_LIR_STRING || rbc_lir_value_type(c,v) == XR_LIR_ARRAY ||
             rbc_lir_value_type(c,v) == XR_LIR_ARRAY_CELL || rbc_lir_value_type(c,v) == XR_LIR_ARRAY_REF ||
             xr_lir_atomic_handle(rbc_lir_value_type(c,v)) || xr_lir_iterator_handle(rbc_lir_value_type(c,v)) || xr_lir_channel_endpoint(rbc_lir_value_type(c,v)) || xr_lir_map_value_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_value_type(c,v) == XR_LIR_MAP_STRING_I64_CELL ||
@@ -402,7 +403,8 @@ static bool rbc_lir_fixed_binding(RbcLirCompiler *c,uint32_t value) {
            image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_STRING ||
            image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_BOOL ||
            image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_F64)) ||
-         image->types[binding->type-1].kind==XRT_VALUE_SET_I64);
+         image->types[binding->type-1].kind==XRT_VALUE_SET_I64 ||
+         image->types[binding->type-1].kind==XRT_VALUE_CLASS);
 }
 static bool rbc_lir_array_local_metadata(RbcLirCompiler *c,XrRbcValueAccess *access,uint32_t receiver) {
     const XrLirHomeBinding *binding=c->homes->bindings ? &c->homes->bindings[receiver] : NULL;
@@ -927,6 +929,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_BOOL_TRY_PARSE: access.operation = XR_RBC_VALUE_BOOL_TRY_PARSE; break;
     case XR_LIR_F64_TRY_PARSE: access.operation = XR_RBC_VALUE_F64_TRY_PARSE; break;
     case XR_LIR_SET_BORROW: case XR_LIR_MAP_BORROW: case XR_LIR_ARRAY_BORROW: *handled=true; return true;
+    case XR_LIR_CLASS_REF_STATE: *handled=true; return true;
     case XR_LIR_SET_CELL_DROP: case XR_LIR_MAP_CELL_DROP: case XR_LIR_ARRAY_CELL_DROP: case XR_LIR_STRING_CELL_DROP:
         access.operation=XR_RBC_VALUE_BINDING_DROP; break;
     case XR_LIR_SET_REF_READ: case XR_LIR_MAP_REF_READ: case XR_LIR_ARRAY_REF_READ: access.operation=XR_RBC_VALUE_BINDING_READ; break;

@@ -595,9 +595,7 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
     if (v->op == XR_LIR_MAP_BORROW) {
         const XrLirHomeBinding *binding = &c->homes->bindings[v->result];
         if (binding->kind == XR_LIR_HOME_BINDING_STATE_BORROW) {
-            c_text(c, "    { XrtManagedStatus status = xrt_module_external_owner("); c_value(c, binding->source);
-            c_format(c, ", 0, &xrl_array_binding%" PRIu32 ");\n", v->result); c_array_require(c, source); c_text(c, "    }\n");
-            c_format(c, "    v%" PRIu32 " = (XrtPlace){.external=&xrl_array_binding%" PRIu32 ", .nulls=XRT_PLACE_NONNULL};\n", v->result, v->result);
+            c_state_place_borrow(c, v->result, binding->source, source);
         } else { c_format(c, "    v%" PRIu32 " = ", v->result); c_value(c, binding->source); c_text(c, ";\n"); }
     } else if (v->op == XR_LIR_MAP_RETAIN) {
         c_text(c, "    { XrtManagedHeader *owner = "); c_value(c, v->operands[0]); c_array_copy_end(c, v->result, source);

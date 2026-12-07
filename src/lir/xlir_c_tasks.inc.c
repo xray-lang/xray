@@ -275,11 +275,7 @@ static bool c_task_call_site(const LirC *c, const XrLirInstructionView *v) {
 }
 
 static bool c_task_boundary(const LirC *c, const XrLirInstructionView *v) {
-    return v->op == XR_LIR_TASK_YIELD || v->op == XR_LIR_SCOPE_JOIN || v->op == XR_LIR_NET_RESOLVE || v->op == XR_LIR_NET_CONNECT ||
-        v->op == XR_LIR_GENERATOR_YIELD || c_channel_wait(v->op) || v->op == XR_LIR_SLEEP_GUARD ||
-        v->op == XR_LIR_SLEEP || v->op == XR_LIR_CHANNEL_SELECT || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_TASK_WAIT_RESULT ||
-        v->op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || xr_lir_task_timeout(v->op) || v->op == XR_LIR_SCOPE_DRAIN_SLEEP ||
-        v->op == XR_LIR_SCOPE_JOIN_CHECK || v->op == XR_LIR_SCOPE_DRAIN_SUBMIT || c_task_call_site(c, v);
+    return xr_lir_internal_suspend_point(v->op) || c_task_call_site(c, v);
 }
 
 /* A caller-frame allocation can fail before the child belongs to the
@@ -714,7 +710,7 @@ static void c_task_frame(LirC *c) {
                 xr_lir_timeout_union(c->request->module,type,NULL));
         bool local_only = !c->task_live[id].spilled && definition &&
             (type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_STATE_REF ||
-             inline_aggregate ||
+             inline_aggregate || definition->op == XR_LIR_CLASS_REF_STATE ||
              definition->op == XR_LIR_LITERAL_ADDR || (definition->op == XR_LIR_FUNCTION_REF && !definition->operand_count));
         bool managed_leaf = c_task_managed_leaf(c,id) && (!c->task_live[id].spilled ||
             c_task_borrowed_parameter(c, id) || c_task_owned_leaf(c, id) || (c->homes && c->homes->values[id].literal_borrow));

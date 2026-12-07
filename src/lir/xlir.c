@@ -425,6 +425,7 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
         spec->result == XR_LIR_STRING_REF || spec->result == XR_LIR_STRING_CELL || spec->result == XR_LIR_STATE ||
         spec->result == XR_LIR_STATE_REF || spec->result == XR_LIR_ARRAY_CELL ||
         spec->result == XR_LIR_ARRAY_REF || spec->result == XR_LIR_VIEW_FRAME ||
+        xr_lir_class_ref_payload(m, spec->result) ||
         spec->result == XR_LIR_VIEW_CELL || xr_lir_map_local_cell(m, spec->result) ||
         spec->result == XR_LIR_MAP_STRING_I64_REF || spec->result==XR_LIR_SET_I64_CELL || spec->result==XR_LIR_SET_I64_REF)
         return false;
@@ -449,6 +450,9 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
     for (uint32_t p = 0; p < spec->parameter_count; ++p)
         if (spec->parameters[p] == XR_LIR_VIEW_FRAME || spec->parameters[p] == XR_LIR_STATE_REF ||
             spec->parameters[p] == XR_LIR_MAP_JSON_CELL ||
+            (xr_lir_class_ref_payload(m, spec->parameters[p]) &&
+                (spec->kind != XR_LIR_FUNCTION_DEFINITION || spec->error || spec->generator ||
+                 spec->cleanup_owner || spec->initializer_module)) ||
             xr_lir_local_map_binding_payload(m, spec->parameters[p]) || (spec->parameters[p] == XR_LIR_STATE &&
             (spec->kind != XR_LIR_FUNCTION_DEFINITION || p != spec->parameter_count - 1))) return false;
     if (spec->kind == XR_LIR_FUNCTION_DEFINITION)

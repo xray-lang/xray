@@ -10,6 +10,36 @@
  *   Typed local snapshots borrow their operand owners only through the Core
  *   call. All owned results publish through their real Frame leaf slots.
  */
+static bool c_class_ref_point(LirC *c, const XrLirInstructionView *v) {
+    return v->op == XR_LIR_CLASS_REF_STATE || ((v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE) &&
+        xr_lir_class_ref_payload(c->request->module, c_value_type(c, v->operands[0])));
+}
+
+static void c_class_ref_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    uint32_t binding = v->op == XR_LIR_CLASS_REF_STATE ? v->result : v->operands[0];
+    const XrLirHomeBinding *home = &c->homes->bindings[binding];
+    if (v->op == XR_LIR_CLASS_REF_STATE) {
+        if (home->kind != XR_LIR_HOME_BINDING_STATE_BORROW || home->source != v->operands[0]) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "Class reference lost its actual State slot");
+            return;
+        }
+        c_state_place_borrow(c, binding, home->source, source);
+        return;
+    }
+    bool read = v->op == XR_LIR_CELL_READ;
+    const XrLirValueHome *value = &c->homes->values[read ? v->result : v->operands[1]];
+    if (home->type != value->type || value->owner_count != 1 || value->parameter) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "Class reference lost its exact owned operand");
+        return;
+    }
+    c_values_ensure(c, source);
+    c_text(c, "    { XrtManagedStatus status = xrt_place_copy_replace(");
+    if (read) c_format(c, "(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NULLABLE}, ", value->first_owner);
+    c_value(c, binding);
+    if (!read) c_format(c, ", (XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}", value->first_owner);
+    c_text(c, ", NULL);\n"); c_array_require(c, source); c_text(c, "    }\n");
+}
+
 static bool c_record_point(const XrLirInstructionView *v) {
     return v->op == XR_LIR_RECORD_NEW || v->op == XR_LIR_RECORD_FIELD ||
         v->op == XR_LIR_CLASS_NEW || v->op == XR_LIR_CLASS_FIELD ||

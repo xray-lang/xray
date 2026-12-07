@@ -53,6 +53,14 @@ static void c_state_require_end(LirC *c, uint32_t source) {
     c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
 }
 
+static void c_state_place_borrow(LirC *c, uint32_t value, uint32_t state_ref, uint32_t source) {
+    c_text(c, "    { XrtManagedStatus status = xrt_module_external_owner("); c_value(c, state_ref);
+    c_format(c, ", 0, &xrl_array_binding%" PRIu32 ");\n", value);
+    c_array_require(c, source); c_text(c, "    }\n");
+    c_format(c, "    v%" PRIu32 " = (XrtPlace){.external=&xrl_array_binding%" PRIu32
+        ", .nulls=XRT_PLACE_NONNULL};\n", value, value);
+}
+
 static void c_state_reference_cache(LirC *c, uint32_t value, uint32_t source) {
     c_format(c, "    xrt_module_require(xrt_module_reference_access(v%" PRIu32
         ", &xrl_access%" PRIu32 ")", value, value);

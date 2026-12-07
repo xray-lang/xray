@@ -34,6 +34,7 @@ def main() -> None:
              "range_fill", "panic_range_negative", "panic_range_reversed", "panic_range_end",
              "snapshots", "array_local_move_cow", "array_local_move_cfg", "panic_array_local_move_bounds",
              "array_move_parameter", "panic_array_move_parameter_bounds",
+             "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "array_class_elements", "bool_values",
              "byte_copy_before_write", "byte_bulk_append", "byte_repeat_from", "byte_repeat_field", "panic_byte_repeat_field_range",
              "class_byte_array_field", "class_readonly_scalar_array_field", "class_owned_class_field", "class_scalar_field", "large", "large_string",
@@ -87,6 +88,9 @@ def main() -> None:
         "reject_class_byte_array_field_type": b"expression cannot satisfy its declared type",
         "reject_class_owned_class_field_type": b"expression cannot satisfy its declared type",
         "reject_class_scalar_field_const": b"field access is not permitted",
+        "reject_class_state_ref_const": b"ref argument requires a mutable stored binding",
+        "reject_class_state_ref_type": b"expression cannot satisfy its declared type",
+        "reject_class_state_ref_suspend": b"borrow of shared storage may not cross a call or await that can suspend",
         "reject_array_borrowed_formal_type": b"expression cannot satisfy its declared type",
         "reject_string_copy_bytes_type": b"expression cannot satisfy its declared type",
         "reject_nullable_class_type": b"expression cannot satisfy its declared type",
@@ -182,6 +186,8 @@ def main() -> None:
             panic_location += b":5:5-5:5"
         if name == "panic_array_move_parameter_bounds":
             panic_location += b":2:5-2:5"
+        if name == "panic_class_state_ref_bounds":
+            panic_location += b":12:5-12:5"
         if name in ("panic_array_reserve_negative", "panic_array_with_capacity_negative"):
             diagnostic = b"[Uncaught Panic] E0422:"
             panic_location = b""
@@ -217,6 +223,9 @@ def main() -> None:
             transfers = 2 if name == "array_move_parameter" else 1
             assert generated_text.count("xrt_managed_slot_take(") == transfers, name
             assert generated_text.count("xrt_managed_slot_adopt(") == transfers, name
+        if name in ("class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds"):
+            assert re.search(r"\bXrtPlace p\d+\b", generated_text), name
+            assert ".external=&xrl_array_binding" in generated_text, name
         if name in ("byte_repeat_field", "panic_byte_repeat_field_range"):
             assert "xrt_native_class_array_field_repeat_bytes(" in generated_text
         if name == "byte_repeat_field":

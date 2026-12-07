@@ -70,6 +70,8 @@ static bool c_value_mark(LirC *c, uint8_t *needed, size_t count, XrLirType type)
     if (type==XR_LIR_SET_I64_CELL || type==XR_LIR_SET_I64_REF) type=XR_LIR_SET_I64;
     XrLirType map = xr_lir_local_map_binding_payload(c->request->module, type);
     if (map) type = map;
+    XrLirType class = xr_lir_class_ref_payload(c->request->module, type);
+    if (class) type = class;
     /* A channel endpoint needs its own row: a stream's receiver arrives
      * without the Channel pair whose layout would otherwise bring it in. */
     if ((type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type == XR_LIR_RUNE || type==XR_LIR_STRING || xr_lir_atomic_handle(type) ||

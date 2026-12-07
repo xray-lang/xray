@@ -15,7 +15,7 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
         kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64;
     bool owned_shape = inline_array || xrt_value_kind_is_task_array(kind) || kind == XRT_VALUE_STRING ||
         kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || record_map ||
-        leaf_map || kind == XRT_VALUE_SET_I64;
+        leaf_map || kind == XRT_VALUE_SET_I64 || kind == XRT_VALUE_CLASS;
     if (!binding || (!owned_shape && !xrt_value_kind_is_scalar_array(kind))) return false;
     if (owned_shape) {
         const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(module);
@@ -47,6 +47,8 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
         return false;
     if ((kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_RUNE) &&
         binding->kind != XR_LIR_HOME_BINDING_LOCAL) return false;
+    if (kind == XRT_VALUE_CLASS && (binding->kind != XR_LIR_HOME_BINDING_STATE_BORROW &&
+        binding->kind != XR_LIR_HOME_BINDING_PARAMETER)) return false;
     if (state_cap) {
         if ((kind!=XRT_VALUE_STRING && kind!=XRT_VALUE_MAP_STRING_I64 && kind!=XRT_VALUE_MAP_STRING_JSON_SCALAR &&
             kind!=XRT_VALUE_SET_I64) ||
@@ -231,6 +233,16 @@ static bool rbc_value_binding_access_valid(const XrRbcModule *module,const XrRbc
     if (!rbc_value_binding_valid(module,code,function,value)) return false;
     XrtValueKind type = rbc_value_kind(module,code,value);
     bool string = type == XRT_VALUE_STRING;
+    if (type == XRT_VALUE_CLASS) {
+        bool read = a.operation == XR_RBC_VALUE_BINDING_READ;
+        if (!read && a.operation != XR_RBC_VALUE_BINDING_WRITE) return false;
+        uint32_t operand = read ? a.result : a.other;
+        const XrLirValueHome *home = rbc_value_home(code, operand);
+        return (read ? !a.other : !a.result) && home && !home->parameter &&
+            home->type == binding->type && rbc_value_inline(module, code, operand, read) &&
+            rbc_value_binding_event(module, code, a, value, operand, read ?
+                XR_LIR_OWNERSHIP_BINDING_READ : XR_LIR_OWNERSHIP_BINDING_WRITE);
+    }
     if (string || type == XRT_VALUE_MAP_STRING_I64 || type == XRT_VALUE_SET_I64 ||
         ((type == XRT_VALUE_MAP_STRING_JSON_SCALAR || type == XRT_VALUE_MAP_STRING_RECORD ||
             type == XRT_VALUE_MAP_STRING_STRING ||

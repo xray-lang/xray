@@ -354,3 +354,5 @@ XR_LIR_OP(HOST_IDENTITY_QUERY, "host_identity_query", 0)
 XR_LIR_OP(HOST_LOAD_AVERAGE, "host_load_average", 0)
 XR_LIR_OP(HOST_PROCESS_SIGNAL, "host_process_signal", 2)
 XR_LIR_OP(HOST_ENVIRONMENT_EDIT, "host_environment_edit", -1)
+/* An activation-scoped borrow of a mutable slot holding the exact Class. */
+XR_LIR_OP(CLASS_REF_STATE, "class_ref_state", 1)

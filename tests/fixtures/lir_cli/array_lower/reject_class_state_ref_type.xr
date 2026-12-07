@@ -1,0 +1,13 @@
+class Holder {
+    edit: i64
+    init() { this.edit = 1 }
+}
+
+class Other {
+    edit: i64
+    init() { this.edit = 1 }
+}
+
+fn update(holder: ref Holder) { holder.edit = 2 }
+var holder = Other()
+update(ref holder)

@@ -34,7 +34,8 @@ typedef enum XrLirTypeKind {
      * and carry the token in their Array shape, never as a value type. */
     XR_LIR_TYPE_ARRAY_ELEMENT,
     XR_LIR_TYPE_RECORD_MAP,
-    XR_LIR_TYPE_LOCAL_MAP_BINDING
+    XR_LIR_TYPE_LOCAL_MAP_BINDING,
+    XR_LIR_TYPE_CLASS_REF
 } XrLirTypeKind;
 
 typedef struct XrLirTypeView {
@@ -167,6 +168,9 @@ XR_FUNC XrLirStatus xr_lir_record_identity(const XrLirModule *, XrLirType, XrLir
 /* Shared tuple-field admission for Checked lowering and raw LIR types. */
 XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *, XrLirType, XrLirType array_element);
 XR_FUNC bool xr_lir_class_payload(const XrLirModule *, XrLirType, XrLirType *);
+/* A synchronous capability over the caller's original Class binding. */
+XR_FUNC XrLirStatus xr_lir_class_ref_type(XrLirModule *, XrLirType, XrLirType *);
+XR_FUNC XrLirType xr_lir_class_ref_payload(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_host_path_class(const XrLirModule *, XrLirType);
 XR_FUNC uint32_t xr_lir_class_storage(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_class_bool_clear_shape(const XrLirModule *, XrLirType receiver, uint64_t path);

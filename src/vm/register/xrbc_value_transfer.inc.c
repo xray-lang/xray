@@ -106,7 +106,13 @@ static bool rbc_value_flow_binding(RbcStringAdmission *state,const XrRbcValueCod
     if (binding->kind==XR_LIR_HOME_BINDING_CELL_BORROW) binding=rbc_value_binding(code,binding->source);
     if (!binding) return false;
     if (binding->kind!=XR_LIR_HOME_BINDING_STATE_BORROW) return true;
-    return rbc_value_flow_reference(state,code,binding->source,rbc_value_kind(state->module,code,value),write);
+    XrtValueKind kind = rbc_value_kind(state->module, code, value);
+    if (kind == XRT_VALUE_CLASS) {
+        RbcValueEdgeState source;
+        return rbc_value_flow_read(state, code, binding->source, &source) && source.value.state == RBC_STATE_REFERENCE &&
+            source.value.origin == ((binding->type << 1) | 1u);
+    }
+    return rbc_value_flow_reference(state,code,binding->source,kind,write);
 }
 static bool rbc_value_array_transfer(RbcStringAdmission *state,const XrRbcValueCode *code,XrRbcValueAccess access) {
     const uint32_t *args=rbc_value_arguments(code,access);
@@ -574,6 +580,9 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         for (uint32_t p=0;p<access.count;++p) {
             uint32_t actual=code->arguments[access.first+p];
             if (!rbc_value_flow_read(state,code,actual,&incoming)) return false;
+            if (callee && rbc_value_binding(callee, callee->parameters[p]) &&
+                rbc_value_kind(state->module, callee, callee->parameters[p]) == XRT_VALUE_CLASS &&
+                !rbc_value_flow_binding(state, code, actual, true)) return false;
             if (callee && rbc_value_i64_ref(state->module,callee,callee->parameters[p]) &&
                 !rbc_value_i64_ref(state->module,code,actual) && incoming.value.state!=RBC_CELL_BORROWED &&
                 !rbc_value_flow_reference(state,code,actual,XRT_VALUE_I64,true)) return false;

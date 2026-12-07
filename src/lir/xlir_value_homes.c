@@ -191,6 +191,7 @@ static bool lir_home_state_binding(LirHomeCompiler *c, uint32_t value, XrLirType
 }
 static bool lir_home_binding_type(LirHomeCompiler *c, uint32_t value, XrLirType type) {
     return type == XR_LIR_I64_REF || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF ||
+        xr_lir_class_ref_payload(c->input, type) ||
         xr_lir_map_local_cell(c->input, type) || type == XR_LIR_MAP_STRING_I64_REF ||
         type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF ||
         xr_lir_string_binding(c->input,(XrLirValue){c->input,c->function.id,value}) || lir_home_state_binding(c,value,type);
@@ -200,7 +201,7 @@ static bool lir_home_binding_spec(LirHomeBuilder *b, uint32_t type, XrtValuePlan
     if (!type || xr_lir_value_layouts_at(b->layouts,type - 1,&key,&plan) != XR_LIR_VALUE_LAYOUT_OK ||
         xrt_value_plan_view(plan,spec) != XRT_MANAGED_OK || spec->size != sizeof(XrtManagedHeader *) ||
         spec->owned_count != 1 || !spec->owned_offsets || spec->owned_offsets[0] ||
-        (spec->kind != XRT_VALUE_STRING && spec->kind != XRT_VALUE_SET_I64 &&
+        (spec->kind != XRT_VALUE_STRING && spec->kind != XRT_VALUE_SET_I64 && spec->kind != XRT_VALUE_CLASS &&
          !xrt_value_kind_is_scalar_array(spec->kind) && !xrt_value_kind_is_task_array(spec->kind) && spec->kind != XRT_VALUE_MAP_STRING_I64 &&
          spec->kind != XRT_VALUE_MAP_STRING_JSON_SCALAR && spec->kind != XRT_VALUE_MAP_STRING_RECORD &&
          spec->kind != XRT_VALUE_MAP_STRING_STRING && spec->kind != XRT_VALUE_MAP_STRING_BOOL &&
@@ -235,6 +236,7 @@ static bool lir_home_bindings(LirHomeBuilder *b) {
         if (!lir_home_binding_type(c,v,type)) continue;
         XrLirValueLayoutKey key = {XR_LIR_MAP_STRING_I64,0,0};
         XrLirType record_map = xr_lir_local_map_binding_payload(c->input, type);
+        XrLirType class = xr_lir_class_ref_payload(c->input, type);
         if (type == XR_LIR_I64_REF) {
             key = (XrLirValueLayoutKey){XR_LIR_I64,0,0};
         } else if (xr_lir_string_binding(c->input,(XrLirValue){c->input,c->function.id,v})) {
@@ -254,6 +256,8 @@ static bool lir_home_bindings(LirHomeBuilder *b) {
             if (!definition || definition->op != XR_LIR_CELL_NEW || definition->operand_count != 1)
                 return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "JSON Map binding has no local constructor");
             key = (XrLirValueLayoutKey){function->values[definition->operands[0] - 1].type,0,0};
+        } else if (class) {
+            key = (XrLirValueLayoutKey){class,0,0};
         } else if (record_map) {
             key = (XrLirValueLayoutKey){record_map,0,0};
         } else if (type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF) {

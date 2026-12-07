@@ -62,6 +62,7 @@ static uint32_t lir_plan_unmodeled(const XrLirModule *m, const XrLirOwnershipPla
                 return XR_LIR_OWNERSHIP_UNMODELED_CALLABLE;
             if (value->shape.kind == XR_LIR_TYPE_CELL || value->shape.kind == XR_LIR_TYPE_LOCAL_MAP_BINDING)
                 return XR_LIR_OWNERSHIP_UNMODELED_CELL;
+            if (value->shape.kind == XR_LIR_TYPE_CLASS_REF) return XR_LIR_OWNERSHIP_UNMODELED_REFERENCE;
             if (value->shape.kind == XR_LIR_TYPE_SLICE) return 0;
             return XR_LIR_OWNERSHIP_UNMODELED_CONSTRUCTED;
     }
@@ -184,17 +185,19 @@ static bool lir_plan_binding(XrLirOwnershipPlan *plan, const XrLirModule *m, con
         fact.kind=XR_LIR_OWNERSHIP_BINDING_NEW; fact.value=v->result; fact.target_value=v->operands[0]; break;
     case XR_LIR_ARRAY_CELL_DROP: case XR_LIR_MAP_CELL_DROP: case XR_LIR_STRING_CELL_DROP: case XR_LIR_SET_CELL_DROP:
         fact.kind=XR_LIR_OWNERSHIP_BINDING_RELEASE; fact.value=v->operands[0]; break;
-    case XR_LIR_ARRAY_BORROW: case XR_LIR_MAP_BORROW: case XR_LIR_SET_BORROW:
+    case XR_LIR_ARRAY_BORROW: case XR_LIR_MAP_BORROW: case XR_LIR_SET_BORROW: case XR_LIR_CLASS_REF_STATE:
         fact.kind=XR_LIR_OWNERSHIP_BINDING_BORROW; fact.value=v->result; fact.target_value=v->operands[0]; break;
     case XR_LIR_CELL_READ:
         if (!lir_cfg_cell(m, f->values[v->operands[0] - 1].type) &&
-            f->values[v->operands[0] - 1].type != XR_LIR_STRING_CELL) return true;
+            f->values[v->operands[0] - 1].type != XR_LIR_STRING_CELL &&
+            !xr_lir_class_ref_payload(m, f->values[v->operands[0] - 1].type)) return true;
         fact.kind=XR_LIR_OWNERSHIP_BINDING_READ; fact.value=v->operands[0]; fact.target_value=v->result; break;
     case XR_LIR_ARRAY_REF_READ: case XR_LIR_MAP_REF_READ: case XR_LIR_SET_REF_READ:
         fact.kind=XR_LIR_OWNERSHIP_BINDING_READ; fact.value=v->operands[0]; fact.target_value=v->result; break;
     case XR_LIR_CELL_WRITE:
         if (!lir_cfg_cell(m, f->values[v->operands[0] - 1].type) &&
-            f->values[v->operands[0] - 1].type != XR_LIR_STRING_CELL) return true;
+            f->values[v->operands[0] - 1].type != XR_LIR_STRING_CELL &&
+            !xr_lir_class_ref_payload(m, f->values[v->operands[0] - 1].type)) return true;
         fact.kind=XR_LIR_OWNERSHIP_BINDING_WRITE; fact.value=v->operands[0]; fact.target_value=v->operands[1]; break;
     case XR_LIR_ARRAY_REF_WRITE: case XR_LIR_MAP_REF_WRITE: case XR_LIR_SET_REF_WRITE:
         fact.kind=XR_LIR_OWNERSHIP_BINDING_WRITE; fact.value=v->operands[0]; fact.target_value=v->operands[1]; break;

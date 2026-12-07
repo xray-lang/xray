@@ -132,9 +132,89 @@ static void state_json_map_rejections(void) {
     }
 }
 
+static XrLirFunction class_ref_test_function(XrLirModule *m, const char *name, XrLirType parameter,
+    XrLirBlock *entry) {
+    XrLirFunction function;
+    XrLirFunctionSpec spec = {.name=name, .name_length=strlen(name), .parameters=parameter ? &parameter : NULL,
+        .parameter_count=parameter != 0, .result=XR_LIR_UNIT};
+    OK(xr_lir_declare_function(m, &spec, &function));
+    OK(xr_lir_define_function(m, function));
+    OK(xr_lir_add_block(m, function, NULL, 0, entry));
+    OK(xr_lir_set_entry(m, function, *entry));
+    return function;
+}
+
+static void state_class_ref(void) {
+    enum { VALID, IMMUTABLE, WRONG_CLASS, LATE_BORROW, TRANSITIVE_PARK };
+    for (unsigned scenario = VALID; scenario <= TRANSITIVE_PARK; ++scenario) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        const XrLirRecordField field = {"value", 5, XR_LIR_I64, 0, 0};
+        XrLirRecordIdentity identity = {.module="state", .module_length=5, .name="Holder", .name_length=6};
+        XrLirType holder, expected, reference;
+        OK(xr_lir_internal_named_class_type(m, &identity, &field, 1, XR_LIR_TYPE_INVALID, &holder));
+        expected = holder;
+        if (scenario == WRONG_CLASS) {
+            identity.name = "Other";
+            identity.name_length = 5;
+            OK(xr_lir_internal_named_class_type(m, &identity, &field, 1, XR_LIR_TYPE_INVALID, &expected));
+        }
+        OK(xr_lir_class_ref_type(m, expected, &reference));
+        const XrLirStateModule module = {0};
+        const XrLirStateSlot slot = {.payload=holder, .mutable=scenario != IMMUTABLE,
+            .size=sizeof(void *), .alignment=_Alignof(void *)};
+        const XrLirStateLayout layout = {.modules=&module, .module_count=1, .slots=&slot, .slot_count=1,
+            .payload_size=sizeof(void *), .payload_alignment=_Alignof(void *)};
+        OK(xr_lir_set_state_layout(m, &layout));
+        XrLirBlock caller, callee;
+        XrLirFunction root = class_ref_test_function(m, "root", XR_LIR_STATE, &caller);
+        OK(xr_lir_set_state_entry(m, root));
+        XrLirFunction target = class_ref_test_function(m, "target", reference, &callee);
+        const XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT};
+        if (scenario == TRANSITIVE_PARK) {
+            XrLirBlock inner;
+            XrLirFunction leaf = class_ref_test_function(m, "leaf", XR_LIR_TYPE_INVALID, &inner);
+            const XrLirInstruction park = {.op=XR_LIR_TASK_YIELD, .type=XR_LIR_UNIT};
+            const XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_UNIT, .callee=leaf};
+            OK(xr_lir_emit_effect(m, inner, &park));
+            OK(xr_lir_set_terminator(m, inner, &ret));
+            OK(xr_lir_emit_effect(m, callee, &call));
+        }
+        OK(xr_lir_set_terminator(m, callee, &ret));
+        XrLirValue state, original, borrowed = {0};
+        OK(xr_lir_function_parameter(m, root, 0, &state));
+        const XrLirInstruction get = {.op=XR_LIR_STATE_REFERENCE, .type=XR_LIR_STATE_REF,
+            .operands=&state, .operand_count=1};
+        OK(xr_lir_emit_value(m, caller, &get, &original));
+        const XrLirInstruction borrow = {.op=XR_LIR_CLASS_REF_STATE, .type=reference,
+            .operands=&original, .operand_count=1};
+        if (scenario == IMMUTABLE || scenario == WRONG_CLASS) {
+            CHECK(xr_lir_emit_value(m, caller, &borrow, &borrowed) == XR_LIR_VERIFY_ERROR && !borrowed.id);
+        } else {
+            OK(xr_lir_emit_value(m, caller, &borrow, &borrowed));
+            if (scenario == LATE_BORROW) {
+                XrLirValue unused;
+                const XrLirInstruction constant = {.op=XR_LIR_CONST, .type=XR_LIR_I64};
+                OK(xr_lir_emit_value(m, caller, &constant, &unused));
+            }
+            const XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_UNIT, .callee=target,
+                .operands=&borrowed, .operand_count=1};
+            OK(xr_lir_emit_effect(m, caller, &call));
+            OK(xr_lir_set_terminator(m, caller, &ret));
+            XrLirDiagnostic failure = {0};
+            XrLirStatus status = xr_lir_module_finish(m, &failure);
+            if (scenario == VALID) CHECK(status == XR_LIR_OK);
+            else CHECK(status == XR_LIR_VERIFY_ERROR && strstr(failure.message,
+                scenario == LATE_BORROW ? "immediate direct call" : "potentially suspending operation"));
+        }
+        xr_lir_module_destroy(m);
+    }
+}
+
 int main(void) {
     state_ownership(); state_rejections();
     state_json_map_rejections();
+    state_class_ref();
     puts("State layout ownership and capability rejection passed");
     return 0;
 }

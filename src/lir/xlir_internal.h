@@ -215,6 +215,17 @@ XR_FUNC bool xr_lir_timeout_union(const XrLirModule *, XrLirType, uint32_t *busi
 XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *, const XrLirFunctionData *,
     const XrLirInstructionView *, uint32_t *business_arm);
 
+/* An operation that can park the current physical activation by itself. */
+static inline bool xr_lir_internal_suspend_point(XrLirOp op) {
+    return op == XR_LIR_TASK_YIELD || op == XR_LIR_SCOPE_JOIN || op == XR_LIR_NET_RESOLVE || op == XR_LIR_NET_CONNECT ||
+        op == XR_LIR_GENERATOR_YIELD || xr_lir_channel_wait_guard(op) || op == XR_LIR_CHANNEL_SEND ||
+        op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR || op == XR_LIR_CHANNEL_SEND_TIMEOUT ||
+        op == XR_LIR_CHANNEL_RECV_TIMEOUT || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP ||
+        op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
+        op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || xr_lir_task_timeout(op) || op == XR_LIR_SCOPE_DRAIN_SLEEP ||
+        op == XR_LIR_SCOPE_JOIN_CHECK || op == XR_LIR_SCOPE_DRAIN_SUBMIT;
+}
+
 static inline const XrLirInstructionView *xr_lir_internal_value_definition(
     const XrLirFunctionData *f, uint32_t id) {
     if (!f || !id || id > f->value_count || f->value_count > f->value_capacity ||

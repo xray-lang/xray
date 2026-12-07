@@ -1905,6 +1905,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
                 if (!actual || binding->kind!=XR_LIR_HOME_BINDING_PARAMETER || binding->parameter!=p+1 ||
                     rbc_value_kind(module,callee,callee->parameters[p])==XRT_VALUE_ARRAY_BOOL ||
                     binding->type!=actual->type || !rbc_value_binding_valid(module,code,function,source)) return false;
+                if (invoke && rbc_value_kind(module, callee, callee->parameters[p]) == XRT_VALUE_CLASS) return false;
                 if (invoke && rbc_value_kind(module, callee, callee->parameters[p]) == XRT_VALUE_STRING) {
                     /* The sealed direct receiver borrows one live slot in its
                      * immediate caller; neither result receiver gets it. */

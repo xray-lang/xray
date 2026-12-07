@@ -1,0 +1,19 @@
+class Holder {
+    value: i64
+    init() { this.value = 1 }
+}
+
+var holder = Holder()
+
+fn update(target: ref Holder) {
+    target.value = 2
+}
+
+fn run() {
+    Task.yieldNow()
+    update(ref holder)
+    Task.yieldNow()
+    print(holder.value)
+}
+
+run()

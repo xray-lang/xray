@@ -813,6 +813,12 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     XrXirType nested = xir_json_nested_scalar_array_element(c->source->types, type);
     if (nested) return lower_receive_nested_array(c, nested);
     XrXirType map_cell = xr_xir_cell_element(c->source->types, type);
+    if (xr_xir_type_is_class(c->source->types, map_cell)) {
+        if (lower_constructed_type(c, type)) return true;
+        if (!lower_receive_type(c, map_cell) || !c->constructed_types) return false;
+        return lower_build(c, xr_lir_class_ref_type(c->module, lower_type(c, map_cell),
+            &c->constructed_types[type - XR_XIR_CONSTRUCTED_TYPE_BASE]));
+    }
     if (lower_local_map_type(c, map_cell)) {
         if (lower_constructed_type(c, type)) return true;
         if (!lower_receive_type(c, map_cell)) return false;
@@ -3155,6 +3161,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     c->views |= slice_result;
     c->arrays |= lower_array_element(c, f->result) != XR_LIR_TYPE_INVALID;
     c->maps |= xr_lir_map_value_type(c->module, lower_type(c, f->result)) != XR_LIR_TYPE_INVALID;
+    bool class_ref = false;
     for (uint32_t p = 0; p < f->parameter_count; ++p) {
         if (lower_record_map_row(c, xr_xir_cell_element(c->source->types, f->parameters[p])) != XR_XIR_UNIT ||
             (lower_record_map_row(c, f->parameters[p]) != XR_XIR_UNIT &&
@@ -3162,6 +3169,16 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
                     f->consume_parameter_count, p) != XR_PARAM_READ))
             return lower_unsupported(c, "ordered record Map function parameter");
         if (!lower_receive_type(c, f->parameters[p])) return false;
+        if (xr_lir_class_ref_payload(c->module, lower_type(c, f->parameters[p]))) {
+            XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+            const XrXirFunctionIdentity *identity = &c->source->declarations->functions[function];
+            if (identity->capture_count || identity->cleanup_owner || lower_function_error(c, function) ||
+                xr_xir_compile_specialization_suspend(c->request->closed, function, &suspend) != XR_XIR_OK ||
+                suspend != XR_XIR_EFFECT_NONE)
+                return lower_unsupported(c, "Class ref requires an ordinary synchronous direct entry");
+            if (class_ref) return lower_unsupported(c, "multiple Class refs in one call");
+            class_ref = true;
+        }
         bool slice_parameter = xr_lir_internal_slice_type(c->module, lower_type(c, f->parameters[p]));
         c->views |= slice_parameter;
         c->string_appends |= lower_type(c, f->parameters[p]) == XR_LIR_STRING_CELL;
@@ -4865,6 +4882,19 @@ static bool lower_array_borrow(LowerFunction *f, uint32_t b, XrLirValue *value) 
     return true;
 }
 
+static bool lower_class_ref_borrow(LowerFunction *f, uint32_t b, XrLirType reference, XrLirValue *argument) {
+    Lower *c = f->owner;
+    const XrLirValueData *actual = &c->module->functions[f->function.id - 1].values[argument->id - 1];
+    if (actual->type == reference) return true;
+    if (actual->type != XR_LIR_STATE_REF || !actual->state_reference.mutable ||
+        actual->state_reference.payload != xr_lir_class_ref_payload(c->module, reference))
+        return lower_unsupported(c, "Class ref requires the original mutable Class State binding");
+    XrLirValue state = *argument;
+    XrLirInstruction borrow = {.op=XR_LIR_CLASS_REF_STATE, .type=reference,
+        .operands=&state, .operand_count=1, .source=lower_source(c)};
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &borrow, argument));
+}
+
 static bool lower_map_borrow(LowerFunction *f, uint32_t b, XrLirValue *value) {
     Lower *c = f->owner;
     XrLirType type = c->module->functions[f->function.id - 1].values[value->id - 1].type;
@@ -5070,6 +5100,12 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
             lower_error(c, XR_LIR_VERIFY_ERROR, "stateful call lacks its execution capability");
             good = false;
         }
+    }
+    if (good && direct && !spawn) {
+        const XrLirFunctionData *callee = &c->module->functions[selected.id - 1];
+        for (uint32_t a = 0; a < parameters && good; ++a)
+            if (xr_lir_class_ref_payload(c->module, callee->parameter_types[a]))
+                good = lower_class_ref_borrow(f, b, callee->parameter_types[a], &arguments[a]);
     }
     XrLirInstruction call = {
         .op = scoped ? XR_LIR_SCOPED_GO : spawn ? XR_LIR_GO : indirect ? XR_LIR_CALL_INDIRECT : XR_LIR_CALL,
@@ -5282,6 +5318,21 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
     }
     bool create = op->op == XR_XIR_CELL_NEW;
     if (!create && op->op != XR_XIR_CELL_READ && op->op != XR_XIR_CELL_WRITE) return true;
+    if (!create && op->args[0] < f->source->parameter_count &&
+        xr_lir_class_ref_payload(c->module, lower_type(c, f->source->parameters[op->args[0]]))) {
+        *handled = true;
+        bool read = op->op == XR_XIR_CELL_READ;
+        XrLirValue arguments[2] = {{0}};
+        if (!lower_value(f, op->args[0], &arguments[0]) ||
+            (!read && !lower_value(f, op->args[1], &arguments[1]))) return false;
+        if (!read && op->args[1] < f->source->parameter_count &&
+            !lower_managed_copy(f, b, arguments[1], &arguments[1])) return false;
+        XrLirInstruction access = {.op=read ? XR_LIR_CELL_READ : XR_LIR_CELL_WRITE,
+            .type=lower_type(c, op->type), .operands=arguments, .operand_count=read ? 1u : 2u,
+            .source=lower_source(c)};
+        return lower_build(c, read ? xr_lir_emit_value(c->module, f->blocks[b], &access, &f->values[result]) :
+            xr_lir_emit_effect(c->module, f->blocks[b], &access));
+    }
     uint32_t slot = lower_module_cell(c, c->function, create ? result : op->args[0]);
     if (slot != UINT32_MAX && c->script_locals && c->script_locals[slot]) {
         *handled = true;
