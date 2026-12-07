@@ -28,7 +28,7 @@ typedef struct PipeWaitProbe {
     intptr_t writer;
     atomic_uint notifications;
     unsigned live, retired;
-    bool fail, cancel_started;
+    bool fail, end_of_file, cancel_started;
 } PipeWaitProbe;
 
 static XrOsIoStatus allocate(void *context, size_t length, void **out) {
@@ -90,7 +90,7 @@ static void start_read(PipeWaitProbe *probe, XrtScheduler *scheduler) {
     CHECK(xr_os_io_pipe_open(&policy, NULL, &probe->pipe, &opened) == XR_OS_IO_OK && opened);
     CHECK(xrt_sched_external_arm(scheduler, revoke, retire, probe, &probe->wait) == XRT_MANAGED_OK);
     CHECK(xrt_sched_has_runnable(scheduler));
-    const XrOsPipeRequest read = {.end=XR_OS_PIPE_READ, .length=3, .completion={probe, notify}};
+    const XrOsPipeRequest read = {.end=XR_OS_PIPE_READ, .length=8, .completion={probe, notify}};
     CHECK(xr_os_io_pipe_begin(&probe->pipe, &read, NULL, &probe->operation) == XR_OS_IO_OK);
 }
 
@@ -100,16 +100,26 @@ static void exercise(void *context) {
     start_read(probe, scheduler);
     if (probe->fail) xrt_arithmetic_panic(420, 1);
 
-    CHECK(xr_os_io_pipe_borrow(&probe->pipe, XR_OS_PIPE_WRITE, &probe->writer) == XR_OS_IO_OK);
-    xr_thread_t supplier;
-    CHECK(xr_thread_create(&supplier, supply, probe));
+    bool closed = false;
+    CHECK(xr_os_io_pipe_close_end(&probe->pipe, XR_OS_PIPE_READ, &closed) == XR_OS_IO_OK && !closed);
+    xr_thread_t supplier = {0};
+    if (probe->end_of_file) {
+        CHECK(xr_os_io_pipe_close_end(&probe->pipe, XR_OS_PIPE_WRITE, &closed) == XR_OS_IO_OK && closed);
+    } else {
+        CHECK(xr_os_io_pipe_borrow(&probe->pipe, XR_OS_PIPE_WRITE, &probe->writer) == XR_OS_IO_OK);
+        CHECK(xr_thread_create(&supplier, supply, probe));
+    }
     XrtTaskResult unused = {0};
     CHECK(xrt_sched_await(scheduler, XRT_TASK_PARKED, &unused) == XRT_MANAGED_OK);
-    CHECK(xr_thread_join(supplier, NULL) == 0);
+    if (!probe->end_of_file) CHECK(xr_thread_join(supplier, NULL) == 0);
     XrOsPipeProgress progress = {0};
     CHECK(xr_os_io_pipe_poll(&probe->operation, &progress) == XR_OS_IO_OK && progress.terminal);
-    CHECK(progress.status == XR_OS_IO_OK && progress.count == 3 &&
-        progress.bytes[0] == 0 && progress.bytes[1] == 128 && progress.bytes[2] == 255);
+    CHECK(progress.status == XR_OS_IO_OK);
+    if (probe->end_of_file) {
+        CHECK(!progress.count);
+    } else {
+        CHECK(progress.count == 3 && progress.bytes[0] == 0 && progress.bytes[1] == 128 && progress.bytes[2] == 255);
+    }
     retire(probe);
     xrt_sched_external_release(&probe->wait);
     CHECK(!xrt_sched_has_runnable(scheduler));
@@ -186,10 +196,12 @@ int main(void) {
     XrtLocationOwner *locations = NULL;
     XrtSourceLocation source = {.path="pipe.xr", .path_length=7, .line=1, .column=1};
     CHECK(xrt_locations_create(&source, 1, &locations) == XRT_LOCATION_OK);
-    PipeWaitProbe success = {0}, failed = {.fail=true}, unopened = {0}, stopped = {0};
+    PipeWaitProbe success = {0}, eof = {.end_of_file=true}, failed = {.fail=true}, unopened = {0}, stopped = {0};
     XrtExecutionFailure failure = {0};
     CHECK(xrt_run_embedded(locations, &failure, exercise, &success) == XRT_EXECUTION_COMPLETED);
     CHECK(success.retired == 1 && atomic_load(&success.notifications) == 1);
+    CHECK(xrt_run_embedded(locations, &failure, exercise, &eof) == XRT_EXECUTION_COMPLETED);
+    CHECK(eof.retired == 1 && atomic_load(&eof.notifications) == 1);
     CHECK(xrt_run_embedded(locations, &failure, exercise, &failed) == XRT_EXECUTION_FAILURE);
     CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420);
     CHECK(failed.retired == 1 && atomic_load(&failed.notifications) == 1 && !failed.wait.scheduler);
