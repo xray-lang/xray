@@ -1719,17 +1719,16 @@ fn _peerWriteLoop(runtimeToken: i64, peerGeneration: i64,
             _disconnectPeer(peerGeneration)
             return
         }
-        // A one-slot signal channel coalesces wakeups. Re-arm it when
-        // more source-owned frames remain, then yield after exactly
-        // one frame so another peer writer gets a scheduling turn.
         var next = _peerQueueStatus(peerGeneration)
-        if (next == _PEER_QUEUE_ACCEPTED) {
-            rearm.trySend(1)
-        } else if (next == _PEER_QUEUE_FULL) {
+        if (next == _PEER_QUEUE_FULL) {
             _disconnectPeer(peerGeneration)
             return
         }
-        Coro.yield()
+        // Re-arm the one-slot signal before yielding this writer's turn.
+        if (next == _PEER_QUEUE_ACCEPTED) {
+            rearm.trySend(1)
+        }
+        Task.yieldNow()
     }
 }
 
