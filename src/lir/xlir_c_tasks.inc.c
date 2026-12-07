@@ -1549,7 +1549,7 @@ static void c_net_tls_handshake_instruction(LirC *c, const XrLirInstructionView 
         " &(XrtTaskFrameCaptures){captures, %u, %s, %u});\n", captures, tasks ? "tasks" : "NULL", tasks);
     c_format(c, "      if (status != XRT_MANAGED_OK) { if (fresh) xrt_native_task_frame_free(frame);"
         " xrt_native_managed_failure(status, %u); }\n", site);
-    c_task_frame_fields(c, site, true, true);
+    c_task_frame_fields(c, site, true, true, NULL);
     c_text(c, "      frame->root = xrl_root; frame->tls_input = input;\n");
     c_task_park_handle(c, "XRT_TASK_YIELD", site);
     c_text(c, "    }\n");
