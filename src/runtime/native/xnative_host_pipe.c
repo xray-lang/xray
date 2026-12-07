@@ -215,15 +215,16 @@ static XrOsIoStatus pipe_close_endpoint(XrtHostPipes *pipes, XrtBillingOwner *bi
     if (pipe) {
         XrOsPipeEnd end = token == pipe->first_token ? XR_OS_PIPE_READ : XR_OS_PIPE_WRITE;
         if (!required || end == *required) {
+            bool consumed = false;
             if (pipe->open[end]) {
-                bool consumed = false;
                 status = xr_os_io_pipe_close_end(&pipe->owner, end, &consumed);
                 *closed = status == XR_OS_IO_OK && consumed;
-                if (*closed) pipe->open[end] = false;
+                if (consumed) pipe->open[end] = false;
             }
-            if ((!required || *closed) && !pipe->open[0] && !pipe->open[1]) {
+            if ((!required || consumed) && !pipe->open[0] && !pipe->open[1]) {
                 bool disposed = false;
-                status = xr_os_io_pipe_dispose(&pipe->owner, &disposed);
+                XrOsIoStatus disposal = xr_os_io_pipe_dispose(&pipe->owner, &disposed);
+                if (status == XR_OS_IO_OK) status = disposal;
                 empty = !pipe->owner.state;
             }
         }

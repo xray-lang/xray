@@ -340,7 +340,8 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_close_end(XrOsPipeOwner *owner, XrOsPipeEnd e
         if (operation->end == end) { *closed = false; return XR_OS_IO_OK; }
     }
     XrOsIoStatus status = owned_pipe_close(&state->ends[end]);
-    if (status == XR_OS_IO_OK) *closed = true;
+    /* An error can still leave the descriptor irreversibly retired. */
+    *closed = true;
     return status;
 }
 

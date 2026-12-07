@@ -69,7 +69,8 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_cancel(XrOsPipeOperation *operation);
  * Close failures preserve the exact stage. */
 XR_FUNC XrOsIoStatus xr_os_io_pipe_operation_close(XrOsPipeOperation *operation,bool *closed);
 /* An end with a live operation cannot close; OK/false preserves that end.
- * Closing the other end may release a blocked read or write. */
+ * Closing the other end may release a blocked read or write.
+ * A native failure can still set closed when it retired the descriptor. */
 XR_FUNC XrOsIoStatus xr_os_io_pipe_close_end(XrOsPipeOwner *owner,XrOsPipeEnd end,bool *closed);
 /* Requires every operation to have closed. Failed per-end native closes retain
  * only the remaining duties; success clears the pair and is idempotent. */

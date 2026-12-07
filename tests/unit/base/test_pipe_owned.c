@@ -307,9 +307,26 @@ static void child_stdio(bool writer,bool alias){
  dispose_pipe(&owner);CHECK(!live_blocks);
 }
 #else
+#include <errno.h>
 #include <spawn.h>
 #include <sys/wait.h>
+#include "os/os_pipe.h"
+
+static bool fail_retired_close;
+
+static int pipe_posix_probe_close(XrPipeHandle handle) {
+    int result = xr_pipe_close(handle);
+    if (result == 0 && fail_retired_close) {
+        fail_retired_close = false;
+        errno = EIO;
+        return -1;
+    }
+    return result;
+}
+
+#define xr_pipe_close pipe_posix_probe_close
 #include "os/unix/pipe_owned_unix.c"
+#undef xr_pipe_close
 #include "pipe_probe_posix_cases.h"
 
 extern char **environ;
@@ -370,6 +387,19 @@ static void pipe_owned_posix(void) {
     CHECK(!memcmp(result, bytes, sizeof(bytes)) && xr_pipe_read(reader, result, sizeof(result)) == 0);
     CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed && !budget.live);
     CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed);
+}
+
+static void pipe_posix_close_reports_retirement(void) {
+    PipeTestBudget budget = {0};
+    XrOsIoPolicy memory = {&budget, pipe_test_alloc, pipe_test_free};
+    XrOsPipeOwner owner = {0};
+    bool opened = false, closed = false;
+    CHECK(xr_os_io_pipe_open(&memory, NULL, &owner, &opened) == XR_OS_IO_OK && opened);
+    fail_retired_close = true;
+    CHECK(xr_os_io_pipe_close_end(&owner, XR_OS_PIPE_WRITE, &closed) == XR_OS_IO_IO && closed);
+    intptr_t writer = -1;
+    CHECK(!fail_retired_close && xr_os_io_pipe_borrow(&owner, XR_OS_PIPE_WRITE, &writer) == XR_OS_IO_BAD_ARGUMENT);
+    CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed && !budget.live);
 }
 
 static XrOsPipeProgress pipe_posix_finish_at(XrOsPipeOperation *operation, int caller_line) {
@@ -633,6 +663,7 @@ int main(int argc,char **argv){
  }
  CHECK(argc == 1);
  pipe_owned_posix();
+ pipe_posix_close_reports_retirement();
  pipe_posix_workers();
  pipe_posix_partial_write();
  pipe_posix_cancel_full_write();
