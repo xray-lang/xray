@@ -42,7 +42,7 @@ static inline bool suite_catalog_valid(const SuiteCatalog *catalog, uint32_t act
         const SuiteRow *row = &catalog->rows[i];
         if (!row->name || !row->name[0] || row->function == UINT32_MAX) return false;
         if (row->role == SUITE_TEST) {
-            if (row->timeout || next >= actions || row->action != next++) return false;
+            if (row->timeout > INT32_MAX || next >= actions || row->action != next++) return false;
         } else if (row->role != SUITE_SKIP || row->action != UINT32_MAX) {
             return false;
         }

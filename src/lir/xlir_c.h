@@ -143,6 +143,8 @@ XR_FUNC XrLirCStatus xr_lir_emit_c_json_host(const XrLirCRequest *, XrLirFunctio
 XR_FUNC XrLirCStatus xr_lir_emit_c_test_session(const XrLirCRequest *, const XrLirFunction *actions,
     uint32_t count, XrLirCOutput *, XrLirCDiagnostic *);
 /* Emit the exact synchronous qualification action and its bound private session entry. */
+XR_FUNC XrLirCStatus xr_lir_emit_c_test_session_plan(const XrLirCRequest *, const XrLirTestPlan *,
+    const XrLirFunction *actions, uint32_t count, XrLirCOutput *, XrLirCDiagnostic *);
 XR_FUNC XrLirCStatus xr_lir_emit_c_test_session_with_deadline(const XrLirCRequest *, const XrLirTestPlan *,
     uint32_t role, const XrLirFunction *actions, uint32_t count, uint32_t milliseconds, XrLirCOutput *, XrLirCDiagnostic *);
 /* Build-time export for a definition already selected by the caller's

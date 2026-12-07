@@ -94,7 +94,9 @@ static bool run_tests(XrRbcTestSession *session, const SuiteCatalog *catalog, Su
             const char *message;
             const XrtLocationOwner *locations;
             size_t length;
-            if (xr_rbc_outcome_message_panic(outcome, &code, &message, &length, &source, &locations))
+            if (status == XR_RBC_TEST_TIMEOUT)
+                (void)xrt_test_timeout_report(xr_rbc_outcome_test_timeout_location(outcome));
+            else if (xr_rbc_outcome_message_panic(outcome, &code, &message, &length, &source, &locations))
                 (void)xrt_message_panic_report(code, message, length, xrt_locations_get(locations, source));
         }
         suite_record(results, "VM", row, status == XR_RBC_OK);
@@ -156,14 +158,13 @@ int main(int argc, char **argv) {
 
     XrLirFunction initializer = xr_lir_test_plan_initializer(plan);
     XrRbcCompileDiagnostic vm_diagnostic = {0};
-    if (xr_rbc_test_session_compile(initializer.module, initializer, roots, actions,
-            &session, &vm_diagnostic) != XR_RBC_COMPILE_OK) {
+    if (xr_rbc_test_session_compile_plan(plan, roots, actions, &session, &vm_diagnostic) != XR_RBC_COMPILE_OK) {
         fprintf(stderr, "cannot compile suite bytecode: %s\n", vm_diagnostic.message);
         goto done;
     }
     XrLirCRequest emit = {initializer.module, initializer, resources, path, NULL};
     XrLirCDiagnostic c_diagnostic = {0};
-    if (xr_lir_emit_c_test_session(&emit, roots, actions, &output, &c_diagnostic) != XR_LIR_C_OK) {
+    if (xr_lir_emit_c_test_session_plan(&emit, plan, roots, actions, &output, &c_diagnostic) != XR_LIR_C_OK) {
         fprintf(stderr, "cannot emit suite C: %s\n", c_diagnostic.message);
         goto done;
     }

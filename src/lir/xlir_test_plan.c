@@ -69,6 +69,28 @@ XR_FUNC const char *xr_lir_test_plan_select_deadline(const XrLirTestPlan *plan, 
     return NULL;
 }
 
+XR_FUNC uint32_t xr_lir_test_plan_deadline_count(const XrLirTestPlan *plan) {
+    uint32_t count = 0;
+    for (uint32_t i = 0; plan && i < plan->role_count; ++i)
+        count += plan->roles[i].automatic_deadline;
+    return count;
+}
+
+XR_FUNC const char *xr_lir_test_plan_select_deadlines(const XrLirTestPlan *plan,
+    const XrLirFunction *actions, uint32_t action_count, XrLirTestDeadline *items, uint32_t deadline_count) {
+    if (!plan || deadline_count != xr_lir_test_plan_deadline_count(plan) || (deadline_count && !items))
+        return "invalid deadline inventory for this test plan";
+    uint32_t next = 0;
+    for (uint32_t i = 0; i < plan->role_count; ++i) {
+        if (!plan->roles[i].automatic_deadline) continue;
+        const char *error = xr_lir_test_plan_select_deadline(plan, i, actions, action_count,
+            plan->roles[i].timeout_milliseconds, &items[next]);
+        if (error) return error;
+        ++next;
+    }
+    return NULL;
+}
+
 /* A deadline projection may replace only a verified cleanup guard in an
  * action that cannot also be called, bound or started by guest code. */
 XR_FUNC bool xr_lir_test_deadline_root_guarded(const XrLirModule *input, uint32_t deadline) {

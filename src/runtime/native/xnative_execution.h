@@ -230,6 +230,11 @@ XR_FUNC XrtManagedStatus xrt_test_session_create_native_with_metadata_close(cons
 XR_FUNC XrtLocationOwner *xrt_test_session_locations(const XrtTestSession *);
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native(XrtTestSession *, uint32_t action,
     XrtExecutionFailure *);
+typedef enum XrtNativeTestActionStage {
+    XRT_NATIVE_TEST_REJECTED, XRT_NATIVE_TEST_INITIALIZATION, XRT_NATIVE_TEST_PREPARE, XRT_NATIVE_TEST_INVOKE
+} XrtNativeTestActionStage;
+XR_FUNC XrtExecutionStatus xrt_test_session_run_native_detailed(XrtTestSession *, uint32_t action,
+    XrtExecutionFailure *, XrtNativeTestActionStage *);
 /* Borrow control only for this action's execution, after module initialization. */
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native_controlled(XrtTestSession *, uint32_t action,
     const XrtHostExecutionControl *, XrtExecutionFailure *);
@@ -312,6 +317,7 @@ XR_FUNC void xrt_null_unwrap_report(const XrtSourceLocation *);
 /* Both hosted backends render the same exact message bytes, with the source
  * presented separately for assertions rather than embedded in the message. */
 XR_FUNC bool xrt_message_panic_report(uint32_t code, const char *, size_t, const XrtSourceLocation *);
+XR_FUNC bool xrt_test_timeout_report(const XrtSourceLocation *);
 XR_FUNC const XrtSourceLocation *xrt_try_assert_location(const XrtTryAssertFailure *);
 typedef struct XrtTryAssertValue {
     const uint8_t *metadata;
@@ -324,6 +330,7 @@ XR_FUNC bool xrt_try_assert_value(const XrtTryAssertFailure *,XrtTryAssertValue 
 /* A scalar field's type and bits; a String field reports false. */
 XR_FUNC bool xrt_try_assert_field(const XrtTryAssertFailure *,uint32_t field,uint32_t *scalar,uint64_t *bits);
 struct XrValueFormatSink;
+XR_FUNC bool xrt_test_timeout_format(const XrtSourceLocation *, const struct XrValueFormatSink *);
 XR_FUNC void xrt_diagnostic_write_escaped(const char *bytes, size_t length);
 /* Format the owned cause synchronously without changing its lifetime or output stream. */
 struct XrtBackingTypes;

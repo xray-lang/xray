@@ -29,11 +29,11 @@ static void record_timeout(const XrtSourceLocation *at) {
 
 #ifdef XR_TEST_DEADLINE_NATIVE
 
-extern XrtManagedStatus xrl_create_timed_test_session(XrtTestSession **);
+extern const XrtNativeTestFile xrl_test_file;
 
 int main(int argc, char **argv) {
     XrtTestSession *session = NULL;
-    CHECK(xrl_create_timed_test_session(&session) == XRT_MANAGED_OK);
+    CHECK(xrt_test_session_create_native(&xrl_test_file, &session) == XRT_MANAGED_OK);
     unsigned output_calls = 0;
     xrt_stdout_set_guard(count_output, &output_calls);
     XrtExecutionFailure failure = {0};
@@ -70,7 +70,7 @@ int main(int argc, char **argv) {
         .target=XR_XIR_HOST_TARGET, .optimize=true};
     XrLirSourceFailure failure = {0};
     XrLirTestPlan *plan = NULL;
-    XrLirSourceStatus compiled = automatic ? xr_lir_compile_test_deadline_plan(&request, role,
+    XrLirSourceStatus compiled = automatic ? xr_lir_compile_test_plan_selected(&request,
         frozen ? "test_with_timeout" : NULL, &plan, &failure) : xr_lir_compile_test_plan(&request, &plan, &failure);
     if (suspending_root) {
         CHECK(compiled == XR_LIR_SOURCE_LOWER_FAILED && !plan &&

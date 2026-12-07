@@ -46,9 +46,6 @@ XR_FUNC XrLirSourceStatus xr_lir_compile_test_plan(const XrLirSourceRequest *,
  * function. If no test is selected, there is no initializer to execute. */
 XR_FUNC XrLirSourceStatus xr_lir_compile_test_plan_selected(const XrLirSourceRequest *,
     const char *filter, XrLirTestPlan **, XrLirSourceFailure *);
-/* Private synchronous qualification of one exact annotated test role. */
-XR_FUNC XrLirSourceStatus xr_lir_compile_test_deadline_plan(const XrLirSourceRequest *, uint32_t role,
-    const char *filter, XrLirTestPlan **, XrLirSourceFailure *);
 /* Compile the complete suite and retain the same-operation raw digest and
  * Closed identities. The catalog follows the role inventory, including skips.
  * Catalog IDs carry no execution authority. */
@@ -66,6 +63,19 @@ typedef struct XrLirTestDeadline {
     uint32_t action; /* One-based action position in the caller's selected table. */
     uint32_t function, milliseconds;
 } XrLirTestDeadline;
+typedef struct XrLirTestDeadlines {
+    const XrLirTestDeadline *items;
+    uint32_t count;
+} XrLirTestDeadlines;
+
+static inline bool xr_lir_test_deadlines_include(XrLirTestDeadlines deadlines, uint32_t function) {
+    for (uint32_t i = 0; i < deadlines.count; ++i)
+        if (deadlines.items[i].function == function) return true;
+    return false;
+}
+XR_FUNC uint32_t xr_lir_test_plan_deadline_count(const XrLirTestPlan *);
+XR_FUNC const char *xr_lir_test_plan_select_deadlines(const XrLirTestPlan *, const XrLirFunction *,
+    uint32_t action_count, XrLirTestDeadline *, uint32_t deadline_count);
 /* Returns a diagnostic on refusal, leaving the selection untouched. */
 XR_FUNC const char *xr_lir_test_plan_select_deadline(const XrLirTestPlan *, uint32_t ordinal,
     const XrLirFunction *actions, uint32_t count, uint32_t milliseconds, XrLirTestDeadline *);

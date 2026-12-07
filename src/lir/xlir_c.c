@@ -63,7 +63,7 @@ typedef struct LirC {
     const XrLirCRequest *request;
     const XrLirFunction *test_actions;
     uint32_t test_action_count;
-    const XrLirTestDeadline *test_deadline;
+    XrLirTestDeadlines test_deadlines;
     const XrLirFunction *json_host_reader;
     const char *export_symbol;
     XrLirCDiagnostic *diagnostic;
@@ -683,7 +683,7 @@ static const char *c_step_owner_kind(const LirC *c, XrLirType type, XrLirType el
 }
 #include "../xir/xxir_prelude_identity.h"
 static bool c_test_deadline_guard(const LirC *c, const XrLirInstructionView *v) {
-    if (!c->test_deadline || c->function.id != c->test_deadline->function ||
+    if (!xr_lir_test_deadlines_include(c->test_deadlines, c->function.id) ||
         (v->op != XR_LIR_TASK_BEGIN_CANCEL_UNWIND && v->op != XR_LIR_TASK_RAISE_CANCEL)) return false;
     const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
     return !body->test_deadline_guarded || xr_lir_test_deadline_guard(v->op, v->bits);
@@ -2835,7 +2835,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
     if (c->json_host_result)
         c_text(c, "#include \"runtime/native/xnative_json_host.h\"\n");
     if (c->channels) c_text(c, "#include \"xray_native_channel.h\"\n");
-    if (c->tasks || c->test_deadline) c_text(c, "#include \"xray_native_task.h\"\n");
+    if (c->tasks || c->test_deadlines.count) c_text(c, "#include \"xray_native_task.h\"\n");
     if (c->direct_step_results)
         c_text(c, "typedef struct { int64_t value; bool present, ok, ready; } XrlDirectStepResult;\n");
     if (c->resolver) c_text(c, "#include \"xray_native_resolve.h\"\n");
@@ -3067,11 +3067,11 @@ typedef enum LirCRootKind { LIR_C_ENTRY, LIR_C_STANDALONE, LIR_C_HOSTED, LIR_C_J
 
 static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *output,
     XrLirCDiagnostic *diagnostic, LirCRootKind root_kind, const XrLirFunction *actions, uint32_t action_count,
-    const char *export_symbol, const XrLirFunction *json_host_reader, const XrLirTestDeadline *deadline) {
+    const char *export_symbol, const XrLirFunction *json_host_reader, XrLirTestDeadlines deadlines) {
     if (diagnostic)
         *diagnostic = (XrLirCDiagnostic) {0};
     LirC c = {.request = request, .diagnostic = diagnostic, .test_actions = actions,
-        .test_action_count = action_count, .test_deadline = deadline, .export_symbol = export_symbol,
+        .test_action_count = action_count, .test_deadlines = deadlines, .export_symbol = export_symbol,
         .json_host_reader = json_host_reader,
         .runtime = root_kind == LIR_C_HOSTED || root_kind == LIR_C_JSON_HOST_RESULT,
         .json_host_result = root_kind == LIR_C_JSON_HOST_RESULT};
@@ -3168,7 +3168,7 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
         c_error(&c, XR_LIR_C_UNSUPPORTED, "standalone callable results require an external outcome owner");
         return c.status;
     }
-    bool verify = deadline != NULL;
+    bool verify = deadlines.count != 0;
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     verify = true;
 #endif
@@ -3185,10 +3185,11 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
             return c.status;
         }
     }
-    if (deadline && !xr_lir_test_deadline_root_guarded(request->module, deadline->function)) {
-        c_error(&c, XR_LIR_C_UNSUPPORTED, "deadline requires a guarded test-only root");
-        return c.status;
-    }
+    for (uint32_t i = 0; i < deadlines.count; ++i)
+        if (!xr_lir_test_deadline_root_guarded(request->module, deadlines.items[i].function)) {
+            c_error(&c, XR_LIR_C_UNSUPPORTED, "deadline requires a guarded test-only root");
+            return c.status;
+        }
     if (!c_request_poll(&c))
         return c.status;
     c_prepare_types(&c);
@@ -3304,22 +3305,22 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
 
 XR_FUNC XrLirCStatus xr_lir_emit_c(const XrLirCRequest *request, XrLirCOutput *output,
     XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, NULL, 0, NULL, NULL, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, NULL, 0, NULL, NULL, (XrLirTestDeadlines){0});
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_standalone(const XrLirCRequest *request, XrLirCOutput *output,
     XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, LIR_C_STANDALONE, NULL, 0, NULL, NULL, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_STANDALONE, NULL, 0, NULL, NULL, (XrLirTestDeadlines){0});
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_hosted(const XrLirCRequest *request, XrLirCOutput *output,
     XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, LIR_C_HOSTED, NULL, 0, NULL, NULL, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_HOSTED, NULL, 0, NULL, NULL, (XrLirTestDeadlines){0});
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_json_host(const XrLirCRequest *request, XrLirFunction reader,
     XrLirCOutput *output, XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, LIR_C_JSON_HOST_RESULT, NULL, 0, NULL, &reader, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_JSON_HOST_RESULT, NULL, 0, NULL, &reader, (XrLirTestDeadlines){0});
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_test_session(const XrLirCRequest *request,
@@ -3330,7 +3331,7 @@ XR_FUNC XrLirCStatus xr_lir_emit_c_test_session(const XrLirCRequest *request,
         c_error(&c, XR_LIR_C_BAD_ARGUMENT, "test session requires an action");
         return c.status;
     }
-    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, actions, count, NULL, NULL, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, actions, count, NULL, NULL, (XrLirTestDeadlines){0});
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_test_session_with_deadline(const XrLirCRequest *request, const XrLirTestPlan *plan,
@@ -3347,10 +3348,35 @@ XR_FUNC XrLirCStatus xr_lir_emit_c_test_session_with_deadline(const XrLirCReques
         c_error(&c, XR_LIR_C_BAD_ARGUMENT, error);
         return c.status;
     }
-    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, actions, count, NULL, NULL, &deadline);
+    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, actions, count, NULL, NULL, (XrLirTestDeadlines){&deadline, 1});
+}
+
+XR_FUNC XrLirCStatus xr_lir_emit_c_test_session_plan(const XrLirCRequest *request, const XrLirTestPlan *plan,
+    const XrLirFunction *actions, uint32_t count, XrLirCOutput *output, XrLirCDiagnostic *diagnostic) {
+    if (diagnostic) *diagnostic = (XrLirCDiagnostic){0};
+    LirC c = {.request=request, .diagnostic=diagnostic};
+    XrLirFunction initializer = xr_lir_test_plan_initializer(plan);
+    uint32_t timed = xr_lir_test_plan_deadline_count(plan);
+    if (!request || !request->resources || !plan || !actions || !count || timed > count ||
+        request->module != initializer.module || request->entry.module != initializer.module ||
+        request->entry.id != initializer.id) {
+        c_error(&c, XR_LIR_C_BAD_ARGUMENT, "invalid selected test role plan");
+        return c.status;
+    }
+    if (!timed) return xr_lir_emit_c_test_session(request, actions, count, output, diagnostic);
+    void *memory = NULL;
+    if (!c_resource(&c, xr_compile_resources_calloc(request->resources, timed, sizeof(XrLirTestDeadline), &memory)))
+        return c.status;
+    XrLirTestDeadline *items = memory;
+    const char *error = xr_lir_test_plan_select_deadlines(plan, actions, count, items, timed);
+    if (error) c_error(&c, XR_LIR_C_BAD_ARGUMENT, error);
+    else c.status = c_emit_output(request, output, diagnostic, LIR_C_ENTRY, actions, count, NULL, NULL,
+        (XrLirTestDeadlines){items, timed});
+    xr_compile_resources_free(items);
+    return c.status;
 }
 
 XR_FUNC XrLirCStatus xr_lir_emit_c_scalar_export(const XrLirCRequest *request,
     const char *symbol, XrLirCOutput *output, XrLirCDiagnostic *diagnostic) {
-    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, NULL, 0, symbol ? symbol : "", NULL, NULL);
+    return c_emit_output(request, output, diagnostic, LIR_C_ENTRY, NULL, 0, symbol ? symbol : "", NULL, (XrLirTestDeadlines){0});
 }

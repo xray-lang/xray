@@ -649,8 +649,10 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_CHANNEL_SEND_RAISE: case XR_RBC_TASK_RAISE_CANCEL: return xr_rbc_module_code_owner(module) && !a && !b && !c;
     case XR_RBC_TEST_BEGIN_DEADLINE_UNWIND: case XR_RBC_TEST_RAISE_DEADLINE: {
         const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(module);
-        if (!owner || !owner->deadline_root || owner->deadline_root > owner->function_count ||
-            function != &owner->functions[owner->deadline_root - 1] || function->cleanup_only || b || c) return false;
+        size_t ordinal = (size_t)(function - module->functions);
+        if (!owner || !owner->deadline_roots || owner->functions != module->functions ||
+            ordinal >= owner->function_count || !owner->deadline_roots[ordinal] || function->cleanup_only || b || c)
+            return false;
         if (op == XR_RBC_TEST_RAISE_DEADLINE) return !a;
         if (a >= registers || rbc_register_kind(function, a) != XR_RBC_BITS) return false;
         break;

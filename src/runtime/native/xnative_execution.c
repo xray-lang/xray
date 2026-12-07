@@ -33,7 +33,9 @@
 #include "shared/xr_float_to_decimal.h"
 #include "shared/xr_range_core.h"
 #include "shared/xr_text_kernel.h"
+#include <inttypes.h>
 #include <limits.h>
+#include <stdio.h>
 #include <setjmp.h>
 #include <stdlib.h>
 
@@ -1204,7 +1206,6 @@ struct XrtTestSession {
     const XrtNativeTestFile *native_file;
     XrtLocationOwner *locations;
     XrtMetadataCloser close_metadata;
-    uint32_t deadline_action, deadline_milliseconds;
     bool active, initialized, initialization_failed;
 };
 
@@ -1280,12 +1281,14 @@ typedef struct XrtNativeTestAction {
     uint32_t action;
     const XrtTestRetirementHook *hook;
     const XrtHostExecutionControl *control;
+    XrtNativeTestActionStage stage;
 } XrtNativeTestAction;
 
 static XrtExecutionStatus native_test_step(void *context, XrtModuleLayout *layout,
     XrtModuleState *state, bool initialize) {
     (void)layout;
     XrtNativeTestAction *action = context;
+    action->stage = initialize ? XRT_NATIVE_TEST_INITIALIZATION : XRT_NATIVE_TEST_PREPARE;
     XrtTestSession *session = action->session;
     const XrtNativeTestFile *file = session->native_file;
     XrtValueRoot *root = &session->native_root;
@@ -1309,8 +1312,10 @@ static XrtExecutionStatus native_test_step(void *context, XrtModuleLayout *layou
     XrtStateInvocation invocation = {
         initialize ? file->initializer : file->actions[action->action], NULL, state};
     XrtTestActionBudget budget = {0};
-    if (!initialize && session->deadline_action == action->action + 1)
-        budget.milliseconds = session->deadline_milliseconds;
+    if (!initialize) {
+        action->stage = XRT_NATIVE_TEST_INVOKE;
+        if (file->deadlines) budget.milliseconds = file->deadlines[action->action].milliseconds;
+    }
     return xrt_run_embedded_test_action(session->locations, action->failure, state_root_invoke,
         &invocation, root, session->close_metadata, initialize ? NULL : action->hook,
         initialize ? NULL : action->control, budget);
@@ -1320,6 +1325,12 @@ XR_FUNC XrtManagedStatus xrt_test_session_create_native_with_metadata_close(cons
     XrtMetadataCloser close_metadata, XrtTestSession **output) {
     if (!file || !file->sources || !file->initializer || !file->actions || !file->action_count ||
         !close_metadata || !output || *output) return XRT_MANAGED_ARGUMENT;
+    if (file->deadlines) for (uint32_t i = 0; i < file->action_count; ++i) {
+        XrtNativeTestDeadline deadline = file->deadlines[i];
+        if (deadline.milliseconds > INT32_MAX || (deadline.milliseconds ?
+            !deadline.invoke || deadline.invoke != file->actions[i] : deadline.invoke != NULL))
+            return XRT_MANAGED_ARGUMENT;
+    }
     XrtTestSession *session = NULL;
     XrtManagedStatus status = xrt_test_session_create(file->state, (XrtManagedLease){0},
         execution_tracks_live_values(file->flags), &session);
@@ -1341,44 +1352,41 @@ XR_FUNC XrtManagedStatus xrt_test_session_create_native(const XrtNativeTestFile 
     return xrt_test_session_create_native_with_metadata_close(file, xr_os_io_file_metadata_close, output);
 }
 
-XR_FUNC XrtManagedStatus xrt_test_session_create_native_with_deadline(const XrtNativeTestFile *file,
-    uint32_t action, XrtSynchronousStateRoot invoke, uint32_t milliseconds, XrtTestSession **output) {
-    if (!milliseconds || milliseconds > INT32_MAX || !file || !file->actions || action >= file->action_count ||
-        !invoke || invoke != file->actions[action]) return XRT_MANAGED_ARGUMENT;
-    XrtManagedStatus status = xrt_test_session_create_native(file, output);
-    if (status == XRT_MANAGED_OK) {
-        (*output)->deadline_action = action + 1;
-        (*output)->deadline_milliseconds = milliseconds;
-    }
-    return status;
-}
-
 XR_FUNC XrtLocationOwner *xrt_test_session_locations(const XrtTestSession *session) {
     return session ? session->locations : NULL;
 }
 
 static XrtExecutionStatus run_native_test_action(XrtTestSession *session, uint32_t action,
-    const XrtTestRetirementHook *hook, const XrtHostExecutionControl *control, XrtExecutionFailure *failure) {
+    const XrtTestRetirementHook *hook, const XrtHostExecutionControl *control, XrtExecutionFailure *failure,
+    XrtNativeTestActionStage *stage) {
+    if (stage) *stage = XRT_NATIVE_TEST_REJECTED;
     const XrtNativeTestFile *file = session ? session->native_file : NULL;
     if (!file || action >= file->action_count || !file->actions[action] || !failure ||
         (control && !control->current)) return XRT_EXECUTION_INVALID;
-    XrtNativeTestAction request = {session, failure, action, hook, control};
-    return xrt_test_session_run(session, native_test_step, &request);
+    XrtNativeTestAction request = {session, failure, action, hook, control, XRT_NATIVE_TEST_REJECTED};
+    XrtExecutionStatus status = xrt_test_session_run(session, native_test_step, &request);
+    if (stage) *stage = request.stage;
+    return status;
 }
 
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native(XrtTestSession *session, uint32_t action,
     XrtExecutionFailure *failure) {
-    return run_native_test_action(session, action, NULL, NULL, failure);
+    return run_native_test_action(session, action, NULL, NULL, failure, NULL);
+}
+
+XR_FUNC XrtExecutionStatus xrt_test_session_run_native_detailed(XrtTestSession *session, uint32_t action,
+    XrtExecutionFailure *failure, XrtNativeTestActionStage *stage) {
+    return run_native_test_action(session, action, NULL, NULL, failure, stage);
 }
 
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native_controlled(XrtTestSession *session, uint32_t action,
     const XrtHostExecutionControl *control, XrtExecutionFailure *failure) {
-    return run_native_test_action(session, action, NULL, control, failure);
+    return run_native_test_action(session, action, NULL, control, failure, NULL);
 }
 
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native_with_retirement_hook(XrtTestSession *session,
     uint32_t action, const XrtTestRetirementHook *hook, XrtExecutionFailure *failure) {
-    return run_native_test_action(session, action, hook, NULL, failure);
+    return run_native_test_action(session, action, hook, NULL, failure, NULL);
 }
 XR_FUNC XrtExecutionStatus xrt_run_embedded_receiving_temp(const XrtLocationOwner *locations,
     XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings,
@@ -1404,6 +1412,26 @@ XR_FUNC XR_NORET void xrt_end_execution(XrtIoResult failure,
 static int panic_write(void *context, const void *bytes, size_t length) {
     (void)context;
     return !xrt_io_write(2, bytes, length).failed;
+}
+
+XR_FUNC bool xrt_test_timeout_format(const XrtSourceLocation *source, const XrValueFormatSink *sink) {
+    static const char message[] = "[Test Timeout]";
+    if (!sink || !xr_value_format_write(*sink, message, sizeof(message) - 1)) return false;
+    if (source && source->path) {
+        char position[48];
+        int length = snprintf(position, sizeof(position), ":%" PRIu32 ":%" PRIu32 "-%" PRIu32 ":%" PRIu32,
+            source->line, source->column, source->end_line, source->end_column);
+        if (length <= 0 || (size_t)length >= sizeof(position) ||
+            !xr_value_format_write(*sink, " at ", 4) ||
+            !xr_value_format_write(*sink, source->path, source->path_length) ||
+            !xr_value_format_write(*sink, position, (size_t)length)) return false;
+    }
+    return xr_value_format_write(*sink, "\n", 1);
+}
+
+XR_FUNC bool xrt_test_timeout_report(const XrtSourceLocation *source) {
+    const XrValueFormatSink output = {NULL, panic_write};
+    return xrt_test_timeout_format(source, &output);
 }
 
 static int error_snapshot_read(const void *context,XrValueFormatNode node,XrValueFormatView *view) {

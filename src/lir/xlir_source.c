@@ -162,7 +162,6 @@ static XrXirStatus source_receive_test_plan(void *context, const XrXirSpecializa
 
 typedef struct SourceRoleFilter {
     const char *text;
-    uint32_t deadline_role; /* One-based plan ordinal. */
 } SourceRoleFilter;
 
 static uint32_t source_select_roles(XrLirTestPlan *plan, SourceRoleFilter filter) {
@@ -349,21 +348,19 @@ static XrLirSourceStatus source_compile(const XrLirSourceRequest *request, const
         if (!plan) goto cleanup;
         if (filter) {
             active_count = source_select_roles(plan, *filter);
-            if (filter->deadline_role) {
-                status = XR_LIR_SOURCE_TEST_SELECTION_FAILED;
-                if (filter->deadline_role > plan->role_count) goto cleanup;
-                XrLirTestBinding *timed = &plan->roles[filter->deadline_role - 1];
-                if (timed->function == UINT32_MAX || timed->role != XR_XIR_TEST_ROLE_TEST || !timed->timeout_milliseconds)
-                    goto cleanup;
-                timed->automatic_deadline = true;
-                status = XR_LIR_SOURCE_PREPARATION_FAILED;
-            }
             if (!active_count) {
                 status = XR_LIR_SOURCE_OK;
                 goto cleanup;
             }
             if (xr_compile_resources_calloc(request->resources, active_count, sizeof(*active),
                     (void **)&active) != XR_COMPILE_RESOURCE_OK) goto cleanup;
+        }
+        if (catalog || filter) {
+            for (uint32_t i = 0; i < plan->role_count; ++i) {
+                XrLirTestBinding *role = &plan->roles[i];
+                role->automatic_deadline = role->function != UINT32_MAX &&
+                    role->role == XR_XIR_TEST_ROLE_TEST && role->timeout_milliseconds != 0;
+            }
         }
     }
     status = XR_LIR_SOURCE_SPECIALIZATION_FAILED;
@@ -462,13 +459,6 @@ XR_FUNC XrLirSourceStatus xr_lir_compile_test_plan_selected(const XrLirSourceReq
     const char *filter, XrLirTestPlan **output, XrLirSourceFailure *failure) {
     if (!output) return XR_LIR_SOURCE_BAD_ARGUMENT;
     const SourceRoleFilter selection = {.text=filter};
-    return source_compile(request, NULL, NULL, NULL, NULL, output, &selection, false, NULL, failure);
-}
-
-XR_FUNC XrLirSourceStatus xr_lir_compile_test_deadline_plan(const XrLirSourceRequest *request, uint32_t role,
-    const char *filter, XrLirTestPlan **output, XrLirSourceFailure *failure) {
-    if (!output || role == UINT32_MAX) return XR_LIR_SOURCE_BAD_ARGUMENT;
-    const SourceRoleFilter selection = {.text=filter, .deadline_role=role + 1};
     return source_compile(request, NULL, NULL, NULL, NULL, output, &selection, false, NULL, failure);
 }
 

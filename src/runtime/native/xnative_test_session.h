@@ -12,6 +12,11 @@
 #include "base/xdefs.h"
 #include "xray_native_state.h"
 
+typedef struct XrtNativeTestDeadline {
+    XrtSynchronousStateRoot invoke;
+    uint32_t milliseconds;
+} XrtNativeTestDeadline;
+
 /* Private output from the C emitter; callbacks use exact Unit signatures. */
 typedef struct XrtNativeTestFile {
     const XrtSourceMap *sources;
@@ -20,12 +25,11 @@ typedef struct XrtNativeTestFile {
     const XrtSynchronousStateRoot *actions;
     uint32_t action_count;
     uint32_t flags;
+    /* Optional table of action_count entries, each bound to its own callback. */
+    const XrtNativeTestDeadline *deadlines;
 } XrtNativeTestFile;
 
 typedef struct XrtTestSession XrtTestSession;
-/* The generated timed entry binds its budget to the exact action callback. */
-XR_FUNC XrtManagedStatus xrt_test_session_create_native_with_deadline(const XrtNativeTestFile *,
-    uint32_t action, XrtSynchronousStateRoot, uint32_t milliseconds, XrtTestSession **);
 /* A verified safe point latches the current root's timeout or clock failure.
  * Its failure edge runs lexical cleanup before publishing the latched cause. */
 XR_FUNC bool xrt_test_action_deadline_begin_unwind(uint32_t source_id);

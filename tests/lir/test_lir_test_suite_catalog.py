@@ -295,6 +295,64 @@ def check_original_catalogs(args, root):
 
 
 
+def check_frozen_testing_demo(args, work):
+    work.mkdir()
+    source = SOURCE.as_posix()
+    raw = (args.source_root / source).read_bytes()
+    assert hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest() == (
+        "f192bdc5c0c44221f218eeea5e0f083f2d95b612d47ba5aae956bbba1b8639cc")
+    vm, generated, vm_report = vm_products(args, work, args.source_root, source)
+    assert vm[0] == 0 and not vm[2], (vm, work)
+    plan = catalog(vm_report, source, raw, (6, 1, 0))
+    assert [(row["name"], row["role"], row["timeout"]) for row in plan["entries"]] == [
+        ("test_arithmetic", 1, 0), ("test_strings", 1, 0), ("test_arrays", 1, 0),
+        ("test_nullable", 1, 0), ("test_exceptions", 1, 0), ("test_todo", 2, 0),
+        ("test_with_timeout", 1, 5000),
+    ], plan
+    binary = native_executable(args, work, generated, "suite")
+    native_report = work / "native.json"
+    native = invoke(work, "suite-native", [binary, native_report])
+    assert native == (0, vm[1].replace(b"VM ", b"native "), vm[2]), (native, vm, work)
+    assert native_report.read_bytes() == vm_report.read_bytes(), work
+
+
+def check_deadline_actions(args, work):
+    raw = b'''@test(timeout: 40)
+fn first_test() {
+    defer { print(41) }
+    var ticks = 0
+    while (true) { ticks = ticks + 1 }
+}
+
+@test(timeout: 80)
+fn second_test() {
+    defer { print(42) }
+    var ticks = 0
+    while (true) { ticks = ticks + 1 }
+}
+
+@test
+fn subsequent_test() { print(43) }
+'''
+    vm, _, generated, vm_report = vm_suite(args, work, raw)
+    assert vm[0] == 1 and vm[2].count(b"[Test Timeout] at ") == 2, (vm, work)
+    for line, expected_site in zip(vm[2].splitlines(), (b":5:5-", b":12:5-"), strict=True):
+        assert expected_site in line, (line, work)
+    plan = catalog(vm_report, SOURCE.as_posix(), raw, (1, 0, 2))
+    assert [(row["name"], row["timeout"]) for row in plan["entries"]] == [
+        ("first_test", 40), ("second_test", 80), ("subsequent_test", 0),
+    ], plan
+    assert [line for line in vm[1].splitlines() if line.isdigit()] == [b"41", b"42", b"43"], (vm, work)
+    assert [line for line in vm[1].splitlines() if line.startswith(b"VM ")] == [
+        b"VM first_test FAIL", b"VM second_test FAIL", b"VM subsequent_test PASS",
+    ], (vm, work)
+    native_report = work / "native.json"
+    binary = native_executable(args, work, generated, "suite")
+    native = invoke(work, "suite-native", [binary, native_report])
+    assert native == (vm[0], vm[1].replace(b"VM ", b"native "), vm[2]), (native, vm, work)
+    assert native_report.read_bytes() == vm_report.read_bytes(), work
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ("vm-driver", "compiler", "include", "source-root", "work"):
@@ -314,7 +372,7 @@ def main():
     assert lf["sourceSha256"] != crlf["sourceSha256"] and lf["entries"] == crlf["entries"], root
     check_suite(args, root / "panic", raw.replace(b"assert(state == 42", b"assert(state == 41"), failing=True)
     check_rejected(args, root / "deadline", raw.replace(b"@test\n", b"@test(timeout: 17)\n", 1),
-                   b"test-role startup with a deadline")
+                   b"test deadline without a loop backedge")
     check_rejected(args, root / "no-runnable", b"@test(skip)\nfn skipped_test() {}\n",
                    b"suite requires a runnable root catalog")
     check_rejected(args, root / "initializer", raw, b"VM test action could not start",
@@ -348,6 +406,8 @@ fn indirectTable() { assert(invokeSize(tableSize) == 1) }
 ''', b"String Map callable signature")
     check_crypto_catalogs(args, root)
     check_original_catalogs(args, root)
+    check_frozen_testing_demo(args, root / "frozen-testing-demo")
+    check_deadline_actions(args, root / "deadline-actions")
     print(f"Executed VM and generated C suite catalogs for LF, CRLF, a guest panic, Crypto, Text, Datetime and JSON. Artifacts at {root}")
 
 

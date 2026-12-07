@@ -105,6 +105,8 @@ XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile_with_metadata_close(const
     XrRbcTestSession **, XrRbcCompileDiagnostic *);
 /* Private synchronous deadline qualification. Only the exact selected role
  * can use the supplied budget, through its already-verified cleanup guards. */
+XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile_plan(const XrLirTestPlan *, const XrLirFunction *actions,
+    uint32_t count, XrRbcTestSession **, XrRbcCompileDiagnostic *);
 XR_FUNC XrRbcCompileStatus xr_rbc_test_session_compile_with_deadline(const XrLirTestPlan *, uint32_t role,
     const XrLirFunction *actions, uint32_t count, uint32_t milliseconds, XrRbcTestSession **, XrRbcCompileDiagnostic *);
 XR_FUNC XrRbcStatus xr_rbc_test_session_run(XrRbcTestSession *, uint32_t action, XrRbcOutcome **);

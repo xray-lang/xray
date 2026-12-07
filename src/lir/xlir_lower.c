@@ -133,7 +133,8 @@ typedef struct Lower {
     XrLirFunction json_scalar_map[XR_XIR_JSON_ARM_COUNT];
     LowerJsonEncoder *json_branch_encoders;
     uint32_t math_lerp_source;
-    uint32_t deadline_function; /* One-based Closed function, zero in ordinary lowering. */
+    const XrLirTestBinding *deadline_roles;
+    uint32_t deadline_role_count;
     uint8_t *active;
     uint32_t *queue, queued;
     uint32_t function, block, instruction;
@@ -3510,6 +3511,13 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->define);
     xr_free(f->live);
 }
+static bool lower_automatic_test_deadline(const Lower *c, uint32_t function) {
+    for (uint32_t i = 0; i < c->deadline_role_count; ++i)
+        if (c->deadline_roles[i].automatic_deadline && c->deadline_roles[i].function == function)
+            return true;
+    return false;
+}
+
 static bool lower_order(LowerFunction *f) {
     Lower *c = f->owner;
     uint32_t count = f->source->block_count;
@@ -3521,7 +3529,7 @@ static bool lower_order(LowerFunction *f) {
     f->phis = lower_alloc(c, count, sizeof(*f->phis));
     if (!f->order || !f->stack || !f->next || !f->reachable || !f->blocks || !f->phis)
         return false;
-    if (c->deadline_function == c->function + 1) {
+    if (lower_automatic_test_deadline(c, c->function)) {
         f->deadline_latches = lower_alloc(c, count, 1);
         if (!f->deadline_latches) return false;
     }
@@ -6769,7 +6777,7 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming, XrLirF
     LowerFunction f = {.owner = c, .source = &c->source->functions[index],
         .function = status.id ? status : consuming ? c->consuming[index] : c->functions[index],
         .consuming = consuming, .managed_append = status.id != 0};
-    if (c->deadline_function == index + 1)
+    if (lower_automatic_test_deadline(c, index))
         c->module->functions[f.function.id - 1].test_deadline_guarded = true;
     f.directory_first_tail = lower_directory_tail_frame(c, f.source);
     f.directory_loop = lower_directory_loop(c, f.source);
@@ -7252,12 +7260,11 @@ static bool lower_test_role(Lower *c, uint32_t function, XrXirTestRole role, boo
         return lower_unsupported(c, "test-role startup with a deadline");
     if (automatic_deadline) {
         XrXirEffect suspend;
-        if (!session || role != XR_XIR_TEST_ROLE_TEST || c->deadline_function ||
+        if (!session || role != XR_XIR_TEST_ROLE_TEST ||
             !d->functions[function].test_timeout_milliseconds ||
             xr_xir_compile_specialization_suspend(c->request->closed, function, &suspend) != XR_XIR_OK ||
             suspend != XR_XIR_EFFECT_NONE || !lower_empty_error(test->error_type))
             return lower_unsupported(c, "test deadline outside a synchronous non-throwing action");
-        c->deadline_function = function + 1;
     }
     if (test->parameter_count || test->result != XR_XIR_UNIT || !test->block_count ||
         (!lower_empty_error(test->error_type) && (!session || !lower_is_plain_error_enum(c, test->error_type))))
@@ -7308,6 +7315,8 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
             return lower_error(&c, XR_LIR_INVALID_ARGUMENT, "invalid test role inventory");
         for (uint32_t i = 0; i < role_count; ++i)
             if (!lower_test_role(&c, roles[i].function, roles[i].role, true, roles[i].automatic_deadline)) return c.status;
+        c.deadline_roles = roles;
+        c.deadline_role_count = role_count;
         c.function = d->modules[0].initializer;
         program_entry = UINT32_MAX;
     }
