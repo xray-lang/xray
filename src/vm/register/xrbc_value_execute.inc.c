@@ -3473,6 +3473,32 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_HOST_PIPE_OPEN:
         status = rbc_value_host_pipe_open(module, stack, activation, access.result, source);
         break;
+    case XR_RBC_VALUE_HOST_PIPE_READ: {
+        if (stack->guarded_wait) {
+            stack->resuming_wait = false;
+            xrt_native_pipe_read_resume(&stack->pipe_read, stack->guarded_dependency);
+            stack->guarded_dependency = (XrtTaskResult){0};
+        } else {
+            rbc_cancel_point(module, stack, source);
+            int64_t token = xr_rbc_signed(rbc_value_register(stack, activation, access.source)->bits);
+            int64_t length = xr_rbc_signed(rbc_value_register(stack, activation, access.other)->bits);
+            status = xrt_native_pipe_read_begin(&stack->pipe_read, token, length, source);
+        }
+        if (status != XRT_MANAGED_OK) break;
+        stack->guarded_wait = stack->pipe_read.ready != NULL;
+        if (stack->guarded_wait) {
+            stack->scheduler = xrt_execution_tasks();
+            stack->task_wait = stack->pipe_read.ready;
+            stack->task_wait_source = source;
+            stack->frames[stack->depth - 1].pc = pc - 1;
+            return XR_RBC_OK;
+        }
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+        const XrtNativeFileResult output = {activation->frame, home->first_owner, home->temporary_first_owner, home->offset};
+        xrt_native_pipe_read_finish(&stack->pipe_read, &output,
+            home->temporary_offset + offsetof(XrtHostNullableOwner, owner), source);
+        break;
+    }
     case XR_RBC_VALUE_HOST_PIPE_CLOSE: {
         const XrRbcRegister *input = rbc_value_register(stack, activation, access.source);
         XrRbcRegister *output = rbc_value_register(stack, activation, access.result);

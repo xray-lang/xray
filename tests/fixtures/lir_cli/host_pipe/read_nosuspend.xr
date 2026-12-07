@@ -1,0 +1,7 @@
+import sys
+
+nosuspend fn readOnce(pipe: sys.Pipe) -> Array<u8>? {
+    return pipe.read(8)
+}
+
+print(0)

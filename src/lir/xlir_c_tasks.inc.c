@@ -53,7 +53,7 @@ static bool c_channel_checked(XrLirOp op) {
 static bool c_task_points(XrLirOp op) {
     return op == XR_LIR_TASK_YIELD || op == XR_LIR_TASK_TRACK || op == XR_LIR_TASK_LOCAL_LOOKUP || op == XR_LIR_TASK_LOCAL_PUSH || op == XR_LIR_TASK_LOCAL_POP ||
         op == XR_LIR_PANIC_INFO_CODE || op == XR_LIR_PANIC_INFO_MESSAGE || op == XR_LIR_TASK_ERROR_EXACT || op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
-        c_channel_wait(op) || op == XR_LIR_NET_RESOLVE || op == XR_LIR_NET_CONNECT || op == XR_LIR_NET_ACCEPT || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED || op == XR_LIR_TASK_IS_MAIN ||
+        c_channel_wait(op) || op == XR_LIR_NET_RESOLVE || op == XR_LIR_NET_CONNECT || op == XR_LIR_NET_ACCEPT || op == XR_LIR_HOST_PIPE_READ || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED || op == XR_LIR_TASK_IS_MAIN ||
         op == XR_LIR_THREAD_JOIN || op == XR_LIR_THREAD_DONE ||
         op == XR_LIR_CHANNEL_SEND_RAISE || op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || op == XR_LIR_TASK_RAISE_CANCEL ||
         op == XR_LIR_TASK_RELEASE || op == XR_LIR_TASK_UNWIND_RELEASE ||
@@ -625,7 +625,7 @@ static void c_task_frame(LirC *c) {
      * from definitions and uses, including explicit owner releases. */
     uint32_t epoch = 0;
     bool branched = false, select = false, managed_select = false, sleep = false, group = false, timeout = false;
-    bool parks_sleep_failure = false, resolver = false, connector = false, acceptor = false;
+    bool parks_sleep_failure = false, resolver = false, connector = false, acceptor = false, pipe_read = false;
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrLirBlockData *block = &f->blocks[b];
         for (uint32_t p = 0; p < block->parameter_count; ++p)
@@ -640,6 +640,7 @@ static void c_task_frame(LirC *c) {
             if (v->op == XR_LIR_NET_RESOLVE) resolver = true;
             if (v->op == XR_LIR_NET_CONNECT) connector = true;
             if (v->op == XR_LIR_NET_ACCEPT) acceptor = true;
+            if (v->op == XR_LIR_HOST_PIPE_READ) pipe_read = true;
             if (v->op == XR_LIR_SLEEP || v->op == XR_LIR_SLEEP_GUARD) sleep = true;
             if (xr_lir_task_timeout(v->op)) timeout = true;
             if (v->op == XR_LIR_TASK_TRACK && v->bits >= c->task_owner_slots)
@@ -680,13 +681,14 @@ static void c_task_frame(LirC *c) {
     if (result_method) c_text(c, "    XrlDirectStepResult *result_out;\n");
     if (result_calls) c_text(c, "    XrlDirectStepResult step_result;\n");
     bool managed = c->homes && c->homes->owned_frame_needed;
-    c->task_parks_frame = managed && (sleep || resolver || connector || acceptor || timeout || managed_select ||
+    c->task_parks_frame = managed && (sleep || resolver || connector || acceptor || pipe_read || timeout || managed_select ||
         (c->seen[c->function.id - 1] & (LIR_C_CHANNEL_WAIT | LIR_C_GUARDED_AWAIT)));
     if (group) c_text(c, "    XrtTaskScope *group; bool departing;\n");
     if (sleep) c_text(c, "    XrtSleepWait sleep;\n");
     if (resolver) c_text(c, "    XrtResolveWait resolver;\n");
     if (connector) c_text(c, "    XrtConnectWait connector;\n");
     if (acceptor) c_text(c, "    XrtAcceptWait acceptor;\n");
+    if (pipe_read) c_text(c, "    XrtPipeReadWait pipe_read; int64_t pipe_token, pipe_length;\n");
     if (timeout) c_text(c, "    XrtTaskHandle timeout_wait;\n");
     if (c->task_owner_slots) c_format(c, "    XrtTaskHandle task_owners[%u];\n", c->task_owner_slots);
     if (parks_sleep_failure) c_text(c, "    XrtSleepFailure sleep_failure;\n");
@@ -769,6 +771,7 @@ static void c_task_frame(LirC *c) {
     }
     if (connector) c_text(c, "    xrt_native_connect_drop(&frame->connector);\n");
     if (acceptor) c_text(c, "    xrt_native_accept_drop(&frame->acceptor);\n");
+    if (pipe_read) c_text(c, "    xrt_native_pipe_read_drop(&frame->pipe_read);\n");
     if (managed && (group || c->task_parks_frame))
         c_text(c,"    if (frame->owned) (void)xrt_managed_frame_discard(&frame->owned);\n");
     if (group) c_text(c, "    xrt_native_scope_drop(frame->group);\n");
@@ -1444,6 +1447,50 @@ static void c_net_accept_instruction(LirC *c, const XrLirInstructionView *v, uin
     c_format(c,"xrl_accept_done%u: ;\n    }\n",c->task_pc);
 }
 
+static void c_pipe_read_park(LirC *c, const char *wait, uint32_t site) {
+    c_format(c, "      return (XrtTaskStep){.wait_for=%s,.resume=xrl_restore%u,.frame=frame,\n",
+        wait, c->function.id);
+    c_format(c, "          .drop_frame=xrl_task_drop%u,.cancel_masked=xrt_native_task_cancel_masked(),.wait_source=%u};\n",
+        c->function.id, site);
+}
+
+/* A direct caller may still fail to allocate its own continuation after this
+ * leaf first returns. Yield the reserved frame before any OS operation starts.
+ * Once the scheduler grants the first resume, the whole caller chain owns
+ * its frames and a cancelled read can retire its worker before it unwinds. */
+static void c_pipe_read_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
+    ++c->task_pc;
+    c_values_ensure(c, site);
+    c_format(c, "    xrt_native_task_checkpoint(%u);\n", site);
+    c_format(c, "    { bool fresh = !frame;\n"
+        "      if (fresh) frame = xrt_native_task_frame_allocate(sizeof(*frame), %u);\n", site);
+    c_text(c, "      frame->pipe_token = ");
+    c_value(c, v->operands[0]);
+    c_text(c, "; frame->pipe_length = ");
+    c_value(c, v->operands[1]);
+    c_text(c, ";\n"
+        "      XrtManagedStatus status = xrt_managed_frame_park(xrl_root, xrl_frame, &frame->owned);\n"
+        "      if (status != XRT_MANAGED_OK) {\n"
+        "          if (fresh) xrt_native_task_frame_free(frame);\n");
+    c_format(c, "          xrt_native_managed_failure(status, %u); }\n"
+        "      frame->root = xrl_root; frame->pc = %u;\n", site, c->task_pc);
+    c_pipe_read_park(c, "XRT_TASK_YIELD", site);
+    c_text(c, "    }\n");
+    c_format(c, "xrl_resume%u: ;\n", c->task_pc);
+    c_text(c, "    if (frame->pipe_read.request) xrt_native_pipe_read_resume(&frame->pipe_read, dependency);\n"
+        "    else {\n");
+    c_format(c, "      xrt_native_task_check_result(dependency, %u);\n"
+        "      xrt_native_task_checkpoint(%u);\n", site, site);
+    c_format(c, "      XrtManagedStatus status = xrt_native_pipe_read_begin(&frame->pipe_read, frame->pipe_token,"
+        " frame->pipe_length, %u);\n", site);
+    c_array_require(c, site);
+    c_text(c, "    }\n    if (frame->pipe_read.ready)\n");
+    c_pipe_read_park(c, "frame->pipe_read.ready", site);
+    c_task_resume_homes(c, site);
+    c_text(c, "    xrt_native_pipe_read_finish(&frame->pipe_read");
+    c_nullable_destination(c, v->result, site);
+}
+
 static void c_sleep_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     ++c->task_pc;
     c_text(c, "    { XrtSleepWait pending = {0};\n      ");
@@ -1939,6 +1986,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_NET_RESOLVE) { c_net_resolve_instruction(c, v, site); return; }
     if (v->op == XR_LIR_NET_CONNECT) { c_net_connect_instruction(c, v, site); return; }
     if (v->op == XR_LIR_NET_ACCEPT) { c_net_accept_instruction(c, v, site); return; }
+    if (v->op == XR_LIR_HOST_PIPE_READ) { c_pipe_read_instruction(c, v, site); return; }
     if (v->op == XR_LIR_SLEEP) { c_sleep_instruction(c, v, site); return; }
     if (v->op == XR_LIR_CHANNEL_SELECT) { c_channel_select_instruction(c, v, site); return; }
     if (c_channel_wait(v->op)) { c_channel_wait_instruction(c, v, site); return; }

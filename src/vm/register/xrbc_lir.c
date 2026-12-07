@@ -690,7 +690,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_BUFFER_RESIZE || xr_lir_buffer_pointer_op(i->op) || i->op == XR_LIR_MEM_FENCE ||
         i->op == XR_LIR_NET_LISTEN || i->op == XR_LIR_NET_LISTENER_PORT || i->op == XR_LIR_NET_LISTENER_CLOSE ||
         i->op == XR_LIR_NET_ACCEPT || i->op == XR_LIR_NET_ACCEPT_DEADLINE ||
-        i->op == XR_LIR_HOST_PIPE_OPEN || i->op == XR_LIR_HOST_PIPE_CLOSE ||
+        i->op == XR_LIR_HOST_PIPE_OPEN || i->op == XR_LIR_HOST_PIPE_CLOSE || i->op == XR_LIR_HOST_PIPE_READ ||
         i->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE || i->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
         (i->op >= XR_LIR_HOST_DIRECTORY_FRAME && i->op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
         xr_lir_checked_managed(i->op) || i->op == XR_LIR_CHECKED_EMPTY_ARRAY || i->op == XR_LIR_CHECKED_ARRAY_PUSH ||

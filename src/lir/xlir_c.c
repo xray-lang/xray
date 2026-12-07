@@ -80,7 +80,7 @@ typedef struct LirC {
     size_t task_row_bytes;
     /* Leaf waits of this task body detach its managed frame instead of
      * leaving it, so every owner stays in place across the suspension. */
-    bool task_parks_frame, task_parks_aggregates, resolver, connector;
+    bool task_parks_frame, task_parks_aggregates, resolver, connector, pipe_reads;
     bool track_live_values;
     bool tasks, channels, atomics, explicit_checkpoint, guarded_await, task_arrays, iterators;
     /* The entry reaches go(main) or a foreign function that must run on the
@@ -684,16 +684,21 @@ static const char *c_step_owner_kind(const LirC *c, XrLirType type, XrLirType el
     if (type == XR_LIR_ARRAY && element == XR_LIR_STRING) return "XRT_TASK_ARRAY_STRING";
     return c_task_owner_kind(type);
 }
-static void c_task_nullable_bytes_destination(LirC *c, uint32_t value, bool borrowed, uint32_t site) {
+static void c_nullable_destination(LirC *c, uint32_t value, uint32_t site) {
     const XrLirValueHome *home = &c->homes->values[value];
     const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
     const XrtValueImageType *optional = &image->types[home->type - 1];
     XR_CHECK(optional->kind == XRT_VALUE_NULLABLE && home->temporary_offset != SIZE_MAX &&
         optional->nullable_payload <= SIZE_MAX - home->temporary_offset,
-        "a nullable step result has two verified owner homes");
-    c_format(c, ", %s, &(XrtNativeFileResult){xrl_frame, %zu, %zu, %zu}, %zu, %u);\n",
-        borrowed ? "true" : "false", home->first_owner, home->temporary_first_owner, home->offset,
+        "a nullable result has two verified owner homes");
+    c_format(c, ", &(XrtNativeFileResult){xrl_frame, %zu, %zu, %zu}, %zu, %u);\n",
+        home->first_owner, home->temporary_first_owner, home->offset,
         home->temporary_offset + optional->nullable_payload, site);
+}
+
+static void c_task_nullable_bytes_destination(LirC *c, uint32_t value, bool borrowed, uint32_t site) {
+    c_text(c, borrowed ? ", true" : ", false");
+    c_nullable_destination(c, value, site);
 }
 #include "../xir/xxir_prelude_identity.h"
 static bool c_test_deadline_guard(const LirC *c, const XrLirInstructionView *v) {
@@ -1009,7 +1014,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
         case XR_LIR_SLEEP_GUARD: case XR_LIR_SLEEP_RAISE: case XR_LIR_SCOPE_DRAIN_SLEEP: case XR_LIR_SCOPE_RAISE_DRAINED:
         case XR_LIR_CHANNEL_SEND_GUARD: case XR_LIR_CHANNEL_RECV_DISCARD_GUARD: case XR_LIR_CHANNEL_SEND_RAISE:
-        case XR_LIR_NET_RESOLVE: case XR_LIR_NET_CONNECT: case XR_LIR_NET_ACCEPT:
+        case XR_LIR_NET_RESOLVE: case XR_LIR_NET_CONNECT: case XR_LIR_NET_ACCEPT: case XR_LIR_HOST_PIPE_READ:
         case XR_LIR_SLEEP: case XR_LIR_TASK_YIELD: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
         case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_JOIN:
         case XR_LIR_SCOPE_JOIN_CHECK: case XR_LIR_SCOPE_FINISH_OK:
@@ -1033,6 +1038,10 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             if (v->op == XR_LIR_NET_CONNECT || v->op == XR_LIR_NET_ACCEPT) {
                 c->connector = c->arrays = true;
+                c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
+            }
+            if (v->op == XR_LIR_HOST_PIPE_READ) {
+                c->pipe_reads = c->arrays = true;
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             }
             if (v->op == XR_LIR_SLEEP_GUARD) c->seen[c->function.id - 1] |= LIR_C_GUARDED_SLEEP;
@@ -2912,6 +2921,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c_text(c, "typedef struct { int64_t value; bool present, ok, ready; } XrlDirectStepResult;\n");
     if (c->resolver) c_text(c, "#include \"xray_native_resolve.h\"\n");
     if (c->connector) c_text(c, "#include \"xray_native_connect.h\"\n");
+    if (c->pipe_reads) c_text(c, "#include \"xray_native_pipe.h\"\n");
     if (c->iterators) {
         c_text(c, "#include \"xray_native_iterator.h\"\n"
             "struct XrtStringBacking;\n"
