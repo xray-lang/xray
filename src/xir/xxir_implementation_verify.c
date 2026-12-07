@@ -14,6 +14,7 @@
 #include "xxir_compile_memory.h"
 #include "xxir_constraint_proof_internal.h"
 #include "xxir_interface_members.h"
+#include "xxir_receive_control.h"
 #include "xxir_types.h"
 #include "xxir_type_match_internal.h"
 #include "xxir_stringable_internal.h"
@@ -60,7 +61,7 @@ static XrXirStatus implementation_at(XrXirImplementationSite *site, XrXirStatus 
     return status;
 }
 static XrXirStatus implementation_read_owner(const XrXirModule *module, uint32_t nominal,
-    uint32_t function, const XrXirCompileContext *budget) {
+    uint32_t function, const XrXirCompileContext *budget, XrCompileRequestControl *control) {
     const XrXirNominalTable *table = module->types ? module->types->nominals : NULL;
     const XrXirDeclarations *declarations = module->declarations;
     if (!table || !table->declarations || nominal >= table->count || !declarations ||
@@ -75,9 +76,12 @@ static XrXirStatus implementation_read_owner(const XrXirModule *module, uint32_t
         return XR_XIR_BAD_TYPE;
     if (identity->module >= declarations->module_count) return XR_XIR_BAD_STRUCTURE;
     const XrXirSourceModule *source = &declarations->modules[identity->module];
-    if (source->name_length != owner->module.length ||
-        memcmp(source->name,owner->module.bytes,source->name_length))
-        return XR_XIR_BAD_TYPE;
+    if (source->name_length != owner->module.length) return XR_XIR_BAD_TYPE;
+    if (!source->name_length) return XR_XIR_BAD_STRUCTURE;
+    int order = 0;
+    XrXirStatus status = xir_receive_compare(control,source->name,owner->module.bytes,source->name_length,&order);
+    if (status != XR_XIR_OK) return status;
+    if (order) return XR_XIR_BAD_TYPE;
     const XrXirFunction *target = &module->functions[function];
     if (!target->parameter_count || !target->parameters ||
         xr_xir_type_is_cell(module->types,target->parameters[0]))
@@ -88,7 +92,7 @@ static XrXirStatus implementation_read_owner(const XrXirModule *module, uint32_t
 static XrXirStatus implementation_function(const XrXirModule *module, const XrXirImplementation *record,
     const XrXirInterfaceRequirement *requirement, const XrXirInterfaceClosure *closure,
     uint32_t function, XrXirCompileContext *budget, XrXirImplementationSite *site) {
-    XrXirStatus status = implementation_read_owner(module,record->nominal_declaration,function,budget);
+    XrXirStatus status = implementation_read_owner(module,record->nominal_declaration,function,budget,NULL);
     if (status != XR_XIR_OK) return implementation_at(site,status,function,XR_XIR_SITE_WHOLE,0);
     const XrXirFunctionIdentity *identity = &module->declarations->functions[function];
     const XrXirNominalDeclaration *owner = &module->types->nominals->declarations[record->nominal_declaration];
@@ -357,7 +361,7 @@ XrXirStatus xir_compile_witness_resolve_controlled(const XrXirCompileContext *co
         }
     }
     if (function == UINT32_MAX) return XR_XIR_BAD_TYPE;
-    status = implementation_read_owner(request->declaration_module,node->nominal.declaration,function,budget);
+    status = implementation_read_owner(request->declaration_module,node->nominal.declaration,function,budget,control);
     if (status != XR_XIR_OK) return status;
     *output = (XrXirWitness){function,node->nominal.arguments,node->nominal.argument_count};
     return XR_XIR_OK;

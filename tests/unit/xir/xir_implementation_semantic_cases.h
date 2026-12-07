@@ -169,6 +169,11 @@ static void implementation_semantic_cross_pool(void) {
     CHECK(xr_xir_compile_witness_resolve(&budget, &context, &request, &witness)==XR_XIR_BAD_TYPE);
     CHECK(!witness.arguments && !witness.argument_count);
     source.functions[1].parameters = &source.box_parameter;
+    source.source.name = NULL;
+    budget = interface_context_default();
+    CHECK(xr_xir_compile_witness_resolve(&budget, &context, &request, &witness)==XR_XIR_BAD_STRUCTURE);
+    CHECK(!witness.arguments && !witness.argument_count);
+    source.source.name = "m";
 
     source.interface.parameter_count = 1;
     source.interface.constraints = &empty;
