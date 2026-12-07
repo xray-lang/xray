@@ -11,14 +11,17 @@
 #endif
 #include "os/os_exec_fd.h"
 #include "os/os_net.h"
+#include "os/os_net_connect.h"
 #include "os/os_proc.h"
 #include "os/os_thread.h"
+#include "os/os_time.h"
+#include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "exec fd %d: %s\n", __LINE__, #c); exit(1); } } while (0)
-enum { NET_EXEC_FDS = 1024 };
+enum { NET_EXEC_FDS = 1024, NET_EXEC_WAIT_MS = 5000 };
 #define NET_EXEC_WAIT UINT64_C(5000000000)
 
 typedef struct NetExecProbe {
@@ -43,7 +46,7 @@ static void wait_for(NetExecProbe *probe, const bool *flag) {
 static int observed_accept(int socket, struct sockaddr *address, socklen_t *length) {
     int peer = accept(socket, address, length);
     NetExecProbe *probe = exec_probe;
-    if (!probe) return peer;
+    if (!probe || peer < 0) return peer;
     CHECK(peer >= 3 && peer < NET_EXEC_FDS);
     xr_mutex_lock(&probe->lock);
     probe->has_socket = true;
@@ -85,6 +88,24 @@ static uint16_t socket_port(int owner, bool remote) {
     return result == 0 && address.sin_family == AF_INET ? ntohs(address.sin_port) : 0;
 }
 
+/* connect() can complete before a nonblocking accept is ready. A transient
+ * refusal must never arm the fork barrier with an invalid descriptor. */
+static int accept_probe_peer(int listener) {
+    const uint64_t start = xr_time_monotonic_ms();
+    for (;;) {
+        const uint64_t elapsed = xr_time_monotonic_ms() - start;
+        CHECK(elapsed < NET_EXEC_WAIT_MS);
+        struct pollfd readiness = {.fd=listener,.events=POLLIN};
+        const int ready = xr_os_connect_poll(&readiness, 1, NET_EXEC_WAIT_MS - (int)elapsed);
+        if (ready == 0) continue;
+        CHECK(ready == 1);
+        CHECK((readiness.revents & POLLIN) != 0);
+        const int peer = xr_os_exec_accept(listener);
+        if (peer >= 0) return peer;
+        CHECK(errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK);
+    }
+}
+
 XR_FUNC int test_native_exec_fd_child(const char *local_port, const char *remote_port) {
     const uint16_t local = (uint16_t)strtoul(local_port, NULL, 10);
     const uint16_t remote = (uint16_t)strtoul(remote_port, NULL, 10);
@@ -115,7 +136,7 @@ static void *spawn_probe_child(void *context) {
 #if !defined(XR_OS_LINUX)
 static void *drive_probe_accept(void *context) {
     NetExecProbe *probe = context;
-    probe->accepted = xr_os_exec_accept(probe->listener);
+    probe->accepted = accept_probe_peer(probe->listener);
     CHECK(probe->accepted >= 0);
     return NULL;
 }
@@ -136,7 +157,7 @@ XR_FUNC void test_native_exec_fd(const char *executable) {
     probe.peer_port = socket_port(peer, false);
     CHECK(probe.peer_port > 0);
 #if defined(XR_OS_LINUX)
-    probe.accepted = xr_os_exec_accept(probe.listener);
+    probe.accepted = accept_probe_peer(probe.listener);
     CHECK(probe.accepted >= 3 && probe.accepted < NET_EXEC_FDS);
     (void)spawn_probe_child(&probe);
 #else
