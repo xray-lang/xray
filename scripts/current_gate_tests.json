@@ -224,6 +224,7 @@
     "lir_recursive_enum_array",
     "lir_recursive_enum_class_leaf",
     "lir_recursive_enum_class_array",
+    "lir_recursive_enum_state",
     "lir_payloaded_enum_tuple_reject",
     "lir_binding_homes",
     "lir_callable_facts",

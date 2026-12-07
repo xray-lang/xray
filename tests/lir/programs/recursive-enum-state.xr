@@ -1,0 +1,36 @@
+class Item {
+    value: string
+    init(value: string) { this.value = value }
+}
+
+enum Node {
+    Leaf { item: Item },
+    Branch { children: Array<Node> }
+}
+
+fn leaf(value: string) -> Node {
+    return Node.Leaf { item: Item(value) }
+}
+
+fn branch(first: Node) -> Node {
+    const children: Array<Node> = [first, leaf("second")]
+    return Node.Branch { children: children }
+}
+
+fn show(node: Node) {
+    match (node) {
+        Node.Leaf { item } => { print(item.value) },
+        Node.Branch { children } => {
+            for (child in children) { show(child) }
+        },
+    }
+}
+
+var root = leaf("first")
+const first = root
+root = branch(root)
+const saved = root
+root = leaf("third")
+show(first)
+show(saved)
+show(root)
