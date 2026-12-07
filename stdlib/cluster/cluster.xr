@@ -1050,7 +1050,8 @@ fn _text(src: Array<u8>, start: i64, end: i64) -> string? {
     var bytes = _copyBytes(src, start, end)
     if (bytes == null) { return null }
     try {
-        return string.fromUtf8(bytes![:])
+        const ready = bytes!
+        return string.fromUtf8(ready[:])
     } catch (e: Utf8Error) {
         return null
     }
