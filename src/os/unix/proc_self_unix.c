@@ -11,6 +11,7 @@
 #include "../../base/xio_policy.inc.h"
 #include "../../shared/xr_utf8_core.h"
 #include "../../shared/xr_path_limit.h"
+#include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -101,14 +102,50 @@ XR_FUNC XrOsIoStatus xr_os_io_hostname(const XrOsIoPolicy *policy, char **output
     }
 }
 
-XR_FUNC XrOsIoStatus xr_os_io_system_username(const XrOsIoPolicy *policy,char **output) {
-    if(!io_policy_valid(policy) || !output || *output)return XR_OS_IO_BAD_ARGUMENT;
-    return XR_OS_IO_UNSUPPORTED;
+static XrOsIoStatus proc_self_account_text(const XrOsIoPolicy *policy, bool home, char **output) {
+    if (!io_policy_valid(policy) || !output || *output) return XR_OS_IO_BAD_ARGUMENT;
+    XrIoContext io = {policy, XR_OS_IO_OK};
+    const uid_t uid = geteuid();
+    const long recommended = sysconf(_SC_GETPW_R_SIZE_MAX);
+    size_t capacity = recommended > 0 ? (size_t)recommended : 1024;
+    for (;;) {
+        char *buffer = io_alloc(&io, capacity);
+        if (!buffer) return io.status;
+        struct passwd record = {0}, *found = NULL;
+        const int error = getpwuid_r(uid, &record, buffer, capacity, &found);
+        if (error == ERANGE) {
+            io_free(&io, buffer);
+            if (capacity > SIZE_MAX / 2) return XR_OS_IO_OVERFLOW;
+            capacity *= 2;
+            continue;
+        }
+        if (error) io_status(&io, error == ENOMEM ? XR_OS_IO_OUT_OF_MEMORY : XR_OS_IO_IO);
+        else if (!found) io_status(&io, XR_OS_IO_NOT_FOUND);
+        char *result = NULL;
+        if (io.status == XR_OS_IO_OK) {
+            const char *text = home ? found->pw_dir : found->pw_name;
+            size_t length = 0;
+            if (proc_self_utf8(&io, text, &length)) {
+                if (home && !length) io_status(&io, XR_OS_IO_BAD_ARGUMENT);
+                else {
+                    result = io_alloc(&io, length + 1);
+                    if (result) (void)io_copy(&io, result, text, length + 1);
+                }
+            }
+        }
+        io_free(&io, buffer);
+        if (io.status == XR_OS_IO_OK) *output = result;
+        else io_free(&io, result);
+        return io.status;
+    }
 }
 
-XR_FUNC XrOsIoStatus xr_os_io_system_homedir(const XrOsIoPolicy *policy,char **output) {
-    if(!io_policy_valid(policy) || !output || *output)return XR_OS_IO_BAD_ARGUMENT;
-    return XR_OS_IO_UNSUPPORTED;
+XR_FUNC XrOsIoStatus xr_os_io_system_username(const XrOsIoPolicy *policy, char **output) {
+    return proc_self_account_text(policy, false, output);
+}
+
+XR_FUNC XrOsIoStatus xr_os_io_system_homedir(const XrOsIoPolicy *policy, char **output) {
+    return proc_self_account_text(policy, true, output);
 }
 
 XR_FUNC XrOsIoStatus xr_os_io_environment_get(const XrOsIoPolicy *policy,

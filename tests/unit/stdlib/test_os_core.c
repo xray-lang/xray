@@ -20,6 +20,7 @@
 #include <stdint.h>
 #include <string.h>
 #ifndef XR_OS_WINDOWS
+#include <pwd.h>
 #include <sys/types.h>
 #include <unistd.h>
 #ifndef XR_OS_WINDOWS
@@ -95,6 +96,31 @@ TEST(os_core_loadavg_helpers_normalize_values) {
     ASSERT_FLOAT_EQ(avg[2], 3.5, 0.000001);
     ASSERT_FLOAT_EQ(xr_os_core_loadavg_from_fixed(65536 * 2), 2.0, 0.000001);
 }
+
+#ifndef XR_OS_WINDOWS
+TEST(os_proc_effective_account_text) {
+    errno = 0;
+    const struct passwd *reference = getpwuid(geteuid());
+    if (!reference) ASSERT_EQ_INT(errno, 0);
+    XrOsIoPolicy policy = xr_os_io_system_policy();
+    char *name = NULL, *home = NULL;
+    XrOsIoStatus named = xr_os_io_system_username(&policy, &name);
+    XrOsIoStatus placed = xr_os_io_system_homedir(&policy, &home);
+    if (reference) {
+        ASSERT_EQ_INT(named, XR_OS_IO_OK);
+        ASSERT_EQ_INT(placed, XR_OS_IO_OK);
+        ASSERT_STR_EQ(name, reference->pw_name);
+        ASSERT_STR_EQ(home, reference->pw_dir);
+        policy.free(policy.context, name);
+        policy.free(policy.context, home);
+    } else {
+        ASSERT_EQ_INT(named, XR_OS_IO_NOT_FOUND);
+        ASSERT_EQ_INT(placed, XR_OS_IO_NOT_FOUND);
+        ASSERT_NULL(name);
+        ASSERT_NULL(home);
+    }
+}
+#endif
 
 static XrProcId spawn_exit_code_child(int code) {
 #ifdef XR_OS_WINDOWS
@@ -348,6 +374,7 @@ RUN_TEST_SUITE("OS Proc");
 RUN_TEST(os_proc_try_wait_reports_running_then_killed);
 RUN_TEST(os_proc_try_wait_reaps_finished_child);
 #ifndef XR_OS_WINDOWS
+RUN_TEST(os_proc_effective_account_text);
 RUN_TEST(os_proc_child_starts_with_default_sigpipe);
 RUN_TEST(os_proc_new_group_spawn_survives_contention);
 #endif
