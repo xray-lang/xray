@@ -301,17 +301,21 @@ class SuiteTests(unittest.TestCase):
         self.case = {"id": suite_catalog.SOURCE, "path": suite_catalog.SOURCE, "mode": "run", "expect": "pass",
                      "exit_code": 0, "stdout": "empty.txt", "suite": {"schema": 1, "catalog": "catalog.json"}}
         (self.root / "empty.txt").write_bytes(b"")
-        self.vm, self.native, self.c = [self.root / name for name in ("vm.exe", "native.exe", "compiled.c")]
+        self.vm, self.c = [self.root / name for name in ("vm.exe", "compiled.c")]
         self.vm.write_bytes(b"unit-test VM host")
-        self.native.write_bytes(b"unit-test native host")
         self.c.write_bytes(b"unit-test emitted C\n")
-        self.commands = smoke.SuiteCommands(self.vm, self.native, self.c)
+        self.commands = smoke.SuiteCommands(self.vm, lambda generated, binary: ["native-cc", generated, binary])
         self.calls, self.number = [], 0
 
     def invoke(self, stage, arguments, actual=None, output=None):
         self.calls.append((stage, arguments))
         if stage == "suite-vm":
+            self.assertEqual(arguments[3], suite_catalog.SOURCE)
             arguments[-2].write_bytes(self.c.read_bytes())
+        if stage == "suite-compile":
+            self.assertEqual(arguments[1].read_bytes(), self.c.read_bytes())
+            arguments[-1].write_bytes(b"unit-test native host")
+            return result()
         arguments[-1].write_text(json.dumps(self.report if actual is None else actual))
         prefix = "VM" if stage == "suite-vm" else "native"
         lines = [f"{prefix} {row['name']} PASS" for row in self.expected["entries"] if row["role"] == 1]
@@ -327,7 +331,7 @@ class SuiteTests(unittest.TestCase):
     def test_real_process_reports_and_identical_emitted_c_are_required_on_both_sides(self):
         vm = self.execute()
         native = self.execute("build-run")
-        self.assertEqual([row[0] for row in self.calls], ["suite-vm", "suite-native"])
+        self.assertEqual([row[0] for row in self.calls], ["suite-vm", "suite-compile", "suite-native"])
         self.assertEqual(vm["catalog"], native["catalog"])
         self.assertTrue(native["matches_vm"])
         self.assertEqual(vm["generated_c_sha256"], native["generated_c_sha256"])
@@ -387,8 +391,9 @@ class SuiteTests(unittest.TestCase):
             self.execute()
 
     def test_native_must_use_the_exact_current_source_product_c(self):
-        self.execute()
-        self.c.write_bytes(b"different code\n")
+        original = self.execute()
+        emitted = Path(original["report"]).parent / "suite.c"
+        emitted.write_bytes(b"different code\n")
         with self.assertRaisesRegex(ValueError, "same emitted"):
             self.execute("build-run")
 

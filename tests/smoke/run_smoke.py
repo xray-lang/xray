@@ -308,10 +308,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--timeout", type=float, default=30)
-    parser.add_argument("--suite-vm", type=Path)
-    parser.add_argument("--suite-native", type=Path)
-    parser.add_argument("--suite-generated-c", type=Path)
-    parser.add_argument("--crypto-suite-vm", type=Path, required=True)
+    parser.add_argument("--suite-vm", type=Path, required=True)
     parser.add_argument("--compiler", type=Path, required=True)
     parser.add_argument("--kind", choices=("msvc", "gnu"), required=True)
     parser.add_argument("--include", type=Path, required=True)
@@ -343,8 +340,10 @@ def main() -> int:
         return 1
     log_root = Path(tempfile.mkdtemp(prefix="run-", dir=output))
     results = []
-    suites = SuiteCommands(args.suite_vm, args.suite_native, args.suite_generated_c)
-    crypto_suites = CryptoCommands(args.crypto_suite_vm.resolve(), partial(native_suite_command, args, optimize=False))
+    suite_driver = args.suite_vm.resolve()
+    compile_native = partial(native_suite_command, args, optimize=False)
+    suites = SuiteCommands(suite_driver, compile_native)
+    crypto_suites = CryptoCommands(suite_driver, compile_native)
     for index, case in enumerate(cases):
         logs = log_root / f"{index:03d}"
         logs.mkdir()
