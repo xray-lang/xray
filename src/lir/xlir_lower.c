@@ -7054,13 +7054,14 @@ static bool lower_net_storage_body(Lower *c, uint32_t index, uint32_t id) {
     XrLirType result_type = lower_type(c, body->result);
     XrLirFunction function = c->functions[index];
     XrLirBlock block = {0};
-    XrLirValue handle = {0}, operands[2] = {{0}}, result = {0};
+    XrLirValue handle = {0}, operands[3] = {{0}}, result = {0};
     XrLirOp op;
     switch (id) {
     case XR_NATIVE_CALLABLE_NET_LISTENER_PORT: op = XR_LIR_NET_LISTENER_PORT; break;
     case XR_NATIVE_CALLABLE_NET_CONN_CLOSE: op = XR_LIR_NET_CONN_CLOSE; break;
     case XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE: op = XR_LIR_NET_LISTENER_CLOSE; break;
     case XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE: op = XR_LIR_NET_ACCEPT_DEADLINE; break;
+    case XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE: op = XR_LIR_NET_CONN_SET_DEADLINE; break;
     default: return false;
     }
     bool returns_value = result_type != XR_LIR_UNIT;
@@ -7069,13 +7070,13 @@ static bool lower_net_storage_body(Lower *c, uint32_t index, uint32_t id) {
     XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=operands,.operand_count=1};
     XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,
         .operands=returns_value ? &result : NULL,.operand_count=returns_value ? 1u : 0u};
-    return lower_build(c, xr_lir_define_function(c->module, function)) &&
-        lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) &&
-        lower_build(c, xr_lir_set_entry(c->module, function, block)) &&
-        lower_build(c, xr_lir_function_parameter(c->module, function, 0, &handle)) &&
-        (body->parameter_count == 1 ||
-            lower_build(c, xr_lir_function_parameter(c->module, function, 1, &operands[1]))) &&
-        lower_build(c, xr_lir_emit_value(c->module, block, &project, &operands[0])) &&
+    if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
+        !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
+        !lower_build(c, xr_lir_set_entry(c->module, function, block)) ||
+        !lower_build(c, xr_lir_function_parameter(c->module, function, 0, &handle))) return false;
+    for (uint32_t p = 1; p < body->parameter_count; ++p)
+        if (!lower_build(c, xr_lir_function_parameter(c->module, function, p, &operands[p]))) return false;
+    return lower_build(c, xr_lir_emit_value(c->module, block, &project, &operands[0])) &&
         lower_build(c, returns_value ? xr_lir_emit_value(c->module, block, &call, &result) :
             xr_lir_emit_effect(c->module, block, &call)) &&
         lower_build(c, xr_lir_emit_effect(c->module, block, &drop)) &&
@@ -7085,7 +7086,8 @@ static bool lower_net_storage_body(Lower *c, uint32_t index, uint32_t id) {
 static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
     if (id == XR_NATIVE_CALLABLE_NET_CONN_CLOSE || id == XR_NATIVE_CALLABLE_NET_LISTENER_PORT ||
         id == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE ||
-        id == XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE) return lower_net_storage_body(c, index, id);
+        id == XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE || id == XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE)
+        return lower_net_storage_body(c, index, id);
     XrLirFunction function = c->functions[index];
     XrLirBlock block = {0};
     XrLirValue operands[3] = {{0}}, result = {0};

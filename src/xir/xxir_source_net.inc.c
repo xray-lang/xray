@@ -88,6 +88,9 @@ static bool source_net_declare(SourceContext *ctx) {
                 !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_CLOSE, &wrapper->type, 1, XR_XIR_UNIT) ||
                 !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_U8}, &wire))
                 return false;
+            const XrXirType deadlines[] = {wrapper->type, XR_XIR_I64, XR_XIR_I64};
+            if (!source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE, deadlines, 3, XR_XIR_BOOL))
+                return false;
             const XrXirType handshake[] = {wrapper->type, XR_XIR_STRING, XR_XIR_I64, wire};
             if (!source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE, handshake, 4, XR_XIR_I64))
                 return false;

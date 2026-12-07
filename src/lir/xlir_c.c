@@ -1014,7 +1014,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_NET_CONN_CODE: case XR_LIR_NET_CONN_CLOSE:
         case XR_LIR_NET_LISTEN: case XR_LIR_NET_LISTENER_PORT: case XR_LIR_NET_LISTENER_CLOSE:
-        case XR_LIR_NET_ACCEPT_DEADLINE:
+        case XR_LIR_NET_ACCEPT_DEADLINE: case XR_LIR_NET_CONN_SET_DEADLINE:
             c->connector = c->runtime = c->arrays = true;
             if (c_located(&v->source)) ++c->location_count;
             break;

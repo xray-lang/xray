@@ -8,6 +8,28 @@ from tempfile import TemporaryDirectory
 from test_lir_cli_net_connect import ipv6_loopback_available, proc, run_product
 
 
+def check_connection_deadlines(xray, root, fixture, governed_module, workspace, env):
+    shipped = (root / "stdlib/net/net.xr").read_text(encoding="utf-8")
+    wrappers = shipped[shipped.index("export fn setReadDeadline"):shipped.index("export fn setAcceptDeadline")]
+    directions = "".join(line + "\n" for line in shipped.splitlines() if line.startswith("const _DIRECTION_"))
+    probe = fixture.with_name("connection_deadlines.xr").read_text(encoding="utf-8")
+    governed_module.write_text(fixture.read_text(encoding="utf-8") + "\n" + directions + wrappers + probe,
+                               encoding="utf-8", newline="\n")
+    source = workspace / "deadline.xr"
+    inputs = ["import net", 'net.deadlineExercise("127.0.0.1", 1)']
+    expected = b"true\ntrue\ntrue\ntrue\ntrue\ntrue\n0\n"
+    if ipv6_loopback_available():
+        inputs.append('net.deadlineExercise("::1", 0)')
+        expected += expected
+    source.write_text("\n".join(inputs) + "\n", encoding="utf-8", newline="\n")
+    register = run_product([xray, "run", source], workspace, env)
+    executable = workspace / ("deadline.exe" if os.name == "nt" else "deadline")
+    run_product([xray, "build", source, "-o", executable], workspace, env)
+    native = run_product([executable], workspace, env)
+    assert register.stderr == native.stderr == b"", (register.stderr, native.stderr)
+    assert register.stdout == native.stdout == expected, (register.stdout, native.stdout)
+
+
 def main():
     xray, root = (Path(arg).resolve() for arg in sys.argv[1:])
     fixture = root / "tests/fixtures/lir_cli/net_accept/net.xr"
@@ -53,6 +75,8 @@ def main():
             refused = proc.run(command, cwd=workspace, env=env, timeout=30)
             assert refused.returncode != 0 and not refused.timed_out, refused
             assert not refused.stdout and b"net native declaration differs from its contract" in refused.stderr, refused
+
+        check_connection_deadlines(xray, root, fixture, governed_module, workspace, env)
 
 
 if __name__ == "__main__":

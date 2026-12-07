@@ -3514,18 +3514,22 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         break;
     }
 #endif
-    case XR_RBC_VALUE_NET_ACCEPT_DEADLINE: {
+    case XR_RBC_VALUE_NET_ACCEPT_DEADLINE: case XR_RBC_VALUE_NET_CONN_SET_DEADLINE: {
         const XrLirValueHome *input = rbc_value_home(activation->code, access.source);
         XrRbcValueClassResolver classes = {.stack=stack};
-        XrtBoundClass listener = {0};
+        XrtBoundClass binding = {0};
         const XrtManagedHeader *owner = NULL;
-        status = rbc_value_class_binding(&classes, input->type, &listener);
+        status = rbc_value_class_binding(&classes, input->type, &binding);
         if (status == XRT_MANAGED_OK)
             status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), input, &owner);
         if (status == XRT_MANAGED_OK) {
             bool set = false;
             int64_t deadline = xr_rbc_signed(rbc_value_register(stack, activation, access.other)->bits);
-            status = xrt_listener_set_deadline((XrtManagedHeader *)owner, listener.plan, deadline, &set);
+            if (access.operation == XR_RBC_VALUE_NET_CONN_SET_DEADLINE) {
+                int64_t direction = xr_rbc_signed(rbc_value_register(stack, activation, access.window)->bits);
+                status = xrt_connect_socket_set_deadline((XrtManagedHeader *)owner, binding.plan, deadline, direction, &set);
+            } else
+                status = xrt_listener_set_deadline((XrtManagedHeader *)owner, binding.plan, deadline, &set);
             if (status == XRT_MANAGED_OK) rbc_value_register(stack, activation, access.result)->bits = set ? 1 : 0;
         }
         break;

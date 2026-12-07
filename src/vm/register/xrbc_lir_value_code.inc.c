@@ -838,6 +838,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.index = (uint32_t)i->bits;
         access.window = i->operands[2];
         break;
+    case XR_LIR_NET_CONN_SET_DEADLINE:
+        access.operation = XR_RBC_VALUE_NET_CONN_SET_DEADLINE;
+        access.index = (uint32_t)i->bits;
+        access.window = i->operands[2];
+        break;
     case XR_LIR_NET_ACCEPT: case XR_LIR_NET_ACCEPT_DEADLINE:
         access.operation = i->op == XR_LIR_NET_ACCEPT ? XR_RBC_VALUE_NET_ACCEPT : XR_RBC_VALUE_NET_ACCEPT_DEADLINE;
         access.index = (uint32_t)i->bits;

@@ -1253,7 +1253,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_SUM_NEW && a.operation!=XR_RBC_VALUE_SUM_WIDEN &&
         a.operation!=XR_RBC_VALUE_HOST_FILE_WRITE && a.operation!=XR_RBC_VALUE_NET_CONNECT &&
         a.operation!=XR_RBC_VALUE_NET_TLS_HANDSHAKE &&
-        a.operation!=XR_RBC_VALUE_NET_LISTEN && a.operation!=XR_RBC_VALUE_BUFFER_PTR_STORE &&
+        a.operation!=XR_RBC_VALUE_NET_LISTEN && a.operation!=XR_RBC_VALUE_NET_CONN_SET_DEADLINE &&
+        a.operation!=XR_RBC_VALUE_BUFFER_PTR_STORE &&
         a.operation!=XR_RBC_VALUE_BUFFER_PTR_COPY && a.operation!=XR_RBC_VALUE_BUFFER_PTR_MOVE &&
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_PUSH && a.operation!=XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES &&
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_SET && a.operation!=XR_RBC_VALUE_STRING_REPLACE &&
@@ -1673,6 +1674,16 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return type->kind == XRT_VALUE_CLASS && type->class_storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE &&
             (a.operation == XR_RBC_VALUE_NET_LISTENER_CLOSE ? !a.result && a.index == XR_NATIVE_CALLABLE_NET_LISTENER_CLOSE :
                 a.index == XR_NATIVE_CALLABLE_NET_LISTENER_PORT && rbc_value_scalar(code, function, a.result, XR_RBC_BITS));
+    }
+    case XR_RBC_VALUE_NET_CONN_SET_DEADLINE: {
+        if (!xr_rbc_module_code_owner(module) || a.index != XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE ||
+            a.first || a.count || !rbc_value_inline(module, code, a.source, false)) return false;
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        const XrtValueImageType *source = &image->types[rbc_value_home(code, a.source)->type - 1];
+        return source->kind == XRT_VALUE_CLASS && source->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
+            rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
+            rbc_value_scalar(code, function, a.window, XR_RBC_BITS) &&
+            rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
     }
     case XR_RBC_VALUE_NET_ACCEPT: case XR_RBC_VALUE_NET_ACCEPT_DEADLINE: {
         if (!xr_rbc_module_code_owner(module) || !rbc_value_inline(module, code, a.source, false))

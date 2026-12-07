@@ -24,6 +24,14 @@ XR_FUNC void xrt_connect_socket_attach(XrtManagedHeader *, xr_socket_t *owned);
  * and ownership transfer. Upgrading and encrypted connections have no TCP loan. */
 XR_FUNC XrtManagedStatus xrt_connect_socket_close(XrtManagedHeader *, const XrtValuePlan *);
 XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *, const XrtValuePlan *, xr_socket_t *descriptor);
+/* One snapshot belongs to the authenticated logical connection across TCP and TLS. */
+typedef struct XrtConnectDeadlines {
+    uint64_t read_ms, write_ms;
+} XrtConnectDeadlines;
+XR_FUNC XrtManagedStatus xrt_connect_socket_set_deadline(XrtManagedHeader *, const XrtValuePlan *,
+    int64_t deadline, int64_t direction, bool *changed);
+XR_FUNC XrtManagedStatus xrt_connect_socket_deadlines(const XrtManagedHeader *, const XrtValuePlan *,
+    XrtConnectDeadlines *);
 XR_FUNC bool xrt_connect_socket_status(const XrtManagedHeader *, const XrtValuePlan *, XrOsConnectStatus *);
 XR_FUNC XrtManagedStatus xrt_connect_socket_last_code(const XrtManagedHeader *, const XrtValuePlan *, int64_t *);
 XR_FUNC XrtManagedStatus xrt_host_connect_bind(XrtBillingOwner *, XrtManagedLease, XrtManagedOps **);

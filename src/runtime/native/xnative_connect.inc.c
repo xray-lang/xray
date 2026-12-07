@@ -49,6 +49,7 @@ typedef struct XrtConnectSocket {
     XrtManagedHeader *encrypted;
     XrOsConnectStatus status;
     ConnectTransport transport;
+    XrtConnectDeadlines deadlines;
 } XrtConnectSocket;
 
 /* Move the active owner under the same hold used by upgrade and raw loan.
@@ -104,6 +105,7 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_prepare(XrtBoundClass binding, XrtMa
         xr_lock_init(&socket->transport_lock);
         socket->descriptor = XR_INVALID_SOCKET;
         socket->transport = CONNECT_CLOSED;
+        socket->deadlines = (XrtConnectDeadlines){0};
         status = xrt_managed_commit(&pending, empty);
     }
     xrt_managed_abort(&pending);
@@ -139,6 +141,35 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_close(XrtManagedHeader *header, cons
     if (!connect_storage(plan) || !xrt_class_backing_matches(header, plan)) return XRT_MANAGED_ARGUMENT;
     connect_socket_close((XrtConnectSocket *)header);
     return XRT_MANAGED_OK;
+}
+
+XR_FUNC XrtManagedStatus xrt_connect_socket_set_deadline(XrtManagedHeader *header, const XrtValuePlan *plan,
+    int64_t deadline, int64_t direction, bool *changed) {
+    if (!changed || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))
+        return XRT_MANAGED_ARGUMENT;
+    *changed = false;
+    if (deadline < 0 || direction < 0 || direction > 2) return XRT_MANAGED_OK;
+    XrtConnectSocket *owner = (XrtConnectSocket *)header;
+    xr_lock_acquire(&owner->transport_lock);
+    if (owner->transport != CONNECT_CLOSED) {
+        if (direction != 1) owner->deadlines.read_ms = (uint64_t)deadline;
+        if (direction != 0) owner->deadlines.write_ms = (uint64_t)deadline;
+        *changed = true;
+    }
+    xr_lock_release(&owner->transport_lock);
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNC XrtManagedStatus xrt_connect_socket_deadlines(const XrtManagedHeader *header, const XrtValuePlan *plan,
+    XrtConnectDeadlines *snapshot) {
+    if (!snapshot || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))
+        return XRT_MANAGED_ARGUMENT;
+    XrtConnectSocket *owner = (XrtConnectSocket *)header;
+    xr_lock_acquire(&owner->transport_lock);
+    const bool live = owner->transport != CONNECT_CLOSED;
+    if (live) *snapshot = owner->deadlines;
+    xr_lock_release(&owner->transport_lock);
+    return live ? XRT_MANAGED_OK : XRT_MANAGED_CLOSED;
 }
 
 XR_FUNC bool xrt_connect_socket_status(const XrtManagedHeader *header, const XrtValuePlan *plan,
