@@ -920,7 +920,7 @@ static int64_t native_system_query(uint32_t source, bool parent_process) {
     NativeSystemCall call = {0};
     XrOsSystemOwner *owner = native_system_owner(&call, owns_handle, source);
     const XrtHostExecutionControl *control = xrt_execution_host_control();
-    int64_t result;
+    int64_t result = 0;
     XrOsIoStatus status;
     if (parent_process) {
         status = xr_os_io_ppid(owner, control ? control->context : NULL,
