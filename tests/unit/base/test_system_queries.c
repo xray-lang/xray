@@ -27,6 +27,9 @@ static size_t close_calls, close_failures;
 static DWORD memory_failure, snapshot_failure;
 static bool memory_overflow;
 static MEMORYSTATUSEX memory_reference;
+static size_t process_opens, process_waits;
+static DWORD process_access, process_wait_limit, process_wait_failure;
+static BOOL process_inherits;
 static BOOL WINAPI observed_close(HANDLE handle) {
     ++close_calls;
     if (close_failures) {
@@ -47,10 +50,29 @@ static HANDLE WINAPI observed_snapshot(DWORD flags, DWORD process) {
     if (snapshot_failure) { SetLastError(snapshot_failure); return INVALID_HANDLE_VALUE; }
     return CreateToolhelp32Snapshot(flags, process);
 }
+static HANDLE WINAPI observed_process_open(DWORD access, BOOL inherits, DWORD pid) {
+    ++process_opens;
+    process_access = access;
+    process_inherits = inherits;
+    return OpenProcess(access, inherits, pid);
+}
+static DWORD WINAPI observed_process_wait(HANDLE process, DWORD limit) {
+    ++process_waits;
+    process_wait_limit = limit;
+    if (process_wait_failure) {
+        SetLastError(process_wait_failure);
+        return WAIT_FAILED;
+    }
+    return WaitForSingleObject(process, limit);
+}
 #define CloseHandle observed_close
 #define GlobalMemoryStatusEx observed_memory
 #define CreateToolhelp32Snapshot observed_snapshot
+#define OpenProcess observed_process_open
+#define WaitForSingleObject observed_process_wait
 #include "os/win/system_win.c"
+#undef WaitForSingleObject
+#undef OpenProcess
 #undef CreateToolhelp32Snapshot
 #undef GlobalMemoryStatusEx
 #undef CloseHandle
@@ -171,6 +193,51 @@ static int verify_child_parent(void) {
     return 1;
 }
 
+static int verify_signal_zero(const PROCESS_INFORMATION *child, XrOsSystemOwner *owner) {
+    bool result = false;
+    size_t opened = process_opens, waited = process_waits, closed = close_calls;
+    CHECK(xr_os_io_kill(owner, GetCurrentProcessId(), 0, NULL, NULL, &result) == XR_OS_IO_OK && result);
+    CHECK(!owner->handle && process_opens == opened + 1 && process_waits == waited + 1 &&
+        close_calls == closed + 1 && process_access == SYNCHRONIZE && !process_inherits && !process_wait_limit);
+    result = false;
+    CHECK(xr_os_io_kill(owner, child->dwProcessId, 0, NULL, NULL, &result) == XR_OS_IO_OK &&
+        result && !owner->handle && WaitForSingleObject(child->hProcess, 0) == WAIT_TIMEOUT);
+
+    for (size_t point = 1; point <= 3; ++point) {
+        QueryControl control = {0, point};
+        opened = process_opens;
+        waited = process_waits;
+        closed = close_calls;
+        result = false;
+        CHECK(xr_os_io_kill(owner, child->dwProcessId, 0, &control, query_current, &result) ==
+            XR_OS_IO_CANCELLED && !result && !owner->handle && control.calls == point);
+        CHECK(process_opens == opened + (point >= 2) && process_waits == waited + (point == 3) &&
+            close_calls == closed + (point >= 2));
+    }
+    process_wait_failure = ERROR_INVALID_HANDLE;
+    result = true;
+    closed = close_calls;
+    XrOsIoStatus status = xr_os_io_kill(owner, child->dwProcessId, 0, NULL, NULL, &result);
+    process_wait_failure = ERROR_SUCCESS;
+    CHECK(status == XR_OS_IO_IO && result && !owner->handle && close_calls == closed + 1);
+
+    close_failures = 1;
+    result = false;
+    closed = close_calls;
+    opened = process_opens;
+    CHECK(xr_os_io_kill(owner, child->dwProcessId, 0, NULL, NULL, &result) == XR_OS_IO_IO &&
+        !result && owner->handle && close_calls == closed + 1 && process_opens == opened + 1);
+    DWORD flags = 0;
+    CHECK(GetHandleInformation((HANDLE)owner->handle, &flags) && !(flags & HANDLE_FLAG_INHERIT));
+    intptr_t retained = owner->handle;
+    CHECK(xr_os_io_kill(owner, child->dwProcessId, 0, NULL, NULL, &result) == XR_OS_IO_BAD_ARGUMENT &&
+        owner->handle == retained && process_opens == opened + 1);
+    CHECK(xr_os_io_system_close(owner) == XR_OS_IO_OK && !owner->handle &&
+        close_calls == closed + 2 && process_opens == opened + 1);
+    CHECK(WaitForSingleObject(child->hProcess, 0) == WAIT_TIMEOUT);
+    return 1;
+}
+
 static int verify_kill(void) {
     PROCESS_INFORMATION process;
     CHECK(spawn_self(L"--sleep", &process));
@@ -181,6 +248,7 @@ static int verify_kill(void) {
 #define KILL_CHECK(condition) do { if (!(condition)) { \
     fprintf(stderr, "kill %d: %s\n", __LINE__, #condition); goto cleanup; \
 } } while (0)
+    KILL_CHECK(verify_signal_zero(&process, &owner));
     size_t before = close_calls;
     KILL_CHECK(xr_os_io_kill(&owner, process.dwProcessId, 15, &control, query_current, &result) ==
         XR_OS_IO_CANCELLED && result && !owner.handle && close_calls == before);
@@ -207,6 +275,11 @@ static int verify_kill(void) {
         XR_OS_IO_BAD_ARGUMENT && owner.handle == saved && !result && close_calls == before + 1);
     KILL_CHECK(xr_os_io_system_close(&owner) == XR_OS_IO_OK && !owner.handle &&
         close_calls == before + 2);
+    result = true;
+    KILL_CHECK(xr_os_io_kill(&owner, process.dwProcessId, 0, NULL, NULL, &result) == XR_OS_IO_OK &&
+        !result && !owner.handle);
+    result = true;
+    KILL_CHECK(xr_os_io_kill(&owner, process.dwProcessId, -1, NULL, NULL, &result) == XR_OS_IO_OK && !result);
     result = true;
     KILL_CHECK(xr_os_io_kill(&owner, process.dwProcessId, 15, NULL, NULL, &result) ==
         XR_OS_IO_OK && !result && !owner.handle);
