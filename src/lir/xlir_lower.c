@@ -712,18 +712,23 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
     if ((field_count && !fields) || !variants) { xr_free(fields); return false; }
     XrXirTaskResultType task_result = {0};
     bool observation = xr_xir_task_result_type_info(c->source->types, type, &task_result);
+    bool unit_success = observation && task_result.element == XR_XIR_UNIT;
     bool error = c->error_types && c->error_types[index]==LOWER_ERROR_PLAIN;
     bool named = error || (!field_count && !description.instance->argument_count);
     bool good = true;
+    uint32_t physical_fields = 0;
     for (uint32_t v = 0; v < description.variant_count && good; ++v) {
         XrXirNominalVariant variant = description.variants[v];
         if (variant.field_begin > field_count || variant.field_count > field_count - variant.field_begin) {
             good = lower_unsupported(c, "enum variant payload range is not resolved");
             break;
         }
-        variants[v] = (XrLirSumVariant){.field_begin=variant.field_begin,.field_count=variant.field_count,
+        /* The Checked sum retains the Success value field. Unit has one
+         * inhabitant and needs only its variant tag in the value image. */
+        uint32_t stored = unit_success && v == XR_XIR_TASK_RESULT_SUCCESS ? 0 : variant.field_count;
+        variants[v] = (XrLirSumVariant){.field_begin=physical_fields,.field_count=stored,
             .name=named ? variant.name.bytes : NULL,.name_length=named ? variant.name.length : 0};
-        for (uint32_t f = 0; f < variant.field_count && good; ++f) {
+        for (uint32_t f = 0; f < stored && good; ++f) {
             XrXirFieldDescription member = {0};
             if (!lower_record_member(c, &description, variant.field_begin + f, &member)) { good = false; break; }
             XrLirType carrier = XR_LIR_TYPE_INVALID, element = XR_LIR_TYPE_INVALID;
@@ -733,7 +738,7 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
             if (error && carrier != XR_LIR_STRING && lir_pod_scalar(carrier) >= XR_POD_SCALAR_COUNT) {
                 good = lower_unsupported(c,"error enum field other than a scalar or String"); break;
             }
-            fields[variant.field_begin + f] = (XrLirRecordField){.type=carrier,.array_element=element,
+            fields[physical_fields++] = (XrLirRecordField){.type=carrier,.array_element=element,
                 .name=error ? member.name.bytes : NULL,.name_length=error ? member.name.length : 0};
         }
     }
@@ -741,12 +746,12 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
         XrLirRecordIdentity identity={.module=description.module.bytes,.module_length=description.module.length,
             .name=description.name.bytes,.name_length=description.name.length,
             .exported=description.definition ? description.definition->exported : description.identity->exported};
-        good = lower_build(c, error ? xr_lir_error_sum_type(c->module,&identity,fields,field_count,variants,
+        good = lower_build(c, error ? xr_lir_error_sum_type(c->module,&identity,fields,physical_fields,variants,
             description.variant_count,&c->constructed_types[index]) :
             xr_lir_internal_payloadless_enum_type(c->module,&identity,variants,
                 description.variant_count,&c->constructed_types[index]));
     } else if (good) {
-        good = lower_build(c,xr_lir_sum_type(c->module,fields,field_count,variants,
+        good = lower_build(c,xr_lir_sum_type(c->module,fields,physical_fields,variants,
             description.variant_count,&c->constructed_types[index]));
     }
     xr_free(fields); xr_free(variants);
@@ -4541,6 +4546,12 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             op->immediate < 0 || (uint64_t)op->immediate >= variant_count)
             return lower_unsupported(c, "enum payload read has no tagged-sum variant");
         const XrLirSumVariant *variant = &variants[(uint32_t)op->immediate];
+        XrXirTaskResultType observation = {0};
+        if (!variant->field_count && op->type == XR_XIR_UNIT && !op->args[1] &&
+            op->immediate == XR_XIR_TASK_RESULT_SUCCESS &&
+            xr_xir_task_result_type_info(c->source->types, enum_type, &observation) &&
+            observation.element == XR_XIR_UNIT)
+            return true;
         if (op->args[1] >= variant->field_count)
             return lower_unsupported(c, "enum payload field is not in its variant");
         uint64_t at = (uint64_t)variant->field_begin + (uint64_t)op->args[1];
