@@ -448,7 +448,7 @@ XRAY_API void xrt_native_pipe_read_finish(XrtPipeWait *output, const XrtNativeFi
         result->offset, temporary_owner_offset};
     XrtValueRoot *root = xrt_value_root_active();
     XrtManagedRoot *active = xrt_native_values_existing_root(root);
-    XrtHostNullablePlaces places;
+    XrtHostNullablePlaces places = {0};
     XrtManagedStatus status = active ? xrt_host_nullable_prepare(&slots, active, &places) : XRT_MANAGED_ARGUMENT;
     if (status == XRT_MANAGED_OK && ((transfer && transfer->end != XR_OS_PIPE_READ) ||
             (places.current && !xrt_backing_array_matches(places.current, XRT_BACKING_ARRAY_U8))))
