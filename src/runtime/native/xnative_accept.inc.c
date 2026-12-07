@@ -26,7 +26,7 @@ typedef struct XrtAcceptShard {
     xr_thread_t worker;
     XrtAcceptRequest *requests[XR_OS_ACCEPT_BATCH];
     size_t count;
-    bool closing;
+    bool closing, finished;
 } XrtAcceptShard;
 
 static void accept_request_drop(XrtAcceptRequest *request) {
@@ -92,6 +92,15 @@ static void accept_fail_shard(XrtAcceptShard *shard, XrOsAcceptResult failure) {
     }
 }
 
+static void accept_worker_finished(XrtAcceptShard *shard) {
+    XrtScheduler *s = shard->scheduler;
+    xr_os_accept_poller_close(&shard->poller);
+    xrt_sched_lock(s);
+    XR_CHECK(shard->closing && !shard->count, "an accept worker closes after its last request");
+    shard->finished = true;
+    xrt_sched_unlock(s);
+}
+
 static void *accept_worker(void *context) {
     XrtAcceptShard *shard = context;
     XrtScheduler *s = shard->scheduler;
@@ -102,7 +111,7 @@ static void *accept_worker(void *context) {
         size_t count = shard->count;
         if (shard->closing && !count) {
             xrt_sched_unlock(s);
-            return NULL;
+            break;
         }
         /* Changes to this snapshot and wake writes share the scheduler hold.
          * A later addition always leaves a pending wake. */
@@ -118,7 +127,7 @@ static void *accept_worker(void *context) {
         XrOsAcceptResult observed = xr_os_accept_poller_wait(&shard->poller, keys, count, delay, &ready);
         if (observed.status == XR_ACCEPT_IO) {
             accept_fail_shard(shard, observed);
-            return NULL;
+            break;
         }
         uint64_t now = xr_time_monotonic_ms();
         for (size_t i = 0; i < count; ++i) {
@@ -130,6 +139,8 @@ static void *accept_worker(void *context) {
             }
         }
     }
+    accept_worker_finished(shard);
+    return NULL;
 }
 
 static XrtManagedStatus accept_shard_get(XrtScheduler *s, XrtAcceptShard **output) {
@@ -167,16 +178,33 @@ static void accept_service_close(XrtSchedCore *core) {
     }
 }
 
-static void accept_service_join(XrtScheduler *s) {
-    XrtAcceptShard *shard = s->core->acceptors;
-    s->core->acceptors = NULL;
+static void accept_join_shards(XrtScheduler *s, XrtAcceptShard *shard) {
     while (shard) {
         XrtAcceptShard *next = shard->next;
         XR_CHECK(xr_thread_join(shard->worker, NULL) == 0, "retire accept before its execution");
-        xr_os_accept_poller_close(&shard->poller);
         xrt_managed_metadata_free(s->billing, shard, sizeof(*shard));
         shard = next;
     }
+}
+
+static void accept_service_join(XrtScheduler *s) {
+    XrtAcceptShard *shards = s->core->acceptors;
+    s->core->acceptors = NULL;
+    accept_join_shards(s, shards);
+}
+
+static XrtAcceptShard *accept_take_finished(XrtSchedCore *core) {
+    XrtAcceptShard *finished = NULL;
+    XrtAcceptShard **link = &core->acceptors;
+    while (*link) {
+        XrtAcceptShard *shard = *link;
+        if (shard->finished) {
+            *link = shard->next;
+            shard->next = finished;
+            finished = shard;
+        } else link = &shard->next;
+    }
+    return finished;
 }
 
 static XrtManagedStatus accept_output(const XrtHostNullableSlots *output, const XrtValuePlan *expected,
@@ -213,6 +241,7 @@ static XrtManagedStatus accept_publish(XrtAcceptRequest *request, XrOsAcceptResu
 static XrtManagedStatus accept_register(XrtAcceptRequest *request, XrtAcceptWait *wait) {
     XrtScheduler *s = request->scheduler;
     xrt_sched_lock(s);
+    XrtAcceptShard *finished = accept_take_finished(s->core);
     XrtManagedStatus status = XRT_MANAGED_CLOSED;
     if (!s->disposing && !atomic_load_explicit(&s->core->closing, memory_order_relaxed)) {
         if (!s->billing) s->billing = request->billing;
@@ -229,6 +258,7 @@ static XrtManagedStatus accept_register(XrtAcceptRequest *request, XrtAcceptWait
         }
     }
     xrt_sched_unlock(s);
+    accept_join_shards(s, finished);
     return status;
 }
 
