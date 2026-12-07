@@ -1,0 +1,42 @@
+enum Entry {
+    Empty,
+    Text { text: string, active: bool },
+    Number { value: i64 }
+}
+
+fn makeText(number: i64, active: bool) -> Entry {
+    return Entry.Text { text: "entry-" + string(number) + "-雪", active: active }
+}
+
+fn display(entry: Entry) {
+    match (entry) {
+        Entry.Empty => print("empty"),
+        Entry.Text { text, active } => { print(text); print(active) },
+        Entry.Number { value } => print(value),
+    }
+}
+
+fn retainedRow() -> Entry {
+    const rows: Array<Entry> = [makeText(99, true)]
+    return rows[0]
+}
+
+fn exercise() {
+    var rows: Array<Entry> = [Entry.Empty, makeText(17, true)]
+    const original = rows
+    rows.push(makeText(21, false))
+    rows.push(Entry.Number { value: 34 })
+    rows.push(makeText(0, true))
+    print(len(rows))
+    print(len(original))
+    display(original[0])
+    display(original[1])
+    display(rows[2])
+    display(rows[3])
+    display(rows[4])
+    display(retainedRow())
+    const empty: Array<Entry> = [Entry.Text { text: "", active: false }]
+    display(empty[0])
+}
+
+exercise()

@@ -345,7 +345,7 @@ static bool array_inline_matrix_row_valid(XrtValueKind kind, const void *row) {
     }
 }
 
-static bool array_inline_scalar_sum_row(const XrtValuePlanSpec *shape, const unsigned char *row) {
+static bool array_inline_sum_row_valid(const XrtValuePlanSpec *shape, const unsigned char *row) {
     uint32_t tag = xrt_value_sum_tag(shape, row);
     if (tag >= shape->sum.variant_count) return false;
     XrtValueSumVariantSpec variant = shape->sum.variants[tag];
@@ -354,6 +354,11 @@ static bool array_inline_scalar_sum_row(const XrtValuePlanSpec *shape, const uns
         XrtValuePlanSpec child;
         if (xrt_value_plan_view(field->type, &child) != XRT_MANAGED_OK ||
             (child.kind == XRT_VALUE_BOOL && row[field->offset] > 1)) return false;
+        if (child.kind == XRT_VALUE_STRING) {
+            const XrtManagedHeader *string;
+            memcpy(&string, row + field->offset, sizeof(string));
+            if (!xrt_backing_string_matches(string)) return false;
+        }
     }
     return true;
 }
@@ -375,13 +380,13 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *fra
         xrt_array_json_inputs_drop(&inputs);
         return status;
     }
-    if (element.dynamic_owners)
-        return array_inline_dynamic_create(frame, slot, ops, spec, rows, count, capacity, bytes);
     if (element.kind == XRT_VALUE_SUM && !element.json_scalar) {
         for (size_t row = 0; row < count; ++row)
-            if (!array_inline_scalar_sum_row(&element, (const unsigned char *)rows + row * spec->stride))
+            if (!array_inline_sum_row_valid(&element, (const unsigned char *)rows + row * spec->stride))
                 return XRT_MANAGED_ARGUMENT;
     }
+    if (element.dynamic_owners)
+        return array_inline_dynamic_create(frame, slot, ops, spec, rows, count, capacity, bytes);
     if (xrt_value_kind_is_matrix_row(element.kind)) {
         for (size_t row = 0; row < count; ++row)
             if (!array_inline_matrix_row_valid(element.kind, (const unsigned char *)rows + row * spec->stride))
@@ -616,10 +621,11 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace b
     XrtValuePlanSpec shape;
     XrtManagedStatus status = array_inline_type(ops, &layout, &shape);
     if (status != XRT_MANAGED_OK) return status;
-    bool enumeration = shape.kind == XRT_VALUE_SUM && !shape.json_scalar && xrt_value_spec_owner_free(&shape);
+    bool enumeration = shape.kind == XRT_VALUE_SUM && !shape.json_scalar &&
+        (xrt_value_spec_payloadless_sum(&shape) || xrt_value_plan_array_sum(&shape));
     if (!row || layout->code.context != element || (!xrt_value_kind_has_fields(shape.kind) &&
         !xrt_value_plan_nested_array_element(&shape) && !enumeration) ||
-        (enumeration && !array_inline_scalar_sum_row(&shape, row)) ||
+        (enumeration && !array_inline_sum_row_valid(&shape, row)) ||
         (xrt_value_kind_is_matrix_row(shape.kind) && !array_inline_matrix_row_valid(shape.kind, row)))
         return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, frame, temporary, ops, (InlineArrayEdit){.layout=layout, .row=row, .aggregate=true});

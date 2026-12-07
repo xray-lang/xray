@@ -1193,6 +1193,102 @@ static void scalar_sum_arrays_reject_invalid_rows_and_preserve_aliases(void) {
     CHECK(owner.audit.final == 1);
 }
 
+static void string_sum_arrays_keep_active_owners_on_failure_and_copy(void) {
+    typedef struct Row { uint8_t tag; XrtManagedHeader *text; } Row;
+    const XrLirRecordField field = {.type=XR_LIR_STRING};
+    const XrLirSumVariant variants[] = {{.field_count=1}, {.field_begin=1}};
+    XrLirModule *module = NULL;
+    XrLirType sum;
+    LIR(xr_lir_module_create(NULL, &module));
+    LIR(xr_lir_sum_type(module, &field, 1, variants, 2, &sum));
+    LIR(xr_lir_require_inline_array_element(module, sum));
+    LIR(xr_lir_array_catalog_install(module));
+    LIR(xr_lir_module_finish(module, NULL));
+    Owner owner;
+    owner_new(&owner, SIZE_MAX);
+    XrLirValueLayouts *layouts = NULL;
+    const XrLirValueLayoutKey key = {XR_LIR_ARRAY, sum, 0};
+    LAYOUT(xr_lir_value_layouts_create(module, &key, 1, owner.billing, &layouts));
+    const XrtValuePlan *array_plan = NULL;
+    uint32_t array_id;
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, key, &array_plan, &array_id));
+    XrLirValueImage *image = NULL;
+    LAYOUT(xr_lir_value_image_create(layouts, owner.billing, &image));
+    XrtValueImagePlans *received = NULL;
+    MANAGED(xrt_value_image_bind(owner.billing, xr_lir_value_image_view(image), (XrtManagedLease){0}, &received));
+    XrtBoundInlineArray array = {0};
+    MANAGED(xrt_value_image_inline_array(received, array_id, &array));
+    xr_lir_value_image_destroy(image);
+    xr_lir_value_layouts_destroy(layouts);
+    xr_lir_module_destroy(module);
+    XrtValuePlanSpec spec;
+    MANAGED(xrt_value_plan_view(array.element, &spec));
+    CHECK(spec.dynamic_owners && spec.size == sizeof(Row) && spec.alignment == _Alignof(Row) &&
+        spec.fields[0].offset == offsetof(Row, text));
+
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    XrtBackingTypes types = {0};
+    MANAGED(xrt_backing_types_init(owner.billing, &types));
+    MANAGED(xrt_managed_root_new(owner.billing, &root));
+    MANAGED(xrt_managed_frame_enter(root, 6, &frame));
+    MANAGED(xrt_string_backing_create(frame, 3, &types, "first", 5, 0));
+    MANAGED(xrt_string_backing_create(frame, 4, &types, "next", 4, 0));
+    MANAGED(xrt_array_backing_i64_create(frame, 5, &types, NULL, 0, 0));
+    XrtManagedHeader *first = NULL, *next = NULL, *wrong = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 3, &first));
+    MANAGED(xrt_managed_slot_borrow(frame, 4, &next));
+    MANAGED(xrt_managed_slot_borrow(frame, 5, &wrong));
+    const Row rows[] = {{.text=first}, {.tag=1, .text=wrong}};
+    const Row invalid[] = {{.text=first}, {.text=wrong}};
+    const Row append = {.text=next};
+    XrtBillingStats before = xrt_billing_owner_stats(owner.billing);
+    CHECK(xrt_array_backing_inline_create(frame, 0, array.ops, invalid, 2, 2) == XRT_MANAGED_ARGUMENT);
+    xrt_billing_owner_fail_after(owner.billing, 0);
+    CHECK(xrt_array_backing_inline_create(frame, 0, array.ops, rows, 2, 2) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
+    CHECK(xr_signed_rc_read(&first->references) == 1 && xr_signed_rc_read(&wrong->references) == 1);
+    CHECK(xrt_billing_owner_stats(owner.billing).bytes == before.bytes);
+    MANAGED(xrt_array_backing_inline_create(frame, 0, array.ops, rows, 2, 2));
+    XrtManagedHeader *original = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 0, &original)); CHECK(xrt_managed_retain(original));
+    XrtManagedHeader *alias = original;
+    MANAGED(xrt_managed_slot_adopt(frame, 2, &alias)); CHECK(!alias);
+    CHECK(xr_signed_rc_read(&first->references) == 2 && xr_signed_rc_read(&wrong->references) == 1);
+    XrtPlace binding = {.frame=frame, .slot=0, .nulls=XRT_PLACE_NONNULL};
+    before = xrt_billing_owner_stats(owner.billing);
+    CHECK(xrt_array_backing_inline_aggregate_append(binding, frame, 1, array.ops, array.element,
+        &invalid[1]) == XRT_MANAGED_ARGUMENT);
+    xrt_billing_owner_fail_after(owner.billing, 0);
+    CHECK(xrt_array_backing_inline_aggregate_append(binding, frame, 1, array.ops, array.element, &append) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
+    atomic_store_explicit(&next->references, INT32_MAX, memory_order_relaxed);
+    CHECK(xrt_array_backing_inline_aggregate_append(binding, frame, 1, array.ops, array.element, &append) == XRT_MANAGED_REFCOUNT);
+    atomic_store_explicit(&next->references, 1, memory_order_relaxed);
+    XrtBillingStats after = xrt_billing_owner_stats(owner.billing);
+    CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
+    CHECK(xr_signed_rc_read(&first->references) == 2 && xr_signed_rc_read(&next->references) == 1);
+    XrtManagedHeader *published = NULL, *pending = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 0, &published)); CHECK(published == original);
+    MANAGED(xrt_managed_slot_borrow(frame, 1, &pending)); CHECK(!pending);
+    MANAGED(xrt_array_backing_inline_aggregate_append(binding, frame, 1, array.ops, array.element, &append));
+    published = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 0, &published)); CHECK(published != original);
+    CHECK(((const XrtArrayBacking *)original)->length == 2 && ((const XrtArrayBacking *)published)->length == 3);
+    const void *borrow = NULL;
+    MANAGED(xrt_array_backing_inline_at((const XrtArrayBacking *)published, array.element, 2, &borrow));
+    Row retained = {0};
+    MANAGED(xrt_value_copy_empty(array.element, borrow, &retained));
+    MANAGED(xrt_managed_root_destroy(&root));
+    CHECK(retained.text == next && xr_signed_rc_read(&retained.text->references) == 1 &&
+        xrt_backing_string_matches(retained.text));
+    xrt_value_drop(array.element, &retained);
+    xrt_backing_types_drop(&types);
+    xrt_value_image_drop(&received);
+    owner_drop(&owner);
+    CHECK(owner.audit.final == 1);
+}
+
 static void inline_arrays_keep_their_element_plan(XrLirType leaf) {
     typedef struct OptionalArray { uint8_t tag; XrtManagedHeader *payload; } OptionalArray;
     XrLirModule *module = NULL;
@@ -2320,6 +2416,7 @@ int main(void) {
     wrapped_json_object_keeps_its_value_plan();
     record_arrays_keep_their_exact_backing();
     scalar_sum_arrays_reject_invalid_rows_and_preserve_aliases();
+    string_sum_arrays_keep_active_owners_on_failure_and_copy();
     nullable_json_value_checks_its_selected_arm();
     inline_arrays_keep_their_element_plan(XR_LIR_TYPE_INVALID);
     inline_arrays_keep_their_element_plan(XR_LIR_I64);

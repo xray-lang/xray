@@ -271,19 +271,23 @@ static inline bool xrt_value_image_payloadless_sum(const XrtValueImageType *row)
         xrt_payloadless_sum_layout(row->variant_count, row->sum_tag_size, row->size, row->alignment);
 }
 
-static inline bool xrt_value_image_inline_scalar_sum(const XrtValueImage *image, uint32_t index) {
+static inline bool xrt_value_image_array_sum(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
-    if (row->kind != XRT_VALUE_SUM || !xrt_value_image_type_owner_free(row) || !row->field_count ||
+    if (row->kind != XRT_VALUE_SUM || row->owned_count || !row->field_count ||
         !image->slots || row->first_field > image->slot_count ||
         row->field_count > image->slot_count - row->first_field) return false;
+    bool dynamic = false;
     for (uint32_t f = 0; f < row->field_count; ++f) {
         uint32_t type = image->slots[row->first_field + f].type;
         if (!type || type > index) return false;
         const XrtValueImageType *field = &image->types[type - 1];
-        if (!xrt_value_scalar_sum_field(field->kind) || !xrt_value_image_type_owner_free(field)) return false;
+        bool string = field->kind == XRT_VALUE_STRING;
+        if (!xrt_value_array_sum_field(field->kind) || field->dynamic_owners || field->owned_count != (uint32_t)string)
+            return false;
+        dynamic |= string;
     }
-    return true;
+    return row->dynamic_owners == (uint32_t)dynamic;
 }
 
 static inline bool xrt_value_image_inline_array_element(const XrtValueImage *image, uint32_t index) {
@@ -291,7 +295,7 @@ static inline bool xrt_value_image_inline_array_element(const XrtValueImage *ima
     const XrtValueImageType *row = &image->types[index];
     return xrt_value_inline_array_element_supported(row->kind, row->class_storage) ||
         xrt_value_image_json_scalar_shape(image, index) || xrt_value_image_path_segment(image, index) ||
-        xrt_value_image_payloadless_sum(row) || xrt_value_image_inline_scalar_sum(image, index) ||
+        xrt_value_image_payloadless_sum(row) || xrt_value_image_array_sum(image, index) ||
         xrt_value_image_nested_array_element(image, index);
 }
 

@@ -26,8 +26,8 @@ static bool lower_record_description(Lower *c, XrXirType type, XrXirTypeDescript
         !(flags & ~(XR_XIR_NOMINAL_MODULE_LITERAL | XR_XIR_NOMINAL_ALIGN_MASK));
 }
 /* Inspect Checked fields before materializing the enum. A row with an Array
- * field could reach the enum again, while scalar rows have no such dependency. */
-static bool lower_scalar_array_enum(const Lower *c, XrXirType type) {
+ * field could reach the enum again. Scalar and String fields are terminal. */
+static bool lower_inline_array_enum(const Lower *c, XrXirType type) {
     const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
     XrXirTypeDescription description = {0};
     if (xr_xir_compile_type_description(context, c->source->types, type, &description) != XR_XIR_OK ||
@@ -36,7 +36,9 @@ static bool lower_scalar_array_enum(const Lower *c, XrXirType type) {
     for (uint32_t n = 0; n < description.field_count; ++n) {
         XrXirFieldDescription field = {0};
         if (xr_xir_compile_description_field(context, &description, n, &field) != XR_XIR_OK || !field.resolved ||
-            field.type == XR_XIR_UNIT || lir_pod_scalar(lower_type(c, field.type)) >= XR_POD_SCALAR_COUNT) return false;
+            field.type == XR_XIR_UNIT) return false;
+        XrLirType physical = lower_type(c, field.type);
+        if (physical != XR_LIR_STRING && lir_pod_scalar(physical) >= XR_POD_SCALAR_COUNT) return false;
     }
     return true;
 }
@@ -53,7 +55,7 @@ static XrXirType lower_inline_array_source_element(Lower *c, XrXirType type) {
     if (row && (row->kind == XR_XIR_TYPE_TUPLE ||
         (row->kind == XR_XIR_TYPE_NOMINAL && (xr_xir_type_is_class(c->source->types, array->element) ||
             lower_record_description(c, array->element, &description) ||
-            lower_scalar_array_enum(c, array->element))))) return array->element;
+            lower_inline_array_enum(c, array->element))))) return array->element;
     return 0;
 }
 static bool lower_class_parent_type(Lower *c, uint32_t declaration, XrXirType *parent) {
