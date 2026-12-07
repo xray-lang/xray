@@ -4415,8 +4415,11 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             return lower_unsupported(c, "channel endpoint element type");
         if (endpoint == XR_LIR_RECEIVER_STRING && channel == XR_LIR_CHANNEL_RECV_OR)
             return lower_unsupported(c, "default-valued string channel receive");
+        if (endpoint == XR_LIR_RECEIVER_ARRAY_U8 && channel == XR_LIR_CHANNEL_RECV &&
+            !xr_lir_task_continuation_result(lower_type(c, f->source->result), lower_array_element(c, f->source->result)))
+            return lower_unsupported(c, "byte-array receive with an unsupported continuation result");
         if (xr_lir_channel_byte_array_endpoint(endpoint) &&
-            (channel == XR_LIR_CHANNEL_SEND || channel == XR_LIR_CHANNEL_RECV || channel == XR_LIR_CHANNEL_RECV_OR ||
+            (channel == XR_LIR_CHANNEL_SEND || channel == XR_LIR_CHANNEL_RECV_OR ||
                 channel == XR_LIR_CHANNEL_SEND_TIMEOUT || channel == XR_LIR_CHANNEL_RECV_TIMEOUT))
             return lower_unsupported(c, "blocking byte-array channel operation");
         XrLirInstruction call = {.op=channel, .type=lower_type(c, op->type),

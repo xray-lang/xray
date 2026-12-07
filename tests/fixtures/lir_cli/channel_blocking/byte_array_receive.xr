@@ -1,0 +1,32 @@
+fn firstByte(receiver: Receiver<Array<u8>>) -> i64 {
+    return match (receiver.recv()) {
+        Recv.Value { value } => value[0] as i64,
+        Recv.Closed          => -1,
+        _                    => -2,
+    }
+}
+
+fn verify() {
+    const (tx, rx) = Channel<Array<u8>>(2)
+    var payload = Array<u8>([0, 255, 127])
+    assert(tx.trySend(copy payload) == SendResult.Sent)
+    payload[0] = 37
+    assert(tx.trySend(copy payload) == SendResult.Sent)
+    tx.close()
+    const first = rx.recv()
+    print(firstByte(rx))
+    match (first) {
+        Recv.Value { value } => {
+            var edited = copy value
+            edited[0] = 42
+            assert(value[0] == 0 && payload[0] == 37)
+            print(value[1] as i64)
+            print(value[2] as i64)
+            print(edited[0] as i64)
+        },
+        _                    => assert(false),
+    }
+    print(firstByte(rx))
+}
+
+verify()

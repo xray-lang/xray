@@ -2478,7 +2478,19 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
     XrtValueKind element = xrt_value_channel_element(kind, !receive);
     bool text = element == XRT_VALUE_STRING;
     if (element == XRT_VALUE_ARRAY_U8) {
-        if (receive) tag = xrt_native_channel_array_u8_try_recv(endpoint, &managed_value, source);
+        if (access.operation == XR_RBC_VALUE_CHANNEL_RECV) {
+            XrtScheduler *scheduler = xrt_execution_tasks();
+            XrtChannelArrayU8Result answer = xrt_channel_array_u8_recv_step(scheduler, endpoint,
+                &stack->channel_wait, source);
+            if (stack->channel_wait.ready) {
+                stack->scheduler = scheduler;
+                stack->task_wait = stack->channel_wait.ready;
+                stack->task_wait_source = source;
+                return XRT_MANAGED_OK;
+            }
+            tag = answer.tag;
+            managed_value = answer.value;
+        } else if (receive) tag = xrt_native_channel_array_u8_try_recv(endpoint, &managed_value, source);
         else {
             RbcValueOrigin message = rbc_value_origin(activation, access.other);
             const XrtManagedHeader *value = NULL;

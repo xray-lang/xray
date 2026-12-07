@@ -1165,7 +1165,8 @@ static bool rbc_channel_access_valid(const XrRbcModule *module,const XrRbcValueC
     bool receive=timed_recv || a.operation==XR_RBC_VALUE_CHANNEL_TRY_RECV || a.operation==XR_RBC_VALUE_CHANNEL_RECV;
     XrtValueKind element = xrt_value_channel_element(kind, !receive);
     if (element == XRT_VALUE_KIND_COUNT || (element == XRT_VALUE_ARRAY_U8 &&
-        a.operation != XR_RBC_VALUE_CHANNEL_TRY_SEND && a.operation != XR_RBC_VALUE_CHANNEL_TRY_RECV)) return false;
+        a.operation != XR_RBC_VALUE_CHANNEL_TRY_SEND && a.operation != XR_RBC_VALUE_CHANNEL_TRY_RECV &&
+        a.operation != XR_RBC_VALUE_CHANNEL_RECV)) return false;
     if (receive) {
         if (timed_recv ? !rbc_value_scalar(code,fn,a.other,XR_RBC_BITS) : a.other != 0) return false;
     } else if (element == XRT_VALUE_ARRAY_U8) {

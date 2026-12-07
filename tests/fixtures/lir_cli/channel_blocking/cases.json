@@ -1,4 +1,8 @@
 {
+  "byte_array_receive": {"exit": 0, "stdout": "37\n255\n127\n42\n-1\n", "stderr": ""},
+  "byte_array_receive_cancel": {"exit": 1, "stdout": "3\n", "stderr": "[Uncaught Cancellation] at {source}:20:5-20:5\n", "set_env": {"XRAY_WORKERS": "1"}},
+  "byte_array_receive_guard_refused": {"lowering_error": ":5:5: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"},
+  "byte_array_receive_result_refused": {"lowering_error": ":2:5: byte-array receive with an unsupported continuation result is not supported by LIR lowering yet"},
   "receiver_iteration": {"exit": 0, "stdout": "receiver\nkeep-17\nafter-17\n17\ndrained\n", "stderr": ""},
   "receiver_iteration_first": {"exit": 0, "stdout": "4\n5\n", "stderr": ""},
   "receiver_iteration_keyvalue": {"source_error": ":2:5: error: Receiver for-in binds its single received value"},

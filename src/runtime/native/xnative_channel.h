@@ -85,6 +85,10 @@ XR_FUNC XrtManagedStatus xrt_channel_array_u8_recv_begin(XrtScheduler *, XrtMana
     XrtChannelI64Wait *, XrtManagedHeader **empty, XrtChannelResult *);
 XR_FUNC XrtManagedStatus xrt_channel_array_u8_recv_finish(XrtChannelI64Wait *,
     XrtManagedHeader **empty, XrtChannelResult *);
+/* The register VM supplies its own cancellation checkpoint before this
+ * step. Resume uses the already authenticated endpoint in the wait token. */
+XR_FUNC XrtChannelArrayU8Result xrt_channel_array_u8_recv_step(XrtScheduler *, XrtManagedHeader *,
+    XrtChannelI64Wait *, uint32_t source);
 typedef enum XrtChannelDeadlineState {
     XRT_CHANNEL_DEADLINE_WAITING, XRT_CHANNEL_DEADLINE_DUE,
     XRT_CHANNEL_DEADLINE_BAD_CLOCK, XRT_CHANNEL_DEADLINE_CANCELLED

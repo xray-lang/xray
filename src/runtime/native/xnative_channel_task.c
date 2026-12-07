@@ -285,6 +285,30 @@ XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_begin(XrtSchedule
     return xrt_channel_string_begin(scheduler, endpoint, false, NULL, empty, source);
 }
 
+XR_FUNC XrtChannelArrayU8Result xrt_channel_array_u8_recv_step(XrtScheduler *scheduler,
+    XrtManagedHeader *endpoint, XrtChannelI64Wait *wait, uint32_t source) {
+    XrtManagedHeader *value = NULL;
+    XrtChannelResult result;
+    XrtManagedStatus status = wait && wait->ready ? xrt_channel_array_u8_recv_finish(wait, &value, &result) :
+        xrt_channel_array_u8_recv_begin(scheduler, endpoint, wait, &value, &result);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    if (wait->ready) return (XrtChannelArrayU8Result){0};
+    XrtChannelI64Result outcome = xrt_channel_i64_outcome(false, result, 0, source);
+    return (XrtChannelArrayU8Result){.tag=(uint32_t)outcome.tag, .value=value};
+}
+
+XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_recv_begin(XrtScheduler *scheduler,
+    XrtManagedHeader *endpoint, XrtChannelI64Wait *empty, uint32_t source) {
+    if (!empty || empty->ready || empty->operation)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    if (scheduler && XR_UNLIKELY(xrt_sched_cancel_due(scheduler))) xrt_sched_checkpoint(scheduler, source);
+    return xrt_channel_array_u8_recv_step(scheduler, endpoint, empty, source);
+}
+
+XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_finish(XrtChannelI64Wait *wait, uint32_t source) {
+    return xrt_channel_array_u8_recv_step(xrt_execution_tasks(), NULL, wait, source);
+}
+
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_timed_finish(XrtChannelI64Wait *wait, uint32_t source) {
     return xrt_channel_i64_finish_wait(wait, true, source);
 }

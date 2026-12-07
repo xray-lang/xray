@@ -449,7 +449,10 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             uint32_t count = 0, variant_count = 0;
             XrLirType element = xr_lir_channel_element(a, send);
             XrLirType array_element = element == XR_LIR_ARRAY ? XR_LIR_U8 : XR_LIR_TYPE_INVALID;
-            if (!element || (array_element && v->op != XR_LIR_CHANNEL_TRY_SEND && v->op != XR_LIR_CHANNEL_TRY_RECV) ||
+            if (array_element && v->op == XR_LIR_CHANNEL_RECV &&
+                !xr_lir_task_continuation_result(f->result, f->array_result)) return false;
+            if (!element || (array_element && v->op != XR_LIR_CHANNEL_TRY_SEND &&
+                v->op != XR_LIR_CHANNEL_TRY_RECV && v->op != XR_LIR_CHANNEL_RECV) ||
                 (send && (b != element || (array_element && f->values[v->operands[1] - 1].array_element != array_element))) ||
                 !xr_lir_sum_variants(m, v->type, &fields, &count, &variants, &variant_count) ||
                 variant_count != 4 || count != (send ? 0u : 1u)) return false;

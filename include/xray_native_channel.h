@@ -37,6 +37,13 @@ typedef struct XrtChannelI64Result {
     int64_t value;
 } XrtChannelI64Result;
 
+/* An owned byte array is present only on Recv.Value. The wait token uses
+ * the same spill and drop contract as the other blocking channel forms. */
+typedef struct XrtChannelArrayU8Result { uint32_t tag; XrtManagedHeader *value; } XrtChannelArrayU8Result;
+XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_recv_begin(XrtScheduler *, XrtManagedHeader *,
+    XrtChannelI64Wait *empty, uint32_t source);
+XRAY_API XrtChannelArrayU8Result xrt_native_channel_array_u8_finish(XrtChannelI64Wait *, uint32_t source);
+
 /* A successful string receive transfers one managed owner to the caller.
  * Pending string waits use the same registration and cancellation token. */
 typedef struct XrtChannelStringResult { uint32_t tag; XrtManagedHeader *value; } XrtChannelStringResult;

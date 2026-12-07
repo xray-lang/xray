@@ -369,6 +369,17 @@ static XrtManagedStatus byte_receive_take(XrtChannelWait *wait, XrtManagedHeader
     return status == XRT_MANAGED_OK && !ready ? XRT_MANAGED_ARGUMENT : status;
 }
 
+static XrtManagedStatus byte_receive_check_owner(const ChannelQueue *queue) {
+    /* A register worker has its own bound value root. The scheduler's
+     * billing keeps tasks, while only the active root owns this endpoint. */
+    XrtValueRoot *active = xrt_value_root_active();
+    if (!active || !active->managed) return XRT_MANAGED_ARGUMENT;
+    XrtBillingOwner *billing = NULL;
+    XrtManagedStatus status = xrt_native_values_prepare(active, &billing);
+    if (status != XRT_MANAGED_OK) return status;
+    return queue->billing == billing ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+}
+
 XR_FUNC XrtManagedStatus xrt_channel_array_u8_recv_begin(XrtScheduler *scheduler, XrtManagedHeader *receiver,
     XrtChannelI64Wait *wait, XrtManagedHeader **empty, XrtChannelResult *result) {
     const XrtValuePlan *plan = xrt_channel_endpoint_plan(receiver, XRT_VALUE_RECEIVER_ARRAY_U8);
@@ -376,8 +387,9 @@ XR_FUNC XrtManagedStatus xrt_channel_array_u8_recv_begin(XrtScheduler *scheduler
         !plan || !wait || wait->operation || wait->ready || !empty || *empty || !result)
         return XRT_MANAGED_ARGUMENT;
     ChannelEndpoint *end = (ChannelEndpoint *)receiver;
-    if (end->queue->billing != scheduler->billing) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status = atomic_load_explicit(&scheduler->fault, memory_order_relaxed);
+    if (status != XRT_MANAGED_OK) return status;
+    status = byte_receive_check_owner(end->queue);
     if (status != XRT_MANAGED_OK) return status;
     status = xrt_channel_try_recv(receiver, plan, empty, result);
     if (status != XRT_MANAGED_OK || *result != XRT_CHANNEL_EMPTY) return status;
@@ -406,7 +418,8 @@ XR_FUNC XrtManagedStatus xrt_channel_array_u8_recv_finish(XrtChannelI64Wait *wai
     const XrtTask *task = xrt_task_current(scheduler);
     if (receive->park.task ? receive->park.task != task : task && !task->root_continuation)
         return XRT_MANAGED_ARGUMENT;
-    XrtManagedStatus status = byte_receive_take(wait->operation, empty, result);
+    XrtManagedStatus status = byte_receive_check_owner(wait->operation->endpoint->queue);
+    if (status == XRT_MANAGED_OK) status = byte_receive_take(wait->operation, empty, result);
     if (status == XRT_MANAGED_OK) xrt_native_channel_i64_wait_drop(wait);
     return status;
 }
