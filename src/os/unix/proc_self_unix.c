@@ -19,9 +19,12 @@
 #include <string.h>
 #include <unistd.h>
 #if defined(XR_OS_MACOS)
+#include <crt_externs.h>
 #include <limits.h>
 #include <mach-o/dyld.h>
 #include <sys/sysctl.h>
+#else
+extern char **environ;
 #endif
 
 static int proc_self_utf8_read(void *context, const uint8_t *address, uint8_t *output) {
@@ -218,6 +221,95 @@ XR_FUNC XrOsIoStatus xr_os_io_environment_set(const XrOsIoPolicy *policy,
 
     if (error == ENOMEM) return XR_OS_IO_OUT_OF_MEMORY;
     *output = result == 0;
+    return XR_OS_IO_OK;
+}
+
+typedef struct PosixEnvironmentBlock {
+    XrOsIoPolicy memory;
+    size_t used;
+    unsigned char entries[];
+} PosixEnvironmentBlock;
+
+/* The storage is private and large enough to attempt a bounded copy.
+ * No policy or request callbacks run while libc storage is borrowed. */
+static bool posix_environment_copy(PosixEnvironmentBlock *block, size_t capacity) {
+#if defined(XR_OS_MACOS)
+    char *const *entries = *_NSGetEnviron();
+#else
+    char *const *entries = environ;
+#endif
+    size_t used = 0;
+    for (; entries && *entries; ++entries) {
+        const size_t remaining = capacity - used;
+        if (remaining <= sizeof(size_t)) return false;
+        const size_t text_capacity = remaining - sizeof(size_t);
+        const size_t length = strnlen(*entries, text_capacity);
+        if (length == text_capacity) return false;
+        memcpy(block->entries + used, &length, sizeof(length));
+        used += sizeof(length);
+        memcpy(block->entries + used, *entries, length + 1);
+        used += length + 1;
+    }
+    block->used = used;
+    return true;
+}
+
+XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_open(const XrOsIoPolicy *memory,
+    XrOsEnvironmentSnapshot *snapshot, void *context, bool (*current)(void *context, size_t work)) {
+    if (!io_policy_valid(memory) || !snapshot || snapshot->block || !current) return XR_OS_IO_BAD_ARGUMENT;
+    XrIoContext io = {memory, XR_OS_IO_OK};
+    size_t capacity = 256;
+    for (;;) {
+        if (!current(context, capacity)) return XR_OS_IO_CANCELLED;
+        PosixEnvironmentBlock *block = io_alloc(&io, sizeof(*block) + capacity);
+        if (!block) return io.status;
+
+        const int locked = pthread_mutex_lock(&environment_lock);
+        bool complete = false;
+        if (!locked) {
+            complete = posix_environment_copy(block, capacity);
+            (void)pthread_mutex_unlock(&environment_lock);
+        }
+        if (complete) {
+            block->memory = *memory;
+            snapshot->block = block;
+            return XR_OS_IO_OK;
+        }
+        io_free(&io, block);
+        if (locked) return XR_OS_IO_IO;
+        if (capacity > (SIZE_MAX - sizeof(*block)) / 2) return XR_OS_IO_OVERFLOW;
+        capacity *= 2;
+    }
+}
+
+XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_each(const XrOsIoPolicy *policy,
+    const XrOsEnvironmentSnapshot *snapshot, bool (*current)(void *context, size_t work),
+    XrOsIoStatus (*visitor)(void *context, const char *text, size_t length)) {
+    if (!io_policy_valid(policy) || !snapshot || !snapshot->block || !current || !visitor)
+        return XR_OS_IO_BAD_ARGUMENT;
+    const PosixEnvironmentBlock *block = snapshot->block;
+    size_t offset = 0;
+    while (offset < block->used) {
+        size_t length;
+        memcpy(&length, block->entries + offset, sizeof(length));
+        offset += sizeof(length);
+        if (!current(policy->context, length + 1)) return XR_OS_IO_CANCELLED;
+        const char *entry = (const char *)block->entries + offset;
+        const XrOsIoStatus visited = visitor(policy->context, entry, length);
+        if (visited != XR_OS_IO_OK) return visited;
+        offset += length + 1;
+    }
+    return current(policy->context, 1) ? XR_OS_IO_OK : XR_OS_IO_CANCELLED;
+}
+
+XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_close(XrOsEnvironmentSnapshot *snapshot) {
+    if (!snapshot) return XR_OS_IO_BAD_ARGUMENT;
+    PosixEnvironmentBlock *block = snapshot->block;
+    if (block) {
+        const XrOsIoPolicy memory = block->memory;
+        snapshot->block = NULL;
+        memory.free(memory.context, block);
+    }
     return XR_OS_IO_OK;
 }
 

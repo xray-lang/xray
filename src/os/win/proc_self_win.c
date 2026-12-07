@@ -236,10 +236,12 @@ XR_FUNC XrOsIoStatus xr_os_io_environment_set(const XrOsIoPolicy *policy,
     io_free(&io,text);io_free(&io,key);return io.status;
 }
 
-XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_open(XrOsEnvironmentSnapshot *snapshot) {
-    if(!snapshot || snapshot->block)return XR_OS_IO_BAD_ARGUMENT;
-    snapshot->block=GetEnvironmentStringsW();
-    return snapshot->block?XR_OS_IO_OK:io_windows_status(GetLastError());
+XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_open(const XrOsIoPolicy *memory,
+    XrOsEnvironmentSnapshot *snapshot, void *context, bool (*current)(void *context, size_t work)) {
+    if (!io_policy_valid(memory) || !snapshot || snapshot->block || !current) return XR_OS_IO_BAD_ARGUMENT;
+    if (!current(context, 1)) return XR_OS_IO_CANCELLED;
+    snapshot->block = GetEnvironmentStringsW();
+    return snapshot->block ? XR_OS_IO_OK : io_windows_status(GetLastError());
 }
 XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_each(const XrOsIoPolicy *policy,
     const XrOsEnvironmentSnapshot *snapshot,bool (*current)(void *context,size_t work),

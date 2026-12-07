@@ -1242,6 +1242,8 @@ static void *posix_environment_overwrite(void *context) {
     return NULL;
 }
 
+static void posix_environment_check_snapshot(const XrOsIoPolicy *policy);
+
 static void posix_environment_mutation(void) {
     XrtBillingOwner *billing = NULL;
     CHECK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing) == XRT_MANAGED_OK);
@@ -1283,6 +1285,7 @@ static void posix_environment_mutation(void) {
         CHECK(xr_os_io_environment_get(policy, posix_environment_key, &value) == XR_OS_IO_OK);
         CHECK(value && (!*value || !strcmp(value, posix_environment_value)));
         policy->free(policy->context, value);
+        if (!(i % 8)) posix_environment_check_snapshot(policy);
     }
     CHECK(xr_thread_join(worker, NULL) == 0);
     CHECK(!strcmp(getenv(posix_environment_key), posix_environment_value));
@@ -1390,6 +1393,119 @@ typedef struct HostLookupControl {
 static bool host_lookup_current(void *context) {
     HostLookupControl *control = context;
     return ++control->polls <= control->allowed;
+}
+
+typedef struct HostEnvironmentSnapshotProbe {
+    XrOsIoPolicy memory;
+    const char *key, *expected;
+    unsigned found, polls;
+    bool allowed, empty_allowed;
+} HostEnvironmentSnapshotProbe;
+
+static XrOsIoStatus host_environment_snapshot_alloc(void *context, size_t bytes, void **out) {
+    const HostEnvironmentSnapshotProbe *probe = context;
+    return probe->memory.alloc(probe->memory.context, bytes, out);
+}
+
+static void host_environment_snapshot_free(void *context, void *memory) {
+    const HostEnvironmentSnapshotProbe *probe = context;
+    probe->memory.free(probe->memory.context, memory);
+}
+
+static bool host_environment_snapshot_current(void *context, size_t work) {
+    HostEnvironmentSnapshotProbe *probe = context;
+    CHECK(work);
+    ++probe->polls;
+    return probe->allowed;
+}
+
+static XrOsIoStatus host_environment_snapshot_entry(void *context, const char *text, size_t length) {
+    HostEnvironmentSnapshotProbe *probe = context;
+    const size_t key_length = strlen(probe->key);
+    if (length > key_length && text[key_length] == '=' && !memcmp(text, probe->key, key_length)) {
+        const size_t value_length = strlen(probe->expected);
+        const size_t actual = length - key_length - 1;
+        CHECK((probe->empty_allowed && !actual) ||
+            (actual == value_length && !memcmp(text + key_length + 1, probe->expected, value_length)));
+        CHECK(!text[length]);
+        ++probe->found;
+    }
+    return XR_OS_IO_OK;
+}
+
+#if defined(XR_OS_POSIX)
+static void posix_environment_check_snapshot(const XrOsIoPolicy *policy) {
+    HostEnvironmentSnapshotProbe probe = {.memory=*policy, .key=posix_environment_key,
+        .expected=posix_environment_value, .allowed=true, .empty_allowed=true};
+    const XrOsIoPolicy visit = {&probe, host_environment_snapshot_alloc, host_environment_snapshot_free};
+    XrOsEnvironmentSnapshot snapshot = {0};
+    CHECK(xr_os_io_environment_snapshot_open(policy, &snapshot, &probe,
+        host_environment_snapshot_current) == XR_OS_IO_OK && snapshot.block);
+    CHECK(xr_os_io_environment_snapshot_each(&visit, &snapshot, host_environment_snapshot_current,
+        host_environment_snapshot_entry) == XR_OS_IO_OK && probe.found == 1);
+    CHECK(xr_os_io_environment_snapshot_close(&snapshot) == XR_OS_IO_OK && !snapshot.block);
+}
+#endif
+
+static void managed_host_environment_snapshot(const char *key, XrtBillingOwner *billing) {
+    HostEnvironmentSnapshotProbe probe = {.memory=xrt_host_io_policy(billing), .key=key,
+        .expected="prior-\xc3\xa9", .allowed=false};
+    const XrOsIoPolicy visit = {&probe, host_environment_snapshot_alloc, host_environment_snapshot_free};
+    XrOsEnvironmentSnapshot snapshot = {0};
+    const XrtBillingStats baseline = xrt_billing_owner_stats(billing);
+    host_environment_fixture_set(key, probe.expected);
+    CHECK(xr_os_io_environment_snapshot_open(&probe.memory, &snapshot, &probe,
+        host_environment_snapshot_current) == XR_OS_IO_CANCELLED && !snapshot.block && probe.polls == 1);
+    probe.allowed = true;
+#if defined(XR_OS_POSIX)
+    char long_value[512];
+    memset(long_value, 'x', sizeof(long_value) - 1);
+    long_value[sizeof(long_value) - 1] = '\0';
+    host_environment_fixture_set(key, long_value);
+    for (size_t initial_allocations = 0; initial_allocations < 2; ++initial_allocations) {
+        xrt_billing_owner_fail_after(billing, initial_allocations);
+        CHECK(xr_os_io_environment_snapshot_open(&probe.memory, &snapshot, &probe,
+            host_environment_snapshot_current) == XR_OS_IO_OUT_OF_MEMORY && !snapshot.block);
+        const XrtBillingStats failed = xrt_billing_owner_stats(billing);
+        CHECK(failed.blocks == baseline.blocks && failed.bytes == baseline.bytes);
+    }
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    host_environment_fixture_set(key, probe.expected);
+#endif
+    CHECK(xr_os_io_environment_snapshot_open(&probe.memory, &snapshot, &probe,
+        host_environment_snapshot_current) == XR_OS_IO_OK && snapshot.block);
+    host_environment_fixture_set(key, "");
+    CHECK(xr_os_io_environment_snapshot_each(&visit, &snapshot, host_environment_snapshot_current,
+        host_environment_snapshot_entry) == XR_OS_IO_OK && probe.found == 1);
+    probe.allowed = false;
+    CHECK(xr_os_io_environment_snapshot_each(&visit, &snapshot, host_environment_snapshot_current,
+        host_environment_snapshot_entry) == XR_OS_IO_CANCELLED && snapshot.block && probe.found == 1);
+    CHECK(xr_os_io_environment_snapshot_close(&snapshot) == XR_OS_IO_OK && !snapshot.block);
+
+    probe.allowed = true;
+    probe.found = 0;
+    probe.expected = "";
+    CHECK(xr_os_io_environment_snapshot_open(&probe.memory, &snapshot, &probe,
+        host_environment_snapshot_current) == XR_OS_IO_OK && snapshot.block);
+    host_environment_fixture_set(key, NULL);
+    CHECK(xr_os_io_environment_snapshot_each(&visit, &snapshot, host_environment_snapshot_current,
+        host_environment_snapshot_entry) == XR_OS_IO_OK && probe.found == 1);
+    CHECK(xr_os_io_environment_snapshot_close(&snapshot) == XR_OS_IO_OK && !snapshot.block);
+#if defined(XR_OS_POSIX)
+    /* A process snapshot preserves host bytes before a guest validates them. */
+    probe.expected = "\xff";
+    probe.found = 0;
+    host_environment_fixture_set(key, probe.expected);
+    CHECK(xr_os_io_environment_snapshot_open(&probe.memory, &snapshot, &probe,
+        host_environment_snapshot_current) == XR_OS_IO_OK && snapshot.block);
+    host_environment_fixture_set(key, NULL);
+    CHECK(xr_os_io_environment_snapshot_each(&visit, &snapshot, host_environment_snapshot_current,
+        host_environment_snapshot_entry) == XR_OS_IO_OK && probe.found == 1);
+    CHECK(xr_os_io_environment_snapshot_close(&snapshot) == XR_OS_IO_OK && !snapshot.block);
+#endif
+    CHECK(xr_os_io_environment_snapshot_close(&snapshot) == XR_OS_IO_OK && !snapshot.block);
+    const XrtBillingStats after = xrt_billing_owner_stats(billing);
+    CHECK(after.blocks == baseline.blocks && after.bytes == baseline.bytes);
 }
 
 typedef struct HostEnvironmentEditCall {
@@ -1572,6 +1688,7 @@ static void managed_host_environment(void) {
     xrt_backing_types_drop(&backings);
     CHECK(xrt_billing_owner_stats(billing).blocks == 1);
     managed_host_environment_edit(key, billing);
+    managed_host_environment_snapshot(key, billing);
     xrt_billing_owner_drop(billing);
     XrtLocationOwner *owner = locations("host-environment.xr");
     XrtValueRoot execution = {0};

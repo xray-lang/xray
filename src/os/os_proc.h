@@ -218,11 +218,15 @@ XR_FUNC XrOsIoStatus xr_os_io_environment_get(const XrOsIoPolicy *policy,
  * and writers outside this pair require separate coordination with mutation. */
 XR_FUNC XrOsIoStatus xr_os_io_environment_set(const XrOsIoPolicy *policy,
     const char *name, const char *value, bool (*current)(void *context), bool *output);
-/* A snapshot retains its OS allocation until close succeeds. Iteration borrows
- * policy/context only synchronously and passes each owned UTF-8 temporary to
- * the visitor. Work checks include the bounded scans and conversion passes. */
+/* A snapshot retains its block until close succeeds. The POSIX snapshot owns
+ * its policy, whose context must remain live through close. Open borrows the
+ * current callback/context only while obtaining the snapshot. */
 typedef struct XrOsEnvironmentSnapshot { void *block; } XrOsEnvironmentSnapshot;
-XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_open(XrOsEnvironmentSnapshot *snapshot);
+XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_open(const XrOsIoPolicy *memory,
+    XrOsEnvironmentSnapshot *snapshot, void *context, bool (*current)(void *context, size_t work));
+/* Iteration borrows policy/context and passes a terminated entry to the
+ * synchronous visitor. POSIX entries preserve raw bytes. Windows entries
+ * are strictly converted UTF-8. The guest validates the text it publishes. */
 XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_each(const XrOsIoPolicy *policy,
     const XrOsEnvironmentSnapshot *snapshot, bool (*current)(void *context, size_t work),
     XrOsIoStatus (*visitor)(void *context, const char *text, size_t length));
