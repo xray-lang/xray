@@ -926,6 +926,10 @@ static int64_t native_system_query(uint32_t source, bool parent_process) {
 XRAY_API int64_t xrt_os_free_memory(uint32_t source) {
     return native_system_query(source, false);
 }
+XRAY_API int64_t xrt_os_getpid(uint32_t source) {
+    (void)xrt_value_root_current(source);
+    return xr_proc_self_pid();
+}
 XRAY_API int64_t xrt_os_ppid(uint32_t source) {
     return native_system_query(source, true);
 }

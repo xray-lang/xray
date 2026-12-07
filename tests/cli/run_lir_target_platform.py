@@ -140,6 +140,23 @@ def main() -> None:
             # Linux sysinfo rounds uptime to seconds, whereas /proc reports fractions.
             assert 0 <= seconds and start - 1.0 <= seconds <= end + 1.0, (start, seconds, end)
 
+        source = fixtures / "self_pid.xr"
+        pid_binary = native_dir / ("self_pid.exe" if os.name == "nt" else "self_pid")
+        built = run([binary, "build", source, "-o", pid_binary], native_dir, "self-pid-build")
+        assert built == (0, f"Built: {pid_binary}\n".encode(), b""), built
+        for command, cwd in (([binary, "run", source], vm_cwd), ([pid_binary], native_cwd)):
+            with subprocess.Popen(command, cwd=cwd.resolve(), env=environment, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+                try:
+                    stdout, stderr = process.communicate(timeout=30)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.communicate()
+                    raise
+                assert (process.returncode, stdout, stderr) == (0, f"{process.pid}\n".encode(), b""), (
+                    process.pid, stdout, stderr,
+                )
+
         source = fixtures / "loadavg.xr"
         load_binary = native_dir / ("loadavg.exe" if os.name == "nt" else "loadavg")
         built = run([binary, "build", source, "-o", load_binary], native_dir, "load-average-build")
@@ -171,7 +188,7 @@ def main() -> None:
 
         private_queries = [(name, "os") for name in (
             "__platform", "__arch", "__cpuCount", "__hostname", "__getcwd", "__uid", "__gid",
-            "__totalMemory", "__freeMemory", "__uptime", "__ppid", "__loadavg",
+            "__totalMemory", "__freeMemory", "__uptime", "__getpid", "__ppid", "__loadavg",
         )]
         for private, owner in [*private_queries, ("__threadYield", "sys")]:
             source = fixtures / "private_platform.xr" if private == "__platform" else work / f"{private}.xr"

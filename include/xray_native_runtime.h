@@ -187,6 +187,7 @@ XRAY_API int64_t xrt_os_cpu_count(uint32_t source_id);
 XRAY_API bool xrt_os_identity(uint32_t callable, uint32_t source_id, int64_t *payload);
 XRAY_API int64_t xrt_os_total_memory(uint32_t source_id);
 XRAY_API int64_t xrt_os_free_memory(uint32_t source_id);
+XRAY_API int64_t xrt_os_getpid(uint32_t source_id);
 XRAY_API int64_t xrt_os_ppid(uint32_t source_id);
 XRAY_API double xrt_os_uptime(uint32_t source_id);
 /* Relinquish the current OS thread without yielding its Xray task. */

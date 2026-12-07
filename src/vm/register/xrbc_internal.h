@@ -60,6 +60,7 @@ static inline XrRbcNativeShape xr_rbc_native_shape(XrRbcNativeKind kind) {
         [XR_RBC_NATIVE_OS_CPU_COUNT] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_OS_TOTAL_MEMORY] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_OS_FREE_MEMORY] = {.window_inputs = 1, .writes_result = true},
+        [XR_RBC_NATIVE_OS_GETPID] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_OS_PPID] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_OS_UPTIME] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_SYS_THREAD_YIELD] = {.window_inputs = 1},

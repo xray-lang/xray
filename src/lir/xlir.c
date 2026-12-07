@@ -372,6 +372,7 @@ XR_FUNC XrLirHostExternal xr_lir_host_external(XrLirExternKind kind) {
     case XR_LIR_EXTERN_OS_CPU_COUNT: return (XrLirHostExternal){"xrt_os_cpu_count", XR_LIR_I64, 0};
     case XR_LIR_EXTERN_OS_TOTAL_MEMORY: return (XrLirHostExternal){"xrt_os_total_memory", XR_LIR_I64, 0};
     case XR_LIR_EXTERN_OS_FREE_MEMORY: return (XrLirHostExternal){"xrt_os_free_memory", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_OS_GETPID: return (XrLirHostExternal){"xrt_os_getpid", XR_LIR_I64, 0};
     case XR_LIR_EXTERN_OS_PPID: return (XrLirHostExternal){"xrt_os_ppid", XR_LIR_I64, 0};
     case XR_LIR_EXTERN_OS_UPTIME: return (XrLirHostExternal){"xrt_os_uptime", XR_LIR_F64, 0};
     case XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT: return (XrLirHostExternal){"xrt_runtime_finalizer_count", XR_LIR_I64, 0};
