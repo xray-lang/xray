@@ -1055,9 +1055,10 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_error(c, XR_LIR_C_UNSUPPORTED, v->op == XR_LIR_NET_TLS_HANDSHAKE ?
                     "TLS handshake provider linkage" : "TLS read provider linkage");
                 return;
-#endif
+#else
                 c->tls_handshakes = c->arrays = true;
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
+#endif
             }
             if (v->op == XR_LIR_HOST_ONCE_ACQUIRE) {
                 c->channels = true;
