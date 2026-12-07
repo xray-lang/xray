@@ -76,6 +76,33 @@ static bool connect_storage(const XrtValuePlan *plan) {
         spec.class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
 }
 
+XR_FUNC bool xrt_connect_socket_binding_matches(XrtBoundClass binding) {
+    return connect_storage(binding.plan) && xrt_class_ops_match(binding.ops, binding.plan);
+}
+
+XR_FUNC XrtManagedStatus xrt_connect_socket_prepare(XrtBoundClass binding, XrtManagedHeader **empty) {
+    if (!empty || *empty || !xrt_connect_socket_binding_matches(binding)) return XRT_MANAGED_ARGUMENT;
+    XrtManagedPending pending = {0};
+    XrtManagedStatus status = xrt_managed_prepare(binding.ops, sizeof(XrtConnectSocket), &pending);
+    if (status == XRT_MANAGED_OK) {
+        XrtConnectSocket *socket = (XrtConnectSocket *)pending.value;
+        atomic_init(&socket->descriptor, XR_INVALID_SOCKET);
+        status = xrt_managed_commit(&pending, empty);
+    }
+    xrt_managed_abort(&pending);
+    return status;
+}
+
+XR_FUNC void xrt_connect_socket_attach(XrtManagedHeader *header, xr_socket_t *owned) {
+    XrtConnectSocket *socket = (XrtConnectSocket *)header;
+    XR_CHECK(*owned != XR_INVALID_SOCKET && atomic_load_explicit(&socket->descriptor,
+        memory_order_relaxed) == XR_INVALID_SOCKET, "a fresh connection receives one live socket");
+    socket->status = XR_OS_CONNECT_OK;
+    xrt_billing_finalizer_register(header->ops->billing);
+    atomic_store_explicit(&socket->descriptor, *owned, memory_order_release);
+    *owned = XR_INVALID_SOCKET;
+}
+
 XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *header, const XrtValuePlan *plan,
     xr_socket_t *descriptor) {
     if (!descriptor || !connect_storage(plan) || !xrt_class_backing_matches(header, plan)) return false;
@@ -408,24 +435,12 @@ XR_FUNC XrtManagedStatus xrt_native_connect_begin(const XrtStringBacking *litera
     XrtValueRoot *values = xrt_value_root_active();
     XrtManagedHeader *dest = NULL;
     if (!s || !values || values->implicit || !out || !wait || wait->request || wait->frame || wait->ready ||
-        !binding.ops || !connect_storage(binding.plan) ||
         !xrt_backing_string_matches((const XrtManagedHeader *)literal) ||
         xrt_managed_frame_root(frame) != xrt_native_values_existing_root(values) ||
         xrt_managed_slot_borrow(frame, slot, &dest) != XRT_MANAGED_OK || dest) return XRT_MANAGED_ARGUMENT;
-    XrtManagedPending pending = {0};
     XrtManagedHeader *payload = NULL;
-    XrtManagedStatus status = xrt_managed_prepare(binding.ops, sizeof(XrtConnectSocket), &pending);
-    if (status == XRT_MANAGED_OK) {
-        XrtConnectSocket *socket = (XrtConnectSocket *)pending.value;
-        atomic_init(&socket->descriptor, XR_INVALID_SOCKET);
-        status = xrt_managed_commit(&pending, &payload);
-    }
-    xrt_managed_abort(&pending);
+    XrtManagedStatus status = xrt_connect_socket_prepare(binding, &payload);
     if (status != XRT_MANAGED_OK) return status;
-    if (!xrt_class_backing_matches(payload, binding.plan)) {
-        xrt_managed_drop(payload);
-        return XRT_MANAGED_ARGUMENT;
-    }
     XrOsConnectStatus immediate = XR_OS_CONNECT_PENDING;
     if (port < 0 || port > UINT16_MAX || !literal->length || literal->length >= XR_OS_RESOLVE_ADDRESS_TEXT ||
         memchr(literal->bytes, 0, literal->length))
@@ -474,13 +489,8 @@ XR_FUNC XrtManagedStatus xrt_native_connect_finish(XrtConnectWait *wait, XrOsCon
     XrtManagedStatus managed = request->managed;
     XrOsConnectStatus status = request->status;
     if (managed == XRT_MANAGED_OK) {
-        XrtConnectSocket *payload = (XrtConnectSocket *)wait->payload;
-        payload->status = status;
-        if (status == XR_OS_CONNECT_OK) {
-            xrt_billing_finalizer_register(payload->header.ops->billing);
-            atomic_store_explicit(&payload->descriptor, request->descriptor, memory_order_release);
-            request->descriptor = XR_INVALID_SOCKET;
-        }
+        if (status == XR_OS_CONNECT_OK) xrt_connect_socket_attach(wait->payload, &request->descriptor);
+        else ((XrtConnectSocket *)wait->payload)->status = status;
     }
     xrt_sched_unlock(request->scheduler);
     if (managed == XRT_MANAGED_OK) managed = xrt_managed_slot_adopt(wait->frame, wait->slot, &wait->payload);

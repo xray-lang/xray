@@ -60,8 +60,10 @@ XR_FUNC void xr_os_connect_close(xr_socket_t *descriptor) {
 XR_FUNC bool xr_os_connect_interrupt_open(int ends[2]) {
     if (pipe(ends) != 0) return false;
     if (configure(ends[0]) && configure(ends[1])) return true;
+    const int error = errno;
     xr_os_connect_close(&ends[0]);
     xr_os_connect_close(&ends[1]);
+    errno = error;
     return false;
 }
 

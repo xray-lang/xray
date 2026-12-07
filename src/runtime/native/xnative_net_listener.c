@@ -4,28 +4,68 @@
  * Licensed under the MIT License
  */
 #include "xnative_net_listener.h"
+#include "xnative_connect.h"
 #include "xnative_execution.h"
 #include "xnative_managed.h"
 #include "xnative_task_record.h"
 #include "xnative_values.h"
 #include "os/os_net_connect.h"
 #include "os/os_net_listener.h"
+#include "os/os_thread.h"
+#include "os/os_time.h"
 #include "shared/xnative_declaration.h"
 #include <limits.h>
 
 typedef struct XrtListener {
     XrtManagedHeader header;
-    _Atomic(xr_socket_t) descriptor;
+    xr_mutex_t lock;
+    XrtListenerAccept *accepts;
+    xr_socket_t descriptor;
     uint16_t port;
+    bool closed;
 } XrtListener;
+
+static void listener_close_socket(XrtListener *owner, xr_socket_t socket) {
+    if (socket != XR_INVALID_SOCKET) {
+        xr_os_connect_close(&socket);
+        xrt_billing_finalizer_unregister(owner->header.ops->billing);
+    }
+}
+
+/* A closing listener stops new work immediately. Its outstanding operations
+ * still pin the descriptor through their OS completions. */
+static xr_socket_t listener_take_closed(XrtListener *owner) {
+    if (!owner->closed || owner->accepts) return XR_INVALID_SOCKET;
+    xr_socket_t descriptor = owner->descriptor;
+    owner->descriptor = XR_INVALID_SOCKET;
+    return descriptor;
+}
+
+static void accept_interrupt(XrtListenerAccept *request, XrOsAcceptStatus reason) {
+    if (!request->link || request->interrupted) return;
+    request->interrupted = reason;
+    XR_CHECK(xr_os_accept_cancel(request->listener->descriptor, &request->operation),
+        "a live accept can be interrupted");
+}
+
+static void listener_close(XrtListener *owner) {
+    xr_mutex_lock(&owner->lock);
+    if (!owner->closed) {
+        owner->closed = true;
+        for (XrtListenerAccept *request = owner->accepts; request; request = request->next)
+            accept_interrupt(request, XR_ACCEPT_CLOSED);
+    }
+    xr_socket_t descriptor = listener_take_closed(owner);
+    xr_mutex_unlock(&owner->lock);
+    listener_close_socket(owner, descriptor);
+}
 
 static void listener_drop(XrtManagedHeader *header, void *context) {
     (void)context;
     XrtListener *owner = (XrtListener *)header;
-    xr_socket_t socket = atomic_exchange_explicit(&owner->descriptor, XR_INVALID_SOCKET, memory_order_acq_rel);
-    if (socket == XR_INVALID_SOCKET) return;
-    xr_os_connect_close(&socket);
-    xrt_billing_finalizer_unregister(header->ops->billing);
+    XR_CHECK(!owner->accepts, "a live accept retains its listener");
+    listener_close(owner);
+    xr_mutex_destroy(&owner->lock);
 }
 
 XR_FUNC XrtManagedStatus xrt_listener_bind(XrtBillingOwner *billing, XrtManagedLease identity,
@@ -47,7 +87,7 @@ static bool listener_storage(const XrtValuePlan *plan) {
 
 XR_FUNC XrtManagedStatus xrt_listener_close(XrtManagedHeader *owner, const XrtValuePlan *plan) {
     if (!listener_storage(plan) || !xrt_class_backing_matches(owner, plan)) return XRT_MANAGED_ARGUMENT;
-    listener_drop(owner, NULL);
+    listener_close((XrtListener *)owner);
     return XRT_MANAGED_OK;
 }
 
@@ -70,8 +110,10 @@ static XrtManagedStatus listener_prepare(XrtBoundClass binding, XrtManagedHeader
     XrtManagedStatus status = xrt_managed_prepare(binding.ops, sizeof(XrtListener), &pending);
     if (status == XRT_MANAGED_OK) {
         XrtListener *listener = (XrtListener *)pending.value;
-        atomic_init(&listener->descriptor, XR_INVALID_SOCKET);
+        xr_mutex_init(&listener->lock);
+        listener->descriptor = XR_INVALID_SOCKET;
         status = xrt_managed_commit(&pending, owner);
+        if (status != XRT_MANAGED_OK) xr_mutex_destroy(&listener->lock);
     }
     xrt_managed_abort(&pending);
     return status;
@@ -84,7 +126,7 @@ static bool listener_open_socket(XrtManagedHeader *owner, XrtListenerOptions opt
     if (!xr_os_listener_open((uint16_t)options.port, backlog, options.force_ipv4, &socket, &listener->port))
         return false;
     xrt_billing_finalizer_register(owner->ops->billing);
-    atomic_store_explicit(&listener->descriptor, socket, memory_order_release);
+    listener->descriptor = socket;
     return true;
 }
 
@@ -127,4 +169,125 @@ XR_FUNC XrtManagedStatus xrt_listener_open(const XrtHostNullableSlots *output, X
         xrt_value_failure(XR_XIR_VALUE_CANCELLED, source);
     }
     return status;
+}
+
+static bool accept_expired(const XrtListenerAccept *request) {
+    return request->deadline_ms && xr_time_monotonic_ms() >= request->deadline_ms;
+}
+
+static XrOsAcceptStatus accept_admission(const XrtListener *owner, const XrtListenerAccept *request) {
+    if (owner->closed) return XR_ACCEPT_CLOSED;
+    return accept_expired(request) ? XR_ACCEPT_TIMEOUT : XR_ACCEPT_UNUSED;
+}
+
+static void accept_link(XrtListener *owner, XrtListenerAccept *request) {
+    request->next = owner->accepts;
+    request->link = &owner->accepts;
+    if (owner->accepts) owner->accepts->link = &request->next;
+    owner->accepts = request;
+}
+
+static void accept_unlink(XrtListenerAccept *request) {
+    XR_CHECK(request->link && *request->link == request, "an admitted accept retires once");
+    *request->link = request->next;
+    if (request->next) request->next->link = request->link;
+    request->next = NULL;
+    request->link = NULL;
+}
+
+XR_FUNC XrtManagedStatus xrt_listener_accept_start(XrtManagedHeader *header, const XrtValuePlan *listener_plan,
+    XrtBoundClass connection, uint64_t deadline_ms, XrtListenerAccept *request) {
+    XrtValueRoot *values = xrt_value_root_active();
+    XrtManagedRoot *root = values ? xrt_native_values_existing_root(values) : NULL;
+    if (!root || !request || request->listener || request->result.status != XR_ACCEPT_UNUSED ||
+        !listener_storage(listener_plan) || !xrt_class_backing_matches(header, listener_plan) ||
+        !xrt_connect_socket_binding_matches(connection))
+        return XRT_MANAGED_ARGUMENT;
+    XrtBillingOwner *billing = NULL;
+    XrtManagedStatus status = xrt_native_values_prepare(values, &billing);
+    if (status != XRT_MANAGED_OK) return status;
+    if (billing != header->ops->billing || billing != connection.ops->billing) return XRT_MANAGED_ARGUMENT;
+    if (!xrt_managed_retain(header)) return XRT_MANAGED_REFCOUNT;
+
+    XrtListener *owner = (XrtListener *)header;
+    request->listener = owner;
+    request->root = root;
+    request->deadline_ms = deadline_ms;
+    xr_mutex_lock(&owner->lock);
+    request->result.status = accept_admission(owner, request);
+    xr_mutex_unlock(&owner->lock);
+    if (request->result.status != XR_ACCEPT_UNUSED) return XRT_MANAGED_OK;
+
+    status = xrt_connect_socket_prepare(connection, &request->connection);
+    if (status != XRT_MANAGED_OK) {
+        xrt_listener_accept_drop(request);
+        return status;
+    }
+    xr_mutex_lock(&owner->lock);
+    request->result.status = accept_admission(owner, request);
+    if (request->result.status == XR_ACCEPT_UNUSED) {
+        request->result = xr_os_accept_start(owner->descriptor, &request->operation);
+        if (request->result.status == XR_ACCEPT_PENDING) accept_link(owner, request);
+    }
+    xr_mutex_unlock(&owner->lock);
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNC void xrt_listener_accept_cancel(XrtListenerAccept *request) {
+    if (!request || !request->listener) return;
+    XrtListener *owner = request->listener;
+    xr_mutex_lock(&owner->lock);
+    accept_interrupt(request, XR_ACCEPT_CANCELLED);
+    xr_mutex_unlock(&owner->lock);
+}
+
+XR_FUNC void xrt_listener_accept_await(XrtListenerAccept *request) {
+    if (!request || request->result.status != XR_ACCEPT_PENDING) return;
+    XrtListener *owner = request->listener;
+    /* The descriptor can't change while this request is linked. */
+    xr_socket_t peer = XR_INVALID_SOCKET;
+    XrOsAcceptResult result = xr_os_accept_await(owner->descriptor, &request->operation, request->deadline_ms, &peer);
+
+    xr_mutex_lock(&owner->lock);
+    if (request->interrupted) result = (XrOsAcceptResult){request->interrupted, 0};
+    else if (result.status == XR_ACCEPT_OK && accept_expired(request)) result = (XrOsAcceptResult){XR_ACCEPT_TIMEOUT, 0};
+    if (result.status == XR_ACCEPT_OK) xrt_connect_socket_attach(request->connection, &peer);
+    request->result = result;
+    accept_unlink(request);
+    xr_socket_t descriptor = listener_take_closed(owner);
+    xr_mutex_unlock(&owner->lock);
+
+    xr_os_connect_close(&peer);
+    xr_os_accept_dispose(&request->operation);
+    listener_close_socket(owner, descriptor);
+}
+
+XR_FUNC XrtManagedStatus xrt_listener_accept_take(XrtListenerAccept *request, XrOsAcceptResult *output,
+    XrtManagedHeader **empty) {
+    XrtValueRoot *active = xrt_value_root_active();
+    if (!request || !active || !request->listener || !output || !empty || *empty ||
+        request->result.status <= XR_ACCEPT_PENDING || xrt_native_values_existing_root(active) != request->root)
+        return XRT_MANAGED_ARGUMENT;
+    XrtBillingOwner *billing = NULL;
+    XrtManagedStatus status = xrt_native_values_prepare(active, &billing);
+    if (status != XRT_MANAGED_OK) return status;
+    if (billing != request->listener->header.ops->billing) return XRT_MANAGED_ARGUMENT;
+    *output = request->result;
+    if (output->status == XR_ACCEPT_OK) {
+        *empty = request->connection;
+        request->connection = NULL;
+    }
+    xrt_listener_accept_drop(request);
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNC void xrt_listener_accept_drop(XrtListenerAccept *request) {
+    if (!request || !request->listener) return;
+    if (request->result.status == XR_ACCEPT_PENDING) {
+        xrt_listener_accept_cancel(request);
+        xrt_listener_accept_await(request);
+    }
+    xrt_managed_drop(request->connection);
+    xrt_managed_drop(&request->listener->header);
+    *request = (XrtListenerAccept){0};
 }

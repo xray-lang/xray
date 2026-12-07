@@ -16,6 +16,10 @@
 XR_FUNC XrtManagedStatus xrt_native_connect_begin(const struct XrtStringBacking *, int64_t port,
     int64_t deadline_ms, XrtBoundClass, XrtConnectWait *, XrtManagedFrame *, size_t slot, XrOsConnectStatus *);
 XR_FUNC XrtManagedStatus xrt_native_connect_finish(XrtConnectWait *, XrOsConnectStatus *);
+/* An unexposed owner is prepared before connect or accept reaches the OS. */
+XR_FUNC bool xrt_connect_socket_binding_matches(XrtBoundClass);
+XR_FUNC XrtManagedStatus xrt_connect_socket_prepare(XrtBoundClass, XrtManagedHeader **empty);
+XR_FUNC void xrt_connect_socket_attach(XrtManagedHeader *, xr_socket_t *owned);
 /* A synchronous borrow requires the caller to exclude an explicit close. */
 XR_FUNC XrtManagedStatus xrt_connect_socket_close(XrtManagedHeader *, const XrtValuePlan *);
 XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *, const XrtValuePlan *, xr_socket_t *descriptor);
