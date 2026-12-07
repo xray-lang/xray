@@ -79,7 +79,7 @@ static XrtTaskStep start_tls_control(void *context, uint32_t role, const int64_t
     return control_tls_read(context, (XrtTaskResult){0});
 }
 
-static void check_reused_tls_read(TlsReadProbe *probe, XrtTlsPoller *poller, XrtManagedHeader *owner,
+static void check_reused_tls_read(TlsReadProbe *probe, XrtNetPoller *poller, XrtManagedHeader *owner,
     const XrtValuePlan *plan, XrtScheduler *scheduler) {
     const uint8_t first[] = {0xff, 0x80, 0, 0x41};
     CHECK(probe->result.count == sizeof(first) && !memcmp(probe->bytes, first, sizeof(first)));
@@ -100,7 +100,7 @@ static void check_reused_tls_read(TlsReadProbe *probe, XrtTlsPoller *poller, Xrt
         !memcmp(probe->bytes, remaining, sizeof(remaining)));
 }
 
-static void consume_tls_read(XrtTlsPoller *poller, XrtManagedHeader *owner, const XrtValuePlan *plan,
+static void consume_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner, const XrtValuePlan *plan,
     XrtBillingOwner *billing, const char *mode) {
     TlsReadProbe probe = {.mode=mode};
     atomic_init(&probe.armed, false);
@@ -221,7 +221,7 @@ static XrtTaskStep start_tls_handshake_control(void *context, uint32_t role, con
     return control_tls_handshake(context, (XrtTaskResult){0});
 }
 
-static XrOsTlsStatus consume_tls_handshake(XrtTlsPoller *poller, XrtTlsConnect *pending, const XrtValuePlan *plan,
+static XrOsTlsStatus consume_tls_handshake(XrtNetPoller *poller, XrtTlsConnect *pending, const XrtValuePlan *plan,
     TlsHandshakeAction action, const char *notice) {
     TlsHandshakeProbe probe = {.connection=pending->upgrade.connection,.plan=plan,.action=action,.notice=notice};
     atomic_init(&probe.armed, false);
@@ -366,8 +366,8 @@ static void managed_execution(void *userdata) {
     CHECK(xrt_managed_slot_drop(frame, 3) == XRT_MANAGED_OK && xrt_billing_finalizer_count(billing) == 1);
 
     const bool suspended = !strncmp(probe->mode, "managed-async-", sizeof("managed-async-") - 1);
-    XrtTlsPoller *poller = NULL;
-    if (suspended) CHECK(xrt_tls_poller_new(scheduler, billing, &poller) == XRT_MANAGED_OK);
+    XrtNetPoller *poller = NULL;
+    if (suspended) CHECK(xrt_net_poller_new(scheduler, billing, &poller) == XRT_MANAGED_OK);
     if (!strcmp(probe->mode, "managed-cancel"))
         CHECK(xrt_connect_socket_close(owner, connection.plan) == XRT_MANAGED_OK);
     if (poller) tls_status = consume_tls_handshake(poller, &pending, connection.plan, KEEP_HANDSHAKE, NULL);
@@ -380,7 +380,7 @@ static void managed_execution(void *userdata) {
     if (suspended) {
         CHECK(tls_status == XR_OS_TLS_CONNECTED && xrt_billing_finalizer_count(billing) == 1);
         consume_tls_read(poller, owner, connection.plan, billing, probe->mode);
-        xrt_tls_poller_drop(&poller);
+        xrt_net_poller_drop(&poller);
     } else
     if (!strcmp(probe->mode, "managed-exchange") || !strcmp(probe->mode, "managed-close")) {
         CHECK(tls_status == XR_OS_TLS_CONNECTED && xrt_billing_finalizer_count(billing) == 1);

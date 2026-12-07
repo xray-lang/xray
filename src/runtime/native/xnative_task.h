@@ -189,7 +189,7 @@ struct XrtScheduler {
      * operation. Each task makes its own. */
     void *root_held;
     /* Lazy provider readiness, retired after the external waits and frames. */
-    struct XrtTlsPoller *tls_poller;
+    struct XrtNetPoller *net_poller;
     /* The processors, their run queues, the threads that hold them and the
      * lock that guards the scheduler records. xrt_sched_init creates it and
      * xrt_sched_dispose frees it last. */

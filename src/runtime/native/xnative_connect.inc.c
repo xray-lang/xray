@@ -39,14 +39,28 @@ typedef struct XrtConnectService {
 } XrtConnectService;
 
 typedef enum ConnectTransport {
-    CONNECT_CLOSED, CONNECT_TCP, CONNECT_UPGRADE, CONNECT_ENCRYPTED
+    CONNECT_CLOSED, CONNECT_TCP, CONNECT_READING, CONNECT_UPGRADE, CONNECT_ENCRYPTED
 } ConnectTransport;
+
+struct XrtTcpRead {
+    XrtBillingOwner *billing;
+    XrtNetPoller *poller;
+    XrtManagedHeader *connection;
+    XrtNetReadiness *waiting; /* Published under the connection's transport lock. */
+    xr_socket_t descriptor;
+    uint64_t deadline;
+    atomic_uint references;
+    XrtManagedStatus status;
+    XrtTcpReadResult result;
+    bool complete;
+};
 
 typedef struct XrtConnectSocket {
     XrtManagedHeader header;
     xr_lock_t transport_lock;
     xr_socket_t descriptor;
     XrtManagedHeader *encrypted;
+    XrtTcpRead *reader;
     XrOsConnectStatus status;
     ConnectTransport transport;
     XrtConnectDeadlines deadlines;
@@ -61,6 +75,7 @@ static void connect_socket_close(XrtConnectSocket *owner) {
     owner->descriptor = XR_INVALID_SOCKET;
     owner->encrypted = NULL;
     owner->transport = CONNECT_CLOSED;
+    if (owner->reader) xrt_net_ready_cancel(owner->reader->waiting);
     xr_lock_release(&owner->transport_lock);
     if (descriptor != XR_INVALID_SOCKET) {
         xr_os_connect_close(&descriptor);
@@ -280,6 +295,8 @@ XR_FUNC XrtManagedStatus xrt_connect_secure_acquire(XrtManagedHeader *header, co
     xr_lock_release(&owner->transport_lock);
     return status;
 }
+
+#include "xnative_tcp_read.inc.c"
 
 static void connect_request_drop(XrtConnectRequest *request) {
     if (atomic_fetch_sub_explicit(&request->references, 1u, memory_order_acq_rel) != 1u) return;

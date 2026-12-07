@@ -91,8 +91,8 @@ static void managed_server_execution(void *userdata) {
     CHECK(xrt_tls_connect_poll_socket(&pending) == raw);
     CHECK(!xrt_connect_socket_borrow(owner, connection.plan, &raw));
     CHECK(xrt_managed_slot_drop(frame, 0) == XRT_MANAGED_OK && xrt_billing_finalizer_count(billing) == 1);
-    XrtTlsPoller *poller = NULL;
-    CHECK(xrt_tls_poller_new(scheduler, billing, &poller) == XRT_MANAGED_OK);
+    XrtNetPoller *poller = NULL;
+    CHECK(xrt_net_poller_new(scheduler, billing, &poller) == XRT_MANAGED_OK);
     XrtTlsHandshakeTask rejected = {0};
     CHECK(xrt_tls_handshake_task_adopt(&rejected, poller, &pending, listener.plan) == XRT_MANAGED_ARGUMENT);
     CHECK(!rejected.poller && xrt_tls_connect_poll_socket(&pending) == raw);
@@ -117,7 +117,7 @@ static void managed_server_execution(void *userdata) {
     CHECK(!xrt_billing_finalizer_count(billing));
     CHECK(xrt_connect_socket_close(owner, connection.plan) == XRT_MANAGED_OK);
     xrt_managed_drop(owner);
-    xrt_tls_poller_drop(&poller);
+    xrt_net_poller_drop(&poller);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
     xrt_managed_ops_drop(certificate.ops);
     xrt_managed_ops_drop(connection.ops);

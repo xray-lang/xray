@@ -8,6 +8,7 @@
 
 #include "os/os_net_connect.h"
 #include "xnative_value_image.h"
+#include "xnative_net_ready.h"
 #include "xray_native_connect.h"
 
 /* A pending wait owns the preallocated result independently of its frame.
@@ -56,5 +57,26 @@ XR_FUNC bool xrt_connect_upgrade_live(const XrtConnectUpgrade *);
 XR_FUNC void xrt_connect_upgrade_drop(XrtConnectUpgrade *);
 XR_FUNC XrtManagedStatus xrt_connect_secure_acquire(XrtManagedHeader *, const XrtValuePlan *,
     XrtManagedHeader **empty);
+
+typedef struct XrtTcpRead XrtTcpRead;
+typedef enum XrtTcpReadOutcome {
+    XRT_TCP_READ_BYTES, XRT_TCP_READ_EOF, XRT_TCP_READ_TIMEOUT,
+    XRT_TCP_READ_CLOSED, XRT_TCP_READ_CANCELLED, XRT_TCP_READ_RESET, XRT_TCP_READ_IO
+} XrtTcpReadOutcome;
+typedef struct XrtTcpReadResult {
+    XrtTcpReadOutcome outcome;
+    size_t count;
+    XrtTaskResult cancellation;
+} XrtTcpReadResult;
+
+/* This operation keeps the authentic transport until finish or drop. The
+ * caller's exclusively owned scratch span is used only during one recv, and
+ * no destination pointer is retained by the task or readiness owner. */
+XR_FUNC XrtManagedStatus xrt_tcp_read_begin(XrtTcpRead **, XrtNetPoller *, XrtManagedHeader *,
+    const XrtValuePlan *, uint64_t absolute_deadline);
+XR_FUNC XrtTaskHandle xrt_tcp_read_step(XrtTcpRead *, uint8_t *scratch, size_t capacity,
+    XrtTaskResult wake, uint32_t source);
+XR_FUNC XrtManagedStatus xrt_tcp_read_finish(XrtTcpRead **, XrtTcpReadResult *);
+XR_FUNC void xrt_tcp_read_drop(XrtTcpRead **);
 
 #endif

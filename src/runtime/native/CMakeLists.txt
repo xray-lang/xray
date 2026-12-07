@@ -78,7 +78,7 @@ else()
 endif()
 
 target_sources(xray_native_runtime_objects PRIVATE xnative_channel.c xnative_channel_task.c xnative_channel_pump.c
-    xnative_sleep.c xnative_tls_ready.c)
+    xnative_sleep.c xnative_net_ready.c)
 
 
 # Build the private transport only against a real provider. The installed

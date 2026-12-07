@@ -7,13 +7,13 @@
 #define XNATIVE_TLS_TASK_H
 
 #include "xnative_tls_client.h"
-#include "xnative_tls_ready.h"
+#include "xnative_net_ready.h"
 #include "os/os_lock.h"
 
 typedef struct XrtTlsHandshakeTask {
     xr_lock_t hold;
-    XrtTlsPoller *poller;
-    XrtTlsReadiness *waiting;
+    XrtNetPoller *poller;
+    XrtNetReadiness *waiting;
     XrtTlsConnect pending;
     const XrtValuePlan *connection_plan;
     XrtTaskResult cancellation;
@@ -24,7 +24,7 @@ typedef struct XrtTlsHandshakeTask {
 
 /* This moves the exclusive client or server handshake to the task only
  * after an exact connection, poller and billing domain check. */
-XR_FUNC XrtManagedStatus xrt_tls_handshake_task_adopt(XrtTlsHandshakeTask *, XrtTlsPoller *,
+XR_FUNC XrtManagedStatus xrt_tls_handshake_task_adopt(XrtTlsHandshakeTask *, XrtNetPoller *,
     XrtTlsConnect *, const XrtValuePlan *);
 XR_FUNC XrtTaskHandle xrt_tls_handshake_task_step(XrtTlsHandshakeTask *, XrtTaskResult wake, uint32_t source);
 /* A true request revokes the original alias. Readiness and transport retire
@@ -37,8 +37,8 @@ XR_FUNC void xrt_tls_handshake_task_drop(XrtTlsHandshakeTask *);
  * reading task have left. The TLS caller transfers exclusive I/O to read. */
 typedef struct XrtTlsReadTask {
     xr_lock_t hold;
-    XrtTlsPoller *poller;
-    XrtTlsReadiness *waiting;
+    XrtNetPoller *poller;
+    XrtNetReadiness *waiting;
     XrtManagedHeader *connection, *carrier;
     const XrtValuePlan *plan;
     XrtTlsStream *stream;
@@ -54,7 +54,7 @@ typedef struct XrtTlsReadResult {
     XrtTaskResult cancellation;
 } XrtTlsReadResult;
 
-XR_FUNC XrtManagedStatus xrt_tls_read_task_begin(XrtTlsReadTask *, XrtTlsPoller *, XrtManagedHeader *,
+XR_FUNC XrtManagedStatus xrt_tls_read_task_begin(XrtTlsReadTask *, XrtNetPoller *, XrtManagedHeader *,
     const XrtValuePlan *, size_t maximum, uint64_t deadline);
 /* Returns PARKED for a genuine descriptor registration, YIELD while its
  * provider is leaving delivery, or NULL after terminal acknowledgement. */

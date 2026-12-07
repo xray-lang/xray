@@ -328,6 +328,8 @@ static XrtValueImagePlans *socket_binding(XrtBoundClass *binding) {
     return plans;
 }
 
+#include "test_native_tcp_read.inc.c"
+
 static void connect_run(void *context) {
     Probe *probe = context;
     XrtScheduler *s = xrt_execution_tasks();
@@ -447,6 +449,7 @@ int main(int argc, char **argv) {
     xr_cond_destroy(&gate.changed);
     xr_mutex_destroy(&gate.lock);
     CHECK(xr_closesocket(gate.listener) == 0);
+    test_tcp_read(locations);
     test_native_listener(locations);
     xrt_locations_release(locations);
     xr_winsock_cleanup();

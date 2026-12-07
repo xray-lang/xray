@@ -33,7 +33,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "xnative_connect.h"
-#include "xnative_tls_ready.h"
+#include "xnative_net_ready.h"
 #include <limits.h>
 
 _Static_assert((XRT_TASK_SITE_MARKS & (XRT_TASK_SITE_LIMIT - 1u)) == 0 &&
@@ -1807,7 +1807,7 @@ XR_FUNC void xrt_sched_dispose(XrtScheduler *s) {
     if (s->root_held) xrt_channel_held_free(s,s->root_held);
     xr_free(s->deadlock);
     frames_free_all(s);
-    xrt_tls_poller_drop(&s->tls_poller);
+    xrt_net_poller_drop(&s->net_poller);
 #if XR_SCHEDULER_TRACE
     scheduler_trace_dispose(s);
 #endif

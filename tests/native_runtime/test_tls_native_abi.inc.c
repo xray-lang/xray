@@ -204,9 +204,9 @@ static void tls_abi_execution(void *userdata) {
     while (xrt_billing_finalizer_count(billing) && xr_time_monotonic_ms() < limit)
         xr_time_sleep_ns(UINT64_C(100000));
     CHECK(!xrt_billing_finalizer_count(billing));
-    XrtTlsPoller *poller = NULL, *same = NULL;
-    CHECK(xrt_tls_poller_for_execution(scheduler, billing, &poller) == XRT_MANAGED_OK);
-    CHECK(xrt_tls_poller_for_execution(scheduler, billing, &same) == XRT_MANAGED_OK && same == poller);
+    XrtNetPoller *poller = NULL, *same = NULL;
+    CHECK(xrt_net_poller_for_execution(scheduler, billing, &poller) == XRT_MANAGED_OK);
+    CHECK(xrt_net_poller_for_execution(scheduler, billing, &same) == XRT_MANAGED_OK && same == poller);
     CHECK(xrt_connect_socket_close(owner, plan) == XRT_MANAGED_OK);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
 }

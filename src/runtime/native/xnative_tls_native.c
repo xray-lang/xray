@@ -61,8 +61,8 @@ XR_FUNC XrtManagedStatus xrt_net_tls_handshake_begin(XrtNativeTlsWait *wait, con
         wait->request = request;
         return XRT_MANAGED_OK;
     }
-    XrtTlsPoller *poller = NULL;
-    managed = xrt_tls_poller_for_execution(scheduler, billing, &poller);
+    XrtNetPoller *poller = NULL;
+    managed = xrt_net_poller_for_execution(scheduler, billing, &poller);
     XrtTlsConnect pending = {0};
     XrOsTlsClientOptions peer = {.hostname=hostname->bytes,.hostname_length=hostname->length,
         .deadline_ms=call->deadline_ms > 0 ? (uint64_t)call->deadline_ms : 0};
@@ -201,9 +201,9 @@ XR_FUNC XrtManagedStatus xrt_net_tls_read_begin(XrtNativeTlsReadWait *wait, cons
         return XRT_MANAGED_OK;
     }
 
-    XrtTlsPoller *poller = NULL;
+    XrtNetPoller *poller = NULL;
     status = tls_read_reserve(values, capacity, &request->array);
-    if (status == XRT_MANAGED_OK) status = xrt_tls_poller_for_execution(scheduler, billing, &poller);
+    if (status == XRT_MANAGED_OK) status = xrt_net_poller_for_execution(scheduler, billing, &poller);
     if (status == XRT_MANAGED_OK) status = xrt_tls_read_task_begin(&request->task, poller, call->connection,
         plan, capacity, (uint64_t)call->deadline_ms);
     if (status != XRT_MANAGED_OK) {
