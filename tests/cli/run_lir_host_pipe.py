@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -56,6 +57,12 @@ def main() -> None:
             module.write(b"\n" + (fixtures / "capture_close_observer.xr").read_bytes())
         capture_env = dict(env, XRAY_STDLIB_PATH=str(stdlib))
         cases.append(("capture_close", b"capture pipe endpoint roles\n", []))
+        generated = work / "pipe-source.c"
+        emitted = run([binary, "build", "-c", fixtures / "roundtrip.xr", "-o", generated], work, "source")
+        assert emitted[0] == 0 and not emitted[2]
+        calls = re.findall(r"\bxrt_native_pipe_open\([^\n]*, UINT32_C\((\d+)\)\);",
+                           generated.read_text(encoding="utf-8"))
+        assert len(calls) == 1 and int(calls[0]) > 0, calls
         for name, expected, wrapper in cases:
             cwd = work / name
             cwd.mkdir()
