@@ -43,6 +43,15 @@ XR_FUNC void xrt_sched_external_complete(void *context) {
     xrt_core_unlock(core);
 }
 
+XR_FUNC bool xrt_sched_external_delivered(const XrtExternalWait *wait) {
+    if (!wait || !wait->scheduler) return false;
+    XrtSchedCore *core = wait->scheduler->core;
+    xrt_core_lock(core);
+    const bool delivered = !wait->pending;
+    xrt_core_unlock(core);
+    return delivered;
+}
+
 XR_FUNC void xrt_sched_external_release(XrtExternalWait *wait) {
     if (!wait || !wait->scheduler) return;
     XrtScheduler *scheduler = wait->scheduler;
@@ -53,8 +62,11 @@ XR_FUNC void xrt_sched_external_release(XrtExternalWait *wait) {
     XR_CHECK(*link == wait, "only a registered external wait is released");
     *link = wait->next;
     external_delivered(scheduler, wait, false);
+    XrtTaskFrameDrop release = wait->release;
+    void *context = wait->context;
     *wait = (XrtExternalWait){0};
     xrt_core_unlock(m);
+    if (release) release(context);
 }
 
 /* Runners have left, and closing prevents a producer from enqueuing work.
@@ -66,9 +78,12 @@ static void external_retire(XrtScheduler *scheduler) {
         XrtExternalWait *wait = m->owned_external_waits;
         m->owned_external_waits = wait->next;
         external_delivered(scheduler, wait, false);
+        XrtTaskFrameDrop release = wait->release;
+        void *context = wait->context;
         xrt_core_unlock(m);
-        wait->retire(wait->context);
+        wait->retire(context);
         *wait = (XrtExternalWait){0};
+        if (release) release(context);
         xrt_core_lock(m);
     }
     xrt_core_unlock(m);

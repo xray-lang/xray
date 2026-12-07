@@ -140,7 +140,7 @@ static XrtTaskStep cancelled_read(void *context, XrtTaskResult wake) {
         CHECK(xr_os_io_pipe_cancel(&probe->operation) == XR_OS_IO_OK);
         probe->cancel_started = true;
     }
-    if (!progress.terminal)
+    if (!progress.terminal || !xrt_sched_external_delivered(&probe->wait))
         return (XrtTaskStep){.wait_for=XRT_TASK_YIELD, .resume=cancelled_read, .frame=probe,
             .drop_frame=drop_borrowed_frame};
     CHECK(progress.terminal && progress.status == XR_OS_IO_CANCELLED && !progress.count);

@@ -369,6 +369,7 @@ typedef struct XrtExternalWait {
     XrtScheduler *scheduler;
     XrtTaskPark park;
     XrtTaskFrameDrop retire;
+    XrtTaskFrameDrop release;
     void *context;
     bool pending;
 } XrtExternalWait;
@@ -377,6 +378,9 @@ XR_FUNC XrtManagedStatus xrt_sched_external_arm(XrtScheduler *, XrtParkRevoke, X
     void *context, XrtExternalWait *empty);
 /* The producer publishes the result before calling this notification. */
 XR_FUNC void xrt_sched_external_complete(void *wait);
+/* A reawakened owner may observe its result before the producer's scheduler
+ * callback has taken the core hold. Confirm delivery before joining it. */
+XR_FUNC bool xrt_sched_external_delivered(const XrtExternalWait *wait);
 /* The wait's owner calls this after joining, or if no producer started. */
 XR_FUNC void xrt_sched_external_release(XrtExternalWait *wait);
 /* How many times tasks and the root suspended, for tests. */

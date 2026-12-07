@@ -24,6 +24,7 @@
 #include "runtime/native/xnative_managed_root.h"
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_string_backing_ops.h"
+#include "runtime/native/xnative_task.h"
 #include "base/xmalloc.h"
 #include "os/os_proc.h"
 #include "os/os_thread.h"
@@ -33,6 +34,7 @@
 #include "xray_native_place.h"
 #include "xray_native_state.h"
 #include "xray_native_map.h"
+#include "xray_native_pipe.h"
 #include "xray_native_task.h"
 #include "base/xmalloc.h"
 #include "shared/xnative_declaration.h"
@@ -2703,6 +2705,137 @@ static void managed_host_pipe(void) {
     CHECK(xrt_value_root_drain(&peer) == XR_OS_IO_OK && xrt_value_root_empty(&peer));
 }
 
+static const size_t bound_pipe_read_offsets[] = {offsetof(XrtHostNullableOwner, owner),
+    sizeof(XrtHostNullableOwner) + offsetof(XrtHostNullableOwner, owner)};
+static const XrtManagedFrameSpec bound_pipe_read_frame = {.slot_count=2,
+    .payload_size=2 * sizeof(XrtHostNullableOwner), .payload_alignment=_Alignof(XrtHostNullableOwner),
+    .owned_offsets=bound_pipe_read_offsets};
+
+static void bound_pipe_read(void *context) {
+    unsigned scenario = *(unsigned *)context;
+    bool fail_allocation = scenario == 1;
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    void *payload = NULL;
+    managed_require(xrt_managed_frame_enter_payload(root, &bound_pipe_read_frame, &frame, &payload));
+    const XrtNativeFileResult result = {frame, 0, 1, 0};
+    XrtBillingOwner *billing = NULL;
+    const XrtBackingTypes *types = NULL;
+    managed_require(xrt_native_values_prepare(xrt_value_root_current(1), &billing));
+    managed_require(xrt_native_values_backings(xrt_value_root_current(1), &types));
+
+    int64_t reader = 0, writer = 0;
+    CHECK(xrt_native_pipe_open(&reader, &writer, 1));
+    XrtPipeReadWait wait = {0};
+    managed_require(xrt_native_pipe_read_begin(&wait, writer, 8, 1));
+    CHECK(!wait.request && !wait.ready);
+    xrt_native_pipe_read_finish(&wait, &result, bound_pipe_read_offsets[1], 1);
+    CHECK(!*(uint8_t *)payload && !host_file_borrow(frame, 0));
+
+    if (scenario != 2) CHECK(xrt_native_pipe_close(writer, 1));
+    managed_require(xrt_native_pipe_read_begin(&wait, reader, scenario == 2 ? 0 : 8, 1));
+    CHECK(wait.request && wait.ready == XRT_TASK_PARKED && !xrt_native_pipe_close(reader, 1));
+    XrtTaskResult wake = {0};
+    managed_require(xrt_sched_await(xrt_execution_tasks(), wait.ready, &wake));
+    xrt_native_pipe_read_resume(&wait, wake);
+    while (wait.ready) {
+        xr_thread_yield();
+        xrt_native_pipe_read_resume(&wait, wake);
+    }
+    if (fail_allocation) xrt_billing_owner_fail_after(billing, 0);
+    xrt_native_pipe_read_finish(&wait, &result, bound_pipe_read_offsets[1], 1);
+    CHECK(!fail_allocation && *(uint8_t *)payload && !host_file_borrow(frame, 1));
+    check_file_read_bytes(frame, 0, NULL, 0, 0);
+    if (scenario == 2) CHECK(xrt_native_pipe_close(writer, 1));
+    CHECK(xrt_native_pipe_close(reader, 1));
+    managed_require(xrt_managed_frame_leave(root, frame));
+}
+
+typedef struct BoundPipeReadCancel {
+    XrtPipeReadWait wait;
+    XrtTaskHandle started;
+    XrtManagedRoot *root;
+    XrtManagedFrame *parked;
+    int64_t reader;
+} BoundPipeReadCancel;
+
+static void drop_bound_pipe_read(void *context) {
+    BoundPipeReadCancel *operation = context;
+    xrt_native_pipe_read_drop(&operation->wait);
+    if (operation->parked) managed_require(xrt_managed_frame_discard(&operation->parked));
+}
+
+static XrtTaskStep resume_bound_pipe_read(void *context, XrtTaskResult wake) {
+    BoundPipeReadCancel *operation = context;
+    xrt_native_pipe_read_resume(&operation->wait, wake);
+    if (operation->wait.ready) return (XrtTaskStep){.wait_for=operation->wait.ready,
+        .resume=resume_bound_pipe_read, .frame=operation, .drop_frame=drop_bound_pipe_read};
+    XrtManagedFrameLocations locations = {0};
+    managed_require(xrt_managed_frame_resume(operation->root, &operation->parked, &locations));
+    const XrtNativeFileResult output = {locations.frame, 0, 1, 0};
+    xrt_native_pipe_read_finish(&operation->wait, &output, bound_pipe_read_offsets[1], 1);
+    CHECK(false);
+    return (XrtTaskStep){0};
+}
+
+static XrtTaskStep start_bound_pipe_read(void *context, uint32_t worker,
+    const int64_t *arguments, uint32_t count) {
+    (void)worker;
+    (void)arguments;
+    CHECK(!count);
+    BoundPipeReadCancel *operation = context;
+    operation->root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    managed_require(xrt_managed_frame_enter_layout(operation->root, &bound_pipe_read_frame, &frame));
+    managed_require(xrt_native_pipe_read_begin(&operation->wait, operation->reader, 8, 1));
+    CHECK(operation->wait.ready == XRT_TASK_PARKED);
+    managed_require(xrt_managed_frame_park(operation->root, frame, &operation->parked));
+    managed_require(xrt_sched_resolve(xrt_execution_tasks(), operation->started, (XrtTaskResult){0}));
+    return (XrtTaskStep){.wait_for=operation->wait.ready, .resume=resume_bound_pipe_read,
+        .frame=operation, .drop_frame=drop_bound_pipe_read};
+}
+
+static void cancel_bound_pipe_read(void *context) {
+    BoundPipeReadCancel *operation = context;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    int64_t writer = 0;
+    CHECK(xrt_native_pipe_open(&operation->reader, &writer, 1));
+    XrtTaskHandle read_task = NULL;
+    managed_require(xrt_sched_promise(scheduler, &operation->started));
+    managed_require(xrt_sched_spawn(scheduler, start_bound_pipe_read, operation, 0, NULL, 0, &read_task));
+    XrtTaskResult result = {0};
+    managed_require(xrt_sched_await(scheduler, operation->started, &result));
+    managed_require(xrt_sched_release(scheduler, operation->started));
+    CHECK(!xrt_native_pipe_close(operation->reader, 1));
+    managed_require(xrt_sched_cancel(scheduler, read_task, 1));
+    managed_require(xrt_sched_await(scheduler, read_task, &result));
+    CHECK(result.kind == XRT_TASK_CANCELLED && result.source_id == 1);
+    CHECK(xrt_native_pipe_close(operation->reader, 1) && xrt_native_pipe_close(writer, 1));
+    managed_require(xrt_sched_release(scheduler, read_task));
+}
+
+static void managed_bound_pipe_read(void) {
+    XrtLocationOwner *owner = locations("pipe-read-owner.xr");
+    for (unsigned stage = 0; stage < 3; ++stage) {
+        XrtValueRoot root = {0};
+        XrtExecutionFailure failure = {0};
+        XrtExecutionStatus result = xrt_run_embedded_owned(owner, &failure, bound_pipe_read, &stage, &root);
+        if (stage == 1)
+            CHECK(result == XRT_EXECUTION_FAILURE && failure.kind == XRT_FAILURE_VALUE &&
+                failure.detail.value.status == XR_XIR_VALUE_OOM && failure.detail.value.source_id == 1);
+        else CHECK(result == XRT_EXECUTION_COMPLETED);
+        CHECK(xrt_value_root_empty(&root));
+        xrt_execution_failure_drop(&failure);
+    }
+    BoundPipeReadCancel cancelled = {0};
+    XrtValueRoot root = {0};
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_run_embedded_owned(owner, &failure, cancel_bound_pipe_read, &cancelled,
+        &root) == XRT_EXECUTION_COMPLETED);
+    CHECK(!cancelled.wait.request && !cancelled.parked && xrt_value_root_empty(&root));
+    xrt_locations_release(owner);
+}
+
 typedef struct PipeOpenRequest {
     unsigned polls, cancel_at;
     XrXirValueStatus expected;
@@ -2795,6 +2928,7 @@ int main(void) {
 #endif
     managed_host_pipe();
     managed_host_pipe_open_failure();
+    managed_bound_pipe_read();
     managed_message_owner();
     managed_assertion_owner();
     managed_map_literals();

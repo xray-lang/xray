@@ -14,9 +14,11 @@
 #include "xray_native_managed.h"
 
 typedef struct XrtHostPipe XrtHostPipe;
+struct XrtHostPipeRead;
 typedef struct XrtHostPipes {
     xr_lock_t lock;
     XrtHostPipe *first;
+    struct XrtHostPipeRead *retained_reads;
 } XrtHostPipes;
 
 struct XrtValueRoot;
