@@ -1,0 +1,12 @@
+fn verify() {
+    var values = [2, -3, 4, -5]
+    const snapshot = copy values
+    var view: MutSlice<i64> = values[1:4]
+    for (i in 0..len(view)) {
+        view[i] = view[i] * 10
+    }
+    print("${view[0]}, ${view[1]}, ${view[2]}")
+    print("${values[0]}, ${values[1]}, ${values[2]}, ${values[3]}")
+    print("${snapshot[0]}, ${snapshot[1]}, ${snapshot[2]}, ${snapshot[3]}")
+}
+verify()

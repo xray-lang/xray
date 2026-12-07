@@ -15,13 +15,14 @@
 #include "xray_native_values.h"
 #include <string.h>
 
-static bool mutable_window_kind(XrtBackingArrayKind kind) {
-    return kind == XRT_BACKING_ARRAY_U8 || kind == XRT_BACKING_ARRAY_U32 || kind == XRT_BACKING_ARRAY_U64;
+static bool array_window_kind(XrtBackingArrayKind kind) {
+    return kind == XRT_BACKING_ARRAY_I64 || kind == XRT_BACKING_ARRAY_U8 ||
+        kind == XRT_BACKING_ARRAY_U32 || kind == XRT_BACKING_ARRAY_U64;
 }
 
 static XrtManagedStatus slice_span(const XrtReadonlyWindow *slice, XrtBackingArrayKind kind,
     const unsigned char **output) {
-    if (!slice || !slice->owner || (kind != XRT_BACKING_ARRAY_I64 && !mutable_window_kind(kind)))
+    if (!slice || !slice->owner || !array_window_kind(kind))
         return XRT_MANAGED_ARGUMENT;
     size_t stride = xrt_backing_array_stride(kind), length;
     const unsigned char *data;
@@ -138,7 +139,7 @@ XRAY_API XrtManagedStatus xrt_window_read_bits(const XrtReadonlyWindow *slice,
 }
 XRAY_API XrtManagedStatus xrt_mutable_window_bind(const XrtInlineValueHome *home,
     XrtBackingArrayKind kind, XrtPlace binding, int64_t start, int64_t limit, uint32_t source) {
-    if (!mutable_window_kind(kind) || !home || !home->frame || binding.frame != home->frame || binding.external ||
+    if (!array_window_kind(kind) || !home || !home->frame || binding.frame != home->frame || binding.external ||
         binding.slot == home->first_owner || binding.slot == home->temporary_first_owner)
         return XRT_MANAGED_ARGUMENT;
     if (start < 0 || limit < start) return XRT_MANAGED_BOUNDS;
@@ -163,7 +164,7 @@ XRAY_API XrtManagedStatus xrt_mutable_window_bind(const XrtInlineValueHome *home
     return slice_publish(home, &bundle);
 }
 static bool mutable_window_bounds(const XrtMutableWindow *slice, XrtBackingArrayKind kind, XrtReadonlyWindow *bounds) {
-    if (!mutable_window_kind(kind) || !slice || !slice->backing ||
+    if (!array_window_kind(kind) || !slice || !slice->backing ||
         !xrt_backing_array_matches(&slice->backing->managed, kind)) return false;
     *bounds = (XrtReadonlyWindow){&slice->backing->managed, slice->start, slice->count};
     return true;

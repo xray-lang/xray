@@ -865,7 +865,7 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     if (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE)) {
         XrLirType element = lower_type(c, node->element);
         bool exclusive = node->kind == XR_XIR_TYPE_MUT_SLICE;
-        if (!xr_lir_unsigned_window_element(element) && (exclusive || element != XR_LIR_I64))
+        if (!xr_lir_array_window_element(element))
             return lower_unsupported(c, "Array view element type");
         if (!c->constructed_types)
             c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));

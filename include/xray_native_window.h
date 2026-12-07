@@ -34,7 +34,7 @@ typedef struct XrtMutableWindowBundle {
 } XrtMutableWindowBundle;
 static inline XrtBackingArrayKind xrt_window_backing_kind(XrtValueKind kind) {
     switch (kind) {
-    case XRT_VALUE_SLICE_I64: return XRT_BACKING_ARRAY_I64;
+    case XRT_VALUE_SLICE_I64: case XRT_VALUE_MUTABLE_WINDOW_I64: return XRT_BACKING_ARRAY_I64;
     case XRT_VALUE_SLICE_U8: case XRT_VALUE_MUTABLE_WINDOW_U8: return XRT_BACKING_ARRAY_U8;
     case XRT_VALUE_SLICE_U32: case XRT_VALUE_MUTABLE_WINDOW_U32: return XRT_BACKING_ARRAY_U32;
     case XRT_VALUE_SLICE_U64: case XRT_VALUE_MUTABLE_WINDOW_U64: return XRT_BACKING_ARRAY_U64;

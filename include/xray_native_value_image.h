@@ -53,6 +53,7 @@ typedef enum XrtValueKind {
     XRT_VALUE_MUTABLE_WINDOW_U8, XRT_VALUE_SLICE_U64, XRT_VALUE_MUTABLE_WINDOW_U64,
     XRT_VALUE_ARRAY_U32, XRT_VALUE_SLICE_U32, XRT_VALUE_MUTABLE_WINDOW_U32,
     XRT_VALUE_SENDER_ARRAY_U8, XRT_VALUE_RECEIVER_ARRAY_U8,
+    XRT_VALUE_MUTABLE_WINDOW_I64,
     XRT_VALUE_KIND_COUNT
 } XrtValueKind;
 static inline int xrt_value_kind_is_iterator(XrtValueKind kind) {
@@ -60,7 +61,7 @@ static inline int xrt_value_kind_is_iterator(XrtValueKind kind) {
 }
 static inline int xrt_value_kind_is_mutable_window(XrtValueKind kind) {
     return kind == XRT_VALUE_MUTABLE_WINDOW_U8 || kind == XRT_VALUE_MUTABLE_WINDOW_U32 ||
-        kind == XRT_VALUE_MUTABLE_WINDOW_U64;
+        kind == XRT_VALUE_MUTABLE_WINDOW_U64 || kind == XRT_VALUE_MUTABLE_WINDOW_I64;
 }
 static inline int xrt_value_kind_is_window(XrtValueKind kind) {
     return kind == XRT_VALUE_SLICE_I64 || kind == XRT_VALUE_SLICE_U8 || kind == XRT_VALUE_SLICE_U32 ||

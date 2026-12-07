@@ -222,7 +222,7 @@ static bool lower_view_instruction(LowerFunction *f, uint32_t block, uint32_t in
     if (op->op == XR_XIR_VIEW_NEW || op->op == XR_XIR_VIEW_REBORROW) {
         element = lower_slice_element(c, op->type);
         bool exclusive = lower_exclusive_view(c, op->type);
-        if (exclusive && (op->op != XR_XIR_VIEW_NEW || op->immediate || !xr_lir_unsigned_window_element(element)))
+        if (exclusive && (op->op != XR_XIR_VIEW_NEW || op->immediate || !xr_lir_array_window_element(element)))
             return lower_unsupported(c, "exclusive view requires an owned Array root");
         if (op->op == XR_XIR_VIEW_REBORROW && lower_exclusive_view(c,
                 xr_xir_operand_type(f->source, f->source->operands[op->args[0]])))

@@ -289,8 +289,7 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         return true;
     }
     if (shape.kind == XR_LIR_TYPE_SLICE) {
-        if (shape.count > 1 || (!xr_lir_unsigned_window_element(shape.element) &&
-            (shape.count || shape.element != XR_LIR_I64))) return false;
+        if (shape.count > 1 || !xr_lir_array_window_element(shape.element)) return false;
         *output = (XrLirTypeLayout){sizeof(XrtReadonlyArraySlice), _Alignof(XrtReadonlyArraySlice), 0, false};
         return true;
     }

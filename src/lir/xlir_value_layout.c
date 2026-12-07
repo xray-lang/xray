@@ -338,7 +338,7 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
     }
     if (shape.kind == XR_LIR_TYPE_SLICE) {
         switch (shape.element) {
-        case XR_LIR_I64: spec->kind = XRT_VALUE_SLICE_I64; break;
+        case XR_LIR_I64: spec->kind = shape.count ? XRT_VALUE_MUTABLE_WINDOW_I64 : XRT_VALUE_SLICE_I64; break;
         case XR_LIR_U8: spec->kind = shape.count ? XRT_VALUE_MUTABLE_WINDOW_U8 : XRT_VALUE_SLICE_U8; break;
         case XR_LIR_U32: spec->kind = shape.count ? XRT_VALUE_MUTABLE_WINDOW_U32 : XRT_VALUE_SLICE_U32; break;
         case XR_LIR_U64: spec->kind = shape.count ? XRT_VALUE_MUTABLE_WINDOW_U64 : XRT_VALUE_SLICE_U64; break;

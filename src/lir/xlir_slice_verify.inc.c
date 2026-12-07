@@ -76,8 +76,15 @@ static XrLirStatus lir_slice_frontier(const XrLirModule *m, const XrLirFunctionD
         if (value->parameter && lir_exclusive_window(m, value->type) &&
             (value->block || value->instruction < f->closure.capture_count)) return XR_LIR_UNSUPPORTED;
     }
-    for (uint32_t p = 0; p < f->parameter_count; ++p)
-        signature |= xr_lir_internal_slice_type(m, f->parameter_types[p]);
+    for (uint32_t p = 0; p < f->parameter_count; ++p) {
+        XrLirType type = f->parameter_types[p];
+        if (lir_exclusive_window(m, type) && m->types[type - XR_LIR_TYPE_COUNT].shape.element == XR_LIR_I64) {
+            xr_lir_internal_error(d, "MutSlice<i64> requires a local Array loan", function, 0, 0, NULL);
+            if (d) d->status = XR_LIR_UNSUPPORTED;
+            return XR_LIR_UNSUPPORTED;
+        }
+        signature |= xr_lir_internal_slice_type(m, type);
+    }
     XrLirSliceFunctionFact contract = {0};
     bool checked = xr_lir_internal_slice_function_fact(m, function, &contract) == XR_LIR_OK && contract.available;
     if (signature && (!checked || f->kind == XR_LIR_FUNCTION_EXTERNAL ||
