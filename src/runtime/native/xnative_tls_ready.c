@@ -6,7 +6,7 @@
 #include "xnative_tls_ready.h"
 #include "xnative_task_record.h"
 #include "base/xchecks.h"
-#include "os/os_net_connect.h"
+#include "os/os_net_readiness.h"
 #include "os/os_time.h"
 #include <limits.h>
 
@@ -30,7 +30,7 @@ struct XrtTlsPoller {
     xr_mutex_t lock;
     xr_cond_t retired;
     XrtTlsReadiness *pending;
-    int interrupt[2];
+    XrOsNetWake wake;
     atomic_size_t live;
     bool closing;
 };
@@ -45,7 +45,7 @@ static void ready_release(void *context) {
 
 XR_FUNC void xrt_tls_ready_cancel(XrtTlsReadiness *ready) {
     if (ready && !atomic_exchange_explicit(&ready->cancelled, true, memory_order_acq_rel))
-        XR_CHECK(xr_os_connect_interrupt(ready->poller->interrupt[1]), "the TLS readiness owner can be woken");
+        XR_CHECK(xr_os_net_wake_signal(&ready->poller->wake), "the TLS readiness owner can be woken");
 }
 
 static bool ready_revoke(void *context) {
@@ -78,7 +78,7 @@ static void ready_notify(XrtTlsReadiness *ready) {
 }
 
 static XrtTlsReadiness *ready_collect(XrtTlsPoller *poller, XrtTlsReadiness *snapshot,
-    struct pollfd *fds, XrOsTlsStatus failure, uint64_t now) {
+    XrOsNetPollFd *fds, XrOsTlsStatus failure, uint64_t now) {
     XrtTlsReadiness *done = NULL;
     size_t index = 1;
     for (XrtTlsReadiness **link = &poller->pending; *link;) {
@@ -112,7 +112,7 @@ static XrtTlsReadiness *ready_collect(XrtTlsPoller *poller, XrtTlsReadiness *sna
  * SSL state. Tasks own every provider step and the provider result. */
 static void *ready_worker(void *context) {
     XrtTlsPoller *poller = context;
-    struct pollfd local[16], *fds = local;
+    XrOsNetPollFd local[16], *fds = local;
     size_t capacity = sizeof(local) / sizeof(*local);
     for (;;) {
         xr_mutex_lock(&poller->lock);
@@ -139,15 +139,15 @@ static void *ready_worker(void *context) {
         }
         int observed = -1;
         if (!closing && failure == XR_OS_TLS_PREPARED) {
-            fds[0] = (struct pollfd){.fd=poller->interrupt[0],.events=POLLIN};
+            fds[0] = (XrOsNetPollFd){.fd=poller->wake.reader,.events=XR_OS_NET_POLL_READ};
             size_t index = 1;
             for (XrtTlsReadiness *watch = snapshot; watch; watch = watch->next)
-                fds[index++] = (struct pollfd){.fd=watch->descriptor,.events=watch->events};
+                fds[index++] = (XrOsNetPollFd){.fd=watch->descriptor,.events=watch->events};
             const uint64_t now = xr_time_monotonic_ms(), duration = deadline > now ? deadline - now : 0;
-            observed = xr_os_connect_poll(fds, count, duration > INT_MAX ? INT_MAX : (int)duration);
+            observed = xr_os_net_poll(fds, count, duration > INT_MAX ? INT_MAX : (int)duration);
             if (observed < 0) failure = XR_OS_TLS_IO;
             else if (observed > 0 && fds[0].revents)
-                XR_CHECK(xr_os_connect_drain(poller->interrupt[0]), "the TLS readiness signal remains live");
+                XR_CHECK(xr_os_net_wake_drain(&poller->wake), "the TLS readiness signal remains live");
         }
         xr_mutex_lock(&poller->lock);
         XrtTlsReadiness *done = ready_collect(poller, snapshot, observed >= 0 ? fds : NULL, failure,
@@ -176,13 +176,12 @@ XR_FUNC XrtManagedStatus xrt_tls_poller_new(XrtScheduler *scheduler, XrtBillingO
         return XRT_MANAGED_REFCOUNT;
     }
     XrtTlsPoller *poller = memory;
-    *poller = (XrtTlsPoller){.scheduler=scheduler,.billing=billing,.interrupt={-1,-1}};
+    *poller = (XrtTlsPoller){.scheduler=scheduler,.billing=billing,.wake=XR_OS_NET_WAKE_EMPTY};
     atomic_init(&poller->live, 0);
     xr_mutex_init(&poller->lock);
     xr_cond_init(&poller->retired);
-    if (!xr_os_connect_interrupt_open(poller->interrupt) || !xr_thread_create(&poller->thread, ready_worker, poller)) {
-        xr_os_connect_close(&poller->interrupt[0]);
-        xr_os_connect_close(&poller->interrupt[1]);
+    if (!xr_os_net_wake_open(&poller->wake) || !xr_thread_create(&poller->thread, ready_worker, poller)) {
+        xr_os_net_wake_close(&poller->wake);
         xr_cond_destroy(&poller->retired);
         xr_mutex_destroy(&poller->lock);
         xrt_managed_metadata_free(billing, poller, sizeof(*poller));
@@ -202,10 +201,9 @@ XR_FUNC void xrt_tls_poller_drop(XrtTlsPoller **owned) {
     xr_mutex_lock(&poller->lock);
     poller->closing = true;
     xr_mutex_unlock(&poller->lock);
-    XR_CHECK(xr_os_connect_interrupt(poller->interrupt[1]), "the readiness owner is still live at shutdown");
+    XR_CHECK(xr_os_net_wake_signal(&poller->wake), "the readiness owner is still live at shutdown");
     XR_CHECK(xr_thread_join(poller->thread, NULL) == 0, "join readiness before dropping its execution");
-    xr_os_connect_close(&poller->interrupt[0]);
-    xr_os_connect_close(&poller->interrupt[1]);
+    xr_os_net_wake_close(&poller->wake);
     xr_cond_destroy(&poller->retired);
     xr_mutex_destroy(&poller->lock);
     XrtBillingOwner *billing = poller->billing;
@@ -227,7 +225,7 @@ XR_FUNC XrtManagedStatus xrt_tls_ready_arm(XrtTlsPoller *poller, xr_socket_t des
     if (status != XRT_MANAGED_OK) return status;
     XrtTlsReadiness *ready = memory;
     *ready = (XrtTlsReadiness){.poller=poller,.descriptor=descriptor,.deadline=deadline,
-        .events=want == XR_OS_TLS_WANT_READ ? POLLIN : POLLOUT};
+        .events=want == XR_OS_TLS_WANT_READ ? XR_OS_NET_POLL_READ : XR_OS_NET_POLL_WRITE};
     atomic_init(&ready->references, 2);
     atomic_init(&ready->cancelled, false);
     xrt_sched_lock(poller->scheduler);
@@ -243,7 +241,7 @@ XR_FUNC XrtManagedStatus xrt_tls_ready_arm(XrtTlsPoller *poller, xr_socket_t des
     ready->next = poller->pending;
     poller->pending = ready;
     xr_mutex_unlock(&poller->lock);
-    XR_CHECK(xr_os_connect_interrupt(poller->interrupt[1]), "publish a new TLS readiness registration");
+    XR_CHECK(xr_os_net_wake_signal(&poller->wake), "publish a new TLS readiness registration");
     *empty = ready;
     return XRT_MANAGED_OK;
 }

@@ -5,14 +5,13 @@
  */
 #include "base/xmalloc.h"
 #include "os/os_net_connect.h"
+#include "os/os_net_readiness.h"
 #include "os/os_net_tls.h"
 #include "os/os_time.h"
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_tls_client.h"
-#ifndef XR_OS_WINDOWS
 #include "runtime/native/xnative_tls_task.h"
-#endif
 #include "runtime/native/xnative_values.h"
 #include "shared/xnative_declaration.h"
 #include "xray_native_values.h"
@@ -134,15 +133,9 @@ static void wait_ready(xr_socket_t socket, XrOsTlsStatus outcome, uint64_t deadl
     const uint64_t now = xr_time_monotonic_ms();
     if (now >= deadline_ms) return;
     const int delay = (int)(deadline_ms - now);
-#ifdef XR_OS_WINDOWS
-    WSAPOLLFD fd = {.fd=socket,
-        .events=(SHORT)(outcome == XR_OS_TLS_WANT_READ ? POLLRDNORM : POLLWRNORM)};
-    CHECK(WSAPoll(&fd, 1, delay) >= 0);
-#else
-    struct pollfd fd = {.fd=socket,
-        .events=(short)(outcome == XR_OS_TLS_WANT_READ ? POLLIN : POLLOUT)};
-    CHECK(xr_os_connect_poll(&fd, 1, delay) >= 0);
-#endif
+    XrOsNetPollFd fd = {.fd=socket,
+        .events=outcome == XR_OS_TLS_WANT_READ ? XR_OS_NET_POLL_READ : XR_OS_NET_POLL_WRITE};
+    CHECK(xr_os_net_poll(&fd, 1, delay) >= 0);
 }
 
 static XrOsTlsStatus drive(XrOsTlsClient *client, uint64_t deadline_ms) {

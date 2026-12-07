@@ -323,11 +323,10 @@ def main():
         check_server(binary, workspace, require=True, identity="untrusted-client.pem")
         for mode in ("managed-exchange", "managed-close", "managed-cancel", "managed-reject"):
             check_managed(binary, workspace, mode)
-        if os.name != "nt":
-            for ordinary_workers in (False, True):
-                for mode in ("managed-async-read", "managed-async-close", "managed-async-cancel",
-                             "managed-async-timeout"):
-                    check_managed(binary, workspace, mode, ordinary_workers=ordinary_workers)
+        for ordinary_workers in (False, True):
+            for mode in ("managed-async-read", "managed-async-close", "managed-async-cancel",
+                         "managed-async-timeout"):
+                check_managed(binary, workspace, mode, ordinary_workers=ordinary_workers)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,6 @@ typedef struct TlsExecutionProbe {
     bool ordinary_workers;
 } TlsExecutionProbe;
 
-#ifndef XR_OS_WINDOWS
 typedef struct TlsReadProbe {
     XrtTlsReadTask operation;
     XrtTaskHandle consumer;
@@ -119,7 +118,6 @@ static void tls_schedule_handshake_once(XrtTlsPoller *poller, XrtTlsConnect *con
     while (!xrt_tls_ready_take(&watch, &ready)) xr_time_sleep_ns(UINT64_C(100000));
     CHECK(ready == XR_OS_TLS_PREPARED);
 }
-#endif
 
 static XrtValuePlan *tls_test_class(XrtBillingOwner *billing, const XrtValuePlan *payload, uint32_t storage) {
     const size_t owner = 0;
@@ -233,32 +231,26 @@ static void managed_execution(void *userdata) {
     CHECK(xrt_managed_slot_drop(frame, 2) == XRT_MANAGED_OK && xrt_billing_finalizer_count(billing) == 2);
     CHECK(xrt_managed_slot_drop(frame, 3) == XRT_MANAGED_OK && xrt_billing_finalizer_count(billing) == 1);
 
-#ifndef XR_OS_WINDOWS
     const bool suspended = !strncmp(probe->mode, "managed-async-", sizeof("managed-async-") - 1);
     XrtTlsPoller *poller = NULL;
     if (suspended) CHECK(xrt_tls_poller_new(scheduler, billing, &poller) == XRT_MANAGED_OK);
-#endif
     if (!strcmp(probe->mode, "managed-cancel"))
         CHECK(xrt_connect_socket_close(owner, connection.plan) == XRT_MANAGED_OK);
     do {
         CHECK(xrt_tls_connect_step(&pending, &tls_status) == XRT_MANAGED_OK);
-#ifndef XR_OS_WINDOWS
         if (poller && waiting(tls_status)) {
             tls_schedule_handshake_once(poller, &pending, tls_status, deadline);
             continue;
         }
-#endif
         if (waiting(tls_status)) wait_ready(xrt_tls_connect_poll_socket(&pending), tls_status, deadline);
     } while (waiting(tls_status));
     CHECK(!pending.upgrade.connection && !pending.stream);
     CHECK(!xrt_connect_socket_borrow(owner, connection.plan, &raw));
-#ifndef XR_OS_WINDOWS
     if (suspended) {
         CHECK(tls_status == XR_OS_TLS_CONNECTED && xrt_billing_finalizer_count(billing) == 1);
         consume_tls_read(poller, owner, connection.plan, billing, probe->mode);
         xrt_tls_poller_drop(&poller);
     } else
-#endif
     if (!strcmp(probe->mode, "managed-exchange") || !strcmp(probe->mode, "managed-close")) {
         CHECK(tls_status == XR_OS_TLS_CONNECTED && xrt_billing_finalizer_count(billing) == 1);
         CHECK(xrt_connect_secure_acquire(owner, connection.plan, &alias) == XRT_MANAGED_OK);
