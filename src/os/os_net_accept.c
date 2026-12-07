@@ -148,18 +148,30 @@ XR_FUNC XrOsAcceptResult xr_os_accept_poller_wait(XrOsAcceptPoller *poller, cons
     size_t count, int delay, uint32_t *ready) {
     XR_CHECK(count <= XR_OS_ACCEPT_BATCH, "an accept batch fits the poller");
     WSAEVENT events[1 + 2 * XR_OS_ACCEPT_BATCH] = {poller->control};
+    uint32_t requests[1 + 2 * XR_OS_ACCEPT_BATCH] = {0};
+    size_t used = 1;
     for (size_t i = 0; i < count; ++i) {
-        events[1 + 2 * i] = keys[i].interrupt;
-        events[2 + 2 * i] = keys[i].ready;
+        const uint32_t bit = UINT32_C(1) << i;
+        events[used] = keys[i].interrupt;
+        requests[used++] = bit;
     }
-    DWORD event = WSAWaitForMultipleEvents((DWORD)(1 + 2 * count), events, FALSE,
+    /* The platform wait requires unique handles. Waiters have separate
+     * interrupt events, but every accept on one listener shares readiness. */
+    const size_t first_source = used;
+    for (size_t i = 0; i < count; ++i) {
+        size_t event = first_source;
+        while (event < used && events[event] != keys[i].ready) ++event;
+        if (event == used) events[used++] = keys[i].ready;
+        requests[event] |= UINT32_C(1) << i;
+    }
+    DWORD event = WSAWaitForMultipleEvents((DWORD)used, events, FALSE,
         delay < 0 ? WSA_INFINITE : (DWORD)delay, FALSE);
     *ready = 0;
     if (event == WSA_WAIT_FAILED) return (XrOsAcceptResult){XR_ACCEPT_IO, WSAGetLastError()};
     if (event != WSA_WAIT_TIMEOUT && event != WSA_WAIT_EVENT_0) {
-        size_t entry = (event - WSA_WAIT_EVENT_0 - 1u) / 2u;
-        XR_CHECK(entry < count, "an accept event names an active entry");
-        *ready = UINT32_C(1) << entry;
+        size_t entry = event - WSA_WAIT_EVENT_0;
+        XR_CHECK(entry < used, "an accept event names an active entry");
+        *ready = requests[entry];
     }
     return (XrOsAcceptResult){XR_ACCEPT_PENDING, 0};
 }
