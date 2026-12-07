@@ -27,9 +27,12 @@ static X509 *certificate(EVP_PKEY *key, long serial, const char *name, X509 *iss
     CHECK(X509_gmtime_adj(X509_getm_notBefore(cert), -600));
     CHECK(X509_gmtime_adj(X509_getm_notAfter(cert), 86400));
     CHECK(X509_set_pubkey(cert, key) == 1);
-    X509_NAME *subject = X509_get_subject_name(cert);
-    CHECK(X509_NAME_add_entry_by_txt(subject, "CN", MBSTRING_ASC, (const unsigned char *)name, -1, -1, 0) == 1);
+    X509_NAME *subject = X509_NAME_new();
+    CHECK(subject && X509_NAME_add_entry_by_txt(subject, "CN", MBSTRING_ASC,
+        (const unsigned char *)name, -1, -1, 0) == 1);
+    CHECK(X509_set_subject_name(cert, subject) == 1);
     CHECK(X509_set_issuer_name(cert, issuer ? X509_get_subject_name(issuer) : subject) == 1);
+    X509_NAME_free(subject);
     extension(cert, NID_basic_constraints, issuer ? "critical,CA:FALSE" : "critical,CA:TRUE,pathlen:0");
     if (issuer) {
         extension(cert, NID_key_usage, "critical,digitalSignature");
