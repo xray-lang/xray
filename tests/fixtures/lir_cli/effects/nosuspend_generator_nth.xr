@@ -1,0 +1,7 @@
+fn runes() -> Iterator<rune> {
+    yield "雪".runes().nth(0)
+}
+
+nosuspend fn nth() -> rune {
+    return runes().nth(0)
+}

@@ -1,0 +1,6 @@
+nosuspend fn nth(text: string, index: i64) -> rune {
+    return text.runes().nth(index)
+}
+
+print(string(nth("雪😀", 0)))
+print(string(nth("雪😀", 1)))

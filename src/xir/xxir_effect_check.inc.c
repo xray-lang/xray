@@ -1022,7 +1022,7 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
     }
     effect_check_cell_seed(build, value, op);
     XrXirFunctionEffects control = {0};
-    if (effect_seed_opcode(op->op, &control) == EFFECT_SEED_INVALID) {
+    if (effect_seed_instruction(build->module->types, function, i, &control) == EFFECT_SEED_INVALID) {
         build->status = XR_XIR_BAD_STRUCTURE;
         return false;
     }

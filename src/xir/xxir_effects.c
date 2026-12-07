@@ -296,6 +296,25 @@ static EffectSeedProjection effect_seed_opcode(XrXirOp op,XrXirFunctionEffects *
     }
 }
 
+static EffectSeedProjection effect_seed_instruction(const XrXirTypes *types, const XrXirFunction *function,
+    uint32_t instruction, XrXirFunctionEffects *effect) {
+    const XrXirInstruction *op = &function->instructions[instruction];
+    EffectSeedProjection seed = effect_seed_opcode(op->op, effect);
+    if (op->op != XR_XIR_ITERATOR_NTH || op->args[0] < function->parameter_count) return seed;
+    uint32_t receiver = op->args[0] - function->parameter_count;
+    if (receiver >= instruction) return seed;
+    const XrXirInstruction *producer = &function->instructions[receiver];
+    if (producer->op != XR_XIR_STRING_RUNES || xr_xir_operand_type(function, producer->args[0]) != XR_XIR_STRING)
+        return seed;
+    const XrXirTypeNode *iterator = xr_xir_type_node(types, producer->type);
+    /* The built-in String cursor scans immutable UTF-8 directly. An iterator
+     * with the same element type can still resume an arbitrary producer. */
+    if (iterator && iterator->kind == XR_XIR_TYPE_ITERATOR &&
+        iterator->element == XR_XIR_RUNE && iterator->result == XR_XIR_NEVER)
+        effect->suspend = XR_XIR_EFFECT_NONE;
+    return seed;
+}
+
 #include "xxir_effect_summary.inc.c"
 #include "xxir_effects_root.inc.c"
 
