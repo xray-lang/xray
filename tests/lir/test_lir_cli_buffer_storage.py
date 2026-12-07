@@ -80,6 +80,9 @@ def main():
         pair(scopes / "pointer-operations.xr", "pointer-operations",
              b"42\n78\n89\n17\n78\ntrue\n42\n78\n17\n99\n89\n90\n18\n28\n", workers=2)
         pair(scopes / "copy-move.xr", "copy-move", b"17\n1,1,2,3,4\n1,2,3,4,4\n", workers=2)
+        pair(repo / "tests/diff/cases/semantics/stdlib/mem_fence_shared_core.xr",
+             "mem-fence", b"7\n42\n41\nfenced\n")
+        pair(scopes.parent / "mem_fence_orders.xr", "fence-orders", b"349\ntrue\n", workers=2)
         pair(scopes / "business-error.xr", "business-error", b"caught\nafter error: 7\n")
         pair(scopes / "panic-uncaught.xr", "panic", b"", b"callback panic")
         pair(scopes / "cancel.xr", "cancel", b"3\ntrue\nroot\n", workers=2)

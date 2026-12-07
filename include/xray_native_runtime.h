@@ -183,6 +183,7 @@ XRAY_API int64_t xrt_clock_monotonic_nanos(uint32_t source_id);
 // outside the host calendar range ends the execution as a host-clock failure.
 XRAY_API int64_t xrt_clock_utc_offset_at(int64_t seconds, uint32_t source_id);
 XRAY_API int64_t xrt_os_cpu_count(uint32_t source_id);
+XRAY_API void xrt_native_mem_fence(int64_t ordering);
 /* Query a governed real identity. The payload is zeroed when it is absent. */
 XRAY_API bool xrt_os_identity(uint32_t callable, uint32_t source_id, int64_t *payload);
 XRAY_API int64_t xrt_os_total_memory(uint32_t source_id);

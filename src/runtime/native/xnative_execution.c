@@ -20,6 +20,7 @@
 #include "xnative_status.h"
 #include "xnative_values.h"
 #include "xray_native_values.h"
+#include "shared/xr_sync_core.h"
 #include "xray_native_string_value.h"
 #include "xray_native_pod.h"
 #include "base/xchecks.h"
@@ -1719,6 +1720,10 @@ XRAY_API int64_t xrt_clock_monotonic_nanos(uint32_t source_id) {
 XRAY_API void xrt_sys_thread_yield(uint32_t source_id) {
     (void)source_id;
     xr_thread_yield();
+}
+
+XRAY_API void xrt_native_mem_fence(int64_t ordering) {
+    xr_sync_core_fence(ordering);
 }
 
 XRAY_API int64_t xrt_os_cpu_count(uint32_t source_id) {

@@ -727,6 +727,12 @@ static void c_values_leave(LirC *c, uint32_t source) {
     }
 }
 static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    if (v->op == XR_LIR_MEM_FENCE) {
+        c_text(c, "    xrt_native_mem_fence(");
+        c_value(c, v->operands[0]);
+        c_text(c, ");\n");
+        return true;
+    }
     if (v->op == XR_LIR_CLASS_IS) {
         /* The target class identity is an image row; resolve its one-based id. */
         const XrtValuePlan *plan = NULL; uint32_t target = 0;

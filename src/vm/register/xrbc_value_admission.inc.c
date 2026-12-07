@@ -1622,6 +1622,9 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             return !a.window && rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
         return writable && !a.result && rbc_value_scalar(code, function, a.window, XR_RBC_BITS);
     }
+    case XR_RBC_VALUE_MEM_FENCE:
+        return xr_rbc_module_code_owner(module) && !a.result && !a.other && !a.index &&
+            !a.first && !a.count && !a.window && rbc_value_scalar(code, function, a.source, XR_RBC_BITS);
     case XR_RBC_VALUE_BUFFER_PTR_COPY: case XR_RBC_VALUE_BUFFER_PTR_MOVE: {
         if (!xr_rbc_module_code_owner(module) || a.result || a.index || a.first || a.count ||
             !rbc_value_inline(module, code, a.source, false) || !rbc_value_inline(module, code, a.other, false) ||

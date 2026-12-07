@@ -3266,6 +3266,9 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         break;
     }
+    case XR_RBC_VALUE_MEM_FENCE:
+        xrt_native_mem_fence(xr_rbc_signed(rbc_value_register(stack, activation, access.source)->bits));
+        break;
     case XR_RBC_VALUE_BUFFER_PTR_COPY: case XR_RBC_VALUE_BUFFER_PTR_MOVE: {
         const XrLirValueHome *destination = rbc_value_home(activation->code, access.source);
         const XrLirValueHome *source = rbc_value_home(activation->code, access.other);
