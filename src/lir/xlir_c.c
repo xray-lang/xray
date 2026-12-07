@@ -93,6 +93,7 @@ typedef struct LirC {
     uint32_t *literal_locals; /* literal ordinal - 1 -> function whose local for it is declared */
     LirCConstructedType *constructed_types;
     bool step_callables, compact_steps, task_splits, direct_step_results;
+    bool unit_step_callers;
     uint32_t constructed_count, pod_count;
     XrLirFunction function;
     XrLirFunctionView view;
@@ -2223,18 +2224,49 @@ static void c_step_call_arguments(LirC *c, const XrLirInstructionView *v, bool s
     }
 }
 
-/* Link the existing caller chain before spilling any live captures. */
-static void c_spill_step_caller(LirC *c, uint32_t site) {
-    c_text(c, "        void *next = NULL;\n");
-    c_format(c, "        child = xrt_native_task_spill_caller(child, sizeof(*frame), %s%" PRIu32
-        ", xrl_task_drop%" PRIu32 ", &next, %" PRIu32 ");\n",
-        c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, site);
+/* A resumed caller transfers its live captures from the previous frame. */
+static void c_adopt_step_caller(LirC *c) {
     const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
     for (uint32_t id = 1; id <= body->value_count; ++id)
         if (c_task_spilled(c, id, c->task_pc) && xr_lir_task_handle(body->values[id - 1].type) &&
             !xr_lir_internal_task_borrowed(&body->values[id - 1]))
             c_format(c, "        if (frame) frame->v%" PRIu32 " = 0;\n", id);
     c_text(c, "        frame = next;\n");
+}
+
+/* Link the existing caller chain before spilling any live captures. */
+static void c_spill_step_caller(LirC *c, uint32_t site) {
+    c_text(c, "        void *next = NULL;\n");
+    c_format(c, "        child = xrt_native_task_spill_caller(child, sizeof(*frame), %s%" PRIu32
+        ", xrl_task_drop%" PRIu32 ", &next, %" PRIu32 ");\n",
+        c->view.parameter_count ? "xrl_restore" : "xrl_f", c->function.id, c->function.id, site);
+    c_adopt_step_caller(c);
+}
+
+static void c_unit_step_call(LirC *c, const XrLirInstructionView *v, uint32_t site) {
+    XrLirType type = c_value_type(c, v->operands[0]);
+    ++c->task_pc;
+    c_text(c, "    { XrtFunction xrl_unit = ");
+    c_value(c, v->operands[0]);
+    c_text(c, ";\n      const XrlFnEntry *xrl_target = xrl_unit.entry;\n");
+    c_format(c, "      if (xrl_target->s%" PRIu32 ") { xrl_target->s%" PRIu32
+        "(xrl_unit.environment); goto xrl_ready%" PRIu32 "; }\n", type, type, c->task_pc);
+    c_format(c, "      XrlFirstUnitCall xrl_call = {xrl_target->k%" PRIu32 ", xrl_unit.environment};\n"
+        "      void *next = NULL;\n", type);
+    c_text(c, "      XrtTaskStep child = xrt_native_task_start_caller(xrl_first_unit_call, &xrl_call, sizeof(*frame), ");
+    c_format(c, "%s%" PRIu32 ", xrl_task_drop%" PRIu32 ", &next, %" PRIu32 ");\n"
+        "      if (child.wait_for) {\n", c->view.parameter_count ? "xrl_restore" : "xrl_f",
+        c->function.id, c->function.id, site);
+    c_adopt_step_caller(c);
+    c_task_save(c, site);
+    c_text(c, c_compact_task(c, c->function.id) ? "        out->step = child;\n        out->slow = true;\n        return 0;\n"
+        : "        return child;\n");
+    c_format(c, "      }\n      dependency = child.result;\n    }\n"
+        "    if (dependency.kind != XRT_TASK_VALUE || dependency.failure)\n"
+        "        xrt_native_task_check_result(dependency, %" PRIu32 ");\n"
+        "    goto xrl_ready%" PRIu32 ";\n", site, c->task_pc);
+    c_task_restore(c, site);
+    c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
 }
 
 /* A typed direct call into a step body. A pending child spills this caller as
@@ -2342,6 +2374,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         bool parks_sleep_failure = cleanup &&
             call_block->instructions[call_block->instruction_count - 1].view.op == XR_LIR_SLEEP_RAISE;
         const XrLirFunctionData *caller = &c->request->module->functions[c->function.id - 1];
+        if (c->task_live && c_unit_step_site(c, caller, v)) { c_unit_step_call(c, v, site); return; }
         XrLirType element = v->result ? caller->values[v->result - 1].array_element : XR_LIR_TYPE_INVALID;
         const char *owner_kind = forward ? NULL : c_step_owner_kind(c, v->type, element);
         const bool nullable_bytes = xr_lir_nullable_array_element(c->request->module, v->type) == XR_LIR_U8;

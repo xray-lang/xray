@@ -23,5 +23,16 @@
     "c_count": {
       "xrt_native_guarded_unit_call(": 1
     }
+  },
+  "resume_indirect_call": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "1\n2\n3\n4\n3\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_task_start_caller(": 1
+    }
   }
 }

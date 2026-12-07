@@ -156,6 +156,11 @@ static bool c_direct_step_result_call(const LirC *c, const XrLirInstructionView 
     return v->op == XR_LIR_CALL && v->callee && c_direct_step_result_method(c, v->callee);
 }
 
+static bool c_unit_step_site(const LirC *c, const XrLirFunctionData *f, const XrLirInstructionView *v) {
+    return v->op == XR_LIR_CALL_INDIRECT && v->type == XR_LIR_UNIT && v->operand_count == 1 &&
+        c_callable_can_step(c, f->values[v->operands[0] - 1].type);
+}
+
 /* Root adapters may drive an unfinished step. A synchronous helper with a
  * terminal call can pass that step back unchanged. Other synchronous call
  * sites need a separate continuation of their own. */
@@ -250,6 +255,8 @@ static void c_task_calls(LirC *c) {
             const XrLirBlockData *block = &f->blocks[b];
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
                 const XrLirInstructionView *v = &block->instructions[i].view;
+                if ((c->seen[id - 1] & LIR_C_TASK_BODY) && c_unit_step_site(c, f, v))
+                    c->unit_step_callers = true;
                 if (v->op == XR_LIR_INVOKE_INDIRECT && c_task_step(c, id)) {
                     c_error(c, XR_LIR_C_UNSUPPORTED, "throwing callable requires a synchronous native caller");
                     return;
@@ -409,6 +416,15 @@ static void c_step_value_types(LirC *c) {
         "#define XRL_STEP_VALUE(got) ((got).value)\n"
         "#define XRL_STEP_SLOW(got, cold) ((got).slow)\n"
         "#endif\n");
+    if (c->unit_step_callers)
+        c_text(c, "typedef struct { XrlStepValue (*entry)(uintptr_t, XrlColdStep *); uintptr_t environment; } XrlFirstUnitCall;\n"
+            "static XrtTaskStep xrl_first_unit_call(void *context) {\n"
+            "    const XrlFirstUnitCall *call = context;\n"
+            "    XrlColdStep cold; XRL_STEP_ARM(cold);\n"
+            "    XrlStepValue got = call->entry(call->environment, &cold);\n"
+            "    if (XRL_STEP_SLOW(got, cold)) return cold.step;\n"
+            "    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE,.value=XRL_STEP_VALUE(got)}};\n"
+            "}\n");
 }
 
 /* Inline step bodies are forced where the host compiler allows it. */
