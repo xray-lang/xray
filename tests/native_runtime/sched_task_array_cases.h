@@ -104,6 +104,42 @@ static void task_array_owners(void *context) {
     CHECK(xrt_task_array_matches(unit,XRT_VALUE_ARRAY_TASK_UNIT) && !xrt_task_array_matches(unit,XRT_VALUE_ARRAY_TASK_I64));
     CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK);
 }
+typedef struct TaskArrayPublication {
+    const XrtLocationOwner *locations;
+    XrtManagedHeader *array;
+} TaskArrayPublication;
+
+static void task_array_foreign_publication(void *context) {
+    XrtManagedHeader *array = context;
+    XrtBillingOwner *billing = NULL;
+    CHECK(xrt_native_values_prepare(xrt_execution_tasks()->values, &billing) == XRT_MANAGED_OK);
+    CHECK(xrt_managed_publish(billing, array) == XRT_MANAGED_ARGUMENT);
+    CHECK(xr_signed_rc_read(&array->references) == 1);
+}
+
+static void task_array_publication(void *context) {
+    TaskArrayPublication *test = context;
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    CHECK(xrt_managed_frame_enter(root, 1, &frame) == XRT_MANAGED_OK);
+    int64_t value = 45;
+    XrtTaskHandle task = xrt_native_task_spawn(scalar, &value, 1, 1, NULL, 0);
+    xrt_native_task_array_create(frame, 0, XRT_VALUE_ARRAY_TASK_I64, &task, 1, 1);
+    CHECK(xrt_native_task_await(task, 1).value == value);
+    xrt_native_task_release(task, 1);
+    CHECK(xrt_managed_slot_take(frame, 0, &test->array) == XRT_MANAGED_OK);
+    CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
+
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_run_embedded(test->locations, &failure, task_array_foreign_publication, test->array) ==
+        XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_managed_publish(xrt_execution_tasks()->billing, test->array) == XRT_MANAGED_OK);
+    CHECK(xr_signed_rc_read(&test->array->references) == -1);
+    task = xrt_native_task_array_get(test->array, 0, 1);
+    CHECK(xrt_native_task_await(task, 1).value == value);
+    xrt_native_task_release(task, 1);
+}
+
 static void task_array_other_execution(void *context) {
     XrtManagedHeader *owner=context;
     CHECK(xrt_task_array_matches(owner,XRT_VALUE_ARRAY_TASK_I64));

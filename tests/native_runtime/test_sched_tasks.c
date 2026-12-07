@@ -1613,6 +1613,10 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded_owned(locations,&failure,task_literal_aggregate_failure,&aggregate_values,&aggregate_values)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,task_array_owners,&array)==XRT_EXECUTION_COMPLETED && array);
     CHECK(xrt_run_embedded(locations,&failure,task_array_other_execution,array)==XRT_EXECUTION_COMPLETED);
+    TaskArrayPublication publication = {.locations=locations};
+    CHECK(xrt_run_embedded(locations, &failure, task_array_publication, &publication) == XRT_EXECUTION_COMPLETED);
+    CHECK(publication.array &&
+        xrt_run_embedded(locations, &failure, task_array_other_execution, publication.array) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,string_observations,NULL)==XRT_EXECUTION_COMPLETED);
     XrtManagedHeader *observations[2] = {0};
     CHECK(xrt_run_embedded(locations,&failure,observe_failure,observations)==XRT_EXECUTION_COMPLETED);
