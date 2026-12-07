@@ -284,9 +284,10 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
                                     observations.append("peer close alert")
                             else:
                                 with socket.socket(fileno=tls.detach()) as transport:
+                                    transport.settimeout(6)
                                     transport.shutdown(socket.SHUT_WR)
-                                    observations.append("transport eof without alert")
                                     assert transport.recv(1) == b""
+                                observations.append("transport eof without alert")
                         elif mode == "managed-close" or mode.startswith("managed-async-"):
                             observations.append(tls.recv(1))
             except ssl.SSLEOFError:
@@ -295,6 +296,8 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
                 observations.append("transport closed")
             except ssl.SSLError:
                 observations.append("verification failed")
+            except Exception as error:
+                observations.append(error)
 
         server = Thread(target=serve)
         server.start()
