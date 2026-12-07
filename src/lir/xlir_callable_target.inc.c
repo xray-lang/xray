@@ -45,7 +45,7 @@ XR_FUNC bool xr_lir_internal_closure_target_valid(const XrLirModule *m,
         signature.result != function->result || signature.result_element != function->array_result)
         return false;
     if (signature.throws && (!xr_lir_internal_throwing_callable_abi(m, &signature) ||
-        function->initializer_module || target.capture_count || target.state_capture ||
+        function->initializer_module || target.capture_count ||
         function->consumed_parameter_count)) return false;
     if (assertion && (target.capture_count || target.state_capture ||
         !xr_lir_assertion_entry_signature(function->parameter_types, function->parameter_count, function->result) ||

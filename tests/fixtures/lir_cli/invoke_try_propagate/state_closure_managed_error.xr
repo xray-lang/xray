@@ -1,0 +1,26 @@
+enum CallbackError {
+    Rejected { message: string }
+}
+
+var visits: i64 = 0
+var remembered: string = ""
+
+fn runCallback(body: fn() throws(CallbackError)) {
+    try { body() }
+    catch (CallbackError.Rejected { message }) {
+        remembered = message
+    }
+}
+
+fn visit() {
+    runCallback(fn() throws(CallbackError) {
+        visits += 1
+        throw CallbackError.Rejected { message: "retained-${visits}-界" }
+    })
+}
+
+visit()
+print(remembered)
+visit()
+print(remembered)
+print(visits)

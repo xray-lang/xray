@@ -2939,6 +2939,16 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (op->args[0] > f->operand_count || op->args[1] > f->operand_count - op->args[0])
             return lower_unsupported(c, "function capture operand range");
         const XrXirFunction *target = &c->source->functions[callee];
+        /* Borrow State only for the ordinary activation. Checked suspension
+         * facts include the actual callbacks at calls in the creator. */
+        if (lower_hidden_state(c, callee) && !lower_empty_error(target->error_type)) {
+            XrXirEffect owner_suspend, target_suspend;
+            if (placement != XIR_CLOSURE_FRAME ||
+                xr_xir_compile_specialization_suspend(c->request->closed, c->function, &owner_suspend) != XR_XIR_OK ||
+                xr_xir_compile_specialization_suspend(c->request->closed, callee, &target_suspend) != XR_XIR_OK ||
+                owner_suspend != XR_XIR_EFFECT_NONE || target_suspend != XR_XIR_EFFECT_NONE)
+                return lower_unsupported(c, "throwing State callback needs a verified synchronous frame");
+        }
         for (uint32_t p = 0; p < op->args[1]; ++p) {
             XrLirType type = lower_type(c, target->parameters[p]);
             XrLirCallableType captured;

@@ -111,7 +111,8 @@ XR_FUNC bool xr_lir_internal_callable_instruction(const XrLirModule *m,
                 return false;
         }
         return !closure.state_capture ||
-            f->values[v->operands[closure.capture_count] - 1].type == XR_LIR_STATE;
+            (v->bits == XR_LIR_CLOSURE_FRAME &&
+             f->values[v->operands[closure.capture_count] - 1].type == XR_LIR_STATE);
     }
     if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) {
         XrLirCallableType signature;

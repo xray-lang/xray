@@ -1,0 +1,17 @@
+import time
+
+enum CallbackError { Rejected }
+var visits: i64 = 0
+
+fn runCallback(body: fn() throws(CallbackError)) {
+    try { body() }
+    catch (error: CallbackError) { print("caught") }
+}
+
+runCallback(fn() throws(CallbackError) {
+    visits += 1
+    time.sleep(15)
+    visits += 40
+    throw CallbackError.Rejected
+})
+print(visits)
