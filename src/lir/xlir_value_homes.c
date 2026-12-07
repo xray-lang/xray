@@ -203,7 +203,8 @@ static bool lir_home_binding_spec(LirHomeBuilder *b, uint32_t type, XrtValuePlan
         (spec->kind != XRT_VALUE_STRING && spec->kind != XRT_VALUE_SET_I64 &&
          !xrt_value_kind_is_scalar_array(spec->kind) && !xrt_value_kind_is_task_array(spec->kind) && spec->kind != XRT_VALUE_MAP_STRING_I64 &&
          spec->kind != XRT_VALUE_MAP_STRING_JSON_SCALAR && spec->kind != XRT_VALUE_MAP_STRING_RECORD &&
-         spec->kind != XRT_VALUE_MAP_STRING_BOOL && spec->kind != XRT_VALUE_MAP_STRING_F64 &&
+         spec->kind != XRT_VALUE_MAP_STRING_STRING && spec->kind != XRT_VALUE_MAP_STRING_BOOL &&
+         spec->kind != XRT_VALUE_MAP_STRING_F64 &&
          !(spec->kind == XRT_VALUE_ARRAY_INLINE && key.type == XR_LIR_ARRAY &&
             xr_lir_inline_array_push_element(b->compiler.input, key.array_element))))
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"binding lost its exact Header payload plan");
@@ -352,8 +353,8 @@ static bool lir_home_workspace(LirHomeBuilder *b, XrLirOwnershipFact fact) {
         spec.kind != XRT_VALUE_MAP_STRING_F64 &&
         spec.kind != XRT_VALUE_SET_I64 && !xrt_value_kind_is_array(spec.kind)) return true;
     bool bound_workspace = string || borrowed_copy || random_bytes ||
-        (map && (spec.kind == XRT_VALUE_MAP_STRING_RECORD || spec.kind == XRT_VALUE_MAP_STRING_BOOL ||
-            spec.kind == XRT_VALUE_MAP_STRING_F64));
+        (map && (spec.kind == XRT_VALUE_MAP_STRING_RECORD || spec.kind == XRT_VALUE_MAP_STRING_STRING ||
+            spec.kind == XRT_VALUE_MAP_STRING_BOOL || spec.kind == XRT_VALUE_MAP_STRING_F64));
     XrLirHomeWorkspace workspace = {.block=fact.block,.instruction=fact.instruction,
         .type=type,.value=bound_workspace ? fact.value : 0};
     if (bound_workspace) workspace.temporary_offset = workspace.temporary_first_owner = SIZE_MAX;

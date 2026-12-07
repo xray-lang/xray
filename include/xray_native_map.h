@@ -212,6 +212,8 @@ static inline bool xrt_map_lookup_i64(const XrtManagedHeader *owner, const XrtSt
  * entering nonlocal recovery, and removed changes only after success. */
 XRAY_API void xrt_native_map_update_place(XrtPlace, XrtManagedFrame *, size_t workspace,
     const XrtMapUpdate *, bool *removed, uint32_t source_id);
+XRAY_API void xrt_native_map_string_set_local(XrtPlace, XrtManagedFrame *, size_t workspace,
+    const XrtStringBacking *key, const XrtStringBacking *value, uint32_t source_id);
 XRAY_API void xrt_native_map_bool_set_local(XrtPlace, XrtManagedFrame *, size_t workspace,
     const XrtStringBacking *, bool value, uint32_t source_id);
 XRAY_API void xrt_native_map_f64_set_local(XrtPlace, XrtManagedFrame *, size_t workspace,

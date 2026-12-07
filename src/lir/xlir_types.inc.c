@@ -345,7 +345,8 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
     }
     if (shape.kind == XR_LIR_TYPE_LOCAL_MAP_BINDING) {
         if (shape.count || shape.element >= XR_LIR_TYPE_COUNT + ordinal ||
-            (shape.element != XR_LIR_MAP_STRING_BOOL && shape.element != XR_LIR_MAP_STRING_F64 &&
+            (shape.element != XR_LIR_MAP_STRING_STRING && shape.element != XR_LIR_MAP_STRING_BOOL &&
+                shape.element != XR_LIR_MAP_STRING_F64 &&
                 !xr_lir_record_map_element(m, shape.element))) return false;
         *output = (XrLirTypeLayout){0, 1, 0, true};
         return true;

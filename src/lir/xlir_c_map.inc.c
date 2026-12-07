@@ -96,8 +96,8 @@ static bool c_map_point(LirC *c, const XrLirInstructionView *v) {
     return c_map_role(c, v) || v->op == XR_LIR_MAP_LITERAL_NEW || v->op == XR_LIR_MAP_RETAIN || v->op == XR_LIR_MAP_BORROW ||
         v->op == XR_LIR_MAP_REF_READ || v->op == XR_LIR_MAP_REF_WRITE ||
         (v->op == XR_LIR_CELL_NEW && xr_lir_map_local_cell(c->request->module, v->type)) ||
-        (v->op == XR_LIR_CELL_READ && (v->type == XR_LIR_MAP_STRING_I64 || v->type == XR_LIR_MAP_STRING_BOOL ||
-            v->type == XR_LIR_MAP_STRING_F64 ||
+        (v->op == XR_LIR_CELL_READ && (v->type == XR_LIR_MAP_STRING_I64 || v->type == XR_LIR_MAP_STRING_STRING ||
+            v->type == XR_LIR_MAP_STRING_BOOL || v->type == XR_LIR_MAP_STRING_F64 ||
             xr_lir_json_map_element(c->request->module, v->type) ||
             xr_lir_record_map_element(c->request->module, v->type))) ||
         (v->op == XR_LIR_CELL_WRITE && xr_lir_map_local_cell(c->request->module, c_value_type(c, v->operands[0])));
@@ -350,6 +350,14 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
             workspace->temporary_offset != SIZE_MAX || workspace->temporary_first_owner != SIZE_MAX ||
             workspace->first_owner >= c->homes->frame.slot_count) {
             c_error(c, XR_LIR_C_INVALID_LIR, "Map set lost its local binding workspace"); return;
+        }
+        if (local_map == XR_LIR_MAP_STRING_STRING) {
+            c_text(c, "    xrt_native_map_string_set_local("); c_value(c, v->operands[0]);
+            c_format(c, ", xrl_frame, %zu, (const XrtStringBacking *)", workspace->first_owner);
+            c_value(c, v->operands[1]); c_text(c, ", (const XrtStringBacking *)");
+            c_value(c, v->operands[2]);
+            c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+            return;
         }
         if (local_map == XR_LIR_MAP_STRING_BOOL || local_map == XR_LIR_MAP_STRING_F64) {
             bool floating = local_map == XR_LIR_MAP_STRING_F64;

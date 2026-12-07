@@ -11,10 +11,11 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
     const XrLirHomeBinding *binding=rbc_value_binding(code,value); XrtValueKind kind=rbc_value_kind(module,code,value);
     bool inline_array = kind == XRT_VALUE_ARRAY_INLINE;
     bool record_map = kind == XRT_VALUE_MAP_STRING_RECORD;
-    bool scalar_map = kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64;
+    bool leaf_map = kind == XRT_VALUE_MAP_STRING_STRING ||
+        kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64;
     bool owned_shape = inline_array || xrt_value_kind_is_task_array(kind) || kind == XRT_VALUE_STRING ||
         kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || record_map ||
-        scalar_map || kind == XRT_VALUE_SET_I64;
+        leaf_map || kind == XRT_VALUE_SET_I64;
     if (!binding || (!owned_shape && !xrt_value_kind_is_scalar_array(kind))) return false;
     if (owned_shape) {
         const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(module);
@@ -24,10 +25,10 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
         if (type->size != sizeof(XrtManagedHeader *) || type->alignment != _Alignof(XrtManagedHeader *) ||
             type->owned_count != 1 || type->first_owned >= image->owned_count || !image->owned_offsets ||
             image->owned_offsets[type->first_owned]) return false;
-        if (inline_array || record_map || scalar_map) {
+        if (inline_array || record_map || leaf_map) {
             size_t ordinal = (size_t)(function - module->functions);
             if (binding->kind != XR_LIR_HOME_BINDING_LOCAL ||
-                (scalar_map ? type->element != 0 : !type->element || type->element >= binding->type) ||
+                (leaf_map ? type->element != 0 : !type->element || type->element >= binding->type) ||
                 ordinal >= owner->function_count || !owner->value_homes || !owner->value_codes ||
                 owner->value_homes[ordinal] != code->homes || owner->value_codes[ordinal] != code ||
                 owner->values != image) return false;
@@ -232,6 +233,7 @@ static bool rbc_value_binding_access_valid(const XrRbcModule *module,const XrRbc
     bool string = type == XRT_VALUE_STRING;
     if (string || type == XRT_VALUE_MAP_STRING_I64 || type == XRT_VALUE_SET_I64 ||
         ((type == XRT_VALUE_MAP_STRING_JSON_SCALAR || type == XRT_VALUE_MAP_STRING_RECORD ||
+            type == XRT_VALUE_MAP_STRING_STRING ||
             type == XRT_VALUE_MAP_STRING_BOOL || type == XRT_VALUE_MAP_STRING_F64) &&
             binding->kind == XR_LIR_HOME_BINDING_LOCAL)) {
         uint32_t target=a.operation==XR_RBC_VALUE_BINDING_DROP ? 0 : a.operation==XR_RBC_VALUE_BINDING_NEW ? a.source :
