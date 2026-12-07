@@ -1026,24 +1026,29 @@ XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *image, uint32_t opt
         outer->nullable_element >= optional || outer->nullable_tag >= outer->size || outer->nullable_payload > outer->size)
         return false;
     const XrtValueImageType *sum = &image->types[outer->nullable_element - 1];
+    bool unit = sum->field_count == 2;
     if (sum->kind != XRT_VALUE_SUM || !sum->dynamic_owners || sum->size > outer->size - outer->nullable_payload ||
-        sum->sum_tag_size != 1 || sum->sum_tag >= sum->size || sum->variant_count != 4 || sum->field_count != 3 ||
+        sum->sum_tag_size != 1 || sum->sum_tag >= sum->size || sum->variant_count != 4 ||
+        (!unit && sum->field_count != 3) ||
         !image->slots || !image->variants || sum->first_variant > image->variant_count ||
         image->variant_count - sum->first_variant < 4 || sum->first_field > image->slot_count ||
-        image->slot_count - sum->first_field < 3) return false;
-    for (unsigned i = 0; i < 4; ++i) {
+        image->slot_count - sum->first_field < sum->field_count) return false;
+    XrtValueKind success = XRT_VALUE_UNIT;
+    for (unsigned i = 0, first = 0; i < 4; ++i) {
         const XrtValueImageVariant *variant = &image->variants[sum->first_variant + i];
-        if (variant->first_field != i || variant->field_count != (i < 3 ? 1u : 0u)) return false;
-        if (i == 3) continue;
-        const XrtValueImageSlot *field = &image->slots[sum->first_field + i];
+        unsigned count = i < 3 && !(unit && !i);
+        if (variant->first_field != first || variant->field_count != count) return false;
+        if (!count) continue;
+        const XrtValueImageSlot *field = &image->slots[sum->first_field + first++];
         if (!field->type || field->type >= outer->nullable_element || field->offset > sum->size) return false;
         const XrtValueImageType *leaf = &image->types[field->type - 1];
         if (leaf->size > sum->size - field->offset ||
             (i == 0 ? (leaf->kind != XRT_VALUE_I64 && leaf->kind != XRT_VALUE_STRING && leaf->kind != XRT_VALUE_ARRAY_I64) :
                 leaf->kind != (i == 1 ? XRT_VALUE_ERASED_ERROR : XRT_VALUE_PANIC_INFO)) ||
             leaf->size != (leaf->kind == XRT_VALUE_I64 ? sizeof(int64_t) : sizeof(void *))) return false;
+        if (!i) success = leaf->kind;
     }
-    if (success_kind) *success_kind = image->types[image->slots[sum->first_field].type - 1].kind;
+    if (success_kind) *success_kind = success;
     return true;
 }
 XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskHandle id, const XrtValueImage *image,
@@ -1062,7 +1067,8 @@ XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskHandle id, 
     if (ready) {
         switch (result.kind) {
         case XRT_TASK_VALUE:
-            if (success_kind != XRT_VALUE_I64) return XRT_MANAGED_ARGUMENT;
+            if (success_kind != XRT_VALUE_I64 &&
+                !(success_kind == XRT_VALUE_UNIT && result.value == 0)) return XRT_MANAGED_ARGUMENT;
             break;
         case XRT_TASK_ARRAY_STRING: case XRT_TASK_NET_SOCKET:
             return XRT_MANAGED_ARGUMENT;
@@ -1084,8 +1090,11 @@ XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskHandle id, 
     xrt_value_drop(plan, destination);
     if (!ready) return XRT_MANAGED_OK;
     unsigned char *row = destination, *payload = row + outer->nullable_payload;
-    if (owner) memcpy(payload + slots[tag].offset, &owner, sizeof(owner));
-    else if (result.kind == XRT_TASK_VALUE) memcpy(payload + slots[tag].offset, &result.value, sizeof(result.value));
+    if (owner) {
+        uint32_t field = image->variants[sum->first_variant + tag].first_field;
+        memcpy(payload + slots[field].offset, &owner, sizeof(owner));
+    } else if (success_kind == XRT_VALUE_I64 && result.kind == XRT_TASK_VALUE)
+        memcpy(payload + slots[0].offset, &result.value, sizeof(result.value));
     payload[sum->sum_tag] = tag;
     row[outer->nullable_tag] = 1;
     return XRT_MANAGED_OK;

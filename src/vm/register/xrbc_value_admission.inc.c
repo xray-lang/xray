@@ -1316,7 +1316,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_inline(module, code, a.result, true) &&
             xrt_task_observation_shape(xr_rbc_module_value_image(module), result->type, &success) &&
             rbc_value_scalar(code, function, a.source, success == XRT_VALUE_ARRAY_I64 ? XR_RBC_TASK_ARRAY_I64 :
-                success == XRT_VALUE_STRING ? XR_RBC_TASK_STRING : XR_RBC_TASK_I64);
+                success == XRT_VALUE_STRING ? XR_RBC_TASK_STRING :
+                success == XRT_VALUE_UNIT ? XR_RBC_TASK_UNIT : XR_RBC_TASK_I64);
     }
     case XR_RBC_VALUE_TASK_ERROR_EXACT: {
         const XrtValueImage *image = xr_rbc_module_value_image(module);
