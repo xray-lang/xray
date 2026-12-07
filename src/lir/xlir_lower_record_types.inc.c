@@ -153,7 +153,8 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
                 (field == XR_LIR_ARRAY && xr_lir_record_array_element_supported(c->module, element)))) ||
             (class_type && ((field == XR_LIR_ARRAY &&
                 (xr_lir_class_array_field_supported(element, (member.flags & XR_XIR_FIELD_MUTABLE) != 0) ||
-                    xr_lir_class_inline_array_element(c->module, element))) ||
+                    xr_lir_class_inline_array_element(c->module, element) ||
+                    (!(member.flags & XR_XIR_FIELD_MUTABLE) && xr_lir_recursive_array_element(c->module, element)))) ||
                 (xr_lir_readonly_class_map(field) && !(member.flags & XR_XIR_FIELD_MUTABLE)) ||
                 xr_lir_class_payload(c->module, field, NULL) ||
                 xr_lir_atomic_handle(field) ||
@@ -269,7 +270,10 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             ++frame->next;
             if (class_field || tuple || enumeration) {
                 XrXirType element = lower_inline_array_source_element(c, dependency);
-                if (element && xr_xir_type_is_class(c->source->types, element)) {
+                bool class_element = element && xr_xir_type_is_class(c->source->types, element);
+                bool recursive_element = (class_field || tuple) && element && !class_element &&
+                    lower_inline_array_enum(c, element, true);
+                if (class_element || recursive_element) {
                     XrLirType physical = lower_constructed_type(c, element);
                     if (physical) {
                         if (!xr_lir_class_storage(c->module, physical)) {
@@ -278,7 +282,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                         }
                         continue;
                     }
-                    /* Finish the element's Checked class layout before revisiting this field. */
+                    /* Finish the exact row layout before receiving the Array field. */
                     --frame->next;
                     dependency = element;
                 }

@@ -1568,6 +1568,102 @@ static void class_recursive_nullable_replaces_the_exact_owned_arm(void) {
     CHECK(owner.audit.final == 1);
 }
 
+static void class_recursive_array_construction_keeps_exact_owners(void) {
+    typedef struct Tree { uint8_t tag; XrtManagedHeader *children; } Tree;
+    const XrLirRecordIdentity tree_key = {.module="image.test",.module_length=10,.name="Tree",.name_length=4};
+    const XrLirRecordIdentity holder_key = {.module="image.test",.module_length=10,.name="Holder",.name_length=6};
+    XrLirRecordField edge = {.name="children",.name_length=8,.type=XR_LIR_ARRAY};
+    const XrLirSumVariant arms[] = {{.name="Empty",.name_length=5},
+        {.name="Branch",.name_length=6,.field_count=1}};
+    XrLirModule *module = NULL;
+    XrLirType tree, holder, tuple;
+    LIR(xr_lir_module_create(NULL, &module));
+    LIR(xr_lir_internal_recursive_array_sum(module, &tree_key, &edge, 1, arms, 2, &tree));
+    const XrLirRecordField field = {.name="children",.name_length=8,.type=XR_LIR_ARRAY,.array_element=tree};
+    LIR(xr_lir_internal_named_class_type(module, &holder_key, &field, 1, XR_LIR_TYPE_INVALID, &holder));
+    const XrLirRecordField operand = {.type=XR_LIR_ARRAY,.array_element=tree};
+    LIR(xr_lir_tuple_type(module, &operand, 1, &tuple));
+    LIR(xr_lir_array_catalog_install(module));
+    LIR(xr_lir_module_finish(module, NULL));
+
+    Owner owner;
+    owner_new(&owner, SIZE_MAX);
+    const XrtBillingStats before = xrt_billing_owner_stats(owner.billing);
+    XrLirValueLayouts *layouts = NULL;
+    XrLirValueImage *image = NULL;
+    const XrLirValueLayoutKey keys[] = {{holder,0,0},{tuple,0,0}};
+    LAYOUT(xr_lir_value_layouts_create(module, keys, 2, owner.billing, &layouts));
+    LAYOUT(xr_lir_value_image_create(layouts, owner.billing, &image));
+    const XrtValuePlan *plan = NULL;
+    uint32_t holder_id = 0, array_id = 0, tuple_id = 0;
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, keys[0], &plan, &holder_id));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, keys[1], &plan, &tuple_id));
+    LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){XR_LIR_ARRAY,tree,0}, &plan, &array_id));
+    const XrtValueImage *raw = xr_lir_value_image_view(image);
+    XrtValueImagePlans *bound = NULL, *foreign = NULL;
+    MANAGED(xrt_value_image_bind(owner.billing, raw, (XrtManagedLease){0}, &bound));
+    MANAGED(xrt_value_image_bind(owner.billing, raw, (XrtManagedLease){0}, &foreign));
+    XrtBoundClass type = {0};
+    XrtBoundInlineArray exact = {0}, wrong = {0};
+    MANAGED(xrt_value_image_class(bound, holder_id, &type));
+    MANAGED(xrt_value_image_inline_array(bound, array_id, &exact));
+    MANAGED(xrt_value_image_inline_array(foreign, array_id, &wrong));
+    const XrtValuePlan *tuple_plan = NULL;
+    MANAGED(xrt_value_image_get(bound, tuple_id, &tuple_plan));
+    CHECK(exact.element != wrong.element);
+
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    MANAGED(xrt_managed_root_new(owner.billing, &root));
+    MANAGED(xrt_managed_frame_enter(root, 4, &frame));
+    const Tree leaf = {0};
+    MANAGED(xrt_array_backing_inline_create(frame, 0, exact.ops, &leaf, 1, 1));
+    MANAGED(xrt_array_backing_inline_create(frame, 1, exact.ops, NULL, 0, 0));
+    MANAGED(xrt_array_backing_inline_create(frame, 2, wrong.ops, NULL, 0, 0));
+    XrtManagedHeader *original = NULL, *replacement = NULL, *wrong_rows = NULL, *saved = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 0, &original));
+    MANAGED(xrt_managed_slot_borrow(frame, 1, &replacement));
+    MANAGED(xrt_managed_slot_borrow(frame, 2, &wrong_rows));
+    CHECK(xrt_value_copy_empty(tuple_plan, &wrong_rows, &saved) == XRT_MANAGED_ARGUMENT && !saved);
+    MANAGED(xrt_value_copy_empty(tuple_plan, &original, &saved));
+    MANAGED(xrt_class_create(frame, 3, type.ops, &saved));
+    XrtManagedHeader *holder_before = NULL, *holder_after = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 3, &holder_before));
+    CHECK(xrt_class_create(frame, 3, type.ops, &wrong_rows) == XRT_MANAGED_ARGUMENT);
+    xrt_billing_owner_fail_after(owner.billing, 0);
+    CHECK(xrt_class_create(frame, 3, type.ops, &replacement) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
+    MANAGED(xrt_managed_slot_borrow(frame, 3, &holder_after));
+    CHECK(holder_after == holder_before && xr_signed_rc_read(&original->references) == 3 &&
+        xr_signed_rc_read(&replacement->references) == 1);
+    MANAGED(xrt_class_create(frame, 3, type.ops, &replacement));
+    holder_after = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 3, &holder_after));
+    const XrtValuePlan *field_plan = NULL;
+    const void *rows = NULL;
+    MANAGED(xrt_class_field_borrow(holder_after, type.plan, 0, &field_plan, &rows));
+    CHECK(field_plan && *(XrtManagedHeader *const *)rows == replacement &&
+        xr_signed_rc_read(&original->references) == 2);
+    const XrtClassFieldAccess access = {.instance=holder_after,.plan=type.plan,.index=0};
+    XrtClassArrayBinding edit = {0};
+    CHECK(xrt_class_array_binding(&access, &edit) == XRT_MANAGED_ARGUMENT);
+
+    MANAGED(xrt_managed_root_destroy(&root));
+    const void *recovered = NULL;
+    MANAGED(xrt_array_backing_inline_at((XrtArrayBacking *)saved, exact.element, 0, &recovered));
+    CHECK(((const Tree *)recovered)->tag == 0);
+    xrt_value_drop(tuple_plan, &saved);
+    xrt_value_image_drop(&bound);
+    xrt_value_image_drop(&foreign);
+    xr_lir_value_image_destroy(image);
+    xr_lir_value_layouts_destroy(layouts);
+    xr_lir_module_destroy(module);
+    const XrtBillingStats after = xrt_billing_owner_stats(owner.billing);
+    CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
+    owner_drop(&owner);
+    CHECK(owner.audit.final == 1);
+}
+
 static void sum_arrays_keep_active_owners_on_failure_and_copy(bool array_field) {
     typedef struct Row { uint8_t tag; XrtManagedHeader *payload; } Row;
     const XrLirRecordField field = {.type=array_field ? XR_LIR_ARRAY : XR_LIR_STRING,
@@ -2804,6 +2900,7 @@ int main(void) {
     recursive_array_sum_keeps_its_finite_backing_groups();
     recursive_array_sum_keeps_exact_class_leaves();
     class_recursive_nullable_replaces_the_exact_owned_arm();
+    class_recursive_array_construction_keeps_exact_owners();
     sum_arrays_keep_active_owners_on_failure_and_copy(false);
     sum_arrays_keep_active_owners_on_failure_and_copy(true);
     nullable_json_value_checks_its_selected_arm();

@@ -169,7 +169,8 @@ XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLir
     if (type == XR_LIR_ARRAY)
         return array_element == XR_LIR_I64 || array_element == XR_LIR_U8 || array_element == XR_LIR_I1 ||
             array_element == XR_LIR_F64 || array_element == XR_LIR_STRING ||
-            xr_lir_nested_array_backing(m, array_element) || xr_lir_class_reference_array_element(m, array_element);
+            xr_lir_nested_array_backing(m, array_element) || xr_lir_class_reference_array_element(m, array_element) ||
+            xr_lir_recursive_array_element(m, array_element);
     XrLirTypeView shape;
     bool optional_i64 = xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
@@ -429,11 +430,13 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
         XrLirRecordField field = fields[f];
         bool matrix = field.type == XR_LIR_ARRAY && xr_lir_class_string_matrix_element(m, field.array_element);
         bool references = field.type == XR_LIR_ARRAY && xr_lir_class_reference_array_element(m, field.array_element);
+        bool recursive_array = field.type == XR_LIR_ARRAY && !(field.flags & XR_LIR_RECORD_MUTABLE) &&
+            xr_lir_recursive_array_element(m, field.array_element);
         bool guarded_reference = (field.flags & XR_LIR_RECORD_MUTABLE) &&
             xr_lir_class_reference_field_type(m, field.type);
         bool class_field = allow_class_fields && (xr_lir_atomic_handle(field.type) ||
             xr_lir_internal_class_only_field(m, field.type) ||
-            xr_lir_json_map_element(m, field.type) || references ||
+            xr_lir_json_map_element(m, field.type) || references || recursive_array ||
             (matrix && (field.flags & XR_LIR_RECORD_MUTABLE)) || guarded_reference);
         if (!lir_record_text_valid(field.name,field.name_length) ||
             (field.flags & ~(XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED|XR_LIR_RECORD_MUTABLE)) ||
@@ -442,7 +445,7 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
             (!allow_class_fields && xr_lir_recursive_optional(m, field.type)) ||
             (field.type == XR_LIR_ARRAY ? field.array_element >= XR_LIR_TYPE_COUNT + earlier ||
                 !(xr_lir_class_array_field_supported(field.array_element, (field.flags & XR_LIR_RECORD_MUTABLE) != 0) ||
-                    (allow_class_fields && (matrix || references)) ||
+                    (allow_class_fields && (matrix || references || recursive_array)) ||
                     (!allow_class_fields && xr_lir_record_array_element_supported(m, field.array_element))) :
                 field.array_element || !(field.type == XR_LIR_STRING || field.type == XR_LIR_I64 ||
                     field.type == XR_LIR_I1 || field.type == XR_LIR_F64 || field.type == XR_LIR_RUNE ||
