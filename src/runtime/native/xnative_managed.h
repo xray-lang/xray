@@ -34,7 +34,7 @@ XR_FUNC XrtManagedStatus xrt_managed_ops_producer_borrow(const XrtManagedOps *,
  * a producer identity nor grants a borrow or mutation permission. */
 /* Runtime-internal object kinds that every owner may allocate. */
 typedef enum XrtOwnerKind {
-    XRT_OWNER_KIND_ROOT, XRT_OWNER_KIND_FRAME, XRT_OWNER_KIND_COUNT
+    XRT_OWNER_KIND_ROOT, XRT_OWNER_KIND_FRAME, XRT_OWNER_KIND_BUFFER_BYTES, XRT_OWNER_KIND_COUNT
 } XrtOwnerKind;
 /* The owner's own descriptor for a runtime kind: immortal and unbilled, it
  * lives as long as the owner, so objects of the kind need no descriptor

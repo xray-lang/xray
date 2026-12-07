@@ -169,6 +169,7 @@
     "test_lir_cli_host_path",
     "test_lir_cli_host_file_write",
     "native_connect",
+    "test_lir_cli_buffer_storage",
     "test_lir_cli_net_connect",
     "test_lir_cli_net_accept",
     "test_lir_cli_target_platform",

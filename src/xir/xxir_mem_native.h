@@ -21,9 +21,8 @@ static inline bool xir_mem_native_id(uint32_t id) {
     return (id>=XR_NATIVE_CALLABLE_BUFFER_ALLOCATE && id<=XR_NATIVE_CALLABLE_BUFFER_LENGTH) ||
         (id>=XR_NATIVE_CALLABLE_BUFFER_AS_BYTES && id<=XR_NATIVE_CALLABLE_BUFFER_SLICE_MUT_BEGIN);
 }
-static inline bool xir_mem_buffer_ref(const XrXirTypes *types,XrXirType type) {
-    const XrXirTypeNode *cell=xr_xir_type_node(types,type);
-    const XrXirTypeNode *node=cell && cell->kind==XR_XIR_TYPE_CELL ? xr_xir_type_node(types,cell->element):NULL;
+static inline bool xir_mem_buffer_type(const XrXirTypes *types,XrXirType type) {
+    const XrXirTypeNode *node=xr_xir_type_node(types,type);
     const XrXirNominalTable *table=types?types->nominals:NULL;
     if (!node || node->kind!=XR_XIR_TYPE_NOMINAL || node->parameter_span ||
         node->nominal.argument_count || node->nominal.field_count!=1 || !node->nominal.fields ||
@@ -39,6 +38,10 @@ static inline bool xir_mem_buffer_ref(const XrXirTypes *types,XrXirType type) {
         (d?d->fields!=NULL:id->fields!=NULL) && (!d || d->fields[0].type==XR_XIR_BUFFER_STORAGE) &&
         ((d?d->fields[0].flags:id->fields[0].flags)&XR_XIR_FIELD_PRIVATE) &&
         name.length==6 && name.bytes && !memcmp(name.bytes,"Buffer",6);
+}
+static inline bool xir_mem_buffer_ref(const XrXirTypes *types,XrXirType type) {
+    const XrXirTypeNode *cell=xr_xir_type_node(types,type);
+    return cell && cell->kind==XR_XIR_TYPE_CELL && xir_mem_buffer_type(types,cell->element);
 }
 static inline bool xir_mem_buffer_ref_scope(const XrXirModule *module,uint32_t function,XrXirType type) {
     if (!xir_mem_buffer_ref(module->types,type) || !module->declarations || !module->declarations->functions ||

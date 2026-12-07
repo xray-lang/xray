@@ -121,7 +121,7 @@ typedef struct Lower {
     LowerOptionalErrorBlock **optional_errors;
     LowerCatchPlan *catch_errors;
     uint8_t *cleanup_leaves;
-    XrLirType owned_i64_cell, owned_map_cell, json_scalar, json_map;
+    XrLirType owned_i64_cell, owned_map_cell, json_scalar, json_map, buffer_storage;
     XrLirFunction *functions, print, print_string, clocks[4];
     /* Per Checked function: consuming twin and LOWER_FORMAL_* per formal. */
     XrLirFunction *consuming;
@@ -377,6 +377,7 @@ static XrLirType lower_type(const Lower *c, XrXirType type) {
             return sender ? XR_LIR_SENDER_ARRAY_U8 : XR_LIR_RECEIVER_ARRAY_U8;
     }
     if (type == XR_XIR_JSON_VALUE) return c->json_scalar;
+    if (type == XR_XIR_BUFFER_STORAGE) return c->buffer_storage;
     XrLirType owned = lower_constructed_type(c, type);
     if (owned && !xr_lir_array_inner_element(c->module, owned)) return owned;
     if (lower_set_type(c,type))return XR_LIR_SET_I64;
@@ -809,6 +810,13 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     }
     if (type == XR_XIR_JSON_VALUE)
         return c->json_scalar || lower_build(c, xr_lir_internal_json_scalar_type(c->module, &c->json_scalar));
+    if (type == XR_XIR_BUFFER_STORAGE) {
+        const XrLirRecordIdentity identity = {.module=XR_NATIVE_BUFFER_STORAGE_MODULE,
+            .module_length=sizeof(XR_NATIVE_BUFFER_STORAGE_MODULE) - 1,.name=XR_NATIVE_BUFFER_STORAGE_NAME,
+            .name_length=sizeof(XR_NATIVE_BUFFER_STORAGE_NAME) - 1,.native_id=XR_NATIVE_DECLARATION_BUFFER_STORAGE};
+        return c->buffer_storage || lower_build(c, xr_lir_internal_named_class_type(c->module,
+            &identity, NULL, 0, XR_LIR_TYPE_INVALID, &c->buffer_storage));
+    }
     if (lower_json_map_type(c, type)) return lower_receive_json_map(c);
     XrXirType nested = xir_json_nested_scalar_array_element(c->source->types, type);
     if (nested) return lower_receive_nested_array(c, nested);
@@ -3136,6 +3144,13 @@ static uint32_t lower_net_native(const Lower *c, uint32_t function) {
     return xir_net_native_id(id) && xir_native_callable_verify(source, function) == XR_XIR_OK ? id : 0;
 }
 
+static uint32_t lower_buffer_native(const Lower *c, uint32_t function) {
+    const XrXirModule *source = c->source;
+    uint32_t id = source->declarations->functions[function].native_callable;
+    return id >= XR_NATIVE_CALLABLE_BUFFER_ALLOCATE && id <= XR_NATIVE_CALLABLE_BUFFER_LENGTH &&
+        xir_native_callable_verify(source, function) == XR_XIR_OK ? id : 0;
+}
+
 static bool lower_timeout_error_types(Lower *, const XrXirFunction *);
 
 static bool lower_admit_function(Lower *c, uint32_t function) {
@@ -3234,7 +3249,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         }
         uint32_t fields[2];
         return lower_package_c_i64(c, function) || lower_crypto_random_bytes(c, function) ||
-            lower_net_native(c, function) || lower_unicode_operation(c, function) != XR_LIR_OP_INVALID ||
+            lower_net_native(c, function) || lower_buffer_native(c, function) || lower_unicode_operation(c, function) != XR_LIR_OP_INVALID ||
             lower_math_native_id(c, function) ||
             lower_os_query(c, function) || lower_host_external(c, function) ||
             lower_host_abi(c, function, fields) != XR_NATIVE_HOST_NONE ||
@@ -6814,7 +6829,27 @@ static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
         lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
 
+static bool lower_buffer_body(Lower *c, uint32_t index, uint32_t id) {
+    XrLirFunction function = c->functions[index];
+    XrLirBlock block = {0};
+    XrLirValue arguments[2] = {{0}}, result = {0};
+    const bool length = id == XR_NATIVE_CALLABLE_BUFFER_LENGTH;
+    const uint32_t count = id == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ALIGNED ? 2u : 1u;
+    const XrLirInstruction call = {.op=length ? XR_LIR_BUFFER_LENGTH : XR_LIR_BUFFER_ALLOC,
+        .type=length ? XR_LIR_I64 : c->buffer_storage,.operands=arguments,.operand_count=count,.bits=id};
+    const XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operands=&result,.operand_count=1};
+    return lower_build(c, xr_lir_define_function(c->module, function)) &&
+        lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) &&
+        lower_build(c, xr_lir_set_entry(c->module, function, block)) &&
+        lower_build(c, xr_lir_function_parameter(c->module, function, 0, &arguments[0])) &&
+        (count == 1 || lower_build(c, xr_lir_function_parameter(c->module, function, 1, &arguments[1]))) &&
+        lower_build(c, xr_lir_emit_value(c->module, block, &call, &result)) &&
+        lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
+}
+
 static bool lower_host_function(Lower *c, uint32_t index) {
+    uint32_t buffer = lower_buffer_native(c, index);
+    if (buffer) return lower_buffer_body(c, index, buffer);
     uint32_t net = lower_net_native(c, index);
     if (net) return lower_net_body(c, index, net);
     if (lower_crypto_timing_equal(c,index)) return lower_crypto_timing_equal_body(c,c->functions[index]);

@@ -55,6 +55,7 @@ XR_FUNC XrtManagedStatus xrt_managed_slot_construct(XrtManagedFrame *, size_t,
 /* Borrow the actual Root of a live frame for a nested ordinary temporary
  * frame. This neither extends its lifetime nor authorizes a guest operation. */
 XR_FUNC XrtManagedRoot *xrt_managed_frame_root(XrtManagedFrame *);
+XR_FUNC bool xrt_managed_frame_uses_billing(const XrtManagedFrame *, const XrtBillingOwner *);
 /* Borrow one scalar byte in the frame after excluding every owner field. */
 XR_FUNC uint8_t *xrt_managed_frame_scalar_byte(XrtManagedFrame *, size_t offset);
 

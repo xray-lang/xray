@@ -23,6 +23,11 @@
 extern "C" {
 #endif
 
+XRAY_API void xrt_native_buffer_storage_allocate(const XrtValueImage *, uint32_t type, XrtManagedFrame *,
+    size_t temporary, uint32_t callable, int64_t length, int64_t alignment, uint32_t source);
+XRAY_API int64_t xrt_native_buffer_storage_length(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, uint32_t source);
+
 /* Requires an active synchronous execution and a source id from its source map.
  * The borrowed root lives until that execution exits. Initialization is lazy;
  * scalar and POD-only code does not call this function or allocate a root.

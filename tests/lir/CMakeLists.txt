@@ -388,6 +388,9 @@ add_test(NAME test_lir_owned_string COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOUR
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/owned-string" ${lir_c_native_options})
 set_tests_properties(test_lir_owned_string PROPERTIES LABELS "unit;lir;native;ownership" TIMEOUT 180)
+add_test(NAME test_lir_cli_buffer_storage COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_buffer_storage.py"
+    $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
+set_tests_properties(test_lir_cli_buffer_storage PROPERTIES LABELS "unit;lir;vm;native;ownership" TIMEOUT 60)
 add_test(NAME test_lir_cli_net_connect COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_net_connect.py"
     $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_lir_cli_net_connect PROPERTIES LABELS "unit;lir;vm;native;native-runtime;concurrency" TIMEOUT 100)

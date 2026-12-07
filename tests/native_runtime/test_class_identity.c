@@ -22,6 +22,8 @@
 #include "runtime/native/xnative_class_array.h"
 #include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_host_stat.h"
+#include "runtime/native/xnative_buffer_storage.h"
+#include "runtime/native/xnative_managed.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "base/xmalloc.h"
 #include "shared/xnative_declaration.h"
@@ -797,7 +799,88 @@ static void class_string_matrix_append(void) {
     xrt_billing_owner_drop(billing);
 }
 
+static void buffer_storage_ownership(void) {
+    static const XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1},
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,
+            .element=1,.class_storage=XR_NATIVE_DECLARATION_BUFFER_STORAGE},
+        {.kind=XRT_VALUE_RECORD,.size=1,.alignment=1},
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=3},
+    };
+    static const XrtValueImage storage_image = {.types=types,.type_count=4,.owned_offsets=class_owned,.owned_count=1};
+    XrtBillingOwner *billing = NULL, *foreign_billing = NULL;
+    OK(xrt_billing_owner_new(NULL, SIZE_MAX, &billing));
+    OK(xrt_billing_owner_new(NULL, SIZE_MAX, &foreign_billing));
+    OK(xrt_billing_track_live_values(billing, NULL));
+    XrtValueImagePlans *plans = NULL, *other_plans = NULL;
+    OK(xrt_value_image_bind(billing, &storage_image, (XrtManagedLease){0}, &plans));
+    OK(xrt_value_image_bind(billing, &storage_image, (XrtManagedLease){0}, &other_plans));
+    XrtBoundClass buffer = {0}, other = {0}, ordinary = {0};
+    OK(xrt_value_image_class(plans, 2, &buffer));
+    OK(xrt_value_image_class(other_plans, 2, &other));
+    OK(xrt_value_image_class(plans, 4, &ordinary));
+
+    XrtManagedRoot *root = NULL, *foreign_root = NULL;
+    XrtManagedFrame *frame = NULL, *foreign_frame = NULL;
+    OK(xrt_managed_root_new(billing, &root));
+    OK(xrt_managed_root_new(foreign_billing, &foreign_root));
+    OK(xrt_managed_frame_enter(root, 2, &frame));
+    OK(xrt_managed_frame_enter(foreign_root, 1, &foreign_frame));
+    uint32_t zeroed = XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ZEROED;
+    uint32_t aligned = XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ALIGNED;
+    const unsigned char empty_payload = 0;
+    CHECK(xrt_class_create(frame, 0, buffer.ops, &empty_payload) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_storage_allocate(frame, 0, ordinary, zeroed, 16, 0) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_storage_allocate(frame, 0, (XrtBoundClass){buffer.plan, other.ops}, zeroed, 16, 0) ==
+        XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_storage_allocate(foreign_frame, 0, buffer, zeroed, 16, 0) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_storage_allocate(frame, 0, buffer, zeroed, -1, 0) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_storage_allocate(frame, 0, buffer, aligned, 1, 3) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_storage_allocate(frame, 0, buffer, aligned, 1, 0) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_buffer_storage_allocate(frame, 0, buffer, zeroed, 1, 8) == XRT_MANAGED_ARGUMENT);
+
+    OK(xrt_buffer_storage_allocate(frame, 0, buffer, zeroed, 4096, 0));
+    XrtManagedHeader *owner = slot_owner(frame, 0);
+    const uint8_t *bytes = NULL;
+    size_t length = 0;
+    int64_t observed = -1;
+    CHECK(xrt_buffer_storage_length(owner, other, &observed) == XRT_MANAGED_ARGUMENT && observed == -1);
+    OK(xrt_buffer_storage_length(owner, buffer, &observed));
+    OK(xrt_buffer_storage_bytes(owner, buffer, &bytes, &length));
+    CHECK(observed == 4096 && length == 4096 && bytes);
+    for (size_t i = 0; i < length; ++i) CHECK(!bytes[i]);
+    CHECK(xrt_buffer_storage_allocate(frame, 0, buffer, aligned, 16, 4096) == XRT_MANAGED_ARGUMENT);
+    CHECK(slot_owner(frame, 0) == owner);
+    XrtManagedLiveValues live = {0};
+    CHECK(xrt_billing_live_values(billing, &live) && live.bytes > 4096 && live.objects == 2);
+    XrtBillingStats before = xrt_billing_owner_stats(billing);
+    for (size_t fail_after = 0; fail_after < 2; ++fail_after) {
+        xrt_billing_owner_fail_after(billing, fail_after);
+        CHECK(xrt_buffer_storage_allocate(frame, 1, buffer, aligned, 16, 4096) == XRT_MANAGED_OOM);
+        xrt_billing_owner_fail_after(billing, SIZE_MAX);
+        XrtBillingStats after = xrt_billing_owner_stats(billing);
+        CHECK(before.blocks == after.blocks && before.bytes == after.bytes &&
+            slot_owner(frame, 0) == owner && !slot_owner(frame, 1));
+    }
+
+    OK(xrt_buffer_storage_allocate(frame, 1, buffer, aligned, 16, 4096));
+    OK(xrt_buffer_storage_bytes(slot_owner(frame, 1), buffer, &bytes, &length));
+    CHECK(bytes && !((uintptr_t)bytes % 4096) && length == 16);
+    OK(xrt_managed_slot_drop(frame, 1));
+    OK(xrt_buffer_storage_allocate(frame, 1, buffer, zeroed, 0, 0));
+    OK(xrt_buffer_storage_bytes(slot_owner(frame, 1), buffer, &bytes, &length));
+    CHECK(!bytes && !length);
+    OK(xrt_managed_root_destroy(&foreign_root));
+    OK(xrt_managed_root_destroy(&root));
+    CHECK(xrt_billing_live_values(billing, &live) && !live.bytes && !live.objects);
+    xrt_value_image_drop(&other_plans);
+    xrt_value_image_drop(&plans);
+    xrt_billing_owner_drop(foreign_billing);
+    xrt_billing_owner_drop(billing);
+}
+
 int main(void) {
+    buffer_storage_ownership();
     class_string_matrix_append();
     inline_class_append();
     file_stat_payload_facts();

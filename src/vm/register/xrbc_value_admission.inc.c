@@ -1553,6 +1553,22 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return !a.other && a.index == XR_NATIVE_CALLABLE_NET_RESOLVE_ALL && xr_rbc_module_code_owner(module) &&
             rbc_value_string(module,code,a.source,false) && rbc_value_array(module,code,a.result,true) &&
             rbc_value_kind(module,code,a.result) == XRT_VALUE_ARRAY_STRING;
+    case XR_RBC_VALUE_BUFFER_ALLOC: case XR_RBC_VALUE_BUFFER_LENGTH: {
+        bool allocate = a.operation == XR_RBC_VALUE_BUFFER_ALLOC;
+        uint32_t owner = allocate ? a.result : a.source;
+        if (!xr_rbc_module_code_owner(module) || !rbc_value_inline(module, code, owner, allocate)) return false;
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        const XrtValueImageType *type = &image->types[rbc_value_home(code, owner)->type - 1];
+        if (type->kind != XRT_VALUE_CLASS || type->class_storage != XR_NATIVE_DECLARATION_BUFFER_STORAGE)
+            return false;
+        if (!allocate) return a.index == XR_NATIVE_CALLABLE_BUFFER_LENGTH && !a.other &&
+            rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
+        return rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
+            (a.index == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ALIGNED ?
+                rbc_value_scalar(code, function, a.other, XR_RBC_BITS) :
+                !a.other && (a.index == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE ||
+                    a.index == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ZEROED));
+    }
     case XR_RBC_VALUE_NET_LISTEN: {
         const XrtValueImageType *type = rbc_value_host_nullable_element(module, code, a.result);
         return xr_rbc_module_code_owner(module) && !a.first && !a.count &&

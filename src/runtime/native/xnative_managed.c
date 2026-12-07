@@ -231,7 +231,8 @@ XR_FUNCDEF void xrt_managed_mark_literal_pending(XrtManagedHeader *value) {
 static XrtLiveValueDomain *live_value_domain(const XrtManagedHeader *value) {
     const XrtManagedOps *ops = value->ops;
     XrtLiveValueDomain *live = ops->billing->live_values;
-    return live && !xr_signed_rc_immortal(&ops->references) &&
+    return live && (!xr_signed_rc_immortal(&ops->references) ||
+        ops == &ops->billing->kinds[XRT_OWNER_KIND_BUFFER_BYTES].ops) &&
         !(atomic_load_explicit(&value->flags, memory_order_relaxed) & literal_backing) ? live : NULL;
 }
 static void live_value_retire(const XrtManagedHeader *value, size_t extent) {

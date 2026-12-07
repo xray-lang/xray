@@ -685,6 +685,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_HOST_TEXT_RESULT || i->op == XR_LIR_HOST_STRING_QUERY || i->op == XR_LIR_HOST_DIRECTORY ||
         i->op == XR_LIR_UNICODE_PROPERTY_ID || i->op == XR_LIR_UNICODE_HAS_PROPERTY ||
         i->op == XR_LIR_NET_CONNECT || i->op == XR_LIR_NET_CONN_CODE || i->op == XR_LIR_NET_CONN_CLOSE ||
+        i->op == XR_LIR_BUFFER_ALLOC || i->op == XR_LIR_BUFFER_LENGTH ||
         i->op == XR_LIR_NET_LISTEN || i->op == XR_LIR_NET_LISTENER_PORT || i->op == XR_LIR_NET_LISTENER_CLOSE ||
         i->op == XR_LIR_NET_ACCEPT || i->op == XR_LIR_NET_ACCEPT_DEADLINE ||
         i->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE || i->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||

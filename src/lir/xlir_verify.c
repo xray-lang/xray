@@ -476,6 +476,17 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_NET_CONN_CLOSE:
             return v->type == XR_LIR_UNIT && v->bits == XR_NATIVE_CALLABLE_NET_CONN_CLOSE &&
                 xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE;
+        case XR_LIR_BUFFER_ALLOC: {
+            bool aligned = v->bits == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ALIGNED;
+            return (aligned || v->bits == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE ||
+                    v->bits == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ZEROED) &&
+                v->operand_count == (aligned ? 2u : 1u) && a == XR_LIR_I64 &&
+                (!aligned || b == XR_LIR_I64) &&
+                xr_lir_class_storage(m, v->type) == XR_NATIVE_DECLARATION_BUFFER_STORAGE;
+        }
+        case XR_LIR_BUFFER_LENGTH:
+            return v->bits == XR_NATIVE_CALLABLE_BUFFER_LENGTH && v->type == XR_LIR_I64 &&
+                xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_BUFFER_STORAGE;
         case XR_LIR_NET_LISTEN: {
             XrLirTypeView result;
             return a == XR_LIR_I64 && b == XR_LIR_I64 && f->values[v->operands[2] - 1].type == XR_LIR_I1 &&
@@ -1322,6 +1333,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_NET_CONN_CODE && v->op != XR_LIR_NET_CONN_CLOSE && v->op != XR_LIR_NET_LISTEN &&
         v->op != XR_LIR_NET_LISTENER_PORT && v->op != XR_LIR_NET_LISTENER_CLOSE &&
         v->op != XR_LIR_NET_ACCEPT && v->op != XR_LIR_NET_ACCEPT_DEADLINE &&
+        v->op != XR_LIR_BUFFER_ALLOC && v->op != XR_LIR_BUFFER_LENGTH &&
         v->op != XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED && v->op != XR_LIR_CHECKED_EMPTY_ARRAY &&
         v->op != XR_LIR_CLASS_SCALAR_WRITE && v->op != XR_LIR_CLASS_STRING_WRITE &&
         v->op != XR_LIR_CLASS_ARRAY_WRITE && v->op != XR_LIR_CLASS_ARRAY_PUSH && v->op != XR_LIR_CLASS_ARRAY_REPEAT_BYTES &&

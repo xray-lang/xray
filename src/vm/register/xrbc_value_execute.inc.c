@@ -3155,6 +3155,33 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status == XRT_MANAGED_OK) status = rbc_value_publish_leaf(activation, access.result);
         break;
     }
+    case XR_RBC_VALUE_BUFFER_ALLOC: {
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+        XrtBoundClass binding = {0};
+        XrRbcValueClassResolver classes = {.stack=stack};
+        status = rbc_value_plan_set(module, stack);
+        if (status == XRT_MANAGED_OK) status = rbc_value_class_binding(&classes, home->type, &binding);
+        if (status != XRT_MANAGED_OK) break;
+        int64_t length = xr_rbc_signed(rbc_value_register(stack, activation, access.source)->bits);
+        int64_t alignment = access.other ? xr_rbc_signed(rbc_value_register(stack, activation, access.other)->bits) : 0;
+        status = xrt_buffer_storage_allocate(activation->frame, home->temporary_first_owner,
+            binding, access.index, length, alignment);
+        if (status == XRT_MANAGED_OK) status = rbc_value_publish_leaf(activation, access.result);
+        break;
+    }
+    case XR_RBC_VALUE_BUFFER_LENGTH: {
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.source);
+        const XrtManagedHeader *owner = NULL;
+        XrtBoundClass binding = {0};
+        XrRbcValueClassResolver classes = {.stack=stack};
+        status = rbc_value_class_binding(&classes, home->type, &binding);
+        if (status == XRT_MANAGED_OK)
+            status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), home, &owner);
+        int64_t length;
+        if (status == XRT_MANAGED_OK) status = xrt_buffer_storage_length(owner, binding, &length);
+        if (status == XRT_MANAGED_OK) rbc_value_register(stack, activation, access.result)->bits = (uint64_t)length;
+        break;
+    }
     case XR_RBC_VALUE_NET_LISTEN: {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
         const uint32_t type = activation->image->types[home->type - 1].nullable_element;

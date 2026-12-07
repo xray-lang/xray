@@ -896,6 +896,26 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         else c_format(c, "      if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, UINT32_C(%" PRIu32 ")); }\n", source);
         return true;
     }
+    if (v->op == XR_LIR_BUFFER_ALLOC) {
+        const XrLirValueHome *home = &c->homes->values[v->result];
+        c_values_ensure(c, source);
+        c_format(c, "    xrt_native_buffer_storage_allocate(&xrl_value_image, %u, xrl_frame, %zu, %u, ",
+            home->type, home->temporary_first_owner, (uint32_t)v->bits);
+        c_value(c, v->operands[0]);
+        c_text(c, ", ");
+        if (v->operand_count == 2) c_value(c, v->operands[1]);
+        else c_text(c, "INT64_C(0)");
+        c_format(c, ", %u);\n", source);
+        c_values_publish_leaf(c, v->result, source);
+        return true;
+    }
+    if (v->op == XR_LIR_BUFFER_LENGTH) {
+        c_format(c, "    v%" PRIu32 " = xrt_native_buffer_storage_length(&xrl_value_image, %u, ",
+            v->result, c->homes->values[v->operands[0]].type);
+        c_value(c, v->operands[0]);
+        c_format(c, ", %u);\n", source);
+        return true;
+    }
     if (v->op == XR_LIR_NET_LISTEN) {
         const XrLirValueHome *home = &c->homes->values[v->result];
         const XrtValueImageType *optional = &xr_lir_value_image_view(c->value_image)->types[home->type - 1];

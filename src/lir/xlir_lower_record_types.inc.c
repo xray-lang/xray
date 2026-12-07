@@ -256,6 +256,14 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 good = lower_receive_type(c, dependency);
                 continue;
             }
+            if (class_field && dependency == XR_XIR_BUFFER_STORAGE) {
+                if (!xir_mem_buffer_type(c->source->types, frame->type) ||
+                    description.module.length != sizeof(XR_NATIVE_BUFFER_STORAGE_MODULE) - 1 ||
+                    memcmp(description.module.bytes, XR_NATIVE_BUFFER_STORAGE_MODULE, description.module.length))
+                    good = lower_unsupported(c, "Buffer storage requires its owning Checked declaration");
+                else good = lower_receive_type(c, dependency);
+                continue;
+            }
             if ((record || tuple || node->kind == XR_XIR_TYPE_NULLABLE) && dependency == XR_XIR_JSON_VALUE) {
                 good = lower_receive_type(c, dependency);
                 continue;
