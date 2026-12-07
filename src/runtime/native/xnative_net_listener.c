@@ -20,31 +20,32 @@ typedef struct XrtListener {
     XrtManagedHeader header;
     xr_mutex_t lock;
     XrtListenerAccept *accepts;
-    xr_socket_t descriptor;
+    XrOsAcceptSource source;
     uint16_t port;
     bool closed;
 } XrtListener;
 
-static void listener_close_socket(XrtListener *owner, xr_socket_t socket) {
-    if (socket != XR_INVALID_SOCKET) {
-        xr_os_connect_close(&socket);
+static void listener_close_source(XrtListener *owner, XrOsAcceptSource source) {
+    if (source.descriptor != XR_INVALID_SOCKET) {
+        xr_os_accept_source_close(source);
         xrt_billing_finalizer_unregister(owner->header.ops->billing);
     }
 }
 
 /* A closing listener stops new work immediately. Its outstanding operations
  * still pin the descriptor through their OS completions. */
-static xr_socket_t listener_take_closed(XrtListener *owner) {
-    if (!owner->closed || owner->accepts) return XR_INVALID_SOCKET;
-    xr_socket_t descriptor = owner->descriptor;
-    owner->descriptor = XR_INVALID_SOCKET;
-    return descriptor;
+static XrOsAcceptSource listener_take_closed(XrtListener *owner) {
+    const XrOsAcceptSource empty = {.descriptor=XR_INVALID_SOCKET};
+    if (!owner->closed || owner->accepts) return empty;
+    XrOsAcceptSource source = owner->source;
+    owner->source = empty;
+    return source;
 }
 
 static void accept_interrupt(XrtListenerAccept *request, XrOsAcceptStatus reason) {
     if (!request->link || request->interrupted) return;
     request->interrupted = reason;
-    XR_CHECK(xr_os_accept_cancel(request->listener->descriptor, &request->operation),
+    XR_CHECK(xr_os_accept_cancel(&request->operation),
         "a live accept can be interrupted");
 }
 
@@ -55,9 +56,9 @@ static void listener_close(XrtListener *owner) {
         for (XrtListenerAccept *request = owner->accepts; request; request = request->next)
             accept_interrupt(request, XR_ACCEPT_CLOSED);
     }
-    xr_socket_t descriptor = listener_take_closed(owner);
+    XrOsAcceptSource source = listener_take_closed(owner);
     xr_mutex_unlock(&owner->lock);
-    listener_close_socket(owner, descriptor);
+    listener_close_source(owner, source);
 }
 
 static void listener_drop(XrtManagedHeader *header, void *context) {
@@ -111,7 +112,7 @@ static XrtManagedStatus listener_prepare(XrtBoundClass binding, XrtManagedHeader
     if (status == XRT_MANAGED_OK) {
         XrtListener *listener = (XrtListener *)pending.value;
         xr_mutex_init(&listener->lock);
-        listener->descriptor = XR_INVALID_SOCKET;
+        listener->source = (XrOsAcceptSource){.descriptor=XR_INVALID_SOCKET};
         status = xrt_managed_commit(&pending, owner);
         if (status != XRT_MANAGED_OK) xr_mutex_destroy(&listener->lock);
     }
@@ -126,7 +127,7 @@ static bool listener_open_socket(XrtManagedHeader *owner, XrtListenerOptions opt
     if (!xr_os_listener_open((uint16_t)options.port, backlog, options.force_ipv4, &socket, &listener->port))
         return false;
     xrt_billing_finalizer_register(owner->ops->billing);
-    listener->descriptor = socket;
+    listener->source.descriptor = socket;
     return true;
 }
 
@@ -226,7 +227,7 @@ XR_FUNC XrtManagedStatus xrt_listener_accept_start(XrtManagedHeader *header, con
     xr_mutex_lock(&owner->lock);
     request->result.status = accept_admission(owner, request);
     if (request->result.status == XR_ACCEPT_UNUSED) {
-        request->result = xr_os_accept_start(owner->descriptor, &request->operation);
+        request->result = xr_os_accept_start(&owner->source, &request->operation);
         if (request->result.status == XR_ACCEPT_PENDING) accept_link(owner, request);
     }
     xr_mutex_unlock(&owner->lock);
@@ -244,9 +245,10 @@ XR_FUNC void xrt_listener_accept_cancel(XrtListenerAccept *request) {
 XR_FUNC void xrt_listener_accept_await(XrtListenerAccept *request) {
     if (!request || request->result.status != XR_ACCEPT_PENDING) return;
     XrtListener *owner = request->listener;
-    /* The descriptor can't change while this request is linked. */
+    /* The source can't change while this request is linked. */
     xr_socket_t peer = XR_INVALID_SOCKET;
-    XrOsAcceptResult result = xr_os_accept_await(owner->descriptor, &request->operation, request->deadline_ms, &peer);
+    XrOsAcceptResult result = xr_os_accept_await(&owner->source, &owner->lock, &request->operation,
+        request->deadline_ms, &peer);
 
     xr_mutex_lock(&owner->lock);
     if (request->interrupted) result = (XrOsAcceptResult){request->interrupted, 0};
@@ -254,12 +256,14 @@ XR_FUNC void xrt_listener_accept_await(XrtListenerAccept *request) {
     if (result.status == XR_ACCEPT_OK) xrt_connect_socket_attach(request->connection, &peer);
     request->result = result;
     accept_unlink(request);
-    xr_socket_t descriptor = listener_take_closed(owner);
+    /* A Windows request event must close while the source keeps its Winsock
+     * reference. Unlinking under this lock has excluded further interrupts. */
+    xr_os_accept_dispose(&request->operation);
+    XrOsAcceptSource source = listener_take_closed(owner);
     xr_mutex_unlock(&owner->lock);
 
     xr_os_connect_close(&peer);
-    xr_os_accept_dispose(&request->operation);
-    listener_close_socket(owner, descriptor);
+    listener_close_source(owner, source);
 }
 
 XR_FUNC XrtManagedStatus xrt_listener_accept_take(XrtListenerAccept *request, XrOsAcceptResult *output,

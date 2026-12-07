@@ -21,104 +21,110 @@ static int accept_delay(uint64_t deadline_ms) {
 }
 
 #ifdef XR_OS_WINDOWS
-#include <mswsock.h>
+
+XR_FUNC XrOsAcceptResult xr_os_accept_start(XrOsAcceptSource *source, XrOsAcceptOperation *operation) {
+    WSAEVENT interrupt = WSACreateEvent();
+    if (interrupt == WSA_INVALID_EVENT) return (XrOsAcceptResult){XR_ACCEPT_IO, WSAGetLastError()};
+    if (source->ready == WSA_INVALID_EVENT) {
+        WSAEVENT ready = WSACreateEvent();
+        if (ready == WSA_INVALID_EVENT || WSAEventSelect(source->descriptor, ready, FD_ACCEPT) != 0) {
+            const int error = WSAGetLastError();
+            if (ready != WSA_INVALID_EVENT) (void)WSACloseEvent(ready);
+            (void)WSACloseEvent(interrupt);
+            return (XrOsAcceptResult){XR_ACCEPT_IO, error};
+        }
+        source->ready = ready;
+    }
+    operation->interrupt = interrupt;
+    return (XrOsAcceptResult){XR_ACCEPT_PENDING, 0};
+}
+
+XR_FUNC bool xr_os_accept_cancel(XrOsAcceptOperation *operation) {
+    return WSASetEvent(operation->interrupt) != FALSE;
+}
+
+static XrOsAcceptResult accept_try(const XrOsAcceptSource *source, xr_socket_t *empty) {
+    WSANETWORKEVENTS events = {0};
+    if (WSAEnumNetworkEvents(source->descriptor, source->ready, &events) != 0)
+        return (XrOsAcceptResult){XR_ACCEPT_IO, WSAGetLastError()};
+    const int event_error = (events.lNetworkEvents & FD_ACCEPT) ? events.iErrorCode[FD_ACCEPT_BIT] : 0;
+    /* Rearm FD_ACCEPT even when readiness reported an earlier peer error. */
+    xr_socket_t peer = accept(source->descriptor, NULL, NULL);
+    if (peer == XR_INVALID_SOCKET) {
+        const int failure = WSAGetLastError();
+        const int error = failure == WSAEWOULDBLOCK && event_error ? event_error : failure;
+        const bool retry = error == WSAEWOULDBLOCK || error == WSAECONNRESET || error == WSAECONNABORTED;
+        return (XrOsAcceptResult){retry ? XR_ACCEPT_PENDING : XR_ACCEPT_IO, retry ? 0 : error};
+    }
+    /* accept inherits event selection. Detach the peer from the listener's
+     * shared event before moving it to a different lifetime. */
+    int error = 0;
+    if (WSAEventSelect(peer, WSA_INVALID_EVENT, 0) != 0) error = WSAGetLastError();
+    else if (!SetHandleInformation((HANDLE)peer, HANDLE_FLAG_INHERIT, 0)) error = (int)GetLastError();
+    else error = xr_winsock_init();
+    if (error) {
+        (void)closesocket(peer);
+        return (XrOsAcceptResult){XR_ACCEPT_IO, error};
+    }
+    *empty = peer;
+    return (XrOsAcceptResult){XR_ACCEPT_OK, 0};
+}
+
+XR_FUNC XrOsAcceptResult xr_os_accept_await(const XrOsAcceptSource *source, xr_mutex_t *source_lock,
+    XrOsAcceptOperation *operation, uint64_t deadline, xr_socket_t *empty) {
+    const WSAEVENT events[] = {operation->interrupt, source->ready};
+    for (;;) {
+        const int delay = accept_delay(deadline);
+        if (!delay) return (XrOsAcceptResult){XR_ACCEPT_TIMEOUT, 0};
+        const DWORD ready = WSAWaitForMultipleEvents(2, events, FALSE, delay < 0 ? WSA_INFINITE : (DWORD)delay, FALSE);
+        if (ready == WSA_WAIT_TIMEOUT) continue;
+        if (ready == WSA_WAIT_EVENT_0) return (XrOsAcceptResult){XR_ACCEPT_CANCELLED, 0};
+        if (ready == WSA_WAIT_FAILED) return (XrOsAcceptResult){XR_ACCEPT_IO, WSAGetLastError()};
+        XR_CHECK(ready == WSA_WAIT_EVENT_0 + 1u, "the source waits only for readiness and cancellation");
+
+        /* Multiple waiters may wake on the same FD_ACCEPT. Consume the
+         * notification and perform the rearming accept in the same lock. */
+        xr_mutex_lock(source_lock);
+        const DWORD cancelled = WSAWaitForMultipleEvents(1, events, FALSE, 0, FALSE);
+        XrOsAcceptResult result;
+        if (cancelled == WSA_WAIT_TIMEOUT) result = accept_try(source, empty);
+        else if (cancelled == WSA_WAIT_EVENT_0) result = (XrOsAcceptResult){XR_ACCEPT_CANCELLED, 0};
+        else result = (XrOsAcceptResult){XR_ACCEPT_IO, WSAGetLastError()};
+        xr_mutex_unlock(source_lock);
+        if (result.status != XR_ACCEPT_PENDING) return result;
+    }
+}
 
 XR_FUNC void xr_os_accept_dispose(XrOsAcceptOperation *operation) {
-    xr_os_connect_close(&operation->peer);
-    (void)CloseHandle(operation->overlapped.hEvent);
+    (void)WSACloseEvent(operation->interrupt);
 }
 
-XR_FUNC XrOsAcceptResult xr_os_accept_start(xr_socket_t listener, XrOsAcceptOperation *operation) {
-    struct sockaddr_storage local = {0};
-    int bytes = (int)sizeof(local);
-    if (getsockname(listener, (struct sockaddr *)&local, &bytes) != 0)
-        return (XrOsAcceptResult){XR_ACCEPT_IO, WSAGetLastError()};
-    LPFN_ACCEPTEX accept_ex = NULL;
-    GUID extension = WSAID_ACCEPTEX;
-    DWORD copied = 0;
-    if (WSAIoctl(listener, SIO_GET_EXTENSION_FUNCTION_POINTER, &extension, (DWORD)sizeof(extension),
-        &accept_ex, (DWORD)sizeof(accept_ex), &copied, NULL, NULL) != 0)
-        return (XrOsAcceptResult){XR_ACCEPT_IO, WSAGetLastError()};
-    if (!accept_ex) return (XrOsAcceptResult){XR_ACCEPT_IO, WSAEOPNOTSUPP};
-    *operation = (XrOsAcceptOperation){.peer=XR_INVALID_SOCKET};
-    HANDLE event = CreateEventW(NULL, TRUE, FALSE, NULL);
-    if (!event) return (XrOsAcceptResult){XR_ACCEPT_IO, (int)GetLastError()};
-    operation->overlapped.hEvent = event;
-    int error = xr_winsock_init();
-    if (!error) {
-        operation->peer = WSASocketW(local.ss_family, SOCK_STREAM, IPPROTO_TCP, NULL, 0,
-            WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
-        if (operation->peer == XR_INVALID_SOCKET) {
-            error = WSAGetLastError();
-            xr_winsock_cleanup();
-        }
+XR_FUNC void xr_os_accept_source_close(XrOsAcceptSource owned) {
+    if (owned.ready == WSA_INVALID_EVENT) {
+        xr_os_connect_close(&owned.descriptor);
+        return;
     }
-    if (!error) {
-        if (accept_ex(listener, operation->peer, operation->addresses, 0, XR_ACCEPT_ADDRESS_SIZE,
-            XR_ACCEPT_ADDRESS_SIZE, &operation->received, &operation->overlapped))
-            return (XrOsAcceptResult){XR_ACCEPT_PENDING, 0};
-        error = WSAGetLastError();
-        operation->pending = error == ERROR_IO_PENDING;
-        if (operation->pending) return (XrOsAcceptResult){XR_ACCEPT_PENDING, 0};
-    }
-    xr_os_accept_dispose(operation);
-    return (XrOsAcceptResult){XR_ACCEPT_IO, error};
-}
-
-XR_FUNC bool xr_os_accept_cancel(xr_socket_t listener, XrOsAcceptOperation *operation) {
-    return !operation->pending || CancelIoEx((HANDLE)listener, &operation->overlapped) ||
-        GetLastError() == ERROR_NOT_FOUND;
-}
-
-static XrOsAcceptResult accept_completion(xr_socket_t listener, XrOsAcceptOperation *operation, uint64_t deadline) {
-    if (!operation->pending) return (XrOsAcceptResult){XR_ACCEPT_OK, 0};
-    DWORD ready;
-    int delay;
-    do {
-        delay = accept_delay(deadline);
-        ready = WaitForSingleObject(operation->overlapped.hEvent, delay < 0 ? INFINITE : (DWORD)delay);
-    } while (ready == WAIT_TIMEOUT && accept_delay(deadline) != 0);
-    DWORD flags = 0;
-    if (ready == WAIT_OBJECT_0) {
-        if (WSAGetOverlappedResult(listener, &operation->overlapped, &operation->received, FALSE, &flags))
-            return (XrOsAcceptResult){XR_ACCEPT_OK, 0};
-        const int error = WSAGetLastError();
-        XR_CHECK(error != WSA_IO_INCOMPLETE, "a signaled accept event carries completion");
-        return (XrOsAcceptResult){error == WSA_OPERATION_ABORTED ? XR_ACCEPT_CANCELLED : XR_ACCEPT_IO, error};
-    }
-    const int failure = ready == WAIT_TIMEOUT ? 0 : (int)GetLastError();
-    XR_CHECK(xr_os_accept_cancel(listener, operation), "a pinned accept can be cancelled");
-    (void)WSAGetOverlappedResult(listener, &operation->overlapped, &operation->received, TRUE, &flags);
-    return (XrOsAcceptResult){ready == WAIT_TIMEOUT ? XR_ACCEPT_TIMEOUT : XR_ACCEPT_IO, failure};
-}
-
-XR_FUNC XrOsAcceptResult xr_os_accept_await(xr_socket_t listener, XrOsAcceptOperation *operation,
-    uint64_t deadline, xr_socket_t *empty) {
-    XrOsAcceptResult result = accept_completion(listener, operation, deadline);
-    if (result.status != XR_ACCEPT_OK) return result;
-    if (setsockopt(operation->peer, SOL_SOCKET, SO_UPDATE_ACCEPT_CONTEXT, (const char *)&listener,
-        (int)sizeof(listener)) != 0 || xr_socket_set_nonblocking(operation->peer) != 0)
-        return (XrOsAcceptResult){XR_ACCEPT_IO, WSAGetLastError()};
-    *empty = operation->peer;
-    operation->peer = XR_INVALID_SOCKET;
-    return result;
+    (void)closesocket(owned.descriptor);
+    (void)WSACloseEvent(owned.ready);
+    xr_winsock_cleanup();
 }
 
 #else
 
-XR_FUNC XrOsAcceptResult xr_os_accept_start(xr_socket_t listener, XrOsAcceptOperation *operation) {
-    (void)listener;
+XR_FUNC XrOsAcceptResult xr_os_accept_start(XrOsAcceptSource *source, XrOsAcceptOperation *operation) {
+    (void)source;
     if (xr_os_connect_interrupt_open(operation->interrupt)) return (XrOsAcceptResult){XR_ACCEPT_PENDING, 0};
     return (XrOsAcceptResult){XR_ACCEPT_IO, errno};
 }
 
-XR_FUNC bool xr_os_accept_cancel(xr_socket_t listener, XrOsAcceptOperation *operation) {
-    (void)listener;
+XR_FUNC bool xr_os_accept_cancel(XrOsAcceptOperation *operation) {
     return xr_os_connect_interrupt(operation->interrupt[1]);
 }
 
-XR_FUNC XrOsAcceptResult xr_os_accept_await(xr_socket_t listener, XrOsAcceptOperation *operation,
-    uint64_t deadline, xr_socket_t *empty) {
+XR_FUNC XrOsAcceptResult xr_os_accept_await(const XrOsAcceptSource *source, xr_mutex_t *source_lock,
+    XrOsAcceptOperation *operation, uint64_t deadline, xr_socket_t *empty) {
+    (void)source_lock;
+    const xr_socket_t listener = source->descriptor;
     struct pollfd fds[] = {{.fd=operation->interrupt[0],.events=POLLIN}, {.fd=listener,.events=POLLIN}};
     for (;;) {
         const int delay = accept_delay(deadline);
@@ -147,6 +153,10 @@ XR_FUNC XrOsAcceptResult xr_os_accept_await(xr_socket_t listener, XrOsAcceptOper
 XR_FUNC void xr_os_accept_dispose(XrOsAcceptOperation *operation) {
     xr_os_connect_close(&operation->interrupt[0]);
     xr_os_connect_close(&operation->interrupt[1]);
+}
+
+XR_FUNC void xr_os_accept_source_close(XrOsAcceptSource owned) {
+    xr_os_connect_close(&owned.descriptor);
 }
 
 #endif

@@ -35,9 +35,10 @@ XR_FUNC XrtManagedStatus xrt_listener_port(const XrtManagedHeader *, const XrtVa
 /* Start and take run in the same live value root. An admitted request owns
  * its listener and result storage until take or drop. The request can't
  * move while a provider worker or concurrent cancel can access it. Await
- * runs on the provider, never a guest worker. The caller joins that work
- * before take or drop and retires the request before the value root. Zero
- * deadline means unlimited. */
+ * runs on the provider. Its caller joins the worker and withdraws every
+ * concurrent cancel callback before take or drop. Drop may synchronously
+ * withdraw an unstarted wait. The request retires before the value root.
+ * Zero deadline means unlimited. */
 XR_FUNC XrtManagedStatus xrt_listener_accept_start(XrtManagedHeader *, const XrtValuePlan *, XrtBoundClass,
     uint64_t deadline_ms, XrtListenerAccept *empty);
 XR_FUNC void xrt_listener_accept_cancel(XrtListenerAccept *);

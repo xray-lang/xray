@@ -33,12 +33,12 @@ typedef struct AcceptCompletionGate {
 } AcceptCompletionGate;
 static _Atomic(AcceptCompletionGate *) accept_gate;
 
-XR_FUNC XrOsAcceptResult xr_test_os_accept_await(xr_socket_t listener, XrOsAcceptOperation *,
-    uint64_t deadline, xr_socket_t *empty);
+XR_FUNC XrOsAcceptResult xr_test_os_accept_await(const XrOsAcceptSource *, xr_mutex_t *,
+    XrOsAcceptOperation *, uint64_t deadline, xr_socket_t *empty);
 
-XR_FUNC XrOsAcceptResult xr_os_accept_await(xr_socket_t listener, XrOsAcceptOperation *operation,
-    uint64_t deadline, xr_socket_t *empty) {
-    XrOsAcceptResult result = xr_test_os_accept_await(listener, operation, deadline, empty);
+XR_FUNC XrOsAcceptResult xr_os_accept_await(const XrOsAcceptSource *source, xr_mutex_t *source_lock,
+    XrOsAcceptOperation *operation, uint64_t deadline, xr_socket_t *empty) {
+    XrOsAcceptResult result = xr_test_os_accept_await(source, source_lock, operation, deadline, empty);
     AcceptCompletionGate *gate = atomic_load_explicit(&accept_gate, memory_order_acquire);
     if (gate) {
         CHECK(result.status == XR_ACCEPT_OK && *empty != XR_INVALID_SOCKET);
@@ -271,8 +271,11 @@ static void accept_waits(XrtManagedHeader *listener, XrtBoundClass binding, XrtB
     XrtManagedHeader *absent = NULL;
     CHECK(xrt_listener_accept_start(listener, binding.plan, connection, 1, &first) == XRT_MANAGED_OK);
     expect_accept(&first, XR_ACCEPT_TIMEOUT, &absent);
-    CHECK(xrt_listener_accept_start(listener, binding.plan, connection, xr_time_monotonic_ms() + 40, &first) ==
-        XRT_MANAGED_OK && first.result.status == XR_ACCEPT_PENDING);
+    CHECK(xrt_listener_accept_start(listener, binding.plan, connection, 0, &first) == XRT_MANAGED_OK &&
+        first.result.status == XR_ACCEPT_PENDING);
+    /* Set the short test deadline only after admission, before any worker
+     * can run. This exercises the provider timeout even on a busy host. */
+    first.deadline_ms = xr_time_monotonic_ms() + 40;
     xrt_listener_accept_await(&first);
     expect_accept(&first, XR_ACCEPT_TIMEOUT, &absent);
 
@@ -349,6 +352,46 @@ static void accept_cancel_completed(XrtManagedHeader *listener, XrtBoundClass bi
     xr_os_connect_close(&peer);
 }
 
+static void accept_pair(XrtManagedHeader *listener, XrtBoundClass binding, XrtBoundClass connection,
+    XrtBillingOwner *billing, bool ipv6, uint16_t port) {
+    XrtListenerAccept requests[2] = {0};
+    xr_thread_t workers[2];
+    xr_socket_t peers[2];
+    for (size_t i = 0; i < 2; ++i) {
+        CHECK(xrt_listener_accept_start(listener, binding.plan, connection, 0, &requests[i]) == XRT_MANAGED_OK &&
+            requests[i].result.status == XR_ACCEPT_PENDING);
+    }
+    for (size_t i = 0; i < 2; ++i) {
+        peers[i] = loopback_peer(ipv6, port);
+        const uint8_t marker = (uint8_t)i;
+        CHECK(xr_socket_send(peers[i], &marker, 1) == 1);
+    }
+    for (size_t i = 0; i < 2; ++i) {
+        requests[i].deadline_ms = xr_time_monotonic_ms() + 5000;
+        CHECK(xr_thread_create(&workers[i], drive_accept, &requests[i]));
+    }
+    unsigned seen = 0;
+    for (size_t i = 0; i < 2; ++i) {
+        CHECK(xr_thread_join(workers[i], NULL) == 0);
+        XrtManagedHeader *accepted = NULL;
+        expect_accept(&requests[i], XR_ACCEPT_OK, &accepted);
+        xr_socket_t descriptor = XR_INVALID_SOCKET;
+        CHECK(xrt_connect_socket_borrow(accepted, connection.plan, &descriptor));
+        uint8_t marker = 255;
+        CHECK(receive_marker(descriptor, &marker) == 1 && marker < 2);
+        const unsigned bit = 1u << marker;
+        CHECK(!(seen & bit));
+        seen |= bit;
+        xrt_managed_drop(accepted);
+    }
+    CHECK(seen == 3 && xrt_billing_finalizer_count(billing) == 1);
+    for (size_t i = 0; i < 2; ++i) {
+        uint8_t marker;
+        CHECK(receive_marker(peers[i], &marker) == 0);
+        xr_os_connect_close(&peers[i]);
+    }
+}
+
 static void accept_run(void *context) {
     const XrtLocationOwner *locations = context;
     XrtBillingOwner *billing = NULL;
@@ -385,6 +428,7 @@ static void accept_run(void *context) {
         CHECK(request.result.status == XR_ACCEPT_UNUSED && !request.listener);
         accept_waits(listener, binding, connection);
         accept_cancel_completed(listener, binding, connection, billing, ipv6, (uint16_t)port);
+        accept_pair(listener, binding, connection, billing, ipv6, (uint16_t)port);
 
         CHECK(xrt_listener_accept_start(listener, binding.plan, connection, xr_time_monotonic_ms() + 2000,
             &request) == XRT_MANAGED_OK && request.result.status == XR_ACCEPT_PENDING);
