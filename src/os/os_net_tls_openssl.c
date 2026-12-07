@@ -11,6 +11,7 @@
 #include <limits.h>
 #include <openssl/err.h>
 #include <openssl/ssl.h>
+#include <openssl/sslerr.h>
 #include <openssl/x509v3.h>
 #include <string.h>
 
@@ -21,6 +22,15 @@ typedef enum TlsOperation {
 struct XrOsTlsClientContext {
     SSL_CTX *provider;
 };
+
+struct XrOsTlsServerContext {
+    SSL_CTX *provider;
+};
+
+typedef struct TlsServerAlpn {
+    unsigned int length;
+    uint8_t wire[];
+} TlsServerAlpn;
 
 struct XrOsTlsClient {
     SSL *ssl;
@@ -140,6 +150,52 @@ static bool tls_alpn_valid(const uint8_t *wire, size_t length) {
     return true;
 }
 
+/* SSL retains its parent context, including the immutable callback data,
+ * even if the application retires the original server policy first. */
+static CRYPTO_ONCE server_alpn_once = CRYPTO_ONCE_STATIC_INIT;
+static int server_alpn_index = -1;
+
+static void tls_server_alpn_free(void *parent, void *pointer, CRYPTO_EX_DATA *data,
+    int index, long number, void *argument) {
+    (void)parent;
+    (void)data;
+    (void)index;
+    (void)number;
+    (void)argument;
+    xr_free(pointer);
+}
+
+static void tls_server_alpn_initialize(void) {
+    server_alpn_index = SSL_CTX_get_ex_new_index(0, NULL, NULL, NULL, tls_server_alpn_free);
+}
+
+static int tls_select_server_alpn(SSL *ssl, const unsigned char **selected, unsigned char *selected_length,
+    const unsigned char *offer, unsigned int offer_length, void *argument) {
+    (void)ssl;
+    const TlsServerAlpn *policy = argument;
+    unsigned char *choice = NULL;
+    if (SSL_select_next_proto(&choice, selected_length, policy->wire, policy->length,
+            offer, offer_length) != OPENSSL_NPN_NEGOTIATED) return SSL_TLSEXT_ERR_NOACK;
+    *selected = choice;
+    return SSL_TLSEXT_ERR_OK;
+}
+
+static XrOsTlsStatus tls_configure_server_alpn(SSL_CTX *context, const uint8_t *wire, size_t length) {
+    if (!length) return XR_OS_TLS_PREPARED;
+    if (!CRYPTO_THREAD_run_once(&server_alpn_once, tls_server_alpn_initialize) || server_alpn_index < 0)
+        return XR_OS_TLS_CONFIG;
+    TlsServerAlpn *policy = xr_malloc(sizeof(*policy) + length);
+    if (!policy) return XR_OS_TLS_OOM;
+    policy->length = (unsigned int)length;
+    memcpy(policy->wire, wire, length);
+    if (!SSL_CTX_set_ex_data(context, server_alpn_index, policy)) {
+        xr_free(policy);
+        return XR_OS_TLS_CONFIG;
+    }
+    SSL_CTX_set_alpn_select_cb(context, tls_select_server_alpn, policy);
+    return XR_OS_TLS_PREPARED;
+}
+
 static bool tls_dns_name(const char *host, size_t length) {
     size_t label = 0;
     for (size_t i = 0; i < length; ++i) {
@@ -195,6 +251,20 @@ static int tls_reject_password(char *buffer, int size, int writing, void *contex
     return 0;
 }
 
+static bool tls_configure_context(SSL_CTX *context) {
+    /* Host configuration cannot turn unauthenticated EOF into a close alert. */
+    SSL_CTX_clear_options(context, SSL_OP_IGNORE_UNEXPECTED_EOF);
+    SSL_CTX_set_quiet_shutdown(context, 0);
+    SSL_CTX_set_default_passwd_cb(context, tls_reject_password);
+    return SSL_CTX_set_min_proto_version(context, TLS1_2_VERSION) == 1;
+}
+
+static bool tls_context_identity(SSL_CTX *context, const char *cert, const char *key) {
+    return SSL_CTX_use_certificate_chain_file(context, cert) == 1 &&
+        SSL_CTX_use_PrivateKey_file(context, key, SSL_FILETYPE_PEM) == 1 &&
+        SSL_CTX_check_private_key(context) == 1;
+}
+
 XR_FUNC XrOsTlsStatus xr_os_tls_client_context_new(XrOsTlsClientContextOptions options,
     XrOsTlsClientContext **empty) {
     if (!empty || *empty || (options.cert_file == NULL) != (options.key_file == NULL) ||
@@ -204,15 +274,9 @@ XR_FUNC XrOsTlsStatus xr_os_tls_client_context_new(XrOsTlsClientContextOptions o
     SSL_CTX *context = SSL_CTX_new(TLS_client_method());
     if (!context) return tls_config_failure();
     SSL_CTX_set_verify(context, SSL_VERIFY_PEER, NULL);
-    /* Host configuration cannot turn unauthenticated EOF into a close alert. */
-    SSL_CTX_clear_options(context, SSL_OP_IGNORE_UNEXPECTED_EOF);
-    SSL_CTX_set_quiet_shutdown(context, 0);
-    SSL_CTX_set_default_passwd_cb(context, tls_reject_password);
-    const bool configured = SSL_CTX_set_min_proto_version(context, TLS1_2_VERSION) == 1 &&
+    const bool configured = tls_configure_context(context) &&
         tls_trust(context, options.ca_file) &&
-        (!options.cert_file || (SSL_CTX_use_certificate_chain_file(context, options.cert_file) == 1 &&
-            SSL_CTX_use_PrivateKey_file(context, options.key_file, SSL_FILETYPE_PEM) == 1 &&
-            SSL_CTX_check_private_key(context) == 1)) &&
+        (!options.cert_file || tls_context_identity(context, options.cert_file, options.key_file)) &&
         (!options.alpn_length || SSL_CTX_set_alpn_protos(context, options.alpn, (unsigned int)options.alpn_length) == 0);
     if (!configured) {
         XrOsTlsStatus status = tls_config_failure();
@@ -235,6 +299,73 @@ XR_FUNC void xr_os_tls_client_context_drop(XrOsTlsClientContext **owned) {
     *owned = NULL;
     SSL_CTX_free(policy->provider);
     xr_free(policy);
+}
+
+XR_FUNC XrOsTlsStatus xr_os_tls_server_context_new(XrOsTlsServerContextOptions options,
+    XrOsTlsServerContext **empty) {
+    if (!empty || *empty || !options.cert_file || !options.cert_file[0] ||
+            !options.key_file || !options.key_file[0] || !tls_alpn_valid(options.alpn, options.alpn_length))
+        return XR_OS_TLS_INVALID;
+    ERR_clear_error();
+    SSL_CTX *context = SSL_CTX_new(TLS_server_method());
+    if (!context) return tls_config_failure();
+    SSL_CTX_set_verify(context, options.require_client_certificate ?
+        SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT : SSL_VERIFY_NONE, NULL);
+    if (!tls_configure_context(context) || !tls_context_identity(context, options.cert_file, options.key_file) ||
+            ((options.ca_file || options.require_client_certificate) && !tls_trust(context, options.ca_file))) {
+        XrOsTlsStatus status = tls_config_failure();
+        SSL_CTX_free(context);
+        return status;
+    }
+    XrOsTlsStatus status = tls_configure_server_alpn(context, options.alpn, options.alpn_length);
+    if (status != XR_OS_TLS_PREPARED) {
+        SSL_CTX_free(context);
+        ERR_clear_error();
+        return status;
+    }
+    XrOsTlsServerContext *policy = xr_malloc(sizeof(*policy));
+    if (!policy) {
+        SSL_CTX_free(context);
+        return XR_OS_TLS_OOM;
+    }
+    *policy = (XrOsTlsServerContext){.provider=context};
+    *empty = policy;
+    return XR_OS_TLS_PREPARED;
+}
+
+XR_FUNC void xr_os_tls_server_context_drop(XrOsTlsServerContext **owned) {
+    if (!owned || !*owned) return;
+    XrOsTlsServerContext *policy = *owned;
+    *owned = NULL;
+    SSL_CTX_free(policy->provider);
+    xr_free(policy);
+}
+
+/* SSL already carries the verified policy and selected handshake role.
+ * This takes SSL on every path and takes the connected socket on success. */
+static XrOsTlsStatus tls_prepare_session(SSL *ssl, xr_socket_t *owned, uint64_t deadline,
+    XrOsTlsClient **empty) {
+    XrOsTlsClient *client = xr_calloc(1, sizeof(*client));
+    if (!client) {
+        SSL_free(ssl);
+        return XR_OS_TLS_OOM;
+    }
+    *client = (XrOsTlsClient){.ssl=ssl,.socket=XR_INVALID_SOCKET,.deadline_ms=deadline,
+        .status=XR_OS_TLS_PREPARED,.operation=TLS_HANDSHAKE};
+    XrOsTlsStatus status = XR_OS_TLS_PREPARED;
+    if (!tls_bind_socket(client)) status = tls_config_failure();
+    else if (deadline <= xr_time_monotonic_ms()) status = XR_OS_TLS_TIMEOUT;
+    else if (!tls_prepare_socket(*owned)) status = XR_OS_TLS_IO;
+    if (status != XR_OS_TLS_PREPARED) {
+        xr_os_tls_client_drop(&client);
+        ERR_clear_error();
+        return status;
+    }
+    SSL_set_mode(ssl, SSL_MODE_ENABLE_PARTIAL_WRITE);
+    client->socket = *owned;
+    *owned = XR_INVALID_SOCKET;
+    *empty = client;
+    return status;
 }
 
 XR_FUNC XrOsTlsStatus xr_os_tls_client_prepare(xr_socket_t *owned, const XrOsTlsClientContext *policy,
@@ -260,30 +391,25 @@ XR_FUNC XrOsTlsStatus xr_os_tls_client_prepare(xr_socket_t *owned, const XrOsTls
     ERR_clear_error();
     SSL *ssl = SSL_new(policy->provider);
     if (!ssl) return tls_config_failure();
-
-    XrOsTlsClient *client = xr_calloc(1, sizeof(*client));
-    if (!client) {
+    if (!tls_set_identity(ssl, host, host_length, &ip, ip_length)) {
+        XrOsTlsStatus status = tls_config_failure();
         SSL_free(ssl);
-        return XR_OS_TLS_OOM;
-    }
-    *client = (XrOsTlsClient){.ssl=ssl,.socket=XR_INVALID_SOCKET,.deadline_ms=options.deadline_ms,
-        .status=XR_OS_TLS_PREPARED,.operation=TLS_HANDSHAKE};
-    XrOsTlsStatus status = XR_OS_TLS_PREPARED;
-    if (!tls_set_identity(ssl, host, host_length, &ip, ip_length) || !tls_bind_socket(client))
-        status = tls_config_failure();
-    else if (options.deadline_ms <= xr_time_monotonic_ms()) status = XR_OS_TLS_TIMEOUT;
-    else if (!tls_prepare_socket(*owned)) status = XR_OS_TLS_IO;
-    if (status != XR_OS_TLS_PREPARED) {
-        xr_os_tls_client_drop(&client);
-        ERR_clear_error();
         return status;
     }
-    SSL_set_mode(ssl, SSL_MODE_ENABLE_PARTIAL_WRITE);
     SSL_set_connect_state(ssl);
-    client->socket = *owned;
-    *owned = XR_INVALID_SOCKET;
-    *empty = client;
-    return status;
+    return tls_prepare_session(ssl, owned, options.deadline_ms, empty);
+}
+
+XR_FUNC XrOsTlsStatus xr_os_tls_server_prepare(xr_socket_t *owned, const XrOsTlsServerContext *policy,
+    uint64_t deadline, XrOsTlsClient **empty) {
+    if (!owned || *owned == XR_INVALID_SOCKET || !empty || *empty || !policy || !deadline)
+        return XR_OS_TLS_INVALID;
+    if (deadline <= xr_time_monotonic_ms()) return XR_OS_TLS_TIMEOUT;
+    ERR_clear_error();
+    SSL *ssl = SSL_new(policy->provider);
+    if (!ssl) return tls_config_failure();
+    SSL_set_accept_state(ssl);
+    return tls_prepare_session(ssl, owned, deadline, empty);
 }
 
 static void tls_buffer_drop(XrOsTlsClient *client) {
@@ -393,8 +519,15 @@ static XrOsTlsStatus tls_handshake_step(XrOsTlsClient *client) {
     const int connected = SSL_do_handshake(client->ssl);
     const int error = connected == 1 ? SSL_ERROR_NONE : SSL_get_error(client->ssl, connected);
     if (error == SSL_ERROR_WANT_READ || error == SSL_ERROR_WANT_WRITE) return tls_io_error(error);
-    if (SSL_get_verify_result(client->ssl) != X509_V_OK) return XR_OS_TLS_VERIFY;
-    if (connected == 1 && SSL_get0_peer_certificate(client->ssl)) return XR_OS_TLS_CONNECTED;
+    if (SSL_get_verify_mode(client->ssl) & SSL_VERIFY_PEER) {
+        const unsigned long provider_error = ERR_peek_last_error();
+        if (SSL_get_verify_result(client->ssl) != X509_V_OK ||
+                (connected == 1 && !SSL_get0_peer_certificate(client->ssl)) ||
+                (ERR_GET_LIB(provider_error) == ERR_LIB_SSL &&
+                 ERR_GET_REASON(provider_error) == SSL_R_PEER_DID_NOT_RETURN_A_CERTIFICATE))
+            return XR_OS_TLS_VERIFY;
+    }
+    if (connected == 1) return XR_OS_TLS_CONNECTED;
     return tls_io_error(error);
 }
 

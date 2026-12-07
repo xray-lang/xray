@@ -30,6 +30,15 @@ static void extension(X509 *certificate, int id, const char *value) {
     X509_EXTENSION_free(ext);
 }
 
+static void key_identifier(X509 *certificate, X509 *issuer) {
+    X509V3_CTX context;
+    X509V3_set_ctx(&context, issuer ? issuer : certificate, certificate, NULL, NULL, 0);
+    X509_EXTENSION *ext = issuer ? X509V3_EXT_conf_nid(NULL, &context, NID_authority_key_identifier, "keyid:always") :
+        X509V3_EXT_conf_nid(NULL, &context, NID_subject_key_identifier, "hash");
+    CHECK(ext && X509_add_ext(certificate, ext, -1) == 1);
+    X509_EXTENSION_free(ext);
+}
+
 static X509 *certificate(EVP_PKEY *key, long serial, const char *name, X509 *issuer, const char *purpose) {
     X509 *cert = X509_new();
     CHECK(cert && X509_set_version(cert, 2) == 1);
@@ -50,6 +59,7 @@ static X509 *certificate(EVP_PKEY *key, long serial, const char *name, X509 *iss
     } else {
         extension(cert, NID_key_usage, "critical,keyCertSign,cRLSign");
     }
+    key_identifier(cert, issuer);
     return cert;
 }
 
@@ -75,14 +85,17 @@ static void make_identity(void) {
     X509 *server = certificate(server_key, 3, "tls.xray.test", ca, "serverAuth");
     X509 *common_name = certificate(server_key, 4, "tls.xray.test", ca, "serverAuth");
     X509 *client = certificate(client_key, 5, "Xray TLS test client", ca, "clientAuth");
+    X509 *untrusted = certificate(client_key, 6, "Xray untrusted TLS client", other, "clientAuth");
     extension(server, NID_subject_alt_name, "DNS:tls.xray.test,IP:127.0.0.1,IP:::1");
     write_certificate("ca.pem", ca, ca_key);
     write_certificate("other.pem", other, other_key);
     write_certificate("server.pem", server, ca_key);
     write_certificate("common-name.pem", common_name, ca_key);
     write_certificate("client.pem", client, ca_key);
+    write_certificate("untrusted-client.pem", untrusted, other_key);
     write_key("key.pem", server_key);
     write_key("client-key.pem", client_key);
+    X509_free(untrusted);
     X509_free(client);
     X509_free(common_name);
     X509_free(server);
@@ -164,6 +177,68 @@ static void record_free(void *context, void *allocation) {
 }
 
 static uint64_t operation_deadline(void) { return xr_time_monotonic_ms() + 5000; }
+
+static void run_server(uint16_t port, bool require_client) {
+    uint8_t alpn[] = {8, 'h', 't', 't', 'p', '/', '1', '.', '1', 2, 'h', '2'};
+    XrOsTlsServerContextOptions options = {
+        .cert_file="server.pem", .key_file="key.pem", .ca_file="ca.pem",
+        .alpn=alpn, .alpn_length=sizeof(alpn), .require_client_certificate=require_client
+    };
+    XrOsTlsServerContext *context = NULL;
+    XrOsTlsServerContextOptions bad = options;
+    bad.key_file = "client-key.pem";
+    CHECK(xr_os_tls_server_context_new(bad, &context) == XR_OS_TLS_CONFIG && !context);
+    bad = options;
+    --bad.alpn_length;
+    CHECK(xr_os_tls_server_context_new(bad, &context) == XR_OS_TLS_INVALID && !context);
+    CHECK(xr_os_tls_server_context_new(options, &context) == XR_OS_TLS_PREPARED);
+    memset(alpn, 0, sizeof(alpn));
+
+    xr_socket_t socket = connect_loopback(port, false);
+    const xr_socket_t original = socket;
+    XrOsTlsClient *session = NULL;
+    CHECK(xr_os_tls_server_prepare(&socket, context, xr_time_monotonic_ms(), &session) == XR_OS_TLS_TIMEOUT);
+    CHECK(socket == original && !session);
+    const uint64_t deadline = operation_deadline();
+    CHECK(xr_os_tls_server_prepare(&socket, context, deadline, &session) == XR_OS_TLS_PREPARED);
+    xr_os_tls_server_context_drop(&context);
+    CHECK(!context && socket == XR_INVALID_SOCKET && xr_os_tls_client_socket(session) == original);
+    const uint8_t *record = NULL;
+    size_t length = 0;
+    CHECK(!xr_os_tls_client_alpn(session, &record, &length));
+    XrOsTlsStatus status = drive(session, deadline);
+    if (status == XR_OS_TLS_VERIFY) {
+        CHECK(require_client && xr_os_tls_client_socket(session) == XR_INVALID_SOCKET &&
+            !xr_os_tls_client_alpn(session, &record, &length));
+        puts("client verification failed");
+    } else {
+        CHECK(status == XR_OS_TLS_CONNECTED && xr_os_tls_client_alpn(session, &record, &length));
+        if (length) {
+            CHECK(length == 8 && !memcmp(record, "http/1.1", length));
+            puts("accepted http/1.1");
+        } else puts("accepted without ALPN");
+        StorageProbe probe = {0};
+        const XrOsIoPolicy storage = {&probe, record_allocate, record_free};
+        const uint8_t message[] = {0, 0x80, 0xff}, reply[] = {0xff, 1, 0, 0x80};
+        uint64_t record_deadline = operation_deadline();
+        CHECK(xr_os_tls_client_read_begin(session, &storage, 8, record_deadline) == XR_OS_TLS_PREPARED);
+        CHECK(drive(session, record_deadline) == XR_OS_TLS_READ);
+        CHECK(xr_os_tls_client_record(session, &record, &length) && length == sizeof(message) &&
+            !memcmp(record, message, length));
+        record_deadline = operation_deadline();
+        CHECK(xr_os_tls_client_write_begin(session, &storage, reply, sizeof(reply),
+            record_deadline) == XR_OS_TLS_PREPARED);
+        CHECK(drive(session, record_deadline) == XR_OS_TLS_WRITTEN);
+        CHECK(xr_os_tls_client_record(session, &record, &length) && !record && length == sizeof(reply));
+        record_deadline = operation_deadline();
+        CHECK(xr_os_tls_client_shutdown_begin(session, record_deadline) == XR_OS_TLS_PREPARED);
+        CHECK(drive(session, record_deadline) == XR_OS_TLS_CLOSED && !probe.live &&
+            xr_os_tls_client_socket(session) == XR_INVALID_SOCKET);
+        puts("server close alerts exchanged");
+    }
+    xr_os_tls_client_drop(&session);
+    CHECK(!session);
+}
 
 static void exchange_records(XrOsTlsClient *client, const XrOsIoPolicy *storage, StorageProbe *probe) {
     enum { PAYLOAD_SIZE = 32769 };
@@ -326,6 +401,13 @@ static void run_client(uint16_t port, const char *host, const char *ca, int wait
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--make-identity")) {
         make_identity();
+        return 0;
+    }
+    if (argc == 4 && !strcmp(argv[1], "--server")) {
+        const int port = atoi(argv[2]);
+        CHECK(port > 0 && port <= UINT16_MAX);
+        CHECK(!strcmp(argv[3], "open") || !strcmp(argv[3], "require"));
+        run_server((uint16_t)port, !strcmp(argv[3], "require"));
         return 0;
     }
     CHECK(argc == 7 || argc == 8);

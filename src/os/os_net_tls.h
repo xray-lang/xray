@@ -19,6 +19,7 @@ typedef enum XrOsTlsStatus {
 
 typedef struct XrOsTlsClient XrOsTlsClient;
 typedef struct XrOsTlsClientContext XrOsTlsClientContext;
+typedef struct XrOsTlsServerContext XrOsTlsServerContext;
 typedef struct XrOsTlsClientContextOptions {
     const char *ca_file; /* NULL uses OpenSSL's default paths on POSIX. Windows requires explicit trust. */
     const char *cert_file, *key_file;
@@ -30,6 +31,12 @@ typedef struct XrOsTlsClientOptions {
     size_t hostname_length;
     uint64_t deadline_ms;
 } XrOsTlsClientOptions;
+typedef struct XrOsTlsServerContextOptions {
+    const char *cert_file, *key_file, *ca_file;
+    const uint8_t *alpn;
+    size_t alpn_length;
+    bool require_client_certificate;
+} XrOsTlsServerContextOptions;
 
 /* Prepare verified peer policy before scheduling I/O. OpenSSL owns the
  * settings it needs after return. Sessions retain their own provider
@@ -41,6 +48,14 @@ XR_FUNC void xr_os_tls_client_context_drop(XrOsTlsClientContext **owned);
  * socket slot. On failure the caller retains the socket. */
 XR_FUNC XrOsTlsStatus xr_os_tls_client_prepare(xr_socket_t *owned, const XrOsTlsClientContext *,
     XrOsTlsClientOptions, XrOsTlsClient **empty);
+/* Server preference orders the ALPN offer. The configured provider owns the
+ * certificate, trust and protocol bytes for all of its sessions. Accept
+ * takes the connected socket only on successful preparation and returns
+ * the same nonblocking record owner as the client operation. */
+XR_FUNC XrOsTlsStatus xr_os_tls_server_context_new(XrOsTlsServerContextOptions, XrOsTlsServerContext **empty);
+XR_FUNC void xr_os_tls_server_context_drop(XrOsTlsServerContext **owned);
+XR_FUNC XrOsTlsStatus xr_os_tls_server_prepare(xr_socket_t *owned, const XrOsTlsServerContext *,
+    uint64_t deadline_ms, XrOsTlsClient **empty);
 /* Each operation is serialized by the single provider caller. A successful
  * begin owns its buffer and absolute deadline through every retry. The
  * storage policy must remain valid through result retirement or drop.

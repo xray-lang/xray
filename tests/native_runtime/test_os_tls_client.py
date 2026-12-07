@@ -1,4 +1,4 @@
-"""Check OpenSSL transport against a separately configured loopback TLS server."""
+"""Check OpenSSL client and server transport against independent loopback TLS peers."""
 import os
 from pathlib import Path
 import socket
@@ -144,6 +144,8 @@ def check_records(binary, workspace, mode, status, *, mutual=False):
                         elif mode == "exchange":
                             with tls.unwrap():
                                 observations.append("both alerts")
+            except ConnectionError as error:
+                observations.append("transport aborted" if mode == "cancelled" else error)
             except Exception as error:
                 observations.append(error)
 
@@ -167,6 +169,59 @@ def check_records(binary, workspace, mode, status, *, mutual=False):
         finally:
             server.join(timeout=9)
         assert not server.is_alive() and observations == expected, observations
+
+
+def check_server(binary, workspace, *, require=False, identity=None, overlap=True):
+    context = ssl.create_default_context(cafile=str(workspace / "ca.pem"))
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.set_alpn_protocols(["h2", "http/1.1"] if overlap else ["xray-test"])
+    rejected = require and identity != "client.pem"
+    if rejected:
+        # With TLS 1.2 the client sees the alert during the handshake.
+        context.maximum_version = ssl.TLSVersion.TLSv1_2
+    if identity:
+        context.load_cert_chain(workspace / identity, workspace / "client-key.pem")
+    observations = []
+    with socket.socket(socket.AF_INET) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(8)
+
+        def exchange():
+            try:
+                # The TCP listener provides the address. The Xray peer has the TLS server role.
+                peer, _ = listener.accept()
+                with peer:
+                    peer.settimeout(6)
+                    with context.wrap_socket(peer, server_hostname="tls.xray.test", suppress_ragged_eofs=False) as tls:
+                        observations.append(tls.selected_alpn_protocol())
+                        tls.sendall(bytes([0, 0x80, 0xFF]))
+                        assert receive_exact(tls, 4) == bytes([0xFF, 1, 0, 0x80])
+                        with tls.unwrap():
+                            observations.append("both alerts")
+            except ssl.SSLError as error:
+                observations.append(error.reason if rejected else error)
+            except Exception as error:
+                observations.append(error)
+
+        client = Thread(target=exchange)
+        client.start()
+        try:
+            port = listener.getsockname()[1]
+            output = run([binary, "--server", port, "require" if require else "open"], workspace)
+        except AssertionError as error:
+            raise AssertionError(error, observations) from error
+        finally:
+            client.join(timeout=9)
+        assert not client.is_alive(), observations
+        if rejected:
+            assert output == b"client verification failed\n", output
+            alert = "TLSV1_ALERT_UNKNOWN_CA" if identity else "SSLV3_ALERT_HANDSHAKE_FAILURE"
+            assert observations == [alert], observations
+        else:
+            expected = b"accepted http/1.1\n" if overlap else b"accepted without ALPN\n"
+            assert output == expected + b"server close alerts exchanged\n", output
+            assert observations == ["http/1.1" if overlap else None, "both alerts"], observations
 
 
 def check_managed(binary, workspace, mode, *, ordinary_workers=False):
@@ -261,6 +316,11 @@ def main():
         check_records(binary, workspace, "late-alert", b"close deadline expired")
         check_records(binary, workspace, "unread", b"unread application data rejected")
         check_records(binary, workspace, "cancelled", b"pending record cancelled")
+        check_server(binary, workspace)
+        check_server(binary, workspace, overlap=False)
+        check_server(binary, workspace, require=True, identity="client.pem")
+        check_server(binary, workspace, require=True)
+        check_server(binary, workspace, require=True, identity="untrusted-client.pem")
         for mode in ("managed-exchange", "managed-close", "managed-cancel", "managed-reject"):
             check_managed(binary, workspace, mode)
         if os.name != "nt":
