@@ -7,7 +7,6 @@
  * test_host_pipe_wait.c - Root and shutdown ownership of external pipe work
  */
 #include "base/xmalloc.h"
-#include "os/os_pipe.h"
 #include "os/os_pipe_owned.h"
 #include "os/os_thread.h"
 #include "os/os_time.h"
@@ -25,7 +24,6 @@ typedef struct PipeWaitProbe {
     XrtExternalWait wait;
     XrtTaskHandle started;
     XrtTaskResult cancellation;
-    intptr_t writer;
     atomic_uint notifications;
     unsigned live, retired;
     bool fail, end_of_file, cancel_started;
@@ -61,26 +59,39 @@ static void notify(void *context) {
     xrt_sched_external_complete(&probe->wait);
 }
 
-static void retire(void *context) {
-    PipeWaitProbe *probe = context;
+static void close_operation(XrOsPipeOperation *operation) {
     for (unsigned retry = 0; retry < 5000; ++retry) {
         bool closed = false;
-        CHECK(xr_os_io_pipe_operation_close(&probe->operation, &closed) == XR_OS_IO_OK);
-        if (closed) {
-            CHECK(xr_os_io_pipe_dispose(&probe->pipe, &closed) == XR_OS_IO_OK && closed && !probe->live);
-            ++probe->retired;
-            return;
-        }
+        CHECK(xr_os_io_pipe_operation_close(operation, &closed) == XR_OS_IO_OK);
+        if (closed) return;
         xr_time_sleep_ns(UINT64_C(1000000));
     }
     CHECK(false);
 }
 
+static void retire(void *context) {
+    PipeWaitProbe *probe = context;
+    close_operation(&probe->operation);
+    bool closed = false;
+    CHECK(xr_os_io_pipe_dispose(&probe->pipe, &closed) == XR_OS_IO_OK && closed && !probe->live);
+    ++probe->retired;
+}
+
 static void *supply(void *context) {
-    const PipeWaitProbe *probe = context;
+    PipeWaitProbe *probe = context;
     const uint8_t bytes[] = {0, 128, 255};
+    const XrOsPipeRequest request = {.end=XR_OS_PIPE_WRITE, .bytes=bytes, .length=sizeof(bytes)};
+    XrOsPipeOperation operation = {0};
     xr_time_sleep_ns(UINT64_C(50000000));
-    CHECK(xr_pipe_write(probe->writer, bytes, sizeof(bytes)) == (int64_t)sizeof(bytes));
+    /* The root only awaits the read until this supplier has joined. */
+    CHECK(xr_os_io_pipe_begin(&probe->pipe, &request, NULL, &operation) == XR_OS_IO_OK);
+    XrOsPipeProgress progress = {0};
+    for (unsigned retry = 0; retry < 5000 && !progress.terminal; ++retry) {
+        CHECK(xr_os_io_pipe_poll(&operation, &progress) == XR_OS_IO_OK);
+        if (!progress.terminal) xr_time_sleep_ns(UINT64_C(1000000));
+    }
+    CHECK(progress.terminal && progress.status == XR_OS_IO_OK && progress.count == sizeof(bytes));
+    close_operation(&operation);
     return NULL;
 }
 
@@ -106,7 +117,6 @@ static void exercise(void *context) {
     if (probe->end_of_file) {
         CHECK(xr_os_io_pipe_close_end(&probe->pipe, XR_OS_PIPE_WRITE, &closed) == XR_OS_IO_OK && closed);
     } else {
-        CHECK(xr_os_io_pipe_borrow(&probe->pipe, XR_OS_PIPE_WRITE, &probe->writer) == XR_OS_IO_OK);
         CHECK(xr_thread_create(&supplier, supply, probe));
     }
     XrtTaskResult unused = {0};

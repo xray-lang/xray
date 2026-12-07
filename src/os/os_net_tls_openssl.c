@@ -29,7 +29,7 @@ struct XrOsTlsServerContext {
 
 typedef struct TlsServerAlpn {
     unsigned int length;
-    uint8_t wire[];
+    uint8_t *wire;
 } TlsServerAlpn;
 
 struct XrOsTlsClient {
@@ -187,6 +187,7 @@ static XrOsTlsStatus tls_configure_server_alpn(SSL_CTX *context, const uint8_t *
     TlsServerAlpn *policy = xr_malloc(sizeof(*policy) + length);
     if (!policy) return XR_OS_TLS_OOM;
     policy->length = (unsigned int)length;
+    policy->wire = (uint8_t *)(policy + 1);
     memcpy(policy->wire, wire, length);
     if (!SSL_CTX_set_ex_data(context, server_alpn_index, policy)) {
         xr_free(policy);
