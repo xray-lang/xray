@@ -107,16 +107,98 @@ static void consume_tls_read(XrtTlsPoller *poller, XrtManagedHeader *owner, cons
     xrt_tls_read_task_drop(&probe.operation);
 }
 
-static void tls_schedule_handshake_once(XrtTlsPoller *poller, XrtTlsConnect *connect,
-    XrOsTlsStatus status, uint64_t deadline) {
-    XrtTlsReadiness *watch = NULL;
-    CHECK(xrt_tls_ready_arm(poller, xrt_tls_connect_poll_socket(connect), status, deadline, &watch) ==
-        XRT_MANAGED_OK);
-    XrtTaskResult wake = {0};
-    CHECK(xrt_sched_await(xrt_execution_tasks(), XRT_TASK_PARKED, &wake) == XRT_MANAGED_OK);
-    XrOsTlsStatus ready;
-    while (!xrt_tls_ready_take(&watch, &ready)) xr_time_sleep_ns(UINT64_C(100000));
-    CHECK(ready == XR_OS_TLS_PREPARED);
+typedef enum TlsHandshakeAction { KEEP_HANDSHAKE, CLOSE_HANDSHAKE, CANCEL_HANDSHAKE } TlsHandshakeAction;
+
+typedef struct TlsHandshakeProbe {
+    XrtTlsHandshakeTask operation;
+    XrtTaskHandle consumer;
+    XrtManagedHeader *connection;
+    const XrtValuePlan *plan;
+    TlsHandshakeAction action;
+    const char *notice;
+    atomic_bool armed;
+} TlsHandshakeProbe;
+
+static void drop_tls_handshake(void *context) { (void)context; }
+
+static XrtTaskStep resume_tls_handshake(void *context, XrtTaskResult wake) {
+    TlsHandshakeProbe *probe = context;
+    XrtTaskHandle wait = xrt_tls_handshake_task_step(&probe->operation, wake, 1);
+    if (wait) {
+        if (wait == XRT_TASK_PARKED &&
+                !atomic_exchange_explicit(&probe->armed, true, memory_order_acq_rel) && probe->notice) {
+            FILE *notice = fopen(probe->notice, "wb");
+            CHECK(notice && fclose(notice) == 0);
+        }
+        return (XrtTaskStep){.wait_for=wait,.resume=resume_tls_handshake,.frame=probe,
+            .drop_frame=drop_tls_handshake,.wait_source=1};
+    }
+    XrtManagedStatus managed;
+    XrOsTlsStatus outcome;
+    XrtTaskResult cancellation = {0};
+    CHECK(xrt_tls_handshake_task_result(&probe->operation, &managed, &outcome, &cancellation) &&
+        managed == XRT_MANAGED_OK);
+    if (cancellation.kind == XRT_TASK_CANCELLED) return (XrtTaskStep){.result=cancellation};
+    return (XrtTaskStep){.result={.value=outcome}};
+}
+
+static XrtTaskStep start_tls_handshake(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    CHECK(!count);
+    return resume_tls_handshake(context, (XrtTaskResult){0});
+}
+
+static XrtTaskStep control_tls_handshake(void *context, XrtTaskResult wake) {
+    (void)wake;
+    TlsHandshakeProbe *probe = context;
+    if (!atomic_load_explicit(&probe->armed, memory_order_acquire))
+        return (XrtTaskStep){.wait_for=XRT_TASK_YIELD,.resume=control_tls_handshake,.frame=probe,
+            .drop_frame=drop_tls_handshake,.wait_source=1};
+    xr_socket_t forbidden = XR_INVALID_SOCKET;
+    XrtManagedHeader *secure = NULL;
+    CHECK(!xrt_connect_socket_borrow(probe->connection, probe->plan, &forbidden));
+    CHECK(xrt_connect_secure_acquire(probe->connection, probe->plan, &secure) == XRT_MANAGED_CLOSED && !secure);
+    if (probe->action == CLOSE_HANDSHAKE) CHECK(xrt_tls_handshake_task_request_close(&probe->operation));
+    else CHECK(xrt_sched_cancel(xrt_execution_tasks(), probe->consumer, 1) == XRT_MANAGED_OK);
+    return (XrtTaskStep){0};
+}
+
+static XrtTaskStep start_tls_handshake_control(void *context, uint32_t role, const int64_t *args, uint32_t count) {
+    (void)role; (void)args;
+    CHECK(!count);
+    return control_tls_handshake(context, (XrtTaskResult){0});
+}
+
+static XrOsTlsStatus consume_tls_handshake(XrtTlsPoller *poller, XrtTlsConnect *pending, const XrtValuePlan *plan,
+    TlsHandshakeAction action, const char *notice) {
+    TlsHandshakeProbe probe = {.connection=pending->upgrade.connection,.plan=plan,.action=action,.notice=notice};
+    atomic_init(&probe.armed, false);
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    CHECK(xrt_tls_connect_publish(pending) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_tls_handshake_task_adopt(&probe.operation, poller, pending, plan) == XRT_MANAGED_OK);
+    CHECK(!pending->stream && !pending->upgrade.connection);
+    CHECK(xrt_sched_spawn(scheduler, start_tls_handshake, &probe, 0, NULL, 0, &probe.consumer) == XRT_MANAGED_OK);
+    XrtTaskHandle controller = NULL;
+    if (action != KEEP_HANDSHAKE)
+        CHECK(xrt_sched_spawn(scheduler, start_tls_handshake_control, &probe, 0, NULL, 0, &controller) ==
+            XRT_MANAGED_OK);
+    XrtManagedStatus managed;
+    XrOsTlsStatus outcome;
+    XrtTaskResult result = {0}, cancellation = {0};
+    CHECK(xrt_sched_await(scheduler, probe.consumer, &result) == XRT_MANAGED_OK);
+    CHECK(xrt_tls_handshake_task_result(&probe.operation, &managed, &outcome, &cancellation) &&
+        managed == XRT_MANAGED_OK);
+    CHECK(result.kind == (action == CANCEL_HANDSHAKE ? XRT_TASK_CANCELLED : XRT_TASK_VALUE));
+    if (notice || controller) CHECK(atomic_load_explicit(&probe.armed, memory_order_acquire));
+    if (controller) {
+        CHECK(xrt_sched_await(scheduler, controller, &result) == XRT_MANAGED_OK && result.kind == XRT_TASK_VALUE);
+        CHECK(xrt_sched_release(scheduler, controller) == XRT_MANAGED_OK);
+        CHECK(outcome == XR_OS_TLS_CANCELLED);
+    }
+    CHECK(!probe.operation.waiting && !probe.operation.pending.stream);
+    CHECK(xrt_sched_release(scheduler, probe.consumer) == XRT_MANAGED_OK);
+    xrt_tls_handshake_task_drop(&probe.operation);
+    return outcome;
 }
 
 static XrtValuePlan *tls_test_class(XrtBillingOwner *billing, const XrtValuePlan *payload, uint32_t storage) {
@@ -236,12 +318,9 @@ static void managed_execution(void *userdata) {
     if (suspended) CHECK(xrt_tls_poller_new(scheduler, billing, &poller) == XRT_MANAGED_OK);
     if (!strcmp(probe->mode, "managed-cancel"))
         CHECK(xrt_connect_socket_close(owner, connection.plan) == XRT_MANAGED_OK);
-    do {
+    if (poller) tls_status = consume_tls_handshake(poller, &pending, connection.plan, KEEP_HANDSHAKE, NULL);
+    else do {
         CHECK(xrt_tls_connect_step(&pending, &tls_status) == XRT_MANAGED_OK);
-        if (poller && waiting(tls_status)) {
-            tls_schedule_handshake_once(poller, &pending, tls_status, deadline);
-            continue;
-        }
         if (waiting(tls_status)) wait_ready(xrt_tls_connect_poll_socket(&pending), tls_status, deadline);
     } while (waiting(tls_status));
     CHECK(!pending.upgrade.connection && !pending.stream);

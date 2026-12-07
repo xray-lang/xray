@@ -9,6 +9,7 @@
 #include "os/os_net_tls.h"
 #include "os/os_time.h"
 #include "runtime/native/xnative_execution.h"
+#include "runtime/native/xnative_net_listener.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_tls_client.h"
 #include "runtime/native/xnative_tls_task.h"
@@ -393,6 +394,7 @@ static void run_client(uint16_t port, const char *host, const char *ca, int wait
 }
 
 #include "test_tls_native_execution.inc.c"
+#include "test_tls_server_execution.inc.c"
 
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--make-identity")) {
@@ -404,6 +406,10 @@ int main(int argc, char **argv) {
         CHECK(port > 0 && port <= UINT16_MAX);
         CHECK(!strcmp(argv[3], "open") || !strcmp(argv[3], "require"));
         run_server((uint16_t)port, !strcmp(argv[3], "require"));
+        return 0;
+    }
+    if (argc == 4 && !strcmp(argv[1], "--managed-server")) {
+        run_managed_server(argv[2], atoi(argv[3]) != 0);
         return 0;
     }
     CHECK(argc == 7 || argc == 8);

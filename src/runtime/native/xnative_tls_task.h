@@ -10,6 +10,29 @@
 #include "xnative_tls_ready.h"
 #include "os/os_lock.h"
 
+typedef struct XrtTlsHandshakeTask {
+    xr_lock_t hold;
+    XrtTlsPoller *poller;
+    XrtTlsReadiness *waiting;
+    XrtTlsConnect pending;
+    const XrtValuePlan *connection_plan;
+    XrtTaskResult cancellation;
+    XrtManagedStatus status;
+    XrOsTlsStatus outcome;
+    bool closing, completed;
+} XrtTlsHandshakeTask;
+
+/* This moves the exclusive client or server handshake to the task only
+ * after an exact connection, poller and billing domain check. */
+XR_FUNC XrtManagedStatus xrt_tls_handshake_task_adopt(XrtTlsHandshakeTask *, XrtTlsPoller *,
+    XrtTlsConnect *, const XrtValuePlan *);
+XR_FUNC XrtTaskHandle xrt_tls_handshake_task_step(XrtTlsHandshakeTask *, XrtTaskResult wake, uint32_t source);
+/* A true request revokes the original alias. Readiness and transport retire
+ * before task result acknowledges the aborted handshake. */
+XR_FUNC bool xrt_tls_handshake_task_request_close(XrtTlsHandshakeTask *);
+XR_FUNC bool xrt_tls_handshake_task_result(XrtTlsHandshakeTask *, XrtManagedStatus *, XrOsTlsStatus *, XrtTaskResult *);
+XR_FUNC void xrt_tls_handshake_task_drop(XrtTlsHandshakeTask *);
+
 /* Keep this private receiver alive until both the close requester and the
  * reading task have left. The TLS caller transfers exclusive I/O to read. */
 typedef struct XrtTlsReadTask {

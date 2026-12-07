@@ -8,6 +8,106 @@
 #include "xnative_managed.h"
 #include "xnative_task_record.h"
 
+static void tls_task_cancellation(XrtTaskResult wake, uint32_t source, XrtTaskResult *owned) {
+    if (wake.kind == XRT_TASK_CANCELLED) *owned = wake;
+    if (owned->kind != XRT_TASK_CANCELLED && xrt_sched_cancel_due(xrt_execution_tasks()))
+        (void)xrt_native_task_take_cancel(source, owned);
+}
+
+XR_FUNC XrtManagedStatus xrt_tls_handshake_task_adopt(XrtTlsHandshakeTask *task, XrtTlsPoller *poller,
+    XrtTlsConnect *prepared, const XrtValuePlan *connection_plan) {
+    if (!task || task->poller || !prepared || !prepared->deadline_ms || !prepared->upgrade.connection ||
+            !xrt_tls_stream_borrow(prepared->stream) ||
+            !xrt_class_backing_matches(prepared->upgrade.connection, connection_plan) ||
+            !xrt_tls_poller_matches(poller, xrt_execution_tasks(), prepared->upgrade.connection->ops->billing))
+        return XRT_MANAGED_ARGUMENT;
+    *task = (XrtTlsHandshakeTask){.poller=poller,.pending=*prepared,.connection_plan=connection_plan};
+    xr_lock_init(&task->hold);
+    *prepared = (XrtTlsConnect){0};
+    return XRT_MANAGED_OK;
+}
+
+static XrtTaskHandle handshake_task_step(XrtTlsHandshakeTask *task, XrtTaskResult wake, uint32_t source) {
+    if (task->completed) return NULL;
+    tls_task_cancellation(wake, source, &task->cancellation);
+    const bool cancelled = task->closing || task->cancellation.kind == XRT_TASK_CANCELLED;
+    if (cancelled) xrt_tls_ready_cancel(task->waiting);
+    XrOsTlsStatus observed = XR_OS_TLS_PREPARED;
+    if (task->waiting && !xrt_tls_ready_take(&task->waiting, &observed)) return XRT_TASK_YIELD;
+    if (cancelled) task->outcome = XR_OS_TLS_CANCELLED;
+    else if (observed != XR_OS_TLS_PREPARED && observed != XR_OS_TLS_TIMEOUT) task->outcome = observed;
+    else {
+        /* The task owns the staged descriptor. A concurrent close only
+         * revokes the NetConn alias while OpenSSL verifies the peer. */
+        xr_lock_release(&task->hold);
+        const XrOsTlsStatus verified = xrt_tls_connect_advance(&task->pending);
+        xr_lock_acquire(&task->hold);
+        task->outcome = task->closing ? XR_OS_TLS_CANCELLED : verified;
+        if (task->outcome == XR_OS_TLS_WANT_READ || task->outcome == XR_OS_TLS_WANT_WRITE) {
+            XrtManagedStatus armed = xrt_tls_ready_arm(task->poller, xrt_tls_connect_poll_socket(&task->pending),
+                task->outcome, task->pending.deadline_ms, &task->waiting);
+            if (armed == XRT_MANAGED_OK) return XRT_TASK_PARKED;
+            task->outcome = xrt_tls_ready_failure(armed);
+        } else if (task->outcome == XR_OS_TLS_CONNECTED) {
+            tls_task_cancellation((XrtTaskResult){0}, source, &task->cancellation);
+            if (task->cancellation.kind == XRT_TASK_CANCELLED) task->outcome = XR_OS_TLS_CANCELLED;
+            else {
+                task->status = xrt_tls_connect_publish(&task->pending);
+                if (task->status == XRT_MANAGED_CLOSED) {
+                    task->outcome = XR_OS_TLS_CANCELLED;
+                    task->status = XRT_MANAGED_OK;
+                }
+            }
+        }
+    }
+    xrt_tls_connect_drop(&task->pending);
+    task->completed = true;
+    return NULL;
+}
+
+XR_FUNC XrtTaskHandle xrt_tls_handshake_task_step(XrtTlsHandshakeTask *task, XrtTaskResult wake, uint32_t source) {
+    XR_CHECK(task && task->poller, "resume an owned TLS handshake");
+    xr_lock_acquire(&task->hold);
+    XrtTaskHandle wait = handshake_task_step(task, wake, source);
+    xr_lock_release(&task->hold);
+    return wait;
+}
+
+XR_FUNC bool xrt_tls_handshake_task_request_close(XrtTlsHandshakeTask *task) {
+    XR_CHECK(task && task->poller, "close through an owned TLS handshake");
+    xr_lock_acquire(&task->hold);
+    const bool accepted = !task->completed;
+    if (accepted && !task->closing) {
+        task->closing = true;
+        XR_CHECK(xrt_connect_socket_close(task->pending.upgrade.connection, task->connection_plan) == XRT_MANAGED_OK,
+            "the close request carries the authenticated handshake connection");
+        xrt_tls_ready_cancel(task->waiting);
+    }
+    xr_lock_release(&task->hold);
+    return accepted;
+}
+
+XR_FUNC bool xrt_tls_handshake_task_result(XrtTlsHandshakeTask *task, XrtManagedStatus *status,
+    XrOsTlsStatus *outcome, XrtTaskResult *cancelled) {
+    if (!task || !task->poller || !status || !outcome || !cancelled) return false;
+    xr_lock_acquire(&task->hold);
+    const bool completed = task->completed;
+    if (completed) {
+        *status = task->status;
+        *outcome = task->outcome;
+        *cancelled = task->cancellation;
+    }
+    xr_lock_release(&task->hold);
+    return completed;
+}
+
+XR_FUNC void xrt_tls_handshake_task_drop(XrtTlsHandshakeTask *task) {
+    if (!task || !task->poller) return;
+    xrt_tls_ready_drop(&task->waiting);
+    xrt_tls_connect_drop(&task->pending);
+    *task = (XrtTlsHandshakeTask){0};
+}
+
 XR_FUNC XrtManagedStatus xrt_tls_read_task_begin(XrtTlsReadTask *task, XrtTlsPoller *poller,
     XrtManagedHeader *connection, const XrtValuePlan *plan, size_t maximum, uint64_t deadline) {
     if (!task || task->connection || !connection || !connection->ops || !plan ||
@@ -48,9 +148,7 @@ XR_FUNC XrtTaskHandle xrt_tls_read_task_step(XrtTlsReadTask *task, XrtTaskResult
         xr_lock_release(&task->hold);
         return NULL;
     }
-    if (wake.kind == XRT_TASK_CANCELLED) task->cancellation = wake;
-    if (task->cancellation.kind != XRT_TASK_CANCELLED && xrt_sched_cancel_due(xrt_execution_tasks()))
-        (void)xrt_native_task_take_cancel(source, &task->cancellation);
+    tls_task_cancellation(wake, source, &task->cancellation);
     const bool cancelled = task->closing || task->cancellation.kind == XRT_TASK_CANCELLED;
     if (cancelled) xrt_tls_ready_cancel(task->waiting);
     XrOsTlsStatus observed = XR_OS_TLS_PREPARED;

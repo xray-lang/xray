@@ -14,6 +14,7 @@ typedef struct XrtTlsStream XrtTlsStream;
 typedef struct XrtTlsConnect {
     XrtConnectUpgrade upgrade;
     XrtManagedHeader *stream;
+    uint64_t deadline_ms;
 } XrtTlsConnect;
 typedef struct XrtTlsConnectInput {
     XrtManagedHeader *connection;
@@ -26,10 +27,19 @@ typedef struct XrtTlsConnectInput {
 XR_FUNC XrtManagedStatus xrt_tls_context_bind(XrtBillingOwner *, const XrtValuePlan *, XrtManagedOps **);
 XR_FUNC XrtManagedStatus xrt_tls_context_create(XrtManagedFrame *, size_t slot, XrtBoundClass,
     XrOsTlsClientContextOptions, XrOsTlsStatus *);
+XR_FUNC XrtManagedStatus xrt_tls_server_context_create(XrtManagedFrame *, size_t slot, XrtBoundClass,
+    XrOsTlsServerContextOptions, XrOsTlsStatus *);
 /* The caller owns the provisional upgrade and serializes all steps until
  * verified publication or retirement. The original connection never lends
  * TCP during the provisional upgrade or after secure publication. */
 XR_FUNC XrtManagedStatus xrt_tls_connect_begin(const XrtTlsConnectInput *, XrtTlsConnect *, XrOsTlsStatus *);
+/* The server input carries only the peer deadline. Its context determines
+ * certificate verification policy. A role mismatch retains the TCP loan. */
+XR_FUNC XrtManagedStatus xrt_tls_accept_begin(const XrtTlsConnectInput *, XrtTlsConnect *, XrOsTlsStatus *);
+/* The caller verifies that suspension and cancellation have settled before
+ * taking the second step. Only a verified provider can be published. */
+XR_FUNC XrOsTlsStatus xrt_tls_connect_advance(XrtTlsConnect *);
+XR_FUNC XrtManagedStatus xrt_tls_connect_publish(XrtTlsConnect *);
 XR_FUNC XrtManagedStatus xrt_tls_connect_step(XrtTlsConnect *, XrOsTlsStatus *);
 XR_FUNC xr_socket_t xrt_tls_connect_poll_socket(const XrtTlsConnect *);
 XR_FUNC void xrt_tls_connect_drop(XrtTlsConnect *);

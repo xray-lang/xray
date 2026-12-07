@@ -288,6 +288,74 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
         assert not server.is_alive() and observations == expected[mode], observations
 
 
+def check_managed_server(binary, workspace, mode, *, ordinary_workers=False):
+    port_file = workspace / "server-port"
+    armed_file = workspace / "server-armed"
+    port_file.unlink(missing_ok=True)
+    armed_file.unlink(missing_ok=True)
+    observations = []
+    aborting = mode in ("server-close", "server-cancel", "server-timeout")
+    context = ssl.create_default_context(cafile=str(workspace / "ca.pem"))
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.set_alpn_protocols(["h2", "http/1.1"])
+    if mode == "server-reject":
+        context.maximum_version = ssl.TLSVersion.TLSv1_2
+    else:
+        context.load_cert_chain(workspace / "client.pem", workspace / "client-key.pem")
+
+    def connect():
+        try:
+            timeout = monotonic() + 6
+            address = None
+            while monotonic() < timeout:
+                try:
+                    text = port_file.read_text(encoding="ascii")
+                    if text.endswith("\n"):
+                        address = ("127.0.0.1", int(text))
+                        break
+                except FileNotFoundError:
+                    pass
+                sleep(0.001)
+            assert address is not None
+            with socket.create_connection(address, timeout=5) as peer:
+                while not armed_file.is_file() and monotonic() < timeout:
+                    sleep(0.001)
+                assert armed_file.is_file()
+                if aborting:
+                    assert peer.recv(1) == b""
+                    observations.append("closed")
+                    return
+                with context.wrap_socket(peer, server_hostname="tls.xray.test", suppress_ragged_eofs=False) as tls:
+                    observations.append(tls.selected_alpn_protocol())
+                    assert receive_exact(tls, 3) == bytes([0, 0x80, 0xFF])
+                    tls.sendall(bytes([0xFF, 0, 0x89, 0x0A]))
+                    assert tls.recv(1) == b""
+                    with tls.unwrap():
+                        observations.append("both alerts")
+        except ConnectionResetError as error:
+            observations.append("closed" if aborting else error)
+        except ssl.SSLError as error:
+            observations.append(error.reason if mode == "server-reject" else error)
+        except Exception as error:
+            observations.append(error)
+
+    client = Thread(target=connect)
+    client.start()
+    try:
+        output = run([binary, "--managed-server", mode, int(ordinary_workers)], workspace)
+        assert output == mode.encode() + b"\n", output
+    finally:
+        client.join(timeout=12)
+    expected = {
+        "server-exchange": ["http/1.1", "both alerts"],
+        "server-reject": ["SSLV3_ALERT_HANDSHAKE_FAILURE"],
+        "server-close": ["closed"],
+        "server-cancel": ["closed"],
+        "server-timeout": ["closed"],
+    }
+    assert not client.is_alive() and observations == expected[mode], observations
+
+
 def main():
     binary = Path(sys.argv[1]).resolve()
     with TemporaryDirectory(prefix="xray-tls-client-") as directory:
@@ -328,6 +396,8 @@ def main():
             for mode in ("managed-async-read", "managed-async-close", "managed-async-cancel",
                          "managed-async-timeout"):
                 check_managed(binary, workspace, mode, ordinary_workers=ordinary_workers)
+            for mode in ("server-exchange", "server-reject", "server-close", "server-cancel", "server-timeout"):
+                check_managed_server(binary, workspace, mode, ordinary_workers=ordinary_workers)
 
 
 if __name__ == "__main__":

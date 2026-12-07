@@ -11,23 +11,39 @@
 #include "xnative_values.h"
 #include "base/xchecks.h"
 
+typedef enum TlsContextRole { TLS_CLIENT_CONTEXT, TLS_SERVER_CONTEXT } TlsContextRole;
+
 typedef struct XrtTlsContext {
     XrtManagedHeader header;
-    XrOsTlsClientContext *policy;
+    TlsContextRole role;
+    union {
+        XrOsTlsClientContext *client;
+        XrOsTlsServerContext *server;
+    } policy;
 } XrtTlsContext;
+
+typedef union TlsContextOptions {
+    XrOsTlsClientContextOptions client;
+    XrOsTlsServerContextOptions server;
+} TlsContextOptions;
 
 struct XrtTlsStream {
     XrtManagedHeader header;
     XrOsTlsClient *client;
     atomic_bool task_active;
-    bool charged;
+    bool charged, verified_handshake;
 };
 
 static void tls_context_drop(XrtManagedHeader *header, void *unused) {
     (void)unused;
     XrtTlsContext *context = (XrtTlsContext *)header;
-    if (!context->policy) return;
-    xr_os_tls_client_context_drop(&context->policy);
+    if (context->role == TLS_SERVER_CONTEXT) {
+        if (!context->policy.server) return;
+        xr_os_tls_server_context_drop(&context->policy.server);
+    } else {
+        if (!context->policy.client) return;
+        xr_os_tls_client_context_drop(&context->policy.client);
+    }
     xrt_billing_finalizer_unregister(header->ops->billing);
 }
 
@@ -80,8 +96,8 @@ static XrtManagedStatus tls_current_billing(XrtBillingOwner **empty) {
     return root ? xrt_native_values_prepare(root, empty) : XRT_MANAGED_ARGUMENT;
 }
 
-XR_FUNC XrtManagedStatus xrt_tls_context_create(XrtManagedFrame *frame, size_t slot, XrtBoundClass binding,
-    XrOsTlsClientContextOptions options, XrOsTlsStatus *outcome) {
+static XrtManagedStatus tls_context_create(XrtManagedFrame *frame, size_t slot, XrtBoundClass binding,
+    TlsContextRole role, TlsContextOptions options, XrOsTlsStatus *outcome) {
     XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_active());
     if (!root || !frame || xrt_managed_frame_root(frame) != root || !outcome ||
             !tls_context_ops(binding.ops, binding.plan)) return XRT_MANAGED_ARGUMENT;
@@ -97,7 +113,10 @@ XR_FUNC XrtManagedStatus xrt_tls_context_create(XrtManagedFrame *frame, size_t s
     status = xrt_managed_prepare(binding.ops, sizeof(XrtTlsContext), &pending);
     if (status != XRT_MANAGED_OK) return status;
     XrtTlsContext *context = (XrtTlsContext *)pending.value;
-    XrOsTlsStatus configured = xr_os_tls_client_context_new(options, &context->policy);
+    context->role = role;
+    XrOsTlsStatus configured = role == TLS_SERVER_CONTEXT ?
+        xr_os_tls_server_context_new(options.server, &context->policy.server) :
+        xr_os_tls_client_context_new(options.client, &context->policy.client);
     XrtManagedHeader *owner = NULL;
     if (configured == XR_OS_TLS_PREPARED) {
         xrt_billing_finalizer_register(billing);
@@ -108,6 +127,16 @@ XR_FUNC XrtManagedStatus xrt_tls_context_create(XrtManagedFrame *frame, size_t s
     xrt_managed_drop(owner);
     if (status == XRT_MANAGED_OK) *outcome = configured;
     return status;
+}
+
+XR_FUNC XrtManagedStatus xrt_tls_context_create(XrtManagedFrame *frame, size_t slot, XrtBoundClass binding,
+    XrOsTlsClientContextOptions options, XrOsTlsStatus *outcome) {
+    return tls_context_create(frame, slot, binding, TLS_CLIENT_CONTEXT, (TlsContextOptions){.client=options}, outcome);
+}
+
+XR_FUNC XrtManagedStatus xrt_tls_server_context_create(XrtManagedFrame *frame, size_t slot, XrtBoundClass binding,
+    XrOsTlsServerContextOptions options, XrOsTlsStatus *outcome) {
+    return tls_context_create(frame, slot, binding, TLS_SERVER_CONTEXT, (TlsContextOptions){.server=options}, outcome);
 }
 
 static XrtManagedStatus tls_prepare_stream(XrtBillingOwner *billing, XrtManagedHeader **empty) {
@@ -131,11 +160,14 @@ XR_FUNC void xrt_tls_connect_drop(XrtTlsConnect *pending) {
     *pending = (XrtTlsConnect){0};
 }
 
-XR_FUNC XrtManagedStatus xrt_tls_connect_begin(const XrtTlsConnectInput *input,
-    XrtTlsConnect *pending, XrOsTlsStatus *outcome) {
+static XrtManagedStatus tls_connect_begin(const XrtTlsConnectInput *input,
+    TlsContextRole role, XrtTlsConnect *pending, XrOsTlsStatus *outcome) {
     if (!input || !input->connection || !input->context || !pending || pending->stream ||
-            pending->upgrade.connection || !outcome ||
+            pending->upgrade.connection || pending->deadline_ms || !outcome ||
             !tls_context_ops(input->context->ops, input->context_plan)) return XRT_MANAGED_ARGUMENT;
+    const XrtTlsContext *context = (const XrtTlsContext *)input->context;
+    if (context->role != role || (role == TLS_SERVER_CONTEXT &&
+            (input->peer.hostname || input->peer.hostname_length))) return XRT_MANAGED_ARGUMENT;
     XrtBillingOwner *billing = NULL;
     XrtManagedStatus status = tls_current_billing(&billing);
     if (status != XRT_MANAGED_OK) return status;
@@ -148,27 +180,57 @@ XR_FUNC XrtManagedStatus xrt_tls_connect_begin(const XrtTlsConnectInput *input,
         xrt_tls_connect_drop(pending);
         return status;
     }
-    const XrtTlsContext *context = (const XrtTlsContext *)input->context;
     XrtTlsStream *stream = (XrtTlsStream *)pending->stream;
-    *outcome = xr_os_tls_client_prepare(&pending->upgrade.descriptor, context->policy, input->peer, &stream->client);
+    *outcome = role == TLS_SERVER_CONTEXT ?
+        xr_os_tls_server_prepare(&pending->upgrade.descriptor, context->policy.server, input->peer.deadline_ms,
+            &stream->client) :
+        xr_os_tls_client_prepare(&pending->upgrade.descriptor, context->policy.client, input->peer, &stream->client);
     if (*outcome != XR_OS_TLS_PREPARED) {
         xrt_tls_connect_drop(pending);
         return XRT_MANAGED_OK;
     }
     stream->charged = xrt_connect_upgrade_move_charge(&pending->upgrade, billing);
     XR_CHECK(stream->charged, "a TLS session receives exactly its existing socket retirement charge");
+    pending->deadline_ms = input->peer.deadline_ms;
     return XRT_MANAGED_OK;
+}
+
+XR_FUNC XrtManagedStatus xrt_tls_connect_begin(const XrtTlsConnectInput *input,
+    XrtTlsConnect *pending, XrOsTlsStatus *outcome) {
+    return tls_connect_begin(input, TLS_CLIENT_CONTEXT, pending, outcome);
+}
+
+XR_FUNC XrtManagedStatus xrt_tls_accept_begin(const XrtTlsConnectInput *input,
+    XrtTlsConnect *pending, XrOsTlsStatus *outcome) {
+    return tls_connect_begin(input, TLS_SERVER_CONTEXT, pending, outcome);
+}
+
+XR_FUNC XrOsTlsStatus xrt_tls_connect_advance(XrtTlsConnect *pending) {
+    if (!pending || !pending->upgrade.connection) return XR_OS_TLS_INVALID;
+    XrtTlsStream *stream = xrt_tls_stream_borrow(pending->stream);
+    if (!stream) return XR_OS_TLS_INVALID;
+    if (!xrt_connect_upgrade_live(&pending->upgrade)) return XR_OS_TLS_CANCELLED;
+    XrOsTlsStatus outcome = xrt_tls_stream_step(stream);
+    stream->verified_handshake = outcome == XR_OS_TLS_CONNECTED;
+    return outcome;
+}
+
+XR_FUNC XrtManagedStatus xrt_tls_connect_publish(XrtTlsConnect *pending) {
+    XrtTlsStream *stream = pending ? xrt_tls_stream_borrow(pending->stream) : NULL;
+    if (!stream || !stream->verified_handshake) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status = xrt_connect_upgrade_finish(&pending->upgrade, &pending->stream);
+    if (status == XRT_MANAGED_OK) *pending = (XrtTlsConnect){0};
+    return status;
 }
 
 XR_FUNC XrtManagedStatus xrt_tls_connect_step(XrtTlsConnect *pending, XrOsTlsStatus *outcome) {
     if (!pending || !pending->stream || !pending->upgrade.connection || !outcome)
         return XRT_MANAGED_ARGUMENT;
-    XrtTlsStream *stream = (XrtTlsStream *)pending->stream;
-    *outcome = xrt_connect_upgrade_live(&pending->upgrade) ? xrt_tls_stream_step(stream) : XR_OS_TLS_CANCELLED;
+    *outcome = xrt_tls_connect_advance(pending);
     if (*outcome == XR_OS_TLS_WANT_READ || *outcome == XR_OS_TLS_WANT_WRITE) return XRT_MANAGED_OK;
     XrtManagedStatus status = XRT_MANAGED_OK;
     if (*outcome == XR_OS_TLS_CONNECTED) {
-        status = xrt_connect_upgrade_finish(&pending->upgrade, &pending->stream);
+        status = xrt_tls_connect_publish(pending);
         if (status == XRT_MANAGED_CLOSED) {
             *outcome = XR_OS_TLS_CANCELLED;
             status = XRT_MANAGED_OK;
