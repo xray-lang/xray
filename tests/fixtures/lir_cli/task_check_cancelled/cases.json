@@ -62,6 +62,12 @@
     "stderr": "",
     "set_env": {"XRAY_WORKERS": "1"}
   },
+  "yield_root_main_tail": {
+    "exit": 0,
+    "stdout": "first starts\nsecond\nroot\nfirst resumes\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "1"}
+  },
   "yield_tail_main": {
     "exit": 0,
     "stdout": "first starts\nsecond starts\nfirst resumes\nroot\n",

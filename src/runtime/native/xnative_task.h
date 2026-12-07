@@ -83,6 +83,8 @@ struct XrtScheduler {
     size_t record_count, free_count;
     XrtTask *first, *last, *unobserved;
     XrtTask *main_first, *main_last;
+    /* Main queue positions, advanced under the scheduler lock. */
+    uint64_t main_published, main_claimed;
     XrtTaskScope *scopes;
     XrtTaskBinding *root_bindings;
     /* Published once under the scheduler lock; any runner may read them. */
