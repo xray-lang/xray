@@ -24,10 +24,11 @@ typedef struct PipeWaitProbe {
     XrOsPipeOperation operation;
     XrtExternalWait wait;
     XrtTaskHandle started;
+    XrtTaskResult cancellation;
     intptr_t writer;
     atomic_uint notifications;
     unsigned live, retired;
-    bool fail;
+    bool fail, cancel_started;
 } PipeWaitProbe;
 
 static XrOsIoStatus allocate(void *context, size_t length, void **out) {
@@ -47,7 +48,10 @@ static void deallocate(void *context, void *memory) {
 
 static bool revoke(void *context) {
     PipeWaitProbe *probe = context;
-    CHECK(xr_os_io_pipe_cancel(&probe->operation) == XR_OS_IO_OK);
+    /* The operation remains registered. This wake lets the original task
+     * request cancellation and observe its outcome outside the scheduler
+     * lock, including a synchronous Windows syscall that just started. */
+    xrt_sched_unpark(probe->wait.scheduler, probe->wait.park);
     return false;
 }
 
@@ -116,13 +120,23 @@ static void drop_borrowed_frame(void *context) {
 }
 
 static XrtTaskStep cancelled_read(void *context, XrtTaskResult wake) {
-    (void)wake;
     PipeWaitProbe *probe = context;
+    if (wake.kind == XRT_TASK_CANCELLED) probe->cancellation = wake;
     XrOsPipeProgress progress = {0};
     CHECK(xr_os_io_pipe_poll(&probe->operation, &progress) == XR_OS_IO_OK);
+    if (!probe->cancel_started) {
+        /* The writer is still open and has supplied no bytes. */
+        CHECK(!progress.terminal);
+        CHECK(xr_os_io_pipe_cancel(&probe->operation) == XR_OS_IO_OK);
+        probe->cancel_started = true;
+    }
+    if (!progress.terminal)
+        return (XrtTaskStep){.wait_for=XRT_TASK_YIELD, .resume=cancelled_read, .frame=probe,
+            .drop_frame=drop_borrowed_frame};
     CHECK(progress.terminal && progress.status == XR_OS_IO_CANCELLED && !progress.count);
     retire(probe);
     xrt_sched_external_release(&probe->wait);
+    if (probe->cancellation.kind == XRT_TASK_CANCELLED) return (XrtTaskStep){.result=probe->cancellation};
     xrt_native_task_checkpoint(1);
     CHECK(false);
     return (XrtTaskStep){0};
@@ -151,18 +165,12 @@ static void cancel(void *context) {
     CHECK(xrt_sched_release(scheduler, probe->started) == XRT_MANAGED_OK);
     CHECK(xrt_sched_cancel(scheduler, task, 1) == XRT_MANAGED_OK);
     bool ready = true;
-    CHECK(xrt_sched_poll(scheduler, task, &ready, &result) == XRT_MANAGED_OK && !ready && !probe->retired);
+    CHECK(xrt_sched_poll(scheduler, task, &ready, &result) == XRT_MANAGED_OK &&
+        !ready && !probe->cancel_started && !probe->retired);
 
-    /* The provider retries a synchronous Windows cancellation until it
-     * reaches the syscall. The one-worker fixture holds the only processor. */
-    XrOsPipeProgress progress = {0};
-    for (unsigned retry = 0; !progress.terminal && retry < 5000; ++retry) {
-        CHECK(xr_os_io_pipe_poll(&probe->operation, &progress) == XR_OS_IO_OK);
-        if (!progress.terminal) xr_time_sleep_ns(UINT64_C(1000000));
-    }
-    CHECK(progress.terminal && progress.status == XR_OS_IO_CANCELLED);
     CHECK(xrt_sched_await(scheduler, task, &result) == XRT_MANAGED_OK && result.kind == XRT_TASK_CANCELLED);
-    CHECK(xrt_sched_release(scheduler, task) == XRT_MANAGED_OK && probe->retired == 1);
+    CHECK(xrt_sched_release(scheduler, task) == XRT_MANAGED_OK &&
+        probe->cancel_started && probe->retired == 1 && result.source_id == 1);
 }
 
 static void withdraw(void *context) {
