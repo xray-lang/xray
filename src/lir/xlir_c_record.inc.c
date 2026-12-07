@@ -17,6 +17,7 @@ static bool c_record_point(const XrLirInstructionView *v) {
         v->op == XR_LIR_HOST_FILE_OPEN_WRITE || v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_WRITE ||
         v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ || v->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY ||
         v->op == XR_LIR_HOST_TEXT_RESULT || v->op == XR_LIR_HOST_LOAD_AVERAGE || v->op == XR_LIR_HOST_DIRECTORY ||
+        v->op == XR_LIR_HOST_PROCESS_SIGNAL ||
         v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE || v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
         (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
         v->op == XR_LIR_CLASS_SCALAR_WRITE || v->op == XR_LIR_CLASS_STRING_WRITE ||
@@ -331,6 +332,14 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     }
     if (v->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY) {
         c_host_optional_string_query(c, v, source);
+        return;
+    }
+    if (v->op == XR_LIR_HOST_PROCESS_SIGNAL) {
+        c_format(c, "    v%" PRIu32 " = xrt_os_kill(", v->result);
+        c_value(c, v->operands[0]);
+        c_text(c, ", ");
+        c_value(c, v->operands[1]);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         return;
     }
     if (v->op == XR_LIR_HOST_LOAD_AVERAGE) {

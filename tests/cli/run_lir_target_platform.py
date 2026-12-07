@@ -6,6 +6,7 @@ import os
 import platform
 from pathlib import Path
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -73,9 +74,10 @@ def main() -> None:
     fixtures = root / "tests/fixtures/lir_cli/target_platform"
     args.output.mkdir(parents=True, exist_ok=True)
 
-    def run(command, cwd, stem):
+    def run(command, cwd, stem, **extra_environment):
         out, err = cwd / (stem + ".stdout"), cwd / (stem + ".stderr")
         child_environment = dict(environment, XRAY_TEST_OS_CWD=str(cwd))
+        child_environment.update(extra_environment)
         with out.open("xb") as stdout, err.open("xb") as stderr:
             status = run_child(list(map(str, command)), cwd=cwd, env=child_environment,
                                stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, timeout=30)
@@ -157,6 +159,27 @@ def main() -> None:
                     process.pid, stdout, stderr,
                 )
 
+        source = fixtures / "process_signal.xr"
+        signal_binary = native_dir / ("process_signal.exe" if os.name == "nt" else "process_signal")
+        built = run([binary, "build", source, "-o", signal_binary], native_dir, "process-signal-build")
+        assert built == (0, f"Built: {signal_binary}\n".encode(), b""), built
+        for command, cwd in (([binary, "run", source], vm_cwd), ([signal_binary], native_cwd)):
+            with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.buffer.read(1)"],
+                                  stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL) as child:
+                try:
+                    result = run(command, cwd.resolve(), "process-signal", XRAY_TEST_SIGNAL_PID=str(child.pid))
+                    assert result == (0, b"true\nfalse\ntrue\ntrue\n", b""), result
+                    exited = child.wait(timeout=10)
+                    if os.name == "nt":
+                        assert exited & 0xFFFFFFFF == 0xE0000001, exited
+                    else:
+                        assert exited == -signal.SIGTERM, exited
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+                        child.wait(timeout=10)
+
         source = fixtures / "loadavg.xr"
         load_binary = native_dir / ("loadavg.exe" if os.name == "nt" else "loadavg")
         built = run([binary, "build", source, "-o", load_binary], native_dir, "load-average-build")
@@ -188,7 +211,7 @@ def main() -> None:
 
         private_queries = [(name, "os") for name in (
             "__platform", "__arch", "__cpuCount", "__hostname", "__getcwd", "__uid", "__gid",
-            "__totalMemory", "__freeMemory", "__uptime", "__getpid", "__ppid", "__loadavg",
+            "__totalMemory", "__freeMemory", "__uptime", "__getpid", "__ppid", "__loadavg", "__kill",
         )]
         for private, owner in [*private_queries, ("__threadYield", "sys")]:
             source = fixtures / "private_platform.xr" if private == "__platform" else work / f"{private}.xr"

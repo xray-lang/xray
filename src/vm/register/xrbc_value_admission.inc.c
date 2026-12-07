@@ -1606,6 +1606,11 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return !a.source && !a.other && !a.first && !a.count && !a.window &&
             xr_native_host_shape(a.index) == XR_NATIVE_HOST_OWNED_STRING_QUERY &&
             rbc_value_string(module, code, a.result, true);
+    case XR_RBC_VALUE_HOST_PROCESS_SIGNAL:
+        return owned && !function->cleanup_only && !a.index && !a.first && !a.count && !a.window &&
+            rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
+            rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
+            rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
     case XR_RBC_VALUE_HOST_PROCESS_EXIT:
         return owned && !a.other && !a.result && !a.index &&
             rbc_value_scalar(code, function, a.source, XR_RBC_BITS);

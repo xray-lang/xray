@@ -585,6 +585,31 @@ static void managed_host_system_query(int64_t (*query)(uint32_t), bool parent) {
     xrt_locations_release(where);
 }
 
+static int64_t probe_current_process(uint32_t source) {
+    return xrt_os_kill(xrt_os_getpid(source), 0, source);
+}
+
+static void managed_host_process_probe(void) {
+    XrtLocationOwner *where = locations("process-probe-control.xr");
+    for (unsigned scenario = 1; scenario <= 3; ++scenario) {
+        XrtValueRoot root = {0};
+        XrtExecutionFailure failure = {0};
+        SystemQueryControl call = {.query=probe_current_process, .cancel_at=scenario == 3 ? UINT32_MAX : scenario, .result=-1};
+        const XrtHostExecutionControl control = {system_query_current, &call};
+        XrtExecutionStatus status = xrt_run_embedded_owned_controlled(where, &failure, system_query_root, &call,
+            &root, &control);
+        if (scenario == 3) {
+            CHECK(status == XRT_EXECUTION_COMPLETED && !failure.kind && call.result == 1 && call.polls >= 2);
+        } else {
+            CHECK(status == XRT_EXECUTION_FAILURE && call.result == -1 && failure.kind == XRT_FAILURE_VALUE &&
+                failure.detail.value.source_id == 1 && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
+            CHECK(call.polls == scenario);
+        }
+        CHECK(xrt_value_root_empty(&root));
+    }
+    xrt_locations_release(where);
+}
+
 typedef struct LoadAverageProbe {
     XrtBillingOwner *billing;
     XrtManagedFrame *frame;
@@ -2210,6 +2235,7 @@ int main(void) {
     managed_host_stat_control();
     managed_host_system_query(xrt_os_free_memory, false);
     managed_host_system_query(xrt_os_ppid, true);
+    managed_host_process_probe();
     managed_host_load_average();
     managed_host_file();
     managed_host_file_read();

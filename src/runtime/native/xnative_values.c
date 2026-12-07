@@ -869,11 +869,47 @@ XRAY_API int64_t xrt_os_total_memory(uint32_t source) {
     return bytes;
 }
 
+typedef struct NativeSystemCall {
+    XrtValueRoot *root;
+    XrtBillingOwner *billing;
+    SystemQuerySpill *pending;
+    XrOsSystemOwner local;
+} NativeSystemCall;
+
+static XrOsSystemOwner *native_system_owner(NativeSystemCall *call, bool owns_handle, uint32_t source) {
+    call->root = xrt_value_root_current(source);
+    if (!owns_handle) return &call->local;
+    /* Prepare independently owned storage before the provider acquires its
+     * right or handle. Returning a failed close must not require allocation. */
+    if (call->root->implicit) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtManagedStatus status = xrt_native_values_prepare(call->root, &call->billing);
+    void *storage = NULL;
+    if (status == XRT_MANAGED_OK)
+        status = xrt_managed_metadata_allocate(call->billing, sizeof(*call->pending), &storage);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    call->pending = storage;
+    *call->pending = (SystemQuerySpill){0};
+    return &call->pending->owner;
+}
+
+static void native_system_owner_finish(NativeSystemCall *call, XrOsIoStatus status) {
+    SystemQuerySpill *pending = call->pending;
+    XR_CHECK(!call->local.handle && (!pending || status != XR_OS_IO_OK || !pending->owner.handle),
+        "a successful system operation owns no native handle");
+    if (!pending) return;
+    if (!pending->owner.handle) {
+        xrt_managed_metadata_free(call->billing, pending, sizeof(*pending));
+        return;
+    }
+    struct XrtNativeValues *values = call->root->managed;
+    xrt_billing_finalizer_register(call->billing);
+    xr_lock_acquire(&values->spill_lock);
+    pending->next = values->pending_system_queries;
+    values->pending_system_queries = pending;
+    xr_lock_release(&values->spill_lock);
+}
+
 static int64_t native_system_query(uint32_t source, bool parent_process) {
-    XrtValueRoot *root = xrt_value_root_current(source);
-    XrOsSystemOwner local = {0}, *owner = &local;
-    XrtBillingOwner *billing = NULL;
-    SystemQuerySpill *pending = NULL;
 #if defined(XR_OS_WINDOWS)
     const bool owns_handle = parent_process;
 #elif defined(XR_OS_MACOS)
@@ -881,19 +917,8 @@ static int64_t native_system_query(uint32_t source, bool parent_process) {
 #else
     const bool owns_handle = false;
 #endif
-    if (owns_handle) {
-        /* The provider can retain a snapshot handle or Mach right on a failed
-         * close. Prepare an independently owned slot before acquisition. */
-        if (root->implicit) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-        XrtManagedStatus prepared = xrt_native_values_prepare(root, &billing);
-        void *storage = NULL;
-        if (prepared == XRT_MANAGED_OK)
-            prepared = xrt_managed_metadata_allocate(billing, sizeof(*pending), &storage);
-        if (prepared != XRT_MANAGED_OK) xrt_native_managed_failure(prepared, source);
-        pending = storage;
-        *pending = (SystemQuerySpill){0};
-        owner = &pending->owner;
-    }
+    NativeSystemCall call = {0};
+    XrOsSystemOwner *owner = native_system_owner(&call, owns_handle, source);
     const XrtHostExecutionControl *control = xrt_execution_host_control();
     int64_t result;
     XrOsIoStatus status;
@@ -904,20 +929,7 @@ static int64_t native_system_query(uint32_t source, bool parent_process) {
         status = !control || control->current(control->context) ?
             xr_os_io_free_memory(owner, &result) : XR_OS_IO_CANCELLED;
     }
-    XR_CHECK(!local.handle && (status != XR_OS_IO_OK || !owner->handle),
-        "a successful system query owns no native handle");
-    if (pending) {
-        if (owner->handle) {
-            struct XrtNativeValues *values = root->managed;
-            xrt_billing_finalizer_register(billing);
-            xr_lock_acquire(&values->spill_lock);
-            pending->next = values->pending_system_queries;
-            values->pending_system_queries = pending;
-            xr_lock_release(&values->spill_lock);
-        } else {
-            xrt_managed_metadata_free(billing, pending, sizeof(*pending));
-        }
-    }
+    native_system_owner_finish(&call, status);
     if (status == XR_OS_IO_OK && control && !control->current(control->context)) status = XR_OS_IO_CANCELLED;
     if (status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(status), source);
     return result;
@@ -932,6 +944,23 @@ XRAY_API int64_t xrt_os_getpid(uint32_t source) {
 }
 XRAY_API int64_t xrt_os_ppid(uint32_t source) {
     return native_system_query(source, true);
+}
+
+XRAY_API bool xrt_os_kill(int64_t pid, int64_t signal, uint32_t source) {
+#if defined(XR_OS_WINDOWS)
+    const bool owns_handle = true;
+#else
+    const bool owns_handle = false;
+#endif
+    NativeSystemCall call = {0};
+    XrOsSystemOwner *owner = native_system_owner(&call, owns_handle, source);
+    const XrtHostExecutionControl *control = xrt_execution_host_control();
+    bool result;
+    XrOsIoStatus status = xr_os_io_kill(owner, pid, signal, control ? control->context : NULL,
+        control ? control->current : NULL, &result);
+    native_system_owner_finish(&call, status);
+    if (status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(status), source);
+    return result;
 }
 
 XRAY_API double xrt_os_uptime(uint32_t source) {

@@ -12,6 +12,7 @@
 #include "vm/register/xrbc_ctfe.h"
 #include "vm/register/xrbc_lir.h"
 #include "vm/register/xrbc_value_homes.h"
+#include "vm/register/xrbc_value_code.h"
 #include "shared/xr_pod_state.h"
 #include "../lir/lir_record_fixture.h"
 
@@ -322,8 +323,26 @@ static void ctfe_admission_and_panic(void) {
     CHECK(!output.bits && !output.source_id && !output.panic_code && !output.locations);
 }
 
+static void raw_process_signal_requires_owned_code(void) {
+    const uint32_t word = XR_RBC_VALUE_ACCESS;
+    const XrRbcValueLocation locations[] = {{0}, {XR_RBC_VALUE_REGISTER, 0},
+        {XR_RBC_VALUE_REGISTER, 1}, {XR_RBC_VALUE_REGISTER, 2}};
+    XrRbcValueAccess access = {.operation=XR_RBC_VALUE_RETURN, .source=1};
+    const XrRbcValueCode description = {.locations=locations, .value_count=3, .accesses=&access, .access_count=1};
+    const XrRbcValueCode *descriptions[] = {&description};
+    const XrRbcFunction function = {.code=&word, .code_count=1, .register_count=3,
+        .parameter_count=2, .result_kind=XR_RBC_BITS};
+    const XrRbcModule module = {.functions=&function, .function_count=1,
+        .borrowed_value_codes=descriptions, .borrowed_value_code_count=1};
+
+    CHECK(xr_rbc_value_instruction_valid(&module, &function, 0));
+    access = (XrRbcValueAccess){.operation=XR_RBC_VALUE_HOST_PROCESS_SIGNAL, .source=1, .other=2, .result=3};
+    CHECK(!xr_rbc_value_instruction_valid(&module, &function, 0));
+}
+
 int main(void) {
     scalar_and_mapping(); inline_targets(); state_code_retirement(); scalar_entry_receives_state_descriptions();
     ctfe_fuel_and_bounds(); ctfe_recursive_growth(); ctfe_admission_and_panic();
+    raw_process_signal_requires_owned_code();
     puts("raw CodeImage State metadata and independent prepare passed"); return 0;
 }

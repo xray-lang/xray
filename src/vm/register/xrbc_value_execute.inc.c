@@ -3188,6 +3188,14 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         status = rbc_value_publish_leaf(activation, access.result);
         break;
     }
+    case XR_RBC_VALUE_HOST_PROCESS_SIGNAL: {
+        const XrRbcRegister *pid = rbc_value_register(stack, activation, access.source);
+        const XrRbcRegister *signal = rbc_value_register(stack, activation, access.other);
+        XrRbcRegister *output = rbc_value_register(stack, activation, access.result);
+        if (!pid || !signal || !output) return XR_RBC_INVALID;
+        output->bits = xrt_os_kill(xr_rbc_signed(pid->bits), xr_rbc_signed(signal->bits), source);
+        break;
+    }
     case XR_RBC_VALUE_HOST_PROCESS_EXIT: {
         const XrRbcRegister *code = rbc_value_register(stack, activation, access.source);
         if (!code) return XR_RBC_INVALID;
