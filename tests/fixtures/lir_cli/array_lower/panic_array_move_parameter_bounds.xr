@@ -1,0 +1,11 @@
+fn takeBytes(data: move Array<u8>, index: i64) -> u8 {
+    return data[index]
+}
+
+fn run() {
+    var source = Array<u8>(2)
+    source[1] = 17
+    print(takeBytes(move source, 3))
+}
+
+run()

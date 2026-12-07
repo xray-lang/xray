@@ -5061,7 +5061,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                 good = lower_string_borrow(f, b, &arguments[a]);
     }
     if (good && !method && lower_direct_call(c, c->function, i))
-        good = lower_consuming_call(f, b, callee_index, arguments, &selected);
+        good = lower_consuming_call(f, b, op, arguments, &selected);
     if (hidden && good) {
         arguments[parameters] = f->state;
         if (!f->state.id) {
@@ -5567,11 +5567,12 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             } else {
                 XrLirValue input = {0};
                 if (!lower_value(f, op->args[lower_state_new(op->op) ? 0 : 1], &input)) return false;
-                if (op->op == XR_XIR_CELL_NEW_TAKE && op->args[0] >= f->source->parameter_count) {
-                    /* The checked take already produced this one owned SSA value. */
+                if (op->op == XR_XIR_CELL_NEW_TAKE && (op->args[0] >= f->source->parameter_count ||
+                    lower_array_formal_adopted(f, op->args[0]))) {
+                    /* The take or consuming entry already produced this owner. */
                     f->current[cell] = input;
                 } else if (lower_managed_type(f->owner, f->cell_types[cell])) {
-                    /* The worker context holds its argument through execution. Give the local binding its own reference. */
+                    /* A borrowing entry gives the local binding its own owner. */
                     if (!lower_managed_copy(f, b, input, &f->current[cell])) return false;
                 } else f->current[cell] = input;
             }

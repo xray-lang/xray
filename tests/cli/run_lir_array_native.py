@@ -33,6 +33,7 @@ def main() -> None:
              "panic_map_index_missing", "panic_map_direct_missing", "panic_map_formal_missing", "panic_map_stationary_cleanup", "panic_nullable_managed", "callable_map_capture", "callable_map_value", "callable_unit_owned", "reject_owned_binding",
              "range_fill", "panic_range_negative", "panic_range_reversed", "panic_range_end",
              "snapshots", "array_local_move_cow", "array_local_move_cfg", "panic_array_local_move_bounds",
+             "array_move_parameter", "panic_array_move_parameter_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "array_class_elements", "bool_values",
              "byte_copy_before_write", "byte_bulk_append", "byte_repeat_from", "byte_repeat_field", "panic_byte_repeat_field_range",
              "class_byte_array_field", "class_readonly_scalar_array_field", "class_owned_class_field", "class_scalar_field", "large", "large_string",
@@ -178,6 +179,8 @@ def main() -> None:
             panic_location += b":7:13-7:13"
         if name == "panic_array_local_move_bounds":
             panic_location += b":5:5-5:5"
+        if name == "panic_array_move_parameter_bounds":
+            panic_location += b":2:5-2:5"
         if name in ("panic_array_reserve_negative", "panic_array_with_capacity_negative"):
             diagnostic = b"[Uncaught Panic] E0422:"
             panic_location = b""
@@ -209,6 +212,10 @@ def main() -> None:
             return
         generated_text = generated.read_text(encoding="utf-8")
         assert "({" not in generated_text
+        if name in ("array_move_parameter", "panic_array_move_parameter_bounds"):
+            transfers = 2 if name == "array_move_parameter" else 1
+            assert generated_text.count("xrt_managed_slot_take(") == transfers, name
+            assert generated_text.count("xrt_managed_slot_adopt(") == transfers, name
         if name in ("byte_repeat_field", "panic_byte_repeat_field_range"):
             assert "xrt_native_class_array_field_repeat_bytes(" in generated_text
         if name == "byte_repeat_field":

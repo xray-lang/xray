@@ -36,6 +36,8 @@ static bool lower_array_place_consumer(XrXirOp op, uint32_t a) {
         op == XR_XIR_HASH_KEYS || op == XR_XIR_HASH_VALUES);
 }
 
+static bool lower_array_take_call(const Lower *c, uint32_t instruction, uint32_t argument);
+
 static bool lower_array_flow_inventory(LowerFunction *f) {
     /* In a verified status body the only managed value is the caller's
      * borrowed formal. It dominates both successors without an owning Cell. */
@@ -120,13 +122,14 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
                     bool owner_use = op->op == XR_XIR_CELL_NEW_TAKE && !a;
                     if (class_take) owner_use |= (op->op == XR_XIR_CLASS_METHOD_REF && !a) ||
                         op->op == XR_XIR_RETURN || op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE;
+                    else owner_use |= lower_array_take_call(c, i, a);
                     if (!paired_takes || f->value_blocks[value] != b ||
                         !owner_use || paired_takes[value]) {
                         xr_free(paired_takes);
                         c->block = b;
                         c->instruction = i;
                         return lower_unsupported(c, class_take ? "Class move without one local ownership use" :
-                            "Array move without one local Cell initializer");
+                            "Array move without one local Cell initializer or consuming Array call");
                     }
                     paired_takes[value] = 1;
                     --unpaired_takes;
@@ -149,7 +152,7 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
         }
         xr_free(paired_takes);
         return lower_unsupported(c, class_take ? "Class move without one local ownership use" :
-            "Array move without one local Cell initializer");
+            "Array move without one local Cell initializer or consuming Array call");
     }
     xr_free(paired_takes);
     return true;
