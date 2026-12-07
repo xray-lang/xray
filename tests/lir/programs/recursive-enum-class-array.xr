@@ -1,0 +1,53 @@
+class Name {
+    text: string
+    init(text: string) { this.text = text }
+}
+
+class Attribute {
+    name: Name
+    value: string
+    init(name: Name, value: string) {
+        this.name = name
+        this.value = value
+    }
+}
+
+enum Node {
+    Element { name: Name, attributes: Array<Attribute> },
+    Branch { children: Array<Node> }
+}
+
+fn element(prefix: string) -> Node {
+    const name = Name(prefix)
+    var attributes: Array<Attribute> = [Attribute(name, prefix + "-owned")]
+    const node = Node.Element { name: name, attributes: attributes }
+    attributes.push(Attribute(Name("discarded"), "outside"))
+    print(len(attributes))
+    return node
+}
+
+fn show(node: Node) {
+    match (node) {
+        Node.Element { name, attributes } => {
+            print(name.text)
+            print(len(attributes))
+            print(attributes[0].name.text + ":" + attributes[0].value)
+        },
+        Node.Branch { children } => {
+            for (child in children) { show(child) }
+        },
+    }
+}
+
+fn exercise() {
+    const nested: Array<Node> = [element("first")]
+    var children: Array<Node> = [Node.Branch { children: nested }]
+    const alias = children
+    children.push(element("second"))
+    print(len(alias))
+    show(Node.Branch { children: alias })
+    print(len(children))
+    show(Node.Branch { children: children })
+}
+
+exercise()

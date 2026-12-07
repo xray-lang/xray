@@ -51,8 +51,12 @@ static XrLirStatus lir_import_dependencies(XrLirModule *target, const XrLirModul
             if (data->variant_count > largest_variants) largest_variants = data->variant_count;
             uint32_t total = 0;
             for (uint32_t v = 0; v < data->variant_count; ++v) {
-                for (uint32_t f = 0; f < data->variants[v].field_count; ++f)
-                    lir_import_dependency(needed, data->fields[data->variants[v].field_begin + f].type);
+                for (uint32_t f = 0; f < data->variants[v].field_count; ++f) {
+                    const XrLirRecordField *field = &data->fields[data->variants[v].field_begin + f];
+                    lir_import_dependency(needed, field->type);
+                    if (data->record.flags == LIR_SUM_RECURSIVE_ARRAY && field->array_element != XR_LIR_TYPE_COUNT + n)
+                        lir_import_dependency(needed, field->array_element);
+                }
                 total += data->variants[v].field_count;
             }
             if (total > largest_sum) largest_sum = total;
@@ -118,8 +122,15 @@ static XrLirStatus lir_import_dependencies(XrLirModule *target, const XrLirModul
         }
         if (shape.kind == XR_LIR_TYPE_SUM && record.flags == LIR_SUM_RECURSIVE_ARRAY) {
             XrLirType source_self = XR_LIR_TYPE_COUNT + n;
-            for (uint32_t f = 0; f < sum_fields; ++f)
-                if (fields[f].type == XR_LIR_ARRAY && fields[f].array_element == source_self) fields[f].array_element = 0;
+            for (uint32_t f = 0; f < sum_fields && status == XR_LIR_OK; ++f) {
+                if (fields[f].type != XR_LIR_ARRAY) continue;
+                if (fields[f].array_element == source_self) fields[f].array_element = XR_LIR_TYPE_INVALID;
+                else if (fields[f].array_element >= XR_LIR_TYPE_COUNT) {
+                    fields[f].array_element = lir_imported_dependency(mapping, fields[f].array_element);
+                    status = xr_lir_require_inline_array_element(target, fields[f].array_element);
+                }
+            }
+            if (status != XR_LIR_OK) break;
             record.flags = 0;
             status = xr_lir_internal_recursive_array_sum(target, &record, fields, sum_fields,
                 variants, shape.count, &mapping[n]);

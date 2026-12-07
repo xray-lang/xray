@@ -227,6 +227,7 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
         } else if (field.type == XR_LIR_ARRAY) {
             if (!lir_type_element_valid(m, (XrLirTypeView){XR_LIR_TYPE_NULLABLE, XR_LIR_ARRAY, 0},
                     field.array_element, ordinal) || (recursive_array &&
+                        !xr_lir_class_reference_array_element(m, field.array_element) &&
                         (xr_lir_internal_array_family(field.array_element) == UINT32_MAX ||
                             xr_lir_task_handle(field.array_element)))) return false;
         } else if (field.array_element || (recursive_array && field.type != XR_LIR_STRING &&

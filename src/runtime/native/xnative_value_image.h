@@ -286,6 +286,14 @@ static inline bool xrt_value_image_recursive_array_pair(const XrtValueImage *ima
     return false;
 }
 
+static inline bool xrt_value_image_ordinary_class(const XrtValueImage *image, uint32_t id) {
+    const XrtValueImageType *type = &image->types[id - 1];
+    return type->kind == XRT_VALUE_CLASS && !type->class_storage && type->element && type->element < id &&
+        image->types[type->element - 1].kind == XRT_VALUE_RECORD &&
+        type->size == sizeof(XrtManagedHeader *) && type->alignment == _Alignof(XrtManagedHeader *) &&
+        type->owned_count == 1 && !type->dynamic_owners;
+}
+
 static inline bool xrt_value_image_array_sum_shape(const XrtValueImage *image, uint32_t index, bool recursive) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
@@ -298,14 +306,14 @@ static inline bool xrt_value_image_array_sum_shape(const XrtValueImage *image, u
         uint32_t type = image->slots[row->first_field + f].type;
         if (!type || type > index) return false;
         const XrtValueImageType *field = &image->types[type - 1];
-        bool backedge = paired && type == index && field->size == sizeof(XrtManagedHeader *) &&
-            field->alignment == _Alignof(XrtManagedHeader *);
-        bool class_leaf = paired && field->kind == XRT_VALUE_CLASS && !field->class_storage &&
-            field->element && field->element < type && image->types[field->element - 1].kind == XRT_VALUE_RECORD &&
-            field->size == sizeof(XrtManagedHeader *) && field->alignment == _Alignof(XrtManagedHeader *);
-        bool owned = backedge || class_leaf || field->kind == XRT_VALUE_STRING ||
+        bool handle = field->size == sizeof(XrtManagedHeader *) && field->alignment == _Alignof(XrtManagedHeader *);
+        bool backedge = paired && type == index && handle;
+        bool class_leaf = paired && xrt_value_image_ordinary_class(image, type);
+        bool class_array = paired && handle && field->kind == XRT_VALUE_ARRAY_INLINE &&
+            field->element && field->element < type && xrt_value_image_ordinary_class(image, field->element);
+        bool owned = backedge || class_leaf || class_array || field->kind == XRT_VALUE_STRING ||
             xrt_value_kind_is_scalar_array(field->kind);
-        if ((!backedge && !class_leaf && !xrt_value_array_sum_field(field->kind)) || field->dynamic_owners ||
+        if ((!owned && !xrt_value_array_sum_field(field->kind)) || field->dynamic_owners ||
             field->owned_count != (uint32_t)owned) return false;
         dynamic |= owned;
     }

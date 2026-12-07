@@ -39,14 +39,14 @@ static bool lower_inline_array_enum(const Lower *c, XrXirType type) {
         if (xr_xir_compile_description_field(context, &description, n, &field) != XR_XIR_OK || !field.resolved ||
             field.type == XR_XIR_UNIT) return false;
         XrLirType physical = lower_type(c, field.type);
-        if (xr_xir_type_is_array(c->source->types, field.type) &&
-            xr_xir_array_element(c->source->types, field.type) == type &&
-            description.instance && !description.instance->argument_count) {
+        XrXirType array_element = xr_xir_array_element(c->source->types, field.type);
+        if (array_element == type && description.instance && !description.instance->argument_count) {
             backedge = true;
             continue;
         }
-        if (xr_xir_type_is_class(c->source->types, field.type)) {
-            const XrXirNominalNativeRecord *native = xr_xir_nominal_native_record(c->source->types, field.type);
+        XrXirType leaf = array_element != XR_XIR_UNIT ? array_element : field.type;
+        if (xr_xir_type_is_class(c->source->types, leaf)) {
+            const XrXirNominalNativeRecord *native = xr_xir_nominal_native_record(c->source->types, leaf);
             if (!native || native->native_id) return false;
             /* Receiving the class still requires its Checked acyclicity proof. */
             class_leaf = true;
@@ -267,7 +267,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 if (array_element) dependency = array_element;
             }
             ++frame->next;
-            if (class_field || tuple) {
+            if (class_field || tuple || enumeration) {
                 XrXirType element = lower_inline_array_source_element(c, dependency);
                 if (element && xr_xir_type_is_class(c->source->types, element)) {
                     XrLirType physical = lower_constructed_type(c, element);
