@@ -1,0 +1,8 @@
+import io
+
+class Unrelated {
+    raw: string
+    init(raw: string) { this.raw = raw }
+}
+
+print(io.chmod(Unrelated("权限.txt"), 256))

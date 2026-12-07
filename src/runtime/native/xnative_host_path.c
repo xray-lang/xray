@@ -189,7 +189,8 @@ XRAY_API bool xrt_native_host_path_pair_bool(uint32_t callable, const XrtStringB
     return host_path_bool(callable, text, destination, source_id);
 }
 
-static XrOsIoStatus host_chdir_path(const XrtStringBacking *text, HostPathRequest *request, bool *changed) {
+static XrOsIoStatus host_mutation_path(const XrtStringBacking *text, HostPathRequest *request,
+    const int64_t *mode, bool *changed) {
     if (text->length == SIZE_MAX) return XR_OS_IO_OVERFLOW;
     if (memchr(text->bytes, 0, text->length)) return XR_OS_IO_BAD_ARGUMENT;
     if (!host_path_request_current(request)) return XR_OS_IO_CANCELLED;
@@ -199,13 +200,15 @@ static XrOsIoStatus host_chdir_path(const XrtStringBacking *text, HostPathReques
     XrOsIoStatus status = policy.alloc(policy.context, text->length + 1, &scratch);
     if (status != XR_OS_IO_OK) return status;
     memcpy(scratch, text->bytes, text->length + 1);
-    status = xr_os_io_chdir(&policy, scratch, host_path_request_current, changed);
+    status = mode ? xr_os_io_chmod(&policy, scratch, *mode, host_path_request_current, changed) :
+        xr_os_io_chdir(&policy, scratch, host_path_request_current, changed);
     policy.free(policy.context, scratch);
     if (status == XR_OS_IO_OK && !host_path_request_current(request)) return XR_OS_IO_CANCELLED;
     return status;
 }
 
-XR_FUNC bool xrt_host_chdir_bound(const XrtManagedHeader *path, const XrtValuePlan *type, uint32_t source) {
+static bool host_mutation_bound(const XrtManagedHeader *path, const XrtValuePlan *type,
+    const int64_t *mode, uint32_t source) {
     XrtManagedRoot *root = xrt_native_managed_root(source);
     XrtManagedFrame *frame = NULL;
     XrtManagedStatus managed = xrt_managed_frame_enter(root, 1, &frame);
@@ -225,10 +228,18 @@ XR_FUNC bool xrt_host_chdir_bound(const XrtManagedHeader *path, const XrtValuePl
     const XrtHostExecutionControl control = {host_path_execution_current, &cancellation};
     HostPathRequest request = {xrt_host_io_policy(billing), &control};
     bool changed = false;
-    const XrOsIoStatus status = host_chdir_path((const XrtStringBacking *)text, &request, &changed);
+    const XrOsIoStatus status = host_mutation_path((const XrtStringBacking *)text, &request, mode, &changed);
     XR_CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK,
-        "the chdir call releases its independently owned Path text");
+        "the host mutation releases its independently owned Path text");
     if (cancellation.task.kind == XRT_TASK_CANCELLED) xrt_native_task_check_result(cancellation.task, source);
     if (status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(status), source);
     return changed;
+}
+
+XR_FUNC bool xrt_host_chdir_bound(const XrtManagedHeader *path, const XrtValuePlan *type, uint32_t source) {
+    return host_mutation_bound(path, type, NULL, source);
+}
+
+XR_FUNC bool xrt_host_chmod_bound(const XrtManagedHeader *path, const XrtValuePlan *type, int64_t mode, uint32_t source) {
+    return host_mutation_bound(path, type, &mode, source);
 }

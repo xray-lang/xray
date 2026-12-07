@@ -5,7 +5,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * lir_host_remove_control.c - Exercise removal under a synchronous host request.
+ * lir_host_remove_control.c - Exercise path mutations under a synchronous host request.
  */
 #include "base/xplatform.h"
 #include "runtime/native/xnative_execution.h"
@@ -22,7 +22,7 @@
 
 #define CHECK(expr) do { \
     if (!(expr)) { \
-        fprintf(stderr, "host removal control:%d: %s\n", __LINE__, #expr); \
+        fprintf(stderr, "host path mutation control:%d: %s\n", __LINE__, #expr); \
         exit(2); \
     } \
 } while (0)
@@ -33,6 +33,8 @@ typedef struct HostRequest {
     XrtHostExecutionControl control;
     CancelMode mode;
     bool directory;
+    bool permissions;
+    unsigned polls;
     bool observed_before;
     bool observed_after;
     bool replaced;
@@ -66,9 +68,29 @@ static void replace_leaf(bool directory) {
     }
 }
 
+static bool permissions_changed(void) {
+#if defined(XR_OS_WINDOWS)
+    DWORD attributes = GetFileAttributesW(L"\x6743\x9650.txt");
+    CHECK(attributes != INVALID_FILE_ATTRIBUTES);
+    return (attributes & FILE_ATTRIBUTE_READONLY) != 0;
+#else
+    struct stat information;
+    CHECK(stat("\xe6\x9d\x83\xe9\x99\x90.txt", &information) == 0);
+    return (information.st_mode & S_IWUSR) == 0;
+#endif
+}
+
 static bool request_current(void *context) {
     HostRequest *request = context;
     CHECK(xrt_execution_host_control() == &request->control);
+    ++request->polls;
+    if (request->permissions) {
+        bool changed = permissions_changed();
+        request->observed_before |= !changed;
+        request->observed_after |= changed;
+        if (request->mode == CANCEL_BEFORE) return request->polls < 3;
+        return request->mode == KEEP_CURRENT || !changed;
+    }
     bool present = leaf_exists();
     request->observed_before |= present;
     request->observed_after |= !present;
@@ -174,18 +196,20 @@ static XrXirValueStatus run_program(const char *path, const char *stdlib_path, H
 int main(int argc, char **argv) {
     CHECK(argc == 5);
     CHECK(strcmp(argv[3], "run") == 0 || strcmp(argv[3], "before") == 0 || strcmp(argv[3], "after") == 0);
-    CHECK(strcmp(argv[4], "remove") == 0 || strcmp(argv[4], "rmdir") == 0);
+    CHECK(strcmp(argv[4], "remove") == 0 || strcmp(argv[4], "rmdir") == 0 || strcmp(argv[4], "chmod") == 0);
     HostRequest request = {
         .mode = strcmp(argv[3], "before") == 0 ? CANCEL_BEFORE :
             strcmp(argv[3], "after") == 0 ? CANCEL_AFTER : KEEP_CURRENT,
         .directory = strcmp(argv[4], "rmdir") == 0,
+        .permissions = strcmp(argv[4], "chmod") == 0,
     };
     request.control = (XrtHostExecutionControl){request_current, &request};
     XrXirValueStatus status = run_program(argv[1], argv[2], &request);
     CHECK(!xrt_execution_host_control() && !xrt_value_root_active());
     CHECK(request.observed_before);
     CHECK(request.observed_after == (request.mode != CANCEL_BEFORE));
-    CHECK(request.replaced == (request.mode == CANCEL_AFTER));
+    CHECK(request.replaced == (!request.permissions && request.mode == CANCEL_AFTER));
+    if (request.permissions) CHECK(request.polls == (request.mode == CANCEL_BEFORE ? 3u : 4u));
     CHECK(status == (request.mode == KEEP_CURRENT ? XR_XIR_VALUE_OK : XR_XIR_VALUE_CANCELLED));
     return request.mode == KEEP_CURRENT ? 0 : 1;
 }

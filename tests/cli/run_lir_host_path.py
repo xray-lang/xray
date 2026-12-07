@@ -131,6 +131,51 @@ def check_long_relative_path(work, fixtures, binary, run):
 
 
 
+def check_chmod(work, fixtures, binary, run):
+    for name in ("chmod", "chmod_nul", "chmod_bad_mode", "chmod_unrelated"):
+        source = fixtures / (name + ".xr")
+        vm_dir, native_dir = work / (name + "-vm"), work / (name + "-native")
+        for cwd in (vm_dir, native_dir):
+            cwd.mkdir()
+            first = cwd / "权限.txt"
+            first.write_bytes(b"keep")
+            first.chmod(0o600)
+            second = cwd / "可写.txt"
+            second.write_bytes(b"persist")
+            second.chmod(0o400)
+        output = native_dir / ("chmod-guest.exe" if os.name == "nt" else "chmod-guest")
+        try:
+            vm = run([binary, "run", source], vm_dir, "run")
+            built = run([binary, "build", source, "-o", output], native_dir, "build")
+            if name == "chmod_unrelated":
+                assert vm == built and vm[0] == 1 and not vm[1] and not output.exists(), (vm, built)
+                assert b"error: expression cannot satisfy its declared type" in vm[2], vm
+                continue
+            assert built[0] == 0 and not built[2] and output.is_file(), built
+            native = run([output], native_dir, "native")
+            assert vm == native, (name, vm, native)
+            if name == "chmod":
+                assert vm == (0, b"true\ntrue\nfalse\n", b""), vm
+            else:
+                assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
+            expected = (0o400, 0o600) if name == "chmod" else (0o600, 0o400)
+            for cwd in (vm_dir, native_dir):
+                for leaf, mode, data in zip(("权限.txt", "可写.txt"), expected, (b"keep", b"persist")):
+                    path = cwd / leaf
+                    observed = path.stat()
+                    if os.name == "nt":
+                        readonly = bool(observed.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY)
+                        actual = 0o400 if readonly else 0o600
+                    else:
+                        actual = stat.S_IMODE(observed.st_mode)
+                    assert actual == mode and path.read_bytes() == data, (name, leaf, actual, mode)
+        finally:
+            for cwd in (vm_dir, native_dir):
+                for leaf in ("权限.txt", "可写.txt"):
+                    (cwd / leaf).chmod(0o600)
+    print("chmod: both backends agree on permission changes, refusal, and malformed Path or mode")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
@@ -157,6 +202,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="host-path-", dir=args.output.resolve()) as directory:
         work = Path(directory)
         check_long_relative_path(work, fixtures, binary, run)
+        check_chmod(work, fixtures, binary, run)
         stdlib = observer_stdlib(work, root, fixtures)
         private_types = ("file_storage_private", "file_stat_private")
         chdir_rejections = ("chdir_string", "chdir_unrelated")

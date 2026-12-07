@@ -1,0 +1,6 @@
+import io
+import path
+
+print(io.chmod(path.from("权限.txt"), 256))
+print(io.chmod(path.from("可写.txt"), 384))
+print(io.chmod(path.from("absent"), 256))

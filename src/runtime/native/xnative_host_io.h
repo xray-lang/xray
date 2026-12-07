@@ -21,4 +21,5 @@ XRAY_API bool xrt_native_host_path_pair_bool(uint32_t callable, const XrtStringB
 /* The caller resolved the canonical Path in the owning backend's class arena. */
 struct XrtValuePlan;
 XR_FUNC bool xrt_host_chdir_bound(const XrtManagedHeader *, const struct XrtValuePlan *, uint32_t source_id);
+XR_FUNC bool xrt_host_chmod_bound(const XrtManagedHeader *, const struct XrtValuePlan *, int64_t mode, uint32_t source_id);
 #endif // XNATIVE_HOST_IO_H

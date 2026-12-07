@@ -1647,6 +1647,12 @@ XRAY_API bool xrt_native_host_chdir(const XrtManagedHeader *path, const XrtValue
     const XrtBoundClass binding = native_class_bound(image, type, source);
     return xrt_host_chdir_bound(path, binding.plan, source);
 }
+XRAY_API bool xrt_native_host_chmod(const XrtManagedHeader *path, const XrtValueImage *image,
+    uint32_t type, int64_t mode, uint32_t source) {
+    if (!xrt_value_image_io_path_shape(image, type)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    const XrtBoundClass binding = native_class_bound(image, type, source);
+    return xrt_host_chmod_bound(path, binding.plan, mode, source);
+}
 
 XRAY_API void xrt_native_class_string_field_replace(const XrtNativeClassField *field,
     const XrtManagedHeader *incoming, uint8_t present, bool nullable, uint32_t source) {

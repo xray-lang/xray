@@ -1667,10 +1667,12 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return !a.source && !a.other && !a.first && !a.count && !a.window &&
             xr_native_host_shape(a.index) == XR_NATIVE_HOST_OWNED_STRING_QUERY &&
             rbc_value_string(module, code, a.result, true);
-    case XR_RBC_VALUE_HOST_CHDIR: {
-        if (!owned || function->cleanup_only || a.index != XR_NATIVE_CALLABLE_IO_CHDIR ||
-            a.other || a.first || a.count || a.window ||
-            !rbc_value_inline(module, code, a.source, false)) return false;
+    case XR_RBC_VALUE_HOST_CHDIR: case XR_RBC_VALUE_HOST_CHMOD: {
+        const bool chmod = a.operation == XR_RBC_VALUE_HOST_CHMOD;
+        const uint32_t callable = chmod ? XR_NATIVE_CALLABLE_IO_CHMOD : XR_NATIVE_CALLABLE_IO_CHDIR;
+        if (!owned || function->cleanup_only || a.index != callable || a.first || a.count || a.window ||
+            !rbc_value_inline(module, code, a.source, false) ||
+            (chmod ? !rbc_value_scalar(code, function, a.other, XR_RBC_BITS) : a.other != 0)) return false;
         const XrLirValueHome *home = rbc_value_home(code, a.source);
         return xrt_value_image_io_path_shape(xr_rbc_module_value_image(module), home->type) &&
             rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
