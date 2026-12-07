@@ -954,14 +954,16 @@ static void array_displays(void) {
         "[-9223372036854775808, 9223372036854775807]",
         "[\"a\"b\\c\n\", \"\344\275\240\345\245\275\360\237\214\215\"]",
         "[0, 255]", "[9223372036854775808, 18446744073709551615]", "[-0.0, 2.25]", "[false, true]",
-        "[2147483648, 4294967295]"
+        [XRT_BACKING_ARRAY_U32] = "[2147483648, 4294967295]"
     };
-    _Static_assert(sizeof(expected) / sizeof(*expected) == XRT_BACKING_ARRAY_RUNE,
-        "every admitted scalar Array display has a case");
+    _Static_assert(sizeof(expected) / sizeof(*expected) == XRT_BACKING_ARRAY_COUNT,
+        "cover all scalar Array backing families");
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX);
-    for (unsigned family = 0; family < sizeof(expected) / sizeof(*expected); ++family) {
+    for (unsigned family = 0; family < XRT_BACKING_ARRAY_COUNT; ++family) {
         XrtBackingArrayKind kind = (XrtBackingArrayKind)family;
+        if (kind == XRT_BACKING_ARRAY_RUNE) continue;
+        CHECK(expected[family]);
         if (kind == XRT_BACKING_ARRAY_I64) {
             const int64_t values[] = {INT64_MIN, INT64_MAX};
             OK(xrt_array_backing_i64_create(fixture.frame, 0, &fixture.types, values, 2, 2));
