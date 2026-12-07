@@ -7,18 +7,29 @@
 #include "os/os_net_connect.h"
 #include "os/os_time.h"
 #include "base/xmalloc.h"
+#include "base/xio_policy.inc.h"
 #include <limits.h>
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 #include <openssl/x509v3.h>
 #include <string.h>
 
+typedef enum TlsOperation {
+    TLS_IDLE, TLS_HANDSHAKE, TLS_READ, TLS_WRITE, TLS_SHUTDOWN_SEND, TLS_SHUTDOWN_RECEIVE
+} TlsOperation;
+
 struct XrOsTlsClient {
     SSL *ssl;
     BIO_METHOD *transport;
     xr_socket_t socket;
+    XrOsIoPolicy storage;
+    uint8_t *bytes;
+    size_t capacity, count;
     uint64_t deadline_ms;
     XrOsTlsStatus status;
+    TlsOperation operation;
+    bool verified, peer_closed, transport_eof;
+    uint8_t unexpected_data;
 };
 
 static CRYPTO_ONCE socket_type_once = CRYPTO_ONCE_STATIC_INIT;
@@ -37,7 +48,8 @@ static int tls_read(BIO *bio, char *data, size_t bytes, size_t *received) {
     if (client->deadline_ms <= xr_time_monotonic_ms()) return 0;
     ssize_t n = xr_socket_recv(client->socket, data, bytes > INT_MAX ? INT_MAX : bytes);
     if (n <= 0) {
-        if (n < 0) {
+        if (!n) client->transport_eof = true;
+        else {
             const int error = xr_get_socket_error();
             if (xr_socket_err_is_again(error) || error == XR_EINTR) BIO_set_retry_read(bio);
         }
@@ -74,9 +86,12 @@ static int tls_write(BIO *bio, const char *data, size_t bytes, size_t *written) 
 }
 
 static long tls_control(BIO *bio, int command, long argument, void *pointer) {
-    (void)bio;
     (void)argument;
     (void)pointer;
+    if (command == BIO_CTRL_EOF) {
+        const XrOsTlsClient *client = BIO_get_data(bio);
+        return client && client->transport_eof;
+    }
     return command == BIO_CTRL_FLUSH;
 }
 
@@ -193,6 +208,9 @@ XR_FUNC XrOsTlsStatus xr_os_tls_client_prepare(xr_socket_t *owned, XrOsTlsClient
     SSL_CTX *context = SSL_CTX_new(TLS_client_method());
     if (!context) return tls_config_failure();
     SSL_CTX_set_verify(context, SSL_VERIFY_PEER, NULL);
+    /* Host configuration cannot turn unauthenticated EOF into a close alert. */
+    SSL_CTX_clear_options(context, SSL_OP_IGNORE_UNEXPECTED_EOF);
+    SSL_CTX_set_quiet_shutdown(context, 0);
     const bool trust = SSL_CTX_set_min_proto_version(context, TLS1_2_VERSION) == 1 &&
         tls_trust(context, options.ca_file);
     SSL *ssl = trust ? SSL_new(context) : NULL;
@@ -205,7 +223,7 @@ XR_FUNC XrOsTlsStatus xr_os_tls_client_prepare(xr_socket_t *owned, XrOsTlsClient
         return XR_OS_TLS_OOM;
     }
     *client = (XrOsTlsClient){.ssl=ssl,.socket=XR_INVALID_SOCKET,.deadline_ms=options.deadline_ms,
-        .status=XR_OS_TLS_PREPARED};
+        .status=XR_OS_TLS_PREPARED,.operation=TLS_HANDSHAKE};
     XrOsTlsStatus status = XR_OS_TLS_PREPARED;
     if (!tls_set_identity(ssl, host, host_length, &ip, ip_length) ||
         (options.alpn_length && SSL_set_alpn_protos(ssl, options.alpn, (unsigned int)options.alpn_length) != 0) ||
@@ -217,6 +235,7 @@ XR_FUNC XrOsTlsStatus xr_os_tls_client_prepare(xr_socket_t *owned, XrOsTlsClient
         ERR_clear_error();
         return status;
     }
+    SSL_set_mode(ssl, SSL_MODE_ENABLE_PARTIAL_WRITE);
     SSL_set_connect_state(ssl);
     client->socket = *owned;
     *owned = XR_INVALID_SOCKET;
@@ -224,28 +243,180 @@ XR_FUNC XrOsTlsStatus xr_os_tls_client_prepare(xr_socket_t *owned, XrOsTlsClient
     return status;
 }
 
-static XrOsTlsStatus tls_settle(XrOsTlsClient *client, XrOsTlsStatus status) {
+static void tls_buffer_drop(XrOsTlsClient *client) {
+    if (client->bytes) client->storage.free(client->storage.context, client->bytes);
+    client->storage = (XrOsIoPolicy){0};
+    client->bytes = NULL;
+    client->capacity = 0;
+}
+
+static void tls_transport_retire(XrOsTlsClient *client) {
+    SSL_free(client->ssl);
+    client->ssl = NULL;
+    if (client->transport) BIO_meth_free(client->transport);
+    client->transport = NULL;
+    xr_os_connect_close(&client->socket);
+}
+
+static XrOsTlsStatus tls_complete(XrOsTlsClient *client, XrOsTlsStatus status, size_t count) {
+    client->operation = TLS_IDLE;
     client->status = status;
-    if (status > XR_OS_TLS_CONNECTED) xr_os_connect_close(&client->socket);
+    client->count = count;
+    if (status == XR_OS_TLS_CONNECTED) client->verified = true;
+    if (status == XR_OS_TLS_EOF) client->peer_closed = true;
+    if (status != XR_OS_TLS_CONNECTED && status != XR_OS_TLS_READ &&
+            status != XR_OS_TLS_WRITTEN && status != XR_OS_TLS_EOF)
+        tls_transport_retire(client);
+    if (status != XR_OS_TLS_READ) tls_buffer_drop(client);
     return status;
+}
+
+static XrOsTlsStatus tls_storage_error(XrOsIoStatus status) {
+    switch (status) {
+    case XR_OS_IO_OK: case XR_OS_IO_BAD_ARGUMENT: return XR_OS_TLS_INVALID;
+    case XR_OS_IO_OUT_OF_MEMORY: return XR_OS_TLS_OOM;
+    case XR_OS_IO_MEMORY_LIMIT: return XR_OS_TLS_LIMIT;
+    case XR_OS_IO_OVERFLOW: return XR_OS_TLS_OVERFLOW;
+    case XR_OS_IO_CANCELLED: return XR_OS_TLS_CANCELLED;
+    default: return XR_OS_TLS_IO;
+    }
+}
+
+static bool tls_ready(const XrOsTlsClient *client) {
+    return client && client->operation == TLS_IDLE && client->verified && client->socket != XR_INVALID_SOCKET;
+}
+
+static XrOsTlsStatus tls_record_begin(XrOsTlsClient *client, const XrOsIoPolicy *memory,
+    const uint8_t *bytes, size_t capacity, uint64_t deadline, TlsOperation operation) {
+    if (!tls_ready(client) || !io_policy_valid(memory) || !deadline ||
+            (operation == TLS_WRITE && capacity && !bytes)) return XR_OS_TLS_INVALID;
+    if (client->peer_closed) return XR_OS_TLS_EOF;
+    if (deadline <= xr_time_monotonic_ms()) return XR_OS_TLS_TIMEOUT;
+
+    void *storage = NULL;
+    if (capacity) {
+        XrOsIoStatus allocated = memory->alloc(memory->context, capacity, &storage);
+        if (allocated != XR_OS_IO_OK || !storage) {
+            if (storage) memory->free(memory->context, storage);
+            return tls_storage_error(allocated);
+        }
+        /* Keep the identical byte span across SSL_write_ex retries. The
+         * borrowed input may itself be the preceding read result. */
+        if (operation == TLS_WRITE) memcpy(storage, bytes, capacity);
+        if (deadline <= xr_time_monotonic_ms()) {
+            memory->free(memory->context, storage);
+            return XR_OS_TLS_TIMEOUT;
+        }
+    }
+    tls_buffer_drop(client);
+    client->storage = *memory;
+    client->bytes = storage;
+    client->capacity = capacity;
+    client->deadline_ms = deadline;
+    client->operation = operation;
+    client->status = XR_OS_TLS_PREPARED;
+    return client->status;
+}
+
+XR_FUNC XrOsTlsStatus xr_os_tls_client_read_begin(XrOsTlsClient *client, const XrOsIoPolicy *memory,
+    size_t maximum, uint64_t deadline) {
+    return tls_record_begin(client, memory, NULL, maximum, deadline, TLS_READ);
+}
+
+XR_FUNC XrOsTlsStatus xr_os_tls_client_write_begin(XrOsTlsClient *client, const XrOsIoPolicy *memory,
+    const uint8_t *bytes, size_t length, uint64_t deadline) {
+    return tls_record_begin(client, memory, bytes, length, deadline, TLS_WRITE);
+}
+
+XR_FUNC XrOsTlsStatus xr_os_tls_client_shutdown_begin(XrOsTlsClient *client, uint64_t deadline) {
+    if (client && client->status == XR_OS_TLS_CLOSED) return client->status;
+    if (!tls_ready(client) || !deadline) return XR_OS_TLS_INVALID;
+    if (deadline <= xr_time_monotonic_ms()) return tls_complete(client, XR_OS_TLS_TIMEOUT, 0);
+    tls_buffer_drop(client);
+    client->deadline_ms = deadline;
+    client->operation = TLS_SHUTDOWN_SEND;
+    client->status = XR_OS_TLS_PREPARED;
+    return client->status;
+}
+
+static XrOsTlsStatus tls_io_error(int error) {
+    if (error == SSL_ERROR_WANT_READ) return XR_OS_TLS_WANT_READ;
+    if (error == SSL_ERROR_WANT_WRITE) return XR_OS_TLS_WANT_WRITE;
+    if (ERR_GET_REASON(ERR_peek_last_error()) == ERR_R_MALLOC_FAILURE) return XR_OS_TLS_OOM;
+    return error == SSL_ERROR_SYSCALL ? XR_OS_TLS_IO : XR_OS_TLS_PROTOCOL;
+}
+
+static XrOsTlsStatus tls_handshake_step(XrOsTlsClient *client) {
+    const int connected = SSL_do_handshake(client->ssl);
+    const int error = connected == 1 ? SSL_ERROR_NONE : SSL_get_error(client->ssl, connected);
+    if (error == SSL_ERROR_WANT_READ || error == SSL_ERROR_WANT_WRITE) return tls_io_error(error);
+    if (SSL_get_verify_result(client->ssl) != X509_V_OK) return XR_OS_TLS_VERIFY;
+    if (connected == 1 && SSL_get0_peer_certificate(client->ssl)) return XR_OS_TLS_CONNECTED;
+    return tls_io_error(error);
+}
+
+static XrOsTlsStatus tls_record_step(XrOsTlsClient *client, size_t *count) {
+    const bool reading = client->operation == TLS_READ;
+    const XrOsTlsStatus success = reading ? XR_OS_TLS_READ : XR_OS_TLS_WRITTEN;
+    if (!client->capacity) return success;
+    int outcome = reading ? SSL_read_ex(client->ssl, client->bytes, client->capacity, count) :
+        SSL_write_ex(client->ssl, client->bytes, client->capacity, count);
+    if (outcome == 1) return *count && *count <= client->capacity ? success : XR_OS_TLS_PROTOCOL;
+    int error = SSL_get_error(client->ssl, outcome);
+    if (error == SSL_ERROR_ZERO_RETURN) return XR_OS_TLS_EOF;
+    return tls_io_error(error);
+}
+
+static XrOsTlsStatus tls_shutdown_step(XrOsTlsClient *client) {
+    if (client->operation == TLS_SHUTDOWN_SEND) {
+        const int outcome = SSL_shutdown(client->ssl);
+        if (outcome == 1) return XR_OS_TLS_CLOSED;
+        if (outcome < 0) return tls_io_error(SSL_get_error(client->ssl, outcome));
+        client->operation = TLS_SHUTDOWN_RECEIVE;
+    }
+    /* Process encrypted records until the reciprocal close alert. Reaching
+     * a final application byte is a protocol failure for this drained close. */
+    size_t count = 0;
+    int outcome = SSL_read_ex(client->ssl, &client->unexpected_data, 1, &count);
+    if (outcome == 1) return XR_OS_TLS_PROTOCOL;
+    int error = SSL_get_error(client->ssl, outcome);
+    return error == SSL_ERROR_ZERO_RETURN ? XR_OS_TLS_CLOSED : tls_io_error(error);
 }
 
 XR_FUNC XrOsTlsStatus xr_os_tls_client_step(XrOsTlsClient *client) {
     if (!client) return XR_OS_TLS_INVALID;
-    if (client->status >= XR_OS_TLS_CONNECTED) return client->status;
-    if (client->deadline_ms <= xr_time_monotonic_ms()) return tls_settle(client, XR_OS_TLS_TIMEOUT);
+    if (client->operation == TLS_IDLE) return client->status;
+    if (client->deadline_ms <= xr_time_monotonic_ms()) return tls_complete(client, XR_OS_TLS_TIMEOUT, 0);
     ERR_clear_error();
-    const int connected = SSL_do_handshake(client->ssl);
-    const int error = connected == 1 ? SSL_ERROR_NONE : SSL_get_error(client->ssl, connected);
-    const long verification = SSL_get_verify_result(client->ssl);
+    size_t count = 0;
+    XrOsTlsStatus status;
+    switch (client->operation) {
+    case TLS_HANDSHAKE: status = tls_handshake_step(client); break;
+    case TLS_READ: case TLS_WRITE: status = tls_record_step(client, &count); break;
+    case TLS_SHUTDOWN_SEND: case TLS_SHUTDOWN_RECEIVE: status = tls_shutdown_step(client); break;
+    default: status = XR_OS_TLS_INVALID; break;
+    }
     ERR_clear_error();
-    if (client->deadline_ms <= xr_time_monotonic_ms()) return tls_settle(client, XR_OS_TLS_TIMEOUT);
-    if (error == SSL_ERROR_WANT_READ) return tls_settle(client, XR_OS_TLS_WANT_READ);
-    if (error == SSL_ERROR_WANT_WRITE) return tls_settle(client, XR_OS_TLS_WANT_WRITE);
-    if (verification != X509_V_OK) return tls_settle(client, XR_OS_TLS_VERIFY);
-    if (connected == 1 && SSL_get0_peer_certificate(client->ssl))
-        return tls_settle(client, XR_OS_TLS_CONNECTED);
-    return tls_settle(client, error == SSL_ERROR_SYSCALL ? XR_OS_TLS_IO : XR_OS_TLS_PROTOCOL);
+    if (client->deadline_ms <= xr_time_monotonic_ms()) return tls_complete(client, XR_OS_TLS_TIMEOUT, 0);
+    if (status == XR_OS_TLS_WANT_READ || status == XR_OS_TLS_WANT_WRITE) {
+        client->status = status;
+        return status;
+    }
+    return tls_complete(client, status, count);
+}
+
+XR_FUNC XrOsTlsStatus xr_os_tls_client_cancel(XrOsTlsClient *client) {
+    if (!client) return XR_OS_TLS_INVALID;
+    if (client->operation == TLS_IDLE) return client->status;
+    return tls_complete(client, XR_OS_TLS_CANCELLED, 0);
+}
+
+XR_FUNC bool xr_os_tls_client_record(const XrOsTlsClient *client, const uint8_t **bytes, size_t *length) {
+    if (!client || !bytes || !length ||
+            (client->status != XR_OS_TLS_READ && client->status != XR_OS_TLS_WRITTEN)) return false;
+    *bytes = client->bytes;
+    *length = client->count;
+    return true;
 }
 
 XR_FUNC xr_socket_t xr_os_tls_client_socket(const XrOsTlsClient *client) {
@@ -253,7 +424,7 @@ XR_FUNC xr_socket_t xr_os_tls_client_socket(const XrOsTlsClient *client) {
 }
 
 XR_FUNC bool xr_os_tls_client_alpn(const XrOsTlsClient *client, const uint8_t **bytes, size_t *length) {
-    if (!client || client->status != XR_OS_TLS_CONNECTED || !bytes || !length) return false;
+    if (!client || !client->verified || client->socket == XR_INVALID_SOCKET || !bytes || !length) return false;
     unsigned int negotiated = 0;
     SSL_get0_alpn_selected(client->ssl, bytes, &negotiated);
     *length = negotiated;
@@ -264,8 +435,7 @@ XR_FUNC void xr_os_tls_client_drop(XrOsTlsClient **owned) {
     if (!owned || !*owned) return;
     XrOsTlsClient *client = *owned;
     *owned = NULL;
-    SSL_free(client->ssl);
-    if (client->transport) BIO_meth_free(client->transport);
-    xr_os_connect_close(&client->socket);
+    tls_transport_retire(client);
+    tls_buffer_drop(client);
     xr_free(client);
 }

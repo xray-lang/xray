@@ -3,6 +3,7 @@
  * Copyright (c) 2026 Xinglei Xu <xuxinglei@gmail.com>
  * Licensed under the MIT License
  */
+#include "base/xmalloc.h"
 #include "os/os_net_connect.h"
 #include "os/os_net_tls.h"
 #include "os/os_time.h"
@@ -112,7 +113,132 @@ static XrOsTlsStatus drive(XrOsTlsClient *client, uint64_t deadline_ms) {
     }
 }
 
-static void run_client(uint16_t port, const char *host, const char *ca, int wait_ms, bool malformed_alpn, bool ipv6) {
+typedef struct StorageProbe {
+    size_t live;
+    size_t allocations;
+    XrOsIoStatus refuse;
+} StorageProbe;
+
+static XrOsIoStatus record_allocate(void *context, size_t size, void **output) {
+    StorageProbe *probe = context;
+    if (probe->refuse != XR_OS_IO_OK) return probe->refuse;
+    *output = xr_malloc(size);
+    if (!*output) return XR_OS_IO_OUT_OF_MEMORY;
+    ++probe->allocations;
+    ++probe->live;
+    return XR_OS_IO_OK;
+}
+
+static void record_free(void *context, void *allocation) {
+    StorageProbe *probe = context;
+    CHECK(probe->live);
+    --probe->live;
+    xr_free(allocation);
+}
+
+static uint64_t operation_deadline(void) { return xr_time_monotonic_ms() + 5000; }
+
+static void exchange_records(XrOsTlsClient *client, const XrOsIoPolicy *storage, StorageProbe *probe) {
+    enum { PAYLOAD_SIZE = 32769 };
+    uint8_t payload[PAYLOAD_SIZE];
+    size_t total = 0;
+    bool partial = false;
+    const uint8_t *record = NULL;
+    size_t count = 0;
+    uint64_t deadline = operation_deadline();
+    CHECK(xr_os_tls_client_write_begin(client, storage, NULL, 0, deadline) == XR_OS_TLS_PREPARED);
+    CHECK(drive(client, deadline) == XR_OS_TLS_WRITTEN);
+    CHECK(xr_os_tls_client_record(client, &record, &count) && !record && !count && !probe->live);
+    while (total < PAYLOAD_SIZE) {
+        size_t remaining = PAYLOAD_SIZE - total;
+        for (size_t index = 0; index < remaining; ++index)
+            payload[index] = (uint8_t)((total + index) * 17);
+        deadline = operation_deadline();
+        CHECK(xr_os_tls_client_write_begin(client, storage, payload, remaining, deadline) == XR_OS_TLS_PREPARED);
+        CHECK(probe->live == 1);
+        memset(payload, 0, remaining);
+        CHECK(xr_os_tls_client_read_begin(client, storage, 1, deadline) == XR_OS_TLS_INVALID);
+        CHECK(xr_os_tls_client_shutdown_begin(client, deadline) == XR_OS_TLS_INVALID);
+        CHECK(drive(client, deadline) == XR_OS_TLS_WRITTEN && !probe->live);
+        CHECK(xr_os_tls_client_record(client, &record, &count) && !record && count && count <= remaining);
+        partial |= count < remaining;
+        total += count;
+    }
+    CHECK(partial && total == PAYLOAD_SIZE);
+
+    const uint8_t expected[] = {0, 128, 255, 0, 1};
+    deadline = operation_deadline();
+    CHECK(xr_os_tls_client_read_begin(client, storage, 16, deadline) == XR_OS_TLS_PREPARED);
+    CHECK(!xr_os_tls_client_record(client, &record, &count));
+    CHECK(drive(client, deadline) == XR_OS_TLS_READ);
+    CHECK(xr_os_tls_client_record(client, &record, &count) && record &&
+        count == sizeof(expected) && !memcmp(record, expected, sizeof(expected)) && probe->live == 1);
+
+    const uint8_t *previous = record;
+    probe->refuse = XR_OS_IO_OUT_OF_MEMORY;
+    CHECK(xr_os_tls_client_read_begin(client, storage, 32, deadline) == XR_OS_TLS_OOM);
+    probe->refuse = XR_OS_IO_MEMORY_LIMIT;
+    CHECK(xr_os_tls_client_write_begin(client, storage, previous, count, deadline) == XR_OS_TLS_LIMIT);
+    probe->refuse = XR_OS_IO_OK;
+    CHECK(xr_os_tls_client_record(client, &record, &count) && record == previous &&
+        count == sizeof(expected) && !memcmp(record, expected, sizeof(expected)) && probe->live == 1);
+    CHECK(xr_os_tls_client_write_begin(client, storage, record, count, deadline) == XR_OS_TLS_PREPARED);
+    CHECK(drive(client, deadline) == XR_OS_TLS_WRITTEN && !probe->live);
+    CHECK(xr_os_tls_client_record(client, &record, &count) && !record && count == sizeof(expected));
+}
+
+static void exercise_records(XrOsTlsClient *client, const char *mode) {
+    StorageProbe probe = {0};
+    const XrOsIoPolicy storage = {&probe, record_allocate, record_free};
+    XrOsTlsStatus terminal = XR_OS_TLS_CLOSED;
+    if (!strcmp(mode, "exchange")) {
+        exchange_records(client, &storage, &probe);
+        CHECK(probe.allocations >= 3);
+    } else if (!strcmp(mode, "late-alert")) {
+        terminal = XR_OS_TLS_TIMEOUT;
+    } else if (!strcmp(mode, "unread")) {
+        terminal = XR_OS_TLS_PROTOCOL;
+    } else {
+        const uint64_t read_deadline = operation_deadline();
+        CHECK(xr_os_tls_client_read_begin(client, &storage, 8, read_deadline) == XR_OS_TLS_PREPARED);
+        if (!strcmp(mode, "cancelled")) {
+            CHECK(xr_os_tls_client_step(client) == XR_OS_TLS_WANT_READ && probe.live == 1);
+            CHECK(xr_os_tls_client_cancel(client) == XR_OS_TLS_CANCELLED);
+            CHECK(xr_os_tls_client_step(client) == XR_OS_TLS_CANCELLED && !probe.live &&
+                xr_os_tls_client_socket(client) == XR_INVALID_SOCKET);
+            puts("pending record cancelled");
+            return;
+        }
+        if (!strcmp(mode, "missing-alert")) {
+            XrOsTlsStatus status = drive(client, read_deadline);
+            CHECK(status == XR_OS_TLS_PROTOCOL && xr_os_tls_client_socket(client) == XR_INVALID_SOCKET && !probe.live);
+            CHECK(xr_os_tls_client_shutdown_begin(client, read_deadline) == XR_OS_TLS_INVALID);
+            puts("missing close alert rejected");
+            return;
+        }
+        CHECK(!strcmp(mode, "peer-alert"));
+        CHECK(drive(client, read_deadline) == XR_OS_TLS_EOF &&
+            xr_os_tls_client_socket(client) != XR_INVALID_SOCKET && !probe.live);
+    }
+
+    const uint64_t deadline = terminal == XR_OS_TLS_TIMEOUT ? xr_time_monotonic_ms() + 500 : operation_deadline();
+    CHECK(xr_os_tls_client_shutdown_begin(client, deadline) == XR_OS_TLS_PREPARED);
+    CHECK(drive(client, deadline) == terminal);
+    CHECK(xr_os_tls_client_step(client) == terminal &&
+        xr_os_tls_client_socket(client) == XR_INVALID_SOCKET && !probe.live);
+    if (terminal == XR_OS_TLS_CLOSED) {
+        CHECK(xr_os_tls_client_shutdown_begin(client, deadline) == XR_OS_TLS_CLOSED);
+        puts("close alerts exchanged");
+    } else if (terminal == XR_OS_TLS_TIMEOUT) {
+        CHECK(xr_time_monotonic_ms() >= deadline);
+        puts("close deadline expired");
+    } else {
+        puts("unread application data rejected");
+    }
+}
+
+static void run_client(uint16_t port, const char *host, const char *ca, int wait_ms,
+    bool malformed_alpn, bool ipv6, const char *record_mode) {
     xr_socket_t socket = connect_loopback(port, ipv6);
     const xr_socket_t original = socket;
     const uint64_t deadline = xr_time_monotonic_ms() + (uint64_t)wait_ms;
@@ -138,6 +264,7 @@ static void run_client(uint16_t port, const char *host, const char *ca, int wait
             } else {
                 puts("connected without ALPN");
             }
+            if (record_mode) exercise_records(client, record_mode);
         } else {
             CHECK(!xr_os_tls_client_alpn(client, &negotiated, &length));
             CHECK(xr_os_tls_client_socket(client) == XR_INVALID_SOCKET);
@@ -162,10 +289,11 @@ int main(int argc, char **argv) {
         make_identity();
         return 0;
     }
-    CHECK(argc == 7);
+    CHECK(argc == 7 || argc == 8);
     const int port = atoi(argv[1]), wait_ms = atoi(argv[4]);
     CHECK(port > 0 && port <= UINT16_MAX && wait_ms > 0 && wait_ms < 10000);
     const char *ca = !strcmp(argv[3], "-") ? NULL : argv[3];
-    run_client((uint16_t)port, argv[2], ca, wait_ms, atoi(argv[5]) != 0, atoi(argv[6]) != 0);
+    run_client((uint16_t)port, argv[2], ca, wait_ms, atoi(argv[5]) != 0, atoi(argv[6]) != 0,
+        argc == 8 ? argv[7] : NULL);
     return 0;
 }

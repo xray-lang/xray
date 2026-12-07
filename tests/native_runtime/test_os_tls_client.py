@@ -6,6 +6,7 @@ import ssl
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
+from time import sleep
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest import proc
@@ -76,6 +77,91 @@ def check_case(binary, workspace, hostname, expected, *, ca="ca.pem", cert="serv
             assert isinstance(server_observations[-1], (ConnectionError, ssl.SSLError)), server_observations
 
 
+def receive_exact(peer, length):
+    received = bytearray()
+    while len(received) < length:
+        chunk = peer.recv(length - len(received))
+        assert chunk, len(received)
+        received.extend(chunk)
+    return received
+
+
+def check_records(binary, workspace, mode, status):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(workspace / "server.pem", workspace / "key.pem")
+    observations = []
+    with socket.socket(socket.AF_INET) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(8)
+
+        def serve():
+            try:
+                peer, _ = listener.accept()
+                with peer:
+                    peer.settimeout(6)
+                    with context.wrap_socket(peer, server_side=True, suppress_ragged_eofs=False) as tls:
+                        if mode == "missing-alert":
+                            with socket.socket(fileno=tls.detach()) as transport:
+                                transport.shutdown(socket.SHUT_WR)
+                                observations.append("tcp eof")
+                            return
+                        if mode == "peer-alert":
+                            with tls.unwrap():
+                                observations.append("both alerts")
+                            return
+                        if mode == "exchange":
+                            length = 32769
+                            expected = bytes((index * 17) & 255 for index in range(length))
+                            assert receive_exact(tls, length) == expected
+                            binary_reply = bytes([0, 128, 255, 0, 1])
+                            tls.sendall(binary_reply)
+                            assert receive_exact(tls, len(binary_reply)) == binary_reply
+                            observations.append("binary round trip")
+                        if mode == "cancelled":
+                            try:
+                                tls.recv(1)
+                            except (ssl.SSLEOFError, ConnectionResetError):
+                                observations.append("transport aborted")
+                                return
+                            raise AssertionError("cancel completed an authenticated shutdown")
+                        if mode == "unread":
+                            tls.sendall(b"unread record")
+                        assert tls.recv(1) == b""
+                        observations.append("client alert")
+                        if mode == "late-alert":
+                            sleep(0.75)
+                            with socket.socket(fileno=tls.detach()) as transport:
+                                transport.settimeout(5)
+                                assert transport.recv(1) == b""
+                            observations.append("tcp eof")
+                        elif mode == "exchange":
+                            with tls.unwrap():
+                                observations.append("both alerts")
+            except Exception as error:
+                observations.append(error)
+
+        expected = {
+            "exchange": ["binary round trip", "client alert", "both alerts"],
+            "peer-alert": ["both alerts"],
+            "missing-alert": ["tcp eof"],
+            "late-alert": ["client alert", "tcp eof"],
+            "unread": ["client alert"],
+            "cancelled": ["transport aborted"],
+        }[mode]
+
+        server = Thread(target=serve)
+        server.start()
+        try:
+            port = listener.getsockname()[1]
+            output = run([binary, port, "tls.xray.test", "ca.pem", 5000, 0, 0, mode], workspace)
+            assert output == b"connected without ALPN\n" + status + b"\n", output
+        finally:
+            server.join(timeout=9)
+        assert not server.is_alive() and observations == expected, observations
+
+
 def main():
     binary = Path(sys.argv[1]).resolve()
     with TemporaryDirectory(prefix="xray-tls-client-") as directory:
@@ -97,6 +183,12 @@ def main():
         check_case(binary, workspace, "tls.xray.test", b"trust configuration failed\n", ca="missing.pem")
         default_failure = b"trust configuration failed\n" if os.name == "nt" else b"verification failed\n"
         check_case(binary, workspace, "tls.xray.test", default_failure, ca="-")
+        check_records(binary, workspace, "exchange", b"close alerts exchanged")
+        check_records(binary, workspace, "peer-alert", b"close alerts exchanged")
+        check_records(binary, workspace, "missing-alert", b"missing close alert rejected")
+        check_records(binary, workspace, "late-alert", b"close deadline expired")
+        check_records(binary, workspace, "unread", b"unread application data rejected")
+        check_records(binary, workspace, "cancelled", b"pending record cancelled")
 
 
 if __name__ == "__main__":
