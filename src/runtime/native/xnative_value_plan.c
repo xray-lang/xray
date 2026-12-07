@@ -312,7 +312,8 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||
         (named && (kind == XRT_VALUE_ARRAY_STRING || kind == XRT_VALUE_FIXED_INT ||
             xrt_value_kind_is_atomic(kind) ||
-            record_map_kind(kind) || record_checked_array(&plan->view) || class_only_field(&plan->view) ||
+            record_map_kind(kind) || record_checked_array(&plan->view) || xrt_value_kind_is_task_array(kind) ||
+            class_only_field(&plan->view) ||
             class_reference_array(&plan->view) || record_single_payload_enum(&plan->view))) ||
         (kind == XRT_VALUE_NULLABLE && ((named && optional_record_map_field(&plan->view)) ||
             (!named && class_recursive_optional(&plan->view)) || managed_nullable(plan, named) ||
@@ -519,6 +520,7 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
         const XrtValuePlanSpec *member = &field->type->view;
         const XrtValueKind leaf = nullable_leaf(field->type)->view.kind;
         if (member->kind == XRT_VALUE_FIXED_INT || record_single_payload_enum(member) ||
+            xrt_value_kind_is_task_array(member->kind) ||
             (record_nested_array(member) && !class_string_matrix(member)) ||
             member->kind == XRT_VALUE_MAP_STRING_RECORD ||
             optional_record_map_field(member) ||

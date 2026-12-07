@@ -150,7 +150,8 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
                 owned_class || xr_lir_internal_fixed_array_type(c->module, field) ||
                 (xr_xir_type_is_enum(c->source->types, member.type) &&
                     (xr_lir_record_rune_enum(c->module, field) || xr_lir_invoke_string_array_enum(c->module, field))) ||
-                (field == XR_LIR_ARRAY && xr_lir_record_array_element_supported(c->module, element)))) ||
+                (field == XR_LIR_ARRAY && xr_lir_record_array_field_supported(c->module, element,
+                    (member.flags & XR_XIR_FIELD_MUTABLE) != 0)))) ||
             (class_type && ((field == XR_LIR_ARRAY &&
                 (xr_lir_class_array_field_supported(element, (member.flags & XR_XIR_FIELD_MUTABLE) != 0) ||
                     xr_lir_class_inline_array_element(c->module, element) ||

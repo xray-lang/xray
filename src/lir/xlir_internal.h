@@ -455,6 +455,12 @@ static inline bool xr_lir_record_array_element_supported(const XrLirModule *modu
         xr_lir_json_scalar_type(module, element) ||
         xr_lir_nested_array_backing(module, element);
 }
+/* A record can keep a snapshot of the scheduler-leased Array. The common
+ * value plan owns the backing; direct Task registers retain their own path. */
+static inline bool xr_lir_record_array_field_supported(const XrLirModule *m, XrLirType element, bool writable) {
+    return xr_lir_record_array_element_supported(m, element) ||
+        (!writable && (element == XR_LIR_TASK_I64 || element == XR_LIR_TASK_UNIT || element == XR_LIR_TASK_STRING));
+}
 /* The caller consumes Checked's allocation-cycle result before admitting this shape. */
 XR_FUNC XrLirStatus xr_lir_internal_class_type(XrLirModule *, XrLirType payload, XrLirType parent, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_internal_named_class_type(XrLirModule *, const XrLirRecordIdentity *,

@@ -900,6 +900,36 @@ static void nested_dynamic_sums(void) {
     xrt_value_plan_drop(number); xrt_value_plan_drop(text); fixture_done(&f);
     puts("nested dynamic sums, zero-width tags and retain rollback passed");
 }
+static void record_with_task_array(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX, true);
+    XrtValuePlan *tasks = reference(&fixture, XRT_VALUE_ARRAY_TASK_I64);
+    XrtValueSlotSpec field = {tasks, 0, "tasks", 5, 0};
+    size_t offset = 0;
+    XrtValuePlanSpec spec = {.kind=XRT_VALUE_RECORD, .size=sizeof(void *), .alignment=alignof(void *),
+        .fields=&field, .field_count=1, .owned_offsets=&offset, .owned_count=1};
+    XrtValuePlan *record = new_plan(&fixture, spec);
+
+    XrtManagedHeader *other = owned_string(&fixture, "not a task array");
+    XrtManagedHeader *copy = NULL;
+    STATUS(xrt_value_copy_empty(record, &other, &copy), XRT_MANAGED_ARGUMENT);
+    CHECK(other && !copy);
+    xrt_managed_drop(other);
+
+    XrtValuePlan *empty = NULL;
+    field.flags = XRT_VALUE_FIELD_MUTABLE;
+    STATUS(xrt_value_plan_new(fixture.billing, &spec, &empty), XRT_MANAGED_ARGUMENT);
+    CHECK(!empty);
+    spec = (XrtValuePlanSpec){.kind=XRT_VALUE_CLASS, .size=sizeof(void *), .alignment=alignof(void *),
+        .element=record, .owned_offsets=&offset, .owned_count=1};
+    STATUS(xrt_value_plan_new(fixture.billing, &spec, &empty), XRT_MANAGED_ARGUMENT);
+    CHECK(!empty);
+
+    xrt_value_plan_drop(record);
+    xrt_value_plan_drop(tasks);
+    fixture_done(&fixture);
+}
+
 static void record_with_string_array_enum(void) {
     Fixture f; fixture_init(&f, SIZE_MAX, true);
     XrtValuePlan *array = reference(&f, XRT_VALUE_ARRAY_STRING), *text = reference(&f, XRT_VALUE_STRING);
@@ -1378,6 +1408,7 @@ int main(void) {
     inline_owners(); retain_failure_and_alias(); nullable_values(); typed_metadata_and_code(); function_shape_admission();
     failures_and_admission(); deep_metadata();
     dynamic_sum_admission(); dynamic_sum_values(); optional_dynamic_sum(); nested_dynamic_sums(); dynamic_sum_image();
+    record_with_task_array();
     record_with_string_array_enum();
     json_scalar_image(); path_segment_array_image(); nested_array_aggregate_fields();
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_F64);

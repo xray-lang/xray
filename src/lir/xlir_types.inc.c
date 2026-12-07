@@ -446,7 +446,8 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
             (field.type == XR_LIR_ARRAY ? field.array_element >= XR_LIR_TYPE_COUNT + earlier ||
                 !(xr_lir_class_array_field_supported(field.array_element, (field.flags & XR_LIR_RECORD_MUTABLE) != 0) ||
                     (allow_class_fields && (matrix || references || recursive_array)) ||
-                    (!allow_class_fields && xr_lir_record_array_element_supported(m, field.array_element))) :
+                    (!allow_class_fields && xr_lir_record_array_field_supported(m, field.array_element,
+                        (field.flags & XR_LIR_RECORD_MUTABLE) != 0))) :
                 field.array_element || !(field.type == XR_LIR_STRING || field.type == XR_LIR_I64 ||
                     field.type == XR_LIR_I1 || field.type == XR_LIR_F64 || field.type == XR_LIR_RUNE ||
                     xr_lir_channel_endpoint(field.type) ||

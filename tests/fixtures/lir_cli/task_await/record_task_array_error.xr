@@ -1,0 +1,10 @@
+enum Failure { Stop }
+struct ActiveWatch {
+    const tasks: Array<Task<i64, Failure>>
+}
+fn peer() throws(Failure) -> i64 { throw Failure.Stop }
+fn run() {
+    const watch = ActiveWatch{tasks: [go peer()]}
+    print(len(watch.tasks))
+}
+run()
