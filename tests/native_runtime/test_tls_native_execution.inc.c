@@ -15,7 +15,16 @@ typedef struct TlsReadProbe {
     XrtTaskHandle consumer;
     const char *mode;
     atomic_bool armed;
+    XrtTlsReadResult result;
+    uint8_t bytes[4];
 } TlsReadProbe;
+
+static const uint8_t untouched_tls_buffer[] = {0x71, 0x71, 0x71, 0x71};
+
+static bool tls_read_peer_replies(const char *mode) {
+    return !strcmp(mode, "managed-async-read") || !strcmp(mode, "managed-async-eof") ||
+        !strcmp(mode, "managed-async-truncated");
+}
 
 static void drop_tls_read(void *context) { (void)context; }
 
@@ -27,18 +36,24 @@ static XrtTaskStep resume_tls_read(void *context, XrtTaskResult wake) {
             CHECK(atomic_load_explicit(&probe->operation.carrier->references, memory_order_relaxed) < 0);
         if (wait == XRT_TASK_PARKED &&
                 !atomic_exchange_explicit(&probe->armed, true, memory_order_acq_rel) &&
-                !strcmp(probe->mode, "managed-async-read")) {
+                tls_read_peer_replies(probe->mode)) {
             FILE *notice = fopen("read-armed", "wb");
             CHECK(notice && fclose(notice) == 0);
         }
         return (XrtTaskStep){.wait_for=wait,.resume=resume_tls_read,.frame=probe,
             .drop_frame=drop_tls_read,.wait_source=1};
     }
-    XrOsTlsStatus outcome;
-    XrtTaskResult cancellation = {0};
-    CHECK(xrt_tls_read_task_result(&probe->operation, &outcome, &cancellation));
-    if (cancellation.kind == XRT_TASK_CANCELLED) return (XrtTaskStep){.result=cancellation};
-    return (XrtTaskStep){.result={.value=(int64_t)outcome}};
+    if (!strcmp(probe->mode, "managed-async-read")) {
+        XrtTlsReadResult untouched = {.outcome=XR_OS_TLS_INVALID,.count=20};
+        CHECK(xrt_tls_read_task_finish(&probe->operation, probe->bytes, 1, &untouched) == XRT_MANAGED_BOUNDS);
+        CHECK(untouched.outcome == XR_OS_TLS_INVALID && untouched.count == 20);
+        CHECK(!memcmp(probe->bytes, untouched_tls_buffer, sizeof(probe->bytes)));
+    }
+    CHECK(xrt_tls_read_task_finish(&probe->operation, probe->bytes, sizeof(probe->bytes),
+        &probe->result) == XRT_MANAGED_OK);
+    if (probe->result.cancellation.kind == XRT_TASK_CANCELLED)
+        return (XrtTaskStep){.result=probe->result.cancellation};
+    return (XrtTaskStep){.result={.value=(int64_t)probe->result.outcome}};
 }
 
 static XrtTaskStep start_tls_read(void *context, uint32_t role, const int64_t *args, uint32_t count) {
@@ -64,46 +79,79 @@ static XrtTaskStep start_tls_control(void *context, uint32_t role, const int64_t
     return control_tls_read(context, (XrtTaskResult){0});
 }
 
+static void check_reused_tls_read(TlsReadProbe *probe, XrtTlsPoller *poller, XrtManagedHeader *owner,
+    const XrtValuePlan *plan, XrtScheduler *scheduler) {
+    const uint8_t first[] = {0xff, 0x80, 0, 0x41};
+    CHECK(probe->result.count == sizeof(first) && !memcmp(probe->bytes, first, sizeof(first)));
+    XrtTlsReadResult duplicate = {.outcome=XR_OS_TLS_INVALID,.count=20};
+    CHECK(xrt_tls_read_task_finish(&probe->operation, probe->bytes, sizeof(probe->bytes), &duplicate) == XRT_MANAGED_ARGUMENT);
+    CHECK(duplicate.outcome == XR_OS_TLS_INVALID && duplicate.count == 20);
+
+    xrt_tls_read_task_drop(&probe->operation);
+    CHECK(xrt_tls_read_task_begin(&probe->operation, poller, owner, plan, sizeof(probe->bytes),
+        operation_deadline()) == XRT_MANAGED_OK);
+    XrtTaskResult wake = {0};
+    for (XrtTaskHandle wait; (wait = xrt_tls_read_task_step(&probe->operation, wake, 1));)
+        CHECK(xrt_sched_await(scheduler, wait, &wake) == XRT_MANAGED_OK);
+    CHECK(xrt_tls_read_task_finish(&probe->operation, probe->bytes, sizeof(probe->bytes),
+        &probe->result) == XRT_MANAGED_OK);
+    const uint8_t remaining[] = {0x42, 0, 0, 0x41};
+    CHECK(probe->result.outcome == XR_OS_TLS_READ && probe->result.count == 2 &&
+        !memcmp(probe->bytes, remaining, sizeof(remaining)));
+}
+
 static void consume_tls_read(XrtTlsPoller *poller, XrtManagedHeader *owner, const XrtValuePlan *plan,
     XrtBillingOwner *billing, const char *mode) {
     TlsReadProbe probe = {.mode=mode};
     atomic_init(&probe.armed, false);
+    memcpy(probe.bytes, untouched_tls_buffer, sizeof(probe.bytes));
     const bool timeout = !strcmp(mode, "managed-async-timeout");
     const uint64_t deadline = timeout ? xr_time_monotonic_ms() + 350 : operation_deadline();
-    CHECK(xrt_tls_read_task_begin(&probe.operation, poller, owner, plan, 2, deadline) == XRT_MANAGED_OK);
+    CHECK(xrt_tls_read_task_begin(&probe.operation, poller, owner, plan, 0, deadline) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_tls_read_task_begin(&probe.operation, poller, owner, plan, sizeof(probe.bytes), 0) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_tls_read_task_begin(&probe.operation, poller, owner, plan, sizeof(probe.bytes), deadline) == XRT_MANAGED_OK);
+    CHECK(xrt_tls_read_task_finish(&probe.operation, probe.bytes, sizeof(probe.bytes), &probe.result) == XRT_MANAGED_ARGUMENT);
+    CHECK(!memcmp(probe.bytes, untouched_tls_buffer, sizeof(probe.bytes)));
     XrtTlsReadTask competing = {0};
     CHECK(xrt_tls_read_task_begin(&competing, poller, owner, plan, 1, operation_deadline()) == XRT_MANAGED_CLOSED);
     XrtScheduler *scheduler = xrt_execution_tasks();
     CHECK(xrt_sched_spawn(scheduler, start_tls_read, &probe, 0, NULL, 0, &probe.consumer) == XRT_MANAGED_OK);
-    const bool successful = !strcmp(mode, "managed-async-read");
+    const bool replies = tls_read_peer_replies(mode);
     const bool close_requested = !strcmp(mode, "managed-async-close");
     XrtTaskHandle controller = NULL;
-    if (!successful && !timeout)
+    if (!replies && !timeout)
         CHECK(xrt_sched_spawn(scheduler, start_tls_control, &probe, 0, NULL, 0, &controller) == XRT_MANAGED_OK);
-    XrtTaskResult result = {0}, cancellation = {0};
-    XrOsTlsStatus status;
+    XrtTaskResult result = {0};
     CHECK(xrt_sched_await(scheduler, probe.consumer, &result) == XRT_MANAGED_OK);
     CHECK(atomic_load_explicit(&probe.armed, memory_order_acquire));
-    CHECK(xrt_tls_read_task_result(&probe.operation, &status, &cancellation));
-    if (successful) {
+    const XrOsTlsStatus status = probe.result.outcome;
+    if (!strcmp(mode, "managed-async-read")) {
         CHECK(result.kind == XRT_TASK_VALUE && status == XR_OS_TLS_READ);
-        const uint8_t *bytes = NULL;
-        size_t length = 0;
-        CHECK(xrt_tls_stream_record(probe.operation.stream, &bytes, &length));
-        CHECK(length == 2 && bytes[0] == 0xff && bytes[1] == 0x80);
+        check_reused_tls_read(&probe, poller, owner, plan, scheduler);
         CHECK(xrt_billing_finalizer_count(billing) == 1);
         xrt_tls_read_task_request_close(&probe.operation);
-        CHECK(xrt_tls_stream_record(probe.operation.stream, &bytes, &length));
-        CHECK(length == 2 && bytes[0] == 0xff && bytes[1] == 0x80);
-    } else if (timeout) {
-        CHECK(result.kind == XRT_TASK_VALUE && status == XR_OS_TLS_TIMEOUT && xr_time_monotonic_ms() >= deadline);
-        CHECK(xrt_tls_stream_poll_socket(probe.operation.stream) == XR_INVALID_SOCKET);
     } else {
-        CHECK(status == XR_OS_TLS_CANCELLED && xrt_tls_stream_poll_socket(probe.operation.stream) == XR_INVALID_SOCKET);
-        CHECK(result.kind == (close_requested ? XRT_TASK_VALUE : XRT_TASK_CANCELLED));
-        CHECK(xrt_sched_await(scheduler, controller, &result) == XRT_MANAGED_OK);
-        CHECK(xrt_sched_release(scheduler, controller) == XRT_MANAGED_OK);
+        CHECK(!probe.result.count && !memcmp(probe.bytes, untouched_tls_buffer, sizeof(probe.bytes)));
+        if (!strcmp(mode, "managed-async-eof")) {
+            CHECK(result.kind == XRT_TASK_VALUE && status == XR_OS_TLS_EOF);
+            CHECK(xrt_billing_finalizer_count(billing) == 1);
+            xrt_tls_read_task_request_close(&probe.operation);
+        } else if (!strcmp(mode, "managed-async-truncated")) {
+            CHECK(result.kind == XRT_TASK_VALUE && (status == XR_OS_TLS_PROTOCOL || status == XR_OS_TLS_IO));
+        } else if (timeout) {
+            CHECK(result.kind == XRT_TASK_VALUE && status == XR_OS_TLS_TIMEOUT && xr_time_monotonic_ms() >= deadline);
+        } else {
+            CHECK(status == XR_OS_TLS_CANCELLED);
+            CHECK(result.kind == (close_requested ? XRT_TASK_VALUE : XRT_TASK_CANCELLED));
+            if (!close_requested) CHECK(result.source_id == 1 && probe.result.cancellation.source_id == 1);
+            CHECK(xrt_sched_await(scheduler, controller, &result) == XRT_MANAGED_OK);
+            CHECK(xrt_sched_release(scheduler, controller) == XRT_MANAGED_OK);
+        }
     }
+    CHECK(xrt_tls_stream_poll_socket(probe.operation.stream) == XR_INVALID_SOCKET);
+    XrtTlsReadResult duplicate = {.outcome=XR_OS_TLS_INVALID,.count=20};
+    CHECK(xrt_tls_read_task_finish(&probe.operation, probe.bytes, sizeof(probe.bytes), &duplicate) == XRT_MANAGED_ARGUMENT);
+    CHECK(duplicate.outcome == XR_OS_TLS_INVALID && duplicate.count == 20);
     CHECK(!xrt_billing_finalizer_count(billing));
     CHECK(xrt_sched_release(scheduler, probe.consumer) == XRT_MANAGED_OK);
     xrt_tls_read_task_drop(&probe.operation);

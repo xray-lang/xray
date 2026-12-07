@@ -7,6 +7,7 @@
 #include "base/xchecks.h"
 #include "xnative_managed.h"
 #include "xnative_task_record.h"
+#include <string.h>
 
 static void tls_task_cancellation(XrtTaskResult wake, uint32_t source, XrtTaskResult *owned) {
     if (wake.kind == XRT_TASK_CANCELLED) *owned = wake;
@@ -111,7 +112,7 @@ XR_FUNC void xrt_tls_handshake_task_drop(XrtTlsHandshakeTask *task) {
 
 XR_FUNC XrtManagedStatus xrt_tls_read_task_begin(XrtTlsReadTask *task, XrtTlsPoller *poller,
     XrtManagedHeader *connection, const XrtValuePlan *plan, size_t maximum, uint64_t deadline) {
-    if (!task || task->connection || !connection || !connection->ops || !plan ||
+    if (!task || task->connection || !connection || !connection->ops || !plan || !maximum || !deadline ||
             !xrt_tls_poller_matches(poller, xrt_execution_tasks(), connection->ops->billing))
         return XRT_MANAGED_ARGUMENT;
     XrtManagedHeader *carrier = NULL;
@@ -185,16 +186,28 @@ XR_FUNC void xrt_tls_read_task_request_close(XrtTlsReadTask *task) {
     xr_lock_release(&task->hold);
 }
 
-XR_FUNC bool xrt_tls_read_task_result(XrtTlsReadTask *task, XrOsTlsStatus *outcome, XrtTaskResult *cancelled) {
-    if (!task || !task->connection || !outcome || !cancelled) return false;
+XR_FUNC XrtManagedStatus xrt_tls_read_task_finish(XrtTlsReadTask *task, uint8_t *destination,
+    size_t capacity, XrtTlsReadResult *output) {
+    if (!task || !task->connection || (!destination && capacity) || !output) return XRT_MANAGED_ARGUMENT;
     xr_lock_acquire(&task->hold);
-    const bool completed = task->completed;
-    if (completed) {
-        *outcome = task->outcome;
-        *cancelled = task->cancellation;
+    XrtManagedStatus status = XRT_MANAGED_ARGUMENT;
+    if (task->completed && !task->delivered) {
+        XrtTlsReadResult result = {.outcome=task->outcome,.cancellation=task->cancellation};
+        status = XRT_MANAGED_OK;
+        if (result.outcome == XR_OS_TLS_READ) {
+            const uint8_t *record = NULL;
+            if (!xrt_tls_stream_record(task->stream, &record, &result.count) || !record || !result.count)
+                status = XRT_MANAGED_ARGUMENT;
+            else if (result.count > capacity) status = XRT_MANAGED_BOUNDS;
+            else memcpy(destination, record, result.count);
+        }
+        if (status == XRT_MANAGED_OK) {
+            *output = result;
+            task->delivered = true;
+        }
     }
     xr_lock_release(&task->hold);
-    return completed;
+    return status;
 }
 
 XR_FUNC void xrt_tls_read_task_drop(XrtTlsReadTask *task) {

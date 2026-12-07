@@ -45,8 +45,14 @@ typedef struct XrtTlsReadTask {
     XrtTaskResult cancellation;
     uint64_t deadline;
     XrOsTlsStatus outcome;
-    bool closing, completed;
+    bool closing, completed, delivered;
 } XrtTlsReadTask;
+
+typedef struct XrtTlsReadResult {
+    XrOsTlsStatus outcome;
+    size_t count;
+    XrtTaskResult cancellation;
+} XrtTlsReadResult;
 
 XR_FUNC XrtManagedStatus xrt_tls_read_task_begin(XrtTlsReadTask *, XrtTlsPoller *, XrtManagedHeader *,
     const XrtValuePlan *, size_t maximum, uint64_t deadline);
@@ -56,7 +62,10 @@ XR_FUNC XrtTaskHandle xrt_tls_read_task_step(XrtTlsReadTask *, XrtTaskResult wak
 /* Request abort through the original connection. The reading task's
  * terminal acknowledgement retires the transport and all readiness. */
 XR_FUNC void xrt_tls_read_task_request_close(XrtTlsReadTask *);
-XR_FUNC bool xrt_tls_read_task_result(XrtTlsReadTask *, XrOsTlsStatus *, XrtTaskResult *);
+/* Synchronously copy a terminal read into the caller's reserved writable span.
+ * The provider holds no destination pointer during suspension. Failure preserves
+ * the span and result, and an undersized span may retry the same record. */
+XR_FUNC XrtManagedStatus xrt_tls_read_task_finish(XrtTlsReadTask *, uint8_t *, size_t, XrtTlsReadResult *);
 /* The caller has observed completion, or execution shutdown has retired
  * external waits. It has also excluded any competing close requester. */
 XR_FUNC void xrt_tls_read_task_drop(XrtTlsReadTask *);
