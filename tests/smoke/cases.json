@@ -210,7 +210,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "demos/06-networking/http_server.xr:28:0: error: value has no admitted builtin display"
+        "first_diagnostic": "demos/06-networking/http_server.xr:36:61: error: E0326: Map literal values have different types: string and i64"
       }
     },
     {
@@ -904,7 +904,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "demos/06-networking/http_server.xr:28:0: error: value has no admitted builtin display"
+        "first_diagnostic": "demos/06-networking/http_server.xr:36:61: error: E0326: Map literal values have different types: string and i64"
       }
     },
     {
