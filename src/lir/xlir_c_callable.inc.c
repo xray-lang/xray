@@ -59,6 +59,12 @@ static const XrLirHomeEvent *c_callable_event(LirC *c, uint32_t value) {
     if (!event) c_error(c,XR_LIR_C_INVALID_LIR,"callable production has no final transport event");
     return event;
 }
+/* A checked State-only constructor has no stack-backed capture. The
+ * existing root State remains alive until its scheduler activations join. */
+static bool c_callable_state_context(const LirC *c, const XrLirInstructionView *v) {
+    XrLirClosureTarget target = c->request->module->functions[v->callee - 1].closure;
+    return target.state_capture && !target.capture_count;
+}
 static bool c_i64_ref_point(LirC *c, const XrLirInstructionView *v) {
     return (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE) &&
         c_value_type(c, v->operands[0]) == XR_LIR_I64_REF;
@@ -258,7 +264,7 @@ static void c_callable_types(LirC *c) {
         xr_lir_function_view(c->request->module, (XrLirFunction){c->request->module,id}, &target);
         XrLirClosureTarget closure = {0};
         if (xr_lir_closure_target_view(c->request->module, (XrLirFunction){c->request->module,id}, &closure) != XR_LIR_OK ||
-            !closure.callable || (!closure.capture_count && !closure.state_capture)) continue;
+            !closure.callable || !closure.capture_count) continue;
         uint32_t environment = c_callable_environment(c,id);
         if (environment) {
             c_format(c,"typedef XrlValue_%" PRIu32 " XrlFnEnv_%" PRIu32 ";\n",environment,id);
@@ -412,16 +418,20 @@ static void c_callable_step_thunk(LirC *c, XrLirFunction function, XrLirFunction
         }
     }
     c_format(c,"    XrtTaskStep step = xrl_step_body%" PRIu32 "(NULL, (XrtTaskResult){0}",function.id);
-    if (target.parameter_count) {
-        if (c_step_typed_arguments(c,target.parameter_count,target.parameter_types))
+    const uint32_t non_state = target.parameter_count - closure.state_capture;
+    if (non_state) {
+        if (c_step_typed_arguments(c,non_state,target.parameter_types))
             c_format(c,", &(XrlStepArgs%" PRIu32 "){",function.id);
         else c_text(c,", (const int64_t[]){");
-        for (uint32_t p=0; p<target.parameter_count; ++p) {
+        for (uint32_t p=0; p<non_state; ++p) {
             if (p) c_text(c,", ");
             c_callable_step_argument(c,p,closure.capture_count);
         }
         c_text(c,"}");
     }
+    /* The step takes the execution's actual State separately from its
+     * physical argument vector and saves it through the normal homes. */
+    if (closure.state_capture) c_text(c, ", (XrtModuleState *)context");
     c_text(c,");\n    if (step.wait_for || step.result.kind != XRT_TASK_VALUE || step.result.failure) {\n"
         "        cold->step = step; return XRL_STEP_PENDING(cold);\n    }\n    return XRL_STEP_READY(step.result.value);\n");
     if (scalar && !outlined) c_text(c,"#endif\n");
@@ -470,7 +480,7 @@ static void c_callable_entries(LirC *c) {
             continue;
         }
         if (xr_lir_callable_invocation_source(&signature)) c_text(c, "    (void)invocation_source;\n");
-        if (closure.capture_count || closure.state_capture)
+        if (closure.capture_count)
             c_format(c, "    const XrlFnEnv_%" PRIu32 " *env = (const void *)context;\n", function.id);
         bool void_result = !signature.throws && (signature.result == XR_LIR_UNIT || owned);
         c_text(c, void_result ? "    " : "    return ");
@@ -482,7 +492,10 @@ static void c_callable_entries(LirC *c) {
                 if (c_indirect_parameter(c, target.parameter_types[p])) c_text(c, "&");
                 c_format(c,"env->c%" PRIu32,p);
             }
-            else if (closure.state_capture && p + 1 == target.parameter_count) c_format(c,"env->c%" PRIu32,closure.capture_count);
+            else if (closure.state_capture && p + 1 == target.parameter_count) {
+                if (closure.capture_count) c_format(c, "env->c%" PRIu32, closure.capture_count);
+                else c_text(c, "(XrtModuleState *)context");
+            }
             else c_format(c,"a%" PRIu32,p-closure.capture_count);
         }
         if (signature.throws) {
@@ -516,7 +529,7 @@ static void c_callable_declarations(LirC *c) {
             XrLirInstructionView v; xr_lir_instruction_view(c->request->module,block,n,&v);
             if (v.op == XR_LIR_CELL_NEW && v.type == XR_LIR_I64_CELL)
                 c_format(c,"    int64_t xrl_cell_%" PRIu32 ";\n",v.result);
-            if (v.op == XR_LIR_FUNCTION_REF && v.operand_count)
+            if (v.op == XR_LIR_FUNCTION_REF && v.operand_count && !c_callable_state_context(c, &v))
                 c_format(c,"    XrlFnEnv_%" PRIu32 " xrl_env_%" PRIu32 ";\n",v.callee,v.result);
         }
     }
@@ -565,7 +578,8 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
     if (v->op == XR_LIR_FUNCTION_REF) {
         const XrLirHomeEvent *event = c_callable_event(c,v->result);
         if (!event) return;
-        for (uint32_t p = 0; p < v->operand_count; ++p) {
+        const bool state_context = c_callable_state_context(c, v);
+        for (uint32_t p = 0; !state_context && p < v->operand_count; ++p) {
             c_format(c,"    xrl_env_%" PRIu32 ".c%" PRIu32 " = ",v->result,p);
             c_value(c,v->operands[p]); c_text(c,";\n");
         }
@@ -573,7 +587,11 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
             c_callable_owned_constructor(c,v,source); return;
         }
         c_format(c,"    v%" PRIu32 " = (XrtFunction){&xrl_entry_%" PRIu32 ", ",v->result,v->callee);
-        if (v->operand_count) c_format(c,"(uintptr_t)&xrl_env_%" PRIu32,v->result); else c_text(c,"0");
+        if (state_context) {
+            c_text(c, "(uintptr_t)");
+            c_value(c, v->operands[0]);
+        } else if (v->operand_count) c_format(c, "(uintptr_t)&xrl_env_%" PRIu32, v->result);
+        else c_text(c, "0");
         c_text(c,", NULL};\n");
     } else if (v->op == XR_LIR_GUARDED_UNIT_CALL) {
         XrLirInstructionView cleanup;

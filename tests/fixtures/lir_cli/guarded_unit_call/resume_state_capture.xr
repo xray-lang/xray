@@ -1,0 +1,16 @@
+var calls = 0
+
+fn run(body: fn()) {
+    body()
+    print(calls)
+}
+
+run(() => {
+    calls += 1
+    Task.yieldNow()
+    calls += 2
+})
+
+run(() => {
+    calls += 4
+})

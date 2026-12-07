@@ -189,7 +189,9 @@ static void c_task_calls(LirC *c) {
                         if (target->error || (target->result != XR_LIR_I64 && target->result != XR_LIR_U64 && target->result != XR_LIR_UNIT)) {
                             c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires a scalar result"); return;
                         }
-                        for (uint32_t p = 0; p < target->parameter_count; ++p)
+                        bool state_only = target->closure.state_capture && !target->closure.capture_count;
+                        const uint32_t argument_count = target->parameter_count - state_only;
+                        for (uint32_t p = 0; p < argument_count; ++p)
                             if (target->parameter_types[p] != XR_LIR_I64 && target->parameter_types[p] != XR_LIR_U64) {
                                 c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires scalar captures and parameters"); return;
                             }
@@ -723,7 +725,10 @@ static void c_task_frame(LirC *c) {
         bool inline_aggregate = xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
             (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_TUPLE ||
              shape.kind == XR_LIR_TYPE_SUM || shape.kind == XR_LIR_TYPE_NULLABLE);
-        if (c->step_callables && definition && definition->op == XR_LIR_FUNCTION_REF && definition->operand_count) {
+        bool state_context = definition && definition->op == XR_LIR_FUNCTION_REF &&
+            c_callable_state_context(c, definition);
+        if (c->step_callables && definition && definition->op == XR_LIR_FUNCTION_REF &&
+            definition->operand_count && !state_context) {
             const XrLirHomeEvent *event = c_callable_event(c, id);
             if (event && event->callable_transport == XR_LIR_CALLABLE_TRANSPORT_FRAME) {
                 c_error(c,XR_LIR_C_UNSUPPORTED,"borrowed stack captures in a resumable caller"); return;
@@ -735,7 +740,8 @@ static void c_task_frame(LirC *c) {
         bool local_only = !c->task_live[id].spilled && definition &&
             (type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_STATE_REF ||
              inline_aggregate || definition->op == XR_LIR_CLASS_REF_STATE ||
-             definition->op == XR_LIR_LITERAL_ADDR || (definition->op == XR_LIR_FUNCTION_REF && !definition->operand_count));
+             definition->op == XR_LIR_LITERAL_ADDR ||
+             (definition->op == XR_LIR_FUNCTION_REF && (!definition->operand_count || state_context)));
         bool managed_leaf = c_task_managed_leaf(c,id) && (!c->task_live[id].spilled ||
             c_task_borrowed_parameter(c, id) || c_task_owned_leaf(c, id) || (c->homes && c->homes->values[id].literal_borrow));
         /* The driver keeps both the root capability and its read-only worker view alive. */
