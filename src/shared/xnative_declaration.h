@@ -46,10 +46,12 @@ typedef enum XrNativeDeclarationId { XR_NATIVE_DECLARATION_ARRAY = 1, XR_NATIVE_
     XR_NATIVE_DECLARATION_THREAD = 27,
     /* Physical identity of the private built-in byte storage. */
     XR_NATIVE_DECLARATION_BUFFER_STORAGE = 28,
-    XR_NATIVE_DECLARATION_BUFFER_MUT_PTR = 29 } XrNativeDeclarationId;
+    XR_NATIVE_DECLARATION_BUFFER_MUT_PTR = 29,
+    XR_NATIVE_DECLARATION_BUFFER_PTR = 30 } XrNativeDeclarationId;
 #define XR_NATIVE_BUFFER_STORAGE_MODULE "stdlib-module-v1:module=3:mem:path=10:mem/mem.xr"
 #define XR_NATIVE_BUFFER_STORAGE_NAME "__BufferStorage"
 #define XR_NATIVE_BUFFER_MUT_PTR_NAME "__BufferMutPtr"
+#define XR_NATIVE_BUFFER_PTR_NAME "__BufferPtr"
 typedef enum XrNativeTypeTerm {
     XR_NATIVE_TERM_UNADMITTED, XR_NATIVE_TERM_UNIT, XR_NATIVE_TERM_I64,
     XR_NATIVE_TERM_ELEMENT, XR_NATIVE_TERM_STRING, XR_NATIVE_TERM_BOOL,

@@ -1,0 +1,12 @@
+import mem
+
+fn run() {
+    var buffer = mem.allocZeroed(8)
+    unsafe {
+        const writable = buffer.borrowPtr()
+        const bytes: Ptr<u8> = writable.offset(2)
+        assert(buffer.resize(9))
+        print(bytes[0])
+    }
+}
+run()

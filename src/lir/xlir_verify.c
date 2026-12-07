@@ -494,6 +494,18 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_BUFFER_RESIZE:
             return v->bits == XR_NATIVE_CALLABLE_BUFFER_RESIZE && v->type == XR_LIR_I1 && b == XR_LIR_I64 &&
                 xr_lir_class_storage(m, a) == XR_NATIVE_DECLARATION_BUFFER_STORAGE;
+        case XR_LIR_BUFFER_PTR_READONLY: case XR_LIR_BUFFER_PTR_OFFSET:
+        case XR_LIR_BUFFER_PTR_LOAD: case XR_LIR_BUFFER_PTR_STORE: {
+            uint32_t storage = xr_lir_class_storage(m, a);
+            bool writable = storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR;
+            if (!writable && storage != XR_NATIVE_DECLARATION_BUFFER_PTR) return false;
+            if (v->op == XR_LIR_BUFFER_PTR_READONLY)
+                return xr_lir_class_storage(m, v->type) == XR_NATIVE_DECLARATION_BUFFER_PTR;
+            if (b != XR_LIR_I64) return false;
+            if (v->op == XR_LIR_BUFFER_PTR_OFFSET) return a == v->type;
+            if (v->op == XR_LIR_BUFFER_PTR_LOAD) return v->type == XR_LIR_U8;
+            return writable && v->type == XR_LIR_UNIT && f->values[v->operands[2] - 1].type == XR_LIR_U8;
+        }
         case XR_LIR_NET_LISTEN: {
             XrLirTypeView result;
             return a == XR_LIR_I64 && b == XR_LIR_I64 && f->values[v->operands[2] - 1].type == XR_LIR_I1 &&

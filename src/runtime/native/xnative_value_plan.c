@@ -491,7 +491,8 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
             spec->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE ||
             spec->class_storage == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ||
             spec->class_storage == XR_NATIVE_DECLARATION_BUFFER_STORAGE ||
-            spec->class_storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR;
+            spec->class_storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR ||
+            spec->class_storage == XR_NATIVE_DECLARATION_BUFFER_PTR;
         return storage && !spec->class_parent && !spec->element->view.field_count;
     }
     const XrtValuePlanSpec *payload = &spec->element->view;
@@ -877,7 +878,8 @@ XR_FUNCDEF XrtManagedStatus xrt_class_backing_bind(XrtBillingOwner *billing,
         return xrt_listener_bind(billing, identity, empty);
     if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_BUFFER_STORAGE)
         return xrt_buffer_storage_bind(billing, identity, empty);
-    if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR)
+    if (class_plan->view.class_storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR ||
+        class_plan->view.class_storage == XR_NATIVE_DECLARATION_BUFFER_PTR)
         return xrt_buffer_pointer_bind(billing, identity, empty);
     const XrtValuePlanSpec *payload = &class_plan->view.element->view;
     size_t guards = 0;

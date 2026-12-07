@@ -978,6 +978,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             break;
         case XR_LIR_BUFFER_ALLOC: case XR_LIR_BUFFER_LENGTH: case XR_LIR_BUFFER_BORROW_PTR: case XR_LIR_BUFFER_RESIZE:
+        case XR_LIR_BUFFER_PTR_READONLY: case XR_LIR_BUFFER_PTR_OFFSET:
+        case XR_LIR_BUFFER_PTR_LOAD: case XR_LIR_BUFFER_PTR_STORE:
             c->runtime = c->arrays = true;
             if (c_located(&v->source)) ++c->location_count;
             break;
@@ -1270,7 +1272,7 @@ static void c_locations(LirC *c) {
                 xr_lir_instruction_view(c->request->module, block, i, &v);
                 if ((!xr_lir_atomic_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_channel_stream(v.op) && !xr_lir_checked_managed(v.op) && !c_task_points(v.op) && !xr_lir_generator_op(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
                      !c_nullable_managed_point(c, &v) && !c_class_ref_point(c, &v) &&
-                     !c_arithmetic_point(c, &v) && !c_sum_rune_point(c, &v) &&
+                     !c_arithmetic_point(c, &v) && !c_sum_rune_point(c, &v) && !xr_lir_buffer_pointer_op(v.op) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_FIXED_ARRAY_UPDATE && v.op != XR_LIR_NULLABLE_UNWRAP &&
                      v.op != XR_LIR_PANIC_ERROR) || !c_located(&v.source))
                     continue;
@@ -2532,12 +2534,13 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         c_class_ref_instruction(c, v, c_located(&v->source) ? ++c->location_cursor : 0);
         return;
     }
-    uint32_t string_source = c_string_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
+    uint32_t value_source = (c_string_point(c, v) || xr_lir_buffer_pointer_op(v->op)) &&
+        c_located(&v->source) ? ++c->location_cursor : 0;
     if (c_string_binding_point(c, v)) {
-        c_string_binding_instruction(c, v, string_source);
+        c_string_binding_instruction(c, v, value_source);
         return;
     }
-    if (c_values_instruction(c, v, string_source)) return;
+    if (c_values_instruction(c, v, value_source)) return;
     if (c_state_point(v)) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
         c_state_instruction(c, v, source);
@@ -2549,15 +2552,15 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             if (p) c_text(c, ", ");
             c_value(c, v->operands[p]);
         }
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", string_source);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", value_source);
         return;
     }
     if (xr_lir_string_role(c->request->module, v)) {
-        c_string_library(c, v, string_source);
+        c_string_library(c, v, value_source);
         return;
     }
     if (c_display_point(c, v)) {
-        c_display_instruction(c, v, string_source);
+        c_display_instruction(c, v, value_source);
         return;
     }
     switch (v->op) {
@@ -2676,10 +2679,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         }
         case XR_LIR_BR:
-            c_edge(c, &v->edges[0], 1, string_source, 0);
+            c_edge(c, &v->edges[0], 1, value_source, 0);
             break;
         case XR_LIR_INVOKE:
-            c_invoke(c,v,string_source);
+            c_invoke(c,v,value_source);
             break;
         case XR_LIR_ARITHMETIC_PANIC:
             c_format(c, "    xrt_arithmetic_panic(UINT32_C(%" PRIu64 "), UINT32_C(%" PRIu32 "));\n",

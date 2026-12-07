@@ -113,7 +113,7 @@ struct XrRbcValueRuntime {
     uint32_t function_count;
     XrtCaptureType **environments;
     uint32_t environment_count;
-    XrtBoundClass buffer_storage, buffer_pointer;
+    XrtBoundClass buffer_storage, buffer_pointer, readonly_pointer;
 };
 static void rbc_value_environment_set_drop(XrRbcValueRuntime *runtime) {
     for (uint32_t n=0;n<runtime->environment_count;++n) xrt_capture_type_drop(&runtime->environments[n]);
@@ -583,6 +583,7 @@ static void xr_rbc_values_free(XrRbcStack *stack) {
     rbc_value_environment_set_drop(runtime);
     xrt_managed_ops_drop(runtime->buffer_storage.ops);
     xrt_managed_ops_drop(runtime->buffer_pointer.ops);
+    xrt_managed_ops_drop(runtime->readonly_pointer.ops);
     xrt_managed_metadata_free(billing,runtime,sizeof(*runtime));
     xrt_billing_owner_drop(billing);
 }
@@ -1952,6 +1953,7 @@ static XrtManagedStatus rbc_value_buffer_binding(const XrRbcModule *module, XrRb
     uint32_t storage = image->types[type - 1].class_storage;
     if (storage == XR_NATIVE_DECLARATION_BUFFER_STORAGE) local = &stack->values->buffer_storage;
     if (storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR) local = &stack->values->buffer_pointer;
+    if (storage == XR_NATIVE_DECLARATION_BUFFER_PTR) local = &stack->values->readonly_pointer;
     if (!local) return XRT_MANAGED_ARGUMENT;
     if (local->ops) {
         if (local->plan != binding->plan) return XRT_MANAGED_ARGUMENT;
@@ -3230,6 +3232,38 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         status = xrt_buffer_storage_allocate(activation->frame, home->temporary_first_owner,
             binding, access.index, length, alignment);
         if (status == XRT_MANAGED_OK) status = rbc_value_publish_leaf(activation, access.result);
+        break;
+    }
+    case XR_RBC_VALUE_BUFFER_PTR_READONLY: case XR_RBC_VALUE_BUFFER_PTR_OFFSET:
+    case XR_RBC_VALUE_BUFFER_PTR_LOAD: case XR_RBC_VALUE_BUFFER_PTR_STORE: {
+        const XrLirValueHome *source = rbc_value_home(activation->code, access.source);
+        const XrtManagedHeader *pointer = NULL;
+        XrtBoundClass binding = {0};
+        status = rbc_value_buffer_binding(module, stack, source->type, &binding);
+        if (status == XRT_MANAGED_OK)
+            status = rbc_value_borrow_header(rbc_value_origin(activation, access.source), source, &pointer);
+        if (status != XRT_MANAGED_OK) break;
+        int64_t offset = access.other ? xr_rbc_signed(rbc_value_register(stack, activation, access.other)->bits) : 0;
+        if (access.operation == XR_RBC_VALUE_BUFFER_PTR_LOAD) {
+            uint8_t value;
+            status = xrt_buffer_pointer_load(pointer, binding, offset, &value);
+            if (status == XRT_MANAGED_OK) rbc_value_register(stack, activation, access.result)->bits = value;
+        } else if (access.operation == XR_RBC_VALUE_BUFFER_PTR_STORE) {
+            uint64_t value = rbc_value_register(stack, activation, access.window)->bits;
+            status = value <= UINT8_MAX ? xrt_buffer_pointer_store(pointer, binding,
+                offset, (uint8_t)value) : XRT_MANAGED_ARGUMENT;
+        } else {
+            const XrLirValueHome *result = rbc_value_home(activation->code, access.result);
+            if (access.operation == XR_RBC_VALUE_BUFFER_PTR_READONLY) {
+                XrtBoundClass readonly = {0};
+                status = rbc_value_buffer_binding(module, stack, result->type, &readonly);
+                if (status == XRT_MANAGED_OK)
+                    status = xrt_buffer_pointer_readonly(activation->frame, result->temporary_first_owner,
+                        readonly, pointer, binding);
+            } else status = xrt_buffer_pointer_offset(activation->frame, result->temporary_first_owner,
+                binding, pointer, offset);
+            if (status == XRT_MANAGED_OK) status = rbc_value_publish_leaf(activation, access.result);
+        }
         break;
     }
     case XR_RBC_VALUE_BUFFER_LENGTH: case XR_RBC_VALUE_BUFFER_RESIZE: {

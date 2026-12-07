@@ -1,0 +1,68 @@
+import mem
+
+fn first(bytes: Ptr<u8>) -> u8 {
+    return unsafe { bytes[0] }
+}
+
+fn run() {
+    var buffer = mem.allocZeroed(8)
+    unsafe {
+        const base = buffer.borrowPtr()
+        base[0] = 42
+        base[6] = 99
+        const interior = base.offset(5)
+        interior[0] = 17
+        interior[2] = 89
+        const previous = interior.offset(-1)
+        previous[0] = 78
+        const readonly: Ptr<u8> = interior
+        const shifted = readonly.offset(-1)
+        print(base[0])
+        print(base[4])
+        print(base[7])
+        print(first(readonly))
+        print(first(shifted))
+    }
+    print(buffer.resize(12))
+    const after = buffer.asBytes()
+    print(after[0])
+    print(after[4])
+    print(after[5])
+    print(after[6])
+    print(after[7])
+}
+run()
+
+fn fillAndCompare() -> i64 {
+    var left = mem.allocZeroed(8)
+    var right = mem.allocZeroed(8)
+    unsafe {
+        const from = left.borrowPtr()
+        const to = right.borrowPtr()
+        mem.set(from, 90, 8)
+        mem.set(to, 90, 8)
+        if (mem.compare(from, to, 8) != 0) { return -1 }
+        to[6] = 89
+        if (mem.compare(from, to, 8) != 1 || mem.compare(to, from, 8) != -1) { return -2 }
+        return to[5] as i64
+    }
+}
+
+print(await go fillAndCompare())
+
+fn selectedByte(selectLeft: bool) -> u8 {
+    var left = mem.allocZeroed(4)
+    var right = mem.allocZeroed(4)
+    unsafe {
+        const a = left.borrowPtr()
+        const b = right.borrowPtr()
+        a[2] = 18
+        b[2] = 28
+        const chosen = selectLeft ? a.offset(2) : b.offset(2)
+        if (selectLeft) { return chosen[0] }
+        return chosen[0]
+    }
+}
+
+print(selectedByte(true))
+print(selectedByte(false))

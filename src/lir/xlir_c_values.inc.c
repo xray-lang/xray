@@ -932,6 +932,38 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_format(c, ", %u);\n", source);
         return true;
     }
+    if (v->op == XR_LIR_BUFFER_PTR_READONLY || v->op == XR_LIR_BUFFER_PTR_OFFSET) {
+        bool readonly = v->op == XR_LIR_BUFFER_PTR_READONLY;
+        const XrLirValueHome *home = &c->homes->values[v->result];
+        c_values_ensure(c, source);
+        c_format(c, "    %s(&xrl_value_image, %u, xrl_frame, %zu, ", readonly ?
+            "xrt_native_buffer_pointer_readonly" : "xrt_native_buffer_pointer_offset",
+            home->type, home->temporary_first_owner);
+        c_value(c, v->operands[0]);
+        c_text(c, ", ");
+        if (readonly) c_format(c, "%u", c->homes->values[v->operands[0]].type);
+        else c_value(c, v->operands[1]);
+        c_format(c, ", %u);\n", source);
+        c_values_publish_leaf(c, v->result, source);
+        return true;
+    }
+    if (v->op == XR_LIR_BUFFER_PTR_LOAD || v->op == XR_LIR_BUFFER_PTR_STORE) {
+        bool store = v->op == XR_LIR_BUFFER_PTR_STORE;
+        if (store) c_text(c, "    ");
+        else c_format(c, "    v%" PRIu32 " = ", v->result);
+        c_format(c, "%s(&xrl_value_image, %u, ", store ?
+            "xrt_native_buffer_pointer_store" : "xrt_native_buffer_pointer_load",
+            c->homes->values[v->operands[0]].type);
+        c_value(c, v->operands[0]);
+        c_text(c, ", ");
+        c_value(c, v->operands[1]);
+        if (store) {
+            c_text(c, ", ");
+            c_value(c, v->operands[2]);
+        }
+        c_format(c, ", %u);\n", source);
+        return true;
+    }
     if (v->op == XR_LIR_NET_LISTEN) {
         const XrLirValueHome *home = &c->homes->values[v->result];
         const XrtValueImageType *optional = &xr_lir_value_image_view(c->value_image)->types[home->type - 1];

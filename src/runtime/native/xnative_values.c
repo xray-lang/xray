@@ -795,6 +795,37 @@ XRAY_API void xrt_native_buffer_storage_borrow_pointer(const XrtValueImage *imag
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 
+XRAY_API void xrt_native_buffer_pointer_readonly(const XrtValueImage *image, uint32_t type,
+    XrtManagedFrame *frame, size_t temporary, const XrtManagedHeader *owner, uint32_t source_type, uint32_t source) {
+    XrtBoundClass input = native_class_bound(image, source_type, source);
+    XrtBoundClass output = native_class(image, type, source);
+    XrtManagedStatus status = xrt_buffer_pointer_readonly(frame, temporary, output, owner, input);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
+XRAY_API void xrt_native_buffer_pointer_offset(const XrtValueImage *image, uint32_t type,
+    XrtManagedFrame *frame, size_t temporary, const XrtManagedHeader *owner, int64_t offset, uint32_t source) {
+    XrtBoundClass binding = native_class_bound(image, type, source);
+    XrtManagedStatus status = xrt_buffer_pointer_offset(frame, temporary, binding, owner, offset);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
+XRAY_API uint8_t xrt_native_buffer_pointer_load(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *owner, int64_t offset, uint32_t source) {
+    XrtBoundClass binding = native_class_bound(image, type, source);
+    uint8_t value;
+    XrtManagedStatus status = xrt_buffer_pointer_load(owner, binding, offset, &value);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    return value;
+}
+
+XRAY_API void xrt_native_buffer_pointer_store(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *owner, int64_t offset, uint8_t value, uint32_t source) {
+    XrtBoundClass binding = native_class_bound(image, type, source);
+    XrtManagedStatus status = xrt_buffer_pointer_store(owner, binding, offset, value);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
 XRAY_API XrtManagedStatus xrt_native_buffer_readonly_window(const XrtValueImage *image, const XrtInlineValueHome *home,
     const XrtManagedHeader *owner, uint32_t storage_type, uint32_t source) {
     return xrt_buffer_storage_readonly_window(home, owner, native_class_bound(image, storage_type, source));

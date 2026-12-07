@@ -77,6 +77,8 @@ def main():
         pair(scopes / "readback.xr", "readback", b"after scope: 7, 9, 0, 0, 4\n")
         pair(scopes / "readonly-resize.xr", "readonly-resize",
              b"4\n42\n18\n0\ntrue\n12\n42\n18\n0\ntrue\n4\n42\n18\n0\ntrue\n4\n42\n18\n0\ntrue\n0\n")
+        pair(scopes / "pointer-operations.xr", "pointer-operations",
+             b"42\n78\n89\n17\n78\ntrue\n42\n78\n17\n99\n89\n90\n18\n28\n", workers=2)
         pair(scopes / "business-error.xr", "business-error", b"caught\nafter error: 7\n")
         pair(scopes / "panic-uncaught.xr", "panic", b"", b"callback panic")
         pair(scopes / "cancel.xr", "cancel", b"3\ntrue\nroot\n", workers=2)
@@ -84,7 +86,9 @@ def main():
         for name, reason in (("wrong-owner", b"view lifetime normalization"),
                              ("suspension", b"Buffer callback may suspend"),
                              ("live-resize", b"view lifetime normalization"),
-                             ("readonly-write", b"indexed view assignment requires an admitted MutSlice")):
+                             ("readonly-write", b"indexed view assignment requires an admitted MutSlice"),
+                             ("live-pointer-resize", b"view lifetime normalization"),
+                             ("readonly-pointer-store", b"readonly pointer cannot write memory")):
             source_path = scopes / (name + ".xr")
             register = proc.run([cli, "run", source_path], cwd=work, env=env, timeout=30)
             native = proc.run([cli, "build", source_path, "-o", work / "rejected"],

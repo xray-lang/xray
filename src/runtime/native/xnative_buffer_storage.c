@@ -10,6 +10,7 @@
 #include "shared/xnative_declaration.h"
 #include "base/xsigned_rc.h"
 #include "base/xchecks.h"
+#include "os/os_thread.h"
 #include <string.h>
 
 typedef struct XrtBufferBytes {
@@ -17,29 +18,34 @@ typedef struct XrtBufferBytes {
     _Alignas(XrMaxAlignment) size_t capacity;
 } XrtBufferBytes;
 
-/* Pointers keep this record alive without retaining the Storage or bytes. */
+typedef struct XrtBufferStorage XrtBufferStorage;
+
+/* A counted operation guards temporary access through the weak Storage link.
+ * Retirement prevents new operations and waits for the admitted ones to leave. */
 typedef struct XrtBufferOrigin {
     _Atomic(int32_t) references;
-    _Atomic(bool) live;
+    _Atomic(uint32_t) state;
     XrtBillingOwner *billing;
+    XrtBufferStorage *storage;
     uint64_t generation;
 } XrtBufferOrigin;
+#define BUFFER_POINTER_RETIRED (UINT32_C(1) << 31)
 
 typedef struct XrtBufferPointer {
     XrtManagedHeader header;
     XrtBufferOrigin *origin;
     uint64_t generation;
-    size_t offset;
+    uintptr_t offset;
 } XrtBufferPointer;
 
-typedef struct XrtBufferStorage {
+struct XrtBufferStorage {
     XrtManagedHeader header;
     XrtManagedHeader *allocation;
     _Atomic(XrtBufferOrigin *) origin;
     _Atomic(uint32_t) access;
     size_t length, alignment, displacement;
     uint64_t generation;
-} XrtBufferStorage;
+};
 
 /* One exclusive owner or a counted set of independent shared loans. */
 #define XRT_BUFFER_EXCLUSIVE UINT32_MAX
@@ -76,16 +82,21 @@ static void buffer_origin_drop(XrtBufferOrigin *origin) {
 static void buffer_origin_invalidate(XrtBufferStorage *storage) {
     XrtBufferOrigin *origin = atomic_exchange_explicit(&storage->origin, NULL, memory_order_acq_rel);
     if (!origin) return;
-    atomic_store_explicit(&origin->live, false, memory_order_release);
+    uint32_t previous = atomic_fetch_or_explicit(&origin->state, BUFFER_POINTER_RETIRED, memory_order_acq_rel);
+    XR_CHECK(!(previous & BUFFER_POINTER_RETIRED), "one owning Buffer retires its origin once");
+    if (previous) {
+        while (atomic_load_explicit(&origin->state, memory_order_acquire) != BUFFER_POINTER_RETIRED)
+            xr_thread_yield();
+    }
     buffer_origin_drop(origin);
 }
 
 static void buffer_storage_drop(XrtManagedHeader *owner, void *context) {
     (void)context;
     XrtBufferStorage *storage = (XrtBufferStorage *)owner;
-    XR_CHECK(!atomic_load_explicit(&storage->access, memory_order_acquire),
-        "a live Buffer loan owns its storage");
     buffer_origin_invalidate(storage);
+    XR_CHECK(!atomic_load_explicit(&storage->access, memory_order_acquire),
+        "a surviving Buffer loan owns its storage");
     xrt_managed_drop(storage->allocation);
 }
 
@@ -258,8 +269,9 @@ static XrtManagedStatus buffer_origin_ensure(XrtBufferStorage *storage, XrtBuffe
         }
         XrtBufferOrigin *prepared = memory;
         xr_signed_rc_initialize(&prepared->references);
-        atomic_init(&prepared->live, true);
+        atomic_init(&prepared->state, 0);
         prepared->billing = billing;
+        prepared->storage = storage;
         prepared->generation = storage->generation;
         if (atomic_compare_exchange_strong_explicit(&storage->origin, &origin, prepared,
                 memory_order_acq_rel, memory_order_acquire))
@@ -301,14 +313,114 @@ XR_FUNC XrtManagedStatus xrt_buffer_storage_borrow_pointer(XrtManagedFrame *fram
     return status;
 }
 
+static const XrtBufferPointer *buffer_pointer(const XrtManagedHeader *owner, XrtBoundClass binding, bool writable) {
+    return owner && owner->ops == binding.ops &&
+        (buffer_binding(binding, XR_NATIVE_DECLARATION_BUFFER_MUT_PTR) ||
+            (!writable && buffer_binding(binding, XR_NATIVE_DECLARATION_BUFFER_PTR))) ?
+        (const XrtBufferPointer *)owner : NULL;
+}
+
+static void buffer_pointer_operation_end(XrtBufferOrigin *origin) {
+    uint32_t previous = atomic_fetch_sub_explicit(&origin->state, 1, memory_order_release);
+    XR_CHECK(previous & (BUFFER_POINTER_RETIRED - 1), "a Buffer pointer releases its own operation");
+}
+
+static XrtBufferStorage *buffer_pointer_operation_begin(const XrtBufferPointer *pointer, bool writable) {
+    XrtBufferOrigin *origin = pointer->origin;
+    if (!origin || origin->generation != pointer->generation) return NULL;
+
+    uint32_t state = atomic_load_explicit(&origin->state, memory_order_acquire);
+    do {
+        if (state >= BUFFER_POINTER_RETIRED - 1) return NULL;
+    } while (!atomic_compare_exchange_weak_explicit(&origin->state, &state, state + 1,
+        memory_order_acq_rel, memory_order_acquire));
+
+    /* Access on Storage is a nonblocking claim. Resize obtains its exclusive
+     * access before retirement and can wait here only while we stop touching
+     * the bytes. Drop likewise leaves the payload until the operation ends. */
+    XrtBufferStorage *storage = origin->storage;
+    if (!buffer_access_begin(storage, writable)) {
+        buffer_pointer_operation_end(origin);
+        return NULL;
+    }
+    return storage;
+}
+
+static void buffer_pointer_access_end(const XrtBufferPointer *pointer, XrtBufferStorage *storage, bool writable) {
+    buffer_access_end(storage, writable);
+    buffer_pointer_operation_end(pointer->origin);
+}
+
+XR_FUNC XrtManagedStatus xrt_buffer_pointer_load(const XrtManagedHeader *owner, XrtBoundClass binding,
+    int64_t offset, uint8_t *output) {
+    const XrtBufferPointer *pointer = buffer_pointer(owner, binding, false);
+    if (!pointer || !output) return XRT_MANAGED_ARGUMENT;
+    XrtBufferStorage *storage = buffer_pointer_operation_begin(pointer, false);
+    if (!storage) return XRT_MANAGED_ARGUMENT;
+    uintptr_t address = (uintptr_t)buffer_storage_data(storage) + pointer->offset + (uintptr_t)offset;
+    *output = *(const uint8_t *)address;
+    buffer_pointer_access_end(pointer, storage, false);
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNC XrtManagedStatus xrt_buffer_pointer_store(const XrtManagedHeader *owner, XrtBoundClass binding,
+    int64_t offset, uint8_t value) {
+    const XrtBufferPointer *pointer = buffer_pointer(owner, binding, true);
+    if (!pointer) return XRT_MANAGED_ARGUMENT;
+    XrtBufferStorage *storage = buffer_pointer_operation_begin(pointer, true);
+    if (!storage) return XRT_MANAGED_ARGUMENT;
+    uintptr_t address = (uintptr_t)buffer_storage_data(storage) + pointer->offset + (uintptr_t)offset;
+    *(uint8_t *)address = value;
+    buffer_pointer_access_end(pointer, storage, true);
+    return XRT_MANAGED_OK;
+}
+
+static XrtManagedStatus buffer_pointer_derive(XrtManagedFrame *frame, size_t temporary,
+    XrtBoundClass result_type, const XrtBufferPointer *source, int64_t displacement, bool readonly) {
+    if (!source || !source->origin || result_type.ops->billing != source->header.ops->billing ||
+        !xrt_managed_frame_uses_billing(frame, result_type.ops->billing)) return XRT_MANAGED_ARGUMENT;
+    XrtManagedHeader *occupied = NULL;
+    XrtManagedStatus status = xrt_managed_slot_borrow(frame, temporary, &occupied);
+    if (status != XRT_MANAGED_OK || occupied) return XRT_MANAGED_ARGUMENT;
+
+    XrtManagedPending pending = {0};
+    status = xrt_managed_prepare(result_type.ops, sizeof(XrtBufferPointer), &pending);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtBufferStorage *storage = readonly ? NULL : buffer_pointer_operation_begin(source, false);
+    if (!readonly && !storage) status = XRT_MANAGED_ARGUMENT;
+    else if (!xr_signed_rc_retain(&source->origin->references)) status = XRT_MANAGED_REFCOUNT;
+    else {
+        XrtBufferPointer *derived = (XrtBufferPointer *)pending.value;
+        derived->origin = source->origin;
+        derived->generation = source->generation;
+        derived->offset = source->offset + (uintptr_t)displacement;
+    }
+    if (storage) buffer_pointer_access_end(source, storage, false);
+    XrtManagedHeader *result = NULL;
+    if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending, &result);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_slot_adopt(frame, temporary, &result);
+    xrt_managed_abort(&pending);
+    xrt_managed_drop(result);
+    return status;
+}
+
+XR_FUNC XrtManagedStatus xrt_buffer_pointer_offset(XrtManagedFrame *frame, size_t temporary,
+    XrtBoundClass type, const XrtManagedHeader *owner, int64_t displacement) {
+    return buffer_pointer_derive(frame, temporary, type, buffer_pointer(owner, type, false), displacement, false);
+}
+
+XR_FUNC XrtManagedStatus xrt_buffer_pointer_readonly(XrtManagedFrame *frame, size_t temporary,
+    XrtBoundClass type, const XrtManagedHeader *owner, XrtBoundClass source_type) {
+    if (!buffer_binding(type, XR_NATIVE_DECLARATION_BUFFER_PTR)) return XRT_MANAGED_ARGUMENT;
+    return buffer_pointer_derive(frame, temporary, type, buffer_pointer(owner, source_type, false), 0, true);
+}
+
 static XrtManagedStatus buffer_pointer_range(const XrtManagedHeader *value, XrtBoundClass pointer_type,
     const XrtBufferStorage *storage, int64_t count, size_t *offset) {
-    if (!value || count < 0 || value->ops != pointer_type.ops ||
-        !buffer_binding(pointer_type, XR_NATIVE_DECLARATION_BUFFER_MUT_PTR)) return XRT_MANAGED_ARGUMENT;
-    const XrtBufferPointer *pointer = (const XrtBufferPointer *)value;
+    const XrtBufferPointer *pointer = buffer_pointer(value, pointer_type, true);
+    if (!pointer || count < 0) return XRT_MANAGED_ARGUMENT;
     XrtBufferOrigin *origin = pointer->origin;
     if (!origin || origin != atomic_load_explicit(&storage->origin, memory_order_acquire) ||
-        !atomic_load_explicit(&origin->live, memory_order_acquire) ||
         pointer->generation != storage->generation || pointer->generation != origin->generation)
         return XRT_MANAGED_ARGUMENT;
     if (pointer->offset > storage->length || (uint64_t)count > storage->length - pointer->offset)

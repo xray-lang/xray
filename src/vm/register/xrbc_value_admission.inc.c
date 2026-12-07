@@ -1250,7 +1250,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_FUNCTION_ALIAS && a.operation!=XR_RBC_VALUE_SLICE &&
         a.operation!=XR_RBC_VALUE_SUM_NEW && a.operation!=XR_RBC_VALUE_SUM_WIDEN &&
         a.operation!=XR_RBC_VALUE_HOST_FILE_WRITE && a.operation!=XR_RBC_VALUE_NET_CONNECT &&
-        a.operation!=XR_RBC_VALUE_NET_LISTEN &&
+        a.operation!=XR_RBC_VALUE_NET_LISTEN && a.operation!=XR_RBC_VALUE_BUFFER_PTR_STORE &&
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_PUSH && a.operation!=XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES &&
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_SET && a.operation!=XR_RBC_VALUE_STRING_REPLACE &&
         a.operation!=XR_RBC_VALUE_CLASS_ARRAY_PUSH_STATUS &&
@@ -1597,6 +1597,29 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
                 rbc_value_scalar(code, function, a.other, XR_RBC_BITS) :
                 !a.other && (a.index == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE ||
                     a.index == XR_NATIVE_CALLABLE_BUFFER_ALLOCATE_ZEROED));
+    }
+    case XR_RBC_VALUE_BUFFER_PTR_READONLY: case XR_RBC_VALUE_BUFFER_PTR_OFFSET:
+    case XR_RBC_VALUE_BUFFER_PTR_LOAD: case XR_RBC_VALUE_BUFFER_PTR_STORE: {
+        if (!xr_rbc_module_code_owner(module) || a.index || a.first || a.count ||
+            !rbc_value_inline(module, code, a.source, false)) return false;
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        const XrLirValueHome *source = rbc_value_home(code, a.source);
+        const XrtValueImageType *type = &image->types[source->type - 1];
+        bool writable = type->class_storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR;
+        if (type->kind != XRT_VALUE_CLASS || (!writable && type->class_storage != XR_NATIVE_DECLARATION_BUFFER_PTR))
+            return false;
+        if (a.operation == XR_RBC_VALUE_BUFFER_PTR_READONLY) {
+            if (a.other || a.window || !rbc_value_inline(module, code, a.result, true)) return false;
+            const XrtValueImageType *result = &image->types[rbc_value_home(code, a.result)->type - 1];
+            return result->kind == XRT_VALUE_CLASS && result->class_storage == XR_NATIVE_DECLARATION_BUFFER_PTR;
+        }
+        if (!rbc_value_scalar(code, function, a.other, XR_RBC_BITS)) return false;
+        if (a.operation == XR_RBC_VALUE_BUFFER_PTR_OFFSET)
+            return !a.window && rbc_value_inline(module, code, a.result, true) &&
+                rbc_value_home(code, a.result)->type == source->type;
+        if (a.operation == XR_RBC_VALUE_BUFFER_PTR_LOAD)
+            return !a.window && rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
+        return writable && !a.result && rbc_value_scalar(code, function, a.window, XR_RBC_BITS);
     }
     case XR_RBC_VALUE_NET_LISTEN: {
         const XrtValueImageType *type = rbc_value_host_nullable_element(module, code, a.result);

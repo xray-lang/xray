@@ -431,6 +431,14 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             rbc_value_flow_bits(state, code, access.other) && rbc_value_flow_bits(state, code, access.window);
     case XR_RBC_VALUE_BUFFER_BORROW_PTR:
         return rbc_value_flow_read(state, code, access.source, &incoming);
+    case XR_RBC_VALUE_BUFFER_PTR_READONLY: case XR_RBC_VALUE_BUFFER_PTR_OFFSET:
+    case XR_RBC_VALUE_BUFFER_PTR_LOAD: case XR_RBC_VALUE_BUFFER_PTR_STORE:
+        if (!rbc_value_flow_read(state, code, access.source, &incoming) ||
+            (access.other && !rbc_value_flow_bits(state, code, access.other))) return false;
+        if (access.operation == XR_RBC_VALUE_BUFFER_PTR_STORE)
+            return rbc_value_flow_bits(state, code, access.window);
+        return access.operation != XR_RBC_VALUE_BUFFER_PTR_LOAD ||
+            rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_BUFFER_RESIZE:
         return rbc_value_flow_read(state, code, access.source, &incoming) &&
             rbc_value_flow_bits(state, code, access.other) &&

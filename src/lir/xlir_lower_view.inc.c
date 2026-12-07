@@ -220,7 +220,7 @@ static bool lower_view_instruction(LowerFunction *f, uint32_t block, uint32_t in
     *handled = lower_buffer_scoped_call(c, op);
     if (*handled) return lower_buffer_scoped_window(f, block, op, &f->values[result]);
     uint32_t receiver;
-    if (lower_buffer_bytes_call(c, f->source, op, &receiver)) {
+    if (lower_buffer_receiver_call(c, f->source, op, XR_NATIVE_CALLABLE_BUFFER_AS_BYTES, &receiver)) {
         *handled = true;
         return lower_buffer_readonly_window(f, block, receiver, &f->values[result]);
     }
