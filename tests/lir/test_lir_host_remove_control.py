@@ -66,7 +66,9 @@ def check_mutation(directory, driver, source, stdlib, operation, mode):
     if operation == "chmod" and mode != "run":
         assert actual[0] == expected[0], (mode, driver, actual)
         assert actual[1].startswith(b"[Uncaught Cancellation] at "), (mode, driver, actual)
-        assert actual[1].replace(b"\\", b"/").endswith(b"/io/io.xr:327:57-327:57\n"), (mode, driver, actual)
+        separator = rb"\x5c" if os.name == "nt" else b"/"
+        location = separator.join((b"", b"io", b"io.xr:327:57-327:57\n"))
+        assert actual[1].endswith(location), (mode, driver, actual)
     else:
         assert actual == expected, (operation, mode, driver, actual)
     if operation == "chmod":
