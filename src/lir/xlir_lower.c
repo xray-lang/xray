@@ -3001,9 +3001,12 @@ static uint32_t lower_os_query(const Lower *c, uint32_t function) {
 
 static XrLirExternKind lower_host_external(const Lower *c, uint32_t function) {
     uint32_t id = c->source->declarations->functions[function].native_callable;
-    if (!(id == XR_NATIVE_CALLABLE_SYS_THREAD_YIELD || xir_runtime_native_id(id)) ||
+    if (!(id == XR_NATIVE_CALLABLE_SYS_THREAD_YIELD || id == XR_NATIVE_CALLABLE_OS_TOTAL_MEMORY ||
+        id == XR_NATIVE_CALLABLE_OS_UPTIME || xir_runtime_native_id(id)) ||
         xir_native_callable_verify(c->source, function) != XR_XIR_OK) return XR_LIR_EXTERN_NONE;
     switch (id) {
+    case XR_NATIVE_CALLABLE_OS_TOTAL_MEMORY: return XR_LIR_EXTERN_OS_TOTAL_MEMORY;
+    case XR_NATIVE_CALLABLE_OS_UPTIME: return XR_LIR_EXTERN_OS_UPTIME;
     case XR_NATIVE_CALLABLE_SYS_THREAD_YIELD: return XR_LIR_EXTERN_SYS_THREAD_YIELD;
     case XR_NATIVE_CALLABLE_RUNTIME_FINALIZER_COUNT: return XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT;
     case XR_NATIVE_CALLABLE_RUNTIME_LIVE_BYTES: return XR_LIR_EXTERN_RUNTIME_LIVE_BYTES;

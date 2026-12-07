@@ -5,10 +5,44 @@ import argparse
 import os
 import platform
 from pathlib import Path
+import re
 import socket
 import subprocess
 import sys
 import tempfile
+import time
+
+
+def host_scalar_queries():
+    if sys.platform == "win32":
+        from ctypes import Structure, WinDLL, byref, c_uint64, sizeof
+        from ctypes.wintypes import BOOL, DWORD
+
+        class MemoryStatus(Structure):
+            _fields_ = [("length", DWORD), ("memory_load", DWORD),
+                        ("total_physical", c_uint64), ("available_physical", c_uint64),
+                        ("total_page_file", c_uint64), ("available_page_file", c_uint64),
+                        ("total_virtual", c_uint64), ("available_virtual", c_uint64),
+                        ("available_extended_virtual", c_uint64)]
+
+        kernel = WinDLL("kernel32", use_last_error=True)
+        memory = MemoryStatus(length=sizeof(MemoryStatus))
+        kernel.GlobalMemoryStatusEx.restype = BOOL
+        assert kernel.GlobalMemoryStatusEx(byref(memory))
+        ticks = kernel.GetTickCount64
+        ticks.argtypes = []
+        ticks.restype = c_uint64
+        return memory.total_physical, lambda: ticks() / 1000
+    if sys.platform == "darwin":
+        memory = int(subprocess.check_output(["/usr/sbin/sysctl", "-n", "hw.memsize"], timeout=30))
+        value = subprocess.check_output(["/usr/sbin/sysctl", "-n", "kern.boottime"], timeout=30)
+        boot = re.search(rb"sec = (\d+), usec = (\d+)", value)
+        assert boot, value
+        started = int(boot[1]) + int(boot[2]) / 1_000_000
+        return memory, lambda: time.time() - started
+    with Path("/proc/meminfo").open() as status:
+        total = next(line.split()[1] for line in status if line.startswith("MemTotal:"))
+    return int(total) * 1024, lambda: float(Path("/proc/uptime").read_text().split()[0])
 
 
 def main() -> None:
@@ -88,6 +122,22 @@ def main() -> None:
             if online > 0:
                 assert int(count) == online, (count, online)
 
+        source = fixtures / "system_scalar.xr"
+        scalar_binary = native_dir / ("system_scalar.exe" if os.name == "nt" else "system_scalar")
+        built = run([binary, "build", source, "-o", scalar_binary], native_dir, "system-scalar-build")
+        assert built == (0, f"Built: {scalar_binary}\n".encode(), b""), built
+        memory, uptime = host_scalar_queries()
+        for command, cwd in (([binary, "run", source], vm_cwd), ([scalar_binary], native_cwd)):
+            start = uptime()
+            status, stdout, stderr = run(command, cwd.resolve(), "system-scalar")
+            end = uptime()
+            assert status == 0 and stderr == b"", (status, stdout, stderr)
+            total, elapsed, empty = stdout.split(b"\n")
+            assert int(total) == memory > 0 and not empty, (stdout, memory)
+            seconds = float(elapsed)
+            # Linux sysinfo rounds uptime to seconds, whereas /proc reports fractions.
+            assert 0 <= seconds and start - 1.0 <= seconds <= end + 1.0, (start, seconds, end)
+
         barrier = root / "tests/diff/cases/semantics/stdlib/sys_barrier_direct.xr"
         barrier_binary = native_dir / ("barrier.exe" if os.name == "nt" else "barrier")
         vm = run([binary, "run", barrier], vm_cwd.resolve(), "barrier")
@@ -96,7 +146,10 @@ def main() -> None:
         native = run([barrier_binary], native_cwd.resolve(), "barrier")
         assert vm == native == (0, b"true\ntrue\n", b""), (vm, native)
 
-        private_queries = [(name, "os") for name in ("__platform", "__arch", "__cpuCount", "__hostname", "__getcwd", "__uid", "__gid")]
+        private_queries = [(name, "os") for name in (
+            "__platform", "__arch", "__cpuCount", "__hostname", "__getcwd", "__uid", "__gid",
+            "__totalMemory", "__uptime",
+        )]
         for private, owner in [*private_queries, ("__threadYield", "sys")]:
             source = fixtures / "private_platform.xr" if private == "__platform" else work / f"{private}.xr"
             if private != "__platform":
@@ -109,6 +162,7 @@ def main() -> None:
             assert not rejected.exists(), rejected
 
     print(f"OS platform, architecture, CPU count, hostname, cwd and real identities agree on {sys.platform}")
+    print("Both products read physical memory and system uptime from the host")
     print("The original OS barrier and private declaration controls agree on both backends")
 
 

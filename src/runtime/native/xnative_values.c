@@ -817,6 +817,22 @@ XRAY_API bool xrt_os_identity(uint32_t callable, uint32_t source, int64_t *paylo
     return identity.present;
 }
 
+XRAY_API int64_t xrt_os_total_memory(uint32_t source) {
+    (void)xrt_value_root_current(source);
+    int64_t bytes;
+    XrOsIoStatus status = xr_os_io_total_memory(&bytes);
+    if (status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(status), source);
+    return bytes;
+}
+
+XRAY_API double xrt_os_uptime(uint32_t source) {
+    (void)xrt_value_root_current(source);
+    double seconds;
+    XrOsIoStatus status = xr_os_io_uptime(&seconds);
+    if (status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(status), source);
+    return seconds;
+}
+
 XRAY_API int64_t xrt_native_host_directory_open(const XrtManagedHeader *path, uint32_t source) {
     if (!xrt_backing_string_matches(path)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     const XrtStringBacking *text = (const XrtStringBacking *)path;
