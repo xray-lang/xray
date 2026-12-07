@@ -481,6 +481,208 @@ static void native_guarded_steps(XrtNativeClassField release, XrtManagedHeader *
     }
 }
 
+typedef struct OnceGateRace OnceGateRace;
+typedef struct OnceGateActor {
+    OnceGateRace *race;
+    XrtOnceGateWait wait;
+    bool first;
+    unsigned resumes, drops;
+} OnceGateActor;
+
+struct OnceGateRace {
+    XrtManagedHeader *gate;
+    XrtTaskHandle first;
+    atomic_bool first_queued, second_queued;
+};
+
+static void once_gate_actor_drop(void *data) {
+    OnceGateActor *actor = data;
+    xrt_native_once_gate_drop(&actor->wait);
+    ++actor->drops;
+}
+
+static XrtTaskStep once_gate_actor_resume(void *data, XrtTaskResult input) {
+    OnceGateActor *actor = data;
+    ++actor->resumes;
+    xrt_native_once_gate_finish(&actor->wait, input, 1);
+    CHECK(!actor->first && xrt_native_atomic_bool_load(actor->race->gate, XR_ORDER_ACQUIRE, 1));
+    xrt_native_atomic_bool_store(actor->race->gate, false, XR_ORDER_RELEASE, 1);
+    return (XrtTaskStep){.result.value=81};
+}
+
+static XrtTaskStep once_gate_actor_step(OnceGateActor *actor);
+
+static XrtTaskStep once_gate_actor_retry(void *data, XrtTaskResult input) {
+    CHECK(input.kind == XRT_TASK_VALUE);
+    return once_gate_actor_step(data);
+}
+
+static XrtTaskStep once_gate_actor_step(OnceGateActor *actor) {
+    OnceGateRace *race = actor->race;
+    if (!actor->first && !atomic_load_explicit(&race->first_queued, memory_order_acquire))
+        return (XrtTaskStep){.wait_for=XRT_TASK_YIELD, .resume=once_gate_actor_retry,
+            .frame=actor, .drop_frame=once_gate_actor_drop, .wait_source=1};
+    CHECK(!xrt_native_once_gate_acquire(race->gate, &actor->wait, 1));
+    atomic_store_explicit(actor->first ? &race->first_queued : &race->second_queued,
+        true, memory_order_release);
+    return (XrtTaskStep){.wait_for=actor->wait.channel.ready, .resume=once_gate_actor_resume,
+        .frame=actor, .drop_frame=once_gate_actor_drop,
+        .wait_source=1, .cancel_masked=actor->wait.channel.masked};
+}
+
+static XrtTaskStep once_gate_actor_start(void *data, uint32_t worker, const int64_t *args, uint32_t count) {
+    (void)worker;
+    (void)args;
+    CHECK(!count);
+    return once_gate_actor_step(data);
+}
+
+static void once_gate_control_drop(void *unused) { (void)unused; }
+
+static XrtTaskStep once_gate_control(void *data, XrtTaskResult input) {
+    OnceGateRace *race = data;
+    CHECK(input.kind == XRT_TASK_VALUE);
+    if (!atomic_load_explicit(&race->second_queued, memory_order_acquire))
+        return (XrtTaskStep){.wait_for=XRT_TASK_YIELD, .resume=once_gate_control,
+            .frame=race, .drop_frame=once_gate_control_drop, .wait_source=1};
+    CHECK(xrt_native_atomic_bool_load(race->gate, XR_ORDER_ACQUIRE, 1));
+    xrt_native_task_cancel(race->first, 1);
+    xrt_native_atomic_bool_store(race->gate, false, XR_ORDER_RELEASE, 1);
+    return (XrtTaskStep){.result.kind=XRT_TASK_VALUE};
+}
+
+static XrtTaskStep once_gate_control_start(void *data, uint32_t worker, const int64_t *args, uint32_t count) {
+    (void)worker;
+    (void)args;
+    CHECK(!count);
+    return once_gate_control(data, (XrtTaskResult){.kind=XRT_TASK_VALUE});
+}
+
+typedef struct OnceGateAbandon {
+    XrtManagedHeader *gate;
+    atomic_bool waiting;
+    bool concurrent;
+} OnceGateAbandon;
+
+static XrtTaskStep once_gate_abandon_task(void *data, uint32_t worker, const int64_t *args, uint32_t count) {
+    (void)worker;
+    (void)args;
+    CHECK(!count);
+    OnceGateAbandon *abandon = data;
+    XrtOnceGateWait unpublished = {0};
+    CHECK(!xrt_native_once_gate_acquire(abandon->gate, &unpublished, 1));
+    if (abandon->concurrent) atomic_store_explicit(&abandon->waiting, true, memory_order_release);
+    else xrt_native_atomic_bool_store(abandon->gate, false, XR_ORDER_RELEASE, 1);
+    /* A publisher that won the receive must hand back the token if this
+     * activation retires before publishing its pending Step. */
+    xrt_native_once_gate_drop(&unpublished);
+    CHECK(!unpublished.gate && !unpublished.channel.ready);
+    return (XrtTaskStep){.result.kind=XRT_TASK_VALUE};
+}
+
+static void *once_gate_release_thread(void *data) {
+    OnceGateAbandon *abandon = data;
+    while (!atomic_load_explicit(&abandon->waiting, memory_order_acquire)) xr_thread_yield();
+    xrt_native_atomic_bool_store(abandon->gate, false, XR_ORDER_RELEASE, 1);
+    return NULL;
+}
+
+static void once_gate_abandon_trial(XrtScheduler *scheduler, XrtManagedHeader *gate, bool concurrent) {
+    OnceGateAbandon abandon = {.gate=gate, .concurrent=concurrent};
+    atomic_init(&abandon.waiting, false);
+    xr_thread_t releaser = {0};
+    if (concurrent) CHECK(xr_thread_create(&releaser, once_gate_release_thread, &abandon));
+    XrtTaskHandle actor = 0;
+    managed_require(xrt_sched_spawn(scheduler, once_gate_abandon_task, &abandon, 0, NULL, 0, &actor));
+    XrtTaskResult result = {0};
+    managed_require(xrt_sched_await(scheduler, actor, &result));
+    CHECK(result.kind == XRT_TASK_VALUE);
+    xrt_native_task_release(actor, 1);
+    if (concurrent) CHECK(xr_thread_join(releaser, NULL) == 0);
+}
+
+typedef struct OnceGateBegin {
+    XrtManagedHeader *gate;
+    XrtOnceGateWait wait;
+} OnceGateBegin;
+
+static void once_gate_denied_begin(void *data) {
+    OnceGateBegin *begin = data;
+    (void)xrt_native_once_gate_acquire(begin->gate, &begin->wait, 1);
+}
+
+static void once_gate_cancel_trial(XrtScheduler *scheduler, XrtManagedHeader *gate) {
+    OnceGateRace race = {.gate=gate};
+    atomic_init(&race.first_queued, false);
+    atomic_init(&race.second_queued, false);
+    OnceGateActor first = {.race=&race, .first=true}, second = {.race=&race};
+    XrtTaskHandle other = 0, release = 0;
+    managed_require(xrt_sched_spawn(scheduler, once_gate_actor_start, &first, 0, NULL, 0, &race.first));
+    managed_require(xrt_sched_spawn(scheduler, once_gate_actor_start, &second, 0, NULL, 0, &other));
+    managed_require(xrt_sched_spawn(scheduler, once_gate_control_start, &race, 0, NULL, 0, &release));
+    XrtTaskResult result = {0};
+    managed_require(xrt_sched_await(scheduler, release, &result));
+    CHECK(result.kind == XRT_TASK_VALUE);
+    managed_require(xrt_sched_await(scheduler, race.first, &result));
+    CHECK(result.kind == XRT_TASK_CANCELLED);
+    managed_require(xrt_sched_await(scheduler, other, &result));
+    CHECK(result.kind == XRT_TASK_VALUE && result.value == 81);
+    xrt_native_task_release(release, 1);
+    xrt_native_task_release(race.first, 1);
+    xrt_native_task_release(other, 1);
+    CHECK(!first.wait.gate && !second.wait.gate && second.resumes == 1);
+}
+
+static void once_gate_runtime_root(void *data) {
+    (void)data;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    scheduler->requested_workers = 1;
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    managed_require(xrt_managed_frame_enter(root, 1, &frame));
+    xrt_native_once_gate_new(frame, 0, 1);
+    XrtManagedHeader *gate = NULL;
+    managed_require(xrt_managed_slot_borrow(frame, 0, &gate));
+    XrtOnceGateWait immediate = {0};
+    CHECK(xrt_native_once_gate_acquire(gate, &immediate, 1) && !immediate.gate);
+
+    XrtBillingOwner *billing = NULL;
+    managed_require(xrt_native_values_prepare(scheduler->values, &billing));
+    OnceGateBegin denied = {.gate=gate};
+    XrtExecutionFailure failure = {0};
+    xrt_billing_owner_fail_after(billing, 0);
+    CHECK(!xrt_execution_task_guard(once_gate_denied_begin, &denied, &failure));
+    xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+    xrt_execution_failure_drop(&failure);
+    CHECK(!denied.wait.gate && xrt_native_atomic_bool_load(gate, XR_ORDER_ACQUIRE, 1));
+
+    once_gate_cancel_trial(scheduler, gate);
+    CHECK(xrt_native_once_gate_acquire(gate, &immediate, 1) && !immediate.gate);
+    once_gate_abandon_trial(scheduler, gate, false);
+    for (unsigned i = 0; i < 12; ++i) {
+        CHECK(xrt_native_once_gate_acquire(gate, &immediate, 1) && !immediate.gate);
+        once_gate_abandon_trial(scheduler, gate, true);
+    }
+    CHECK(!xrt_sched_frames_held(scheduler) && !xrt_sched_live(scheduler));
+    CHECK(xrt_native_once_gate_acquire(gate, &immediate, 1) && !immediate.gate);
+    xrt_native_atomic_bool_store(gate, false, XR_ORDER_RELEASE, 1);
+    managed_require(xrt_managed_frame_leave(root, frame));
+}
+
+static void once_gate_runtime(void) {
+    XrtLocationOwner *map = locations("once-gate-runtime.xr");
+    XrtValueRoot owner = {0};
+    XrtBillingOwner *billing = NULL;
+    managed_require(xrt_native_values_prepare(&owner, &billing));
+    CHECK(xrt_billing_owner_retain(billing));
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_run_embedded_owned(map, &failure, once_gate_runtime_root, NULL, &owner) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_value_root_empty(&owner) && xrt_billing_owner_stats(billing).blocks == 1);
+    xrt_billing_owner_drop(billing);
+    xrt_locations_release(map);
+}
+
 static void native_unit_guard_root(void *data) {
     static const size_t owned[] = {0};
     static const XrtValueImageSlot field[] = {{.type=1,.name_length=4}};
@@ -3615,6 +3817,7 @@ int main(int argc, char **argv) {
 #endif
     frame_boundary_guard();
     native_unit_guard_resource_failure();
+    once_gate_runtime();
     test_action_deadline();
     managed_scopes();
     managed_literals();
