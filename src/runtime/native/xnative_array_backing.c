@@ -354,10 +354,11 @@ static bool array_inline_sum_row_valid(const XrtValuePlanSpec *shape, const unsi
         XrtValuePlanSpec child;
         if (xrt_value_plan_view(field->type, &child) != XRT_MANAGED_OK ||
             (child.kind == XRT_VALUE_BOOL && row[field->offset] > 1)) return false;
-        if (child.kind == XRT_VALUE_STRING) {
-            const XrtManagedHeader *string;
-            memcpy(&string, row + field->offset, sizeof(string));
-            if (!xrt_backing_string_matches(string)) return false;
+        if (child.kind == XRT_VALUE_STRING || xrt_value_kind_is_scalar_array(child.kind)) {
+            const XrtManagedHeader *owner;
+            memcpy(&owner, row + field->offset, sizeof(owner));
+            if (child.kind == XRT_VALUE_STRING ? !xrt_backing_string_matches(owner) :
+                !xrt_backing_array_matches(owner, xrt_backing_array_kind_from_value(child.kind))) return false;
         }
     }
     return true;

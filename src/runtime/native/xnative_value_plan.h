@@ -270,7 +270,8 @@ static inline bool xrt_value_plan_path_segment(const XrtValuePlanSpec *shape) {
 }
 
 static inline bool xrt_value_array_sum_field(XrtValueKind kind) {
-    return kind == XRT_VALUE_BOOL || (kind >= XRT_VALUE_I8 && kind <= XRT_VALUE_STRING);
+    return kind == XRT_VALUE_BOOL || (kind >= XRT_VALUE_I8 && kind <= XRT_VALUE_STRING) ||
+        xrt_value_kind_is_scalar_array(kind);
 }
 static inline bool xrt_value_plan_array_sum(const XrtValuePlanSpec *spec) {
     if (spec->kind != XRT_VALUE_SUM || spec->owned_count || !spec->field_count) return false;
@@ -279,7 +280,7 @@ static inline bool xrt_value_plan_array_sum(const XrtValuePlanSpec *spec) {
         XrtValuePlanSpec child;
         if (xrt_value_plan_view(spec->fields[f].type, &child) != XRT_MANAGED_OK ||
             !xrt_value_array_sum_field(child.kind)) return false;
-        dynamic |= child.kind == XRT_VALUE_STRING;
+        dynamic |= child.kind == XRT_VALUE_STRING || xrt_value_kind_is_scalar_array(child.kind);
     }
     return spec->dynamic_owners == dynamic;
 }

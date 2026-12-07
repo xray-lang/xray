@@ -45,8 +45,10 @@ static bool lir_inline_sum_element(const XrLirTypeData *data) {
     if (!data->fields || !data->variant_count) return false;
     XrLirSumVariant last = data->variants[data->variant_count - 1];
     for (uint32_t f = 0; f < last.field_begin + last.field_count; ++f) {
-        XrLirType type = data->fields[f].type;
-        if (type != XR_LIR_STRING && lir_pod_scalar(type) >= XR_POD_SCALAR_COUNT) return false;
+        XrLirRecordField field = data->fields[f];
+        if (field.type == XR_LIR_ARRAY && xr_lir_internal_array_family(field.array_element) != UINT32_MAX &&
+            !xr_lir_task_handle(field.array_element)) continue;
+        if (field.type != XR_LIR_STRING && lir_pod_scalar(field.type) >= XR_POD_SCALAR_COUNT) return false;
     }
     return true;
 }

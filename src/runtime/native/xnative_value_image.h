@@ -282,10 +282,10 @@ static inline bool xrt_value_image_array_sum(const XrtValueImage *image, uint32_
         uint32_t type = image->slots[row->first_field + f].type;
         if (!type || type > index) return false;
         const XrtValueImageType *field = &image->types[type - 1];
-        bool string = field->kind == XRT_VALUE_STRING;
-        if (!xrt_value_array_sum_field(field->kind) || field->dynamic_owners || field->owned_count != (uint32_t)string)
+        bool owned = field->kind == XRT_VALUE_STRING || xrt_value_kind_is_scalar_array(field->kind);
+        if (!xrt_value_array_sum_field(field->kind) || field->dynamic_owners || field->owned_count != (uint32_t)owned)
             return false;
-        dynamic |= string;
+        dynamic |= owned;
     }
     return row->dynamic_owners == (uint32_t)dynamic;
 }

@@ -1,0 +1,31 @@
+enum Row {
+    Empty,
+    Batch { values: Array<i64> }
+}
+fn batch(first: i64, second: i64) -> Row {
+    const values: Array<i64> = [first, second]
+    return Row.Batch { values: values }
+}
+fn printRow(row: Row) {
+    match (row) {
+        Row.Empty => print("empty"),
+        Row.Batch { values: items } => { print(len(items)); print(items[0]); print(items[1]) },
+    }
+}
+fn retainedRow() -> Row {
+    const rows: Array<Row> = [batch(1, 2)]
+    return rows[0]
+}
+fn entry() {
+    var rows: Array<Row> = [Row.Empty, batch(3, 5)]
+    const alias = rows
+    rows.push(batch(8, 13))
+    rows.push(Row.Empty)
+    print(len(rows))
+    print(len(alias))
+    printRow(alias[0])
+    printRow(alias[1])
+    printRow(rows[2])
+    printRow(retainedRow())
+}
+entry()

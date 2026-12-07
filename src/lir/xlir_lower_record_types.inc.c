@@ -25,8 +25,8 @@ static bool lower_record_description(Lower *c, XrXirType type, XrXirTypeDescript
     return description->nominal_kind == XR_XIR_NOMINAL_STRUCT && !native &&
         !(flags & ~(XR_XIR_NOMINAL_MODULE_LITERAL | XR_XIR_NOMINAL_ALIGN_MASK));
 }
-/* Inspect Checked fields before materializing the enum. A row with an Array
- * field could reach the enum again. Scalar and String fields are terminal. */
+/* Inspect Checked fields before materializing the enum. Its Array fields
+ * must name scalar backing families that cannot reach this enum again. */
 static bool lower_inline_array_enum(const Lower *c, XrXirType type) {
     const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
     XrXirTypeDescription description = {0};
@@ -38,6 +38,10 @@ static bool lower_inline_array_enum(const Lower *c, XrXirType type) {
         if (xr_xir_compile_description_field(context, &description, n, &field) != XR_XIR_OK || !field.resolved ||
             field.type == XR_XIR_UNIT) return false;
         XrLirType physical = lower_type(c, field.type);
+        if (physical == XR_LIR_ARRAY) {
+            XrLirType element = lower_array_element(c, field.type);
+            if (xr_lir_internal_array_family(element) != UINT32_MAX && !xr_lir_task_handle(element)) continue;
+        }
         if (physical != XR_LIR_STRING && lir_pod_scalar(physical) >= XR_POD_SCALAR_COUNT) return false;
     }
     return true;

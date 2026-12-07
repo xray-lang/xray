@@ -1193,9 +1193,10 @@ static void scalar_sum_arrays_reject_invalid_rows_and_preserve_aliases(void) {
     CHECK(owner.audit.final == 1);
 }
 
-static void string_sum_arrays_keep_active_owners_on_failure_and_copy(void) {
-    typedef struct Row { uint8_t tag; XrtManagedHeader *text; } Row;
-    const XrLirRecordField field = {.type=XR_LIR_STRING};
+static void sum_arrays_keep_active_owners_on_failure_and_copy(bool array_field) {
+    typedef struct Row { uint8_t tag; XrtManagedHeader *payload; } Row;
+    const XrLirRecordField field = {.type=array_field ? XR_LIR_ARRAY : XR_LIR_STRING,
+        .array_element=array_field ? XR_LIR_I64 : XR_LIR_TYPE_INVALID};
     const XrLirSumVariant variants[] = {{.field_count=1}, {.field_begin=1}};
     XrLirModule *module = NULL;
     XrLirType sum;
@@ -1224,7 +1225,7 @@ static void string_sum_arrays_keep_active_owners_on_failure_and_copy(void) {
     XrtValuePlanSpec spec;
     MANAGED(xrt_value_plan_view(array.element, &spec));
     CHECK(spec.dynamic_owners && spec.size == sizeof(Row) && spec.alignment == _Alignof(Row) &&
-        spec.fields[0].offset == offsetof(Row, text));
+        spec.fields[0].offset == offsetof(Row, payload));
 
     XrtManagedRoot *root = NULL;
     XrtManagedFrame *frame = NULL;
@@ -1232,16 +1233,23 @@ static void string_sum_arrays_keep_active_owners_on_failure_and_copy(void) {
     MANAGED(xrt_backing_types_init(owner.billing, &types));
     MANAGED(xrt_managed_root_new(owner.billing, &root));
     MANAGED(xrt_managed_frame_enter(root, 6, &frame));
-    MANAGED(xrt_string_backing_create(frame, 3, &types, "first", 5, 0));
-    MANAGED(xrt_string_backing_create(frame, 4, &types, "next", 4, 0));
-    MANAGED(xrt_array_backing_i64_create(frame, 5, &types, NULL, 0, 0));
+    if (array_field) {
+        const int64_t first_item = 29, next_item = 37;
+        MANAGED(xrt_array_backing_i64_create(frame, 3, &types, &first_item, 1, 1));
+        MANAGED(xrt_array_backing_i64_create(frame, 4, &types, &next_item, 1, 1));
+        MANAGED(xrt_array_backing_u8_create(frame, 5, &types, NULL, 0, 0));
+    } else {
+        MANAGED(xrt_string_backing_create(frame, 3, &types, "first", 5, 0));
+        MANAGED(xrt_string_backing_create(frame, 4, &types, "next", 4, 0));
+        MANAGED(xrt_array_backing_i64_create(frame, 5, &types, NULL, 0, 0));
+    }
     XrtManagedHeader *first = NULL, *next = NULL, *wrong = NULL;
     MANAGED(xrt_managed_slot_borrow(frame, 3, &first));
     MANAGED(xrt_managed_slot_borrow(frame, 4, &next));
     MANAGED(xrt_managed_slot_borrow(frame, 5, &wrong));
-    const Row rows[] = {{.text=first}, {.tag=1, .text=wrong}};
-    const Row invalid[] = {{.text=first}, {.text=wrong}};
-    const Row append = {.text=next};
+    const Row rows[] = {{.payload=first}, {.tag=1, .payload=wrong}};
+    const Row invalid[] = {{.payload=first}, {.payload=wrong}};
+    const Row append = {.payload=next};
     XrtBillingStats before = xrt_billing_owner_stats(owner.billing);
     CHECK(xrt_array_backing_inline_create(frame, 0, array.ops, invalid, 2, 2) == XRT_MANAGED_ARGUMENT);
     xrt_billing_owner_fail_after(owner.billing, 0);
@@ -1280,8 +1288,9 @@ static void string_sum_arrays_keep_active_owners_on_failure_and_copy(void) {
     Row retained = {0};
     MANAGED(xrt_value_copy_empty(array.element, borrow, &retained));
     MANAGED(xrt_managed_root_destroy(&root));
-    CHECK(retained.text == next && xr_signed_rc_read(&retained.text->references) == 1 &&
-        xrt_backing_string_matches(retained.text));
+    CHECK(retained.payload == next && xr_signed_rc_read(&retained.payload->references) == 1);
+    CHECK(array_field ? xrt_backing_array_matches(retained.payload, XRT_BACKING_ARRAY_I64) :
+        xrt_backing_string_matches(retained.payload));
     xrt_value_drop(array.element, &retained);
     xrt_backing_types_drop(&types);
     xrt_value_image_drop(&received);
@@ -2416,7 +2425,8 @@ int main(void) {
     wrapped_json_object_keeps_its_value_plan();
     record_arrays_keep_their_exact_backing();
     scalar_sum_arrays_reject_invalid_rows_and_preserve_aliases();
-    string_sum_arrays_keep_active_owners_on_failure_and_copy();
+    sum_arrays_keep_active_owners_on_failure_and_copy(false);
+    sum_arrays_keep_active_owners_on_failure_and_copy(true);
     nullable_json_value_checks_its_selected_arm();
     inline_arrays_keep_their_element_plan(XR_LIR_TYPE_INVALID);
     inline_arrays_keep_their_element_plan(XR_LIR_I64);
