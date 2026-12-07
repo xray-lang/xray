@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import stat
 import sys
 import tempfile
 
@@ -44,6 +45,9 @@ def main() -> None:
     elif set(cases) != {path.stem for path in fixtures.glob("*.xr")}:
         parser.error("Error call fixtures and cases.json must match exactly")
     for name, case in cases.items():
+        if "temp_directories" in case and (type(case["temp_directories"]) is not int or
+                                          case["temp_directories"] < 1 or "source_error" in case):
+            parser.error(f"{name} must specify a positive directory count for a runtime case")
         if "setup" in case and case is not next(iter(cases.values())):
             parser.error("Only the first variant of a source may declare its host fixture setup")
     unknown = set(args.case) - cases.keys()
@@ -84,6 +88,27 @@ def main() -> None:
         if result.timed_out:
             failures.append((label, "timed out"))
         return result.returncode, result.stdout, result.stderr
+
+    def run_fixture(label, command, case, *, trace=False):
+        expected = case.get("temp_directories")
+        if expected is None:
+            return run(label, command, trace=trace, set_env=case.get("set_env"))
+
+        with tempfile.TemporaryDirectory(prefix="temp-dir-", dir=work) as directory:
+            host_root = Path(directory)
+            set_env = dict(case.get("set_env", {}), TMPDIR=directory, TMP=directory, TEMP=directory)
+            result = run(label, command, trace=trace, set_env=set_env)
+            children = []
+            for child in sorted(host_root.iterdir()):
+                info = child.lstat()
+                reparse = getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                real_directory = stat.S_ISDIR(info.st_mode) and not reparse
+                children.append({"name": child.name, "empty_directory": real_directory and not any(child.iterdir())})
+            if len(children) != expected or not all(child["empty_directory"] for child in children):
+                failures.append((label, "created temporary directories", children, expected))
+        audit = {"root": directory, "expected": expected, "children": children}
+        (work / f"{label}.temp-directories.json").write_text(json.dumps(audit, indent=2) + "\n", encoding="utf-8")
+        return result
 
     def build_native(label, source, executable):
         command = [binary, "build", source, "-o", executable]
@@ -134,7 +159,7 @@ def main() -> None:
                 failures.append((first_name, "host fixture setup", command, setup.stderr))
         checked = run(label + "-check", [binary, "check", source])
         vm_results = {
-            name: run(name + "-vm", [binary, "run", source], set_env=case.get("set_env"))
+            name: run_fixture(name + "-vm", [binary, "run", source], case)
             for name, case in variants
         }
         emitted = run(label + "-c", [binary, "build", "-c", source, "-o", generated], timeout=BUILD_SECONDS)
@@ -173,7 +198,7 @@ def main() -> None:
             if vm != expected:
                 failures.append((name, "VM result", vm, expected))
             if "trace" in case:
-                traced = run(name + "-vm-trace", [binary, "run", source], trace=True, set_env=case.get("set_env"))
+                traced = run_fixture(name + "-vm-trace", [binary, "run", source], case, trace=True)
                 frames = "".join(f"    at {source}:{line}:{column}\n" for line, column in case["trace"])
                 trace_stderr = expected[2] + ("Stack trace:\n" + frames).encode("utf-8")
                 trace_expected = (expected[0], expected[1], trace_stderr)
@@ -197,7 +222,7 @@ def main() -> None:
             failures.append((label, "native build", built))
             continue
         for name, case in variants:
-            native = run(name + "-native", [executable], set_env=case.get("set_env"))
+            native = run_fixture(name + "-native", [executable], case)
             vm, expected = vm_results[name], expected_results[name]
             if native != expected or native != vm:
                 failures.append((name, "native result and VM parity", native, vm, expected))
