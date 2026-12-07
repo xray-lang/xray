@@ -43,8 +43,9 @@ typedef struct XrXirImplementationSite {
  * declaration facts only; function body/effect validation remains mandatory.
  * site may be NULL. */
 XR_FUNC XrXirStatus xr_xir_compile_implementations_verify(const XrXirCompileContext *compile_context, const XrXirModule *module, XrXirImplementationSite *site);
-/* Output arguments borrow the receiver pool; function belongs to the request's
- * declaration module. No scratch type IDs escape this operation. */
+/* Output arguments borrow the receiver pool. A nominal target is the public
+ * READ of that exact implementor in the declaration module. No scratch type
+ * IDs escape this operation. */
 XR_FUNC XrXirStatus xr_xir_compile_witness_resolve(const XrXirCompileContext *compile_context, const XrXirProofContext *context, const XrXirWitnessRequest *request, XrXirWitness *output);
 /* Synchronously borrowed control never enters the returned witness. */
 XR_FUNC XrXirStatus xir_compile_witness_resolve_controlled(const XrXirCompileContext *context,

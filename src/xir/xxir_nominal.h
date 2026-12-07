@@ -102,6 +102,11 @@ typedef struct XrXirNominalTable {
     uint32_t count;
     const XrXirNominalIdentity *identities;
 } XrXirNominalTable;
+/* The admitted pools share a declaration index space. Confirm the canonical
+ * owner before interpreting a nominal ordinal in another pool. */
+XR_FUNC XrXirStatus xir_nominal_identity_match(const XrXirTypes *source,
+    const XrXirTypes *actual, uint32_t declaration, uint64_t *work,
+    XrCompileRequestControl *control);
 /* A borrowed record is a pool fact, not construction or access authority. */
 XR_FUNC const XrXirNominalNativeRecord *xr_xir_nominal_native_record(const XrXirTypes *types, XrXirType type);
 /* A verified pool record must match the actual governed value declaration. */

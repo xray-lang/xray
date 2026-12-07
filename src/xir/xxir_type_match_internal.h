@@ -35,6 +35,10 @@ XR_FUNC XrXirStatus xir_type_match_read_metered(const XrXirCompileContext *conte
 XR_FUNC XrXirStatus xir_type_match_read_controlled(const XrXirCompileContext *context,
     const XirTypeMatchRead *request,XrCompileRequestControl *control,
     void *owner,XrXirNominalMatch nominal_match);
+/* An independent receiving pool must agree on the owner of every nominal
+ * used by the declared type. The name-comparison allowance can span reads. */
+XR_FUNC XrXirStatus xir_type_match_read_identities(const XrXirCompileContext *context,
+    const XirTypeMatchRead *request, XrCompileRequestControl *control, uint64_t *nominal_work);
 /* The operation borrows its live ledger and excludes concurrent users. Active
  * invocations claim distinct blocks, including nested destination matching. */
 XR_FUNC XrXirStatus xr_xir_compile_type_substitution_matches_between_scratch(

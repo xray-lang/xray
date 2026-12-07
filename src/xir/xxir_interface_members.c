@@ -13,6 +13,7 @@
 #include "xxir_interface_members.h"
 #include "xxir_compile_memory.h"
 #include "xxir_types.h"
+#include "xxir_nominal.h"
 #include "xxir_type_match_internal.h"
 #include "../base/xmalloc.h"
 #include <string.h>
@@ -50,6 +51,7 @@ typedef struct MemberContext {
     MemberRequirement *requirements;
     uint32_t application_count, requirement_count;
     XrXirCompileContext remaining;
+    uint64_t nominal_work;
     XrXirStatus status;
 } MemberContext;
 struct XrXirInterfaceClosure {
@@ -209,6 +211,11 @@ static XrXirType member_substitute_node(MemberContext *c, const MemberApplicatio
             member_span(c, &node, node.element);
         }
     } else if (node.kind == XR_XIR_TYPE_NOMINAL) {
+        if (c->source != c->base) {
+            c->status = xir_nominal_identity_match(c->source,c->base,node.nominal.declaration,
+                &c->nominal_work,NULL);
+            if (c->status != XR_XIR_OK) return XR_XIR_UNIT;
+        }
         XrXirType *arguments = member_alloc(c, node.nominal.argument_count, sizeof(*arguments));
         if (node.nominal.argument_count && !arguments) return XR_XIR_UNIT;
         for (uint32_t a = 0; a < node.nominal.argument_count && c->status == XR_XIR_OK; ++a) {
@@ -453,7 +460,7 @@ static XrXirStatus member_closure_substitute(const XrXirCompileContext *compile_
     const XrXirInterfaceTable *table = request->source_types ? request->source_types->interfaces : NULL;
     if (request->root_count && (!table || !table->declarations)) return XR_XIR_BAD_STRUCTURE;
     MemberContext c = {0}; c.read=read;c.table = table; c.source = request->source_types;
-    c.base = request->actual_types; c.remaining = *budget;
+    c.base = request->actual_types; c.remaining = *budget; c.nominal_work = budget->limits.instructions;
     c.ambient_count = request->ambient_parameter_count;
     if (!member_identity(&c,c.ambient_count)) { member_dispose(&c); return c.status; }
     if (c.base) { c.types = *c.base; c.capacity = c.types.count; c.nodes_owned = false; }
