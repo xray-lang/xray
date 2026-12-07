@@ -642,12 +642,16 @@ add_test(NAME test_lir_host_stat_control COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/host-stat-control" ${lir_c_transfer_options})
 set_tests_properties(test_lir_host_stat_control PROPERTIES LABELS "unit;lir;native;ownership" TIMEOUT 120)
+set(lir_host_remove_options ${lir_c_transfer_options})
+if(ENABLE_TSAN)
+    list(APPEND lir_host_remove_options --tsan)
+endif()
 add_test(NAME test_lir_host_remove_control COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_host_remove_control.py"
     --binary $<TARGET_FILE:xray> --driver $<TARGET_FILE:lir_host_remove_control>
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
     --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
-    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/host-remove-control" ${lir_c_transfer_options})
+    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/host-remove-control" ${lir_host_remove_options})
 set_tests_properties(test_lir_host_remove_control PROPERTIES LABELS "unit;lir;native;ownership" TIMEOUT 120)
 add_test(NAME test_lir_rebuild_native COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_rebuild_native.py"
     --driver $<TARGET_FILE:test_lir_rebuild>

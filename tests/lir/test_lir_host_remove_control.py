@@ -34,6 +34,8 @@ def build_native(args, work, source, stdlib):
             command.append("/OPT:NOLLDTAILMERGE")
     else:
         options = ["-DXR_TEST_NATIVE_REMOVE", "-I" + str(work)]
+        if args.tsan:
+            options.append("-fsanitize=thread")
         if args.ubsan:
             if not args.asan:
                 options.append("-fsanitize=undefined")
@@ -111,6 +113,7 @@ def main():
     parser.add_argument("--msvc-runtime", default="MultiThreadedDLL")
     parser.add_argument("--asan", action="store_true")
     parser.add_argument("--ubsan", action="store_true")
+    parser.add_argument("--tsan", action="store_true")
     parser.add_argument("--ubsan-runtime", type=Path)
     parser.add_argument("--lld-no-tail-merge", action="store_true")
     args = parser.parse_args()
