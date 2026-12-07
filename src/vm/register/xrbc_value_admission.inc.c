@@ -1776,6 +1776,16 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     case XR_RBC_VALUE_HOST_PROCESS_EXIT:
         return owned && !a.other && !a.result && !a.index &&
             rbc_value_scalar(code, function, a.source, XR_RBC_BITS);
+    case XR_RBC_VALUE_HOST_ONCE_GATE: case XR_RBC_VALUE_HOST_ONCE_ACQUIRE: {
+        const bool create = a.operation == XR_RBC_VALUE_HOST_ONCE_GATE;
+        uint32_t cell = create ? a.result : a.source;
+        return owned && !function->cleanup_only && xr_rbc_module_code_owner(module) &&
+            function->source_ids && function->source_id_count == function->code_count && function->source_ids[pc] &&
+            !a.other && !(create ? a.source : a.result) &&
+            a.index == (create ? XR_NATIVE_CALLABLE_SYS_ONCE_GATE : XR_NATIVE_CALLABLE_SYS_ONCE_ACQUIRE) &&
+            rbc_value_kind(module, code, cell) == XRT_VALUE_ATOMIC_BOOL &&
+            rbc_value_inline(module, code, cell, create);
+    }
     case XR_RBC_VALUE_HOST_PIPE_OPEN:
         return owned && !function->cleanup_only && !a.source && !a.other && !a.first && !a.count && !a.window &&
             a.index == XR_NATIVE_CALLABLE_SYS_PIPE_OPEN && xr_rbc_module_code_owner(module) &&

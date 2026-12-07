@@ -136,17 +136,17 @@ export class OsBarrier {
 }
 
 export class OsOnce {
-    private _gate: Atomic<bool>
+    private const _gate: Atomic<bool>
     private _done: Atomic<bool>
 
     init() {
-        this._gate = Atomic<bool>(false)
+        this._gate = __onceGate()
         this._done = Atomic<bool>(false)
     }
 
     call(body: fn()) {
         if (this._done.load(Ordering.Acquire)) { return }
-        _spinAcquire(this._gate)
+        __onceAcquire(this._gate)
         defer { this._gate.store(false, Ordering.Release) }
         if (!this._done.load(Ordering.Acquire)) {
             body()

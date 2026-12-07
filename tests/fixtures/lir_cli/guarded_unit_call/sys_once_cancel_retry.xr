@@ -1,0 +1,67 @@
+import sys
+const once = sys.OsOnce()
+const entered = Atomic<bool>(false)
+const waiting = Atomic<bool>(false)
+const retrying = Atomic<bool>(false)
+const abandon = Atomic<bool>(false)
+const ownerObserved = Atomic<bool>(false)
+
+fn owner() {
+    once.call(() => {
+        entered.store(true, Ordering.Release)
+        while (!abandon.load(Ordering.Acquire)) {
+            Task.yieldNow()
+        }
+        assert(false, "owner failed")
+    })
+}
+
+fn contender() {
+    while (!entered.load(Ordering.Acquire)) {
+        Task.yieldNow()
+    }
+    waiting.store(true, Ordering.Release)
+    once.call(() => {
+        print(-1)
+    })
+}
+
+fn retry() {
+    retrying.store(true, Ordering.Release)
+    once.call(() => {
+        while (!ownerObserved.load(Ordering.Acquire)) {
+            Task.yieldNow()
+        }
+        print(1)
+    })
+}
+
+fn trial() {
+    var first = go(main) owner()
+    var second = go(main) contender()
+    while (!waiting.load(Ordering.Acquire)) {
+        Task.yieldNow()
+    }
+    second.cancel()
+    print(second.awaitResult().ordinal)
+    var third = go(main) retry()
+    while (!retrying.load(Ordering.Acquire)) {
+        Task.yieldNow()
+    }
+    abandon.store(true, Ordering.Release)
+    match (first.awaitResult()) {
+        TaskResult.Panic { info } => {
+            print(info.message)
+        },
+        _                         => {
+            print("unexpected owner result")
+        },
+    }
+    ownerObserved.store(true, Ordering.Release)
+    await third
+    once.call(() => {
+        print(-2)
+    })
+}
+
+trial()

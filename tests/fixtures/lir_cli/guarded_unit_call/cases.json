@@ -78,6 +78,33 @@
     "stderr": "",
     "native_lowering_error": ":22:13: suspending callable requires scalar captures and parameters"
   },
+  "sys_once_contends": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "1\n2\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_once_gate_acquire(": 1,
+      "xrt_native_once_gate_finish(": 1
+    }
+  },
+  "sys_once_cancel_retry": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "3\nowner failed\n1\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_once_gate_acquire(": 1,
+      "xrt_native_once_gate_finish(": 1
+    }
+  },
+  "sys_once_private": {
+    "source_error": ":1:1: error: import requires an exported declaration"
+  },
   "wait_release_native": {
     "exit": 0,
     "set_env": {

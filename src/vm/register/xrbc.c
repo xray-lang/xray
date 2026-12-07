@@ -155,6 +155,7 @@ typedef struct {
 #endif
     XrtBoundClass owned_net_listener, owned_net_connection;
     XrtPipeWait pipe_wait;
+    XrtOnceGateWait once_wait;
     RbcTaskGroup *group;
     bool group_wait;
     bool resuming_wait;
@@ -933,6 +934,7 @@ static void rbc_drop_waits(XrRbcStack *stack) {
     xrt_native_net_tls_handshake_drop(&stack->tls_handshake);
 #endif
     xrt_native_pipe_drop(&stack->pipe_wait);
+    xrt_native_once_gate_drop(&stack->once_wait);
     if (stack->timeout_wait) {
         (void)xrt_sched_unwind_release(stack->scheduler,stack->timeout_wait);
         stack->timeout_wait = 0;

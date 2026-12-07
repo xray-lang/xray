@@ -491,6 +491,10 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_HOST_DIRECTORY_CLEANUP_CLOSE:
         return rbc_value_flow_bits(state, code, access.source);
+    case XR_RBC_VALUE_HOST_ONCE_GATE:
+        return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
+    case XR_RBC_VALUE_HOST_ONCE_ACQUIRE:
+        return rbc_value_flow_read(state, code, access.source, &incoming);
     case XR_RBC_VALUE_HOST_PIPE_READ:
         return rbc_value_flow_bits(state, code, access.source) && rbc_value_flow_bits(state, code, access.other);
     case XR_RBC_VALUE_HOST_PIPE_WRITE:

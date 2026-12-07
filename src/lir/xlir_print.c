@@ -227,6 +227,7 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
             v->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT || v->op == XR_LIR_HOST_CHDIR ||
             v->op == XR_LIR_HOST_PIPE_OPEN || v->op == XR_LIR_HOST_PIPE_CLOSE ||
             v->op == XR_LIR_HOST_PIPE_READ || v->op == XR_LIR_HOST_PIPE_WRITE ||
+            v->op == XR_LIR_HOST_ONCE_GATE || v->op == XR_LIR_HOST_ONCE_ACQUIRE ||
             v->op == XR_LIR_HOST_CHMOD || v->op == XR_LIR_HOST_DIRECTORY) {
             lir_print_format(p, "#%" PRIu64 ", ", v->bits);
             lir_print_values(p, v->operands, v->operand_count);

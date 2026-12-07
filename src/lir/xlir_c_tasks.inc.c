@@ -59,7 +59,7 @@ static void c_tls_input_drop(LirC *c) {
 static bool c_task_points(XrLirOp op) {
     return op == XR_LIR_TASK_YIELD || op == XR_LIR_TASK_TRACK || op == XR_LIR_TASK_LOCAL_LOOKUP || op == XR_LIR_TASK_LOCAL_PUSH || op == XR_LIR_TASK_LOCAL_POP ||
         op == XR_LIR_PANIC_INFO_CODE || op == XR_LIR_PANIC_INFO_MESSAGE || op == XR_LIR_TASK_ERROR_EXACT || op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
-        c_channel_wait(op) || op == XR_LIR_NET_RESOLVE || op == XR_LIR_NET_CONNECT || op == XR_LIR_NET_ACCEPT || op == XR_LIR_NET_TLS_HANDSHAKE || op == XR_LIR_HOST_PIPE_READ || op == XR_LIR_HOST_PIPE_WRITE || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED || op == XR_LIR_TASK_IS_MAIN ||
+        op == XR_LIR_HOST_ONCE_ACQUIRE || c_channel_wait(op) || op == XR_LIR_NET_RESOLVE || op == XR_LIR_NET_CONNECT || op == XR_LIR_NET_ACCEPT || op == XR_LIR_NET_TLS_HANDSHAKE || op == XR_LIR_HOST_PIPE_READ || op == XR_LIR_HOST_PIPE_WRITE || op == XR_LIR_SLEEP_RAISE || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP || op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT || op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_CHECK_CANCELLED || op == XR_LIR_TASK_IS_MAIN ||
         op == XR_LIR_THREAD_JOIN || op == XR_LIR_THREAD_DONE ||
         op == XR_LIR_CHANNEL_SEND_RAISE || op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || op == XR_LIR_TASK_RAISE_CANCEL ||
         op == XR_LIR_TASK_RELEASE || op == XR_LIR_TASK_UNWIND_RELEASE ||
@@ -652,7 +652,7 @@ static void c_task_frame(LirC *c) {
     uint32_t epoch = 0;
     bool branched = false, select = false, managed_select = false, sleep = false, group = false, timeout = false;
     bool parks_sleep_failure = false, resolver = false, connector = false, acceptor = false;
-    bool tls_handshake = false, pipe_read = false, pipe_write = false;
+    bool tls_handshake = false, pipe_read = false, pipe_write = false, once_acquire = false;
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrLirBlockData *block = &f->blocks[b];
         for (uint32_t p = 0; p < block->parameter_count; ++p)
@@ -670,6 +670,7 @@ static void c_task_frame(LirC *c) {
             if (v->op == XR_LIR_NET_TLS_HANDSHAKE) tls_handshake = true;
             if (v->op == XR_LIR_HOST_PIPE_READ) pipe_read = true;
             if (v->op == XR_LIR_HOST_PIPE_WRITE) pipe_write = true;
+            if (v->op == XR_LIR_HOST_ONCE_ACQUIRE) once_acquire = true;
             if (v->op == XR_LIR_SLEEP || v->op == XR_LIR_SLEEP_GUARD) sleep = true;
             if (xr_lir_task_timeout(v->op)) timeout = true;
             if (v->op == XR_LIR_TASK_TRACK && v->bits >= c->task_owner_slots)
@@ -711,7 +712,7 @@ static void c_task_frame(LirC *c) {
     if (result_calls) c_text(c, "    XrlDirectStepResult step_result;\n");
     bool managed = c->homes && c->homes->owned_frame_needed;
     c->task_parks_frame = managed && (sleep || resolver || connector || acceptor || tls_handshake ||
-        pipe_read || timeout || managed_select ||
+        pipe_read || timeout || managed_select || once_acquire ||
         (c->seen[c->function.id - 1] & (LIR_C_CHANNEL_WAIT | LIR_C_GUARDED_AWAIT)));
     if (group) c_text(c, "    XrtTaskScope *group; bool departing;\n");
     if (sleep) c_text(c, "    XrtSleepWait sleep;\n");
@@ -719,6 +720,7 @@ static void c_task_frame(LirC *c) {
     if (connector) c_text(c, "    XrtConnectWait connector;\n");
     if (acceptor) c_text(c, "    XrtAcceptWait acceptor;\n");
     if (tls_handshake) c_text(c, "    XrtNativeTlsWait tls_handshake; XrtNativeTlsCall tls_input;\n");
+    if (once_acquire) c_text(c, "    XrtOnceGateWait once_wait;\n");
     if (pipe_read || pipe_write) c_text(c, "    XrtPipeWait pipe_wait; int64_t pipe_token;\n");
     if (pipe_read) c_text(c, "    int64_t pipe_length;\n");
     if (pipe_write) c_text(c, "    XrtManagedHeader *pipe_input;\n");
@@ -812,6 +814,7 @@ static void c_task_frame(LirC *c) {
         c_text(c, "    xrt_native_net_tls_handshake_drop(&frame->tls_handshake);\n");
         c_tls_input_drop(c);
     }
+    if (once_acquire) c_text(c, "    xrt_native_once_gate_drop(&frame->once_wait);\n");
     if (pipe_read || pipe_write) c_text(c, "    xrt_native_pipe_drop(&frame->pipe_wait);\n");
     if (pipe_write) c_text(c, "    xrt_managed_drop(frame->pipe_input);\n");
     if (managed && (group || c->task_parks_frame))
@@ -1523,6 +1526,43 @@ static void c_task_park_handle(LirC *c, const char *wait, uint32_t site) {
         c->function.id, site);
 }
 
+/* Keep the specialized wait responsible for the token until every
+ * fallible allocation and later home restoration has succeeded. */
+static void c_once_acquire_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
+    if (!c->task_parks_frame) {
+        c_error(c, XR_LIR_C_UNSUPPORTED, "Once acquisition needs an owning continuation frame");
+        return;
+    }
+    ++c->task_pc;
+    c_values_ensure(c, site);
+    c_text(c, "    { XrtOnceGateWait pending = {0};\n"
+        "      if (xrt_native_once_gate_acquire(");
+    c_value(c, v->operands[0]);
+    c_format(c, ", &pending, %u)) goto xrl_once_done%u;\n", site, c->task_pc);
+    c_text(c, "      bool fresh = !frame;\n"
+        "      XrtManagedStatus status = XRT_MANAGED_OK;\n"
+        "      if (fresh) { void *storage = NULL;\n"
+        "          status = xrt_native_task_frame_allocate_checked(sizeof(*frame), &storage);\n");
+    c_format(c, "          if (status != XRT_MANAGED_OK) { xrt_native_once_gate_drop(&pending);"
+        " xrt_native_managed_failure(status, %u); }\n"
+        "          frame = storage; }\n", site);
+    uint32_t captures = c_task_frame_captures(c, false);
+    uint32_t tasks = c_task_handle_captures(c);
+    c_task_held_views(c, false);
+    c_format(c, "      status = xrt_native_task_park_captures(xrl_root, xrl_frame, &frame->owned,"
+        " &(XrtTaskFrameCaptures){%s, %u, %s, %u});\n",
+        captures ? "captures" : "NULL", captures, tasks ? "tasks" : "NULL", tasks);
+    c_format(c, "      if (status != XRT_MANAGED_OK) { xrt_native_once_gate_drop(&pending);"
+        " if (fresh) xrt_native_task_frame_free(frame); xrt_native_managed_failure(status, %u); }\n", site);
+    c_task_frame_fields(c, site, true, true, NULL);
+    c_text(c, "      frame->root = xrl_root; frame->once_wait = pending;\n");
+    c_task_park_handle(c, "frame->once_wait.channel.ready", site);
+    c_text(c, "    }\n");
+    c_task_restore_frame(c, site);
+    c_format(c, "    xrt_native_once_gate_finish(&frame->once_wait, dependency, %u);\n"
+        "xrl_once_done%u: ;\n", site, c->task_pc);
+}
+
 /* Reserve the entire caller chain before handing the live connection to TLS.
  * The first scheduled resume owns all inputs and can begin provider work. */
 static void c_net_tls_handshake_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
@@ -2126,6 +2166,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_NET_CONNECT) { c_net_connect_instruction(c, v, site); return; }
     if (v->op == XR_LIR_NET_ACCEPT) { c_net_accept_instruction(c, v, site); return; }
     if (v->op == XR_LIR_NET_TLS_HANDSHAKE) { c_net_tls_handshake_instruction(c, v, site); return; }
+    if (v->op == XR_LIR_HOST_ONCE_ACQUIRE) { c_once_acquire_instruction(c, v, site); return; }
     if (v->op == XR_LIR_HOST_PIPE_READ || v->op == XR_LIR_HOST_PIPE_WRITE) {
         c_pipe_transfer_instruction(c, v, site);
         return;

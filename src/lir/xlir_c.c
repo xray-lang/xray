@@ -972,6 +972,11 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             else if (!c->export_symbol)
                 c->runtime = true;
             break;
+        case XR_LIR_HOST_ONCE_GATE:
+            c->channels = true;
+            c->runtime = c->atomics = true;
+            if (c_located(&v->source)) ++c->location_count;
+            break;
         case XR_LIR_ATOMIC_NEW: case XR_LIR_ATOMIC_LOAD: case XR_LIR_ATOMIC_STORE:
         case XR_LIR_ATOMIC_TOGGLE: case XR_LIR_ATOMIC_COMPARE_EXCHANGE:
         case XR_LIR_ATOMIC_FETCH_ADD: case XR_LIR_ATOMIC_FETCH_SUB: case XR_LIR_ATOMIC_SWAP:
@@ -1017,6 +1022,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_SLEEP_GUARD: case XR_LIR_SLEEP_RAISE: case XR_LIR_SCOPE_DRAIN_SLEEP: case XR_LIR_SCOPE_RAISE_DRAINED:
         case XR_LIR_CHANNEL_SEND_GUARD: case XR_LIR_CHANNEL_RECV_DISCARD_GUARD: case XR_LIR_CHANNEL_SEND_RAISE:
         case XR_LIR_NET_RESOLVE: case XR_LIR_NET_CONNECT: case XR_LIR_NET_ACCEPT: case XR_LIR_NET_TLS_HANDSHAKE:
+        case XR_LIR_HOST_ONCE_ACQUIRE:
         case XR_LIR_HOST_PIPE_READ: case XR_LIR_HOST_PIPE_WRITE:
         case XR_LIR_SLEEP: case XR_LIR_TASK_YIELD: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
         case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_JOIN:
@@ -1049,6 +1055,10 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 return;
 #endif
                 c->tls_handshakes = c->arrays = true;
+                c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
+            }
+            if (v->op == XR_LIR_HOST_ONCE_ACQUIRE) {
+                c->channels = true;
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             }
             if (v->op == XR_LIR_HOST_PIPE_READ || v->op == XR_LIR_HOST_PIPE_WRITE) {
@@ -1307,7 +1317,7 @@ static void c_locations(LirC *c) {
             for (uint32_t i = 0; i < view.instruction_count && c->status == XR_LIR_C_OK; ++i) {
                 XrLirInstructionView v;
                 xr_lir_instruction_view(c->request->module, block, i, &v);
-                if ((!xr_lir_atomic_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_channel_stream(v.op) && !xr_lir_checked_managed(v.op) && !c_task_points(v.op) && !xr_lir_generator_op(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
+                if ((!xr_lir_atomic_op(v.op) && v.op != XR_LIR_HOST_ONCE_GATE && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_channel_stream(v.op) && !xr_lir_checked_managed(v.op) && !c_task_points(v.op) && !xr_lir_generator_op(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
                      !c_nullable_managed_point(c, &v) && !c_class_ref_point(c, &v) &&
                      !c_arithmetic_point(c, &v) && !c_sum_rune_point(c, &v) && !xr_lir_buffer_pointer_op(v.op) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_FIXED_ARRAY_UPDATE && v.op != XR_LIR_NULLABLE_UNWRAP &&
@@ -2378,6 +2388,13 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
 static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (!c_request_poll(c))
         return;
+    if (v->op == XR_LIR_HOST_ONCE_GATE) {
+        uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
+        c_values_ensure(c, site);
+        c_format(c, "    xrt_native_once_gate_new(xrl_frame, %zu, %u);\n",
+            c->homes->values[v->result].first_owner, site);
+        return;
+    }
     if (xr_lir_atomic_op(v->op)) { c_atomic_instruction(c, v); return; }
     if (xr_lir_checked_channel(v->op)) { c_checked_channel(c, v); return; }
     if (v->op == XR_LIR_CHECKED_TASK_AGGREGATE) { c_checked_task_aggregate(c, v); return; }

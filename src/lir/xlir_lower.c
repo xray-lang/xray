@@ -1766,6 +1766,17 @@ static uint32_t lower_net_wait_call(const Lower *c, const XrXirInstruction *op) 
     return lower_net_wait_target(c, (uint32_t)op->immediate);
 }
 
+static uint32_t lower_once_target(const Lower *c, uint32_t function) {
+    const uint32_t id = c->source->declarations->functions[function].native_callable;
+    return xir_sys_once_id(id) && xir_native_callable_verify(c->source, function) == XR_XIR_OK ? id : 0;
+}
+
+static uint32_t lower_once_call(const Lower *c, const XrXirInstruction *op) {
+    if (op->op != XR_XIR_CALL || op->immediate < 0 ||
+        (uint64_t)op->immediate >= c->source->function_count) return 0;
+    return lower_once_target(c, (uint32_t)op->immediate);
+}
+
 static bool lower_mark(Lower *c, uint32_t function) {
     if (function >= c->source->function_count) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked callee");
@@ -1773,6 +1784,8 @@ static bool lower_mark(Lower *c, uint32_t function) {
     }
     if (lower_net_wait_target(c, function))
         return lower_unsupported(c, "Net wait requires a direct call");
+    if (lower_once_target(c, function))
+        return lower_unsupported(c, "Sys Once primitives require direct calls");
     if (!c->active[function]) {
         XR_DCHECK(c->queued < c->source->function_count, "each function is queued once");
         c->active[function] = 1;
@@ -3128,6 +3141,14 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (lower_task_aggregate(c,op))
             return op->args[1] == 1 && lower_receive_type(c,c->source->functions[callee].parameters[0]);
         if (!lower_direct_call_valid(c,callee,op->op == XR_XIR_INVOKE)) return false;
+        uint32_t once = lower_once_call(c, op);
+        if (once) {
+            const bool acquire = once == XR_NATIVE_CALLABLE_SYS_ONCE_ACQUIRE;
+            if (op->args[1] != (acquire ? 1u : 0u) ||
+                (acquire && op->args[0] >= f->operand_count))
+                return lower_unsupported(c, "Sys Once call argument shape");
+            return lower_receive_type(c, acquire ? c->source->functions[callee].parameters[0] : op->type);
+        }
         uint32_t net_wait = lower_net_wait_call(c, op);
         if (net_wait) {
             const bool handshake = net_wait == XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE;
@@ -5241,6 +5262,18 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         op->args[1] > f->source->operand_count - op->args[0]) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked call argument range");
         return false;
+    }
+    const uint32_t once = lower_once_call(c, op);
+    if (once) {
+        /* The caller owns the continuation and restores its homes before acquiring the token. */
+        const bool acquire = once == XR_NATIVE_CALLABLE_SYS_ONCE_ACQUIRE;
+        XrLirValue gate = {0};
+        if (acquire && !lower_value(f, f->source->operands[op->args[0]], &gate)) return false;
+        XrLirInstruction call = {.op=acquire ? XR_LIR_HOST_ONCE_ACQUIRE : XR_LIR_HOST_ONCE_GATE,
+            .type=acquire ? XR_LIR_UNIT : XR_LIR_ATOMIC_BOOL,.operands=acquire ? &gate : NULL,
+            .operand_count=acquire ? 1u : 0u,.bits=once,.source=lower_source_at(c, true)};
+        return lower_build(c, acquire ? xr_lir_emit_effect(c->module, f->blocks[b], &call) :
+            xr_lir_emit_value(c->module, f->blocks[b], &call, &f->values[f->source->parameter_count + i]));
     }
     uint32_t net_wait = lower_net_wait_call(c, op);
     if (net_wait) return lower_net_wait(f, b, i, net_wait);

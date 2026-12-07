@@ -3621,6 +3621,35 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (!code) return XR_RBC_INVALID;
         xrt_native_process_exit(xr_rbc_signed(code->bits));
     }
+    case XR_RBC_VALUE_HOST_ONCE_GATE: {
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+        xrt_native_once_gate_new(activation->frame, home->first_owner, source);
+        break;
+    }
+    case XR_RBC_VALUE_HOST_ONCE_ACQUIRE: {
+        if (stack->guarded_wait) {
+            const XrtTaskResult dependency = stack->guarded_dependency;
+            stack->resuming_wait = false;
+            stack->guarded_wait = false;
+            stack->guarded_dependency = (XrtTaskResult){0};
+            xrt_native_once_gate_finish(&stack->once_wait, dependency, source);
+            break;
+        }
+        rbc_cancel_point(module, stack, source);
+        const XrtManagedHeader *gate = NULL;
+        RbcValueOrigin origin = rbc_value_origin(activation, access.source);
+        const XrLirValueHome *home = origin.activation ? rbc_value_home(origin.activation->code, origin.value) : NULL;
+        status = rbc_value_borrow_header(origin, home, &gate);
+        if (status != XRT_MANAGED_OK ||
+            xrt_native_once_gate_acquire((XrtManagedHeader *)gate, &stack->once_wait, source))
+            break;
+        stack->guarded_wait = true;
+        stack->scheduler = xrt_execution_tasks();
+        stack->task_wait = stack->once_wait.channel.ready;
+        stack->task_wait_source = source;
+        stack->frames[stack->depth - 1].pc = pc - 1;
+        return XR_RBC_OK;
+    }
     case XR_RBC_VALUE_HOST_PIPE_OPEN:
         status = rbc_value_host_pipe_open(module, stack, activation, access.result, source);
         break;

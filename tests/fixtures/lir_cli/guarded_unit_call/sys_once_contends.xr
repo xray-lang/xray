@@ -1,0 +1,30 @@
+import sys
+const once = sys.OsOnce()
+const entered = Atomic<bool>(false)
+
+fn owner() {
+    once.call(() => {
+        entered.store(true, Ordering.Release)
+        Task.yieldNow()
+        print(1)
+    })
+}
+
+fn contender() {
+    while (!entered.load(Ordering.Acquire)) {
+        Task.yieldNow()
+    }
+    once.call(() => {
+        print(-1)
+    })
+    print(2)
+}
+
+fn trial() {
+    var first = go(main) owner()
+    var second = go(main) contender()
+    await first
+    await second
+}
+
+trial()

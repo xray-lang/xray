@@ -165,7 +165,8 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_GUARDED_UNIT_CALL,
     /* Net TLS borrows source storage and other hostname, reads the deadline
      * from window and borrows the one ALPN byte array in the argument span. */
-    XR_RBC_VALUE_NET_TLS_HANDSHAKE
+    XR_RBC_VALUE_NET_TLS_HANDSHAKE,
+    XR_RBC_VALUE_HOST_ONCE_GATE, XR_RBC_VALUE_HOST_ONCE_ACQUIRE
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

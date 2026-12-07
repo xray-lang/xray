@@ -913,6 +913,12 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         }
         case XR_LIR_HOST_PIPE_CLOSE:
             return v->bits == XR_NATIVE_CALLABLE_SYS_PIPE_CLOSE && a == XR_LIR_I64 && v->type == XR_LIR_I1;
+        case XR_LIR_HOST_ONCE_GATE:
+            return !f->cleanup_owner && v->bits == XR_NATIVE_CALLABLE_SYS_ONCE_GATE &&
+                v->type == XR_LIR_ATOMIC_BOOL;
+        case XR_LIR_HOST_ONCE_ACQUIRE:
+            return !f->cleanup_owner && v->bits == XR_NATIVE_CALLABLE_SYS_ONCE_ACQUIRE &&
+                a == XR_LIR_ATOMIC_BOOL && v->type == XR_LIR_UNIT;
         case XR_LIR_HOST_PIPE_READ:
             return v->bits == XR_NATIVE_CALLABLE_SYS_PIPE_READ && a == XR_LIR_I64 && b == XR_LIR_I64 &&
                 xr_lir_nullable_array_element(m, v->type) == XR_LIR_U8;
@@ -1396,6 +1402,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_BUFFER_ALLOC && v->op != XR_LIR_BUFFER_LENGTH && v->op != XR_LIR_BUFFER_BORROW_PTR &&
         v->op != XR_LIR_HOST_PIPE_OPEN && v->op != XR_LIR_HOST_PIPE_CLOSE &&
         v->op != XR_LIR_HOST_PIPE_READ && v->op != XR_LIR_HOST_PIPE_WRITE &&
+        v->op != XR_LIR_HOST_ONCE_GATE && v->op != XR_LIR_HOST_ONCE_ACQUIRE &&
         v->op != XR_LIR_BUFFER_RESIZE &&
         v->op != XR_LIR_HOST_DIRECTORY_CLOSE_CHECKED && v->op != XR_LIR_CHECKED_EMPTY_ARRAY &&
         v->op != XR_LIR_CLASS_SCALAR_WRITE && v->op != XR_LIR_CLASS_STRING_WRITE &&
