@@ -3172,6 +3172,13 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         }
         break;
     }
+    case XR_RBC_VALUE_HOST_LOAD_AVERAGE: {
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+        const XrtNativeLoadAverage output = {activation->frame, home->first_owner, home->temporary_first_owner,
+            home->offset, home->temporary_offset + offsetof(XrtHostNullableOwner, owner), activation->image, home->type};
+        xrt_native_os_loadavg(&output, source);
+        break;
+    }
     case XR_RBC_VALUE_HOST_OPTIONAL_STRING_QUERY:
         status = rbc_value_host_optional_string_query(activation, access, source);
         break;

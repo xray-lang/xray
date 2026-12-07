@@ -164,6 +164,14 @@ typedef struct XrtNativeHostStringLookup {
 /* Environment lookup borrows a name. Account queries have no name operand.
  * Only actual absence publishes None; a host fault retires the execution. */
 XRAY_API void xrt_native_host_optional_string_query(uint32_t callable, const XrtNativeHostStringLookup *, uint32_t source_id);
+typedef struct XrtNativeLoadAverage {
+    XrtManagedFrame *frame;
+    size_t destination, temporary, offset, temporary_owner_offset;
+    const XrtValueImage *image;
+    uint32_t result_type;
+} XrtNativeLoadAverage;
+/* Publish the provider's three f64 values or its explicit absence. */
+XRAY_API void xrt_native_os_loadavg(const XrtNativeLoadAverage *, uint32_t source_id);
 typedef struct XrtNativeHostTextResult {
     XrtManagedFrame *frame;
     size_t destination, temporary, offset, temporary_owner_offset;

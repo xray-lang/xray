@@ -814,6 +814,9 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = i->op == XR_LIR_HOST_PATH_CLASS ? XR_RBC_VALUE_HOST_PATH_CLASS : XR_RBC_VALUE_HOST_FILE_READ;
         access.index = (uint32_t)i->bits;
         break;
+    case XR_LIR_HOST_LOAD_AVERAGE:
+        access.operation = XR_RBC_VALUE_HOST_LOAD_AVERAGE;
+        break;
     case XR_LIR_HOST_OPTIONAL_STRING_QUERY:
         access.operation = XR_RBC_VALUE_HOST_OPTIONAL_STRING_QUERY;
         access.index = (uint32_t)i->bits;

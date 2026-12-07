@@ -840,6 +840,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 xr_lir_type_view(m, v->type, &shape) == XR_LIR_OK &&
                 shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
         }
+        case XR_LIR_HOST_LOAD_AVERAGE:
+            return v->bits == XR_NATIVE_CALLABLE_OS_LOADAVG &&
+                xr_lir_nullable_array_element(m, v->type) == XR_LIR_F64;
         case XR_LIR_HOST_PROCESS_EXIT:
             return a == XR_LIR_I64 && v->type == XR_LIR_UNIT && !v->result;
         case XR_LIR_HOST_OPTIONAL_STRING_QUERY: {
@@ -1278,7 +1281,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_HOST_FILE_OPEN_WRITE && v->op != XR_LIR_HOST_FILE_CLOSE && v->op != XR_LIR_HOST_FILE_WRITE &&
         v->op != XR_LIR_HOST_PATH_CLASS && v->op != XR_LIR_HOST_FILE_READ && v->op != XR_LIR_HOST_OPTIONAL_STRING_QUERY &&
         v->op != XR_LIR_HOST_TEXT_RESULT && v->op != XR_LIR_HOST_STRING_QUERY &&
-        v->op != XR_LIR_HOST_IDENTITY_QUERY && v->op != XR_LIR_HOST_DIRECTORY &&
+        v->op != XR_LIR_HOST_IDENTITY_QUERY && v->op != XR_LIR_HOST_LOAD_AVERAGE &&
+        v->op != XR_LIR_HOST_DIRECTORY &&
         v->op != XR_LIR_NET_RESOLVE && v->op != XR_LIR_NET_CONNECT &&
         v->op != XR_LIR_NET_CONN_CODE && v->op != XR_LIR_NET_CONN_CLOSE && v->op != XR_LIR_NET_LISTEN &&
         v->op != XR_LIR_NET_LISTENER_PORT && v->op != XR_LIR_NET_LISTENER_CLOSE &&

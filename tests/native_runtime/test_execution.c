@@ -19,6 +19,7 @@
 #include "runtime/native/xnative_host_file.h"
 #include "runtime/native/xnative_managed.h"
 #include "runtime/native/xnative_host_io.h"
+#include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_host_stat.h"
 #include "runtime/native/xnative_managed_root.h"
 #include "runtime/native/xnative_values.h"
@@ -580,6 +581,91 @@ static void managed_host_system_query(int64_t (*query)(uint32_t), bool parent) {
             CHECK(call.polls == scenario);
         }
         CHECK(xrt_value_root_empty(&root));
+    }
+    xrt_locations_release(where);
+}
+
+typedef struct LoadAverageProbe {
+    XrtBillingOwner *billing;
+    XrtManagedFrame *frame;
+    XrtManagedHeader *before;
+    unsigned scenario, polls;
+    bool available, check_request, published, retired;
+} LoadAverageProbe;
+
+static bool load_average_current(void *context) {
+    LoadAverageProbe *probe = context;
+    if (!probe->check_request) return true;
+    ++probe->polls;
+    return probe->scenario == 0 || probe->scenario == 3 || probe->polls < probe->scenario;
+}
+
+static void load_average_value(void *context) {
+    static const size_t image_offsets[] = {0, offsetof(XrtHostNullableOwner, owner)};
+    static const XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_ARRAY_F64, .size=sizeof(void *), .alignment=_Alignof(void *), .owned_count=1},
+        {.kind=XRT_VALUE_NULLABLE, .size=sizeof(XrtHostNullableOwner), .alignment=_Alignof(XrtHostNullableOwner),
+            .first_owned=1, .owned_count=1, .nullable_element=1, .nullable_payload=offsetof(XrtHostNullableOwner, owner)},
+    };
+    static const XrtValueImage image = {.types=types, .type_count=2, .owned_offsets=image_offsets, .owned_count=2};
+    static const size_t frame_offsets[] = {offsetof(XrtHostNullableOwner, owner),
+        sizeof(XrtHostNullableOwner) + offsetof(XrtHostNullableOwner, owner)};
+    static const XrtManagedFrameSpec frame = {.slot_count=2, .payload_size=2 * sizeof(XrtHostNullableOwner),
+        .payload_alignment=_Alignof(XrtHostNullableOwner), .owned_offsets=frame_offsets};
+    LoadAverageProbe *probe = context;
+    void *payload = NULL;
+    managed_require(xrt_managed_frame_enter_payload(xrt_native_managed_root(1), &frame, &probe->frame, &payload));
+    const XrtNativeLoadAverage call = {.frame=probe->frame, .destination=0, .temporary=1,
+        .temporary_owner_offset=frame_offsets[1], .image=&image, .result_type=2};
+    xrt_native_os_loadavg(&call, 1);
+    managed_require(xrt_managed_slot_borrow(probe->frame, 0, &probe->before));
+    probe->available = probe->before != NULL;
+    CHECK(*(const unsigned char *)payload == probe->available);
+#if defined(XR_OS_LINUX) || defined(XR_OS_MACOS)
+    CHECK(probe->before);
+#else
+    CHECK(!probe->before);
+#endif
+    probe->check_request = true;
+    if (probe->scenario == 3) xrt_billing_owner_fail_after(probe->billing, 0);
+    xrt_native_os_loadavg(&call, 1);
+    probe->published = true;
+}
+
+static void load_average_retirement(void *context) {
+    LoadAverageProbe *probe = context;
+    XrtManagedHeader *current = NULL, *temporary = NULL;
+    managed_require(xrt_managed_slot_borrow(probe->frame, 0, &current));
+    managed_require(xrt_managed_slot_borrow(probe->frame, 1, &temporary));
+    CHECK(!temporary);
+    if (!probe->published) CHECK(current == probe->before);
+    probe->retired = true;
+}
+
+static void managed_host_load_average(void) {
+    XrtLocationOwner *where = locations("load-average-control.xr");
+    for (unsigned scenario = 0; scenario <= 3; ++scenario) {
+        XrtValueRoot root = {0};
+        XrtExecutionFailure failure = {0};
+        LoadAverageProbe probe = {.scenario=scenario};
+        managed_require(xrt_native_values_prepare(&root, &probe.billing));
+        CHECK(xrt_billing_owner_retain(probe.billing));
+        const XrtHostExecutionControl control = {load_average_current, &probe};
+        const XrtTestRetirementHook retiring = {load_average_retirement, &probe};
+        XrtExecutionStatus status = xrt_run_embedded_test_action(where, &failure, load_average_value, &probe,
+            &root, xr_os_io_file_metadata_close, &retiring, &control, (XrtTestActionBudget){0});
+        bool succeeded = scenario == 0 || (scenario == 3 && !probe.available);
+        CHECK(probe.published == succeeded && probe.retired && xrt_value_root_empty(&root));
+        if (succeeded) CHECK(status == XRT_EXECUTION_COMPLETED && !failure.kind && probe.polls == 2);
+        else {
+            CHECK(status == XRT_EXECUTION_FAILURE && failure.kind == XRT_FAILURE_VALUE &&
+                failure.detail.value.source_id == 1);
+            CHECK(failure.detail.value.status == (scenario == 3 ? XR_XIR_VALUE_OOM : XR_XIR_VALUE_CANCELLED));
+            CHECK(probe.polls == (scenario == 2 ? 2u : 1u));
+        }
+        CHECK(xrt_billing_owner_stats(probe.billing).blocks == 1);
+        xrt_billing_owner_drop(probe.billing);
+        xrt_execution_failure_drop(&failure);
     }
     xrt_locations_release(where);
 }
@@ -2124,6 +2210,7 @@ int main(void) {
     managed_host_stat_control();
     managed_host_system_query(xrt_os_free_memory, false);
     managed_host_system_query(xrt_os_ppid, true);
+    managed_host_load_average();
     managed_host_file();
     managed_host_file_read();
     managed_host_environment();

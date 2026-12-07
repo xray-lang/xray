@@ -140,6 +140,27 @@ def main() -> None:
             # Linux sysinfo rounds uptime to seconds, whereas /proc reports fractions.
             assert 0 <= seconds and start - 1.0 <= seconds <= end + 1.0, (start, seconds, end)
 
+        source = fixtures / "loadavg.xr"
+        load_binary = native_dir / ("loadavg.exe" if os.name == "nt" else "loadavg")
+        built = run([binary, "build", source, "-o", load_binary], native_dir, "load-average-build")
+        assert built == (0, f"Built: {load_binary}\n".encode(), b""), built
+        for command, cwd in (([binary, "run", source], vm_cwd), ([load_binary], native_cwd)):
+            first = os.getloadavg() if os.name != "nt" else ()
+            status, stdout, stderr = run(command, cwd.resolve(), "load-average")
+            assert status == 0 and stderr == b"", (status, stdout, stderr)
+            if os.name == "nt":
+                assert stdout == b"false\n", stdout
+                continue
+            last = os.getloadavg()
+            present, count, *values, empty = stdout.split(b"\n")
+            assert present == b"true" and count == b"3" and len(values) == 3 and not empty, stdout
+            # Allow the kernel to refresh its snapshot between the two host queries.
+            for initial, final, value in zip(first, last, values):
+                load = float(value)
+                assert 0 <= load and min(initial, final) - 0.02 <= load <= max(initial, final) + 0.02, (
+                    first, stdout, last,
+                )
+
         barrier = root / "tests/diff/cases/semantics/stdlib/sys_barrier_direct.xr"
         barrier_binary = native_dir / ("barrier.exe" if os.name == "nt" else "barrier")
         vm = run([binary, "run", barrier], vm_cwd.resolve(), "barrier")
@@ -150,7 +171,7 @@ def main() -> None:
 
         private_queries = [(name, "os") for name in (
             "__platform", "__arch", "__cpuCount", "__hostname", "__getcwd", "__uid", "__gid",
-            "__totalMemory", "__freeMemory", "__uptime", "__ppid",
+            "__totalMemory", "__freeMemory", "__uptime", "__ppid", "__loadavg",
         )]
         for private, owner in [*private_queries, ("__threadYield", "sys")]:
             source = fixtures / "private_platform.xr" if private == "__platform" else work / f"{private}.xr"

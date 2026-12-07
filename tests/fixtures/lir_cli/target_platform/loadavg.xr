@@ -1,0 +1,11 @@
+import os
+
+const reading = os.loadavg()
+print(reading != null)
+if (reading != null) {
+    const values = reading!
+    print(len(values))
+    print(values[0])
+    print(values[1])
+    print(values[2])
+}

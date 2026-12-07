@@ -768,6 +768,45 @@ XRAY_API void xrt_native_host_optional_string_query(uint32_t callable, const Xrt
     if (result.host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(result.host), source);
 }
 
+XRAY_API void xrt_native_os_loadavg(const XrtNativeLoadAverage *call, uint32_t source) {
+    XrtValuePlanSpec element;
+    if (!call ||
+        xrt_value_plan_view(native_host_optional_element(call->image, call->result_type, source), &element) != XRT_MANAGED_OK ||
+        element.kind != XRT_VALUE_ARRAY_F64)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    const XrtHostNullableSlots output = {call->frame, call->destination, call->temporary,
+        call->offset, call->temporary_owner_offset};
+    XrtHostNullablePlaces places;
+    XrtManagedStatus status = xrt_host_nullable_prepare(&output, xrt_native_managed_root(source), &places);
+    if (status == XRT_MANAGED_OK && places.current && !xrt_backing_array_matches(places.current, XRT_BACKING_ARRAY_F64))
+        status = XRT_MANAGED_ARGUMENT;
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+
+    const XrtHostExecutionControl *control = xrt_execution_host_control();
+    if (control && !control->current(control->context))
+        xrt_value_failure(XR_XIR_VALUE_CANCELLED, source);
+    XrOsLoadAverages reading;
+    XrOsIoStatus host = xr_os_io_loadavg(&reading);
+    if (host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(host), source);
+    if (reading.available) {
+        const XrtBackingTypes *types = NULL;
+        status = xrt_native_values_backings(xrt_value_root_current(source), &types);
+        const size_t count = sizeof(reading.values) / sizeof(reading.values[0]);
+        if (status == XRT_MANAGED_OK)
+            status = xrt_array_backing_f64_create(output.frame, output.temporary, types, reading.values, count, count);
+        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    }
+    if (control && !control->current(control->context)) {
+        if (reading.available) {
+            XrtManagedStatus retired = xrt_managed_slot_drop(output.frame, output.temporary);
+            XR_CHECK(retired == XRT_MANAGED_OK, "a cancelled load average releases its staged owner");
+        }
+        xrt_value_failure(XR_XIR_VALUE_CANCELLED, source);
+    }
+    status = xrt_host_nullable_publish(&places, reading.available);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
 XRAY_API void xrt_native_host_text_result(uint32_t callable, const XrtNativeHostTextResult *call,
     uint32_t source) {
     if (!call || !xrt_backing_string_matches(call->operand))
