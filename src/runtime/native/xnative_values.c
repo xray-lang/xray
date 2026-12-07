@@ -65,6 +65,11 @@ struct NativeLiteralTable {
     uint32_t count;
     _Atomic(XrtManagedHeader *) *strings;
 };
+typedef struct SystemQuerySpill {
+    struct SystemQuerySpill *next;
+    XrOsSystemOwner owner;
+} SystemQuerySpill;
+
 struct XrtNativeValues {
     XrtBillingOwner *billing;
     XrtManagedRoot *root;
@@ -86,6 +91,7 @@ struct XrtNativeValues {
     XrtHostDirectories directories;
     /* Handles that runners other than the entry thread left retained. */
     struct MetadataSpill *spilled;
+    SystemQuerySpill *pending_system_queries;
     xr_lock_t spill_lock;
     bool retired;
 };
@@ -821,6 +827,47 @@ XRAY_API int64_t xrt_os_total_memory(uint32_t source) {
     (void)xrt_value_root_current(source);
     int64_t bytes;
     XrOsIoStatus status = xr_os_io_total_memory(&bytes);
+    if (status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(status), source);
+    return bytes;
+}
+
+XRAY_API int64_t xrt_os_free_memory(uint32_t source) {
+    XrtValueRoot *root = xrt_value_root_current(source);
+    XrOsSystemOwner local = {0}, *owner = &local;
+    XrtBillingOwner *billing = NULL;
+    SystemQuerySpill *pending = NULL;
+#if defined(XR_OS_MACOS)
+    /* The Darwin query can leave a send right after a failed close. Reserve
+     * its independently owned storage before obtaining the right. */
+    if (root->implicit) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtManagedStatus prepared = xrt_native_values_prepare(root, &billing);
+    void *storage = NULL;
+    if (prepared == XRT_MANAGED_OK)
+        prepared = xrt_managed_metadata_allocate(billing, sizeof(*pending), &storage);
+    if (prepared != XRT_MANAGED_OK) xrt_native_managed_failure(prepared, source);
+    pending = storage;
+    *pending = (SystemQuerySpill){0};
+    owner = &pending->owner;
+#endif
+    const XrtHostExecutionControl *control = xrt_execution_host_control();
+    int64_t bytes;
+    XrOsIoStatus status = !control || control->current(control->context) ?
+        xr_os_io_free_memory(owner, &bytes) : XR_OS_IO_CANCELLED;
+    XR_CHECK(!local.handle && (status != XR_OS_IO_OK || !owner->handle),
+        "a successful free memory query owns no native handle");
+    if (pending) {
+        if (owner->handle) {
+            struct XrtNativeValues *values = root->managed;
+            xrt_billing_finalizer_register(billing);
+            xr_lock_acquire(&values->spill_lock);
+            pending->next = values->pending_system_queries;
+            values->pending_system_queries = pending;
+            xr_lock_release(&values->spill_lock);
+        } else {
+            xrt_managed_metadata_free(billing, pending, sizeof(*pending));
+        }
+    }
+    if (status == XR_OS_IO_OK && control && !control->current(control->context)) status = XR_OS_IO_CANCELLED;
     if (status != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(status), source);
     return bytes;
 }
@@ -2361,6 +2408,20 @@ XR_FUNC XrOsIoStatus xrt_value_root_drain_with(XrtValueRoot *owner, XrtMetadataC
         xrt_managed_metadata_free(values->billing, spill, sizeof(*spill));
     }
     XrtBillingOwner *billing = values->billing;
+    while (values->pending_system_queries) {
+        SystemQuerySpill *pending = values->pending_system_queries;
+        intptr_t handle = pending->owner.handle;
+        XrOsIoStatus status = xr_os_io_system_close(&pending->owner);
+        XR_CHECK(pending->owner.handle == (status == XR_OS_IO_OK ? 0 : handle),
+            "system query close consumes only on success and otherwise preserves the handle");
+        if (status != XR_OS_IO_OK) {
+            owner->draining = false;
+            return status;
+        }
+        values->pending_system_queries = pending->next;
+        xrt_billing_finalizer_unregister(billing);
+        xrt_managed_metadata_free(billing, pending, sizeof(*pending));
+    }
     XrOsIoStatus directory_status = xrt_host_directory_drain(&values->directories, billing);
     if (values->directories.first) {
         owner->draining = false;

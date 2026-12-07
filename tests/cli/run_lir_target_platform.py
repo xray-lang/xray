@@ -132,8 +132,9 @@ def main() -> None:
             status, stdout, stderr = run(command, cwd.resolve(), "system-scalar")
             end = uptime()
             assert status == 0 and stderr == b"", (status, stdout, stderr)
-            total, elapsed, empty = stdout.split(b"\n")
+            total, available, elapsed, empty = stdout.split(b"\n")
             assert int(total) == memory > 0 and not empty, (stdout, memory)
+            assert 0 < int(available) <= memory, (stdout, memory)
             seconds = float(elapsed)
             # Linux sysinfo rounds uptime to seconds, whereas /proc reports fractions.
             assert 0 <= seconds and start - 1.0 <= seconds <= end + 1.0, (start, seconds, end)
@@ -148,7 +149,7 @@ def main() -> None:
 
         private_queries = [(name, "os") for name in (
             "__platform", "__arch", "__cpuCount", "__hostname", "__getcwd", "__uid", "__gid",
-            "__totalMemory", "__uptime",
+            "__totalMemory", "__freeMemory", "__uptime",
         )]
         for private, owner in [*private_queries, ("__threadYield", "sys")]:
             source = fixtures / "private_platform.xr" if private == "__platform" else work / f"{private}.xr"

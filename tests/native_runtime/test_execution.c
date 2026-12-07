@@ -542,6 +542,41 @@ static void managed_host_stat_control(void) {
     xrt_locations_release(where);
 }
 
+typedef struct FreeMemoryControl {
+    unsigned polls, cancel_at;
+    int64_t bytes;
+} FreeMemoryControl;
+
+static bool free_memory_current(void *context) {
+    FreeMemoryControl *control = context;
+    return ++control->polls < control->cancel_at;
+}
+
+static void free_memory_root(void *context) {
+    FreeMemoryControl *control = context;
+    control->bytes = xrt_os_free_memory(1);
+}
+
+static void managed_host_free_memory(void) {
+    XrtLocationOwner *where = locations("free-memory-control.xr");
+    for (unsigned cancel_at = 1; cancel_at <= 3; ++cancel_at) {
+        XrtValueRoot root = {0};
+        XrtExecutionFailure failure = {0};
+        FreeMemoryControl call = {.cancel_at=cancel_at, .bytes=-1};
+        const XrtHostExecutionControl control = {free_memory_current, &call};
+        XrtExecutionStatus status = xrt_run_embedded_owned_controlled(where, &failure, free_memory_root, &call,
+            &root, &control);
+        if (cancel_at == 3) {
+            CHECK(status == XRT_EXECUTION_COMPLETED && !failure.kind && call.bytes >= 0);
+        } else {
+            CHECK(status == XRT_EXECUTION_FAILURE && call.bytes == -1 && failure.kind == XRT_FAILURE_VALUE &&
+                failure.detail.value.source_id == 1 && failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
+        }
+        CHECK(xrt_value_root_empty(&root) && call.polls == (cancel_at == 1 ? 1u : 2u));
+    }
+    xrt_locations_release(where);
+}
+
 typedef enum HostFileMode {
     HOST_FILE_VALID, HOST_FILE_INVALID_HOME, HOST_FILE_WRONG_BACKING, HOST_FILE_INVALID_LENGTH,
 } HostFileMode;
@@ -1948,6 +1983,7 @@ int main(void) {
     managed_metadata_retirement();
     managed_test_session_close_only();
     managed_host_stat_control();
+    managed_host_free_memory();
     managed_host_file();
     managed_host_file_read();
     managed_host_environment();
