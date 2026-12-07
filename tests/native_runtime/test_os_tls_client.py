@@ -284,9 +284,15 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
                                     observations.append("peer close alert")
                             else:
                                 with socket.socket(fileno=tls.detach()) as transport:
-                                    transport.settimeout(6)
                                     transport.shutdown(socket.SHUT_WR)
-                                    assert transport.recv(1) == b""
+                                    # OpenSSL may send a fatal TLS alert after a truncated stream.
+                                    close_deadline = monotonic() + 6
+                                    while True:
+                                        remaining = close_deadline - monotonic()
+                                        assert remaining > 0, "truncated TLS transport did not close"
+                                        transport.settimeout(remaining)
+                                        if not transport.recv(4096):
+                                            break
                                 observations.append("transport eof without alert")
                         elif mode == "managed-close" or mode.startswith("managed-async-"):
                             observations.append(tls.recv(1))
@@ -321,7 +327,7 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
             "managed-async-cancel": ["verified", "transport closed"],
             "managed-async-timeout": ["verified", "transport closed"],
         }
-        assert not server.is_alive() and observations == expected[mode], observations
+        assert not server.is_alive() and observations == expected[mode], (mode, ordinary_workers, observations)
 
 
 def check_managed_server(binary, workspace, mode, *, ordinary_workers=False):
