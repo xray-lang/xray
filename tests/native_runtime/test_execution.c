@@ -417,10 +417,14 @@ static void managed_test_session_close_only(void) {
     XrtLocationOwner *where = locations("session-metadata-close.xr");
     XrtSourceMap sources = {xrt_locations_get(where, 1), xrt_locations_count(where), NULL, 0};
     XrtSynchronousStateRoot actions[] = {session_metadata_failure, session_after_metadata};
-    XrtNativeTestFile file = {&sources, NULL, session_initialize, actions, 2, 0};
+    XrtNativeTestFile file = {
+        .sources = &sources, .initializer = session_initialize, .actions = actions, .action_count = 2
+    };
+    XrtNativeTestDeadline mismatched_deadlines[] = {{actions[1], 50}, {0}};
+    XrtNativeTestFile invalid_file = file;
+    invalid_file.deadlines = mismatched_deadlines;
     XrtTestSession *invalid = NULL;
-    CHECK(xrt_test_session_create_native_with_deadline(&file, 0, actions[1], 50, &invalid) ==
-        XRT_MANAGED_ARGUMENT && !invalid);
+    CHECK(xrt_test_session_create_native(&invalid_file, &invalid) == XRT_MANAGED_ARGUMENT && !invalid);
     for (unsigned retire = 0; retire < 2; ++retire) {
         MetadataRetirement call = {.fail_guest=true};
         metadata_retirement = &call;
