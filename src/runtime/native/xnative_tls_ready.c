@@ -7,6 +7,7 @@
 #include "xnative_managed.h"
 #include "xnative_task_record.h"
 #include "base/xchecks.h"
+#include "base/xsigned_rc.h"
 #include "os/os_net_readiness.h"
 #include "os/os_time.h"
 #include <limits.h>
@@ -254,7 +255,9 @@ XR_FUNC XrtManagedStatus xrt_tls_ready_arm(XrtTlsPoller *poller, XrtManagedHeade
     void *memory = NULL;
     XrtManagedStatus status = xrt_managed_metadata_allocate(poller->billing, sizeof(XrtTlsReadiness), &memory);
     if (status != XRT_MANAGED_OK) return status;
-    if (!xrt_managed_retain(guard)) {
+    /* The task exclusively uses the TLS stream. Its poller pin is an
+     * independent lifetime owner that may retire on the polling thread. */
+    if (!xr_signed_rc_retain_published_leaf(&guard->references)) {
         xrt_managed_metadata_free(poller->billing, memory, sizeof(XrtTlsReadiness));
         return XRT_MANAGED_REFCOUNT;
     }

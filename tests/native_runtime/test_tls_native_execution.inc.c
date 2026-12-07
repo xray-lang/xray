@@ -23,6 +23,8 @@ static XrtTaskStep resume_tls_read(void *context, XrtTaskResult wake) {
     TlsReadProbe *probe = context;
     XrtTaskHandle wait = xrt_tls_read_task_step(&probe->operation, wake, 1);
     if (wait) {
+        if (wait == XRT_TASK_PARKED)
+            CHECK(atomic_load_explicit(&probe->operation.carrier->references, memory_order_relaxed) < 0);
         if (wait == XRT_TASK_PARKED &&
                 !atomic_exchange_explicit(&probe->armed, true, memory_order_acq_rel) &&
                 !strcmp(probe->mode, "managed-async-read")) {
@@ -125,6 +127,8 @@ static XrtTaskStep resume_tls_handshake(void *context, XrtTaskResult wake) {
     TlsHandshakeProbe *probe = context;
     XrtTaskHandle wait = xrt_tls_handshake_task_step(&probe->operation, wake, 1);
     if (wait) {
+        if (wait == XRT_TASK_PARKED)
+            CHECK(atomic_load_explicit(&probe->operation.pending.stream->references, memory_order_relaxed) < 0);
         if (wait == XRT_TASK_PARKED &&
                 !atomic_exchange_explicit(&probe->armed, true, memory_order_acq_rel) && probe->notice) {
             FILE *notice = fopen(probe->notice, "wb");

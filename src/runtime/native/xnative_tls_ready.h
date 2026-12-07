@@ -29,8 +29,8 @@ XR_FUNC bool xrt_tls_poller_matches(const XrtTlsPoller *, XrtScheduler *, XrtBil
 XR_FUNC XrtManagedStatus xrt_tls_poller_for_execution(XrtScheduler *, XrtBillingOwner *, XrtTlsPoller **);
 
 /* Register the next real WANT_READ or WANT_WRITE from an exclusively owned
- * TLS operation. The guard owns the descriptor while polling, including
- * when the receiver unwinds before completion. */
+ * TLS operation. The guard is its TLS stream, with no managed child owners.
+ * The poller pins its descriptor even if the receiver unwinds. */
 XR_FUNC XrtManagedStatus xrt_tls_ready_arm(XrtTlsPoller *, XrtManagedHeader *guard, xr_socket_t, XrOsTlsStatus want,
     uint64_t deadline, XrtTlsReadiness **);
 XR_FUNC void xrt_tls_ready_cancel(XrtTlsReadiness *);
