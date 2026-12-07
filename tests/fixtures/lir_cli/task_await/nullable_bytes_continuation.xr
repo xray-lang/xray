@@ -1,0 +1,37 @@
+import time
+
+fn produce(choice: i64) -> Array<u8>? {
+    if (choice == 3) { return Array<u8>([0, 128, 255]) }
+    if (choice == 4) { return null }
+    time.sleep(1)
+    if (choice == 0) { return null }
+    if (choice == 2) { return Array<u8>([]) }
+    return Array<u8>([0, 128, 255])
+}
+
+class Reader {
+    seed: i64
+    init(seed: i64) { this.seed = seed }
+
+    relay(choice: i64) -> Array<u8>? {
+        const received = produce(choice)
+        time.sleep(1)
+        assert(this.seed == 8)
+        return received
+    }
+}
+
+const reader = Reader(8)
+assert(reader.relay(0) == null)
+assert(reader.relay(4) == null)
+const immediate = reader.relay(3)
+assert(immediate != null && immediate![1] == 128)
+const empty = reader.relay(2)
+assert(empty != null && len(empty!) == 0)
+const received = reader.relay(1)
+assert(received != null)
+const bytes = received!
+print(len(bytes))
+print(bytes[0])
+print(bytes[1])
+print(bytes[2])

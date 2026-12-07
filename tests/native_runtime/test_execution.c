@@ -2836,6 +2836,81 @@ static void managed_bound_pipe_read(void) {
     xrt_locations_release(owner);
 }
 
+typedef struct NullableBytesReceipt {
+    XrtTaskResult result;
+    XrtNativeFileResult output;
+    size_t temporary_owner_offset;
+} NullableBytesReceipt;
+
+static void receive_bad_nullable_bytes(void *context) {
+    NullableBytesReceipt *receipt = context;
+    xrt_native_task_receive_nullable_bytes(receipt->result, false,
+        &receipt->output, receipt->temporary_owner_offset, 1);
+}
+
+static void receive_nullable_bytes(void *context) {
+    (void)context;
+    XrtValueRoot *value_root = xrt_value_root_current(1);
+    XrtManagedRoot *root = xrt_native_managed_root(1);
+    XrtManagedFrame *frame = NULL;
+    void *payload = NULL;
+    managed_require(xrt_managed_frame_enter_payload(root, &bound_pipe_read_frame, &frame, &payload));
+    XrtHostNullableOwner *optional = payload;
+    const XrtNativeFileResult output = {frame, 0, 1, 0};
+    XrtBillingOwner *billing = NULL;
+    const XrtBackingTypes *types = NULL;
+    managed_require(xrt_native_values_prepare(value_root, &billing));
+    managed_require(xrt_native_values_backings(value_root, &types));
+    XrtBillingStats empty = xrt_billing_owner_stats(billing);
+
+    static const uint8_t bytes[] = {0, 128, 255};
+    managed_require(xrt_array_backing_u8_create(frame, 1, types, bytes, sizeof(bytes), sizeof(bytes)));
+    XrtTaskResult some = {.kind=XRT_TASK_NULLABLE_ARRAY_U8};
+    managed_require(xrt_managed_slot_take(frame, 1, &some.managed));
+    xrt_native_task_receive_nullable_bytes(some, false, &output, bound_pipe_read_offsets[1], 1);
+    CHECK(optional->present == 1 && optional->owner == some.managed);
+    check_file_read_bytes(frame, 0, bytes, sizeof(bytes), sizeof(bytes));
+    CHECK(!host_file_borrow(frame, 1));
+
+    XrtBillingStats present = xrt_billing_owner_stats(billing);
+    managed_require(xrt_array_backing_u8_create(frame, 1, types, bytes, sizeof(bytes), sizeof(bytes)));
+    NullableBytesReceipt bad = {.result.kind=XRT_TASK_NULLABLE_ARRAY_U8,
+        .output=output, .temporary_owner_offset=bound_pipe_read_offsets[0]};
+    managed_require(xrt_managed_slot_take(frame, 1, &bad.result.managed));
+    XrtExecutionFailure failure = {0};
+    CHECK(!xrt_execution_task_guard(receive_bad_nullable_bytes, &bad, &failure));
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_BAD_ARGUMENT &&
+        failure.detail.value.source_id == 1);
+    xrt_execution_failure_drop(&failure);
+    XrtBillingStats rolled_back = xrt_billing_owner_stats(billing);
+    CHECK(optional->present == 1 && optional->owner == some.managed && !host_file_borrow(frame, 1));
+    CHECK(rolled_back.bytes == present.bytes && rolled_back.blocks == present.blocks);
+
+    managed_require(xrt_array_backing_u8_create(frame, 1, types, NULL, 0, 0));
+    XrtTaskResult borrowed_empty = {.kind=XRT_TASK_NULLABLE_ARRAY_U8};
+    managed_require(xrt_managed_slot_take(frame, 1, &borrowed_empty.managed));
+    xrt_native_task_receive_nullable_bytes(borrowed_empty, true, &output, bound_pipe_read_offsets[1], 1);
+    xrt_managed_drop(borrowed_empty.managed);
+    CHECK(optional->present == 1 && optional->owner == borrowed_empty.managed);
+    check_file_read_bytes(frame, 0, NULL, 0, 0);
+
+    xrt_native_task_receive_nullable_bytes((XrtTaskResult){.kind=XRT_TASK_NULLABLE_ARRAY_U8},
+        true, &output, bound_pipe_read_offsets[1], 1);
+    CHECK(!optional->present && !optional->owner && !host_file_borrow(frame, 1));
+    XrtBillingStats released = xrt_billing_owner_stats(billing);
+    CHECK(released.bytes == empty.bytes && released.blocks == empty.blocks);
+    managed_require(xrt_managed_frame_leave(root, frame));
+}
+
+static void managed_nullable_bytes_result(void) {
+    XrtLocationOwner *owner = locations("nullable-continuation-result.xr");
+    XrtValueRoot root = {0};
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_run_embedded_owned(owner, &failure, receive_nullable_bytes, NULL, &root) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_value_root_empty(&root));
+    xrt_locations_release(owner);
+}
+
 typedef struct PipeOpenRequest {
     unsigned polls, cancel_at;
     XrXirValueStatus expected;
@@ -2929,6 +3004,7 @@ int main(void) {
     managed_host_pipe();
     managed_host_pipe_open_failure();
     managed_bound_pipe_read();
+    managed_nullable_bytes_result();
     managed_message_owner();
     managed_assertion_owner();
     managed_map_literals();

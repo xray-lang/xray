@@ -679,8 +679,21 @@ static const char *c_task_owner_kind(XrLirType type) {
 static const char *c_step_owner_kind(const LirC *c, XrLirType type, XrLirType element) {
     if (xr_lir_class_storage(c->request->module, type) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE)
         return "XRT_TASK_NET_SOCKET";
+    if (xr_lir_nullable_array_element(c->request->module, type) == XR_LIR_U8)
+        return "XRT_TASK_NULLABLE_ARRAY_U8";
     if (type == XR_LIR_ARRAY && element == XR_LIR_STRING) return "XRT_TASK_ARRAY_STRING";
     return c_task_owner_kind(type);
+}
+static void c_task_nullable_bytes_destination(LirC *c, uint32_t value, bool borrowed, uint32_t site) {
+    const XrLirValueHome *home = &c->homes->values[value];
+    const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
+    const XrtValueImageType *optional = &image->types[home->type - 1];
+    XR_CHECK(optional->kind == XRT_VALUE_NULLABLE && home->temporary_offset != SIZE_MAX &&
+        optional->nullable_payload <= SIZE_MAX - home->temporary_offset,
+        "a nullable step result has two verified owner homes");
+    c_format(c, ", %s, &(XrtNativeFileResult){xrl_frame, %zu, %zu, %zu}, %zu, %u);\n",
+        borrowed ? "true" : "false", home->first_owner, home->temporary_first_owner, home->offset,
+        home->temporary_offset + optional->nullable_payload, site);
 }
 #include "../xir/xxir_prelude_identity.h"
 static bool c_test_deadline_guard(const LirC *c, const XrLirInstructionView *v) {
@@ -2322,8 +2335,13 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         const XrLirFunctionData *caller = &c->request->module->functions[c->function.id - 1];
         XrLirType element = v->result ? caller->values[v->result - 1].array_element : XR_LIR_TYPE_INVALID;
         const char *owner_kind = forward ? NULL : c_step_owner_kind(c, v->type, element);
+        const bool nullable_bytes = xr_lir_nullable_array_element(c->request->module, v->type) == XR_LIR_U8;
         if (owner_kind) c_values_ensure(c, site);
         bool indirect = v->op == XR_LIR_CALL_INDIRECT;
+        if (indirect && nullable_bytes) {
+            c_error(c, XR_LIR_C_UNSUPPORTED, "stored suspending callable with a nullable byte Array result");
+            return;
+        }
         bool compact = c_compact_task(c, c->function.id);
         bool compact_child = !indirect && compact && v->callee == c->function.id;
         const char *scalar_done = indirect ? "xrl_indirect_done" : "xrl_compact_done";
@@ -2368,7 +2386,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_text(c, "    return ");
             } else {
                 c_text(c, "    ");
-                if (owner_kind) c_text(c, "xrt_native_task_take_managed(");
+                if (nullable_bytes) c_text(c, "xrt_native_task_receive_nullable_bytes(");
+                else if (owner_kind) c_text(c, "xrt_native_task_take_managed(");
                 else if (v->result) c_format(c, "v%" PRIu32 " = ", v->result);
                 else c_text(c, "(void)");
                 c_text(c, "xrt_native_task_drive_step(");
@@ -2379,7 +2398,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             if (cleanup) c_text(c, "), xrl_parent_mask");
             if (!c->task_live) {
                 if (forward) c_text(c, ");\n");
-                else if (owner_kind) c_format(c, "), %u), %s, xrl_frame, %zu, %u);\n", site, owner_kind,
+                else if (nullable_bytes) {
+                    c_format(c, "), %u)", site);
+                    c_task_nullable_bytes_destination(c, v->result, false, site);
+                } else if (owner_kind) c_format(c, "), %u), %s, xrl_frame, %zu, %u);\n", site, owner_kind,
                     c->homes->values[v->result].first_owner, site);
                 else c_format(c, "), %" PRIu32 ").value;\n", site);
                 if (cleanup) c_text(c, "    }\n");
@@ -2396,10 +2418,14 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         c_text(c, "      }\n      dependency = child.result;\n    }\n");
         /* A completed direct call normally carries only a value. Avoid passing
          * the full result to the runtime unless it may propagate a failure. */
-        c_format(c, "    if (dependency.kind != %s || dependency.failure)\n"
-            "        xrt_native_task_check_result(dependency, %" PRIu32 ");\n",
-            owner_kind ? owner_kind : "XRT_TASK_VALUE", site);
-        if (owner_kind) c_format(c, "    xrt_native_task_take_managed(dependency, %s, xrl_frame, %zu, %u);\n", owner_kind,
+        if (!nullable_bytes)
+            c_format(c, "    if (dependency.kind != %s || dependency.failure)\n"
+                "        xrt_native_task_check_result(dependency, %" PRIu32 ");\n",
+                owner_kind ? owner_kind : "XRT_TASK_VALUE", site);
+        if (nullable_bytes) {
+            c_text(c, "    xrt_native_task_receive_nullable_bytes(dependency");
+            c_task_nullable_bytes_destination(c, v->result, false, site);
+        } else if (owner_kind) c_format(c, "    xrt_native_task_take_managed(dependency, %s, xrl_frame, %zu, %u);\n", owner_kind,
             c->homes->values[v->result].first_owner, site);
         c_format(c, "    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
         c_task_restore(c, site);
@@ -2407,7 +2433,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         if (owner_kind) {
             c->array_frame_block = 0;
             c_values_ensure(c, site);
-            c_format(c, "    xrt_native_task_copy_managed(dependency, %s, xrl_frame, %zu, %u);\n", owner_kind,
+            if (nullable_bytes) {
+                c_text(c, "    xrt_native_task_receive_nullable_bytes(dependency");
+                c_task_nullable_bytes_destination(c, v->result, true, site);
+            } else c_format(c, "    xrt_native_task_copy_managed(dependency, %s, xrl_frame, %zu, %u);\n", owner_kind,
                 c->homes->values[v->result].first_owner, site);
         }
         c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
@@ -2462,9 +2491,16 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
         const char *owner_kind = c_step_owner_kind(c, c->view.result, body->array_result);
         if (owner_kind) {
-            c_text(c, "    { XrtManagedHeader *value = "); c_value(c, v->operands[0]);
-            c_format(c, ";\n      if (!xrt_managed_retain(value)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, %" PRIu32 ");\n",
-                step_return);
+            const bool nullable_bytes = xr_lir_nullable_array_element(c->request->module, c->view.result) == XR_LIR_U8;
+            c_text(c, "    { XrtManagedHeader *value = ");
+            if (nullable_bytes) {
+                c_value(c, v->operands[0]);
+                c_text(c, ".tag ? ");
+            }
+            c_value(c, v->operands[0]);
+            if (nullable_bytes) c_text(c, ".payload : NULL");
+            c_format(c, ";\n      if (%s!xrt_managed_retain(value)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, %" PRIu32 ");\n",
+                nullable_bytes ? "value && " : "", step_return);
             c_values_leave(c, 0);
             c_format(c, "      return (XrtTaskStep){.result={.kind=%s,.managed=value}}; }\n", owner_kind);
             return;
