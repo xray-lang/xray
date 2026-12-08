@@ -1,0 +1,17 @@
+enum Item { Text { value: string }, Empty }
+class Cell {
+    item: Item?
+    init() { this.item = null }
+}
+
+fn run() {
+    const cell = Cell()
+    cell.item = Item.Text { value: "kept ${17}" }
+    const saved = cell.item!
+    cell.item = Item.Empty
+    print(match (cell.item!) { Item.Empty => "empty", _ => "missing" })
+    cell.item = null
+    print(cell.item == null)
+    print(match (saved) { Item.Text { value } => value, _ => "missing" })
+}
+run()

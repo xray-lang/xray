@@ -443,7 +443,7 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
             (field.flags & ~(XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED|XR_LIR_RECORD_MUTABLE)) ||
             ((field.flags & (XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED)) == (XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED)) ||
             field.type >= XR_LIR_TYPE_COUNT + earlier ||
-            (!allow_class_fields && xr_lir_recursive_optional(m, field.type)) ||
+            (!allow_class_fields && xr_lir_class_optional_enum(m, field.type)) ||
             (field.type == XR_LIR_ARRAY ? field.array_element >= XR_LIR_TYPE_COUNT + earlier ||
                 !(xr_lir_class_array_field_supported(field.array_element, (field.flags & XR_LIR_RECORD_MUTABLE) != 0) ||
                     (allow_class_fields && (matrix || references || recursive_array)) ||
@@ -1238,8 +1238,8 @@ XR_FUNC bool xr_lir_inline_aggregate_type(const XrLirModule *m, XrLirType type) 
         if (data.shape.kind == XR_LIR_TYPE_TUPLE) return true;
         if (data.shape.kind != XR_LIR_TYPE_NULLABLE || data.shape.element >= type) return false;
         if (data.layout.managed) return true;
-        /* A payloadless enum may also be a named error sum. Both layouts are inline. */
-        if (lir_payloadless_nominal_enum(m, data.shape.element)) return true;
+        /* A checked enum payload keeps its canonical inline layout when wrapped in an optional. */
+        if (xr_lir_class_enum_payload(m, data.shape.element)) return true;
         type = data.shape.element;
     }
     return false;

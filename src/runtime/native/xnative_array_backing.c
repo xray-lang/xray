@@ -371,7 +371,8 @@ static bool array_inline_matrix_row_valid(XrtValueKind kind, const void *row) {
     }
 }
 
-static bool array_inline_sum_row_valid(const XrtValuePlanSpec *shape, const unsigned char *row) {
+XR_FUNCDEF bool xrt_array_backing_sum_row_valid(const XrtValuePlanSpec *shape, const unsigned char *row) {
+    if (!shape || !row || shape->kind != XRT_VALUE_SUM) return false;
     uint32_t tag = xrt_value_sum_tag(shape, row);
     if (tag >= shape->sum.variant_count) return false;
     XrtValueSumVariantSpec variant = shape->sum.variants[tag];
@@ -413,7 +414,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *fra
     }
     if (element.kind == XRT_VALUE_SUM && !element.json_scalar) {
         for (size_t row = 0; row < count; ++row)
-            if (!array_inline_sum_row_valid(&element, (const unsigned char *)rows + row * spec->stride))
+            if (!xrt_array_backing_sum_row_valid(&element, (const unsigned char *)rows + row * spec->stride))
                 return XRT_MANAGED_ARGUMENT;
     }
     if (element.dynamic_owners)
@@ -657,7 +658,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace b
             xrt_value_plan_is_recursive_array_sum(element));
     if (!row || layout->code.context != element || (!xrt_value_kind_has_fields(shape.kind) &&
         !xrt_value_plan_nested_array_element(&shape) && !enumeration) ||
-        (enumeration && !array_inline_sum_row_valid(&shape, row)) ||
+        (enumeration && !xrt_array_backing_sum_row_valid(&shape, row)) ||
         (xrt_value_kind_is_matrix_row(shape.kind) && !array_inline_matrix_row_valid(shape.kind, row)))
         return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, frame, temporary, ops, (InlineArrayEdit){.layout=layout, .row=row, .aggregate=true});

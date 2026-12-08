@@ -11,7 +11,9 @@
     "lowering_error": ":6:20: class enum field requires a payloadless nominal enum is not supported by LIR lowering yet"
   },
   "optional_enum": {
-    "lowering_error": ":5:20: Nullable payload has no inline POD layout is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "91\n",
+    "stderr": ""
   },
   "rune_record": {
     "exit": 0,
@@ -31,5 +33,15 @@
   },
   "wrong_nominal": {
     "source_error": ":8:25: error: expression cannot satisfy its declared type"
+  },
+  "optional_payload": {
+    "exit": 0,
+    "stdout": "present\ndiagnostic\nabsent\nempty\n7\n",
+    "stderr": ""
+  },
+  "optional_overwrite": {
+    "exit": 0,
+    "stdout": "empty\ntrue\nkept 17\n",
+    "stderr": ""
   }
 }

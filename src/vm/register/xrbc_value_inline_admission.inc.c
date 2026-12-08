@@ -30,7 +30,7 @@ static bool rbc_writable_class_scalar(const XrtValueImage *image, const XrtValue
         (type->kind == XRT_VALUE_SUM && xrt_value_image_type_owner_free(type) && !type->field_count &&
             !type->sum_tag && type->sum_payload == type->sum_tag_size &&
             xrt_payloadless_sum_layout(type->variant_count, type->sum_tag_size, type->size, type->alignment)) ||
-        xrt_value_image_recursive_optional(image, type) ||
+        xrt_value_image_class_optional_enum(image, type) ||
         (type->kind==XRT_VALUE_NULLABLE && xrt_value_image_type_owner_free(type) && type->nullable_element &&
             type->nullable_element<=image->type_count &&
             image->types[type->nullable_element-1].kind==XRT_VALUE_I64);

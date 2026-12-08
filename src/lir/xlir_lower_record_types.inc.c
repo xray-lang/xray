@@ -324,7 +324,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             /* Class fields have a narrower storage contract than local and module values. */
             if (class_field && child->kind == XR_XIR_TYPE_NULLABLE &&
                 xr_xir_type_is_enum(c->source->types, child->element) &&
-                !lower_inline_array_enum(c, child->element, true)) {
+                !lower_inline_array_enum(c, child->element, false)) {
                 good = lower_unsupported(c, "Nullable payload has no inline POD layout");
                 break;
             }

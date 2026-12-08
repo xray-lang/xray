@@ -1,0 +1,42 @@
+enum Item { Text { content: string }, Empty }
+
+class Notice {
+    message: string
+    init(message: string) { this.message = message }
+}
+
+class Report {
+    doc: Item?
+    diagnostics: Array<Notice>
+    init(doc: Item?, diagnostics: Array<Notice>) {
+        this.doc = doc
+        this.diagnostics = diagnostics
+    }
+}
+
+fn show(report: Report) {
+    var item = report.doc
+    if (item == null) {
+        print("absent")
+        return
+    }
+    match (item!) { Item.Text { content } => print(content), Item.Empty => print("empty") }
+}
+
+enum Count { Known { value: i64 }, Unknown }
+
+class ScalarReport {
+    count: Count?
+    init(count: Count?) { this.count = count }
+}
+
+fn exercise() {
+    var report = Report(Item.Text { content: "present" }, [Notice("diagnostic")])
+    show(report)
+    print(report.diagnostics[0].message)
+    show(Report(null, []))
+    show(Report(Item.Empty, []))
+    var scalar = ScalarReport(Count.Known { value: 7 })
+    match (scalar.count!) { Count.Known { value } => print(value), Count.Unknown => print(-1) }
+}
+exercise()

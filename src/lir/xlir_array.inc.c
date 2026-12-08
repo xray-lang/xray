@@ -53,6 +53,11 @@ static bool lir_inline_sum_element(const XrLirTypeData *data) {
     return true;
 }
 
+XR_FUNC bool xr_lir_class_enum_payload(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    return row && !xr_lir_json_scalar_type(m, type) && lir_inline_sum_element(row);
+}
+
 /* Synchronous typed returns can use the same finite active-arm owner
  * plans already admitted for ordinary inline Array rows. */
 XR_FUNC bool xr_lir_invoke_owned_sum_type(const XrLirModule *m, XrLirType type) {

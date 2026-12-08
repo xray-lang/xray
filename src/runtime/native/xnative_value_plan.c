@@ -248,12 +248,14 @@ static bool scalar_optional(const XrtValuePlan *plan) {
         plan->view.kind == XRT_VALUE_F64;
 }
 
-static bool class_recursive_optional(const XrtValuePlanSpec *spec) {
-    return spec->kind == XRT_VALUE_NULLABLE &&
-        xrt_value_plan_is_recursive_array_sum(spec->nullable.element);
+static bool class_optional_enum(const XrtValuePlanSpec *spec) {
+    if (spec->kind != XRT_VALUE_NULLABLE || !spec->nullable.element) return false;
+    const XrtValuePlan *element = spec->nullable.element;
+    return xrt_value_plan_is_recursive_array_sum(element) || xrt_value_spec_payloadless_sum(&element->view) ||
+        xrt_value_plan_array_sum(&element->view);
 }
 static bool class_only_field(const XrtValuePlanSpec *spec) {
-    return class_recursive_optional(spec) || xrt_value_spec_optional_i64(spec) ||
+    return class_optional_enum(spec) || xrt_value_spec_optional_i64(spec) ||
         xrt_value_spec_payloadless_sum(spec) || spec->json_scalar;
 }
 static bool writable_class_scalar(const XrtValuePlanSpec *spec) {
@@ -316,7 +318,7 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
             class_only_field(&plan->view) ||
             class_reference_array(&plan->view) || record_single_payload_enum(&plan->view))) ||
         (kind == XRT_VALUE_NULLABLE && ((named && optional_record_map_field(&plan->view)) ||
-            (!named && class_recursive_optional(&plan->view)) || managed_nullable(plan, named) ||
+            (!named && class_optional_enum(&plan->view)) || managed_nullable(plan, named) ||
             (scalar_optionals ? scalar_optional(plan) : xrt_value_spec_optional_i64(&plan->view))));
 }
 /* The task timeout carrier pairs its owner-free error union with a flag.
@@ -366,7 +368,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
             if ((type->json_scalar && !spec->record_json_fields) ||
                 (xrt_value_spec_optional_i64(type) && !spec->record_scalar_optionals) ||
                 xrt_value_kind_is_atomic(type->kind) || xrt_value_spec_payloadless_sum(type) ||
-                class_recursive_optional(type) || class_reference_array(type) || class_recursive_array(type) ||
+                class_optional_enum(type) || class_reference_array(type) || class_recursive_array(type) ||
                 xrt_value_plan_is_recursive_array_sum(field.type) ||
                 (field.flags && (writable_class_map(type) || class_string_matrix(type) ||
                     writable_class_reference(type)))) return false;
@@ -1167,7 +1169,16 @@ static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payl
 static bool class_sum_value_valid(const XrtValuePlan *plan, const unsigned char *bytes) {
     const XrtValuePlanSpec *type = &plan->view;
     if (type->json_scalar) return xrt_value_json_input_valid(plan, bytes);
-    if (class_recursive_optional(type)) return owner_tags_valid(plan, bytes, true);
+    if (class_optional_enum(type)) {
+        uint8_t present = bytes[type->nullable.tag_offset];
+        const unsigned char *inner = bytes + type->nullable.payload_offset;
+        const XrtValuePlanSpec *element = &type->nullable.element->view;
+        if (present > 1) return false;
+        if (!present || xrt_value_plan_is_recursive_array_sum(type->nullable.element))
+            return owner_tags_valid(plan, bytes, true);
+        return xrt_value_spec_payloadless_sum(element) ? xrt_payloadless_sum_tag_valid(element, inner) :
+            xrt_array_backing_sum_row_valid(element, inner);
+    }
     return !xrt_value_spec_payloadless_sum(type) || xrt_payloadless_sum_tag_valid(type, bytes);
 }
 
@@ -1394,7 +1405,7 @@ static XrtManagedStatus class_map_field_replace(const XrtValueSlotSpec *slot, un
         (XrtPlace){.external=&replacement,.nulls=XRT_PLACE_NONNULL}, NULL);
 }
 
-static XrtManagedStatus class_recursive_optional_replace(XrtBillingOwner *billing, const XrtValuePlan *plan,
+static XrtManagedStatus class_optional_enum_replace(XrtBillingOwner *billing, const XrtValuePlan *plan,
     unsigned char *destination, const void *input) {
     void *retired = NULL;
     size_t size = plan->view.size;
@@ -1428,9 +1439,9 @@ XR_FUNCDEF XrtManagedStatus xrt_class_scalar_field_write(XrtManagedHeader *owner
     unsigned char *destination = fields + slot->offset;
     if (writable_class_map(type))
         return class_map_field_replace(slot, destination, &((bool *)(fields + row->size))[index], bytes);
-    if (class_recursive_optional(type))
-        return class_recursive_optional_replace(owner->ops->billing, slot->type, destination, bytes);
     if (!class_sum_value_valid(slot->type, bytes)) return XRT_MANAGED_ARGUMENT;
+    if (class_optional_enum(type))
+        return class_optional_enum_replace(owner->ops->billing, slot->type, destination, bytes);
     /* The class is executor-confined. Retain the replacement before
      * publishing it and retiring the old active arm. */
     if (type->dynamic_owners) {

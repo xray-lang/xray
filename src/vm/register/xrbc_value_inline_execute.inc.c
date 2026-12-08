@@ -376,7 +376,7 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             if (string_write)
                 return rbc_class_string_replace(module,stack,activation,access.other,field_type,&field_access);
             if (scalar_write) {
-                if (xrt_value_image_recursive_optional(activation->image, field_type)) {
+                if (xrt_value_image_class_optional_enum(activation->image, field_type)) {
                     RbcValuePayload input;
                     status = rbc_value_payload(module, stack, rbc_value_origin(activation, access.other), &input);
                     if (status != XRT_MANAGED_OK) return status;
