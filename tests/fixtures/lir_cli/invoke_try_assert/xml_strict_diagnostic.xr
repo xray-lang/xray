@@ -1,0 +1,8 @@
+import xml
+
+fn exercise() {
+    var root = try! xml.parse("<root>\n<child></root>")
+    print(xml.tag(root)!)
+}
+
+exercise()

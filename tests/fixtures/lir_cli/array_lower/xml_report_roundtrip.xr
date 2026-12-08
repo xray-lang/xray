@@ -1,0 +1,85 @@
+import xml
+import { XmlError, XmlErrorKind } from xml
+
+fn exercise() {
+    var report = xml.parseReport("<root id=\"7\"><item>A&amp;B</item><![CDATA[<raw>]]></root>")
+    print(len(report.diagnostics))
+    var root = report.doc!
+    print(xml.tag(root)!)
+    print(xml.attr(root, "id")!)
+    var items = xml.children(root)
+    print(len(items))
+    print(xml.textContent(items[0]))
+    print(xml.stringify(root, declaration: false))
+    var invalid = xml.parseReport("<root>")
+    print(len(invalid.diagnostics))
+    var diagnostic = invalid.diagnostics[0]
+    print(diagnostic.kind == xml.XmlErrorKind.UnclosedTag)
+    print(diagnostic.message)
+}
+exercise()
+
+fn strictKind(source: string, kind: XmlErrorKind, expectedLine: i64, expectedColumn: i64) -> bool {
+    try {
+        try xml.parse(source)
+    } catch (error: XmlError) {
+        return match (error) {
+            XmlError.Parse { diagnostic } =>
+                diagnostic.kind == kind && diagnostic.line == expectedLine && diagnostic.column == expectedColumn,
+            _ => false,
+        }
+    }
+    return false
+}
+
+fn nested(levels: i64, content: string = "") -> string {
+    var source = ""
+    for (var level = 0; level < levels; level++) { source += "<r>" }
+    source += content
+    for (var level = 0; level < levels; level++) { source += "</r>" }
+    return source
+}
+
+fn strictBoundaries() {
+    var valid = xml.parseReport("\u{FEFF}<!--before--><r/><!--after--><?after data?>")
+    print(len(valid.diagnostics) == 0 && xml.tag(valid.doc!) == "r")
+
+    var extraRoot = "<r/>\r<s/>"
+    var multiple = xml.parseReport(extraRoot)
+    print(len(multiple.diagnostics) == 1 && xml.tag(multiple.doc!) == "r" &&
+        multiple.diagnostics[0].kind == XmlErrorKind.MultipleRoots)
+    print(strictKind(extraRoot, XmlErrorKind.MultipleRoots, 2, 1))
+
+    var strayText = "intro<r/>tail"
+    var stray = xml.parseReport(strayText)
+    print(len(stray.diagnostics) == 2 && xml.tag(stray.doc!) == "r" &&
+        stray.diagnostics[0].kind == XmlErrorKind.UnexpectedDocumentText &&
+        stray.diagnostics[1].kind == XmlErrorKind.UnexpectedDocumentText)
+    print(strictKind(strayText, XmlErrorKind.UnexpectedDocumentText, 1, 1))
+
+    var duplicate = "<r\n a='old' a='new'/>"
+    var attrs = xml.parseReport(duplicate)
+    print(len(attrs.diagnostics) == 1 && len(xml.attributes(attrs.doc!)) == 1 &&
+        xml.attr(attrs.doc!, "a") == "old")
+    print(strictKind(duplicate, XmlErrorKind.DuplicateAttr, 2, 10))
+
+    var badEntities = "<r>\r\n&bare &amp; &#0; &#xD800; &#X42; &nbsp;</r>"
+    var entities = xml.parseReport(badEntities)
+    print(len(entities.diagnostics) == 5 && xml.textContent(entities.doc!) ==
+        "\r\n&bare & &#0; &#xD800; &#X42; &nbsp;")
+    print(strictKind(badEntities, XmlErrorKind.InvalidEntity, 2, 1))
+    var lenient = xml.parseReport("<r a='&nope &amp;'>&#x1F642;</r>", validateEntities: false)
+    print(len(lenient.diagnostics) == 0 && xml.attr(lenient.doc!, "a") == "&nope &" &&
+        xml.textContent(lenient.doc!) == "🙂")
+
+    var withinDepth = xml.parseReport(nested(256))
+    print(len(withinDepth.diagnostics) == 0 &&
+        xml.stringify(withinDepth.doc!, declaration: false) == nested(255, "<r/>"))
+    var excessive = nested(258)
+    var depth = xml.parseReport(excessive)
+    print(len(depth.diagnostics) == 1 && depth.diagnostics[0].kind == XmlErrorKind.MaxDepthExceeded &&
+        xml.tag(depth.doc!) == "r")
+    print(strictKind(excessive, XmlErrorKind.MaxDepthExceeded, 1, 769))
+}
+
+strictBoundaries()

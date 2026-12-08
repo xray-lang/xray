@@ -133,5 +133,10 @@
     "exit": 0,
     "stdout": "sent\npayload\n",
     "stderr": ""
+  },
+  "xml_strict_diagnostic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: XmlError.Parse(XmlDiagnostic(kind: XmlErrorKind.MismatchedTag, line: 2, column: 15, message: \"Mismatched closing tag\"))\n"
   }
 }

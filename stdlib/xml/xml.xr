@@ -143,9 +143,12 @@ export fn textContent(node: XmlNode) -> string {
 
 export enum XmlErrorKind {
     InvalidTag,
+    MultipleRoots,
+    UnexpectedDocumentText,
     MismatchedTag,
     UnclosedTag,
     InvalidAttr,
+    DuplicateAttr,
     UnterminatedAttr,
     UnterminatedComment,
     UnterminatedCData,
@@ -297,7 +300,9 @@ fn _putUtf8(out: ref Array<u8>, oi: i64, cp: i64) -> i64 {
 }
 
 fn _codepointString(cp: i64) -> string? {
-    if (cp <= 0 || cp > 0x10FFFF) { return null }
+    if (!(cp == 0x9 || cp == 0xA || cp == 0xD ||
+        (cp >= 0x20 && cp <= 0xD7FF) || (cp >= 0xE000 && cp <= 0xFFFD) ||
+        (cp >= 0x10000 && cp <= 0x10FFFF))) { return null }
     var out = Array<u8>(_utf8Len(cp))
     _putUtf8(ref out, 0, cp)
     return try? string.fromUtf8(out[:])
@@ -309,31 +314,6 @@ fn _namedEntity(name: string) -> string? {
     if (name == "amp") { return "&" }
     if (name == "quot") { return "\"" }
     if (name == "apos") { return "'" }
-    if (name == "nbsp") { return _codepointString(0x00A0) }
-    if (name == "copy") { return _codepointString(0x00A9) }
-    if (name == "reg") { return _codepointString(0x00AE) }
-    if (name == "trade") { return _codepointString(0x2122) }
-    if (name == "hellip") { return _codepointString(0x2026) }
-    if (name == "ndash") { return _codepointString(0x2013) }
-    if (name == "mdash") { return _codepointString(0x2014) }
-    if (name == "lsquo") { return _codepointString(0x2018) }
-    if (name == "rsquo") { return _codepointString(0x2019) }
-    if (name == "ldquo") { return _codepointString(0x201C) }
-    if (name == "rdquo") { return _codepointString(0x201D) }
-    if (name == "laquo") { return _codepointString(0x00AB) }
-    if (name == "raquo") { return _codepointString(0x00BB) }
-    if (name == "middot") { return _codepointString(0x00B7) }
-    if (name == "bull") { return _codepointString(0x2022) }
-    if (name == "sect") { return _codepointString(0x00A7) }
-    if (name == "para") { return _codepointString(0x00B6) }
-    if (name == "deg") { return _codepointString(0x00B0) }
-    if (name == "plusmn") { return _codepointString(0x00B1) }
-    if (name == "times") { return _codepointString(0x00D7) }
-    if (name == "divide") { return _codepointString(0x00F7) }
-    if (name == "euro") { return _codepointString(0x20AC) }
-    if (name == "pound") { return _codepointString(0x00A3) }
-    if (name == "yen") { return _codepointString(0x00A5) }
-    if (name == "cent") { return _codepointString(0x00A2) }
     return null
 }
 
@@ -341,7 +321,7 @@ fn _numericEntity(name: string) -> string? {
     if (!name.startsWith("#")) { return null }
     var base = 10
     var pos = 1
-    if (len(name) >= 3 && (name.slice(1, (1) + 1) == "x" || name.slice(1, (1) + 1) == "X")) {
+    if (len(name) >= 3 && name.slice(1, 2) == "x") {
         base = 16
         pos = 2
     }
@@ -463,6 +443,24 @@ fn _directText(kids: Array<XmlNode>) -> string {
 
 // ===== Parser =====
 
+class _OpenElement {
+    const rawTag: string
+    const attributes: Array<XmlAttribute>
+    const closed: bool
+    children: Array<XmlNode>
+
+    init(rawTag: string, attributes: Array<XmlAttribute>, closed: bool) {
+        this.rawTag = rawTag
+        this.attributes = attributes
+        this.closed = closed
+        this.children = []
+    }
+
+    finish() -> XmlNode {
+        return XmlNode.Element { name: _splitName(this.rawTag), attributes: this.attributes, children: this.children }
+    }
+}
+
 class XmlParser {
     data: string
     pos: i64
@@ -472,9 +470,8 @@ class XmlParser {
     preserveComments: bool
     preserveCData: bool
     validateEntities: bool
+    depthExceeded: bool
     errors: Array<XmlDiagnostic>
-    root: XmlNode?
-    hasRoot: bool
 
     init(data: string, options: _XmlParseConfig) {
         this.data = data
@@ -485,13 +482,12 @@ class XmlParser {
         this.preserveComments = options.preserveComments
         this.preserveCData = options.preserveCData
         this.validateEntities = options.validateEntities
+        this.depthExceeded = false
         this.errors = []
-        this.root = null
-        this.hasRoot = false
     }
 
     atEnd() -> bool {
-        return this.pos >= len(this.data)
+        return this.depthExceeded || this.pos >= len(this.data)
     }
 
     peek() -> string {
@@ -516,13 +512,13 @@ class XmlParser {
     advance() -> string {
         var c = this.peek()
         if (len(c) == 0) { return c }
-        this.pos = this.pos + 1
-        if (c == "\n") {
+        if (c == "\r" || (c == "\n" && this.peekAt(-1) != "\r")) {
             this.line = this.line + 1
             this.column = 1
-        } else {
+        } else if (c != "\n") {
             this.column = this.column + 1
         }
+        this.pos = this.pos + 1
         return c
     }
 
@@ -546,38 +542,51 @@ class XmlParser {
         return this.data.slice(start, this.pos)
     }
 
-    decodeEntity(name: string) -> string {
-        var named = _namedEntity(name)
-        if (named != null) { return named! }
-        var numeric = _numericEntity(name)
-        if (numeric != null) { return numeric! }
-        if (this.validateEntities) {
-            this.addError(XmlErrorKind.InvalidEntity, "Unknown entity reference '&" + name + ";'")
-        }
-        return "&" + name + ";"
-    }
-
-    decodeEntities(value: string) -> string {
+    decodeEntities(value: string, startLine: i64, startColumn: i64) -> string {
         var out = ""
+        var start = 0
         var i = 0
+        var line = startLine
+        var column = startColumn
         while (i < len(value)) {
             var c = value.slice(i, (i) + 1)
             if (c == "&") {
                 var j = i + 1
-                while (j < len(value) && value.slice(j, (j) + 1) != ";" && j - i < 12) {
+                if (j < len(value) && value.slice(j, j + 1) == "#") { j = j + 1 }
+                while (j < len(value) && _isNameChar(value.slice(j, j + 1))) {
                     j = j + 1
                 }
-                if (j < len(value) && value.slice(j, (j) + 1) == ";") {
+                if (j < len(value) && value.slice(j, j + 1) == ";") {
                     var name = value.slice(i + 1, j)
-                    out += this.decodeEntity(name)
+                    var decoded = _namedEntity(name)
+                    if (decoded == null) { decoded = _numericEntity(name) }
+                    if (decoded != null) {
+                        out += value.slice(start, i)
+                        out += decoded!
+                        start = j + 1
+                    } else if (this.validateEntities) {
+                        this.errors.push(XmlDiagnostic(XmlErrorKind.InvalidEntity, line, column,
+                            "Invalid entity reference '&" + name + ";'"))
+                    }
+                    column = column + j + 1 - i
                     i = j + 1
                     continue
                 }
+                if (this.validateEntities) {
+                    this.errors.push(XmlDiagnostic(XmlErrorKind.InvalidEntity, line, column,
+                        "Entity reference must end with ';'"))
+                }
             }
-            out += c
+            if (c == "\r" || (c == "\n" && (i == 0 || value.slice(i - 1, i) != "\r"))) {
+                line = line + 1
+                column = 1
+            } else if (c != "\n") {
+                column = column + 1
+            }
             i = i + 1
         }
-        return out
+        if (start == 0) { return value }
+        return out + value.slice(start, len(value))
     }
 
     skipProcessingInstruction() {
@@ -672,11 +681,13 @@ class XmlParser {
 
     parseTextNode() -> XmlNode? {
         var start = this.pos
+        var startLine = this.line
+        var startColumn = this.column
         while (!this.atEnd() && this.peek() != "<") {
             this.advance()
         }
         if (this.pos == start) { return null }
-        var value = this.decodeEntities(this.data.slice(start, this.pos))
+        var value = this.decodeEntities(this.data.slice(start, this.pos), startLine, startColumn)
         if (!this.preserveWhitespace && _allWhitespace(value)) { return null }
         return XmlNode.Text { content: value }
     }
@@ -689,6 +700,8 @@ class XmlParser {
         }
         this.advance()
         var start = this.pos
+        var startLine = this.line
+        var startColumn = this.column
         while (!this.atEnd() && this.peek() != quote) {
             this.advance()
         }
@@ -698,14 +711,10 @@ class XmlParser {
         } else {
             this.addError(XmlErrorKind.UnterminatedAttr, "Unterminated attribute value")
         }
-        return this.decodeEntities(raw)
+        return this.decodeEntities(raw, startLine, startColumn)
     }
 
-    parseElement(depth: i64) -> XmlNode? {
-        if (depth > XML_MAX_DEPTH) {
-            this.addError(XmlErrorKind.MaxDepthExceeded, "Maximum nesting depth exceeded")
-            return null
-        }
+    parseOpeningTag() -> _OpenElement? {
         if (this.peek() != "<") { return null }
         this.advance()
         var rawTag = this.parseName()
@@ -714,19 +723,20 @@ class XmlParser {
             return null
         }
         var attrs: Array<XmlAttribute> = []
-        var children: Array<XmlNode> = []
-
+        var attrNames: Map<string, i64> = {}
         while (!this.atEnd()) {
             this.skipWhitespace()
             if (this.startsWith("/>")) {
                 this.advance()
                 this.advance()
-                return XmlNode.Element { name: _splitName(rawTag), attributes: attrs, children: children }
+                return _OpenElement(rawTag, attrs, true)
             }
             if (this.peek() == ">") {
                 this.advance()
                 break
             }
+            var attrLine = this.line
+            var attrColumn = this.column
             var attrName = this.parseName()
             if (len(attrName) == 0) {
                 this.addError(XmlErrorKind.InvalidAttr, "Invalid attribute")
@@ -735,19 +745,34 @@ class XmlParser {
                 }
                 continue
             }
+            var duplicate = attrNames.get(attrName) != null
+            if (duplicate) {
+                this.errors.push(XmlDiagnostic(XmlErrorKind.DuplicateAttr, attrLine, attrColumn,
+                    "Duplicate attribute '" + attrName + "'"))
+            } else {
+                attrNames[attrName] = 1
+            }
             this.skipWhitespace()
             if (this.peek() != "=") {
                 this.addError(XmlErrorKind.InvalidAttr, "Expected = after attribute name")
-                attrs.push(XmlAttribute(_splitName(attrName), ""))
+                if (!duplicate) { attrs.push(XmlAttribute(_splitName(attrName), "")) }
                 continue
             }
             this.advance()
             this.skipWhitespace()
             var attrValue = this.parseAttributeValue()
-            attrs.push(XmlAttribute(_splitName(attrName), attrValue))
+            if (!duplicate) { attrs.push(XmlAttribute(_splitName(attrName), attrValue)) }
         }
+        return _OpenElement(rawTag, attrs, false)
+    }
 
+    parseElement() -> XmlNode? {
+        const root = this.parseOpeningTag()
+        if (root == null) { return null }
+        if (root!.closed) { return root!.finish() }
+        var stack: Array<_OpenElement> = [root!]
         while (!this.atEnd()) {
+            const element = stack[len(stack) - 1]
             if (this.startsWith("</")) {
                 this.advance()
                 this.advance()
@@ -758,23 +783,27 @@ class XmlParser {
                 } else {
                     this.addError(XmlErrorKind.InvalidTag, "Expected > after closing tag")
                 }
-                if (closeTag != rawTag) {
+                if (closeTag != element.rawTag) {
                     this.addError(XmlErrorKind.MismatchedTag, "Mismatched closing tag")
                 }
-                return XmlNode.Element { name: _splitName(rawTag), attributes: attrs, children: children }
+                if (len(stack) == 1) { return element.finish() }
+                stack.pop()
+                const parent = stack[len(stack) - 1]
+                parent.children.push(element.finish())
+                continue
             }
 
             if (this.startsWith("<!--")) {
                 var commentNode = this.parseCommentNode()
                 if (this.preserveComments && commentNode != null) {
-                    children.push(commentNode!)
+                    element.children.push(commentNode!)
                 }
                 continue
             }
 
             if (this.startsWith("<![CDATA[")) {
                 var cdataNode = this.parseCDataNode()
-                if (cdataNode != null) { children.push(cdataNode!) }
+                if (cdataNode != null) { element.children.push(cdataNode!) }
                 continue
             }
 
@@ -784,25 +813,44 @@ class XmlParser {
             }
 
             if (this.startsWithIgnoreCase("<!DOCTYPE")) {
+                this.addError(XmlErrorKind.InvalidTag, "DOCTYPE is only allowed before the root element")
                 this.skipDoctype()
                 continue
             }
 
             if (this.peek() == "<") {
-                var child = this.parseElement(depth + 1)
-                if (child != null) { children.push(child!) }
+                if (len(stack) >= XML_MAX_DEPTH) {
+                    this.addError(XmlErrorKind.MaxDepthExceeded, "Maximum nesting depth exceeded")
+                    this.depthExceeded = true
+                    break
+                }
+                const child = this.parseOpeningTag()
+                if (child != null) {
+                    if (child!.closed) { element.children.push(child!.finish()) }
+                    else { stack.push(child!) }
+                }
                 continue
             }
 
             var textNode = this.parseTextNode()
-            if (textNode != null) { children.push(textNode!) }
+            if (textNode != null) { element.children.push(textNode!) }
         }
 
-        this.addError(XmlErrorKind.UnclosedTag, "Unclosed tag")
-        return XmlNode.Element { name: _splitName(rawTag), attributes: attrs, children: children }
+        while (len(stack) > 1) {
+            if (!this.depthExceeded) { this.addError(XmlErrorKind.UnclosedTag, "Unclosed tag") }
+            const element = stack[len(stack) - 1]
+            stack.pop()
+            const parent = stack[len(stack) - 1]
+            parent.children.push(element.finish())
+        }
+        if (!this.depthExceeded) { this.addError(XmlErrorKind.UnclosedTag, "Unclosed tag") }
+        return root!.finish()
     }
 
-    parseDocument() {
+    parseDocument() -> XmlNode? {
+        var root: XmlNode? = null
+        var hasDoctype = false
+        if (this.peek() == "\u{FEFF}") { this.pos = 1 }
         while (!this.atEnd()) {
             this.skipWhitespace()
             if (this.atEnd()) { break }
@@ -816,78 +864,99 @@ class XmlParser {
                 continue
             }
             if (this.startsWithIgnoreCase("<!DOCTYPE")) {
+                if (root != null || hasDoctype) {
+                    this.addError(XmlErrorKind.InvalidTag, "DOCTYPE is only allowed once before the root element")
+                }
+                hasDoctype = true
                 this.skipDoctype()
                 continue
             }
             if (this.peek() == "<") {
-                var node = this.parseElement(0)
-                if (node != null) {
-                    this.root = node
-                    this.hasRoot = true
-                    return
+                if (root != null) {
+                    if (_isNameStart(this.peekAt(1))) {
+                        this.addError(XmlErrorKind.MultipleRoots, "Document has more than one root element")
+                    } else {
+                        this.addError(XmlErrorKind.InvalidTag, "Unexpected markup after the root element")
+                    }
+                    return root
                 }
-                break
+                root = this.parseElement()
+                continue
             }
-            this.advance()
+            var textLine = this.line
+            var textColumn = this.column
+            while (!this.atEnd() && this.peek() != "<") {
+                this.advance()
+            }
+            if (root != null || !this.atEnd()) {
+                this.errors.push(XmlDiagnostic(XmlErrorKind.UnexpectedDocumentText, textLine, textColumn,
+                    "Only whitespace is allowed outside the root element"))
+            }
         }
+        if (root == null && len(this.errors) == 0) {
+            this.addError(XmlErrorKind.InvalidTag, "No root element")
+        }
+        return root
     }
-}
-
-fn _parse(data: string, options: _XmlParseConfig) -> XmlParser {
-    var parser = XmlParser(data, options)
-    parser.parseDocument()
-    return parser
 }
 
 // ===== Serializer =====
 
-fn _serializeChildren(kids: Array<XmlNode>, config: _XmlWriteConfig, level: i64, depth: i64) -> string {
-    var out = ""
-    for (var i = 0; i < len(kids); i++) {
-        out += _serializeNode(kids[i], config, level, depth + 1)
+class _XmlWriteFrame {
+    const tag: string
+    const children: Array<XmlNode>
+    const level: i64
+    const depth: i64
+    next: i64
+
+    init(tag: string, children: Array<XmlNode>, level: i64, depth: i64) {
+        this.tag = tag
+        this.children = children
+        this.level = level
+        this.depth = depth
+        this.next = 0
     }
-    return out
 }
 
-fn _serializeElement(name: XmlName, attrs: Array<XmlAttribute>, kids: Array<XmlNode>,
-                     config: _XmlWriteConfig, level: i64, depth: i64) -> string {
-    var tag = _qualifiedName(name)
-    if (len(tag) == 0) { return "" }
-    var out = ""
-    out += _indentText(level, config.indent)
-    out += "<"
-    out += tag
+class _XmlWriter {
+    bytes: Array<u8>
 
-    for (var i = 0; i < len(attrs); i++) {
-        var a = attrs[i]
-        out += " "
-        out += _qualifiedName(a.name)
-        out += "=\""
-        out += _escapeAttr(a.value)
-        out += "\""
+    init() {
+        this.bytes = []
     }
 
-    if (len(kids) > 0) {
-        out += ">"
-        var textOnly = false
-        if (len(kids) == 1) { textOnly = _isTextNode(kids[0]) }
-        if (textOnly) {
-            out += _escapeText(_textOf(kids[0]))
-        } else {
-            if (config.indent > 0) { out += "\n" }
-            for (var i = 0; i < len(kids); i++) {
-                out += _serializeNode(kids[i], config, level + 1, depth + 1)
-            }
-            out += _indentText(level, config.indent)
-        }
-        out += "</"
-        out += tag
-        out += ">"
+    finish() -> string {
+        const bytes = this.bytes
+        return try! string.fromUtf8(bytes[:])
+    }
+}
+
+fn _appendXml(writer: _XmlWriter, text: string) {
+    writer.bytes.appendFrom(text.bytes())
+}
+
+fn _writeElement(writer: _XmlWriter,
+                 name: XmlName, attrs: Array<XmlAttribute>, kids: Array<XmlNode>,
+                 config: _XmlWriteConfig, level: i64, depth: i64) -> _XmlWriteFrame? {
+    const tag = _qualifiedName(name)
+    if (len(tag) == 0) { return null }
+    var head = _indentText(level, config.indent) + "<" + tag
+    for (attr in attrs) {
+        head += " " + _qualifiedName(attr.name) + "=\"" + _escapeAttr(attr.value) + "\""
+    }
+    if (len(kids) == 0) {
+        head += "/>"
+    } else if (len(kids) == 1 && _isTextNode(kids[0])) {
+        head += ">" + _escapeText(_textOf(kids[0])) + "</" + tag + ">"
     } else {
-        out += "/>"
+        head += ">"
+        if (config.indent > 0) { head += "\n" }
+        _appendXml(writer, head)
+        return _XmlWriteFrame(tag, kids, level, depth)
     }
-    if (depth > 0 && config.indent > 0) { out += "\n" }
-    return out
+    if (depth > 0 && config.indent > 0) { head += "\n" }
+    _appendXml(writer, head)
+    return null
 }
 
 fn _serializeText(value: string, config: _XmlWriteConfig, level: i64) -> string {
@@ -934,41 +1003,69 @@ fn _serializePI(instructionTarget: string, data: string, config: _XmlWriteConfig
     return out
 }
 
-fn _serializeNode(node: XmlNode, config: _XmlWriteConfig, level: i64, depth: i64) -> string {
-    if (depth > XML_MAX_DEPTH) { return "" }
-    return match (node) {
-        XmlNode.Document { children: kids }                          => _serializeChildren(kids, config, level, depth),
-        XmlNode.Element { name, attributes: attrs, children: kids }              => _serializeElement(name, attrs, kids, config, level, depth),
-        XmlNode.Text { content: value }                             => _serializeText(value, config, level),
-        XmlNode.Comment { content: value }                          => _serializeComment(value, config, level),
-        XmlNode.CData { content: value }                            => _serializeCData(value, config, level),
-        XmlNode.ProcessingInstruction { target: instructionTarget, data: piData } =>
-            _serializePI(instructionTarget, piData, config, level),
+fn _writeNode(writer: _XmlWriter, node: XmlNode, config: _XmlWriteConfig,
+              level: i64, depth: i64) -> _XmlWriteFrame? {
+    if (depth > XML_MAX_DEPTH) { return null }
+    match (node) {
+        XmlNode.Document { children: kids } => {
+            return _XmlWriteFrame("", kids, level, depth)
+        },
+        XmlNode.Element { name, attributes: attrs, children: kids } => {
+            return _writeElement(writer, name, attrs, kids, config, level, depth)
+        },
+        XmlNode.Text { content: value } => { _appendXml(writer, _serializeText(value, config, level)) },
+        XmlNode.Comment { content: value } => { _appendXml(writer, _serializeComment(value, config, level)) },
+        XmlNode.CData { content: value } => { _appendXml(writer, _serializeCData(value, config, level)) },
+        XmlNode.ProcessingInstruction { target: instructionTarget, data: piData } => {
+            _appendXml(writer, _serializePI(instructionTarget, piData, config, level))
+        },
     }
+    return null
+}
+
+fn _serializeNode(node: XmlNode, config: _XmlWriteConfig, level: i64, depth: i64) -> string {
+    const writer = _XmlWriter()
+    var frames: Array<_XmlWriteFrame> = []
+    const root = _writeNode(writer, node, config, level, depth)
+    if (root != null) { frames.push(root!) }
+    while (len(frames) > 0) {
+        const frame = frames[len(frames) - 1]
+        if (frame.next == len(frame.children)) {
+            frames.pop()
+            if (len(frame.tag) > 0) {
+                var close = _indentText(frame.level, config.indent) + "</" + frame.tag + ">"
+                if (frame.depth > 0 && config.indent > 0) { close += "\n" }
+                _appendXml(writer, close)
+            }
+        } else {
+            const child = frame.children[frame.next]
+            frame.next = frame.next + 1
+            const childLevel = frame.level + (len(frame.tag) > 0 ? 1 : 0)
+            const next = _writeNode(writer, child, config, childLevel, frame.depth + 1)
+            if (next != null) { frames.push(next!) }
+        }
+    }
+    return writer.finish()
 }
 
 // ===== Public API =====
 
-// parse is strict: any recoverable diagnostic or a missing root element enters
-// the typed error channel via `throw XmlError.Parse { diagnostic: value }`.
+// Strict parsing throws the first diagnostic with its kind, location, and message.
 export fn parse(data: string, preserveWhitespace: bool = false,
                       preserveComments: bool = false,
                       preserveCData: bool = true,
                       validateEntities: bool = true) throws(XmlError) -> XmlNode {
-    var parser = _parse(data, _XmlParseConfig{
+    var parser = XmlParser(data, _XmlParseConfig{
         preserveWhitespace: preserveWhitespace,
         preserveComments: preserveComments,
         preserveCData: preserveCData,
         validateEntities: validateEntities
     })
+    var doc = parser.parseDocument()
     if (len(parser.errors) > 0) {
         throw XmlError.Parse { diagnostic: parser.errors[0] }
     }
-    if (!parser.hasRoot) {
-        throw XmlError.Parse { diagnostic: XmlDiagnostic(XmlErrorKind.InvalidTag, parser.line, parser.column,
-                                           "No root element") }
-    }
-    return parser.root!
+    return doc!
 }
 
 // parseReport opts into recovery and returns any partial document together with
@@ -977,14 +1074,13 @@ export fn parseReport(data: string, preserveWhitespace: bool = false,
                       preserveComments: bool = false,
                       preserveCData: bool = true,
                       validateEntities: bool = true) -> XmlParseReport {
-    var parser = _parse(data, _XmlParseConfig{
+    var parser = XmlParser(data, _XmlParseConfig{
         preserveWhitespace: preserveWhitespace,
         preserveComments: preserveComments,
         preserveCData: preserveCData,
         validateEntities: validateEntities
     })
-    var doc: XmlNode? = null
-    if (parser.hasRoot) { doc = parser.root }
+    var doc = parser.parseDocument()
     return XmlParseReport(doc, parser.errors)
 }
 
