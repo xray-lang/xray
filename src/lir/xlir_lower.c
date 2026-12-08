@@ -3008,7 +3008,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (type != XR_XIR_U8 && xr_lir_display_type(c->module, lower_type(c, type))) {
             c->displays = true;
             c->string_prints = true;
-        } else if (type == XR_XIR_STRING || type == XR_XIR_F64) {
+        } else if (type == XR_XIR_STRING || type == XR_XIR_F64 || type == XR_XIR_RUNE) {
             c->string_prints = true;
         } else if (type == XR_XIR_I64 || type == XR_XIR_U8) c->prints = true;
         else return lower_unsupported(c, "print other than one supported value");
@@ -5081,10 +5081,12 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                 .operands=&widened, .operand_count=1, .source=lower_source(c)};
             return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &print));
         }
-        if (xr_xir_operand_type(f->source, value) == XR_XIR_F64) {
+        XrXirType print_type = xr_xir_operand_type(f->source, value);
+        if (print_type == XR_XIR_F64 || print_type == XR_XIR_RUNE) {
             XrLirValue argument = {0}, text = {0};
             if (!lower_value(f, value, &argument)) return false;
-            XrLirInstruction format = {.op=XR_LIR_STRING_F64, .type=XR_LIR_STRING,
+            XrLirInstruction format = {.op=print_type == XR_XIR_RUNE ? XR_LIR_STRING_RUNE : XR_LIR_STRING_F64,
+                .type=XR_LIR_STRING,
                 .operands=&argument, .operand_count=1, .source=lower_source(c)};
             if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &format, &text))) return false;
             XrLirInstruction print = {.op=XR_LIR_STRING_PRINT, .type=XR_LIR_UNIT,
