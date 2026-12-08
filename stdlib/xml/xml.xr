@@ -912,7 +912,8 @@ fn _serializeCData(value: string, config: _XmlWriteConfig, level: i64) -> string
     var out = ""
     out += _indentText(level, config.indent)
     out += "<![CDATA["
-    out += value
+    // Close and reopen the section between the two brackets and the greater-than sign.
+    out += value.replaceAll("]]>", "]]]]><![CDATA[>")
     out += "]]>"
     if (config.indent > 0) { out += "\n" }
     return out
