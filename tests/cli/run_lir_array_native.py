@@ -132,6 +132,7 @@ def main() -> None:
     }
 
     lower_refusals = {
+        "reject_mutual_array_sum": b"recursive enum payload requires an indirect value plan",
         "reject_class_mutable_bool_array_field": b"record field has no canonical physical carrier",
         "reject_class_mutable_f64_array_field": b"record field has no canonical physical carrier",
         "reject_array_move_return": b"Array move without one local Cell initializer",

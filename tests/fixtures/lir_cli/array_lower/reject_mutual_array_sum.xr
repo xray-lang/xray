@@ -1,0 +1,9 @@
+enum A { Leaf, Branch { items: Array<B> } }
+enum B { Leaf, Branch { items: Array<A> } }
+
+fn main() {
+    const value = A.Branch { items: [B.Leaf] }
+    print(match (value) { A.Branch { items } => len(items), _ => 0 })
+}
+
+main()
