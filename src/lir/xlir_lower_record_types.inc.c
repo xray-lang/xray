@@ -152,10 +152,11 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
                     (xr_lir_record_rune_enum(c->module, field) || xr_lir_invoke_string_array_enum(c->module, field))) ||
                 (field == XR_LIR_ARRAY && xr_lir_record_array_field_supported(c->module, element,
                     (member.flags & XR_XIR_FIELD_MUTABLE) != 0)))) ||
-            (class_type && ((field == XR_LIR_ARRAY &&
-                (xr_lir_class_array_field_supported(element, (member.flags & XR_XIR_FIELD_MUTABLE) != 0) ||
-                    xr_lir_class_inline_array_element(c->module, element) ||
-                    (!(member.flags & XR_XIR_FIELD_MUTABLE) && xr_lir_recursive_array_element(c->module, element)))) ||
+            (class_type && ((!(member.flags & XR_XIR_FIELD_MUTABLE) && xr_lir_recursive_array_sum_type(c->module, field)) ||
+                (field == XR_LIR_ARRAY &&
+                    (xr_lir_class_array_field_supported(element, (member.flags & XR_XIR_FIELD_MUTABLE) != 0) ||
+                        xr_lir_class_inline_array_element(c->module, element) ||
+                        (!(member.flags & XR_XIR_FIELD_MUTABLE) && xr_lir_recursive_array_element(c->module, element)))) ||
                 (xr_lir_readonly_class_map(field) && !(member.flags & XR_XIR_FIELD_MUTABLE)) ||
                 xr_lir_class_payload(c->module, field, NULL) ||
                 xr_lir_atomic_handle(field) ||
@@ -252,11 +253,13 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
         if (frame->next < count) {
             XrXirType dependency = map_row != XR_XIR_UNIT ? map_row : node->element;
             bool class_field = class_type && frame->next < description.field_count;
+            bool mutable_field = false;
             if (record || enumeration) {
                 if (frame->next < description.field_count) {
                     XrXirFieldDescription member = {0};
                     if (!lower_record_member(c, &description, frame->next, &member)) { good = false; break; }
                     dependency = member.type;
+                    mutable_field = (member.flags & XR_XIR_FIELD_MUTABLE) != 0;
                 } else {
                     uint32_t argument = frame->next - description.field_count;
                     dependency = argument < description.instance->argument_count ? description.instance->arguments[argument] : base;
@@ -325,7 +328,8 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 good = lower_unsupported(c, "Nullable payload has no inline POD layout");
                 break;
             }
-            if (class_field && xr_xir_type_is_enum(c->source->types, dependency)) {
+            if (class_field && xr_xir_type_is_enum(c->source->types, dependency) &&
+                (mutable_field || !lower_inline_array_enum(c, dependency, true))) {
                 XrXirTypeDescription marker = {0};
                 if (xr_xir_compile_type_description(xr_xir_compile_artifact_context(c->request->closed),
                     c->source->types, dependency, &marker) != XR_XIR_OK ||

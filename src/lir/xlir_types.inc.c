@@ -175,7 +175,7 @@ XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLir
     bool optional_i64 = xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
     return !array_element && (type == XR_LIR_I64 || type == XR_LIR_U8 || type == XR_LIR_I1 || type == XR_LIR_F64 ||
-        type == XR_LIR_RUNE || xr_lir_map_element(type) ||
+        type == XR_LIR_RUNE || xr_lir_recursive_array_sum_type(m, type) || xr_lir_map_element(type) ||
         xr_lir_json_scalar_type(m, type) || xr_lir_json_map_element(m, type) || xr_lir_record_map_element(m, type) ||
         type == XR_LIR_STRING || optional_i64 || xr_lir_channel_endpoint(type) || xr_lir_inline_aggregate_type(m, type) ||
         lir_payloadless_nominal_enum(m, type) || xr_lir_timeout_union(m,type,NULL) ||
@@ -437,6 +437,7 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
         bool class_field = allow_class_fields && (xr_lir_atomic_handle(field.type) ||
             xr_lir_internal_class_only_field(m, field.type) ||
             xr_lir_json_map_element(m, field.type) || references || recursive_array ||
+            (!(field.flags & XR_LIR_RECORD_MUTABLE) && xr_lir_recursive_array_sum_type(m, field.type)) ||
             (matrix && (field.flags & XR_LIR_RECORD_MUTABLE)) || guarded_reference);
         if (!lir_record_text_valid(field.name,field.name_length) ||
             (field.flags & ~(XR_LIR_RECORD_PRIVATE|XR_LIR_RECORD_PROTECTED|XR_LIR_RECORD_MUTABLE)) ||

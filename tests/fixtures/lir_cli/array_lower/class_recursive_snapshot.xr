@@ -1,0 +1,25 @@
+enum Tree {
+    Leaf { label: string },
+    Branch { children: Array<Tree> }
+}
+
+class Snapshot {
+    const tree: Tree
+    init(tree: Tree) { this.tree = tree }
+}
+
+fn exercise() {
+    const child = Tree.Leaf { label: "kept ${17}" }
+    const children: Array<Tree> = [child]
+    const snapshot = Snapshot(Tree.Branch { children: children })
+    const tree = snapshot.tree
+    match (tree) {
+        Tree.Branch { children } => {
+            print(len(children))
+            print(match (children[0]) { Tree.Leaf { label } => label, _ => "missing" })
+        },
+        _ => { print("missing") },
+    }
+}
+
+exercise()

@@ -278,7 +278,7 @@ static bool plan_has_class_only_fields(const XrtValuePlanSpec *spec) {
         const XrtValueSlotSpec *field = &spec->fields[i];
         const XrtValuePlanSpec *member = &field->type->view;
         if (xrt_value_kind_is_atomic(member->kind) || class_only_field(member) || class_reference_array(member) ||
-            class_recursive_array(member) ||
+            class_recursive_array(member) || xrt_value_plan_is_recursive_array_sum(field->type) ||
             ((field->flags & XRT_VALUE_FIELD_MUTABLE) &&
                 (writable_class_map(member) || class_string_matrix(member) ||
                     writable_class_reference(member)))) return true;
@@ -306,7 +306,7 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
             kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING ||
             record_nested_array(&plan->view) || class_reference_array(&plan->view) ||
             xrt_value_spec_payloadless_sum(&plan->view))) ||
-        class_recursive_array(&plan->view) ||
+        class_recursive_array(&plan->view) || xrt_value_plan_is_recursive_array_sum(plan) ||
         kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_U8 ||
         xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         (kind == XRT_VALUE_CLASS && (named || !plan->view.class_storage)) ||
@@ -367,6 +367,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
                 (xrt_value_spec_optional_i64(type) && !spec->record_scalar_optionals) ||
                 xrt_value_kind_is_atomic(type->kind) || xrt_value_spec_payloadless_sum(type) ||
                 class_recursive_optional(type) || class_reference_array(type) || class_recursive_array(type) ||
+                xrt_value_plan_is_recursive_array_sum(field.type) ||
                 (field.flags && (writable_class_map(type) || class_string_matrix(type) ||
                     writable_class_reference(type)))) return false;
             scalar_optional_field |= type->kind == XRT_VALUE_NULLABLE && scalar_optional(field.type);
