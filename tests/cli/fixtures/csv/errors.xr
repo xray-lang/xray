@@ -12,6 +12,10 @@ var document = try csv.parse("1,2", header: CsvHeader.Explicit { names: names })
 names[0] = "changed"
 print(document.headers[0] == "left" && document.rows[0][1] == "2")
 
+const invalidEscape = try! csv.parseReport("\"x§q\",n", escapeChar: '§')
+print(invalidEscape.diagnostics[0].kind == CsvErrorKind.InvalidEscape &&
+      invalidEscape.document.rows[0][0] == "x§q")
+
 try {
     try csv.parseReport("x", maxRecords: -1)
     print(false)
@@ -47,5 +51,23 @@ try {
     try csv.stringify(document, linebreak: "")
     print(false)
 } catch (error: CsvError) {
-    print(match (error) { CsvError.InvalidOption { message } => message == "linebreak must not be empty", _ => false, })
+    print(match (error) { CsvError.InvalidOption { message } => message == "linebreak must be LF, CRLF, or CR", _ => false, })
+}
+try {
+    try csv.stringify(document, linebreak: "|")
+    print(false)
+} catch (error: CsvError) {
+    print(match (error) { CsvError.InvalidOption { } => true, _ => false, })
+}
+try {
+    try csv.stringify(document, quoteChar: '\u{FEFF}')
+    print(false)
+} catch (error: CsvError) {
+    print(match (error) { CsvError.InvalidOption { } => true, _ => false, })
+}
+try {
+    try csv.parseReport("x", delimiter: CsvDelimiter.Exact { delimiter: '\n' })
+    print(false)
+} catch (error: CsvError) {
+    print(match (error) { CsvError.InvalidOption { } => true, _ => false, })
 }
