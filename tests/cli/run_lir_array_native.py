@@ -65,7 +65,7 @@ def main() -> None:
              "string_append_invariant", "string_append_carried_literal", "string_parameter_loop", "panic_nullable_string_append", "map_snapshots", "map_display",
              "map_stationary_reads", "map_mixed_scalar_cycle", "map_local_forwarding", "map_edit_lifetime",
              "map_key_mutation", "map_borrowed_literal_key",
-             "set_values")
+             "set_values", "yaml_typed_values", "yaml_stringify_values", "yaml_parse_values")
     rejected_sources = {
         "reject_repeat_mutable": b"fixed array length must be a constant integer",
         "reject_repeat_zero": b"fixed array length must be a constant integer",
