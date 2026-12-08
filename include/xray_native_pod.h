@@ -16,7 +16,7 @@ typedef enum XrPodScalar {
     XR_POD_UNIT, XR_POD_BOOL,
     XR_POD_I8, XR_POD_I16, XR_POD_I32, XR_POD_I64,
     XR_POD_U8, XR_POD_U16, XR_POD_U32, XR_POD_U64,
-    XR_POD_F32, XR_POD_F64, XR_POD_SCALAR_COUNT
+    XR_POD_F32, XR_POD_F64, XR_POD_RUNE, XR_POD_SCALAR_COUNT
 } XrPodScalar;
 typedef struct XrPodLayout { uint32_t size, alignment, scalar_count; } XrPodLayout;
 /* XR_POD_FIXED_INT repeats count scalar elements of width physical.alignment;
@@ -53,7 +53,7 @@ XRAY_API void xrt_native_pod_display_create(XrtManagedFrame *, size_t slot,
 #endif
 
 static inline bool xr_pod_scalar_layout(XrPodScalar scalar, XrPodLayout *output) {
-    static const uint8_t sizes[] = {0, 1, 1, 2, 4, 8, 1, 2, 4, 8, 4, 8};
+    static const uint8_t sizes[] = {0, 1, 1, 2, 4, 8, 1, 2, 4, 8, 4, 8, 8};
     if (!output || (uint32_t)scalar >= XR_POD_SCALAR_COUNT) return false;
     uint32_t size = sizes[scalar];
     XrPodLayout layout = {size, size ? size : 1, size != 0};

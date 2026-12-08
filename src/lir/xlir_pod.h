@@ -25,6 +25,7 @@ static inline XrPodScalar lir_pod_scalar(XrLirType type) {
     case XR_LIR_U64: return XR_POD_U64;
     case XR_LIR_F32: return XR_POD_F32;
     case XR_LIR_F64: return XR_POD_F64;
+    case XR_LIR_RUNE: return XR_POD_RUNE;
     default: return XR_POD_SCALAR_COUNT;
     }
 }

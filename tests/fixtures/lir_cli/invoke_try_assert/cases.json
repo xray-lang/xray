@@ -500,5 +500,10 @@
     "exit": 0,
     "stdout": "42\n-18\n2\n",
     "stderr": ""
+  },
+  "rune_error_payload": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Bad.Scalar(雪)\n"
   }
 }

@@ -13,7 +13,7 @@
 static inline bool xr_pod_value_kind(XrPodScalar scalar, XrtValueKind *output) {
     static const XrtValueKind kinds[] = {XRT_VALUE_UNIT, XRT_VALUE_BOOL,
         XRT_VALUE_I8, XRT_VALUE_I16, XRT_VALUE_I32, XRT_VALUE_I64,
-        XRT_VALUE_U8, XRT_VALUE_U16, XRT_VALUE_U32, XRT_VALUE_U64, XRT_VALUE_F32, XRT_VALUE_F64};
+        XRT_VALUE_U8, XRT_VALUE_U16, XRT_VALUE_U32, XRT_VALUE_U64, XRT_VALUE_F32, XRT_VALUE_F64, XRT_VALUE_RUNE};
     if (!output || (uint32_t)scalar >= XR_POD_SCALAR_COUNT) return false;
     *output = kinds[scalar]; return true;
 }
