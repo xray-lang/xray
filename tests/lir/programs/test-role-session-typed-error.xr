@@ -20,3 +20,22 @@ fn typed_success() throws(TestRefusal) {
 fn retire() {
     print(state + 40)
 }
+
+class TestDiagnostic {
+    message: string
+    line: i64
+
+    init(message: string, line: i64) {
+        this.message = message
+        this.line = line
+    }
+}
+
+enum DiagnosticError { Failed { diagnostic: TestDiagnostic } }
+
+@test
+fn diagnostic_failure() throws(DiagnosticError) {
+    state = state + 1
+    print(state)
+    throw DiagnosticError.Failed { diagnostic: TestDiagnostic("line-" + string(state), state) }
+}

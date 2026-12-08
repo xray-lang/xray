@@ -136,6 +136,11 @@ def main():
     assert run_entry(args, root, typed_error, "session-typed-success", "--test-session", "typed_success",
                      session=True) == (0, b"17\n19\n59\n", b""), root
 
+    assert run_entry(args, root, typed_error, "session-diagnostic-error", "--test-session", "diagnostic_failure",
+                     "--optimize", session=True) == (
+                         1, b"17\n18\n58\n",
+                         b'[Uncaught Error] DiagnosticError.Failed(TestDiagnostic(message: "line-18", line: 18))\n'), root
+
     actions = fixtures / "test-role-session-actions.xr"
     assert run_entry(args, root, actions, "file-pass", "--test-session", "passing_action",
                      session=True) == (0, b"17\n20\n22\n27\nseed!.\n", b""), root
