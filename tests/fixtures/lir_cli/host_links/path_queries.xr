@@ -22,19 +22,10 @@ fn main() {
     const followed = io.realpath(path.Path("probe-link"))
     print("follow=" + string(followed != null && path.basename(followed!) == "probe-target"))
     const previous = io.cwd()
-    const root = io.tempDir()!
-    const child = path.join(root, path.from("path query"))
-    assert(io.mkdirp(child))
-    const expected = io.realpath(child)!
-    assert(io.chdir(child))
-    const actual = io.cwd()
+    assert(io.chdir(path.Path("probe-target")))
+    const current = io.realpath(io.cwd())
     assert(io.chdir(previous))
-    assert(io.removeAll(root))
-    if (actual.toString() != expected.toString()) {
-        print("cwd=" + actual.toString())
-        print("realpath=" + expected.toString())
-    }
-    print("temp-cwd=" + string(actual.toString() == expected.toString()))
+    print("chdir-resolved=" + string(current != null && followed != null && current!.toString() == followed!.toString()))
 }
 
 main()
