@@ -156,6 +156,12 @@ XR_FUNC bool xrt_value_json_input_valid(const XrtValuePlan *, const void *);
  * leaves; its logical field count stays zero. Metadata references remain in
  * the shared counter band. */
 XR_FUNC XrtManagedStatus xrt_value_plan_new(XrtBillingOwner *, const XrtValuePlanSpec *, XrtValuePlan **empty);
+/* Null field plans denote the same Array<sum> handle in this constructor.
+ * Both outputs receive an owned reference to the verified plan group. */
+XR_FUNC XrtManagedStatus xrt_value_plan_recursive_array_sum_new(XrtBillingOwner *,
+    const XrtValuePlanSpec *sum, const XrtValuePlanSpec *array, XrtValuePlan **empty_sum, XrtValuePlan **empty_array);
+XR_FUNC bool xrt_value_plan_is_recursive_array_sum(const XrtValuePlan *);
+
 XR_FUNC bool xrt_value_plan_retain(XrtValuePlan *);
 XR_FUNC void xrt_value_plan_drop(XrtValuePlan *);
 /* All returned slices and dependency pointers borrow the retained plan. */
@@ -269,11 +275,28 @@ static inline bool xrt_value_plan_path_segment(const XrtValuePlanSpec *shape) {
     return xrt_value_path_segment_kinds(types[0].kind, types[1].kind);
 }
 
+static inline bool xrt_value_array_sum_field(XrtValueKind kind) {
+    return kind == XRT_VALUE_BOOL || (kind >= XRT_VALUE_I8 && kind <= XRT_VALUE_STRING) ||
+        xrt_value_kind_is_scalar_array(kind);
+}
+static inline bool xrt_value_plan_array_sum(const XrtValuePlanSpec *spec) {
+    if (spec->kind != XRT_VALUE_SUM || spec->owned_count || !spec->field_count) return false;
+    bool dynamic = false;
+    for (size_t f = 0; f < spec->field_count; ++f) {
+        XrtValuePlanSpec child;
+        if (xrt_value_plan_view(spec->fields[f].type, &child) != XRT_MANAGED_OK ||
+            !xrt_value_array_sum_field(child.kind)) return false;
+        dynamic |= child.kind == XRT_VALUE_STRING || xrt_value_kind_is_scalar_array(child.kind);
+    }
+    return spec->dynamic_owners == dynamic;
+}
+
 /* The admitted sums have an exact active-arm owner plan. */
 static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *shape) {
     return xrt_value_inline_array_element_supported(shape->kind, shape->class_storage) ||
         (shape->kind == XRT_VALUE_SUM && (shape->json_scalar || xrt_value_plan_path_segment(shape))) ||
-        xrt_value_spec_payloadless_sum(shape) || xrt_value_plan_nested_array_element(shape);
+        xrt_value_spec_payloadless_sum(shape) || xrt_value_plan_array_sum(shape) ||
+        xrt_value_plan_nested_array_element(shape);
 }
 static inline bool xrt_value_plan_json_capture(const XrtValuePlanSpec *shape) {
     return shape->kind == XRT_VALUE_SUM && shape->json_scalar && shape->dynamic_owners &&
@@ -298,6 +321,7 @@ XR_FUNC bool xrt_class_task_key_backing(const XrtManagedHeader *);
 XR_FUNC bool xrt_class_backing_matches(const XrtManagedHeader *, const XrtValuePlan *expected);
 XR_FUNC bool xrt_class_ops_match(const XrtManagedOps *, const XrtValuePlan *expected);
 XR_FUNC bool xrt_class_backing_storage(const XrtManagedHeader *, uint32_t native_id);
+XR_FUNC XrtManagedLease xrt_tls_context_storage_lease(const XrtValuePlan *);
 XR_FUNC bool xrt_class_backing_assignable(const XrtManagedHeader *, const XrtValuePlan *expected);
 static inline bool xrt_class_scalar_field_supported(XrtValueKind kind) {
     return kind == XRT_VALUE_BOOL || kind == XRT_VALUE_I64 || kind == XRT_VALUE_F64;
@@ -314,6 +338,8 @@ XR_FUNC XrtManagedStatus xrt_class_scalar_field_write(XrtManagedHeader *,
 struct XrtClassFieldAccess;
 XR_FUNC XrtManagedStatus xrt_class_reference_field_copy(const struct XrtClassFieldAccess *,
     XrtManagedFrame *, size_t destination);
+XR_FUNC XrtManagedStatus xrt_class_string_field_borrow(const XrtManagedHeader *,
+    const XrtValuePlan *expected, size_t index, const XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_class_string_field_copy(const struct XrtClassFieldAccess *,
     XrtManagedFrame *, size_t destination, size_t nullable_offset);
 XR_FUNC XrtManagedStatus xrt_class_string_field_replace(const struct XrtClassFieldAccess *,

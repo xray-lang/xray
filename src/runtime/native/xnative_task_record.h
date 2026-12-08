@@ -76,6 +76,7 @@ struct XrtTask {
      * handle remains and one until its run finishes; whoever drops the last
      * reference retires it, so the record is destroyed exactly once. */
     _Atomic(uint32_t) owners, refs;
+    XrtTask *foreign_release_next;
     uint32_t argument_count;
     _Atomic(bool) started;
     /* TASK_LIFE_* bits: see task_watch. */

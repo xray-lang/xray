@@ -1,0 +1,74 @@
+import runtime
+
+class Name {
+    text: string
+    init(text: string) { this.text = text }
+}
+
+class Attribute {
+    value: string
+    init(value: string) { this.value = value }
+}
+
+enum Node {
+    Leaf { name: Name, attributes: Array<Attribute> },
+    Branch { children: Array<Node> },
+    Empty
+}
+
+class Diagnostic {
+    length: i64
+    init(length: i64) { this.length = length }
+}
+enum ReadError { Invalid { problem: Diagnostic } }
+
+fn read(prefix: string, mode: i64) throws(ReadError) -> Node {
+    const content = prefix + "-owned"
+    const leaf = Node.Leaf { name: Name(content), attributes: [Attribute(prefix)] }
+    const result = Node.Branch { children: [leaf] }
+    if (mode == 1) { throw ReadError.Invalid { problem: Diagnostic(len(content)) } }
+    if (mode == 2) { return leaf }
+    if (mode == 3) { return Node.Empty }
+    return result
+}
+
+fn show(node: Node) {
+    match (node) {
+        Node.Leaf { name, attributes } => {
+            print(name.text)
+            print(attributes[0].value)
+        },
+        Node.Branch { children } => {
+            print(len(children))
+            show(children[0])
+        },
+        Node.Empty => print("empty"),
+    }
+}
+
+fn exercise(mode: i64) {
+    try { show(read("sample", mode)) }
+    catch (err: ReadError) {
+        match (err) { ReadError.Invalid { problem } => print(problem.length) }
+    }
+}
+
+fn discard(mode: i64) {
+    try { read("discard", mode) }
+    catch (err: ReadError) {
+        match (err) { ReadError.Invalid { problem } => assert(problem.length == 13) }
+    }
+}
+
+fn verifyRefund() {
+    for (mode in 0..4) { discard(mode) }
+    const baseline = runtime.liveBytes()
+    for (mode in 0..4) { discard(mode) }
+    print(runtime.liveBytes() == baseline)
+}
+
+exercise(0)
+exercise(1)
+exercise(2)
+exercise(3)
+verifyRefund()

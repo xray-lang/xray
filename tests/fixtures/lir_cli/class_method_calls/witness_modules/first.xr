@@ -1,0 +1,6 @@
+import { Measure } from "./contract"
+export class Meter implements Measure {
+    value: i64
+    init(value: i64) { this.value = value }
+    read() -> i64 { return this.value }
+}

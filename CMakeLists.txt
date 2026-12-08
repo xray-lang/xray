@@ -1520,8 +1520,47 @@ set(_native_link_target xray_native_runtime)
 if(TARGET xray_stdlib_scalar_export)
     set(_native_link_target xray_stdlib_scalar_export)
 endif()
+set(_native_link_archive "$<TARGET_FILE:${_native_link_target}>")
+if(APPLE AND ENABLE_TLS AND OPENSSL_USE_STATIC_LIBS)
+    if(NOT TARGET xray_native_tls_client OR NOT OPENSSL_SSL_LIBRARY MATCHES "[.]a$" OR
+        NOT OPENSSL_CRYPTO_LIBRARY MATCHES "[.]a$")
+        message(FATAL_ERROR "The static TLS SDK requires OpenSSL SSL and Crypto static archives")
+    endif()
+    file(REAL_PATH "${OPENSSL_SSL_LIBRARY}" _native_tls_ssl)
+    file(REAL_PATH "${OPENSSL_CRYPTO_LIBRARY}" _native_tls_crypto)
+    get_filename_component(_native_tls_provider_dir "${_native_tls_crypto}" DIRECTORY)
+    get_filename_component(_native_tls_ssl_dir "${_native_tls_ssl}" DIRECTORY)
+    if(NOT _native_tls_ssl_dir STREQUAL _native_tls_provider_dir)
+        message(FATAL_ERROR "The static TLS SDK requires SSL and Crypto from the same provider")
+    endif()
+    find_file(XRAY_NATIVE_TLS_LICENSE NAMES LICENSE.txt LICENSE
+        PATHS "${_native_tls_provider_dir}/.." NO_DEFAULT_PATH NO_CACHE REQUIRED)
+    find_program(XRAY_NATIVE_ARCHIVE_TOOL libtool PATHS /usr/bin NO_DEFAULT_PATH REQUIRED)
+    set(_native_sdk_dir "${CMAKE_CURRENT_BINARY_DIR}/native-sdk")
+    set(_native_link_archive "${_native_sdk_dir}/${CMAKE_STATIC_LIBRARY_PREFIX}xray_native_runtime${CMAKE_STATIC_LIBRARY_SUFFIX}")
+    add_custom_command(OUTPUT "${_native_link_archive}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${_native_sdk_dir}"
+        COMMAND "${XRAY_NATIVE_ARCHIVE_TOOL}" -static -no_warning_for_no_symbols -o "${_native_link_archive}.pending"
+            "$<TARGET_FILE:${_native_link_target}>" "$<TARGET_FILE:xray_native_tls_client>"
+            "$<TARGET_FILE:xray_os_tls_client>" "${_native_tls_ssl}" "${_native_tls_crypto}"
+        COMMAND ${CMAKE_COMMAND} -E rename "${_native_link_archive}.pending" "${_native_link_archive}"
+        DEPENDS ${_native_link_target} xray_native_tls_client xray_os_tls_client
+            "${_native_tls_ssl}" "${_native_tls_crypto}"
+        COMMENT "Assembling the static native SDK with its TLS provider"
+        VERBATIM)
+    add_custom_target(xray_native_tls_sdk DEPENDS "${_native_link_archive}")
+    target_compile_definitions(xray_lir_lower PRIVATE XR_PRODUCT_NET_TLS=1)
+    target_compile_definitions(xray_lir_c PRIVATE XR_PRODUCT_NET_TLS=1)
+    target_compile_definitions(xray_register_vm PRIVATE XR_PRODUCT_NET_TLS=1)
+    target_link_libraries(xray_register_vm PRIVATE xray_native_tls_client)
+    add_dependencies(xray xray_native_tls_sdk)
+    install(FILES include/xray_native_net_tls.h
+        DESTINATION lib/xray/native/include COMPONENT XrayRuntime)
+    install(FILES "${XRAY_NATIVE_TLS_LICENSE}" DESTINATION lib/xray/native
+        RENAME OpenSSL-LICENSE.txt COMPONENT XrayRuntime)
+endif()
 # Direct generated-C clients and the CLI use the same runtime archive.
-set(XRAY_NATIVE_RUNTIME_LINK_INPUTS "$<TARGET_FILE:${_native_link_target}>")
+set(XRAY_NATIVE_RUNTIME_LINK_INPUTS "${_native_link_archive}")
 if(WIN32)
     list(APPEND XRAY_NATIVE_RUNTIME_LINK_INPUTS ws2_32.lib advapi32.lib userenv.lib)
 endif()
@@ -1532,16 +1571,11 @@ string(APPEND _native_link_header "#define XRT_NATIVE_CRT ${_native_crt}\n#defin
 file(TO_CMAKE_PATH "${CMAKE_C_COMPILER}" _native_build_compiler)
 string(APPEND _native_link_header "#define XRT_NATIVE_BUILD_COMPILER \"${_native_build_compiler}\"\n")
 string(APPEND _native_link_header "#define XRT_NATIVE_BUILD_EXECUTABLE \"$<TARGET_FILE:xray>\"\n")
-set(_native_link_targets ${_native_link_target})
 string(APPEND _native_link_header "static const char *const xrt_native_development_libraries[] = {\n")
-foreach(_native_target IN LISTS _native_link_targets)
-    string(APPEND _native_link_header "    \"$<TARGET_FILE:${_native_target}>\",\n")
-    install(FILES "$<TARGET_FILE:${_native_target}>" DESTINATION lib/xray/native COMPONENT XrayRuntime)
-endforeach()
+string(APPEND _native_link_header "    \"${_native_link_archive}\",\n")
+install(FILES "${_native_link_archive}" DESTINATION lib/xray/native COMPONENT XrayRuntime)
 string(APPEND _native_link_header "};\nstatic const char *const xrt_native_library_names[] = {\n")
-foreach(_native_target IN LISTS _native_link_targets)
-    string(APPEND _native_link_header "    \"$<TARGET_FILE_NAME:${_native_target}>\",\n")
-endforeach()
+string(APPEND _native_link_header "    \"$<TARGET_FILE_NAME:${_native_link_target}>\",\n")
 string(APPEND _native_link_header "};\n#endif\n")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/xray_native_link_paths.h" CONTENT "${_native_link_header}")
 install(FILES include/xray_native_runtime.h include/xray_native_state.h include/xray_native_array.h include/xray_native_array_slice.h
@@ -1551,7 +1585,7 @@ install(FILES include/xray_native_runtime.h include/xray_native_state.h include/
     include/xray_native_managed.h include/xray_native_managed_root.h include/xray_native_place.h
     include/xray_native_value_image.h include/xray_native_values.h include/xray_native_string_value.h
     include/xray_native_function.h include/xray_native_task.h include/xray_native_task_array.h include/xray_native_channel.h
-    include/xray_native_iterator.h include/xray_native_resolve.h include/xray_native_connect.h
+    include/xray_native_iterator.h include/xray_native_resolve.h include/xray_native_connect.h include/xray_native_pipe.h
     DESTINATION lib/xray/native/include COMPONENT XrayRuntime)
 
 if(BUILD_TESTS)

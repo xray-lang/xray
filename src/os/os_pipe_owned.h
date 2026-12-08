@@ -14,6 +14,10 @@
 typedef struct XrOsPipeOwner { void *state; bool busy; } XrOsPipeOwner;
 typedef struct XrOsPipeOperation { void *state; bool busy; } XrOsPipeOperation;
 typedef enum XrOsPipeEnd { XR_OS_PIPE_READ, XR_OS_PIPE_WRITE } XrOsPipeEnd;
+typedef struct XrOsPipeEndCopy {
+    const struct XrOsPipeEndCopy *anchor;
+    intptr_t handle;
+} XrOsPipeEndCopy;
 typedef struct XrOsPipeQuery { void *context; bool (*current)(void *); } XrOsPipeQuery;
 typedef struct XrOsPipeCompletion { void *context; void (*notify)(void *); } XrOsPipeCompletion;
 typedef struct XrOsPipeRequest {
@@ -65,7 +69,8 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_cancel(XrOsPipeOperation *operation);
  * Close failures preserve the exact stage. */
 XR_FUNC XrOsIoStatus xr_os_io_pipe_operation_close(XrOsPipeOperation *operation,bool *closed);
 /* An end with a live operation cannot close; OK/false preserves that end.
- * Closing the other end may release a blocked read or write. */
+ * Closing the other end may release a blocked read or write.
+ * A native failure can still set closed when it retired the descriptor. */
 XR_FUNC XrOsIoStatus xr_os_io_pipe_close_end(XrOsPipeOwner *owner,XrOsPipeEnd end,bool *closed);
 /* Requires every operation to have closed. Failed per-end native closes retain
  * only the remaining duties; success clears the pair and is idempotent. */
@@ -75,4 +80,9 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_dispose(XrOsPipeOwner *owner,bool *closed);
  * HANDLE, and this function establishes no Root or Source authority. Darwin
  * requires its write operations to retire before borrowing the write end. */
 XR_FUNC XrOsIoStatus xr_os_io_pipe_borrow(XrOsPipeOwner *owner,XrOsPipeEnd end,intptr_t *output);
+/* The child setup can keep an independent, non-inheritable alias after the
+ * original owner unlocks or closes. Only the original copy address may
+ * close that alias. Neither the requested role nor the HANDLE mode changes. */
+XR_FUNC XrOsIoStatus xr_os_io_pipe_copy_end(XrOsPipeOwner *, XrOsPipeEnd, XrOsPipeEndCopy *);
+XR_FUNC XrOsIoStatus xr_os_io_pipe_end_copy_close(XrOsPipeEndCopy *);
 #endif // XR_OS_PIPE_OWNED_H

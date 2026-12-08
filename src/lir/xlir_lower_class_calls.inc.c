@@ -111,8 +111,22 @@ static int lower_class_deepest_first(const void *left, const void *right) {
     return (a->target.function > b->target.function) - (a->target.function < b->target.function);
 }
 
+/* A direct synchronous call can transport the exact nominal tag by value. */
+static bool lower_class_payloadless_read(const Lower *c, uint32_t target, uint32_t parameter, XrXirType type) {
+    if (!xr_xir_type_is_enum(c->source->types, type) ||
+        xr_xir_function_parameter_escaping(&c->source->functions[target], parameter)) return false;
+    XrXirTypeDescription description = {0};
+    const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
+    XrXirEffect suspend = XR_XIR_EFFECT_UNKNOWN;
+    return xr_xir_compile_type_description(context, c->source->types, type, &description) == XR_XIR_OK &&
+        description.instance && !description.instance->argument_count && description.variant_count &&
+        !description.field_count &&
+        xr_xir_compile_specialization_suspend(c->request->closed, target, &suspend) == XR_XIR_OK &&
+        suspend == XR_XIR_EFFECT_NONE;
+}
+
 static bool lower_class_target_fits(const Lower *c, const XrXirFunction *body,
-    const XrXirInstruction *ref, const XirClassMethodTarget *target) {
+    const XrXirInstruction *ref, const XirClassMethodTarget *target, bool exact) {
     const XrXirInstruction *call = ref + 1;
     const XrXirFunction *callee = &c->source->functions[target->function];
     const XrXirTypeNode *signature = xr_xir_callable_signature(c->source->types, ref->type);
@@ -134,7 +148,9 @@ static bool lower_class_target_fits(const Lower *c, const XrXirFunction *body,
         bool read_array = call->op != XR_XIR_INVOKE_INDIRECT &&
             xr_xir_type_is_array(c->source->types, expected);
         if ((expected != XR_XIR_I64 && expected != XR_XIR_BOOL && expected != XR_XIR_STRING &&
-            !xr_xir_type_is_class(c->source->types, expected) && !read_json_object && !read_array) ||
+            !xr_xir_type_is_class(c->source->types, expected) && !read_json_object && !read_array &&
+            !(exact && call->op == XR_XIR_CALL_INDIRECT &&
+                lower_class_payloadless_read(c, target->function, p + 1, expected))) ||
             xr_xir_declared_parameter_mode(c->source->types, expected, callee->consume_parameters,
                 callee->consume_parameter_count, p + 1) != XR_PARAM_READ) return false;
     }
@@ -192,7 +208,7 @@ static void lower_class_prepare_family(Lower *c, const XrXirArtifact *closed,
 static bool lower_class_target_index_fits(const Lower *c, const XrXirFunction *body,
     const XrXirInstruction *ref, uint32_t function) {
     XirClassMethodTarget target = {function, c->source->functions[function].parameters[0]};
-    return lower_class_target_fits(c, body, ref, &target);
+    return lower_class_target_fits(c, body, ref, &target, false);
 }
 
 static XrXirStatus lower_class_call_site(Lower *c, const XrXirArtifact *closed,
@@ -202,7 +218,7 @@ static XrXirStatus lower_class_call_site(Lower *c, const XrXirArtifact *closed,
     XrXirStatus status = xir_compile_class_method_index_target(c->class_method_index, closed,
         function, instruction, &exact, NULL);
     if (status == XR_XIR_OK) {
-        if (lower_class_target_fits(c, body, ref, &exact))
+        if (lower_class_target_fits(c, body, ref, &exact, true))
             *output = (LowerClassCall){.callee=exact.function + 1,.receiver=ref->args[0]};
         return XR_XIR_OK;
     }

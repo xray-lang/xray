@@ -1,0 +1,15 @@
+import { Pipe } from sys
+import { closeCaptureForProbe } from os
+
+assert(closeCaptureForProbe(-1, -1))
+assert(!closeCaptureForProbe(-2, -1))
+var first = Pipe.open()!
+var second = Pipe.open()!
+
+assert(!closeCaptureForProbe(first.writeEnd(), second.writeEnd()))
+assert(!second.closeWrite())
+assert(first.closeWrite())
+assert(closeCaptureForProbe(first.readEnd(), -1))
+assert(!closeCaptureForProbe(first.readEnd(), -1))
+assert(closeCaptureForProbe(second.readEnd(), -1))
+print("capture pipe endpoint roles")

@@ -113,10 +113,10 @@ deletion_trigger = "when Xray source can issue the chdir(2) call itself; the lea
 module = "io"
 symbol = "__chmod"
 class = "host_abi_leaf"
-abi = "chmod(2); Win32 CRT _chmod"
-ownership = "none"
+abi = "chmod(2); Windows CRT _wchmod"
+ownership = "The call owns projected Path text and conversion scratch"
 effect = "nothrow"
-provider = "kernel via libc. VM stdlib/io/io.c io_chmod; AOT src/aot/xrt_io.h xrt_io_chmod_value. Both range-check the mode through xr_io_core_chmod_mode() in src/shared/xr_io_core.h, which is a cast and a bounds test"
+provider = "Register VM and generated C share the checked Path mutation bridge and the platform chmod kernel. The Windows CRT uses the read/write attribute."
 deletion_trigger = "when Xray source can issue the chmod(2) call itself; the leaf is already the minimal form of this boundary"
 
 [[leaf]]
@@ -313,20 +313,20 @@ deletion_trigger = "when Xray source can issue the stat(2)/lstat(2) pair itself;
 module = "io"
 symbol = "__symlink"
 class = "host_abi_leaf"
-abi = "symlink(2); Win32 CreateSymbolicLinkA, preceded by GetFileAttributesA to choose SYMBOLIC_LINK_FLAG_DIRECTORY"
-ownership = "none"
+abi = "symlink(2); Win32 CreateSymbolicLinkW with GetFileAttributesW for the target type"
+ownership = "The call owns scratch for both Path operands and the Windows target query"
 effect = "nothrow"
-provider = "kernel. VM stdlib/io/io.c io_symlink and AOT src/aot/xrt_io.h xrt_io_symlink both call it directly"
+provider = "Register VM and generated C share the checked Path-pair bridge and the platform symlink kernel. On Windows the target query is relative to the link parent."
 deletion_trigger = "when Xray source can issue the symlink(2) call itself; on Windows the directory-flag probe would additionally have to become expressible, since it reads the target before creating the link"
 
 [[leaf]]
 module = "io"
 symbol = "__utimeNow"
 class = "host_abi_leaf"
-abi = "utime(3) with a NULL time argument, which the C library lowers to utimensat(2) or utimes(2); Win32 CRT _utime"
-ownership = "none"
+abi = "POSIX utimensat with null times; Windows CreateFileW and SetFileTime with the current system time"
+ownership = "call-scoped metadata handle on Windows; a failed close leaves the handle with the execution owner for cleanup"
 effect = "nothrow"
-provider = "libc reaching the kernel. VM stdlib/io/io.c io_utime_now and AOT src/aot/xrt_io.h xrt_io_utime_now both call utime directly; neither uses the futimens-based xr_fs_touch in src/os/unix/fs_unix.c"
+provider = "src/runtime/native/xnative_host_path.c dispatches both products to xr_os_io_path_utime_now in src/os/{unix,win}/file_mutation_*.c"
 deletion_trigger = "when Xray source can issue the utimensat(2) call itself; the \"now\" default is one NULL argument and carries no policy that could move to io.xr first"
 
 [[leaf]]

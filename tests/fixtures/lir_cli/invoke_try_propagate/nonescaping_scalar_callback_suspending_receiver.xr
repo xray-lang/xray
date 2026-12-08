@@ -1,0 +1,15 @@
+import time
+
+enum Failure { Refused }
+
+fn delayed(callback: nosuspend fn(i64) -> i64) throws(Failure) -> i64 {
+    time.sleep(1)
+    return callback(5)
+}
+
+fn run() {
+    const offset = 7
+    print(try! delayed((x) => x + offset))
+}
+
+run()

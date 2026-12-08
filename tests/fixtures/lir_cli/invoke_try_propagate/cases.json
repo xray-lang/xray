@@ -44,6 +44,28 @@
     "stdout": "42\ncaught\n",
     "stderr": ""
   },
+  "nonescaping_scalar_callback": {
+    "exit": 0,
+    "stdout": "12\ntrue\n11\ntrue\n",
+    "stderr": ""
+  },
+  "nonescaping_scalar_callback_suspending_receiver": {
+    "lowering_error": ":12:5: INVOKE is not supported by LIR lowering yet"
+  },
+  "state_closure_managed_error": {
+    "exit": 0,
+    "stdout": "retained-1-\u754c\nretained-2-\u754c\n2\n",
+    "stderr": ""
+  },
+  "state_closure_suspending_body": {
+    "lowering_error": ":11:1: throwing State callback needs a verified synchronous frame is not supported by LIR lowering yet"
+  },
+  "state_closure_suspending_caller": {
+    "lowering_error": ":12:1: throwing State callback needs a verified synchronous frame is not supported by LIR lowering yet"
+  },
+  "state_closure_suspending_creator": {
+    "lowering_error": ":12:11: throwing State callback needs a verified synchronous frame is not supported by LIR lowering yet"
+  },
   "missing_try": {
     "source_error": ":4:12: error: E0330: throwing call requires try or a try body"
   },

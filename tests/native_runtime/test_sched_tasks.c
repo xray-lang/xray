@@ -1613,12 +1613,23 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded_owned(locations,&failure,task_literal_aggregate_failure,&aggregate_values,&aggregate_values)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,task_array_owners,&array)==XRT_EXECUTION_COMPLETED && array);
     CHECK(xrt_run_embedded(locations,&failure,task_array_other_execution,array)==XRT_EXECUTION_COMPLETED);
+    TaskArrayPublication publication = {.locations=locations};
+    CHECK(xrt_run_embedded(locations, &failure, task_array_publication, &publication) == XRT_EXECUTION_COMPLETED);
+    CHECK(publication.array &&
+        xrt_run_embedded(locations, &failure, task_array_other_execution, publication.array) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations, &failure, task_array_published_release, NULL) == XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations, &failure, task_array_published_release, &publication) == XRT_EXECUTION_COMPLETED);
+    task_array_retired_lease_releases(locations);
+    task_array_lease_release_during_retirement(locations);
+    CHECK(xrt_run_embedded(locations, &failure, task_array_release_local_result, NULL) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,string_observations,NULL)==XRT_EXECUTION_COMPLETED);
     XrtManagedHeader *observations[2] = {0};
     CHECK(xrt_run_embedded(locations,&failure,observe_failure,observations)==XRT_EXECUTION_COMPLETED);
     inspect_failure_after_shutdown(observations);
     CHECK(xrt_run_embedded(locations,&failure,scope_kernel,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,direct_calls,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,reserve_before_first_call,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,rollback_unpublished_call,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,yield_idle_root,NULL)==XRT_EXECUTION_COMPLETED);
     RootDeadlockProbe deadlock = {0};
     XrtValueRoot deadlock_root = {0};

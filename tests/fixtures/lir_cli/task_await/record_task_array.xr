@@ -1,0 +1,55 @@
+struct ActiveWatch {
+    generation: i64
+    const tasks: Array<Task<(), Never>>
+}
+
+fn peer(started: Sender<i64>, gate: Receiver<i64>, generation: i64) {
+    defer { print(generation) }
+    started.send(generation)
+    gate.recv()
+}
+
+fn remember(generation: i64, tasks: Array<Task<(), Never>>) -> ActiveWatch {
+    return ActiveWatch{generation: generation, tasks: tasks}
+}
+
+fn run() {
+    const (signal, started) = Channel<i64>(2)
+    const (oldRelease, oldGate) = Channel<i64>(1)
+    const (newRelease, newGate) = Channel<i64>(1)
+    var tasks: Array<Task<(), Never>> = [go peer(signal, oldGate, 51)]
+    const old = remember(51, tasks)
+    assertEqual(started.recvOr(0), old.generation)
+    tasks.push(go peer(signal, newGate, 52))
+    const replacement = remember(52, tasks)
+    assertEqual(started.recvOr(0), replacement.generation)
+    tasks = []
+    assertEqual(len(old.tasks), 1)
+    assertEqual(len(replacement.tasks), 2)
+    var original = old.tasks[0]
+    original.cancel()
+    print(original.awaitResult().ordinal)
+    newRelease.send(8)
+    var successor = replacement.tasks[1]
+    print(successor.awaitResult().ordinal)
+    var originalAgain = old.tasks[0]
+    print(originalAgain.awaitResult().ordinal)
+    oldRelease.close()
+}
+
+run()
+
+struct ScalarWatch {
+    const integers: Array<Task<i64, Never>>
+    const strings: Array<Task<string, Never>>
+}
+
+fn number() -> i64 { return 73 }
+fn message() -> string { return "ready" }
+
+fn scalarResults() {
+    const watch = ScalarWatch{integers: [go number()], strings: [go message()]}
+    print(await watch.integers[0])
+    print(await watch.strings[0])
+}
+scalarResults()

@@ -742,7 +742,7 @@ static XrtManagedStatus core_create(XrtScheduler *s) {
     return XRT_MANAGED_OK;
 }
 
-static void sched_retire(XrtScheduler *s);
+static void sched_retire(XrtScheduler *s, bool exiting);
 static void core_free(XrtScheduler *s);
 static void record_caches_drain(XrtScheduler *s);
 static void frames_adopt(XrtScheduler *s);
@@ -772,7 +772,7 @@ XR_FUNC XrtManagedStatus xrt_sched_init(XrtScheduler *s) {
     unsigned quota = 0, count = sched_core_size(s, &quota);
     if (m->proc_count == count && m->proc_quota == quota) return XRT_MANAGED_OK;
     XR_CHECK(sched_pristine(s), "the processor count is fixed before the first task");
-    sched_retire(s);
+    sched_retire(s, false);
     record_caches_drain(s);
     xrt_sched_timer_dispose(s);
     core_free(s);
@@ -1377,7 +1377,8 @@ static SchedQuiescence sched_quiescence(XrtScheduler *s, const XrtRunner *self) 
         atomic_load_explicit(&m->free_count, memory_order_seq_cst) - idle;
     SchedQuiescence state = SCHED_ACTIVE;
     if (held == mine && !atomic_load_explicit(&m->wanted, memory_order_seq_cst) && !m->calls_out &&
-        !m->external_waits && !s->main_first && !m->pinned_ready && sched_queues_empty(s))
+        !m->external_waits && !s->main_first && !m->pinned_ready &&
+        !atomic_load_explicit(&s->foreign_owner_releases, memory_order_relaxed) && sched_queues_empty(s))
         state = xrt_sched_timer_pending(s) ? SCHED_TIMED : SCHED_STILL;
     xr_mutex_unlock(&m->idle_lock);
     return state;
@@ -1502,6 +1503,12 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
     bool lend = false, stuck = false;
     for (;;) {
         atomic_store_explicit(&m->entry_kick, false, m->hold.solo ? memory_order_relaxed : memory_order_seq_cst);
+        if (atomic_load_explicit(&s->foreign_owner_releases, memory_order_relaxed)) {
+            if (!self->proc && !sched_reclaim_proc(s, self)) break;
+            xrt_core_unlock(m);
+            drain_foreign_task_owners(s);
+            xrt_core_lock(m);
+        }
         if (s->fault != XRT_MANAGED_OK || m->failed || (!yielding && drive_done(s, until, root))) break;
         if (main_before_root && s->main_claimed - main_at_yield >= main_before_root) break;
         /* A recalled root continuation holds the root's execution until it
@@ -1572,6 +1579,7 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
         if (yielding) break;
         if (sched_claimable(s) && xrt_sched_timer_run(s)) continue;
         if (sched_entry_sleep(s, self)) {
+            if (atomic_load_explicit(&s->foreign_owner_releases, memory_order_relaxed)) continue;
             if ((!until && !root) || drive_done(s, until, root)) break;
             bool adopted = until && until->root_continuation;
             /* Sleep releases the lock. Before reporting a deadlock for a
@@ -1679,10 +1687,9 @@ static bool sched_has_runnable(XrtScheduler *s) {
     return sched_quiescence(s, sched_runner(s)) != SCHED_STILL;
 }
 
-/* Retire every worker before the scheduler records they reference. A worker
- * finishes the step it is running; sleeping and spare workers wake to leave.
- * The entry thread is then the only one left, and the lock only counts. */
-static void sched_retire(XrtScheduler *s) {
+/* Retire the runners and external producers before the records they reference.
+ * A runner finishes its step, and sleeping and spare runners wake to leave. */
+static void sched_retire(XrtScheduler *s, bool exiting) {
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
     atomic_store_explicit(&m->closing, true, memory_order_seq_cst);
@@ -1718,8 +1725,13 @@ static void sched_retire(XrtScheduler *s) {
     resolve_service_join(s);
     connect_service_join(s);
     accept_service_join(s);
+    external_retire(s);
     XR_CHECK(!m->external_waits, "host registrations retire before their core");
     XR_CHECK(!m->host, "the foreign host loop uninstalls before execution retirement");
+    if (exiting) {
+        task_array_detach(s);
+        if (atomic_load_explicit(&s->foreign_owner_releases, memory_order_acquire)) drain_foreign_task_owners(s);
+    }
     xrt_execution_failure_drop(&m->failure);
     if (!m->hold.solo) {
         XR_CHECK(!m->hold.depth && xr_lock_try_acquire(&m->lock),

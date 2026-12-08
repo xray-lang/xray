@@ -61,18 +61,59 @@ target_include_directories(xray_native_runtime PUBLIC "${PROJECT_SOURCE_DIR}/inc
 target_compile_features(xray_native_runtime PUBLIC c_std_11)
 if(WIN32)
     target_link_libraries(xray_native_runtime PRIVATE advapi32 userenv ws2_32)
-    target_sources(xray_native_runtime_objects PRIVATE "${PROJECT_SOURCE_DIR}/src/os/win/net_connect_win.c")
+    target_sources(xray_native_runtime_objects PRIVATE "${PROJECT_SOURCE_DIR}/src/os/win/net_connect_win.c"
+        "${PROJECT_SOURCE_DIR}/src/os/win/net_readiness_win.c")
 else()
     find_package(Threads REQUIRED)
     target_link_libraries(xray_native_runtime PRIVATE Threads::Threads m)
     target_link_libraries(xray_native_runtime_objects PRIVATE Threads::Threads)
     target_compile_definitions(xray_native_runtime_objects PRIVATE _POSIX_C_SOURCE=200809L)
     target_sources(xray_native_runtime_objects PRIVATE "${PROJECT_SOURCE_DIR}/src/os/os_net_connect.c"
-        "${PROJECT_SOURCE_DIR}/src/os/unix/exec_fd_unix.c")
+        "${PROJECT_SOURCE_DIR}/src/os/unix/exec_fd_unix.c"
+        "${PROJECT_SOURCE_DIR}/src/os/unix/net_readiness_unix.c")
     if(APPLE)
         # The process provider resolves the executable path through this helper.
         target_sources(xray_native_runtime_objects PRIVATE "${PROJECT_SOURCE_DIR}/src/base/xfileio.c")
     endif()
 endif()
 
-target_sources(xray_native_runtime_objects PRIVATE xnative_channel.c xnative_channel_task.c xnative_channel_pump.c xnative_sleep.c)
+target_sources(xray_native_runtime_objects PRIVATE xnative_channel.c xnative_channel_task.c xnative_channel_pump.c
+    xnative_sleep.c xnative_net_ready.c xnative_net_read.c)
+
+
+# Build the private transport only against a real provider. The installed
+# product does not claim TLS until its runtime dependency is staged.
+if(ENABLE_TLS)
+    find_package(OpenSSL 3.0 QUIET COMPONENTS SSL Crypto)
+    if(OpenSSL_FOUND)
+        add_library(xray_os_tls_client STATIC "${PROJECT_SOURCE_DIR}/src/os/os_net_tls_openssl.c")
+        target_include_directories(xray_os_tls_client PRIVATE "${PROJECT_SOURCE_DIR}/src")
+        target_link_libraries(xray_os_tls_client PUBLIC OpenSSL::SSL OpenSSL::Crypto)
+        set_target_properties(xray_os_tls_client PROPERTIES
+            C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+        if(WIN32)
+            target_link_libraries(xray_os_tls_client PRIVATE ws2_32)
+        else()
+            target_compile_definitions(xray_os_tls_client PRIVATE _POSIX_C_SOURCE=200809L)
+        endif()
+        if(MSVC)
+            target_compile_options(xray_os_tls_client PRIVATE /W4 /WX /utf-8)
+        else()
+            target_compile_options(xray_os_tls_client PRIVATE -Wall -Wextra -Werror -pedantic)
+        endif()
+        add_library(xray_native_tls_client STATIC xnative_tls_client.c xnative_tls_task.c xnative_tls_native.c)
+        target_include_directories(xray_native_tls_client PRIVATE "${PROJECT_SOURCE_DIR}/src")
+        target_link_libraries(xray_native_tls_client PUBLIC xray_os_tls_client xray_native_runtime)
+        set_target_properties(xray_native_tls_client PROPERTIES
+            C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+        if(MSVC)
+            target_compile_options(xray_native_tls_client PRIVATE /W4 /WX /utf-8)
+            if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+                target_compile_options(xray_native_tls_client PRIVATE /experimental:c11atomics)
+            endif()
+        else()
+            target_compile_definitions(xray_native_tls_client PRIVATE _POSIX_C_SOURCE=200809L)
+            target_compile_options(xray_native_tls_client PRIVATE -Wall -Wextra -Werror -pedantic)
+        endif()
+    endif()
+endif()

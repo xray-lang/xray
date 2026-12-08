@@ -98,6 +98,11 @@ typedef enum XrtChannelDeadlineState {
 /* Take the outcome of a completed held operation and recycle its waiter in
  * one pass; completion already unlinked it, so no lock is taken. Returns
  * false, changing nothing, for any other waiter or state. */
+/* A private Once gate can abandon a receive after its token was delivered.
+ * Unlike the reusable held waiter this registration owns its wake identity. */
+XR_FUNC XrtManagedStatus xrt_channel_once_recv_begin(XrtScheduler *, XrtManagedHeader *, XrtChannelI64Wait *,
+    int64_t *token, XrtChannelResult *);
+XR_FUNC XrtManagedStatus xrt_channel_once_recv_take(XrtChannelI64Wait *, int64_t *token, XrtChannelResult *);
 XR_FUNC bool xrt_channel_held_take(XrtChannelWait *, int64_t *value, bool *sending, XrtChannelResult *);
 XR_FUNC XrtChannelStringResult xrt_channel_string_begin(XrtScheduler *, XrtManagedHeader *, bool sending,
     XrtManagedHeader *, XrtChannelI64Wait *, uint32_t source);

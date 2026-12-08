@@ -1,0 +1,42 @@
+import mem
+
+fn transfer() -> i64 {
+    var source = mem.allocZeroed(8)
+    var target = mem.allocZeroed(8)
+    unsafe {
+        const input = source.borrowPtr()
+        const output = target.borrowPtr()
+        mem.set(input, 90, 8)
+        mem.copy(output, input, 8)
+        assert(mem.compare(input, output, 8) == 0)
+        mem.set(input, 17, 8)
+        mem.move(output, input, 8)
+        assert(mem.compare(input, output, 8) == 0)
+        output.offset(8).copyFromNonOverlapping(input.offset(8), 0)
+        mem.copy(output.offset(8), input.offset(8), -1)
+        mem.move(output.offset(8), input.offset(8), 0)
+        mem.move(output.offset(8), input.offset(8), -1)
+        assert(output[0] == 17)
+        assert(output[7] == 17)
+        return output[7] as i64
+    }
+}
+
+fn overlap() {
+    var buffer = mem.allocZeroed(8)
+    unsafe {
+        const bytes = buffer.borrowPtr()
+        bytes[0] = 1
+        bytes[1] = 2
+        bytes[2] = 3
+        bytes[3] = 4
+        mem.move(bytes.offset(1), bytes, 4)
+        print("${bytes[0]},${bytes[1]},${bytes[2]},${bytes[3]},${bytes[4]}")
+        mem.move(bytes, bytes.offset(1), 4)
+        bytes.offset(7).copyFromNonOverlapping(bytes.offset(3), 1)
+        print("${bytes[0]},${bytes[1]},${bytes[2]},${bytes[3]},${bytes[7]}")
+    }
+}
+
+print(await go transfer())
+overlap()

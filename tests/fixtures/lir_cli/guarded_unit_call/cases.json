@@ -1,0 +1,121 @@
+{
+  "release_on_failure": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    },
+    "stdout": "445\ncallback-17-\u754c\nfalse\nfalse\ntrue\n1\nfalse\n29\nfalse\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_guarded_unit_call(": 1
+    }
+  },
+  "reject_mutable_release": {
+    "lowering_error": ":8:9: operation needs a panic landing with active cleanup is not supported by LIR lowering yet"
+  },
+  "reject_unqualified_call": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "false\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_guarded_unit_start_caller(": 1,
+      "xrt_native_task_stage_step(": 1,
+      "xrt_native_task_publish_step(": 1
+    }
+  },
+  "resource_failure": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "XR_RUN_6002: value operation rejected (status 9) at {source}:16:13-16:52\n",
+    "c_count": {
+      "xrt_native_guarded_unit_call(": 1
+    }
+  },
+  "resume_indirect_call": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "1\n2\n3\n4\n3\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_task_start_caller(": 1
+    }
+  },
+  "resume_state_capture": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "3\n7\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_task_start_caller(": 1
+    }
+  },
+  "resume_borrowed_atomic": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "1\n2\n10\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_task_start_caller(": 2,
+      "xrt_native_task_stage_step(": 2,
+      "xrt_native_task_publish_step(": 2
+    }
+  },
+  "wait_release": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "scoped member\nfalse\n445\ncallback-17-\u754c\nfalse\nfalse\n1\nfalse\ntrue\n29\nfalse\n",
+    "stderr": "",
+    "native_lowering_error": ":22:13: suspending callable requires scalar captures and parameters"
+  },
+  "sys_once_contends": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "1\n2\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_once_gate_acquire(": 1,
+      "xrt_native_once_gate_finish(": 1
+    }
+  },
+  "sys_once_cancel_retry": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "3\nowner failed\n1\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_once_gate_acquire(": 1,
+      "xrt_native_once_gate_finish(": 1
+    }
+  },
+  "sys_once_private": {
+    "source_error": ":1:1: error: import requires an exported declaration"
+  },
+  "wait_release_native": {
+    "exit": 0,
+    "set_env": {
+      "XRAY_WORKERS": "1"
+    },
+    "stdout": "scoped member\nfalse\n445\ncallback-17-\u754c\nfalse\nfalse\n1\nfalse\ntrue\n29\nfalse\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_guarded_unit_start_caller(": 1,
+      "xrt_native_task_stage_step(": 1,
+      "xrt_native_task_publish_step(": 1
+    }
+  }
+}

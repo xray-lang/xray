@@ -340,7 +340,8 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_close_end(XrOsPipeOwner *owner, XrOsPipeEnd e
         if (operation->end == end) { *closed = false; return XR_OS_IO_OK; }
     }
     XrOsIoStatus status = owned_pipe_close(&state->ends[end]);
-    if (status == XR_OS_IO_OK) *closed = true;
+    /* An error can still leave the descriptor irreversibly retired. */
+    *closed = true;
     return status;
 }
 
@@ -374,4 +375,30 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_borrow(XrOsPipeOwner *owner, XrOsPipeEnd end,
 #endif
     *output = state->ends[end];
     return XR_OS_IO_OK;
+}
+
+XR_FUNC XrOsIoStatus xr_os_io_pipe_copy_end(XrOsPipeOwner *owner, XrOsPipeEnd end,
+    XrOsPipeEndCopy *copy) {
+    if (!copy || copy->anchor || copy->handle) return XR_OS_IO_BAD_ARGUMENT;
+    intptr_t borrowed;
+    XrOsIoStatus status = xr_os_io_pipe_borrow(owner, end, &borrowed);
+    if (status != XR_OS_IO_OK) return status;
+
+    /* Preserve close-on-exec atomically and keep the source distinct from
+     * every destination in the child's standard descriptor set. */
+    int descriptor;
+    do { descriptor = fcntl((int)borrowed, F_DUPFD_CLOEXEC, 3); } while (descriptor < 0 && errno == EINTR);
+    if (descriptor < 0) return errno == EINVAL ? XR_OS_IO_IO : io_errno_status(errno);
+    *copy = (XrOsPipeEndCopy){copy, descriptor};
+    return XR_OS_IO_OK;
+}
+
+XR_FUNC XrOsIoStatus xr_os_io_pipe_end_copy_close(XrOsPipeEndCopy *copy) {
+    if (!copy || (copy->anchor ? copy->anchor != copy : copy->handle != 0))
+        return XR_OS_IO_BAD_ARGUMENT;
+    if (!copy->anchor) return XR_OS_IO_OK;
+    XrPipeHandle handle = copy->handle;
+    XrOsIoStatus status = owned_pipe_close(&handle);
+    *copy = (XrOsPipeEndCopy){0};
+    return status;
 }

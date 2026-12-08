@@ -37,9 +37,24 @@ static bool rbc_value_callable_argument(const XrRbcModule *module,const XrRbcVal
         return rbc_value_cell(module,code,value,false) && rbc_value_home(code,value)->type==expected.type;
     if (expected.kind==XR_RBC_CALLABLE_FUNCTION)
         return rbc_callable_accepts(module,expected.type+1,rbc_value_signature(module,code,value));
-    if (expected.kind == XR_RBC_CALLABLE_HOME)
+    if (expected.kind == XR_RBC_CALLABLE_HOME) {
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        if (rbc_callable_scoped_bytes(image, expected.type)) {
+            if (!rbc_value_slice(module, code, value)) return false;
+            const XrLirValueHome *home = rbc_value_home(code, value);
+            if (home->type != expected.type || home->view_storage != XR_LIR_SLICE_STORAGE_LOCAL_KEEPER ||
+                !code->homes->events) return false;
+            for (size_t n = 0; n < code->homes->event_count; ++n) {
+                const XrLirHomeEvent *event = &code->homes->events[n];
+                if (event->kind == XR_LIR_OWNERSHIP_VIEW_VALUE && event->source == value &&
+                    event->view_operation == XR_LIR_SLICE_OP_BUFFER_MUT_NEW &&
+                    event->view_workspace == home->view_workspace) return true;
+            }
+            return false;
+        }
         return (rbc_value_array(module, code, value, false) || rbc_value_inline(module, code, value, false)) &&
             rbc_callable_image_value(module, rbc_value_home(code, value)->type, expected);
+    }
     if (expected.kind==XR_RBC_CALLABLE_REFERENCE) {
         XrtValueKind kind=rbc_value_kind(module,code,value);
         return rbc_value_owner(module,code,value,false) &&

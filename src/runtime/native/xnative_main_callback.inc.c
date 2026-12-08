@@ -82,17 +82,11 @@ static void main_callback_release(XrtScheduler *s) {
 
 static bool main_callback_body(XrtScheduler *s, XrtMainFailure *pending,
     XrtSynchronousRoot body, void *context) {
-    XrtManagedRoot *root = xrt_native_values_existing_root(s->values);
-    XrtManagedFrame *boundary = xrt_managed_frame_boundary(root);
+    XrtExecutionFrameBoundary caller = xrt_execution_frame_boundary(s->values);
     XrtExecutionFailure failure = {0};
     bool completed = guarded_drive_callback(s, body, context, &failure);
-    root = xrt_native_values_existing_root(s->values);
-    if (completed)
-        XR_CHECK(xrt_managed_frame_boundary(root) == boundary, "the callback leaves its synchronous frames");
-    else {
-        XR_CHECK(xrt_managed_frame_unwind(root, boundary) == XRT_MANAGED_OK, "the caller's frames outlive the callback");
-        main_park_failure(pending, &failure);
-    }
+    xrt_execution_finish_frames(caller, completed);
+    if (!completed) main_park_failure(pending, &failure);
     return completed;
 }
 

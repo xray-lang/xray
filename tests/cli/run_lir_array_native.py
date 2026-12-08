@@ -58,7 +58,7 @@ def main() -> None:
              "view_local", "mutable_i64_view", "mutable_byte_view", "mutable_byte_view_formal", "mutable_u32_view", "mutable_u64_view",
              "panic_mutable_byte_view_bounds",
              "view_late_callable", "view_scalar_callable_write", "view_scalar_branch_cells", "view_state_callback_read", "view_callback_relay", "view_callback_scalar_context", "view_call", "view_return", "view_loop", "view_copy", "view_module_alias",
-             "view_module_const", "view_conditional_cleanup", "view_phi", "view_phi_mixed", "view_copy_argument",
+             "view_module_const", "view_module_nullable_class", "view_conditional_cleanup", "view_phi", "view_phi_mixed", "view_copy_argument",
              "view_return_module_unrelated", "view_recursive_module_unrelated", "view_multiple_module_unrelated",
              "view_copy_unused_parameter", "view_call_module_write", "panic_nullable_view", "string_append_values", "string_append_ref",
              "string_join", "string_append_loop", "string_append_assignment", "string_append_grouping",

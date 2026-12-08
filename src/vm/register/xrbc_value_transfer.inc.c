@@ -318,7 +318,13 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_SLICE: {
         if (access.index==XR_LIR_SLICE_OP_CLEANUP) return true;
         const uint32_t *args=rbc_value_arguments(code,access);
-        if (access.index==XR_LIR_SLICE_OP_NEW || access.index==XR_LIR_SLICE_OP_MUT_NEW) {
+        if (access.index == XR_LIR_SLICE_OP_BUFFER_MUT_NEW) {
+            if (!rbc_value_flow_read(state, code, args[0], &incoming) ||
+                !rbc_value_flow_read(state, code, args[1], &incoming) ||
+                !rbc_value_flow_bits(state, code, args[2])) return false;
+        } else if (access.index==XR_LIR_SLICE_OP_BUFFER_NEW) {
+            if (!rbc_value_flow_read(state, code, args[0], &incoming)) return false;
+        } else if (access.index==XR_LIR_SLICE_OP_NEW || access.index==XR_LIR_SLICE_OP_MUT_NEW) {
             bool string=rbc_value_slice_string(access);
             bool binding;
             if (access.source==XR_LIR_STATE_REF) {
@@ -368,6 +374,9 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
                 .operation=XR_RBC_FUNCTION_SCOPE_LEAVE,.destination=access.other})) return false;
         return !access.source || rbc_value_flow_write(state,code,access.result,incoming);
     }
+    case XR_RBC_VALUE_GUARDED_UNIT_CALL:
+        return rbc_value_flow_read(state, code, access.source, &incoming) &&
+            rbc_value_flow_read(state, code, access.other, &incoming);
     case XR_RBC_VALUE_FUNCTION_CALL:
         if (!rbc_value_flow_read(state,code,access.source,&incoming)) return false;
         for (uint32_t p=0;p<access.count;++p)
@@ -423,8 +432,35 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_NET_CONNECT:
         return rbc_value_flow_read(state, code, access.source, &incoming) &&
             rbc_value_flow_bits(state, code, access.other) && rbc_value_flow_bits(state, code, access.window);
+    case XR_RBC_VALUE_NET_TCP_READ_OWNED: case XR_RBC_VALUE_NET_TLS_READ_OWNED:
+        return rbc_value_flow_read(state, code, access.source, &incoming) &&
+            rbc_value_flow_bits(state, code, access.other) && rbc_value_flow_bits(state, code, access.window);
+    case XR_RBC_VALUE_NET_TLS_HANDSHAKE:
+        return rbc_value_flow_read(state, code, access.source, &incoming) &&
+            rbc_value_flow_read(state, code, access.other, &incoming) &&
+            rbc_value_flow_bits(state, code, access.window) &&
+            rbc_value_flow_read(state, code, code->arguments[access.first], &incoming) &&
+            rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_BUFFER_BORROW_PTR:
         return rbc_value_flow_read(state, code, access.source, &incoming);
+    case XR_RBC_VALUE_BUFFER_PTR_READONLY: case XR_RBC_VALUE_BUFFER_PTR_OFFSET:
+    case XR_RBC_VALUE_BUFFER_PTR_LOAD: case XR_RBC_VALUE_BUFFER_PTR_STORE:
+        if (!rbc_value_flow_read(state, code, access.source, &incoming) ||
+            (access.other && !rbc_value_flow_bits(state, code, access.other))) return false;
+        if (access.operation == XR_RBC_VALUE_BUFFER_PTR_STORE)
+            return rbc_value_flow_bits(state, code, access.window);
+        return access.operation != XR_RBC_VALUE_BUFFER_PTR_LOAD ||
+            rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
+    case XR_RBC_VALUE_MEM_FENCE:
+        return rbc_value_flow_bits(state, code, access.source);
+    case XR_RBC_VALUE_BUFFER_PTR_COPY: case XR_RBC_VALUE_BUFFER_PTR_MOVE:
+        return rbc_value_flow_read(state, code, access.source, &incoming) &&
+            rbc_value_flow_read(state, code, access.other, &incoming) &&
+            rbc_value_flow_bits(state, code, access.window);
+    case XR_RBC_VALUE_BUFFER_RESIZE:
+        return rbc_value_flow_read(state, code, access.source, &incoming) &&
+            rbc_value_flow_bits(state, code, access.other) &&
+            rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_BUFFER_ALLOC:
         return rbc_value_flow_bits(state, code, access.source) &&
             (!access.other || rbc_value_flow_bits(state, code, access.other));
@@ -436,8 +472,9 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_HOST_PATH_CLASS:
     case XR_RBC_VALUE_NET_RESOLVE: case XR_RBC_VALUE_HOST_TEXT_RESULT:
         return rbc_value_flow_read(state, code, access.source, &incoming);
-    case XR_RBC_VALUE_HOST_CHDIR:
+    case XR_RBC_VALUE_HOST_CHDIR: case XR_RBC_VALUE_HOST_CHMOD:
         return rbc_value_flow_read(state, code, access.source, &incoming) &&
+            (!access.other || rbc_value_flow_bits(state, code, access.other)) &&
             rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_HOST_ENVIRONMENT_EDIT:
         return rbc_value_flow_read(state, code, access.source, &incoming) &&
@@ -457,8 +494,18 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_HOST_DIRECTORY_CLEANUP_CLOSE:
         return rbc_value_flow_bits(state, code, access.source);
+    case XR_RBC_VALUE_HOST_ONCE_GATE:
+        return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
+    case XR_RBC_VALUE_HOST_ONCE_ACQUIRE:
+        return rbc_value_flow_read(state, code, access.source, &incoming);
+    case XR_RBC_VALUE_HOST_PIPE_READ:
+        return rbc_value_flow_bits(state, code, access.source) && rbc_value_flow_bits(state, code, access.other);
+    case XR_RBC_VALUE_HOST_PIPE_WRITE:
+        return rbc_value_flow_bits(state, code, access.source) && rbc_value_flow_read(state, code, access.other, &incoming) &&
+            rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_HOST_PIPE_CLOSE:
         return rbc_value_flow_bits(state, code, access.source) &&
+            (!access.other || rbc_value_flow_bits(state, code, access.other)) &&
             rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_HOST_STRING_QUERY: case XR_RBC_VALUE_HOST_LOAD_AVERAGE:
     case XR_RBC_VALUE_HOST_ENVIRONMENT_SNAPSHOT:
@@ -561,12 +608,14 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     }
     case XR_RBC_VALUE_NET_CONN_CLOSE: case XR_RBC_VALUE_NET_LISTENER_CLOSE: case XR_RBC_VALUE_NET_ACCEPT:
         return rbc_value_flow_read(state, code, access.source, &incoming);
-    case XR_RBC_VALUE_NET_ACCEPT_DEADLINE:
+    case XR_RBC_VALUE_NET_ACCEPT_DEADLINE: case XR_RBC_VALUE_NET_CONN_SET_DEADLINE:
         return rbc_value_flow_read(state, code, access.source, &incoming) &&
             rbc_value_flow_bits(state, code, access.other) &&
+            (access.operation == XR_RBC_VALUE_NET_ACCEPT_DEADLINE || rbc_value_flow_bits(state, code, access.window)) &&
             rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_HOST_PATH_BOOL: case XR_RBC_VALUE_HOST_FILE_CLOSE:
-    case XR_RBC_VALUE_NET_CONN_CODE: case XR_RBC_VALUE_NET_LISTENER_PORT: case XR_RBC_VALUE_BUFFER_LENGTH:
+    case XR_RBC_VALUE_NET_CONN_CODE: case XR_RBC_VALUE_NET_CONN_IS_TLS:
+    case XR_RBC_VALUE_NET_LISTENER_PORT: case XR_RBC_VALUE_BUFFER_LENGTH:
         return rbc_value_flow_read(state,code,access.source,&incoming) &&
             (!access.other || rbc_value_flow_read(state,code,access.other,&incoming)) &&
             rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});

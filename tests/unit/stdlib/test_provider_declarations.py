@@ -39,7 +39,7 @@ class ProviderDeclarationTests(unittest.TestCase):
     def test_repository_inventory_has_every_private_leaf(self):
         from stdlibgen import parse_defs
         inventory = declaration_inventory(parse_defs(ROOT))
-        self.assertEqual(154, inventory["leaf_count"])
+        self.assertEqual(163, inventory["leaf_count"])
         expected_symbols = {
             "crypto.__fillRandomBytes", "mem.__alloc", "mem.__allocAligned",
             "mem.__allocZeroed", "mem.__bufferLength", "os.__getpid",

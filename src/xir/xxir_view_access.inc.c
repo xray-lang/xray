@@ -700,10 +700,11 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
                  * Ordinary IR, Cell origin and runtime publication checks retain authority. */
                 if (view_access_scalar_storage(scalar)) return XR_XIR_OK;
                 const XrXirTypeNode *array=xr_xir_type_node(types,scalar);
-                /* Publishing an owned Cell handle does not read its referent.
-                 * String, Class and scalar Array storage retain the same borrowed-descendant check. */
-                bool storage=scalar==XR_XIR_STRING || xr_xir_type_is_class(types,scalar) || (array && array->kind==XR_XIR_TYPE_ARRAY &&
-                    view_access_scalar_storage(array->element));
+                /* A nullable Class still carries only an owning instance
+                 * handle. Publishing its Cell does not access Class fields. */
+                bool storage=scalar==XR_XIR_STRING || xr_xir_type_is_class(types,scalar) ||
+                    xr_xir_type_is_class(types,xr_xir_nullable_element(types,scalar)) ||
+                    (array && array->kind==XR_XIR_TYPE_ARRAY && view_access_scalar_storage(array->element));
                 if (!storage) {
                     XrXirStatus classified=view_access_plain_storage(a,scalar,&storage);
                     if (classified!=XR_XIR_OK) return classified;

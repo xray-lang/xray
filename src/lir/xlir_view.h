@@ -34,11 +34,17 @@ typedef enum XrLirSliceOperation {
     XR_LIR_SLICE_OP_MUT_GET,
     XR_LIR_SLICE_OP_MUT_SET,
     XR_LIR_SLICE_OP_MUT_END,
+    XR_LIR_SLICE_OP_BUFFER_MUT_NEW,
+    XR_LIR_SLICE_OP_BUFFER_NEW,
     XR_LIR_SLICE_OP_COUNT
 } XrLirSliceOperation;
 static inline bool xr_lir_slice_role_creates(XrLirSliceOperation role) {
     return role == XR_LIR_SLICE_OP_NEW || role == XR_LIR_SLICE_OP_REBORROW ||
-        role == XR_LIR_SLICE_OP_BIND || role == XR_LIR_SLICE_OP_MUT_NEW;
+        role == XR_LIR_SLICE_OP_BIND || role == XR_LIR_SLICE_OP_MUT_NEW ||
+        role == XR_LIR_SLICE_OP_BUFFER_MUT_NEW || role == XR_LIR_SLICE_OP_BUFFER_NEW;
+}
+static inline bool xr_lir_slice_role_exclusive(XrLirSliceOperation role) {
+    return role >= XR_LIR_SLICE_OP_MUT_NEW && role <= XR_LIR_SLICE_OP_BUFFER_MUT_NEW;
 }
 static inline bool xr_lir_slice_role_ends(XrLirSliceOperation role) {
     return role == XR_LIR_SLICE_OP_END || role == XR_LIR_SLICE_OP_MUT_END;
@@ -50,6 +56,7 @@ typedef struct XrLirSliceIntrinsic {
     /* NEW reads an actual String Cell or Array binding. MUT_NEW requires
      * the exact owned local byte Array binding.
      * State reads require the exact slot payload and element, not write access.
+     * Both Buffer constructors require the governed private storage handle.
      * Other roles consume a Slice and require TYPE_INVALID here. */
     XrLirType binding_type;
     bool state_string;

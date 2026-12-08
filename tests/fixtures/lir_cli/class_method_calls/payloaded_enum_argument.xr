@@ -1,0 +1,16 @@
+enum Kind { First { text: string }, Second }
+
+class Collector {
+    add(kind: Kind) {
+        match (kind) {
+            Kind.First { text } => print(text),
+            Kind.Second => print("second"),
+        }
+    }
+}
+
+fn probe(collector: Collector, kind: Kind) {
+    collector.add(kind)
+}
+
+probe(Collector(), Kind.First { text: "value" })

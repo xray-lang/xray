@@ -226,19 +226,17 @@ static void failed_preparation(void){
 }
 
 typedef struct PipeChild { HANDLE process,job; } PipeChild;
-static bool spawn_child(XrOsPipeOwner *owner,bool writer,PipeChild *child){
- intptr_t raw=0;HANDLE redirect=NULL,null=NULL,job=NULL;STARTUPINFOEXW startup={0};PROCESS_INFORMATION process={0};
+static bool spawn_child_on_handle(intptr_t raw,bool writer,PipeChild *child){
+ HANDLE redirect=NULL,null=NULL,job=NULL;STARTUPINFOEXW startup={0};PROCESS_INFORMATION process={0};
  LPPROC_THREAD_ATTRIBUTE_LIST attributes=NULL;SIZE_T bytes=0;bool initialized=false,okay=false;
  wchar_t path[32768],command[32768];DWORD count=GetModuleFileNameW(NULL,path,32768);
- if(!count||count>=32768||swprintf_s(command,32768,L"\"%ls\" --child-%ls",path,owner?(writer?L"write":L"read"):L"neutral")<0)goto done;
- if(owner){
-  if(xr_os_io_pipe_borrow(owner,writer?XR_OS_PIPE_WRITE:XR_OS_PIPE_READ,&raw)!=XR_OS_IO_OK)goto done;
-  if(!DuplicateHandle(GetCurrentProcess(),(HANDLE)raw,GetCurrentProcess(),&redirect,0,TRUE,DUPLICATE_SAME_ACCESS))goto done;
- }
+ if(!count||count>=32768||swprintf_s(command,32768,L"\"%ls\" --child-%ls",path,raw?(writer?L"write":L"read"):L"neutral")<0)goto done;
+ if(raw&&!DuplicateHandle(GetCurrentProcess(),(HANDLE)raw,GetCurrentProcess(),&redirect,0,TRUE,DUPLICATE_SAME_ACCESS))
+  goto done;
  SECURITY_ATTRIBUTES security={sizeof(security),NULL,TRUE};
  null=CreateFileW(L"NUL",GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&security,OPEN_EXISTING,0,NULL);
  if(null==INVALID_HANDLE_VALUE){null=NULL;goto done;}
- if(!owner&&!DuplicateHandle(GetCurrentProcess(),null,GetCurrentProcess(),&redirect,0,TRUE,DUPLICATE_SAME_ACCESS))goto done;
+ if(!raw&&!DuplicateHandle(GetCurrentProcess(),null,GetCurrentProcess(),&redirect,0,TRUE,DUPLICATE_SAME_ACCESS))goto done;
  job=CreateJobObjectW(NULL,NULL);if(!job)goto done;JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits={0};
  limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;if(!SetInformationJobObject(job,JobObjectExtendedLimitInformation,&limits,sizeof(limits)))goto done;
  (void)InitializeProcThreadAttributeList(NULL,1,0,&bytes);attributes=xr_malloc(bytes);if(!attributes)goto done;
@@ -254,6 +252,11 @@ done:
  if(process.hThread)CloseHandle(process.hThread);
  if(job)CloseHandle(job);if(redirect)CloseHandle(redirect);if(null)CloseHandle(null);
  if(initialized)DeleteProcThreadAttributeList(attributes);xr_free(attributes);return okay;
+}
+static bool spawn_child(XrOsPipeOwner *owner,bool writer,PipeChild *child){
+ intptr_t source = 0;
+ return (!owner || xr_os_io_pipe_borrow(owner,writer?XR_OS_PIPE_WRITE:XR_OS_PIPE_READ,&source)==XR_OS_IO_OK) &&
+    spawn_child_on_handle(source,writer,child);
 }
 static void join_child(PipeChild *child){
  DWORD waited=WaitForSingleObject(child->process,30000),code=1;
@@ -277,9 +280,21 @@ static int child_main(bool writer){
  while((count=fread(buffer,1,sizeof(buffer),stdin))!=0){CHECK(total<=sizeof(expected)&&count<=sizeof(expected)-total&&!memcmp(buffer,expected+total,count));total+=count;}
  CHECK(!ferror(stdin)&&total==sizeof(expected));return 0;
 }
-static void child_stdio(bool writer){
- XrOsPipeOwner owner={0};open_pipe(&owner);PipeChild child={0};CHECK(spawn_child(&owner,writer,&child));
- close_end(&owner,writer?XR_OS_PIPE_WRITE:XR_OS_PIPE_READ);
+static void child_stdio(bool writer,bool alias){
+ XrOsPipeOwner owner={0};open_pipe(&owner);PipeChild child={0};
+ XrOsPipeEnd redirected=writer?XR_OS_PIPE_WRITE:XR_OS_PIPE_READ;
+ if(alias){
+  XrOsPipeEndCopy source={0};CHECK(xr_os_io_pipe_copy_end(&owner,redirected,&source)==XR_OS_IO_OK);
+  DWORD flags;CHECK(GetHandleInformation((HANDLE)source.handle,&flags)&&!(flags&HANDLE_FLAG_INHERIT));
+  close_end(&owner,redirected);
+  CHECK(spawn_child_on_handle(source.handle,writer,&child));
+  atomic_store_explicit(&fail_pipe_close,true,memory_order_release);
+  CHECK(xr_os_io_pipe_end_copy_close(&source)==XR_OS_IO_IO&&source.anchor==&source&&source.handle);
+  CHECK(xr_os_io_pipe_end_copy_close(&source)==XR_OS_IO_OK&&!source.anchor&&!source.handle);
+ }else{
+  CHECK(spawn_child(&owner,writer,&child));
+  close_end(&owner,redirected);
+ }
  uint8_t data[53],expected[53];bytes_fill(data);memcpy(expected,data,sizeof(data));XrOsPipeOperation operation={0};
  XrOsPipeRequest request={.end=writer?XR_OS_PIPE_READ:XR_OS_PIPE_WRITE,
      .bytes=writer?NULL:data,.length=writer?128u:53u};
@@ -292,9 +307,26 @@ static void child_stdio(bool writer){
  dispose_pipe(&owner);CHECK(!live_blocks);
 }
 #else
+#include <errno.h>
 #include <spawn.h>
 #include <sys/wait.h>
+#include "os/os_pipe.h"
+
+static bool fail_retired_close;
+
+static int pipe_posix_probe_close(XrPipeHandle handle) {
+    int result = xr_pipe_close(handle);
+    if (result == 0 && fail_retired_close) {
+        fail_retired_close = false;
+        errno = EIO;
+        return -1;
+    }
+    return result;
+}
+
+#define xr_pipe_close pipe_posix_probe_close
 #include "os/unix/pipe_owned_unix.c"
+#undef xr_pipe_close
 #include "pipe_probe_posix_cases.h"
 
 extern char **environ;
@@ -355,6 +387,19 @@ static void pipe_owned_posix(void) {
     CHECK(!memcmp(result, bytes, sizeof(bytes)) && xr_pipe_read(reader, result, sizeof(result)) == 0);
     CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed && !budget.live);
     CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed);
+}
+
+static void pipe_posix_close_reports_retirement(void) {
+    PipeTestBudget budget = {0};
+    XrOsIoPolicy memory = {&budget, pipe_test_alloc, pipe_test_free};
+    XrOsPipeOwner owner = {0};
+    bool opened = false, closed = false;
+    CHECK(xr_os_io_pipe_open(&memory, NULL, &owner, &opened) == XR_OS_IO_OK && opened);
+    fail_retired_close = true;
+    CHECK(xr_os_io_pipe_close_end(&owner, XR_OS_PIPE_WRITE, &closed) == XR_OS_IO_IO && closed);
+    intptr_t writer = -1;
+    CHECK(!fail_retired_close && xr_os_io_pipe_borrow(&owner, XR_OS_PIPE_WRITE, &writer) == XR_OS_IO_BAD_ARGUMENT);
+    CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed && !budget.live);
 }
 
 static XrOsPipeProgress pipe_posix_finish_at(XrOsPipeOperation *operation, int caller_line) {
@@ -481,6 +526,49 @@ static void pipe_posix_workers(void) {
     check_completions(&notifications, 1, 23);
 }
 
+/* Use a genuine nonblocking descriptor to obtain a positive short write.
+ * The production provider still owns and returns that one syscall's progress. */
+static void pipe_posix_partial_write(void) {
+    PipeTestBudget budget = {0};
+    const XrOsIoPolicy memory = {&budget, pipe_test_alloc, pipe_test_free};
+    XrOsPipeOwner owner = {0};
+    bool opened = false, closed = false;
+    CHECK(xr_os_io_pipe_open(&memory, NULL, &owner, &opened) == XR_OS_IO_OK && opened);
+    intptr_t reader = -1, writer = -1;
+    CHECK(xr_os_io_pipe_borrow(&owner, XR_OS_PIPE_READ, &reader) == XR_OS_IO_OK);
+    CHECK(xr_os_io_pipe_borrow(&owner, XR_OS_PIPE_WRITE, &writer) == XR_OS_IO_OK);
+    int flags = fcntl((int)writer, F_GETFL);
+    CHECK(flags >= 0 && fcntl((int)writer, F_SETFL, flags | O_NONBLOCK) == 0);
+
+    const size_t length = 2 * 1024 * 1024;
+    uint8_t *bytes = xr_malloc(length);
+    CHECK(bytes);
+    for (size_t index = 0; index < length; ++index) bytes[index] = (uint8_t)(index * 13u);
+    XrOsPipeOperation operation = {0};
+    const XrOsPipeRequest write = {.end=XR_OS_PIPE_WRITE, .bytes=bytes, .length=length};
+    CHECK(xr_os_io_pipe_begin(&owner, &write, NULL, &operation) == XR_OS_IO_OK);
+    xr_free(bytes);
+    const XrOsPipeProgress progress = pipe_posix_finish(&operation);
+    CHECK(progress.status == XR_OS_IO_OK && progress.count > 0 && progress.count < length);
+    pipe_posix_close_operation(&operation);
+    CHECK(fcntl((int)writer, F_SETFL, flags) == 0);
+    CHECK(xr_os_io_pipe_close_end(&owner, XR_OS_PIPE_WRITE, &closed) == XR_OS_IO_OK && closed);
+
+    size_t consumed = 0;
+    uint8_t buffer[4096];
+    for (;;) {
+        int64_t count = xr_pipe_read(reader, buffer, sizeof(buffer));
+        CHECK(count >= 0);
+        if (!count) break;
+        for (size_t index = 0; index < (size_t)count; ++index)
+            CHECK(buffer[index] == (uint8_t)((consumed + index) * 13u));
+        consumed += (size_t)count;
+        CHECK(consumed <= progress.count);
+    }
+    CHECK(consumed == progress.count);
+    CHECK(xr_os_io_pipe_dispose(&owner, &closed) == XR_OS_IO_OK && closed && !budget.live);
+}
+
 static void pipe_posix_cancel_full_write(void) {
     PipeTestBudget budget = {0};
     const XrOsIoPolicy memory = {&budget, pipe_test_alloc, pipe_test_free};
@@ -560,7 +648,10 @@ int main(int argc,char **argv){
  CHECK(argc==1);caller_thread=GetCurrentThreadId();native_services_baseline();
  DWORD before=0,after=0;CHECK(GetProcessHandleCount(GetCurrentProcess(),&before));
  failed_preparation();byte_operations(false);byte_operations(true);result_while_notifying();
- cancellation_and_close();child_stdio(true);child_stdio(false);
+ cancellation_and_close();child_stdio(true,false);
+ child_stdio(false,false);
+ child_stdio(true,true);
+ child_stdio(false,true);
  CHECK(GetProcessHandleCount(GetCurrentProcess(),&after)&&after==before&&!live_blocks);
 #else
  if (argc == 2 && !strcmp(argv[1], "--child-write"))
@@ -572,7 +663,9 @@ int main(int argc,char **argv){
  }
  CHECK(argc == 1);
  pipe_owned_posix();
+ pipe_posix_close_reports_retirement();
  pipe_posix_workers();
+ pipe_posix_partial_write();
  pipe_posix_cancel_full_write();
  pipe_posix_child_stdio(argv[0], true);
  pipe_posix_child_stdio(argv[0], false);

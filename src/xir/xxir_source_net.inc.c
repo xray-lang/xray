@@ -15,9 +15,9 @@ static bool source_net_callable(SourceContext *ctx, uint32_t id,
         return source_fail(ctx, NULL, XR_XIR_BUDGET, "net native callable inventory exhausted");
     const char *name = source_owned_text(ctx, native->member->name);
     const char *signature = source_owned_text(ctx, native->member->signature);
-    XrXirType *parameters = source_alloc(ctx, count, sizeof(*parameters));
-    if (!name || !signature || !parameters) return false;
-    memcpy(parameters, types, count * sizeof(*parameters));
+    XrXirType *parameters = count ? source_alloc(ctx, count, sizeof(*parameters)) : NULL;
+    if (!name || !signature || (count && !parameters)) return false;
+    if (count) memcpy(parameters, types, count * sizeof(*parameters));
     SourceName *symbol = add_module_name(ctx, m, name, NULL);
     if (!symbol) return false;
     uint32_t index = ctx->function_count++;
@@ -70,6 +70,7 @@ static bool source_net_declare(SourceContext *ctx) {
         if (!source_request_poll(ctx, NULL)) return false;
         if (!source_net_module(ctx, m)) continue;
         ctx->module = m;
+        if (!source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_HAS_TLS, NULL, 0, XR_XIR_BOOL)) return false;
         XrXirType result = XR_XIR_UNIT;
         const XrXirType host[] = {XR_XIR_STRING};
         if (!source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_STRING}, &result) ||
@@ -82,9 +83,24 @@ static bool source_net_declare(SourceContext *ctx) {
         if (!source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONNECT_FD, connect, 3, storage->type) ||
             !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE, connected, 1, XR_XIR_I64)) return false;
         SourceName *wrapper = find_name(ctx, ctx->names[m], "NetConn");
-        if (wrapper && (wrapper->kind != SOURCE_NOMINAL ||
-            !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_CLOSE, &wrapper->type, 1, XR_XIR_UNIT)))
-            return false;
+        if (wrapper) {
+            XrXirType wire, received;
+            if (wrapper->kind != SOURCE_NOMINAL ||
+                !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_CLOSE, &wrapper->type, 1, XR_XIR_UNIT) ||
+                !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_IS_TLS, &wrapper->type, 1, XR_XIR_BOOL) ||
+                !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_U8}, &wire) ||
+                !source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=wire}, &received))
+                return false;
+            const XrXirType deadlines[] = {wrapper->type, XR_XIR_I64, XR_XIR_I64};
+            if (!source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_CONN_SET_DEADLINE, deadlines, 3, XR_XIR_BOOL))
+                return false;
+            const XrXirType handshake[] = {wrapper->type, XR_XIR_STRING, XR_XIR_I64, wire};
+            const XrXirType read[] = {wrapper->type, XR_XIR_I64, XR_XIR_I64};
+            if (!source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TLS_HANDSHAKE, handshake, 4, XR_XIR_I64) ||
+                !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TLS_READ_OWNED, read, 3, received) ||
+                !source_net_callable(ctx, XR_NATIVE_CALLABLE_NET_TCP_READ_OWNED, read, 3, received))
+                return false;
+        }
         if (!source_net_listener_declare(ctx, m, storage->type)) return false;
     }
     ctx->module = saved_module;

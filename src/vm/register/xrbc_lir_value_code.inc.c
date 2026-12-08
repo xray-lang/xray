@@ -87,9 +87,11 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
             XrLirInstructionView instruction; xr_lir_instruction_view(c->input,block,n,&instruction);
             if (rbc_lir_owned_spawn(c, &instruction) || instruction.op == XR_LIR_HOST_PROCESS_EXIT ||
                 instruction.op == XR_LIR_HOST_PROCESS_SIGNAL ||
-                instruction.op == XR_LIR_UNICODE_HAS_PROPERTY ||
+                instruction.op == XR_LIR_UNICODE_HAS_PROPERTY || instruction.op == XR_LIR_MEM_FENCE ||
                 instruction.op == XR_LIR_HOST_DIRECTORY || instruction.op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE ||
                 instruction.op == XR_LIR_HOST_PIPE_OPEN || instruction.op == XR_LIR_HOST_PIPE_CLOSE ||
+                instruction.op == XR_LIR_HOST_PIPE_READ || instruction.op == XR_LIR_HOST_PIPE_WRITE ||
+                instruction.op == XR_LIR_HOST_ONCE_GATE || instruction.op == XR_LIR_HOST_ONCE_ACQUIRE ||
                 instruction.op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
                 (instruction.op >= XR_LIR_HOST_DIRECTORY_FRAME && instruction.op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
                 instruction.op == XR_LIR_CHECKED_EMPTY_ARRAY || instruction.op == XR_LIR_CHECKED_ARRAY_PUSH ||
@@ -614,6 +616,17 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             }
         }
         break;
+    case XR_LIR_GUARDED_UNIT_CALL: {
+        XrLirInstructionView cleanup;
+        if (!xr_lir_class_bool_cleanup(c->input, i->callee, &cleanup))
+            return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "guarded callback lost its registered release");
+        access.operation = XR_RBC_VALUE_GUARDED_UNIT_CALL;
+        access.index = rbc_lir_callable_ordinal(c, rbc_lir_value_type(c, i->operands[0])) + 1;
+        access.first = (uint32_t)cleanup.bits;
+        access.count = (uint32_t)(cleanup.bits >> 32);
+        access.window = 0;
+        break;
+    }
     case XR_LIR_FUNCTION_REF: case XR_LIR_FUNCTION_WEAKEN: case XR_LIR_FUNCTION_BIND:
     case XR_LIR_FUNCTION_SCOPE_LEAVE: case XR_LIR_CALL_INDIRECT:
         if (i->op==XR_LIR_FUNCTION_BIND && !rbc_lir_callable_type(c->input,i->type)) return true;
@@ -796,8 +809,37 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             i->op == XR_LIR_BUFFER_LENGTH ? XR_RBC_VALUE_BUFFER_LENGTH : XR_RBC_VALUE_BUFFER_BORROW_PTR;
         access.index = (uint32_t)i->bits;
         break;
+    case XR_LIR_BUFFER_RESIZE:
+        access.operation = XR_RBC_VALUE_BUFFER_RESIZE;
+        access.index = (uint32_t)i->bits;
+        break;
+    case XR_LIR_BUFFER_PTR_READONLY:
+        access.operation = XR_RBC_VALUE_BUFFER_PTR_READONLY;
+        break;
+    case XR_LIR_BUFFER_PTR_OFFSET:
+        access.operation = XR_RBC_VALUE_BUFFER_PTR_OFFSET;
+        break;
+    case XR_LIR_BUFFER_PTR_LOAD:
+        access.operation = XR_RBC_VALUE_BUFFER_PTR_LOAD;
+        break;
+    case XR_LIR_BUFFER_PTR_STORE:
+        access.operation = XR_RBC_VALUE_BUFFER_PTR_STORE;
+        access.window = i->operands[2];
+        break;
+    case XR_LIR_MEM_FENCE:
+        access.operation = XR_RBC_VALUE_MEM_FENCE;
+        break;
+    case XR_LIR_BUFFER_PTR_COPY: case XR_LIR_BUFFER_PTR_MOVE:
+        access.operation = i->op == XR_LIR_BUFFER_PTR_COPY ? XR_RBC_VALUE_BUFFER_PTR_COPY : XR_RBC_VALUE_BUFFER_PTR_MOVE;
+        access.window = i->operands[2];
+        break;
     case XR_LIR_NET_LISTEN:
         access.operation = XR_RBC_VALUE_NET_LISTEN;
+        access.index = (uint32_t)i->bits;
+        access.window = i->operands[2];
+        break;
+    case XR_LIR_NET_CONN_SET_DEADLINE:
+        access.operation = XR_RBC_VALUE_NET_CONN_SET_DEADLINE;
         access.index = (uint32_t)i->bits;
         access.window = i->operands[2];
         break;
@@ -805,10 +847,27 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = i->op == XR_LIR_NET_ACCEPT ? XR_RBC_VALUE_NET_ACCEPT : XR_RBC_VALUE_NET_ACCEPT_DEADLINE;
         access.index = (uint32_t)i->bits;
         break;
+    case XR_LIR_NET_CONN_IS_TLS:
+        access.operation = XR_RBC_VALUE_NET_CONN_IS_TLS;
+        access.index = (uint32_t)i->bits;
+        break;
     case XR_LIR_NET_CONN_CLOSE: case XR_LIR_NET_LISTENER_PORT: case XR_LIR_NET_LISTENER_CLOSE:
         access.operation = i->op == XR_LIR_NET_CONN_CLOSE ? XR_RBC_VALUE_NET_CONN_CLOSE :
             i->op == XR_LIR_NET_LISTENER_PORT ? XR_RBC_VALUE_NET_LISTENER_PORT : XR_RBC_VALUE_NET_LISTENER_CLOSE;
         access.index = (uint32_t)i->bits;
+        break;
+    case XR_LIR_NET_TCP_READ_OWNED: case XR_LIR_NET_TLS_READ_OWNED:
+        access.operation = i->op == XR_LIR_NET_TCP_READ_OWNED ?
+            XR_RBC_VALUE_NET_TCP_READ_OWNED : XR_RBC_VALUE_NET_TLS_READ_OWNED;
+        access.index = (uint32_t)i->bits;
+        access.window = i->operands[2];
+        break;
+    case XR_LIR_NET_TLS_HANDSHAKE:
+        access.operation = XR_RBC_VALUE_NET_TLS_HANDSHAKE;
+        access.index = (uint32_t)i->bits;
+        access.window = i->operands[2];
+        access.count = 1;
+        if (!rbc_lir_value_arguments(c, i->operands + 3, access.count, &access.first)) return false;
         break;
     case XR_LIR_NET_CONNECT: case XR_LIR_NET_CONN_CODE:
         access.operation = i->op == XR_LIR_NET_CONNECT ? XR_RBC_VALUE_NET_CONNECT : XR_RBC_VALUE_NET_CONN_CODE;
@@ -838,8 +897,8 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_HOST_STRING_QUERY;
         access.index = (uint32_t)i->bits;
         break;
-    case XR_LIR_HOST_CHDIR:
-        access.operation = XR_RBC_VALUE_HOST_CHDIR;
+    case XR_LIR_HOST_CHDIR: case XR_LIR_HOST_CHMOD:
+        access.operation = i->op == XR_LIR_HOST_CHMOD ? XR_RBC_VALUE_HOST_CHMOD : XR_RBC_VALUE_HOST_CHDIR;
         access.index = (uint32_t)i->bits;
         break;
     case XR_LIR_HOST_ENVIRONMENT_SNAPSHOT:
@@ -856,8 +915,17 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_HOST_PROCESS_EXIT:
         access.operation = XR_RBC_VALUE_HOST_PROCESS_EXIT;
         break;
+    case XR_LIR_HOST_ONCE_GATE: case XR_LIR_HOST_ONCE_ACQUIRE:
+        access.operation = i->op == XR_LIR_HOST_ONCE_GATE ?
+            XR_RBC_VALUE_HOST_ONCE_GATE : XR_RBC_VALUE_HOST_ONCE_ACQUIRE;
+        access.index = (uint32_t)i->bits;
+        break;
     case XR_LIR_HOST_PIPE_OPEN: case XR_LIR_HOST_PIPE_CLOSE:
         access.operation = i->op == XR_LIR_HOST_PIPE_OPEN ? XR_RBC_VALUE_HOST_PIPE_OPEN : XR_RBC_VALUE_HOST_PIPE_CLOSE;
+        access.index = (uint32_t)i->bits;
+        break;
+    case XR_LIR_HOST_PIPE_READ: case XR_LIR_HOST_PIPE_WRITE:
+        access.operation = i->op == XR_LIR_HOST_PIPE_READ ? XR_RBC_VALUE_HOST_PIPE_READ : XR_RBC_VALUE_HOST_PIPE_WRITE;
         access.index = (uint32_t)i->bits;
         break;
     case XR_LIR_HOST_TEXT_RESULT:

@@ -900,6 +900,36 @@ static void nested_dynamic_sums(void) {
     xrt_value_plan_drop(number); xrt_value_plan_drop(text); fixture_done(&f);
     puts("nested dynamic sums, zero-width tags and retain rollback passed");
 }
+static void record_with_task_array(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX, true);
+    XrtValuePlan *tasks = reference(&fixture, XRT_VALUE_ARRAY_TASK_I64);
+    XrtValueSlotSpec field = {tasks, 0, "tasks", 5, 0};
+    size_t offset = 0;
+    XrtValuePlanSpec spec = {.kind=XRT_VALUE_RECORD, .size=sizeof(void *), .alignment=alignof(void *),
+        .fields=&field, .field_count=1, .owned_offsets=&offset, .owned_count=1};
+    XrtValuePlan *record = new_plan(&fixture, spec);
+
+    XrtManagedHeader *other = owned_string(&fixture, "not a task array");
+    XrtManagedHeader *copy = NULL;
+    STATUS(xrt_value_copy_empty(record, &other, &copy), XRT_MANAGED_ARGUMENT);
+    CHECK(other && !copy);
+    xrt_managed_drop(other);
+
+    XrtValuePlan *empty = NULL;
+    field.flags = XRT_VALUE_FIELD_MUTABLE;
+    STATUS(xrt_value_plan_new(fixture.billing, &spec, &empty), XRT_MANAGED_ARGUMENT);
+    CHECK(!empty);
+    spec = (XrtValuePlanSpec){.kind=XRT_VALUE_CLASS, .size=sizeof(void *), .alignment=alignof(void *),
+        .element=record, .owned_offsets=&offset, .owned_count=1};
+    STATUS(xrt_value_plan_new(fixture.billing, &spec, &empty), XRT_MANAGED_ARGUMENT);
+    CHECK(!empty);
+
+    xrt_value_plan_drop(record);
+    xrt_value_plan_drop(tasks);
+    fixture_done(&fixture);
+}
+
 static void record_with_string_array_enum(void) {
     Fixture f; fixture_init(&f, SIZE_MAX, true);
     XrtValuePlan *array = reference(&f, XRT_VALUE_ARRAY_STRING), *text = reference(&f, XRT_VALUE_STRING);
@@ -1073,30 +1103,40 @@ static void path_segment_array_image(void) {
     const XrtValueImage image = {.types=types,.type_count=4,.slots=fields,.slot_count=2,
         .owned_offsets=owned,.owned_count=1,.variants=variants,.variant_count=2};
     XrtValueImagePlans *plans = NULL;
+    CHECK(xrt_value_image_path_segment(&image, 2));
     CHECK(xrt_value_image_inline_array_element(&image, 2));
     OK(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans));
     xrt_value_image_drop(&plans);
     same_bill(&fixture, baseline);
 
     types[0].kind = XRT_VALUE_F64;
-    CHECK(!xrt_value_image_inline_array_element(&image, 2));
-    STATUS(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans), XRT_MANAGED_ARGUMENT);
-    CHECK(!plans);
+    CHECK(!xrt_value_image_path_segment(&image, 2));
+    CHECK(xrt_value_image_array_sum_shape(&image, 2));
+    OK(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans));
+    xrt_value_image_drop(&plans);
     types[0].kind = XRT_VALUE_I64;
     types[2].sum_tag_size = 2;
-    CHECK(!xrt_value_image_inline_array_element(&image, 2));
+    CHECK(!xrt_value_image_path_segment(&image, 2));
+    types[2].sum_tag_size = 3;
     STATUS(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans), XRT_MANAGED_ARGUMENT);
     CHECK(!plans);
     types[2].sum_tag_size = 1;
     fields[0].type = 2;
     fields[1].type = 1;
-    CHECK(!xrt_value_image_inline_array_element(&image, 2));
+    CHECK(!xrt_value_image_path_segment(&image, 2));
+    CHECK(xrt_value_image_array_sum_shape(&image, 2));
+    OK(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans));
+    xrt_value_image_drop(&plans);
     fields[1].type = 2;
     fields[0].type = 3;
     CHECK(!xrt_value_image_inline_array_element(&image, 2));
+    STATUS(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans), XRT_MANAGED_ARGUMENT);
+    CHECK(!plans);
     fields[0].type = 1;
     variants[0].field_count = 2;
-    CHECK(!xrt_value_image_inline_array_element(&image, 2));
+    CHECK(!xrt_value_image_path_segment(&image, 2));
+    STATUS(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans), XRT_MANAGED_ARGUMENT);
+    CHECK(!plans);
     same_bill(&fixture, baseline);
     fixture_done(&fixture);
 }
@@ -1368,6 +1408,7 @@ int main(void) {
     inline_owners(); retain_failure_and_alias(); nullable_values(); typed_metadata_and_code(); function_shape_admission();
     failures_and_admission(); deep_metadata();
     dynamic_sum_admission(); dynamic_sum_values(); optional_dynamic_sum(); nested_dynamic_sums(); dynamic_sum_image();
+    record_with_task_array();
     record_with_string_array_enum();
     json_scalar_image(); path_segment_array_image(); nested_array_aggregate_fields();
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_F64);

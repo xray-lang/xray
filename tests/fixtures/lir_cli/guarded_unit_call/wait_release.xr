@@ -1,0 +1,101 @@
+final class Gate {
+    private const held: Atomic<bool>
+
+    init(held: Atomic<bool>) { this.held = held }
+
+    run(body: fn()) {
+        this.held.store(true, Ordering.Release)
+        defer { this.held.store(false, Ordering.Release) }
+        body()
+    }
+}
+
+const held = Atomic<bool>(false)
+const nestedHeld = Atomic<bool>(false)
+const waiting = Atomic<bool>(false)
+
+fn panicWorker(outer: Atomic<bool>, number: i64) {
+    const gate = Gate(outer)
+    gate.run(() => {
+        const nested = Gate(nestedHeld)
+        nested.run(() => {
+            Task.yieldNow()
+            assert(number == 0, "callback-${number}-界")
+        })
+    })
+}
+
+fn cancelWorker(gateHeld: Atomic<bool>) -> i64 {
+    const gate = Gate(gateHeld)
+    gate.run(() => {
+        waiting.store(true, Ordering.Release)
+        while (true) { Task.yieldNow() }
+    })
+    return 0
+}
+
+fn stopWorker(task: Task<i64>, entered: Atomic<bool>) {
+    while (!entered.load(Ordering.Acquire)) { Task.yieldNow() }
+    assert(held.load(Ordering.Acquire))
+    var local = task
+    local.cancel()
+}
+
+fn run() {
+    var failed = go panicWorker(held, 17)
+    match (failed.awaitResult()) {
+        TaskResult.Panic { info } => {
+            print(info.code)
+            print(info.message)
+        },
+        _ => print(-2),
+    }
+    print(nestedHeld.load(Ordering.Acquire))
+    print(held.load(Ordering.Acquire))
+
+    var cancelled = go cancelWorker(held)
+    var stopper = go stopWorker(cancelled, waiting)
+    match (cancelled.awaitResult()) {
+        TaskResult.Cancelled => print(1),
+        _ => print(-3),
+    }
+    await stopper
+    print(held.load(Ordering.Acquire))
+}
+
+fn scopeMember() {
+    Task.yieldNow()
+    assert(held.load(Ordering.Acquire))
+    assert(false, "scoped member")
+}
+
+fn inScope() {
+    const gate = Gate(held)
+    gate.run(() => {
+        scope { go scopeMember() }
+    })
+}
+
+fn scopeTrial() {
+    var worker = go inScope()
+    match (worker.awaitResult()) {
+        TaskResult.Panic { info } => print(info.message),
+        _ => print(-10),
+    }
+    print(held.load(Ordering.Acquire))
+}
+
+fn trial() {
+    scopeTrial()
+    run()
+    const gate = Gate(held)
+    gate.run(() => {
+        Task.yieldNow()
+        print(held.load(Ordering.Acquire))
+        Task.yieldNow()
+        print(29)
+    })
+    print(held.load(Ordering.Acquire))
+}
+
+trial()

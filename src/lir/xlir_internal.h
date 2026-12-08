@@ -218,8 +218,8 @@ XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *, const XrLirFunction
 /* An operation that can park the current physical activation by itself. */
 static inline bool xr_lir_internal_suspend_point(XrLirOp op) {
     return op == XR_LIR_TASK_YIELD || op == XR_LIR_SCOPE_JOIN || op == XR_LIR_NET_RESOLVE || op == XR_LIR_NET_CONNECT ||
-        op == XR_LIR_NET_ACCEPT ||
-        op == XR_LIR_GENERATOR_YIELD || xr_lir_channel_wait_guard(op) || op == XR_LIR_CHANNEL_SEND ||
+        op == XR_LIR_NET_ACCEPT || op == XR_LIR_NET_TLS_HANDSHAKE || op == XR_LIR_NET_TLS_READ_OWNED || op == XR_LIR_NET_TCP_READ_OWNED || op == XR_LIR_HOST_PIPE_READ || op == XR_LIR_HOST_PIPE_WRITE ||
+        op == XR_LIR_HOST_ONCE_ACQUIRE || op == XR_LIR_GENERATOR_YIELD || xr_lir_channel_wait_guard(op) || op == XR_LIR_CHANNEL_SEND ||
         op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR || op == XR_LIR_CHANNEL_SEND_TIMEOUT ||
         op == XR_LIR_CHANNEL_RECV_TIMEOUT || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP ||
         op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
@@ -378,12 +378,20 @@ static inline bool xr_lir_internal_state_group_leaf(const XrLirModule *m, XrLirT
     return type == XR_LIR_I64 || type == XR_LIR_I1 || type == XR_LIR_F64 ||
         xr_lir_internal_optional_i64_field(m, type);
 }
+XR_FUNC XrLirStatus xr_lir_internal_recursive_array_sum(XrLirModule *, const XrLirRecordIdentity *,
+    XrLirRecordField *, uint32_t field_count, const XrLirSumVariant *, uint32_t variant_count, XrLirType *);
+XR_FUNC bool xr_lir_recursive_array_sum_type(const XrLirModule *, XrLirType);
 XR_FUNC XrLirStatus xr_lir_internal_payloadless_enum_type(XrLirModule *, const XrLirRecordIdentity *,
     const XrLirSumVariant *, uint32_t variant_count, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_internal_json_scalar_type(XrLirModule *, XrLirType *);
+static inline bool xr_lir_recursive_optional(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
+    return data && data->shape.kind == XR_LIR_TYPE_NULLABLE && xr_lir_recursive_array_sum_type(m, data->shape.element);
+}
 static inline bool xr_lir_internal_class_only_field(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
     return xr_lir_internal_optional_i64_field(m, type) || xr_lir_json_scalar_type(m, type) ||
+        xr_lir_recursive_optional(m, type) ||
         (data && data->shape.kind == XR_LIR_TYPE_SUM && data->record.name &&
             !data->record.argument_count && !data->fields);
 }
@@ -436,6 +444,9 @@ static inline bool xr_lir_class_reference_field_type(const XrLirModule *m, XrLir
     return xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type) &&
         !xr_lir_task_key_argument(m, type);
 }
+static inline bool xr_lir_recursive_array_element(const XrLirModule *m, XrLirType element) {
+    return xr_lir_recursive_array_sum_type(m, element) && xr_lir_inline_array_ordinal(m, element);
+}
 static inline bool xr_lir_class_inline_array_element(const XrLirModule *m, XrLirType element) {
     return xr_lir_class_string_matrix_element(m, element) || xr_lir_class_reference_array_element(m, element);
 }
@@ -443,6 +454,12 @@ static inline bool xr_lir_record_array_element_supported(const XrLirModule *modu
     return element == XR_LIR_I64 || element == XR_LIR_STRING || element == XR_LIR_I1 || element == XR_LIR_F64 ||
         xr_lir_json_scalar_type(module, element) ||
         xr_lir_nested_array_backing(module, element);
+}
+/* A record can keep a snapshot of the scheduler-leased Array. The common
+ * value plan owns the backing; direct Task registers retain their own path. */
+static inline bool xr_lir_record_array_field_supported(const XrLirModule *m, XrLirType element, bool writable) {
+    return xr_lir_record_array_element_supported(m, element) ||
+        (!writable && (element == XR_LIR_TASK_I64 || element == XR_LIR_TASK_UNIT || element == XR_LIR_TASK_STRING));
 }
 /* The caller consumes Checked's allocation-cycle result before admitting this shape. */
 XR_FUNC XrLirStatus xr_lir_internal_class_type(XrLirModule *, XrLirType payload, XrLirType parent, XrLirType *);
@@ -474,6 +491,7 @@ XR_FUNC bool xr_lir_internal_state_layout_valid(const XrLirModule *, const XrLir
 XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *, XrLirType, uint32_t *, uint32_t *);
 XR_FUNC bool xr_lir_internal_terminal(XrLirOp op);
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *, XrLirType);
+XR_FUNC bool xr_lir_invoke_owned_sum_type(const XrLirModule *, XrLirType);
 static inline bool xr_lir_invoke_array_owner_element(const XrLirModule *m, XrLirType element) {
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, element);
     return element == XR_LIR_I1 || element == XR_LIR_I64 || element == XR_LIR_F64 ||

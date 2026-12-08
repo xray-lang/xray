@@ -16,6 +16,7 @@ fn compressionInvalidData(body: fn() throws(CompressionError)) -> bool {
     } catch (e: CompressionError) {
         return match (e) {
             CompressionError.InvalidData => true,
+            CompressionError.OutputLimitExceeded => false,
         }
     }
 }

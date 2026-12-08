@@ -176,7 +176,7 @@ static LirSliceCallableCheck lir_slice_callable_check(const XrLirModule *m,const
     LirSliceCallableCheck status;
     /* Module-only WRITE is not proof that a local capture is empty. Both call
      * forms check actual callbacks; an indirect receiver is applied once below. */
-    uint32_t first=v->op == XR_LIR_CALL_INDIRECT ? 1u : 0u;
+    uint32_t first=v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT ? 1u : 0u;
     for (uint32_t p=first;p<v->operand_count;++p) {
         XrLirCallableType signature;
         if (xr_lir_callable_type_view(m,f->values[v->operands[p]-1].type,&signature) == XR_LIR_OK &&

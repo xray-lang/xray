@@ -31,6 +31,26 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
     }
     if (xr_lir_slice_role_ends(access.index)) return xrt_array_slice_clear(destination.frame,destination.value,
         destination.temporary,destination.first_owner,destination.temporary_first_owner);
+    if (access.index == XR_LIR_SLICE_OP_BUFFER_MUT_NEW || access.index == XR_LIR_SLICE_OP_BUFFER_NEW) {
+        XrtBoundClass storage = {0};
+        const XrtManagedHeader *owner = NULL;
+        const XrLirValueHome *storage_home = rbc_value_home(activation->code, args[0]);
+        status = rbc_value_buffer_binding(module, stack, storage_home->type, &storage);
+        if (status == XRT_MANAGED_OK)
+            status = rbc_value_borrow_header(rbc_value_origin(activation, args[0]), storage_home, &owner);
+        if (status != XRT_MANAGED_OK) return status;
+        if (access.index == XR_LIR_SLICE_OP_BUFFER_NEW)
+            return xrt_buffer_storage_readonly_window(&destination, owner, storage);
+        XrtBoundClass pointer = {0};
+        const XrtManagedHeader *ptr = NULL;
+        const XrLirValueHome *pointer_home = rbc_value_home(activation->code, args[1]);
+        status = rbc_value_buffer_binding(module, stack, pointer_home->type, &pointer);
+        if (status == XRT_MANAGED_OK)
+            status = rbc_value_borrow_header(rbc_value_origin(activation, args[1]), pointer_home, &ptr);
+        if (status != XRT_MANAGED_OK) return status;
+        int64_t length = xr_rbc_signed(rbc_value_register(stack, activation, args[2])->bits);
+        return xrt_buffer_storage_mutable_window(&destination, owner, storage, ptr, pointer, length);
+    }
     int64_t start=0,limit=0;
     bool string=rbc_value_slice_string(access);
     if ((access.index==XR_LIR_SLICE_OP_NEW && !string) || access.index==XR_LIR_SLICE_OP_REBORROW ||

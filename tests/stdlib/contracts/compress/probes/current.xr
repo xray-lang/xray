@@ -8,10 +8,10 @@ fn emit(name: string, ok: bool) {
 }
 
 fn textOf(data: Array<u8>) -> string {
-    return string.fromUtf8(data[:])!
+    return try! string.fromUtf8(data[:])
 }
 
-fn rejects(body: fn()) -> bool {
+fn rejects(body: fn() throws(CompressionError)) -> bool {
     try {
         body()
         return false
@@ -27,8 +27,8 @@ var data = "stdlib legacy oracle compression payload"
 var gz = compress.gzip(data.bytes())
 var df = compress.deflate(data.bytes())
 var zl = compress.zlibCompress(data.bytes())
-emit("roundtrip-formats", textOf(compress.gunzip(gz[:])) == data && textOf(compress.inflate(df[:])) == data && textOf(compress.zlibDecompress(zl[:])) == data)
+emit("roundtrip-formats", textOf(try! compress.gunzip(gz[:])) == data && textOf(try! compress.inflate(df[:])) == data && textOf(try! compress.zlibDecompress(zl[:])) == data)
 emit("truncated-input-classification",
-    rejects(fn() { compress.gunzip(gz[0:1]) }) &&
-    rejects(fn() { compress.inflate(df[0:1]) }) &&
-    rejects(fn() { compress.zlibDecompress(zl[0:1]) }))
+    rejects(fn() throws(CompressionError) { try compress.gunzip(gz[0:1]) }) &&
+    rejects(fn() throws(CompressionError) { try compress.inflate(df[0:1]) }) &&
+    rejects(fn() throws(CompressionError) { try compress.zlibDecompress(zl[0:1]) }))

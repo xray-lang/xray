@@ -340,6 +340,28 @@ XR_FUNC XrXirStatus xir_type_match_read_controlled(const XrXirCompileContext *co
     uint64_t remaining=context->limits.instructions;
     return xir_type_match_read_metered(context,request,control,owner,nominal_match,&remaining);
 }
+typedef struct TypeMatchIdentity {
+    XrCompileRequestControl *control;
+    uint64_t *work;
+    XrXirStatus status;
+} TypeMatchIdentity;
+static bool type_match_read_identity(void *owner, const XrXirTypes *source,
+    const XrXirTypeNode *from, const XrXirTypes *actual, const XrXirTypeNode *to) {
+    TypeMatchIdentity *identity = owner;
+    if (identity->status != XR_XIR_OK || from->nominal.declaration != to->nominal.declaration)
+        return false;
+    XrXirStatus status = xir_nominal_identity_match(source,actual,from->nominal.declaration,
+        identity->work,identity->control);
+    if (status != XR_XIR_BAD_TYPE) identity->status = status;
+    return status == XR_XIR_OK;
+}
+XR_FUNC XrXirStatus xir_type_match_read_identities(const XrXirCompileContext *context,
+    const XirTypeMatchRead *request, XrCompileRequestControl *control, uint64_t *nominal_work) {
+    TypeMatchIdentity identity = {control,nominal_work,XR_XIR_OK};
+    XrXirStatus status = xir_type_match_read_controlled(context,request,control,&identity,
+        type_match_read_identity);
+    return identity.status != XR_XIR_OK ? identity.status : status;
+}
 XR_FUNC XrXirStatus xr_xir_compile_type_substitution_matches(const XrXirCompileContext *compile_context, const XrXirTypes *types, const XrXirType *arguments, uint32_t count, XrXirType expected, XrXirType actual) {
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext compile_state = *compile_context;

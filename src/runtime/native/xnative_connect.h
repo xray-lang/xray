@@ -7,7 +7,9 @@
 #define XRAY_NATIVE_CONNECT_H
 
 #include "os/os_net_connect.h"
+#include "shared/xnet_error.h"
 #include "xnative_value_image.h"
+#include "xnative_net_ready.h"
 #include "xray_native_connect.h"
 
 /* A pending wait owns the preallocated result independently of its frame.
@@ -20,11 +22,75 @@ XR_FUNC XrtManagedStatus xrt_native_connect_finish(XrtConnectWait *, XrOsConnect
 XR_FUNC bool xrt_connect_socket_binding_matches(XrtBoundClass);
 XR_FUNC XrtManagedStatus xrt_connect_socket_prepare(XrtBoundClass, XrtManagedHeader **empty);
 XR_FUNC void xrt_connect_socket_attach(XrtManagedHeader *, xr_socket_t *owned);
-/* A synchronous borrow requires the caller to exclude an explicit close. */
+/* A synchronous TCP borrow requires the caller to exclude explicit close
+ * and ownership transfer. Upgrading and encrypted connections have no TCP loan. */
 XR_FUNC XrtManagedStatus xrt_connect_socket_close(XrtManagedHeader *, const XrtValuePlan *);
 XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *, const XrtValuePlan *, xr_socket_t *descriptor);
+/* One snapshot belongs to the authenticated logical connection across TCP and TLS. */
+typedef struct XrtConnectDeadlines {
+    uint64_t read_ms, write_ms;
+} XrtConnectDeadlines;
+XR_FUNC XrtManagedStatus xrt_connect_socket_set_deadline(XrtManagedHeader *, const XrtValuePlan *,
+    int64_t deadline, int64_t direction, bool *changed);
+XR_FUNC XrtManagedStatus xrt_connect_socket_deadlines(const XrtManagedHeader *, const XrtValuePlan *,
+    XrtConnectDeadlines *);
 XR_FUNC bool xrt_connect_socket_status(const XrtManagedHeader *, const XrtValuePlan *, XrOsConnectStatus *);
 XR_FUNC XrtManagedStatus xrt_connect_socket_last_code(const XrtManagedHeader *, const XrtValuePlan *, int64_t *);
+XR_FUNC XrtManagedStatus xrt_connect_socket_is_tls(const XrtManagedHeader *, const XrtValuePlan *, bool *);
 XR_FUNC XrtManagedStatus xrt_host_connect_bind(XrtBillingOwner *, XrtManagedLease, XrtManagedOps **);
+
+/* During upgrade the connection itself lends no plaintext descriptor.
+ * The ticket owns the original socket and its finalization charge until
+ * moved into the actual TLS provider. Retain the ticket until settlement. */
+typedef struct XrtConnectUpgrade {
+    XrtManagedHeader *connection;
+    xr_socket_t descriptor;
+    bool charged;
+} XrtConnectUpgrade;
+XR_FUNC XrtManagedStatus xrt_connect_upgrade_begin(XrtManagedHeader *, const XrtValuePlan *,
+    XrtConnectUpgrade *empty);
+/* Only after the provider consumes the original descriptor. Move the existing
+ * finalizer obligation to its managed encrypted owner in the same domain. */
+XR_FUNC bool xrt_connect_upgrade_move_charge(XrtConnectUpgrade *, XrtBillingOwner *);
+/* Successful finish moves the secure carrier into the original connection. A
+ * closed race leaves it with the caller, which must retire it. */
+XR_FUNC XrtManagedStatus xrt_connect_upgrade_finish(XrtConnectUpgrade *, XrtManagedHeader **secure);
+XR_FUNC bool xrt_connect_upgrade_live(const XrtConnectUpgrade *);
+XR_FUNC void xrt_connect_upgrade_drop(XrtConnectUpgrade *);
+XR_FUNC XrtManagedStatus xrt_connect_secure_acquire(XrtManagedHeader *, const XrtValuePlan *,
+    XrtManagedHeader **empty);
+/* A closed TLS connection returns OK with no carrier. A live acquisition
+ * snapshots the original connection's read deadline with its carrier. */
+XR_FUNC XrtManagedStatus xrt_connect_secure_read_acquire(XrtManagedHeader *, const XrtValuePlan *,
+    XrtManagedHeader **empty, uint64_t *deadline);
+/* A successful lock authorizes one nonblocking provider operation. A
+ * published readiness pointer is borrowed from the task until it clears it. */
+XR_FUNC bool xrt_connect_secure_read_lock(XrtManagedHeader *, const XrtManagedHeader *carrier);
+XR_FUNC void xrt_connect_secure_read_unlock(XrtManagedHeader *);
+XR_FUNC void xrt_connect_secure_read_watch(XrtManagedHeader *, const XrtManagedHeader *carrier, XrtNetReadiness *);
+XR_FUNC void xrt_connect_secure_read_unwatch(XrtManagedHeader *, XrtNetReadiness *);
+XR_FUNC void xrt_connect_secure_read_complete(XrtManagedHeader *, const XrtManagedHeader *carrier,
+    const XrNetErrorKind *, bool retired);
+
+typedef struct XrtTcpRead XrtTcpRead;
+typedef enum XrtTcpReadOutcome {
+    XRT_TCP_READ_BYTES, XRT_TCP_READ_EOF, XRT_TCP_READ_TIMEOUT,
+    XRT_TCP_READ_CLOSED, XRT_TCP_READ_CANCELLED, XRT_TCP_READ_RESET, XRT_TCP_READ_IO
+} XrtTcpReadOutcome;
+typedef struct XrtTcpReadResult {
+    XrtTcpReadOutcome outcome;
+    size_t count;
+    XrtTaskResult cancellation;
+} XrtTcpReadResult;
+
+/* This operation keeps the authentic transport until finish or drop. The
+ * caller's exclusively owned scratch span is used only during one recv, and
+ * no destination pointer is retained by the task or readiness owner. */
+XR_FUNC XrtManagedStatus xrt_tcp_read_begin(XrtTcpRead **, XrtNetPoller *, XrtManagedHeader *,
+    const XrtValuePlan *, uint64_t absolute_deadline);
+XR_FUNC XrtTaskHandle xrt_tcp_read_step(XrtTcpRead *, uint8_t *scratch, size_t capacity,
+    XrtTaskResult wake, uint32_t source);
+XR_FUNC XrtManagedStatus xrt_tcp_read_finish(XrtTcpRead **, XrtTcpReadResult *);
+XR_FUNC void xrt_tcp_read_drop(XrtTcpRead **);
 
 #endif

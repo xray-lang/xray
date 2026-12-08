@@ -680,16 +680,22 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_HOST_PATH_CLASS || i->op == XR_LIR_HOST_FILE_READ || i->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY ||
         i->op == XR_LIR_HOST_PROCESS_EXIT || i->op == XR_LIR_HOST_PROCESS_SIGNAL ||
         i->op == XR_LIR_HOST_ENVIRONMENT_EDIT || i->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT ||
-        i->op == XR_LIR_HOST_CHDIR ||
+        i->op == XR_LIR_HOST_CHDIR || i->op == XR_LIR_HOST_CHMOD ||
         i->op == XR_LIR_HOST_IDENTITY_QUERY ||
         i->op == XR_LIR_HOST_LOAD_AVERAGE || i->op == XR_LIR_NET_RESOLVE ||
         i->op == XR_LIR_HOST_TEXT_RESULT || i->op == XR_LIR_HOST_STRING_QUERY || i->op == XR_LIR_HOST_DIRECTORY ||
         i->op == XR_LIR_UNICODE_PROPERTY_ID || i->op == XR_LIR_UNICODE_HAS_PROPERTY ||
         i->op == XR_LIR_NET_CONNECT || i->op == XR_LIR_NET_CONN_CODE || i->op == XR_LIR_NET_CONN_CLOSE ||
+        i->op == XR_LIR_NET_CONN_IS_TLS ||
         i->op == XR_LIR_BUFFER_ALLOC || i->op == XR_LIR_BUFFER_LENGTH || i->op == XR_LIR_BUFFER_BORROW_PTR ||
+        i->op == XR_LIR_BUFFER_RESIZE || xr_lir_buffer_pointer_op(i->op) || i->op == XR_LIR_MEM_FENCE ||
         i->op == XR_LIR_NET_LISTEN || i->op == XR_LIR_NET_LISTENER_PORT || i->op == XR_LIR_NET_LISTENER_CLOSE ||
         i->op == XR_LIR_NET_ACCEPT || i->op == XR_LIR_NET_ACCEPT_DEADLINE ||
+        i->op == XR_LIR_NET_TLS_HANDSHAKE || i->op == XR_LIR_NET_TLS_READ_OWNED || i->op == XR_LIR_NET_TCP_READ_OWNED ||
+        i->op == XR_LIR_NET_CONN_SET_DEADLINE ||
         i->op == XR_LIR_HOST_PIPE_OPEN || i->op == XR_LIR_HOST_PIPE_CLOSE ||
+        i->op == XR_LIR_HOST_PIPE_READ || i->op == XR_LIR_HOST_PIPE_WRITE ||
+        i->op == XR_LIR_HOST_ONCE_GATE || i->op == XR_LIR_HOST_ONCE_ACQUIRE ||
         i->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE || i->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
         (i->op >= XR_LIR_HOST_DIRECTORY_FRAME && i->op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
         xr_lir_checked_managed(i->op) || i->op == XR_LIR_CHECKED_EMPTY_ARRAY || i->op == XR_LIR_CHECKED_ARRAY_PUSH ||
@@ -745,7 +751,8 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op != XR_LIR_CLASS_REF_STATE && !xr_lir_class_ref_payload(input, first_operand) &&
         !rbc_lir_aggregate_point(i) && !xr_lir_display_point(input, i) &&
         !rbc_lir_aggregate_state(input, function, i) && i->op != XR_LIR_CALL && i->op != XR_LIR_RET &&
-        i->op != XR_LIR_FUNCTION_REF && i->op != XR_LIR_CALL_INDIRECT && i->op != XR_LIR_FUNCTION_WEAKEN &&
+        i->op != XR_LIR_FUNCTION_REF && i->op != XR_LIR_CALL_INDIRECT && i->op != XR_LIR_GUARDED_UNIT_CALL &&
+        i->op != XR_LIR_FUNCTION_WEAKEN &&
         i->op != XR_LIR_FUNCTION_SCOPE_ENTER && i->op != XR_LIR_FUNCTION_SCOPE_LEAVE && i->op != XR_LIR_FUNCTION_BIND &&
         i->op != XR_LIR_STATE_READ && i->op != XR_LIR_STATE_WRITE &&
         i->op != XR_LIR_STATE_CONSTRUCT && i->op != XR_LIR_STATE_INITIALIZE && i->op != XR_LIR_STATE_GROUP_INITIALIZE &&
@@ -782,7 +789,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
                 (i->bits != XR_LIR_CLOSURE_FRAME || callee.parameter_types[p] != XR_LIR_I64_CELL)) return false;
         return true;
     }
-    case XR_LIR_CALL_INDIRECT: case XR_LIR_FUNCTION_WEAKEN: return true;
+    case XR_LIR_CALL_INDIRECT: case XR_LIR_GUARDED_UNIT_CALL: case XR_LIR_FUNCTION_WEAKEN: return true;
     case XR_LIR_FUNCTION_SCOPE_ENTER: case XR_LIR_FUNCTION_SCOPE_LEAVE: case XR_LIR_FUNCTION_BIND: return true;
     case XR_LIR_CALL_INTRINSIC:
         if (string_role || slice_operation || rbc_lir_map_role(input, i) || array_operation) return true;
@@ -1830,6 +1837,8 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c,op,result,c->slots[i->operands[0]],c->slots[i->operands[1]],0);
     }
     case XR_LIR_FUNCTION_REF: case XR_LIR_CALL_INDIRECT: return rbc_lir_callable_emit(c, i);
+    case XR_LIR_GUARDED_UNIT_CALL:
+        return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "guarded callback needs typed access storage");
     case XR_LIR_FUNCTION_SCOPE_ENTER: case XR_LIR_FUNCTION_SCOPE_LEAVE: case XR_LIR_FUNCTION_BIND:
         return rbc_lir_callable_scope_emit(c, i);
     case XR_LIR_ICMP: return rbc_lir_comparison(c, i);

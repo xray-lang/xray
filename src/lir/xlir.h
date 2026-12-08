@@ -237,6 +237,10 @@ static inline bool xr_lir_class_rmw_subtract(uint64_t bits) {
 static inline uint32_t xr_lir_class_rmw_order(uint64_t bits) {
     return (uint32_t)bits & ~XR_LIR_CLASS_RMW_SUBTRACT;
 }
+static inline bool xr_lir_buffer_pointer_op(XrLirOp op) {
+    return op >= XR_LIR_BUFFER_PTR_READONLY && op <= XR_LIR_BUFFER_PTR_MOVE;
+}
+
 static inline bool xr_lir_atomic_op(XrLirOp op) {
     return op >= XR_LIR_ATOMIC_NEW && op <= XR_LIR_ATOMIC_COMPARE_EXCHANGE;
 }

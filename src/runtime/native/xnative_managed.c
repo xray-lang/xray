@@ -37,6 +37,7 @@ struct XrtRuntimeTypePlan {
     XrtBillingOwner *billing;
     XrtRuntimeTypeSpec spec;
     XrtManagedPayloadOwners payload_owners;
+    XrtManagedSharePayload share_payload;
     XrtManagedChildActive child_active;
     size_t owned_tail_length_offset;
     bool synchronized;
@@ -488,8 +489,8 @@ static bool type_spec_valid(const XrtRuntimeTypeSpec *spec) {
     }
     return true;
 }
-XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *owner, XrtOwnerKind kind,
-    const XrtRuntimeTypeSpec *spec) {
+XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops_dynamic(XrtBillingOwner *owner, XrtOwnerKind kind,
+    const XrtRuntimeTypeSpec *spec, XrtManagedPayloadOwners owners) {
     XR_CHECK(owner && (unsigned)kind < XRT_OWNER_KIND_COUNT, "an owner kind names one of its owner's kinds");
     OwnerKind *slot = &owner->kinds[kind];
     if (XR_UNLIKELY(atomic_load_explicit(&slot->state, memory_order_acquire) != OWNER_KIND_READY)) {
@@ -497,11 +498,14 @@ XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *owner, XrtOwnerK
         if (atomic_compare_exchange_strong_explicit(&slot->state, &empty, OWNER_KIND_BUILDING,
                 memory_order_acquire, memory_order_acquire)) {
             XR_CHECK(type_spec_valid(spec) && !spec->child_count && !spec->tail_child_count &&
-                !spec->code.context && !spec->code.retain, "an owner kind owns no children and no code");
+                !spec->code.context && !spec->code.retain && (!owners || (spec->drop_payload && !spec->thaw_payload)),
+                "an owner kind has a static schema and code");
             slot->source = spec;
             atomic_init(&slot->plan.references, XR_SIGNED_RC_IMMORTAL);
             slot->plan.billing = owner;
             slot->plan.spec = *spec;
+            slot->plan.payload_owners = owners;
+            slot->plan.share_payload = NULL;
             slot->plan.owned_tail_length_offset = SIZE_MAX;
             slot->plan.synchronized = false;
             slot->plan.value = false;
@@ -515,8 +519,17 @@ XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *owner, XrtOwnerK
             while (atomic_load_explicit(&slot->state, memory_order_acquire) != OWNER_KIND_READY) XR_CPU_PAUSE();
         }
     }
-    XR_CHECK(slot->source == spec, "every user describes an owner kind with the same static spec");
+    XR_CHECK(slot->source == spec && slot->plan.payload_owners == owners,
+        "every user describes an owner kind with the same static spec");
     return &slot->ops;
+}
+XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops(XrtBillingOwner *owner, XrtOwnerKind kind,
+    const XrtRuntimeTypeSpec *spec) {
+    return xrt_billing_kind_ops_dynamic(owner, kind, spec, NULL);
+}
+XR_FUNCDEF bool xrt_managed_owner_kind(const XrtManagedHeader *value, XrtOwnerKind kind) {
+    return value && value->ops && (unsigned)kind < XRT_OWNER_KIND_COUNT &&
+        value->ops == &value->ops->billing->kinds[kind].ops;
 }
 static bool prefix_count_offset_valid(const XrtRuntimeTypeSpec *spec, size_t offset) {
     if (offset == SIZE_MAX) return true;
@@ -544,6 +557,7 @@ static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtR
     atomic_init(&plan->references, -1);
     plan->billing = owner; plan->spec = *spec;
     plan->payload_owners = payload_owners;
+    plan->share_payload = NULL;
     plan->child_active = child_active;
     plan->owned_tail_length_offset = owned_tail_length_offset;
     plan->synchronized = synchronized;
@@ -576,6 +590,14 @@ XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_dynamic(XrtBillingOwner *o
     const XrtRuntimeTypeSpec *spec, XrtManagedPayloadOwners payload_owners, XrtRuntimeTypePlan **output) {
     if (!spec || !spec->drop_payload || spec->thaw_payload || !payload_owners) return XRT_MANAGED_ARGUMENT;
     return runtime_type_plan_new(owner, spec, SIZE_MAX, false, false, payload_owners, NULL, output);
+}
+XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_shared_payload(XrtBillingOwner *owner,
+    const XrtRuntimeTypeSpec *spec, XrtManagedPayloadOwners payload_owners,
+    XrtManagedSharePayload share_payload, XrtRuntimeTypePlan **output) {
+    if (!share_payload) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status = xrt_runtime_type_plan_new_dynamic(owner, spec, payload_owners, output);
+    if (status == XRT_MANAGED_OK) (*output)->share_payload = share_payload;
+    return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_tagged(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, XrtManagedChildActive child_active, XrtRuntimeTypePlan **output) {

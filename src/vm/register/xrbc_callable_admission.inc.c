@@ -38,8 +38,12 @@ static bool rbc_callable_payloadless_sum_signature(const XrtValueImageType *row)
         xrt_payloadless_sum_layout(row->variant_count, row->sum_tag_size, row->size, row->alignment);
 }
 
+static bool rbc_callable_scoped_bytes(const XrtValueImage *image, uint32_t type) {
+    return image && image->types && type && type <= image->type_count &&
+        image->types[type - 1].kind == XRT_VALUE_MUTABLE_WINDOW_U8;
+}
 static bool rbc_callable_signature_home_type(const XrtValueImage *image, uint32_t type) {
-    return rbc_callable_home_type(image, type) || rbc_callable_inline_signature_home_type(image, type) ||
+    return rbc_callable_scoped_bytes(image, type) || rbc_callable_home_type(image, type) || rbc_callable_inline_signature_home_type(image, type) ||
         (image && image->types && type && type <= image->type_count &&
             (xrt_value_image_json_scalar_map_shape(image,type-1) ||
              rbc_callable_payloadless_sum_signature(&image->types[type - 1]) ||
@@ -170,7 +174,8 @@ static bool rbc_throwing_callable_parameter(const XrtValueImage *image, XrRbcCal
     if (value.kind == XR_RBC_CALLABLE_SCALAR) return value.type == XR_POD_BOOL || value.type == XR_POD_I64;
     if (value.kind == XR_RBC_CALLABLE_REFERENCE) return value.type == XR_RBC_STRING;
     return value.kind == XR_RBC_CALLABLE_HOME && value.type && value.type <= image->type_count &&
-        rbc_callable_payloadless_sum_signature(&image->types[value.type - 1]);
+        (rbc_callable_scoped_bytes(image, value.type) ||
+            rbc_callable_payloadless_sum_signature(&image->types[value.type - 1]));
 }
 static bool rbc_callable_unit_result(const XrRbcCallableType *type) {
     return type->result.kind == XR_RBC_CALLABLE_SCALAR && type->result.type == XR_POD_UNIT;
@@ -184,7 +189,10 @@ static bool rbc_throwing_callable_signature(const XrtValueImage *image, XrRbcCal
             image->types[type.result.type - 1].kind == XRT_VALUE_RECORD &&
             rbc_callable_payloadless_sum_signature(error);
 
-    if (type.parameter_count || error->kind != XRT_VALUE_SUM || !error->variant_count ||
+    bool scoped_bytes = type.parameter_count == 1 &&
+        type.parameters[0].value.kind == XR_RBC_CALLABLE_HOME &&
+        rbc_callable_scoped_bytes(image, type.parameters[0].value.type);
+    if ((type.parameter_count && !scoped_bytes) || error->kind != XRT_VALUE_SUM || !error->variant_count ||
         error->first_field > image->slot_count || error->field_count > image->slot_count - error->first_field ||
         (error->field_count && !image->slots)) return false;
     for (uint32_t field = 0; field < error->field_count; ++field) {
@@ -207,7 +215,9 @@ static bool rbc_callable_signatures_valid(const XrRbcModule *m) {
         if (type.parameter_count > 65536 || (type.parameter_count && !type.parameters) ||
             (type.flags & ~3u) || ((type.flags & 2u) && !(type.flags & 1u)) ||
             ((type.flags & 2u) && rbc_callable_needs_homes(type)) ||
-            !rbc_callable_value_valid(m, type.result, t)) return false;
+            !rbc_callable_value_valid(m, type.result, t) ||
+            (type.result.kind == XR_RBC_CALLABLE_HOME && rbc_callable_scoped_bytes(image, type.result.type)))
+            return false;
         if (type.error_type && ((type.flags & 2u) || !rbc_throwing_callable_signature(image, type)))
             return false;
         for (uint32_t p = 0; p < type.parameter_count; ++p) {
@@ -215,6 +225,9 @@ static bool rbc_callable_signatures_valid(const XrRbcModule *m) {
             if (parameter.mode > 2u || !rbc_callable_value_valid(m, parameter.value, t) ||
                 (type.error_type && !rbc_throwing_callable_parameter(image, parameter)) ||
                 (parameter.value.kind == XR_RBC_CALLABLE_HOME && parameter.mode != XR_PARAM_READ) ||
+                (parameter.value.kind == XR_RBC_CALLABLE_HOME &&
+                    rbc_callable_scoped_bytes(image, parameter.value.type) &&
+                    (type.parameter_count != 1 || !rbc_callable_unit_result(&type))) ||
                 (parameter.escaping && (parameter.value.kind != XR_RBC_CALLABLE_FUNCTION || parameter.mode != 0))) return false;
         }
     }
@@ -229,6 +242,11 @@ static bool rbc_callable_home_parameter(const XrRbcModule *module, const XrRbcVa
     if (!id || id > code->value_count || id > code->homes->value_count) return false;
     const XrLirValueHome *home = &code->homes->values[id];
     const XrtValueImageType *row = &image->types[type - 1];
+    if (rbc_callable_scoped_bytes(image, type))
+        return home->type == type && home->parameter == parameter + 1 &&
+            home->view_storage == XR_LIR_SLICE_STORAGE_BORROWED_FORMAL && !home->view_workspace &&
+            !home->owner_count && home->first_owner == SIZE_MAX && home->temporary_first_owner == SIZE_MAX &&
+            home->size == row->size && code->locations[id].kind == XR_RBC_VALUE_NOWHERE;
     /* Inline rows can have zero or several owners. Array homes have one. */
     return home->type == type && home->parameter == parameter + 1 &&
         (!rbc_callable_home_type(image, type) || home->owner_count == 1) &&
@@ -350,7 +368,7 @@ static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
          * RETURN_ERROR still requires the exact error home at that opcode. */
         bool unit = rbc_callable_unit_result(&type);
         if ((typed ? typed->error_type : 0) != type.error_type ||
-            (type.error_type && (f->capture_count || f->state_capture || f->generator ||
+            (type.error_type && (f->capture_count || f->generator ||
                 typed->error_unit != unit || f->unit_result != unit || f->aggregate_result_type ||
                 (typed->homes ? typed->homes->landing_parameter != 0 : !unit)))) return false;
         if (type.parameter_count != f->parameter_count - f->capture_count - f->state_capture || f->aggregate_parameter_count ||

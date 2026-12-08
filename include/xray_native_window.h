@@ -22,10 +22,10 @@ typedef struct XrtReadonlyWindowBundle {
     XrtReadonlyWindow value;
     XrtManagedHeader *hold;
 } XrtReadonlyWindowBundle;
-/* Only a checked exclusive loan rooted in an owned local Array can create
- * this window. The Frame keeper protects storage without granting access. */
+/* The Frame owns the backing of a checked Array loan, or the scoped Buffer
+ * access token that owns the actual storage. */
 typedef struct XrtMutableWindow {
-    XrtArrayBacking *backing;
+    XrtManagedHeader *owner;
     size_t start, count;
 } XrtMutableWindow;
 typedef struct XrtMutableWindowBundle {
@@ -55,6 +55,9 @@ _Static_assert(sizeof(XrtReadonlyWindowBundle) == sizeof(XrtArraySliceBundle) &&
     "both receivers use the same real keeper coordinates");
 _Static_assert(sizeof(XrtMutableWindow) == sizeof(XrtReadonlyWindow) &&
     _Alignof(XrtMutableWindow) == _Alignof(XrtReadonlyWindow) &&
+    offsetof(XrtMutableWindow, owner) == offsetof(XrtReadonlyWindow, owner) &&
+    offsetof(XrtMutableWindow, start) == offsetof(XrtReadonlyWindow, start) &&
+    offsetof(XrtMutableWindow, count) == offsetof(XrtReadonlyWindow, count) &&
     sizeof(XrtMutableWindowBundle) == sizeof(XrtReadonlyWindowBundle) &&
     offsetof(XrtMutableWindowBundle, hold) == offsetof(XrtReadonlyWindowBundle, hold),
     "the exclusive receiver uses the same Frame keeper layout");

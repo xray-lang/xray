@@ -56,11 +56,13 @@ XRAY_API void *xrt_native_sleep_spill(size_t frame_size, XrtSleepWait *, uint32_
 typedef enum XrtTaskResultKind {
     XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_PANIC, XRT_TASK_CANCELLED, XRT_TASK_STRING, XRT_TASK_ARRAY_I64,
     /* Internal resumable call results, not public Task handle families. */
-    XRT_TASK_ARRAY_STRING, XRT_TASK_NET_SOCKET
+    XRT_TASK_ARRAY_STRING, XRT_TASK_NET_SOCKET,
+    /* A null managed field is None. Some owns its Array even at length zero. */
+    XRT_TASK_NULLABLE_ARRAY_U8
 } XrtTaskResultKind;
 static inline bool xrt_task_managed_kind(XrtTaskResultKind kind) {
     return kind == XRT_TASK_STRING || kind == XRT_TASK_ARRAY_I64 ||
-        kind == XRT_TASK_ARRAY_STRING || kind == XRT_TASK_NET_SOCKET;
+        kind == XRT_TASK_ARRAY_STRING || kind == XRT_TASK_NET_SOCKET || kind == XRT_TASK_NULLABLE_ARRAY_U8;
 }
 struct XrtExecutionFailure;
 typedef struct XrtTaskResult {
@@ -270,6 +272,11 @@ XRAY_API void xrt_native_task_take_string(XrtTaskResult, struct XrtManagedFrame 
 XRAY_API void xrt_native_task_take_managed(XrtTaskResult, XrtTaskResultKind expected, struct XrtManagedFrame *, size_t slot, uint32_t source_id);
 XRAY_API void xrt_native_task_copy_string(XrtTaskResult, struct XrtManagedFrame *, size_t slot, uint32_t source_id);
 XRAY_API void xrt_native_task_copy_managed(XrtTaskResult, XrtTaskResultKind expected, struct XrtManagedFrame *, size_t slot, uint32_t source_id);
+struct XrtNativeFileResult;
+/* Fixed nullable byte result for an ordinary resumable call. The staged
+ * slot remains separate from the caller's current result. */
+XRAY_API void xrt_native_task_receive_nullable_bytes(XrtTaskResult, bool borrowed,
+    const struct XrtNativeFileResult *, size_t temporary_owner_offset, uint32_t source_id);
 /* Probe has no scheduling side effects. A pending probe preserves output.
  * Only the outermost root may drive work with await. Both entries rethrow a
  * stored execution failure with its original payload and source location. */
@@ -277,12 +284,49 @@ XRAY_API void *xrt_native_task_frame_allocate(size_t size, uint32_t source_id);
 /* Allocate a zeroed continuation in the current execution. An empty output
  * remains empty on failure so its caller can finish lexical cleanup. */
 XRAY_API XrtManagedStatus xrt_native_task_frame_allocate_checked(size_t size, void **empty);
+
+typedef struct XrtTaskFrameCapture {
+    XrtTaskHandle held, borrowed;
+} XrtTaskFrameCapture;
+typedef struct XrtTaskFrameCaptures {
+    const XrtManagedFrameCapture *managed;
+    size_t managed_count;
+    const XrtTaskFrameCapture *tasks;
+    size_t task_count;
+} XrtTaskFrameCaptures;
+/* Managed and Task captures acquire together before detaching a frame.
+ * Failure leaves the active frame and its original capture owners in place. */
+XRAY_API XrtManagedStatus xrt_native_task_park_captures(XrtManagedRoot *, XrtManagedFrame *,
+    XrtManagedFrame **, const XrtTaskFrameCaptures *);
 XRAY_API void xrt_native_task_frame_free(void *frame);
 /* Consume the callee's pending step. Allocate the caller frame only here.
  * The caller finishes populating its captures before returning the step.
  * Failure drops the supplied callee and all of its delayed frames. */
 XRAY_API XrtTaskStep xrt_native_task_spill_caller(XrtTaskStep callee, size_t frame_size,
     XrtTaskResume resume, XrtTaskFrameDrop drop, void **saved, uint32_t source_id);
+/* Reserve the continuation before a callee can register a wait. The first
+ * step borrows its context for the duration of this call. Only a pending
+ * step publishes the frame through empty; the caller finishes populating
+ * it before returning to the scheduler. Immediate return or failure frees
+ * both unused reservations without running the uninitialised frame's drop. */
+XRAY_API XrtTaskStep xrt_native_task_start_caller(XrtTaskStep (*start)(void *), void *context,
+    size_t frame_size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty, uint32_t source_id);
+/* Keep an unpublished continuation owned by the current failure landing
+ * while saving its captures. Finish immediately before returning the step. */
+XRAY_API void xrt_native_task_stage_step(const XrtTaskStep *);
+XRAY_API void xrt_native_task_publish_step(const XrtTaskStep *);
+/* Run a verified Unit callback under the registered immutable Atomic release.
+ * A pending step carries that exact owner across turns. Abrupt exit runs the
+ * release after dropping the child. Ready success leaves the lexical cleanup
+ * to the caller. The initial callback only borrows its context during start. */
+struct XrtNativeClassField;
+XRAY_API XrtTaskStep xrt_native_guarded_unit_step(XrtTaskStep (*start)(void *), void *context,
+    const struct XrtNativeClassField *release, uint32_t nested, uint32_t source_id);
+/* Protect the same release while reserving the caller and attach only the
+ * guarded child to the chain. Caller captures still use staged publication. */
+XRAY_API XrtTaskStep xrt_native_guarded_unit_start_caller(XrtTaskStep (*start)(void *), void *context,
+    size_t frame_size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty,
+    const struct XrtNativeClassField *release, uint32_t nested, uint32_t source_id);
 XRAY_API bool xrt_native_task_is_ready(XrtTaskHandle, uint32_t source_id);
 /* Blocks the calling thread, without suspending its task, until the body of
  * a Thread returns; the caller's processor serves other tasks meanwhile. It

@@ -1,0 +1,9 @@
+enum Child { Number { value: i64 } }
+enum Node {
+    Branch { children: Array<Child> },
+    Leaf { value: i64 }
+}
+print(match (Node.Leaf { value: 7 }) {
+    Node.Leaf { value } => value,
+    _ => 0,
+})

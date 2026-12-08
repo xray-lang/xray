@@ -1,0 +1,61 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * Copyright (c) 2026 Xinglei Xu <xuxinglei@gmail.com>
+ * Licensed under the MIT License
+ */
+#ifndef XRAY_NATIVE_NET_TLS_H
+#define XRAY_NATIVE_NET_TLS_H
+
+#include "xray_native_task.h"
+#include "xray_native_value_image.h"
+
+struct XrtNativeTlsRequest;
+typedef struct XrtNativeTlsWait {
+    struct XrtNativeTlsRequest *request;
+    XrtTaskHandle ready;
+} XrtNativeTlsWait;
+
+typedef struct XrtNativeTlsCall {
+    const XrtValueImage *image;
+    uint32_t connection_type;
+    XrtManagedHeader *connection;
+    const XrtManagedHeader *hostname, *alpn;
+    int64_t deadline_ms;
+} XrtNativeTlsCall;
+
+typedef struct XrtNativeTlsResult {
+    int64_t code;
+    XrtTaskResult cancellation;
+} XrtNativeTlsResult;
+
+/* Begin and resume run on the owning Task or root continuation. The caller
+ * keeps the wait in its resumable activation until finish or unwind. */
+XRAY_API XrtManagedStatus xrt_native_net_tls_handshake_begin(XrtNativeTlsWait *, const XrtNativeTlsCall *,
+    uint32_t source);
+XRAY_API void xrt_native_net_tls_handshake_resume(XrtNativeTlsWait *, XrtTaskResult wake);
+XRAY_API XrtManagedStatus xrt_native_net_tls_handshake_finish(XrtNativeTlsWait *, XrtNativeTlsResult *);
+XRAY_API void xrt_native_net_tls_handshake_drop(XrtNativeTlsWait *);
+
+struct XrtNativeTlsReadRequest;
+struct XrtNativeFileResult;
+typedef struct XrtNativeTlsReadWait {
+    struct XrtNativeTlsReadRequest *request;
+    XrtTaskHandle ready;
+} XrtNativeTlsReadWait;
+typedef struct XrtNativeTlsReadCall {
+    const XrtValueImage *image;
+    uint32_t connection_type;
+    XrtManagedHeader *connection;
+    int64_t maximum, deadline_ms;
+} XrtNativeTlsReadCall;
+
+/* Reserve an independent Array before provider work. The parked continuation
+ * owns it until finish publishes the actual byte count, or a clean EOF. */
+XRAY_API XrtManagedStatus xrt_native_net_tls_read_begin(XrtNativeTlsReadWait *, const XrtNativeTlsReadCall *,
+    uint32_t source);
+XRAY_API void xrt_native_net_tls_read_resume(XrtNativeTlsReadWait *, XrtTaskResult wake);
+XRAY_API void xrt_native_net_tls_read_finish(XrtNativeTlsReadWait *, const struct XrtNativeFileResult *,
+    size_t temporary_owner_offset, uint32_t source);
+XRAY_API void xrt_native_net_tls_read_drop(XrtNativeTlsReadWait *);
+
+#endif

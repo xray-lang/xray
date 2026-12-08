@@ -225,3 +225,25 @@ XR_FUNC XrOsIoStatus xr_os_io_pipe_borrow(XrOsPipeOwner *owner,XrOsPipeEnd end,i
     if(!pipe||owner->busy||(end!=XR_OS_PIPE_READ&&end!=XR_OS_PIPE_WRITE)||!output||!pipe->ends[end])return XR_OS_IO_BAD_ARGUMENT;
     *output=(intptr_t)pipe->ends[end];return XR_OS_IO_OK;
 }
+
+XR_FUNC XrOsIoStatus xr_os_io_pipe_copy_end(XrOsPipeOwner *owner, XrOsPipeEnd end,
+    XrOsPipeEndCopy *copy) {
+    if (!copy || copy->anchor || copy->handle) return XR_OS_IO_BAD_ARGUMENT;
+    intptr_t borrowed;
+    XrOsIoStatus status = xr_os_io_pipe_borrow(owner, end, &borrowed);
+    if (status != XR_OS_IO_OK) return status;
+    HANDLE process = GetCurrentProcess(), alias = NULL;
+    if (!DuplicateHandle(process, (HANDLE)borrowed, process, &alias, 0, FALSE, DUPLICATE_SAME_ACCESS))
+        return owned_pipe_error(GetLastError());
+    *copy = (XrOsPipeEndCopy){copy, (intptr_t)alias};
+    return XR_OS_IO_OK;
+}
+
+XR_FUNC XrOsIoStatus xr_os_io_pipe_end_copy_close(XrOsPipeEndCopy *copy) {
+    if (!copy || (copy->anchor ? copy->anchor != copy : copy->handle != 0))
+        return XR_OS_IO_BAD_ARGUMENT;
+    if (!copy->anchor) return XR_OS_IO_OK;
+    if (!CloseHandle((HANDLE)copy->handle)) return owned_pipe_error(GetLastError());
+    *copy = (XrOsPipeEndCopy){0};
+    return XR_OS_IO_OK;
+}

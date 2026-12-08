@@ -25,6 +25,7 @@
 #include "xxir_effect_contract_internal.h"
 #include "xxir_json_domain.h"
 #include "xxir_implementation.h"
+#include "xxir_nominal.h"
 #include "xxir_generic.h"
 #include "xxir_stringable_internal.h"
 #include "../base/xmalloc.h"
@@ -604,6 +605,7 @@ typedef struct ConstraintProof {
     bool borrowed_scratch;
     XirReadScratch *read;
     XrXirCompileContext *budget;
+    uint64_t nominal_work;
     XirStringableRead stringable;
     unsigned char *type_seen;
     uint32_t initialized_prefix;
@@ -812,8 +814,14 @@ static XrXirStatus proof_match(ConstraintProof *proof, const ConstraintObligatio
 
     if (required->declaration != fact->declaration || required->argument_count != fact->argument_count)
         return XR_XIR_BAD_TYPE;
+    const XrXirTypes *from = task->requirement_types ? task->requirement_types : task->declaration_domain->types;
+    const XrXirTypes *to = xr_xir_interface_closure_types(closure);
     for (uint32_t a = 0; a < fact->argument_count; ++a) {
-        XrXirStatus status = xir_type_match_read(proof->budget,&(XirTypeMatchRead){task->requirement_types ? task->requirement_types : task->declaration_domain->types,xr_xir_interface_closure_types(closure),task->arguments,task->argument_count,required->arguments[a],fact->arguments[a],proof->read});
+        XirTypeMatchRead match = {from,to,task->arguments,task->argument_count,
+            required->arguments[a],fact->arguments[a],proof->read};
+        XrXirStatus status = from && to && from->nominals != to->nominals ?
+            xir_type_match_read_identities(proof->budget,&match,proof->environment.control,&proof->nominal_work) :
+            xir_type_match_read(proof->budget,&match);
         if (status != XR_XIR_OK) return status;
     }
     return XR_XIR_OK;
@@ -825,6 +833,9 @@ static XrXirStatus proof_concrete_closure(ConstraintProof *proof, const Constrai
     const XrXirImplementationTable *table = declarations ? declarations->implementations : NULL;
     if (!table) return XR_XIR_BAD_TYPE;
     if (!table->count || !table->records) return XR_XIR_BAD_STRUCTURE;
+    XrXirStatus status = xir_nominal_identity_match(task->declaration_domain->types,
+        proof->environment.types,node->nominal.declaration,&proof->nominal_work,proof->environment.control);
+    if (status != XR_XIR_OK) return status;
     uint32_t count = 0;
     for (uint32_t i = 0; i < table->count; ++i) {
 
@@ -842,7 +853,7 @@ static XrXirStatus proof_concrete_closure(ConstraintProof *proof, const Constrai
             roots[at++] = table->records[i].interface;
     XrXirInterfaceClosureRequest request = {task->declaration_domain->types,proof->environment.types,
         roots,count,node->nominal.arguments,node->nominal.argument_count,proof->environment.parameter_count};
-    XrXirStatus status = xir_interface_closure_read_substitute(proof->budget, &request, output,proof->read);
+    status = xir_interface_closure_read_substitute(proof->budget, &request, output,proof->read);
 
     xir_read_scratch_release(proof->read,roots);
     if (status == XR_XIR_OK) status = proof_nominal(proof,task->declaration_domain,node);
@@ -950,6 +961,7 @@ static XrXirStatus proof_conformance_seed(ConstraintProof *proof) {
 static XrXirStatus proof_begin(ConstraintProof *proof, const XirMetadataProofContext *context, XrXirCompileContext *budget, XirConstraintScratch *scratch,XirReadScratch *read) {
     if (!context || !budget) return XR_XIR_BAD_STRUCTURE;
     *proof = (ConstraintProof){0}; proof->context = context; proof->budget = budget;proof->read=read;
+    proof->nominal_work = budget->limits.instructions;
     proof->stringable=xir_stringable_read(NULL);
     proof->local.resources = budget->resources;
     proof->scratch = scratch ? scratch : &proof->local;

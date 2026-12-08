@@ -36,6 +36,29 @@ XRAY_API void xrt_native_net_conn_close(const XrtValueImage *, uint32_t type,
     XrtManagedHeader *, uint32_t source);
 XRAY_API int64_t xrt_native_net_conn_last_code(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source);
+XRAY_API bool xrt_native_net_conn_is_tls(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, uint32_t source);
+XRAY_API bool xrt_native_net_conn_set_deadline(const XrtValueImage *, uint32_t type,
+    XrtManagedHeader *, int64_t deadline, int64_t direction, uint32_t source);
+
+struct XrtNativeTcpReadRequest;
+struct XrtNativeFileResult;
+typedef struct XrtNativeTcpReadWait {
+    struct XrtNativeTcpReadRequest *request;
+    XrtTaskHandle ready;
+} XrtNativeTcpReadWait;
+typedef struct XrtNativeTcpReadCall {
+    const XrtValueImage *image;
+    uint32_t connection_type;
+    XrtManagedHeader *connection;
+    int64_t maximum, deadline_ms;
+} XrtNativeTcpReadCall;
+
+XRAY_API XrtManagedStatus xrt_native_net_tcp_read_begin(XrtNativeTcpReadWait *, const XrtNativeTcpReadCall *, uint32_t source);
+XRAY_API void xrt_native_net_tcp_read_resume(XrtNativeTcpReadWait *, XrtTaskResult);
+XRAY_API void xrt_native_net_tcp_read_finish(XrtNativeTcpReadWait *, const struct XrtNativeFileResult *,
+    size_t temporary_owner_offset, uint32_t source);
+XRAY_API void xrt_native_net_tcp_read_drop(XrtNativeTcpReadWait *);
 
 typedef struct XrtNativeListenerCall {
     const XrtValueImage *image;
@@ -68,14 +91,10 @@ typedef struct XrtNativeNetAcceptCall {
 } XrtNativeNetAcceptCall;
 
 XRAY_API XrtManagedStatus xrt_native_net_accept_begin(XrtAcceptWait *, const XrtNativeNetAcceptCall *, uint32_t source);
-typedef struct XrtAcceptTaskCapture {
-    XrtTaskHandle held, borrowed;
-} XrtAcceptTaskCapture;
-/* The continuation's managed and Task captures acquire together before its
- * active frame detaches. A failure leaves the original owners in place. */
+/* The pending accept must be owned by the active frame's execution. */
 XRAY_API XrtManagedStatus xrt_native_net_accept_park(const XrtAcceptWait *,
     XrtManagedRoot *, XrtManagedFrame *, XrtManagedFrame **,
-    const XrtManagedFrameCapture *, size_t, const XrtAcceptTaskCapture *, size_t);
+    const XrtManagedFrameCapture *, size_t, const XrtTaskFrameCapture *, size_t);
 XRAY_API XrtManagedStatus xrt_native_net_accept_finish(XrtAcceptWait *);
 XRAY_API void xrt_native_accept_drop(XrtAcceptWait *);
 

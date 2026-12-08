@@ -1,9 +1,11 @@
-"""Run governed Pipe creation and close in the VM and a native executable."""
+"""Run governed Pipe operations in the VM and a native executable."""
 from __future__ import annotations
 
 import argparse
 import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,6 +26,10 @@ def main() -> None:
     cases = [
         ("lifetime", b"pipe lifetime\n", []),
         ("task_handoff", b"pipe task handoff\n", []),
+        ("read_lifecycle", b"pipe read empty and eof\n", []),
+        ("read_cancel", b"pipe read cancelled and retired\n", []),
+        ("roundtrip", b"0\n128\n255\n", []),
+        ("write_cancel", b"pipe write cancelled and retired\n", []),
     ]
     if os.name == "posix":
         limit_descriptors = (
@@ -36,36 +42,62 @@ def main() -> None:
                       [sys.executable, "-c", limit_descriptors]))
     args.output.mkdir(parents=True, exist_ok=True)
 
-    def run(argv, cwd, label):
+    def run(argv, cwd, label, runtime_env=env):
         stdout, stderr = cwd / f"{label}.stdout", cwd / f"{label}.stderr"
         with stdout.open("xb") as out, stderr.open("xb") as err:
-            status = run_child(list(map(str, argv)), cwd=cwd, env=env,
+            status = run_child(list(map(str, argv)), cwd=cwd, env=runtime_env,
                                stdin=subprocess.DEVNULL, stdout=out, stderr=err, timeout=30)
         return status, stdout.read_bytes(), stderr.read_bytes()
 
     with tempfile.TemporaryDirectory(prefix="host-pipe-", dir=args.output.resolve()) as scratch:
         work = Path(scratch)
+        stdlib = work / "stdlib"
+        shutil.copytree(root / "stdlib", stdlib)
+        with (stdlib / "os/os.xr").open("ab") as module:
+            module.write(b"\n" + (fixtures / "capture_close_observer.xr").read_bytes())
+        capture_env = dict(env, XRAY_STDLIB_PATH=str(stdlib))
+        cases.append(("capture_close", b"capture pipe endpoint roles\n", []))
+        generated = work / "pipe-source.c"
+        emitted = run([binary, "build", "-c", fixtures / "roundtrip.xr", "-o", generated], work, "source")
+        assert emitted[0] == 0 and not emitted[2]
+        calls = re.findall(r"\bxrt_native_pipe_open\([^\n]*, UINT32_C\((\d+)\)\);",
+                           generated.read_text(encoding="utf-8"))
+        assert len(calls) == 1 and int(calls[0]) > 0, calls
         for name, expected, wrapper in cases:
             cwd = work / name
             cwd.mkdir()
             source = fixtures / f"{name}.xr"
             program = cwd / ("probe.exe" if os.name == "nt" else "probe")
-            vm = run([*wrapper, binary, "run", source], cwd, "vm")
-            built = run([binary, "build", "--native", source, "-o", program], cwd, "build")
+            case_env = capture_env if name == "capture_close" else env
+            runtime_env = dict(case_env, XRAY_WORKERS="1") if name in {"read_cancel", "write_cancel"} else case_env
+            vm = run([*wrapper, binary, "run", source], cwd, "vm", runtime_env)
+            built = run([binary, "build", "--native", source, "-o", program], cwd, "build", case_env)
             assert built[0] == 0 and not built[2] and program.is_file(), (vm, built)
-            native = run([*wrapper, program], cwd, "native")
+            native = run([*wrapper, program], cwd, "native", runtime_env)
             assert vm == native == (0, expected, b""), (name, vm, native)
             print(f"{name} matched on both products")
 
-        for private in ("__pipeOpen", "__pipeClose"):
+        def reject(source, diagnostic):
+            rejected = work / f"{source.stem}.out"
+            vm = run([binary, "run", source], work, f"{source.stem}-vm")
+            native = run([binary, "build", "--native", source, "-o", rejected], work, f"{source.stem}-build")
+            assert vm == native == (1, b"", f"{source}:{diagnostic}\n".encode()), (source, vm, native)
+            assert not rejected.exists(), rejected
+
+        for private in ("__pipeOpen", "__pipeRead", "__pipeWrite", "__pipeClose"):
             source = work / f"{private}.xr"
             source.write_text(f"import {{ {private} }} from sys\n", encoding="utf-8")
-            rejected = work / f"{private}.out"
-            vm = run([binary, "run", source], work, f"{private}-vm")
-            native = run([binary, "build", "--native", source, "-o", rejected], work, f"{private}-build")
-            diagnostic = f"{source}:1:1: error: import requires an exported declaration\n".encode()
-            assert vm == native == (1, b"", diagnostic), (private, vm, native)
-            assert not rejected.exists(), rejected
+            reject(source, "1:1: error: import requires an exported declaration")
+        source = work / "__execPipeClose.xr"
+        source.write_text("import { __execPipeClose } from os\n", encoding="utf-8")
+        reject(source, "1:1: error: import requires an exported declaration")
+
+        reject(fixtures / "read_nosuspend.xr",
+               "3:14: error: declared no_suspend function may suspend or call an unqualified callable. "
+               "Reason readOnce -> read -> __pipeRead (suspending operation)")
+        reject(fixtures / "write_nosuspend.xr",
+               "3:14: error: declared no_suspend function may suspend or call an unqualified callable. "
+               "Reason writeOnce -> write -> __pipeWrite (suspending operation)")
 
 
 if __name__ == "__main__":

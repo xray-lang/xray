@@ -89,6 +89,10 @@ struct XrtScheduler {
     XrtTaskBinding *root_bindings;
     /* Published once under the scheduler lock; any runner may read them. */
     struct XrtTaskArrayDomain *_Atomic task_arrays[3];
+    /* An external finalizer transfers the last owner's pin to this list.
+     * The entry drops it so locally counted Task payloads stay on their executor. */
+    XrtTask *_Atomic foreign_owner_releases;
+    XrtTask *foreign_owner_tail;
     XrtManagedOps *failure_snapshot_ops;
     const XrtSourceMap *sources;
     /* Frames made by a thread that held no processor of this execution;
@@ -188,6 +192,8 @@ struct XrtScheduler {
     /* The root's held channel waiter, made by its first blocking i64
      * operation. Each task makes its own. */
     void *root_held;
+    /* Lazy provider readiness, retired after the external waits and frames. */
+    struct XrtNetPoller *net_poller;
     /* The processors, their run queues, the threads that hold them and the
      * lock that guards the scheduler records. xrt_sched_init creates it and
      * xrt_sched_dispose frees it last. */
@@ -299,6 +305,12 @@ XR_FUNC size_t xrt_sched_meta_held(XrtScheduler *);
 /* Bytes a live task frame is charged. */
 XR_FUNC size_t xrt_sched_frame_bytes(const void *frame);
 /* A frame is allocated and not yet freed. */
+/* The managed Atomic cell is an authenticated borrow from a live Class. */
+XR_FUNC XrtTaskStep xrt_task_guarded_unit_step(XrtTaskStep (*start)(void *), void *context,
+    XrtManagedHeader *cell, uint32_t source);
+XR_FUNC XrtTaskStep xrt_task_guarded_unit_start_caller(XrtTaskStep (*start)(void *), void *context,
+    size_t frame_size, XrtTaskResume resume, XrtTaskFrameDrop drop, void **empty,
+    XrtManagedHeader *cell, uint32_t source);
 XR_FUNC bool xrt_sched_frames_held(XrtScheduler *);
 /* Lookup borrows the matching box, or the default key until the next chain edit. */
 XR_FUNC XrtManagedHeader *xrt_sched_binding_lookup(XrtScheduler *,XrtManagedHeader *key);
@@ -359,6 +371,33 @@ typedef struct XrtTaskPark {
  * the root or when this thread holds no processor; a caller may hold it,
  * but never a channel queue lock. */
 XR_FUNC void xrt_sched_unpark(XrtScheduler *, XrtTaskPark);
+/* A host operation can finish on a thread outside the scheduler. Its stable
+ * wait is counted while its result is pending. The host retires that thread
+ * before releasing the wait. If execution stops first, retire takes over:
+ * it must stop and join the producer and leave the wait storage alive. The
+ * scheduler clears the wait before any frame drops its storage. */
+typedef struct XrtExternalWait {
+    struct XrtExternalWait *next;
+    XrtScheduler *scheduler;
+    XrtTaskPark park;
+    XrtTaskFrameDrop retire;
+    XrtTaskFrameDrop release;
+    void *context;
+    bool pending;
+} XrtExternalWait;
+/* The running task or root arms the wait before starting the producer. */
+XR_FUNC XrtManagedStatus xrt_sched_external_arm(XrtScheduler *, XrtParkRevoke, XrtTaskFrameDrop,
+    void *context, XrtExternalWait *empty);
+/* The producer publishes the result before calling this notification. */
+XR_FUNC void xrt_sched_external_complete(void *wait);
+/* A reawakened owner may observe its result before the producer's scheduler
+ * callback has taken the core hold. Confirm delivery before joining it. */
+XR_FUNC bool xrt_sched_external_delivered(const XrtExternalWait *wait);
+/* An unwinding receiver leaves the stable producer registered without
+ * leaving its Task or root epoch available for a later notification. */
+XR_FUNC void xrt_sched_external_forget_receiver(XrtExternalWait *wait);
+/* The wait's owner calls this after joining, or if no producer started. */
+XR_FUNC void xrt_sched_external_release(XrtExternalWait *wait);
 /* How many times tasks and the root suspended, for tests. */
 XR_FUNC uint64_t xrt_sched_suspensions(const XrtScheduler *);
 /* Tasks whose records are in use: running, waiting, or held by a handle. */

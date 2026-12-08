@@ -1,0 +1,32 @@
+enum Node {
+    Leaf { amount: i64 },
+    Label { text: string },
+    Branch { children: Array<Node> }
+}
+
+fn label(prefix: string) -> Node {
+    return Node.Label { text: prefix + "-owned" }
+}
+
+fn total(node: Node) -> i64 {
+    return match (node) {
+        Node.Leaf { amount } => amount,
+        Node.Label { text } => len(text),
+        Node.Branch { children } => {
+            var tally: i64 = 0
+            for (child in children) { tally += total(child) }
+            tally
+        },
+    }
+}
+
+fn exercise() {
+    const nested: Array<Node> = [Node.Leaf { amount: 17 }, label("kept")]
+    var children: Array<Node> = [Node.Branch { children: nested }]
+    const alias = children
+    children.push(Node.Leaf { amount: 25 })
+    print(total(Node.Branch { children: alias }))
+    print(total(Node.Branch { children: children }))
+}
+
+exercise()

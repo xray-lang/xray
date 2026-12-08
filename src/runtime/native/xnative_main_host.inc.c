@@ -34,7 +34,7 @@ static XR_THREAD_LOCAL bool main_host_callback;
 static bool main_host_ready(const XrtScheduler *s) {
     const XrtSchedCore *m = s->core;
     return m->host->failure.pending || s->main_first || s->unobserved || m->failed ||
-        s->fault != XRT_MANAGED_OK;
+        atomic_load_explicit(&s->foreign_owner_releases, memory_order_relaxed) || s->fault != XRT_MANAGED_OK;
 }
 
 /* Under the lock: decides a post for ready work. The holder makes it after

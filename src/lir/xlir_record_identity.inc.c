@@ -47,6 +47,10 @@ static bool lir_record_identity_valid(const XrLirModule *m, const XrLirRecordIde
             module = XR_NATIVE_BUFFER_STORAGE_MODULE;
             name = XR_NATIVE_BUFFER_MUT_PTR_NAME;
             break;
+        case XR_NATIVE_DECLARATION_BUFFER_PTR:
+            module = XR_NATIVE_BUFFER_STORAGE_MODULE;
+            name = XR_NATIVE_BUFFER_PTR_NAME;
+            break;
         case XR_NATIVE_DECLARATION_FILE_STORAGE: name = "__FileStorage"; break;
         case XR_NATIVE_DECLARATION_FILE_STAT: name = "__FileStat"; break;
         case XR_NATIVE_DECLARATION_NET_CONN_STORAGE:

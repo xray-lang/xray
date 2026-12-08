@@ -1,0 +1,51 @@
+import { shouldFail } from "./startup_mode"
+
+enum DiagnosticKind { Fault, Other }
+
+class StartupDiagnostic {
+    kind: DiagnosticKind
+    detail: string
+    line: i64
+
+    init(kind: DiagnosticKind, detail: string, line: i64) {
+        this.kind = kind
+        this.detail = detail
+        this.line = line
+    }
+}
+
+enum StructuredStartupError { Parse { diagnostic: StartupDiagnostic }, Io { message: string } }
+enum AlternateStartupError { Refused { code: i64 } }
+
+fn read(prefix: string, mode: i64) throws(StructuredStartupError) -> i64 {
+    if (mode == 1) {
+        throw StructuredStartupError.Parse { diagnostic: StartupDiagnostic(DiagnosticKind.Fault, prefix + "lived", 9) }
+    }
+    if (mode == 2) { throw StructuredStartupError.Io { message: "missing" } }
+    return 19
+}
+
+export fn exerciseCatch() {
+    try {
+        print(read("long-", 1))
+    } catch (failure: StructuredStartupError) {
+        match (failure) {
+            StructuredStartupError.Parse { diagnostic } => {
+                print(diagnostic.kind == DiagnosticKind.Fault)
+                print(diagnostic.line)
+                print(diagnostic.detail)
+            },
+            StructuredStartupError.Io { message } => print(message),
+        }
+    }
+}
+
+fn initialize(prefix: string) throws(StructuredStartupError | AlternateStartupError) -> i64 {
+    print("structured:enter")
+    if (shouldFail("alternate")) { throw AlternateStartupError.Refused { code: 7 } }
+    if (shouldFail("structured")) { return try read(prefix, 1) }
+    if (shouldFail("io")) { return try read(prefix, 2) }
+    return try read(prefix, 0)
+}
+
+export const ready: i64 = try initialize("long-")

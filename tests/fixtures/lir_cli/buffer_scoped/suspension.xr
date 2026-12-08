@@ -1,0 +1,11 @@
+import mem
+fn run() {
+    var buffer = mem.allocZeroed(4)
+    unsafe {
+        mem.withSliceMut<u8>(buffer.borrowPtr(), len(buffer), ref buffer, fn(view: MutSlice<u8>) {
+            Task.yieldNow()
+            view[0] = 7
+        })
+    }
+}
+run()

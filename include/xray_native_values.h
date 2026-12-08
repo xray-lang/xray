@@ -27,8 +27,26 @@ XRAY_API void xrt_native_buffer_storage_allocate(const XrtValueImage *, uint32_t
     size_t temporary, uint32_t callable, int64_t length, int64_t alignment, uint32_t source);
 XRAY_API void xrt_native_buffer_storage_borrow_pointer(const XrtValueImage *, uint32_t pointer_type,
     XrtManagedFrame *, size_t temporary, const XrtManagedHeader *, uint32_t storage_type, uint32_t source);
+XRAY_API void xrt_native_buffer_pointer_readonly(const XrtValueImage *, uint32_t type,
+    XrtManagedFrame *, size_t temporary, const XrtManagedHeader *, uint32_t source_type, uint32_t source);
+XRAY_API void xrt_native_buffer_pointer_offset(const XrtValueImage *, uint32_t type,
+    XrtManagedFrame *, size_t temporary, const XrtManagedHeader *, int64_t offset, uint32_t source);
+XRAY_API uint8_t xrt_native_buffer_pointer_load(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, int64_t offset, uint32_t source);
+XRAY_API void xrt_native_buffer_pointer_store(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, int64_t offset, uint8_t value, uint32_t source);
+XRAY_API void xrt_native_buffer_pointer_copy(const XrtValueImage *, uint32_t destination_type,
+    const XrtManagedHeader *destination, uint32_t source_type, const XrtManagedHeader *source_pointer,
+    int64_t length, bool overlapping, uint32_t source);
+XRAY_API XrtManagedStatus xrt_native_buffer_readonly_window(const XrtValueImage *, const XrtInlineValueHome *,
+    const XrtManagedHeader *, uint32_t storage_type, uint32_t source);
+XRAY_API XrtManagedStatus xrt_native_buffer_mutable_window(const XrtValueImage *, const XrtInlineValueHome *,
+    const XrtManagedHeader *, uint32_t storage_type, const XrtManagedHeader *, uint32_t pointer_type,
+    int64_t length, uint32_t source);
 XRAY_API int64_t xrt_native_buffer_storage_length(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, uint32_t source);
+XRAY_API uint8_t xrt_native_buffer_storage_resize(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, int64_t length, uint32_t source);
 
 /* Requires an active synchronous execution and a source id from its source map.
  * The borrowed root lives until that execution exits. Initialization is lazy;
@@ -78,6 +96,11 @@ typedef struct XrtNativeClassField {
     const XrtValueImage *image;
     uint32_t type, field;
 } XrtNativeClassField;
+/* The verified synchronous entry borrows its environment. If it fails, the
+ * registered immutable Atomic field is cleared before the original failure
+ * leaves the caller. The normal exit runs its ordinary lexical cleanup. */
+XRAY_API void xrt_native_guarded_unit_call(void (*entry)(uintptr_t), uintptr_t environment,
+    const XrtNativeClassField *release, uint32_t nested, uint32_t source_id);
 XRAY_API int64_t xrt_native_class_atomic_i64_rmw(const XrtNativeClassField *,
     int64_t operand, bool subtract, uint32_t order, uint32_t source);
 XRAY_API void xrt_native_class_scalar_field_write(const XrtNativeClassField *,
@@ -178,6 +201,8 @@ XRAY_API bool xrt_native_host_environment_edit(uint32_t callable, const XrtManag
 XRAY_API void xrt_native_host_environment_snapshot(XrtManagedFrame *, size_t slot, uint32_t source_id);
 /* The admitted Path home must match the canonical type in its receiving image. */
 XRAY_API bool xrt_native_host_chdir(const XrtManagedHeader *, const XrtValueImage *, uint32_t type, uint32_t source_id);
+XRAY_API bool xrt_native_host_chmod(const XrtManagedHeader *, const XrtValueImage *, uint32_t type, int64_t mode,
+    uint32_t source_id);
 typedef struct XrtNativeLoadAverage {
     XrtManagedFrame *frame;
     size_t destination, temporary, offset, temporary_owner_offset;

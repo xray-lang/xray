@@ -10,6 +10,7 @@
 #include "xnative_array_ops.h"
 #include "xnative_values.h"
 #include "xnative_host_nullable.h"
+#include "xnative_buffer_storage.h"
 #include "xnative_managed_root.h"
 #include "base/xchecks.h"
 #include "xray_native_values.h"
@@ -24,6 +25,12 @@ static XrtManagedStatus slice_span(const XrtReadonlyWindow *slice, XrtBackingArr
     const unsigned char **output) {
     if (!slice || !slice->owner || !array_window_kind(kind))
         return XRT_MANAGED_ARGUMENT;
+    if (kind == XRT_BACKING_ARRAY_U8 && xrt_managed_owner_kind(slice->owner,XRT_OWNER_KIND_BUFFER_LOAN)) {
+        const unsigned char *data = NULL;
+        XrtManagedStatus status = xrt_buffer_readonly_loan_bytes(slice, &data);
+        if (status == XRT_MANAGED_OK && output) *output = data;
+        return status;
+    }
     size_t stride = xrt_backing_array_stride(kind), length;
     const unsigned char *data;
     if (kind == XRT_BACKING_ARRAY_U8 && xrt_backing_string_matches(slice->owner)) {
@@ -121,20 +128,24 @@ static XrtManagedStatus slice_element(const XrtReadonlyWindow *slice, XrtBacking
     *element = data + (size_t)index * xrt_backing_array_stride(kind);
     return XRT_MANAGED_OK;
 }
+static uint64_t window_read_bits(const unsigned char *element, XrtBackingArrayKind kind) {
+    if (kind == XRT_BACKING_ARRAY_U8) return *element;
+    if (kind == XRT_BACKING_ARRAY_U32) {
+        uint32_t word;
+        memcpy(&word, element, sizeof(word));
+        return word;
+    }
+    uint64_t word;
+    memcpy(&word, element, sizeof(word));
+    return word;
+}
 XRAY_API XrtManagedStatus xrt_window_read_bits(const XrtReadonlyWindow *slice,
     XrtBackingArrayKind kind, int64_t index, uint64_t *output) {
     if (!output) return XRT_MANAGED_ARGUMENT;
     const unsigned char *element = NULL;
     XrtManagedStatus status = slice_element(slice, kind, index, &element);
     if (status != XRT_MANAGED_OK) return status;
-    uint64_t bits = 0;
-    if (kind == XRT_BACKING_ARRAY_U8) bits = *element;
-    else if (kind == XRT_BACKING_ARRAY_U32) {
-        uint32_t word;
-        memcpy(&word, element, sizeof(word));
-        bits = word;
-    } else memcpy(&bits, element, sizeof(bits));
-    *output = bits;
+    *output = window_read_bits(element, kind);
     return XRT_MANAGED_OK;
 }
 XRAY_API XrtManagedStatus xrt_mutable_window_bind(const XrtInlineValueHome *home,
@@ -159,38 +170,53 @@ XRAY_API XrtManagedStatus xrt_mutable_window_bind(const XrtInlineValueHome *home
     if (status != XRT_MANAGED_OK) return status;
     if (!xrt_backing_array_matches(owner, kind)) return XRT_MANAGED_ARGUMENT;
     const XrtMutableWindowBundle bundle = {
-        .value={(XrtArrayBacking *)owner, bounds.start, bounds.count},
+        .value={(XrtManagedHeader *)owner, bounds.start, bounds.count},
         .hold=(XrtManagedHeader *)owner};
     return slice_publish(home, &bundle);
 }
-static bool mutable_window_bounds(const XrtMutableWindow *slice, XrtBackingArrayKind kind, XrtReadonlyWindow *bounds) {
-    if (!array_window_kind(kind) || !slice || !slice->backing ||
-        !xrt_backing_array_matches(&slice->backing->managed, kind)) return false;
-    *bounds = (XrtReadonlyWindow){&slice->backing->managed, slice->start, slice->count};
-    return true;
+static XrtManagedStatus mutable_window_span(const XrtMutableWindow *slice,
+    XrtBackingArrayKind kind, const unsigned char **bytes) {
+    if (!slice || !array_window_kind(kind)) return XRT_MANAGED_ARGUMENT;
+    if (kind == XRT_BACKING_ARRAY_U8 && xrt_managed_owner_kind(slice->owner, XRT_OWNER_KIND_BUFFER_LOAN)) {
+        unsigned char *mutable = NULL;
+        XrtManagedStatus status = xrt_buffer_loan_span(slice, bytes ? &mutable : NULL);
+        if (status == XRT_MANAGED_OK && bytes) *bytes = mutable;
+        return status;
+    }
+    if (!xrt_backing_array_matches(slice->owner, kind)) return XRT_MANAGED_ARGUMENT;
+    const XrtReadonlyWindow window = {slice->owner,slice->start,slice->count};
+    return slice_span(&window, kind, bytes);
 }
 XRAY_API XrtManagedStatus xrt_mutable_window_length(const XrtMutableWindow *slice,
     XrtBackingArrayKind kind, int64_t *length) {
-    XrtReadonlyWindow bounds;
-    if (!length || !mutable_window_bounds(slice, kind, &bounds)) return XRT_MANAGED_ARGUMENT;
-    XrtManagedStatus status = slice_span(&bounds, kind, NULL);
+    if (!length) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status = mutable_window_span(slice, kind, NULL);
     if (status == XRT_MANAGED_OK) *length = (int64_t)slice->count;
     return status;
 }
+static XrtManagedStatus mutable_window_element(const XrtMutableWindow *slice,
+    XrtBackingArrayKind kind, int64_t index, const unsigned char **element) {
+    const unsigned char *bytes = NULL;
+    XrtManagedStatus status = mutable_window_span(slice, kind, &bytes);
+    if (status != XRT_MANAGED_OK) return status;
+    if (index < 0 || (uint64_t)index >= slice->count) return XRT_MANAGED_BOUNDS;
+    *element = bytes + (size_t)index * xrt_backing_array_stride(kind);
+    return XRT_MANAGED_OK;
+}
 XRAY_API XrtManagedStatus xrt_mutable_window_read_bits(const XrtMutableWindow *slice,
     XrtBackingArrayKind kind, int64_t index, uint64_t *bits) {
-    XrtReadonlyWindow bounds;
-    if (!mutable_window_bounds(slice, kind, &bounds)) return XRT_MANAGED_ARGUMENT;
-    return xrt_window_read_bits(&bounds, kind, index, bits);
+    if (!bits) return XRT_MANAGED_ARGUMENT;
+    const unsigned char *element = NULL;
+    XrtManagedStatus status = mutable_window_element(slice, kind, index, &element);
+    if (status == XRT_MANAGED_OK) *bits = window_read_bits(element, kind);
+    return status;
 }
 XRAY_API XrtManagedStatus xrt_mutable_window_write_bits(const XrtMutableWindow *slice,
     XrtBackingArrayKind kind, int64_t index, uint64_t bits) {
-    XrtReadonlyWindow bounds;
-    if (!mutable_window_bounds(slice, kind, &bounds) || (kind == XRT_BACKING_ARRAY_U8 && bits > UINT8_MAX) ||
-        (kind == XRT_BACKING_ARRAY_U32 && bits > UINT32_MAX))
+    if ((kind == XRT_BACKING_ARRAY_U8 && bits > UINT8_MAX) || (kind == XRT_BACKING_ARRAY_U32 && bits > UINT32_MAX))
         return XRT_MANAGED_ARGUMENT;
     const unsigned char *element = NULL;
-    XrtManagedStatus status = slice_element(&bounds, kind, index, &element);
+    XrtManagedStatus status = mutable_window_element(slice, kind, index, &element);
     if (status != XRT_MANAGED_OK) return status;
     if (kind == XRT_BACKING_ARRAY_U8) *(unsigned char *)element = (unsigned char)bits;
     else if (kind == XRT_BACKING_ARRAY_U32) {

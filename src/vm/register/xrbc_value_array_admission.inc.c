@@ -27,8 +27,9 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
             image->owned_offsets[type->first_owned]) return false;
         if (inline_array || record_map || leaf_map) {
             size_t ordinal = (size_t)(function - module->functions);
+            bool recursive = inline_array && xrt_value_image_recursive_array_pair(image, binding->type - 1);
             if (binding->kind != XR_LIR_HOME_BINDING_LOCAL ||
-                (leaf_map ? type->element != 0 : !type->element || type->element >= binding->type) ||
+                (leaf_map ? type->element != 0 : !type->element || (type->element >= binding->type && !recursive)) ||
                 ordinal >= owner->function_count || !owner->value_homes || !owner->value_codes ||
                 owner->value_homes[ordinal] != code->homes || owner->value_codes[ordinal] != code ||
                 owner->values != image) return false;
@@ -38,6 +39,7 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
                     element->kind != XRT_VALUE_RECORD && element->kind != XRT_VALUE_TUPLE &&
                     !xrt_value_image_json_scalar_shape(image, type->element - 1) &&
                     !xrt_value_image_payloadless_sum(element) &&
+                    !xrt_value_image_array_sum_shape(image, type->element - 1) &&
                     !xrt_value_image_nested_array_element(image, type->element - 1)) return false;
             } else if (record_map && !xrt_value_image_record_map_shape(image, binding->type - 1)) return false;
         }
@@ -334,7 +336,7 @@ static bool rbc_value_inline_edit_valid(const XrRbcModule *module, const XrRbcVa
     const XrtValueImageType *row = &image->types[element - 1];
     XrtValueKind kind = row->kind;
     bool aggregate = xrt_value_kind_has_fields(kind) || xrt_value_image_nested_array_element(image, element - 1) ||
-        xrt_value_image_payloadless_sum(row);
+        xrt_value_image_payloadless_sum(row) || xrt_value_image_array_sum_shape(image, element - 1);
     bool json = xrt_value_image_json_scalar_shape(image, element - 1);
     if ((setting && (!json || !rbc_value_scalar(code, function, args[1], XR_RBC_BITS))) ||
         (!setting && !json && kind != XRT_VALUE_CLASS && !aggregate)) return false;
@@ -414,7 +416,8 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
         if (!image || !image->types || !home->type || home->type > image->type_count ||
             image->types[home->type - 1].kind != XRT_VALUE_ARRAY_INLINE) return false;
         uint32_t element = image->types[home->type - 1].element;
-        if (!element || element >= home->type) return false;
+        if (!element || (element >= home->type && !xrt_value_image_recursive_array_pair(image, home->type - 1)))
+            return false;
         if (!xrt_value_image_inline_array_element(image, element - 1)) return false;
         if (create) {
             for (uint32_t p = 0; p < a.count; ++p)

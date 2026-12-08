@@ -187,6 +187,95 @@ static uint32_t lower_class_place_use(const XrXirFunction *source, const XrXirIn
     return root ? root->args[0] : value;
 }
 
+/* A borrow does not own bytes. The source's actual Buffer Cell or SSA owner
+ * must instead flow across blocks that use one of its derived pointers. */
+static uint32_t lower_buffer_receiver_root(const XrXirFunction *body, uint32_t receiver) {
+    const XrXirInstruction *definition;
+    while ((definition = lower_place_definition(body, receiver)) &&
+        (definition->op == XR_XIR_COPY || definition->op == XR_XIR_OWNED_RETAIN))
+        receiver = definition->args[0];
+    return receiver;
+}
+
+static void lower_buffer_pointer_inventory(LowerFunction *f, const XrXirInstruction *op) {
+    Lower *c = f->owner;
+    uint32_t receiver;
+    if (!c->buffer_pointer ||
+        !lower_buffer_receiver_call(c, f->source, op, XR_NATIVE_CALLABLE_BUFFER_BORROW_PTR, &receiver)) return;
+    uint32_t root = lower_buffer_receiver_root(f->source, receiver);
+    const XrXirInstruction *definition = lower_place_definition(f->source, root);
+    if (definition && definition->op == XR_XIR_CELL_READ && f->cell_for[definition->args[0]] != UINT32_MAX)
+        return;
+    if (f->array_values[root] == UINT32_MAX)
+        lower_array_flow_cell(f, root, xr_xir_operand_type(f->source, root));
+    if (root < f->source->parameter_count) f->value_blocks[root] = 0;
+}
+
+typedef struct LowerBufferUse {
+    LowerFunction *function;
+    uint32_t block;
+} LowerBufferUse;
+
+static XrXirStatus lower_buffer_use(void *user, const XrXirCompileContext *context,
+    const XrXirViewRootEvent *event) {
+    (void)context;
+    LowerBufferUse *use = user;
+    LowerFunction *f = use->function;
+    Lower *c = f->owner;
+    if (event->kind == XR_XIR_VIEW_ROOT_ABSENT || event->kind == XR_XIR_VIEW_ROOT_BORROWED_PARAMETER ||
+        event->kind == XR_XIR_VIEW_ROOT_MODULE) return XR_XIR_OK;
+    if (event->root_function != c->function || event->root_value >= f->value_count)
+        return XR_XIR_BAD_VALUE;
+    uint32_t root = lower_buffer_receiver_root(f->source, event->root_value);
+    XrXirType type = xr_xir_operand_type(f->source, root);
+    if (type == XR_XIR_BUFFER_STORAGE) return XR_XIR_OK;
+    if (!xir_mem_buffer_type(c->source->types, type)) return XR_XIR_BAD_VALUE;
+    const XrXirInstruction *definition = lower_place_definition(f->source, root);
+    uint32_t cell = definition && definition->op == XR_XIR_CELL_READ ?
+        f->cell_for[definition->args[0]] : UINT32_MAX;
+    if (cell == UINT32_MAX) cell = f->array_values[root];
+    if (cell == UINT32_MAX) return XR_XIR_BAD_VALUE;
+    size_t at = (size_t)use->block * f->cell_count + cell;
+    if (!f->define[at]) f->use[at] = 1;
+    return XR_XIR_OK;
+}
+
+static bool lower_buffer_pointer_liveness(LowerFunction *f, uint32_t block, uint32_t instruction) {
+    Lower *c = f->owner;
+    if (!c->buffer_pointer || f->source->block_count <= 1) return true;
+    const XrXirInstruction *op = &f->source->instructions[instruction];
+    if (op->op == XR_XIR_PHI) return true;
+    for (uint32_t a = 0, count = lower_operand_count(f->source, op); a < count; ++a) {
+        uint32_t value = lower_operand_at(f->source, op, a);
+        XrXirType type = xr_xir_operand_type(f->source, value);
+        const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
+        if (!node || node->element != XR_XIR_U8 ||
+            (node->kind != XR_XIR_TYPE_MUT_PTR && node->kind != XR_XIR_TYPE_PTR)) continue;
+        XrXirStatus status = XR_XIR_OK;
+        if (!c->pointer_roots) {
+            const XrXirArtifact *artifact = c->request->closed;
+            status = xir_compile_view_root_resolver_new(xr_xir_compile_artifact_context(artifact),
+                (XirEffectInput){c->source, xr_xir_compile_artifact_construction(artifact), NULL},
+                &c->pointer_roots, NULL);
+        }
+        LowerBufferUse use = {f, block};
+        if (status == XR_XIR_OK)
+            status = xir_compile_view_root_resolver_query(c->pointer_roots,
+                &(XirViewRootRequest){.function=c->function,.value=value,.instruction=instruction},
+                lower_buffer_use, &use, NULL, NULL);
+        if (status != XR_XIR_OK) {
+            c->block = block;
+            c->instruction = instruction;
+            if (status == XR_XIR_OUT_OF_MEMORY || status == XR_XIR_MEMORY_LIMIT || status == XR_XIR_BUDGET) {
+                lower_error(c, XR_LIR_OUT_OF_MEMORY, "cannot prepare Buffer pointer owner liveness");
+                return false;
+            }
+            return lower_unsupported(c, "Buffer pointer use has no owning receiver in this activation");
+        }
+    }
+    return true;
+}
+
 static bool lower_array_flow_values(LowerFunction *f) {
     Lower *c = f->owner;
     if (!f->array_values) return true;
@@ -196,6 +285,7 @@ static bool lower_array_flow_values(LowerFunction *f) {
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             const XrXirInstruction *op = &source->instructions[i];
             uint32_t result = source->parameter_count + i;
+            lower_buffer_pointer_inventory(f, op);
             if (op->op == XR_XIR_CELL_PLACE && f->promoted_arrays[op->args[0]])
                 f->array_places[result] = f->cell_for[op->args[0]];
             else if (op->op == XR_XIR_LOCAL_UNINIT && lower_array_element(c, op->type))

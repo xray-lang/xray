@@ -50,6 +50,13 @@ XR_FUNC XrtManagedRoot *xrt_native_values_existing_root(const XrtValueRoot *);
  * their own Ops leases; the context remains the caller's actual outer owner.
  * Failure preserves output and no frame or guest value is created here. */
 XR_FUNC XrtManagedStatus xrt_native_values_backings(XrtValueRoot *, const XrtBackingTypes **empty);
+/* An error snapshot borrows an already bound class plan while its frame is
+ * live. This path does not allocate or leave the current recovery target. */
+XR_FUNC XrtManagedStatus xrt_native_values_bound_class_plan(const XrtValueRoot *,
+    const XrtValueImage *, uint32_t type, const XrtValuePlan **empty);
+/* Resolve the authenticated private NetConn row of the calling code image. */
+XR_FUNC XrtManagedStatus xrt_native_net_conn_plan(const XrtValueImage *, uint32_t type, const XrtManagedHeader *,
+    const XrtValuePlan **empty);
 /* Private generated-C and register entry points for a never-throwing String cursor. */
 struct XrtStringBacking;
 XRAY_API void xrt_native_iterator_rune_new(XrtManagedFrame *, size_t, const struct XrtStringBacking *, uint32_t);
@@ -65,6 +72,11 @@ XR_FUNC XrtManagedStatus xrt_native_values_share(XrtValueRoot *);
  * a handle. A local implicit execution cannot borrow this owner. */
 XR_FUNC XrtManagedStatus xrt_native_values_stat_prepare(XrtValueRoot *, XrtBillingOwner **empty_billing,
     XrOsFileMetadataOwner **empty_owner);
+/* Reserve the metadata slot before acquiring a handle. Finish either frees
+ * the closed slot or keeps its exact address and handle for Root drain. */
+XR_FUNC XrtManagedStatus xrt_native_values_metadata_reserve(XrtValueRoot *, XrtBillingOwner *,
+    XrOsFileMetadataOwner **empty_owner);
+XR_FUNC void xrt_native_values_metadata_finish(XrtValueRoot *, XrOsFileMetadataOwner *);
 /* A runner leaving its execution hands the Root a handle its own slot still
  * retains; the Root retries closing it when it drains. */
 XR_FUNC void xrt_native_values_adopt_metadata(XrtValueRoot *, XrOsFileMetadataOwner *slot);
@@ -114,6 +126,8 @@ XR_FUNC void xrt_native_json_scalar_display_create(XrtManagedFrame *, size_t slo
  * class locations and no backing, owner slot or activation is allocated. */
 XR_FUNC XrtManagedStatus xrt_class_atomic_i64_rmw(const XrtManagedHeader *, const XrtValuePlan *,
     uint32_t field, int64_t operand, bool subtract, uint32_t order, uint32_t source, int64_t *previous);
+XR_FUNC XrtManagedStatus xrt_class_atomic_bool_release_borrow(const XrtManagedHeader *,
+    const XrtValuePlan *, uint32_t nested, uint32_t field, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_class_atomic_bool_release_clear(const XrtManagedHeader *,
     const XrtValuePlan *, uint32_t nested, uint32_t field, uint32_t source);
 XR_FUNC bool xrt_native_atomic_matches(const XrtManagedHeader *, XrtValueKind);

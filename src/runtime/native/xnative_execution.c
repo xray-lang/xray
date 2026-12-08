@@ -15,11 +15,13 @@
 #include "xir/xxir_panic.h"
 #include "xnative_task_record.h"
 #include "xnative_host_io.h"
+#include "xnative_managed_root.h"
 #include "xnative_module_state.h"
 #include "xnative_stack.h"
 #include "xnative_status.h"
 #include "xnative_values.h"
 #include "xray_native_values.h"
+#include "shared/xr_sync_core.h"
 #include "xray_native_string_value.h"
 #include "xray_native_pod.h"
 #include "base/xchecks.h"
@@ -88,7 +90,34 @@ static XR_THREAD_LOCAL struct {
     XrtTaskLocalOwners owners;
     XrtTaskHandle inline_slots[XRT_TASK_LOCAL_OWNER_INLINE];
 } task_transit;
+static XR_THREAD_LOCAL struct {
+    const XrtExecutionBinding *binding;
+    XrtTaskFrameDrop drop;
+    void *frame;
+} step_transit;
 XR_DATADEF XR_THREAD_LOCAL XrtScheduler *xrt_bound_tasks;
+
+static void step_transit_clear(void) {
+    step_transit.binding = NULL;
+    step_transit.drop = NULL;
+    step_transit.frame = NULL;
+}
+
+XRAY_API void xrt_native_task_stage_step(const XrtTaskStep *step) {
+    XR_CHECK(current_execution && current_execution->tasks && !step_transit.binding &&
+        step && step->wait_for && step->resume && step->drop_frame && step->frame,
+        "the current landing protects one unpublished continuation");
+    step_transit.binding = current_execution;
+    step_transit.drop = step->drop_frame;
+    step_transit.frame = step->frame;
+}
+
+XRAY_API void xrt_native_task_publish_step(const XrtTaskStep *step) {
+    XR_CHECK(step_transit.binding && step_transit.binding == current_execution &&
+        step && step->drop_frame == step_transit.drop && step->frame == step_transit.frame,
+        "the current activation publishes its own continuation");
+    step_transit_clear();
+}
 
 static bool local_task_owners_empty(XrtTaskLocalOwners owners) {
     for (uint32_t slot = 0; slot < owners.count; ++slot)
@@ -207,6 +236,12 @@ static uint32_t landing_depth(const XrtScheduler *tasks) {
 static void landing_restore(XrtScheduler *tasks, uint32_t depth) {
     if (!tasks) return;
     xrt_sched_lock_unwind(tasks, depth);
+    if (step_transit.binding && step_transit.binding == current_execution) {
+        XrtTaskFrameDrop drop = step_transit.drop;
+        void *frame = step_transit.frame;
+        step_transit_clear();
+        drop(frame);
+    }
     if (task_transit.binding && task_transit.binding == current_execution) {
         xrt_sched_local_owners_drop(tasks, task_transit.owners);
         local_task_transit_reset();
@@ -313,6 +348,21 @@ XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot run, void *context, Xrt
     return xrt_execution_task_step(NULL, run, context, failure);
 }
 
+XR_FUNC XrtExecutionFrameBoundary xrt_execution_frame_boundary(XrtValueRoot *values) {
+    XrtManagedRoot *root = xrt_native_values_existing_root(values);
+    return (XrtExecutionFrameBoundary){values, root, xrt_managed_frame_boundary(root)};
+}
+
+XR_FUNC void xrt_execution_finish_frames(XrtExecutionFrameBoundary caller, bool completed) {
+    XrtManagedRoot *root = xrt_native_values_existing_root(caller.values);
+    XR_CHECK(!caller.root || caller.root == root, "a synchronous call leaves the caller's frame root bound");
+    if (completed)
+        XR_CHECK(xrt_managed_frame_boundary(root) == caller.frame, "a synchronous call returns with no child frames");
+    else
+        XR_CHECK(xrt_managed_frame_unwind(root, caller.frame) == XRT_MANAGED_OK,
+            "the caller's frames outlive a synchronous call");
+}
+
 /* The binding and its target outlive every step of body. Each landing comes
  * from code nested inside body, so this frame is still active; body keeps its
  * progress in context and nothing here changes after the target is set. */
@@ -368,13 +418,14 @@ XR_FUNC XrtValueRoot *xrt_execution_resource_root(uint32_t source_id) {
     return binding->tasks->values;
 }
 
-/* A scalar keeps its bits. A String copies its bytes into the snapshot, so
- * the report outlives the frames that owned the error. */
+/* A scalar keeps its bits. Strings and formatted class fields are copied
+ * into the snapshot while the initiating frame still owns the error. */
 typedef struct XrtErrorField {
     uint64_t bits;
     XrPodScalar type; /* XR_POD_SCALAR_COUNT marks a String. */
     const char *text;
     size_t size;
+    bool rendered;
 } XrtErrorField;
 
 struct XrtErrorSnapshot {
@@ -436,23 +487,22 @@ static XrPodScalar error_image_scalar(XrtValueKind kind) {
     }
 }
 
-/* One field record: its image type, payload offset and name. A String
- * field is one non-NULL backing pointer while its variant is selected. */
+/* One field record: its image type, payload offset and name. */
 static bool error_field(XrtErrorCursor *cursor,const XrtValueImage *image,size_t size,
-    XrPodScalar *scalar,uint32_t *offset) {
-    uint32_t id=0,length=0;
+    uint32_t *id,uint32_t *offset) {
+    uint32_t length=0;
     const char *name=NULL;
-    if (!error_u32(cursor,&id) || !id || id>image->type_count || !error_u32(cursor,offset) ||
+    if (!error_u32(cursor,id) || !*id || *id>image->type_count || !error_u32(cursor,offset) ||
         !error_name(cursor,&name,&length)) return false;
-    const XrtValueImageType *type=&image->types[id-1];
+    const XrtValueImageType *type=&image->types[*id-1];
     size_t width=sizeof(XrtStringBacking *),alignment=_Alignof(XrtStringBacking *);
-    *scalar=type->kind==XRT_VALUE_STRING ? XR_POD_SCALAR_COUNT : error_image_scalar(type->kind);
-    if (*scalar!=XR_POD_SCALAR_COUNT) {
+    XrPodScalar scalar=error_image_scalar(type->kind);
+    if (scalar!=XR_POD_SCALAR_COUNT) {
         XrPodLayout layout={0};
-        if (!xr_pod_scalar_layout(*scalar,&layout) || !layout.size) return false;
+        if (!xr_pod_scalar_layout(scalar,&layout) || !layout.size) return false;
         width=layout.size;
         alignment=layout.alignment;
-    } else if (type->kind!=XRT_VALUE_STRING) return false;
+    } else if (type->kind!=XRT_VALUE_STRING && type->kind!=XRT_VALUE_CLASS) return false;
     return width==type->size && *offset<=size && width<=size-*offset && *offset%alignment==0;
 }
 
@@ -460,6 +510,122 @@ static const XrtStringBacking *error_string(const uint8_t *value,uint32_t offset
     const XrtStringBacking *string=NULL;
     memcpy(&string,value+offset,sizeof(string));
     return string;
+}
+
+static int error_scalar_view(XrtErrorField, XrValueFormatView *);
+
+static bool error_scalar_field(const XrtValueImageType *type, const uint8_t *at, XrtErrorField *out) {
+    XrPodScalar scalar=error_image_scalar(type->kind);
+    if (type->kind==XRT_VALUE_STRING) {
+        const XrtStringBacking *string=error_string(at,0);
+        if (!string) return false;
+        *out=(XrtErrorField){.type=scalar,.text=string->bytes,.size=string->length};
+        return true;
+    }
+    XrPodLayout layout={0};
+    if (scalar==XR_POD_SCALAR_COUNT || !xr_pod_scalar_layout(scalar,&layout) || layout.size!=type->size)
+        return false;
+    uint64_t bits=error_scalar_bits(at,(uint32_t)layout.size);
+    if (scalar==XR_POD_BOOL && bits>1) return false;
+    *out=(XrtErrorField){.bits=bits,.type=scalar};
+    return true;
+}
+
+typedef struct XrtErrorText {
+    char *bytes;
+    size_t count,capacity;
+} XrtErrorText;
+
+static int error_text_write(void *context,const void *bytes,size_t length) {
+    XrtErrorText *text=context;
+    if (length>text->capacity-text->count) return 0;
+    if (text->bytes && length) memcpy(text->bytes+text->count,bytes,length);
+    text->count+=length;
+    return 1;
+}
+
+static int error_view_read(const void *context,XrValueFormatNode node,XrValueFormatView *out) {
+    (void)node;
+    const XrValueFormatView *view=context;
+    *out=*view;
+    if (view->bytes==view->scalar_bytes) out->bytes=out->scalar_bytes;
+    return 1;
+}
+
+/* The admitted class reporter has one field level. A nominal enum field
+ * keeps its name and active tag; scalar and String fields use their existing
+ * error formatting. The layout and field names come from the actual image. */
+static bool error_class_enum(XrtErrorCursor *cursor,const XrtValueImageType *row,
+    const uint8_t *value,XrValueFormatView *view) {
+    uint32_t count=0,length=0;
+    if (row->field_count || row->sum_tag || !error_name(cursor,&view->name,&length) ||
+        !error_u32(cursor,&count) || !count || count!=row->variant_count ||
+        row->sum_tag_size!=(count==1 ? 0u : count<=256 ? 1u : count<=65536 ? 2u : 4u) ||
+        row->sum_tag_size>row->size) return false;
+    view->kind=XR_VALUE_FORMAT_ENUM;
+    view->name_size=length;
+    uint32_t selected=value && row->sum_tag_size ? (uint32_t)error_scalar_bits(value,(uint32_t)row->sum_tag_size) : 0;
+    if (selected>=count) return false;
+    for (uint32_t v=0;v<count;++v) {
+        const char *variant;
+        if (!error_name(cursor,&variant,&length)) return false;
+        if (v==selected) { view->member=variant; view->member_size=length; }
+    }
+    return true;
+}
+
+static bool error_class(XrtErrorCursor *cursor,const XrtValueImage *image,uint32_t id,
+    const XrtErrorClassPlans *plans,const uint8_t *value,XrValueFormatSink sink) {
+    const XrtValueImageType *row=&image->types[id-1];
+    const char *name;
+    uint32_t length,count;
+    if (row->class_storage || !row->element || row->element>=id ||
+        !error_name(cursor,&name,&length) || !error_u32(cursor,&count)) return false;
+    const XrtValueImageType *body=&image->types[row->element-1];
+    if (body->kind!=XRT_VALUE_RECORD || count!=body->field_count || body->first_field>image->slot_count ||
+        count>image->slot_count-body->first_field || (count && !image->slots)) return false;
+    const XrtValuePlan *plan=NULL;
+    const XrtManagedHeader *object=NULL;
+    if (value) {
+        memcpy(&object,value,sizeof(object));
+        if (!object || !plans || !plans->read || plans->read(plans->context,id,&plan)!=XRT_MANAGED_OK ||
+            !xr_value_format_write(sink,name,length) || !xr_value_format_text(sink,"(")) return false;
+    }
+    for (uint32_t f=0;f<count;++f) {
+        const XrtValueImageSlot *slot=&image->slots[body->first_field+f];
+        if (!slot->type || slot->type>=row->element || !slot->name_length || !image->names ||
+            slot->name_offset>image->name_bytes || slot->name_length>image->name_bytes-slot->name_offset)
+            return false;
+        const XrtValueImageType *field=&image->types[slot->type-1];
+        const XrtValuePlan *selected=NULL;
+        const void *bytes=NULL;
+        XrValueFormatView view={0};
+        if (field->kind==XRT_VALUE_STRING) {
+            const XrtManagedHeader *backing=NULL;
+            if (value && xrt_class_string_field_borrow(object,plan,f,&backing)!=XRT_MANAGED_OK) return false;
+            if (backing) {
+                const XrtStringBacking *string=(const XrtStringBacking *)backing;
+                view=(XrValueFormatView){.kind=XR_VALUE_FORMAT_BYTES,.size=string->length,
+                    .bytes=(const unsigned char *)string->bytes,.quote='"'};
+            }
+        } else {
+            if (value && xrt_class_field_borrow(object,plan,f,&selected,&bytes)!=XRT_MANAGED_OK) return false;
+            if (field->kind==XRT_VALUE_SUM) {
+                if (!error_class_enum(cursor,field,bytes,&view)) return false;
+            } else if (error_image_scalar(field->kind)==XR_POD_SCALAR_COUNT) {
+                return false;
+            } else if (value) {
+                XrtErrorField scalar;
+                if (!error_scalar_field(field,bytes,&scalar) || !error_scalar_view(scalar,&view)) return false;
+            }
+        }
+        if (value && ((f && !xr_value_format_text(sink,", ")) ||
+            !xr_value_format_write(sink,image->names+slot->name_offset,slot->name_length) ||
+            !xr_value_format_text(sink,": ") ||
+            !xr_value_format_value((XrValueFormatReader){&view,error_view_read,NULL},
+                (XrValueFormatNode){0},sink,1))) return false;
+    }
+    return !value || xr_value_format_text(sink,")");
 }
 
 /* The record a report formats: one enum's selected variant and the bytes of
@@ -478,75 +644,100 @@ static bool error_header(XrtErrorCursor *cursor,uint32_t *kind) {
         error_u32(cursor,&form) && form==XR_ERROR_METADATA_IMAGE_IDS && error_u32(cursor,kind);
 }
 
-/* An enum record after its header. Without a value it is only validated
- * against its own size; with one, the tag selects the formatted variant. */
+/* Metadata may describe names, never the memory representation. Bind its
+ * type, variants, and slots to the exact physical value-image row first. */
+static const XrtValueImageType *error_sum(XrtErrorCursor *cursor,const XrtValueImage *image,uint32_t exact) {
+    uint32_t key=0,size=0,id=0,tag=0,count=0;
+    if (!error_u32(cursor,&key) || !key || !error_u32(cursor,&size) ||
+        !error_u32(cursor,&id) || !id || id>image->type_count || (exact && id!=exact) ||
+        !error_u32(cursor,&tag) || !error_u32(cursor,&count) || !count ||
+        tag!=(count==1 ? 0u : count<=256 ? 1u : count<=65536 ? 2u : 4u) || tag>size) return NULL;
+    const XrtValueImageType *row=&image->types[id-1];
+    if (row->kind!=XRT_VALUE_SUM || row->size!=size || row->sum_tag || row->sum_tag_size!=tag ||
+        row->variant_count!=count || !image->variants || row->first_variant>image->variant_count ||
+        count>image->variant_count-row->first_variant || row->first_field>image->slot_count ||
+        row->field_count>image->slot_count-row->first_field || (row->field_count && !image->slots)) return NULL;
+    return row;
+}
+
+static const XrtValueImageVariant *error_variant(const XrtValueImage *image,const XrtValueImageType *row,uint32_t index) {
+    const XrtValueImageVariant *variant=&image->variants[row->first_variant+index];
+    return variant->first_field<=row->field_count && variant->field_count<=row->field_count-variant->first_field ?
+        variant : NULL;
+}
+
 static bool error_enum(XrtErrorCursor *cursor,const XrtValueImage *image,const uint8_t *value,size_t value_size,
-    XrtErrorEnum *out) {
-    uint32_t key=0,size=0,tag=0,variants=0,arguments=0,module_size=0;
+    uint32_t exact,XrtErrorEnum *out) {
+    const XrtValueImageType *row=error_sum(cursor,image,exact);
+    uint32_t arguments=0,module_size=0;
     const char *module=NULL;
-    if (!error_u32(cursor,&key) || !key || !error_u32(cursor,&size) || (value && size!=value_size) ||
-        !error_u32(cursor,&tag) || !error_u32(cursor,&variants) || !variants ||
-        tag!=(variants==1 ? 0u : variants<=256 ? 1u : variants<=65536 ? 2u : 4u) || tag>size ||
-        !error_u32(cursor,&arguments) || !error_name(cursor,&module,&module_size) ||
-        !error_name(cursor,&out->name,&out->name_size) || arguments>cursor->remaining/8) return false;
+    if (!row || (value && row->size!=value_size) || !error_u32(cursor,&arguments) ||
+        !error_name(cursor,&module,&module_size) || !error_name(cursor,&out->name,&out->name_size) ||
+        arguments>cursor->remaining/8) return false;
     cursor->next+=(size_t)arguments*8;
     cursor->remaining-=(size_t)arguments*8;
-    uint32_t selected=!value ? UINT32_MAX : tag ? (uint32_t)error_scalar_bits(value,tag) : 0;
-    if (value && selected>=variants) return false;
-    for (uint32_t v=0;v<variants;++v) {
+    uint32_t selected=!value ? UINT32_MAX : row->sum_tag_size ?
+        (uint32_t)error_scalar_bits(value,(uint32_t)row->sum_tag_size) : 0;
+    if (value && selected>=row->variant_count) return false;
+    for (uint32_t v=0;v<row->variant_count;++v) {
+        const XrtValueImageVariant *variant=error_variant(image,row,v);
         const char *label=NULL;
         uint32_t label_size=0,count=0;
-        if (!error_name(cursor,&label,&label_size) || !error_u32(cursor,&count)) return false;
+        if (!variant || !error_name(cursor,&label,&label_size) || !error_u32(cursor,&count) ||
+            count!=variant->field_count) return false;
         if (v==selected) { out->active=*cursor; out->fields=count; out->variant=label; out->variant_size=label_size; }
         for (uint32_t f=0;f<count;++f) {
-            XrPodScalar scalar;
-            uint32_t offset;
-            if (!error_field(cursor,image,size,&scalar,&offset)) return false;
+            const XrtValueImageSlot *slot=&image->slots[row->first_field+variant->first_field+f];
+            uint32_t id,offset;
+            if (!error_field(cursor,image,row->size,&id,&offset) || slot->type!=id || slot->offset!=offset ||
+                (image->types[id-1].kind==XRT_VALUE_CLASS &&
+                    !error_class(cursor,image,id,NULL,NULL,(XrValueFormatSink){0}))) return false;
         }
     }
     out->selected=selected;
     out->value=value;
-    out->value_size=size;
+    out->value_size=row->size;
     return true;
 }
 
-/* A record from its header. A union record selects its member by tag,
- * validates every embedded member record and formats the selected member
- * against its own payload bytes, so a report prints the member value. */
+/* An error union selects its nominal member in its exact physical row.
+ * Validate inactive members too, before projecting the active payload. */
 static bool error_record(XrtErrorCursor *cursor,const XrtValueImage *image,const uint8_t *value,size_t value_size,
     XrtErrorEnum *out) {
-    uint32_t kind=0,key=0,size=0,tag=0,members=0;
+    uint32_t kind=0;
     if (!error_header(cursor,&kind)) return false;
-    if (kind==XR_ERROR_METADATA_ENUM) return error_enum(cursor,image,value,value_size,out);
-    if (kind!=XR_ERROR_METADATA_UNION || !error_u32(cursor,&key) || !key || !error_u32(cursor,&size) ||
-        size!=value_size || !error_u32(cursor,&tag) || !error_u32(cursor,&members) || members<2 ||
-        tag!=(members<=256 ? 1u : members<=65536 ? 2u : 4u) || tag>size || members>cursor->remaining/8)
+    if (kind==XR_ERROR_METADATA_ENUM) return error_enum(cursor,image,value,value_size,0,out);
+    if (kind!=XR_ERROR_METADATA_UNION) return false;
+    const XrtValueImageType *row=error_sum(cursor,image,0);
+    if (!row || row->size!=value_size || row->variant_count<2 || row->variant_count>cursor->remaining/8)
         return false;
-    uint32_t selected=(uint32_t)error_scalar_bits(value,tag),offset=0;
-    size_t member_size=0;
-    if (selected>=members) return false;
-    for (uint32_t n=0;n<members;++n) {
-        uint32_t id=0,at=0;
-        if (!error_u32(cursor,&id) || !id || id>image->type_count || !error_u32(cursor,&at) ||
-            at>size || image->types[id-1].size>size-at) return false;
-        if (n==selected) { offset=at; member_size=image->types[id-1].size; }
-    }
-    for (uint32_t n=0;n<members;++n) {
-        uint32_t inner=0;
+    uint32_t selected=(uint32_t)error_scalar_bits(value,(uint32_t)row->sum_tag_size);
+    if (selected>=row->variant_count) return false;
+    XrtErrorCursor members=*cursor;
+    cursor->next+=(size_t)row->variant_count*8;
+    cursor->remaining-=(size_t)row->variant_count*8;
+    for (uint32_t n=0;n<row->variant_count;++n) {
+        const XrtValueImageVariant *variant=error_variant(image,row,n);
+        if (!variant || variant->field_count!=1) return false;
+        const XrtValueImageSlot *slot=&image->slots[row->first_field+variant->first_field];
+        uint32_t id=0,at=0,inner=0;
+        if (!error_u32(&members,&id) || !id || id>image->type_count || !error_u32(&members,&at) ||
+            slot->type!=id || slot->offset!=at || at>value_size || image->types[id-1].size>value_size-at ||
+            !error_header(cursor,&inner) || inner!=XR_ERROR_METADATA_ENUM) return false;
         XrtErrorEnum skipped={0};
-        if (!error_header(cursor,&inner) || inner!=XR_ERROR_METADATA_ENUM ||
-            !error_enum(cursor,image,n==selected ? value+offset : NULL,member_size,n==selected ? out : &skipped))
-            return false;
+        if (!error_enum(cursor,image,n==selected ? value+at : NULL,image->types[id-1].size,id,
+                n==selected ? out : &skipped)) return false;
     }
     return true;
 }
 
 static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSourceLocation *location,
     const XrtValueImage *image,const uint8_t *metadata,size_t metadata_size,const uint8_t *value,size_t value_size,
-    XrtErrorSnapshot **output) {
+    const XrtErrorClassPlans *plans,XrtErrorSnapshot **output) {
     XrtErrorCursor cursor={metadata,metadata_size};
     XrtErrorEnum chosen={0};
-    if (!image || !metadata || !value || !error_record(&cursor,image,value,value_size,&chosen) || cursor.remaining)
+    if (!image || !image->types || !metadata || !value ||
+        !error_record(&cursor,image,value,value_size,&chosen) || cursor.remaining)
         return XRT_MANAGED_ARGUMENT;
     const char *name=chosen.name,*variant=chosen.variant;
     uint32_t name_size=chosen.name_size,variant_size=chosen.variant_size,selected=chosen.selected;
@@ -557,14 +748,22 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
     size_t text_size=0;
     XrtErrorCursor scan=active;
     for (uint32_t f=0;f<active_fields;++f) {
-        XrPodScalar scalar;
-        uint32_t offset;
-        if (!error_field(&scan,image,value_size,&scalar,&offset)) return XRT_MANAGED_ARGUMENT;
-        if (scalar!=XR_POD_SCALAR_COUNT) continue;
-        const XrtStringBacking *string=error_string(value,offset);
-        if (!string) return XRT_MANAGED_ARGUMENT;
-        if (string->length>SIZE_MAX-text_size) return XRT_MANAGED_OVERFLOW;
-        text_size+=string->length;
+        uint32_t id,offset;
+        if (!error_field(&scan,image,value_size,&id,&offset)) return XRT_MANAGED_ARGUMENT;
+        const XrtValueImageType *field=&image->types[id-1];
+        size_t length=0;
+        if (field->kind==XRT_VALUE_CLASS) {
+            XrtErrorText measure={.capacity=SIZE_MAX};
+            if (!error_class(&scan,image,id,plans,value+offset,(XrValueFormatSink){&measure,error_text_write}))
+                return XRT_MANAGED_ARGUMENT;
+            length=measure.count;
+        } else if (field->kind==XRT_VALUE_STRING) {
+            const XrtStringBacking *string=error_string(value,offset);
+            if (!string) return XRT_MANAGED_ARGUMENT;
+            length=string->length;
+        }
+        if (length>SIZE_MAX-text_size) return XRT_MANAGED_OVERFLOW;
+        text_size+=length;
     }
     if (active_fields && sizeof(XrtErrorField)>(SIZE_MAX-sizeof(XrtErrorSnapshot))/active_fields)
         return XRT_MANAGED_OVERFLOW;
@@ -596,22 +795,20 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
         failure->location=*location;
         failure->location.path=path;
     }
-    char *text=(char *)copy+metadata_size+path_size;
+    XrtErrorText text={.bytes=(char *)copy+metadata_size+path_size,.capacity=text_size};
     for (uint32_t f=0;f<active_fields;++f) {
-        XrPodScalar scalar;
-        uint32_t offset;
-        bool good=error_field(&active,image,value_size,&scalar,&offset);
-        if (good && scalar==XR_POD_SCALAR_COUNT) {
-            const XrtStringBacking *string=error_string(value,offset);
-            if (string->length) memcpy(text,string->bytes,string->length);
-            values[f]=(XrtErrorField){.type=scalar,.text=text,.size=string->length};
-            text+=string->length;
+        uint32_t id,offset;
+        size_t begin=text.count;
+        bool good=error_field(&active,image,value_size,&id,&offset);
+        if (good && image->types[id-1].kind==XRT_VALUE_CLASS) {
+            good=error_class(&active,image,id,plans,value+offset,(XrValueFormatSink){&text,error_text_write});
+            values[f]=(XrtErrorField){.text=text.bytes+begin,.size=text.count-begin,.rendered=true};
         } else if (good) {
-            XrPodLayout layout={0};
-            good=xr_pod_scalar_layout(scalar,&layout);
-            uint64_t bits=good ? error_scalar_bits(value+offset,(uint32_t)layout.size) : 0;
-            good=good && (scalar!=XR_POD_BOOL || bits<=1);
-            values[f]=(XrtErrorField){.bits=bits,.type=scalar};
+            good=error_scalar_field(&image->types[id-1],value+offset,&values[f]);
+            if (good && values[f].type==XR_POD_SCALAR_COUNT) {
+                good=error_text_write(&text,values[f].text,values[f].size);
+                values[f].text=text.bytes+begin;
+            }
         }
         if (!good) {
             xrt_managed_metadata_free(billing,failure,allocation);
@@ -623,30 +820,35 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
     return XRT_MANAGED_OK;
 }
 
+static XrtManagedStatus native_error_class_plan(const void *context,uint32_t type,const XrtValuePlan **empty) {
+    return xrt_native_values_bound_class_plan(xrt_value_root_active(),context,type,empty);
+}
+
+XR_FUNC XR_NORET void xrt_execution_typed_error(const XrtValueImage *image,const uint8_t *metadata,
+    size_t metadata_size,const void *error,size_t error_size,uint32_t source_id,const XrtErrorClassPlans *plans) {
+    const XrtExecutionBinding *binding=current_execution;
+    XR_CHECK(binding && binding->target && source_id<=binding->map.count,
+        "A typed failure uses its active execution root and actual source location");
+    const XrtSourceLocation *location=source_id ? &binding->map.locations[source_id-1] : NULL;
+    XrtErrorClassPlans native={image,native_error_class_plan};
+    XrtErrorSnapshot *failure=NULL;
+    XrtManagedStatus status=error_snapshot_create(binding->strings,location,image,metadata,metadata_size,
+        error,error_size,plans ? plans : &native,&failure);
+    if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
+    if (source_id) *binding->failure=(XrtExecutionFailure){.kind=XRT_FAILURE_TRY_ASSERT,.detail.assertion=failure};
+    else *binding->failure=(XrtExecutionFailure){.kind=XRT_FAILURE_UNCAUGHT_ERROR,.detail.error=failure};
+    XRT_LONGJMP(*binding->target);
+}
+
 XRAY_API_NORET void xrt_try_assert_panic(const XrtValueImage *image,const uint8_t *metadata,size_t metadata_size,
     const void *error,size_t error_size,uint32_t source_id) {
-    const XrtExecutionBinding *binding=current_execution;
-    XR_CHECK(binding && binding->target && source_id && source_id<=binding->map.count,
-        "Try assertion panic uses the true source location");
-    XrtTryAssertFailure *failure=NULL;
-    XrtManagedStatus status=error_snapshot_create(binding->strings,&binding->map.locations[source_id-1],
-        image,metadata,metadata_size,error,error_size,&failure);
-    if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,source_id);
-    binding->failure->kind=XRT_FAILURE_TRY_ASSERT;
-    binding->failure->detail.assertion=failure;
-    XRT_LONGJMP(*binding->target);
+    XR_CHECK(source_id,"A try assertion has a source location");
+    xrt_execution_typed_error(image,metadata,metadata_size,error,error_size,source_id,NULL);
 }
 
 XRAY_API_NORET void xrt_uncaught_error(const XrtValueImage *image,const uint8_t *metadata,size_t metadata_size,
     const void *error,size_t error_size) {
-    const XrtExecutionBinding *binding=current_execution;
-    XR_CHECK(binding && binding->target,"Uncaught errors require an active execution root");
-    XrtErrorSnapshot *failure=NULL;
-    XrtManagedStatus status=error_snapshot_create(binding->strings,NULL,image,metadata,metadata_size,
-        error,error_size,&failure);
-    if (status!=XRT_MANAGED_OK) xrt_native_managed_failure(status,0);
-    *binding->failure=(XrtExecutionFailure){.kind=XRT_FAILURE_UNCAUGHT_ERROR,.detail.error=failure};
-    XRT_LONGJMP(*binding->target);
+    xrt_execution_typed_error(image,metadata,metadata_size,error,error_size,0,NULL);
 }
 
 XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure failure) {
@@ -1476,8 +1678,15 @@ static int error_snapshot_read(const void *context,XrValueFormatNode node,XrValu
         return 1;
     }
     if (node.type>failure->fields || node.value!=&failure->values[node.type-1]) return 0;
-    XrtErrorField scalar=failure->values[node.type-1];
-    if (scalar.type==XR_POD_SCALAR_COUNT) {
+    return error_scalar_view(failure->values[node.type-1],view);
+}
+
+static int error_scalar_view(XrtErrorField scalar,XrValueFormatView *view) {
+    if (scalar.rendered) {
+        view->kind=XR_VALUE_FORMAT_LITERAL;
+        view->name=scalar.text;
+        view->name_size=scalar.size;
+    } else if (scalar.type==XR_POD_SCALAR_COUNT) {
         view->kind=XR_VALUE_FORMAT_BYTES;
         view->bytes=(const unsigned char *)scalar.text;
         view->size=scalar.size;
@@ -1524,7 +1733,7 @@ XR_FUNC bool xrt_try_assert_value(const XrtTryAssertFailure *failure,XrtTryAsser
 
 XR_FUNC bool xrt_try_assert_field(const XrtTryAssertFailure *failure,uint32_t field,uint32_t *scalar,uint64_t *bits) {
     if (!failure || field>=failure->fields || !scalar || !bits ||
-        failure->values[field].type==XR_POD_SCALAR_COUNT) return false;
+        failure->values[field].type==XR_POD_SCALAR_COUNT || failure->values[field].rendered) return false;
     *scalar=(uint32_t)failure->values[field].type;
     *bits=failure->values[field].bits;
     return true;
@@ -1719,6 +1928,10 @@ XRAY_API int64_t xrt_clock_monotonic_nanos(uint32_t source_id) {
 XRAY_API void xrt_sys_thread_yield(uint32_t source_id) {
     (void)source_id;
     xr_thread_yield();
+}
+
+XRAY_API void xrt_native_mem_fence(int64_t ordering) {
+    xr_sync_core_fence(ordering);
 }
 
 XRAY_API int64_t xrt_os_cpu_count(uint32_t source_id) {

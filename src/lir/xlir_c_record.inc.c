@@ -48,7 +48,7 @@ static bool c_record_point(const XrLirInstructionView *v) {
         v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ || v->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY ||
         v->op == XR_LIR_HOST_TEXT_RESULT || v->op == XR_LIR_HOST_LOAD_AVERAGE || v->op == XR_LIR_HOST_DIRECTORY ||
         v->op == XR_LIR_HOST_PROCESS_SIGNAL || v->op == XR_LIR_HOST_ENVIRONMENT_EDIT ||
-        v->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT || v->op == XR_LIR_HOST_CHDIR ||
+        v->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT || v->op == XR_LIR_HOST_CHDIR || v->op == XR_LIR_HOST_CHMOD ||
         v->op == XR_LIR_HOST_PIPE_OPEN || v->op == XR_LIR_HOST_PIPE_CLOSE ||
         v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE || v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
         (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
@@ -357,10 +357,15 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return;
     }
     if (v->op == XR_LIR_HOST_PIPE_CLOSE) {
+        bool exec = v->bits == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE;
         c_text(c, "    ");
         c_value(c, v->result);
-        c_text(c, " = xrt_native_pipe_close(");
+        c_text(c, exec ? " = xrt_native_exec_pipe_close(" : " = xrt_native_pipe_close(");
         c_value(c, v->operands[0]);
+        if (exec) {
+            c_text(c, ", ");
+            c_value(c, v->operands[1]);
+        }
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         return;
     }
@@ -386,13 +391,18 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_host_optional_string_query(c, v, source);
         return;
     }
-    if (v->op == XR_LIR_HOST_CHDIR) {
+    if (v->op == XR_LIR_HOST_CHDIR || v->op == XR_LIR_HOST_CHMOD) {
+        const bool chmod = v->op == XR_LIR_HOST_CHMOD;
         const XrLirValueHome *object = &c->homes->values[v->operands[0]];
         c_values_ensure(c, source);
-        c_format(c, "    v%" PRIu32 " = xrt_native_host_chdir(", v->result);
+        c_format(c, "    v%" PRIu32 " = %s(", v->result, chmod ? "xrt_native_host_chmod" : "xrt_native_host_chdir");
         c_value(c, v->operands[0]);
-        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "));\n",
-            object->type, source);
+        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 ")", object->type);
+        if (chmod) {
+            c_text(c, ", ");
+            c_value(c, v->operands[1]);
+        }
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         return;
     }
     if (v->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT) {

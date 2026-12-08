@@ -10,7 +10,7 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
     XrLirStatus status = lir_writable(m);
     if (status != XR_LIR_OK) return status;
     enum { string_count = sizeof(lir_string_signatures) / sizeof(*lir_string_signatures), library_id_base = 512 };
-    XrLirIntrinsic local[string_count + 4 + LIR_SLICE_CATALOG_COUNT + LIR_MUTABLE_SLICE_COUNT] = {{0}};
+    XrLirIntrinsic local[string_count + 6 + LIR_SLICE_CATALOG_COUNT + LIR_MUTABLE_SLICE_COUNT] = {{0}};
     XrLirIntrinsic *entries = local;
     XrLirType *record_parameters = NULL;
     if (flags & LIR_LIBRARY_MAP) {
@@ -33,6 +33,7 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
     uint32_t count = 0;
     XrLirType slice_parameters[LIR_SLICE_CATALOG_COUNT][4] = {{0}};
     XrLirType mutable_parameters[LIR_MUTABLE_SLICE_COUNT][4] = {{0}};
+    XrLirType buffer_parameters[3] = {0, 0, XR_LIR_I64};
     if (flags & LIR_LIBRARY_SLICE) {
         uint32_t added = 0;
         for (uint32_t family = 0; family < LIR_READONLY_WINDOW_COUNT; ++family) {
@@ -77,6 +78,19 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
             entries[count++] = (XrLirIntrinsic){LIR_SLICE_ID_BASE + encoded,
                 mutable_parameters[n], arity, result, true, LIR_SLICE_OPERATION_BASE + encoded};
         }
+        for (uint32_t t = 0; t < m->type_count; ++t) {
+            XrLirType type = XR_LIR_TYPE_COUNT + t;
+            uint32_t storage = xr_lir_class_storage(m, type);
+            if (storage == XR_NATIVE_DECLARATION_BUFFER_STORAGE) buffer_parameters[0] = type;
+            if (storage == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR) buffer_parameters[1] = type;
+        }
+        if (buffer_parameters[0])
+            entries[count++] = (XrLirIntrinsic){LIR_SLICE_ID_BASE + LIR_BUFFER_SLICE,
+                buffer_parameters, 1, slice, true, LIR_SLICE_OPERATION_BASE + LIR_BUFFER_SLICE};
+        XrLirType mutable_bytes = lir_slice_find_type(m, XR_LIR_U8, true);
+        if (mutable_bytes && buffer_parameters[0] && buffer_parameters[1])
+            entries[count++] = (XrLirIntrinsic){LIR_SLICE_ID_BASE + LIR_BUFFER_MUT_SLICE,
+                buffer_parameters, 3, mutable_bytes, true, LIR_SLICE_OPERATION_BASE + LIR_BUFFER_MUT_SLICE};
     }
     XrLirType bytes = XR_LIR_TYPE_INVALID;
     if (flags & LIR_LIBRARY_STRICT_UTF8) {

@@ -1,0 +1,16 @@
+final class Result {
+    stdout: Array<u8>
+
+    init(stdout: Array<u8>) {
+        this.stdout = stdout
+    }
+}
+
+fn produce() -> Result? {
+    return Result(Array<u8>(1, 120))
+}
+
+var result = produce()
+assert(result != null)
+const bytes = result!.stdout
+print(try! string.fromUtf8(bytes[:]))

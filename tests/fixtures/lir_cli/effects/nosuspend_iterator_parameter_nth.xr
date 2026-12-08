@@ -1,0 +1,3 @@
+nosuspend fn nth(cursor: Iterator<rune>) -> rune {
+    return cursor.nth(0)
+}

@@ -1,0 +1,4 @@
+import io
+import path
+
+print(io.chmod(path.from("权限.txt"), 4294967552))

@@ -20,6 +20,7 @@
 #include "xrbc_code_owner.h"
 #include "lir/xlir_string.h"
 #include "lir/xlir_map.h"
+#include "lir/xlir_callable.h"
 #include "base/xchecks.h"
 #include "shared/xr_atomic_order.h"
 #include "base/xmalloc.h"
@@ -30,8 +31,13 @@
 #include "xray_native_channel.h"
 #include "xray_native_iterator.h"
 #include "xray_native_resolve.h"
+#include "xray_native_pipe.h"
 #include "runtime/native/xnative_connect.h"
 #include "runtime/native/xnative_net_listener.h"
+#include "runtime/native/xnative_net_read.h"
+#ifdef XR_PRODUCT_NET_TLS
+#include "runtime/native/xnative_tls_native.h"
+#endif
 #include "runtime/native/xnative_buffer_storage.h"
 #include "base/xplatform.h"
 #include "runtime/native/xnative_channel.h"
@@ -145,11 +151,19 @@ typedef struct {
     XrtResolveWait resolver;
     XrtConnectWait connector;
     XrtAcceptWait acceptor;
+    XrtNativeTcpReadWait tcp_read;
+#ifdef XR_PRODUCT_NET_TLS
+    XrtNativeTlsWait tls_handshake;
+    XrtNativeTlsReadWait tls_read;
+#endif
     XrtBoundClass owned_net_listener, owned_net_connection;
+    XrtPipeWait pipe_wait;
+    XrtOnceGateWait once_wait;
     RbcTaskGroup *group;
     bool group_wait;
     bool resuming_wait;
-    bool guarded_wait;
+    bool guarded_wait, guarded_dispatch;
+    size_t guarded_calls;
     XrtTaskResult guarded_dependency;
     XrtManagedStatus scope_open_status;
     XrRbcRegister *slots;
@@ -919,6 +933,13 @@ static void rbc_drop_waits(XrRbcStack *stack) {
     xrt_sched_local_owners_drop(stack->scheduler, stack->task_owners);
     xrt_native_connect_drop(&stack->connector);
     xrt_native_accept_drop(&stack->acceptor);
+    xrt_native_net_tcp_read_drop(&stack->tcp_read);
+#ifdef XR_PRODUCT_NET_TLS
+    xrt_native_net_tls_handshake_drop(&stack->tls_handshake);
+    xrt_native_net_tls_read_drop(&stack->tls_read);
+#endif
+    xrt_native_pipe_drop(&stack->pipe_wait);
+    xrt_native_once_gate_drop(&stack->once_wait);
     if (stack->timeout_wait) {
         (void)xrt_sched_unwind_release(stack->scheduler,stack->timeout_wait);
         stack->timeout_wait = 0;
@@ -1511,13 +1532,36 @@ static void xr_rbc_begin(XrRbcExecution *execution) {
     }
 }
 
-static void xr_rbc_dispatch_task(void *context) {
+static void xr_rbc_dispatch(void *context) {
     XrRbcExecution *execution = context;
-    execution->stack.task_wait = 0;
-    execution->stack.group_wait = false;
-    execution->stack.await_result = false;
     execution->pending->status = xr_rbc_execute(execution->module, &execution->stack,
         execution->pending->locations, &execution->pending->value, execution->entries);
+}
+
+static void xr_rbc_try_trace(XrRbcExecution *, XrRbcOutcome *);
+
+static void xr_rbc_dispatch_task(void *context) {
+    XrRbcExecution *execution = context;
+    XrRbcStack *stack = &execution->stack;
+    stack->task_wait = 0;
+    stack->group_wait = false;
+    stack->await_result = false;
+    if (!stack->guarded_calls) {
+        xr_rbc_dispatch(execution);
+        if (execution->pending->status != rbc_guarded_dispatch_needed) return;
+    }
+
+    /* Nested callbacks share one register loop. Keep their real activation
+     * marks when the actor publishes a wait and install a fresh landing
+     * on the next turn. */
+    XrtExecutionFailure failure = {0};
+    stack->guarded_dispatch = true;
+    bool completed = xrt_execution_task_guard(xr_rbc_dispatch, execution, &failure);
+    stack->guarded_dispatch = false;
+    if (!completed && failure.kind == XRT_FAILURE_TRY_ASSERT) xr_rbc_try_trace(execution, execution->pending);
+    if (!completed) xrt_execution_rethrow_take(&failure);
+    if (stack->guarded_calls && execution->pending->status == XR_RBC_OK && !stack->task_wait)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);
 }
 
 typedef struct RbcRootResume {
@@ -1621,6 +1665,7 @@ static void xr_rbc_root(void *context) {
         completed = xrt_execution_task_guard(rbc_root_unwind_groups, execution, &failure);
     }
     while (execution->stack.group) rbc_scope_pop(&execution->stack);
+    rbc_value_unwind_guarded_calls(&execution->stack);
     if (!completed) xrt_execution_rethrow_take(&failure);
 }
 
@@ -1685,6 +1730,11 @@ static XrtTaskStep rbc_worker_step(XrRbcExecution *child, const XrtTaskResult *d
             .wait_source=child->stack.task_wait_source};
     XrtTaskStep done = {.result.kind=XRT_TASK_VALUE};
 
+    if (child->stack.guarded_calls) {
+        rbc_drop_waits(&child->stack);
+        while (child->stack.group) rbc_scope_pop(&child->stack);
+        rbc_value_unwind_guarded_calls(&child->stack);
+    }
     /* After a suspension the scheduler already owns this frame and drops
      * it once the callback returns or unwinds to the task landing pad. */
     XrOsIoStatus retired = xrt_value_root_drain(&child->values);
@@ -1753,6 +1803,7 @@ static void rbc_generator_retire(RbcGenerator *generator) {
     XrRbcExecution *body = generator->body;
     generator->body = NULL;
     if (!body) return;
+    rbc_value_unwind_guarded_calls(&body->stack);
     XrOsIoStatus retired = xrt_value_root_drain(&body->values);
     rbc_task_drop(body);
     if (retired != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(retired), generator->source);
@@ -1926,6 +1977,7 @@ static void xr_rbc_stack_free(XrRbcStack *stack) {
     rbc_drop_waits(stack);
     if (stack->task_owners.slots != stack->inline_task_owners) xr_free(stack->task_owners.slots);
     while (stack->group) rbc_scope_pop(stack);
+    rbc_value_unwind_guarded_calls(stack);
     xr_rbc_values_free(stack);
     xrt_managed_ops_drop(stack->owned_net_listener.ops);
     xrt_managed_ops_drop(stack->owned_net_connection.ops);
@@ -1945,7 +1997,8 @@ XR_FUNC void xr_rbc_execution_enable_try_trace(XrRbcExecution *execution) {
 
 static void xr_rbc_try_trace(XrRbcExecution *execution,XrRbcOutcome *outcome) {
     const XrRbcStack *stack=&execution->stack;
-    if (!outcome->try_trace || stack->depth<2 || stack->depth-1>SIZE_MAX/sizeof(*outcome->try_callers)) return;
+    if (!outcome->try_trace || outcome->try_callers || stack->depth<2 ||
+        stack->depth-1>SIZE_MAX/sizeof(*outcome->try_callers)) return;
     outcome->try_callers=xr_malloc((stack->depth-1)*sizeof(*outcome->try_callers));
     if (!outcome->try_callers) return;
     for (size_t child=stack->depth-1;child>0;--child) {

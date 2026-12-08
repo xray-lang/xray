@@ -1,0 +1,15 @@
+fn run(body: fn()) {
+    body()
+    print(3)
+}
+
+fn first() {
+    print(1)
+    Task.yieldNow()
+    print(2)
+}
+
+nosuspend fn immediate() { print(4) }
+
+run(first)
+run(immediate)

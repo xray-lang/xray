@@ -55,5 +55,18 @@
   },
   "nominal_enum_throwing_result": {
     "lowering_error": ":11:15: INVOKE is not supported by LIR lowering yet"
+  },
+  "owned_enum_success": {
+    "exit": 0,
+    "stdout": "sample-owned\n12\n12\n11\nempty\ntrue\n",
+    "stderr": ""
+  },
+  "recursive_enum_success": {
+    "exit": 0,
+    "stdout": "1\nsample-owned\nsample\n12\nsample-owned\nsample\nempty\ntrue\n",
+    "stderr": "",
+    "c_count": {
+      "volatile uint8_t xrl_status = ": 2
+    }
   }
 }

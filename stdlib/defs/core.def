@@ -796,6 +796,35 @@ module sys {
     provider_host_symbol: "xr_pipe_create"
   }
 
+  fn __onceGate {
+    signature: "(): Atomic<bool>"
+    doc: "Create the owned gate for an OsOnce instance"
+    vm: "sys_once_gate"
+    aot: "xrt_native_once_gate_new"
+    argc: 0
+    arg_spec: ""
+    aot_direct: true
+    link_object: false
+    layer: "system"
+    visibility: "internal"
+    return_ownership: "fresh"
+  }
+
+  fn __onceAcquire {
+    signature: "(gate: Atomic<bool>): ()"
+    doc: "Acquire an OsOnce gate, parking the calling task while it is held"
+    vm: "sys_once_acquire_yieldable"
+    vm_binding: "yieldable"
+    aot: "xrt_native_once_gate_acquire"
+    argc: 1
+    arg_spec: "v"
+    aot_direct: true
+    link_object: false
+    layer: "system"
+    visibility: "internal"
+    effect: "nothrow"
+  }
+
   fn __pipeRead {
     signature: "(handle: i64, maxBytes: i64): Array<u8>?"
     doc: "Read one chunk from a pipe endpoint"
@@ -1455,6 +1484,7 @@ module io {
 
   fn __symlink {
     signature: "(source: Path, link: Path): bool"
+    host_leaf: "blocking-path-pair-bool"
     doc: "Create symbolic link"
     vm: "io_symlink"
     aot: "xrt_io_symlink"
@@ -1496,6 +1526,7 @@ module io {
   fn __utimeNow {
     signature: "(path: Path): bool"
     doc: "Set a path's access and modification times to now"
+    host_leaf: "blocking-path-bool"
     vm: "io_utime_now"
     aot: "xrt_io_utime_now"
     argc: 1
@@ -2285,6 +2316,34 @@ module net {
     link_object: false
     define: "XRT_ENABLE_TLS"
     layer: "runtime"
+    caps: "coro,netpoll"
+  }
+
+  fn __tcpReadOwned {
+    signature: "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?"
+    doc: "Receive TCP bytes into a fresh Array under the earlier read deadline, with 0 adding no limit; null means EOF or a stored error"
+    vm: ""
+    aot: ""
+    vm_binding: "yieldable"
+    argc: 3
+    arg_spec: "vvv"
+    aot_direct: false
+    layer: "runtime"
+    return_ownership: "fresh"
+    caps: "coro,netpoll"
+  }
+
+  fn __tlsReadOwned {
+    signature: "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?"
+    doc: "Receive authenticated TLS bytes into a fresh Array under the earlier read deadline, with 0 adding no limit; null means verified EOF or a stored error"
+    vm: ""
+    aot: ""
+    vm_binding: "yieldable"
+    argc: 3
+    arg_spec: "vvv"
+    aot_direct: false
+    layer: "runtime"
+    return_ownership: "fresh"
     caps: "coro,netpoll"
   }
 

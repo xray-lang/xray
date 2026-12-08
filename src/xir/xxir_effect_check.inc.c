@@ -1022,7 +1022,7 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
     }
     effect_check_cell_seed(build, value, op);
     XrXirFunctionEffects control = {0};
-    if (effect_seed_opcode(op->op, &control) == EFFECT_SEED_INVALID) {
+    if (effect_seed_instruction(build->module->types, function, i, &control) == EFFECT_SEED_INVALID) {
         build->status = XR_XIR_BAD_STRUCTURE;
         return false;
     }
@@ -1369,7 +1369,7 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
         if (error == XR_XIR_UNIT) return XR_XIR_BAD_TYPE;
         build->roots->function[f].throws = error == XR_XIR_NEVER ? XR_XIR_EFFECT_NONE : XR_XIR_EFFECT_MAY;
         row.default_callback = build->roots->function[f].default_callback;
-        if (identity && identity->functions && (xir_sys_pipe_can_suspend(identity->functions[f].native_callable) ||
+        if (identity && identity->functions && (xir_sys_native_suspends(identity->functions[f].native_callable) ||
             xir_net_native_suspends(identity->functions[f].native_callable)))
             effect_check_suspend_seed(build->roots, row.root, 2, UINT32_MAX);
         for (uint32_t p = 0; p < body->parameter_count; ++p) {

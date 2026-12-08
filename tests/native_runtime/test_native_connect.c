@@ -126,6 +126,52 @@ static void check_batch_peers(xr_socket_t listener_fd) {
     }
 }
 
+typedef struct DeadlineUpdate {
+    XrtManagedHeader *socket;
+    const XrtValuePlan *plan;
+    _Atomic bool started;
+} DeadlineUpdate;
+
+static void *write_deadlines(void *context) {
+    DeadlineUpdate *update = context;
+    atomic_store_explicit(&update->started, true, memory_order_release);
+    for (int64_t deadline = 1; deadline <= 256; ++deadline) {
+        bool changed = false;
+        CHECK(xrt_connect_socket_set_deadline(update->socket, update->plan, deadline, 2, &changed) ==
+            XRT_MANAGED_OK && changed);
+    }
+    return NULL;
+}
+
+static void check_deadlines(XrtManagedHeader *socket, const XrtValuePlan *plan, const XrtValuePlan *unrelated) {
+    XrtConnectDeadlines snapshot = {.read_ms=1234,.write_ms=5678};
+    CHECK(xrt_connect_socket_deadlines(socket, unrelated, &snapshot) == XRT_MANAGED_ARGUMENT &&
+        snapshot.read_ms == 1234 && snapshot.write_ms == 5678);
+    bool changed = false;
+    CHECK(xrt_connect_socket_set_deadline(socket, unrelated, 500, 2, &changed) == XRT_MANAGED_ARGUMENT && !changed);
+    CHECK(xrt_connect_socket_deadlines(socket, plan, &snapshot) == XRT_MANAGED_OK &&
+        !snapshot.read_ms && !snapshot.write_ms);
+    CHECK(xrt_connect_socket_set_deadline(socket, plan, INT64_MAX, 0, &changed) == XRT_MANAGED_OK && changed);
+    CHECK(xrt_connect_socket_set_deadline(socket, plan, 42, 1, &changed) == XRT_MANAGED_OK && changed);
+    CHECK(xrt_connect_socket_set_deadline(socket, plan, -1, 2, &changed) == XRT_MANAGED_OK && !changed);
+    CHECK(xrt_connect_socket_set_deadline(socket, plan, 0, 3, &changed) == XRT_MANAGED_OK && !changed);
+    CHECK(xrt_connect_socket_deadlines(socket, plan, &snapshot) == XRT_MANAGED_OK &&
+        snapshot.read_ms == INT64_MAX && snapshot.write_ms == 42);
+    CHECK(xrt_connect_socket_set_deadline(socket, plan, 0, 2, &changed) == XRT_MANAGED_OK && changed);
+
+    DeadlineUpdate update = {.socket=socket,.plan=plan};
+    atomic_init(&update.started, false);
+    xr_thread_t writer;
+    CHECK(xr_thread_create(&writer, write_deadlines, &update));
+    while (!atomic_load_explicit(&update.started, memory_order_acquire)) xr_thread_yield();
+    for (unsigned n = 0; n < 256; ++n)
+        CHECK(xrt_connect_socket_deadlines(socket, plan, &snapshot) == XRT_MANAGED_OK &&
+            snapshot.read_ms == snapshot.write_ms);
+    CHECK(xr_thread_join(writer, NULL) == 0);
+    CHECK(xrt_connect_socket_deadlines(socket, plan, &snapshot) == XRT_MANAGED_OK &&
+        snapshot.read_ms == 256 && snapshot.write_ms == 256);
+}
+
 static XrtTaskStep cancel_connect(void *context, uint32_t role, const int64_t *args, uint32_t count) {
     (void)role; (void)args;
     Probe *probe = context;
@@ -178,6 +224,7 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
             char byte = 0;
             CHECK(recv(peer, &byte, 1, 0) == 1 && byte == 'c');
             CHECK(xr_closesocket(peer) == 0);
+            check_deadlines(owner, probe->binding.plan, probe->other_binding.plan);
         }
         CHECK(xrt_managed_retain(owner));
         XrtManagedHeader *alias = owner;
@@ -191,6 +238,14 @@ static XrtTaskStep finish_connect(void *context, XrtTaskResult ready) {
                 size_t finalizers = xrt_billing_finalizer_count(billing);
                 CHECK(finalizers && xrt_connect_socket_close(alias, probe->binding.plan) == XRT_MANAGED_OK);
                 CHECK(!xrt_connect_socket_borrow(alias, probe->binding.plan, &fd));
+                if (!probe->batch_index) {
+                    XrtConnectDeadlines unused = {.read_ms=1234,.write_ms=5678};
+                    bool changed = true;
+                    CHECK(xrt_connect_socket_set_deadline(alias, probe->binding.plan, 0, 2, &changed) ==
+                        XRT_MANAGED_OK && !changed);
+                    CHECK(xrt_connect_socket_deadlines(alias, probe->binding.plan, &unused) == XRT_MANAGED_CLOSED &&
+                        unused.read_ms == 1234 && unused.write_ms == 5678);
+                }
                 CHECK(xrt_billing_finalizer_count(billing) == finalizers - 1);
                 CHECK(xrt_connect_socket_close(alias, probe->binding.plan) == XRT_MANAGED_OK);
                 CHECK(xrt_billing_finalizer_count(billing) == finalizers - 1);
@@ -272,6 +327,8 @@ static XrtValueImagePlans *socket_binding(XrtBoundClass *binding) {
     CHECK(xrt_value_image_class(plans, 2, binding) == XRT_MANAGED_OK);
     return plans;
 }
+
+#include "test_native_tcp_read.inc.c"
 
 static void connect_run(void *context) {
     Probe *probe = context;
@@ -392,6 +449,7 @@ int main(int argc, char **argv) {
     xr_cond_destroy(&gate.changed);
     xr_mutex_destroy(&gate.lock);
     CHECK(xr_closesocket(gate.listener) == 0);
+    test_tcp_read(locations);
     test_native_listener(locations);
     xrt_locations_release(locations);
     xr_winsock_cleanup();

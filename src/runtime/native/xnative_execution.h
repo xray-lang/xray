@@ -68,6 +68,17 @@ typedef struct XrtTempFailure {
 
 typedef struct XrtErrorSnapshot XrtErrorSnapshot;
 typedef XrtErrorSnapshot XrtTryAssertFailure;
+struct XrtValuePlan;
+struct XrtValueImage;
+typedef struct XrtErrorClassPlans {
+    const void *context;
+    XrtManagedStatus (*read)(const void *, uint32_t, const struct XrtValuePlan **);
+} XrtErrorClassPlans;
+/* A nonzero source reports a try assertion. The class plan reader is
+ * borrowed synchronously from the executing product. */
+XR_FUNC XR_NORET void xrt_execution_typed_error(const struct XrtValueImage *,
+    const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size,
+    uint32_t source, const XrtErrorClassPlans *);
 typedef struct XrtValueFailure {
     XrXirValueStatus status;
     uint32_t source_id;
@@ -152,6 +163,16 @@ struct XrtValuePlan;
 /* A successful exact JSON landing fills the retained plan and its bytes. */
 XR_FUNC void xrt_execution_guard_json_result(struct XrtValuePlan **plan, void *value);
 XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot, void *context, XrtExecutionFailure *failure);
+/* Borrow the caller's current frame chain across one guarded synchronous call.
+ * A failed call retires only its child frames. The value root and caller
+ * frames stay owned by the caller until the boundary has been finished. */
+typedef struct XrtExecutionFrameBoundary {
+    XrtValueRoot *values;
+    XrtManagedRoot *root;
+    XrtManagedFrame *frame;
+} XrtExecutionFrameBoundary;
+XR_FUNC XrtExecutionFrameBoundary xrt_execution_frame_boundary(XrtValueRoot *);
+XR_FUNC void xrt_execution_finish_frames(XrtExecutionFrameBoundary, bool completed);
 /* Bind the worker's managed values for one dispatch turn. On return or panic
  * the previous binding is restored and the worker keeps its values for resume. */
 XR_FUNC bool xrt_execution_task_step(XrtValueRoot *, XrtSynchronousRoot, void *, XrtExecutionFailure *);

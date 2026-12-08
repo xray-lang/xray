@@ -1,0 +1,12 @@
+import mem
+
+fn run() {
+    var source = mem.allocZeroed(8)
+    var target = mem.allocZeroed(8)
+    const input = unsafe { source.borrowPtr() }
+    const output = unsafe { target.borrowPtr() }
+    const before = target.asBytes()
+    mem.copy(output, input, 8)
+    print(before[0])
+}
+run()

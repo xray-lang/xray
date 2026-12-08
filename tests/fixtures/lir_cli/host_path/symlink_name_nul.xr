@@ -1,0 +1,4 @@
+import io
+import path
+
+print(io.symlink(path.from("目标.txt"), path.from("链接/file-link\0ignored")))

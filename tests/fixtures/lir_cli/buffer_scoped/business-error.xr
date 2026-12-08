@@ -1,0 +1,19 @@
+import mem
+enum Failure { Rejected }
+fn run() {
+    var buffer = mem.allocZeroed(4)
+    unsafe {
+        try {
+            mem.withSliceMut<u8>(buffer.borrowPtr(), len(buffer), ref buffer, fn(view: MutSlice<u8>) throws(Failure) {
+                view[0] = 7
+                throw Failure.Rejected
+            })
+        } catch (Failure.Rejected) {
+            print("caught")
+        }
+        mem.withSliceMut<u8>(buffer.borrowPtr(), len(buffer), ref buffer, fn(view: MutSlice<u8>) {
+            print("after error: ${view[0]}")
+        })
+    }
+}
+run()

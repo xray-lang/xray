@@ -1289,8 +1289,93 @@ static void tagged_string_state(void) {
     xrt_billing_owner_drop(billing);
     CHECK(!audit.leases && !audit.bytes && !audit.blocks);
 }
+static void recursive_sum_state_identity(void) {
+    typedef struct RecursiveValue {
+        uint8_t tag;
+        union { int64_t number; XrtManagedHeader *children; } payload;
+    } RecursiveValue;
+    enum { LEAF, BRANCH };
+    const XrtValueImageType rows[] = {
+        {.kind=XRT_VALUE_I64,.size=sizeof(int64_t),.alignment=alignof(int64_t)},
+        {.kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(XrtManagedHeader *),.alignment=alignof(XrtManagedHeader *),
+            .owned_count=1,.element=3},
+        {.kind=XRT_VALUE_SUM,.size=sizeof(RecursiveValue),.alignment=alignof(RecursiveValue),
+            .dynamic_owners=1,.field_count=2,.sum_tag_size=1,.sum_payload=offsetof(RecursiveValue,payload),
+            .variant_count=2}
+    };
+    const XrtValueImageSlot recursive_fields[] = {
+        {.type=1,.offset=offsetof(RecursiveValue,payload)},
+        {.type=2,.offset=offsetof(RecursiveValue,payload)}
+    };
+    const XrtValueImageVariant variants[] = {{0,1},{1,1}};
+    const size_t recursive_owned_offset = 0;
+    const XrtValueImage recursive_image = {.types=rows,.type_count=3,.slots=recursive_fields,.slot_count=2,
+        .owned_offsets=&recursive_owned_offset,.owned_count=1,.variants=variants,.variant_count=2};
+    const XrtModuleSpec module = {0};
+    const XrtModuleSlotSpec slot = {0,3,XRT_MODULE_SLOT_MUTABLE,0,sizeof(RecursiveValue),alignof(RecursiveValue)};
+    const XrtModuleLayoutSpec spec = {&recursive_image,&module,1,NULL,0,&slot,1,sizeof(RecursiveValue),alignof(RecursiveValue)};
+
+    Audit audit = {0};
+    XrtBillingOwner *billing = billing_new(&audit,SIZE_MAX);
+    XrtModuleLayout *layout = NULL, *foreign_layout = NULL;
+    XrtModuleState *state = NULL;
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    XrtBoundInlineArray own = {0}, foreign = {0};
+    OK(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout));
+    OK(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&foreign_layout));
+    OK(xrt_module_layout_inline_array(layout,2,&own));
+    OK(xrt_module_layout_inline_array(foreign_layout,2,&foreign));
+    CHECK(own.element != foreign.element && own.ops != foreign.ops);
+    OK(xrt_module_state_new(layout,billing,&state));
+    OK(xrt_managed_root_new(billing,&root));
+    OK(xrt_managed_frame_enter(root,3,&frame));
+
+    const RecursiveValue old_leaf = {.tag=LEAF,.payload.number=17};
+    const RecursiveValue new_leaf = {.tag=LEAF,.payload.number=29};
+    OK(xrt_array_backing_inline_create(frame,0,own.ops,&old_leaf,1,1));
+    OK(xrt_array_backing_inline_create(frame,1,foreign.ops,&new_leaf,1,1));
+    OK(xrt_array_backing_inline_create(frame,2,own.ops,&new_leaf,1,1));
+    const RecursiveValue previous = {.tag=BRANCH,.payload.children=borrow(frame,0)};
+    const RecursiveValue wrong = {.tag=BRANCH,.payload.children=borrow(frame,1)};
+    const RecursiveValue next = {.tag=BRANCH,.payload.children=borrow(frame,2)};
+    XrtModuleRef *ref = NULL;
+    OK(xrt_module_begin(state,0));
+    OK(xrt_module_construct(state,0,&previous,&ref));
+    OK(xrt_module_publish(ref));
+    OK(xrt_module_ready(state,0));
+
+    int32_t wrong_references = atomic_load(&wrong.payload.children->references);
+    BAD(xrt_module_replace(ref,&wrong));
+    CHECK(atomic_load(&wrong.payload.children->references) == wrong_references);
+    RecursiveValue snapshot = {0}, updated = {0};
+    OK(xrt_module_copy(ref,&snapshot));
+    CHECK(snapshot.tag == BRANCH && snapshot.payload.children == previous.payload.children);
+    OK(xrt_module_replace(ref,&next));
+    OK(xrt_module_copy(ref,&updated));
+    CHECK(updated.tag == BRANCH && updated.payload.children == next.payload.children);
+
+    xrt_module_state_drop(&state);
+    OK(xrt_managed_root_destroy(&root));
+    const void *row = NULL;
+    RecursiveValue observed;
+    OK(xrt_array_backing_inline_at((const XrtArrayBacking *)snapshot.payload.children,own.element,0,&row));
+    memcpy(&observed,row,sizeof(observed));
+    CHECK(observed.tag == LEAF && observed.payload.number == old_leaf.payload.number);
+    row = NULL;
+    OK(xrt_array_backing_inline_at((const XrtArrayBacking *)updated.payload.children,own.element,0,&row));
+    memcpy(&observed,row,sizeof(observed));
+    CHECK(observed.tag == LEAF && observed.payload.number == new_leaf.payload.number);
+
+    xrt_value_drop(own.element,&updated);
+    xrt_value_drop(own.element,&snapshot);
+    xrt_module_layout_drop(&foreign_layout);
+    xrt_module_layout_drop(&layout);
+    xrt_billing_owner_drop(billing);
+    CHECK(!audit.leases && !audit.bytes && !audit.blocks);
+}
 int main(void) {
-    tagged_string_state(); payloadless_sum_state(); mixed_scalar_group(); optional_scalar_group();
+    recursive_sum_state_identity(); tagged_string_state(); payloadless_sum_state(); mixed_scalar_group(); optional_scalar_group();
     atomic_channel_pair(); atomic_i64_group_span(); atomic_record(); family_borrows(); array_state_guards();
     inline_array_state(); local_byte_sender_array_state();
     allocation_failures(); scalar_admission();

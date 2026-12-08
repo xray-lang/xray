@@ -1,0 +1,15 @@
+import mem
+fn run() {
+    var buffer = mem.allocZeroed(4)
+    const first: u8 = 7
+    unsafe {
+        mem.withSliceMut<u8>(buffer.borrowPtr(), len(buffer), ref buffer, fn(view: MutSlice<u8>) {
+            view[0] = first
+            view[1] = 9
+        })
+        mem.withSliceMut<u8>(buffer.borrowPtr(), len(buffer), ref buffer, fn(view: MutSlice<u8>) {
+            print("after scope: ${view[0]}, ${view[1]}, ${view[2]}, ${view[3]}, ${len(view)}")
+        })
+    }
+}
+run()

@@ -156,7 +156,21 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_HOST_ENVIRONMENT_SNAPSHOT,
     XR_RBC_VALUE_BUFFER_ALLOC, XR_RBC_VALUE_BUFFER_LENGTH,
     XR_RBC_VALUE_HOST_CHDIR, XR_RBC_VALUE_BUFFER_BORROW_PTR,
-    XR_RBC_VALUE_HOST_PIPE_OPEN, XR_RBC_VALUE_HOST_PIPE_CLOSE
+    XR_RBC_VALUE_HOST_PIPE_OPEN, XR_RBC_VALUE_HOST_PIPE_CLOSE,
+    XR_RBC_VALUE_BUFFER_RESIZE, XR_RBC_VALUE_HOST_CHMOD,
+    XR_RBC_VALUE_BUFFER_PTR_READONLY, XR_RBC_VALUE_BUFFER_PTR_OFFSET,
+    XR_RBC_VALUE_BUFFER_PTR_LOAD, XR_RBC_VALUE_BUFFER_PTR_STORE,
+    XR_RBC_VALUE_BUFFER_PTR_COPY, XR_RBC_VALUE_BUFFER_PTR_MOVE,
+    XR_RBC_VALUE_MEM_FENCE, XR_RBC_VALUE_HOST_PIPE_READ, XR_RBC_VALUE_HOST_PIPE_WRITE,
+    XR_RBC_VALUE_GUARDED_UNIT_CALL,
+    /* Net TLS borrows source storage and other hostname, reads the deadline
+     * from window and borrows the one ALPN byte array in the argument span. */
+    XR_RBC_VALUE_NET_TLS_HANDSHAKE,
+    XR_RBC_VALUE_HOST_ONCE_GATE, XR_RBC_VALUE_HOST_ONCE_ACQUIRE,
+    XR_RBC_VALUE_NET_CONN_SET_DEADLINE,
+    /* An owned Net read takes source storage, other is the length bound and
+     * window is the absolute deadline. The result owns a nullable byte Array. */
+    XR_RBC_VALUE_NET_TLS_READ_OWNED, XR_RBC_VALUE_NET_TCP_READ_OWNED, XR_RBC_VALUE_NET_CONN_IS_TLS
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {
@@ -223,6 +237,9 @@ typedef struct XrRbcValueAccess {
      * window is the status register for both operations. */
     /* CHECKED_DIRECT_CALL names its exact callee in index. PUSH_STATUS
      * uses the ordinary Class Array push fields and an owner-free result. */
+    /* GUARDED_UNIT_CALL borrows the Fn in source and its defer receiver in
+     * other. Index is the Fn signature, first is the field, and count is the
+     * optional one-based containing field. There are no language arguments. */
     uint32_t index, first, count, window;
 } XrRbcValueAccess;
 XR_STATIC_ASSERT(sizeof(XrRbcValueAccess)==32,"ordinary typed access rows occupy thirty-two bytes");

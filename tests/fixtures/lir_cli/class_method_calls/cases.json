@@ -4,6 +4,23 @@
     "stdout": "prefix\namount\nr=12\nprefix\namount\nr=16\n9\n4\n",
     "stderr": ""
   },
+  "payloadless_enum_argument": {
+    "exit": 0,
+    "stdout": "method\n4\n4\n",
+    "stderr": ""
+  },
+  "payloadless_enum_argument_bound": {
+    "lowering_error": ":8:7: CLASS_METHOD_REF is not supported by LIR lowering yet"
+  },
+  "payloadless_enum_argument_suspend": {
+    "lowering_error": ":13:5: CLASS_METHOD_REF is not supported by LIR lowering yet"
+  },
+  "payloadless_enum_argument_foreign": {
+    "source_error": ":9:27: error: expression cannot satisfy its declared type"
+  },
+  "payloaded_enum_argument": {
+    "lowering_error": ":13:5: CLASS_METHOD_REF is not supported by LIR lowering yet"
+  },
   "string": {
     "exit": 0,
     "stdout": "route-method\nroute-retained\n",
@@ -54,6 +71,14 @@
     "exit": 0,
     "stdout": "42\n",
     "stderr": ""
+  },
+  "exported_nominal_witness": {
+    "exit": 0,
+    "stdout": "10\n20\n",
+    "stderr": ""
+  },
+  "exported_nominal_witness_unproved": {
+    "source_error": ":8:7: error: type argument does not prove the declared constraint"
   },
   "contextual_generic_callback": {
     "exit": 0,

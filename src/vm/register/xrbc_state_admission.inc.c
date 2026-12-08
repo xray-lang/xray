@@ -54,7 +54,8 @@ static bool rbc_state_image_shape(const XrtValueImage *image) {
             !rbc_state_span(type->first_field,type->field_count,image->slot_count) ||
             !rbc_state_span(type->first_capture,type->capture_count,image->slot_count) ||
             !rbc_state_span(type->first_parameter,type->parameter_count,image->parameter_count) ||
-            type->nullable_element > i || type->result > i || type->entry_signature > i || type->element > i ||
+            type->nullable_element > i || type->result > i || type->entry_signature > i ||
+            (type->element > i && !xrt_value_image_recursive_array_pair(image, i)) ||
             type->class_parent > i || (type->class_parent && (type->kind != XRT_VALUE_CLASS ||
                 image->types[type->class_parent - 1].kind != XRT_VALUE_CLASS)))
             return false;
@@ -136,8 +137,10 @@ static bool rbc_state_spec_shape(const XrtModuleLayoutSpec *spec) {
         bool pod = xrt_value_image_type_owner_free(type) && (type->kind == XRT_VALUE_FIXED_INT ||
             type->kind == XRT_VALUE_NULLABLE);
         bool payloadless_sum = xrt_value_image_payloadless_sum(type);
+        bool recursive_sum = slot->type >= 2 &&
+            xrt_value_image_recursive_array_pair(spec->values, slot->type - 2);
         if (type->kind == XRT_VALUE_ARRAY_BOOL || type->kind == XRT_VALUE_ARRAY_RUNE ||
-            (!xr_rbc_state_payload_kind(type->kind) && !pod && !payloadless_sum && !json_value) ||
+            (!xr_rbc_state_payload_kind(type->kind) && !pod && !payloadless_sum && !recursive_sum && !json_value) ||
             slot->size != type->size || slot->alignment != type->alignment ||
             slot->alignment > spec->payload_alignment || slot->offset % slot->alignment || slot->offset < end ||
             slot->offset > spec->payload_size || slot->size > spec->payload_size - slot->offset) return false;

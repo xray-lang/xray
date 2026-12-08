@@ -1,0 +1,21 @@
+import sys
+
+fn run() {
+    const pipe = sys.Pipe.open()!
+    const empty = pipe.read(0)
+    assert(empty != null && len(empty!) == 0)
+    assert(pipe.read(-1) == null)
+
+    const wrongEnd = sys.Pipe(pipe.writeEnd(), -1)
+    assert(wrongEnd.read(8) == null)
+    const stale = sys.Pipe(pipe.readEnd(), -1)
+    assert(pipe.closeWrite())
+    const eof = pipe.read(8)
+    assert(eof != null && len(eof!) == 0)
+    assert(pipe.closeRead())
+    assert(pipe.read(8) == null)
+    assert(stale.read(8) == null)
+    print("pipe read empty and eof")
+}
+
+run()
