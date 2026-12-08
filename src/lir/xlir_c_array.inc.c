@@ -160,7 +160,7 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
             home->temporary_first_owner,home->type);
         if (!v->operand_count) c_text(c,"NULL");
         else {
-            XrLirType item = xr_lir_array_inner_element(c->request->module, element) ? XR_LIR_ARRAY : element;
+            XrLirType item = xr_lir_array_item_type(c->request->module, element);
             c_format(c,"(const %s[]){",c_type(c,item));
             for (uint32_t i=0;i<v->operand_count;++i) {
                 if (i) c_text(c,", ");

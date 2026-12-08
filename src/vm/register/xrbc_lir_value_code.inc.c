@@ -421,7 +421,9 @@ static bool rbc_lir_array_local_metadata(RbcLirCompiler *c,XrRbcValueAccess *acc
         (type->kind == XRT_VALUE_ARRAY_INLINE || xrt_value_kind_is_task_array(type->kind));
     bool set = access->index == XR_LIR_ARRAY_OP_SET && type->kind == XRT_VALUE_ARRAY_INLINE &&
         type->element && (xrt_value_image_json_scalar_shape(image, type->element - 1) ||
-            xrt_value_image_nested_array_element(image, type->element - 1));
+            xrt_value_image_nested_array_element(image, type->element - 1) ||
+            (type->element < binding->type &&
+                xrt_value_kind_is_scalar_map(image->types[type->element - 1].kind)));
     if (!push && !set) return true;
     while (c->array_local_cursor<c->homes->event_count) {
         size_t n=c->array_local_cursor++;

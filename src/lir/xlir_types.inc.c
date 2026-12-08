@@ -169,7 +169,7 @@ XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLir
     if (type == XR_LIR_ARRAY)
         return array_element == XR_LIR_I64 || array_element == XR_LIR_U8 || array_element == XR_LIR_I1 ||
             array_element == XR_LIR_F64 || array_element == XR_LIR_STRING ||
-            xr_lir_nested_array_backing(m, array_element) || xr_lir_class_replaceable_inline_element(m, array_element) ||
+            xr_lir_array_collection_backing(m, array_element) || xr_lir_class_replaceable_inline_element(m, array_element) ||
             xr_lir_recursive_array_element(m, array_element);
     XrLirTypeView shape;
     bool optional_i64 = xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
@@ -295,7 +295,8 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         XrLirType nested = xr_lir_array_inner_element(m, shape.element);
         if (shape.count || shape.element >= XR_LIR_TYPE_COUNT + ordinal ||
             (shape.element != XR_LIR_I64 && shape.element != XR_LIR_F64 && shape.element != XR_LIR_I1 &&
-                shape.element != XR_LIR_STRING && !nested && !xr_lir_nullable_array_row(m, shape.element)))
+                shape.element != XR_LIR_STRING && !nested && !xr_lir_nullable_array_row(m, shape.element) &&
+                !xr_lir_scalar_map_type(shape.element)))
             return false;
         *output = (XrLirTypeLayout){0, 1, 0, false};
         return true;
@@ -334,7 +335,7 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
                 (member && member->shape.kind == XR_LIR_TYPE_NULLABLE && member->shape.element == XR_LIR_MAP_STRING_F64) ||
                 (field->type == XR_LIR_ARRAY && xr_lir_readonly_class_array_element(field->array_element));
             if (xr_lir_internal_fixed_array_type(m, field->type) ||
-                (field->type == XR_LIR_ARRAY && xr_lir_array_inner_element(m, field->array_element) &&
+                (field->type == XR_LIR_ARRAY && xr_lir_array_collection_element(m, field->array_element) &&
                     !xr_lir_class_string_matrix_element(m, field->array_element)) ||
                 (readonly_collection && (field->flags & XR_LIR_RECORD_MUTABLE)))
                 return false;

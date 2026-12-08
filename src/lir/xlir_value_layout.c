@@ -142,7 +142,8 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
         XrLirTypeView shape;
         if (xr_lir_type_view(module, type, &shape) != XR_LIR_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
         if (shape.kind == XR_LIR_TYPE_ARRAY_ELEMENT) {
-            XrLirValueLayoutStatus status = need_shaped_type(set, XR_LIR_ARRAY, shape.element, type);
+            XrLirValueLayoutStatus status = xr_lir_scalar_map_type(shape.element) ?
+                need_type(set, shape.element, type) : need_shaped_type(set, XR_LIR_ARRAY, shape.element, type);
             if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
         } else if (shape.kind == XR_LIR_TYPE_NULLABLE) {
             XrLirType element = xr_lir_nullable_array_element(module, type);
@@ -615,8 +616,8 @@ static XrLirValueLayoutStatus build_row(const XrLirModule *module, XrLirValueLay
     if (spec.kind == XRT_VALUE_ARRAY_INLINE) {
         XrLirType element = set->values[row].key.array_element;
         XrLirType inner = xr_lir_array_inner_element(module, element);
-        /* Nested rows have the same plan as an ordinary Array of that shape. */
-        spec.element = inner ? shaped_dependency(set, XR_LIR_ARRAY, inner) : dependency(set, element);
+        spec.element = inner ? shaped_dependency(set, XR_LIR_ARRAY, inner) :
+            dependency(set, xr_lir_array_item_type(module, element));
         XR_CHECK(spec.element, "the exact inline Array row plan precedes its Array");
     }
     void *scratch = NULL;
@@ -690,7 +691,7 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_create(const XrLirModule 
             else status = build_recursive_array_sum(module, set, i, row);
             continue;
         }
-        if (set->values[i].needed && !xr_lir_array_inner_element(module, (XrLirType)i))
+        if (set->values[i].needed && !xr_lir_array_collection_element(module, (XrLirType)i))
             status = build_row(module, set, i);
         if (ordinal && status == XR_LIR_VALUE_LAYOUT_OK) {
             size_t row = arrays + XR_LIR_ARRAY_FAMILY_COUNT + ordinal - 1;

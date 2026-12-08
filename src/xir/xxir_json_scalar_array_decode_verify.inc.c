@@ -64,7 +64,8 @@ static bool json_materialized_array_optional_item(const XrXirTypes *types, const
  * Only a successful append changes the loop's private destination. */
 static XrXirStatus json_materialized_array_rows(const XrXirTypes *types, const XrXirFunction *body,
     uint32_t block, uint32_t offset, uint32_t input, XrXirType type, uint32_t limit, uint32_t mismatch,
-    unsigned depth, uint32_t *complete, XrCompileRequestControl *control, uint32_t *progress) {
+    unsigned depth, uint32_t *complete, const XrXirJsonDecodeProviders *map_readers,
+    XrCompileRequestControl *control, uint32_t *progress) {
     XrXirStatus status = xir_receive_step(control, progress);
     if (status != XR_XIR_OK) return status;
     if (!depth || block >= limit || limit - block < 3 ||
@@ -83,7 +84,8 @@ static XrXirStatus json_materialized_array_rows(const XrXirTypes *types, const X
             &loop) || loop.done >= limit) return XR_XIR_BAD_TYPE;
     XrXirType element = xr_xir_array_element(types, type);
     XrXirType nullable = xr_xir_nullable_element(types, element);
-    const XrXirInstruction *row = json_array_reader_block(body, loop.row, nullable ? 6 : 5);
+    const bool scalar_map = xir_json_scalar_map_array_element(types, type) != XR_XIR_UNIT;
+    const XrXirInstruction *row = json_array_reader_block(body, loop.row, scalar_map ? 4 : nullable ? 6 : 5);
     if (!row || row[0].op != XR_XIR_ARRAY_GET || row[0].type != XR_XIR_JSON_VALUE ||
         row[0].args[0] != json_array_reader_id(body, seed) || row[0].args[1] != loop.index) return XR_XIR_BAD_TYPE;
     uint32_t item = json_array_reader_id(body, row), child;
@@ -95,16 +97,29 @@ static XrXirStatus json_materialized_array_rows(const XrXirTypes *types, const X
     } else if (nullable) {
         if (!json_materialized_array_optional_item(types, body, loop.row, item, element, nullable, mismatch, &child))
             return XR_XIR_BAD_TYPE;
+    } else if (scalar_map) {
+        const XrXirInstruction *call = row + 1;
+        if (!map_readers || call->op != XR_XIR_CALL || !json_array_reader_arguments(body, call, 2) ||
+            xr_xir_nullable_element(types, call->type) != element) return XR_XIR_BAD_TYPE;
+        uint32_t reader = xir_json_decode_exact_provider(types, call->type, XR_XIR_JSON_DECODE_VALUE, map_readers);
+        const uint32_t *operands = body->operands + call->args[0];
+        if (reader == UINT32_MAX || call->immediate != reader || operands[0] != item || operands[1] != 1 ||
+            row[2].op != XR_XIR_NULLABLE_IS_SOME || row[2].args[0] != json_array_reader_id(body, call) ||
+            row[3].op != XR_XIR_BRANCH || row[3].args[0] != json_array_reader_id(body, row + 2) ||
+            row[3].targets[0] != loop.row + 1 || row[3].targets[1] != mismatch) return XR_XIR_BAD_TYPE;
+        child = loop.row + 1;
     } else {
         status = json_materialized_array_rows(types, body, loop.row, 1, item, element, loop.step, mismatch,
-             depth - 1, &child, control, progress);
+            depth - 1, &child, map_readers, control, progress);
         if (status != XR_XIR_OK) return status;
     }
 
     const XrXirInstruction *append = json_array_reader_block(body, child, 3);
     if (!append || child + 1 != loop.step || append[0].type != element ||
         (scalar && (append[0].op != XR_XIR_ENUM_GET || append[0].immediate != (int64_t)arm ||
-            append[0].args[0] != item)) || append[1].op != XR_XIR_ARRAY_PUSH ||
+            append[0].args[0] != item)) ||
+        (scalar_map && (append[0].op != XR_XIR_NULLABLE_UNWRAP || append[0].args[0] != json_array_reader_id(body, row + 1))) ||
+        append[1].op != XR_XIR_ARRAY_PUSH ||
         append[1].args[0] != json_array_reader_id(body, seed + 3) || append[1].args[1] != json_array_reader_id(body, append) ||
         append[2].op != XR_XIR_JUMP || append[2].targets[0] != loop.step) return XR_XIR_BAD_TYPE;
 
@@ -130,7 +145,7 @@ static XrXirStatus json_materialized_array_blocks(const XrXirFunction *body, XrC
 }
 
 static XrXirStatus json_scalar_array_decode_verify(const XrXirTypes *types, const XrXirFunction *body,
-    XrXirOp kind, XrXirType target, XrCompileRequestControl *control) {
+    XrXirOp kind, XrXirType target, const XrXirJsonDecodeProviders *map_readers, XrCompileRequestControl *control) {
     XrXirStatus checked = json_materialized_array_blocks(body, control);
     if (checked != XR_XIR_OK) return checked;
     uint32_t progress = 0;
@@ -141,7 +156,7 @@ static XrXirStatus json_scalar_array_decode_verify(const XrXirTypes *types, cons
     }
     if (kind != XR_XIR_JSON_DECODE_VALUE || body->block_count < 4) return XR_XIR_BAD_TYPE;
 
-    XrXirType payload = xir_json_scalar_tree_payload(types, target);
+    XrXirType payload = xir_json_materialized_array_payload(types, target);
     bool nullable = payload != target;
     uint32_t join = body->block_count - 1, mismatch = join - 1, present = mismatch - 1;
     uint32_t first = nullable ? 1 : 0, done;
@@ -149,7 +164,7 @@ static XrXirStatus json_scalar_array_decode_verify(const XrXirTypes *types, cons
         json_materialized_array_null_guard(body, 0, 0, 0, target, present) : NULL;
     if (nullable && !explicit_null) return XR_XIR_BAD_TYPE;
     XrXirStatus status = json_materialized_array_rows(types, body, first, 0, 0, payload, nullable ? present : mismatch,
-        mismatch, 128, &done, control, &progress);
+        mismatch, 128, &done, map_readers, control, &progress);
     if (status != XR_XIR_OK) return status;
 
     const XrXirInstruction *wrap = json_array_reader_block(body, done, 3);

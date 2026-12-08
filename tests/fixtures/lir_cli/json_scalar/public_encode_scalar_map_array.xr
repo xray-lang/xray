@@ -1,0 +1,31 @@
+struct Snapshot {
+    rows: Array<Map<string, i64>>
+}
+
+fn copiedRows(row: Map<string, i64>, replacement: Map<string, i64>) -> Array<Map<string, i64>> {
+    var rows = [row]
+    const copy = rows
+    rows[0] = replacement
+    rows.push(row)
+    assert(copy[0]["value"] == 7)
+    var detached = rows[0]
+    detached["value"] = 9
+    assert(rows[0]["value"] == 8)
+    rows.push(detached)
+    return rows
+}
+
+fn encode<T: JSON.Encodable>(input: T) throws(JSON.EncodeError) -> string {
+    return try JSON.stringify(input)
+}
+
+const first: Map<string, i64> = {"value": 7}
+const replacement: Map<string, i64> = {"value": 8}
+const snapshot = Snapshot{rows: copiedRows(first, replacement)}
+const labels: Array<Map<string, string>> = [{"label": "雪"}, {}]
+const flags: Array<Map<string, bool>> = [{"flag": true}, {}]
+const floats: Array<Map<string, f64>> = [{"low": -0.0, "high": 1.25}, {}]
+print(try! JSON.stringify(snapshot.rows))
+print(try! encode(labels))
+print(try! encode(flags))
+print(try! encode(floats))

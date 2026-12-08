@@ -203,7 +203,7 @@ static inline bool xrt_value_image_collection_union(const XrtValueImage *image, 
     if (children[0]->kind == XRT_VALUE_I64)
         return collection->kind == XRT_VALUE_ARRAY_F64 && !collection->element;
     if (children[0]->kind != XRT_VALUE_STRING) return false;
-    if (xrt_value_json_union_map_kind(collection->kind) || xrt_value_json_scalar_array_kind(collection->kind))
+    if (xrt_value_kind_is_scalar_map(collection->kind) || xrt_value_json_scalar_array_kind(collection->kind))
         return !collection->element;
     if (collection->kind == XRT_VALUE_MAP_STRING_RECORD)
         return xrt_value_image_record_map_shape(image, (uint32_t)(collection - image->types));

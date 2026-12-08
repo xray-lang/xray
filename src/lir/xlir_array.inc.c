@@ -88,7 +88,7 @@ static bool lir_inline_array_single_owner_append(const XrLirModule *m, XrLirType
 XR_FUNC bool xr_lir_inline_array_row_append(const XrLirModule *m, XrLirType element) {
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, element);
     return xr_lir_inline_array_aggregate_element(m, element) || (xr_lir_inline_array_ordinal(m, element) &&
-        (xr_lir_array_inner_element(m, element) || lir_inline_sum_element(row) || xr_lir_nullable_array_row(m, element)));
+        (xr_lir_array_collection_element(m, element) || lir_inline_sum_element(row) || xr_lir_nullable_array_row(m, element)));
 }
 XR_FUNC bool xr_lir_inline_array_push_element(const XrLirModule *m, XrLirType element) {
     return lir_inline_array_single_owner_append(m, element) || xr_lir_inline_array_row_append(m, element);
@@ -97,7 +97,7 @@ XR_FUNC bool xr_lir_inline_array_mutation_element(const XrLirModule *m, XrLirTyp
     XrLirArrayOperation operation) {
     if (operation == XR_LIR_ARRAY_OP_PUSH) return xr_lir_inline_array_push_element(m, element);
     return operation == XR_LIR_ARRAY_OP_SET && xr_lir_inline_array_ordinal(m, element) &&
-        (xr_lir_json_scalar_type(m, element) || xr_lir_nested_array_backing(m, element));
+        (xr_lir_json_scalar_type(m, element) || xr_lir_array_collection_backing(m, element));
 }
 /* JSON.Path uses an ordinary string | i64 with exactly two payload arms. */
 static bool lir_json_path_segment(const XrLirTypeData *data) {
@@ -201,7 +201,7 @@ XR_FUNC bool xr_lir_internal_array_intrinsic_valid(const XrLirModule *m, const X
     if (!shape->parameter_count && (!shape->result_element || shape->operation == XR_LIR_ARRAY_OP_GET)) return false;
     XrLirType element = xr_lir_array_intrinsic_element(shape);
     XrLirType inner = xr_lir_array_inner_element(m, element);
-    XrLirType item = inner ? XR_LIR_ARRAY : element;
+    XrLirType item = xr_lir_array_item_type(m, element);
     if (element == XR_LIR_I1 && (shape->operation < XR_LIR_ARRAY_OP_NEW ||
         shape->operation > XR_LIR_ARRAY_OP_PUSH || (entry->parameter_count && entry->parameters[0] == XR_LIR_ARRAY_REF)))
         return false;
@@ -374,7 +374,7 @@ static void lir_array_catalog_signature(const XrLirModule *m, LirArrayCatalogRow
     uint32_t arity = 1;
     XrLirType result = XR_LIR_UNIT;
     XrLirType inner = xr_lir_array_inner_element(m, element);
-    XrLirType item = inner ? XR_LIR_ARRAY : element;
+    XrLirType item = xr_lir_array_item_type(m, element);
     parameters[0] = XR_LIR_ARRAY;
     shapes[0] = element;
     switch (operation) {

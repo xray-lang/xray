@@ -1660,6 +1660,13 @@ def run_json_materialized_nested_array_controls(args, work):
                              require_path=True)
 
 
+def run_json_materialized_scalar_map_array(args, work):
+    fixture = "public_materialized_scalar_map_array"
+    run_public_json_document(args, work / "decode", fixture)
+    run_public_json_document(args, work / "encode", "public_encode_scalar_map_array")
+    run_cold_generic_json(args, work / "cold-decode", fixture, "materialized_scalar_map_array_reader", path=True)
+
+
 def run_json_materialized_nested_array_field_controls(args, work):
     fixture = "public_materialized_nested_array_field"
     run_public_json_document(args, work / "public-json-materialized-nested-array-field", fixture)
@@ -2309,6 +2316,7 @@ def main():
         "json_materialized_f64_map": run_json_materialized_f64_map,
         "json_generic_materialized_record_map": run_json_generic_materialized_record_map,
         "json_materialized_nested_array": run_json_materialized_nested_array_controls,
+        "json_materialized_scalar_map_array": run_json_materialized_scalar_map_array,
         "json_materialized_nested_array_field": run_json_materialized_nested_array_field_controls,
         "json_generic_object_targets": run_json_generic_object_target_controls,
         "json_write": run_json_write_controls,

@@ -287,7 +287,7 @@ XR_FUNC XrXirStatus xir_construction_shape(const XrXirCompileContext *context,
         if (status != XR_XIR_OK) return status;
         const XrXirJsonRecordReader *row = &construction->json_record_readers[i];
         if ((!xr_xir_type_is_struct(types, row->result) && !xr_xir_type_is_class(types, row->result) &&
-                !xir_json_scalar_tree_payload(types, row->result)) ||
+                !xir_json_materialized_array_payload(types, row->result)) ||
             xr_xir_type_span(types, row->result) ||
             (i && construction->json_record_readers[i - 1].function >= row->function)) return XR_XIR_BAD_STRUCTURE;
     }

@@ -683,7 +683,7 @@ XR_FUNC bool xir_json_scalar_array_reader_owns_result(const XrXirModule *module,
 XR_FUNC bool xir_json_scalar_array_decoder_owns_result(const XrXirModule *module,
     const XrXirJsonCodecSite *site, const XrXirJsonRecordReader *reader) {
     return reader->module == module->declarations->functions[site->caller].module &&
-        reader->function < module->function_count && xir_json_scalar_tree_payload(module->types, reader->result) &&
+        reader->function < module->function_count && xir_json_materialized_array_payload(module->types, reader->result) &&
         xr_xir_nullable_element(module->types, module->functions[reader->function].result) == reader->result;
 }
 
@@ -758,7 +758,7 @@ XR_FUNC XrXirStatus xir_json_materialized_dispatch(const XrXirModule *module, co
     XrXirType map_element = xir_json_record_map_element(actual_types, xir_json_record_map_payload(actual_types, payload));
     XrXirType element = kind == XR_XIR_JSON_DECODE_VALUE ? xir_json_class_array_element(actual_types, payload) : XR_XIR_UNIT;
     XrXirType schema = nullable ? nullable : map_element ? map_element : element ? element : payload;
-    bool scalar_array = xir_json_scalar_tree_payload(actual_types, payload) != XR_XIR_UNIT;
+    bool scalar_array = xir_json_materialized_array_payload(actual_types, payload) != XR_XIR_UNIT;
     if (!scalar_array && !element && !xr_xir_type_is_struct(actual_types, schema))
         return xir_json_decode_exact_dispatch(module, actual_types, construction, caller, result, kind, selected, control);
     if (xr_xir_type_span(actual_types, schema)) return XR_XIR_UNSUPPORTED;
@@ -1523,12 +1523,19 @@ XR_FUNC XrXirStatus xir_json_record_readers_verify(const XrXirCompileContext *co
             body->consume_parameter_count || body->escaping_parameter_count || body->parameter_count != 2 ||
             !body->parameters || body->parameters[1] != parser->parameters[1] ||
             !body->blocks || !body->block_count || !body->instructions || !body->instruction_count) return XR_XIR_BAD_TYPE;
-        if (xir_json_scalar_tree_payload(module->types, row->result)) {
+        if (xir_json_materialized_array_payload(module->types, row->result)) {
             XrXirStatus status;
             if (materialized) {
                 if (body->error_type != XR_XIR_NEVER || !xir_json_scalar_array_decoder_owns_result(module, site, row))
                     return XR_XIR_BAD_TYPE;
-                status = json_scalar_array_decode_verify(module->types, body, kind, row->result, control);
+                XrXirJsonDecodeProviders providers, *map_readers = NULL;
+                XrXirType collection = xir_json_materialized_array_payload(module->types, row->result);
+                if (kind == XR_XIR_JSON_DECODE_VALUE && xir_json_scalar_map_array_element(module->types, collection)) {
+                    status = xir_json_decode_exact_providers(module, construction, row->function, kind, &providers, control);
+                    if (status != XR_XIR_OK) return status;
+                    map_readers = &providers;
+                }
+                status = json_scalar_array_decode_verify(module->types, body, kind, row->result, map_readers, control);
             } else {
                 if (kind != XR_XIR_OP_COUNT || body->parameters[0] != XR_XIR_STRING || body->error_type != parser->error_type ||
                     !xir_json_scalar_array_reader_owns_result(module, site, row)) return XR_XIR_BAD_TYPE;

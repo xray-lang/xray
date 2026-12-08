@@ -1,0 +1,41 @@
+import {readRows, readObjectRows, requireRows, integerRows} from "./materialized_scalar_map_array_reader"
+
+fn verify(root: JSON.Object) {
+    const document = JSON.value(root)
+    const rows = integerRows(root["ints"])!
+    assert(len(rows) == 2 && len(rows[1]) == 0)
+    assert(len(readRows<Array<Map<string, i64>>>(root["empty"])!) == 0)
+    assert(readRows<Array<Map<string, i64>>>(root["badTail"]) == null)
+    assert(readRows<Array<Map<string, i64>>>(root["badRow"]) == null)
+    assert(readObjectRows<Array<Map<string, i64>>>(root) == null)
+    assert(JSON.decodeObject<Array<Map<string, i64>>>(root) == null)
+    assert(JSON.decodeObject<Array<Map<string, i64>>?>(root) == null)
+    assert(readObjectRows<Array<Map<string, i64>>?>(root) == null)
+    assert(JSON.decode<Array<Map<string, i64>>>(root["ints"])![0]["value"] == 7)
+    assert(JSON.decode<Array<Map<string, i64>>>(root["badTail"]) == null)
+    const explicitNull = readRows<Array<Map<string, i64>>?>(root["nil"])
+    assert(explicitNull != null && explicitNull! == null)
+
+    print(rows[0]["value"])
+    print(readRows<Array<Map<string, string>>>(root["strings"])![0]["text"])
+    print((try! requireRows<Array<Map<string, bool>>>(document, ["flags"]))[0]["flag"])
+    print(JSON.get<Array<Map<string, f64>>>(document, ["floats"])![0]["value"] == 1.25)
+    assert(JSON.get<Array<Map<string, f64>>>(document, ["ints"]) == null)
+
+    try {
+        const unexpected = try requireRows<Array<Map<string, i64>>>(document, ["badTail"])
+        assert(len(unexpected) < 0)
+    } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.TypeMismatch)
+        print("mismatch")
+    }
+    try {
+        const unexpected = try JSON.require<Array<Map<string, i64>>>(document, ["missing"])
+        assert(len(unexpected) < 0)
+    } catch (error: JSON.PathError) {
+        assertEqual(error, JSON.PathError.NotFound)
+        print("missing")
+    }
+}
+
+verify(try! JSON.parseObject("{\"ints\":[{\"value\":7},{}],\"empty\":[],\"nil\":null,\"badTail\":[{\"value\":8},{\"value\":8.0}],\"badRow\":[{},8],\"strings\":[{\"text\":\"雪\"}],\"flags\":[{\"flag\":true}],\"floats\":[{\"value\":1.25}]}"))

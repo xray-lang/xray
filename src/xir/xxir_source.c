@@ -1880,7 +1880,7 @@ static bool source_json_projection_call(SourceContext *ctx, AstNode *node,
 
 static bool source_json_schema_decoding(const XrXirTypes *, XrXirType, bool);
 static bool source_json_decode_checked(SourceContext *, AstNode *, XrXirType, SourceValue,
-    const SourceValue *, bool, SourceValue *);
+    const SourceValue *, bool, bool, SourceValue *);
 static bool source_json_require_checked(SourceContext *, AstNode *, XrXirType, XrXirType,
     SourceName *, bool deferred, SourceValue *);
 
@@ -1930,9 +1930,8 @@ static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
         target = xr_xir_nullable_element(&ctx->types, result_context.type);
     }
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
-    const bool schema = source_json_schema_decoding(&ctx->types, target, !from_object);
-    const bool direct_array = !from_object && xir_json_direct_array_tree_leaf(&ctx->types,
-        xir_json_scalar_tree_payload(&ctx->types, target)) != XR_XIR_UNIT;
+    const bool direct_array = xir_json_direct_materialized_array(&ctx->types, target);
+    const bool schema = !(from_object && direct_array) && source_json_schema_decoding(&ctx->types, target, !from_object);
     bool deferred = false;
     if (!source_json_deferred_decode(ctx, node, target, from_object ?
             "JSON.decodeObject requires a JSON.Decodable type parameter" :
@@ -1984,9 +1983,9 @@ static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
     if (!bound[0]) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON decoding requires its value argument");
 
     if (deferred) return source_json_deferred_projection(ctx, node, target, input, bound[1] ? &policy_value : NULL, value);
-    if (schema || direct_array)
+    if (schema || (direct_array && !from_object))
         return source_json_decode_checked(ctx, node, target, input, bound[1] ? &policy_value : NULL,
-            direct_array, value);
+            direct_array, false, value);
 
     /* Exact decoder targets have no schema fields for the policy to filter. */
     if (!from_object && target != XR_XIR_JSON_VALUE)
@@ -2021,7 +2020,7 @@ static bool source_json_get_call(SourceContext *ctx, AstNode *node,
         target = xr_xir_nullable_element(&ctx->types, context.type);
     }
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
-    const bool direct_array = xir_json_direct_array_tree_leaf(&ctx->types, target) != XR_XIR_UNIT;
+    const bool direct_array = xir_json_direct_materialized_array(&ctx->types, target);
     const bool schema = direct_array || source_json_schema_decoding(&ctx->types, target, true);
     bool deferred;
     if (!source_json_deferred_decode(ctx, node, target,
@@ -2048,7 +2047,7 @@ static bool source_json_get_call(SourceContext *ctx, AstNode *node,
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_UNWRAP,.type=XR_XIR_JSON_VALUE,
             .args={found.id}}, &payload)) return false;
     bool decoded = deferred ? source_json_deferred_projection(ctx, node, target, payload, NULL, &matching) :
-        schema ? source_json_decode_checked(ctx, node, target, payload, NULL, direct_array, &matching) :
+        schema ? source_json_decode_checked(ctx, node, target, payload, NULL, direct_array, false, &matching) :
         source_json_project_optional(ctx, payload, arm, target, &matching);
     if (!decoded) return false;
     uint32_t match_block = body->current_block.identity, match_jump = body->count, missing = body->block_count;
@@ -2098,7 +2097,7 @@ static bool source_json_require_call(SourceContext *ctx, AstNode *node,
             "JSON.require requires a JSON.Decodable type parameter", &deferred)) return false;
     const bool project = deferred || (!array_reader &&
         (source_json_schema_decoding(&ctx->types, target, true) ||
-            xir_json_direct_array_tree_leaf(&ctx->types, target) != XR_XIR_UNIT));
+            xir_json_direct_materialized_array(&ctx->types, target)));
     const char *name = array_reader ? array_reader :
         (target == XR_XIR_JSON_VALUE || project) ? "jsonRequirePathValue" :
         arm < XR_XIR_JSON_ARM_COUNT ? readers[arm] : NULL;

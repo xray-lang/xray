@@ -226,7 +226,7 @@ static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcSt
         return status;
     }
     if (status != XRT_MANAGED_OK) return status;
-    if (!setting && (xrt_value_kind_has_fields(row->kind) ||
+    if (!setting && (xrt_value_kind_has_fields(row->kind) || xrt_value_kind_is_scalar_map(row->kind) ||
         xrt_value_image_nested_array_element(activation->image, element - 1) ||
         row->kind == XRT_VALUE_SUM || row->kind == XRT_VALUE_NULLABLE)) {
         if (row->size > activation->snapshot_capacity) return XRT_MANAGED_ARGUMENT;
@@ -236,10 +236,17 @@ static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcSt
             array.element, activation->snapshots);
     }
 
-    RbcValueOrigin origin = rbc_value_origin(activation, args[setting ? 2 : 1]);
-    const XrLirValueHome *home = origin.activation ? rbc_value_home(origin.activation->code, origin.value) : NULL;
+    const uint32_t item_arg = args[setting ? 2 : 1];
     const XrtManagedHeader *item = NULL;
-    status = rbc_value_borrow_header(origin, home, &item);
+    if (xrt_value_kind_is_scalar_map(row->kind)) {
+        const XrtMapBacking *map = NULL;
+        status = rbc_value_map_borrow(module, activation, item_arg, &map);
+        item = (const XrtManagedHeader *)map;
+    } else {
+        RbcValueOrigin origin = rbc_value_origin(activation, item_arg);
+        const XrLirValueHome *home = origin.activation ? rbc_value_home(origin.activation->code, origin.value) : NULL;
+        status = rbc_value_borrow_header(origin, home, &item);
+    }
     if (status != XRT_MANAGED_OK) return status;
 
     if (setting)

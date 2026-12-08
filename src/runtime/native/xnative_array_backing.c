@@ -360,12 +360,16 @@ static XrtManagedStatus array_inline_dynamic_create(XrtManagedFrame *frame, size
     return array_finish(frame, slot, (XrtArrayBacking *)payload, count, XRT_MANAGED_OK);
 }
 
-static bool array_inline_nested_row_valid(const XrtValuePlanSpec *shape, const void *row) {
+static bool array_inline_collection_row_valid(const XrtValuePlanSpec *shape, const void *row) {
     XrtManagedHeader *owner = NULL;
     memcpy(&owner, row, sizeof(owner));
     if (shape->kind == XRT_VALUE_ARRAY_INLINE)
         return xrt_array_backing_inline_matches(owner, shape->element);
-    return xrt_backing_array_matches(owner, xrt_backing_array_kind_from_value(shape->kind));
+    return xrt_backing_collection_matches(owner, shape->kind);
+}
+
+static bool array_inline_collection_row(const XrtValuePlanSpec *shape) {
+    return xrt_value_plan_nested_array_element(shape) || xrt_value_kind_is_scalar_map(shape->kind);
 }
 
 static bool array_inline_nullable_row_valid(const XrtValuePlanSpec *shape, XrtValueKind kind,
@@ -428,9 +432,9 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *fra
     }
     if (element.dynamic_owners)
         return array_inline_dynamic_create(frame, slot, ops, spec, rows, count, capacity, bytes);
-    if (element.kind == XRT_VALUE_ARRAY_INLINE || xrt_value_kind_is_nested_array_leaf(element.kind)) {
+    if (array_inline_collection_row(&element)) {
         for (size_t row = 0; row < count; ++row)
-            if (!array_inline_nested_row_valid(&element, (const unsigned char *)rows + row * spec->stride))
+            if (!array_inline_collection_row_valid(&element, (const unsigned char *)rows + row * spec->stride))
                 return XRT_MANAGED_ARGUMENT;
     }
     XrtValueKind nullable = xrt_value_plan_nullable_array_payload(&element);
@@ -675,11 +679,11 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace b
             xrt_value_plan_is_recursive_array_sum(element));
     XrtValueKind nullable = xrt_value_plan_nullable_array_payload(&shape);
     if (!row || layout->code.context != element || (!xrt_value_kind_has_fields(shape.kind) &&
-        !xrt_value_plan_nested_array_element(&shape) && !enumeration && nullable == XRT_VALUE_KIND_COUNT) ||
+        !array_inline_collection_row(&shape) && !enumeration && nullable == XRT_VALUE_KIND_COUNT) ||
         (enumeration && !xrt_array_backing_sum_row_valid(&shape, row)) ||
         (nullable != XRT_VALUE_KIND_COUNT && !array_inline_nullable_row_valid(&shape, nullable, row)) ||
-        ((shape.kind == XRT_VALUE_ARRAY_INLINE || xrt_value_kind_is_nested_array_leaf(shape.kind)) &&
-            !array_inline_nested_row_valid(&shape, row)))
+        (array_inline_collection_row(&shape) &&
+            !array_inline_collection_row_valid(&shape, row)))
         return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, frame, temporary, ops, (InlineArrayEdit){.layout=layout, .row=row, .aggregate=true});
 }
@@ -690,7 +694,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_nested_set(XrtPlace binding
     XrtValuePlanSpec shape;
     XrtManagedStatus status = array_inline_type(ops, &layout, &shape);
     if (status != XRT_MANAGED_OK) return status;
-    if (!xrt_value_plan_nested_array_element(&shape) || !array_inline_nested_row_valid(&shape, &item))
+    if (!array_inline_collection_row(&shape) || !array_inline_collection_row_valid(&shape, &item))
         return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, binding.frame, temporary, ops, (InlineArrayEdit){.layout=layout,
         .row=&item, .row_owner=item, .setting=true, .nested=true, .index=index});

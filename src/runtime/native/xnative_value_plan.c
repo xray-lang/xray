@@ -168,6 +168,11 @@ static bool record_nested_array(const XrtValuePlanSpec *spec) {
         xrt_value_plan_nested_array_element(&spec->element->view);
 }
 
+static bool record_scalar_map_array(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element &&
+        xrt_value_kind_is_scalar_map(spec->element->view.kind);
+}
+
 static bool record_inline_scalar_array(const XrtValuePlanSpec *spec) {
     return record_nested_array(spec) || (spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element &&
         xrt_value_plan_nullable_array_payload(&spec->element->view) != XRT_VALUE_KIND_COUNT);
@@ -201,7 +206,8 @@ static bool class_inline_array(const XrtValuePlanSpec *spec) {
 static bool record_checked_array(const XrtValuePlanSpec *spec) {
     if (spec->kind == XRT_VALUE_ARRAY_BOOL || spec->kind == XRT_VALUE_ARRAY_F64 ||
         spec->kind == XRT_VALUE_ARRAY_STRING) return true;
-    return record_inline_scalar_array(spec) || (spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element &&
+    return record_inline_scalar_array(spec) || record_scalar_map_array(spec) ||
+        (spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element &&
         spec->element->view.json_scalar && spec->element->view.sum.variant_count == XR_XIR_JSON_ARM_COUNT);
 }
 
@@ -231,7 +237,7 @@ static bool plan_local_channel(const XrtValuePlanSpec *spec) {
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
     if (spec->kind == XRT_VALUE_MAP_STRING_BOOL || spec->kind == XRT_VALUE_MAP_STRING_F64 ||
         spec->kind == XRT_VALUE_MAP_STRING_I64 ||
-        record_inline_scalar_array(spec) ||
+        record_inline_scalar_array(spec) || record_scalar_map_array(spec) ||
         xrt_value_kind_is_atomic(spec->kind) ||
         xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
     if (spec->kind == XRT_VALUE_NULLABLE) {
@@ -319,7 +325,8 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
             readonly_class_map_kind(kind) || kind == XRT_VALUE_MAP_STRING_RECORD ||
             optional_readonly_class_map(&plan->view) ||
             kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING ||
-            record_nested_array(&plan->view) || class_reference_array(&plan->view) || class_record_array(&plan->view) ||
+            record_nested_array(&plan->view) || record_scalar_map_array(&plan->view) ||
+            class_reference_array(&plan->view) || class_record_array(&plan->view) ||
             xrt_value_spec_payloadless_sum(&plan->view))) ||
         class_recursive_array(&plan->view) || xrt_value_plan_is_recursive_array_sum(plan) ||
         kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_U8 ||

@@ -93,8 +93,13 @@ enum { XRT_VALUE_FIELD_MUTABLE = 1u };
 static inline int xrt_value_kind_has_fields(XrtValueKind kind) {
     return kind == XRT_VALUE_RECORD || kind == XRT_VALUE_TUPLE;
 }
+static inline int xrt_value_kind_is_scalar_map(XrtValueKind kind) {
+    return kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
+        kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING;
+}
 static inline int xrt_value_inline_array_element_supported(XrtValueKind kind, uint32_t class_storage) {
-    return xrt_value_kind_has_fields(kind) || (kind == XRT_VALUE_CLASS && !class_storage);
+    return xrt_value_kind_has_fields(kind) || xrt_value_kind_is_scalar_map(kind) ||
+        (kind == XRT_VALUE_CLASS && !class_storage);
 }
 /* Fixed storage repeats one unsigned scalar of exactly these widths. */
 static inline int xrt_value_kind_is_fixed_element(XrtValueKind kind) {

@@ -392,7 +392,7 @@ static XrLirType lower_type(const Lower *c, XrXirType type) {
         if (node->kind == XR_XIR_TYPE_PTR) return c->readonly_pointer;
     }
     XrLirType owned = lower_constructed_type(c, type);
-    if (owned && !xr_lir_array_inner_element(c->module, owned)) return owned;
+    if (owned && !xr_lir_array_collection_element(c->module, owned)) return owned;
     if (lower_set_type(c,type))return XR_LIR_SET_I64;
     if(xr_xir_type_is_cell(c->source->types,type) && lower_set_type(c,xr_xir_cell_element(c->source->types,type)))return XR_LIR_SET_I64_CELL;
     if (lower_map_type(c, type)) return XR_LIR_MAP_STRING_I64;
@@ -734,7 +734,7 @@ static bool lower_receive_data_union_sum(Lower *c, XrXirType type) {
         XrLirType carrier = XR_LIR_TYPE_INVALID, element = XR_LIR_TYPE_INVALID;
         XrXirType member = node->parameters[p].type;
         if (member == XR_XIR_RUNE) carrier = XR_LIR_RUNE;
-        else if (p == 1 && xr_lir_collection_union_map_type(collection)) carrier = collection;
+        else if (p == 1 && xr_lir_scalar_map_type(collection)) carrier = collection;
         else if (!lower_sum_payload_carrier(c, type, member, &carrier, &element)) { good = false; break; }
         fields[p] = (XrLirRecordField){.type = carrier, .array_element = element};
         variants[p] = (XrLirSumVariant){.field_begin=p,.field_count=1};
@@ -857,14 +857,16 @@ static bool lower_receive_json_map(Lower *c) {
         lower_build(c, xr_lir_json_map_type(c->module, c->json_scalar, &c->json_map)));
 }
 
-static bool lower_receive_nested_array(Lower *c, XrXirType inner) {
+static bool lower_receive_array_collection(Lower *c, XrXirType inner) {
     if (lower_constructed_type(c, inner)) return true;
     if (!lower_receive_type(c, inner)) return false;
     if (!c->constructed_types)
         c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
     if (!c->constructed_types) return false;
     XrLirType *element = &c->constructed_types[(uint32_t)inner - XR_XIR_CONSTRUCTED_TYPE_BASE];
-    return lower_build(c, xr_lir_intern_array_element(c->module, lower_array_element(c, inner), element)) &&
+    XrLirType child = xr_xir_type_is_map(c->source->types, inner) ?
+        lower_type(c, inner) : lower_array_element(c, inner);
+    return lower_build(c, xr_lir_intern_array_element(c->module, child, element)) &&
         lower_build(c, xr_lir_require_inline_array_element(c->module, *element));
 }
 
@@ -893,7 +895,9 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
             XR_NATIVE_BUFFER_STORAGE_NAME, sizeof(XR_NATIVE_BUFFER_STORAGE_NAME) - 1, &c->buffer_storage);
     if (lower_json_map_type(c, type)) return lower_receive_json_map(c);
     XrXirType nested = xir_json_nested_scalar_array_element(c->source->types, type);
-    if (nested) return lower_receive_nested_array(c, nested);
+    if (nested) return lower_receive_array_collection(c, nested);
+    XrXirType map_item = xir_json_scalar_map_array_element(c->source->types, type);
+    if (map_item) return lower_receive_array_collection(c, map_item);
     XrXirType map_cell = xr_xir_cell_element(c->source->types, type);
     if (xr_xir_type_is_class(c->source->types, map_cell)) {
         if (lower_constructed_type(c, type)) return true;
