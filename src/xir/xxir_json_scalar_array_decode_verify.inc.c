@@ -156,7 +156,7 @@ static XrXirStatus json_scalar_array_decode_verify(const XrXirTypes *types, cons
     }
     if (kind != XR_XIR_JSON_DECODE_VALUE || body->block_count < 4) return XR_XIR_BAD_TYPE;
 
-    XrXirType payload = xir_json_materialized_array_payload(types, target);
+    XrXirType payload = xir_json_codec_array_payload(types, target);
     bool nullable = payload != target;
     uint32_t join = body->block_count - 1, mismatch = join - 1, present = mismatch - 1;
     uint32_t first = nullable ? 1 : 0, done;

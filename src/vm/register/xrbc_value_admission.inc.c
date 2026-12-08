@@ -978,6 +978,7 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
         if (element->kind==XRT_VALUE_ARRAY_INLINE && element->element && element->element<type->nullable_element &&
             ((image->types[element->element-1].kind==XRT_VALUE_RECORD &&
                 xrt_value_image_inline_array_element(image,element->element-1)) ||
+             xrt_value_kind_is_scalar_map(image->types[element->element-1].kind) ||
              xrt_value_image_nested_array_element(image,element->element-1) ||
              xrt_value_image_nullable_array_element(image,element->element-1)))
             return rbc_value_host_nullable_backing(module,code,result,XRT_VALUE_ARRAY_INLINE);

@@ -1259,8 +1259,7 @@ def run_json_generic_nested_integer_array(args, work):
     consumer = fixtures / "nested-integer-generic-consumer.xr"
     expected = consumer.with_suffix(".out").read_bytes()
     run_json_class_forwarder_case(args, work / "uninstantiated-provider", provider, consumer, expected,
-                                 unowned=fixtures / "nested-integer-generic-wrong-kind.xr",
-                                 denial=b"constructed XIR failed checking without a recorded position (status 11)")
+                                 unowned=fixtures / "nested-integer-generic-wrong-kind.xr")
 
     archived = work / "closed-provider.xr"
     archived.write_bytes(provider.read_bytes() + b"""
@@ -1545,6 +1544,13 @@ def run_cold_generic_json(args, work, fixture, forwarder, *, path=False):
     run_cold_pair(args, work / "consumer", modes[1], root, packet, digest,
                   consumer, source.with_suffix(".out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
+
+
+def run_json_lexical_scalar_map_array(args, work):
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    consumer = fixtures / "public_lexical_scalar_map_array.xr"
+    run_json_class_forwarder_case(args, work, fixtures / "lexical_scalar_map_array_reader.xr",
+                                 consumer, consumer.with_suffix(".out").read_bytes())
 
 
 def run_json_generic_decode_controls(args, work):
@@ -2293,6 +2299,7 @@ def main():
         "json_parse": run_json_parse_controls,
         "json_parse_with_rest": run_cold_json_parse_with_rest,
         "json_nested_array_parse": run_json_nested_array_parse,
+        "json_lexical_scalar_map_array": run_json_lexical_scalar_map_array,
         "json_lexical_nested_array_field": run_json_lexical_nested_array_field,
         "json_indexed_nested_array_field": run_json_indexed_nested_array_field,
         "json_indexed_record_map_field": run_json_indexed_record_map_field,

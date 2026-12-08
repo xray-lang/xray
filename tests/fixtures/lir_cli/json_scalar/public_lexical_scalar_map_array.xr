@@ -1,0 +1,52 @@
+import {parseRows, parseIntegerRows} from "./generic-forward"
+
+fn expectIntegerError(text: string, expected: JSON.ParseError) {
+    try {
+        const rows = try parseIntegerRows(text)
+        assert(len(rows) < 0)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, expected)
+    }
+}
+
+fn expectFloatRange(text: string) {
+    try {
+        const rows = try JSON.parse<Array<Map<string, f64>>>(text)
+        assert(len(rows) < 0)
+    } catch (error: JSON.ParseError) {
+        assertEqual(error, JSON.ParseError.OutOfRange)
+    }
+}
+
+const ints = try! JSON.parse<Array<Map<string, i64>>>(
+    unknown: JSON.UnknownFields.Ignore, text: "  [{\"value\":7}, {}, {\"value\":8}]  ")
+assert(len(ints) == 3 && len(ints[1]) == 0 && ints[2]["value"] == 8)
+assert(len(try! parseIntegerRows("[]")) == 0)
+print(ints[0]["value"])
+
+const texts = try! parseRows<Array<Map<string, string>>>("[{\"值\":\"雪\\n山\"}]")
+print(texts[0]["值"] == "雪\n山")
+const flags = try! parseRows<Array<Map<string, bool>>>("[{\"flag\":false},{\"flag\":true}]")
+print(!flags[0]["flag"] && flags[1]["flag"])
+const floats = try! JSON.parse<Array<Map<string, f64>>>("[{\"ratio\":1.25e0},{\"ratio\":-1e-400}]")
+print(floats[0]["ratio"] == 1.25 && floats[1]["ratio"] == 0.0 && 1.0 / floats[1]["ratio"] < 0.0)
+assert((try! JSON.parse<Array<Map<string, i64>>?>(" null ")) == null)
+const optional = try! parseRows<Array<Map<string, i64>>?>("[{\"value\":9}]")
+print(optional![0]["value"])
+
+expectIntegerError("{\"value\":7}", JSON.ParseError.TypeMismatch)
+expectIntegerError("[{},false]", JSON.ParseError.TypeMismatch)
+expectIntegerError("[{\"value\":7},{\"value\":8.0}]", JSON.ParseError.TypeMismatch)
+expectIntegerError("[{\"value\":7},{\"value\":9223372036854775808}]", JSON.ParseError.OutOfRange)
+expectIntegerError("[{\"value\":1,\"\\u0076alue\":2}]", JSON.ParseError.DuplicateField)
+expectIntegerError("[true,]", JSON.ParseError.InvalidSyntax)
+expectIntegerError("[{}] false", JSON.ParseError.InvalidSyntax)
+expectFloatRange("[{},{\"ratio\":1e309}]")
+try {
+    const rows = try parseRows<Array<Map<string, string>>?>("[{\"v\":\"雪\"},{\"v\":null}]")
+    assert(rows != null && len(rows!) < 0)
+} catch (error: JSON.ParseError) {
+    assertEqual(error, JSON.ParseError.TypeMismatch)
+}
+assert((try! parseRows<Array<Map<string, string>>?>("[{\"v\":\"山\"}]"))![0]["v"] == "山")
+print("typed errors")

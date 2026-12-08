@@ -214,8 +214,8 @@ static bool source_json_finish_pending_map(SourceContext *ctx, AstNode *node,
             zero, length, record->map->row, value);
 }
 
-static const SourceName *source_json_array_document_reader(SourceContext *ctx, const char *name, XrXirType output,
-    XrXirType error) {
+static const SourceName *source_json_array_reader(SourceContext *ctx, const char *name, XrXirType output,
+    XrXirType error, XrXirType input) {
     const SourceName *scanner = ctx->module + 1 == ctx->json_parse_module ?
         find_name(ctx, ctx->names[ctx->module], name) : source_json_declaration(ctx, ctx->json_parse_module, name);
     if (scanner && scanner->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, scanner)) {
@@ -224,11 +224,16 @@ static const SourceName *source_json_array_document_reader(SourceContext *ctx, c
         if (identity->module + 1 == ctx->json_parse_module && !identity->nominal_owner && !identity->native_callable &&
             !identity->capture_owner && !identity->cleanup_owner && !identity->promises &&
             !ctx->generics[scanner->index].parameter_count && reader->parameter_count == 1 && reader->parameters &&
-            reader->parameters[0] == XR_XIR_STRING && reader->result == output && !reader->consume_parameter_count &&
+            reader->parameters[0] == input && reader->result == output && !reader->consume_parameter_count &&
             !reader->escaping_parameter_count && reader->error_type == error)
             return scanner;
     }
     return NULL;
+}
+
+static const SourceName *source_json_array_document_reader(SourceContext *ctx, const char *name,
+    XrXirType output, XrXirType error) {
+    return source_json_array_reader(ctx, name, output, error, XR_XIR_STRING);
 }
 
 static const SourceName *source_json_record_array_scanner(SourceContext *ctx, AstNode *node, XrXirType strings) {
@@ -273,10 +278,54 @@ static bool source_json_parse_nested_rows(SourceContext *ctx, AstNode *node, Sou
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=type,.args={store.id}}, value);
 }
 
+static bool source_json_parse_scalar_map_array(SourceContext *ctx, AstNode *node, const SourceDirectArguments *call,
+    XrXirType map, SourceValue *output) {
+    XrXirType bytes_type, index_type;
+    if (!source_array_element_type(ctx, XR_XIR_U8, &bytes_type) ||
+        !source_array_element_type(ctx, XR_XIR_I64, &index_type) || !source_native_array_declaration(ctx)) return false;
+    XrXirType error = ctx->functions[ctx->json_parse.caller].error_type;
+    const SourceName *scanner = source_json_array_reader(ctx, "jsonParseScalarMapArrayIndex", index_type, error, bytes_type);
+    const SourceName *ordinals = source_json_array_reader(ctx, "jsonScalarMapArrayRows", index_type, XR_XIR_NEVER, index_type);
+    const char *name = xir_json_indexed_scalar_map_reader_name(&ctx->types, map);
+    const SourceName *reader = name ? find_name(ctx, ctx->names[ctx->module], name) : NULL;
+    if (!scanner || !ordinals || !reader || reader->kind != SOURCE_FUNCTION || !source_declaration_exported(ctx, reader))
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON array requires its exported indexed Map readers");
+    uint32_t id = reader->index;
+    const XrXirFunction *declaration = &ctx->functions[id];
+    const XrXirFunctionIdentity *identity = &ctx->identities[id];
+    if (identity->module + 1 != ctx->json_parse_module || identity->nominal_owner || identity->native_callable ||
+        identity->capture_owner || identity->cleanup_owner || identity->promises || ctx->generics[id].parameter_count ||
+        declaration->parameter_count != 3 || !declaration->parameters || declaration->parameters[0] != bytes_type ||
+        declaration->parameters[1] != index_type || declaration->parameters[2] != XR_XIR_I64 ||
+        declaration->consume_parameter_count || declaration->escaping_parameter_count ||
+        declaration->result != map || declaration->error_type != error)
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON array Map reader has an invalid signature");
+
+    SourceValue rows, store, place, zero, length, row;
+    SourceValue arguments[3];
+    SourceCounter counter;
+    return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_STRING_COPY_BYTES,.type=bytes_type,
+            .args={call->values[0].id}}, &arguments[0]) &&
+        source_json_record_call(ctx, node, scanner->index, arguments, 1, &arguments[1], NULL) &&
+        source_json_record_call(ctx, node, ordinals->index, arguments + 1, 1, &rows, NULL) &&
+        source_json_record_array_storage(ctx, node, call->result, &store, &place) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &zero) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_LEN,.type=XR_XIR_I64,.args={rows.id}}, &length) &&
+        source_counter_open(ctx, zero, length, false, &counter) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=XR_XIR_I64,.args={rows.id,counter.index.id}},
+            &arguments[2]) &&
+        source_json_record_call(ctx, node, id, arguments, 3, &row, NULL) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_PUSH,.type=XR_XIR_UNIT,.args={place.id,row.id}}, NULL) &&
+        source_counter_close(ctx, &counter) &&
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=call->result,.args={store.id}}, output);
+}
+
 static bool source_json_parse_nested_array(SourceContext *ctx, AstNode *node, const SourceDirectArguments *call,
     SourceValue *value) {
     if (call->count != 2 || !call->values)
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON nested array reader lost its arguments");
+    XrXirType map = xir_json_scalar_map_array_element(&ctx->types, call->result);
+    if (map) return source_json_parse_scalar_map_array(ctx, node, call, map, value);
     XrXirType strings;
     if (!source_array_element_type(ctx, XR_XIR_STRING, &strings) || !source_native_array_declaration(ctx)) return false;
     const SourceName *scanner = source_json_record_array_scanner(ctx, node, strings);

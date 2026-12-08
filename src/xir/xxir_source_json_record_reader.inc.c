@@ -51,8 +51,8 @@ static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, ui
     XrXirType target = xr_xir_op_json_materialized_decode(mode) ?
         xr_xir_nullable_element(&ctx->types, declaration->result) : XR_XIR_UNIT;
     XrXirType scalar_tree = mode == XR_XIR_INVOKE_JSON_PARSE ?
-        xir_json_scalar_tree_payload(&ctx->types, declaration->result) : XR_XIR_UNIT;
-    XrXirType array = xir_json_materialized_array_payload(&ctx->types, target);
+        xir_json_codec_array_payload(&ctx->types, declaration->result) : XR_XIR_UNIT;
+    XrXirType array = xir_json_codec_array_payload(&ctx->types, target);
     /* Arrays have no object-field policy. The ordinary call still evaluates its arguments. */
     bool direct_array = xir_json_direct_materialized_array(&ctx->types, target);
     const SourceValue *policy = array && !xir_json_scalar_map_array_element(&ctx->types, array) ? NULL : &formals[1];
@@ -99,8 +99,7 @@ static bool source_json_record_reader_for(SourceContext *ctx, AstNode *site, XrX
     XrXirType schema = nullable ? nullable : collection ? collection : result;
     const bool derived = xr_xir_type_is_class(&ctx->types, schema);
     const bool parser_array = ctx->module + 1 == ctx->json_parse_module &&
-        (materialized ? xir_json_materialized_array_payload(&ctx->types, result) :
-            mode == XR_XIR_INVOKE_JSON_PARSE ? xir_json_scalar_tree_payload(&ctx->types, result) : XR_XIR_UNIT);
+        (materialized || mode == XR_XIR_INVOKE_JSON_PARSE) && xir_json_codec_array_payload(&ctx->types, result);
     if ((!parser_array && (!derived || (materialized && !element)) && !xr_xir_type_is_struct(&ctx->types, schema)) ||
         xr_xir_type_span(&ctx->types, result) ||
         ctx->identities[ctx->function].nominal_owner)
@@ -439,14 +438,14 @@ static bool source_prepare_generic_record_readers(SourceContext *ctx) {
                 if (!(slot % 64) && !source_request_poll(ctx, NULL)) return false;
                 if (!source_json_decodable_binder(generic, slot)) continue;
                 XrXirType result = arguments[slot];
-                if (xir_json_materialized_array_payload(&ctx->types, result)) {
+                if (xir_json_codec_array_payload(&ctx->types, result)) {
                     XrXirDeclarations declarations;
                     XrXirModule module = source_module_view(ctx, &declarations);
                     if (!xr_xir_module_imports(&declarations, module_id, ctx->identities[target].module)) continue;
                     unsigned modes = 0;
                     if (!source_json_binder_reads(ctx, &declarations, &materialized,
                             (SourceJsonBinderUse){target,slot}, &modes)) return false;
-                    if (xir_json_scalar_tree_payload(&ctx->types, result) && returned == result &&
+                    if (returned == result &&
                         xir_json_forwarder_result_parameter(&module, target) == slot &&
                         source_json_record_forwarder(ctx, &module, &lexical, target)) modes |= SOURCE_JSON_LEXICAL_READ;
                     if (modes && !source_json_prepare_scalar_tree(ctx, site, f, result, modes)) return false;

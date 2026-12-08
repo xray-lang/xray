@@ -309,6 +309,7 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
         json_generic_lexical_nullable_record_map
         json_nested_lexical_record_map
         json_nested_array_parse json_lexical_nested_array_field json_indexed_nested_array_field
+        json_lexical_scalar_map_array
         json_indexed_record_map_field json_indexed_float_map_field json_indexed_scalar_matrix_field
         json_generic_decode json_generic_collections json_float_map_parse json_nullable_scalar_array_parse
         json_class_array_parse json_class_array_decode json_class_array_path json_generic_class_array json_generic_lexical_class_array_fields

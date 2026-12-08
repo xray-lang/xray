@@ -123,12 +123,21 @@ static inline XrXirType xir_json_scalar_tree_payload(const XrXirTypes *types, Xr
     XrXirType array = payload ? payload : type;
     return xir_json_scalar_tree_leaf(types, array) != XR_XIR_UNIT ? array : XR_XIR_UNIT;
 }
-static inline XrXirType xir_json_materialized_array_payload(const XrXirTypes *types, XrXirType type) {
+static inline XrXirType xir_json_codec_array_payload(const XrXirTypes *types, XrXirType type) {
     XrXirType scalar_tree = xir_json_scalar_tree_payload(types, type);
     if (scalar_tree) return scalar_tree;
     XrXirType payload = xr_xir_nullable_element(types, type);
     XrXirType array = payload ? payload : type;
     return xir_json_scalar_map_array_element(types, array) ? array : XR_XIR_UNIT;
+}
+static inline const char *xir_json_indexed_scalar_map_reader_name(const XrXirTypes *types, XrXirType type) {
+    switch (xr_xir_json_scalar_map_element(types, type)) {
+    case XR_XIR_I64: return "jsonIntegerMapFromIndex";
+    case XR_XIR_STRING: return "jsonStringMapFromIndex";
+    case XR_XIR_BOOL: return "jsonBoolMapFromIndex";
+    case XR_XIR_F64: return "jsonFloatMapFromIndex";
+    default: return NULL;
+    }
 }
 /* Common injection authenticates an exact governed member. This relation does
  * not grant Source implicit conversion of composite values or codec authority. */
