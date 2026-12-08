@@ -97,7 +97,7 @@ XR_FUNC bool xr_lir_inline_array_mutation_element(const XrLirModule *m, XrLirTyp
     XrLirArrayOperation operation) {
     if (operation == XR_LIR_ARRAY_OP_PUSH) return xr_lir_inline_array_push_element(m, element);
     return operation == XR_LIR_ARRAY_OP_SET && xr_lir_inline_array_ordinal(m, element) &&
-        xr_lir_json_scalar_type(m, element);
+        (xr_lir_json_scalar_type(m, element) || xr_lir_nested_array_backing(m, element));
 }
 /* JSON.Path uses an ordinary string | i64 with exactly two payload arms. */
 static bool lir_json_path_segment(const XrLirTypeData *data) {
@@ -251,7 +251,8 @@ XR_FUNC bool xr_lir_internal_array_intrinsic_valid(const XrLirModule *m, const X
     case XR_LIR_ARRAY_OP_SET:
         return entry->parameter_count == 3 &&
             (entry->parameters[0] == XR_LIR_ARRAY_CELL || entry->parameters[0] == XR_LIR_ARRAY_REF) &&
-            entry->parameters[1] == XR_LIR_I64 && entry->parameters[2] == element && entry->result == XR_LIR_UNIT;
+            entry->parameters[1] == XR_LIR_I64 && entry->parameters[2] == item &&
+            shape->parameter_elements[2] == inner && entry->result == XR_LIR_UNIT;
     case XR_LIR_ARRAY_OP_PUSH:
         return entry->parameter_count == 2 &&
             (entry->parameters[0] == XR_LIR_ARRAY_CELL || entry->parameters[0] == XR_LIR_ARRAY_REF) &&
@@ -393,7 +394,7 @@ static void lir_array_catalog_signature(const XrLirModule *m, LirArrayCatalogRow
         arity = 2; parameters[1] = XR_LIR_I64; result = item; break;
     case XR_LIR_ARRAY_OP_SET:
         arity = 3; parameters[0] = reference ? XR_LIR_ARRAY_REF : XR_LIR_ARRAY_CELL;
-        parameters[1] = XR_LIR_I64; parameters[2] = element; break;
+        parameters[1] = XR_LIR_I64; parameters[2] = item; shapes[2] = inner; break;
     case XR_LIR_ARRAY_OP_PUSH:
         arity = 2; parameters[0] = reference ? XR_LIR_ARRAY_REF : XR_LIR_ARRAY_CELL;
         parameters[1] = item; shapes[1] = inner; break;
@@ -515,7 +516,10 @@ static XrLirStatus lir_array_catalog(XrLirModule *m, const XrLirRegistry *extra)
         for (uint32_t op = 0; op < operation_count; ++op, ++row) {
             while (used[next]) ++next;
             used[next] = 1;
-            lir_array_catalog_signature(m, &parts[row], &entries[count + row], next, element, local_operations[op], false);
+            XrLirArrayOperation operation = local_operations[op];
+            if (operation == XR_LIR_ARRAY_OP_PUSH && !lir_inline_array_single_owner_append(m, element))
+                operation = XR_LIR_ARRAY_OP_SET;
+            lir_array_catalog_signature(m, &parts[row], &entries[count + row], next, element, operation, false);
         }
     }
     for (uint32_t family = 0; family < XR_LIR_ARRAY_TASK_FAMILIES; ++family) {

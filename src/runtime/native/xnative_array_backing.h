@@ -100,6 +100,8 @@ XR_FUNC XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace, XrtMana
  * empty replacement slot, including when the Array lives in a guarded field. */
 XR_FUNC XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace, XrtManagedFrame *,
     size_t temporary, XrtManagedOps *, const XrtValuePlan *element, const void *row);
+XR_FUNC XrtManagedStatus xrt_array_backing_inline_nested_set(XrtPlace, size_t temporary,
+    XrtManagedOps *, int64_t index, XrtManagedHeader *item);
 XR_FUNC XrtManagedStatus xrt_array_backing_growth_capacity(size_t prefix, size_t current,
     size_t required, size_t stride, size_t *output);
 

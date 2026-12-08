@@ -554,7 +554,7 @@ typedef struct InlineArrayEdit {
     XrtManagedHeader *row_owner;
     XrtArrayBacking *source;
     int64_t index;
-    bool setting, aggregate, applied;
+    bool setting, nested, aggregate, applied;
 } InlineArrayEdit;
 
 static XrtManagedStatus inline_array_edit_try(XrtManagedHeader *owner, void *context) {
@@ -594,9 +594,11 @@ static XrtManagedStatus inline_array_edit_try(XrtManagedHeader *owner, void *con
         xrt_managed_drop(edit->row_owner);
         return XRT_MANAGED_OK;
     }
-    /* Replacement is only admitted for canonical JSON, whose active arm
-     * determines whether the overwritten row holds an owner. */
-    XrtManagedHeader *old = edit->setting ? json_array_row_owner(slot) : NULL;
+    XrtManagedHeader *old = NULL;
+    if (edit->setting) {
+        if (edit->nested) memcpy(&old, slot, sizeof(old));
+        else old = json_array_row_owner(slot);
+    }
     memcpy(slot, edit->row, layout->stride);
     if (!edit->setting) ++array->length;
     edit->applied = true;
@@ -680,6 +682,18 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace b
             !array_inline_nested_row_valid(&shape, row)))
         return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, frame, temporary, ops, (InlineArrayEdit){.layout=layout, .row=row, .aggregate=true});
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_nested_set(XrtPlace binding,
+    size_t temporary, XrtManagedOps *ops, int64_t index, XrtManagedHeader *item) {
+    const XrtRuntimeTypeSpec *layout = NULL;
+    XrtValuePlanSpec shape;
+    XrtManagedStatus status = array_inline_type(ops, &layout, &shape);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!xrt_value_plan_nested_array_element(&shape) || !array_inline_nested_row_valid(&shape, &item))
+        return XRT_MANAGED_ARGUMENT;
+    return inline_array_edit(binding, binding.frame, temporary, ops, (InlineArrayEdit){.layout=layout,
+        .row=&item, .row_owner=item, .setting=true, .nested=true, .index=index});
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_json_edit_pinned(XrtPlace binding,
