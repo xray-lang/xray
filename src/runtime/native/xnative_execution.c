@@ -473,6 +473,7 @@ static uint64_t error_scalar_bits(const uint8_t *bytes,uint32_t size) {
 static XrPodScalar error_image_scalar(XrtValueKind kind) {
     switch (kind) {
     case XRT_VALUE_BOOL: return XR_POD_BOOL;
+    case XRT_VALUE_RUNE: return XR_POD_RUNE;
     case XRT_VALUE_I8: return XR_POD_I8;
     case XRT_VALUE_I16: return XR_POD_I16;
     case XRT_VALUE_I32: return XR_POD_I32;
@@ -1705,6 +1706,11 @@ static int error_scalar_view(XrtErrorField scalar,XrValueFormatView *view) {
     } else if (scalar.type>=XR_POD_U8 && scalar.type<=XR_POD_U64) {
         view->kind=XR_VALUE_FORMAT_UNSIGNED;
         view->unsigned_value=scalar.bits;
+    } else if (scalar.type==XR_POD_RUNE) {
+        if (!xr_text_rune_is_scalar(scalar.bits)) return 0;
+        view->size=xr_text_encode_rune((uint32_t)scalar.bits,view->scalar_bytes);
+        view->kind=XR_VALUE_FORMAT_BYTES;
+        view->bytes=view->scalar_bytes;
     } else if (scalar.type==XR_POD_F32 || scalar.type==XR_POD_F64) {
         if (!xr_float_to_decimal(scalar.type==XR_POD_F32 ? 32u : 64u,scalar.bits,
             (char *)view->scalar_bytes,sizeof(view->scalar_bytes),&view->size)) return 0;
