@@ -58,10 +58,8 @@ static bool source_json_edit_capture_member(SourceContext *ctx, AstNode *site, S
     /* Capture the class identity or record binding at the operand's
      * position. The field read waits for the later operands. */
     if (!source_member_place(ctx, site, receiver, field->name, 3, member)) return false;
-    if (record && !xr_xir_json_object_type(&ctx->types, member->type))
-        return source_fail(ctx, site, XR_XIR_BAD_TYPE, "JSON path editing requires a JSON.Object struct field");
-    if (!record && member->type != XR_XIR_JSON_VALUE && !xr_xir_json_object_type(&ctx->types, member->type))
-        return source_fail(ctx, site, XR_XIR_BAD_TYPE, "JSON path editing requires a JSON.Value or JSON.Object class field");
+    if (member->type != XR_XIR_JSON_VALUE && !xr_xir_json_object_type(&ctx->types, member->type))
+        return source_fail(ctx, site, XR_XIR_BAD_TYPE, "JSON path editing requires a JSON.Value or JSON.Object field");
     return source_query_expression(ctx, site, member->type);
 }
 

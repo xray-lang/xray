@@ -62,7 +62,14 @@ fn waitRead(port: i64, timeout: i64, ready: Atomic<i64>) -> i64 {
     } else {
         assert(__setDeadlineDirection(conn, deadline, 0))
     }
-    const read = __tcpReadOwned(conn, 4, timeout == 0 ? deadline : time.monotonic() + timeout)
+    if (timeout < 0) {
+        assert(__connLastCode(storage) == 0)
+        // A second connection tells the peer that the first connect has
+        // completed, so its reset tests recv rather than connect.
+        const signal = NetConn(__connectFd("127.0.0.1", port, deadline))
+        __closeConn(signal)
+    }
+    const read = __tcpReadOwned(conn, 4, timeout <= 0 ? deadline : time.monotonic() + timeout)
     assert(read == null)
     print(__connLastCode(storage))
     __closeConn(conn)
@@ -103,7 +110,7 @@ def paired_peer(xray, workspace, env, mode, native):
         listener.settimeout(8)
         port = listener.getsockname()[1]
         basic = mode == "bytes"
-        timeout = 0 if mode == "cancel" else 400 if mode == "timeout" else 5000
+        timeout = {"cancel": 0, "timeout": 400, "reset": -1}.get(mode)
         call = f"net.bytes({port})" if basic else f"net.failure({port}, {timeout})"
         source = workspace / "main.xr"
         source.write_text(f"import net\n{call}\n", encoding="utf-8", newline="\n")
@@ -119,6 +126,10 @@ def paired_peer(xray, workspace, env, mode, native):
                 with peer:
                     peer.settimeout(6)
                     if mode == "reset":
+                        signal, _ = listener.accept()
+                        with signal:
+                            signal.settimeout(6)
+                            assert signal.recv(1) == b""
                         layout = "HH" if os.name == "nt" else "ii"
                         peer.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack(layout, 1, 0))
                         observed.append("reset on close")
