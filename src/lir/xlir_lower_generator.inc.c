@@ -13,9 +13,9 @@
  * for Iterator<T, Never>; the pull runs before the branch and its result
  * enters the normal successor as that block's invoke parameter.
  *
- * This slice admits generators that register no cleanup, never wait and
- * hold no managed value across a yield. Closing such a producer runs no
- * language code and releases nothing but its frame, so a for-in loop's
+ * These generators register no cleanup and never wait. Closing discards
+ * the parked frame and its owned values without running language code,
+ * so a for-in loop's
  * Iterator cleanup has no observable effect when a panic skips it, and the
  * loop body needs no panic landing on its account. A producer that never
  * waits also never leaves a suspended call on the consumer's stack.
@@ -208,36 +208,50 @@ static bool lower_generator_dead_owner(LowerFunction *f, uint32_t block, uint32_
     return named;
 }
 
-/* A parked producer is released without running, so the yield's block drops
- * every owner nothing reads afterwards, and no owner may live across it. */
+/* Retire dead owners before parking. A live plain owner crosses the resume edge
+ * through a block parameter, with its exact backing shape. The frame drops
+ * it if the Iterator is abandoned instead of resumed. */
 static bool lower_generator_park_owners(LowerFunction *f, uint32_t block, uint32_t at, XrLirBlock entry,
-    XrLirSource site) {
+    XrLirSource site, LowerGuardOwners *owners) {
     Lower *c = f->owner;
     const XrLirFunctionData *function = &c->module->functions[f->function.id - 1];
     if (f->frame_cell_count) return lower_unsupported(c, "generator holding a managed value across yield");
-    if (!function->value_count) return true;
-    uint32_t *owners = lower_alloc(c, function->value_count, sizeof(*owners));
-    if (!owners) return false;
-    xr_lir_internal_block_live_owners(c->module, function, &function->blocks[entry.id - 1], owners);
-    bool good = true;
-    for (uint32_t v = 0; v < function->value_count && good; ++v) {
-        if (!owners[v]) continue;
-        XrLirType type = c->module->functions[f->function.id - 1].values[v].type;
-        if (c->module->functions[f->function.id - 1].values[v].held || !lower_generator_dead_owner(f, block, at, v + 1)) {
-            good = lower_unsupported(c, "generator holding a managed value across yield");
-            break;
+    owners->original_count = function->value_count;
+    if (!owners->original_count) return true;
+    owners->forward = lower_alloc(c, owners->original_count, sizeof(*owners->forward));
+    if (!owners->forward) return false;
+    xr_lir_internal_block_live_owners(c->module, function, &function->blocks[entry.id - 1], owners->forward);
+    for (uint32_t v = 0; v < owners->original_count; ++v) {
+        if (!owners->forward[v]) continue;
+        const XrLirValueData *value = &function->values[v];
+        XrLirType type = value->type;
+        if (value->held) return lower_unsupported(c, "generator holding a mutable borrow across yield");
+        if (!lower_generator_dead_owner(f, block, at, v + 1)) {
+            if ((type != XR_LIR_STRING && type != XR_LIR_ARRAY) ||
+                !xr_lir_identity_free_owner(type, value->array_element))
+                return lower_unsupported(c, "generator holding an unsupported owner across yield");
+            ++owners->count;
+            continue;
         }
         XrLirValue dead = {c->module, f->function.id, v + 1};
         XrLirInstruction drop = {.op=lower_drop_operation(type), .type=XR_LIR_UNIT, .operands=&dead,
             .operand_count=1, .source=site};
-        good = lower_build(c, xr_lir_emit_effect(c->module, entry, &drop));
+        if (!lower_build(c, xr_lir_emit_effect(c->module, entry, &drop))) return false;
+        owners->forward[v] = 0;
     }
-    xr_free(owners);
-    return good;
+    if (!owners->count) return true;
+    owners->values = lower_alloc(c, owners->count, sizeof(*owners->values));
+    owners->types = lower_alloc(c, owners->count, sizeof(*owners->types));
+    if (!owners->values || !owners->types) return false;
+    for (uint32_t v = 0, a = 0; v < owners->original_count; ++v) {
+        if (!owners->forward[v]) continue;
+        owners->values[a] = (XrLirValue){c->module, f->function.id, v + 1};
+        owners->types[a++] = function->values[v].type;
+    }
+    return true;
 }
 
-/* Park the body. A resume continues in a fresh block; a close, which only a
- * body with cleanups would observe, returns. */
+/* The only executing successor is a resume. Close discards the parked frame. */
 static bool lower_generator_yield(LowerFunction *f, uint32_t b, const XrXirInstruction *op) {
     Lower *c = f->owner;
     XrLirValue element = {0}, closing = {0};
@@ -246,22 +260,39 @@ static bool lower_generator_yield(LowerFunction *f, uint32_t b, const XrXirInstr
         f->exits = lower_alloc(c, f->source->block_count, sizeof(*f->exits));
         if (!f->exits) return false;
     }
-    XrLirBlock entry = f->blocks[b], resumed = {0}, closed = {0};
+    XrLirBlock entry = f->blocks[b], resumed = {0};
     XrLirSource site = lower_source(c);
     XrLirInstruction park = {.op=XR_LIR_GENERATOR_YIELD, .type=XR_LIR_I1, .operands=&element,
         .operand_count=1, .source=site};
-    bool good = lower_generator_park_owners(f, b, (uint32_t)(op - f->source->instructions), entry, site) &&
+    LowerGuardOwners owners = {0};
+    bool good = lower_generator_park_owners(f, b, (uint32_t)(op - f->source->instructions), entry, site, &owners) &&
         lower_build(c, xr_lir_emit_value(c->module, entry, &park, &closing)) &&
-        lower_build(c, xr_lir_add_block(c->module, f->function, NULL, 0, &resumed)) &&
-        lower_build(c, xr_lir_add_block(c->module, f->function, NULL, 0, &closed));
-    if (good) {
-        XrLirInstruction branch = {.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT, .operands=&closing, .operand_count=1,
-            .edge_count=2, .edges={{.target=closed}, {.target=resumed}}, .source=site};
-        XrLirInstruction leave = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .source=site};
-        good = lower_build(c, xr_lir_set_terminator(c->module, entry, &branch)) &&
-            lower_build(c, xr_lir_set_terminator(c->module, closed, &leave));
+        lower_build(c, xr_lir_add_block(c->module, f->function, owners.types, owners.count, &resumed));
+    for (uint32_t a = 0; a < owners.count && good; ++a) {
+        XrLirValue continued;
+        good = lower_build(c, xr_lir_block_parameter(c->module, resumed, a, &continued));
+        if (good && owners.types[a] == XR_LIR_ARRAY) {
+            const XrLirFunctionData *function = &c->module->functions[f->function.id - 1];
+            XrLirArrayShape shape = {function->values[owners.values[a].id - 1].array_element};
+            good = lower_build(c, xr_lir_set_array_shape(c->module, continued, &shape));
+        }
+        if (good) owners.forward[owners.values[a].id - 1] = continued.id;
     }
-    if (good) f->blocks[b] = resumed;
+    if (good) {
+        XrLirInstruction branch = {.op=XR_LIR_BR, .type=XR_LIR_UNIT,.edge_count=1,
+            .edges={{.target=resumed,.arguments=owners.values,.argument_count=owners.count}}, .source=site};
+        good = lower_build(c, xr_lir_set_terminator(c->module, entry, &branch));
+    }
+    if (good) {
+        if (owners.count) {
+            lower_guard_forward(&owners, f->values, f->source->parameter_count + f->source->instruction_count);
+            lower_guard_forward(&owners, f->current, f->cell_count);
+        }
+        f->blocks[b] = resumed;
+    }
+    xr_free(owners.values);
+    xr_free(owners.types);
+    xr_free(owners.forward);
     return good;
 }
 

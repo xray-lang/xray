@@ -1,0 +1,16 @@
+fn labelled(n: i64) -> Iterator<i64> {
+    const label = "item " + string(n)
+    const numbers = [n, n + 1]
+    yield n
+    print(label)
+    yield numbers[1]
+    print(label)
+}
+fn exercise() {
+    for (value in labelled(4)) {
+        print(value)
+        break
+    }
+    for (value in labelled(10)) { print(value) }
+}
+exercise()
