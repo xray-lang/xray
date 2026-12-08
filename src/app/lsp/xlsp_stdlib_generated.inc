@@ -454,11 +454,11 @@ static const XlspSymbolInfo g_xlsp_stdlib_mem_symbols[] = {
 static const XlspSymbolInfo g_xlsp_stdlib_net_symbols[] = {
     {"lookup", XLSP_SYM_FUNCTION, "fn(hostname: string): Array<IpAddress>", "", NULL, 0},
     {"resolve", XLSP_SYM_FUNCTION, "fn(hostname: string): IpAddress?", "", NULL, 0},
-    {"dial", XLSP_SYM_FUNCTION, "fn(host: string, port: i64, options?: DialOptions?): NetConn", "", NULL, 0},
-    {"dialEndpoint", XLSP_SYM_FUNCTION, "fn(endpoint: Endpoint, options?: DialOptions?): NetConn", "", NULL, 0},
-    {"upgradeTLS", XLSP_SYM_FUNCTION, "fn(conn: NetConn, hostname: string, timeoutMs?: i64): ()", "", NULL, 0},
+    {"dial", XLSP_SYM_FUNCTION, "fn(host: string, port: i64, options?: DialOptions?) throws(NetError): NetConn", "", NULL, 0},
+    {"dialEndpoint", XLSP_SYM_FUNCTION, "fn(endpoint: Endpoint, options?: DialOptions?) throws(NetError): NetConn", "", NULL, 0},
+    {"upgradeTLS", XLSP_SYM_FUNCTION, "fn(conn: NetConn, hostname: string, timeoutMs?: i64) throws(NetError): ()", "", NULL, 0},
     {"hasTLS", XLSP_SYM_FUNCTION, "fn(): bool", "", NULL, 0},
-    {"listen", XLSP_SYM_FUNCTION, "fn(port: i64, backlog?: i64, forceV4?: bool): NetListener", "", NULL, 0},
+    {"listen", XLSP_SYM_FUNCTION, "fn(port: i64, backlog?: i64, forceV4?: bool) throws(NetError): NetListener", "", NULL, 0},
     {"accept", XLSP_SYM_FUNCTION, "fn(listener: NetListener): NetConn?", "", NULL, 0},
     {"readInto", XLSP_SYM_FUNCTION, "fn(conn: NetConn, buffer: ref Array<u8>, maxlen?: i64): i64", "", NULL, 0},
     {"readBytes", XLSP_SYM_FUNCTION, "fn(conn: NetConn, maxBytes?: i64): Array<u8>?", "", NULL, 0},
@@ -530,10 +530,10 @@ static const XlspSymbolInfo g_xlsp_stdlib_os_symbols[] = {
 
 // parallel module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_parallel_symbols[] = {
-    {"forEach", XLSP_SYM_FUNCTION, "fn(range: Range, body: fn(i64), options?: Options) throws(ParallelError): ()", "", NULL, 0},
-    {"map", XLSP_SYM_FUNCTION, "fn(range: Range, body: fn(i64) -> T, options?: Options) throws(ParallelError): Array<T>", "", NULL, 0},
-    {"mapInto", XLSP_SYM_FUNCTION, "fn(range: Range, output: ref Array<T>, body: fn(i64) -> T, options?: Options) throws(ParallelError): ()", "", NULL, 0},
-    {"reduce", XLSP_SYM_FUNCTION, "fn(range: Range, initial: A, body: fn(i64) -> A, combine: fn(A, A) -> A, options?: Options) throws(ParallelError): A", "", NULL, 0},
+    {"forEach", XLSP_SYM_FUNCTION, "fn(range: Range, body: nosuspend fn(i64), options?: Options) throws(ParallelError): ()", "", NULL, 0},
+    {"map", XLSP_SYM_FUNCTION, "fn(range: Range, body: nosuspend fn(i64) -> T, options?: Options) throws(ParallelError): Array<T>", "", NULL, 0},
+    {"mapInto", XLSP_SYM_FUNCTION, "fn(range: Range, output: ref Array<T>, body: nosuspend fn(i64) -> T, options?: Options) throws(ParallelError): ()", "", NULL, 0},
+    {"reduce", XLSP_SYM_FUNCTION, "fn(range: Range, initial: A, body: nosuspend fn(i64) -> A, combine: nosuspend fn(A, A) -> A, options?: Options) throws(ParallelError): A", "", NULL, 0},
     {"ParallelError", XLSP_SYM_CLASS, "type ParallelError", "Enum type", NULL, 0},
     {"Options", XLSP_SYM_CLASS, "type Options", "Class type", NULL, 0},
     {"Plan", XLSP_SYM_CLASS, "type Plan", "Class type", NULL, 0},
