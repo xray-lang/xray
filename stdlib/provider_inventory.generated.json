@@ -345,7 +345,7 @@
     },
     {
       "symbol": "io.__makeTempFile",
-      "signature": "(root: string): string?",
+      "signature": "(root: string): Path?",
       "declared": false,
       "admitted": false,
       "blocking_reasons": [
