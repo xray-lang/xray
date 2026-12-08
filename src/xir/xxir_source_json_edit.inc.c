@@ -47,14 +47,33 @@ mismatch:
 static bool source_json_edit_capture_member(SourceContext *ctx, AstNode *site, SourceMemberPlace *member) {
     const MemberAccessNode *field = &site->as.member_access;
     AstNode *receiver = field->object;
-    if (!receiver || (source_ref_root_syntax(ctx, receiver) != receiver && receiver->type != AST_CALL_EXPR) ||
-        source_constructor_receiver(ctx, receiver))
-        return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON path editing requires a direct writable nominal field");
+    if (!receiver || source_constructor_receiver(ctx, receiver))
+        return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON path editing requires a writable nominal field");
     XrXirType receiver_type;
-    if (!source_path_type(ctx, receiver, &receiver_type)) return false;
-    bool record = xr_xir_type_is_struct(&ctx->types, receiver_type);
-    if (receiver_type != XR_XIR_UNIT && !record && !xr_xir_type_is_class(&ctx->types, receiver_type))
-        return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON path editing requires a direct writable nominal field");
+    if (receiver->type == AST_MEMBER_ACCESS) {
+        AstNode *steps[128];
+        uint32_t count;
+        SourceName *root;
+        if (!source_path_nodes(ctx, receiver, steps, &count, &root)) return false;
+        if (!root || (root->kind != SOURCE_LOCAL && root->kind != SOURCE_SLOT))
+            return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "nested JSON record edits require a struct binding");
+        receiver_type = source_symbol_type(ctx, root);
+        while (count) {
+            AstNode *step = steps[--count];
+            if (step->type != AST_MEMBER_ACCESS || !xr_xir_type_is_struct(&ctx->types, receiver_type))
+                return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "nested JSON record edits require struct fields");
+            if (!source_path_step_type(ctx, step, &receiver_type)) return false;
+        }
+        if (!xr_xir_type_is_struct(&ctx->types, receiver_type))
+            return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "nested JSON record edits require struct fields");
+    } else {
+        if (source_ref_root_syntax(ctx, receiver) != receiver && receiver->type != AST_CALL_EXPR)
+            return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON path editing requires a writable nominal field");
+        if (!source_path_type(ctx, receiver, &receiver_type)) return false;
+        if (receiver_type != XR_XIR_UNIT && !xr_xir_type_is_struct(&ctx->types, receiver_type) &&
+            !xr_xir_type_is_class(&ctx->types, receiver_type))
+            return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON path editing requires a writable nominal field");
+    }
     /* Capture the class identity or record binding at the operand's
      * position. The field read waits for the later operands. */
     if (!source_member_place(ctx, site, receiver, field->name, 3, member)) return false;

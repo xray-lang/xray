@@ -1,0 +1,7 @@
+struct Holder { document: JSON.Value }
+class Parent {
+    box: Holder
+    init(box: Holder) { this.box = box }
+}
+var parent = Parent(Holder{document: try! JSON.parseValue("{\"item\":1}")})
+try! JSON.set(parent.box.document, ["item"], 2)

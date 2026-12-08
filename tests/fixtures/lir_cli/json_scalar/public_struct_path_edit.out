@@ -24,3 +24,9 @@ true
 true
 [{}, false]
 [{"item": 1}, false]
+[1, 2]
+[3, 5]
+new
+true
+[5]
+{"assigned": true}

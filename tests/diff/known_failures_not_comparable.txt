@@ -327,8 +327,6 @@ tests/diff/cases/semantics/stdlib/crypto_timing_safe_equal_direct.xr  # error: E
 tests/diff/cases/semantics/stdlib/csv_pure_module_direct.xr  # record field has no canonical physical carrier is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/csv_quoted_empty_field.xr  # enum payload field type is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/datetime_int_arg_shared_core.xr  # error: name is not an initialized value
-tests/diff/cases/semantics/stdlib/encoding_core_direct.xr  # error: E0330: throwing call requires try or a try body
-tests/diff/cases/semantics/stdlib/encoding_module.xr  # error: E0330: throwing call requires try or a try body
 tests/diff/cases/semantics/stdlib/encoding_property_direct.xr  # error: constructed XIR failed checking during view lifetime normalization at function 9 block 2 instruction 5 
 tests/diff/cases/semantics/stdlib/fixed_array_ptr_shared_core.xr  # error: this fixed array element is not yet supported by the compiler
 tests/diff/cases/semantics/stdlib/http2_surface_direct.xr  # error: name is not an initialized value
@@ -346,7 +344,6 @@ tests/diff/cases/semantics/stdlib/http_response_head_pure_direct.xr  # error: cl
 tests/diff/cases/semantics/stdlib/http_response_text_pure_direct.xr  # error: class field carrier is not implemented
 tests/diff/cases/semantics/stdlib/http_router_pure_direct.xr  # error: class field carrier is not implemented
 tests/diff/cases/semantics/stdlib/http_typed_request_surface.xr  # error: class field carrier is not implemented
-tests/diff/cases/semantics/stdlib/io_binary_file_boundary_direct.xr  # error: len receiver family is not admitted
 tests/diff/cases/semantics/stdlib/io_chmod_shared_core.xr  # error: receiver may be null: check it for null, unwrap it with !, or use ?.
 tests/diff/cases/semantics/stdlib/io_path_result_shared_core.xr  # Nullable class requires a receiving optional owner layout is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/io_read_stdin_shared_core.xr  # CALL_INTRINSIC is not supported by LIR lowering yet

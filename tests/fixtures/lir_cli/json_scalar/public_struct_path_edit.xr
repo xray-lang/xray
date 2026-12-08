@@ -75,3 +75,28 @@ fn checkValueField() {
     print(before.document)
 }
 checkValueField()
+
+struct Envelope {
+    box: ValueBox
+    label: string
+}
+
+var envelope = Envelope{box: ValueBox{document: try! JSON.parseValue("[1, 2]")}, label: "original"}
+
+fn replaceEnvelope() -> JSON.Path {
+    envelope = Envelope{box: ValueBox{document: try! JSON.parseValue("[3, 4]")}, label: "new"}
+    return [1]
+}
+
+fn checkNestedValueField() {
+    const snapshot = envelope
+    try! JSON.set(envelope.box.document, replaceEnvelope(), 5)
+    print(snapshot.box.document)
+    print(envelope.box.document)
+    print(envelope.label)
+    print(try! JSON.remove(envelope.box.document, [0]))
+    print(envelope.box.document)
+    envelope.box.document = try! JSON.parseValue("{\"assigned\":true}")
+    print(envelope.box.document)
+}
+checkNestedValueField()
