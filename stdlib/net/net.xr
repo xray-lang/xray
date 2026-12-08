@@ -201,25 +201,25 @@ fn _dialTls(host: string, port: i64, deadline: i64, alpnWire: Array<u8>) throws(
 // The options default is a null sentinel rather than `DialOptions()` because
 // default-argument expressions expand in the caller's scope, where the class
 // name need not be imported.
-export fn dial(host: string, port: i64, options: DialOptions? = null) -> NetConn {
+export fn dial(host: string, port: i64, options: DialOptions? = null) throws(NetError) -> NetConn {
     var opts = options ?? DialOptions()
     if (port < 0 || port > 65535 || opts.timeoutMs <= 0) { throw NetError.Invalid }
-    var alpnWire = _encodeAlpnProtocols(opts.alpnProtocols)
+    var alpnWire = try _encodeAlpnProtocols(opts.alpnProtocols)
     if (!opts.tls && len(alpnWire) > 0) { throw NetError.Invalid }
     if (opts.tls && !__hasTLS()) { throw NetError.Tls }
     var deadline = time.monotonic() + opts.timeoutMs
-    if (opts.tls) { return _dialTls(host, port, deadline, alpnWire) }
-    return _dialTcp(host, port, deadline)
+    if (opts.tls) { return try _dialTls(host, port, deadline, alpnWire) }
+    return try _dialTcp(host, port, deadline)
 }
 
-export fn dialEndpoint(endpoint: Endpoint, options: DialOptions? = null) -> NetConn {
-    return dial(endpoint.host, endpoint.port, options)
+export fn dialEndpoint(endpoint: Endpoint, options: DialOptions? = null) throws(NetError) -> NetConn {
+    return try dial(endpoint.host, endpoint.port, options)
 }
 
 // Upgrade an established TCP connection to TLS in place (STARTTLS-style
 // flows). Throws on failure; the native handshake closes the connection on
 // any failure path, so the caller's handle is left closed.
-export fn upgradeTLS(conn: NetConn, hostname: string, timeoutMs: i64 = _DEFAULT_TIMEOUT_MS) {
+export fn upgradeTLS(conn: NetConn, hostname: string, timeoutMs: i64 = _DEFAULT_TIMEOUT_MS) throws(NetError) {
     if (timeoutMs <= 0) { throw NetError.Invalid }
     if (!__hasTLS()) { throw NetError.Tls }
     var code = __tlsHandshake(conn, hostname, time.monotonic() + timeoutMs, Array<u8>())
@@ -236,12 +236,13 @@ fn _containsZeroByte(value: string) -> bool {
     return false
 }
 
-fn _encodeAlpnProtocols(protocols: Array<string>?) -> Array<u8> {
+fn _encodeAlpnProtocols(protocols: Array<string>?) throws(NetError) -> Array<u8> {
     var wire = Array<u8>()
     if (protocols == null) { return wire }
     var values = protocols!
     for (var i = 0; i < len(values); i++) {
-        var bytes: Slice<u8> = values[i].bytes()
+        const protocol = values[i]
+        const bytes: Slice<u8> = protocol.bytes()
         if (len(bytes) == 0 || len(bytes) > _MAX_ALPN_PROTOCOL_BYTES ||
             len(wire) + len(bytes) + 1 > _MAX_ALPN_WIRE_BYTES) {
             throw NetError.Invalid
@@ -262,8 +263,8 @@ export final class TlsClientContext {
 
     static create(caFile: string = "", certFile: string = "", keyFile: string = "",
                   verifyPeer: bool = true,
-                  alpnProtocols: Array<string>? = null) -> TlsClientContext {
-        var alpnWire = _encodeAlpnProtocols(alpnProtocols)
+                  alpnProtocols: Array<string>? = null) throws(NetError) -> TlsClientContext {
+        var alpnWire = try _encodeAlpnProtocols(alpnProtocols)
         if (!__hasTLS()) { throw NetError.Tls }
         if (_containsZeroByte(caFile) || _containsZeroByte(certFile) ||
             _containsZeroByte(keyFile) || (len(certFile) == 0) != (len(keyFile) == 0)) {
@@ -274,7 +275,7 @@ export final class TlsClientContext {
         return TlsClientContext(storage!)
     }
 
-    upgrade(conn: NetConn, hostname: string, timeoutMs: i64 = _DEFAULT_TIMEOUT_MS) {
+    upgrade(conn: NetConn, hostname: string, timeoutMs: i64 = _DEFAULT_TIMEOUT_MS) throws(NetError) {
         if (timeoutMs <= 0 || _containsZeroByte(hostname)) { throw NetError.Invalid }
         var code = __tlsClientHandshakeWithContext(
             this._storage, conn, hostname, time.monotonic() + timeoutMs)
@@ -289,8 +290,8 @@ export final class TlsServerContext {
 
     static create(certFile: string, keyFile: string, caFile: string = "",
                   requireClientCertificate: bool = false,
-                  alpnProtocols: Array<string>? = null) -> TlsServerContext {
-        var alpnWire = _encodeAlpnProtocols(alpnProtocols)
+                  alpnProtocols: Array<string>? = null) throws(NetError) -> TlsServerContext {
+        var alpnWire = try _encodeAlpnProtocols(alpnProtocols)
         if (len(certFile) == 0 || len(keyFile) == 0 || _containsZeroByte(certFile) ||
             _containsZeroByte(keyFile) || _containsZeroByte(caFile)) {
             throw NetError.Invalid
@@ -302,7 +303,7 @@ export final class TlsServerContext {
         return TlsServerContext(storage!)
     }
 
-    accept(conn: NetConn, timeoutMs: i64 = _DEFAULT_TIMEOUT_MS) {
+    accept(conn: NetConn, timeoutMs: i64 = _DEFAULT_TIMEOUT_MS) throws(NetError) {
         if (timeoutMs <= 0) { throw NetError.Invalid }
         var code = __tlsServerHandshakeWithContext(
             this._storage, conn, time.monotonic() + timeoutMs)
@@ -316,15 +317,15 @@ export final class TlsServerContext {
 
 // Native bind failures have no handle to carry an errno, so every socket,
 // bind, or listen failure surfaces as the coarse NetError.Io.
-fn _listenChecked(port: i64, backlog: i64, forceV4: bool) -> NetListener {
+fn _listenChecked(port: i64, backlog: i64, forceV4: bool) throws(NetError) -> NetListener {
     var storage = __listenFd(port, backlog, forceV4)
     if (storage == null) { throw NetError.Io }
     return NetListener(storage!)
 }
 
-export fn listen(port: i64, backlog: i64 = _DEFAULT_BACKLOG, forceV4: bool = false) -> NetListener {
+export fn listen(port: i64, backlog: i64 = _DEFAULT_BACKLOG, forceV4: bool = false) throws(NetError) -> NetListener {
     if (port < 0 || port > 65535 || backlog <= 0) { throw NetError.Invalid }
-    return _listenChecked(port, backlog, forceV4)
+    return try _listenChecked(port, backlog, forceV4)
 }
 
 // Null means the accept deadline elapsed or the listener was closed;
