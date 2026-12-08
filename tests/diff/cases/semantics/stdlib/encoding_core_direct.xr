@@ -9,7 +9,7 @@ fn hexEncodeText(data: string) -> string {
 
 fn hexDecodeText(hex: string) throws(HexError) -> string {
     var bytes = try encoding.hexDecode(hex)
-    return string.fromUtf8(bytes[:])!
+    return try! string.fromUtf8(bytes[:])
 }
 
 fn hexDecodeFails(hex: string) -> bool {
