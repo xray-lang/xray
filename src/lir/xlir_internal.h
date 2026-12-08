@@ -680,9 +680,11 @@ static inline bool xr_lir_invoke_forward_owner_type(const XrLirModule *m, XrLirO
 /* Cold backend collection immediately follows successful verification of this
  * exact unchanged finished module. Public plan_create still revalidates all IR.
  * This internal entry copies events only; it grants no admission or trust flag.
- * The supplied constructed facts still come from the common value producer. */
+ * The supplied constructed facts still come from the common value producer.
+ * Pass the same verified function IDs used to produce those physical layouts,
+ * or NULL when every function in the module has been included. */
 XR_FUNC XrLirStatus xr_lir_internal_ownership_collect(const XrLirOwnershipRequest *,
-    XrLirOwnershipPlan **empty, XrLirDiagnostic *);
+    const uint32_t *functions, uint32_t function_count, XrLirOwnershipPlan **empty, XrLirDiagnostic *);
 XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *, uint32_t function,
                                                       const XrLirInstructionView *,
                                                       XrLirDiagnostic *);

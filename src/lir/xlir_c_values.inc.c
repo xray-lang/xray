@@ -210,7 +210,8 @@ static void c_values_prepare(LirC *c) {
     const XrLirOwnershipTypeFact *facts = NULL; uint32_t fact_count = 0;
     if (!c_request_poll(c) || !c_value_layout_status(c, xr_lir_value_layouts_ownership(c->value_layouts, &facts, &fact_count))) return;
     XrLirDiagnostic invalid = {0};
-    XrLirStatus status = xr_lir_internal_ownership_collect(&(XrLirOwnershipRequest){module, facts, fact_count}, &c->ownership, &invalid);
+    XrLirStatus status = xr_lir_internal_ownership_collect(&(XrLirOwnershipRequest){module, facts, fact_count},
+        NULL, 0, &c->ownership, &invalid);
     if (status != XR_LIR_OK) {
         c->function.id = invalid.function; c->block = invalid.block; c->instruction = invalid.instruction; c->source = invalid.source;
         c_error(c, status == XR_LIR_OUT_OF_MEMORY ? XR_LIR_C_OUT_OF_MEMORY : XR_LIR_C_INVALID_LIR, invalid.message);

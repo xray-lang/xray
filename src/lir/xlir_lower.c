@@ -7854,7 +7854,7 @@ static bool lower_test_role(Lower *c, uint32_t function, XrXirTestRole role, boo
             return lower_unsupported(c, "test deadline outside a synchronous non-throwing action");
     }
     if (test->parameter_count || test->result != XR_XIR_UNIT || !test->block_count ||
-        (!lower_empty_error(test->error_type) && (!session || !lower_is_plain_error_enum(c, test->error_type))))
+        (!lower_empty_error(test->error_type) && (!session || !lower_is_reportable_error_enum(c, test->error_type))))
         return lower_unsupported(c, "test-role startup signature or typed errors");
     return true;
 }

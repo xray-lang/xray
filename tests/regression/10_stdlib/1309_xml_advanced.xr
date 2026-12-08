@@ -124,6 +124,39 @@ fn test_create_cdata_node() {
     var node = xml.cdata("<raw>&data")
     assertEqual(nodeKind(node), "cdata")
     assertEqual(xml.nodeText(node) ?? "", "<raw>&data")
+    assertEqual(xml.stringify(node, declaration: false), "<![CDATA[<raw>&data]]>")
+}
+
+@test
+fn test_stringify_cdata_with_section_end() throws(XmlError) {
+    const node = xml.element("root", children: [xml.cdata("a]]>b")])
+    const encoded = xml.stringify(node)
+    const declaration = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+    assertEqual(encoded, declaration + "<root><![CDATA[a]]]]><![CDATA[>b]]></root>")
+    const parsed = try xml.parse(encoded)
+    assertEqual(xml.textContent(parsed), "a]]>b")
+    const chunks = xml.children(parsed)
+    assertEqual(len(chunks), 2)
+    assertEqual(nodeKind(chunks[0]), "cdata")
+    assertEqual(nodeKind(chunks[1]), "cdata")
+    assertEqual(xml.nodeText(chunks[0])!, "a]]")
+    assertEqual(xml.nodeText(chunks[1])!, ">b")
+
+    const payload = "]]>中文]]]>]]>"
+    const mixed = xml.element("root", children: [
+        xml.text("before"), xml.cdata(payload), xml.comment("separator"),
+        xml.element("marker"), xml.cdata("<raw>&data"), xml.text("after")
+    ])
+    const roundtrip = try xml.parse(xml.stringify(mixed), preserveComments: true)
+    assertEqual(xml.textContent(roundtrip), "before" + payload + "<raw>&dataafter")
+    const children = xml.children(roundtrip)
+    assertEqual(len(children), 9)
+    assertEqual(xml.nodeText(children[0])!, "before")
+    assertEqual(nodeKind(children[5]), "comment")
+    assertEqual(xml.nodeText(children[5])!, "separator")
+    assertEqual(xml.tag(children[6])!, "marker")
+    assertEqual(xml.nodeText(children[7])!, "<raw>&data")
+    assertEqual(xml.nodeText(children[8])!, "after")
 }
 
 // ===== Create document =====
