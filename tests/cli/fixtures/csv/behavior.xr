@@ -35,6 +35,10 @@ try {
 
 var auto = try csv.parse("a;b;c\n1;2;3", delimiter: CsvDelimiter.Auto)
 print(auto.rows[1][2])
+const autoQuoted = try! csv.parseReport(",single,\n", delimiter: CsvDelimiter.Auto,
+                                       quoteChar: ',', escapeChar: ',')
+print(autoQuoted.delimiter == '\t' && len(autoQuoted.diagnostics) == 0 &&
+      autoQuoted.document.rows[0][0] == "single")
 
 var tsv = try csv.parse("x\ty\n4\t5", delimiter: CsvDelimiter.Exact { delimiter: '\t' })
 print(tsv.rows[1][1])

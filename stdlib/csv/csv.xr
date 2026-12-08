@@ -190,7 +190,7 @@ fn _detectDelimiter(data: string, quoteChar: rune, escapeChar: rune) -> rune {
         }
     }
 
-    var best = ','
+    var best = quoteChar == ',' ? '\t' : ','
     var bestCount = 0
     for (var j = 0; j < len(candidates); j++) {
         if (counts[j] > bestCount) {
