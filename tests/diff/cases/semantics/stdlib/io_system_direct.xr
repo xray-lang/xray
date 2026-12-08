@@ -98,7 +98,7 @@ var oldCwd = io.cwd()
 print(len(oldCwd.toString()) > 0)
 print(len(resolvedDir.toString()) > 0)
 print(io.chdir(dir))
-print(io.cwd().toString() == resolvedDir.toString())
+print(io.realpath(io.cwd())!.toString() == resolvedDir.toString())
 print(io.chdir(oldCwd))
 
 var link = path.join(root, path.from("sample-link.txt"))
