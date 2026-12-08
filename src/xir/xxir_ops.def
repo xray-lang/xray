@@ -308,3 +308,6 @@ XR_XIR_OP(STRING_RUNES,7,OWNED,1,0,0)
 XR_XIR_OP(CLASS_ARRAY_SHIFT,3,OWNED,1,0,0)
 /* Give the running activation another turn at the tail of its executor. */
 XR_XIR_OP(TASK_YIELD,7,UNIT,0,0,0)
+
+/* Transfer the exact exclusive view owner without creating a new loan. */
+XR_XIR_OP(VIEW_MOVE,7,OWNED,1,0,0)

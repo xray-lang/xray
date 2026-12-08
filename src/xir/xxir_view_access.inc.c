@@ -479,7 +479,8 @@ static XrXirStatus view_access_constructor(ViewAccess *a,uint32_t value) {
     view_access_roots_free(a,&roots);return status!=XR_XIR_OK?status:unresolved?XR_XIR_UNRESOLVED:XR_XIR_OK;
 }
 static bool view_access_structural(XrXirOp op) {
-    return op==XR_XIR_PHI || op==XR_XIR_COPY || op==XR_XIR_OWNED_RETAIN || op==XR_XIR_RETURN ||
+    return op==XR_XIR_PHI || op==XR_XIR_COPY || op==XR_XIR_OWNED_RETAIN ||
+        op==XR_XIR_VIEW_MOVE || op==XR_XIR_RETURN ||
         op==XR_XIR_PTR_NULL || op==XR_XIR_PTR_READONLY || op==XR_XIR_PTR_OFFSET ||
         op==XR_XIR_VIEW_END || op==XR_XIR_VIEW_CLEANUP || op==XR_XIR_NULLABLE_NONE || op==XR_XIR_NULLABLE_SOME ||
         op==XR_XIR_NULLABLE_UNWRAP || op==XR_XIR_NULLABLE_IS_SOME || op==XR_XIR_TUPLE_NEW || op==XR_XIR_TUPLE_FIELD ||

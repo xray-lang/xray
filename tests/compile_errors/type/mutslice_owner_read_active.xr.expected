@@ -1,0 +1,3 @@
+--> 1:4
+constructed XIR failed checking during view lifetime normalization
+(ARRAY_GET)

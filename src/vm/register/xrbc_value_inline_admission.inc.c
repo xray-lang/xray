@@ -40,6 +40,8 @@ static bool rbc_class_inline_array(const XrtValueImage *image, const XrtValueIma
         return false;
     const XrtValueImageType *element = &image->types[member->element - 1];
     return (element->kind == XRT_VALUE_CLASS && !element->class_storage) ||
+        (xrt_value_image_recursive_array_pair(image, (uint32_t)(member - image->types)) &&
+            xrt_value_image_array_sum_shape(image, member->element - 1)) ||
         (element->kind == XRT_VALUE_ARRAY_STRING && xrt_value_image_nested_array_element(image, member->element - 1));
 }
 

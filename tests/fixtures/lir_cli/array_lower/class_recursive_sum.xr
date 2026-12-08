@@ -1,0 +1,35 @@
+enum Tree {
+    Leaf { label: string },
+    Branch { children: Array<Tree> }
+}
+
+class Snapshot {
+    const tree: Tree
+    init(tree: Tree) { this.tree = tree }
+}
+
+class Builder {
+    private items: Array<Tree>
+    init() { this.items = [] }
+    append(tree: Tree) { this.items.push(tree) }
+    snapshot() -> Snapshot {
+        return Snapshot(Tree.Branch { children: copy this.items })
+    }
+}
+
+fn exercise() {
+    const builder = Builder()
+    builder.append(Tree.Leaf { label: "kept ${17}" })
+    const snapshot = builder.snapshot()
+    builder.append(Tree.Leaf { label: "added later" })
+    const tree = snapshot.tree
+    match (tree) {
+        Tree.Branch { children } => {
+            print(len(children))
+            print(match (children[0]) { Tree.Leaf { label } => label, _ => "missing" })
+        },
+        _ => { print("missing") },
+    }
+}
+
+exercise()

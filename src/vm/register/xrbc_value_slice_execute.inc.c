@@ -99,6 +99,7 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
     if (xrt_value_kind_is_mutable_window(value_kind)) {
         XrtMutableWindow slice;
         memcpy(&slice,payload.address,sizeof(slice));
+        if (access.index==XR_LIR_SLICE_OP_MUT_MOVE) return xrt_mutable_window_transfer(&destination,kind,&slice);
         if (access.index==XR_LIR_SLICE_OP_MUT_LEN) {
             XrRbcRegister *output=rbc_value_register(stack,activation,access.result);
             int64_t length=0;

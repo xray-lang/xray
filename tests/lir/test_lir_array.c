@@ -1229,6 +1229,7 @@ int main(int argc, char **argv) {
     }
     callable_owned_edge_binding();
     view_receiving_owners();
+    view_reject_exclusive_owner_access();
     callable_backend_frontier();
     callable_vm_execution();
     callable_composition_receiving();

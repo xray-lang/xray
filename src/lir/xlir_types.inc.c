@@ -430,7 +430,7 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
         XrLirRecordField field = fields[f];
         bool matrix = field.type == XR_LIR_ARRAY && xr_lir_class_string_matrix_element(m, field.array_element);
         bool references = field.type == XR_LIR_ARRAY && xr_lir_class_reference_array_element(m, field.array_element);
-        bool recursive_array = field.type == XR_LIR_ARRAY && !(field.flags & XR_LIR_RECORD_MUTABLE) &&
+        bool recursive_array = field.type == XR_LIR_ARRAY &&
             xr_lir_recursive_array_element(m, field.array_element);
         bool guarded_reference = (field.flags & XR_LIR_RECORD_MUTABLE) &&
             xr_lir_class_reference_field_type(m, field.type);

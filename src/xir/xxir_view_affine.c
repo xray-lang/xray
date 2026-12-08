@@ -149,8 +149,11 @@ static uint32_t affine_operands(const AffineCheck *a,const XrXirInstruction *op)
 static XrXirStatus affine_use(AffineCheck *a,uint32_t value,bool consume,bool borrow,bool check) {
 
     uint32_t id=affine_index(a,value);if (id==UINT32_MAX) return XR_XIR_OK;
-    if (check && (!affine_has(a->current,id) || (borrow && affine_has(a->borrowed,id))))
+    if (check && !affine_has(a->current,id)) {
+        if (affine_mutable(a,value)) a->location.reason=XR_XIR_DIAGNOSTIC_VIEW_UNAVAILABLE;
         return XR_XIR_BAD_VALUE;
+    }
+    if (check && borrow && affine_has(a->borrowed,id)) return XR_XIR_BAD_VALUE;
     if (consume) affine_set(a->current,id,false);
     if (borrow) affine_set(a->borrowed,id,true);
     return XR_XIR_OK;
@@ -193,12 +196,12 @@ static XrXirStatus affine_instruction(AffineCheck *a,uint32_t i,bool check,XrXir
     }
     bool call=affine_call(op->op),capture=op->op==XR_XIR_FUNCTION_REF;
     bool aggregate=op->op==XR_XIR_NULLABLE_SOME || op->op==XR_XIR_TUPLE_NEW;
-    bool consume=op->op==XR_XIR_RETURN || op->op==XR_XIR_VIEW_END;
+    bool consume=op->op==XR_XIR_RETURN || op->op==XR_XIR_VIEW_END || op->op==XR_XIR_VIEW_MOVE;
     bool shared_copy=op->op==XR_XIR_COPY || op->op==XR_XIR_OWNED_RETAIN ||
         op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_NULLABLE_UNWRAP;
     bool definition=op->op==XR_XIR_NULLABLE_NONE || op->op==XR_XIR_NULLABLE_SOME ||
         op->op==XR_XIR_TUPLE_NEW || op->op==XR_XIR_PHI || call || op->op==XR_XIR_INVOKE_RESULT ||
-        op->op==XR_XIR_VIEW_NEW || op->op==XR_XIR_VIEW_REBORROW ||
+        op->op==XR_XIR_VIEW_NEW || op->op==XR_XIR_VIEW_REBORROW || op->op==XR_XIR_VIEW_MOVE ||
         (shared_copy && !affine_mutable(a,f->parameter_count+i));
     if (check && result!=UINT32_MAX && !definition) return XR_XIR_BAD_VALUE;
     if (call || capture) {
@@ -252,7 +255,10 @@ static XrXirStatus affine_phi_edge(AffineCheck *a,uint32_t from,uint32_t target,
             uint32_t id=affine_index(a,f->operands[op->args[0]+p+1]);
             if (id!=UINT32_MAX) {
                 if (check && !affine_has(a->edge,id)) {
-                    a->location.block=target;a->location.instruction=i;return XR_XIR_BAD_VALUE;
+                    a->location.block=target;a->location.instruction=i;
+                    if (affine_mutable(a,f->operands[op->args[0]+p+1]))
+                        a->location.reason=XR_XIR_DIAGNOSTIC_VIEW_UNAVAILABLE;
+                    return XR_XIR_BAD_VALUE;
                 }
                 if (affine_mutable(a,f->operands[op->args[0]+p+1])) affine_set(a->edge,id,false);
             }

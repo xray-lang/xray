@@ -47,3 +47,50 @@ static void view_receiving_owners(void) {
     xr_rbc_execution_free(&execution); uint64_t answer = 0; CHECK(xr_rbc_outcome_bits(outcome, &answer) && answer == 42);
     xr_rbc_outcome_free(&outcome);
 }
+static void view_reject_exclusive_owner_access(void) {
+    XrLirModule *module = NULL;
+    OK(xr_lir_module_create(NULL, &module));
+    XrLirType type;
+    OK(xr_lir_mutable_window_type(module, XR_LIR_U8, &type));
+    OK(xr_lir_slice_catalog_install(module));
+    XrLirFunction function;
+    XrLirBlock block;
+    XrLirFunctionSpec signature = {.name="exclusive", .name_length=9, .result=XR_LIR_UNIT};
+    OK(xr_lir_declare_function(module, &signature, &function));
+    OK(xr_lir_define_function(module, function));
+    OK(xr_lir_add_block(module, function, NULL, 0, &block));
+    OK(xr_lir_set_entry(module, function, block));
+
+    XrLirValue zero, array, cell, window, snapshot;
+    XrLirInstruction op = {.op=XR_LIR_CONST, .type=XR_LIR_I64};
+    OK(xr_lir_emit_value(module, block, &op, &zero));
+    uint32_t construct, begin, end;
+    OK(xr_lir_array_operation(module, XR_LIR_U8, XR_LIR_ARRAY_OP_NEW, &construct));
+    OK(xr_lir_slice_operation(module, XR_LIR_SLICE_OP_MUT_NEW, XR_LIR_U8, XR_LIR_ARRAY_CELL, &begin));
+    OK(xr_lir_slice_operation(module, XR_LIR_SLICE_OP_MUT_END, XR_LIR_U8, XR_LIR_TYPE_INVALID, &end));
+    op = (XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC, .type=XR_LIR_ARRAY, .intrinsic=construct};
+    OK(xr_lir_emit_value(module, block, &op, &array));
+    op = (XrLirInstruction){.op=XR_LIR_CELL_NEW, .type=XR_LIR_ARRAY_CELL, .operands=&array, .operand_count=1};
+    OK(xr_lir_emit_value(module, block, &op, &cell));
+    op = (XrLirInstruction){.op=XR_LIR_ARRAY_DROP, .type=XR_LIR_UNIT, .operands=&array, .operand_count=1};
+    OK(xr_lir_emit_effect(module, block, &op));
+
+    XrLirValue range[] = {cell, zero, zero};
+    op = (XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC, .type=type, .intrinsic=begin, .operands=range, .operand_count=3};
+    OK(xr_lir_emit_value(module, block, &op, &window));
+    op = (XrLirInstruction){.op=XR_LIR_CELL_READ, .type=XR_LIR_ARRAY, .operands=&cell, .operand_count=1};
+    OK(xr_lir_emit_value(module, block, &op, &snapshot));
+    op = (XrLirInstruction){.op=XR_LIR_ARRAY_DROP, .type=XR_LIR_UNIT, .operands=&snapshot, .operand_count=1};
+    OK(xr_lir_emit_effect(module, block, &op));
+    op = (XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC, .type=XR_LIR_UNIT, .intrinsic=end, .operands=&window, .operand_count=1};
+    OK(xr_lir_emit_effect(module, block, &op));
+    op = (XrLirInstruction){.op=XR_LIR_ARRAY_CELL_DROP, .type=XR_LIR_UNIT, .operands=&cell, .operand_count=1};
+    OK(xr_lir_emit_effect(module, block, &op));
+    op = (XrLirInstruction){.op=XR_LIR_RET, .type=XR_LIR_UNIT};
+    OK(xr_lir_set_terminator(module, block, &op));
+
+    XrLirDiagnostic diagnostic = {0};
+    CHECK(xr_lir_module_finish(module, &diagnostic) == XR_LIR_VERIFY_ERROR);
+    CHECK(strstr(diagnostic.message, "owner access conflicts with a live exclusive view"));
+    xr_lir_module_destroy(module);
+}

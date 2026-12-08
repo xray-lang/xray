@@ -243,7 +243,9 @@ static void c_view_bind(LirC *c, const XrLirInstructionView *v,
         for (uint32_t a = 1; a < v->operand_count; ++a) { c_text(c, ", "); c_value(c, v->operands[a]); }
     } else {
         if (!c_view_value_valid(c, c->homes, v->operands[0])) return;
-        c_text(c, "    status = xrt_window_rebind("); c_view_home(c, workspace);
+        c_text(c, shape->operation == XR_LIR_SLICE_OP_MUT_MOVE ?
+            "    status = xrt_mutable_window_transfer(" : "    status = xrt_window_rebind(");
+        c_view_home(c, workspace);
         c_format(c, ", %s, &", kind); c_value(c, v->operands[0]);
     }
     c_text(c, ");\n"); c_array_require(c, source); c_text(c, "    }\n");

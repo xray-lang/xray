@@ -1,0 +1,27 @@
+fn exercise(change: bool) {
+    var data: Array<u8> = [1, 2, 3, 4]
+    const snapshot = data
+    var window: MutSlice<u8> = data[-3:-1]
+    if (change) {
+        window[0] = 42
+    } else {
+        window[1] = 73
+    }
+    print(len(window))
+    print(window[0])
+    print(window[1])
+    print(data[1])
+    print(data[2])
+    print(snapshot[1])
+    print(snapshot[2])
+
+    var next: MutSlice<u8> = data[2:]
+    next[0] = 9
+    print(data[2])
+    var empty: MutSlice<u8> = data[3:1]
+    print(len(empty))
+    print(data[3])
+}
+
+exercise(true)
+exercise(false)

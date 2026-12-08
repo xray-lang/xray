@@ -1,0 +1,9 @@
+fn exercise() {
+    var data: Array<u8> = [1, 2, 3, 4]
+    var first: MutSlice<u8> = data[0:2]
+    var next: MutSlice<u8> = first
+    first[0] = 41
+    next[0] = 73
+    print(data[0])
+}
+exercise()

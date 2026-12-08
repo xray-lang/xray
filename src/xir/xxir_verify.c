@@ -1254,7 +1254,7 @@ static XrXirStatus graph_specialized_uses(const Graph *graph,const XrXirFunction
         if (status != XR_XIR_OK) return status;
         return XR_XIR_OK;
     }
-    if (op->op >= XR_XIR_VIEW_NEW && op->op <= XR_XIR_VIEW_CLEANUP) {
+    if ((op->op >= XR_XIR_VIEW_NEW && op->op <= XR_XIR_VIEW_CLEANUP) || op->op == XR_XIR_VIEW_MOVE) {
         XrXirStatus status=view_uses(graph,function,context,i);
         if (status!=XR_XIR_OK) return status;
         return XR_XIR_OK;

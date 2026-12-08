@@ -9,15 +9,12 @@ import text as textutil
 // mappings/sequences, nested flow collections, anchors/aliases, block scalars,
 // and multi-document splitting.
 //
-// The frozen ADT lists `Tagged(YamlTag, YamlValue)`, but a recursive enum
-// variant cannot hold `YamlValue` by value (E0352); the recursive payload is
-// carried by the `YamlTagged` class node instead (the compiler's own suggested
-// indirection). Binary/Tagged/Alias variants are defined for completeness; the
-// first-stage parser resolves anchors inline (matching prior behaviour) and
-// rejects YAML tag syntax with a typed `YamlError` rather than silently
-// coercing it to a string.
+// Sequence and mapping values own their collection snapshots. A tagged value
+// owns a singleton child collection, so every recursive edge has Array storage.
+// Anchors resolve inline during parsing; tag syntax raises a typed YamlError.
 
 import io
+import math
 
 const YAML_MAX_DEPTH = 256
 
@@ -41,11 +38,17 @@ export class YamlTag {
     }
 }
 
-// Insertion-ordered string-keyed mapping. Keys and values are kept in parallel
-// arrays so iteration order matches the source document.
-export class YamlMapping {
-    keys: Array<string>
-    values: Array<YamlValue>
+fn _latestMappingEntries(keys: Array<string>) -> Map<string, i64> {
+    var latest: Map<string, i64> = {}
+    for (var i = 0; i < len(keys); i++) { latest.set(keys[i], i) }
+    return latest
+}
+
+// Collect entries in one pass, then freeze an ordered snapshot. The last
+// value wins and the first occurrence determines a key's position.
+class YamlMappingBuilder {
+    private keys: Array<string>
+    private values: Array<YamlValue>
 
     init() {
         this.keys = []
@@ -53,43 +56,37 @@ export class YamlMapping {
     }
 
     set(key: string, value: YamlValue) {
-        for (var i = 0; i < len(this.keys); i++) {
-            if (this.keys[i] == key) {
-                this.values[i] = value
-                return
-            }
-        }
         this.keys.push(key)
         this.values.push(value)
     }
 
     get(key: string) -> YamlValue? {
-        for (var i = 0; i < len(this.keys); i++) {
+        for (var i = len(this.keys) - 1; i >= 0; i--) {
             if (this.keys[i] == key) { return this.values[i] }
         }
         return null
     }
 
-    containsKey(key: string) -> bool {
-        for (var i = 0; i < len(this.keys); i++) {
-            if (this.keys[i] == key) { return true }
-        }
-        return false
-    }
-
     size() -> i64 {
-        return len(this.keys)
+        return len(_latestMappingEntries(this.keys))
     }
-}
 
-// Class node carrying a tag together with its recursive value payload.
-export class YamlTagged {
-    tag: YamlTag
-    value: YamlValue
-
-    init(tag: YamlTag, value: YamlValue) {
-        this.tag = tag
-        this.value = value
+    finish() -> YamlValue {
+        const keys = copy this.keys
+        const values = copy this.values
+        const latest = _latestMappingEntries(keys)
+        if (len(latest) == len(keys)) { return YamlValue.Mapping { keys: keys, values: values } }
+        var emitted: Map<string, i64> = {}
+        var distinctKeys: Array<string> = []
+        var distinctValues: Array<YamlValue> = []
+        for (var i = 0; i < len(keys); i++) {
+            const key = keys[i]
+            if (emitted.containsKey(key)) { continue }
+            emitted.set(key, i)
+            distinctKeys.push(key)
+            distinctValues.push(values[latest.get(key)!])
+        }
+        return YamlValue.Mapping { keys: distinctKeys, values: distinctValues }
     }
 }
 
@@ -101,8 +98,8 @@ export enum YamlValue {
     String { value: string },
     Binary { bytes: Array<u8> },
     Sequence { items: Array<YamlValue> },
-    Mapping { mapping: YamlMapping },
-    Tagged { tagged: YamlTagged },
+    Mapping { keys: Array<string>, values: Array<YamlValue> },
+    Tagged { tag: YamlTag, children: Array<YamlValue> },
     Alias { anchor: YamlAnchor }
 }
 
@@ -110,6 +107,7 @@ export enum YamlValue {
 
 export enum YamlErrorKind {
     InvalidMapping,
+    InvalidScalar,
     MaxDepthExceeded,
     UnsupportedTag,
     UnsupportedFeature
@@ -130,14 +128,31 @@ export class YamlDiagnostic {
 }
 
 export enum YamlError {
-    Parse { diagnostic: YamlDiagnostic },
+    InvalidMapping { line: i64, column: i64, message: string },
+    InvalidScalar { line: i64, column: i64, message: string },
+    MaxDepthExceeded { line: i64, column: i64, message: string },
+    UnsupportedTag { line: i64, column: i64, message: string },
+    UnsupportedFeature { line: i64, column: i64, message: string },
     Io { message: string }
 }
 
+fn _parseError(diagnostic: YamlDiagnostic) -> YamlError {
+    const line = diagnostic.line
+    const column = diagnostic.column
+    const message = diagnostic.message
+    return match (diagnostic.kind) {
+        YamlErrorKind.InvalidMapping => YamlError.InvalidMapping { line: line, column: column, message: message },
+        YamlErrorKind.InvalidScalar => YamlError.InvalidScalar { line: line, column: column, message: message },
+        YamlErrorKind.MaxDepthExceeded => YamlError.MaxDepthExceeded { line: line, column: column, message: message },
+        YamlErrorKind.UnsupportedTag => YamlError.UnsupportedTag { line: line, column: column, message: message },
+        YamlErrorKind.UnsupportedFeature => YamlError.UnsupportedFeature { line: line, column: column, message: message },
+    }
+}
+
 export class YamlParseReport {
-    data: YamlValue
-    diagnostics: Array<YamlDiagnostic>
-    anchors: i64
+    const data: YamlValue
+    const diagnostics: Array<YamlDiagnostic>
+    const anchors: i64
 
     init(data: YamlValue, diagnostics: Array<YamlDiagnostic>, anchors: i64) {
         this.data = data
@@ -207,9 +222,14 @@ export fn asString(value: YamlValue) -> string? {
     }
 }
 
-// NOTE: nullable class/collection payloads are returned from block arms rather
-// than a match expression; returning the binding directly in a nullable context
-// contaminates the enum payload-field type globally.
+export fn asBinary(value: YamlValue) -> Array<u8>? {
+    match (value) {
+        YamlValue.Binary { bytes } => { return bytes },
+        _ => { return null },
+    }
+    return null
+}
+
 export fn asSequence(value: YamlValue) -> Array<YamlValue>? {
     match (value) {
         YamlValue.Sequence { items } => { return items },
@@ -218,10 +238,29 @@ export fn asSequence(value: YamlValue) -> Array<YamlValue>? {
     return null
 }
 
-export fn asMapping(value: YamlValue) -> YamlMapping? {
+export fn asTag(value: YamlValue) -> YamlTag? {
     match (value) {
-        YamlValue.Mapping { mapping: m } => { return m },
-        _                    => { return null },
+        YamlValue.Tagged { tag } => { return tag },
+        _ => { return null },
+    }
+    return null
+}
+
+export fn taggedContent(value: YamlValue) -> YamlValue? {
+    match (value) {
+        YamlValue.Tagged { children } => {
+            if (len(children) != 1) { return null }
+            return children[0]
+        },
+        _ => { return null },
+    }
+    return null
+}
+
+export fn asAlias(value: YamlValue) -> YamlAnchor? {
+    match (value) {
+        YamlValue.Alias { anchor } => { return anchor },
+        _ => { return null },
     }
     return null
 }
@@ -229,7 +268,12 @@ export fn asMapping(value: YamlValue) -> YamlMapping? {
 // Value bound to `key` inside a Mapping (null for non-mappings / missing key).
 export fn get(value: YamlValue, key: string) -> YamlValue? {
     match (value) {
-        YamlValue.Mapping { mapping: m } => { return m.get(key) },
+        YamlValue.Mapping { keys, values } => {
+            for (var i = 0; i < len(keys) && i < len(values); i++) {
+                if (keys[i] == key) { return values[i] }
+            }
+            return null
+        },
         _                    => { return null },
     }
     return null
@@ -251,7 +295,7 @@ export fn at(value: YamlValue, index: i64) -> YamlValue? {
 export fn length(value: YamlValue) -> i64 {
     match (value) {
         YamlValue.Sequence { items } => { return len(items) },
-        YamlValue.Mapping { mapping: m }      => { return m.size() },
+        YamlValue.Mapping { keys } => { return len(keys) },
         _                         => { return 0 },
     }
     return 0
@@ -260,7 +304,7 @@ export fn length(value: YamlValue) -> i64 {
 // Ordered keys of a Mapping (empty otherwise).
 export fn keys(value: YamlValue) -> Array<string> {
     match (value) {
-        YamlValue.Mapping { mapping: m } => { return copy m.keys },
+        YamlValue.Mapping { keys } => { return keys },
         _                    => { return _emptyStrings() },
     }
     return _emptyStrings()
@@ -296,26 +340,25 @@ export fn sequenceValue(items: Array<YamlValue>) -> YamlValue {
     return YamlValue.Sequence { items: items }
 }
 
-export fn mappingValue(mapping: YamlMapping) -> YamlValue {
-    return YamlValue.Mapping { mapping: mapping }
+// Construct an ordered mapping from equally sized snapshots with unique keys.
+export fn mappingValue(keys: Array<string>, values: Array<YamlValue>) -> YamlValue? {
+    if (len(keys) != len(values)) { return null }
+    var seen: Map<string, i64> = {}
+    for (var i = 0; i < len(keys); i++) {
+        const key = keys[i]
+        if (seen.containsKey(key)) { return null }
+        seen.set(key, i)
+    }
+    return YamlValue.Mapping { keys: keys, values: values }
 }
 
 export fn taggedValue(tag: YamlTag, value: YamlValue) -> YamlValue {
-    var node = YamlTagged(tag, value)
-    return YamlValue.Tagged { tagged: node }
+    return YamlValue.Tagged { tag: tag, children: [value] }
 }
 
 export fn aliasValue(name: string) -> YamlValue {
     var anchor = YamlAnchor(name)
     return YamlValue.Alias { anchor: anchor }
-}
-
-export fn newMapping() -> YamlMapping {
-    return YamlMapping()
-}
-
-export fn mappingSet(mapping: ref YamlMapping, key: string, value: YamlValue) {
-    mapping.set(key, value)
 }
 
 // ===== Character / scalar helpers =====
@@ -336,18 +379,19 @@ fn _isAlpha(c: string) -> bool {
     return (o >= 65 && o <= 90) || (o >= 97 && o <= 122)
 }
 
-fn _isHexDigit(c: string) -> bool {
-    if (len(c) == 0) { return false }
-    var o = c.runes().nth(0).toUInt32()
-    return (o >= 48 && o <= 57) || (o >= 65 && o <= 70) || (o >= 97 && o <= 102)
+fn _hexDigitValue(o: i64) -> i64 {
+    if (o >= 48 && o <= 57) { return o - 48 }
+    if (o >= 65 && o <= 70) { return o - 55 }
+    if (o >= 97 && o <= 102) { return o - 87 }
+    return -1
 }
 
-fn _hexValue(c: string) -> i64 {
-    var o = c.runes().nth(0).toUInt32()
-    if (o >= 48 && o <= 57) { return (o - 48) as i64 }
-    if (o >= 65 && o <= 70) { return (o - 55) as i64 }
-    if (o >= 97 && o <= 102) { return (o - 87) as i64 }
-    return -1
+fn _byteOffset(text: string, index: i64) -> i64 {
+    return len(text.slice(0, index).bytes())
+}
+
+fn _startsQuoted(text: string) -> bool {
+    return text.startsWith("\"") || text.startsWith("'")
 }
 
 fn _trimCR(line: string) -> string {
@@ -365,35 +409,45 @@ fn _lines(data: string) -> Array<string> {
 }
 
 fn _countIndent(line: string) -> i64 {
+    const bytes = line.bytes()
     var n = 0
-    while (n < len(line) && line.slice(n, (n) + 1) == " ") { n = n + 1 }
+    while (n < len(bytes) && bytes[n] == 32) { n = n + 1 }
     return n
 }
 
+// The boundary is an ASCII token. String slicing takes rune positions.
+fn _runeOffset(text: string, byteOffset: i64) -> i64 {
+    const bytes = text.bytes()
+    if (len(text) == len(bytes)) { return byteOffset }
+    var runes = 0
+    for (var i = 0; i < byteOffset; i++) {
+        if (((bytes[i] as i64) & 0xC0) != 0x80) { runes = runes + 1 }
+    }
+    return runes
+}
+
 fn _stripInlineComment(line: string) -> string {
-    var quote = ""
+    const bytes = line.bytes()
+    var quote: u8 = 0
     var escape = false
-    for (var i = 0; i < len(line); i++) {
-        var c = line.slice(i, (i) + 1)
+    for (var i = 0; i < len(bytes); i++) {
+        const byte = bytes[i]
         if (escape) {
             escape = false
             continue
         }
-        if (quote == "\"") {
-            if (c == "\\") { escape = true }
-            else if (c == "\"") { quote = "" }
+        if (quote != 0) {
+            if (quote == 34 && byte == 92) { escape = true }
+            else if (byte == quote) { quote = 0 }
             continue
         }
-        if (quote == "'") {
-            if (c == "'") { quote = "" }
-            continue
-        }
-        if (c == "\"" || c == "'") {
-            quote = c
-            continue
-        }
-        if (c == "#" && (i == 0 || _isWs(line.slice(i - 1, (i - 1) + 1)))) {
-            return textutil.trimEnd(line.slice(0, i))
+        if (byte == 34 || byte == 39) { quote = byte }
+        if (byte == 35) {
+            if (i == 0) { return "" }
+            const previous = bytes[i - 1]
+            if (previous == 32 || previous == 9 || previous == 13 || previous == 10) {
+                return textutil.trimEnd(line.slice(0, _runeOffset(line, i)))
+            }
         }
     }
     return textutil.trimEnd(line)
@@ -461,72 +515,41 @@ fn _putUtf8(out: ref Array<u8>, oi: i64, cp: i64) -> i64 {
     return oi + 4
 }
 
-fn _codepointString(cp: i64) -> string {
-    if (cp <= 0 || cp > 0x10FFFF) { return "" }
+fn _codepointString(cp: i64) -> string? {
+    if (cp < 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) { return null }
     var out = Array<u8>(_utf8Len(cp))
     _putUtf8(ref out, 0, cp)
-    return (try? string.fromUtf8(out[:]))!
+    return try? string.fromUtf8(out[:])
 }
 
-fn _decodeDoubleQuotedBody(body: string) -> string {
-    var out = ""
-    var i = 0
-    while (i < len(body)) {
-        var c = body.slice(i, (i) + 1)
-        if (c != "\\") {
-            out += c
-            i = i + 1
-            continue
-        }
-        i = i + 1
-        if (i >= len(body)) { break }
-        var esc = body.slice(i, (i) + 1)
-        if (esc == "n") { out += "\n" }
-        else if (esc == "t") { out += "\t" }
-        else if (esc == "r") { out += "\r" }
-        else if (esc == "\"") { out += "\"" }
-        else if (esc == "\\") { out += "\\" }
-        else if (esc == "u" || esc == "U") {
-            var digits = 4
-            if (esc == "U") { digits = 8 }
-            var cp = 0
-            var ok = true
-            for (var j = 0; j < digits; j++) {
-                i = i + 1
-                if (i >= len(body) || !_isHexDigit(body.slice(i, (i) + 1))) {
-                    ok = false
-                    break
-                }
-                cp = cp * 16 + _hexValue(body.slice(i, (i) + 1))
-            }
-            if (ok) { out += _codepointString(cp) }
-        } else {
-            out += esc
-        }
-        i = i + 1
-    }
-    return out
-}
+fn _tryParsePrefixedInt(raw: string) -> i64? {
+    const bytes = raw.bytes()
+    if (len(bytes) < 3) { return null }
+    const negative = bytes[0] == 45
+    var offset = 0
+    if (negative || bytes[0] == 43) { offset = 1 }
+    if (len(bytes) < offset + 3 || bytes[offset] != 48) { return null }
 
-fn _parseQuotedLiteral(raw: string) -> string {
-    if (len(raw) < 2) { return raw }
-    var q = raw.slice(0, (0) + 1)
-    if (q != "\"" && q != "'") { return raw }
-    var end = len(raw) - 1
-    if (raw.slice(end, (end) + 1) != q) { end = len(raw) }
-    var body = raw.slice(1, end)
-    if (q == "\"") { return _decodeDoubleQuotedBody(body) }
-    return body.replace("''", "'")
-}
+    const marker = bytes[offset + 1]
+    var base = 0
+    if (marker == 88 || marker == 120) { base = 16 }
+    else if (marker == 79 || marker == 111) { base = 8 }
+    else { return null }
 
-fn _parseBaseInt(raw: string, base: i64, start: i64, sign: i64) -> i64 {
+    // A negative accumulator can represent the full magnitude of i64's minimum.
+    var limit = -9223372036854775807
+    if (negative) { limit = limit - 1 }
+    const cutoff = limit / base
     var out = 0
-    for (var i = start; i < len(raw); i++) {
-        var d = _hexValue(raw.slice(i, (i) + 1))
-        if (d < 0 || d >= base) { break }
-        out = out * base + d
+    for (var i = offset + 2; i < len(bytes); i++) {
+        const digit = _hexDigitValue(bytes[i] as i64)
+        if (digit < 0 || digit >= base || out < cutoff) { return null }
+        const scaled = out * base
+        if (scaled < limit + digit) { return null }
+        out = scaled - digit
     }
-    return sign * out
+    if (negative) { return out }
+    return -out
 }
 
 fn _looksDecimalNumber(s: string) -> bool {
@@ -558,21 +581,9 @@ fn _parsePlainScalar(rawValue: string) -> YamlValue {
     if (lower == ".inf" || lower == "+.inf") { return YamlValue.Float { value: 1.0 / 0.0 } }
     if (lower == "-.inf") { return YamlValue.Float { value: -1.0 / 0.0 } }
     if (lower == ".nan" || lower == "+.nan" || lower == "-.nan") { return YamlValue.Float { value: 0.0 / 0.0 } }
-    if (raw.startsWith("\"") || raw.startsWith("'")) { return YamlValue.String { value: _parseQuotedLiteral(raw) } }
 
-    var sign = 1
-    var offset = 0
-    if (raw.startsWith("-")) {
-        sign = -1
-        offset = 1
-    } else if (raw.startsWith("+")) {
-        offset = 1
-    }
-    if (offset + 2 < len(raw) && raw.slice(offset, (offset) + 1) == "0") {
-        var p = textutil.lower(raw.slice(offset + 1, (offset + 1) + 1))
-        if (p == "x") { return YamlValue.Integer { value: _parseBaseInt(raw, 16, offset + 2, sign) } }
-        if (p == "o") { return YamlValue.Integer { value: _parseBaseInt(raw, 8, offset + 2, sign) } }
-    }
+    const prefixed = _tryParsePrefixedInt(raw)
+    if (prefixed != null) { return YamlValue.Integer { value: prefixed! } }
     if (_looksDecimalNumber(raw)) {
         if (raw.contains(".") || raw.contains("e") || raw.contains("E")) {
             var f = f64.tryParse(raw)
@@ -585,27 +596,33 @@ fn _parsePlainScalar(rawValue: string) -> YamlValue {
     return YamlValue.String { value: raw }
 }
 
-fn _parseKeyText(raw: string) -> string {
-    var key = textutil.trim(raw)
-    if (key.startsWith("\"") || key.startsWith("'")) { return _parseQuotedLiteral(key) }
-    return key
-}
-
 fn _isTag(raw: string) -> bool {
     return raw.startsWith("!")
 }
 
-// ===== Flow parser =====
+// ===== Inline parser =====
 
-class YamlFlowParser {
+class YamlInlineParser {
     src: string
     pos: i64
+    sourceLine: string
+    line: i64
+    start: i64
     errors: Array<YamlDiagnostic>
 
-    init(src: string, errors: Array<YamlDiagnostic>) {
+    init(src: string, sourceLine: string, line: i64, start: i64) {
         this.src = src
+        this.sourceLine = sourceLine
         this.pos = 0
-        this.errors = errors
+        this.line = line
+        this.start = start
+        this.errors = []
+    }
+
+    addError(kind: YamlErrorKind, offset: i64, message: string) {
+        // String slices use rune offsets. Diagnostics locate UTF-8 bytes in the input line.
+        const column = _byteOffset(this.sourceLine, this.start + offset) + 1
+        this.errors.push(YamlDiagnostic(kind, this.line, column, message))
     }
 
     atEnd() -> bool {
@@ -627,49 +644,94 @@ class YamlFlowParser {
         while (!this.atEnd() && _isWs(this.peek())) { this.advance() }
     }
 
-    parseQuoted() -> string {
-        var quote = this.advance()
-        var out = ""
-        var escape = false
-        while (!this.atEnd()) {
-            var c = this.advance()
-            if (quote == "\"" && escape) {
-                if (c == "n") { out += "\n" }
-                else if (c == "t") { out += "\t" }
-                else if (c == "r") { out += "\r" }
-                else if (c == "\"" || c == "\\") { out += c }
-                else if (c == "u" || c == "U") {
-                    var digits = 4
-                    if (c == "U") { digits = 8 }
-                    var cp = 0
-                    var ok = true
-                    for (var i = 0; i < digits; i++) {
-                        if (this.atEnd() || !_isHexDigit(this.peek())) {
-                            ok = false
-                            break
-                        }
-                        cp = cp * 16 + _hexValue(this.advance())
-                    }
-                    if (ok) { out += _codepointString(cp) }
-                } else {
-                    out += c
-                }
-                escape = false
-                continue
+    parseHexEscape(offset: i64, digits: i64) -> string {
+        var codepoint = 0
+        for (var i = 0; i < digits; i++) {
+            var digit = -1
+            if (!this.atEnd()) {
+                digit = _hexDigitValue(this.peek().runes().nth(0).toUInt32() as i64)
             }
-            if (quote == "\"" && c == "\\") {
-                escape = true
-                continue
+            if (digit < 0) {
+                this.addError(YamlErrorKind.InvalidScalar, offset, "invalid hexadecimal escape")
+                return this.src.slice(offset, this.pos)
             }
-            if (c == quote) { return out }
-            out += c
+            codepoint = codepoint * 16 + digit
+            this.advance()
         }
+        const decoded = _codepointString(codepoint)
+        if (decoded == null) {
+            this.addError(YamlErrorKind.InvalidScalar, offset, "escape does not encode a Unicode scalar")
+            return this.src.slice(offset, this.pos)
+        }
+        return decoded!
+    }
+
+    parseEscape(offset: i64) -> string {
+        // The enclosing scalar reports an unterminated quote at end of input.
+        if (this.atEnd()) { return "\\" }
+        const escape = this.advance()
+        if (escape == "x") { return this.parseHexEscape(offset, 2) }
+        if (escape == "u") { return this.parseHexEscape(offset, 4) }
+        if (escape == "U") { return this.parseHexEscape(offset, 8) }
+        if (escape == "0") { return "\0" }
+        if (escape == "a") { return "\u{7}" }
+        if (escape == "b") { return "\u{8}" }
+        if (escape == "t" || escape == "\t") { return "\t" }
+        if (escape == "n") { return "\n" }
+        if (escape == "v") { return "\u{B}" }
+        if (escape == "f") { return "\u{C}" }
+        if (escape == "r") { return "\r" }
+        if (escape == "e") { return "\u{1B}" }
+        if (escape == "N") { return "\u{85}" }
+        if (escape == "_") { return "\u{A0}" }
+        if (escape == "L") { return "\u{2028}" }
+        if (escape == "P") { return "\u{2029}" }
+        if (escape == "\"" || escape == "\\" || escape == "/" || escape == " ") { return escape }
+        this.addError(YamlErrorKind.InvalidScalar, offset, "unknown escape in double-quoted scalar")
+        return this.src.slice(offset, this.pos)
+    }
+
+    parseQuoted() -> string {
+        const start = this.pos
+        const quote = this.advance()
+        var out = ""
+        while (!this.atEnd()) {
+            const offset = this.pos
+            const c = this.advance()
+            if (c == quote) {
+                if (quote != "'" || this.peek() != "'") { return out }
+                this.advance()
+                out += "'"
+            } else if (quote == "\"" && c == "\\") {
+                out += this.parseEscape(offset)
+            } else {
+                out += c
+            }
+        }
+        this.addError(YamlErrorKind.InvalidScalar, start, "unterminated quoted scalar")
         return out
+    }
+
+    parseStandaloneQuoted() -> string {
+        const value = this.parseQuoted()
+        this.skipWs()
+        if (!this.atEnd()) {
+            this.addError(YamlErrorKind.InvalidScalar, this.pos, "unexpected text after quoted scalar")
+        }
+        return value
     }
 
     parseKey() -> string {
         this.skipWs()
-        if (this.peek() == "\"" || this.peek() == "'") { return this.parseQuoted() }
+        if (_startsQuoted(this.peek())) {
+            const before = len(this.errors)
+            const key = this.parseQuoted()
+            this.skipWs()
+            if (this.peek() != ":" && (!this.atEnd() || len(this.errors) == before)) {
+                this.addError(YamlErrorKind.InvalidMapping, this.pos, "expected ':' after quoted key")
+            }
+            return key
+        }
         var start = this.pos
         while (!this.atEnd() && this.peek() != ":") { this.advance() }
         return textutil.trim(this.src.slice(start, this.pos))
@@ -682,24 +744,36 @@ class YamlFlowParser {
         }
         var slice = this.src.slice(start, this.pos)
         if (_isTag(textutil.trim(slice))) {
-            this.errors.push(YamlDiagnostic(YamlErrorKind.UnsupportedTag, 0, 1,
-                                            "YAML tags are not supported"))
+            this.addError(YamlErrorKind.UnsupportedTag, start, "YAML tags are not supported")
             return YamlValue.Null
         }
         return _parsePlainScalar(slice)
     }
 
-    parseValue() -> YamlValue {
+    parseValue(depth: i64) -> YamlValue {
+        if (depth > YAML_MAX_DEPTH) {
+            this.addError(YamlErrorKind.MaxDepthExceeded, this.pos, "maximum nesting depth exceeded")
+            this.pos = len(this.src)
+            return YamlValue.Null
+        }
         this.skipWs()
         if (this.atEnd()) { return YamlValue.Null }
         var c = this.peek()
-        if (c == "[") { return this.parseSequence() }
-        if (c == "{") { return this.parseMapping() }
-        if (c == "\"" || c == "'") { return YamlValue.String { value: this.parseQuoted() } }
+        if (c == "[") { return this.parseSequence(depth) }
+        if (c == "{") { return this.parseMapping(depth) }
+        if (_startsQuoted(c)) {
+            const value = this.parseQuoted()
+            this.skipWs()
+            const next = this.peek()
+            if (next != "" && next != "," && next != "]" && next != "}") {
+                this.addError(YamlErrorKind.InvalidScalar, this.pos, "unexpected text after quoted scalar")
+            }
+            return YamlValue.String { value: value }
+        }
         return this.parsePlain()
     }
 
-    parseSequence() -> YamlValue {
+    parseSequence(depth: i64) -> YamlValue {
         var arr: Array<YamlValue> = []
         this.advance()
         this.skipWs()
@@ -708,7 +782,7 @@ class YamlFlowParser {
             return YamlValue.Sequence { items: arr }
         }
         while (!this.atEnd()) {
-            var value = this.parseValue()
+            var value = this.parseValue(depth + 1)
             arr.push(value)
             this.skipWs()
             if (this.peek() == "]") {
@@ -724,20 +798,20 @@ class YamlFlowParser {
         return YamlValue.Sequence { items: arr }
     }
 
-    parseMapping() -> YamlValue {
-        var mapping = YamlMapping()
+    parseMapping(depth: i64) -> YamlValue {
+        var mapping = YamlMappingBuilder()
         this.advance()
         this.skipWs()
         if (this.peek() == "}") {
             this.advance()
-            return YamlValue.Mapping { mapping: mapping }
+            return mapping.finish()
         }
         while (!this.atEnd()) {
             var key = this.parseKey()
             this.skipWs()
             if (this.peek() == ":") { this.advance() }
             this.skipWs()
-            var value = this.parseValue()
+            var value = this.parseValue(depth + 1)
             mapping.set(key, value)
             this.skipWs()
             if (this.peek() == "}") {
@@ -751,7 +825,7 @@ class YamlFlowParser {
             }
             break
         }
-        return YamlValue.Mapping { mapping: mapping }
+        return mapping.finish()
     }
 }
 
@@ -761,15 +835,13 @@ class YamlParser {
     lines: Array<string>
     index: i64
     errors: Array<YamlDiagnostic>
-    anchors: YamlMapping
-    root: YamlValue
+    anchors: YamlMappingBuilder
 
     init(data: string) {
         this.lines = _lines(data)
         this.index = 0
         this.errors = []
-        this.anchors = YamlMapping()
-        this.root = YamlValue.Null
+        this.anchors = YamlMappingBuilder()
     }
 
     atEnd() -> bool {
@@ -807,34 +879,71 @@ class YamlParser {
         return -1
     }
 
-    parseValueText(text: string) -> YamlValue {
-        var raw = textutil.trim(_stripInlineComment(text))
+    collectInlineDiagnostics(parser: YamlInlineParser) {
+        for (var i = 0; i < len(parser.errors); i++) { this.errors.push(parser.errors[i]) }
+    }
+
+    parseQuotedText(text: string, line: i64, offset: i64) -> string {
+        const parser = YamlInlineParser(text, this.lines[line - 1], line, offset)
+        const value = parser.parseStandaloneQuoted()
+        this.collectInlineDiagnostics(parser)
+        return value
+    }
+
+    parseMappingKey(text: string, offset: i64) -> string {
+        const key = textutil.trimStart(text)
+        if (_startsQuoted(key)) {
+            const start = offset + len(text) - len(key)
+            return this.parseQuotedText(key, this.index + 1, start)
+        }
+        return textutil.trimEnd(key)
+    }
+
+    parseValueText(text: string, depth: i64, line: i64, offset: i64) -> YamlValue {
+        const cleaned = _stripInlineComment(text)
+        const raw = textutil.trimStart(cleaned)
         if (len(raw) == 0) { return YamlValue.Null }
+        const start = offset + len(cleaned) - len(raw)
+        if (depth > YAML_MAX_DEPTH) {
+            const column = _byteOffset(this.lines[line - 1], start) + 1
+            this.errors.push(YamlDiagnostic(YamlErrorKind.MaxDepthExceeded, line, column,
+                                            "maximum nesting depth exceeded"))
+            return YamlValue.Null
+        }
         if (_isTag(raw)) {
-            this.addError(YamlErrorKind.UnsupportedTag, "YAML tags are not supported")
+            const column = _byteOffset(this.lines[line - 1], start) + 1
+            this.errors.push(YamlDiagnostic(YamlErrorKind.UnsupportedTag, line, column,
+                                            "YAML tags are not supported"))
             return YamlValue.Null
         }
         if (raw.startsWith("&")) {
             var i = 1
-            while (i < len(raw) && !_isWs(raw.slice(i, (i) + 1))) { i = i + 1 }
-            var name = raw.slice(1, i)
-            var rest = textutil.trim(raw.slice(i, len(raw)))
+            while (i < len(raw) && !_isWs(raw.slice(i, i + 1))) { i = i + 1 }
+            const name = raw.slice(1, i)
+            const rest = raw.slice(i, len(raw))
             var value: YamlValue = YamlValue.Null
-            if (len(rest) > 0) { value = this.parseValueText(rest) }
+            if (len(rest) > 0) {
+                value = this.parseValueText(rest, depth + 1, line, start + i)
+            }
             this.anchors.set(name, value)
             return value
         }
         if (raw.startsWith("*")) {
             var nameEnd = 1
-            while (nameEnd < len(raw) && !_isWs(raw.slice(nameEnd, (nameEnd) + 1))) { nameEnd = nameEnd + 1 }
+            while (nameEnd < len(raw) && !_isWs(raw.slice(nameEnd, nameEnd + 1))) { nameEnd = nameEnd + 1 }
             var aliasName = raw.slice(1, nameEnd)
             var found = this.anchors.get(aliasName)
             if (found == null) { return YamlValue.Null }
             return found!
         }
         if (raw.startsWith("[") || raw.startsWith("{")) {
-            var fp = YamlFlowParser(raw, this.errors)
-            return fp.parseValue()
+            const parser = YamlInlineParser(raw, this.lines[line - 1], line, start)
+            const value = parser.parseValue(depth)
+            this.collectInlineDiagnostics(parser)
+            return value
+        }
+        if (_startsQuoted(raw)) {
+            return YamlValue.String { value: this.parseQuotedText(raw, line, start) }
         }
         return _parsePlainScalar(raw)
     }
@@ -886,38 +995,41 @@ class YamlParser {
         return out
     }
 
-    parseMappingLineInto(mapping: ref YamlMapping, content: string, indent: i64) {
+    parseMappingLineInto(mapping: YamlMappingBuilder, content: string, indent: i64, depth: i64) {
         var colon = _findTopColon(content)
         if (colon < 0) {
             this.addError(YamlErrorKind.InvalidMapping, "expected ':' in mapping entry")
             this.index = this.index + 1
             return
         }
-        var key = _parseKeyText(content.slice(0, colon))
-        var rest = textutil.trim(content.slice(colon + 1, len(content)))
-        if (rest.startsWith("|") || rest.startsWith(">")) {
-            var scalar: YamlValue = YamlValue.String { value: this.parseBlockScalar(rest, indent) }
+        const line = this.index + 1
+        const key = this.parseMappingKey(content.slice(0, colon), indent)
+        const rest = content.slice(colon + 1, len(content))
+        const header = textutil.trimStart(rest)
+        if (header.startsWith("|") || header.startsWith(">")) {
+            var scalar: YamlValue = YamlValue.String { value: this.parseBlockScalar(header, indent) }
             mapping.set(key, scalar)
             return
         }
         this.index = this.index + 1
-        if (len(rest) == 0) {
+        if (len(header) == 0) {
             var ni = this.nextIndent()
             if (ni > indent) {
-                var nested = this.parseBlock(ni, 0)
+                var nested = this.parseBlock(ni, depth + 1)
                 mapping.set(key, nested)
             } else {
                 var nullVal: YamlValue = YamlValue.Null
                 mapping.set(key, nullVal)
             }
         } else {
-            var value = this.parseValueText(rest)
+            const offset = indent + colon + 1
+            var value = this.parseValueText(rest, depth + 1, line, offset)
             mapping.set(key, value)
         }
     }
 
     parseMapping(indent: i64, depth: i64) -> YamlValue {
-        var mapping = YamlMapping()
+        var mapping = YamlMappingBuilder()
         while (!this.atEnd()) {
             this.skipIgnorable()
             if (this.atEnd()) { break }
@@ -929,26 +1041,28 @@ class YamlParser {
             if (lineIndent > indent) { break }
             var content = clean.slice(indent, len(clean))
             if (content.startsWith("-")) { break }
-            this.parseMappingLineInto(ref mapping, content, indent)
+            this.parseMappingLineInto(mapping, content, indent, depth)
         }
-        return YamlValue.Mapping { mapping: mapping }
+        return mapping.finish()
     }
 
-    parseSequenceInlineMapping(afterDash: string, indent: i64, depth: i64) -> YamlValue {
-        var mapping = YamlMapping()
+    parseSequenceInlineMapping(afterDash: string, indent: i64, depth: i64, offset: i64) -> YamlValue {
+        var mapping = YamlMappingBuilder()
         var colon = _findTopColon(afterDash)
         if (colon < 0) {
             this.index = this.index + 1
-            return YamlValue.Mapping { mapping: mapping }
+            return mapping.finish()
         }
-        var key = _parseKeyText(afterDash.slice(0, colon))
-        var rest = textutil.trim(afterDash.slice(colon + 1, len(afterDash)))
-        if (rest.startsWith("|") || rest.startsWith(">")) {
-            var scalar: YamlValue = YamlValue.String { value: this.parseBlockScalar(rest, indent) }
+        const line = this.index + 1
+        const key = this.parseMappingKey(afterDash.slice(0, colon), offset)
+        const rest = afterDash.slice(colon + 1, len(afterDash))
+        const header = textutil.trimStart(rest)
+        if (header.startsWith("|") || header.startsWith(">")) {
+            var scalar: YamlValue = YamlValue.String { value: this.parseBlockScalar(header, indent) }
             mapping.set(key, scalar)
         } else {
             this.index = this.index + 1
-            if (len(rest) == 0) {
+            if (len(header) == 0) {
                 var ni = this.nextIndent()
                 if (ni > indent) {
                     var nested = this.parseBlock(ni, depth + 1)
@@ -958,7 +1072,8 @@ class YamlParser {
                     mapping.set(key, nullVal)
                 }
             } else {
-                var value = this.parseValueText(rest)
+                const valueOffset = offset + colon + 1
+                var value = this.parseValueText(rest, depth + 1, line, valueOffset)
                 mapping.set(key, value)
             }
         }
@@ -974,9 +1089,9 @@ class YamlParser {
             if (lineIndent != tailIndent) { break }
             var content = clean.slice(tailIndent, len(clean))
             if (content.startsWith("-")) { break }
-            this.parseMappingLineInto(ref mapping, content, tailIndent)
+            this.parseMappingLineInto(mapping, content, tailIndent, depth)
         }
-        return YamlValue.Mapping { mapping: mapping }
+        return mapping.finish()
     }
 
     parseSequence(indent: i64, depth: i64) -> YamlValue {
@@ -991,7 +1106,8 @@ class YamlParser {
             if (lineIndent != indent) { break }
             var content = clean.slice(indent, len(clean))
             if (!content.startsWith("-")) { break }
-            var afterDash = textutil.trim(content.slice(1, len(content)))
+            const tail = content.slice(1, len(content))
+            const afterDash = textutil.trimStart(tail)
             if (len(afterDash) == 0) {
                 this.index = this.index + 1
                 var ni = this.nextIndent()
@@ -1005,12 +1121,12 @@ class YamlParser {
                 continue
             }
             if (!afterDash.startsWith("[") && !afterDash.startsWith("{") &&
-                !afterDash.startsWith("\"") && !afterDash.startsWith("'") &&
                 _findTopColon(afterDash) >= 0) {
-                var item = this.parseSequenceInlineMapping(afterDash, indent, depth)
+                const offset = indent + 1 + len(tail) - len(afterDash)
+                var item = this.parseSequenceInlineMapping(afterDash, indent, depth, offset)
                 arr.push(item)
             } else {
-                var value = this.parseValueText(afterDash)
+                var value = this.parseValueText(tail, depth + 1, this.index + 1, indent + 1)
                 arr.push(value)
                 this.index = this.index + 1
             }
@@ -1031,11 +1147,28 @@ class YamlParser {
         if (lineIndent < indent) { return YamlValue.Null }
         var content = clean.slice(lineIndent, len(clean))
         if (content.startsWith("-")) { return this.parseSequence(lineIndent, depth) }
+        if (_startsQuoted(content) && _findTopColon(content) < 0) {
+            const value = this.parseQuotedText(content, this.index + 1, lineIndent)
+            this.index = this.index + 1
+            while (!this.atEnd()) {
+                const next = this.cleanLine()
+                const text = textutil.trim(next)
+                if (text == "..." || text == "---") { break }
+                if (len(text) > 0) {
+                    const nextIndent = _countIndent(next)
+                    if (nextIndent < lineIndent) { break }
+                    this.errors.push(YamlDiagnostic(YamlErrorKind.InvalidScalar, this.index + 1,
+                                                    nextIndent + 1, "unexpected line after quoted scalar"))
+                }
+                this.index = this.index + 1
+            }
+            return YamlValue.String { value: value }
+        }
         return this.parseMapping(lineIndent, depth)
     }
 
-    parseDocument() {
-        this.root = this.parseBlock(0, 0)
+    parseDocument() -> YamlValue {
+        return this.parseBlock(0, 0)
     }
 }
 
@@ -1063,6 +1196,7 @@ fn _quoteString(s: string) -> string {
         var c = s.slice(i, (i) + 1)
         if (c == "\"") { out += "\\\"" }
         else if (c == "\\") { out += "\\\\" }
+        else if (c == "\0") { out += "\\u0000" }
         else if (c == "\n") { out += "\\n" }
         else if (c == "\r") { out += "\\r" }
         else if (c == "\t") { out += "\\t" }
@@ -1123,6 +1257,15 @@ fn _boolText(b: bool) -> string {
     return "false"
 }
 
+fn _floatText(value: f64) -> string {
+    if (math.isNaN(value)) { return ".nan" }
+    if (!math.isFinite(value)) {
+        if (value < 0.0) { return "-.inf" }
+        return ".inf"
+    }
+    return string(value)
+}
+
 fn _aliasText(anchor: YamlAnchor) -> string {
     return "*" + anchor.name
 }
@@ -1136,24 +1279,26 @@ fn _scalarText(value: YamlValue) -> string {
         YamlValue.Null          => "null",
         YamlValue.Boolean { value: b }    => _boolText(b),
         YamlValue.Integer { value: n }    => string(n),
-        YamlValue.Float { value: f }      => string(f),
+        YamlValue.Float { value: f }      => _floatText(f),
         YamlValue.String { value: s }     => _quoteString(s),
         YamlValue.Binary { bytes } => _binaryText(bytes),
         YamlValue.Sequence { items: xs }  => "[]",
-        YamlValue.Mapping { mapping: m }    => "{}",
-        YamlValue.Tagged { tagged: tg }    => _taggedText(tg),
+        YamlValue.Mapping { keys } => "{}",
+        YamlValue.Tagged { tag, children } => _taggedText(tag, children),
         YamlValue.Alias { anchor: a }      => _aliasText(a),
     }
 }
 
-fn _taggedText(tagged: YamlTagged) -> string {
-    return tagged.tag.handle + tagged.tag.suffix + " " + _scalarText(tagged.value)
+fn _taggedText(tag: YamlTag, children: Array<YamlValue>) -> string {
+    const prefix = tag.handle + tag.suffix
+    if (len(children) != 1) { return prefix }
+    return prefix + " " + _scalarText(children[0])
 }
 
 fn _isBlockValue(value: YamlValue) -> bool {
     match (value) {
         YamlValue.Sequence { items } => { return len(items) > 0 },
-        YamlValue.Mapping { mapping: m }      => { return m.size() > 0 },
+        YamlValue.Mapping { keys } => { return len(keys) > 0 },
         _                         => { return false },
     }
     return false
@@ -1177,11 +1322,11 @@ fn _emitSequence(items: Array<YamlValue>, level: i64, indent: i64) -> string {
     return out
 }
 
-fn _emitMapping(mapping: YamlMapping, level: i64, indent: i64) -> string {
+fn _emitMapping(keys: Array<string>, values: Array<YamlValue>, level: i64, indent: i64) -> string {
     var out = ""
-    for (var i = 0; i < len(mapping.keys); i++) {
-        var key = mapping.keys[i]
-        var item = mapping.values[i]
+    for (var i = 0; i < len(keys) && i < len(values); i++) {
+        const key = keys[i]
+        const item = values[i]
         out += _indent(level, indent)
         out += _keyText(key)
         out += ":"
@@ -1200,74 +1345,75 @@ fn _emitMapping(mapping: YamlMapping, level: i64, indent: i64) -> string {
 fn _emitValue(value: YamlValue, level: i64, indent: i64) -> string {
     var seq = asSequence(value)
     if (seq != null && len(seq!) > 0) { return _emitSequence(seq!, level, indent) }
-    var mapping = asMapping(value)
-    if (mapping != null && mapping!.size() > 0) { return _emitMapping(mapping!, level, indent) }
+    match (value) {
+        YamlValue.Mapping { keys, values } => {
+            if (len(keys) > 0 && len(values) > 0) { return _emitMapping(keys, values, level, indent) }
+        },
+        _ => {},
+    }
     return _scalarText(value)
 }
 
 // ===== Public API =====
 
-// parse is strict about unsupported features (YAML tags, depth overflow) which
-// always enter the typed error channel via
-// `throw YamlError.Parse { diagnostic: value }`. With
-// `strict: true` every recorded diagnostic is fatal.
+// Tag syntax and depth overflow always raise a typed error. With
+// `strict: true` every recorded diagnostic raises its corresponding error.
 export fn parse(data: string, strict: bool = false) throws(YamlError) -> YamlValue {
     var parser = YamlParser(data)
-    parser.parseDocument()
+    const root = parser.parseDocument()
     var err = _firstError(parser, strict)
     if (err != null) {
-        throw YamlError.Parse { diagnostic: err! }
+        throw _parseError(err!)
     }
-    return parser.root
+    return root
 }
 
 // parseStrict throws on any recorded diagnostic, recoverable or not.
 export fn parseStrict(data: string) throws(YamlError) -> YamlValue {
     var parser = YamlParser(data)
-    parser.parseDocument()
+    const root = parser.parseDocument()
     if (len(parser.errors) > 0) {
-        throw YamlError.Parse { diagnostic: parser.errors[0] }
+        throw _parseError(parser.errors[0])
     }
-    return parser.root
+    return root
 }
 
 // parseReport opts into recovery and returns the (possibly partial) document
 // together with the typed diagnostics collected during parsing.
 export fn parseReport(data: string) -> YamlParseReport {
     var parser = YamlParser(data)
-    parser.parseDocument()
-    return YamlParseReport(parser.root, parser.errors, parser.anchors.size())
+    const root = parser.parseDocument()
+    return YamlParseReport(root, parser.errors, parser.anchors.size())
 }
 
 export fn parseAll(data: string) throws(YamlError) -> Array<YamlValue> {
-    var docs: Array<YamlValue> = []
-    var lines = _lines(data)
+    const lines = _lines(data)
+    var values: Array<YamlValue> = []
     var current: Array<string> = []
-    for (var i = 0; i < len(lines); i++) {
-        var t = textutil.trim(_lineClean(lines[i]))
-        if (t == "---") {
-            if (len(current) > 0) {
-                var doc = try parse(current.join("\n"))
-                docs.push(doc)
-                current = []
+    for (var i = 0; i <= len(lines); i++) {
+        if (i < len(lines)) {
+            const line = textutil.trim(_lineClean(lines[i]))
+            if (line == "---") {
+                if (len(current) == 0) { continue }
+            } else if (line != "...") {
+                current.push(lines[i])
+                continue
             }
-        } else if (t == "...") {
-            var doc = try parse(current.join("\n"))
-            docs.push(doc)
-            current = []
-        } else {
-            current.push(lines[i])
+        } else if (len(current) == 0) {
+            break
         }
+        const parser = YamlParser(current.join("\n"))
+        const value = parser.parseDocument()
+        const diagnostic = _firstError(parser, false)
+        if (diagnostic != null) { throw _parseError(diagnostic!) }
+        values.push(value)
+        current = []
     }
-    if (len(current) > 0) {
-        var doc = try parse(current.join("\n"))
-        docs.push(doc)
-    }
-    return docs
+    return values
 }
 
 export fn parseFile(path: Path, strict: bool = false) throws(YamlError) -> YamlValue {
-    var content = io.readFile(path)
+    const content = io.readFile(path)
     if (content == null) {
         throw YamlError.Io { message: "Failed to read file" }
     }

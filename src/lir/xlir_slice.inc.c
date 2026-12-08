@@ -97,7 +97,7 @@ static uint32_t lir_slice_signature(XrLirSliceIntrinsic shape, XrLirType slice,
         parameters[1] = parameters[2] = XR_LIR_I64; return 3;
     case XR_LIR_SLICE_OP_REBORROW:
         parameters[1] = parameters[2] = XR_LIR_I64; parameters[3] = XR_LIR_I1; return 4;
-    case XR_LIR_SLICE_OP_BIND: return 1;
+    case XR_LIR_SLICE_OP_MUT_MOVE: case XR_LIR_SLICE_OP_BIND: return 1;
     case XR_LIR_SLICE_OP_MUT_LEN: case XR_LIR_SLICE_OP_LEN: *result = XR_LIR_I64; return 1;
     case XR_LIR_SLICE_OP_MUT_GET: case XR_LIR_SLICE_OP_GET: *result = shape.element; parameters[1] = XR_LIR_I64; return 2;
     case XR_LIR_SLICE_OP_MUT_SET:

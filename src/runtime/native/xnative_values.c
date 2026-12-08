@@ -1860,7 +1860,7 @@ XRAY_API void xrt_native_class_array_field_push_string(const XrtNativeClassField
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 XRAY_API void xrt_native_class_array_field_push_row(const XrtNativeClassField *field,
-    XrtManagedFrame *frame, size_t workspace, const XrtManagedHeader *item, uint32_t source) {
+    XrtManagedFrame *frame, size_t workspace, const void *item_row, uint32_t source) {
     XrtClassFieldAccess access = native_class_field(field, source);
     const XrtValueImage *image = field->image;
     const XrtValueImageType *row = native_image_element(image, field->type, XRT_VALUE_CLASS);
@@ -1872,7 +1872,7 @@ XRAY_API void xrt_native_class_array_field_push_row(const XrtNativeClassField *f
     uint32_t type = image->slots[row->first_field + field->field].type;
     XrtManagedStatus status = native_inline_array_lookup(owner->managed, image, type, &binding);
     if (status == XRT_MANAGED_OK)
-        status = xrt_class_array_field_push_row(&access, frame, workspace, binding, item);
+        status = xrt_class_array_field_push_row(&access, frame, workspace, binding, item_row);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 
