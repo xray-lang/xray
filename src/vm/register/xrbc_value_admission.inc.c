@@ -813,7 +813,7 @@ static bool rbc_value_optional_scalar(const XrRbcModule *module, const XrRbcValu
     XrPodType packed = module->aggregate_types[ordinal];
     XrPodLayout scalar, expected;
     return xr_pod_scalar_layout(pod, &scalar) && xr_pod_nullable_layout(scalar, &expected) &&
-        packed.kind == XR_POD_NULLABLE && packed.element == pod &&
+        packed.kind == XR_POD_NULLABLE && packed.element == (uint32_t)pod &&
         packed.physical.size == expected.size && packed.physical.alignment == expected.alignment &&
         packed.physical.scalar_count == expected.scalar_count && home->size == expected.size &&
         result->size == expected.size && result->alignment == expected.alignment &&
