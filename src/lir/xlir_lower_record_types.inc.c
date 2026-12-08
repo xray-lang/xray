@@ -64,7 +64,8 @@ static bool lower_inline_array_enum(const Lower *c, XrXirType type, bool require
 static XrXirType lower_inline_array_source_element(Lower *c, XrXirType type) {
     const XrXirTypeNode *array = xr_xir_type_node(c->source->types, type);
     if (!array || array->kind != XR_XIR_TYPE_ARRAY) return 0;
-    if (array->element == XR_XIR_JSON_VALUE) return array->element;
+    if (array->element == XR_XIR_JSON_VALUE || xir_json_nullable_scalar_array_element(c->source->types, type))
+        return array->element;
     const XrXirTypeNode *row = xr_xir_type_node(c->source->types, array->element);
     if (row && row->kind == XR_XIR_TYPE_DATA_UNION && row->parameter_count == 2 &&
         xr_xir_data_union_contains(c->source->types, array->element, XR_XIR_STRING) &&
@@ -319,6 +320,21 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 (class_field && xr_xir_array_element(c->source->types, nested_element) == XR_XIR_STRING))) {
                 c->arrays = true;
                 good = lower_receive_type(c, dependency);
+                continue;
+            }
+            XrXirType nullable_row = record && !class_type ?
+                xir_json_nullable_scalar_array_element(c->source->types, dependency) : XR_XIR_UNIT;
+            if (nullable_row) {
+                XrLirType physical = lower_constructed_type(c, nullable_row);
+                if (physical) {
+                    c->arrays = true;
+                    good = lower_build(c, xr_lir_require_inline_array_element(c->module, physical));
+                } else if (depth == capacity) {
+                    good = lower_unsupported(c, "cyclic canonical record dependency");
+                } else {
+                    --frame->next;
+                    frames[depth++] = (LowerRecordFrame){nullable_row, 0};
+                }
                 continue;
             }
             const XrXirTypeNode *child = xr_xir_type_node(c->source->types, dependency);

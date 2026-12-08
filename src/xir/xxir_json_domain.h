@@ -59,6 +59,10 @@ static inline XrXirType xr_xir_json_scalar_array_element(const XrXirTypes *types
     XrXirType element=xir_json_array_element(types,type);
     return xr_xir_json_implicit_scalar(element) ? element : XR_XIR_UNIT;
 }
+static inline XrXirType xir_json_nullable_scalar_array_element(const XrXirTypes *types, XrXirType type) {
+    XrXirType element = xir_json_array_element(types, type);
+    return xr_xir_json_implicit_scalar(xr_xir_nullable_element(types, element)) ? element : XR_XIR_UNIT;
+}
 static inline XrXirType xir_json_record_array_element(const XrXirTypes *types, XrXirType type) {
     XrXirType element = xir_json_array_element(types, type);
     return xr_xir_type_is_struct(types, element) ? element : XR_XIR_UNIT;
@@ -85,21 +89,27 @@ static inline XrXirType xir_json_direct_array_tree_leaf(const XrXirTypes *types,
     return XR_XIR_UNIT;
 }
 static inline XrXirType xir_json_scalar_tree_leaf(const XrXirTypes *types, XrXirType type) {
+    XrXirType nullable = xir_json_nullable_scalar_array_element(types, type);
+    if (nullable != XR_XIR_UNIT) return nullable;
     XrXirType leaf = xir_json_direct_array_tree_leaf(types, type);
     if (leaf != XR_XIR_UNIT) return leaf;
     return xr_xir_nested_i64_array_element(types, type) ? XR_XIR_I64 : XR_XIR_UNIT;
 }
 static inline XrXirType xir_json_nested_scalar_array_element(const XrXirTypes *types, XrXirType type) {
-    return xir_json_scalar_tree_leaf(types, type) != XR_XIR_UNIT ? xir_json_array_element(types, type) : XR_XIR_UNIT;
+    XrXirType element = xir_json_array_element(types, type);
+    return xr_xir_type_is_array(types, element) &&
+        xir_json_scalar_tree_leaf(types, type) != XR_XIR_UNIT ? element : XR_XIR_UNIT;
 }
 static inline XrXirType xir_json_composite_array_element(const XrXirTypes *types, XrXirType type) {
+    XrXirType nullable = xir_json_nullable_scalar_array_element(types, type);
+    if (nullable != XR_XIR_UNIT) return nullable;
     XrXirType element = xir_json_record_array_element(types, type);
     return element != XR_XIR_UNIT ? element : xir_json_nested_scalar_array_element(types, type);
 }
 static inline XrXirType xir_json_scalar_tree_payload(const XrXirTypes *types, XrXirType type) {
     XrXirType payload = xr_xir_nullable_element(types, type);
     XrXirType array = payload ? payload : type;
-    return xir_json_nested_scalar_array_element(types, array) ? array : XR_XIR_UNIT;
+    return xir_json_scalar_tree_leaf(types, array) != XR_XIR_UNIT ? array : XR_XIR_UNIT;
 }
 /* Common injection authenticates an exact governed member. This relation does
  * not grant Source implicit conversion of composite values or codec authority. */

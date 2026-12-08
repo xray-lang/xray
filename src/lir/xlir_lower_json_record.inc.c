@@ -49,9 +49,8 @@ static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth) {
         if (!lower_receive_type(c, XR_XIR_JSON_VALUE)) return false;
         if (array_element != XR_XIR_UNIT) {
             XrLirType physical = lower_array_element(c, type);
-            if (!xr_lir_inline_array_aggregate_element(c->module, physical) &&
-                !(xr_lir_array_inner_element(c->module, physical) && xr_lir_inline_array_ordinal(c->module, physical)))
-                return lower_unsupported(c, "JSON array encoder requires a registered record or nested array element");
+            if (!xr_lir_inline_array_row_append(c->module, physical))
+                return lower_unsupported(c, "JSON array encoder requires a registered inline row");
             c->arrays = true;
             return lower_build(c, xr_lir_require_inline_array_element(c->module, c->json_scalar)) &&
                 lower_admit_json_encoder(c, array_element, depth - 1);

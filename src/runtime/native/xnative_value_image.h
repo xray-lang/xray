@@ -330,13 +330,20 @@ static inline bool xrt_value_image_class_optional_enum(const XrtValueImage *imag
         type->size - type->nullable_payload == child->size;
 }
 
+static inline bool xrt_value_image_nullable_array_element(const XrtValueImage *image, uint32_t index) {
+    if (!image || !image->types || index >= image->type_count) return false;
+    const XrtValueImageType *row = &image->types[index];
+    return row->kind == XRT_VALUE_NULLABLE && row->nullable_element && row->nullable_element <= index &&
+        xrt_value_kind_is_nullable_array_payload(image->types[row->nullable_element - 1].kind);
+}
+
 static inline bool xrt_value_image_inline_array_element(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
     return xrt_value_inline_array_element_supported(row->kind, row->class_storage) ||
         xrt_value_image_json_scalar_shape(image, index) || xrt_value_image_path_segment(image, index) ||
         xrt_value_image_payloadless_sum(row) || xrt_value_image_array_sum_shape(image, index) ||
-        xrt_value_image_nested_array_element(image, index);
+        xrt_value_image_nested_array_element(image, index) || xrt_value_image_nullable_array_element(image, index);
 }
 
 static inline bool xrt_value_image_nested_display(const XrtValueImageType *type) {

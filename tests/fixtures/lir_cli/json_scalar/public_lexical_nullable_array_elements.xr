@@ -1,0 +1,47 @@
+struct Labels { items: Array<string?> }
+
+fn parseForward<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    return try JSON.parse<T>(text)
+}
+
+fn checkError(text: string, expected: JSON.ParseError) {
+    try {
+        const failed = try parseForward<Array<i64?>>(text)
+        print(len(failed))
+    } catch (fault: JSON.ParseError) {
+        print(fault == expected)
+    }
+}
+
+fn inspect() {
+    const ints = try! JSON.parse<Array<i64?>>("[null,9007199254740993,-9223372036854775808]")
+    print(ints[0] == null)
+    print(ints[1]!)
+    print(ints[2]!)
+    const strings = try! parseForward<Array<string?>>("[\"雪\",null,\"尾\"]")
+    print(strings[0]!)
+    print(strings[1] == null)
+    print(strings[2]!)
+    const flags = try! parseForward<Array<bool?>>("[null,false,true]")
+    print(flags[0] == null)
+    print(flags[1]!)
+    print(flags[2]!)
+    const nums = try! JSON.parse<Array<f64?>>("[0,-1e-400,null,1.25]")
+    print(nums[0]!)
+    print(1.0 / nums[1]!)
+    print(nums[2] == null)
+    print(nums[3]!)
+    const absent = try! parseForward<Array<f64?>?>("null")
+    print(absent == null)
+
+    checkError("[null,1.0]", JSON.ParseError.TypeMismatch)
+    checkError("[1,null,1e0]", JSON.ParseError.TypeMismatch)
+    checkError("[1,null,9223372036854775808]", JSON.ParseError.OutOfRange)
+    checkError("[true,]", JSON.ParseError.InvalidSyntax)
+    checkError("null", JSON.ParseError.TypeMismatch)
+    const record = try! JSON.parse<Labels>("{\"items\":[null,\"湾\"]}")
+    print(record.items[0] == null)
+    print(record.items[1]!)
+}
+
+inspect()

@@ -86,8 +86,9 @@ static bool lir_inline_array_single_owner_append(const XrLirModule *m, XrLirType
         (xr_lir_class_payload(m, element, NULL) && !xr_lir_class_storage(m, element)));
 }
 XR_FUNC bool xr_lir_inline_array_row_append(const XrLirModule *m, XrLirType element) {
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, element);
     return xr_lir_inline_array_aggregate_element(m, element) || (xr_lir_inline_array_ordinal(m, element) &&
-        (xr_lir_array_inner_element(m, element) || lir_inline_sum_element(xr_lir_internal_constructed_data(m, element))));
+        (xr_lir_array_inner_element(m, element) || lir_inline_sum_element(row) || xr_lir_nullable_array_row(m, element)));
 }
 XR_FUNC bool xr_lir_inline_array_push_element(const XrLirModule *m, XrLirType element) {
     return lir_inline_array_single_owner_append(m, element) || xr_lir_inline_array_row_append(m, element);
@@ -111,7 +112,7 @@ static bool lir_inline_array_element_supported(const XrLirModule *m, XrLirType t
     return (kind == XR_LIR_TYPE_RECORD && !data->class_payload_only) || kind == XR_LIR_TYPE_TUPLE ||
         (kind == XR_LIR_TYPE_CLASS && !xr_lir_class_storage(m, type)) ||
         kind == XR_LIR_TYPE_ARRAY_ELEMENT || xr_lir_json_scalar_type(m, type) || lir_json_path_segment(data) ||
-        lir_inline_sum_element(data);
+        lir_inline_sum_element(data) || xr_lir_nullable_array_row(m, type);
 }
 XR_FUNC bool xr_lir_internal_array_element(const XrLirModule *m, XrLirType type) {
     return xr_lir_internal_array_family(type) != UINT32_MAX ||

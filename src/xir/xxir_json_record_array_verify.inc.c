@@ -209,7 +209,7 @@ static XrXirStatus json_array_reader_scalar_tree(const XrXirTypes *types, const 
         row[1].op != XR_XIR_INVOKE || !json_array_reader_arguments(body, row + 1, 1) ||
         body->operands[row[1].args[0]] != json_array_reader_id(body, row)) return XR_XIR_BAD_TYPE;
     uint32_t child;
-    bool leaf = xr_xir_json_scalar_array_element(types, element) == scalar;
+    bool leaf = element == scalar || xr_xir_json_scalar_array_element(types, element) == scalar;
     if (leaf) {
         uint32_t reader;
         child = row[1].targets[0];

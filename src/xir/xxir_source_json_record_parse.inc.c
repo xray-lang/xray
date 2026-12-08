@@ -161,10 +161,11 @@ static bool source_json_parse_field_value(SourceContext *ctx, AstNode *node, con
             source_json_parse_pending_map(ctx, node, field->payload, field->map_element,
             token, decoder->unknown, depth, deferred);
     if (field->nested_scalar) {
-        XrXirType row_type;
+        XrXirType row_type = field->nested_scalar;
         uint32_t scalar_reader;
-        if (!source_array_element_type(ctx, field->nested_scalar, &row_type) ||
-            !source_json_record_field_reader(ctx, node, decoder, row_type, &scalar_reader)) return false;
+        if (!xr_xir_type_is_nullable(&ctx->types, row_type) &&
+            !source_array_element_type(ctx, row_type, &row_type)) return false;
+        if (!source_json_record_field_reader(ctx, node, decoder, row_type, &scalar_reader)) return false;
         const SourceJsonNestedArrayReader reader = {.scanner=field->reader,.scalar=scalar_reader,.leaf=field->nested_scalar,
             .bytes=decoder->bytes,.index=decoder->index,.indexed=decoder->indexed};
         return source_json_parse_nested_rows(ctx, node, token, field->payload, &reader,
@@ -360,7 +361,8 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
             .reader=UINT32_MAX,.index=i,.has_default=defaults.fields[i] != 0,
             .record_map_fields=input->record_map_fields &&
                 xr_xir_type_is_struct(&ctx->types, payload)};
-        XrXirType nested_scalar = decoder->nested_arrays && !class_plan ?
+        bool indexed_nullable_items = decoder->indexed && xir_json_nullable_scalar_array_element(&ctx->types, payload);
+        XrXirType nested_scalar = decoder->nested_arrays && !class_plan && !indexed_nullable_items ?
             xir_json_scalar_tree_leaf(&ctx->types, payload) : XR_XIR_UNIT;
         if (nested_scalar) {
             if (decoder->indexed) {

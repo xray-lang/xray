@@ -1430,13 +1430,16 @@ def run_json_nested_array_parse(args, work):
     floating = "public_nested_f64_array_parse"
     boolean = "public_nested_bool_array_parse"
     deep = "public_deep_scalar_array"
+    nullable = "public_lexical_nullable_array_elements"
     run_public_json_document(args, work / "warm-nested-array", integer)
     run_public_json_document(args, work / "warm-nested-f64-array", floating)
     run_public_json_document(args, work / "warm-nested-bool-array", boolean)
     run_cold_json_parse_cases(args, work, ((integer, "cold-nested-array"),
                                           (floating, "cold-nested-f64-array"),
-                                          (boolean, "cold-nested-bool-array")))
+                                          (boolean, "cold-nested-bool-array"),
+                                          (nullable, "cold-nullable-array-elements")))
     run_public_json_document(args, work / "warm-deep-array", deep)
+    run_public_json_document(args, work / "warm-nullable-array-elements", nullable)
     run_cold_json_parse_cases(args, work / "deep-array", ((deep, "cold-deep-array"),), require_path=True)
 
 
@@ -1650,6 +1653,11 @@ def run_json_materialized_nested_array_controls(args, work):
     run_public_json_document(args, work / "public-json-materialized-nested-bool-array", boolean)
     run_cold_json_parse_cases(args, work, ((floating, "cold-json-materialized-nested-f64-array"),
                                           (boolean, "cold-json-materialized-nested-bool-array")))
+    nullable = "public_materialized_nullable_array_elements"
+    run_public_json_document(args, work / "warm-nullable-array-elements", nullable)
+    run_public_json_document(args, work / "warm-encode-nullable-array-elements", "public_encode_nullable_array_elements")
+    run_cold_json_parse_cases(args, work / "nullable-array-elements", ((nullable, "cold-nullable-array-elements"),),
+                             require_path=True)
 
 
 def run_json_materialized_nested_array_field_controls(args, work):

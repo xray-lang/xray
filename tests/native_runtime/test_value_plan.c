@@ -229,6 +229,68 @@ static void nullable_values(void) {
     xrt_value_plan_drop(unit_optional); xrt_value_plan_drop(unit); xrt_value_plan_drop(outer); fixture_done(&f);
     puts("Nullable None true NULL inventory, nested Some owners and Unit payloads passed");
 }
+
+static void nullable_array_elements(void) {
+    typedef struct OptionalString { uint8_t present; XrtManagedHeader *owner; } OptionalString;
+    Fixture f; fixture_init(&f, SIZE_MAX, true);
+    const size_t offset = offsetof(OptionalString, owner);
+    XrtValuePlan *string = reference(&f, XRT_VALUE_STRING);
+    XrtValuePlan *row = new_plan(&f, (XrtValuePlanSpec){.kind=XRT_VALUE_NULLABLE,
+        .size=sizeof(OptionalString),.alignment=alignof(OptionalString),.owned_offsets=&offset,.owned_count=1,
+        .nullable={0,offset,string}});
+    const size_t array_owner = 0;
+    XrtValuePlan *array = new_plan(&f, (XrtValuePlanSpec){.kind=XRT_VALUE_ARRAY_INLINE,
+        .size=sizeof(void *),.alignment=alignof(void *),.owned_offsets=&array_owner,.owned_count=1,.element=row});
+    XrtManagedOps *ops = NULL;
+    OK(xrt_array_backing_inline_bind(f.billing, row, &ops));
+    OK(xrt_string_backing_create(f.frame, 0, &f.types, "text", 4, 4));
+    const int64_t integer = 3;
+    OK(xrt_array_backing_i64_create(f.frame, 1, &f.types, &integer, 1, 1));
+    XrtManagedHeader *text = NULL, *wrong = NULL, *current = NULL;
+    OK(xrt_managed_slot_borrow(f.frame, 0, &text));
+    OK(xrt_managed_slot_borrow(f.frame, 1, &wrong));
+    const OptionalString invalid[] = {{0,text},{2,text},{1,NULL},{1,wrong}};
+    const OptionalString valid[] = {{0,NULL},{1,text}};
+    const XrtPlace place = {.frame=f.frame,.slot=2,.nulls=XRT_PLACE_NONNULL};
+    XrtBillingStats baseline = xrt_billing_owner_stats(f.billing);
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i)
+        STATUS(xrt_array_backing_inline_create(f.frame, 2, ops, &invalid[i], 1, 1), XRT_MANAGED_ARGUMENT);
+    OK(xrt_managed_slot_borrow(f.frame, 2, &current));
+    CHECK(!current && xr_signed_rc_read(&text->references) == 1 && xr_signed_rc_read(&wrong->references) == 1);
+    same_bill(&f, baseline);
+    OK(xrt_array_backing_inline_create(f.frame, 2, ops, valid, 2, 3));
+    OK(xrt_managed_slot_borrow(f.frame, 2, &current));
+    CHECK(xr_signed_rc_read(&text->references) == 2);
+    baseline = xrt_billing_owner_stats(f.billing);
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i)
+        STATUS(xrt_array_backing_inline_aggregate_append(place, f.frame, 3, ops, row, &invalid[i]), XRT_MANAGED_ARGUMENT);
+    atomic_store(&text->references, INT32_MAX);
+    STATUS(xrt_array_backing_inline_aggregate_append(place, f.frame, 3, ops, row, &valid[1]), XRT_MANAGED_REFCOUNT);
+    CHECK(xr_signed_rc_read(&text->references) == INT32_MAX);
+    atomic_store(&text->references, 2);
+    XrtManagedHeader *after = NULL, *pending = NULL;
+    OK(xrt_managed_slot_borrow(f.frame, 2, &after));
+    OK(xrt_managed_slot_borrow(f.frame, 3, &pending));
+    CHECK(current == after && !pending && ((const XrtArrayBacking *)current)->length == 2 &&
+        xr_signed_rc_read(&wrong->references) == 1);
+    same_bill(&f, baseline);
+    OK(xrt_array_backing_inline_aggregate_append(place, f.frame, 3, ops, row, &valid[1]));
+    CHECK(((const XrtArrayBacking *)current)->length == 3 && xr_signed_rc_read(&text->references) == 3);
+    XrtManagedHeader *copied = NULL, *wrong_source = wrong;
+    STATUS(xrt_value_copy_empty(array, &wrong, &copied), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_value_move_empty(array, &wrong_source, &copied), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_value_publish(array, &wrong, f.billing), XRT_MANAGED_ARGUMENT);
+    CHECK(!copied && wrong_source == wrong && xr_signed_rc_read(&wrong->references) == 1);
+    OK(xrt_value_copy_empty(array, &current, &copied));
+    CHECK(copied == current);
+    xrt_value_drop(array, &copied);
+    xrt_managed_ops_drop(ops);
+    xrt_value_plan_drop(array);
+    xrt_value_plan_drop(row);
+    xrt_value_plan_drop(string);
+    fixture_done(&f);
+}
+
 typedef struct CodeAudit { _Atomic(size_t) retains, drops, finalized; bool reject; XrtBillingOwner *billing; size_t final_bytes; } CodeAudit;
 typedef struct CodeOwner { _Atomic(size_t) references; CodeAudit *audit; char *constants; } CodeOwner;
 static bool code_retain(void *context) {
@@ -1441,7 +1503,8 @@ int main(void) {
     raw_image_retirement(); raw_image_failures();
     empty_record_storage(); explicit_record_alignment();
     inline_frame_replacement();
-    inline_owners(); retain_failure_and_alias(); nullable_values(); typed_metadata_and_code(); function_shape_admission();
+    inline_owners(); retain_failure_and_alias(); nullable_values(); nullable_array_elements();
+    typed_metadata_and_code(); function_shape_admission();
     failures_and_admission(); deep_metadata();
     dynamic_sum_admission(); dynamic_sum_values(); optional_dynamic_sum(); nested_dynamic_sums(); dynamic_sum_image();
     record_with_task_array();

@@ -434,6 +434,13 @@ static inline XrLirType xr_lir_array_inner_element(const XrLirModule *m, XrLirTy
 static inline bool xr_lir_nested_array_backing(const XrLirModule *m, XrLirType element) {
     return xr_lir_array_inner_element(m, element) && xr_lir_inline_array_ordinal(m, element);
 }
+static inline bool xr_lir_nullable_array_row(const XrLirModule *m, XrLirType element) {
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, element);
+    if (!row || row->shape.kind != XR_LIR_TYPE_NULLABLE) return false;
+    XrLirType payload = row->shape.element;
+    return payload == XR_LIR_I1 || payload == XR_LIR_I64 ||
+        payload == XR_LIR_F64 || payload == XR_LIR_STRING;
+}
 static inline bool xr_lir_class_string_matrix_element(const XrLirModule *m, XrLirType element) {
     return xr_lir_array_inner_element(m, element) == XR_LIR_STRING && xr_lir_inline_array_ordinal(m, element);
 }
@@ -459,7 +466,8 @@ static inline bool xr_lir_class_inline_array_element(const XrLirModule *m, XrLir
 static inline bool xr_lir_record_array_element_supported(const XrLirModule *module, XrLirType element) {
     return element == XR_LIR_I64 || element == XR_LIR_STRING || element == XR_LIR_I1 || element == XR_LIR_F64 ||
         xr_lir_json_scalar_type(module, element) ||
-        xr_lir_nested_array_backing(module, element);
+        xr_lir_nested_array_backing(module, element) ||
+        (xr_lir_inline_array_ordinal(module, element) && xr_lir_nullable_array_row(module, element));
 }
 /* A record can keep a snapshot of the scheduler-leased Array. The common
  * value plan owns the backing; direct Task registers retain their own path. */
@@ -478,7 +486,7 @@ static inline bool xr_lir_internal_array_type(XrLirType type) {
 static inline bool xr_lir_internal_array_carrier(const XrLirModule *m, XrLirType type, XrLirType element) {
     return xr_lir_internal_array_element(m, element) &&
         (type != XR_LIR_ARRAY_REF || (element != XR_LIR_I1 && element != XR_LIR_RUNE &&
-            !xr_lir_array_inner_element(m, element)));
+            !xr_lir_array_inner_element(m, element) && !xr_lir_nullable_array_row(m, element)));
 }
 static inline bool xr_lir_internal_fixed_array_type(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
@@ -502,7 +510,8 @@ static inline bool xr_lir_invoke_array_owner_element(const XrLirModule *m, XrLir
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, element);
     return element == XR_LIR_I1 || element == XR_LIR_I64 || element == XR_LIR_F64 ||
         element == XR_LIR_STRING || xr_lir_json_scalar_type(m, element) ||
-        (xr_lir_array_inner_element(m, element) && xr_lir_inline_array_ordinal(m, element)) ||
+        (xr_lir_inline_array_ordinal(m, element) &&
+            (xr_lir_array_inner_element(m, element) || xr_lir_nullable_array_row(m, element))) ||
         (row && row->shape.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_array_aggregate_element(m, element));
 }
 static inline bool xr_lir_invoke_nominal_payload_type(const XrLirModule *m, XrLirType type) {
@@ -524,8 +533,9 @@ static inline bool xr_lir_invoke_landing_cell(const XrLirModule *m, const XrLirV
     return value->type == XR_LIR_MAP_JSON_CELL || xr_lir_local_map_binding_payload(m, value->type) ||
         (value->type == XR_LIR_ARRAY_CELL && (xr_lir_json_scalar_type(m, value->array_element) ||
             xr_lir_inline_array_aggregate_element(m, value->array_element) ||
-            (xr_lir_array_inner_element(m, value->array_element) &&
-                xr_lir_inline_array_ordinal(m, value->array_element))));
+            (xr_lir_inline_array_ordinal(m, value->array_element) &&
+                (xr_lir_array_inner_element(m, value->array_element) ||
+                    xr_lir_nullable_array_row(m, value->array_element)))));
 }
 
 /* Only anonymous single-payload ordinals can use the checked union ABI. */

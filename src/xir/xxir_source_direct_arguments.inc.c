@@ -125,7 +125,8 @@ static bool source_direct_arguments(SourceContext *ctx, AstNode *node,
          record_element != XR_XIR_UNIT ||
          xr_xir_nested_i64_array_element(&ctx->types, types[0]) != XR_XIR_UNIT);
     const bool lexical_scalar_tree = request->json_parse_classes && count == 1 &&
-        xir_json_direct_array_tree_leaf(&ctx->types, types[0]);
+        (xir_json_direct_array_tree_leaf(&ctx->types, types[0]) ||
+            xir_json_nullable_scalar_array_element(&ctx->types, types[0]));
     if (lexical_record || lexical_scalar_tree) {
         /* Only the governed source expansion can discharge this bound by
          * constructing from an authentic schema. No generic call is emitted. */

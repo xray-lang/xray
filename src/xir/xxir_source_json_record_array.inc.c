@@ -245,7 +245,8 @@ static bool source_json_parse_nested_rows(SourceContext *ctx, AstNode *node, Sou
     SourceValue indexed_arguments[] = {reader->bytes, reader->index, input};
     SourceValue *arguments = reader->indexed ? indexed_arguments : &input;
     uint32_t argument_count = reader->indexed ? 3u : 1u;
-    if (element == reader->leaf)
+    if (type == reader->leaf ||
+        (element == reader->leaf && !xr_xir_type_is_nullable(&ctx->types, reader->leaf)))
         return source_json_record_call(ctx, node, reader->scalar, arguments, argument_count, value, NULL);
 
     SourceValue tokens, store, place, zero, length, token, row;
@@ -283,12 +284,13 @@ static bool source_json_parse_nested_array(SourceContext *ctx, AstNode *node, co
     XrXirType leaf = xir_json_scalar_tree_leaf(&ctx->types, call->result);
     if (leaf == XR_XIR_UNIT)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON nested array reader requires an exact scalar leaf");
-    XrXirType scalar_array;
-    if (!source_array_element_type(ctx, leaf, &scalar_array)) return false;
+    XrXirType reader_result = leaf;
+    if (!xr_xir_type_is_nullable(&ctx->types, leaf) &&
+        !source_array_element_type(ctx, leaf, &reader_result)) return false;
     uint32_t scalar_reader;
-    XrXirStatus status = xir_json_codec_select_reader(&ctx->types, &ctx->json_parse, scalar_array, &scalar_reader);
+    XrXirStatus status = xir_json_codec_select_reader(&ctx->types, &ctx->json_parse, reader_result, &scalar_reader);
     if (status != XR_XIR_OK)
-        return source_fail(ctx, node, status, "JSON nested array lost its scalar Array reader");
+        return source_fail(ctx, node, status, "JSON array lost its exact scalar reader");
     const SourceJsonNestedArrayReader reader = {.scanner=scanner->index,.scalar=scalar_reader,.leaf=leaf};
     return source_json_parse_nested_rows(ctx, node, call->values[0], call->result, &reader,
         call->signature, 128, value);

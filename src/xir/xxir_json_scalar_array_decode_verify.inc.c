@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
- * Verify the private materialized integer array workers owned by JSON. */
+ * Verify the private materialized scalar array workers owned by JSON. */
 
 static bool json_materialized_array_arm(const XrXirFunction *body, const XrXirInstruction *ops,
     uint32_t input, XrXirJsonArm arm) {
@@ -26,6 +26,40 @@ static bool json_materialized_array_phi(const XrXirFunction *body, const XrXirIn
         operands[2] == second_block && operands[3] == json_array_reader_id(body, second);
 }
 
+static const XrXirInstruction *json_materialized_array_null_guard(const XrXirFunction *body, uint32_t block,
+    uint32_t offset, uint32_t input, XrXirType target, uint32_t absent) {
+    const XrXirInstruction *start = json_array_reader_block(body, block, offset + 5);
+    if (!start) return NULL;
+    const XrXirInstruction *guard = start + offset;
+    return json_materialized_array_arm(body, guard, input, XR_XIR_JSON_NULL_ARM) &&
+        guard[3].op == XR_XIR_NULLABLE_NONE && guard[3].type == target && guard[4].op == XR_XIR_BRANCH &&
+        guard[4].args[0] == json_array_reader_id(body, guard + 2) && guard[4].targets[0] == absent &&
+        guard[4].targets[1] == block + 1 ? guard + 3 : NULL;
+}
+
+static bool json_materialized_array_wrap(const XrXirFunction *body, const XrXirInstruction *ops, XrXirType type,
+    uint32_t target) {
+    return ops[1].op == XR_XIR_NULLABLE_SOME && ops[1].type == type && ops[1].args[0] == json_array_reader_id(body, ops) &&
+        ops[2].op == XR_XIR_JUMP && ops[2].targets[0] == target;
+}
+
+static bool json_materialized_array_optional_item(const XrXirTypes *types, const XrXirFunction *body,
+    uint32_t block, uint32_t input, XrXirType element, XrXirType payload, uint32_t mismatch, uint32_t *append) {
+    if (!xr_xir_json_implicit_scalar(payload)) return false;
+    uint32_t present = block + 2, join = block + 3;
+    const XrXirInstruction *none = json_materialized_array_null_guard(body, block, 1, input, element, join);
+    XrXirJsonArm arm = xr_xir_json_inject_arm(types, payload);
+    if (!none || !json_materialized_array_test(body, block + 1, 0, input, arm, mismatch)) return false;
+    const XrXirInstruction *some = json_array_reader_block(body, present, 3);
+    const XrXirInstruction *phi = json_array_reader_block(body, join, 3);
+    if (!some || !phi || some[0].op != XR_XIR_ENUM_GET || some[0].type != payload ||
+        some[0].immediate != (int64_t)arm || some[0].args[0] != input ||
+        !json_materialized_array_wrap(body, some, element, join) ||
+        !json_materialized_array_phi(body, phi, element, block, none, present, some + 1)) return false;
+    *append = join;
+    return true;
+}
+
 /* Each inner loop reads a child from the checked Array arm of its parent.
  * Only a successful append changes the loop's private destination. */
 static XrXirStatus json_materialized_array_rows(const XrXirTypes *types, const XrXirFunction *body,
@@ -47,16 +81,20 @@ static XrXirStatus json_materialized_array_rows(const XrXirTypes *types, const X
     JsonRecordArrayLoop loop;
     if (!json_array_reader_loop(body, block + 2, json_array_reader_id(body, seed + 6), json_array_reader_id(body, seed + 5),
             &loop) || loop.done >= limit) return XR_XIR_BAD_TYPE;
-    const XrXirInstruction *row = json_array_reader_block(body, loop.row, 5);
+    XrXirType element = xr_xir_array_element(types, type);
+    XrXirType nullable = xr_xir_nullable_element(types, element);
+    const XrXirInstruction *row = json_array_reader_block(body, loop.row, nullable ? 6 : 5);
     if (!row || row[0].op != XR_XIR_ARRAY_GET || row[0].type != XR_XIR_JSON_VALUE ||
         row[0].args[0] != json_array_reader_id(body, seed) || row[0].args[1] != loop.index) return XR_XIR_BAD_TYPE;
     uint32_t item = json_array_reader_id(body, row), child;
-    XrXirType element = xr_xir_array_element(types, type);
     const bool scalar = xr_xir_json_implicit_scalar(element);
     const XrXirJsonArm arm = xr_xir_json_inject_arm(types, element);
     if (scalar) {
         if (!json_materialized_array_test(body, loop.row, 1, item, arm, mismatch)) return XR_XIR_BAD_TYPE;
         child = loop.row + 1;
+    } else if (nullable) {
+        if (!json_materialized_array_optional_item(types, body, loop.row, item, element, nullable, mismatch, &child))
+            return XR_XIR_BAD_TYPE;
     } else {
         status = json_materialized_array_rows(types, body, loop.row, 1, item, element, loop.step, mismatch,
              depth - 1, &child, control, progress);
@@ -75,21 +113,6 @@ static XrXirStatus json_materialized_array_rows(const XrXirTypes *types, const X
         result->args[0] != json_array_reader_id(body, seed + 2)) return XR_XIR_BAD_TYPE;
     *complete = loop.done;
     return XR_XIR_OK;
-}
-
-static const XrXirInstruction *json_materialized_array_null_guard(const XrXirFunction *body, XrXirType target,
-    uint32_t present) {
-    const XrXirInstruction *guard = json_array_reader_block(body, 0, 5);
-    return guard && json_materialized_array_arm(body, guard, 0, XR_XIR_JSON_NULL_ARM) &&
-        guard[3].op == XR_XIR_NULLABLE_NONE && guard[3].type == target && guard[4].op == XR_XIR_BRANCH &&
-        guard[4].args[0] == json_array_reader_id(body, guard + 2) && guard[4].targets[0] == present &&
-        guard[4].targets[1] == 1 ? guard + 3 : NULL;
-}
-
-static bool json_materialized_array_wrap(const XrXirFunction *body, const XrXirInstruction *ops, XrXirType type,
-    uint32_t target) {
-    return ops[1].op == XR_XIR_NULLABLE_SOME && ops[1].type == type && ops[1].args[0] == json_array_reader_id(body, ops) &&
-        ops[2].op == XR_XIR_JUMP && ops[2].targets[0] == target;
 }
 
 static XrXirStatus json_materialized_array_blocks(const XrXirFunction *body, XrCompileRequestControl *control) {
@@ -122,7 +145,8 @@ static XrXirStatus json_scalar_array_decode_verify(const XrXirTypes *types, cons
     bool nullable = payload != target;
     uint32_t join = body->block_count - 1, mismatch = join - 1, present = mismatch - 1;
     uint32_t first = nullable ? 1 : 0, done;
-    const XrXirInstruction *explicit_null = nullable ? json_materialized_array_null_guard(body, target, present) : NULL;
+    const XrXirInstruction *explicit_null = nullable ?
+        json_materialized_array_null_guard(body, 0, 0, 0, target, present) : NULL;
     if (nullable && !explicit_null) return XR_XIR_BAD_TYPE;
     XrXirStatus status = json_materialized_array_rows(types, body, first, 0, 0, payload, nullable ? present : mismatch,
         mismatch, 128, &done, control, &progress);

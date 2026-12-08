@@ -44,7 +44,7 @@ def main() -> None:
                  "module_state_acyclic_class", "module_state_class_array", "module_state_inherited_class",
                  "module_state_class_nested_owners", "module_state_unit_enum", "module_state_enum_array",
                  "module_state_channel_pair", "module_state_optional_group", "module_state_rune",
-                 "module_state_json_nested_arrays",
+                 "module_state_json_nested_arrays", "module_state_nullable_array_elements",
                  "module_state_byte_sender_array", "module_state_string_map",
                  "module_state_unpublished", "module_state_unpublished_cycle",
                  "module_state_unpublished_const", "module_state_unpublished_array"):

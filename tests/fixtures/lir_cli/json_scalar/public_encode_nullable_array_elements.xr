@@ -1,0 +1,15 @@
+fn encode() {
+    const counts: Array<i64?> = [null, 9007199254740993]
+    const labels: Array<string?> = ["雪", null]
+    const readings: Array<f64?> = [-0.0, null, 1.25]
+    const flags: Array<bool?> = [true, null, false]
+    print(try! JSON.stringify(counts))
+    const value = JSON.value(labels)
+    const items = JSON.asArray(value)!
+    print(JSON.isNull(items[1]))
+    print(try! JSON.stringify(value))
+    print(try! JSON.stringify(readings))
+    print(try! JSON.stringify(flags))
+}
+
+encode()

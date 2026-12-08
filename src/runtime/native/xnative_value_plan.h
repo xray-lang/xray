@@ -220,6 +220,18 @@ static inline bool xrt_value_kind_is_nested_array_leaf(XrtValueKind kind) {
         kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING;
 }
 
+static inline bool xrt_value_kind_is_nullable_array_payload(XrtValueKind kind) {
+    return kind == XRT_VALUE_I64 || kind == XRT_VALUE_BOOL ||
+        kind == XRT_VALUE_F64 || kind == XRT_VALUE_STRING;
+}
+
+static inline XrtValueKind xrt_value_plan_nullable_array_payload(const XrtValuePlanSpec *shape) {
+    XrtValuePlanSpec payload;
+    return shape->kind == XRT_VALUE_NULLABLE && shape->nullable.element &&
+        xrt_value_plan_view(shape->nullable.element, &payload) == XRT_MANAGED_OK &&
+        xrt_value_kind_is_nullable_array_payload(payload.kind) ? payload.kind : XRT_VALUE_KIND_COUNT;
+}
+
 static inline bool xrt_value_plan_nested_array_element(const XrtValuePlanSpec *shape) {
     XrtValuePlanSpec inner;
     for (;;) {
@@ -294,7 +306,7 @@ static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *s
     return xrt_value_inline_array_element_supported(shape->kind, shape->class_storage) ||
         (shape->kind == XRT_VALUE_SUM && (shape->json_scalar || xrt_value_plan_path_segment(shape))) ||
         xrt_value_spec_payloadless_sum(shape) || xrt_value_plan_array_sum(shape) ||
-        xrt_value_plan_nested_array_element(shape);
+        xrt_value_plan_nested_array_element(shape) || xrt_value_plan_nullable_array_payload(shape) != XRT_VALUE_KIND_COUNT;
 }
 static inline bool xrt_value_plan_json_capture(const XrtValuePlanSpec *shape) {
     return shape->kind == XRT_VALUE_SUM && shape->json_scalar && shape->dynamic_owners &&

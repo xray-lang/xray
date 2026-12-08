@@ -228,7 +228,7 @@ static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcSt
     if (status != XRT_MANAGED_OK) return status;
 
     if (xrt_value_kind_has_fields(row->kind) || xrt_value_image_nested_array_element(activation->image, element - 1) ||
-        row->kind == XRT_VALUE_SUM) {
+        row->kind == XRT_VALUE_SUM || row->kind == XRT_VALUE_NULLABLE) {
         if (row->size > activation->snapshot_capacity) return XRT_MANAGED_ARGUMENT;
         status = rbc_value_inline_pack(module, stack, activation, args[1], element, activation->snapshots);
         if (status != XRT_MANAGED_OK) return status;
