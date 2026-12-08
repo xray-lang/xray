@@ -1620,6 +1620,7 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations, &failure, task_array_published_release, NULL) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations, &failure, task_array_published_release, &publication) == XRT_EXECUTION_COMPLETED);
     task_array_retired_lease_releases(locations);
+    task_array_lease_release_during_retirement(locations);
     CHECK(xrt_run_embedded(locations, &failure, task_array_release_local_result, NULL) == XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,string_observations,NULL)==XRT_EXECUTION_COMPLETED);
     XrtManagedHeader *observations[2] = {0};
