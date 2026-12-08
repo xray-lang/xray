@@ -41,5 +41,13 @@
     "exit": 0,
     "stdout": "2\nthird\nreplacement\nsecond\n",
     "stderr": ""
+  },
+  "record_field": {
+    "exit": 0,
+    "stdout": "2\nthird\neach row\nreplacement\nfirst\nsecond\n",
+    "stderr": ""
+  },
+  "reject_record_class_edge": {
+    "lowering_error": ":11:11: record field has no canonical physical carrier is not supported by LIR lowering yet"
   }
 }

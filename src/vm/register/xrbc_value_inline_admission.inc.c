@@ -35,11 +35,22 @@ static bool rbc_writable_class_scalar(const XrtValueImage *image, const XrtValue
             type->nullable_element<=image->type_count &&
             image->types[type->nullable_element-1].kind==XRT_VALUE_I64);
 }
+static bool rbc_class_record_array(const XrtValueImage *image, const XrtValueImageType *member) {
+    if (member->kind != XRT_VALUE_ARRAY_INLINE || !member->element || member->element > image->type_count) return false;
+    const XrtValueImageType *row = &image->types[member->element - 1];
+    if (row->kind != XRT_VALUE_RECORD || row->first_field > image->slot_count ||
+        row->field_count > image->slot_count - row->first_field || (row->field_count && !image->slots)) return false;
+    for (uint32_t i = 0; i < row->field_count; ++i) {
+        uint32_t type = image->slots[row->first_field + i].type;
+        if (!type || type >= member->element || !xrt_value_array_sum_field(image->types[type - 1].kind)) return false;
+    }
+    return true;
+}
 static bool rbc_class_inline_array(const XrtValueImage *image, const XrtValueImageType *member) {
     if (member->kind != XRT_VALUE_ARRAY_INLINE || !member->element || member->element > image->type_count)
         return false;
     const XrtValueImageType *element = &image->types[member->element - 1];
-    return (element->kind == XRT_VALUE_CLASS && !element->class_storage) ||
+    return (element->kind == XRT_VALUE_CLASS && !element->class_storage) || rbc_class_record_array(image, member) ||
         (xrt_value_image_recursive_array_pair(image, (uint32_t)(member - image->types)) &&
             xrt_value_image_array_sum_shape(image, member->element - 1)) ||
         (element->kind == XRT_VALUE_ARRAY_STRING && xrt_value_image_nested_array_element(image, member->element - 1));
@@ -292,7 +303,8 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
             rbc_class_string_operand(module,code,a.other,field->type,member->kind,false);
         bool inline_array = class_push && rbc_class_inline_array(image, member);
         bool replace_class_array = class_write && member->kind == XRT_VALUE_ARRAY_INLINE &&
-            member->element && member->element < field->type && xrt_value_image_ordinary_class(image, member->element);
+            member->element && member->element < field->type &&
+            (xrt_value_image_ordinary_class(image, member->element) || rbc_class_record_array(image, member));
         if (!inline_array && !replace_class_array && !rbc_writable_class_array(member->kind)) return false;
         if (class_write) return !a.window && rbc_value_inline_operand(module,code,function,a.other,field->type,false);
         if (!a.window || a.window>code->homes->workspace_count || !code->homes->workspaces) return false;

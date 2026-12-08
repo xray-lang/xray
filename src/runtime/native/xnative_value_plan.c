@@ -181,8 +181,16 @@ static bool class_recursive_array(const XrtValuePlanSpec *spec) {
     return spec->kind == XRT_VALUE_ARRAY_INLINE && xrt_value_plan_is_recursive_array_sum(spec->element);
 }
 
+static bool class_record_array(const XrtValuePlanSpec *spec) {
+    if (spec->kind != XRT_VALUE_ARRAY_INLINE || !spec->element || spec->element->class_payload_only) return false;
+    const XrtValuePlanSpec *row = &spec->element->view;
+    if (row->kind != XRT_VALUE_RECORD) return false;
+    for (size_t i = 0; i < row->field_count; ++i)
+        if (!xrt_value_array_sum_field(row->fields[i].type->view.kind)) return false;
+    return true;
+}
 static bool class_inline_array(const XrtValuePlanSpec *spec) {
-    return class_string_matrix(spec) || class_reference_array(spec) || class_recursive_array(spec);
+    return class_string_matrix(spec) || class_reference_array(spec) || class_record_array(spec) || class_recursive_array(spec);
 }
 
 static bool record_checked_array(const XrtValuePlanSpec *spec) {
@@ -232,7 +240,7 @@ static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
                 record_map_kind(spec->fields[i].type->view.kind) ||
                 record_checked_array(&spec->fields[i].type->view) ||
                 class_reference_array(&spec->fields[i].type->view) ||
-                class_recursive_array(&spec->fields[i].type->view)) return true;
+                class_recursive_array(&spec->fields[i].type->view) || class_record_array(&spec->fields[i].type->view)) return true;
     }
     return false;
 }
@@ -280,7 +288,7 @@ static bool plan_has_class_only_fields(const XrtValuePlanSpec *spec) {
         const XrtValueSlotSpec *field = &spec->fields[i];
         const XrtValuePlanSpec *member = &field->type->view;
         if (xrt_value_kind_is_atomic(member->kind) || class_only_field(member) || class_reference_array(member) ||
-            class_recursive_array(member) || xrt_value_plan_is_recursive_array_sum(field->type) ||
+            class_recursive_array(member) || class_record_array(member) || xrt_value_plan_is_recursive_array_sum(field->type) ||
             ((field->flags & XRT_VALUE_FIELD_MUTABLE) &&
                 (writable_class_map(member) || class_string_matrix(member) ||
                     writable_class_reference(member)))) return true;
@@ -306,7 +314,7 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
             readonly_class_map_kind(kind) || kind == XRT_VALUE_MAP_STRING_RECORD ||
             optional_readonly_class_map(&plan->view) ||
             kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING ||
-            record_nested_array(&plan->view) || class_reference_array(&plan->view) ||
+            record_nested_array(&plan->view) || class_reference_array(&plan->view) || class_record_array(&plan->view) ||
             xrt_value_spec_payloadless_sum(&plan->view))) ||
         class_recursive_array(&plan->view) || xrt_value_plan_is_recursive_array_sum(plan) ||
         kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_U8 ||
@@ -316,7 +324,7 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
             xrt_value_kind_is_atomic(kind) ||
             record_map_kind(kind) || record_checked_array(&plan->view) || xrt_value_kind_is_task_array(kind) ||
             class_only_field(&plan->view) ||
-            class_reference_array(&plan->view) || record_single_payload_enum(&plan->view))) ||
+            class_reference_array(&plan->view) || class_record_array(&plan->view) || record_single_payload_enum(&plan->view))) ||
         (kind == XRT_VALUE_NULLABLE && ((named && optional_record_map_field(&plan->view)) ||
             (!named && class_optional_enum(&plan->view)) || managed_nullable(plan, named) ||
             (scalar_optionals ? scalar_optional(plan) : xrt_value_spec_optional_i64(&plan->view))));
@@ -368,7 +376,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
             if ((type->json_scalar && !spec->record_json_fields) ||
                 (xrt_value_spec_optional_i64(type) && !spec->record_scalar_optionals) ||
                 xrt_value_kind_is_atomic(type->kind) || xrt_value_spec_payloadless_sum(type) ||
-                class_optional_enum(type) || class_reference_array(type) || class_recursive_array(type) ||
+                class_optional_enum(type) || class_reference_array(type) || class_record_array(type) || class_recursive_array(type) ||
                 xrt_value_plan_is_recursive_array_sum(field.type) ||
                 (field.flags && (writable_class_map(type) || class_string_matrix(type) ||
                     writable_class_reference(type)))) return false;
@@ -1123,7 +1131,7 @@ static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char
             leaf += shape->owned_count;
         } else {
             if ((check_leaf || record_map_kind(shape->kind) || record_checked_array(shape) ||
-                class_reference_array(shape) || class_recursive_array(shape) || xrt_value_kind_is_channel_endpoint(shape->kind) ||
+                class_reference_array(shape) || class_record_array(shape) || class_recursive_array(shape) || xrt_value_kind_is_channel_endpoint(shape->kind) ||
                 xrt_value_kind_is_task_array(shape->kind)) &&
                 (offset || !class_leaf_matches(part, payload_child(bytes, 0), class_field))) return false;
             ++leaf;

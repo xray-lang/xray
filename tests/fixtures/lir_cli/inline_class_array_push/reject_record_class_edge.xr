@@ -1,0 +1,15 @@
+class Entry {
+    label: string
+    init(label: string) { this.label = label }
+}
+struct Row { entry: Entry }
+class Table {
+    rows: Array<Row>
+    init() { this.rows = [] }
+}
+fn run() {
+    const table = Table()
+    table.rows.push(Row{ entry: Entry("kept") })
+    print(len(table.rows))
+}
+run()

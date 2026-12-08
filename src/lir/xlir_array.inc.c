@@ -58,6 +58,22 @@ XR_FUNC bool xr_lir_class_enum_payload(const XrLirModule *m, XrLirType type) {
     return row && !xr_lir_json_scalar_type(m, type) && lir_inline_sum_element(row);
 }
 
+XR_FUNC bool xr_lir_class_record_array_element(const XrLirModule *m, XrLirType type) {
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    if (!row || row->shape.kind != XR_LIR_TYPE_RECORD || row->class_payload_only ||
+        !xr_lir_inline_array_ordinal(m, type)) return false;
+    const XrLirRecordField *fields;
+    uint32_t count;
+    if (xr_lir_aggregate_fields(m, type, &fields, &count) != XR_LIR_OK) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        XrLirRecordField field = fields[i];
+        if (field.type == XR_LIR_ARRAY && xr_lir_internal_array_family(field.array_element) < XR_LIR_ARRAY_VALUE_FAMILIES)
+            continue;
+        if (field.type != XR_LIR_STRING && lir_pod_scalar(field.type) >= XR_POD_SCALAR_COUNT) return false;
+    }
+    return true;
+}
+
 /* Synchronous typed returns can use the same finite active-arm owner
  * plans already admitted for ordinary inline Array rows. */
 XR_FUNC bool xr_lir_invoke_owned_sum_type(const XrLirModule *m, XrLirType type) {

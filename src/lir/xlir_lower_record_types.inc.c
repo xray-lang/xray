@@ -276,7 +276,9 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 bool class_element = element && xr_xir_type_is_class(c->source->types, element);
                 bool recursive_element = (class_field || tuple) && element && !class_element &&
                     lower_inline_array_enum(c, element, true);
-                if (class_element || recursive_element) {
+                XrXirTypeDescription value_row = {0};
+                bool record_element = (class_field || tuple) && element && lower_record_description(c, element, &value_row);
+                if (class_element || recursive_element || record_element) {
                     XrLirType physical = lower_constructed_type(c, element);
                     if (physical) {
                         if (!xr_lir_class_storage(c->module, physical)) {

@@ -1920,7 +1920,7 @@ static bool lower_writable_class_field(Lower *c, XrXirType type, uint64_t index,
             xr_lir_class_string_field_supported(c->module, field->type))) ||
             xr_lir_json_map_element(c->module, field->type) ||
             (field->type == XR_LIR_ARRAY && (xr_lir_writable_class_array_element_supported(field->array_element) ||
-                (whole ? xr_lir_class_reference_array_element(c->module, field->array_element) :
+                (whole ? xr_lir_class_replaceable_inline_element(c->module, field->array_element) :
                     xr_lir_class_inline_array_element(c->module, field->array_element)))));
 }
 

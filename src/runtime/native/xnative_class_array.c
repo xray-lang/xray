@@ -28,8 +28,13 @@ XR_FUNCDEF XrtManagedStatus xrt_class_array_field_replace(const XrtClassFieldAcc
     XrtClassArrayBinding binding;
     XrtManagedStatus status = xrt_class_array_binding(access, &binding);
     if (status != XRT_MANAGED_OK) return status;
-    bool matches = binding.element ?
-        xrt_array_backing_inline_exact_class_rows(incoming, binding.element) : xrt_backing_array_matches(incoming, binding.kind);
+    bool matches;
+    if (binding.element) {
+        XrtValuePlanSpec shape;
+        if (xrt_value_plan_view(binding.element, &shape) != XRT_MANAGED_OK) return XRT_MANAGED_ARGUMENT;
+        matches = shape.kind == XRT_VALUE_RECORD ? xrt_array_backing_inline_matches(incoming, binding.element) :
+            xrt_array_backing_inline_exact_class_rows(incoming, binding.element);
+    } else matches = xrt_backing_array_matches(incoming, binding.kind);
     if (!matches) return XRT_MANAGED_ARGUMENT;
     const XrtExternalOwner *field = &binding.field;
     XrtManagedSlotLocation guard = {.busy=field->busy};

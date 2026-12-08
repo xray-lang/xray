@@ -141,8 +141,9 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
     uint32_t item = repeat || set ? 2u : 1u;
     XrLirType item_type = edit ? c_value_type(c, v->operands[item]) : XR_LIR_TYPE_INVALID;
     bool string_item = item_type == XR_LIR_STRING;
-    bool sum_item = push && xr_lir_recursive_array_sum_type(c->request->module, item_type);
-    bool row_item = push && (sum_item || item_type == XR_LIR_ARRAY || xr_lir_class_payload(c->request->module, item_type, NULL));
+    bool value_row = push && (xr_lir_recursive_array_sum_type(c->request->module, item_type) ||
+        xr_lir_class_record_array_element(c->request->module, item_type));
+    bool row_item = push && (value_row || item_type == XR_LIR_ARRAY || xr_lir_class_payload(c->request->module, item_type, NULL));
     if (push) operation = string_item ? "push_string" : row_item ? "push_row" : "push";
     if (repeat) operation = "repeat_bytes";
     if (set) operation = string_item ? "set_string" : "set_i64";
@@ -159,9 +160,9 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
     }
     if (!read) {
         c_text(c, string_item ? ", (const XrtStringBacking *)" :
-            sum_item ? ", &" : row_item ? ", (const XrtManagedHeader *[]){(const XrtManagedHeader *)" : ", ");
+            value_row ? ", &" : row_item ? ", (const XrtManagedHeader *[]){(const XrtManagedHeader *)" : ", ");
         c_value(c, v->operands[item]);
-        if (row_item && !sum_item) c_text(c, "}");
+        if (row_item && !value_row) c_text(c, "}");
     }
     if (checked) c_text(c, ");\n");
     else c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
