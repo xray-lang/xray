@@ -74,13 +74,18 @@ static inline XrXirType xir_json_class_array_element(const XrXirTypes *types, Xr
 static inline XrXirType xir_json_constructor_reader_schema(const XrXirTypes *types, XrXirType type) {
     return xr_xir_type_is_class(types, type) ? type : xir_json_class_array_element(types, type);
 }
-/* Bool, F64 and String readers admit exactly two Array levels. */
-static inline XrXirType xir_json_direct_matrix_leaf(const XrXirTypes *types, XrXirType type) {
-    XrXirType leaf = xir_json_array_element(types, xir_json_array_element(types, type));
-    return leaf == XR_XIR_BOOL || leaf == XR_XIR_F64 || leaf == XR_XIR_STRING ? leaf : XR_XIR_UNIT;
+/* Non-integer trees use the direct scalar reader at every supported depth. */
+static inline XrXirType xir_json_direct_array_tree_leaf(const XrXirTypes *types, XrXirType type) {
+    XrXirType row = xir_json_array_element(types, type);
+    for (uint32_t depth = 0; depth < 128 && row != XR_XIR_UNIT; ++depth) {
+        XrXirType leaf = xir_json_array_element(types, row);
+        if (leaf == XR_XIR_BOOL || leaf == XR_XIR_F64 || leaf == XR_XIR_STRING) return leaf;
+        row = leaf;
+    }
+    return XR_XIR_UNIT;
 }
 static inline XrXirType xir_json_scalar_tree_leaf(const XrXirTypes *types, XrXirType type) {
-    XrXirType leaf = xir_json_direct_matrix_leaf(types, type);
+    XrXirType leaf = xir_json_direct_array_tree_leaf(types, type);
     if (leaf != XR_XIR_UNIT) return leaf;
     return xr_xir_nested_i64_array_element(types, type) ? XR_XIR_I64 : XR_XIR_UNIT;
 }

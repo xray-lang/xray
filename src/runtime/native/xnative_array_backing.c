@@ -360,15 +360,12 @@ static XrtManagedStatus array_inline_dynamic_create(XrtManagedFrame *frame, size
     return array_finish(frame, slot, (XrtArrayBacking *)payload, count, XRT_MANAGED_OK);
 }
 
-static bool array_inline_matrix_row_valid(XrtValueKind kind, const void *row) {
+static bool array_inline_nested_row_valid(const XrtValuePlanSpec *shape, const void *row) {
     XrtManagedHeader *owner = NULL;
     memcpy(&owner, row, sizeof(owner));
-    switch (kind) {
-    case XRT_VALUE_ARRAY_BOOL: return xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_BOOL);
-    case XRT_VALUE_ARRAY_F64: return xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_F64);
-    case XRT_VALUE_ARRAY_STRING: return xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_STRING);
-    default: return false;
-    }
+    if (shape->kind == XRT_VALUE_ARRAY_INLINE)
+        return xrt_array_backing_inline_matches(owner, shape->element);
+    return xrt_backing_array_matches(owner, xrt_backing_array_kind_from_value(shape->kind));
 }
 
 XR_FUNCDEF bool xrt_array_backing_sum_row_valid(const XrtValuePlanSpec *shape, const unsigned char *row) {
@@ -419,9 +416,9 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(XrtManagedFrame *fra
     }
     if (element.dynamic_owners)
         return array_inline_dynamic_create(frame, slot, ops, spec, rows, count, capacity, bytes);
-    if (xrt_value_kind_is_matrix_row(element.kind)) {
+    if (element.kind == XRT_VALUE_ARRAY_INLINE || xrt_value_kind_is_nested_array_leaf(element.kind)) {
         for (size_t row = 0; row < count; ++row)
-            if (!array_inline_matrix_row_valid(element.kind, (const unsigned char *)rows + row * spec->stride))
+            if (!array_inline_nested_row_valid(&element, (const unsigned char *)rows + row * spec->stride))
                 return XRT_MANAGED_ARGUMENT;
     }
     if (element.kind == XRT_VALUE_CLASS) {
@@ -659,7 +656,8 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace b
     if (!row || layout->code.context != element || (!xrt_value_kind_has_fields(shape.kind) &&
         !xrt_value_plan_nested_array_element(&shape) && !enumeration) ||
         (enumeration && !xrt_array_backing_sum_row_valid(&shape, row)) ||
-        (xrt_value_kind_is_matrix_row(shape.kind) && !array_inline_matrix_row_valid(shape.kind, row)))
+        ((shape.kind == XRT_VALUE_ARRAY_INLINE || xrt_value_kind_is_nested_array_leaf(shape.kind)) &&
+            !array_inline_nested_row_valid(&shape, row)))
         return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, frame, temporary, ops, (InlineArrayEdit){.layout=layout, .row=row, .aggregate=true});
 }

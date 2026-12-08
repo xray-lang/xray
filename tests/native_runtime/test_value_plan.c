@@ -1267,7 +1267,7 @@ static void nested_array_aggregate_fields(void) {
     fixture_done(&fixture);
 }
 
-static void matrix_record_sum_owners(Fixture *fixture, XrtValuePlan *matrix, XrtManagedHeader *valid,
+static void matrix_sum_owners(Fixture *fixture, XrtValuePlan *matrix, XrtManagedHeader *valid,
     XrtManagedHeader *wrong) {
     struct MatrixRecordSum {
         uint8_t tag;
@@ -1279,21 +1279,29 @@ static void matrix_record_sum_owners(Fixture *fixture, XrtValuePlan *matrix, Xrt
         .size=sizeof(void *),.alignment=alignof(void *),.owned_offsets=&owner_at,.owned_count=1,
         .fields=&record_field,.field_count=1});
     XrtValuePlan *string = reference(fixture, XRT_VALUE_STRING);
-    const XrtValueSlotSpec fields[] = {{.type=string,.offset=payload},{.type=record,.offset=payload}};
-    const XrtValueSumVariantSpec variants[] = {{0,1},{1,1}};
-    XrtValuePlan *sum = new_plan(fixture, (XrtValuePlanSpec){.kind=XRT_VALUE_SUM,
-        .size=sizeof(struct MatrixRecordSum),.alignment=alignof(struct MatrixRecordSum),
-        .dynamic_owners=true,.fields=fields,.field_count=2,.sum={0,1,payload,variants,2}});
-    struct MatrixRecordSum rejected = {1,wrong}, retained = {1,valid}, copied = {0};
-    int32_t wrong_refs = xr_signed_rc_read(&wrong->references);
-    STATUS(xrt_value_copy_empty(sum, &rejected, &copied), XRT_MANAGED_ARGUMENT);
-    STATUS(xrt_value_move_empty(sum, &rejected, &copied), XRT_MANAGED_ARGUMENT);
-    STATUS(xrt_value_publish(sum, &rejected, fixture->billing), XRT_MANAGED_ARGUMENT);
-    CHECK(!copied.payload && rejected.payload == wrong && xr_signed_rc_read(&wrong->references) == wrong_refs);
-    OK(xrt_value_copy_empty(sum, &retained, &copied));
-    CHECK(copied.tag == 1 && copied.payload == valid);
-    xrt_value_drop(sum, &copied);
-    xrt_value_plan_drop(sum);
+    const XrtValueSlotSpec record_fields[] = {{.type=string,.offset=payload},{.type=record,.offset=payload}};
+    const XrtValueSlotSpec matrix_field = {.type=matrix,.offset=payload};
+    const XrtValueSumVariantSpec record_variants[] = {{0,1},{1,1}};
+    const XrtValueSumVariantSpec matrix_variants[] = {{0,0},{0,1}};
+    const XrtValuePlanSpec sums[] = {
+        {.kind=XRT_VALUE_SUM,.size=sizeof(struct MatrixRecordSum),.alignment=alignof(struct MatrixRecordSum),
+            .dynamic_owners=true,.fields=record_fields,.field_count=2,.sum={0,1,payload,record_variants,2}},
+        {.kind=XRT_VALUE_SUM,.size=sizeof(struct MatrixRecordSum),.alignment=alignof(struct MatrixRecordSum),
+            .dynamic_owners=true,.fields=&matrix_field,.field_count=1,.sum={0,1,payload,matrix_variants,2}},
+    };
+    for (size_t i = 0; i < sizeof(sums) / sizeof(*sums); ++i) {
+        XrtValuePlan *sum = new_plan(fixture, sums[i]);
+        struct MatrixRecordSum rejected = {1,wrong}, retained = {1,valid}, copied = {0};
+        int32_t wrong_refs = xr_signed_rc_read(&wrong->references);
+        STATUS(xrt_value_copy_empty(sum, &rejected, &copied), XRT_MANAGED_ARGUMENT);
+        STATUS(xrt_value_move_empty(sum, &rejected, &copied), XRT_MANAGED_ARGUMENT);
+        STATUS(xrt_value_publish(sum, &rejected, fixture->billing), XRT_MANAGED_ARGUMENT);
+        CHECK(!copied.payload && rejected.payload == wrong && xr_signed_rc_read(&wrong->references) == wrong_refs);
+        OK(xrt_value_copy_empty(sum, &retained, &copied));
+        CHECK(copied.tag == 1 && copied.payload == valid);
+        xrt_value_drop(sum, &copied);
+        xrt_value_plan_drop(sum);
+    }
     xrt_value_plan_drop(string);
     xrt_value_plan_drop(record);
 }
@@ -1306,10 +1314,9 @@ static void nested_matrix_keeps_exact_backing(XrtValueKind kind) {
     const size_t owner_at = 0;
     XrtValuePlanSpec outer_spec = {.kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(void *),
         .alignment=alignof(void *),.owned_offsets=&owner_at,.owned_count=1,.element=row_plan};
-    XrtValuePlan *matrix = new_plan(&fixture, outer_spec), *rejected = NULL;
+    XrtValuePlan *matrix = new_plan(&fixture, outer_spec);
     outer_spec.element = matrix;
-    STATUS(xrt_value_plan_new(fixture.billing, &outer_spec, &rejected), XRT_MANAGED_ARGUMENT);
-    CHECK(!rejected);
+    XrtValuePlan *nested = new_plan(&fixture, outer_spec);
     XrtManagedOps *rows = NULL, *integers = NULL;
     OK(xrt_array_backing_inline_bind(fixture.billing, row_plan, &rows));
     OK(xrt_array_backing_inline_bind(fixture.billing, integer_row, &integers));
@@ -1392,7 +1399,36 @@ static void nested_matrix_keeps_exact_backing(XrtValueKind kind) {
     OK(xrt_value_copy_empty(matrix, &current, &copied));
     CHECK(copied == current);
     xrt_value_drop(matrix, &copied);
-    matrix_record_sum_owners(&fixture, matrix, current, wrong_outer);
+    matrix_sum_owners(&fixture, matrix, current, wrong_outer);
+
+    OK(xrt_managed_slot_drop(fixture.frame, 0));
+    OK(xrt_managed_slot_drop(fixture.frame, 1));
+    XrtManagedOps *matrices = NULL;
+    OK(xrt_array_backing_inline_bind(fixture.billing, matrix, &matrices));
+    const XrtPlace nested_binding = {.frame=fixture.frame,.slot=0,.nulls=XRT_PLACE_NONNULL};
+    const XrtManagedHeader *const matrix_inputs[] = {current, wrong_outer};
+    baseline = xrt_billing_owner_stats(fixture.billing);
+    STATUS(xrt_array_backing_inline_create(fixture.frame, 0, matrices, matrix_inputs, 2, 2), XRT_MANAGED_ARGUMENT);
+    XrtManagedHeader *tree = NULL;
+    OK(xrt_managed_slot_borrow(fixture.frame, 0, &tree));
+    CHECK(!tree && xr_signed_rc_read(&wrong_outer->references) == wrong_refs);
+    same_bill(&fixture, baseline);
+    OK(xrt_array_backing_inline_create(fixture.frame, 0, matrices, &current, 1, 2));
+    OK(xrt_managed_slot_borrow(fixture.frame, 0, &tree));
+    baseline = xrt_billing_owner_stats(fixture.billing);
+    STATUS(xrt_array_backing_inline_aggregate_append(nested_binding, fixture.frame, 1, matrices, matrix, &wrong_outer),
+        XRT_MANAGED_ARGUMENT);
+    OK(xrt_managed_slot_borrow(fixture.frame, 1, &temporary));
+    CHECK(!temporary && ((const XrtArrayBacking *)tree)->length == 1 &&
+        xr_signed_rc_read(&wrong_outer->references) == wrong_refs);
+    same_bill(&fixture, baseline);
+    OK(xrt_array_backing_inline_aggregate_append(nested_binding, fixture.frame, 1, matrices, matrix, &current));
+    CHECK(((const XrtArrayBacking *)tree)->length == 2);
+    OK(xrt_value_copy_empty(nested, &tree, &copied));
+    CHECK(copied == tree);
+    xrt_value_drop(nested, &copied);
+    xrt_managed_ops_drop(matrices);
+    xrt_value_plan_drop(nested);
     xrt_managed_ops_drop(integers);
     xrt_managed_ops_drop(rows);
     xrt_value_plan_drop(matrix);

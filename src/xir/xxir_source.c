@@ -1587,8 +1587,7 @@ static bool source_function_call(SourceContext *ctx,AstNode *node,SourceName *bi
     XrXirType optional_payload = lexical_parse ? xr_xir_nullable_element(&ctx->types, prepared.result) : XR_XIR_UNIT;
     XrXirType record_map = lexical_parse ?
         xir_json_record_map_element(&ctx->types, optional_payload ? optional_payload : prepared.result) : XR_XIR_UNIT;
-    bool nested_array = lexical_parse && (xr_xir_nested_i64_array_element(&ctx->types, prepared.result) ||
-        xir_json_direct_matrix_leaf(&ctx->types, prepared.result));
+    bool nested_array = lexical_parse && xir_json_scalar_tree_leaf(&ctx->types, prepared.result);
     if (lexical_parse && (xr_xir_type_is_struct(&ctx->types, prepared.result) || classes || optional_record ||
             record_element || record_map || nested_array)) {
         if (!source_query_reference(ctx,reference,binding,target,XR_XIR_SOURCE_CALL) ||
@@ -1932,13 +1931,13 @@ static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
     }
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
     const bool schema = source_json_schema_decoding(&ctx->types, target, !from_object);
-    const bool direct_matrix = !from_object && xir_json_direct_matrix_leaf(&ctx->types,
+    const bool direct_array = !from_object && xir_json_direct_array_tree_leaf(&ctx->types,
         xir_json_scalar_tree_payload(&ctx->types, target)) != XR_XIR_UNIT;
     bool deferred = false;
     if (!source_json_deferred_decode(ctx, node, target, from_object ?
             "JSON.decodeObject requires a JSON.Decodable type parameter" :
             "JSON.decode requires a JSON.Decodable type parameter", &deferred)) return false;
-    if (!deferred && !schema && !direct_matrix && target != XR_XIR_JSON_VALUE && arm == XR_XIR_JSON_ARM_COUNT)
+    if (!deferred && !schema && !direct_array && target != XR_XIR_JSON_VALUE && arm == XR_XIR_JSON_ARM_COUNT)
         return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON decoding target has no admitted decoder");
 
     XrXirType input_type = XR_XIR_JSON_VALUE;
@@ -1985,9 +1984,9 @@ static bool source_json_decode_call(SourceContext *ctx, AstNode *node,
     if (!bound[0]) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON decoding requires its value argument");
 
     if (deferred) return source_json_deferred_projection(ctx, node, target, input, bound[1] ? &policy_value : NULL, value);
-    if (schema || direct_matrix)
+    if (schema || direct_array)
         return source_json_decode_checked(ctx, node, target, input, bound[1] ? &policy_value : NULL,
-            direct_matrix, value);
+            direct_array, value);
 
     /* Exact decoder targets have no schema fields for the policy to filter. */
     if (!from_object && target != XR_XIR_JSON_VALUE)
@@ -2022,8 +2021,8 @@ static bool source_json_get_call(SourceContext *ctx, AstNode *node,
         target = xr_xir_nullable_element(&ctx->types, context.type);
     }
     XrXirJsonArm arm = xr_xir_json_inject_arm(&ctx->types, target);
-    const bool direct_matrix = xir_json_direct_matrix_leaf(&ctx->types, target) != XR_XIR_UNIT;
-    const bool schema = direct_matrix || source_json_schema_decoding(&ctx->types, target, true);
+    const bool direct_array = xir_json_direct_array_tree_leaf(&ctx->types, target) != XR_XIR_UNIT;
+    const bool schema = direct_array || source_json_schema_decoding(&ctx->types, target, true);
     bool deferred;
     if (!source_json_deferred_decode(ctx, node, target,
             "JSON.get requires a JSON.Decodable type parameter", &deferred)) return false;
@@ -2049,7 +2048,7 @@ static bool source_json_get_call(SourceContext *ctx, AstNode *node,
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_UNWRAP,.type=XR_XIR_JSON_VALUE,
             .args={found.id}}, &payload)) return false;
     bool decoded = deferred ? source_json_deferred_projection(ctx, node, target, payload, NULL, &matching) :
-        schema ? source_json_decode_checked(ctx, node, target, payload, NULL, direct_matrix, &matching) :
+        schema ? source_json_decode_checked(ctx, node, target, payload, NULL, direct_array, &matching) :
         source_json_project_optional(ctx, payload, arm, target, &matching);
     if (!decoded) return false;
     uint32_t match_block = body->current_block.identity, match_jump = body->count, missing = body->block_count;
@@ -2099,7 +2098,7 @@ static bool source_json_require_call(SourceContext *ctx, AstNode *node,
             "JSON.require requires a JSON.Decodable type parameter", &deferred)) return false;
     const bool project = deferred || (!array_reader &&
         (source_json_schema_decoding(&ctx->types, target, true) ||
-            xir_json_direct_matrix_leaf(&ctx->types, target) != XR_XIR_UNIT));
+            xir_json_direct_array_tree_leaf(&ctx->types, target) != XR_XIR_UNIT));
     const char *name = array_reader ? array_reader :
         (target == XR_XIR_JSON_VALUE || project) ? "jsonRequirePathValue" :
         arm < XR_XIR_JSON_ARM_COUNT ? readers[arm] : NULL;

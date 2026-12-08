@@ -295,8 +295,7 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         XrLirType nested = xr_lir_array_inner_element(m, shape.element);
         if (shape.count || shape.element >= XR_LIR_TYPE_COUNT + ordinal ||
             (shape.element != XR_LIR_I64 && shape.element != XR_LIR_F64 && shape.element != XR_LIR_I1 &&
-                shape.element != XR_LIR_STRING &&
-                (!nested || nested == XR_LIR_F64 || nested == XR_LIR_I1 || nested == XR_LIR_STRING)))
+                shape.element != XR_LIR_STRING && !nested))
             return false;
         *output = (XrLirTypeLayout){0, 1, 0, false};
         return true;

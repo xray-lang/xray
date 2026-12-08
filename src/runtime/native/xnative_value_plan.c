@@ -226,7 +226,7 @@ static bool plan_local_channel(const XrtValuePlanSpec *spec) {
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
     if (spec->kind == XRT_VALUE_MAP_STRING_BOOL || spec->kind == XRT_VALUE_MAP_STRING_F64 ||
         spec->kind == XRT_VALUE_MAP_STRING_I64 ||
-        (spec->kind == XRT_VALUE_ARRAY_INLINE && xrt_value_kind_is_matrix_row(spec->element->view.kind)) ||
+        record_nested_array(spec) ||
         xrt_value_kind_is_atomic(spec->kind) ||
         xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
     if (spec->kind == XRT_VALUE_NULLABLE) {
@@ -581,7 +581,8 @@ static bool sum_valid(const XrtValuePlanSpec *spec) {
             if (!slot->type || slot->type->class_payload_only || slot->name || slot->name_length || slot->flags) return false;
             const XrtValuePlanSpec *child = &slot->type->view;
             if (!child->size || !child->alignment || (slot->type->checked_leaf_owners &&
-                child->kind != XRT_VALUE_RECORD && !xrt_value_plan_collection_union(spec)) ||
+                child->kind != XRT_VALUE_RECORD && !record_nested_array(child) &&
+                !xrt_value_plan_collection_union(spec)) ||
                 (child->kind == XRT_VALUE_JSON_CONTAINER && !spec->json_scalar)) return false;
             if (!xrt_value_spec_owner_free(child)) dynamic = true;
             if (child->alignment > alignment) alignment = child->alignment;
@@ -1692,8 +1693,9 @@ static bool owner_tags_valid(const XrtValuePlan *plan, const unsigned char *payl
                 !xrt_array_backing_inline_matches(payload_child(inner, 0), child->view.element)) return false;
         } else if (live && child->view.kind == XRT_VALUE_ARRAY_STRING &&
             !xrt_backing_array_matches(payload_child(inner, 0), XRT_BACKING_ARRAY_STRING)) return false;
-        /* Records retain their checked leaf backings in the selected sum arm. */
-        if (live && child->view.kind == XRT_VALUE_RECORD && child->checked_leaf_owners &&
+        /* Validate exact backing plans for the selected sum arm. */
+        if (live && child->checked_leaf_owners &&
+            (child->view.kind == XRT_VALUE_RECORD || record_nested_array(&child->view)) &&
             !aggregate_owners_match(child, inner, false)) return false;
     }
     return true;

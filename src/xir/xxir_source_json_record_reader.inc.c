@@ -53,11 +53,11 @@ static bool source_json_record_reader_body(SourceContext *ctx, AstNode *site, ui
     XrXirType scalar_tree = xir_json_scalar_tree_payload(&ctx->types,
         mode == XR_XIR_INVOKE_JSON_PARSE ? declaration->result : target);
     /* Arrays have no object-field policy. The ordinary call still evaluates its arguments. */
-    bool direct_matrix = xir_json_direct_matrix_leaf(&ctx->types, scalar_tree) != XR_XIR_UNIT;
+    bool direct_array = xir_json_direct_array_tree_leaf(&ctx->types, scalar_tree) != XR_XIR_UNIT;
     bool decoded = scalar_tree && mode == XR_XIR_JSON_DECODE_OBJECT ?
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_NULLABLE_NONE,.type=declaration->result}, &result) :
         target ? source_json_decode_checked(ctx, site, target, formals[0], scalar_tree ? NULL : &formals[1],
-            direct_matrix, &result) :
+            direct_array, &result) :
         mode == XR_XIR_JSON_PARSE_WITH_REST ? source_json_parse_rest_value(ctx, site,
             xir_json_with_rest_payload(&ctx->types, declaration->result), declaration->result, formals, classes, &result) :
         nullable ? source_json_parse_optional_record(ctx, site, &input, classes, nullable, &result) :

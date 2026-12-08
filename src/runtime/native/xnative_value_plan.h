@@ -215,19 +215,17 @@ static inline bool xrt_value_json_union_map_kind(XrtValueKind kind) {
         kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING;
 }
 
-/* Bool, F64 and String rows are admitted only in a two-level Array. */
-static inline bool xrt_value_kind_is_matrix_row(XrtValueKind kind) {
-    return kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING;
+static inline bool xrt_value_kind_is_nested_array_leaf(XrtValueKind kind) {
+    return kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_BOOL ||
+        kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING;
 }
 
 static inline bool xrt_value_plan_nested_array_element(const XrtValuePlanSpec *shape) {
-    const XrtValuePlanSpec *element = shape;
     XrtValuePlanSpec inner;
     for (;;) {
         if (shape->size != sizeof(XrtManagedHeader *) || shape->alignment != _Alignof(XrtManagedHeader *) ||
             shape->owned_count != 1 || !shape->owned_offsets || shape->owned_offsets[0]) return false;
-        if (shape->kind == XRT_VALUE_ARRAY_I64) return !shape->element;
-        if (xrt_value_kind_is_matrix_row(shape->kind)) return shape == element && !shape->element;
+        if (xrt_value_kind_is_nested_array_leaf(shape->kind)) return !shape->element;
         if (shape->kind != XRT_VALUE_ARRAY_INLINE || !shape->element ||
             xrt_value_plan_view(shape->element, &inner) != XRT_MANAGED_OK) return false;
         shape = &inner;

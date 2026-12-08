@@ -1429,12 +1429,15 @@ def run_json_nested_array_parse(args, work):
     integer = "public_nested_i64_array_parse"
     floating = "public_nested_f64_array_parse"
     boolean = "public_nested_bool_array_parse"
+    deep = "public_deep_scalar_array"
     run_public_json_document(args, work / "warm-nested-array", integer)
     run_public_json_document(args, work / "warm-nested-f64-array", floating)
     run_public_json_document(args, work / "warm-nested-bool-array", boolean)
     run_cold_json_parse_cases(args, work, ((integer, "cold-nested-array"),
                                           (floating, "cold-nested-f64-array"),
                                           (boolean, "cold-nested-bool-array")))
+    run_public_json_document(args, work / "warm-deep-array", deep)
+    run_cold_json_parse_cases(args, work / "deep-array", ((deep, "cold-deep-array"),), require_path=True)
 
 
 def run_json_lexical_nested_array_field(args, work):

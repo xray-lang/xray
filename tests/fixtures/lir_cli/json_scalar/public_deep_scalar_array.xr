@@ -1,0 +1,38 @@
+fn parseTree<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> T {
+    return try JSON.parse<T>(text)
+}
+
+fn decodeTree<T: JSON.Decodable>(value: JSON.Value) -> T? {
+    return JSON.decode<T>(value)
+}
+
+fn verify() {
+    const strings = try! JSON.parse<Array<Array<Array<string>>>>("[[[\"雪\"]],[]]")
+    print(strings[0][0][0])
+    print(len(strings[1]))
+    const numbers = try! parseTree<Array<Array<Array<Array<f64>>>>>("[[[[1.25,-0.0]]]]")
+    print(numbers[0][0][0][0])
+    const document = try! JSON.parseValue("{\"flags\":[[[true,false]]],\"wrong\":[[[true],[1]]],\"empty\":[[[]]]}")
+    const flags = JSON.get<Array<Array<Array<bool>>>>(document, ["flags"])!
+    print(flags[0][0][1])
+    const empty = try! JSON.require<Array<Array<Array<bool>>>>(document, ["empty"])
+    print(len(empty[0][0]))
+    const dynamic = try! JSON.require<JSON.Value>(document, ["flags"])
+    const decoded = decodeTree<Array<Array<Array<bool>>>>(dynamic)!
+    print(decoded[0][0][0])
+    print(JSON.get<Array<Array<Array<bool>>>>(document, ["wrong"]) == null)
+    try {
+        const rejected = try JSON.require<Array<Array<Array<bool>>>>(document, ["wrong"])
+        print(len(rejected))
+    } catch (fault: JSON.PathError) {
+        print(fault == JSON.PathError.TypeMismatch)
+    }
+    try {
+        const rejected = try JSON.parse<Array<Array<Array<f64>>>>("[[[1.25],[1e400]]]")
+        print(len(rejected))
+    } catch (fault: JSON.ParseError) {
+        print(fault == JSON.ParseError.OutOfRange)
+    }
+}
+
+verify()

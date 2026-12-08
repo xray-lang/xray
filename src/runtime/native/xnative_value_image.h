@@ -160,14 +160,12 @@ static inline bool xrt_value_image_scalar_union(const XrtValueImage *image, uint
 
 static inline bool xrt_value_image_nested_array_element(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
-    const uint32_t element = index;
     for (;;) {
         const XrtValueImageType *row = &image->types[index];
         if (row->size != sizeof(XrtManagedHeader *) || row->alignment != _Alignof(XrtManagedHeader *) ||
             row->dynamic_owners || row->owned_count != 1 || !image->owned_offsets ||
             row->first_owned >= image->owned_count || image->owned_offsets[row->first_owned]) return false;
-        if (row->kind == XRT_VALUE_ARRAY_I64) return !row->element;
-        if (xrt_value_kind_is_matrix_row(row->kind)) return index == element && !row->element;
+        if (xrt_value_kind_is_nested_array_leaf(row->kind)) return !row->element;
         if (row->kind != XRT_VALUE_ARRAY_INLINE || !row->element || row->element > index) return false;
         index = row->element - 1;
     }
