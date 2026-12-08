@@ -99,8 +99,8 @@ static bool source_io_declare(SourceContext *ctx) {
                 if(!source_path_prelude_type(ctx,&path))return false;
                 bool temporary=id==XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR || id==XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE;
                 for(uint32_t p=0;p<count;++p)parameters[p]=p<contract->paths?path:temporary?XR_XIR_STRING:XR_XIR_I64;
-                bool text=temporary || id==XR_NATIVE_CALLABLE_IO_READLINK || id==XR_NATIVE_CALLABLE_IO_REALPATH || id==XR_NATIVE_CALLABLE_IO_DIR_NEXT;
-                if (id == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR) {
+                bool text=id==XR_NATIVE_CALLABLE_IO_READLINK || id==XR_NATIVE_CALLABLE_IO_REALPATH || id==XR_NATIVE_CALLABLE_IO_DIR_NEXT;
+                if (temporary) {
                     if (!source_intern_type(ctx, (XrXirTypeNode){.kind=XR_XIR_TYPE_NULLABLE,.element=path}, &result))
                         return false;
                 } else result=id==XR_NATIVE_CALLABLE_IO_STAT?file_stat:text?optional_string:id==XR_NATIVE_CALLABLE_IO_DIR_OPEN?XR_XIR_I64:XR_XIR_BOOL;

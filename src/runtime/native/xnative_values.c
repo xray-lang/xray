@@ -1376,7 +1376,7 @@ XRAY_API void xrt_native_host_text_result(uint32_t callable, const XrtNativeHost
     const XrtValuePlan *plan = native_host_optional_element(call->image, call->result_type, source);
     XrtBoundClass path = {0};
     XrtValuePlanSpec element;
-    if (directory) {
+    if (directory || callable == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE) {
         const uint32_t type = call->image->types[call->result_type - 1].nullable_element;
         if (!xrt_value_image_io_path_shape(call->image, type))
             xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
@@ -1401,7 +1401,7 @@ XRAY_API void xrt_native_host_text_result(uint32_t callable, const XrtNativeHost
      * published before it exists. */
     if (xr_os_io_temp_mode(directory) == XR_OS_TEMP_UNAVAILABLE) return;
     XrtHostTempResult result = xrt_execution_temp_result(&output, call->operand, directory,
-        directory ? &path : NULL, NULL, NULL, false, source);
+        &path, NULL, NULL, false, source);
     if (result.managed != XRT_MANAGED_OK) xrt_native_managed_failure(result.managed, source);
     /* Available but inadmissible means this execution installed no receiving
      * binding. A transport that could not allocate cannot promise null either,

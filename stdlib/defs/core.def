@@ -1510,7 +1510,7 @@ module io {
   }
 
   fn __makeTempFile {
-    signature: "(root: string): string?"
+    signature: "(root: string): Path?"
     doc: "Create a uniquely named file inside the given root"
     host_leaf: "blocking-text-result"
     vm: "io_make_temp_file"

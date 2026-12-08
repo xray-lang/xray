@@ -4,18 +4,18 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * file_temp_unix.c - Darwin exclusive directory creation
+ * file_temp_unix.c - Darwin exclusive temporary creation
  */
 #include "../os_file_temp.h"
 #include "../../base/xio_policy.inc.h"
 
 XR_FUNC XrOsFileTempMode xr_os_io_temp_mode(bool directory) {
-#if defined(XR_OS_MACOS)
-    if (directory) return XR_OS_TEMP_COMMIT_ON_CREATE;
-#else
     (void)directory;
-#endif
+#if defined(XR_OS_MACOS)
+    return XR_OS_TEMP_COMMIT_ON_CREATE;
+#else
     return XR_OS_TEMP_UNAVAILABLE;
+#endif
 }
 
 static bool file_temp_request_valid(const XrOsFileTempRequest *request,
@@ -69,7 +69,17 @@ static void file_temp_leaf(char *name) {
     name[35] = 0;
 }
 
-static XrOsIoStatus file_temp_directory_open(XrOsFileTempRequest *request, const char *root, bool *created) {
+/* The real file descriptor is consumed on Darwin even after a late close error. */
+static bool file_temp_create_at(int parent, const char *leaf, bool directory) {
+    if (directory) return mkdirat(parent, leaf, 0700) == 0;
+    int file = openat(parent, leaf, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (file < 0) return false;
+    (void)close(file);
+    return true;
+}
+
+static XrOsIoStatus file_temp_commit(XrOsFileTempRequest *request, const char *root,
+    bool directory, bool *created) {
     size_t length = request->root.length;
     if (length > (size_t)INT_MAX - 36) return XR_OS_IO_OVERFLOW;
     size_t prefix = length + (root[length - 1] != '/');
@@ -90,7 +100,7 @@ static XrOsIoStatus file_temp_directory_open(XrOsFileTempRequest *request, const
         io.status = request->prepare(request->context, candidate, prefix + 35);
         if (io.status != XR_OS_IO_OK) break;
         if (!file_temp_current(request)) { io.status = XR_OS_IO_CANCELLED; break; }
-        if (mkdirat(parent, candidate + prefix, 0700) == 0) {
+        if (file_temp_create_at(parent, candidate + prefix, directory)) {
             *created = true;
             break;
         }
@@ -98,7 +108,7 @@ static XrOsIoStatus file_temp_directory_open(XrOsFileTempRequest *request, const
         if (error != EEXIST) { io.status = file_temp_error(error); break; }
     }
     /* Darwin consumes the descriptor even when close reports a late error.
-     * After mkdirat commits, retirement cannot change the directory result. */
+     * After exclusive creation commits, retirement cannot change the result. */
     if (parent >= 0 && close(parent) != 0 && !*created)
         io_status(&io, io_errno_status(errno));
     io_free(&io, candidate);
@@ -106,8 +116,8 @@ static XrOsIoStatus file_temp_directory_open(XrOsFileTempRequest *request, const
 }
 #endif
 
-XR_FUNC XrOsIoStatus xr_os_io_temp_directory(const XrOsFileTempRequest *request,
-    XrOsFileTempOwner *owner, bool *created) {
+static XrOsIoStatus file_temp_create(const XrOsFileTempRequest *request,
+    XrOsFileTempOwner *owner, bool *created, bool directory) {
     if (!file_temp_request_valid(request, owner, created)) return XR_OS_IO_BAD_ARGUMENT;
 #if defined(XR_OS_MACOS)
     XrOsFileTempRequest work = *request;
@@ -117,18 +127,24 @@ XR_FUNC XrOsIoStatus xr_os_io_temp_directory(const XrOsFileTempRequest *request,
         file_temp_current, &root);
     bool committed = false;
     if (status == XR_OS_IO_OK && request->root.length)
-        status = file_temp_directory_open(&work, root, &committed);
+        status = file_temp_commit(&work, root, directory, &committed);
     if (root) proxy.free(proxy.context, root);
     if (status == XR_OS_IO_OK) *created = committed;
     return status;
 #else
+    (void)directory;
     return XR_OS_IO_UNSUPPORTED;
 #endif
 }
 
+XR_FUNC XrOsIoStatus xr_os_io_temp_directory(const XrOsFileTempRequest *request,
+    XrOsFileTempOwner *owner, bool *created) {
+    return file_temp_create(request, owner, created, true);
+}
+
 XR_FUNC XrOsIoStatus xr_os_io_temp_file(const XrOsFileTempRequest *request,
     XrOsFileTempOwner *owner, bool *created) {
-    return file_temp_request_valid(request, owner, created) ? XR_OS_IO_UNSUPPORTED : XR_OS_IO_BAD_ARGUMENT;
+    return file_temp_create(request, owner, created, false);
 }
 
 XR_FUNC XrOsIoStatus xr_os_io_temp_finish(const XrOsIoPolicy *policy, XrOsFileTempOwner *owner, bool keep) {

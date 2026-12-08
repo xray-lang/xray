@@ -275,9 +275,8 @@
     "stdlib_embedded_private_source"
   ],
   "temporary_directory_hosts": [
-    "test_lir_cli_host_temp_directory"
-  ],
-  "windows": [
+    "test_lir_cli_host_temp_directory",
     "test_lir_cli_host_temp_file"
-  ]
+  ],
+  "windows": []
 }

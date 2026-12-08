@@ -6898,9 +6898,9 @@ static bool lower_guarded_scope_join(LowerFunction *f, uint32_t b, const XrXirIn
     return ok;
 }
 
-/* The committed directory already owns its exact returned Path. Returning
+/* A committed temporary node already owns its exact returned Path. Returning
  * the fresh, adjacent result moves the owner without a second retain. */
-static bool lower_temp_directory_return(const LowerFunction *f, const XrXirBlock *block,
+static bool lower_temp_path_return(const LowerFunction *f, const XrXirBlock *block,
     const XrXirInstruction *ret) {
     const Lower *c = f->owner;
     if (block->frontier || block->count < 2 ||
@@ -6911,7 +6911,8 @@ static bool lower_temp_directory_return(const LowerFunction *f, const XrXirBlock
         call->op != XR_XIR_CALL || call->immediate >= c->source->function_count) return false;
     const uint32_t target = (uint32_t)call->immediate;
     uint32_t fields[2] = {0};
-    return c->source->declarations->functions[target].native_callable == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR &&
+    uint32_t callable = c->source->declarations->functions[target].native_callable;
+    return (callable == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR || callable == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE) &&
         lower_host_abi(c, target, fields) == XR_NATIVE_HOST_TEXT_RESULT;
 }
 
@@ -6982,7 +6983,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         } else if (f->source->result != XR_XIR_UNIT && !lower_generator_body(c, c->function)) {
             good = lower_value(f, term->args[0], &value);
             if (good && !array_exit && lower_managed_type(f->owner, lower_type(c, f->source->result)) &&
-                !lower_temp_directory_return(f, block, term)) {
+                !lower_temp_path_return(f, block, term)) {
                 XrLirValue result = {0};
                 good = lower_managed_copy(f, b, value, &result);
                 value = result;

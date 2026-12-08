@@ -500,9 +500,7 @@ export fn tempDir() -> Path? {
 }
 
 export fn tempFile() -> Path? {
-    var made = __makeTempFile(_tempRoot())
-    if (made == null) { return null }
-    return Path(made!)
+    return __makeTempFile(_tempRoot())
 }
 
 export fn readlink(path: Path) -> Path? {

@@ -2105,17 +2105,15 @@ static XrtManagedStatus rbc_value_host_text_result(const XrRbcModule *module, Xr
     /* A platform without the primitive leaves the validated empty optional. */
     if (xr_os_io_temp_mode(directory) == XR_OS_TEMP_UNAVAILABLE) return XRT_MANAGED_OK;
     XrtBoundClass path = {0};
-    if (directory) {
-        const XrtValueImage *image = activation->image;
-        if (!image || !home->type || home->type > image->type_count) return XRT_MANAGED_ARGUMENT;
-        const uint32_t type = image->types[home->type - 1].nullable_element;
-        if (!xrt_value_image_io_path_shape(image, type)) return XRT_MANAGED_ARGUMENT;
-        const XrRbcValueClassResolver resolver = {.stack=stack};
-        status = rbc_value_class_binding(&resolver, type, &path);
-        if (status != XRT_MANAGED_OK) return status;
-    }
+    const XrtValueImage *image = activation->image;
+    if (!image || !home->type || home->type > image->type_count) return XRT_MANAGED_ARGUMENT;
+    const uint32_t type = image->types[home->type - 1].nullable_element;
+    if (!xrt_value_image_io_path_shape(image, type)) return XRT_MANAGED_ARGUMENT;
+    const XrRbcValueClassResolver resolver = {.stack=stack};
+    status = rbc_value_class_binding(&resolver, type, &path);
+    if (status != XRT_MANAGED_OK) return status;
     XrtHostTempResult result = xrt_execution_temp_result(&output, (const XrtManagedHeader *)operand,
-        directory, directory ? &path : NULL, NULL, NULL, rbc_task_cancel_masked(module, stack), source);
+        directory, &path, NULL, NULL, rbc_task_cancel_masked(module, stack), source);
     /* Available but inadmissible means this execution installed no receiving
      * binding. A transport that could not allocate cannot promise null either,
      * so only an ordinary host refusal is the null result. */
