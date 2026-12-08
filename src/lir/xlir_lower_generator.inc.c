@@ -147,8 +147,8 @@ static bool lower_generator_admit(Lower *c, const XrXirFunction *f, const XrXirI
         if (lower_hidden_state(c, producer)) return lower_unsupported(c, "generator body that reads module state");
         for (uint32_t p = 0; p < body->parameter_count; ++p) {
             XrLirType type = lower_type(c, body->parameters[p]);
-            if (type != XR_LIR_I64 && type != XR_LIR_I1)
-                return lower_unsupported(c, "generator parameter other than i64 or bool");
+            if (type != XR_LIR_I64 && type != XR_LIR_I1 && type != XR_LIR_STRING)
+                return lower_unsupported(c, "unsupported generator parameter type");
         }
         if (body->parameter_count > XR_LIR_GENERATOR_ARGUMENTS)
             return lower_unsupported(c, "generator parameter count");

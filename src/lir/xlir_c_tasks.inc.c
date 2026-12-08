@@ -527,6 +527,12 @@ static uint32_t c_task_channel_owners(const LirC *c, XrLirType type) {
     return kind == XR_LIR_SELECT_SEND || kind == XR_LIR_SELECT_CLOSED || kind == XR_LIR_SELECT_STRING_CLOSED ? 1 : 0;
 }
 
+static bool c_generator_string_parameters(uint32_t count, const XrLirType *types) {
+    for (uint32_t p = 0; p < count; ++p)
+        if (types[p] == XR_LIR_STRING) return true;
+    return false;
+}
+
 static bool c_task_borrowed_parameter(LirC *c, uint32_t id) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
     const XrLirValueData *value = &f->values[id - 1];
@@ -536,7 +542,8 @@ static bool c_task_borrowed_parameter(LirC *c, uint32_t id) {
         xr_lir_task_key_argument(c->request->module,value->type) || c_task_class_formal(c, id)) return true;
     if (value->type != XR_LIR_ARRAY && value->type != XR_LIR_STRING) return false;
     return c_step_typed_arguments(c,count,f->parameter_types) ||
-        (value->type == XR_LIR_STRING && xr_lir_task_mixed_parameters(c->request->module, count,f->parameter_types));
+        (value->type == XR_LIR_STRING && (f->generator ||
+            xr_lir_task_mixed_parameters(c->request->module, count, f->parameter_types)));
 }
 
 /* A managed leaf a resumed step reloads from its frame field: a borrowed
@@ -894,7 +901,8 @@ static void c_task_dispatch(LirC *c) {
  * as one owned value, or as scalars, and a scalar start may suspend. */
 static const char *c_task_worker_prefix(const LirC *c, const XrLirFunctionView *view, bool may_suspend) {
     uint32_t count = xr_lir_worker_arguments(view->parameter_count, view->parameter_types);
-    if (xr_lir_task_mixed_parameters(c->request->module, count, view->parameter_types)) return "xrl_mixed_start";
+    if ((view->generator && c_generator_string_parameters(count, view->parameter_types)) ||
+        xr_lir_task_mixed_parameters(c->request->module, count, view->parameter_types)) return "xrl_mixed_start";
     if (count == 1 && (view->parameter_types[0] == XR_LIR_ARRAY || xr_lir_channel_endpoint(view->parameter_types[0])))
         return "xrl_owned_start";
     return may_suspend ? "xrl_start" : "xrl_worker";
@@ -1012,7 +1020,7 @@ static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, const
             break;
         }
         c_format(c, "{.kind=XRT_TASK_ARGUMENT_%s, .as.%s=", kind,
-            types[a] == XR_LIR_I64 ? "scalar" : xr_lir_task_handle(types[a]) ? "task" : "managed");
+            (types[a] == XR_LIR_I64 || types[a] == XR_LIR_I1) ? "scalar" : xr_lir_task_handle(types[a]) ? "task" : "managed");
         c_value(c, v->operands[a]);
         c_text(c, "}");
     }
@@ -1197,11 +1205,15 @@ static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
         c_value(c, v->operands[0]);
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", site);
         return;
-    case XR_LIR_GENERATOR_NEW:
+    case XR_LIR_GENERATOR_NEW: {
+        const XrLirFunctionData *body = &c->request->module->functions[v->callee - 1];
+        bool typed = c_generator_string_parameters(v->operand_count, body->parameter_types);
         c_values_ensure(c, site);
-        c_format(c, "    xrt_native_generator_i64_new(xrl_frame, %zu, xrl_start%" PRIu32 ", ",
-            c->homes->values[v->result].first_owner, v->callee);
-        if (v->operand_count) {
+        c_format(c, "    xrt_native_generator_%s_new(xrl_frame, %zu, %s%" PRIu32 ", ",
+            typed ? "arguments" : "i64", c->homes->values[v->result].first_owner,
+            typed ? "xrl_mixed_start" : "xrl_start", v->callee);
+        if (typed) c_task_mixed_arguments(c, v, body->parameter_types);
+        else if (v->operand_count) {
             c_text(c, "(const int64_t[]){");
             for (uint32_t a = 0; a < v->operand_count; ++a) {
                 c_text(c, a ? ", (int64_t)" : "(int64_t)");
@@ -1211,6 +1223,7 @@ static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
         } else c_text(c, "NULL");
         c_format(c, ", UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "));\n", v->operand_count, site);
         return;
+    }
     case XR_LIR_GENERATOR_YIELD:
         ++c->task_pc;
         c_format(c, "    if (!frame) frame = xrt_native_generator_frame_allocate(sizeof(*frame), %" PRIu32 ");\n", site);

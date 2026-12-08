@@ -1,4 +1,4 @@
-// Generator parameters are i64 or bool.
+// A String literal remains available when the generator is first pulled.
 fn letters(word: string) -> Iterator<i64> {
     print(word)
     yield 1

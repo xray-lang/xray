@@ -1309,7 +1309,8 @@ static bool lir_generator_instruction(const XrLirModule *m, const XrLirFunctionD
             body->consumed_parameter_count || body->parameter_count != v->operand_count) return false;
         for (uint32_t p = 0; p < v->operand_count; ++p) {
             XrLirType actual = f->values[v->operands[p] - 1].type;
-            if (actual != body->parameter_types[p] || (actual != XR_LIR_I64 && actual != XR_LIR_I1)) return false;
+            if (actual != body->parameter_types[p] ||
+                (actual != XR_LIR_I64 && actual != XR_LIR_I1 && actual != XR_LIR_STRING)) return false;
         }
         return true;
     }

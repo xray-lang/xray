@@ -20,6 +20,7 @@
 #include "xray_native_values.h"
 
 typedef struct RbcValueActivation RbcValueActivation;
+static void rbc_generator_construct(XrRbcStack *, RbcValueActivation *, XrRbcValueAccess, uint32_t source);
 static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *, RbcValueActivation *, XrRbcValueAccess,
     uint32_t source, XrtTaskScope *, XrtTaskHandle *empty);
 typedef struct RbcValueOrigin { RbcValueActivation *activation; uint32_t value; } RbcValueOrigin;
@@ -2754,12 +2755,7 @@ static void rbc_value_iterator(XrRbcStack *stack, RbcValueActivation *activation
         return;
     }
     if (access.operation == XR_RBC_VALUE_GENERATOR_NEW) {
-        int64_t arguments[XRT_GENERATOR_ARGUMENTS];
-        const uint32_t *values = rbc_value_arguments(activation->code, access);
-        for (uint32_t p = 0; p < access.count; ++p)
-            memcpy(&arguments[p], &rbc_value_register(stack,activation,values[p])->bits, sizeof(arguments[p]));
-        rbc_generator_construct(stack, activation->frame, rbc_value_home(activation->code,access.result)->first_owner,
-            access.index, arguments, access.count, source);
+        rbc_generator_construct(stack, activation, access, source);
         return;
     }
     RbcValueOrigin origin = rbc_value_origin(activation,access.source);

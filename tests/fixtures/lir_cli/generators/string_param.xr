@@ -1,0 +1,19 @@
+// The producer owns its String snapshot before its first pull and after yield.
+fn letters(word: string) -> Iterator<i64> {
+    print(word)
+    yield 1
+    print(word)
+    yield 2
+}
+
+fn consume() {
+    var word = "abc" + string(42)
+    var values = letters(word)
+    word = "replaced"
+    print(values.next())
+    print(word)
+    print(values.next())
+    print(values.hasNext())
+}
+
+consume()

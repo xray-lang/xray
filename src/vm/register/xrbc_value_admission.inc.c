@@ -311,9 +311,13 @@ static bool rbc_generator_new_valid(const XrRbcModule *module, const XrRbcValueC
         body->state_capture || body->cleanup_only || body->spill_parameter_count ||
         body->aggregate_parameter_count || body->aggregate_result_type) return false;
     const uint32_t *args = rbc_value_arguments(caller, a);
-    for (uint32_t p = 0; p < a.count; ++p)
-        if (!rbc_value_scalar(callee, body, callee->parameters[p], XR_RBC_BITS) ||
+    for (uint32_t p = 0; p < a.count; ++p) {
+        uint32_t formal = callee->parameters[p];
+        if (rbc_value_string(module, callee, formal, false)) {
+            if (!rbc_value_string_borrow_operand(module, caller, args[p])) return false;
+        } else if (!rbc_value_scalar(callee, body, formal, XR_RBC_BITS) ||
             !rbc_value_scalar(caller, function, args[p], XR_RBC_BITS)) return false;
+    }
     return true;
 }
 

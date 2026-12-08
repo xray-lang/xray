@@ -230,18 +230,26 @@ XRAY_API void xrt_native_generator_frame_free(void *payload) {
  * later step resumes the frame that yield left. */
 typedef struct NativeStepProducer {
     XrtGeneratorStart start;
+    XrtNativeTaskOwnedStart start_arguments;
     XrtTaskStep parked;
-    uint32_t count;
-    int64_t arguments[XRT_GENERATOR_ARGUMENTS];
+    uint32_t count, retained;
+    union {
+        int64_t scalars[XRT_GENERATOR_ARGUMENTS];
+        XrtTaskArgument typed[XRT_GENERATOR_ARGUMENTS];
+    } arguments;
 } NativeStepProducer;
 
 static bool native_step_resume(void *context, int64_t *element) {
     NativeStepProducer *producer = context;
     XrtTaskStep next;
-    if (producer->start) {
+    if (producer->start_arguments) {
+        XrtNativeTaskOwnedStart start = producer->start_arguments;
+        producer->start_arguments = NULL;
+        next = start(producer->arguments.typed);
+    } else if (producer->start) {
         XrtGeneratorStart start = producer->start;
         producer->start = NULL;
-        next = start(producer->arguments, producer->count);
+        next = start(producer->arguments.scalars, producer->count);
     } else {
         next = producer->parked.resume(producer->parked.frame, (XrtTaskResult){.kind = XRT_TASK_VALUE});
     }
@@ -258,6 +266,9 @@ static bool native_step_resume(void *context, int64_t *element) {
 static void native_step_release(void *context) {
     NativeStepProducer *producer = context;
     if (producer->parked.drop_frame) producer->parked.drop_frame(producer->parked.frame);
+    for (uint32_t a = 0; a < producer->retained; ++a)
+        if (producer->arguments.typed[a].kind == XRT_TASK_ARGUMENT_STRING)
+            xrt_managed_drop(producer->arguments.typed[a].as.managed);
     xrt_native_generator_frame_free(producer);
 }
 static const XrtIteratorProducer native_step_producer = {native_step_resume, native_step_release};
@@ -269,6 +280,26 @@ XRAY_API void xrt_native_generator_i64_new(XrtManagedFrame *frame, size_t slot, 
     NativeStepProducer *producer = xrt_native_generator_frame_allocate(sizeof(*producer), source);
     producer->start = start;
     producer->count = count;
-    if (count) memcpy(producer->arguments, arguments, (size_t)count * sizeof(*arguments));
+    if (count) memcpy(producer->arguments.scalars, arguments, (size_t)count * sizeof(*arguments));
+    xrt_native_iterator_i64_new(frame, slot, &native_step_producer, producer, source);
+}
+
+XRAY_API void xrt_native_generator_arguments_new(XrtManagedFrame *frame, size_t slot,
+    XrtNativeTaskOwnedStart start, const XrtTaskArgument *arguments, uint32_t count, uint32_t source) {
+    if (!start || !count || count > XRT_GENERATOR_ARGUMENTS || !arguments)
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    for (uint32_t a = 0; a < count; ++a)
+        if (arguments[a].kind != XRT_TASK_ARGUMENT_I64 &&
+            (arguments[a].kind != XRT_TASK_ARGUMENT_STRING || !xrt_backing_string_matches(arguments[a].as.managed)))
+            xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    NativeStepProducer *producer = xrt_native_generator_frame_allocate(sizeof(*producer), source);
+    producer->start_arguments = start;
+    for (uint32_t a = 0; a < count; ++a) {
+        if (arguments[a].kind == XRT_TASK_ARGUMENT_STRING && !xrt_managed_retain(arguments[a].as.managed)) {
+            native_step_release(producer);
+            xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, source);
+        }
+        producer->arguments.typed[producer->retained++] = arguments[a];
+    }
     xrt_native_iterator_i64_new(frame, slot, &native_step_producer, producer, source);
 }

@@ -1,0 +1,38 @@
+fn terms(first: string, enabled: bool, count: i64, second: string) -> Iterator<i64> {
+    print(first)
+    if (enabled) { yield count }
+    print(second)
+    yield count + 1
+}
+
+
+fn pull() {
+    var value = "word" + string(7)
+    const it = terms(value, true, 5, value)
+    value = "new"
+    print(it.next())
+    print(it.next())
+    print(it.hasNext())
+    print(value)
+}
+
+
+fn abandon() {
+    var value = "word" + string(7)
+    const it = terms(value, true, 5, value)
+    value = "new"
+    print(value)
+}
+
+
+fn close() {
+    var value = "word" + string(7)
+    for (x in terms(value, true, 5, value)) { print(x); break }
+    value = "new"
+    print(value)
+}
+
+
+pull()
+abandon()
+close()

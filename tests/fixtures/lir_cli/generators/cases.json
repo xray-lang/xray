@@ -17,7 +17,9 @@
   "refuse_iterator_write": {"lowering_error": ":7:1: escaping or writable module Iterator cell is not supported by LIR lowering yet"},
   "refuse_module_state": {"lowering_error": ":4:4: generator body that reads module state is not supported by LIR lowering yet"},
   "refuse_nested_pull": {"lowering_error": ":6:4: generator body that registers cleanup is not supported by LIR lowering yet"},
-  "refuse_string_param": {"lowering_error": ":2:4: generator parameter other than i64 or bool is not supported by LIR lowering yet"},
+  "string_param_literal": {"exit": 0, "stdout": "abc\n1\n", "stderr": ""},
+  "string_param": {"exit": 0, "stdout": "abc42\n1\nreplaced\nabc42\n2\nfalse\n", "stderr": ""},
+  "string_param_lifetime": {"exit": 0, "stdout": "word7\n5\nword7\n6\nfalse\nnew\nnew\nword7\n5\nnew\n", "stderr": ""},
   "refuse_wait": {"lowering_error": ":4:4: generator body that calls a function that may suspend is not supported by LIR lowering yet"},
   "rune_cursor_invoke": {
     "exit": 0,

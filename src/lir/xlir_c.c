@@ -1406,7 +1406,8 @@ static void c_signature(LirC *c, bool definition) {
     if (c_task_step(c, c->function.id)) {
         uint32_t count = xr_lir_worker_arguments(c->view.parameter_count, c->view.parameter_types);
         bool state = count != c->view.parameter_count;
-        bool mixed = xr_lir_task_mixed_parameters(c->request->module, count, c->view.parameter_types);
+        bool mixed = (c->view.generator && c_generator_string_parameters(count, c->view.parameter_types)) ||
+            xr_lir_task_mixed_parameters(c->request->module, count, c->view.parameter_types);
         bool typed = c_step_class_receiver(c, c->function.id) ||
             c_step_typed_arguments(c, count, c->view.parameter_types);
         char typed_arguments[64];

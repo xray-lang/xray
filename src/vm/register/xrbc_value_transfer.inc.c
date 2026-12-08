@@ -250,7 +250,11 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_GENERATOR_NEW: {
         const uint32_t *args = rbc_value_arguments(code, access);
-        for (uint32_t p = 0; p < access.count; ++p) if (!rbc_value_flow_bits(state, code, args[p])) return false;
+        for (uint32_t p = 0; p < access.count; ++p) {
+            if (rbc_value_kind(state->module,code,args[p]) == XRT_VALUE_STRING) {
+                if (!rbc_value_flow_read(state, code, args[p], &incoming)) return false;
+            } else if (!rbc_value_flow_bits(state, code, args[p])) return false;
+        }
         return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     }
     case XR_RBC_VALUE_TASK_OWNER_SPAWN: {
