@@ -1400,7 +1400,6 @@ static bool lower_state_layout(Lower *c) {
             return lower_unsupported(c, "module slot holding a task whose worker may throw");
         if (physical.payload == XR_LIR_U32 || physical.array_element == XR_LIR_I1 ||
             physical.array_element == XR_LIR_RUNE ||
-            xr_lir_array_inner_element(c->module, physical.array_element) ||
             (xr_lir_internal_local_channel_type(c->module, physical.array_element) &&
                 !xr_lir_internal_state_byte_sender_array(c->module, physical.array_element, physical.mutable)) ||
             !xr_lir_internal_state_payload(c->module, physical.payload, &physical.size, &physical.alignment)) {

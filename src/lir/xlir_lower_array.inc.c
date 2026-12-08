@@ -268,8 +268,10 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
     XrLirValue state = {0};
     if (good && !constructor) {
         XrLirType type = lower_value_type(f, args[0]);
-        if (type == XR_LIR_STATE_REF && operation == XR_LIR_ARRAY_OP_SET &&
-            xr_lir_inline_array_mutation_element(c->module, element, operation)) state = args[0];
+        if (type == XR_LIR_STATE_REF && mutation &&
+            (xr_lir_nested_array_backing(c->module, element) ||
+             (operation == XR_LIR_ARRAY_OP_SET &&
+              xr_lir_inline_array_mutation_element(c->module, element, operation)))) state = args[0];
         if (!mutation) good = lower_array_read(f, b, args[0], &args[0]);
         else if (type == XR_LIR_STATE_REF && !state.id) good = lower_array_borrow(f, b, &args[0]);
         else if (cell != UINT32_MAX || state.id) {

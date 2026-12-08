@@ -1,0 +1,33 @@
+const document = try! JSON.parseValue("{\"rows\":[[\"first\"]],\"levels\":[[[2]]],\"wrong\":[[true]]}")
+var rows = try! JSON.parse<Array<Array<string>>>("[[\"start\"]]")
+const levels = try! JSON.require<Array<Array<Array<i64>>>>(document, ["levels"])
+const selected = JSON.get<Array<Array<string>>>(document, ["rows"])!
+const decoded = JSON.decode<Array<Array<Array<i64>>>>(JSON.get<JSON.Value>(document, ["levels"])!)!
+
+fn appendValue() -> Array<string> {
+    rows = [["changed"]]
+    return ["雪"]
+}
+
+fn update() {
+    const previous = rows
+    rows.push(appendValue())
+    print(rows[0][0])
+    print(rows[1][0])
+    print(previous[0][0])
+    print(len(previous))
+    rows = selected
+    print(rows[0][0])
+    print(selected[0][0])
+}
+
+print(levels[0][0][0])
+print(decoded[0][0][0])
+print(JSON.get<Array<Array<string>>>(document, ["wrong"]) == null)
+try {
+    const wrong = try JSON.require<Array<Array<string>>>(document, ["wrong"])
+    print(len(wrong))
+} catch (err: JSON.PathError) {
+    print(err == JSON.PathError.TypeMismatch)
+}
+update()
