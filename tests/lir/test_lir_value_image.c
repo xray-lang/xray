@@ -1508,7 +1508,8 @@ static void class_recursive_nullable_replaces_the_exact_owned_arm(void) {
     LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){XR_LIR_ARRAY,node,0}, &plan, &array_id));
     LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){nullable,0,0}, &plan, &optional_id));
     const XrtValueImage *raw = xr_lir_value_image_view(image);
-    CHECK(xrt_value_image_recursive_optional(raw, &raw->types[optional_id - 1]));
+    CHECK(xrt_value_image_recursive_array_pair(raw, array_id - 1));
+    CHECK(xrt_value_image_class_optional_enum(raw, &raw->types[optional_id - 1]));
     XrtValueImagePlans *bound = NULL, *foreign = NULL;
     MANAGED(xrt_value_image_bind(owner.billing, raw, (XrtManagedLease){0}, &bound));
     MANAGED(xrt_value_image_bind(owner.billing, raw, (XrtManagedLease){0}, &foreign));
