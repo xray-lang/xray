@@ -375,6 +375,10 @@ foreach(catalog_group IN ITEMS root record_map_calls ordinary_bool_map ordinary_
         set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
         set(catalog_timeout 240)
     endif()
+    if(MSVC AND catalog_group STREQUAL "json_generic_union_encode")
+        # Six sequential warm/cold fixture pairs each need about 45-49s on hosted MSVC.
+        math(EXPR catalog_timeout "6 * 60")
+    endif()
     if(WIN32 AND (catalog_group STREQUAL "json_read" OR catalog_group STREQUAL "json_public_classes"))
         # Cold typed readers and derived classes build large MSVC translation units.
         set_tests_properties(test_lir_catalog_${catalog_group} PROPERTIES PROCESSORS 2)
