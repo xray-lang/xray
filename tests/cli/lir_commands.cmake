@@ -47,6 +47,10 @@ add_test(NAME test_lir_cli_array_native
         --output ${PROJECT_BINARY_DIR}/lir-cli-array-native)
 set_tests_properties(test_lir_cli_array_native PROPERTIES
     TIMEOUT 180 PROCESSORS 2 RUN_SERIAL TRUE LABELS "cli;lir;native;ownership")
+if(WIN32)
+    # Match the additional 90 seconds for compiling the XML fixture.
+    set_property(TEST test_lir_cli_array_native PROPERTY TIMEOUT 270)
+endif()
 
 add_test(NAME test_lir_cli_guarded_unit_call
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py

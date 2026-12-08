@@ -47,8 +47,9 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    # The Windows runner can spend 45 minutes on the current test step alone.
-    timeout-minutes: ${{ matrix.os == 'windows-2022' && 75 || 60 }}
+    # The Windows current tests can take nearly an hour. Product receipt runs
+    # also need time for both executable suites and the remaining native gates.
+    timeout-minutes: ${{ matrix.os == 'windows-2022' && (inputs.stdlib_receipts && 90 || 75) || 60 }}
     concurrency:
       group: native-host-${{ github.ref }}-${{ matrix.os }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/agent/direct-cutover' }}

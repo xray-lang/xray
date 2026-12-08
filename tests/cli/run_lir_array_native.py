@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 from owned_case_workers import SpawnGate, run_ordered
 
@@ -353,7 +354,10 @@ def main() -> None:
             command = [binary, "build", source, "-o", executable]
             if compiler:
                 command += ["--cc", compiler]
-            status, _, _ = run(name + f"-build-{ordinal}", command, 0)
+            # The XML round trip emits a larger translation unit. Give its
+            # Windows compiler the same build budget as the XML product gate.
+            build_timeout = 120 if os.name == "nt" and name == "xml_report_roundtrip" else 30
+            status, _, _ = run(name + f"-build-{ordinal}", command, 0, timeout=build_timeout)
             if status:
                 continue
             for repeat in range(2):
@@ -407,19 +411,29 @@ def main() -> None:
         failures = []
         journal = work / "result.jsonl"
 
-        def run(name, command, expected_exit):
+        def run(name, command, expected_exit, *, timeout=30):
             command = list(map(str, command))
             paths = {stream: work / (name + "." + stream) for stream in ("stdout", "stderr")}
-            with paths["stdout"].open("xb") as out, paths["stderr"].open("xb") as err:
-                status = run_child(command, cwd=work, env=case_environment, stdin=subprocess.DEVNULL,
-                                   stdout=out, stderr=err, timeout=30, spawn_guard=gate.launch)
+            started = time.monotonic()
+            deadline_error = None
+            try:
+                with paths["stdout"].open("xb") as out, paths["stderr"].open("xb") as err:
+                    status = run_child(command, cwd=work, env=case_environment, stdin=subprocess.DEVNULL,
+                                       stdout=out, stderr=err, timeout=timeout, spawn_guard=gate.launch)
+            except subprocess.TimeoutExpired as error:
+                # run_child propagates this only after draining the process tree.
+                status = None
+                deadline_error = error
             row = {"name": name, "argv": command, "exit": status, "expected_exit": expected_exit,
-                   "state": "TERMINAL_DRAINED"}
+                   "state": "TERMINAL_DRAINED", "timed_out": deadline_error is not None,
+                   "timeout_seconds": timeout, "elapsed_seconds": time.monotonic() - started}
             for stream, path in paths.items():
                 row[stream] = {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
             # Keep the completed command available even if the suite times out.
             with journal.open("a", encoding="utf-8", newline="\n") as output:
                 output.write(json.dumps(row, separators=(",", ":")) + "\n")
+            if deadline_error is not None:
+                raise deadline_error
             records.append(row)
             if status != expected_exit:
                 failures.append((name, status, paths["stderr"].read_text(encoding="utf-8", errors="replace")))
