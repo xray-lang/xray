@@ -385,8 +385,12 @@ static bool lir_plan_slice_boundary(XrLirOwnershipPlan *plan, const XrLirModule 
 }
 #include "xlir_binding_forwarding.inc.c"
 static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *plan,
-    const XrLirCallableFacts *callables, const XrLirBlockConstructionFacts *fresh, XrLirDiagnostic *d) {
-    for (uint32_t function = 1; function <= m->function_count; ++function) {
+    const XrLirCallableFacts *callables, const XrLirBlockConstructionFacts *fresh,
+    const uint32_t *functions, uint32_t function_count, XrLirDiagnostic *d) {
+    uint32_t count = functions ? function_count : m->function_count;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t function = functions ? functions[i] : i + 1;
+        XR_DCHECK(function && function <= m->function_count, "ownership collection follows verified function IDs");
         const XrLirFunctionData *f = &m->functions[function - 1];
         /* Only the private, already-finished receiver uses its immutable cache.
          * Public collection supplies the maps from its own full verification. */
@@ -565,7 +569,7 @@ XR_FUNC void xr_lir_ownership_plan_destroy(XrLirOwnershipPlan *plan) {
 
 static XrLirStatus lir_plan_receive(const XrLirOwnershipRequest *request,
     const XrLirCallableFacts *callables, const XrLirBlockConstructionFacts *fresh,
-    XrLirOwnershipPlan **output, XrLirDiagnostic *d) {
+    const uint32_t *functions, uint32_t function_count, XrLirOwnershipPlan **output, XrLirDiagnostic *d) {
     if (d) memset(d, 0, sizeof(*d));
     const XrLirModule *m = request ? request->module : NULL;
     if (!request || !output || *output || !xr_lir_module_is_readable(m) ||
@@ -602,7 +606,7 @@ static XrLirStatus lir_plan_receive(const XrLirOwnershipRequest *request,
             return lir_status_error(d, XR_LIR_OUT_OF_MEMORY, "ownership plan allocation failed");
         }
     }
-    XrLirStatus status = lir_plan_collect(m, plan, callables, fresh, d);
+    XrLirStatus status = lir_plan_collect(m, plan, callables, fresh, functions, function_count, d);
     if (status != XR_LIR_OK) {
         xr_lir_ownership_plan_destroy(plan);
         if (d && d->status == XR_LIR_OK) lir_status_error(d,status,"ownership event collection failed");
@@ -612,8 +616,9 @@ static XrLirStatus lir_plan_receive(const XrLirOwnershipRequest *request,
     return XR_LIR_OK;
 }
 XR_FUNC XrLirStatus xr_lir_internal_ownership_collect(const XrLirOwnershipRequest *request,
-    XrLirOwnershipPlan **output, XrLirDiagnostic *d) {
-    return lir_plan_receive(request,request && request->module ? request->module->callable_facts : NULL,NULL,output,d);
+    const uint32_t *functions, uint32_t function_count, XrLirOwnershipPlan **output, XrLirDiagnostic *d) {
+    return lir_plan_receive(request,request && request->module ? request->module->callable_facts : NULL,
+        NULL, functions, function_count, output, d);
 }
 XR_FUNC XrLirStatus xr_lir_ownership_plan_create(const XrLirOwnershipRequest *request,
     XrLirOwnershipPlan **output, XrLirDiagnostic *d) {
@@ -626,7 +631,7 @@ XR_FUNC XrLirStatus xr_lir_ownership_plan_create(const XrLirOwnershipRequest *re
     XrLirBlockConstructionFacts *fresh=cleanup ? lir_plan_allocate(m->function_count,sizeof(*fresh)) : NULL;
     if (cleanup && !fresh) return lir_status_error(d,XR_LIR_OUT_OF_MEMORY,"cannot own cleanup construction facts");
     XrLirStatus status = lir_verify(m,d,&callables,fresh);
-    if (status == XR_LIR_OK) status = lir_plan_receive(request,callables,fresh,output,d);
+    if (status == XR_LIR_OK) status = lir_plan_receive(request,callables,fresh,NULL,0,output,d);
     for (uint32_t f=0;fresh && f<m->function_count;++f)
         xr_lir_internal_block_multiplicity_free(fresh[f].may_repeat);
     xr_free(fresh);

@@ -36,7 +36,7 @@ static uint32_t count_kind(const XrLirOwnershipPlan *plan, XrLirOwnershipFactKin
 }
 static void compare_internal(const XrLirOwnershipRequest *request, const XrLirOwnershipPlan *public_plan) {
     XrLirOwnershipPlan *internal = NULL;
-    OK(xr_lir_internal_ownership_collect(request,&internal,NULL));
+    OK(xr_lir_internal_ownership_collect(request, NULL, 0, &internal, NULL));
     CHECK(xr_lir_ownership_function_count(internal) == xr_lir_ownership_function_count(public_plan));
     CHECK(xr_lir_ownership_fact_count(internal) == xr_lir_ownership_fact_count(public_plan));
     for (uint32_t i = 1; i <= xr_lir_ownership_function_count(internal); ++i) {

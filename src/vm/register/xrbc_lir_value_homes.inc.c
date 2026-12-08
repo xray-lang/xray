@@ -190,7 +190,7 @@ static XrRbcCompileStatus rbc_lir_prepare_values(const XrLirModule *input, XrLir
         /* Public finish fully verified this exact immutable module. The original
          * paranoid entry check has also finished before any preparation starts. */
         XrLirStatus collected = xr_lir_internal_ownership_collect(&(XrLirOwnershipRequest){input,types,fact_count},
-            &preparation->ownership,&invalid);
+            ids, count, &preparation->ownership, &invalid);
         if (collected != XR_LIR_OK) {
             status = collected == XR_LIR_OUT_OF_MEMORY ? XR_RBC_COMPILE_OUT_OF_MEMORY : XR_RBC_COMPILE_INVALID;
             diagnostic->function = invalid.function; diagnostic->block = invalid.block;
