@@ -418,6 +418,8 @@ def main() -> None:
             (json_fixtures / "public_inspection_ref_reject.xr", b"direct call arguments must use the declared READ contract"),
             (json_fixtures / "class_field_immutable.xr", b"field access is not permitted"),
             (json_fixtures / "class_object_path_readonly.xr", b"field access is not permitted"),
+            (json_fixtures / "nested_class_record_path_edit_reject.xr",
+             b"nested JSON record edits require struct fields"),
             (json_fixtures / "class_object_path_private.xr", b"field access is not permitted"),
             (json_fixtures / "map_state_immutable.xr", b"value mutation requires a mutable named root"),
             (json_fixtures / "map_record_type_reject.xr", b"expression cannot satisfy its declared type"),

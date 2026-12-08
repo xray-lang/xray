@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlir_lower_record_edit.inc.c - Direct field updates in checked value records
+ * xlir_lower_record_edit.inc.c - Field updates in checked value records
  */
 static XrLirType lower_record_place_type(const Lower *c, const XrXirFunction *f,
     const XrXirInstruction *place) {
@@ -27,17 +27,33 @@ static bool lower_record_place(const Lower *c, const XrXirFunction *f, const XrX
     return false;
 }
 
+enum { LOWER_RECORD_PATH_LIMIT = 128 };
+
+static const XrXirInstruction *lower_record_path(const Lower *c, const XrXirFunction *f,
+    const XrXirInstruction *field, const XrXirInstruction **path, uint32_t *depth) {
+    for (uint32_t n = 0; field && field->op == XR_XIR_FIELD_PLACE && n < LOWER_RECORD_PATH_LIMIT; ++n) {
+        const XrXirInstruction *parent = lower_place_definition(f, field->args[0]);
+        if (!parent || !xr_xir_type_is_struct(c->source->types, parent->type)) return NULL;
+        XrLirType type = lower_type(c, parent->type);
+        const XrLirRecordField *fields;
+        uint32_t count;
+        uint64_t index = (uint64_t)field->immediate;
+        if (!type || xr_lir_aggregate_fields(c->module, type, &fields, &count) != XR_LIR_OK ||
+            index >= count || fields[index].type != lower_type(c, field->type) ||
+            !(fields[index].flags & XR_LIR_RECORD_MUTABLE)) return NULL;
+        if (path) path[n] = field;
+        if (parent->op == XR_XIR_CELL_PLACE) {
+            if (depth) *depth = n + 1;
+            return lower_record_place_type(c, f, parent) ? parent : NULL;
+        }
+        field = parent;
+    }
+    return NULL;
+}
+
 static const XrXirInstruction *lower_record_field_place(const Lower *c, const XrXirFunction *f,
     const XrXirInstruction *field) {
-    if (!field || field->op != XR_XIR_FIELD_PLACE) return NULL;
-    const XrXirInstruction *place = lower_place_definition(f, field->args[0]);
-    XrLirType type = lower_record_place_type(c, f, place);
-    const XrLirRecordField *fields;
-    uint32_t count;
-    uint64_t index = (uint64_t)field->immediate;
-    return type && xr_lir_aggregate_fields(c->module, type, &fields, &count) == XR_LIR_OK &&
-        index < count && fields[index].type == lower_type(c, field->type) &&
-        (fields[index].flags & XR_LIR_RECORD_MUTABLE) ? place : NULL;
+    return lower_record_path(c, f, field, NULL, NULL);
 }
 
 static bool lower_record_edit_read(LowerFunction *f, uint32_t block, const XrXirInstruction *root,
@@ -56,10 +72,9 @@ static bool lower_record_edit_read(LowerFunction *f, uint32_t block, const XrXir
     return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &read, record));
 }
 
-static bool lower_record_edit_write(LowerFunction *f, uint32_t block, const XrXirInstruction *root,
-    XrLirInstruction field, XrLirValue reference, uint32_t incoming) {
+static bool lower_record_replace_field(LowerFunction *f, uint32_t block, XrLirType type,
+    XrLirInstruction field, XrLirValue incoming, XrLirValue *value) {
     Lower *c = f->owner;
-    XrLirType type = lower_type(c, root->type);
     const XrLirRecordField *fields;
     uint32_t count;
     if (xr_lir_aggregate_fields(c->module, type, &fields, &count) != XR_LIR_OK)
@@ -67,7 +82,8 @@ static bool lower_record_edit_write(LowerFunction *f, uint32_t block, const XrXi
     XR_DCHECK(field.bits < count, "record edit keeps its checked member ordinal");
     XrLirValue *parts = lower_alloc(c, count, sizeof(*parts));
     if (!parts) return false;
-    bool good = lower_value(f, incoming, &parts[field.bits]);
+    parts[field.bits] = incoming;
+    bool good = true;
     for (uint32_t n = 0; good && n < count; ++n) {
         if (n == field.bits) continue;
         XrLirInstruction sibling = field;
@@ -75,21 +91,23 @@ static bool lower_record_edit_write(LowerFunction *f, uint32_t block, const XrXi
         sibling.type = fields[n].type;
         good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &sibling, &parts[n]));
     }
-    /* Take untouched fields from the latest whole record, then publish that
-     * same nominal value once through its existing binding. */
-    XrLirValue value = {0};
     XrLirInstruction build = {.op=XR_LIR_RECORD_NEW,.type=type,.operands=parts,
         .operand_count=count,.source=field.source};
-    if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &build, &value));
+    if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &build, value));
     xr_free(parts);
-    if (!good) return false;
+    return good;
+}
+
+static bool lower_record_publish(LowerFunction *f, uint32_t block, const XrXirInstruction *root,
+    XrLirValue reference, XrLirValue value) {
+    Lower *c = f->owner;
     if (!reference.id) {
         f->current[f->cell_for[root->args[0]]] = value;
         return true;
     }
     XrLirValue args[] = {reference,value};
     XrLirInstruction write = {.op=XR_LIR_STATE_WRITE,.type=XR_LIR_UNIT,.operands=args,
-        .operand_count=2,.source=field.source};
+        .operand_count=2,.source=lower_source(c)};
     return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[block], &write));
 }
 
@@ -104,16 +122,34 @@ static bool lower_record_edit_instruction(LowerFunction *f, uint32_t block, uint
     }
     *handled = false;
     if (op->op != XR_XIR_PLACE_READ && op->op != XR_XIR_PLACE_WRITE) return true;
+    const XrXirInstruction *path[LOWER_RECORD_PATH_LIMIT];
+    uint32_t depth = 0;
     const XrXirInstruction *place = lower_place_definition(source, op->args[0]);
-    const XrXirInstruction *root = lower_record_field_place(c, source, place);
+    const XrXirInstruction *root = lower_record_path(c, source, place, path, &depth);
     if (!root) return true;
     *handled = true;
-    XrLirValue reference = {0}, record = {0};
-    if (!lower_record_edit_read(f, block, root, &reference, &record)) return false;
-    XrLirInstruction field = {.op=XR_LIR_RECORD_FIELD,.type=lower_type(c,place->type),
-        .bits=(uint64_t)place->immediate,.operands=&record,.operand_count=1,.source=lower_source(c)};
-    if (op->op == XR_XIR_PLACE_WRITE)
-        return lower_record_edit_write(f, block, root, field, reference, op->args[1]);
-    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &field,
-        &f->values[source->parameter_count + i]));
+    XrLirValue reference = {0}, records[LOWER_RECORD_PATH_LIMIT];
+    if (!lower_record_edit_read(f, block, root, &reference, &records[depth - 1])) return false;
+    bool writing = op->op == XR_XIR_PLACE_WRITE;
+    uint32_t last = writing ? 1 : 0;
+    for (uint32_t n = depth; n > last;) {
+        --n;
+        XrLirInstruction field = {.op=XR_LIR_RECORD_FIELD,.type=lower_type(c,path[n]->type),
+            .bits=(uint64_t)path[n]->immediate,.operands=&records[n],.operand_count=1,.source=lower_source(c)};
+        XrLirValue *output = n ? &records[n - 1] : &f->values[source->parameter_count + i];
+        if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &field, output))) return false;
+    }
+    if (!writing) return true;
+
+    /* Rebuild each owning value with siblings read from the current root.
+     * Publish through the original binding only after the whole edit succeeds. */
+    XrLirValue value;
+    if (!lower_value(f, op->args[1], &value)) return false;
+    for (uint32_t n = 0; n < depth; ++n) {
+        XrLirType parent = lower_type(c, n + 1 == depth ? root->type : path[n + 1]->type);
+        XrLirInstruction field = {.op=XR_LIR_RECORD_FIELD,.type=lower_type(c,path[n]->type),
+            .bits=(uint64_t)path[n]->immediate,.operands=&records[n],.operand_count=1,.source=lower_source(c)};
+        if (!lower_record_replace_field(f, block, parent, field, value, &value)) return false;
+    }
+    return lower_record_publish(f, block, root, reference, value);
 }
