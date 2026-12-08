@@ -138,5 +138,16 @@
     "exit": 1,
     "stdout": "",
     "stderr": "[Uncaught Panic] E0446: try! failed: XmlError.Parse(XmlDiagnostic(kind: XmlErrorKind.MismatchedTag, line: 2, column: 15, message: \"Mismatched closing tag\"))\n"
+  },
+  "checked_generic_callback_state": {
+    "exit": 0,
+    "stdout": "42\nnegative\n44\n",
+    "stderr": ""
+  },
+  "callback_escaping": {
+    "lowering_error": ":14:5: INVOKE is not supported by LIR lowering yet"
+  },
+  "callback_suspend": {
+    "lowering_error": ":14:5: INVOKE is not supported by LIR lowering yet"
   }
 }

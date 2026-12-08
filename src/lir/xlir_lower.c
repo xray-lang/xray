@@ -1155,8 +1155,11 @@ static bool lower_storage_call(const Lower *c, const XrXirFunction *f,
         op->args[1] != count || count > to->parameter_count || (to->parameter_count && !to->parameters)) return false;
     for (uint32_t a = 0; a < op->args[1]; ++a) {
         uint32_t value = f->operands[op->args[0] + a];
-        if ((uint64_t)value >= (uint64_t)f->parameter_count + f->instruction_count ||
-            xr_xir_operand_type(f, value) != to->parameters[a]) return false;
+        if ((uint64_t)value >= (uint64_t)f->parameter_count + f->instruction_count) return false;
+        XrXirType actual = xr_xir_operand_type(f, value), formal = to->parameters[a];
+        /* Callable effect weakening preserves the callee and its module-state edge. */
+        if (actual != formal && xr_xir_compile_callable_weakening(xr_xir_compile_artifact_context(c->request->closed),
+                c->source->types, actual, formal) != XR_XIR_OK) return false;
     }
     *target = callee;
     return true;
@@ -2081,9 +2084,9 @@ static bool lower_invoke_ordinary_result(const Lower *c, XrXirType type, XrLirTy
         xr_lir_invoke_edge_owner_type(c->module, result);
 }
 
-static bool lower_invoke_scalar_callback(const XrLirCallableType *callback) {
+static bool lower_invoke_scoped_callback(const XrLirCallableType *callback) {
     if (callback->flags != XR_LIR_CALLABLE_NO_SUSPEND || callback->result_element ||
-        lir_pod_scalar(callback->result) >= XR_POD_SCALAR_COUNT) return false;
+        (callback->result != XR_LIR_STRING && lir_pod_scalar(callback->result) >= XR_POD_SCALAR_COUNT)) return false;
     for (uint32_t p = 0; p < callback->parameter_count; ++p) {
         XrLirCallableParameter parameter = callback->parameters[p];
         if (parameter.mode != XR_PARAM_READ || parameter.escaping || parameter.array_element ||
@@ -2183,7 +2186,7 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
             XrLirType formal = lower_type(c, type);
             if (xr_lir_callable_type_view(c->module, formal, &callback) == XR_LIR_OK &&
                 (callback.throws ? xr_lir_internal_throwing_callable_abi(c->module, &callback) :
-                    lower_invoke_scalar_callback(&callback) &&
+                    lower_invoke_scoped_callback(&callback) &&
                     xr_xir_compile_specialization_suspend(c->request->closed, target, &suspend) == XR_XIR_OK &&
                     suspend == XR_XIR_EFFECT_NONE) &&
                 xr_lir_callable_accepts(c->module, formal,
@@ -6281,6 +6284,7 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
     bool indirect = term->op == XR_XIR_INVOKE_INDIRECT && !method;
     uint32_t callee = method ? method->callee - 1 : (uint32_t)term->immediate;
     uint32_t hidden = indirect ? 0 : lower_hidden_state(c, callee);
+    if (hidden && !f->state.id) return lower_error(c, XR_LIR_VERIFY_ERROR, "stateful invoke lacks its execution capability");
     uint32_t extra = hidden + indirect + (method != NULL);
     if (term->args[1] > UINT32_MAX - extra) return lower_unsupported(c,"invoke parameter count");
     uint32_t count = term->args[1] + extra;
