@@ -361,9 +361,10 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
             .reader=UINT32_MAX,.index=i,.has_default=defaults.fields[i] != 0,
             .record_map_fields=input->record_map_fields &&
                 xr_xir_type_is_struct(&ctx->types, payload)};
-        bool indexed_nullable_items = decoder->indexed && xir_json_nullable_scalar_array_element(&ctx->types, payload);
-        XrXirType nested_scalar = decoder->nested_arrays && !class_plan && !indexed_nullable_items ?
+        XrXirType nested_scalar = decoder->nested_arrays && !class_plan ?
             xir_json_scalar_tree_leaf(&ctx->types, payload) : XR_XIR_UNIT;
+        if (decoder->indexed && xr_xir_type_is_nullable(&ctx->types, nested_scalar))
+            nested_scalar = XR_XIR_UNIT;
         if (nested_scalar) {
             if (decoder->indexed) {
                 members[i].reader = decoder->array_entries_reader;

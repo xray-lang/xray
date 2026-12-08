@@ -35,4 +35,39 @@ fn verify() {
     }
 }
 
+fn verifyNullableLeaves() {
+    const row: Array<string?> = ["雪", null]
+    var matrix: Array<Array<string?>> = [row]
+    const snapshot = matrix
+    matrix.push([null, "尾"])
+    print(len(snapshot))
+    print(matrix[0][0]!)
+    print(matrix[1][0] == null)
+    print(matrix[1][1]!)
+
+    const ints = try! parseTree<Array<Array<i64?>>>("[[null,9007199254740993],[]]")
+    print(ints[0][0] == null)
+    print(ints[0][1]!)
+    print(len(ints[1]))
+    const root = try! JSON.parseValue("{\"flags\":[[[null,true]]],\"strings\":[[\"湾\",null]],\"wrong\":[[\"ok\"],[true]]}")
+    const flags = try! JSON.require<Array<Array<Array<bool?>>>>(root, ["flags"])
+    print(flags[0][0][0] == null)
+    print(flags[0][0][1]!)
+    const strings = decodeTree<Array<Array<string?>>>(try! JSON.require<JSON.Value>(root, ["strings"]))!
+    print(strings[0][0]!)
+    print(strings[0][1] == null)
+    print(JSON.get<Array<Array<string?>>>(root, ["wrong"]) == null)
+
+    const floats = try! parseTree<Array<Array<f64?>>>("[[null,1.25,-0.0]]")
+    print(floats[0][1]!)
+    print(1.0 / floats[0][2]!)
+    try {
+        const extra = try parseTree<Array<Array<i64?>>>("[[null,1.0]]")
+        print(len(extra))
+    } catch (fault: JSON.ParseError) {
+        print(fault == JSON.ParseError.TypeMismatch)
+    }
+}
+
 verify()
+verifyNullableLeaves()

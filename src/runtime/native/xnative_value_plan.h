@@ -240,6 +240,7 @@ static inline bool xrt_value_plan_nested_array_element(const XrtValuePlanSpec *s
         if (xrt_value_kind_is_nested_array_leaf(shape->kind)) return !shape->element;
         if (shape->kind != XRT_VALUE_ARRAY_INLINE || !shape->element ||
             xrt_value_plan_view(shape->element, &inner) != XRT_MANAGED_OK) return false;
+        if (xrt_value_plan_nullable_array_payload(&inner) != XRT_VALUE_KIND_COUNT) return true;
         shape = &inner;
     }
 }

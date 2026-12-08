@@ -194,7 +194,9 @@ static XrXirStatus json_rest_matrix_fields(JsonRestMatrixProof *proof, const XrX
         if (!value) return XR_XIR_BAD_TYPE;
         XrXirType type = xr_xir_nullable_element(types, value->type);
         if (!type) type = value->type;
-        bool matrix = xir_json_scalar_tree_leaf(types, type) != XR_XIR_UNIT;
+        XrXirType leaf = xir_json_scalar_tree_leaf(types, type);
+        if (xr_xir_type_is_nullable(types, leaf)) return XR_XIR_BAD_TYPE;
+        bool matrix = leaf != XR_XIR_UNIT;
         XrXirType map = xir_json_record_map_element(types, type);
         if (map) {
             bool needs_stage = false;

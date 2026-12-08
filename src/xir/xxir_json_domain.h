@@ -78,12 +78,13 @@ static inline XrXirType xir_json_class_array_element(const XrXirTypes *types, Xr
 static inline XrXirType xir_json_constructor_reader_schema(const XrXirTypes *types, XrXirType type) {
     return xr_xir_type_is_class(types, type) ? type : xir_json_class_array_element(types, type);
 }
-/* Non-integer trees use the direct scalar reader at every supported depth. */
+/* Nullable leaves and non-integer trees use the direct scalar reader. */
 static inline XrXirType xir_json_direct_array_tree_leaf(const XrXirTypes *types, XrXirType type) {
     XrXirType row = xir_json_array_element(types, type);
     for (uint32_t depth = 0; depth < 128 && row != XR_XIR_UNIT; ++depth) {
         XrXirType leaf = xir_json_array_element(types, row);
-        if (leaf == XR_XIR_BOOL || leaf == XR_XIR_F64 || leaf == XR_XIR_STRING) return leaf;
+        if (leaf == XR_XIR_BOOL || leaf == XR_XIR_F64 || leaf == XR_XIR_STRING ||
+            xr_xir_json_implicit_scalar(xr_xir_nullable_element(types, leaf))) return leaf;
         row = leaf;
     }
     return XR_XIR_UNIT;

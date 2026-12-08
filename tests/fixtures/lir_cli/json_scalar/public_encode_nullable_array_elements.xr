@@ -10,6 +10,8 @@ fn encode() {
     print(try! JSON.stringify(value))
     print(try! JSON.stringify(readings))
     print(try! JSON.stringify(flags))
+    const matrix: Array<Array<string?>> = [labels, [], [null, "尾"]]
+    print(try! JSON.stringify(matrix))
 }
 
 encode()

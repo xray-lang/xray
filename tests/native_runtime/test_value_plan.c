@@ -284,6 +284,18 @@ static void nullable_array_elements(void) {
     OK(xrt_value_copy_empty(array, &current, &copied));
     CHECK(copied == current);
     xrt_value_drop(array, &copied);
+
+    XrtManagedOps *outer_ops = NULL;
+    OK(xrt_array_backing_inline_bind(f.billing, array, &outer_ops));
+    baseline = xrt_billing_owner_stats(f.billing);
+    STATUS(xrt_array_backing_inline_create(f.frame, 3, outer_ops, &wrong, 1, 1), XRT_MANAGED_ARGUMENT);
+    OK(xrt_managed_slot_borrow(f.frame, 3, &pending));
+    CHECK(!pending && xr_signed_rc_read(&wrong->references) == 1);
+    same_bill(&f, baseline);
+    OK(xrt_array_backing_inline_create(f.frame, 3, outer_ops, &current, 1, 1));
+    CHECK(xr_signed_rc_read(&current->references) == 2);
+
+    xrt_managed_ops_drop(outer_ops);
     xrt_managed_ops_drop(ops);
     xrt_value_plan_drop(array);
     xrt_value_plan_drop(row);

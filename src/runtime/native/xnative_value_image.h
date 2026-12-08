@@ -158,6 +158,13 @@ static inline bool xrt_value_image_scalar_union(const XrtValueImage *image, uint
     return true;
 }
 
+static inline bool xrt_value_image_nullable_array_element(const XrtValueImage *image, uint32_t index) {
+    if (!image || !image->types || index >= image->type_count) return false;
+    const XrtValueImageType *row = &image->types[index];
+    return row->kind == XRT_VALUE_NULLABLE && row->nullable_element && row->nullable_element <= index &&
+        xrt_value_kind_is_nullable_array_payload(image->types[row->nullable_element - 1].kind);
+}
+
 static inline bool xrt_value_image_nested_array_element(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     for (;;) {
@@ -168,6 +175,7 @@ static inline bool xrt_value_image_nested_array_element(const XrtValueImage *ima
         if (xrt_value_kind_is_nested_array_leaf(row->kind)) return !row->element;
         if (row->kind != XRT_VALUE_ARRAY_INLINE || !row->element || row->element > index) return false;
         index = row->element - 1;
+        if (xrt_value_image_nullable_array_element(image, index)) return true;
     }
 }
 
@@ -328,13 +336,6 @@ static inline bool xrt_value_image_class_optional_enum(const XrtValueImage *imag
         type->dynamic_owners == child->dynamic_owners && type->nullable_payload == child->alignment &&
         type->alignment == child->alignment && type->nullable_payload <= type->size &&
         type->size - type->nullable_payload == child->size;
-}
-
-static inline bool xrt_value_image_nullable_array_element(const XrtValueImage *image, uint32_t index) {
-    if (!image || !image->types || index >= image->type_count) return false;
-    const XrtValueImageType *row = &image->types[index];
-    return row->kind == XRT_VALUE_NULLABLE && row->nullable_element && row->nullable_element <= index &&
-        xrt_value_kind_is_nullable_array_payload(image->types[row->nullable_element - 1].kind);
 }
 
 static inline bool xrt_value_image_inline_array_element(const XrtValueImage *image, uint32_t index) {
