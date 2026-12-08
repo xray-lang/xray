@@ -386,7 +386,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:196:16: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:206:60: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws"
       }
     },
     {
@@ -398,7 +398,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:196:16: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:206:60: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws"
       }
     },
     {
@@ -442,7 +442,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:196:16: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:206:60: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws"
       }
     },
     {
@@ -582,7 +582,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:196:16: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:206:60: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws"
       }
     },
     {
@@ -906,7 +906,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:196:16: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:206:60: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws"
       }
     },
     {
@@ -918,7 +918,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:196:16: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:206:60: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws"
       }
     },
     {
@@ -946,7 +946,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:196:16: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:206:60: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws"
       }
     },
     {
@@ -990,7 +990,7 @@
       "stdout": "tests/smoke/expected/empty.txt",
       "gap": {
         "feature": "F02",
-        "first_diagnostic": "stdlib/net/net.xr:196:16: error: name is not an initialized value"
+        "first_diagnostic": "stdlib/net/net.xr:206:60: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws"
       }
     },
     {
