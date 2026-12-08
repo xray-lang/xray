@@ -83,6 +83,7 @@ static XrtRunQueue *sched_own_queue(XrtScheduler *s) {
  * slot belongs to its holder, who runs it next. */
 static bool sched_work_visible(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
+    if (atomic_load_explicit(&m->batch_ready, memory_order_acquire)) return true;
     if (atomic_load_explicit(&m->shared, memory_order_acquire)) return true;
     for (unsigned at = 0; at < m->proc_total; ++at)
         if (!queue_ring_empty(&m->procs[at].queue)) return true;
@@ -91,6 +92,7 @@ static bool sched_work_visible(XrtScheduler *s) {
 
 static bool sched_queues_empty(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
+    if (atomic_load_explicit(&m->batch_ready, memory_order_acquire)) return false;
     if (atomic_load_explicit(&m->shared, memory_order_acquire)) return false;
     for (unsigned at = 0; at < m->proc_total; ++at)
         if (!queue_empty(&m->procs[at].queue)) return false;
@@ -709,6 +711,7 @@ static XrtManagedStatus core_create(XrtScheduler *s) {
     atomic_init(&m->free_count, 0);
     atomic_init(&m->wanted, 0);
     atomic_init(&m->shared, 0);
+    atomic_init(&m->batch_ready, false);
     atomic_init(&m->idle, 0);
     atomic_init(&m->spinning, 0);
     atomic_init(&m->halt, false);
@@ -1038,6 +1041,8 @@ static bool sched_take_proc(XrtScheduler *s, XrtRunner *self) {
     return self->proc != NULL;
 }
 
+#include "xnative_sched_batch.inc.c"
+
 static void sched_worker_steps(void *context) {
     XrtScheduler *s = context;
     XrtSchedCore *m = s->core;
@@ -1049,7 +1054,8 @@ static void sched_worker_steps(void *context) {
         if (!self->proc && !sched_take_proc(s, self)) continue;
         /* A processor runs at least one task for each thread it reaches,
          * then goes to a thread that wants it back. */
-        XrtTask *t = sched_claimable(s) ? sched_find(s, self) : NULL;
+        bool batch = sched_claimable(s) && sched_batch_work(s, self);
+        XrtTask *t = !batch && sched_claimable(s) ? sched_find(s, self) : NULL;
         if (t) sched_run(s, self, t);
         if (sched_proc_wanted(m)) {
             xrt_core_lock(m);
@@ -1060,7 +1066,7 @@ static void sched_worker_steps(void *context) {
             xrt_core_unlock(m);
             continue;
         }
-        if (!t) sched_sleep(s, self);
+        if (!batch && !t) sched_sleep(s, self);
     }
     if (self->spinning) {
         self->spinning = false;

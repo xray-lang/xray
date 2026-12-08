@@ -323,6 +323,16 @@ XR_FUNC bool xrt_class_ops_match(const XrtManagedOps *, const XrtValuePlan *expe
 XR_FUNC bool xrt_class_backing_storage(const XrtManagedHeader *, uint32_t native_id);
 XR_FUNC XrtManagedLease xrt_tls_context_storage_lease(const XrtValuePlan *);
 XR_FUNC bool xrt_class_backing_assignable(const XrtManagedHeader *, const XrtValuePlan *expected);
+typedef struct XrtPlanI64ClassFields {
+    unsigned char *lifecycle;
+    XrtManagedHeader **states;
+    XrtManagedHeader *empty;
+    bool *states_busy;
+} XrtPlanI64ClassFields;
+/* The exact sealed class and its physical field offsets must agree with the
+ * compiler's authorized Plan carrier. Its ordinary Class is executor-confined. */
+XR_FUNC XrtManagedStatus xrt_plan_i64_class_fields(XrtManagedHeader *, const XrtValuePlan *,
+    uint32_t lifecycle, uint32_t states, uint32_t empty, XrtPlanI64ClassFields *output);
 static inline bool xrt_class_scalar_field_supported(XrtValueKind kind) {
     return kind == XRT_VALUE_BOOL || kind == XRT_VALUE_I64 || kind == XRT_VALUE_F64;
 }

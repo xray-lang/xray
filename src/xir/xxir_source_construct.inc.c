@@ -640,6 +640,16 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         "GO target needs a pinned thread; start the task with go(pinned)" :
         location.reason == XR_XIR_DIAGNOSTIC_THREAD_SUSPEND ?
         "sys.Thread.spawn body may suspend; a thread runs its body to the end without suspending" :
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_DIRECT ?
+        "a parallel batch requires a direct call so its callback can be checked" :
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CALLBACK ?
+        "a parallel batch requires a known callback declaration" :
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_EFFECT ?
+        "parallel callback must run on an ordinary worker without suspending, throwing or creating tasks" :
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CAPTURE ?
+        "parallel callback captures must be immutable and Sendable" :
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_COMBINE ?
+        "parallel.reduce combine requires a side-effect-free scalar function" :
         location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND ?
         "function body's root execution effect exceeds its declared callable bound" :
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH ?
@@ -683,6 +693,11 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED ||
         location.reason == XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED ||
         location.reason == XR_XIR_DIAGNOSTIC_THREAD_SUSPEND ||
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_DIRECT ||
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CALLBACK ||
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_EFFECT ||
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CAPTURE ||
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_COMBINE ||
         location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND ||
         location.reason == XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND ||
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH;

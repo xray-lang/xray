@@ -1,0 +1,19 @@
+import parallel
+
+const entered = Atomic<i64>(0)
+
+fn exercise(offset: i64) {
+    const result = try! parallel.reduce(0..1024, 17, fn(i: i64) -> i64 {
+        if (i == 0 || i == 512) {
+            entered.add(1, Ordering.Relaxed)
+            while (entered.load(Ordering.Relaxed) < 2) {}
+        }
+        return i + offset
+    }, (left, right) => left + right, parallel.Options(2))
+    print(entered.load(Ordering.Relaxed))
+    print(result)
+    const empty = try! parallel.reduce(7..7, 17, (i) => i + offset, (left, right) => left + right)
+    print(empty)
+}
+
+exercise(7)

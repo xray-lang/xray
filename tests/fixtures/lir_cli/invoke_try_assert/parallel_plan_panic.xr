@@ -1,0 +1,15 @@
+import parallel
+
+nosuspend fn initialize(lane: i64) -> i64 {
+    return lane + 10
+}
+
+nosuspend fn visit(state: i64, index: i64) {
+    if (index == 87) {
+        print(state / (index - 87))
+    }
+}
+
+const plan = try! parallel.Plan<i64>(parallel.Options(), initialize)
+try! plan.forEach(0..1024, visit)
+print("joined")

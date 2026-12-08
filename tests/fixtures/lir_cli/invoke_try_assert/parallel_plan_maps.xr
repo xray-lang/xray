@@ -1,0 +1,63 @@
+import parallel
+import { ParallelError } from parallel
+
+const entered = Atomic<i64>(0)
+const visited = Atomic<i64>(0)
+
+nosuspend fn initialize(lane: i64) -> i64 {
+    return lane + 10
+}
+
+nosuspend fn mapState(state: i64, index: i64) -> i64 {
+    if (index == -512 || index == 0) {
+        entered.add(1, Ordering.Relaxed)
+        while (entered.load(Ordering.Relaxed) < 2) {}
+    }
+    visited.add(1, Ordering.Relaxed)
+    return state * 1000 + index
+}
+
+fn exercise() {
+    const plan = try! parallel.Plan<i64>(parallel.Options(2), initialize)
+    const mapped = try! plan.map(-512..512, mapState)
+    print(entered.load(Ordering.Relaxed))
+    print(len(mapped))
+    print(mapped[0])
+    print(mapped[511])
+    print(mapped[512])
+    print(mapped[1023])
+    print(len(try! plan.map(11..11, mapState)))
+
+    var output = Array<i64>.withCapacity(2048)
+    output.push(41)
+    output.push(82)
+    const snapshot = output
+
+    entered.store(0, Ordering.Relaxed)
+    try! plan.mapInto(-512..512, ref output, mapState)
+    print(entered.load(Ordering.Relaxed))
+    print(visited.load(Ordering.Relaxed))
+    print(len(output))
+    print(output[0])
+    print(output[511])
+    print(output[512])
+    print(output[1023])
+    print(output.capacity >= 2048)
+    print(len(snapshot))
+    print(snapshot[1])
+
+    try! plan.mapInto(7..7, ref output, mapState)
+    print(len(output))
+    print(output.capacity >= 2048)
+    print(visited.load(Ordering.Relaxed))
+
+    plan.close()
+    try {
+        plan.mapInto(0..0, ref output, mapState)
+    } catch (error: ParallelError) {
+        assert(error == ParallelError.ClosedPlan)
+        print("closed")
+    }
+}
+
+exercise()

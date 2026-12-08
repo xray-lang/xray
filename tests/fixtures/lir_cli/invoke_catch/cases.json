@@ -48,6 +48,11 @@
   "nominal_enum_argument_wrong_type": {
     "source_error": ":10:29: error: expression cannot satisfy its declared type"
   },
+  "checked_ref_arrays": {
+    "exit": 0,
+    "stdout": "rejected\n3\nnew\ncaught\n1\nold\n2.5\n17\n",
+    "stderr": ""
+  },
   "nominal_enum_argument_payload": {
     "exit": 0,
     "stdout": "2\n",

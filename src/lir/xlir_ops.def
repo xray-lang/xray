@@ -386,3 +386,20 @@ XR_LIR_OP(HOST_ONCE_ACQUIRE, "host_once_acquire", 1)
 XR_LIR_OP(NET_CONN_SET_DEADLINE, "net_conn_set_deadline", 3)
 XR_LIR_OP(NET_CONN_IS_TLS, "net_conn_is_tls", 1)
 XR_LIR_OP(RUNE_IS_WHITESPACE, "rune_is_whitespace", 1)
+
+/* Borrow one verified worker callback for a bounded count of consecutive indices. */
+XR_LIR_OP(PARALLEL_RANGE, "parallel_range", 4)
+/* Each offset initializes exactly one position of the fresh Array. */
+XR_LIR_OP(PARALLEL_MAP, "parallel_map", 4)
+/* Reduce one private scalar partial per lane and combine in lane order. */
+XR_LIR_OP(PARALLEL_REDUCE, "parallel_reduce", 6)
+/* Fill an Array binding in parallel and publish it once after the join. */
+XR_LIR_OP(PARALLEL_MAP_INTO, "parallel_map_into", 5)
+/* A Plan fixes its state vector length when created, even if CPU limits later change. */
+XR_LIR_OP(PARALLEL_PLAN_LIMIT, "parallel_plan_limit", 1)
+/* Dispatch retains the Plan through join and receipts Closed or Concurrent as an i64 status. */
+XR_LIR_OP(PARALLEL_PLAN_RANGE, "parallel_plan_range", 5)
+/* Read each Plan lane's state and combine its private scalar partial after join. */
+XR_LIR_OP(PARALLEL_PLAN_REDUCE, "parallel_plan_reduce", 7)
+XR_LIR_OP(PARALLEL_PLAN_MAP, "parallel_plan_map", 5)
+XR_LIR_OP(PARALLEL_PLAN_MAP_INTO, "parallel_plan_map_into", 6)

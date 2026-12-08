@@ -1,0 +1,23 @@
+import parallel
+
+nosuspend fn initialize(lane: i64) -> i64 {
+    return lane + 10
+}
+
+nosuspend fn mapState(state: i64, index: i64) -> i64 {
+    if (index == 87) {
+        return state / (index - 87)
+    }
+    return state + index
+}
+
+fn exercise() {
+    const plan = try! parallel.Plan<i64>(parallel.Options(2), initialize)
+    var output = [17, 19]
+    const snapshot = output
+    try! plan.mapInto(0..1024, ref output, mapState)
+    print(len(snapshot))
+    print("joined")
+}
+
+exercise()

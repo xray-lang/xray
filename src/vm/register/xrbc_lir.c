@@ -594,12 +594,12 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
     if (xr_lir_closure_target_view(input, f, &closure) == XR_LIR_OK)
         for (uint32_t p = 0; p < closure.capture_count; ++p)
             if ((!rbc_lir_scalar(v->parameter_types[p]) || v->parameter_types[p] == XR_LIR_U32) &&
-                v->parameter_types[p] != XR_LIR_I64_CELL &&
+                v->parameter_types[p] != XR_LIR_I64_CELL && v->parameter_types[p] != XR_LIR_ATOMIC_I64 &&
                 v->parameter_types[p] != XR_LIR_MAP_STRING_I64 &&
                 !xr_lir_json_scalar_type(input, v->parameter_types[p]) &&
                 !rbc_lir_captured_cell(input, v->parameter_types[p]) && !rbc_lir_callable_type(input, v->parameter_types[p])) {
                 rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED,
-                    "captured payload has no frame bytecode carrier", (XrLirSource){0});
+                    "captured payload has no receiving bytecode carrier", (XrLirSource){0});
                 return false;
             }
     if (v->kind != XR_LIR_FUNCTION_DEFINITION ||
@@ -716,7 +716,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_TASK_WAIT_RESULT || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_TRACK || i->op == XR_LIR_TASK_POLL || i->op == XR_LIR_TASK_CANCEL || i->op == XR_LIR_TASK_CHECK_CANCELLED || i->op == XR_LIR_TASK_BEGIN_CANCEL_UNWIND || i->op == XR_LIR_TASK_RAISE_CANCEL || i->op == XR_LIR_TASK_RELEASE || i->op == XR_LIR_TASK_IS_MAIN ||
         i->op == XR_LIR_THREAD_JOIN || i->op == XR_LIR_THREAD_DONE ||
         i->op == XR_LIR_TASK_UNWIND_RELEASE || i->op == XR_LIR_MANAGED_FAILURE) return true;
-    if (rbc_lir_captured_cell_point(input, function, i)) return true;
+    if (xr_lir_parallel_op(i->op) || rbc_lir_captured_cell_point(input, function, i)) return true;
     if (i->op==XR_LIR_MAP_BORROW && i->operand_count) {
         XrLirType type=XR_LIR_TYPE_INVALID;
         xr_lir_value_type(input,(XrLirValue){input,function.id,i->operands[0]},&type);
@@ -785,7 +785,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
                 !rbc_lir_captured_cell(input,callee.parameter_types[p]) &&
                 !rbc_lir_callable_type(input,callee.parameter_types[p]) &&
                 !(i->bits == XR_LIR_CLOSURE_OWNED && (callee.parameter_types[p] == XR_LIR_MAP_STRING_I64 ||
-                    xr_lir_json_scalar_type(input, callee.parameter_types[p]))) &&
+                    callee.parameter_types[p] == XR_LIR_ATOMIC_I64 || xr_lir_json_scalar_type(input, callee.parameter_types[p]))) &&
                 (i->bits != XR_LIR_CLOSURE_FRAME || callee.parameter_types[p] != XR_LIR_I64_CELL)) return false;
         return true;
     }
@@ -2286,7 +2286,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         if (!c->captures) return rbc_lir_fail(c, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot own capture descriptors");
         for (uint32_t p = 0; p < target.capture_count; ++p)
             if (!c->homes && (rbc_lir_captured_cell(c->input,c->view.parameter_types[p]) ||
-                    xr_lir_json_scalar_type(c->input,c->view.parameter_types[p])))
+                    c->view.parameter_types[p] == XR_LIR_ATOMIC_I64 || xr_lir_json_scalar_type(c->input,c->view.parameter_types[p])))
                 return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"owned capture has no common receiving home");
         for (uint32_t p = 0; p < target.capture_count; ++p)
             c->captures[p] = c->view.parameter_types[p] == XR_LIR_I64_CELL ?
@@ -2299,7 +2299,7 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
                     c->literals->program->physical_callables[c->view.parameter_types[p] - XR_LIR_TYPE_COUNT]} :
                 c->view.parameter_types[p] == XR_LIR_MAP_STRING_I64 ?
                 (XrRbcCallableValue){XR_RBC_CALLABLE_REFERENCE, XR_RBC_MAP_STRING_I64} :
-                xr_lir_json_scalar_type(c->input, c->view.parameter_types[p]) ?
+                c->view.parameter_types[p] == XR_LIR_ATOMIC_I64 || xr_lir_json_scalar_type(c->input, c->view.parameter_types[p]) ?
                 (XrRbcCallableValue){XR_RBC_CALLABLE_HOME, c->homes->values[c->view.parameters[p]].type} :
                 (XrRbcCallableValue){XR_RBC_CALLABLE_SCALAR, lir_pod_scalar(c->view.parameter_types[p])};
     }

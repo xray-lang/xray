@@ -47,6 +47,7 @@ static bool rbc_callable_signature_home_type(const XrtValueImage *image, uint32_
         (image && image->types && type && type <= image->type_count &&
             (xrt_value_image_json_scalar_map_shape(image,type-1) ||
              rbc_callable_payloadless_sum_signature(&image->types[type - 1]) ||
+             image->types[type - 1].kind == XRT_VALUE_ATOMIC_I64 ||
              xrt_value_image_json_scalar_shape(image, type - 1)));
 }
 
@@ -262,11 +263,14 @@ static bool rbc_json_capture_type(const XrtValueImage *image, uint32_t type) {
         image->types[type - 1].variant_count == XR_XIR_JSON_ARM_COUNT &&
         xrt_value_image_json_scalar_shape(image, type - 1);
 }
-static bool rbc_json_capture_slot(const XrtValueImage *image, uint32_t environment,
+static bool rbc_owned_capture_slot(const XrtValueImage *image, uint32_t environment,
     uint32_t parameter, uint32_t type) {
-    if (!rbc_json_capture_type(image, type) || !environment || environment > image->type_count) return false;
+    if (!image || !image->types || !type || type > image->type_count ||
+        !environment || environment > image->type_count) return false;
+    bool atomic = image->types[type - 1].kind == XRT_VALUE_ATOMIC_I64;
+    if (!atomic && !rbc_json_capture_type(image, type)) return false;
     const XrtValueImageType *row = &image->types[environment - 1];
-    return row->kind == XRT_VALUE_ENVIRONMENT && row->dynamic_owners &&
+    return row->kind == XRT_VALUE_ENVIRONMENT && (atomic || row->dynamic_owners) &&
         parameter < row->capture_count && image->slots && row->first_capture <= image->slot_count &&
         row->capture_count <= image->slot_count - row->first_capture &&
         image->slots[row->first_capture + parameter].type == type;
@@ -296,7 +300,7 @@ static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
                 const XrRbcValueCode *code = xr_rbc_module_value_code(m, (uint32_t)n);
                 if (!owner || !entries || n >= xr_rbc_module_callable_entry_count(m) ||
                     entries[n].producer != owner || f->state_capture || rbc_register_kind(f, p) != XR_RBC_BITS ||
-                    !rbc_json_capture_slot(xr_rbc_module_value_image(m), entries[n].environment_type, p, value.type) ||
+                    !rbc_owned_capture_slot(xr_rbc_module_value_image(m), entries[n].environment_type, p, value.type) ||
                     !rbc_callable_home_parameter(m, code, p, value.type)) return false;
                 continue;
             }

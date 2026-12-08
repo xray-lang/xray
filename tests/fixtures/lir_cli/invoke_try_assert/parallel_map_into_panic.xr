@@ -1,0 +1,15 @@
+import parallel
+
+nosuspend fn fail(i: i64) -> i64 {
+    return 100 / (i - 87)
+}
+
+fn exercise() {
+    var output = Array<i64>.withCapacity(2048)
+    output.push(31)
+    output.push(42)
+    try! parallel.mapInto(0..1024, ref output, fail, parallel.Options(2))
+    print(len(output))
+}
+
+exercise()

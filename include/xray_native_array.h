@@ -15,6 +15,7 @@
 #include "xray_native_string_value.h"
 #include "xray_native_place.h"
 #include "xray_native_value_image.h"
+#include "xray_native_function.h"
 
 typedef enum XrtBackingArrayKind {
     XRT_BACKING_ARRAY_I64, XRT_BACKING_ARRAY_STRING,
@@ -37,6 +38,27 @@ static inline XrtValueKind xrt_backing_array_value_kind(XrtBackingArrayKind kind
     if (kind == XRT_BACKING_ARRAY_U32) return XRT_VALUE_ARRAY_U32;
     return (unsigned)kind < XRT_BACKING_ARRAY_COUNT ? (XrtValueKind)(XRT_VALUE_ARRAY_I64 + kind) : XRT_VALUE_UNIT;
 }
+typedef union XrtNativeScalarMapper {
+    int64_t (*i64)(uintptr_t, int64_t);
+    uint8_t (*u8)(uintptr_t, int64_t);
+    uint64_t (*u64)(uintptr_t, int64_t);
+    double (*f64)(uintptr_t, int64_t);
+} XrtNativeScalarMapper;
+/* The admitted Array kind selects the exact mapper signature and tail layout.
+ * The binding stays unpublished until every lane has retired. */
+XRAY_API void xrt_native_parallel_map_scalar(XrtManagedFrame *, size_t destination,
+    XrtBackingArrayKind, int64_t start, int64_t count, int64_t workers, XrtNativeScalarMapper,
+    uintptr_t environment, uint32_t source_id);
+/* Each generated adapter owns its lane's writes and uses a real two-slot
+ * String landing. The active worker frame owns any untransferred result. */
+typedef void (*XrtNativeStringMapLane)(const XrtFunction *, XrtManagedFrame *, XrtManagedHeader **,
+    int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source_id);
+XRAY_API void xrt_native_parallel_map_string(XrtManagedFrame *, size_t destination, int64_t start,
+    int64_t count, int64_t workers, XrtFunction, XrtNativeStringMapLane, uint32_t source_id);
+/* Reuses or replaces the Array only after every lane has succeeded. */
+XRAY_API void xrt_native_parallel_map_into_scalar(const XrtPlace *output,
+    XrtManagedFrame *, size_t temporary, XrtBackingArrayKind, int64_t start, int64_t count,
+    int64_t workers, XrtNativeScalarMapper, uintptr_t environment, uint32_t source_id);
 typedef struct XrtArrayItem {
     XrtBackingArrayKind kind;
     /* Bool and u8 share the byte lane. Only 0 and 1 are Bool values. */
