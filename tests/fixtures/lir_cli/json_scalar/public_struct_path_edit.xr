@@ -59,3 +59,19 @@ fn checkLocal() {
 }
 checkGlobal()
 checkLocal()
+
+struct ValueBox { document: JSON.Value }
+
+fn checkValueField() {
+    var box = ValueBox{document: try! JSON.parseValue("[{\"item\":1}, false]")}
+    const before = box
+    try! JSON.set(box.document, [0, "item"], 2)
+    print(try! JSON.remove(box.document, [8]))
+    try { JSON.set(box.document, [1, "item"], 3) } catch (error: JSON.PathError) {
+        print(error == JSON.PathError.NotFound)
+    }
+    print(try! JSON.remove(box.document, [0, "item"]))
+    print(box.document)
+    print(before.document)
+}
+checkValueField()

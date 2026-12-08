@@ -19,3 +19,8 @@ true
 {"key": 2}
 {"assigned": 9}
 local
+false
+true
+true
+[{}, false]
+[{"item": 1}, false]
