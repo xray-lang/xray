@@ -278,5 +278,8 @@
     "test_lir_cli_host_temp_directory",
     "test_lir_cli_host_temp_file"
   ],
-  "windows": []
+  "windows": [
+    "native_realpath_projection",
+    "os_file_links_following_path"
+  ]
 }

@@ -362,6 +362,11 @@ else()
 endif()
 add_test(NAME native_execution_scope COMMAND test_native_execution)
 set_tests_properties(native_execution_scope PROPERTIES LABELS "unit;native-runtime;fast" TIMEOUT 10)
+if(WIN32)
+    add_test(NAME native_realpath_projection COMMAND test_native_execution --realpath-projection)
+    set_tests_properties(native_realpath_projection PROPERTIES
+        LABELS "unit;native-runtime;ownership;filesystem" TIMEOUT 30)
+endif()
 
 add_executable(test_native_execution_allocations test_execution.c)
 target_compile_definitions(test_native_execution_allocations PRIVATE XR_NATIVE_VALUE_ALLOCATIONS=1)

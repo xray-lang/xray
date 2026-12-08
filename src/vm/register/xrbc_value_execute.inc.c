@@ -2092,10 +2092,9 @@ static XrtManagedStatus rbc_value_host_text_result(const XrRbcModule *module, Xr
     const XrtHostNullableSlots output = {activation->frame, home->first_owner, home->temporary_first_owner,
         home->offset, home->temporary_offset + offsetof(XrtHostNullableOwner, owner)};
     if (access.index == XR_NATIVE_CALLABLE_IO_READLINK || access.index == XR_NATIVE_CALLABLE_IO_REALPATH) {
-        XrtHostLinkResult link = xrt_execution_link_result(&output, (const XrtManagedHeader *)operand,
-            access.index == XR_NATIVE_CALLABLE_IO_REALPATH, source);
-        if (link.managed == XRT_MANAGED_OK &&
-            (link.host == XR_OS_IO_OUT_OF_MEMORY || link.host == XR_OS_IO_MEMORY_LIMIT))
+        bool follow = access.index == XR_NATIVE_CALLABLE_IO_REALPATH;
+        XrtHostLinkResult link = xrt_execution_link_result(&output, (const XrtManagedHeader *)operand, follow, source);
+        if (link.managed == XRT_MANAGED_OK && xrt_host_link_fault(link.host, follow))
             xrt_value_failure(xrt_host_io_failure(link.host), source);
         return link.managed;
     }

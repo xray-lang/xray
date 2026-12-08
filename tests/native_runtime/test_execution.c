@@ -3897,11 +3897,18 @@ static void managed_host_pipe_task_cancellation(void) {
     xrt_locations_release(owner);
 }
 
+#if defined(XR_OS_WINDOWS)
+#include "execution_host_links.inc.c"
+#endif
+
 int main(int argc, char **argv) {
 #if !defined(XR_OS_WINDOWS)
     if (argc == 2 && !strcmp(argv[1], "--owned-stdio-child")) return pipe_stdio_child();
 #else
-    (void)argc;
+    if (argc == 2 && !strcmp(argv[1], "--realpath-projection")) {
+        managed_realpath_projection();
+        return 0;
+    }
 #endif
     frame_boundary_guard();
     native_unit_guard_resource_failure();

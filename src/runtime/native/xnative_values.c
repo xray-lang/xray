@@ -1387,10 +1387,10 @@ XRAY_API void xrt_native_host_text_result(uint32_t callable, const XrtNativeHost
     const XrtHostNullableSlots output = {call->frame, call->destination, call->temporary, call->offset,
         call->temporary_owner_offset};
     if (callable == XR_NATIVE_CALLABLE_IO_READLINK || callable == XR_NATIVE_CALLABLE_IO_REALPATH) {
-        XrtHostLinkResult link = xrt_execution_link_result(&output, call->operand,
-            callable == XR_NATIVE_CALLABLE_IO_REALPATH, source);
+        bool follow = callable == XR_NATIVE_CALLABLE_IO_REALPATH;
+        XrtHostLinkResult link = xrt_execution_link_result(&output, call->operand, follow, source);
         if (link.managed != XRT_MANAGED_OK) xrt_native_managed_failure(link.managed, source);
-        if (link.host == XR_OS_IO_OUT_OF_MEMORY || link.host == XR_OS_IO_MEMORY_LIMIT)
+        if (xrt_host_link_fault(link.host, follow))
             xrt_value_failure(xrt_host_io_failure(link.host), source);
         return;
     }

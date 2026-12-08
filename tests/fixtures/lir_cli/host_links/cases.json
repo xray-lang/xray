@@ -1,7 +1,7 @@
 {
   "path_queries": {
     "exit": 0,
-    "stdout": "resolved=true\nabsolute=true\nstable=true\nmissing=true\nplain=true\nmissinglink=true\nlink=true\ntarget=true\nfollow=true\n",
+    "stdout": "resolved=true\nabsolute=true\nstable=true\nmissing=true\nplain=true\nmissinglink=true\nlink=true\ntarget=true\nfollow=true\ntemp-cwd=true\n",
     "stderr": "",
     "directory_link": [
       "probe-target",
