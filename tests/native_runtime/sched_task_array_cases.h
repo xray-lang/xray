@@ -301,6 +301,64 @@ static void task_array_retired_lease_releases(const XrtLocationOwner *locations)
     xrt_billing_owner_drop(test.billing);
 }
 
+typedef struct TaskLeaseDuringRetirement {
+    TaskForeignRelease release;
+    xr_thread_t thread;
+    _Atomic(bool) retiring_record;
+    _Atomic(bool) released;
+} TaskLeaseDuringRetirement;
+
+static void *task_array_release_retiring_lease(void *context) {
+    TaskLeaseDuringRetirement *test = context;
+    uint64_t started = xr_time_monotonic_ns();
+    while (!atomic_load_explicit(&test->retiring_record, memory_order_acquire)) {
+        CHECK(xr_time_monotonic_ns() - started < UINT64_C(5000000000));
+        xr_thread_yield();
+    }
+    (void)task_array_release_foreign(&test->release);
+    atomic_store_explicit(&test->released, true, memory_order_release);
+    return NULL;
+}
+
+static XrtTaskStep task_array_retirement_child(void *context) {
+    (void)context;
+    CHECK(0);
+    return (XrtTaskStep){0};
+}
+
+static void task_array_retiring_record(void *context) {
+    TaskLeaseDuringRetirement *test = context;
+    /* Root failure stops the queued Task before first entry. Disposal has
+     * detached the lease, and the record is still in its destructor here. */
+    atomic_store_explicit(&test->retiring_record, true, memory_order_release);
+    uint64_t started = xr_time_monotonic_ns();
+    while (!atomic_load_explicit(&test->released, memory_order_acquire)) {
+        CHECK(xr_time_monotonic_ns() - started < UINT64_C(5000000000));
+        xr_thread_yield();
+    }
+}
+
+static void task_array_open_retiring_lease(void *context) {
+    TaskLeaseDuringRetirement *test = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 1;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    test->release.task = xrt_native_task_spawn_owned(task_array_retirement_child, test,
+        task_array_retiring_record, 1, NULL, 0);
+    CHECK(xrt_sched_handles_lease(s, &test->release.lease) == XRT_MANAGED_OK);
+    CHECK(xr_thread_create(&test->thread, task_array_release_retiring_lease, test));
+    xrt_arithmetic_panic(420, 1);
+}
+
+static void task_array_lease_release_during_retirement(const XrtLocationOwner *locations) {
+    TaskLeaseDuringRetirement test = {0};
+    XrtExecutionFailure failure = {0};
+    CHECK(xrt_run_embedded(locations, &failure, task_array_open_retiring_lease, &test) == XRT_EXECUTION_FAILURE);
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420);
+    CHECK(xr_thread_join(test.thread, NULL) == 0 && atomic_load_explicit(&test.released, memory_order_acquire));
+    xrt_execution_failure_drop(&failure);
+}
+
 static void task_array_other_execution(void *context) {
     XrtManagedHeader *owner=context;
     CHECK(xrt_task_array_matches(owner,XRT_VALUE_ARRAY_TASK_I64));
