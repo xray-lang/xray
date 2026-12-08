@@ -24,6 +24,7 @@
     "lir_vm_output",
     "test_lir_test_role_startup",
     "test_lir_test_suite_catalog",
+    "test_lir_json_regression_catalogs",
     "test_lir_catalog_root",
     "test_lir_catalog_record_map_calls",
     "test_lir_catalog_ordinary_bool_map",

@@ -21,6 +21,13 @@ CRYPTO_SOURCES = (
     "tests/regression/10_stdlib/1405_crypto_utils.xr",
     "tests/regression/10_stdlib/1406_crypto_aead.xr",
 )
+MIGRATED_JSON_CATALOGS = {
+    "1000_json": (4, "3e6c2040d02bd9f5b4d05d3be8b7941c10eddc602138382502b5f7a0579cb33f"),
+    "1001_json_cjson_compat": (3, "313e0e58b3284a9c7999bbad45b8072bf687fb7803de7bc720fe6eeaf61a3a7e"),
+    "1003_json_error": (3, "44c7ac4749149306151c2792e0c10abc5b86ccd060b723670cae41cdbaadd4ce"),
+    "1005_json_special": (3, "7a3c94f6fdbc64635d66dcc413d132278859dbaa44b6990d6833f8ef6ecc8ae8"),
+    "1007_json_fuzz": (25, "0e4bc97748ec484307434c74c5056de1366bd9ad457145264ff615c91850b65e"),
+}
 HELPER = b'''export fn initialValue() -> i64 {
     return 41
 }
@@ -253,7 +260,7 @@ def check_crypto_catalogs(args, root):
         assert native_report.read_bytes() == vm_report.read_bytes(), source
 
 
-def check_original_catalogs(args, root):
+def check_original_catalogs(args, root, *, migrated_json=False):
     translation = "1151_string_translate"
     json_catalogs = {
         "1002_json_string": (39, "78a3aa5a34e79fa904c14fee2171cc6efec81508f69a85565aa9b9301f75510a"),
@@ -266,6 +273,9 @@ def check_original_catalogs(args, root):
         "1421_datetime_format": 13,
         "1422_datetime_calc": 21,
     }
+    if migrated_json:
+        json_catalogs = MIGRATED_JSON_CATALOGS
+        expected_counts = {}
     expected_counts.update((name, count) for name, (count, _) in json_catalogs.items())
     translation_tests = [
         "test_translate_basic_ascii", "test_translate_partial", "test_translate_unicode",
@@ -276,7 +286,7 @@ def check_original_catalogs(args, root):
         path = args.source_root / source
         raw = path.read_bytes()
         if name in json_catalogs:
-            assert hashlib.sha256(raw).hexdigest() == json_catalogs[name][1], source
+            assert hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest() == json_catalogs[name][1], source
         work = root / name
         work.mkdir()
         vm, generated, vm_report = vm_products(args, work, args.source_root, source)
@@ -389,9 +399,13 @@ def main():
     parser.add_argument("--kind", choices=("msvc", "gnu"), required=True)
     parser.add_argument("--msvc-runtime", default="MultiThreaded")
     parser.add_argument("--asan", action="store_true")
+    parser.add_argument("--migrated-json", action="store_true")
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="suite-", dir=args.work.resolve()))
+    if args.migrated_json:
+        check_original_catalogs(args, root, migrated_json=True)
+        return
     fixture = args.source_root / "tests/lir/programs/test-suite-catalog.xr"
     raw = fixture.read_bytes().replace(b"\r\n", b"\n")
 

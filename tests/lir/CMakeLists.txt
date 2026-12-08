@@ -294,6 +294,11 @@ add_test(NAME test_lir_test_suite_catalog COMMAND ${XRAY_PYTHON} -X utf8
     --vm-driver $<TARGET_FILE:lir_test_suite_vm>
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/test-suite" ${lir_test_suite_args})
 set_tests_properties(test_lir_test_suite_catalog PROPERTIES LABELS "unit;lir;vm;native;test-role" TIMEOUT 120)
+add_test(NAME test_lir_json_regression_catalogs COMMAND ${XRAY_PYTHON} -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_test_suite_catalog.py" --migrated-json
+    --vm-driver $<TARGET_FILE:lir_test_suite_vm>
+    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/json-regression-catalogs" ${lir_test_suite_args})
+set_tests_properties(test_lir_json_regression_catalogs PROPERTIES LABELS "unit;lir;vm;native;test-role" TIMEOUT 180)
 set(lir_test_deadline_args ${lir_test_suite_args})
 if(ENABLE_TSAN)
     list(APPEND lir_test_deadline_args --tsan)
