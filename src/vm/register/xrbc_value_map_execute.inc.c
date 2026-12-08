@@ -313,7 +313,8 @@ static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack 
     if (mutate && rbc_value_kind(module, activation->code, args[0]) == XRT_VALUE_MAP_STRING_RECORD)
         return rbc_value_record_map_set(module, stack, activation, access, args);
     XrtValueKind mutable_kind = mutate ? rbc_value_kind(module, activation->code, args[0]) : XRT_VALUE_UNIT;
-    if (mutable_kind == XRT_VALUE_MAP_STRING_BOOL || mutable_kind == XRT_VALUE_MAP_STRING_F64) {
+    if (mutable_kind == XRT_VALUE_MAP_STRING_STRING ||
+        mutable_kind == XRT_VALUE_MAP_STRING_BOOL || mutable_kind == XRT_VALUE_MAP_STRING_F64) {
         bool floating = mutable_kind == XRT_VALUE_MAP_STRING_F64;
         XrtExternalOwner external;
         XrtPlace place;
@@ -322,9 +323,16 @@ static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack 
         const XrtStringBacking *key = NULL;
         if (status == XRT_MANAGED_OK) status = rbc_value_string_borrow(activation, args[1], &key);
         if (status != XRT_MANAGED_OK) return status;
+        const XrLirHomeWorkspace *workspace = &activation->code->homes->workspaces[access.window];
+        if (mutable_kind == XRT_VALUE_MAP_STRING_STRING) {
+            const XrtStringBacking *value = NULL;
+            status = rbc_value_string_borrow(activation, args[2], &value);
+            if (status == XRT_MANAGED_OK)
+                xrt_native_map_string_set_local(place, activation->frame, workspace->first_owner, key, value, source);
+            return status;
+        }
         XrRbcRegister *value = rbc_value_register(stack, activation, args[2]);
         if (!value || (!floating && value->bits > 1)) return XRT_MANAGED_ARGUMENT;
-        const XrLirHomeWorkspace *workspace = &activation->code->homes->workspaces[access.window];
         if (floating) {
             int64_t bits;
             memcpy(&bits, &value->bits, sizeof(bits));
@@ -460,8 +468,16 @@ static XrtManagedStatus rbc_map_read(const XrRbcModule *module, XrRbcStack *stac
     }
     if (!key) return XRT_MANAGED_ARGUMENT;
     if (rbc_value_kind(module, activation->code, args[0]) == XRT_VALUE_MAP_STRING_STRING) {
-        if (access->index != XR_LIR_MAP_OP_GET) return XRT_MANAGED_ARGUMENT;
         const XrLirValueHome *home = rbc_value_home(activation->code, access->result);
+        if (access->index == XR_LIR_MAP_OP_INDEX) {
+            bool found = false;
+            XrtManagedStatus status = xrt_map_string_get(activation->frame,
+                home->temporary_first_owner, map, key, &found);
+            if (status != XRT_MANAGED_OK) return status;
+            *missing = !found;
+            return found ? rbc_value_publish_leaf(activation, access->result) : XRT_MANAGED_OK;
+        }
+        if (access->index != XR_LIR_MAP_OP_GET) return XRT_MANAGED_ARGUMENT;
         const XrtHostNullableSlots output = {activation->frame, home->first_owner, home->temporary_first_owner,
             home->offset, home->temporary_offset + offsetof(XrtHostNullableOwner, owner)};
         *missing = false;

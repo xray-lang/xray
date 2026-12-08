@@ -1,0 +1,46 @@
+import { CsvHeader } from csv
+
+enum Fault { Rejected { count: i64 } }
+
+fn read(header: CsvHeader, reject: bool) throws(Fault) -> string {
+    match (header) {
+        CsvHeader.Explicit { names } => {
+            var copy = names
+            copy.push("local")
+            if (reject) { throw Fault.Rejected { count: len(copy) } }
+            return copy[len(copy) - 1]
+        },
+        _ => { return "default" }
+    }
+}
+
+fn relay(header: CsvHeader, reject: bool) throws(Fault) -> string {
+    return try read(header, reject)
+}
+
+fn first(header: CsvHeader) -> string {
+    return match (header) {
+        CsvHeader.Explicit { names } => names[0],
+        _ => ""
+    }
+}
+
+fn exercise() {
+    var names = ["one", "two"]
+    const header = CsvHeader.Explicit { names: names }
+    const alias = header
+    names.push("outside")
+    print(try! read(header, false))
+    print(try! relay(alias, false))
+    try {
+        print(relay(header, true))
+    } catch (Fault.Rejected { count }) {
+        print(count)
+        print(first(alias))
+    }
+    print(first(header))
+    print(names[2])
+    print(try! read(CsvHeader.FirstRow, false))
+}
+
+exercise()

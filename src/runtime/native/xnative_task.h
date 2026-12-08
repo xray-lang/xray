@@ -83,6 +83,8 @@ struct XrtScheduler {
     size_t record_count, free_count;
     XrtTask *first, *last, *unobserved;
     XrtTask *main_first, *main_last;
+    /* Main queue positions, advanced under the scheduler lock. */
+    uint64_t main_published, main_claimed;
     XrtTaskScope *scopes;
     XrtTaskBinding *root_bindings;
     /* Published once under the scheduler lock; any runner may read them. */
@@ -365,6 +367,7 @@ XR_FUNC size_t xrt_sched_live(XrtScheduler *);
  * executed by the requester. A terminal result is immutable. */
 XR_FUNC XrtManagedStatus xrt_sched_cancel(XrtScheduler *, XrtTaskHandle, uint32_t source_id);
 XR_FUNC XrtManagedStatus xrt_sched_poll(XrtScheduler *, XrtTaskHandle, bool *ready, XrtTaskResult *output);
+XR_FUNC void xrt_sched_local_owners_drop(XrtScheduler *, XrtTaskLocalOwners);
 /* TaskResult.Error and .Panic outlive the observed task. Their managed leaves
  * preserve the complete native failure and any message or error it owns. */
 XR_FUNC XrtManagedStatus xrt_task_failure_snapshot(XrtScheduler *, XrtTaskResult, XrtManagedHeader **empty);

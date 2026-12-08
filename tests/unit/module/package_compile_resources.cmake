@@ -54,6 +54,9 @@ add_executable(test_lockfile_compile_resources
     ${PACKAGE_RESOURCE_COMMON})
 if(WIN32)
     target_link_libraries(test_lockfile_compile_resources PRIVATE userenv)
+else()
+    find_package(Threads REQUIRED)
+    target_link_libraries(test_lockfile_compile_resources PRIVATE Threads::Threads)
 endif()
 add_library(package_resource_production OBJECT
     "${PACKAGE_RESOURCE_ROOT}/src/module/xlockfile.c"

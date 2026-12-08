@@ -1,0 +1,25 @@
+import { CsvError } from csv
+
+fn append(value: ref string, reject: bool) throws(CsvError) {
+    value += "!"
+    if (reject) { throw CsvError.InvalidOption { message: value } }
+}
+
+fn exercise() {
+    var text = "old"
+    const before = text
+    try {
+        append(ref text, true)
+    } catch (error: CsvError) {
+        print(match (error) {
+            CsvError.InvalidOption { message } => message,
+            _ => "incorrect error"
+        })
+        print(before)
+        print(text)
+    }
+    try! append(ref text, false)
+    print(text)
+}
+
+exercise()

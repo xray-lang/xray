@@ -173,10 +173,8 @@ static bool test_prepare_session(TestFile *file, const TestOptions *options) {
         file->actions[action] = view;
         roots[action] = view.function;
     }
-    XrLirFunction initializer = xr_lir_test_plan_initializer(file->plan);
     XrRbcCompileDiagnostic diagnostic = {0};
-    ready = xr_rbc_test_session_compile(initializer.module, initializer, roots, actions,
-        &file->session, &diagnostic) == XR_RBC_COMPILE_OK;
+    ready = xr_rbc_test_session_compile_plan(file->plan, roots, actions, &file->session, &diagnostic) == XR_RBC_COMPILE_OK;
     if (!ready) {
         const char *path = diagnostic.path[0] ? diagnostic.path : file->path;
         if (!options->quiet)
@@ -218,6 +216,10 @@ static void test_report_outcome(TestFile *file, XrRbcStatus status, XrRbcOutcome
     XrtHostClockFailure clock;
     XrValueFormatSink sink = {file->diagnostics, test_panic_write};
     const XrtDeadlockReport *deadlock = xr_rbc_outcome_deadlock(outcome);
+    if (status == XR_RBC_TEST_TIMEOUT) {
+        (void)xrt_test_timeout_format(xr_rbc_outcome_test_timeout_location(outcome), &sink);
+        return;
+    }
     if (error) {
         if (xrt_uncaught_error_format(error, &sink)) return;
     } else if (deadlock) {
@@ -262,6 +264,8 @@ static bool test_report_action_message(TestReportBytes *out, XrRbcStatus status,
     const XrtErrorSnapshot *error = xr_rbc_outcome_uncaught_error(outcome);
     const XrtTryAssertFailure *assertion = xr_rbc_outcome_try_assert(outcome);
     const XrtDeadlockReport *deadlock = xr_rbc_outcome_deadlock(outcome);
+    if (status == XR_RBC_TEST_TIMEOUT)
+        return xrt_test_timeout_format(xr_rbc_outcome_test_timeout_location(outcome), &sink);
     if (error) return xrt_uncaught_error_format(error, &sink);
     if (deadlock) return xrt_deadlock_format(deadlock, &sink);
     if (assertion) return xrt_try_assert_format(assertion, &sink);
@@ -323,10 +327,13 @@ static bool test_run_action(TestFile *file, uint32_t action, const TestOptions *
     if (status != XR_RBC_OK) {
         test_note_failure(options);
         file->initialization_failed = stage == XR_RBC_TEST_ACTION_INITIALIZATION;
-        if (case_status && stage == XR_RBC_TEST_ACTION_INVOKE &&
-            (status == XR_RBC_TYPED_PANIC || status == XR_RBC_MESSAGE_PANIC || status == XR_RBC_TRY_ASSERT ||
-             status == XR_RBC_NULL_UNWRAP || status == XR_RBC_UNCAUGHT_ERROR || status == XR_RBC_DEADLOCK))
-            *case_status = TEST_REPORT_FAILED;
+        if (case_status && stage == XR_RBC_TEST_ACTION_INVOKE) {
+            if (status == XR_RBC_TEST_TIMEOUT)
+                *case_status = TEST_REPORT_TIMEOUT;
+            else if (status == XR_RBC_TYPED_PANIC || status == XR_RBC_MESSAGE_PANIC || status == XR_RBC_TRY_ASSERT ||
+                status == XR_RBC_NULL_UNWRAP || status == XR_RBC_UNCAUGHT_ERROR || status == XR_RBC_DEADLOCK)
+                *case_status = TEST_REPORT_FAILED;
+        }
         test_report_action_failure(file, role, status, outcome, cause);
         if (!options->quiet) {
             test_diagnostic_format(file, "xray test: %s: ", file->path);

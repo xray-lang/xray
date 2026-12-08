@@ -1,0 +1,2 @@
+assertThrows(() => { return "owned" + "normal" }, "missing error")
+print("after")

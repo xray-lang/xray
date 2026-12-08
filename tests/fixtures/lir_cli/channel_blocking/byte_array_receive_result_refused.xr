@@ -1,0 +1,11 @@
+fn take(receiver: Receiver<Array<u8>>) -> Recv<Array<u8>> {
+    return receiver.recv()
+}
+
+fn verify() {
+    const (sender, receiver) = Channel<Array<u8>>(1)
+    take(receiver)
+    sender.close()
+}
+
+verify()

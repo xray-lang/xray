@@ -4,11 +4,12 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xray_native_window.h - Compiler-matched readonly Slice transport
+ * xray_native_window.h - Compiler-matched borrowed window transport
  */
 #ifndef XRAY_NATIVE_WINDOW_H
 #define XRAY_NATIVE_WINDOW_H
 #include "xray_native_array_slice.h"
+#include "xray_native_place.h"
 
 /* The compiler and runtime agree on one natural window for both producers.
  * It never grants loan permission. Only the separate Frame hold owns a ref.
@@ -21,6 +22,25 @@ typedef struct XrtReadonlyWindowBundle {
     XrtReadonlyWindow value;
     XrtManagedHeader *hold;
 } XrtReadonlyWindowBundle;
+/* Only a checked exclusive loan rooted in an owned local Array can create
+ * this window. The Frame keeper protects storage without granting access. */
+typedef struct XrtMutableWindow {
+    XrtArrayBacking *backing;
+    size_t start, count;
+} XrtMutableWindow;
+typedef struct XrtMutableWindowBundle {
+    XrtMutableWindow value;
+    XrtManagedHeader *hold;
+} XrtMutableWindowBundle;
+static inline XrtBackingArrayKind xrt_window_backing_kind(XrtValueKind kind) {
+    switch (kind) {
+    case XRT_VALUE_SLICE_I64: case XRT_VALUE_MUTABLE_WINDOW_I64: return XRT_BACKING_ARRAY_I64;
+    case XRT_VALUE_SLICE_U8: case XRT_VALUE_MUTABLE_WINDOW_U8: return XRT_BACKING_ARRAY_U8;
+    case XRT_VALUE_SLICE_U32: case XRT_VALUE_MUTABLE_WINDOW_U32: return XRT_BACKING_ARRAY_U32;
+    case XRT_VALUE_SLICE_U64: case XRT_VALUE_MUTABLE_WINDOW_U64: return XRT_BACKING_ARRAY_U64;
+    default: return XRT_BACKING_ARRAY_COUNT;
+    }
+}
 #ifndef __cplusplus
 _Static_assert(sizeof(XrtReadonlyWindow) == sizeof(XrtReadonlyArraySlice) &&
     _Alignof(XrtReadonlyWindow) == _Alignof(XrtReadonlyArraySlice) &&
@@ -33,6 +53,11 @@ _Static_assert(sizeof(XrtReadonlyWindowBundle) == sizeof(XrtArraySliceBundle) &&
     offsetof(XrtReadonlyWindowBundle, value) == offsetof(XrtArraySliceBundle, value) &&
     offsetof(XrtReadonlyWindowBundle, hold) == offsetof(XrtArraySliceBundle, hold),
     "both receivers use the same real keeper coordinates");
+_Static_assert(sizeof(XrtMutableWindow) == sizeof(XrtReadonlyWindow) &&
+    _Alignof(XrtMutableWindow) == _Alignof(XrtReadonlyWindow) &&
+    sizeof(XrtMutableWindowBundle) == sizeof(XrtReadonlyWindowBundle) &&
+    offsetof(XrtMutableWindowBundle, hold) == offsetof(XrtReadonlyWindowBundle, hold),
+    "the exclusive receiver uses the same Frame keeper layout");
 #endif
 
 #ifdef __cplusplus
@@ -49,6 +74,11 @@ XRAY_API XrtManagedStatus xrt_window_range_reborrow(const XrtInlineValueHome *,
 XRAY_API XrtManagedStatus xrt_window_length(const XrtReadonlyWindow *, int64_t *);
 XRAY_API XrtManagedStatus xrt_window_read_bits(const XrtReadonlyWindow *,
     XrtBackingArrayKind, int64_t index, uint64_t *);
+XRAY_API XrtManagedStatus xrt_mutable_window_bind(const XrtInlineValueHome *, XrtBackingArrayKind, XrtPlace,
+    int64_t start, int64_t limit, uint32_t source_id);
+XRAY_API XrtManagedStatus xrt_mutable_window_length(const XrtMutableWindow *, XrtBackingArrayKind, int64_t *);
+XRAY_API XrtManagedStatus xrt_mutable_window_read_bits(const XrtMutableWindow *, XrtBackingArrayKind, int64_t, uint64_t *);
+XRAY_API XrtManagedStatus xrt_mutable_window_write_bits(const XrtMutableWindow *, XrtBackingArrayKind, int64_t, uint64_t);
 XRAY_API void xrt_native_window_copy(XrtManagedFrame *, size_t,
     XrtBackingArrayKind, const XrtReadonlyWindow *, uint32_t source_id);
 XRAY_API XrtManagedStatus xrt_window_strict_utf8(XrtManagedFrame *, size_t destination,

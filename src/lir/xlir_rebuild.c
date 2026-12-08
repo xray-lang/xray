@@ -106,6 +106,7 @@ static XrLirStatus rebuild_declarations(Rebuild *c, uint32_t count) {
             const XrLirFunctionData *input = &c->input->functions[function.id - 1];
             output->strict_utf8 = input->strict_utf8;
             output->test_error_boundary = input->test_error_boundary;
+            output->test_deadline_guarded = input->test_deadline_guarded;
         }
         if (status == XR_LIR_OK)
             status = lir_copy_array_signature(c->input, function, c->functions[function.id]);

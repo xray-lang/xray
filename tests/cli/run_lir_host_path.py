@@ -159,7 +159,9 @@ def main() -> None:
         check_long_relative_path(work, fixtures, binary, run)
         stdlib = observer_stdlib(work, root, fixtures)
         private_types = ("file_storage_private", "file_stat_private")
-        for name in ("mkdir", "mkdirp", "nul_path", "rename", "rename_nul_source", "rename_nul_destination",
+        chdir_rejections = ("chdir_string", "chdir_unrelated")
+        for name in ("mkdir", "mkdirp", "nul_path", "chdir", "chdir_nul", *chdir_rejections,
+                     "rename", "rename_nul_source", "rename_nul_destination",
                      "remove", "remove_nul", "rmdir", "rmdir_nul", "unregistered",
                      "file_open_write", "file_open_refused", "file_stat", "file_stat_nul",
                      "file_stat_public", "file_identity", *private_types):
@@ -169,6 +171,9 @@ def main() -> None:
             for cwd in (vm_dir, native_dir):
                 cwd.mkdir()
                 (cwd / "file").write_bytes(b"keep")
+                if name in ("chdir", "chdir_nul"):
+                    (cwd / "目录").mkdir()
+                    (cwd / "目录" / "marker.txt").write_bytes(b"child-only")
                 if name == "mkdirp":
                     (cwd / "occupied").write_bytes(b"sentinel")
                 elif name == "rename":
@@ -198,7 +203,10 @@ def main() -> None:
             vm = run([binary, "run", source], vm_dir, "run", limit=limited, stdlib=mirrored)
             output = native_dir / ("program.exe" if os.name == "nt" else "program")
             built = run([binary, "build", source, "-o", output], native_dir, "build", stdlib=mirrored)
-            if name == "unregistered" or name in private_types:
+            if name in chdir_rejections:
+                assert vm == built and vm[0] == 1 and not vm[1] and not output.exists(), (name, vm, built)
+                assert b"error: expression cannot satisfy its declared type" in vm[2], (name, vm)
+            elif name == "unregistered" or name in private_types:
                 assert vm == built, (name, vm, built)
                 assert vm[0] == 1 and not vm[1] and not output.exists(), (name, vm)
                 expected = (b"import requires an exported declaration" if name in private_types else
@@ -218,6 +226,10 @@ def main() -> None:
                         assert (cwd / "probe-root" / "child" / "grandchild").is_dir(), name
                         assert (cwd / "occupied").read_bytes() == b"sentinel", name
                         assert not (cwd / "occupied" / "child").exists(), name
+                elif name == "chdir":
+                    assert vm == (0, b"true\n" * 9, b""), vm
+                elif name == "chdir_nul":
+                    assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
                 elif name in ("nul_path", "file_stat_nul"):
                     assert vm[0] == 1 and not vm[1] and b"XR_RUN_6002: value operation rejected (status 1)" in vm[2], vm
                     assert all(not (cwd / "must-not-exist").exists() for cwd in (vm_dir, native_dir)), name

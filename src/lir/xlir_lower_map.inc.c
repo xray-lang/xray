@@ -115,11 +115,14 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
         (xr_lir_map_reads_position(operation) && !json) ||
         (json && (operation == XR_LIR_MAP_OP_DISPLAY || (construct && count))) ||
         (family == XR_LIR_MAP_STRING_STRING && operation != XR_LIR_MAP_OP_GET &&
-         operation != XR_LIR_MAP_OP_LEN && operation != XR_LIR_MAP_OP_KEYS && !(construct && count == 2)))
+         operation != XR_LIR_MAP_OP_INDEX && operation != XR_LIR_MAP_OP_LEN &&
+         operation != XR_LIR_MAP_OP_KEYS && operation != XR_LIR_MAP_OP_SET &&
+         !(construct && (!count || count == 2))))
         return lower_unsupported(c, "Map operation requires an admitted physical family");
     if (construct && xr_lir_record_map_element(c->module, family) && count)
         return lower_unsupported(c, "ordered record Map constructor requires zero arguments");
-    if (construct && !count && (family == XR_LIR_MAP_STRING_BOOL || family == XR_LIR_MAP_STRING_F64 ||
+    if (construct && !count && (family == XR_LIR_MAP_STRING_STRING ||
+        family == XR_LIR_MAP_STRING_BOOL || family == XR_LIR_MAP_STRING_F64 ||
         xr_lir_record_map_element(c->module, family))) {
         /* The empty literal publisher already binds the exact backing. */
         const XrLirMapLiteral empty = {0};
@@ -150,7 +153,8 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
                 good = lower_unsupported(c, "record Map mutation other than set");
             else if (xr_lir_local_map_binding_payload(c->module, receiver) != family)
                 good = lower_unsupported(c, "record Map set requires its exact local binding");
-        } else if (family == XR_LIR_MAP_STRING_BOOL || family == XR_LIR_MAP_STRING_F64) {
+        } else if (family == XR_LIR_MAP_STRING_STRING ||
+            family == XR_LIR_MAP_STRING_BOOL || family == XR_LIR_MAP_STRING_F64) {
             if (operation != XR_LIR_MAP_OP_SET || xr_lir_local_map_binding_payload(c->module, receiver) != family)
                 good = lower_unsupported(c, "Map set requires its exact local binding");
         } else if (receiver == XR_LIR_STATE_REF || captured_cell) good = lower_map_borrow(f, block, &args[0]);

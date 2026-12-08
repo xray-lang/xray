@@ -1,0 +1,6 @@
+class Holder {
+    const items: Array<i64> = [1]
+}
+
+const holder = Holder()
+holder.items[0] = 5

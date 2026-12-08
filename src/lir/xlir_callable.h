@@ -41,7 +41,7 @@ typedef struct XrLirCallableType {
     XrLirType result, result_element;
     uint32_t flags;
     bool throws;
-    XrLirType error_type; /* Exact fieldless nominal Error for a throwing contract. */
+    XrLirType error_type; /* Exact admitted nominal Error for a throwing contract. */
 } XrLirCallableType;
 
 typedef struct XrLirClosureTarget {

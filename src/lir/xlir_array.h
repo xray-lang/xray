@@ -25,8 +25,17 @@ typedef enum XrLirArrayOperation {
     XR_LIR_ARRAY_OP_DISPLAY, XR_LIR_ARRAY_OP_CAPACITY, XR_LIR_ARRAY_OP_RESERVE,
     XR_LIR_ARRAY_OP_COPY_STRING_BYTES, XR_LIR_ARRAY_OP_WITH_CAPACITY,
     XR_LIR_ARRAY_OP_RANDOM_BYTES, XR_LIR_ARRAY_OP_TIMING_EQUAL, XR_LIR_ARRAY_OP_TASK_FIRST, XR_LIR_ARRAY_OP_TASK_ALL_I64,
-    XR_LIR_ARRAY_OP_APPEND_BYTES
+    XR_LIR_ARRAY_OP_APPEND_BYTES, XR_LIR_ARRAY_OP_REPEAT_BYTES
 } XrLirArrayOperation;
+
+static inline bool xr_lir_rune_array_operation(XrLirArrayOperation operation) {
+    return operation == XR_LIR_ARRAY_OP_NEW || operation == XR_LIR_ARRAY_OP_LEN ||
+        operation == XR_LIR_ARRAY_OP_GET;
+}
+
+static inline bool xr_lir_class_array_set_element_supported(XrLirType element) {
+    return element == XR_LIR_I64 || element == XR_LIR_STRING;
+}
 
 static inline bool xr_lir_array_binding_update(XrLirArrayOperation operation) {
     return operation == XR_LIR_ARRAY_OP_SET || operation == XR_LIR_ARRAY_OP_PUSH ||

@@ -1,0 +1,16 @@
+// This test module owns the same private leaves as the canonical Regex source.
+export fn unicodeId(name: string) -> i64 {
+    return __unicodePropId(name)
+}
+
+export fn unicodeMatch(cp: i64, property: i64) -> bool {
+    return __unicodeHasProp(cp, property)
+}
+
+const han = comptime __unicodePropId("Han")
+const matches = comptime __unicodeHasProp(20013, __unicodePropId("Han"))
+const noMatch = comptime __unicodeHasProp(-1, __unicodePropId("Han"))
+
+export fn unicodeCtfeAgrees(id: i64) -> bool {
+    return id == han && matches && !noMatch
+}

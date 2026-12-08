@@ -1,0 +1,12 @@
+import os
+
+print(os.kill(os.getpid(), 0))
+print(os.kill(9223372036854775807, 0))
+const controlled = i64.tryParse(os.getenv("XRAY_TEST_SIGNAL_PID") ?? "")
+if (controlled != null) {
+    const pid = controlled!
+    if (pid > 0 && pid != os.getpid()) {
+        print(os.kill(pid, 0))
+        print(os.kill(pid, 15))
+    }
+}

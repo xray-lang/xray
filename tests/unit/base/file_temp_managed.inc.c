@@ -68,7 +68,7 @@ static int temp_managed_operation(TempManagedWitness *witness) {
     const unsigned calls = temp_create_calls;
     if (witness->mode == TEMP_MANAGED_CREATE) {
         const XrtHostNullableSlots wrong = {frame, RESULT, SCRATCH, 0, offsets[RESULT]};
-        XrtHostTempResult rejected = xrt_host_temp_publish(&wrong, path, true, NULL, NULL, 1, &witness->retry);
+        XrtHostTempResult rejected = xrt_host_temp_publish(&wrong, path, true, NULL, NULL, NULL, 1, &witness->retry);
         CHECK(rejected.managed == XRT_MANAGED_ARGUMENT && !witness->retry && temp_create_calls == calls);
     }
     if (witness->mode == TEMP_MANAGED_OOM) temp_fail_preparation = billing;
@@ -83,7 +83,7 @@ static int temp_managed_operation(TempManagedWitness *witness) {
         }
     }
 #endif
-    XrtHostTempResult result = xrt_host_temp_publish(&output, path, true,
+    XrtHostTempResult result = xrt_host_temp_publish(&output, path, true, NULL,
         temp_managed_current, witness, 1, &witness->retry);
 #if defined(XR_OS_WINDOWS)
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
@@ -134,7 +134,7 @@ static int temp_managed_operation(TempManagedWitness *witness) {
         CHECK(selected && selected < 32768 && GetFileAttributesW(witness->created) != INVALID_FILE_ATTRIBUTES);
     }
 #else
-    CHECK(!xr_os_io_temp_available());
+    CHECK(xr_os_io_temp_mode(true) == XR_OS_TEMP_UNAVAILABLE);
 #endif
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
     return 1;

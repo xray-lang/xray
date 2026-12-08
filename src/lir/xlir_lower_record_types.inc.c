@@ -36,7 +36,8 @@ static XrXirType lower_inline_array_source_element(Lower *c, XrXirType type) {
     XrXirTypeDescription description = {0};
     if (row && (row->kind == XR_XIR_TYPE_TUPLE ||
         (row->kind == XR_XIR_TYPE_NOMINAL && (xr_xir_type_is_class(c->source->types, array->element) ||
-            lower_record_description(c, array->element, &description))))) return array->element;
+            lower_record_description(c, array->element, &description) ||
+            lower_is_fieldless_nominal_enum(c, array->element))))) return array->element;
     return 0;
 }
 static bool lower_class_parent_type(Lower *c, uint32_t declaration, XrXirType *parent) {
@@ -111,11 +112,15 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
             (!class_type && (xr_lir_map_value_type(c->module, field) ||
                 xr_lir_record_scalar_optional(c->module, field) || xr_lir_json_scalar_type(c->module, field) ||
                 owned_class || xr_lir_internal_fixed_array_type(c->module, field) ||
+                (xr_xir_type_is_enum(c->source->types, member.type) &&
+                    (xr_lir_record_rune_enum(c->module, field) || xr_lir_invoke_string_array_enum(c->module, field))) ||
                 (field == XR_LIR_ARRAY && xr_lir_record_array_element_supported(c->module, element)))) ||
             (class_type && ((field == XR_LIR_ARRAY &&
-                xr_lir_class_array_field_supported(element, (member.flags & XR_XIR_FIELD_MUTABLE) != 0)) ||
+                (xr_lir_class_array_field_supported(element, (member.flags & XR_XIR_FIELD_MUTABLE) != 0) ||
+                    xr_lir_class_inline_array_element(c->module, element))) ||
                 (xr_lir_readonly_class_map(field) && !(member.flags & XR_XIR_FIELD_MUTABLE)) ||
                 xr_lir_class_payload(c->module, field, NULL) ||
+                xr_lir_atomic_handle(field) ||
                 xr_lir_internal_class_only_field(c->module, field) || xr_lir_json_map_element(c->module, field))) ||
             xr_lir_inline_aggregate_type(c->module, field))) good = lower_unsupported(c, "record field has no canonical physical carrier");
         fields[n] = (XrLirRecordField){member.name.bytes, member.name.length, field, member.flags, element};
@@ -127,6 +132,8 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
     }
     uint32_t native = description->definition ? description->definition->native.native_id : description->identity->native.native_id;
     uint32_t storage = native == XR_NATIVE_DECLARATION_FILE_STORAGE ? native : 0;
+    if (native == XR_NATIVE_DECLARATION_NET_CONN_STORAGE || native == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE)
+        storage = native;
     if (good && storage && (!class_type || base || count))
         good = lower_unsupported(c, "invalid host storage class");
     if (good && native == XR_NATIVE_DECLARATION_FILE_STAT) {
@@ -224,6 +231,22 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 if (array_element) dependency = array_element;
             }
             ++frame->next;
+            if (class_field || tuple) {
+                XrXirType element = lower_inline_array_source_element(c, dependency);
+                if (element && xr_xir_type_is_class(c->source->types, element)) {
+                    XrLirType physical = lower_constructed_type(c, element);
+                    if (physical) {
+                        if (!xr_lir_class_storage(c->module, physical)) {
+                            c->arrays = true;
+                            good = lower_build(c, xr_lir_require_inline_array_element(c->module, physical));
+                        }
+                        continue;
+                    }
+                    /* Finish the element's Checked class layout before revisiting this field. */
+                    --frame->next;
+                    dependency = element;
+                }
+            }
             if (record && !class_type && xr_xir_json_array_type(c->source->types, dependency)) {
                 good = lower_receive_type(c, dependency);
                 continue;
@@ -233,12 +256,21 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 good = lower_receive_type(c, dependency);
                 continue;
             }
+            if (class_field && dependency == XR_XIR_BUFFER_STORAGE) {
+                if (!xir_mem_buffer_type(c->source->types, frame->type) ||
+                    description.module.length != sizeof(XR_NATIVE_BUFFER_STORAGE_MODULE) - 1 ||
+                    memcmp(description.module.bytes, XR_NATIVE_BUFFER_STORAGE_MODULE, description.module.length))
+                    good = lower_unsupported(c, "Buffer storage requires its owning Checked declaration");
+                else good = lower_receive_type(c, dependency);
+                continue;
+            }
             if ((record || tuple || node->kind == XR_XIR_TYPE_NULLABLE) && dependency == XR_XIR_JSON_VALUE) {
                 good = lower_receive_type(c, dependency);
                 continue;
             }
-            if (((record && !class_type) || tuple || node->kind == XR_XIR_TYPE_NULLABLE) &&
-                xir_json_nested_scalar_array_element(c->source->types, dependency)) {
+            XrXirType nested_element = xir_json_nested_scalar_array_element(c->source->types, dependency);
+            if (nested_element && (((record && !class_type) || tuple || node->kind == XR_XIR_TYPE_NULLABLE) ||
+                (class_field && xir_json_direct_matrix_leaf(c->source->types, dependency) == XR_XIR_STRING))) {
                 c->arrays = true;
                 good = lower_receive_type(c, dependency);
                 continue;

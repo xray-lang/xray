@@ -1466,7 +1466,7 @@ module io {
   }
 
   fn __makeTempDir {
-    signature: "(root: string): string?"
+    signature: "(root: string): Path?"
     doc: "Create a uniquely named directory inside the given root"
     host_leaf: "blocking-text-result"
     vm: "io_make_temp_dir"
@@ -1946,7 +1946,7 @@ module net {
 
   fn __resolveAll {
     signature: "(host: string): Array<string>"
-    doc: "Resolve every address for a host, RFC 8305 interleaved; empty on failure"
+    doc: "Resolve host addresses in provider order, up to eight per family; empty on failure"
     vm: "net_resolve_all_yieldable"
     vm_binding: "yieldable"
     argc: 1
@@ -1960,8 +1960,8 @@ module net {
   }
 
   fn __connectFd {
-    signature: "(addr: string, port: i64, deadlineMs: i64): __NetConnStorage?"
-    doc: "Connect one literal address under an absolute deadline; null on failure with the code on __lastConnectCode"
+    signature: "(addr: string, port: i64, deadlineMs: i64): __NetConnStorage"
+    doc: "Connect one literal address under an absolute deadline. The fresh storage carries its portable outcome and owns a socket only on success."
     vm: "net_connect_fd_yieldable"
     vm_binding: "yieldable"
     argc: 3
@@ -1972,18 +1972,6 @@ module net {
     layer: "runtime"
     caps: "coro,netpoll"
     return_ownership: "fresh"
-  }
-
-  fn __lastConnectCode {
-    signature: "(): i64"
-    doc: "Portable error code from the most recent __connectFd on this worker; 0 when the last attempt connected"
-    vm: "net_last_connect_code"
-    argc: 0
-    arg_spec: ""
-    aot: "xrt_net_last_connect_code"
-    aot_direct: true
-    link_object: false
-    layer: "runtime"
   }
 
   fn __listenFd {
@@ -2166,7 +2154,7 @@ module net {
   }
 
   fn __connLastCode {
-    signature: "(conn: NetConn): i64"
+    signature: "(storage: __NetConnStorage): i64"
     doc: "Portable error code of the last failed connection operation; 0 when none"
     vm: "net_last_code"
     argc: 1

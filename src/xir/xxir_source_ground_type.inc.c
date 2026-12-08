@@ -149,6 +149,14 @@ static bool source_ground_type(SourceContext *ctx,AstNode *node,uint32_t depth,S
         if (!source_array_static_type(ctx, member->as.member_access.object, &output->type)) return false;
         output->present = true; return true;
     }
+    if (call) {
+        SourceStaticMethod selected = {0};
+        if (!source_static_select(ctx, member, true, &selected)) return false;
+        if (selected.method) {
+            *output = (SourceExpectedType){.present = true, .type = ctx->functions[selected.method->index].result};
+            return true;
+        }
+    }
     SourceExpectedType receiver;
     if (!source_ground_type(ctx,member->as.member_access.object,depth+1,&receiver)) return false;
     if (call && receiver.present && receiver.type==XR_XIR_STRING) {

@@ -4,6 +4,11 @@
     "stdout": "7\n0\n1\n-29\n",
     "stderr": ""
   },
+  "direct_step": {
+    "exit": 0,
+    "stdout": "-9\nnull\n-9\nnull\n",
+    "stderr": ""
+  },
   "mutable_roundtrip": {
     "exit": 0,
     "stdout": "true\n-29\n0\n-29\ntrue\n",

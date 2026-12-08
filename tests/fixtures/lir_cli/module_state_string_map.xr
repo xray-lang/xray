@@ -1,0 +1,23 @@
+var settings: Map<string, string> = {"display":"雪", "empty":""}
+const snapshot = settings
+print(settings.get("display")! == "雪")
+print(settings.get("empty")! == "")
+settings = {"display":"changed"}
+print(settings.get("display")! == "changed")
+print(snapshot.get("display")! == "雪")
+print(len(settings) == 1 && len(snapshot) == 2)
+print(settings["display"] == "changed" && snapshot["empty"] == "")
+
+fn exerciseLocalMap() {
+    var words = Map<string, string>()
+    words.set("first", "雪")
+    words.set("second", "")
+    const before = words
+    words.set("first", "new")
+    words.set("third", "last")
+    print(before["first"] == "雪" && before["second"] == "")
+    print(words["first"] == "new" && words["third"] == "last")
+    const keys = words.keys()
+    print(len(before) == 2 && len(words) == 3 && keys[0] == "first" && keys[2] == "third")
+}
+exerciseLocalMap()

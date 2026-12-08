@@ -23,8 +23,10 @@
 
 static XrLirType lower_iterator_type(const Lower *c, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
-    if (!node || node->kind != XR_XIR_TYPE_ITERATOR) return XR_LIR_TYPE_INVALID;
-    return node->element == XR_XIR_I64 && node->result == XR_XIR_NEVER ? XR_LIR_ITERATOR_I64 : XR_LIR_TYPE_INVALID;
+    if (!node || node->kind != XR_XIR_TYPE_ITERATOR || node->result != XR_XIR_NEVER)
+        return XR_LIR_TYPE_INVALID;
+    return node->element == XR_XIR_I64 ? XR_LIR_ITERATOR_I64 :
+        node->element == XR_XIR_RUNE ? XR_LIR_ITERATOR_RUNE : XR_LIR_TYPE_INVALID;
 }
 
 static bool lower_generator_body(const Lower *c, uint32_t function) {
@@ -43,7 +45,7 @@ static bool lower_iterator_cleanup_helper(const Lower *c, uint32_t function) {
         return false;
     const XrXirFunction *body = &c->source->functions[function];
     if (body->parameter_count != 1 || body->result != XR_XIR_UNIT ||
-        lower_iterator_type(c, body->parameters[0]) != XR_LIR_ITERATOR_I64 || !body->instruction_count)
+        !lower_iterator_type(c, body->parameters[0]) || !body->instruction_count)
         return false;
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         const XrXirInstruction *op = &body->instructions[i];
@@ -107,7 +109,7 @@ static const char *lower_generator_waits(Lower *c, const XrXirFunction *body) {
         const XrXirInstruction *op = &body->instructions[i];
         switch (op->op) {
         case XR_XIR_TASK_TIMEOUT: case XR_XIR_SCOPE_BEGIN: case XR_XIR_SCOPE_JOIN: case XR_XIR_SUSPEND:
-        case XR_XIR_TIMER_AFTER_MS: case XR_XIR_TASK_AWAIT: case XR_XIR_TASK_AWAIT_RESULT:
+        case XR_XIR_TIMER_AFTER_MS: case XR_XIR_TASK_YIELD: case XR_XIR_TASK_AWAIT: case XR_XIR_TASK_AWAIT_RESULT:
         case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_RECV_OR:
         case XR_XIR_CHANNEL_SEND_TIMEOUT: case XR_XIR_CHANNEL_RECV_TIMEOUT: case XR_XIR_CHANNEL_SELECT:
             return "generator body that waits";
@@ -162,7 +164,7 @@ static bool lower_generator_admit(Lower *c, const XrXirFunction *f, const XrXirI
             return lower_unsupported(c, "generator element type");
         return true;
     case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH: case XR_XIR_ITERATOR_CLOSE:
-        return lower_iterator_type(c, xr_xir_operand_type(f, op->args[0])) == XR_LIR_ITERATOR_I64 ||
+        return lower_iterator_type(c, xr_xir_operand_type(f, op->args[0])) ||
             lower_unsupported(c, "Iterator element or error type");
     default:
         return lower_unsupported(c, xr_xir_op_name(op->op));
@@ -272,10 +274,11 @@ static bool lower_iterator_terminator(LowerFunction *f, uint32_t b, const XrXirI
     if (!lower_value(f, term->args[0], &args[0]) || (nth && !lower_value(f, term->args[1], &args[1])))
         return false;
     XrLirInstruction pull = {.operands=args, .operand_count=nth ? 2 : 1, .source=lower_call_point(c)};
+    XrLirType element = xr_lir_iterator_element(lower_iterator_type(c, xr_xir_operand_type(f->source, term->args[0])));
     switch (term->op) {
     case XR_XIR_ITERATOR_HAS_NEXT: pull.op = XR_LIR_ITERATOR_HAS_NEXT; pull.type = XR_LIR_I1; break;
-    case XR_XIR_ITERATOR_NEXT: pull.op = XR_LIR_ITERATOR_NEXT; pull.type = XR_LIR_I64; break;
-    case XR_XIR_ITERATOR_NTH: pull.op = XR_LIR_ITERATOR_NTH; pull.type = XR_LIR_I64; break;
+    case XR_XIR_ITERATOR_NEXT: pull.op = XR_LIR_ITERATOR_NEXT; pull.type = element; break;
+    case XR_XIR_ITERATOR_NTH: pull.op = XR_LIR_ITERATOR_NTH; pull.type = element; break;
     case XR_XIR_ITERATOR_CLOSE: pull.op = XR_LIR_ITERATOR_CLOSE; pull.type = XR_LIR_UNIT; break;
     default: return lower_unsupported(c, "unknown Iterator pull");
     }

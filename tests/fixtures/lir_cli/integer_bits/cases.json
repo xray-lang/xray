@@ -42,6 +42,19 @@
     "stdout": "",
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
+  "rune_ordinal": {
+    "exit": 0,
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ncaught\ntrue\n",
+    "stderr": ""
+  },
+  "rune_ordinal_nonscalar": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "rune_ordinal_function_value": {
+    "lowering_error": ":5:11: callable result physical type is not supported by LIR lowering yet"
+  },
   "u8_bool_operand": {
     "source_error": ":2:20: error: operator requires a declared concrete operand contract"
   },

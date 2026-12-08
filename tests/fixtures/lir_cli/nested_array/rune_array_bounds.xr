@@ -1,0 +1,6 @@
+fn pastEnd(index: i64) {
+    const delimiters: Array<rune> = [',', '\t', ';', '|']
+    print(len(delimiters))
+    print(string(delimiters[index]))
+}
+pastEnd(4)

@@ -219,14 +219,29 @@ XR_FUNC XrOsIoStatus xr_os_io_environment_set(const XrOsIoPolicy *policy,
     io_status(&io,xr_win_utf8_text_owned(policy,name,&key));
     if(io.status==XR_OS_IO_OK && value)io_status(&io,xr_win_utf8_text_owned(policy,value,&text));
     if(io.status==XR_OS_IO_OK && !current(policy->context))io_status(&io,XR_OS_IO_CANCELLED);
-    if(io.status==XR_OS_IO_OK)*output=SetEnvironmentVariableW(key,text)!=0;
+    if (io.status == XR_OS_IO_OK) {
+        SetLastError(ERROR_SUCCESS);
+        if (SetEnvironmentVariableW(key, text)) *output = true;
+        else {
+            const DWORD error = GetLastError();
+            const XrOsIoStatus status = io_windows_status(error);
+            /* An already absent key satisfies a deletion request. */
+            if (!value && error == ERROR_ENVVAR_NOT_FOUND) *output = true;
+            else if (status == XR_OS_IO_OUT_OF_MEMORY) io_status(&io, status);
+            else if (error == ERROR_SUCCESS || error == ERROR_BAD_ENVIRONMENT)
+                io_status(&io, XR_OS_IO_IO);
+            else *output = false;
+        }
+    }
     io_free(&io,text);io_free(&io,key);return io.status;
 }
 
-XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_open(XrOsEnvironmentSnapshot *snapshot) {
-    if(!snapshot || snapshot->block)return XR_OS_IO_BAD_ARGUMENT;
-    snapshot->block=GetEnvironmentStringsW();
-    return snapshot->block?XR_OS_IO_OK:io_windows_status(GetLastError());
+XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_open(const XrOsIoPolicy *memory,
+    XrOsEnvironmentSnapshot *snapshot, void *context, bool (*current)(void *context, size_t work)) {
+    if (!io_policy_valid(memory) || !snapshot || snapshot->block || !current) return XR_OS_IO_BAD_ARGUMENT;
+    if (!current(context, 1)) return XR_OS_IO_CANCELLED;
+    snapshot->block = GetEnvironmentStringsW();
+    return snapshot->block ? XR_OS_IO_OK : io_windows_status(GetLastError());
 }
 XR_FUNC XrOsIoStatus xr_os_io_environment_snapshot_each(const XrOsIoPolicy *policy,
     const XrOsEnvironmentSnapshot *snapshot,bool (*current)(void *context,size_t work),

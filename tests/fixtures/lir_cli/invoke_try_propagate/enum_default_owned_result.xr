@@ -1,0 +1,59 @@
+import { CsvHeader } from csv
+
+enum Fault { Rejected { count: i64 } }
+
+fn make(names: Array<string>) -> CsvHeader {
+    return CsvHeader.Explicit { names: names }
+}
+
+fn defaultHeader() -> CsvHeader {
+    print("default")
+    return make(["default-old", "second"])
+}
+
+fn requested(value: bool) -> bool {
+    print("request")
+    return value
+}
+
+fn use(header: CsvHeader = defaultHeader(), reject: bool = false) throws(Fault) -> string {
+    match (header) {
+        CsvHeader.Explicit { names } => {
+            var edited = names
+            edited.push("temporary")
+            if (reject) { throw Fault.Rejected { count: len(edited) } }
+            return names[0]
+        },
+        _ => { return "fieldless" }
+    }
+}
+
+fn inspect(header: CsvHeader) {
+    match (header) {
+        CsvHeader.Explicit { names } => {
+            print(names[0])
+            print(len(names))
+        },
+        _ => { print("fieldless") }
+    }
+}
+
+fn exercise() {
+    var names = ["caller-old", "second"]
+    const header = make(names)
+    const alias = header
+    names[0] = "source"
+    print(try! use(reject: requested(false)))
+    print(try! use(header))
+    try {
+        print(use(reject: requested(true)))
+    } catch (Fault.Rejected { count }) {
+        print(count)
+        inspect(alias)
+    }
+    inspect(header)
+    print(names[0])
+    print(try! use(CsvHeader.None))
+}
+
+exercise()

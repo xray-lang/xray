@@ -522,17 +522,23 @@ static void builtin_loader_identity(void) {
     XrXirSourceResult source=compile_text("assert(true)\nassertEqual(1,1)\n");
     const XrXirModule *checked=xr_xir_compile_artifact_module(source.checked);
     const XrXirSourceView *view=xr_xir_compile_source_snapshot_view(source.snapshot);
-    XrXirSourceBuiltinBinding bindings[2]={{0}};
+    const uint32_t expected[] = {
+        XR_CORE_BUILTIN_ASSERT, XR_CORE_BUILTIN_ASSERT_EQUAL, XR_CORE_BUILTIN_ASSERT_THROWS
+    };
+    XrXirSourceBuiltinBinding bindings[sizeof(expected)/sizeof(expected[0])]={{0}};
     uint32_t count=0;
     for (uint32_t f=0;f<checked->function_count;++f) {
         XrXirSourceBuiltinBinding binding={0};
         if (!xr_xir_compile_source_builtin_binding(source.snapshot,f,&binding)) continue;
-        CHECK(count<2 && binding.function==f && binding.declaration && binding.declaration<=view->declaration_count);
-        CHECK(binding.builtin==XR_CORE_BUILTIN_ASSERT || binding.builtin==XR_CORE_BUILTIN_ASSERT_EQUAL);
+        CHECK(binding.function==f && binding.declaration && binding.declaration<=view->declaration_count);
+        size_t index=0;
+        while (index<sizeof(expected)/sizeof(expected[0]) && expected[index]!=binding.builtin) ++index;
+        CHECK(index<sizeof(expected)/sizeof(expected[0]) && !bindings[index].builtin);
         CHECK(view->declarations[binding.declaration-1].native_identity==binding.builtin);
-        bindings[count++]=binding;
+        bindings[index]=binding;
+        ++count;
     }
-    CHECK(count==2 && bindings[0].builtin!=bindings[1].builtin);
+    CHECK(count==sizeof(expected)/sizeof(expected[0]));
     XrXirSourceSnapshot *observations=NULL;
     XIR_OK(xr_xir_compile_source_snapshot_copy_v2(&source.checked->context,view,
         xr_xir_compile_artifact_construction(source.checked),&observations));

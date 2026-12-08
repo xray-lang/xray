@@ -488,16 +488,15 @@ fn _guessMimeType(filename: string) -> string {
 
 fn _headerParam(s: string) -> string {
     var out = ""
-    for (var i = 0; i < len(s); i++) {
-        var c = s.runes().nth(i)
-        if (c == "\"") {
+    for (c in s.runes()) {
+        if (c == '"') {
             out += "\\\""
-        } else if (c == "\\") {
+        } else if (c == '\\') {
             out += "\\\\"
-        } else if (c == "\r" || c == "\n") {
+        } else if (c == '\r' || c == '\n') {
             out += "_"
         } else {
-            out += "${c}"
+            out += string(c)
         }
     }
     return out
@@ -776,21 +775,23 @@ fn _serverTargetPath(requestTarget: string) -> string {
     return requestTarget
 }
 
-fn _serverQuery(requestTarget: string) -> QueryParams {
+fn _serverQuery(requestTarget: string) -> QueryParams? {
     var q = requestTarget.indexOf("?")
     if (q < 0) { return QueryParams() }
 
     var end = len(requestTarget)
-    var hash = _findCharBefore(requestTarget, '#', q + 1, end)
+    const hash = requestTarget.indexOf("#", q + 1)
     if (hash >= 0) { end = hash }
-    return parseQuery(requestTarget.slice(q + 1, end))
+    return try? parseQuery(requestTarget.slice(q + 1, end))
 }
 
-fn _serverRequest(msg: _HttpRequestBytes, params: Map<string, string>) -> HttpRequest {
+fn _serverRequest(msg: _HttpRequestBytes, params: Map<string, string>) -> HttpRequest? {
+    const query = _serverQuery(msg.head.requestTarget)
+    if (query == null) { return null }
     return HttpRequest(
         HttpMethod(msg.head.method),
         _serverTargetPath(msg.head.requestTarget),
-        _serverQuery(msg.head.requestTarget),
+        query!,
         msg.head.headers,
         _copyByteArray(msg.body),
         msg.head.contentLength,
@@ -806,26 +807,25 @@ fn _serverStatusResponse(status: i64, body: string, keepAlive: bool = false) -> 
 
 fn _serverHeadersFrom(value: JSON.Value) -> Headers? {
     var headers = Headers()
-    if (value == null) { return headers }
+    if (JSON.isNull(value)) { return headers }
     var object: JSON.Object? = JSON.asObject(value)
     if (object == null) { return null }
     var fields: JSON.Object = object!
     for (name, rawValue in fields) {
-        if (rawValue != null) { headers.add(name, string(rawValue)) }
+        if (!JSON.isNull(rawValue)) { headers.add(name, string(rawValue)) }
     }
     return headers
 }
 
-fn _serverArrayResponse(value: JSON.Value, keepAlive: bool) -> string {
-    var arr = value as Array<JSON.Value>
+fn _serverArrayResponse(arr: Array<JSON.Value>, keepAlive: bool) -> string {
     var status = 200
     var contentType = "text/plain; charset=utf-8"
     var body = ""
     var headers = Headers()
 
-    if (len(arr) >= 1 && typeName(arr[0]) == "i64") { status = (arr[0] as i64) }
-    if (len(arr) >= 2 && typeName(arr[1]) == "string") { contentType = string(arr[1]) }
-    if (len(arr) >= 3 && arr[2] != null) { body = string(arr[2]) }
+    if (len(arr) >= 1) { status = JSON.decode<i64>(arr[0]) ?? status }
+    if (len(arr) >= 2) { contentType = JSON.decode<string>(arr[1]) ?? contentType }
+    if (len(arr) >= 3 && !JSON.isNull(arr[2])) { body = string(arr[2]) }
     if (len(arr) >= 4) {
         var parsedHeaders = _serverHeadersFrom(arr[3])
         if (parsedHeaders == null) {
@@ -839,18 +839,19 @@ fn _serverArrayResponse(value: JSON.Value, keepAlive: bool) -> string {
     return _serverStatusResponse(500, "Internal Server Error", false)
 }
 
-fn _serverResponseFor(value: JSON.Value, keepAlive: bool) -> string {
-    var kind = JSON.kindOf(value)
-    if (kind == "null") { return _serverStatusResponse(204, "", keepAlive) }
-    if (kind == "Array") { return _serverArrayResponse(value, keepAlive) }
+fn _serverResponseFor(value: JSON.Value, keepAlive: bool) throws(JSON.EncodeError) -> string {
+    if (JSON.isNull(value)) { return _serverStatusResponse(204, "", keepAlive) }
+    const array = JSON.asArray(value)
+    if (array != null) { return _serverArrayResponse(array!, keepAlive) }
+    const kind = JSON.kindOf(value)
     if (kind == "string") {
         return responseText(200, string(value), "text/plain; charset=utf-8", null, keepAlive)!
     }
     if (kind == "int" || kind == "float" || kind == "bool") {
         return responseText(200, string(value), "text/plain; charset=utf-8", null, keepAlive)!
     }
-    return responseText(200, JSON.stringify(value), "application/json; charset=utf-8", null,
-                        keepAlive)!
+    const document = try JSON.stringify(value)
+    return responseText(200, document, "application/json; charset=utf-8", null, keepAlive)!
 }
 
 fn _serverResponseHead(response: HttpResponse, keepAlive: bool) -> string? {
@@ -919,19 +920,22 @@ fn _serverDispatch(router: _ServerRouter, conn: NetConn, msg: _HttpRequestBytes)
     }
 
     if (found!.hasHandler) {
-        try {
-            var req = _serverRequest(msg, found!.params)
-            var handler = found!.handler
-            return _serverWriteHttpResponse(conn, handler(req), msg.head.keepAlive)
-        } catch (e) {
-            var body = "Internal Server Error: " + string(e)
-            _serverWriteAll(conn, _serverStatusResponse(500, body, false))
+        const req = _serverRequest(msg, found!.params)
+        if (req == null) {
+            _serverWriteAll(conn, _serverStatusResponse(400, "Bad Request", false))
             return false
         }
+        const handler = found!.handler
+        return _serverWriteHttpResponse(conn, handler(req!), msg.head.keepAlive)
     }
 
-    return _serverWriteAll(conn, _serverResponseFor(found!.value, msg.head.keepAlive)) &&
-           msg.head.keepAlive
+    try {
+        const response = _serverResponseFor(found!.value, msg.head.keepAlive)
+        return _serverWriteAll(conn, response) && msg.head.keepAlive
+    } catch (error: JSON.EncodeError) {
+        _serverWriteAll(conn, _serverStatusResponse(500, "Internal Server Error", false))
+        return false
+    }
 }
 
 fn _serveHttpConnection(
@@ -1259,7 +1263,7 @@ export enum HttpVersion {
 
 // HttpMethod is an open HTTP token value. The standard methods are exposed as
 // constructors instead of a closed enum so extension methods remain valid.
-export class HttpMethod {
+export class HttpMethod implements Stringable {
     token: string
 
     init(token: string) {
@@ -1542,11 +1546,9 @@ fn _byteCrlfIndex(raw: string, start: i64) -> i64 {
 }
 
 fn _byteSlice(raw: string, start: i64, end: i64) -> string? {
-    var bytes = raw.copyBytes()
+    const bytes = raw.bytes()
     if (start < 0 || end < start || end > len(bytes)) { return null }
-    var out = Array<u8>()
-    for (var i = start; i < end; i++) { out.push(bytes[i]) }
-    return string.fromUtf8(out[:])
+    return try? string.fromUtf8(bytes[start:end])
 }
 
 fn _byteCrlfAt(raw: string, pos: i64) -> bool {
@@ -1731,7 +1733,8 @@ export fn jsonResponse<T: JSON.Encodable>(
     value: T,
     status: i64 = 200,
     headers: Headers? = null
-) -> HttpResponse {
+) throws(JSON.EncodeError) -> HttpResponse {
+    const body = try JSON.stringify(value)
     // A response builder owns its header map. Never mutate a borrowed map the
     // caller may reuse for another response.
     var responseHeaders = Headers()
@@ -1749,12 +1752,12 @@ export fn jsonResponse<T: JSON.Encodable>(
         status,
         _statusReason(status),
         responseHeaders,
-        JSON.stringify(value).copyBytes()
+        body.copyBytes()
     )
 }
 
-export fn json<T: JSON.Encodable>(value: T, status: i64 = 200) -> HttpResponse {
-    return jsonResponse(value, status, null)
+export fn json<T: JSON.Encodable>(value: T, status: i64 = 200) throws(JSON.EncodeError) -> HttpResponse {
+    return try jsonResponse(value, status, null)
 }
 
 fn _firstAuthorityEnd(raw: string, start: i64) -> i64 {
@@ -1907,13 +1910,8 @@ fn _byteArrayRange(raw: Array<u8>, start: i64, end: i64) -> Array<u8>? {
 }
 
 fn _byteArrayText(raw: Array<u8>, start: i64, end: i64) -> string? {
-    var bytes = _byteArrayRange(raw, start, end)
-    if (bytes == null) { return null }
-    try {
-        return string.fromUtf8(bytes![:])
-    } catch (e: Utf8Error) {
-        return null
-    }
+    if (start < 0 || end < start || end > len(raw)) { return null }
+    return try? string.fromUtf8(raw[start:end])
 }
 
 fn _byteArrayCrlfIndex(raw: Array<u8>, start: i64) -> i64 {
@@ -2094,12 +2092,13 @@ fn _dialHttpConn(url: _HttpRequestUrl, timeoutMs: i64) -> NetConn? {
 }
 
 fn _singleRequest(url: _HttpRequestUrl, method: HttpMethod, headers: Headers, body: Array<u8>,
-                  timeoutMs: i64, stripSensitive: bool) -> HttpResponse {
-    var conn = _dialHttpConn(url, timeoutMs)
-    if (conn == null) { throw HttpError.ConnectionFailed { target: _httpRequestUrlText(url) } }
+                  timeoutMs: i64, stripSensitive: bool) throws(HttpError) -> HttpResponse {
+    const opened = _dialHttpConn(url, timeoutMs)
+    if (opened == null) { throw HttpError.ConnectionFailed { target: _httpRequestUrlText(url) } }
+    const conn = opened!
 
     var deadline = time.monotonic() + timeoutMs
-    net.setDeadline(conn!, deadline)
+    net.setDeadline(conn, deadline)
 
     var wireHeaders = _requestWireHeaders(headers, stripSensitive)
     wireHeaders.set("Content-Length", string(len(body)))
@@ -2112,35 +2111,35 @@ fn _singleRequest(url: _HttpRequestUrl, method: HttpMethod, headers: Headers, bo
         stripSensitive
     )
     if (requestHead == null) {
-        net.close(conn!)
+        net.close(conn)
         throw HttpError.ProtocolError { reason: "invalid request head" }
     }
 
     var headBytes = requestHead!.copyBytes()
-    if (net.writeBytes(conn!, headBytes) != len(headBytes)) {
-        net.close(conn!)
+    if (net.writeBytes(conn, headBytes) != len(headBytes)) {
+        net.close(conn)
         throw HttpError.WriteFailed
     }
-    if (len(body) > 0 && net.writeBytes(conn!, body) != len(body)) {
-        net.close(conn!)
+    if (len(body) > 0 && net.writeBytes(conn, body) != len(body)) {
+        net.close(conn)
         throw HttpError.WriteFailed
     }
 
-    var msg = _readHttpResponse(conn!, method.token)
-    net.close(conn!)
+    var msg = _readHttpResponse(conn, method.token)
+    net.close(conn)
     if (msg == null) { throw HttpError.ProtocolError { reason: "invalid response" } }
     return HttpResponse(
         HttpVersion.Http1,
         msg!.head.status,
         msg!.head.reason,
-        msg!.head.headers as Headers,
+        msg!.head.headers,
         _copyByteArray(msg!.body)
     )
 }
 
 fn _singleHttp2Request(url: _HttpRequestUrl, method: HttpMethod, headers: Headers,
                        body: Array<u8>, timeoutMs: i64,
-                       stripSensitive: bool) -> HttpResponse {
+                       stripSensitive: bool) throws(HttpError) -> HttpResponse {
     if (!http2.supported()) { throw HttpError.UnsupportedVersion { version: HttpVersion.Http2 } }
     if (!url.isHttps) {
         throw HttpError.ProtocolError { reason: "HTTP/2 requires HTTPS" }
@@ -2207,7 +2206,7 @@ export fn request(
     maxRedirects: i64 = 5,
     timeoutMs: i64 = HTTP_DEFAULT_TIMEOUT_MS,
     version: HttpVersion = HttpVersion.Auto
-) -> HttpResponse {
+) throws(HttpError) -> HttpResponse {
     var current = _parseHttpRequestUrl(url)
     if (current == null) { throw HttpError.InvalidUrl { url: url } }
 
@@ -2220,9 +2219,9 @@ export fn request(
     var stripSensitive = false
 
     while (true) {
-        var response = version == HttpVersion.Http2 ?
+        var response = try (version == HttpVersion.Http2 ?
             _singleHttp2Request(current!, currentMethod, requestHeaders, currentBody, requestTimeoutMs, stripSensitive) :
-            _singleRequest(current!, currentMethod, requestHeaders, currentBody, requestTimeoutMs, stripSensitive)
+            _singleRequest(current!, currentMethod, requestHeaders, currentBody, requestTimeoutMs, stripSensitive))
         if (!followRedirects || !isRedirectStatus(response.status) || redirects >= redirectLimit) {
             return response
         }
@@ -2248,8 +2247,8 @@ export fn request(
 // get performs a GET request for the given URL and returns the response.
 // Transport failures throw HttpError exactly as request() does; an HTTP error
 // status is a completed exchange and is returned with its real status.
-export fn get(url: string) -> HttpResponse {
-    return request(url: url)
+export fn get(url: string) throws(HttpError) -> HttpResponse {
+    return try request(url: url)
 }
 
 // post performs a POST request carrying body under the given content type. A
@@ -2257,13 +2256,13 @@ export fn get(url: string) -> HttpResponse {
 // covering the common bearer-token case without the caller assembling a Headers
 // collection. Transport failures throw HttpError exactly as request() does.
 export fn post(url: string, contentType: string, body: Array<u8>,
-               authorization: string = "") -> HttpResponse {
+               authorization: string = "") throws(HttpError) -> HttpResponse {
     var headers = Headers()
     headers.set("Content-Type", contentType)
     if (len(authorization) > 0) {
         headers.set("Authorization", authorization)
     }
-    return request(url: url, method: HttpMethod.post(), headers: headers, body: body)
+    return try request(url: url, method: HttpMethod.post(), headers: headers, body: body)
 }
 
 // ResponseHead - Parsed HTTP/1.x response status line and headers.

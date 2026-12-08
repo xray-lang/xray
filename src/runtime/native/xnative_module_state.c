@@ -13,6 +13,8 @@
 #include "xnative_module_state.h"
 #include "xnative_values.h"
 #include "xnative_task.h"
+#include "xnative_task_record.h"
+#include "xnative_execution.h"
 #include "xnative_array_backing.h"
 #include "xnative_map_backing.h"
 #include "xnative_channel.h"
@@ -32,6 +34,8 @@ typedef struct ModuleType {
     XrtValuePlanSpec spec;
     size_t depth;
     bool supported;
+    bool local_byte_sender_array;
+    size_t byte_sender_offset;
 } ModuleType;
 struct XrtModuleLayout {
     _Atomic(int32_t) references;
@@ -128,10 +132,18 @@ static bool module_reference_valid(const XrtModuleRef *reference) {
 static bool module_slot_mutable(const XrtModuleState *state, uint32_t slot) {
     return (state->layout->view.slots[slot].flags & XRT_MODULE_SLOT_MUTABLE) != 0;
 }
+static bool module_slot_accessible(const XrtModuleState *state, uint32_t slot) {
+    if (!module_slot_type(state, slot)->local_byte_sender_array) return true;
+    XrtScheduler *scheduler = xrt_execution_tasks();
+    if (!scheduler) return true; /* A synchronous host uses its explicitly owned State. */
+    const XrtTask *task = xrt_task_current(scheduler);
+    return task ? task->root_continuation : xrt_execution_root_driver(scheduler);
+}
 XRAY_API bool xrt_module_reference_ready(const XrtModuleRef *reference) {
     if (!module_reference_valid(reference)) return false;
     const XrtModuleState *state = reference->state;
     uint32_t slot = reference->slot;
+    if (!module_slot_accessible(state, slot)) return false;
     if (reference->required_flags == SLOT_CONSTRUCTED || module_slot_mutable(state, slot))
         return (state->flags[slot] & reference->required_flags) == reference->required_flags;
     /* Read the slot ticket before acquiring the commit that protects its
@@ -153,16 +165,29 @@ static XrtManagedStatus module_binding_guard(void *context, XrtPlaceAction actio
         return XRT_MANAGED_ARGUMENT;
     return XRT_MANAGED_OK;
 }
-XRAY_API XrtModuleStatus xrt_module_external_owner(const XrtModuleRef *reference, size_t leaf,
-    XrtExternalOwner *out) {
-    if (!out || !module_reference_valid(reference)) return XRT_MANAGED_ARGUMENT;
+static XrtManagedStatus module_byte_sender_array_copy_guard(void *context, XrtPlaceAction action) {
+    return action == XRT_PLACE_COPY_FROM ? module_binding_guard(context, action) : XRT_MANAGED_ARGUMENT;
+}
+static XrtModuleStatus module_external_owner(const XrtModuleRef *reference, size_t leaf,
+    XrtExternalOwner *out, bool checked_replacement) {
+    if (!out || !module_reference_valid(reference) ||
+        !module_slot_accessible(reference->state, reference->slot)) return XRT_MANAGED_ARGUMENT;
     XrtModuleState *state = reference->state;
-    const XrtValuePlanSpec *spec = &module_slot_type(state, reference->slot)->spec;
+    const ModuleType *type = module_slot_type(state, reference->slot);
+    const XrtValuePlanSpec *spec = &type->spec;
     if (leaf >= spec->owned_count) return XRT_MANAGED_ARGUMENT;
+    /* The ordinary external place may take an independent snapshot. Only
+     * the checked State replacement publishes this local-channel array. */
+    XrtManagedStatus (*guard)(void *, XrtPlaceAction) = type->local_byte_sender_array && !checked_replacement ?
+        module_byte_sender_array_copy_guard : module_binding_guard;
     *out = (XrtExternalOwner){(XrtManagedHeader **)((uint8_t *)module_payload(state, reference->slot) +
         spec->owned_offsets[leaf]), module_frozen_slot(reference) ? NULL : &state->busy,
-        module_binding_guard, (void *)reference, NULL};
+        guard, (void *)reference, NULL};
     return XRT_MANAGED_OK;
+}
+XRAY_API XrtModuleStatus xrt_module_external_owner(const XrtModuleRef *reference, size_t leaf,
+    XrtExternalOwner *out) {
+    return module_external_owner(reference, leaf, out, false);
 }
 
 /* The caller has admitted the complete typed binding, including its immutable
@@ -182,10 +207,30 @@ static XrtManagedStatus module_function_storage(const void *value) {
         signature.kind != XRT_VALUE_FUNCTION) return XRT_MANAGED_ARGUMENT;
     return XRT_MANAGED_OK;
 }
+static bool module_local_senders_valid(const XrtModuleState *state, const ModuleType *type,
+    const XrtManagedHeader *owner) {
+    const XrtArrayBacking *array = (const XrtArrayBacking *)owner;
+    if (array->length > array->capacity || array->length > INT64_MAX) return false;
+    for (size_t i = 0; i < array->length; ++i) {
+        const void *row = NULL;
+        if (xrt_array_backing_inline_at(array, type->spec.element, (int64_t)i, &row) != XRT_MANAGED_OK) return false;
+        XrtManagedHeader *sender;
+        memcpy(&sender, (const uint8_t *)row + type->byte_sender_offset, sizeof(sender));
+        if (!xrt_channel_byte_sender_owned_by(sender, state->billing)) return false;
+    }
+    return true;
+}
 /* Traverse retained plans with a bounded, preallocated stack. No recursive
  * callbacks, compiler pool queries or independent physical layout are needed. */
 static XrtManagedStatus module_validate(XrtModuleState *state, const ModuleType *type, void *value) {
     size_t depth = 1;
+    if (type->local_byte_sender_array) {
+        XrtManagedHeader *owner;
+        memcpy(&owner, value, sizeof(owner));
+        if (!xrt_array_backing_inline_matches(owner, type->spec.element) ||
+            !module_local_senders_valid(state, type, owner)) return XRT_MANAGED_ARGUMENT;
+        return XRT_MANAGED_OK;
+    }
     state->validation[0] = (ModuleValidation){type->spec, value, 0, type->plan};
     while (depth) {
         ModuleValidation *top = &state->validation[depth - 1];
@@ -350,7 +395,8 @@ XRAY_API XrtModuleStatus xrt_module_replace(XrtModuleRef *reference, const void 
     state->busy = false;
     if (status != XRT_MANAGED_OK) return status;
     for (size_t i = 0; i < type->spec.owned_count; ++i) {
-        xrt_module_external_owner(reference, i, &state->destinations[i]);
+        XR_CHECK(module_external_owner(reference, i, &state->destinations[i], true) == XRT_MANAGED_OK,
+            "validated State replacement keeps its exact destination place");
         state->sources[i] = (XrtExternalOwner){(XrtManagedHeader **)(state->scratch + type->spec.owned_offsets[i]),
             &state->scratch_busy, module_scratch_guard, state, NULL};
         state->edges[i] = (XrtPlaceEdge){.destination={.external=&state->destinations[i], .nulls=XRT_PLACE_NULLABLE},
@@ -521,7 +567,7 @@ XRAY_API XrtModuleStatus xrt_module_construct(XrtModuleState *state, uint32_t sl
     const void *value, XrtModuleRef **out) {
     if (!state || state->owner != state || state->busy || !out || *out || slot >= state->layout->view.slot_count) return XRT_MANAGED_ARGUMENT;
     const XrtModuleSlotSpec *spec = &state->layout->view.slots[slot];
-    if (!(spec->flags & XRT_MODULE_SLOT_MUTABLE) || state->flags[slot] ||
+    if (!(spec->flags & XRT_MODULE_SLOT_MUTABLE) || !module_slot_accessible(state, slot) || state->flags[slot] ||
         state->modules[spec->module] != MODULE_INITIALIZING) return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status = module_initial_copy(state, slot, value);
     if (status != XRT_MANAGED_OK) return status;
@@ -621,12 +667,17 @@ static XrtModuleStatus module_initialize_scalar_group(XrtModuleState *state, uin
         uint32_t slot = first + n;
         const XrtModuleSlotSpec *spec = &state->layout->view.slots[slot];
         uint8_t required = spec->flags & XRT_MODULE_SLOT_MUTABLE ? SLOT_CONSTRUCTED : 0;
-        XrtValueKind kind = module_slot_type(state, slot)->spec.kind;
+        const XrtValuePlanSpec *type = &module_slot_type(state, slot)->spec;
+        XrtValueKind kind = type->kind;
+        bool optional_i64 = !i64_only && xrt_value_spec_optional_i64(type);
         if (spec->module != module || state->flags[slot] != required ||
-            (kind != XRT_VALUE_I64 && (i64_only || (kind != XRT_VALUE_BOOL && kind != XRT_VALUE_F64)))) return XRT_MANAGED_ARGUMENT;
+            (kind != XRT_VALUE_I64 && (i64_only || (kind != XRT_VALUE_BOOL && kind != XRT_VALUE_F64 && !optional_i64))))
+            return XRT_MANAGED_ARGUMENT;
         if (!module_align(&bytes, spec->alignment)) return XRT_MANAGED_OVERFLOW;
-        if (bytes > value_size || spec->size > value_size - bytes ||
-            (kind == XRT_VALUE_BOOL && ((const unsigned char *)values)[bytes] > 1)) return XRT_MANAGED_ARGUMENT;
+        if (bytes > value_size || spec->size > value_size - bytes) return XRT_MANAGED_ARGUMENT;
+        const unsigned char *field = (const unsigned char *)values + bytes;
+        if ((kind == XRT_VALUE_BOOL && field[0] > 1) ||
+            (optional_i64 && field[type->nullable.tag_offset] > 1)) return XRT_MANAGED_ARGUMENT;
         bytes += spec->size;
         if (alignment < spec->alignment) alignment = spec->alignment;
         initialize |= !(spec->flags & XRT_MODULE_SLOT_MUTABLE);
@@ -644,8 +695,14 @@ static XrtModuleStatus module_initialize_scalar_group(XrtModuleState *state, uin
         for (uint32_t n = 0; n < count; ++n) {
             const XrtModuleSlotSpec *slot = &state->layout->view.slots[first + n];
             (void)module_align(&offset, slot->alignment); /* proved in preflight */
-            if (!(slot->flags & XRT_MODULE_SLOT_MUTABLE))
-                memcpy(module_payload(state, first + n), (const unsigned char *)prepared + offset, slot->size);
+            if (!(slot->flags & XRT_MODULE_SLOT_MUTABLE)) {
+                void *destination = module_payload(state, first + n);
+                const unsigned char *field = (const unsigned char *)prepared + offset;
+                const XrtValuePlanSpec *type = &module_slot_type(state, first + n)->spec;
+                if (type->kind == XRT_VALUE_NULLABLE && !field[type->nullable.tag_offset])
+                    memset(destination, 0, slot->size);
+                else memcpy(destination, field, slot->size);
+            }
             offset += slot->size;
         }
         module_commit_slots(state, first, count, module);
@@ -755,7 +812,8 @@ XRAY_API XrtModuleStatus xrt_module_copy(const XrtModuleRef *reference, void *em
     return status;
 }
 XRAY_API XrtModuleStatus xrt_module_reference_access(const XrtModuleRef *reference, XrtModuleAccess *out) {
-    if (!out || !module_reference_valid(reference)) return XRT_MANAGED_ARGUMENT;
+    if (!out || !module_reference_valid(reference) ||
+        !module_slot_accessible(reference->state, reference->slot)) return XRT_MANAGED_ARGUMENT;
     XrtModuleState *state = reference->state;
     const XrtModuleSlotSpec *slot = &state->layout->view.slots[reference->slot];
     const ModuleType *type = module_slot_type(state, reference->slot);

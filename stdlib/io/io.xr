@@ -496,9 +496,7 @@ fn _tempRoot() -> string {
 }
 
 export fn tempDir() -> Path? {
-    var made = __makeTempDir(_tempRoot())
-    if (made == null) { return null }
-    return Path(made!)
+    return __makeTempDir(_tempRoot())
 }
 
 export fn tempFile() -> Path? {

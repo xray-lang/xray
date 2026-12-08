@@ -576,6 +576,74 @@ XR_FUNCDEF XrtManagedStatus xrt_map_string_get(XrtManagedFrame *frame, size_t sl
     if (status == XRT_MANAGED_OK) *found = present;
     return status;
 }
+
+typedef struct MapStringEdit {
+    const XrtStringBacking *key;
+    XrtMapBacking *source;
+    MapEdit plan;
+} MapStringEdit;
+
+static XrtManagedStatus map_string_edit_plan(XrtManagedHeader *owner, void *context) {
+    MapStringEdit *edit = context;
+    edit->source = (XrtMapBacking *)owner;
+    if (!xrt_map_string_value_matches(owner) || !map_shape(edit->source)) return XRT_MANAGED_ARGUMENT;
+    return map_edit_shape(edit->source, XRT_MAP_UPDATE_SET, edit->key, &edit->plan);
+}
+
+static XrtManagedStatus map_string_set_copy(const MapDestination *destination, XrtManagedOps *ops,
+    const MapStringEdit *edit, const XrtStringBacking *value) {
+    XrtMapBacking *map = NULL;
+    XrtManagedStatus status = map_prepare_ops(destination, ops, edit->plan.capacity, &map);
+    if (status != XRT_MANAGED_OK) return status;
+    for (size_t ordinal = 0; ordinal < edit->source->length && status == XRT_MANAGED_OK; ++ordinal) {
+        size_t entry = map_order_entry(edit->source, ordinal);
+        if (entry == SIZE_MAX) { status = XRT_MANAGED_ARGUMENT; break; }
+        const XrtMapBackingRow *row = &edit->source->rows[entry];
+        const XrtStringBacking *stored = entry + 1 == edit->plan.probe.entry_id ? value : row->string_value;
+        if (!xrt_backing_string_matches((const XrtManagedHeader *)stored)) {
+            status = XRT_MANAGED_ARGUMENT;
+            break;
+        }
+        status = map_string_insert(map, row->key, stored);
+    }
+    if (status == XRT_MANAGED_OK && !edit->plan.probe.entry_id)
+        status = map_string_insert(map, edit->key, value);
+    return map_finish(destination, status);
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_map_string_set_place(XrtPlace place, XrtManagedFrame *frame, size_t workspace,
+    XrtBillingOwner *billing, const XrtStringBacking *key, const XrtStringBacking *value) {
+    if (!billing || !xrt_backing_string_matches((const XrtManagedHeader *)key) ||
+        !xrt_backing_string_matches((const XrtManagedHeader *)value)) return XRT_MANAGED_ARGUMENT;
+    XrtPlaceReplacement replacement = {0};
+    XrtManagedStatus status = xrt_place_replacement_begin(place, frame, workspace, &replacement);
+    if (status != XRT_MANAGED_OK) return status;
+    MapStringEdit edit = {.key=key};
+    status = xrt_managed_slot_reserved_apply(&replacement, map_string_edit_plan, &edit);
+    if (status == XRT_MANAGED_OK) {
+        if (edit.plan.capacity <= edit.source->capacity && xr_signed_rc_unique(&edit.source->managed.references))
+            status = map_owned_publish(edit.source, key, (XrtManagedHeader *)&value->managed, edit.plan.probe);
+        else {
+            XrtManagedHeader *held_key = (XrtManagedHeader *)&key->managed;
+            XrtManagedHeader *held_value = (XrtManagedHeader *)&value->managed;
+            const bool key_retained = xrt_managed_retain(held_key);
+            const bool value_retained = key_retained && xrt_managed_retain(held_value);
+            XrtManagedOps *ops = NULL;
+            status = value_retained ? xrt_map_string_value_ops(billing, &ops) : XRT_MANAGED_REFCOUNT;
+            if (status == XRT_MANAGED_OK) {
+                const MapDestination destination = {frame, workspace, NULL, &replacement};
+                status = map_string_set_copy(&destination, ops, &edit, value);
+                if (status == XRT_MANAGED_OK) status = xrt_place_replacement_publish(&replacement);
+            }
+            xrt_managed_ops_drop(ops);
+            if (value_retained) xrt_managed_drop(held_value);
+            if (key_retained) xrt_managed_drop(held_key);
+        }
+    }
+    XR_CHECK(xrt_place_replacement_end(&replacement) == XRT_MANAGED_OK,
+        "a String Map set releases its actual binding after cleanup");
+    return status;
+}
 #include "xnative_map_json.inc.c"
 #include "xnative_map_record.inc.c"
 #include "xnative_map_literal.inc.c"

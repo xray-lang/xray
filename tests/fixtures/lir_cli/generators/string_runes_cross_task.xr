@@ -1,0 +1,9 @@
+fn next(value: Iterator<rune>) {
+    print(string(value.next()))
+}
+fn example() {
+    const captured = "abc".runes()
+    const task = go next(captured)
+    await task
+}
+example()

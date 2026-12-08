@@ -31,7 +31,8 @@ if(WIN32)
 else()
     target_sources(test_fs_atomic PRIVATE "${PROJECT_SOURCE_DIR}/src/os/unix/temp_unix.c")
     target_sources(test_os_core PRIVATE "${PROJECT_SOURCE_DIR}/src/os/unix/proc_unix.c"
-        "${PROJECT_SOURCE_DIR}/src/os/unix/pipe_unix.c")
+        "${PROJECT_SOURCE_DIR}/src/os/unix/pipe_unix.c"
+        "${PROJECT_SOURCE_DIR}/src/os/unix/exec_fd_unix.c")
     foreach(target IN ITEMS test_math_core test_numeric_core test_compare_core test_truthy_core test_typed_ops test_lock test_os_core)
         target_link_libraries(${target} PRIVATE m pthread)
     endforeach()

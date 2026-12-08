@@ -1,0 +1,6 @@
+import os
+
+print(os.totalMemory())
+print(os.freeMemory())
+print(os.uptime())
+print(os.ppid())

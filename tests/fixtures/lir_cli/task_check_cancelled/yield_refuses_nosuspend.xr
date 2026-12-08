@@ -1,0 +1,4 @@
+nosuspend fn forbidden() {
+    Task.yieldNow()
+}
+forbidden()

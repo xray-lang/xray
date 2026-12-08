@@ -31,7 +31,7 @@ typedef struct SourceStaticMethod {
     SourceName *method;
     SourceSubstitution substitution;
 } SourceStaticMethod;
-static bool source_static_select(SourceContext *ctx, AstNode *node, SourceStaticMethod *selected) {
+static bool source_static_select(SourceContext *ctx, AstNode *node, bool ground_only, SourceStaticMethod *selected) {
     MemberAccessNode *member = &node->as.member_access;
     AstNode *path = member->object; SourceTypeArguments arguments = {0};
     SourceName *owner = NULL, *binding = NULL;
@@ -39,13 +39,20 @@ static bool source_static_select(SourceContext *ctx, AstNode *node, SourceStatic
     if (!owner || owner->kind != SOURCE_NOMINAL) return true;
     SourceName *method = find_name(ctx, ctx->nominal_methods[owner->index], member->name);
     if (!method)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "type-qualified access requires a static method");
+        return ground_only || source_fail(ctx, node, XR_XIR_BAD_TYPE, "type-qualified access requires a static method");
     const XrXirFunctionIdentity *identity = source_method_identity(ctx,node,method);
     if (!identity) return false;
     if (identity->method_kind != XR_XIR_STATIC_METHOD)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "type-qualified access requires a static method");
+        return ground_only || source_fail(ctx, node, XR_XIR_BAD_TYPE, "type-qualified access requires a static method");
     if (identity->member_access && ctx->identities[ctx->function].nominal_owner != identity->nominal_owner)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "static method requires its declaration owner");
+        return ground_only || source_fail(ctx, node, XR_XIR_BAD_TYPE, "static method requires its declaration owner");
+    if (ground_only) {
+        /* A concrete result needs no argument completion or use-site reference. */
+        if (!arguments.count && !ctx->nominals.declarations[owner->index].parameter_count &&
+            !ctx->generics[method->index].parameter_count)
+            selected->method = method;
+        return true;
+    }
     if (!source_instantiation(ctx, node, (XrXirDeclarationContext){XR_XIR_CONTEXT_NOMINAL,owner->index,0}, &arguments) ||
         !source_query_reference(ctx, path, binding, owner, XR_XIR_SOURCE_TYPE_USE)) return false;
     selected->method = method; selected->substitution = arguments.substitution;
@@ -236,7 +243,7 @@ static bool source_member_value(SourceContext *ctx, AstNode *node, SourceTypeArg
         return source_enum_construct(ctx, node, &enumeration, NULL, value);
     }
     SourceStaticMethod selected = {0};
-    if (!source_static_select(ctx, node, &selected)) return false;
+    if (!source_static_select(ctx, node, false, &selected)) return false;
     if (selected.method) {
         if (!source_method_instantiation(ctx, node, selected.method->index, selected.substitution, type_arguments)) return false;
         selected.substitution = type_arguments->substitution;

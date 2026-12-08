@@ -18,4 +18,7 @@ XR_FUNC XrXirValueStatus xrt_host_io_failure(XrOsIoStatus);
 /* Private entry shared by the register VM and matching generated C. */
 XRAY_API bool xrt_native_host_path_pair_bool(uint32_t callable, const XrtStringBacking *,
     const XrtStringBacking *, uint32_t source_id);
+/* The caller resolved the canonical Path in the owning backend's class arena. */
+struct XrtValuePlan;
+XR_FUNC bool xrt_host_chdir_bound(const XrtManagedHeader *, const struct XrtValuePlan *, uint32_t source_id);
 #endif // XNATIVE_HOST_IO_H

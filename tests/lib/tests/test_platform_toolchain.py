@@ -33,6 +33,17 @@ class PlatformTest(unittest.TestCase):
     def test_cpu_count_at_least_one(self):
         self.assertGreaterEqual(platform.cpu_count(), 1)
 
+    def test_windows_runtime_link_inputs_require_the_exact_system_libraries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory).resolve() / "xray_native_runtime.lib"
+            archive.touch()
+            names = ["ws2_32.lib", "advapi32.lib", "userenv.lib"]
+            system = [Path(name) for name in names]
+            with mock.patch.object(platform, "IS_WINDOWS", True):
+                self.assertEqual(toolchain.native_runtime_link_inputs([archive, *system]), ([archive], names))
+                with self.assertRaises(ValueError):
+                    toolchain.native_runtime_link_inputs([archive, *system[1:]])
+
     def test_env_flag_accepts_shell_truthy_values(self):
         for val in ("1", "true", "YES", "on"):
             os.environ["XT_PROBE_FLAG"] = val

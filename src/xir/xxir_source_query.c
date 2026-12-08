@@ -35,7 +35,7 @@ struct XrXirSourceSnapshot {
     bool dependencies_ready;
     XrXirSourceDebugView debug;
     bool debug_ready;
-    XrXirSourceBuiltinBinding builtin_bindings[2];
+    XrXirSourceBuiltinBinding builtin_bindings[3];
     SourceQueryMemory *memory;
 };
 typedef struct SourceQueryCopy {
@@ -347,10 +347,11 @@ XR_FUNC const XrXirSourceView *xr_xir_compile_source_snapshot_view(const XrXirSo
 }
 XR_FUNC XrXirStatus xr_xir_compile_source_builtin_bind(XrXirSourceSnapshot *snapshot,
     XrXirSourceBuiltinBinding binding, const XrXirModule *checked) {
-    bool equality=binding.builtin==XR_CORE_BUILTIN_ASSERT_EQUAL;
-    uint32_t slot=equality?1u:0u;
+    bool equality = binding.builtin == XR_CORE_BUILTIN_ASSERT_EQUAL;
+    bool throws = binding.builtin == XR_CORE_BUILTIN_ASSERT_THROWS;
+    uint32_t slot = equality ? 1 : throws ? 2 : 0;
     if (!snapshot || snapshot->builtin_bindings[slot].builtin ||
-        (binding.builtin != XR_CORE_BUILTIN_ASSERT && !equality) ||
+        (binding.builtin != XR_CORE_BUILTIN_ASSERT && !equality && !throws) ||
         !checked || !snapshot->debug_ready || binding.function >= checked->function_count ||
         binding.function >= snapshot->debug.function_count || !binding.declaration ||
         binding.declaration > snapshot->view.declaration_count ||
@@ -358,17 +359,29 @@ XR_FUNC XrXirStatus xr_xir_compile_source_builtin_bind(XrXirSourceSnapshot *snap
         return XR_XIR_BAD_STRUCTURE;
     const XrXirFunction *function = &checked->functions[binding.function];
     if (function->parameter_count != (equality?3u:2u) || !function->parameters ||
-        (equality?function->parameters[0]!=function->parameters[1]:function->parameters[0]!=XR_XIR_BOOL) ||
+        (equality ? function->parameters[0] != function->parameters[1] :
+            !throws && function->parameters[0] != XR_XIR_BOOL) ||
         function->parameters[equality?2u:1u] != XR_XIR_STRING ||
         function->result != XR_XIR_UNIT || function->error_type != XR_XIR_NEVER)
         return XR_XIR_BAD_TYPE;
+    if (throws) {
+        const XrXirSourceDeclaration *declaration = &snapshot->view.declarations[binding.declaration - 1];
+        const XrXirTypeNode *action = xr_xir_callable_signature(checked->types, function->parameters[0]);
+        const XrXirGeneric *generic = checked->generics ? &checked->generics[binding.function] : NULL;
+        if (declaration->kind != XR_XIR_SOURCE_INTRINSIC || declaration->native_identity != binding.builtin ||
+            !action || action->parameter_count || action->result != XR_XIR_TYPE_PARAMETER_BASE ||
+            action->element != XR_XIR_TYPE_PARAMETER_BASE+1 || !generic || generic->parameter_count != 2 ||
+            xr_xir_binder_kind(generic,0) != XR_XIR_BINDER_RESULT_VARIABLE ||
+            xr_xir_binder_kind(generic,1) != XR_XIR_BINDER_TYPE || !generic->constraints ||
+            generic->constraints[1].markers != XR_XIR_CONSTRAINT_ERROR) return XR_XIR_BAD_TYPE;
+    }
     snapshot->builtin_bindings[slot] = binding;
     return XR_XIR_OK;
 }
 XR_FUNC bool xr_xir_compile_source_builtin_binding(const XrXirSourceSnapshot *snapshot,
     uint32_t function, XrXirSourceBuiltinBinding *output) {
     if (!snapshot || !output) return false;
-    for (uint32_t i=0;i<2;++i)
+    for (size_t i = 0; i < sizeof(snapshot->builtin_bindings) / sizeof(*snapshot->builtin_bindings); ++i)
         if (snapshot->builtin_bindings[i].builtin && snapshot->builtin_bindings[i].function==function) {
             *output=snapshot->builtin_bindings[i]; return true;
         }

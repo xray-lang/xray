@@ -31,7 +31,8 @@ static void c_source_map(LirC *c) {
     /* A program, unlike a test session, starts from xrl_invoke. */
     bool program = !c->test_action_count;
     if (program)
-        c_text(c, c->state ? "static void xrl_invoke(void *context, XrtModuleState *state);\n" :
+        c_text(c, c->json_host_result ? "static void xrl_invoke(const XrtNativeJsonHostLanding *landing);\n" :
+            c->state ? "static void xrl_invoke(void *context, XrtModuleState *state);\n" :
             "static void xrl_invoke(void *context);\n");
     uint32_t named = 0;
     for (uint32_t n = 0; n < c->closure_count && c->status == XR_LIR_C_OK; ++n) {

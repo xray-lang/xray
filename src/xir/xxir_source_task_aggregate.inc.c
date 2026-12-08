@@ -53,7 +53,8 @@ static bool source_task_aggregate_reference(SourceContext *ctx,AstNode *node,
         const char *signature=source_owned_text(ctx,member->signature);
         XrXirSourceType *parameter=member->parameter_count ? source_alloc(ctx,member->parameter_count,sizeof(*parameter)) : NULL;
         if(!symbol.name||!signature||(member->parameter_count && !parameter))return false;
-        if(member->operation==XR_NATIVE_OPERATION_TASK_CHECK_CANCELLED) result=XR_XIR_UNIT;
+        if(member->operation==XR_NATIVE_OPERATION_TASK_CHECK_CANCELLED || member->operation==XR_NATIVE_OPERATION_TASK_YIELD)
+            result=XR_XIR_UNIT;
         if(member->operation==XR_NATIVE_OPERATION_TASK_IS_MAIN) result=XR_XIR_BOOL;
         if (member->parameter_count) *parameter=(XrXirSourceType){timeout?task:array,ctx->task_declaration,true};
         if(timeout)parameter[1]=(XrXirSourceType){XR_XIR_I64,0,true};
@@ -103,6 +104,14 @@ static bool source_task_aggregate_call(SourceContext *ctx,AstNode *node,SourceVa
     if(!source_native_task_declaration(ctx))return false;
     const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(XR_NATIVE_DECLARATION_TASK);
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,call->callee->as.member_access.name);
+    if(member && member->operation==XR_NATIVE_OPERATION_TASK_YIELD) {
+        if(!member->is_public || !member->is_static || !member->is_method || !member->lowered ||
+            member->result!=XR_NATIVE_TERM_UNIT || member->parameter_count ||
+            call->arg_count || call->type_arg_count || call->default_arg_count)
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task.yieldNow takes no arguments or type arguments");
+        return source_task_aggregate_reference(ctx,call->callee,member) &&
+            source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_TASK_YIELD,.type=XR_XIR_UNIT},output);
+    }
     if(member&&(member->operation==XR_NATIVE_OPERATION_TASK_CHECK_CANCELLED||
         member->operation==XR_NATIVE_OPERATION_TASK_IS_MAIN)) {
         bool is_main=member->operation==XR_NATIVE_OPERATION_TASK_IS_MAIN;

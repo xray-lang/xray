@@ -44,6 +44,7 @@ struct XrRbcCodeOwner {
     const XrRbcFunction *functions;
     size_t function_count;
     const bool *uncaught_error_roots; /* Indexed by physical function ordinal. */
+    const bool *deadline_roots; /* Indexed by physical function ordinal. */
     XrLirValueHomes *const *value_homes;
     XrRbcValueCode *const *value_codes;
     const XrtValueImage *values;

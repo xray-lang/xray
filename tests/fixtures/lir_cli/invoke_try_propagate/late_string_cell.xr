@@ -1,0 +1,28 @@
+enum Failure { Rejected }
+
+fn finish(value: ref string) {
+    value += "!"
+}
+
+fn work(stage: i64) throws(Failure) {
+    if (stage == 0) {
+        print("before cell")
+        throw Failure.Rejected
+    }
+    var field = "start"
+    const before = field
+    finish(ref field)
+    print(before)
+    if (stage == 1) {
+        print(field)
+        throw Failure.Rejected
+    }
+    print(field)
+}
+
+fn exercise() {
+    try { work(0) } catch (Failure.Rejected) { print("early") }
+    try { work(1) } catch (Failure.Rejected) { print("late") }
+    try! work(2)
+}
+exercise()

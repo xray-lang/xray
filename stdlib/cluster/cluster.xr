@@ -176,7 +176,7 @@ struct _ClusterTlsResources {
 struct _TopicSubscription {
     runtimeToken: i64
     pattern: string
-    notifications: Sender<Buffer>
+    notifications: Sender<Array<u8>>
 }
 
 struct _NodeMonitor {
@@ -1050,7 +1050,8 @@ fn _text(src: Array<u8>, start: i64, end: i64) -> string? {
     var bytes = _copyBytes(src, start, end)
     if (bytes == null) { return null }
     try {
-        return string.fromUtf8(bytes![:])
+        const ready = bytes!
+        return string.fromUtf8(ready[:])
     } catch (e: Utf8Error) {
         return null
     }
@@ -1718,17 +1719,16 @@ fn _peerWriteLoop(runtimeToken: i64, peerGeneration: i64,
             _disconnectPeer(peerGeneration)
             return
         }
-        // A one-slot signal channel coalesces wakeups. Re-arm it when
-        // more source-owned frames remain, then yield after exactly
-        // one frame so another peer writer gets a scheduling turn.
         var next = _peerQueueStatus(peerGeneration)
-        if (next == _PEER_QUEUE_ACCEPTED) {
-            rearm.trySend(1)
-        } else if (next == _PEER_QUEUE_FULL) {
+        if (next == _PEER_QUEUE_FULL) {
             _disconnectPeer(peerGeneration)
             return
         }
-        Coro.yield()
+        // Re-arm the one-slot signal before yielding this writer's turn.
+        if (next == _PEER_QUEUE_ACCEPTED) {
+            rearm.trySend(1)
+        }
+        Task.yieldNow()
     }
 }
 
@@ -2870,10 +2870,10 @@ export fn topicMatches(pattern: string, topic: string) -> bool {
     return ti == len(t)
 }
 
-fn _registerTopicSubscription(pattern: string, capacity: i64) -> Receiver<Buffer>? {
+fn _registerTopicSubscription(pattern: string, capacity: i64) -> Receiver<Array<u8>>? {
     var token = _runtimeActiveToken.load()
     if (token == 0) { return null }
-    const (notifications, receiver) = Channel<Buffer>(capacity)
+    const (notifications, receiver) = Channel<Array<u8>>(capacity)
 
     _lockTopicState()
     if (_runtimeActiveToken.load() != token) {
@@ -2895,9 +2895,9 @@ fn _registerTopicSubscription(pattern: string, capacity: i64) -> Receiver<Buffer
 // owns independent shared Channel references, so delivery can wake consumers
 // without holding the source registry lock.
 fn _topicTargets(topic: string, token: i64,
-                 full: ref i64, stopped: ref i64) -> Array<Sender<Buffer>> {
+                 full: ref i64, stopped: ref i64) -> Array<Sender<Array<u8>>> {
     var retained: Array<_TopicSubscription> = []
-    var targets: Array<Sender<Buffer>> = []
+    var targets: Array<Sender<Array<u8>>> = []
     _lockTopicState()
     if (_runtimeActiveToken.load() != token) {
         _topicStateLock.store(false)
@@ -2928,27 +2928,10 @@ fn _topicTargets(topic: string, token: i64,
     return targets
 }
 
-fn _bufferFromBytes(source: Array<u8>) -> Buffer {
-    var byteCount = len(source)
-    var out = mem.alloc(byteCount)
-    if (byteCount > 0) {
-        unsafe {
-            mem.withSliceMut<u8>(out.borrowPtr(), byteCount, ref out,
-                fn(destination: ref Slice<u8>) {
-                    var bytes: Slice<u8> = source[:]
-                    destination.copyFrom(bytes)
-                })
-        }
-    }
-    return out
-}
-
-// Keep each moved Buffer inside one non-looping ownership frame. Every fanout
-// target receives an independent allocation, while the caller retains only
-// the scalar provider outcome across its loop back edge.
-fn _offerTopic(destination: Sender<Buffer>, envelope: Array<u8>) -> i64 {
-    var payload = _bufferFromBytes(envelope)
-    return match (destination.trySend(move payload)) {
+// Each receiver owns an Array snapshot of the payload. A later write to
+// any snapshot detaches its backing without affecting the other receivers.
+fn _offerTopic(destination: Sender<Array<u8>>, envelope: Array<u8>) -> i64 {
+    return match (destination.trySend(copy envelope)) {
         SendResult.Sent => 0,
         SendResult.Closed => 1,
         SendResult.Full => 2,
@@ -3288,7 +3271,7 @@ export fn stop() {
 // bounded channel can hold, has no subscription to create. Both were checked
 // three times before -- twice in the VM path, once in the AOT one -- and are
 // checked once here.
-export fn listen(pattern: string, capacity: i64 = 1024) -> Receiver<Buffer>? {
+export fn listen(pattern: string, capacity: i64 = 1024) -> Receiver<Array<u8>>? {
     if (!validTopicPattern(pattern)) { return null }
     if (capacity <= 0 || capacity > SUBSCRIPTION_CAPACITY_MAX) { return null }
     return _registerTopicSubscription(pattern, capacity)

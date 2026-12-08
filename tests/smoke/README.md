@@ -6,11 +6,9 @@ Run against the freshly built CLI:
 ctest --test-dir D:\xray-build\d-rel -R '^smoke$|^smoke_runner$' --output-on-failure
 ```
 
-The equivalent standalone command is:
-
-```powershell
-python -X utf8 tests/smoke/run_smoke.py --binary D:\xray-build\d-rel\xray.exe --root E:\xray\wt\d --output D:\xray-build\d-tmp\smoke
-```
+CTest supplies the matching runtime archive and host C compiler for the
+Crypto catalog. The gate runs all 67 tests from the seven sealed files in the
+register VM and executes native binaries compiled from those same C projections.
 
 `cases.json` records every demo, every Xray fence in both README files, and
 every public `stdlib/<module>/<module>.xr` entry. Internal `_probe` and

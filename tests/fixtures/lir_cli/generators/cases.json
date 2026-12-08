@@ -18,6 +18,34 @@
   "refuse_nested_pull": {"lowering_error": ":6:4: generator body that registers cleanup is not supported by LIR lowering yet"},
   "refuse_string_param": {"lowering_error": ":2:4: generator parameter other than i64 or bool is not supported by LIR lowering yet"},
   "refuse_wait": {"lowering_error": ":4:4: generator body that calls a function that may suspend is not supported by LIR lowering yet"},
+  "rune_cursor_invoke": {
+    "exit": 0,
+    "stdout": "A\ntrue\ncaught\nA\ntrue\ntrue\né\n🙂\nZ\nfalse\n",
+    "stderr": ""
+  },
+  "rune_cursor_invoke_panic": {
+    "exit": 1,
+    "stdout": "A\ntrue\n",
+    "stderr": "[Uncaught Panic] E0446: try! failed: Failure.Rejected\n"
+  },
+  "rune_cursor_invoke_close": {
+    "exit": 0,
+    "stdout": "caught\nX\ndone\n",
+    "stderr": ""
+  },
+  "rune_cursor_invoke_scope": {
+    "exit": 0,
+    "stdout": "caught\ncleanup\nX\ncleanup\nX\n",
+    "stderr": ""
+  },
+  "generator_invoke_edge": {
+    "lowering_error": ":15:5: managed state across invoke successor is not supported by LIR lowering yet"
+  },
+  "string_runes": {"exit": 0, "stdout": "true\ntrue\nA\n中\n🙂\n\u0000\nfalse\nfalse\nfalse\n􏿿\nE\ntrue\n", "stderr": ""},
+  "string_runes_exhausted": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0432: Iterator.nth(index) ran past the end: the iterator was exhausted before reaching index\n"},
+  "string_runes_negative": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0430: Iterator.nth index must be non-negative\n"},
+  "string_runes_wrong_lane": {"source_error": ":4:21: error: expression cannot satisfy its declared type"},
+  "string_runes_cross_task": {"source_error": ":6:11: error: the Task argument `value` must be Sendable: `Iterator<rune, Never>` is an Iterator, which is not Sendable"},
   "task_consumer": {"exit": 0, "stdout": "14\n30\n", "stderr": ""},
   "unstarted": {"exit": 0, "stdout": "made\nkept\n", "stderr": ""}
 }

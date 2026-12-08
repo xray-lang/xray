@@ -1,0 +1,41 @@
+fn producer(data: Atomic<i64>, flag: Atomic<bool>, ready: Sender<i64>, release: Receiver<i64>) -> i64 {
+    data.store(42, Ordering.Relaxed)
+    flag.store(true, Ordering.Release)
+    ready.send(1)
+    const permit = release.recvOr(0)
+    if (flag.load(Ordering.Acquire)) {
+        return data.load(Ordering.Relaxed) + permit
+    }
+    return -1
+}
+
+fn consumer(data: Atomic<i64>, flag: Atomic<bool>, ready: Receiver<i64>, release: Sender<i64>) -> i64 {
+    const got = ready.recvOr(0)
+    const seen = flag.load(Ordering.Acquire) ? data.load(Ordering.Relaxed) : -1
+    release.send(7)
+    return seen + got
+}
+
+fn readFlag(flag: Atomic<bool>) -> i64 {
+    return flag.load(Ordering.Acquire) ? 1 : 0
+}
+
+fn main() {
+    const data = Atomic(0)
+    const flag = Atomic(false)
+    const (readyTx, readyRx) = Channel<i64>(0)
+    const (releaseTx, releaseRx) = Channel<i64>(0)
+    var observer = go consumer(data, flag, readyRx, releaseTx)
+    var writer = go producer(data, flag, readyTx, releaseRx)
+    const written = await writer
+    const observed = await observer
+    var check = go readFlag(flag)
+    const value = await check
+    readyTx.close()
+    readyRx.close()
+    releaseTx.close()
+    releaseRx.close()
+    print("worker=${written} observer=${observed} flag=${value}")
+}
+
+main()

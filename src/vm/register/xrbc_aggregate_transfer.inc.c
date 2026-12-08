@@ -35,11 +35,12 @@ static bool rbc_aggregate_state_transfer(RbcStringAdmission *s, XrRbcAggregateAc
 }
 
 static bool rbc_nullable_transfer(RbcStringAdmission *s, XrRbcAggregateAccess access) {
-    bool create = access.operation == XR_RBC_NULLABLE_NONE || access.operation == XR_RBC_NULLABLE_SOME;
+    bool direct = access.operation == XR_RBC_NULLABLE_NONE || access.operation == XR_RBC_NULLABLE_IDENTITY;
+    if (direct) { s->aggregates[access.destination] = 1; return true; }
+    bool create = access.operation == XR_RBC_NULLABLE_SOME;
     uint32_t home = create ? access.destination : access.source;
     XrPodType type = s->module->aggregate_types[s->function->aggregate_values[home].type];
     if (!create && !s->aggregates[home]) return false;
-    if (access.operation == XR_RBC_NULLABLE_NONE) { s->aggregates[home] = 1; return true; }
     if (access.operation != XR_RBC_NULLABLE_IS_SOME && type.element >= XR_POD_SCALAR_COUNT) {
         if (create && !s->aggregates[access.source]) return false;
         s->aggregates[access.destination] = 1;

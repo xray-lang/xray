@@ -8,7 +8,7 @@ import os
 import tempfile
 
 from test_lir_test_role_startup import invoke
-from test_lir_pipeline_eval import compile_command
+from xraytest.native_suite import native_suite_command
 
 
 SOURCE = Path("demos/07-advanced/testing.xr")
@@ -19,6 +19,7 @@ CRYPTO_SOURCES = (
     "tests/regression/10_stdlib/1403_crypto_sha512.xr",
     "tests/regression/10_stdlib/1404_crypto_aes.xr",
     "tests/regression/10_stdlib/1405_crypto_utils.xr",
+    "tests/regression/10_stdlib/1406_crypto_aead.xr",
 )
 HELPER = b'''export fn initialValue() -> i64 {
     return 41
@@ -36,19 +37,7 @@ ENTRIES = [("z_first_test", 2, 1, 0), ("skipped_test", 3, 2, 0), ("a_second_test
 
 def native_executable(args, root, generated, label, *, optimize=True):
     executable = root / (label + (".exe" if args.kind == "msvc" else "-native"))
-    command = compile_command(args, generated, executable)
-    if not optimize:
-        enabled, disabled = ("/O2", "/Od") if args.kind == "msvc" else ("-O2", "-O0")
-        command[command.index(enabled)] = disabled
-    tests = args.source_root / "tests/lir"
-    command[command.index(generated):command.index(generated)] = [
-        ("/I" if args.kind == "msvc" else "-I") + str(tests),
-        tests / "lir_test_suite_native.c",
-    ]
-    if args.kind == "msvc":
-        command = ["/Fo" + str(root) + os.sep if isinstance(arg, str) and arg.startswith("/Fo")
-                   else arg for arg in command]
-        command.insert(1, "/D_CRT_SECURE_NO_WARNINGS")
+    command = native_suite_command(args, generated, executable, optimize=optimize)
     compilation = invoke(root, label + "-compile", command)
     assert compilation[0] == 0, (compilation, root)
     return executable
@@ -99,17 +88,15 @@ def check_suite(args, root, raw, failing=False):
     native = invoke(root, "suite-native", [binary, native_report])
     assert catalog(native_report, SOURCE.as_posix(), raw, counts) == result, root
     assert native_report.read_bytes() == vm_report.read_bytes(), root
-    assert native[2] == vm[2], (native, vm, root)
-    for run, backend in ((vm, b"VM"), (native, b"native")):
-        second = b"a_second_test FAIL" if failing else b"a_second_test PASS"
-        summary = b"original catalog: 1 PASS, 1 SKIP, 1 FAIL" if failing else b"original catalog: 2 PASS, 1 SKIP"
-        assert run[0] == int(failing) and run[1].splitlines() == [
-            backend + b" z_first_test PASS", backend + b" " + second, summary,
-        ], (run, root)
-        if failing:
-            assert b"[Uncaught Panic] E0445: suite state did not persist" in run[2], (run, root)
-        else:
-            assert not run[2], (run, root)
+    assert native == vm, (native, vm, root)
+    second = b"TEST a_second_test FAIL" if failing else b"TEST a_second_test PASS"
+    summary = b"original catalog: 1 PASS, 1 SKIP, 1 FAIL" if failing else b"original catalog: 2 PASS, 1 SKIP"
+    stdout = b"\n".join((b"TEST z_first_test PASS", second, summary, b""))
+    assert vm[:2] == (int(failing), stdout), (vm, root)
+    if failing:
+        assert b"[Uncaught Panic] E0445: suite state did not persist" in vm[2], (vm, root)
+    else:
+        assert not vm[2], (vm, root)
     return result, generated
 
 
@@ -155,7 +142,7 @@ fn compare_nullable_strings() {
     executable = native_executable(args, work, generated, "comparison")
     native_report = work / "native.json"
     native = invoke(work, "suite-native", [executable, native_report])
-    assert native[0] == 0 and not native[2], native
+    assert native == vm, (native, vm)
     assert vm_report.read_bytes() == native_report.read_bytes(), work
 
 
@@ -178,14 +165,13 @@ fn tableReturn() {
     (work / source).write_bytes(raw)
     vm, generated, vm_report = vm_products(args, work, work, source)
     assert vm[0] == 0 and not vm[2], vm
-    assert vm[1].splitlines() == [b"VM tableReturn PASS", b"original catalog: 1 PASS, 0 SKIP"], vm
+    assert vm[1] == b"TEST tableReturn PASS\noriginal catalog: 1 PASS, 0 SKIP\n", vm
     result = catalog(vm_report, source, raw, (1, 0, 0))
     assert [row["name"] for row in result["entries"]] == ["tableReturn"], result
     executable = native_executable(args, work, generated, "string-map-return")
     native_report = work / "native.json"
     native = invoke(work, "suite-native", [executable, native_report])
-    native_stdout = vm[1].replace(b"VM tableReturn", b"native tableReturn", 1)
-    assert native == (0, native_stdout, b""), native
+    assert native == vm, (native, vm)
     assert vm_report.read_bytes() == native_report.read_bytes(), work
 
 
@@ -227,8 +213,8 @@ fn owners_retire_on_error_successor() {
     vm, generated, vm_report = vm_products(args, work, work, source)
     assert vm[0] == 1 and not vm[2], vm
     assert vm[1].splitlines() == [
-        b"VM owners_reach_normal_successor PASS",
-        b"VM owners_retire_on_error_successor FAIL",
+        b"TEST owners_reach_normal_successor PASS",
+        b"TEST owners_retire_on_error_successor FAIL",
         b"original catalog: 1 PASS, 0 SKIP, 1 FAIL",
     ], vm
     result = catalog(vm_report, source, raw, (1, 0, 1))
@@ -238,7 +224,7 @@ fn owners_retire_on_error_successor() {
     executable = native_executable(args, work, generated, "invoke-owners")
     native_report = work / "native.json"
     native = invoke(work, "suite-native", [executable, native_report])
-    assert native[0] == vm[0] and native[2] == vm[2], (native, vm)
+    assert native == vm, (native, vm)
     assert vm_report.read_bytes() == native_report.read_bytes(), work
 
 
@@ -263,7 +249,7 @@ def check_crypto_catalogs(args, root):
         binary = native_executable(args, work, generated, "suite", optimize=False)
         native_report = work / "native.json"
         native = invoke(work, "suite-native", [binary, native_report])
-        assert native[0] == 0 and not native[2], (native, source)
+        assert native == vm, (native, vm, source)
         assert native_report.read_bytes() == vm_report.read_bytes(), source
 
 
@@ -301,9 +287,92 @@ def check_original_catalogs(args, root):
         binary = native_executable(args, work, generated, "suite", optimize=False)
         native_report = work / "native.json"
         native = invoke(work, "suite-native", [binary, native_report])
-        assert native[0] == 0 and not native[2], (native, source)
+        assert native == vm, (native, vm, source)
         assert native_report.read_bytes() == vm_report.read_bytes(), source
 
+
+
+def check_frozen_testing_demo(args, work):
+    work.mkdir()
+    source = SOURCE.as_posix()
+    raw = (args.source_root / source).read_bytes()
+    assert hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest() == (
+        "f192bdc5c0c44221f218eeea5e0f083f2d95b612d47ba5aae956bbba1b8639cc")
+    vm, generated, vm_report = vm_products(args, work, args.source_root, source)
+    assert vm[0] == 0 and not vm[2], (vm, work)
+    plan = catalog(vm_report, source, raw, (6, 1, 0))
+    assert [(row["name"], row["role"], row["timeout"]) for row in plan["entries"]] == [
+        ("test_arithmetic", 1, 0), ("test_strings", 1, 0), ("test_arrays", 1, 0),
+        ("test_nullable", 1, 0), ("test_exceptions", 1, 0), ("test_todo", 2, 0),
+        ("test_with_timeout", 1, 5000),
+    ], plan
+    binary = native_executable(args, work, generated, "suite")
+    native_report = work / "native.json"
+    native = invoke(work, "suite-native", [binary, native_report])
+    assert native == vm, (native, vm, work)
+    assert native_report.read_bytes() == vm_report.read_bytes(), work
+
+
+def check_acyclic_deadline(args, work):
+    raw = b'''@test(timeout: 5000)
+fn returns_with_cleanup() {
+    var choice: i64 = 42
+    const use_early_return = choice == 42
+    defer { print(45) }
+    if (use_early_return) {
+        print(44)
+        return
+    }
+    print(46)
+}
+'''
+    vm, _, generated, vm_report = vm_suite(args, work, raw)
+    assert vm == (0, b"44\n45\nTEST returns_with_cleanup PASS\noriginal catalog: 1 PASS, 0 SKIP\n", b""), vm
+    plan = catalog(vm_report, SOURCE.as_posix(), raw, (1, 0, 0))
+    assert [(row["name"], row["timeout"]) for row in plan["entries"]] == [("returns_with_cleanup", 5000)], plan
+    assert generated.read_bytes().count(b" = xrt_test_action_deadline_begin_unwind(") == 2, generated
+    binary = native_executable(args, work, generated, "suite")
+    native_report = work / "native.json"
+    native = invoke(work, "suite-native", [binary, native_report])
+    assert native == vm, (native, vm, work)
+    assert native_report.read_bytes() == vm_report.read_bytes(), work
+
+
+def check_deadline_actions(args, work):
+    raw = b'''@test(timeout: 40)
+fn first_test() {
+    defer { print(41) }
+    var ticks = 0
+    while (true) { ticks = ticks + 1 }
+}
+
+@test(timeout: 80)
+fn second_test() {
+    defer { print(42) }
+    var ticks = 0
+    while (true) { ticks = ticks + 1 }
+}
+
+@test
+fn subsequent_test() { print(43) }
+'''
+    vm, _, generated, vm_report = vm_suite(args, work, raw)
+    assert vm[0] == 1 and vm[2].count(b"[Test Timeout] at ") == 2, (vm, work)
+    for line, expected_site in zip(vm[2].splitlines(), (b":5:5-", b":12:5-"), strict=True):
+        assert expected_site in line, (line, work)
+    plan = catalog(vm_report, SOURCE.as_posix(), raw, (1, 0, 2))
+    assert [(row["name"], row["timeout"]) for row in plan["entries"]] == [
+        ("first_test", 40), ("second_test", 80), ("subsequent_test", 0),
+    ], plan
+    assert [line for line in vm[1].splitlines() if line.isdigit()] == [b"41", b"42", b"43"], (vm, work)
+    assert [line for line in vm[1].splitlines() if line.startswith(b"TEST ")] == [
+        b"TEST first_test FAIL", b"TEST second_test FAIL", b"TEST subsequent_test PASS",
+    ], (vm, work)
+    native_report = work / "native.json"
+    binary = native_executable(args, work, generated, "suite")
+    native = invoke(work, "suite-native", [binary, native_report])
+    assert native == vm, (native, vm, work)
+    assert native_report.read_bytes() == vm_report.read_bytes(), work
 
 
 def main():
@@ -324,8 +393,7 @@ def main():
     crlf, generated = check_suite(args, root / "crlf", raw.replace(b"\n", b"\r\n"))
     assert lf["sourceSha256"] != crlf["sourceSha256"] and lf["entries"] == crlf["entries"], root
     check_suite(args, root / "panic", raw.replace(b"assert(state == 42", b"assert(state == 41"), failing=True)
-    check_rejected(args, root / "deadline", raw.replace(b"@test\n", b"@test(timeout: 17)\n", 1),
-                   b"test-role startup with a deadline")
+    check_acyclic_deadline(args, root / "acyclic-deadline")
     check_rejected(args, root / "no-runnable", b"@test(skip)\nfn skipped_test() {}\n",
                    b"suite requires a runnable root catalog")
     check_rejected(args, root / "initializer", raw, b"VM test action could not start",
@@ -359,6 +427,8 @@ fn indirectTable() { assert(invokeSize(tableSize) == 1) }
 ''', b"String Map callable signature")
     check_crypto_catalogs(args, root)
     check_original_catalogs(args, root)
+    check_frozen_testing_demo(args, root / "frozen-testing-demo")
+    check_deadline_actions(args, root / "deadline-actions")
     print(f"Executed VM and generated C suite catalogs for LF, CRLF, a guest panic, Crypto, Text, Datetime and JSON. Artifacts at {root}")
 
 

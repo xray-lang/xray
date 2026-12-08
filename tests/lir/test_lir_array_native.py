@@ -50,7 +50,7 @@ def supported_parallel_setup(args):
         for entry in os.environ.get(setting, '').split(';'):
             if entry and not Path(entry.strip()).is_absolute():
                 return False
-    if any(not path.is_absolute() and path not in (Path('advapi32.lib'), Path('userenv.lib'))
+    if any(not path.is_absolute() and path not in (Path('advapi32.lib'), Path('userenv.lib'), Path('ws2_32.lib'))
            for path in args.library):
         return False
     parents = args.driver.resolve().parents
@@ -150,7 +150,7 @@ static void probe(void *context) {{
 int main(void) {{
     Probe p = {{xray_lir_entry(), 0}};
     XrtSourceMap map = {{NULL, 0, NULL, 0}};
-    xrt_run_standalone(&map, probe, &p);
+    xrt_run_standalone(&map, probe, &p, 0);
     printf("%" PRId64 "\\n", p.value);
     xrt_managed_drop(p.array);
     return 0;

@@ -1,0 +1,27 @@
+import { File } from io
+import path
+import runtime
+
+fn openThenDrop() {
+    var opened = File.open(path.from("actual.txt"))
+    if (opened == null) { print("open refused"); return }
+    var file = opened!
+    print(runtime.finalizerCount())
+    print(file.read(1) != null)
+}
+
+
+fn exercise() {
+    print(runtime.finalizerCount())
+    print(File.open(path.from("does-not-exist")) == null)
+    print(runtime.finalizerCount())
+    var opened = File.open(path.from("actual.txt"))
+    if (opened == null) { print("open refused"); return }
+    var file = opened!
+    print(runtime.finalizerCount())
+    print(file.close())
+    print(runtime.finalizerCount())
+    openThenDrop()
+    print(runtime.finalizerCount())
+}
+exercise()

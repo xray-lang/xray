@@ -1,0 +1,52 @@
+import { CsvDelimiter, CsvError, CsvHeader } from csv
+
+struct Options {
+    delimiter: CsvDelimiter
+    headers: CsvHeader
+}
+
+enum Fault { Rejected }
+
+fn fieldless(reject: bool) throws(Fault) -> rune {
+    if (reject) { throw Fault.Rejected }
+    return rune(0x1f642)
+}
+
+fn choose(message: string, options: Options, reject: bool) throws(CsvError) -> rune {
+    if (reject) { throw CsvError.InvalidOption { message: message } }
+    return match (options.delimiter) {
+        CsvDelimiter.Exact { delimiter: point } => point,
+        CsvDelimiter.Auto => rune(0x10ffff)
+    }
+}
+
+fn relay(message: string, options: Options, reject: bool) throws(CsvError) -> rune {
+    return try choose(message, options, reject)
+}
+
+fn exercise() {
+    const state = Options{ delimiter: CsvDelimiter.Auto, headers: CsvHeader.Explicit { names: ["name"] } }
+    const alias = state
+    print(string(try! fieldless(false)))
+    try {
+        print(string(fieldless(true)))
+    } catch (Fault.Rejected) {
+        print("fieldless")
+    }
+    print(string(try! relay("first", state, false)))
+    try {
+        print(string(relay("reported", state, true)))
+    } catch (error: CsvError) {
+        print(match (error) {
+            CsvError.InvalidOption { message } => message,
+            _ => "wrong error"
+        })
+    }
+    print(match (alias.headers) {
+        CsvHeader.Explicit { names } => names[0],
+        _ => "lost alias"
+    })
+    print(string(try! relay("last", alias, false)))
+}
+
+exercise()

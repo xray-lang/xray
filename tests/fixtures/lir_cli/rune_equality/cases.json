@@ -1,0 +1,10 @@
+{
+  "equality": {
+    "exit": 0,
+    "stdout": "true\ntrue\nfalse\nfalse\ntrue\nfalse\n1\n2\n",
+    "stderr": ""
+  },
+  "ordering": {
+    "source_error": ":2:0: error: operator requires a declared concrete operand contract"
+  }
+}

@@ -483,6 +483,32 @@ XRAY_API XrtManagedStatus xrt_managed_frame_park(XrtManagedRoot *root, XrtManage
     frame_detach(root, frame, empty);
     return XRT_MANAGED_OK;
 }
+XRAY_API XrtManagedStatus xrt_managed_frame_park_captures(XrtManagedRoot *root, XrtManagedFrame *active,
+    XrtManagedFrame **parked, const XrtManagedFrameCapture *captures, size_t count) {
+    if (!captures && count) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    size_t acquired = 0;
+    for (; acquired < count; ++acquired) {
+        XrtManagedFrameCapture capture = captures[acquired];
+        if (capture.next != capture.previous && capture.next && !xrt_managed_retain(capture.next)) {
+            status = XRT_MANAGED_REFCOUNT;
+            break;
+        }
+    }
+    if (status == XRT_MANAGED_OK && active) status = xrt_managed_frame_park(root, active, parked);
+    if (status != XRT_MANAGED_OK) {
+        while (acquired) {
+            XrtManagedFrameCapture capture = captures[--acquired];
+            if (capture.next != capture.previous && capture.next) xrt_managed_drop(capture.next);
+        }
+        return status;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        XrtManagedFrameCapture capture = captures[i];
+        if (capture.next != capture.previous && capture.previous) xrt_managed_drop(capture.previous);
+    }
+    return XRT_MANAGED_OK;
+}
 XRAY_API XrtManagedStatus xrt_managed_frame_suspend(XrtManagedRoot *root, XrtManagedFrame *frame,
     XrtManagedFrame **empty) {
     if (!root || !frame || !empty || *empty || frame->root != root || root->top != frame ||
@@ -679,6 +705,9 @@ XRAY_API XrtManagedStatus xrt_managed_slot_location(XrtManagedFrame *frame, size
 }
 XR_FUNCDEF XrtManagedRoot *xrt_managed_frame_root(XrtManagedFrame *frame) {
     return frame ? frame->root : NULL;
+}
+XR_FUNCDEF bool xrt_managed_frame_uses_billing(const XrtManagedFrame *frame, const XrtBillingOwner *billing) {
+    return frame && frame->root && frame->header.ops->billing == billing;
 }
 XR_FUNCDEF uint8_t *xrt_managed_frame_scalar_byte(XrtManagedFrame *frame, size_t offset) {
     if (!frame || !frame->root || frame->root->busy || offset >= frame->payload_size) return NULL;

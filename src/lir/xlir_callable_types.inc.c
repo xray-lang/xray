@@ -12,7 +12,8 @@
  */
 static bool lir_callable_array_shape(const XrLirModule *m, XrLirType type, XrLirType element, uint32_t ordinal) {
     if (!xr_lir_internal_array_type(type)) return !element;
-    return element < XR_LIR_TYPE_COUNT + ordinal && xr_lir_internal_array_element(m, element) &&
+    return element != XR_LIR_RUNE && element < XR_LIR_TYPE_COUNT + ordinal &&
+        xr_lir_internal_array_element(m, element) &&
         (type == XR_LIR_ARRAY || !xr_lir_inline_array_ordinal(m, element));
 }
 XR_FUNC bool xr_lir_assertion_entry_signature(const XrLirType *parameters, uint32_t count,
@@ -43,8 +44,9 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
         !lir_callable_array_shape(m, type->result, type->result_element, ordinal)) return false;
     if (type->throws != (type->error_type != XR_LIR_TYPE_INVALID) ||
         (type->throws && (type->error_type >= XR_LIR_TYPE_COUNT + ordinal ||
-            !xr_lir_fieldless_error(m, type->error_type, NULL) ||
-            !xr_lir_internal_invoke_result_type(m, type->result)))) return false;
+            !(type->result == XR_LIR_UNIT ? xr_lir_internal_throwing_callable_abi(m, type) :
+              xr_lir_fieldless_error(m, type->error_type, NULL) &&
+                  xr_lir_internal_invoke_result_type(m, type->result))))) return false;
     bool c_abi = (type->flags & XR_LIR_CALLABLE_C_ABI) != 0;
     if (c_abi && (!(type->flags & XR_LIR_CALLABLE_NO_SUSPEND) || type->throws ||
         xr_lir_inline_array_ordinal(m, type->result_element) ||

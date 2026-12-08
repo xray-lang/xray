@@ -1,0 +1,9 @@
+fn other() { print("scope member") }
+fn run() {
+    scope {
+        go(main) other()
+        Task.yieldNow()
+    }
+    print("scope drains")
+}
+run()

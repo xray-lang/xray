@@ -98,6 +98,10 @@ def main():
     assert_panic(run_entry(args, root, initializer_failure, "blocked_test", "--test", "blocked_test"), initializer_failure,
                  b"17\n", b"initializer failure")
 
+    testing = args.source_root / "demos/07-advanced/testing.xr"
+    assert run_entry(args, root, testing, "frozen-assert-throws",
+                     "--test", "test_exceptions") == (0, b"", b""), root
+
     ordinary = invoke(root, "ordinary-vm", [args.vm_driver, source, "--stdlib", args.source_root / "stdlib"])
     assert ordinary == (0, b"41\n", b""), (ordinary, root)
 

@@ -1,0 +1,18 @@
+enum CallbackError { Rejected }
+
+fn leaf(reject: bool) throws(CallbackError) -> i64 {
+    if (reject) { throw CallbackError.Rejected }
+    return 42
+}
+
+fn runCallback(body: fn() throws(CallbackError)) {
+    try { body() }
+    catch (error: CallbackError) { print("caught") }
+}
+
+runCallback(fn() throws(CallbackError) {
+    const value = try leaf(false)
+    print(value)
+    try leaf(true)
+    print("unreachable")
+})

@@ -30,10 +30,14 @@ XR_FUNC XrtManagedStatus xrt_array_backing_u8_create(XrtManagedFrame *, size_t,
     const XrtBackingTypes *, const uint8_t *, size_t count, size_t capacity);
 XR_FUNC XrtManagedStatus xrt_array_backing_u64_create(XrtManagedFrame *, size_t,
     const XrtBackingTypes *, const uint64_t *, size_t count, size_t capacity);
+XR_FUNC XrtManagedStatus xrt_array_backing_u32_create(XrtManagedFrame *, size_t,
+    const XrtBackingTypes *, const uint32_t *, size_t count, size_t capacity);
 XR_FUNC XrtManagedStatus xrt_array_backing_f64_create(XrtManagedFrame *, size_t,
     const XrtBackingTypes *, const double *, size_t count, size_t capacity);
 XR_FUNC XrtManagedStatus xrt_array_backing_bool_create(XrtManagedFrame *, size_t,
     const XrtBackingTypes *, const uint8_t *, size_t count, size_t capacity);
+XR_FUNC XrtManagedStatus xrt_array_backing_rune_create(XrtManagedFrame *, size_t,
+    const XrtBackingTypes *, const uint64_t *, size_t count, size_t capacity);
 /* An empty Array whose allocated tail holds `capacity` rows. The capacity is
  * language-supplied rather than derived from input, so a negative request is
  * an argument failure and an unrepresentable one is an overflow failure. */
@@ -75,17 +79,20 @@ XR_FUNC XrtManagedStatus xrt_array_backing_json_project(XrtManagedFrame *, size_
 /* The State boundary accepts only the exact runtime element identity. */
 XR_FUNC const XrtValuePlan *xrt_array_backing_inline_element(const XrtManagedHeader *);
 XR_FUNC bool xrt_array_backing_inline_matches(const XrtManagedHeader *, const XrtValuePlan *element);
+/* A class-owned field must exclude derived rows admitted by ordinary class Arrays. */
+XR_FUNC bool xrt_array_backing_inline_exact_class_rows(const XrtManagedHeader *, const XrtValuePlan *element);
 /* A synchronous row borrow. The caller keeps the Array live and may publish
  * an independent result through the ordinary owned inline destination. */
 XR_FUNC XrtManagedStatus xrt_array_backing_inline_at(const XrtArrayBacking *,
     const XrtValuePlan *element, int64_t index, const void **empty_borrow);
-/* Appends a borrowed Class to a local slot using its verified inline Array
- * producer and a distinct empty slot in the same frame. */
-XR_FUNC XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace, size_t temporary,
-    XrtManagedOps *, const XrtValuePlan *element, XrtManagedHeader *item);
-/* The caller keeps the exact record or tuple row live throughout the append. */
-XR_FUNC XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace, size_t temporary,
-    XrtManagedOps *, const XrtValuePlan *element, const void *row);
+/* Appends a borrowed Class using its verified inline Array producer and the
+ * caller's distinct empty replacement slot. */
+XR_FUNC XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace, XrtManagedFrame *,
+    size_t temporary, XrtManagedOps *, const XrtValuePlan *element, XrtManagedHeader *item);
+/* The caller keeps the exact row live throughout the append and provides its
+ * empty replacement slot, including when the Array lives in a guarded field. */
+XR_FUNC XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace, XrtManagedFrame *,
+    size_t temporary, XrtManagedOps *, const XrtValuePlan *element, const void *row);
 XR_FUNC XrtManagedStatus xrt_array_backing_growth_capacity(size_t prefix, size_t current,
     size_t required, size_t stride, size_t *output);
 
@@ -100,7 +107,8 @@ XR_FUNC XrtManagedStatus xrt_array_backing_capacity(const XrtManagedHeader *, Xr
  * and unchanged through both the reuse and allocation paths. */
 XR_FUNC XrtManagedStatus xrt_array_backing_reserve_create(XrtManagedFrame *, size_t,
     const XrtBackingTypes *, XrtBackingArrayKind, const XrtManagedHeader *, int64_t capacity);
-/* Scalar bits are copied without pointer aliasing; U8 is zero extended. */
+XR_FUNC XrtManagedStatus xrt_array_backing_rune_at(const XrtArrayBacking *, size_t, uint64_t *);
+/* Scalar bits are copied without pointer aliasing; compact scalars are zero extended. */
 XR_FUNC XrtManagedStatus xrt_array_backing_read_bits(const XrtArrayBacking *,
     XrtBackingArrayKind, size_t, uint64_t *output);
 XR_FUNC XrtManagedStatus xrt_array_backing_string_at(const XrtArrayBacking *, size_t,

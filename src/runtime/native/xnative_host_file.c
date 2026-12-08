@@ -9,6 +9,7 @@
 #include "xnative_host_file.h"
 #include "xnative_backing_types.h"
 #include "xnative_blocking.h"
+#include "xnative_managed.h"
 #include "base/xchecks.h"
 #include "shared/xnative_declaration.h"
 #include <stdalign.h>
@@ -18,11 +19,18 @@ typedef struct XrtHostFile {
     XrOsFileOwner owner;
 } XrtHostFile;
 
+static XrOsIoStatus host_file_close_owned(XrtHostFile *file, bool *closed) {
+    bool registered = file->owner.state != NULL;
+    XrOsIoStatus status = xr_os_io_file_close_sync(&file->owner, closed);
+    if (registered && !file->owner.state) xrt_billing_finalizer_unregister(file->header.ops->billing);
+    return status;
+}
+
 static void host_file_drop(XrtManagedHeader *value, void *context) {
     (void)context;
     XrtHostFile *file = (XrtHostFile *)value;
     bool closed;
-    (void)xr_os_io_file_close_sync(&file->owner, &closed);
+    (void)host_file_close_owned(file, &closed);
     XR_CHECK(!file->owner.state, "final release must retire the private file handle");
 }
 
@@ -74,6 +82,7 @@ static XrtHostFileOpen host_file_open(XrtHostFileTarget target, XrtBoundClass bi
         .operation=action == XR_OS_FILE_OPEN_READ ? "__fileOpen" : "__fileOpenWrite",.source_id=target.source_id};
     const XrOsBlockingObserver observer = host_file_observer(&call);
     result.host = xr_os_io_file_open_observed(policy,path,action,append,&file->owner,&result.opened,&observer);
+    if (file->owner.state) xrt_billing_finalizer_register(file->header.ops->billing);
     if (result.host == XR_OS_IO_OK && result.opened)
         result.managed = xrt_managed_slot_commit(target.frame, target.slot);
     if (result.managed != XRT_MANAGED_OK || !result.opened) {
@@ -138,7 +147,7 @@ XR_FUNC XrtManagedStatus xrt_host_file_close(XrtBoundClass binding, const XrtMan
         return XRT_MANAGED_ARGUMENT;
     XrtHostFile *file = (XrtHostFile *)value;
     bool result = false;
-    XrOsIoStatus status = xr_os_io_file_close_sync(&file->owner, &result);
+    XrOsIoStatus status = host_file_close_owned(file, &result);
     if (status == XR_OS_IO_BAD_ARGUMENT) return XRT_MANAGED_ARGUMENT;
     *closed = status == XR_OS_IO_OK && result;
     return XRT_MANAGED_OK;

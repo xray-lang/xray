@@ -1,0 +1,4 @@
+fn observe(value: Iterator<i64>) -> bool {
+    return value.hasNext()
+}
+print(observe("abc".runes()))

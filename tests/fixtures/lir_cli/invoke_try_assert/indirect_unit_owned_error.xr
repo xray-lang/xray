@@ -1,0 +1,28 @@
+enum Failure {
+    Empty,
+    Named { message: string }
+}
+
+fn good() throws(Failure) {
+    print(10)
+}
+
+fn bad() throws(Failure) {
+    const message = "café" + "!"
+    throw Failure.Named { message: message }
+}
+
+fn exercise(action: fn() throws(Failure)) {
+    try {
+        action()
+        print(20)
+    } catch (error: Failure) {
+        match (error) {
+            Failure.Empty => print(30),
+            Failure.Named { message } => print(message),
+        }
+    }
+}
+
+exercise(good)
+exercise(bad)

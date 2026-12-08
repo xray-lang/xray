@@ -7,8 +7,8 @@
  * xnative_execution.c - Scoped image binding and synchronous output recovery
  *
  * KEY CONCEPT:
- *   Bindings stay immutable while active. Only caller-prepared failure data
- *   changes across recovery, so no changed automatic owner is lost to a jump.
+ *   Bindings stay immutable while active. Mutable recovery data belongs to
+ *   the caller, so no changed automatic owner is lost to a jump.
  */
 #include "xnative_execution.h"
 #include "xnative_string_backing.h"
@@ -25,6 +25,7 @@
 #include "base/xchecks.h"
 #include "base/xconstants.h"
 #include "base/xmalloc.h"
+#include "os/os_proc.h"
 #include "os/os_thread.h"
 #include "os/os_time.h"
 #include "shared/xerror_codes.h"
@@ -33,7 +34,9 @@
 #include "shared/xr_float_to_decimal.h"
 #include "shared/xr_range_core.h"
 #include "shared/xr_text_kernel.h"
+#include <inttypes.h>
 #include <limits.h>
+#include <stdio.h>
 #include <setjmp.h>
 #include <stdlib.h>
 
@@ -50,9 +53,17 @@
 
 typedef struct XrtRootResultGuard {
     XrtManagedHeader **owner;
+    XrtValuePlan **json_plan;
+    void *json_value;
     /* A caller-owned value the root may have written into; it outlives the run. */
     XrtManagedHeader **input;
 } XrtRootResultGuard;
+
+typedef struct XrtTestActionDeadline {
+    uint64_t started_ns, duration_ns;
+    uint32_t source_id;
+    XrtExecutionFailure pending; /* Empty until a timeout or clock failure wins. */
+} XrtTestActionDeadline;
 
 typedef struct XrtExecutionBinding {
     XrtModuleState *worker_state;
@@ -65,18 +76,102 @@ typedef struct XrtExecutionBinding {
     XrtTempFailure *temp;
     XrtScheduler *tasks;
     XrtRootResultGuard *result_guard;
+    XrtTestActionDeadline *test_deadline;
     bool root_driver;
 } XrtExecutionBinding;
 
 static XR_THREAD_LOCAL const XrtExecutionBinding *current_execution;
+/* Temporary local owners belong to the execution on the current thread
+ * until the generated continuation is ready to publish. */
+static XR_THREAD_LOCAL struct {
+    const XrtExecutionBinding *binding;
+    XrtTaskLocalOwners owners;
+    XrtTaskHandle inline_slots[XRT_TASK_LOCAL_OWNER_INLINE];
+} task_transit;
 XR_DATADEF XR_THREAD_LOCAL XrtScheduler *xrt_bound_tasks;
+
+static bool local_task_owners_empty(XrtTaskLocalOwners owners) {
+    for (uint32_t slot = 0; slot < owners.count; ++slot)
+        if (owners.slots[slot]) return false;
+    return true;
+}
+
+static void local_task_transit_reset(void) {
+    XrtTaskHandle *slots = task_transit.owners.slots;
+    task_transit.owners = (XrtTaskLocalOwners){0};
+    task_transit.binding = NULL;
+    if (slots == task_transit.inline_slots)
+        memset(task_transit.inline_slots, 0, sizeof(task_transit.inline_slots));
+    else xrt_native_task_frame_free(slots);
+}
+
+XRAY_API void xrt_native_task_local_owners_reserve(uint32_t count, uint32_t source) {
+    XR_CHECK(current_execution && current_execution->tasks &&
+        count && count <= XRT_TASK_LOCAL_OWNER_MAX &&
+        (!task_transit.binding || (task_transit.binding == current_execution && task_transit.owners.count == count)),
+        "an execution activation protects its own temporary Task owners");
+    if (!task_transit.binding) {
+        XrtTaskHandle *slots = task_transit.inline_slots;
+        if (count > sizeof(task_transit.inline_slots) / sizeof(*slots))
+            slots = xrt_native_task_frame_allocate((size_t)count * sizeof(*slots), source);
+        task_transit.owners = (XrtTaskLocalOwners){slots, count};
+        task_transit.binding = current_execution;
+    }
+}
+
+XRAY_API XrtTaskLocalOwners xrt_native_task_local_owners_transit(void) {
+    XR_CHECK(task_transit.binding && task_transit.binding == current_execution,
+        "a tracked spawn or await uses its activation's reserved owner storage");
+    return task_transit.owners;
+}
+
+XRAY_API void xrt_native_task_local_owners_publish(XrtTaskLocalOwners vacant) {
+    XR_CHECK(vacant.slots && vacant.slots != task_transit.owners.slots &&
+        vacant.count == task_transit.owners.count && local_task_owners_empty(vacant) &&
+        task_transit.binding && task_transit.binding == current_execution &&
+        !local_task_owners_empty(task_transit.owners),
+        "the continuation receives all temporary Task owners from its activation");
+    memcpy(vacant.slots, task_transit.owners.slots, (size_t)vacant.count * sizeof(*vacant.slots));
+    local_task_transit_reset();
+}
+
+static bool local_task_owners_access(XrtTaskLocalOwners owners, uint32_t slot) {
+    return owners.slots && slot < owners.count && owners.count <= XRT_TASK_LOCAL_OWNER_MAX &&
+        (owners.slots != task_transit.owners.slots ||
+            (task_transit.binding == current_execution && owners.count == task_transit.owners.count));
+}
+
+XRAY_API void xrt_native_task_local_owner_store(XrtTaskLocalOwners owners, uint32_t slot, XrtTaskHandle task) {
+    XR_CHECK(local_task_owners_access(owners, slot) && task && !owners.slots[slot],
+        "a Task owner fills its vacant slot once");
+    owners.slots[slot] = task;
+}
+
+XRAY_API XrtTaskHandle xrt_native_task_local_owner_take(XrtTaskLocalOwners owners, uint32_t slot) {
+    XR_CHECK(local_task_owners_access(owners, slot) && owners.slots[slot],
+        "an activation takes its live Task owner once");
+    XrtTaskHandle task = owners.slots[slot];
+    owners.slots[slot] = NULL;
+    if (owners.slots == task_transit.owners.slots && local_task_owners_empty(owners)) local_task_transit_reset();
+    return task;
+}
 
 XRAY_API void xrt_standalone_guard_result(XrtManagedHeader **empty) {
     const XrtExecutionBinding *binding = current_execution;
     XR_CHECK(binding && binding->root_driver && binding->tasks && !xrt_task_current(binding->tasks) &&
-        binding->result_guard && !binding->result_guard->owner && empty && !*empty,
+        binding->result_guard && !binding->result_guard->owner && !binding->result_guard->json_plan &&
+        empty && !*empty,
         "a root may guard one empty result slot in the runner's caller");
     binding->result_guard->owner = empty;
+}
+
+XR_FUNCDEF void xrt_execution_guard_json_result(XrtValuePlan **plan, void *value) {
+    const XrtExecutionBinding *binding = current_execution;
+    XR_CHECK(binding && binding->root_driver && binding->tasks && !xrt_task_current(binding->tasks) &&
+        binding->result_guard && !binding->result_guard->owner && !binding->result_guard->json_plan &&
+        plan && !*plan && value, "a root may guard one empty result in the runner's caller");
+    binding->result_guard->json_plan = plan;
+    binding->result_guard->json_value = value;
 }
 
 XR_FUNCDEF void xrt_execution_guard_input(XrtManagedHeader **owned) {
@@ -110,7 +205,12 @@ static uint32_t landing_depth(const XrtScheduler *tasks) {
 }
 
 static void landing_restore(XrtScheduler *tasks, uint32_t depth) {
-    if (tasks) xrt_sched_lock_unwind(tasks, depth);
+    if (!tasks) return;
+    xrt_sched_lock_unwind(tasks, depth);
+    if (task_transit.binding && task_transit.binding == current_execution) {
+        xrt_sched_local_owners_drop(tasks, task_transit.owners);
+        local_task_transit_reset();
+    }
 }
 
 XR_FUNC XrtExecutionLoan xrt_execution_loan_capture(void) {
@@ -703,32 +803,98 @@ typedef struct XrtExecutionHooks {
     XrtTempFailure *temp;
     const XrtTestRetirementHook *retirement;
     XrtRootResultGuard *result_guard;
+    XrtTestActionBudget test_budget;
     bool owns_process;
 } XrtExecutionHooks;
 
+static XrtTestActionDeadline *current_test_deadline(void) {
+    const XrtExecutionBinding *binding = current_execution;
+    return binding && binding->test_deadline && binding->root_driver && !xrt_task_current(binding->tasks)
+        ? binding->test_deadline : NULL;
+}
+
+static void test_deadline_observe(XrtTestActionDeadline *deadline, uint32_t source_id, uint64_t now) {
+    if (!now || now > INT64_MAX || now < deadline->started_ns) {
+        deadline->pending = (XrtExecutionFailure){.kind=XRT_FAILURE_HOST_CLOCK,
+            .detail.clock={3, source_id, now > INT64_MAX ? XRT_CLOCK_OUT_OF_RANGE : XRT_CLOCK_READ_FAILED}};
+    } else if (now - deadline->started_ns >= deadline->duration_ns) {
+        deadline->pending = (XrtExecutionFailure){.kind=XRT_FAILURE_TEST_TIMEOUT,
+            .detail.test_timeout_source=source_id};
+    }
+}
+
+XR_FUNC bool xrt_test_action_deadline_begin_unwind(uint32_t source_id) {
+    XrtTestActionDeadline *deadline = current_test_deadline();
+    if (!deadline || !deadline->started_ns || deadline->pending.kind ||
+        xrt_sched_cancel_masked(current_execution->tasks)) return false;
+    XR_CHECK(source_id <= current_execution->map.count, "a deadline check uses an active source location");
+    test_deadline_observe(deadline, source_id ? source_id : deadline->source_id, xr_time_monotonic_ns());
+    return deadline->pending.kind != 0;
+}
+
+XR_FUNC XR_NORET void xrt_test_action_deadline_raise(void) {
+    XrtTestActionDeadline *deadline = current_test_deadline();
+    XR_CHECK(deadline && deadline->started_ns &&
+        (deadline->pending.kind == XRT_FAILURE_TEST_TIMEOUT || deadline->pending.kind == XRT_FAILURE_HOST_CLOCK),
+        "a test deadline publishes a latched cause after unwinding");
+    xrt_execution_rethrow_take(&deadline->pending);
+}
+
+static void test_deadline_start(XrtTestActionDeadline *deadline) {
+    uint64_t now = xr_time_monotonic_ns();
+    if (!now || now > INT64_MAX) {
+        /* No guest instruction has run and there is no lexical cleanup yet. */
+        test_deadline_observe(deadline, deadline->source_id, now);
+        xrt_execution_rethrow_take(&deadline->pending);
+    }
+    deadline->started_ns = now;
+}
+
+static void test_deadline_finish(XrtTestActionDeadline *deadline) {
+    if (!deadline->pending.kind)
+        test_deadline_observe(deadline, deadline->source_id, xr_time_monotonic_ns());
+    deadline->started_ns = 0;
+    if (deadline->pending.kind) xrt_execution_rethrow_take(&deadline->pending);
+}
+
 static void drop_guarded_result(const XrtExecutionHooks *hooks) {
-    if (!hooks->result_guard || !hooks->result_guard->owner) return;
-    XrtManagedHeader **owner = hooks->result_guard->owner;
-    XrtManagedHeader *owned = *owner;
-    *owner = NULL;
-    xrt_managed_drop(owned);
+    const XrtRootResultGuard *guard = hooks->result_guard;
+    if (!guard) return;
+    if (guard->owner) {
+        XrtManagedHeader *owned = *guard->owner;
+        *guard->owner = NULL;
+        xrt_managed_drop(owned);
+    } else if (guard->json_plan && *guard->json_plan) {
+        XrtValuePlan *plan = *guard->json_plan;
+        *guard->json_plan = NULL;
+        xrt_value_drop(plan, guard->json_value);
+        xrt_value_plan_drop(plan);
+    }
 }
 /* Mutable managed-value state belongs to the caller of this setjmp function. */
 static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionFailure *failure,
-    XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks, XrtScheduler *tasks) {
+    XrtSynchronousRoot root, void *context, XrtValueRoot *strings, XrtExecutionHooks hooks, XrtScheduler *tasks,
+    XrtTestActionDeadline *deadline) {
     jmp_buf target;
     const XrtExecutionBinding binding = {.worker_state=xrt_native_values_worker_state(strings), .map = *map, .previous = current_execution,
         .target = &target, .failure = failure, .strings = strings,
         .host_control = hooks.control, .temp = hooks.temp, .tasks = tasks,
-        .result_guard = hooks.result_guard, .root_driver = true};
+        .result_guard = hooks.result_guard, .test_deadline = deadline, .root_driver = true};
     bind_execution(&binding);
     const XrtValueBinding previous_strings = xrt_value_root_bind((XrtValueBinding){.root=strings,.sources=map->count});
     XrtExecutionStatus result;
     if (XRT_SETJMP(target) == 0) {
+        if (strings->track_live_values && !strings->managed) {
+            XrtBillingOwner *billing = NULL;
+            XrtManagedStatus prepared = xrt_native_values_prepare(strings, &billing);
+            if (prepared != XRT_MANAGED_OK) xrt_native_managed_failure(prepared, 0);
+        }
         XrtManagedStatus started = xrt_sched_init(tasks);
         if (started != XRT_MANAGED_OK) xrt_native_managed_failure(started,0);
+        if (deadline) test_deadline_start(deadline);
         root(context);
         xrt_sched_require_host_uninstalled(tasks);
+        if (deadline) test_deadline_finish(deadline);
         XrtManagedStatus settled=xrt_sched_settle(tasks);
         if (settled!=XRT_MANAGED_OK) xrt_native_managed_failure(settled,0);
         if (xrt_sched_live(tasks)) {
@@ -737,6 +903,7 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
         }
         result = XRT_EXECUTION_COMPLETED;
     } else {
+        if (deadline) deadline->started_ns = 0;
         landing_restore(tasks,0);
         result = XRT_EXECUTION_FAILURE;
     }
@@ -755,6 +922,10 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     if (hooks.result_guard && hooks.result_guard->owner) {
         thawed = xrt_managed_thaw(hooks.result_guard->owner);
         if (thawed != XRT_MANAGED_OK) drop_guarded_result(&hooks);
+    } else if (hooks.result_guard && hooks.result_guard->json_plan && *hooks.result_guard->json_plan) {
+        if (result == XRT_EXECUTION_COMPLETED)
+            thawed = xrt_value_thaw_json_result(*hooks.result_guard->json_plan, hooks.result_guard->json_value);
+        if (result != XRT_EXECUTION_COMPLETED || thawed != XRT_MANAGED_OK) drop_guarded_result(&hooks);
     }
     if (thawed == XRT_MANAGED_OK && result == XRT_EXECUTION_FAILURE && failure->kind == XRT_FAILURE_MESSAGE_PANIC)
         thawed = xrt_managed_thaw(&failure->detail.message.message);
@@ -783,21 +954,34 @@ static XrtExecutionStatus run_bound_tasks(const XrtSourceMap *map, XrtExecutionF
     return result;
 }
 
-static const char *execution_environment(const char *name, char *buffer, size_t capacity) {
-#if defined(_MSC_VER)
-    size_t length = 0;
-    return getenv_s(&length, buffer, capacity, name) == 0 && length ? buffer : NULL;
-#else
-    (void)buffer;
-    (void)capacity;
-    return getenv(name);
-#endif
+/* Bootstrap settings are read before there is an execution billing owner. */
+static unsigned char environment_setting_context;
+
+static XrOsIoStatus environment_setting_alloc(void *context, size_t bytes, void **output) {
+    (void)context;
+    void *memory = xr_malloc(bytes);
+    if (!memory) return XR_OS_IO_OUT_OF_MEMORY;
+    *output = memory;
+    return XR_OS_IO_OK;
+}
+
+static void environment_setting_free(void *context, void *memory) {
+    (void)context;
+    xr_free(memory);
+}
+
+XR_FUNC char *xrt_environment_setting_read(const char *name) {
+    const XrOsIoPolicy policy = {&environment_setting_context, environment_setting_alloc, environment_setting_free};
+    char *setting = NULL;
+    return xr_os_io_environment_get(&policy, name, &setting) == XR_OS_IO_OK ? setting : NULL;
+}
+
+XR_FUNC void xrt_environment_setting_release(char *setting) {
+    xr_free(setting);
 }
 
 /* A decimal setting from the environment; zero when absent or malformed. */
-static unsigned environment_unsigned(const char *name) {
-    char setting[32];
-    const char *digits = execution_environment(name, setting, sizeof(setting));
+static unsigned parse_environment_unsigned(const char *digits) {
     if (!digits) return 0;
     unsigned value = 0;
     for (; *digits; ++digits) {
@@ -809,17 +993,25 @@ static unsigned environment_unsigned(const char *name) {
     return value;
 }
 
+static unsigned environment_unsigned(const char *name) {
+    char *setting = xrt_environment_setting_read(name);
+    const unsigned value = parse_environment_unsigned(setting);
+    xrt_environment_setting_release(setting);
+    return value;
+}
+
 /* XRAY_WORKERS names the processor count. Without it, or with a value that
  * is not a positive decimal, the count follows the CPUs this process may use. */
 /* The worker count the run names, used as given, or else the CPU limit's.
  * A count that follows the limit has room for every available CPU, and the
  * scheduler reads the limit again while the execution runs. */
 static void configure_workers(XrtScheduler *tasks) {
-    char setting[32];
-    const char *workers = execution_environment("XRAY_WORKERS", setting, sizeof(setting));
+    char *workers = xrt_environment_setting_read("XRAY_WORKERS");
     char *end = NULL;
-    long requested = workers && *workers ? strtol(workers, &end, 10) : 0;
-    if (requested >= 1 && end && !*end) {
+    const long requested = workers && *workers ? strtol(workers, &end, 10) : 0;
+    const bool valid = requested >= 1 && end && !*end;
+    xrt_environment_setting_release(workers);
+    if (valid) {
         tasks->requested_workers = (uint8_t)(requested > XR_MAX_WORKERS ? XR_MAX_WORKERS : requested);
         return;
     }
@@ -842,7 +1034,10 @@ static XrtExecutionStatus run_bound(const XrtSourceMap *map, XrtExecutionFailure
     /* Registration mutates state outside the setjmp-owning activation. */
     XrtRootResultGuard result_guard = {0};
     hooks.result_guard = &result_guard;
-    return run_bound_tasks(map,failure,root,context,strings,hooks,&tasks);
+    XrtTestActionDeadline deadline = {.duration_ns=(uint64_t)hooks.test_budget.milliseconds * UINT64_C(1000000),
+        .source_id=hooks.test_budget.source_id};
+    return run_bound_tasks(map,failure,root,context,strings,hooks,&tasks,
+        deadline.duration_ns ? &deadline : NULL);
 }
 
 static bool source_map_valid(const XrtSourceMap *map) {
@@ -862,11 +1057,16 @@ static bool source_map_valid(const XrtSourceMap *map) {
     return true;
 }
 
+static bool execution_tracks_live_values(uint32_t flags) {
+    XR_CHECK(!(flags & ~(uint32_t)XRT_EXECUTION_TRACK_LIVE_VALUES), "unknown execution flags");
+    return (flags & XRT_EXECUTION_TRACK_LIVE_VALUES) != 0;
+}
+
 XRAY_API void xrt_run_standalone_receiving_temp(const XrtSourceMap *map, XrtSynchronousRoot root,
-    void *context) {
+    void *context, uint32_t flags) {
     XR_CHECK(root && source_map_valid(map), "A receiving standalone root requires a valid prepared map");
     xrt_io_standalone_begin();
-    XrtValueRoot strings = {0};
+    XrtValueRoot strings = {.track_live_values=execution_tracks_live_values(flags)};
     XrtExecutionFailure failure = {0};
     XrtTempFailure receiver = {0};
     const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close, .temp=&receiver,
@@ -876,10 +1076,11 @@ XRAY_API void xrt_run_standalone_receiving_temp(const XrtSourceMap *map, XrtSync
     /* A completed run owns no rollback obligation. */
     XR_CHECK(!receiver.owner, "a completed standalone run holds no temporary rollback");
 }
-XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot root, void *context) {
+XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot root, void *context,
+    uint32_t flags) {
     XR_CHECK(root && source_map_valid(map), "A standalone root requires a valid prepared source map");
     xrt_io_standalone_begin();
-    XrtValueRoot strings = {0};
+    XrtValueRoot strings = {.track_live_values=execution_tracks_live_values(flags)};
     XrtExecutionFailure failure = {0};
     /* A failed drain leaves the handle owned until standalone process exit. */
     const XrtExecutionHooks hooks = {.close_metadata=xr_os_io_file_metadata_close,
@@ -900,10 +1101,10 @@ static void state_root_invoke(void *context) {
 }
 
 XRAY_API void xrt_run_standalone_state(const XrtSourceMap *map, XrtSynchronousStateRoot root,
-    void *context, const XrtModuleLayoutSpec *spec) {
+    void *context, const XrtModuleLayoutSpec *spec, uint32_t flags) {
     XR_CHECK(root && spec && source_map_valid(map), "A state root requires a prepared map and layout");
     xrt_io_standalone_begin();
-    XrtValueRoot values = {0};
+    XrtValueRoot values = {.track_live_values=execution_tracks_live_values(flags)};
     XrtBillingOwner *billing = NULL;
     XrtModuleLayout *layout = NULL;
     XrtModuleState *state = NULL;
@@ -930,10 +1131,10 @@ XRAY_API void xrt_run_standalone_state(const XrtSourceMap *map, XrtSynchronousSt
 }
 
 XRAY_API void xrt_run_standalone_state_receiving_temp(const XrtSourceMap *map, XrtSynchronousStateRoot root,
-    void *context, const XrtModuleLayoutSpec *spec) {
+    void *context, const XrtModuleLayoutSpec *spec, uint32_t flags) {
     XR_CHECK(root && spec && source_map_valid(map), "A receiving state root requires a prepared map and layout");
     xrt_io_standalone_begin();
-    XrtValueRoot values = {0};
+    XrtValueRoot values = {.track_live_values=execution_tracks_live_values(flags)};
     XrtBillingOwner *billing = NULL;
     XrtModuleLayout *layout = NULL;
     XrtModuleState *state = NULL;
@@ -1010,14 +1211,19 @@ XR_FUNC XrtExecutionStatus xrt_run_embedded_owned_with_metadata_close(const XrtL
 XR_FUNC XrtExecutionStatus xrt_run_embedded_test_action(const XrtLocationOwner *locations,
     XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings,
     XrtMetadataCloser close_metadata, const XrtTestRetirementHook *retirement,
-    const XrtHostExecutionControl *control) {
-    const XrtExecutionHooks hooks = {.close_metadata=close_metadata, .control=control, .retirement=retirement};
+    const XrtHostExecutionControl *control, XrtTestActionBudget budget) {
+    if (budget.milliseconds > INT32_MAX || (budget.source_id &&
+        (!budget.milliseconds || !locations || budget.source_id > xrt_locations_count(locations))))
+        return XRT_EXECUTION_INVALID;
+    const XrtExecutionHooks hooks = {.close_metadata=close_metadata, .control=control, .retirement=retirement,
+        .test_budget=budget};
     return run_embedded_owned(locations, failure, root, context, strings, hooks);
 }
 
 struct XrtTestSession {
     XrtModuleLayout *layout;
     XrtModuleState *state;
+    const XrtBillingOwner *monitoring_billing; /* Borrowed from State. */
     XrtValueRoot native_root;
     const XrtNativeTestFile *native_file;
     XrtLocationOwner *locations;
@@ -1026,7 +1232,7 @@ struct XrtTestSession {
 };
 
 XR_FUNC XrtManagedStatus xrt_test_session_create(const XrtModuleLayoutSpec *spec, XrtManagedLease code,
-    XrtTestSession **output) {
+    bool track_live_values, XrtTestSession **output) {
     if (!output || *output) return XRT_MANAGED_ARGUMENT;
     XrtTestSession *session = xr_calloc(1, sizeof(*session));
     if (!session) return XRT_MANAGED_OOM;
@@ -1034,10 +1240,13 @@ XR_FUNC XrtManagedStatus xrt_test_session_create(const XrtModuleLayoutSpec *spec
     if (spec) {
         XrtBillingOwner *billing = NULL;
         status = xrt_billing_owner_new(NULL, SIZE_MAX, &billing);
+        if (status == XRT_MANAGED_OK && track_live_values)
+            status = xrt_billing_track_live_values(billing, NULL);
         if (status == XRT_MANAGED_OK)
             status = xrt_module_layout_new(billing, spec, code, &session->layout);
         if (status == XRT_MANAGED_OK)
             status = xrt_module_state_new(session->layout, billing, &session->state);
+        if (status == XRT_MANAGED_OK && track_live_values) session->monitoring_billing = billing;
         if (billing) xrt_billing_owner_drop(billing);
     }
     if (status != XRT_MANAGED_OK) {
@@ -1046,6 +1255,10 @@ XR_FUNC XrtManagedStatus xrt_test_session_create(const XrtModuleLayoutSpec *spec
     }
     *output = session;
     return XRT_MANAGED_OK;
+}
+
+XR_FUNCDEF const XrtBillingOwner *xrt_test_session_monitoring_billing(const XrtTestSession *session) {
+    return session->monitoring_billing;
 }
 
 XR_FUNC XrtExecutionStatus xrt_test_session_run(XrtTestSession *session, XrtTestSessionStep step,
@@ -1090,12 +1303,14 @@ typedef struct XrtNativeTestAction {
     uint32_t action;
     const XrtTestRetirementHook *hook;
     const XrtHostExecutionControl *control;
+    XrtNativeTestActionStage stage;
 } XrtNativeTestAction;
 
 static XrtExecutionStatus native_test_step(void *context, XrtModuleLayout *layout,
     XrtModuleState *state, bool initialize) {
     (void)layout;
     XrtNativeTestAction *action = context;
+    action->stage = initialize ? XRT_NATIVE_TEST_INITIALIZATION : XRT_NATIVE_TEST_PREPARE;
     XrtTestSession *session = action->session;
     const XrtNativeTestFile *file = session->native_file;
     XrtValueRoot *root = &session->native_root;
@@ -1105,8 +1320,11 @@ static XrtExecutionStatus native_test_step(void *context, XrtModuleLayout *layou
             .detail.value={.status=xrt_host_io_failure(closed)}};
         return XRT_EXECUTION_FAILURE;
     }
+    root->track_live_values = execution_tracks_live_values(file->flags);
     XrtBillingOwner *billing = NULL;
-    XrtManagedStatus status = xrt_native_values_prepare(root, &billing);
+    XrtManagedStatus status = session->monitoring_billing
+        ? xrt_native_values_prepare_in_domain(root, session->monitoring_billing)
+        : xrt_native_values_prepare(root, &billing);
     if (status != XRT_MANAGED_OK) {
         *action->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
             .detail.value={.status=xrt_managed_value_status(status)}};
@@ -1115,17 +1333,29 @@ static XrtExecutionStatus native_test_step(void *context, XrtModuleLayout *layou
     if (state) xrt_native_values_use_state(root, state, file->state->values);
     XrtStateInvocation invocation = {
         initialize ? file->initializer : file->actions[action->action], NULL, state};
+    XrtTestActionBudget budget = {0};
+    if (!initialize) {
+        action->stage = XRT_NATIVE_TEST_INVOKE;
+        if (file->deadlines) budget.milliseconds = file->deadlines[action->action].milliseconds;
+    }
     return xrt_run_embedded_test_action(session->locations, action->failure, state_root_invoke,
         &invocation, root, session->close_metadata, initialize ? NULL : action->hook,
-        initialize ? NULL : action->control);
+        initialize ? NULL : action->control, budget);
 }
 
 XR_FUNC XrtManagedStatus xrt_test_session_create_native_with_metadata_close(const XrtNativeTestFile *file,
     XrtMetadataCloser close_metadata, XrtTestSession **output) {
     if (!file || !file->sources || !file->initializer || !file->actions || !file->action_count ||
         !close_metadata || !output || *output) return XRT_MANAGED_ARGUMENT;
+    if (file->deadlines) for (uint32_t i = 0; i < file->action_count; ++i) {
+        XrtNativeTestDeadline deadline = file->deadlines[i];
+        if (deadline.milliseconds > INT32_MAX || (deadline.milliseconds ?
+            !deadline.invoke || deadline.invoke != file->actions[i] : deadline.invoke != NULL))
+            return XRT_MANAGED_ARGUMENT;
+    }
     XrtTestSession *session = NULL;
-    XrtManagedStatus status = xrt_test_session_create(file->state, (XrtManagedLease){0}, &session);
+    XrtManagedStatus status = xrt_test_session_create(file->state, (XrtManagedLease){0},
+        execution_tracks_live_values(file->flags), &session);
     if (status != XRT_MANAGED_OK) return status;
     XrtLocationStatus located = xrt_locations_create(file->sources->locations, file->sources->count,
         &session->locations);
@@ -1149,27 +1379,36 @@ XR_FUNC XrtLocationOwner *xrt_test_session_locations(const XrtTestSession *sessi
 }
 
 static XrtExecutionStatus run_native_test_action(XrtTestSession *session, uint32_t action,
-    const XrtTestRetirementHook *hook, const XrtHostExecutionControl *control, XrtExecutionFailure *failure) {
+    const XrtTestRetirementHook *hook, const XrtHostExecutionControl *control, XrtExecutionFailure *failure,
+    XrtNativeTestActionStage *stage) {
+    if (stage) *stage = XRT_NATIVE_TEST_REJECTED;
     const XrtNativeTestFile *file = session ? session->native_file : NULL;
     if (!file || action >= file->action_count || !file->actions[action] || !failure ||
         (control && !control->current)) return XRT_EXECUTION_INVALID;
-    XrtNativeTestAction request = {session, failure, action, hook, control};
-    return xrt_test_session_run(session, native_test_step, &request);
+    XrtNativeTestAction request = {session, failure, action, hook, control, XRT_NATIVE_TEST_REJECTED};
+    XrtExecutionStatus status = xrt_test_session_run(session, native_test_step, &request);
+    if (stage) *stage = request.stage;
+    return status;
 }
 
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native(XrtTestSession *session, uint32_t action,
     XrtExecutionFailure *failure) {
-    return run_native_test_action(session, action, NULL, NULL, failure);
+    return run_native_test_action(session, action, NULL, NULL, failure, NULL);
+}
+
+XR_FUNC XrtExecutionStatus xrt_test_session_run_native_detailed(XrtTestSession *session, uint32_t action,
+    XrtExecutionFailure *failure, XrtNativeTestActionStage *stage) {
+    return run_native_test_action(session, action, NULL, NULL, failure, stage);
 }
 
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native_controlled(XrtTestSession *session, uint32_t action,
     const XrtHostExecutionControl *control, XrtExecutionFailure *failure) {
-    return run_native_test_action(session, action, NULL, control, failure);
+    return run_native_test_action(session, action, NULL, control, failure, NULL);
 }
 
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native_with_retirement_hook(XrtTestSession *session,
     uint32_t action, const XrtTestRetirementHook *hook, XrtExecutionFailure *failure) {
-    return run_native_test_action(session, action, hook, NULL, failure);
+    return run_native_test_action(session, action, hook, NULL, failure, NULL);
 }
 XR_FUNC XrtExecutionStatus xrt_run_embedded_receiving_temp(const XrtLocationOwner *locations,
     XrtExecutionFailure *failure, XrtSynchronousRoot root, void *context, XrtValueRoot *strings,
@@ -1195,6 +1434,26 @@ XR_FUNC XR_NORET void xrt_end_execution(XrtIoResult failure,
 static int panic_write(void *context, const void *bytes, size_t length) {
     (void)context;
     return !xrt_io_write(2, bytes, length).failed;
+}
+
+XR_FUNC bool xrt_test_timeout_format(const XrtSourceLocation *source, const XrValueFormatSink *sink) {
+    static const char message[] = "[Test Timeout]";
+    if (!sink || !xr_value_format_write(*sink, message, sizeof(message) - 1)) return false;
+    if (source && source->path) {
+        char position[48];
+        int length = snprintf(position, sizeof(position), ":%" PRIu32 ":%" PRIu32 "-%" PRIu32 ":%" PRIu32,
+            source->line, source->column, source->end_line, source->end_column);
+        if (length <= 0 || (size_t)length >= sizeof(position) ||
+            !xr_value_format_write(*sink, " at ", 4) ||
+            !xr_value_format_write(*sink, source->path, source->path_length) ||
+            !xr_value_format_write(*sink, position, (size_t)length)) return false;
+    }
+    return xr_value_format_write(*sink, "\n", 1);
+}
+
+XR_FUNC bool xrt_test_timeout_report(const XrtSourceLocation *source) {
+    const XrValueFormatSink output = {NULL, panic_write};
+    return xrt_test_timeout_format(source, &output);
 }
 
 static int error_snapshot_read(const void *context,XrValueFormatNode node,XrValueFormatView *view) {
@@ -1449,6 +1708,11 @@ XRAY_API int64_t xrt_clock_process_cpu_nanos(uint32_t source_id) {
 XRAY_API int64_t xrt_clock_monotonic_nanos(uint32_t source_id) {
     return clock_read(3, source_id);
 }
+XRAY_API void xrt_sys_thread_yield(uint32_t source_id) {
+    (void)source_id;
+    xr_thread_yield();
+}
+
 XRAY_API int64_t xrt_os_cpu_count(uint32_t source_id) {
     const XrtExecutionBinding *binding = current_execution;
     XR_CHECK(binding && source_id <= binding->map.count,

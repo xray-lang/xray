@@ -1,0 +1,6 @@
+struct Value {
+    n: Atomic<i64>
+}
+const counter = Atomic<i64>(4)
+const value = Value{n: counter}
+print(value.n.load(Ordering.Acquire))

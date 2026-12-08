@@ -1,0 +1,13 @@
+fn finish(value: ref string) {
+    value += "!"
+}
+
+fn work(exitEarly: bool, divisor: i64) {
+    if (exitEarly) { return }
+    var field = "held"
+    finish(ref field)
+    print(field)
+    print(7 / divisor)
+    print(field)
+}
+work(false, 0)

@@ -16,6 +16,7 @@
 #include "xlir_verify.h"
 #include "../base/xchecks.h"
 #include "../base/xmalloc.h"
+#include "../base/xplatform.h"
 #include "../base/xhash.h"
 #include <string.h>
 
@@ -362,19 +363,35 @@ XR_FUNC bool xr_lir_math_external_signature(XrLirMathExternal shape, const char 
     return true;
 }
 
-XR_FUNC const char *xr_lir_i64_host_external_name(XrLirExternKind kind) {
+XR_FUNC XrLirHostExternal xr_lir_host_external(XrLirExternKind kind) {
     switch (kind) {
-    case XR_LIR_EXTERN_CLOCK_REALTIME: return "xrt_clock_realtime_nanos";
-    case XR_LIR_EXTERN_CLOCK_CPU: return "xrt_clock_process_cpu_nanos";
-    case XR_LIR_EXTERN_CLOCK_MONOTONIC: return "xrt_clock_monotonic_nanos";
-    case XR_LIR_EXTERN_UTC_OFFSET_AT: return "xrt_clock_utc_offset_at";
-    case XR_LIR_EXTERN_OS_CPU_COUNT: return "xrt_os_cpu_count";
-    default: return NULL;
+    case XR_LIR_EXTERN_CLOCK_REALTIME: return (XrLirHostExternal){"xrt_clock_realtime_nanos", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_CLOCK_CPU: return (XrLirHostExternal){"xrt_clock_process_cpu_nanos", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_CLOCK_MONOTONIC: return (XrLirHostExternal){"xrt_clock_monotonic_nanos", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_UTC_OFFSET_AT: return (XrLirHostExternal){"xrt_clock_utc_offset_at", XR_LIR_I64, 1};
+    case XR_LIR_EXTERN_OS_CPU_COUNT: return (XrLirHostExternal){"xrt_os_cpu_count", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_OS_TOTAL_MEMORY: return (XrLirHostExternal){"xrt_os_total_memory", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_OS_FREE_MEMORY: return (XrLirHostExternal){"xrt_os_free_memory", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_OS_GETPID: return (XrLirHostExternal){"xrt_os_getpid", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_OS_PPID: return (XrLirHostExternal){"xrt_os_ppid", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_OS_UPTIME: return (XrLirHostExternal){"xrt_os_uptime", XR_LIR_F64, 0};
+    case XR_LIR_EXTERN_RUNTIME_FINALIZER_COUNT: return (XrLirHostExternal){"xrt_runtime_finalizer_count", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_RUNTIME_LIVE_BYTES: return (XrLirHostExternal){"xrt_runtime_live_bytes", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_RUNTIME_LIVE_OBJECTS: return (XrLirHostExternal){"xrt_runtime_live_objects", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_RUNTIME_SHARED_BYTES: return (XrLirHostExternal){"xrt_runtime_shared_bytes", XR_LIR_I64, 0};
+    case XR_LIR_EXTERN_SYS_THREAD_YIELD: return (XrLirHostExternal){"xrt_sys_thread_yield", XR_LIR_UNIT, 0};
+    default: return (XrLirHostExternal){0};
     }
 }
 
+XR_FUNC bool xr_lir_host_external_signature(XrLirHostExternal shape, const char *name, size_t length,
+    const XrLirType *parameters, uint32_t count, XrLirType result) {
+    return shape.name && name && length == strlen(shape.name) && !memcmp(name, shape.name, length) &&
+        count == shape.parameter_count && result == shape.result && (!count || (parameters && parameters[0] == XR_LIR_I64));
+}
+
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *m, XrLirType type) {
-    if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_value_type(m, type) ||
+    if (type == XR_LIR_RUNE || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_value_type(m, type) ||
         xr_lir_json_scalar_type(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type))) return true;
     XrLirTypeView result = {0};
@@ -408,6 +425,7 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
         spec->result == XR_LIR_STRING_REF || spec->result == XR_LIR_STRING_CELL || spec->result == XR_LIR_STATE ||
         spec->result == XR_LIR_STATE_REF || spec->result == XR_LIR_ARRAY_CELL ||
         spec->result == XR_LIR_ARRAY_REF || spec->result == XR_LIR_VIEW_FRAME ||
+        xr_lir_class_ref_payload(m, spec->result) ||
         spec->result == XR_LIR_VIEW_CELL || xr_lir_map_local_cell(m, spec->result) ||
         spec->result == XR_LIR_MAP_STRING_I64_REF || spec->result==XR_LIR_SET_I64_CELL || spec->result==XR_LIR_SET_I64_REF)
         return false;
@@ -432,6 +450,9 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
     for (uint32_t p = 0; p < spec->parameter_count; ++p)
         if (spec->parameters[p] == XR_LIR_VIEW_FRAME || spec->parameters[p] == XR_LIR_STATE_REF ||
             spec->parameters[p] == XR_LIR_MAP_JSON_CELL ||
+            (xr_lir_class_ref_payload(m, spec->parameters[p]) &&
+                (spec->kind != XR_LIR_FUNCTION_DEFINITION || spec->error || spec->generator ||
+                 spec->cleanup_owner || spec->initializer_module)) ||
             xr_lir_local_map_binding_payload(m, spec->parameters[p]) || (spec->parameters[p] == XR_LIR_STATE &&
             (spec->kind != XR_LIR_FUNCTION_DEFINITION || p != spec->parameter_count - 1))) return false;
     if (spec->kind == XR_LIR_FUNCTION_DEFINITION)
@@ -447,11 +468,9 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
     XrLirMathExternal math = xr_lir_math_external(spec->extern_kind);
     if (math.name) return xr_lir_math_external_signature(math, spec->name, spec->name_length,
         spec->parameters, spec->parameter_count, spec->result);
-    const char *host_name = xr_lir_i64_host_external_name(spec->extern_kind);
-    if (host_name) return spec->result == XR_LIR_I64 &&
-        spec->parameter_count == (spec->extern_kind == XR_LIR_EXTERN_UTC_OFFSET_AT ? 1u : 0u) &&
-        (!spec->parameter_count || spec->parameters[0] == XR_LIR_I64) &&
-        spec->name_length == strlen(host_name) && !memcmp(spec->name, host_name, spec->name_length);
+    XrLirHostExternal host = xr_lir_host_external(spec->extern_kind);
+    if (host.name) return xr_lir_host_external_signature(host, spec->name, spec->name_length,
+        spec->parameters, spec->parameter_count, spec->result);
     if (spec->result != XR_LIR_UNIT) return false;
     if (spec->extern_kind == XR_LIR_EXTERN_PRINT_STRING)
         return spec->name_length == sizeof("xrt_print_string") - 1 &&
@@ -745,7 +764,7 @@ static bool lir_instruction_copy(XrLirModule *m, uint32_t function, const XrLirI
         return false;
     }
     if (input->op == XR_LIR_GO || input->op == XR_LIR_SCOPED_GO || input->op == XR_LIR_CALL || input->op == XR_LIR_INVOKE ||
-        input->op == XR_LIR_FUNCTION_REF || input->op == XR_LIR_GENERATOR_NEW) {
+        input->op == XR_LIR_FUNCTION_REF || input->op == XR_LIR_GENERATOR_NEW || input->op == XR_LIR_CHECKED_DIRECT_CALL) {
         if (!lir_function(m, input->callee)) {
             lir_fail(m, XR_LIR_INVALID_ARGUMENT);
             return false;
@@ -786,7 +805,7 @@ static XrLirStatus lir_emit(XrLirModule *m, XrLirBlock handle, const XrLirInstru
     if (!f || !input)
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     if (input->op == XR_LIR_CELL_NEW && handle.id != f->entry && input->type != XR_LIR_I64_CELL && input->type != XR_LIR_ARRAY_CELL &&
-        !xr_lir_map_local_cell(m, input->type) && input->type != XR_LIR_SET_I64_CELL)
+        input->type != XR_LIR_STRING_CELL && !xr_lir_map_local_cell(m, input->type) && input->type != XR_LIR_SET_I64_CELL)
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     XrLirBlockData *block = &f->blocks[handle.id - 1];
     XrLirInstructionData instruction = {0};

@@ -1,0 +1,8 @@
+fn ordinal(value: rune) -> u32 {
+    return value.toUInt32()
+}
+fn exercise() {
+    const convert: fn(rune) -> u32 = ordinal
+    print(convert('A') == 65)
+}
+exercise()

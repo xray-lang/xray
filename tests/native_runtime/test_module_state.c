@@ -50,9 +50,10 @@ static const XrtValueImageType types[] = {
     {.kind=XRT_VALUE_FIXED_INT,.size=3,.alignment=1,.count=3,.element=15},
     {.kind=XRT_VALUE_TUPLE,.size=16,.alignment=8,.first_field=3,.field_count=2},
     {.kind=XRT_VALUE_SENDER_I64,.size=sizeof(void *),.alignment=alignof(void *),.first_owned=11,.owned_count=1},
-    {.kind=XRT_VALUE_RECEIVER_I64,.size=sizeof(void *),.alignment=alignof(void *),.first_owned=12,.owned_count=1}
+    {.kind=XRT_VALUE_RECEIVER_I64,.size=sizeof(void *),.alignment=alignof(void *),.first_owned=12,.owned_count=1},
+    {.kind=XRT_VALUE_NULLABLE,.size=16,.alignment=8,.nullable_element=2,.nullable_payload=8}
 };
-static const XrtValueImage image = {types,19,fields,5,NULL,0,owned,13,"leftrightscore",14,NULL,0};
+static const XrtValueImage image = {types,sizeof(types)/sizeof(types[0]),fields,5,NULL,0,owned,13,"leftrightscore",14,NULL,0};
 typedef struct Audit {
     size_t leases, bytes, blocks, calls, observed, fail_at;
     void (*before_allocate)(void *);
@@ -348,6 +349,43 @@ static void mixed_scalar_group(void) {
     xrt_billing_owner_drop(billing);
     CHECK(!audit.bytes && !audit.blocks && !audit.leases);
 }
+static void optional_scalar_group(void) {
+    typedef struct MaybeI64 { uint8_t tag; int64_t value; } MaybeI64;
+    struct { uint8_t flag; MaybeI64 present, absent; } tuple = {1,{1,INT64_MIN},{2,17}};
+    Audit audit = {0};
+    XrtBillingOwner *billing = billing_new(&audit, SIZE_MAX);
+    XrtModuleLayout *layout = layout_new(billing, (uint32_t[]){3,20,20}, 3, false);
+    XrtModuleState *state = NULL;
+    OK(xrt_module_state_new(layout, billing, &state));
+    OK(xrt_module_begin(state, 0));
+    XrtBillingStats prior = xrt_billing_owner_stats(billing);
+    BAD(xrt_module_initialize_scalar_group(state, 0, 3, &tuple, sizeof(tuple)));
+    tuple.absent.tag = 0;
+    BAD(xrt_module_initialize_scalar_group(state, 0, 3, &tuple, sizeof(tuple)-1));
+    audit.fail_at = audit.calls + 1;
+    CHECK(xrt_module_initialize_scalar_group(state, 0, 3, &tuple, sizeof(tuple)) == XRT_MANAGED_OOM);
+    same_bill(billing, prior);
+    XrtModuleRef *ref = NULL;
+    for (uint32_t n = 0; n < 3; ++n) BAD(xrt_module_reference(state, n, &ref));
+    BAD(xrt_module_ready(state, 0));
+    OK(xrt_module_initialize_scalar_group(state, 0, 3, &tuple, sizeof(tuple)));
+    OK(xrt_module_ready(state, 0));
+    uint8_t flag = 0;
+    MaybeI64 present = {0}, absent = {1,-1};
+    OK(xrt_module_reference(state, 0, &ref));
+    OK(xrt_module_copy(ref, &flag));
+    ref = NULL;
+    OK(xrt_module_reference(state, 1, &ref));
+    OK(xrt_module_copy(ref, &present));
+    ref = NULL;
+    OK(xrt_module_reference(state, 2, &ref));
+    OK(xrt_module_copy(ref, &absent));
+    CHECK(flag == 1 && present.tag == 1 && present.value == INT64_MIN && !absent.tag && !absent.value);
+    xrt_module_state_drop(&state);
+    xrt_module_layout_drop(&layout);
+    xrt_billing_owner_drop(billing);
+    CHECK(!audit.bytes && !audit.blocks && !audit.leases);
+}
 static void atomic_record(void) {
     Audit meta = {0}, values = {0};
     XrtBillingOwner *mb = billing_new(&meta,SIZE_MAX), *vb = billing_new(&values,SIZE_MAX);
@@ -570,6 +608,120 @@ static void inline_array_state(void) {
     xrt_billing_owner_drop(billing);
     CHECK(!audit.leases && !audit.bytes && !audit.blocks);
 }
+static void local_byte_sender_array_state(void) {
+    typedef struct Route {
+        int64_t token;
+        XrtManagedHeader *sender;
+    } Route;
+    Audit audit = {0}, foreign_audit = {0};
+    XrtBillingOwner *billing = billing_new(&audit, SIZE_MAX);
+    XrtBillingOwner *foreign_billing = billing_new(&foreign_audit, SIZE_MAX);
+    const size_t owner_offsets[] = {0, offsetof(Route, sender)};
+    const XrtValueImageSlot route_fields[] = {
+        {.type=1,.offset=offsetof(Route,token),.name_length=5},
+        {.type=2,.offset=offsetof(Route,sender),.name_offset=5,.name_length=6},
+    };
+    const XrtValueImageType route_types[] = {
+        {.kind=XRT_VALUE_I64,.size=sizeof(int64_t),.alignment=alignof(int64_t)},
+        {.kind=XRT_VALUE_SENDER_ARRAY_U8,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1},
+        {.kind=XRT_VALUE_RECORD,.size=sizeof(Route),.alignment=alignof(Route),
+            .first_owned=1,.owned_count=1,.field_count=2},
+        {.kind=XRT_VALUE_ARRAY_INLINE,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=3},
+    };
+    const XrtValueImage route_image = {.types=route_types,.type_count=4,.slots=route_fields,.slot_count=2,
+        .owned_offsets=owner_offsets,.owned_count=2,.names="tokensender",.name_bytes=11};
+    const XrtModuleSpec module = {0};
+    XrtModuleSlotSpec slot = {0,4,0,0,sizeof(void *),alignof(void *)};
+    const XrtModuleLayoutSpec spec = {&route_image,&module,1,NULL,0,&slot,1,sizeof(void *),alignof(void *)};
+    XrtModuleLayout *layout = NULL, *other_layout = NULL;
+    BAD(xrt_module_layout_new(billing, &spec, (XrtManagedLease){0}, &layout));
+    CHECK(!layout);
+    slot.flags = XRT_MODULE_SLOT_MUTABLE;
+    OK(xrt_module_layout_new(billing, &spec, (XrtManagedLease){0}, &layout));
+    OK(xrt_module_layout_new(billing, &spec, (XrtManagedLease){0}, &other_layout));
+    XrtModuleState *state = NULL;
+    OK(xrt_module_state_new(layout, billing, &state));
+    XrtBoundInlineArray binding = {0}, other_binding = {0};
+    OK(xrt_module_state_inline_array(state, 4, &binding));
+    OK(xrt_module_layout_inline_array(other_layout, 4, &other_binding));
+    CHECK(binding.element != other_binding.element);
+    const XrtValuePlanSpec byte_spec = {.kind=XRT_VALUE_ARRAY_U8,.size=sizeof(void *),
+        .alignment=alignof(void *),.owned_offsets=owner_offsets,.owned_count=1};
+    XrtValuePlan *byte_plan = NULL;
+    OK(xrt_value_plan_new(billing, &byte_spec, &byte_plan));
+    XrtChannelTypes local_types = {0}, foreign_types = {0};
+    OK(xrt_channel_types_init(billing, &local_types));
+    OK(xrt_channel_types_init(foreign_billing, &foreign_types));
+    XrtChannelPair local = {0}, foreign = {0};
+    OK(xrt_channel_new(&local_types, byte_plan, 1, 1, &local));
+    OK(xrt_channel_new(&foreign_types, byte_plan, 1, 1, &foreign));
+
+    XrtManagedRoot *root = NULL;
+    XrtManagedFrame *frame = NULL;
+    OK(xrt_managed_root_new(billing, &root));
+    OK(xrt_managed_frame_enter(root, 5, &frame));
+    Route good = {7,local.sender}, bad = {9,foreign.sender};
+    OK(xrt_array_backing_inline_create(frame, 0, binding.ops, &good, 1, 1));
+    OK(xrt_array_backing_inline_create(frame, 1, binding.ops, &bad, 1, 1));
+    OK(xrt_array_backing_inline_create(frame, 2, other_binding.ops, &good, 1, 1));
+    OK(xrt_array_backing_inline_create(frame, 3, binding.ops, NULL, 0, 0));
+    XrtManagedHeader *original = borrow(frame, 0), *wrong_sender = borrow(frame, 1);
+    XrtManagedHeader *wrong_plan = borrow(frame, 2), *empty = borrow(frame, 3);
+    XrtModuleRef *ref = NULL;
+    OK(xrt_module_begin(state, 0));
+    BAD(xrt_module_construct(state, 0, &wrong_sender, &ref));
+    BAD(xrt_module_construct(state, 0, &wrong_plan, &ref));
+    OK(xrt_module_construct(state, 0, &original, &ref));
+    OK(xrt_module_publish(ref));
+    OK(xrt_module_ready(state, 0));
+    XrtModuleRef *refused = NULL;
+    BAD(xrt_module_reference(xrt_module_worker_view(state), 0, &refused));
+    BAD(xrt_module_access(xrt_module_worker_view(state), 0, &(XrtModuleAccess){0}));
+    XrtExternalOwner external;
+    OK(xrt_module_external_owner(ref, 0, &external));
+    XrtPlace binding_place = {.external=&external,.nulls=XRT_PLACE_NONNULL};
+    const XrtManagedHeader *borrowed = NULL;
+    BAD(xrt_place_borrow(binding_place, &borrowed));
+    BAD(xrt_place_copy_replace(binding_place,
+        (XrtPlace){.frame=frame,.slot=1,.nulls=XRT_PLACE_NONNULL}, NULL));
+    OK(xrt_place_copy_replace((XrtPlace){.frame=frame,.slot=4,.nulls=XRT_PLACE_NULLABLE}, binding_place, NULL));
+    CHECK(borrow(frame, 4) == original);
+    const XrtBillingStats before = xrt_billing_owner_stats(billing);
+    BAD(xrt_module_replace(ref, &wrong_sender));
+    BAD(xrt_module_replace(ref, &wrong_plan));
+    XrtManagedHeader *snapshot = NULL;
+    OK(xrt_module_copy(ref, &snapshot));
+    CHECK(snapshot == original);
+    same_bill(billing, before);
+    OK(xrt_managed_slot_drop(frame, 4));
+    OK(xrt_managed_slot_drop(frame, 2));
+    OK(xrt_managed_slot_drop(frame, 0));
+    xrt_managed_drop(local.sender);
+    OK(xrt_module_replace(ref, &empty));
+    bool closed;
+    OK(xrt_channel_is_closed(local.receiver, &closed));
+    CHECK(!closed);
+    xrt_managed_drop(snapshot);
+    OK(xrt_channel_is_closed(local.receiver, &closed));
+    CHECK(closed);
+    OK(xrt_channel_is_closed(foreign.receiver, &closed));
+    CHECK(!closed);
+    xrt_module_state_drop(&state);
+    OK(xrt_managed_root_destroy(&root));
+    xrt_managed_drop(local.receiver);
+    xrt_managed_drop(foreign.sender);
+    xrt_managed_drop(foreign.receiver);
+    xrt_value_plan_drop(byte_plan);
+    xrt_channel_types_drop(&local_types);
+    xrt_channel_types_drop(&foreign_types);
+    xrt_module_layout_drop(&layout);
+    xrt_module_layout_drop(&other_layout);
+    xrt_billing_owner_drop(billing);
+    xrt_billing_owner_drop(foreign_billing);
+    CHECK(!audit.leases && !audit.bytes && !audit.blocks &&
+        !foreign_audit.leases && !foreign_audit.bytes && !foreign_audit.blocks);
+}
+
 static void allocation_failures(void) {
     Audit audit = {0}; XrtBillingOwner *billing = billing_new(&audit,SIZE_MAX);
     XrtBillingStats baseline = xrt_billing_owner_stats(billing);
@@ -683,7 +835,7 @@ static void deep_nullable(void) {
     puts("deep inline Nullable traversal is iterative and needs no managed frame");
 }
 
-static void string_map_record_state(void) {
+static void string_map_state(bool record) {
     enum { STRING_MAP = 1, RECORD };
     const size_t leaf = 0;
     const XrtValueImageType rows[] = {
@@ -694,14 +846,11 @@ static void string_map_record_state(void) {
     const XrtValueImage values = {.types=rows,.type_count=2,.slots=&field,.slot_count=1,
         .owned_offsets=&leaf,.owned_count=1,.names="words",.name_bytes=5};
     const XrtModuleSpec module = {0};
-    XrtModuleSlotSpec slot = {0,STRING_MAP,0,0,sizeof(void *),alignof(void *)};
+    const XrtModuleSlotSpec slot = {0,record ? RECORD : STRING_MAP,0,0,sizeof(void *),alignof(void *)};
     const XrtModuleLayoutSpec spec = {&values,&module,1,NULL,0,&slot,1,sizeof(void *),alignof(void *)};
     Audit audit = {0};
     XrtBillingOwner *billing = billing_new(&audit, SIZE_MAX);
     XrtModuleLayout *layout = NULL;
-    BAD(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout));
-    CHECK(!layout);
-    slot.type = RECORD;
     OK(xrt_module_layout_new(billing,&spec,(XrtManagedLease){0},&layout));
     XrtModuleState *state = NULL;
     OK(xrt_module_state_new(layout,billing,&state));
@@ -1141,11 +1290,12 @@ static void tagged_string_state(void) {
     CHECK(!audit.leases && !audit.bytes && !audit.blocks);
 }
 int main(void) {
-    tagged_string_state(); payloadless_sum_state(); mixed_scalar_group();
+    tagged_string_state(); payloadless_sum_state(); mixed_scalar_group(); optional_scalar_group();
     atomic_channel_pair(); atomic_i64_group_span(); atomic_record(); family_borrows(); array_state_guards();
-    inline_array_state();
+    inline_array_state(); local_byte_sender_array_state();
     allocation_failures(); scalar_admission();
-    metadata_and_rejection(); deep_nullable(); nullable_class_state(); string_map_record_state(); function_state();
+    metadata_and_rejection(); deep_nullable(); nullable_class_state();
+    string_map_state(false); string_map_state(true); function_state();
     immortal_constraints(); immortal_stops_at_class();
     puts("fixed module State kernel passed"); return 0;
 }

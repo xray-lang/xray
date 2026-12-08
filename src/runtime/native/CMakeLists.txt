@@ -13,16 +13,22 @@ add_library(xray_native_runtime_objects OBJECT xnative_output.c xnative_location
     xnative_array_backing.c xnative_array_ops.c xnative_array_slice.c xnative_map_backing.c xnative_set_backing.c xnative_value_plan.c xnative_value_image.c xnative_capture_backing.c
     xnative_class_array.c xnative_host_path.c xnative_host_file.c xnative_host_file_publish.c
     xnative_host_nullable.c xnative_host_environment.c xnative_host_stat.c
-    xnative_host_temp.c xnative_host_links.c xnative_host_directory.c
+    xnative_host_temp.c xnative_host_links.c xnative_host_directory.c xnative_net_listener.c xnative_buffer_storage.c xnative_unicode.c
+    "${PROJECT_SOURCE_DIR}/src/base/xunicode.c"
+    "${PROJECT_SOURCE_DIR}/src/os/os_net_resolve.c"
+    "${PROJECT_SOURCE_DIR}/src/os/os_net_listener.c"
+    "${PROJECT_SOURCE_DIR}/src/os/os_net_accept.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/thread_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/stack_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/file_mutation_${native_filesystem_platform}.c"
+    "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/fs_mutation_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/file_metadata_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/file_links_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/file_owned_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/file_temp_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/directory_owned_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/proc_self_${native_filesystem_platform}.c"
+    "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/system_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/random_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/signal_${native_filesystem_platform}.c"
     "${native_output_platform}" "${native_clock_platform}")
@@ -49,12 +55,15 @@ add_library(xray_native_runtime STATIC $<TARGET_OBJECTS:xray_native_runtime_obje
 target_include_directories(xray_native_runtime PUBLIC "${PROJECT_SOURCE_DIR}/include")
 target_compile_features(xray_native_runtime PUBLIC c_std_11)
 if(WIN32)
-    target_link_libraries(xray_native_runtime PRIVATE advapi32 userenv)
+    target_link_libraries(xray_native_runtime PRIVATE advapi32 userenv ws2_32)
+    target_sources(xray_native_runtime_objects PRIVATE "${PROJECT_SOURCE_DIR}/src/os/win/net_connect_win.c")
 else()
     find_package(Threads REQUIRED)
     target_link_libraries(xray_native_runtime PRIVATE Threads::Threads m)
     target_link_libraries(xray_native_runtime_objects PRIVATE Threads::Threads)
     target_compile_definitions(xray_native_runtime_objects PRIVATE _POSIX_C_SOURCE=200809L)
+    target_sources(xray_native_runtime_objects PRIVATE "${PROJECT_SOURCE_DIR}/src/os/os_net_connect.c"
+        "${PROJECT_SOURCE_DIR}/src/os/unix/exec_fd_unix.c")
     if(APPLE)
         # The process provider resolves the executable path through this helper.
         target_sources(xray_native_runtime_objects PRIVATE "${PROJECT_SOURCE_DIR}/src/base/xfileio.c")

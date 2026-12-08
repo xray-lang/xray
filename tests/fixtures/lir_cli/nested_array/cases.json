@@ -4,6 +4,25 @@
     "stdout": "3\n0\n5\n99\n2\n15\n11\n4\n13\n2\n3\n17\n5\n13\n",
     "stderr": ""
   },
+  "rune_array_literal": {
+    "exit": 0,
+    "stdout": "5\ntrue\ntrue\ntrue\ntrue\n🙂\n0\n5\n🙂\n;\ncaught\né\n🙂\n",
+    "stderr": "",
+    "c_count": {
+      "XRT_BACKING_ARRAY_RUNE": 10
+    }
+  },
+  "rune_array_bounds": {
+    "exit": 1,
+    "stdout": "4\n",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:4:5-4:5\n"
+  },
+  "rune_array_int": {
+    "source_error": ":2:34: error: expression cannot satisfy its declared type"
+  },
+  "rune_array_push": {
+    "lowering_error": ":3:5: Array<rune> operation is not supported by LIR lowering yet"
+  },
   "wrong_depth": {
     "source_error": ":4:15: error: expression cannot satisfy its declared type"
   }

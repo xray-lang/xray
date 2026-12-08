@@ -51,9 +51,11 @@ static const char *c_array_kind(XrLirType element) {
     case XR_LIR_I64: return "XRT_BACKING_ARRAY_I64";
     case XR_LIR_STRING: return "XRT_BACKING_ARRAY_STRING";
     case XR_LIR_U8: return "XRT_BACKING_ARRAY_U8";
+    case XR_LIR_U32: return "XRT_BACKING_ARRAY_U32";
     case XR_LIR_U64: return "XRT_BACKING_ARRAY_U64";
     case XR_LIR_F64: return "XRT_BACKING_ARRAY_F64";
     case XR_LIR_I1: return "XRT_BACKING_ARRAY_BOOL";
+    case XR_LIR_RUNE: return "XRT_BACKING_ARRAY_RUNE";
     default: return NULL;
     }
 }
@@ -61,8 +63,10 @@ static const char *c_array_member(XrLirType element) {
     switch (element) {
     case XR_LIR_STRING: return "string";
     case XR_LIR_I1: case XR_LIR_U8: return "u8";
+    case XR_LIR_U32: return "u32";
     case XR_LIR_U64: return "u64";
     case XR_LIR_F64: return "f64";
+    case XR_LIR_RUNE: return "rune";
     default: return "i64";
     }
 }
@@ -323,11 +327,12 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         if (c->status == XR_LIR_C_OK) c->array_frame_block = c->block;
         return;
     case XR_LIR_ARRAY_OP_GET:
-        if (element == XR_LIR_I1) {
+        if (element == XR_LIR_I1 || element == XR_LIR_RUNE) {
             c_text(c, "    { XrtArrayItem item = {0};\n    xrt_native_array_get(");
-            c_value(c,v->operands[0]); c_text(c, ", XRT_BACKING_ARRAY_BOOL, ");
+            c_value(c,v->operands[0]); c_format(c, ", %s, ", kind);
             c_value(c,v->operands[1]);
-            c_format(c, ", &item, UINT32_C(%" PRIu32 "));\n    v%" PRIu32 " = item.value.u8 != 0; }\n", source, v->result);
+            c_format(c, ", &item, UINT32_C(%" PRIu32 "));\n    v%" PRIu32 " = item.value.%s%s; }\n",
+                source, v->result, c_array_member(element), element == XR_LIR_I1 ? " != 0" : "");
             return;
         }
         if (element != XR_LIR_STRING) { c_array_scalar_get(c,v,source); return; }
@@ -378,6 +383,12 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
     case XR_LIR_ARRAY_OP_APPEND_BYTES:
         c_format(c,"    xrt_native_array_append_bytes(xrl_frame, %zu, ",home->temporary_first_owner);
         c_value(c,v->operands[0]); c_text(c,", "); c_value(c,v->operands[1]);
+        c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
+        c_values_publish_leaf(c,v->result,source); return;
+    case XR_LIR_ARRAY_OP_REPEAT_BYTES:
+        c_format(c,"    xrt_native_array_repeat_bytes(xrl_frame, %zu, ",home->temporary_first_owner);
+        c_value(c,v->operands[0]); c_text(c,", "); c_value(c,v->operands[1]);
+        c_text(c,", "); c_value(c,v->operands[2]);
         c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
         c_values_publish_leaf(c,v->result,source); return;
     case XR_LIR_ARRAY_OP_COPY_STRING_BYTES:
@@ -468,6 +479,21 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         return;
     }
     if (v->op == XR_LIR_MANAGED_FAILURE) {
+        if (v->bits == XR_LIR_MANAGED_NULL_UNWRAP) {
+            c_format(c, "    xrt_null_unwrap(UINT32_C(%" PRIu32 "));\n", source);
+            return;
+        }
+        if (v->bits == XR_LIR_MANAGED_DIRECT) {
+            c_text(c, "    xrt_native_managed_call_failure(");
+            c_value(c, v->operands[0]);
+            c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+            return;
+        }
+        if (v->bits == XR_LIR_MANAGED_SHIFT) {
+            c_text(c, "    if (");
+            c_value(c, v->operands[0]);
+            c_format(c, " == XRT_ARRAY_I64_SHIFT_CANCELLED) xrt_native_task_raise_cancel(UINT32_C(%" PRIu32 "));\n", source);
+        }
         c_text(c, v->operand_count == 2 ? "    xrt_native_managed_failure_with_directory((XrtManagedStatus)" :
             "    xrt_native_managed_failure((XrtManagedStatus)");
         c_value(c, v->operands[0]);

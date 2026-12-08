@@ -12,6 +12,7 @@
 #include "xxir_source.h"
 #include "xxir_json_codec_selection.h"
 #include "xxir_display.h"
+#include "xxir_stringable_internal.h"
 #include "../hir/xhir_items.h"
 #include "../hir/xhir_body.h"
 #include "../hir/xhir_lexical.h"
@@ -1521,6 +1522,7 @@ static SourceName *source_builtin_value(SourceContext *ctx, AstNode *node, const
         source_core_assertion(ctx, node, intrinsic->id) : NULL;
 }
 static bool source_scalar_text(SourceContext *ctx,AstNode *node,SourceValue input,XrHirCastRole role,SourceValue *value);
+static bool source_string_conversion(SourceContext *, AstNode *, SourceValue, XrHirCastRole, SourceValue *);
 #include "xxir_source_rune.inc.c"
 #include "xxir_source_json_class_decode.inc.c"
 static bool source_json_parse_record(SourceContext *, AstNode *, const SourceDirectArguments *,
@@ -2159,7 +2161,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
                     (call->arg_accesses && call->arg_accesses[0] != XR_CALL_ARG_PLAIN))
                     return source_fail(ctx, node, XR_XIR_BAD_TYPE, "string conversion takes one value");
                 return source_plan_expression(ctx, call->arguments[0], (SourceExpectedType){false, XR_XIR_UNIT, false, false}, &input) &&
-                    source_scalar_text(ctx,node,input,XR_HIR_CAST_TEXT,value);
+                    source_string_conversion(ctx,node,input,XR_HIR_CAST_TEXT,value);
             }
             if (source_text_same(ctx, NULL, name, "typeName")) {
                 SourceValue input;
@@ -2244,7 +2246,7 @@ static bool source_call(SourceContext *ctx, AstNode *node, SourceExpectedType re
             return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_SUSPEND, XR_XIR_UNIT, {0}, {0}, 0, {0}}, value);
         }
         if (source_thread_spawn_callee(ctx, callee)) return source_thread_spawn(ctx, node, result_context, value);
-        if (!source_static_select(ctx, callee, &selected)) return false;
+        if (!source_static_select(ctx, callee, false, &selected)) return false;
         if (selected.method) {
             binding = target = selected.method;
         } else if (base && base->kind == SOURCE_MODULE) {
@@ -2423,7 +2425,7 @@ static bool source_template(SourceContext *ctx, AstNode *node, SourceValue *valu
             if (!source_literal(ctx, part, &piece)) return false;
         } else {
             if (!expression(ctx, part, &piece)) return false;
-            if (!source_scalar_text(ctx,part,piece,XR_HIR_CAST_INTERPOLATION,&piece)) return false;
+            if (!source_string_conversion(ctx,part,piece,XR_HIR_CAST_INTERPOLATION,&piece)) return false;
         }
         if (!started) { result = piece; started = true; continue; }
         if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONCAT_STRING, XR_XIR_STRING, {result.id, piece.id}, {0}, 0, {0}}, &result))
@@ -2516,6 +2518,50 @@ static bool source_scalar_text(SourceContext *ctx,AstNode *node,SourceValue inpu
     return source_cast_target(ctx,node,(XrHirCastTargetInput){.role=role,.target=XR_XIR_STRING},&target) &&
         source_cast_emit(ctx,node,&target,input,value);
 }
+/* Concrete user conversions consume the canonical prelude requirement. The
+ * chosen method's ordinary call still owns any class override dispatch. */
+static bool source_string_conversion(SourceContext *ctx, AstNode *node, SourceValue input,
+    XrHirCastRole role, SourceValue *value) {
+    if (!ctx->prelude_module || (!xr_xir_type_is_class(&ctx->types, input.type) &&
+        !xr_xir_type_is_struct(&ctx->types, input.type)))
+        return source_scalar_text(ctx, node, input, role, value);
+    const SourceName *interface = find_name(ctx, ctx->names[ctx->prelude_module-1], "Stringable");
+    if (!interface || interface->kind != SOURCE_INTERFACE)
+        return source_scalar_text(ctx, node, input, role, value);
+
+    XrXirDeclarations declarations;
+    XrXirModule module = source_module_view(ctx, &declarations);
+    XrXirProofContext proof = {&module, {XR_XIR_CONTEXT_FUNCTION, ctx->function, 0}};
+    XrXirWitnessRequest request = {&module, input.type, {interface->index, NULL, 0}, 0};
+    XirStringableRead read = xir_stringable_read(ctx->request);
+    if (!xir_stringable_schema(&ctx->types, &declarations, request.application, NULL, &read))
+        return source_fail(ctx, node, read.status == XR_XIR_OK ? XR_XIR_BAD_STRUCTURE : read.status,
+            "canonical Stringable requirement is unavailable");
+    XrXirWitness witness;
+    XrXirStatus status = xir_compile_witness_resolve_controlled(&ctx->compile, &proof, &request, &witness, ctx->request);
+    if (status == XR_XIR_BAD_TYPE) return source_scalar_text(ctx, node, input, role, value);
+    if (status != XR_XIR_OK) return source_fail(ctx, node, status, "Stringable witness selection failed");
+    const XrXirTypeNode *receiver = xr_xir_type_node(&ctx->types, input.type);
+    SourceName *method = ctx->nominal_methods[receiver->nominal.declaration];
+    while (method && method->index != witness.function) {
+        if (!source_request_poll(ctx, node)) return false;
+        method = method->next;
+    }
+    if (!method) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "Stringable witness lost its declaration");
+
+    /* A zero-argument call keeps the source span but borrows the already
+     * evaluated receiver. No synthetic expression is evaluated. */
+    AstNode *syntax = source_alloc(ctx, 2, sizeof(*syntax));
+    if (!syntax) return false;
+    AstNode *call = &syntax[0], *member = &syntax[1];
+    const AstNode *token = role == XR_HIR_CAST_TEXT ? node->as.call_expr.callee : node;
+    *call = (AstNode){.type=AST_CALL_EXPR,.line=node->line,.column=node->column,
+        .end_line=node->end_line,.end_column=node->end_column,.as.call_expr={.callee=member}};
+    *member = (AstNode){.type=AST_MEMBER_ACCESS,.line=token->line,.column=token->column,
+        .end_line=token->end_line,.end_column=token->end_column,.as.member_access={.name="toString"}};
+    return source_method_call(ctx, call, input, NULL, method, (SourceExpectedType){0}, value);
+}
+
 static bool source_explicit_cast(SourceContext *ctx,AstNode *node,SourceValue *value) {
     AsExprNode *cast = &node->as.as_expr;
     XrXirType type=XR_XIR_UNIT;SourceValue input;XrHirCastTarget target;
@@ -2592,6 +2638,21 @@ static bool source_conditional_plan(SourceContext *ctx,AstNode *node,XrXirType y
         !source_conversion_plan(ctx,node,no,(SourceExpectedType){true,common, false, !hint.present || hint.inferred},&recipe.no)) return false;
     *output=recipe;return true;
 }
+/* A bare null has no type. A known value in the other arm supplies its
+ * Nullable context without running or rewriting either arm. */
+static bool source_conditional_nullable_hint(SourceContext *ctx, SourceExpressionPlan *plan,
+    SourceExpectedType *expected) {
+    if (expected->present) return true;
+    bool yes_null = source_null_literal(ctx, plan->left);
+    bool no_null = source_null_literal(ctx, plan->right);
+    if (yes_null == no_null) return ctx->diagnostic.status == XR_XIR_OK;
+    const SourceExpressionPlan *present = yes_null ? plan->right : plan->left;
+    if (!present->type_ready) return true;
+    XrXirType type = present->ground_type;
+    if (!xr_xir_type_is_nullable(&ctx->types, type) && !source_nullable_type(ctx, type, &type)) return false;
+    *expected = (SourceExpectedType){.present=true,.type=type,.inferred=true};
+    return true;
+}
 static bool source_conditional(SourceContext *ctx, AstNode *node, SourceExpectedType expected, SourceValue *value) {
     SourceValue condition, yes, no;
     SourceExpressionPlan *plan=ctx->active_expression;
@@ -2599,6 +2660,7 @@ static bool source_conditional(SourceContext *ctx, AstNode *node, SourceExpected
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"conditional has no collected operands");
     if (!source_plan_binary_prepare(ctx,plan,expected,true)) return false;
     if (!plan->conditional) {
+        if (!source_conditional_nullable_hint(ctx, plan, &expected)) return false;
         if (!plan->left->type_ready) plan->left->expected=expected;
         if (!plan->right->type_ready) plan->right->expected=expected;
     }
@@ -3248,21 +3310,37 @@ static bool source_unreachable_statement(SourceContext *ctx, AstNode *node);
 #include "xxir_source_statements.inc.c"
 static bool source_core_result_scope(SourceContext *ctx, AstNode *node, uint32_t index) {
     FunctionDeclNode *decl = &node->as.function_decl;
-    if (decl->type_param_count || decl->param_count != 2 || !decl->params || !decl->params[0] || !decl->params[0]->type)
+    bool throws = index == 4;
+    uint32_t count = throws ? 2 : 1;
+    const XrXirGeneric declared = ctx->generics[index];
+    if (declared.parameter_count != count - 1 || decl->param_count != 2 ||
+        !decl->params || !decl->params[0] || !decl->params[0]->type ||
+        (throws && (!declared.constraints || declared.constraints[0].markers != XR_XIR_CONSTRAINT_ERROR ||
+            declared.constraints[0].interfaces || declared.constraints[0].interface_count)))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"core action result scope is invalid");
     XrTypeRef *action = decl->params[0]->type;
     XrTypeRef *result = action->kind == XR_TREF_FUNCTION && action->nchildren == 1 && action->children ? action->children[0] : NULL;
     if (!result || result->kind != XR_TREF_NAMED || !result->name || !source_text_same(ctx, NULL, result->name, "R") || result->nchildren)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"core callback result annotation is invalid");
-    XrGenericParam **parameters = source_alloc(ctx,1,sizeof(*parameters));
+    XrGenericParam **parameters = source_alloc(ctx,count,sizeof(*parameters));
     XrGenericParam *parameter = source_alloc(ctx,1,sizeof(*parameter));
-    XrXirConstraint *constraint = source_alloc(ctx,1,sizeof(*constraint));
-    uint32_t *kinds = source_alloc(ctx,1,sizeof(*kinds));
-    if (!parameters || !parameter || !constraint || !kinds) return false;
-    parameter->name = (char *)result->name; parameters[0] = parameter; kinds[0] = XR_XIR_BINDER_RESULT_VARIABLE;
+    XrXirConstraint *constraints = source_alloc(ctx,count,sizeof(*constraints));
+    uint32_t *kinds = source_alloc(ctx,count,sizeof(*kinds));
+    if (!parameters || !parameter || !constraints || !kinds) return false;
+    parameter->name = (char *)result->name;
+    parameters[0] = parameter;
+    kinds[0] = XR_XIR_BINDER_RESULT_VARIABLE;
+    if (throws) {
+        parameters[1] = decl->type_params[0];
+        constraints[1] = declared.constraints[0];
+        kinds[1] = XR_XIR_BINDER_TYPE;
+    }
     SourceFunction *body = &ctx->bodies[index];
-    body->type_parameters = parameters; body->type_parameter_count = 1; body->generic_owner = body->declaration;
-    ctx->generics[index] = (XrXirGeneric){constraint,1,NULL,0,kinds}; ctx->has_generics = true;
+    body->type_parameters = parameters;
+    body->type_parameter_count = count;
+    body->generic_owner = body->declaration;
+    ctx->generics[index] = (XrXirGeneric){constraints,count,NULL,0,kinds};
+    ctx->has_generics = true;
     return true;
 }
 static bool source_test_role(SourceContext *ctx, AstNode *node, XrXirFunctionIdentity *identity) {
@@ -3425,6 +3503,7 @@ static bool source_resolved_identity(SourceContext *ctx, const XrModuleSpec *spe
 #include "xxir_source_crypto.inc.c"
 #include "xxir_source_math.inc.c"
 #include "xxir_source_sys.inc.c"
+#include "xxir_source_net.inc.c"
 #include "xxir_source_path_native.inc.c"
 #include "xxir_source_os.inc.c"
 #include "xxir_source_io.inc.c"
@@ -3598,6 +3677,14 @@ static bool collect_declarations(SourceContext *ctx) {
         if(natives>UINT32_MAX-capacity)return source_fail(ctx,NULL,XR_XIR_OVERFLOW,"Path native callable capacity overflow");
         capacity+=natives;
     }
+    for (uint32_t m = 0; m < count; ++m) {
+        if (!source_request_poll(ctx, NULL)) return false;
+        if (!source_net_module(ctx, m)) continue;
+        const uint32_t natives = XR_NATIVE_CALLABLE_NET_ACCEPT_DEADLINE - XR_NATIVE_CALLABLE_NET_RESOLVE_ALL + 1;
+        if (natives > UINT32_MAX - capacity)
+            return source_fail(ctx, NULL, XR_XIR_OVERFLOW, "net native callable capacity overflow");
+        capacity += natives;
+    }
     if (!ctx->core_factory && capacity <= UINT32_MAX - 9) capacity += 9;
     if (readers>UINT32_MAX-capacity) return source_fail(ctx,NULL,XR_XIR_BUDGET,"binding reader capacity exhausted");
     capacity+=readers;
@@ -3682,7 +3769,7 @@ static bool collect_declarations(SourceContext *ctx) {
             if (p->kind == SOURCE_IMPORT && !source_import_selectors(ctx,p)) return false;
     }
     return source_unicode_declare(ctx) && source_crypto_declare(ctx) && source_mem_declare(ctx) &&
-        source_math_declare(ctx) && source_sys_declare(ctx) && source_os_declare(ctx) && source_io_declare(ctx) &&
+        source_math_declare(ctx) && source_sys_declare(ctx) && source_net_declare(ctx) && source_os_declare(ctx) && source_io_declare(ctx) &&
         source_runtime_declare(ctx) && source_path_native_declare(ctx);
 }
 static bool source_parameter_promise(SourceContext *ctx, uint32_t function, uint32_t parameter) {

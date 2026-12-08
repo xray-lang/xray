@@ -18,7 +18,8 @@
 
 static inline size_t xrt_backing_array_stride(XrtBackingArrayKind kind) {
     static const size_t strides[XRT_BACKING_ARRAY_COUNT] = {
-        sizeof(int64_t), sizeof(XrtManagedHeader *), sizeof(uint8_t), sizeof(uint64_t), sizeof(double), sizeof(uint8_t)};
+        sizeof(int64_t), sizeof(XrtManagedHeader *), sizeof(uint8_t), sizeof(uint64_t),
+        sizeof(double), sizeof(uint8_t), sizeof(uint32_t), sizeof(uint32_t)};
     return (unsigned)kind < XRT_BACKING_ARRAY_COUNT ? strides[kind] : 0;
 }
 

@@ -65,7 +65,7 @@ static bool c_i64_ref_point(LirC *c, const XrLirInstructionView *v) {
 }
 static bool c_callable_point(LirC *c, const XrLirInstructionView *v) {
     return v->op == XR_LIR_FUNCTION_REF || v->op == XR_LIR_CALL_INDIRECT ||
-        v->op == XR_LIR_FUNCTION_WEAKEN || v->op == XR_LIR_FUNCTION_SCOPE_ENTER ||
+        v->op == XR_LIR_INVOKE_INDIRECT || v->op == XR_LIR_FUNCTION_WEAKEN || v->op == XR_LIR_FUNCTION_SCOPE_ENTER ||
         v->op == XR_LIR_FUNCTION_SCOPE_LEAVE || v->op == XR_LIR_FUNCTION_BIND ||
         (v->op == XR_LIR_CELL_NEW && v->type == XR_LIR_I64_CELL) ||
         ((v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE) &&
@@ -153,7 +153,8 @@ static bool c_callable_admit(LirC *c, const XrLirInstructionView *v) {
                             c_error(c,XR_LIR_C_UNSUPPORTED,"escaping callable capture has no owning lifetime"); return false;
                         }
                     }
-                    if (!scalar && type != XR_LIR_MAP_STRING_I64 && !callable && !c_cell_type(c,type,NULL)) {
+                    if (!scalar && type != XR_LIR_MAP_STRING_I64 && !callable && !c_cell_type(c,type,NULL) &&
+                        !xr_lir_json_scalar_type(c->request->module,type)) {
                         c_error(c,XR_LIR_C_UNSUPPORTED,"escaping capture has no admitted environment value plan"); return false;
                     }
                     continue;
@@ -200,7 +201,8 @@ static void c_callable_parameters(LirC *c, XrLirCallableType signature, bool nam
 }
 static void c_callable_error_parameters(LirC *c, XrLirCallableType signature, bool owned, bool names) {
     if (!signature.throws) return;
-    if (!owned) c_format(c, ", %s *%s", c_type(c, signature.result), names ? "success" : "");
+    if (!owned && signature.result != XR_LIR_UNIT)
+        c_format(c, ", %s *%s", c_type(c, signature.result), names ? "success" : "");
     c_format(c, ", %s *%s", c_type(c, signature.error_type), names ? "error" : "");
 }
 #include "xlir_c_callable_values.inc.c"
@@ -483,7 +485,7 @@ static void c_callable_entries(LirC *c) {
         }
         if (signature.throws) {
             if (owned || target.parameter_count) c_text(c, ", ");
-            if (!owned) c_text(c, "success, ");
+            if (!owned && signature.result != XR_LIR_UNIT) c_text(c, "success, ");
             c_text(c, "error");
         }
         c_text(c, void_result ? ");\n    return;\n}\n" : ");\n}\n");

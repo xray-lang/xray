@@ -900,6 +900,67 @@ static void nested_dynamic_sums(void) {
     xrt_value_plan_drop(number); xrt_value_plan_drop(text); fixture_done(&f);
     puts("nested dynamic sums, zero-width tags and retain rollback passed");
 }
+static void record_with_string_array_enum(void) {
+    Fixture f; fixture_init(&f, SIZE_MAX, true);
+    XrtValuePlan *array = reference(&f, XRT_VALUE_ARRAY_STRING), *text = reference(&f, XRT_VALUE_STRING);
+    XrtValueSlotSpec member = {array,8,NULL,0,0};
+    XrtValueSumVariantSpec variants[] = {{0,0},{0,1}};
+    XrtValuePlan *choice = sum_plan(&f, 1, 8, 16, &member, 1, variants, 2, true);
+    CHECK(choice);
+    XrtValueSlotSpec fields[] = {{choice,0,"header",6,0},{text,16,"label",5,0}};
+    size_t offsets[] = {16};
+    XrtValuePlanSpec row = {.kind=XRT_VALUE_RECORD, .size=24, .alignment=8, .fields=fields, .field_count=2,
+        .owned_offsets=offsets, .owned_count=1};
+    XrtValuePlan *record = NULL;
+    STATUS(xrt_value_plan_new(f.billing, &row, &record), XRT_MANAGED_ARGUMENT);
+    CHECK(!record);
+    row.dynamic_owners = true;
+    OK(xrt_value_plan_new(f.billing, &row, &record));
+
+    XrtManagedHeader *label = owned_string(&f, "label"), *strings = NULL, *wrong = NULL;
+    int64_t number = 7;
+    OK(xrt_array_backing_string_create(f.frame, 0, &f.types, NULL, 0, 1));
+    OK(xrt_managed_slot_take(f.frame, 0, &strings));
+    OK(xrt_array_backing_i64_create(f.frame, 1, &f.types, &number, 1, 1));
+    OK(xrt_managed_slot_borrow(f.frame, 1, &wrong));
+    alignas(8) unsigned char source[24] = {0}, copy[24] = {0}, moved[24] = {0};
+    source[0] = 1;
+    put_owner(source, 8, wrong);
+    put_owner(source, 16, label);
+    STATUS(xrt_value_copy_empty(record, source, copy), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_value_move_empty(record, source, moved), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_value_publish(record, source, f.billing), XRT_MANAGED_ARGUMENT);
+    CHECK(all_zero(copy, sizeof(copy)) && all_zero(moved, sizeof(moved)));
+    CHECK(get_owner(source, 8) == wrong && xr_signed_rc_read(&wrong->references) == 1 &&
+        xr_signed_rc_read(&label->references) == 1);
+
+    put_owner(source, 8, strings);
+    source[0] = 0;
+    CHECK(owners_seen(record, source, XRT_MANAGED_OK) == 1);
+    source[0] = 1;
+    CHECK(owners_seen(record, source, XRT_MANAGED_OK) == 2);
+    source[0] = 2;
+    CHECK(owners_seen(record, source, XRT_MANAGED_ARGUMENT) == 0);
+    source[0] = 1;
+    atomic_store(&label->references, INT32_MAX);
+    STATUS(xrt_value_copy_empty(record, source, copy), XRT_MANAGED_REFCOUNT);
+    CHECK(all_zero(copy, sizeof(copy)) && xr_signed_rc_read(&strings->references) == 1);
+    atomic_store(&label->references, 1);
+
+    OK(xrt_value_copy_empty(record, source, copy));
+    CHECK(xr_signed_rc_read(&strings->references) == 2 && xr_signed_rc_read(&label->references) == 2);
+    OK(xrt_value_move_empty(record, copy, moved));
+    CHECK(all_zero(copy, sizeof(copy)) && get_owner(moved, 8) == strings && get_owner(moved, 16) == label);
+    xrt_value_drop(record, moved);
+    CHECK(all_zero(moved, sizeof(moved)) && xr_signed_rc_read(&strings->references) == 1 &&
+        xr_signed_rc_read(&label->references) == 1);
+    xrt_value_drop(record, source);
+    CHECK(all_zero(source, sizeof(source)));
+    xrt_value_plan_drop(record); xrt_value_plan_drop(choice);
+    xrt_value_plan_drop(array); xrt_value_plan_drop(text);
+    fixture_done(&f);
+}
+
 static void dynamic_sum_image(void) {
     Fixture f; fixture_init(&f, SIZE_MAX, false);
     XrtValueImageType types[2] = {
@@ -1257,14 +1318,14 @@ static void nested_matrix_keeps_exact_backing(XrtValueKind kind) {
     OK(xrt_managed_slot_borrow(fixture.frame, 2, &stored));
     const XrtPlace binding = {.frame=fixture.frame,.slot=2,.nulls=XRT_PLACE_NONNULL};
     baseline = xrt_billing_owner_stats(fixture.billing);
-    STATUS(xrt_array_backing_inline_aggregate_append(binding, 3, rows, row_plan, &wrong_row), XRT_MANAGED_ARGUMENT);
+    STATUS(xrt_array_backing_inline_aggregate_append(binding, fixture.frame, 3, rows, row_plan, &wrong_row), XRT_MANAGED_ARGUMENT);
     XrtManagedHeader *current = NULL, *temporary = NULL;
     OK(xrt_managed_slot_borrow(fixture.frame, 2, &current));
     OK(xrt_managed_slot_borrow(fixture.frame, 3, &temporary));
     CHECK(!temporary && current == stored && ((const XrtArrayBacking *)current)->length == 1 &&
         xr_signed_rc_read(&wrong_row->references) == 1);
     same_bill(&fixture, baseline);
-    OK(xrt_array_backing_inline_aggregate_append(binding, 3, rows, row_plan, &row));
+    OK(xrt_array_backing_inline_aggregate_append(binding, fixture.frame, 3, rows, row_plan, &row));
     CHECK(((const XrtArrayBacking *)current)->length == 2);
 
     if (kind == XRT_VALUE_ARRAY_BOOL) {
@@ -1307,6 +1368,7 @@ int main(void) {
     inline_owners(); retain_failure_and_alias(); nullable_values(); typed_metadata_and_code(); function_shape_admission();
     failures_and_admission(); deep_metadata();
     dynamic_sum_admission(); dynamic_sum_values(); optional_dynamic_sum(); nested_dynamic_sums(); dynamic_sum_image();
+    record_with_string_array_enum();
     json_scalar_image(); path_segment_array_image(); nested_array_aggregate_fields();
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_F64);
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_BOOL);

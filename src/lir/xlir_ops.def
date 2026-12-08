@@ -151,7 +151,7 @@ XR_LIR_OP(HOST_FILE_CLOSE, "host_file_close", 1)
 XR_LIR_OP(HOST_FILE_WRITE, "host_file_write", 3)
 XR_LIR_OP(HOST_PATH_CLASS, "host_path_class", 1)
 XR_LIR_OP(HOST_FILE_READ, "host_file_read", 2)
-XR_LIR_OP(HOST_ENV_GET, "host_env_get", 1)
+XR_LIR_OP(HOST_OPTIONAL_STRING_QUERY, "host_optional_string_query", -1)
 XR_LIR_OP(HOST_TEXT_RESULT, "host_text_result", 1)
 /* A registered directory operation consumes a Path String borrow or a root token. */
 XR_LIR_OP(HOST_DIRECTORY, "host_directory", 1)
@@ -232,7 +232,8 @@ XR_LIR_OP(CHANNEL_RECV, "channel_recv", 1)
 /* Ordered, typed arms. AFTER appends milliseconds. The result's first field
  * selects the source arm, and subsequent nullable fields carry received data. */
 XR_LIR_OP(CHANNEL_SELECT, "channel_select", -1)
-XR_LIR_OP(SLEEP, "sleep", 1)
+/* No duration is the cooperative scheduler wait. A duration arms a timer. */
+XR_LIR_OP(SLEEP, "sleep", -1)
 XR_LIR_OP(CHANNEL_RECV_OR, "channel_recv_or", 2)
 XR_LIR_OP(CHANNEL_SEND_TIMEOUT, "channel_send_timeout", 3)
 XR_LIR_OP(CHANNEL_RECV_TIMEOUT, "channel_recv_timeout", 2)
@@ -272,7 +273,7 @@ XR_LIR_OP(CHANNEL_SEND_RAISE, "channel_send_raise", 0)
 XR_LIR_OP(TASK_LOCAL_LOOKUP, "task_local_lookup", 1)
 XR_LIR_OP(TASK_LOCAL_PUSH, "task_local_push", 2)
 XR_LIR_OP(TASK_LOCAL_POP, "task_local_pop", 0)
-XR_LIR_OP(SLEEP_GUARD, "sleep_guard", 1)
+XR_LIR_OP(SLEEP_GUARD, "sleep_guard", -1)
 XR_LIR_OP(SLEEP_RAISE, "sleep_raise", 0)
 XR_LIR_OP(CHECKED_CHANNEL_NEW, "checked_channel_new", 1)
 XR_LIR_OP(CHECKED_CHANNEL_FIELD, "checked_channel_field", 1)
@@ -316,3 +317,49 @@ XR_LIR_OP(INVOKE_INDIRECT, "invoke_indirect", -1)
 XR_LIR_OP(FIXED_ARRAY_UPDATE, "fixed_array_update", 3)
 XR_LIR_OP(HOST_STRING_QUERY, "host_string_query", 0)
 XR_LIR_OP(HOST_PROCESS_EXIT, "host_process_exit", 1)
+XR_LIR_OP(STRING_RUNES, "string_runes", 1)
+/* Give up one scheduler turn, with no dependency or guest result. */
+XR_LIR_OP(TASK_YIELD, "task_yield", 0)
+XR_LIR_OP(TASK_TRACK, "task_track", 1)
+XR_LIR_OP(RUNE_ORDINAL, "rune_ordinal", 1)
+/* A single back-reference edit of a mutable Array<u8> Class field. */
+XR_LIR_OP(CLASS_ARRAY_REPEAT_BYTES, "class_array_repeat_bytes", 3)
+XR_LIR_OP(NET_RESOLVE, "net_resolve", 1)
+XR_LIR_OP(UNICODE_PROPERTY_ID, "unicode_property_id", 1)
+XR_LIR_OP(UNICODE_HAS_PROPERTY, "unicode_has_property", 2)
+XR_LIR_OP(CLASS_ARRAY_SET, "class_array_set", 3)
+/* Appending through a borrowed Class field may fail. Success produces no
+ * value, and the cleanup edge receives the original managed status. */
+XR_LIR_OP(CHECKED_CLASS_ARRAY_PUSH, "checked_class_array_push", 2)
+/* Certified cleanup body. Borrow its first Class formal and clear the
+ * immutable Atomic<Boolean> field with Release. High bits name an optional
+ * enclosing immutable Class field, one-based. */
+XR_LIR_OP(CLEANUP_CLASS_BOOL_CLEAR, "cleanup_class_bool_clear", 1)
+XR_LIR_OP(CHECKED_CLASS_ARRAY_SHIFT_I64, "checked_class_array_shift_i64", 1)
+XR_LIR_OP(NET_CONNECT, "net_connect", 3)
+XR_LIR_OP(NET_CONN_CODE, "net_conn_code", 1)
+/* Borrow the first Class formal for an i64 read-modify-write. The high
+ * bits name its atomic field, the low word names the operation and order. */
+XR_LIR_OP(CLASS_ATOMIC_I64_RMW, "class_atomic_i64_rmw", 2)
+/* A borrowed synchronous direct call whose private result carries managed failure. */
+XR_LIR_OP(CHECKED_DIRECT_CALL, "checked_direct_call", 1)
+XR_LIR_OP(CLASS_ARRAY_PUSH_STATUS, "class_array_push_status", 2)
+/* An inline i64 optional either produces its scalar or enters a null landing. */
+XR_LIR_OP(CHECKED_NULLABLE_I64_UNWRAP, "checked_nullable_i64_unwrap", 1)
+XR_LIR_OP(NET_CONN_CLOSE, "net_conn_close", 1)
+XR_LIR_OP(NET_LISTEN, "net_listen", 3)
+XR_LIR_OP(NET_LISTENER_PORT, "net_listener_port", 1)
+XR_LIR_OP(NET_LISTENER_CLOSE, "net_listener_close", 1)
+XR_LIR_OP(HOST_IDENTITY_QUERY, "host_identity_query", 0)
+XR_LIR_OP(HOST_LOAD_AVERAGE, "host_load_average", 0)
+XR_LIR_OP(HOST_PROCESS_SIGNAL, "host_process_signal", 2)
+XR_LIR_OP(HOST_ENVIRONMENT_EDIT, "host_environment_edit", -1)
+/* An activation-scoped borrow of a mutable slot holding the exact Class. */
+XR_LIR_OP(CLASS_REF_STATE, "class_ref_state", 1)
+XR_LIR_OP(NET_ACCEPT, "net_accept", 1)
+XR_LIR_OP(NET_ACCEPT_DEADLINE, "net_accept_deadline", 2)
+XR_LIR_OP(HOST_ENVIRONMENT_SNAPSHOT, "host_environment_snapshot", 0)
+XR_LIR_OP(BUFFER_ALLOC, "buffer_alloc", -1)
+XR_LIR_OP(BUFFER_LENGTH, "buffer_length", 1)
+XR_LIR_OP(HOST_CHDIR, "host_chdir", 1)
+XR_LIR_OP(BUFFER_BORROW_PTR, "buffer_borrow_ptr", 1)

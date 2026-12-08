@@ -1646,8 +1646,13 @@ static void test_owned_diagnostic_and_rejection(void) {
     m = test_sum();
     OK(xr_lir_function_at(m, 2, &root));
     CHECK(xr_rbc_compile(m, root, &program, &diagnostic) == XR_RBC_COMPILE_OK);
-    CHECK(xr_rbc_program_view(program)->native_count == XR_RBC_NATIVE_COUNT &&
-        xr_rbc_program_view(program)->natives[0] == XR_RBC_NATIVE_PRINT_I64);
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    CHECK(module->native_count == XR_RBC_NATIVE_COUNT - 2 &&
+        module->natives[0] == XR_RBC_NATIVE_PRINT_I64);
+    for (size_t n = 0; n < module->native_count; ++n) {
+        CHECK(module->natives[n] != XR_RBC_NATIVE_RUNTIME_LIVE_BYTES);
+        CHECK(module->natives[n] != XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS);
+    }
     xr_lir_module_destroy(m);
     xr_rbc_program_destroy(program);
     program = NULL;
@@ -1856,7 +1861,7 @@ static void test_f64_constants_and_refusals(void) {
 static void test_function_refusal_location(void) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
-    XrLirType parameter = XR_LIR_U32;
+    XrLirType parameter = XR_LIR_U16;
     XrLirFunction f = test_function(m, "refused_root", &parameter, 1, XR_LIR_I64);
     XrLirBlock b = test_block(m, f, NULL, 0);
     OK(xr_lir_set_entry(m, f, b));
@@ -1872,9 +1877,35 @@ static void test_function_refusal_location(void) {
     CHECK(xr_rbc_compile(m, f, &program, &diagnostic) == XR_RBC_COMPILE_UNSUPPORTED);
     CHECK(!program);
     xr_lir_module_destroy(m);
-    CHECK(strstr(diagnostic.message, "U32") != NULL);
+    CHECK(!strcmp(diagnostic.message, "value type is not an admitted scalar"));
     CHECK(!strcmp(diagnostic.path, "function-refusal.xr") && diagnostic.line == 4 &&
         diagnostic.column == 5 && diagnostic.function == f.id && diagnostic.instruction == 2);
+}
+
+static void test_rune_host_arguments(void) {
+    XrLirModule *m = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    XrLirType type = XR_LIR_RUNE;
+    XrLirFunction f = test_function(m, "rune_identity", &type, 1, type);
+    XrLirBlock b = test_block(m, f, NULL, 0);
+    OK(xr_lir_set_entry(m, f, b));
+    test_return(m, b, parameter(m, f, 0));
+    OK(xr_lir_module_finish(m, NULL));
+    XrRbcProgram *program = compile(m, f);
+
+    const uint64_t valid[] = {0, UINT64_C(0x1f600), UINT64_C(0x10ffff)};
+    for (size_t i = 0; i < sizeof(valid) / sizeof(valid[0]); ++i)
+        CHECK(run(program, &valid[i], 1) == valid[i]);
+
+    const uint64_t invalid[] = {UINT64_C(0xd800), UINT64_C(0x110000),
+        UINT64_C(0x100000041), UINT64_MAX};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        XrRbcExecution *execution = NULL;
+        CHECK(xr_rbc_program_prepare(program, &invalid[i], 1, &execution) == XR_RBC_INVALID);
+        CHECK(!execution);
+    }
+    xr_rbc_program_destroy(program);
+    xr_lir_module_destroy(m);
 }
 
 static XrRbcProgram *panic_program(XrLirOp op, bool unknown, const char *path, unsigned located) {
@@ -2738,6 +2769,7 @@ int main(void) {
     test_unused_and_invalid();
     test_owned_diagnostic_and_rejection();
     test_function_refusal_location();
+    test_rune_host_arguments();
     test_i64_to_f64_admission();
     test_f64_constants_and_refusals();
     puts("lir_bytecode: passed");

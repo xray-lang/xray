@@ -276,6 +276,7 @@ configure_file(
     "${CMAKE_SOURCE_DIR}/include/xray_version.h.in"
     "${CMAKE_SOURCE_DIR}/include/xray_version.h"
     @ONLY
+    NEWLINE_STYLE LF
 )
 
 # ============================================================================
@@ -330,6 +331,7 @@ add_custom_command(
             ${CMAKE_SOURCE_DIR}/stdlib/types/bool.xr
             ${CMAKE_SOURCE_DIR}/stdlib/types/rune.xr
             ${CMAKE_SOURCE_DIR}/stdlib/types/thread.xr
+            ${CMAKE_SOURCE_DIR}/stdlib/types/coroutine.xr
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/builtin_symbols.def
             ${CMAKE_SOURCE_DIR}/stdlib/json/types.xr
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/task_local.xr
@@ -1437,7 +1439,9 @@ if(_XRAY_STDLIB_PRODUCER_RUNNABLE)
         VERBATIM)
     add_library(xray_stdlib_scalar_export STATIC ${_XRAY_STDLIB_SCALAR_EXPORT_SOURCES}
         $<TARGET_OBJECTS:xray_native_runtime_objects>)
-    if(NOT WIN32)
+    if(WIN32)
+        target_link_libraries(xray_stdlib_scalar_export PRIVATE ws2_32)
+    else()
         target_link_libraries(xray_stdlib_scalar_export PRIVATE m)
     endif()
     set_target_properties(xray_native_runtime PROPERTIES OUTPUT_NAME xray_native_runtime_bootstrap)
@@ -1519,7 +1523,7 @@ endif()
 # Direct generated-C clients and the CLI use the same runtime archive.
 set(XRAY_NATIVE_RUNTIME_LINK_INPUTS "$<TARGET_FILE:${_native_link_target}>")
 if(WIN32)
-    list(APPEND XRAY_NATIVE_RUNTIME_LINK_INPUTS advapi32.lib userenv.lib)
+    list(APPEND XRAY_NATIVE_RUNTIME_LINK_INPUTS ws2_32.lib advapi32.lib userenv.lib)
 endif()
 set(_native_crt_name "$<TARGET_GENEX_EVAL:xray_native_runtime_objects,$<TARGET_PROPERTY:xray_native_runtime_objects,MSVC_RUNTIME_LIBRARY>>")
 set(_native_crt "$<IF:$<STREQUAL:${_native_crt_name},MultiThreaded>,0,$<IF:$<STREQUAL:${_native_crt_name},MultiThreadedDebug>,1,$<IF:$<STREQUAL:${_native_crt_name},MultiThreadedDebugDLL>,3,2>>>")
@@ -1547,7 +1551,7 @@ install(FILES include/xray_native_runtime.h include/xray_native_state.h include/
     include/xray_native_managed.h include/xray_native_managed_root.h include/xray_native_place.h
     include/xray_native_value_image.h include/xray_native_values.h include/xray_native_string_value.h
     include/xray_native_function.h include/xray_native_task.h include/xray_native_task_array.h include/xray_native_channel.h
-    include/xray_native_iterator.h
+    include/xray_native_iterator.h include/xray_native_resolve.h include/xray_native_connect.h
     DESTINATION lib/xray/native/include COMPONENT XrayRuntime)
 
 if(BUILD_TESTS)

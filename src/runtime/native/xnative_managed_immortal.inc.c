@@ -89,6 +89,7 @@ XR_FUNCDEF void xrt_managed_immortal_release(XrtManagedHeader *const *nodes, siz
         XrtBillingOwner *owner = ops->billing;
         size_t bytes;
         XR_CHECK(allocation_extent(ops->plan, value, &bytes), "a marked extent stays representable");
+        live_value_retire(value, bytes);
         billing_free_aligned(owner, value, bytes, ops->plan->spec.alignment);
         object_refs_drop(ops);
     }
@@ -213,7 +214,7 @@ static XrtManagedStatus thaw_expand(XrtManagedPublication *seen, ThawCopies *cop
     if (status == XRT_MANAGED_OK && spec->thaw_payload) status = spec->thaw_payload(value, spec->code.context);
     return status;
 }
-XR_FUNCDEF XrtManagedStatus xrt_managed_thaw(XrtManagedHeader **slot) {
+static XrtManagedStatus managed_thaw(XrtManagedHeader **slot, bool shared) {
     if (!slot) return XRT_MANAGED_ARGUMENT;
     if (!*slot) return XRT_MANAGED_OK;
     if (!(*slot)->ops) return XRT_MANAGED_ARGUMENT;
@@ -223,7 +224,14 @@ XR_FUNCDEF XrtManagedStatus xrt_managed_thaw(XrtManagedHeader **slot) {
     XrtManagedStatus status = thaw_slot(&seen, &copies, slot);
     for (size_t index = 0; status == XRT_MANAGED_OK && index < seen.count; ++index)
         status = thaw_expand(&seen, &copies, publication_nodes(&seen)[index]);
+    if (status == XRT_MANAGED_OK && shared) status = xrt_managed_publication_apply(&seen);
     thaw_copies_discard(&copies);
     xrt_managed_publication_discard(&seen);
     return status;
+}
+XR_FUNCDEF XrtManagedStatus xrt_managed_thaw(XrtManagedHeader **slot) {
+    return managed_thaw(slot, false);
+}
+XR_FUNCDEF XrtManagedStatus xrt_managed_thaw_shared(XrtManagedHeader **slot) {
+    return managed_thaw(slot, true);
 }

@@ -87,7 +87,8 @@ XRAY_API XrtModuleStatus xrt_module_initialize(XrtModuleState *, uint32_t slot, 
  * count values. Failure preserves prior construction. */
 XRAY_API XrtModuleStatus xrt_module_initialize_i64_group(XrtModuleState *, uint32_t first,
     uint32_t count, const void *values, size_t value_size);
-/* Publish a tuple of i64, f64 and bool slots, with natural field and trailing alignment. */
+/* Publish a tuple of i64, f64, bool and i64? slots with natural field and
+ * trailing alignment. Every nullable tag is checked before any publication. */
 XRAY_API XrtModuleStatus xrt_module_initialize_scalar_group(XrtModuleState *, uint32_t first,
     uint32_t count, const void *values, size_t value_size);
 /* Snapshot the two endpoint owners and publish both immutable slots together.
@@ -148,12 +149,12 @@ typedef void (*XrtSynchronousStateRoot)(void *context, XrtModuleState *state);
  * Both setup failures and guest failures retire all owners before reporting.
  * The callback synchronously borrows state; retaining a capability is invalid. */
 XRAY_API void xrt_run_standalone_state(const XrtSourceMap *, XrtSynchronousStateRoot,
-    void *context, const XrtModuleLayoutSpec *);
+    void *context, const XrtModuleLayoutSpec *, uint32_t flags);
 /* A program whose admitted code contains a nullable-text host leaf runs under
  * this entry: the process owns the receiving binding that leaf publishes into
  * and reports an unresolved rollback instead of returning it. */
 XRAY_API void xrt_run_standalone_state_receiving_temp(const XrtSourceMap *, XrtSynchronousStateRoot,
-    void *context, const XrtModuleLayoutSpec *);
+    void *context, const XrtModuleLayoutSpec *, uint32_t flags);
 
 #ifdef __cplusplus
 }

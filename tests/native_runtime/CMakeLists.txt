@@ -419,7 +419,16 @@ set_tests_properties(native_clock_standalone PROPERTIES LABELS "unit;native-runt
 add_test(NAME native_offset_scope COMMAND test_native_clock offset)
 set_tests_properties(native_offset_scope PROPERTIES LABELS "unit;native-runtime;fast" TIMEOUT 30)
 
-add_executable(test_native_sched_tasks test_sched_tasks.c)
+# Supply the scheduler test's gated hostname entry point and the real OS
+# implementation in the test executable. Production keeps its original symbol.
+set(sched_resolver_provider "${PROJECT_SOURCE_DIR}/src/os/os_net_resolve.c")
+set_property(SOURCE "${sched_resolver_provider}" PROPERTY COMPILE_DEFINITIONS
+    xr_os_resolve_hostname=xr_test_os_resolve_hostname)
+if(NOT WIN32)
+    set_property(SOURCE "${sched_resolver_provider}" APPEND PROPERTY COMPILE_DEFINITIONS
+        _POSIX_C_SOURCE=200809L)
+endif()
+add_executable(test_native_sched_tasks test_sched_tasks.c test_sched_resolver.c "${sched_resolver_provider}")
 target_link_libraries(test_native_sched_tasks PRIVATE xray_native_runtime)
 target_include_directories(test_native_sched_tasks PRIVATE "${PROJECT_SOURCE_DIR}/src")
 set_target_properties(test_native_sched_tasks PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
@@ -430,6 +439,38 @@ else()
 endif()
 add_test(NAME native_sched_tasks COMMAND test_native_sched_tasks)
 set_tests_properties(native_sched_tasks PROPERTIES TIMEOUT 30 LABELS "unit;native-runtime;concurrency")
+add_test(NAME native_sched_resolver COMMAND test_native_sched_tasks --resolver)
+set_tests_properties(native_sched_resolver PROPERTIES TIMEOUT 30 LABELS "unit;native-runtime;concurrency")
+set(sched_connect_provider "${PROJECT_SOURCE_DIR}/src/os/os_net_connect.c")
+if(WIN32)
+    set(sched_connect_provider "${PROJECT_SOURCE_DIR}/src/os/win/net_connect_win.c")
+endif()
+set_property(SOURCE "${sched_connect_provider}" PROPERTY COMPILE_DEFINITIONS xr_os_connect_open=xr_test_os_connect_open)
+set(sched_listener_provider "${PROJECT_SOURCE_DIR}/src/os/os_net_listener.c")
+set_property(SOURCE "${sched_listener_provider}" PROPERTY COMPILE_DEFINITIONS xr_os_listener_open=xr_test_os_listener_open)
+set(sched_accept_provider "${PROJECT_SOURCE_DIR}/src/os/os_net_accept.c")
+set_property(SOURCE "${sched_accept_provider}" PROPERTY COMPILE_DEFINITIONS
+    xr_os_accept_await=xr_test_os_accept_await xr_os_accept_poller_wait=xr_test_os_accept_poller_wait)
+add_executable(test_native_connect test_native_connect.c test_native_listener.c
+    "${sched_listener_provider}" "${sched_connect_provider}" "${sched_accept_provider}")
+target_link_libraries(test_native_connect PRIVATE xray_native_runtime)
+target_include_directories(test_native_connect PRIVATE "${PROJECT_SOURCE_DIR}/src")
+set_target_properties(test_native_connect PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+if(MSVC)
+    target_compile_options(test_native_connect PRIVATE /W4 /WX /utf-8)
+    if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+        target_compile_options(test_native_connect PRIVATE /experimental:c11atomics)
+    endif()
+else()
+    target_compile_options(test_native_connect PRIVATE -Wall -Wextra -Werror -pedantic)
+endif()
+if(UNIX)
+    target_compile_definitions(test_native_connect PRIVATE _POSIX_C_SOURCE=200809L)
+    target_sources(test_native_connect PRIVATE test_native_exec_fd.c)
+    target_link_libraries(test_native_connect PRIVATE xray_toolchain_process)
+endif()
+add_test(NAME native_connect COMMAND test_native_connect)
+set_tests_properties(native_connect PROPERTIES TIMEOUT 30 LABELS "unit;native-runtime;concurrency")
 # The thread limit scaled down to 64, growing by 64 up to 256: one call past
 # the first limit stalls until the limit grows, without thousands of threads.
 add_test(NAME native_sched_blocking_scaled COMMAND test_native_sched_tasks --blocking-scaled-growth)
@@ -439,7 +480,8 @@ add_test(NAME native_sched_task_exit COMMAND "${XRAY_PYTHON}" "${CMAKE_CURRENT_S
     "$<TARGET_FILE:test_native_sched_tasks>")
 set_tests_properties(native_sched_task_exit PROPERTIES TIMEOUT 30 LABELS "unit;native-runtime;concurrency")
 
-add_executable(test_native_channel_endpoints test_channel_endpoints.c test_channel_rendezvous.c test_channel_task_wait.c test_channel_timeout.c test_channel_i64_suspend.c)
+add_executable(test_native_channel_endpoints test_channel_endpoints.c test_channel_rendezvous.c
+    test_channel_task_wait.c test_channel_timeout.c test_channel_i64_suspend.c test_channel_byte_suspend.c)
 target_include_directories(test_native_channel_endpoints PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(test_native_channel_endpoints PRIVATE xray_native_runtime)
 add_test(NAME native_channel_endpoints COMMAND test_native_channel_endpoints)

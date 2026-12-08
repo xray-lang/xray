@@ -19,24 +19,28 @@
 typedef enum XrtBackingArrayKind {
     XRT_BACKING_ARRAY_I64, XRT_BACKING_ARRAY_STRING,
     XRT_BACKING_ARRAY_U8, XRT_BACKING_ARRAY_U64, XRT_BACKING_ARRAY_F64,
-    XRT_BACKING_ARRAY_BOOL, XRT_BACKING_ARRAY_COUNT
+    XRT_BACKING_ARRAY_BOOL, XRT_BACKING_ARRAY_U32, XRT_BACKING_ARRAY_RUNE, XRT_BACKING_ARRAY_COUNT
 } XrtBackingArrayKind;
 
 static inline XrtBackingArrayKind xrt_backing_array_kind_from_value(XrtValueKind kind) {
     if (kind == XRT_VALUE_ARRAY_F64) return XRT_BACKING_ARRAY_F64;
     if (kind == XRT_VALUE_ARRAY_BOOL) return XRT_BACKING_ARRAY_BOOL;
+    if (kind == XRT_VALUE_ARRAY_RUNE) return XRT_BACKING_ARRAY_RUNE;
+    if (kind == XRT_VALUE_ARRAY_U32) return XRT_BACKING_ARRAY_U32;
     return xrt_value_kind_is_scalar_array(kind) ? (XrtBackingArrayKind)(kind - XRT_VALUE_ARRAY_I64) :
         XRT_BACKING_ARRAY_COUNT;
 }
 static inline XrtValueKind xrt_backing_array_value_kind(XrtBackingArrayKind kind) {
     if (kind == XRT_BACKING_ARRAY_F64) return XRT_VALUE_ARRAY_F64;
     if (kind == XRT_BACKING_ARRAY_BOOL) return XRT_VALUE_ARRAY_BOOL;
+    if (kind == XRT_BACKING_ARRAY_RUNE) return XRT_VALUE_ARRAY_RUNE;
+    if (kind == XRT_BACKING_ARRAY_U32) return XRT_VALUE_ARRAY_U32;
     return (unsigned)kind < XRT_BACKING_ARRAY_COUNT ? (XrtValueKind)(XRT_VALUE_ARRAY_I64 + kind) : XRT_VALUE_UNIT;
 }
 typedef struct XrtArrayItem {
     XrtBackingArrayKind kind;
     /* Bool and u8 share the byte lane. Only 0 and 1 are Bool values. */
-    union { int64_t i64; XrtStringBacking *string; uint8_t u8; uint64_t u64; double f64; } value;
+    union { int64_t i64; XrtStringBacking *string; uint8_t u8; uint32_t u32; uint64_t u64, rune; double f64; } value;
 } XrtArrayItem;
 typedef enum XrtArrayUpdateKind {
     XRT_ARRAY_UPDATE_SET, XRT_ARRAY_UPDATE_PUSH,
@@ -45,13 +49,26 @@ typedef enum XrtArrayUpdateKind {
     XRT_ARRAY_UPDATE_RANDOM_BYTES,
     /* Leave the binding's backing unshared with its elements unchanged. Use
      * index zero and the Array's item kind. The item value is unused. */
-    XRT_ARRAY_UPDATE_UNSHARE
+    XRT_ARRAY_UPDATE_UNSHARE,
+    /* Append count bytes from distance behind the tail, with overlap. Use
+     * index for distance, item.kind U8 and item.value.i64 for count. */
+    XRT_ARRAY_UPDATE_REPEAT_BYTES
 } XrtArrayUpdateKind;
 typedef struct XrtArrayUpdate {
     XrtArrayUpdateKind operation;
     int64_t index;
     XrtArrayItem item;
 } XrtArrayUpdate;
+/* The checked shift failure edge reserves this value for cancellation. */
+#define XRT_ARRAY_I64_SHIFT_CANCELLED UINT64_MAX
+
+/* The value is independent of the old backing. A cancelled operation has not
+ * published a field or result. A nonzero managed status leaves this untouched. */
+typedef struct XrtArrayI64Shift {
+    int64_t value;
+    bool present, cancelled;
+} XrtArrayI64Shift;
+
 typedef struct XrtArrayInput {
     XrtBackingArrayKind kind;
     const void *values;
@@ -94,7 +111,8 @@ extern "C" {
 /* These receivers consume compiler-admitted live borrows of the exact kind.
  * They neither validate arbitrary C pointers nor grant mutation authority.
  * Input values have their exact scalar array type, or XrtStringBacking *const[].
- * Bool inputs are canonical uint8_t values.
+ * Bool inputs use canonical uint8_t values. Rune inputs use uint64_t lanes that
+ * are checked before they are stored as compact uint32_t Unicode scalars.
  * Sources and RHS borrows remain live until return. Construction destinations
  * are true-empty stable frame slots owned by the active execution. Failures
  * leave the kernel guard before entering the execution's nonlocal recovery. */
@@ -140,6 +158,8 @@ XRAY_API void xrt_native_array_reserve(XrtManagedFrame *, size_t slot, const Xrt
     XrtBackingArrayKind, int64_t capacity, uint32_t source_id);
 XRAY_API void xrt_native_array_append_bytes(XrtManagedFrame *, size_t slot,
     const XrtManagedHeader *prefix, const XrtManagedHeader *suffix, uint32_t source_id);
+XRAY_API void xrt_native_array_repeat_bytes(XrtManagedFrame *, size_t slot,
+    const XrtManagedHeader *, int64_t distance, int64_t count, uint32_t source_id);
 /* Borrow two admitted Array<u8> values and compare their logical byte spans.
  * Failure leaves the output unchanged. No allocation or binding change. */
 XRAY_API XrtManagedStatus xrt_native_array_timing_equal(const XrtManagedHeader *,

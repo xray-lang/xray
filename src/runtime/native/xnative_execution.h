@@ -21,6 +21,11 @@
 #include "xray_native_map.h"
 #include "xnative_test_session.h"
 
+/* Native configuration observes the same process environment as guest I/O.
+ * Release the independently owned setting through this paired interface. */
+XR_FUNC char *xrt_environment_setting_read(const char *name);
+XR_FUNC void xrt_environment_setting_release(char *setting);
+
 typedef enum XrtOutputOperation { XRT_OUTPUT_FLUSH, XRT_OUTPUT_WRITE } XrtOutputOperation;
 typedef struct XrtOutputFailure {
     XrtIoResult io;
@@ -51,7 +56,8 @@ typedef enum XrtExecutionFailureKind {
     XRT_FAILURE_TRY_ASSERT,
     XRT_FAILURE_UNCAUGHT_ERROR,
     XRT_FAILURE_TEMP,
-    XRT_FAILURE_DEADLOCK
+    XRT_FAILURE_DEADLOCK,
+    XRT_FAILURE_TEST_TIMEOUT
 } XrtExecutionFailureKind;
 
 typedef struct XrtTempFailure {
@@ -126,6 +132,7 @@ typedef struct XrtExecutionFailure {
         XrtTryAssertFailure *assertion;
         XrtErrorSnapshot *error;
         XrtDeadlockReport *deadlock;
+        uint32_t test_timeout_source;
     } detail;
 } XrtExecutionFailure;
 XR_FUNC XR_NORET void xrt_value_failure_publish(XrtValueFailure);
@@ -141,6 +148,9 @@ XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned);
  * into. Once every task has finished, the runner replaces each immortal
  * object of this execution reachable from it with an ordinary copy. */
 XR_FUNC void xrt_execution_guard_input(struct XrtManagedHeader **owned);
+struct XrtValuePlan;
+/* A successful exact JSON landing fills the retained plan and its bytes. */
+XR_FUNC void xrt_execution_guard_json_result(struct XrtValuePlan **plan, void *value);
 XR_FUNC bool xrt_execution_task_guard(XrtSynchronousRoot, void *context, XrtExecutionFailure *failure);
 /* Bind the worker's managed values for one dispatch turn. On return or panic
  * the previous binding is restored and the worker keeps its values for resume. */
@@ -205,13 +215,14 @@ XR_FUNC const XrtHostExecutionControl *xrt_execution_host_control(void);
 XR_FUNC XrtExecutionStatus xrt_run_embedded_owned_with_metadata_close(const XrtLocationOwner *, XrtExecutionFailure *,
     XrtSynchronousRoot, void *context, XrtValueRoot *, XrtMetadataCloser);
 
-typedef struct XrtTestSession XrtTestSession;
 typedef XrtExecutionStatus (*XrtTestSessionStep)(void *, XrtModuleLayout *, XrtModuleState *, bool);
 /* The backend keeps its immutable code and borrowed image alive through owner
  * retirement. Each step owns a fresh execution scope. An initialization
  * failure makes every subsequent run invalid without reentering the guest. */
 XR_FUNC XrtManagedStatus xrt_test_session_create(const XrtModuleLayoutSpec *, XrtManagedLease,
-    XrtTestSession **);
+    bool track_live_values, XrtTestSession **);
+/* The State's billing owner anchors an enabled domain through every action. */
+XR_FUNC const XrtBillingOwner *xrt_test_session_monitoring_billing(const XrtTestSession *);
 XR_FUNC XrtExecutionStatus xrt_test_session_run(XrtTestSession *, XrtTestSessionStep, void *);
 XR_FUNC bool xrt_test_session_active(const XrtTestSession *);
 /* Failed close keeps the owner live for a close-only retry. */
@@ -224,6 +235,11 @@ XR_FUNC XrtManagedStatus xrt_test_session_create_native_with_metadata_close(cons
 XR_FUNC XrtLocationOwner *xrt_test_session_locations(const XrtTestSession *);
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native(XrtTestSession *, uint32_t action,
     XrtExecutionFailure *);
+typedef enum XrtNativeTestActionStage {
+    XRT_NATIVE_TEST_REJECTED, XRT_NATIVE_TEST_INITIALIZATION, XRT_NATIVE_TEST_PREPARE, XRT_NATIVE_TEST_INVOKE
+} XrtNativeTestActionStage;
+XR_FUNC XrtExecutionStatus xrt_test_session_run_native_detailed(XrtTestSession *, uint32_t action,
+    XrtExecutionFailure *, XrtNativeTestActionStage *);
 /* Borrow control only for this action's execution, after module initialization. */
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native_controlled(XrtTestSession *, uint32_t action,
     const XrtHostExecutionControl *, XrtExecutionFailure *);
@@ -233,9 +249,14 @@ typedef struct XrtTestRetirementHook {
     XrtSynchronousRoot retiring;
     void *context;
 } XrtTestRetirementHook;
+typedef struct XrtTestActionBudget {
+    uint32_t milliseconds, source_id;
+} XrtTestActionBudget;
+/* A nonzero budget applies to the action between entry and ordinary return.
+ * This private entry has no deadline wakeup for a suspended continuation. */
 XR_FUNC XrtExecutionStatus xrt_run_embedded_test_action(const XrtLocationOwner *, XrtExecutionFailure *,
     XrtSynchronousRoot, void *context, XrtValueRoot *, XrtMetadataCloser,
-    const XrtTestRetirementHook *, const XrtHostExecutionControl *);
+    const XrtTestRetirementHook *, const XrtHostExecutionControl *, XrtTestActionBudget);
 XR_FUNC XrtExecutionStatus xrt_test_session_run_native_with_retirement_hook(XrtTestSession *, uint32_t,
     const XrtTestRetirementHook *, XrtExecutionFailure *);
 /* The initialized receiver is separate from ordinary failure storage. It must
@@ -247,8 +268,8 @@ XR_FUNC XrtExecutionStatus xrt_run_embedded_receiving_temp(const XrtLocationOwne
 /* The receiving binding is required before any host effect. If rollback stays
  * pending, transfer the actual owner to the outer failure before leaving. */
 XR_FUNC XrtHostTempResult xrt_execution_temp_result(const XrtHostNullableSlots *,
-    const XrtManagedHeader *root, bool directory, bool (*current)(void *), void *context,
-    uint32_t source_id);
+    const XrtManagedHeader *root, bool directory, const XrtBoundClass *path, bool (*current)(void *), void *context,
+    bool task_masked, uint32_t source_id);
 /* The same receiving binding carries both kinds of textual leaf. */
 XR_FUNC XrtHostTempResult xrt_execution_receiving_admission(uint32_t source_id);
 XR_FUNC XrtManagedStatus xrt_map_string_get_publish(const XrtHostNullableSlots *, XrtManagedRoot *,
@@ -301,6 +322,7 @@ XR_FUNC void xrt_null_unwrap_report(const XrtSourceLocation *);
 /* Both hosted backends render the same exact message bytes, with the source
  * presented separately for assertions rather than embedded in the message. */
 XR_FUNC bool xrt_message_panic_report(uint32_t code, const char *, size_t, const XrtSourceLocation *);
+XR_FUNC bool xrt_test_timeout_report(const XrtSourceLocation *);
 XR_FUNC const XrtSourceLocation *xrt_try_assert_location(const XrtTryAssertFailure *);
 typedef struct XrtTryAssertValue {
     const uint8_t *metadata;
@@ -313,6 +335,7 @@ XR_FUNC bool xrt_try_assert_value(const XrtTryAssertFailure *,XrtTryAssertValue 
 /* A scalar field's type and bits; a String field reports false. */
 XR_FUNC bool xrt_try_assert_field(const XrtTryAssertFailure *,uint32_t field,uint32_t *scalar,uint64_t *bits);
 struct XrValueFormatSink;
+XR_FUNC bool xrt_test_timeout_format(const XrtSourceLocation *, const struct XrValueFormatSink *);
 XR_FUNC void xrt_diagnostic_write_escaped(const char *bytes, size_t length);
 /* Format the owned cause synchronously without changing its lifetime or output stream. */
 struct XrtBackingTypes;

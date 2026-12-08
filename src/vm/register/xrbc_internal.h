@@ -17,6 +17,16 @@
 #include "base/xchecks.h"
 #include <string.h>
 
+/* The host takes an exact sealed JSON result and retires that owner through
+ * this API. Preparation borrows a live token and retains it for the returned
+ * execution. The receiver is the code identity recorded while the Program
+ * was live. The taken result keeps that identity and its storage alive. */
+typedef struct XrRbcOwnedJson XrRbcOwnedJson;
+XR_FUNC bool xr_rbc_outcome_take_json(XrRbcOutcome *, XrRbcOwnedJson **empty);
+XR_FUNC void xr_rbc_owned_json_drop(XrRbcOwnedJson **owned);
+XR_FUNC XrRbcStatus xr_rbc_owned_json_prepare(XrRbcOwnedJson *, XrRbcCodeLease receiver,
+    uint32_t entry, XrRbcExecution **empty);
+
 /* Only functions with a guarded sleep reserve these trailing scalar spills.
  * A nested cleanup call has its own spill base and cannot overwrite a failure. */
 /* A task handle travels in a register as the address of its record. */
@@ -31,6 +41,15 @@ typedef struct XrRbcNativeShape {
     bool requires_typed_window;
 } XrRbcNativeShape;
 
+static inline bool xr_rbc_native_tracks_values(XrRbcNativeKind kind) {
+    return kind == XR_RBC_NATIVE_RUNTIME_LIVE_BYTES || kind == XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS;
+}
+static inline bool xr_rbc_module_tracks_live_values(const XrRbcModule *module) {
+    for (size_t n = 0; n < module->native_count; ++n) {
+        if (xr_rbc_native_tracks_values(module->natives[n])) return true;
+    }
+    return false;
+}
 static inline XrRbcNativeShape xr_rbc_native_shape(XrRbcNativeKind kind) {
     static const XrRbcNativeShape shapes[XR_RBC_NATIVE_COUNT] = {
         [XR_RBC_NATIVE_PRINT_I64] = {.window_inputs = 2},
@@ -39,6 +58,16 @@ static inline XrRbcNativeShape xr_rbc_native_shape(XrRbcNativeKind kind) {
         [XR_RBC_NATIVE_CLOCK_MONOTONIC] = {.window_inputs = 1, .writes_result = true},
         [XR_RBC_NATIVE_UTC_OFFSET_AT] = {.window_inputs = 2, .writes_result = true},
         [XR_RBC_NATIVE_OS_CPU_COUNT] = {.window_inputs = 1, .writes_result = true},
+        [XR_RBC_NATIVE_OS_TOTAL_MEMORY] = {.window_inputs = 1, .writes_result = true},
+        [XR_RBC_NATIVE_OS_FREE_MEMORY] = {.window_inputs = 1, .writes_result = true},
+        [XR_RBC_NATIVE_OS_GETPID] = {.window_inputs = 1, .writes_result = true},
+        [XR_RBC_NATIVE_OS_PPID] = {.window_inputs = 1, .writes_result = true},
+        [XR_RBC_NATIVE_OS_UPTIME] = {.window_inputs = 1, .writes_result = true},
+        [XR_RBC_NATIVE_SYS_THREAD_YIELD] = {.window_inputs = 1},
+        [XR_RBC_NATIVE_RUNTIME_FINALIZER_COUNT] = {.window_inputs = 1, .writes_result = true},
+        [XR_RBC_NATIVE_RUNTIME_LIVE_BYTES] = {.window_inputs = 1, .writes_result = true},
+        [XR_RBC_NATIVE_RUNTIME_LIVE_OBJECTS] = {.window_inputs = 1, .writes_result = true},
+        [XR_RBC_NATIVE_RUNTIME_SHARED_BYTES] = {.window_inputs = 1, .writes_result = true},
 #define XR_MATH_RBC_SHAPE(tag, name, arity) \
         [XR_RBC_NATIVE_MATH_##tag] = {.window_inputs = (arity) + 1, .writes_result = true, .requires_typed_window = true},
         XR_MATH_HOST_OPERATIONS(XR_MATH_RBC_SHAPE)
@@ -71,7 +100,8 @@ static inline XrRbcFunctionScopes rbc_function_scopes(const XrRbcModule *module,
     return module->function_scopes ? module->function_scopes[function - module->functions] : (XrRbcFunctionScopes){0};
 }
 
-enum { XR_RBC_ARRAY_FAMILY_COUNT = XRT_BACKING_ARRAY_COUNT };
+/* Rune arrays use typed value homes and have no scalar register kind. */
+enum { XR_RBC_ARRAY_FAMILY_COUNT = XRT_BACKING_ARRAY_U32 + 1 };
 enum { XR_RBC_AGGREGATE_INLINE_SCALARS = 16 };
 
 /* One fixed element keeps its own natural width inside the aggregate bytes,
@@ -155,13 +185,14 @@ static inline bool xr_rbc_aggregate_type_valid(const XrRbcModule *module, uint32
 
 static inline XrRbcRegisterKind xr_rbc_array_kind_at(uint32_t family) {
     static const XrRbcRegisterKind kinds[XR_RBC_ARRAY_FAMILY_COUNT] = {
-        XR_RBC_ARRAY_I64, XR_RBC_ARRAY_STRING, XR_RBC_ARRAY_U8, XR_RBC_ARRAY_U64, XR_RBC_ARRAY_F64, XR_RBC_ARRAY_BOOL};
+        XR_RBC_ARRAY_I64, XR_RBC_ARRAY_STRING, XR_RBC_ARRAY_U8, XR_RBC_ARRAY_U64,
+        XR_RBC_ARRAY_F64, XR_RBC_ARRAY_BOOL, XR_RBC_ARRAY_U32};
     return family < XR_RBC_ARRAY_FAMILY_COUNT ? kinds[family] : XR_RBC_BITS;
 }
 static inline XrRbcRegisterKind xr_rbc_array_cell_at(uint32_t family) {
     static const XrRbcRegisterKind kinds[] = {
         XR_RBC_ARRAY_I64_CELL, XR_RBC_ARRAY_STRING_CELL, XR_RBC_ARRAY_U8_CELL, XR_RBC_ARRAY_U64_CELL,
-        XR_RBC_ARRAY_F64_CELL, XR_RBC_ARRAY_BOOL_CELL};
+        XR_RBC_ARRAY_F64_CELL, XR_RBC_ARRAY_BOOL_CELL, XR_RBC_ARRAY_U32_CELL};
     return family < XR_RBC_ARRAY_FAMILY_COUNT ? kinds[family] : XR_RBC_BITS;
 }
 static inline uint32_t xr_rbc_array_family(XrRbcRegisterKind kind) {
@@ -175,7 +206,7 @@ static inline bool xr_rbc_state_array(uint32_t kind) {
 static inline XrRbcRegisterKind xr_rbc_array_ref_at(uint32_t family) {
     static const XrRbcRegisterKind kinds[] = {
         XR_RBC_ARRAY_I64_REF, XR_RBC_ARRAY_STRING_REF, XR_RBC_ARRAY_U8_REF, XR_RBC_ARRAY_U64_REF,
-        XR_RBC_ARRAY_F64_REF, XR_RBC_ARRAY_BOOL_REF};
+        XR_RBC_ARRAY_F64_REF, XR_RBC_ARRAY_BOOL_REF, XR_RBC_ARRAY_U32_REF};
     return family < XR_RBC_ARRAY_FAMILY_COUNT ? kinds[family] : XR_RBC_BITS;
 }
 static inline uint32_t xr_rbc_array_ref_family(XrRbcRegisterKind kind) {
@@ -195,9 +226,9 @@ XR_FUNC XrRbcStatus xr_rbc_module_prepare_admitted(const XrRbcModule *, uint32_t
     const uint64_t *arguments, size_t argument_count, XrtLocationOwner *, XrRbcExecution **);
 /* Only the synchronous test-session owner supplies this matching State pair. */
 XR_FUNC XrRbcStatus xr_rbc_module_prepare_test_action(const XrRbcModule *, uint32_t entry,
-    XrtLocationOwner *, XrtModuleLayout *, XrtModuleState *, XrRbcExecution **);
+    XrtLocationOwner *, XrtModuleLayout *, XrtModuleState *, const XrtBillingOwner *, XrRbcExecution **);
 XR_FUNC XrRbcOutcome *xr_rbc_execution_run_test_action(XrRbcExecution *, const XrtTestRetirementHook *,
-    XrtMetadataCloser, const XrtHostExecutionControl *);
+    XrtMetadataCloser, const XrtHostExecutionControl *, XrtTestActionBudget);
 XR_FUNC bool xr_rbc_execution_root_retired(const XrRbcExecution *);
 XR_FUNC XrOsIoStatus xr_rbc_test_action_free(XrRbcExecution **, XrtMetadataCloser);
 XR_FUNC XrRbcStatus xr_rbc_test_close_failure(XrOsIoStatus, XrtLocationOwner *, XrRbcOutcome **);

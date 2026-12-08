@@ -253,8 +253,23 @@ static bool source_array_remove_call(SourceContext *ctx, AstNode *node, SourceAr
         .values=NULL,.supplied=&supplied,.diagnostic="Array removal requires no explicit arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY})) return false;
     if(!source_native_call_shape(ctx,shape,root.type,NULL,0))return false;
     element_type = xr_xir_array_element(&ctx->types, root.type);
-    if (!source_nullable_type(ctx, element_type, &result_type) ||
-        !source_cell_type(ctx, root.type, &array_cell) || !source_cell_type(ctx, result_type, &result_cell) ||
+    if (!source_nullable_type(ctx, element_type, &result_type)) return false;
+    const SourceFunction *body = &ctx->bodies[ctx->function];
+    uint32_t parameters = ctx->functions[ctx->function].parameter_count;
+    /* Preserve the transaction through specialization of a Class method.
+     * The concrete LIR receiver still proves its exact element and landing. */
+    uint32_t type_id = (uint32_t)element_type;
+    bool checked_element = element_type == XR_XIR_I64 ||
+        (type_id >= XR_XIR_TYPE_PARAMETER_BASE && type_id < XR_XIR_TYPE_PARAMETER_LIMIT);
+    if (recipe == SOURCE_ARRAY_SHIFT && checked_element && body->frontier &&
+        root.id >= parameters && root.id - parameters < body->count) {
+        const XrXirInstruction *field = &body->recipes[root.id - parameters].instruction;
+        if (field->op == XR_XIR_FIELD_PLACE && field->args[0] >= parameters &&
+            field->args[0] - parameters < body->count && body->recipes[field->args[0] - parameters].instruction.op == XR_XIR_OBJECT_PLACE)
+            return source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CLASS_ARRAY_SHIFT,
+                result_type, {root.id}, {0}, 0, {0}}, value);
+    }
+    if (!source_cell_type(ctx, root.type, &array_cell) || !source_cell_type(ctx, result_type, &result_cell) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, root.type, {root.id}, {0}, 0, {0}}, &array) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_LEN, XR_XIR_I64, {array.id}, {0}, 0, {0}}, &length) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 0, {0}}, &zero) ||
@@ -268,7 +283,6 @@ static bool source_array_remove_call(SourceContext *ctx, AstNode *node, SourceAr
         return false;
     /* Native temporaries retain the checked receiver element type. They are
      * declared storage bounds, rather than inferred user cells. */
-    uint32_t parameters=ctx->functions[ctx->function].parameter_count;
     ctx->bodies[ctx->function].recipes[result_store.id-parameters].root.kind=1;
     ctx->bodies[ctx->function].recipes[candidate_store.id-parameters].root.kind=1;
     SourceGuard prepare;

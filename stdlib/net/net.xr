@@ -54,13 +54,13 @@ export enum NetError {
 // their unexported storage parameter: external modules can neither name nor
 // manufacture that argument, and no raw-storage getter exists.
 export final class NetConn {
-    private _storage: __NetConnStorage
+    private const _storage: __NetConnStorage
 
     init(storage: __NetConnStorage) { this._storage = storage }
 }
 
 export final class NetListener {
-    private _storage: __NetListenerStorage
+    private const _storage: __NetListenerStorage
 
     init(storage: __NetListenerStorage) { this._storage = storage }
 }
@@ -128,15 +128,42 @@ export final class UdpFrom {
 
 // ========== Resolution ==========
 
+// Keep each family's provider order while selecting alternating addresses.
+fn _orderResolvedAddresses(raw: Array<string>) -> Array<string> {
+    const count = len(raw)
+    if (count < 2) { return raw }
+    var nextV6 = 0
+    var nextV4 = 0
+    var ordered: Array<string> = []
+    while (len(ordered) < 8 && (nextV6 < count || nextV4 < count)) {
+        while (nextV6 < count && raw[nextV6].indexOf(":") < 0) { nextV6 = nextV6 + 1 }
+        if (nextV6 < count) {
+            ordered.push(raw[nextV6])
+            nextV6 = nextV6 + 1
+        }
+        if (len(ordered) == 8) { break }
+        while (nextV4 < count && raw[nextV4].indexOf(":") >= 0) { nextV4 = nextV4 + 1 }
+        if (nextV4 < count) {
+            ordered.push(raw[nextV4])
+            nextV4 = nextV4 + 1
+        }
+    }
+    return ordered
+}
+
+fn _resolveAddresses(host: string) -> Array<string> {
+    return _orderResolvedAddresses(__resolveAll(host))
+}
+
 export fn lookup(hostname: string) -> Array<IpAddress> {
-    var raw = __resolveAll(hostname)
+    var raw = _resolveAddresses(hostname)
     var out: Array<IpAddress> = []
     for (var i = 0; i < len(raw); i++) { out.push(IpAddress(raw[i])) }
     return out
 }
 
 export fn resolve(hostname: string) -> IpAddress? {
-    var raw = __resolveAll(hostname)
+    var raw = _resolveAddresses(hostname)
     if (len(raw) == 0) { return null }
     return IpAddress(raw[0])
 }
@@ -146,16 +173,16 @@ export fn resolve(hostname: string) -> IpAddress? {
 // Try each resolved address in RFC 8305 interleaved order under one overall
 // deadline. The last per-address failure code decides the thrown error so a
 // refused loopback dial surfaces Refused, not a generic Io.
-fn _dialTcp(host: string, port: i64, deadline: i64) -> NetConn {
-    var addrs = __resolveAll(host)
+fn _dialTcp(host: string, port: i64, deadline: i64) throws(NetError) -> NetConn {
+    var addrs = _resolveAddresses(host)
     if (len(addrs) == 0) { throw NetError.Dns }
     var lastCode = _CODE_IO
     for (var i = 0; i < len(addrs); i++) {
         var remaining = deadline - time.monotonic()
         if (remaining <= 0) { throw NetError.Timeout }
-        var storage = __connectFd(addrs[i], port, deadline)
-        if (storage != null) { return NetConn(storage!) }
-        lastCode = __lastConnectCode()
+        const storage = __connectFd(addrs[i], port, deadline)
+        lastCode = __connLastCode(storage)
+        if (lastCode == 0) { return NetConn(storage) }
         if (lastCode == _CODE_TIMEOUT || lastCode == _CODE_CANCELLED) { throw _classify(lastCode) }
     }
     throw _classify(lastCode)
@@ -164,8 +191,8 @@ fn _dialTcp(host: string, port: i64, deadline: i64) -> NetConn {
 // The TLS arm hands the fresh TCP conn straight into the handshake
 // primitive, which returns the same handle on success and closes it on
 // failure.
-fn _dialTls(host: string, port: i64, deadline: i64, alpnWire: Array<u8>) -> NetConn {
-    var conn = _dialTcp(host, port, deadline)
+fn _dialTls(host: string, port: i64, deadline: i64, alpnWire: Array<u8>) throws(NetError) -> NetConn {
+    var conn = try _dialTcp(host, port, deadline)
     var code = __tlsHandshake(conn, host, deadline, alpnWire)
     if (code != 0) { throw _classify(code) }
     return conn
@@ -382,7 +409,7 @@ export fn setAcceptDeadline(listener: NetListener, deadline: i64) -> bool {
 export fn lastError(handle: NetConn | NetListener) -> NetError? {
     var code = 0
     if (handle is NetConn) {
-        code = __connLastCode(handle as NetConn)
+        code = __connLastCode((handle as NetConn)._storage)
     } else {
         code = __listenerLastCode(handle as NetListener)
     }
@@ -506,7 +533,7 @@ fn _deadlineFromTimeout(timeoutMs: i64) -> i64 {
 export fn sendTo(handle: NetConn, data: Array<u8>, host: string, port: i64,
                  timeoutMs: i64 = _DEFAULT_TIMEOUT_MS) -> i64 {
     if (port < 0 || port > 65535) { throw NetError.Invalid }
-    var addrs = __resolveAll(host)
+    var addrs = _resolveAddresses(host)
     if (len(addrs) == 0) { throw NetError.Dns }
     return __udpSendTo(handle, data, addrs[0], port, _deadlineFromTimeout(timeoutMs))
 }

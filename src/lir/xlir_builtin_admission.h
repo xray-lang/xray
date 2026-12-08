@@ -47,14 +47,13 @@ static inline bool lir_definition_type(const XrLirModule *module, XrLirType type
     return xr_lir_callable_type_view(module, type, &signature) == XR_LIR_OK;
 }
 
-/* A natural readonly loan is an internal definition signature, not an owning
- * State payload or a new external ABI. Its producer and caller facts are
- * checked separately by the common verifier and consumed by typed backends. */
+/* Internal function definitions can receive natural windows. The common
+ * verifier checks their producer and caller facts for the typed backends. */
 static inline bool lir_definition_signature_type(const XrLirModule *module,XrLirType type) {
-    if (lir_definition_type(module,type) || xr_lir_record_map_element(module, type)) return true;
+    if (lir_definition_type(module,type) || xr_lir_record_map_element(module, type) ||
+        xr_lir_class_ref_payload(module, type)) return true;
     XrLirTypeView view={0};
-    return xr_lir_type_view(module,type,&view)==XR_LIR_OK && view.kind==XR_LIR_TYPE_SLICE &&
-        (view.element==XR_LIR_I64 || view.element==XR_LIR_U8);
+    return xr_lir_type_view(module,type,&view)==XR_LIR_OK && view.kind==XR_LIR_TYPE_SLICE;
 }
 
 static inline bool lir_definition_cell_captures(const XrLirModule *module,

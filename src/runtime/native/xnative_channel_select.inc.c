@@ -632,6 +632,11 @@ XR_FUNC XrtTaskWait xrt_channel_park_wait(XrtParkRevoke revoke, const void *cont
         if (h->wait.endpoint) *origin = h->wait.endpoint->queue->origin;
         return h->sending ? XRT_WAIT_SEND : XRT_WAIT_RECEIVE;
     }
+    if (revoke == parked_receive_revoke) {
+        const XrtChannelWait *wait = context;
+        *origin = wait->endpoint->queue->origin;
+        return XRT_WAIT_RECEIVE;
+    }
     return revoke == select_revoke ? XRT_WAIT_SELECT : XRT_WAIT_PARKED;
 }
 

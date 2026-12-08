@@ -16,6 +16,9 @@
     "lir_bytecode",
     "lir_bytecode_alloc",
     "lir_bytecode_source",
+    "lir_vm_json_owned_capture",
+    "lir_vm_json_taken",
+    "lir_native_json_result",
     "lir_vm_source",
     "lir_vm_output",
     "test_lir_test_role_startup",
@@ -123,6 +126,8 @@
     "test_lir_cli_json_scalar",
     "test_lir_cli_base64_public",
     "test_lir_cli_encoding_public",
+    "test_lir_cli_compress_writers",
+    "test_lir_cli_compress_readers",
     "test_lir_cli_json_parse_numbers",
     "test_lir_cli_json_parse_bool",
     "test_lir_cli_json_parse_string",
@@ -163,12 +168,18 @@
     "test_lir_cli_string_byte_length",
     "test_lir_cli_host_path",
     "test_lir_cli_host_file_write",
+    "native_connect",
+    "test_lir_cli_buffer_storage",
+    "test_lir_cli_net_connect",
+    "test_lir_cli_net_accept",
     "test_lir_cli_target_platform",
     "test_lir_cli_host_directory",
     "native_host_directory",
     "os_directory_owned",
+    "os_file_temp",
     "test_lir_cli_host_environment",
     "test_lir_cli_process_exit",
+    "test_lir_cli_regex_unicode",
     "test_lir_host_stat_control",
     "test_lir_host_remove_control",
     "test_lir_host_loop",
@@ -198,6 +209,7 @@
     "test_lir_array_native",
     "test_lir_cli_array_native",
     "test_lir_cli_inline_class_array_push",
+    "test_lir_cli_class_array_set",
     "test_lir_cli_nested_array",
     "test_lir_cli_ordered_record_map",
     "lir_value_layout",
@@ -246,8 +258,10 @@
     "test_lir_cli_channel_blocking",
     "stdlib_embedded_private_source"
   ],
+  "temporary_directory_hosts": [
+    "test_lir_cli_host_temp_directory"
+  ],
   "windows": [
-    "test_lir_cli_host_temp_directory",
     "test_lir_cli_host_temp_file"
   ]
 }

@@ -1,14 +1,49 @@
-"""Check the governed public OS queries through both products."""
+"""Check governed host queries and the original OS barrier through both products."""
 from __future__ import annotations
 
 import argparse
 import os
 import platform
 from pathlib import Path
+import re
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import time
+
+
+def host_scalar_queries():
+    if sys.platform == "win32":
+        from ctypes import Structure, WinDLL, byref, c_uint64, sizeof
+        from ctypes.wintypes import BOOL, DWORD
+
+        class MemoryStatus(Structure):
+            _fields_ = [("length", DWORD), ("memory_load", DWORD),
+                        ("total_physical", c_uint64), ("available_physical", c_uint64),
+                        ("total_page_file", c_uint64), ("available_page_file", c_uint64),
+                        ("total_virtual", c_uint64), ("available_virtual", c_uint64),
+                        ("available_extended_virtual", c_uint64)]
+
+        kernel = WinDLL("kernel32", use_last_error=True)
+        memory = MemoryStatus(length=sizeof(MemoryStatus))
+        kernel.GlobalMemoryStatusEx.restype = BOOL
+        assert kernel.GlobalMemoryStatusEx(byref(memory))
+        ticks = kernel.GetTickCount64
+        ticks.argtypes = []
+        ticks.restype = c_uint64
+        return memory.total_physical, lambda: ticks() / 1000
+    if sys.platform == "darwin":
+        memory = int(subprocess.check_output(["/usr/sbin/sysctl", "-n", "hw.memsize"], timeout=30))
+        value = subprocess.check_output(["/usr/sbin/sysctl", "-n", "kern.boottime"], timeout=30)
+        boot = re.search(rb"sec = (\d+), usec = (\d+)", value)
+        assert boot, value
+        started = int(boot[1]) + int(boot[2]) / 1_000_000
+        return memory, lambda: time.time() - started
+    with Path("/proc/meminfo").open() as status:
+        total = next(line.split()[1] for line in status if line.startswith("MemTotal:"))
+    return int(total) * 1024, lambda: float(Path("/proc/uptime").read_text().split()[0])
 
 
 def main() -> None:
@@ -39,9 +74,10 @@ def main() -> None:
     fixtures = root / "tests/fixtures/lir_cli/target_platform"
     args.output.mkdir(parents=True, exist_ok=True)
 
-    def run(command, cwd, stem):
+    def run(command, cwd, stem, **extra_environment):
         out, err = cwd / (stem + ".stdout"), cwd / (stem + ".stderr")
         child_environment = dict(environment, XRAY_TEST_OS_CWD=str(cwd))
+        child_environment.update(extra_environment)
         with out.open("xb") as stdout, err.open("xb") as stderr:
             status = run_child(list(map(str, command)), cwd=cwd, env=child_environment,
                                stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr, timeout=30)
@@ -76,18 +112,111 @@ def main() -> None:
         native = run([output], native_cwd.resolve(), "run")
         assert vm == native and vm[0] == 0 and vm[2] == b"", (vm, native)
         assert vm[1].startswith(expected_prefix), (vm, expected_prefix)
-        count, control, hostname_ok, cwd_ok, end = vm[1][len(expected_prefix):].split(b"\n")
-        assert count.isdigit() and int(count) > 0 and control == b"-7" and not end, vm
+        count, control, hostname_ok, cwd_ok, *identity = vm[1][len(expected_prefix):].split(b"\n")
+        assert count.isdigit() and int(count) > 0 and control == b"-7", vm
         assert hostname_ok == cwd_ok == b"true", vm
-        if os.name != "nt":
+        if os.name == "nt":
+            assert identity == [b"true", b"true", b""], vm
+        else:
+            uid, gid = os.getuid(), os.getgid()
+            assert identity == [b"false", str(uid).encode(), b"false", str(gid).encode(), b""], vm
             online = os.sysconf("SC_NPROCESSORS_ONLN")
             if online > 0:
                 assert int(count) == online, (count, online)
 
-        for private in ("__platform", "__arch", "__cpuCount", "__hostname", "__getcwd"):
+        source = fixtures / "system_scalar.xr"
+        scalar_binary = native_dir / ("system_scalar.exe" if os.name == "nt" else "system_scalar")
+        built = run([binary, "build", source, "-o", scalar_binary], native_dir, "system-scalar-build")
+        assert built == (0, f"Built: {scalar_binary}\n".encode(), b""), built
+        memory, uptime = host_scalar_queries()
+        for command, cwd in (([binary, "run", source], vm_cwd), ([scalar_binary], native_cwd)):
+            start = uptime()
+            status, stdout, stderr = run(command, cwd.resolve(), "system-scalar")
+            end = uptime()
+            assert status == 0 and stderr == b"", (status, stdout, stderr)
+            total, available, elapsed, parent, empty = stdout.split(b"\n")
+            assert int(total) == memory > 0 and not empty, (stdout, memory)
+            assert 0 < int(available) <= memory, (stdout, memory)
+            assert int(parent) == os.getpid(), (stdout, os.getpid())
+            seconds = float(elapsed)
+            # Linux sysinfo rounds uptime to seconds, whereas /proc reports fractions.
+            assert 0 <= seconds and start - 1.0 <= seconds <= end + 1.0, (start, seconds, end)
+
+        source = fixtures / "self_pid.xr"
+        pid_binary = native_dir / ("self_pid.exe" if os.name == "nt" else "self_pid")
+        built = run([binary, "build", source, "-o", pid_binary], native_dir, "self-pid-build")
+        assert built == (0, f"Built: {pid_binary}\n".encode(), b""), built
+        for command, cwd in (([binary, "run", source], vm_cwd), ([pid_binary], native_cwd)):
+            with subprocess.Popen(command, cwd=cwd.resolve(), env=environment, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+                try:
+                    stdout, stderr = process.communicate(timeout=30)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.communicate()
+                    raise
+                assert (process.returncode, stdout, stderr) == (0, f"{process.pid}\n".encode(), b""), (
+                    process.pid, stdout, stderr,
+                )
+
+        source = fixtures / "process_signal.xr"
+        signal_binary = native_dir / ("process_signal.exe" if os.name == "nt" else "process_signal")
+        built = run([binary, "build", source, "-o", signal_binary], native_dir, "process-signal-build")
+        assert built == (0, f"Built: {signal_binary}\n".encode(), b""), built
+        for command, cwd in (([binary, "run", source], vm_cwd), ([signal_binary], native_cwd)):
+            with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.buffer.read(1)"],
+                                  stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL) as child:
+                try:
+                    result = run(command, cwd.resolve(), "process-signal", XRAY_TEST_SIGNAL_PID=str(child.pid))
+                    assert result == (0, b"true\nfalse\ntrue\ntrue\n", b""), result
+                    exited = child.wait(timeout=10)
+                    if os.name == "nt":
+                        assert exited & 0xFFFFFFFF == 0xE0000001, exited
+                    else:
+                        assert exited == -signal.SIGTERM, exited
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+                        child.wait(timeout=10)
+
+        source = fixtures / "loadavg.xr"
+        load_binary = native_dir / ("loadavg.exe" if os.name == "nt" else "loadavg")
+        built = run([binary, "build", source, "-o", load_binary], native_dir, "load-average-build")
+        assert built == (0, f"Built: {load_binary}\n".encode(), b""), built
+        for command, cwd in (([binary, "run", source], vm_cwd), ([load_binary], native_cwd)):
+            first = os.getloadavg() if os.name != "nt" else ()
+            status, stdout, stderr = run(command, cwd.resolve(), "load-average")
+            assert status == 0 and stderr == b"", (status, stdout, stderr)
+            if os.name == "nt":
+                assert stdout == b"false\n", stdout
+                continue
+            last = os.getloadavg()
+            present, count, *values, empty = stdout.split(b"\n")
+            assert present == b"true" and count == b"3" and len(values) == 3 and not empty, stdout
+            # Allow the kernel to refresh its snapshot between the two host queries.
+            for initial, final, value in zip(first, last, values):
+                load = float(value)
+                assert 0 <= load and min(initial, final) - 0.02 <= load <= max(initial, final) + 0.02, (
+                    first, stdout, last,
+                )
+
+        barrier = root / "tests/diff/cases/semantics/stdlib/sys_barrier_direct.xr"
+        barrier_binary = native_dir / ("barrier.exe" if os.name == "nt" else "barrier")
+        vm = run([binary, "run", barrier], vm_cwd.resolve(), "barrier")
+        built = run([binary, "build", barrier, "-o", barrier_binary], native_dir, "barrier-build")
+        assert built == (0, f"Built: {barrier_binary}\n".encode(), b""), built
+        native = run([barrier_binary], native_cwd.resolve(), "barrier")
+        assert vm == native == (0, b"true\ntrue\n", b""), (vm, native)
+
+        private_queries = [(name, "os") for name in (
+            "__platform", "__arch", "__cpuCount", "__hostname", "__getcwd", "__uid", "__gid",
+            "__totalMemory", "__freeMemory", "__uptime", "__getpid", "__ppid", "__loadavg", "__kill",
+        )]
+        for private, owner in [*private_queries, ("__threadYield", "sys")]:
             source = fixtures / "private_platform.xr" if private == "__platform" else work / f"{private}.xr"
             if private != "__platform":
-                source.write_text(f"import {{ {private} }} from os\n\nprint({private}())\n", encoding="utf-8")
+                source.write_text(f"import {{ {private} }} from {owner}\n\n{private}()\n", encoding="utf-8")
             vm = run([binary, "run", source], vm_dir, private)
             rejected = native_dir / (f"{private}-rejected.exe" if os.name == "nt" else f"{private}-rejected")
             native = run([binary, "build", source, "-o", rejected], native_dir, private)
@@ -95,8 +224,9 @@ def main() -> None:
             assert vm == native == (1, b"", diagnostic), (vm, native, diagnostic)
             assert not rejected.exists(), rejected
 
-    print(f"OS platform, architecture, CPU count, hostname and cwd agree on {sys.platform}")
-    print("Private host declarations are rejected on both backends")
+    print(f"OS platform, architecture, CPU count, hostname, cwd and real identities agree on {sys.platform}")
+    print("Both products read physical memory and system uptime from the host")
+    print("The original OS barrier and private declaration controls agree on both backends")
 
 
 if __name__ == "__main__":

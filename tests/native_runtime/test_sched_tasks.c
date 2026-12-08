@@ -461,6 +461,46 @@ static void discard_queue(void *context) {
 #include "sched_atomic_worker_cases.h"
 #include "sched_task_call_cases.h"
 #include "sched_task_scope_cases.h"
+#include "sched_yield_cases.h"
+
+typedef struct RootDeadlockProbe {
+    XrtTaskPark park;
+    bool revoked, dropped;
+} RootDeadlockProbe;
+
+static bool deadlocked_root_revoke(void *context) {
+    RootDeadlockProbe *probe = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    CHECK(s->root_adopted && !probe->revoked && !probe->dropped);
+    probe->revoked = true;
+    xrt_sched_unpark(s, probe->park);
+    return true;
+}
+
+static XrtTaskStep deadlocked_root_resume(void *context, XrtTaskResult dependency) {
+    (void)context;
+    (void)dependency;
+    CHECK(0);
+    return (XrtTaskStep){0};
+}
+
+static void deadlocked_root_drop(void *context) {
+    RootDeadlockProbe *probe = context;
+    CHECK(probe->revoked && !probe->dropped && !xrt_execution_tasks()->root_adopted);
+    probe->dropped = true;
+    xrt_sched_unpark(xrt_execution_tasks(), probe->park);
+}
+
+static void deadlocked_root(void *context) {
+    RootDeadlockProbe *probe = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    CHECK(xrt_sched_park(s, deadlocked_root_revoke, probe, &probe->park) == XRT_MANAGED_OK);
+    xrt_native_task_root_unpin();
+    XrtTaskStep step = {.wait_for=XRT_TASK_PARKED,.resume=deadlocked_root_resume,.frame=probe,
+        .drop_frame=deadlocked_root_drop,.wait_source=1};
+    (void)xrt_native_task_drive_step(step, 1);
+    CHECK(0);
+}
 
 static void deny_alloc(void *context) {
     (void)context;
@@ -1315,6 +1355,142 @@ static void root_mask_landing(void *context) {
     xrt_task_dispatch = previous;
 }
 
+static void fail_while_saving_owned_await(void *context) {
+    xrt_native_task_local_owners_reserve(1,1);
+    xrt_native_task_local_owner_store(xrt_native_task_local_owners_transit(),0,*(XrtTaskHandle *)context);
+    (void)xrt_native_task_frame_allocate(sizeof(Frame),1);
+    CHECK(false);
+}
+
+static void complete_owned_await(void *context) {
+    XrtTaskHandle task = *(XrtTaskHandle *)context;
+    XrtTaskResult result = {0};
+    xrt_native_task_local_owners_reserve(1,1);
+    XrtTaskLocalOwners owners = xrt_native_task_local_owners_transit();
+    xrt_native_task_local_owner_store(owners,0,task);
+    CHECK(xrt_native_task_await_probe(task,&result,1));
+    xrt_native_task_await_complete_owned(xrt_native_task_local_owner_take(owners,0),result,1);
+}
+
+static void owned_await_retirement(void *context) {
+    (void)context;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 1;
+    XrtExecutionFailure failure = {0};
+    XrtTaskHandle task = NULL;
+    CHECK(xrt_sched_promise(s,&task) == XRT_MANAGED_OK);
+    xrt_billing_owner_fail_after(s->billing,0);
+    CHECK(!xrt_execution_task_guard(fail_while_saving_owned_await,&task,&failure));
+    xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+    xrt_execution_failure_drop(&failure);
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
+
+    task = xrt_native_task_spawn(fail,NULL,0,1,NULL,0);
+    XrtTaskResult result = {0};
+    CHECK(xrt_sched_await(s,task,&result) == XRT_MANAGED_OK && result.failure);
+    CHECK(!xrt_execution_task_guard(complete_owned_await,&task,&failure));
+    CHECK(failure.kind == XRT_FAILURE_TYPED_PANIC && failure.detail.panic.code == 420 &&
+        failure.detail.panic.source_id == 1);
+    xrt_execution_failure_drop(&failure);
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
+
+    task = NULL;
+    CHECK(xrt_sched_promise(s,&task) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_resolve(s,task,(XrtTaskResult){.value=42}) == XRT_MANAGED_OK);
+    CHECK(xrt_execution_task_guard(complete_owned_await,&task,&failure));
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
+}
+
+static void fail_while_spawning_second_owner(void *context) {
+    xrt_native_task_local_owners_reserve(2,1);
+    xrt_native_task_local_owner_store(xrt_native_task_local_owners_transit(),0,*(XrtTaskHandle *)context);
+    (void)xrt_native_task_spawn(fail,NULL,0,1,NULL,0);
+    CHECK(false);
+}
+
+static void fail_while_saving_local_owners(void *context) {
+    const XrtTaskLocalOwners *tasks = context;
+    xrt_native_task_local_owners_reserve(tasks->count,1);
+    XrtTaskLocalOwners owners = xrt_native_task_local_owners_transit();
+    for (uint32_t slot = 0; slot < tasks->count; ++slot)
+        xrt_native_task_local_owner_store(owners,slot,tasks->slots[slot]);
+    xrt_billing_owner_fail_after(xrt_execution_tasks()->billing,0);
+    (void)xrt_native_task_frame_allocate(sizeof(Frame),1);
+    CHECK(false);
+}
+
+static void fail_while_reserving_task_owners(void *context) {
+    (void)context;
+    xrt_native_task_local_owners_reserve(4,1);
+    CHECK(false);
+}
+
+static XrtTaskStep released_ordinary_worker(void *context, uint32_t id, const int64_t *args, uint32_t count) {
+    (void)id;
+    (void)args;
+    bool *ran = context;
+    CHECK(!count && !*ran);
+    *ran = true;
+    return (XrtTaskStep){0};
+}
+
+static void overlapping_local_owner_retirement(void *context) {
+    (void)context;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = 1;
+    XrtExecutionFailure failure = {0};
+    XrtTaskHandle first = NULL;
+    CHECK(xrt_sched_promise(s,&first) == XRT_MANAGED_OK);
+    xrt_billing_owner_fail_after(s->billing,0);
+    CHECK(!xrt_execution_task_guard(fail_while_spawning_second_owner,&first,&failure));
+    xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+    xrt_execution_failure_drop(&failure);
+    CHECK(!xrt_sched_live(s));
+
+    xrt_billing_owner_fail_after(s->billing,0);
+    CHECK(!xrt_execution_task_guard(fail_while_reserving_task_owners,NULL,&failure));
+    xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
+    CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+    xrt_execution_failure_drop(&failure);
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
+
+    for (uint32_t count = 2; count <= 4; count += 2) {
+        XrtTaskHandle tasks[4] = {0};
+        for (uint32_t slot = 0; slot < count; ++slot)
+            CHECK(xrt_sched_promise(s,&tasks[slot]) == XRT_MANAGED_OK);
+        XrtTaskLocalOwners occupied = {tasks,count};
+        CHECK(!xrt_execution_task_guard(fail_while_saving_local_owners,&occupied,&failure));
+        xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
+        CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_OOM);
+        xrt_execution_failure_drop(&failure);
+        CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
+    }
+
+    bool ran = false;
+    XrtTaskHandle worker = NULL;
+    CHECK(xrt_sched_spawn(s,released_ordinary_worker,&ran,0,NULL,0,&worker) == XRT_MANAGED_OK);
+    first = NULL;
+    CHECK(xrt_sched_promise(s,&first) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_resolve(s,first,(XrtTaskResult){.value=17}) == XRT_MANAGED_OK);
+    XrtTaskHandle saved_slots[4] = {0};
+    XrtTaskLocalOwners saved = {saved_slots,4};
+    xrt_native_task_local_owners_reserve(saved.count,1);
+    XrtTaskLocalOwners owners = xrt_native_task_local_owners_transit();
+    xrt_native_task_local_owner_store(owners,0,worker);
+    xrt_native_task_local_owner_store(owners,3,first);
+    xrt_native_task_local_owners_publish(saved);
+    XrtTaskResult result = {0};
+    CHECK(xrt_native_task_await_probe(saved.slots[3],&result,1) && result.value == 17);
+    xrt_native_task_await_complete_owned(xrt_native_task_local_owner_take(saved,3),result,1);
+    CHECK(saved.slots[0] == worker && !saved.slots[3] && xrt_sched_live(s) == 1);
+    xrt_native_task_local_owners_drop(saved);
+    CHECK(!saved.slots[0] && !saved.slots[3] && xrt_sched_live(s) == 1);
+    CHECK(xrt_sched_settle(s) == XRT_MANAGED_OK && ran);
+    CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
+}
+
 /* Without a configured count the processors follow the CPUs the process may
  * use: at least two unless one CPU is all there is, capped at the limit. */
 static void default_workers(void) {
@@ -1325,36 +1501,44 @@ static void default_workers(void) {
     CHECK(xrt_sched_default_workers(256u, 200u) == XR_MAX_WORKERS);
 }
 
+void test_sched_resolver(const XrtSourceLocation *);
+
 int main(int argc,char **argv) {
     CHECK(!xrt_native_task_is_main());
     default_workers();
     XrtLocationOwner *locations=NULL;
     XrtSourceLocation loc={.path="task.xr",.path_length=7,.line=4,.column=2};
     if (argc==2) {
+        if (!strcmp(argv[1],"--resolver")) {
+            test_sched_resolver(&loc);
+            return 0;
+        }
         XrtSourceMap map={.locations=&loc,.count=1};
         if (!strcmp(argv[1],"--main-callback-wrong-thread")) {
-            xrt_run_standalone(&map,main_callback_cross_thread,NULL);
+            xrt_run_standalone(&map,main_callback_cross_thread,NULL,0);
             return 2;
         }
         if (!strcmp(argv[1],"--blocking-scaled-growth")) {
-            xrt_run_standalone(&map,scaled_blocking_growth,NULL);
+            xrt_run_standalone(&map,scaled_blocking_growth,NULL,0);
             printf("scaled blocking growth: %u blocked calls, %u concurrent executor threads\n",
                 (unsigned)BLOCKING_SCALED_WAITERS,(unsigned)BLOCKING_SCALED_EXECUTORS);
             return 0;
         }
         if (!strcmp(argv[1],"--blocking-exhaustion")) {
             BlockingProbeMode exhausted_limit = BLOCKING_EXHAUSTION;
-            xrt_run_standalone(&map,nested_blocking_handoff,&exhausted_limit);
+            xrt_run_standalone(&map,nested_blocking_handoff,&exhausted_limit,0);
             fprintf(stderr,"blocking exhaustion unexpectedly returned\n");
             return 1;
         }
-        xrt_run_standalone(&map,detached_failure,argv[1]);
+        xrt_run_standalone(&map,detached_failure,argv[1],0);
         return 0;
     }
     CHECK(xrt_locations_create(&loc,1,&locations)==XRT_LOCATION_OK);
     XrtExecutionFailure failure={0};
     CHECK(xrt_run_embedded(locations,&failure,basic,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,root_mask_landing,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,owned_await_retirement,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,overlapping_local_owner_retirement,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_resume,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,idle_monitor_parks,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,single_runner_threads,NULL)==XRT_EXECUTION_COMPLETED);
@@ -1435,6 +1619,19 @@ int main(int argc,char **argv) {
     inspect_failure_after_shutdown(observations);
     CHECK(xrt_run_embedded(locations,&failure,scope_kernel,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,direct_calls,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,yield_idle_root,NULL)==XRT_EXECUTION_COMPLETED);
+    RootDeadlockProbe deadlock = {0};
+    XrtValueRoot deadlock_root = {0};
+    CHECK(xrt_run_embedded_owned(locations,&failure,deadlocked_root,&deadlock,&deadlock_root)==XRT_EXECUTION_FAILURE);
+    CHECK(failure.kind == XRT_FAILURE_DEADLOCK && deadlock.revoked && deadlock.dropped);
+    CHECK(xrt_value_root_empty(&deadlock_root));
+    xrt_execution_failure_drop(&failure);
+    CHECK(xrt_run_embedded(locations,&failure,yield_queued_root,NULL)==XRT_EXECUTION_COMPLETED);
+    XrtValueRoot yielding_root = {0};
+    CHECK(xrt_run_embedded_owned(locations,&failure,yield_queued_root,&failure,&yielding_root)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_value_root_empty(&yielding_root));
+    CHECK(xrt_run_embedded(locations,&failure,yield_queued_worker,NULL)==XRT_EXECUTION_COMPLETED);
+    CHECK(xrt_run_embedded(locations,&failure,yield_queued_worker,&failure)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,park_cancel_after_completion,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,dependency_cancel_races,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,fanout,NULL)==XRT_EXECUTION_COMPLETED);

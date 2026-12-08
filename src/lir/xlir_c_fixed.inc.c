@@ -13,7 +13,8 @@
  */
 static const char *c_type(const LirC *c, XrLirType type) {
     if (type < XR_LIR_TYPE_COUNT) return c_builtin_type(type);
-    if (xr_lir_local_map_binding_payload(c->request->module, type)) return "XrtPlace";
+    if (xr_lir_local_map_binding_payload(c->request->module, type) ||
+        xr_lir_class_ref_payload(c->request->module, type)) return "XrtPlace";
     uint32_t index = type - XR_LIR_TYPE_COUNT;
     return index < c->constructed_count ? c->constructed_types[index].name : NULL;
 }

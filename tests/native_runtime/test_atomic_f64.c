@@ -9,6 +9,7 @@
 #include "lir/xlir_verify.h"
 #include "vm/register/xrbc_lir.h"
 #include "runtime/native/xnative_execution.h"
+#include "runtime/native/xnative_managed.h"
 #include "xray_native_values.h"
 #include <fenv.h>
 #include <stdio.h>
@@ -23,9 +24,14 @@ static void atomic_cases(void *context) {
     CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
     const uint64_t quiet = UINT64_C(0x7ff8000000000123), signaling = UINT64_C(0xfff0000000000321);
     const uint64_t one = UINT64_C(0x3ff0000000000000), two = UINT64_C(0x4000000000000000);
+    uint64_t before = xrt_runtime_shared_sync_bytes();
     xrt_native_atomic_f64_new(frame,0,signaling,0);
+    uint64_t live = xrt_runtime_shared_sync_bytes();
+    CHECK(live > before);
     XrtManagedHeader *cell = NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&cell) == XRT_MANAGED_OK);
+    CHECK(xrt_managed_retain(cell));
+    CHECK(xrt_runtime_shared_sync_bytes() == live);
     CHECK(xrt_native_atomic_f64_load(cell,1,0) == signaling);
     for (uint32_t order = 0; order <= 4; ++order) {
         uint64_t observed = quiet;
@@ -62,6 +68,9 @@ static void atomic_cases(void *context) {
     }
     CHECK(fegetround() == FE_UPWARD && fesetround(rounding) == 0);
     CHECK(xrt_managed_frame_leave(root,frame) == XRT_MANAGED_OK);
+    CHECK(xrt_runtime_shared_sync_bytes() == live);
+    xrt_managed_drop(cell);
+    CHECK(xrt_runtime_shared_sync_bytes() == before);
 }
 
 /* The raw embedding supplies payloads that have no source literal spelling. */
@@ -124,7 +133,9 @@ static void vm_payloads(void) {
 }
 
 int main(void) {
+    uint64_t before = xrt_runtime_shared_sync_bytes();
     vm_payloads();
+    CHECK(xrt_runtime_shared_sync_bytes() == before);
     XrtLocationOwner *locations = NULL;
     XrtExecutionFailure failure = {0};
     CHECK(xrt_locations_create(NULL,0,&locations) == XRT_LOCATION_OK);

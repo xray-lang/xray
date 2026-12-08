@@ -11,10 +11,11 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
     const XrLirHomeBinding *binding=rbc_value_binding(code,value); XrtValueKind kind=rbc_value_kind(module,code,value);
     bool inline_array = kind == XRT_VALUE_ARRAY_INLINE;
     bool record_map = kind == XRT_VALUE_MAP_STRING_RECORD;
-    bool scalar_map = kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64;
+    bool leaf_map = kind == XRT_VALUE_MAP_STRING_STRING ||
+        kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64;
     bool owned_shape = inline_array || xrt_value_kind_is_task_array(kind) || kind == XRT_VALUE_STRING ||
         kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || record_map ||
-        scalar_map || kind == XRT_VALUE_SET_I64;
+        leaf_map || kind == XRT_VALUE_SET_I64 || kind == XRT_VALUE_CLASS;
     if (!binding || (!owned_shape && !xrt_value_kind_is_scalar_array(kind))) return false;
     if (owned_shape) {
         const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(module);
@@ -24,10 +25,10 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
         if (type->size != sizeof(XrtManagedHeader *) || type->alignment != _Alignof(XrtManagedHeader *) ||
             type->owned_count != 1 || type->first_owned >= image->owned_count || !image->owned_offsets ||
             image->owned_offsets[type->first_owned]) return false;
-        if (inline_array || record_map || scalar_map) {
+        if (inline_array || record_map || leaf_map) {
             size_t ordinal = (size_t)(function - module->functions);
             if (binding->kind != XR_LIR_HOME_BINDING_LOCAL ||
-                (scalar_map ? type->element != 0 : !type->element || type->element >= binding->type) ||
+                (leaf_map ? type->element != 0 : !type->element || type->element >= binding->type) ||
                 ordinal >= owner->function_count || !owner->value_homes || !owner->value_codes ||
                 owner->value_homes[ordinal] != code->homes || owner->value_codes[ordinal] != code ||
                 owner->values != image) return false;
@@ -36,6 +37,7 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
                 if (!(element->kind == XRT_VALUE_CLASS && !element->class_storage) &&
                     element->kind != XRT_VALUE_RECORD && element->kind != XRT_VALUE_TUPLE &&
                     !xrt_value_image_json_scalar_shape(image, type->element - 1) &&
+                    !xrt_value_image_payloadless_sum(element) &&
                     !xrt_value_image_nested_array_element(image, type->element - 1)) return false;
             } else if (record_map && !xrt_value_image_record_map_shape(image, binding->type - 1)) return false;
         }
@@ -43,7 +45,10 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
     bool state_cap=binding->kind==XR_LIR_HOME_BINDING_STATE_BORROW && binding->source==value;
     if (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR && !state_cap && binding->kind != XR_LIR_HOME_BINDING_LOCAL)
         return false;
-    if (kind == XRT_VALUE_ARRAY_BOOL && binding->kind != XR_LIR_HOME_BINDING_LOCAL) return false;
+    if ((kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_RUNE) &&
+        binding->kind != XR_LIR_HOME_BINDING_LOCAL) return false;
+    if (kind == XRT_VALUE_CLASS && (binding->kind != XR_LIR_HOME_BINDING_STATE_BORROW &&
+        binding->kind != XR_LIR_HOME_BINDING_PARAMETER)) return false;
     if (state_cap) {
         if ((kind!=XRT_VALUE_STRING && kind!=XRT_VALUE_MAP_STRING_I64 && kind!=XRT_VALUE_MAP_STRING_JSON_SCALAR &&
             kind!=XRT_VALUE_SET_I64) ||
@@ -228,8 +233,19 @@ static bool rbc_value_binding_access_valid(const XrRbcModule *module,const XrRbc
     if (!rbc_value_binding_valid(module,code,function,value)) return false;
     XrtValueKind type = rbc_value_kind(module,code,value);
     bool string = type == XRT_VALUE_STRING;
+    if (type == XRT_VALUE_CLASS) {
+        bool read = a.operation == XR_RBC_VALUE_BINDING_READ;
+        if (!read && a.operation != XR_RBC_VALUE_BINDING_WRITE) return false;
+        uint32_t operand = read ? a.result : a.other;
+        const XrLirValueHome *home = rbc_value_home(code, operand);
+        return (read ? !a.other : !a.result) && home && !home->parameter &&
+            home->type == binding->type && rbc_value_inline(module, code, operand, read) &&
+            rbc_value_binding_event(module, code, a, value, operand, read ?
+                XR_LIR_OWNERSHIP_BINDING_READ : XR_LIR_OWNERSHIP_BINDING_WRITE);
+    }
     if (string || type == XRT_VALUE_MAP_STRING_I64 || type == XRT_VALUE_SET_I64 ||
         ((type == XRT_VALUE_MAP_STRING_JSON_SCALAR || type == XRT_VALUE_MAP_STRING_RECORD ||
+            type == XRT_VALUE_MAP_STRING_STRING ||
             type == XRT_VALUE_MAP_STRING_BOOL || type == XRT_VALUE_MAP_STRING_F64) &&
             binding->kind == XR_LIR_HOME_BINDING_LOCAL)) {
         uint32_t target=a.operation==XR_RBC_VALUE_BINDING_DROP ? 0 : a.operation==XR_RBC_VALUE_BINDING_NEW ? a.source :
@@ -317,7 +333,8 @@ static bool rbc_value_inline_edit_valid(const XrRbcModule *module, const XrRbcVa
     uint32_t element = image->types[binding->type - 1].element;
     const XrtValueImageType *row = &image->types[element - 1];
     XrtValueKind kind = row->kind;
-    bool aggregate = xrt_value_kind_has_fields(kind) || xrt_value_image_nested_array_element(image, element - 1);
+    bool aggregate = xrt_value_kind_has_fields(kind) || xrt_value_image_nested_array_element(image, element - 1) ||
+        xrt_value_image_payloadless_sum(row);
     bool json = xrt_value_image_json_scalar_shape(image, element - 1);
     if ((setting && (!json || !rbc_value_scalar(code, function, args[1], XR_RBC_BITS))) ||
         (!setting && !json && kind != XRT_VALUE_CLASS && !aggregate)) return false;
@@ -345,7 +362,7 @@ static bool rbc_value_inline_edit_valid(const XrRbcModule *module, const XrRbcVa
 static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess a) {
     if (a.source || a.first>code->argument_count || a.count>code->argument_count-a.first ||
-        (a.count && !code->arguments) || a.index<XR_LIR_ARRAY_OP_NEW || a.index>XR_LIR_ARRAY_OP_APPEND_BYTES) return false;
+        (a.count && !code->arguments) || a.index<XR_LIR_ARRAY_OP_NEW || a.index>XR_LIR_ARRAY_OP_REPEAT_BYTES) return false;
     for (uint32_t p=0;p<a.count;++p) if (!rbc_value_id(code,code->arguments[a.first+p])) return false;
     const uint32_t *args=rbc_value_arguments(code,a);
     bool create=a.index==XR_LIR_ARRAY_OP_NEW || a.index==XR_LIR_ARRAY_OP_REPEAT ||
@@ -353,6 +370,10 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
     uint32_t array = create ? a.result : a.count ? args[0] : 0;
     XrtValueKind kind=rbc_value_kind(module,code,array);
     if (!xrt_value_kind_is_array(kind)) return false;
+    /* The sealed LIR receipt gives the plain register lanes their exact Rune
+     * or I64 types. Raw container instructions have no such receipt. */
+    if (kind == XRT_VALUE_ARRAY_RUNE && (!xr_rbc_module_code_owner(module) ||
+        rbc_value_code(module, function) != code || !xr_lir_rune_array_operation((XrLirArrayOperation)a.index))) return false;
     if (kind == XRT_VALUE_ARRAY_BOOL && (!xr_rbc_module_code_owner(module) || a.index > XR_LIR_ARRAY_OP_PUSH))
         return false;
     if (rbc_value_module_array(module, code, function, array)) {
@@ -441,6 +462,10 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
         return true;
     }
     if (!a.count || !rbc_value_array(module,code,args[0],false)) return false;
+    if (a.index==XR_LIR_ARRAY_OP_REPEAT_BYTES)
+        return a.count==3 && kind==XRT_VALUE_ARRAY_U8 &&
+            rbc_value_scalar(code,function,args[1],XR_RBC_BITS) && rbc_value_scalar(code,function,args[2],XR_RBC_BITS) &&
+            rbc_value_kind(module,code,a.result)==kind && rbc_value_array(module,code,a.result,true);
     if (a.index==XR_LIR_ARRAY_OP_TIMING_EQUAL || a.index==XR_LIR_ARRAY_OP_APPEND_BYTES)
         return a.count==2 && kind==XRT_VALUE_ARRAY_U8 &&
             rbc_value_kind(module,code,args[1])==XRT_VALUE_ARRAY_U8 &&

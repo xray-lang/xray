@@ -711,6 +711,7 @@ def render_task_identity(root):
         'static timeout(task: Task<T, E>, milliseconds: i64) throws(E | Timeout) -> T',
         'static checkCancelled()',
         'static isMain() -> bool',
+        'static yieldNow()',
     ]
     if [raw.strip() for _, raw in rows] != expected:
         raise ValueError('Task source differs from its complete governed declaration')
@@ -767,14 +768,14 @@ def render_task_identity(root):
             str(not private).lower(), str(not private).lower(),
             'XR_NATIVE_OPERATION_'+{'cancel':'TASK_CANCEL', 'poll':'TASK_POLL', 'awaitResult':'TASK_AWAIT_RESULT',
                 'all':'TASK_ALL','first':'TASK_FIRST','timeout':'TASK_TIMEOUT','checkCancelled':'TASK_CHECK_CANCELLED',
-                'isMain':'TASK_IS_MAIN'}.get(name,'NONE'),
+                'isMain':'TASK_IS_MAIN','yieldNow':'TASK_YIELD'}.get(name,'NONE'),
             'XR_NATIVE_ALLOCATION_NO_HEAP' if name in ('cancel', 'checkCancelled', 'isMain') else 'XR_NATIVE_ALLOCATION_MAY_HEAP',
             '"Never"' if name in ('cancel', 'checkCancelled', 'isMain') else '"allocation,retain,limit,unsupported"' if private else '"allocation,retain,limit"',
-            'XR_NATIVE_RESULT_OWNERSHIP_UNIT' if name in ('cancel', 'checkCancelled') else 'XR_NATIVE_RESULT_OWNERSHIP_OWNED',
+            'XR_NATIVE_RESULT_OWNERSHIP_UNIT' if name in ('cancel', 'checkCancelled', 'yieldNow') else 'XR_NATIVE_RESULT_OWNERSHIP_OWNED',
             params, str(len(parameters)),
             'XR_NATIVE_TERM_'+{'cancel':'UNIT', 'poll':'NULLABLE_TASK_RESULT', 'awaitResult':'TASK_RESULT',
                 '__allBegin':'TASK_ARRAY','__firstBegin':'TASK_ELEMENT','all':'ARRAY_ELEMENT','first':'ELEMENT','timeout':'ELEMENT',
-                'checkCancelled':'UNIT','isMain':'BOOL'}[name]]) + '},')
+                'checkCancelled':'UNIT','isMain':'BOOL','yieldNow':'UNIT'}[name]]) + '},')
     number, raw = rows[6]
     digest = hashlib.sha256(source.encode('utf-8')).digest()
     output += ['};', 'static const char *const xr_native_task_type_parameters[] = {"T", "E"};',
@@ -1308,6 +1309,91 @@ def render_sys_thread_tokens(declarations):
     return lines, rows
 
 
+def render_net_resolver(declarations):
+    candidates = [row for row in declarations if row.module == 'net' and row.name == '__resolveAll']
+    if len(candidates) != 1:
+        raise ValueError('Net resolver requires its sole governed declaration')
+    row = candidates[0]
+    signature = '(host: string): Array<string>'
+    if (row.signature, row.argc, row.arg_spec, row.visibility, row.return_ownership,
+        row.layer, row.vm, row.vm_binding, row.aot, row.aot_direct, row.caps, row.effect,
+        row.allocation, row.suspension_kind, row.link_object, row.aot_kind, row.vm_ifdef,
+        row.ret, row.semantic_intrinsic, row.provider_declaration) != (
+            signature, '1', 's', 'internal', 'fresh', 'runtime', 'net_resolve_all_yieldable',
+            'yieldable', 'xrt_net_resolve_all', True, ('coro', 'netpoll'), '',
+            '', '', '', 'method', '', 'value', False, None):
+        raise ValueError('Net resolver differs from its governed yieldable declaration')
+    return [
+        'static const XrNativeParameter xr_native_net_resolve_parameters[] = {',
+        '    {"host", "string", XR_NATIVE_TERM_STRING, false, false, false},',
+        '};',
+        'static const XrNativeMemberDeclaration xr_native_net_resolve = {',
+        '    1, "__resolveAll", ' + c_string(signature) + ', "Array<string>", 0, 0, XR_NATIVE_RECEIVER_READ,',
+        '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
+        '    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_resolve_parameters, 1, XR_NATIVE_TERM_ARRAY_STRING',
+        '};',
+    ], ['    {XR_NATIVE_CALLABLE_NET_RESOLVE_ALL, NULL, &xr_native_net_resolve, NULL, false, "net", '
+        '"stdlib/defs/core.def", FINGERPRINT}']
+
+
+def render_net_connect(declarations):
+    contracts = (
+        ('__connectFd', 'NET_CONNECT_FD', '__NetConnStorage', 'NET_CONN_STORAGE',
+         (('addr', 'string', 'STRING'), ('port', 'i64', 'I64'), ('deadlineMs', 'i64', 'I64')),
+         'fresh', 'net_connect_fd_yieldable', 'xrt_net_connect_fd', 'yieldable', ('coro', 'netpoll')),
+        ('__connLastCode', 'NET_CONN_LAST_CODE', 'i64', 'I64',
+         (('storage', '__NetConnStorage', 'NET_CONN_STORAGE'),),
+         '', 'net_last_code', 'xrt_net_last_code', 'normal', ()),
+        ('__closeConn', 'NET_CONN_CLOSE', '()', 'UNIT',
+         (('conn', 'NetConn', 'NET_CONN'),),
+         '', 'net_close_handle', 'xrt_net_close', 'normal', ('netpoll',)),
+        ('__listenFd', 'NET_LISTEN_FD', '__NetListenerStorage?', 'NULLABLE_NET_LISTENER_STORAGE',
+         (('port', 'i64', 'I64'), ('backlog', 'i64', 'I64'), ('forceV4', 'bool', 'BOOL')),
+         'fresh', 'net_listen_fd', 'xrt_net_listen_fd', 'normal', ()),
+        ('__listenerPort', 'NET_LISTENER_PORT', 'i64', 'I64',
+         (('listener', 'NetListener', 'NET_LISTENER'),),
+         '', 'net_listener_port', 'xrt_net_listener_port', 'normal', ()),
+        ('__closeListener', 'NET_LISTENER_CLOSE', '()', 'UNIT',
+         (('listener', 'NetListener', 'NET_LISTENER'),),
+         '', 'net_close_handle', 'xrt_net_close', 'normal', ('netpoll',)),
+        ('__accept', 'NET_ACCEPT', '__NetConnStorage?', 'NULLABLE_NET_CONN_STORAGE',
+         (('listener', 'NetListener', 'NET_LISTENER'),),
+         'fresh', 'net_accept_handle_yieldable', 'xrt_net_accept', 'yieldable', ('coro', 'netpoll')),
+        ('__setAcceptDeadline', 'NET_ACCEPT_DEADLINE', 'bool', 'BOOL',
+         (('listener', 'NetListener', 'NET_LISTENER'), ('deadline', 'i64', 'I64')),
+         '', 'net_set_accept_deadline', 'xrt_net_set_accept_deadline', 'normal', ()),
+    )
+    lines, rows = [], []
+    for name, identity, result, result_term, params, owner, vm, aot, binding, caps in contracts:
+        matches = [row for row in declarations if row.module == 'net' and row.name == name]
+        signature = '(' + ', '.join(p + ': ' + typ for p, typ, _ in params) + '): ' + result
+        if len(matches) != 1:
+            raise ValueError('Net connect requires its sole governed declaration: ' + name)
+        row = matches[0]
+        if (row.signature, row.argc, row.arg_spec, row.visibility, row.return_ownership,
+            row.layer, row.vm, row.vm_binding, row.aot, row.aot_direct, row.caps, row.effect,
+            row.allocation, row.suspension_kind, row.link_object, row.aot_kind, row.vm_ifdef,
+            row.ret, row.semantic_intrinsic, row.provider_declaration) != (
+                signature, str(len(params)), 'v' * len(params), 'internal', owner, 'runtime',
+                vm, binding, aot, True, caps, '', '', '', '', 'method', '', 'value', False, None):
+            raise ValueError('Net connect differs from its governed declaration: ' + name)
+        symbol = 'xr_native_' + identity.lower()
+        lines += ['static const XrNativeParameter ' + symbol + '_parameters[] = {']
+        lines += [f'    {{{c_string(p)}, {c_string(typ)}, XR_NATIVE_TERM_{term}, false, false, false}},'
+                  for p, typ, term in params]
+        lines += [
+            '};',
+            'static const XrNativeMemberDeclaration ' + symbol + ' = {',
+            f'    1, {c_string(name)}, {c_string(signature)}, {c_string(result)}, 0, 0, XR_NATIVE_RECEIVER_READ,',
+            '    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,',
+            f'    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, {symbol}_parameters, {len(params)}, XR_NATIVE_TERM_{result_term}',
+            '};',
+        ]
+        rows.append(f'    {{XR_NATIVE_CALLABLE_{identity}, NULL, &{symbol}, NULL, false, '
+                    '"net", "stdlib/defs/core.def", FINGERPRINT}')
+    return lines, rows
+
+
 def render_sys_pipes(declarations):
     contracts = (
         ('__pipeOpen', '(): (i64, i64)?', 'SYS_PIPE_OPEN', 'NULLABLE_I64_PAIR', '(i64, i64)?', (), 'sys_pipe_open'),
@@ -1743,7 +1829,7 @@ def render_io_callables(declarations):
         ('__symlink', '(source: Path, link: Path): bool', 'pp', 'io_symlink', 'xrt_io_symlink', 'IO_SYMLINK'),
         ('__readlink', '(path: Path): string?', 'p', 'io_readlink', 'xrt_io_readlink', 'IO_READLINK'),
         ('__realpath', '(path: Path): string?', 'p', 'io_realpath', 'xrt_io_realpath', 'IO_REALPATH'),
-        ('__makeTempDir', '(root: string): string?', 's', 'io_make_temp_dir', 'xrt_io_make_temp_dir', 'IO_MAKE_TEMP_DIR'),
+        ('__makeTempDir', '(root: string): Path?', 's', 'io_make_temp_dir', 'xrt_io_make_temp_dir', 'IO_MAKE_TEMP_DIR'),
         ('__makeTempFile', '(root: string): string?', 's', 'io_make_temp_file', 'xrt_io_make_temp_file', 'IO_MAKE_TEMP_FILE'),
         ('__dirOpen', '(path: Path): i64', 'p', 'io_dirOpen', 'xrt_io_dir_open', 'IO_DIR_OPEN'),
         ('__dirNext', '(handle: i64): string?', 'i', 'io_dirNext', 'xrt_io_dir_next', 'IO_DIR_NEXT'),
@@ -1766,7 +1852,9 @@ def render_io_callables(declarations):
             raise ValueError('Filesystem callable differs from its complete source contract: ' + name)
         symbol = 'xr_native_' + identity.lower()
         result, term = ('__FileStat?', 'NULLABLE_FILE_STAT') if stat else ('bool', 'BOOL')
-        if text_result:
+        if identity == 'IO_MAKE_TEMP_DIR':
+            result, term = 'Path?', 'NULLABLE_PATH'
+        elif text_result:
             result, term = 'string?', 'NULLABLE_STRING'
         elif identity == 'IO_DIR_OPEN':
             result, term = 'i64', 'I64'
@@ -2139,6 +2227,12 @@ def render_unicode_callable(root, decoder, lossy, declarations):
     thread_lines, thread_rows = render_sys_thread_tokens(declarations)
     buffer_lines += thread_lines
     buffer_rows += thread_rows
+    net_lines, net_rows = render_net_resolver(declarations)
+    buffer_lines += net_lines
+    buffer_rows += net_rows
+    connect_lines, connect_rows = render_net_connect(declarations)
+    buffer_lines += connect_lines
+    buffer_rows += connect_rows
     pipe_lines, pipe_rows = render_sys_pipes(declarations)
     buffer_lines += pipe_lines
     buffer_rows += pipe_rows

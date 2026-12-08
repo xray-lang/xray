@@ -831,6 +831,50 @@ static void fixed_cold_setup(void) {
     puts("cold execution billing: real setup owner, failed setup drain and active ancestor rejection PASS");
 }
 
+static void execution_live_value_domain(void) {
+    XrtManagedLiveValues counts = {.bytes=123,.objects=45};
+    XrtValueRoot local = {.track_live_values=true};
+    CHECK(!xrt_native_values_live_counters(&local, &counts));
+    CHECK(counts.bytes == 123 && counts.objects == 45);
+
+    XrtBillingOwner *billing = NULL;
+    OK(xrt_native_values_prepare(&local, &billing));
+    CHECK(xrt_native_values_live_counters(&local, &counts) && !counts.bytes && !counts.objects);
+    XrtValueRoot worker = {0};
+    OK(xrt_native_values_prepare_child(&worker, &local));
+    XrtBillingOwner *worker_billing = NULL;
+    OK(xrt_native_values_prepare(&worker, &worker_billing));
+    CHECK(worker_billing != billing);
+
+    XrtBillingOwner *other_billing = NULL;
+    XrtValueRoot other = {0};
+    OK(xrt_native_values_prepare(&other, &other_billing));
+    CHECK(!xrt_native_values_live_counters(&other, &counts));
+    XrtValueRoot idle = {0};
+    OK(xrt_native_values_prepare_child(&idle, &other));
+    CHECK(xrt_value_root_empty(&idle));
+
+    XrtManagedRoot *root = NULL;
+    OK(xrt_managed_root_new(worker_billing, &root));
+    XrtManagedFrame *frame = NULL;
+    OK(xrt_managed_frame_enter(root, 1, &frame));
+    const XrtBackingTypes *types = NULL;
+    OK(xrt_native_values_backings(&worker, &types));
+    OK(xrt_string_backing_create(frame, 0, types, "live", 4, 0));
+    CHECK(xrt_native_values_live_counters(&worker, &counts) && counts.bytes > 4 && counts.objects == 1);
+
+    XrtManagedLiveValues observed = {0};
+    CHECK(xrt_native_values_live_counters(&local, &observed));
+    CHECK(counts.bytes == observed.bytes && counts.objects == observed.objects);
+    CHECK(!xrt_native_values_live_counters(&other, &counts) && counts.objects == 1);
+    OK(xrt_managed_root_destroy(&root));
+    CHECK(xrt_native_values_live_counters(&local, &counts) && !counts.bytes && !counts.objects);
+    CHECK(xrt_value_root_drain(&worker) == XR_OS_IO_OK);
+    CHECK(!xrt_native_values_live_counters(&worker, &counts));
+    CHECK(xrt_value_root_drain(&other) == XR_OS_IO_OK);
+    CHECK(xrt_value_root_drain(&local) == XR_OS_IO_OK);
+}
+
 static void fixed_execution_boundary(void) {
     Fixture fixture; fixture_init(&fixture);
     XrtSourceLocation location = {"fixed-values.xr", 15, 7, 4, 7, 5};
@@ -1110,6 +1154,7 @@ int main(void) {
     explicit_payload_alignment();
     fixed_execution_boundary();
     fixed_cold_setup();
+    execution_live_value_domain();
     puts("Stable managed Root/Frame: real aliases, publication, extent rollback and longjmp drain PASS");
     return 0;
 }

@@ -1,0 +1,37 @@
+import { CsvDelimiter } from csv
+
+struct Config {
+    enabled: bool
+    delimiter: CsvDelimiter
+    count: i64
+    label: string
+}
+
+fn make(delimiter: CsvDelimiter, count: i64) -> Config{
+    return Config{ enabled: true, delimiter: delimiter, count: count, label: "record" }
+}
+
+fn roundtrip(value: Config) -> Config{
+    return value
+}
+
+fn display(value: Config) {
+    print(value.enabled)
+    print(value.count)
+    print(value.label)
+    match (value.delimiter) {
+        CsvDelimiter.Exact { delimiter: point } => { print(string(point)) },
+        CsvDelimiter.Auto => { print("auto") }
+    }
+}
+
+fn exercise() {
+    var value = make(CsvDelimiter.Exact { delimiter: rune(0x1f642) }, 7)
+    const alias = roundtrip(value)
+    value = make(CsvDelimiter.Auto, 8)
+    display(alias)
+    display(value)
+    display(roundtrip(make(CsvDelimiter.Exact { delimiter: rune(0) }, 0)))
+}
+
+exercise()

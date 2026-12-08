@@ -74,7 +74,7 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     case XR_XIR_ATOMIC_FETCH_ADD:
     /* Suspension has only local body state; common verification retains
      * control obligations and the copied function preserves its effects. */
-    case XR_XIR_SUSPEND:
+    case XR_XIR_SUSPEND: case XR_XIR_TASK_YIELD:
     case XR_XIR_TASK_AWAIT: case XR_XIR_TASK_AWAIT_RESULT: case XR_XIR_TASK_POLL: case XR_XIR_TASK_CANCEL: case XR_XIR_TASK_TIMEOUT:
     case XR_XIR_THREAD_JOIN: case XR_XIR_THREAD_DONE:
     case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH: case XR_XIR_ITERATOR_CLOSE:
@@ -156,7 +156,7 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     case XR_XIR_ARRAY_NEW:
     case XR_XIR_ARRAY_GET:
     case XR_XIR_ARRAY_SET:
-    case XR_XIR_ARRAY_PUSH:
+    case XR_XIR_CLASS_ARRAY_SHIFT: case XR_XIR_ARRAY_PUSH:
     case XR_XIR_ARRAY_LEN:
     case XR_XIR_ARRAY_REPEAT:
     case XR_XIR_ARRAY_CAPACITY:

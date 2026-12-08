@@ -6,6 +6,7 @@
 #ifndef XRAY_NATIVE_TASK_H
 #define XRAY_NATIVE_TASK_H
 #include "xray_native_managed.h"
+#include "xray_native_managed_root.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -17,6 +18,12 @@ extern "C" {
  * holder owns one reference, so the record stays valid until the holder
  * releases it; NULL names no task. */
 typedef struct XrtTask *XrtTaskHandle;
+enum { XRT_TASK_LOCAL_OWNER_MAX = UINT8_MAX + 1u, XRT_TASK_LOCAL_OWNER_INLINE = 2 };
+/* Each occupied slot holds the actual owner of one ordinary Task handle. */
+typedef struct XrtTaskLocalOwners {
+    XrtTaskHandle *slots;
+    uint32_t count;
+} XrtTaskLocalOwners;
 struct XrtManagedFrame;
 XRAY_API int64_t xrt_native_panic_info_code(const XrtManagedHeader *, uint32_t source_id);
 XRAY_API void xrt_native_panic_info_message(const XrtManagedHeader *, struct XrtManagedFrame *, size_t,
@@ -41,15 +48,19 @@ typedef struct XrtSleepWait {
 } XrtSleepWait;
 XRAY_API void xrt_native_sleep_begin(int64_t milliseconds, XrtSleepWait *empty, uint32_t source_id);
 XRAY_API void xrt_native_sleep_park_begin(int64_t milliseconds, XrtSleepWait *empty, uint32_t source_id);
+XRAY_API void xrt_native_yield_begin(XrtSleepWait *empty, uint32_t source_id);
 XRAY_API void xrt_native_sleep_finish(XrtSleepWait *, uint32_t source_id);
 XRAY_API void xrt_native_sleep_drop(XrtSleepWait *);
 XRAY_API void *xrt_native_sleep_spill(size_t frame_size, XrtSleepWait *, uint32_t source_id);
 
 typedef enum XrtTaskResultKind {
-    XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_PANIC, XRT_TASK_CANCELLED, XRT_TASK_STRING, XRT_TASK_ARRAY_I64
+    XRT_TASK_VALUE, XRT_TASK_ERROR, XRT_TASK_PANIC, XRT_TASK_CANCELLED, XRT_TASK_STRING, XRT_TASK_ARRAY_I64,
+    /* Internal resumable call results, not public Task handle families. */
+    XRT_TASK_ARRAY_STRING, XRT_TASK_NET_SOCKET
 } XrtTaskResultKind;
 static inline bool xrt_task_managed_kind(XrtTaskResultKind kind) {
-    return kind == XRT_TASK_STRING || kind == XRT_TASK_ARRAY_I64;
+    return kind == XRT_TASK_STRING || kind == XRT_TASK_ARRAY_I64 ||
+        kind == XRT_TASK_ARRAY_STRING || kind == XRT_TASK_NET_SOCKET;
 }
 struct XrtExecutionFailure;
 typedef struct XrtTaskResult {
@@ -72,14 +83,14 @@ typedef struct XrtSleepFailure {
 } XrtSleepFailure;
 XRAY_API bool xrt_native_sleep_guard_begin(int64_t, XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
 XRAY_API bool xrt_native_sleep_guard_park_begin(int64_t, XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
+XRAY_API bool xrt_native_yield_guard_begin(XrtSleepWait *, XrtSleepFailure *, bool masked, uint32_t source);
 XRAY_API bool xrt_native_sleep_guard_resume(XrtSleepWait *, XrtTaskResult, XrtSleepFailure *, uint32_t source);
 XRAY_API void *xrt_native_sleep_guard_spill(size_t frame_size, XrtSleepWait *, XrtSleepFailure *, uint32_t source);
 /* Retain every changed parameter before detaching the active homes. On failure
  * the caller still owns its original activation and can run lexical cleanups. */
-typedef struct XrtSleepCapture { XrtManagedHeader *previous, *next; } XrtSleepCapture;
 struct XrtManagedRoot;
 XRAY_API bool xrt_native_sleep_guard_park(XrtSleepWait *, XrtSleepFailure *, struct XrtManagedRoot *,
-    struct XrtManagedFrame *active, struct XrtManagedFrame **parked, const XrtSleepCapture *, size_t, uint32_t source);
+    struct XrtManagedFrame *active, struct XrtManagedFrame **parked, const XrtManagedFrameCapture *, size_t, uint32_t source);
 _Noreturn XRAY_API void xrt_native_sleep_raise(XrtSleepFailure failure);
 
 /* Encode an unsigned return in the scalar step payload without narrowing an
@@ -101,10 +112,12 @@ XRAY_API void xrt_native_scope_drop(XrtTaskScope *);
 typedef struct XrtTaskStep XrtTaskStep;
 typedef XrtTaskStep (*XrtTaskResume)(void *frame, XrtTaskResult dependency);
 typedef void (*XrtTaskFrameDrop)(void *frame);
+/* A continuation yields its own turn without acquiring a dependency. */
+#define XRT_TASK_YIELD ((XrtTaskHandle)(uintptr_t)2)
 struct XrtTaskStep {
-    /* A zero wait_for completes the task. Otherwise the scheduler owns the
-     * continuation, awaits the dependency, and resumes it on a later turn.
-     * Returning the same frame and destructor transfers it to the next wait. */
+    /* A zero wait_for completes the task. XRT_TASK_YIELD gives up a turn
+     * without a dependency. For a wait or yield the scheduler owns the
+     * continuation, and repeating the frame and destructor transfers them. */
     XrtTaskResult result;
     XrtTaskHandle wait_for;
     XrtTaskResume resume;
@@ -215,7 +228,8 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_endpoint_i64(XrtNativeTaskOwnedStar
 typedef enum XrtTaskArgumentKind {
     XRT_TASK_ARGUMENT_I64, XRT_TASK_ARGUMENT_SENDER_I64, XRT_TASK_ARGUMENT_RECEIVER_I64,
     XRT_TASK_ARGUMENT_SENDER_STRING, XRT_TASK_ARGUMENT_RECEIVER_STRING, XRT_TASK_ARGUMENT_STRING,
-    XRT_TASK_ARGUMENT_TASK_LOCAL_KEY, XRT_TASK_ARGUMENT_ATOMIC_I64, XRT_TASK_ARGUMENT_TASK
+    XRT_TASK_ARGUMENT_TASK_LOCAL_KEY, XRT_TASK_ARGUMENT_ATOMIC_I64, XRT_TASK_ARGUMENT_TASK,
+    XRT_TASK_ARGUMENT_ATOMIC_BOOL
 } XrtTaskArgumentKind;
 typedef struct XrtTaskArgument {
     XrtTaskArgumentKind kind;
@@ -282,6 +296,15 @@ XRAY_API bool xrt_native_task_try_ready(XrtTaskHandle, XrtTaskResult *output, ui
  * Task. A cancelled waiter has its own outcome even if the child is pending. */
 XRAY_API bool xrt_native_task_await_probe(XrtTaskHandle, XrtTaskResult *output, uint32_t source_id);
 _Noreturn XRAY_API void xrt_native_task_await_raise(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
+/* Reserve the activation's temporary owner storage before a spawn. Publish
+ * it to an equal vacant continuation only after saving ordinary values. */
+XRAY_API void xrt_native_task_local_owners_reserve(uint32_t count, uint32_t source_id);
+XRAY_API XrtTaskLocalOwners xrt_native_task_local_owners_transit(void);
+XRAY_API void xrt_native_task_local_owners_publish(XrtTaskLocalOwners vacant);
+XRAY_API void xrt_native_task_local_owner_store(XrtTaskLocalOwners, uint32_t slot, XrtTaskHandle);
+XRAY_API XrtTaskHandle xrt_native_task_local_owner_take(XrtTaskLocalOwners, uint32_t slot);
+XRAY_API void xrt_native_task_local_owners_drop(XrtTaskLocalOwners);
+XRAY_API void xrt_native_task_await_complete_owned(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
 /* Raise an awaited failure through a borrowed handle, which stays with its owner. */
 _Noreturn XRAY_API void xrt_native_task_await_raise_borrowed(XrtTaskResult, uint32_t source_id);
 /* Consume a pending request at a language cancellation checkpoint. */

@@ -4,13 +4,13 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlir_view.h - Closed roles for natural readonly windows
+ * xlir_view.h - Closed roles for natural borrowed windows
  */
 #ifndef XLIR_VIEW_H
 #define XLIR_VIEW_H
 #include "xlir_builder.h"
 
-/* Natural readonly Slice operations use no ViewFrame or ViewCell operand.
+/* Natural borrowed window operations use no ViewFrame or ViewCell operand.
  * Only the shared verifier may turn these closed instructions into loan facts. */
 typedef enum XrLirSliceOperation {
     XR_LIR_SLICE_OP_NONE,
@@ -29,13 +29,26 @@ typedef enum XrLirSliceOperation {
     XR_LIR_SLICE_OP_RETURN,
     XR_LIR_SLICE_OP_STRICT_UTF8,
     XR_LIR_SLICE_OP_LOSSY_UTF8,
+    XR_LIR_SLICE_OP_MUT_NEW,
+    XR_LIR_SLICE_OP_MUT_LEN,
+    XR_LIR_SLICE_OP_MUT_GET,
+    XR_LIR_SLICE_OP_MUT_SET,
+    XR_LIR_SLICE_OP_MUT_END,
     XR_LIR_SLICE_OP_COUNT
 } XrLirSliceOperation;
+static inline bool xr_lir_slice_role_creates(XrLirSliceOperation role) {
+    return role == XR_LIR_SLICE_OP_NEW || role == XR_LIR_SLICE_OP_REBORROW ||
+        role == XR_LIR_SLICE_OP_BIND || role == XR_LIR_SLICE_OP_MUT_NEW;
+}
+static inline bool xr_lir_slice_role_ends(XrLirSliceOperation role) {
+    return role == XR_LIR_SLICE_OP_END || role == XR_LIR_SLICE_OP_MUT_END;
+}
 typedef struct XrLirSliceIntrinsic {
     uint32_t id;
     XrLirSliceOperation operation;
     XrLirType element;
-    /* NEW reads an actual String Cell or Array binding.
+    /* NEW reads an actual String Cell or Array binding. MUT_NEW requires
+     * the exact owned local byte Array binding.
      * State reads require the exact slot payload and element, not write access.
      * Other roles consume a Slice and require TYPE_INVALID here. */
     XrLirType binding_type;

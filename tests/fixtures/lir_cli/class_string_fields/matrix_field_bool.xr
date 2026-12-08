@@ -1,0 +1,14 @@
+class Flags {
+    const rows: Array<Array<bool>>
+
+    init(rows: Array<Array<bool>>) {
+        this.rows = rows
+    }
+}
+
+fn main() {
+    const flags = Flags([[true]])
+    print(flags.rows[0][0])
+}
+
+main()

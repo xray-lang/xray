@@ -1,0 +1,13 @@
+class Holder {
+    edit: i64
+    init() { this.edit = 1 }
+}
+
+fn pause() { Task.yieldNow() }
+fn update(holder: ref Holder) {
+    pause()
+    holder.edit = 2
+}
+
+var holder = Holder()
+update(ref holder)

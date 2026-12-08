@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlir_lower_catch.inc.c - Carry a single exact error through ordinary catch
+ * xlir_lower_catch.inc.c - Carry exact business errors through ordinary catch
  */
 
 static bool lower_is_plain_error_enum(const Lower *, XrXirType);
@@ -40,6 +40,13 @@ static XrXirType lower_error_operand(const Lower *c, const XrXirFunction *f, uin
     if (type != XR_XIR_ERROR) return type;
     XrXirType caught = lower_catch_type(c, f, value);
     return caught ? caught : type;
+}
+
+static XrXirType lower_catch_remainder(const Lower *c,const XrXirFunction *f,uint32_t block,uint32_t value) {
+    const LowerCatchPlan *plan=lower_catch_plan(c,f);
+    if (!plan || !plan->remainders || !plan->remainders[block] ||
+        lower_error_reaches(c,lower_error_operand(c,f,value),c->function)) return XR_XIR_UNIT;
+    return plan->remainders[block];
 }
 
 static uint32_t lower_invoke_failure_predecessor(const Lower *c, const XrXirFunction *f, uint32_t block) {
@@ -233,7 +240,7 @@ static bool lower_catch_selector(const Lower *c,const XrXirFunction *f,
  * on a path are exactly the tested one, the test is known true, so the residue
  * after an exhaustive chain is unreachable. A false successor inherits the
  * members left, for the same tested value, only when the test is its sole
- * predecessor. */
+ * predecessor. A throw on that edge can project a single remaining member. */
 static bool lower_catch_last_members(Lower *c,const XrXirFunction *f,LowerCatchPlan *plan) {
     static const uint8_t edges[] = {0,
 #define XR_XIR_OP(name, stages, rule, operands, edges, terminal) edges,
@@ -266,6 +273,18 @@ static bool lower_catch_last_members(Lower *c,const XrXirFunction *f,LowerCatchP
         if (next<f->block_count && entries[next]==1) {
             left[next]=here&~(UINT64_C(1)<<member);
             tested[next]=test->args[0]+1;
+            uint64_t remaining=left[next];
+            if (remaining && !(remaining & (remaining - 1u))) {
+                const XrXirInstruction *exit=lower_term(c,f,next);
+                if (!exit) { good=false; break; }
+                if (exit->op!=XR_XIR_THROW || exit->args[0]!=test->args[0]) continue;
+                if (!plan->remainders)
+                    plan->remainders=lower_alloc(c,f->block_count,sizeof(*plan->remainders));
+                if (!plan->remainders) { good=false; break; }
+                uint32_t ordinal=0;
+                for (; remaining>1u; remaining>>=1u) ++ordinal;
+                plan->remainders[next]=node->parameters[ordinal].type;
+            }
         }
     }
     xr_free(left);
@@ -341,21 +360,21 @@ static void lower_free_error_plans(Lower *c) {
             xr_free(c->catch_errors[f].types);
             xr_free(c->catch_errors[f].branches);
             xr_free(c->catch_errors[f].predecessors);
+            xr_free(c->catch_errors[f].remainders);
         }
     }
     xr_free(c->optional_errors);
     xr_free(c->catch_errors);
 }
 
-/* A union clause binds its member by projecting the member's variant field.
- * The read borrows the field for this block, so an owned member takes its own
- * copy, like any other Checked binding of a sum field. */
-static bool lower_catch_member(LowerFunction *f, uint32_t block, const XrXirInstruction *op, uint32_t variant,
+/* A catch binding or a proved exit projects an active variant field. The
+ * read borrows the field for this block, so an owned member takes its own copy. */
+static bool lower_catch_member(LowerFunction *f,uint32_t block,uint32_t value,XrXirType type,uint32_t variant,
     XrLirValue *result) {
     Lower *c = f->owner;
     XrLirValue input = {0};
-    if (!lower_value(f, op->args[0], &input)) return false;
-    XrLirType member = lower_type(c, op->type);
+    if (!lower_value(f, value, &input)) return false;
+    XrLirType member = lower_type(c, type);
     XrLirInstruction get = {.op = XR_LIR_SUM_GET, .type = member, .bits = variant, .operands = &input,
         .operand_count = 1, .source = lower_source(c)};
     if (!lower_managed_type(c, member))
@@ -370,7 +389,7 @@ static bool lower_catch_value(LowerFunction *f, uint32_t block, const XrXirInstr
     uint32_t variant = 0;
     bool member = op->op != XR_XIR_ERROR_ERASE && lower_error_union_member(c, lower_catch_type(c, f->source, op->args[0]),
         op->op == XR_XIR_ERROR_IS ? (XrXirType)op->immediate : op->type, &variant);
-    if (op->op == XR_XIR_ERROR_NARROW && member) return lower_catch_member(f, block, op, variant, result);
+    if (op->op == XR_XIR_ERROR_NARROW && member) return lower_catch_member(f, block, op->args[0], op->type, variant, result);
     if (op->op != XR_XIR_ERROR_IS) return lower_value(f, op->args[0], result);
     if (member) {
         XrLirValue input = {0}, tag = {0}, ordinal = {0};

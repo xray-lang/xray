@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from xraytest.toolchain import archive_link_arguments, native_c11_options
+from xraytest.toolchain import archive_link_arguments, native_c11_options, native_runtime_link_inputs
 
 
 def msvc_release_entry_includes(args):
@@ -338,13 +338,7 @@ def main():
     parser.add_argument('--asan', action='store_true')
     parser.add_argument('--no-main-reuse', action='store_true')
     args = parser.parse_args()
-    args.runtime_archives = args.library
-    args.runtime_system_libraries = []
-    if os.name == 'nt':
-        assert tuple(str(p) for p in args.library[-2:]) == ('advapi32.lib', 'userenv.lib'), args.library
-        args.runtime_archives = args.library[:-2]
-        args.runtime_system_libraries = [str(p) for p in args.library[-2:]]
-    assert len(args.runtime_archives) == 1 and all(p.is_absolute() and p.is_file() and p.name in ("xray_native_runtime.lib", "libxray_native_runtime.a") for p in args.runtime_archives), args.library
+    args.runtime_archives, args.runtime_system_libraries = native_runtime_link_inputs(args.library)
     args.work.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix='owned-string-', dir=args.work)).resolve()
     records = []
@@ -636,7 +630,7 @@ def main():
         ' if(value->length!=5 || memcmp(value->bytes,"\\303\\251\\000" "73",5))abort();\n'
         ' old=retained;retained=NULL;xrt_managed_drop(old);}\n'
         'int main(void){const XrtSourceMap map={NULL,0,NULL,0};\n'
-        ' xrt_run_standalone(&map,consume,NULL);xrt_run_standalone(&map,consume,NULL);return 0;}\n',encoding='ascii')
+        ' xrt_run_standalone(&map,consume,NULL,0);xrt_run_standalone(&map,consume,NULL,0);return 0;}\n',encoding='ascii')
     for optimization in ('Od','O1','O2','Ox'):
         compile_run(folder,generated,main,optimization,b'')
     folder = root / 'frame-cell-result'
@@ -675,8 +669,8 @@ def main():
         ' const XrtStringBacking *value=(const XrtStringBacking *)s;(void)context;\n'
         ' if(!value || value->length!=4||memcmp(value->bytes,"kept",4))abort();\n'
         ' XrtManagedHeader *old=s;s=NULL;xrt_managed_drop(old);}\n'
-        'int main(void){const XrtSourceMap map={NULL,0,NULL,0};xrt_run_standalone(&map,consume,NULL);\n'
-        ' xrt_run_standalone(&map,consume,NULL);return 0;}\n', encoding='ascii')
+        'int main(void){const XrtSourceMap map={NULL,0,NULL,0};xrt_run_standalone(&map,consume,NULL,0);\n'
+        ' xrt_run_standalone(&map,consume,NULL,0);return 0;}\n', encoding='ascii')
     for variant in ('raw', 'sccp'):
         child = folder / variant
         child.mkdir()

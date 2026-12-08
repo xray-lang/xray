@@ -20,6 +20,11 @@ add_library(xray_toolchain_process STATIC
     "${XIR_PROCESS_SOURCE_ROOT}/base/xutf8.c"
     "${XIR_PROCESS_SOURCE_ROOT}/base/xsha256.c")
 target_link_libraries(xray_toolchain_process PUBLIC xray_compile_resources)
+if(NOT WIN32)
+    target_sources(xray_toolchain_process PRIVATE "${XIR_PROCESS_SOURCE_ROOT}/os/unix/exec_fd_unix.c")
+    find_package(Threads REQUIRED)
+    target_link_libraries(xray_toolchain_process PRIVATE Threads::Threads)
+endif()
 target_include_directories(xray_toolchain_process PUBLIC "${XIR_PROCESS_SOURCE_ROOT}"
     PRIVATE "${XIR_PROCESS_SOURCE_ROOT}/../include")
 target_compile_features(xray_toolchain_process PUBLIC c_std_11)

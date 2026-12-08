@@ -1,0 +1,7 @@
+fn verify() {
+    var bytes: Array<u8> = [3, 7, 11]
+    var view: MutSlice<u8> = bytes[1:2]
+    print(bytes[0])
+    view[0] = 42
+}
+verify()

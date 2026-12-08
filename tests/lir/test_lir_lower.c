@@ -250,8 +250,9 @@ static void module_i64_groups(void) {
     OK(xr_lir_function_view(output.module, output.entry, &entry));
     CHECK(entry.parameter_count == 1 && entry.parameter_types[0] == XR_LIR_STATE);
     xr_lir_lowered_free(&output);
-    rejected("fn readRune() { const [a,b]=['a','b']; print(a) }\nreadRune()\n", false, "ARRAY_NEW is not supported");
-    rejected("var value:i64?=1\nconst(a,b)=(value,value)\nprint(a)\n", false,
+    output = lower_text("fn readRune() { const [a,b]=['a','b']; print(string(a)) }\nreadRune()\n");
+    xr_lir_lowered_free(&output);
+    rejected("var value:f64?=1.0\nconst(a,b)=(value,true)\nprint(a)\n", false,
         "module group requires scalar or channel pair slot payloads");
 }
 static void floating_conversion_source(void) {
@@ -1698,6 +1699,32 @@ static void test_role_inventory(const char *fixtures) {
     xr_lir_test_plan_free(plain);
 }
 
+static void test_selected_role_timeout(const char *fixtures) {
+    char path[2048];
+    int length = snprintf(path, sizeof(path), "%s/test-role-timeout-selection.xr", fixtures);
+    CHECK(length > 0 && (size_t)length < sizeof(path));
+    XrCompileResourceLimits limits = {XR_COMPILE_MEMORY_ORDINARY, 0, false};
+    XrCompileResources *resources = NULL;
+    CHECK(xr_compile_resources_new(&limits, &resources) == XR_COMPILE_RESOURCE_OK);
+    XrLirSourceRequest request = {.resources = resources, .entry_path = path, .target = XR_XIR_HOST_TARGET};
+    XrLirSourceFailure failure = {0};
+    XrLirTestPlan *plan = NULL;
+    CHECK(xr_lir_compile_test_plan_selected(&request, "untimed", &plan, &failure) == XR_LIR_SOURCE_OK);
+    CHECK(plan && xr_lir_test_plan_role_count(plan) == 2);
+    XrLirTestPlanRole limited, untimed;
+    OK(xr_lir_test_plan_role_at(plan, 0, &limited));
+    OK(xr_lir_test_plan_role_at(plan, 1, &untimed));
+    CHECK(limited.role == XR_XIR_TEST_ROLE_TEST && !strcmp(limited.name, "time_limit"));
+    CHECK(limited.timeout_milliseconds == INT32_MAX && !limited.function.id && !limited.function.module);
+    CHECK(untimed.role == XR_XIR_TEST_ROLE_TEST && !strcmp(untimed.name, "untimed"));
+    CHECK(!untimed.timeout_milliseconds && untimed.function.id);
+    CHECK(xr_lir_test_plan_check_role(plan, 0, untimed.function) == XR_LIR_INVALID_ARGUMENT);
+    OK(xr_lir_test_plan_check_role(plan, 1, untimed.function));
+    xr_lir_test_plan_free(plan);
+    xr_lir_source_failure_free(&failure);
+    xr_compile_resources_release(resources);
+}
+
 static void task_scope_raw_ownership(void) {
     XrLirLowered output = lower_text("fn child(){}\n"
         "fn run(n:i64){scope {go child()}; scope {for(i in 0..n){go child()}}}\nrun(2)");
@@ -1909,6 +1936,7 @@ int main(int argc, char **argv) {
     class_method_evaluation_control();
     class_method_state_control();
     test_role_inventory(argv[1]);
+    test_selected_role_timeout(argv[1]);
     inherited_class_layout_sources();
     module_i64_groups();
     view_cold_checked_sources(argv[1]);

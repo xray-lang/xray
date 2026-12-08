@@ -1,0 +1,23 @@
+{
+  "shared_snapshot": {
+    "exit": 0,
+    "stdout": "3\n3\n-5\n41\n-3\n7\n37\n",
+    "stderr": ""
+  },
+  "string_snapshot": {
+    "exit": 0,
+    "stdout": "前\n前\n临时\n临时\n新\n终\n终清\n前\n保留\n37\n",
+    "stderr": ""
+  },
+  "bounds": {
+    "exit": 1,
+    "stdout": "1\n",
+    "stderr": "XR_RUN_6002: value operation rejected (status 6) at {source}:7:1-7:1\n"
+  },
+  "readonly": {
+    "source_error": ":6:8: error: field access is not permitted"
+  },
+  "unadmitted_byte": {
+    "lowering_error": ":6:1: indexed assignment requires a writable Class Array<i64> or Array<string> field is not supported by LIR lowering yet"
+  }
+}

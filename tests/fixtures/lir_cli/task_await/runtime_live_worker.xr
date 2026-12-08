@@ -1,0 +1,25 @@
+import runtime
+
+fn observe() -> i64 {
+    const before = runtime.liveObjects()
+    var local: Array<i64> = [8, 11]
+    local.push(16)
+    if (before == 0 || runtime.liveObjects() <= before) { return 0 }
+    return local[2]
+}
+
+fn exercise() {
+    const bytes = runtime.liveBytes()
+    const objects = runtime.liveObjects()
+    var retained: Array<i64> = [3, 5]
+    retained.push(7)
+    print(runtime.liveBytes() > bytes)
+    print(runtime.liveObjects() > objects)
+    const job = go observe()
+    print(await job)
+    print(retained[2])
+}
+
+print(runtime.liveObjects())
+exercise()
+print(runtime.liveObjects())

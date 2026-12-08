@@ -69,9 +69,11 @@ static bool source_core_contract(SourceContext *ctx) {
     if (!node || node->type != AST_FUNCTION_DECL || !node->is_exported ||
         owner->parameter_count != 2 || owner->parameters[1] != XR_XIR_STRING || owner->result != XR_XIR_UNIT ||
         strcmp(owner->name,"assertThrows") || !action || action->parameter_count ||
-        action->flags != XR_XIR_CALLABLE_ROOT_UNRESOLVED || action->element != XR_XIR_ERROR ||
+        action->flags != XR_XIR_CALLABLE_ROOT_UNRESOLVED || action->element != XR_XIR_TYPE_PARAMETER_BASE+1 ||
         action->result != XR_XIR_TYPE_PARAMETER_BASE || owner->error_type != XR_XIR_NEVER ||
-        ctx->generics[4].parameter_count != 1 || xr_xir_binder_kind(&ctx->generics[4],0) != XR_XIR_BINDER_RESULT_VARIABLE ||
+        ctx->generics[4].parameter_count != 2 || xr_xir_binder_kind(&ctx->generics[4],0) != XR_XIR_BINDER_RESULT_VARIABLE ||
+        xr_xir_binder_kind(&ctx->generics[4],1) != XR_XIR_BINDER_TYPE ||
+        ctx->generics[4].constraints[1].markers != XR_XIR_CONSTRAINT_ERROR ||
         binding->owner_kind != XR_XIR_DEFAULT_PARAMETER || binding->owner != 4 || binding->ordinal != 1 || binding->function != 8 ||
         ctx->functions[8].parameter_count || ctx->functions[8].result != XR_XIR_STRING ||
         node->as.function_decl.body->type != AST_BLOCK || node->as.function_decl.body->as.block.count)

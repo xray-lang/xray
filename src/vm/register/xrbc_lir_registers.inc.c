@@ -419,6 +419,7 @@ static bool rbc_lir_spill_slots(RbcLirCompiler *c, uint32_t window) {
                         !rbc_lir_pin_value(c,i.edges[e].arguments[a],budget)) return false;
             }
             if ((i.op == XR_LIR_MAP_BORROW || i.op == XR_LIR_SET_BORROW || i.op == XR_LIR_ARRAY_BORROW ||
+                i.op == XR_LIR_CLASS_REF_STATE ||
                 xr_lir_string_role(c->input, &i) == XR_LIR_STRING_OP_BORROW_STATE ||
                 xr_lir_string_role(c->input, &i) == XR_LIR_STRING_OP_APPEND_STATE) &&
                 !rbc_lir_pin_value(c, i.operands[0], budget)) return false;

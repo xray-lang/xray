@@ -302,3 +302,9 @@ XR_XIR_OP(JSON_DECODE_VALUE,3,VALUE,0,0,0)
 XR_XIR_OP(JSON_PARSE_WITH_REST,3,VALUE,0,0,0)
 /* Read a fixed value, an i64 index and an exact element from the operand table. */
 XR_XIR_OP(FIXED_ARRAY_UPDATE,7,OWNED,0,0,0)
+/* Immutable String backing owned by a never-throwing Rune iterator. */
+XR_XIR_OP(STRING_RUNES,7,OWNED,1,0,0)
+/* Remove through one authenticated Class field Place with a recoverable landing. */
+XR_XIR_OP(CLASS_ARRAY_SHIFT,3,OWNED,1,0,0)
+/* Give the running activation another turn at the tail of its executor. */
+XR_XIR_OP(TASK_YIELD,7,UNIT,0,0,0)

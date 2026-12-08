@@ -12,6 +12,7 @@
  * one line, and the process ends without unwinding.
  */
 #include "xnative_stack.h"
+#include "xnative_execution.h"
 #include "base/xchecks.h"
 #include "os/os_process_exit.h"
 #include "os/os_stack.h"
@@ -149,15 +150,7 @@ XR_FUNC void xrt_stack_thread_end(void) {
     xr_os_stack_unguard();
 }
 
-static size_t stack_requested_mib(void) {
-#if defined(_MSC_VER)
-    char setting[32];
-    size_t length = 0;
-    const char *digits = getenv_s(&length, setting, sizeof(setting), "XRAY_STACK_MB") == 0 && length ?
-        setting : NULL;
-#else
-    const char *digits = getenv("XRAY_STACK_MB");
-#endif
+static size_t parse_stack_requested_mib(const char *digits) {
     if (!digits || !*digits) return 0;
     size_t value = 0;
     for (; *digits; ++digits) {
@@ -166,6 +159,13 @@ static size_t stack_requested_mib(void) {
         if (value > 4096) return 0;
     }
     return value;
+}
+
+static size_t stack_requested_mib(void) {
+    char *setting = xrt_environment_setting_read("XRAY_STACK_MB");
+    const size_t size = parse_stack_requested_mib(setting);
+    xrt_environment_setting_release(setting);
+    return size;
 }
 
 /* Read once: the register VM asks on every call. */

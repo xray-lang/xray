@@ -1,0 +1,36 @@
+class Lock {
+    private const _held: Atomic<bool>
+
+    init() { this._held = Atomic<bool>(false) }
+
+    acquire() { this._held.store(true, Ordering.Release) }
+    release() { this._held.store(false, Ordering.Release) }
+    held() -> bool { return this._held.load(Ordering.Acquire) }
+}
+
+final class Queue {
+    private const _lock: Lock
+    private _items: Array<i64>
+
+    init() {
+        this._lock = Lock()
+        this._items = Array<i64>.withCapacity(1)
+    }
+
+    held() -> bool { return this._lock.held() }
+    size() -> i64 { return len(this._items) }
+    snapshot() -> Array<i64> { return this._items }
+
+    append(value: i64) {
+        this._lock.acquire()
+        defer { this._lock.release() }
+        this._items.push(value)
+    }
+}
+
+const queue = Queue()
+const old = queue.snapshot()
+queue.append(13)
+print(queue.held())
+print(len(old))
+print(queue.size())

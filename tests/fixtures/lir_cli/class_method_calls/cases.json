@@ -19,6 +19,22 @@
     "stdout": "17\n37\n",
     "stderr": ""
   },
+  "atomic_fields": {
+    "exit": 0,
+    "stdout": "7\nfalse\n1.5\n11\ntrue\n2.5\n32\n37\n",
+    "stderr": ""
+  },
+  "atomic_field_record_denied": {
+    "lowering_error": ":4:7: record field has no canonical physical carrier is not supported by LIR lowering yet"
+  },
+  "atomic_field_rebind_denied": {
+    "lowering_error": ":4:31: CLASS_SET is not supported by LIR lowering yet"
+  },
+  "worker_read_closed_sendable": {
+    "exit": 0,
+    "stdout": "21\n89\n2\n55\n",
+    "stderr": ""
+  },
   "state": {
     "exit": 0,
     "stdout": "42\n43\n",
@@ -85,6 +101,11 @@
   "log_json_typed_fields": {
     "exit": 0,
     "stdout": "encode rejected\n{\"level\":\"INFO\",\"msg\":\"\\\"quoted\\\" 红\",\"count\":4}\nchild rejected\nfields rejected\n{\"level\":\"INFO\",\"msg\":\"ready\",\"module\":\"网络\",\"elapsed\":2}\n",
+    "stderr": ""
+  },
+  "log_inferred_error": {
+    "exit": 0,
+    "stdout": "WARN slow response module=http ms=42\n",
     "stderr": ""
   },
   "cleanup": {

@@ -97,9 +97,27 @@ typedef struct XrtValuePlanSpec {
     /* Only the compiler-authorized JSON scalar sum sets this bit. */
     bool json_scalar;
     bool task_local_key; /* Sealed canonical key with a verified immutable leaf. */
+    bool io_path; /* Canonical Path class received by the exclusive directory leaf. */
     bool record_scalar_optionals; /* Inline value row with at least one scalar optional field. */
     bool record_json_fields; /* Inline value row with at least one authenticated JSON.Value field. */
 } XrtValuePlanSpec;
+
+/* A zero owned_count alone does not mean plain bytes: a dynamic plan reports
+ * zero static owners. Every byte-copy or POD decision asks this instead. */
+static inline bool xrt_value_spec_owner_free(const XrtValuePlanSpec *spec) {
+    return !spec->owned_count && !spec->dynamic_owners;
+}
+XR_FUNC bool xrt_value_spec_optional_i64(const XrtValuePlanSpec *);
+/* Fields supported by the ordinary typed business-error landing. */
+static inline bool xrt_value_plain_error_field(XrtValueKind kind) {
+    return kind >= XRT_VALUE_BOOL && kind <= XRT_VALUE_STRING && kind != XRT_VALUE_RUNE;
+}
+
+static inline bool xrt_value_spec_payloadless_sum(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_SUM && !spec->field_count && xrt_value_spec_owner_free(spec) &&
+        !spec->sum.tag_offset && spec->sum.payload_offset == spec->sum.tag_size &&
+        xrt_payloadless_sum_layout(spec->sum.variant_count, spec->sum.tag_size, spec->size, spec->alignment);
+}
 
 static inline XrtValueKind xrt_value_json_scalar_arm_kind(XrXirJsonArm arm) {
     switch (arm) {
@@ -142,6 +160,7 @@ XR_FUNC bool xrt_value_plan_retain(XrtValuePlan *);
 XR_FUNC void xrt_value_plan_drop(XrtValuePlan *);
 /* All returned slices and dependency pointers borrow the retained plan. */
 XR_FUNC XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *, XrtValuePlanSpec *);
+XR_FUNC bool xrt_value_plan_has_local_channel(const XrtValuePlan *);
 /* Ordinary record plans with fixed ownership may back an immutable row box. */
 XR_FUNC bool xrt_value_plan_fixed_record(const XrtValuePlan *, XrtValuePlanSpec *);
 
@@ -254,7 +273,11 @@ static inline bool xrt_value_plan_path_segment(const XrtValuePlanSpec *shape) {
 static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *shape) {
     return xrt_value_inline_array_element_supported(shape->kind, shape->class_storage) ||
         (shape->kind == XRT_VALUE_SUM && (shape->json_scalar || xrt_value_plan_path_segment(shape))) ||
-        xrt_value_plan_nested_array_element(shape);
+        xrt_value_spec_payloadless_sum(shape) || xrt_value_plan_nested_array_element(shape);
+}
+static inline bool xrt_value_plan_json_capture(const XrtValuePlanSpec *shape) {
+    return shape->kind == XRT_VALUE_SUM && shape->json_scalar && shape->dynamic_owners &&
+        shape->sum.variant_count == XR_XIR_JSON_ARM_COUNT;
 }
 /* This describes, but does not acquire, a reference. RuntimeTypePlan takes its
  * own reference when it receives the lease; ValuePlan never owns that plan. */
@@ -273,6 +296,8 @@ XR_FUNC XrtManagedStatus xrt_class_create(XrtManagedFrame *, size_t slot,
     XrtManagedOps *, const void *row);
 XR_FUNC bool xrt_class_task_key_backing(const XrtManagedHeader *);
 XR_FUNC bool xrt_class_backing_matches(const XrtManagedHeader *, const XrtValuePlan *expected);
+XR_FUNC bool xrt_class_ops_match(const XrtManagedOps *, const XrtValuePlan *expected);
+XR_FUNC bool xrt_class_backing_storage(const XrtManagedHeader *, uint32_t native_id);
 XR_FUNC bool xrt_class_backing_assignable(const XrtManagedHeader *, const XrtValuePlan *expected);
 static inline bool xrt_class_scalar_field_supported(XrtValueKind kind) {
     return kind == XRT_VALUE_BOOL || kind == XRT_VALUE_I64 || kind == XRT_VALUE_F64;
@@ -287,21 +312,13 @@ XR_FUNC XrtManagedStatus xrt_class_field_borrow(const XrtManagedHeader *,
 XR_FUNC XrtManagedStatus xrt_class_scalar_field_write(XrtManagedHeader *,
     const XrtValuePlan *expected, size_t index, const void *bytes, size_t size);
 struct XrtClassFieldAccess;
+XR_FUNC XrtManagedStatus xrt_class_reference_field_copy(const struct XrtClassFieldAccess *,
+    XrtManagedFrame *, size_t destination);
 XR_FUNC XrtManagedStatus xrt_class_string_field_copy(const struct XrtClassFieldAccess *,
     XrtManagedFrame *, size_t destination, size_t nullable_offset);
 XR_FUNC XrtManagedStatus xrt_class_string_field_replace(const struct XrtClassFieldAccess *,
     const XrtManagedHeader *incoming, uint8_t present, bool nullable);
 
-/* A zero owned_count alone does not mean plain bytes: a dynamic plan reports
- * zero static owners. Every byte-copy or POD decision asks this instead. */
-static inline bool xrt_value_spec_owner_free(const XrtValuePlanSpec *spec) {
-    return !spec->owned_count && !spec->dynamic_owners;
-}
-static inline bool xrt_value_spec_payloadless_sum(const XrtValuePlanSpec *spec) {
-    return spec->kind == XRT_VALUE_SUM && !spec->field_count && xrt_value_spec_owner_free(spec) &&
-        !spec->sum.tag_offset && spec->sum.payload_offset == spec->sum.tag_size &&
-        xrt_payloadless_sum_layout(spec->sum.variant_count, spec->sum.tag_size, spec->size, spec->alignment);
-}
 /* Read the tag width of an admitted sum plan from its aligned storage. */
 XR_FUNC uint32_t xrt_value_sum_tag(const XrtValuePlanSpec *, const unsigned char *);
 /* The caller supplies a bound payloadless sum plan and its complete bytes. */
@@ -329,6 +346,7 @@ XR_FUNC XrtManagedStatus xrt_value_publish(const XrtValuePlan *, const void *, X
 XR_FUNC XrtManagedStatus xrt_value_prepare_immortal(const XrtValuePlan *, const void *, XrtManagedImmortal *);
 /* A value about to outlive its execution: see xrt_managed_thaw. */
 XR_FUNC XrtManagedStatus xrt_value_thaw(const XrtValuePlan *, void *);
+XR_FUNC XrtManagedStatus xrt_value_thaw_json_result(const XrtValuePlan *, void *);
 
 /* Accumulate pins from complete, stable input rows. On failure the count
  * also includes any retained prefix of the failing row. Release in row order

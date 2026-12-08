@@ -56,6 +56,14 @@ add_test(NAME test_lir_cli_inline_class_array_push
 set_tests_properties(test_lir_cli_inline_class_array_push PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 
+add_test(NAME test_lir_cli_class_array_set
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/class_array_set --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-class-array-set)
+set_tests_properties(test_lir_cli_class_array_set PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
+
 add_test(NAME test_lir_cli_nested_array
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -203,6 +211,22 @@ add_test(NAME test_lir_cli_encoding_public
         --fixtures tests/fixtures/lir_cli/encoding_public
         --output ${PROJECT_BINARY_DIR}/lir-cli-encoding-public)
 set_tests_properties(test_lir_cli_encoding_public PROPERTIES
+    TIMEOUT 120 PROCESSORS 1 LABELS "cli;lir;native;stdlib;regression")
+
+add_test(NAME test_lir_cli_compress_writers
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/compress_writers
+        --output ${PROJECT_BINARY_DIR}/lir-cli-compress-writers)
+set_tests_properties(test_lir_cli_compress_writers PROPERTIES
+    TIMEOUT 120 PROCESSORS 1 LABELS "cli;lir;native;stdlib;regression")
+
+add_test(NAME test_lir_cli_compress_readers
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/compress_readers
+        --output ${PROJECT_BINARY_DIR}/lir-cli-compress-readers)
+set_tests_properties(test_lir_cli_compress_readers PROPERTIES
     TIMEOUT 120 PROCESSORS 1 LABELS "cli;lir;native;stdlib;regression")
 
 add_test(NAME test_lir_cli_json_parse_bool
@@ -365,6 +389,14 @@ add_test(NAME test_lir_cli_string_last_index_of
 set_tests_properties(test_lir_cli_string_last_index_of PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 
+add_test(NAME test_lir_cli_rune_equality
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --fixtures tests/fixtures/lir_cli/rune_equality --compiler "${CMAKE_C_COMPILER}"
+        --output ${PROJECT_BINARY_DIR}/lir-cli-rune-equality)
+set_tests_properties(test_lir_cli_rune_equality PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native")
+
 add_test(NAME test_lir_cli_string_order
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -413,9 +445,8 @@ add_test(NAME test_lir_cli_struct_align
 set_tests_properties(test_lir_cli_struct_align PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 
-# The temporary-path transports exist only on Windows: the Unix boundary
-# reports the primitive unavailable, which is a legitimate null result.
-if(WIN32)
+# Windows and Darwin can create directories. Windows also creates temporary files.
+if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     add_test(NAME test_lir_cli_host_temp_directory
         COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
             --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -423,6 +454,8 @@ if(WIN32)
             --output ${PROJECT_BINARY_DIR}/lir-cli-host-temp-directory)
     set_tests_properties(test_lir_cli_host_temp_directory PROPERTIES
         TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;host")
+endif()
+if(WIN32)
     add_test(NAME test_lir_cli_host_temp_file
         COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
             --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -541,6 +574,13 @@ add_test(NAME test_lir_cli_process_exit
 set_tests_properties(test_lir_cli_process_exit PROPERTIES
     TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;ownership")
 
+add_test(NAME test_lir_cli_regex_unicode
+    COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_regex_unicode.py
+        --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
+        --compiler "${CMAKE_C_COMPILER}" --output ${PROJECT_BINARY_DIR}/lir-cli-regex-unicode)
+set_tests_properties(test_lir_cli_regex_unicode PROPERTIES
+    TIMEOUT 180 PROCESSORS 1 LABELS "cli;lir;native;stdlib")
+
 add_test(NAME test_lir_cli_enum_managed_payload
     COMMAND ${XRAY_PYTHON} -X utf8 ${PROJECT_SOURCE_DIR}/tests/cli/run_lir_invoke_try_assert.py
         --binary $<TARGET_FILE:xray> --root ${PROJECT_SOURCE_DIR}
@@ -654,6 +694,7 @@ add_test(NAME test_lir_cli_atomic_task_workers
         ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/ready_gap.xr
         ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/timer_gap.xr
         ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/serial_owner.xr
+        ${PROJECT_SOURCE_DIR}/tests/fixtures/lir_cli/atomic_task_workers/coro_yield_next_checkpoint.xr
         "${CMAKE_C_COMPILER}")
 set_tests_properties(test_lir_cli_atomic_task_workers PROPERTIES TIMEOUT 90 LABELS "cli;lir;native;concurrency")
 

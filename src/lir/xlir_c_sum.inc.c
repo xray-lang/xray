@@ -18,6 +18,14 @@ static bool c_sum_point(const XrLirInstructionView *v) {
     return v->op == XR_LIR_SUM_NEW || v->op == XR_LIR_SUM_TAG || v->op == XR_LIR_SUM_GET ||
         v->op == XR_LIR_SUM_TAKE || v->op == XR_LIR_SUM_WIDEN;
 }
+static bool c_sum_rune_point(LirC *c, const XrLirInstructionView *v) {
+    if (v->op == XR_LIR_SUM_GET) return v->type == XR_LIR_RUNE;
+    if (v->op == XR_LIR_SUM_NEW)
+        for (uint32_t f = 0; f < v->operand_count; ++f)
+            if (c_value_type(c, v->operands[f]) == XR_LIR_RUNE) return true;
+    return false;
+}
+
 static const XrtValuePlanSpec *c_sum_spec(LirC *c, uint32_t value) {
     if (!c->homes || !c->homes->values || !value || value > c->homes->value_count ||
         !c->homes->values[value].type || !c->value_types) return NULL;
@@ -149,7 +157,17 @@ static void c_sum_take(LirC *c, const XrLirInstructionView *v, size_t variant) {
     c_text(c, "      if (status != XRT_MANAGED_OK) {\n          xrt_managed_drop(owner);\n"
         "          xrt_native_managed_failure(status, 0);\n      }\n    }\n");
 }
-static void c_sum_instruction(LirC *c, const XrLirInstructionView *v) {
+/* The Rune value occupies a uint64_t lane. Refuse high bits before the
+ * existing scalar constructor accepts the signed input. */
+static void c_sum_rune(LirC *c, uint32_t value, uint32_t source) {
+    c_text(c, "xrt_native_rune_from_i64(");
+    c_value(c, value);
+    c_text(c, " > (uint64_t)INT64_MAX ? INT64_C(-1) : (int64_t)");
+    c_value(c, value);
+    c_format(c, ", UINT32_C(%" PRIu32 "))", source);
+}
+
+static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     uint32_t subject = v->op == XR_LIR_SUM_NEW || v->op == XR_LIR_SUM_WIDEN ? v->result : v->operands[0];
     const XrtValuePlanSpec *spec = c_sum_spec(c, subject);
     if (!spec) {
@@ -174,16 +192,26 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v) {
         for (size_t variant = 0; variant < spec->sum.variant_count; ++variant) {
             XrtValueSumVariantSpec row = spec->sum.variants[variant];
             if (at < row.field_begin || at >= row.field_begin + row.field_count) continue;
-            if (spec->json_scalar || xrt_value_plan_scalar_union(spec) || xrt_value_plan_collection_union(spec) ||
+            bool rune = v->op == XR_LIR_SUM_GET && v->type == XR_LIR_RUNE;
+            bool checked_field = rune || xr_lir_invoke_string_array_enum(c->request->module,
+                c_value_type(c, v->operands[0]));
+            if ((checked_field && spec->sum.tag_size) || spec->json_scalar || xrt_value_plan_scalar_union(spec) ||
+                xrt_value_plan_collection_union(spec) ||
                 xr_lir_invoke_record_union(c->request->module, c_value_type(c, v->operands[0]))) {
                 c_text(c, "    if (");
                 c_value(c, v->operands[0]);
-                c_format(c, ".tag != UINT8_C(%zu)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);\n", variant);
+                c_format(c, ".tag != UINT%u_C(%zu)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, UINT32_C(%" PRIu32 "));\n",
+                    (unsigned)(spec->sum.tag_size * 8), variant, source);
             }
             if (v->op == XR_LIR_SUM_TAKE) { c_sum_take(c, v, variant); return; }
             c_format(c, "    v%" PRIu32 " = ", v->result);
             c_value(c, v->operands[0]);
             c_format(c, ".payload.variant%zu.f%" PRIu64 ";\n", variant, at);
+            if (rune) {
+                c_format(c, "    v%" PRIu32 " = ", v->result);
+                c_sum_rune(c, v->result, source);
+                c_text(c, ";\n");
+            }
             return;
         }
         c_error(c, XR_LIR_C_INVALID_LIR, "tagged sum projection lost its variant field");
@@ -210,7 +238,10 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c, ".payload = {.variant%" PRIu64 " = {", v->bits);
         for (uint32_t f = 0; f < v->operand_count && c_request_poll(c); ++f) {
             if (f) c_text(c, ", ");
-            c_value(c, v->operands[f]);
+            if (c_value_type(c, v->operands[f]) == XR_LIR_RUNE)
+                c_sum_rune(c, v->operands[f], source);
+            else
+                c_value(c, v->operands[f]);
         }
         c_text(c, "}}");
         wrote = true;

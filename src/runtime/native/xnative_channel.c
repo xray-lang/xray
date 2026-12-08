@@ -117,6 +117,7 @@ static void channel_end_close(ChannelEndpoint *end) {
         while (xr_channel_buffer_pop(&retired, &slot))
             xrt_value_drop(q->element, channel_slot(rows, q->stride, slot));
         xrt_managed_metadata_free_aligned(q->billing, rows, q->bytes, q->alignment);
+        xrt_runtime_shared_sync_remove(q->bytes);
     }
 }
 
@@ -126,6 +127,7 @@ static void channel_end_drop(XrtManagedHeader *header, void *unused) {
     ChannelQueue *q = end->queue;
     if (!q) return;
     channel_end_close(end);
+    xrt_runtime_shared_sync_remove(sizeof(*end));
     if (atomic_fetch_sub_explicit(&q->ends, 1, memory_order_acq_rel) == 1) {
         XrtBillingOwner *billing = q->billing;
         xrt_execution_failure_drop(&q->failure);
@@ -133,6 +135,7 @@ static void channel_end_drop(XrtManagedHeader *header, void *unused) {
         if (q->pumps) xrt_managed_metadata_free(billing, q->pumps, (size_t)q->pump_count * sizeof(*q->pumps));
         xrt_value_plan_drop(q->element);
         xrt_managed_metadata_free(billing, q, sizeof(*q));
+        xrt_runtime_shared_sync_remove(sizeof(*q));
         xrt_billing_owner_drop(billing);
     }
 }
@@ -236,26 +239,30 @@ XR_FUNC void xrt_channel_stream_end(XrtManagedHeader *receiver, uint32_t source)
     if (end && !end->sender && end->queue) channel_stream_end(end->queue, source);
 }
 
+XR_FUNC const XrtValuePlan *xrt_channel_endpoint_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
+    if (!xrt_managed_layout_matches_static(owner, &channel_end_spec)) return NULL;
+    const ChannelEndpoint *end = (const ChannelEndpoint *)owner;
+    XrtValueKind element = xrt_value_channel_element(kind, end->sender);
+    return end->queue && end->queue->element_kind == element ? end->queue->element : NULL;
+}
+
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_i64_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
-    if ((kind != XRT_VALUE_SENDER_I64 && kind != XRT_VALUE_RECEIVER_I64) || !xrt_managed_layout_matches_static(owner,&channel_end_spec)) return NULL;
-    const ChannelEndpoint *end=(const ChannelEndpoint *)owner;
-    return end->sender==(kind==XRT_VALUE_SENDER_I64) && end->queue &&
-        end->queue->element_kind == XRT_VALUE_I64 ? end->queue->element : NULL;
+    return kind == XRT_VALUE_SENDER_I64 || kind == XRT_VALUE_RECEIVER_I64 ?
+        xrt_channel_endpoint_plan(owner, kind) : NULL;
+}
+
+XR_FUNC bool xrt_channel_byte_sender_owned_by(const XrtManagedHeader *owner, const XrtBillingOwner *billing) {
+    return billing && xrt_channel_endpoint_plan(owner, XRT_VALUE_SENDER_ARRAY_U8) &&
+        ((const ChannelEndpoint *)owner)->queue->billing == billing;
 }
 
 XR_FUNC const XrtValuePlan *xrt_channel_endpoint_string_plan(const XrtManagedHeader *owner, XrtValueKind kind) {
-    if ((kind != XRT_VALUE_SENDER_STRING && kind != XRT_VALUE_RECEIVER_STRING) ||
-        !xrt_managed_layout_matches_static(owner, &channel_end_spec)) return NULL;
-    const ChannelEndpoint *end = (const ChannelEndpoint *)owner;
-    if (end->sender != (kind == XRT_VALUE_SENDER_STRING) || !end->queue ||
-        end->queue->element_kind != XRT_VALUE_STRING) return NULL;
-    return end->queue->element;
+    return kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_RECEIVER_STRING ?
+        xrt_channel_endpoint_plan(owner, kind) : NULL;
 }
 
 XR_FUNC bool xrt_channel_endpoint_matches(const XrtManagedHeader *owner, XrtValueKind kind) {
-    if (kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_RECEIVER_STRING)
-        return xrt_channel_endpoint_string_plan(owner,kind) != NULL;
-    return xrt_channel_endpoint_i64_plan(owner,kind)!=NULL;
+    return xrt_channel_endpoint_plan(owner, kind) != NULL;
 }
 
 XR_FUNC XrtManagedStatus xrt_channel_types_init(XrtBillingOwner *owner, XrtChannelTypes *empty) {
@@ -331,6 +338,9 @@ XR_FUNC XrtManagedStatus xrt_channel_new(const XrtChannelTypes *types, XrtValueP
     ChannelEndpoint *rx = (ChannelEndpoint *)pair.receiver;
     tx->queue = q; tx->sender = true;
     rx->queue = q;
+    /* A complete channel owns two endpoints, one queue and its row buffer.
+     * Messages and waiter or scheduler storage have independent owners. */
+    xrt_runtime_shared_sync_add(sizeof(*tx) + sizeof(*rx) + sizeof(*q) + bytes);
     *empty = pair;
     return XRT_MANAGED_OK;
 }

@@ -44,6 +44,10 @@ typedef struct XrtSourceMap {
     size_t function_count;
 } XrtSourceMap;
 typedef struct XrtStringBacking XrtStringBacking;
+/* Read-only queries over the same Unicode data as the compiler. The name's
+ * owning String remains live for this synchronous borrow. */
+XRAY_API int64_t xrt_native_unicode_property_id(const XrtStringBacking *name, uint32_t source_id);
+XRAY_API bool xrt_native_unicode_has_property(int64_t codepoint, int64_t property);
 /* Arguments have already been evaluated, including the message on success.
  * Failure retains its own exact String before execution-owned values drain. */
 XRAY_API void xrt_assert_condition(uint8_t condition, const XrtStringBacking *message, uint32_t source_id);
@@ -136,7 +140,8 @@ XRAY_API const XrtSourceMap xrt_standalone_source_map;
 // static map needs no allocation or path copy. Normal return guarantees exactly
 // one completed root call. Invalid map/root violates a host precondition and
 // aborts before guest execution, without a specified guest configuration code.
-XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot root, void *context);
+enum { XRT_EXECUTION_TRACK_LIVE_VALUES = 1u };
+XRAY_API void xrt_run_standalone(const XrtSourceMap *map, XrtSynchronousRoot root, void *context, uint32_t flags);
 /* Generated roots register one empty managed result slot before taking
  * ownership. The slot stays live through execution. A successful runner
  * leaves the caller owning the result. On failure, including retirement
@@ -146,7 +151,8 @@ XRAY_API void xrt_standalone_guard_result(struct XrtManagedHeader **empty);
 /* A program whose admitted code contains a nullable-text host leaf runs under
  * this entry: the process owns the receiving binding that leaf publishes into
  * and reports an unresolved rollback instead of returning it. */
-XRAY_API void xrt_run_standalone_receiving_temp(const XrtSourceMap *map, XrtSynchronousRoot root, void *context);
+XRAY_API void xrt_run_standalone_receiving_temp(const XrtSourceMap *map, XrtSynchronousRoot root,
+    void *context, uint32_t flags);
 /* One line per unresolved rollback obligation; the process still owns it. */
 XRAY_API void xrt_temp_failure_report(const XrtSourceLocation *source);
 
@@ -177,6 +183,22 @@ XRAY_API int64_t xrt_clock_monotonic_nanos(uint32_t source_id);
 // outside the host calendar range ends the execution as a host-clock failure.
 XRAY_API int64_t xrt_clock_utc_offset_at(int64_t seconds, uint32_t source_id);
 XRAY_API int64_t xrt_os_cpu_count(uint32_t source_id);
+/* Query a governed real identity. The payload is zeroed when it is absent. */
+XRAY_API bool xrt_os_identity(uint32_t callable, uint32_t source_id, int64_t *payload);
+XRAY_API int64_t xrt_os_total_memory(uint32_t source_id);
+XRAY_API int64_t xrt_os_free_memory(uint32_t source_id);
+XRAY_API int64_t xrt_os_getpid(uint32_t source_id);
+XRAY_API int64_t xrt_os_ppid(uint32_t source_id);
+XRAY_API bool xrt_os_kill(int64_t pid, int64_t signal, uint32_t source_id);
+XRAY_API double xrt_os_uptime(uint32_t source_id);
+/* Relinquish the current OS thread without yielding its Xray task. */
+XRAY_API void xrt_sys_thread_yield(uint32_t source_id);
+/* Read actual registered host release obligations. */
+XRAY_API int64_t xrt_runtime_finalizer_count(uint32_t source_id);
+XRAY_API int64_t xrt_runtime_live_bytes(uint32_t source_id);
+XRAY_API int64_t xrt_runtime_live_objects(uint32_t source_id);
+/* Read process-wide live backing bytes owned by shared synchronization objects. */
+XRAY_API int64_t xrt_runtime_shared_bytes(uint32_t source_id);
 
 // End the active synchronous execution with division (420) or modulo (421)
 // by zero, or numeric conversion out of range (422). The source id must be zero

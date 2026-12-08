@@ -8,8 +8,8 @@
  * The Iterator caches at most one element. Its producer runs only inside
  * hasNext() or next() on the consumer's thread; a release, from close or
  * from the last drop, frees the producer's state without running its code.
- * A producer never reaches its own Iterator: generator bodies pull no
- * Iterator and hold no managed value across a yield.
+ * A generator body holds no managed value across a yield. A Rune cursor
+ * instead keeps one immutable String and advances its byte offset in place.
  */
 #include "xray_native_iterator.h"
 
@@ -17,17 +17,32 @@ enum { ITERATOR_READY, ITERATOR_CACHED, ITERATOR_DONE };
 
 typedef struct NativeIterator {
     XrtManagedHeader header;
-    const XrtIteratorProducer *producer;
-    void *state;
+    union {
+        struct {
+            const XrtIteratorProducer *producer;
+            void *state;
+        } generator;
+        struct {
+            const XrtStringBacking *text;
+            size_t byte_cursor;
+        } runes;
+    } input;
     int64_t element;
     uint8_t phase;
+    bool rune;
 } NativeIterator;
 
 static void native_iterator_release(NativeIterator *iterator) {
-    void *state = iterator->state;
-    iterator->state = NULL;
     iterator->phase = ITERATOR_DONE;
-    if (state) iterator->producer->release(state);
+    if (iterator->rune) {
+        const XrtStringBacking *text = iterator->input.runes.text;
+        iterator->input.runes.text = NULL;
+        xrt_managed_drop((XrtManagedHeader *)text);
+    } else {
+        void *state = iterator->input.generator.state;
+        iterator->input.generator.state = NULL;
+        if (state) iterator->input.generator.producer->release(state);
+    }
 }
 static void iterator_drop(XrtManagedHeader *owner, void *context) {
     (void)context;
@@ -36,15 +51,19 @@ static void iterator_drop(XrtManagedHeader *owner, void *context) {
 static void iterator_finish(void *context) {
     /* The state is still here only when no Iterator adopted it. */
     NativeIterator *pending = context;
-    if (pending->state) pending->producer->release(pending->state);
+    if (!pending->rune) native_iterator_release(pending);
 }
 static const XrtRuntimeTypeSpec iterator_spec = {
     .fixed_size = sizeof(NativeIterator), .alignment = _Alignof(NativeIterator),
     .capacity_offset = SIZE_MAX, .drop_payload = iterator_drop
 };
 
+static bool iterator_matches(const XrtManagedHeader *owner, bool rune) {
+    return owner && xrt_managed_layout_matches_static(owner, &iterator_spec) &&
+        ((const NativeIterator *)owner)->rune == rune;
+}
 XR_FUNC bool xrt_native_iterator_matches(const XrtManagedHeader *owner) {
-    return owner && xrt_managed_layout_matches_static(owner, &iterator_spec);
+    return iterator_matches(owner, false);
 }
 static XrtManagedStatus native_iterator_ops(struct XrtNativeValues *values) {
     if (values->iterator_ops) return XRT_MANAGED_OK;
@@ -56,17 +75,24 @@ static XrtManagedStatus native_iterator_ops(struct XrtNativeValues *values) {
 }
 static XrtManagedStatus iterator_initialize(XrtManagedHeader *owner, void *context) {
     NativeIterator *iterator = (NativeIterator *)owner, *pending = context;
-    iterator->producer = pending->producer;
-    iterator->state = pending->state;
+    iterator->rune = pending->rune;
+    if (pending->rune) {
+        const XrtStringBacking *text = pending->input.runes.text;
+        if (!xrt_managed_retain((XrtManagedHeader *)text)) return XRT_MANAGED_REFCOUNT;
+        iterator->input.runes.text = text;
+        iterator->input.runes.byte_cursor = 0;
+    } else {
+        iterator->input.generator = pending->input.generator;
+        pending->input.generator.state = NULL;
+    }
     iterator->element = 0;
     iterator->phase = ITERATOR_READY;
-    pending->state = NULL;
     return XRT_MANAGED_OK;
 }
 
 XRAY_API void xrt_native_iterator_i64_new(XrtManagedFrame *frame, size_t slot,
     const XrtIteratorProducer *producer, void *state, uint32_t source) {
-    NativeIterator pending = {.producer = producer, .state = state};
+    NativeIterator pending = {.input.generator = {producer, state}};
     if (!producer || !producer->resume || !producer->release || !state) {
         if (producer && producer->release && state) producer->release(state);
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
@@ -81,18 +107,44 @@ XRAY_API void xrt_native_iterator_i64_new(XrtManagedFrame *frame, size_t slot,
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }
 
-static NativeIterator *native_iterator(XrtManagedHeader *owner, uint32_t source) {
-    if (!xrt_native_iterator_matches(owner)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+/* Generated C and the register VM use these typed runtime entry points.
+ * The immutable String is borrowed until slot initialization acquires it. */
+XRAY_API void xrt_native_iterator_rune_new(XrtManagedFrame *frame, size_t slot,
+    const XrtStringBacking *text, uint32_t source) {
+    XrtValueRoot *owner = native_frame_execution(frame);
+    if (!owner || !xrt_backing_string_matches((const XrtManagedHeader *)text))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtManagedStatus status = native_iterator_ops(owner->managed);
+    NativeIterator pending = {.input.runes = {.text = text}, .rune = true};
+    const XrtManagedSlotConstruction init = {.initialize=iterator_initialize,.finish=iterator_finish,.context=&pending};
+    if (status == XRT_MANAGED_OK)
+        status = xrt_managed_slot_construct(frame, slot, owner->managed->iterator_ops, sizeof(NativeIterator), &init);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
+static NativeIterator *native_iterator(XrtManagedHeader *owner, bool rune, uint32_t source) {
+    if (!iterator_matches(owner, rune)) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     return (NativeIterator *)owner;
 }
 
-XRAY_API bool xrt_native_iterator_i64_has_next(XrtManagedHeader *owner, uint32_t source) {
-    NativeIterator *iterator = native_iterator(owner, source);
+static bool native_iterator_resume(NativeIterator *iterator, int64_t *element, uint32_t source) {
+    if (!iterator->rune)
+        return iterator->input.generator.producer->resume(iterator->input.generator.state, element);
+    uint32_t rune = 0;
+    bool has = false;
+    XrtManagedStatus status = xrt_string_backing_rune_next(iterator->input.runes.text,
+        &iterator->input.runes.byte_cursor, &rune, &has);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    *element = rune;
+    return has;
+}
+
+static bool native_iterator_has_next(NativeIterator *iterator, uint32_t source) {
     if (iterator->phase != ITERATOR_READY) return iterator->phase == ITERATOR_CACHED;
     /* A panic in the producer leaves it finished; the state goes at release. */
     iterator->phase = ITERATOR_DONE;
     int64_t element = 0;
-    if (iterator->producer->resume(iterator->state, &element)) {
+    if (native_iterator_resume(iterator, &element, source)) {
         iterator->element = element;
         iterator->phase = ITERATOR_CACHED;
         return true;
@@ -100,26 +152,50 @@ XRAY_API bool xrt_native_iterator_i64_has_next(XrtManagedHeader *owner, uint32_t
     native_iterator_release(iterator);
     return false;
 }
-XRAY_API int64_t xrt_native_iterator_i64_next(XrtManagedHeader *owner, uint32_t source) {
-    if (!xrt_native_iterator_i64_has_next(owner, source)) xrt_typed_panic(XR_ERR_ITERATOR_EXHAUSTED, source);
-    NativeIterator *iterator = (NativeIterator *)owner;
+
+static int64_t native_iterator_next(NativeIterator *iterator, uint32_t source) {
+    if (!native_iterator_has_next(iterator, source)) xrt_typed_panic(XR_ERR_ITERATOR_EXHAUSTED, source);
     iterator->phase = ITERATOR_READY;
     return iterator->element;
 }
-XRAY_API int64_t xrt_native_iterator_i64_nth(XrtManagedHeader *owner, int64_t index, uint32_t source) {
+
+static int64_t native_iterator_nth(XrtManagedHeader *owner, bool rune, int64_t index, uint32_t source) {
     if (index < 0)
         xrt_static_panic(XR_ERR_INDEX_OUT_OF_BOUNDS, XR_ERROR_CORE_ITERATOR_NTH_NEGATIVE_MSG, source);
-    NativeIterator *iterator = native_iterator(owner, source);
+    NativeIterator *iterator = native_iterator(owner, rune, source);
     for (;;) {
-        if (!xrt_native_iterator_i64_has_next(owner, source))
+        if (!native_iterator_has_next(iterator, source))
             xrt_static_panic(XR_ERR_ITERATOR_EXHAUSTED, XR_ERROR_CORE_ITERATOR_EXHAUSTED_NTH_MSG, source);
         iterator->phase = ITERATOR_READY;
         if (!index) return iterator->element;
         --index;
     }
 }
+
+XRAY_API bool xrt_native_iterator_i64_has_next(XrtManagedHeader *owner, uint32_t source) {
+    return native_iterator_has_next(native_iterator(owner, false, source), source);
+}
+XRAY_API int64_t xrt_native_iterator_i64_next(XrtManagedHeader *owner, uint32_t source) {
+    return native_iterator_next(native_iterator(owner, false, source), source);
+}
+XRAY_API int64_t xrt_native_iterator_i64_nth(XrtManagedHeader *owner, int64_t index, uint32_t source) {
+    return native_iterator_nth(owner, false, index, source);
+}
 XRAY_API void xrt_native_iterator_i64_close(XrtManagedHeader *owner, uint32_t source) {
-    native_iterator_release(native_iterator(owner, source));
+    native_iterator_release(native_iterator(owner, false, source));
+}
+
+XRAY_API bool xrt_native_iterator_rune_has_next(XrtManagedHeader *owner, uint32_t source) {
+    return native_iterator_has_next(native_iterator(owner, true, source), source);
+}
+XRAY_API uint64_t xrt_native_iterator_rune_next(XrtManagedHeader *owner, uint32_t source) {
+    return (uint64_t)native_iterator_next(native_iterator(owner, true, source), source);
+}
+XRAY_API uint64_t xrt_native_iterator_rune_nth(XrtManagedHeader *owner, int64_t index, uint32_t source) {
+    return (uint64_t)native_iterator_nth(owner, true, index, source);
+}
+XRAY_API void xrt_native_iterator_rune_close(XrtManagedHeader *owner, uint32_t source) {
+    native_iterator_release(native_iterator(owner, true, source));
 }
 
 /* A producer's state and a parked body's frame belong to its Iterator. A

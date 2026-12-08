@@ -148,7 +148,8 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
         lir_print_text(p, " = ");
     }
     lir_print_text(p, xr_lir_op_name(v->op));
-    if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO || v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) {
+    if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO || v->op == XR_LIR_CALL ||
+        v->op == XR_LIR_INVOKE || v->op == XR_LIR_CHECKED_DIRECT_CALL) {
         if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
             if (v->bits & XR_LIR_GO_MAIN) lir_print_text(p, " main");
             if (v->bits & XR_LIR_GO_PINNED) lir_print_text(p, " pinned");
@@ -161,10 +162,10 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
         lir_print_text(p, "(");
         lir_print_values(p, v->operands, v->operand_count);
         lir_print_text(p, ")");
-        if (v->op == XR_LIR_INVOKE) {
+        if (v->op == XR_LIR_INVOKE || v->op == XR_LIR_CHECKED_DIRECT_CALL) {
             lir_print_text(p," normal ");
             lir_print_edge(p,&v->edges[0]);
-            lir_print_text(p," error ");
+            lir_print_text(p, v->op == XR_LIR_INVOKE ? " error " : " failure ");
             lir_print_edge(p,&v->edges[1]);
         }
     } else if (v->op == XR_LIR_CHANNEL_SELECT) {
@@ -172,8 +173,11 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
             v->bits == XR_LIR_SELECT_DEFAULT ? " default(" : " wait(");
         lir_print_values(p, v->operands, v->operand_count);
         lir_print_text(p, ")");
+    } else if (v->op == XR_LIR_TASK_TRACK) {
+        lir_print_format(p, " slot %" PRIu64 " ", v->bits);
+        lir_print_value(p, v->operands[0]);
     } else if (v->op == XR_LIR_TASK_WAIT_RESULT || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_SCOPE_JOIN) {
-        lir_print_text(p, " ");
+        lir_print_text(p, v->op == XR_LIR_TASK_AWAIT && v->bits == XR_LIR_AWAIT_CONSUME ? " consume " : " ");
         lir_print_value(p, v->operands[0]);
         lir_print_text(p, " resume ");
         lir_print_edge(p, &v->edges[0]);
@@ -216,8 +220,12 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
             lir_print_format(p, "#%" PRIu64, v->bits);
         else if (v->op == XR_LIR_HOST_PATH_BOOL || v->op == XR_LIR_HOST_FILE_OPEN_WRITE ||
             v->op == XR_LIR_HOST_FILE_CLOSE || v->op == XR_LIR_HOST_FILE_WRITE ||
-            v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ || v->op == XR_LIR_HOST_ENV_GET ||
-            v->op == XR_LIR_HOST_TEXT_RESULT || v->op == XR_LIR_HOST_STRING_QUERY || v->op == XR_LIR_HOST_DIRECTORY) {
+            v->op == XR_LIR_HOST_PATH_CLASS || v->op == XR_LIR_HOST_FILE_READ || v->op == XR_LIR_HOST_OPTIONAL_STRING_QUERY ||
+            v->op == XR_LIR_HOST_TEXT_RESULT || v->op == XR_LIR_HOST_STRING_QUERY ||
+            v->op == XR_LIR_HOST_IDENTITY_QUERY || v->op == XR_LIR_HOST_LOAD_AVERAGE ||
+            v->op == XR_LIR_HOST_PROCESS_SIGNAL || v->op == XR_LIR_HOST_ENVIRONMENT_EDIT ||
+            v->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT || v->op == XR_LIR_HOST_CHDIR ||
+            v->op == XR_LIR_HOST_DIRECTORY) {
             lir_print_format(p, "#%" PRIu64 ", ", v->bits);
             lir_print_values(p, v->operands, v->operand_count);
         }

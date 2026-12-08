@@ -1,0 +1,31 @@
+import time
+
+final class Result {
+    private const _starting: Atomic<bool>
+    init(starting: Atomic<bool>) { this._starting = starting }
+
+    delayed() -> (i64?, bool) {
+        this._starting.store(true, Ordering.Release)
+        time.sleep(86400000)
+        const value: i64? = 19
+        return (value, true)
+    }
+}
+
+fn worker(starting: Atomic<bool>, published: Atomic<i64>) -> i64 {
+    const result = Result(starting)
+    const (value, ok) = result.delayed()
+    if (ok && value != null) { published.store(19, Ordering.Release) }
+    return 50
+}
+
+fn observe() {
+    const starting = Atomic<bool>(false)
+    const published = Atomic<i64>(71)
+    var task = go worker(starting, published)
+    while (!starting.load(Ordering.Acquire)) { time.sleep(1) }
+    task.cancel()
+    print(task.awaitResult().ordinal)
+    print(published.load(Ordering.Acquire))
+}
+observe()

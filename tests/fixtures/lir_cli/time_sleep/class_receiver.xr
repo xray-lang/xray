@@ -1,0 +1,20 @@
+import time
+
+final class Holder {
+    private _marker: i64
+    init(marker: i64) { this._marker = marker }
+
+    readAfter(delay: i64) -> i64 {
+        time.sleep(delay)
+        return this._marker
+    }
+
+    matchesAfter(delay: i64, expected: i64) -> bool {
+        time.sleep(delay)
+        return this._marker == expected
+    }
+}
+
+print(Holder(71).readAfter(2))
+print(Holder(22).matchesAfter(2, 22))
+print(Holder(22).matchesAfter(2, 17))

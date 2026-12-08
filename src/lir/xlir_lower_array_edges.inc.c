@@ -171,7 +171,8 @@ static bool lower_invoke_cell_retirement(LowerFunction *f, uint32_t block) {
     if (!call || f->source->blocks[block].frontier) return false;
     const XrLirFunctionData *function = &c->module->functions[f->function.id - 1];
     for (uint32_t owner = 0; owner < f->array_cells.count; ++owner) {
-        if (xr_lir_invoke_landing_cell(c->module, &function->values[f->array_cells.owners[owner].id - 1]))
+        if (xr_lir_invoke_landing_cell(c->module, &function->values[f->array_cells.owners[owner].id - 1]) ||
+            (f->array_cells.use[(size_t)block * f->array_cells.count + owner] & LOWER_CELL_INVOKE_USE))
             continue;
         if (lower_array_cell_drop_edge(f, block, call, 0, owner) ||
             lower_array_cell_drop_edge(f, block, call, 1, owner)) return false;
@@ -221,7 +222,7 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
             XrLirValue id = term->edges[e].arguments[a];
             const XrLirValueData *value = &c->module->functions[f->function.id - 1].values[id.id - 1];
             if (!lower_managed_type(f->owner, value->type)) continue;
-            if (invoke && !xr_lir_invoke_edge_owner_type(c->module, value->type)) {
+            if (invoke && !xr_lir_invoke_forward_owner_type(c->module, term->op, value->type)) {
                 good = lower_unsupported(c,"non-String state across invoke successor");
                 break;
             }
@@ -231,10 +232,15 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
                 positions[id.id - 1] = ++count;
             }
         }
-    if (good && invoke && !count) good = lower_unsupported(c,"invoke has no local String owner");
+    if (good && invoke && !count && !cells) good = lower_unsupported(c,"invoke has no local owner");
+    bool array_retirement = term->op == XR_LIR_INVOKE && cells &&
+        lower_array_cells_invoke_retires(f, b, lower_term(c, f->source, b));
     LowerEdgeOwners map = {owners, positions, count};
+    /* The invoke receives its result and owners. Existing scalar state
+     * reaches the original normal successor on the ordinary branch. */
     for (uint32_t e = 0; e < term->edge_count && good; ++e)
-        if (managed || lower_array_cells_edge(f, b, e))
+        if ((managed && (!invoke || count)) || lower_array_cells_edge(f, b, e) ||
+            (!e && array_retirement && term->edges[e].argument_count))
             good = lower_selected_edge(f, b, e, &map, term);
     xr_free(positions); xr_free(owners);
     return good;

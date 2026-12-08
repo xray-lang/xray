@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xnative_capture_backing.c - Fixed captures under independent plan/code leases
+ * xnative_capture_backing.c - Captures under independent plan/code leases
  *
  * KEY CONCEPT:
  *   Instances retain Ops, never their creator setup. Declared child slots use
@@ -30,9 +30,96 @@ _Static_assert(sizeof(XrtCaptureType) % alignof(size_t) == 0,
 static bool environment_plan_retain(void *context) {
     XrtValuePlanSpec shape;
     return xrt_value_plan_view(context, &shape) == XRT_MANAGED_OK &&
-        shape.kind == XRT_VALUE_ENVIRONMENT && xrt_value_plan_retain(context);
+        shape.kind == XRT_VALUE_ENVIRONMENT && !shape.dynamic_owners && xrt_value_plan_retain(context);
+}
+static bool json_environment_plan_retain(void *context) {
+    XrtValuePlanSpec shape;
+    return xrt_value_plan_view(context, &shape) == XRT_MANAGED_OK &&
+        shape.kind == XRT_VALUE_ENVIRONMENT && shape.dynamic_owners && xrt_value_plan_retain(context);
 }
 static void environment_plan_drop(void *context) { xrt_value_plan_drop(context); }
+
+static XrtValuePlanSpec environment_slot_plan(const XrtValueSlotSpec *capture) {
+    XrtValuePlanSpec shape;
+    XR_CHECK(xrt_value_plan_view(capture->type, &shape) == XRT_MANAGED_OK,
+        "the retained environment has verified capture plans");
+    return shape;
+}
+
+static bool environment_child_count(const XrtValuePlanSpec *shape, size_t *count) {
+    *count = shape->owned_count;
+    if (!shape->dynamic_owners) return true;
+    for (size_t i = 0; i < shape->capture_count; ++i) {
+        XrtValuePlanSpec capture = environment_slot_plan(&shape->captures[i]);
+        if (!xrt_value_plan_json_capture(&capture)) continue;
+        if (*count == SIZE_MAX) return false;
+        ++*count;
+    }
+    return true;
+}
+
+/* Merge the exact JSON lanes with the existing fixed slots in layout order.
+ * Given a received backing, prove the identical physical child directory. */
+static bool json_environment_offsets(const XrtValuePlanSpec *shape, size_t count,
+    size_t *output, const size_t *received) {
+    size_t next = 0;
+    for (size_t i = 0; i < shape->capture_count; ++i) {
+        const XrtValueSlotSpec *capture = &shape->captures[i];
+        XrtValuePlanSpec child = environment_slot_plan(capture);
+        const bool conditional = xrt_value_plan_json_capture(&child);
+        size_t lanes = conditional ? 1 : child.owned_count;
+        for (size_t lane = 0; lane < lanes; ++lane) {
+            if (next == count) return false;
+            size_t offset = sizeof(XrtManagedHeader) + capture->offset +
+                (conditional ? child.sum.payload_offset : child.owned_offsets[lane]);
+            if (output) output[next] = offset;
+            else if (received[next] != offset) return false;
+            ++next;
+        }
+    }
+    return next == count;
+}
+
+/* A retiring owner's pointer lanes can be used by the iterative kernel.
+ * Locate the lane from immutable offsets and read only its independent tag. */
+static bool json_environment_child_active(const XrtManagedHeader *owner, size_t offset) {
+    const XrtRuntimeTypeSpec *physical = NULL;
+    XR_CHECK(xrt_managed_producer_borrow(owner, json_environment_plan_retain, environment_plan_drop,
+        &physical) == XRT_MANAGED_OK, "the child selector belongs to the JSON environment producer");
+    XrtValuePlanSpec shape;
+    XR_CHECK(xrt_value_plan_view(physical->code.context, &shape) == XRT_MANAGED_OK &&
+        offset >= sizeof(XrtManagedHeader), "the physical lane belongs to the retained plan");
+    size_t lower = 0, upper = shape.capture_count;
+    size_t relative = offset - sizeof(XrtManagedHeader);
+    while (lower < upper) {
+        size_t middle = lower + (upper - lower) / 2;
+        if (shape.captures[middle].offset <= relative) lower = middle + 1;
+        else upper = middle;
+    }
+    XR_CHECK(lower, "each physical lane lies in a capture");
+    const XrtValueSlotSpec *slot = &shape.captures[lower - 1];
+    XrtValuePlanSpec capture = environment_slot_plan(slot);
+    if (!xrt_value_plan_json_capture(&capture)) return true;
+    XR_CHECK(relative - slot->offset == capture.sum.payload_offset,
+        "the JSON lane is the selected capture's payload");
+    return xrt_value_json_owned_lane(owner, offset);
+}
+
+static XrtManagedStatus json_environment_bind(XrtCaptureType *type, size_t count, size_t *offsets) {
+    const XrtValuePlanSpec *shape = &type->shape;
+    if (!count || sizeof(XrtManagedHeader) % shape->alignment ||
+        !json_environment_offsets(shape, count, offsets, NULL)) return XRT_MANAGED_ARGUMENT;
+    XrtRuntimeTypeSpec physical = {.fixed_size=type->object_bytes,
+        .alignment=shape->alignment > alignof(XrtManagedHeader) ? shape->alignment : alignof(XrtManagedHeader),
+        .capacity_offset=SIZE_MAX, .child_offsets=offsets, .child_count=count,
+        .code={(void *)type->plan, json_environment_plan_retain, environment_plan_drop}};
+    XrtRuntimeTypePlan *received = NULL;
+    XrtManagedStatus status = xrt_runtime_type_plan_new_tagged(type->billing, &physical,
+        json_environment_child_active, &received);
+    if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(type->billing, received, &type->ops);
+    xrt_runtime_type_plan_drop(received);
+    return status;
+}
 
 XR_FUNCDEF void xrt_capture_type_drop(XrtCaptureType **owned) {
     if (!owned || !*owned) return;
@@ -57,20 +144,27 @@ XR_FUNCDEF XrtManagedStatus xrt_capture_type_new(XrtBillingOwner *billing,
         if (status != XRT_MANAGED_OK || (payload.kind != XRT_VALUE_I64 && payload.kind != XRT_VALUE_MAP_STRING_I64))
             return XRT_MANAGED_ARGUMENT;
     } else if (shape.kind != XRT_VALUE_ENVIRONMENT) return XRT_MANAGED_ARGUMENT;
+    size_t children = payload.owned_count;
+    const bool conditional = shape.kind == XRT_VALUE_ENVIRONMENT && shape.dynamic_owners;
     if (payload.size > SIZE_MAX - sizeof(XrtManagedHeader) ||
-        payload.owned_count > (SIZE_MAX - sizeof(XrtCaptureType)) / sizeof(size_t)) return XRT_MANAGED_OVERFLOW;
+        (conditional && !environment_child_count(&shape, &children)) ||
+        children > (SIZE_MAX - sizeof(XrtCaptureType)) / sizeof(size_t)) return XRT_MANAGED_OVERFLOW;
     if (!xrt_billing_owner_retain(billing)) return XRT_MANAGED_REFCOUNT;
-    size_t bytes = sizeof(XrtCaptureType) + payload.owned_count * sizeof(size_t);
+    size_t bytes = sizeof(XrtCaptureType) + children * sizeof(size_t);
     void *memory = NULL;
     status = xrt_managed_metadata_allocate(billing, bytes, &memory);
     if (status != XRT_MANAGED_OK) { xrt_billing_owner_drop(billing); return status; }
     XrtCaptureType *type = memory;
     *type = (XrtCaptureType){.billing=billing, .plan=plan, .allocation_bytes=bytes,
         .object_bytes=sizeof(XrtManagedHeader) + payload.size, .shape=shape, .payload=payload};
-    XrtManagedLease lease = shape.kind == XRT_VALUE_ENVIRONMENT ?
-        (XrtManagedLease){(void *)plan, environment_plan_retain, environment_plan_drop} :
-        xrt_value_plan_lease((XrtValuePlan *)plan);
-    status = xrt_inline_payload_backing_bind(billing, &payload, (size_t *)(type + 1), lease, &type->ops);
+    size_t *offsets = (size_t *)(type + 1);
+    if (conditional) status = json_environment_bind(type, children, offsets);
+    else {
+        XrtManagedLease lease = shape.kind == XRT_VALUE_ENVIRONMENT ?
+            (XrtManagedLease){(void *)plan, environment_plan_retain, environment_plan_drop} :
+            xrt_value_plan_lease((XrtValuePlan *)plan);
+        status = xrt_inline_payload_backing_bind(billing, &payload, offsets, lease, &type->ops);
+    }
     if (status != XRT_MANAGED_OK) { xrt_capture_type_drop(&type); return status; }
     *empty = type;
     return XRT_MANAGED_OK;
@@ -104,20 +198,29 @@ XR_FUNCDEF XrtManagedStatus xrt_environment_borrow_owned(const XrtManagedHeader 
     const XrtRuntimeTypeSpec *physical = NULL;
     XrtManagedStatus status = xrt_managed_producer_borrow(owner,
         environment_plan_retain, environment_plan_drop, &physical);
+    bool conditional = status != XRT_MANAGED_OK;
+    if (conditional) status = xrt_managed_producer_borrow(owner,
+        json_environment_plan_retain, environment_plan_drop, &physical);
     if (status != XRT_MANAGED_OK) return status;
     const XrtValuePlan *plan = physical->code.context;
     XrtValuePlanSpec shape;
     status = xrt_value_plan_view(plan, &shape);
-    if (status != XRT_MANAGED_OK || shape.kind != XRT_VALUE_ENVIRONMENT ||
+    if (status != XRT_MANAGED_OK || shape.kind != XRT_VALUE_ENVIRONMENT || shape.dynamic_owners != conditional ||
         shape.size > SIZE_MAX - sizeof(XrtManagedHeader)) return XRT_MANAGED_ARGUMENT;
     size_t alignment = shape.alignment > alignof(XrtManagedHeader) ? shape.alignment : alignof(XrtManagedHeader);
     if (physical->fixed_size != sizeof(XrtManagedHeader) + shape.size || physical->alignment != alignment ||
-        physical->capacity_offset != SIZE_MAX || physical->stride || physical->drop_payload ||
-        physical->tail_child_count || physical->child_count != shape.owned_count ||
+        physical->capacity_offset != SIZE_MAX || physical->stride || physical->drop_payload || physical->thaw_payload ||
+        physical->tail_child_count ||
         (physical->child_count && !physical->child_offsets)) return XRT_MANAGED_ARGUMENT;
-    for (size_t i = 0; i < shape.owned_count; ++i)
-        if (physical->child_offsets[i] != sizeof(XrtManagedHeader) + shape.owned_offsets[i])
+    if (conditional) {
+        if (!json_environment_offsets(&shape, physical->child_count, NULL, physical->child_offsets))
             return XRT_MANAGED_ARGUMENT;
+    } else {
+        if (physical->child_count != shape.owned_count) return XRT_MANAGED_ARGUMENT;
+        for (size_t i = 0; i < shape.owned_count; ++i)
+            if (physical->child_offsets[i] != sizeof(XrtManagedHeader) + shape.owned_offsets[i])
+                return XRT_MANAGED_ARGUMENT;
+    }
     *empty = (XrtEnvironmentBorrow){owner, plan, owner + 1};
     return XRT_MANAGED_OK;
 }

@@ -34,12 +34,14 @@ typedef enum XrLirTypeKind {
      * and carry the token in their Array shape, never as a value type. */
     XR_LIR_TYPE_ARRAY_ELEMENT,
     XR_LIR_TYPE_RECORD_MAP,
-    XR_LIR_TYPE_LOCAL_MAP_BINDING
+    XR_LIR_TYPE_LOCAL_MAP_BINDING,
+    XR_LIR_TYPE_CLASS_REF
 } XrLirTypeKind;
 
 typedef struct XrLirTypeView {
     XrLirTypeKind kind;
     XrLirType element;
+    /* Slice uses zero for shared access and one for exclusive access. */
     uint32_t count;
 } XrLirTypeView;
 
@@ -166,7 +168,12 @@ XR_FUNC XrLirStatus xr_lir_record_identity(const XrLirModule *, XrLirType, XrLir
 /* Shared tuple-field admission for Checked lowering and raw LIR types. */
 XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *, XrLirType, XrLirType array_element);
 XR_FUNC bool xr_lir_class_payload(const XrLirModule *, XrLirType, XrLirType *);
+/* A synchronous capability over the caller's original Class binding. */
+XR_FUNC XrLirStatus xr_lir_class_ref_type(XrLirModule *, XrLirType, XrLirType *);
+XR_FUNC XrLirType xr_lir_class_ref_payload(const XrLirModule *, XrLirType);
+XR_FUNC bool xr_lir_host_path_class(const XrLirModule *, XrLirType);
 XR_FUNC uint32_t xr_lir_class_storage(const XrLirModule *, XrLirType);
+XR_FUNC bool xr_lir_class_bool_clear_shape(const XrLirModule *, XrLirType receiver, uint64_t path);
 /* Zero means a root class. This fact grants no implicit upcast or dispatch. */
 XR_FUNC XrLirType xr_lir_class_parent(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_boxed_type(const XrLirModule *, XrLirType);
@@ -181,27 +188,43 @@ XR_FUNC bool xr_lir_block_owner_type(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_inline_aggregate_type(const XrLirModule *, XrLirType);
 /* Scalar optionals use the canonical inline POD field layout in value records. */
 XR_FUNC bool xr_lir_record_scalar_optional(const XrLirModule *, XrLirType);
-/* The readonly natural family admits exact I64 and U8 Array windows. Its bytes
- * have no owned leaves; loan validity and private keepers are separate facts. */
+/* Natural Array windows have no owned leaves. Loan validity and private
+ * keepers are separate facts. */
 XR_FUNC XrLirStatus xr_lir_slice_type(XrLirModule *, XrLirType element, XrLirType *output);
+XR_FUNC XrLirStatus xr_lir_mutable_window_type(XrLirModule *, XrLirType element, XrLirType *output);
+static inline bool xr_lir_unsigned_window_element(XrLirType element) {
+    return element == XR_LIR_U8 || element == XR_LIR_U32 || element == XR_LIR_U64;
+}
+static inline bool xr_lir_array_window_element(XrLirType element) {
+    return element == XR_LIR_I64 || xr_lir_unsigned_window_element(element);
+}
 /* POD queries accept a live, unfailed construction or a finished module.
  * They preserve output on failure. Capabilities retain their dedicated ABI
  * and have no ordinary storage layout or scalar-leaf projection here. */
 XR_FUNC XrLirStatus xr_lir_type_view(const XrLirModule *, XrLirType, XrLirTypeView *);
 XR_FUNC bool xr_lir_task_key_argument(const XrLirModule *, XrLirType);
+static inline bool xr_lir_task_atomic_argument(XrLirType type) {
+    return type == XR_LIR_ATOMIC_I64 || type == XR_LIR_ATOMIC_BOOL;
+}
 /* Sole endpoint/Array and pure-scalar workers retain their dedicated transports.
  * Other supported parameter lists are borrowed as ordered, typed words. */
 static inline bool xr_lir_task_mixed_parameters(const XrLirModule *module, uint32_t count, const XrLirType *types) {
     if (!count || !types) return false;
-    if (count == 1) return types[0] == XR_LIR_STRING || types[0] == XR_LIR_ATOMIC_I64 || xr_lir_task_handle(types[0]) ||
+    if (count == 1) return types[0] == XR_LIR_STRING || xr_lir_task_atomic_argument(types[0]) || xr_lir_task_handle(types[0]) ||
         xr_lir_task_key_argument(module,types[0]);
     bool managed = false;
     for (uint32_t i = 0; i < count; ++i) {
-        if (xr_lir_channel_endpoint(types[i]) || types[i] == XR_LIR_STRING || types[i] == XR_LIR_ATOMIC_I64 ||
+        if (xr_lir_channel_endpoint(types[i]) || types[i] == XR_LIR_STRING || xr_lir_task_atomic_argument(types[i]) ||
             xr_lir_task_handle(types[i]) || xr_lir_task_key_argument(module,types[i])) managed = true;
         else if (types[i] != XR_LIR_I64) return false;
     }
     return managed;
+}
+
+/* The continuation result ABI transports these exact success carriers. */
+static inline bool xr_lir_task_continuation_result(XrLirType type, XrLirType array_element) {
+    return type == XR_LIR_UNIT || type == XR_LIR_I64 || type == XR_LIR_U64 || type == XR_LIR_STRING ||
+        (type == XR_LIR_ARRAY && array_element == XR_LIR_I64);
 }
 
 typedef enum XrLirChannelArm {
@@ -229,9 +252,8 @@ static inline XrLirChannelArm xr_lir_channel_select_arm(const XrLirModule *modul
 }
 
 static inline XrLirType xr_lir_channel_element_for_pair(XrLirType sender, XrLirType receiver) {
-    if (sender == XR_LIR_SENDER_I64 && receiver == XR_LIR_RECEIVER_I64) return XR_LIR_I64;
-    if (sender == XR_LIR_SENDER_STRING && receiver == XR_LIR_RECEIVER_STRING) return XR_LIR_STRING;
-    return XR_LIR_TYPE_INVALID;
+    XrLirType element = xr_lir_channel_element(sender, true);
+    return element == xr_lir_channel_element(receiver, false) ? element : XR_LIR_TYPE_INVALID;
 }
 static inline XrLirType xr_lir_channel_pair_element(const XrLirModule *module, XrLirType type) {
     const XrLirRecordField *fields = NULL;
@@ -244,6 +266,10 @@ static inline XrLirType xr_lir_channel_pair_element(const XrLirModule *module, X
 }
 static inline bool xr_lir_channel_pair(const XrLirModule *module, XrLirType type) {
     return xr_lir_channel_pair_element(module, type) != XR_LIR_TYPE_INVALID;
+}
+static inline bool xr_lir_state_channel_pair(const XrLirModule *module, XrLirType type) {
+    XrLirType element = xr_lir_channel_pair_element(module, type);
+    return element == XR_LIR_I64 || element == XR_LIR_STRING;
 }
 XR_FUNC XrLirStatus xr_lir_type_layout(const XrLirModule *, XrLirType, XrLirTypeLayout *);
 XR_FUNC XrLirStatus xr_lir_type_scalar(const XrLirModule *, XrLirType, uint32_t ordinal,

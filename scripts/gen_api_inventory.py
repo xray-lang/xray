@@ -350,7 +350,9 @@ def decode_c_string(raw: str) -> str:
 CLASS_RE = re.compile(
     r"(?m)^(?:@[A-Za-z_][^\n]*\n)*(?:export\s+)?(?:(?:final|packed)\s+)?"
     r"(?:class|struct|union|interface)\s+([A-Za-z_][A-Za-z0-9_]*)(?:<[^>]+>)?"
-    r"(?:\s+align\s*\([^\n)]*\))?\s*\{"
+    r"(?:\s+align\s*\([^\n)]*\))?"
+    r"(?:\s+extends\s+[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)?"
+    r"(?:\s+implements\s+[^{}]+)?\s*\{"
 )
 TOP_FN_RE = re.compile(
     r"(?m)^(?:export\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*"

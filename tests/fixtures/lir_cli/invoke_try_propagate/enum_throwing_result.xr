@@ -1,0 +1,17 @@
+import { CsvDelimiter } from csv
+enum Fault { Rejected }
+
+fn delimiter(reject: bool) throws(Fault) -> CsvDelimiter {
+    if (reject) { throw Fault.Rejected }
+    return CsvDelimiter.Exact { delimiter: ';' }
+}
+
+fn exercise() {
+    const selected = try! delimiter(false)
+    print(match (selected) {
+        CsvDelimiter.Exact { delimiter: point } => string(point),
+        CsvDelimiter.Auto => "auto"
+    })
+}
+
+exercise()

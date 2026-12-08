@@ -126,12 +126,13 @@ static bool lower_class_target_fits(const Lower *c, const XrXirFunction *body,
             callee->consume_parameters, callee->consume_parameter_count, 0) != XR_PARAM_READ) return false;
     for (uint32_t p = 0; p < signature->parameter_count; ++p) {
         XrXirType expected = callee->parameters[p + 1];
+        if (expected != signature->parameters[p].type ||
+            expected != xr_xir_operand_type(body, body->operands[call->args[0] + p])) return false;
+        if (call->op == XR_XIR_INVOKE_INDIRECT && lower_invoke_array_ref(c, expected)) continue;
         bool read_json_object = call->op == XR_XIR_INVOKE_INDIRECT &&
             xr_xir_json_object_type(c->source->types, expected);
         if ((expected != XR_XIR_I64 && expected != XR_XIR_BOOL && expected != XR_XIR_STRING &&
             !xr_xir_type_is_class(c->source->types, expected) && !read_json_object) ||
-            expected != signature->parameters[p].type ||
-            expected != xr_xir_operand_type(body, body->operands[call->args[0] + p]) ||
             xr_xir_declared_parameter_mode(c->source->types, expected, callee->consume_parameters,
                 callee->consume_parameter_count, p + 1) != XR_PARAM_READ) return false;
     }

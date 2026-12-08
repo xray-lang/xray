@@ -47,17 +47,45 @@ typedef enum XrtValueKind {
     XRT_VALUE_ARRAY_BOOL,
     XRT_VALUE_MAP_STRING_RECORD,
     XRT_VALUE_MAP_STRING_BOOL,
-    XRT_VALUE_MAP_STRING_F64
+    XRT_VALUE_MAP_STRING_F64,
+    XRT_VALUE_ITERATOR_RUNE,
+    XRT_VALUE_ARRAY_RUNE,
+    XRT_VALUE_MUTABLE_WINDOW_U8, XRT_VALUE_SLICE_U64, XRT_VALUE_MUTABLE_WINDOW_U64,
+    XRT_VALUE_ARRAY_U32, XRT_VALUE_SLICE_U32, XRT_VALUE_MUTABLE_WINDOW_U32,
+    XRT_VALUE_SENDER_ARRAY_U8, XRT_VALUE_RECEIVER_ARRAY_U8,
+    XRT_VALUE_MUTABLE_WINDOW_I64,
+    XRT_VALUE_KIND_COUNT
 } XrtValueKind;
+static inline int xrt_value_kind_is_iterator(XrtValueKind kind) {
+    return kind == XRT_VALUE_ITERATOR_I64 || kind == XRT_VALUE_ITERATOR_RUNE;
+}
+static inline int xrt_value_kind_is_mutable_window(XrtValueKind kind) {
+    return kind == XRT_VALUE_MUTABLE_WINDOW_U8 || kind == XRT_VALUE_MUTABLE_WINDOW_U32 ||
+        kind == XRT_VALUE_MUTABLE_WINDOW_U64 || kind == XRT_VALUE_MUTABLE_WINDOW_I64;
+}
+static inline int xrt_value_kind_is_window(XrtValueKind kind) {
+    return kind == XRT_VALUE_SLICE_I64 || kind == XRT_VALUE_SLICE_U8 || kind == XRT_VALUE_SLICE_U32 ||
+        kind == XRT_VALUE_SLICE_U64 || xrt_value_kind_is_mutable_window(kind);
+}
 static inline int xrt_value_task_key_leaf(XrtValueKind kind) {
     return kind>=XRT_VALUE_BOOL && kind<=XRT_VALUE_STRING;
 }
 static inline int xrt_value_kind_is_atomic(XrtValueKind kind) {
     return kind == XRT_VALUE_ATOMIC_I64 || kind == XRT_VALUE_ATOMIC_BOOL || kind == XRT_VALUE_ATOMIC_F64;
 }
+static inline XrtValueKind xrt_value_channel_element(XrtValueKind kind, int sending) {
+    if (kind == (sending ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64)) return XRT_VALUE_I64;
+    if (kind == (sending ? XRT_VALUE_SENDER_STRING : XRT_VALUE_RECEIVER_STRING)) return XRT_VALUE_STRING;
+    if (kind == (sending ? XRT_VALUE_SENDER_ARRAY_U8 : XRT_VALUE_RECEIVER_ARRAY_U8)) return XRT_VALUE_ARRAY_U8;
+    return XRT_VALUE_KIND_COUNT;
+}
 static inline int xrt_value_kind_is_channel_endpoint(XrtValueKind kind) {
-    return kind == XRT_VALUE_SENDER_I64 || kind == XRT_VALUE_RECEIVER_I64 ||
-        kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_RECEIVER_STRING;
+    return xrt_value_channel_element(kind, 1) != XRT_VALUE_KIND_COUNT ||
+        xrt_value_channel_element(kind, 0) != XRT_VALUE_KIND_COUNT;
+}
+static inline int xrt_value_kind_is_local_channel(XrtValueKind kind) {
+    return xrt_value_channel_element(kind, 1) == XRT_VALUE_ARRAY_U8 ||
+        xrt_value_channel_element(kind, 0) == XRT_VALUE_ARRAY_U8;
 }
 /* Mutability received from the Checked field for the admitted Class Array
  * path. A flag describes the field and leaves access to the checked operation. */
@@ -74,7 +102,8 @@ static inline int xrt_value_kind_is_fixed_element(XrtValueKind kind) {
 }
 static inline int xrt_value_kind_is_scalar_array(XrtValueKind kind) {
     return (kind >= XRT_VALUE_ARRAY_I64 && kind <= XRT_VALUE_ARRAY_U64) ||
-        kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_BOOL;
+        kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_BOOL ||
+        kind == XRT_VALUE_ARRAY_RUNE || kind == XRT_VALUE_ARRAY_U32;
 }
 static inline int xrt_value_kind_is_task_array(XrtValueKind kind) {
     return kind == XRT_VALUE_ARRAY_TASK_I64 || kind == XRT_VALUE_ARRAY_TASK_UNIT || kind == XRT_VALUE_ARRAY_TASK_STRING;
@@ -88,7 +117,8 @@ enum {
     XRT_VALUE_INLINE_DISPLAY = 4u,
     XRT_VALUE_TASK_LOCAL_KEY = 8u,
     XRT_VALUE_RECORD_SCALAR_OPTIONALS = 16u,
-    XRT_VALUE_RECORD_JSON_FIELDS = 32u
+    XRT_VALUE_RECORD_JSON_FIELDS = 32u,
+    XRT_VALUE_IO_PATH = 64u
 };
 
 static inline int xrt_value_kind_is_display_leaf(XrtValueKind kind) {

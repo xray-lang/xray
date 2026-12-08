@@ -16,6 +16,21 @@
 
 #include <string.h>
 
+/* An Atomic field is admitted in a class payload, never in an ordinary
+ * record value. The payload may have a row in a shared value image. */
+static inline bool xrt_value_image_record_has_atomic_field(const XrtValueImage *image,
+    const XrtValueImageType *record) {
+    if (record->kind != XRT_VALUE_RECORD || !image->slots ||
+        record->first_field > image->slot_count || record->field_count > image->slot_count - record->first_field)
+        return false;
+    for (uint32_t i = 0; i < record->field_count; ++i) {
+        uint32_t field = image->slots[record->first_field + i].type;
+        if (field && field <= image->type_count && xrt_value_kind_is_atomic(image->types[field - 1].kind))
+            return true;
+    }
+    return false;
+}
+
 /* Standalone bytecode retains the exact physical class row, with an immutable
  * scalar or string field. Language-level key identity is checked before emission. */
 static inline bool xrt_value_image_task_key_shape(const XrtValueImage *image,uint32_t type) {
@@ -29,6 +44,28 @@ static inline bool xrt_value_image_task_key_shape(const XrtValueImage *image,uin
         field->name_offset<=image->name_bytes && field->name_length<=image->name_bytes-field->name_offset &&
         !memcmp(image->names+field->name_offset,"_default",field->name_length) && xrt_value_task_key_leaf(image->types[field->type-1].kind);
 }
+/* Checked supplies the canonical nominal; a receiving image still needs the
+ * exact single owned String slot before constructing that class. */
+static inline bool xrt_value_image_io_path_shape(const XrtValueImage *image, uint32_t type) {
+    if (!image || !image->types || !image->slots || !image->names || !type || type > image->type_count)
+        return false;
+    const XrtValueImageType *path = &image->types[type - 1];
+    if (path->kind != XRT_VALUE_CLASS || path->flags != XRT_VALUE_IO_PATH || path->class_storage ||
+        path->class_parent || !path->element || path->element >= type) return false;
+    const XrtValueImageType *row = &image->types[path->element - 1];
+    if (row->kind != XRT_VALUE_RECORD || row->size != sizeof(XrtManagedHeader *) ||
+        row->alignment != _Alignof(XrtManagedHeader *) || row->dynamic_owners ||
+        row->owned_count != 1 || !image->owned_offsets || row->first_owned >= image->owned_count ||
+        image->owned_offsets[row->first_owned] || row->field_count != 1 ||
+        row->first_field >= image->slot_count) return false;
+    const XrtValueImageSlot *field = &image->slots[row->first_field];
+    return field->flags == XRT_VALUE_FIELD_MUTABLE && !field->offset && field->type &&
+        field->type < path->element && field->name_length == sizeof("raw") - 1 &&
+        field->name_offset <= image->name_bytes && field->name_length <= image->name_bytes - field->name_offset &&
+        !memcmp(image->names + field->name_offset, "raw", field->name_length) &&
+        image->types[field->type - 1].kind == XRT_VALUE_STRING;
+}
+
 static inline bool xrt_value_image_json_scalar(const XrtValueImageType *type) {
     return type->kind == XRT_VALUE_SUM && type->flags == XRT_VALUE_INLINE_DISPLAY;
 }
@@ -228,12 +265,18 @@ static inline bool xrt_value_image_path_segment(const XrtValueImage *image, uint
         string->first_owned < image->owned_count && !image->owned_offsets[string->first_owned];
 }
 
+static inline bool xrt_value_image_payloadless_sum(const XrtValueImageType *row) {
+    return row->kind == XRT_VALUE_SUM && xrt_value_image_type_owner_free(row) &&
+        !row->field_count && !row->sum_tag && row->sum_payload == row->sum_tag_size &&
+        xrt_payloadless_sum_layout(row->variant_count, row->sum_tag_size, row->size, row->alignment);
+}
+
 static inline bool xrt_value_image_inline_array_element(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
     return xrt_value_inline_array_element_supported(row->kind, row->class_storage) ||
         xrt_value_image_json_scalar_shape(image, index) || xrt_value_image_path_segment(image, index) ||
-        xrt_value_image_nested_array_element(image, index);
+        xrt_value_image_payloadless_sum(row) || xrt_value_image_nested_array_element(image, index);
 }
 
 static inline bool xrt_value_image_nested_display(const XrtValueImageType *type) {
@@ -290,6 +333,12 @@ typedef struct XrtBoundClass {
  * allocation and leaves *empty NULL. A live set is move-only. */
 XR_FUNC XrtManagedStatus xrt_value_image_bind(XrtBillingOwner *, const XrtValueImage *,
     XrtManagedLease code, XrtValueImagePlans **empty);
+/* The caller authenticates an owned JSON value against this exact code and
+ * image. Retain its plan so newly bound array and map Ops receive the original
+ * recursive backing. Every other image row is bound normally. */
+XR_FUNC XrtManagedStatus xrt_value_image_bind_owned_json(XrtBillingOwner *,
+    const XrtValueImage *, XrtManagedLease, uint32_t type, const XrtValuePlan *capture,
+    XrtValueImagePlans **empty);
 XR_FUNC void xrt_value_image_drop(XrtValueImagePlans **owned);
 XR_FUNC uint32_t xrt_value_image_count(const XrtValueImagePlans *);
 /* A returned plan borrows the live set. Retain it before retiring that set.

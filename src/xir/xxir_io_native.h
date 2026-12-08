@@ -33,7 +33,7 @@ static const XirIoNativeContract xir_io_native_contracts[]={
     {XR_NATIVE_CALLABLE_IO_SYMLINK,2,2,"__symlink","(source: Path, link: Path): bool"},
     {XR_NATIVE_CALLABLE_IO_READLINK,1,1,"__readlink","(path: Path): string?"},
     {XR_NATIVE_CALLABLE_IO_REALPATH,1,1,"__realpath","(path: Path): string?"},
-    {XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR,1,0,"__makeTempDir","(root: string): string?"},
+    {XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR,1,0,"__makeTempDir","(root: string): Path?"},
     {XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE,1,0,"__makeTempFile","(root: string): string?"},
     {XR_NATIVE_CALLABLE_IO_DIR_OPEN,1,1,"__dirOpen","(path: Path): i64"},
     {XR_NATIVE_CALLABLE_IO_DIR_NEXT,1,0,"__dirNext","(handle: i64): string?"},
@@ -126,6 +126,15 @@ static inline bool xir_io_path_field(const XrXirTypes *types,XrXirType type,uint
     if(found==UINT32_MAX)return false;
     *output=found;return true;
 }
+/* The constructor used in prepare owns the canonical one-field Path. */
+static inline bool xir_io_nullable_path(const XrXirTypes *types, XrXirType type) {
+    const XrXirTypeNode *optional = xr_xir_type_node(types, type);
+    uint32_t field;
+    if (!optional || optional->kind != XR_XIR_TYPE_NULLABLE ||
+        !xir_io_path_field(types, optional->element, &field) || field != 0) return false;
+    return xr_xir_type_node(types, optional->element)->nominal.field_count == 1;
+}
+
 /* A descriptor leaf accepts exactly the carrier its contract names, and the
  * Path carriers still have to be the governed prelude class. */
 static inline bool xir_io_call_type(const XrXirTypes *types,XrNativeTypeTerm term,XrXirType type) {
@@ -176,20 +185,25 @@ static inline bool xir_io_native_signature(uint32_t id,const XrXirTypes *types,
     bool directory=id==XR_NATIVE_CALLABLE_IO_DIR_OPEN;
     bool token=id==XR_NATIVE_CALLABLE_IO_DIR_NEXT || id==XR_NATIVE_CALLABLE_IO_DIR_CLOSE;
     bool temporary=id==XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR || id==XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE;
+    bool temp_dir=id==XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR;
     bool text=temporary || id==XR_NATIVE_CALLABLE_IO_READLINK || id==XR_NATIVE_CALLABLE_IO_REALPATH || id==XR_NATIVE_CALLABLE_IO_DIR_NEXT;
+    const char *result_text = stat ? "__FileStat?" : temp_dir ? "Path?" : text ? "string?" : directory ? "i64" : "bool";
+    XrNativeTypeTerm result_term = stat ? XR_NATIVE_TERM_NULLABLE_FILE_STAT : temp_dir ? XR_NATIVE_TERM_NULLABLE_PATH :
+        text ? XR_NATIVE_TERM_NULLABLE_STRING : directory ? XR_NATIVE_TERM_I64 : XR_NATIVE_TERM_BOOL;
     if(!contract || !native || native->owner || native->error_e_type || native->ctfe ||
         !native->namespace_id || strcmp(native->namespace_id,"io") || !native->source_path ||
         strcmp(native->source_path,"stdlib/defs/core.def") || !native->member)return false;
     const XrNativeMemberDeclaration *m=native->member;
     if(!m->name || strcmp(m->name,contract->name) || !m->signature ||
         strcmp(m->signature,contract->signature) ||
-        !m->result_text || strcmp(m->result_text,stat?"__FileStat?":text?"string?":directory?"i64":"bool") || m->is_public || m->is_static ||
+        !m->result_text || strcmp(m->result_text,result_text) || m->is_public || m->is_static ||
         m->is_method || m->lowered || m->receiver!=XR_NATIVE_RECEIVER_READ ||
         m->operation!=XR_NATIVE_OPERATION_NONE || m->allocation!=XR_NATIVE_ALLOCATION_UNKNOWN ||
         !m->failures || *m->failures || m->ownership!=XR_NATIVE_RESULT_OWNERSHIP_OWNED ||
         !m->parameters || m->parameter_count!=contract->count || count!=m->parameter_count ||
-        !parameters || (stat?!xir_file_stat_nullable(types,result):text?!xir_io_nullable_string(types,result):result!=(directory?XR_XIR_I64:XR_XIR_BOOL)) ||
-        error!=XR_XIR_NEVER || m->result!=(stat?XR_NATIVE_TERM_NULLABLE_FILE_STAT:text?XR_NATIVE_TERM_NULLABLE_STRING:directory?XR_NATIVE_TERM_I64:XR_NATIVE_TERM_BOOL))return false;
+        !parameters || (stat?!xir_file_stat_nullable(types,result):temp_dir?!xir_io_nullable_path(types,result):
+            text?!xir_io_nullable_string(types,result):result!=(directory?XR_XIR_I64:XR_XIR_BOOL)) ||
+        error!=XR_XIR_NEVER || m->result!=result_term)return false;
     for(uint32_t p=0;p<count;++p) {
         bool path=p<contract->paths;const XrNativeParameter *parameter=m->parameters+p;
         const char *name=temporary?"root":token?"handle":id==XR_NATIVE_CALLABLE_IO_SYMLINK?(p?"link":"source"):

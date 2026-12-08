@@ -119,6 +119,11 @@ XRAY_API XrtManagedStatus xrt_managed_frame_suspend(XrtManagedRoot *, XrtManaged
  * boundary; debug builds still scan and abort on an outstanding token. */
 XRAY_API XrtManagedStatus xrt_managed_frame_park(XrtManagedRoot *, XrtManagedFrame *,
     XrtManagedFrame **empty);
+/* Retain changed frame captures before detaching the active homes. A failure
+ * leaves the original activation and captures intact. */
+typedef struct XrtManagedFrameCapture { XrtManagedHeader *previous, *next; } XrtManagedFrameCapture;
+XRAY_API XrtManagedStatus xrt_managed_frame_park_captures(XrtManagedRoot *, XrtManagedFrame *,
+    XrtManagedFrame **empty, const XrtManagedFrameCapture *, size_t);
 XRAY_API XrtManagedStatus xrt_managed_frame_resume(XrtManagedRoot *, XrtManagedFrame **owned,
     XrtManagedFrameLocations *empty);
 XRAY_API XrtManagedStatus xrt_managed_frame_discard(XrtManagedFrame **owned);

@@ -15,7 +15,7 @@
     },
     {
       "heading": "Loading and storing",
-      "before_text": "Use `load` and `store` with a typed `Slice<T>`. The optional offset is measured in elements. `fromLanes` constructs a vector from a fixed array, while `splat` fills every lane with one value where that operation is available."
+      "before_text": "`load` borrows a `Slice<T>`, and `store` borrows a writable `MutSlice<T>`. The optional offset is measured in elements. `fromLanes` constructs a vector from a fixed array, including the 16-lane `U32xNative` and 8-lane `U64xNative` storage. `splat` fills the active lanes with one value where that operation is available."
     },
     {
       "heading": "Target lowering",

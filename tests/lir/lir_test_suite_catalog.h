@@ -9,10 +9,15 @@
  */
 #ifndef LIR_TEST_SUITE_CATALOG_H
 #define LIR_TEST_SUITE_CATALOG_H
+#include "base/xplatform.h"
 #include <inttypes.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#if defined(XR_OS_WINDOWS)
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 enum { SUITE_TEST = 1, SUITE_SKIP = 2, SUITE_DIGEST_SIZE = 32 };
 
@@ -42,7 +47,7 @@ static inline bool suite_catalog_valid(const SuiteCatalog *catalog, uint32_t act
         const SuiteRow *row = &catalog->rows[i];
         if (!row->name || !row->name[0] || row->function == UINT32_MAX) return false;
         if (row->role == SUITE_TEST) {
-            if (row->timeout || next >= actions || row->action != next++) return false;
+            if (row->timeout > INT32_MAX || next >= actions || row->action != next++) return false;
         } else if (row->role != SUITE_SKIP || row->action != UINT32_MAX) {
             return false;
         }
@@ -92,15 +97,23 @@ static inline bool suite_write_report(const char *path, const SuiteCatalog *cata
     return false;
 }
 
-static inline void suite_record(SuiteResults *results, const char *backend, const SuiteRow *row,
-    bool passed) {
+static inline bool suite_console_binary(void) {
+#if defined(XR_OS_WINDOWS)
+    return _setmode(_fileno(stdout), _O_BINARY) != -1 &&
+        _setmode(_fileno(stderr), _O_BINARY) != -1;
+#else
+    return true;
+#endif
+}
+
+static inline void suite_record(SuiteResults *results, const SuiteRow *row, bool passed) {
     if (row->role == SUITE_SKIP) {
         ++results->skipped;
         return;
     }
     if (passed) ++results->passed;
     else ++results->failed;
-    printf("%s %s %s\n", backend, row->name, passed ? "PASS" : "FAIL");
+    printf("TEST %s %s\n", row->name, passed ? "PASS" : "FAIL");
 }
 
 static inline void suite_summary(SuiteResults results) {

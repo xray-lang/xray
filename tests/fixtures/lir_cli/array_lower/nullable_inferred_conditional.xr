@@ -1,0 +1,31 @@
+struct Pair {
+    left: i64
+    right: i64
+}
+
+var calls = 0
+
+fn makePair() -> Pair {
+    calls += 1
+    return Pair{left: 21, right: 22}
+}
+
+fn pick(flag: bool) {
+    const first = flag ? makePair() : (null)
+    const second = flag ? null : makePair()
+    print(first == null)
+    print(second == null)
+    if (first != null) { print(first.right) }
+    if (second != null) { print(second.left) }
+}
+
+fn preserve(flag: bool, value: i64?) -> i64? {
+    const result = flag ? value : null
+    return result
+}
+
+pick(true)
+pick(false)
+print(calls)
+print(preserve(true, 9) ?? 0)
+print(preserve(false, 9) ?? 0)

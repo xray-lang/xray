@@ -36,7 +36,12 @@ static bool lower_array_place_consumer(XrXirOp op, uint32_t a) {
         op == XR_XIR_HASH_KEYS || op == XR_XIR_HASH_VALUES);
 }
 
+static bool lower_array_take_call(const Lower *c, uint32_t instruction, uint32_t argument);
+
 static bool lower_array_flow_inventory(LowerFunction *f) {
+    /* In a verified status body the only managed value is the caller's
+     * borrowed formal. It dominates both successors without an owning Cell. */
+    if (f->managed_append) return true;
     Lower *c = f->owner;
     const XrXirFunction *source = f->source;
     bool needed = c->arrays || c->string_appends || c->maps;
@@ -117,13 +122,14 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
                     bool owner_use = op->op == XR_XIR_CELL_NEW_TAKE && !a;
                     if (class_take) owner_use |= (op->op == XR_XIR_CLASS_METHOD_REF && !a) ||
                         op->op == XR_XIR_RETURN || op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE;
+                    else owner_use |= lower_array_take_call(c, i, a);
                     if (!paired_takes || f->value_blocks[value] != b ||
                         !owner_use || paired_takes[value]) {
                         xr_free(paired_takes);
                         c->block = b;
                         c->instruction = i;
                         return lower_unsupported(c, class_take ? "Class move without one local ownership use" :
-                            "Array move without one local Cell initializer");
+                            "Array move without one local Cell initializer or consuming Array call");
                     }
                     paired_takes[value] = 1;
                     --unpaired_takes;
@@ -146,7 +152,7 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
         }
         xr_free(paired_takes);
         return lower_unsupported(c, class_take ? "Class move without one local ownership use" :
-            "Array move without one local Cell initializer");
+            "Array move without one local Cell initializer or consuming Array call");
     }
     xr_free(paired_takes);
     return true;
@@ -173,6 +179,14 @@ static void lower_array_flow_cell(LowerFunction *f, uint32_t value, XrXirType ty
     f->cell_elements[cell] = lower_array_element(f->owner, type);
 }
 
+static uint32_t lower_class_place_use(const XrXirFunction *source, const XrXirInstruction *op,
+    uint32_t operand, uint32_t value) {
+    if (operand || (op->op != XR_XIR_PLACE_READ && op->op != XR_XIR_PLACE_WRITE && op->op != XR_XIR_ARRAY_PUSH))
+        return value;
+    const XrXirInstruction *root = lower_class_place_root(source, value, NULL);
+    return root ? root->args[0] : value;
+}
+
 static bool lower_array_flow_values(LowerFunction *f) {
     Lower *c = f->owner;
     if (!f->array_values) return true;
@@ -189,7 +203,7 @@ static bool lower_array_flow_values(LowerFunction *f) {
             uint32_t count = lower_operand_count(source, op);
             for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < count;
                  a += op->op == XR_XIR_PHI ? 2u : 1u) {
-                uint32_t value = lower_operand_at(source, op, a);
+                uint32_t value = lower_class_place_use(source, op, a, lower_operand_at(source, op, a));
                 uint32_t use_block = op->op == XR_XIR_PHI ? source->operands[op->args[0] + a - 1] : b;
                 bool parameter = value < source->parameter_count;
                 if ((parameter && (!lower_managed_type(c, lower_type(c, source->parameters[value])) || !use_block)) ||
@@ -228,11 +242,7 @@ static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) 
     uint32_t count = lower_operand_count(source, op);
     for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < count;
          a += op->op == XR_XIR_PHI ? 2u : 1u) {
-        uint32_t value = lower_operand_at(source, op, a);
-        if (!a && (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE || op->op == XR_XIR_ARRAY_PUSH)) {
-            const XrXirInstruction *root = lower_class_place_root(source,value);
-            if (root) value = root->args[0];
-        }
+        uint32_t value = lower_class_place_use(source, op, a, lower_operand_at(source, op, a));
         uint32_t block = op->op == XR_XIR_PHI ? source->operands[op->args[0] + a - 1] : b;
         uint32_t cell = f->array_values[value];
         if (cell != UINT32_MAX && f->value_blocks[value] != block)

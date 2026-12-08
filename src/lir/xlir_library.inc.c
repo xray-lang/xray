@@ -10,7 +10,7 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
     XrLirStatus status = lir_writable(m);
     if (status != XR_LIR_OK) return status;
     enum { string_count = sizeof(lir_string_signatures) / sizeof(*lir_string_signatures), library_id_base = 512 };
-    XrLirIntrinsic local[string_count + 4 + LIR_SLICE_CATALOG_COUNT] = {{0}};
+    XrLirIntrinsic local[string_count + 4 + LIR_SLICE_CATALOG_COUNT + LIR_MUTABLE_SLICE_COUNT] = {{0}};
     XrLirIntrinsic *entries = local;
     XrLirType *record_parameters = NULL;
     if (flags & LIR_LIBRARY_MAP) {
@@ -32,19 +32,20 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
     }
     uint32_t count = 0;
     XrLirType slice_parameters[LIR_SLICE_CATALOG_COUNT][4] = {{0}};
+    XrLirType mutable_parameters[LIR_MUTABLE_SLICE_COUNT][4] = {{0}};
     if (flags & LIR_LIBRARY_SLICE) {
         uint32_t added = 0;
-        for (uint32_t family = 0; family < 6; ++family) {
-            XrLirType element = family < 4 ? family < 2 ? XR_LIR_I64 : XR_LIR_U8 :
-                family == 4 ? XR_LIR_I64 : XR_LIR_U8, slice = 0;
+        for (uint32_t family = 0; family < LIR_READONLY_WINDOW_COUNT; ++family) {
+            XrLirType element = lir_readonly_windows[family].element, slice = 0;
+            if (xr_lir_unsigned_window_element(element) && element != XR_LIR_U8 && !lir_slice_find_type(m, element, false))
+                continue;
             status = xr_lir_slice_type(m, element, &slice);
             if (status != XR_LIR_OK) { if (entries != local) xr_free(entries); return status; }
             for (uint32_t role = 1; role < XR_LIR_SLICE_OP_CLEANUP; ++role) {
-                if (((family & 1u) || family >= 4) && role != XR_LIR_SLICE_OP_NEW) continue;
                 uint32_t encoded = family * LIR_SLICE_ROLE_STRIDE + role;
                 XrLirSliceIntrinsic shape;
-                bool decoded = lir_slice_decode(LIR_SLICE_OPERATION_BASE + encoded, &shape);
-                XR_CHECK(decoded && added < LIR_SLICE_CATALOG_COUNT, "the closed readonly catalog has bounded exact roles");
+                if (!lir_slice_decode(LIR_SLICE_OPERATION_BASE + encoded, &shape)) continue;
+                XR_CHECK(added < LIR_SLICE_CATALOG_COUNT, "the closed readonly catalog has bounded exact roles");
                 XrLirType result;
                 uint32_t arity = lir_slice_signature(shape, slice, slice_parameters[added], &result);
                 entries[count++] = (XrLirIntrinsic){LIR_SLICE_ID_BASE + encoded,
@@ -54,7 +55,7 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
         XrLirType slice = XR_LIR_TYPE_INVALID;
         status = xr_lir_slice_type(m, XR_LIR_U8, &slice);
         if (status != XR_LIR_OK) { if (entries != local) xr_free(entries); return status; }
-        XR_CHECK(added + 3 == LIR_SLICE_CATALOG_COUNT, "String roots occupy the last three Slice catalog rows");
+        XR_CHECK(added + 3 <= LIR_SLICE_CATALOG_COUNT, "String roots fit within the Slice catalog");
         slice_parameters[added][0] = XR_LIR_STRING_CELL;
         entries[count++] = (XrLirIntrinsic){LIR_SLICE_ID_BASE + LIR_SLICE_STRING_BYTES,
             slice_parameters[added++], 1, slice, true, LIR_SLICE_OPERATION_BASE + LIR_SLICE_STRING_BYTES};
@@ -64,6 +65,18 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
         slice_parameters[added][0] = XR_LIR_STATE_REF;
         entries[count++] = (XrLirIntrinsic){LIR_SLICE_ID_BASE + LIR_SLICE_STATE_STRING_BYTES,
             slice_parameters[added], 1, slice, true, LIR_SLICE_OPERATION_BASE + LIR_SLICE_STATE_STRING_BYTES};
+        for (uint32_t n = 0; n < LIR_MUTABLE_SLICE_COUNT; ++n) {
+            uint32_t encoded = LIR_MUTABLE_SLICE_BASE + n;
+            XrLirSliceIntrinsic shape;
+            bool decoded = lir_slice_decode(LIR_SLICE_OPERATION_BASE + encoded, &shape);
+            XR_CHECK(decoded, "exact mutable window role");
+            XrLirType mutable = lir_slice_find_type(m, shape.element, true);
+            if (!mutable) continue;
+            XrLirType result;
+            uint32_t arity = lir_slice_signature(shape, mutable, mutable_parameters[n], &result);
+            entries[count++] = (XrLirIntrinsic){LIR_SLICE_ID_BASE + encoded,
+                mutable_parameters[n], arity, result, true, LIR_SLICE_OPERATION_BASE + encoded};
+        }
     }
     XrLirType bytes = XR_LIR_TYPE_INVALID;
     if (flags & LIR_LIBRARY_STRICT_UTF8) {

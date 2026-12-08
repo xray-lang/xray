@@ -1,0 +1,2 @@
+enum ErrorCase { Failed }
+assertThrows<ErrorCase>(() => { throw ErrorCase.Failed })

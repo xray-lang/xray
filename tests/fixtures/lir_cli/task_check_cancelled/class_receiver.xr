@@ -1,0 +1,39 @@
+final class Gate {
+    private _busy: Atomic<bool>
+    private _started: Atomic<bool>
+    private _proceed: Atomic<bool>
+
+    init(busy: Atomic<bool>, started: Atomic<bool>, proceed: Atomic<bool>) {
+        this._busy = busy
+        this._started = started
+        this._proceed = proceed
+    }
+
+    run() {
+        this._busy.store(true, Ordering.Release)
+        defer {
+            this._busy.store(false, Ordering.Release)
+            Task.checkCancelled()
+            if (!this._busy.load(Ordering.Acquire)) { print(41) }
+        }
+        this._started.store(true, Ordering.Release)
+        while (!this._proceed.load(Ordering.Acquire)) {}
+        Task.checkCancelled()
+        print(99)
+    }
+}
+
+fn worker(busy: Atomic<bool>, started: Atomic<bool>, proceed: Atomic<bool>) {
+    const gate = Gate(busy, started, proceed)
+    gate.run()
+}
+const busy = Atomic<bool>(false)
+const started = Atomic<bool>(false)
+const proceed = Atomic<bool>(false)
+var task = go worker(busy, started, proceed)
+while (!started.load(Ordering.Acquire)) {}
+print(busy.load(Ordering.Acquire))
+task.cancel()
+proceed.store(true, Ordering.Release)
+await task
+print(-42)

@@ -20,6 +20,7 @@ typedef struct XrtValueRoot {
     uint64_t byte_limit; /* Zero selects the ordinary unbounded policy. */
     struct XrtNativeValues *managed;
     bool draining;
+    bool track_live_values; /* Policy fixed before an execution begins preparing its owner. */
     bool implicit; /* The local embedded convenience wrapper cannot own pending host handles. */
 } XrtValueRoot;
 struct XrtManagedRoot;
@@ -35,6 +36,8 @@ typedef struct XrtValueBinding {
     struct XrOsFileMetadataOwner *metadata;
 } XrtValueBinding;
 typedef XrOsIoStatus (*XrtMetadataCloser)(struct XrOsFileMetadataOwner *);
+struct XrOsEnvironmentSnapshot;
+typedef XrOsIoStatus (*XrtEnvironmentSnapshotCloser)(struct XrOsEnvironmentSnapshot *);
 
 /* One synchronous thread binding is restored on every normal or failed exit. */
 XR_FUNC XrtValueBinding xrt_value_root_bind(XrtValueBinding);

@@ -28,6 +28,10 @@ tests/benchmarks/target-machine/source_run/helper.edited.txt text eol=lf
 bench/array-access/* text eol=lf
 bench/managed-value-layout/* text eol=lf
 
+# CMake rewrites this tracked version header with the same bytes on every host.
+include/xray_version.h text eol=lf
+include/xray_version.h.in text eol=lf
+
 # Native declaration identities hash canonical UTF-8 text. Keep their governed
 # source inputs and generated projections LF-only across checkout settings.
 stdlib/defs/*.def text eol=lf
@@ -66,13 +70,21 @@ tests/unit/ir/test_xi_lowering_gen.c text eol=lf
 tests/unit/xir/test_declarations_owner/old_program27.c text eol=lf
 
 # Public output oracles bind LF bytes independently of the checkout host.
+tests/smoke/all_stdlib_imports.xr text eol=lf
 tests/fixtures/public_source_program/root.out text eol=lf
 tests/fixtures/lir_cli/module_state_channel_pair.out text eol=lf
 tests/fixtures/lir_cli/module_state_mixed.out text eol=lf
 tests/fixtures/lir_cli/module_state_branch.out text eol=lf
+tests/fixtures/lir_cli/module_state_optional_group.out text eol=lf
+tests/fixtures/lir_cli/module_state_rune.out text eol=lf
 tests/fixtures/lir_cli/module_state_initializers.out text eol=lf
 tests/fixtures/lir_cli/module_state_acyclic_class.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/*.out text eol=lf
+tests/fixtures/lir_cli/array_lower/mutable_byte_view.out text eol=lf
+tests/fixtures/lir_cli/array_lower/mutable_byte_view_formal.out text eol=lf
+tests/fixtures/lir_cli/array_lower/mutable_u32_view.out text eol=lf
+tests/fixtures/lir_cli/array_lower/mutable_u64_view.out text eol=lf
+tests/fixtures/lir_cli/array_lower/unsigned_u32_arithmetic.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/scalar_contract.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/scalar_array.out text eol=lf
 tests/fixtures/lir_cli/json_scalar/scalar_callable.out text eol=lf
@@ -143,6 +155,7 @@ tests/diff/cases/semantics/stdlib/compress_*_direct.xr.expected text eol=lf
 # CRLF checkout would turn every oracle case into a false divergence between the
 # VM and the native binary.
 tests/diff/cases/**/*.xr.expected text eol=lf
+tests/stdlib/contracts/*/probes/current.xr.expected text eol=lf
 tests/diff/cases/**/*.args -text
 tests/diff/cases/**/*.stdin -text
 
@@ -210,7 +223,10 @@ tests/fixtures/lir_cli/module_state_class_array.out text eol=lf
 tests/fixtures/lir_cli/module_state_inherited_class.out text eol=lf
 tests/fixtures/lir_cli/module_state_class_nested_owners.out text eol=lf
 tests/fixtures/lir_cli/module_state_unit_enum.out text eol=lf
+tests/fixtures/lir_cli/module_state_enum_array.out text eol=lf
 tests/fixtures/lir_cli/module_state_array_borrow.out text eol=lf
+tests/fixtures/lir_cli/module_state_byte_sender_array.out text eol=lf
+tests/fixtures/lir_cli/module_state_string_map.out text eol=lf
 
 # Named-call source and independent stdout witnesses use the same authored bytes.
 tests/fixtures/named_arguments/*.xr text eol=lf

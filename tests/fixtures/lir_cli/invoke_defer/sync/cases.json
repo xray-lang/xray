@@ -57,5 +57,63 @@
     "exit": 0,
     "stdout": "99\n22\n",
     "stderr": ""
+  },
+  "class_receiver": {
+    "exit": 0,
+    "stdout": "false\n7\nfalse\n13\nfalse\n",
+    "stderr": ""
+  },
+  "class_array_push": {
+    "exit": 0,
+    "stdout": "false\nfalse\n1\n8\n2\n",
+    "stderr": ""
+  },
+  "class_checked_batch_call": {
+    "exit": 0,
+    "stdout": "0\n1\n21\n1\n2\n0\n",
+    "stderr": ""
+  },
+  "class_checked_direct_call": {
+    "exit": 0,
+    "stdout": "false\nfalse\n1\n8\n2\n8\n13\n",
+    "stderr": ""
+  },
+  "class_empty_shift_tuple": {
+    "exit": 0,
+    "stdout": "null\ntrue\nfalse\nnull\nfalse\nfalse\n",
+    "stderr": ""
+  },
+  "class_array_shift": {
+    "exit": 0,
+    "stdout": "8\ntrue\nfalse\n13\ntrue\n21\ntrue\nnull\nfalse\nfalse\n0\n3\n8\n13\n21\n",
+    "stderr": ""
+  },
+  "class_i64_fields": {
+    "exit": 0,
+    "stdout": "false\ntrue\n21\n2\nfalse\n",
+    "stderr": ""
+  },
+  "class_atomic_i64_subtract": {
+    "exit": 0,
+    "stdout": "-9223372036854775808\n9223372036854775807\nfalse\n9223372036854775807\n-1\nfalse\n",
+    "stderr": ""
+  },
+  "class_atomic_i64": {
+    "exit": 0,
+    "stdout": "9223372036854775807\n-9223372036854775808\nfalse\n-9223372036854775808\n9223372036854775807\nfalse\n-9223372036854775800\nfalse\n",
+    "stderr": ""
+  },
+  "class_nested_atomic_cleanup": {
+    "exit": 0,
+    "stdout": "false\n0\n1\n",
+    "stderr": ""
+  },
+  "class_present_shift_tuple": {
+    "exit": 0,
+    "stdout": "8\ntrue\nfalse\nnull\nfalse\nfalse\n",
+    "stderr": ""
+  },
+  "other_class_receiver_refused": {
+    "lowering_error": ":5:9: cleanup capture is not a scalar or live scalar binding is not supported by LIR lowering yet"
   }
 }

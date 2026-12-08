@@ -413,6 +413,13 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
             op->targets[1] || op->type_arguments[0] || op->type_arguments[1])) return XR_XIR_BAD_STRUCTURE;
     if (op->op == XR_XIR_PHI && (!op->args[1] || op->args[1] % 2)) return XR_XIR_BAD_STRUCTURE;
     if ((op->op == XR_XIR_MAP_SET || op->op == XR_XIR_ARRAY_SET || op->op == XR_XIR_STRING_INDEX_OF || op->op == XR_XIR_STRING_REPLACE || op->op == XR_XIR_BYTE_ARRAY_REPEAT || op->op == XR_XIR_RANGE_CHECK) && op->args[1] != 3) return XR_XIR_BAD_STRUCTURE;
+    if (op->op == XR_XIR_STRING_RUNES) {
+        if (op->args[1] || op->immediate || op->targets[0] || op->targets[1] ||
+            op->type_arguments[0] || op->type_arguments[1]) return XR_XIR_BAD_STRUCTURE;
+        const XrXirTypeNode *iterator = xr_xir_type_node(module->types, op->type);
+        if (!iterator || iterator->kind != XR_XIR_TYPE_ITERATOR || iterator->element != XR_XIR_RUNE ||
+            iterator->result != XR_XIR_NEVER) return XR_XIR_BAD_TYPE;
+    }
     if (op->op==XR_XIR_STRING_COPY_BYTES || op->op==XR_XIR_STRING_REPLACE) {
         if (op->targets[0] || op->targets[1] || op->type_arguments[0] || op->type_arguments[1] ||
             op->immediate<0 || op->immediate>(op->op==XR_XIR_STRING_REPLACE ? 1 : 0) ||
@@ -1032,6 +1039,12 @@ static XrXirStatus array_uses(const Graph *graph, const XrXirFunction *function,
     if (status != XR_XIR_OK) return status;
     if (op->op == XR_XIR_ARRAY_GET && op->type != element) return XR_XIR_BAD_TYPE;
     if (op->op == XR_XIR_ARRAY_RESERVE && op->type != array) return XR_XIR_BAD_TYPE;
+    if (op->op == XR_XIR_CLASS_ARRAY_SHIFT) {
+        if (!xr_xir_type_is_nullable(types, op->type) || xr_xir_nullable_element(types, op->type) != element ||
+            xr_xir_place_kind(function, op->args[0]) != XR_XIR_PLACE_FIELD) return XR_XIR_BAD_TYPE;
+        const XrXirInstruction *field = &function->instructions[op->args[0] - function->parameter_count];
+        if (xr_xir_place_kind(function, field->args[0]) != XR_XIR_PLACE_OBJECT) return XR_XIR_BAD_TYPE;
+    }
     uint32_t count = operand_count(function, op, context->module);
 
     for (uint32_t a = 0; a < count; ++a) {
@@ -1254,7 +1267,7 @@ static XrXirStatus graph_specialized_uses(const Graph *graph,const XrXirFunction
     if (op->op==XR_XIR_BYTE_ARRAY_APPEND || op->op==XR_XIR_BYTE_ARRAY_REPEAT)
         return byte_array_uses(graph,function,context,i);
     if ((op->op >= XR_XIR_CELL_PLACE && op->op <= XR_XIR_ARRAY_LEN) || op->op == XR_XIR_ARRAY_REPEAT ||
-        (op->op >= XR_XIR_ARRAY_CAPACITY && op->op <= XR_XIR_ARRAY_RESERVE)) {
+        op->op == XR_XIR_CLASS_ARRAY_SHIFT || (op->op >= XR_XIR_ARRAY_CAPACITY && op->op <= XR_XIR_ARRAY_RESERVE)) {
         XrXirStatus status = array_uses(graph, function, context, i);
         if (status != XR_XIR_OK) return status;
         return XR_XIR_OK;
@@ -1420,7 +1433,7 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         expected = XR_XIR_RUNE;
     }
     if (op->op == XR_XIR_RUNE_IS_WHITESPACE) expected = XR_XIR_RUNE;
-    if (op->op==XR_XIR_STRING_COPY_BYTES || op->op==XR_XIR_STRING_REPLACE) expected=XR_XIR_STRING;
+    if (op->op==XR_XIR_STRING_COPY_BYTES || op->op==XR_XIR_STRING_REPLACE || op->op==XR_XIR_STRING_RUNES) expected=XR_XIR_STRING;
     if (op->op == XR_XIR_INTEGER_TO_RUNE) expected = XR_XIR_I64;
     if (op->op == XR_XIR_TO_STRING) {
         expected = xr_xir_operand_type(function, op->args[0]);

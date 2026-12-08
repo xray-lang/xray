@@ -30,7 +30,7 @@ static bool local_error_boundary(XrXirOp op) {
         op==XR_XIR_THREAD_JOIN ||
         op==XR_XIR_TASK_AWAIT || op==XR_XIR_TASK_TIMEOUT ||
         op==XR_XIR_ITERATOR_HAS_NEXT || op==XR_XIR_ITERATOR_NEXT || op==XR_XIR_ITERATOR_NTH ||
-        op==XR_XIR_ITERATOR_CLOSE || op==XR_XIR_SUSPEND || op==XR_XIR_TIMER_AFTER_MS ||
+        op==XR_XIR_ITERATOR_CLOSE || op==XR_XIR_SUSPEND || op==XR_XIR_TASK_YIELD || op==XR_XIR_TIMER_AFTER_MS ||
         op==XR_XIR_PRINT || op==XR_XIR_OUTPUT || op==XR_XIR_WRITE_STREAM ||
         op==XR_XIR_CHANNEL_SEND || op==XR_XIR_CHANNEL_RECV || op==XR_XIR_CHANNEL_RECV_OR ||
         op==XR_XIR_CHANNEL_SEND_TIMEOUT || op==XR_XIR_CHANNEL_RECV_TIMEOUT || op==XR_XIR_CHANNEL_SELECT ||

@@ -7,10 +7,17 @@
  * xlir_c_nullable.inc.c - Inline typed presence and payload operations
  */
 static bool c_nullable_managed_point(LirC *c, const XrLirInstructionView *v) {
-    return (v->op == XR_LIR_NULLABLE_NONE || v->op == XR_LIR_NULLABLE_SOME) &&
-        xr_lir_boxed_type(c->request->module, v->type);
+    return v->op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP || v->op == XR_LIR_HOST_IDENTITY_QUERY ||
+        ((v->op == XR_LIR_NULLABLE_NONE || v->op == XR_LIR_NULLABLE_SOME) &&
+         xr_lir_boxed_type(c->request->module, v->type));
 }
 static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
+    if (v->op == XR_LIR_HOST_IDENTITY_QUERY) {
+        uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+        c_format(c, "    v%" PRIu32 ".tag = xrt_os_identity(UINT32_C(%" PRIu64 "), UINT32_C(%" PRIu32
+            "), &v%" PRIu32 ".payload);\n", v->result, v->bits, source, v->result);
+        return;
+    }
     if (v->op == XR_LIR_NULLABLE_NONE || v->op == XR_LIR_NULLABLE_SOME) {
         uint32_t source = c_nullable_managed_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
         const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;

@@ -597,6 +597,7 @@ XR_FUNC void xrt_sched_put(XrtScheduler *s, XrtTask *t, bool next) {
         if (s->main_last) s->main_last->next = t;
         else s->main_first = t;
         s->main_last = t;
+        ++s->main_published;
         sched_kick_entry(m);
         main_host_offer(s);
         return;
@@ -1376,7 +1377,7 @@ static SchedQuiescence sched_quiescence(XrtScheduler *s, const XrtRunner *self) 
         atomic_load_explicit(&m->free_count, memory_order_seq_cst) - idle;
     SchedQuiescence state = SCHED_ACTIVE;
     if (held == mine && !atomic_load_explicit(&m->wanted, memory_order_seq_cst) && !m->calls_out &&
-        !s->main_first && !m->pinned_ready && sched_queues_empty(s))
+        !m->external_waits && !s->main_first && !m->pinned_ready && sched_queues_empty(s))
         state = xrt_sched_timer_pending(s) ? SCHED_TIMED : SCHED_STILL;
     xr_mutex_unlock(&m->idle_lock);
     return state;
@@ -1477,8 +1478,10 @@ static bool sched_entry_run(XrtScheduler *s, XrtRunner *self) {
  * between steps.
  * Without a target it drains: it returns once nothing is queued, running or
  * timed. A wait that nothing can complete any more returns the same way, and
- * the caller reports it. */
-static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) {
+ * the caller reports it. An entry-root yield runs the main turns already
+ * queued or attempts one ordinary turn if its main queue is empty.
+ * It never waits for new work. */
+static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, bool yielding) {
     XrtSchedCore *m = s->core;
     XrtRunner *self = &m->entry;
     /* Only the entry thread ever records the entry as its runner. */
@@ -1492,10 +1495,15 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) 
     XR_CHECK(m->hold.depth == 1, "the entry drives outside every scheduler operation");
     if (until) task_watch(until);
     m->entry_until = until;
+    /* Capture the entry root's queue position without moving its activation.
+     * A task that yields again is published behind this position. */
+    uint64_t main_at_yield = s->main_claimed;
+    uint64_t main_before_root = yielding ? s->main_published - main_at_yield : 0;
     bool lend = false, stuck = false;
     for (;;) {
         atomic_store_explicit(&m->entry_kick, false, m->hold.solo ? memory_order_relaxed : memory_order_seq_cst);
-        if (s->fault != XRT_MANAGED_OK || m->failed || drive_done(s, until, root)) break;
+        if (s->fault != XRT_MANAGED_OK || m->failed || (!yielding && drive_done(s, until, root))) break;
+        if (main_before_root && s->main_claimed - main_at_yield >= main_before_root) break;
         /* A recalled root continuation holds the root's execution until it
          * hands it back: the entry takes it at once if it is parked, and
          * otherwise drives on while a runner brings it to its next wait. */
@@ -1516,6 +1524,7 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) 
                 xrt_core_unlock(m);
                 sched_run(s, self, t);
                 xrt_core_lock(m);
+                if (yielding) break;
                 continue;
             }
         }
@@ -1532,7 +1541,7 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) 
             }
             lend = false;
             if (!self->proc && !sched_reclaim_proc(s, self)) break;
-            XrtTask *t = claim_ready(&s->main_first, &s->main_last);
+            XrtTask *t = claim_main_ready(s);
             xrt_core_unlock(m);
             runner_task_set(self, t);
             sched_step_mark(self);
@@ -1540,24 +1549,42 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root) 
             atomic_store_explicit(&self->task_id, 0u, memory_order_relaxed);
             sched_step_end(s, self);
             xrt_core_lock(m);
+            if (yielding && !main_before_root) break;
             lend = true;
             continue;
         }
         lend = false;
         if (!runner) {
-            if (self->proc && !sched_lend_proc(s, self) && !held && sched_entry_run(s, self)) continue;
+            if (self->proc && !sched_lend_proc(s, self) && !held && sched_entry_run(s, self)) {
+                if (yielding) break;
+                continue;
+            }
         } else if (!held) {
             if (!self->proc && sched_claimable(s) && sched_work_visible(s) &&
                 atomic_load_explicit(&m->free_count, memory_order_relaxed) >
                     atomic_load_explicit(&m->wanted, memory_order_relaxed))
                 runner_proc_set(self, sched_acquire_proc(m));
-            if (self->proc && sched_entry_run(s, self)) continue;
+            if (self->proc && sched_entry_run(s, self)) {
+                if (yielding) break;
+                continue;
+            }
         }
+        if (yielding) break;
         if (sched_claimable(s) && xrt_sched_timer_run(s)) continue;
         if (sched_entry_sleep(s, self)) {
-            /* Still: a wait of the entry's own that is not done never will be. */
-            stuck = (until || root) && !drive_done(s, until, root);
-            if (stuck) deadlock_take(s, until, root, false);
+            if ((!until && !root) || drive_done(s, until, root)) break;
+            bool adopted = until && until->root_continuation;
+            /* Sleep releases the lock. Before reporting a deadlock for a
+             * roaming root, recheck and take its frame back under the lock.
+             * Dropping its wait on the entry thread can itself wake it. */
+            if (adopted && sched_quiescence(s, self) != SCHED_STILL) continue;
+            deadlock_take(s, until, root, false);
+            if (adopted && !root_reclaim(s, until)) {
+                xr_free(s->deadlock);
+                s->deadlock = NULL;
+                continue;
+            }
+            stuck = true;
             break;
         }
     }
@@ -1659,6 +1686,9 @@ static void sched_retire(XrtScheduler *s) {
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
     atomic_store_explicit(&m->closing, true, memory_order_seq_cst);
+    resolve_service_close(m);
+    connect_service_close(m);
+    accept_service_close(m);
     sched_signal(m, &m->spare, true);
     sched_signal(m, &m->returning, true);
     sched_signal(m, &m->monitor, false);
@@ -1685,6 +1715,10 @@ static void sched_retire(XrtScheduler *s) {
         xr_cond_destroy(&worker->wake);
         xrt_managed_metadata_free(s->billing, worker, sizeof(*worker));
     }
+    resolve_service_join(s);
+    connect_service_join(s);
+    accept_service_join(s);
+    XR_CHECK(!m->external_waits, "host registrations retire before their core");
     XR_CHECK(!m->host, "the foreign host loop uninstalls before execution retirement");
     xrt_execution_failure_drop(&m->failure);
     if (!m->hold.solo) {

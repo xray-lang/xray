@@ -70,7 +70,7 @@ typedef struct XtcHostPosix {
 typedef struct XtcHostToolchainView {
     const char *compiler, *linker, *workspace_parent;
     XtcHostMsvc msvc;
-    const char *libraries[8];
+    const char *libraries[9];
     uint32_t library_count;
     XtcHostPosix posix;
 } XtcHostToolchainView;

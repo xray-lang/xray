@@ -1,0 +1,26 @@
+class Holder {
+    items: Array<i64>
+
+    init() {
+        this.items = []
+    }
+}
+
+fn replace(holder: ref Holder, data: Array<i64>) {
+    holder = Holder()
+    holder.items = copy data
+}
+
+fn forward(data: Array<i64>, holder: ref Holder) {
+    replace(ref holder, data)
+}
+
+var holder = Holder()
+holder.items = [7]
+const previous = holder
+var data = [2, 3]
+forward(data, ref holder)
+data[0] = 99
+print(holder.items[0])
+print(previous.items[0])
+print(len(holder.items))

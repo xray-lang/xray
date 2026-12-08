@@ -70,6 +70,8 @@ static bool c_value_mark(LirC *c, uint8_t *needed, size_t count, XrLirType type)
     if (type==XR_LIR_SET_I64_CELL || type==XR_LIR_SET_I64_REF) type=XR_LIR_SET_I64;
     XrLirType map = xr_lir_local_map_binding_payload(c->request->module, type);
     if (map) type = map;
+    XrLirType class = xr_lir_class_ref_payload(c->request->module, type);
+    if (class) type = class;
     /* A channel endpoint needs its own row: a stream's receiver arrives
      * without the Channel pair whose layout would otherwise bring it in. */
     if ((type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type == XR_LIR_RUNE || type==XR_LIR_STRING || xr_lir_atomic_handle(type) ||
@@ -633,14 +635,54 @@ static void c_values_root(LirC *c) {
         "    status = xrt_managed_frame_leave(root, landing);\n"
         "    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n}\n"
         "XrtManagedHeader *xray_lir_entry(void) {\n    XrtManagedHeader *result = NULL;\n");
-    c_text(c, c->host_text_result ?
-        (c->state ?
-            "    xrt_run_standalone_state_receiving_temp(&xrt_standalone_source_map, xrl_invoke, &result, &xrl_state_spec);\n" :
-            "    xrt_run_standalone_receiving_temp(&xrt_standalone_source_map, xrl_invoke, &result);\n") :
-        (c->state ?
-            "    xrt_run_standalone_state(&xrt_standalone_source_map, xrl_invoke, &result, &xrl_state_spec);\n" :
-            "    xrt_run_standalone(&xrt_standalone_source_map, xrl_invoke, &result);\n"));
+    const char *runner = c->state ?
+        (c->host_text_result ? "xrt_run_standalone_state_receiving_temp" : "xrt_run_standalone_state") :
+        (c->host_text_result ? "xrt_run_standalone_receiving_temp" : "xrt_run_standalone");
+    c_format(c, "    %s(&xrt_standalone_source_map, xrl_invoke, &result%s, %s);\n",
+        runner, c->state ? ", &xrl_state_spec" : "", c_execution_flags(c));
     c_text(c, "    return result;\n}\n");
+}
+static void c_values_json_host_result(LirC *c) {
+    const uint32_t entry = c->request->entry.id;
+    const XrLirValueHomes *homes = c->value_homes ? c->value_homes[entry - 1] : NULL;
+    if (!homes || !homes->result_type || !c->value_image) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "native JSON root lost its exact result plan");
+        return;
+    }
+    const XrLirFunction receiver = *c->json_host_reader;
+    XrLirFunctionView reader;
+    const XrLirValueHomes *receiver_homes = c->value_homes[receiver.id - 1];
+    if (!receiver_homes || xr_lir_function_view(c->request->module, receiver, &reader) != XR_LIR_OK ||
+        !reader.parameters[0] || reader.parameters[0] > receiver_homes->value_count) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "native JSON reader lost its receiving formal");
+        return;
+    }
+    const XrLirValueHome *formal = &receiver_homes->values[reader.parameters[0]];
+    if (formal->type != homes->result_type || formal->parameter != 1 || formal->value_home ||
+        formal->temporary_value_home || formal->borrow_source ||
+        formal->offset != SIZE_MAX || formal->first_owner != SIZE_MAX || formal->owner_count ||
+        c_indirect_parameter(c, reader.parameter_types[0])) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "native JSON reader lost its exact borrow placement");
+        return;
+    }
+    c_text(c, "static void xrl_invoke(const XrtNativeJsonHostLanding *landing) {\n    ");
+    c_function_name(c, entry);
+    c_format(c, "((XrlLanding_%" PRIu32 "){landing->frame, SIZE_MAX, SIZE_MAX, "
+        "landing->destination, landing->temporary});\n}\n", entry);
+    c_text(c, "XrtExecutionStatus xray_lir_take_json(XrtValueRoot *root, XrtExecutionFailure *failure, "
+        "XrtNativeJsonHostValue **empty) {\n"
+        "    return xrt_native_json_host_take(&xrt_standalone_source_map, &xrl_value_image, ");
+    c_format(c, "UINT32_C(%" PRIu32 "), xrl_invoke, root, failure, empty, %s);\n}\n",
+        homes->result_type, c_execution_flags(c));
+    c_format(c, "static int64_t xrl_read_json(const void *bytes) {\n    %s value;\n"
+        "    memcpy(&value, bytes, sizeof(value));\n    return ", c_type(c, reader.parameter_types[0]));
+    c_function_name(c, receiver.id);
+    c_text(c, "(value);\n}\n");
+    c_text(c, "XrtExecutionStatus xray_lir_receive_json(XrtValueRoot *root, XrtExecutionFailure *failure, "
+        "const XrtNativeJsonHostValue *value, int64_t *output) {\n"
+        "    return xrt_native_json_host_receive(&xrt_standalone_source_map, &xrl_value_image, ");
+    c_format(c, "UINT32_C(%" PRIu32 "), xrl_read_json, root, failure, value, output, %s);\n}\n",
+        homes->result_type, c_execution_flags(c));
 }
 /* A borrowed literal reads the execution's String through a local that
  * the first executed definition in this call fills, so it needs no Frame;
@@ -854,6 +896,80 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         else c_format(c, "      if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, UINT32_C(%" PRIu32 ")); }\n", source);
         return true;
     }
+    if (v->op == XR_LIR_BUFFER_ALLOC) {
+        const XrLirValueHome *home = &c->homes->values[v->result];
+        c_values_ensure(c, source);
+        c_format(c, "    xrt_native_buffer_storage_allocate(&xrl_value_image, %u, xrl_frame, %zu, %u, ",
+            home->type, home->temporary_first_owner, (uint32_t)v->bits);
+        c_value(c, v->operands[0]);
+        c_text(c, ", ");
+        if (v->operand_count == 2) c_value(c, v->operands[1]);
+        else c_text(c, "INT64_C(0)");
+        c_format(c, ", %u);\n", source);
+        c_values_publish_leaf(c, v->result, source);
+        return true;
+    }
+    if (v->op == XR_LIR_BUFFER_BORROW_PTR) {
+        const XrLirValueHome *home = &c->homes->values[v->result];
+        c_values_ensure(c, source);
+        c_format(c, "    xrt_native_buffer_storage_borrow_pointer(&xrl_value_image, %u, xrl_frame, %zu, ",
+            home->type, home->temporary_first_owner);
+        c_value(c, v->operands[0]);
+        c_format(c, ", %u, %u);\n", c->homes->values[v->operands[0]].type, source);
+        c_values_publish_leaf(c, v->result, source);
+        return true;
+    }
+    if (v->op == XR_LIR_BUFFER_LENGTH) {
+        c_format(c, "    v%" PRIu32 " = xrt_native_buffer_storage_length(&xrl_value_image, %u, ",
+            v->result, c->homes->values[v->operands[0]].type);
+        c_value(c, v->operands[0]);
+        c_format(c, ", %u);\n", source);
+        return true;
+    }
+    if (v->op == XR_LIR_NET_LISTEN) {
+        const XrLirValueHome *home = &c->homes->values[v->result];
+        const XrtValueImageType *optional = &xr_lir_value_image_view(c->value_image)->types[home->type - 1];
+        XR_CHECK(optional->kind == XRT_VALUE_NULLABLE && home->temporary_offset != SIZE_MAX &&
+            optional->nullable_payload <= SIZE_MAX - home->temporary_offset,
+            "verified listener result has a stable nullable owner offset");
+        c_values_ensure(c, source);
+        c_format(c, "    xrt_native_net_listen(&(XrtNativeListenerCall){.image=&xrl_value_image,"
+            " .result_type=%u, .frame=xrl_frame, .destination=%zu, .temporary=%zu, .offset=%zu,"
+            " .temporary_owner_offset=%zu, .port=", home->type, home->first_owner,
+            home->temporary_first_owner, home->offset, home->temporary_offset + optional->nullable_payload);
+        c_value(c, v->operands[0]);
+        c_text(c, ", .backlog=");
+        c_value(c, v->operands[1]);
+        c_text(c, ", .force_ipv4=");
+        c_value(c, v->operands[2]);
+        c_format(c, "}, %u);\n", source);
+        return true;
+    }
+    if (v->op == XR_LIR_NET_CONN_CLOSE || v->op == XR_LIR_NET_LISTENER_CLOSE) {
+        const char *operation = v->op == XR_LIR_NET_CONN_CLOSE ? "xrt_native_net_conn_close" : "xrt_native_net_listener_close";
+        c_format(c, "    %s(&xrl_value_image, %u, ", operation,
+            c->homes->values[v->operands[0]].type);
+        c_value(c, v->operands[0]);
+        c_format(c, ", %u);\n", source);
+        return true;
+    }
+    if (v->op == XR_LIR_NET_CONN_CODE || v->op == XR_LIR_NET_LISTENER_PORT) {
+        const char *operation = v->op == XR_LIR_NET_CONN_CODE ? "xrt_native_net_conn_last_code" : "xrt_native_net_listener_port";
+        c_format(c, "    v%" PRIu32 " = %s(&xrl_value_image, %u, ", v->result, operation,
+            c->homes->values[v->operands[0]].type);
+        c_value(c, v->operands[0]);
+        c_format(c, ", %u);\n", source);
+        return true;
+    }
+    if (v->op == XR_LIR_NET_ACCEPT_DEADLINE) {
+        c_format(c, "    v%u = xrt_native_net_accept_deadline(&xrl_value_image, %u, ", v->result,
+            c->homes->values[v->operands[0]].type);
+        c_value(c, v->operands[0]);
+        c_text(c, ", ");
+        c_value(c, v->operands[1]);
+        c_format(c, ", %u);\n", source);
+        return true;
+    }
     if (v->op == XR_LIR_HOST_PATH_BOOL) {
         bool pair = v->operand_count == 2;
         c_format(c, "    v%" PRIu32 " = %s(UINT32_C(%" PRIu64 ")", v->result,
@@ -899,6 +1015,12 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_text(c, ", (const XrtStringBacking *)");
         c_value(c, v->operands[1]);
         c_format(c, ", UINT32_C(%" PRIu64 "), UINT32_C(%" PRIu32 "));\n", v->bits, source);
+        return true;
+    }
+    if (v->op == XR_LIR_UNICODE_PROPERTY_ID) {
+        c_format(c, "    v%" PRIu32 " = xrt_native_unicode_property_id((const XrtStringBacking *)", v->result);
+        c_value(c, v->operands[0]);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
         return true;
     }
     if (v->op == XR_LIR_I64_TRY_PARSE || v->op == XR_LIR_F64_TRY_PARSE || v->op == XR_LIR_BOOL_TRY_PARSE) {

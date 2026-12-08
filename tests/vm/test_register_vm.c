@@ -155,7 +155,7 @@ static void test_sleep_word(void) {
     fixture.functions[1].code_count = 2;
     uint64_t bits = 0;
     CHECK(execute(&fixture.module, 0, NULL, 0, &bits) == XR_RBC_OK && bits == 2);
-    worker[0] |= UINT32_C(1) << 16;
+    worker[0] |= UINT32_C(1) << 16; /* An unowned instruction cannot opt into yield. */
     reject_prepare(&fixture.module, 0, NULL, 0);
     emit(worker, 0, XR_RBC_SLEEP, 1, 0, 0);
     reject_prepare(&fixture.module, 0, NULL, 0);

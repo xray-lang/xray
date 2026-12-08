@@ -212,6 +212,11 @@ struct XrtSchedCore {
     xr_cond_t spare, returning, monitor, report, joined;
     xr_thread_t monitor_thread;
     uint64_t monitor_sleep_ns;
+    /* Hosted registrations that can still deliver an external wake. */
+    size_t external_waits;
+    struct XrtResolveService *resolver;
+    struct XrtConnectService *connect;
+    struct XrtAcceptShard *acceptors;
     /* proc_count base processors, then as many overflow ones while there
      * are two or more. proc_quota base processors circulate, all of them
      * unless the count follows a CPU limit that allows fewer. An overflow
@@ -307,6 +312,16 @@ struct XrtSchedCore {
     XrtRunner *pinned_starting, *pinned_live;
 };
 _Static_assert(offsetof(XrtSchedCore, hold) == 0, "the inline holds find the hold state at the core");
+
+/* A provider owns a park only until its event is delivered or withdrawn. */
+static void external_wait_end(XrtScheduler *s, XrtTaskPark *registered, bool wake) {
+    XR_CHECK(xrt_core_lock_held(s->core) && s->core->external_waits,
+        "an external registration retires under the core hold");
+    XrtTaskPark park = *registered;
+    *registered = (XrtTaskPark){0};
+    --s->core->external_waits;
+    if (wake) xrt_sched_unpark(s, park);
+}
 
 static XR_THREAD_LOCAL XrtRunner *runner_self;
 static void main_host_post(XrtSchedCore *);

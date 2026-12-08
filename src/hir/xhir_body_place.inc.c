@@ -72,7 +72,7 @@ static XrXirStatus body_place_view_write(XrHirBody *body,const XrHirPlaceInput *
     XrHirPlaceAction *action,const char **reason) {
     const XrXirTypeNode *view=xr_xir_type_node(body->types,input->type);
     if(input->parent.owner||input->root.owner||!view||view->kind!=XR_XIR_TYPE_MUT_SLICE||
-        (view->element!=XR_XIR_U8&&view->element!=XR_XIR_I64)||
+        (view->element!=XR_XIR_I64&&!xr_xir_fixed_array_element_admitted(view->element))||
         input->key!=XR_XIR_I64||input->value!=view->element)
         return body_place_failure(input,reason,"view assignment requires an actual mutable view and exact index and element types");
     action->key=XR_XIR_I64;action->declared=view->element;

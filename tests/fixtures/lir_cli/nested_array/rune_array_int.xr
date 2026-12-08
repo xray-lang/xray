@@ -1,0 +1,5 @@
+fn exercise() {
+    const values: Array<rune> = [44]
+    print(len(values))
+}
+exercise()

@@ -42,7 +42,9 @@ def main() -> None:
 
     for name in ("module_state_mixed", "module_state_branch", "module_state_initializers", "module_state_array_borrow",
                  "module_state_acyclic_class", "module_state_class_array", "module_state_inherited_class",
-                 "module_state_class_nested_owners", "module_state_unit_enum", "module_state_channel_pair",
+                 "module_state_class_nested_owners", "module_state_unit_enum", "module_state_enum_array",
+                 "module_state_channel_pair", "module_state_optional_group", "module_state_rune",
+                 "module_state_byte_sender_array", "module_state_string_map",
                  "module_state_unpublished", "module_state_unpublished_cycle",
                  "module_state_unpublished_const", "module_state_unpublished_array"):
         source = fixtures / (name + ".xr")
@@ -67,6 +69,14 @@ def main() -> None:
             else:
                 assert not native.stderr, (name, native.stderr)
 
+    missing_key = fixtures / "module_state_string_map_missing.xr"
+    missing_output = work / ("missing_key.exe" if os.name == "nt" else "missing_key")
+    vm = run("map_missing_key_vm", [str(binary), "run", str(missing_key)], 1)
+    run("map_missing_key_build", [str(binary), "build", "--native", str(missing_key), "-o", str(missing_output)], 0)
+    native = run("map_missing_key_native", [str(missing_output)], 1)
+    assert vm.stdout == native.stdout == b"" and vm.stderr == native.stderr
+    assert b"E0431: uncaught panic" in vm.stderr, vm.stderr
+
     wrong_type = fixtures / "module_state_unit_enum_wrong_type.xr"
     wrong_output = work / ("wrong_enum.exe" if os.name == "nt" else "wrong_enum")
     vm = run("module_enum_wrong_type_vm", [str(binary), "run", str(wrong_type)], 1)
@@ -75,6 +85,17 @@ def main() -> None:
     assert vm.stdout == native.stdout == b"" and vm.stderr == native.stderr
     assert b"expression cannot satisfy its declared type" in vm.stderr, vm.stderr
     assert not wrong_output.exists()
+
+    for name, diagnostic in (
+        ("module_state_byte_sender_worker", b"GO target requires the current instance root execution"),
+        ("module_state_byte_sender_borrow", b"mutable borrow of module byte-sender array"),
+    ):
+        source = fixtures / (name + ".xr")
+        executable = work / (name + (".exe" if os.name == "nt" else ""))
+        vm = run(name + "-vm", [str(binary), "run", str(source)], 1)
+        native = run(name + "-build", [str(binary), "build", "--native", str(source), "-o", str(executable)], 1)
+        assert vm.stdout == native.stdout == b"" and vm.stderr == native.stderr and diagnostic in vm.stderr
+        assert not executable.exists()
 
     oracle_path = root / "tests/unit/xir/legacy_consumers/product_driver_cases.json"
     oracle_rows = json.loads(oracle_path.read_text(encoding="utf-8"))["cases"]

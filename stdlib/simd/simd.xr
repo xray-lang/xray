@@ -24,7 +24,7 @@ export struct U8x16 align(16) {
         return U8x16{_lanes: lanes}
     }
 
-    store(output: ref Slice<u8>, offset: i64 = 0) {
+    store(output: MutSlice<u8>, offset: i64 = 0) {
         var i = 0
         while (i < 16) {
             output[offset + i] = this._lanes[i]
@@ -126,7 +126,7 @@ export struct U32x4 align(16) {
         return U32x4{_lanes: lanes}
     }
 
-    store(output: ref Slice<u32>, offset: i64 = 0) {
+    store(output: MutSlice<u32>, offset: i64 = 0) {
         var i = 0
         while (i < 4) {
             output[offset + i] = this._lanes[i]
@@ -301,7 +301,7 @@ export struct U64x2 align(16) {
         return U64x2{_lanes: [data[offset], data[offset + 1]]}
     }
 
-    store(output: ref Slice<u64>, offset: i64 = 0) {
+    store(output: MutSlice<u64>, offset: i64 = 0) {
         output[offset] = this._lanes[0]
         output[offset + 1] = this._lanes[1]
     }
@@ -428,7 +428,7 @@ export struct U8x32 align(32) {
         return U8x32{_lanes: lanes}
     }
 
-    store(output: ref Slice<u8>, offset: i64 = 0) {
+    store(output: MutSlice<u8>, offset: i64 = 0) {
         var i = 0
         while (i < 32) {
             output[offset + i] = this._lanes[i]
@@ -504,7 +504,7 @@ export struct U64x4 align(32) {
         return U64x4{_lanes: [data[offset], data[offset + 1], data[offset + 2], data[offset + 3]]}
     }
 
-    store(output: ref Slice<u64>, offset: i64 = 0) {
+    store(output: MutSlice<u64>, offset: i64 = 0) {
         output[offset] = this._lanes[0]
         output[offset + 1] = this._lanes[1]
         output[offset + 2] = this._lanes[2]
@@ -576,7 +576,7 @@ export struct U8x64 align(64) {
         return U8x64{_lanes: lanes}
     }
 
-    store(output: ref Slice<u8>, offset: i64 = 0) {
+    store(output: MutSlice<u8>, offset: i64 = 0) {
         var i = 0
         while (i < 64) {
             output[offset + i] = this._lanes[i]
@@ -676,7 +676,7 @@ export struct U64x8 align(64) {
         return U64x8{_lanes: lanes}
     }
 
-    store(output: ref Slice<u64>, offset: i64 = 0) {
+    store(output: MutSlice<u64>, offset: i64 = 0) {
         var i = 0
         while (i < 8) {
             output[offset + i] = this._lanes[i]
@@ -781,7 +781,7 @@ export struct U8xNative align(64) {
             lanes[i] = (this._lanes[base] as u32) | ((this._lanes[base + 1] as u32) << 8) | ((this._lanes[base + 2] as u32) << 16) | ((this._lanes[base + 3] as u32) << 24)
             i += 1
         }
-        return U32xNative{_lanes: lanes}
+        return U32xNative.fromLanes(lanes)
     }
 
     reinterpretU64() -> U64xNative {
@@ -792,12 +792,16 @@ export struct U8xNative align(64) {
             lanes[i] = (this._lanes[base] as u64) | ((this._lanes[base + 1] as u64) << 8) | ((this._lanes[base + 2] as u64) << 16) | ((this._lanes[base + 3] as u64) << 24) | ((this._lanes[base + 4] as u64) << 32) | ((this._lanes[base + 5] as u64) << 40) | ((this._lanes[base + 6] as u64) << 48) | ((this._lanes[base + 7] as u64) << 56)
             i += 1
         }
-        return U64xNative{_lanes: lanes}
+        return U64xNative.fromLanes(lanes)
     }
 }
 
 export struct U32xNative align(64) {
     private _lanes: [u32; 16]
+
+    static fromLanes(lanes: [u32; 16]) -> U32xNative {
+        return U32xNative{_lanes: copy lanes}
+    }
 
     swapAdjacent() -> U32xNative {
         var lanes: [u32; 16] = [0; 16]
@@ -816,12 +820,16 @@ export struct U32xNative align(64) {
             lanes[i] = (this._lanes[i * 2] as u64) * (other._lanes[i * 2] as u64)
             i += 1
         }
-        return U64xNative{_lanes: lanes}
+        return U64xNative.fromLanes(lanes)
     }
 }
 
 export struct U64xNative align(64) {
     private _lanes: [u64; 8]
+
+    static fromLanes(lanes: [u64; 8]) -> U64xNative {
+        return U64xNative{_lanes: copy lanes}
+    }
 
     static splat(value: u64) -> U64xNative {
         var lanes: [u64; 8] = [0; 8]
@@ -843,7 +851,7 @@ export struct U64xNative align(64) {
         return U64xNative{_lanes: lanes}
     }
 
-    store(output: ref Slice<u64>, offset: i64 = 0) {
+    store(output: MutSlice<u64>, offset: i64 = 0) {
         var i = 0
         while (i < Capabilities.nativeBytes() / 8) {
             output[offset + i] = this._lanes[i]

@@ -7,6 +7,7 @@
  * test_managed_kernel.c - Dynamic allocator, schema and physical-owner retirement
  */
 #include "runtime/native/xnative_managed.h"
+#include "xray_native_managed_root.h"
 #include "base/xmalloc.h"
 #include "os/os_thread.h"
 #include <stdalign.h>
@@ -978,12 +979,145 @@ static void managed_graph_publication(void) {
     xrt_billing_owner_drop(billing);
 }
 
+static void check_live_values(const XrtBillingOwner *owner, size_t bytes, size_t objects) {
+    XrtManagedLiveValues live = {0};
+    CHECK(xrt_billing_live_values(owner, &live));
+    CHECK(live.bytes == bytes && live.objects == objects);
+}
+
+static void published_value_counts(void) {
+    XrtBillingOwner *owner = NULL;
+    OK(xrt_billing_owner_new(NULL, SIZE_MAX, &owner));
+    OK(xrt_billing_track_live_values(owner, NULL));
+    XrtManagedRoot *root = NULL;
+    OK(xrt_managed_root_new(owner, &root));
+    void *metadata = NULL;
+    OK(xrt_managed_metadata_allocate(owner, 91, &metadata));
+    check_live_values(owner, 0, 0);
+
+    XrtRuntimeTypeSpec leaf = payload_spec(NULL, NULL, 0);
+    XrtRuntimeTypePlan *leaf_plan = NULL;
+    XrtManagedOps *leaf_ops = NULL;
+    OK(xrt_runtime_type_plan_new_value(owner, &leaf, SIZE_MAX, &leaf_plan));
+    OK(xrt_managed_ops_bind(owner, leaf_plan, &leaf_ops));
+    size_t original = sizeof(Payload) + 16, expanded = sizeof(Payload) + 128;
+    XrtManagedPending pending = {0};
+    XrtManagedHeader *value = NULL;
+    OK(xrt_managed_prepare(leaf_ops, original, &pending));
+    check_live_values(owner, 0, 0);
+    OK(xrt_managed_commit(&pending, &value));
+    check_live_values(owner, original, 1);
+    XrtManagedHeader *grown = NULL;
+    xrt_billing_owner_fail_after(owner, 0);
+    CHECK(xrt_managed_grow_unique_scalar_tail(&value, leaf_ops, expanded, &grown) == XRT_MANAGED_OOM);
+    CHECK(!grown);
+    check_live_values(owner, original, 1);
+    xrt_billing_owner_fail_after(owner, SIZE_MAX);
+    OK(xrt_managed_grow_unique_scalar_tail(&value, leaf_ops, expanded, &grown));
+    CHECK(value == grown && grown);
+    check_live_values(owner, expanded, 1);
+
+    size_t child_offset = offsetof(Payload, child);
+    XrtRuntimeTypeSpec parent = payload_spec(NULL, &child_offset, 1);
+    XrtRuntimeTypePlan *parent_plan = NULL;
+    XrtManagedOps *parent_ops = NULL;
+    OK(xrt_runtime_type_plan_new(owner, &parent, &parent_plan));
+    OK(xrt_managed_ops_bind(owner, parent_plan, &parent_ops));
+    OK(xrt_managed_prepare(parent_ops, sizeof(Payload), &pending));
+    ((Payload *)pending.value)->child = value;
+    value = NULL;
+    check_live_values(owner, expanded, 1);
+    xrt_managed_abort(&pending);
+    check_live_values(owner, 0, 0);
+    xrt_managed_ops_drop(parent_ops);
+    xrt_runtime_type_plan_drop(parent_plan);
+
+    OK(xrt_managed_prepare(leaf_ops, original, &pending));
+    OK(xrt_managed_commit(&pending, &value));
+    XrtManagedImmortal marking = {.marked={.billing=owner},.shared={.billing=owner}};
+    OK(xrt_managed_immortal_add(&marking, value));
+    XrtManagedHeader *literals[1] = {NULL};
+    OK(xrt_managed_immortal_commit(&marking, literals));
+    CHECK(literals[0] == value && xr_signed_rc_immortal(&value->references));
+    check_live_values(owner, original, 1);
+    OK(xrt_managed_thaw(&value));
+    CHECK(value != literals[0]);
+    check_live_values(owner, 2 * original, 2);
+    xrt_managed_immortal_release(literals, 1);
+    check_live_values(owner, original, 1);
+    xrt_managed_drop(value);
+    check_live_values(owner, 0, 0);
+
+    value = NULL;
+    OK(xrt_managed_prepare(leaf_ops, original, &pending));
+    xrt_managed_mark_literal_pending(pending.value);
+    OK(xrt_managed_commit(&pending, &value));
+    check_live_values(owner, 0, 0);
+    marking = (XrtManagedImmortal){.marked={.billing=owner},.shared={.billing=owner}};
+    OK(xrt_managed_immortal_add(&marking, value));
+    OK(xrt_managed_immortal_commit(&marking, literals));
+    OK(xrt_managed_thaw(&value));
+    CHECK(value != literals[0]);
+    check_live_values(owner, original, 1);
+    xrt_managed_immortal_release(literals, 1);
+    check_live_values(owner, original, 1);
+    xrt_managed_drop(value);
+    check_live_values(owner, 0, 0);
+
+    xrt_managed_ops_drop(leaf_ops);
+    xrt_runtime_type_plan_drop(leaf_plan);
+    xrt_managed_metadata_free(owner, metadata, 91);
+    OK(xrt_managed_root_drain(root));
+    xrt_managed_drop((XrtManagedHeader *)root);
+    xrt_billing_owner_drop(owner);
+}
+
+static void shared_monitoring_domain(void) {
+    XrtBillingOwner *entry = NULL, *child = NULL, *receiver = NULL;
+    OK(xrt_billing_owner_new(NULL, SIZE_MAX, &entry));
+    OK(xrt_billing_owner_new(NULL, SIZE_MAX, &child));
+    OK(xrt_billing_owner_new(NULL, SIZE_MAX, &receiver));
+    OK(xrt_billing_track_live_values(entry, NULL));
+    OK(xrt_billing_track_live_values(child, entry));
+    OK(xrt_billing_track_live_values(receiver, NULL));
+    XrtBillingStats entry_before = xrt_billing_owner_stats(entry);
+
+    XrtRuntimeTypeSpec leaf = payload_spec(NULL, NULL, 0);
+    XrtRuntimeTypePlan *plan = NULL;
+    XrtManagedOps *ops = NULL;
+    OK(xrt_runtime_type_plan_new_value(child, &leaf, SIZE_MAX, &plan));
+    OK(xrt_managed_ops_bind(child, plan, &ops));
+    size_t extent = sizeof(Payload) + 16;
+    XrtManagedPending pending = {0};
+    XrtManagedHeader *value = NULL;
+    OK(xrt_managed_prepare(ops, extent, &pending));
+    OK(xrt_managed_commit(&pending, &value));
+    check_live_values(entry, extent, 1);
+    check_live_values(child, extent, 1);
+    check_live_values(receiver, 0, 0);
+    XrtBillingStats entry_after = xrt_billing_owner_stats(entry);
+    CHECK(entry_before.bytes == entry_after.bytes && entry_before.blocks == entry_after.blocks);
+
+    xrt_billing_owner_drop(entry);
+    xrt_managed_ops_drop(ops);
+    xrt_runtime_type_plan_drop(plan);
+    xrt_billing_owner_drop(child);
+    CHECK(xrt_managed_retain(value));
+    check_live_values(value->ops->billing, extent, 1);
+    xrt_managed_drop(value);
+    xrt_managed_drop(value);
+    check_live_values(receiver, 0, 0);
+    xrt_billing_owner_drop(receiver);
+}
+
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "deep-chain")) {
         deep_chain_retirement();
         return 0;
     }
     CHECK(argc == 1);
+    published_value_counts();
+    shared_monitoring_domain();
     signed_count_publication();
     managed_graph_publication();
     default_provider_retirement();

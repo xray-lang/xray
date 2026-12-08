@@ -2,7 +2,8 @@
   "temp_directory_created": {
     "exit": 0,
     "stdout": "made=true\nexists=true\nnamed=true\nsecond=true\ndiffers=true\n",
-    "stderr": ""
+    "stderr": "",
+    "temp_directories": 2
   },
   "temp_leaf_not_public": {
     "source_error": ":5:35: error: name is not an initialized value"
