@@ -101,7 +101,7 @@
   "record_task_array": {"exit": 0, "stdout": "51\n3\n52\n0\n3\n73\nready\n", "stderr": ""},
   "record_task_array_error": {"lowering_error": ":7:11: ARRAY_NEW is not supported by LIR lowering yet"},
   "immutable_task_array": {"exit": 0, "stdout": "7\n58\n7\n1\n2\n23\n", "stderr": ""},
-  "immutable_task_array_unobserved": {"exit": 1, "stdout": "", "stderr": "[Unobserved Panic] task #1 (fail), result 420 at {raw_source}:5:7\n    panic at {raw_source}:4:26\n[Uncaught Panic] E0420: division by zero\n"},
+  "immutable_task_array_unobserved": {"exit": 1, "stdout": "", "stderr": "[Unobserved Panic] task #1 (fail), result 420 at {source}:5:7\n    panic at {source}:4:26\n[Uncaught Panic] E0420: division by zero\n"},
   "array_task_panic": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
   "root_scalar_adapter": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "ready": {"exit": 0, "stdout": "7\n42\n42\n", "stderr": ""},
