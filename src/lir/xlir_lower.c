@@ -882,6 +882,7 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     if (inline_element) {
         bool received = lower_receive_type(c, inline_element);
         if (!received) return false;
+        c->arrays = true;
         return lower_build(c, xr_lir_require_inline_array_element(c->module, lower_type(c, inline_element)));
     }
     if (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE)) {
