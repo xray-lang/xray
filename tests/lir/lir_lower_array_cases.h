@@ -209,5 +209,6 @@ static void array_sources(void) {
     XrLirLowered output = lower_text(large);
     xr_lir_lowered_free(&output);
     rejected("const xs:Array<bool>=[true]\nprint(len(xs))\n", false, "module slot payload");
-    rejected("const xs:Array<Array<i64>>=[[1]]\nprint(len(xs))\n", false, "module slot payload");
+    XrLirLowered nested = lower_text("const xs:Array<Array<i64>>=[[1]]\nprint(xs[0][0])\n");
+    xr_lir_lowered_free(&nested);
 }
