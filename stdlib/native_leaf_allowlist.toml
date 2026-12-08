@@ -72,22 +72,29 @@ deletion_trigger = "when Xray can express a comparison the optimiser is forbidde
 # io -- filesystem and standard streams
 # ============================================================================
 #
-# Two facts govern this module. First, a handle is a file descriptor. It used
-# to be a `FILE*` cast to i64, which meant an arbitrary integer written in
-# `.xr` source could be dereferenced; a descriptor is validated by the kernel
-# and answers EBADF instead, and it is the only handle form io_uring accepts.
-# 0, 1 and 2 are reserved for the standard streams, and reads on 0 and writes
-# on 1 and 2 go through the C runtime's own stdin/stdout/stderr so they stay
-# ordered against print(), which writes the same FILE*. The write-side half of
-# the triple requested in
-# `blockers/a-stdlib-no-write-side-file-descriptor-leaf.md` now exists, so the
-# drain loop, the no-progress-is-failure rule and the failed-close rule live in
-# `io.xr` and `__appendFile`, `__copyFile`, `__writeFile`, `__writeFileBytes`,
-# `__writeStdout` and `__writeStderr` are gone. Second, the VM and AOT halves
-# of this module are two independent implementations that share only the pure
-# loop helpers in `src/shared/xr_io_core.h`; where they reach different
-# syscalls the provider field says so, because a leaf with two meanings cannot
-# be reduced to one Xray body until they agree.
+# File-open declarations return a private __FileStorage reference. The shared
+# host adapter attaches an OS file owner to that storage and retires it on
+# close or final release. Source code owns the aggregation and write loops.
+
+[[leaf]]
+module = "io"
+symbol = "__fileStandard"
+class = "host_abi_leaf"
+abi = "Project a standard input, output or error stream into a managed File storage handle."
+ownership = "fresh"
+effect = "nothrow"
+provider = "stdlib/defs/core.def declares an owned __FileStorage wrapper for a borrowed stream. Source XIR admits this declaration. Hosted lowering for this callable is pending."
+deletion_trigger = "When general host handle projection can preserve standard-stream lifetime in a source-owned File."
+
+[[leaf]]
+module = "io"
+symbol = "__FileStorage"
+class = "runtime_leaf"
+abi = "Private host-storage type carrying a file handle with managed cleanup."
+ownership = "none"
+effect = "nothrow"
+provider = "xrt_host_file_bind in src/runtime/native/xnative_host_file.c binds host_file_drop to the managed backing."
+deletion_trigger = "When a general resource declaration can attach this cleanup to an opaque file handle."
 
 [[leaf]]
 module = "io"
@@ -114,9 +121,9 @@ module = "io"
 symbol = "__chmod"
 class = "host_abi_leaf"
 abi = "chmod(2); Windows CRT _wchmod"
-ownership = "The call owns projected Path text and conversion scratch"
+ownership = "none"
 effect = "nothrow"
-provider = "Register VM and generated C share the checked Path mutation bridge and the platform chmod kernel. The Windows CRT uses the read/write attribute."
+provider = "Register VM and generated C share the checked Path mutation bridge and the platform chmod kernel. The Windows CRT uses the read/write attribute. The call owns projected Path text and conversion scratch."
 deletion_trigger = "when Xray source can issue the chmod(2) call itself; the leaf is already the minimal form of this boundary"
 
 [[leaf]]
@@ -173,21 +180,21 @@ deletion_trigger = "when writes to the standard streams no longer pass through C
 module = "io"
 symbol = "__fileOpen"
 class = "host_abi_leaf"
-abi = "open(2) with O_RDONLY|O_CLOEXEC; Win32 CRT _open with _O_BINARY|_O_NOINHERIT"
-ownership = "none"
+abi = "The host file adapter opens a path for read and attaches an owned descriptor or handle to private File storage. Failure returns null."
+ownership = "fresh"
 effect = "nothrow"
-provider = "kernel via libc. VM stdlib/io/io.c io_fileOpen; AOT src/aot/xrt_io.h xrt_io_file_open. The returned i64 is a file descriptor, so a bogus integer from Xray source answers EBADF rather than being dereferenced. A descriptor landing on 0, 1 or 2 is lifted above the reserved range with F_DUPFD_CLOEXEC, and a failed lift refuses the open"
-deletion_trigger = "when a .def entry can declare an opaque handle type io.xr owns, so the descriptor stops travelling as a bare i64; the open(2) call itself is already the minimal form of this boundary"
+provider = "src/runtime/native/xnative_host_file.c publishes the managed file owner only after the OS open succeeds. Its final release retires the OS resource."
+deletion_trigger = "When a language-owned file can acquire this host handle and attach the same cleanup through a general checked host-call interface."
 
 [[leaf]]
 module = "io"
 symbol = "__fileOpenWrite"
 class = "host_abi_leaf"
-abi = "open(2) with O_WRONLY|O_CREAT|O_CLOEXEC plus O_APPEND or O_TRUNC; Win32 CRT _open with _O_BINARY|_O_NOINHERIT"
-ownership = "none"
+abi = "The host file adapter opens a path for create, truncate or append and attaches an owned descriptor or handle to private File storage. Failure returns null."
+ownership = "fresh"
 effect = "nothrow"
-provider = "kernel via libc. VM stdlib/io/io.c io_fileOpenWrite; AOT src/aot/xrt_io.h xrt_io_file_open_write. The write-side half of the handle triple requested in blockers/a-stdlib-no-write-side-file-descriptor-leaf.md. Same descriptor discipline as io.__fileOpen, and the append flag is the whole of the difference between a truncating write and an appending one -- which is why io.xr needs no second entry point for it"
-deletion_trigger = "same as io.__fileOpen: when a .def entry can declare an opaque handle type io.xr owns. The truncate-or-append choice is one open(2) flag and has no smaller form"
+provider = "src/runtime/native/xnative_host_file.c publishes the managed file owner only after the OS open succeeds. Its final release retires the OS resource."
+deletion_trigger = "When a language-owned file can acquire this host handle and attach the same cleanup through a general checked host-call interface."
 
 [[leaf]]
 module = "io"
@@ -314,9 +321,9 @@ module = "io"
 symbol = "__symlink"
 class = "host_abi_leaf"
 abi = "symlink(2); Win32 CreateSymbolicLinkW with GetFileAttributesW for the target type"
-ownership = "The call owns scratch for both Path operands and the Windows target query"
+ownership = "none"
 effect = "nothrow"
-provider = "Register VM and generated C share the checked Path-pair bridge and the platform symlink kernel. On Windows the target query is relative to the link parent."
+provider = "Register VM and generated C share the checked Path-pair bridge and the platform symlink kernel. On Windows the target query is relative to the link parent. The call owns scratch for both Path operands and the Windows target query."
 deletion_trigger = "when Xray source can issue the symlink(2) call itself; on Windows the directory-flag probe would additionally have to become expressible, since it reads the target before creating the link"
 
 [[leaf]]
@@ -324,10 +331,20 @@ module = "io"
 symbol = "__utimeNow"
 class = "host_abi_leaf"
 abi = "POSIX utimensat with null times; Windows CreateFileW and SetFileTime with the current system time"
-ownership = "call-scoped metadata handle on Windows; a failed close leaves the handle with the execution owner for cleanup"
+ownership = "none"
 effect = "nothrow"
-provider = "src/runtime/native/xnative_host_path.c dispatches both products to xr_os_io_path_utime_now in src/os/{unix,win}/file_mutation_*.c"
+provider = "src/runtime/native/xnative_host_path.c dispatches both products to xr_os_io_path_utime_now in src/os/{unix,win}/file_mutation_*.c. The Windows call holds a metadata handle. A failed close leaves it with the execution owner for cleanup."
 deletion_trigger = "when Xray source can issue the utimensat(2) call itself; the \"now\" default is one NULL argument and carries no policy that could move to io.xr first"
+
+[[leaf]]
+module = "mem"
+symbol = "__bufferSliceMutBegin"
+class = "runtime_leaf"
+abi = "Construct a scoped mutable byte slice from a pointer, byte count and referenced Buffer owner."
+ownership = "borrowed_param:2"
+effect = "nothrow"
+provider = "Checked XIR ties this view to the exclusive loan of the third argument. The view owns no allocation."
+deletion_trigger = "When a general source operation can construct the same scoped view with its verified owner."
 
 [[leaf]]
 module = "mem"
@@ -394,9 +411,9 @@ module = "mem"
 symbol = "__bufferBorrowPtr"
 class = "runtime_leaf"
 abi = "none; projects a borrowed MutPtr<u8> from the private Buffer storage handle"
-ownership = "none"
+ownership = "borrowed_param:0"
 effect = "nothrow"
-provider = "runtime/object/xbuffer.c on the VM and xrt_buffer_borrow_ptr on AOT; the analyzer retains the unsafe and owner-borrow rules"
+provider = "The private buffer backing exposes its byte address for the duration of the storage borrow. The caller retains the backing."
 deletion_trigger = "when Xray can project a raw pointer borrow from an opaque owned allocation without exposing the allocation handle publicly"
 
 [[leaf]]
@@ -534,6 +551,26 @@ deletion_trigger = "when Xray can mark a store as one the optimiser may not elid
 # of a runtime-owned socket handle, or a per-worker thread-local. Those are
 # `runtime_leaf`, because calling them `host_abi_leaf` would claim a syscall
 # boundary that is not there.
+
+[[leaf]]
+module = "net"
+symbol = "__tcpReadOwned"
+class = "host_abi_leaf"
+abi = "Read up to the requested number of TCP bytes under a deadline into an owned optional byte array."
+ownership = "fresh"
+effect = "nothrow,suspends"
+provider = "xrt_net_tcp_read_begin and xrt_native_net_tcp_read_finish in src/runtime/native/xnative_net_read.c own the pending receive and publish its byte array."
+deletion_trigger = "When a common owned stream read can preserve TCP readiness, deadline, EOF and error states."
+
+[[leaf]]
+module = "net"
+symbol = "__tlsReadOwned"
+class = "security_provider_leaf"
+abi = "Read decrypted bytes under a deadline into an owned optional byte array."
+ownership = "fresh"
+effect = "nothrow,suspends"
+provider = "src/runtime/native/xnative_tls_native.c drives xrt_tls_read_task_step and publishes the authenticated result."
+deletion_trigger = "When a general TLS stream API can preserve authenticated reads, EOF, deadlines and provider errors."
 
 [[leaf]]
 module = "net"
@@ -694,16 +731,6 @@ ownership = "none"
 effect = "nothrow"
 provider = "the Xray runtime's own listener-storage memory; the code is written by net_error_from_errno (VM) or xrt_net_error_from_errno (AOT), which normalise errno into one portable vocabulary"
 deletion_trigger = "when a failing listener leaf returns its error code in its own result instead of leaving it on the handle for a second call to collect"
-
-[[leaf]]
-module = "net"
-symbol = "__lastConnectCode"
-class = "runtime_leaf"
-abi = "none; reads a per-worker thread-local integer, used because a failed connect has no handle to attach the code to"
-ownership = "none"
-effect = "nothrow"
-provider = "an XR_THREAD_LOCAL slot in the Xray runtime. VM src/io/xnet_provider.c g_last_connect_code; AOT src/aot/xrt_net.h g_xrt_last_connect_code. Two separate slots with the same contract"
-deletion_trigger = "when net.__connectFd returns its error code in its own result, so no thread-local has to carry it between two calls"
 
 [[leaf]]
 module = "net"
@@ -896,6 +923,40 @@ provider = "kernel write; the writability wait is the Xray netpoll on the VM and
 deletion_trigger = "when Xray source can issue the write(2) call itself and await writability through the netpoll, and the TLS branch has one implementation both backends share"
 
 # ============================================================================
+# path
+# ============================================================================
+
+[[leaf]]
+module = "path"
+symbol = "__getcwd"
+class = "host_abi_leaf"
+abi = "Read the process working directory into an owned string."
+ownership = "fresh"
+effect = "nothrow"
+provider = "The Path host-fact provider queries the platform working directory for relative resolution."
+deletion_trigger = "When a common governed directory provider can supply the same process-relative result to Path."
+
+[[leaf]]
+module = "path"
+symbol = "__isWindows"
+class = "build_identity_leaf"
+abi = "Return the target OS path-flavour flag."
+ownership = "none"
+effect = "nothrow"
+provider = "The checked declaration uses the os.Windows target fact for both backends."
+deletion_trigger = "When Path can consume that target fact directly from source."
+
+[[leaf]]
+module = "path"
+symbol = "__fullpath"
+class = "host_abi_leaf"
+abi = "Resolve a Windows locator against the host drive and current directory without requiring the file to exist."
+ownership = "fresh"
+effect = "nothrow"
+provider = "The Path host-fact provider obtains absolute locator text, including drive-relative paths."
+deletion_trigger = "When a general host path call exposes drive-relative resolution to source."
+
+# ============================================================================
 # os
 # ============================================================================
 #
@@ -905,6 +966,26 @@ deletion_trigger = "when Xray source can issue the write(2) call itself and awai
 # through `src/shared/xr_os_core.h` -- every leaf here has two independent
 # implementations. Where they reach different entry points the provider field
 # says which.
+
+[[leaf]]
+module = "os"
+symbol = "__execShellSpawn"
+class = "host_abi_leaf"
+abi = "Start the system shell with the specified output pipe tokens and return the process token."
+ownership = "fresh"
+effect = "nothrow"
+provider = "The owned host process adapter prepares the platform shell and redirects output into execution-owned pipes."
+deletion_trigger = "When an equivalent general process spawn can bind the same execution-owned output endpoints."
+
+[[leaf]]
+module = "os"
+symbol = "__execPipeClose"
+class = "host_abi_leaf"
+abi = "Close the supplied shell capture endpoint tokens and return a boolean status."
+ownership = "fresh"
+effect = "nothrow"
+provider = "xrt_native_exec_pipe_close retires the endpoints from the execution root; the declaration in stdlib/defs/core.def marks the boolean result fresh."
+deletion_trigger = "When a general host-resource close can retire the same execution-local token pair."
 
 [[leaf]]
 module = "os"
@@ -1217,6 +1298,26 @@ deletion_trigger = "when the module-static arena's counter is readable from Xray
 # coroutine on the VM and block the OS thread on AOT; that is recorded per
 # leaf, because a leaf with two concurrency behaviours cannot be reduced to one
 # Xray body until they agree.
+
+[[leaf]]
+module = "sys"
+symbol = "__onceGate"
+class = "runtime_leaf"
+abi = "Create the managed Atomic<bool> gate used by OsOnce."
+ownership = "fresh"
+effect = "nothrow"
+provider = "xrt_native_once_gate_new creates a boolean atomic backing used by the once-acquire operation."
+deletion_trigger = "When a source atomic supports the same scheduler-integrated once wait."
+
+[[leaf]]
+module = "sys"
+symbol = "__onceAcquire"
+class = "runtime_leaf"
+abi = "Acquire an OsOnce gate or wait for its owner to complete."
+ownership = "none"
+effect = "nothrow,suspends"
+provider = "The shared native atomic backing synchronizes gate acquisition with the scheduler wait path."
+deletion_trigger = "When source atomic wait and wake can express the same once acquisition."
 
 [[leaf]]
 module = "sys"

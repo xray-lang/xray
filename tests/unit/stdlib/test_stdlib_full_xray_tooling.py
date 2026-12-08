@@ -270,10 +270,6 @@ class InventoryTraceTest(unittest.TestCase):
     def test_coro_schema_separates_xray_types_from_compiler_intrinsics(self) -> None:
         _modules, rows, defects = inventory.build_rows(ROOT)
         self.assertFalse(any("Coro" in item for item in defects))
-        embedded_native_types = (
-            ROOT / "src/frontend/analyzer/xnative_type_defs.inc.c"
-        ).read_text(encoding="utf-8")
-        self.assertNotIn("xr_native_def_coro[]", embedded_native_types)
         coro_rows = {row.symbol: row for row in rows if row.module == "Coro"}
         self.assertEqual(
             {
@@ -287,6 +283,9 @@ class InventoryTraceTest(unittest.TestCase):
                 "CoroLocal.get",
             },
             set(coro_rows),
+        )
+        self.assertEqual(
+            {"stdlib/types/coro.xr"}, {row.semantic_source for row in coro_rows.values()}
         )
         for name in (
             "CoroState",
