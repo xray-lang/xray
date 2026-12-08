@@ -1,0 +1,9 @@
+import parallel
+
+fn observed(value: f64) -> f64 {
+    print(value)
+    return value
+}
+
+const plan = try! parallel.Plan<i64>(parallel.Options(2), lane => lane)
+try! plan.reduce(0..3, 0.5, (state, index) => (state + index) as f64, (a, b) => observed(a) + b)

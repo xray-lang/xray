@@ -330,17 +330,45 @@ typedef void (*XrtBatchLane)(void *context, uint32_t lane, uint64_t begin, uint6
  * into the empty failure slot after joining, independently of status. */
 XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *, uint64_t count, uint64_t grain,
     int64_t requested, XrtBatchLane, void *context, struct XrtExecutionFailure *failure);
-typedef struct XrtBatchI64Reduce {
+/* The scheduler transports partial object representations without doing
+ * arithmetic. The backend adapters supply the admitted scalar semantics. */
+typedef struct XrtBatchWordReduce {
     uint64_t count, grain;
     int64_t requested, initial;
-    int64_t (*lane)(void *context, uint64_t begin, uint64_t end);
+    int64_t (*lane)(void *context, uint32_t lane, uint64_t begin, uint64_t end);
     int64_t (*combine)(void *context, int64_t left, int64_t right);
     void *context;
-} XrtBatchI64Reduce;
+} XrtBatchWordReduce;
 /* Each nonempty lane returns its own partial. The caller combines them in
  * lane order, starting with initial, and publishes result after both succeed. */
-XR_FUNC XrtManagedStatus xrt_sched_reduce_i64(XrtScheduler *, const XrtBatchI64Reduce *,
+XR_FUNC XrtManagedStatus xrt_sched_reduce_word(XrtScheduler *, const XrtBatchWordReduce *,
     int64_t *result, struct XrtExecutionFailure *failure);
+typedef void (*XrtPlanI64Lane)(void *context, uint32_t lane, int64_t state, uint64_t begin, uint64_t end);
+typedef struct XrtPlanI64Dispatch {
+    XrtManagedHeader *instance;
+    const XrtValuePlan *plan;
+    uint32_t lifecycle_field, lanes_field, empty_field;
+    int64_t count, workers;
+    XrtPlanI64Lane callback;
+    void *context;
+} XrtPlanI64Dispatch;
+XR_FUNC XrtManagedStatus xrt_sched_plan_limit(XrtScheduler *, int64_t requested, int64_t *result);
+/* Successful calls report completed/closed/active through result. A lane
+ * failure is transferred independently after the Plan lifecycle is restored. */
+XR_FUNC XrtManagedStatus xrt_sched_plan_i64(XrtScheduler *, const XrtPlanI64Dispatch *,
+    int64_t *result, struct XrtExecutionFailure *failure);
+/* The Plan state is i64. The accumulator and partials are opaque words. */
+typedef struct XrtPlanWordReduce {
+    XrtPlanI64Dispatch dispatch;
+    int64_t initial;
+    int64_t (*lane)(void *context, uint32_t lane, int64_t state, uint64_t begin, uint64_t end);
+    int64_t (*combine)(void *context, int64_t left, int64_t right);
+    void *context;
+} XrtPlanWordReduce;
+/* Only the carrier and range in dispatch are used. The Plan stays active
+ * through the coordinator merge. A nonzero disposition leaves result alone. */
+XR_FUNC XrtManagedStatus xrt_sched_plan_reduce_word(XrtScheduler *, const XrtPlanWordReduce *,
+    int64_t *disposition, int64_t *result, struct XrtExecutionFailure *failure);
 XR_FUNC XrtManagedStatus xrt_sched_spawn(XrtScheduler *, XrtTaskEntry, void *context,
     uint32_t worker_id, const int64_t *arguments, uint32_t count, XrtTaskHandle *empty);
 /* A non-NULL scope admits the task as its member before any runner can see

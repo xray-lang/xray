@@ -11,18 +11,44 @@ static uint32_t rbc_value_signature(const XrRbcModule *module,const XrRbcValueCo
     const uint32_t *types=xr_rbc_module_type_callables(module);
     return home && home->type && types && rbc_value_function(module,code,value,false) ? types[home->type-1] : 0;
 }
-static bool rbc_parallel_signature(const XrRbcModule *module, uint32_t index, uint32_t arity, bool scalar) {
-    if (!index || index > module->callable_type_count) return false;
+static XrPodScalar rbc_parallel_map_result(XrtBackingArrayKind kind) {
+    switch (kind) {
+    case XRT_BACKING_ARRAY_I64: return XR_POD_I64;
+    case XRT_BACKING_ARRAY_U8: return XR_POD_U8;
+    case XRT_BACKING_ARRAY_U64: return XR_POD_U64;
+    case XRT_BACKING_ARRAY_F64: return XR_POD_F64;
+    default: return XR_POD_SCALAR_COUNT;
+    }
+}
+
+static bool rbc_parallel_reduce_type(uint32_t scalar) {
+    return scalar == XR_POD_I64 || scalar == XR_POD_U8 || scalar == XR_POD_U64 || scalar == XR_POD_F64;
+}
+
+static bool rbc_parallel_result_signature(const XrRbcModule *module, uint32_t index, uint32_t arity,
+    XrPodScalar argument, XrRbcCallableValue result) {
+    if (!index || index > module->callable_type_count || argument >= XR_POD_SCALAR_COUNT) return false;
     const XrRbcCallableType *type = &module->callable_types[index - 1];
     if (type->flags != XRT_VALUE_NO_SUSPEND || type->parameter_count != arity || !type->parameters ||
-        type->result.kind != XR_RBC_CALLABLE_SCALAR || type->result.type != (scalar ? XR_POD_I64 : XR_POD_UNIT))
+        type->result.kind != result.kind || type->result.type != result.type)
         return false;
     for (uint32_t p = 0; p < arity; ++p) {
         const XrRbcCallableParameter *parameter = &type->parameters[p];
-        if (parameter->value.kind != XR_RBC_CALLABLE_SCALAR || parameter->value.type != XR_POD_I64 ||
+        if (parameter->value.kind != XR_RBC_CALLABLE_SCALAR || parameter->value.type != (uint32_t)argument ||
             parameter->mode || parameter->escaping) return false;
     }
     return true;
+}
+
+static bool rbc_parallel_signature(const XrRbcModule *module, uint32_t index, uint32_t arity,
+    XrPodScalar argument, XrPodScalar result) {
+    return result < XR_POD_SCALAR_COUNT && rbc_parallel_result_signature(module, index, arity, argument,
+        (XrRbcCallableValue){XR_RBC_CALLABLE_SCALAR, result});
+}
+
+static bool rbc_parallel_string_signature(const XrRbcModule *module, uint32_t index) {
+    return rbc_parallel_result_signature(module, index, 1, XR_POD_I64,
+        (XrRbcCallableValue){XR_RBC_CALLABLE_REFERENCE, XR_RBC_STRING});
 }
 
 static bool rbc_value_formal_accepts(const XrRbcModule *module,const XrRbcValueCode *receiving,
@@ -128,7 +154,7 @@ static bool rbc_value_function_access_valid(const XrRbcModule *module,const XrRb
                     !rbc_value_scalar(code,function,value,XR_RBC_I64_BINDING)) return false;
             } else if (capture.kind == XR_RBC_CALLABLE_HOME) {
                 if (home->transport != XR_LIR_CALLABLE_TRANSPORT_OWNED ||
-                    !rbc_json_capture_slot(xr_rbc_module_value_image(module), home->environment_type, p, capture.type) ||
+                    !rbc_owned_capture_slot(xr_rbc_module_value_image(module), home->environment_type, p, capture.type) ||
                     !rbc_value_callable_argument(module, code, function, value, capture)) return false;
             } else if ((capture.kind==XR_RBC_CALLABLE_FUNCTION &&
                     home->transport!=XR_LIR_CALLABLE_TRANSPORT_OWNED) ||

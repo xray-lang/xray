@@ -156,7 +156,8 @@ static XrtManagedStatus rbc_owned_function_borrow(const XrtFunction *binding, Rb
         const XrtValueImageType *row = &code->values->types[entry->environment_type - 1];
         for (uint32_t i = 0; i < row->capture_count; ++i) {
             uint32_t type = code->values->slots[row->first_capture + i].type;
-            if (!rbc_json_capture_slot(code->values, entry->environment_type, i, type)) continue;
+            if (!rbc_json_capture_type(code->values, type) ||
+                !rbc_owned_capture_slot(code->values, entry->environment_type, i, type)) continue;
             if (json_type && (json_type != type || json_plan != shape.captures[i].type))
                 return XRT_MANAGED_ARGUMENT;
             json_type = type;

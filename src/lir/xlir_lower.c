@@ -1156,8 +1156,12 @@ static bool lower_storage_call(const Lower *c, const XrXirFunction *f,
         op->args[1] != count || count > to->parameter_count || (to->parameter_count && !to->parameters)) return false;
     for (uint32_t a = 0; a < op->args[1]; ++a) {
         uint32_t value = f->operands[op->args[0] + a];
-        if ((uint64_t)value >= (uint64_t)f->parameter_count + f->instruction_count ||
-            xr_xir_operand_type(f, value) != to->parameters[a]) return false;
+        if ((uint64_t)value >= (uint64_t)f->parameter_count + f->instruction_count) return false;
+        XrXirType actual = xr_xir_operand_type(f, value), formal = to->parameters[a];
+        /* Contextual callback effects can produce different IDs on a verified call.
+         * That weakening does not change which declaration needs module state. */
+        if (actual != formal && xr_xir_compile_callable_weakening(xr_xir_compile_artifact_context(c->request->closed),
+                c->source->types, actual, formal) != XR_XIR_OK) return false;
     }
     *target = callee;
     return true;
@@ -2081,9 +2085,9 @@ static bool lower_invoke_ordinary_result(const Lower *c, XrXirType type, XrLirTy
         xr_lir_invoke_edge_owner_type(c->module, result);
 }
 
-static bool lower_invoke_scalar_callback(const XrLirCallableType *callback) {
+static bool lower_invoke_scoped_callback(const XrLirCallableType *callback) {
     if (callback->flags != XR_LIR_CALLABLE_NO_SUSPEND || callback->result_element ||
-        lir_pod_scalar(callback->result) >= XR_POD_SCALAR_COUNT) return false;
+        (callback->result != XR_LIR_STRING && lir_pod_scalar(callback->result) >= XR_POD_SCALAR_COUNT)) return false;
     for (uint32_t p = 0; p < callback->parameter_count; ++p) {
         XrLirCallableParameter parameter = callback->parameters[p];
         if (parameter.mode != XR_PARAM_READ || parameter.escaping || parameter.array_element ||
@@ -2183,7 +2187,7 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
             XrLirType formal = lower_type(c, type);
             if (xr_lir_callable_type_view(c->module, formal, &callback) == XR_LIR_OK &&
                 (callback.throws ? xr_lir_internal_throwing_callable_abi(c->module, &callback) :
-                    lower_invoke_scalar_callback(&callback) &&
+                    lower_invoke_scoped_callback(&callback) &&
                     xr_xir_compile_specialization_suspend(c->request->closed, target, &suspend) == XR_XIR_OK &&
                     suspend == XR_XIR_EFFECT_NONE) &&
                 xr_lir_callable_accepts(c->module, formal,
@@ -2781,6 +2785,17 @@ static bool lower_buffer_pointer_admit(Lower *c, const XrXirFunction *f, const X
     return lower_receive_type(c, op->type);
 }
 
+static bool lower_capture_owns_atomic(const Lower *c, const XrXirInstruction *reference) {
+    if (reference->immediate < 0 || (uint64_t)reference->immediate >= c->source->function_count) return false;
+    const XrXirFunction *target = &c->source->functions[reference->immediate];
+    if (reference->args[1] > target->parameter_count) return false;
+    /* A managed environment keeps the Atomic alive when the original
+     * binding's last use is the closure constructor. */
+    for (uint32_t p = 0; p < reference->args[1]; ++p)
+        if (lower_type(c, target->parameters[p]) == XR_LIR_ATOMIC_I64) return true;
+    return false;
+}
+
 static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     if (lower_buffer_pointer_operation(op->op)) return lower_buffer_pointer_admit(c, f, op);
     if (lower_buffer_scoped_call(c, op)) return lower_buffer_scoped_admit(c, f, op);
@@ -3112,11 +3127,12 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (op->args[0] > f->operand_count || op->args[1] > f->operand_count - op->args[0])
             return lower_unsupported(c, "function capture operand range");
         const XrXirFunction *target = &c->source->functions[callee];
+        bool owned = placement == XIR_CLOSURE_OWNED || lower_capture_owns_atomic(c, op);
         /* Borrow State only for the ordinary activation. Checked suspension
          * facts include the actual callbacks at calls in the creator. */
         if (lower_hidden_state(c, callee) && !lower_empty_error(target->error_type)) {
             XrXirEffect owner_suspend, target_suspend;
-            if (placement != XIR_CLOSURE_FRAME ||
+            if (owned || placement != XIR_CLOSURE_FRAME ||
                 xr_xir_compile_specialization_suspend(c->request->closed, c->function, &owner_suspend) != XR_XIR_OK ||
                 xr_xir_compile_specialization_suspend(c->request->closed, callee, &target_suspend) != XR_XIR_OK ||
                 owner_suspend != XR_XIR_EFFECT_NONE || target_suspend != XR_XIR_EFFECT_NONE)
@@ -3125,7 +3141,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         for (uint32_t p = 0; p < op->args[1]; ++p) {
             XrLirType type = lower_type(c, target->parameters[p]);
             XrLirCallableType captured;
-            if (placement == XIR_CLOSURE_OWNED &&
+            if (owned &&
                 (xr_lir_callable_type_view(c->module, type, &captured) == XR_LIR_OK ||
                     (target->parameters[p] == XR_XIR_JSON_VALUE && xr_lir_json_scalar_type(c->module, type))))
                 continue;
@@ -3133,7 +3149,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             if (type != XR_LIR_I1 && type != XR_LIR_I64 && type != XR_LIR_U8 &&
                 type != XR_LIR_U64 && type != XR_LIR_F64 && type != XR_LIR_I64_CELL &&
                 type != XR_LIR_MAP_STRING_I64_CELL &&
-                !(placement == XIR_CLOSURE_OWNED && type == XR_LIR_MAP_STRING_I64))
+                !(owned && (type == XR_LIR_MAP_STRING_I64 || type == XR_LIR_ATOMIC_I64)))
                 return lower_unsupported(c, "FUNCTION_REF captured physical binding transport");
         }
         XrLirType type = lower_type(c, op->type);
@@ -3400,6 +3416,22 @@ static bool lower_buffer_scoped_admit(Lower *c, const XrXirFunction *f, const Xr
 }
 
 static bool lower_timeout_error_types(Lower *, const XrXirFunction *);
+static XrLirOp lower_plan_batch(const Lower *c, uint32_t function) {
+    static const struct {
+        const char *name;
+        size_t length;
+        XrLirOp operation;
+    } declarations[] = {
+        {"_runPlanForEach", sizeof("_runPlanForEach") - 1, XR_LIR_PARALLEL_PLAN_RANGE},
+        {"_runPlanReduce", sizeof("_runPlanReduce") - 1, XR_LIR_PARALLEL_PLAN_REDUCE},
+        {"_runPlanMap", sizeof("_runPlanMap") - 1, XR_LIR_PARALLEL_PLAN_MAP},
+        {"_runPlanMapInto", sizeof("_runPlanMapInto") - 1, XR_LIR_PARALLEL_PLAN_MAP_INTO}
+    };
+    for (size_t i = 0; i < sizeof(declarations) / sizeof(declarations[0]); ++i)
+        if (xir_parallel_declaration(c->source, function, declarations[i].name, declarations[i].length, false))
+            return declarations[i].operation;
+    return XR_LIR_OP_INVALID;
+}
 
 static bool lower_admit_function(Lower *c, uint32_t function) {
     c->function = function;
@@ -3407,6 +3439,21 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     c->instruction = UINT32_MAX;
     const XrXirFunction *f = &c->source->functions[function];
     XR_DCHECK(c->active[function], "only executable functions enter admission");
+    XrLirOp plan_batch = lower_plan_batch(c, function);
+    if (plan_batch != XR_LIR_OP_INVALID) {
+        const XrXirTypeNode *plan = f->parameter_count ?
+            xr_xir_type_node(c->source->types, f->parameters[0]) : NULL;
+        if (!plan || plan->kind != XR_XIR_TYPE_NOMINAL || plan->nominal.argument_count != 1 ||
+            plan->nominal.arguments[0] != XR_XIR_I64)
+            return lower_unsupported(c, "parallel.Plan state type");
+        if (plan_batch == XR_LIR_PARALLEL_PLAN_REDUCE && !xr_lir_parallel_reduce_type(lower_type(c, f->result)))
+            return lower_unsupported(c, "parallel.Plan.reduce accumulator type");
+        if (plan_batch == XR_LIR_PARALLEL_PLAN_MAP && !xr_lir_array_holdable(lower_array_element(c, f->result)))
+            return lower_unsupported(c, "parallel.Plan.map result element type");
+        if (plan_batch == XR_LIR_PARALLEL_PLAN_MAP_INTO && (f->parameter_count != 6 ||
+            !xr_lir_array_holdable(lower_array_element(c, xr_xir_cell_element(c->source->types, f->parameters[5])))))
+            return lower_unsupported(c, "parallel.Plan.mapInto result element type");
+    }
     if (xr_lir_task_handle(lower_type(c, f->result)))
         return lower_unsupported(c, "task owner returned from a function");
     /* A parameter borrows a handle. Only the go that produced a handle names
@@ -5034,7 +5081,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XirClosureStorage placement = XIR_CLOSURE_UNRESOLVED;
         if (good && xr_xir_compile_closure_placement(c->request->closed, c->function, result, &placement) != XR_XIR_OK)
             good = lower_unsupported(c, "function environment placement disappeared during emission");
-        if (good && placement == XIR_CLOSURE_OWNED) reference.bits = XR_LIR_CLOSURE_OWNED;
+        if (good && (placement == XIR_CLOSURE_OWNED || lower_capture_owns_atomic(c, op)))
+            reference.bits = XR_LIR_CLOSURE_OWNED;
         if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &reference, &f->values[result]));
         xr_free(captures);
         return good;
@@ -6281,6 +6329,8 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
     bool indirect = term->op == XR_XIR_INVOKE_INDIRECT && !method;
     uint32_t callee = method ? method->callee - 1 : (uint32_t)term->immediate;
     uint32_t hidden = indirect ? 0 : lower_hidden_state(c, callee);
+    if (hidden && !f->state.id)
+        return lower_error(c, XR_LIR_VERIFY_ERROR, "stateful invoke lacks its execution capability");
     uint32_t extra = hidden + indirect + (method != NULL);
     if (term->args[1] > UINT32_MAX - extra) return lower_unsupported(c,"invoke parameter count");
     uint32_t count = term->args[1] + extra;
@@ -7319,10 +7369,11 @@ static bool lower_constructor_fields_supported(Lower *c, uint32_t index) {
 }
 
 static bool lower_parallel_range_body(Lower *c, XrLirFunction function, XrLirOp operation) {
-    XrLirValue arguments[6], result;
-    bool reduce = operation == XR_LIR_PARALLEL_REDUCE;
-    XrLirType type = reduce ? XR_LIR_I64 : operation == XR_LIR_PARALLEL_MAP ? XR_LIR_ARRAY : XR_LIR_UNIT;
-    uint32_t count = reduce ? 6 : operation == XR_LIR_PARALLEL_MAP_INTO ? 5 : 4;
+    XrLirValue arguments[7], result;
+    XrLirType type = c->module->functions[function.id - 1].result;
+    uint32_t count = c->module->functions[function.id - 1].parameter_count;
+    if (count > sizeof(arguments) / sizeof(arguments[0]))
+        return lower_unsupported(c, "parallel batch physical parameters");
     XrLirBlock block;
     if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
         !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
@@ -7351,25 +7402,32 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming, XrLirF
     static const char parallel_map[] = "_runMapBatch";
     static const char parallel_map_into[] = "_runMapIntoBatch";
     static const char parallel_reduce[] = "_runReduceBatch";
+    static const char plan_limit[] = "_planLaneCount";
     if (xir_parallel_declaration(c->source, index, parallel_range, sizeof(parallel_range) - 1, false))
         return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_RANGE);
     if (xir_parallel_declaration(c->source, index, parallel_map, sizeof(parallel_map) - 1, false)) {
-        if (lower_array_element(c, c->source->functions[index].result) != XR_LIR_I64)
+        XrLirType element = lower_array_element(c, c->source->functions[index].result);
+        if (element != XR_LIR_STRING && !xr_lir_array_holdable(element))
             return lower_unsupported(c, "parallel.map result element type");
         return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_MAP);
     }
     if (xir_parallel_declaration(c->source, index, parallel_map_into, sizeof(parallel_map_into) - 1, false)) {
         const XrXirFunction *body = &c->source->functions[index];
         if (body->parameter_count != 5 ||
-            lower_array_element(c, xr_xir_cell_element(c->source->types, body->parameters[4])) != XR_LIR_I64)
+            !xr_lir_array_holdable(lower_array_element(c, xr_xir_cell_element(c->source->types, body->parameters[4]))))
             return lower_unsupported(c, "parallel.mapInto result element type");
         return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_MAP_INTO);
     }
     if (xir_parallel_declaration(c->source, index, parallel_reduce, sizeof(parallel_reduce) - 1, false)) {
-        if (lower_type(c, c->source->functions[index].result) != XR_LIR_I64)
+        if (!xr_lir_parallel_reduce_type(lower_type(c, c->source->functions[index].result)))
             return lower_unsupported(c, "parallel.reduce accumulator type");
         return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_REDUCE);
     }
+    if (xir_parallel_declaration(c->source, index, plan_limit, sizeof(plan_limit) - 1, false))
+        return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_PLAN_LIMIT);
+    XrLirOp plan_batch = lower_plan_batch(c, index);
+    if (plan_batch != XR_LIR_OP_INVALID)
+        return lower_parallel_range_body(c, c->functions[index], plan_batch);
     if (!c->source->functions[index].block_count) return lower_host_function(c, index);
     uint64_t cleanup_path;
     if (lower_class_bool_cleanup(c, &c->source->functions[index], &cleanup_path)) {

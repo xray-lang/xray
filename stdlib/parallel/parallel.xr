@@ -19,12 +19,9 @@ fn _checkOptions(options: Options) throws(ParallelError) {
     }
 }
 
-fn _referenceLaneCount(options: Options) throws(ParallelError) -> i64 {
-    try _checkOptions(options)
-    if (options.workers > 0) {
-        return options.workers
-    }
-    return 1
+fn _planLaneCount(requested: i64) -> i64 {
+    assert(false, "missing compiler binding for parallel.Plan lane count")
+    return 0
 }
 export fn forEach(range: Range, body: nosuspend fn(i64), options: Options = Options()) throws(ParallelError) {
     try _checkOptions(options)
@@ -32,7 +29,7 @@ export fn forEach(range: Range, body: nosuspend fn(i64), options: Options = Opti
 }
 
 fn _runRangeBatch(start: i64, count: i64, workers: i64, body: nosuspend fn(i64)) {
-    assert(false, "parallel range batch requires its compiler binding")
+    assert(false, "missing compiler binding for parallel.forEach")
 }
 
 export fn map<T: Sendable>(range: Range, body: nosuspend fn(i64) -> T, options: Options = Options()) throws(ParallelError) -> Array<T> {
@@ -41,7 +38,7 @@ export fn map<T: Sendable>(range: Range, body: nosuspend fn(i64) -> T, options: 
 }
 
 fn _runMapBatch<T: Sendable>(start: i64, count: i64, workers: i64, body: nosuspend fn(i64) -> T) -> Array<T> {
-    assert(false, "parallel map batch requires its compiler binding")
+    assert(false, "missing compiler binding for parallel.map")
     return []
 }
 export fn mapInto<T: Sendable>(range: Range, output: ref Array<T>, body: nosuspend fn(i64) -> T,
@@ -52,7 +49,7 @@ export fn mapInto<T: Sendable>(range: Range, output: ref Array<T>, body: nosuspe
 
 fn _runMapIntoBatch<T: Sendable>(start: i64, count: i64, workers: i64, body: nosuspend fn(i64) -> T,
                                 output: ref Array<T>) {
-    assert(false, "parallel mapInto batch requires its compiler binding")
+    assert(false, "missing compiler binding for parallel.mapInto")
 }
 export fn reduce<A: Sendable>(range: Range, initial: A, body: nosuspend fn(i64) -> A, combine: nosuspend fn(A, A) -> A, options: Options = Options()) throws(ParallelError) -> A {
     try _checkOptions(options)
@@ -60,103 +57,96 @@ export fn reduce<A: Sendable>(range: Range, initial: A, body: nosuspend fn(i64) 
 }
 
 fn _runReduceBatch<A: Sendable>(start: i64, count: i64, workers: i64, initial: A, body: nosuspend fn(i64) -> A, combine: nosuspend fn(A, A) -> A) -> A {
-    assert(false, "parallel reduce batch requires its compiler binding")
+    assert(false, "missing compiler binding for parallel.reduce")
     return initial
 }
 
-export class Plan<S> {
-    options: Options
+const PLAN_READY = 0
+const PLAN_ACTIVE = 1
+const PLAN_CLOSING = 2
+const PLAN_CLOSED = 3
+
+export final class Plan<S> {
+    const options: Options
     private _states: Array<S>
-    private _closed: bool
-    private _active: bool
-    private _releasePending: bool
+    private _lifecycle: i64
+    private const _empty: Array<S>
 
     init(options: Options, init: nosuspend fn(i64) -> S) throws(ParallelError) {
-        var laneCount = try _referenceLaneCount(options)
+        try _checkOptions(options)
+        const laneCount = _planLaneCount(options.workers)
         var states: Array<S> = []
         for (lane in 0..laneCount) {
             states.push(init(lane))
         }
         this.options = options
         this._states = states
-        this._closed = false
-        this._active = false
-        this._releasePending = false
+        this._lifecycle = PLAN_READY
+        this._empty = []
     }
 
-    private _begin() throws(ParallelError) {
-        if (this._closed) {
+    private _checkReady() throws(ParallelError) {
+        if (this._lifecycle >= PLAN_CLOSING) {
             throw ParallelError.ClosedPlan
         }
-        if (this._active) {
+        if (this._lifecycle == PLAN_ACTIVE) {
             throw ParallelError.ConcurrentDispatch
         }
-        this._active = true
     }
 
-    private _end() {
-        this._active = false
-        if (this._releasePending) {
-            this._states.clear()
-            this._releasePending = false
+    forEach(range: Range, body: nosuspend fn(S, i64)) throws(ParallelError) {
+        try _checkOptions(this.options)
+        const status = _runPlanForEach<S>(this, range.start, range.count(), this.options.workers, body)
+        if (status == 1) {
+            throw ParallelError.ClosedPlan
+        }
+        if (status == 2) {
+            throw ParallelError.ConcurrentDispatch
         }
     }
-
-    private _stateFor(offset: i64) -> S {
-        var laneCount = len(this._states)
-        var lane = offset % laneCount
-        return this._states[lane]
+    map<T: Sendable>(range: Range, body: nosuspend fn(S, i64) -> T) throws(ParallelError) -> Array<T> {
+        try this._checkReady()
+        try _checkOptions(this.options)
+        return _runPlanMap<S, T>(this, range.start, range.count(), this.options.workers, body)
     }
-    forEach(range: Range, body: fn(S, i64)) throws(ParallelError) {
-        try this._begin()
-        defer {
-            this._end()
-        }
-        for (offset in 0..len(range)) {
-            body(this._stateFor(offset), range[offset])
-        }
+    mapInto<T: Sendable>(range: Range, output: ref Array<T>, body: nosuspend fn(S, i64) -> T) throws(ParallelError) {
+        try this._checkReady()
+        try _checkOptions(this.options)
+        _runPlanMapInto<S, T>(this, range.start, range.count(), this.options.workers, body, ref output)
     }
-    map<T>(range: Range, body: fn(S, i64) -> T) throws(ParallelError) -> Array<T> {
-        try this._begin()
-        defer {
-            this._end()
-        }
-        var out: Array<T> = []
-        for (offset in 0..len(range)) {
-            out.push(body(this._stateFor(offset), range[offset]))
-        }
-        return out
-    }
-    mapInto<T>(range: Range, output: ref Array<T>, body: fn(S, i64) -> T) throws(ParallelError) {
-        try this._begin()
-        defer {
-            this._end()
-        }
-        output.clear()
-        for (offset in 0..len(range)) {
-            output.push(body(this._stateFor(offset), range[offset]))
-        }
-    }
-    reduce<A>(range: Range, initial: A, body: fn(S, i64) -> A, combine: fn(A, A) -> A) throws(ParallelError) -> A {
-        try this._begin()
-        defer {
-            this._end()
-        }
-        var acc = initial
-        for (offset in 0..len(range)) {
-            acc = combine(acc, body(this._stateFor(offset), range[offset]))
-        }
-        return acc
+    reduce<A: Sendable>(range: Range, initial: A, body: nosuspend fn(S, i64) -> A, combine: nosuspend fn(A, A) -> A) throws(ParallelError) -> A {
+        try this._checkReady()
+        try _checkOptions(this.options)
+        return _runPlanReduce<S, A>(this, range.start, range.count(), this.options.workers, initial, body, combine)
     }
 
     close() {
-        if (!this._closed) {
-            this._closed = true
-            if (this._active) {
-                this._releasePending = true
-            } else {
-                this._states.clear()
-            }
+        if (this._lifecycle == PLAN_ACTIVE) {
+            this._lifecycle = PLAN_CLOSING
+        } else if (this._lifecycle == PLAN_READY) {
+            this._states = this._empty
+            this._lifecycle = PLAN_CLOSED
         }
     }
+}
+
+fn _runPlanForEach<S>(plan: Plan<S>, start: i64, count: i64, workers: i64, body: nosuspend fn(S, i64)) -> i64 {
+    assert(false, "missing compiler binding for parallel.Plan.forEach")
+    return 0
+}
+
+fn _runPlanReduce<S, A: Sendable>(plan: Plan<S>, start: i64, count: i64, workers: i64, initial: A, body: nosuspend fn(S, i64) -> A, combine: nosuspend fn(A, A) -> A) -> A {
+    assert(false, "missing compiler binding for parallel.Plan.reduce")
+    return initial
+}
+
+fn _runPlanMap<S, T: Sendable>(plan: Plan<S>, start: i64, count: i64, workers: i64,
+                               body: nosuspend fn(S, i64) -> T) -> Array<T> {
+    assert(false, "missing compiler binding for parallel.Plan.map")
+    return []
+}
+
+fn _runPlanMapInto<S, T: Sendable>(plan: Plan<S>, start: i64, count: i64, workers: i64,
+                                   body: nosuspend fn(S, i64) -> T, output: ref Array<T>) {
+    assert(false, "missing compiler binding for parallel.Plan.mapInto")
 }

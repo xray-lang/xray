@@ -116,9 +116,14 @@ static XrtManagedStatus rbc_value_function_captures(const XrRbcModule *module,Xr
         } else bytes=(const uint8_t *)(stack->spills+call->frame_captures)+offset;
         if (capture.kind == XR_RBC_CALLABLE_HOME) {
             if (!environment ||
-                !rbc_json_capture_slot(child->image, call->entry->environment_type, p, capture.type) ||
+                !rbc_owned_capture_slot(child->image, call->entry->environment_type, p, capture.type) ||
                 !rbc_callable_home_parameter(module, child->code, p, capture.type)) return XRT_MANAGED_ARGUMENT;
-            /* The retained Env provides the immutable, aligned JSON bytes. */
+            if (kind == XRT_VALUE_ATOMIC_I64) {
+                const XrtManagedHeader *atomic = NULL;
+                memcpy(&atomic, bytes, sizeof(atomic));
+                if (!atomic) return XRT_MANAGED_ARGUMENT;
+            }
+            /* The retained environment owns the immutable capture storage. */
             child->borrowed_parameters[p] = bytes;
         } else if (capture.kind==XR_RBC_CALLABLE_FUNCTION) {
             XrtFunction binding; memcpy(&binding,bytes,sizeof(binding));

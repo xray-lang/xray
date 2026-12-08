@@ -1,0 +1,57 @@
+import parallel
+import { ParallelError } from parallel
+
+const entered = Atomic<i64>(0)
+
+nosuspend fn initialize(lane: i64) -> i64 {
+    return lane + 10
+}
+
+nosuspend fn mapState(state: i64, index: i64) -> i64 {
+    if (index == 0 || index == 512) {
+        entered.add(1, Ordering.Relaxed)
+        while (entered.load(Ordering.Relaxed) < 2) {}
+    }
+    return state + index
+}
+
+nosuspend fn countState(state: i64, index: i64) -> i64 {
+    return state
+}
+
+nosuspend fn sum(left: i64, right: i64) -> i64 {
+    return left + right
+}
+
+nosuspend fn last(left: i64, right: i64) -> i64 {
+    return right
+}
+
+fn exercise() {
+    const options = parallel.Options(2)
+    const plan = try! parallel.Plan<i64>(options, initialize)
+    print(try! plan.reduce(0..1024, 17, mapState, sum))
+    print(entered.load(Ordering.Relaxed))
+    print(try! plan.reduce(0..1024, 0, countState, last))
+    print(try! plan.reduce(7..7, -37, countState, sum))
+
+    options.workers = -1
+    try {
+        print(plan.reduce(0..1024, 0, countState, sum))
+    } catch (error: ParallelError) {
+        assert(error == ParallelError.NegativeWorkers)
+        print("negative workers")
+    }
+
+    options.workers = 1
+    print(try! plan.reduce(-3..0, 17, countState, sum))
+    plan.close()
+    try {
+        print(plan.reduce(5..5, 17, countState, sum))
+    } catch (error: ParallelError) {
+        assert(error == ParallelError.ClosedPlan)
+        print("closed")
+    }
+}
+
+exercise()

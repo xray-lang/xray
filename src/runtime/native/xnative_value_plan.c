@@ -336,7 +336,7 @@ static bool capture_type(const XrtValuePlan *plan) {
     XrtValueKind kind = plan->view.kind;
     return kind == XRT_VALUE_BOOL || kind == XRT_VALUE_I64 || kind == XRT_VALUE_U8 ||
         kind == XRT_VALUE_U64 || kind == XRT_VALUE_F64 || kind == XRT_VALUE_FUNCTION ||
-        kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_CELL || xrt_value_plan_json_capture(&plan->view);
+        kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_CELL || kind == XRT_VALUE_ATOMIC_I64 || xrt_value_plan_json_capture(&plan->view);
 }
 static bool zero_bytes_are_null(void);
 static uint32_t slot_owner_depth(const XrtValueSlotSpec *, size_t count);
@@ -1247,6 +1247,46 @@ XR_FUNCDEF bool xrt_class_backing_storage(const XrtManagedHeader *owner, uint32_
 XR_FUNCDEF bool xrt_class_backing_assignable(const XrtManagedHeader *owner, const XrtValuePlan *expected) {
     return class_backing_view(owner, expected) != NULL;
 }
+static bool parallel_plan_field(const XrtValueSlotSpec *field, const char *name, size_t length,
+    XrtValueKind kind, uint32_t flags) {
+    return field->type->view.kind == kind && field->flags == flags &&
+        field->name_length == length && !memcmp(field->name, name, length);
+}
+
+XR_FUNC XrtManagedStatus xrt_plan_i64_class_fields(XrtManagedHeader *owner, const XrtValuePlan *plan,
+    uint32_t lifecycle, uint32_t states, uint32_t empty, XrtPlanI64ClassFields *output) {
+    if (!output || lifecycle != 2 || states != 1 || empty != 3 ||
+        !xrt_class_backing_matches(owner, plan) || plan->view.class_storage || plan->view.class_parent)
+        return XRT_MANAGED_ARGUMENT;
+    const XrtValuePlanSpec *row = &plan->view.element->view;
+    const XrtValueSlotSpec *fields = row->fields;
+    if (row->field_count != 4 ||
+        !parallel_plan_field(&fields[0], "options", sizeof("options") - 1, XRT_VALUE_CLASS, 0) ||
+        !parallel_plan_field(&fields[states], "_states", sizeof("_states") - 1,
+            XRT_VALUE_ARRAY_I64, XRT_VALUE_FIELD_MUTABLE) ||
+        !parallel_plan_field(&fields[lifecycle], "_lifecycle", sizeof("_lifecycle") - 1,
+            XRT_VALUE_I64, XRT_VALUE_FIELD_MUTABLE) ||
+        !parallel_plan_field(&fields[empty], "_empty", sizeof("_empty") - 1, XRT_VALUE_ARRAY_I64, 0))
+        return XRT_MANAGED_ARGUMENT;
+    const XrtValuePlan *options = fields[0].type;
+    const XrtValuePlanSpec *options_row = &options->view.element->view;
+    if (options->view.class_storage || options->view.class_parent || options_row->field_count != 1 ||
+        !parallel_plan_field(&options_row->fields[0], "workers", sizeof("workers") - 1,
+            XRT_VALUE_I64, XRT_VALUE_FIELD_MUTABLE)) return XRT_MANAGED_ARGUMENT;
+
+    unsigned char *payload = (unsigned char *)owner + class_payload_offset(row);
+    bool *states_busy = (bool *)(payload + row->size) + states;
+    if (*states_busy || !xrt_class_backing_assignable(payload_child(payload, fields[0].offset), options))
+        return XRT_MANAGED_ARGUMENT;
+    XrtManagedHeader *list = payload_child(payload, fields[states].offset);
+    XrtManagedHeader *empty_list = payload_child(payload, fields[empty].offset);
+    if (!xrt_backing_array_matches(list, XRT_BACKING_ARRAY_I64) ||
+        !xrt_backing_array_matches(empty_list, XRT_BACKING_ARRAY_I64)) return XRT_MANAGED_ARGUMENT;
+    *output = (XrtPlanI64ClassFields){payload + fields[lifecycle].offset,
+        (XrtManagedHeader **)(payload + fields[states].offset), empty_list, states_busy};
+    return XRT_MANAGED_OK;
+}
+
 static XrtManagedStatus class_field_slot(const XrtManagedHeader *owner, const XrtValuePlan *expected,
     size_t index, const XrtValueSlotSpec **slot, const XrtValuePlanSpec **physical_row) {
     const XrtValuePlan *actual = class_backing_view(owner, expected);

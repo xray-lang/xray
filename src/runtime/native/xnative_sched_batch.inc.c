@@ -144,32 +144,32 @@ XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *s, uint64_t count, uint64
     return sched_batch(s, &batch, grain, requested, failure);
 }
 
-typedef struct XrtBatchI64Partials {
-    const XrtBatchI64Reduce *request;
+typedef struct XrtBatchWordPartials {
+    const XrtBatchWordReduce *request;
     uint32_t count;
     int64_t result;
     int64_t values[XR_MAX_WORKERS];
-} XrtBatchI64Partials;
+} XrtBatchWordPartials;
 
 static void batch_reduce_lane(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
-    XrtBatchI64Partials *partials = context;
+    XrtBatchWordPartials *partials = context;
     XR_DCHECK(lane < XR_MAX_WORKERS && begin < end, "each reduction lane owns one nonempty span");
-    partials->values[lane] = partials->request->lane(partials->request->context, begin, end);
+    partials->values[lane] = partials->request->lane(partials->request->context, lane, begin, end);
 }
 
 static void batch_reduce_merge(void *context) {
-    XrtBatchI64Partials *partials = context;
-    const XrtBatchI64Reduce *request = partials->request;
+    XrtBatchWordPartials *partials = context;
+    const XrtBatchWordReduce *request = partials->request;
     int64_t result = request->initial;
     for (uint32_t lane = 0; lane < partials->count; ++lane)
         result = request->combine(request->context, result, partials->values[lane]);
     partials->result = result;
 }
 
-XR_FUNC XrtManagedStatus xrt_sched_reduce_i64(XrtScheduler *scheduler, const XrtBatchI64Reduce *request,
+XR_FUNC XrtManagedStatus xrt_sched_reduce_word(XrtScheduler *scheduler, const XrtBatchWordReduce *request,
     int64_t *result, XrtExecutionFailure *failure) {
     if (!request || !result || !request->lane || !request->combine) return XRT_MANAGED_ARGUMENT;
-    XrtBatchI64Partials partials;
+    XrtBatchWordPartials partials;
     partials.request = request;
     XrtBatch batch = {.callback=batch_reduce_lane, .context=&partials, .count=request->count};
     XrtManagedStatus status = sched_batch(scheduler, &batch, request->grain, request->requested, failure);
@@ -183,44 +183,6 @@ XR_FUNC XrtManagedStatus xrt_sched_reduce_i64(XrtScheduler *scheduler, const Xrt
     batch_guard(batch_reduce_merge, &partials, failure);
     if (!failure->kind) *result = partials.result;
     return XRT_MANAGED_OK;
-}
-
-typedef struct XrtNativeI64Reduce {
-    int64_t start;
-    int64_t (*body)(uintptr_t, int64_t);
-    int64_t (*combine)(uintptr_t, int64_t, int64_t);
-    uintptr_t body_environment, combine_environment;
-} XrtNativeI64Reduce;
-
-static int64_t native_reduce_lane(void *context, uint64_t begin, uint64_t end) {
-    const XrtNativeI64Reduce *reduce = context;
-    int64_t result = reduce->body(reduce->body_environment, reduce->start + (int64_t)begin);
-    for (uint64_t index = begin + 1; index < end; ++index) {
-        const int64_t item = reduce->body(reduce->body_environment, reduce->start + (int64_t)index);
-        result = reduce->combine(reduce->combine_environment, result, item);
-    }
-    return result;
-}
-
-static int64_t native_reduce_combine(void *context, int64_t left, int64_t right) {
-    const XrtNativeI64Reduce *reduce = context;
-    return reduce->combine(reduce->combine_environment, left, right);
-}
-
-XRAY_API int64_t xrt_native_parallel_reduce_i64(int64_t start, int64_t count, int64_t workers,
-    int64_t initial, int64_t (*body)(uintptr_t, int64_t), uintptr_t body_environment,
-    int64_t (*combine)(uintptr_t, int64_t, int64_t), uintptr_t combine_environment, uint32_t source) {
-    if (!body || !combine || count < 0 || (count && start > INT64_MAX - (count - 1)))
-        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    XrtNativeI64Reduce native = {start, body, combine, body_environment, combine_environment};
-    const XrtBatchI64Reduce request = {.count=(uint64_t)count, .grain=128, .requested=workers,
-        .initial=initial, .lane=native_reduce_lane, .combine=native_reduce_combine, .context=&native};
-    XrtExecutionFailure failure = {0};
-    int64_t result = 0;
-    XrtManagedStatus status = xrt_sched_reduce_i64(xrt_execution_tasks(), &request, &result, &failure);
-    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
-    if (failure.kind) xrt_execution_rethrow_take(&failure);
-    return result;
 }
 
 typedef struct XrtParallelRange {
@@ -247,3 +209,5 @@ XRAY_API void xrt_native_parallel_range(int64_t start, int64_t count, int64_t wo
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     if (failure.kind) xrt_execution_rethrow_take(&failure);
 }
+
+#include "xnative_sched_plan.inc.c"

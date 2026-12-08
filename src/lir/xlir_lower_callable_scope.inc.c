@@ -42,8 +42,9 @@ static bool lower_lexical_needed(LowerFunction *f) {
             return true;
         if (op->op == XR_XIR_FUNCTION_REF) {
             XirClosureStorage placement;
-            if (xr_xir_compile_closure_placement(f->owner->request->closed, f->owner->function,
-                    f->source->parameter_count + i, &placement) == XR_XIR_OK && placement == XIR_CLOSURE_OWNED)
+            if (lower_capture_owns_atomic(f->owner, op) ||
+                (xr_xir_compile_closure_placement(f->owner->request->closed, f->owner->function,
+                    f->source->parameter_count + i, &placement) == XR_XIR_OK && placement == XIR_CLOSURE_OWNED))
                 return true;
         }
     }
@@ -84,7 +85,7 @@ static bool lower_lexical_invoke_panic(const XrXirFunction *body, const XirLexic
         event->ordinal != 1 || event->scope != event->target || event->frontier || event->target_frontier)
         return false;
     const XrXirInstruction *invoke = &body->instructions[event->instruction];
-    if (invoke->op != XR_XIR_INVOKE || invoke->targets[1] >= body->block_count) return false;
+    if ((invoke->op != XR_XIR_INVOKE && invoke->op != XR_XIR_INVOKE_INDIRECT) || invoke->targets[1] >= body->block_count) return false;
     const XrXirBlock *failure = &body->blocks[invoke->targets[1]];
     if (failure->count != 2 || failure->frontier) return false;
     const XrXirInstruction *error = &body->instructions[failure->first], *panic = error + 1;

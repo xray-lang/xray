@@ -160,7 +160,7 @@ static bool c_callable_admit(LirC *c, const XrLirInstructionView *v) {
                             c_error(c,XR_LIR_C_UNSUPPORTED,"escaping callable capture has no owning lifetime"); return false;
                         }
                     }
-                    if (!scalar && type != XR_LIR_MAP_STRING_I64 && !callable && !c_cell_type(c,type,NULL) &&
+                    if (!scalar && type != XR_LIR_MAP_STRING_I64 && type != XR_LIR_ATOMIC_I64 && !callable && !c_cell_type(c,type,NULL) &&
                         !xr_lir_json_scalar_type(c->request->module,type)) {
                         c_error(c,XR_LIR_C_UNSUPPORTED,"escaping capture has no admitted environment value plan"); return false;
                     }
@@ -256,6 +256,26 @@ static void c_callable_types(LirC *c) {
         }
         if (steps) c_text(c, "};\n");
         c_text(c, "} XrlFnEntry;\n");
+    }
+    for (uint32_t t = 0; t < c->constructed_count && c_request_poll(c); ++t) {
+        if (!c->constructed_types[t].string_map_callable) continue;
+        XrLirType callable = XR_LIR_TYPE_COUNT + t;
+        XrLirCallableType signature;
+        XR_CHECK(c_callable_type(c, callable, &signature), "the string mapper retains its exact callable");
+        uint32_t type = c_callable_result_type(c, signature);
+        c_format(c, "static void xrl_string_map_lane_%" PRIu32 "(const XrtFunction *body, XrtManagedFrame *frame, "
+            "XrtManagedHeader **slots, int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source) {\n",
+            callable);
+        c_format(c, "    void (*map)(uintptr_t, XrlLandingValue_%" PRIu32 ", int64_t) = ((const XrlFnEntry *)body->entry)->s%" PRIu32 ";\n"
+            "    XrlLandingValue_%" PRIu32 " landing = {frame, 0, 1, (void *)slots, (void *)(slots + 1)};\n",
+            type, callable, type);
+        c_text(c, "    for (uint64_t index = begin; index < end; ++index) {\n"
+            "        map(body->environment, landing, start + (int64_t)index);\n"
+            "        XrtManagedHeader *value = NULL;\n"
+            "        XrtManagedStatus status = xrt_managed_slot_take(frame, 0, &value);\n"
+            "        if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);\n"
+            "        memcpy(output + (size_t)index * sizeof(value), &value, sizeof(value));\n"
+            "    }\n}\n");
     }
     for (uint32_t n = 0; n < c->closure_count && c_request_poll(c); ++n) {
         uint32_t id = c->closure[n];

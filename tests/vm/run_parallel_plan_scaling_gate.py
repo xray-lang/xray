@@ -62,7 +62,8 @@ class Recorder:
 def expect_output_workers(rec: Recorder, xray: Path, name: str, source: Path,
                           expected: str, workers: int,
                           timeout: float | None) -> None:
-    result = proc.run([xray, "run", "--workers", str(workers), source], timeout=timeout)
+    env = dict(os.environ, XRAY_WORKERS=str(workers))
+    result = proc.run([xray, "run", source], env=env, timeout=timeout)
     stdout = result.stdout.decode("utf-8", "replace").replace("\r", "")
     stderr = result.stderr.decode("utf-8", "replace")
     effective_stderr = "\n".join(

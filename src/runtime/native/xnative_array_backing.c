@@ -116,12 +116,30 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_i64_create(XrtManagedFrame *frame,
     const XrtBackingTypes *types, const int64_t *values, size_t count, size_t capacity) {
     return array_create(frame, slot, types, (ArrayInput){XRT_BACKING_ARRAY_I64, values, NULL, count, capacity});
 }
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_i64_prepare(XrtManagedFrame *frame, size_t slot,
-    const XrtBackingTypes *types, size_t count, XrtManagedHeader **pending) {
-    if (!types || !types->arrays[XRT_BACKING_ARRAY_I64]) return XRT_MANAGED_ARGUMENT;
-    size_t bytes = array_bytes(sizeof(XrtArrayBacking), sizeof(int64_t), count);
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_scalar_prepare(XrtManagedFrame *frame, size_t slot,
+    const XrtBackingTypes *types, XrtBackingArrayKind kind, size_t count, XrtManagedHeader **pending) {
+    size_t stride = xrt_backing_array_stride(kind);
+    if (!types || !stride || kind == XRT_BACKING_ARRAY_STRING || !types->arrays[kind])
+        return XRT_MANAGED_ARGUMENT;
+    size_t bytes = array_bytes(sizeof(XrtArrayBacking), stride, count);
     if (!bytes || count > INT64_MAX) return XRT_MANAGED_OVERFLOW;
-    return array_prepare(frame, slot, types->arrays[XRT_BACKING_ARRAY_I64], bytes, count, pending);
+    return array_prepare(frame, slot, types->arrays[kind], bytes, count, pending);
+}
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_string_map_prepare(XrtManagedFrame *frame, size_t slot,
+    const XrtBackingTypes *types, size_t count, XrtManagedHeader **pending) {
+    if (!types || !types->arrays[XRT_BACKING_ARRAY_STRING]) return XRT_MANAGED_ARGUMENT;
+    size_t bytes = array_bytes(sizeof(XrtArrayBacking), sizeof(XrtManagedHeader *), count);
+    if (!bytes || count > INT64_MAX) return XRT_MANAGED_OVERFLOW;
+    XrtManagedStatus status = array_prepare(frame, slot, types->arrays[XRT_BACKING_ARRAY_STRING], bytes, count, pending);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtArrayBacking *array = (XrtArrayBacking *)*pending;
+    XrtManagedHeader *empty = NULL;
+    /* Until the scheduler joins, the private tail may contain holes. The
+     * normal abort walker owns every installed pointer and skips nulls. */
+    for (size_t i = 0; i < count; ++i)
+        memcpy(array->elements + i * sizeof(empty), &empty, sizeof(empty));
+    array->length = count;
+    return XRT_MANAGED_OK;
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_with_capacity_create(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types, XrtBackingArrayKind kind, int64_t capacity) {

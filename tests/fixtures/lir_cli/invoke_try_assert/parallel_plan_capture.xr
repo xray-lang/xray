@@ -1,0 +1,11 @@
+import parallel
+
+fn exercise() {
+    const plan = try! parallel.Plan<i64>(parallel.Options(), lane => lane)
+    var result = 0
+    try! plan.forEach(0..3, (lane, i) => {
+        result += lane + i
+    })
+}
+
+exercise()

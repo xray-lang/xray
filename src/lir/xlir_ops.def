@@ -395,3 +395,11 @@ XR_LIR_OP(PARALLEL_MAP, "parallel_map", 4)
 XR_LIR_OP(PARALLEL_REDUCE, "parallel_reduce", 6)
 /* Fill an Array binding in parallel and publish it once after the join. */
 XR_LIR_OP(PARALLEL_MAP_INTO, "parallel_map_into", 5)
+/* A Plan fixes its state vector length when created, even if CPU limits later change. */
+XR_LIR_OP(PARALLEL_PLAN_LIMIT, "parallel_plan_limit", 1)
+/* Dispatch retains the Plan through join and receipts Closed or Concurrent as an i64 status. */
+XR_LIR_OP(PARALLEL_PLAN_RANGE, "parallel_plan_range", 5)
+/* Read each Plan lane's state and combine its private scalar partial after join. */
+XR_LIR_OP(PARALLEL_PLAN_REDUCE, "parallel_plan_reduce", 7)
+XR_LIR_OP(PARALLEL_PLAN_MAP, "parallel_plan_map", 5)
+XR_LIR_OP(PARALLEL_PLAN_MAP_INTO, "parallel_plan_map_into", 6)

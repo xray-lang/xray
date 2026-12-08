@@ -226,5 +226,96 @@
     "stdout": "2\n1024\n-1013\n9\n11\n1033\ntrue\n2\n22\n22\ntrue\n0\ntrue\n",
     "stderr": "",
     "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_plan_lanes": {
+    "exit": 0,
+    "stdout": "2\n2\n2\n0\n2048\nnegative workers\n0\n10240\nclosed\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_plan_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_plan_capture": {"source_error": ":6:5: error: parallel callback captures must be immutable and Sendable"},
+  "parallel_plan_reduce_effectful": {"source_error": ":5:7: error: parallel.reduce combine requires a side-effect-free scalar function"},
+  "parallel_plan_reduce": {
+    "exit": 0,
+    "stdout": "534545\n2\n11\n-37\nnegative workers\n47\nclosed\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_plan_reduce_merge_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "checked_generic_callback_state": {"exit": 0, "stdout": "42\nnegative\n44\n", "stderr": ""},
+  "parallel_reduce_branch_combine": {"exit": 0, "stdout": "1\n17\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}},
+  "parallel_plan_maps": {
+    "exit": 0,
+    "stdout": "2\n1024\n9488\n9999\n11000\n11511\n0\n2\n2048\n1024\n9488\n9999\n11000\n11511\ntrue\n2\n82\n0\ntrue\n2048\nclosed\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_plan_map_into_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_foreach_owned_atomic": {
+    "exit": 0,
+    "stdout": "523776\ntrue\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_map_scalars": {
+    "exit": 0,
+    "stdout": "256\n0\n127\n128\n255\n256\n9223372036854775808\n9223372036854775936\n9223372036854776063\n512\n-128.25\n-0.75\n-0.25\n127.25\n0\n2\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_map_into_scalars": {
+    "exit": 0,
+    "stdout": "true\ntrue\ntrue\ntrue\ntrue\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_plan_map_scalars": {
+    "exit": 0,
+    "stdout": "129\n0\n2\n9223372036854776832\n9223372036854777984\n9223372036854778111\n-63.625\n-0.125\n0.625\n64.125\ntrue\ntrue\ntrue\ntrue\ntrue\n0\n2\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_reduce_float_effectful": {"source_error": ":8:1: error: parallel.reduce combine requires a side-effect-free scalar function"},
+  "parallel_reduce_scalars": {"exit": 0, "stdout": "1\n9223372036854907136\n192.75\n19.25\n2\n-63.5\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}},
+  "parallel_plan_reduce_float_effectful": {"source_error": ":9:1: error: parallel.reduce combine requires a side-effect-free scalar function"},
+  "parallel_plan_reduce_scalars": {
+    "exit": 0,
+    "stdout": "129\n239\n9223372036854906752\n9223372036854775808\n62.25\n-19.25\n2\n-63.625\nclosed\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"},
+    "c_count": {
+      "xrt_native_parallel_plan_reduce_u8(": 1,
+      "xrt_native_parallel_plan_reduce_u64(": 1,
+      "xrt_native_parallel_plan_reduce_f64(": 1
+    }
+  },
+  "parallel_map_strings": {
+    "exit": 0,
+    "stdout": "256\nliteral\nvalue--127\nvalue--1\nliteral\nvalue-127\n0\n2\nworker literal\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"},
+    "c_count": {"xrt_native_parallel_map_string(": 1}
+  },
+  "parallel_map_string_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {"XRAY_WORKERS": "2"}
   }
 }

@@ -26,8 +26,10 @@ XR_FUNC XrtManagedStatus xrt_array_backing_i64_create(XrtManagedFrame *, size_t,
     const XrtBackingTypes *, const int64_t *, size_t count, size_t capacity);
 /* Borrows an unpublished scalar tail. The caller completes it before setting
  * its length and committing the slot, or aborts the pending owner. */
-XR_FUNC XrtManagedStatus xrt_array_backing_i64_prepare(XrtManagedFrame *, size_t,
-    const XrtBackingTypes *, size_t count, XrtManagedHeader **empty_pending);
+XR_FUNC XrtManagedStatus xrt_array_backing_scalar_prepare(XrtManagedFrame *, size_t,
+    const XrtBackingTypes *, XrtBackingArrayKind, size_t count, XrtManagedHeader **empty_pending);
+XR_FUNC XrtManagedStatus xrt_array_backing_string_map_prepare(XrtManagedFrame *, size_t,
+    const XrtBackingTypes *, size_t count, XrtManagedHeader **pending);
 XR_FUNC XrtManagedStatus xrt_array_backing_string_create(XrtManagedFrame *, size_t,
     const XrtBackingTypes *, XrtStringBacking *const *, size_t count, size_t capacity);
 XR_FUNC XrtManagedStatus xrt_array_backing_u8_create(XrtManagedFrame *, size_t,

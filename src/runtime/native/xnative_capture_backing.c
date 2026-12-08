@@ -11,6 +11,7 @@
  *   the kernel's iterative retirement without a recursive payload destructor.
  */
 #include "xnative_capture_backing.h"
+#include "xnative_values.h"
 #include "base/xchecks.h"
 #include <stdalign.h>
 #include <string.h>
@@ -183,6 +184,24 @@ XR_FUNCDEF XrtManagedStatus xrt_environment_create(XrtManagedFrame *frame, size_
     XrtManagedStatus status = xrt_managed_slot_prepare(frame, slot, type->ops, type->object_bytes, &payload);
     if (status != XRT_MANAGED_OK) return status;
     status = xrt_value_copy_empty(type->plan, captures, payload + 1);
+    if (status == XRT_MANAGED_OK && type->shape.owned_count) {
+        /* A closure may outlive this runner. Share the Atomic count before
+         * the environment becomes visible to either execution backend. */
+        for (size_t p = 0; p < type->shape.capture_count; ++p) {
+            const XrtValueSlotSpec capture = type->shape.captures[p];
+            XrtValuePlanSpec child;
+            XR_CHECK(xrt_value_plan_view(capture.type, &child) == XRT_MANAGED_OK,
+                "the environment has verified capture plans");
+            if (child.kind != XRT_VALUE_ATOMIC_I64) continue;
+            XrtManagedHeader *atomic = NULL;
+            memcpy(&atomic, (const unsigned char *)(payload + 1) + capture.offset, sizeof(atomic));
+            if (!xrt_native_atomic_matches(atomic, XRT_VALUE_ATOMIC_I64)) {
+                status = XRT_MANAGED_ARGUMENT;
+                break;
+            }
+            xrt_native_atomic_i64_publish(atomic);
+        }
+    }
     return capture_finish(frame, slot, status);
 }
 XR_FUNCDEF XrtManagedStatus xrt_environment_borrow(const XrtCaptureType *type,

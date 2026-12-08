@@ -283,7 +283,7 @@ static XrLirValueLayoutStatus environment_spec(const XrLirModule *module, const 
         const bool json = xrt_value_plan_json_capture(&child);
         if (child.kind != XRT_VALUE_BOOL && child.kind != XRT_VALUE_I64 && child.kind != XRT_VALUE_U8 &&
             child.kind != XRT_VALUE_U64 && child.kind != XRT_VALUE_F64 && child.kind != XRT_VALUE_FUNCTION &&
-            child.kind != XRT_VALUE_MAP_STRING_I64 && child.kind != XRT_VALUE_CELL && !json)
+            child.kind != XRT_VALUE_MAP_STRING_I64 && child.kind != XRT_VALUE_CELL && child.kind != XRT_VALUE_ATOMIC_I64 && !json)
             return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
         spec->dynamic_owners |= json;
         if (child.alignment > spec->alignment) spec->alignment = child.alignment;

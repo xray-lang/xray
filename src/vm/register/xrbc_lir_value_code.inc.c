@@ -98,6 +98,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
                 instruction.op == XR_LIR_CHECKED_TASK_AGGREGATE || instruction.op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH ||
                 instruction.op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 || instruction.op == XR_LIR_TASK_LOCAL_POP ||
                 instruction.op == XR_LIR_MANAGED_FAILURE ||
+                instruction.op == XR_LIR_PARALLEL_PLAN_LIMIT ||
                 rbc_lir_scalar_ref_call(c,&instruction)) return true;
             if ((instruction.op == XR_LIR_STATE_CONSTRUCT || instruction.op == XR_LIR_STATE_INITIALIZE) &&
                 rbc_lir_value_string_slot(c,instruction.bits)) return true;
@@ -676,10 +677,27 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_ITERATOR_HAS_NEXT: access.operation=XR_RBC_VALUE_ITERATOR_HAS_NEXT; break;
     case XR_LIR_ITERATOR_NEXT: access.operation=XR_RBC_VALUE_ITERATOR_NEXT; break;
     case XR_LIR_ITERATOR_NTH: access.operation=XR_RBC_VALUE_ITERATOR_NTH; break;
-    case XR_LIR_PARALLEL_MAP_INTO:
-        access = (XrRbcValueAccess){.operation=XR_RBC_VALUE_PARALLEL_MAP_INTO, .count=i->operand_count, .window=UINT32_MAX};
+    case XR_LIR_PARALLEL_PLAN_LIMIT:
+        access.operation = XR_RBC_VALUE_PARALLEL_PLAN_LIMIT;
+        break;
+    case XR_LIR_PARALLEL_PLAN_RANGE: case XR_LIR_PARALLEL_PLAN_REDUCE: case XR_LIR_PARALLEL_PLAN_MAP:
+        access = (XrRbcValueAccess){
+            .operation=i->op == XR_LIR_PARALLEL_PLAN_REDUCE ?
+                XR_RBC_VALUE_PARALLEL_PLAN_REDUCE : i->op == XR_LIR_PARALLEL_PLAN_MAP ?
+                XR_RBC_VALUE_PARALLEL_PLAN_MAP : XR_RBC_VALUE_PARALLEL_PLAN_RANGE,
+            .result=i->result, .count=i->operand_count,
+            .index=i->op == XR_LIR_PARALLEL_PLAN_REDUCE ? (uint32_t)lir_pod_scalar(i->type) : 0
+        };
         if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
-        access.index = rbc_lir_callable_event(c, XR_LIR_OWNERSHIP_ARRAY_OPERATION, i->operands[4]);
+        break;
+    case XR_LIR_PARALLEL_MAP_INTO: case XR_LIR_PARALLEL_PLAN_MAP_INTO: {
+        bool plan = i->op == XR_LIR_PARALLEL_PLAN_MAP_INTO;
+        access = (XrRbcValueAccess){
+            .operation=plan ? XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO : XR_RBC_VALUE_PARALLEL_MAP_INTO,
+            .count=i->operand_count, .window=UINT32_MAX
+        };
+        if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
+        access.index = rbc_lir_callable_event(c, XR_LIR_OWNERSHIP_ARRAY_OPERATION, i->operands[plan ? 5 : 4]);
         if (!access.index) return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "parallel Array replacement lost its operation");
         for (size_t n = 0; n < c->homes->workspace_count; ++n) {
             const XrLirHomeWorkspace *workspace = &c->homes->workspaces[n];
@@ -691,11 +709,13 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         if (access.window == UINT32_MAX)
             return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "parallel Array replacement lost its staging home");
         break;
+    }
     case XR_LIR_PARALLEL_RANGE: case XR_LIR_PARALLEL_MAP: case XR_LIR_PARALLEL_REDUCE:
         access = (XrRbcValueAccess){
             .operation=i->op == XR_LIR_PARALLEL_REDUCE ? XR_RBC_VALUE_PARALLEL_REDUCE :
                 i->op == XR_LIR_PARALLEL_MAP ? XR_RBC_VALUE_PARALLEL_MAP : XR_RBC_VALUE_PARALLEL_RANGE,
-            .result=i->result, .count=i->operand_count
+            .result=i->result, .count=i->operand_count,
+            .index=i->op == XR_LIR_PARALLEL_REDUCE ? (uint32_t)lir_pod_scalar(i->type) : 0
         };
         if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
         break;

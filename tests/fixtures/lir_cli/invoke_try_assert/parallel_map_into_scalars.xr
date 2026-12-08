@@ -1,0 +1,24 @@
+import parallel
+
+fn run() {
+    var bytes: Array<u8> = [11, 12, 13]
+    const snapshot = copy bytes
+    try! parallel.mapInto<u8>(7..1031, ref bytes, i => (i & 255) as u8, parallel.Options(2))
+    print(len(bytes) == 1024 && bytes[0] == 7 && bytes[1023] == 6)
+    print(len(snapshot) == 3 && snapshot[0] == 11 && snapshot[2] == 13)
+
+    var wide: Array<u64> = [0]
+    const high: u64 = 9223372036854775808
+    const last: u64 = 9223372036854776831
+    try! parallel.mapInto<u64>(0..1024, ref wide,
+        i => high + (i as u64), parallel.Options(2))
+    print(wide[0] == high && wide[1023] == last)
+
+    var floats: Array<f64> = [3.25, 4.25]
+    try! parallel.mapInto<f64>(0..1024, ref floats, i => (i as f64) * 0.5, parallel.Options(2))
+    print(len(floats) == 1024 && floats[0] == 0.0 && floats[1023] == 511.5)
+    try! parallel.mapInto<f64>(0..0, ref floats, i => i as f64, parallel.Options(2))
+    print(len(floats) == 0)
+}
+
+run()

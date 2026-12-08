@@ -245,7 +245,13 @@ static inline bool xr_lir_atomic_op(XrLirOp op) {
     return op >= XR_LIR_ATOMIC_NEW && op <= XR_LIR_ATOMIC_COMPARE_EXCHANGE;
 }
 static inline bool xr_lir_parallel_op(XrLirOp op) {
-    return op >= XR_LIR_PARALLEL_RANGE && op <= XR_LIR_PARALLEL_MAP_INTO;
+    return op >= XR_LIR_PARALLEL_RANGE && op <= XR_LIR_PARALLEL_PLAN_MAP_INTO;
+}
+static inline bool xr_lir_parallel_map_into(XrLirOp op) {
+    return op == XR_LIR_PARALLEL_MAP_INTO || op == XR_LIR_PARALLEL_PLAN_MAP_INTO;
+}
+static inline bool xr_lir_parallel_reduce_type(XrLirType type) {
+    return type == XR_LIR_I64 || type == XR_LIR_U8 || type == XR_LIR_U64 || type == XR_LIR_F64;
 }
 static inline bool xr_lir_generator_op(XrLirOp op) {
     return (op >= XR_LIR_GENERATOR_NEW && op <= XR_LIR_ITERATOR_CLOSE) ||
