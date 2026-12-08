@@ -1,12 +1,12 @@
 schema = 1
 module = "csv"
-contract_revision = 1
+contract_revision = 2
 legacy_commit = "866f972687515f09abde6c8148ab5bb69261ca48"
 legacy_oracle = "executable"
 legacy_cases_manifest = "tests/stdlib/contracts/csv/legacy_expected.jsonl"
 legacy_public_surface = ["parse", "parseDetailed", "parseTsv", "parseAuto", "stringify", "parseFile", "writeFile"]
 intentional_semantic_changes = [
-  "CsvDocument replaces Json row arrays and object rows",
+  "CsvDocument exposes headers and rows of type Array<Array<string>>",
   "sealed CsvParseOptions and CsvWriteOptions replace unknown object options",
   "CsvDelimiter and CsvHeader remove magic strings and invalid header states",
   "CsvParseReport and CsvDiagnostic replace Json parseDetailed envelopes",

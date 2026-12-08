@@ -1,6 +1,6 @@
 schema = 1
 module = "xml"
-contract_revision = 1
+contract_revision = 2
 legacy_commit = "971205b8e773e1d3eeaeafb9432355cf8be038e6"
 legacy_oracle = "executable"
 legacy_cases_manifest = "tests/stdlib/contracts/xml/legacy_expected.jsonl"
@@ -18,7 +18,7 @@ intentional_semantic_changes = [
   "XML parse/stringify/builder semantics are owned by stdlib/xml/xml.xr as the sole source",
   "the node model is the typed XmlNode enum (Document/Element/Text/Comment/CData/PI), not a Json tree",
   "element names are the typed XmlName (prefix/local) and attributes are ordered XmlAttribute values",
-  "parse failures raise typed XmlError; recoverable diagnostics use XmlDiagnostic keyed by XmlErrorKind",
+  "strict parse failures raise XmlError.Parse with an XmlDiagnostic containing kind, line, column, and message; recovery returns the same diagnostic type",
 ]
 known_legacy_bugs = [
   "the pre-migration Json node tree used a string type discriminator and could not separate namespace from local name",
