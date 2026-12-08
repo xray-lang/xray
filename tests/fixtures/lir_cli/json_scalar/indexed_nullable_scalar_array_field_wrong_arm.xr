@@ -1,0 +1,6 @@
+struct Packet {
+    rows: Array<i64?>
+}
+
+const parsed = JSON.parseWithRest<Packet>("{\"rows\":[null,7,true],\"unknown\":9}")
+print(parsed.value.rows[1]!)

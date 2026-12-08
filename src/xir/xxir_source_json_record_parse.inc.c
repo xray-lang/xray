@@ -51,6 +51,36 @@ static bool source_json_record_call(SourceContext *ctx, AstNode *node, uint32_t 
     return true;
 }
 
+typedef struct SourceJsonRestReader {
+    const char *name;
+    XrXirType parameters[6];
+    uint32_t count;
+    XrXirType result;
+    uint32_t *selected;
+} SourceJsonRestReader;
+
+static bool source_json_rest_reader(SourceContext *ctx, AstNode *node, const SourceJsonRestReader *recipe) {
+    SourceName *target = source_json_declaration(ctx, ctx->json_rest_module, recipe->name);
+    if (target && target->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, target)) {
+        uint32_t index = target->index;
+        const XrXirFunction *function = &ctx->functions[index];
+        if (function->parameter_count == recipe->count && function->result == recipe->result &&
+            function->error_type == XR_XIR_NEVER && !function->consume_parameter_count &&
+            !function->escaping_parameter_count && !ctx->generics[index].parameter_count &&
+            !(ctx->identities[index].promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST))) {
+            for (uint32_t p = 0; p < recipe->count; ++p) {
+                const XrXirDefaultBinding *binding = NULL;
+                if (!source_default_binding_get(ctx, node, index, p, &binding)) return false;
+                if (binding || function->parameters[p] != recipe->parameters[p])
+                    return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON rest reader has a different parameter");
+            }
+            *recipe->selected = index;
+            return true;
+        }
+    }
+    return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON.parseWithRest requires its exported readers");
+}
+
 typedef struct SourceJsonRecordDecoder {
     XrXirType strings, flags;
     uint32_t scanner, rest_scanner, rest_materializer;
@@ -130,6 +160,10 @@ static bool source_json_record_field_reader(SourceContext *ctx, AstNode *node,
         *reader = decoder->float_map_reader;
         return true;
     }
+    const char *nullable_leaf = xir_json_rest_nullable_leaf_reader(xr_xir_nullable_element(&ctx->types, type));
+    if (nullable_leaf)
+        return source_json_rest_reader(ctx, node, &(SourceJsonRestReader){nullable_leaf,
+            {decoder->bytes.type,decoder->index.type,XR_XIR_I64},3,type,reader});
     switch (type) {
     case XR_XIR_STRING: *reader = decoder->string_reader; return true;
     case XR_XIR_I64: *reader = decoder->int_reader; return true;
@@ -363,8 +397,6 @@ static bool source_json_parse_record_value(SourceContext *ctx, AstNode *node, co
                 xr_xir_type_is_struct(&ctx->types, payload)};
         XrXirType nested_scalar = decoder->nested_arrays && !class_plan ?
             xir_json_scalar_tree_leaf(&ctx->types, payload) : XR_XIR_UNIT;
-        if (decoder->indexed && xr_xir_type_is_nullable(&ctx->types, nested_scalar))
-            nested_scalar = XR_XIR_UNIT;
         if (nested_scalar) {
             if (decoder->indexed) {
                 members[i].reader = decoder->array_entries_reader;

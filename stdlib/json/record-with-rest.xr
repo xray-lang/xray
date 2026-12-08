@@ -221,6 +221,26 @@ export fn jsonParseRestBool(bytes: Array<u8>, index: Array<i64>, at: i64) -> boo
     return try! boolField(bytes, index, at)
 }
 
+export fn jsonParseRestNullableInt(bytes: Array<u8>, index: Array<i64>, at: i64) -> i64? {
+    if (jsonParseRestNull(bytes, index, at)) { return null }
+    return jsonParseRestInt(bytes, index, at)
+}
+
+export fn jsonParseRestNullableString(bytes: Array<u8>, index: Array<i64>, at: i64) -> string? {
+    if (jsonParseRestNull(bytes, index, at)) { return null }
+    return jsonParseRestString(bytes, index, at)
+}
+
+export fn jsonParseRestNullableBool(bytes: Array<u8>, index: Array<i64>, at: i64) -> bool? {
+    if (jsonParseRestNull(bytes, index, at)) { return null }
+    return jsonParseRestBool(bytes, index, at)
+}
+
+export fn jsonParseRestNullableFloat(bytes: Array<u8>, index: Array<i64>, at: i64) -> f64? {
+    if (jsonParseRestNull(bytes, index, at)) { return null }
+    return jsonParseRestFloat(bytes, index, at)
+}
+
 fn valueField(bytes: Array<u8>, index: Array<i64>, at: i64) throws(JSON.ParseError) -> JSON.Value {
     const value = jsonIndexedValue(bytes, index, at)
     if (value == null) { throw JSON.ParseError.OutOfRange }

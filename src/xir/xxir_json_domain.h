@@ -139,6 +139,15 @@ static inline const char *xir_json_indexed_scalar_map_reader_name(const XrXirTyp
     default: return NULL;
     }
 }
+static inline const char *xir_json_rest_nullable_leaf_reader(XrXirType scalar) {
+    switch (scalar) {
+    case XR_XIR_I64: return "jsonParseRestNullableInt";
+    case XR_XIR_STRING: return "jsonParseRestNullableString";
+    case XR_XIR_BOOL: return "jsonParseRestNullableBool";
+    case XR_XIR_F64: return "jsonParseRestNullableFloat";
+    default: return NULL;
+    }
+}
 /* Common injection authenticates an exact governed member. This relation does
  * not grant Source implicit conversion of composite values or codec authority. */
 static inline XrXirJsonArm xr_xir_json_inject_arm(const XrXirTypes *types,XrXirType type) {

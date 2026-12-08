@@ -13,6 +13,7 @@
 #include "xxir_instruction_flow.h"
 #include "xxir_json_domain.h"
 #include "xxir_nominal.h"
+#include "xxir_operand_roles.h"
 #include "xxir_prelude_source_internal.h"
 #include "xxir_types.h"
 
@@ -933,6 +934,7 @@ static const XrXirInstruction *json_class_reader_value(const XrXirFunction *body
 }
 
 static const XrXirInstruction *json_class_reader_end(const XrXirFunction *body, uint32_t block) {
+    if (block >= body->block_count) return NULL;
     const XrXirBlock *row = &body->blocks[block];
     if (!row->count || row->first > body->instruction_count ||
         row->count > body->instruction_count - row->first) return NULL;
@@ -1437,6 +1439,13 @@ static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, c
 
     bool derived = xr_xir_type_is_class(module->types, schema);
     uint32_t progress = 0, budget = context->limits.instructions;
+    /* Indexed readers propagate panics out of the worker. No local unwind
+     * may enter a checked preparation or publication branch. */
+    for (uint32_t b = 0; b < body->block_count; ++b) {
+        XrXirStatus status = xir_receive_step(control, &progress);
+        if (status != XR_XIR_OK) return status;
+        if (body->blocks[b].panic || body->blocks[b].frontier) return XR_XIR_BAD_TYPE;
+    }
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         XrXirStatus status = xir_receive_step(control, &progress);
         if (status != XR_XIR_OK) return status;
@@ -1459,6 +1468,18 @@ static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, c
             element = array_readers[a].leaf;
             break;
         }
+        bool nullable_leaf = false;
+        if (!array) {
+            static const XrXirType scalars[] = {XR_XIR_I64, XR_XIR_STRING, XR_XIR_BOOL, XR_XIR_F64};
+            for (size_t t = 0; t < sizeof(scalars) / sizeof(*scalars); ++t) {
+                const char *name = xir_json_rest_nullable_leaf_reader(scalars[t]);
+                if (!json_codec_function(module, helper, owner, name)) continue;
+                array = nullable_leaf = true;
+                reader = name;
+                element = scalars[t];
+                break;
+            }
+        }
         if (!array) {
             if (json_codec_function(module, helper, owner, "jsonParseRestBoolMap")) {
                 reader = "jsonParseRestBoolMap";
@@ -1468,7 +1489,8 @@ static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, c
                 element = XR_XIR_F64;
             } else if (!json_codec_function(module, helper, owner, reader)) continue;
         }
-        bool exact = array ? xr_xir_array_element(module->types, op->type) == element :
+        bool exact = nullable_leaf ? xr_xir_nullable_element(module->types, op->type) == element :
+            array ? xr_xir_array_element(module->types, op->type) == element :
             element == XR_XIR_UNIT || xr_xir_json_string_map_type(module->types, op->type, element);
         if (!exact || !json_rest_reader_call(module, body, op, owner, reader, 3)) return XR_XIR_BAD_TYPE;
         const uint32_t *input = body->operands + op->args[0];
@@ -1476,9 +1498,13 @@ static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, c
         status = json_rest_reader_token(module, body, arguments, owner, array, input[2], i, &budget, control);
         if (status != XR_XIR_OK) return status;
     }
-    JsonRestMatrixProof output_proof = {.module=module,.construction=construction,.body=body,.document=arguments,
+    JsonRestMatrixProof output_proof = {.context=context,.module=module,.construction=construction,.body=body,.document=arguments,
         .owner=owner,.remaining=budget,.control=control};
-    if (!derived) return json_rest_matrix_fields(&output_proof, value, NULL, NULL, 128);
+    if (!derived) {
+        XrXirStatus status = json_rest_matrix_fields(&output_proof, value, NULL, NULL, 128);
+        xr_compile_resources_free(output_proof.uses);
+        return status;
+    }
     if (value->op != XR_XIR_CALL || !json_class_reader_constructor(module, value) || value_id + 1 != result + body->parameter_count)
         return XR_XIR_BAD_TYPE;
     const uint32_t fields = module->types->nominals->declarations[record->nominal.declaration].field_count;
@@ -1487,6 +1513,7 @@ static XrXirStatus json_rest_reader_return(const XrXirCompileContext *context, c
     if (status == XR_XIR_OK)
         status = json_class_constructor_prove(context, proof, construction, schema, (uint32_t)value->immediate, parameters, control);
     if (status == XR_XIR_OK) status = json_rest_matrix_fields(&output_proof, value, NULL, parameters, 128);
+    xr_compile_resources_free(output_proof.uses);
     xr_compile_resources_free(parameters);
     JsonClassReaderSchema exact = {.root=schema};
     return status == XR_XIR_OK ?

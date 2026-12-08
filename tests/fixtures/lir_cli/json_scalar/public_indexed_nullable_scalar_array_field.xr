@@ -1,0 +1,62 @@
+import {Fields, NullableNested, NullableTable, OptionalRecord, DefaultedRecord, OptionalTable, read}
+    from "./generic-forward"
+
+fn verify() {
+    const present = JSON.parseWithRest<Fields>("{\"first\":true,\"ints\":[null,7],\"words\":[[],[\"雪\",null]],\"flags\":[false,null,true],\"floats\":[-1e-400,null],\"last\":17}")
+    print(present.value.ints[0] == null)
+    print(present.value.ints[1]!)
+    print(len(present.value.words[0]))
+    print(present.value.words[1][0]!)
+    print(present.value.words[1][1] == null)
+    print(!present.value.flags![0]! && present.value.flags![1] == null && present.value.flags![2]!)
+    print(1.0 / present.value.floats[0]! < 0.0)
+    print(present.value.floats[1] == null)
+    print(present.rest.keys()[0])
+    print(present.rest.keys()[1])
+
+    const defaulted = read<Fields>("{\"ints\":[],\"words\":[],\"flags\":null,\"extra\":null}")
+    print(len(defaulted.value.ints))
+    print(defaulted.value.flags == null)
+    print(defaulted.value.floats[0] == null)
+    print(defaulted.value.floats[1]!)
+    print(defaulted.rest.keys()[0])
+}
+
+fn verifyNestedRows() {
+    const absent = read<NullableNested>("{\"extra\":true}")
+    const defaulted = read<NullableNested>("{\"row\":{},\"extra\":true}")
+    const explicitNull = read<NullableNested>("{\"row\":{\"rows\":null}}")
+    const present = read<NullableNested>("{\"row\":{\"rows\":[null,8]}}")
+    assert(absent.value.row == null)
+    assert(explicitNull.value.row!.rows == null)
+    print(defaulted.value.row!.rows![1]!)
+    print(present.value.row!.rows![1]!)
+}
+
+fn verifyStagedRows() {
+    const result = read<NullableTable>(
+        "{\"entries\":{\"missing\":{},\"null\":{\"rows\":null},\"value\":{\"rows\":[null,11]}},\"extra\":true}")
+    print(result.value.entries["missing"].rows![1]!)
+    assert(result.value.entries["null"].rows == null)
+    print(result.value.entries["value"].rows![1]!)
+    print(result.rest.keys()[0])
+}
+
+fn verifyContainingGuards() {
+    const present = read<OptionalRecord>("{\"row\":{\"rows\":[null,12]}}")
+    assert(read<OptionalRecord>("{}").value.row == null)
+    print(present.value.row!.rows[1]!)
+    print(read<DefaultedRecord>("{}").value.row.rows[1]!)
+
+    const table = read<OptionalTable>("{\"entries\":{\"defaulted\":{},\"present\":{\"rows\":[null,14]}},\"meta\":true}")
+    assert(read<OptionalTable>("{}").value.entries == null)
+    assert(read<OptionalTable>("{\"entries\":null}").value.entries == null)
+    print(table.value.entries!["defaulted"].rows![1]!)
+    print(table.value.entries!["present"].rows![1]!)
+    print(table.rest.keys()[0])
+}
+
+verify()
+verifyNestedRows()
+verifyStagedRows()
+verifyContainingGuards()
