@@ -147,6 +147,11 @@
     "stdout": "2\n1\n90\nexpected\n1\n90\nshared-expected\n2\n81\ndone\n2\ndone\nlast-expected\ndone\n2\n90\nsuccess-expected\n2\n90\n",
     "stderr": ""
   },
+  "held_edge_retirement": {
+    "exit": 0,
+    "stdout": "7\n10\naaa\ncaught\n",
+    "stderr": ""
+  },
   "array_operands": {
     "exit": 0,
     "stdout": "7\n7\n41\n7\nread rejected\n7\nwrite rejected\n41\n7\n",
