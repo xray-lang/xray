@@ -36,5 +36,10 @@
   },
   "nested_class_cross_task": {
     "source_error": ":17:11: error: the Task argument `state` must be Sendable: class `State` does not implement Sendable"
+  },
+  "class_field": {
+    "exit": 0,
+    "stdout": "2\nthird\nreplacement\nsecond\n",
+    "stderr": ""
   }
 }

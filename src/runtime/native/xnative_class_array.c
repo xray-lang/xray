@@ -28,7 +28,9 @@ XR_FUNCDEF XrtManagedStatus xrt_class_array_field_replace(const XrtClassFieldAcc
     XrtClassArrayBinding binding;
     XrtManagedStatus status = xrt_class_array_binding(access, &binding);
     if (status != XRT_MANAGED_OK) return status;
-    if (binding.element || !xrt_backing_array_matches(incoming, binding.kind)) return XRT_MANAGED_ARGUMENT;
+    bool matches = binding.element ?
+        xrt_array_backing_inline_exact_class_rows(incoming, binding.element) : xrt_backing_array_matches(incoming, binding.kind);
+    if (!matches) return XRT_MANAGED_ARGUMENT;
     const XrtExternalOwner *field = &binding.field;
     XrtManagedSlotLocation guard = {.busy=field->busy};
     status = xrt_managed_domain_enter(guard);

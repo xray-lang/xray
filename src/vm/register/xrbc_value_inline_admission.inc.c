@@ -291,7 +291,9 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
         if (string_write) return !a.window && rbc_writable_class_string(image,member) &&
             rbc_class_string_operand(module,code,a.other,field->type,member->kind,false);
         bool inline_array = class_push && rbc_class_inline_array(image, member);
-        if (!inline_array && !rbc_writable_class_array(member->kind)) return false;
+        bool replace_class_array = class_write && member->kind == XRT_VALUE_ARRAY_INLINE &&
+            member->element && member->element < field->type && xrt_value_image_ordinary_class(image, member->element);
+        if (!inline_array && !replace_class_array && !rbc_writable_class_array(member->kind)) return false;
         if (class_write) return !a.window && rbc_value_inline_operand(module,code,function,a.other,field->type,false);
         if (!a.window || a.window>code->homes->workspace_count || !code->homes->workspaces) return false;
         if (class_repeat) {

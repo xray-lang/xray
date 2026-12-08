@@ -606,6 +606,9 @@ static void class_reference_field_append(XrtBillingOwner *billing, XrtManagedRoo
     OK(xrt_managed_slot_drop(frame, INPUT));
     XrtArrayBacking *old = (XrtArrayBacking *)slot_owner(frame, SNAPSHOT);
 
+    OK(xrt_array_backing_inline_create(frame, INPUT, array.ops, &subclass, 1, 1));
+    CHECK(xrt_class_array_field_replace(&access, slot_owner(frame, INPUT)) == XRT_MANAGED_ARGUMENT);
+    OK(xrt_managed_slot_drop(frame, INPUT));
     CHECK(xrt_class_array_field_push_row(&access, frame, STAGING, array, &subclass) == XRT_MANAGED_ARGUMENT);
     const XrtBillingStats before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 0);
