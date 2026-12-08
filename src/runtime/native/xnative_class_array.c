@@ -13,6 +13,7 @@
 #include "xnative_class_array.h"
 #include "xnative_array_ops.h"
 #include "xnative_string_backing.h"
+#include <string.h>
 
 XR_FUNCDEF XrtManagedStatus xrt_class_array_field_copy(const XrtClassFieldAccess *access,
     XrtManagedFrame *frame, size_t destination) {
@@ -106,22 +107,24 @@ XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push_string(const XrtClassFiel
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_class_array_field_push_row(const XrtClassFieldAccess *access,
-    XrtManagedFrame *frame, size_t workspace, XrtBoundInlineArray array, const XrtManagedHeader *item) {
+    XrtManagedFrame *frame, size_t workspace, XrtBoundInlineArray array, const void *row) {
     XrtClassArrayBinding binding;
     XrtManagedStatus status = xrt_class_array_binding(access, &binding);
     if (status != XRT_MANAGED_OK) return status;
-    if (!binding.element || binding.element != array.element) return XRT_MANAGED_ARGUMENT;
+    if (!row || !binding.element || binding.element != array.element) return XRT_MANAGED_ARGUMENT;
     XrtValuePlanSpec element;
     status = xrt_value_plan_view(binding.element, &element);
     if (status != XRT_MANAGED_OK) return status;
     XrtPlace place = {.external=&binding.field,.nulls=XRT_PLACE_NONNULL};
     if (element.kind == XRT_VALUE_CLASS) {
         /* A guarded field retains the exact class edge admitted by the acyclic layout. */
+        XrtManagedHeader *item;
+        memcpy(&item, row, sizeof(item));
         if (!xrt_class_backing_matches(item, binding.element)) return XRT_MANAGED_ARGUMENT;
         return xrt_array_backing_inline_class_append(place, frame, workspace, array.ops, binding.element,
-            (XrtManagedHeader *)item);
+            item);
     }
-    return xrt_array_backing_inline_aggregate_append(place, frame, workspace, array.ops, binding.element, &item);
+    return xrt_array_backing_inline_aggregate_append(place, frame, workspace, array.ops, binding.element, row);
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_class_array_field_set_i64(const XrtClassFieldAccess *access,

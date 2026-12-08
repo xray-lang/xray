@@ -448,7 +448,8 @@ static inline bool xr_lir_recursive_array_element(const XrLirModule *m, XrLirTyp
     return xr_lir_recursive_array_sum_type(m, element) && xr_lir_inline_array_ordinal(m, element);
 }
 static inline bool xr_lir_class_inline_array_element(const XrLirModule *m, XrLirType element) {
-    return xr_lir_class_string_matrix_element(m, element) || xr_lir_class_reference_array_element(m, element);
+    return xr_lir_class_string_matrix_element(m, element) || xr_lir_class_reference_array_element(m, element) ||
+        xr_lir_recursive_array_element(m, element);
 }
 static inline bool xr_lir_record_array_element_supported(const XrLirModule *module, XrLirType element) {
     return element == XR_LIR_I64 || element == XR_LIR_STRING || element == XR_LIR_I1 || element == XR_LIR_F64 ||

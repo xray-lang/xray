@@ -606,17 +606,17 @@ static void class_reference_field_append(XrtBillingOwner *billing, XrtManagedRoo
     OK(xrt_managed_slot_drop(frame, INPUT));
     XrtArrayBacking *old = (XrtArrayBacking *)slot_owner(frame, SNAPSHOT);
 
-    CHECK(xrt_class_array_field_push_row(&access, frame, STAGING, array, subclass) == XRT_MANAGED_ARGUMENT);
+    CHECK(xrt_class_array_field_push_row(&access, frame, STAGING, array, &subclass) == XRT_MANAGED_ARGUMENT);
     const XrtBillingStats before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 0);
-    CHECK(xrt_class_array_field_push_row(&access, frame, STAGING, array, second) == XRT_MANAGED_OOM);
+    CHECK(xrt_class_array_field_push_row(&access, frame, STAGING, array, &second) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     CHECK(xrt_billing_owner_stats(billing).bytes == before.bytes &&
         xrt_billing_owner_stats(billing).blocks == before.blocks && !slot_owner(frame, STAGING));
     OK(xrt_class_array_field_copy(&access, frame, COPY));
     CHECK(slot_owner(frame, COPY) == &old->managed && old->length == 1);
     OK(xrt_managed_slot_drop(frame, COPY));
-    OK(xrt_class_array_field_push_row(&access, frame, STAGING, array, second));
+    OK(xrt_class_array_field_push_row(&access, frame, STAGING, array, &second));
     OK(xrt_class_array_field_copy(&access, frame, COPY));
     const XrtArrayBacking *current = (const XrtArrayBacking *)slot_owner(frame, COPY);
     CHECK(current != old && current->length == 2 && old->length == 1 && !slot_owner(frame, STAGING));
@@ -778,7 +778,7 @@ static void class_string_matrix_append(void) {
 
     const XrtBillingStats before = xrt_billing_owner_stats(billing);
     xrt_billing_owner_fail_after(billing, 0);
-    CHECK(xrt_class_array_field_push_row(&access, frame, TEMPORARY, array, second) == XRT_MANAGED_OOM);
+    CHECK(xrt_class_array_field_push_row(&access, frame, TEMPORARY, array, &second) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
     CHECK(xrt_billing_owner_stats(billing).bytes == before.bytes &&
         xrt_billing_owner_stats(billing).blocks == before.blocks && !slot_owner(frame, TEMPORARY));
@@ -787,7 +787,7 @@ static void class_string_matrix_append(void) {
     check_inline_class_row(old, array.element, 0, first);
     OK(xrt_managed_slot_drop(frame, CURRENT));
 
-    OK(xrt_class_array_field_push_row(&access, frame, TEMPORARY, array, second));
+    OK(xrt_class_array_field_push_row(&access, frame, TEMPORARY, array, &second));
     OK(xrt_class_array_field_copy(&access, frame, CURRENT));
     const XrtArrayBacking *current = (const XrtArrayBacking *)slot_owner(frame, CURRENT);
     CHECK(current != old && current->length == 2 && old->length == 1 && !slot_owner(frame, TEMPORARY));

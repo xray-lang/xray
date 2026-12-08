@@ -182,7 +182,7 @@ static bool class_recursive_array(const XrtValuePlanSpec *spec) {
 }
 
 static bool class_inline_array(const XrtValuePlanSpec *spec) {
-    return class_string_matrix(spec) || class_reference_array(spec);
+    return class_string_matrix(spec) || class_reference_array(spec) || class_recursive_array(spec);
 }
 
 static bool record_checked_array(const XrtValuePlanSpec *spec) {

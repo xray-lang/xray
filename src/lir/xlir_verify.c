@@ -665,7 +665,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 return b == XR_LIR_ARRAY && input->array_element == XR_LIR_STRING;
             if (v->op == XR_LIR_CLASS_ARRAY_PUSH)
                 return b == element && (xr_lir_writable_class_array_element_supported(element) ||
-                    xr_lir_class_reference_array_element(m, element));
+                    xr_lir_class_inline_array_element(m, element));
             return xr_lir_writable_class_array_element_supported(element) &&
                 b == XR_LIR_ARRAY && input->array_element == element;
         }

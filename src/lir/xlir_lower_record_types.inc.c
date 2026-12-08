@@ -155,8 +155,7 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
             (class_type && ((!(member.flags & XR_XIR_FIELD_MUTABLE) && xr_lir_recursive_array_sum_type(c->module, field)) ||
                 (field == XR_LIR_ARRAY &&
                     (xr_lir_class_array_field_supported(element, (member.flags & XR_XIR_FIELD_MUTABLE) != 0) ||
-                        xr_lir_class_inline_array_element(c->module, element) ||
-                        (!(member.flags & XR_XIR_FIELD_MUTABLE) && xr_lir_recursive_array_element(c->module, element)))) ||
+                        xr_lir_class_inline_array_element(c->module, element))) ||
                 (xr_lir_readonly_class_map(field) && !(member.flags & XR_XIR_FIELD_MUTABLE)) ||
                 xr_lir_class_payload(c->module, field, NULL) ||
                 xr_lir_atomic_handle(field) ||
@@ -288,6 +287,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                     }
                     /* Finish the exact row layout before receiving the Array field. */
                     --frame->next;
+                    class_field = false;
                     dependency = element;
                 }
             }

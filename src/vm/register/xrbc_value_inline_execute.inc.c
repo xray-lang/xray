@@ -322,17 +322,16 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
                 XrtValueImageSlot field=activation->image->slots[type->first_field+access.index];
                 const XrtValueImageType *member = &activation->image->types[field.type - 1];
                 if (class_push && rbc_class_inline_array(activation->image, member)) {
-                    RbcValueOrigin item_origin = rbc_value_origin(activation, access.other);
-                    const XrLirValueHome *item_home = item_origin.activation ?
-                        rbc_value_home(item_origin.activation->code, item_origin.value) : NULL;
-                    const XrtManagedHeader *item = NULL;
-                    status = rbc_value_borrow_header(item_origin, item_home, &item);
+                    const XrtValueImageType *element = &activation->image->types[member->element - 1];
+                    if (element->size > activation->snapshot_capacity) return XRT_MANAGED_ARGUMENT;
+                    status = rbc_value_inline_pack(module, stack, activation, access.other,
+                        member->element, activation->snapshots);
                     if (status!=XRT_MANAGED_OK) return status;
                     XrtBoundInlineArray array={0};
                     status=stack->layout ? xrt_module_layout_inline_array(stack->layout,field.type,&array) :
                         xrt_value_image_inline_array(rbc_value_plan_owner(stack)->plans,field.type,&array);
                     return status==XRT_MANAGED_OK ? xrt_class_array_field_push_row(&field_access,
-                        activation->frame,workspace->first_owner,array,item) : status;
+                        activation->frame,workspace->first_owner,array,activation->snapshots) : status;
                 }
                 const XrtBackingTypes *types=NULL;
                 status=xrt_native_values_backings(xrt_value_root_current(source),&types);
