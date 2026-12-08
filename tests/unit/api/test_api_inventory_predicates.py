@@ -62,8 +62,8 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
         data = inventory.build_inventory(ROOT)
         private = [row for row in data["items"] if row.get("internal")]
         expected = {"crypto": 2, "io": 37, "math": 28, "mem": 19,
-                    "net": 32, "os": 23, "path": 3, "regex": 2, "runtime": 5,
-                    "sys": 16, "time": 5}
+                    "net": 34, "os": 23, "path": 3, "regex": 2, "runtime": 5,
+                    "sys": 18, "time": 5}
         self.assertEqual(sum(expected.values()), len(private))
         self.assertEqual(expected, {module: sum(row["namespace"] == module for row in private)
                                     for module in sorted(expected)})
@@ -71,6 +71,17 @@ class ConstraintPredicateInventoryTest(unittest.TestCase):
         net_symbols = {row["qualified"] for row in private if row["namespace"] == "net"}
         self.assertIn("net.__connLastCode", net_symbols)
         self.assertNotIn("net.__lastConnectCode", net_symbols)
+        signatures = {
+            "net.__tcpReadOwned": "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?",
+            "net.__tlsReadOwned": "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?",
+            "sys.__onceGate": "(): Atomic<bool>",
+            "sys.__onceAcquire": "(gate: Atomic<bool>): ()",
+        }
+        for qualified, signature in signatures.items():
+            with self.subTest(qualified=qualified):
+                row, = [item for item in private if item["qualified"] == qualified]
+                self.assertEqual(signature, row["signature"])
+                self.assertEqual(f'fn {qualified.split(".", 1)[1]} {{', lines[row["line"] - 1].strip())
         standard, = [row for row in private if row["qualified"] == "io.__fileStandard"]
         self.assertEqual("fn __fileStandard {", lines[standard["line"] - 1].strip())
         for row in private:
