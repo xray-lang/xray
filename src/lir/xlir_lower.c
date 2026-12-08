@@ -1057,6 +1057,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CONST_FLOAT:
         case XR_XIR_CONST_RUNE:
         case XR_XIR_INTEGER_TO_RUNE:
+        case XR_XIR_RUNE_IS_WHITESPACE:
         case XR_XIR_RUNE_TO_INTEGER:
         case XR_XIR_COPY:
         case XR_XIR_TO_STRING:
@@ -4352,6 +4353,8 @@ static XrLirOp lower_operation(const LowerFunction *f, const XrXirInstruction *o
             return XR_LIR_CONST;
         case XR_XIR_INTEGER_TO_RUNE:
             return XR_LIR_RUNE_FROM_I64;
+        case XR_XIR_RUNE_IS_WHITESPACE:
+            return XR_LIR_RUNE_IS_WHITESPACE;
         case XR_XIR_RUNE_TO_INTEGER:
             return XR_LIR_RUNE_ORDINAL;
         case XR_XIR_ADD_INT:
@@ -5139,7 +5142,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     } else {
         instruction.operand_count =
             op->op == XR_XIR_NEG_FLOAT || op->op == XR_XIR_CONVERT_NUMBER ||
-            op->op == XR_XIR_INTEGER_TO_RUNE || op->op == XR_XIR_RUNE_TO_INTEGER ? 1u : 2u;
+            op->op == XR_XIR_INTEGER_TO_RUNE || op->op == XR_XIR_RUNE_TO_INTEGER ||
+            op->op == XR_XIR_RUNE_IS_WHITESPACE ? 1u : 2u;
         for (uint32_t a = 0; a < instruction.operand_count; ++a)
             if (!lower_value(f, op->args[a], &operands[a]))
                 return false;

@@ -482,6 +482,7 @@ static bool rbc_string_step(RbcStringAdmission *s, XrRbcOperands v) {
             if (s->state[v.b] != RBC_BITS || !rbc_bits_destination(s, v.a)) return false;
             s->state[v.a] = RBC_BITS; break;
         case XR_RBC_ITOF: case XR_RBC_FTOI: case XR_RBC_RUNE_FROM_I64:
+        case XR_RBC_RUNE_IS_WHITESPACE:
             if (rbc_register_kind(s->function, v.a) != XR_RBC_BITS ||
                 rbc_register_kind(s->function, v.b) != XR_RBC_BITS ||
                 s->state[v.b] != RBC_BITS || !rbc_bits_destination(s, v.a)) return false;
@@ -991,7 +992,8 @@ static XrRbcStatus xr_rbc_strings_valid(const XrRbcModule *module, const XrRbcFu
             xr_rbc_array_ref_family(f->register_kinds[r]) < XR_RBC_ARRAY_FAMILY_COUNT;
     for (size_t pc = 0; pc < f->code_count; ++pc) {
         uint32_t word = f->code[pc], op = xr_rbc_word_op(word);
-        numeric_conversion |= op == XR_RBC_ITOF || op == XR_RBC_FTOI || op == XR_RBC_RUNE_FROM_I64;
+        numeric_conversion |= op == XR_RBC_ITOF || op == XR_RBC_FTOI ||
+            op == XR_RBC_RUNE_FROM_I64 || op == XR_RBC_RUNE_IS_WHITESPACE;
         scalar_cells|=op==XR_RBC_CELL_NEW || op==XR_RBC_CELL_READ || op==XR_RBC_CELL_WRITE;
         spill_arguments |= op == XR_RBC_SPILL_ARG;
         package_call |= op == XR_RBC_PACKAGE_CALL_I64;

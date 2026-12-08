@@ -21,5 +21,10 @@
     "exit": 1,
     "stdout": "",
     "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
+  },
+  "scalar": {
+    "exit": 0,
+    "stdout": "😀\n😀\n128512\ntrue\ntrue\n57344\n1114111\n1\ntrue\ntrue\ntrue\nfalse\n7\ntrue\n0\n4294967295\n0\n1\n",
+    "stderr": ""
   }
 }

@@ -654,7 +654,8 @@ static void c_prepare_divisors(LirC *c) {
     }
 }
 static bool c_arithmetic_point(const LirC *c, const XrLirInstructionView *v) {
-    return v->op == XR_LIR_ARITHMETIC_PANIC || v->op == XR_LIR_FTOI || v->op == XR_LIR_RUNE_FROM_I64 ||
+    return v->op == XR_LIR_ARITHMETIC_PANIC || v->op == XR_LIR_FTOI ||
+        v->op == XR_LIR_RUNE_FROM_I64 || v->op == XR_LIR_RUNE_IS_WHITESPACE ||
         ((v->op == XR_LIR_DIV || v->op == XR_LIR_REM) &&
         c->fixed_divisors && !c->fixed_divisors[v->operands[1]]);
 }
@@ -906,6 +907,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_RUNE_ORDINAL:
             break;
+        case XR_LIR_RUNE_IS_WHITESPACE:
         case XR_LIR_RUNE_FROM_I64:
             c->runtime = true;
             if (c_located(&v->source)) {
@@ -2739,9 +2741,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_value(c, v->operands[0]);
             c_text(c, ";\n");
             break;
+        case XR_LIR_RUNE_IS_WHITESPACE:
         case XR_LIR_RUNE_FROM_I64: {
             uint32_t location = c_located(&v->source) ? ++c->location_cursor : 0;
-            c_format(c, "    v%" PRIu32 " = xrt_native_rune_from_i64(", v->result);
+            c_format(c, "    v%" PRIu32 " = %s(", v->result,
+                v->op == XR_LIR_RUNE_FROM_I64 ? "xrt_native_rune_from_i64" : "xrt_native_rune_is_whitespace");
             c_value(c, v->operands[0]);
             c_format(c, ", UINT32_C(%" PRIu32 "));\n", location);
             break;
