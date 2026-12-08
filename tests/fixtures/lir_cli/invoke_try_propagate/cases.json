@@ -178,5 +178,15 @@
     "exit": 0,
     "stdout": "7\n7\n41\n7\nread rejected\n7\nwrite rejected\n41\n7\n",
     "stderr": ""
+  },
+  "record_operands": {
+    "exit": 0,
+    "stdout": "second\ntrue\nfirst\n",
+    "stderr": ""
+  },
+  "sum_operands": {
+    "exit": 0,
+    "stdout": "second\ntrue\n雪\ntrue\n绿\n",
+    "stderr": ""
   }
 }

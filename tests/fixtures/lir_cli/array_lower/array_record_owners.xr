@@ -1,0 +1,20 @@
+struct Row { fields: Array<string> }
+
+fn makeRow(label: string) -> Row {
+    var fields = [label + " first", label + " second"]
+    const row = Row{ fields: fields }
+    fields[0] = "changed"
+    return row
+}
+
+fn count(row: Row) -> i64 { return len(row.fields) }
+
+fn run() {
+    const row = makeRow("kept")
+    const rows = [row, makeRow("next")]
+    print(count(rows[0]))
+    print(rows[0].fields[0])
+    print(rows[1].fields[1])
+}
+
+run()

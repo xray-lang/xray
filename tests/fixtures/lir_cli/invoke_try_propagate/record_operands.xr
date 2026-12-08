@@ -1,0 +1,29 @@
+enum Failure { Missing }
+enum Header { Names { values: Array<string> }, None }
+struct Options { header: Header }
+struct Index { value: i64 }
+
+fn lookup(options: Options, index: i64) throws(Failure) -> string {
+    match (options.header) {
+        Header.Names { values } => {
+            if (index >= 0 && index < len(values)) { return values[index] }
+        },
+        Header.None => {},
+    }
+    throw Failure.Missing
+}
+
+fn wrapper(options: Options, index: Index) throws(Failure) -> string {
+    return try lookup(options, index.value)
+}
+
+fn run() {
+    const names = ["first", "second"]
+    const config = Options{ header: Header.Names { values: names } }
+    print(try! wrapper(config, Index{ value: 1 }))
+    try { print(try lookup(Options{ header: Header.Names { values: ["temporary"] } }, 7)) }
+    catch (e: Failure) { print(e == Failure.Missing) }
+    print(try! lookup(config, 0))
+}
+
+run()

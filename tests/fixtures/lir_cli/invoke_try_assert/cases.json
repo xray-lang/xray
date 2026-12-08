@@ -495,5 +495,10 @@
     "set_env": {
       "XRAY_WORKERS": "2"
     }
+  },
+  "scoped_callback": {
+    "exit": 0,
+    "stdout": "42\n-18\n2\n",
+    "stderr": ""
   }
 }

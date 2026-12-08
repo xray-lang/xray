@@ -31,5 +31,10 @@
   "c_count": {
    "xrt_managed_drop(v": 1
   }
+ },
+ "record_options": {
+  "exit": 0,
+  "stdout": "「\n；\nfirst:second\n\"\nauto\nnone\n",
+  "stderr": ""
  }
 }
