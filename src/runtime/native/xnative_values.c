@@ -543,6 +543,72 @@ static XrtManagedStatus native_array_empty_slot(XrtManagedFrame *frame, size_t s
     return status;
 }
 
+typedef struct XrtParallelMapI64 {
+    int64_t start;
+    XrtParallelI64MapLane callback;
+    void *context;
+    unsigned char *output;
+} XrtParallelMapI64;
+
+static void parallel_map_i64_lane(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
+    const XrtParallelMapI64 *map = context;
+    map->callback(map->context, lane, map->start, begin, end, map->output);
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_parallel_map_i64(XrtManagedFrame *frame, size_t slot,
+    const XrtBackingTypes *types, int64_t start, int64_t count, int64_t workers,
+    XrtParallelI64MapLane callback, void *context, XrtExecutionFailure *failure) {
+    if (!callback || count < 0 || workers < 0 || !failure || failure->kind ||
+        (count && start > INT64_MAX - (count - 1))) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status = native_array_empty_slot(frame, slot);
+    if (status != XRT_MANAGED_OK) return status;
+
+    XrtManagedHeader *pending = NULL;
+    status = xrt_array_backing_i64_prepare(frame, slot, types, (size_t)count, &pending);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtArrayBacking *array = (XrtArrayBacking *)pending;
+    XrtParallelMapI64 map = {start, callback, context, array->elements};
+    status = xrt_sched_batch(xrt_execution_tasks(), (uint64_t)count, 128, workers,
+        parallel_map_i64_lane, &map, failure);
+    if (status == XRT_MANAGED_OK && !failure->kind) {
+        array->length = (size_t)count;
+        status = xrt_managed_slot_commit(frame, slot);
+        if (status == XRT_MANAGED_OK) return status;
+    }
+    XR_CHECK(xrt_managed_slot_abort(frame, slot) == XRT_MANAGED_OK, "unpublished batch results retire after the join");
+    return status;
+}
+
+typedef struct XrtNativeMapI64 {
+    int64_t (*body)(uintptr_t, int64_t);
+    uintptr_t environment;
+} XrtNativeMapI64;
+
+static void native_map_i64_lane(void *context, uint32_t lane, int64_t start,
+    uint64_t begin, uint64_t end, unsigned char *output) {
+    (void)lane;
+    const XrtNativeMapI64 *map = context;
+    for (uint64_t offset = begin; offset < end; ++offset) {
+        int64_t item = map->body(map->environment, start + (int64_t)offset);
+        memcpy(output + (size_t)offset * sizeof(item), &item, sizeof(item));
+    }
+}
+
+XRAY_API void xrt_native_parallel_map_i64(XrtManagedFrame *frame, size_t slot,
+    int64_t start, int64_t count, int64_t workers, int64_t (*body)(uintptr_t, int64_t),
+    uintptr_t environment, uint32_t source) {
+    XrtValueRoot *owner = native_frame_execution(frame);
+    if (!owner || !body) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    const XrtBackingTypes *types = NULL;
+    XrtExecutionFailure failure = {0};
+    XrtNativeMapI64 map = {body, environment};
+    XrtManagedStatus status = xrt_native_values_backings(owner, &types);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_parallel_map_i64(frame, slot, types, start, count, workers, native_map_i64_lane, &map, &failure);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    if (failure.kind) xrt_execution_rethrow_take(&failure);
+}
+
 XRAY_API XrtManagedStatus xrt_native_array_inline_empty_checked(XrtManagedFrame *frame, size_t slot,
     const XrtValueImage *image, uint32_t type) {
     XrtValueRoot *owner = native_frame_execution(frame);

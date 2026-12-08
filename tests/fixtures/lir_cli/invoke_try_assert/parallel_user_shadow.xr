@@ -1,0 +1,17 @@
+enum TestErr {
+    Error
+}
+
+fn forEach(body: nosuspend fn(i64)) throws(TestErr) {
+    body(1)
+}
+
+fn run() {
+    var seen = 0
+    try! forEach(i => {
+        seen += i
+    })
+    print(seen)
+}
+
+run()

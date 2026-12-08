@@ -676,6 +676,13 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_ITERATOR_HAS_NEXT: access.operation=XR_RBC_VALUE_ITERATOR_HAS_NEXT; break;
     case XR_LIR_ITERATOR_NEXT: access.operation=XR_RBC_VALUE_ITERATOR_NEXT; break;
     case XR_LIR_ITERATOR_NTH: access.operation=XR_RBC_VALUE_ITERATOR_NTH; break;
+    case XR_LIR_PARALLEL_RANGE: case XR_LIR_PARALLEL_MAP:
+        access = (XrRbcValueAccess){
+            .operation=i->op == XR_LIR_PARALLEL_MAP ? XR_RBC_VALUE_PARALLEL_MAP : XR_RBC_VALUE_PARALLEL_RANGE,
+            .result=i->result, .count=i->operand_count
+        };
+        if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
+        break;
     case XR_LIR_ITERATOR_CLOSE: access.operation=XR_RBC_VALUE_ITERATOR_CLOSE; break;
     case XR_LIR_CHANNEL_PRODUCE: access.operation=XR_RBC_VALUE_CHANNEL_PRODUCE; break;
     case XR_LIR_CHANNEL_MERGE:

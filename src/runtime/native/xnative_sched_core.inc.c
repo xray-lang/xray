@@ -262,6 +262,9 @@ struct XrtSchedCore {
     _Atomic(unsigned) wanted;
     /* Tasks in the shared queue: written under the lock, read anywhere. */
     _Atomic(unsigned) shared;
+    /* Each queue entry is one borrowing batch, independent of Task records. */
+    struct XrtBatch *batch_first, *batch_last;
+    _Atomic(bool) batch_ready;
     /* Sleeping runners keep their processor. A producer wakes one only when
      * nobody spins; a spinner that finds work wakes the next. */
     xr_mutex_t idle_lock;

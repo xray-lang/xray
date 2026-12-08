@@ -64,6 +64,14 @@ XRAY_API bool xrt_native_iterator_rune_has_next(XrtManagedHeader *, uint32_t);
 XRAY_API uint64_t xrt_native_iterator_rune_next(XrtManagedHeader *, uint32_t);
 XRAY_API uint64_t xrt_native_iterator_rune_nth(XrtManagedHeader *, int64_t, uint32_t);
 XRAY_API void xrt_native_iterator_rune_close(XrtManagedHeader *, uint32_t);
+struct XrtExecutionFailure;
+/* Each lane writes [begin, end) in the unpublished tail. Only the caller
+ * may publish it after the batch joins. */
+typedef void (*XrtParallelI64MapLane)(void *context, uint32_t lane, int64_t start,
+    uint64_t begin, uint64_t end, unsigned char *output);
+XR_FUNC XrtManagedStatus xrt_parallel_map_i64(XrtManagedFrame *, size_t, const XrtBackingTypes *,
+    int64_t start, int64_t count, int64_t workers, XrtParallelI64MapLane, void *context,
+    struct XrtExecutionFailure *empty_failure);
 /* Builds the descriptor families every runner reads before a second runner starts. */
 XR_FUNC XrtManagedStatus xrt_native_values_share(XrtValueRoot *);
 /* Lend the metadata handle slot of this thread's runner, which is the

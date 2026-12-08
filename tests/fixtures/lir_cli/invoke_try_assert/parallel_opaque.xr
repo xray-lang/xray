@@ -1,0 +1,5 @@
+import { forEach } from parallel
+
+fn run(call: nosuspend fn(i64)) {
+    try! forEach(0..3, call)
+}

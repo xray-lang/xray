@@ -138,5 +138,61 @@
     "exit": 1,
     "stdout": "",
     "stderr": "[Uncaught Panic] E0446: try! failed: XmlError.Parse(XmlDiagnostic(kind: XmlErrorKind.MismatchedTag, line: 2, column: 15, message: \"Mismatched closing tag\"))\n"
-  }
+  },
+  "parallel_module_mutable": {
+    "source_error": ":9:5: error: parallel callback must run on an ordinary worker without suspending, throwing or creating tasks"
+  },
+  "parallel_mutable": {
+    "source_error": ":5:5: error: parallel callback captures must be immutable and Sendable"
+  },
+  "parallel_opaque": {
+    "source_error": ":4:5: error: a parallel batch requires a known callback declaration"
+  },
+  "parallel_suspend": {
+    "source_error": ":8:5: error: parallel callback must run on an ordinary worker without suspending, throwing or creating tasks"
+  },
+  "parallel_task": {
+    "source_error": ":7:5: error: parallel callback must run on an ordinary worker without suspending, throwing or creating tasks"
+  },
+  "parallel_user_shadow": {
+    "exit": 0,
+    "stdout": "1\n",
+    "stderr": ""
+  },
+  "parallel_foreach_capture": {
+    "exit": 0,
+    "stdout": "2\n530944\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_foreach_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_map_order": {
+    "exit": 0,
+    "stdout": "2\n1024\n0\n261121\n262144\n1046529\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_map_small": {
+    "exit": 0,
+    "stdout": "7\n11\n2\n11\n0\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_map_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_map_into": {
+    "exit": 0,
+    "stdout": "5\n4\n0\n4\n100\ntrue\n4\n0\n",
+    "stderr": ""
+  },
+  "parallel_foreach_limits": {"exit": 0, "stdout": "0\nbad workers\n0\n7\n0\n", "stderr": ""}
 }

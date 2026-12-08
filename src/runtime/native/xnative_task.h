@@ -322,6 +322,14 @@ static inline XrtScheduler *xrt_execution_tasks(void) {
     return xrt_bound_tasks;
 }
 XR_FUNC XrtTaskResult xrt_task_failure_result(const struct XrtExecutionFailure *);
+typedef void (*XrtBatchLane)(void *context, uint32_t lane, uint64_t begin, uint64_t end);
+/* The caller owns context until every dispatched lane retires. A callback
+ * may enter a nested batch and neither suspends nor retains the context.
+ * The scheduler bounds the lane count by its quota and ceil(count/grain).
+ * A zero request selects the available quota. A lane failure is transferred
+ * into the empty failure slot after joining, independently of status. */
+XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *, uint64_t count, uint64_t grain,
+    int64_t requested, XrtBatchLane, void *context, struct XrtExecutionFailure *failure);
 XR_FUNC XrtManagedStatus xrt_sched_spawn(XrtScheduler *, XrtTaskEntry, void *context,
     uint32_t worker_id, const int64_t *arguments, uint32_t count, XrtTaskHandle *empty);
 /* A non-NULL scope admits the task as its member before any runner can see

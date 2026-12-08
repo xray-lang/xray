@@ -116,6 +116,13 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_i64_create(XrtManagedFrame *frame,
     const XrtBackingTypes *types, const int64_t *values, size_t count, size_t capacity) {
     return array_create(frame, slot, types, (ArrayInput){XRT_BACKING_ARRAY_I64, values, NULL, count, capacity});
 }
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_i64_prepare(XrtManagedFrame *frame, size_t slot,
+    const XrtBackingTypes *types, size_t count, XrtManagedHeader **pending) {
+    if (!types || !types->arrays[XRT_BACKING_ARRAY_I64]) return XRT_MANAGED_ARGUMENT;
+    size_t bytes = array_bytes(sizeof(XrtArrayBacking), sizeof(int64_t), count);
+    if (!bytes || count > INT64_MAX) return XRT_MANAGED_OVERFLOW;
+    return array_prepare(frame, slot, types->arrays[XRT_BACKING_ARRAY_I64], bytes, count, pending);
+}
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_with_capacity_create(XrtManagedFrame *frame, size_t slot,
     const XrtBackingTypes *types, XrtBackingArrayKind kind, int64_t capacity) {
     if (!types || capacity < 0) return XRT_MANAGED_ARGUMENT;

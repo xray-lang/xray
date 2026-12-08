@@ -364,6 +364,13 @@ _Noreturn XRAY_API void xrt_native_task_raise_cancel(uint32_t source_id);
 XRAY_API bool xrt_native_task_take_cancel(uint32_t source_id, XrtTaskResult *out);
 XRAY_API void xrt_native_task_check_result(XrtTaskResult, uint32_t source_id);
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep, uint32_t source_id);
+/* Runs all indices before releasing the caller's borrowed environment. */
+XRAY_API void xrt_native_parallel_range(int64_t start, int64_t count, int64_t workers,
+    void (*body)(uintptr_t, int64_t), uintptr_t environment, uint32_t source_id);
+/* Publishes the ordered result only after every lane has retired. */
+XRAY_API void xrt_native_parallel_map_i64(struct XrtManagedFrame *, size_t destination,
+    int64_t start, int64_t count, int64_t workers, int64_t (*body)(uintptr_t, int64_t),
+    uintptr_t environment, uint32_t source_id);
 /* Called by a program root whose entry reaches no go(main) and no function
  * that must run on the main thread: once the root first waits, another
  * worker may continue it. Without the call the root stays on the entry

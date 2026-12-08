@@ -386,3 +386,8 @@ XR_LIR_OP(HOST_ONCE_ACQUIRE, "host_once_acquire", 1)
 XR_LIR_OP(NET_CONN_SET_DEADLINE, "net_conn_set_deadline", 3)
 XR_LIR_OP(NET_CONN_IS_TLS, "net_conn_is_tls", 1)
 XR_LIR_OP(RUNE_IS_WHITESPACE, "rune_is_whitespace", 1)
+
+/* Borrow one verified worker callback for a bounded count of consecutive indices. */
+XR_LIR_OP(PARALLEL_RANGE, "parallel_range", 4)
+/* Each offset initializes exactly one position of the fresh Array. */
+XR_LIR_OP(PARALLEL_MAP, "parallel_map", 4)

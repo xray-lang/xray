@@ -212,6 +212,13 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_TASK_POLL:
         if (!rbc_task_state(state->state[code->locations[access.source].index])) return false;
         return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
+    case XR_RBC_VALUE_PARALLEL_RANGE: case XR_RBC_VALUE_PARALLEL_MAP: {
+        const uint32_t *args = code->arguments + access.first;
+        for (uint32_t p = 0; p < 3; ++p)
+            if (!rbc_value_flow_bits(state, code, args[p])) return false;
+        return rbc_value_flow_read(state, code, args[3], &incoming) &&
+            (!access.result || rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}}));
+    }
     case XR_RBC_VALUE_CHANNEL_SELECT:
         for (uint32_t p = 0; p < access.count; ++p)
             if (!rbc_value_flow_read(state, code, code->arguments[access.first + p], &incoming)) return false;

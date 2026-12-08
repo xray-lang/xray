@@ -1,9 +1,4 @@
-// parallel — structured CPU batch parallelism public API.
-//
-// This file is the canonical user surface and bootstrap/reference semantics.
-// Hosted VM/AOT calls to these exports are expected to lower to XI_PAR_* once
-// the intrinsic pass is enabled; the bodies below intentionally stay simple so
-// stdlib bootstrap, module export scans, and type checking have a source truth.
+// Structured CPU batches. Private batch declarations are bound by the compiler.
 export enum ParallelError {
     NegativeWorkers,
     ClosedPlan,
@@ -31,26 +26,28 @@ fn _referenceLaneCount(options: Options) throws(ParallelError) -> i64 {
     }
     return 1
 }
-export fn forEach(range: Range, body: fn(i64), options: Options = Options()) throws(ParallelError) {
+export fn forEach(range: Range, body: nosuspend fn(i64), options: Options = Options()) throws(ParallelError) {
     try _checkOptions(options)
-    for (offset in 0..range.count()) {
-        body(range[offset])
-    }
+    _runRangeBatch(range.start, range.count(), options.workers, body)
 }
-export fn map<T>(range: Range, body: fn(i64) -> T, options: Options = Options()) throws(ParallelError) -> Array<T> {
-    try _checkOptions(options)
-    var out: Array<T> = []
-    for (offset in 0..range.count()) {
-        out.push(body(range[offset]))
-    }
-    return out
+
+fn _runRangeBatch(start: i64, count: i64, workers: i64, body: nosuspend fn(i64)) {
+    assert(false, "parallel range batch requires its compiler binding")
 }
-export fn mapInto<T>(range: Range, output: ref Array<T>, body: fn(i64) -> T, options: Options = Options()) throws(ParallelError) {
+
+export fn map<T: Sendable>(range: Range, body: nosuspend fn(i64) -> T, options: Options = Options()) throws(ParallelError) -> Array<T> {
     try _checkOptions(options)
-    output.clear()
-    for (offset in 0..range.count()) {
-        output.push(body(range[offset]))
-    }
+    return _runMapBatch<T>(range.start, range.count(), options.workers, body)
+}
+
+fn _runMapBatch<T: Sendable>(start: i64, count: i64, workers: i64, body: nosuspend fn(i64) -> T) -> Array<T> {
+    assert(false, "parallel map batch requires its compiler binding")
+    return []
+}
+export fn mapInto<T: Sendable>(range: Range, output: ref Array<T>, body: nosuspend fn(i64) -> T,
+                              options: Options = Options()) throws(ParallelError) {
+    try _checkOptions(options)
+    output = _runMapBatch<T>(range.start, range.count(), options.workers, body)
 }
 export fn reduce<A>(range: Range, initial: A, body: fn(i64) -> A, combine: fn(A, A) -> A, options: Options = Options()) throws(ParallelError) -> A {
     try _checkOptions(options)

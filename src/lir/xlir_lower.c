@@ -39,6 +39,7 @@
 #include "../xir/xxir_class_hierarchy_internal.h"
 #include "../xir/xxir_map.h"
 #include "../xir/xxir_operand_roles.h"
+#include "../xir/xxir_parallel_auth.h"
 #include "shared/xr_atomic_order.h"
 #include "../xir/xxir_closure_placement.h"
 #include "../xir/xxir_lexical.h"
@@ -7317,6 +7318,24 @@ static bool lower_constructor_fields_supported(Lower *c, uint32_t index) {
     return true;
 }
 
+static bool lower_parallel_range_body(Lower *c, XrLirFunction function, bool map) {
+    XrLirValue arguments[4], result;
+    XrLirBlock block;
+    if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
+        !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
+        !lower_build(c, xr_lir_set_entry(c->module, function, block))) return false;
+    for (uint32_t p = 0; p < 4; ++p)
+        if (!lower_build(c, xr_lir_function_parameter(c->module, function, p, &arguments[p]))) return false;
+    XrLirInstruction batch = {.op=map ? XR_LIR_PARALLEL_MAP : XR_LIR_PARALLEL_RANGE,
+        .type=map ? XR_LIR_ARRAY : XR_LIR_UNIT,
+        .operands=arguments, .operand_count=4, .source=lower_source(c)};
+    XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT,
+        .operands=map ? &result : NULL, .operand_count=map ? 1u : 0u};
+    return lower_build(c, map ? xr_lir_emit_value(c->module, block, &batch, &result) :
+            xr_lir_emit_effect(c->module, block, &batch)) &&
+        lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
+}
+
 static bool lower_function_body(Lower *c, uint32_t index, bool consuming, XrLirFunction status) {
     c->function = index;
     c->block = 0;
@@ -7325,6 +7344,15 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming, XrLirF
     if (c->math_lerp.id && index + 1 == c->math_lerp_source)
         return lower_math_lerp_callable(c, c->functions[index]);
     if (lower_package_c_i64(c, index)) return true;
+    static const char parallel_range[] = "_runRangeBatch";
+    static const char parallel_map[] = "_runMapBatch";
+    if (xir_parallel_declaration(c->source, index, parallel_range, sizeof(parallel_range) - 1, false))
+        return lower_parallel_range_body(c, c->functions[index], false);
+    if (xir_parallel_declaration(c->source, index, parallel_map, sizeof(parallel_map) - 1, false)) {
+        if (lower_array_element(c, c->source->functions[index].result) != XR_LIR_I64)
+            return lower_unsupported(c, "parallel.map result element type");
+        return lower_parallel_range_body(c, c->functions[index], true);
+    }
     if (!c->source->functions[index].block_count) return lower_host_function(c, index);
     uint64_t cleanup_path;
     if (lower_class_bool_cleanup(c, &c->source->functions[index], &cleanup_path)) {

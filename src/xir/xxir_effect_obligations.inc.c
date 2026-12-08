@@ -13,6 +13,7 @@
 #include "xxir_class_method_internal.h"
 #include "xxir_implementation.h"
 #include "xxir_callable_root_obligations.inc.c"
+#include "xxir_parallel_obligations.inc.c"
 /* The Source entry follows its synchronous access callback. Raw and external
  * collectors complete the same access admission using their fresh owner. */
 typedef enum EffectDeclarationAdmission {
@@ -214,7 +215,8 @@ static XrXirStatus declaration_effects_verify(XirEffectInput input,
         for (uint32_t i = 0; i < module->functions[f].instruction_count; ++i) {
 
             XrXirOp op = module->functions[f].instructions[i].op;
-            if (xr_xir_op_is_spawn(op) || op == XR_XIR_TASK_AWAIT || op==XR_XIR_TASK_AWAIT_RESULT || op == XR_XIR_TASK_TIMEOUT ||
+            if (xr_xir_op_is_spawn(op) || xir_parallel_range_call(module, &module->functions[f].instructions[i]) ||
+                op == XR_XIR_TASK_AWAIT || op==XR_XIR_TASK_AWAIT_RESULT || op == XR_XIR_TASK_TIMEOUT ||
                 op == XR_XIR_FUNCTION_REF || op == XR_XIR_CLASS_METHOD_REF ||
                 op==XR_XIR_GENERATOR_NEW || op==XR_XIR_ITERATOR_HAS_NEXT || (op==XR_XIR_ITERATOR_NEXT || op==XR_XIR_ITERATOR_NTH || op==XR_XIR_ITERATOR_CLOSE) ||
                 (module->declarations->slot_count && (op==XR_XIR_CALL || op==XR_XIR_INVOKE ||
@@ -248,6 +250,15 @@ static XrXirStatus declaration_effects_verify(XirEffectInput input,
         for (uint32_t i = 0; status == XR_XIR_OK && i < function->instruction_count; ++i) {
 
             const XrXirInstruction *op = &function->instructions[i];
+            if (xir_parallel_range_call(module, op)) {
+                XrXirDiagnosticReason reason = XR_XIR_DIAGNOSTIC_PARALLEL_CALLBACK;
+                if (op->op == XR_XIR_FUNCTION_REF) {
+                    reason = XR_XIR_DIAGNOSTIC_PARALLEL_DIRECT;
+                    status = XR_XIR_BAD_TYPE;
+                } else status = xir_parallel_callback(remaining, module, facts, f, op, &reason);
+                if (status != XR_XIR_OK) *diagnostic = (XrXirDiagnostic){status, f, UINT32_MAX, i, reason};
+                continue;
+            }
             if (!xr_xir_op_is_spawn(op->op)) continue;
             XrXirRootEffects root = {0};
             if (!xr_xir_op_is_main_spawn(op->op))

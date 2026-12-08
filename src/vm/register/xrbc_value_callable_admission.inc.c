@@ -11,6 +11,15 @@ static uint32_t rbc_value_signature(const XrRbcModule *module,const XrRbcValueCo
     const uint32_t *types=xr_rbc_module_type_callables(module);
     return home && home->type && types && rbc_value_function(module,code,value,false) ? types[home->type-1] : 0;
 }
+static bool rbc_parallel_signature(const XrRbcModule *module, uint32_t index, bool map) {
+    if (!index || index > module->callable_type_count) return false;
+    const XrRbcCallableType *type = &module->callable_types[index - 1];
+    return type->flags == XRT_VALUE_NO_SUSPEND && type->parameter_count == 1 && type->parameters &&
+        type->result.kind == XR_RBC_CALLABLE_SCALAR && type->result.type == (map ? XR_POD_I64 : XR_POD_UNIT) &&
+        type->parameters[0].value.kind == XR_RBC_CALLABLE_SCALAR && type->parameters[0].value.type == XR_POD_I64 &&
+        !type->parameters[0].mode && !type->parameters[0].escaping;
+}
+
 static bool rbc_value_formal_accepts(const XrRbcModule *module,const XrRbcValueCode *receiving,
     uint32_t formal,const XrRbcValueCode *sending,uint32_t source) {
     const XrLirValueHome *to=rbc_value_home(receiving,formal),*from=rbc_value_home(sending,source);
