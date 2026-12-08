@@ -2638,14 +2638,19 @@ XRAY_API void xrt_native_host_string_create(uint32_t callable, XrtManagedFrame *
     uint32_t source) {
     if (xr_native_host_shape(callable) != XR_NATIVE_HOST_OWNED_STRING_QUERY)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
-    struct XrtNativeValues *values = native_values(source);
-    XrOsIoPolicy policy = xrt_host_io_policy(values->billing);
+    XrtValueRoot *root = xrt_value_root_current(source);
+    XrtBillingOwner *billing = NULL;
+    const XrtBackingTypes *types = NULL;
+    XrtManagedStatus status = xrt_native_values_prepare(root, &billing);
+    if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(root, &types);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    XrOsIoPolicy policy = xrt_host_io_policy(billing);
     char *text = NULL;
     XrOsIoStatus host = callable == XR_NATIVE_CALLABLE_OS_HOSTNAME ?
         xr_os_io_hostname(&policy, &text) : xr_os_io_getcwd_owned(&policy, &text);
     if (host != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(host), source);
     XR_CHECK(text, "the successful host query owns a terminated String");
-    XrtManagedStatus status = xrt_string_backing_create(frame, slot, &values->backings, text, strlen(text), 0);
+    status = xrt_string_backing_create(frame, slot, types, text, strlen(text), 0);
     policy.free(policy.context, text);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
 }

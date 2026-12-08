@@ -259,7 +259,13 @@ def check_original_catalogs(args, root):
         "1002_json_string": (39, "78a3aa5a34e79fa904c14fee2171cc6efec81508f69a85565aa9b9301f75510a"),
         "1009_json_number": (21, "857c45d24503a6b0e893ea53dc3c33e0cb4fb45d47184b364fd8ec3277907e85"),
     }
-    expected_counts = {translation: 5, "1421_datetime_format": 13, "1422_datetime_calc": 21}
+    expected_counts = {
+        translation: 5,
+        "1160_os_basic": 15,
+        "1162_os_home": 3,
+        "1421_datetime_format": 13,
+        "1422_datetime_calc": 21,
+    }
     expected_counts.update((name, count) for name, (count, _) in json_catalogs.items())
     translation_tests = [
         "test_translate_basic_ascii", "test_translate_partial", "test_translate_unicode",
@@ -429,7 +435,7 @@ fn indirectTable() { assert(invokeSize(tableSize) == 1) }
     check_original_catalogs(args, root)
     check_frozen_testing_demo(args, root / "frozen-testing-demo")
     check_deadline_actions(args, root / "deadline-actions")
-    print(f"Executed VM and generated C suite catalogs for LF, CRLF, a guest panic, Crypto, Text, Datetime and JSON. Artifacts at {root}")
+    print(f"Executed VM and generated C suite catalogs for LF, CRLF, a guest panic, Crypto, Text, OS, Datetime and JSON. Artifacts at {root}")
 
 
 if __name__ == "__main__":
