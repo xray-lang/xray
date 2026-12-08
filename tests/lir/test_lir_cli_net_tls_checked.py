@@ -95,8 +95,12 @@ export fn ownedReads(port: i64) {
     const storage = __connectFd("127.0.0.1", port, deadline)
     const conn = NetConn(storage)
     assert(__tlsHandshake(conn, "tls.xray.test", deadline, wireOffer()) == 0)
-    const first = __tlsReadOwned(conn, 4, deadline)!
-    const second = __tlsReadOwned(conn, 4, deadline)!
+    assert(__setDeadlineDirection(conn, time.monotonic(), 0))
+    assert(__tlsReadOwned(conn, 4, deadline) == null)
+    print(__connLastCode(storage))
+    assert(__setDeadlineDirection(conn, 0, 0))
+    const first = __tlsReadOwned(conn, 4, 0)!
+    const second = __tlsReadOwned(conn, 4, 0)!
     var edited = first
     edited[0] = 19 as u8
     print(len(first))
@@ -108,8 +112,11 @@ export fn ownedReads(port: i64) {
     print(len(second))
     print(second[0])
     print(second[1])
-    print(__tlsReadOwned(conn, 4, deadline) == null)
+    print(__tlsReadOwned(conn, 4, 0) == null)
+    print(__connLastCode(storage))
     __closeConn(conn)
+    assert(__tlsReadOwned(conn, 4, 0) == null)
+    print(__connLastCode(storage))
     print(runtime.finalizerCount())
 }
 
@@ -118,9 +125,13 @@ fn readFailure(port: i64, encrypted: i64, timeout: i64) -> i64 {
     const storage = __connectFd("127.0.0.1", port, deadline)
     const conn = NetConn(storage)
     if (encrypted != 0) { assert(__tlsHandshake(conn, "tls.xray.test", deadline, wireOffer()) == 0) }
+    assert(__setDeadlineDirection(conn, deadline, 0))
     const bytes = __tlsReadOwned(conn, 4, time.monotonic() + timeout)
-    print(99)
-    return bytes == null ? 0 : 1
+    assert(bytes == null)
+    print(__connLastCode(storage))
+    assert(__tlsReadOwned(conn, 4, 0) == null)
+    print(__connLastCode(storage))
+    return 0
 }
 
 export fn failRead(port: i64, encrypted: i64, timeout: i64) {
@@ -254,9 +265,9 @@ def run_tls_peer(xray, source, output, workspace, env, context, mode, native):
             "trust": b"0\n13\n3\n0\n0\n6\n",
             "deadline": b"0\n13\n3\n0\n0\n1\n",
             "cancel": b"0\n3\n0\n",
-            "owned-read": b"4\n255\n128\n0\n65\n19\n2\n66\n0\ntrue\n0\n",
-            "read-timeout": b"2\n0\n",
-            "read-truncated": b"2\n0\n",
+            "owned-read": b"1\n4\n255\n128\n0\n65\n19\n2\n66\n0\ntrue\n0\n2\n0\n",
+            "read-timeout": b"1\n2\n0\n0\n",
+            "read-truncated": b"6\n2\n0\n0\n",
             "read-cancel": b"90\n3\n0\n",
             "read-plain": b"2\n0\n",
         }

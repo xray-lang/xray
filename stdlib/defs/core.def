@@ -2335,7 +2335,7 @@ module net {
 
   fn __tlsReadOwned {
     signature: "(conn: NetConn, maximum: i64, deadlineMs: i64): Array<u8>?"
-    doc: "Receive one authenticated TLS record into an independent byte Array under an absolute deadline; null means verified EOF"
+    doc: "Receive authenticated TLS bytes into a fresh Array under the earlier read deadline, with 0 adding no limit; null means verified EOF or a stored error"
     vm: ""
     aot: ""
     vm_binding: "yieldable"

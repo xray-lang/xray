@@ -4,8 +4,6 @@
  * Licensed under the MIT License
  */
 
-#include "shared/xnet_error.h"
-
 typedef enum ConnectState { CONNECT_PENDING, CONNECT_DONE, CONNECT_REVOKED } ConnectState;
 
 typedef struct XrtConnectRequest {
@@ -63,6 +61,7 @@ typedef struct XrtConnectSocket {
     xr_socket_t descriptor;
     XrtManagedHeader *encrypted;
     XrtTcpRead *reader;
+    XrtNetReadiness *secure_read_wait;
     XrOsConnectStatus status;
     XrNetErrorKind last_code;
     ConnectTransport transport;
@@ -81,6 +80,7 @@ static void connect_socket_close(XrtConnectSocket *owner) {
     if (owner->transport != CONNECT_CLOSED) owner->last_code = XR_NETERR_CLOSED;
     owner->transport = CONNECT_CLOSED;
     if (owner->reader) xrt_net_ready_cancel(owner->reader->waiting);
+    xrt_net_ready_cancel(owner->secure_read_wait);
     xr_lock_release(&owner->transport_lock);
     if (descriptor != XR_INVALID_SOCKET) {
         xr_os_connect_close(&descriptor);
@@ -306,8 +306,8 @@ XR_FUNC void xrt_connect_upgrade_drop(XrtConnectUpgrade *upgrade) {
     connect_upgrade_retire(upgrade);
 }
 
-XR_FUNC XrtManagedStatus xrt_connect_secure_acquire(XrtManagedHeader *header, const XrtValuePlan *plan,
-    XrtManagedHeader **empty) {
+static XrtManagedStatus connect_secure_acquire(XrtManagedHeader *header, const XrtValuePlan *plan,
+    XrtManagedHeader **empty, uint64_t *read_deadline) {
     if (!empty || *empty || !connect_storage(plan) || !xrt_class_backing_matches(header, plan))
         return XRT_MANAGED_ARGUMENT;
     XrtConnectSocket *owner = (XrtConnectSocket *)header;
@@ -316,11 +316,85 @@ XR_FUNC XrtManagedStatus xrt_connect_secure_acquire(XrtManagedHeader *header, co
     if (owner->transport == CONNECT_ENCRYPTED) {
         if (xrt_managed_retain(owner->encrypted)) {
             *empty = owner->encrypted;
+            if (read_deadline && owner->deadlines.read_ms && owner->deadlines.read_ms < *read_deadline)
+                *read_deadline = owner->deadlines.read_ms;
             status = XRT_MANAGED_OK;
         } else status = XRT_MANAGED_REFCOUNT;
+    } else if (read_deadline && owner->transport == CONNECT_CLOSED && owner->established_tls) {
+        owner->last_code = XR_NETERR_CLOSED;
+        status = XRT_MANAGED_OK;
     }
     xr_lock_release(&owner->transport_lock);
     return status;
+}
+
+XR_FUNC XrtManagedStatus xrt_connect_secure_acquire(XrtManagedHeader *header, const XrtValuePlan *plan,
+    XrtManagedHeader **empty) {
+    return connect_secure_acquire(header, plan, empty, NULL);
+}
+
+XR_FUNC XrtManagedStatus xrt_connect_secure_read_acquire(XrtManagedHeader *header, const XrtValuePlan *plan,
+    XrtManagedHeader **empty, uint64_t *deadline) {
+    if (!deadline || !*deadline) return XRT_MANAGED_ARGUMENT;
+    return connect_secure_acquire(header, plan, empty, deadline);
+}
+
+static bool connect_secure_read_current(const XrtConnectSocket *owner, const XrtManagedHeader *carrier) {
+    return owner->transport == CONNECT_ENCRYPTED && owner->encrypted == carrier;
+}
+
+XR_FUNC bool xrt_connect_secure_read_lock(XrtManagedHeader *header, const XrtManagedHeader *carrier) {
+    XrtConnectSocket *owner = (XrtConnectSocket *)header;
+    xr_lock_acquire(&owner->transport_lock);
+    if (connect_secure_read_current(owner, carrier)) return true;
+    xr_lock_release(&owner->transport_lock);
+    return false;
+}
+
+XR_FUNC void xrt_connect_secure_read_unlock(XrtManagedHeader *header) {
+    xr_lock_release(&((XrtConnectSocket *)header)->transport_lock);
+}
+
+XR_FUNC void xrt_connect_secure_read_watch(XrtManagedHeader *header, const XrtManagedHeader *carrier,
+    XrtNetReadiness *waiting) {
+    if (!xrt_connect_secure_read_lock(header, carrier)) {
+        xrt_net_ready_cancel(waiting);
+        return;
+    }
+    XrtConnectSocket *owner = (XrtConnectSocket *)header;
+    XR_CHECK(waiting && !owner->secure_read_wait, "one claimed TLS read publishes its wait once");
+    owner->secure_read_wait = waiting;
+    xrt_connect_secure_read_unlock(header);
+}
+
+XR_FUNC void xrt_connect_secure_read_unwatch(XrtManagedHeader *header, XrtNetReadiness *waiting) {
+    XrtConnectSocket *owner = (XrtConnectSocket *)header;
+    xr_lock_acquire(&owner->transport_lock);
+    XR_CHECK(!owner->secure_read_wait || owner->secure_read_wait == waiting,
+        "only the claimed TLS read clears its wait");
+    owner->secure_read_wait = NULL;
+    xr_lock_release(&owner->transport_lock);
+}
+
+/* The read task keeps its own reference to the authenticated carrier.
+ * Explicit close can clear the connection's reference first. */
+XR_FUNC void xrt_connect_secure_read_complete(XrtManagedHeader *header, const XrtManagedHeader *carrier,
+    const XrNetErrorKind *code, bool retired) {
+    XrtConnectSocket *owner = (XrtConnectSocket *)header;
+    XrtManagedHeader *release = NULL;
+    xr_lock_acquire(&owner->transport_lock);
+    if (connect_secure_read_current(owner, carrier)) {
+        if (code) owner->last_code = *code;
+        if (retired) {
+            XR_CHECK(!owner->secure_read_wait, "retire TLS only after the read detaches its readiness");
+            if (!code) owner->last_code = XR_NETERR_CLOSED;
+            release = owner->encrypted;
+            owner->encrypted = NULL;
+            owner->transport = CONNECT_CLOSED;
+        }
+    }
+    xr_lock_release(&owner->transport_lock);
+    xrt_managed_drop(release);
 }
 
 #include "xnative_tcp_read.inc.c"

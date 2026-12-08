@@ -30,7 +30,11 @@ static void drop_tls_read(void *context) { (void)context; }
 
 static XrtTaskStep resume_tls_read(void *context, XrtTaskResult wake) {
     TlsReadProbe *probe = context;
+    const bool fail_registration = !strcmp(probe->mode, "managed-async-register-oom");
+    XrtBillingOwner *billing = probe->operation.connection->ops->billing;
+    if (fail_registration) xrt_billing_owner_fail_after(billing, 0);
     XrtTaskHandle wait = xrt_tls_read_task_step(&probe->operation, wake, 1);
+    if (fail_registration) xrt_billing_owner_fail_after(billing, SIZE_MAX);
     if (wait) {
         if (wait == XRT_TASK_PARKED)
             CHECK(atomic_load_explicit(&probe->operation.carrier->references, memory_order_relaxed) < 0);
@@ -69,6 +73,8 @@ static XrtTaskStep control_tls_read(void *context, XrtTaskResult wake) {
         return (XrtTaskStep){.wait_for=XRT_TASK_YIELD,.resume=control_tls_read,.frame=probe,
             .drop_frame=drop_tls_read,.wait_source=1};
     if (!strcmp(probe->mode, "managed-async-close")) xrt_tls_read_task_request_close(&probe->operation);
+    else if (!strcmp(probe->mode, "managed-async-alias-close"))
+        CHECK(xrt_connect_socket_close(probe->operation.connection, probe->operation.plan) == XRT_MANAGED_OK);
     else CHECK(xrt_sched_cancel(xrt_execution_tasks(), probe->consumer, 1) == XRT_MANAGED_OK);
     return (XrtTaskStep){0};
 }
@@ -100,13 +106,30 @@ static void check_reused_tls_read(TlsReadProbe *probe, XrtNetPoller *poller, Xrt
         !memcmp(probe->bytes, remaining, sizeof(remaining)));
 }
 
+static void check_closed_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner, const XrtValuePlan *plan,
+    uint64_t deadline) {
+    int64_t code = -1;
+    CHECK(xrt_connect_socket_last_code(owner, plan, &code) == XRT_MANAGED_OK && code == XR_NETERR_CLOSED);
+    XrtTlsReadTask task = {0};
+    CHECK(xrt_tls_read_task_begin(&task, poller, owner, plan, 1, deadline) == XRT_MANAGED_OK);
+    CHECK(!xrt_tls_read_task_step(&task, (XrtTaskResult){0}, 1));
+    XrtTlsReadResult result = {0};
+    CHECK(xrt_tls_read_task_finish(&task, NULL, 0, &result) == XRT_MANAGED_OK);
+    CHECK(result.outcome == XR_OS_TLS_CLOSED && !result.count);
+    xrt_tls_read_task_drop(&task);
+}
+
 static void consume_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner, const XrtValuePlan *plan,
     XrtBillingOwner *billing, const char *mode) {
     TlsReadProbe probe = {.mode=mode};
     atomic_init(&probe.armed, false);
     memcpy(probe.bytes, untouched_tls_buffer, sizeof(probe.bytes));
     const bool timeout = !strcmp(mode, "managed-async-timeout");
-    const uint64_t deadline = timeout ? xr_time_monotonic_ms() + 350 : operation_deadline();
+    const bool alias_close = !strcmp(mode, "managed-async-alias-close");
+    const bool fail_registration = !strcmp(mode, "managed-async-register-oom");
+    uint64_t deadline = operation_deadline();
+    if (timeout) deadline = xr_time_monotonic_ms() + 350;
+    if (alias_close) deadline = UINT64_MAX;
     CHECK(xrt_tls_read_task_begin(&probe.operation, poller, owner, plan, 0, deadline) == XRT_MANAGED_ARGUMENT);
     CHECK(xrt_tls_read_task_begin(&probe.operation, poller, owner, plan, sizeof(probe.bytes), 0) == XRT_MANAGED_ARGUMENT);
     CHECK(xrt_tls_read_task_begin(&probe.operation, poller, owner, plan, sizeof(probe.bytes), deadline) == XRT_MANAGED_OK);
@@ -114,16 +137,22 @@ static void consume_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner, cons
     CHECK(!memcmp(probe.bytes, untouched_tls_buffer, sizeof(probe.bytes)));
     XrtTlsReadTask competing = {0};
     CHECK(xrt_tls_read_task_begin(&competing, poller, owner, plan, 1, operation_deadline()) == XRT_MANAGED_CLOSED);
+    if (!strcmp(mode, "managed-async-abandon-read")) {
+        xrt_tls_read_task_drop(&probe.operation);
+        CHECK(!xrt_billing_finalizer_count(billing));
+        check_closed_tls_read(poller, owner, plan, deadline);
+        return;
+    }
     XrtScheduler *scheduler = xrt_execution_tasks();
     CHECK(xrt_sched_spawn(scheduler, start_tls_read, &probe, 0, NULL, 0, &probe.consumer) == XRT_MANAGED_OK);
     const bool replies = tls_read_peer_replies(mode);
     const bool close_requested = !strcmp(mode, "managed-async-close");
     XrtTaskHandle controller = NULL;
-    if (!replies && !timeout)
+    if (!replies && !timeout && !fail_registration)
         CHECK(xrt_sched_spawn(scheduler, start_tls_control, &probe, 0, NULL, 0, &controller) == XRT_MANAGED_OK);
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(scheduler, probe.consumer, &result) == XRT_MANAGED_OK);
-    CHECK(atomic_load_explicit(&probe.armed, memory_order_acquire));
+    CHECK(atomic_load_explicit(&probe.armed, memory_order_acquire) == !fail_registration);
     const XrOsTlsStatus status = probe.result.outcome;
     if (!strcmp(mode, "managed-async-read")) {
         CHECK(result.kind == XRT_TASK_VALUE && status == XR_OS_TLS_READ);
@@ -140,6 +169,12 @@ static void consume_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner, cons
             CHECK(result.kind == XRT_TASK_VALUE && (status == XR_OS_TLS_PROTOCOL || status == XR_OS_TLS_IO));
         } else if (timeout) {
             CHECK(result.kind == XRT_TASK_VALUE && status == XR_OS_TLS_TIMEOUT && xr_time_monotonic_ms() >= deadline);
+        } else if (fail_registration) {
+            CHECK(result.kind == XRT_TASK_VALUE && status == XR_OS_TLS_OOM);
+        } else if (alias_close) {
+            CHECK(result.kind == XRT_TASK_VALUE && status == XR_OS_TLS_CLOSED);
+            CHECK(xrt_sched_await(scheduler, controller, &result) == XRT_MANAGED_OK);
+            CHECK(xrt_sched_release(scheduler, controller) == XRT_MANAGED_OK);
         } else {
             CHECK(status == XR_OS_TLS_CANCELLED);
             CHECK(result.kind == (close_requested ? XRT_TASK_VALUE : XRT_TASK_CANCELLED));
@@ -155,6 +190,7 @@ static void consume_tls_read(XrtNetPoller *poller, XrtManagedHeader *owner, cons
     CHECK(!xrt_billing_finalizer_count(billing));
     CHECK(xrt_sched_release(scheduler, probe.consumer) == XRT_MANAGED_OK);
     xrt_tls_read_task_drop(&probe.operation);
+    if (alias_close || fail_registration) check_closed_tls_read(poller, owner, plan, deadline);
 }
 
 typedef enum TlsHandshakeAction { KEEP_HANDSHAKE, CLOSE_HANDSHAKE, CANCEL_HANDSHAKE } TlsHandshakeAction;

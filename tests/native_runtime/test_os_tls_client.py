@@ -324,6 +324,9 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
             "managed-async-eof": ["verified", "send close alert", "transport closed"],
             "managed-async-truncated": ["verified", "transport eof without alert"],
             "managed-async-close": ["verified", "transport closed"],
+            "managed-async-alias-close": ["verified", "transport closed"],
+            "managed-async-abandon-read": ["verified", "transport closed"],
+            "managed-async-register-oom": ["verified", "transport closed"],
             "managed-async-cancel": ["verified", "transport closed"],
             "managed-async-timeout": ["verified", "transport closed"],
         }
@@ -493,8 +496,9 @@ def main():
         for mode in ("managed-exchange", "managed-close", "managed-cancel", "managed-reject"):
             check_managed(binary, workspace, mode)
         for ordinary_workers in (False, True):
-            for mode in ("managed-async-read", "managed-async-close", "managed-async-cancel",
-                         "managed-async-timeout", "managed-async-eof", "managed-async-truncated"):
+            for mode in ("managed-async-read", "managed-async-close", "managed-async-alias-close",
+                         "managed-async-abandon-read", "managed-async-register-oom", "managed-async-cancel", "managed-async-timeout",
+                         "managed-async-eof", "managed-async-truncated"):
                 check_managed(binary, workspace, mode, ordinary_workers=ordinary_workers)
             for mode in ("server-exchange", "server-reject", "server-close", "server-cancel", "server-timeout"):
                 check_managed_server(binary, workspace, mode, ordinary_workers=ordinary_workers)

@@ -160,7 +160,7 @@ static void tls_read_request_drop(XrtNativeTlsReadRequest *request) {
 XR_FUNC XrtManagedStatus xrt_net_tls_read_begin(XrtNativeTlsReadWait *wait, const XrtNativeTlsReadCall *call,
     const XrtValuePlan *plan, uint32_t source) {
     if (!wait || wait->request || wait->ready || !call || !call->connection || call->maximum <= 0 ||
-        call->deadline_ms <= 0 || !xrt_class_backing_matches(call->connection, plan)) return XRT_MANAGED_ARGUMENT;
+        call->deadline_ms < 0 || !xrt_class_backing_matches(call->connection, plan)) return XRT_MANAGED_ARGUMENT;
     const size_t capacity = (size_t)call->maximum;
     if ((uint64_t)capacity != (uint64_t)call->maximum) return XRT_MANAGED_OVERFLOW;
     XrtValueRoot *values = xrt_value_root_active();
@@ -188,8 +188,9 @@ XR_FUNC XrtManagedStatus xrt_net_tls_read_begin(XrtNativeTlsReadWait *wait, cons
     XrtNetPoller *poller = NULL;
     status = xrt_net_read_reserve(values, capacity, &request->array);
     if (status == XRT_MANAGED_OK) status = xrt_net_poller_for_execution(scheduler, billing, &poller);
+    const uint64_t deadline = call->deadline_ms ? (uint64_t)call->deadline_ms : UINT64_MAX;
     if (status == XRT_MANAGED_OK) status = xrt_tls_read_task_begin(&request->task, poller, call->connection,
-        plan, capacity, (uint64_t)call->deadline_ms);
+        plan, capacity, deadline);
     if (status != XRT_MANAGED_OK) {
         tls_read_request_drop(request);
         return status;
@@ -222,7 +223,9 @@ XRAY_API void xrt_native_net_tls_read_drop(XrtNativeTlsReadWait *wait) {
 
 static void tls_read_require_outcome(XrOsTlsStatus outcome, uint32_t source) {
     switch (outcome) {
-    case XR_OS_TLS_READ: case XR_OS_TLS_EOF: return;
+    case XR_OS_TLS_READ: case XR_OS_TLS_EOF:
+    case XR_OS_TLS_TIMEOUT: case XR_OS_TLS_CLOSED: case XR_OS_TLS_CANCELLED:
+    case XR_OS_TLS_PROTOCOL: case XR_OS_TLS_VERIFY: case XR_OS_TLS_CONFIG: case XR_OS_TLS_IO: return;
     case XR_OS_TLS_OOM: xrt_native_managed_failure(XRT_MANAGED_OOM, source);
     case XR_OS_TLS_LIMIT: xrt_native_managed_failure(XRT_MANAGED_LIMIT, source);
     case XR_OS_TLS_OVERFLOW: xrt_native_managed_failure(XRT_MANAGED_OVERFLOW, source);

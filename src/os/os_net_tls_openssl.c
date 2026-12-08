@@ -541,7 +541,8 @@ static XrOsTlsStatus tls_record_step(XrOsTlsClient *client, size_t *count) {
     if (outcome == 1) return *count && *count <= client->capacity ? success : XR_OS_TLS_PROTOCOL;
     int error = SSL_get_error(client->ssl, outcome);
     if (error == SSL_ERROR_ZERO_RETURN) return XR_OS_TLS_EOF;
-    return tls_io_error(error);
+    const XrOsTlsStatus status = tls_io_error(error);
+    return reading && client->transport_eof && status == XR_OS_TLS_IO ? XR_OS_TLS_PROTOCOL : status;
 }
 
 static XrOsTlsStatus tls_shutdown_step(XrOsTlsClient *client) {
