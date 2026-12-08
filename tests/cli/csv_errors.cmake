@@ -1,4 +1,4 @@
-if(WIN32 AND TARGET xray)
+if(TARGET xray)
     add_test(NAME test_csv_typed_errors
         COMMAND ${XRAY_PYTHON} -X utf8 "${PROJECT_SOURCE_DIR}/tests/cli/test_csv_errors.py"
             --root "${PROJECT_SOURCE_DIR}" --binary $<TARGET_FILE:xray>

@@ -129,6 +129,7 @@
     "test_lir_cli_encoding_public",
     "test_lir_cli_compress_writers",
     "test_lir_cli_compress_readers",
+    "test_csv_typed_errors",
     "test_lir_cli_json_parse_numbers",
     "test_lir_cli_json_parse_bool",
     "test_lir_cli_json_parse_string",
