@@ -355,7 +355,7 @@ def main() -> None:
                      "public_inspection", "partial_global", "partial_string", "comptime_inspection", "nullable_layers",
                      "scalar_array", "scalar_callable", "class_field", "class_field_inherited",
                      "owned_string_aggregate", "record_i64_array", "record_string_array",
-                     "recursive_container", "recursive_array_append", "recursive_map_local",
+                     "recursive_container", "class_field_recursive", "recursive_array_append", "recursive_map_local",
                      "object_iteration_snapshot",
                      "map_reads", "map_state_and_call", "map_state_edits", "map_snapshots", "map_records",
                      "invoke_owned_record", "invoke_dynamic_result", "decode_exact", "invoke_owned_input",
