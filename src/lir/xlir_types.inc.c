@@ -1238,8 +1238,8 @@ XR_FUNC bool xr_lir_inline_aggregate_type(const XrLirModule *m, XrLirType type) 
         if (data.shape.kind == XR_LIR_TYPE_TUPLE) return true;
         if (data.shape.kind != XR_LIR_TYPE_NULLABLE || data.shape.element >= type) return false;
         if (data.layout.managed) return true;
-        /* A checked enum payload keeps its canonical inline layout when wrapped in an optional. */
-        if (xr_lir_class_enum_payload(m, data.shape.element)) return true;
+        /* Named error sums and stored enum payloads retain their inline layouts when optional. */
+        if (lir_payloadless_nominal_enum(m, data.shape.element) || xr_lir_class_enum_payload(m, data.shape.element)) return true;
         type = data.shape.element;
     }
     return false;
