@@ -23,9 +23,9 @@ class _SpinLock {
     unlock() { this._held.store(false, Ordering.Release) }
 }
 
-export class Semaphore {
-    private _available: Atomic<i64>
-    private _closed: Atomic<bool>
+export class Semaphore implements Sendable {
+    private const _available: Atomic<i64>
+    private const _closed: Atomic<bool>
 
     init(permits: i64) {
         this._available = Atomic<i64>(permits > 0 ? permits : 0)
@@ -380,21 +380,26 @@ export class RwLock<T> {
 }
 
 // Once — run a body exactly once across repeated calls, even under contention.
-export class Once {
-    _sem: Semaphore
-    _done: bool
+export final class Once implements Sendable {
+    private const _busy: Atomic<bool>
+    private const _done: Atomic<bool>
 
     init() {
-        this._sem = Semaphore(1)
-        this._done = false
+        this._busy = Atomic<bool>(false)
+        this._done = Atomic<bool>(false)
     }
 
     call(body: fn()) {
-        this._sem.acquire()
-        defer { this._sem.release() }
-        if (!this._done) {
+        if (this._done.load(Ordering.Acquire)) { return }
+        while (true) {
+            const (_, acquired) = this._busy.compareExchange(false, true, Ordering.AcquireRelease)
+            if (acquired) { break }
+            time.sleep(1)
+        }
+        defer { this._busy.store(false, Ordering.Release) }
+        if (!this._done.load(Ordering.Acquire)) {
             body()
-            this._done = true
+            this._done.store(true, Ordering.Release)
         }
     }
 }

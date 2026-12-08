@@ -40,6 +40,11 @@
     "stdout": "3\n4\n9\n",
     "stderr": ""
   },
+  "sync_shared_primitives": {
+    "exit": 0,
+    "stdout": "true\n2\ntrue\n1\n0\n0\nfalse\n",
+    "stderr": ""
+  },
   "countdown_latch_worker": {
     "exit": 0,
     "stdout": "1\nfalse\n0\n21\ntrue\ntrue\ntrue\n0\n23\n1\nfalse\n0\nfalse\n",
