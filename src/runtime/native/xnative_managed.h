@@ -139,6 +139,11 @@ XR_FUNC XrtManagedOps *xrt_billing_kind_ops_dynamic(XrtBillingOwner *, XrtOwnerK
 XR_FUNC bool xrt_managed_owner_kind(const XrtManagedHeader *, XrtOwnerKind);
 XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_dynamic(XrtBillingOwner *,
     const XrtRuntimeTypeSpec *, XrtManagedPayloadOwners, XrtRuntimeTypePlan **);
+/* This infallible callback makes a local payload safe for foreign retirement.
+ * It runs at publication commit, before its reference count is shared. */
+typedef void (*XrtManagedSharePayload)(void *);
+XR_FUNC XrtManagedStatus xrt_runtime_type_plan_new_shared_payload(XrtBillingOwner *,
+    const XrtRuntimeTypeSpec *, XrtManagedPayloadOwners, XrtManagedSharePayload, XrtRuntimeTypePlan **);
 /* Potential pointer lanes occupy the ordinary physical slots. The predicate
  * reads only a separate, initialized discriminator at a trusted layout
  * offset. Inactive lanes may contain scalar bits and never own a reference.

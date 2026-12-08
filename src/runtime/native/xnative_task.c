@@ -331,6 +331,7 @@ static void report_task_source(const XrtScheduler *s, uint32_t source, const cha
 }
 static void sched_halt_update(XrtScheduler *);
 static bool sched_halted(const XrtScheduler *);
+static void drain_foreign_task_owners(XrtScheduler *);
 /* An unobserved panic belongs to the root execution. Hold its original
  * failure until a safe scheduler boundary, outside any worker landing pad. */
 static void report_unobserved(XrtScheduler *s,XrtTask *t) {
@@ -369,8 +370,11 @@ static void raise_unobserved(XrtScheduler *s) {
     /* The halt flag follows the unobserved failure. A failure this thread
      * recorded is visible to it; one recorded elsewhere is raised at a
      * later boundary. */
-    if (!s || !sched_halted(s)) return;
-    if (xrt_task_dispatch_driving(s) || xrt_execution_tasks()!=s) return;
+    if (!s) return;
+    bool queued = atomic_load_explicit(&s->foreign_owner_releases, memory_order_acquire) && xrt_execution_root_driver(s);
+    if ((!queued && !sched_halted(s)) || xrt_task_dispatch_driving(s) || xrt_execution_tasks() != s) return;
+    if (queued) drain_foreign_task_owners(s);
+    if (!sched_halted(s)) return;
     xrt_sched_lock(s);
     XrtTask *failure=s->unobserved;
     s->unobserved=NULL;
@@ -583,6 +587,38 @@ static XrtManagedStatus release_owner(XrtScheduler *s, XrtTaskHandle id) {
     if (count_release(&t->owners,&status)) owners_gone(s,t);
     return status;
 }
+/* A managed backing can have an owner on a native thread with no execution
+ * binding. Its last raw owner transfers the record pin to the entry queue,
+ * without cancelling a Promise or dropping a locally counted result here. */
+static XrtManagedStatus release_shared_task_owner(XrtScheduler *s, XrtTaskHandle id) {
+    if (xrt_execution_tasks() == s) return release_owner(s, id);
+    XrtTask *task = task_of(s, id);
+    if (!task) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status;
+    if (!count_release(&task->owners, &status)) return status;
+
+    xrt_sched_lock(s);
+    if (s->foreign_owner_tail) s->foreign_owner_tail->foreign_release_next = task;
+    else atomic_store_explicit(&s->foreign_owner_releases, task, memory_order_release);
+    s->foreign_owner_tail = task;
+    xrt_sched_wake_root(s);
+    xrt_sched_unlock(s);
+    return status;
+}
+
+static void drain_foreign_task_owners(XrtScheduler *s) {
+    xrt_sched_lock(s);
+    XrtTask *task = atomic_exchange_explicit(&s->foreign_owner_releases, NULL, memory_order_acquire);
+    s->foreign_owner_tail = NULL;
+    xrt_sched_unlock(s);
+    while (task) {
+        XrtTask *next = task->foreign_release_next;
+        task->foreign_release_next = NULL;
+        owners_gone(s, task);
+        task = next;
+    }
+}
+
 /* A verified exit keeps its original failure. Retirement still reports
  * unrelated failures, but this edge does not raise them. */
 XR_FUNC XrtManagedStatus xrt_sched_unwind_release(XrtScheduler *s, XrtTaskHandle id) {
@@ -1704,6 +1740,7 @@ static void alive_watch_stop(XrtScheduler *s) {
 }
 
 XR_FUNC XrtManagedStatus xrt_sched_settle(XrtScheduler *s) {
+    if (atomic_load_explicit(&s->foreign_owner_releases, memory_order_acquire)) drain_foreign_task_owners(s);
     XrtManagedStatus status = XRT_MANAGED_OK;
     atomic_store_explicit(&s->awaiting_foreground,true,memory_order_seq_cst);
     if (!foreground_done(s) && xrt_sched_has_runnable(s)) {
@@ -2444,6 +2481,7 @@ XR_FUNC XrtManagedStatus xrt_sched_handles_lease(XrtScheduler *s, void **empty) 
     XrtManagedStatus status = task_array_setup(s, XRT_VALUE_ARRAY_TASK_UNIT, &domain);
     if (status != XRT_MANAGED_OK) return status;
     if (!task_array_domain_retain(domain)) return XRT_MANAGED_REFCOUNT;
+    task_array_share_scheduler(s);
     *empty = domain;
     return XRT_MANAGED_OK;
 }
@@ -2464,7 +2502,7 @@ XR_FUNC void xrt_sched_handles_release(void *lease, const XrtTaskHandle *ids, ui
     XrtScheduler *s = count ? task_array_domain_enter(domain) : NULL;
     if (s) {
         for (uint32_t i = 0; i < count; ++i)
-            XR_CHECK(release_owner(s, ids[i]) == XRT_MANAGED_OK, "a lease releases each handle once");
+            XR_CHECK(release_shared_task_owner(s, ids[i]) == XRT_MANAGED_OK, "a lease releases each handle once");
         task_array_domain_leave(domain);
     }
     task_array_domain_drop(domain);

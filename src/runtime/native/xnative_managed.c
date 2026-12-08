@@ -37,6 +37,7 @@ struct XrtRuntimeTypePlan {
     XrtBillingOwner *billing;
     XrtRuntimeTypeSpec spec;
     XrtManagedPayloadOwners payload_owners;
+    XrtManagedSharePayload share_payload;
     XrtManagedChildActive child_active;
     size_t owned_tail_length_offset;
     bool synchronized;
@@ -504,6 +505,7 @@ XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops_dynamic(XrtBillingOwner *owner, X
             slot->plan.billing = owner;
             slot->plan.spec = *spec;
             slot->plan.payload_owners = owners;
+            slot->plan.share_payload = NULL;
             slot->plan.owned_tail_length_offset = SIZE_MAX;
             slot->plan.synchronized = false;
             slot->plan.value = false;
@@ -555,6 +557,7 @@ static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtR
     atomic_init(&plan->references, -1);
     plan->billing = owner; plan->spec = *spec;
     plan->payload_owners = payload_owners;
+    plan->share_payload = NULL;
     plan->child_active = child_active;
     plan->owned_tail_length_offset = owned_tail_length_offset;
     plan->synchronized = synchronized;
@@ -587,6 +590,14 @@ XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_dynamic(XrtBillingOwner *o
     const XrtRuntimeTypeSpec *spec, XrtManagedPayloadOwners payload_owners, XrtRuntimeTypePlan **output) {
     if (!spec || !spec->drop_payload || spec->thaw_payload || !payload_owners) return XRT_MANAGED_ARGUMENT;
     return runtime_type_plan_new(owner, spec, SIZE_MAX, false, false, payload_owners, NULL, output);
+}
+XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_shared_payload(XrtBillingOwner *owner,
+    const XrtRuntimeTypeSpec *spec, XrtManagedPayloadOwners payload_owners,
+    XrtManagedSharePayload share_payload, XrtRuntimeTypePlan **output) {
+    if (!share_payload) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status = xrt_runtime_type_plan_new_dynamic(owner, spec, payload_owners, output);
+    if (status == XRT_MANAGED_OK) (*output)->share_payload = share_payload;
+    return status;
 }
 XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_tagged(XrtBillingOwner *owner,
     const XrtRuntimeTypeSpec *spec, XrtManagedChildActive child_active, XrtRuntimeTypePlan **output) {

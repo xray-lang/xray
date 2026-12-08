@@ -89,6 +89,10 @@ struct XrtScheduler {
     XrtTaskBinding *root_bindings;
     /* Published once under the scheduler lock; any runner may read them. */
     struct XrtTaskArrayDomain *_Atomic task_arrays[3];
+    /* An external finalizer transfers the last owner's pin to this list.
+     * The entry drops it so locally counted Task payloads stay on their executor. */
+    XrtTask *_Atomic foreign_owner_releases;
+    XrtTask *foreign_owner_tail;
     XrtManagedOps *failure_snapshot_ops;
     const XrtSourceMap *sources;
     /* Frames made by a thread that held no processor of this execution;

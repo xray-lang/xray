@@ -63,7 +63,7 @@ static void task_array_drop_rows(XrtManagedHeader *owner, void *context) {
      * an unobserved failure until the next ordinary scheduler boundary. */
     while (array->length) {
         XrtTaskHandle id = task_array_row(array,--array->length);
-        XR_CHECK(release_owner(s,id) == XRT_MANAGED_OK,"each initialized task row owns one handle");
+        XR_CHECK(release_shared_task_owner(s,id) == XRT_MANAGED_OK,"each initialized task row owns one handle");
     }
     task_array_domain_leave(domain);
 }
@@ -71,7 +71,16 @@ static void task_array_drop_rows(XrtManagedHeader *owner, void *context) {
  * cancelled, and either can happen on another runner. Its reference is
  * therefore shared: a local count belongs to the thread that holds it. The
  * rows are handles, so the array is a leaf and needs no graph publication. */
-static bool task_array_retain_shared(XrtManagedHeader *owner) {
+static void task_array_share_scheduler(XrtScheduler *s) {
+    XrtSchedCore *core = s->core;
+    if (!core->hold.solo) return;
+    xrt_core_lock(core);
+    sched_leave_solo(core);
+    xrt_core_unlock(core);
+}
+
+static bool task_array_retain_shared(XrtScheduler *s, XrtManagedHeader *owner) {
+    task_array_share_scheduler(s);
     return xr_signed_rc_retain_published_leaf(&owner->references);
 }
 static unsigned task_array_family(XrtValueKind kind) {
@@ -92,6 +101,13 @@ static XrtManagedStatus task_array_publication_owners(XrtManagedHeader *owner, v
         &s->task_arrays[task_array_family(domain->kind)], memory_order_acquire);
     return domain == registered ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
 }
+static void task_array_share_payload(void *context) {
+    const XrtTaskArrayDomain *domain = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    XR_CHECK(s && s == domain->scheduler, "the origin execution commits its own Task Array publication");
+    task_array_share_scheduler(s);
+}
+
 static XrtManagedStatus task_array_create(XrtScheduler *, XrtValueKind, unsigned, XrtTaskArrayDomain **);
 static XrtManagedStatus task_array_setup(XrtScheduler *s, XrtValueKind kind, XrtTaskArrayDomain **out) {
     if (!xrt_value_kind_is_task_array(kind)) return XRT_MANAGED_ARGUMENT;
@@ -118,7 +134,7 @@ static XrtManagedStatus task_array_create(XrtScheduler *s, XrtValueKind kind, un
     }
     XrtTaskArrayDomain *domain = block;
     *domain = (XrtTaskArrayDomain){.billing=s->billing,.scheduler=s,.kind=kind};
-    xr_signed_rc_initialize(&domain->references);
+    atomic_init(&domain->references, -1);
     atomic_init(&domain->uses, 0);
     const XrtRuntimeTypeSpec spec = {
         .fixed_size=sizeof(XrtArrayBacking),.alignment=_Alignof(XrtArrayBacking),
@@ -126,7 +142,8 @@ static XrtManagedStatus task_array_create(XrtScheduler *s, XrtValueKind kind, un
         .code={domain,task_array_domain_retain,task_array_domain_drop},.drop_payload=task_array_drop_rows
     };
     XrtRuntimeTypePlan *plan = NULL;
-    status = xrt_runtime_type_plan_new_dynamic(s->billing, &spec, task_array_publication_owners, &plan);
+    status = xrt_runtime_type_plan_new_shared_payload(s->billing, &spec,
+        task_array_publication_owners, task_array_share_payload, &plan);
     if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(s->billing,plan,&domain->ops);
     if (plan) xrt_runtime_type_plan_drop(plan);
     /* Stored and returned apart: MSVC gives an assignment to an atomic object
@@ -157,6 +174,8 @@ static void task_array_detach(XrtScheduler *s) {
     }
 }
 static XrtManagedStatus task_array_append_row(XrtScheduler *s, XrtArrayBacking *array, XrtTaskHandle id) {
+    if (!id || id == XRT_TASK_PARKED || id == XRT_TASK_YIELD || id->scheduler != s)
+        return XRT_MANAGED_ARGUMENT;
     XrtManagedStatus status = xrt_sched_retain(s,id);
     if (status == XRT_MANAGED_OK) {
         memcpy(array->elements + array->length * sizeof(id), &id, sizeof(id));
