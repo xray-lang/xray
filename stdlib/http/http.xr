@@ -1617,8 +1617,10 @@ class _HttpRequestUrl {
 
 // HttpRequest is the typed server handler input. Query parameters preserve
 // duplicates through url.QueryParams; route parameters are available by name.
-fn jsonBodyText(body: Array<u8>) -> string? {
-    return try? string.fromUtf8(body[:])
+fn jsonBodyText(body: Array<u8>) throws(JSON.ParseError) -> string {
+    const text = try? string.fromUtf8(body[:])
+    if (text == null) { throw JSON.ParseError.InvalidSyntax }
+    return text!
 }
 
 export class HttpRequest {
@@ -1650,18 +1652,19 @@ export class HttpRequest {
 
     text() -> string { return string.fromUtf8(this.body[:]) }
 
-    json<T: JSON.Decodable>() -> T { return JSON.parse<T>(this.text()) }
+    json<T: JSON.Decodable>() throws(JSON.ParseError) -> T {
+        const text = try jsonBodyText(this.body)
+        return try JSON.parse<T>(text)
+    }
 
     jsonObject() throws(JSON.ParseError) -> JSON.Object {
-        const text = jsonBodyText(this.body)
-        if (text == null) { throw JSON.ParseError.InvalidSyntax }
-        return try JSON.parseObject(text!)
+        const text = try jsonBodyText(this.body)
+        return try JSON.parseObject(text)
     }
 
     jsonValue() throws(JSON.ParseError) -> JSON.Value {
-        const text = jsonBodyText(this.body)
-        if (text == null) { throw JSON.ParseError.InvalidSyntax }
-        return try JSON.parseValue(text!)
+        const text = try jsonBodyText(this.body)
+        return try JSON.parseValue(text)
     }
 
     jsonWithRest<T: JSON.Decodable>() -> JSON.WithRest<T> {
@@ -1696,18 +1699,19 @@ export class HttpResponse {
 
     text() -> string { return string.fromUtf8(this.body[:]) }
 
-    json<T: JSON.Decodable>() -> T { return JSON.parse<T>(this.text()) }
+    json<T: JSON.Decodable>() throws(JSON.ParseError) -> T {
+        const text = try jsonBodyText(this.body)
+        return try JSON.parse<T>(text)
+    }
 
     jsonObject() throws(JSON.ParseError) -> JSON.Object {
-        const text = jsonBodyText(this.body)
-        if (text == null) { throw JSON.ParseError.InvalidSyntax }
-        return try JSON.parseObject(text!)
+        const text = try jsonBodyText(this.body)
+        return try JSON.parseObject(text)
     }
 
     jsonValue() throws(JSON.ParseError) -> JSON.Value {
-        const text = jsonBodyText(this.body)
-        if (text == null) { throw JSON.ParseError.InvalidSyntax }
-        return try JSON.parseValue(text!)
+        const text = try jsonBodyText(this.body)
+        return try JSON.parseValue(text)
     }
 
     jsonWithRest<T: JSON.Decodable>() -> JSON.WithRest<T> {
