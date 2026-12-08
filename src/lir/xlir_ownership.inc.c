@@ -387,9 +387,9 @@ static bool lir_plan_slice_boundary(XrLirOwnershipPlan *plan, const XrLirModule 
 static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *plan,
     const XrLirCallableFacts *callables, const XrLirBlockConstructionFacts *fresh,
     const uint32_t *functions, uint32_t function_count, XrLirDiagnostic *d) {
-    uint32_t count = functions ? function_count : m->function_count;
-    for (uint32_t i = 0; i < count; ++i) {
-        uint32_t function = functions ? functions[i] : i + 1;
+    uint32_t selected_count = functions ? function_count : m->function_count;
+    for (uint32_t index = 0; index < selected_count; ++index) {
+        uint32_t function = functions ? functions[index] : index + 1;
         XR_DCHECK(function && function <= m->function_count, "ownership collection follows verified function IDs");
         const XrLirFunctionData *f = &m->functions[function - 1];
         /* Only the private, already-finished receiver uses its immutable cache.

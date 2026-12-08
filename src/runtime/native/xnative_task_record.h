@@ -76,7 +76,6 @@ struct XrtTask {
      * handle remains and one until its run finishes; whoever drops the last
      * reference retires it, so the record is destroyed exactly once. */
     _Atomic(uint32_t) owners, refs;
-    XrtTask *foreign_release_next;
     uint32_t argument_count;
     _Atomic(bool) started;
     /* TASK_LIFE_* bits: see task_watch. */
@@ -98,6 +97,7 @@ struct XrtTask {
     /* The private wakeup word: see XRT_PARK_IDLE. The running task writes
      * the revocation of its registration before it arms the word. */
     _Atomic(uint64_t) park;
+    XrtTask *foreign_release_next;
     XrtParkRevoke park_revoke;
     void *park_context;
     /* The task's held channel waiter, made by its first blocking i64
