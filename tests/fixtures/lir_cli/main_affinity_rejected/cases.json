@@ -1,4 +1,7 @@
 {
+  "state_and_local_var": {
+    "source_error": ":5:5: error: Cell captures cannot cross a Task boundary"
+  },
   "worker_starts_main": {
     "source_error": ":8:5: error: GO target requires the current instance root execution"
   }

@@ -326,6 +326,19 @@ static uint32_t rbc_worker_arguments(const XrRbcFunction *worker) {
         rbc_register_kind(worker, worker->parameter_count - 1) == XR_RBC_STATE);
 }
 
+/* A direct spawn has no closure environment. Only the sealed callable's
+ * trailing module State can be supplied by the execution starting the task. */
+static bool rbc_state_only_worker(const XrRbcModule *module, uint32_t target) {
+    const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(module);
+    if (!owner || !module->state_spec || !owner->entries || target >= owner->entry_count ||
+        target >= module->function_count) return false;
+    const XrRbcFunction *worker = &module->functions[target];
+    const XrRbcCallableEntry *entry = &owner->entries[target];
+    return worker->state_capture && !worker->capture_count && worker->callable &&
+        worker->parameter_count && rbc_worker_arguments(worker) == worker->parameter_count - 1u &&
+        entry->kind == XR_RBC_CALLABLE_ENTRY_CODE && entry->producer == owner &&
+        entry->physical_function == target && entry->callable == worker->callable;
+}
 
 #include "xrbc_array_admission.inc.c"
 
@@ -590,7 +603,8 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         if (function->register_kinds[a] == XR_RBC_TASK_STRING || function->register_kinds[a] == XR_RBC_TASK_ARRAY_I64 || (count < worker->parameter_count && !module->state_spec) || worker->unit_result != (function->register_kinds[a] == XR_RBC_TASK_UNIT) ||
             worker->parameter_count > XR_RBC_REGISTER_PARAMETER_MAX ||
             count > registers - a - 1 || worker->result_kind != XR_RBC_BITS ||
-            worker->capture_count || worker->state_capture || worker->cleanup_only || worker->generator_element ||
+            worker->capture_count || (worker->state_capture && !rbc_state_only_worker(module, index)) ||
+            worker->cleanup_only || worker->generator_element ||
             worker->spill_parameter_count || worker->aggregate_parameter_count || worker->aggregate_result_type ||
             rbc_requires_typed_call(module, index)) return false;
         const XrRbcCallableType *signature = worker->callable ?
@@ -1097,6 +1111,8 @@ static void rbc_scalar_activation_drop(void *context) {
 static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *module, XrRbcStack *stack, uint32_t worker,
     const int64_t *arguments, uint32_t count, uint32_t source, XrtTaskScope *scope, XrtTaskHandle *output, bool main) {
     const XrRbcFunction *function=&module->functions[worker];
+    /* The scheduler resolves this ordinal in its task owner's Program. */
+    if (function->state_capture && module != stack->task_owner->module) return XRT_MANAGED_ARGUMENT;
     const char *name=function->task_name_length ? function->task_name : NULL;
     if (main)
         return xrt_sched_spawn_main_at(stack->scheduler,xr_rbc_task_start,stack->task_owner,worker,arguments,count,
@@ -1168,7 +1184,7 @@ typedef struct RbcPrepareRequest {
      * its scheduler: they are shared with every other task and outlive it. */
     XrtLiteralRegistry *literals;
     RbcTaskArguments *task_arguments;
-    bool parallel;
+    bool parallel, direct_task;
 } RbcPrepareRequest;
 static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution **output) {
     const XrRbcModule *module=request->module;
@@ -1195,6 +1211,11 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     bool session_state = request->shared_state && function->parameter_count &&
         rbc_register_kind(function, function->parameter_count - 1) == XR_RBC_STATE;
     bool inject_state = !owned && module->state_spec && (entry == module->state_entry || session_state);
+    if (function->state_capture) {
+        if (!inject_state) return XR_RBC_INVALID;
+        if (!request->parallel &&
+            !(request->direct_task && session_state && rbc_state_only_worker(module, entry))) return XR_RBC_INVALID;
+    }
     const XrRbcValueCode *value_code=xr_rbc_module_value_code(module,entry);
     uint32_t worker_error_type = request->task_arguments ? request->task_arguments->error_type : 0;
     if (worker_error_type != (value_code ? value_code->error_type : 0) ||
@@ -1220,7 +1241,6 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     if (function->result_kind == XR_RBC_SLICE_I64 || function->result_kind == XR_RBC_BOXED ||
         rbc_callable_home_type(image, result_type) || result_kind==XRT_VALUE_CLASS ||
         (!owned && !request->task_arguments && !request->parallel && function->capture_count) ||
-        (function->state_capture && (!request->parallel || !inject_state)) ||
         function->aggregate_parameter_count || (inject_state && !function->parameter_count) ||
         (inline_result && (function->aggregate_result_type || function->result_kind != XR_RBC_BITS ||
             !xr_rbc_module_code_owner(module))) ||
@@ -2388,7 +2408,7 @@ static XrtTaskStep xr_rbc_task_start(void *context, uint32_t worker, const int64
     uint64_t bits[XR_RBC_REGISTER_PARAMETER_MAX];
     for (uint32_t a = 0; a < count; ++a) memcpy(&bits[a], &arguments[a], sizeof(bits[a]));
     RbcPrepareRequest request = {.module=owner->module, .entry=worker, .arguments=bits,
-        .argument_count=count, .locations=owner->pending->locations,
+        .direct_task=true, .argument_count=count, .locations=owner->pending->locations,
         .shared_layout=owner->task_state ? owner->layout : NULL,
         .shared_state=xrt_native_task_is_main() ? owner->task_state : xrt_module_worker_view(owner->task_state),
         .literals=xrt_native_values_literals(scheduler->values), .monitoring_parent=scheduler->values};
