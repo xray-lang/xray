@@ -590,7 +590,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         if (function->register_kinds[a] == XR_RBC_TASK_STRING || function->register_kinds[a] == XR_RBC_TASK_ARRAY_I64 || (count < worker->parameter_count && !module->state_spec) || worker->unit_result != (function->register_kinds[a] == XR_RBC_TASK_UNIT) ||
             worker->parameter_count > XR_RBC_REGISTER_PARAMETER_MAX ||
             count > registers - a - 1 || worker->result_kind != XR_RBC_BITS ||
-            worker->capture_count || worker->state_capture || worker->cleanup_only || worker->generator ||
+            worker->capture_count || worker->state_capture || worker->cleanup_only || worker->generator_element ||
             worker->spill_parameter_count || worker->aggregate_parameter_count || worker->aggregate_result_type ||
             rbc_requires_typed_call(module, index)) return false;
         const XrRbcCallableType *signature = worker->callable ?
@@ -660,7 +660,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
                 a >= registers || rbc_register_kind(function, a) != XR_RBC_BITS)) return false;
         break;
     case XR_RBC_TASK_YIELD:
-        return xr_rbc_module_code_owner(module) && !function->cleanup_only && !function->generator && !a && !b && !c;
+        return xr_rbc_module_code_owner(module) && !function->cleanup_only && !function->generator_element && !a && !b && !c;
     case XR_RBC_SLEEP_GUARD: case XR_RBC_SLEEP_RAISE:
         if (!xr_rbc_module_code_owner(module) ||
             function->spill_count - function->reference_spill_count - function->spill_parameter_count <
@@ -701,7 +701,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_CALL:
         if (a >= registers || index >= module->function_count ||
             rbc_requires_typed_call(module,index) ||
-            module->functions[index].callable || module->functions[index].generator ||
+            module->functions[index].callable || module->functions[index].generator_element ||
             module->functions[index].aggregate_parameter_count || module->functions[index].aggregate_result_type ||
             a + 1 + module->functions[index].parameter_count != registers) return false;
         break;
@@ -760,6 +760,8 @@ static XrRbcStatus xr_rbc_module_valid(const XrRbcModule *module) {
     const XrRbcCodeOwner *owner=xr_rbc_module_code_owner(module);
     for (size_t f = 0; f < module->function_count; ++f) {
         const XrRbcFunction *function=&module->functions[f];
+        if (function->generator_element && (!owner || (function->generator_element != XRT_VALUE_I64 &&
+            function->generator_element != XRT_VALUE_RUNE))) return XR_RBC_INVALID;
         if ((function->cleanup_only && !owner) || (!xr_rbc_function_valid(function) &&
             !xr_rbc_typed_container_function_valid(module,function))) return XR_RBC_INVALID;
     }
@@ -1889,7 +1891,8 @@ static void rbc_generator_construct(XrRbcStack *stack, RbcValueActivation *activ
                 sizeof(generator->arguments[p]));
     }
     size_t slot = rbc_value_home(activation->code, access.result)->first_owner;
-    xrt_native_iterator_i64_new(activation->frame, slot, &rbc_generator_producer, generator, source);
+    bool rune = stack->task_owner->module->functions[access.index].generator_element == XRT_VALUE_RUNE;
+    xrt_native_iterator_producer_new(activation->frame, slot, rune, &rbc_generator_producer, generator, source);
 }
 
 /* The queue owns this capture until the first callback returns. A resumed

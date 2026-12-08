@@ -246,6 +246,7 @@ static bool lower_view_store(LowerFunction *, uint32_t, XrLirValue);
 static bool lower_value(LowerFunction *, uint32_t, XrLirValue *);
 static XrLirType lower_iterator_type(const Lower *, XrXirType);
 static bool lower_generator_body(const Lower *, uint32_t);
+static XrLirType lower_generator_element(const Lower *, uint32_t);
 static bool lower_iterator_pull(XrXirOp);
 static bool lower_iterator_cleanup_helper(const Lower *, uint32_t);
 static bool lower_region_capture(const LowerFunction *, uint32_t, uint32_t);
@@ -3713,7 +3714,7 @@ static bool lower_declare_function(Lower *c, uint32_t index, const uint32_t *con
                               .parameters = parameters,
                               .parameter_count = count,
                               .result = lower_generator_body(c, index) ? XR_LIR_UNIT : lower_type(c, f->result),
-                              .generator = lower_generator_body(c, index) ? XR_LIR_I64 : XR_LIR_TYPE_INVALID,
+                              .generator = lower_generator_element(c, index),
                               .callable_parameters=contracts,
                               .callable_parameter_count=contract_count,
                               .consumed_parameters = consumed_formals, .consumed_parameter_count = consumed_count};

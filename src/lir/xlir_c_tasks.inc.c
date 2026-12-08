@@ -795,7 +795,8 @@ static void c_task_frame(LirC *c) {
         }
         bool local_home = !c->task_live[id].spilled && c->homes &&
             (c->homes->values[id].value_home || c->homes->values[id].owner_count);
-        if (type != XR_LIR_FUNCTION_SCOPE && !c_task_callable_parameter(c,id) && !local_home && !optional_i64 && !c_direct_step_tuple(c->request->module, type) && !channel_result && !channel_record && !local_only && !local_error && !state && !managed_leaf && type != XR_LIR_TASK_GROUP && !xr_lir_task_handle(type) && !(type >= XR_LIR_I1 && type <= XR_LIR_F64)) {
+        bool scalar = (type >= XR_LIR_I1 && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
+        if (type != XR_LIR_FUNCTION_SCOPE && !c_task_callable_parameter(c,id) && !local_home && !optional_i64 && !c_direct_step_tuple(c->request->module, type) && !channel_result && !channel_record && !local_only && !local_error && !state && !managed_leaf && type != XR_LIR_TASK_GROUP && !xr_lir_task_handle(type) && !scalar) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation with managed or borrowed local storage");
             return;
         }
@@ -1209,8 +1210,9 @@ static void c_generator_instruction(LirC *c, const XrLirInstructionView *v) {
         const XrLirFunctionData *body = &c->request->module->functions[v->callee - 1];
         bool typed = c_generator_string_parameters(v->operand_count, body->parameter_types);
         c_values_ensure(c, site);
-        c_format(c, "    xrt_native_generator_%s_new(xrl_frame, %zu, %s%" PRIu32 ", ",
-            typed ? "arguments" : "i64", c->homes->values[v->result].first_owner,
+        c_format(c, "    xrt_native_generator_%s_new(xrl_frame, %zu, %s, %s%" PRIu32 ", ",
+            typed ? "arguments" : "scalars", c->homes->values[v->result].first_owner,
+            body->generator == XR_LIR_RUNE ? "true" : "false",
             typed ? "xrl_mixed_start" : "xrl_start", v->callee);
         if (typed) c_task_mixed_arguments(c, v, body->parameter_types);
         else if (v->operand_count) {

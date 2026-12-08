@@ -33,7 +33,7 @@ typedef struct XrtIteratorProducer {
 
 /* Construct an Iterator in the frame slot. It owns the state from here on,
  * also when construction fails. */
-XRAY_API void xrt_native_iterator_i64_new(struct XrtManagedFrame *frame, size_t slot,
+XRAY_API void xrt_native_iterator_producer_new(struct XrtManagedFrame *frame, size_t slot, bool rune,
     const XrtIteratorProducer *producer, void *state, uint32_t source_id);
 XRAY_API bool xrt_native_iterator_i64_has_next(XrtManagedHeader *iterator, uint32_t source_id);
 XRAY_API int64_t xrt_native_iterator_i64_next(XrtManagedHeader *iterator, uint32_t source_id);
@@ -51,9 +51,9 @@ typedef XrtTaskStep (*XrtGeneratorStart)(const int64_t *arguments, uint32_t coun
  * as long as the Iterator that owns it, also past the scheduler's teardown. */
 XRAY_API void *xrt_native_generator_frame_allocate(size_t size, uint32_t source_id);
 XRAY_API void xrt_native_generator_frame_free(void *frame);
-XRAY_API void xrt_native_generator_i64_new(struct XrtManagedFrame *frame, size_t slot, XrtGeneratorStart start,
+XRAY_API void xrt_native_generator_scalars_new(struct XrtManagedFrame *frame, size_t slot, bool rune, XrtGeneratorStart start,
     const int64_t *arguments, uint32_t count, uint32_t source_id);
-XRAY_API void xrt_native_generator_arguments_new(struct XrtManagedFrame *frame, size_t slot,
+XRAY_API void xrt_native_generator_arguments_new(struct XrtManagedFrame *frame, size_t slot, bool rune,
     XrtNativeTaskOwnedStart start, const XrtTaskArgument *arguments, uint32_t count, uint32_t source_id);
 
 #ifdef __cplusplus

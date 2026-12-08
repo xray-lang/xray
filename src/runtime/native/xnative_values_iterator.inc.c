@@ -8,12 +8,13 @@
  * The Iterator caches at most one element. Its producer runs only inside
  * hasNext() or next() on the consumer's thread; a release, from close or
  * from the last drop, frees the producer's state without running its code.
- * A generator body holds no managed value across a yield. A Rune cursor
- * instead keeps one immutable String and advances its byte offset in place.
+ * A generator frame owns its parked values. A String Rune cursor keeps
+ * one immutable String and advances its byte offset in place.
  */
 #include "xray_native_iterator.h"
 
 enum { ITERATOR_READY, ITERATOR_CACHED, ITERATOR_DONE };
+typedef enum { ITERATOR_I64_PRODUCER, ITERATOR_RUNE_PRODUCER, ITERATOR_STRING_RUNES } NativeIteratorKind;
 
 typedef struct NativeIterator {
     XrtManagedHeader header;
@@ -29,12 +30,12 @@ typedef struct NativeIterator {
     } input;
     int64_t element;
     uint8_t phase;
-    bool rune;
+    NativeIteratorKind kind;
 } NativeIterator;
 
 static void native_iterator_release(NativeIterator *iterator) {
     iterator->phase = ITERATOR_DONE;
-    if (iterator->rune) {
+    if (iterator->kind == ITERATOR_STRING_RUNES) {
         const XrtStringBacking *text = iterator->input.runes.text;
         iterator->input.runes.text = NULL;
         xrt_managed_drop((XrtManagedHeader *)text);
@@ -51,7 +52,7 @@ static void iterator_drop(XrtManagedHeader *owner, void *context) {
 static void iterator_finish(void *context) {
     /* The state is still here only when no Iterator adopted it. */
     NativeIterator *pending = context;
-    if (!pending->rune) native_iterator_release(pending);
+    if (pending->kind != ITERATOR_STRING_RUNES) native_iterator_release(pending);
 }
 static const XrtRuntimeTypeSpec iterator_spec = {
     .fixed_size = sizeof(NativeIterator), .alignment = _Alignof(NativeIterator),
@@ -60,7 +61,7 @@ static const XrtRuntimeTypeSpec iterator_spec = {
 
 static bool iterator_matches(const XrtManagedHeader *owner, bool rune) {
     return owner && xrt_managed_layout_matches_static(owner, &iterator_spec) &&
-        ((const NativeIterator *)owner)->rune == rune;
+        (((const NativeIterator *)owner)->kind != ITERATOR_I64_PRODUCER) == rune;
 }
 XR_FUNC bool xrt_native_iterator_matches(const XrtManagedHeader *owner) {
     return iterator_matches(owner, false);
@@ -75,8 +76,8 @@ static XrtManagedStatus native_iterator_ops(struct XrtNativeValues *values) {
 }
 static XrtManagedStatus iterator_initialize(XrtManagedHeader *owner, void *context) {
     NativeIterator *iterator = (NativeIterator *)owner, *pending = context;
-    iterator->rune = pending->rune;
-    if (pending->rune) {
+    iterator->kind = pending->kind;
+    if (pending->kind == ITERATOR_STRING_RUNES) {
         const XrtStringBacking *text = pending->input.runes.text;
         if (!xrt_managed_retain((XrtManagedHeader *)text)) return XRT_MANAGED_REFCOUNT;
         iterator->input.runes.text = text;
@@ -90,9 +91,10 @@ static XrtManagedStatus iterator_initialize(XrtManagedHeader *owner, void *conte
     return XRT_MANAGED_OK;
 }
 
-XRAY_API void xrt_native_iterator_i64_new(XrtManagedFrame *frame, size_t slot,
+XRAY_API void xrt_native_iterator_producer_new(XrtManagedFrame *frame, size_t slot, bool rune,
     const XrtIteratorProducer *producer, void *state, uint32_t source) {
-    NativeIterator pending = {.input.generator = {producer, state}};
+    NativeIterator pending = {.input.generator = {producer, state},
+        .kind = rune ? ITERATOR_RUNE_PRODUCER : ITERATOR_I64_PRODUCER};
     if (!producer || !producer->resume || !producer->release || !state) {
         if (producer && producer->release && state) producer->release(state);
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
@@ -115,7 +117,7 @@ XRAY_API void xrt_native_iterator_rune_new(XrtManagedFrame *frame, size_t slot,
     if (!owner || !xrt_backing_string_matches((const XrtManagedHeader *)text))
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     XrtManagedStatus status = native_iterator_ops(owner->managed);
-    NativeIterator pending = {.input.runes = {.text = text}, .rune = true};
+    NativeIterator pending = {.input.runes = {.text = text}, .kind = ITERATOR_STRING_RUNES};
     const XrtManagedSlotConstruction init = {.initialize=iterator_initialize,.finish=iterator_finish,.context=&pending};
     if (status == XRT_MANAGED_OK)
         status = xrt_managed_slot_construct(frame, slot, owner->managed->iterator_ops, sizeof(NativeIterator), &init);
@@ -128,8 +130,12 @@ static NativeIterator *native_iterator(XrtManagedHeader *owner, bool rune, uint3
 }
 
 static bool native_iterator_resume(NativeIterator *iterator, int64_t *element, uint32_t source) {
-    if (!iterator->rune)
-        return iterator->input.generator.producer->resume(iterator->input.generator.state, element);
+    if (iterator->kind != ITERATOR_STRING_RUNES) {
+        bool has = iterator->input.generator.producer->resume(iterator->input.generator.state, element);
+        if (has && iterator->kind == ITERATOR_RUNE_PRODUCER)
+            *element = xrt_native_rune_from_i64(*element, source);
+        return has;
+    }
     uint32_t rune = 0;
     bool has = false;
     XrtManagedStatus status = xrt_string_backing_rune_next(iterator->input.runes.text,
@@ -273,7 +279,7 @@ static void native_step_release(void *context) {
 }
 static const XrtIteratorProducer native_step_producer = {native_step_resume, native_step_release};
 
-XRAY_API void xrt_native_generator_i64_new(XrtManagedFrame *frame, size_t slot, XrtGeneratorStart start,
+XRAY_API void xrt_native_generator_scalars_new(XrtManagedFrame *frame, size_t slot, bool rune, XrtGeneratorStart start,
     const int64_t *arguments, uint32_t count, uint32_t source) {
     if (!start || count > XRT_GENERATOR_ARGUMENTS || (count && !arguments))
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
@@ -281,10 +287,10 @@ XRAY_API void xrt_native_generator_i64_new(XrtManagedFrame *frame, size_t slot, 
     producer->start = start;
     producer->count = count;
     if (count) memcpy(producer->arguments.scalars, arguments, (size_t)count * sizeof(*arguments));
-    xrt_native_iterator_i64_new(frame, slot, &native_step_producer, producer, source);
+    xrt_native_iterator_producer_new(frame, slot, rune, &native_step_producer, producer, source);
 }
 
-XRAY_API void xrt_native_generator_arguments_new(XrtManagedFrame *frame, size_t slot,
+XRAY_API void xrt_native_generator_arguments_new(XrtManagedFrame *frame, size_t slot, bool rune,
     XrtNativeTaskOwnedStart start, const XrtTaskArgument *arguments, uint32_t count, uint32_t source) {
     if (!start || !count || count > XRT_GENERATOR_ARGUMENTS || !arguments)
         xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
@@ -301,5 +307,5 @@ XRAY_API void xrt_native_generator_arguments_new(XrtManagedFrame *frame, size_t 
         }
         producer->arguments.typed[producer->retained++] = arguments[a];
     }
-    xrt_native_iterator_i64_new(frame, slot, &native_step_producer, producer, source);
+    xrt_native_iterator_producer_new(frame, slot, rune, &native_step_producer, producer, source);
 }

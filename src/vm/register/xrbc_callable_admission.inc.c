@@ -368,7 +368,7 @@ static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
          * RETURN_ERROR still requires the exact error home at that opcode. */
         bool unit = rbc_callable_unit_result(&type);
         if ((typed ? typed->error_type : 0) != type.error_type ||
-            (type.error_type && (f->capture_count || f->generator ||
+            (type.error_type && (f->capture_count || f->generator_element ||
                 typed->error_unit != unit || f->unit_result != unit || f->aggregate_result_type ||
                 (typed->homes ? typed->homes->landing_parameter != 0 : !unit)))) return false;
         if (type.parameter_count != f->parameter_count - f->capture_count - f->state_capture || f->aggregate_parameter_count ||

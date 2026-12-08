@@ -2411,7 +2411,8 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         .environments=c->environments, .environment_count=(uint32_t)c->environment_count,
         .environment_size=c->environment_size,
         .cleanup_only=c->view.cleanup_owner!=0, .unit_result=c->view.result==XR_LIR_UNIT,
-        .generator=c->view.generator!=XR_LIR_TYPE_INVALID,
+        .generator_element=c->view.generator == XR_LIR_RUNE ? XRT_VALUE_RUNE :
+            c->view.generator == XR_LIR_I64 ? XRT_VALUE_I64 : XRT_VALUE_UNIT,
         .aggregate_result_type=rbc_lir_aggregate_type(c->input, c->view.result) ?
             rbc_lir_aggregate_ordinal(c, c->view.result) + 1 : 0};
     if (target.callable)

@@ -301,11 +301,14 @@ static bool rbc_generator_new_valid(const XrRbcModule *module, const XrRbcValueC
     if (a.index >= module->function_count || !xr_rbc_module_code_owner(module) || a.source || a.other || a.window ||
         a.count > XRT_GENERATOR_ARGUMENTS || (a.count && !caller->arguments) ||
         a.first > caller->argument_count || a.count > caller->argument_count - a.first ||
-        rbc_value_kind(module,caller,a.result) != XRT_VALUE_ITERATOR_I64 || !rbc_value_inline(module,caller,a.result,true))
+        !rbc_value_inline(module,caller,a.result,true))
         return false;
     const XrRbcFunction *body = &module->functions[a.index];
     const XrRbcValueCode *callee = xr_rbc_module_value_code(module, a.index);
-    if (!body->generator || !callee || !body->unit_result || body->parameter_count != a.count ||
+    XrtValueKind iterator = rbc_value_kind(module, caller, a.result);
+    if (!xrt_value_kind_is_iterator(iterator) ||
+        body->generator_element != (iterator == XRT_VALUE_ITERATOR_RUNE ? XRT_VALUE_RUNE : XRT_VALUE_I64) ||
+        !callee || !body->unit_result || body->parameter_count != a.count ||
         body->parameter_count > body->register_count || callee->parameter_count != a.count ||
         (a.count && !callee->parameters) || callee->error_type || body->callable || body->capture_count ||
         body->state_capture || body->cleanup_only || body->spill_parameter_count ||
@@ -339,7 +342,7 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
         a.first > caller->argument_count || a.count > caller->argument_count - a.first) return false;
     const XrRbcFunction *worker = &module->functions[a.index];
     const XrRbcValueCode *callee = xr_rbc_module_value_code(module, a.index);
-    if (worker->parameter_count > worker->register_count || worker->generator) return false;
+    if (worker->parameter_count > worker->register_count || worker->generator_element) return false;
     uint32_t logical = rbc_worker_arguments(worker);
     uint32_t hidden = worker->parameter_count - logical;
     if (!callee) return rbc_task_spawn_handles_valid(module, caller, function, worker, a, logical, hidden);
@@ -1418,7 +1421,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return rbc_stream_valid(module, code, function, a);
     case XR_RBC_VALUE_GENERATOR_YIELD:
         /* The yield parks the body's own private stack, never a caller's. */
-        return function->generator && !a.index && !a.other && !a.window &&
+        return function->generator_element && !a.index && !a.other && !a.window &&
             rbc_value_scalar(code,function,a.source,XR_RBC_BITS) && rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
     case XR_RBC_VALUE_ITERATOR_HAS_NEXT: case XR_RBC_VALUE_ITERATOR_NEXT: case XR_RBC_VALUE_ITERATOR_CLOSE:
         return !a.index && !a.other && !a.window && !a.first && !a.count &&
@@ -1926,7 +1929,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         if (!body || !body->homes || !body->homes->owned_frame_needed ||
             body->parameter_count != 1 || !body->parameters || target->parameter_count != 1 ||
             target->aggregate_size || target->environment_size || target->cell_count || target->spill_count ||
-            target->aggregate_parameter_count || target->aggregate_result_type || target->generator ||
+            target->aggregate_parameter_count || target->aggregate_result_type || target->generator_element ||
             target->callable || target->unit_result || target->result_kind != XR_RBC_BITS || body->string_binding_setup || body->directory_frame_source ||
             !target->code_count || !target->code || !body->access_count || !body->accesses ||
             !target->source_ids || target->source_id_count != target->code_count) return false;
@@ -2112,7 +2115,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         const XrRbcValueCode *callee = xr_rbc_module_value_code(module,a.index);
         const XrRbcFunction *target=&module->functions[a.index];
         bool invoke=a.operation==XR_RBC_VALUE_INVOKE;
-        if (invoke != (callee && callee->error_type!=0) || target->generator) return false;
+        if (invoke != (callee && callee->error_type!=0) || target->generator_element) return false;
         /* Only a receiving value code places formals by location, including
          * spill parameters; a bare register window holds no spill parameter. */
         if ((target->spill_parameter_count && !callee) ||

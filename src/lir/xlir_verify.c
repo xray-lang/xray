@@ -1301,10 +1301,11 @@ static bool lir_generator_instruction(const XrLirModule *m, const XrLirFunctionD
     XrLirType a = v->operand_count ? f->values[v->operands[0] - 1].type : XR_LIR_TYPE_INVALID;
     switch (v->op) {
     case XR_LIR_GENERATOR_NEW: {
-        if (v->type != XR_LIR_ITERATOR_I64 || !v->callee || v->callee > m->function_count ||
+        XrLirType element = xr_lir_iterator_element(v->type);
+        if (!element || !v->callee || v->callee > m->function_count ||
             v->callee == m->startup_entry || v->operand_count > XR_LIR_GENERATOR_ARGUMENTS) return false;
         const XrLirFunctionData *body = &m->functions[v->callee - 1];
-        if (body->kind == XR_LIR_FUNCTION_EXTERNAL || body->generator != XR_LIR_I64 || body->result != XR_LIR_UNIT ||
+        if (body->kind == XR_LIR_FUNCTION_EXTERNAL || body->generator != element || body->result != XR_LIR_UNIT ||
             body->error || body->cleanup_owner || body->initializer_module || body->test_error_boundary ||
             body->consumed_parameter_count || body->parameter_count != v->operand_count) return false;
         for (uint32_t p = 0; p < v->operand_count; ++p) {
@@ -2737,7 +2738,8 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
         }
     } else if (f->cleanup_registration) return false;
     /* A generator body runs only as the producer behind its Iterator. */
-    if (f->generator && (f->generator != XR_LIR_I64 || f->kind != XR_LIR_FUNCTION_DEFINITION ||
+    if (f->generator && ((f->generator != XR_LIR_I64 && f->generator != XR_LIR_RUNE) ||
+        f->kind != XR_LIR_FUNCTION_DEFINITION ||
         f->result != XR_LIR_UNIT || f->error || f->cleanup_owner || f->initializer_module || startup ||
         m->state_entry == function || f->closure.callable || f->test_error_boundary || f->strict_utf8 ||
         f->consumed_parameter_count)) return false;

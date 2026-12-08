@@ -34,6 +34,11 @@ static bool lower_generator_body(const Lower *c, uint32_t function) {
         (c->source->declarations->functions[function].promises & XR_XIR_FUNCTION_GENERATOR) != 0;
 }
 
+static XrLirType lower_generator_element(const Lower *c, uint32_t function) {
+    if (!lower_generator_body(c, function)) return XR_LIR_TYPE_INVALID;
+    return xr_lir_iterator_element(lower_iterator_type(c, c->source->functions[function].result));
+}
+
 static bool lower_iterator_pull(XrXirOp op) {
     return op == XR_XIR_ITERATOR_HAS_NEXT || op == XR_XIR_ITERATOR_NEXT ||
         op == XR_XIR_ITERATOR_NTH || op == XR_XIR_ITERATOR_CLOSE;
@@ -141,7 +146,8 @@ static bool lower_generator_admit(Lower *c, const XrXirFunction *f, const XrXirI
             return lower_unsupported(c, "invalid generator construction");
         uint32_t producer = (uint32_t)op->immediate;
         const XrXirFunction *body = &c->source->functions[producer];
-        if (!lower_generator_body(c, producer) || lower_iterator_type(c, op->type) != XR_LIR_ITERATOR_I64 ||
+        XrLirType element = xr_lir_iterator_element(lower_iterator_type(c, op->type));
+        if (!element || lower_generator_element(c, producer) != element ||
             body->parameter_count != op->args[1])
             return lower_unsupported(c, "generator element or error type");
         if (lower_hidden_state(c, producer)) return lower_unsupported(c, "generator body that reads module state");
@@ -159,10 +165,12 @@ static bool lower_generator_admit(Lower *c, const XrXirFunction *f, const XrXirI
         if (waits) return lower_unsupported(c, waits);
         return lower_mark(c, producer);
     }
-    case XR_XIR_GENERATOR_YIELD:
-        if (!lower_generator_body(c, c->function) || xr_xir_operand_type(f, op->args[0]) != XR_XIR_I64)
+    case XR_XIR_GENERATOR_YIELD: {
+        XrLirType element = lower_generator_element(c, c->function);
+        if (!element || lower_type(c, xr_xir_operand_type(f, op->args[0])) != element)
             return lower_unsupported(c, "generator element type");
         return true;
+    }
     case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH: case XR_XIR_ITERATOR_CLOSE:
         return lower_iterator_type(c, xr_xir_operand_type(f, op->args[0])) ||
             lower_unsupported(c, "Iterator element or error type");
@@ -179,7 +187,7 @@ static bool lower_generator_new(LowerFunction *f, uint32_t b, const XrXirInstruc
     bool good = true;
     for (uint32_t a = 0; a < count && good; ++a)
         good = lower_value(f, f->source->operands[op->args[0] + a], &arguments[a]);
-    XrLirInstruction create = {.op=XR_LIR_GENERATOR_NEW, .type=XR_LIR_ITERATOR_I64, .operands=arguments,
+    XrLirInstruction create = {.op=XR_LIR_GENERATOR_NEW, .type=lower_iterator_type(c, op->type), .operands=arguments,
         .operand_count=count, .callee=c->functions[op->immediate], .source=lower_source(c)};
     if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &create, &f->values[result]));
     xr_free(arguments);
