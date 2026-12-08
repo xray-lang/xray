@@ -72,6 +72,18 @@ typedef void (*XrtParallelI64MapLane)(void *context, uint32_t lane, int64_t star
 XR_FUNC XrtManagedStatus xrt_parallel_map_i64(XrtManagedFrame *, size_t, const XrtBackingTypes *,
     int64_t start, int64_t count, int64_t workers, XrtParallelI64MapLane, void *context,
     struct XrtExecutionFailure *empty_failure);
+typedef struct XrtParallelI64MapRequest {
+    int64_t start, count, workers;
+    XrtParallelI64MapLane callback;
+    void *context;
+} XrtParallelI64MapRequest;
+struct XrtPlace;
+/* The caller reserves output and its scratch before dispatch. Each lane
+ * writes only its interval of unpublished scalar storage. On a failure,
+ * both the old initialized prefix and the binding remain unchanged. */
+XR_FUNC XrtManagedStatus xrt_parallel_map_into_i64(const struct XrtPlace *, XrtManagedFrame *,
+    size_t temporary, const XrtBackingTypes *, const XrtParallelI64MapRequest *,
+    struct XrtExecutionFailure *empty_failure);
 /* Builds the descriptor families every runner reads before a second runner starts. */
 XR_FUNC XrtManagedStatus xrt_native_values_share(XrtValueRoot *);
 /* Lend the metadata handle slot of this thread's runner, which is the

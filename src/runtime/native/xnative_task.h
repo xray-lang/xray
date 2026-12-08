@@ -330,6 +330,17 @@ typedef void (*XrtBatchLane)(void *context, uint32_t lane, uint64_t begin, uint6
  * into the empty failure slot after joining, independently of status. */
 XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *, uint64_t count, uint64_t grain,
     int64_t requested, XrtBatchLane, void *context, struct XrtExecutionFailure *failure);
+typedef struct XrtBatchI64Reduce {
+    uint64_t count, grain;
+    int64_t requested, initial;
+    int64_t (*lane)(void *context, uint64_t begin, uint64_t end);
+    int64_t (*combine)(void *context, int64_t left, int64_t right);
+    void *context;
+} XrtBatchI64Reduce;
+/* Each nonempty lane returns its own partial. The caller combines them in
+ * lane order, starting with initial, and publishes result after both succeed. */
+XR_FUNC XrtManagedStatus xrt_sched_reduce_i64(XrtScheduler *, const XrtBatchI64Reduce *,
+    int64_t *result, struct XrtExecutionFailure *failure);
 XR_FUNC XrtManagedStatus xrt_sched_spawn(XrtScheduler *, XrtTaskEntry, void *context,
     uint32_t worker_id, const int64_t *arguments, uint32_t count, XrtTaskHandle *empty);
 /* A non-NULL scope admits the task as its member before any runner can see

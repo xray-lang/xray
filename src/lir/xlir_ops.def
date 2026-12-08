@@ -391,3 +391,7 @@ XR_LIR_OP(RUNE_IS_WHITESPACE, "rune_is_whitespace", 1)
 XR_LIR_OP(PARALLEL_RANGE, "parallel_range", 4)
 /* Each offset initializes exactly one position of the fresh Array. */
 XR_LIR_OP(PARALLEL_MAP, "parallel_map", 4)
+/* Reduce one private scalar partial per lane and combine in lane order. */
+XR_LIR_OP(PARALLEL_REDUCE, "parallel_reduce", 6)
+/* Fill an Array binding in parallel and publish it once after the join. */
+XR_LIR_OP(PARALLEL_MAP_INTO, "parallel_map_into", 5)

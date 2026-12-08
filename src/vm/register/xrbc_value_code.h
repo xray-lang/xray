@@ -172,7 +172,11 @@ typedef enum XrRbcValueOperation {
      * window is the absolute deadline. The result owns a nullable byte Array. */
     XR_RBC_VALUE_NET_TLS_READ_OWNED, XR_RBC_VALUE_NET_TCP_READ_OWNED, XR_RBC_VALUE_NET_CONN_IS_TLS,
     /* first/count carries start, count, requested workers and a NoSuspend Fn. */
-    XR_RBC_VALUE_PARALLEL_RANGE, XR_RBC_VALUE_PARALLEL_MAP
+    XR_RBC_VALUE_PARALLEL_RANGE, XR_RBC_VALUE_PARALLEL_MAP,
+    /* Reduce adds its initial i64 before the body and binary merge callable. */
+    XR_RBC_VALUE_PARALLEL_REDUCE,
+    /* MapInto adds a borrowed Array ref; index and window name its replacement event and staging home. */
+    XR_RBC_VALUE_PARALLEL_MAP_INTO
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {

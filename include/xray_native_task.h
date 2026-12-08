@@ -371,6 +371,15 @@ XRAY_API void xrt_native_parallel_range(int64_t start, int64_t count, int64_t wo
 XRAY_API void xrt_native_parallel_map_i64(struct XrtManagedFrame *, size_t destination,
     int64_t start, int64_t count, int64_t workers, int64_t (*body)(uintptr_t, int64_t),
     uintptr_t environment, uint32_t source_id);
+/* Combines one private partial per lane in ascending lane order. */
+XRAY_API int64_t xrt_native_parallel_reduce_i64(int64_t start, int64_t count, int64_t workers,
+    int64_t initial, int64_t (*body)(uintptr_t, int64_t), uintptr_t body_environment,
+    int64_t (*combine)(uintptr_t, int64_t, int64_t), uintptr_t combine_environment, uint32_t source_id);
+struct XrtPlace;
+/* Reuses or replaces the Array only after every lane has succeeded. */
+XRAY_API void xrt_native_parallel_map_into_i64(const struct XrtPlace *output,
+    struct XrtManagedFrame *, size_t temporary, int64_t start, int64_t count, int64_t workers,
+    int64_t (*body)(uintptr_t, int64_t), uintptr_t environment, uint32_t source_id);
 /* Called by a program root whose entry reaches no go(main) and no function
  * that must run on the main thread: once the root first waits, another
  * worker may continue it. Without the call the root stays on the entry

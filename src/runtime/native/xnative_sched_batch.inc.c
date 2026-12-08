@@ -47,22 +47,24 @@ static void batch_run_lane(void *context) {
     batch->callback(batch->context, lane, begin, end);
 }
 
-/* A failure jumps only through a lane's private frame chain. Transfer the
- * first failure to the caller once every thread has retired its borrow. */
+/* A callback's failure unwinds the frames opened by that callback. */
+static void batch_guard(XrtSynchronousRoot callback, void *context, XrtExecutionFailure *failure) {
+    XrtManagedRoot *frames = NULL;
+    XrtManagedRoot **previous = xrt_value_frame_root_bind(&frames);
+    const bool completed = xrt_execution_task_guard(callback, context, failure);
+    if (frames) {
+        XR_CHECK(completed || xrt_managed_frame_unwind(frames, NULL) == XRT_MANAGED_OK,
+            "a failing batch callback unwinds its own frames");
+        XR_CHECK(xrt_managed_root_destroy(&frames) == XRT_MANAGED_OK,
+            "a batch callback retires its own frames");
+    }
+    (void)xrt_value_frame_root_bind(previous);
+}
+
+/* Transfer the first failure once every thread has retired its borrow. */
 static void batch_run(XrtSchedCore *m, XrtBatchWork work) {
     XrtExecutionFailure failure = {0};
-    if (!work.cancelled) {
-        XrtManagedRoot *frames = NULL;
-        XrtManagedRoot **previous = xrt_value_frame_root_bind(&frames);
-        bool completed = xrt_execution_task_guard(batch_run_lane, &work, &failure);
-        if (frames) {
-            XR_CHECK(completed || xrt_managed_frame_unwind(frames, NULL) == XRT_MANAGED_OK,
-                "a failing batch lane unwinds its own frames");
-            XR_CHECK(xrt_managed_root_destroy(&frames) == XRT_MANAGED_OK,
-                "a batch lane retires its own frames");
-        }
-        (void)xrt_value_frame_root_bind(previous);
-    }
+    if (!work.cancelled) batch_guard(batch_run_lane, &work, &failure);
     xrt_core_lock(m);
     if (failure.kind && !work.batch->failure.kind) {
         work.batch->failure = failure;
@@ -89,11 +91,11 @@ static XR_AINLINE bool sched_batch_work(XrtScheduler *s, XrtRunner *self) {
     return true;
 }
 
-XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *s, uint64_t count, uint64_t grain,
-    int64_t requested, XrtBatchLane callback, void *context, XrtExecutionFailure *failure) {
-    if (!s || xrt_execution_tasks() != s || !grain || requested < 0 || !callback || !failure || failure->kind)
-        return XRT_MANAGED_ARGUMENT;
-    if (!count) return XRT_MANAGED_OK;
+static XrtManagedStatus sched_batch(XrtScheduler *s, XrtBatch *batch, uint64_t grain,
+    int64_t requested, XrtExecutionFailure *failure) {
+    if (!s || xrt_execution_tasks() != s || !grain || requested < 0 || !batch->callback ||
+        !failure || failure->kind) return XRT_MANAGED_ARGUMENT;
+    if (!batch->count) return XRT_MANAGED_OK;
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
     XrtManagedStatus status = prepare(s);
@@ -102,25 +104,26 @@ XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *s, uint64_t count, uint64
         return status;
     }
     uint32_t lanes = m->proc_quota;
-    uint64_t groups = (count - 1) / grain + 1;
+    uint64_t groups = (batch->count - 1) / grain + 1;
     if (requested && (uint64_t)requested < lanes) lanes = (uint32_t)requested;
     if (groups < lanes) lanes = (uint32_t)groups;
-    XrtBatch batch = {.callback=callback, .context=context, .count=count, .lanes=lanes,
-        .claimed=1, .remaining=lanes};
+    batch->lanes = lanes;
+    batch->claimed = 1;
+    batch->remaining = lanes;
     if (lanes > 1) {
-        if (m->batch_last) m->batch_last->next = &batch;
-        else m->batch_first = &batch;
-        m->batch_last = &batch;
+        if (m->batch_last) m->batch_last->next = batch;
+        else m->batch_first = batch;
+        m->batch_last = batch;
         atomic_store_explicit(&m->batch_ready, true, memory_order_release);
     }
     xrt_core_unlock(m);
     if (lanes > 1) sched_published(s);
-    batch_run(m, (XrtBatchWork){.batch=&batch});
+    batch_run(m, (XrtBatchWork){.batch=batch});
 
     /* A lane may itself be a joiner. Claim posted lanes before parking, so
      * nested dispatch still has progress when every worker is joining. */
     xrt_core_lock(m);
-    while (batch.remaining) {
+    while (batch->remaining) {
         XrtBatchWork work = batch_claim(m);
         if (!work.batch) {
             sched_wait(m, &m->joined, 0);
@@ -131,8 +134,93 @@ XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *s, uint64_t count, uint64
         xrt_core_lock(m);
     }
     xrt_core_unlock(m);
-    *failure = batch.failure;
+    *failure = batch->failure;
     return XRT_MANAGED_OK;
+}
+
+XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *s, uint64_t count, uint64_t grain,
+    int64_t requested, XrtBatchLane callback, void *context, XrtExecutionFailure *failure) {
+    XrtBatch batch = {.callback=callback, .context=context, .count=count};
+    return sched_batch(s, &batch, grain, requested, failure);
+}
+
+typedef struct XrtBatchI64Partials {
+    const XrtBatchI64Reduce *request;
+    uint32_t count;
+    int64_t result;
+    int64_t values[XR_MAX_WORKERS];
+} XrtBatchI64Partials;
+
+static void batch_reduce_lane(void *context, uint32_t lane, uint64_t begin, uint64_t end) {
+    XrtBatchI64Partials *partials = context;
+    XR_DCHECK(lane < XR_MAX_WORKERS && begin < end, "each reduction lane owns one nonempty span");
+    partials->values[lane] = partials->request->lane(partials->request->context, begin, end);
+}
+
+static void batch_reduce_merge(void *context) {
+    XrtBatchI64Partials *partials = context;
+    const XrtBatchI64Reduce *request = partials->request;
+    int64_t result = request->initial;
+    for (uint32_t lane = 0; lane < partials->count; ++lane)
+        result = request->combine(request->context, result, partials->values[lane]);
+    partials->result = result;
+}
+
+XR_FUNC XrtManagedStatus xrt_sched_reduce_i64(XrtScheduler *scheduler, const XrtBatchI64Reduce *request,
+    int64_t *result, XrtExecutionFailure *failure) {
+    if (!request || !result || !request->lane || !request->combine) return XRT_MANAGED_ARGUMENT;
+    XrtBatchI64Partials partials;
+    partials.request = request;
+    XrtBatch batch = {.callback=batch_reduce_lane, .context=&partials, .count=request->count};
+    XrtManagedStatus status = sched_batch(scheduler, &batch, request->grain, request->requested, failure);
+    if (status != XRT_MANAGED_OK || failure->kind) return status;
+    if (!batch.lanes) {
+        *result = request->initial;
+        return XRT_MANAGED_OK;
+    }
+    /* Joining publishes all partials before the caller visits them. */
+    partials.count = batch.lanes;
+    batch_guard(batch_reduce_merge, &partials, failure);
+    if (!failure->kind) *result = partials.result;
+    return XRT_MANAGED_OK;
+}
+
+typedef struct XrtNativeI64Reduce {
+    int64_t start;
+    int64_t (*body)(uintptr_t, int64_t);
+    int64_t (*combine)(uintptr_t, int64_t, int64_t);
+    uintptr_t body_environment, combine_environment;
+} XrtNativeI64Reduce;
+
+static int64_t native_reduce_lane(void *context, uint64_t begin, uint64_t end) {
+    const XrtNativeI64Reduce *reduce = context;
+    int64_t result = reduce->body(reduce->body_environment, reduce->start + (int64_t)begin);
+    for (uint64_t index = begin + 1; index < end; ++index) {
+        const int64_t item = reduce->body(reduce->body_environment, reduce->start + (int64_t)index);
+        result = reduce->combine(reduce->combine_environment, result, item);
+    }
+    return result;
+}
+
+static int64_t native_reduce_combine(void *context, int64_t left, int64_t right) {
+    const XrtNativeI64Reduce *reduce = context;
+    return reduce->combine(reduce->combine_environment, left, right);
+}
+
+XRAY_API int64_t xrt_native_parallel_reduce_i64(int64_t start, int64_t count, int64_t workers,
+    int64_t initial, int64_t (*body)(uintptr_t, int64_t), uintptr_t body_environment,
+    int64_t (*combine)(uintptr_t, int64_t, int64_t), uintptr_t combine_environment, uint32_t source) {
+    if (!body || !combine || count < 0 || (count && start > INT64_MAX - (count - 1)))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtNativeI64Reduce native = {start, body, combine, body_environment, combine_environment};
+    const XrtBatchI64Reduce request = {.count=(uint64_t)count, .grain=128, .requested=workers,
+        .initial=initial, .lane=native_reduce_lane, .combine=native_reduce_combine, .context=&native};
+    XrtExecutionFailure failure = {0};
+    int64_t result = 0;
+    XrtManagedStatus status = xrt_sched_reduce_i64(xrt_execution_tasks(), &request, &result, &failure);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    if (failure.kind) xrt_execution_rethrow_take(&failure);
+    return result;
 }
 
 typedef struct XrtParallelRange {

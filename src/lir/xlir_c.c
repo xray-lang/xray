@@ -995,7 +995,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else ++c->location_count;
             }
             break;
-        case XR_LIR_PARALLEL_RANGE: case XR_LIR_PARALLEL_MAP:
+        case XR_LIR_PARALLEL_RANGE: case XR_LIR_PARALLEL_MAP: case XR_LIR_PARALLEL_REDUCE:
+        case XR_LIR_PARALLEL_MAP_INTO:
             c->runtime = c->tasks = true;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_OVERFLOW, "parallel source map overflow");
@@ -1333,8 +1334,7 @@ static void c_locations(LirC *c) {
                      !c_nullable_managed_point(c, &v) && !c_class_ref_point(c, &v) &&
                      !c_arithmetic_point(c, &v) && !c_sum_rune_point(c, &v) && !xr_lir_buffer_pointer_op(v.op) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_FIXED_ARRAY_UPDATE && v.op != XR_LIR_NULLABLE_UNWRAP &&
-                     v.op != XR_LIR_PANIC_ERROR && v.op != XR_LIR_PARALLEL_RANGE &&
-                     v.op != XR_LIR_PARALLEL_MAP) || !c_located(&v.source))
+                     v.op != XR_LIR_PANIC_ERROR && !xr_lir_parallel_op(v.op)) || !c_located(&v.source))
                     continue;
                 ++id;
                 c_text(c, "    { ");
@@ -2409,23 +2409,41 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c->homes->values[v->result].first_owner, site);
         return;
     }
-    if (v->op == XR_LIR_PARALLEL_RANGE || v->op == XR_LIR_PARALLEL_MAP) {
+    if (xr_lir_parallel_op(v->op)) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+        bool reduce = v->op == XR_LIR_PARALLEL_REDUCE;
+        bool into = v->op == XR_LIR_PARALLEL_MAP_INTO;
         if (v->op == XR_LIR_PARALLEL_MAP) {
             c_values_ensure(c, source);
             c_format(c, "    xrt_native_parallel_map_i64(xrl_frame, %zu, ",
                 c->homes->values[v->result].temporary_first_owner);
+        } else if (into) {
+            const XrLirHomeWorkspace *workspace = c_array_workspace(c);
+            if (!workspace) return;
+            c_values_ensure(c, source);
+            c_text(c, "    xrt_native_parallel_map_into_i64(&");
+            c_value(c, v->operands[4]);
+            c_format(c, ", xrl_frame, %zu, ", workspace->first_owner);
+        } else if (reduce) {
+            c_text(c, "    ");
+            c_value(c, v->result);
+            c_text(c, " = xrt_native_parallel_reduce_i64(");
         } else c_text(c, "    xrt_native_parallel_range(");
-        for (uint32_t p = 0; p < 3; ++p) {
+        uint32_t first = reduce ? 4 : 3;
+        for (uint32_t p = 0; p < first; ++p) {
             c_value(c, v->operands[p]);
             c_text(c, ", ");
         }
-        uint32_t callback = v->operands[3];
-        c_text(c, "((const XrlFnEntry *)");
-        c_value(c, callback);
-        c_format(c, ".entry)->s%" PRIu32 ", ", c_value_type(c, callback));
-        c_value(c, callback);
-        c_format(c, ".environment, UINT32_C(%" PRIu32 "));\n", source);
+        uint32_t callbacks_end = into ? 4 : v->operand_count;
+        for (uint32_t p = first; p < callbacks_end; ++p) {
+            uint32_t callback = v->operands[p];
+            c_text(c, "((const XrlFnEntry *)");
+            c_value(c, callback);
+            c_format(c, ".entry)->s%" PRIu32 ", ", c_value_type(c, callback));
+            c_value(c, callback);
+            c_text(c, ".environment, ");
+        }
+        c_format(c, "UINT32_C(%" PRIu32 "));\n", source);
         if (v->op == XR_LIR_PARALLEL_MAP) c_values_publish_leaf(c, v->result, source);
         return;
     }

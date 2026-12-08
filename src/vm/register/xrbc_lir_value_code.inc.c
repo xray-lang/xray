@@ -676,9 +676,25 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_ITERATOR_HAS_NEXT: access.operation=XR_RBC_VALUE_ITERATOR_HAS_NEXT; break;
     case XR_LIR_ITERATOR_NEXT: access.operation=XR_RBC_VALUE_ITERATOR_NEXT; break;
     case XR_LIR_ITERATOR_NTH: access.operation=XR_RBC_VALUE_ITERATOR_NTH; break;
-    case XR_LIR_PARALLEL_RANGE: case XR_LIR_PARALLEL_MAP:
+    case XR_LIR_PARALLEL_MAP_INTO:
+        access = (XrRbcValueAccess){.operation=XR_RBC_VALUE_PARALLEL_MAP_INTO, .count=i->operand_count, .window=UINT32_MAX};
+        if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
+        access.index = rbc_lir_callable_event(c, XR_LIR_OWNERSHIP_ARRAY_OPERATION, i->operands[4]);
+        if (!access.index) return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "parallel Array replacement lost its operation");
+        for (size_t n = 0; n < c->homes->workspace_count; ++n) {
+            const XrLirHomeWorkspace *workspace = &c->homes->workspaces[n];
+            if (workspace->block != c->diagnostic->block || workspace->instruction != c->diagnostic->instruction) continue;
+            if (n >= UINT32_MAX) return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "parallel Array staging exceeds bytecode limits");
+            access.window = (uint32_t)n;
+            break;
+        }
+        if (access.window == UINT32_MAX)
+            return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "parallel Array replacement lost its staging home");
+        break;
+    case XR_LIR_PARALLEL_RANGE: case XR_LIR_PARALLEL_MAP: case XR_LIR_PARALLEL_REDUCE:
         access = (XrRbcValueAccess){
-            .operation=i->op == XR_LIR_PARALLEL_MAP ? XR_RBC_VALUE_PARALLEL_MAP : XR_RBC_VALUE_PARALLEL_RANGE,
+            .operation=i->op == XR_LIR_PARALLEL_REDUCE ? XR_RBC_VALUE_PARALLEL_REDUCE :
+                i->op == XR_LIR_PARALLEL_MAP ? XR_RBC_VALUE_PARALLEL_MAP : XR_RBC_VALUE_PARALLEL_RANGE,
             .result=i->result, .count=i->operand_count
         };
         if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;

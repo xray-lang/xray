@@ -648,6 +648,8 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         "parallel callback must run on an ordinary worker without suspending, throwing or creating tasks" :
         location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CAPTURE ?
         "parallel callback captures must be immutable and Sendable" :
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_COMBINE ?
+        "parallel.reduce combine requires a side-effect-free scalar function" :
         location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND ?
         "function body's root execution effect exceeds its declared callable bound" :
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH ?
@@ -695,6 +697,7 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CALLBACK ||
         location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_EFFECT ||
         location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CAPTURE ||
+        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_COMBINE ||
         location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND ||
         location.reason == XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND ||
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH;

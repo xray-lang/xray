@@ -244,6 +244,9 @@ static inline bool xr_lir_buffer_pointer_op(XrLirOp op) {
 static inline bool xr_lir_atomic_op(XrLirOp op) {
     return op >= XR_LIR_ATOMIC_NEW && op <= XR_LIR_ATOMIC_COMPARE_EXCHANGE;
 }
+static inline bool xr_lir_parallel_op(XrLirOp op) {
+    return op >= XR_LIR_PARALLEL_RANGE && op <= XR_LIR_PARALLEL_MAP_INTO;
+}
 static inline bool xr_lir_generator_op(XrLirOp op) {
     return (op >= XR_LIR_GENERATOR_NEW && op <= XR_LIR_ITERATOR_CLOSE) ||
         op == XR_LIR_ITERATOR_NTH || op == XR_LIR_STRING_RUNES;

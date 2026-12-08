@@ -81,6 +81,8 @@ static bool lir_cfg_cell_use(const XrLirModule *m, const XrLirInstructionView *v
             v->op == XR_LIR_MAP_REF_READ || v->op == XR_LIR_MAP_REF_WRITE ||
             v->op == XR_LIR_SET_REF_READ || v->op == XR_LIR_SET_REF_WRITE ||
             v->op == XR_LIR_SET_ADD || v->op == XR_LIR_SET_REMOVE || v->op == XR_LIR_SET_CLEAR ||
+            (v->op == XR_LIR_PARALLEL_MAP_INTO && argument == 4 && type == XR_LIR_ARRAY_REF &&
+                value->array_element == XR_LIR_I64) ||
             (v->op == XR_LIR_INVOKE && type == XR_LIR_ARRAY_REF &&
                 xr_lir_invoke_array_ref_element(value->array_element)) ||
             v->op == XR_LIR_CALL || v->op == XR_LIR_CALL_INTRINSIC;

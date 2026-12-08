@@ -194,5 +194,37 @@
     "stdout": "5\n4\n0\n4\n100\ntrue\n4\n0\n",
     "stderr": ""
   },
-  "parallel_foreach_limits": {"exit": 0, "stdout": "0\nbad workers\n0\n7\n0\n", "stderr": ""}
+  "parallel_foreach_limits": {"exit": 0, "stdout": "0\nbad workers\n0\n7\n0\n", "stderr": ""},
+  "parallel_foreach_nested": {"exit": 0, "stdout": "2\n1571840\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}},
+  "parallel_reduce_effectful": {"source_error": ":8:1: error: parallel.reduce combine requires a side-effect-free scalar function"},
+  "parallel_reduce_sum": {
+    "exit": 0,
+    "stdout": "2\n530961\n17\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_reduce_body_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_reduce_combine_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_map_into_panic": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0420: division by zero\n",
+    "set_env": {"XRAY_WORKERS": "2"}
+  },
+  "parallel_map_into_workers": {
+    "exit": 0,
+    "stdout": "2\n1024\n-1013\n9\n11\n1033\ntrue\n2\n22\n22\ntrue\n0\ntrue\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "2"}
+  }
 }

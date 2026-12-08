@@ -24,6 +24,7 @@
 #include "xnative_array_ops.h"
 #include "xnative_class_array.h"
 #include "xnative_managed_root.h"
+#include "xnative_place.h"
 #include "xnative_host_environment.h"
 #include "xnative_host_directory.h"
 #include "xnative_host_pipe.h"
@@ -579,6 +580,89 @@ XR_FUNCDEF XrtManagedStatus xrt_parallel_map_i64(XrtManagedFrame *frame, size_t 
     return status;
 }
 
+static XrtManagedStatus map_into_array(XrtManagedHeader *value, void *context) {
+    if (!xrt_backing_array_matches(value, XRT_BACKING_ARRAY_I64)) return XRT_MANAGED_ARGUMENT;
+    XrtArrayBacking *array = (XrtArrayBacking *)value;
+    if (array->length > array->capacity) return XRT_MANAGED_ARGUMENT;
+    *(XrtArrayBacking **)context = array;
+    return XRT_MANAGED_OK;
+}
+
+static XrtManagedStatus map_into_prepare(const XrtPlaceReplacement *reservation, XrtManagedOps *ops,
+    size_t capacity, XrtArrayBacking **output) {
+    XrtManagedHeader *pending = NULL;
+    XrtManagedStatus status = xrt_managed_slot_reserved_prepare_scalar_tail(reservation,
+        ops, sizeof(XrtArrayBacking) + capacity * sizeof(int64_t), &pending);
+    if (status == XRT_MANAGED_OK) {
+        *output = (XrtArrayBacking *)pending;
+        XR_DCHECK((*output)->capacity == capacity && !(*output)->length,
+            "the pending Array starts with an empty initialized prefix");
+    }
+    return status;
+}
+
+static XrtManagedStatus map_into_dispatch(XrtPlaceReplacement *reservation, XrtManagedOps *ops,
+    XrtArrayBacking *array, const XrtParallelI64MapRequest *request, XrtExecutionFailure *failure) {
+    const size_t count = (size_t)request->count;
+    const bool unique = xr_signed_rc_unique(&array->managed.references);
+    if (!count && !array->length) return XRT_MANAGED_OK;
+    const bool reuse = unique && count <= array->capacity;
+    const bool use_tail = reuse && count <= array->capacity - array->length;
+    size_t capacity = count;
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    if (!reuse) status = xrt_array_backing_growth_capacity(sizeof(*array), array->capacity,
+        count, sizeof(int64_t), &capacity);
+    XrtArrayBacking *candidate = NULL;
+    if (status == XRT_MANAGED_OK && !use_tail)
+        status = map_into_prepare(reservation, ops, capacity, &candidate);
+    if (status != XRT_MANAGED_OK) return status;
+
+    unsigned char *output = use_tail ? array->elements + array->length * sizeof(int64_t) : candidate->elements;
+    XrtParallelMapI64 map = {request->start, request->callback, request->context, output};
+    /* Workers only borrow disjoint bytes. The scheduler catches their failures
+     * inside private frame chains and joins before the caller closes its reservation. */
+    status = xrt_sched_batch(xrt_execution_tasks(), (uint64_t)count, 128, request->workers,
+        parallel_map_i64_lane, &map, failure);
+    if (status != XRT_MANAGED_OK || failure->kind) return status;
+
+    if (reuse && xr_signed_rc_unique(&array->managed.references)) {
+        if (count) memmove(array->elements, output, count * sizeof(int64_t));
+        array->length = count;
+        return XRT_MANAGED_OK;
+    }
+    /* An owner retained during dispatch still observes the original prefix. */
+    if (use_tail) {
+        status = map_into_prepare(reservation, ops, array->capacity, &candidate);
+        if (status != XRT_MANAGED_OK) return status;
+        if (count) memcpy(candidate->elements, output, count * sizeof(int64_t));
+    }
+    candidate->length = count;
+    status = xrt_managed_slot_reserved_commit(reservation);
+    if (status == XRT_MANAGED_OK) status = xrt_place_replacement_publish(reservation);
+    return status;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_parallel_map_into_i64(const XrtPlace *binding,
+    XrtManagedFrame *frame, size_t temporary, const XrtBackingTypes *types,
+    const XrtParallelI64MapRequest *request, XrtExecutionFailure *failure) {
+    if (!xrt_execution_tasks() || !binding || binding->nulls != XRT_PLACE_NONNULL || !types ||
+        !types->arrays[XRT_BACKING_ARRAY_I64] || !request || !request->callback ||
+        request->count < 0 || request->workers < 0 || !failure || failure->kind ||
+        (request->count && request->start > INT64_MAX - (request->count - 1))) return XRT_MANAGED_ARGUMENT;
+    if ((uint64_t)request->count > (SIZE_MAX - sizeof(XrtArrayBacking)) / sizeof(int64_t))
+        return XRT_MANAGED_OVERFLOW;
+    XrtPlaceReplacement reservation = {0};
+    XrtManagedStatus status = xrt_place_replacement_begin(*binding, frame, temporary, &reservation);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtArrayBacking *array = NULL;
+    status = xrt_managed_slot_reserved_apply(&reservation, map_into_array, &array);
+    if (status == XRT_MANAGED_OK)
+        status = map_into_dispatch(&reservation, types->arrays[XRT_BACKING_ARRAY_I64], array, request, failure);
+    XR_CHECK(xrt_place_replacement_end(&reservation) == XRT_MANAGED_OK,
+        "the caller retires the scratch and releases both domains after the join");
+    return status;
+}
+
 typedef struct XrtNativeMapI64 {
     int64_t (*body)(uintptr_t, int64_t);
     uintptr_t environment;
@@ -605,6 +689,22 @@ XRAY_API void xrt_native_parallel_map_i64(XrtManagedFrame *frame, size_t slot,
     XrtManagedStatus status = xrt_native_values_backings(owner, &types);
     if (status == XRT_MANAGED_OK)
         status = xrt_parallel_map_i64(frame, slot, types, start, count, workers, native_map_i64_lane, &map, &failure);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+    if (failure.kind) xrt_execution_rethrow_take(&failure);
+}
+
+XRAY_API void xrt_native_parallel_map_into_i64(const XrtPlace *binding,
+    XrtManagedFrame *frame, size_t temporary, int64_t start, int64_t count, int64_t workers,
+    int64_t (*body)(uintptr_t, int64_t), uintptr_t environment, uint32_t source) {
+    XrtValueRoot *owner = native_frame_execution(frame);
+    if (!owner || !body) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    const XrtBackingTypes *types = NULL;
+    XrtExecutionFailure failure = {0};
+    XrtNativeMapI64 map = {body, environment};
+    const XrtParallelI64MapRequest request = {start, count, workers, native_map_i64_lane, &map};
+    XrtManagedStatus status = xrt_native_values_backings(owner, &types);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_parallel_map_into_i64(binding, frame, temporary, types, &request, &failure);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
     if (failure.kind) xrt_execution_rethrow_take(&failure);
 }

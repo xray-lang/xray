@@ -482,6 +482,12 @@ static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *pl
                         .type=XR_LIR_ARRAY_CELL,.array_element=XR_LIR_STRING,
                         .array_operation=XR_LIR_ARRAY_OP_PUSH,.array_item=v->operands[1]}))
                     return XR_LIR_OUT_OF_MEMORY;
+                if (v->op == XR_LIR_PARALLEL_MAP_INTO &&
+                    !lir_plan_add(plan,(XrLirOwnershipFact){.kind=XR_LIR_OWNERSHIP_ARRAY_OPERATION,
+                        .function=function,.block=b + 1,.instruction=i + 1,.value=v->operands[4],
+                        .type=XR_LIR_ARRAY_REF,.array_element=XR_LIR_I64,
+                        .array_operation=XR_LIR_ARRAY_OP_REPLACE_BATCH}))
+                    return XR_LIR_OUT_OF_MEMORY;
                 if (v->op == XR_LIR_CALL_INTRINSIC) {
                     XrLirSliceIntrinsic slice;
                     if (xr_lir_slice_intrinsic_view(m, v->intrinsic, &slice) == XR_LIR_OK &&

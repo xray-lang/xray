@@ -11,13 +11,18 @@ static uint32_t rbc_value_signature(const XrRbcModule *module,const XrRbcValueCo
     const uint32_t *types=xr_rbc_module_type_callables(module);
     return home && home->type && types && rbc_value_function(module,code,value,false) ? types[home->type-1] : 0;
 }
-static bool rbc_parallel_signature(const XrRbcModule *module, uint32_t index, bool map) {
+static bool rbc_parallel_signature(const XrRbcModule *module, uint32_t index, uint32_t arity, bool scalar) {
     if (!index || index > module->callable_type_count) return false;
     const XrRbcCallableType *type = &module->callable_types[index - 1];
-    return type->flags == XRT_VALUE_NO_SUSPEND && type->parameter_count == 1 && type->parameters &&
-        type->result.kind == XR_RBC_CALLABLE_SCALAR && type->result.type == (map ? XR_POD_I64 : XR_POD_UNIT) &&
-        type->parameters[0].value.kind == XR_RBC_CALLABLE_SCALAR && type->parameters[0].value.type == XR_POD_I64 &&
-        !type->parameters[0].mode && !type->parameters[0].escaping;
+    if (type->flags != XRT_VALUE_NO_SUSPEND || type->parameter_count != arity || !type->parameters ||
+        type->result.kind != XR_RBC_CALLABLE_SCALAR || type->result.type != (scalar ? XR_POD_I64 : XR_POD_UNIT))
+        return false;
+    for (uint32_t p = 0; p < arity; ++p) {
+        const XrRbcCallableParameter *parameter = &type->parameters[p];
+        if (parameter->value.kind != XR_RBC_CALLABLE_SCALAR || parameter->value.type != XR_POD_I64 ||
+            parameter->mode || parameter->escaping) return false;
+    }
+    return true;
 }
 
 static bool rbc_value_formal_accepts(const XrRbcModule *module,const XrRbcValueCode *receiving,
