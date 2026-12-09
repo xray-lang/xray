@@ -470,6 +470,7 @@ static XrRbcStatus rbc_values_prepare(const XrRbcModule *module, XrRbcStack *sta
     if (checked && code->string_binding_setup)
         return XR_RBC_INVALID;
     if (code->directory_frame_source) source = code->directory_frame_source;
+    else if (code->process_constructor_source) source = code->process_constructor_source;
     XrtManagedStatus status = rbc_value_runtime(stack,source);
     if (status != XRT_MANAGED_OK) return rbc_value_preparation_failure(status,source,checked);
     XrRbcValueRuntime *runtime = stack->values;

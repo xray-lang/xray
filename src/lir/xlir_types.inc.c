@@ -1067,6 +1067,21 @@ XR_FUNC bool xr_lir_class_payload(const XrLirModule *m, XrLirType type, XrLirTyp
     return true;
 }
 
+XR_FUNC bool xr_lir_sys_process_class(const XrLirModule *m, XrLirType type) {
+    static const char module[] = "stdlib-module-v1:module=3:sys:path=10:sys/sys.xr";
+    XrLirType payload;
+    XrLirRecordIdentity identity;
+    const XrLirRecordField *fields;
+    uint32_t count;
+    return xr_lir_class_payload(m, type, &payload) && !xr_lir_class_parent(m, type) &&
+        xr_lir_record_identity(m, payload, &identity) == XR_LIR_OK && identity.exported &&
+        !identity.native_id && !identity.argument_count && identity.module && identity.name &&
+        identity.module_length == sizeof(module) - 1 && !memcmp(identity.module, module, sizeof(module) - 1) &&
+        identity.name_length == sizeof("Process") - 1 && !memcmp(identity.name, "Process", sizeof("Process") - 1) &&
+        xr_lir_aggregate_fields(m, payload, &fields, &count) == XR_LIR_OK && count == 2 &&
+        fields[0].type == XR_LIR_I64 && fields[1].type == XR_LIR_I1;
+}
+
 /* Source authority admits one nullable carrier. Actual publications still
  * compare the arriving Class against the expected receiving plan. */
 XR_FUNC bool xr_lir_capture_result_type(const XrLirModule *module, XrLirType type) {

@@ -358,6 +358,7 @@ typedef struct XrRbcValueCode {
     size_t display_count;
     const uint32_t *scope_values; /* Physical scope ordinal -> original SSA capability. */
     uint32_t scope_count;
+    uint32_t process_constructor_source; /* Eager allocation uses the verified constructor's first owning instruction. */
 } XrRbcValueCode;
 
 static inline bool rbc_value_checked_class_edit(const XrRbcValueCode *code, XrRbcValueAccess access,

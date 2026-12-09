@@ -369,20 +369,9 @@ static XrLirType lir_pipe_call_class(const XrLirModule *m, XrLirType result) {
 }
 
 static bool lir_exec_spawn_result(const XrLirModule *m, XrLirType result) {
-    static const char module[] = "stdlib-module-v1:module=3:sys:path=10:sys/sys.xr";
     XrLirTypeView optional;
-    XrLirRecordIdentity identity;
-    XrLirType payload;
-    const XrLirRecordField *fields;
-    uint32_t count;
     return xr_lir_type_view(m, result, &optional) == XR_LIR_OK && optional.kind == XR_LIR_TYPE_NULLABLE &&
-        xr_lir_class_payload(m, optional.element, &payload) && !xr_lir_class_parent(m, optional.element) &&
-        xr_lir_record_identity(m, payload, &identity) == XR_LIR_OK && identity.exported &&
-        !identity.native_id && !identity.argument_count && identity.module && identity.name &&
-        identity.module_length == sizeof(module) - 1 && !memcmp(identity.module, module, sizeof(module) - 1) &&
-        identity.name_length == sizeof("Process") - 1 && !memcmp(identity.name, "Process", sizeof("Process") - 1) &&
-        xr_lir_aggregate_fields(m, payload, &fields, &count) == XR_LIR_OK && count == 2 &&
-        fields[0].type == XR_LIR_I64 && fields[1].type == XR_LIR_I1;
+        xr_lir_sys_process_class(m, optional.element);
 }
 
 #include "xlir_pipe_call_verify.inc.c"
