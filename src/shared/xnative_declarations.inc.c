@@ -1259,6 +1259,15 @@ static const XrNativeMemberDeclaration xr_native_net_listen_fd = {
     false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
     "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_listen_fd_parameters, 3, XR_NATIVE_TERM_NULLABLE_NET_LISTENER_STORAGE
 };
+static const XrNativeParameter xr_native_net_udp_bind_parameters[] = {
+    {"port", "i64", XR_NATIVE_TERM_I64, false, false, false},
+    {"addr", "string", XR_NATIVE_TERM_STRING, false, false, false},
+};
+static const XrNativeMemberDeclaration xr_native_net_udp_bind = {
+    1, "__udpBind", "(port: i64, addr: string): __NetConnStorage?", "__NetConnStorage?", 0, 0, XR_NATIVE_RECEIVER_READ,
+    false, false, false, false, XR_NATIVE_OPERATION_NONE, XR_NATIVE_ALLOCATION_UNKNOWN,
+    "", XR_NATIVE_RESULT_OWNERSHIP_OWNED, xr_native_net_udp_bind_parameters, 2, XR_NATIVE_TERM_NULLABLE_NET_CONN_STORAGE
+};
 static const XrNativeParameter xr_native_net_listener_port_parameters[] = {
     {"listener", "NetListener", XR_NATIVE_TERM_NET_LISTENER, false, false, false},
 };
@@ -2010,6 +2019,7 @@ static const XrNativeCallableDeclaration xr_native_callables[] = {
     {XR_NATIVE_CALLABLE_NET_LISTENER_ERRNO, NULL, &xr_native_net_listener_errno, NULL, false, "net", "stdlib/defs/core.def", {{183,227,180,148,1,133,215,190,9,140,62,38,61,215,219,145,199,74,144,135,102,245,153,44,36,229,99,106,56,191,77,42}}},
     {XR_NATIVE_CALLABLE_NET_CONN_CLOSE, NULL, &xr_native_net_conn_close, NULL, false, "net", "stdlib/defs/core.def", {{183,227,180,148,1,133,215,190,9,140,62,38,61,215,219,145,199,74,144,135,102,245,153,44,36,229,99,106,56,191,77,42}}},
     {XR_NATIVE_CALLABLE_NET_LISTEN_FD, NULL, &xr_native_net_listen_fd, NULL, false, "net", "stdlib/defs/core.def", {{183,227,180,148,1,133,215,190,9,140,62,38,61,215,219,145,199,74,144,135,102,245,153,44,36,229,99,106,56,191,77,42}}},
+    {XR_NATIVE_CALLABLE_NET_UDP_BIND, NULL, &xr_native_net_udp_bind, NULL, false, "net", "stdlib/defs/core.def", {{183,227,180,148,1,133,215,190,9,140,62,38,61,215,219,145,199,74,144,135,102,245,153,44,36,229,99,106,56,191,77,42}}},
     {XR_NATIVE_CALLABLE_NET_LISTENER_PORT, NULL, &xr_native_net_listener_port, NULL, false, "net", "stdlib/defs/core.def", {{183,227,180,148,1,133,215,190,9,140,62,38,61,215,219,145,199,74,144,135,102,245,153,44,36,229,99,106,56,191,77,42}}},
     {XR_NATIVE_CALLABLE_NET_CONN_FD, NULL, &xr_native_net_conn_fd, NULL, false, "net", "stdlib/defs/core.def", {{183,227,180,148,1,133,215,190,9,140,62,38,61,215,219,145,199,74,144,135,102,245,153,44,36,229,99,106,56,191,77,42}}},
     {XR_NATIVE_CALLABLE_NET_LISTENER_FD, NULL, &xr_native_net_listener_fd, NULL, false, "net", "stdlib/defs/core.def", {{183,227,180,148,1,133,215,190,9,140,62,38,61,215,219,145,199,74,144,135,102,245,153,44,36,229,99,106,56,191,77,42}}},

@@ -1810,6 +1810,14 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
             rbc_value_scalar(code, function, a.window, XR_RBC_BITS);
     }
+    case XR_RBC_VALUE_NET_UDP_BIND: {
+        const XrtValueImageType *type = rbc_value_host_nullable_element(module, code, a.result);
+        return xr_rbc_module_code_owner(module) &&
+            a.index == XR_NATIVE_CALLABLE_NET_UDP_BIND && type && type->kind == XRT_VALUE_CLASS &&
+            type->class_storage == XR_NATIVE_DECLARATION_NET_CONN_STORAGE &&
+            rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
+            rbc_value_string_borrow_operand(module, code, a.other);
+    }
     case XR_RBC_VALUE_NET_SOCKET_FD: case XR_RBC_VALUE_NET_SOCKET_ERRNO: {
         if (!xr_rbc_module_code_owner(module) || a.other || a.window || a.first || a.count ||
             !rbc_value_inline(module, code, a.source, false) ||

@@ -20,6 +20,7 @@ add_library(xray_native_runtime_objects OBJECT xnative_output.c xnative_location
     "${PROJECT_SOURCE_DIR}/src/base/xunicode.c"
     "${PROJECT_SOURCE_DIR}/src/os/os_net_resolve.c"
     "${PROJECT_SOURCE_DIR}/src/os/os_net_listener.c"
+    "${PROJECT_SOURCE_DIR}/src/os/os_net_udp.c"
     "${PROJECT_SOURCE_DIR}/src/os/os_net_accept.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/thread_${native_filesystem_platform}.c"
     "${PROJECT_SOURCE_DIR}/src/os/${native_filesystem_platform}/stack_${native_filesystem_platform}.c"

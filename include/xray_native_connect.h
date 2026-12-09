@@ -103,6 +103,17 @@ XRAY_API void xrt_native_net_tcp_write_resume(XrtNativeTcpWriteWait *, XrtTaskRe
 XRAY_API int64_t xrt_native_net_tcp_write_finish(XrtNativeTcpWriteWait *, uint32_t source);
 XRAY_API void xrt_native_net_tcp_write_drop(XrtNativeTcpWriteWait *);
 
+typedef struct XrtNativeUdpBindCall {
+    const XrtValueImage *image;
+    uint32_t result_type;
+    XrtManagedFrame *frame;
+    size_t destination, temporary, offset, temporary_owner_offset;
+    int64_t port;
+    const struct XrtStringBacking *address;
+} XrtNativeUdpBindCall;
+
+XRAY_API void xrt_native_net_udp_bind(const XrtNativeUdpBindCall *, uint32_t source);
+
 typedef struct XrtNativeListenerCall {
     const XrtValueImage *image;
     uint32_t result_type;

@@ -22,6 +22,7 @@
 #include "xray_native_resolve.h"
 #include "xray_native_values.h"
 #include "os/os_net_resolve.h"
+#include "os/os_net_udp.h"
 #include "os/os_process_exit.h"
 #include "os/os_signal.h"
 #include "os/os_thread.h"

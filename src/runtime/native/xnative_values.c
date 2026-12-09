@@ -1187,6 +1187,18 @@ static const XrtValuePlan *native_host_optional_element(const XrtValueImage *ima
     return element;
 }
 
+XRAY_API void xrt_native_net_udp_bind(const XrtNativeUdpBindCall *call, uint32_t source) {
+    if (!call) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    const XrtValuePlan *element = native_host_optional_element(call->image, call->result_type, source);
+    const uint32_t type = call->image->types[call->result_type - 1].nullable_element;
+    XrtBoundClass binding = native_class(call->image, type, source);
+    if (binding.plan != element) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    const XrtHostNullableSlots result = {call->frame, call->destination, call->temporary,
+        call->offset, call->temporary_owner_offset};
+    XrtManagedStatus status = xrt_net_udp_bind(&result, binding, call->port, call->address);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+
 XRAY_API void xrt_native_net_listen(const XrtNativeListenerCall *call, uint32_t source) {
     if (!call) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
     const XrtValuePlan *element = native_host_optional_element(call->image, call->result_type, source);

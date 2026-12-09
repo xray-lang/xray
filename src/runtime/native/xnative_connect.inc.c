@@ -39,7 +39,8 @@ typedef struct XrtConnectService {
 } XrtConnectService;
 
 typedef enum ConnectTransport {
-    CONNECT_CLOSED, CONNECT_TCP, CONNECT_READING, CONNECT_WRITING, CONNECT_UPGRADE, CONNECT_ENCRYPTED
+    CONNECT_CLOSED, CONNECT_TCP, CONNECT_READING, CONNECT_WRITING, CONNECT_UPGRADE, CONNECT_ENCRYPTED,
+    CONNECT_DATAGRAM
 } ConnectTransport;
 
 struct XrtTcpRead {
@@ -161,7 +162,7 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_prepare(XrtBoundClass binding, XrtMa
     return status;
 }
 
-XR_FUNC void xrt_connect_socket_attach(XrtManagedHeader *header, xr_socket_t *owned) {
+static void connect_socket_attach(XrtManagedHeader *header, xr_socket_t *owned, ConnectTransport transport) {
     XrtConnectSocket *socket = (XrtConnectSocket *)header;
     xr_lock_acquire(&socket->transport_lock);
     XR_CHECK(*owned != XR_INVALID_SOCKET && socket->transport == CONNECT_CLOSED &&
@@ -170,9 +171,48 @@ XR_FUNC void xrt_connect_socket_attach(XrtManagedHeader *header, xr_socket_t *ow
     xrt_billing_finalizer_register(header->ops->billing);
     socket->descriptor = *owned;
     socket->socket_id = (int64_t)*owned;
-    socket->transport = CONNECT_TCP;
+    socket->transport = transport;
     *owned = XR_INVALID_SOCKET;
     xr_lock_release(&socket->transport_lock);
+}
+
+XR_FUNC void xrt_connect_socket_attach(XrtManagedHeader *header, xr_socket_t *owned) {
+    connect_socket_attach(header, owned, CONNECT_TCP);
+}
+
+XR_FUNC XrtManagedStatus xrt_net_udp_bind(const XrtHostNullableSlots *output, XrtBoundClass binding,
+    int64_t port, const XrtStringBacking *address) {
+    XrtValueRoot *values = xrt_value_root_active();
+    XrtManagedRoot *root = values ? xrt_native_values_existing_root(values) : NULL;
+    if (!root || !xrt_connect_socket_binding_matches(binding) ||
+        !xrt_backing_string_matches((const XrtManagedHeader *)address)) return XRT_MANAGED_ARGUMENT;
+    XrtBillingOwner *billing = NULL;
+    XrtManagedStatus status = xrt_native_values_prepare(values, &billing);
+    if (status != XRT_MANAGED_OK) return status;
+    if (billing != binding.ops->billing) return XRT_MANAGED_ARGUMENT;
+    XrtHostNullablePlaces places;
+    status = xrt_host_nullable_prepare(output, root, &places);
+    if (status != XRT_MANAGED_OK) return status;
+    if (places.current && !xrt_class_backing_matches(places.current, binding.plan)) return XRT_MANAGED_ARGUMENT;
+    if (port < 0 || port > UINT16_MAX || address->length >= INET6_ADDRSTRLEN ||
+        memchr(address->bytes, 0, address->length)) return xrt_host_nullable_publish(&places, false);
+
+    XrtManagedHeader *owner = NULL;
+    status = xrt_connect_socket_prepare(binding, &owner);
+    if (status != XRT_MANAGED_OK) return status;
+    xr_socket_t descriptor = XR_INVALID_SOCKET;
+    const bool opened = xr_os_udp_bind((uint16_t)port, address->bytes, &descriptor);
+    if (opened) {
+        connect_socket_attach(owner, &descriptor, CONNECT_DATAGRAM);
+        status = xrt_managed_slot_adopt(output->frame, output->temporary, &owner);
+    }
+    if (status == XRT_MANAGED_OK) {
+        status = xrt_host_nullable_publish(&places, opened);
+        if (status != XRT_MANAGED_OK && opened)
+            (void)xrt_managed_slot_drop(output->frame, output->temporary);
+    }
+    xrt_managed_drop(owner);
+    return status;
 }
 
 XR_FUNC bool xrt_connect_socket_borrow(const XrtManagedHeader *header, const XrtValuePlan *plan,
@@ -214,7 +254,7 @@ XR_FUNC XrtManagedStatus xrt_connect_socket_shutdown(XrtManagedHeader *header, c
     xr_lock_acquire(&owner->transport_lock);
     xr_socket_t socket = XR_INVALID_SOCKET;
     switch (owner->transport) {
-    case CONNECT_TCP: socket = owner->descriptor; break;
+    case CONNECT_TCP: case CONNECT_DATAGRAM: socket = owner->descriptor; break;
     case CONNECT_READING: socket = owner->reader->descriptor; break;
     case CONNECT_WRITING: socket = owner->writer->descriptor; break;
     case CONNECT_ENCRYPTED: case CONNECT_UPGRADE: connect_record(owner, XR_NETERR_TLS, 0); break;

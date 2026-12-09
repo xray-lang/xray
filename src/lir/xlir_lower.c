@@ -7483,6 +7483,7 @@ static bool lower_net_body(Lower *c, uint32_t index, uint32_t id) {
     case XR_NATIVE_CALLABLE_NET_CONNECT_FD: op = XR_LIR_NET_CONNECT; break;
     case XR_NATIVE_CALLABLE_NET_CONN_LAST_CODE: op = XR_LIR_NET_CONN_CODE; break;
     case XR_NATIVE_CALLABLE_NET_LISTEN_FD: op = XR_LIR_NET_LISTEN; break;
+    case XR_NATIVE_CALLABLE_NET_UDP_BIND: op = XR_LIR_NET_UDP_BIND; break;
     case XR_NATIVE_CALLABLE_NET_RESOLVE_ALL: op = XR_LIR_NET_RESOLVE; break;
     default: return lower_unsupported(c, "unregistered Net host leaf");
     }

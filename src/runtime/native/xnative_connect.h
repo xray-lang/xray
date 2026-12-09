@@ -8,6 +8,7 @@
 
 #include "os/os_net_connect.h"
 #include "shared/xnet_error.h"
+#include "xnative_host_nullable.h"
 #include "xnative_value_image.h"
 #include "xnative_net_ready.h"
 #include "xray_native_connect.h"
@@ -22,6 +23,8 @@ XR_FUNC XrtManagedStatus xrt_native_connect_finish(XrtConnectWait *, XrOsConnect
 XR_FUNC bool xrt_connect_socket_binding_matches(XrtBoundClass);
 XR_FUNC XrtManagedStatus xrt_connect_socket_prepare(XrtBoundClass, XrtManagedHeader **empty);
 XR_FUNC void xrt_connect_socket_attach(XrtManagedHeader *, xr_socket_t *owned);
+XR_FUNC XrtManagedStatus xrt_net_udp_bind(const XrtHostNullableSlots *, XrtBoundClass,
+    int64_t port, const struct XrtStringBacking *address);
 /* A synchronous TCP borrow requires the caller to exclude explicit close
  * and ownership transfer. Upgrading and encrypted connections have no TCP loan. */
 XR_FUNC XrtManagedStatus xrt_connect_socket_fd(const XrtManagedHeader *, const XrtValuePlan *, int64_t *);

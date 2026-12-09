@@ -3621,6 +3621,24 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         if (status == XRT_MANAGED_OK) rbc_value_register(stack, activation, access.result)->bits = result;
         break;
     }
+    case XR_RBC_VALUE_NET_UDP_BIND: {
+        const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+        const uint32_t type = activation->image->types[home->type - 1].nullable_element;
+        XrtBoundClass binding = {0};
+        XrRbcValueClassResolver classes = {.stack=stack};
+        status = rbc_value_plan_set(module, stack);
+        if (status == XRT_MANAGED_OK)
+            status = rbc_value_net_binding(&classes, type, XR_NATIVE_DECLARATION_NET_CONN_STORAGE,
+                &stack->owned_net_connection, &binding);
+        const XrtStringBacking *address = NULL;
+        if (status == XRT_MANAGED_OK) status = rbc_value_string_borrow(activation, access.other, &address);
+        if (status != XRT_MANAGED_OK) break;
+        const XrtHostNullableSlots output = {activation->frame, home->first_owner, home->temporary_first_owner,
+            home->offset, home->temporary_offset + offsetof(XrtHostNullableOwner, owner)};
+        const int64_t port = xr_rbc_signed(rbc_value_register(stack, activation, access.source)->bits);
+        status = xrt_net_udp_bind(&output, binding, port, address);
+        break;
+    }
     case XR_RBC_VALUE_NET_LISTEN: {
         const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
         const uint32_t type = activation->image->types[home->type - 1].nullable_element;

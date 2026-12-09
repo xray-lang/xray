@@ -986,22 +986,28 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_format(c, ", %s, %u);\n", v->op == XR_LIR_BUFFER_PTR_MOVE ? "true" : "false", source);
         return true;
     }
-    if (v->op == XR_LIR_NET_LISTEN) {
+    if (v->op == XR_LIR_NET_LISTEN || v->op == XR_LIR_NET_UDP_BIND) {
+        const bool datagram = v->op == XR_LIR_NET_UDP_BIND;
         const XrLirValueHome *home = &c->homes->values[v->result];
         const XrtValueImageType *optional = &xr_lir_value_image_view(c->value_image)->types[home->type - 1];
         XR_CHECK(optional->kind == XRT_VALUE_NULLABLE && home->temporary_offset != SIZE_MAX &&
             optional->nullable_payload <= SIZE_MAX - home->temporary_offset,
-            "verified listener result has a stable nullable owner offset");
+            "verified socket result has a stable nullable owner offset");
         c_values_ensure(c, source);
-        c_format(c, "    xrt_native_net_listen(&(XrtNativeListenerCall){.image=&xrl_value_image,"
+        c_format(c, "    %s(&(%s){.image=&xrl_value_image,"
             " .result_type=%u, .frame=xrl_frame, .destination=%zu, .temporary=%zu, .offset=%zu,"
-            " .temporary_owner_offset=%zu, .port=", home->type, home->first_owner,
-            home->temporary_first_owner, home->offset, home->temporary_offset + optional->nullable_payload);
+            " .temporary_owner_offset=%zu, .port=",
+            datagram ? "xrt_native_net_udp_bind" : "xrt_native_net_listen",
+            datagram ? "XrtNativeUdpBindCall" : "XrtNativeListenerCall",
+            home->type, home->first_owner, home->temporary_first_owner,
+            home->offset, home->temporary_offset + optional->nullable_payload);
         c_value(c, v->operands[0]);
-        c_text(c, ", .backlog=");
+        c_text(c, datagram ? ", .address=(const struct XrtStringBacking *)" : ", .backlog=");
         c_value(c, v->operands[1]);
-        c_text(c, ", .force_ipv4=");
-        c_value(c, v->operands[2]);
+        if (!datagram) {
+            c_text(c, ", .force_ipv4=");
+            c_value(c, v->operands[2]);
+        }
         c_format(c, "}, %u);\n", source);
         return true;
     }
