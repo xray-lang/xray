@@ -76,7 +76,11 @@ typedef struct LirC {
     uint32_t *seen;
     uint8_t *fixed_divisors, *used_literals, *used_map_literals, *callable_used;
     uint32_t task_pc, task_owner_slots;
-    struct LirCTaskLive { uint32_t birth, last, scope_drop, next_drop; bool spilled, parked_aggregate; } *task_live;
+    struct LirCTaskLive {
+        uint32_t birth, last, scope_drop, next_drop;
+        uint8_t cell_use;
+        bool spilled, parked_aggregate;
+    } *task_live;
     uint8_t *task_spills;
     size_t task_row_bytes;
     /* Leaf waits of this task body detach its managed frame instead of

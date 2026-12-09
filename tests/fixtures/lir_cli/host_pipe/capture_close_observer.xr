@@ -89,7 +89,11 @@ export fn captureByteThenReadForProbe(read: i64, write: i64) -> Array<u8>? {
 }
 
 export fn waitCaptureInScopeForProbe(read: i64, write: i64) {
-    defer { __execPipeClose(read, write) }
+    var readEnd = -1
+    var writeEnd = -1
+    defer { __execPipeClose(readEnd, writeEnd) }
+    readEnd = read
+    writeEnd = write
     const pipe = Pipe(read, write)
     pipe.read(8)
 }
