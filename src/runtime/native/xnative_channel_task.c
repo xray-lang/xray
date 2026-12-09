@@ -365,14 +365,23 @@ static void scope_channel_send(void *context) {
 }
 static void scope_channel_recv_discard(void *context) {
     ScopeChannelCall *call = context;
+    if (call->string) {
+        XrtChannelStringResult result = xrt_native_channel_string_recv_begin(
+            xrt_execution_tasks(), call->endpoint, call->wait, call->source);
+        xrt_managed_drop(result.value);
+        return;
+    }
     xrt_native_task_checkpoint(call->source);
     (void)xrt_native_channel_i64_recv_begin(xrt_execution_tasks(), call->endpoint, call->wait, call->source);
 }
 static void scope_channel_resume(void *context) {
     ScopeChannelCall *call = context;
     xrt_native_task_check_result(call->dependency, call->source);
-    if (call->string) (void)xrt_native_channel_string_finish(call->wait, call->source);
-    else (void)xrt_native_channel_i64_finish(call->wait, call->source);
+    if (call->string) {
+        /* Only a completed discard receive can transfer a String here. */
+        XrtChannelStringResult result = xrt_native_channel_string_finish(call->wait, call->source);
+        xrt_managed_drop(result.value);
+    } else (void)xrt_native_channel_i64_finish(call->wait, call->source);
 }
 /* The channel and scheduler settle ownership before any lexical cleanup.
  * Transport only guest panic and cancellation through this landing. */
@@ -415,6 +424,11 @@ XRAY_API bool xrt_native_channel_i64_send_guard_resume(XrtChannelI64Wait *wait, 
 XRAY_API bool xrt_native_channel_i64_recv_discard_guard(XrtManagedHeader *receiver,
     XrtChannelI64Wait *empty, XrtChannelSendFailure *failure, uint32_t source) {
     ScopeChannelCall call = {.endpoint=receiver, .wait=empty, .source=source};
+    return channel_send_guard(scope_channel_recv_discard, &call, failure);
+}
+XRAY_API bool xrt_native_channel_string_recv_discard_guard(XrtManagedHeader *receiver,
+    XrtChannelI64Wait *empty, XrtChannelSendFailure *failure, uint32_t source) {
+    ScopeChannelCall call = {.endpoint=receiver, .string=true, .wait=empty, .source=source};
     return channel_send_guard(scope_channel_recv_discard, &call, failure);
 }
 _Noreturn XRAY_API void xrt_native_channel_send_raise(XrtChannelSendFailure failure) {

@@ -2218,7 +2218,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_channel_wait_guard(v->op)) {
         ++c->task_pc;
         bool receive = v->op == XR_LIR_CHANNEL_RECV_DISCARD_GUARD;
-        const char *payload = c_value_type(c, v->operands[0]) == XR_LIR_SENDER_STRING ? "string" : "i64";
+        XrLirType endpoint = c_value_type(c, v->operands[0]);
+        const char *payload = xr_lir_channel_element(endpoint, !receive) == XR_LIR_STRING ? "string" : "i64";
         c_format(c, "    { XrtChannelI64Wait pending = {0};\n      v%u = xrt_native_channel_%s_%s_guard(",
             v->result, payload, receive ? "recv_discard" : "send");
         c_value(c, v->operands[0]);

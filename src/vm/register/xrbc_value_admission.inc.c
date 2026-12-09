@@ -1192,7 +1192,8 @@ static bool rbc_channel_access_valid(const XrRbcModule *module,const XrRbcValueC
     if (a.operation==XR_RBC_VALUE_CHANNEL_CAPACITY || a.operation==XR_RBC_VALUE_CHANNEL_IS_CLOSED)
         return !a.other && rbc_value_scalar(code,fn,a.result,XR_RBC_BITS);
     if (a.operation==XR_RBC_VALUE_CHANNEL_RECV_DISCARD_GUARD)
-        return kind==XRT_VALUE_RECEIVER_I64 && !a.other && rbc_value_scalar(code,fn,a.result,XR_RBC_BITS);
+        return (kind==XRT_VALUE_RECEIVER_I64 || kind==XRT_VALUE_RECEIVER_STRING) &&
+            !a.other && rbc_value_scalar(code,fn,a.result,XR_RBC_BITS);
     if ((a.operation==XR_RBC_VALUE_CHANNEL_SEND || a.operation==XR_RBC_VALUE_CHANNEL_SEND_GUARD) && kind==XRT_VALUE_SENDER_STRING)
         return rbc_value_string_borrow_operand(module,code,a.other) && rbc_value_scalar(code,fn,a.result,XR_RBC_BITS);
     if (a.operation==XR_RBC_VALUE_CHANNEL_SEND || a.operation==XR_RBC_VALUE_CHANNEL_SEND_GUARD || a.operation==XR_RBC_VALUE_CHANNEL_RECV_OR)

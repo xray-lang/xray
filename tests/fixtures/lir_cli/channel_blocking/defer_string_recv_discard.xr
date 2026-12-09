@@ -1,0 +1,58 @@
+fn consume(requests: Receiver<string>, ready: Sender<i64>) {
+    defer { requests.close() }
+    ready.send(1)
+    requests.recv()
+}
+
+fn drainBuffered() {
+    const (tx, rx) = Channel<string>(1)
+    const (ready, received) = Channel<i64>(1)
+    const size = ready.capacity
+    assert(tx.trySend("buffered ${size}") == SendResult.Sent)
+    consume(rx, ready)
+    assert(received.recvOr(0) == 1)
+    assert(tx.isClosed() && rx.isClosed())
+    print("buffered")
+}
+
+fn handOff() {
+    const (tx, rx) = Channel<string>(0)
+    const (ready, received) = Channel<i64>(1)
+    const waiter = go(main) consume(rx, ready)
+    const count = received.recvOr(0)
+    assert(count == 1)
+    tx.send("handoff ${count}")
+    await waiter
+    assert(tx.isClosed() && rx.isClosed())
+    print("rendezvous")
+}
+
+fn finishClosed() {
+    const (tx, rx) = Channel<string>(0)
+    const (ready, received) = Channel<i64>(1)
+    const waiter = go(main) consume(rx, ready)
+    assert(received.recvOr(0) == 1)
+    tx.close()
+    await waiter
+    assert(rx.isClosed())
+    print("closed")
+}
+
+fn cancelReceive() {
+    const (tx, rx) = Channel<string>(0)
+    const (ready, received) = Channel<i64>(1)
+    var waiter = go(main) consume(rx, ready)
+    assert(received.recvOr(0) == 1)
+    waiter.cancel()
+    match (waiter.awaitResult()) {
+        TaskResult.Cancelled => print("cancelled"),
+        _ => assert(false),
+    }
+    assert(rx.isClosed())
+    assert(tx.trySend("late") == SendResult.Closed)
+}
+
+drainBuffered()
+handOff()
+finishClosed()
+cancelReceive()

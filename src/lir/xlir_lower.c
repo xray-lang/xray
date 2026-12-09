@@ -2409,8 +2409,9 @@ static bool lower_cleanup_channel_field(const Lower *c, const XrXirFunction *f,
 
 static bool lower_cleanup_receive_candidate(const Lower *c, const XrXirFunction *f,
     uint32_t frontier, const XrXirInstruction *op) {
-    return op->op == XR_XIR_CHANNEL_RECV && lower_lexical_defer_frontier(f, frontier) &&
-        lower_type(c, xr_xir_operand_type(f, op->args[0])) == XR_LIR_RECEIVER_I64;
+    if (op->op != XR_XIR_CHANNEL_RECV || !lower_lexical_defer_frontier(f, frontier)) return false;
+    XrLirType receiver = lower_type(c, xr_xir_operand_type(f, op->args[0]));
+    return receiver == XR_LIR_RECEIVER_I64 || receiver == XR_LIR_RECEIVER_STRING;
 }
 
 static bool lower_cleanup_discard_await(const Lower *c, const XrXirFunction *f,

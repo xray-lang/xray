@@ -2640,7 +2640,7 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
     }
     case XR_RBC_VALUE_CHANNEL_RECV_DISCARD_GUARD: case XR_RBC_VALUE_CHANNEL_SEND_GUARD: {
         bool failed;
-        bool text = kind == XRT_VALUE_SENDER_STRING;
+        bool text = kind == XRT_VALUE_SENDER_STRING || kind == XRT_VALUE_RECEIVER_STRING;
         if (stack->guarded_wait) {
             failed = text ? xrt_native_channel_string_send_guard_resume(&stack->channel_wait, stack->guarded_dependency,
                 &activation->send_failure, source) : xrt_native_channel_i64_send_guard_resume(&stack->channel_wait,
@@ -2649,8 +2649,9 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
             stack->guarded_dependency = (XrtTaskResult){0};
         } else {
             if (access.operation == XR_RBC_VALUE_CHANNEL_RECV_DISCARD_GUARD) {
-                failed = xrt_native_channel_i64_recv_discard_guard(endpoint, &stack->channel_wait,
-                    &activation->send_failure, source);
+                failed = text ? xrt_native_channel_string_recv_discard_guard(endpoint, &stack->channel_wait,
+                    &activation->send_failure, source) : xrt_native_channel_i64_recv_discard_guard(endpoint,
+                    &stack->channel_wait, &activation->send_failure, source);
             } else if (text) {
                 const XrtStringBacking *value = NULL;
                 status = rbc_value_string_borrow(activation, access.other, &value);
