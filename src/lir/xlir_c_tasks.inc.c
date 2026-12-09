@@ -42,7 +42,8 @@ static bool c_compact_task(const LirC *c, uint32_t id) {
 #include "xlir_c_recursive_range.inc.c"
 
 static bool c_channel_wait(XrLirOp op) {
-    return xr_lir_channel_wait_guard(op) || op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR ||
+    return xr_lir_channel_wait_guard(op) || op == XR_LIR_CHECKED_STRING_RECV ||
+        op == XR_LIR_CHANNEL_SEND || op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR ||
         op == XR_LIR_CHANNEL_SEND_TIMEOUT || op == XR_LIR_CHANNEL_RECV_TIMEOUT;
 }
 /* An untimed begin is its own cancellation checkpoint and records the mask. */
@@ -2146,6 +2147,37 @@ static void c_task_error_edge(LirC *c, const XrLirEdgeView *edge, const char *re
     c_text(c, "    }\n");
 }
 
+static void c_checked_string_recv(LirC *c, const XrLirInstructionView *v, uint32_t site) {
+    const XrLirModule *m = c->request->module;
+    XrLirBlockView normal, failed;
+    xr_lir_block_view(m, (XrLirBlock){m,c->function.id,v->edges[0].target}, &normal);
+    xr_lir_block_view(m, (XrLirBlock){m,c->function.id,v->edges[1].target}, &failed);
+    uint32_t result = normal.parameters[0];
+    ++c->task_pc;
+    c_values_ensure(c, site);
+    c_text(c, "    { XrtChannelI64Wait pending = {0}; XrtChannelStringResult answer; bool failed;\n"
+        "      failed = xrt_native_channel_string_recv_guard(");
+    c_value(c, v->operands[0]);
+    c_format(c, ", &pending, &answer, &xrl_send_failure, %u);\n      if (pending.ready) {\n", site);
+    c_task_park_leaf(c, site, "wait", "xrt_native_channel_i64_spill", "xrt_native_task_cancel_masked()", true);
+    c_format(c, "      }\n      goto xrl_channel_ready%u;\nxrl_resume%u: ;\n", c->task_pc, c->task_pc);
+    if (c->task_parks_frame) c_task_resume_homes(c, site);
+    else c_task_restore_values(c, site);
+    c_format(c, "      failed = xrt_native_channel_string_recv_guard_resume(&frame->wait, dependency, "
+        "&answer, &xrl_send_failure, %u);\nxrl_channel_ready%u: ;\n"
+        "      if (!failed) { ", site, c->task_pc);
+    c_value(c, result);
+    c_format(c, " = (%s){0};\n      ", c_type(c, v->type));
+    c_value(c, result);
+    c_text(c, ".tag = (uint8_t)answer.tag;\n      ");
+    c_value(c, result);
+    c_text(c, ".payload.variant0.f0 = answer.value;\n");
+    c_edge(c, &v->edges[0], 1, site, 1);
+    c_format(c, "      } else { v%u = 1;\n", failed.parameters[0]);
+    c_edge(c, &v->edges[1], 2, site, 1);
+    c_text(c, "      }\n    }\n");
+}
+
 static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
     if (v->op == XR_LIR_SCOPE_OPEN_FAILED) {
@@ -2211,6 +2243,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             v->result,site,c->task_pc);
         return;
     }
+    if (v->op == XR_LIR_CHECKED_STRING_RECV) { c_checked_string_recv(c, v, site); return; }
     if (v->op == XR_LIR_CHANNEL_SEND_RAISE) {
         c_text(c, "    xrt_native_channel_send_raise(xrl_send_failure);\n");
         return;

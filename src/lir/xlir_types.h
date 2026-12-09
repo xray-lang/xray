@@ -177,6 +177,17 @@ XR_FUNC bool xr_lir_class_bool_clear_shape(const XrLirModule *, XrLirType receiv
 /* Zero means a root class. This fact grants no implicit upcast or dispatch. */
 XR_FUNC XrLirType xr_lir_class_parent(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_boxed_type(const XrLirModule *, XrLirType);
+
+/* Recv<String> has one owned value arm and three empty status arms. */
+static inline bool xr_lir_string_receive_layout(const XrLirModule *module, XrLirType type) {
+    const XrLirRecordField *fields;
+    const XrLirSumVariant *variants;
+    uint32_t field_count, variant_count;
+    return xr_lir_sum_variants(module, type, &fields, &field_count, &variants, &variant_count) &&
+        field_count == 1 && variant_count == 4 && fields[0].type == XR_LIR_STRING &&
+        variants[0].field_count == 1 && !variants[1].field_count &&
+        !variants[2].field_count && !variants[3].field_count;
+}
 /* Values of these types follow the block-local consuming edge protocol: an
  * owned value is released or passed as an edge argument on every successor.
  * A transformation that splits a block must treat each such value it finds

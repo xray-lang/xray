@@ -228,7 +228,8 @@ static inline bool xr_lir_internal_suspend_point(XrLirOp op) {
         op == XR_LIR_NET_READ_INTO ||
         op == XR_LIR_HOST_PIPE_READ || op == XR_LIR_HOST_PIPE_WRITE ||
         op == XR_LIR_HOST_ONCE_ACQUIRE || op == XR_LIR_GENERATOR_YIELD || xr_lir_channel_wait_guard(op) || op == XR_LIR_CHANNEL_SEND ||
-        op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR || op == XR_LIR_CHANNEL_SEND_TIMEOUT ||
+        op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHECKED_STRING_RECV ||
+        op == XR_LIR_CHANNEL_RECV_OR || op == XR_LIR_CHANNEL_SEND_TIMEOUT ||
         op == XR_LIR_CHANNEL_RECV_TIMEOUT || op == XR_LIR_SLEEP_GUARD || op == XR_LIR_SLEEP ||
         op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
         op == XR_LIR_TASK_AWAIT_DISCARD_GUARD || xr_lir_task_timeout(op) || op == XR_LIR_SCOPE_DRAIN_SLEEP ||

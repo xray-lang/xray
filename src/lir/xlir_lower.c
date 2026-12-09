@@ -2414,6 +2414,19 @@ static bool lower_cleanup_receive_candidate(const Lower *c, const XrXirFunction 
     return receiver == XR_LIR_RECEIVER_I64 || receiver == XR_LIR_RECEIVER_STRING;
 }
 
+static bool lower_cleanup_string_receive(const Lower *c, const XrXirFunction *f,
+    uint32_t frontier, const XrXirInstruction *op) {
+    if (!lower_cleanup_receive_candidate(c, f, frontier, op) ||
+        lower_type(c, xr_xir_operand_type(f, op->args[0])) != XR_LIR_RECEIVER_STRING) return false;
+    uint32_t parent, handler;
+    if (xr_xir_cleanup_frontier(f, frontier, &parent, &handler) != XR_XIR_OK || parent || handler)
+        return false;
+    const XrXirInstruction *registration = &f->instructions[frontier - 1];
+    return registration->op == XR_XIR_CLEANUP_REGISTER && registration->immediate >= 0 &&
+        (uint64_t)registration->immediate < c->source->function_count &&
+        lower_cleanup_channel_closer(c, &c->source->functions[registration->immediate]);
+}
+
 static bool lower_cleanup_discard_await(const Lower *c, const XrXirFunction *f,
     uint32_t frontier, const XrXirInstruction *op, const uint8_t *uses) {
     if (op->op != XR_XIR_TASK_AWAIT || !lower_lexical_defer_frontier(f, frontier)) return false;
@@ -2791,6 +2804,8 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
     /* Reading the tag or a payload field of such an error is an in-place
      * scalar read with no panic port. */
     case XR_XIR_ENUM_TAG: case XR_XIR_ENUM_GET:
+        if (xr_xir_nominal_native_recv(c->source->types, xr_xir_operand_type(f, op->args[0]), XR_XIR_STRING))
+            return true;
         return lower_cleanup_scalar(op->type) && lower_is_scalar_error_enum(c,xr_xir_operand_type(f,op->args[0]));
     case XR_XIR_THROW: case XR_XIR_PANIC_ERROR: case XR_XIR_CLEANUP_ERROR: {
         if (op->op==XR_XIR_CLEANUP_ERROR && lower_catch_local_cleanup_exit(c,f,block,op))
@@ -3737,10 +3752,11 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             bool guarded_arithmetic = !cleanup_body && block->frontier && lower_cleanup_arithmetic(instruction);
             bool directory_operation = instruction == directory_loop.unwrap || instruction == directory_loop.length ||
                 instruction == directory_loop.push || (array_return && instruction >= array_return);
-            bool discarded_receive = false;
+            bool discarded_receive = false, string_receive = false;
             if (!cleanup_body && lower_cleanup_receive_candidate(c, f, block->frontier, instruction)) {
                 if (!lower_scope_reference_uses(c, f, &scope_reference_uses)) { good = false; break; }
                 discarded_receive = !scope_reference_uses[i];
+                string_receive = !discarded_receive && lower_cleanup_string_receive(c, f, block->frontier, instruction);
             }
             bool discarded_await = false, checked_aggregate = false;
             if (!cleanup_body && block->frontier && (instruction->op == XR_XIR_ARRAY_NEW || lower_task_aggregate(c, instruction))) {
@@ -3757,7 +3773,8 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             }
             if (guarded_arithmetic && arithmetic == ARITHMETIC_UNKNOWN)
                 arithmetic = lower_cleanup_scalar_frame(c, f) ? ARITHMETIC_ALLOWED : ARITHMETIC_REFUSED;
-            if ((block->frontier || cleanup_body) && !directory_operation && !discarded_receive && !discarded_await && !checked_aggregate &&
+            if ((block->frontier || cleanup_body) && !directory_operation && !discarded_receive && !string_receive &&
+                !discarded_await && !checked_aggregate &&
                 !(guarded_arithmetic && arithmetic == ARITHMETIC_ALLOWED) &&
                 !lower_cleanup_instruction(c, f, b, instruction, cleanup_body, &local_uses)) {
                 good = lower_unsupported(c, "operation needs a panic landing with active cleanup");
@@ -6095,6 +6112,23 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
             if (!lower_scope_reference_uses(c, f->source, &f->scope_reference_uses)) return false;
             if (!f->scope_reference_uses[i]) {
                 if (!lower_cleanup_guard_edge(f,b,op)) return false;
+                if (f->lexical.count && !lower_lexical_events(f,b,f->lexical.after[i])) return false;
+                continue;
+            }
+            if (lower_cleanup_string_receive(c, f->source, block->frontier, op)) {
+                XrLirValue receiver = {0};
+                LowerGuardOwners owners = {0};
+                XrLirInstruction check = {.op=XR_LIR_CHECKED_STRING_RECV,.type=lower_type(c,op->type),
+                    .operands=&receiver,.operand_count=1,.source=lower_source(c)};
+                bool ok = lower_value(f, op->args[0], &receiver) &&
+                    lower_guard_owners(f, f->blocks[b], &owners) &&
+                    lower_checked_managed(f, b, result, check, &owners);
+                xr_free(owners.types);
+                xr_free(owners.values);
+                xr_free(owners.forward);
+                if (!ok) return false;
+                if (f->array_values && f->array_values[result] != UINT32_MAX)
+                    f->current[f->array_values[result]] = f->values[result];
                 if (f->lexical.count && !lower_lexical_events(f,b,f->lexical.after[i])) return false;
                 continue;
             }

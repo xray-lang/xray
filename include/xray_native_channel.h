@@ -80,6 +80,10 @@ XRAY_API bool xrt_native_channel_i64_recv_discard_guard(XrtManagedHeader *receiv
     XrtChannelI64Wait *empty, XrtChannelSendFailure *failure, uint32_t source);
 XRAY_API bool xrt_native_channel_string_recv_discard_guard(XrtManagedHeader *receiver,
     XrtChannelI64Wait *empty, XrtChannelSendFailure *failure, uint32_t source);
+XRAY_API bool xrt_native_channel_string_recv_guard(XrtManagedHeader *receiver, XrtChannelI64Wait *empty,
+    XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source);
+XRAY_API bool xrt_native_channel_string_recv_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
+    XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source);
 _Noreturn XRAY_API void xrt_native_channel_send_raise(XrtChannelSendFailure failure);
 XRAY_API XrtChannelStringResult xrt_native_channel_string_recv_begin(XrtScheduler *, XrtManagedHeader *,
     XrtChannelI64Wait *empty, uint32_t source);

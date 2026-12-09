@@ -1050,7 +1050,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
         case XR_LIR_SLEEP_GUARD: case XR_LIR_SLEEP_RAISE: case XR_LIR_SCOPE_DRAIN_SLEEP: case XR_LIR_SCOPE_RAISE_DRAINED:
-        case XR_LIR_CHANNEL_SEND_GUARD: case XR_LIR_CHANNEL_RECV_DISCARD_GUARD: case XR_LIR_CHANNEL_SEND_RAISE:
+        case XR_LIR_CHANNEL_SEND_GUARD: case XR_LIR_CHANNEL_RECV_DISCARD_GUARD:
+        case XR_LIR_CHECKED_STRING_RECV: case XR_LIR_CHANNEL_SEND_RAISE:
         case XR_LIR_NET_RESOLVE: case XR_LIR_NET_CONNECT: case XR_LIR_NET_ACCEPT:
         case XR_LIR_NET_TLS_HANDSHAKE: case XR_LIR_NET_TLS_READ_OWNED: case XR_LIR_NET_TCP_READ_OWNED:
         case XR_LIR_NET_STREAM_READ_OWNED: case XR_LIR_NET_WRITE: case XR_LIR_NET_READ_INTO:
@@ -1111,7 +1112,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c->seen[c->function.id - 1] |= LIR_C_GUARDED_AWAIT;
                 c->guarded_await = true;
             }
-            if (xr_lir_channel_wait_guard(v->op)) c->seen[c->function.id - 1] |= LIR_C_GUARDED_SEND;
+            if (xr_lir_channel_wait_guard(v->op) || v->op == XR_LIR_CHECKED_STRING_RECV)
+                c->seen[c->function.id - 1] |= LIR_C_GUARDED_SEND;
             if (c_channel_wait(v->op)) {
                 c->channels = true;
                 c->seen[c->function.id - 1] |= LIR_C_CHANNEL_WAIT | LIR_C_TASK_BODY;

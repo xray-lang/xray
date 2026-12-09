@@ -2096,6 +2096,14 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_channel_access_valid(module,code,function,(XrRbcValueAccess){
                 .operation=XR_RBC_VALUE_CHANNEL_NEW,.source=a.source,.result=a.result}) &&
             rbc_checked_receivers(module,function,code,pc,(uint32_t)index,a);
+    case XR_RBC_VALUE_CHECKED_STRING_RECV:
+        return !a.index && !a.first && a.count <= 1 && a.window < function->register_count &&
+            rbc_register_kind(function, a.window) == XR_RBC_CALL_WINDOW &&
+            rbc_value_kind(module, code, a.source) == XRT_VALUE_RECEIVER_STRING &&
+            rbc_value_scalar(code, function, a.other, XR_RBC_BITS) &&
+            rbc_channel_access_valid(module,code,function,(XrRbcValueAccess){
+                .operation=XR_RBC_VALUE_CHANNEL_RECV,.source=a.source,.result=a.result}) &&
+            rbc_checked_receivers(module,function,code,pc,(uint32_t)index,a);
     case XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP: {
         if (a.index || a.first || a.count > 1 || a.window >= function->register_count ||
             rbc_register_kind(function, a.window) != XR_RBC_CALL_WINDOW ||
@@ -2203,7 +2211,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             rbc_value_kind(module,code,receiver) == XRT_VALUE_ARRAY_STRING;
     }
     case XR_RBC_VALUE_MANAGED_FAILURE: {
-        if (a.result || a.index > XR_LIR_MANAGED_PIPE_CALL || (a.index && a.other) ||
+        if (a.result || a.index > XR_LIR_MANAGED_STRING_RECV || (a.index && a.other) ||
             !rbc_value_scalar(code,function,a.source,XR_RBC_BITS)) return false;
         if (!a.other) return true;
         if (!code->directory_frame_source || !pc || !rbc_value_scalar(code,function,a.other,XR_RBC_BITS))

@@ -1117,7 +1117,8 @@ static bool lower_guard_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwn
             xr_lir_class_payload(c->module, value->type, NULL);
         if (value->held || (receiver ? class_owner :
                 value->type != XR_LIR_STRING && !xr_lir_channel_endpoint(value->type) &&
-                !xr_lir_iterator_handle(value->type) && !xr_lir_channel_pair(c->module, value->type)))
+                !xr_lir_iterator_handle(value->type) && !xr_lir_channel_pair(c->module, value->type) &&
+                !xr_lir_string_receive_layout(c->module, value->type)))
             return lower_unsupported(c, "guarded cleanup with an unsupported live owner");
         class_owner |= receiver;
         ++owners->count;

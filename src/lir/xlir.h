@@ -449,12 +449,14 @@ static inline bool xr_lir_checked_channel(XrLirOp op) {
 /* MANAGED_FAILURE interpretations, derived from its checked predecessor. */
 enum {
     XR_LIR_MANAGED_STATUS = 0, XR_LIR_MANAGED_SHIFT = 1, XR_LIR_MANAGED_DIRECT = 2,
-    XR_LIR_MANAGED_NULL_UNWRAP = 3, XR_LIR_MANAGED_PIPE_OPEN = 4, XR_LIR_MANAGED_PIPE_CALL = 5
+    XR_LIR_MANAGED_NULL_UNWRAP = 3, XR_LIR_MANAGED_PIPE_OPEN = 4, XR_LIR_MANAGED_PIPE_CALL = 5,
+    XR_LIR_MANAGED_STRING_RECV = 6
 };
 
 static inline uint32_t xr_lir_managed_failure_mode(XrLirOp op) {
     if (op == XR_LIR_CHECKED_PIPE_OPEN) return XR_LIR_MANAGED_PIPE_OPEN;
     if (op == XR_LIR_CHECKED_PIPE_CALL) return XR_LIR_MANAGED_PIPE_CALL;
+    if (op == XR_LIR_CHECKED_STRING_RECV) return XR_LIR_MANAGED_STRING_RECV;
     if (op == XR_LIR_CHECKED_DIRECT_CALL) return XR_LIR_MANAGED_DIRECT;
     if (op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP) return XR_LIR_MANAGED_NULL_UNWRAP;
     return op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ? XR_LIR_MANAGED_SHIFT : XR_LIR_MANAGED_STATUS;
@@ -463,7 +465,8 @@ static inline uint32_t xr_lir_managed_failure_mode(XrLirOp op) {
 static inline bool xr_lir_checked_managed(XrLirOp op) {
     return xr_lir_checked_channel(op) || op == XR_LIR_CHECKED_TASK_AGGREGATE || op == XR_LIR_CHECKED_PIPE_OPEN ||
         op == XR_LIR_CHECKED_PIPE_CALL || op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
-        op == XR_LIR_CHECKED_DIRECT_CALL || op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP;
+        op == XR_LIR_CHECKED_DIRECT_CALL || op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP ||
+        op == XR_LIR_CHECKED_STRING_RECV;
 }
 static inline bool xr_lir_channel_wait_guard(XrLirOp op) {
     return op == XR_LIR_CHANNEL_SEND_GUARD || op == XR_LIR_CHANNEL_RECV_DISCARD_GUARD;

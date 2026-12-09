@@ -1079,6 +1079,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             XR_RBC_VALUE_CHECKED_CHANNEL_NEW;
         access.index = (uint32_t)i->bits;
         return rbc_lir_checked_primitive(c,i,access);
+    case XR_LIR_CHECKED_STRING_RECV:
+        *handled = true;
+        access.operation = XR_RBC_VALUE_CHECKED_STRING_RECV;
+        return rbc_lir_checked_primitive(c, i, access);
     case XR_LIR_CHECKED_NULLABLE_I64_UNWRAP:
         *handled = true;
         access.operation = XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP;

@@ -2264,6 +2264,12 @@ static XrRbcStatus rbc_value_report_managed_failure(XrRbcStack *stack, const XrR
     const XrRbcValueCode *code, XrRbcValueAccess access, uint32_t source) {
     const XrRbcRegister *fault = rbc_value_scalar_place(stack,frame,code,access.source);
     if (!fault || !fault->bits) return XR_RBC_INVALID;
+    if (access.index == XR_LIR_MANAGED_STRING_RECV) {
+        RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
+        if (fault->bits != 1 || !activation || activation->depth != stack->depth ||
+            activation->send_failure.kind != XRT_SEND_CANCELLED) return XR_RBC_INVALID;
+        xrt_native_channel_send_raise(activation->send_failure);
+    }
     if (access.index == XR_LIR_MANAGED_PIPE_CALL) {
         if (fault->bits != 1 || !stack->pipe_call.unwinding || !stack->values ||
             stack->values->top != stack->pipe_call.caller)
@@ -2604,6 +2610,48 @@ static bool rbc_channel_string_block(XrRbcStack *stack, XrtManagedHeader *endpoi
     }
     return true;
 }
+
+static XrtManagedStatus rbc_checked_string_recv(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, XrRbcValueAccess access, XrtManagedHeader *endpoint,
+    uint32_t source) {
+    XrtChannelStringResult answer;
+    bool failed;
+    if (stack->guarded_wait) {
+        failed = xrt_native_channel_string_recv_guard_resume(&stack->channel_wait, stack->guarded_dependency,
+            &answer, &activation->send_failure, source);
+        stack->guarded_wait = stack->resuming_wait = false;
+        stack->guarded_dependency = (XrtTaskResult){0};
+    } else {
+        failed = xrt_native_channel_string_recv_guard(endpoint, &stack->channel_wait, &answer,
+            &activation->send_failure, source);
+        if (stack->channel_wait.ready) {
+            stack->scheduler = xrt_execution_tasks();
+            stack->task_wait = stack->channel_wait.ready;
+            stack->task_wait_source = source;
+            stack->guarded_wait = true;
+            return XRT_MANAGED_OK;
+        }
+    }
+    const XrRbcFrame *frame = &stack->frames[activation->depth - 1];
+    stack->slots[frame->base + access.window].bits = failed;
+    if (failed) return XRT_MANAGED_OK;
+    RbcValuePayload output;
+    XrtManagedStatus status = rbc_value_payload(module, stack, (RbcValueOrigin){activation, access.result}, &output);
+    if (status != XRT_MANAGED_OK) {
+        xrt_managed_drop(answer.value);
+        return status;
+    }
+    const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+    const XrtValueImageType *sum = &activation->image->types[home->type - 1];
+    memset(output.address, 0, sum->size);
+    output.address[sum->sum_tag] = (uint8_t)answer.tag;
+    if (!answer.tag) {
+        uint8_t *payload = output.address + activation->image->slots[sum->first_field].offset;
+        memcpy(payload, &answer.value, sizeof(answer.value));
+    }
+    return XRT_MANAGED_OK;
+}
+
 static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     const XrLirValueHome *result=access.result ? rbc_value_home(activation->code,access.result) : NULL;
@@ -2630,6 +2678,8 @@ static XrtManagedStatus rbc_channel_step(const XrRbcModule *module,XrRbcStack *s
     XrtManagedHeader *endpoint=(XrtManagedHeader *)borrowed;
     XrtValueKind kind=rbc_value_kind(module,activation->code,access.source);
     switch (access.operation) {
+    case XR_RBC_VALUE_CHECKED_STRING_RECV:
+        return rbc_checked_string_recv(module, stack, activation, access, endpoint, source);
     case XR_RBC_VALUE_CHANNEL_RECV_OR: {
         int64_t value = 0;
         XrtChannelResult outcome;
@@ -3005,7 +3055,10 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             return XR_RBC_OK;
         }
         XrtManagedStatus preparation = XRT_MANAGED_OK;
-        XrRbcStatus status = rbc_value_checked_managed(operation.operation) ?
+        /* The receive guard publishes only the cancellation of an active wait.
+         * Frame preparation still uses the ordinary activation failure path. */
+        XrRbcStatus status = rbc_value_checked_managed(operation.operation) &&
+            operation.operation != XR_RBC_VALUE_CHECKED_STRING_RECV ?
             rbc_values_prepare(module,stack,function,source,&preparation) :
             xr_rbc_values_begin(module,stack,function,source);
         if (status!=XR_RBC_OK) return status;
@@ -3098,7 +3151,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     }
     if ((access.operation>=XR_RBC_VALUE_CHANNEL_NEW && access.operation<=XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT) ||
         (access.operation == XR_RBC_VALUE_CHANNEL_SEND_GUARD || access.operation == XR_RBC_VALUE_CHANNEL_RECV_DISCARD_GUARD ||
-            access.operation == XR_RBC_VALUE_CHECKED_CHANNEL_NEW)) {
+            access.operation == XR_RBC_VALUE_CHECKED_CHANNEL_NEW || access.operation == XR_RBC_VALUE_CHECKED_STRING_RECV)) {
         if (access.operation == XR_RBC_VALUE_CHANNEL_SEND || access.operation == XR_RBC_VALUE_CHANNEL_RECV ||
             access.operation == XR_RBC_VALUE_CHANNEL_SELECT || access.operation == XR_RBC_VALUE_CHANNEL_RECV_OR ||
             access.operation == XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT || access.operation == XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT)

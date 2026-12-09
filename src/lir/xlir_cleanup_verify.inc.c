@@ -145,7 +145,8 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
         return xr_lir_class_payload(m, f->values[op->operands[0] - 1].type, NULL) ||
             f->values[op->operands[0] - 1].type == XR_LIR_ATOMIC_BOOL ||
             xr_lir_channel_endpoint(f->values[op->operands[0] - 1].type) ||
-            xr_lir_channel_pair(m, f->values[op->operands[0] - 1].type);
+            xr_lir_channel_pair(m, f->values[op->operands[0] - 1].type) ||
+            xr_lir_string_receive_layout(m, f->values[op->operands[0] - 1].type);
     case XR_LIR_STATE_REFERENCE: return true;
     case XR_LIR_STATE_READ: case XR_LIR_VALUE_RETAIN: case XR_LIR_PARAMETER_ADOPT:
         return xr_lir_class_payload(m, op->type, NULL);
@@ -223,8 +224,9 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
             xr_lir_sum_variants(m, optional.element, &fields, &field_count, &variants, &variant_count) && !field_count;
     }
     case XR_LIR_SUM_TAG: case XR_LIR_SUM_GET:
-        /* An inline sum's tag or scalar field is read in place. */
-        return lir_cleanup_scalar(op->type) && !xr_lir_boxed_type(m, f->values[op->operands[0] - 1].type);
+        /* The tag and the String payload of a channel result are read in place. */
+        return xr_lir_string_receive_layout(m, f->values[op->operands[0] - 1].type) ||
+            (lir_cleanup_scalar(op->type) && !xr_lir_boxed_type(m, f->values[op->operands[0] - 1].type));
     case XR_LIR_CALL: {
         const XrLirFunctionData *callee = &m->functions[op->callee - 1];
         return callee->kind == XR_LIR_FUNCTION_EXTERNAL &&
@@ -1137,6 +1139,11 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             continue;
         }
         if (xr_lir_checked_managed(term->op)) {
+            if (term->op == XR_LIR_CHECKED_STRING_RECV) {
+                const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, from);
+                if (!registration || registration->frontier ||
+                    !lir_cleanup_channel_closer(&m->functions[from - 1])) return false;
+            }
             if ((term->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || term->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
                  term->op == XR_LIR_CHECKED_DIRECT_CALL || term->op == XR_LIR_CHECKED_NULLABLE_I64_UNWRAP) &&
                 !lir_class_bool_cleanup_chain(m, owner, from))

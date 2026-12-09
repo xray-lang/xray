@@ -574,6 +574,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         state->origin[access.window] = index + 1;
         return true;
     case XR_RBC_VALUE_CHECKED_NULLABLE_I64_UNWRAP: case XR_RBC_VALUE_CHECKED_DIRECT_CALL:
+    case XR_RBC_VALUE_CHECKED_STRING_RECV:
         if (!rbc_value_flow_read(state, code, access.source, &incoming) ||
             !rbc_bits_destination(state, access.window)) return false;
         state->state[access.window] = RBC_BITS;
@@ -647,6 +648,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
                         return access.index == XR_LIR_MANAGED_PIPE_OPEN && rbc_string_exit(state);
                     if (landed == XR_RBC_VALUE_CHECKED_PIPE_CALL)
                         return access.index == XR_LIR_MANAGED_PIPE_CALL && rbc_string_exit(state);
+                    if (landed == XR_RBC_VALUE_CHECKED_STRING_RECV)
+                        return access.index == XR_LIR_MANAGED_STRING_RECV && rbc_string_exit(state);
                     if (landed == XR_RBC_VALUE_CHECKED_TASK_AGGREGATE)
                         return !access.index && rbc_string_exit(state);
                 }

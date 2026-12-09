@@ -348,6 +348,7 @@ typedef struct ScopeChannelCall {
     XrtManagedHeader *endpoint, *text;
     bool string;
     XrtChannelI64Wait *wait;
+    XrtChannelStringResult *answer;
     XrtTaskResult dependency;
     int64_t value;
     uint32_t source;
@@ -363,12 +364,13 @@ static void scope_channel_send(void *context) {
     (void)xrt_native_channel_i64_send_begin(xrt_execution_tasks(), call->endpoint, call->value, call->wait,
         call->source);
 }
-static void scope_channel_recv_discard(void *context) {
+static void scope_channel_recv(void *context) {
     ScopeChannelCall *call = context;
     if (call->string) {
         XrtChannelStringResult result = xrt_native_channel_string_recv_begin(
             xrt_execution_tasks(), call->endpoint, call->wait, call->source);
-        xrt_managed_drop(result.value);
+        if (call->answer) *call->answer = result;
+        else xrt_managed_drop(result.value);
         return;
     }
     xrt_native_task_checkpoint(call->source);
@@ -378,9 +380,9 @@ static void scope_channel_resume(void *context) {
     ScopeChannelCall *call = context;
     xrt_native_task_check_result(call->dependency, call->source);
     if (call->string) {
-        /* Only a completed discard receive can transfer a String here. */
         XrtChannelStringResult result = xrt_native_channel_string_finish(call->wait, call->source);
-        xrt_managed_drop(result.value);
+        if (call->answer) *call->answer = result;
+        else xrt_managed_drop(result.value);
     } else (void)xrt_native_channel_i64_finish(call->wait, call->source);
 }
 /* The channel and scheduler settle ownership before any lexical cleanup.
@@ -424,12 +426,26 @@ XRAY_API bool xrt_native_channel_i64_send_guard_resume(XrtChannelI64Wait *wait, 
 XRAY_API bool xrt_native_channel_i64_recv_discard_guard(XrtManagedHeader *receiver,
     XrtChannelI64Wait *empty, XrtChannelSendFailure *failure, uint32_t source) {
     ScopeChannelCall call = {.endpoint=receiver, .wait=empty, .source=source};
-    return channel_send_guard(scope_channel_recv_discard, &call, failure);
+    return channel_send_guard(scope_channel_recv, &call, failure);
 }
 XRAY_API bool xrt_native_channel_string_recv_discard_guard(XrtManagedHeader *receiver,
     XrtChannelI64Wait *empty, XrtChannelSendFailure *failure, uint32_t source) {
     ScopeChannelCall call = {.endpoint=receiver, .string=true, .wait=empty, .source=source};
-    return channel_send_guard(scope_channel_recv_discard, &call, failure);
+    return channel_send_guard(scope_channel_recv, &call, failure);
+}
+XRAY_API bool xrt_native_channel_string_recv_guard(XrtManagedHeader *receiver, XrtChannelI64Wait *empty,
+    XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source) {
+    if (!answer) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    *answer = (XrtChannelStringResult){0};
+    ScopeChannelCall call = {.endpoint=receiver, .string=true, .wait=empty, .answer=answer, .source=source};
+    return channel_send_guard(scope_channel_recv, &call, failure);
+}
+XRAY_API bool xrt_native_channel_string_recv_guard_resume(XrtChannelI64Wait *wait, XrtTaskResult dependency,
+    XrtChannelStringResult *answer, XrtChannelSendFailure *failure, uint32_t source) {
+    if (!answer) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    *answer = (XrtChannelStringResult){0};
+    ScopeChannelCall call = {.string=true, .wait=wait, .answer=answer, .dependency=dependency, .source=source};
+    return channel_send_guard(scope_channel_resume, &call, failure);
 }
 _Noreturn XRAY_API void xrt_native_channel_send_raise(XrtChannelSendFailure failure) {
     if (failure.kind == XRT_SEND_CLOSED) xrt_typed_panic(XR_ERR_CORO_CHANNEL_CLOSED, failure.source);
