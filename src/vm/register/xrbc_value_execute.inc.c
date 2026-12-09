@@ -275,7 +275,7 @@ static bool rbc_value_capacities(const XrRbcValueCode *code, const XrtValueImage
             size_t bytes = count * sizeof(XrtTaskHandle);
             if (bytes > *snapshots) *snapshots = bytes;
         }
-        if (access.operation == XR_RBC_VALUE_CLASS_NEW) {
+        if (access.operation == XR_RBC_VALUE_CLASS_NEW || access.operation == XR_RBC_VALUE_CHECKED_CAPTURE_NEW) {
             const XrLirValueHome *home=rbc_value_home(code,access.result);
             if (!image || !image->types || !home || !home->type || home->type>image->type_count) return false;
             const XrtValueImageType *type=&image->types[home->type-1];
@@ -3214,6 +3214,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
             frame = &stack->frames[stack->depth - 1];
             uint64_t fault = (uint64_t)preparation;
             if (operation.operation == XR_RBC_VALUE_CHECKED_PIPE_READ ||
+                operation.operation == XR_RBC_VALUE_CHECKED_CAPTURE_NEW ||
                 (operation.operation == XR_RBC_VALUE_CHECKED_PIPE_OPEN &&
                  operation.index == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_OPEN)) {
                 xrt_execution_pipe_cleanup_failure(xrt_managed_value_status(preparation), source);
@@ -4222,6 +4223,14 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_HOST_PIPE_OPEN:
         status = rbc_value_host_pipe_open(module, stack, activation, access.result, source, NULL, false);
         break;
+    case XR_RBC_VALUE_CHECKED_CAPTURE_NEW: {
+        XrtManagedStatus created = rbc_value_inline_step(module, stack, activation, rbc_capture_new_access(access),
+            source, NULL);
+        if (created != XRT_MANAGED_OK)
+            xrt_execution_pipe_cleanup_failure(xrt_managed_value_status(created), source);
+        stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = created != XRT_MANAGED_OK;
+        break;
+    }
     case XR_RBC_VALUE_CHECKED_PIPE_READ:
     case XR_RBC_VALUE_HOST_PIPE_READ: case XR_RBC_VALUE_HOST_PIPE_WRITE: {
         const bool checked = access.operation == XR_RBC_VALUE_CHECKED_PIPE_READ;

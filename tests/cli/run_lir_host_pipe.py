@@ -73,6 +73,7 @@ def main() -> None:
         cases.append(("capture_read_defer", b"[0, 255, 128]\nguarded Pipe read cap and EOF\n", []))
         cases.append(("capture_read_cancel_defer", b"guarded Pipe read cancelled and cleaned up\n", []))
         cases.append(("capture_read_projection", b"Pipe read presence and owned byte length\n", []))
+        cases.append(("capture_result_defer", b"[0, 255, 128, 0]\nguarded capture result and EOF\n", []))
         cases.append(("exec_spawn", b"spawn cleanup\n" * 2 + b"write close cleanup\n" * 4
                       + b"shell helper exit and capture\n", []))
         cases.append(("pipe_endpoints_defer", b"pipe endpoint cleanup\nverified both endpoint roles\n", []))
@@ -130,7 +131,7 @@ def main() -> None:
             program = cwd / ("probe.exe" if os.name == "nt" else "probe")
             case_env = capture_env if name in {
                 "capture_close", "capture_close_defer", "capture_constructor_defer", "exec_spawn",
-                "capture_read_defer", "capture_read_cancel_defer", "capture_read_projection",
+                "capture_read_defer", "capture_read_cancel_defer", "capture_read_projection", "capture_result_defer",
                 "pipe_endpoints_defer", "guarded_open", "guarded_open_exhaustion", "shell_spawn",
             } else env
             if name == "argv_spawn":
@@ -197,6 +198,16 @@ def main() -> None:
                              work, f"{label}-build", capture_env)
                 assert vm == native and vm[0] == 1 and not vm[1] and not forbidden.exists(), (vm, native)
                 assert vm[2].endswith(b"cleanup frontier, captures or exit order is invalid\n"), vm
+        os_module.write_bytes(os_source)
+
+        result_source = fixtures / "capture_result_defer.xr"
+        foreign_result = work / "foreign-capture-class.out"
+        os_module.write_bytes(os_source.replace(b"_CapturedOutput", b"_ForeignCapture"))
+        vm = run([binary, "run", result_source], work, "foreign-capture-vm", capture_env)
+        native = run([binary, "build", "--native", result_source, "-o", foreign_result],
+                     work, "foreign-capture-build", capture_env)
+        assert vm == native and vm[0] == 1 and not vm[1] and not foreign_result.exists(), (vm, native)
+        assert vm[2].endswith(b"operation needs a panic landing with active cleanup is not supported by LIR lowering yet\n"), vm
         os_module.write_bytes(os_source)
 
         sys_module = stdlib / "sys/sys.xr"

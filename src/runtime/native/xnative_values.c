@@ -1816,6 +1816,32 @@ XRAY_API void xrt_native_class_create(XrtManagedFrame *frame, size_t slot, const
     XrtManagedStatus status = xrt_class_create(frame,slot,binding.ops,row);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
+
+typedef struct XrtCheckedCapture {
+    XrtManagedFrame *frame;
+    size_t staged, destination;
+    const XrtValueImage *image;
+    uint32_t type;
+    const void *row;
+    uint32_t source;
+} XrtCheckedCapture;
+
+static void capture_class_turn(void *context) {
+    const XrtCheckedCapture *capture = context;
+    if (!xrt_value_image_capture_class(capture->image, capture->type))
+        xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, capture->source);
+    xrt_native_class_create(capture->frame, capture->staged, capture->image,
+        capture->type, capture->row, capture->source);
+    XrtManagedStatus status = xrt_place_frame_move_replace(capture->frame, capture->destination, capture->staged);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, capture->source);
+}
+
+XRAY_API bool xrt_native_capture_class_create_checked(XrtManagedFrame *frame, size_t staged, size_t result,
+    const XrtValueImage *image, uint32_t type, const void *row, uint32_t source) {
+    XrtCheckedCapture capture = {frame, staged, result, image, type, row, source};
+    return xrt_native_pipe_call_checked(capture_class_turn, &capture, source);
+}
+
 XRAY_API const void *xrt_native_class_field(const XrtManagedHeader *owner, const XrtValueImage *image,
     uint32_t type, uint32_t field, uint32_t source) {
     XrtBoundClass binding = native_class_bound(image, type, source);

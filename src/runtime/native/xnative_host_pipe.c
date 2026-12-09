@@ -616,7 +616,7 @@ XRAY_API bool xrt_native_pipe_read_finish_checked(XrtPipeWait *wait, const XrtNa
     return xrt_native_pipe_call_checked(pipe_read_finish_turn, &read, source);
 }
 
-XRAY_API void xrt_native_pipe_read_capture_status(XrtManagedStatus status, uint32_t source) {
+XRAY_API void xrt_native_pipe_managed_pending(XrtManagedStatus status, uint32_t source) {
     XR_CHECK(status != XRT_MANAGED_OK, "Pipe cleanup carries a failed staging status");
     xrt_execution_pipe_cleanup_failure(xrt_managed_value_status(status), source);
 }

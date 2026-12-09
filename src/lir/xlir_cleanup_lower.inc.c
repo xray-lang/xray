@@ -1136,6 +1136,7 @@ typedef struct LowerGuardOwners {
     uint32_t count, original_count;
     uint32_t class_receiver; /* The method's existing retained copy, if any. */
     XrLirType class_parameter_type; /* At most one owner of the receiver's plan at a block entry. */
+    bool byte_arrays;
 } LowerGuardOwners;
 
 static bool lower_guard_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwners *owners) {
@@ -1153,8 +1154,9 @@ static bool lower_guard_owners(LowerFunction *f, XrLirBlock entry, LowerGuardOwn
         bool receiver = (v + 1 == owners->class_receiver ||
                 (value->parameter && value->block == entry.id && value->type == owners->class_parameter_type)) &&
             xr_lir_class_payload(c->module, value->type, NULL);
+        bool bytes = owners->byte_arrays && value->type == XR_LIR_ARRAY && value->array_element == XR_LIR_U8;
         if (value->held || (receiver ? class_owner :
-                value->type != XR_LIR_STRING && !xr_lir_channel_endpoint(value->type) &&
+                !bytes && value->type != XR_LIR_STRING && !xr_lir_channel_endpoint(value->type) &&
                 !xr_lir_iterator_handle(value->type) && !xr_lir_channel_pair(c->module, value->type) &&
                 !xr_lir_string_receive_layout(c->module, value->type)))
             return lower_unsupported(c, "guarded cleanup with an unsupported live owner");
@@ -1210,6 +1212,16 @@ static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t res
         !lower_build(c, xr_lir_block_parameter(c->module, failure, 0, &fault)) ||
         !lower_build(c, xr_lir_internal_cleanup_block(c->module, entry, role, 0, NULL, 0)) ||
         !lower_build(c, xr_lir_internal_cleanup_block(c->module, failure, role, 0, NULL, 0))) return false;
+    for (uint32_t a = 0; a < owners->count; ++a) {
+        if (owners->types[a] != XR_LIR_ARRAY) continue;
+        const XrLirArrayShape shape = {c->module->functions[f->function.id - 1]
+            .values[owners->values[a].id - 1].array_element};
+        XrLirValue continued, retired;
+        if (!lower_build(c, xr_lir_block_parameter(c->module, normal, a + produced, &continued)) ||
+            !lower_build(c, xr_lir_block_parameter(c->module, failure, a + 1, &retired)) ||
+            !lower_build(c, xr_lir_set_array_shape(c->module, continued, &shape)) ||
+            !lower_build(c, xr_lir_set_array_shape(c->module, retired, &shape))) return false;
+    }
     check.edge_count = 2;
     check.edges[0] = (XrLirEdge){normal, owners->values, owners->count};
     check.edges[1] = (XrLirEdge){failure, owners->values, owners->count};

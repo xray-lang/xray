@@ -430,6 +430,16 @@ static bool lir_cleanup_capture_transfer(const XrLirModule *m, const XrLirFuncti
     return false;
 }
 
+static bool lir_cleanup_capture_some(const XrLirModule *m, const XrLirFunctionData *f, const LirGraph *g,
+    uint32_t block, const XrLirInstructionView *operation) {
+    const XrLirBlockData *body = &f->blocks[block];
+    if (operation->op != XR_LIR_NULLABLE_SOME || !xr_lir_capture_result_type(m, operation->type) ||
+        operation != &body->instructions[0].view || !body->parameter_count ||
+        operation->operands[0] != body->parameters[0] || !lir_cleanup_one_predecessor(g, block)) return false;
+    const XrLirInstructionView *factory = lir_terminator(f, g->predecessors[g->offsets[block]]);
+    return factory->op == XR_LIR_CHECKED_CAPTURE_NEW && factory->edges[0].target == block + 1;
+}
+
 static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, const LirGraph *g,
     const uint8_t *names, uint32_t owner, const XrLirBlockData *block, uint32_t count, uint32_t *frontier,
     bool guarded_arithmetic, bool *scalar_frame) {
@@ -510,6 +520,7 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, 
                 !lir_cleanup_capture_transfer(m, f, g, (uint32_t)(block - f->blocks), call) &&
                 !lir_cleanup_checked_projection(f, g, (uint32_t)(block - f->blocks), call) &&
                 !lir_cleanup_read_receiver_drop(f, g, (uint32_t)(block - f->blocks), call) &&
+                !lir_cleanup_capture_some(m, f, g, (uint32_t)(block - f->blocks), call) &&
                 !lir_directory_nopanic_name(m, f, names, (uint32_t)(block - f->blocks), call) &&
                 !lir_transparent_frontier(m, owner, *frontier)) return false;
             continue;
@@ -1335,6 +1346,11 @@ static bool lir_cleanup_verified_paths(const XrLirModule *m, const XrLirFunction
             continue;
         }
         if (xr_lir_checked_managed(term->op)) {
+            if (term->op == XR_LIR_CHECKED_CAPTURE_NEW) {
+                const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, from);
+                if (!registration || registration->frontier || !lir_cleanup_pipe_closer(&m->functions[from - 1]))
+                    return false;
+            }
             if (term->op == XR_LIR_CHECKED_PIPE_READ) {
                 const XrLirCleanupBlock *registration = lir_cleanup_registration(m, owner, from);
                 const XrLirInstructionView *token = xr_lir_internal_value_definition(f, term->operands[0]);

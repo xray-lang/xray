@@ -1220,6 +1220,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         }
         case XR_LIR_CHECKED_NULLABLE_I64_UNWRAP:
             return v->type == XR_LIR_I64 && xr_lir_internal_optional_i64_field(m, a);
+        case XR_LIR_CHECKED_CAPTURE_NEW:
+            return xr_lir_capture_class(m, v->type) && a == XR_LIR_ARRAY && b == XR_LIR_I1 &&
+                f->values[v->operands[0] - 1].array_element == XR_LIR_U8;
         case XR_LIR_MANAGED_FAILURE:
             return v->type == XR_LIR_UNIT && a == XR_LIR_U64 && v->bits <= XR_LIR_MANAGED_PIPE_READ &&
                 (v->operand_count == 1 || (!v->bits && v->operand_count == 2 && b == XR_LIR_U64));
@@ -1386,7 +1389,8 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
             for (uint32_t a = 0; a < edge->argument_count; ++a) {
                 uint32_t incoming = edge->arguments[a], parameter = target->parameters[a + offset];
                 if (!incoming || incoming > f->value_count || !parameter || parameter > f->value_count ||
-                    f->values[incoming - 1].type != f->values[parameter - 1].type) return false;
+                    f->values[incoming - 1].type != f->values[parameter - 1].type ||
+                    f->values[incoming - 1].array_element != f->values[parameter - 1].array_element) return false;
             }
             continue;
         }

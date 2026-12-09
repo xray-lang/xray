@@ -1866,7 +1866,7 @@ static void c_checked_pipe_read(LirC *c, const XrLirInstructionView *v, uint32_t
         "      }\n"
         "      if (pipe_stage != XRT_MANAGED_OK) {\n"
         "        if (fresh && frame) { xrt_native_task_frame_free(frame); frame = NULL; }\n");
-    c_format(c, "        xrt_native_pipe_read_capture_status(pipe_stage, %u); goto xrl_pipe_read_failure%u; }\n",
+    c_format(c, "        xrt_native_pipe_managed_pending(pipe_stage, %u); goto xrl_pipe_read_failure%u; }\n",
         site, c->task_pc);
     c_task_park_handle(c, "XRT_TASK_YIELD", site);
     c_format(c, "xrl_resume%u: ;\n", c->task_pc);

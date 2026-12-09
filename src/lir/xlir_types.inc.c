@@ -1082,17 +1082,13 @@ XR_FUNC bool xr_lir_sys_process_class(const XrLirModule *m, XrLirType type) {
         fields[0].type == XR_LIR_I64 && fields[1].type == XR_LIR_I1;
 }
 
-/* Source authority admits one nullable carrier. Actual publications still
- * compare the arriving Class against the expected receiving plan. */
-XR_FUNC bool xr_lir_capture_result_type(const XrLirModule *module, XrLirType type) {
+XR_FUNC bool xr_lir_capture_class(const XrLirModule *module, XrLirType type) {
     static const char owner[] = "stdlib-module-v1:module=2:os:path=8:os/os.xr";
-    XrLirTypeView optional;
     XrLirType payload;
     XrLirRecordIdentity identity;
     const XrLirRecordField *fields;
     uint32_t count;
-    return xr_lir_type_view(module, type, &optional) == XR_LIR_OK && optional.kind == XR_LIR_TYPE_NULLABLE &&
-        xr_lir_class_payload(module, optional.element, &payload) && !xr_lir_class_parent(module, optional.element) &&
+    return xr_lir_class_payload(module, type, &payload) && !xr_lir_class_parent(module, type) &&
         xr_lir_record_identity(module, payload, &identity) == XR_LIR_OK && !identity.native_id &&
         !identity.exported && !identity.argument_count && identity.module_length == sizeof(owner) - 1 &&
         !memcmp(identity.module, owner, sizeof(owner) - 1) && identity.name_length == sizeof("_CapturedOutput") - 1 &&
@@ -1100,6 +1096,13 @@ XR_FUNC bool xr_lir_capture_result_type(const XrLirModule *module, XrLirType typ
         xr_lir_aggregate_fields(module, payload, &fields, &count) == XR_LIR_OK && count == 2 &&
         fields[0].type == XR_LIR_ARRAY && fields[0].array_element == XR_LIR_U8 && !fields[0].flags &&
         fields[1].type == XR_LIR_I1 && !fields[1].flags;
+}
+
+/* Actual publications still compare the arriving Class with its receiving plan. */
+XR_FUNC bool xr_lir_capture_result_type(const XrLirModule *module, XrLirType type) {
+    XrLirTypeView optional;
+    return xr_lir_type_view(module, type, &optional) == XR_LIR_OK && optional.kind == XR_LIR_TYPE_NULLABLE &&
+        xr_lir_capture_class(module, optional.element);
 }
 
 #include "../xir/xxir_path_prelude.h"

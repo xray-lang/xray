@@ -33,7 +33,6 @@ XRAY_API bool xrt_native_pipe_read_begin_checked(XrtPipeWait *, int64_t token, i
     XrtTaskResult dependency, uint32_t source);
 XRAY_API bool xrt_native_pipe_read_finish_checked(XrtPipeWait *, const XrtNativeFileResult *,
     size_t temporary_owner_offset, uint32_t source);
-XRAY_API void xrt_native_pipe_read_capture_status(XrtManagedStatus, uint32_t source);
 XRAY_API int64_t xrt_native_pipe_write_finish(XrtPipeWait *, uint32_t source);
 XRAY_API void xrt_native_pipe_drop(XrtPipeWait *);
 #endif

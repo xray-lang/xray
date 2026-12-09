@@ -80,6 +80,9 @@ _Noreturn XRAY_API void xrt_native_managed_call_failure(uint64_t, uint32_t call_
  * field read is a synchronous borrow under the caller's live class owner. */
 XRAY_API void xrt_native_class_create(XrtManagedFrame *, size_t slot,
     const XrtValueImage *, uint32_t type, const void *row, uint32_t source_id);
+XRAY_API bool xrt_native_capture_class_create_checked(XrtManagedFrame *, size_t staged, size_t result,
+    const XrtValueImage *, uint32_t type, const void *row, uint32_t source);
+XRAY_API void xrt_native_pipe_managed_pending(XrtManagedStatus, uint32_t source);
 XRAY_API const void *xrt_native_class_field(const XrtManagedHeader *, const XrtValueImage *,
     uint32_t type, uint32_t field, uint32_t source_id);
 /* Uses the already-bound image and live receiver. A nonzero nested field

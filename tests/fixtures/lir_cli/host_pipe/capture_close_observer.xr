@@ -44,6 +44,37 @@ export fn readCaptureCountForProbe(read: i64, write: i64, length: i64) -> i64 {
     return len(bytes)
 }
 
+fn makeCaptureForProbe(read: i64, write: i64, bytes: Array<u8>, truncated: bool) -> _CapturedOutput {
+    defer { __execPipeClose(read, write) }
+    return _CapturedOutput(bytes, truncated)
+}
+
+fn wrapCaptureForProbe(read: i64, write: i64, bytes: Array<u8>) -> _CapturedOutput? {
+    defer { __execPipeClose(read, write) }
+    return _CapturedOutput(bytes, false)
+}
+
+export fn verifyCaptureConstructionForProbe() {
+    const filled = Pipe.open()!
+    const original = Array<u8>([0, 255, 128, 0])
+    const retained = makeCaptureForProbe(filled.readEnd(), filled.writeEnd(), original, true)
+    assert(retained.truncated)
+    assert(len(retained.bytes) == 4 && retained.bytes[0] == 0 as u8 && retained.bytes[1] == 255 as u8)
+    assert(len(original) == 4 && original[1] == 255 as u8)
+    assert(filled.read(1) == null)
+    assert(filled.write(Array<u8>([1])) == -1)
+    print(retained.bytes)
+
+    const closed = Pipe.open()!
+    assert(closed.closeWrite())
+    const eof = closed.read(1)
+    assert(eof != null && len(eof!) == 0)
+    const empty = wrapCaptureForProbe(closed.readEnd(), -1, eof!)!
+    assert(!empty.truncated && len(empty.bytes) == 0)
+    assert(closed.read(1) == null)
+    print("guarded capture result and EOF")
+}
+
 export fn waitCaptureInScopeForProbe(read: i64, write: i64) {
     defer { __execPipeClose(read, write) }
     const pipe = Pipe(read, write)
