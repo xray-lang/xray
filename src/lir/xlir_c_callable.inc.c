@@ -19,7 +19,8 @@ static bool c_callable_type(LirC *c, XrLirType type, XrLirCallableType *output) 
 }
 static bool c_step_typed_arguments(LirC *c, uint32_t count, const XrLirType *types) {
     for (uint32_t p = 0; p < count; ++p)
-        if (types[p] == XR_LIR_U64 || types[p] == XR_LIR_ARRAY || c_callable_type(c, types[p], NULL)) return true;
+        if (types[p] == XR_LIR_U64 || types[p] == XR_LIR_ARRAY || types[p] == XR_LIR_ARRAY_REF ||
+            c_callable_type(c, types[p], NULL)) return true;
     return false;
 }
 static bool c_callable_can_step(const LirC *c, XrLirType type) {

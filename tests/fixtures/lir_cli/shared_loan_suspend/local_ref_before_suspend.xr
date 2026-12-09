@@ -1,0 +1,18 @@
+import time
+
+fn appendThenSleep(values: ref Array<u8>, delay: i64) {
+    values.push(7 as u8)
+    time.sleep(delay)
+}
+
+fn exercise(delay: i64) {
+    var values = Array<u8>([4, 2])
+    const snapshot = values
+    appendThenSleep(ref values, delay)
+    print(len(values))
+    print(values[2])
+    print(len(snapshot))
+}
+
+exercise(0)
+exercise(1)

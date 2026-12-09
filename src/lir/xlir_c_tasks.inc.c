@@ -641,8 +641,11 @@ static void c_task_frame(LirC *c) {
     c->task_parks_aggregates = false;
     c->task_owner_slots = 0;
     if (!(c->seen[c->function.id - 1] & LIR_C_TASK_BODY)) return;
+    bool accepts_array_ref = !f->generator &&
+        !(c->seen[c->function.id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER));
     for (uint32_t p = 0; p < f->parameter_count; ++p)
         if (f->parameter_types[p] != XR_LIR_I64 && f->parameter_types[p] != XR_LIR_U64 &&
+            !(accepts_array_ref && f->parameter_types[p] == XR_LIR_ARRAY_REF) &&
             !(f->generator && f->parameter_types[p] == XR_LIR_I1) && !c_task_callable_parameter(c, f->parameters[p]) &&
             !c_task_borrowed_parameter(c, f->parameters[p]) && !xr_lir_task_handle(f->parameter_types[p]) &&
             !(p + 1 == f->parameter_count && f->parameter_types[p] == XR_LIR_STATE)) {
@@ -804,17 +807,30 @@ static void c_task_frame(LirC *c) {
             (shape.kind == XR_LIR_TYPE_NULLABLE || shape.kind == XR_LIR_TYPE_SUM ||
              shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_RECORD ||
              shape.kind == XR_LIR_TYPE_CALLABLE || shape.kind == XR_LIR_TYPE_CLASS);
-        if (aggregate && c->task_live[id].spilled && !owners && c->homes &&
+        const XrLirHomeBindingKind binding = c->homes && c->homes->bindings ?
+            c->homes->bindings[id].kind : XR_LIR_HOME_BINDING_NONE;
+        /* A local cell has a real slot in this activation, which can be
+         * reconstructed from the same frame after reattaching it. */
+        bool local_array_cell = type == XR_LIR_ARRAY_CELL && binding == XR_LIR_HOME_BINDING_LOCAL;
+        bool aggregate_home = aggregate && !owners && c->homes &&
             (c->homes->values[id].owner_count || c->homes->values[id].value_home) &&
-            !c->homes->values[id].parameter && !c->homes->values[id].landing && c->homes->values[id].offset != SIZE_MAX) {
+            !c->homes->values[id].parameter && !c->homes->values[id].landing && c->homes->values[id].offset != SIZE_MAX;
+        if (c->task_live[id].spilled && (local_array_cell || aggregate_home)) {
             c->task_live[id].parked_aggregate = true;
             c->task_parks_aggregates = true;
             continue;
         }
         bool local_home = !c->task_live[id].spilled && c->homes &&
             (c->homes->values[id].value_home || c->homes->values[id].owner_count);
+        /* A direct call may use the borrow while its caller's frame is active.
+         * A continuation must never save the place of that caller's array. */
+        bool active_array_ref = type == XR_LIR_ARRAY_REF && !c->task_live[id].spilled &&
+            (binding == XR_LIR_HOME_BINDING_PARAMETER || binding == XR_LIR_HOME_BINDING_CELL_BORROW);
         bool scalar = (type >= XR_LIR_I1 && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
-        if (type != XR_LIR_FUNCTION_SCOPE && !c_task_callable_parameter(c,id) && !local_home && !optional_i64 && !c_direct_step_tuple(c->request->module, type) && !channel_result && !channel_record && !local_only && !local_error && !state && !managed_leaf && type != XR_LIR_TASK_GROUP && !xr_lir_task_handle(type) && !scalar) {
+        if (type != XR_LIR_FUNCTION_SCOPE && !c_task_callable_parameter(c,id) && !local_home && !optional_i64 &&
+            !c_direct_step_tuple(c->request->module, type) && !channel_result && !channel_record && !local_only &&
+            !local_error && !state && !managed_leaf && !active_array_ref && type != XR_LIR_TASK_GROUP &&
+            !xr_lir_task_handle(type) && !scalar) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation with managed or borrowed local storage");
             return;
         }
