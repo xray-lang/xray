@@ -1,3 +1,20 @@
 export fn closeCaptureForProbe(read: i64, write: i64) -> bool {
     return __execPipeClose(read, write)
 }
+
+export fn closeCapturesInScopeForProbe(read: i64, write: i64, otherRead: i64, otherWrite: i64) {
+    var stdoutRead = -1
+    var stdoutWrite = -1
+    var stderrRead = -1
+    var stderrWrite = -1
+    defer { __execPipeClose(stdoutRead, stdoutWrite) }
+    defer { __execPipeClose(stderrRead, stderrWrite) }
+    stdoutRead = read
+    stdoutWrite = write
+    stderrRead = otherRead
+    stderrWrite = otherWrite
+}
+
+export fn closeDuplicateInScopeForProbe(token: i64) {
+    defer { __execPipeClose(token, token) }
+}

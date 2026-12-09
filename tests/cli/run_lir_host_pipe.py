@@ -68,6 +68,7 @@ def main() -> None:
             module.write(b"\n" + (fixtures / "guarded_open_observer.xr").read_bytes())
         capture_env = dict(env, XRAY_STDLIB_PATH=str(stdlib))
         cases.append(("capture_close", b"capture pipe endpoint roles\n", []))
+        cases.append(("capture_close_defer", b"[0, 255, 64, 0]\nboth capture defers retired their endpoints\n", []))
         cases.append(("exec_spawn", b"shell helper exit and capture\n", []))
         cases.append(("pipe_endpoints_defer", b"pipe endpoint cleanup\nverified both endpoint roles\n", []))
         cases.append(("guarded_open", b"pipe open cleanup\nclosed both ends\n", []))
@@ -103,7 +104,8 @@ def main() -> None:
             cwd.mkdir()
             source = fixtures / f"{name}.xr"
             program = cwd / ("probe.exe" if os.name == "nt" else "probe")
-            case_env = capture_env if name in {"capture_close", "exec_spawn", "pipe_endpoints_defer", "guarded_open",
+            case_env = capture_env if name in {"capture_close", "capture_close_defer", "exec_spawn",
+                                               "pipe_endpoints_defer", "guarded_open",
                                                "guarded_open_exhaustion", "shell_spawn"} else env
             if name == "argv_spawn":
                 case_env = dict(case_env, XRAY_PROCESS_PROBE_EXE=sys.executable,
@@ -131,6 +133,14 @@ def main() -> None:
             source = work / f"{private}.xr"
             source.write_text(f"import {{ {private} }} from os\n", encoding="utf-8")
             reject(source, "1:1: error: import requires an exported declaration")
+
+        duplicate = fixtures / "capture_close_duplicate.xr"
+        duplicate_output = work / "duplicate.out"
+        vm = run([binary, "run", duplicate], work, "capture-close-duplicate-vm", capture_env)
+        native = run([binary, "build", "--native", duplicate, "-o", duplicate_output],
+                     work, "capture-close-duplicate-build", capture_env)
+        assert vm == native and vm[0] == 1 and not vm[1] and not duplicate_output.exists(), (vm, native)
+        assert vm[2].endswith(b"operation needs a panic landing with active cleanup is not supported by LIR lowering yet\n"), vm
 
         reject(fixtures / "pipe_projection_unguarded.xr", "4:5: cleanup frontier, captures or exit order is invalid")
         reject(fixtures / "pipe_close_defer_unsupported.xr",

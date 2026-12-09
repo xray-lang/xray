@@ -165,6 +165,7 @@ XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *);
 XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *, XrtExecutionFailure *empty);
 XR_FUNC XR_NORET void xrt_execution_rethrow_take(XrtExecutionFailure *owned);
 XR_FUNC XR_NORET void xrt_execution_cleanup_rethrow_take(XrtExecutionFailure *original, XrtExecutionFailure *cleanup);
+XR_FUNC void xrt_execution_pipe_cleanup_failure(XrXirValueStatus, uint32_t source_id);
 static inline bool xrt_execution_failure_is_fatal(const XrtExecutionFailure *failure) {
     return failure->kind == XRT_FAILURE_CLEANUP_DOUBLE || failure->kind == XRT_FAILURE_TEMP;
 }

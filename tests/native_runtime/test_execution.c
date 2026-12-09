@@ -3936,6 +3936,61 @@ static void managed_pipe_wrapper_failures(void) {
     xrt_locations_release(owner);
 }
 
+typedef struct PipeCleanupRun {
+    unsigned mode, completed_closes;
+} PipeCleanupRun;
+
+static void pipe_cleanup_body_failure(void *context) {
+    (void)context;
+    xrt_value_failure(XR_XIR_VALUE_OOM, 1);
+}
+
+static void pipe_cleanup_run(void *context) {
+    PipeCleanupRun *run = context;
+    int64_t outer_read = -1, outer_write = -1, inner_read = -1, inner_write = -1;
+    CHECK(xrt_native_pipe_open(&outer_read, &outer_write, 1));
+    CHECK(xrt_native_pipe_open(&inner_read, &inner_write, 1));
+    if (run->mode == 1) CHECK(!xrt_native_pipe_call_checked(pipe_cleanup_body_failure, NULL, 1));
+    xrt_native_exec_pipe_cleanup_close(inner_read, inner_write, 2);
+    ++run->completed_closes;
+    if (run->mode) xrt_execution_pipe_cleanup_failure(XR_XIR_VALUE_IO, 2);
+    xrt_native_exec_pipe_cleanup_close(outer_read, outer_write, 3);
+    ++run->completed_closes;
+    CHECK(!xrt_native_exec_pipe_close(outer_read, outer_write, 3));
+    CHECK(!xrt_native_exec_pipe_close(inner_read, inner_write, 2));
+    if (run->mode == 3) xrt_execution_pipe_cleanup_failure(XR_XIR_VALUE_BAD_ARGUMENT, 3);
+    xrt_native_exec_pipe_cleanup_finish();
+    CHECK(run->mode == 0);
+}
+
+static void managed_pipe_cleanup_failures(void) {
+    const XrtSourceLocation locations[] = {{"body.xr",7,1,1,1,1},
+        {"stderr.xr",9,2,1,2,1},{"stdout.xr",9,3,1,3,1}};
+    XrtLocationOwner *owner = NULL;
+    CHECK(xrt_locations_create(locations, 3, &owner) == XRT_LOCATION_OK);
+    for (unsigned mode = 0; mode < 4; ++mode) {
+        PipeCleanupRun run = {.mode=mode};
+        XrtExecutionFailure failure = {0};
+        XrtValueRoot values = {0};
+        const bool double_fault = mode == 1 || mode == 3;
+        XrtExecutionStatus status = xrt_run_embedded_owned(owner, &failure, pipe_cleanup_run, &run, &values);
+        CHECK(status == (mode ? XRT_EXECUTION_FAILURE : XRT_EXECUTION_COMPLETED));
+        CHECK(xrt_value_root_empty(&values) && run.completed_closes == (mode == 1 ? 1u : 2u));
+        if (mode) {
+            CHECK(failure.kind == (double_fault ? XRT_FAILURE_CLEANUP_DOUBLE : XRT_FAILURE_VALUE));
+            CHECK(failure.detail.value.status == (mode == 1 ? XR_XIR_VALUE_OOM : XR_XIR_VALUE_IO));
+            CHECK(failure.detail.value.source_id == (mode == 1 ? 1u : 2u));
+        }
+        if (double_fault) {
+            CHECK(failure.original_kind == XRT_FAILURE_VALUE && failure.cleanup.kind == XRT_FAILURE_VALUE);
+            CHECK(failure.cleanup.detail.value.status == (mode == 1 ? XR_XIR_VALUE_IO : XR_XIR_VALUE_BAD_ARGUMENT));
+            CHECK(failure.cleanup.detail.value.source_id == (mode == 1 ? 2u : 3u));
+        }
+        xrt_execution_failure_drop(&failure);
+    }
+    xrt_locations_release(owner);
+}
+
 typedef struct PipeCancelObservation {
     bool checked, retired;
 } PipeCancelObservation;
@@ -4035,6 +4090,7 @@ int main(int argc, char **argv) {
     managed_host_pipe_open_failure(true, false);
     managed_host_pipe_open_failure(true, true);
     managed_pipe_wrapper_failures();
+    managed_pipe_cleanup_failures();
     managed_host_pipe_task_cancellation(false);
     managed_host_pipe_task_cancellation(true);
     managed_bound_pipe_read();

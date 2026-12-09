@@ -469,6 +469,22 @@ XRAY_API_NORET void xrt_native_pipe_call_failure(uint64_t witness) {
     execution_publish_failure(binding, *binding->failure);
 }
 
+XR_FUNC void xrt_execution_pipe_cleanup_failure(XrXirValueStatus status, uint32_t source) {
+    const XrtExecutionBinding *binding = current_execution;
+    XR_CHECK(binding && binding->target && status != XR_XIR_VALUE_OK && source <= binding->map.count,
+        "a Pipe close failure belongs to its active cleanup and source");
+    if (*binding->pipe_pending) xrt_value_failure(status, source);
+    *binding->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
+        .detail.value={.status=status,.source_id=source}};
+    *binding->pipe_pending = true;
+}
+
+XRAY_API void xrt_native_exec_pipe_cleanup_finish(void) {
+    const XrtExecutionBinding *binding = current_execution;
+    XR_CHECK(binding && binding->target, "Pipe cleanup finishes in its active execution");
+    if (*binding->pipe_pending) xrt_native_pipe_call_failure(1);
+}
+
 XR_FUNC const XrtHostExecutionControl *xrt_execution_host_control(void) {
     return current_execution ? current_execution->host_control : NULL;
 }

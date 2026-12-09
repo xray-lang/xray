@@ -52,6 +52,7 @@ static bool c_record_point(const XrLirInstructionView *v) {
         v->op == XR_LIR_HOST_ENVIRONMENT_EDIT ||
         v->op == XR_LIR_HOST_ENVIRONMENT_SNAPSHOT || v->op == XR_LIR_HOST_CHDIR || v->op == XR_LIR_HOST_CHMOD ||
         v->op == XR_LIR_HOST_PIPE_OPEN || v->op == XR_LIR_CHECKED_PIPE_OPEN || v->op == XR_LIR_HOST_PIPE_CLOSE ||
+        v->op == XR_LIR_HOST_PIPE_CLEANUP_CLOSE || v->op == XR_LIR_HOST_PIPE_CLEANUP_FINISH ||
         v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE || v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
         (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
         v->op == XR_LIR_CLASS_SCALAR_WRITE || v->op == XR_LIR_CLASS_STRING_WRITE ||
@@ -412,6 +413,18 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
             c_value(c, v->operands[1]);
         }
         c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        return;
+    }
+    if (v->op == XR_LIR_HOST_PIPE_CLEANUP_CLOSE) {
+        c_text(c, "    xrt_native_exec_pipe_cleanup_close(");
+        c_value(c, v->operands[0]);
+        c_text(c, ", ");
+        c_value(c, v->operands[1]);
+        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        return;
+    }
+    if (v->op == XR_LIR_HOST_PIPE_CLEANUP_FINISH) {
+        c_text(c, "    xrt_native_exec_pipe_cleanup_finish();\n");
         return;
     }
     if (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL) {

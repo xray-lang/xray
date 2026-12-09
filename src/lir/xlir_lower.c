@@ -2845,6 +2845,7 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
         (op->op==XR_XIR_TIMER_AFTER_MS || xr_lir_checked_sleep_wrapper(c->source,op))) return true;
     if (cleanup_body) {
         if (f->blocks[block].frontier) return false;
+        if (op == lower_pipe_cleanup_call(c, c->function)) return true;
         /* A join raises its body's panic as an await raises its task's. */
         if (direct_spawn || op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_AWAIT_RESULT ||
             op->op == XR_XIR_THREAD_JOIN) return true;
@@ -6117,6 +6118,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
     XR_DCHECK(f->reachable[b] && f->blocks[b].id, "only created reachable blocks receive bodies");
     const XrXirBlock *block = &f->source->blocks[b];
     const XrXirInstruction *directory_close = lower_directory_cleanup_call(c, c->function);
+    const XrXirInstruction *pipe_close = lower_pipe_cleanup_call(c, c->function);
     c->block = b;
     if (!lower_lexical_block(f, b)) return false;
     if (f->array_task_resume && !lower_array_task_release(f, b, f->array_task_resume[b])) return false;
@@ -6146,6 +6148,15 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
         if (f->lexical.count && !lower_lexical_events(f, b, f->lexical.before[i])) return false;
         const XrXirInstruction *op = &f->source->instructions[i];
         if (op == nil_return || lower_directory_projected_value(directory_tail, f->directory_loop, op)) continue;
+        if (op == pipe_close) {
+            XrLirValue ends[2];
+            XrLirInstruction close = {.op=XR_LIR_HOST_PIPE_CLEANUP_CLOSE,.type=XR_LIR_UNIT,
+                .operands=ends,.operand_count=2,.source=lower_call_point(c)};
+            if (!lower_value(f, f->source->operands[0], &ends[0]) ||
+                !lower_value(f, f->source->operands[1], &ends[1]) ||
+                !lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &close))) return false;
+            continue;
+        }
         if (op == array_return && !lower_directory_array_return_guard(f, b, op)) return false;
         uint32_t result = f->source->parameter_count + i;
         if (block->frontier && (op->op == XR_XIR_ARRAY_NEW || lower_task_aggregate(c, op))) {
@@ -7166,12 +7177,16 @@ static bool lower_temp_path_return(const LowerFunction *f, const XrXirBlock *blo
 
 /* The absent value carries no guest effects. Its receiving home may still
  * require allocation, so create it only after normal cleanup and retirement. */
-static bool lower_cleanup_finish_nil(LowerFunction *f, uint32_t b, const XrXirInstruction *none) {
+static bool lower_cleanup_finish_nil(LowerFunction *f, uint32_t b, const XrXirInstruction *none, bool pipe_closed) {
     Lower *c = f->owner;
     XrLirSource exit_source = lower_source(c);
     XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.source=exit_source};
     if (f->local_tasks && !lower_release_tasks(f, b)) return false;
     if (!lower_managed_release_block(f, b, &ret) || !lower_lexical_terminator(f, b, NULL)) return false;
+    if (pipe_closed) {
+        XrLirInstruction finish = {.op=XR_LIR_HOST_PIPE_CLEANUP_FINISH,.type=XR_LIR_UNIT,.source=exit_source};
+        if (!lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &finish))) return false;
+    }
     XrLirBlock done = {0};
     if (!lower_build(c, xr_lir_add_block(c->module, f->function, NULL, 0, &done))) return false;
     XrLirInstruction branch = {.op=XR_LIR_BR,.type=XR_LIR_UNIT,.source=exit_source,
@@ -7209,7 +7224,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
     if (lower_cleanup_discard_await(c, f->source, block->frontier, term, f->scope_reference_uses))
         return lower_guarded_discard_await(f,b,term);
     if (term->op == XR_XIR_SCOPE_JOIN && lower_scope_timer(f,block->frontier)) return lower_guarded_scope_join(f,b,term);
-    bool directory_closed = false;
+    bool directory_closed = false, pipe_closed = false;
     if (!lower_cleanup_block(f, b, term)) return false;
     const XrXirInstruction *directory_tail = f->directory_first_tail ? lower_directory_tail(c, f->source, b) : NULL;
     if (directory_tail) return lower_directory_next(f, b, directory_tail);
@@ -7219,10 +7234,10 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         return lower_directory_push_branch(f,b,term);
     bool directory_exit = f->directory_loop.call && block->frontier && term->op == XR_XIR_RETURN;
     bool array_exit = directory_exit && lower_directory_array_return(c, f->source, block);
-    if (!directory_exit && !lower_cleanup_exit(f, b, term, &directory_closed)) return false;
+    if (!directory_exit && !lower_cleanup_exit(f, b, term, &directory_closed, &pipe_closed)) return false;
     if (!directory_exit && !directory_closed && !c->source->declarations->functions[c->function].cleanup_owner) {
         const XrXirInstruction *none = lower_cleanup_nil_return(c, f->source, block);
-        if (none) return lower_cleanup_finish_nil(f, b, none);
+        if (none) return lower_cleanup_finish_nil(f, b, none, pipe_closed);
     }
     if (term->op == XR_XIR_TASK_AWAIT || term->op == XR_XIR_TASK_AWAIT_RESULT || term->op == XR_XIR_SCOPE_JOIN) {
         bool joining = term->op == XR_XIR_SCOPE_JOIN;
@@ -7314,6 +7329,10 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         XrLirInstruction poll = {.op=XR_LIR_HOST_DIRECTORY_CLEANUP_POLL, .type=XR_LIR_UNIT,
             .source=instruction.source};
         good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &poll));
+    }
+    if (good && pipe_closed) {
+        XrLirInstruction finish = {.op=XR_LIR_HOST_PIPE_CLEANUP_FINISH,.type=XR_LIR_UNIT,.source=instruction.source};
+        good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &finish));
     }
     if (good)
         good = lower_build(c, xr_lir_set_terminator(c->module, f->blocks[b], &instruction));

@@ -290,7 +290,7 @@ XRAY_API bool xrt_native_pipe_close(int64_t token, uint32_t source) {
     return closed;
 }
 
-XRAY_API bool xrt_native_exec_pipe_close(int64_t read_token, int64_t write_token, uint32_t source) {
+static XrOsIoStatus exec_pipe_close(int64_t read_token, int64_t write_token, uint32_t source, bool *closed) {
     XrtValueRoot *root = xrt_execution_resource_root(source);
     XrtBillingOwner *billing = NULL;
     XrtHostPipes *pipes = xrt_native_values_pipes(root, &billing);
@@ -301,9 +301,21 @@ XRAY_API bool xrt_native_exec_pipe_close(int64_t read_token, int64_t write_token
     XrOsIoStatus write_status = write_token == -1 ? XR_OS_IO_OK :
         pipe_close_endpoint(pipes, billing, write_token, &write_end, &write_closed);
     /* A fault in the first end must not prevent retiring the second. */
-    XrOsIoStatus failure = read_status == XR_OS_IO_OK ? write_status : read_status;
+    *closed = read_closed && write_closed;
+    return read_status == XR_OS_IO_OK ? write_status : read_status;
+}
+
+XRAY_API bool xrt_native_exec_pipe_close(int64_t read_token, int64_t write_token, uint32_t source) {
+    bool closed = false;
+    XrOsIoStatus failure = exec_pipe_close(read_token, write_token, source, &closed);
     if (failure != XR_OS_IO_OK) xrt_value_failure(xrt_host_io_failure(failure), source);
-    return read_closed && write_closed;
+    return closed;
+}
+
+XRAY_API void xrt_native_exec_pipe_cleanup_close(int64_t read_token, int64_t write_token, uint32_t source) {
+    bool closed = false;
+    XrOsIoStatus failure = exec_pipe_close(read_token, write_token, source, &closed);
+    if (failure != XR_OS_IO_OK) xrt_execution_pipe_cleanup_failure(xrt_host_io_failure(failure), source);
 }
 
 static void pipe_transfer_release(void *context) {

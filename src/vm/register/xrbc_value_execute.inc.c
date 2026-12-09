@@ -4248,6 +4248,16 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_HOST_DIRECTORY_CLEANUP_POLL:
         xrt_native_host_directory_cleanup_poll(source);
         break;
+    case XR_RBC_VALUE_HOST_PIPE_CLEANUP_CLOSE: {
+        const XrRbcRegister *read = rbc_value_register(stack, activation, access.source);
+        const XrRbcRegister *write = rbc_value_register(stack, activation, access.other);
+        if (!read || !write) status = XRT_MANAGED_ARGUMENT;
+        else xrt_native_exec_pipe_cleanup_close(xr_rbc_signed(read->bits), xr_rbc_signed(write->bits), source);
+        break;
+    }
+    case XR_RBC_VALUE_HOST_PIPE_CLEANUP_FINISH:
+        xrt_native_exec_pipe_cleanup_finish();
+        break;
     case XR_RBC_VALUE_HOST_PATH_BOOL: {
         const XrtStringBacking *path = NULL, *destination = NULL;
         status = rbc_value_string_borrow(activation, access.source, &path);

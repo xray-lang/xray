@@ -1164,6 +1164,11 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 v->source.line && v->source.column &&
                 (v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE ? f->cleanup_owner && a == XR_LIR_I64 :
                     !f->cleanup_owner);
+        case XR_LIR_HOST_PIPE_CLEANUP_CLOSE:
+            return v->type == XR_LIR_UNIT && f->cleanup_owner && a == XR_LIR_I64 && b == XR_LIR_I64 &&
+                v->source.path && v->source.path_length && v->source.line && v->source.column;
+        case XR_LIR_HOST_PIPE_CLEANUP_FINISH:
+            return v->type == XR_LIR_UNIT && !f->cleanup_owner;
         case XR_LIR_CHECKED_EMPTY_ARRAY: return v->type == XR_LIR_ARRAY;
         case XR_LIR_CHECKED_ARRAY_PUSH:
             return v->type == XR_LIR_U64 && a == XR_LIR_ARRAY_CELL && b == XR_LIR_STRING &&
@@ -2187,6 +2192,9 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
                     index + 1, b + 1, i + 1, &v->source);
             if ((xr_lir_checked_managed(v->op) || v->op == XR_LIR_CHECKED_EMPTY_ARRAY || v->op == XR_LIR_MANAGED_FAILURE) && !f->has_cleanups)
                 return xr_lir_internal_error(d, "checked allocation requires a cleanup owner",
+                    index + 1, b + 1, i + 1, &v->source);
+            if (v->op == XR_LIR_HOST_PIPE_CLEANUP_FINISH && !f->has_cleanups)
+                return xr_lir_internal_error(d, "Pipe cleanup finish requires a cleanup owner",
                     index + 1, b + 1, i + 1, &v->source);
             if (v->op == XR_LIR_CLASS_ARRAY_PUSH_STATUS && !lir_checked_append_body(f))
                 return xr_lir_internal_error(d, "Class append status requires its synchronous borrow body",

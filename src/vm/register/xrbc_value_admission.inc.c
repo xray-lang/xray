@@ -2105,6 +2105,13 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             xr_rbc_module_code_owner(module) &&
             rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
             rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
+    case XR_RBC_VALUE_HOST_PIPE_CLEANUP_CLOSE:
+        return owned && function->cleanup_only && !a.result && !a.index && function->source_ids &&
+            function->source_id_count == function->code_count && function->source_ids[pc] &&
+            rbc_value_scalar(code, function, a.source, XR_RBC_BITS) &&
+            rbc_value_scalar(code, function, a.other, XR_RBC_BITS);
+    case XR_RBC_VALUE_HOST_PIPE_CLEANUP_FINISH:
+        return owned && !function->cleanup_only && !a.result && !a.index && !a.source && !a.other;
     case XR_RBC_VALUE_HOST_TEXT_RESULT:
         if (a.index == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_DIR || a.index == XR_NATIVE_CALLABLE_IO_MAKE_TEMP_FILE) {
             const XrtValueImageType *path = rbc_value_host_nullable_element(module, code, a.result);

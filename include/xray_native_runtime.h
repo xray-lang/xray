@@ -233,6 +233,11 @@ typedef struct XrtNativeProcessArguments {
 } XrtNativeProcessArguments;
 XRAY_API int64_t xrt_native_process_spawn(const XrtNativeProcessArguments *, uint32_t source_id);
 XRAY_API bool xrt_native_exec_pipe_close(int64_t read_token, int64_t write_token, uint32_t source_id);
+/* Only verified scalar capture callbacks use this pair of entries. The first
+ * close failure replaces a normal exit. A second failure ends the unwind
+ * with both diagnostics. Finish runs after the enclosing callbacks. */
+XRAY_API void xrt_native_exec_pipe_cleanup_close(int64_t read_token, int64_t write_token, uint32_t source_id);
+XRAY_API void xrt_native_exec_pipe_cleanup_finish(void);
 
 // End the active synchronous execution with division (420) or modulo (421)
 // by zero, or numeric conversion out of range (422). The source id must be zero

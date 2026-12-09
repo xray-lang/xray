@@ -149,6 +149,36 @@ static const XrXirInstruction *lower_directory_cleanup_call(const Lower *c, uint
         lower_host_abi(c, callee, fields) == XR_NATIVE_HOST_DIRECTORY ? op : NULL;
 }
 
+static const XrXirInstruction *lower_pipe_cleanup_call(const Lower *c, uint32_t function) {
+    const XrXirFunctionIdentity *ids = c->source->declarations->functions;
+    if (function >= c->source->function_count || !ids[function].cleanup_owner) return NULL;
+    const XrXirFunction *body = &c->source->functions[function];
+    if (body->block_count != 1 || body->blocks[0].frontier || body->blocks[0].panic ||
+        body->parameter_count != 2 || body->consume_parameter_count || body->result != XR_XIR_UNIT ||
+        !lower_empty_error(body->error_type) || body->operand_count != 2) return NULL;
+    uint32_t read = 0;
+    for (uint32_t p = 0; p < 2; ++p) {
+        uint32_t value = p;
+        if (body->parameters[p] != XR_XIR_I64) {
+            if (xr_xir_cell_element(c->source->types, body->parameters[p]) != XR_XIR_I64 ||
+                read >= body->instruction_count) return NULL;
+            const XrXirInstruction *load = &body->instructions[read];
+            if (load->op != XR_XIR_CELL_READ || load->args[0] != p || load->type != XR_XIR_I64) return NULL;
+            value = 2 + read++;
+        }
+        if (body->operands[p] != value) return NULL;
+    }
+    if (body->instruction_count != read + 2) return NULL;
+    const XrXirInstruction *op = &body->instructions[read];
+    if (op[1].op != XR_XIR_RETURN || op->op != XR_XIR_CALL || op->type != XR_XIR_BOOL ||
+        op->args[0] || op->args[1] != 2 || op->immediate < 0 ||
+        (uint64_t)op->immediate >= c->source->function_count) return NULL;
+    const uint32_t callee = (uint32_t)op->immediate;
+    uint32_t fields[2];
+    return ids[callee].native_callable == XR_NATIVE_CALLABLE_OS_EXEC_PIPE_CLOSE &&
+        lower_host_abi(c, callee, fields) == XR_NATIVE_HOST_PIPE_CLOSE ? op : NULL;
+}
+
 static bool lower_cleanup_literal(Lower *c, const XrXirFunction *f,
     const XrXirInstruction *literal, uint8_t **uses) {
     if (!literal || literal->op != XR_XIR_CONST_STRING) return false;
@@ -450,20 +480,25 @@ static bool lower_cleanup_call(LowerFunction *f, XrLirBlock block, uint32_t fron
 }
 
 static bool lower_cleanup_unwind(LowerFunction *f, XrLirBlock block, uint32_t frontier, uint32_t target,
-    bool *directory_closed) {
-    bool ordinary_cleanup = false;
+    bool *directory_closed, bool *pipe_closed, bool pipe_failure_pending) {
+    bool ordinary_cleanup = false, pipe_cleanup = false;
     while (frontier != target) {
         uint32_t parent, handler;
         if (xr_xir_cleanup_frontier(f->source, frontier, &parent, &handler) != XR_XIR_OK || handler)
             return lower_unsupported(f->owner, "invalid synchronous cleanup frontier");
         const XrXirInstruction *registration = &f->source->instructions[frontier - 1];
-        if (lower_directory_cleanup_call(f->owner, (uint32_t)registration->immediate)) {
-            if (!directory_closed || ordinary_cleanup)
+        if (lower_pipe_cleanup_call(f->owner, (uint32_t)registration->immediate)) {
+            if ((!pipe_closed && !pipe_failure_pending) || ordinary_cleanup || (directory_closed && *directory_closed))
+                return lower_unsupported(f->owner, "Pipe close needs its own complete cleanup exit");
+            pipe_cleanup = true;
+            if (pipe_closed) *pipe_closed = true;
+        } else if (lower_directory_cleanup_call(f->owner, (uint32_t)registration->immediate)) {
+            if (!directory_closed || ordinary_cleanup || pipe_cleanup)
                 return lower_unsupported(f->owner, "directory cleanup requires a complete normal exit");
             *directory_closed = true;
         } else {
-            if (directory_closed && *directory_closed)
-                return lower_unsupported(f->owner, "mixed directory cleanup frontier");
+            if ((directory_closed && *directory_closed) || pipe_cleanup)
+                return lower_unsupported(f->owner, "mixed host cleanup frontier");
             ordinary_cleanup = true;
         }
         if (!lower_cleanup_call(f, block, frontier)) return false;
@@ -1041,7 +1076,7 @@ static bool lower_cleanup_scalar_frame(const Lower *c, const XrXirFunction *f) {
 }
 
 static bool lower_cleanup_exit(LowerFunction *f, uint32_t block, const XrXirInstruction *term,
-    bool *directory_closed) {
+    bool *directory_closed, bool *pipe_closed) {
     uint32_t frontier = f->source->blocks[block].frontier;
     if (!frontier) return true;
     uint32_t target = 0;
@@ -1049,7 +1084,8 @@ static bool lower_cleanup_exit(LowerFunction *f, uint32_t block, const XrXirInst
         target = (uint32_t)term->immediate;
     else if (term->op != XR_XIR_RETURN && term->op != XR_XIR_THROW && term->op != XR_XIR_PANIC_ERROR) return true;
     bool normal = (term->op == XR_XIR_RETURN || term->op == XR_XIR_CLEANUP_LEAVE) && !target;
-    if (!lower_cleanup_unwind(f, f->blocks[block], frontier, target, normal ? directory_closed : NULL))
+    if (!lower_cleanup_unwind(f, f->blocks[block], frontier, target, normal ? directory_closed : NULL,
+            normal ? pipe_closed : NULL, false))
         return false;
     if (!*directory_closed || f->directory_scalar_frame) return true;
     f->directory_scalar_frame = lower_cleanup_scalar_frame(f->owner, f->source);
@@ -1086,7 +1122,7 @@ static bool lower_cleanup_arithmetic_edge(LowerFunction *f, uint32_t b, const Xr
     XrLirInstruction panic = {.op = XR_LIR_ARITHMETIC_PANIC, .type = XR_LIR_UNIT,
         .bits = op->op == XR_XIR_DIV_INT ? 420 : 421, .source = source};
     if (!lower_build(c, xr_lir_set_terminator(c->module, check, &branch)) ||
-        !lower_cleanup_unwind(f, zero, frontier, 0, NULL) ||
+        !lower_cleanup_unwind(f, zero, frontier, 0, NULL, NULL, false) ||
         !lower_build(c, xr_lir_set_terminator(c->module, zero, &panic))) return false;
     f->blocks[b] = nonzero;
     return true;
@@ -1178,7 +1214,7 @@ static bool lower_checked_managed(LowerFunction *f, uint32_t block, uint32_t res
     check.edges[0] = (XrLirEdge){normal, owners->values, owners->count};
     check.edges[1] = (XrLirEdge){failure, owners->values, owners->count};
     if (!lower_build(c, xr_lir_set_terminator(c->module, entry, &check)) ||
-        !lower_cleanup_unwind(f, failure, frontier, 0, NULL)) return false;
+        !lower_cleanup_unwind(f, failure, frontier, 0, NULL, NULL, check.op == XR_LIR_CHECKED_PIPE_CALL)) return false;
     for (uint32_t a = 0; a < owners->count; ++a) {
         XrLirValue retired, continued;
         if (!lower_build(c, xr_lir_block_parameter(c->module, normal, a + produced, &continued)) ||
@@ -1278,7 +1314,7 @@ static bool lower_guard_split(LowerFunction *f, uint32_t b, XrLirInstruction *pr
         if (!lower_build(c, xr_lir_emit_effect(c->module, cleanup, &drain))) return false;
         failure_op = XR_LIR_SCOPE_RAISE_DRAINED;
     }
-    if (!lower_cleanup_unwind(f, cleanup, frontier, 0, NULL)) return false;
+    if (!lower_cleanup_unwind(f, cleanup, frontier, 0, NULL, NULL, false)) return false;
     for (uint32_t a = 0; a < owners->count; ++a) {
         XrLirValue failed, continued;
         if (!lower_build(c, xr_lir_block_parameter(c->module, normal, a, &continued)) ||
