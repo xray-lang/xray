@@ -33,13 +33,17 @@ struct XrtTaskWatch {
     void (*notify)(XrtScheduler *, XrtTask *, XrtTaskWatch *);
     void *context;
 };
-typedef struct TaskStart {
+typedef struct TaskLaunch {
     XrtTaskEntry worker;
     XrtNativeTaskWorker leaf;
     XrtNativeTaskStart native;
     XrtNativeTaskOwnedStart owned;
     XrtTaskFrameDrop drop_context;
     void *context;
+    /* Inline after the record, or spilled past XRT_TASK_INLINE_ARGUMENTS. */
+    int64_t *arguments;
+} TaskLaunch;
+typedef struct TaskStartInfo {
     /* The worker's static name for diagnostics, NULL when it has none. It
      * is set before the task is published and never changes. */
     const char *name;
@@ -52,6 +56,10 @@ typedef struct TaskStart {
     /* The body of a Thread: pinned, never background, never suspended, and
      * started with no TaskLocal binding. Its completion wakes joiners. */
     bool thread;
+} TaskStartInfo;
+typedef struct TaskStart {
+    TaskLaunch launch;
+    TaskStartInfo info;
 } TaskStart;
 struct XrtTask {
     /* A promise changes it under the scheduler lock; a task's runner changes
@@ -124,13 +132,16 @@ struct XrtTask {
      * borrows: a failure unwinds it only down to where the root stood, and
      * the record never destroys it. */
     bool borrowed_frame_root;
+    bool failure_stored;
     XrtManagedRoot *frame_root;
-    TaskStart start;
-    /* The copied arguments: inline after the record, or in their own block
-     * past XRT_TASK_INLINE_ARGUMENTS. */
-    int64_t *arguments;
+    TaskStartInfo start;
+    /* A failed step has finished using its launch inputs. Its result points
+     * to failure after the union switches, even before DONE is published. */
+    union {
+        TaskLaunch launch;
+        XrtExecutionFailure failure;
+    } storage;
     XrtTaskStep step;
-    XrtExecutionFailure failure;
 };
 #define XRT_TASK_INLINE_ARGUMENTS 6u
 /* Every record has the same size, so any free record serves any task. */

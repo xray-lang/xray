@@ -85,9 +85,10 @@ static void all_publish(XrtScheduler *s, XrtTask *promise, XrtTask *failure,
         promise->step.result=result;
     } else {
         xrt_managed_drop(values);
-        promise->failure=(XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
+        XrtExecutionFailure failed={.kind=XRT_FAILURE_VALUE,
             .detail.value={.status=xrt_managed_value_status(status),.source_id=source}};
-        promise->step.result=xrt_task_failure_result(&promise->failure);
+        promise->step.result=xrt_task_failure_result(&failed);
+        store_task_failure(s,promise,&promise->step.result,&failed);
     }
     finish(s,promise);
 }

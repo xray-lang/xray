@@ -117,7 +117,7 @@ typedef void (*XrtTaskFrameDrop)(void *frame);
 /* A continuation yields its own turn without acquiring a dependency. */
 #define XRT_TASK_YIELD ((XrtTaskHandle)(uintptr_t)2)
 struct XrtTaskStep {
-    /* A zero wait_for completes the task. XRT_TASK_YIELD gives up a turn
+    /* A zero wait_for completes the task with result. XRT_TASK_YIELD gives up a turn
      * without a dependency. For a wait or yield the scheduler owns the
      * continuation, and repeating the frame and destructor transfers them. */
     XrtTaskResult result;

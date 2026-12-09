@@ -63,15 +63,17 @@ static void aggregate_publish_selected(XrtScheduler *s, XrtTask *promise, XrtTas
     promise->registration.promise.revoke = NULL;
     promise->registration.promise.context = NULL;
     XrtTaskResult result = winner->step.result;
-    XrtManagedStatus status = promise_copy_result(promise,&result);
+    XrtExecutionFailure failure={0};
+    XrtManagedStatus status = promise_copy_result(&result,&failure);
     if (status == XRT_MANAGED_OK) {
         winner->observed = true;
         race_cancel_rest(s,array,winner,source);
     } else {
-        promise->failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
+        failure = (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
             .detail.value={.status=xrt_managed_value_status(status),.source_id=source}};
-        result = xrt_task_failure_result(&promise->failure);
+        result = xrt_task_failure_result(&failure);
     }
+    if (result.failure) store_task_failure(s,promise,&result,&failure);
     promise->step.result = result;
     finish(s,promise);
 }

@@ -360,7 +360,7 @@ static XrtTaskHandle scope_submit_worker(XrtTaskScope *scope, XrtNativeTaskWorke
     XrtNativeTaskStart step, const int64_t *arguments, uint32_t count, uint32_t source, TaskRoute route) {
     if (scope->closed || scope->body_raised) return 0;
     XrtTaskHandle child = 0;
-    TaskStart start = {.leaf=leaf,.native=step,.source_id=source};
+    TaskStart start = {.launch={.leaf=leaf,.native=step},.info={.source_id=source}};
     XrtManagedStatus status = (!!leaf != !!step) ?
         submit(scope->scheduler,start,arguments,count,&child,route,scope) : XRT_MANAGED_ARGUMENT;
     if (status == XRT_MANAGED_OK) return child;
