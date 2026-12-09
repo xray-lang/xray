@@ -72,6 +72,7 @@ def main() -> None:
         cases.append(("capture_constructor_defer", b"[0, 255, 128, 0]\nguarded Pipe construction and EOF\n", []))
         cases.append(("capture_read_defer", b"[0, 255, 128]\nguarded Pipe read cap and EOF\n", []))
         cases.append(("capture_read_cancel_defer", b"guarded Pipe read cancelled and cleaned up\n", []))
+        cases.append(("capture_read_projection", b"Pipe read presence and owned byte length\n", []))
         cases.append(("exec_spawn", b"spawn cleanup\n" * 2 + b"write close cleanup\n" * 4
                       + b"shell helper exit and capture\n", []))
         cases.append(("pipe_endpoints_defer", b"pipe endpoint cleanup\nverified both endpoint roles\n", []))
@@ -129,7 +130,7 @@ def main() -> None:
             program = cwd / ("probe.exe" if os.name == "nt" else "probe")
             case_env = capture_env if name in {
                 "capture_close", "capture_close_defer", "capture_constructor_defer", "exec_spawn",
-                "capture_read_defer", "capture_read_cancel_defer",
+                "capture_read_defer", "capture_read_cancel_defer", "capture_read_projection",
                 "pipe_endpoints_defer", "guarded_open", "guarded_open_exhaustion", "shell_spawn",
             } else env
             if name == "argv_spawn":
@@ -178,6 +179,21 @@ def main() -> None:
         reject(fixtures / "write_nosuspend.xr",
                "3:14: error: declared no_suspend function may suspend or call an unqualified callable. "
                "Reason writeOnce -> write -> __pipeWrite (suspending operation)")
+
+        os_module = stdlib / "os/os.xr"
+        os_source = os_module.read_bytes()
+        presence = b"    if (chunk == null) { return -1 }"
+        assert os_source.count(presence) == 1
+        projection = fixtures / "capture_read_projection.xr"
+        for case, guard in (("missing", b""), ("inverted", b"    if (chunk != null) { return -1 }")):
+            os_module.write_bytes(os_source.replace(presence, guard))
+            forbidden = work / f"read-projection-{case}.out"
+            vm = run([binary, "run", projection], work, f"read-projection-{case}-vm", capture_env)
+            native = run([binary, "build", "--native", projection, "-o", forbidden],
+                         work, f"read-projection-{case}-build", capture_env)
+            assert vm == native and vm[0] == 1 and not vm[1] and not forbidden.exists(), (vm, native)
+            assert vm[2].endswith(b"cleanup frontier, captures or exit order is invalid\n"), vm
+        os_module.write_bytes(os_source)
 
         sys_module = stdlib / "sys/sys.xr"
         original = sys_module.read_bytes()

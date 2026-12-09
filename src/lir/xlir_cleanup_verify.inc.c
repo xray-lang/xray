@@ -323,7 +323,23 @@ static bool lir_cleanup_endpoint_forwarded(const XrLirFunctionData *f, const Lir
     return operand == capture;
 }
 
-/* The checked call has prepared the receiving frame. After only testing its
+/* A completed read may retire the forwarded Pipe independently of the new
+ * byte owner. The original field receiver and the incoming argument agree. */
+static bool lir_cleanup_read_receiver_drop(const XrLirFunctionData *f, const LirGraph *g,
+    uint32_t block, const XrLirInstructionView *operation) {
+    uint32_t pred = g->offsets[block];
+    if (operation->op != XR_LIR_VALUE_DROP || g->offsets[block + 1] - pred != 1) return false;
+    const XrLirInstructionView *read = lir_terminator(f, g->predecessors[pred]);
+    if (read->op != XR_LIR_CHECKED_PIPE_READ || read->edges[0].target != block + 1) return false;
+    const XrLirValueData *owner = &f->values[operation->operands[0] - 1];
+    if (!owner->parameter || owner->block != block + 1 || !owner->instruction ||
+        owner->instruction - 1 >= read->edges[0].argument_count) return false;
+    const XrLirInstructionView *field = xr_lir_internal_value_definition(f, read->operands[0]);
+    return field && field->op == XR_LIR_CLASS_FIELD &&
+        field->operands[0] == read->edges[0].arguments[owner->instruction - 1];
+}
+
+/* The checked operation has prepared the receiving frame. After testing the
  * tag, the present successor can retain the fresh owner and the absent
  * successor can discard the empty result without raising. */
 static bool lir_cleanup_pipe_projection(const XrLirFunctionData *f, const LirGraph *g,
@@ -367,15 +383,19 @@ static bool lir_cleanup_pipe_projection(const XrLirFunctionData *f, const LirGra
         }
         if (!tag || tag->op != XR_LIR_NULLABLE_IS_SOME || tag->operands[0] != value || !sense ||
             (sense == (edge ? LIR_PIPE_ABSENT : LIR_PIPE_PRESENT)) != read || !body->parameter_count ||
-            body->parameters[0] != value || body->instruction_count != (constant ? 4u : 2u)) return false;
+            body->parameters[0] != value) return false;
+        uint32_t tested = 1;
         for (uint32_t i = 0; i + 1 < body->instruction_count; ++i) {
             const XrLirInstructionView *instruction = &body->instructions[i].view;
-            if (instruction != condition && instruction != tag && instruction != constant) return false;
+            if (instruction == condition || instruction == tag || instruction == constant) ++tested;
+            else if (!lir_cleanup_read_receiver_drop(f, g, block, instruction)) return false;
         }
+        if (tested != (constant ? 4u : 2u)) return false;
         begin = g->offsets[block];
         if (g->offsets[block + 1] - begin != 1) return false;
         const XrLirInstructionView *origin = lir_terminator(f, g->predecessors[begin]);
-        return (origin->op == XR_LIR_CHECKED_PIPE_CALL || (read && origin->op == XR_LIR_CHECKED_EXEC_PIPE_OPEN)) &&
+        return (origin->op == XR_LIR_CHECKED_PIPE_CALL || origin->op == XR_LIR_CHECKED_PIPE_READ ||
+                (read && origin->op == XR_LIR_CHECKED_EXEC_PIPE_OPEN)) &&
             origin->edges[0].target == block + 1;
     }
     return false;
@@ -460,6 +480,7 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, 
                 continue;
             } else if (guarded && !lir_cleanup_nopanic(m, f, call) &&
                 !lir_cleanup_pipe_projection(f, g, (uint32_t)(block - f->blocks), call) &&
+                !lir_cleanup_read_receiver_drop(f, g, (uint32_t)(block - f->blocks), call) &&
                 !lir_directory_nopanic_name(m, f, names, (uint32_t)(block - f->blocks), call) &&
                 !lir_transparent_frontier(m, owner, *frontier)) return false;
             continue;

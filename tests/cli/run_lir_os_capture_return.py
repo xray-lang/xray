@@ -51,7 +51,7 @@ def capture_module(root):
     assert capture.count(f"    defer {{ {close} }}\n") == 1
     capture = capture.replace(f"    defer {{ {close} }}\n", "")
     capture = capture.replace("if (chunk == null) { return null }", f"if (chunk == null) {{ {close}; return null }}")
-    capture = capture.replace("if (len(chunk!) == 0) { return ", f"if (len(chunk!) == 0) {{ {close}; return ")
+    capture = capture.replace("if (len(bytes) == 0) { return ", f"if (len(bytes) == 0) {{ {close}; return ")
     assert capture.count(close) == 2
     carrier = shipped[shipped.index("final class _CapturedOutput"):shipped.index("// A capture limit")]
     observer = (root / "tests/fixtures/lir_cli/os_capture_return/observer.xr").read_text(encoding="utf-8")

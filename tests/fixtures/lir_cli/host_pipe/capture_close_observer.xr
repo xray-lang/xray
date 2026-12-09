@@ -35,6 +35,15 @@ export fn readCaptureInScopeForProbe(read: i64, write: i64, length: i64) -> Arra
     return pipe.read(length)
 }
 
+export fn readCaptureCountForProbe(read: i64, write: i64, length: i64) -> i64 {
+    defer { __execPipeClose(read, write) }
+    const pipe = Pipe(read, write)
+    const chunk = pipe.read(length)
+    if (chunk == null) { return -1 }
+    const bytes = chunk!
+    return len(bytes)
+}
+
 export fn waitCaptureInScopeForProbe(read: i64, write: i64) {
     defer { __execPipeClose(read, write) }
     const pipe = Pipe(read, write)

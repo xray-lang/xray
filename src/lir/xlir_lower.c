@@ -2977,6 +2977,9 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
         if (op->op == XR_XIR_NULLABLE_UNWRAP) {
             const XrXirInstruction *opened = lower_place_definition(f, op->args[0]);
             if (lower_cleanup_pipe_wrapper(c, opened) || lower_cleanup_pipe_open(c, opened)) return true;
+            /* The LIR cleanup verifier checks this candidate's exact Some edge. */
+            if (opened && lower_array_element(c, op->type) == XR_LIR_U8 &&
+                lower_cleanup_pipe_read(c, f, (uint32_t)(opened - f->instructions), frontier)) return true;
         }
         if (op->op == XR_XIR_TUPLE_FIELD && op->type == XR_XIR_I64) {
             const XrXirInstruction *unwrapped = lower_place_definition(f, op->args[0]);

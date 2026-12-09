@@ -1,0 +1,23 @@
+import sys
+import { readCaptureCountForProbe } from os
+
+fn verify() {
+    const data = sys.Pipe.open()!
+    assert(data.write(Array<u8>([255, 0, 128])) == 3)
+    assert(readCaptureCountForProbe(data.readEnd(), data.writeEnd(), 2) == 2)
+    assert(data.read(1) == null)
+    assert(data.write(Array<u8>([17])) == -1)
+
+    const eof = sys.Pipe.open()!
+    assert(eof.closeWrite())
+    assert(readCaptureCountForProbe(eof.readEnd(), -1, 2) == 0)
+    assert(eof.read(1) == null)
+
+    const absent = sys.Pipe.open()!
+    assert(readCaptureCountForProbe(absent.readEnd(), absent.writeEnd(), -1) == -1)
+    assert(absent.read(1) == null)
+    assert(absent.write(Array<u8>([17])) == -1)
+    print("Pipe read presence and owned byte length")
+}
+
+verify()
