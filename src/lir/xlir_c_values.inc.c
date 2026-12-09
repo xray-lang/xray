@@ -320,17 +320,31 @@ static void c_values_ensure(LirC *c, uint32_t source) {
     if (c->array_frame_block && c->array_frame_block == c->block) return;
     bool waiting = c->instruction && c_values_unadopted(c, c->instruction - 1, false);
     c_text(c, "    if (!xrl_frame) {\n");
-    c_text(c, "        xrl_root = xrt_native_managed_root(");
-    c_owned_source(c, source);
-    c_text(c, ");\n");
-    if (c->binding_forwarding)
-        c_format(c, "        XrtManagedStatus status = xrt_managed_frame_enter_locations(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame_locations);\n", c->function.id);
-    else c_format(c, "        XrtManagedStatus status = xrt_managed_frame_enter_payload(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload);\n", c->function.id);
-    c_text(c, waiting ? "        if (status != XRT_MANAGED_OK) {" : "        if (status != XRT_MANAGED_OK)");
-    if (waiting) c_values_unadopted(c, c->instruction - 1, true);
-    c_text(c, " xrt_native_managed_failure(status, ");
-    c_owned_source(c, source);
-    c_text(c, waiting ? "); }\n" : ");\n");
+    if (waiting) {
+        /* Until every formal has an owner in this frame, failure must retire
+         * the unadopted arguments in the caller before raising the panic. */
+        c_text(c, "        xrl_root = xrt_native_managed_root(");
+        c_owned_source(c, source);
+        c_text(c, ");\n");
+        if (c->binding_forwarding)
+            c_format(c, "        XrtManagedStatus status = xrt_managed_frame_enter_locations(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame_locations);\n", c->function.id);
+        else c_format(c, "        XrtManagedStatus status = xrt_managed_frame_enter_payload(xrl_root, &xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload);\n", c->function.id);
+        c_text(c, "        if (status != XRT_MANAGED_OK) {");
+        c_values_unadopted(c, c->instruction - 1, true);
+        c_text(c, " xrt_native_managed_failure(status, ");
+        c_owned_source(c, source);
+        c_text(c, "); }\n");
+    } else {
+        if (c->binding_forwarding) {
+            c->frame_locations_helper = true;
+            c_format(c, "        xrl_root = xrl_enter_locations(&xrl_frame_%" PRIu32 ", &xrl_frame_locations, ", c->function.id);
+        } else {
+            c->frame_payload_helper = true;
+            c_format(c, "        xrl_root = xrl_enter_payload(&xrl_frame_%" PRIu32 ", &xrl_frame, &xrl_payload, ", c->function.id);
+        }
+        c_owned_source(c, source);
+        c_text(c, ");\n");
+    }
     if (c->binding_forwarding)
         c_text(c, "        xrl_frame = xrl_frame_locations.frame; xrl_payload = xrl_frame_locations.payload;\n");
     /* Preparing string bindings can fail; it waits until no formal is held
