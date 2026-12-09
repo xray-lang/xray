@@ -4,6 +4,17 @@
     "stdout": "2\n1\n",
     "stderr": ""
   },
+  "lock_sendable_payloads": {
+    "exit": 0,
+    "stdout": "Mutex<i64>\nRwLock<string>\nMutex<Array<i64>>\nRwLock<Array<i64>>\n",
+    "stderr": ""
+  },
+  "mutex_rejects_mutable_payload": {
+    "source_error": ":10:18: error: type argument does not prove the declared constraint"
+  },
+  "rwlock_rejects_mutable_payload": {
+    "source_error": ":10:18: error: type argument does not prove the declared constraint"
+  },
   "unwind_suspending_defer": {
     "exit": 1,
     "stdout": "1\n2\n3\n4\n9\n5\n",
