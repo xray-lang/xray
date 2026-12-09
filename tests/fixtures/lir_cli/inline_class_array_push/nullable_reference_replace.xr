@@ -1,0 +1,13 @@
+final class Item {
+    value: i64
+    init(value: i64) { this.value = value }
+}
+final class Holder {
+    private item: Item?
+    init(item: Item?) { this.item = item }
+    replace(value: Item?) {
+        this.item = value
+    }
+}
+var holder = Holder(null)
+holder.replace(Item(1))

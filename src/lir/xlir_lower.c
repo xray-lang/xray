@@ -2054,6 +2054,13 @@ static bool lower_record_place(const Lower *, const XrXirFunction *, const XrXir
 static const XrXirInstruction *lower_record_field_place(const Lower *, const XrXirFunction *,
     const XrXirInstruction *);
 
+static bool lower_class_reference_clear(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    if (op->op != XR_XIR_CLASS_SET) return false;
+    const XrXirInstruction *rhs = lower_place_definition(f, op->args[1]);
+    return rhs && rhs->op == XR_XIR_NULLABLE_NONE && xr_lir_class_reference_clear_field(c->module,
+        lower_type(c, xr_xir_operand_type(f, op->args[0])), (uint64_t)op->immediate);
+}
+
 static bool lower_writable_class_field(Lower *c, XrXirType type, uint64_t index, bool whole) {
     XrLirType payload;
     const XrLirRecordField *fields;
@@ -3767,7 +3774,8 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         } else if (root && lower_class_reference_place(c, type, op)) {
             return true;
         }
-        return lower_writable_class_field(c,type,(uint64_t)op->immediate,op->op == XR_XIR_CLASS_SET) ||
+        return lower_class_reference_clear(c, f, op) ||
+            lower_writable_class_field(c,type,(uint64_t)op->immediate,op->op == XR_XIR_CLASS_SET) ||
             lower_unsupported(c,xr_xir_op_name(op->op));
     }
     if (op->op == XR_XIR_CELL_PLACE || op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE) {

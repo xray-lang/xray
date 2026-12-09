@@ -118,6 +118,13 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
             .operand_count=3, .bits=(uint64_t)field->immediate, .source=lower_source(c)};
         return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &update));
     }
+    if (lower_class_reference_clear(c, f->source, op)) {
+        XrLirValue receiver;
+        if (!lower_value(f, op->args[0], &receiver)) return false;
+        XrLirInstruction clear = {.op=XR_LIR_CLASS_REFERENCE_CLEAR, .type=XR_LIR_UNIT,
+            .operands=&receiver, .operand_count=1, .bits=(uint64_t)op->immediate, .source=lower_source(c)};
+        return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &clear));
+    }
     bool whole = op->op == XR_XIR_CLASS_SET;
     bool shift = op->op == XR_XIR_CLASS_ARRAY_SHIFT;
     if (!whole && !shift && op->op != XR_XIR_PLACE_READ && op->op != XR_XIR_PLACE_WRITE && op->op != XR_XIR_ARRAY_PUSH) {

@@ -495,6 +495,21 @@ static inline bool xr_lir_class_reference_field_type(const XrLirModule *m, XrLir
     return xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type) &&
         !xr_lir_task_key_argument(m, type);
 }
+static inline bool xr_lir_optional_class_reference(const XrLirModule *m, XrLirType type) {
+    XrLirTypeView optional;
+    return xr_lir_type_view(m, type, &optional) == XR_LIR_OK && optional.kind == XR_LIR_TYPE_NULLABLE &&
+        xr_lir_class_reference_field_type(m, optional.element);
+}
+/* Clearing creates no new ownership edge and requires a single nullable Class layer. */
+static inline bool xr_lir_class_reference_clear_field(const XrLirModule *m, XrLirType receiver, uint64_t index) {
+    XrLirType row;
+    const XrLirRecordField *fields;
+    uint32_t count;
+    return xr_lir_class_reference_field_type(m, receiver) && xr_lir_class_payload(m, receiver, &row) &&
+        xr_lir_aggregate_fields(m, row, &fields, &count) == XR_LIR_OK && index < count &&
+        (fields[index].flags & XR_LIR_RECORD_MUTABLE) &&
+        xr_lir_optional_class_reference(m, fields[index].type);
+}
 static inline bool xr_lir_recursive_array_element(const XrLirModule *m, XrLirType element) {
     return xr_lir_recursive_array_sum_type(m, element) && xr_lir_inline_array_ordinal(m, element);
 }

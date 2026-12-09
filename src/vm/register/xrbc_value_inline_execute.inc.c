@@ -167,6 +167,7 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
     bool class_set = access.operation == XR_RBC_VALUE_CLASS_ARRAY_SET;
     bool shift = access.operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64;
     bool scalar_write=access.operation==XR_RBC_VALUE_CLASS_SCALAR_WRITE;
+    bool clear = access.operation == XR_RBC_VALUE_CLASS_REFERENCE_CLEAR;
     bool string_write=access.operation==XR_RBC_VALUE_CLASS_STRING_WRITE;
     bool create=class_new || access.operation==XR_RBC_VALUE_RECORD_NEW ||
         access.operation==XR_RBC_VALUE_SUM_NEW || access.operation==XR_RBC_VALUE_SUM_WIDEN ||
@@ -279,7 +280,7 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             (RbcValueOrigin){activation,access.result},snapshot);
     }
     XrtBoundClass binding={0};
-    if (class_new || class_field || class_push || class_repeat || class_set || class_write || scalar_write || string_write || shift) {
+    if (class_new || class_field || class_push || class_repeat || class_set || class_write || scalar_write || string_write || clear || shift) {
         /* A live Class authenticates against its already bound execution plans. */
         if (!class_new && !stack->layout && !rbc_value_plan_owner(stack)->plans) return XRT_MANAGED_ARGUMENT;
         XrtManagedStatus status=rbc_value_plan_set(module,stack);
@@ -292,6 +293,7 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             status=rbc_value_borrow_header(rbc_value_origin(activation,access.source),home,&instance);
             if (status!=XRT_MANAGED_OK) return status;
             const XrtClassFieldAccess field_access={(XrtManagedHeader *)instance,binding.plan,access.index};
+            if (clear) return xrt_class_reference_field_clear(&field_access);
             if (shift) {
                 const XrLirHomeWorkspace *workspace = &activation->code->homes->workspaces[access.window - 1];
                 const XrLirValueHome *result = rbc_value_home(activation->code, access.result);
@@ -392,6 +394,9 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             }
             if ((slot.flags & XRT_VALUE_FIELD_MUTABLE) && !rbc_writable_class_scalar(activation->image,field_type)) {
                 const XrLirValueHome *destination=rbc_value_home(activation->code,access.result);
+                if (rbc_optional_class_field(activation->image, slot.type))
+                    return xrt_class_optional_reference_copy(&field_access, activation->frame,
+                        destination->first_owner, destination->offset);
                 if (rbc_writable_class_string(activation->image,field_type)) {
                     size_t nullable_offset=field_type->kind==XRT_VALUE_NULLABLE ? destination->offset : SIZE_MAX;
                     return xrt_class_string_field_copy(&field_access,activation->frame,

@@ -1442,6 +1442,9 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_CLASS_SCALAR_WRITE:
         access.operation=XR_RBC_VALUE_CLASS_SCALAR_WRITE;
         access.index=(uint32_t)i->bits; break;
+    case XR_LIR_CLASS_REFERENCE_CLEAR:
+        access.operation=XR_RBC_VALUE_CLASS_REFERENCE_CLEAR;
+        access.index=(uint32_t)i->bits; break;
     case XR_LIR_CLASS_STRING_WRITE:
         access.operation=XR_RBC_VALUE_CLASS_STRING_WRITE;
         access.index=(uint32_t)i->bits; break;

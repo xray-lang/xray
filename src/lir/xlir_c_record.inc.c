@@ -56,7 +56,7 @@ static bool c_record_point(const XrLirInstructionView *v) {
         v->op == XR_LIR_HOST_PIPE_CLEANUP_CLOSE || v->op == XR_LIR_HOST_PIPE_CLEANUP_FINISH ||
         v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_CLOSE || v->op == XR_LIR_HOST_DIRECTORY_CLEANUP_POLL ||
         (v->op >= XR_LIR_HOST_DIRECTORY_FRAME && v->op <= XR_LIR_HOST_DIRECTORY_FAIL) ||
-        v->op == XR_LIR_CLASS_SCALAR_WRITE || v->op == XR_LIR_CLASS_STRING_WRITE ||
+        v->op == XR_LIR_CLASS_REFERENCE_CLEAR || v->op == XR_LIR_CLASS_SCALAR_WRITE || v->op == XR_LIR_CLASS_STRING_WRITE ||
         v->op == XR_LIR_CLASS_ARRAY_WRITE || v->op == XR_LIR_CLASS_ARRAY_PUSH ||
         v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES || v->op == XR_LIR_CLASS_ARRAY_SET ||
         v->op == XR_LIR_CHECKED_CLASS_ARRAY_PUSH || v->op == XR_LIR_CHECKED_CLASS_ARRAY_SHIFT_I64 ||
@@ -172,19 +172,21 @@ static void c_class_array_field(LirC *c, const XrLirInstructionView *v, uint32_t
     else c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
     if (read) c_values_publish_leaf(c,v->result,source);
 }
-static void c_class_string_field(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+static void c_class_owner_field(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     bool read = v->op == XR_LIR_CLASS_FIELD;
     XrLirType type = read ? v->type : c_value_type(c, v->operands[1]);
     bool nullable = type != XR_LIR_STRING;
     const XrLirValueHome *object = &c->homes->values[v->operands[0]];
     if (read) c_values_ensure(c, source);
-    c_format(c, "    xrt_native_class_string_field_%s(&(XrtNativeClassField){", read ? "copy" : "replace");
+    const char *helper = read && xr_lir_optional_class_reference(c->request->module, type) ?
+        "optional_reference_copy" : read ? "string_field_copy" : "string_field_replace";
+    c_format(c, "    xrt_native_class_%s(&(XrtNativeClassField){", helper);
     c_value(c, v->operands[0]);
     c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64 ")}", object->type, v->bits);
     if (read) {
         const XrLirValueHome *home = &c->homes->values[v->result];
         XR_CHECK(home->owner_count == 1 && home->offset != SIZE_MAX,
-            "verified String field snapshot has one stable inline owner");
+            "verified reference field snapshot has one stable inline owner");
         c_format(c, ", xrl_frame, %zu, ", home->first_owner);
         if (nullable) c_format(c, "%zu", home->offset);
         else c_text(c, "SIZE_MAX");
@@ -545,8 +547,16 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_class_array_field(c,v,source);
         return;
     }
+    if (v->op == XR_LIR_CLASS_REFERENCE_CLEAR) {
+        const XrLirValueHome *object = &c->homes->values[v->operands[0]];
+        c_text(c, "    xrt_native_class_reference_field_clear(&(XrtNativeClassField){");
+        c_value(c, v->operands[0]);
+        c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu64 ")}, UINT32_C(%" PRIu32 "));\n",
+            object->type, v->bits, source);
+        return;
+    }
     if (v->op == XR_LIR_CLASS_STRING_WRITE) {
-        c_class_string_field(c, v, source);
+        c_class_owner_field(c, v, source);
         return;
     }
     if (v->op == XR_LIR_CLASS_SCALAR_WRITE) {
@@ -628,8 +638,9 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
                 c_class_array_field(c, v, source);
                 return;
             }
-            if (xr_lir_class_string_field_supported(c->request->module, v->type)) {
-                c_class_string_field(c, v, source);
+            if (xr_lir_class_string_field_supported(c->request->module, v->type) ||
+                xr_lir_optional_class_reference(c->request->module, v->type)) {
+                c_class_owner_field(c, v, source);
                 return;
             }
         }

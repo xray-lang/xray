@@ -74,6 +74,12 @@ static bool rbc_writable_class_string(const XrtValueImage *image, const XrtValue
         type->alignment==_Alignof(XrtManagedHeader *) && type->owned_count==1 &&
         type->first_owned<image->owned_count && !image->owned_offsets[type->first_owned];
 }
+static bool rbc_optional_class_field(const XrtValueImage *image, uint32_t id) {
+    const XrtValueImageType *member = &image->types[id - 1];
+    uint32_t child = member->nullable_element;
+    return member->kind == XRT_VALUE_NULLABLE && child && child < id &&
+        xrt_value_image_ordinary_class(image, child) && !(image->types[child - 1].flags & XRT_VALUE_TASK_LOCAL_KEY);
+}
 static bool rbc_class_string_operand(const XrRbcModule *module, const XrRbcValueCode *code,
     uint32_t value, uint32_t type, XrtValueKind kind, bool destination) {
     const XrLirValueHome *home=rbc_value_home(code,value);
@@ -209,6 +215,7 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
     bool class_repeat=a.operation==XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES;
     bool class_set = a.operation == XR_RBC_VALUE_CLASS_ARRAY_SET;
     bool shift = a.operation == XR_RBC_VALUE_CHECKED_CLASS_ARRAY_SHIFT_I64;
+    bool clear = a.operation == XR_RBC_VALUE_CLASS_REFERENCE_CLEAR;
     bool scalar_write=a.operation==XR_RBC_VALUE_CLASS_SCALAR_WRITE, string_write=a.operation==XR_RBC_VALUE_CLASS_STRING_WRITE;
     bool sum_new=a.operation==XR_RBC_VALUE_SUM_NEW, sum_tag=a.operation==XR_RBC_VALUE_SUM_TAG;
     bool sum_take=a.operation==XR_RBC_VALUE_SUM_TAKE;
@@ -284,19 +291,21 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
             return rbc_value_field_borrow(module,code,function,a.result,a.source,field);
         return rbc_value_inline_operand(module,code,function,a.result,field,true);
     }
-    if (class_new || class_field || class_push || class_repeat || class_set || class_write || scalar_write || string_write || shift) {
+    if (class_new || class_field || class_push || class_repeat || class_set || class_write || scalar_write || string_write || clear || shift) {
         if (!xr_rbc_module_code_owner(module) || type->kind!=XRT_VALUE_CLASS ||
             (type->class_storage && !(class_field && type->class_storage == XR_NATIVE_DECLARATION_FILE_STAT)) ||
             !type->element || type->element>=home->type) return false;
         type=&image->types[type->element-1];
         if (type->kind!=XRT_VALUE_RECORD) return false;
     }
-    if (class_push || class_repeat || class_set || class_write || scalar_write || string_write || shift) {
+    if (class_push || class_repeat || class_set || class_write || scalar_write || string_write || clear || shift) {
         if ((!shift && a.result) || (!class_repeat && !class_set && (a.first || a.count)) || a.index>=type->field_count || !image->slots ||
             type->first_field>image->slot_count || type->field_count>image->slot_count-type->first_field) return false;
         const XrtValueImageSlot *field=&image->slots[type->first_field+a.index];
         if (field->flags!=XRT_VALUE_FIELD_MUTABLE || !field->type || field->type>image->type_count) return false;
         const XrtValueImageType *member=&image->types[field->type-1];
+        if (clear) return !a.other && !a.window && rbc_optional_class_field(image, field->type) &&
+            !(image->types[home->type - 1].flags & XRT_VALUE_TASK_LOCAL_KEY);
         if (scalar_write) return !a.window && rbc_writable_class_scalar(image,member) &&
             rbc_value_inline_operand(module,code,function,a.other,field->type,false);
         if (string_write) return !a.window && rbc_writable_class_string(image,member) &&
@@ -353,6 +362,10 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
         if (class_field && (field->flags & XRT_VALUE_FIELD_MUTABLE)) {
             if (field->flags!=XRT_VALUE_FIELD_MUTABLE || !field->type || field->type>image->type_count) return false;
             const XrtValueImageType *member=&image->types[field->type-1];
+            if (rbc_optional_class_field(image, field->type)) {
+                const XrLirValueHome *dst = rbc_value_home(code, a.result);
+                return dst && dst->type == field->type && rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_CLASS);
+            }
             if (rbc_writable_class_string(image,member))
                 return rbc_class_string_operand(module,code,a.result,field->type,member->kind,true);
             bool reference = member->kind == XRT_VALUE_CLASS && !member->class_storage &&

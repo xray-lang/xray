@@ -2360,6 +2360,19 @@ XRAY_API void xrt_native_class_scalar_field_write(const XrtNativeClassField *fie
     XrtManagedStatus status=xrt_class_scalar_field_write(access.instance,access.plan,access.index,bytes,size);
     if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status,source);
 }
+XRAY_API void xrt_native_class_optional_reference_copy(const XrtNativeClassField *field,
+    XrtManagedFrame *frame, size_t destination, size_t offset, uint32_t source) {
+    XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_current(source));
+    if (!root || xrt_managed_frame_root(frame) != root) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, source);
+    XrtClassFieldAccess access = native_class_field(field, source);
+    XrtManagedStatus status = xrt_class_optional_reference_copy(&access, frame, destination, offset);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
+XRAY_API void xrt_native_class_reference_field_clear(const XrtNativeClassField *field, uint32_t source) {
+    XrtClassFieldAccess access = native_class_field(field, source);
+    XrtManagedStatus status = xrt_class_reference_field_clear(&access);
+    if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, source);
+}
 /* Generated C declares this private provider entry point. */
 XRAY_API void xrt_native_class_reference_field_copy(const XrtNativeClassField *field,
     XrtManagedFrame *frame, size_t destination, uint32_t source) {

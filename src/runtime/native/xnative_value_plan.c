@@ -291,6 +291,10 @@ static bool writable_class_string(const XrtValuePlanSpec *spec) {
 static bool writable_class_reference(const XrtValuePlanSpec *spec) {
     return spec->kind == XRT_VALUE_CLASS && !spec->class_storage && !spec->task_local_key;
 }
+static bool clearable_class_reference(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_NULLABLE && spec->nullable.element &&
+        writable_class_reference(&spec->nullable.element->view);
+}
 static bool class_string_value_valid(const XrtManagedHeader *owner, uint8_t present) {
     return present == 1 ? xrt_backing_string_matches(owner) : !present && !owner;
 }
@@ -303,7 +307,7 @@ static bool plan_has_class_only_fields(const XrtValuePlanSpec *spec) {
             class_recursive_array(member) || class_record_array(member) || xrt_value_plan_is_recursive_array_sum(field->type) ||
             ((field->flags & XRT_VALUE_FIELD_MUTABLE) &&
                 (writable_class_map(member) || class_string_matrix(member) ||
-                    writable_class_reference(member)))) return true;
+                    (writable_class_reference(member) || clearable_class_reference(member))))) return true;
     }
     return false;
 }
@@ -393,7 +397,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
                 class_optional_enum(type) || class_reference_array(type) || class_record_array(type) || class_recursive_array(type) ||
                 xrt_value_plan_is_recursive_array_sum(field.type) ||
                 (field.flags && (writable_class_map(type) || class_string_matrix(type) ||
-                    writable_class_reference(type)))) return false;
+                    (writable_class_reference(type) || clearable_class_reference(type))))) return false;
             scalar_optional_field |= type->kind == XRT_VALUE_NULLABLE && scalar_optional(field.type);
             json_field |= type->json_scalar;
         }
@@ -401,7 +405,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
         if (field.flags && (!named || field.flags != XRT_VALUE_FIELD_MUTABLE ||
             (writable_class_array_kind(type->kind) == XRT_BACKING_ARRAY_COUNT && !class_inline_array(type) &&
                 !writable_class_scalar(type) && !writable_class_string(type) && !writable_class_map(type) &&
-                !writable_class_reference(type))))
+                !(writable_class_reference(type) || clearable_class_reference(type)))))
             return false;
         if (type->alignment > alignment) alignment = type->alignment;
         if (end > SIZE_MAX - (type->alignment - 1)) return false;
@@ -1550,32 +1554,34 @@ XR_FUNCDEF XrtManagedStatus xrt_class_scalar_field_write(XrtManagedHeader *owner
     return XRT_MANAGED_OK;
 }
 
-typedef struct ClassStringField {
+typedef struct ClassOwnerField {
     const XrtValuePlanSpec *type;
     XrtManagedSlotLocation location;
     uint8_t *tag;
-} ClassStringField;
+} ClassOwnerField;
 
-static XrtManagedStatus class_string_field(const XrtClassFieldAccess *access, bool nullable,
-    ClassStringField *output) {
-    if (!access) return XRT_MANAGED_ARGUMENT;
+static XrtManagedStatus class_owner_field(const XrtClassFieldAccess *access, bool nullable, bool reference,
+    ClassOwnerField *output) {
+    if (!access || (reference && (!access->plan || !writable_class_reference(&access->plan->view))))
+        return XRT_MANAGED_ARGUMENT;
     const XrtValueSlotSpec *slot;
     const XrtValuePlanSpec *row;
     XrtManagedStatus status = class_field_slot(access->instance, access->plan, access->index, &slot, &row);
     if (status != XRT_MANAGED_OK) return status;
     const XrtValuePlanSpec *type = &slot->type->view;
-    if (!(slot->flags & XRT_VALUE_FIELD_MUTABLE) || !writable_class_string(type) ||
+    if (!(slot->flags & XRT_VALUE_FIELD_MUTABLE) ||
+        !(reference ? clearable_class_reference(type) : writable_class_string(type)) ||
         nullable != (type->kind == XRT_VALUE_NULLABLE)) return XRT_MANAGED_ARGUMENT;
     unsigned char *payload = (unsigned char *)access->instance + class_payload_offset(row);
     unsigned char *bytes = payload + slot->offset;
     bool *guards = (bool *)(payload + row->size);
-    *output = (ClassStringField){.type=type,
+    *output = (ClassOwnerField){.type=type,
         .location={.owner=(XrtManagedHeader **)(bytes + type->owned_offsets[0]), .busy=&guards[access->index]},
         .tag=nullable ? bytes + type->nullable.tag_offset : NULL};
     return XRT_MANAGED_OK;
 }
 
-static uint8_t *class_string_destination_tag(XrtManagedFrame *frame, size_t offset,
+static uint8_t *class_owner_destination_tag(XrtManagedFrame *frame, size_t offset,
     XrtManagedSlotLocation destination, const XrtValuePlanSpec *type) {
     void *payload = NULL;
     size_t extent = 0;
@@ -1587,26 +1593,37 @@ static uint8_t *class_string_destination_tag(XrtManagedFrame *frame, size_t offs
     return xrt_managed_frame_scalar_byte(frame, offset + type->nullable.tag_offset);
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_class_string_field_copy(const XrtClassFieldAccess *access,
-    XrtManagedFrame *frame, size_t destination, size_t nullable_offset) {
+static bool class_optional_value_valid(const XrtManagedHeader *owner, uint8_t present, const XrtValuePlan *element) {
+    return present == 1 ? xrt_class_backing_assignable(owner, element) : !present && !owner;
+}
+static bool class_owner_value_valid(const XrtManagedHeader *owner, uint8_t present, const XrtValuePlan *element) {
+    return element ? class_optional_value_valid(owner, present, element) : class_string_value_valid(owner, present);
+}
+
+static XrtManagedStatus class_owner_field_copy(const XrtClassFieldAccess *access,
+    XrtManagedFrame *frame, size_t destination, size_t nullable_offset, bool reference) {
     bool nullable = nullable_offset != SIZE_MAX;
-    ClassStringField source;
-    XrtManagedStatus status = class_string_field(access, nullable, &source);
+    ClassOwnerField source;
+    XrtManagedStatus status = class_owner_field(access, nullable, reference, &source);
     if (status != XRT_MANAGED_OK) return status;
     XrtManagedSlotLocation target;
     status = xrt_managed_slot_location(frame, destination, &target);
     if (status != XRT_MANAGED_OK) return status;
-    uint8_t *tag = nullable ? class_string_destination_tag(frame, nullable_offset, target, source.type) : NULL;
+    uint8_t *tag = nullable ? class_owner_destination_tag(frame, nullable_offset, target, source.type) : NULL;
     if (nullable && !tag) return XRT_MANAGED_ARGUMENT;
     status = xrt_managed_domain_enter(target);
     if (status != XRT_MANAGED_OK) return status;
     XrtManagedHeader *retired = NULL;
+    /* An atomically published receiver cannot be cleared. Readers of such a
+     * field retain its immutable snapshot without writing the object's guard. */
+    if (reference && xr_signed_rc_read(&access->instance->references) < 0) source.location.busy = NULL;
+    const XrtValuePlan *element = reference ? source.type->nullable.element : NULL;
     status = xrt_managed_domain_enter(source.location);
     if (status == XRT_MANAGED_OK) {
         XrtManagedHeader *value = *source.location.owner;
         uint8_t present = nullable ? *source.tag : 1;
         if (target.pending->value || target.pending->allocation_bytes ||
-            !class_string_value_valid(value, present) || (tag && !class_string_value_valid(*target.owner, *tag)))
+            !class_owner_value_valid(value, present, element) || (tag && !class_owner_value_valid(*target.owner, *tag, element)))
             status = XRT_MANAGED_ARGUMENT;
         else if (value && !xrt_managed_retain(value)) status = XRT_MANAGED_REFCOUNT;
         else {
@@ -1624,10 +1641,36 @@ XR_FUNCDEF XrtManagedStatus xrt_class_string_field_copy(const XrtClassFieldAcces
     return status;
 }
 
+XR_FUNCDEF XrtManagedStatus xrt_class_string_field_copy(const XrtClassFieldAccess *access,
+    XrtManagedFrame *frame, size_t destination, size_t nullable_offset) {
+    return class_owner_field_copy(access, frame, destination, nullable_offset, false);
+}
+XR_FUNCDEF XrtManagedStatus xrt_class_optional_reference_copy(const XrtClassFieldAccess *access,
+    XrtManagedFrame *frame, size_t destination, size_t offset) {
+    return class_owner_field_copy(access, frame, destination, offset, true);
+}
+XR_FUNCDEF XrtManagedStatus xrt_class_reference_field_clear(const XrtClassFieldAccess *access) {
+    ClassOwnerField field;
+    XrtManagedStatus status = class_owner_field(access, true, true, &field);
+    if (status != XRT_MANAGED_OK) return status;
+    if (xr_signed_rc_read(&access->instance->references) <= 0) return XRT_MANAGED_ARGUMENT;
+    status = xrt_managed_domain_enter(field.location);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtManagedHeader *old = *field.location.owner;
+    if (class_optional_value_valid(old, *field.tag, field.type->nullable.element)) {
+        *field.location.owner = NULL;
+        *field.tag = 0;
+    } else status = XRT_MANAGED_ARGUMENT;
+    xrt_managed_domain_leave(field.location);
+    /* The child's final release may reenter the now empty field. */
+    if (status == XRT_MANAGED_OK) xrt_managed_drop(old);
+    return status;
+}
+
 XR_FUNCDEF XrtManagedStatus xrt_class_string_field_replace(const XrtClassFieldAccess *access,
     const XrtManagedHeader *incoming, uint8_t present, bool nullable) {
-    ClassStringField field;
-    XrtManagedStatus status = class_string_field(access, nullable, &field);
+    ClassOwnerField field;
+    XrtManagedStatus status = class_owner_field(access, nullable, false, &field);
     if (status != XRT_MANAGED_OK) return status;
     if ((!nullable && present != 1) || !class_string_value_valid(incoming, present)) return XRT_MANAGED_ARGUMENT;
     status = xrt_managed_domain_enter(field.location);

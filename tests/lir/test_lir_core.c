@@ -31,6 +31,40 @@ static XrLirType try_error_type(XrLirModule *m,const char *name) {
     return type;
 }
 
+static void nullable_class_field_clear_shape(void) {
+    for (unsigned index = 0; index < 5; ++index) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        const XrLirRecordIdentity item = {.module="fixture",.module_length=7,.name="Item",.name_length=4};
+        const XrLirRecordIdentity row = {.module="fixture",.module_length=7,.name="Holder",.name_length=6};
+        XrLirType child = 0, optional = 0, text = 0, holder = 0;
+        OK(xr_lir_internal_named_class_type(m, &item, NULL, 0, 0, &child));
+        OK(xr_lir_nullable_type(m, child, &optional));
+        OK(xr_lir_nullable_type(m, XR_LIR_STRING, &text));
+        const XrLirRecordField fields[] = {
+            {.name="item",.name_length=4,.type=optional,.flags=XR_LIR_RECORD_MUTABLE},
+            {.name="fixed",.name_length=5,.type=optional},
+            {.name="child",.name_length=5,.type=child,.flags=XR_LIR_RECORD_MUTABLE},
+            {.name="text",.name_length=4,.type=text,.flags=XR_LIR_RECORD_MUTABLE},
+        };
+        OK(xr_lir_internal_named_class_type(m, &row, fields, 4, 0, &holder));
+        XrLirFunction f = test_function(m, "clear", &holder, 1, XR_LIR_I64);
+        XrLirBlock block = test_block(m, f, NULL, 0);
+        OK(xr_lir_set_entry(m, f, block));
+        XrLirValue receiver = {0};
+        OK(xr_lir_function_parameter(m, f, 0, &receiver));
+        const XrLirInstruction op = {.op=XR_LIR_CLASS_REFERENCE_CLEAR,.type=XR_LIR_UNIT,
+            .operands=&receiver,.operand_count=1,.bits=index};
+        XrLirStatus status = xr_lir_emit_effect(m, block, &op);
+        if (status == XR_LIR_OK) {
+            test_return(m, block, test_constant(m, block, XR_LIR_I64, 1));
+            status = xr_lir_verify(m, NULL);
+        }
+        CHECK(status == (index ? XR_LIR_VERIFY_ERROR : XR_LIR_OK));
+        xr_lir_module_destroy(m);
+    }
+}
+
 static void typed_error_cannot_be_erased(void) {
     XrLirModule *m=NULL;
     OK(xr_lir_module_create(NULL,&m));
@@ -3166,6 +3200,7 @@ int main(void) {
     foreign_handles();
     verifier_rejections();
     typed_error_cannot_be_erased();
+    nullable_class_field_clear_shape();
     task_observation_preserves_nominal_error();
     invoke_rejects_forged_error();
     invoke_must_forward_its_received_error();

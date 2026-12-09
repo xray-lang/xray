@@ -1,4 +1,12 @@
 {
+  "nullable_reference_clear": {
+    "exit": 0,
+    "stdout": "true\n73\ntagged\ntrue\ntrue\n",
+    "stderr": ""
+  },
+  "nullable_reference_replace": {
+    "lowering_error": ":9:9: CLASS_SET is not supported by LIR lowering yet"
+  },
   "append_paths": {
     "exit": 0,
     "stdout": "1\nfirst\n7\nfirst\n目录项\n",
