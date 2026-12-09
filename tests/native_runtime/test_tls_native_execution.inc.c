@@ -320,6 +320,21 @@ static XrOsTlsStatus drive_managed_stream(XrtTlsStream *stream, uint64_t deadlin
     }
 }
 
+/* Registration failure closes the transport immediately. Read a byte from
+ * the authenticated peer before injecting it so both handshake results are observable. */
+static void await_tls_registration_peer(XrtManagedHeader *owner, const XrtValuePlan *plan) {
+    XrtManagedHeader *carrier = NULL;
+    CHECK(xrt_connect_secure_acquire(owner, plan, &carrier) == XRT_MANAGED_OK);
+    XrtTlsStream *stream = xrt_tls_stream_borrow(carrier);
+    const uint64_t deadline = operation_deadline();
+    CHECK(xrt_tls_stream_read(stream, 1, deadline) == XR_OS_TLS_PREPARED);
+    CHECK(drive_managed_stream(stream, deadline) == XR_OS_TLS_READ);
+    const uint8_t *bytes = NULL;
+    size_t count = 0;
+    CHECK(xrt_tls_stream_record(stream, &bytes, &count) && count == 1 && bytes[0] == 'R');
+    xrt_managed_drop(carrier);
+}
+
 static void exchange_managed_stream(XrtTlsStream *stream) {
     const uint8_t request[] = {0, 0x80, 0xff}, response[] = {0xff, 0, 0x89, 0x0a};
     uint64_t deadline = operation_deadline();
@@ -444,6 +459,8 @@ static void managed_execution(void *userdata) {
     CHECK(!xrt_connect_socket_borrow(owner, connection.plan, &raw));
     if (suspended) {
         CHECK(tls_status == XR_OS_TLS_CONNECTED && xrt_billing_finalizer_count(billing) == 1);
+        if (!strcmp(probe->mode, "managed-async-register-oom"))
+            await_tls_registration_peer(owner, connection.plan);
         if (!strncmp(probe->mode, "managed-async-write", sizeof("managed-async-write") - 1))
             consume_tls_write(poller, owner, connection.plan, billing, probe->mode);
         else if (!strcmp(probe->mode, "managed-async-read-into"))

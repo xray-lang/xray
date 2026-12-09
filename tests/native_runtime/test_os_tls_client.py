@@ -304,6 +304,8 @@ def check_managed(binary, workspace, mode, *, ordinary_workers=False):
                                             break
                                 observations.append("transport eof without alert")
                         elif mode == "managed-close" or mode.startswith("managed-async-"):
+                            if mode == "managed-async-register-oom":
+                                tls.sendall(b"R")
                             observations.append(tls.recv(1))
             except ssl.SSLEOFError:
                 observations.append("transport closed")
