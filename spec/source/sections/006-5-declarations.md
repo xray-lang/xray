@@ -149,7 +149,7 @@ fn runAll() throws { /* body omitted */ }
 ```
 <!-- /xr-source -->
 
-上例只展示签名，函数体以注释省略；普通函数定义必须有函数体。编译器按函数体与被调签名做局部检查：未捕获错误必须包含在声明的错误类型内，超出时报错并建议补上或扩大 `throws(...)`；调用点用 `try` 表达式传播，或在 `try { } catch` 区域内处理（§8）。签名是调用方依据，不依赖全程序错误推导。
+上例只展示签名，函数体以注释省略；普通函数定义必须有函数体。编译器按函数体与被调签名做局部检查：未捕获错误必须包含在声明的错误类型内，超出时报错并建议补上或扩大 `throws(...)`；调用默认传播业务错误，也可在 `try { } catch` 区域内处理（§8）。签名是调用方依据，不依赖全程序错误推导。
 
 入口文件的顶层语句和各模块状态的初始化表达式隐式允许任意错误（§5.2.8），但传播点仍须标记。`fn main()` 是普通具名函数，没有这项许可。闭包的期望类型与局部错误推导见 §2.8.1，不能将闭包推导规则用于省略 `throws` 的普通具名函数。
 
@@ -623,7 +623,7 @@ class Dog extends Animal {
 
 #### 5.3.4 构造器
 
-构造器可以声明 `init(...) throws(E)`；省略子句表示不抛错。构造调用 `Type(...)` 按该签名要求 `try` 或处理区域；构造失败不发布部分初始化的值。方法（包括 static、enum 与运算符方法）采用同样的 `throws(E)` 位置和局部检查规则。
+构造器可以声明 `init(...) throws(E)`；省略子句表示不抛错。构造调用 `Type(...)` 按该签名传播业务错误；构造失败不发布部分初始化的值。方法（包括 static、enum 与运算符方法）采用同样的 `throws(E)` 位置和局部检查规则。
 
 <!-- xr-source:example 006-5-declarations-example-024 -->
 ```xray
@@ -1467,7 +1467,7 @@ fn runAll() throws { /* body omitted */ }
 ```
 <!-- /xr-source -->
 
-These examples show signatures with bodies omitted as comments; ordinary definitions require bodies. The compiler checks each body locally using callee signatures: uncaught errors must be a subset of the declared error type. An excess error is diagnosed with a suggestion to add or widen `throws(...)`. A call propagates through a `try` expression or is handled in a `try { } catch` region (§8). Callers rely on signatures, without whole-program error inference.
+These examples show signatures with bodies omitted as comments; ordinary definitions require bodies. The compiler checks each body locally using callee signatures: uncaught errors must be a subset of the declared error type. An excess error is diagnosed with a suggestion to add or widen `throws(...)`. A call propagates business errors by default and can be handled in a `try { } catch` region (§8). Callers rely on signatures, without whole-program error inference.
 
 Top-level statements of the entry file and module-state initializers implicitly allow arbitrary errors (§5.2.8), but propagation sites still require marking. `fn main()` is an ordinary named function and gets no such permission. Expected closure types and local closure inference follow §2.8.1; that inference rule does not apply to ordinary named functions omitting `throws`.
 
@@ -1934,7 +1934,7 @@ Direct static calls obey the trailing default-argument, left-to-right evaluation
 
 #### 5.3.4 Constructors
 
-An initializer can declare `init(...) throws(E)`; omission means non-throwing. Its `Type(...)` call requires `try` or a handling region according to that signature, and failure does not publish a partially initialized value. Methods, including static, enum, and operator methods, use the same clause position and local checking rules.
+An initializer can declare `init(...) throws(E)`; omission means non-throwing. Its `Type(...)` call propagates business errors according to that signature, and failure does not publish a partially initialized value. Methods, including static, enum, and operator methods, use the same clause position and local checking rules.
 
 <!-- xr-source:example 006-5-declarations-example-024 -->
 ```xray

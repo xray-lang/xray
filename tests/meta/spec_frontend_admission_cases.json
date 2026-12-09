@@ -2765,7 +2765,7 @@
         "path": "spec/source/sections/011-10-concurrency-and-coroutines.md",
         "fence_id": "coro-await-forms"
       },
-      "body_sha256": "c9e5fc1f9b6a86df58a2f765c811f1c7355d10f780c1f55ec1b89a908fd2b5cf",
+      "body_sha256": "a270bac3beffacccad2170b46ca8a21f58bfc5e81ab98eeccbee7fa68ce0158b",
       "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -2791,9 +2791,9 @@
           "kind": "TASK_368_FRONTEND",
           "source": "spec/source/sections/011-10-concurrency-and-coroutines.md",
           "source_line": 131,
-          "body_sha256": "c9e5fc1f9b6a86df58a2f765c811f1c7355d10f780c1f55ec1b89a908fd2b5cf",
+          "body_sha256": "a270bac3beffacccad2170b46ca8a21f58bfc5e81ab98eeccbee7fa68ce0158b",
           "observed_mode": "parse",
-          "receipt_id": "cn:971001886da09bb7dcb129cc96b7f282c2e26a6ec739f94ea3fca793a3412240"
+          "receipt_id": "cn:b2ed41c8a3ecc844fbe8b6fa8f65997996d710e0958e41fc2d5f29dd7e4e32db"
         }
       ]
     },
@@ -5624,7 +5624,7 @@
         "path": "spec/source/sections/011-10-concurrency-and-coroutines.md",
         "fence_id": "coro-await-forms"
       },
-      "body_sha256": "a59ed8040fde1a082e1e02b3bf069e60db6162c6f49aac71c48d09d7f19efcab",
+      "body_sha256": "f469fd3398843f31cad596865c6dd876df03ad2d0074c032b7999aa9ea73e096",
       "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
@@ -5650,9 +5650,9 @@
           "kind": "TASK_368_FRONTEND",
           "source": "spec/source/sections/011-10-concurrency-and-coroutines.md",
           "source_line": 681,
-          "body_sha256": "a59ed8040fde1a082e1e02b3bf069e60db6162c6f49aac71c48d09d7f19efcab",
+          "body_sha256": "f469fd3398843f31cad596865c6dd876df03ad2d0074c032b7999aa9ea73e096",
           "observed_mode": "parse",
-          "receipt_id": "en:146f6a7404833fe807844f38c980f113b81a8e79629c6846056ddc4dbe60744a"
+          "receipt_id": "en:a0a9950282cd201c9676e673b1f903f9e92f13caf2cd716a98349f8674c91c6f"
         }
       ]
     },
@@ -6587,12 +6587,11 @@
       "cn:ae9f7e87ea2206ce2ce5c2db0f93e524d40f83f66a8a09691397368375914376",
       "cn:3f1c692d8fc8cc4a538947f79f8b3d64cf68ec84d1feaa33653060c88e123330",
       "cn:e2554c4a7f2b52477b786c1f83f9a342a4aeaf7289469c2f94c580824ca6953e",
-      "cn:66a7d274fafe9208dea350c0f79740037462d1dc0e2b58b8679af9bcd9708b62",
       "cn:cab7744fc4d050b870c5d7cf8391dddc1cd58d0a957fd68afb7e454edc11c838",
       "cn:0d6a2f92dc10d6638586d74faa85ad4b7644efa2ff0fc639369e10c8605326b4",
       "cn:6b70afb2277a7c09d0fcd8008ad1b4ede8b71fbf35b0113ff89140d9b6461e38",
       "cn:6458e246045c9e569e66b46d291c9357331cc0b71815309676ed4fbf4cf50b83",
-      "cn:971001886da09bb7dcb129cc96b7f282c2e26a6ec739f94ea3fca793a3412240"
+      "cn:b2ed41c8a3ecc844fbe8b6fa8f65997996d710e0958e41fc2d5f29dd7e4e32db"
     ],
     "en": [
       "en:6379be5958d7d31617e24e4c0b9074e2c4d6e51887420782e537eaa8c94cf04f",
@@ -6757,12 +6756,11 @@
       "en:e8de3501fe97dad59ccf376d3ce148af29b6d90fcd9177ef74a2ab6d1b5b552c",
       "en:526791e91735d7da4355d7a87de5ccda3b1c3bacb5d2b7d06aa36060bdd77579",
       "en:70d8ad0ebe3835607b97251c6b56ca9366daf49edf38d805a6130a3a7ec6290a",
-      "en:33d3287184550dfbba7ea533f912d2089afe93064edefeba3b5fe2e8fd1707e5",
       "en:7750012bf01a51335d9671000caa320423cb65dfd2e78b05162eef86b83b5c4a",
       "en:61024252bf0d1009cdb51eff5d740ca91d2618d657da41768271966f8122fd7e",
       "en:c022f5ef524f380a5b63b46b836c94b84d3358908a87cb7473333ececcc0bc30",
       "en:f89dbc6a5b64cd562084946110e2a82c44af6458e07ff58605b6d10b36d8e547",
-      "en:146f6a7404833fe807844f38c980f113b81a8e79629c6846056ddc4dbe60744a"
+      "en:a0a9950282cd201c9676e673b1f903f9e92f13caf2cd716a98349f8674c91c6f"
     ]
   }
 }

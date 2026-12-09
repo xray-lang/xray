@@ -147,7 +147,7 @@ var nums = map(texts, parse)                                // E = ParseErr
 - **接口方法**声明 `throws(E)`；实现和覆写可以声明它的子集，也可以不抛错。
 - **Task**：`go f(...)` 中 `f` 声明 `throws(E)` 时，类型为 `Task<T, E>`；不抛错时为 `Task<T>`，即 `E = Never`。
 - **等待**（Task API 按 Task331 G11 定稿）：
-  - `await t` 的错误类型为 `E`，`E = Never` 时不写 `try`（2026-11-02 起，原为 `E | Cancelled`）；
+  - `await t` 的业务错误类型为 `E`；
   - `Task.all(ts)`、`Task.first(ts)` 的错误类型为各 Task 错误类型的 union；
   - `Task.firstSuccess(ts)` 全部失败时抛 `TaskFailures<E>`；
   - `Task.timeout(t, ms)` 的错误类型为 `E | Timeout`；

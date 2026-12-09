@@ -1,0 +1,26 @@
+enum OuterErr { E }
+enum PortErr { Bad }
+enum IoErr { Report { number: i64 } }
+fn send(n: i64) throws(IoErr | PortErr) {
+    if (n == 101) { throw PortErr.Bad }
+    throw IoErr.Report { number: n }
+}
+fn describe(e: PortErr) {
+    match (e) { PortErr.Bad => print("port") }
+}
+fn probe(n: i64) {
+    try {
+        try { send(n) }
+        catch (IoErr.Report { number: -9223372036854775808..=0 }) { print("negative") }
+        catch (IoErr.Report { number: 1..=100 }) { print("middle") }
+        catch (IoErr.Report { number: 101..=9223372036854775807 }) { print("large") }
+        catch (e) { describe(e) }
+        if (n == 102) { throw OuterErr.E }
+    } catch (OuterErr.E) { print("outer") }
+}
+probe(-5)
+probe(0)
+probe(1)
+probe(100)
+probe(101)
+probe(102)

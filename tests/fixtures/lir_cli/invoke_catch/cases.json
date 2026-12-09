@@ -1,4 +1,9 @@
 {
+  "inferred_nested_prefix": {
+    "exit": 0,
+    "stdout": "negative\nnegative\nmiddle\nmiddle\nport\nlarge\nouter\n",
+    "stderr": ""
+  },
   "inferred_payload_prefix": {
     "exit": 0,
     "stdout": "closed\nmissing\nport\n",

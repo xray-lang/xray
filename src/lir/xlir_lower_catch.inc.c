@@ -294,34 +294,62 @@ static bool lower_catch_last_members(Lower *c,const XrXirFunction *f,LowerCatchP
     return good;
 }
 
-/* A source catch-all may have a narrow binding even after earlier payload
- * patterns. Reuse the Checked error analysis to fold a proved rejection edge
- * that the cheaper chain of nominal filters could not cover. */
-static bool lower_catch_fold_residual(Lower *c,const XrXirFunction *f,LowerCatchPlan *plan) {
+static LowerCatchPlan *lower_catch_prepare(Lower *c,const XrXirFunction *f) {
+    if (!c->catch_errors)
+        c->catch_errors=lower_alloc(c,c->source->function_count,sizeof(*c->catch_errors));
+    if (!c->catch_errors) return NULL;
+    LowerCatchPlan *plan=&c->catch_errors[c->function];
+    plan->types=lower_alloc(c,f->instruction_count,sizeof(*plan->types));
+    plan->branches=lower_alloc(c,f->block_count,sizeof(*plan->branches));
+    plan->predecessors=lower_alloc(c,f->block_count,sizeof(*plan->predecessors));
+    return plan->types && plan->branches && plan->predecessors ? plan : NULL;
+}
+
+static bool lower_catch_forwards(const XrXirFunction *f,uint32_t block,
+    const XrXirInstruction *exit,uint32_t error) {
+    if (exit->op==XR_XIR_THROW || exit->op==XR_XIR_CLEANUP_ERROR) return exit->args[0]==error;
+    if (exit->op!=XR_XIR_JUMP) return false;
+    const XrXirInstruction *phi=&f->instructions[f->blocks[exit->targets[0]].first];
+    if (phi->op!=XR_XIR_PHI || phi->type!=XR_XIR_ERROR) return false;
+    for (uint32_t a=0;a<phi->args[1];a+=2) {
+        const uint32_t *input=&f->operands[phi->args[0]+a];
+        if (input[0]==block && input[1]==error) return true;
+    }
+    return false;
+}
+
+/* An inferred catch-all can have a guarded concrete binding after payload
+ * patterns. Cut any proved-impossible forwarding edge before it can introduce
+ * an extra input to an outer error PHI. */
+static bool lower_catch_fold_residual(Lower *c,const XrXirFunction *f,LowerCatchPlan **plan) {
     uint8_t *reachable=NULL;
-    for (uint32_t b=0;b<f->block_count;++b) {
+    bool good=true;
+    for (uint32_t b=0;good && b<f->block_count;++b) {
         const XrXirInstruction *term=lower_term(c,f,b);
-        if (!term) { xr_free(reachable); return false; }
+        if (!term) { good=false;break; }
         if (term->op!=XR_XIR_BRANCH) continue;
         const XrXirInstruction *test=lower_place_definition(f,term->args[0]);
-        if (!test || test->op!=XR_XIR_ERROR_IS ||
-            !lower_is_error_union(c,lower_catch_type(c,f,test->args[0]))) continue;
+        if (!test || test->op!=XR_XIR_ERROR_IS) continue;
+        const XrXirInstruction *caught=lower_place_definition(f,test->args[0]);
+        if (!caught || caught->op!=XR_XIR_PHI || caught->type!=XR_XIR_ERROR) continue;
         const XrXirInstruction *exit=lower_term(c,f,term->targets[1]);
-        if (!exit) { xr_free(reachable); return false; }
-        if (exit->op!=XR_XIR_THROW || exit->args[0]!=test->args[0]) continue;
+        if (!exit) { good=false;break; }
+        if (!lower_catch_forwards(f,term->targets[1],exit,test->args[0])) continue;
         if (!reachable) {
             reachable=lower_alloc(c,f->block_count,1);
             if (!reachable) return false;
             const XrXirCompileContext *context=xr_xir_compile_artifact_context(c->request->closed);
             XrXirStatus status=xir_compile_local_error_reachability(context,c->source,c->function,
                 reachable,f->block_count);
-            if (status!=XR_XIR_OK) { xr_free(reachable); return true; }
+            if (status!=XR_XIR_OK) break;
         }
-        if (reachable[b] && reachable[term->targets[0]] && !reachable[term->targets[1]])
-            plan->branches[b]=(XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT,.targets={term->targets[0]}};
+        if (!reachable[b] || !reachable[term->targets[0]] || reachable[term->targets[1]]) continue;
+        if (!*plan) *plan=lower_catch_prepare(c,f);
+        if (!*plan) { good=false;break; }
+        (*plan)->branches[b]=(XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT,.targets={term->targets[0]}};
     }
     xr_free(reachable);
-    return true;
+    return good;
 }
 
 static bool lower_catch_errors(Lower *c, const XrXirFunction *f) {
@@ -337,23 +365,16 @@ static bool lower_catch_errors(Lower *c, const XrXirFunction *f) {
         if (!uses) {
             active=lower_alloc(c,f->block_count,1);
             uses=lower_alloc(c,f->instruction_count,1);
-            good=active && uses && lower_catch_reachable(c,f,active);
+            good=active && uses && lower_catch_fold_residual(c,f,&plan) &&
+                lower_catch_reachable(c,f,active);
             if (!good) break;
             lower_count_operand_uses(c,f,uses);
         }
         if (!active[b]) continue;
         XrXirType exact=lower_catch_join_type(c,f,b,active,uses);
         if (!exact) continue;
-        if (!plan) {
-            if (!c->catch_errors)
-                c->catch_errors = lower_alloc(c, c->source->function_count, sizeof(*c->catch_errors));
-            if (!c->catch_errors) { good=false; break; }
-            plan = &c->catch_errors[c->function];
-            plan->types = lower_alloc(c, f->instruction_count, sizeof(*plan->types));
-            plan->branches = lower_alloc(c, f->block_count, sizeof(*plan->branches));
-            plan->predecessors = lower_alloc(c, f->block_count, sizeof(*plan->predecessors));
-            if (!plan->types || !plan->branches || !plan->predecessors) { good=false; break; }
-        }
+        if (!plan) plan=lower_catch_prepare(c,f);
+        if (!plan) { good=false;break; }
         lower_catch_mark_join(plan,f,first,active,exact);
     }
     xr_free(active);
@@ -381,7 +402,7 @@ static bool lower_catch_errors(Lower *c, const XrXirFunction *f) {
                 .targets = {target}};
         }
     }
-    return lower_catch_last_members(c,f,plan) && lower_catch_fold_residual(c,f,plan);
+    return lower_catch_last_members(c,f,plan);
 }
 
 static void lower_free_error_plans(Lower *c) {
