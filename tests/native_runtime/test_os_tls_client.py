@@ -475,7 +475,7 @@ def check_handshake_abi(binary, workspace, mode, *, ordinary_workers=False):
                 peer, _ = listener.accept()
                 with peer:
                     peer.settimeout(6)
-                    if mode in ("abi-cancel", "abi-abandon", "abi-platform-disabled"):
+                    if mode in ("abi-cancel", "abi-abandon", "abi-platform-disabled", "abi-missing-ca"):
                         first = peer.recv(8192)
                         observations.append(bool(first))
                         while first:
@@ -490,7 +490,7 @@ def check_handshake_abi(binary, workspace, mode, *, ordinary_workers=False):
                         with tls.unwrap():
                             observations.append("both alerts")
             except ssl.SSLError as error:
-                observations.append(error.reason if mode == "abi-reject" else error)
+                observations.append(error.reason if mode in ("abi-reject", "abi-wrong-ca") else error)
             except Exception as error:
                 observations.append(error)
 
@@ -498,7 +498,11 @@ def check_handshake_abi(binary, workspace, mode, *, ordinary_workers=False):
         server.start()
         try:
             env = os.environ.copy()
-            env["SSL_CERT_FILE"] = str(workspace / "ca.pem")
+            if mode == "abi-platform-disabled":
+                env.pop("SSL_CERT_FILE", None)
+            else:
+                ca = {"abi-wrong-ca": "other.pem", "abi-missing-ca": "missing.pem"}.get(mode, "ca.pem")
+                env["SSL_CERT_FILE"] = str(workspace / ca)
             host = "other.xray.test" if mode == "abi-reject" else "tls.xray.test"
             result = proc.run(
                 [binary, "--handshake-abi", listener.getsockname()[1], host, mode, int(ordinary_workers)],
@@ -513,6 +517,8 @@ def check_handshake_abi(binary, workspace, mode, *, ordinary_workers=False):
             "abi-cancel": [True, "closed"],
             "abi-abandon": [True, "closed"],
             "abi-platform-disabled": [False, "closed"],
+        "abi-missing-ca": [False, "closed"],
+        "abi-wrong-ca": ["TLSV1_ALERT_UNKNOWN_CA"],
         }
         assert not server.is_alive() and observations == expected[mode], observations
 
@@ -563,9 +569,9 @@ def main():
                 check_managed(binary, workspace, mode, ordinary_workers=ordinary_workers)
             for mode in ("server-exchange", "server-reject", "server-close", "server-cancel", "server-timeout"):
                 check_managed_server(binary, workspace, mode, ordinary_workers=ordinary_workers)
-            abi_cases = ("abi-platform-disabled",) if os.name == "nt" else (
-                "abi-exchange", "abi-reject", "abi-cancel", "abi-abandon",
-            )
+            abi_cases = ("abi-exchange", "abi-reject", "abi-cancel", "abi-abandon", "abi-wrong-ca")
+            if os.name == "nt":
+                abi_cases += ("abi-missing-ca", "abi-platform-disabled")
             for mode in abi_cases:
                 check_handshake_abi(binary, workspace, mode, ordinary_workers=ordinary_workers)
 

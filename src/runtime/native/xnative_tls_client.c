@@ -10,6 +10,9 @@
 #include "xnative_managed.h"
 #include "xnative_values.h"
 #include "base/xchecks.h"
+#ifdef XR_OS_WINDOWS
+#include "os/os_proc.h"
+#endif
 
 typedef enum TlsContextRole { TLS_CLIENT_CONTEXT, TLS_SERVER_CONTEXT } TlsContextRole;
 
@@ -205,6 +208,28 @@ static XrtManagedStatus tls_connect_begin(const XrtTlsConnectInput *input,
     return XRT_MANAGED_OK;
 }
 
+static XrOsTlsStatus tls_default_client_policy(XrtBillingOwner *billing,
+    XrOsTlsClientContextOptions options, XrOsTlsClientContext **policy) {
+#ifdef XR_OS_WINDOWS
+    /* The Windows OpenSSL provider requires an explicit trust source. Use
+     * the same operator-provided CA-file setting as OpenSSL on POSIX. */
+    XrOsIoPolicy memory = xrt_host_io_policy(billing);
+    char *ca_file = NULL;
+    const XrOsIoStatus read = xr_os_io_environment_get(&memory, "SSL_CERT_FILE", &ca_file);
+    if (read == XR_OS_IO_OUT_OF_MEMORY) return XR_OS_TLS_OOM;
+    if (read == XR_OS_IO_MEMORY_LIMIT) return XR_OS_TLS_LIMIT;
+    if (read == XR_OS_IO_CANCELLED) return XR_OS_TLS_CANCELLED;
+    if (read != XR_OS_IO_OK && read != XR_OS_IO_NOT_FOUND) return XR_OS_TLS_CONFIG;
+    options.ca_file = ca_file;
+    XrOsTlsStatus status = xr_os_tls_client_context_new(options, policy);
+    if (ca_file) memory.free(memory.context, ca_file);
+    return status;
+#else
+    (void)billing;
+    return xr_os_tls_client_context_new(options, policy);
+#endif
+}
+
 XR_FUNC XrtManagedStatus xrt_tls_connect_default_begin(XrtManagedHeader *owner, const XrtValuePlan *plan,
     XrOsTlsClientOptions peer, const uint8_t *alpn, size_t alpn_length, XrtTlsConnect *pending,
     XrOsTlsStatus *outcome) {
@@ -218,7 +243,7 @@ XR_FUNC XrtManagedStatus xrt_tls_connect_default_begin(XrtManagedHeader *owner, 
     if (status != XRT_MANAGED_OK) return status;
     XrOsTlsClientContext *policy = NULL;
     XrOsTlsClientContextOptions options = {.alpn=alpn,.alpn_length=alpn_length};
-    *outcome = xr_os_tls_client_context_new(options, &policy);
+    *outcome = tls_default_client_policy(billing, options, &policy);
     if (*outcome == XR_OS_TLS_PREPARED) {
         XrtTlsStream *stream = (XrtTlsStream *)pending->stream;
         *outcome = xr_os_tls_client_prepare(&pending->upgrade.descriptor, policy, peer, &stream->client);
