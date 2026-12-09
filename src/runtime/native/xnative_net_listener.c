@@ -52,8 +52,9 @@ static void accept_interrupt(XrtListenerAccept *request, XrOsAcceptStatus reason
         "a live accept can be interrupted");
 }
 
-static void listener_close(XrtListener *owner) {
+static void listener_close(XrtListener *owner, bool dropping) {
     xr_mutex_lock(&owner->lock);
+    XR_CHECK(!dropping || !owner->accepts, "a live accept retains its listener");
     if (!owner->closed) {
         owner->closed = true;
         for (XrtListenerAccept *request = owner->accepts; request; request = request->next)
@@ -67,8 +68,7 @@ static void listener_close(XrtListener *owner) {
 static void listener_drop(XrtManagedHeader *header, void *context) {
     (void)context;
     XrtListener *owner = (XrtListener *)header;
-    XR_CHECK(!owner->accepts, "a live accept retains its listener");
-    listener_close(owner);
+    listener_close(owner, true);
     xr_mutex_destroy(&owner->lock);
 }
 
@@ -95,7 +95,7 @@ XR_FUNC bool xrt_listener_matches(const XrtManagedHeader *owner, const XrtValueP
 
 XR_FUNC XrtManagedStatus xrt_listener_close(XrtManagedHeader *owner, const XrtValuePlan *plan) {
     if (!xrt_listener_matches(owner, plan)) return XRT_MANAGED_ARGUMENT;
-    listener_close((XrtListener *)owner);
+    listener_close((XrtListener *)owner, false);
     return XRT_MANAGED_OK;
 }
 
