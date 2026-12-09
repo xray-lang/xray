@@ -107,21 +107,34 @@ export class CountdownLatch implements Sendable {
     close() { this._closed.store(true, Ordering.Release) }
 }
 
-export class EventCount {
-    private _epoch: Atomic<i64>
-    private _closed: Atomic<bool>
+export class EventCount implements Sendable {
+    private const _epoch: Atomic<i64>
+    private const _closed: Atomic<bool>
+    private const _updating: Atomic<bool>
 
     init(epoch: i64) {
         this._epoch = Atomic<i64>(epoch)
         this._closed = Atomic<bool>(false)
+        this._updating = Atomic<bool>(false)
     }
 
     epoch() -> i64 { return this._epoch.load(Ordering.Acquire) }
     isClosed() -> bool { return this._closed.load(Ordering.Acquire) }
 
+    private _lockUpdate() {
+        while (true) {
+            const (_, acquired) = this._updating.compareExchange(false, true, Ordering.AcquireRelease)
+            if (acquired) { return }
+        }
+    }
+
     advance(step: i64 = 1) -> i64 {
-        if (step <= 0 || this.isClosed()) { return this.epoch() }
-        return this._epoch.fetchAdd(step, Ordering.AcquireRelease) + step
+        if (step <= 0) { return this.epoch() }
+        this._lockUpdate()
+        defer { this._updating.store(false, Ordering.Release) }
+        // Reading a closed epoch through the same atomic operation leaves it unchanged.
+        const delta = this._closed.load(Ordering.Acquire) ? 0 : step
+        return this._epoch.fetchAdd(delta, Ordering.AcquireRelease) + delta
     }
 
     wait(lastEpoch: i64, workerHint: i64 = -1) -> i64 {
@@ -129,7 +142,12 @@ export class EventCount {
         return this.epoch()
     }
 
-    close() { this._closed.store(true, Ordering.Release) }
+    close() {
+        // Publish the closed snapshot after any epoch update already in flight.
+        this._lockUpdate()
+        defer { this._updating.store(false, Ordering.Release) }
+        this._closed.store(true, Ordering.Release)
+    }
 }
 
 export class WorkQueue<T> {

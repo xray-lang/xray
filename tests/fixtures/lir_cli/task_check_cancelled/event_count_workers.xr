@@ -1,0 +1,74 @@
+import { EventCount } from sync
+import time
+
+const event = EventCount(10)
+const racing = EventCount(-7)
+
+fn waitFor(ready: Sender<i64>, prior: i64) -> i64 {
+    ready.send(1)
+    return event.wait(prior, 0)
+}
+
+fn verifyWaiters() {
+    const (ready, started) = Channel<i64>(2)
+
+    var changing = go waitFor(ready, 10)
+    started.recv()
+    time.sleep(3)
+    assert(changing.poll() == null)
+    print(event.advance(2))
+    print(await changing)
+    assert(event.advance(0) == 12 && event.advance(-1) == 12)
+
+    var cancelled = go waitFor(ready, 12)
+    started.recv()
+    time.sleep(3)
+    assert(cancelled.poll() == null)
+    cancelled.cancel()
+    print(match (cancelled.awaitResult()) { TaskResult.Cancelled => true, _ => false })
+
+    var first = go waitFor(ready, 12)
+    var second = go waitFor(ready, 12)
+    started.recv()
+    started.recv()
+    time.sleep(3)
+    assert(first.poll() == null && second.poll() == null)
+    event.close()
+    event.close()
+    print(await first)
+    print(await second)
+    print(event.isClosed())
+    print(event.advance())
+    print(event.wait(12))
+}
+
+fn advanceUntilClosed(ready: Sender<i64>, start: Receiver<i64>) {
+    ready.send(1)
+    start.recv()
+    for (var i = 0; i < 300; i++) {
+        racing.advance()
+        if (racing.isClosed()) { return }
+        Task.yieldNow()
+    }
+}
+
+fn verifyCloseRace() {
+    const (ready, started) = Channel<i64>(2)
+    const (allow, start) = Channel<i64>(2)
+    var first = go advanceUntilClosed(ready, start)
+    var second = go advanceUntilClosed(ready, start)
+    started.recv()
+    started.recv()
+    allow.send(1)
+    allow.send(1)
+    while (racing.epoch() == -7) { Task.yieldNow() }
+    racing.close()
+    const closedEpoch = racing.epoch()
+    await first
+    await second
+    assert(racing.epoch() == closedEpoch)
+    print(racing.advance() == closedEpoch)
+}
+
+verifyWaiters()
+verifyCloseRace()

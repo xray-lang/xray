@@ -56,6 +56,12 @@
     "stderr": "",
     "set_env": {"XRAY_WORKERS": "2"}
   },
+  "event_count_workers": {
+    "exit": 0,
+    "stdout": "12\n12\ntrue\n12\n12\ntrue\n12\n12\ntrue\n",
+    "stderr": "",
+    "set_env": {"XRAY_WORKERS": "4"}
+  },
   "class_receiver": {
     "exit": 1,
     "stdout": "true\n41\n",
