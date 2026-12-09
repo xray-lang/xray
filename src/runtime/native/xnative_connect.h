@@ -93,4 +93,21 @@ XR_FUNC XrtTaskHandle xrt_tcp_read_step(XrtTcpRead *, uint8_t *scratch, size_t c
 XR_FUNC XrtManagedStatus xrt_tcp_read_finish(XrtTcpRead **, XrtTcpReadResult *);
 XR_FUNC void xrt_tcp_read_drop(XrtTcpRead **);
 
+typedef struct XrtTcpWrite XrtTcpWrite;
+typedef struct XrtTcpWriteResult {
+    size_t written;
+    XrNetErrorKind code;
+    int error;
+    XrtTaskResult cancellation;
+} XrtTcpWriteResult;
+
+/* The caller keeps the same byte contents and length live for every step.
+ * The task owns the socket but keeps no caller or byte pointer when parked. */
+XR_FUNC XrtManagedStatus xrt_tcp_write_begin(XrtTcpWrite **, XrtNetPoller *, XrtManagedHeader *,
+    const XrtValuePlan *, size_t length, uint64_t absolute_deadline);
+XR_FUNC XrtTaskHandle xrt_tcp_write_step(XrtTcpWrite *, const uint8_t *bytes, size_t length,
+    XrtTaskResult wake, uint32_t source);
+XR_FUNC XrtManagedStatus xrt_tcp_write_finish(XrtTcpWrite **, XrtTcpWriteResult *);
+XR_FUNC void xrt_tcp_write_drop(XrtTcpWrite **);
+
 #endif

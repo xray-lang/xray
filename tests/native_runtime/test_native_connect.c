@@ -3,6 +3,7 @@
  * Copyright (c) 2026 Xinglei Xu <xuxinglei@gmail.com>
  * Licensed under the MIT License
  */
+#include "base/xmalloc.h"
 #include "os/os_file_metadata.h"
 #include "os/os_net.h"
 #include "os/os_thread.h"
@@ -329,6 +330,7 @@ static XrtValueImagePlans *socket_binding(XrtBoundClass *binding) {
 }
 
 #include "test_native_tcp_read.inc.c"
+#include "test_native_tcp_write.inc.c"
 
 static void connect_run(void *context) {
     Probe *probe = context;
@@ -450,6 +452,7 @@ int main(int argc, char **argv) {
     xr_mutex_destroy(&gate.lock);
     CHECK(xr_closesocket(gate.listener) == 0);
     test_tcp_read(locations);
+    test_tcp_write(locations);
     test_native_listener(locations);
     xrt_locations_release(locations);
     xr_winsock_cleanup();
