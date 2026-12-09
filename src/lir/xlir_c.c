@@ -2580,9 +2580,46 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
     if (!c->task_live) c_text(c, "    }\n");
 }
 
+static void c_direct_class_step_return(LirC *c, uint32_t value) {
+    bool nullable = xr_lir_optional_class_reference(c->request->module, c->view.result);
+    c_text(c, "    { ");
+    c_text(c, c_type(c, c->view.result)); c_text(c, " result = ");
+    c_value(c, value); c_text(c, ";\n");
+    c_text(c, nullable ? "      XrtManagedHeader *owner = result.payload; bool present = result.tag != 0;\n" :
+        "      XrtManagedHeader *owner = result; bool present = true;\n");
+    c_text(c, "      if (!xrl_result_out || xrl_result_out->owner || present != (owner != NULL)) "
+        "xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, 0);\n"
+        "      if (xrl_result_out->landing) {\n"
+        "          XrtManagedStatus status = xrt_inline_value_replace(xrl_result_out->landing->home, "
+        "xrl_result_out->landing->spec, &result);\n"
+        "          if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, 0);\n"
+        "      } else if (!xrl_result_out->discard && owner) {\n"
+        "          if (!xrt_managed_retain(owner)) xrt_native_managed_failure(XRT_MANAGED_REFCOUNT, 0);\n"
+        "          xrl_result_out->owner = owner;\n"
+        "      }\n"
+        "      xrl_result_out->present = present; xrl_result_out->ready = true;\n");
+    c_values_leave(c, 0);
+    c_text(c, "      return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE}}; }\n");
+}
+
 static void c_direct_step_result_receive(LirC *c, uint32_t value, const char *slot, uint32_t source) {
     c_format(c, "        if (!%s.ready) xrt_native_managed_failure(XRT_MANAGED_ARGUMENT, %" PRIu32 ");\n", slot, source);
     if (!value) return;
+    if (c_direct_class_result(c->request->module, c_value_type(c, value))) {
+        /* Immediate calls write to the caller's real home. A parked result
+         * holds one owner until its caller has restored its activation. */
+        c_format(c, "    if (!%s.landing) { ", slot);
+        c_text(c, c_type(c, c_value_type(c, value)));
+        if (xr_lir_optional_class_reference(c->request->module, c_value_type(c, value)))
+            c_format(c, " incoming = {.tag=%s.present,.payload=%s.owner};\n", slot, slot);
+        else c_format(c, " incoming = %s.owner;\n", slot);
+        c_text(c, "      XrtManagedStatus status = xrt_inline_value_replace(");
+        c_values_replace_arguments(c, value);
+        c_text(c, "&incoming);\n");
+        c_format(c, "      XrtManagedHeader *owner = %s.owner; %s.owner = NULL; xrt_managed_drop(owner);\n", slot, slot);
+        c_format(c, "      if (status != XRT_MANAGED_OK) xrt_native_managed_failure(status, %u); }\n", source);
+        return;
+    }
     bool tuple = c_direct_step_tuple(c->request->module, c_value_type(c, value));
     const char *prefix = tuple ? ".f0" : "";
     c_text(c, "        "); c_value(c, value);
@@ -2595,7 +2632,22 @@ static void c_direct_step_result_receive(LirC *c, uint32_t value, const char *sl
 }
 
 static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
-    c_text(c, "    { XrlDirectStepResult xrl_immediate = {0}; XrlDirectStepResult **xrl_pending = NULL;\n"
+    const XrLirModule *module = c->request->module;
+    bool managed = c_direct_class_result(module, module->functions[v->callee - 1].result);
+    if (managed && v->result) {
+        const XrLirValueHome *home = &c->homes->values[v->result];
+        if (home->owner_count != 1 || home->parameter || home->offset == SIZE_MAX ||
+            home->temporary_offset == SIZE_MAX) {
+            c_error(c, XR_LIR_C_UNSUPPORTED, "direct class step result needs a writable owner and staging");
+            return;
+        }
+        c_values_ensure(c, site);
+        c_text(c, "    { XrlDirectStepResult xrl_immediate = {.landing=&(XrlResultHome){");
+        c_values_replace_arguments(c, v->result);
+        c_text(c, "}}; ");
+    } else c_text(c, managed ? "    { XrlDirectStepResult xrl_immediate = {.discard=true}; " :
+        "    { XrlDirectStepResult xrl_immediate = {0}; ");
+    c_text(c, "XrlDirectStepResult **xrl_pending = NULL;\n"
         "      XrtTaskStep child = ");
     c_fresh_step_call(c, v->callee);
     c_step_call_arguments(c, v, true);
@@ -2613,11 +2665,17 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
     ++c->task_pc;
     c_spill_step_caller(c, site);
     c_task_save(c, site);
+    if (managed) c_format(c, "        frame->step_result = (XrlDirectStepResult){.discard=%s};\n",
+        v->result ? "false" : "true");
     c_text(c, "        *xrl_pending = &frame->step_result;\n        return child;\n      }\n");
     c_format(c, "      xrt_native_task_check_result(child.result, %" PRIu32 ");\n", site);
     c_direct_step_result_receive(c, v->result, "xrl_immediate", site);
     c_format(c, "    }\n    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
     c_task_restore(c, site);
+    if (managed && v->result) {
+        c->array_frame_block = 0;
+        c_values_ensure(c, site);
+    }
     c_direct_step_result_receive(c, v->result, "frame->step_result", site);
     c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
 }
@@ -2903,6 +2961,10 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_RET && c_task_step(c, c->function.id)) {
         if (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) return;
         if (c_direct_step_result_method(c, c->function.id)) {
+            if (c_direct_class_result(c->request->module, c->view.result)) {
+                c_direct_class_step_return(c, v->operands[0]);
+                return;
+            }
             bool tuple = c_direct_step_tuple(c->request->module, c->view.result);
             const char *prefix = tuple ? ".f0" : "";
             c_text(c, "    { XrlDirectStepResult xrl_returned = { .value=");
@@ -3343,7 +3405,9 @@ static void c_emit(LirC *c, XrLirType root_result) {
     if (c->channels) c_text(c, "#include \"xray_native_channel.h\"\n");
     if (c->tasks || c->test_deadlines.count) c_text(c, "#include \"xray_native_task.h\"\n");
     if (c->direct_step_results)
-        c_text(c, "typedef struct { int64_t value; bool present, ok, ready; } XrlDirectStepResult;\n");
+        c_text(c, "typedef struct { const struct XrtInlineValueHome *home; const struct XrtInlineValueSpec *spec; } XrlResultHome;\n"
+            "typedef struct { int64_t value; struct XrtManagedHeader *owner; const XrlResultHome *landing; "
+            "bool present, ok, ready, discard; } XrlDirectStepResult;\n");
     if (c->resolver) c_text(c, "#include \"xray_native_resolve.h\"\n");
     if (c->connector) c_text(c, "#include \"xray_native_connect.h\"\n");
     if (c->tls_handshakes) c_text(c, "#include \"xray_native_net_tls.h\"\n");

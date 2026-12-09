@@ -9,6 +9,16 @@
     "stdout": "true\ntrue\nfalse\nfalse\ntrue\ntrue\n",
     "stderr": ""
   },
+  "direct_step_class_result": {
+    "exit": 0,
+    "stdout": "5\n5\n42\n43\ntrue\ntrue\ntrue\ntrue\n",
+    "stderr": ""
+  },
+  "direct_step_class_result_cancel": {
+    "exit": 0,
+    "stdout": "cancelled\ncancelled\ntrue\ntrue\n",
+    "stderr": ""
+  },
   "direct_step_string_argument": {
     "exit": 0,
     "stdout": "message\ntrue\ngo-message\nfalse\n",

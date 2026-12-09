@@ -162,14 +162,19 @@ static bool c_direct_step_tuple(const XrLirModule *module, XrLirType type) {
         xr_lir_aggregate_fields(module, type, &fields, &count) == XR_LIR_OK && count == 2 &&
         xr_lir_internal_optional_i64_field(module, fields[0].type) && fields[1].type == XR_LIR_I1;
 }
-/* These owner-free results go to the ordinary direct caller. Spawned workers
+static bool c_direct_class_result(const XrLirModule *module, XrLirType type) {
+    if (xr_lir_capture_result_type(module, type) || xr_lir_exec_result_optional(module, type)) return false;
+    return xr_lir_optional_class_reference(module, type) || xr_lir_class_reference_field_type(module, type);
+}
+/* These results go to the ordinary direct caller. Spawned workers
  * and stored callables still use their own step result ABI. */
 static bool c_direct_step_result_method(const LirC *c, uint32_t function) {
     const XrLirModule *module = c->request->module;
     const XrLirFunctionData *f = &module->functions[function - 1];
     return (c->seen[function - 1] & LIR_C_TASK_BODY) && !f->error && !f->initializer_module &&
         !f->scope_count && !f->generator && c_step_class_receiver(c, function) &&
-        (xr_lir_internal_optional_i64_field(module, f->result) || c_direct_step_tuple(module, f->result));
+        (xr_lir_internal_optional_i64_field(module, f->result) || c_direct_step_tuple(module, f->result) ||
+            (!f->consumed_parameter_count && c_direct_class_result(module, f->result)));
 }
 static bool c_direct_step_result_call(const LirC *c, const XrLirInstructionView *v) {
     return v->op == XR_LIR_CALL && v->callee && c_direct_step_result_method(c, v->callee);
@@ -1010,6 +1015,7 @@ static void c_task_frame(LirC *c) {
     if (c->task_owner_slots) c_format(c,
         "    xrt_native_task_local_owners_drop((XrtTaskLocalOwners){frame->task_owners, %u});\n",
         c->task_owner_slots);
+    if (result_calls) c_text(c, "    xrt_managed_drop(frame->step_result.owner);\n");
     if (select) c_text(c, "    xrt_native_channel_i64_select_drop(&frame->selection);\n");
     if (c->seen[c->function.id - 1] & LIR_C_CHANNEL_WAIT) c_text(c, "    xrt_native_channel_i64_wait_drop(&frame->wait);\n");
     c_text(c, f->generator ? "    xrt_native_generator_frame_free(frame);\n}\n" : "    xrt_native_task_frame_free(frame);\n}\n");
