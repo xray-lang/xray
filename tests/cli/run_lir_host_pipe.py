@@ -32,6 +32,7 @@ def main() -> None:
         ("write_cancel", b"pipe write cancelled and retired\n", []),
         ("wrapper_defer", b"cleanup\n", []),
         ("pipe_presence_defer", b"pipe check cleanup\npipe check cleanup\npipe presence\n", []),
+        ("nil_return_defer", b"inner cleanup\nouter cleanup\nabsent capture with closed channel\n", []),
     ]
     if os.name == "posix":
         limit_descriptors = (
