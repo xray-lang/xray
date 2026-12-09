@@ -951,6 +951,19 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
         return rbc_value_inline(module,code,result,true) && home->type==rbc_result_value_type(callee) &&
             !image->types[home->type-1].class_storage;
     }
+    if (!aggregate && kind == XRT_VALUE_TUPLE) {
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        uint32_t type = rbc_result_value_type(callee);
+        if (!rbc_value_exact_home(module, code, result, type, true) || !rbc_inline_tuple_result(image, type))
+            return false;
+        const XrtValueImageType *tuple = rbc_select_tuple(image, type);
+        if (!tuple || !tuple->field_count) return false;
+        for (uint32_t i = 0; i < tuple->field_count; ++i) {
+            XrtValueKind field = rbc_image_value_kind(image, image->slots[tuple->first_field + i].type);
+            if (field < XRT_VALUE_BOOL || field > XRT_VALUE_F64) return false;
+        }
+        return true;
+    }
     if (!aggregate && kind==XRT_VALUE_RECORD)
         return rbc_value_exact_home(module,code,result,rbc_result_value_type(callee),true);
     if (!aggregate && (kind==XRT_VALUE_MAP_STRING_JSON_SCALAR || kind==XRT_VALUE_MAP_STRING_STRING ||

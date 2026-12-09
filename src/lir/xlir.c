@@ -398,6 +398,15 @@ XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *m, XrLirType 
     XrLirTypeView result = {0};
     if (xr_lir_type_view(m, type, &result) == XR_LIR_OK &&
         result.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(m, type)) return true;
+    if (result.kind == XR_LIR_TYPE_TUPLE) {
+        const XrLirRecordField *fields = NULL;
+        uint32_t count = 0;
+        if (xr_lir_aggregate_fields(m, type, &fields, &count) != XR_LIR_OK || !count) return false;
+        for (uint32_t i = 0; i < count; ++i)
+            if (fields[i].array_element || lir_pod_scalar(fields[i].type) >= XR_POD_SCALAR_COUNT ||
+                fields[i].type == XR_LIR_UNIT) return false;
+        return true;
+    }
     /* A packed Nullable return needs a supported physical type at every level. */
     while (lir_pod_scalar(type) >= XR_POD_SCALAR_COUNT) {
         XrLirTypeView shape = {0};
