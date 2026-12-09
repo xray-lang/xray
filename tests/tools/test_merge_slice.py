@@ -20,6 +20,7 @@ sys.path.insert(0, str(QUEUE.parent))
 import merge_slice
 from host_release_comparison import capture_worktree
 from host_release_comparison import compare as compare_release
+from current_gate_inventory import gate_tests
 import xray_l1
 from xray_process import RecoveryRequired
 FIXTURE_TESTS = {"actual"} | merge_slice.CURRENT_CORE
@@ -45,6 +46,19 @@ def registry(tests):
 def json_file(path, data):
     path.write_text(json.dumps(data), encoding="utf-8")
     return str(path)
+
+
+class ProductGateTests(unittest.TestCase):
+    def test_posix_gate_keeps_archived_inventories_readable(self):
+        archived = {"common": ["everywhere"], "execution64": [], "native": [],
+                    "temporary_directory_hosts": [], "windows": ["windows_only"]}
+        self.assertEqual(gate_tests(json.dumps(archived), "linux", "x86_64", True), ["everywhere"])
+        current = json.dumps(dict(archived, posix=["os_process_owned_unix"]))
+        for system, machine in (("linux", "aarch64"), ("macos", "arm64")):
+            with self.subTest(system=system):
+                self.assertEqual(gate_tests(current, system, machine, True),
+                                 ["everywhere", "os_process_owned_unix"])
+        self.assertEqual(gate_tests(current, "windows", "amd64", True), ["everywhere", "windows_only"])
 
 
 class QueueTests(unittest.TestCase):
