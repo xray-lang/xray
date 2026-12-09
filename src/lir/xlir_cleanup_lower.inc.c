@@ -220,6 +220,8 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
     case XR_XIR_ENUM_NEW:
         return (lower_exact_error_bound(c, function, op->type) && lower_is_plain_error_enum(c, op->type)) ||
             (xr_xir_nominal_native_ordering(c->source->types, op->type) && lower_cleanup_class_receiver(c, f));
+    case XR_XIR_NULLABLE_IS_SOME:
+        return xr_xir_type_is_nullable(c->source->types, xr_xir_operand_type(f, op->args[0]));
     case XR_XIR_NULLABLE_SOME: case XR_XIR_NULLABLE_NONE:
         return xr_xir_nominal_native_ordering(c->source->types, xr_xir_nullable_element(c->source->types, op->type)) &&
             lower_cleanup_class_receiver(c, f);

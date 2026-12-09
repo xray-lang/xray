@@ -31,6 +31,7 @@ def main() -> None:
         ("roundtrip", b"0\n128\n255\n", []),
         ("write_cancel", b"pipe write cancelled and retired\n", []),
         ("wrapper_defer", b"cleanup\n", []),
+        ("pipe_presence_defer", b"pipe check cleanup\npipe check cleanup\npipe presence\n", []),
     ]
     if os.name == "posix":
         limit_descriptors = (

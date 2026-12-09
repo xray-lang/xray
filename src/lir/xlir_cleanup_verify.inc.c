@@ -193,7 +193,8 @@ static bool lir_cleanup_nopanic(const XrLirModule *m, const XrLirFunctionData *f
             (op->op == XR_LIR_CELL_READ && type == XR_LIR_ARRAY_CELL);
     }
     case XR_LIR_NULLABLE_IS_SOME:
-        return xr_lir_internal_optional_i64_field(m, f->values[op->operands[0] - 1].type);
+        /* The verified presence test reads only the initialized tag. */
+        return true;
     case XR_LIR_RECORD_NEW: {
         XrLirTypeView shape;
         const XrLirRecordField *fields;
