@@ -211,7 +211,7 @@ static bool lower_cleanup_safe(Lower *c, const XrXirFunction *f, const XrXirInst
     case XR_XIR_LOCAL_READ: case XR_XIR_LOCAL_WRITE: case XR_XIR_LOCAL_UNINIT:
         /* Verified slot initialization and reads never invoke guest code. */
         return true;
-    case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT: case XR_XIR_PHI:
+    case XR_XIR_LOCAL_NEW: case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT: case XR_XIR_PHI:
     case XR_XIR_ADD_INT: case XR_XIR_SUB_INT: case XR_XIR_MUL_INT:
         return lower_cleanup_scalar(op->type);
     case XR_XIR_CONST_STRING:

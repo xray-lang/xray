@@ -37,5 +37,7 @@ export fn spawnWithScalarCapturesForProbe(command: string) -> bool {
     if (stdoutClosed) { stdoutWrite = -1 }
     if (stderrClosed) { stderrWrite = -1 }
     if (stdoutClosed == false) { return false }
-    return stderrClosed
+    var captured: _CapturedOutput? = null
+    if (stderrClosed) { captured = null }
+    return stderrClosed && captured == null
 }

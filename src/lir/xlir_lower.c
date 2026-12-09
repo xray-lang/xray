@@ -2933,6 +2933,20 @@ static const XrXirInstruction *lower_cleanup_nil_return(const Lower *c, const Xr
     return none;
 }
 
+/* Non-escaping Cell accesses become SSA owner transfers. The LIR cleanup
+ * verifier requires a prepared frame for the capture carriers. */
+static bool lower_capture_local_transfer(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    if (!xir_os_native_scope(c->source->declarations, c->function, c->source->function_count))
+        return false;
+    if (op->op == XR_XIR_NULLABLE_NONE)
+        return lower_task_capture_result(c, op->type);
+    if (op->op != XR_XIR_CELL_NEW && op->op != XR_XIR_CELL_READ && op->op != XR_XIR_CELL_WRITE)
+        return false;
+    const XrXirInstruction *cell = op->op == XR_XIR_CELL_NEW ? op : lower_place_definition(f, op->args[0]);
+    return cell && cell->op == XR_XIR_CELL_NEW &&
+        lower_task_capture_result(c, xr_xir_cell_element(c->source->types, cell->type));
+}
+
 static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t block,
     const XrXirInstruction *op, bool cleanup_body, uint8_t **local_uses) {
     if (op->op == XR_XIR_TASK_CHECK_CANCELLED || op->op == XR_XIR_TASK_YIELD) return true;
@@ -2948,6 +2962,7 @@ static bool lower_cleanup_instruction(Lower *c, const XrXirFunction *f, uint32_t
     if (op->op == XR_XIR_THREAD_DONE) return true;
     uint32_t frontier = f->blocks[block].frontier;
     bool lexical_defer = !cleanup_body && lower_lexical_defer_frontier(f, frontier);
+    if (!cleanup_body && lower_capture_local_transfer(c, f, op)) return true;
     if (lexical_defer && (op->op == XR_XIR_CELL_NEW || op->op == XR_XIR_CELL_READ)) {
         XrXirType cell = op->op == XR_XIR_CELL_NEW ? op->type : xr_xir_operand_type(f, op->args[0]);
         if (lower_task_type(c, xr_xir_cell_element(c->source->types, cell))) return true;

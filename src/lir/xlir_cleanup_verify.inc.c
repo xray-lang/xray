@@ -410,6 +410,26 @@ static bool lir_cleanup_checked_projection(const XrLirFunctionData *f, const Lir
 
 static bool lir_cleanup_one_predecessor(const LirGraph *, uint32_t);
 
+/* The checked synchronous caller prepares its complete value frame at
+ * entry in both products. Copies of this nullable carrier retain a Class
+ * reference; clearing it retires that reference without allocating. */
+static bool lir_cleanup_capture_transfer(const XrLirModule *m, const XrLirFunctionData *f,
+    const LirGraph *g, uint32_t block, const XrLirInstructionView *operation) {
+    XrLirType type;
+    if (operation->op == XR_LIR_NULLABLE_NONE || operation->op == XR_LIR_VALUE_RETAIN)
+        type = operation->type;
+    else if (operation->op == XR_LIR_VALUE_DROP)
+        type = f->values[operation->operands[0] - 1].type;
+    else return false;
+    if (!xr_lir_capture_result_type(m, type)) return false;
+    while (block != g->entry) {
+        block = g->idom[block];
+        if (block >= g->count) return false;
+        if (xr_lir_checked_sync_call(lir_terminator(f, block)->op)) return true;
+    }
+    return false;
+}
+
 static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, const LirGraph *g,
     const uint8_t *names, uint32_t owner, const XrLirBlockData *block, uint32_t count, uint32_t *frontier,
     bool guarded_arithmetic, bool *scalar_frame) {
@@ -487,6 +507,7 @@ static bool lir_cleanup_calls(const XrLirModule *m, const XrLirFunctionData *f, 
                 /* Inspect other function bodies after their SSA and operands have been validated. */
                 continue;
             } else if (guarded && !lir_cleanup_nopanic(m, f, call) &&
+                !lir_cleanup_capture_transfer(m, f, g, (uint32_t)(block - f->blocks), call) &&
                 !lir_cleanup_checked_projection(f, g, (uint32_t)(block - f->blocks), call) &&
                 !lir_cleanup_read_receiver_drop(f, g, (uint32_t)(block - f->blocks), call) &&
                 !lir_directory_nopanic_name(m, f, names, (uint32_t)(block - f->blocks), call) &&
